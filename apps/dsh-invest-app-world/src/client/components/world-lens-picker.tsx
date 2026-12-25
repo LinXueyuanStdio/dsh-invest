@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import {
   Briefcase,
   Building2,
@@ -41,11 +41,12 @@ export interface WorldLensPickerProps {
   readonly locale: LocaleId;
   readonly onSelectLens: (id: WorldLensId) => void;
   readonly onInteract?: () => void;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
 }
 
 /** 议题选择器：收起时只占一枚标签，展开后是一张两列议题索引。 */
-export function WorldLensPicker({ activeLens, t, locale, onSelectLens, onInteract }: WorldLensPickerProps) {
-  const [open, setOpen] = useState(false);
+export function WorldLensPicker({ activeLens, t, locale, onSelectLens, onInteract, open, onOpenChange }: WorldLensPickerProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
   const active = WORLD_LENSES.find((lens) => lens.id === activeLens);
@@ -54,10 +55,10 @@ export function WorldLensPicker({ activeLens, t, locale, onSelectLens, onInterac
   useEffect(() => {
     if (!open) return undefined;
     const onPointerDown = (event: PointerEvent): void => {
-      if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) setOpen(false);
+      if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) onOpenChange(false);
     };
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') onOpenChange(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -65,7 +66,7 @@ export function WorldLensPicker({ activeLens, t, locale, onSelectLens, onInterac
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, onOpenChange]);
 
   return (
     <div ref={rootRef} className="dsh-invest-world-picker dsh-invest-world-lens-picker">
@@ -80,7 +81,7 @@ export function WorldLensPicker({ activeLens, t, locale, onSelectLens, onInterac
         title={t('lens.title')}
         onClick={() => {
           if (!open) onInteract?.();
-          setOpen(!open);
+          onOpenChange(!open);
         }}
       >
         <ActiveIcon size={15} aria-hidden="true" />
@@ -109,7 +110,7 @@ export function WorldLensPicker({ activeLens, t, locale, onSelectLens, onInterac
                 title={lens.blurb[locale]}
                 onClick={() => {
                   onSelectLens(lens.id);
-                  setOpen(false);
+                  onOpenChange(false);
                 }}
               >
                 <span className="dsh-invest-world-lens-option-icon" aria-hidden="true">

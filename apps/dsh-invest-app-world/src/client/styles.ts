@@ -172,9 +172,24 @@ export const WORLD_CSS = `
   flex: 1 1 auto;
   flex-wrap: nowrap;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
   gap: 7px;
   min-width: 0;
+}
+
+.dsh-invest-world-header-input {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dsh-invest-world-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
 }
 
 .dsh-invest-world-country-search,
@@ -628,6 +643,34 @@ export const WORLD_CSS = `
   transition-delay: 0s;
 }
 
+.dsh-invest-world-side-bar {
+  position: sticky;
+  top: -4px;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  margin: -4px -4px 0 0;
+}
+
+.dsh-invest-world-side-dismiss {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--world-border);
+  border-radius: 999px;
+  color: var(--world-text-soft);
+  background: var(--world-sheet);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-world-side-dismiss:hover {
+  color: var(--world-text);
+  background: var(--world-card-hover);
+}
+
 .dsh-invest-world-toolbar {
   position: relative;
   display: flex;
@@ -660,9 +703,9 @@ export const WORLD_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 36px;
   max-width: 100%;
-  padding: 5px 8px 5px 10px;
+  padding: 4px 8px 4px 10px;
   border: 1px solid var(--world-border);
   border-radius: 12px;
   color: var(--world-text);
@@ -693,7 +736,7 @@ export const WORLD_CSS = `
 .dsh-invest-world-lens-trigger-name {
   overflow: hidden;
   max-width: 140px;
-  font-size: 12px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -837,7 +880,7 @@ export const WORLD_CSS = `
 
 .dsh-invest-world-metric-title {
   font-family: var(--world-serif);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 500;
   letter-spacing: -0.01em;
   line-height: 1.3;
@@ -851,42 +894,43 @@ export const WORLD_CSS = `
   gap: 4px;
 }
 
-.dsh-invest-world-segmented {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 2px;
-  border: 1px solid var(--world-border);
-  border-radius: 10px;
-  background: var(--world-card);
-}
-
-.dsh-invest-world-segment {
+.dsh-invest-world-mode-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 34px;
-  padding: 0 7px;
-  border: 0;
-  border-radius: 8px;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 9px;
+  border: 1px solid var(--world-border);
+  border-radius: 10px;
   color: var(--world-text-soft);
-  background: transparent;
+  background: var(--world-card);
   font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
-.dsh-invest-world-segment.is-active {
+.dsh-invest-world-mode-toggle:hover {
   color: var(--world-text);
-  background: var(--world-sheet);
-  box-shadow: 0 1px 4px rgba(9, 25, 41, 0.09);
+  background: var(--world-card-hover);
+}
+
+.dsh-invest-world-mode-toggle[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--world-brass) 45%, var(--world-border));
+  color: var(--world-text);
+  background: color-mix(in srgb, var(--world-brass) 13%, var(--world-card));
+}
+
+.dsh-invest-world-mode-toggle > svg {
+  flex: none;
 }
 
 .dsh-invest-world-year {
   display: inline-flex;
   align-items: center;
   gap: 1px;
-  min-height: 40px;
+  min-height: 36px;
   padding: 2px;
   border: 1px solid var(--world-border);
   border-radius: 10px;
@@ -904,7 +948,7 @@ export const WORLD_CSS = `
 
 .dsh-invest-world-year .dsh-invest-world-icon-button {
   width: 29px;
-  height: 32px;
+  height: 28px;
 }
 
 .dsh-invest-world-year-reset {
@@ -1122,6 +1166,23 @@ export const WORLD_CSS = `
   height: 5px;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--world-border) 72%, transparent);
+}
+
+.dsh-invest-world-legend-data {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--world-accent);
+  background: transparent;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.dsh-invest-world-legend-data:hover {
+  background: var(--world-card-hover);
 }
 
 .dsh-invest-world-legend-scale {
@@ -2399,12 +2460,17 @@ export const WORLD_CSS = `
     min-width: 0;
   }
 
-  .dsh-invest-world-header-tools {
-    order: 2;
+  .dsh-invest-world-header-input {
+    order: 0;
     flex: 0 1 auto;
-    flex-wrap: nowrap;
-    min-width: 0;
-    justify-content: flex-end;
+  }
+
+  .dsh-invest-world-header-tools {
+    display: contents;
+  }
+
+  .dsh-invest-world-header-actions {
+    order: 2;
   }
 
   .dsh-invest-world-country-search {
@@ -2529,7 +2595,7 @@ export const WORLD_CSS = `
 @container (max-width: 390px) {
   .dsh-invest-world-header-tools {
     width: 100%;
-    justify-content: flex-start;
+    justify-content: space-between;
   }
 
   .dsh-invest-world-country-search {

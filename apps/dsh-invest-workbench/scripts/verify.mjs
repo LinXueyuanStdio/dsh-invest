@@ -228,7 +228,16 @@ for (const [name, reason] of NOT_BUNDLED) {
   );
   check(!deps.includes(name), `${name} 不在开箱装的 dependencies 里`);
 }
-const notPacked = bundling.filter((name) => !deps.includes(name) && !NOT_BUNDLED.has(name));
+// 独立发布的应用由用户按需安装，不随工作台分发；不要求只发 next。
+const STANDALONE_APPS = new Map([
+  ['dsh-invest-app-world', '世界应用单独发布，由用户按需安装'],
+]);
+for (const [name, reason] of STANDALONE_APPS) {
+  check(!deps.includes(name), `${name} 不随工作台安装`, reason);
+}
+const notPacked = bundling.filter(
+  (name) => !deps.includes(name) && !NOT_BUNDLED.has(name) && !STANDALONE_APPS.has(name),
+);
 check(
   notPacked.length === 0,
   '工作区里每个插件包(声明了 dsh.bundle)都在开箱装里',

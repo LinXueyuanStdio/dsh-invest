@@ -53,9 +53,16 @@ export async function waitForWorldData(page: Page, timeoutMs = 150_000): Promise
   }
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const deckToggle = root.getByTestId('world-deck-toggle');
-    if ((await deckToggle.getAttribute('aria-expanded').catch(() => null)) === 'false') {
-      await deckToggle.click({ timeout: 3_000 }).catch(() => undefined);
+    if ((await root.getAttribute('data-deck-open')) !== 'true') {
+      const tourOpen = root.getByTestId('world-tour-open');
+      if ((await tourOpen.count()) > 0) {
+        await tourOpen.click({ timeout: 3_000 }).catch(() => undefined);
+      } else {
+        const legendOpen = root.getByTestId('world-deck-toggle');
+        if ((await legendOpen.count()) > 0) {
+          await legendOpen.click({ timeout: 3_000 }).catch(() => undefined);
+        }
+      }
     }
     const stats = await root.getByTestId('world-overview-stats').isVisible().catch(() => false);
     const pulse = await root.getByTestId('world-pulse-NY.GDP.MKTP.CD').isVisible().catch(() => false);

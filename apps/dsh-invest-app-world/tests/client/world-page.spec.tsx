@@ -94,9 +94,13 @@ describe('WorldPage', () => {
       <WorldPage autoTour={false} data={data.api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
     );
     await settle();
-    act(() => { byTestId(mounted.container, 'world-mode-change')!.click(); });
+    const modeToggle = byTestId(mounted.container, 'world-mode-toggle')!;
+    expect(modeToggle.textContent).toContain('水平');
+    act(() => { modeToggle.click(); });
     await settle();
     expect(byTestId(mounted.container, 'world-page')?.dataset['mode']).toBe('change');
+    expect(modeToggle.textContent).toContain('年度变化');
+    expect(modeToggle.getAttribute('aria-pressed')).toBe('true');
     expect(byTestId(mounted.container, 'world-legend')?.textContent).toContain('较上期变化');
 
     act(() => { byTestId(mounted.container, 'world-lens-trigger')!.click(); });
@@ -136,7 +140,7 @@ describe('WorldPage', () => {
     mounted.unmount();
   });
 
-  it('沉浸页默认只留地球；数据面板可按需展开，选国家时自动打开', async () => {
+  it('数据面板从图例打开，面板内 dismiss 关闭；打开其它面板会联动收起', async () => {
     const mounted = mount(
       <WorldPage autoTour={false} data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
     );
@@ -146,19 +150,31 @@ describe('WorldPage', () => {
     expect(page.dataset['deckOpen']).toBe('false');
     expect(byTestId(mounted.container, 'world-side')?.getAttribute('aria-hidden')).toBe('true');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(mounted.container.querySelector('.dsh-invest-world-header-tools [data-testid="world-deck-toggle"]')).toBeNull();
 
     act(() => { toggle.click(); });
     expect(page.dataset['deckOpen']).toBe('true');
     expect(byTestId(mounted.container, 'world-side')?.getAttribute('aria-hidden')).toBe('false');
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(byTestId(mounted.container, 'world-deck-toggle')).toBeNull();
     expect(byTestId(mounted.container, 'world-overview-stats')).not.toBeNull();
+    const dismiss = byTestId(mounted.container, 'world-side-dismiss')!;
+    expect(dismiss.closest('[data-testid="world-side"]')).not.toBeNull();
 
-    act(() => { toggle.click(); });
+    act(() => { dismiss.click(); });
     expect(page.dataset['deckOpen']).toBe('false');
     act(() => { byTestId(mounted.container, 'world-rank-top-CHN')!.click(); });
     await settle();
     expect(page.dataset['deckOpen']).toBe('true');
     expect(byTestId(mounted.container, 'world-dossier')).not.toBeNull();
+
+    act(() => { byTestId(mounted.container, 'world-lens-trigger')!.click(); });
+    expect(byTestId(mounted.container, 'world-lens-menu')).not.toBeNull();
+    expect(page.dataset['deckOpen']).toBe('false');
+    act(() => { byTestId(mounted.container, 'world-deck-toggle')!.click(); });
+    expect(page.dataset['deckOpen']).toBe('true');
+    expect(byTestId(mounted.container, 'world-lens-menu')).toBeNull();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(page.dataset['deckOpen']).toBe('false');
     mounted.unmount();
   });
 

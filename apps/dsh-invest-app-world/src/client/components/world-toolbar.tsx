@@ -1,4 +1,5 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useCallback } from 'react';
+import { ChartColumn, ChevronLeft, ChevronRight, TrendingUp } from 'lucide-react';
 import type { InvestDataApi, LocaleId } from 'dsh-invest/client/service';
 import type { CuratedMetric, WorldLensId } from '../../shared/metrics.ts';
 import type { Translate } from '../i18n.ts';
@@ -23,6 +24,8 @@ export interface WorldToolbarProps {
   readonly onYearChange: (year: string | null) => void;
   readonly onSelectMetric: (id: string, officialName?: string) => void;
   readonly onInteract?: () => void;
+  readonly activePicker: 'lens' | 'metric' | null;
+  readonly onPickerChange: (picker: 'lens' | 'metric' | null) => void;
 }
 
 /** 当前指标、水平 / 变化切换、年份步进、当前议题的指标条与全量 WDI 搜索。 */
@@ -43,14 +46,28 @@ export function WorldToolbar({
   onYearChange,
   onSelectMetric,
   onInteract,
+  activePicker,
+  onPickerChange,
 }: WorldToolbarProps) {
+  const setLensOpen = useCallback((next: boolean) => { onPickerChange(next ? 'lens' : null); }, [onPickerChange]);
+  const setMetricOpen = useCallback((next: boolean) => { onPickerChange(next ? 'metric' : null); }, [onPickerChange]);
+  const changeMode = mode === 'change';
+  const ModeIcon = changeMode ? TrendingUp : ChartColumn;
   const numericYear = year === null ? undefined : Number(year);
   const canPrev = numericYear === undefined ? latestYear > 1960 : numericYear > 1960;
   const canNext = numericYear !== undefined && numericYear < latestYear;
   return (
     <div className="dsh-invest-world-toolbar" data-testid="world-toolbar" data-lens={lensId}>
       <div className="dsh-invest-world-toolbar-main">
-        <WorldLensPicker activeLens={lensId} t={t} locale={locale} onSelectLens={onSelectLens} onInteract={onInteract} />
+        <WorldLensPicker
+          activeLens={lensId}
+          t={t}
+          locale={locale}
+          onSelectLens={onSelectLens}
+          onInteract={onInteract}
+          open={activePicker === 'lens'}
+          onOpenChange={setLensOpen}
+        />
         <WorldMetricPicker
           data={data}
           metric={metric}
@@ -62,24 +79,22 @@ export function WorldToolbar({
           locale={locale}
           onSelectMetric={onSelectMetric}
           onInteract={onInteract}
+          open={activePicker === 'metric'}
+          onOpenChange={setMetricOpen}
         />
         <div className="dsh-invest-world-toolbar-controls">
-          <div className="dsh-invest-world-segmented" role="group" aria-label={t('globe.modeAria')}>
-            <button
-              type="button"
-              className={`dsh-invest-world-segment${mode === 'level' ? ' is-active' : ''}`}
-              data-testid="world-mode-level"
-              aria-pressed={mode === 'level'}
-              onClick={() => { onModeChange('level'); }}
-            >{t('globe.level')}</button>
-            <button
-              type="button"
-              className={`dsh-invest-world-segment${mode === 'change' ? ' is-active' : ''}`}
-              data-testid="world-mode-change"
-              aria-pressed={mode === 'change'}
-              onClick={() => { onModeChange('change'); }}
-            >{t('globe.change')}</button>
-          </div>
+          <button
+            type="button"
+            className="dsh-invest-world-mode-toggle"
+            data-testid="world-mode-toggle"
+            aria-label={`${t('globe.modeAria')}: ${changeMode ? t('globe.change') : t('globe.level')}`}
+            aria-pressed={changeMode}
+            title={changeMode ? t('globe.switchToLevel') : t('globe.switchToChange')}
+            onClick={() => { onModeChange(changeMode ? 'level' : 'change'); }}
+          >
+            <ModeIcon size={15} aria-hidden="true" />
+            <span>{changeMode ? t('globe.change') : t('globe.level')}</span>
+          </button>
           <div className="dsh-invest-world-year" role="group" aria-label={t('globe.year')}>
             <button
               type="button"

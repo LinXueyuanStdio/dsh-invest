@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import type { InvestDataApi, LocaleId } from 'dsh-invest/client/service';
 import {
@@ -20,6 +20,8 @@ export interface WorldMetricPickerProps {
   readonly locale: LocaleId;
   readonly onSelectMetric: (id: string, officialName?: string) => void;
   readonly onInteract?: () => void;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
 }
 
 /** 指标选择器：当前议题的策展指标与全量 WDI 搜索共用同一个入口。 */
@@ -34,8 +36,9 @@ export function WorldMetricPicker({
   locale,
   onSelectMetric,
   onInteract,
+  open,
+  onOpenChange,
 }: WorldMetricPickerProps) {
-  const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
   const lens = WORLD_LENSES.find((one) => one.id === lensId);
@@ -43,10 +46,10 @@ export function WorldMetricPicker({
   useEffect(() => {
     if (!open) return undefined;
     const onPointerDown = (event: PointerEvent): void => {
-      if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) setOpen(false);
+      if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) onOpenChange(false);
     };
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') onOpenChange(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -54,11 +57,11 @@ export function WorldMetricPicker({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, onOpenChange]);
 
   const choose = (id: string, name?: string): void => {
     onSelectMetric(id, name);
-    setOpen(false);
+    onOpenChange(false);
   };
 
   return (
@@ -74,7 +77,7 @@ export function WorldMetricPicker({
         title={isCustom ? `${metric.id} · ${t('lens.custom')}` : metric.id}
         onClick={() => {
           if (!open) onInteract?.();
-          setOpen(!open);
+          onOpenChange(!open);
         }}
       >
         <span className="dsh-invest-world-metric-title">{metric.name[locale]}</span>

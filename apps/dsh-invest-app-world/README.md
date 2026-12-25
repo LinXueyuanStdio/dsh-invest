@@ -44,18 +44,22 @@ DSH 投资插件「世界」：一个按真实发展指标着色的可旋转地�
 | `worldbank:indicators` | 同上 | 全量 WDI 指标搜索 |
 | `natural-earth:countries` | `dsh-invest-provider-natural-earth` | 177 个国家 / 地区的简化边界 |
 
-安装 workbench 时这些依赖一并装好。单独安装本插件时，请同时启用
-`dsh-invest-provider-worldbank` 与 `dsh-invest-provider-natural-earth`。
+本应用独立于工作台发布。安装前，当前 profile 里需要有 `dsh-invest` 核心，以及
+`dsh-invest-provider-worldbank` 与 `dsh-invest-provider-natural-earth` 两个数据源。
+已经安装过 `dsh-invest-workbench` 的 profile 具备这些依赖，只需再添加本插件。
 
 ## 安装
 
-本地开发：
+本应用不随 `dsh-invest-workbench` 安装，需要单独添加：
 
 ```bash
+dsh plugin --profile web add dsh-invest-app-world
+
+# 本地开发
 dsh plugin --profile web add apps/dsh-invest-app-world
 ```
 
-或通过 `dsh-invest-workbench` 开箱安装。host 半改动需要重启 DSH；浏览器半刷新页面即可。
+host 半改动需要重启 DSH；浏览器半刷新页面即可。
 
 ## 开发
 

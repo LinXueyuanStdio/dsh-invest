@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   MapPin,
+  PanelRight,
   Minus,
   Pause,
   Play,
@@ -77,6 +78,9 @@ export interface GlobeStageProps {
   readonly onAutoRotateChange: (next: boolean) => void;
   readonly onShowLabelsChange: (next: boolean) => void;
   readonly onInteract?: () => void;
+  readonly deckOpen: boolean;
+  readonly deckId: string;
+  readonly onOpenData: () => void;
 }
 
 interface HoverState {
@@ -133,6 +137,9 @@ export function GlobeStage({
   onAutoRotateChange,
   onShowLabelsChange,
   onInteract,
+  deckOpen,
+  deckId,
+  onOpenData,
 }: GlobeStageProps) {
   const handleRef = useRef<GlobeHandle | null>(null);
   const stageRef = useRef<HTMLElement | null>(null);
@@ -378,6 +385,21 @@ export function GlobeStage({
             <div className="dsh-invest-world-legend-foot">
               <span className="dsh-invest-world-legend-nodata"><i aria-hidden="true" />{t('globe.legend.noData')}</span>
               <span className="dsh-invest-world-legend-source">{t('source.worldbank')}</span>
+              {deckOpen ? null : (
+                <button
+                  type="button"
+                  className="dsh-invest-world-legend-data"
+                  data-testid="world-deck-toggle"
+                  aria-controls={deckId}
+                  aria-expanded="false"
+                  aria-label={t('header.openData')}
+                  title={t('header.openData')}
+                  onClick={onOpenData}
+                >
+                  <PanelRight size={13} aria-hidden="true" />
+                  <span>{t('header.data')}</span>
+                </button>
+              )}
             </div>
             {showEmptyChange ? <p className="dsh-invest-world-legend-note">{t('overview.noMovers')}</p> : null}
           </div>

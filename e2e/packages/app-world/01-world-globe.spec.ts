@@ -46,9 +46,10 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await expect(root.locator('.dsh-invest-world-rank-row').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('world-01-overview.png'), fullPage: true });
 
-    const deck = root.getByTestId('world-deck-toggle');
-    await expect(deck).toHaveAttribute('aria-expanded', 'true');
-    await deck.click();
+    await expect(root.locator('.dsh-invest-world-header-tools').getByTestId('world-deck-toggle')).toHaveCount(0);
+    const dismiss = root.getByTestId('world-side-dismiss');
+    await expect(root.getByTestId('world-side').getByTestId('world-side-dismiss')).toBeVisible();
+    await dismiss.click();
     await expect(root).toHaveAttribute('data-deck-open', 'false');
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('world-01-immersive.png'), fullPage: true });
@@ -59,11 +60,11 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await expect(root).toHaveAttribute('data-fullscreen', 'true');
     await page.waitForTimeout(350);
     await page.screenshot({ path: testInfo.outputPath('world-01-fullscreen.png'), fullPage: true });
-    await deck.click();
+    await root.getByTestId('world-deck-toggle').click();
     await expect(root).toHaveAttribute('data-deck-open', 'true');
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('world-01-fullscreen-data.png'), fullPage: true });
-    await deck.click();
+    await dismiss.click();
     await expect(root).toHaveAttribute('data-deck-open', 'false');
     await page.evaluate(async () => { await document.exitFullscreen(); });
     await expect(root).toHaveAttribute('data-fullscreen', 'false');
@@ -108,23 +109,29 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await root.getByTestId('world-dossier').screenshot({ path: testInfo.outputPath('world-02b-dossier.png') });
     await root.getByTestId('world-profile').screenshot({ path: testInfo.outputPath('world-02c-profile.png') });
 
-    await root.getByTestId('world-mode-change').click();
+    const modeToggle = root.getByTestId('world-mode-toggle');
+    await modeToggle.click();
     await expect(root).toHaveAttribute('data-mode', 'change');
+    await expect(modeToggle).toContainText(/年度变化|Annual change/);
     await expect(root.getByTestId('world-legend')).toContainText(/较上期变化|Change from previous period/);
     await root.getByTestId('world-lens-trigger').click();
     await expect(root.getByTestId('world-lens-menu')).toBeVisible();
+    await expect(root).toHaveAttribute('data-deck-open', 'false');
     await page.screenshot({ path: testInfo.outputPath('world-07-lens-menu.png'), fullPage: true });
     await root.getByTestId('world-lens-health').click();
     await expect(root.getByTestId('world-lens-trigger')).toHaveAttribute('aria-expanded', 'false');
     await expect(root).toHaveAttribute('data-indicator', 'SH.DYN.MORT');
-    await root.getByTestId('world-mode-level').click();
+    await modeToggle.click();
     await expect(root).toHaveAttribute('data-mode', 'level');
+    await expect(modeToggle).toContainText(/水平|Level/);
     await root.getByTestId('world-metric-trigger').click();
     await expect(root.getByTestId('world-metric-menu')).toBeVisible();
     await expect(root.getByTestId('world-metric-SH.DYN.MORT')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('world-08-metric-menu.png'), fullPage: true });
     await page.keyboard.press('Escape');
     await expect(root.getByTestId('world-metric-menu')).toBeHidden();
+    await root.getByTestId('world-deck-toggle').click();
+    await expect(root).toHaveAttribute('data-deck-open', 'true');
 
     const compare = root.getByTestId('world-compare-toggle');
     await compare.click();
@@ -151,7 +158,7 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await page.screenshot({ path: testInfo.outputPath('world-05-dark-theme.png'), fullPage: true });
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
 
-    await deck.click();
+    await dismiss.click();
     await expect(root).toHaveAttribute('data-deck-open', 'false');
     await page.waitForTimeout(350);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -159,7 +166,7 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await expect(root.getByTestId('world-globe-canvas')).toHaveAttribute('data-globe-rendered', 'true', { timeout: 30_000 });
     expect(await root.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath('world-04-narrow-immersive.png'), fullPage: true });
-    await deck.click();
+    await root.getByTestId('world-deck-toggle').click();
     await expect(root).toHaveAttribute('data-deck-open', 'true');
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('world-04-narrow-data.png'), fullPage: true });

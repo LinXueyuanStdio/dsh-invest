@@ -103,9 +103,6 @@ importers:
       dsh-invest-ai:
         specifier: workspace:^
         version: link:../../packages/dsh-invest-ai
-      dsh-invest-app-world:
-        specifier: workspace:^
-        version: link:../dsh-invest-app-world
       dsh-invest-asset:
         specifier: workspace:^
         version: link:../../packages/dsh-invest-asset

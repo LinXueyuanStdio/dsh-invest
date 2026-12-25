@@ -68,7 +68,6 @@
   "dependencies": {
     "dsh-invest": "workspace:^",
     "dsh-invest-ai": "workspace:^",
-    "dsh-invest-app-world": "workspace:^",
     "dsh-invest-asset": "workspace:^",
     "dsh-invest-executor-context": "workspace:^",
     "dsh-invest-home": "workspace:^",

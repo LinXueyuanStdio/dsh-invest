@@ -12,7 +12,6 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 ├─ dsh-invest-schedule                    自动化任务(宿主存储上的定时处理器)
 ├─ dsh-invest-telemetry                   云 trace(核心事件 + provider 链路送到 OTLP)
 ├─ dsh-invest-market                      行情页(全球/指数/脉搏/分时/排行/热点/资讯)
-├─ dsh-invest-app-world                  世界页(按发展指标着色的地球 / 国家档案 / 对比 / AI)
 ├─ dsh-invest-watchlist                   自选主表(右栏 tab + 工作台窗口)
 ├─ dsh-invest-asset                       资产页(账户/策略组合的持仓、敞口与盈亏)
 ├─ dsh-invest-pine                        Pine 指标引擎(PineTS / Vela,AGPL-3.0-only)
@@ -58,7 +57,7 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 每个源仍然是它自己那个包:可以单独安装、单独卸载、单独发版。
 
 只发 `next` 的独立插件(`dsh-invest-canvas`、`dsh-invest-provider-viben`)不在这个组合里,
-需要单独安装。
+需要单独安装。`dsh-invest-app-world` 也独立发布，不随工作台安装。
 
 Pine 是 AGPL-3.0-only,与 MIT 的其余包**分开分发**;装 workbench 等于把它一并带进 profile。
 不想要它的用户应当改成单装,而不是装 workbench 后再关掉(开关只卸载条目,包仍在依赖里)。

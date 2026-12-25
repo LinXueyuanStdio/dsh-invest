@@ -43,8 +43,6 @@
       name: dsh-invest-asset
     - id: dsh-invest-market
       name: dsh-invest-market
-    - id: dsh-invest-app-world
-      name: dsh-invest-app-world
     - id: dsh-invest-pine
       name: dsh-invest-pine
     - id: dsh-invest-indicator

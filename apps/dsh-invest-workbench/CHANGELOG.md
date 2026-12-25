@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **新增「世界」应用**：`dsh-invest-app-world`，按 World Bank 发展指标着色的可交互地球、国家档案、对比与 AI 研究提示。
+- **「世界」应用独立发布**：`dsh-invest-app-world` 不随工作台安装；按 World Bank 发展指标着色的地球、国家档案、对比与 AI 研究提示由该插件单独提供。
 - **新增国界 provider**：`dsh-invest-provider-natural-earth`，177 个国家 / 地区的 1:110m 简化边界。
 
 ## 1.0.0 - 2026-12-14

@@ -19,9 +19,9 @@ import {
   Compass,
   Maximize2,
   Minimize2,
-  PanelRight,
   Pause,
   Play,
+  X,
 } from 'lucide-react';
 import type { InvestDataApi, LocaleId } from 'dsh-invest/client/service';
 import type {
@@ -212,6 +212,7 @@ export function WorldPage({
   const [centerOn, setCenterOn] = useState<CenterRequest | null>(null);
   const [latestYearSeen, setLatestYearSeen] = useState<number | undefined>(undefined);
   const [deckOpen, setDeckOpen] = useState(false);
+  const [activePicker, setActivePicker] = useState<'lens' | 'metric' | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const centerSeq = useRef(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -339,6 +340,31 @@ export function WorldPage({
     setPrefs((previous) => ({ ...previous, ...patch }));
   }, []);
   const stopTour = useCallback(() => { setTourMode('off'); }, []);
+  const dismissPanels = useCallback(() => {
+    setDeckOpen(false);
+    setActivePicker(null);
+  }, []);
+  const openDeck = useCallback(() => {
+    stopTour();
+    setActivePicker(null);
+    setDeckOpen(true);
+  }, [stopTour]);
+  const changePicker = useCallback((next: 'lens' | 'metric' | null) => {
+    setActivePicker(next);
+    if (next !== null) setDeckOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!deckOpen) return undefined;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      dismissPanels();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => { window.removeEventListener('keydown', onKeyDown); };
+  }, [deckOpen, dismissPanels]);
+
   const selectMetric = useCallback((id: string, name?: string) => {
     stopTour();
     const curated = curatedMetricOf(id);
@@ -379,11 +405,11 @@ export function WorldPage({
     const info = countryById.get(id);
     if (info === undefined || info.aggregate) return;
     patchPrefs({ selectedCountry: id });
-    setDeckOpen(true);
+    openDeck();
     if (center) {
       centerCountry(id);
     }
-  }, [countryById, centerCountry, patchPrefs, stopTour]);
+  }, [countryById, centerCountry, openDeck, patchPrefs, stopTour]);
 
   const toggleCompare = useCallback(() => {
     stopTour();
@@ -412,9 +438,9 @@ export function WorldPage({
     const id = resolveCountryInput(initialFocus.country, usableCountries, shapeById);
     if (id !== undefined) {
       centerCountry(id);
-      setDeckOpen(true);
+      openDeck();
     }
-  }, [initialFocus, countriesReady, shapesState.value, usableCountries, shapeById, centerCountry]);
+  }, [initialFocus, countriesReady, shapesState.value, usableCountries, shapeById, centerCountry, openDeck]);
 
   const tourActive = tourMode !== 'off';
   const tourScene = WORLD_TOUR_SCENES[tourStep % WORLD_TOUR_SCENES.length]!;
@@ -510,27 +536,22 @@ export function WorldPage({
     selectedProfile, compareIds, countryById, shapeById, countryName, locale, t,
   ]);
 
-  const toggleDeck = useCallback(() => {
-    if (!deckOpen) stopTour();
-    setDeckOpen(!deckOpen);
-  }, [deckOpen, stopTour]);
   const toggleTour = useCallback(() => {
     if (tourMode === 'off') {
-      setDeckOpen(false);
+      dismissPanels();
       setTourStep(0);
       setHoveredId(null);
       setTourMode('playing');
       return;
     }
     setTourMode(tourMode === 'playing' ? 'paused' : 'playing');
-  }, [tourMode]);
+  }, [dismissPanels, tourMode]);
   const tourMove = useCallback((delta: number) => {
     setTourStep((step) => (step + delta + WORLD_TOUR_SCENES.length) % WORLD_TOUR_SCENES.length);
   }, []);
   const tourOpenData = useCallback(() => {
-    stopTour();
-    setDeckOpen(true);
-  }, [stopTour]);
+    openDeck();
+  }, [openDeck]);
   const toggleFullscreen = useCallback(() => {
     const root = rootRef.current;
     if (root === null) return;
@@ -575,63 +596,54 @@ export function WorldPage({
         <h1 className="dsh-invest-world-sr-only">{t('nav.title')}</h1>
         <header className="dsh-invest-world-header">
           <div className="dsh-invest-world-header-tools">
-            <CountrySearch
-              countries={usableCountries}
-              shapes={shapeById}
-              t={t}
-              locale={locale}
-              onSelect={(id) => { selectCountry(id, true); }}
-              onInteract={stopTour}
-            />
-            <button
-              type="button"
-              className="dsh-invest-world-random"
-              data-testid="world-random-country"
-              disabled={usableCountries.length === 0}
-              onClick={randomCountry}
-              title={t('header.random')}
-            >
-              <Compass size={15} aria-hidden="true" />
-              <span>{t('header.random')}</span>
-            </button>
-            <button
-              type="button"
-              className="dsh-invest-world-hud-button"
-              data-testid="world-deck-toggle"
-              aria-expanded={deckOpen}
-              aria-controls={deckId}
-              aria-label={deckOpen ? t('header.hideData') : t('header.openData')}
-              onClick={toggleDeck}
-              title={deckOpen ? t('header.hideData') : t('header.openData')}
-            >
-              <PanelRight size={15} aria-hidden="true" />
-              <span>{t('header.data')}</span>
-            </button>
-            <button
-              type="button"
-              className="dsh-invest-world-hud-button"
-              data-testid="world-tour-head-toggle"
-              aria-label={tourMode === 'playing' ? t('tour.pause') : tourMode === 'paused' ? t('tour.resume') : t('tour.start')}
-              aria-pressed={tourMode === 'playing'}
-              onClick={toggleTour}
-              title={tourMode === 'playing' ? t('tour.pause') : tourMode === 'paused' ? t('tour.resume') : t('tour.start')}
-            >
-              {tourMode === 'playing' ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
-              <span>{t('tour.title')}</span>
-            </button>
-            <button
-              type="button"
-              className="dsh-invest-world-hud-button"
-              data-testid="world-fullscreen-toggle"
-              aria-label={isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')}
-              aria-pressed={isFullscreen}
-              onClick={toggleFullscreen}
-              title={isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')}
-              disabled={!canFullscreen}
-            >
-              {isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
-              <span>{isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')}</span>
-            </button>
+            <div className="dsh-invest-world-header-input">
+              <CountrySearch
+                countries={usableCountries}
+                shapes={shapeById}
+                t={t}
+                locale={locale}
+                onSelect={(id) => { selectCountry(id, true); }}
+                onInteract={stopTour}
+              />
+              <button
+                type="button"
+                className="dsh-invest-world-random"
+                data-testid="world-random-country"
+                disabled={usableCountries.length === 0}
+                onClick={randomCountry}
+                title={t('header.random')}
+              >
+                <Compass size={15} aria-hidden="true" />
+                <span>{t('header.random')}</span>
+              </button>
+            </div>
+            <div className="dsh-invest-world-header-actions">
+              <button
+                type="button"
+                className="dsh-invest-world-hud-button"
+                data-testid="world-tour-head-toggle"
+                aria-label={tourMode === 'playing' ? t('tour.pause') : tourMode === 'paused' ? t('tour.resume') : t('tour.start')}
+                aria-pressed={tourMode === 'playing'}
+                onClick={toggleTour}
+                title={tourMode === 'playing' ? t('tour.pause') : tourMode === 'paused' ? t('tour.resume') : t('tour.start')}
+              >
+                {tourMode === 'playing' ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+                <span>{t('tour.title')}</span>
+              </button>
+              <button
+                type="button"
+                className="dsh-invest-world-hud-button"
+                data-testid="world-fullscreen-toggle"
+                aria-label={isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')}
+                aria-pressed={isFullscreen}
+                onClick={toggleFullscreen}
+                title={isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')}
+                disabled={!canFullscreen}
+              >
+                {isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+                <span>{isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')}</span>
+              </button>
+            </div>
           </div>
         </header>
         <WorldToolbar
@@ -651,6 +663,8 @@ export function WorldPage({
           onSelectMetric={selectMetric}
           onSelectLens={selectLens}
           onInteract={stopTour}
+          activePicker={activePicker}
+          onPickerChange={changePicker}
         />
       </div>
 
@@ -678,6 +692,9 @@ export function WorldPage({
           onAutoRotateChange={(next) => { patchPrefs({ autoRotate: next }); }}
           onShowLabelsChange={(next) => { patchPrefs({ showLabels: next }); }}
           onInteract={stopTour}
+          deckOpen={deckOpen}
+          deckId={deckId}
+          onOpenData={openDeck}
         />
         {tourActive ? (
           <div
@@ -717,8 +734,21 @@ export function WorldPage({
           id={deckId}
           className="dsh-invest-world-side"
           data-testid="world-side"
+          aria-label={t('header.data')}
           aria-hidden={!deckOpen}
         >
+          <div className="dsh-invest-world-side-bar">
+            <button
+              type="button"
+              className="dsh-invest-world-side-dismiss"
+              data-testid="world-side-dismiss"
+              onClick={dismissPanels}
+              title={t('header.hideData')}
+            >
+              <X size={14} aria-hidden="true" />
+              <span>{t('panel.dismiss')}</span>
+            </button>
+          </div>
           {compareIds.length > 0 ? (
             <ComparePanel
               ids={compareIds}

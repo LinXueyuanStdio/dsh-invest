@@ -88,6 +88,8 @@
 
 ## 🌍 世界：把发展数据放到一颗地球上
 
+> **独立发布**：`dsh-invest-app-world` 不随工作台整合包安装；它依赖 `dsh-invest`、`dsh-invest-provider-worldbank` 与 `dsh-invest-provider-natural-earth`。已经装过工作台的 profile 只需要再添加世界应用；没装工作台时，请同时安装核心与这两个数据源。
+
 <p align="center"><img src="./assets/readme/world.png" width="100%" alt="全屏世界页：按发展指标着色的地球、数据面板与议题和指标选择器"></p>
 
 <p align="center"><img src="./assets/readme/world-autoplay.png" width="46%" alt="自动播放中的世界：地球、数据卡、进度控制与同国画像"></p>
@@ -138,7 +140,7 @@
 |---|---|
 | 首页 | 发现卡片、热榜、引导 |
 | 行情 | 全球到 A 股，指数、板块、个股 |
-| 世界 | World Bank 指标着色的可旋转地球、国家档案、对比与 AI 提示 |
+| 世界（独立插件） | World Bank 指标着色的可旋转地球、国家档案、对比与 AI 提示 |
 | 图表 | 指标、画线、叠加、多图 |
 | 自选 | 一句话选股、动态分组、AI 列、大表 |
 | 资产 | 账户与策略两种视角，敞口与盈亏 |

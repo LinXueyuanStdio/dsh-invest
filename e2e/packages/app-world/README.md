@@ -6,8 +6,8 @@
 
 | 故事 | 用户行为轨迹 | 关键断言 / 证据 |
 |---|---|---|
-| **US-41 世界：一颗可探索的发展地球** | 打开投资工作台 → 左侧「世界」→ 自动播放开场并切到中国 → 暂停 → 等全球横截面与全球脉搏 → 收起 / 展开数据面板 → 进入全屏 → 观察自动旋转 → 搜索并选中中国 → 把指针放到球心（悬停暂停）→ 切年度变化 → 打开议题选择器选「健康」 → 切回水平 → 加入对比 → 搜美国并加入对比 → 切宿主暗色主题 | 开场默认播放：第一幕全球 GDP 横截面，自动切到中国 / 国内生产总值增速、数据卡与同国画像联动；暂停 9 秒场景不动；地球真实绘制、排行与收入组有数；数据面板默认收起，选择国家自动打开；全屏状态跟 `fullscreenchange` 同步；自动旋转会改变画布像素，悬停时画布稳定；悬停卡含国名、发展画像；中国档案 12 项画像与趋势图有真实值；换议题后 `data-indicator` 变为 `SH.DYN.MORT`；对比表含中国 / 美国与真实人均 GDP（购买力平价）；亮 / 暗两套宿主主题下根背景变化；截图 `world-06-autoplay-paused.png` / `world-07-lens-menu.png` / `world-08-metric-menu.png` / `world-01-overview.png` / `world-01-immersive.png` / `world-01-fullscreen.png` / `world-02-china-hover.png` / `world-03-compare.png` / `world-05-dark-theme.png` |
-| **窄屏（390px，主故事结尾）** | 把视口切到 390×844 → 收起 / 展开数据面板 | 没有横向溢出，地球与数据面板仍可打开；截图 `world-04-narrow-immersive.png` / `world-04-narrow-data.png` |
+| **US-41 世界：一颗可探索的发展地球** | 打开投资工作台 → 左侧「世界」→ 自动播放开场并切到中国 → 暂停 → 等全球横截面与全球脉搏 → 从图例打开数据面板 → 面板内 Dismiss 收起 → 进入全屏 → 从图例再打开数据面板 → Dismiss → 观察自动旋转 → 搜索并选中中国 → 把指针放到球心（悬停暂停）→ 切年度变化 → 打开议题选择器选「健康」（数据面板自动收起）→ 切回水平 → 加入对比 → 搜美国并加入对比 → 切宿主暗色主题 | 开场默认播放：第一幕全球 GDP 横截面，自动切到中国 / 国内生产总值增速、数据卡与同国画像联动；暂停 9 秒场景不动；地球真实绘制、排行与收入组有数；数据面板默认收起，选择国家自动打开；全屏状态跟 `fullscreenchange` 同步；自动旋转会改变画布像素，悬停时画布稳定；悬停卡含国名、发展画像；中国档案 12 项画像与趋势图有真实值；换议题后 `data-indicator` 变为 `SH.DYN.MORT`；对比表含中国 / 美国与真实人均 GDP（购买力平价）；亮 / 暗两套宿主主题下根背景变化；第二行左右对齐，模式按钮切换时图标与文案一起变化；数据面板由面板内 Dismiss 收起，选择器唯一打开；截图 `world-06-autoplay-paused.png` / `world-07-lens-menu.png` / `world-08-metric-menu.png` / `world-01-overview.png` / `world-01-immersive.png` / `world-01-fullscreen.png` / `world-02-china-hover.png` / `world-03-compare.png` / `world-05-dark-theme.png` |
+| **窄屏（390px，主故事结尾）** | 把视口切到 390×844 → Dismiss 收起面板 → 从图例打开数据面板 | 没有横向溢出，地球与数据面板仍可打开；截图 `world-04-narrow-immersive.png` / `world-04-narrow-data.png` |
 
 ## 运行
 

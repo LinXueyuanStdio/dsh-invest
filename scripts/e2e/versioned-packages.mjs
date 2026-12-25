@@ -82,12 +82,6 @@ export async function packVersionedWorkbench(root, destination) {
 
   await mkdir(out, { recursive: true });
   const coreTarball = await packOne(join(root, 'packages', 'dsh-invest'), out, coreManifest, versions);
-  const appWorldDir = join(root, 'apps', 'dsh-invest-app-world');
-  if (workbenchManifest.dependencies['dsh-invest-app-world'] !== undefined) {
-    const appWorldManifest = JSON.parse(await readFile(join(appWorldDir, 'package.json'), 'utf8'));
-    const appWorldTarball = await packOne(appWorldDir, out, appWorldManifest, versions);
-    workbenchManifest.dependencies['dsh-invest-app-world'] = `file:${appWorldTarball.split(sep).join('/')}`;
-  }
   // 工作台 tarball 依赖同批打出的核心 tarball；Registry 上还没有这个补丁版本。
   workbenchManifest.dependencies['dsh-invest'] = `file:${coreTarball.split(sep).join('/')}`;
   const workbenchTarball = await packOne(join(root, 'apps', 'dsh-invest-workbench'), out, workbenchManifest, versions);
