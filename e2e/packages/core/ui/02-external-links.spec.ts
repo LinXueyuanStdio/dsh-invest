@@ -8,6 +8,7 @@
  * 为什么点「关于」里的链接：它在**左栏全局面板**（`main` 席位）里、不依赖任何行情
  * 数据，是这条路径上最稳的一个外部链接。
  */
+import { chooseSetting } from './settings-menu.ts';
 import { expect, test } from '@playwright/test';
 import { appUrl, clickThroughGates, ensureRailNav, passModalGates, suppressOnboarding } from '../../../support/trading.ts';
 
@@ -48,15 +49,13 @@ test('外部链接开关写进宿主偏好，左栏全局面板里点链接压�
   await trigger.scrollIntoViewIfNeeded();
   // 重试沿用同一个宿主，上一轮可能已经保存了「应用内打开」。
   if (testInfo.retry > 0 && /Open in app|应用内打开/.test(await trigger.innerText())) {
-    await trigger.click();
-    await page.getByRole('menuitem', { name: /^(Open in browser|浏览器打开)$/ }).click();
+    await chooseSetting(page, trigger, /^(Open in browser|浏览器打开)$/);
   }
   await expect(trigger).toContainText(/Open in browser|浏览器打开/);
   await page.screenshot({ path: testInfo.outputPath('external-links-default.png'), fullPage: true });
 
   // 2. 切到「应用内打开」，按钮上立刻显示新取值（乐观回显）。
-  await trigger.click();
-  await page.getByRole('menuitem', { name: /^(Open in app|应用内打开)$/ }).click();
+  await chooseSetting(page, trigger, /^(Open in app|应用内打开)$/);
   await expect(trigger).toContainText(/Open in app|应用内打开/);
   await page.screenshot({ path: testInfo.outputPath('external-links-in-app.png'), fullPage: true });
 

@@ -5,6 +5,7 @@
  * 分组与控件 → 通用分区里的更新通道行切到 `next` 再切回 `latest`。断言分组标题、
  * 控件、代理输入框与通道名即 dist-tag，并留下整页截图。
  */
+import { chooseSetting } from './settings-menu.ts';
 import { expect, test } from '@playwright/test';
 import { appUrl, clickThroughGates, passModalGates } from '../../../support/trading.ts';
 
@@ -35,23 +36,19 @@ test('投资插件详情页里的通用、回放、代理分组', async ({ page 
   await expect(channelRow.getByTestId('settings-channel-update')).toBeVisible();
   const channelMenu = channelRow.getByTestId('settings-channel-menu');
   // 首次启动弹窗可能在切换后才出现。每次操作都走真实点击，并在重试时复原上次留下的通道。
-  async function selectChannel(channel: 'latest' | 'next'): Promise<void> {
-    await clickThroughGates(page, channelMenu);
-    await clickThroughGates(page, page.getByRole('menuitem', { name: channel, exact: true }));
-  }
   if (testInfo.retry > 0) {
     await expect(channelMenu).toHaveText(/latest|next/);
-    if ((await channelMenu.innerText()).includes('next')) await selectChannel('latest');
+    if ((await channelMenu.innerText()).includes('next')) await chooseSetting(page, channelMenu, 'latest');
   }
   await expect(channelMenu).toHaveText(/latest/);
-  await selectChannel('next');
+  await chooseSetting(page, channelMenu, 'next');
   await expect(channelMenu).toHaveText(/next/, { timeout: 30_000 });
   // 插件页是内部滚动容器:把这一行滚到视口中间再截图,别让它在底边被裁一半。
   await channelRow.evaluate((element) => { element.scrollIntoView({ block: 'center' }); });
   await page.waitForTimeout(400);
   await page.screenshot({ path: testInfo.outputPath('invest-plugin-settings-channel.png'), fullPage: true });
   // 收尾：切回 latest，别把通道留给后面的故事。
-  await selectChannel('latest');
+  await chooseSetting(page, channelMenu, 'latest');
   await expect(channelMenu).toHaveText(/latest/, { timeout: 30_000 });
   await expect(page.getByTestId('settings-proxy-url')).toBeVisible();
   await expect(page.getByTestId('settings-proxy-test')).toBeVisible();
