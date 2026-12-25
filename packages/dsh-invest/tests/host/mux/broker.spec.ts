@@ -161,6 +161,51 @@ describe('宽限与 lastTtl', () => {
     await broker.dispose();
   });
 
+  test('低频快照在两次轮询间仍能回放，最后一次退订照常释放', async () => {
+    vi.useFakeTimers();
+    const stop = vi.fn();
+    const open = vi.fn(async (sink: MuxSink): Promise<MuxHandle> => {
+      sink.push({ price: 7 }, { asOf: 100 });
+      return { mode: 'poll', intervalMs: 21_600_000, stop };
+    });
+    const plan: MuxPlanner = async () => ({ identity: 'fixing', delivery: 'latest', open });
+    const broker = createMuxBroker({ plan });
+    const first = await broker.subscribe(request(recorder().sink));
+    await vi.advanceTimersByTimeAsync(45_000);
+    first.stop();
+    const next = recorder();
+    const second = await broker.subscribe(request(next.sink));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(next.frames).toEqual([{ payload: { price: 7 }, meta: { asOf: 100, replay: true } }]);
+    second.stop();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await broker.dispose();
+  });
+
+  test('额外回放只覆盖一个慢轮询间隔，不延长流水的回放时间', async () => {
+    vi.useFakeTimers();
+    const plan: MuxPlanner = async ({ key }) => ({
+      identity: String(key), delivery: key === 'snapshot' ? 'latest' : 'journal',
+      open: async sink => {
+        sink.push({ price: 7 });
+        return { mode: 'poll', intervalMs: 60_000, stop: () => {} };
+      },
+    });
+    const broker = createMuxBroker({ plan });
+    await broker.subscribe(request(recorder().sink, 'snapshot'));
+    await broker.subscribe(request(recorder().sink, 'journal'));
+    await vi.advanceTimersByTimeAsync(30_001);
+    const after = recorder();
+    await broker.subscribe(request(after.sink, 'journal'));
+    expect(after.frames).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await broker.subscribe(request(after.sink, 'snapshot'));
+    expect(after.frames).toEqual([]);
+    await broker.dispose();
+  });
+
   test('最后一帧在 lastTtl 内对迟到者可见，过期后不再补发', async () => {
     vi.useFakeTimers();
     const sinks: MuxSink[] = [];

@@ -63,7 +63,7 @@ export interface MuxBrokerOptions {
   readonly schedule?: (fn: () => void, ms: number) => () => void;
   /** 最后一个引用离开后等多久停上游；缺省 30s。 */
   readonly graceMs?: number;
-  /** 最后一帧保留多久；缺省 30s。 */
+  /** 最后一帧通常保留多久，缺省 30s。慢轮询的 latest 额外覆盖一次轮询间隔。 */
   readonly lastTtlMs?: number;
   readonly warn?: (message: string) => void;
 }
@@ -129,7 +129,7 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
   }
 
   /** 共享条目的广播端：一份上游 → N 个订阅者。 */
-  function sinkOf(entry: Entry): MuxSink {
+  function sinkOf(entry: Entry, delivery: BrokerPlan['delivery']): MuxSink {
     return {
       push(payload, meta) {
         // 已退役条目的迟到帧（主要来自还在打开中的上游）不能再排 lastTtl 或分发给后来的订阅。
@@ -140,9 +140,19 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
           ...(meta === undefined ? {} : { meta: { ...meta, replay: undefined } }),
         };
         entry.cancelLastTtl?.();
-        entry.cancelLastTtl = schedule(() => {
+        const expire = () => {
           entry.cancelLastTtl = undefined;
           entry.last = undefined;
+        };
+        entry.cancelLastTtl = schedule(() => {
+          // open 可以同步推第一帧，此时才可靠地读到轮询间隔。低频快照在下次轮询前
+          // 仍是最新一帧，丢掉会让新页面一直等到下一轮。停上游仍按原宽限释放。
+          const handle = entry.handle;
+          const interval = handle?.intervalMs ?? 0;
+          if (handle?.mode === 'poll' && (delivery ?? handle.delivery) === 'latest'
+            && Number.isFinite(interval) && interval > lastTtlMs) {
+            entry.cancelLastTtl = schedule(expire, Math.min(interval, 2_147_483_647));
+          } else expire();
         }, lastTtlMs);
         for (const ref of entry.refs.values()) deliver(ref, payload, meta);
         return true;
@@ -211,7 +221,7 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
         entry = created;
         entries.set(plan.identity, created);
         // 先登记 refs 再 open：opener 可能在 await 里同步推帧。
-        entryOpening.set(created, plan.open(sinkOf(created)));
+        entryOpening.set(created, plan.open(sinkOf(created, plan.delivery)));
       }
       // 宽限内回来的订阅：取消关闭，直接复用。
       entry.cancelGrace?.();
