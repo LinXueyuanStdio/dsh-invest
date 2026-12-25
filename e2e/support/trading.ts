@@ -684,7 +684,13 @@ export async function openStrategyList(page: Page): Promise<void> {
   }
   const list = page.locator('.dsh-invest-strategy-list');
   const timeout = page.getByRole('alert').filter({ hasText: /signal timed out/i });
-  await expect(list.or(timeout).first()).toBeVisible({ timeout: 20_000 });
+  // 工作区恢复可能晚于首次点击。只在根面包屑明确指向非列表视图时再导航。
+  const restored = page.locator('[data-testid="trading-breadcrumb-root"]:not([aria-current])');
+  await expect.poll(async () => {
+    if (await list.isVisible() || await timeout.isVisible()) return true;
+    if (await restored.isVisible()) await restored.click({ timeout: 2_000 }).catch(() => undefined);
+    return false;
+  }, { timeout: 20_000 }).toBe(true);
   if (await timeout.isVisible()) await page.getByTestId('workspace-retry').click();
   await expect(list).toBeVisible({ timeout: 20_000 });
 }
