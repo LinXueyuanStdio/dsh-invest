@@ -35,14 +35,20 @@ async function clickToggle(page: Page, panelId: string): Promise<void> {
   const label = (await toggle.count()) > 0 ? await toggle.first().getAttribute('aria-label') : null;
   const named = page.getByRole('button', { name: label ?? panelId }).filter({ visible: true }).first();
   const barMoreButton = page.locator('.vela-mobilebar').getByRole('button', { name: /更多|More/ }).first();
-  // openChartTabs 返回的那一帧顶栏可能还在投影动作；先等两种入口之一出现，别立刻落到旧名字查找。
-  await expect.poll(async () => {
+  // openChartTabs 返回的那一帧顶栏可能还在投影动作；先等直接开关或「面板」菜单出现。
+  const ready = await expect.poll(async () => {
     if (await firstVisible(toggle) !== undefined) return 'direct';
     if (await firstVisible(moreTrigger) !== undefined) return 'more';
-    if (await firstVisible(barMoreButton) !== undefined && label !== null) return 'bar';
-    if (await named.isVisible().catch(() => false)) return 'named';
     return '';
-  }, { timeout: 30_000 }).not.toBe('');
+  }, { timeout: 10_000 }).not.toBe('').then(() => true, () => false);
+  if (!ready) {
+    // 详情页的 Details 是 Vela 按 aria-label 渲染的按钮；等不到直接开关时再走这条旧入口。
+    await expect.poll(async () => {
+      if (await firstVisible(barMoreButton) !== undefined && label !== null) return 'bar';
+      if (await named.isVisible().catch(() => false)) return 'named';
+      return '';
+    }, { timeout: 20_000 }).not.toBe('');
+  }
   const direct = await firstVisible(toggle);
   if (direct !== undefined) {
     await direct.click().catch(async () => {
