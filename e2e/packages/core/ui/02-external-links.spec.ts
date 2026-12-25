@@ -46,6 +46,11 @@ test('外部链接开关写进宿主偏好，左栏全局面板里点链接压�
   await openInvestPluginPage(page);
   const trigger = externalLinksTrigger(page);
   await trigger.scrollIntoViewIfNeeded();
+  // 重试沿用同一个宿主，上一轮可能已经保存了「应用内打开」。
+  if (testInfo.retry > 0 && /Open in app|应用内打开/.test(await trigger.innerText())) {
+    await trigger.click();
+    await page.getByRole('menuitem', { name: /^(Open in browser|浏览器打开)$/ }).click();
+  }
   await expect(trigger).toContainText(/Open in browser|浏览器打开/);
   await page.screenshot({ path: testInfo.outputPath('external-links-default.png'), fullPage: true });
 
@@ -78,7 +83,7 @@ test('外部链接开关写进宿主偏好，左栏全局面板里点链接压�
   await expect(page.locator('.dsh-invest-home-root, .dsh-invest-chart-root').first())
     .toBeVisible({ timeout: 20_000 });
   const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
-  if (await chartNav.isVisible().catch(() => false)) {
+  if (!(await page.locator('.dsh-invest-chart-root').isVisible())) {
     await ensureRailNav(page);
     await chartNav.click({ timeout: 8_000 });
   }
