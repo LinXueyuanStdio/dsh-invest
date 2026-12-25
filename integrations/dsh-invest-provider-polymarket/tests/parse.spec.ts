@@ -133,16 +133,18 @@ describe('市场列表与元数据', () => {
 
 describe('prices-history', () => {
   it('秒 → 毫秒,空 history 是合法页', () => {
-    expect(parsePriceHistory({ history: [] })).toEqual([]);
-    expect(parsePriceHistory({ history: [{ t: 1793559619, p: '0.1565' }] }))
+    expect(parsePriceHistory({ data: [] })).toEqual([]);
+    expect(parsePriceHistory({ data: [{ timestamp: 1793559619, price: '0.1565' }] }))
       .toEqual([{ time: 1793559619000, price: 0.1565 }]);
   });
 
   it('点的时间/价格不可读时抛错(不静默丢一个坑)', () => {
-    expect(() => parsePriceHistory({ history: [{ t: 'x', p: 0.5 }] })).toThrow(/第 0 项/);
-    expect(() => parsePriceHistory({ history: [{ t: 1, p: null }] })).toThrow(/第 0 项/);
+    expect(() => parsePriceHistory({ data: [{ timestamp: 'x', price: 0.5 }] })).toThrow(/第 0 项/);
+    expect(() => parsePriceHistory({ data: [{ timestamp: 1, price: null }] })).toThrow(/第 0 项/);
+    expect(() => parsePriceHistory({})).toThrow(/不是数组/);
+    expect(() => parsePriceHistory({ data: [], pagination: { has_more: true } })).toThrow(/未完整/);
     expect(() => parsePriceHistory(null)).toThrow(/不是对象/);
-    expect(() => parsePriceHistory({ history: 'nope' })).toThrow(/不是数组/);
+    expect(() => parsePriceHistory({ data: 'nope' })).toThrow(/不是数组/);
   });
 });
 

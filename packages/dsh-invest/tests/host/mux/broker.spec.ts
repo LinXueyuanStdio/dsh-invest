@@ -413,3 +413,17 @@ describe('失败与生命周期', () => {
     expect(open).not.toHaveBeenCalled();
   });
 });
+
+test('dataset 最后一个引用离开时立即把回收权交给 Hub', async () => {
+  const stop = vi.fn();
+  const plan: MuxPlanner = async () => ({ identity: 'shared', open: async () => ({ stop }) });
+  const broker = createMuxBroker({ plan, graceMs: 30_000 });
+  const subscribe = () => broker.subscribe({ ...request(recorder().sink), kind: 'dataset' });
+  const first = await subscribe();
+  const second = await subscribe();
+  first.stop();
+  expect(stop).not.toHaveBeenCalled();
+  second.stop();
+  second.stop();
+  expect(stop).toHaveBeenCalledTimes(1);
+});

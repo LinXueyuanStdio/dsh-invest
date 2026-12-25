@@ -7085,10 +7085,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             setExcluded: (workspace, scene, source, excluded) => {
               sceneStats.setExcluded(workspace, scene, source, excluded);
               sceneStats.flush();
+              datasetHub.refreshScenes({ scene, workspace });
             },
             setPinned: (workspace, scene, source) => {
               sceneStats.setPinned(workspace, scene, source);
               sceneStats.flush();
+              datasetHub.refreshScenes({ scene, workspace });
             },
             workspaceOf: async (req) => {
               // 文档里的 CLI/诊断写法是 `?workspace=<绝对路径>`；页面走会话头。

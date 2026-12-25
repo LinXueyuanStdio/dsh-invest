@@ -230,19 +230,22 @@ async function pinnedUpstreamFailure(
   const report = await sceneOf(page.request, one.scene, headers);
   const alert = await panel.locator('[role="alert"]').allTextContents();
   const candidate = report?.candidates.find((item) => item.source === one.source);
-  console.log('DIAG', one.scene, 'next=', report?.next, 'candidate=', JSON.stringify(candidate),
-    'alert=', JSON.stringify(alert));
   const usedPinned = (candidate?.lastSampleAt ?? 0) > sampleAt;
   const failedPinned = candidate?.lastError !== null
     && candidate?.lastError !== undefined
     && candidate.lastError.at > sampleAt;
-  // 场景采样把没细分的上游失败记成 error；钉住源连续失败同样按上游跳过。
-  const upstreamFailed = candidate?.lastError?.code === 'rate-limited'
-    || candidate?.lastError?.code === 'upstream-error'
-    || candidate?.lastError?.code === 'error';
-  if (!usedPinned || !failedPinned || !upstreamFailed) return undefined;
-  const reason = alert.join(' ').trim() || `lastError=${candidate?.lastError?.code ?? 'unknown'}`;
-  return `页面已按场景选中钉住的 ${one.source}，但该源上游失败/限流：${reason.slice(0, 160)}`;
+  if (!usedPinned || !failedPinned) return undefined;
+  const code = candidate.lastError.code;
+  const reason = alert.join(' ').trim();
+  // 不能仅凭一次失败采样跳过。必须看见可操作的错误态，或旧数据仍可读。
+  if (reason) {
+    await expect(panel.getByRole('alert').getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
+  } else {
+    await expectPrimaryValues(panel);
+  }
+  const evidence = reason.match(/HTTP\s*(?:401|403|429|451|5\d\d)|权限不足|限速|退避|冷却|超时|fetch failed|ECONNRESET/i);
+  if (!evidence && code !== 'rate-limited' && !(code === 'upstream-error' && !reason)) return undefined;
+  return `${one.source} 本轮采样 ${code}，${reason ? '可重试' : '保留已验证的旧数据'}，${evidence?.[0] ?? '未确定具体上游原因'}`;
 }
 
 for (const one of HOME_CASES) {
@@ -273,12 +276,11 @@ for (const one of HOME_CASES) {
         await chip.click();
       }
       const rows = panel.locator('.dsh-invest-home-ranking-row');
-      try {
+      await expect(rows.first().or(panel.getByRole('alert')).first()).toBeVisible({ timeout: 90_000 });
+      if (!await rows.first().isVisible()) {
+        const failure = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt);
+        if (failure !== undefined) test.skip(true, failure);
         await expect(rows.first()).toBeVisible({ timeout: 90_000 });
-      } catch (error) {
-        const reason = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt);
-        if (reason !== undefined) test.skip(true, reason);
-        throw error;
       }
       expect(await rows.count()).toBeGreaterThan(0);
       await expectPrimaryValues(panel);

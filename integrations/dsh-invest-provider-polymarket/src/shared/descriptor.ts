@@ -7,9 +7,8 @@
  * 三个上游:
  *  · `gamma-api.polymarket.com` —— 市场元数据(问题、outcome 标签、CLOB token id、
  *    成交量、24h 涨跌)。目录与快照都读它。
- *  · `clob.polymarket.com` —— 交易与价格序列。本包只用 `prices-history`(概率序列)
- *    与 `book`(盘口)以及原生 CLOB 下单。
- *  · `data-api.polymarket.com` —— live 账户的持仓(`GET /v2/positions`)。
+ *  · `clob.polymarket.com` —— 盘口与原生 CLOB 下单。
+ *  · `data-api.polymarket.com` —— 概率序列（GET /v2/prices-history）与 live 账户的持仓(`GET /v2/positions`)。
  *
  * @module dsh-invest-provider-polymarket/shared/descriptor
  */
@@ -133,9 +132,7 @@ export const FIDELITY_MINUTES: Readonly<Record<string, number>> = Object.freeze(
 /**
  * `prices-history` 单次允许的最大时间跨度(秒)。
  *
- * 上游对 `startTs`/`endTs` 跨度有 15 天上限,超了回 400
- * (`'startTs' and 'endTs' interval is too long`)。所以任何窗口都按 15 天切片;
- * 这个值不随 fidelity 变(实测 1440 也一样)。
+ * 最细的 5 分钟粒度按 15 天切片，含两端也小于 5000 个点。
  */
 export const PRICES_HISTORY_MAX_WINDOW_SECONDS = 15 * 86_400;
 
@@ -151,7 +148,7 @@ export const EVENT_KEYSET_PAGE_SIZE = 50;
 
 /** 切片请求的并发上限(上游是公共端点,别一次打满)。 */
 export const HISTORY_WINDOW_CONCURRENCY = 6;
-/** CLOB prices-history 官方 30/min；按 2.2s 一条摊平，给其它请求留余量。 */
+/** Data API 历史请求沿用保守的节流间隔，按 2.2s 一条摊平，给其它请求留余量。 */
 export const HISTORY_MIN_INTERVAL_MS = 2200;
 export const HISTORY_RETRY_DELAY_MS = 5_000;
 

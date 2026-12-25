@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+# 对每个待推送的分支提交做干净安装，避免工作区未提交的文件或旧 lib 掩盖错误。
+set -eu
+while read -r local_ref sha remote_ref remote_sha; do
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+  [ "$local_ref" != "(delete)" ] || continue
+  (
+    root=$(mktemp -d)
+    trap 'rm -rf "$root"' EXIT
+    git archive --format=tar -o "$root/source.tar" "$sha"
+    tar -xf "$root/source.tar" -C "$root"
+    rm "$root/source.tar"
+    unset $(git rev-parse --local-env-vars)
+    cd "$root"
+    export CI=true
+    echo "本地 CI $remote_ref $sha"
+    pnpm install --frozen-lockfile --prefer-offline
+    pnpm --filter dsh-invest-pine run build
+    pnpm run build
+    pnpm run check
+    pnpm run typecheck
+    pnpm run verify
+    pnpm run verify:plugin
+    pnpm --filter dsh-invest-pine run check:all
+    for i in 1 2 3; do
+      pnpm --filter dsh-invest run test --shard="$i/3"
+    done
+  ) </dev/null
+done

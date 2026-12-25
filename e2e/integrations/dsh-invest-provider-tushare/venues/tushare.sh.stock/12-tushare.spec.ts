@@ -16,6 +16,7 @@
  * 表示「这个 Token 确实能取数」。否则一条没权限的 Token 会让整个 providers 套件变红,
  * 而那不是代码的问题。
  */
+import { checkUnavailable } from '../../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 import { runProviderStory, type ProviderStory } from '../../../../support/provider-story.ts';
 
@@ -59,14 +60,14 @@ test.describe('provider / tushare 分钟线', () => {
       const url = `/dsh-invest/router/history?venue=tushare.sh.stock&ticker=600519`
         + `&timeframe=5m&from=${from}&to=${to}&limit=300`;
       const response = await fetch(url);
-      const body = await response.json().catch(() => ({})) as { data?: { bars?: unknown[] } };
+      const body = await response.json().catch(() => ({})) as { code?: string; message?: string; data?: { bars?: unknown[] } };
       const bars = body.data?.bars;
-      return { status: response.status, count: Array.isArray(bars) ? bars.length : 0 };
+      return { status: response.status, code: body.code, message: body.message, count: Array.isArray(bars) ? bars.length : 0 };
     });
-    // 该账户的 stk_mins 频次可能是 1 次/分钟（2026-11-26 实测 40203 +「1次/分钟」），
-    // 前面的目录/日线请求已经用掉额度时这里必然 429——那是配额，不是数据面坏了。
-    if (result.status === 429) test.skip(true, 'stk_mins 配额用尽（该账户 1 次/分钟），过一分钟再跑');
-    if (result.status === 404) test.skip(true, '账户没有「A股历史分钟」权限（上游 40203 → not-covered）');
+    if (result.status === 404 && result.code === 'not-covered' && /没有.*权限|权限不足/.test(result.message ?? '')) {
+      test.skip(true, 'TuShare 明确返回分钟线权限不足');
+    }
+    if (result.status !== 200) checkUnavailable('TuShare 分钟线', result.status, result);
     expect(result.status).toBe(200);
     expect(result.count).toBeGreaterThan(1);
   });

@@ -39,8 +39,11 @@ test.describe('US 标的详情 · FMP 美股', () => {
     );
     await expect(outcome).toBeVisible({ timeout: 90_000 });
     if (!(await page.locator('[data-testid="stock-detail-profile"]').isVisible().catch(() => false))) {
-      const reason = (await outcome.textContent())?.trim() ?? '没有简况内容';
-      test.skip(true, `FMP 简况没有 ready(上游失败/订阅不覆盖):${reason.slice(0, 120)}`);
+      const error = page.getByTestId('stock-detail-error');
+      await expect(error).toBeVisible();
+      await expect(error).toContainText(/rate-limited|429|退避|HTTP 40[23]|权限不足|配额/);
+      await expect(error.getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
+      test.skip(true, 'FMP 简况受限，已显示错误和重试入口');
     }
     await expect(panel).toHaveAttribute('data-source', /fmp/i);
     await shot(page, testInfo, 's12-fmp-profile');
@@ -51,10 +54,13 @@ test.describe('US 标的详情 · FMP 美股', () => {
     const newsState = page.locator(
       '[data-testid="stock-detail-news-item"], [data-testid="stock-detail-error"], [data-testid="stock-detail-empty"]',
     );
-    await expect(newsState).toBeVisible({ timeout: 90_000 });
+    await expect(newsState.first()).toBeVisible({ timeout: 90_000 });
     if (!(await newsItem.isVisible().catch(() => false))) {
-      const reason = (await newsState.textContent())?.trim() ?? '没有资讯内容';
-      test.skip(true, `FMP 资讯没有 ready(上游失败/当天无新闻):${reason.slice(0, 120)}`);
+      const error = page.getByTestId('stock-detail-error');
+      await expect(error).toBeVisible();
+      await expect(error).toContainText(/rate-limited|429|退避|HTTP 40[23]|权限不足|配额/);
+      await expect(error.getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
+      test.skip(true, 'FMP 资讯受限，已显示错误和重试入口');
     }
     await expect(newsItem).toBeVisible();
     await shot(page, testInfo, 's12-fmp-news');

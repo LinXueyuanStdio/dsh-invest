@@ -2,15 +2,15 @@
  * 上游 URL 的拼法(只此一处)。
  *
  * Gamma 的列表页用 `offset` 分页、单页上限 100;`prices-history` 用
- * `market`(CLOB token id)+ `startTs`/`endTs`(秒)+ `fidelity`(分钟)。
- * token id 是 77 位十进制,`market` 参数必须原样发,不能截断或转成浮点。
+ * `tokenId` + `start`/`end` + `bucketSeconds`（秒）。
+ * token id 是 77 位十进制,`tokenId` 参数必须原样发,不能截断或转成浮点。
  *
  * @module dsh-invest-provider-polymarket/host/urls
  */
 
 import {
   CATALOG_PAGE_SIZE,
-  CLOB_BASE,
+  DATA_API_BASE,
   EVENT_KEYSET_PAGE_SIZE,
   GAMMA_BASE,
   PRICES_HISTORY_MAX_WINDOW_SECONDS,
@@ -73,14 +73,12 @@ export function marketUrl(marketId: string, base: string = GAMMA_BASE): string {
 /**
  * 一段概率序列。
  *
- * 窗口由调用方切成 ≤15 天;超过上限时上游回 400
- * (`'startTs' and 'endTs' interval is too long`),所以这里**再夹一次** ——
- * 拼 URL 的函数自己保证不会发出一个必然被拒的请求。
+ * 窗口按 15 天切片，保证最细粒度也能装入一页。
  * @param tokenId - CLOB token id(十进制字符串)。
  * @param startSeconds - 窗口起点(秒,含)。
  * @param endSeconds - 窗口终点(秒,含)。
  * @param fidelityMinutes - 采样粒度(分钟)。
- * @param base - CLOB origin。
+ * @param base - Data API origin。
  * @returns 请求 URL。
  */
 export function pricesHistoryUrl(
@@ -88,16 +86,17 @@ export function pricesHistoryUrl(
   startSeconds: number,
   endSeconds: number,
   fidelityMinutes: number,
-  base: string = CLOB_BASE,
+  base: string = DATA_API_BASE,
 ): string {
   const end = Math.max(0, Math.floor(endSeconds));
   const start = Math.max(0, Math.floor(startSeconds));
   const clampedStart = Math.max(start, end - PRICES_HISTORY_MAX_WINDOW_SECONDS);
   const params = new URLSearchParams({
-    market: tokenId,
-    startTs: String(clampedStart),
-    endTs: String(end),
-    fidelity: String(Math.max(1, Math.floor(fidelityMinutes))),
+    tokenId,
+    start: String(clampedStart),
+    end: String(end),
+    bucketSeconds: String(Math.max(1, Math.floor(fidelityMinutes)) * 60),
+    limit: '5000',
   });
-  return `${base}/prices-history?${params.toString()}`;
+  return `${base}/v2/prices-history?${params.toString()}`;
 }

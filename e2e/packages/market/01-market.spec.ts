@@ -5,9 +5,25 @@
  * 真实 DSH 页面 + 真实公开行情：断言只看「出现/消失/顺序/几何」，不绑具体数字。
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type Locator } from '@playwright/test';
 import { selectAcross, touchDrag } from '../../support/touch.ts';
 import { marketPanel, marketTab, openMarket, openMarketTab, waitForRows } from '../../support/market.ts';
+
+// 等待同一张卡片的数据或降级。其它榜有行不代表市值榜可用。
+async function waitForCoins(page: Page, panel: Locator): Promise<void> {
+  const card = panel.locator('[data-module="coin-cap"]');
+  if (await waitForRows(page, card, 45_000, '.dsh-invest-market-row')) return;
+  const alert = card.getByRole('alert');
+  await expect(alert).toBeVisible();
+  await expect(alert.getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
+  const code = await alert.getAttribute('data-error-code');
+  const detail = await alert.getAttribute('title') ?? '';
+  if (/dataset hub|已达上限/i.test(detail)) throw new Error('本地订阅额度耗尽');
+  if (code === 'rate-limited' || (code === 'upstream-error' && /429|退避|超时|HTTP 5\d\d|fetch failed|timeout/i.test(detail))) {
+    test.skip(true, `CoinGecko 市值榜 ${code}，已显示重试入口`);
+  }
+  throw new Error(`市值榜无数据，未证实上游限制（${code}）`);
+}
 
 test.describe('US-17 行情页的分类版式', () => {
   test('十一个分类 tab，默认落在全球，三区域指数有真实报价', async ({ page }, testInfo) => {
@@ -236,7 +252,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     await page.screenshot({ path: testInfo.outputPath('market-convertible.png'), fullPage: true });
 
     const crypto = await openMarketTab(page, 'crypto');
-    if (!await waitForRows(page, crypto)) test.skip(true, 'CoinGecko 市值榜上游暂时不可达');
+    await waitForCoins(page, crypto);
     await expect(crypto).toContainText(/BTC 占比|BTC dominance/, { timeout: 20_000 });
     await expect(crypto.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 60_000 });
     await page.screenshot({ path: testInfo.outputPath('market-crypto.png'), fullPage: true });
@@ -281,7 +297,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     test.setTimeout(180_000);
     await openMarket(page);
     const crypto = await openMarketTab(page, 'crypto');
-    if (!await waitForRows(page, crypto, 120_000)) test.skip(true, 'CoinGecko 上游暂时不可达');
+    await waitForCoins(page, crypto);
 
     await crypto.locator('[data-module="coin-cap"] .dsh-invest-market-row.is-clickable').first().click();
     await expect(page.locator('.dsh-invest-page-stack')).toBeVisible({ timeout: 20_000 });
@@ -296,7 +312,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     test.setTimeout(240_000);
     await openMarket(page);
     const crypto = await openMarketTab(page, 'crypto');
-    if (!await waitForRows(page, crypto, 120_000)) test.skip(true, 'CoinGecko 上游暂时不可达');
+    await waitForCoins(page, crypto);
 
     await crypto.locator('[data-module="coin-cap"] .dsh-invest-market-row.is-clickable').first().click();
     // 图表区里还挂着 dock 实例（同样是 instrument-detail-page），按 data-variant 收窄到整页。

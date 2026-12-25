@@ -106,11 +106,12 @@ jobs:
               // packages/ —— 页面插件与核心面
               { path: "e2e/packages/watchlist" },
               // 订阅平面的传输层判据:一页一条 /dsh-invest/mux、自选不再轮询报价。
-              { path: "e2e/packages/core/mux" },
+              { path: "e2e/packages/core/mux", env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 资产页:交易页建一条 paper Executor Session,再回投资导航组点「资产」;不依赖公网行情。
               { path: "e2e/packages/asset" },
               // 行情页:消费 sina/tencent/eastmoney 的 dataset;不要求九个分区全绿。
               { path: "e2e/packages/market" },
+              { path: "e2e/packages/valuation" },
               { path: "e2e/packages/app-world" },
               { path: "e2e/packages/chart" },
               // 交易故事里的 agent 那条走**脚本化模型**：只替换模型那一层，
@@ -164,7 +165,7 @@ jobs:
               // Token Plan 与 ccxt 都是本地替身(见 e2e/fixtures),agent 的模型请求也发到替身。
               { path: "e2e/rsi" },
               // 资源账单:启动 → 打开投资 tab 的 CPU/堆/DOM/网络,不设耗时阈值。
-              { path: "e2e/performance" },
+              { path: "e2e/performance", env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 文档配图：每个 md 一条，截图写回 apps/docs/content/_screenshots。
               { path: "e2e/docs" },
               // 国内用户身份:产品面(zh-CN / 红涨绿跌 / A 股)与装包来源(npmmirror)。

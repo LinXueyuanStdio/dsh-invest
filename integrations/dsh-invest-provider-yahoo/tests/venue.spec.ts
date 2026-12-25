@@ -107,13 +107,13 @@ describe('yahooHistoryFacet', () => {
     expect(Number(url.searchParams.get('period1'))).toBe(Math.floor((NOW - 7 * 86_400_000) / 1000));
   });
 
-  it('请求带 UA 与 interval', async () => {
+  it('请求带 interval，使用运行时默认客户端标识', async () => {
     const facet = yahooHistoryFacet('us', { now: () => NOW });
     const port = fakePort(() => ({ status: 200, body: bodyOf(3, NOW) }));
     await facet.fetch(query({}, { limit: 3 }), port);
     const url = new URL(port.calls[0]!.url);
     expect(url.searchParams.get('interval')).toBe('1m');
-    expect(port.calls[0]!.headers?.['User-Agent']).toMatch(/Mozilla/);
+    expect(port.calls[0]!.headers?.['User-Agent']).toBeUndefined();
   });
 
   it('超出保留期的窗口不发请求、直接空页', async () => {

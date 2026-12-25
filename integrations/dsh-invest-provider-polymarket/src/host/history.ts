@@ -3,7 +3,7 @@
  *
  * 上游的两个硬约束决定了这一层的形状:
  *
- *  1. `prices-history` 只接受 `startTs`/`endTs`,且跨度 **≤15 天**(超了回 400)。
+ *  1. `prices-history` 每页取 5000 个点，最细的 5 分钟粒度按 15 天切片最多 4321 个点。
  *     所以任何一次读取都按 15 天切片;切片从 `to` 往**过去**走,先拿到紧邻 `to`
  *     的那一段 —— 图表的回溯分页正是这么一页页往前接的。
  *  2. 上游没有 K 线、也没有成交量,只有 `(t, p)` 的点。桶内 OHLC 由
@@ -17,7 +17,7 @@
 
 import type { Bar, EgressPort, HistoryFacet, HistoryQuery } from 'dsh-invest';
 import {
-  CLOB_BASE,
+  DATA_API_BASE,
   FIDELITY_MINUTES,
   GAMMA_BASE,
   HISTORY_MAX_WINDOWS,
@@ -42,7 +42,7 @@ interface Window {
 
 /** 历史切面的构造参数。 */
 export interface HistoryOptions {
-  /** CLOB origin(测试/镜像可换)。 */
+  /** Data API origin(测试/镜像可换)。 */
   readonly base?: string;
   /** Gamma origin(回查 token 用)。 */
   readonly gammaBase?: string;
@@ -54,7 +54,7 @@ export interface HistoryOptions {
   readonly maxWindows?: number;
   /** 切片请求的并发上限。 */
   readonly concurrency?: number;
-  /** 两次 CLOB prices-history 请求之间的最小间隔；0 只用于测试。 */
+  /** 两次 Data API prices-history 请求之间的最小间隔；0 只用于测试。 */
   readonly minIntervalMs?: number;
   /** 429/5xx 重试的基础退避；0 表示测试里不重试。 */
   readonly retryDelayMs?: number;
@@ -134,7 +134,7 @@ async function mapLimited<T, R>(
  * @param tokenId - CLOB token id。
  * @param window - 15 天内的窗口。
  * @param fidelity - 采样粒度(分钟)。
- * @param base - CLOB origin。
+ * @param base - Data API origin。
  * @returns 点(未排序)。
  */
 async function readWindow(
@@ -151,7 +151,7 @@ async function readWindow(
     const response = await limit(() => port.fetchJson(url));
     if (response.status === 429 || response.status >= 500) {
       if (attempt >= 2 || retryDelayMs <= 0) {
-        const error = errorOfStatus(response.status, 'clob prices-history');
+        const error = errorOfStatus(response.status, 'Data API prices-history');
         throw error;
       }
       await new Promise((resolve) => { setTimeout(resolve, retryDelayMs * (attempt + 1)); });
@@ -159,7 +159,7 @@ async function readWindow(
     }
     if (response.status !== 200) {
       const message = messageOfBody(response.body);
-      const error = errorOfStatus(response.status, 'clob prices-history');
+      const error = errorOfStatus(response.status, 'Data API prices-history');
       throw message === undefined ? error : new PolymarketError(error.code, `${error.message}:${message}`);
     }
     return parsePriceHistory(response.body);
@@ -190,7 +190,7 @@ function createLimiter(minIntervalMs: number): <T>(run: () => Promise<T>) => Pro
  * @returns `history` 切面。
  */
 export function createPolymarketHistory(options: HistoryOptions = {}): HistoryFacet {
-  const base = options.base ?? CLOB_BASE;
+  const base = options.base ?? DATA_API_BASE;
   const gammaBase = options.gammaBase ?? GAMMA_BASE;
   const resolver = options.resolver ?? createTokenResolver({ base: gammaBase });
   const now = options.now ?? (() => Date.now());

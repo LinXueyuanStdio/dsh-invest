@@ -12,6 +12,7 @@
  * @module e2e/integrations/dsh-invest-provider-fmp/02-watchlist
  */
 
+import { checkUnavailable } from '../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 import { openWatchlist, resetWatchlist, surface, watchlistDocument } from '../../../support/watchlist.ts';
 
@@ -34,12 +35,10 @@ test.describe('FMP-2 自选', () => {
      */
     const probe = await page.evaluate(async () => {
       const response = await fetch('/dsh-invest/router/history?venue=fmp&ticker=AAPL&timeframe=1d&limit=30');
-      const body = await response.json().catch(() => null) as { ok?: boolean; code?: string } | null;
-      return { status: response.status, code: body?.code };
+      const body = await response.json().catch(() => null) as { ok?: boolean; code?: string; message?: string } | null;
+      return { status: response.status, code: body?.code, message: body?.message };
     });
-    if (probe.status === 429 || probe.code === 'rate-limited') {
-      test.skip(true, 'FMP 限速(HTTP 429)，跳过自选行情断言');
-    }
+    if (probe.status !== 200) checkUnavailable('FMP 自选', probe.status, probe);
 
     const panel = surface(page);
     const dialog = page.getByTestId('batch-dialog');

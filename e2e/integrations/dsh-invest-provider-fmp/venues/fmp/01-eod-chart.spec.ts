@@ -15,6 +15,7 @@
  * @module e2e/integrations/dsh-invest-provider-fmp/01-eod-chart
  */
 
+import { checkUnavailable } from '../../../../support/upstream.ts';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
@@ -110,7 +111,7 @@ test.describe('FMP-1 EOD 图表', () => {
 
     const response = await barsResponse;
     // FMP 免费档按日限流;额度用尽时整条故事没有可画的数据,不是界面的错。
-    if (response.status() === 429) test.skip(true, 'FMP 限速(HTTP 429)，跳过 EOD 图表断言');
+    if (response.status() !== 200) checkUnavailable('FMP 图表', response.status(), await response.json());
     expect(response.status()).toBe(200);
     const body = await response.json() as { bars?: unknown[]; asOf?: number };
     const payload = (body as { readonly data?: { readonly bars?: unknown[] } }).data ?? body;

@@ -17,7 +17,7 @@ function listPort(pages: readonly (readonly Record<string, unknown>[])[]) {
       return { status: 200, body: page ?? [] };
     }
     // 历史面:空序列足够(这个用例只关心「有没有再打 Gamma」)。
-    return { status: 200, body: { history: [] } };
+    return { status: 200, body: { data: [] } };
   });
 }
 
@@ -64,9 +64,9 @@ describe('目录与历史的 token 缓存', () => {
         return { status: 200, body: { events: [{ id: 'e1', title: 'E', markets: [gammaMarket()] }] } };
       }
       if (url.includes('/prices-history')) {
-        const start = Number(queryOf(url, 'startTs') ?? 0);
-        const end = Number(queryOf(url, 'endTs') ?? 0);
-        return { status: 200, body: { history: points.filter((one) => one.t >= start && one.t <= end) } };
+        const start = Number(queryOf(url, 'start') ?? 0);
+        const end = Number(queryOf(url, 'end') ?? 0);
+        return { status: 200, body: { data: points.filter((one) => one.t >= start && one.t <= end).map(({ t, p }) => ({ timestamp: t, price: p })) } };
       }
       return { status: 404, body: null };
     });

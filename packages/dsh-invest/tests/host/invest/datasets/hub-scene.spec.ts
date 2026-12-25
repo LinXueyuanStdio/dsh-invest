@@ -134,7 +134,10 @@ describe('DatasetHub 场景模式', () => {
     const { sink } = collector();
     await hub.subscribe('market:global', {}, undefined, sink, 'scene');
     expect(read).toHaveBeenCalledTimes(1);
-    hub.refreshScenes();
+    hub.refreshScenes({ scene: 'market:other', workspace: undefined });
+    hub.refreshScenes({ scene: 'market:global', workspace: '/other' });
+    expect(read).toHaveBeenCalledTimes(1);
+    hub.refreshScenes({ scene: 'market:global', workspace: undefined });
     await vi.advanceTimersByTimeAsync(0);
     expect(read).toHaveBeenCalledTimes(2);
     hub.dispose();

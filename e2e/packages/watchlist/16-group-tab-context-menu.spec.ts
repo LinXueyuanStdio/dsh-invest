@@ -119,7 +119,7 @@ test.describe('US-24 自选分组页签右键菜单', () => {
   });
 
   test('深色下菜单与目标高亮仍可读', async ({ page }, testInfo) => {
-    await openSettings(page, test);
+    await openSettings(page);
     await page.getByRole('button', { name: /深色|Dark/ }).click();
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);

@@ -44,11 +44,11 @@ function fakePort(
       if (options.pricesStatus !== undefined) {
         return { status: options.pricesStatus, body: { error: 'nope' } };
       }
-      const start = Number(queryOf(url, 'startTs') ?? 0);
-      const end = Number(queryOf(url, 'endTs') ?? 0);
+      const start = Number(queryOf(url, 'start') ?? 0);
+      const end = Number(queryOf(url, 'end') ?? 0);
       return {
         status: 200,
-        body: { history: points.filter((one) => one.t >= start && one.t <= end) },
+        body: { data: points.filter((one) => one.t >= start && one.t <= end).map(({ t, p }) => ({ timestamp: t, price: p })) },
       };
     }
     if (url.includes('/markets/')) return { status: 200, body: gammaMarket() };
@@ -124,7 +124,12 @@ describe('history.fetch', () => {
     const priceCalls = port.calls.filter((url) => url.includes('/prices-history'));
     expect(priceCalls).toHaveLength(3);
     // 每片都带**比日线更细**的 fidelity(60 分钟点),否则每根 K 线都是 O=H=L=C 的十字星。
-    for (const url of priceCalls) expect(queryOf(url, 'fidelity')).toBe('60');
+    for (const url of priceCalls) {
+      expect(new URL(url).pathname).toBe('/v2/prices-history');
+      expect(queryOf(url, 'tokenId')).toBeTruthy();
+      expect(queryOf(url, 'bucketSeconds')).toBe('3600');
+      expect(queryOf(url, 'limit')).toBe('5000');
+    }
   });
 
   it('token 回查命中缓存:第二次取数不再打 Gamma', async () => {

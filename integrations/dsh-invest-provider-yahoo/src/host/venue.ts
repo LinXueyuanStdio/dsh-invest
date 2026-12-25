@@ -8,7 +8,7 @@
  */
 
 import type { Bar, HistoryFacet, HistoryQuery } from 'dsh-invest';
-import { TIMEFRAMES, USER_AGENT, type YahooMarket } from '../shared/descriptor.ts';
+import { TIMEFRAMES, type YahooMarket } from '../shared/descriptor.ts';
 import { YahooError, barsOf } from './parse.ts';
 import { yahooSymbolOf } from './symbol.ts';
 import { chartUrl, retentionMsOf } from './url.ts';
@@ -83,7 +83,6 @@ export function yahooHistoryFacet(
 
       const response = await port.fetchJson(
         chartUrl({ symbol, timeframe, from, to, ...(options.base === undefined ? {} : { base: options.base }) }),
-        { headers: { 'User-Agent': USER_AGENT } },
       );
       if (response.status === 429) throw new Error('HTTP 429');
       if (response.status === 404) throw new YahooError('Yahoo 不认识这个标的', 'not-covered');

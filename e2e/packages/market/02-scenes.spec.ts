@@ -101,20 +101,3 @@ test.describe('US-17e 场景选择诊断', () => {
     }
   });
 });
-
-
-test.describe('US-17f 未配置的估值卡', () => {
-  test('估值双源都没配 Token 时卡片不出现', async ({ page }) => {
-    const configured = [process.env.LIXINGER_TOKEN, process.env.TUSHARE_TOKEN]
-      .some((value) => value !== undefined && value !== '');
-    test.skip(configured, '环境里配了估值 Token，估值卡应该出现');
-    test.setTimeout(180_000);
-    await openMarket(page);
-    const aShare = await openMarketTab(page, 'a-share');
-    // 大盘段先出指数，证明页面本身已经就绪。
-    await expect(aShare.locator('section[data-section="indices"]')).toBeVisible({ timeout: 20_000 });
-    await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
-    // 估值场景的候选（理杏仁）没有 Token / 没装 provider：整段默认隐藏，不画错误卡。
-    await expect(aShare.locator('section[data-section="valuation"]')).toHaveCount(0);
-  });
-});

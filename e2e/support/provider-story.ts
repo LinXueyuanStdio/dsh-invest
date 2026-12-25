@@ -15,6 +15,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { findChartSymbolVenue, openChartSymbolSearch, openChartTabs } from './chart.ts';
+import { checkUnavailable, restriction } from './upstream.ts';
 import { workspaceDir } from './env.ts';
 
 /** 一条 provider 故事。 */
@@ -70,6 +71,8 @@ export interface ProviderStory {
 interface CatalogProbe {
   readonly status: number;
   readonly count: number;
+  readonly code?: string;
+  readonly message?: string;
   /** 第一行的 ticker(大盘目录也只需要一条来验证「点得中」)。 */
   readonly first?: string;
 }
@@ -88,11 +91,11 @@ async function probeCatalog(page: Page, venue: string): Promise<CatalogProbe | u
     return await page.evaluate(async (id: string) => {
       // 只要一行:这条探测回答的是「目录取不取得到」,不是「有多全」。
       const response = await fetch(`/dsh-invest/data/${encodeURIComponent(id)}/symbols?limit=1`);
-      const body = await response.json().catch(() => ({})) as { symbols?: unknown; total?: unknown };
+      const body = await response.json().catch(() => ({})) as { symbols?: unknown; total?: unknown; code?: string; message?: string };
       const rows = Array.isArray(body.symbols) ? body.symbols : [];
       const first = rows.find((one: unknown) => typeof (one as { ticker?: unknown })?.ticker === 'string');
       return {
-        status: response.status,
+        status: response.status, code: body.code, message: body.message,
         count: typeof body.total === 'number' ? body.total : rows.length,
         ...(first === undefined ? {} : { first: (first as { ticker: string }).ticker }),
       };
@@ -169,9 +172,12 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
 
   /** 这个源发出的数据请求(状态码 + URL),用来证明"真的取到了"。 */
   const responses: string[] = [];
+  const failures = new Map<string, import('@playwright/test').Response>();
   page.on('response', (response) => {
     if (response.url().includes('/dsh-invest/data/') || response.url().includes('/dsh-invest/router/history')) {
-      responses.push(`${response.status()} ${response.url()}`);
+      const key = `${response.status()} ${response.url()}`;
+      if (!response.ok()) failures.set(key, response);
+      responses.push(key);
     }
   });
 
@@ -185,16 +191,15 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
    */
   let catalog = await probeCatalog(page, story.id);
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    // 不让后一次冷却状态遮住首个 502 的协议错误。
+    if (catalog?.status === 502 && !restriction(catalog.status, catalog)) checkUnavailable(story.name, 502, catalog);
     if (catalog !== undefined && catalog.status === 200 && catalog.count > 0) break;
     await page.waitForTimeout(2_000);
     catalog = await probeCatalog(page, story.id);
   }
-  if (catalog === undefined || catalog.status !== 200 || catalog.count === 0) {
-    // eslint-disable-next-line no-console
-    console.log(`[e2e] skip provider/${story.id}: 目录 HTTP ${catalog?.status ?? '—'},${catalog?.count ?? 0} 条`);
-    test.skip(true, `${story.name} 的目录取不到(HTTP ${catalog?.status ?? '—'},${catalog?.count ?? 0} 条):多半是网络/地域问题,不是界面`);
-    return;
-  }
+  if (!catalog) throw new Error(`${story.name} 目录请求未收到响应`);
+  if (catalog.status !== 200) checkUnavailable(`${story.name} 目录`, catalog.status, catalog);
+  expect(catalog.count, `${story.name} 返回空目录`).toBeGreaterThan(0);
 
   // 目录会变的故事:用第一行反查检索词与 ticker(写死的标的会随市场结算消失)。
   const first = story.discover === 'first' ? catalog.first : undefined;
@@ -219,7 +224,17 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   if (story.catalogWaitMs !== undefined && story.catalogWaitMs > 0) {
     const indexed = await waitForCatalogRow(page, story, ticker, query, story.catalogWaitMs);
     if (!indexed) {
-      test.skip(true, `${story.name} 的目录索引在 ${Math.round(story.catalogWaitMs / 1000)} 秒内没有 ${ticker}（刷新被上游退避/排队），跳过`);
+      const errors = await page.evaluate(async (venue) => {
+        const response = await fetch('/dsh-invest/catalog/status');
+        if (!response.ok) throw new Error('目录状态不可读');
+        const { slots } = await response.json();
+        return slots.filter((slot: { venue: string }) => slot.venue === venue);
+      }, story.id);
+      const only = errors.length === 1 ? errors[0] : undefined;
+      if (only?.rows === 0 && only.lastError) {
+        checkUnavailable(story.name, only.lastError.code === 'rate-limited' ? 429 : 502, only.lastError);
+      }
+      throw new Error(`${story.name} 目录可读，但索引缺失 ${ticker}`);
     }
   }
 
@@ -274,7 +289,7 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   const barsOf = (): string[] => responses.filter((one) => {
     const url = one.slice(4);
     if (url.includes('/router/history')) return venues.some((venue) => matchesVenue(url, venue));
-    return venues.some((venue) => url.includes(`/data/${venue}/bars`) || url.includes(`/data/${venue}.`));
+    return venues.some((venue) => url.includes(`/data/${venue}/bars`) || (url.includes(`/data/${venue}.`) && new URL(url).pathname.endsWith('/bars')));
   });
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline && barsOf().length === 0) await page.waitForTimeout(500);
@@ -285,11 +300,9 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
     throw new Error(`点中 ${story.name} 的 ${ticker} 之后没有发出 K 线请求（/router/history 或 /data/{${venues.join('|')}}/bars）`);
   }
   if (!bars.some((one) => one.startsWith('200 '))) {
-    const status = bars[bars.length - 1]?.slice(0, 3) ?? '—';
-    // eslint-disable-next-line no-console
-    console.log(`[e2e] skip provider/${story.id}: bars HTTP ${status}`, bars);
-    test.skip(true, `${story.name} 的 K 线取数失败(HTTP ${status}):是这个源在这里取不到数,不是界面`);
-    return;
+    const response = failures.get(bars.at(-1)!);
+    if (!response) throw new Error('缺少 K 线失败响应');
+    checkUnavailable(`${story.name} K 线`, response.status(), await response.json());
   }
 
   // 顶栏切换后人类看到的是本地化名称（例如 700.HK → 腾讯控股），不一定带 ticker；
@@ -331,17 +344,11 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
       const ticker = value.slice(split + 1);
       const response = await fetch(`/dsh-invest/router/history?venue=${encodeURIComponent(venue)}&ticker=${encodeURIComponent(ticker)}&timeframe=1d&limit=100`);
       // `/router/history` 的成功信封是 `{ ok: true, data: { bars, venue, … } }`。
-      const body = await response.json().catch(() => ({})) as { data?: { bars?: unknown } };
+      const body = await response.json().catch(() => ({})) as { code?: string; message?: string; data?: { bars?: unknown } };
       const bars = body.data?.bars;
-      return { status: response.status, bars: Array.isArray(bars) ? bars.length : -1 };
+      return { status: response.status, code: body.code, message: body.message, bars: Array.isArray(bars) ? bars.length : -1 };
     }, instrument);
-    if (probe.status !== 200) {
-      // 与上面 bars 那段同一取舍:上游取不到数不是界面的错,skip 并写明状态码。
-      // eslint-disable-next-line no-console
-      console.log(`[e2e] skip provider/${story.id}: 日线 HTTP ${probe.status}(${instrument})`);
-      test.skip(true, `${story.name} 的日线取数失败(HTTP ${probe.status}):多半是网络/上游,不是界面`);
-      return;
-    }
+    if (probe.status !== 200) checkUnavailable(`${story.name} 日线`, probe.status, probe);
     // 只断言 200 会放过「一页只回 1 根」—— 那正是回溯分页断掉的样子。
     expect(probe.bars, `${instrument} 的日线少于 2 根`).toBeGreaterThan(1);
   }

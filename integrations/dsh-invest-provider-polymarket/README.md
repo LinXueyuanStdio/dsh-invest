@@ -28,8 +28,8 @@ CCXT 4.5.90 **确实**支持 Polymarket，而且是两条线：
 - 目录的粒度是「事件里的市场」，搜索要按问题文本，不按币种。
 
 所以这里按仓库的规矩（**一个上游源一个包**）直接走 Polymarket 的公开 REST：
-`gamma-api.polymarket.com`（元数据）、`clob.polymarket.com`（概率序列 / 盘口 / 下单）、
-`data-api.polymarket.com`（live 持仓），出站全部经宿主注入的出站面（代理 / 并发闸 / 计量 / 超时）。
+`gamma-api.polymarket.com`（元数据）、`clob.polymarket.com`（盘口 / 下单）、
+`data-api.polymarket.com`（概率序列 / live 持仓），出站全部经宿主注入的出站面（代理 / 并发闸 / 计量 / 超时）。
 
 ## 市场家族
 
@@ -60,14 +60,14 @@ slug 在重名时会被上游改成 `<slug>-568` 这类形式，拿它当持久�
 | 切面 | 做什么 | 关键取舍 |
 |---|---|---|
 | `catalog` | 按 24h 成交额排序的前 3 页（300 个市场、约 600 个 outcome） | Gamma 单页上限 100；再多会让图表预注册的标的表变成几 MB |
-| `history` | `1h` / `4h` / `1d` / `1w` / `1M` 的概率 K 线 | 上游只接受 ≤15 天窗口；按 15 天切片、从 `to` 往过去走 |
+| `history` | `1h` / `4h` / `1d` / `1w` / `1M` 的概率 K 线 | 按 15 天切片，从 `to` 往过去走，每页最多 5000 点 |
 | `snapshot` | 最新概率、24h 涨跌、24h 成交额 | 与目录同一次读取；`changePct` 只给第一个 outcome |
 | `detail` | 简况：结果、概率、结算时间、全部 outcome、结算规则 | 一次 `GET /markets/<id>` |
 | `execution` | 本地 paper + 原生 CLOB live | 见下一节；live 需要钱包私钥 / API 凭据 / allowance |
 
 ### K 线怎么来的
 
-`prices-history` 给的是 `{history:[{t,p}]}`：某一刻的中间价，**没有 OHLC、没有
+`GET /v2/prices-history` 给的是 `{data:[{timestamp,price}]}`：某一刻的中间价，**没有 OHLC、没有
 成交量**。所以：
 
 - 桶内 `open` = 第一个点、`close` = 最后一个点、`high/low` = 极值；

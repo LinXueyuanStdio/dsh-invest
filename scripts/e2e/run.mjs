@@ -79,6 +79,11 @@ async function loadLocalEnv() {
 }
 
 const loadedEnvKeys = await loadLocalEnv();
+// 独立估值套件从没有凭据的干净宿主启动，不影响真实源套件。
+if (process.env.DSH_E2E_PATH === 'e2e/packages/valuation') {
+  delete process.env.TUSHARE_TOKEN;
+  delete process.env.LIXINGER_TOKEN;
+}
 if (loadedEnvKeys.length > 0) {
   console.log(`[e2e] 已载入仓库 .env 的 ${loadedEnvKeys.length} 个变量（值不打印）`);
 }

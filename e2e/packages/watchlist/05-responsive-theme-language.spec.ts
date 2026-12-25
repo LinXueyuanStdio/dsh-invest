@@ -36,7 +36,7 @@ test.describe('US-5 窄屏、主题与语言', () => {
       await expect(gridHead(page)).toContainText('Trend');
       await page.screenshot({ path: testInfo.outputPath('us5-narrow.png') });
 
-      await openSettings(page, test);
+      await openSettings(page);
       await page.getByRole('button', { name: /深色|Dark/ }).click();
       await page.keyboard.press('Escape');
       await page.waitForTimeout(500);
@@ -45,7 +45,7 @@ test.describe('US-5 窄屏、主题与语言', () => {
       await page.screenshot({ path: testInfo.outputPath('us5-dark.png') });
 
       // 英文（默认）→ 中文
-      await openSettings(page, test);
+      await openSettings(page);
       await page.getByRole('dialog').getByRole('button', { name: /英语|English/ }).first().click();
       await page.getByText('中文', { exact: true }).first().click();
       await page.keyboard.press('Escape');
@@ -55,7 +55,7 @@ test.describe('US-5 窄屏、主题与语言', () => {
       await page.screenshot({ path: testInfo.outputPath('us5-chinese.png') });
 
       // 中文 → English
-      await openSettings(page, test);
+      await openSettings(page);
       await page.getByRole('dialog').getByRole('button', { name: '中文', exact: true }).click();
       await page.getByText('English', { exact: true }).first().click();
       await page.keyboard.press('Escape');
