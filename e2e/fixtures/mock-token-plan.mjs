@@ -76,12 +76,21 @@ function messageText(message) {
     .join('\n');
 }
 
-/** 最后一条 user 消息的文本。 */
-function lastUserText(messages) {
+/**
+ * 模型上下文可能在真实指令后追加 user 角色的环境说明。只按最近的交易指令
+ * 划分回合，方向和工具计数必须使用同一个边界。
+ */
+function orderTurn(messages) {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === 'user') return messageText(messages[index]);
+    if (messages[index]?.role !== 'user') continue;
+    const text = messageText(messages[index]);
+    const order = /(?:买入 (0[.]0015)|平仓：卖出 qty=([0-9]+(?:[.][0-9]+)?)) BTC\/USDT/u.exec(text);
+    if (!order) continue;
+    const calls = messages.slice(index + 1).reduce((sum, message) =>
+      sum + (message?.role === 'assistant' && Array.isArray(message.tool_calls) ? message.tool_calls.length : 0), 0);
+    return { close: order[2] !== undefined, qty: Number(order[2] ?? order[1]), calls };
   }
-  return '';
+  return undefined;
 }
 
 /** 最后一条 tool 结果的正文。 */
@@ -90,17 +99,6 @@ function lastToolText(messages) {
     if (messages[index]?.role === 'tool') return messageText(messages[index]);
   }
   return '';
-}
-
-/** 自最后一条 user 消息之后已经发出的工具调用数。 */
-function toolCallsSinceLastUser(messages) {
-  let count = 0;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role === 'user') break;
-    if (message?.role === 'assistant' && Array.isArray(message.tool_calls)) count += message.tool_calls.length;
-  }
-  return count;
 }
 
 /**
@@ -146,12 +144,9 @@ function instrumentOf(target) {
  * 调用数而不是次数计数器决定走到哪一步，重试同一个请求也不会错位。
  */
 function chatTurnOf(messages) {
-  const user = lastUserText(messages);
-  const close = /平仓|close|sell/i.test(user);
-  /* 平仓数量由用户消息带过来（故事按当前持仓读出来），重试时不会只卖一半。 */
-  const requestedQty = /qty=([0-9]+(?:\.[0-9]+)?)/i.exec(user)?.[1];
-  const closeQty = requestedQty === undefined ? RSI_QTY : Number(requestedQty);
-  const calls = toolCallsSinceLastUser(messages);
+  const order = orderTurn(messages);
+  if (!order || !Number.isFinite(order.qty) || order.qty <= 0) return { text: '没有可执行的交易指令。' };
+  const { close, qty: closeQty, calls } = order;
   if (calls === 0) {
     return { tool: { name: 'executor.actions', args: { executorSessionId: 'live' } } };
   }
@@ -239,7 +234,7 @@ export async function startTokenPlan() {
         chatTextResponse(response, model, turn.text ?? '完成。');
         return;
       }
-      const calls = toolCallsSinceLastUser(body.messages);
+      const calls = orderTurn(body.messages).calls;
       sse(response, {
         id: 'chatcmpl-rsi',
         object: 'chat.completion.chunk',

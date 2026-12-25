@@ -218,7 +218,7 @@ test.describe('US-101 Token RSI 路径:从 Token Plan 到实盘盈利再续费',
     await boughtPanel.screenshot({ path: testInfo.outputPath('rsi-06-bought.png') });
 
     // 等这一轮收尾再发下一条：agent 还在流式输出时输入框不接受新消息。
-    await page.waitForTimeout(1_500);
+    await expect(page.getByRole('button', { name: /^(Send message|发送消息)$/ }).first()).toBeVisible({ timeout: 30_000 });
     /*
      * 平仓数量按「当前实际持仓」算，而不是写死 0.0015：故事失败重试时同一个
      * live 会话里可能已经累积了上一轮的仓位，只卖固定数量会留下残余。
