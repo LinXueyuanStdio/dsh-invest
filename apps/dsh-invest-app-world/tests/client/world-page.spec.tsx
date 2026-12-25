@@ -375,7 +375,10 @@ describe('WorldPage', () => {
       expect(data.lastParamsOf('worldbank:snapshot')?.['indicator']).toBe('NY.GDP.PCAP.CD');
       await act(async () => { await vi.advanceTimersByTimeAsync(450); });
       expect(data.countOf('worldbank:snapshot')).toBe(2);
-      expect(data.lastParamsOf('worldbank:snapshot')?.['indicator']).toBe('NY.GDP.MKTP.KD.ZG');
+      const next = data.lastParamsOf('worldbank:snapshot')?.['indicator'];
+      expect(next).not.toBe('NY.GDP.PCAP.CD');
+      act(() => { byTestId(mounted.container, 'world-tour-next')!.click(); });
+      expect(byTestId(mounted.container, 'world-page')?.dataset['indicator']).toBe(next);
       const tour = byTestId(mounted.container, 'world-tour')!;
       act(() => { tour.dispatchEvent(new WheelEvent('wheel', { deltaY: 70, bubbles: true })); });
       expect(byTestId(mounted.container, 'world-page')?.dataset['panelKind']).toBe('data');
@@ -383,7 +386,7 @@ describe('WorldPage', () => {
     } finally { mounted.unmount(); vi.useRealTimers(); }
   });
 
-  it('默认自动播放：下一幕自动切换指标、国家和同国画像', async () => {
+  it('默认自动播放：随机下一幕可回看，前进时保持原有顺序', async () => {
     const mounted = mount(
       <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
     );
@@ -398,11 +401,15 @@ describe('WorldPage', () => {
     await settle();
     await settle();
     expect(page.dataset['tourActive']).toBe('true');
-    expect(page.dataset['indicator']).toBe('NY.GDP.MKTP.KD.ZG');
-    expect(page.dataset['selectedCountry']).toBe('CHN');
-    expect(byTestId(mounted.container, 'world-tour')?.dataset['scene']).toBe('china-growth');
-    expect(byTestId(mounted.container, 'world-tour')?.textContent).toContain('中国');
-    expect(byTestId(mounted.container, 'world-dossier')).not.toBeNull();
+    const next = byTestId(mounted.container, 'world-tour')?.dataset['scene'];
+    const metric = page.dataset['indicator'];
+    expect(metric).not.toBe('NY.GDP.PCAP.CD');
+    expect(next).not.toBe('world-gdp');
+    act(() => { byTestId(mounted.container, 'world-tour-prev')!.click(); });
+    expect(page.dataset['indicator']).toBe('NY.GDP.PCAP.CD');
+    act(() => { byTestId(mounted.container, 'world-tour-next')!.click(); });
+    expect(page.dataset['indicator']).toBe(metric);
+    expect(byTestId(mounted.container, 'world-tour')?.dataset['scene']).toBe(next);
 
     act(() => { byTestId(mounted.container, 'world-tour-head-toggle')!.click(); });
     expect(page.dataset['tourMode']).toBe('paused');

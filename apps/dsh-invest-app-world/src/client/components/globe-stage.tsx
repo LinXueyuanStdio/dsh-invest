@@ -18,6 +18,8 @@ import type {
   SnapshotPayload,
 } from '../../shared/contracts.ts';
 import { curatedMetricOf, type CuratedMetric } from '../../shared/metrics.ts';
+import type { MarketBook, MarketQuote } from '../markets.ts';
+import { Movement } from './world-markets.tsx';
 import type { Translate } from '../i18n.ts';
 import type { DatasetView } from '../use-dataset.ts';
 import type { SnapshotModel } from '../snapshot-model.ts';
@@ -60,6 +62,8 @@ const TOOLTIP_METRICS = [
 ] as const;
 
 export interface GlobeStageProps {
+  readonly market?: MarketBook;
+  readonly quote?: MarketQuote;
   readonly catalogPending: boolean;
   readonly catalogFailed: boolean;
   readonly retryCatalog: () => void;
@@ -126,6 +130,8 @@ function TooltipFact({
  * 关键六项放在一起，完整档案仍在点击后的右栏。
  */
 export function GlobeStage({
+  market,
+  quote,
   shapesState,
   catalogPending,
   catalogFailed,
@@ -167,7 +173,25 @@ export function GlobeStage({
     const readings = new Map<string, Reading>();
     const positions = new Map<string, number>();
     const ticks: string[] = [];
-    if (model) {
+    if (market) {
+      // 同一市场只着色一次，选中报价优先。商品不对应国家。
+      const byCountry = new Map<string, MarketQuote>();
+      for (const row of market.rows) {
+        if (row.country && (!byCountry.has(row.country) || row.id === quote?.id)) byCountry.set(row.country, row);
+      }
+      const cap = changeCap([...byCountry.values()].flatMap(row => row.delta ?? []));
+      if (cap !== undefined) {
+        ticks.push(...[-cap, 0, cap].map(n => market.kind === 'fx' ? `${Number(n.toFixed(2))} bp` : formatSignedPercent(n, locale)));
+      }
+      for (const [country, row] of byCountry) {
+        const fraction = changeFraction(row.delta, cap);
+        if (fraction !== undefined) {
+          fills.set(country, changeColor(fraction, colors));
+          positions.set(country, (fraction + 1) / 2);
+        }
+        readings.set(country, { metric: row.name, year: row.movement, value: row.price, quote: row });
+      }
+    } else if (model) {
       const cap = mode === 'change'
         ? changeCap(model.rows.flatMap(row => row.changePct ?? []))
         : undefined;
@@ -195,7 +219,7 @@ export function GlobeStage({
       }
     }
     return { fills, readings, positions, ticks };
-  }, [model, metric.unit, locale, mode, colors]);
+  }, [model, metric.unit, locale, mode, colors, market, quote]);
 
   const dataReady = snapshot !== undefined && snapshot.rows.length > 0 && model !== null;
   const hasShapes = countries.length > 0;
@@ -276,7 +300,7 @@ export function GlobeStage({
   const tooltipTop = Math.max(bounds.top + 8, Math.min(
     (hover?.y ?? 0) - 18, bounds.bottom - (compactTooltip ? 150 : 320),
   ));
-  const stops = mode === 'change'
+  const stops = market || mode === 'change'
     ? changeScaleStops(colors)
     : levelScaleStops();
   const gradient = ticks.length === 0 ? undefined : ticks[0] === ticks[2]
@@ -290,7 +314,9 @@ export function GlobeStage({
     snapshot?.year === null ? t('globe.latest') : snapshot?.year,
   ].filter((part): part is string => part !== undefined && part !== '').join(' · ');
   const showEmptyChange = mode === 'change' && dataReady && fills.size === 0;
-  const metricLabel = mode === 'change' ? `${t('table.change')} · ${metric.name[locale]}` : metric.name[locale];
+  const marketTitle = market ? t(market.kind === 'fx' ? 'markets.bp' : 'markets.pct') : undefined;
+  const hoverQuote = hover && readings.get(hover.id)?.quote;
+  const metricLabel = marketTitle ?? (mode === 'change' ? `${t('table.change')} · ${metric.name[locale]}` : metric.name[locale]);
   const ariaLabel = `${metricLabel} · ${t('globe.aria', { count: countries.length })} ${t('globe.keyboardHint')}`;
 
   const onHoverFromCanvas = (id: string | null, x: number, y: number): void => {
@@ -355,18 +381,18 @@ export function GlobeStage({
             <button type="button" className="dsh-invest-world-text-button" onClick={shapesState.retry}>{t('common.retry')}</button>
           </div>
         ) : null}
-        {hasShapes && loadingSnapshot ? (
+        {!market && hasShapes && loadingSnapshot ? (
           <div className="dsh-invest-world-globe-state" role="status">
             <span className="dsh-invest-world-spinner" />{t('globe.loading')}
           </div>
         ) : null}
-        {hasShapes && snapshotError ? (
+        {!market && hasShapes && snapshotError ? (
           <div className="dsh-invest-world-globe-state dsh-invest-world-inline-error" role="alert">
             <span>{t('globe.error')}</span>
             <button type="button" className="dsh-invest-world-text-button" onClick={snapshotState.retry}>{t('common.retry')}</button>
           </div>
         ) : null}
-        {hasShapes && (snapshotEmpty || (snapshot !== undefined && !catalogPending && !model?.rows.length)) ? (
+        {!market && hasShapes && (snapshotEmpty || (snapshot !== undefined && !catalogPending && !model?.rows.length)) ? (
           <div className="dsh-invest-world-globe-state" role="status">{t('globe.empty')}</div>
         ) : null}
 
@@ -427,7 +453,7 @@ export function GlobeStage({
           </button>
         </div>
 
-        {catalogPending && hasShapes ? (
+        {market ? null : catalogPending && hasShapes ? (
           <div className="dsh-invest-world-globe-note" role={catalogFailed ? 'alert' : 'status'}>
             <span>{t(catalogFailed ? 'globe.catalogError' : 'globe.catalogLoading')}</span>
             {catalogFailed ? (
@@ -444,11 +470,11 @@ export function GlobeStage({
         ) : null}
 
         {hasShapes ? (
-          <div className="dsh-invest-world-legend" data-testid="world-legend" title={legendSource}>
+          <div className="dsh-invest-world-legend" data-testid="world-legend" title={marketTitle ?? legendSource}>
             <div className="dsh-invest-world-legend-head">
-              <span>{mode === 'change' ? t('globe.legend.change') : model?.scale === 'log' ? t('globe.legend.log') : t('globe.legend.level')}</span>
+              <span>{marketTitle ?? (mode === 'change' ? t('globe.legend.change') : model?.scale === 'log' ? t('globe.legend.log') : t('globe.legend.level'))}</span>
               <span className="dsh-invest-world-legend-better">
-                {mode === 'change'
+                {market || mode === 'change'
                   ? t('globe.legend.changeNote')
                   : metric.better === 'high'
                     ? t('globe.legend.betterHigh')
@@ -471,8 +497,8 @@ export function GlobeStage({
             ) : null}
             <div className="dsh-invest-world-legend-foot">
               <span className="dsh-invest-world-legend-nodata"><i aria-hidden="true" />{t('globe.legend.noData')}</span>
-              <span className="dsh-invest-world-legend-source">{t('source.worldbank')}</span>
-              {sidePanelOpen ? null : (
+              <span className="dsh-invest-world-legend-source">{market ? quote?.source : t('source.worldbank')}</span>
+              {sidePanelOpen || market ? null : (
                 <span className="dsh-invest-world-legend-actions">
                   <button
                     type="button"
@@ -503,7 +529,7 @@ export function GlobeStage({
                 </span>
               )}
             </div>
-            {showEmptyChange ? <p className="dsh-invest-world-legend-note">{t('overview.noMovers')}</p> : null}
+            {!market && showEmptyChange ? <p className="dsh-invest-world-legend-note">{t('overview.noMovers')}</p> : null}
           </div>
         ) : null}
         {hasShapes ? (
@@ -527,58 +553,69 @@ export function GlobeStage({
             }}
           >
             <div className="dsh-invest-world-tooltip-head">
-              <strong>{hoverName}</strong>
+              <strong>{hoverQuote?.anchor?.[locale] ?? hoverName}</strong>
               <span>{hoverInfo?.id ?? hover.id}</span>
             </div>
-            <div className="dsh-invest-world-tooltip-meta">
-              {localizedRef('income', hoverInfo?.incomeLevel ?? null, locale, t) || t('income.NA')}
-            </div>
-            <div className="dsh-invest-world-tooltip-metric">
-              {hoverRow === undefined ? (
-                <span className="dsh-invest-world-tooltip-missing">
-                  {snapshot === undefined ? t('globe.tooltip.loadingProfile') : t('globe.noData')}
-                </span>
-              ) : (
-                <>
-                  <span className="dsh-invest-world-tooltip-metric-label">
-                    {metric.name[locale]} · {mode === 'change' && hoverRow.previous ? `${yearLabel(hoverRow.previous.date)} → ` : ''}{yearLabel(hoverRow.date)}
-                  </span>
-                  <span className="dsh-invest-world-tooltip-metric-value">{readings.get(hoverRow.id)?.value ?? '—'}</span>
-                  {mode === 'change' ? (
-                    <span>{formatMetricValue(hoverRow.value, metric.unit, locale)}</span>
-                  ) : hoverRow.changePct === null ? null : (
-                    <span className={`dsh-invest-world-change is-${directionOf(hoverRow.changePct)}`}>
-                      {t('globe.tooltip.change', { value: formatSignedPercent(hoverRow.changePct, locale) })}
-                    </span>
-                  )}
-                  {hoverRank !== undefined && stats !== undefined && stats !== null ? (
-                    <span className="dsh-invest-world-tooltip-rank">{t('globe.tooltip.rank', { rank: hoverRank, total: stats.count })}</span>
-                  ) : null}
-                </>
-              )}
-            </div>
-            <div className="dsh-invest-world-tooltip-profile">
-              <span className="dsh-invest-world-tooltip-section">{t('globe.tooltip.profile')}</span>
-              {hoverProfileLoading ? (
-                <span className="dsh-invest-world-tooltip-missing">{t('globe.tooltip.loadingProfile')}</span>
-              ) : hoverProfileError ? (
-                <span className="dsh-invest-world-tooltip-missing">{t('globe.tooltip.profileError')}</span>
-              ) : (
-                <div className="dsh-invest-world-tooltip-facts">
-                  {TOOLTIP_METRICS.map((id) => (
-                    <TooltipFact key={id} metricId={id} profile={hoverProfile} locale={locale} t={t} />
-                  ))}
+            {market ? hoverQuote ? (
+              <div className="dsh-invest-world-tooltip-metric">
+                <span className="dsh-invest-world-tooltip-metric-label">{hoverQuote.name} · {marketTitle}</span>
+                <strong className="dsh-invest-world-tooltip-metric-value">{hoverQuote.price}</strong>
+                <Movement quote={hoverQuote} />
+                <span className="dsh-invest-world-tooltip-metric-label">{hoverQuote.stale && t('globe.stale')} {hoverQuote.source} {hoverQuote.time}</span>
+              </div>
+            ) : <span className="dsh-invest-world-tooltip-missing">{t('globe.noData')}</span> : (
+              <>
+                <div className="dsh-invest-world-tooltip-meta">
+                  {localizedRef('income', hoverInfo?.incomeLevel ?? null, locale, t) || t('income.NA')}
                 </div>
-              )}
-            </div>
-            <div className="dsh-invest-world-tooltip-foot">{t('globe.tooltip.click')}</div>
+                <div className="dsh-invest-world-tooltip-metric">
+                  {hoverRow === undefined ? (
+                    <span className="dsh-invest-world-tooltip-missing">
+                      {snapshot === undefined ? t('globe.tooltip.loadingProfile') : t('globe.noData')}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="dsh-invest-world-tooltip-metric-label">
+                        {metric.name[locale]} · {mode === 'change' && hoverRow.previous ? `${yearLabel(hoverRow.previous.date)} → ` : ''}{yearLabel(hoverRow.date)}
+                      </span>
+                      <span className="dsh-invest-world-tooltip-metric-value">{readings.get(hoverRow.id)?.value ?? '—'}</span>
+                      {mode === 'change' ? (
+                        <span>{formatMetricValue(hoverRow.value, metric.unit, locale)}</span>
+                      ) : hoverRow.changePct === null ? null : (
+                        <span className={`dsh-invest-world-change is-${directionOf(hoverRow.changePct)}`}>
+                          {t('globe.tooltip.change', { value: formatSignedPercent(hoverRow.changePct, locale) })}
+                        </span>
+                      )}
+                      {hoverRank !== undefined && stats !== undefined && stats !== null ? (
+                        <span className="dsh-invest-world-tooltip-rank">{t('globe.tooltip.rank', { rank: hoverRank, total: stats.count })}</span>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+                <div className="dsh-invest-world-tooltip-profile">
+                  <span className="dsh-invest-world-tooltip-section">{t('globe.tooltip.profile')}</span>
+                  {hoverProfileLoading ? (
+                    <span className="dsh-invest-world-tooltip-missing">{t('globe.tooltip.loadingProfile')}</span>
+                  ) : hoverProfileError ? (
+                    <span className="dsh-invest-world-tooltip-missing">{t('globe.tooltip.profileError')}</span>
+                  ) : (
+                    <div className="dsh-invest-world-tooltip-facts">
+                      {TOOLTIP_METRICS.map((id) => (
+                        <TooltipFact key={id} metricId={id} profile={hoverProfile} locale={locale} t={t} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="dsh-invest-world-tooltip-foot">{t('globe.tooltip.click')}</div>
+              </>
+            )}
           </div>
         ) : null}
       </div>
-      <div className="dsh-invest-world-stage-foot">
+      {!market && <div className="dsh-invest-world-stage-foot">
         <span>{t('globe.current')} · {metric.name[locale]} · {mode === 'change' ? t('globe.change') : t('globe.level')}</span>
         <span>{snapshot === undefined ? t('globe.latest') : snapshot.year ?? t('globe.latest')}</span>
-      </div>
+      </div>}
     </section>
   );
 }

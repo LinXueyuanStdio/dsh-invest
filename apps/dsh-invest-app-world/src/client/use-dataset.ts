@@ -18,6 +18,7 @@ export interface DatasetView<T> {
   /** 只返回当前请求的值。 */
   readonly value?: T;
   readonly identity: string;
+  readonly source?: string;
   readonly asOf?: number;
   readonly stale: boolean;
   readonly cached: boolean;
@@ -29,6 +30,7 @@ interface State<T> {
   status: DatasetView<T>['status'];
   value?: T;
   identity: string;
+  source?: string;
   asOf?: number;
   stale: boolean;
   cached: boolean;
@@ -37,6 +39,7 @@ interface State<T> {
 
 interface FrameLike {
   readonly data: unknown;
+  readonly source?: string;
   readonly asOf?: number;
   readonly stale?: true;
 }
@@ -75,7 +78,7 @@ function frameState<T>(identity: string, frame: FrameLike, cached: boolean): Sta
   if (frame.data == null) return { status: 'empty', identity, stale: false, cached };
   return {
     status: 'ready', identity, value: frame.data as T, asOf: frame.asOf ?? Date.now(),
-    stale: frame.stale === true, cached,
+    source: frame.source, stale: frame.stale === true, cached,
   };
 }
 
@@ -92,6 +95,7 @@ export function useDataset<T>(
   id: string,
   params: unknown = {},
   options: {
+    readonly scene?: boolean;
     readonly enabled?: boolean;
     readonly active?: boolean;
     readonly nonce?: number;
@@ -101,7 +105,8 @@ export function useDataset<T>(
 ): DatasetView<T> {
   const enabled = options.enabled !== false;
   const active = options.active !== false;
-  const identity = identityOf(id, params);
+  const port = options.scene ? data.scene : data;
+  const identity = identityOf(options.scene ? 'scene:' + id : id, params);
   const nonce = options.nonce ?? 0;
   const timeoutMs = options.timeoutMs ?? FIRST_FRAME_TIMEOUT_MS;
   const paramsRef = useRef(params);
@@ -117,19 +122,24 @@ export function useDataset<T>(
   const seed = useMemo<State<T>>(() => {
     if (enabled && active) {
       try {
-        const frame = data.peek(id, paramsRef.current);
+        const frame = port.peek(id, paramsRef.current);
         if (frame) return frameState<T>(identity, frame, true);
       } catch { /* 缓存不可用时以订阅为准 */ }
     }
     return { status: 'loading', identity, stale: false, cached: false };
-  }, [data, id, identity, enabled, active]);
+  }, [data, port, id, identity, enabled, active]);
   const [state, setState] = useState(seed);
   const current = state.identity === identity ? state : seed;
   const currentRef = useRef(current);
   currentRef.current = current;
 
   useEffect(() => {
-    if (!enabled || !active) return;
+    if (!enabled || !active) {
+      // 停订期间不能保证时效。保留同一请求的最后一帧供离线浏览，等宿主确认后再恢复。
+      setState(previous => previous.identity === identity && previous.value !== undefined
+        ? { ...previous, stale: true, cached: true } : seed);
+      return;
+    }
     const args = paramsRef.current;
     const refresh = refreshKey.current === identity;
     refreshKey.current = null;
@@ -149,7 +159,10 @@ export function useDataset<T>(
         ? { ...latest, status: 'ready', stale: true, error: failureOf(error) }
         : { status: 'error', identity, stale: false, cached: false, error: failureOf(error) });
     };
-    if (latest === seed || latest.value === undefined) update(seed);
+    if (latest === seed || latest.value === undefined ||
+      (latest.stale && seed.value !== undefined && (seed.asOf ?? 0) > (latest.asOf ?? 0))) {
+      update(seed);
+    }
     if (latest.status === 'loading') {
       timer = setTimeout(() => fail({
         code: 'timeout', message: `dataset 在 ${Math.round(timeoutMs / 1000)} 秒内没有发出第一帧`,
@@ -158,7 +171,7 @@ export function useDataset<T>(
     if (latest.value === undefined && data.ready) {
       void data.ready().then(() => {
         if (closed || received) return;
-        const event = data.peek(id, args);
+        const event = port.peek(id, args);
         if (!event) return;
         const restored = frameState<T>(identity, event, true);
         if (latest.status === 'error') {
@@ -169,7 +182,7 @@ export function useDataset<T>(
       }).catch(() => { /* 缓存恢复失败不影响订阅 */ });
     }
     try {
-      off = data.subscribe(id, args, frame => {
+      off = port.subscribe(id, args, frame => {
         received = true;
         update(frameState<T>(identity, frame, false));
       }, fail, status => {
@@ -177,7 +190,7 @@ export function useDataset<T>(
         else if (status === 'retrying' && latest.value !== undefined) update({ ...latest, stale: true });
       });
       // 账本在退订宽限期内复用原句柄，仅重订不会触发重读。
-      if (refresh) data.refresh(id, args);
+      if (refresh) port.refresh(id, args);
     } catch (error) {
       fail(error);
     }
@@ -186,7 +199,7 @@ export function useDataset<T>(
       clearTimeout(timer);
       try { off?.(); } catch { /* 退订失败不影响卸载 */ }
     };
-  }, [data, id, identity, enabled, active, generation, nonce, timeoutMs, seed]);
+  }, [data, port, id, identity, enabled, active, generation, nonce, timeoutMs, seed]);
 
   return useMemo(() => ({ ...current, retry }), [current, retry]);
 }

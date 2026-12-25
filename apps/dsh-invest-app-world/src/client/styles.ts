@@ -911,6 +911,144 @@ export const WORLD_CSS = `
   color: color-mix(in srgb, var(--world-up) 78%, var(--world-text));
 }
 
+.dsh-invest-world-side .dsh-invest-world-panel-tabs [role='tab'] {
+  padding-inline: clamp(5px, 2cqw, 12px);
+}
+
+.dsh-invest-world-root .dsh-invest-world-market-kind {
+  width: auto;
+  height: 36px;
+  padding-inline: 14px;
+  font-size: 12px;
+}
+
+.dsh-invest-world-root .dsh-invest-world-market-kind[aria-pressed='true'] {
+  color: #b5f1ff;
+  border-color: rgba(137, 225, 255, .55);
+  background: #103456;
+}
+
+.dsh-invest-world-market-unit {
+  margin-left: 4px;
+  color: #c7ebff;
+  font-size: 11px;
+}
+
+.dsh-invest-world-markets {
+  padding: 4px 5px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-world-market-head,
+.dsh-invest-world-market-breadth {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.dsh-invest-world-market-head {
+  justify-content: space-between;
+}
+
+.dsh-invest-world-market-breadth {
+  padding: 9px 6px;
+  font-size: 12px;
+}
+
+.dsh-invest-world-market-breadth button {
+  margin-left: auto;
+}
+
+.dsh-invest-world-commodities {
+  margin-top: 10px;
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dsh-invest-world-commodities > div {
+  padding: 9px;
+  background: var(--world-sheet);
+  border-radius: 11px;
+  border: 1px solid var(--world-border);
+  font-size: 11px;
+}
+
+.dsh-invest-world-commodities > div > span:first-child,
+.dsh-invest-world-markets small {
+  display: block;
+  font-size: 10px;
+  color: var(--world-text-soft);
+}
+
+.dsh-invest-world-commodities strong {
+  display: inline-block;
+  margin: 4px 3px 4px 0;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.dsh-invest-world-root .dsh-invest-world-market-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(74px, 21%);
+  align-items: baseline;
+  gap: 2px 7px;
+  min-height: 44px;
+  align-content: center;
+  padding: 8px;
+  border: 0;
+  border-top: 1px solid var(--world-border);
+  color: var(--world-text);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 140ms;
+}
+
+.dsh-invest-world-markets .dsh-invest-world-fixing {
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.dsh-invest-world-market-row small {
+  grid-column: 1 / -1;
+}
+
+.dsh-invest-world-market-row strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.dsh-invest-world-market-row .dsh-invest-world-change {
+  justify-self: end;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.dsh-invest-world-markets .dsh-invest-world-change.is-up {
+  color: color-mix(in srgb, var(--world-up) 76%, var(--world-text));
+}
+
+.dsh-invest-world-markets .dsh-invest-world-change.is-down {
+  color: color-mix(in srgb, var(--world-down) 68%, var(--world-text));
+}
+
+.dsh-invest-world-market-row:disabled {
+  cursor: default;
+}
+
+.dsh-invest-world-market-row:enabled:hover {
+  background: var(--world-card-hover);
+}
+
+.dsh-invest-world-market-row[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--world-accent) 11%, transparent);
+  box-shadow: inset 3px 0 var(--world-accent);
+}
+
 .dsh-invest-world-toolbar {
   position: relative;
   display: flex;

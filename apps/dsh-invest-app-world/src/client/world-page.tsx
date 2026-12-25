@@ -16,6 +16,7 @@ import {
 } from 'react';
 import {
   ArrowLeft,
+  ChartCandlestick,
   Compass,
   Maximize2,
   Minimize2,
@@ -70,7 +71,9 @@ import {
 } from './format.ts';
 import { GlobeStage } from './components/globe-stage.tsx';
 import { WorldToolbar } from './components/world-toolbar.tsx';
-import { WorldPanel } from './components/world-panel.tsx';
+import { WorldMarkets } from './components/world-markets.tsx';
+import { useMarkets, type MarketKind, type MarketQuote } from './markets.ts';
+import { WorldPanel, type Panel } from './components/world-panel.tsx';
 import { WorldTable } from './components/world-table.tsx';
 import { WorldPulse } from './components/world-pulse.tsx';
 import { WorldOverview } from './components/world-overview.tsx';
@@ -80,7 +83,7 @@ import { CountrySearch } from './components/country-search.tsx';
 import { AiPrompts, type AiPrompt } from './components/ai-prompts.tsx';
 import type { CenterRequest } from './components/globe-canvas.tsx';
 import { WorldTourCard } from './components/world-tour.tsx';
-import { WORLD_TOUR_SCENES, type WorldTourMode } from './tour.ts';
+import { moveTour, startTour, WORLD_TOUR_SCENES, type WorldTourMode } from './tour.ts';
 
 const PULSE_PARAMS = {
   country: 'WLD',
@@ -225,7 +228,7 @@ export function WorldPage({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [centerOn, setCenterOn] = useState<CenterRequest | null>(null);
   const [latestYearSeen, setLatestYearSeen] = useState<number | undefined>(undefined);
-  const [sidePanel, setSidePanel] = useState<'data' | 'table' | null>(null);
+  const [sidePanel, setSidePanel] = useState<Panel | null>(null);
   const [tableHoverId, setTableHoverId] = useState<string | null>(null);
   const [activePicker, setActivePicker] = useState<'lens' | 'metric' | null>(null);
   const tableOpen = sidePanel === 'table';
@@ -238,7 +241,17 @@ export function WorldPage({
   const { colors, scheme } = useHostColors();
   const [tourMode, setTourMode] = useState<WorldTourMode>(playOnOpen ? 'playing' : 'off');
   const tourTouch = useRef<number | undefined>(undefined);
-  const [tourStep, setTourStep] = useState(0);
+  const [tour, setTour] = useState(() => startTour());
+  const tourActive = tourMode !== 'off';
+  const tourScene = tour.current;
+  const tourMarket = tourActive && 'market' in tourScene ? tourScene : undefined;
+  const [marketKind, setMarketKind] = useState<MarketKind>('indices');
+  const [marketSpin, setMarketSpin] = useState(false);
+  const [marketId, setMarketId] = useState<string | undefined>();
+  const books = useMarkets(data, locale, tourActive || sidePanel === 'markets');
+  const market = tourMarket ? books[tourMarket.market] : sidePanel === 'markets' ? books[marketKind] : undefined;
+  const quote = market?.rows.find(row => row.id === (tourMarket?.quote ?? marketId))
+    ?? market?.rows.find(row => row.country !== null);
   const [tourCardHover, setTourCardHover] = useState(false);
   // 指针扫过几十个国家时不要每个都发一条 12 指标的档案读；停稳 350ms 再取。
   const deferredHoveredId = useDebounced(hoveredId, 350);
@@ -341,7 +354,7 @@ export function WorldPage({
     const ids = [selectedId, deferredHoveredId, deferredTableHoverId, ...compareIds].filter((id): id is string => id !== null && id !== undefined);
     return [...new Set(ids)];
   }, [selectedId, deferredHoveredId, deferredTableHoverId, compareIds]);
-  const profileStore = useCountryProfiles(data, profileIds, true);
+  const profileStore = useCountryProfiles(data, profileIds, !market);
   const selectedProfile = profileStore.viewOf(selectedId);
 
   const wdiSource = sourcesState.value?.sources.find((one) => one.id === '2');
@@ -376,6 +389,15 @@ export function WorldPage({
     setTableHoverId(null);
     setSidePanel('table');
   }, [stopTour]);
+  const openMarkets = (kind: MarketKind, id?: string) => {
+    stopTour();
+    setActivePicker(null);
+    setTableHoverId(null);
+    setHoveredId(null);
+    setMarketKind(kind);
+    setMarketId(id);
+    setSidePanel('markets');
+  };
   const changePicker = useCallback((next: 'lens' | 'metric' | null) => {
     setActivePicker(next);
     if (next !== null) {
@@ -481,24 +503,36 @@ export function WorldPage({
     }
   }, [initialFocus, countriesReady, shapesState.value, usableCountries, shapeById, centerCountry, openDeck]);
 
-  const tourActive = tourMode !== 'off';
-  const tourScene = WORLD_TOUR_SCENES[tourStep % WORLD_TOUR_SCENES.length]!;
-  // 首帧错误和空结果也要结束等待，自动巡游可继续前往下一幕。
-  const tourReady = prefs.indicator === tourScene.indicator && panelState.status !== 'loading';
+  const tourReady = 'market' in tourScene
+    ? Boolean(quote) || !books[tourScene.market].loading
+    : prefs.indicator === tourScene.indicator && panelState.status !== 'loading';
   const tourHeld = tourCardHover;
+  const nextScene = tour.upcoming[0];
   useEffect(() => {
-    if (!tourReady || tourMode !== 'playing' || prefs.indicator !== tourScene.indicator) return;
-    const next = WORLD_TOUR_SCENES[(tourStep + 1) % WORLD_TOUR_SCENES.length]!;
-    return warmDataset(data, 'worldbank:snapshot', snapshotParams(next.indicator), 400);
-  }, [data, tourMode, tourReady, tourStep, tourScene, prefs.indicator]);
+    if (!tourReady || tourMode !== 'playing' || !nextScene || 'market' in nextScene) return;
+    return warmDataset(data, 'worldbank:snapshot', snapshotParams(nextScene.indicator), 400);
+  }, [data, tourMode, tourReady, nextScene]);
 
   useEffect(() => {
-    if (!tourActive) return;
+    if (!tourActive || 'market' in tourScene) return;
     setPrefs(previous => scenePrefs(previous, tourScene));
     setMetricHint(null);
     setHoveredId(null);
     if (tourScene.country !== null) centerCountry(tourScene.country);
   }, [tourActive, tourScene, centerCountry]);
+
+  const centerMarket = useCallback((country?: string | null, anchor?: MarketQuote['anchor']) => {
+    if (anchor) setCenterOn({ lon: anchor.lon, lat: anchor.lat, seq: ++centerSeq.current });
+    else if (country) centerCountry(country);
+  }, [centerCountry]);
+  useEffect(() => {
+    centerMarket(quote?.country, quote?.anchor);
+  }, [quote?.country, quote?.anchor, centerMarket]);
+
+  const selectQuote = (row: MarketQuote) => {
+    if (quote?.country === row.country) centerMarket(row.country, row.anchor);
+    setMarketId(row.id);
+  };
 
   useEffect(() => {
     if (!reducedMotion) return;
@@ -577,19 +611,23 @@ export function WorldPage({
   const toggleTour = useCallback(() => {
     if (tourMode === 'off') {
       dismissPanels();
-      setTourStep(0);
+      setTour(startTour());
       setHoveredId(null);
       setTourMode('playing');
       return;
     }
     setTourMode(tourMode === 'playing' ? 'paused' : 'playing');
   }, [dismissPanels, tourMode]);
-  const tourMove = useCallback((delta: number) => {
-    setTourStep((step) => (step + delta + WORLD_TOUR_SCENES.length) % WORLD_TOUR_SCENES.length);
-  }, []);
-  const tourOpenData = useCallback(() => {
-    openDeck();
-  }, [openDeck]);
+  const tourMove = (delta: -1 | 1) => {
+    const markets = Object.values(books).flatMap(book => book.rows.flatMap(row =>
+      row.country && !row.stale && (row.anchor || shapeById.has(row.country))
+        ? [{ id: `${book.kind}-${row.id}`, market: book.kind, quote: row.id, country: row.country }] : []));
+    setTour(moveTour(tour, delta, markets));
+  };
+  const tourOpenData = () => {
+    if (tourMarket) openMarkets(tourMarket.market, tourMarket.quote);
+    else openDeck();
+  };
   const toggleFullscreen = useCallback(() => {
     const root = rootRef.current;
     if (root === null) return;
@@ -605,16 +643,17 @@ export function WorldPage({
   const onModeChange = useCallback((mode: WorldMode) => { stopTour(); patchPrefs({ mode }); }, [patchPrefs, stopTour]);
   const onYearChange = useCallback((year: string | null) => { stopTour(); patchPrefs({ year }); }, [patchPrefs, stopTour]);
   const latestYear = latestYearSeen ?? 0;
-  const tourProgressKey = `${tourStep}:${tourReady ? 'ready' : 'loading'}`;
+  const tourProgressKey = `${tour.step}:${tourReady ? 'ready' : 'loading'}`;
 
   return (
     <div
       ref={rootRef}
       className="dsh-invest-world-root"
       data-testid="world-page"
-      data-indicator={prefs.indicator}
-      data-mode={prefs.mode}
-      data-selected-country={selectedId ?? ''}
+      data-indicator={market ? quote?.id ?? '' : prefs.indicator}
+      data-mode={market ? 'change' : prefs.mode}
+      data-selected-country={market ? quote?.country ?? '' : selectedId ?? ''}
+      data-market={market?.kind ?? ''}
       data-panel-kind={sidePanel ?? ''}
       data-preview-country={tableHoverId ?? ''}
       data-color-scheme={scheme}
@@ -658,6 +697,11 @@ export function WorldPage({
               </button>
             </div>
             <div className="dsh-invest-world-header-actions">
+              <button type="button" className="dsh-invest-world-hud-button" data-testid="world-markets-toggle"
+                title={t('markets.toggle')} aria-label={t('markets.toggle')} aria-pressed={sidePanel === 'markets'}
+                onClick={() => sidePanel === 'markets' ? dismissPanels() : openMarkets(market?.kind ?? marketKind, quote?.id)}>
+                <ChartCandlestick size={16} aria-hidden="true" /><span>{t('header.markets')}</span>
+              </button>
               <button
                 type="button"
                 className="dsh-invest-world-hud-button"
@@ -686,30 +730,47 @@ export function WorldPage({
             </div>
           </div>
         </header>
-        <WorldToolbar
-          data={data}
-          metric={effectiveMetric}
-          indicatorId={prefs.indicator}
-          isCustom={selectedCurated === undefined}
-          lensId={lensId}
-          lensMetrics={lensMetrics}
-          year={prefs.year}
-          latestYear={latestYear}
-          mode={prefs.mode}
-          t={t}
-          locale={locale}
-          onModeChange={onModeChange}
-          onYearChange={onYearChange}
-          onSelectMetric={selectMetric}
-          onSelectLens={selectLens}
-          onInteract={stopTour}
-          activePicker={activePicker}
-          onPickerChange={changePicker}
-        />
+        {market ? (
+          <div className="dsh-invest-world-toolbar">
+            <div className="dsh-invest-world-toolbar-main" role="group" aria-label={t('markets.toggle')}>
+              {(['indices', 'fx'] as const).map(kind => (
+                <button type="button" key={kind} className="dsh-invest-world-hud-button dsh-invest-world-market-kind"
+                  aria-pressed={market.kind === kind} data-testid={`world-kind-${kind}`}
+                  onClick={() => openMarkets(kind, market.kind === kind ? quote?.id : undefined)}>
+                  {t(`markets.${kind}`)}
+                </button>
+              ))}
+              <span className="dsh-invest-world-market-unit">{t(market.kind === 'fx' ? 'markets.bp' : 'markets.pct')}</span>
+            </div>
+          </div>
+        ) : (
+          <WorldToolbar
+            data={data}
+            metric={effectiveMetric}
+            indicatorId={prefs.indicator}
+            isCustom={selectedCurated === undefined}
+            lensId={lensId}
+            lensMetrics={lensMetrics}
+            year={prefs.year}
+            latestYear={latestYear}
+            mode={prefs.mode}
+            t={t}
+            locale={locale}
+            onModeChange={onModeChange}
+            onYearChange={onYearChange}
+            onSelectMetric={selectMetric}
+            onSelectLens={selectLens}
+            onInteract={stopTour}
+            activePicker={activePicker}
+            onPickerChange={changePicker}
+          />
+        )}
       </div>
 
       <div className="dsh-invest-world-body">
         <GlobeStage
+          market={market}
+          quote={quote}
           shapesState={shapesState}
           snapshotState={snapshotState}
           snapshot={currentSnapshot}
@@ -720,21 +781,25 @@ export function WorldPage({
           metric={effectiveMetric}
           mode={prefs.mode}
           colors={colors}
-          selectedId={selectedId}
+          selectedId={market ? quote?.country ?? null : selectedId}
           countryById={countryById}
           shapeById={shapeById}
           profileOf={profileStore.viewOf}
           centerOn={centerOn}
-          autoRotate={prefs.autoRotate && tableHoverId === null}
+          autoRotate={market ? marketSpin : prefs.autoRotate && tableHoverId === null}
           reducedMotion={reducedMotion}
           showLabels={prefs.showLabels}
           t={t}
           locale={locale}
           onHoverCountry={setHoveredId}
-          onSelectCountry={(id) => { selectCountry(id, false); }}
-          onAutoRotateChange={(next) => { patchPrefs({ autoRotate: next }); }}
+          onSelectCountry={id => {
+            const row = id && (quote?.country === id ? quote : market?.rows.find(item => item.country === id));
+            if (row && market) openMarkets(market.kind, row.id);
+            else selectCountry(id, false);
+          }}
+          onAutoRotateChange={market ? setMarketSpin : next => patchPrefs({ autoRotate: next })}
           onShowLabelsChange={(next) => { patchPrefs({ showLabels: next }); }}
-          onInteract={stopTour}
+          onInteract={tourMarket ? () => setTourMode('paused') : stopTour}
           sidePanelOpen={sidePanel !== null}
           tourActive={tourActive}
           deckId={deckId}
@@ -750,10 +815,10 @@ export function WorldPage({
             }}
             onTouchMove={event => {
               if (event.touches.length !== 1) tourTouch.current = undefined;
-              if (tourTouch.current !== undefined && tourTouch.current - event.touches[0]!.clientY > 28) openDeck();
+              if (tourTouch.current !== undefined && tourTouch.current - event.touches[0]!.clientY > 28) tourOpenData();
             }}
             onWheel={event => {
-              if (!event.ctrlKey && event.deltaY > Math.max(12, Math.abs(event.deltaX))) openDeck();
+              if (!event.ctrlKey && event.deltaY > Math.max(12, Math.abs(event.deltaX))) tourOpenData();
             }}
             onPointerEnter={() => { setTourCardHover(true); }}
             onPointerLeave={() => { setTourCardHover(false); }}
@@ -761,8 +826,10 @@ export function WorldPage({
             <WorldTourCard
               key={tourScene.id}
               scene={tourScene}
-              index={tourStep % WORLD_TOUR_SCENES.length}
-              total={WORLD_TOUR_SCENES.length}
+              index={tour.step}
+              canGoBack={tour.history.length > 0}
+              market={market}
+              quote={quote}
               playing={tourMode === 'playing'}
               held={tourHeld}
               ready={tourReady}
@@ -790,12 +857,18 @@ export function WorldPage({
         <WorldPanel
           id={deckId}
           panel={sidePanel}
-          selectedId={selectedId}
+          selectedId={market?.kind ?? selectedId}
           t={t}
-          onChange={panel => { if (panel === 'table') openTable(); else openDeck(); }}
+          onChange={panel => {
+            if (panel === 'markets') openMarkets(marketKind, marketId);
+            else if (panel === 'table') openTable();
+            else openDeck();
+          }}
           onDismiss={dismissPanels}
         >
-          {tableOpen ? (
+          {sidePanel === 'markets' && market ? (
+            <WorldMarkets key={market.kind} book={market} active={quote?.id} onSelect={selectQuote} t={t} />
+          ) : tableOpen ? (
             <WorldTable
               snapshot={panelSnapshot}
               model={model}

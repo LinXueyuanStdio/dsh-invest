@@ -1,8 +1,11 @@
+import type { MarketQuote } from '../markets.ts';
 import type { GlobeFrame } from './framing.ts';
 import type { GlobeCanvasProps } from '../components/globe-canvas.tsx';
-import { labelPointOf, projectPoint, type GlobeView } from '../projection.ts';
+import { projectPoint, type GlobeView } from '../projection.ts';
 
 export interface Reading {
+  readonly metric?: string;
+  readonly quote?: MarketQuote;
   readonly value: string;
   readonly year: string;
 }
@@ -35,28 +38,43 @@ export function drawLabels(
   const stem = compact ? 12 : 18;
   const placed: { id: string; x: number; y: number; w: number; h: number }[] = [];
   const priority = (id: string, rank: number) => id === props.selectedId ? -2 : id === props.hoveredId ? -1 : rank;
-  const candidates = props.countries.filter(country => country.label && (
-    country.id === props.selectedId || country.id === props.hoveredId ||
-    (props.showLabels && props.readings.has(country.id))
-  )).sort((a, b) => priority(a.id, a.labelRank) - priority(b.id, b.labelRank));
+  const activeLabel = (id: string) => id === props.selectedId || id === props.hoveredId;
+  const candidates = [];
+  for (const country of props.countries) {
+    const { id, label, labelRank } = country;
+    if (!label || (!activeLabel(id) && !(props.showLabels && props.readings.has(id)))) continue;
+    if (props.readings.get(id)?.quote?.anchor) continue;
+    const name = (props.locale === 'zh' && country.nameZh) || country.name;
+    candidates.push({ id, label, labelRank, name });
+  }
+  for (const [id, reading] of props.readings) {
+    const point = reading.quote?.anchor;
+    if (point && (props.showLabels || activeLabel(id))) {
+      candidates.push({ id, label: [point.lon, point.lat] as const, labelRank: 3, name: point[props.locale] });
+    }
+  }
+  candidates.sort((a, b) => priority(a.id, a.labelRank) - priority(b.id, b.labelRank));
   ctx.save();
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.font = '500 11px ' + FONT;
-  const metric = fitMetric(ctx, props.metricLabel, compact ? 137 : 172);
-  const metricWidth = ctx.measureText(metric).width;
+  const maxWidth = compact ? 137 : 172;
+  const defaultLabel = fitMetric(ctx, props.metricLabel, maxWidth);
+  const defaultWidth = ctx.measureText(defaultLabel).width;
   for (const country of candidates) {
     const selected = country.id === props.selectedId;
     const active = selected || country.id === props.hoveredId;
-    const [lon, lat] = labelPointOf(country);
+    const [lon, lat] = country.label;
     const point = projectPoint(lon, lat, view, cx, cy, radius);
     if (point.depth < (active ? .12 : .42)) continue;
     const reading = props.readings.get(country.id);
-    const name = (props.locale === 'zh' && country.nameZh) || country.name;
+    const { name } = country;
     const title = name.length > 13 ? country.id : name;
     const value = reading?.value ?? '—';
     const year = reading?.year ?? '';
     ctx.font = '500 11px ' + FONT;
+    const metric = reading?.metric ? fitMetric(ctx, reading.metric, maxWidth) : defaultLabel;
+    const metricWidth = reading?.metric ? ctx.measureText(metric).width : defaultWidth;
     const titleWidth = ctx.measureText(title).width + ctx.measureText(year).width + 12;
     ctx.font = '600 15px ' + FONT;
     const w = Math.ceil(Math.max(titleWidth, metricWidth, ctx.measureText(value).width) + 20);

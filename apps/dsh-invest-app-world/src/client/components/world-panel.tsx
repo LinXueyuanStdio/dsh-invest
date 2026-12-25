@@ -3,7 +3,7 @@ import { SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ChevronsDown, ChevronsUp, X } from 'lucide-react';
 import type { Translate } from '../i18n.ts';
 
-type Panel = 'data' | 'table';
+export type Panel = 'data' | 'table' | 'markets';
 
 interface PanelProps {
   readonly id: string;
@@ -44,7 +44,7 @@ export function WorldPanel({ id, panel, selectedId, t, onChange, onDismiss, chil
       id={id}
       className="dsh-invest-world-side"
       data-testid="world-side"
-      aria-label={t(active === 'table' ? 'table.title' : 'header.data')}
+      aria-label={t(active === 'table' ? 'table.title' : `header.${active}`)}
       data-panel-kind={panel ?? 'closed'}
       data-expanded={expanded}
       aria-hidden={!panel}
@@ -105,6 +105,7 @@ export function WorldPanel({ id, panel, selectedId, t, onChange, onDismiss, chil
           options={[
             { value: 'data', label: t('header.data') },
             { value: 'table', label: t('header.table') },
+            { value: 'markets', label: t('header.markets') },
           ]}
           onChange={onChange}
         />

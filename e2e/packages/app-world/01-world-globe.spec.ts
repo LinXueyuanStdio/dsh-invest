@@ -24,19 +24,19 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await waitForWorldTour(page);
     await expect(tour).toContainText(/全球|World/);
 
-    await expect(tour).toHaveAttribute('data-scene', 'china-growth', { timeout: 25_000 });
-    await expect(root).toHaveAttribute('data-selected-country', 'CHN', { timeout: 20_000 });
-    await expect(root).toHaveAttribute('data-indicator', 'NY.GDP.MKTP.KD.ZG');
+    await expect(tour).not.toHaveAttribute('data-scene', 'world-gdp', { timeout: 25_000 });
+    await expect(root).toHaveAttribute('data-selected-country', /^[A-Z]{3}$/, { timeout: 20_000 });
+    await expect(root).not.toHaveAttribute('data-indicator', 'NY.GDP.PCAP.CD');
     await expect(tour).toHaveAttribute('data-loading', 'false', { timeout: 90_000 });
-    await expect(tour).toContainText(/中国|China/);
-    await expect(tour).toContainText(/国内生产总值增速|GDP growth/);
+    const nextIndicator = await root.getAttribute('data-indicator');
 
     await root.getByTestId('world-tour-toggle').click();
     await expect(root.getByTestId('world-tour-toggle')).toHaveAttribute('aria-pressed', 'false');
     const pausedScene = await tour.getAttribute('data-scene');
     await page.waitForTimeout(9_000);
-    await expect(tour).toHaveAttribute('data-scene', pausedScene ?? 'china-growth');
-    await expect(root.getByTestId('world-globe-canvas')).toHaveAttribute('aria-label', /国内生产总值增速|GDP growth/);
+    await expect(tour).toHaveAttribute('data-scene', pausedScene!);
+    await expect(root).toHaveAttribute('data-indicator', nextIndicator!);
+    await expect(tour).toContainText('∞');
     const body = root.locator('.dsh-invest-world-body');
     expect(await body.evaluate(element => element.scrollTop)).toBe(0);
     await page.screenshot({ path: testInfo.outputPath('world-06-autoplay-paused.png'), fullPage: true });
@@ -253,5 +253,45 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await expect(sheet).toHaveAttribute('data-expanded', 'true');
     await sheet.getByTestId('world-side-expand').click();
     await expect(sheet).toHaveAttribute('data-expanded', 'false');
+  });
+
+  test('行情独立加载，窄屏切换汇率、宽屏定位股指', async ({ page }, testInfo) => {
+    test.setTimeout(110_000);
+    const root = await openWorld(page);
+    const sheet = root.getByTestId('world-side');
+    const dismiss = sheet.getByTestId('world-side-dismiss');
+    const fullscreen = root.getByTestId('world-fullscreen-toggle');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await root.getByTestId('world-markets-toggle').click();
+    await expect(root.getByTestId('world-markets')).toHaveAttribute('data-market', 'indices');
+    await expect(root.locator('.dsh-invest-world-market-row').first()).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: testInfo.outputPath('world-13-indices.png'), fullPage: true });
+    await root.getByTestId('world-kind-fx').click();
+    const usd = root.getByTestId('world-market-USD');
+    await expect(async () => {
+      if (await sheet.getByText(/No fixing available|中间价暂不可用/).isVisible()) {
+        await sheet.getByRole('button', { name: /Refresh quotes|刷新行情/ }).click();
+      }
+      await expect(usd).toBeVisible({ timeout: 5_000 });
+    }).toPass({ timeout: 48_000, intervals: [2_500, 5_000] });
+    await expect(usd).toContainText('USD/CNY');
+    await root.getByTestId('world-market-JPY').click();
+    await expect(root).toHaveAttribute('data-selected-country', 'JPN');
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: testInfo.outputPath('world-14-fx.png'), fullPage: true });
+    await root.getByTestId('world-market-sort').click();
+    expect(await sheet.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await fullscreen.click();
+    await expect(root).toHaveAttribute('data-fullscreen', 'true');
+    await root.getByTestId('world-kind-indices').click();
+    await root.getByTestId('world-market-sp500').click();
+    await expect(root).toHaveAttribute('data-selected-country', 'USA');
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: testInfo.outputPath('world-15-markets-wide.png'), fullPage: true });
+    await page.evaluate(async () => { await document.exitFullscreen(); });
+    await dismiss.click();
+    await expect(root).toHaveAttribute('data-market', '');
   });
 });

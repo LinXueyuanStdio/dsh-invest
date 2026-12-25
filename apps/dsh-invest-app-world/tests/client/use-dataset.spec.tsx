@@ -65,6 +65,27 @@ describe('useDataset', () => {
     } finally { mounted.unmount(); }
   });
 
+  it('重新启用时不会将退订前的旧帧当作新行情', () => {
+    const { api } = worldData();
+    const page = mount(<Probe api={api} />);
+    try {
+      const button = page.query('button') as HTMLButtonElement;
+      expect(button.dataset['status']).toBe('ready');
+      page.rerender(<Probe api={api} active={false} />);
+      let deliver!: Parameters<InvestDataApi['subscribe']>[2];
+      api.subscribe = (_id, _params, onData, onError) => {
+        deliver = onData;
+        onError?.({ code: 'upstream-error', message: 'offline', retryable: true });
+        return () => {};
+      };
+      page.rerender(<Probe api={api} />);
+      expect(button.dataset['status']).toBe('ready');
+      expect(button.dataset['stale']).toBe('1');
+      act(() => deliver({ data: {}, asOf: 1_790_000_000_001 }));
+      expect(button.dataset['stale']).toBe('0');
+    } finally { page.unmount(); }
+  });
+
   it('active=false 不订阅', async () => {
     const data = worldData();
     const mounted = mount(<Probe api={data.api} active={false} />);

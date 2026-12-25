@@ -257,8 +257,11 @@ export function chinamoneyDatasets(
     },
   };
 
+  // 中间价文件偶尔需要十多秒。先让 HTTP 请求收尾，再由 dataset 超时兜底。
+  const fixingTimeoutMs = 20_000;
   const ccpr: DatasetProvider = {
     id: CCRP_DATASET,
+    readTimeoutMs: fixingTimeoutMs + 2_000,
     title: { zh: '人民币汇率中间价', en: 'CNY central parity' },
     description: {
       zh: '中国货币网最新一期人民币汇率中间价（25 个币种，1 外币兑人民币；无参数，只读最新一期）',
@@ -271,6 +274,7 @@ export function chinamoneyDatasets(
       let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
       try {
         response = await port.fetchJson(CCRP_URL, {
+          timeoutMs: fixingTimeoutMs,
           headers: { 'user-agent': USER_AGENT, referer: REFERER },
         });
       } catch (error) {

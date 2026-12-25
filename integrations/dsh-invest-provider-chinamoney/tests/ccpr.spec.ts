@@ -88,6 +88,20 @@ describe('chinamoney:ccpr', () => {
     expect(payload.rows).toHaveLength(3);
   });
 
+  it('中间价慢于默认读取时限时，先等出站请求收尾', async () => {
+    const fixing = provider();
+    let timeoutMs = 0;
+    const port = {
+      fetchJson: async (_url: string, init?: { timeoutMs?: number }) => {
+        timeoutMs = init?.timeoutMs ?? 0;
+        return { status: 200, body: FIXTURE };
+      },
+    } as EgressPort;
+    await fixing.read({ params: {}, port, signal: new AbortController().signal });
+    expect(timeoutMs).toBeGreaterThan(10_000);
+    expect(fixing.readTimeoutMs).toBeGreaterThan(timeoutMs);
+  });
+
   it('429 折 rate-limited，5xx 折 upstream-error', async () => {
     expect(await codeOf(provider().read({
       params: {}, port: portOf(429, undefined).port, signal: new AbortController().signal,

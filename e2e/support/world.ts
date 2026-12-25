@@ -70,13 +70,13 @@ export async function waitForWorldData(page: Page, timeoutMs = 150_000): Promise
       await page.waitForTimeout(450);
       return root;
     }
-    const retry = root.locator('.dsh-invest-world-inline-error .dsh-invest-world-text-button').first();
+    const retry = root.locator(':is(.dsh-invest-world-inline-error, .dsh-invest-world-pulse-error) .dsh-invest-world-text-button').first();
     if (await retry.isVisible().catch(() => false)) {
       await retry.click({ timeout: 3_000 }).catch(() => undefined);
     }
     await page.waitForTimeout(2_500);
   }
-  throw new Error(`世界页在 ${timeoutMs}ms 内没有拿到世界银行横截面`);
+  throw new Error(`世界页在 ${timeoutMs}ms 内未能同时显示世界银行横截面和全球趋势`);
 }
 
 /**
