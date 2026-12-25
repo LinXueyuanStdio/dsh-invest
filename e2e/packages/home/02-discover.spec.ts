@@ -116,8 +116,14 @@ async function settleCard(page: Page, card: Locator): Promise<void> {
   const visibleRatio = (): Promise<number> => card.evaluate((element) => {
     const rect = element.getBoundingClientRect();
     if (rect.height <= 0) return 0;
-    const visible = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
-    return Math.max(0, Math.min(1, visible / rect.height));
+    // 长卡超过滚动窗口时，按能显示的最大高度计算，仍要求填满九成可视区域。
+    const root = element.closest('.dsh-invest-home-root')?.getBoundingClientRect();
+    const top = Math.max(0, root?.top ?? 0);
+    const bottom = Math.min(window.innerHeight, root?.bottom ?? window.innerHeight);
+    const available = Math.min(rect.height, bottom - top);
+    if (available <= 0) return 0;
+    const visible = Math.min(rect.bottom, bottom) - Math.max(rect.top, top);
+    return Math.max(0, Math.min(1, visible / available));
   });
   await expect.poll(async () => {
     await card.evaluate((element) => { element.scrollIntoView({ block: 'center' }); });
@@ -320,22 +326,22 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(turnoverDetail).toBeHidden({ timeout: 15_000 });
     }
 
-    // ── 全球机会:数据来自新浪(sina:global),不是腾讯 ─────────────────
-    /*
-     * 卡片在腾讯包里,dataset 由注册元数据指向新浪的全球快照;上游是公网,卡片
-     * 允许是 error/loading。就绪时断言「七个资产都在、来源是新浪」,数据面失败时
-     * 只截图不进详情。
-     */
+    // 全球机会通过场景选择新浪或腾讯，卡片必须标出实际来源。
     const global = slot(page, 'global');
     await settleCard(page, global);
     await shot(page, testInfo, 'us2-global', false);
     if (await global.getAttribute('data-card-state') === 'ready') {
-      // 场景链路：market:global 在册时卡片走场景，实际数据源仍是 sina:global。
       const frame = global.locator('article.dsh-invest-home-card');
       await expect(frame).toHaveAttribute('data-via', 'scene');
-      await expect(frame).toHaveAttribute('data-source', 'sina:global');
+      await expect(frame).toHaveAttribute('data-source', /^(sina|tencent):global$/);
       await expect(global.locator('[data-global-asset]')).toHaveCount(7);
-      await expect(global).toContainText(/数据来源：(新浪财经|腾讯行情)|Source: (Sina Finance|Tencent quotes)/);
+      await expect(async () => {
+        const source = await frame.getAttribute('data-source');
+        expect(source).toMatch(/^(sina|tencent):global$/);
+        await expect(global).toContainText(source === 'sina:global'
+          ? /数据来源：新浪财经|Source: Sina Finance/
+          : /数据来源：腾讯行情|Source: Tencent quotes/);
+      }).toPass({ timeout: 15_000 });
       await global.locator('.dsh-invest-home-card-title').click();
       const globalDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('global')}"]`);
       await expect(globalDetail).toBeVisible({ timeout: 15_000 });

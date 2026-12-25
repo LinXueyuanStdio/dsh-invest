@@ -109,8 +109,15 @@ test.describe('US-1 首页', () => {
     await expect.poll(() => discoverCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
     await page.waitForTimeout(350);
 
-    const selected = await selectAcross(page, activePanel.locator('.dsh-invest-home-card-chip-text').first());
-    expect(selected.trim().length).toBeGreaterThan(0);
+    const chip = activePanel.locator('.dsh-invest-home-card-chip-text:visible').filter({ hasText: /\S/ }).first();
+    // 数据到达会重排瀑布流。每次拖选前重新定位，且必须选到目标内的文字。
+    await expect(async () => {
+      await chip.scrollIntoViewIfNeeded({ timeout: 3_000 });
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      const selected = (await selectAcross(page, chip)).trim();
+      expect(selected.length).toBeGreaterThan(0);
+      expect(await chip.innerText()).toContain(selected);
+    }).toPass({ timeout: 15_000 });
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
     await page.evaluate(() => { window.getSelection()?.removeAllRanges(); });
