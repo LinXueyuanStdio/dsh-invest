@@ -35,6 +35,8 @@ describe('指标格式', () => {
     expect(formatSignedValue(0, 'years', 'en')).toBe('0 yrs');
     expect(formatSignedPercent(3.24, 'en')).toBe('+3.2%');
     expect(formatSignedPercent(-3.24, 'en')).toBe('−3.2%');
+    expect(formatSignedPercent(0.03, 'zh')).toBe('+0.03%');
+    expect(formatSignedPercent(-0.002, 'en')).toBe('−0.002%');
     expect(directionOf(1)).toBe('up');
     expect(directionOf(-1)).toBe('down');
     expect(directionOf(0)).toBe('flat');

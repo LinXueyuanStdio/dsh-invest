@@ -1,11 +1,11 @@
 /**
- * 地球与图例的色阶。水平值用单色相发展色阶，年度变化沿用宿主涨跌配色。
+ * 地球与图例的色阶。水平值用蓝绿连续色阶，年度变化沿用宿主涨跌配色。
  */
 
 const HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
-const LEVEL_LOW = '#173b4a';
-const LEVEL_MID = '#2e7381';
-const LEVEL_HIGH = '#9fe2ce';
+const LEVEL_LOW = '#29478c';
+const LEVEL_MID = '#159eae';
+const LEVEL_HIGH = '#c2ffcb';
 const CHANGE_MID = '#31424e';
 
 export interface UpDownColors {
@@ -60,4 +60,4 @@ export function changeScaleStops(colors: UpDownColors): readonly [string, string
   return [changeColor(-1, colors), CHANGE_MID, changeColor(1, colors)];
 }
 
-export const NO_DATA_FILL = '#1d2c3b';
+export const NO_DATA_FILL = '#384962';

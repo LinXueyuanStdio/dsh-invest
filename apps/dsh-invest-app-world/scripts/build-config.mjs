@@ -32,6 +32,7 @@ export const CLIENT_BUILD = {
   bundle: true,
   format: 'cjs',
   platform: 'browser',
+  minify: true,
   target: ['es2022'],
   jsx: 'automatic',
   external: [...CLIENT_EXTERNAL, 'dsh-invest/client'],

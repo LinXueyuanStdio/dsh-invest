@@ -21,6 +21,7 @@ if (typeof HTMLCanvasElement !== 'undefined') {
       createRadialGradient: () => gradient,
       beginPath(): void {},
       arc(): void {},
+      roundRect(): void {},
       fill(): void {},
       fillRect(): void {},
       save(): void {},

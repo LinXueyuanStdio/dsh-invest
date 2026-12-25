@@ -1,8 +1,8 @@
 /**
  * 正交投影、反投影与经纬度命中判断。
  *
- * 球面坐标是 WGS84 经纬度（度）；屏幕坐标相对画布。没有第三方地球库：投影与命中
- * 都是纯函数，画布渲染器和测试用同一套。
+ * 球面坐标是 WGS84 经纬度（度）；屏幕坐标相对画布。标注、交互和 Three.js
+ * 正交相机共用球心、半径与视角。
  */
 import type { NaturalEarthCountry, NaturalEarthGeometry } from '../shared/contracts.ts';
 

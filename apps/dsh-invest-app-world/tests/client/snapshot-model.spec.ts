@@ -4,6 +4,7 @@ import type { SnapshotRow } from '../../src/shared/contracts.ts';
 import {
   buildSnapshotModel,
   changeFraction,
+  changeCap,
   levelFraction,
   medianOf,
   quantileOf,
@@ -61,9 +62,12 @@ describe('横截面派生模型', () => {
     expect(levelFraction(100, model)).toBe(1);
     expect(levelFraction(0, model)).toBe(0);
     expect(levelFraction(1000, model)).toBe(1);
-    expect(changeFraction(1000, [1, -2, 3])).toBe(1);
-    expect(changeFraction(-1000, [1, -2, 3])).toBe(-1);
-    expect(changeFraction(null, [1, 2])).toBeUndefined();
+    expect(changeFraction(1000, changeCap([1, -2, 3]))).toBe(1);
+    expect(changeFraction(-1000, changeCap([1, -2, 3]))).toBe(-1);
+    expect(changeFraction(null, changeCap([1, 2]))).toBeUndefined();
+    expect(changeFraction(0, changeCap([0, 0]))).toBe(0);
+    expect(changeCap([Number.NaN, Infinity])).toBeUndefined();
+    expect(changeCap([-100, 50])).toBe(99);
   });
 
   it('空数据是空模型，不把缺失当零', () => {

@@ -96,6 +96,8 @@ export const DICT_EN: Record<DictKey, string> = {
   'globe.zoomOut': 'Zoom out',
   'globe.dragHint': 'Drag to rotate · scroll to zoom · click a country',
   'globe.keyboardHint': 'Arrow keys rotate, + / − zoom, Space pauses rotation',
+  'globe.legend.log': 'Level · log scale',
+  'globe.legend.changeCap': 'Scale capped at the 98th percentile of absolute changes',
   'globe.legend.level': 'Indicator level',
   'globe.legend.change': 'Change from previous period',
   'globe.legend.changeNote': 'Gains and losses use the host colour convention',

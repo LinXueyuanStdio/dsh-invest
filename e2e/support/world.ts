@@ -111,23 +111,16 @@ export async function selectWorldCountry(root: Locator, query: string, id: strin
   await expect(root).toHaveAttribute('data-selected-country', id, { timeout: 20_000 });
 }
 
-/** 画布像素的稳定指纹；地球转动、换色、换指标都会改变它。 */
+/** 采样合成后的球面，避免 WebGL 交换缓冲后读回空像素。隐藏浮层，防止异步画像和巡游进度改变指纹。 */
 export async function canvasChecksum(canvas: Locator): Promise<number> {
-  return canvas.evaluate((element) => {
-    const surface = element as HTMLCanvasElement;
-    const context = surface.getContext('2d');
-    if (context === null || surface.width < 2 || surface.height < 2) return 0;
-    const data = context.getImageData(0, 0, surface.width, surface.height).data;
-    let hash = 2166136261;
-    const step = Math.max(4, Math.floor(data.length / 4 / 1800) * 4);
-    for (let index = 0; index < data.length; index += step) {
-      hash ^= data[index] ?? 0;
-      hash = Math.imul(hash, 16777619);
-      hash ^= data[index + 1] ?? 0;
-      hash = Math.imul(hash, 16777619);
-      hash ^= data[index + 2] ?? 0;
-      hash = Math.imul(hash, 16777619);
-    }
-    return hash >>> 0;
+  const pixels = await canvas.screenshot({
+    style: `
+      .dsh-invest-world-body :is(.dsh-invest-world-side, .dsh-invest-world-tooltip, .dsh-invest-world-tour-wrap, .dsh-invest-world-legend),
+      .dsh-invest-world-globe-canvas[data-renderer="three"] + .dsh-invest-world-globe-overlay,
+      .dsh-invest-world-hud { visibility: hidden !important; }
+    `,
   });
+  let hash = 2166136261;
+  for (const byte of pixels) hash = Math.imul(hash ^ byte, 16777619);
+  return hash >>> 0;
 }

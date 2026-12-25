@@ -20,8 +20,8 @@ export const WORLD_CSS = `
   --world-sheet-stroke: var(--dsw-alias-settings-card-stroke, var(--world-border));
   --world-brass: #e1b56d;
   --world-serif: "Iowan Old Style", "Palatino Linotype", "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
-  --world-space: #06121e;
-  --world-space-soft: #0b2032;
+  --world-space: #020714;
+  --world-space-soft: #0b2443;
   --world-hud-height: 150px;
   position: relative;
   display: grid;
@@ -52,8 +52,8 @@ export const WORLD_CSS = `
 }
 
 .dsh-invest-world-hud {
-  --world-card: color-mix(in srgb, var(--dsw-alias-bg-base, #fff) 64%, transparent);
-  --world-card-hover: color-mix(in srgb, var(--dsw-alias-bg-base, #fff) 82%, transparent);
+  --world-card: color-mix(in srgb, var(--dsw-alias-bg-base, #fff) 91%, transparent);
+  --world-card-hover: color-mix(in srgb, var(--dsw-alias-bg-base, #fff) 98%, transparent);
   --world-border: color-mix(in srgb, var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18)) 72%, transparent);
   position: absolute;
   top: 0;
@@ -1124,7 +1124,10 @@ export const WORLD_CSS = `
   min-width: 0;
   min-height: 0;
   overflow: visible;
-  background: radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--world-brass) 10%, transparent) 0%, transparent 64%);
+  background:
+    radial-gradient(ellipse at 36% 32%, #12335b80, transparent 52%),
+    radial-gradient(ellipse at 72% 74%, #17174375, transparent 48%),
+    radial-gradient(ellipse at center, var(--world-space-soft), var(--world-space) 78%);
 }
 
 .dsh-invest-world-globe-canvas-frame {
@@ -1141,6 +1144,14 @@ export const WORLD_CSS = `
   cursor: grab;
   touch-action: none;
   outline: none;
+}
+
+.dsh-invest-world-globe-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .dsh-invest-world-globe-canvas:active {
@@ -1251,6 +1262,11 @@ export const WORLD_CSS = `
 }
 
 .dsh-invest-world-legend {
+  --world-text: #e3f2ff;
+  --world-text-soft: #c8dff4;
+  --world-muted: #a4bed6;
+  --world-accent: #88e3ff;
+  font-size: 11px;
   position: absolute;
   bottom: 12px;
   left: 12px;
@@ -1260,7 +1276,7 @@ export const WORLD_CSS = `
   border: 1px solid var(--world-sheet-stroke);
   border-radius: 12px;
   color: var(--world-text);
-  background: color-mix(in srgb, var(--world-sheet) 76%, transparent);
+  background: rgba(5, 18, 37, .88);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
   backdrop-filter: blur(16px) saturate(1.1);
 }
@@ -1270,7 +1286,7 @@ export const WORLD_CSS = `
   justify-content: space-between;
   gap: 10px;
   color: var(--world-text-soft);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .dsh-invest-world-legend-better {
@@ -1280,7 +1296,8 @@ export const WORLD_CSS = `
 }
 
 .dsh-invest-world-legend-bar {
-  height: 5px;
+  position: relative;
+  height: 7px;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--world-border) 72%, transparent);
 }
@@ -1294,7 +1311,7 @@ export const WORLD_CSS = `
   border-radius: 6px;
   color: var(--world-accent);
   background: transparent;
-  font-size: 9px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -1310,13 +1327,32 @@ export const WORLD_CSS = `
 }
 
 .dsh-invest-world-legend-scale {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 7px;
-  margin: 5px 0 4px;
-  color: var(--world-text-soft);
-  font-size: 9px;
+  margin: 8px 0 5px;
+}
+
+.dsh-invest-world-legend-bar i {
+  position: absolute;
+  top: 50%;
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: white;
+  box-shadow: 0 0 0 1px #031022;
+  transform: translate(-50%, -50%);
+}
+
+.dsh-invest-world-legend-ticks {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-world-legend-ticks span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .dsh-invest-world-legend-foot {
@@ -1340,14 +1376,14 @@ export const WORLD_CSS = `
   height: 8px;
   border: 1px solid var(--world-border);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--world-muted) 26%, transparent);
+  background: repeating-linear-gradient(45deg, #384962 0 3px, #52637a 3px 5px);
 }
 
 .dsh-invest-world-legend-source,
 .dsh-invest-world-legend-note {
   margin-top: 0;
   color: var(--world-muted);
-  font-size: 8.5px;
+  font-size: 10px;
   line-height: 1.3;
 }
 
@@ -1406,6 +1442,11 @@ export const WORLD_CSS = `
   box-shadow: 0 22px 50px rgba(0, 5, 12, 0.52);
   backdrop-filter: blur(13px);
   pointer-events: none;
+}
+
+.dsh-invest-world-tooltip[data-compact='true'] .dsh-invest-world-tooltip-profile,
+.dsh-invest-world-tooltip[data-compact='true'] .dsh-invest-world-tooltip-foot {
+  display: none;
 }
 
 .dsh-invest-world-tooltip-head {
@@ -2548,6 +2589,10 @@ export const WORLD_CSS = `
 
   .dsh-invest-world-tour-wrap {
     width: min(360px, calc(100% - 48px));
+  }
+
+  .dsh-invest-world-root[data-deck-open='true'] .dsh-invest-world-globe-controls {
+    right: 388px;
   }
 
   .dsh-invest-world-side {

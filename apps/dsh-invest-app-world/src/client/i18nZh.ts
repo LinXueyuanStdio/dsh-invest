@@ -94,6 +94,8 @@ export const DICT_ZH = {
   'globe.zoomOut': '缩小',
   'globe.dragHint': '拖动旋转 · 滚轮缩放 · 点击国家',
   'globe.keyboardHint': '方向键旋转，+ / − 缩放，空格暂停自转',
+  'globe.legend.log': '指标水平 · 对数',
+  'globe.legend.changeCap': '色阶上限取变化幅度绝对值的第 98 分位',
   'globe.legend.level': '指标水平',
   'globe.legend.change': '较上期变化',
   'globe.legend.changeNote': '涨跌采用宿主配色',

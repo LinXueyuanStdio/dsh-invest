@@ -135,12 +135,15 @@ export function levelFraction(value: number, model: SnapshotModel): number | und
   return Math.min(1, Math.max(0, (transformed - domain.low) / (domain.high - domain.low)));
 }
 
-/** 变化值的对称色阶位置 −1..1；用 p98 的绝对变化收尾。 */
-export function changeFraction(value: number | null, values: readonly number[]): number | undefined {
-  if (value === null || !Number.isFinite(value)) return undefined;
-  const finite = values.filter((one) => Number.isFinite(one)).map(Math.abs).sort((a, b) => a - b);
+/** 变化值的对称色阶：整张横截面只排一次序。 */
+export function changeCap(values: readonly number[]): number | undefined {
+  const finite = sortedNumbers(values.filter(Number.isFinite).map(Math.abs));
   if (finite.length === 0) return undefined;
-  const cap = quantile(finite, 0.98) || finite[finite.length - 1] || 0;
+  return quantile(finite, 0.98) || finite[finite.length - 1];
+}
+
+export function changeFraction(value: number | null, cap: number | undefined): number | undefined {
+  if (value === null || !Number.isFinite(value) || cap === undefined) return undefined;
   if (cap === 0) return 0;
   return Math.min(1, Math.max(-1, value / cap));
 }

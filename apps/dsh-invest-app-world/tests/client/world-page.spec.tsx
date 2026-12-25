@@ -95,11 +95,15 @@ describe('WorldPage', () => {
     );
     await settle();
     const modeToggle = byTestId(mounted.container, 'world-mode-toggle')!;
+    const ticks = () => mounted.queryAll('.dsh-invest-world-legend-ticks span').map(el => el.textContent);
+    expect(ticks()[0]).toContain('$9,000');
+    expect(ticks()[2]).toContain('$85,000');
     expect(modeToggle.textContent).toContain('水平');
     act(() => { modeToggle.click(); });
     await settle();
     expect(byTestId(mounted.container, 'world-page')?.dataset['mode']).toBe('change');
     expect(modeToggle.textContent).toContain('年度变化');
+    expect(ticks()).toEqual(['−12.3%', '0%', '+12.3%']);
     expect(modeToggle.getAttribute('aria-pressed')).toBe('true');
     expect(byTestId(mounted.container, 'world-legend')?.textContent).toContain('较上期变化');
 
@@ -207,6 +211,7 @@ describe('WorldPage', () => {
     await settle();
     expect(page.dataset['previewCountry']).toBe('USA');
     expect(usa.className).toContain('is-active');
+    expect((mounted.query('.dsh-invest-world-legend-bar i') as HTMLElement | null)?.style.left).toBe('100%');
     expect(byTestId(mounted.container, 'world-hover-card')?.textContent).toContain('美国');
     expect(byTestId(mounted.container, 'world-hover-card')?.textContent).toContain('发展画像');
 

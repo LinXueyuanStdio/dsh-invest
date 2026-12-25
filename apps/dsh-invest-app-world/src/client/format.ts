@@ -103,7 +103,12 @@ export function formatSignedPercent(value: number, locale: LocaleId): string {
   if (!Number.isFinite(value)) return '—';
   if (value === 0) return '0%';
   const sign = value > 0 ? '+' : '−';
-  return `${sign}${number(Math.abs(value), locale, 1)}%`;
+  const magnitude = Math.abs(value);
+  if (magnitude < 0.01) {
+    const precise = new Intl.NumberFormat(tagOf(locale), { maximumSignificantDigits: 2 });
+    return `${sign}${precise.format(magnitude)}%`;
+  }
+  return `${sign}${number(magnitude, locale, magnitude < 0.1 ? 2 : 1)}%`;
 }
 
 /** 变化方向：正为 `up`，负为 `down`，零/缺测为 `flat`。 */

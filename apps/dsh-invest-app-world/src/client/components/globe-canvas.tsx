@@ -1,9 +1,3 @@
-/**
- * 无第三方地球库的地球画布：正交投影、国界填充、自动旋转、拖动 / 缩放 / 键盘。
- *
- * 每次渲染直接遍历 Natural Earth 的 177 个轮廓（合计约 1 万个点）。画布只做绘制，
- * 命中国家由 `projection.ts` 的纯函数完成，悬停与选择都通过回调交给页面。
- */
 import {
   forwardRef,
   useCallback,
@@ -16,20 +10,21 @@ import type { LocaleId } from 'dsh-invest/client/service';
 import type { NaturalEarthCountry } from '../../shared/contracts.ts';
 import {
   countryUnderPoint,
-  labelPointOf,
   normalizeLon,
   projectPoint,
   shortestLonDelta,
   type GlobeView,
 } from '../projection.ts';
 import { NO_DATA_FILL } from '../color.ts';
+import { createEarth } from '../globe/scene.ts';
+import { drawLabels, type LabelBounds, type Reading } from '../globe/labels.ts';
 
-const INITIAL_VIEW: GlobeView = { lon: 32, lat: 18, zoom: 1 };
+const INITIAL_VIEW: GlobeView = { lon: 58, lat: 23, zoom: 1 };
 const MIN_ZOOM = 0.88;
 const MAX_ZOOM = 2.8;
 const AUTO_ROTATE_DEG_PER_SECOND = 2.0;
-const GLOBE_RADIUS_FRACTION = 0.46;
-const GLOBE_CENTER_Y_FRACTION = 0.48;
+const GLOBE_RADIUS_FRACTION = 0.422;
+const GLOBE_CENTER_Y_FRACTION = 0.505;
 const SELECTION_PULSE_MS = 900;
 
 export interface GlobeHandle {
@@ -47,6 +42,8 @@ export interface CenterRequest {
 export interface GlobeCanvasProps {
   readonly countries: readonly NaturalEarthCountry[];
   readonly fills: ReadonlyMap<string, string>;
+  readonly bounds: LabelBounds;
+  readonly readings: ReadonlyMap<string, Reading>;
   readonly selectedId: string | null;
   readonly hoveredId: string | null;
   readonly autoRotate: boolean;
@@ -72,6 +69,7 @@ interface DragState {
   readonly startX: number;
   readonly startY: number;
   readonly startView: GlobeView;
+  readonly hit?: string;
   lastX: number;
   lastY: number;
   lastAt: number;
@@ -146,260 +144,26 @@ function traceCountry(
   return any;
 }
 
-function drawGraticule(
-  ctx: CanvasRenderingContext2D,
-  view: GlobeView,
-  centerX: number,
-  centerY: number,
-  radius: number,
-): void {
+/** WebGL2 不可用时，保留选点与数据阅读。 */
+function drawFallback(
+  ctx: CanvasRenderingContext2D, props: GlobeCanvasProps, view: GlobeView,
+  cx: number, cy: number, radius: number,
+) {
   ctx.save();
-  ctx.lineWidth = 0.7;
-  ctx.strokeStyle = 'rgba(150, 202, 235, 0.11)';
-  for (let lon = -180; lon < 180; lon += 30) {
-    ctx.beginPath();
-    let previousVisible = false;
-    for (let lat = -84; lat <= 84; lat += 4) {
-      const point = projectPoint(lon, lat, view, centerX, centerY, radius);
-      if (point.visible) {
-        if (!previousVisible) ctx.moveTo(point.x, point.y);
-        else ctx.lineTo(point.x, point.y);
-      }
-      previousVisible = point.visible;
-    }
-    ctx.stroke();
-  }
-  for (const lat of [-60, -30, 0, 30, 60]) {
-    ctx.beginPath();
-    const equator = lat === 0;
-    ctx.lineWidth = equator ? 0.9 : 0.7;
-    ctx.strokeStyle = equator ? 'rgba(164, 218, 250, 0.17)' : 'rgba(150, 202, 235, 0.11)';
-    let previousVisible = false;
-    for (let lon = -180; lon <= 180; lon += 4) {
-      const point = projectPoint(lon, lat, view, centerX, centerY, radius);
-      if (point.visible) {
-        if (!previousVisible) ctx.moveTo(point.x, point.y);
-        else ctx.lineTo(point.x, point.y);
-      }
-      previousVisible = point.visible;
-    }
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawLabels(
-  ctx: CanvasRenderingContext2D,
-  props: GlobeCanvasProps,
-  view: GlobeView,
-  centerX: number,
-  centerY: number,
-  radius: number,
-): void {
-  const zoomed = view.zoom >= 1.32 ? 5 : view.zoom >= 1.07 ? 4 : 3;
-  const candidates = props.countries
-    .filter((country) => country.label !== null)
-    .filter((country) => country.id === props.selectedId
-      || country.id === props.hoveredId
-      || (props.showLabels && country.labelRank <= zoomed))
-    .sort((left, right) => {
-      const leftPriority = left.id === props.selectedId || left.id === props.hoveredId ? -100 : left.labelRank;
-      const rightPriority = right.id === props.selectedId || right.id === props.hoveredId ? -100 : right.labelRank;
-      return leftPriority - rightPriority;
-    })
-    .slice(0, 44);
-  ctx.save();
-  ctx.font = '500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
-  for (const country of candidates) {
-    const label = labelPointOf(country);
-    const point = projectPoint(label[0], label[1], view, centerX, centerY, radius);
-    if (!point.visible || point.depth < 0.18) continue;
-    if (Math.hypot(point.x - centerX, point.y - centerY) > radius * view.zoom * 0.94) continue;
-    const name = props.locale === 'zh' && country.nameZh !== null && country.nameZh !== '' ? country.nameZh : country.name;
-    if (name.length > 24) continue;
-    const width = ctx.measureText(name).width + 10;
-    const box = { x: point.x, y: point.y, w: width, h: 16 };
-    const collides = placed.some((one) => Math.abs(one.x - box.x) < (one.w + box.w) / 2
-      && Math.abs(one.y - box.y) < (one.h + box.h) / 2);
-    if (collides) continue;
-    placed.push(box);
-    const active = country.id === props.selectedId || country.id === props.hoveredId;
-    ctx.lineWidth = active ? 3.5 : 3;
-    ctx.strokeStyle = 'rgba(2, 11, 20, 0.86)';
-    ctx.strokeText(name, point.x, point.y);
-    ctx.fillStyle = active ? '#fff3c4' : 'rgba(230, 243, 252, 0.88)';
-    ctx.fillText(name, point.x, point.y);
-  }
-  ctx.restore();
-}
-
-function renderGlobe(
-  ctx: CanvasRenderingContext2D,
-  canvas: HTMLCanvasElement,
-  size: Size,
-  view: GlobeView,
-  props: GlobeCanvasProps,
-  selectionPulse: { readonly id: string; readonly at: number } | null,
-): void {
-  const { width, height, dpr } = size;
-  if (width < 2 || height < 2) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-  const centerX = width / 2;
-  const centerY = height * GLOBE_CENTER_Y_FRACTION;
-  const radius = Math.min(width, height) * GLOBE_RADIUS_FRACTION;
-  const scaled = radius * view.zoom;
-
-  const halo = ctx.createRadialGradient(centerX, centerY, scaled * 0.93, centerX, centerY, scaled * 1.16);
-  halo.addColorStop(0, 'rgba(74, 151, 200, 0.12)');
-  halo.addColorStop(0.48, 'rgba(70, 136, 176, 0.055)');
-  halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, width, height);
-
-  const ocean = ctx.createRadialGradient(
-    centerX - scaled * 0.35,
-    centerY - scaled * 0.4,
-    scaled * 0.08,
-    centerX,
-    centerY,
-    scaled * 1.04,
-  );
-  ocean.addColorStop(0, '#3b7f9b');
-  ocean.addColorStop(0.42, '#225c78');
-  ocean.addColorStop(0.78, '#123950');
-  ocean.addColorStop(1, '#071b2b');
   ctx.beginPath();
-  ctx.arc(centerX, centerY, scaled, 0, Math.PI * 2);
-  ctx.fillStyle = ocean;
+  ctx.arc(cx, cy, radius * view.zoom, 0, Math.PI * 2);
+  ctx.fillStyle = '#0b3657';
   ctx.fill();
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(centerX, centerY, scaled, 0, Math.PI * 2);
   ctx.clip();
-
-  drawGraticule(ctx, view, centerX, centerY, radius);
-
   for (const country of props.countries) {
     ctx.beginPath();
-    const hasVisible = traceCountry(ctx, country, view, centerX, centerY, radius);
-    if (!hasVisible) continue;
+    if (!traceCountry(ctx, country, view, cx, cy, radius)) continue;
     ctx.fillStyle = props.fills.get(country.id) ?? NO_DATA_FILL;
     ctx.fill('evenodd');
-    ctx.strokeStyle = 'rgba(4, 18, 29, 0.66)';
-    ctx.lineWidth = 0.72;
+    ctx.strokeStyle = country.id === props.selectedId ? '#ffda83' : country.id === props.hoveredId ? '#fff' : '#061831';
     ctx.stroke();
   }
-
-  const shade = ctx.createRadialGradient(
-    centerX - scaled * 0.3,
-    centerY - scaled * 0.34,
-    scaled * 0.06,
-    centerX,
-    centerY,
-    scaled * 1.08,
-  );
-  shade.addColorStop(0, 'rgba(255, 237, 197, 0.12)');
-  shade.addColorStop(0.27, 'rgba(255, 229, 183, 0.025)');
-  shade.addColorStop(0.48, 'rgba(0, 0, 0, 0)');
-  shade.addColorStop(0.72, 'rgba(1, 7, 12, 0.13)');
-  shade.addColorStop(1, 'rgba(1, 6, 11, 0.58)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(centerX - scaled, centerY - scaled, scaled * 2, scaled * 2);
-
-  const glow = ctx.createRadialGradient(
-    centerX - scaled * 0.4,
-    centerY - scaled * 0.46,
-    0,
-    centerX - scaled * 0.34,
-    centerY - scaled * 0.39,
-    scaled * 0.48,
-  );
-  glow.addColorStop(0, 'rgba(255, 241, 211, 0.13)');
-  glow.addColorStop(0.3, 'rgba(255, 232, 190, 0.045)');
-  glow.addColorStop(1, 'rgba(255, 232, 190, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(centerX - scaled, centerY - scaled, scaled * 2, scaled * 2);
-
-  const highlight = props.hoveredId !== null && props.hoveredId !== props.selectedId
-    ? props.countries.find((country) => country.id === props.hoveredId)
-    : props.selectedId !== null
-      ? props.countries.find((country) => country.id === props.selectedId)
-      : undefined;
-  if (highlight !== undefined) {
-    ctx.save();
-    ctx.beginPath();
-    if (traceCountry(ctx, highlight, view, centerX, centerY, radius)) {
-      const selected = highlight.id === props.selectedId;
-      ctx.fillStyle = selected ? 'rgba(255, 236, 169, 0.09)' : 'rgba(255, 255, 255, 0.12)';
-      ctx.fill('evenodd');
-      ctx.strokeStyle = selected ? '#ffe6a2' : 'rgba(255, 255, 255, 0.94)';
-      ctx.lineWidth = selected ? 1.7 : 1.35;
-      ctx.shadowColor = selected ? 'rgba(255, 215, 122, 0.8)' : 'rgba(255, 255, 255, 0.7)';
-      ctx.shadowBlur = selected ? 10 : 7;
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  const atmosphere = ctx.createRadialGradient(centerX, centerY, scaled * 0.79, centerX, centerY, scaled);
-  atmosphere.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  atmosphere.addColorStop(0.82, 'rgba(0, 0, 0, 0)');
-  atmosphere.addColorStop(1, 'rgba(135, 215, 250, 0.18)');
-  ctx.fillStyle = atmosphere;
-  ctx.fillRect(centerX - scaled, centerY - scaled, scaled * 2, scaled * 2);
-
-  if (selectionPulse !== null && !props.reducedMotion) {
-    const country = props.countries.find((one) => one.id === selectionPulse.id);
-    if (country !== undefined) {
-      const [lon, lat] = labelPointOf(country);
-      const point = projectPoint(lon, lat, view, centerX, centerY, radius);
-      const elapsed = performance.now() - selectionPulse.at;
-      if (point.visible && point.depth > 0.16 && elapsed >= 0 && elapsed < SELECTION_PULSE_MS) {
-        const phase = elapsed / SELECTION_PULSE_MS;
-        const ringRadius = 5 + (1 - Math.pow(1 - phase, 3)) * Math.min(34, scaled * 0.095);
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(point.x, point.y, ringRadius, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(238, 197, 128, ${0.58 * (1 - phase)})`;
-        ctx.lineWidth = 1.5 - phase * 0.75;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(point.x, point.y, 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 232, 187, ${0.72 * (1 - phase * 0.5)})`;
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-  }
   ctx.restore();
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(centerX, centerY, scaled, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(164, 224, 250, 0.3)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(centerX, centerY, scaled - 1.2, Math.PI * 1.02, Math.PI * 1.46);
-  ctx.strokeStyle = 'rgba(238, 193, 118, 0.4)';
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(centerX, centerY, scaled - 1.2, Math.PI * 0.08, Math.PI * 0.3);
-  ctx.strokeStyle = 'rgba(160, 224, 250, 0.25)';
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
-  ctx.restore();
-
-  drawLabels(ctx, props, view, centerX, centerY, radius);
-  // 让画布保持「已绘制」标记，e2e 与调试能确认不是空壳。
-  canvas.dataset['globeRendered'] = 'true';
 }
 
 /**
@@ -408,6 +172,10 @@ function renderGlobe(
 export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function GlobeCanvas(props, ref) {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement | null>(null);
+  const sceneRef = useRef<ReturnType<typeof createEarth>>(null);
+  const elapsedRef = useRef(0);
+  const labelsRef = useRef<ReturnType<typeof drawLabels>>([]);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const sizeRef = useRef<Size>({ width: 0, height: 0, dpr: 1 });
   const viewRef = useRef<GlobeView>({ ...INITIAL_VIEW });
@@ -419,7 +187,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
   const pointersRef = useRef(new Map<number, PointerPosition>());
   const pinchRef = useRef<PinchState | null>(null);
   const insideRef = useRef(false);
-  const lastKeyboardAtRef = useRef(0);
+  const lastKeyboardAtRef = useRef(-Infinity);
   const selectedPulseRef = useRef<{ id: string; at: number } | null>(null);
   const lastSelectedRef = useRef<string | null>(props.selectedId);
 
@@ -427,15 +195,35 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     const ctx = ctxRef.current;
     const canvas = canvasRef.current;
     if (ctx === null || canvas === null) return;
-    renderGlobe(ctx, canvas, sizeRef.current, viewRef.current, propsRef.current, selectedPulseRef.current);
+    const { width, height, dpr } = sizeRef.current;
+    if (width < 2 || height < 2) return;
+    const cx = width / 2;
+    const cy = height * GLOBE_CENTER_Y_FRACTION;
+    const radius = Math.min(width, height) * GLOBE_RADIUS_FRACTION;
+    const p = propsRef.current;
+    const view = viewRef.current;
+    const scene = sceneRef.current;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (scene) scene.render(p, view, width, height, cx, cy, radius, elapsedRef.current);
+    else drawFallback(ctx, p, view, cx, cy, radius);
+    const pulse = selectedPulseRef.current;
+    const progress = pulse && !p.reducedMotion ? (performance.now() - pulse.at) / SELECTION_PULSE_MS : 1;
+    labelsRef.current = drawLabels(ctx, p, view, cx, cy, radius, height, progress);
+    canvas.dataset['globeRendered'] = 'true';
   }, []);
 
-  const applyZoom = useCallback((factor: number): void => {
+  const applyZoom = useCallback((factor: number, immediate = false): void => {
     const view = viewRef.current;
-    view.zoom = clamp(view.zoom * factor, MIN_ZOOM, MAX_ZOOM);
-    targetRef.current = null;
+    const zoom = clamp((targetRef.current?.zoom ?? view.zoom) * factor, MIN_ZOOM, MAX_ZOOM);
+    if (immediate || propsRef.current.reducedMotion) {
+      view.zoom = zoom;
+      targetRef.current = null;
+      draw();
+    } else {
+      targetRef.current = { ...view, zoom };
+    }
     inertiaRef.current = null;
-    draw();
   }, [draw]);
 
   useImperativeHandle(ref, () => ({
@@ -450,21 +238,39 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
   useEffect(() => {
     const canvas = canvasRef.current;
     const frame = frameRef.current;
-    if (canvas === null || frame === null) return undefined;
+    const overlay = overlayRef.current;
+    if (!canvas || !frame || !overlay) return undefined;
+    ctxRef.current = overlay.getContext('2d');
+    let scene: ReturnType<typeof createEarth> = null;
     try {
-      ctxRef.current = canvas.getContext('2d');
+      scene = createEarth(canvas);
     } catch {
-      ctxRef.current = null;
+      // 浏览器可能暴露 WebGL2，却拒绝分配新的上下文。
     }
+    sceneRef.current = scene;
+    canvas.dataset['renderer'] = scene ? 'three' : 'fallback';
+    const lost = (event: Event) => {
+      event.preventDefault();
+      sceneRef.current = null;
+      canvas.dataset['renderer'] = 'fallback';
+      draw();
+    };
+    const restored = () => {
+      sceneRef.current = scene;
+      canvas.dataset['renderer'] = 'three';
+      draw();
+    };
+    canvas.addEventListener('webglcontextlost', lost);
+    canvas.addEventListener('webglcontextrestored', restored);
     const resize = (): void => {
       const rect = frame.getBoundingClientRect();
       const width = Math.max(1, Math.round(rect.width));
       const height = Math.max(1, Math.round(rect.height));
       const dpr = Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
-      if (sizeRef.current.width === width && sizeRef.current.height === height && sizeRef.current.dpr === dpr) return;
       sizeRef.current = { width, height, dpr };
-      canvas.width = Math.max(1, Math.round(width * dpr));
-      canvas.height = Math.max(1, Math.round(height * dpr));
+      scene?.resize(width, height, dpr);
+      overlay.width = Math.max(1, Math.round(width * dpr));
+      overlay.height = Math.max(1, Math.round(height * dpr));
       draw();
     };
     resize();
@@ -482,6 +288,10 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     return () => {
       observer?.disconnect();
       canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('webglcontextlost', lost);
+      canvas.removeEventListener('webglcontextrestored', restored);
+      scene?.dispose();
+      sceneRef.current = null;
       ctxRef.current = null;
     };
   }, [draw, applyZoom]);
@@ -492,6 +302,8 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     draw,
     props.countries,
     props.fills,
+    props.readings,
+    props.bounds,
     props.selectedId,
     props.hoveredId,
     props.showLabels,
@@ -512,7 +324,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     targetRef.current = {
       lon: normalizeLon(props.centerOn.lon),
       lat: clamp(props.centerOn.lat, -54, 54),
-      zoom: Math.max(viewRef.current.zoom, 1.32),
+      zoom: Math.max(viewRef.current.zoom, 1.065),
     };
   }, [props.centerOn]);
 
@@ -524,10 +336,15 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
       last = now;
       const view = viewRef.current;
       const p = propsRef.current;
+      if (!p.active || document.hidden) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      if (p.reducedMotion) inertiaRef.current = null;
       let dirty = false;
       if (targetRef.current !== null) {
         const target = targetRef.current;
-        const weight = 1 - Math.exp(-dt * 6.5);
+        const weight = p.reducedMotion ? 1 : 1 - Math.exp(-dt * 9);
         const lonDelta = shortestLonDelta(view.lon, target.lon);
         view.lon = normalizeLon(view.lon + lonDelta * weight);
         view.lat += (target.lat - view.lat) * weight;
@@ -549,15 +366,13 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
         if (Math.abs(inertia.lon) < 0.6 && Math.abs(inertia.lat) < 0.6) inertiaRef.current = null;
         dirty = true;
       } else if (
-        p.active
-        && p.autoRotate
+        p.autoRotate
         && !p.reducedMotion
         && !insideRef.current
         && performance.now() - lastKeyboardAtRef.current > 4000
         && dragRef.current === null
-        && typeof document !== 'undefined'
-        && !document.hidden
       ) {
+        elapsedRef.current += dt;
         view.lon = normalizeLon(view.lon + AUTO_ROTATE_DEG_PER_SECOND * dt);
         dirty = true;
       }
@@ -565,14 +380,18 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
         if (performance.now() - selectedPulseRef.current.at < SELECTION_PULSE_MS && !p.reducedMotion) dirty = true;
         else selectedPulseRef.current = null;
       }
-      if (dirty) draw();
+      if (dirty || sceneRef.current?.transitioning()) draw();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); };
   }, [draw]);
 
-  const pickAt = useCallback((x: number, y: number): string | undefined => {
+  const pickAt = useCallback((x: number, y: number, includeLabels = true): string | undefined => {
+    if (includeLabels) {
+      const label = labelsRef.current.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+      if (label) return label.id;
+    }
     const size = sizeRef.current;
     if (size.width < 2) return undefined;
     const centerX = size.width / 2;
@@ -615,6 +434,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     if (pointersRef.current.size === 1) {
       dragRef.current = {
         pointerId: event.pointerId,
+        hit: pickAt(point.x, point.y),
         startX: point.x,
         startY: point.y,
         startView: { ...viewRef.current },
@@ -669,13 +489,14 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
       drag.lastY = y;
       drag.lastAt = now;
       if (drag.moved) {
-        inertiaRef.current = { lon: lonVelocity, lat: latVelocity };
+        inertiaRef.current = { lon: clamp(lonVelocity, -280, 280), lat: clamp(latVelocity, -180, 180) };
         draw();
         if (propsRef.current.hoveredId !== null) propsRef.current.onHover(null, x, y);
       }
       return;
     }
-    if (!propsRef.current.active) return;
+    if (!propsRef.current.active || event.pointerType === 'touch') return;
+    inertiaRef.current = null;
     const hit = pickAt(x, y) ?? null;
     propsRef.current.onHover(hit, x, y);
   };
@@ -693,12 +514,10 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     if (drag !== null && drag.pointerId === event.pointerId) {
       dragRef.current = null;
       if (!cancel && !drag.moved) {
-        const rect = canvas.getBoundingClientRect();
-        const hit = pickAt(event.clientX - rect.left, event.clientY - rect.top) ?? null;
-        propsRef.current.onSelect(hit);
+        propsRef.current.onSelect(drag.hit ?? null);
       } else if (!cancel && drag.moved) {
         const inertia = inertiaRef.current;
-        if (inertia !== null && propsRef.current.reducedMotion) inertiaRef.current = null;
+        if (inertia !== null && (propsRef.current.reducedMotion || performance.now() - drag.lastAt > 100)) inertiaRef.current = null;
       } else {
         inertiaRef.current = null;
       }
@@ -742,18 +561,18 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
         break;
       case '+':
       case '=':
-        applyZoom(1.18);
+        applyZoom(1.18, true);
         break;
       case '-':
       case '_':
-        applyZoom(1 / 1.18);
+        applyZoom(1 / 1.18, true);
         break;
       case ' ':
         props.onAutoRotateChange?.(!props.autoRotate);
         break;
       case 'Enter': {
         const size = sizeRef.current;
-        const hit = pickAt(size.width / 2, size.height * GLOBE_CENTER_Y_FRACTION);
+        const hit = pickAt(size.width / 2, size.height * GLOBE_CENTER_Y_FRACTION, false);
         if (hit !== undefined) props.onSelect(hit);
         break;
       }
@@ -785,6 +604,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
         onPointerLeave={onPointerLeave}
         onKeyDown={onKeyDown}
       />
+      <canvas ref={overlayRef} aria-hidden="true" className="dsh-invest-world-globe-overlay" />
     </div>
   );
 });

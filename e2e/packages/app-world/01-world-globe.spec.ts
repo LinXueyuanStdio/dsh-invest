@@ -71,6 +71,12 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await page.waitForTimeout(350);
 
     const canvas = root.getByTestId('world-globe-canvas');
+    const webgl = await page.evaluate(() => {
+      const context = document.createElement('canvas').getContext('webgl2');
+      context?.getExtension('WEBGL_lose_context')?.loseContext();
+      return context !== null;
+    });
+    if (webgl) await expect(canvas).toHaveAttribute('data-renderer', 'three');
     const autoRotate = root.getByTestId('world-autorotate');
     await expect(autoRotate).toBeEnabled();
     if ((await autoRotate.getAttribute('aria-pressed')) !== 'true') await autoRotate.click();

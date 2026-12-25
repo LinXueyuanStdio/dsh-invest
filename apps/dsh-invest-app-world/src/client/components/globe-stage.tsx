@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   MapPin,
   Minus,
@@ -21,7 +21,7 @@ import { curatedMetricOf, type CuratedMetric } from '../../shared/metrics.ts';
 import type { Translate } from '../i18n.ts';
 import type { DatasetView } from '../use-dataset.ts';
 import type { SnapshotModel } from '../snapshot-model.ts';
-import { changeFraction, levelFraction } from '../snapshot-model.ts';
+import { changeCap, changeFraction, levelFraction } from '../snapshot-model.ts';
 import {
   changeColor,
   changeScaleStops,
@@ -32,10 +32,11 @@ import {
 import {
   directionOf,
   formatMetricValue,
-  formatSignedValue,
+  formatSignedPercent,
   yearLabel,
 } from '../format.ts';
-import { countryNameOf } from '../country-utils.ts';
+import type { LabelBounds, Reading } from '../globe/labels.ts';
+import { countryNameOf, localizedRef } from '../country-utils.ts';
 import {
   latestPointOf,
   type CountryProfileView,
@@ -45,6 +46,8 @@ import {
   type CenterRequest,
   type GlobeHandle,
 } from './globe-canvas.tsx';
+
+const EMPTY_COUNTRIES: readonly NaturalEarthCountry[] = [];
 
 const TOOLTIP_METRICS = [
   'NY.GDP.PCAP.PP.CD',
@@ -80,6 +83,7 @@ export interface GlobeStageProps {
   readonly onShowLabelsChange: (next: boolean) => void;
   readonly onInteract?: () => void;
   readonly sidePanelOpen: boolean;
+  readonly tourActive: boolean;
   readonly deckId: string;
   readonly onOpenData: () => void;
   readonly onOpenTable: () => void;
@@ -141,6 +145,7 @@ export function GlobeStage({
   onShowLabelsChange,
   onInteract,
   sidePanelOpen,
+  tourActive,
   deckId,
   onOpenData,
   onOpenTable,
@@ -149,28 +154,40 @@ export function GlobeStage({
   const handleRef = useRef<GlobeHandle | null>(null);
   const stageRef = useRef<HTMLElement | null>(null);
   const [pointerHover, setPointerHover] = useState<HoverState | null>(null);
-  const countries = shapesState.value?.countries ?? [];
-
-  const fills = useMemo(() => {
-    const map = new Map<string, string>();
-    if (snapshot === undefined || model === null) return map;
-    if (mode === 'change') {
-      const changes = model.rows
-        .map((row) => row.changePct)
-        .filter((value): value is number => value !== null && Number.isFinite(value));
-      for (const row of model.rows) {
-        const fraction = changeFraction(row.changePct, changes);
-        if (fraction !== undefined) map.set(row.id, changeColor(fraction, colors));
+  const countries = shapesState.value?.countries ?? EMPTY_COUNTRIES;
+  const { fills, readings, positions, ticks } = useMemo(() => {
+    const fills = new Map<string, string>();
+    const readings = new Map<string, Reading>();
+    const positions = new Map<string, number>();
+    const ticks: string[] = [];
+    if (model) {
+      const cap = mode === 'change'
+        ? changeCap(model.rows.flatMap(row => row.changePct ?? []))
+        : undefined;
+      const level = (value: number) => formatMetricValue(value, metric.unit, locale);
+      if (mode === 'change' && cap !== undefined) {
+        ticks.push(formatSignedPercent(-cap, locale), '0%', formatSignedPercent(cap, locale));
+      } else if (mode === 'level' && model.domain) {
+        const { low, high } = model.domain;
+        for (const tick of [low, (low + high) / 2, high]) {
+          ticks.push(level(model.scale === 'log' ? 10 ** tick : tick));
+        }
       }
-      return map;
+      for (const row of model.rows) {
+        const fraction = mode === 'change'
+          ? changeFraction(row.changePct, cap)
+          : levelFraction(row.value, model);
+        if (fraction === undefined || !Number.isFinite(fraction)) continue;
+        fills.set(row.id, mode === 'change' ? changeColor(fraction, colors) : levelColor(fraction));
+        positions.set(row.id, mode === 'change' ? (fraction + 1) / 2 : fraction);
+        readings.set(row.id, {
+          year: yearLabel(row.date),
+          value: mode === 'change' ? formatSignedPercent(row.changePct!, locale) : level(row.value),
+        });
+      }
     }
-    for (const row of model.rows) {
-      const fraction = levelFraction(row.value, model);
-      if (fraction === undefined) continue;
-      map.set(row.id, levelColor(fraction));
-    }
-    return map;
-  }, [snapshot, model, mode, colors]);
+    return { fills, readings, positions, ticks };
+  }, [model, metric.unit, locale, mode, colors]);
 
   const dataReady = snapshot !== undefined && snapshot.rows.length > 0 && model !== null;
   const hasShapes = countries.length > 0;
@@ -179,24 +196,55 @@ export function GlobeStage({
   const snapshotEmpty = snapshot === undefined && snapshotState.status === 'empty';
   const loadingSnapshot = !boundariesError && snapshot === undefined && !snapshotError && !snapshotEmpty;
   const stats = model?.stats;
-  const stageRect = stageRef.current?.getBoundingClientRect();
-  const stageTop = stageRect?.top ?? 0;
-  const stageWidth = stageRect?.width ?? 640;
-  const stageHeight = stageRect?.height ?? 0;
+  // 面板有滑入动画，按布局坐标（不含 transform）一次性为标注和卡片让位。
+  const [bounds, setBounds] = useState<LabelBounds>({ top: 0, right: 640, bottom: 0, obstacles: [] });
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    const root = stage?.closest('.dsh-invest-world-root');
+    if (!stage || !root) return;
+    const find = (part: string) => root.querySelector<HTMLElement>('.dsh-invest-world-' + part);
+    const hud = find('hud');
+    const panel = sidePanelOpen ? find('side') : null;
+    const measure = () => {
+      const width = stage.clientWidth;
+      const height = stage.clientHeight;
+      const docked = panel && panel.offsetWidth < width / 2;
+      const obstacles = ['globe-controls', 'tour-wrap', 'legend'].flatMap(part => {
+        const el = find(part);
+        if (!el || !el.offsetWidth) return [];
+        return [{ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }];
+      });
+      setBounds({
+        top: hud?.offsetHeight ?? 0,
+        right: docked ? panel.offsetLeft : width,
+        bottom: panel && !docked ? panel.offsetTop : height,
+        obstacles,
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    for (const el of [stage, hud, panel, find('globe-controls'), find('tour-wrap'), find('legend')]) {
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [sidePanelOpen, hasShapes, tourActive]);
+  const stageWidth = bounds.right;
   const previewHover: HoverState | null = previewCountryId === null
     ? null
     : { id: previewCountryId, x: 8, y: 0 };
   const hover = pointerHover ?? previewHover;
+  const marker = positions.get(hover?.id ?? selectedId ?? '');
   const hoverShape = hover === null ? undefined : shapeById.get(hover.id);
   const hoverInfo = hover === null ? undefined : countryById.get(hover.id);
-  const hoverRow = hover === null ? undefined : snapshot?.rows.find((row) => row.id === hover.id);
+  const hoverRow = hover === null ? undefined : model?.byId.get(hover.id);
   const hoverProfile = hover === null ? undefined : profileOf(hover.id);
   const hoverName = hover === null
     ? ''
     : (countryNameOf(hoverInfo, hoverShape, locale)
       || hoverRow?.name
       || hover.id);
-  const hoverRank = hover === null ? undefined : model?.ranks.get(hover.id);
+  const hoverRank = hover === null || mode === 'change' ? undefined : model?.ranks.get(hover.id);
   const hoverProfileLoading = hoverProfile === undefined
     || (hoverProfile.status === 'loading' && hoverProfile.readings.size === 0);
   const hoverProfileError = hoverProfile?.status === 'error' && hoverProfile.readings.size === 0;
@@ -207,20 +255,19 @@ export function GlobeStage({
     if (tooltipLeft + tooltipWidth > stageWidth - 8) tooltipLeft = hover.x - 12 - tooltipWidth;
     tooltipLeft = Math.max(8, Math.min(tooltipLeft, Math.max(8, stageWidth - 8 - tooltipWidth)));
   }
-  const viewportHeight = typeof window === 'undefined' ? 900 : window.innerHeight;
-  const rootElement = stageRef.current?.closest('.dsh-invest-world-root') as HTMLElement | null;
-  const hudHeight = Number.parseFloat(rootElement?.style.getPropertyValue('--world-hud-height') ?? '') || 0;
-  const minTooltipTop = Math.max(56, stageTop + hudHeight + 8);
-  const preferredMax = Math.min(viewportHeight - 330, stageTop + stageHeight - 280);
-  const maxTooltipTop = Math.max(minTooltipTop, preferredMax);
-  const tooltipTop = hover === null
-    ? 0
-    : Math.min(Math.max(stageTop + hover.y - 18, minTooltipTop), maxTooltipTop) - stageTop;
+  const tooltipSpace = bounds.bottom - bounds.top - 16;
+  const compactTooltip = tooltipSpace < 320;
+  const tooltipTop = Math.max(bounds.top + 8, Math.min(
+    (hover?.y ?? 0) - 18, bounds.bottom - (compactTooltip ? 150 : 320),
+  ));
   const stops = mode === 'change'
     ? changeScaleStops(colors)
     : levelScaleStops();
-  const gradient = `linear-gradient(90deg, ${stops[0]} 0%, ${stops[1]} 52%, ${stops[2]} 100%)`;
+  const gradient = ticks.length === 0 ? undefined : ticks[0] === ticks[2]
+    ? `linear-gradient(${stops[1]}, ${stops[1]})`
+    : `linear-gradient(90deg, ${stops.join(', ')})`;
   const legendSource = [
+    mode === 'change' ? t('globe.legend.changeCap') : (stats?.count ?? 0) >= 20 ? t('globe.legend.peek') : undefined,
     snapshot?.lastUpdated === undefined || snapshot?.lastUpdated === null
       ? t('source.worldbank')
       : t('source.worldbankUpdated', { date: snapshot.lastUpdated }),
@@ -235,7 +282,7 @@ export function GlobeStage({
       onHoverCountry(null);
       return;
     }
-    setPointerHover({ id, x, y });
+    setPointerHover(prev => prev?.id === id ? prev : { id, x, y });
     onHoverCountry(id);
   };
 
@@ -263,6 +310,8 @@ export function GlobeStage({
           ref={handleRef}
           countries={countries}
           fills={fills}
+          readings={readings}
+          bounds={bounds}
           selectedId={selectedId}
           hoveredId={hover?.id ?? null}
           autoRotate={autoRotate && !reducedMotion}
@@ -375,7 +424,7 @@ export function GlobeStage({
         {hasShapes ? (
           <div className="dsh-invest-world-legend" data-testid="world-legend" title={legendSource}>
             <div className="dsh-invest-world-legend-head">
-              <span>{mode === 'change' ? t('globe.legend.change') : t('globe.legend.level')}</span>
+              <span>{mode === 'change' ? t('globe.legend.change') : model?.scale === 'log' ? t('globe.legend.log') : t('globe.legend.level')}</span>
               <span className="dsh-invest-world-legend-better">
                 {mode === 'change'
                   ? t('globe.legend.changeNote')
@@ -386,11 +435,18 @@ export function GlobeStage({
                       : t('globe.legend.neutral')}
               </span>
             </div>
-            <div className="dsh-invest-world-legend-scale">
-              <span>{mode === 'change' ? t('globe.legend.fall') : t('globe.legend.low')}</span>
-              <div className="dsh-invest-world-legend-bar" style={{ backgroundImage: gradient }} />
-              <span>{mode === 'change' ? t('globe.legend.rise') : t('globe.legend.high')}</span>
-            </div>
+            {ticks.length > 0 ? (
+              <div className="dsh-invest-world-legend-scale">
+                <div className="dsh-invest-world-legend-bar" style={{ backgroundImage: gradient }}>
+                  {marker === undefined ? null : (
+                    <i aria-hidden="true" style={{ left: `${marker * 100}%` }} />
+                  )}
+                </div>
+                <div className="dsh-invest-world-legend-ticks">
+                  {ticks.map((tick, i) => <span key={i}>{tick}</span>)}
+                </div>
+              </div>
+            ) : null}
             <div className="dsh-invest-world-legend-foot">
               <span className="dsh-invest-world-legend-nodata"><i aria-hidden="true" />{t('globe.legend.noData')}</span>
               <span className="dsh-invest-world-legend-source">{t('source.worldbank')}</span>
@@ -438,6 +494,7 @@ export function GlobeStage({
         {hover !== null && hasShapes ? (
           <div
             className="dsh-invest-world-tooltip"
+            data-compact={compactTooltip}
             role="tooltip"
             data-testid="world-hover-card"
             style={{
@@ -451,7 +508,7 @@ export function GlobeStage({
               <span>{hoverInfo?.id ?? hover.id}</span>
             </div>
             <div className="dsh-invest-world-tooltip-meta">
-              {hoverInfo?.incomeLevel?.name ?? t('income.NA')}
+              {localizedRef('income', hoverInfo?.incomeLevel ?? null, locale, t) || t('income.NA')}
             </div>
             <div className="dsh-invest-world-tooltip-metric">
               {hoverRow === undefined ? (
@@ -460,11 +517,17 @@ export function GlobeStage({
                 </span>
               ) : (
                 <>
-                  <span className="dsh-invest-world-tooltip-metric-label">{metric.name[locale]} · {yearLabel(hoverRow.date)}</span>
-                  <span className="dsh-invest-world-tooltip-metric-value">{formatMetricValue(hoverRow.value, metric.unit, locale)}</span>
-                  <span className={`dsh-invest-world-change is-${directionOf(hoverRow.change)}`}>
-                    {hoverRow.change === null ? '—' : formatSignedValue(hoverRow.change, metric.unit, locale)}
+                  <span className="dsh-invest-world-tooltip-metric-label">
+                    {metric.name[locale]} · {mode === 'change' && hoverRow.previous ? `${yearLabel(hoverRow.previous.date)} → ` : ''}{yearLabel(hoverRow.date)}
                   </span>
+                  <span className="dsh-invest-world-tooltip-metric-value">{readings.get(hoverRow.id)?.value ?? '—'}</span>
+                  {mode === 'change' ? (
+                    <span>{formatMetricValue(hoverRow.value, metric.unit, locale)}</span>
+                  ) : hoverRow.changePct === null ? null : (
+                    <span className={`dsh-invest-world-change is-${directionOf(hoverRow.changePct)}`}>
+                      {t('globe.tooltip.change', { value: formatSignedPercent(hoverRow.changePct, locale) })}
+                    </span>
+                  )}
                   {hoverRank !== undefined && stats !== undefined && stats !== null ? (
                     <span className="dsh-invest-world-tooltip-rank">{t('globe.tooltip.rank', { rank: hoverRank, total: stats.count })}</span>
                   ) : null}

@@ -719,6 +719,7 @@ export function WorldPage({
           onShowLabelsChange={(next) => { patchPrefs({ showLabels: next }); }}
           onInteract={stopTour}
           sidePanelOpen={sidePanel !== null}
+          tourActive={tourActive}
           deckId={deckId}
           onOpenData={openDeck}
           onOpenTable={openTable}
