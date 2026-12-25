@@ -17,7 +17,7 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { appUrl } from '../support/env.ts';
-import { dismissHostGates } from '../support/gates.ts';
+import { clickThroughGates, dismissHostGates } from '../support/gates.ts';
 import { suppressOnboarding } from '../support/onboarding.ts';
 import {
   NetworkLedger,
@@ -280,7 +280,7 @@ test('从启动到打开投资 tab 的资源账单', async ({ page }, testInfo) 
   // ── 拉开右侧栏：这是宿主 chrome 的成本，单独记一笔做参照。
   ledger.phase('sidebar');
   const sidebarStart = Date.now();
-  await shellToggle.click();
+  await clickThroughGates(page, shellToggle);
   const guide = page.locator('[data-sidebar-right-guide]');
   await expect(guide).toBeVisible({ timeout: 20_000 });
   const sidebarWallMs = Date.now() - sidebarStart;
