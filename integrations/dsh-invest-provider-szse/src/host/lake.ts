@@ -4,7 +4,7 @@
  * 深交所只给**日线**（`dayk`），所以湖里也只声明 `1d`；周/月由历史切面聚合，
  * 不进湖 —— 两套口径混在一起会让覆盖判定与回测周期对不上。
  *
- * 目录复用 `catalog.ts` 的分页读取；`listInstruments` 只补湖需要的字段：
+ * 目录复用 `catalog.ts` 的整表读取与分页回退；`listInstruments` 只补湖需要的字段：
  * 一手 100 份（ETF 的最小交易单位），没有 tick 精度信息时留空。
  *
  * @module dsh-invest-provider-sse/host/lake
@@ -12,7 +12,7 @@
 
 import type { Bar, BarSource, BarRequest, FetchJson, InstrumentFile, MarketCalendar, Timeframe } from 'dsh-invest';
 import { MAX_LIMIT, SITE_BASE } from '../shared/descriptor.ts';
-import { fetchCatalog } from './catalog.ts';
+import { readCatalog } from './catalog.ts';
 import { LEGACY_A_SHARE_HOLIDAYS } from './legacy-holidays.ts';
 import { A_SHARE_HOLIDAYS, klineRequestOf, parseSzseDaily } from './facets.ts';
 import { szseCodeOf } from './symbol.ts';
@@ -66,7 +66,7 @@ export function createSzseEtfDriver(http: FetchJson, now: () => number = Date.no
     // 交易所站点不公开配额，edge 对突发敏感；30/min（2 秒一个，调度器再摊平）。
     limits: { weightPerMinute: 30, cost: () => 1 },
     async listInstruments(): Promise<readonly InstrumentFile[]> {
-      const instruments = await fetchCatalog(http, { base: SITE_BASE });
+      const instruments = await readCatalog(http, { base: SITE_BASE });
       return instruments.map((one) => ({
         schemaVersion: 1,
         venue: 'szse',

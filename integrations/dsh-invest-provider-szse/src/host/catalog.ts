@@ -1,5 +1,5 @@
 /**
- * 深交所 ETF 目录:报表接口 `ShowReport/data`(CATALOGID=1945)。
+ * 深交所 ETF 目录:优先下载整表，导出不可用时回退到报表接口 `ShowReport/data`(CATALOGID=1945)。
  *
  * K 线端点只按代码取数,不告诉你「有哪些标的」;目录按页返回**带 HTML 的单元格**
  * (`sys_key` 是代码链接、`kzjcurl` 是简称链接),本包用它补上 `Venue.symbols`,
@@ -19,7 +19,8 @@
  * @module dsh-invest-provider-szse/host/catalog
  */
 
-import type { VenueSymbol } from 'dsh-invest';
+import * as XLSX from 'dsh-invest-shared';
+import type { FetchJson, VenueSymbol } from 'dsh-invest';
 import {
   CATALOG_ID,
   CATALOG_MAX_PAGES,
@@ -94,6 +95,45 @@ export interface SzseInstrument {
   readonly code: string;
   /** 简称(上游缺省时退回代码)。 */
   readonly name: string;
+}
+
+export function parseCatalogSheet(rows: readonly (readonly string[])[]): SzseInstrument[] {
+  const [header, ...data] = rows;
+  const codeAt = header?.indexOf('证券代码') ?? -1;
+  const nameAt = header?.indexOf('证券简称') ?? -1;
+  if (codeAt < 0 || nameAt < 0) throw new Error('深交所 ETF 工作簿缺少代码或简称列。');
+  const instruments = new Map<string, SzseInstrument>();
+  for (const row of data) {
+    const code = row[codeAt]?.trim();
+    if (!code || !isSzseEtfCode(code) || instruments.has(code)) continue;
+    instruments.set(code, { code, name: row[nameAt]?.trim() || code });
+  }
+  if (!instruments.size) throw new Error('深交所 ETF 工作簿没有可识别的代码。');
+  return [...instruments.values()];
+}
+
+/** 同一份 1945 报表的整表导出。分页版每页仅十行，连续翻页可能在中途被断开。 */
+export async function readCatalog(http: FetchJson, options: CatalogFetchOptions = {}): Promise<SzseInstrument[]> {
+  const base = options.base ?? SITE_BASE;
+  const params = new URLSearchParams({ SHOWTYPE: 'xlsx', CATALOGID: CATALOG_ID, TABKEY: 'tab1' });
+  const response = await http(`${base}/api/report/ShowReport?${params}`, {
+    binary: true, headers: { Referer: REFERER },
+  });
+  // 导出路径缺失可换同源 JSON；遇到限流或访问拒绝不再追加请求。
+  if (response.status === 404) return fetchCatalog(http, options);
+  if (response.status !== 200) throw new Error(`深交所 ETF 工作簿返回 HTTP ${response.status}。`);
+  try {
+    if (response.bytes?.[0] !== 0x50 || response.bytes[1] !== 0x4b) throw new Error('文件不是 XLSX。');
+    const book = XLSX.read(response.bytes, { type: 'array', sheets: 0 });
+    const sheet = book.Sheets[book.SheetNames[0] ?? ''];
+    if (!sheet) throw new Error('工作表缺失。');
+    return parseCatalogSheet(XLSX.utils.sheet_to_json<string[]>(sheet, {
+      header: 1, raw: false, blankrows: false,
+    }));
+  } catch {
+    (options.warn ?? defaultWarn)('深交所 ETF 工作簿无法解析，改读同一报表的分页数据。');
+    return fetchCatalog(http, options);
+  }
 }
 
 /** 一页目录的解析结果。 */

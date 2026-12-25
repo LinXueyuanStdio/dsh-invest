@@ -14,6 +14,7 @@ import {
   szseHistoryFacet,
   szseMarkets,
 } from '../src/host/facets.ts';
+import { parseCatalogSheet, readCatalog } from '../src/host/catalog.ts';
 import { szseCodeOf } from '../src/host/symbol.ts';
 
 /** 线上 159915 的两根真实日线(字符串与数字的混用也和线上一致)。 */
@@ -230,6 +231,25 @@ describe('venue', () => {
     expect(szseHistoryFacet().classifyError!(error)).toBe('rate-limited');
   });
 
+  it('整表按列名读深市 ETF，去重且保留简称', () => {
+    expect(parseCatalogSheet([
+      ['证券简称', '证券代码'], ['沪市', '510050'], ['创业板ETF', '159915'], ['重复', '159915'],
+    ])).toEqual([{ code: '159915', name: '创业板ETF' }]);
+    expect(() => parseCatalogSheet([['证券代码']])).toThrow();
+    expect(() => parseCatalogSheet([['证券代码', '证券简称']])).toThrow();
+  });
+
+  it('工作簿限流不再发起分页请求', async () => {
+    let calls = 0;
+    await expect(readCatalog(async (url, init) => {
+      calls += 1;
+      expect(init?.binary).toBe(true);
+      expect(url).toContain('SHOWTYPE=xlsx&CATALOGID=1945&TABKEY=tab1');
+      return { status: 429, body: undefined };
+    })).rejects.toThrow(/HTTP 429/);
+    expect(calls).toBe(1);
+  });
+
   it('目录走 symbols 面,上报 type: etf', async () => {
     // 一页 2 行(<pagesize 10)→ 短页即停,只打一次上游。
     const catalog = [{
@@ -245,7 +265,9 @@ describe('venue', () => {
         },
       ],
     }];
-    const { calls, fetchJson } = fakeFetch(catalog);
+    const { calls, fetchJson: page } = fakeFetch(catalog);
+    const fetchJson: FetchJson = (url, init) => init?.binary
+      ? Promise.resolve({ status: 404, body: undefined }) : page(url, init);
     const facet = szseCatalogFacet('http://catalog.test');
     const read = () => facet.list('etf', { fetchJson });
     const [symbols, concurrent] = await Promise.all([read(), read()]);
@@ -272,7 +294,8 @@ describe('venue', () => {
       })),
     }];
     let calls = 0;
-    const fetchJson = async (): Promise<{ status: number; body: unknown }> => {
+    const fetchJson: FetchJson = async (_url, init) => {
+      if (init?.binary) return { status: 404, body: undefined };
       calls += 1;
       return calls === 1 ? { status: 200, body: first } : { status: 502, body: null };
     };

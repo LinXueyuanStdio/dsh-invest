@@ -26,7 +26,7 @@ import {
   SITE_BASE,
 } from '../shared/descriptor.ts';
 import { aggregateBars, selectWindow, type AggregateTimeframe } from './aggregate.ts';
-import { fetchCatalog, venueSymbolOf } from './catalog.ts';
+import { readCatalog, venueSymbolOf } from './catalog.ts';
 import { szseCodeOf } from './symbol.ts';
 
 /** 对象但不是数组。 */
@@ -265,12 +265,12 @@ export function szseCatalogFacet(
   options: SzseCatalogFacetOptions = {},
 ): CatalogFacet {
   // 同一出站端口的索引预热和直接查询可以共用正在翻页的请求，结束后不缓存。
-  const pending = new WeakMap<FetchJson, ReturnType<typeof fetchCatalog>>();
+  const pending = new WeakMap<FetchJson, ReturnType<typeof readCatalog>>();
   return {
     caps: {},
     async list(_market, port): Promise<readonly SymbolRow[]> {
       const fetchJson = port.fetchJson;
-      const request = pending.get(fetchJson) ?? fetchCatalog(fetchJson, {
+      const request = pending.get(fetchJson) ?? readCatalog(fetchJson, {
         base: catalogBase,
         ...(options.warn === undefined ? {} : { warn: options.warn }),
         ...(options.retries === undefined ? {} : { retries: options.retries }),
