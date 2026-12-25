@@ -6,13 +6,13 @@
  * @module dsh-invest-market/client/components/modules/margin
  */
 
-import { useMemo, type KeyboardEvent, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { formatAmount, formatCount } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { MarginPayload, MarginRow } from '../../../shared/margin-scene.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
 import { aShareStockTargetOf } from '../../instrument-target.ts';
-import { EmptyState, listOf } from './shared.tsx';
+import { clickableRowProps, EmptyState, listOf } from './shared.tsx';
 
 /** 一行。 */
 function MarginItem(props: {
@@ -28,19 +28,7 @@ function MarginItem(props: {
   return (
     <li
       className={`dsh-invest-market-limit-up-row${onOpen === undefined ? '' : ' is-clickable'}`}
-      {...(onOpen === undefined
-        ? {}
-        : {
-          role: 'button',
-          tabIndex: 0,
-          'aria-label': props.openLabel,
-          onClick: onOpen,
-          onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => {
-            if (event.key !== 'Enter' && event.key !== ' ') return;
-            event.preventDefault();
-            onOpen();
-          },
-        })}
+      {...clickableRowProps(onOpen, props.openLabel)}
     >
       <span className="dsh-invest-market-rank">{rank}</span>
       <span className="dsh-invest-market-identity">

@@ -14,6 +14,8 @@
 import { useState, type ReactNode } from 'react';
 import {
   BOARD_FLOW_PARAMS,
+  LOCKUP_PARAMS_BY_DAYS,
+  type LockupRange,
   CAPITAL_FLOW_PARAMS,
   HOTSPOTS_PARAMS,
   LIMIT_POOLS_PARAMS,
@@ -32,6 +34,7 @@ import { SCENE_A_SHARE_INDICES, SCENE_BREADTH, SCENE_INDEX_VALUATION } from '../
 import { SCENE_LHB } from '../../shared/lhb-scene.ts';
 import { SCENE_LIMIT_UP } from '../../shared/limit-up-scene.ts';
 import { SCENE_MARGIN, type MarginPayload } from '../../shared/margin-scene.ts';
+import { SCENE_LOCKUP, type LockupPayload } from '../../shared/lockup-scene.ts';
 import {
   SCENE_MARKET_CAPITAL_FLOW,
   SCENE_MARKET_HOT_SECTORS,
@@ -84,6 +87,7 @@ import { DistributionBoard } from '../components/modules/distribution.tsx';
 import { SizeStyleBoard } from '../components/modules/size-style.tsx';
 import { SectorHeatmap } from '../components/modules/sector-heat.tsx';
 import { MarginBoard } from '../components/modules/margin.tsx';
+import { LockupBoard } from '../components/modules/lockup.tsx';
 import { LimitUpBoard } from '../components/modules/limit-up.tsx';
 import { MoversGrid } from '../components/modules/movers.tsx';
 import {
@@ -132,6 +136,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const { t, locale } = useLocale(localeSource);
   const now = props.now ?? (() => Date.now());
   const [segment, setSegment] = useState<AShareSegment>('market');
+  const [lockupDays, setLockupDays] = useState<LockupRange>(90);
   const marketPrefs = useModulePrefs('a-share/market');
   const sectorPrefs = useModulePrefs('a-share/sectors');
   const stockPrefs = useModulePrefs('a-share/stocks');
@@ -163,6 +168,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
     scene: true,
   });
   const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: marketPrefs.enabled('a-share.margin'), scene: true });
+  const lockup = useDataset<LockupPayload>(data, SCENE_LOCKUP, LOCKUP_PARAMS_BY_DAYS[lockupDays], nonce, { enabled: marketPrefs.enabled('a-share.lockup'), scene: true });
   const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stockPrefs.enabled('a-share.limit-up'), scene: true });
   const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: stockPrefs.enabled('a-share.billboard'), scene: true });
   const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stockPrefs.enabled('a-share.movers'), scene: true });
@@ -190,7 +196,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
 
   const states = [
     indices, trends, breadth, turnover, capital, sentiment, distribution, sizeStyle, limitReview,
-    limitUp, movers, hotspots, hotSectors, boardFlow, valuation300, valuation50, valuation500,
+    lockup, limitUp, movers, hotspots, hotSectors, boardFlow, valuation300, valuation50, valuation500,
   ] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
@@ -410,6 +416,29 @@ export function AShareTab(props: MarketTabProps): ReactNode {
             <SectionBody state={margin} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
               {(value) => (
                 <MarginBoard value={value} t={t} locale={locale} closed={quiet} {...openStock} />
+              )}
+            </SectionBody>
+          </Section>
+          </ModuleSlot>
+
+          <ModuleSlot prefs={marketPrefs} id="a-share.lockup">
+          <Section
+            kind="lockup"
+            title={t('section.lockup')}
+            chips={chipsFor(lockup)}
+            retry={retryActionOf(t, lockup)}
+          >
+            <SectionBody state={lockup} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
+              {(value) => (
+                <LockupBoard
+                  value={value}
+                  t={t}
+                  locale={locale}
+                  closed={quiet}
+                  days={lockupDays}
+                  onDaysChange={setLockupDays}
+                  {...openStock}
+                />
               )}
             </SectionBody>
           </Section>

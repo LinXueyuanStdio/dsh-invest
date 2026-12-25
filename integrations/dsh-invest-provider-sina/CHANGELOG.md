@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **新增 `sina:lockup`**：新浪财经数据中心 `kind/xsjj` 的限售解禁日历（GBK HTML 表格）。
+  支持 `days` / `limit`，按 `bdate` / `edate` 取窗口、`num=60` 翻页；万股折股、亿元折元，
+  保留上市批次与公告日期。与东财、同花顺一起供 `market:a-share-lockup` 场景。
 - **`sina:option-chain` 支持点名月份与全月份**：新增 `month`（`YYYY-MM` 或 `all`，
   缺省仍是近月）。每行带 `month`，载荷新增 `months`；`all` 取前 8 个月 —— 每多一个月
   是 3 次上游请求。上游没有的月份折 `not-covered`，写法不对折 `bad-args`。

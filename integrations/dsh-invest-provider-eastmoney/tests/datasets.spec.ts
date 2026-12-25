@@ -2152,13 +2152,13 @@ const LOCKUP_FIXTURE = {
     data: [
       {
         SECURITY_CODE: '301568', SECURITY_NAME_ABBR: '思泰克', FREE_DATE: '2026-12-05 00:00:00',
-        FREE_SHARES_TYPE: '首发原股东限售股份', FREE_SHARES: 6337.545,
+        FREE_SHARES_TYPE: '首发原股东限售股份', CURRENT_FREE_SHARES: 6337.545, FREE_SHARES: 42448,
         ABLE_FREE_SHARES: 5069.8248, FREE_RATIO: 0.3501, TOTAL_RATIO: 0.1592,
-        LIFT_MARKET_CAP: 68302.879184,
+        LIFT_MARKET_CAP: 68302.879184, ALIFT_MARKET_CAP: 54645.39, BATCH_HOLDER_NUM: 4,
       },
       {
         SECURITY_CODE: '600268', SECURITY_NAME_ABBR: '国电南自', FREE_DATE: '2027-06-01 00:00:00',
-        FREE_SHARES_TYPE: '股权激励限售股份', FREE_SHARES: 1015, TOTAL_RATIO: 0.001,
+        FREE_SHARES_TYPE: '股权激励限售股份', CURRENT_FREE_SHARES: 1015, TOTAL_RATIO: 0.001,
       },
     ],
   },
@@ -2257,13 +2257,62 @@ describe('eastmoney:lockup', () => {
       ratioPct: 15.92,
     });
     expect(payload.rows[0]?.marketCap).toBeCloseTo(683028791.84, 0);
+    expect(payload.rows[0]).toMatchObject({
+      holders: 4,
+      ableMarketCap: 546453900,
+    });
   });
 
-  it('days 越界是 bad-args', async () => {
+  it('窗口超过一页时翻页取全，count 是窗口总数而不是截断后的行数', async () => {
+    const urls: string[] = [];
+    const port = fakePort((url) => {
+      urls.push(url);
+      const page = /pageNumber=(\d+)/.exec(url)?.[1];
+      if (page === '1') {
+        return {
+          body: {
+            success: true,
+            result: {
+              count: 2,
+              data: [
+                { SECURITY_CODE: '301568', SECURITY_NAME_ABBR: '思泰克', FREE_DATE: '2026-12-05 00:00:00', CURRENT_FREE_SHARES: 100, TOTAL_RATIO: 0.1, LIFT_MARKET_CAP: 1 },
+              ],
+            },
+          },
+        };
+      }
+      return {
+        body: {
+          success: true,
+          result: {
+            count: 2,
+            data: [
+              { SECURITY_CODE: '600268', SECURITY_NAME_ABBR: '国电南自', FREE_DATE: '2026-12-06 00:00:00', CURRENT_FREE_SHARES: 200, TOTAL_RATIO: 0.2, LIFT_MARKET_CAP: 1 },
+            ],
+          },
+        },
+      };
+    });
+    const provider = providerOf(LOCKUP_DATASET, {
+      now: () => Date.parse('2026-11-28T10:00:00+08:00'),
+    });
+    const payload = await read(provider, { days: 30, limit: 1 }, port.port) as {
+      count: number; rows: Array<{ ticker: string }>;
+    };
+    expect(payload.count).toBe(2);
+    expect(payload.rows).toHaveLength(1);
+    expect(payload.rows[0]?.ticker).toBe('301568');
+    expect(urls.filter((url) => url.includes('RPT_LIFT_STAGE'))).toHaveLength(2);
+    expect(urls[1]).toContain('pageNumber=2');
+  });
+
+  it('days / limit 越界是 bad-args', async () => {
     const { port } = fakePort(() => ({ body: LOCKUP_FIXTURE }));
     await expect(read(providerOf(LOCKUP_DATASET), { days: 0 }, port))
       .rejects.toMatchObject({ code: 'bad-args' });
     await expect(read(providerOf(LOCKUP_DATASET), { days: 400 }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    await expect(read(providerOf(LOCKUP_DATASET), { limit: 501 }, port))
       .rejects.toMatchObject({ code: 'bad-args' });
   });
 });

@@ -1,0 +1,116 @@
+/// <reference types="node" />
+import { describe, expect, it } from 'vitest';
+import type { EgressPort } from 'dsh-invest';
+import { parseThsLockupPage, thsAmountOf, thsLockupProvider } from '../src/host/lockup.ts';
+import { LOCKUP_DATASET } from '../src/shared/datasets.ts';
+
+/** 真实页面的一角（2026-12-25 抓取的同构样板）。 */
+const PAGE1 = `<table class="m-table J-ajax-table">
+<thead><tr><th>序号</th><th>代码</th><th>简称</th><th>解禁日</th><th>解禁数</th><th>最新价</th><th>市值</th><th>占比</th><th>实际值</th></tr></thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td class="tc linkToGghq "><a href="http://stockpage.10jqka.com.cn/688653/" target="_blank" class="stockCode">688653</a></td>
+  <td class="tc linkToGghq"><a href="http://stockpage.10jqka.com.cn/688653/" target="_blank" class="J_showCanvas">康希通信</a></td>
+  <td class="tc cur">2026-12-25</td>
+  <td class="tc ">1.08亿</td>
+  <td class="tc c-fall">11.67</td>
+  <td class="tc">12.58亿</td>
+  <td class="tc">25.46</td>
+  <td class="tc">是</td>
+</tr>
+<tr class="even">
+  <td>2</td>
+  <td class="tc linkToGghq "><a href="http://stockpage.10jqka.com.cn/600732/" target="_blank" class="stockCode">600732</a></td>
+  <td class="tc linkToGghq"><a href="http://stockpage.10jqka.com.cn/600732/" target="_blank" class="J_showCanvas">爱旭股份</a></td>
+  <td class="tc cur">2026-12-28</td>
+  <td class="tc ">322.29万</td>
+  <td class="tc c-rise">27.68</td>
+  <td class="tc">8920.87万</td>
+  <td class="tc">0.42</td>
+  <td class="tc">否</td>
+</tr>
+</tbody></table>
+<span class="page_info">1/2</span>`;
+
+const PAGE2 = `<table class="m-table J-ajax-table"><tbody>
+<tr>
+  <td>51</td>
+  <td class="tc linkToGghq "><a class="stockCode">301568</a></td>
+  <td class="tc linkToGghq"><a>思泰克</a></td>
+  <td class="tc cur">2027-01-05</td>
+  <td class="tc ">6337.55万</td>
+  <td class="tc">32.30</td>
+  <td class="tc">20.47亿</td>
+  <td class="tc">15.92</td>
+  <td class="tc">否</td>
+</tr>
+</tbody></table>
+<span class="page_info">2/2</span>`;
+
+/** 把一串 ASCII/中文 UTF-8 文本按 GBK 读回来是乱码，但本用例只走 ASCII 名字的路径。 */
+function port(handler: (url: string) => { status?: number; bytes?: Uint8Array }): { port: EgressPort; calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    port: {
+      async fetchJson(url: string) {
+        calls.push(url);
+        const { status = 200, bytes } = handler(url);
+        return { status, bytes };
+      },
+    } as unknown as EgressPort,
+  };
+}
+
+const bytesOf = (text: string) => new TextEncoder().encode(text);
+
+describe('ths lockup parse', () => {
+  it('折出「万 / 亿」单位：股数乘 1e4 / 1e8，占比是百分数', () => {
+    expect(thsAmountOf('322.29万')).toBe(3222900);
+    expect(thsAmountOf('1.08亿')).toBe(108000000);
+    expect(thsAmountOf('13.55')).toBe(13.55);
+    expect(thsAmountOf('-')).toBeUndefined();
+  });
+
+  it('解析表格行与实际值标记并给出总页数', () => {
+    const page = parseThsLockupPage(PAGE1);
+    expect(page.pages).toBe(2);
+    expect(page.rows).toHaveLength(2);
+    expect(page.rows[0]).toMatchObject({
+      ticker: '688653', name: '康希通信', date: '2026-12-25',
+      shares: 108000000, marketCap: 1258000000, ratioPct: 25.46, confirmed: true,
+    });
+    expect(page.rows[1]).toMatchObject({ confirmed: false, shares: 3222900, marketCap: 89208700 });
+  });
+
+  it('读窗口内的行，超过一页会翻页，窗口外与截断分别处理', async () => {
+    const { port: egress, calls } = port((url) => ({
+      bytes: bytesOf(/page\/2\//.test(url) ? PAGE2 : PAGE1),
+    }));
+    const provider = thsLockupProvider({
+      fetch: egress.fetchJson,
+      now: () => Date.parse('2026-12-25T10:00:00+08:00'),
+    });
+    expect(provider.id).toBe(LOCKUP_DATASET);
+    const payload = await provider.read({
+      params: { days: 30, limit: 2 }, port: egress, signal: new AbortController().signal,
+    }) as { from: string; to: string; count: number; rows: Array<{ ticker: string }> };
+    expect(payload.from).toBe('2026-12-25');
+    expect(payload.to).toBe('2027-01-24');
+    expect(payload.count).toBe(3);
+    expect(payload.rows).toHaveLength(2);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toContain('/market/xsjj/');
+    expect(calls[1]).toContain('/page/2/ajax/1/');
+  });
+
+  it('days / limit 越界是 bad-args', async () => {
+    const { port: egress } = port(() => ({ bytes: bytesOf(PAGE1) }));
+    const provider = thsLockupProvider({ fetch: egress.fetchJson, now: () => Date.parse('2026-12-25T10:00:00+08:00') });
+    await expect(provider.read({ params: { days: 0 }, port: egress, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    await expect(provider.read({ params: { limit: 501 }, port: egress, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+  });
+});

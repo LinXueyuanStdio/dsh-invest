@@ -102,6 +102,7 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'home:ranking:eastmoney.etf-losers', source: SINA_ETF_QUOTES_DATASET },
       { scene: 'home:ranking:eastmoney.a-share-gainers', source: SINA_A_SHARE_MOVERS_DATASET, adapt: aShareGainersOf },
       { scene: 'market:a-share-movers', source: SINA_A_SHARE_MOVERS_DATASET, adapt: aShareMoversSceneOf },
+      { scene: 'market:a-share-lockup', source: 'sina:lockup' },
       // 首页发现页：新闻 / 热门股票 / 热门板块 / 主力资金。
       { scene: 'home:today', source: SINA_NEWS_ROLL_DATASET },
       { scene: 'home:hot-stocks', source: SINA_A_SHARE_MOVERS_DATASET, adapt: aShareGainersOf },

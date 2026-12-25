@@ -22,7 +22,7 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-ths');
     expect(inject).toEqual(['invest']);
     apply(ctx);
-    expect(datasets.map((one) => one.id)).toEqual(['ths:hot-list', 'ths:northbound', 'ths:limit-up', 'ths:hot-reason']);
+    expect(datasets.map((one) => one.id)).toEqual(['ths:hot-list', 'ths:northbound', 'ths:limit-up', 'ths:hot-reason', 'ths:lockup']);
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
   });
@@ -44,7 +44,9 @@ describe('apply', () => {
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(bindings).toHaveLength(3);
+    expect(bindings).toHaveLength(4);
+    expect(bindings.some((one) => one.scene === 'market:a-share-lockup'
+      && (one as { source?: string }).source === 'ths:lockup')).toBe(true);
     for (const scene of [
       'home:ranking:eastmoney.a-share-limit-up',
       'home:limit-up',
@@ -55,6 +57,6 @@ describe('apply', () => {
       expect(typeof (binding as { adapt?: unknown } | undefined)?.adapt).toBe('function');
     }
     for (const dispose of disposers) dispose();
-    expect(bindings).toHaveLength(3);
+    expect(bindings).toHaveLength(4);
   });
 });

@@ -405,6 +405,7 @@ describe('dataset', () => {
       'sina:index-constituents',
       'sina:option-chain',
       'sina:adjust-factor',
+      'sina:lockup',
     ]);
     for (const id of [
       SINA_HK_DATASET, SINA_US_DATASET, SINA_FUTURES_DATASET, SINA_METALS_DATASET,

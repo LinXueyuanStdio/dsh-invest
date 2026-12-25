@@ -36,6 +36,7 @@ describe('apply', () => {
       'sina:index-constituents',
       'sina:option-chain',
       'sina:adjust-factor',
+      'sina:lockup',
       'sina:news-roll',
       'sina:a-share-losers',
       'sina:a-share-inflow',
@@ -101,7 +102,8 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       expect.objectContaining({ scene: 'home:ranking:dsh-invest-home.futures-czce', sceneVersion: 1, source: 'sina:futures-movers', plugin: name }),
       expect.objectContaining({ scene: 'home:ranking:dsh-invest-home.futures-ine', sceneVersion: 1, source: 'sina:futures-movers', plugin: name }),
     ]));
-    expect(bindings).toHaveLength(41);
+    expect(bindings).toHaveLength(42);
+    expect(bindings.some((one) => one.scene === 'market:a-share-lockup' && one.source === 'sina:lockup')).toBe(true);
     const gainers = bindings.find((one) => one.scene === 'home:ranking:eastmoney.a-share-gainers');
     expect(typeof gainers?.adapt).toBe('function');
     const movers = bindings.find((one) => one.scene === 'market:a-share-movers');

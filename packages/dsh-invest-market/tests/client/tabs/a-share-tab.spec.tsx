@@ -107,6 +107,15 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
       date: '2026-12-03',
       rows: [{ ticker: '600519', name: '贵州茅台', marginBalance: 12_000_000_000, shortBalance: 15_000_000 }],
     },
+    'market:a-share-lockup': {
+      from: '2026-11-20',
+      to: '2027-02-18',
+      count: 2,
+      rows: [
+        { ticker: '688653', name: '康希通信', date: '2026-11-25', shares: 108_068_400, ratioPct: 25.46, marketCap: 1_261_158_263, holders: 4 },
+        { ticker: '300170', name: '汉得信息', date: '2026-11-28', shares: 2_000_000, ratioPct: 1.2, marketCap: 50_000_000, confirmed: true },
+      ],
+    },
     'market:a-share-lhb': {
       date: '2026-11-20',
       rows: [{ ticker: '600212', name: '绿能慧充', reason: '日涨幅偏离值达到 7%', netBuy: 86_340_000 }],
@@ -205,7 +214,7 @@ describe('AShareTab', () => {
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
       'indices', 'pulse', 'distribution', 'size-style', 'sentiment', 'limit-review',
-      'margin', 'valuation', 'capital-flow',
+      'margin', 'lockup', 'valuation', 'capital-flow',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);

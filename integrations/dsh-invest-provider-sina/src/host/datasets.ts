@@ -44,6 +44,12 @@ import {
   SINA_HK_DATASET,
   SINA_INDEX_CONSTITUENTS_DATASET,
   SINA_LIST_URL,
+  SINA_LOCKUP_DAYS_DEFAULT,
+  SINA_LOCKUP_DAYS_MAX,
+  SINA_LOCKUP_DATASET,
+  SINA_LOCKUP_LIMIT_MAX,
+  SINA_LOCKUP_PAGE_SIZE,
+  SINA_LOCKUP_URL,
   SINA_METALS_ASSETS,
   SINA_METALS_DATASET,
   SINA_OPTION_CHAIN_DATASET,
@@ -77,6 +83,8 @@ import {
   type OptionChainPayload,
   type OptionContract,
   type SinaIndexConstituentsPayload,
+  type SinaLockupPayload,
+  type SinaLockupRow,
 } from '../shared/datasets.ts';
 
 /** 失败原因；`code` 会被 `datasetErrorOf` 折成客户端错误码。 */
@@ -388,6 +396,8 @@ function classifyDatasetError(error: unknown): 'not-covered' | 'rate-limited' | 
 export interface DatasetOptions {
   /** 出站可注入（测试）。 */
   readonly fetch?: EgressPort['fetchJson'];
+  /** 时钟可注入（测试）。 */
+  readonly now?: () => number;
 }
 
 /**
@@ -795,6 +805,7 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
     indexConstituents(),
     optionChain(),
     adjustFactor(options),
+    sinaLockup(options),
   ];
 }
 
@@ -1987,6 +1998,161 @@ export function createSinaQuoteFacet(): QuoteFacet {
         });
       }
       return { rows, asOf: Date.now(), ...(missing.length === 0 ? {} : { missing }) };
+    },
+  };
+}
+
+
+/** 同花顺 / 新浪的日期加减用 UTC 运算，不碰本地时区。 */
+function addCalendarDays(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** 解禁页的北京时间今天。 */
+function todayInShanghai(now: number): string {
+  return new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** 剥标签与常见实体。 */
+function htmlText(raw: string): string {
+  return raw.replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .trim();
+}
+
+/** 去掉千分位后转数。 */
+function plainNumberOf(text: string): number | undefined {
+  const clean = text.replace(/,/g, '').trim();
+  if (clean === '') return undefined;
+  const parsed = Number(clean);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/**
+ * 解析新浪解禁表格的一页。
+ *
+ * 表格列序是全表固定的一份：代码 / 名称 / 解禁日期 / 解禁数量(万股) / 解禁股流通市值(亿元)
+ * / 上市批次 / 公告日期。单位折成股、元，与场景口径一致。
+ * @param html - 已按 GBK 解码的页面。
+ * @returns 行；页面里认不出表格时为空数组。
+ */
+export function parseSinaLockupPage(html: string): SinaLockupRow[] {
+  const table = /<table[^>]*id="dataTable"[\s\S]*?<\/table>/i.exec(html)?.[0] ?? html;
+  const rows: SinaLockupRow[] = [];
+  for (const rowMatch of table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells = [...rowMatch[1]!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)]
+      .map((cell) => htmlText(cell[1] ?? ''));
+    if (cells.length < 7) continue;
+    const ticker = cells[0] ?? '';
+    const name = cells[1] ?? '';
+    const date = cells[2] ?? '';
+    if (!/^\d{6}$/.test(ticker) || name === '' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const sharesWan = plainNumberOf(cells[3] ?? '');
+    const capYi = plainNumberOf(cells[4] ?? '');
+    const batch = plainNumberOf(cells[5] ?? '');
+    const annDate = /^\d{4}-\d{2}-\d{2}$/.test(cells[6] ?? '') ? cells[6] : undefined;
+    rows.push({
+      ticker,
+      name,
+      date,
+      ...(sharesWan === undefined ? {} : { shares: Math.round(sharesWan * 1e4) }),
+      ...(capYi === undefined ? {} : { marketCap: Math.round(capYi * 1e8) }),
+      ...(batch === undefined ? {} : { batch }),
+      ...(annDate === undefined ? {} : { annDate }),
+    });
+  }
+  return rows;
+}
+
+/** 新浪解禁页的最大翻页数（60 行 / 页，20 页 = 1200 批）。 */
+const SINA_LOCKUP_MAX_PAGES = 20;
+
+/**
+ * 造 `sina:lockup` dataset。
+ * @param options - 出站与时钟注入（测试）。
+ * @returns dataset provider。
+ */
+function sinaLockup(options: DatasetOptions): DatasetProvider {
+  return {
+    id: SINA_LOCKUP_DATASET,
+    title: { zh: '限售解禁（新浪）', en: 'Lock-up expiry (Sina)' },
+    description: {
+      zh: '未来窗口内的限售解禁批次，按解禁日升序（新浪，含上市批次与公告日）',
+      en: 'Upcoming share lock-up expiries, earliest first (Sina, with batch and disclosure date)',
+    },
+    minIntervalMs: 600_000,
+    cacheTtlMs: 600_000,
+    classifyError: classifyDatasetError,
+    params: {
+      days: { type: 'number', description: `1–${SINA_LOCKUP_DAYS_MAX}，缺省 ${SINA_LOCKUP_DAYS_DEFAULT}` },
+      limit: { type: 'number', description: `1–${SINA_LOCKUP_LIMIT_MAX}，缺省 100` },
+    },
+    async read(ctx: DatasetReadContext): Promise<SinaLockupPayload> {
+      const rawDays = ctx.params['days'];
+      const days = rawDays === undefined
+        ? SINA_LOCKUP_DAYS_DEFAULT
+        : typeof rawDays === 'number' && Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= SINA_LOCKUP_DAYS_MAX
+          ? rawDays
+          : undefined;
+      if (days === undefined) {
+        throw new DatasetError('bad-args', `days 必须是 1–${SINA_LOCKUP_DAYS_MAX} 的整数。`);
+      }
+      const rawLimit = ctx.params['limit'];
+      const limit = rawLimit === undefined
+        ? 100
+        : typeof rawLimit === 'number' && Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= SINA_LOCKUP_LIMIT_MAX
+          ? rawLimit
+          : undefined;
+      if (limit === undefined) {
+        throw new DatasetError('bad-args', `limit 必须是 1–${SINA_LOCKUP_LIMIT_MAX} 的整数。`);
+      }
+      const today = todayInShanghai(options.now?.() ?? Date.now());
+      const to = addCalendarDays(today, days);
+
+      const collected: SinaLockupRow[] = [];
+      for (let page = 1; page <= SINA_LOCKUP_MAX_PAGES; page += 1) {
+        const params = new URLSearchParams({
+          bdate: today,
+          edate: to,
+          num: String(SINA_LOCKUP_PAGE_SIZE),
+          p: String(page),
+        });
+        const url = `${SINA_LOCKUP_URL}?${params.toString()}`;
+        const init = { binary: true as const, headers: { 'user-agent': USER_AGENT, referer: SINA_REFERER } };
+        let response: { readonly status: number; readonly bytes?: Uint8Array };
+        try {
+          response = options.fetch === undefined
+            ? await ctx.port.fetchJson(url, init)
+            : await options.fetch(url, init);
+        } catch (error) {
+          throw new DatasetError('upstream-error', `新浪解禁页请求失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (response.status === 429) {
+          throw new DatasetError('rate-limited', '新浪解禁页被限速（HTTP 429）。');
+        }
+        if (response.status < 200 || response.status >= 300) {
+          throw new DatasetError('upstream-error', `新浪解禁页返回 HTTP ${response.status}。`);
+        }
+        if (!(response.bytes instanceof Uint8Array) || response.bytes.byteLength === 0) {
+          throw new DatasetError('upstream-error', '新浪解禁页没有返回字节。');
+        }
+        const html = decodeGbk(response.bytes);
+        const parsed = parseSinaLockupPage(html);
+        if (page === 1 && parsed.length === 0 && !/dataTable/.test(html)) {
+          throw new DatasetError('upstream-error', '新浪解禁页响应不认识，接口可能已变。');
+        }
+        collected.push(...parsed);
+        if (parsed.length < SINA_LOCKUP_PAGE_SIZE) break;
+      }
+
+      const rows = collected.filter((row) => row.date >= today && row.date <= to);
+      rows.sort((left, right) => (left.date === right.date
+        ? left.ticker.localeCompare(right.ticker)
+        : left.date.localeCompare(right.date)));
+      return { from: today, to, count: rows.length, rows: rows.slice(0, limit) };
     },
   };
 }

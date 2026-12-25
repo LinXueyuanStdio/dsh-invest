@@ -214,3 +214,47 @@ export interface HotReasonPayload {
   readonly date: string;
   readonly rows: readonly HotReasonRow[];
 }
+
+/** 限售解禁（同花顺数据中心 `market/xsjj`）。 */
+export const LOCKUP_DATASET = 'ths:lockup';
+
+/** 解禁日历首页（第 1 页是完整页；翻页走 `lockupPageUrl`）。 */
+export const LOCKUP_URL = 'https://data.10jqka.com.cn/market/xsjj/';
+
+/** 同花顺解禁列表的翻页地址：第 2 页起是 ajax 片段。 */
+export function lockupPageUrl(page: number): string {
+  return page <= 1 ? LOCKUP_URL : `https://data.10jqka.com.cn/market/xsjj/page/${page}/ajax/1/`;
+}
+
+/** 解禁窗口上限（天）。 */
+export const LOCKUP_DAYS_MAX = 365;
+
+/** 解禁窗口缺省值（天）。 */
+export const LOCKUP_DAYS_DEFAULT = 90;
+
+/** 解禁列表行数上限（窗口内可能几百批）。 */
+export const LOCKUP_LIMIT_MAX = 500;
+
+/** 一页解禁记录。 */
+export interface LockupRow {
+  readonly ticker: string;
+  readonly name: string;
+  /** 解禁日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 本次解禁股数（股）。同花顺页面按「万 / 亿」显示，这里折成股。 */
+  readonly shares?: number;
+  /** 解禁股市值（元）。 */
+  readonly marketCap?: number;
+  /** 占总股本比例（百分数）。 */
+  readonly ratioPct?: number;
+  /** 上游的「是否为实际值」：是 → true，否 → false。 */
+  readonly confirmed?: boolean;
+}
+
+/** `ths:lockup` 的载荷（与 `market:a-share-lockup` 场景同形）。 */
+export interface LockupPayload {
+  readonly from: string;
+  readonly to: string;
+  readonly count: number;
+  readonly rows: readonly LockupRow[];
+}

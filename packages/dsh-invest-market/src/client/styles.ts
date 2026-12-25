@@ -4031,6 +4031,160 @@ export const MARKET_CSS = `
   font-size: 10px;
   line-height: 1.4;
 }
+
+/* ── 限售解禁日历 ─────────────────────────────────────────────────────── */
+
+.dsh-invest-market-lockup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dsh-invest-market-lockup-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dsh-invest-market-lockup-count {
+  margin: 0;
+  color: var(--market-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-lockup-ranges {
+  display: flex;
+  gap: 4px;
+}
+
+.dsh-invest-market-lockup-range {
+  padding: 2px 8px;
+  border: 1px solid var(--market-border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--market-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-market-lockup-range[aria-pressed='true'] {
+  border-color: var(--market-accent);
+  color: var(--market-accent);
+  background: var(--market-accent-bg);
+}
+
+.dsh-invest-market-lockup-range:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-market-lockup-truncated {
+  margin: 0;
+  color: var(--market-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-market-lockup-days {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dsh-invest-market-lockup-day {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dsh-invest-market-lockup-day-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.dsh-invest-market-lockup-date {
+  color: var(--market-text);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-lockup-day-meta {
+  color: var(--market-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-lockup-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-market-lockup-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 2px;
+  border-top: 1px solid var(--market-border);
+  border-radius: 5px;
+}
+
+.dsh-invest-market-lockup-row.is-clickable {
+  cursor: pointer;
+}
+
+.dsh-invest-market-lockup-row.is-clickable:hover {
+  background: var(--market-hover);
+}
+
+.dsh-invest-market-lockup-row.is-clickable:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-market-lockup-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-market-lockup-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-lockup-cap {
+  color: var(--market-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-market-lockup-stamp {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-lockup-stamp.is-confirmed {
+  color: var(--market-muted);
+  background: var(--market-card);
+}
+
+.dsh-invest-market-lockup-stamp.is-estimated {
+  color: var(--market-warn);
+  background: var(--market-warn-bg);
+}
 `;
 
 /** 样式元素 id（幂等注入的判据）。 */

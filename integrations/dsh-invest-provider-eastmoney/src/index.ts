@@ -409,6 +409,7 @@ export function apply(ctx: HostCtx): void {
           const crossSectionDispose = [
             { scene: 'market:a-share-distribution', source: 'eastmoney:distribution' },
             { scene: 'market:a-share-size', source: 'eastmoney:size-style' },
+            { scene: 'market:a-share-lockup', source: 'eastmoney:lockup' },
           ].map((binding) => invest.provideSceneBinding!({
             ...binding,
             sceneVersion: 1,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **新增 `ths:lockup`**：同花顺数据中心 `market/xsjj` 的限售解禁日历（GBK HTML 表格，
+  `binary: true` 取字节后 `TextDecoder('gbk')` 解码）。第 1 页是完整页、第 2 页起走
+  `page/N/ajax/1/`；解禁数与市值的「万 / 亿」文本折成股与元，占比保持百分数。
+  载荷与 `market:a-share-lockup` 场景同形，并保留上游的「是否为实际值」标记。
 - **新增 `ths:hot-reason`**：当日强势股 + 同花顺人工题材归因（`getharden`）。上游是
   **GBK**，本包按 `binary: true` 取字节后自己 `TextDecoder('gbk')` 解码 —— 用 UTF-8
   读不报错，只会把名称与归因变成乱码。空 `data`（非交易日）返回空表，不是故障。

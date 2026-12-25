@@ -9,6 +9,7 @@
  */
 
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
+import { thsLockupProvider } from './lockup.ts';
 import {
   DATASET_LIMIT_MAX,
   DATASET_LIMIT_MIN,
@@ -404,7 +405,7 @@ export function hotListUrl(period: 'hour' | 'day'): string {
  * @param options - 出站可注入（测试）。
  * @returns dataset 列表。
  */
-export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'] } = {}): readonly DatasetProvider[] {
+export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson']; readonly now?: () => number } = {}): readonly DatasetProvider[] {
   /**
    * 出站 + 状态码检查。
    *
@@ -557,5 +558,5 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'] 
     },
   };
 
-  return [hotList, northbound, limitUp, hotReason];
+  return [hotList, northbound, limitUp, hotReason, thsLockupProvider(options)];
 }

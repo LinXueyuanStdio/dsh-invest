@@ -152,7 +152,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     order: 50,
     chips: ['rank'],
     summary: { zh: 'A 股人气热榜与题材归因；只读榜单。', en: 'A-share popularity rankings and theme attribution; read-only.' },
-    coverage: { zh: 'A 股人气榜、当日强势股题材归因（人工标签）、涨停揭秘与北向分钟', en: "A-share popularity ranking, the day's strong stocks with editorial theme tags, limit-up breakdown and northbound minutes" },
+    coverage: { zh: 'A 股人气榜、当日强势股题材归因（人工标签）、涨停揭秘、北向分钟与限售解禁日历', en: "A-share popularity ranking, the day's strong stocks with editorial theme tags, limit-up breakdown, northbound minutes and the lock-up expiry calendar" },
     docs: `${REPO}/integrations/dsh-invest-provider-ths`,
   },
   {
@@ -591,7 +591,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     order: 10,
     chips: ['quote', 'catalog', 'snapshot'],
     summary: { zh: '全球指数、期货、贵金属与可转债快照，期货连续合约日线，以及 A 股复权因子；免 Key。', en: 'Snapshots of global indices, futures, metals and convertibles, futures continuous-contract daily bars, and A-share adjustment factors; no key needed.' },
-    coverage: { zh: '上证、恒生、纳指、韩综、日经、布伦特、纽约金的实时快照；另含港股、期货、贵金属、可转债与指数成分、ETF 期权链；sina.futures 提供连续合约的目录与日/周/月 K 线；sina:adjust-factor 给个股 / 基金的 qfq / hfq 因子序列', en: 'Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold; plus HK, futures, metals, convertibles, index constituents and the ETF option chain; sina.futures adds catalog and daily/weekly/monthly continuous-contract bars; sina:adjust-factor gives stock/fund qfq/hfq factor series' },
+    coverage: { zh: '上证、恒生、纳指、韩综、日经、布伦特、纽约金的实时快照；另含港股、期货、贵金属、可转债与指数成分、ETF 期权链；sina.futures 提供连续合约的目录与日/周/月 K 线；sina:adjust-factor 给个股 / 基金的 qfq / hfq 因子序列；sina:lockup 给限售解禁日历', en: 'Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold; plus HK, futures, metals, convertibles, index constituents and the ETF option chain; sina.futures adds catalog and daily/weekly/monthly continuous-contract bars; sina:adjust-factor gives stock/fund qfq/hfq factor series; sina:lockup gives the lock-up expiry calendar' },
     docs: `${REPO}/integrations/dsh-invest-provider-sina`,
   },
   {

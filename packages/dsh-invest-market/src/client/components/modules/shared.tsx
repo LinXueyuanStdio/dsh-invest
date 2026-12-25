@@ -42,6 +42,25 @@ export function listOf<T>(value: readonly T[] | undefined): readonly T[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** 可点击列表行的属性：鼠标点击与 Enter / 空格等价。 */
+export function clickableRowProps(
+  onOpen: (() => void) | undefined,
+  openLabel?: string,
+): Record<string, unknown> {
+  if (onOpen === undefined) return {};
+  return {
+    role: 'button',
+    tabIndex: 0,
+    'aria-label': openLabel,
+    onClick: onOpen,
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      onOpen();
+    },
+  };
+}
+
 /** 方向 class。 */
 export function toneClass(tone: Tone): string {
   return `is-${tone}`;
@@ -369,19 +388,7 @@ export function Row(props: {
   return (
     <li
       className={`dsh-invest-market-row${onOpen === undefined ? '' : ' is-clickable'}`}
-      {...(onOpen === undefined
-        ? {}
-        : {
-          role: 'button',
-          tabIndex: 0,
-          'aria-label': props.openLabel,
-          onClick: onOpen,
-          onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => {
-            if (event.key !== 'Enter' && event.key !== ' ') return;
-            event.preventDefault();
-            onOpen();
-          },
-        })}
+      {...clickableRowProps(onOpen, props.openLabel)}
     >
       {heat === undefined ? null : (
         <span

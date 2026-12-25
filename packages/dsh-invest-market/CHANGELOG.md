@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A 股「大盘」新增「限售解禁」**：`market:a-share-lockup` 场景，按解禁日分组展示未来
+  30 / 90 / 180 / 365 天的解禁批次（解禁股数、占总股本、市值、实际值标记），点行切个股。
+  东财、同花顺、新浪三家候选；新增 `a-share.lockup` 模块开关，默认窗口 90 天。
 - **加密货币页新增「加密衍生品」区**：清算榜、交易所排行、BTC 永续合约、多空比、
   ETF 流量、期权最大痛点、交易所 BTC 余额、期货基差八张卡。每张卡走自己的
   `market:crypto-*` 场景，CoinGlass provider 通过 `provideSceneBinding` 自荐；

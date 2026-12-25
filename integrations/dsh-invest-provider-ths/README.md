@@ -2,13 +2,14 @@
 
 把**同花顺人气热榜**（含题材归因）注册进核心 `dsh-invest` 的发现页数据面。
 
-装上它，宿主多出四个可订阅的 dataset：
+装上它，宿主多出五个可订阅的 dataset：
 
 ```text
 dataset:  ths:hot-list     （排名 / 人气值 / 涨跌幅 / 排名变化 / 题材归因 / 概念标签）
 dataset:  ths:northbound   （沪股通 / 深股通分钟累计净买入）
 dataset:  ths:limit-up     （涨停池 + 封板率 / 炸板 / 跌停）
 dataset:  ths:hot-reason   （当日强势股 + 人工题材归因）
+dataset:  ths:lockup       （限售解禁日历；含是否为实际值）
 ```
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。

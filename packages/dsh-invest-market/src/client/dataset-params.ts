@@ -70,3 +70,20 @@ export const HEADLINES_PARAMS = Object.freeze({ limit: 10 });
 
 /** 快讯：10 条时间轴。 */
 export const FLASH_PARAMS = Object.freeze({ limit: 10 });
+
+/** 限售解禁日历的窗口选项（天）。 */
+export const LOCKUP_RANGES = [30, 90, 180, 365] as const;
+
+/** 限售解禁窗口。 */
+export type LockupRange = (typeof LOCKUP_RANGES)[number];
+
+/**
+ * 解禁日历各窗口的订阅参数。对象按窗口预生成、在模块级冻结：useDataset 按引用
+ * 比较参数，渲染里现造一个字面量会让切换窗口后一直重订阅。
+ */
+export const LOCKUP_PARAMS_BY_DAYS: Readonly<Record<LockupRange, Readonly<{ days: number; limit: number }>>> = Object.freeze({
+  30: Object.freeze({ days: 30, limit: 100 }),
+  90: Object.freeze({ days: 90, limit: 100 }),
+  180: Object.freeze({ days: 180, limit: 100 }),
+  365: Object.freeze({ days: 365, limit: 100 }),
+});

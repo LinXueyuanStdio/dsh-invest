@@ -523,12 +523,13 @@ async function datacenterPage(
   pageSize: number,
   sortColumns: string,
   sortTypes = '-1',
+  pageNumber = 1,
 ): Promise<{ rows: Record<string, unknown>[]; count?: number }> {
   const query = new URLSearchParams({
     reportName,
     columns: 'ALL',
     filter,
-    pageNumber: '1',
+    pageNumber: String(pageNumber),
     pageSize: String(pageSize),
     sortColumns,
     sortTypes,
@@ -2070,6 +2071,15 @@ const DEFAULT_LOCKUP_DAYS = 90;
 /** 解禁窗口上限（天）：再远就不叫「近期解禁」了。 */
 const LOCKUP_DAYS_MAX = 365;
 
+/** 解禁日历单页行数（数据中心上限 500）。 */
+const LOCKUP_PAGE_SIZE = 500;
+
+/** 翻页上限：365 天窗口约 1500 批，20 页是上游格式变化时的止损。 */
+const LOCKUP_MAX_PAGES = 20;
+
+/** 解禁日历行数上限：窗口内可能几百批，100 行不够看。 */
+const LOCKUP_LIMIT_MAX = 500;
+
 /**
  * 风险警示板的行数上限。
  *
@@ -2175,12 +2185,16 @@ function parseLockup(
     if (ticker === undefined || name === undefined || day === undefined) continue;
     if (day < from || day > to) continue;
     const type = textOf(row['FREE_SHARES_TYPE']);
-    const shares = numberOf(row['FREE_SHARES']);
+    // 本期解禁数在 CURRENT_FREE_SHARES；FREE_SHARES 是解禁后的流通股本，不是本次解禁数。
+    // 同一行实测：688653 康希通信 2026-11-17 CURRENT_FREE_SHARES 10806.84、FREE_SHARES 42448。
+    const shares = numberOf(row['CURRENT_FREE_SHARES']);
     const ableShares = numberOf(row['ABLE_FREE_SHARES']);
     // FREE_RATIO 是「占流通股比」，TOTAL_RATIO 才是「占总股本比」（同一行实测差 3 倍以上：
     // 301353 的 2.11 对 0.68）。用前者会把 67% 画成 211%。
     const ratio = numberOf(row['TOTAL_RATIO']);
     const marketCap = numberOf(row['LIFT_MARKET_CAP']);
+    const ableMarketCap = numberOf(row['ALIFT_MARKET_CAP']);
+    const holders = numberOf(row['BATCH_HOLDER_NUM']);
     rows.push({
       ticker,
       name,
@@ -2192,6 +2206,8 @@ function parseLockup(
       ...(ratio === undefined ? {} : { ratioPct: Math.round(ratio * 10_000) / 100 }),
       // 万元 → 元（202732493.60999998 这种尾巴一并收掉）
       ...(marketCap === undefined ? {} : { marketCap: Math.round(marketCap * 1e4) }),
+      ...(ableMarketCap === undefined ? {} : { ableMarketCap: Math.round(ableMarketCap * 1e4) }),
+      ...(holders === undefined ? {} : { holders }),
     });
   }
   rows.sort((left, right) => left.date.localeCompare(right.date) || left.ticker.localeCompare(right.ticker));
@@ -4075,7 +4091,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     cacheTtlMs: 600_000,
     params: {
       days: { type: 'number', description: `1–${LOCKUP_DAYS_MAX}，缺省 ${DEFAULT_LOCKUP_DAYS}` },
-      limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIST_LIMIT}` },
+      limit: { type: 'number', description: `1–${LOCKUP_LIMIT_MAX}，缺省 ${DEFAULT_LIST_LIMIT}` },
     },
     async read(ctx) {
       const rawDays = ctx.params['days'];
@@ -4087,17 +4103,38 @@ function rankQuery(limit: number, sort: string, fs: string): string {
       if (days === undefined) {
         throw new FeedError('bad-args', `days 必须是 1–${LOCKUP_DAYS_MAX} 的整数。`);
       }
-      const limit = limitOf(ctx.params, DEFAULT_LIST_LIMIT);
+      const rawLimit = ctx.params['limit'];
+      const limit = rawLimit === undefined
+        ? DEFAULT_LIST_LIMIT
+        : typeof rawLimit === 'number' && Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= LOCKUP_LIMIT_MAX
+          ? rawLimit
+          : undefined;
+      if (limit === undefined) {
+        throw new FeedError('bad-args', `limit 必须是 1–${LOCKUP_LIMIT_MAX} 的整数。`);
+      }
       const today = shanghaiToday(now());
       const to = addDays(today, days);
-      const { rows } = await datacenterPage(
-        ctx.port,
-        'RPT_LIFT_STAGE',
-        `(FREE_DATE>='${today}')(FREE_DATE<='${to}')`,
-        500,
-        'FREE_DATE',
-        '1',
-      );
+      const filter = `(FREE_DATE>='${today}')(FREE_DATE<='${to}')`;
+      // 90 天窗口就有 390 多批、365 天约 1500 批：只读第一页（500 行）会把后面半年的解禁漏掉。
+      const rows: Record<string, unknown>[] = [];
+      let count: number | undefined;
+      for (let pageNumber = 1; pageNumber <= LOCKUP_MAX_PAGES; pageNumber += 1) {
+        const response = await datacenterPage(
+          ctx.port,
+          'RPT_LIFT_STAGE',
+          filter,
+          LOCKUP_PAGE_SIZE,
+          'FREE_DATE',
+          '1',
+          pageNumber,
+        );
+        rows.push(...response.rows);
+        count = response.count;
+        if (count === undefined ? response.rows.length < LOCKUP_PAGE_SIZE : rows.length >= count) break;
+      }
+      if (count !== undefined && rows.length < count) {
+        throw new FeedError('upstream-error', `东财解禁日历共 ${count} 批，翻 ${LOCKUP_MAX_PAGES} 页仍未取完。`);
+      }
       return parseLockup(rows, today, to, limit);
     },
   };

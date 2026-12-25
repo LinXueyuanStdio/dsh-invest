@@ -25,6 +25,7 @@ import { LIMIT_UP_REVIEW_SCENES } from './limit-up-review-scene.ts';
 import { LIVE_SCENES } from './live-scenes.ts';
 import { MARGIN_SCENES } from './margin-scene.ts';
 import { MOVERS_SCENES } from './movers-scene.ts';
+import { LOCKUP_SCENES } from './lockup-scene.ts';
 import { SIZE_STYLE_SCENES } from './size-scene.ts';
 import { CRYPTO_DERIVATIVE_SCENES } from './crypto-derivative-scenes.ts';
 import { scenePath } from './scene-title.ts';
@@ -41,6 +42,8 @@ export type { LimitUpReviewPayload } from './limit-up-review-scene.ts';
 export { validateLimitUpReview } from './limit-up-review-scene.ts';
 export type { SizeIndexId, SizeIndexQuote, SizeStylePayload } from './size-scene.ts';
 export { SIZE_INDEX_IDS, validateSizeStyle } from './size-scene.ts';
+export type { LockupRow, LockupPayload } from './lockup-scene.ts';
+export { SCENE_LOCKUP, validateLockup } from './lockup-scene.ts';
 export type { CrossAssetId, CrossAssetQuote } from './cross-asset-scenes.ts';
 export { CROSS_ASSET_IDS, crossAssetSceneId } from './cross-asset-scenes.ts';
 
@@ -239,6 +242,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...INSTRUMENT_SCENES,
   ...LHB_SCENES,
   ...MARGIN_SCENES,
+  ...LOCKUP_SCENES,
   ...LIMIT_UP_SCENES,
   ...LIMIT_UP_REVIEW_SCENES,
   ...MOVERS_SCENES,

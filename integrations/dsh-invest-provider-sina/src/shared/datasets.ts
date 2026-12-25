@@ -615,3 +615,46 @@ export interface SinaHkMoverRow {
 export interface SinaHkMoversPayload {
   readonly rows: readonly SinaHkMoverRow[];
 }
+
+/** 限售解禁（新浪财经数据中心 `kind/xsjj`）。 */
+export const SINA_LOCKUP_DATASET = 'sina:lockup';
+
+/** 新浪解禁页地址；查询参数 `bdate` / `edate` / `num` / `p`。 */
+export const SINA_LOCKUP_URL =
+  'https://vip.stock.finance.sina.com.cn/q/go.php/vInvestConsult/kind/xsjj/index.phtml';
+
+/** 新浪一页最多 60 行。 */
+export const SINA_LOCKUP_PAGE_SIZE = 60;
+
+/** 解禁窗口缺省值（天）。 */
+export const SINA_LOCKUP_DAYS_DEFAULT = 90;
+
+/** 解禁窗口上限（天）。 */
+export const SINA_LOCKUP_DAYS_MAX = 365;
+
+/** 解禁列表行数上限。 */
+export const SINA_LOCKUP_LIMIT_MAX = 500;
+
+/** 一页新浪解禁记录（原始单位已折成股 / 元 / 百分数）。 */
+export interface SinaLockupRow {
+  readonly ticker: string;
+  readonly name: string;
+  /** 解禁日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 本次解禁股数（股）；上游给的是万股。 */
+  readonly shares?: number;
+  /** 解禁股流通市值（元）；上游给的是亿元。 */
+  readonly marketCap?: number;
+  /** 上市批次。 */
+  readonly batch?: number;
+  /** 公告日期 `YYYY-MM-DD`。 */
+  readonly annDate?: string;
+}
+
+/** `sina:lockup` 的载荷（与 `market:a-share-lockup` 场景同形）。 */
+export interface SinaLockupPayload {
+  readonly from: string;
+  readonly to: string;
+  readonly count: number;
+  readonly rows: readonly SinaLockupRow[];
+}

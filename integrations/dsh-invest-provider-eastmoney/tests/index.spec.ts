@@ -100,6 +100,7 @@ describe('apply', () => {
       'market:a-share-margin',
       'market:a-share-distribution',
       'market:a-share-size',
+      'market:a-share-lockup',
       'market:a-share-limit-up-review',
       'market:headlines',
       'market:flash',

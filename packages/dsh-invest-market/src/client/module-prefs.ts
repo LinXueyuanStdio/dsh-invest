@@ -108,6 +108,7 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
         { id: 'a-share.valuation', titleKey: 'section.valuation' },
         { id: 'a-share.capital', titleKey: 'section.capitalFlow' },
         { id: 'a-share.margin', titleKey: 'section.margin' },
+        { id: 'a-share.lockup', titleKey: 'section.lockup' },
       ],
     }],
   },
