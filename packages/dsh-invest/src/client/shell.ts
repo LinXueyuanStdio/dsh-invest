@@ -361,6 +361,7 @@ export interface FetchResponseLike {
 
 /** fetch 请求的最小切面。 */
 export interface FetchInitLike {
+  priority?: RequestPriority;
   method?: string;
   headers?: Record<string, string>;
   body?: string;
@@ -522,8 +523,10 @@ function createDocumentsClient(options: {
         seeded = false;
         return cached;
       }
-      const response = await doFetch(url, {
+      const owner = requestIdentity();
+      const fetchDocument = () => doFetch(url, {
         method: 'GET',
+        priority: 'high',
         // 会话 id 在**这里**读(不是在 mountShell 时捕获):正文可能比壳晚挂载,
         // 而 Host 靠这个头选工作区。
         headers: withSessionHeader(
@@ -531,6 +534,15 @@ function createDocumentsClient(options: {
         ),
         signal: AbortSignal.timeout(options.timeoutMs),
       });
+      // 多图行情可能占满浏览器同源连接。首次读取超时后重新排队一次，
+      // 避免有文档的布局直接落入只读默认图。写操作不能据此重放。
+      let response: FetchResponseLike;
+      try {
+        response = await fetchDocument();
+      } catch (error) {
+        if (asRecord(error)?.name !== 'TimeoutError' || owner !== requestIdentity() || options.isReadonly()) throw error;
+        response = await fetchDocument();
+      }
       if (response.status === 304 && cached !== undefined) return cached;
       const body = await jsonOf(response);
       if (!response.ok || body === null) {

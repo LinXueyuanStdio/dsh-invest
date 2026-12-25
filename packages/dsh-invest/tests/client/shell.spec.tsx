@@ -1612,6 +1612,31 @@ describe('documents 客户端', () => {
     });
   });
 
+  test('图表读取排队超时后换新信号重读，恢复原布局', async () => {
+    const document = { ...DEFAULT_CHART_DOCUMENT, name: '我的布局' };
+    const signals: Array<AbortSignal | undefined> = [];
+    const shell = mountTestShell(undefined, {
+      fetchImpl: async (_url, init) => {
+        signals.push(init?.signal);
+        if (signals.length === 1) throw new DOMException('timeout', 'TimeoutError');
+        return response(200, { document, revision: 7, source: 'file' });
+      },
+    });
+    expect(await shell.documentsFor('main').read()).toEqual({ document, revision: 7, source: 'file' });
+    expect(signals).toHaveLength(2);
+    expect(signals[1]).not.toBe(signals[0]);
+  });
+
+  test.each([false, true])('图表读取超时最多重试一次，工作区切换时停止（切换=%s）', async (switchWorkspace) => {
+    const fetchImpl = vi.fn(async () => {
+      if (switchWorkspace) setRequestWorkspace('/ws/other');
+      throw new DOMException('timeout', 'TimeoutError');
+    });
+    const shell = mountTestShell(undefined, { fetchImpl });
+    await expect(shell.documentsFor('main').read()).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(fetchImpl).toHaveBeenCalledTimes(switchWorkspace ? 1 : 2);
+  });
+
   test('第二次 read 带 If-None-Match;304 复用缓存,不再解析文档', async () => {
     const calls: Array<Record<string, string> | undefined> = [];
     const shell = mountTestShell(undefined, {
