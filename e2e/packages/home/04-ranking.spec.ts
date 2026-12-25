@@ -2,11 +2,12 @@
  * 用户故事:热榜 —— 分类榜单页。
  *
  * 二级类目(A 股/板块/ETF/可转债/期货/港股/美股)、类目内 chips、滚动到底自动加载到
- * 全部。上游是真实公开端点，断言只落到形状/计数/文案，不绑定某一刻的名次。
+ * 全部。可转债和人气榜保留真实订阅，点进详情另用固定的标的验证。
  */
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openRanking, RANKING } from '../../support/home.ts';
+import { routeDataset } from '../../support/dataset-fixture.ts';
+import { openRanking } from '../../support/home.ts';
 
 /** 把首页根滚到底，直到该榜表尾说全部加载完。 */
 async function loadAll(page: Page, root: Locator, ranking: Locator, timeout = 45_000): Promise<void> {
@@ -22,7 +23,34 @@ async function loadAll(page: Page, root: Locator, ranking: Locator, timeout = 45
 }
 
 test.describe('US-4 热榜', () => {
+  test('人气榜真实订阅出数或在上游受限时允许重试', async ({ page }, testInfo) => {
+    const { ranking } = await openRanking(page);
+    await ranking.getByRole('tab', { name: /A股|A-shares/ }).first().click();
+    const panel = ranking.locator('.dsh-invest-home-ranking-catpanel:not([hidden])');
+    const popular = panel.locator('.dsh-invest-home-ranking-chip').filter({ hasText: /人气|Popular/ }).first();
+    await popular.click();
+    await expect(popular).toHaveAttribute('aria-pressed', 'true');
+    const row = panel.locator('button.dsh-invest-home-ranking-row').first();
+    const alert = panel.getByRole('alert');
+    const retry = alert.getByRole('button', { name: /重试|Retry/ });
+    await expect(row.or(alert)).toBeVisible({ timeout: 30_000 });
+    if (await alert.isVisible()) {
+      await retry.click();
+      await expect(row.or(alert)).toBeVisible({ timeout: 30_000 });
+      if (await alert.isVisible()) {
+        await expect(alert).toHaveAttribute('data-error-code', /^(rate-limited|upstream-error|timeout)$/);
+        await expect(retry).toBeEnabled();
+        testInfo.annotations.push({ type: 'upstream', description: 'A-share popularity: ' + await alert.getAttribute('data-error-code') });
+        return;
+      }
+    }
+    await expect(row.locator('.dsh-invest-home-ranking-name').first()).toHaveText(/\S/);
+  });
+
   test('类目/榜单/自动加载/深色/窄屏', async ({ page }, testInfo) => {
+    await routeDataset(page, id => id === 'home:ranking:dsh-invest-home.ths-hot'
+      ? { items: [{ rank: 1, ticker: '600519', market: 'sh', name: '贵州茅台', changePct: 1.25 }] }
+      : undefined);
     const { root, ranking } = await openRanking(page);
 
     // ── 二级类目：至少 A 股/板块/ETF/期货 ─────────────────────────────
@@ -73,7 +101,7 @@ test.describe('US-4 热榜', () => {
     const stockRow = panel.locator('button.dsh-invest-home-ranking-row').first();
     await expect(stockRow).toBeVisible({ timeout: 60_000 });
     const stockName = (await stockRow.locator('.dsh-invest-home-ranking-name').first().textContent())?.trim() ?? '';
-    expect(stockName).not.toBe('');
+    expect(stockName).toBe('贵州茅台');
     await stockRow.click();
     const instrument = page.locator('[data-testid="instrument-detail-dialog"]').first();
     await expect(instrument).toBeVisible({ timeout: 20_000 });
