@@ -781,4 +781,32 @@ describe('TradingWorkspacePage / Executor Session 整页', () => {
     localStorage.clear();
     setSessionId(undefined);
   });
+
+  test('摘要暂空时不把恢复的会话页退回列表或覆盖存储', async () => {
+    setSessionId('session-a');
+    setRequestWorkspace('/Users/you/project');
+    localStorage.setItem(viewKey('/Users/you/project', 'session-a'), JSON.stringify({
+      kind: 'session', strategyId: 'main', executorSessionId: 'r1',
+    }));
+    const client = api();
+    const full = await client.readState();
+    let release: ((value: Awaited<ReturnType<typeof client.readState>>) => void) | undefined;
+    (client as unknown as { readState: () => Promise<unknown> }).readState = () => new Promise((resolve) => {
+      release = resolve as never;
+    });
+    const pages = pagesWithSessionPage();
+    const view = mount(<TradingWorkspacePage t={t} api={client} pages={pages} />);
+    await flush(() => {});
+    expect(pages.top()?.kind).toBe(EXECUTOR_SESSION_PAGE);
+
+    await flush(() => { release?.({ ...full, sessionSummaries: [] }); });
+    await flush(() => {});
+    await flush(() => {});
+
+    expect(pages.top()?.kind).toBe(EXECUTOR_SESSION_PAGE);
+    expect(localStorage.getItem(viewKey('/Users/you/project', 'session-a'))).toContain('"kind":"session"');
+    view.unmount();
+    localStorage.clear();
+    setSessionId(undefined);
+  });
 });

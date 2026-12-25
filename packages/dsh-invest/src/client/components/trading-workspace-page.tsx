@@ -201,6 +201,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [pageRoot]);
   const pollNow = useCallback((): boolean => pageVisible.current && shouldPollNow(), []);
   const skipPersist = useRef(false);
+  /** 恢复出来的视图对象：下一次 persist effect 要跳过这一帧，别把暂时退回的列表写进去。 */
+  const restoredView = useRef<TradingWorkspaceView | undefined>(undefined);
   /*
    * 页面栈相关的最新值。`baseView` 是整页退栈后要回到的那一层（列表 / 策略详情）；
    * `openPage` 是我们压进去的 entry id，用来判断「页面是被用户退掉的」还是被我们
@@ -301,6 +303,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
      */
     baseView.current = next.kind === 'session' ? { kind: 'strategy', strategyId: next.strategyId } : next;
     skipPersist.current = true;
+    restoredView.current = next;
     setView(next);
   }, [sessionId, workspace]);
 
@@ -313,6 +316,10 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   useEffect(() => {
     if (skipPersist.current) {
       skipPersist.current = false;
+      return;
+    }
+    if (restoredView.current === view) {
+      restoredView.current = undefined;
       return;
     }
     persistView(sessionId, workspace, view);
@@ -371,7 +378,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             ...next.sessionSummaries.map((row) => row.executorSessionId),
             ...knownSessionIdsRef.current,
           ]);
-          setJsonlLoaded(true);
         }
         /*
          * 空列表先不落成「没有策略」:切 session/工作区的那一帧,host 可能还没把
@@ -509,6 +515,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     let alive = true;
     // 换会话/工作区会重订：新的第一帧同样只落列表，状态由 loadKey 的 effect 负责。
     jsonlFrameKey.current = undefined;
+    setJsonlLoaded(false);
     const off = data.subscribe(
       SESSION_LIST_DATASET_ID,
       // 把工作区随订阅带上：切会话后 mux 连接还是旧 hello，不能只靠服务端解析。
@@ -709,7 +716,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     ? sessionRows.find((row) => row.executorSessionId === view.executorSessionId)
     : undefined;
   const targetKnown = sessionRow !== undefined || (view.kind === 'session' && knownSessionIds.has(view.executorSessionId));
-  const sessionsLoaded = state?.sessionSummaries !== undefined || jsonlLoaded;
+  // 有推送面时还要等第一帧：state 的摘要可能还没包含刚种进 JSONL 的会话。
+  const sessionsLoaded = state?.sessionSummaries !== undefined && (data === undefined || jsonlLoaded);
   const pageSession = view.kind === 'session'
     && pages !== undefined
     /*
@@ -746,26 +754,14 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    * 压栈 / 复用已有的整页。
    *
    * `state` 从 loading 到 ready 会让这个 effect 再跑一次：同一目标只记住 entry id，
-   * 不重复 open。回测或目标消失时退掉我们压的那一页；用户手动退栈由下面的
-   * subscribe 负责。
+   * 不重复 open。列表摘要晚到时交给执行会话页自己处理 404，不在这里抢先退栈 ——
+   * 那一刻「列表里没有」可能只是推送还没到，退掉会把刚恢复的会话页一并写没。
    */
   useEffect(() => {
     const stackPages = pagesRef.current;
     if (stackPages === undefined || view.kind !== 'session') return;
     const target = view;
-    const targetKnown = knownSessionIds.has(target.executorSessionId);
     const existing = stackPages.stack().find((entry) => entry.kind === EXECUTOR_SESSION_PAGE);
-    const closeOpened = (): void => {
-      const opened = openPage.current;
-      openPage.current = undefined;
-      if (opened !== undefined && stackPages.top()?.id === opened) stackPages.back();
-    };
-    // 宿主下发的列表里没有这条会话：没有可显示的主体，退回列表。
-    if (!targetKnown && sessionsLoaded) {
-      closeOpened();
-      setView({ kind: 'list' });
-      return;
-    }
     if (existing !== undefined) {
       const params = existing.params as Partial<ExecutorSessionPageParams> | undefined;
       if (params?.executorSessionId === target.executorSessionId) {
@@ -787,7 +783,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       params,
       title: executorSessionPageTitle(params),
     });
-  }, [pages, sessionTarget, client, sessionsLoaded, knownSessionIds, sessionRow]);
+  }, [pages, sessionTarget, client, sessionRow]);
 
   /*
    * 用户退了整页（返回键 / Esc）：底页回到进入前那一层，并补一次重读 ——
