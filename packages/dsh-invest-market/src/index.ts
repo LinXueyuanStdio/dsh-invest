@@ -2,7 +2,7 @@
  * host 半入口：场景声明与数据面接线。
  *
  * 页面数据全部来自 `ctx.invest.data` 的 dataset 推送（新浪 / 腾讯 / 东财 provider）；
- * ETF 截面和历史序列由 host 通过 investReads 组合，刷新与推送沿用核心的订阅生命周期。
+ * ETF 由 host 通过 investReads 后台更新，页面通过核心订阅已计算的截面。
  *
  * `invest` 不在时只 warn，绝不让插件 pending —— 行情页的主体在浏览器半。
  *
@@ -117,6 +117,12 @@ export function apply(ctx: HostCtx): void {
     };
   });
 
+  let registry: { list(): readonly { path: string }[] } | undefined;
+  ctx.inject(['workspaceRegistry'], (injected) => {
+    const current = injected.get('workspaceRegistry') as typeof registry;
+    if (typeof current?.list === 'function') registry = current;
+    return () => { if (registry === current) registry = undefined; };
+  });
   ctx.inject(['invest', 'investReads'], (injected) => {
     const invest = injected.get('invest') as InvestSeam | undefined;
     const reads = injected.get('investReads') as InvestReadsService | undefined;
@@ -126,6 +132,7 @@ export function apply(ctx: HostCtx): void {
     try {
       remove = invest.provideDataset(flow.provider);
       const unbind = invest.provideSceneBinding({ scene: FLOW_SCENE, source: FLOW_SOURCE, sceneVersion: 1, plugin: name });
+      flow.start(() => registry?.list().map((item) => item.path).filter(Boolean) ?? []);
       return () => { unbind(); remove?.(); flow.close(); };
     } catch (error) {
       remove?.();

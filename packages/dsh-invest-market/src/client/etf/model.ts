@@ -19,6 +19,7 @@ export interface Fund {
   delta?: number;
   rate?: number;
   since?: string;
+  estimated?: boolean;
   alert?: string;
 }
 
@@ -34,12 +35,13 @@ function classify(name: string, t: Translate) {
 export function fundsOf(panel: FlowPanel | undefined, period: Period, quotes: readonly EtfQuoteRow[], t: Translate) {
   const funds = new Map<string, Fund>();
   const index = periods.indexOf(period);
-  for (const { code, name, shares, nav, bases } of panel?.rows ?? []) {
+  for (const { code, name, shares, nav, bases, estimated } of panel?.rows ?? []) {
     const before = bases[index];
     const delta = before == null ? undefined : shares - before;
     const rate = before && delta !== undefined ? delta / before * 100 : undefined;
     funds.set(code, {
       code, name, ...classify(name, t), shares, delta, rate,
+      estimated: !!((estimated ?? 0) & (1 << index)),
       since: delta === undefined ? undefined : panel?.since[index] ?? undefined,
       aum: nav === null ? undefined : shares * nav,
       flow: nav === null || delta === undefined ? undefined : nav * delta,

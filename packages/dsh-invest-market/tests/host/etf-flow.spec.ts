@@ -105,3 +105,63 @@ it('多年回填按已核实的区间依次细化到 5 日，缺净值保持空�
     expect(result.weekly.total.slice(0, 3)).toEqual([null, 2, 2]);
   }
 });
+
+it('季末休市回到最后一个交易日，深市实测、季报、推算依次补缺并与沪市合并', () => {
+  const dates = ['2024-03-29', '2024-06-28', '2024-09-30', '2024-12-31'];
+  const end = dates.at(-1)!;
+  const shares = new Map(dates.map((d, i) => [d, new Map([['510300', 1 + i]])]));
+  shares.get(dates[0]!)!.set('159915', 1);
+  shares.get(end)!.set('159915', 6);
+  const sz = { sheet: { date: end, rows: [{ code: '159915', name: '创业板ETF', shares10k: 60000 }] }, source: 'tencent' as const };
+  const nav = new Map(['510300', '159915'].map((code) => [code, new Map(dates.map((d) => [d, 2]))]));
+  const reports = new Map([['159915', new Map([['2024-03-31', 100], ['2024-06-30', 2]])]]);
+  const estimates = new Map([['159915', new Map(dates.map((d, i) => [d, i === 2 ? 4 : 50]))]]);
+  const panel = calculate(sh(end), sz, shares, nav, plan(dates, end), false, { reports, estimates, indices: new Map() });
+  expect(panel.quarterly).toMatchObject({
+    total: [4, 6, 6], sh: [2, 2, 2], sz: [2, 4, 4], szCount: [1, 1, 1], coverage: [2, 2, 2],
+    estimatedCount: [0, 1, 1], reported: { broad: [4, 2, 2] }, prices: { broad: [100, 100, 100] },
+  });
+  expect(panel.rows.at(-1)?.bases[0]).toBe(4);
+  expect(panel.rows.at(-1)?.estimated).toBe(3);
+  expect(shares.get(dates[2]!)?.has('159915')).toBe(false);
+  panel.quarterly.prices.broad?.pop();
+  expect(ETF_SCENES.find((s) => s.id === 'market:etf-flow')?.validate(panel)).not.toBe(true);
+});
+
+it('未打开 ETF 页面也会回填、刷新和落盘，关闭后停止', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-24T00:00:00Z'));
+  const home = mkdtempSync(join(tmpdir(), 'market-etf-job-'));
+  let offline = false;
+  const dataset = vi.fn<InvestReadsService['dataset']>(async (id, params) => {
+    if (offline) return { ok: false, code: 'upstream-error', message: 'offline' };
+    if (id === 'eastmoney:fund-net-value') return { ok: true, data: { rows: days.map((date) => ({ date, netValue: 2 })) } };
+    if (id === 'tencent:etf-shares') return { ok: true, data: { rows: tx(days[3]!, 10000, 30000) } };
+    if (id === 'tencent:etf-history') return { ok: true, data: { rows: [{ asOf: days[2], estimatedShares: 2 }] } };
+    if (id === 'sse:etf-shares') return { ok: true, data: sh(String(params?.date)) };
+    return { ok: true, data: {} };
+  });
+  const reads = { dataset, hasDataset: () => true } as unknown as InvestReadsService;
+  let flow = flowDataset(reads, home);
+  try {
+    flow.start(() => ['A']);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(dataset.mock.calls.some(([id, params, ctx]) =>
+      id === 'tencent:etf-history' && params?.symbol === 'sz159915' && ctx?.workspace === 'A')).toBe(true);
+    await vi.advanceTimersByTimeAsync(16 * 60000);
+    expect(dataset.mock.calls.filter(([id]) => id === 'tencent:etf-shares')).toHaveLength(2);
+    flow.close();
+    dataset.mockClear();
+    await vi.advanceTimersByTimeAsync(20 * 60000);
+    expect(dataset).not.toHaveBeenCalled();
+    offline = true;
+    flow = flowDataset(reads, home);
+    const cached = await flow.provider.read({ workspace: 'A', signal: new AbortController().signal, params: {} } as DatasetReadContext) as FlowPanel;
+    expect(cached.daily.sz.at(-1)).toBe(2);
+    expect(cached.daily.estimatedCount.at(-1)).toBe(1);
+  } finally {
+    flow.close();
+    vi.useRealTimers();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

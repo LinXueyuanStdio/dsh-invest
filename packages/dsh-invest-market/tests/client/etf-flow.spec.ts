@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { ends, scale } from '../../src/client/etf/trend-model.ts';
 import { fundsOf, groupsOf, totals } from '../../src/client/etf/model.ts';
 import type { FlowPanel } from '../../src/shared/etf-flow.ts';
 
@@ -22,4 +23,18 @@ it('份额、净流入和成交金额各自统计覆盖，缺净值和无基期�
     { name: 'etf.theme.broad', sum: 0, count: 2, size: 2 },
     { name: 'etf.theme.resources', sum: undefined, count: 0 },
   ]);
+});
+
+it('大量曲线末值重合时，右侧标签有序避让且不会越过画布', () => {
+  const lines = Array.from({ length: 14 }, (_, i) => ({
+    id: String(i), color: 'blue', label: 'ETF', points: [0, 0], sum: 0, price: false,
+  }));
+  const axis = scale(lines, false);
+  expect(axis.y(0)).toBeCloseTo(50);
+  for (const y of [0, 50, 100]) {
+    const labels = ends(lines, 260, () => y);
+    expect(labels[0]?.top).toBeGreaterThanOrEqual(0);
+    expect(labels.at(-1)?.top).toBeLessThanOrEqual(260);
+    expect(labels.slice(1).every(({ top }, i) => top - labels[i]!.top >= 18)).toBe(true);
+  }
 });

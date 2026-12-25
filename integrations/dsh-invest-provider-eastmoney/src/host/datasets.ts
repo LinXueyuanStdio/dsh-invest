@@ -3578,6 +3578,30 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  // 与持仓共用 F10 档案数据。只取期末份额，申购/赎回列不是存量。
+  const fundUnits: DatasetProvider = {
+    ...baseOf('eastmoney:fund-units', { zh: '基金季末份额', en: 'Quarter-end fund units' },
+      { zh: '天天基金规模变动表，单位亿份', en: 'Fund F10, in 100 million units' }),
+    minIntervalMs: 86400000, cacheTtlMs: 86400000,
+    params: { ticker: { type: 'string', description: '六位基金代码' } },
+    async read({ params, port }) {
+      const { ticker } = params;
+      if (typeof ticker !== 'string' || !/^\d{6}$/.test(ticker)) throw new FeedError('bad-args', '基金代码须为六位数字。');
+      const text = await getText(port, `${FUND_BASE}/FundArchivesDatas.aspx?type=gmbd&code=${ticker}`,
+        '基金规模变动', `${FUND_BASE}/gmbd_${ticker}.html`);
+      const rows = [];
+      for (const match of text.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+        const cells = [...match[1]!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)]
+          .map((cell) => cell[1]!.replace(/<[^>]*>|,|&nbsp;/g, '').trim());
+        const date = cells[0];
+        const shares = numberOf(cells[3]);
+        if (date && /^\d{4}-(03-31|06-30|09-30|12-31)$/.test(date) && shares && shares > 0) rows.push({ date, shares });
+      }
+      if (!rows.length) throw new FeedError('not-covered', '缺少季末份额。');
+      return { ticker, rows };
+    },
+  };
+
   const etfHoldings: DatasetProvider = {
     ...baseOf(
       ETF_HOLDINGS_DATASET,
@@ -4820,7 +4844,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, convertibleQuotes, worldIndices, turnoverProvider(), hkMovers, usMovers, stRisk, lockup, lhb,
     monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds, lpr,
-    earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution, pledge, fundNav,
+    earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution, pledge, fundNav, fundUnits,
   ];
 }
 

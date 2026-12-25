@@ -4,11 +4,14 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Shares } from '../shared/etf-scenes.ts';
 import type { History, Shenzhen } from './etf-calculate.ts';
 
-/** dataset 快照只保留最后一帧。另存计算用的两条轴（按日的亿份、按代码的单位净值），
+/** dataset 快照只保留最后一帧。另存计算用的按日份额、净值、季报、推算份额和对照价格，
  * 不保存上游响应或凭据。工作区隔离，缓存不可写时继续在内存计算。 */
 export class EtfHistory {
   readonly shares: History = new Map();
   readonly nav: History = new Map();
+  readonly reports: History = new Map();
+  readonly estimates: History = new Map();
+  readonly indices: History = new Map();
   readonly fetched = new Map<string, number>();
   sh?: Shares;
   sz?: Shenzhen;
@@ -31,6 +34,9 @@ export class EtfHistory {
           if (id === 'sz') this.sz = value;
           if (id.startsWith('d:')) this.shares.set(id.slice(2), new Map(value));
           if (id.startsWith('n:')) this.nav.set(id.slice(2), new Map(value));
+          if (id.startsWith('r:')) this.reports.set(id.slice(2), new Map(value));
+          if (id.startsWith('e:')) this.estimates.set(id.slice(2), new Map(value));
+          if (id.startsWith('i:')) this.indices.set(id.slice(2), new Map(value));
           if (id.startsWith('q:')) this.quoteNav(id.slice(2), value);
           this.fetched.set(id, Number(row.updated));
         } catch { /* 坏行留给下次读取回填。 */ }
@@ -63,14 +69,30 @@ export class EtfHistory {
     }
   }
 
+  addSeries(kind: 'i' | 'e' | 'r', code: string, rows: [string, number][]) {
+    const target = kind === 'i' ? this.indices : kind === 'e' ? this.estimates : this.reports;
+    // 增量响应不覆盖更早的有效缓存，长期运行时只留六年。
+    const values = target.get(code) ?? new Map<string, number>();
+    for (const [date, value] of rows) values.set(date, value);
+    this.prune(values);
+    target.set(code, values);
+    this.save(kind + ':' + code, [...values]);
+  }
+
   addQuotes(day: string, values: [string, number][]) {
     this.quoteNav(day, values);
     this.save('q:' + day, values);
   }
 
+  private prune(values: Map<string, number>) {
+    const since = new Date(Date.now() - 6 * 366 * 86400000).toISOString().slice(0, 10);
+    for (const date of values.keys()) if (date < since) values.delete(date);
+  }
+
   addNav(code: string, rows: [string, number][]) {
     const values = this.nav.get(code) ?? new Map<string, number>();
     for (const [day, price] of rows) values.set(day, price);
+    this.prune(values);
     this.nav.set(code, values);
     this.save('n:' + code, [...values]);
   }

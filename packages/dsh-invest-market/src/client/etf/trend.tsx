@@ -1,54 +1,52 @@
 import { useState } from 'react';
 import type { Translate } from '../i18n.ts';
 import type { FlowPanel } from '../../shared/etf-flow.ts';
+import { benchmarks, windowOf, type Curve } from './trend-model.ts';
+import { TrendPlot } from './trend-plot.tsx';
 
 const spans = { '1m': 30, '3m': 90, '1y': 365, '3y': 1096, '5y': 1827 } as const;
-
-/** 空值断开路径，绝不连成一条假曲线。 */
-function paths(points: readonly (number | null)[], y: (n: number) => number) {
-  let line = '';
-  let bars = '';
-  points.forEach((value, i) => {
-    if (value === null) return;
-    const x = i * 600 / Math.max(1, points.length - 1);
-    line += `${points[i - 1] == null ? 'M' : 'L'}${x},${y(value)}`;
-    bars += `M${x},${y(0)}V${y(value)}`;
-  });
-  return { line, bars };
-}
+const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter((v) => v !== id) : [...ids, id];
 
 export function FlowTrend({ panel, category, t }: { panel: FlowPanel; category: string; t: Translate }) {
-  const [range, setRange] = useState<keyof typeof spans>('3m');
+  const [range, setRange] = useState<keyof typeof spans>('5y');
   const [cumulative, setCumulative] = useState(true);
-  const [cursor, setCursor] = useState<string>();
-  const weekly = range.endsWith('y');
-  const source = weekly ? panel.weekly : panel.daily;
-  const cutoff = Date.parse(panel.date) - spans[range] * 86400000;
-  const selected = Object.entries(source.cats).find(([id]) => t('etf.theme.' + id) === category)?.[1];
-  const data = category ? selected ?? source.total.map(() => null) : source.total;
-  const start = data.findIndex((v, i) => v !== null && Date.parse(source.dates[i]!) >= cutoff);
-  const dates = start < 0 ? [] : source.dates.slice(start);
-  let sum = 0;
-  const points = data.slice(start < 0 ? data.length : start).map((value) => {
-    if (value === null || !cumulative) return value;
-    sum += value;
-    return sum;
-  });
-  const values = points.filter((v): v is number => v !== null);
-  const max = Math.max(...values, 0);
-  const min = Math.min(...values, 0);
-  const y = (n: number) => 8 + 144 * (max - n) / (max - min || 1);
-  const { line } = paths(points, y);
-  const last = points.length - 1;
-  // 回填会在序列前端插入日期，指针锁定日期而非数组下标。
-  const index = cursor ? dates.indexOf(cursor) : -1;
-  const i = index < 0 ? last : index;
-  const current = points[i];
+  const [strict, setStrict] = useState(false);
+  const [pick, setPick] = useState<{ category: string; ids: string[] | 'all' | 'in' | 'out' }>();
+  const [prices, setPrices] = useState(benchmarks.map((id) => 'px-' + id));
+  const [focus, setFocus] = useState('');
+  const long = range.endsWith('y');
+  const quarterly = long && (strict || panel.step === 60);
+  const source = !long ? panel.daily : quarterly ? panel.quarterly ?? panel.weekly : panel.weekly;
+  const data = windowOf(source, Date.parse(panel.date) - spans[range] * 86400000, strict, cumulative, t);
+  const { flows, overlays } = data;
+  const themes = flows.filter(({ id }) => id !== 'sh' && id !== 'sz' && id !== 'total');
+  const defaultIds = category ? themes.filter((l) => l.label === category).map((l) => l.id) : ['total'];
+  const choice = pick?.category === category ? pick.ids : defaultIds;
+  const ids = Array.isArray(choice) ? choice : themes.filter((l) =>
+    choice === 'all' || (choice === 'in' ? l.sum > 0 : l.sum < 0)).map((l) => l.id);
+  const selected = flows.filter((line) => ids.includes(line.id));
+  const show = (next: typeof choice) => { setPick({ category, ids: next }); setFocus(''); };
+  const visible = [...selected, ...overlays.filter((line) => prices.includes(line.id))];
+  const chip = (line: Curve) => {
+    const active = (line.price ? prices : ids).includes(line.id);
+    return (
+      <button key={line.id} type="button" aria-pressed={active} data-series={line.id}
+        style={{ color: active ? line.color : undefined }} onPointerEnter={() => setFocus(active ? line.id : '')} onPointerLeave={() => setFocus('')}
+        onClick={() => {
+          setFocus('');
+          if (line.price) setPrices(toggle(prices, line.id));
+          else show(toggle(ids, line.id));
+        }}>
+        <i />{line.label}
+      </button>
+    );
+  };
+  const step = !long ? t('etf.flow.daily') : quarterly ? t('etf.flow.quarter') : t('etf.flow.weekly', { n: panel.step });
   return (
     <div className="etf-trend">
       <div className="etf-tools">
-        <strong>{t('etf.flow.trend')}{category ? ' · ' + category : ''}</strong>
-        <span className="etf-sub">{weekly ? t('etf.flow.weekly', { n: panel.step }) : t('etf.flow.daily')}</span>
+        <strong>{t('etf.flow.trend')}</strong>
+        <span className="etf-sub">{step}</span>
         <div className="etf-choice">
           {[false, true].map((mode) => (
             <button key={String(mode)} type="button" aria-pressed={mode === cumulative}
@@ -60,45 +58,47 @@ export function FlowTrend({ panel, category, t }: { panel: FlowPanel; category: 
         <div className="etf-choice">
           {(Object.keys(spans) as (keyof typeof spans)[]).map((key) => (
             <button key={key} type="button" aria-pressed={key === range}
-              onClick={() => { setRange(key); setCursor(undefined); }}>{t(`etf.period.${key}`)}</button>
+              onClick={() => setRange(key)}>{t('etf.period.' + key)}</button>
           ))}
         </div>
-        {dates.length > 0 && <output>{dates[i]} · {current == null ? '—' : current.toFixed(2)} {t('etf.flow.yuan')}</output>}
+        <button type="button" aria-pressed={strict} onClick={() => setStrict(!strict)}>{t('etf.flow.strict')}</button>
       </div>
       <div className="etf-tools etf-sub">
         <span>{t('etf.flow.progress', { n: panel.loaded, total: panel.planned })}</span>
         {panel.navLoaded !== undefined && <span>{t('etf.flow.navProgress', { n: panel.navLoaded, total: panel.navPlanned })}</span>}
-        {!category && dates.length > 0 && <span>{t('etf.flow.sample', { n: source.coverage[start + i] ?? 0 })}</span>}
       </div>
       {panel.navLoaded !== undefined && (panel.loaded < panel.planned || panel.navLoaded < panel.navPlanned) && (
-        <div className="etf-progress" aria-hidden="true">
-          <i style={{ transform: 'scaleX(' + (panel.navLoaded + panel.loaded) / (panel.planned + panel.navPlanned || 1) + ')' }} />
-        </div>
+        <>
+          <span className="etf-sub">{t('etf.flow.warming')}</span>
+          <div className="etf-progress" aria-hidden="true">
+            <i style={{ transform: 'scaleX(' + (panel.navLoaded + panel.loaded) / (panel.planned + panel.navPlanned || 1) + ')' }} />
+          </div>
+        </>
       )}
-      {last < 1 ? <span className="etf-sub">{t('etf.flow.wait')}</span> : <>
-        <div className="etf-plot" role="group" aria-label={t('etf.flow.trend')}>
-          <span>{max.toFixed(1)}</span><span>{min.toFixed(1)}</span>
-          <svg viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
-            <path className="etf-axis" d={`M0,8H600 M0,80H600 M0,152H600 M0,${y(0)}H600`} />
-            {cumulative ? <path key={range + category} className="etf-line" pathLength="1" d={line} /> :
-              [true, false].map((up) => (
-                <path key={String(up)} data-tone={up ? 'up' : 'down'} stroke="currentColor" strokeWidth={420 / points.length}
-                  d={paths(points.map((v) => v !== null && (v >= 0) === up ? v : null), y).bars} />
-              ))}
-            <path stroke="currentColor" strokeDasharray="3 3" d={`M${600 * i / last},0V160`} />
-          </svg>
-          {current == null ? null : <i style={{ left: `${100 * i / last}%`, top: `${y(current) / 1.6}%` }} />}
-          <input type="range" onPointerDown={(event) => event.stopPropagation()} min={0} max={last} value={i} aria-label={t('etf.flow.trend')}
-            aria-valuetext={`${dates[i]} · ${current?.toFixed(2) ?? '—'}`}
-            onChange={(e) => setCursor(dates[Number(e.currentTarget.value)])}
-            onPointerMove={(e) => {
-              if (e.pointerType === 'touch' || e.buttons) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              setCursor(dates[Math.round((e.clientX - rect.left) / rect.width * last)]);
-            }} />
+      {flows.length > 0 && <>
+        <div className="etf-legend" role="group" aria-label={t('etf.flow.filter')}>
+          <span>{t('etf.flow.filter')}</span>
+          <button type="button" onClick={() => show(['total'])}>{t('etf.flow.only')}</button>
+          <button type="button" aria-pressed={choice === 'all'} onClick={() => show('all')}>{t('etf.flow.themes')}</button>
+          {[1, -1].map((sign) => {
+            const matches = themes.filter((l) => sign * l.sum > 0);
+            return <button type="button" key={sign} disabled={!matches.length} aria-pressed={choice === (sign > 0 ? 'in' : 'out')}
+              onClick={() => show(sign > 0 ? 'in' : 'out')}>
+              {t(sign > 0 ? 'etf.flow.in' : 'etf.flow.out')}
+            </button>;
+          })}
         </div>
-        <div className="etf-dates etf-sub"><span>{dates[0]}</span><span>{dates[last]}</span></div>
+        <div className="etf-legend" role="group" aria-label={t('etf.flow.yuan')}>{flows.map(chip)}</div>
       </>}
+      {overlays.length > 0 && <div className="etf-legend etf-prices" role="group" aria-label={t('etf.flow.overlay')}>
+        <span>{t('etf.flow.overlay')}</span>
+        {overlays.map(chip)}
+        <button type="button" onClick={() => setPrices([])}>{t('etf.flow.clear')}</button>
+      </div>}
+      {data.dates.length < 2 ? <span className="etf-sub">{t('etf.flow.wait')}</span>
+        : !selected.length ? <span className="etf-sub">{t('etf.flow.select')}</span>
+          : <TrendPlot key={range + strict + step} lines={visible} dates={data.dates} coverage={data.coverage}
+            focus={focus} t={t} cumulative={cumulative} />}
     </div>
   );
 }

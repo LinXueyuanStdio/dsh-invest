@@ -33,6 +33,7 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
   const groups = groupsOf(matches, metric, industry);
   const filtered = group ? matches.filter((row) => group === (industry ? row.industry : row.category)) : matches;
   const stats = totals(filtered, metric);
+  const estimated = metric === 'amount' ? 0 : filtered.filter((r) => r.estimated && r[metric] !== undefined).length;
   const size = totals(filtered, metric === 'flow' ? 'aum' : 'shares');
   const breadth = totals(filtered, 'delta');
   const largest = Math.max(...groups.map((item) => Math.abs(item.sum ?? 0))) || 1;
@@ -93,7 +94,7 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
               <div>
                 <span>{t('etf.field.' + metric)} · {unit}</span>
                 <b data-tone={signed ? tone(stats.sum) : undefined}>{display(stats.sum, signed)}</b>
-                <small>{t('etf.flow.coverage', { n: stats.count, total: filtered.length })}</small>
+                <small>{t('etf.flow.coverage', { n: stats.count, total: filtered.length })}{estimated > 0 && ' · ' + t('etf.flow.estCount', { n: estimated })}</small>
               </div>
               <div>
                 <span>{t(metric === 'flow' ? 'etf.field.aum' : 'etf.field.shares')} · {t(metric === 'flow' ? 'etf.flow.yuan' : 'etf.flow.shares')}</span>

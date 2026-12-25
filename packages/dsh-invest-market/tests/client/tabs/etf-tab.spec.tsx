@@ -142,7 +142,11 @@ describe('ETF 份额与成交', () => {
           { code: '518880', name: '黄金ETF', shares: 2, bases: [2, 2], nav: 1 },
         ],
         daily: { dates: ['2026-12-22', '2026-12-24'], total: [2, -4], cats: {}, coverage: [1, 1] },
-        weekly: { dates: ['2021-12-29', '2026-12-24'], total: [2, 1], cats: {}, coverage: [1, 1] },
+        weekly: {
+          dates: ['2021-12-29', '2026-12-24'], total: [2, 1], cats: { broad: [4, 3], resources: [-2, -2] },
+          sh: [4, 3], sz: [-2, -2], szCount: [1, 1], estimatedCount: [1, 1], coverage: [2, 2],
+          reported: { broad: [4, 3] }, prices: { sh000001: [3100, 3410], sz399006: [2000, 2100] },
+        },
       },
     });
     mounted = mount(createElement(EtfTab, {
@@ -159,6 +163,20 @@ describe('ETF 份额与成交', () => {
     expect(view.text()).toContain('2026-12-22 → 2026-12-24');
     expect(view.query('.etf-metrics b')?.textContent).toBe('-4.00');
     expect(view.text()).toContain('Tencent');
+    expect(view.query('output')?.textContent).toContain('+3.00');
+    expect(view.queryAll('.etf-overlay')).toHaveLength(2);
+    expect(view.query('.etf-ends')?.textContent).toContain('110.0');
+    await click('All groups');
+    expect(view.queryAll('.etf-line')).toHaveLength(2);
+    await click('Net outflows');
+    expect(view.query('output')?.textContent).toContain('-4.00');
+    await click('Total only');
+    await click('Exclude inferred');
+    expect(view.query('output')?.textContent).toContain('+7.00');
+    await click('Clear overlays');
+    expect(view.queryAll('.etf-overlay')).toHaveLength(0);
+    await click('Exclude inferred');
+    await click('3M');
     expect(view.query('output')?.textContent).toContain('-2.00');
     await click('Share change');
     expect(view.query('.etf-metrics b')?.textContent).toBe('-1.00');

@@ -472,7 +472,7 @@ describe('声明', () => {
     const all = tencentDatasets();
     expect(all.map((one) => one.id)).toEqual([
       INDEX_QUOTES_DATASET, SIZE_STYLE_DATASET, TICKS_DATASET, TURNOVER_DATASET, 'tencent:global', QUOTES_DATASET,
-      HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET, 'tencent:etf-shares',
+      HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET, 'tencent:etf-shares', 'tencent:etf-history',
     ]);
     expect(all[2]?.minIntervalMs).toBe(30_000);
     expect(all[4]?.minIntervalMs).toBe(10_000);
@@ -701,4 +701,22 @@ it('ETF 份额按万份返回，行情日期与前一日净值独立，拒绝把
   await expect(read(providerOf('tencent:etf-shares'), {}, port)).resolves.toEqual({
     rows: [{ code: '159915', name: '创业板ETF', shares10k: 200.01, quoteDate: '2026-12-25', previousNav: 2.03 }],
   });
+});
+
+it('ETF 历史按上一交易日归属，过滤低换手和无成交，指数取收盘价', async () => {
+  const day = [
+    ['2026-12-18', 0, 3150, 0, 0, '60000', 0, 3],
+    ['2026-12-21', 0, 3151, 0, 0, '60000', 0, '2.00'],
+    ['2026-12-22', 0, 3152, 0, 0, 3000, 0, 0.2],
+    ['2026-12-23', 0, 3153, 0, 0, 0, 0, 2],
+  ];
+  const { port } = fakePort(() => ({ body: { code: 0, data: { sz159915: { day }, sh000001: { day } } } }));
+  const provider = providerOf('tencent:etf-history');
+  expect(await read(provider, { symbol: 'sz159915' }, port)).toMatchObject({
+    rows: [{ date: '2026-12-21', asOf: '2026-12-18', estimatedShares: 3 }],
+  });
+  expect(await read(provider, { symbol: 'sh000001' }, port)).toMatchObject({
+    rows: day.map(([date, , close]) => ({ date, close })),
+  });
+  await expect(read(provider, { symbol: 'sz000001' }, port)).rejects.toThrow();
 });

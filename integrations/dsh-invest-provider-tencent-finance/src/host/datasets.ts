@@ -841,7 +841,7 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
       { zh: '美股指数与 12 只个股的固定快照（腾讯）', en: 'Fixed US index and stock snapshot (Tencent)' },
       TENCENT_US_ASSETS,
     ),
-    etfShares,
+    etfShares, etfHistory,
   ];
 }
 
@@ -981,5 +981,43 @@ const etfShares: DatasetProvider = {
     const rows = batches.flat();
     if (!rows.some((row) => row.code.startsWith('15'))) throw new DatasetError('upstream-error', '没有深市 ETF 份额。');
     return { rows };
+  },
+};
+
+/** 沿用成交趋势的不复权日线和出站切换。换手率只有两位小数，不能冒充交易所份额。 */
+const etfHistory: DatasetProvider = {
+  id: 'tencent:etf-history',
+  title: { zh: '深市 ETF 历史成交与对照指数', en: 'Shenzhen ETF turnover and benchmark history' },
+  minIntervalMs: 3600000, cacheTtlMs: 3600000, classifyError: classifyDatasetError,
+  params: { symbol: { type: 'string', description: 'sz15xxxx / sh000001 / sz399006' } },
+  async read({ port, params }) {
+    const { symbol } = params;
+    if (typeof symbol !== 'string' || !/^(sz15\d{4}|sh000001|sz399006)$/.test(symbol)) {
+      throw new DatasetError('bad-args', '需要深市 ETF 或对照指数。');
+    }
+    const body = await readTurnoverBody(port, symbol, 1500, 'ETF 历史成交');
+    const node = recordOf(recordOf(recordOf(body)?.data)?.[symbol]);
+    if (!Array.isArray(node?.day)) throw new DatasetError('upstream-error', '缺少 ETF 日线。');
+    const rows = [];
+    let previous: string | undefined;
+    for (const row of node.day) {
+      if (!Array.isArray(row)) continue;
+      const date = textOf(row[0]);
+      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      if (symbol.startsWith('sz15')) {
+        const lots = numberOf(row[5]);
+        const pct = numberOf(row[7]);
+        // 成交量为手，换手率为百分数。低于 1% 时仅舍入一项就可能超过 0.5% 相对误差。
+        // 深市换手率的分母取上一交易日总份额，不能按自然日减一。
+        if (previous && date > previous && lots && lots > 0 && pct && pct >= 1) {
+          rows.push({ date, asOf: previous, estimatedShares: lots / pct / 10000 });
+        }
+        previous = date;
+      } else {
+        const close = numberOf(row[2]);
+        if (close && close > 0) rows.push({ date, close });
+      }
+    }
+    return { symbol, rows };
   },
 };

@@ -33,8 +33,9 @@ export function validateShares(value: unknown): Verdict {
 function series(value: unknown) {
   if (!isRecord(value) || !Array.isArray(value.dates) || !value.dates.every(day) || !isRecord(value.cats)) return false;
   const n = value.dates.length;
-  return Array.isArray(value.coverage) && value.coverage.length === n && value.coverage.every(isNumber)
-    && [value.total, ...Object.values(value.cats)].every((a) =>
+  return isRecord(value.prices) && isRecord(value.reported)
+    && [value.coverage, value.szCount, value.estimatedCount].every((a) => Array.isArray(a) && a.length === n && a.every(isNumber))
+    && [value.total, value.sh, value.sz, ...Object.values(value.cats), ...Object.values(value.prices), ...Object.values(value.reported)].every((a) =>
       Array.isArray(a) && a.length === n && a.every((v) => v === null || isNumber(v)));
 }
 
@@ -46,9 +47,9 @@ export const ETF_SCENES: readonly SceneDeclaration[] = [
       return isRecord(v) && day(v.date) && (v.szDate === null || day(v.szDate)) && Array.isArray(v.rows)
         && Array.isArray(v.since) && v.since.length === periods.length && v.since.every((d) => d === null || day(d))
         && v.rows.every((r) => isRecord(r) && isText(r.name) && isText(r.code) && isNumber(r.shares)
-          && (r.nav === null || isNumber(r.nav)) && Array.isArray(r.bases) && r.bases.length === periods.length
+          && (r.estimated === undefined || isNumber(r.estimated)) && (r.nav === null || isNumber(r.nav)) && Array.isArray(r.bases) && r.bases.length === periods.length
           && r.bases.every((b) => b === null || isNumber(b)))
-        && series(v.daily) && series(v.weekly) && (v.step === 5 || v.step === 20 || v.step === 60)
+        && series(v.daily) && series(v.weekly) && series(v.quarterly) && (v.step === 5 || v.step === 20 || v.step === 60)
         && isNumber(v.navPlanned) && (v.navLoaded === undefined || isNumber(v.navLoaded)) && isNumber(v.loaded) && isNumber(v.planned)
         ? true : 'ETF 资金流截面或趋势序列无效';
     },

@@ -29,6 +29,8 @@ export interface FlowRow {
   nav: number | null;
   /** 与 periods 同序，已折算到期末口径的亿份。 */
   bases: (number | null)[];
+  /** 与 periods 同序的位图，标记换手率推算的基期。 */
+  estimated?: number;
 }
 
 export interface FlowSeries {
@@ -36,6 +38,13 @@ export interface FlowSeries {
   total: (number | null)[];
   cats: Record<string, (number | null)[]>;
   coverage: number[];
+  szCount: number[];
+  estimatedCount: number[];
+  sh: (number | null)[];
+  sz: (number | null)[];
+  /** 仅已知份额的分类合计。 */
+  reported: Record<string, (number | null)[]>;
+  prices: Record<string, (number | null)[]>;
 }
 
 export interface FlowPanel {
@@ -46,6 +55,7 @@ export interface FlowPanel {
   rows: FlowRow[];
   daily: FlowSeries;
   weekly: FlowSeries;
+  quarterly: FlowSeries;
   step: 5 | 20 | 60;
   /** 已有份额截面的日期数 / 计划回填日期数。 */
   loaded: number;

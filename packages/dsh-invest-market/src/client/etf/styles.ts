@@ -123,16 +123,102 @@ export const ETF_FLOW_CSS = `
 .dsh-invest-market-flow .etf-trend { border-block: 1px solid var(--market-border); padding-block: 12px; }
 .dsh-invest-market-flow .etf-progress { height: 3px; border-radius: 2px; overflow: hidden; background: var(--market-border); }
 .dsh-invest-market-flow .etf-progress i { display: block; height: 100%; background: var(--market-accent); transform-origin: left; }
-.dsh-invest-market-flow .etf-dates { display: flex; justify-content: space-between; margin-left: 55px; }
-.dsh-invest-market-flow .etf-plot { height: 162px; position: relative; margin: 0 6px 0 55px; color: var(--market-accent); }
-.dsh-invest-market-flow .etf-plot span { position: absolute; right: calc(100% + 6px); color: var(--market-text-soft); font-size: 11px; }
-.dsh-invest-market-flow .etf-plot span + span { bottom: 0; }
-.dsh-invest-market-flow .etf-plot svg, .dsh-invest-market-flow .etf-plot input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; fill: none; }
-.dsh-invest-market-flow .etf-plot input { cursor: crosshair; opacity: 0; }
-.dsh-invest-market-flow .etf-plot:focus-within { outline: 2px solid var(--market-accent); }
-.dsh-invest-market-flow .etf-plot i { position: absolute; width: 8px; height: 8px; background: currentColor; border-radius: 50%; transform: translate(-50%, -50%); }
-.dsh-invest-market-flow .etf-axis { stroke: var(--market-border); }
-.dsh-invest-market-flow .etf-line { stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.dsh-invest-market-flow .etf-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--market-text-soft);
+  gap: 4px;
+  font-size: 12px;
+}
+.dsh-invest-market-flow .etf-legend > span { margin-right: 4px; }
+.dsh-invest-market-flow .etf-legend button { padding: 4px 7px; line-height: 16px; background: var(--market-card); }
+.dsh-invest-market-flow .etf-legend button:disabled { opacity: .45; }
+.dsh-invest-market-flow .etf-legend button[aria-pressed=false] { color: var(--market-text-soft); }
+.dsh-invest-market-flow .etf-legend button[aria-pressed=true] {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
+  font-weight: 600;
+}
+.dsh-invest-market-flow .etf-legend i, .dsh-invest-market-flow .etf-ends i, .dsh-invest-market-flow .etf-tip i {
+  display: inline-block;
+  width: 12px;
+  border-top: 2px solid;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.dsh-invest-market-flow .etf-prices i, .dsh-invest-market-flow i[data-dashed=true] { border-top-style: dashed; }
+.dsh-invest-market-flow .etf-chart {
+  --end-pad: 154px;
+  --axis-pad: 0px;
+  position: relative;
+  margin: 10px 0 25px;
+  color: var(--market-text-soft);
+  font-size: 11px;
+}
+.dsh-invest-market-flow .etf-chart[data-price=true] { --axis-pad: 39px; }
+.dsh-invest-market-flow .etf-trend output { font-weight: 600; font-size: 13px; }
+.dsh-invest-market-flow .etf-plot {
+  position: relative;
+  margin: 0 calc(var(--axis-pad) + var(--end-pad)) 0 46px;
+  touch-action: pan-y;
+  cursor: crosshair;
+  user-select: none;
+}
+.dsh-invest-market-flow .etf-plot:focus-visible { outline: 2px solid var(--market-accent); }
+.dsh-invest-market-flow .etf-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; }
+.dsh-invest-market-flow .etf-plot path { vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.dsh-invest-market-flow .etf-gridline { position: absolute; width: 100%; border-top: 1px dashed var(--market-border); }
+.dsh-invest-market-flow .etf-gridline span { position: absolute; right: calc(100% + 6px); transform: translateY(-50%); }
+.dsh-invest-market-flow .etf-scale { position: absolute; left: calc(100% + 5px); transform: translateY(-50%); color: #9672cf; }
+.dsh-invest-market-flow .etf-dates { position: absolute; top: calc(100% + 6px); display: flex; justify-content: space-between; width: 100%; white-space: nowrap; }
+.dsh-invest-market-flow .etf-guide { position: absolute; height: 100%; border-left: 1px dashed var(--market-text-soft); }
+.dsh-invest-market-flow .etf-plot i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border: 1px solid var(--dsw-alias-bg-base, Canvas);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.dsh-invest-market-flow .etf-plot i[data-highlight=true] { box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 24%, transparent); }
+.dsh-invest-market-flow .etf-ends { position: absolute; right: 0; top: 0; width: var(--end-pad); height: 100%; }
+.dsh-invest-market-flow .etf-ends svg { width: 15px; height: 100%; overflow: visible; }
+.dsh-invest-market-flow .etf-ends button {
+  position: absolute;
+  left: 16px;
+  padding: 0 2px;
+  min-height: 0;
+  line-height: 18px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+.dsh-invest-market-flow .etf-tip {
+  position: absolute;
+  pointer-events: none;
+  top: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--market-border);
+  background: var(--dsw-alias-bg-base, Canvas);
+  color: var(--market-text);
+  border-radius: 8px;
+  box-shadow: 0 4px 18px #0002;
+  line-height: 17px;
+}
+.dsh-invest-market-flow .etf-tip[data-side=left] { left: 0; }
+.dsh-invest-market-flow .etf-tip[data-side=right] { right: 0; }
+.dsh-invest-market-flow .etf-tip div { display: flex; align-items: center; }
+.dsh-invest-market-flow .etf-tip div b { margin-left: auto; padding-left: 10px; }
+.dsh-invest-market-flow .etf-tip div[data-highlight=true] { background: color-mix(in srgb, currentColor 12%, transparent); }
+@container etf-flow (max-width: 495px) {
+  .dsh-invest-market-flow .etf-chart { --end-pad: 4px; }
+  .dsh-invest-market-flow .etf-tip { font-size: 10px; padding: 6px; }
+  .dsh-invest-market-flow .etf-ends { display: none; }
+  .dsh-invest-market-flow .etf-dates span:nth-child(2):not(:last-child) { display: none; }
+}
 .dsh-invest-market-flow .etf-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
 .dsh-invest-market-flow table { color: var(--market-text); width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
 .dsh-invest-market-flow th, .dsh-invest-market-flow td {
@@ -175,6 +261,8 @@ export const ETF_FLOW_CSS = `
   .dsh-invest-market-flow .etf-progress i { transition: transform .4s ease-out; }
   .dsh-invest-market-flow .etf-split i { transition: flex-grow .24s; }
   .dsh-invest-market-flow .etf-heat button, .dsh-invest-market-flow tbody { animation: etf-reveal .22s ease-out; }
+  .dsh-invest-market-flow .etf-plot g { transition: opacity .15s; }
+  .dsh-invest-market-flow .etf-overlay, .dsh-invest-market-flow .etf-tip { animation: etf-reveal .14s ease-out; }
   .dsh-invest-market-flow .etf-line { animation: etf-trace .55s ease-out; }
   .dsh-invest-market-etf-lane[data-active=true] .dsh-invest-market-etf-rows { animation: etf-reveal .18s ease-out; }
   .dsh-invest-market-etf-breadth > span { transition: flex-grow .25s; }

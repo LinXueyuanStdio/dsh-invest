@@ -184,7 +184,7 @@ describe('dataset 声明', () => {
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
       BOARD_FLOW_DATASET, INDUSTRY_RESEARCH_DATASET, CONVERTIBLE_BONDS_DATASET, LPR_DATASET,
       EARNINGS_FORECAST_DATASET, INSTITUTION_SURVEY_DATASET, HOLDER_TRADES_DATASET, BUYBACK_DATASET,
-      CHIP_DISTRIBUTION_DATASET, PLEDGE_DATASET, 'eastmoney:fund-net-value',
+      CHIP_DISTRIBUTION_DATASET, PLEDGE_DATASET, 'eastmoney:fund-net-value', 'eastmoney:fund-units',
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -2954,4 +2954,16 @@ describe('ETF 历史净值', () => {
     await expect(read(provider, { ticker: '../abc' }, port)).rejects.toMatchObject({ code: 'bad-args' });
     expect(urls).toHaveLength(2);
   });
+});
+
+it('ETF 季末份额只取存量，排除缺报与非季末记录', async () => {
+  const body = '<table><tr><td>2024-03-31</td><td>24</td><td>13</td><td><b>1,002.30</b></td><td>4</td></tr>'
+    + '<tr><td>2024-06-30</td><td>15</td><td>35</td><td>---</td></tr>'
+    + '<tr><td>2024-07-01</td><td>1</td><td>2</td><td>12</td></tr></table>';
+  const { port } = fakePort(() => ({ body }));
+  const provider = providerOf('eastmoney:fund-units');
+  expect(await read(provider, { ticker: '159915' }, port)).toMatchObject({
+    rows: [{ date: '2024-03-31', shares: 1002.3 }],
+  });
+  await expect(read(provider, { ticker: '510' }, port)).rejects.toThrow();
 });

@@ -22,9 +22,9 @@ function csvCell(value: string | number | undefined) {
 function download(rows: Fund[], t: Translate, period: string) {
   const keys = ['aum', 'shares', 'flow', 'delta', 'rate', 'price', 'pct', 'amount'] as const;
   const csv = [
-    [t('etf.column.fund'), t('etf.flow.code'), t('etf.flow.theme'), t('etf.flow.industry'), t('etf.flow.start'),
+    [t('etf.column.fund'), t('etf.flow.code'), t('etf.flow.theme'), t('etf.flow.industry'), t('etf.flow.start'), t('etf.flow.estimated'),
       ...keys.map((key) => t('etf.field.' + key))],
-    ...rows.map((row) => [row.name, row.code, row.category, row.industry, row.since, ...keys.map((key) => row[key])]),
+    ...rows.map((row) => [row.name, row.code, row.category, row.industry, row.since, row.estimated ? 1 : 0, ...keys.map((key) => row[key])]),
   ].map((fields) => fields.map(csvCell).join(',')).join('\r\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
@@ -88,6 +88,7 @@ export function FundTable({ rows, metric, t, onOpen, period }: {
                       {row.name}
                       <span className="etf-sub">{row.code} · {row.industry ?? row.category}</span>
                     </button>
+                    {row.estimated && metric !== 'amount' && <span className="etf-alert">{t('etf.flow.estimated')}</span>}
                     {row.alert && <span className="etf-alert">{row.alert}</span>}
                   </th>
                   {columns.map((field) => {
