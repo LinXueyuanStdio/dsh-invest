@@ -631,7 +631,7 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
               if (typeof payload !== 'object' || payload === null) return;
               const event = payload as
                 | { readonly type: 'view/replace'; readonly seq: number; readonly view: ExecutorSessionView }
-                | { readonly type: 'view/patch'; readonly seq: number; readonly patch: Partial<ExecutorSessionView> };
+                | { readonly type: 'view/patch'; readonly seq: number; readonly baseSeq?: number; readonly patch: Partial<ExecutorSessionView> };
               if (event.type === 'view/replace') {
                 lastSeq = event.seq;
                 refreshing = false;
@@ -641,7 +641,9 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
               if (event.type !== 'view/patch') return;
               // 重放与重复帧：已经在更后面就不回退。
               if (lastSeq !== 0 && event.seq <= lastSeq) return;
-              if (lastSeq !== 0 && event.seq > lastSeq + 1) {
+              // seq 是日志末尾，不是帧号。一次推送能覆盖多个事件；只有基线不符才缺帧。
+              const baseSeq = event.baseSeq ?? event.seq - 1;
+              if (lastSeq !== 0 && baseSeq !== lastSeq) {
                 if (refreshing) return;
                 refreshing = true;
                 sub?.stop();

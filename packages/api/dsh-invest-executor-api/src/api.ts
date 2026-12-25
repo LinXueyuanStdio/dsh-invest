@@ -43,7 +43,7 @@ import {
 
 export type ExecutorViewEvent =
   | { readonly seq: number; readonly type: 'view/replace'; readonly view: ExecutorSessionView }
-  | { readonly seq: number; readonly type: 'view/patch'; readonly patch: Partial<ExecutorSessionView> };
+  | { readonly seq: number; readonly type: 'view/patch'; readonly baseSeq: number; readonly patch: Partial<ExecutorSessionView> };
 
 export interface ExecutorSessionApi {
   snapshot(executorSessionId: string, request?: ExecutorHistoryRequest): Promise<ExecutorSessionView>;
@@ -689,6 +689,8 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
           actionsSignature = actionsSignatureOf(options.bridge);
         }
         const nextView = windowViewOf(record, replay, page);
+        // 一个轮询周期可能包含一整批事件，补丁基于上次推送的视图。
+        const baseSeq = view.asOfSeq;
         const patch = patchOf(view, nextView);
         view = nextView;
         const keys = Object.keys(patch);
@@ -696,7 +698,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         if (keys.length > 8) {
           yield { seq: replay.lastSeq, type: 'view/replace', view: nextView };
         } else {
-          yield { seq: replay.lastSeq, type: 'view/patch', patch };
+          yield { seq: replay.lastSeq, type: 'view/patch', baseSeq, patch };
         }
       }
     },

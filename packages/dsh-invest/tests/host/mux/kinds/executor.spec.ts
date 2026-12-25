@@ -95,7 +95,7 @@ function manualSchedule(): { schedule: (fn: () => void, ms: number) => () => voi
 }
 
 const REPLACE = { seq: 3, type: 'view/replace', view: { asOfSeq: 3 } } as unknown as ExecutorViewEvent;
-const PATCH = (seq: number): ExecutorViewEvent => ({ seq, type: 'view/patch', patch: { asOfSeq: seq } }) as unknown as ExecutorViewEvent;
+const PATCH = (seq: number): ExecutorViewEvent => ({ seq, type: 'view/patch', baseSeq: seq - 1, patch: { asOfSeq: seq } });
 
 function request(key: unknown, sink: MuxSink, sessionId = 's1'): MuxOpenRequest {
   return { kind: 'exec-view', key, sessionId, sink, signal: new AbortController().signal };

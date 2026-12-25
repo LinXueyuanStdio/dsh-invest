@@ -100,7 +100,7 @@ describe('视图流 → 账户帧', () => {
     const filled = viewOf({ asOfSeq: 2, orders: [order('c1', 1, 'filled', '100')] });
     async function* frames(): AsyncIterable<ExecutorViewEvent> {
       yield { seq: 1, type: 'view/replace', view: viewOf({ orders: [order('c1', 1, 'ack')] }) };
-      yield { seq: 2, type: 'view/patch', patch: { asOfSeq: 2, orders: filled.orders } };
+      yield { seq: 2, type: 'view/patch', baseSeq: 1, patch: { asOfSeq: 2, orders: filled.orders } };
     }
     const source = createAccountStreamSource({ kind: 'orders', open: () => frames() });
     const stop = source.start((payload) => { pushed.push(payload); }, new AbortController().signal);
