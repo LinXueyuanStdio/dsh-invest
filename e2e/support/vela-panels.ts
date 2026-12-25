@@ -32,13 +32,17 @@ async function firstVisible(locator: Locator): Promise<Locator | undefined> {
 async function clickToggle(page: Page, panelId: string): Promise<void> {
   const toggle = page.locator(`button.vela-widget-panel-${panelId}`);
   const moreTrigger = page.locator('[data-action-id^="dsh-invest.chart-more-"]');
+  const label = (await toggle.count()) > 0 ? await toggle.first().getAttribute('aria-label') : null;
+  const named = page.getByRole('button', { name: label ?? panelId }).filter({ visible: true }).first();
+  const barMoreButton = page.locator('.vela-mobilebar').getByRole('button', { name: /更多|More/ }).first();
   // openChartTabs 返回的那一帧顶栏可能还在投影动作；先等两种入口之一出现，别立刻落到旧名字查找。
   await expect.poll(async () => {
     if (await firstVisible(toggle) !== undefined) return 'direct';
     if (await firstVisible(moreTrigger) !== undefined) return 'more';
+    if (await firstVisible(barMoreButton) !== undefined && label !== null) return 'bar';
+    if (await named.isVisible().catch(() => false)) return 'named';
     return '';
   }, { timeout: 30_000 }).not.toBe('');
-  const label = (await toggle.count()) > 0 ? await toggle.first().getAttribute('aria-label') : null;
   const direct = await firstVisible(toggle);
   if (direct !== undefined) {
     await direct.click().catch(async () => {
@@ -63,7 +67,7 @@ async function clickToggle(page: Page, panelId: string): Promise<void> {
   }
 
   // 手机档:Vela 自己的底栏抽屉里列着面板。host 的版本没有这个入口时再退回按名字找。
-  const barMore = await firstVisible(page.locator('.vela-mobilebar').getByRole('button', { name: /更多|More/ }));
+  const barMore = await firstVisible(barMoreButton);
   if (barMore !== undefined && label !== null) {
     await barMore.click();
     const row = page.locator('.vela-md-row').filter({ hasText: label }).first();
@@ -72,7 +76,6 @@ async function clickToggle(page: Page, panelId: string): Promise<void> {
     return;
   }
 
-  const named = page.getByRole('button', { name: label ?? panelId }).filter({ visible: true }).first();
   await named.click();
 }
 
