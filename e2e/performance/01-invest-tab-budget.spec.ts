@@ -295,7 +295,7 @@ test('从启动到打开投资 tab 的资源账单', async ({ page }, testInfo) 
   const openFrom = await page.evaluate(() => performance.now());
   const investButton = guide.getByRole('button', { name: /投资|Invest/i }).first();
   await expect(investButton).toBeVisible({ timeout: 20_000 });
-  await investButton.click();
+  await clickThroughGates(page, investButton);
   const app = page.locator('.dsh-invest-app');
   await expect(app).toBeVisible({ timeout: 30_000 });
   const firstPaintMs = Date.now() - openStart;
