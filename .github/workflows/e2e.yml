@@ -565,11 +565,14 @@ jobs:
           KEEP: '2'
         run: |
           set -euo pipefail
+          # 只清理已完成 run 的套件报告。共享的 e2e-build 由 retention-days 回收，
+          # 否则短套件重跑的 cleanup 可能删掉仍在排队的长矩阵需要的构建。
           gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" \
-            --jq '.artifacts[] | [.name, .created_at, (.id|tostring)] | @tsv' \
+            --jq '.artifacts[] | select(.name | test("^e2e-.+-(linux|macos|windows)$")) | [.name, .created_at, .id, .workflow_run.id] | @tsv' \
             | sort -t$'\t' -k1,1 -k2,2r \
-            | awk -F'\t' -v keep="$KEEP" 'seen[$1]++ >= keep { print $3 }' \
-            | while read -r id; do
+            | awk -F'\t' -v keep="$KEEP" 'seen[$1]++ >= keep && $4 ~ /^[0-9]+$/ { print $3, $4 }' \
+            | while read -r id run; do
+                [[ "$(gh api "repos/$REPO/actions/runs/$run" --jq .status)" == completed ]] || continue
                 echo "删除 artifact $id"
                 gh api -X DELETE "repos/$REPO/actions/artifacts/$id"
               done

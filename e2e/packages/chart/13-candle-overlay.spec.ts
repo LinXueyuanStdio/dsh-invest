@@ -73,6 +73,48 @@ async function seedOverlayChart(): Promise<void> {
   await writeFile(join(charts, SLUG, 'chart.json'), JSON.stringify(document, null, 2));
 }
 
+/** 叠加与主图使用同一批交易日，不依赖交易所目录建索引或当日配额。 */
+async function overlayInputs(page: import('@playwright/test').Page) {
+  const funds = [
+    { venue: 'sse', ticker: '510300', market: 'etf', name: '300ETF' },
+    { venue: 'sse', ticker: '510500', market: 'etf', name: '500ETF' },
+  ];
+  await page.route('**/dsh-invest/catalog/symbol?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const fund = funds.find(row => row.venue === params.get('venue') && row.ticker === params.get('ticker'));
+    return fund ? route.fulfill({ json: fund }) : route.fallback();
+  });
+  await page.route('**/dsh-invest/catalog/search?*', route => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    if (q !== '510500') return route.fallback();
+    return route.fulfill({ json: { ok: true, q, limit: 500, total: 1, rows: [funds[1]] } });
+  });
+  const day = 86_400_000;
+  const end = Math.floor(Date.now() / day) * day;
+  const prices: Record<string, number> = { 'tencent:600519': 1500, 'sse:510300': 4, 'sse:510500': 6 };
+  let limited = false;
+  await page.route('**/dsh-invest/router/history?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const venue = params.get('venue');
+    const symbol = `${venue}:${params.get('ticker')}`;
+    const base = prices[symbol];
+    if (base === undefined || params.get('timeframe') !== '1d') return route.fallback();
+    if (symbol === SEEDED_OVERLAY && !limited) {
+      limited = true;
+      return route.fulfill({ status: 429, json: { ok: false, code: 'rate-limited', message: 'HTTP 429' } });
+    }
+    const from = Number(params.get('from') ?? 0);
+    const to = Number(params.get('to') ?? end);
+    const bars = Array.from({ length: 600 }, (_, i) => {
+      const time = end - (600 - i) * day;
+      const open = base * (1 + i / 5000 + Math.sin(i / base) * 0.01);
+      return { time, open, high: open * 1.01, low: open * 0.99, close: open * 1.005, volume: 10000 };
+    }).filter(({ time }) => time >= from && time <= to && ![0, 6].includes(new Date(time).getUTCDay()))
+      .slice(-Number(params.get('limit') ?? 300));
+    return route.fulfill({ json: { ok: true, asOf: Date.now(), data: { venue, bars } } });
+  });
+}
+
 /** 面板里的一行。 */
 function overlayRows(page: import('@playwright/test').Page) {
   return page.locator('[data-testid="candle-overlay-row"]');
@@ -82,6 +124,7 @@ test.describe('US-15 叠加 K 线', () => {
   test('面板列出现有叠加、添加/移除，并在刷新后恢复', async ({ page }, testInfo) => {
     test.setTimeout(600_000);
     await seedOverlayChart();
+    await overlayInputs(page);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(String(error)));
 
@@ -115,16 +158,9 @@ test.describe('US-15 叠加 K 线', () => {
     await panel.getByTestId('candle-overlay-add').click();
     const dialog = page.getByTestId('batch-dialog');
     await expect(dialog).toBeVisible({ timeout: 15_000 });
-    /*
-     * 首次运行要等宿主把目录索引建完；索引还在建时搜不到远端的 ETF。
-     * 重填查询会重发一次搜索，所以这里轮询「再搜一次」，而不是死等某一次请求。
-     */
     const inputBox = dialog.getByTestId('batch-input');
     const symbolRow = dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: '510500' }).first();
-    await expect.poll(async () => {
-      await inputBox.fill('510500');
-      return symbolRow.count();
-    }, { timeout: 300_000, intervals: [2_000, 5_000] }).toBeGreaterThan(0);
+    await inputBox.fill('510500');
     await expect(symbolRow).toBeVisible({ timeout: 30_000 });
     await symbolRow.click();
     const venueRow = dialog.locator('.dsh-invest-watchlist-add-venue[data-instrument-id]').first();
