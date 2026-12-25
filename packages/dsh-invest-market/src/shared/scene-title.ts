@@ -20,6 +20,7 @@ export type SceneCategoryId =
   | 'hk'
   | 'us'
   | 'crypto'
+  | 'prediction'
   | 'etf'
   | 'futures'
   | 'gold'
@@ -33,6 +34,7 @@ export const SCENE_CATEGORY_LABELS: Record<SceneCategoryId, LocalizedText> = {
   hk: { zh: '港股', en: 'Hong Kong' },
   us: { zh: '美股', en: 'US' },
   crypto: { zh: '加密货币', en: 'Crypto' },
+  prediction: { zh: '预测', en: 'Predictions' },
   etf: { zh: 'ETF', en: 'ETF' },
   futures: { zh: '期货', en: 'Futures' },
   gold: { zh: '黄金', en: 'Gold' },

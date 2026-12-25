@@ -1,0 +1,86 @@
+import { createElement } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { PredictionTab } from '../../../src/client/tabs/prediction-tab.tsx';
+import { createLocaleSource } from '../../../src/client/i18n.ts';
+import { MODULE_PREFS_KEY, syncFromStorage } from '../../../src/client/module-prefs.ts';
+import { framesData } from '../helpers/data.ts';
+import { flush, mount, settle, type Mounted } from '../helpers/kit.ts';
+
+let view: Mounted;
+afterEach(() => {
+  view.unmount();
+  vi.unstubAllGlobals();
+  syncFromStorage();
+});
+
+const poly = 'market:prediction-polymarket';
+const kalshi = 'market:prediction-kalshi';
+const tokens = 'market:prediction-fortytwo';
+const outcome = { ticker: '42', label: 'Yes', price: 0.25 };
+const market = { id: '42', question: 'First?', volume: 1500, outcomes: [
+  { ...outcome, delta: -0.025 }, { ticker: '42.1', label: 'No', price: 0.75 },
+] };
+
+async function render(fake: ReturnType<typeof framesData>) {
+  const open = vi.fn();
+  view = mount(createElement(PredictionTab, {
+    data: fake.api, localeSource: createLocaleSource(), activeId: 'prediction',
+    active: true, nonce: 0, categories: [], selectTab: vi.fn(), onOpenInstrument: open, now: () => 1000,
+  }));
+  await settle();
+  return open;
+}
+
+it('过滤过期市场，按成交、分歧和截止时间排序，切换不发请求', async () => {
+  const fake = framesData({ [poly]: { rows: [
+    { ...market, id: 'a', question: 'Expired?', endsAt: 999, volume: 9999 },
+    { ...market, id: 'b', question: 'Close?', endsAt: 2000, volume: 100 },
+    { ...market, id: 'c', question: 'Split?', volume: 1, outcomes: [{ ...outcome, price: 0.49 }] },
+    market,
+  ] } });
+  const open = await render(fake);
+  expect(view.text()).not.toContain('Expired?');
+  expect(view.query('h4')?.textContent).toBe('First?');
+  expect(view.text()).toContain('24h -2.50 pp');
+  expect(view.text()).toContain('24h vol. $1.50K');
+  await flush(() => (view.queryAll('.dsh-invest-market-outcome')[1] as HTMLElement).click());
+  expect(open).toHaveBeenCalledWith({
+    venue: 'polymarket', ticker: '42.1', price: 0.75, name: 'First? · No', assetClass: 'prediction', market: 'prediction',
+  });
+  const buttons = view.queryAll('.dsh-invest-market-segment') as HTMLElement[];
+  await flush(() => buttons[1]!.click());
+  expect(view.query('h4')?.textContent).toBe('Split?');
+  await flush(() => buttons[2]!.click());
+  expect(view.queryAll('h4').map((node) => node.textContent)).toEqual(['Close?']);
+  expect(fake.callsOf(poly)).toBe(1);
+});
+
+it('42.space 只显示代币价格，展开后可打开第四个结果。单源故障不影响其它区块', async () => {
+  const open = await render(framesData({
+    [tokens]: { rows: [{ ...market, outcomes: [1, 2, 3, 4].map((i) => ({
+      ticker: 'token.' + i, label: 'Candidate ' + i, price: i / 2,
+    })) }] },
+  }, { errors: { [poly]: { code: 'upstream-error' }, [kalshi]: { code: 'not-covered' } } }));
+  expect(view.query('[role="alert"]')).toBeTruthy();
+  expect(view.query('[data-section="prediction-kalshi"]')).toBeNull();
+  expect(view.text()).not.toContain('Candidate 4');
+  await flush(() => (view.query('[aria-expanded="false"]') as HTMLElement).click());
+  expect(view.text()).toContain('2 USDT');
+  expect(view.query('.dsh-invest-market-probability')).toBeNull();
+  await flush(() => (view.queryAll('.dsh-invest-market-outcome')[3] as HTMLElement).click());
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ ticker: 'token.4', venue: 'fortytwo', price: 2 }));
+});
+
+it('模块隐藏后不再订阅，剩余平台缺席时指明数据源', async () => {
+  const fake = framesData({}, { errors: { [poly]: { code: 'not-covered' }, [tokens]: { code: 'unconfigured' } } });
+  await render(fake);
+  expect(fake.liveOf(kalshi)).toBe(1);
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => key === MODULE_PREFS_KEY ? JSON.stringify({
+      version: 1, pages: { prediction: [{ id: 'prediction.kalshi', enabled: false }] },
+    }) : null,
+  });
+  await flush(() => syncFromStorage());
+  expect(fake.liveOf(kalshi)).toBe(0);
+  expect(view.text()).toContain('Enable Polymarket');
+});

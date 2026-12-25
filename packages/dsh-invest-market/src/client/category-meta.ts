@@ -1,8 +1,8 @@
 /**
- * 行情页十个分类的**纯数据**（不含 React 组件）。
+ * 行情页十一个分类的**纯数据**（不含 React 组件）。
  *
  * 与 `categories.tsx` 分开，是为了让「全部分类」页与单测能只读这份表，而不把
- * 十个页面组件（以及它们背后的 dataset 订阅）一起拖进来 —— 也避免
+ * 分类页面组件（以及它们背后的 dataset 订阅）一起拖进来 —— 也避免
  * 注册表 → 全部分类页 → 注册表 的循环 import。
  *
  * `coverage` 是**诚实**的一部分：它说明这个分类当前能画多少，不是「规划」。
@@ -11,15 +11,17 @@
  * @module dsh-invest-market/client/category-meta
  */
 
+import { PREDICTION_VENUES, predictionScene } from '../shared/prediction-scenes.ts';
 import type { CategoryMeta, MarketCategoryId } from './types.ts';
 
-/** 十个分类的 id，顺序就是 tablist 与全部分类页的顺序。 */
+/** 十一个分类的 id，顺序就是 tablist 与全部分类页的顺序。 */
 export const MARKET_CATEGORY_IDS: readonly MarketCategoryId[] = [
   'global',
   'a-share',
   'hk',
   'us',
   'crypto',
+  'prediction',
   'etf',
   'futures',
   'gold',
@@ -96,6 +98,13 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
       'market:crypto-exchange-balance',
       'market:crypto-basis',
     ],
+  },
+  {
+    id: 'prediction',
+    titleKey: 'category.prediction',
+    summaryKey: 'category.prediction.summary',
+    coverage: 'partial',
+    datasets: PREDICTION_VENUES.map(predictionScene),
   },
   {
     id: 'etf',

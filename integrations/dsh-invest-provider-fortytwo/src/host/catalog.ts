@@ -44,6 +44,18 @@ export function symbolRowsOfMarket(market: MarketRecord): SymbolRow[] {
   return rows;
 }
 
+export async function readLivePage(port: EgressPort, offset: number, base = BASE) {
+  const response = await port.fetchJson(marketsUrl(offset, base), { headers: HEADERS });
+  if (response.status !== 200) {
+    throw errorOfResponse(response.status, '42 /api/v1/markets', response.body);
+  }
+  const parsed = parseMarketPage(response.body);
+  if (parsed === undefined) {
+    throw new FortyTwoError('upstream-error', '42 /api/v1/markets 的形状不认识（缺 data 数组）');
+  }
+  return parsed;
+}
+
 /** 读目录（活跃市场、按成交量倒序）。 */
 export async function fetchCatalogRows(
   port: EgressPort,
@@ -55,14 +67,7 @@ export async function fetchCatalogRows(
   const seen = new Set<string>();
   let read = 0;
   for (let page = 0; page < pages; page += 1) {
-    const response = await port.fetchJson(marketsUrl(page * CATALOG_PAGE_SIZE, base), { headers: HEADERS });
-    if (response.status !== 200) {
-      throw errorOfResponse(response.status, '42 /api/v1/markets', response.body);
-    }
-    const parsed = parseMarketPage(response.body);
-    if (parsed === undefined) {
-      throw new FortyTwoError('upstream-error', '42 /api/v1/markets 的形状不认识（缺 data 数组）');
-    }
+    const parsed = await readLivePage(port, page * CATALOG_PAGE_SIZE, base);
     read += 1;
     for (const market of parsed.markets) {
       for (const row of symbolRowsOfMarket(market)) {

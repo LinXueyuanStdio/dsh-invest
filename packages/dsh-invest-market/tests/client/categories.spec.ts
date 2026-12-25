@@ -1,5 +1,5 @@
 /**
- * 分类注册表的纯数据：十项、顺序、文案 key 与覆盖度。
+ * 分类注册表的纯数据：十一项、顺序、文案 key 与覆盖度。
  *
  * @module dsh-invest-market/tests/client/categories
  */
@@ -20,9 +20,9 @@ const DICTS: ReadonlyArray<readonly [string, Record<string, string>]> = [
 ];
 
 describe('分类注册表', () => {
-  it('十项、顺序固定：全球/A 股/港股/美股/加密货币/ETF/期货/黄金/可转债/全部分类', () => {
+  it('十一项、顺序固定：全球/A 股/港股/美股/加密货币/预测/ETF/期货/黄金/可转债/全部分类', () => {
     const expected = [
-      'global', 'a-share', 'hk', 'us', 'crypto',
+      'global', 'a-share', 'hk', 'us', 'crypto', 'prediction',
       'etf', 'futures', 'gold', 'convertible', 'all',
     ];
     expect(CATEGORY_META.map((one) => one.id)).toEqual(expected);
@@ -59,10 +59,10 @@ describe('分类注册表', () => {
     for (const id of ['global', 'a-share', 'crypto', 'gold'] as const) {
       expect(byId.get(id)?.coverage, id).toBe('full');
     }
-    for (const id of ['hk', 'us', 'etf', 'futures', 'convertible'] as const) {
+    for (const id of ['hk', 'us', 'prediction', 'etf', 'futures', 'convertible'] as const) {
       expect(byId.get(id)?.coverage, id).toBe('partial');
     }
-    // 十个分类都有界面与数据源：不再有缺口页。
+    // 十一个分类都有界面与数据源：不再有缺口页。
     expect(CATEGORY_META.filter((one) => one.coverage === 'none')).toEqual([]);
   });
 

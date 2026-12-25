@@ -47,7 +47,7 @@ function strip(activeId: MarketCategoryId, onSelect: (id: MarketCategoryId) => v
 }
 
 describe('MarketTabStrip', () => {
-  it('role=tablist，十项按注册顺序，只有当前项 aria-selected', () => {
+  it('role=tablist，按注册顺序排列，只有当前项 aria-selected', () => {
     mounted = mount(strip('a-share', vi.fn()));
     const list = mounted.query('[role="tablist"]');
     expect(list?.getAttribute('aria-label')).toBe('行情分类');

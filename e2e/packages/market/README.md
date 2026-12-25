@@ -2,7 +2,7 @@
 
 | 故事 | 用户轨迹 | 关键断言 | 截图 |
 |---|---|---|---|
-| US-17 | 打开投资 tab → 点导航「行情」 | 十个分类 tab、默认「全球」；跨资产条六格 + 九格指数（三区域）+ 八格股指期货，至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png`、`market-news.png` |
+| US-17 | 打开投资 tab → 点导航「行情」 | 十一个分类 tab、默认「全球」；跨资产条六格 + 九格指数（三区域）+ 八格股指期货，至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png`、`market-news.png` |
 | US-17（页头） | 看行情页页头，点搜索按钮；滚到全球页底部点「自定义布局」 | 搜索按钮在页头正中（≤8px），右侧没有更新时间/刷新/设置图标；点开核心 symbol search 弹窗；每个有模块的分类页底部只有一个「自定义布局」，打开本页设置 | `market-hero-search.png`、`market-search-dialog.png`、`market-layout-footer.png`、`market-layout-dialog.png` |
 | US-17（A 股） | 点「A 股」→ 依次点「大盘/板块/个股」 | 三段各有自己的分区：大盘（指数/脉搏/涨跌分布 13 档/大小盘四格/涨跌停/昨日涨停/资金）、板块（板块热力/热点/热门板块）、个股（涨停池/排行）；指数价有数字；三段各截一张 | `market-a-share.png`、`market-limit-review.png`、`market-capital.png`、`market-sectors.png`、`market-limit-up.png`、`market-movers.png` |
 | US-17（手势） | 在翻页区拖拽 / 触控板横滑 / 键盘 Home | 三种手势都能切 tab；触控板一次手势只翻一页 | — |
@@ -15,7 +15,8 @@
 | US-17b | 点全球指数的恒生 / 日经 | 恒生有 K 线 + 报价 tab（新浪快照、腾讯 K 线）；日经 quote-only、明确写没有可用 K 线 | `market-global-index-detail.png`、`market-global-index-quote-only.png` |
 | US-17b | 点 A 股指数卡 | 详情页 K 线 ready、facts 行（今开/最高/最低/昨收/成交额）可见 | `market-index-detail.png` |
 | US-17b | 在分类页底部点「自定义布局」，关掉「全球指数」 | 分区消失；刷新后仍生效；恢复默认后回来 | `market-settings.png` |
-| US-17b | 点「全部分类」 | 九行索引、完整 / 部分两档覆盖度徽标；点一行切过去 | `market-all.png` |
+| 预测 | 行情 → 预测 → 势均力敌 → 点击结果 | 平台独立展示，切换后可以打开标的详情，窄屏不溢出 | `wide.png`、`prediction-390.png` |
+| US-17b | 点「全部分类」 | 十行索引、完整 / 部分两档覆盖度徽标；点一行切过去 | `market-all.png` |
 | US-17c | A 股点指数卡 → 详情 → 返回 | 详情是面板内整页（无窗口级 overlay）；返回仍停在 A 股 | `market-index-detail.png` |
 | US-17c | 整页刷新后再开 A 股 | 第一帧先画缓存（无骨架），指数价立刻有数字 | `market-reload.png` |
 | US-17c | 相关 ETF（需要 `LIXINGER_TOKEN`） | 真实 Lixinger 返回 ETF 列表；无 token 跳过 | `market-related-etfs.png` |

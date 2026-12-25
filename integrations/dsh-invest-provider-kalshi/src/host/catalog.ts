@@ -92,13 +92,13 @@ export function symbolRowOf(market: MarketRecord): SymbolRow {
  * @param options - origin 与页数。
  * @returns 目录行（上游顺序，ticker 去重）。
  */
-export async function fetchCatalogRows(
+export async function fetchActiveMarkets(
   port: EgressPort,
   options: CatalogOptions = {},
-): Promise<SymbolRow[]> {
+): Promise<MarketRecord[]> {
   const base = options.base ?? BASE;
   const pages = Math.max(1, Math.floor(options.pages ?? CATALOG_PAGES));
-  const rows: SymbolRow[] = [];
+  const rows: MarketRecord[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
   let read = 0;
@@ -111,7 +111,7 @@ export async function fetchCatalogRows(
       if (market.status !== undefined && market.status !== 'active') continue;
       if (seen.has(market.ticker)) continue;
       seen.add(market.ticker);
-      rows.push(symbolRowOf(market));
+      rows.push(market);
     }
     // 短页 = 已到底；继续请求只会拿到空数组（空页是合法停止条件，不是错误）。
     if (parsed.rawCount < CATALOG_PAGE_SIZE) break;
@@ -124,6 +124,10 @@ export async function fetchCatalogRows(
     options.warn?.(`kalshi /markets 读了 ${String(read)} 页，没有任何非组合的活跃市场（上游可能忽略了 mve_filter）`);
   }
   return rows;
+}
+
+export async function fetchCatalogRows(port: EgressPort, options: CatalogOptions = {}): Promise<SymbolRow[]> {
+  return (await fetchActiveMarkets(port, options)).map(symbolRowOf);
 }
 
 /**

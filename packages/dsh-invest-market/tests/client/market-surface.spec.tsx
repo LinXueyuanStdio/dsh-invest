@@ -1,5 +1,5 @@
 /**
- * 行情页的壳：十个分类 tab、懒挂载、手势、滚动复位与页头。
+ * 行情页的壳：十一个分类 tab、懒挂载、手势、滚动复位与页头。
  *
  * 分类页自己的内容与数据态在 `tests/client/tabs/*` 与 `tests/client/modules/*` 里
  * 钉住；这里只回答「壳有没有把页面、焦点、滚动与手势接对」。
@@ -107,11 +107,11 @@ function selected(view: Mounted): string | null {
 }
 
 describe('行情页的壳', () => {
-  it('十个分类 tab，默认落在全球，全球页内容可见', async () => {
+  it('十一个分类 tab，默认落在全球，全球页内容可见', async () => {
     mounted = mountSurface();
     await settle();
     const tabs = mounted.queryAll('[role="tab"]');
-    expect(tabs).toHaveLength(10);
+    expect(tabs).toHaveLength(11);
     expect(selected(mounted)).toBe('global');
     // 当前面板不是 aria-hidden，且能看到全球指数。
     const panel = mounted.query('[role="tabpanel"][data-category="global"]');

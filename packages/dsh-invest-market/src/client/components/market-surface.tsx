@@ -158,6 +158,22 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
     setVisited((previous) => (previous.has(activeId) ? previous : new Set(previous).add(activeId)));
   }, [activeId]);
 
+  // 从全屏收回侧栏时选中项没有变化，TabList 的切换回调不会再次把它滚进视野。
+  useLayoutEffect(() => {
+    const strip = rootRef.current?.querySelector<HTMLElement>('.dsh-invest-market-stick');
+    if (!strip || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!tab || !strip.clientWidth) return;
+      const left = tab.offsetLeft;
+      const right = left + tab.offsetWidth;
+      if (left < strip.scrollLeft) strip.scrollLeft = left;
+      else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth;
+    });
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, []);
+
   const isMounted = (index: number, id: MarketCategoryId): boolean =>
     Math.abs(index - activeIndex) <= 1 || visited.has(id);
 
@@ -207,10 +223,12 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
         <div className="dsh-invest-market-hero-inner">
           <div className="dsh-invest-market-heading">
             <h2 className="dsh-invest-market-title">{t('page.title')}</h2>
-            <span className={`dsh-invest-market-status is-${phase}`}>
-              <span className="dsh-invest-market-status-dot" aria-hidden="true" />
-              {t(`status.${phase}`)}
-            </span>
+            {activeId !== 'prediction' && (
+              <span className={`dsh-invest-market-status is-${phase}`}>
+                <span className="dsh-invest-market-status-dot" aria-hidden="true" />
+                {t(`status.${phase}`)}
+              </span>
+            )}
           </div>
           <MarketSearchButton
             t={t}

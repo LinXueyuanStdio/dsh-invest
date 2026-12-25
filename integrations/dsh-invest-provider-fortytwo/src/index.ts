@@ -12,6 +12,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { predictions } from './host/predictions.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { fortytwoManifests } from './shared/manifest.ts';
 
@@ -53,5 +54,11 @@ export function apply(ctx: InvestHostCtx): void {
     ),
     'fortytwo:venues',
   );
+  if (typeof ctx.invest.provideDatasets === 'function' && typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => ctx.invest.provideDatasets([predictions]), 'fortytwo:predictions');
+    ctx.effect(() => ctx.invest.provideSceneBinding({
+      scene: 'market:prediction-fortytwo', sceneVersion: 1, source: predictions.id, plugin: PLUGIN_NAME,
+    }), 'fortytwo:prediction-scene');
+  }
   log.info('数据源 fortytwo（42.space）已注册（事件结果代币：目录 / 价格 K 线 / 报价 / 简况 / 本地模拟盘）');
 }

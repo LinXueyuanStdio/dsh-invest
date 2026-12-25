@@ -1,5 +1,5 @@
 /**
- * 全部分类页：九类索引、覆盖度与切换。
+ * 全部分类页：十类索引、覆盖度与切换。
  *
  * @module dsh-invest-market/tests/client/tabs/all-categories-tab
  */
@@ -48,13 +48,13 @@ function mountAll(options: {
 }
 
 describe('AllCategoriesTab', () => {
-  it('九行、不含「全部分类」自己，顺序与注册表一致', async () => {
+  it('十行、不含「全部分类」自己，顺序与注册表一致', async () => {
     const { view } = mountAll();
     mounted = view;
     await flush();
     const rows = view.queryAll('.dsh-invest-market-category-row');
     expect(rows.map((one) => one.getAttribute('data-category'))).toEqual([
-      'global', 'a-share', 'hk', 'us', 'crypto', 'etf', 'futures', 'gold', 'convertible',
+      'global', 'a-share', 'hk', 'us', 'crypto', 'prediction', 'etf', 'futures', 'gold', 'convertible',
     ]);
     expect(view.text()).toContain('A-shares');
   });
@@ -72,9 +72,9 @@ describe('AllCategoriesTab', () => {
     expect(badge('crypto')).toBe('Full');
     expect(badge('hk')).toBe('Partial');
     expect(badge('etf')).toBe('Partial');
-    // 十个分类都有界面后不再有 none；每行都仍必须带一个徽标。
+    // 十一个分类都有界面后不再有 none；每行都仍必须带一个徽标。
     const badges = view.queryAll('.dsh-invest-market-category-badge');
-    expect(badges).toHaveLength(9);
+    expect(badges).toHaveLength(10);
     const row = view.queryAll('.dsh-invest-market-category-row')
       .find((one) => one.getAttribute('data-category') === 'futures');
     expect(row?.querySelector('.dsh-invest-market-category-badge')?.className).toContain('is-partial');
@@ -121,6 +121,6 @@ describe('AllCategoriesTab', () => {
     const { view } = mountAll();
     mounted = view;
     await flush();
-    expect(view.queryAll('.dsh-invest-market-category-icon [data-icon-size]')).toHaveLength(9);
+    expect(view.queryAll('.dsh-invest-market-category-icon [data-icon-size]')).toHaveLength(10);
   });
 });

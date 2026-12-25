@@ -29,10 +29,12 @@ import { MOVERS_SCENES } from './movers-scene.ts';
 import { LOCKUP_SCENES } from './lockup-scene.ts';
 import { SIZE_STYLE_SCENES } from './size-scene.ts';
 import { CRYPTO_DERIVATIVE_SCENES } from './crypto-derivative-scenes.ts';
+import { PREDICTION_SCENES } from './prediction-scenes.ts';
 import { scenePath } from './scene-title.ts';
 import { SURFACE_SCENES } from './surface-scenes.ts';
 import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
 
+export type { PredictionPayload, PredictionMarket, PredictionOutcome } from './prediction-scenes.ts';
 export type {
   DistributionBucket,
   DistributionBucketId,
@@ -253,5 +255,6 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...CROSS_ASSET_SCENES,
   ...LIVE_SCENES,
   ...SURFACE_SCENES,
+  ...PREDICTION_SCENES,
   ...CRYPTO_DERIVATIVE_SCENES,
 ];

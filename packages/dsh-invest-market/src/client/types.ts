@@ -77,13 +77,14 @@ export interface OpenInstrumentTarget {
   readonly changePct?: number;
 }
 
-/** 行情页的十个分类，顺序就是 tablist 的顺序。 */
+/** 行情页的十一个分类，顺序就是 tablist 的顺序。 */
 export type MarketCategoryId =
   | 'global'
   | 'a-share'
   | 'hk'
   | 'us'
   | 'crypto'
+  | 'prediction'
   | 'etf'
   | 'futures'
   | 'gold'

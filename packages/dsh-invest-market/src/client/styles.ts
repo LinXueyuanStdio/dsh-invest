@@ -16,6 +16,7 @@
  * @module dsh-invest-market/client/styles
  */
 
+import { PREDICTION_CSS } from './tabs/prediction-styles.ts';
 import { ETF_FLOW_CSS } from './etf/styles.ts';
 
 export const MARKET_CSS = `
@@ -262,11 +263,11 @@ ${ETF_FLOW_CSS}
   border-radius: 8px;
 }
 
-/* 宽面板才把十项均分：660px 时十个中文标签挤不下，宁可横滑。 */
+/* 宽面板尽量均分，长标签至少留出文字宽度。 */
 @container (min-width: 900px) {
   .dsh-invest-market-tab {
     flex: 1 1 0;
-    min-width: 0;
+    min-width: max-content;
     text-align: center;
   }
 }
@@ -4188,6 +4189,8 @@ ${ETF_FLOW_CSS}
   color: var(--market-warn);
   background: var(--market-warn-bg);
 }
+
+${PREDICTION_CSS}
 `;
 
 /** 样式元素 id（幂等注入的判据）。 */

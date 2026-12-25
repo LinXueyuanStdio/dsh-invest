@@ -16,19 +16,21 @@ import {
   PRICES_HISTORY_MAX_WINDOW_SECONDS,
 } from '../shared/descriptor.ts';
 
-/** 目录请求要的排序:24h 成交额从大到小。 */
-const ORDER = 'volumeNum';
-
 /**
  * 一页活跃市场。
  *
  * 过滤条件(`active` / `closed=false` / `enableOrderBook`)是目录的语义,不是优化:
  * 没有订单簿的市场画不出图,已关闭的市场不该出现在「可交易」的列表里。
  * @param page - 页码(0 起)。
+ * @param order - 默认按累计成交额，行情页按最近 24 小时成交额。
  * @param base - Gamma origin(测试/镜像可换)。
  * @returns 请求 URL。
  */
-export function marketListUrl(page: number, base: string = GAMMA_BASE): string {
+export function marketListUrl(
+  page: number,
+  base: string = GAMMA_BASE,
+  order: 'volumeNum' | 'volume24hr' = 'volumeNum',
+): string {
   const offset = Math.max(0, Math.floor(page)) * CATALOG_PAGE_SIZE;
   const params = new URLSearchParams({
     limit: String(CATALOG_PAGE_SIZE),
@@ -36,7 +38,7 @@ export function marketListUrl(page: number, base: string = GAMMA_BASE): string {
     active: 'true',
     closed: 'false',
     enableOrderBook: 'true',
-    order: ORDER,
+    order,
     ascending: 'false',
   });
   return `${base}/markets?${params.toString()}`;

@@ -174,6 +174,16 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
       ],
     }],
   },
+  prediction: {
+    titleKey: 'category.prediction',
+    groups: [{
+      modules: [
+        { id: 'prediction.polymarket', titleKey: 'prediction.polymarket' },
+        { id: 'prediction.kalshi', titleKey: 'prediction.kalshi' },
+        { id: 'prediction.fortytwo', titleKey: 'prediction.fortytwo' },
+      ],
+    }],
+  },
   crypto: {
     titleKey: 'category.crypto',
     groups: [{

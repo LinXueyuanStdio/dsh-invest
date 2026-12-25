@@ -15,6 +15,7 @@
  */
 
 import type { CredentialStoreFactory, InvestHostCtx } from 'dsh-invest';
+import { predictions } from './host/predictions.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { kalshiManifests } from './shared/manifest.ts';
 import { kalshiExecutionFacet } from './host/execution.ts';
@@ -68,5 +69,11 @@ export function apply(ctx: InvestHostCtx): void {
     ),
     'kalshi:venues',
   );
+  if (typeof ctx.invest.provideDatasets === 'function' && typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => ctx.invest.provideDatasets([predictions]), 'kalshi:predictions');
+    ctx.effect(() => ctx.invest.provideSceneBinding({
+      scene: 'market:prediction-kalshi', sceneVersion: 1, source: predictions.id, plugin: PLUGIN_NAME,
+    }), 'kalshi:prediction-scene');
+  }
   log.info('数据源 kalshi 已注册（预测市场：目录 / 概率 K 线 / 批量报价 / 简况 / 盘口和逐笔 / paper · testnet · live 执行器）');
 }

@@ -1,5 +1,5 @@
 /**
- * 用户故事：行情页的十个分类 tab、全球/A 股两页、手势、粘滞视差、分类索引、
+ * 用户故事：行情页的十一个分类 tab、全球/A 股两页、手势、粘滞视差、分类索引、
  * 详情页与窄栏/深色主题。
  *
  * 真实 DSH 页面 + 真实公开行情：断言只看「出现/消失/顺序/几何」，不绑具体数字。
@@ -10,12 +10,12 @@ import { selectAcross, touchDrag } from '../../support/touch.ts';
 import { marketPanel, marketTab, openMarket, openMarketTab, waitForRows } from '../../support/market.ts';
 
 test.describe('US-17 行情页的分类版式', () => {
-  test('十个分类 tab，默认落在全球，三区域指数有真实报价', async ({ page }, testInfo) => {
+  test('十一个分类 tab，默认落在全球，三区域指数有真实报价', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     const panel = await openMarket(page);
 
     const tabs = panel.getByRole('tab');
-    await expect(tabs).toHaveCount(10, { timeout: 20_000 });
+    await expect(tabs).toHaveCount(11, { timeout: 20_000 });
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
     // 默认是「全球」页：九格指数（三个区域）+ 八格股指期货 + 资讯。
     const indices = panel.locator('section[data-section="global-indices"]');
@@ -370,12 +370,12 @@ test.describe('US-17b 其余分类与缺口', () => {
     await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 20_000 });
   });
 
-  test('全部分类：九行索引、覆盖度徽标，点一行切过去', async ({ page }, testInfo) => {
+  test('全部分类：十行索引、覆盖度徽标，点一行切过去', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openMarket(page);
     const all = await openMarketTab(page, 'all');
 
-    await expect(all.locator('.dsh-invest-market-category-row')).toHaveCount(9, { timeout: 20_000 });
+    await expect(all.locator('.dsh-invest-market-category-row')).toHaveCount(10, { timeout: 20_000 });
     await expect(all.locator('.dsh-invest-market-category-badge.is-full').first()).toBeVisible();
     await expect(all.locator('.dsh-invest-market-category-badge.is-partial').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('market-all.png'), fullPage: true });
@@ -538,8 +538,8 @@ test.describe('US-17d 深色与窄栏', () => {
       await page.setViewportSize({ width, height: 900 });
       const panel = await openMarket(page);
       const tabs = panel.getByRole('tab');
-      await expect(tabs).toHaveCount(10, { timeout: 20_000 });
-      // 分类条自己横向滚动，而不是把页面撑宽（720px 时十项刚好放得下）。
+      await expect(tabs).toHaveCount(11, { timeout: 20_000 });
+      // 分类条自己横向滚动，而不是把页面撑宽。
       const strip = panel.locator('.dsh-invest-market-stick');
       const overflow = await strip.evaluate((element) => element.scrollWidth > element.clientWidth);
       if (width <= 390) expect(overflow).toBe(true);
