@@ -438,8 +438,8 @@ export async function openSettings(page: Page): Promise<void> {
   await page.getByRole('dialog').first().waitFor({ state: 'visible', timeout: 10_000 });
 }
 
-/** 把界面恢复成干净 profile 的默认：英文 + 浅色（失败时也尽量恢复）。 */
-export async function restorePreferences(page: Page): Promise<void> {
+/** 只恢复用例修改过的偏好。仅切语言时不得覆盖宿主的跟随系统主题。 */
+export async function restorePreferences(page: Page, options: { languageOnly?: boolean } = {}): Promise<void> {
   try {
     if (!await page.getByRole('dialog').first().isVisible()) await openSettings(page);
     const dialog = page.getByRole('dialog');
@@ -453,7 +453,7 @@ export async function restorePreferences(page: Page): Promise<void> {
       }
     }
     const light = dialog.getByRole('button', { name: /浅色|Light/ }).first();
-    if (await light.count()) await light.click();
+    if (!options.languageOnly && await light.count()) await light.click();
     await page.keyboard.press('Escape');
   } catch {
     // 恢复失败不应盖住断言错误本身。

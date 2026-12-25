@@ -38,7 +38,7 @@ test.describe('US-6 Vela 图表跟随宿主语言', () => {
       await expect(chart.getByRole('button', { name: '指标' }).filter({ visible: true }).first()).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath('charts-language-zh.png'), fullPage: true });
     } finally {
-      await restorePreferences(page);
+      await restorePreferences(page, { languageOnly: true });
     }
   });
 });

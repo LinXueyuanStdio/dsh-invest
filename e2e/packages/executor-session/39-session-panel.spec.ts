@@ -56,6 +56,8 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     await expect.poll(() => homeLoads, { timeout: 20_000 }).toBeGreaterThanOrEqual(2).catch(() => undefined);
     await dismissStartupGates(page);
 
+    // 首开投资页可能导航到宿主根地址，在建立聊天上下文之前完成。
+    await openTrading(page);
     await newChat(page);
 
     const btcHistoryLimits: number[] = [];
@@ -122,8 +124,6 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     await sendMessage(page, 'e2e-pine 会话面板');
     await expect(page.locator('body')).toContainText(/收到 Pine 信号/, { timeout: 60_000 });
 
-    // 打开投资 tab 让 seed 拿到当前 agent session 的工作区，再建一条绑定到它的执行会话。
-    await openTrading(page);
     await collapseRightSidebar(page);
     await openSessionPanel(page);
 

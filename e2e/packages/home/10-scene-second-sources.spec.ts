@@ -227,9 +227,19 @@ async function pinnedUpstreamFailure(
   headers: Record<string, string>,
   sampleAt: number,
 ): Promise<string | undefined> {
-  const report = await sceneOf(page.request, one.scene, headers);
+  // 刚切换涨跌榜时可能仍显示上一张榜的错误，等目标榜本轮采样后再核对。
+  const sample = async () => (await sceneOf(page.request, one.scene, headers))
+    ?.candidates.find((item) => item.source === one.source);
+  let candidate = await sample();
+  if ((candidate?.lastSampleAt ?? 0) <= sampleAt) {
+    const retry = panel.getByRole('alert').getByRole('button', { name: /重试|Retry/i });
+    if (await retry.isVisible()) await retry.click();
+    await expect.poll(async () => {
+      candidate = await sample();
+      return candidate?.lastSampleAt ?? 0;
+    }, { timeout: 60_000 }).toBeGreaterThan(sampleAt);
+  }
   const alert = await panel.locator('[role="alert"]').allTextContents();
-  const candidate = report?.candidates.find((item) => item.source === one.source);
   const usedPinned = (candidate?.lastSampleAt ?? 0) > sampleAt;
   const failedPinned = candidate?.lastError !== null
     && candidate?.lastError !== undefined

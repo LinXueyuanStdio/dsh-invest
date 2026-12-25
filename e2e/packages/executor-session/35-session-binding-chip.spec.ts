@@ -13,6 +13,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { appUrl } from '../../support/env.ts';
 import { dismissStartupGates, passModalGates } from '../../support/gates.ts';
+import { seedOnboardingDismissed } from '../../support/onboarding.ts';
 import { shot } from '../../support/shot.ts';
 
 /** 在会话输入框里发一句话（Lexical contenteditable，`fill` 不进编辑器状态）。 */
@@ -30,6 +31,7 @@ test.describe('US-43 聊天页 header 的执行会话入口', () => {
 
   test('绑定时出现，点击打开右侧栏里那条执行会话', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    await seedOnboardingDismissed();
     await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
     await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });
     await dismissStartupGates(page);
@@ -94,8 +96,12 @@ test.describe('US-43 聊天页 header 的执行会话入口', () => {
     await page.mouse.move(700, 420);
     await shot(page, testInfo, 'us43-chip-collapsed');
 
+    // 折叠期间绑定可能已更新，打开的是点击时入口所标示的会话。
+    const targetId = await chip.getAttribute('data-executor-session-id');
+    expect(targetId).toBeTruthy();
     await chip.click();
-    await expect(surface).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(`[data-executor-session-page][data-executor-session-id="${targetId}"]`))
+      .toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-executor-session-page]')).toHaveCount(1);
     await expect(page.getByRole('button', { name: /收起右侧边栏|Collapse right sidebar/i }).first())
       .toBeVisible({ timeout: 10_000 });

@@ -153,7 +153,10 @@ export function fitColumnsToWidth(
   availableWidth: number,
 ): readonly ResolvedColumn[] {
   if (availableWidth <= 0 || columns.length === 0 || availableWidth >= 560) return columns;
-  const originalTotal = columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
+  // 和实际绘制宽度一致。仅按最小宽度计算会把 152px 的名称列当成 80px。
+  const widthOf = (column: ResolvedColumn): number =>
+    Math.max(columnMinWidth(column.contribution.id), column.width ?? 0);
+  const originalTotal = columns.reduce((sum, column) => sum + widthOf(column), 0);
   if (originalTotal <= availableWidth) return columns;
   const byKind = new Map<string, ResolvedColumn>();
   for (const column of columns) {
@@ -163,7 +166,7 @@ export function fitColumnsToWidth(
   const keep = new Set<string>();
   let used = 0;
   const add = (column: ResolvedColumn): void => {
-    const width = columnMinWidth(column.contribution.id) || (column.width ?? 0);
+    const width = widthOf(column);
     keep.add(column.contribution.id);
     used += width;
   };
@@ -172,14 +175,14 @@ export function fitColumnsToWidth(
     const column = byKind.get(kind);
     if (column === undefined) continue;
     if (keep.size === 0) { add(column); continue; }
-    const width = columnMinWidth(column.contribution.id) || (column.width ?? 0);
+    const width = widthOf(column);
     if (used + width <= availableWidth) add(column);
   }
   // 时间序列/状态优先;成交额、涨跌额等在更宽时再出现。
   for (const kind of ['spark', 'status', 'amount', 'chg', 'turnover', 'vr', 'funding']) {
     const column = byKind.get(kind);
     if (column === undefined) continue;
-    const width = columnMinWidth(column.contribution.id) || (column.width ?? 0);
+    const width = widthOf(column);
     if (used + width <= availableWidth) add(column);
   }
   // 注入列没有优先级:放得下就保留,放不下不在窄面板硬塞。
@@ -305,10 +308,13 @@ export function GridTable(props: GridTableProps): ReactElement {
 
   const visible = useMemo(
     () => stretchColumnsToWidth(
-      fitColumnsToWidth(props.columns.filter((column) => column.visible), availableWidth),
+      fitColumnsToWidth(props.columns.filter((column) => column.visible).map((column) => {
+        const width = widths[column.contribution.id];
+        return width === undefined ? column : { ...column, width };
+      }), availableWidth),
       availableWidth,
     ),
-    [props.columns, availableWidth],
+    [props.columns, availableWidth, widths],
   );
 
   /*
@@ -638,6 +644,8 @@ export function GridTable(props: GridTableProps): ReactElement {
 
   if (props.rows.length === 0) {
     return createElement('div', {
+      // 空表先挂载时也要观察同一个容器，否则首次回填后不会收到宽度变化。
+      ref: containerRef,
       className: 'dsh-invest-watchlist-grid dsh-invest-watchlist-grid-empty',
       role: 'alert',
       'data-testid': 'watchlist-grid',

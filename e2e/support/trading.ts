@@ -682,7 +682,11 @@ export async function openStrategyList(page: Page): Promise<void> {
       await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8_000 }).catch(() => undefined);
     }
   }
-  await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
+  const list = page.locator('.dsh-invest-strategy-list');
+  const timeout = page.getByRole('alert').filter({ hasText: /signal timed out/i });
+  await expect(list.or(timeout).first()).toBeVisible({ timeout: 20_000 });
+  if (await timeout.isVisible()) await page.getByTestId('workspace-retry').click();
+  await expect(list).toBeVisible({ timeout: 20_000 });
 }
 
 /**
