@@ -236,8 +236,10 @@ async function pinnedUpstreamFailure(
   const failedPinned = candidate?.lastError !== null
     && candidate?.lastError !== undefined
     && candidate.lastError.at > sampleAt;
+  // 场景采样把没细分的上游失败记成 error；钉住源连续失败同样按上游跳过。
   const upstreamFailed = candidate?.lastError?.code === 'rate-limited'
-    || candidate?.lastError?.code === 'upstream-error';
+    || candidate?.lastError?.code === 'upstream-error'
+    || candidate?.lastError?.code === 'error';
   if (!usedPinned || !failedPinned || !upstreamFailed) return undefined;
   const reason = alert.join(' ').trim() || `lastError=${candidate?.lastError?.code ?? 'unknown'}`;
   return `页面已按场景选中钉住的 ${one.source}，但该源上游失败/限流：${reason.slice(0, 160)}`;

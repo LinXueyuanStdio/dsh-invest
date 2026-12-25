@@ -30,6 +30,17 @@ test.describe('provider / finnhub', () => {
       };
     });
 
+    const upstreamFailed = Object.entries(result).find(([, one]) => {
+      const message = String((one.body as { message?: unknown } | undefined)?.message ?? '');
+      return one.status === 403 || one.status === 429 || one.status === 451 || one.status === 502
+        || /HTTP (302|403|429|451)|rate.?limit|限流/i.test(message);
+    });
+    if (upstreamFailed !== undefined) {
+      const [name, one] = upstreamFailed;
+      const message = String((one.body as { message?: unknown } | undefined)?.message ?? '');
+      test.skip(true, `Finnhub 上游不可用（${name}: HTTP ${one.status}${message ? ` ${message.slice(0, 100)}` : ''}）`);
+    }
+
     expect(result.symbols.status).toBe(200);
     expect(Array.isArray(result.symbols.body.symbols) ? result.symbols.body.symbols.length : 0).toBeGreaterThan(0);
     expect(result.quote.status).toBe(200);
