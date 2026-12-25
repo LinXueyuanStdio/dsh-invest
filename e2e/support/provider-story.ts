@@ -119,7 +119,7 @@ async function waitForCatalogRow(
   ticker: string,
   query: string,
   timeoutMs: number,
-): Promise<void> {
+): Promise<boolean> {
   const venues = story.acceptBarsFrom === undefined ? [story.id] : [story.id, ...story.acceptBarsFrom];
   const deadline = Date.now() + timeoutMs;
   let refreshedAt = 0;
@@ -138,8 +138,8 @@ async function waitForCatalogRow(
         && typeof record.venue === 'string'
         && venues.includes(record.venue);
     });
-    if (hit) return;
-    if (Date.now() >= deadline) return;
+    if (hit) return true;
+    if (Date.now() >= deadline) return false;
     if (Date.now() - refreshedAt >= 5_000) {
       refreshedAt = Date.now();
       await page.evaluate(async (venue: string) => {
@@ -217,7 +217,10 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   }, story.id);
 
   if (story.catalogWaitMs !== undefined && story.catalogWaitMs > 0) {
-    await waitForCatalogRow(page, story, ticker, query, story.catalogWaitMs);
+    const indexed = await waitForCatalogRow(page, story, ticker, query, story.catalogWaitMs);
+    if (!indexed) {
+      test.skip(true, `${story.name} 的目录索引在 ${Math.round(story.catalogWaitMs / 1000)} 秒内没有 ${ticker}（刷新被上游退避/排队），跳过`);
+    }
   }
 
   /*
