@@ -81,7 +81,16 @@ function fakeHistory(now: number): { minute: FakeBar[]; fiveMinute: FakeBar[]; d
       quoteVolume: group.reduce((sum, bar) => sum + bar.quoteVolume, 0),
     });
   }
-  return { minute, fiveMinute, daily, span: { from: sessions[Math.max(0, sessions.length - 5)]!.start, to: sessions[sessions.length - 1]!.end } };
+  // 开市时段内当前场的 end 是 15:00（未来），图表请求的 to 只会到 now。
+  return {
+    minute,
+    fiveMinute,
+    daily,
+    span: {
+      from: sessions[Math.max(0, sessions.length - 5)]!.start,
+      to: Math.min(sessions[sessions.length - 1]!.end, now),
+    },
+  };
 }
 
 async function seed(mode: 'kline' | 'fiveDay' = 'kline'): Promise<void> {
