@@ -1,9 +1,12 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { DatasetReadContext, InvestReadsService } from 'dsh-invest';
+import { createInvestSchedule } from '../../../dsh-invest/src/host/schedule/service.ts';
 import { alignQuotes, calculate, plan, shift } from '../../src/host/etf-calculate.ts';
+import { disclosureAt, nextDisclosure } from '../../src/host/etf-schedule.ts';
+import { EtfHistory } from '../../src/host/etf-history.ts';
 import { flowDataset } from '../../src/host/etf-dataset.ts';
 import type { FlowPanel } from '../../src/shared/etf-flow.ts';
 import { ETF_SCENES } from '../../src/shared/etf-scenes.ts';
@@ -34,7 +37,9 @@ it('不把拆份、现金类或缺测计入趋势，缺失区间不跨越', () =
     ['511880', new Map(days.map((d) => [d, 100]))]]);
   const sheet = sh(days[3]!, 20000);
   sheet.rows.push({ name: '货币ETF', code: '511880', shares10k: 40000 });
-  const result = calculate(sheet, undefined, shares, nav, plan(days, sheet.date), false);
+  const result = calculate(sheet, undefined, shares, nav, plan(days, sheet.date), false, {
+    reports: new Map(), estimates: new Map(), indices: new Map(), splits: new Map([['510300', new Map([[days[1]!, 2]])]]),
+  });
   expect(result.daily.total).toEqual([0, null, 0]);
   expect(result.daily.coverage).toEqual([1, 0, 1]);
   expect(result.daily.cats.broad).toEqual(result.daily.total);
@@ -61,12 +66,16 @@ it('自动更新、沪深次日对齐、缓存恢复与工作区隔离', async (
     if (id === 'tencent:etf-shares') return { ok: true, data: { rows: tx(days[end]!, 10000, end * 10000) } };
     return { ok: true, data: sh(String(params?.date)) };
   });
-  const reads = { dataset, hasDataset: () => true } as unknown as InvestReadsService;
+  const reads = { dataset, hasDataset: () => true };
   let flow = flowDataset(reads, home);
   const read = (workspace = 'A') => flow.provider.read({
     workspace, signal: new AbortController().signal, params: {},
   } as DatasetReadContext) as Promise<FlowPanel>;
+  const scheduler = createInvestSchedule();
+  const start = () => flow.start(scheduler, () => ['A']);
   try {
+    start();
+    await scheduler.runNow('market:etf-flow');
     const first = await read();
     expect(first.szSource).toBe('tencent');
     expect(first.rows.at(-1)?.bases[0]).toBeNull();
@@ -75,17 +84,22 @@ it('自动更新、沪深次日对齐、缓存恢复与工作区隔离', async (
     expect(dataset).not.toHaveBeenCalled();
     end++;
     vi.setSystemTime(new Date('2026-12-25T00:00:00Z'));
+    await scheduler.runNow('market:etf-flow');
     const next = await read();
     expect(next.rows.at(-1)).toMatchObject({ shares: 3, nav: 2 });
     expect(next.rows.at(-1)?.bases[0]).toBe(2);
     expect(dataset.mock.calls.filter(([id]) => id === 'sse:etf-shares')).toHaveLength(1);
+    expect(dataset.mock.calls.some(([id, params]) => id === 'tencent:etf-history' && params?.symbol === 'sz159915')).toBe(false);
     flow.close();
     offline = true;
     flow = flowDataset(reads, home);
-    expect(await read()).toMatchObject({ stale: true, date: days[3], rows: next.rows });
+    start();
+    expect(await scheduler.runNow('market:etf-flow')).toMatchObject({ ok: false, code: 'incomplete' });
+    expect(await read()).toMatchObject({ updating: false, stale: true, date: days[3], rows: next.rows });
     await expect(read('B')).rejects.toThrow();
   } finally {
     flow.close();
+    await scheduler.dispose();
     vi.useRealTimers();
     rmSync(home, { recursive: true, force: true });
   }
@@ -130,27 +144,54 @@ it('季末休市回到最后一个交易日，深市实测、季报、推算依�
 
 it('未打开 ETF 页面也会回填、刷新和落盘，关闭后停止', async () => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date('2026-12-24T00:00:00Z'));
+  vi.setSystemTime(new Date('2026-12-25T00:00:00Z'));
   const home = mkdtempSync(join(tmpdir(), 'market-etf-job-'));
   let offline = false;
   const dataset = vi.fn<InvestReadsService['dataset']>(async (id, params) => {
     if (offline) return { ok: false, code: 'upstream-error', message: 'offline' };
-    if (id === 'eastmoney:fund-net-value') return { ok: true, data: { rows: days.map((date) => ({ date, netValue: 2 })) } };
+    if (id === 'eastmoney:fund-net-value') return { ok: true, data: { rows: [...days, '2026-12-25'].map((date) => ({ date, netValue: 2 })) } };
     if (id === 'tencent:etf-shares') return { ok: true, data: { rows: tx(days[3]!, 10000, 30000) } };
+    if (id === 'eastmoney:fund-units') return { ok: false, code: 'not-covered', message: '尚无季报' };
     if (id === 'tencent:etf-history') return { ok: true, data: { rows: [{ asOf: days[2], estimatedShares: 2 }] } };
     if (id === 'sse:etf-shares') return { ok: true, data: sh(String(params?.date)) };
     return { ok: true, data: {} };
   });
-  const reads = { dataset, hasDataset: () => true } as unknown as InvestReadsService;
+  const reads = { dataset, hasDataset: () => true };
   let flow = flowDataset(reads, home);
+  const scheduler = createInvestSchedule();
+  const id = 'market:etf-flow';
   try {
-    flow.start(() => ['A']);
-    await vi.advanceTimersByTimeAsync(3000);
+    flow.start(scheduler, () => ['A']);
+    await vi.advanceTimersByTimeAsync(10000);
     expect(dataset.mock.calls.some(([id, params, ctx]) =>
       id === 'tencent:etf-history' && params?.symbol === 'sz159915' && ctx?.workspace === 'A')).toBe(true);
-    await vi.advanceTimersByTimeAsync(16 * 60000);
+    expect(scheduler.view(id)).toMatchObject({
+      origin: 'plugin', owner: 'dsh-invest-market', canPause: true, canRunNow: true, lastRun: { ok: true },
+    });
+    expect(scheduler.detail(id)?.children[0]?.detail?.zh).toContain('净值 3 只');
+    expect(dataset.mock.calls.some(([id, params]) => id === 'sse:etf-shares' && params?.date === '2026-12-25')).toBe(false);
+    const calls = dataset.mock.calls.length;
+    const emit = vi.fn();
+    const subscription = flow.provider.subscribe!({
+      workspace: 'A', params: {}, signal: new AbortController().signal, minIntervalMs: 5000, port: {} as DatasetReadContext['port'],
+    }, emit);
+    expect(emit).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(90 * 60000);
+    expect(dataset).toHaveBeenCalledTimes(calls);
+    expect(emit).toHaveBeenCalledOnce();
+    await scheduler.pause(id);
+    expect(scheduler.view(id)?.status).toBe('paused');
+    await vi.advanceTimersByTimeAsync(60 * 60000);
+    expect(dataset.mock.calls.filter(([name]) => name === 'tencent:etf-shares')).toHaveLength(1);
+    await scheduler.resume(id);
+    await vi.advanceTimersByTimeAsync(2000);
     expect(dataset.mock.calls.filter(([id]) => id === 'tencent:etf-shares')).toHaveLength(2);
+    expect(emit.mock.calls.length).toBeGreaterThan(1);
+    subscription.stop();
+    expect(await scheduler.runNow(id)).toMatchObject({ ok: true });
+    expect(dataset.mock.calls.filter(([name]) => name === 'tencent:etf-shares')).toHaveLength(3);
     flow.close();
+    expect(scheduler.view(id)).toBeUndefined();
     dataset.mockClear();
     await vi.advanceTimersByTimeAsync(20 * 60000);
     expect(dataset).not.toHaveBeenCalled();
@@ -159,9 +200,87 @@ it('未打开 ETF 页面也会回填、刷新和落盘，关闭后停止', async
     const cached = await flow.provider.read({ workspace: 'A', signal: new AbortController().signal, params: {} } as DatasetReadContext) as FlowPanel;
     expect(cached.daily.sz.at(-1)).toBe(2);
     expect(cached.daily.estimatedCount.at(-1)).toBe(1);
+    flow.start(scheduler, () => ['A']);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(dataset).not.toHaveBeenCalled();
+    expect(scheduler.view(id)?.nextAt).toBe('2026-12-28T02:00:00.000Z');
   } finally {
     flow.close();
+    await scheduler.dispose();
     vi.useRealTimers();
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+it('披露窗口以北京时间为准，跳过周末与 provider 公布的休市日', () => {
+  const friday = Date.parse('2026-12-25T02:00:00Z');
+  const holidays = ['2026-12-28'];
+  const tuesday = Date.parse('2026-12-29T02:00:00Z');
+  expect(nextDisclosure(friday - 1, holidays)).toBe(friday);
+  expect(nextDisclosure(friday, holidays)).toBe(tuesday);
+  expect(disclosureAt(tuesday - 1, holidays)).toBe(friday);
+  expect(disclosureAt(tuesday, holidays)).toBe(tuesday);
+});
+
+it('折算周保留真实申赎，跨季复合多次拆分，规模相同的普通涨跌不消掉流量', () => {
+  const dates = ['2024-06-28', '2024-08-23', '2024-09-13', '2024-09-24', '2024-09-30'];
+  const end = dates.at(-1)!;
+  const shares = new Map(dates.map((d, i) => [d, new Map([
+    ['510300', [600, 1200, 1200, 630, 630][i]!], ['588000', i ? 50 : 100],
+  ])]));
+  const nav = new Map([['510300', new Map(dates.map((d, i) => [d, [3, 1.5, 1.5, 3.2, 3.2][i]!]))],
+    ['588000', new Map(dates.map((d, i) => [d, i ? 2 : 1]))]]);
+  const result = calculate(sh(end), undefined, shares, nav, plan(dates, end), false, {
+    reports: new Map(), estimates: new Map(), indices: new Map(),
+    splits: new Map([['510300', new Map([['2024-08-21', 2], ['2024-09-20', 0.5]])]]),
+  });
+  expect(result.daily.total).toEqual([0, 96, 0]);
+  expect(result.quarterly.total).toEqual([-4]);
+  expect(result.rows[0]?.bases[1]).toBe(600);
+});
+
+it('空注册表的首次启动按宿主工作区写入，之后从规范路径订阅复用同一份额', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'market-etf-headless-'));
+  vi.stubEnv('DSH_INVEST_WORKSPACE', home);
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-25T02:00:00Z'));
+  const dataset = vi.fn<InvestReadsService['dataset']>(async (id, params) => {
+    if (id === 'eastmoney:fund-net-value') return { ok: true, data: { rows: days.map((date) => ({ date, netValue: 2 })) } };
+    if (id === 'tencent:etf-shares') return { ok: true, data: { rows: tx(days[3]!, 10000, 30000) } };
+    return { ok: true, data: sh(String(params?.date)) };
+  });
+  const flow = flowDataset({ dataset, hasDataset: (id: string) =>
+    ['eastmoney:fund-net-value', 'tencent:etf-shares', 'sse:etf-shares'].includes(id),
+  }, home);
+  const scheduler = createInvestSchedule();
+  try {
+    flow.start(scheduler, () => []);
+    await vi.advanceTimersByTimeAsync(10000);
+    const workspace = realpathSync.native(home);
+    expect(dataset.mock.calls[0]?.[2]?.workspace).toBe(workspace);
+    dataset.mockClear();
+    const panel = await flow.provider.read({ workspace, signal: new AbortController().signal, params: {} } as DatasetReadContext);
+    expect(panel).toMatchObject({ date: days[3], szDate: days[3], stale: false });
+    expect(dataset).not.toHaveBeenCalled();
+  } finally {
+    flow.close();
+    await scheduler.dispose();
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+it('上午完成历史核对后，次日收到的前一日净值仍会检查折算', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-12-24T02:00:00Z'));
+    const history = new EtfHistory(undefined, 'A', vi.fn());
+    history.addNav('510310', [['2026-12-23', 1.6]], []);
+    vi.setSystemTime(new Date('2026-12-25T02:00:00Z'));
+    history.addQuotes('2026-12-24', [['510310', 3.2]]);
+    expect(history.needsSplits('510310')).toBe(true);
+    history.addNav('510310', [['2026-12-24', 3.2]], [['2026-12-24', 0.5]]);
+    expect(history.needsSplits('510310')).toBe(false);
+  } finally { vi.useRealTimers(); }
 });

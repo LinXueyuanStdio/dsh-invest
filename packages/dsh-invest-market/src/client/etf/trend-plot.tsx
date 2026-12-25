@@ -33,7 +33,7 @@ function layout(lines: Curve[]) {
 }
 
 export function TrendPlot({ lines, dates, coverage, focus, t, cumulative }: {
-  lines: Curve[]; dates: string[]; coverage: { sh: number; sz: number; est: number }[];
+  lines: Curve[]; dates: string[]; coverage: { sh: number; sz: number; eligible: number; est: number }[];
   focus: string; t: Translate; cumulative: boolean;
 }) {
   const [cursor, setCursor] = useState<{ date: string; near?: string; pinned?: boolean }>();
@@ -42,7 +42,8 @@ export function TrendPlot({ lines, dates, coverage, focus, t, cumulative }: {
   const last = dates.length - 1;
   const at = cursor ? dates.indexOf(cursor.date) : -1;
   const i = at < 0 ? last : at;
-  const selected = focus || hover || (at >= 0 && cursor?.near);
+  const highlighted = focus || hover || (at >= 0 && cursor?.near);
+  const selected = lines.some((line) => line.id === highlighted) ? highlighted : undefined;
   const current = lines.find((l) => l.id === selected) ?? lines[0]!;
   const x = 100 * i / last;
   const price = lines.some((l) => l.price);
@@ -64,11 +65,23 @@ export function TrendPlot({ lines, dates, coverage, focus, t, cumulative }: {
   };
   const sorted = lines.slice().sort((a, b) => Number(a.price) - Number(b.price)
     || (b.points[i] ?? -Infinity) - (a.points[i] ?? -Infinity));
-  const caption = dates[i] + ' · ' + current.label + ' ' + value(current);
+  const pinned = at >= 0 && cursor?.pinned;
+  const highlightedValue = current.points[i];
+  const tipRows = sorted.length <= 8 ? sorted : [
+    ...sorted.filter((line) => line.id === current.id),
+    ...sorted.filter((line) => line.id !== current.id && !line.price).slice(0, 5),
+    ...sorted.filter((line) => line.id !== current.id && line.price).slice(0, 2),
+  ];
+  const reading = (line: Curve) => <div key={line.id} data-highlight={selected === line.id} style={{ color: line.color }}>
+    <i data-dashed={line.price} />{line.label}<b>{value(line)}</b>
+  </div>;
+  const change = current.changes?.[i];
+  const caption = dates[i] + ' · ' + current.label + ' ' + value(current)
+    + (cumulative && change != null ? ' · ' + t('etf.flow.period') + ' ' + format(current, change) + ' ' + amount : '');
   return <>
     <div className="etf-tools etf-sub">
       <output style={{ color: current.color }}>{caption}</output>
-      <span>{t('etf.flow.breakdown', sample)}</span>
+      <span>{t('etf.flow.breakdown', { ...sample, pct: sample.eligible ? (100 * sample.sz / sample.eligible).toFixed(0) + '%' : '—' })}</span>
     </div>
     <div className="etf-chart" data-price={price}>
       <div className="etf-plot" style={{ height }} role="slider" tabIndex={0} aria-label={t('etf.flow.trend')}
@@ -82,15 +95,16 @@ export function TrendPlot({ lines, dates, coverage, focus, t, cumulative }: {
           e.stopPropagation();
           setCursor({ date: dates[Math.max(0, Math.min(last, next))]!, pinned: true });
         }}
-        onBlur={() => setCursor(undefined)}
+        onBlur={() => { if (!pinned) setCursor(undefined); }}
         onPointerDown={(e) => {
           e.stopPropagation();
           if (e.pointerType !== 'mouse') e.currentTarget.setPointerCapture(e.pointerId);
-          if (cursor?.pinned && e.pointerType === 'mouse') setCursor(undefined);
+          const box = e.currentTarget.getBoundingClientRect();
+          if (pinned && Math.abs(e.clientX - box.left - box.width * x / 100) < 5) setCursor(undefined);
           else inspect(e, true);
         }}
         onPointerMove={(e) => {
-          if (e.buttons || !cursor?.pinned) inspect(e, !!e.buttons);
+          if (e.buttons || !pinned) inspect(e, !!e.buttons);
         }}
         onPointerCancel={() => setCursor(undefined)}
         onPointerLeave={() => { if (!cursor?.pinned) setCursor(undefined); }}>
@@ -100,6 +114,9 @@ export function TrendPlot({ lines, dates, coverage, focus, t, cumulative }: {
         {price && right.ticks.map(({ top, label }) =>
           <span className="etf-scale" key={top} style={{ top: top + '%' }}>{label}</span>)}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {coverage.map(({ sz, sh }, j) => !sz && sh > 0
+            ? <rect key={j} x={100 * (j - 0.5) / last} y="0" width={100 / last} height="100" fill="currentColor" opacity=".08" />
+            : null)}
           <path stroke="var(--market-text-soft)" opacity=".5" d={'M0,' + left.y(0) + 'H100'} />
           {paths.map(({ line, d, area }) => <g key={line.id + cumulative} opacity={selected && selected !== line.id ? 0.17 : 1}>
             {area && <path d={area} fill={line.color} opacity=".055" />}
@@ -112,6 +129,8 @@ export function TrendPlot({ lines, dates, coverage, focus, t, cumulative }: {
           <i key={line.id + pos} style={{ color: line.color, left: pos + '%', top: top + '%' }} />))}
         {at >= 0 && <>
           <div className="etf-guide" style={{ left: x + '%' }} />
+          {selected && highlightedValue != null && <div className="etf-level"
+            style={{ top: y(current, highlightedValue) + '%', color: current.color }} />}
           {lines.map((line) => {
             const n = line.points[i];
             return n == null ? null : <i key={line.id} data-highlight={selected === line.id}
@@ -133,19 +152,25 @@ export function TrendPlot({ lines, dates, coverage, focus, t, cumulative }: {
           <button key={line.id} type="button" style={{ top, color: line.color, opacity: selected && selected !== line.id ? 0.45 : 1 }}
             onPointerEnter={() => setHover(line.id)} onPointerLeave={() => setHover('')}
             onFocus={() => setHover(line.id)} onBlur={() => setHover('')}
-            onClick={() => setCursor({ date: dates[last]!, near: line.id, pinned: true })}
+            onClick={() => setCursor({ date: dates[i]!, near: line.id, pinned: true })}
             onKeyDown={(event) => { if (event.key === 'Escape') setCursor(undefined); }}>
             <i data-dashed={line.price} />{line.label} {format(line, n, 1)}
           </button>
         ))}
       </div>
-      {at >= 0 && <div role="tooltip" className="etf-tip" data-side={x > 50 ? 'left' : 'right'}>
-        <b>{dates[i]} · {amount}{cursor?.pinned && ' · ' + t('etf.flow.pinned')}</b>
-        {sorted.map((line) => <div key={line.id} data-highlight={selected === line.id} style={{ color: line.color }}>
-          <i data-dashed={line.price} />{line.label}<b>{format(line, line.points[i])}</b>
-        </div>)}
+      {at >= 0 && !pinned && <div role="tooltip" className="etf-tip" data-side={x > 50 ? 'left' : 'right'}>
+        <b>{dates[i]}</b>
+        {tipRows.map(reading)}
+        {sorted.length > tipRows.length && <small>{t('etf.flow.pinAll', { n: sorted.length })}</small>}
       </div>}
     </div>
+    {pinned && <div className="etf-pinned">
+      <div className="etf-tools">
+        <strong>{dates[i]} · {t('etf.flow.pinned')}</strong>
+        <button type="button" onClick={() => setCursor(undefined)}>{t('etf.flow.unpin')}</button>
+      </div>
+      <div className="etf-values">{sorted.map(reading)}</div>
+    </div>}
     <div className="etf-tools etf-sub">
       <span>{t('etf.flow.points', { n: dates.length, sum: format(lines[0]!, lines[0]!.sum), label: lines[0]!.label })}</span>
       {price && <span>{t('etf.flow.indexed')}</span>}

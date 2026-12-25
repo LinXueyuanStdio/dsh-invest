@@ -9,7 +9,7 @@
  * @module dsh-invest-market
  */
 
-import type { InvestReadsService, InvestSeam, SceneDeclaration } from 'dsh-invest';
+import type { InvestReadsService, InvestScheduleService, InvestSeam, SceneDeclaration } from 'dsh-invest';
 import { flowDataset } from './host/etf-dataset.ts';
 import { FLOW_SCENE, FLOW_SOURCE } from './shared/etf-flow.ts';
 import { MARKET_SCENES } from './shared/scenes.ts';
@@ -123,6 +123,30 @@ export function apply(ctx: HostCtx): void {
     if (typeof current?.list === 'function') registry = current;
     return () => { if (registry === current) registry = undefined; };
   });
+  // 两个动态服务可先后到达。旧核心缺调度服务时仍可按需读 dataset。
+  let active: ReturnType<typeof flowDataset> | undefined;
+  let holidays: () => readonly string[] = () => [];
+  let scheduler: InvestScheduleService | undefined;
+  let stop: (() => void) | undefined;
+  const bindSchedule = () => {
+    if (!active || !scheduler?.define) return;
+    stop?.();
+    try {
+      stop = active.start(scheduler, () => registry?.list().map((item) => item.path).filter(Boolean) ?? [], holidays);
+    } catch (error) {
+      log.warn(`ETF 自动更新注册失败：${describeError(error)}`);
+    }
+  };
+  ctx.inject(['investSchedule'], (injected) => {
+    const current = injected.get('investSchedule') as InvestScheduleService | undefined;
+    scheduler = current;
+    bindSchedule();
+    return () => {
+      if (scheduler !== current) return;
+      stop?.();
+      scheduler = undefined;
+    };
+  });
   ctx.inject(['invest', 'investReads'], (injected) => {
     const invest = injected.get('invest') as InvestSeam | undefined;
     const reads = injected.get('investReads') as InvestReadsService | undefined;
@@ -132,8 +156,16 @@ export function apply(ctx: HostCtx): void {
     try {
       remove = invest.provideDataset(flow.provider);
       const unbind = invest.provideSceneBinding({ scene: FLOW_SCENE, source: FLOW_SOURCE, sceneVersion: 1, plugin: name });
-      flow.start(() => registry?.list().map((item) => item.path).filter(Boolean) ?? []);
-      return () => { unbind(); remove?.(); flow.close(); };
+      holidays = () => invest.venues?.().find((venue) => venue.id === 'tencent')?.markets
+        .find((market) => market.clock?.timezone === 'Asia/Shanghai')?.clock?.holidays ?? [];
+      active = flow;
+      bindSchedule();
+      return () => {
+        if (active === flow) active = undefined;
+        flow.close();
+        unbind();
+        remove?.();
+      };
     } catch (error) {
       remove?.();
       flow.close();

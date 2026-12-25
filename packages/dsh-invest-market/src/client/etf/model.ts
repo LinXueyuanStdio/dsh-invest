@@ -26,7 +26,7 @@ export interface Fund {
 function classify(name: string, t: Translate) {
   const key = themeOf(name);
   const asset = key === 'cash' || key === 'bonds' ? key
-    : /黄金|白银|豆粕|商品|原油/.test(name) ? 'commodity'
+    : /黄金|上海金|^金ETF|白银|豆粕|商品|原油/.test(name) ? 'commodity'
       : /港股|HK|纳指|纳斯达克|恒生|标普|日经|海外|跨境|美股|德国|法国|东南亚/.test(name) ? 'overseas' : 'equity';
   const industry = /半导体|芯片|机器人|计算机|软件|电子|通信|军工|机械|航空|汽车|白酒|食品|银行|证券|保险|地产|煤炭|有色|化工|医药|医疗|生物|光伏|电池|电力|钢铁|农业|养殖|传媒|家电|建材|旅游|游戏/.exec(name)?.[0];
   return { category: t('etf.theme.' + key), industry, asset: t('etf.theme.' + asset) };

@@ -1,13 +1,25 @@
-import type { DatasetProvider, DatasetReadContext, InvestReadsService } from 'dsh-invest';
+import { realpathSync } from 'node:fs';
+import { basename, isAbsolute } from 'node:path';
+import type { DatasetProvider, InvestReadsService, InvestScheduleService, ScheduleRunView, ScheduleChild } from 'dsh-invest';
 import { FLOW_SOURCE, themeOf, type FlowPanel } from '../shared/etf-flow.ts';
 import { validateShares, type Shares } from '../shared/etf-scenes.ts';
 import { isNumber, isRecord, isText } from '../shared/scene-validate.ts';
 import { alignQuotes, calculate, plan, shift } from './etf-calculate.ts';
+import { disclosureAt, nextDisclosure } from './etf-schedule.ts';
 import { EtfHistory } from './etf-history.ts';
 
+// 首次启动时浏览器可能尚未初始化默认工作区。与核心的无会话解析一致，
+// 将 headless 显式路径和稍后注册的符号链接路径映射到同一份缓存。
+function workspaceKey(path?: string) {
+  const configured = process.env.DSH_INVEST_WORKSPACE;
+  const root = path || (configured && isAbsolute(configured) ? configured : process.cwd());
+  if (!isAbsolute(root)) return root;
+  try { return realpathSync.native(root); } catch { return root; }
+}
+
 const anchor = '510300';
-const quarterHour = 900000;
 const dayMs = 86400000;
+type DatasetReads = Pick<InvestReadsService, 'dataset' | 'hasDataset'>;
 type Quote = Shares['rows'][number] & { quoteDate: string; previousNav?: number };
 
 function numericRows(data: Record<string, unknown> | undefined, field: string, day = 'date'): [string, number][] {
@@ -21,43 +33,60 @@ function numericRows(data: Record<string, unknown> | undefined, field: string, d
   return points;
 }
 
-/** 同一工作区共享计算进度。后台和首次读共用一个在途任务，页面退订不会取消后台回填。 */
+/** 一次任务生成有限的缺口清单，按 provider 的出站配额逐个消耗。每个成功项立即落盘。 */
 class FlowReader {
-  private refreshAt = 0;
-  private dirty = false;
-  private calculatedAt = 0;
-  viewedAt = 0;
-  lastRead = 0;
-  get busy() { return !!this.running; }
-  private retry = new Map<string, number>();
-  private stale = true;
-  private fallbackCalendar: string[] = [];
+  readonly listeners = new Set<(value: FlowPanel) => void>();
   last?: FlowPanel;
-  more = true;
-  private running?: Promise<FlowPanel>;
+  private lastPublished = 0;
 
-  constructor(readonly history: EtfHistory, private reads: InvestReadsService) {}
+  constructor(readonly history: EtfHistory, private reads: DatasetReads) {}
 
-  read(ctx: Pick<DatasetReadContext, 'workspace' | 'signal'>) {
-    this.lastRead = Date.now();
-    return this.running ??= this.advance(ctx).finally(() => { this.running = undefined; });
+  private calendar() {
+    return [...(this.history.nav.get(anchor)?.keys() ?? [])]
+      .filter((date) => ![0, 6].includes(new Date(date).getUTCDay())).sort();
   }
 
-  private async advance({ workspace, signal }: Pick<DatasetReadContext, 'workspace' | 'signal'>): Promise<FlowPanel> {
+  private publish(schedule: ReturnType<typeof plan>, stale: boolean, updating = false) {
     const h = this.history;
+    if (!h.sh) return;
+    const panel = calculate(h.sh, h.sz, h.shares, h.nav, schedule, stale, h);
+    panel.updating = updating;
+    panel.navLoaded = panel.rows.filter((r) => themeOf(r.name) !== 'cash' && h.fetched.has('n:' + r.code)).length;
+    this.last = panel;
+    this.lastPublished = Date.now();
+    for (const emit of this.listeners) emit(panel);
+  }
+
+  snapshot() {
+    if (!this.last && this.history.sh) {
+      const end = this.history.sh.date;
+      this.publish(plan([...new Set([...this.calendar(), end])].sort(), end), !this.history.completed);
+    }
+    return this.last;
+  }
+
+  async update(workspace: string | undefined, signal: AbortSignal, publication: number, manual: boolean) {
+    const h = this.history;
+    if (!manual && h.completed >= publication && h.sh) return true;
     const now = Date.now();
+    const blocked = new Set<string>();
+    let incomplete = false;
     const today = new Date(now + 28800000).toISOString().slice(0, 10);
     const get = async (id: string, params: Record<string, unknown>, timeout = 8000) => {
       signal.throwIfAborted();
-      if (!this.reads.hasDataset(id) || (this.retry.get(id) ?? 0) > now) return;
-      const result = await this.reads.dataset(id, params, { workspace, signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]) });
+      if (!this.reads.hasDataset(id) || blocked.has(id)) return;
+      const result = await this.reads.dataset(id, params, {
+        workspace, signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+      }).catch(() => undefined);
       signal.throwIfAborted();
-      if (!result.ok && result.code === 'rate-limited') this.retry.set(id, now + quarterHour);
+      if (!result) return;
+      if (!result.ok && result.code === 'rate-limited') blocked.add(id);
+      if (!result.ok && result.code === 'not-covered' && id === 'eastmoney:fund-units') return { rows: [] };
       return result.ok && !result.stale && isRecord(result.data) ? result.data : undefined;
     };
     const fetchNav = async (ticker: string, days: number) => {
-      const data = await get('eastmoney:fund-net-value', { ticker, days })
-        ?? await get('lixinger:fund-net-value', { ticker, days: Math.min(250, days) });
+      const primary = await get('eastmoney:fund-net-value', { ticker, days });
+      const data = primary ?? await get('lixinger:fund-net-value', { ticker, days: Math.min(250, days) });
       const rows: [string, number][] = [];
       if (Array.isArray(data?.rows)) {
         for (const item of data.rows) {
@@ -65,8 +94,10 @@ class FlowReader {
             && item.date <= today && isNumber(item.netValue) && item.netValue > 0) rows.push([item.date, item.netValue]);
         }
       }
-      if (rows.length) h.addNav(ticker, rows);
-      else this.retry.set(ticker, now + quarterHour);
+      if (rows.length) {
+        h.addNav(ticker, rows, days > 20 && primary ? numericRows(primary, 'splitFactor') : undefined);
+        if (days <= 20 && h.needsSplits(ticker)) await fetchNav(ticker, 1500);
+      } else incomplete = true;
       return rows.length > 0;
     };
     const fetchDay = async (date: string) => {
@@ -74,59 +105,50 @@ class FlowReader {
       return data?.date === date && validateShares(data) === true && Array.isArray(data.rows) && data.rows.length
         ? { date, rows: data.rows } as Shares : undefined;
     };
-    // 基金也会在非交易日披露年末净值，不能把周末排进交易日序列。
-    const calendar = () => [...(h.nav.get(anchor)?.keys() ?? [])]
-      .filter((date) => ![0, 6].includes(new Date(date).getUTCDay())).sort();
-    let changed = false;
-    if (now >= this.refreshAt) {
-      const [fresh, official, quotes] = await Promise.all([
-        fetchNav(anchor, 1500),
-        get('szse:etf-shares', { date: 'latest' }, 18000),
-        get('tencent:etf-shares', {}, 18000),
-        ...['sh000001', 'sz399006'].map(async (symbol) => {
-          const data = await get('tencent:etf-history', { symbol });
-          const points = numericRows(data, 'close');
-          if (points.length) h.addSeries('i', symbol, points);
-        }),
-      ]);
-      const dates = calendar();
-      const candidates = dates.length ? dates.slice(-4).reverse() :
-        Array.from({ length: 7 }, (_, i) => shift(today, -i)).filter((d) => ![0, 6].includes(new Date(d).getUTCDay()));
-      let found = false;
-      for (const day of candidates) {
-        if (h.sh && day < h.sh.date) break;
-        const sheet = await fetchDay(day);
-        if (!sheet) continue;
-        h.addShares(sheet, 'sh');
-        found = true;
-        break;
-      }
-      const sh = h.sh;
-      if (!sh) throw new Error('没有可用的沪市 ETF 份额截面。');
-      const rows: Quote[] = Array.isArray(quotes?.rows) ? quotes.rows.filter((r) => isRecord(r) && isText(r.code)
-        && isText(r.name) && isText(r.quoteDate) && isNumber(r.shares10k) && r.shares10k > 0) : [];
-      const aligned = alignQuotes(sh, rows);
-      if (aligned) {
-        const quoteDay = rows.find((r) => r.code === anchor)?.quoteDate;
-        const check = rows.find((r) => r.code === anchor)?.previousNav;
-        // 同一批行情里，净值和份额分别校时。绝不把盘中 IOPV 当成已披露净值。
-        if (quoteDay && quoteDay > sh.date && check && check === h.nav.get(anchor)?.get(sh.date)) {
-          h.addQuotes(sh.date, rows.flatMap((r): [string, number][] =>
-            r.quoteDate === quoteDay && isNumber(r.previousNav) && r.previousNav > 0 ? [[r.code, r.previousNav]] : []));
-        }
-      }
-      const sz = official && validateShares(official) === true && Array.isArray(official.rows) && official.rows.length
-        ? official as unknown as Shares : undefined;
-      if (sz && sz.date <= sh.date && (!h.sz || sz.date >= h.sz.sheet.date)) h.addShares(sz, 'szse');
-      if (aligned && h.sz?.sheet.date !== sh.date) h.addShares(aligned, 'tencent');
-      this.stale = !fresh || !found;
-      this.refreshAt = now + (this.stale || sh.date !== h.sz?.sheet.date ? 60000 : quarterHour);
-      changed = true;
+    const [fresh, official, quotes] = await Promise.all([
+      fetchNav(anchor, 1500),
+      get('szse:etf-shares', { date: 'latest' }, 18000),
+      get('tencent:etf-shares', {}, 18000),
+      ...['sh000001', 'sz399006'].map(async (symbol) => {
+        const data = await get('tencent:etf-history', { symbol });
+        const points = numericRows(data, 'close');
+        if (points.length) h.addSeries('i', symbol, points);
+      }),
+    ]);
+    const dates = this.calendar();
+    // 当天收盘后部分基金会先更新净值，此时跨市场份额仍以 T-1 为准。
+    const candidates = dates.length ? dates.filter((date) => date < today).slice(-4).reverse() :
+      Array.from({ length: 7 }, (_, i) => shift(today, -i - 1)).filter((d) => ![0, 6].includes(new Date(d).getUTCDay()));
+    let found = false;
+    for (const day of candidates) {
+      if (h.sh && day < h.sh.date) break;
+      const sheet = await fetchDay(day);
+      if (!sheet) continue;
+      h.addShares(sheet, 'sh');
+      found = true;
+      break;
     }
-    const sh = h.sh!;
-    const dates = calendar();
+    const sh = h.sh;
+    if (!sh) throw new Error('没有可用的沪市 ETF 份额截面。');
+    const rows: Quote[] = Array.isArray(quotes?.rows) ? quotes.rows.filter((r) => isRecord(r) && isText(r.code)
+      && isText(r.name) && isText(r.quoteDate) && isNumber(r.shares10k) && r.shares10k > 0) : [];
+    const aligned = alignQuotes(sh, rows);
+    if (aligned) {
+      const quoteDay = rows.find((r) => r.code === anchor)?.quoteDate;
+      const check = rows.find((r) => r.code === anchor)?.previousNav;
+      // 同一批行情里，净值和份额分别校时。绝不把盘中 IOPV 当成已披露净值。
+      if (quoteDay && quoteDay > sh.date && check && check === h.nav.get(anchor)?.get(sh.date)) {
+        h.addQuotes(sh.date, rows.flatMap((r): [string, number][] =>
+          r.quoteDate === quoteDay && isNumber(r.previousNav) && r.previousNav > 0 ? [[r.code, r.previousNav]] : []));
+      }
+    }
+    const sz = official && validateShares(official) === true && Array.isArray(official.rows) && official.rows.length
+      ? official as unknown as Shares : undefined;
+    if (sz && sz.date <= sh.date && (!h.sz || sz.date >= h.sz.sheet.date)) h.addShares(sz, 'szse');
+    if (aligned && h.sz?.sheet.date !== sh.date) h.addShares(aligned, 'tencent');
+    const stale = !fresh || !found || sh.date !== h.sz?.sheet.date || (dates.length > 0 && sh.date !== candidates[0]);
     // 没有净值日历时，退回已验证的交易所开市日，保留份额比较。
-    if (!dates.length && changed) {
+    if (!dates.length) {
       const months = new Set([sh.date.slice(0, 7), shift(sh.date, -10).slice(0, 7)]);
       for (const month of months) {
         const data = await get('szse:trading-calendar', { month }, 3000);
@@ -144,87 +166,76 @@ class FlowReader {
           if (sheet) { h.addShares(sheet); dates.push(day); break; }
         }
       }
-      this.fallbackCalendar = dates.slice();
     }
-    if (!dates.length) dates.push(...this.fallbackCalendar);
     if (!dates.includes(sh.date)) dates.push(sh.date);
     const schedule = plan(dates.sort(), sh.date);
-    const missing = schedule.targets.filter((d) => !h.shares.has(d) && (this.retry.get(d) ?? 0) <= now);
+    const missing = schedule.targets.filter((d) => !h.shares.has(d));
     const all = [...sh.rows, ...(h.sz?.sheet.rows ?? [])].filter((r) => themeOf(r.name) !== 'cash');
-    const ready = (id: string) => (this.retry.get(id) ?? 0) <= now;
-    const due = (id: string, ttl: number) => ready(id) && now - (h.fetched.get(id) ?? 0) >= ttl;
-    const needsNav = (code: string) => code !== anchor && ready(code)
-      && (!h.fetched.has('n:' + code) || due('n:' + code, 7 * dayMs)
-        || (!h.nav.get(code)?.has(sh.date) && due('n:' + code, quarterHour)));
-    const needsReports = (code: string) => this.reads.hasDataset('eastmoney:fund-units') && due('r:' + code, 7 * dayMs);
-    const needsRates = (code: string) => this.reads.hasDataset('tencent:etf-history') && due('e:' + code, dayMs);
-    // 两市交替补历史，优先资产规模大且有披露的基金。
+    const due = (id: string) => (h.fetched.get(id) ?? 0) < publication;
+    const needsNav = (code: string) => code !== anchor && (!h.fetched.has('n:' + code)
+      || h.needsSplits(code) || (!h.nav.get(code)?.has(sh.date) && due('n:' + code)));
+    const needsReports = (code: string) => this.reads.hasDataset('eastmoney:fund-units')
+      && (!h.fetched.has('r:' + code) || (due('r:' + code) && h.missingQuarter(code, schedule.quarters, sh.date)));
+    // 连续更新已有前一日实测份额，不再逐只重读五年换手率。
+    const prior = h.shares.get(schedule.since[0] ?? '');
+    const needsRates = (code: string) => this.reads.hasDataset('tencent:etf-history')
+      && (!h.estimates.has(code) || (!prior?.has(code) && due('e:' + code)));
     const ranked = (sz: boolean) => all.filter(({ code }) => code.startsWith('15') === sz
       && (needsNav(code) || (sz && (needsReports(code) || needsRates(code)))))
       .sort((a, b) => b.shares10k * (h.nav.get(b.code)?.get(sh.date) ?? 1) - a.shares10k * (h.nav.get(a.code)?.get(sh.date) ?? 1));
-    const left = ranked(false);
-    const right = ranked(true);
-    const funds = Array.from({ length: 5 }, (_, i) => [right[i], left[i]]).flat();
+    const left = ranked(false), right = ranked(true);
+    const funds = Array.from({ length: Math.max(left.length, right.length) }, (_, i) => [right[i], left[i]]).flat();
     const backfill = async (code: string) => {
       const jobs: Promise<unknown>[] = [];
       if (needsNav(code)) {
         const previous = h.fetched.get('n:' + code);
-        const full = !previous || now - previous >= 15 * dayMs || (code.startsWith('15') && !h.reports.has(code));
-        jobs.push(fetchNav(code, full ? 1500 : 20).then((ok) => { if (ok) changed = true; }));
+        const full = !previous || now - previous >= 15 * dayMs || h.needsSplits(code);
+        jobs.push(fetchNav(code, full ? 1500 : 20));
       }
       if (code.startsWith('15')) {
         if (needsReports(code)) jobs.push(get('eastmoney:fund-units', { ticker: code }).then((data) => {
-          const points = numericRows(data, 'shares');
-          if (points.length) { h.addSeries('r', code, points); changed = true; }
-          else this.retry.set('r:' + code, now + quarterHour);
+          if (Array.isArray(data?.rows)) h.addSeries('r', code, numericRows(data, 'shares'));
+          else incomplete = true;
         }));
         if (needsRates(code)) jobs.push(get('tencent:etf-history', { symbol: 'sz' + code }).then((data) => {
-          const points = numericRows(data, 'estimatedShares', 'asOf');
-          if (points.length || (Array.isArray(data?.rows) && !data.rows.length)) {
-            h.addSeries('e', code, points);
-            changed ||= points.length > 0;
-          }
-          else this.retry.set('e:' + code, now + quarterHour);
+          if (Array.isArray(data?.rows)) h.addSeries('e', code, numericRows(data, 'estimatedShares', 'asOf'));
+          else incomplete = true;
         }));
       }
       await Promise.all(jobs);
     };
-    this.more = missing.length > 0 || left.length > 0 || right.length > 0;
-    const until = Date.now() + (this.last ? 4000 : 1600);
+    this.publish(schedule, stale, true);
+    // 只在写入后通知订阅者，不设刷新计时器。无订阅者时在完成时统一计算。
+    const changed = () => {
+      if (this.listeners.size && Date.now() - this.lastPublished >= 5000) this.publish(schedule, stale, true);
+    };
     await Promise.all([
       (async () => {
-        for (const date of missing.slice(0, 12)) {
-          if (Date.now() >= until) break;
+        for (const date of missing) {
+          signal.throwIfAborted();
           const sheet = await fetchDay(date);
-          if (sheet) { h.addShares(sheet); changed = true; }
-          else this.retry.set(date, now + quarterHour);
+          if (sheet) { h.addShares(sheet); changed(); }
+          else incomplete = true;
         }
       })(),
       (async () => {
         for (const item of funds) {
-          if (Date.now() >= until) break;
-          if (item) await backfill(item.code);
+          signal.throwIfAborted();
+          if (item) { await backfill(item.code); changed(); }
         }
       })(),
     ]);
-    // 无人查看时继续写入每批源数据，合并昂贵的全量重算。日期变化与最后一批即时发布。
-    this.dirty ||= changed;
-    const cadence = now - this.viewedAt < 60000 ? 5000 : 30000;
-    if (!this.last || sh.date !== this.last.date || (this.dirty && (!this.more || now - this.calculatedAt >= cadence))) {
-      this.calculatedAt = now;
-      this.dirty = false;
-      this.last = calculate(sh, h.sz, h.shares, h.nav, schedule, this.stale, h);
-      this.last.navLoaded = all.filter((row) => h.fetched.has('n:' + row.code)).length;
-    }
-    return this.last;
+    signal.throwIfAborted();
+    const complete = !stale && !incomplete;
+    if (complete) h.complete(publication);
+    this.publish(schedule, !complete);
+    return complete;
   }
 }
 
-export function flowDataset(reads: InvestReadsService, home?: string, warn: (message: string) => void = () => {}) {
+export function flowDataset(reads: DatasetReads, home?: string, warn: (message: string) => void = () => {}) {
   const workspaces = new Map<string, FlowReader>();
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let started = false;
+  let detach: (() => void) | undefined;
   function reader(key: string) {
     let instance = workspaces.get(key);
     if (!instance) {
@@ -235,51 +246,101 @@ export function flowDataset(reads: InvestReadsService, home?: string, warn: (mes
   }
   const provider: DatasetProvider = {
     id: FLOW_SOURCE, plugin: 'dsh-invest-market',
-    title: { zh: 'ETF 资金流向', en: 'ETF flows' },
-    minIntervalMs: 5000, cacheTtlMs: 5000, readTimeoutMs: 30000, maxBytes: 1024 * 1024,
+    title: { zh: 'ETF 资金流向', en: 'ETF flows' }, maxBytes: 1024 * 1024,
     async read(ctx) {
-      const key = ctx.workspace ?? '';
-      const instance = reader(key);
-      if (!started) return instance.read(ctx);
-      instance.viewedAt = Date.now();
-      return instance.last ?? instance.read({ workspace: ctx.workspace, signal: controller.signal });
+      const current = reader(workspaceKey(ctx.workspace)).snapshot();
+      if (!current) throw new Error('ETF 资金流正在准备首个截面。');
+      return current;
+    },
+    subscribe(ctx, emit) {
+      const instance = reader(workspaceKey(ctx.workspace));
+      const current = instance.snapshot();
+      if (current) emit(current);
+      instance.listeners.add(emit);
+      return { stop: () => { instance.listeners.delete(emit); } };
     },
   };
-  function start(paths: () => string[] = () => []) {
-    if (started) return;
-    started = true;
-    let cursor = 0;
-    const schedule = (ms: number) => {
-      if (controller.signal.aborted) return;
-      timer = setTimeout(() => { void tick(); }, ms);
-      timer.unref?.();
-    };
-    const tick = async () => {
-      let delay = 60000;
-      try {
-        if (!reads.hasDataset('sse:etf-shares')) { delay = 5000; return; }
-        const requested = [...workspaces].filter(([, instance]) => Date.now() - instance.viewedAt < quarterHour);
-        const keys = [...new Set([...paths(), ...requested.map(([key]) => key)])];
-        if (!keys.length) keys.push('');
-        const key = keys[cursor++ % keys.length]!;
-        for (const [id, old] of workspaces) {
-          if (id !== key && !old.busy && Date.now() - old.lastRead > quarterHour) {
-            old.history.close();
-            workspaces.delete(id);
-          }
+  function start(scheduler: InvestScheduleService, paths: () => string[], holidays: () => readonly string[] = () => []) {
+    detach?.();
+    // 启动只挂一次到期，留给同一批动态加载的 provider 完成注册。
+    let next = Date.now() + 8000;
+    let last: ScheduleRunView | undefined;
+    let paused = false;
+    let active: AbortController | undefined;
+    const remove = scheduler.define({
+      id: 'market:etf-flow', owner: 'dsh-invest-market', origin: 'plugin',
+      title: { zh: '沪深 ETF 资金流更新', en: 'Shanghai & Shenzhen ETF flows' },
+      cadence: { zh: '交易日 10:00（上海）更新上一交易日，首次补齐历史', en: 'Trading days at 10:00 Shanghai time, prior session plus missing history' },
+      timeoutMs: 4 * 60 * 60 * 1000,
+      dueAt: () => paused || active ? undefined : next,
+      status: () => paused ? 'paused' : last?.ok === false ? 'error' : 'active',
+      lastRun: () => last,
+      children: () => {
+        const children: ScheduleChild[] = [];
+        for (const [key, { history: h, last: panel }] of workspaces) {
+          if (!h.sh) continue;
+          const name = basename(key);
+          const dates = h.shares.size, funds = [...h.fetched.keys()].filter((id) => id.startsWith('n:')).length;
+          children.push({
+            id: String(children.length),
+            title: { zh: name || '默认工作区', en: name || 'Default workspace' },
+            status: paused ? 'paused' : panel?.stale && !panel.updating ? 'error' : 'active',
+            detail: {
+              zh: h.sh.date + ' · 份额 ' + dates + ' 日 · 净值 ' + funds + ' 只',
+              en: h.sh.date + ' · ' + dates + ' share dates · NAV for ' + funds + ' funds',
+            },
+          });
         }
-        const instance = reader(key);
-        await instance.read({ workspace: key || undefined, signal: controller.signal });
-        if (instance.more || keys.some((id) => workspaces.get(id)?.more !== false)) delay = 1500;
-      } catch {
-        if (!controller.signal.aborted) warn('ETF 后台更新暂不可用，将自动重试。');
-      } finally { schedule(delay); }
+        return children;
+      },
+      async pause() { paused = true; active?.abort(); },
+      async resume() { paused = false; next = Date.now(); },
+      async run({ signal, at, cause }) {
+        if (!reads.hasDataset('sse:etf-shares')) return { ok: false, code: 'not-configured', error: '尚未加载沪市 ETF 份额数据源。' };
+        const keys = new Set(paths().map(workspaceKey));
+        for (const [id, old] of workspaces) {
+          if (old.listeners.size) keys.add(id);
+          if (!keys.has(id)) { old.history.close(); workspaces.delete(id); }
+        }
+        if (!keys.size) keys.add(workspaceKey());
+        active = new AbortController();
+        const cancel = AbortSignal.any([signal, active.signal]);
+        try {
+          const publication = disclosureAt(at, holidays());
+          let failed = 0;
+          for (const key of keys) {
+            cancel.throwIfAborted();
+            const instance = reader(key);
+            try {
+              if (!await instance.update(key, cancel, publication, cause === 'manual')) failed++;
+            } catch {
+              if (instance.last) {
+                instance.last = { ...instance.last, stale: true, updating: false };
+                for (const emit of instance.listeners) emit(instance.last);
+              }
+              cancel.throwIfAborted();
+              failed++;
+            }
+          }
+          return failed ? { ok: false, code: 'incomplete', error: failed + ' 个工作区的 ETF 数据未全部更新，已保留进度。' } : { ok: true };
+        } finally { active = undefined; }
+      },
+      onSettled({ at, outcome }) {
+        last = { at: new Date(at).toISOString(), durationMs: Date.now() - at, ok: outcome.ok, error: outcome.error ?? outcome.code };
+        next = nextDisclosure(at, holidays());
+      },
+    });
+    const stop = () => {
+      if (detach !== stop) return;
+      detach = undefined;
+      active?.abort();
+      remove();
     };
-    schedule(1200);
+    detach = stop;
+    return stop;
   }
   return { provider, start, close() {
-    controller.abort();
-    clearTimeout(timer);
+    detach?.();
     for (const instance of workspaces.values()) instance.history.close();
     workspaces.clear();
   } };

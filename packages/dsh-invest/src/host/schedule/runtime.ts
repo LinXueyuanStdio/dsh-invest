@@ -55,8 +55,6 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
   const minArmAt = new Map<string, number>();
   let started = false;
   let closed = false;
-  let scanning: Promise<void> | undefined;
-  let again = false;
 
   const dueOf = (spec: DrivenSchedule): number | undefined => {
     try {
@@ -70,8 +68,10 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
   };
 
   const nextDueAt = (): number | undefined => {
+    if (running.size >= maxConcurrent) return undefined;
     let next: number | undefined;
     for (const spec of registry.driven()) {
+      if (running.has(spec.id)) continue;
       const due = dueOf(spec);
       if (due === undefined) continue;
       next = next === undefined ? due : Math.min(next, due);
@@ -135,39 +135,28 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
     return outcome;
   };
 
-  const scan = (): Promise<void> => {
-    if (closed) return Promise.resolve();
-    if (scanning !== undefined) {
-      again = true;
-      return scanning;
+  // 时间源只等派发，不等待长任务结束。空闲的并发槽必须能准时接收下一次到期。
+  const finished = (id: string) => {
+    running.delete(id);
+    if (!closed && started) dispatch();
+  };
+
+  const dispatch = () => {
+    if (closed) return;
+    const due = registry.driven()
+      .filter((spec) => !running.has(spec.id))
+      .map((spec) => ({ spec, due: dueOf(spec) }))
+      .filter((entry): entry is { spec: DrivenSchedule; due: number } => entry.due !== undefined && entry.due <= now())
+      .sort((a, b) => a.due - b.due || a.spec.id.localeCompare(b.spec.id));
+    for (const { spec } of due) {
+      if (running.size >= maxConcurrent) break;
+      const cause = catchup.delete(spec.id) ? 'catchup' : 'due';
+      const work = runOne(spec, cause)
+        .then(() => {}, (error) => warn(`schedule ${spec.id} 执行失败: ${messageOf(error)}`))
+        .finally(() => finished(spec.id));
+      running.set(spec.id, work);
     }
-    const loop = async (): Promise<void> => {
-      do {
-        again = false;
-        const due = registry.driven()
-          .map((spec) => ({ spec, due: dueOf(spec) }))
-          .filter((entry): entry is { spec: DrivenSchedule; due: number } => entry.due !== undefined && entry.due <= now())
-          .filter((entry) => !running.has(entry.spec.id))
-          .sort((a, b) => a.due - b.due || a.spec.id.localeCompare(b.spec.id));
-        for (let index = 0; index < due.length; index += maxConcurrent) {
-          const chunk = due.slice(index, index + maxConcurrent);
-          await Promise.all(chunk.map(async ({ spec }) => {
-            const cause: 'catchup' | 'due' = catchup.has(spec.id) ? 'catchup' : 'due';
-            catchup.delete(spec.id);
-            const work = (async () => { await runOne(spec, cause); })()
-              .finally(() => { running.delete(spec.id); });
-            running.set(spec.id, work);
-            await work;
-          }));
-        }
-        time.arm(nextDueAt());
-      } while (again && !closed);
-    };
-    scanning = loop().finally(() => {
-      scanning = undefined;
-      if (again && !closed) void scan();
-    });
-    return scanning;
+    time.arm(nextDueAt());
   };
 
   return {
@@ -185,7 +174,7 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
       if (!started || closed) return;
       time.request();
     },
-    scan,
+    async scan() { dispatch(); },
     noteDefined(id) {
       if (closed) return;
       cancelled.delete(id);
@@ -198,13 +187,13 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
     async runNow(id) {
       const spec = registry.driven().find((one) => one.id === id);
       if (spec === undefined) return { ok: false, code: 'not-runnable' };
-      if (running.has(id)) return { ok: false, code: 'busy' };
-      const work = runOne(spec, 'manual').finally(() => { running.delete(id); });
+      if (running.has(id) || running.size >= maxConcurrent) return { ok: false, code: 'busy' };
+      const work = runOne(spec, 'manual').finally(() => finished(id));
       running.set(id, work.then(() => {}, () => {}));
       return work;
     },
-    whenIdle() {
-      return scanning ?? Promise.resolve();
+    async whenIdle() {
+      while (running.size) await Promise.all([...running.values()]);
     },
     touch() {
       if (!closed) time.arm(nextDueAt());
@@ -222,7 +211,7 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
       if (closed) return;
       closed = true;
       for (const controller of controllers) controller.abort();
-      await (scanning ?? Promise.resolve());
+      await Promise.all([...running.values()]);
       await time.dispose();
     },
   };

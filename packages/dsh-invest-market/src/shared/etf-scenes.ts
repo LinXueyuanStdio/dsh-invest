@@ -34,7 +34,7 @@ function series(value: unknown) {
   if (!isRecord(value) || !Array.isArray(value.dates) || !value.dates.every(day) || !isRecord(value.cats)) return false;
   const n = value.dates.length;
   return isRecord(value.prices) && isRecord(value.reported)
-    && [value.coverage, value.szCount, value.estimatedCount].every((a) => Array.isArray(a) && a.length === n && a.every(isNumber))
+    && [value.coverage, value.szCount, value.szEligible, value.estimatedCount].every((a) => Array.isArray(a) && a.length === n && a.every(isNumber))
     && [value.total, value.sh, value.sz, ...Object.values(value.cats), ...Object.values(value.prices), ...Object.values(value.reported)].every((a) =>
       Array.isArray(a) && a.length === n && a.every((v) => v === null || isNumber(v)));
 }

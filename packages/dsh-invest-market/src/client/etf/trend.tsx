@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Translate } from '../i18n.ts';
-import type { FlowPanel } from '../../shared/etf-flow.ts';
+import { themeOf, type FlowPanel } from '../../shared/etf-flow.ts';
 import { benchmarks, windowOf, type Curve } from './trend-model.ts';
 import { TrendPlot } from './trend-plot.tsx';
 
@@ -11,14 +11,19 @@ export function FlowTrend({ panel, category, t }: { panel: FlowPanel; category: 
   const [range, setRange] = useState<keyof typeof spans>('5y');
   const [cumulative, setCumulative] = useState(true);
   const [strict, setStrict] = useState(false);
+  const [grain, setGrain] = useState<'quarter' | 'sessions'>();
   const [pick, setPick] = useState<{ category: string; ids: string[] | 'all' | 'in' | 'out' }>();
   const [prices, setPrices] = useState(benchmarks.map((id) => 'px-' + id));
   const [focus, setFocus] = useState('');
   const long = range.endsWith('y');
-  const quarterly = long && (strict || panel.step === 60);
+  // 五年初段的深市换手率缺失时，默认比较两市都有披露的季末，仍可切回高频视图。
+  const preferQuarter = range === '5y' && panel.quarterly && panel.weekly.szCount?.some((n) => !n);
+  const quarterly = long && (strict || panel.step === 60 || (grain ? grain === 'quarter' : preferQuarter));
   const source = !long ? panel.daily : quarterly ? panel.quarterly ?? panel.weekly : panel.weekly;
   const data = windowOf(source, Date.parse(panel.date) - spans[range] * 86400000, strict, cumulative, t);
   const { flows, overlays } = data;
+  const missingNav = panel.rows.filter((row) => row.nav === null && themeOf(row.name) !== 'cash').length;
+  const missingSz = data.coverage.filter(({ sh, sz }) => sh > 0 && sz === 0).length;
   const themes = flows.filter(({ id }) => id !== 'sh' && id !== 'sz' && id !== 'total');
   const defaultIds = category ? themes.filter((l) => l.label === category).map((l) => l.id) : ['total'];
   const choice = pick?.category === category ? pick.ids : defaultIds;
@@ -46,7 +51,12 @@ export function FlowTrend({ panel, category, t }: { panel: FlowPanel; category: 
     <div className="etf-trend">
       <div className="etf-tools">
         <strong>{t('etf.flow.trend')}</strong>
-        <span className="etf-sub">{step}</span>
+        {long && panel.step !== 60 && panel.quarterly && !strict ? (
+          <div className="etf-choice">
+            <button type="button" aria-pressed={quarterly} onClick={() => setGrain('quarter')}>{t('etf.flow.quarter')}</button>
+            <button type="button" aria-pressed={!quarterly} onClick={() => setGrain('sessions')}>{t('etf.flow.weekly', { n: panel.step })}</button>
+          </div>
+        ) : <span className="etf-sub">{step}</span>}
         <div className="etf-choice">
           {[false, true].map((mode) => (
             <button key={String(mode)} type="button" aria-pressed={mode === cumulative}
@@ -65,9 +75,10 @@ export function FlowTrend({ panel, category, t }: { panel: FlowPanel; category: 
       </div>
       <div className="etf-tools etf-sub">
         <span>{t('etf.flow.progress', { n: panel.loaded, total: panel.planned })}</span>
+        {missingNav > 0 && <span>{t('etf.flow.missingNav', { n: missingNav })}</span>}
         {panel.navLoaded !== undefined && <span>{t('etf.flow.navProgress', { n: panel.navLoaded, total: panel.navPlanned })}</span>}
       </div>
-      {panel.navLoaded !== undefined && (panel.loaded < panel.planned || panel.navLoaded < panel.navPlanned) && (
+      {panel.updating && panel.navLoaded !== undefined && (panel.loaded < panel.planned || panel.navLoaded < panel.navPlanned) && (
         <>
           <span className="etf-sub">{t('etf.flow.warming')}</span>
           <div className="etf-progress" aria-hidden="true">
@@ -75,6 +86,7 @@ export function FlowTrend({ panel, category, t }: { panel: FlowPanel; category: 
           </div>
         </>
       )}
+      {missingSz > 0 && <span className="etf-sub">{t('etf.flow.missingSz', { n: missingSz, total: data.dates.length })}</span>}
       {flows.length > 0 && <>
         <div className="etf-legend" role="group" aria-label={t('etf.flow.filter')}>
           <span>{t('etf.flow.filter')}</span>

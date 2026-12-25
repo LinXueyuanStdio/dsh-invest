@@ -135,7 +135,7 @@ describe('ETF 份额与成交', () => {
     const open = vi.fn();
     const fake = framesData({
       'market:etf-ranking': FRAME,
-      'market:etf-flow': {
+      'market:etf-flow-panel': {
         date: '2026-12-24', szDate: '2026-12-24', szSource: 'tencent', step: 5, since: ['2026-12-22', '2026-12-17'],
         rows: [
           { code: '510300', name: '沪深300ETF', shares: 4, bases: [5, 2], nav: 4 },
@@ -144,7 +144,7 @@ describe('ETF 份额与成交', () => {
         daily: { dates: ['2026-12-22', '2026-12-24'], total: [2, -4], cats: {}, coverage: [1, 1] },
         weekly: {
           dates: ['2021-12-29', '2026-12-24'], total: [2, 1], cats: { broad: [4, 3], resources: [-2, -2] },
-          sh: [4, 3], sz: [-2, -2], szCount: [1, 1], estimatedCount: [1, 1], coverage: [2, 2],
+          sh: [4, 3], sz: [-2, -2], szCount: [1, 1], szEligible: [1, 2], estimatedCount: [1, 1], coverage: [2, 2],
           reported: { broad: [4, 3] }, prices: { sh000001: [3100, 3410], sz399006: [2000, 2100] },
         },
       },
@@ -166,7 +166,14 @@ describe('ETF 份额与成交', () => {
     expect(view.query('output')?.textContent).toContain('+3.00');
     expect(view.queryAll('.etf-overlay')).toHaveLength(2);
     expect(view.query('.etf-ends')?.textContent).toContain('110.0');
+    expect(view.text()).toContain('SZ 1/2 (50%)');
+    await flush(() => { view.query('.etf-plot')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
+    expect(view.query('.etf-pinned')?.textContent).toContain('2021-12-29');
     await click('All groups');
+    expect(view.queryAll('.etf-values div')).toHaveLength(4);
+    expect(view.query('.etf-pinned')?.textContent).toContain('2021-12-29');
+    await click('Unpin');
+    expect(view.query('.etf-pinned')).toBeNull();
     expect(view.queryAll('.etf-line')).toHaveLength(2);
     await click('Net outflows');
     expect(view.query('output')?.textContent).toContain('-4.00');

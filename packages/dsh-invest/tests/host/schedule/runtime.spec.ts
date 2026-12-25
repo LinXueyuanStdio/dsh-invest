@@ -58,6 +58,21 @@ describe('schedule runtime', () => {
     expect(late).not.toHaveBeenCalled();
   });
 
+  it('长任务占一个并发槽时，随后到期的任务仍准时执行', async () => {
+    const { h, registry, runtime } = setup({ maxConcurrent: 2 });
+    const at = h.now + 2000;
+    const quick = vi.fn(async () => ({ ok: true }));
+    registry.define(driven({ id: 'long', run: () => new Promise(() => {}) }));
+    registry.define(driven({ id: 'quick', dueAt: () => at, run: quick }));
+    runtime.start();
+    await flush();
+    h.advance(2000);
+    await flush();
+    expect(quick).toHaveBeenCalledOnce();
+    expect(await runtime.runNow('long')).toMatchObject({ code: 'busy' });
+    await runtime.dispose();
+  });
+
   it('maxConcurrent 1 时分块串行', async () => {
     const { h, registry, runtime } = setup({ maxConcurrent: 1 });
     const order: string[] = [];

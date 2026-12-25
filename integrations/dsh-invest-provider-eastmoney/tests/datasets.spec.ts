@@ -2967,3 +2967,29 @@ it('ETF 季末份额只取存量，排除缺报与非季末记录', async () => 
   });
   await expect(read(provider, { ticker: '510' }, port)).rejects.toThrow();
 });
+
+it('ETF 净值按拆分披露和当日收益换算份额，市价变动与分红不生成拆分', async () => {
+  const x = Date.parse('2024-09-20T00:00:00+08:00');
+  const series = [{ x: x - 86400000, y: 1.5977 }, { x, y: 3.2021, equityReturn: 0.16, unitMoney: '拆分：每份基金份额折算份' },
+    { x: x + 86400000, y: 1.601, equityReturn: 0.01, unitMoney: '分红' }];
+  const { port } = fakePort(() => ({ body: 'var Data_netWorthTrend = ' + JSON.stringify(series) + ';' }));
+  const data = await read(providerOf('eastmoney:fund-net-value'), { ticker: '510310', days: 1500 }, port);
+  expect(data).toEqual({ ticker: '510310', rows: [
+    { date: '2024-09-21', netValue: 1.601 }, { date: '2024-09-20', netValue: 3.2021, splitFactor: 0.5 },
+    { date: '2024-09-19', netValue: 1.5977 },
+  ] });
+});
+
+it('ETF 历史无文字的反向折算使用可比涨幅，排除初始化净值和普通大涨', async () => {
+  const x = Date.parse('2022-09-02T00:00:00+08:00');
+  const series = [{ x: x - 86400000, y: 0.9823 }, { x, y: 2.7109, equityReturn: 0.88, unitMoney: '' },
+    { x: x + 86400000, y: 100, equityReturn: 0, unitMoney: '' },
+    { x: x + 172800000, y: 130.18, equityReturn: 30.18, unitMoney: '' }];
+  const { port } = fakePort(() => ({ body: 'var Data_netWorthTrend = ' + JSON.stringify(series) + ';' }));
+  const data = await read(providerOf('eastmoney:fund-net-value'), { ticker: '512100', days: 1500 }, port);
+  expect(data).toEqual({ ticker: '512100', rows: [
+    { date: '2022-09-04', netValue: 130.18 }, { date: '2022-09-03', netValue: 100 },
+    { date: '2022-09-02', netValue: 2.7109, splitFactor: 0.9823 * 1.0088 / 2.7109 },
+    { date: '2022-09-01', netValue: 0.9823 },
+  ] });
+});

@@ -64,27 +64,33 @@ export function alignQuotes(sheet: Shares, quotes: (Shares['rows'][number] & { q
   if (rows.length) return { date: sheet.date, rows };
 }
 
-// 单位净值反向变化且规模基本不变时，把期初份额换算为期末单位。
-function split(start: number, end: number, nav0?: number, nav1?: number) {
-  const ratio = start > 0 ? end / start : 1;
-  return nav0 && nav1 && Math.abs(ratio - 1) > 0.15 && Math.abs(ratio * nav1 / nav0 - 1) < 0.03 ? ratio : 1;
+// 只复合区间内已确认的折算。不能由起止两端规模接近推断没有申赎。
+function adjustment(events: Panel | undefined, start: string, end: string) {
+  if (!events?.size) return 1;
+  let factor = 1;
+  for (const [date, ratio] of events) if (date > start && date <= end) factor *= ratio;
+  return factor;
 }
 
 type Line = (number | null)[];
-type Extra = { reports: History; estimates: History; indices: History };
+type Extra = { reports: History; estimates: History; indices: History; splits?: History };
 
-function series(days: string[], shares: History, nav: History, themes: Map<string, string>, estimated: History, indices: History): FlowSeries {
+function series(days: string[], shares: History, nav: History, themes: Map<string, string>, estimated: History, indices: History, splits?: History): FlowSeries {
   const dates = days.slice(1);
   const blank = () => Array<number | null>(dates.length).fill(null);
   const counts = () => Array<number>(dates.length).fill(0);
   const total = blank(), sh = blank(), sz = blank();
-  const coverage = counts(), szCount = counts(), estimatedCount = counts();
+  const coverage = counts(), szCount = counts(), estimatedCount = counts(), szEligible = counts();
+  const szFunds = [...themes].filter(([code, key]) => code.startsWith('15') && key !== 'cash')
+    .map(([code]) => nav.get(code)).filter((values): values is Panel => !!values);
   const cats: Record<string, Line> = {}, reported: Record<string, Line> = {}, prices: Record<string, Line> = {};
   const add = (line: Line, i: number, value: number) => { line[i] = (line[i] ?? 0) + value; };
   for (const [id, values] of indices) prices[id] = dates.map((d) => values.get(d) ?? null);
   const levels = new Map<string, number>();
   dates.forEach((end, i) => {
     const start = days[i]!;
+    // 深市分母随上市日期变化，只计两端都有净值的存续样本。
+    for (const values of szFunds) if (values.has(start) && values.has(end)) szEligible[i]!++;
     const first = shares.get(start);
     const last = shares.get(end);
     if (!first || !last) return;
@@ -97,20 +103,24 @@ function series(days: string[], shares: History, nav: History, themes: Map<strin
       const price = values?.get(end);
       if (old === undefined || !price) continue;
       const previous = values?.get(start);
-      const value = (units - old * split(old, units, previous, price)) * price;
+      const factor = adjustment(splits?.get(code), start, end);
+      const value = (units - old * factor) * price;
       const isSz = code.startsWith('15');
       add(cats[key] ??= blank(), i, value);
       add(total, i, value);
       add(isSz ? sz : sh, i, value);
-      if (isSz) szCount[i]!++;
+      if (isSz) {
+        szCount[i]!++;
+        if (!previous) szEligible[i]!++;
+      }
       if (estimated.get(start)?.has(code) || estimated.get(end)?.has(code)) estimatedCount[i]!++;
       else add(reported[key] ??= blank(), i, value);
       coverage[i]!++;
       // 价格线按期初规模加权，剔除折算等导致的极端净值跳变。
-      if (previous && old > 0 && Math.abs(price / previous - 1) <= 0.25) {
+      if (previous && old > 0 && Math.abs(price * factor / previous - 1) <= 0.25) {
         const weight = weights.get(key) ?? { base: 0, change: 0 };
         weight.base += old * previous;
-        weight.change += old * (price - previous);
+        weight.change += old * (price * factor - previous);
         weights.set(key, weight);
       }
     }
@@ -123,7 +133,7 @@ function series(days: string[], shares: History, nav: History, themes: Map<strin
   for (const line of [sh, sz, total, ...Object.values(cats), ...Object.values(reported), ...Object.values(prices)]) {
     line.forEach((v, i) => { if (v !== null) line[i] = Number(v.toFixed(5)); });
   }
-  return { dates, total, cats, coverage, sh, sz, szCount, estimatedCount, reported, prices };
+  return { dates, total, cats, coverage, sh, sz, szCount, szEligible, estimatedCount, reported, prices };
 }
 
 export function calculate(
@@ -158,41 +168,31 @@ export function calculate(
       estimated.set(date, mask);
     }
   }
-  const cutoff = shift(sh.date, -1840);
-  const available = [...combined.keys()].filter((day) => day <= sh.date && day >= cutoff).sort().reverse();
-  const bases = new Set(since);
-  const splitLimit = new Map(available.map((day) => [day, shift(day, 15)]));
   const rows: FlowRow[] = [];
   for (const sheet of [sh, sz?.sheet]) {
     if (!sheet) continue;
     for (const { code, name, shares10k } of sheet.rows) {
       const prices = nav.get(code);
-      const values = new Map<string, number>();
-      let factor = 1;
-      let next: string | undefined;
-      if (sheet.date === sh.date) {
-        for (const date of available) {
-          const old = combined.get(date)?.get(code);
-          if (old === undefined) continue;
-          // 回填期间两张表有时相隔整年，不能据此判定一次拆分。
-          if (next && next <= splitLimit.get(date)!) factor *= split(old, combined.get(next)!.get(code)!, prices?.get(date), prices?.get(next));
-          if (bases.has(date)) values.set(date, Number((old * factor).toFixed(8)));
-          next = date;
-        }
-      }
+      const bases = since.map((date) => {
+        if (!date || sheet.date !== sh.date) return null;
+        const old = combined.get(date)?.get(code);
+        if (old === undefined) return null;
+        const factor = adjustment(extra?.splits?.get(code), date, sh.date);
+        return Number((old * factor).toFixed(8));
+      });
       const mask = since.reduce((bits, d, i) => d && estimated.get(d)?.has(code) ? bits | (1 << i) : bits, 0);
       rows.push({
         ...(mask ? { estimated: mask } : {}),
         code, name, shares: Number((shares10k / 10000).toFixed(8)), nav: prices?.get(sheet.date) ?? null,
-        bases: since.map((d) => d ? values.get(d) ?? null : null),
+        bases,
       });
     }
   }
-  const quarterly = series(coarse, combined, nav, themes, estimated, indices);
+  const quarterly = series(coarse, combined, nav, themes, estimated, indices, extra?.splits);
   return {
     date: sh.date, szDate: sz?.sheet.date ?? null, szSource: sz?.source ?? null, rows, since,
-    daily: series(daily, combined, nav, themes, estimated, indices),
-    weekly: step === 60 ? quarterly : series(sampled, combined, nav, themes, estimated, indices), step, quarterly,
+    daily: series(daily, combined, nav, themes, estimated, indices, extra?.splits),
+    weekly: step === 60 ? quarterly : series(sampled, combined, nav, themes, estimated, indices, extra?.splits), step, quarterly,
     navPlanned: [...themes.values()].filter((theme) => theme !== 'cash').length,
     loaded: targets.filter((d) => shares.has(d)).length, planned: targets.length, stale,
   };

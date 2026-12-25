@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { ends, scale } from '../../src/client/etf/trend-model.ts';
 import { fundsOf, groupsOf, totals } from '../../src/client/etf/model.ts';
-import type { FlowPanel } from '../../src/shared/etf-flow.ts';
+import { themeOf, type FlowPanel } from '../../src/shared/etf-flow.ts';
 
 it('份额、净流入和成交金额各自统计覆盖，缺净值和无基期的基金不计入净流入', () => {
   const panel = {
@@ -37,4 +37,10 @@ it('大量曲线末值重合时，右侧标签有序避让且不会越过画布'
     expect(labels.at(-1)?.top).toBeLessThanOrEqual(260);
     expect(labels.slice(1).every(({ top }, i) => top - labels[i]!.top >= 18)).toBe(true);
   }
+});
+
+it('沪市交易所短名称与深市全称映射到同一大类', () => {
+  expect(['HS300ETF', '华夏300', '1000ETF', '沪深300ETF嘉实'].map(themeOf)).toEqual(Array(4).fill('broad'));
+  expect(['短融ETF', '城投ETF', '科创AAA'].map(themeOf)).toEqual(Array(3).fill('bonds'));
+  expect(['科创半导', '中概互联', '卫星ETF永赢'].map(themeOf)).toEqual(Array(3).fill('tech'));
 });

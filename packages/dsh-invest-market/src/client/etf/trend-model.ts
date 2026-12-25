@@ -2,7 +2,7 @@ import type { FlowSeries } from '../../shared/etf-flow.ts';
 import type { Translate } from '../i18n.ts';
 
 const palette: Record<string, string> = {
-  sh000001: '#4c83cb', sz399006: '#e64874',
+  sh000001: '#00877f', sz399006: '#e64874',
   total: 'var(--market-text)', sh: '#3178d4', sz: '#e58322', broad: '#875cf0', style: '#d89212',
   tech: '#009cc0', industry: '#d64846', energy: '#18a572', resources: '#af7241', consumer: '#d843a0',
   health: '#6271d8', finance: '#68954a', bonds: '#129990', other: '#8694aa',
@@ -15,6 +15,7 @@ export interface Curve {
   price: boolean;
   color: string;
   points: Points;
+  changes?: Points;
   sum: number;
 }
 
@@ -45,7 +46,7 @@ export function windowOf(source: FlowSeries, cutoff: number, strict: boolean, cu
       return cumulative ? sum : value;
     });
     const label = t((['total', 'sh', 'sz', ...benchmarks].includes(id) ? 'etf.flow.' : 'etf.theme.') + id);
-    return { id: price ? 'px-' + id : id, color: palette[id]!, price, points, sum, label };
+    return { id: price ? 'px-' + id : id, color: palette[id]!, price, points, changes: price ? undefined : raw, sum, label };
   }
   const groups: Record<string, Points> = { total, sh: source.sh, sz: source.sz, ...cats };
   if (strict) groups.sz = total.map((v, i) =>
@@ -56,7 +57,7 @@ export function windowOf(source: FlowSeries, cutoff: number, strict: boolean, cu
   const coverage = dates.map((_, i) => {
     const j = start + i;
     const n = source.coverage[j] ?? 0, sz = source.szCount?.[j] ?? 0, est = source.estimatedCount?.[j] ?? 0;
-    return { sh: n - sz, sz: sz - (strict ? est : 0), est: strict ? 0 : est };
+    return { sh: n - sz, sz: sz - (strict ? est : 0), eligible: source.szEligible?.[j] ?? sz, est: strict ? 0 : est };
   });
   return { dates, coverage, flows: lines(groups, false), overlays: lines(source.prices ?? {}, true) };
 }
