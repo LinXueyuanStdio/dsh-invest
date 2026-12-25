@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openMarket, openMarketTab } from '../../support/market.ts';
+import { openMarket, openMarketTab, skipUnavailableBoards } from '../../support/market.ts';
 
 test('预测市场按平台浏览、切换排序并打开结果详情', async ({ page }, testInfo) => {
   const root = await openMarket(page);
@@ -8,7 +8,7 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
   const first = poly.locator('.dsh-invest-market-outcome').first();
   await expect(poly).toBeVisible();
   await expect(first.or(poly.locator('[role="alert"]')).first()).toBeVisible({ timeout: 45_000 });
-  if (!await first.count()) test.skip(true, 'Polymarket 上游暂时不可用');
+  if (!await first.count()) await skipUnavailableBoards(poly, 'Polymarket');
   await expect(first).toContainText('%');
   await expect(panel.locator('.dsh-invest-market-loading')).toHaveCount(0);
   await root.screenshot({ path: testInfo.outputPath('sidebar.png') });

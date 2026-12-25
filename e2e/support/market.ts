@@ -4,7 +4,8 @@
  * @module e2e/support/market
  */
 
-import { expect, type Locator, type Page } from '@playwright/test';
+import { restriction } from './upstream.ts';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { dismissStartupGates } from './gates.ts';
 import { openChart } from './trading.ts';
 
@@ -87,4 +88,31 @@ export async function openMarket(page: Page): Promise<Locator> {
   const panel = marketSurface(page);
   await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
+}
+
+/** 逐张检查目标榜单，加载超时、空成功、其他卡片报错都不能给缺行兜底。 */
+export async function skipUnavailableBoards(boards: Locator, label: string): Promise<void> {
+  const count = await boards.count();
+  expect(count, label).toBeGreaterThan(0);
+  const reasons = new Set<string>();
+  let visible = false;
+  for (let i = 0; i < count; i += 1) {
+    const board = boards.nth(i);
+    const alert = board.locator('[role="alert"][data-error-code]');
+    await expect(alert, label).toHaveCount(1);
+    const retry = alert.getByRole('button', { name: /重试|Retry/i, includeHidden: true });
+    await expect(retry, label).toBeEnabled();
+    if (await board.isVisible()) {
+      await expect(retry, label).toBeVisible();
+      visible = true;
+    }
+    const code = await alert.getAttribute('data-error-code') ?? '';
+    const message = await alert.getAttribute('title') ?? '';
+    if (/dataset hub|已达上限/i.test(message)) throw new Error(label + ' 本地订阅额度耗尽');
+    const reason = restriction(code === 'rate-limited' ? 429 : 502, { code, message });
+    if (!reason) throw new Error(label + ' 未证实上游限制，错误码 ' + code);
+    reasons.add(reason);
+  }
+  expect(visible, label + ' 至少有一张榜单能看到重试入口').toBe(true);
+  test.skip(true, label + ' 已提供重试，' + [...reasons].join('、'));
 }

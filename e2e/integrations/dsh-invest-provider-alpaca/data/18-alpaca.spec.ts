@@ -1,4 +1,5 @@
 /** provider 故事：Alpaca 美股分钟线（需要两个 Key，否则跳过）。 */
+import { checkUnavailable } from '../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 
 test.describe('provider / alpaca', () => {
@@ -14,11 +15,11 @@ test.describe('provider / alpaca', () => {
       const from = to - 10 * 86_400_000;
       const url = `/dsh-invest/router/history?venue=alpaca&ticker=AAPL&timeframe=5m&from=${from}&to=${to}&limit=300`;
       const response = await fetch(url);
-      const body = await response.json().catch(() => ({})) as { data?: { bars?: unknown[] } };
+      const body = await response.json().catch(() => ({})) as { code?: string; message?: string; data?: { bars?: unknown[] } };
       const bars = body.data?.bars;
-      return { status: response.status, count: Array.isArray(bars) ? bars.length : 0 };
+      return { status: response.status, code: body.code, message: body.message, count: Array.isArray(bars) ? bars.length : 0 };
     });
-    if (result.status === 429) test.skip(true, 'Alpaca 限流（429）');
+    if (result.status === 429) checkUnavailable('Alpaca 分钟线', result.status, result);
     expect(result.status).toBe(200);
     expect(result.count).toBeGreaterThan(1);
   });

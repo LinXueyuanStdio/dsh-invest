@@ -7,22 +7,13 @@
 
 import { expect, test, type Page, type Locator } from '@playwright/test';
 import { selectAcross, touchDrag } from '../../support/touch.ts';
-import { marketPanel, marketTab, openMarket, openMarketTab, waitForRows } from '../../support/market.ts';
+import { marketPanel, marketTab, openMarket, openMarketTab, skipUnavailableBoards, waitForRows } from '../../support/market.ts';
 
 // 等待同一张卡片的数据或降级。其它榜有行不代表市值榜可用。
 async function waitForCoins(page: Page, panel: Locator): Promise<void> {
   const card = panel.locator('[data-module="coin-cap"]');
   if (await waitForRows(page, card, 45_000, '.dsh-invest-market-row')) return;
-  const alert = card.getByRole('alert');
-  await expect(alert).toBeVisible();
-  await expect(alert.getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
-  const code = await alert.getAttribute('data-error-code');
-  const detail = await alert.getAttribute('title') ?? '';
-  if (/dataset hub|已达上限/i.test(detail)) throw new Error('本地订阅额度耗尽');
-  if (code === 'rate-limited' || (code === 'upstream-error' && /429|退避|超时|HTTP 5\d\d|fetch failed|timeout/i.test(detail))) {
-    test.skip(true, `CoinGecko 市值榜 ${code}，已显示重试入口`);
-  }
-  throw new Error(`市值榜无数据，未证实上游限制（${code}）`);
+  await skipUnavailableBoards(card, 'CoinGecko 市值榜');
 }
 
 test.describe('US-17 行情页的分类版式', () => {
@@ -206,48 +197,45 @@ test.describe('US-17 行情页的分类版式', () => {
 });
 
 test.describe('US-17b 其余分类与缺口', () => {
-  test('港股 / 美股 / 期货 / 黄金：每条分类都有自己的报价板', async ({ page }, testInfo) => {
-    test.setTimeout(240_000);
-    await openMarket(page);
-
-    const cases = [
-      ['hk', /恒生|Hang Seng/, /蓝筹|Blue chips/, /港股科技|HK tech/, 'market-hk.png'],
-      ['us', /道琼斯|Dow Jones/, /科技龙头|Mega caps/, /中概股|China ADRs/, 'market-us.png'],
-      ['futures', /沪金|Shanghai gold/, /外盘|Overseas futures/, /国债期货|Treasury futures/, 'market-futures.png'],
-      ['gold', /伦敦金|London gold/, /现货|Spot/, /黄金 ETF|Gold ETFs/, 'market-gold.png'],
-    ] as const;
-    let checked = 0;
-    for (const [id, text, group, extra, shot] of cases) {
+  const cases = [
+    ['hk', /恒生|Hang Seng/, /蓝筹|Blue chips/, /港股科技|HK tech/, 'market-hk.png'],
+    ['us', /道琼斯|Dow Jones/, /科技龙头|Mega caps/, /中概股|China ADRs/, 'market-us.png'],
+    ['futures', /沪金|Shanghai gold/, /外盘|Overseas futures/, /国债期货|Treasury futures/, 'market-futures.png'],
+    ['gold', /伦敦金|London gold/, /现货|Spot/, /黄金 ETF|Gold ETFs/, 'market-gold.png'],
+  ] as const;
+  for (const [id, text, group, extra, shot] of cases) {
+    test(`分类报价板展示真实行情 ${id}`, async ({ page }, testInfo) => {
+      test.setTimeout(180_000);
+      await openMarket(page);
       const tab = await openMarketTab(page, id);
-      // 新浪 hq 会限速：先等（并点页面自己的重试），拿不到就截图后跳过这一页，
-      // 不把整条故事判死 —— 上游限速不是界面的缺陷。
-      // 报价板有真实格子才算这一页可达；只看涨跌榜的行会在报价被限速时误判通过。
-      if (!await waitForRows(page, tab, 75_000, '.dsh-invest-market-quote-item')) {
-        console.log(`SKIP ${id}: 上游暂时不可达`);
+      const board = tab.locator('[data-section="quotes"]');
+      if (!await waitForRows(page, board, 75_000, '.dsh-invest-market-quote-item')) {
         await page.screenshot({ path: testInfo.outputPath(`${shot}-unavailable.png`), fullPage: true });
-        continue;
+        await skipUnavailableBoards(board, id);
       }
       await expect(tab).toContainText(text, { timeout: 60_000 });
       await expect(tab).toContainText(group, { timeout: 20_000 });
       await expect(tab).toContainText(extra, { timeout: 20_000 });
       await expect(tab.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
       await page.screenshot({ path: testInfo.outputPath(shot), fullPage: true });
-      checked += 1;
-    }
-    if (checked === 0) test.skip(true, '四个报价页的上游都暂时不可达');
-  });
+    });
+  }
 
   test('ETF / 可转债 / 加密货币：榜单各有真实行', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await openMarket(page);
 
     const etf = await openMarketTab(page, 'etf');
-    if (!await waitForRows(page, etf)) test.skip(true, '东财 ETF 榜单上游暂时不可达');
+    if (!await waitForRows(page, etf, 75_000, '.dsh-invest-market-etf-row')) {
+      await skipUnavailableBoards(etf.locator('.dsh-invest-market-etf-lane'), 'ETF 榜单');
+    }
     await expect(etf).toContainText(/成交额|turnover/, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('market-etf.png'), fullPage: true });
 
     const convertible = await openMarketTab(page, 'convertible');
-    if (!await waitForRows(page, convertible)) test.skip(true, '新浪可转债榜单上游暂时不可达');
+    if (!await waitForRows(page, convertible)) {
+      await skipUnavailableBoards(convertible.locator('[data-module^="cb-"]'), '可转债榜单');
+    }
     await expect(convertible).toContainText(/可转债|Convertible bonds/, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('market-convertible.png'), fullPage: true });
 
@@ -262,7 +250,9 @@ test.describe('US-17b 其余分类与缺口', () => {
     test.setTimeout(240_000);
     await openMarket(page);
     const etf = await openMarketTab(page, 'etf');
-    if (!await waitForRows(page, etf, 90_000)) test.skip(true, '东财 ETF 榜单上游暂时不可达');
+    if (!await waitForRows(page, etf, 90_000, '.dsh-invest-market-etf-row')) {
+      await skipUnavailableBoards(etf.locator('.dsh-invest-market-etf-lane'), 'ETF 榜单');
+    }
 
     // 窄栏一次只看一张榜；默认榜没有行时用页面自己的分段控件切到有行的那张。
     const activeRow = etf.locator('.dsh-invest-market-etf-lane[data-active="true"] .dsh-invest-market-etf-row.is-clickable');
@@ -270,7 +260,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     for (let index = 0; index < await segments.count() && await activeRow.count() === 0; index += 1) {
       await segments.nth(index).click();
     }
-    if (await activeRow.count() === 0) test.skip(true, 'ETF 榜单没有可点的行');
+    await expect(activeRow.first(), 'ETF 有行时必须能点击进入详情').toBeVisible();
     await activeRow.first().click();
     const detail = page.getByTestId('instrument-detail-page').last();
     await expect(detail).toBeVisible({ timeout: 20_000 });
@@ -361,7 +351,8 @@ test.describe('US-17b 其余分类与缺口', () => {
     test.setTimeout(180_000);
     await openMarket(page);
     const global = await openMarketTab(page, 'global');
-    if (!await waitForRows(page, global, 90_000)) test.skip(true, '新浪全球指数上游暂时不可达');
+    const indices = global.locator('[data-section="global-indices"]');
+    if (!await waitForRows(page, indices, 90_000)) await skipUnavailableBoards(indices, '全球指数');
 
     await global.locator('[data-quote-id="hsi"]').click();
     await expect(page.locator('.dsh-invest-page-stack')).toBeVisible({ timeout: 20_000 });
