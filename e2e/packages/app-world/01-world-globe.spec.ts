@@ -219,5 +219,25 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     expect(await root.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath('world-04-narrow-table.png'), fullPage: true });
+
+    const sheet = root.getByTestId('world-side');
+    const scroll = sheet.locator('.dsh-invest-world-table-scroll');
+    const originalHeight = await sheet.evaluate(element => element.clientHeight);
+    await scroll.hover();
+    await page.mouse.wheel(0, 130);
+    await expect(sheet).toHaveAttribute('data-expanded', 'true');
+    await expect.poll(() => sheet.evaluate(element => element.clientHeight)).toBeGreaterThan(originalHeight + 100);
+    await root.getByTestId('world-sort-change').click();
+    await expect(sheet.locator('th[aria-sort="descending"]')).toContainText(/变化|Change/);
+    await sheet.locator('.dsh-invest-world-table-filter [role="tab"]').nth(1).click();
+    await expect.poll(() => scroll.evaluate(element => element.scrollTop)).toBe(0);
+    expect(await scroll.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: testInfo.outputPath('world-12-expanded.png'), fullPage: true });
+    await sheet.locator('.dsh-invest-world-panel-tabs [role="tab"]').first().click();
+    await expect(root).toHaveAttribute('data-panel-kind', 'data');
+    await expect(sheet).toHaveAttribute('data-expanded', 'true');
+    await sheet.getByTestId('world-side-expand').click();
+    await expect(sheet).toHaveAttribute('data-expanded', 'false');
   });
 });

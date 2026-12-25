@@ -76,11 +76,15 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.1",
     "dsh-invest": "workspace:^",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-client-ui-primitives": {
+      "optional": true
+    },
     "react": {
       "optional": true
     },
@@ -89,6 +93,7 @@
     }
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

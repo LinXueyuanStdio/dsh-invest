@@ -28,6 +28,7 @@ import {
   type LocaleSource,
 } from './i18n.ts';
 import { ensureStyles } from './styles.ts';
+import { warmOpening } from './prewarm.ts';
 import { WorldSurface } from './world-surface.tsx';
 
 /** 插件名。 */
@@ -136,6 +137,7 @@ export function apply(ctx: ClientCtx): void {
       if (!invest.features.includes('nav')) return;
       ensureStyles();
       const data: InvestDataApi = invest.data;
+      const cancelWarmup = warmOpening(data);
       const askAi = (workspace: string | undefined) => (prompt: string): boolean => {
         if (startSession === undefined) return false;
         return startSession(workspace, { prompt, whenDraftExists: 'append' });
@@ -195,6 +197,7 @@ export function apply(ctx: ClientCtx): void {
       }
 
       return () => {
+        cancelWarmup();
         try {
           navDispose?.();
         } catch {

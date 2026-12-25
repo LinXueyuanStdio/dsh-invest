@@ -1,8 +1,7 @@
 /**
  * 把 `ctx.invest.data` 的 dataset 推送折成世界页可直接用的状态。
  *
- * 只订阅一次、先吃缓存、首帧超时报可重试错误、旧值不抹掉、不可见即退订。
- * 与行情页同一条纪律；这里额外保留「上一份值」以便切换指标时地球不用先闪白。
+ * 只有同一请求可以沿用旧帧。不同国家、指标、年份的失败绝不能折成旧请求的成功。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
@@ -16,7 +15,7 @@ export interface DatasetErrorView {
 
 export interface DatasetView<T> {
   readonly status: 'loading' | 'ready' | 'empty' | 'error';
-  /** 最近一次成功值；请求新身份时可能还是上一份，`identity` 标出它是谁。 */
+  /** 只返回当前请求的值。 */
   readonly value?: T;
   readonly identity: string;
   readonly asOf?: number;
@@ -59,11 +58,6 @@ function identityOf(dataset: string, params: unknown): string {
   return `${dataset}\u0000${stableParams(params)}`;
 }
 
-/** 订阅身份的稳定字符串；页面用它判断 `view.value` 是不是当前请求的旧帧。 */
-export function requestIdentityOf(dataset: string, params: unknown): string {
-  return identityOf(dataset, params);
-}
-
 function failureOf(error: unknown): DatasetErrorView {
   if (typeof error === 'object' && error !== null) {
     const record = error as Record<string, unknown>;
@@ -77,12 +71,16 @@ function failureOf(error: unknown): DatasetErrorView {
   return { code: 'unknown', message: String(error) };
 }
 
-function frameValue<T>(frame: FrameLike): T | null {
-  return frame.data === null || frame.data === undefined ? null : frame.data as T;
+function frameState<T>(identity: string, frame: FrameLike, cached: boolean): State<T> {
+  if (frame.data == null) return { status: 'empty', identity, stale: false, cached };
+  return {
+    status: 'ready', identity, value: frame.data as T, asOf: frame.asOf ?? Date.now(),
+    stale: frame.stale === true, cached,
+  };
 }
 
 /**
- * 订阅一条 dataset。id / params 变化就是另一条订阅；旧值会保留，直到新帧到达。
+ * 订阅一条 dataset。id / params 变化就是另一条订阅；新请求只使用自己的缓存与推送。
  * @param data - 浏览器数据面。
  * @param id - dataset id。
  * @param params - 参数（键序无关）。
@@ -108,211 +106,87 @@ export function useDataset<T>(
   const timeoutMs = options.timeoutMs ?? FIRST_FRAME_TIMEOUT_MS;
   const paramsRef = useRef(params);
   paramsRef.current = params;
-  const requestKeyRef = useRef(identity);
-  requestKeyRef.current = identity;
   const [generation, setGeneration] = useState(0);
-  const [state, setState] = useState<State<T>>(() => {
-    if (!enabled || !active) {
-      return { status: 'loading', identity: '', stale: false, cached: false };
-    }
-    try {
-      const event = data.peek(id, params);
-      if (event !== undefined) {
-        const value = frameValue<T>(event);
-        return value === null
-          ? { status: 'empty', identity, stale: false, cached: true }
-          : {
-            status: 'ready',
-            value,
-            identity,
-            asOf: typeof event.asOf === 'number' ? event.asOf : Date.now(),
-            stale: event.stale === true,
-            cached: true,
-          };
-      }
-    } catch {
-      /* 旧数据读不到就当没有 */
-    }
-    return { status: 'loading', identity: '', stale: false, cached: false };
-  });
-  const stateRef = useRef(state);
-  stateRef.current = state;
+  const refreshKey = useRef<string | null>(null);
   const retry = useCallback(() => {
-    setState((current) => ({ ...current, status: 'loading', error: undefined }));
-    setGeneration((one) => one + 1);
-  }, []);
+    refreshKey.current = identity;
+    setGeneration(one => one + 1);
+  }, [identity]);
+
+  // 切换请求的第一帧就同步读取预热结果，不等 effect，也不把旧值交给新指标。
+  const seed = useMemo<State<T>>(() => {
+    if (enabled && active) {
+      try {
+        const frame = data.peek(id, paramsRef.current);
+        if (frame) return frameState<T>(identity, frame, true);
+      } catch { /* 缓存不可用时以订阅为准 */ }
+    }
+    return { status: 'loading', identity, stale: false, cached: false };
+  }, [data, id, identity, enabled, active]);
+  const [state, setState] = useState(seed);
+  const current = state.identity === identity ? state : seed;
+  const currentRef = useRef(current);
+  currentRef.current = current;
 
   useEffect(() => {
-    if (!enabled || !active) return undefined;
+    if (!enabled || !active) return;
+    const args = paramsRef.current;
+    const refresh = refreshKey.current === identity;
+    refreshKey.current = null;
     let closed = false;
+    let received = false;
+    let off: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const currentIdentity = identityOf(id, paramsRef.current);
-    const settle = (next: State<T>): void => {
+    let latest = currentRef.current;
+    const update = (next: State<T>) => {
       if (closed) return;
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        timer = undefined;
-      }
-      stateRef.current = next;
+      clearTimeout(timer);
+      latest = next;
       setState(next);
     };
-    const keepPrevious = (): State<T> => {
-      const previous = stateRef.current;
-      return previous.value !== undefined
-        ? { ...previous, status: 'loading', stale: true, cached: false, error: undefined }
-        : { status: 'loading', identity: currentIdentity, stale: false, cached: false };
+    const fail = (error: unknown) => {
+      update(latest.value !== undefined
+        ? { ...latest, status: 'ready', stale: true, error: failureOf(error) }
+        : { status: 'error', identity, stale: false, cached: false, error: failureOf(error) });
     };
-    const seeded = (() => {
-      try {
-        const event = data.peek(id, paramsRef.current);
-        if (event === undefined) return undefined;
-        const value = frameValue<T>(event);
-        return value === null
-          ? { status: 'empty' as const, identity: currentIdentity, stale: false, cached: true }
-          : {
-            status: 'ready' as const,
-            value,
-            identity: currentIdentity,
-            asOf: typeof event.asOf === 'number' ? event.asOf : Date.now(),
-            stale: event.stale === true,
-            cached: true,
-          };
-      } catch {
-        return undefined;
-      }
-    })();
-
-    if (seeded !== undefined) {
-      settle(seeded);
-    } else {
-      const previous = stateRef.current;
-      if (previous.identity === currentIdentity && previous.status === 'ready') {
-        // 同一身份的显式重订：画面不退回加载态。
-      } else if (previous.value !== undefined) {
-        settle(keepPrevious());
-      } else {
-        settle({ status: 'loading', identity: currentIdentity, stale: false, cached: false });
-      }
+    if (latest === seed || latest.value === undefined) update(seed);
+    if (latest.status === 'loading') {
+      timer = setTimeout(() => fail({
+        code: 'timeout', message: `dataset 在 ${Math.round(timeoutMs / 1000)} 秒内没有发出第一帧`,
+      }), timeoutMs);
     }
-
-    if (seeded === undefined && typeof data.ready === 'function') {
+    if (latest.value === undefined && data.ready) {
       void data.ready().then(() => {
-        if (closed) return;
-        if (stateRef.current.identity === currentIdentity && stateRef.current.status === 'ready') return;
-        try {
-          const event = data.peek(id, paramsRef.current);
-          if (event === undefined) return;
-          const value = frameValue<T>(event);
-          settle(value === null
-            ? { status: 'empty', identity: currentIdentity, stale: false, cached: true }
-            : {
-              status: 'ready',
-              value,
-              identity: currentIdentity,
-              asOf: typeof event.asOf === 'number' ? event.asOf : Date.now(),
-              stale: event.stale === true,
-              cached: true,
-            });
-        } catch {
-          /* 缓存恢复失败不影响订阅 */
+        if (closed || received) return;
+        const event = data.peek(id, args);
+        if (!event) return;
+        const restored = frameState<T>(identity, event, true);
+        if (latest.status === 'error') {
+          if (restored.value !== undefined) update({ ...restored, stale: true, error: latest.error });
+        } else {
+          update(restored);
         }
-      });
+      }).catch(() => { /* 缓存恢复失败不影响订阅 */ });
     }
-
-    timer = setTimeout(() => {
-      timer = undefined;
-      if (stateRef.current.identity === currentIdentity && stateRef.current.status !== 'loading') return;
-      setState((previous) => {
-        const next: State<T> = {
-          ...previous,
-          status: 'error',
-          error: { code: 'timeout', message: `dataset 在 ${Math.round(timeoutMs / 1000)} 秒内没有发出第一帧` },
-        };
-        stateRef.current = next;
-        return next;
-      });
-    }, timeoutMs);
-
-    let off: (() => void) | undefined;
     try {
-      off = data.subscribe(
-        id,
-        paramsRef.current,
-        (frame) => {
-          const value = frameValue<T>(frame);
-          settle(value === null
-            ? { status: 'empty', identity: currentIdentity, stale: false, cached: false }
-            : {
-              status: 'ready',
-              value,
-              identity: currentIdentity,
-              asOf: typeof frame.asOf === 'number' ? frame.asOf : Date.now(),
-              stale: frame.stale === true,
-              cached: false,
-            });
-        },
-        (error) => {
-          if (closed) return;
-          const previous = stateRef.current;
-          if (previous.value !== undefined) {
-            settle({ ...previous, status: 'ready', stale: true, error: failureOf(error) });
-            return;
-          }
-          settle({
-            status: 'error',
-            identity: currentIdentity,
-            stale: false,
-            cached: false,
-            error: failureOf(error),
-          });
-        },
-        (status) => {
-          if (closed) return;
-          if (status === 'down' || status === 'retrying') {
-            const previous = stateRef.current;
-            if (previous.status === 'ready') settle({ ...previous, stale: true });
-            else if (status === 'down' && previous.status === 'loading') {
-              settle({
-                status: 'error',
-                identity: currentIdentity,
-                stale: false,
-                cached: false,
-                error: { code: 'down', message: 'dataset 订阅已断开' },
-              });
-            }
-          }
-        },
-      );
-    } catch (error) {
-      settle({
-        status: 'error',
-        identity: currentIdentity,
-        stale: false,
-        cached: false,
-        error: failureOf(error),
+      off = data.subscribe(id, args, frame => {
+        received = true;
+        update(frameState<T>(identity, frame, false));
+      }, fail, status => {
+        if (status === 'down') fail({ code: 'down', message: 'dataset 订阅已断开' });
+        else if (status === 'retrying' && latest.value !== undefined) update({ ...latest, stale: true });
       });
+      // 账本在退订宽限期内复用原句柄，仅重订不会触发重读。
+      if (refresh) data.refresh(id, args);
+    } catch (error) {
+      fail(error);
     }
-
     return () => {
       closed = true;
-      if (timer !== undefined) clearTimeout(timer);
-      try {
-        off?.();
-      } catch {
-        /* 退订失败不应拖垮页面卸载 */
-      }
+      clearTimeout(timer);
+      try { off?.(); } catch { /* 退订失败不影响卸载 */ }
     };
-    // identity 覆盖 params 的内容；params 对象本身不参与依赖，避免每次渲染重订。
-  }, [data, id, identity, enabled, active, generation, nonce, retry, timeoutMs]);
+  }, [data, id, identity, enabled, active, generation, nonce, timeoutMs, seed]);
 
-  return useMemo(() => ({
-    status: state.status,
-    ...(state.value === undefined ? {} : { value: state.value }),
-    identity: state.identity,
-    ...(state.asOf === undefined ? {} : { asOf: state.asOf }),
-    stale: state.stale,
-    cached: state.cached,
-    ...(state.error === undefined ? {} : { error: state.error }),
-    retry,
-  }), [state, retry]);
+  return useMemo(() => ({ ...current, retry }), [current, retry]);
 }

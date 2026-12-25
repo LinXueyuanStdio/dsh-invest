@@ -1491,27 +1491,16 @@ function snapshotRowsOf(
  */
 export async function readSnapshot(fetch: FetchJson, params: SnapshotParams): Promise<SnapshotPayload> {
   const url = snapshotUrl(params);
-  let currentRows: readonly unknown[];
-  let previousRows: readonly unknown[] = [];
-  let lastUpdated: string | null;
-  if (params.year === undefined) {
-    const page = await snapshotPages(fetch, url, '指标横截面');
-    currentRows = page.rows;
-    lastUpdated = page.lastUpdated;
-  } else {
-    const current = await snapshotPages(fetch, url, '指标横截面');
-    currentRows = current.rows;
-    lastUpdated = current.lastUpdated;
-    const year = Number(params.year);
-    if (year > 1960) {
-      const before = await snapshotPages(
-        fetch,
-        snapshotUrl({ ...params, year: String(year - 1) }),
-        '指标横截面',
-      );
-      previousRows = before.rows;
-    }
-  }
+  // 两个年份互不依赖，共用这次读的时限。首年和最新值仍只请求一次。
+  const year = Number(params.year);
+  const [page, before] = await Promise.all([
+    snapshotPages(fetch, url, '指标横截面'),
+    year > 1960
+      ? snapshotPages(fetch, snapshotUrl({ ...params, year: String(year - 1) }), '指标横截面')
+      : undefined,
+  ]);
+  const { rows: currentRows, lastUpdated } = page;
+  const previousRows = before?.rows ?? [];
   let current: ReadonlyMap<string, SnapshotObservation>;
   let previous: ReadonlyMap<string, SnapshotObservation>;
   if (params.year === undefined) {

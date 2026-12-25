@@ -3,7 +3,7 @@
  *
  * 数据来自 `worldbank:countries`、`worldbank:sources`、`worldbank:snapshot`、
  * `worldbank:indicator`、`worldbank:indicators`（搜索）与 `natural-earth:countries`。
- * 页面不 fetch，也不自己缓存；重试只重订阅。
+ * 页面不 fetch，也不自己缓存；手动重试由核心刷新。
  */
 import {
   useCallback,
@@ -21,7 +21,6 @@ import {
   Minimize2,
   Pause,
   Play,
-  X,
 } from 'lucide-react';
 import type { InvestDataApi, LocaleId } from 'dsh-invest/client/service';
 import type {
@@ -48,7 +47,8 @@ import {
   type WorldPrefs,
   type WorldMode,
 } from './prefs.ts';
-import { useDataset, requestIdentityOf } from './use-dataset.ts';
+import { useDataset } from './use-dataset.ts';
+import { snapshotParams, warmDataset } from './prewarm.ts';
 import { useCountryProfiles, type CountryProfileView } from './use-country-profiles.tsx';
 import {
   buildSnapshotModel,
@@ -70,6 +70,7 @@ import {
 } from './format.ts';
 import { GlobeStage } from './components/globe-stage.tsx';
 import { WorldToolbar } from './components/world-toolbar.tsx';
+import { WorldPanel } from './components/world-panel.tsx';
 import { WorldTable } from './components/world-table.tsx';
 import { WorldPulse } from './components/world-pulse.tsx';
 import { WorldOverview } from './components/world-overview.tsx';
@@ -102,6 +103,13 @@ const PROMPT_FACTS = [
 /** 把本地偏好与 AI / 页面栈带来的聚焦合并，页面只读一次。 */
 function initialPrefsOf(storage: PrefsStorage | undefined, focus: WorldFocus | undefined): WorldPrefs {
   return applyFocusToPrefs(loadWorldPrefs(storage), focus);
+}
+
+function scenePrefs(prefs: WorldPrefs, scene: typeof WORLD_TOUR_SCENES[number]): WorldPrefs {
+  return {
+    ...prefs, indicator: scene.indicator, lens: scene.lens, mode: scene.mode,
+    year: null, selectedCountry: scene.country,
+  };
 }
 
 function promptFactsOf(
@@ -207,7 +215,12 @@ export function WorldPage({
   onCloseStack,
   autoTour = true,
 }: WorldPageProps) {
-  const [prefs, setPrefs] = useState<WorldPrefs>(() => initialPrefsOf(storage, initialFocus));
+  const reducedMotion = useReducedMotion();
+  const playOnOpen = initialFocus === undefined && autoTour && !reducedMotion;
+  const [prefs, setPrefs] = useState<WorldPrefs>(() => {
+    const saved = initialPrefsOf(storage, initialFocus);
+    return playOnOpen ? scenePrefs(saved, WORLD_TOUR_SCENES[0]!) : saved;
+  });
   const [metricHint, setMetricHint] = useState<{ readonly id: string; readonly name: string } | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [centerOn, setCenterOn] = useState<CenterRequest | null>(null);
@@ -223,10 +236,8 @@ export function WorldPage({
   const initialFocusCentered = useRef(false);
   const deckId = useId();
   const { colors, scheme } = useHostColors();
-  const reducedMotion = useReducedMotion();
-  const [tourMode, setTourMode] = useState<WorldTourMode>(() => (
-    initialFocus === undefined && autoTour && !reducedMotion ? 'playing' : 'off'
-  ));
+  const [tourMode, setTourMode] = useState<WorldTourMode>(playOnOpen ? 'playing' : 'off');
+  const tourTouch = useRef<number | undefined>(undefined);
   const [tourStep, setTourStep] = useState(0);
   const [tourCardHover, setTourCardHover] = useState(false);
   // 指针扫过几十个国家时不要每个都发一条 12 指标的档案读；停稳 350ms 再取。
@@ -267,7 +278,7 @@ export function WorldPage({
   const countryById = useMemo(() => new Map(countries.map((info) => [info.id, info])), [countries]);
   const shapeById = useMemo(() => new Map(shapes.map((shape) => [shape.id, shape])), [shapes]);
   const usableCountries = useMemo(() => countries.filter((info) => !info.aggregate), [countries]);
-  const countriesReady = countriesState.value !== undefined;
+  const countriesReady = usableCountries.length > 0;
   const allowedIds = useMemo(() => new Set(usableCountries.map((info) => info.id)), [usableCountries]);
 
   const selectedId = useMemo(() => {
@@ -292,17 +303,10 @@ export function WorldPage({
   const selectedShape = selectedId === null ? undefined : shapeById.get(selectedId);
   const selectedCurated = curatedMetricOf(prefs.indicator);
 
-  const snapshotParams = useMemo(() => ({
-    indicator: prefs.indicator,
-    source: '2',
-    ...(prefs.year === null ? {} : { year: prefs.year }),
-  }), [prefs.indicator, prefs.year]);
-  const snapshotState = useDataset<SnapshotPayload>(data, 'worldbank:snapshot', snapshotParams, { timeoutMs: 30_000 });
-  const snapshotIdentity = useMemo(
-    () => requestIdentityOf('worldbank:snapshot', snapshotParams),
-    [snapshotParams],
+  const snapshotState = useDataset<SnapshotPayload>(
+    data, 'worldbank:snapshot', snapshotParams(prefs.indicator, prefs.year), { timeoutMs: 30_000 },
   );
-  const currentSnapshot = snapshotState.identity === snapshotIdentity ? snapshotState.value : undefined;
+  const currentSnapshot = snapshotState.value;
   const officialName = currentSnapshot?.indicator.name
     ?? (metricHint?.id === prefs.indicator ? metricHint.name : undefined);
   const effectiveMetric = useMemo<CuratedMetric>(() => effectiveMetricOf(
@@ -315,7 +319,18 @@ export function WorldPage({
     if (currentSnapshot === undefined || !countriesReady) return null;
     return buildSnapshotModel(currentSnapshot.rows, effectiveMetric, allowedIds);
   }, [currentSnapshot, countriesReady, effectiveMetric, allowedIds]);
-  const snapshotForStage = model === null ? undefined : currentSnapshot;
+  // 国界本身有 ISO3，可先着色。国家目录到齐后才发布包含小型经济体、剔除聚合区的全球排名。
+  const globeModel = useMemo(() => {
+    if (model || !currentSnapshot || !shapes.length) return model;
+    return buildSnapshotModel(currentSnapshot.rows, effectiveMetric, new Set(shapeById.keys()));
+  }, [model, currentSnapshot, effectiveMetric, shapes, shapeById]);
+  const catalogPending = currentSnapshot !== undefined && !countriesReady;
+  const catalogFailed = catalogPending && countriesState.status !== 'loading';
+  const panelState = catalogPending ? {
+    ...countriesState, status: catalogFailed ? 'error' as const : 'loading' as const,
+    error: catalogFailed ? { code: 'catalog', message: t('globe.catalogError') } : undefined,
+  } : snapshotState;
+  const panelSnapshot = model === null ? undefined : currentSnapshot;
   const lensId = selectedCurated?.lens ?? prefs.lens;
   const lensMetrics = useMemo(
     () => WORLD_LENSES.find((lens) => lens.id === lensId)?.metrics ?? [],
@@ -468,19 +483,18 @@ export function WorldPage({
 
   const tourActive = tourMode !== 'off';
   const tourScene = WORLD_TOUR_SCENES[tourStep % WORLD_TOUR_SCENES.length]!;
-  const tourReady = currentSnapshot !== undefined && model !== null;
+  // 首帧错误和空结果也要结束等待，自动巡游可继续前往下一幕。
+  const tourReady = prefs.indicator === tourScene.indicator && panelState.status !== 'loading';
   const tourHeld = tourCardHover;
+  useEffect(() => {
+    if (!tourReady || tourMode !== 'playing' || prefs.indicator !== tourScene.indicator) return;
+    const next = WORLD_TOUR_SCENES[(tourStep + 1) % WORLD_TOUR_SCENES.length]!;
+    return warmDataset(data, 'worldbank:snapshot', snapshotParams(next.indicator), 400);
+  }, [data, tourMode, tourReady, tourStep, tourScene, prefs.indicator]);
 
   useEffect(() => {
     if (!tourActive) return;
-    setPrefs((previous) => ({
-      ...previous,
-      indicator: tourScene.indicator,
-      lens: tourScene.lens,
-      mode: tourScene.mode,
-      year: null,
-      selectedCountry: tourScene.country,
-    }));
+    setPrefs(previous => scenePrefs(previous, tourScene));
     setMetricHint(null);
     setHoveredId(null);
     if (tourScene.country !== null) centerCountry(tourScene.country);
@@ -698,8 +712,11 @@ export function WorldPage({
         <GlobeStage
           shapesState={shapesState}
           snapshotState={snapshotState}
-          snapshot={snapshotForStage}
-          model={model}
+          snapshot={currentSnapshot}
+          model={globeModel}
+          catalogPending={catalogPending}
+          catalogFailed={catalogFailed}
+          retryCatalog={countriesState.retry}
           metric={effectiveMetric}
           mode={prefs.mode}
           colors={colors}
@@ -728,6 +745,16 @@ export function WorldPage({
         {tourActive ? (
           <div
             className="dsh-invest-world-tour-wrap"
+            onTouchStart={event => {
+              tourTouch.current = event.touches.length === 1 ? event.touches[0]!.clientY : undefined;
+            }}
+            onTouchMove={event => {
+              if (event.touches.length !== 1) tourTouch.current = undefined;
+              if (tourTouch.current !== undefined && tourTouch.current - event.touches[0]!.clientY > 28) openDeck();
+            }}
+            onWheel={event => {
+              if (!event.ctrlKey && event.deltaY > Math.max(12, Math.abs(event.deltaX))) openDeck();
+            }}
             onPointerEnter={() => { setTourCardHover(true); }}
             onPointerLeave={() => { setTourCardHover(false); }}
           >
@@ -739,6 +766,7 @@ export function WorldPage({
               playing={tourMode === 'playing'}
               held={tourHeld}
               ready={tourReady}
+              onRetry={panelState.status === 'error' ? panelState.retry : undefined}
               metric={effectiveMetric}
               model={model}
               row={selectedRow}
@@ -759,34 +787,22 @@ export function WorldPage({
             />
           </div>
         ) : null}
-        <aside
+        <WorldPanel
           id={deckId}
-          className="dsh-invest-world-side"
-          data-testid="world-side"
-          aria-label={tableOpen ? t('table.title') : t('header.data')}
-          data-panel-kind={sidePanel ?? 'closed'}
-          aria-hidden={sidePanel === null}
+          panel={sidePanel}
+          selectedId={selectedId}
+          t={t}
+          onChange={panel => { if (panel === 'table') openTable(); else openDeck(); }}
+          onDismiss={dismissPanels}
         >
-          <div className="dsh-invest-world-side-bar">
-            <button
-              type="button"
-              className="dsh-invest-world-side-dismiss"
-              data-testid="world-side-dismiss"
-              onClick={dismissPanels}
-              title={t('panel.dismiss')}
-            >
-              <X size={14} aria-hidden="true" />
-              <span>{t('panel.dismiss')}</span>
-            </button>
-          </div>
           {tableOpen ? (
             <WorldTable
-              snapshot={snapshotForStage}
+              snapshot={panelSnapshot}
               model={model}
               metric={effectiveMetric}
-              status={snapshotState.status}
-              stale={snapshotState.stale}
-              errorMessage={snapshotState.error?.message}
+              status={panelState.status}
+              stale={panelState.stale}
+              errorMessage={panelState.error?.message}
               countryById={countryById}
               shapeById={shapeById}
               activeId={tableHoverId}
@@ -794,7 +810,7 @@ export function WorldPage({
               locale={locale}
               onPreviewCountry={previewTableRow}
               onSelectCountry={(id) => { selectCountry(id, true); }}
-              onRetry={snapshotState.retry}
+              onRetry={panelState.retry}
             />
           ) : (
             <>
@@ -819,12 +835,12 @@ export function WorldPage({
                   info={selectedInfo}
                   shape={selectedShape}
                   metric={effectiveMetric}
-                  snapshot={snapshotForStage}
+                  snapshot={panelSnapshot}
                   model={model}
                   profile={selectedProfile}
-                  snapshotStatus={snapshotState.status}
-                  snapshotError={snapshotState.error}
-                  snapshotRetry={snapshotState.retry}
+                  snapshotStatus={panelState.status}
+                  snapshotError={panelState.error}
+                  snapshotRetry={panelState.retry}
                   inCompare={compareIds.includes(selectedInfo.id)}
                   compareFull={compareIds.length >= 3}
                   t={t}
@@ -839,20 +855,20 @@ export function WorldPage({
               ) : (
                 <>
                   <WorldOverview
-                    snapshot={snapshotForStage}
+                    snapshot={panelSnapshot}
                     model={model}
                     metric={effectiveMetric}
                     mode={prefs.mode}
-                    status={snapshotState.status}
-                    stale={snapshotState.stale}
-                    errorMessage={snapshotState.error?.message}
+                    status={panelState.status}
+                    stale={panelState.stale}
+                    errorMessage={panelState.error?.message}
                     countries={usableCountries}
                     countryById={countryById}
                     shapeById={shapeById}
                     t={t}
                     locale={locale}
                     onSelectCountry={(id) => { selectCountry(id, true); }}
-                    onRetry={snapshotState.retry}
+                    onRetry={panelState.retry}
                   />
                   <AiPrompts t={t} prompts={aiPrompts} askAi={askAi} />
                 </>
@@ -875,7 +891,7 @@ export function WorldPage({
               </footer>
             </>
           )}
-        </aside>
+        </WorldPanel>
       </div>
     </div>
   );

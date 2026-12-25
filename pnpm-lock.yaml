@@ -49,6 +49,9 @@ importers:
         specifier: ^0.188.0
         version: 0.188.0
     devDependencies:
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.0.4)
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12

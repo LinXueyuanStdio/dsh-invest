@@ -59,6 +59,9 @@ const TOOLTIP_METRICS = [
 ] as const;
 
 export interface GlobeStageProps {
+  readonly catalogPending: boolean;
+  readonly catalogFailed: boolean;
+  readonly retryCatalog: () => void;
   readonly shapesState: DatasetView<NaturalEarthCountriesPayload>;
   readonly snapshotState: DatasetView<SnapshotPayload>;
   /** 与当前指标身份匹配的横截面；加载新指标时可能为 undefined。 */
@@ -123,6 +126,9 @@ function TooltipFact({
  */
 export function GlobeStage({
   shapesState,
+  catalogPending,
+  catalogFailed,
+  retryCatalog,
   snapshotState,
   snapshot,
   model,
@@ -191,7 +197,7 @@ export function GlobeStage({
 
   const dataReady = snapshot !== undefined && snapshot.rows.length > 0 && model !== null;
   const hasShapes = countries.length > 0;
-  const boundariesError = shapesState.status === 'error' && !hasShapes;
+  const boundariesError = shapesState.status !== 'loading' && !hasShapes;
   const snapshotError = snapshotState.status === 'error' && snapshot === undefined;
   const snapshotEmpty = snapshot === undefined && snapshotState.status === 'empty';
   const loadingSnapshot = !boundariesError && snapshot === undefined && !snapshotError && !snapshotEmpty;
@@ -244,7 +250,7 @@ export function GlobeStage({
     : (countryNameOf(hoverInfo, hoverShape, locale)
       || hoverRow?.name
       || hover.id);
-  const hoverRank = hover === null || mode === 'change' ? undefined : model?.ranks.get(hover.id);
+  const hoverRank = catalogPending || hover === null || mode === 'change' ? undefined : model?.ranks.get(hover.id);
   const hoverProfileLoading = hoverProfile === undefined
     || (hoverProfile.status === 'loading' && hoverProfile.readings.size === 0);
   const hoverProfileError = hoverProfile?.status === 'error' && hoverProfile.readings.size === 0;
@@ -348,10 +354,7 @@ export function GlobeStage({
             <button type="button" className="dsh-invest-world-text-button" onClick={snapshotState.retry}>{t('common.retry')}</button>
           </div>
         ) : null}
-        {hasShapes && snapshotEmpty ? (
-          <div className="dsh-invest-world-globe-state" role="status">{t('globe.empty')}</div>
-        ) : null}
-        {hasShapes && snapshot !== undefined && (snapshot.rows.length === 0 || model?.rows.length === 0) ? (
+        {hasShapes && (snapshotEmpty || (snapshot !== undefined && !catalogPending && !model?.rows.length)) ? (
           <div className="dsh-invest-world-globe-state" role="status">{t('globe.empty')}</div>
         ) : null}
 
@@ -412,7 +415,14 @@ export function GlobeStage({
           </button>
         </div>
 
-        {snapshotState.stale && snapshot !== undefined ? (
+        {catalogPending && hasShapes ? (
+          <div className="dsh-invest-world-globe-note" role={catalogFailed ? 'alert' : 'status'}>
+            <span>{t(catalogFailed ? 'globe.catalogError' : 'globe.catalogLoading')}</span>
+            {catalogFailed ? (
+              <button type="button" className="dsh-invest-world-text-button" onClick={retryCatalog}>{t('common.retry')}</button>
+            ) : null}
+          </div>
+        ) : snapshotState.stale && snapshot !== undefined ? (
           <div className="dsh-invest-world-globe-note" role="status">
             <span>{t('globe.stale')}</span>
             <button type="button" className="dsh-invest-world-text-button" onClick={snapshotState.retry}>

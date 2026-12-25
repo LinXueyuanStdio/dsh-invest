@@ -830,10 +830,12 @@ describe('worldbank:snapshot', () => {
       };
     });
     const provider = providerOf(SNAPSHOT_DATASET);
-    const payload = await provider.read({
+    const pending = provider.read({
       params: { indicator: 'SP.POP.TOTL', year: '2024' }, port: fake.port, signal: SIGNAL,
-    }) as SnapshotPayload;
+    });
+    // 上一年不必等待当年返回。
     expect(fake.calls).toHaveLength(2);
+    const payload = await pending as SnapshotPayload;
     expect(fake.calls.map((one) => new URL(one.url).searchParams.get('date'))).toEqual(['2024', '2023']);
     expect(fake.calls.map((one) => new URL(one.url).searchParams.get('mrnev'))).toEqual([null, null]);
     expect(payload.year).toBe('2024');

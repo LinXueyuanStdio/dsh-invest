@@ -69,6 +69,7 @@ export function WorldToolbar({
           onOpenChange={setLensOpen}
         />
         <WorldMetricPicker
+          year={year}
           data={data}
           metric={metric}
           indicatorId={indicatorId}

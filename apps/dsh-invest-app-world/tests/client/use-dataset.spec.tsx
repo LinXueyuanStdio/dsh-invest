@@ -41,6 +41,30 @@ describe('useDataset', () => {
     mounted.unmount();
   });
 
+  it('超时不拆订阅，迟到的数据能恢复，同一请求再次失败才沿用旧帧', async () => {
+    vi.useFakeTimers();
+    const { api } = worldData();
+    let deliver!: Parameters<InvestDataApi['subscribe']>[2];
+    let fail!: Parameters<InvestDataApi['subscribe']>[3];
+    api.subscribe = (_id, _params, onData, onError) => {
+      deliver = onData;
+      fail = onError;
+      return () => {};
+    };
+    const mounted = mount(<Probe api={api} />);
+    try {
+      const button = mounted.query('button') as HTMLButtonElement;
+      await act(async () => { await vi.advanceTimersByTimeAsync(FIRST_FRAME_TIMEOUT_MS + 1); });
+      expect(button.dataset['status']).toBe('error');
+      act(() => deliver({ data: {}, asOf: 100 }));
+      expect(button.dataset['status']).toBe('ready');
+      expect(button.dataset['stale']).toBe('0');
+      act(() => fail?.({ code: 'upstream-error', message: 'offline', retryable: true }));
+      expect(button.dataset['status']).toBe('ready');
+      expect(button.dataset['stale']).toBe('1');
+    } finally { mounted.unmount(); }
+  });
+
   it('active=false 不订阅', async () => {
     const data = worldData();
     const mounted = mount(<Probe api={data.api} active={false} />);

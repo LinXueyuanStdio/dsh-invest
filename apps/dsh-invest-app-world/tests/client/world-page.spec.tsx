@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import type { SnapshotPayload } from '../../src/shared/contracts.ts';
 import { WorldPage } from '../../src/client/world-page.tsx';
 import { translatorFor } from '../../src/client/i18n.ts';
 import {
@@ -28,6 +29,57 @@ function byTestId(root: ParentNode, id: string): HTMLElement | null {
 }
 
 describe('WorldPage', () => {
+  it('切换年份后首帧失败不能把上一年的成功当成当前帧，重试触发刷新', async () => {
+    const { api } = worldData();
+    const subscribe = api.subscribe;
+    let fail = true;
+    api.subscribe = (id, params, onData, onError, onStatus) => {
+      if (fail && id === 'worldbank:snapshot' && (params as { year?: string }).year) {
+        fail = false;
+        onError?.({ code: 'upstream-error', message: 'unavailable', retryable: true });
+        return () => {};
+      }
+      return subscribe(id, params, onData, onError, onStatus);
+    };
+    const mounted = mount(<WorldPage autoTour={false} data={api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />);
+    try {
+      await settle();
+      act(() => { byTestId(mounted.container, 'world-year-prev')!.click(); });
+      await settle();
+      const retry = mounted.query('.dsh-invest-world-globe [role="alert"] button') as HTMLButtonElement;
+      expect(retry).not.toBeNull();
+      expect(mounted.query('.dsh-invest-world-legend-ticks')).toBeNull();
+      act(() => { retry.click(); });
+      await settle();
+      expect(api.refresh).toHaveBeenCalledWith('worldbank:snapshot', expect.objectContaining({ year: '2023' }));
+      expect(mounted.query('.dsh-invest-world-legend-ticks')).not.toBeNull();
+    } finally { mounted.unmount(); }
+  });
+
+  it('国家目录失败时国界可以先着色，重试只刷新目录', async () => {
+    const { api } = worldData();
+    const subscribe = api.subscribe;
+    let fail = true;
+    api.subscribe = (id, params, onData, onError, onStatus) => {
+      if (fail && id === 'worldbank:countries') {
+        fail = false;
+        onError?.({ code: 'upstream-error', message: 'unavailable', retryable: true });
+        return () => {};
+      }
+      return subscribe(id, params, onData, onError, onStatus);
+    };
+    const mounted = mount(<WorldPage autoTour={false} data={api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />);
+    try {
+      await settle();
+      expect(mounted.query('.dsh-invest-world-legend-ticks')).not.toBeNull();
+      expect(mounted.query('.dsh-invest-world-globe [role="alert"]')?.textContent).toContain('国家目录');
+      act(() => { (mounted.query('.dsh-invest-world-globe [role="alert"] button') as HTMLButtonElement).click(); });
+      await settle();
+      expect(api.refresh).toHaveBeenCalledWith('worldbank:countries', {});
+      expect(mounted.query('.dsh-invest-world-globe [role="alert"]')).toBeNull();
+    } finally { mounted.unmount(); }
+  });
+
   it('读取真实形状的数据，呈现世界脉搏、排行、图例与收入组', async () => {
     const data = worldData();
     const mounted = mount(
@@ -182,6 +234,88 @@ describe('WorldPage', () => {
     mounted.unmount();
   });
 
+  it('表格按方向过滤并保留全球名次，升降序都把没有上期的国家放到最后', async () => {
+    const { api } = worldData();
+    const subscribe = api.subscribe;
+    api.subscribe = (id, params, onData, ...rest) => subscribe(id, params, event => {
+      if (id !== 'worldbank:snapshot') return onData(event);
+      const snapshot = event.data as SnapshotPayload;
+      const rows = snapshot.rows.map(row => ({
+        ...row, changePct: row.id === 'USA' ? null : row.id === 'CHN' ? -5 : 8,
+      }));
+      onData({ ...event, data: { ...snapshot, rows } });
+    }, ...rest);
+    const mounted = mount(<WorldPage autoTour={false} data={api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />);
+    const click = (id: string) => act(() => { byTestId(mounted.container, id)!.click(); });
+    const order = () => mounted.queryAll('tbody tr').map(row => row.getAttribute('data-country-id'));
+    try {
+      await settle();
+      click('world-table-toggle');
+      click('world-sort-value');
+      expect(order()).toEqual(['IND', 'CHN', 'USA']);
+      click('world-sort-change');
+      expect(order()).toEqual(['IND', 'CHN', 'USA']);
+      click('world-sort-change');
+      expect(order()).toEqual(['CHN', 'IND', 'USA']);
+      const tabs = mounted.queryAll('.dsh-invest-world-table-filter [role="tab"]') as HTMLButtonElement[];
+      act(() => { tabs[2]!.click(); });
+      expect(order()).toEqual(['CHN']);
+      expect(mounted.query('.dsh-invest-world-country-rank')?.textContent).toBe('2');
+      act(() => { tabs[1]!.click(); });
+      expect(order()).toEqual(['IND']);
+      expect(mounted.query('.dsh-invest-world-country-rank')?.textContent).toBe('3');
+    } finally { mounted.unmount(); }
+  });
+
+  it('滚动结束后恢复指针所在行的预览，键盘焦点可切换和打开档案', async () => {
+    vi.useFakeTimers();
+    const mounted = mount(<WorldPage autoTour={false} data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />);
+    try {
+      await settle();
+      act(() => { byTestId(mounted.container, 'world-table-toggle')!.click(); });
+      const page = byTestId(mounted.container, 'world-page')!;
+      const scroll = mounted.query('.dsh-invest-world-table-scroll')!;
+      const usa = byTestId(mounted.container, 'world-table-row-USA')!;
+      const china = byTestId(mounted.container, 'world-table-row-CHN')!;
+      act(() => { usa.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
+      act(() => { scroll.dispatchEvent(new Event('scroll')); });
+      expect(page.dataset['previewCountry']).toBe('');
+      await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+      expect(page.dataset['previewCountry']).toBe('USA');
+      act(() => { china.focus(); });
+      expect(page.dataset['previewCountry']).toBe('CHN');
+      act(() => { china.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+      expect(page.dataset['selectedCountry']).toBe('CHN');
+      expect(page.dataset['panelKind']).toBe('data');
+    } finally { mounted.unmount(); vi.useRealTimers(); }
+  });
+
+  it('触摸上滑展开，只有从列表顶部开始的下拉才恢复半屏', async () => {
+    const { api } = worldData();
+    const mounted = mount(<WorldPage autoTour={false} data={api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />);
+    try {
+      await settle();
+      act(() => { byTestId(mounted.container, 'world-table-toggle')!.click(); });
+      const panel = byTestId(mounted.container, 'world-side')!;
+      const scroll = mounted.query('.dsh-invest-world-table-scroll')!;
+      Object.defineProperty(mounted.query('.dsh-invest-world-grip')!, 'offsetHeight', { value: 20 });
+      const touch = (name: string, clientY: number) => act(() => {
+        scroll.dispatchEvent(Object.assign(new Event(name, { bubbles: true }), { touches: [{ clientY }] }));
+      });
+      touch('touchstart', 140);
+      touch('touchmove', 60);
+      expect(panel.dataset['expanded']).toBe('true');
+      scroll.scrollTop = 80;
+      touch('touchstart', 140);
+      scroll.scrollTop = 0;
+      touch('touchmove', 250);
+      expect(panel.dataset['expanded']).toBe('true');
+      touch('touchstart', 140);
+      touch('touchmove', 220);
+      expect(panel.dataset['expanded']).toBe('false');
+    } finally { mounted.unmount(); }
+  });
+
   it('国家数据表：图例打开，悬停一行联动定位与悬停详情，点击进入国家档案', async () => {
     const mounted = mount(
       <WorldPage autoTour={false} data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
@@ -227,6 +361,25 @@ describe('WorldPage', () => {
     expect(byTestId(mounted.container, 'world-dossier')).not.toBeNull();
     expect(byTestId(mounted.container, 'world-table-panel')).toBeNull();
     mounted.unmount();
+  });
+
+  it('巡游首屏不请求上次保存的指标，只预取下一幕，滚动卡片打开数据面板', async () => {
+    vi.useFakeTimers();
+    const data = worldData();
+    const mounted = mount(<WorldPage data={data.api} t={translatorFor('zh')} locale="zh"
+      storage={memoryStorage({ indicator: 'SP.DYN.LE00.IN', year: '2020' })} />);
+    try {
+      await settle();
+      expect(data.countOf('worldbank:snapshot')).toBe(1);
+      expect(data.lastParamsOf('worldbank:snapshot')?.['indicator']).toBe('NY.GDP.PCAP.CD');
+      await act(async () => { await vi.advanceTimersByTimeAsync(450); });
+      expect(data.countOf('worldbank:snapshot')).toBe(2);
+      expect(data.lastParamsOf('worldbank:snapshot')?.['indicator']).toBe('NY.GDP.MKTP.KD.ZG');
+      const tour = byTestId(mounted.container, 'world-tour')!;
+      act(() => { tour.dispatchEvent(new WheelEvent('wheel', { deltaY: 70, bubbles: true })); });
+      expect(byTestId(mounted.container, 'world-page')?.dataset['panelKind']).toBe('data');
+      expect(byTestId(mounted.container, 'world-tour')).toBeNull();
+    } finally { mounted.unmount(); vi.useRealTimers(); }
   });
 
   it('默认自动播放：下一幕自动切换指标、国家和同国画像', async () => {

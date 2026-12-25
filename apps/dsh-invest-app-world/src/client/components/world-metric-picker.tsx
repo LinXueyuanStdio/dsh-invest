@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import type { InvestDataApi, LocaleId } from 'dsh-invest/client/service';
 import {
@@ -7,10 +7,12 @@ import {
   type WorldLensId,
 } from '../../shared/metrics.ts';
 import type { Translate } from '../i18n.ts';
+import { snapshotParams, warmDataset } from '../prewarm.ts';
 import { IndicatorSearch } from './indicator-search.tsx';
 
 export interface WorldMetricPickerProps {
   readonly data: InvestDataApi;
+  readonly year: string | null;
   readonly metric: CuratedMetric;
   readonly indicatorId: string;
   readonly isCustom: boolean;
@@ -27,6 +29,7 @@ export interface WorldMetricPickerProps {
 /** 指标选择器：当前议题的策展指标与全量 WDI 搜索共用同一个入口。 */
 export function WorldMetricPicker({
   data,
+  year,
   metric,
   indicatorId,
   isCustom,
@@ -39,12 +42,18 @@ export function WorldMetricPicker({
   open,
   onOpenChange,
 }: WorldMetricPickerProps) {
+  const [hint, setHint] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || !hint || hint === indicatorId) return;
+    return warmDataset(data, 'worldbank:snapshot', snapshotParams(hint, year), 250);
+  }, [data, open, hint, indicatorId, year]);
+
   const rootRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
   const lens = WORLD_LENSES.find((one) => one.id === lensId);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) { setHint(null); return; }
     const onPointerDown = (event: PointerEvent): void => {
       if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) onOpenChange(false);
     };
@@ -108,6 +117,10 @@ export function WorldMetricPicker({
                   className="dsh-invest-world-metric-option"
                   data-testid={`world-metric-${one.id}`}
                   title={one.id}
+                  onPointerEnter={event => { if (event.pointerType !== 'touch') setHint(one.id); }}
+                  onPointerLeave={() => setHint(null)}
+                  onFocus={() => setHint(one.id)}
+                  onBlur={() => setHint(null)}
                   onClick={() => { choose(one.id); }}
                 >
                   <span>{one.name[locale]}</span>

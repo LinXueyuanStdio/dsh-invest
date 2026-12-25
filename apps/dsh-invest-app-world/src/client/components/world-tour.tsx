@@ -34,6 +34,7 @@ export interface WorldTourCardProps {
   readonly playing: boolean;
   readonly held: boolean;
   readonly ready: boolean;
+  readonly onRetry: (() => void) | undefined;
   readonly metric: CuratedMetric;
   readonly model: SnapshotModel | null;
   readonly row: SnapshotRow | undefined;
@@ -59,6 +60,7 @@ export function WorldTourCard({
   playing,
   held,
   ready,
+  onRetry,
   metric,
   model,
   row,
@@ -136,7 +138,11 @@ export function WorldTourCard({
           key={`${row?.date ?? 'world'}:${row?.value ?? 'loading'}`}
           className="dsh-invest-world-tour-measure"
         >
-          {row !== undefined ? (
+          {onRetry ? (
+            <button type="button" className="dsh-invest-world-text-button" onClick={onRetry}>
+              {t('overview.retry')}
+            </button>
+          ) : row !== undefined ? (
             <>
               <strong className="dsh-invest-world-tour-value">{formatMetricValue(row.value, metric.unit, locale)}</strong>
               <span className="dsh-invest-world-tour-sub">

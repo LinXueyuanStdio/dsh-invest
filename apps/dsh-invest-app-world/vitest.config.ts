@@ -5,6 +5,9 @@ import { defineConfig } from 'vitest/config';
 const coreClientAlias = [{
   find: /^dsh-invest\/client$/,
   replacement: fileURLToPath(new URL('./tests/client/helpers/core-client.ts', import.meta.url)),
+}, {
+  find: /^@deepseek-ai\/dsh-client-ui-primitives$/,
+  replacement: fileURLToPath(new URL('../../packages/dsh-invest/tests/client/helpers/primitives-stub.tsx', import.meta.url)),
 }];
 
 export default defineConfig({
