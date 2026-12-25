@@ -96,7 +96,7 @@ export function WorldPulse({ state, t, locale, onSelectMetric }: WorldPulseProps
                         points={card.points.slice(-24)}
                         width={58}
                         height={20}
-                        color={`var(--world-${direction === 'down' ? 'down' : 'up'})`}
+                        color={`var(--world-${direction})`}
                       />
                     </span>
                   </>

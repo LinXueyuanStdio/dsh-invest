@@ -6,6 +6,7 @@ import {
   levelColor,
   levelScaleStops,
   mixHex,
+  movementInk,
   rgba,
 } from '../../src/client/color.ts';
 
@@ -31,6 +32,17 @@ describe('地球色阶', () => {
     expect(changeColor(-1, CN)).toBe(mixHex('#31424e', CN.down, 0.96));
     expect(changeColor(0, CN)).toBe('#31424e');
     expect(changeScaleStops(INTL)).toEqual([changeColor(-1, INTL), '#31424e', changeColor(1, INTL)]);
+  });
+
+  it('微小涨跌仍有方向，平盘和缺测不会被当成涨跌', () => {
+    for (const palette of [CN, INTL]) {
+      expect(movementInk(0.001, palette)).toBe(palette.up);
+      expect(movementInk(-0.001, palette)).toBe(palette.down);
+      expect(movementInk(0, palette)).toBeUndefined();
+      expect(movementInk(null, palette)).toBeUndefined();
+      expect(changeColor(0.001, palette)).not.toBe(changeColor(0, palette));
+    }
+    expect(changeColor(0.001, CN)).toBe(changeColor(-0.001, INTL));
   });
 
   it('解析、混合、rgba 与非法输入的退路', () => {

@@ -6,6 +6,7 @@
  * 页面不 fetch，也不自己缓存；手动重试由核心刷新。
  */
 import {
+  type CSSProperties,
   useCallback,
   useEffect,
   useId,
@@ -657,6 +658,10 @@ export function WorldPage({
       data-panel-kind={sidePanel ?? ''}
       data-preview-country={tableHoverId ?? ''}
       data-color-scheme={scheme}
+      style={{
+        '--world-up': `var(--dsh-invest-up, ${colors.up})`,
+        '--world-down': `var(--dsh-invest-down, ${colors.down})`,
+      } as CSSProperties}
       data-deck-open={sidePanel !== null}
       data-fullscreen={isFullscreen}
       data-tour-active={tourActive}

@@ -3,6 +3,7 @@
  * 进入国家档案，换议题与着色方式，并和其他国家并排比较。
  */
 import { expect, test } from '@playwright/test';
+import { appUrl, clickThroughGates, passModalGates, suppressOnboarding } from '../../support/trading.ts';
 import {
   canvasChecksum,
   openWorld,
@@ -293,5 +294,58 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await page.evaluate(async () => { await document.exitFullscreen(); });
     await dismiss.click();
     await expect(root).toHaveAttribute('data-market', '');
+  });
+
+  test('宿主涨跌配色同步到行情和地球色阶', async ({ page }, testInfo) => {
+    test.setTimeout(100_000);
+    await suppressOnboarding(page);
+    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+    await passModalGates(page);
+    const html = page.locator('html');
+    const trigger = page.getByTestId('settings-board').getByRole('button', { name: /^(Up.down colors|涨跌配色):/ });
+    const settings = async () => {
+      await clickThroughGates(page, page.getByRole('button', { name: /^(Plugins|插件)$/ }).first());
+      if (!await trigger.isVisible()) {
+        await clickThroughGates(page, page.getByRole('button', { name: /^(View|查看) (投资|Invest)$/ }).first());
+      }
+      await expect(trigger).toBeEnabled({ timeout: 15_000 });
+    };
+    const change = async (scheme: 'cn' | 'intl') => {
+      if (await html.getAttribute('data-dsh-invest-color-scheme') === scheme) return;
+      await trigger.click();
+      const name = scheme === 'cn' ? /^(Red up|红涨绿跌)/ : /^(Green up|绿涨红跌)/;
+      await page.getByRole('menuitem', { name }).click();
+      await expect(html).toHaveAttribute('data-dsh-invest-color-scheme', scheme);
+    };
+    await settings();
+    const original = await html.getAttribute('data-dsh-invest-color-scheme');
+    try {
+      for (const scheme of ['intl', 'cn'] as const) {
+        await change(scheme);
+        await clickThroughGates(page, page.getByRole('button', { name: /^(Invest|投资)$/ }).first());
+        await page.locator('.dsh-invest-nav-item[data-nav-id="world"]').first().click({ timeout: 15_000 });
+        const root = worldRoot(page);
+        await expect(root).toHaveAttribute('data-color-scheme', scheme, { timeout: 10_000 });
+        if (await root.getAttribute('data-panel-kind') !== 'markets') await root.getByTestId('world-markets-toggle').click();
+        const breadth = root.locator('.dsh-invest-world-market-breadth');
+        await expect(breadth).toBeVisible({ timeout: 25_000 });
+        await page.evaluate(dark => { document.body.toggleAttribute('data-ds-dark-theme', dark); }, scheme === 'cn');
+        const legend = root.locator('.dsh-invest-world-legend-directions');
+        const up = scheme === 'cn' ? 'rgb(246, 70, 93)' : 'rgb(14, 203, 129)';
+        const down = scheme === 'cn' ? 'rgb(14, 203, 129)' : 'rgb(246, 70, 93)';
+        await expect(legend.locator('.is-up')).toHaveCSS('color', up);
+        await expect(legend.locator('.is-down')).toHaveCSS('color', down);
+        await expect(breadth.locator('.is-up')).not.toHaveCSS('color', await breadth.locator('.is-down').evaluate(el => getComputedStyle(el).color));
+        await page.waitForTimeout(900);
+        await root.screenshot({ path: testInfo.outputPath(`world-${scheme}.png`) });
+        await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
+        if (scheme === 'intl') await settings();
+      }
+    } finally {
+      if (await html.getAttribute('data-dsh-invest-color-scheme') !== original) {
+        if (!await trigger.isVisible()) await settings();
+        await change(original === 'intl' ? 'intl' : 'cn');
+      }
+    }
   });
 });

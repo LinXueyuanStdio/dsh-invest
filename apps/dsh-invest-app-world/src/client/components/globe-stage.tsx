@@ -29,6 +29,7 @@ import {
   changeScaleStops,
   levelColor,
   levelScaleStops,
+  movementInk,
   type UpDownColors,
 } from '../color.ts';
 import {
@@ -189,7 +190,10 @@ export function GlobeStage({
           fills.set(country, changeColor(fraction, colors));
           positions.set(country, (fraction + 1) / 2);
         }
-        readings.set(country, { metric: row.name, year: row.movement, value: row.price, quote: row });
+        readings.set(country, {
+          metric: row.name, year: row.movement, value: row.price, quote: row,
+          movementInk: movementInk(row.delta, colors),
+        });
       }
     } else if (model) {
       const cap = mode === 'change'
@@ -212,6 +216,7 @@ export function GlobeStage({
         fills.set(row.id, mode === 'change' ? changeColor(fraction, colors) : levelColor(fraction));
         positions.set(row.id, mode === 'change' ? (fraction + 1) / 2 : fraction);
         readings.set(row.id, {
+          movementInk: mode === 'change' ? movementInk(row.changePct, colors) : undefined,
           year: mode === 'change' && row.previous
             ? `${yearLabel(row.previous.date)}→${yearLabel(row.date)}` : yearLabel(row.date),
           value: mode === 'change' ? formatSignedPercent(row.changePct!, locale) : level(row.value),
@@ -475,7 +480,12 @@ export function GlobeStage({
               <span>{marketTitle ?? (mode === 'change' ? t('globe.legend.change') : model?.scale === 'log' ? t('globe.legend.log') : t('globe.legend.level'))}</span>
               <span className="dsh-invest-world-legend-better">
                 {market || mode === 'change'
-                  ? t('globe.legend.changeNote')
+                  ? (
+                    <span className="dsh-invest-world-legend-directions" title={t('globe.legend.changeNote')}>
+                      <span className="dsh-invest-world-change is-down">↓ {t('table.falling')}</span>
+                      <span className="dsh-invest-world-change is-up">↑ {t('table.rising')}</span>
+                    </span>
+                  )
                   : metric.better === 'high'
                     ? t('globe.legend.betterHigh')
                     : metric.better === 'low'
@@ -578,7 +588,9 @@ export function GlobeStage({
                       <span className="dsh-invest-world-tooltip-metric-label">
                         {metric.name[locale]} · {mode === 'change' && hoverRow.previous ? `${yearLabel(hoverRow.previous.date)} → ` : ''}{yearLabel(hoverRow.date)}
                       </span>
-                      <span className="dsh-invest-world-tooltip-metric-value">{readings.get(hoverRow.id)?.value ?? '—'}</span>
+                      <span className={`dsh-invest-world-tooltip-metric-value${mode === 'change' ? ' dsh-invest-world-change is-' + directionOf(hoverRow.changePct) : ''}`}>
+                        {readings.get(hoverRow.id)?.value ?? '—'}
+                      </span>
                       {mode === 'change' ? (
                         <span>{formatMetricValue(hoverRow.value, metric.unit, locale)}</span>
                       ) : hoverRow.changePct === null ? null : (

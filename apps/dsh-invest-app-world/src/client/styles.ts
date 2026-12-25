@@ -5,8 +5,7 @@
 
 export const WORLD_CSS = `
 .dsh-invest-world-root {
-  --world-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
-  --world-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
+  --world-flat: var(--world-muted);
   --world-text: var(--dsw-alias-label-primary, #17202a);
   --world-text-soft: var(--dsw-alias-label-secondary, #586573);
   --world-muted: var(--dsw-alias-label-tertiary, #7e8b99);
@@ -581,6 +580,17 @@ export const WORLD_CSS = `
   color: var(--world-down);
 }
 
+/* 玻璃卡片内按相同比例提高文字对比度，两种涨跌习惯互换时亮度不变。 */
+.dsh-invest-world-side .dsh-invest-world-change.is-up,
+.dsh-invest-world-tour .dsh-invest-world-change.is-up {
+  color: color-mix(in srgb, var(--world-up) 69%, var(--world-text));
+}
+
+.dsh-invest-world-side .dsh-invest-world-change.is-down,
+.dsh-invest-world-tour .dsh-invest-world-change.is-down {
+  color: color-mix(in srgb, var(--world-down) 69%, var(--world-text));
+}
+
 .dsh-invest-world-change.is-flat {
   color: var(--world-text-soft);
 }
@@ -903,14 +913,6 @@ export const WORLD_CSS = `
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-world-country-change .dsh-invest-world-change.is-down {
-  color: color-mix(in srgb, var(--world-down) 70%, var(--world-text));
-}
-
-.dsh-invest-world-country-change .dsh-invest-world-change.is-up {
-  color: color-mix(in srgb, var(--world-up) 78%, var(--world-text));
-}
-
 .dsh-invest-world-side .dsh-invest-world-panel-tabs [role='tab'] {
   padding-inline: clamp(5px, 2cqw, 12px);
 }
@@ -1026,14 +1028,6 @@ export const WORLD_CSS = `
   justify-self: end;
   font-size: 12px;
   font-weight: 550;
-}
-
-.dsh-invest-world-markets .dsh-invest-world-change.is-up {
-  color: color-mix(in srgb, var(--world-up) 76%, var(--world-text));
-}
-
-.dsh-invest-world-markets .dsh-invest-world-change.is-down {
-  color: color-mix(in srgb, var(--world-down) 68%, var(--world-text));
 }
 
 .dsh-invest-world-market-row:disabled {
@@ -1554,6 +1548,13 @@ export const WORLD_CSS = `
   color: var(--world-muted);
   font-weight: 400;
   text-align: right;
+}
+
+.dsh-invest-world-legend-directions {
+  display: inline-flex;
+  gap: 9px;
+  font-weight: 550;
+  white-space: nowrap;
 }
 
 .dsh-invest-world-legend-bar {

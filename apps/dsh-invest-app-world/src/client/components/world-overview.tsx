@@ -47,11 +47,6 @@ interface RankBlockProps {
   readonly onSelectCountry: (id: string) => void;
 }
 
-function rankValue(row: SnapshotRow, mode: 'level' | 'change', metric: CuratedMetric, locale: LocaleId): string {
-  if (mode === 'change') return formatSignedPercent(row.changePct ?? 0, locale);
-  return formatMetricValue(row.value, metric.unit, locale);
-}
-
 function RankBlock({
   title,
   scope,
@@ -85,7 +80,11 @@ function RankBlock({
                   <span className="dsh-invest-world-rank-index">{String(index + 1).padStart(2, '0')}</span>
                   <span className="dsh-invest-world-rank-name">{name}</span>
                   <span className="dsh-invest-world-rank-value">
-                    {rankValue(row, mode, metric, locale)}
+                    {mode === 'change' ? (
+                      <span className={`dsh-invest-world-change is-${directionOf(change)}`}>
+                        {change === null ? '—' : formatSignedPercent(change, locale)}
+                      </span>
+                    ) : formatMetricValue(row.value, metric.unit, locale)}
                     {mode === 'level' && change !== null ? (
                       <small className={`dsh-invest-world-change is-${directionOf(change)}`}>{formatSignedPercent(change, locale)}</small>
                     ) : null}

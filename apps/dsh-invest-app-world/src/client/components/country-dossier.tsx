@@ -270,7 +270,7 @@ export function CountryDossier({
                             points={reading?.points.slice(-18) ?? []}
                             width={86}
                             height={24}
-                            color={`var(--world-${direction === 'down' ? 'down' : 'up'})`}
+                            color={`var(--world-${direction})`}
                           />
                         </>
                       )}

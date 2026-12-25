@@ -43,11 +43,18 @@ export function levelColor(fraction: number): string {
     : mixHex(LEVEL_MID, LEVEL_HIGH, (t - 0.5) * 2);
 }
 
+/** 标注里的涨跌数值直接按符号着色。持平和缺测沿用中性文字色。 */
+export function movementInk(value: number | null, colors: UpDownColors): string | undefined {
+  if (value === null || !Number.isFinite(value) || value === 0) return undefined;
+  return value > 0 ? colors.up : colors.down;
+}
+
 /** 变化值 −1..1 映射到「跌 / 平 / 涨」的语义色。 */
 export function changeColor(fraction: number, colors: UpDownColors): string {
   const t = Math.min(1, Math.max(-1, fraction));
-  if (Math.abs(t) < 0.015) return CHANGE_MID;
-  return mixHex(CHANGE_MID, t > 0 ? colors.up : colors.down, Math.pow(Math.abs(t), 0.86) * 0.96);
+  const ink = movementInk(t, colors);
+  if (!ink) return CHANGE_MID;
+  return mixHex(CHANGE_MID, ink, 0.2 + Math.pow(Math.abs(t), 0.86) * 0.76);
 }
 
 /** 图例的三个色点（左低值、中、右高值）。 */

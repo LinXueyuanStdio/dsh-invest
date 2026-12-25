@@ -5,6 +5,7 @@ import { projectPoint, type GlobeView } from '../projection.ts';
 
 export interface Reading {
   readonly metric?: string;
+  readonly movementInk?: string;
   readonly quote?: MarketQuote;
   readonly value: string;
   readonly year: string;
@@ -121,7 +122,7 @@ export function drawLabels(
     ctx.fill();
     ctx.strokeStyle = active ? accent : 'rgba(164,218,255,.43)';
     ctx.stroke();
-    ctx.fillStyle = active ? accent : '#f1faff';
+    ctx.fillStyle = (!reading?.quote && reading?.movementInk) || (active ? accent : '#f1faff');
     ctx.fillText(value, x + 10, y + 46);
     ctx.font = '500 11px ' + FONT;
     ctx.fillStyle = '#b1d5e9';
@@ -129,7 +130,7 @@ export function drawLabels(
     ctx.fillStyle = '#eff8ff';
     ctx.fillText(title, x + 10, y + 13);
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#9fbcd3';
+    ctx.fillStyle = (reading?.quote && reading.movementInk) || '#9fbcd3';
     ctx.fillText(year, x + w - 8, y + 13);
     ctx.textAlign = 'left';
     if (placed.length >= limit) break;
