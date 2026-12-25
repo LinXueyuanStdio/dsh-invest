@@ -655,6 +655,8 @@ export function WorldPage({
       data-mode={market ? 'change' : prefs.mode}
       data-selected-country={market ? quote?.country ?? '' : selectedId ?? ''}
       data-market={market?.kind ?? ''}
+      data-world-overview-error={(catalogPending ? countriesState : snapshotState).error?.code}
+      data-world-pulse-error={pulseState.error?.code}
       data-panel-kind={sidePanel ?? ''}
       data-preview-country={tableHoverId ?? ''}
       data-color-scheme={scheme}

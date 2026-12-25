@@ -47,7 +47,7 @@ e2e/
 | `packages-core-ui` | [`packages/core/ui/`](./packages/core/ui/) | 投资核心插件详情页的偏好分组、更新通道、外部链接；首页搜索行的价格与走势 | 公网（新浪 A 股） |
 | `packages-asset` | [`packages/asset/`](./packages/asset/) | 资产页：账户空态、策略组合、空持仓 | 无（自己建 paper Executor Session，不启动） |
 | `packages-market` | [`packages/market/`](./packages/market/) | 行情页：分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
-| `packages-app-world` | [`packages/app-world/`](./packages/app-world/) | 世界页：可旋转地球、默认自动播放、悬停联动、国家档案、对比与着色 | 公网（World Bank；Natural Earth 本地数据） |
+| `packages-app-world` | [`packages/app-world/`](./packages/app-world/) | 世界页：可旋转地球、默认自动播放、悬停联动、国家档案、对比与着色 | World Bank 实时数据与重试，交互用固定 WDI 帧，国界取本地 Natural Earth |
 | `packages-chart` | [`packages/chart/`](./packages/chart/) | 图表 tab、布局、标的选择 | 公网 |
 | `packages-executor-session` | [`packages/executor-session/`](./packages/executor-session/) | 交易页、策略/Executor Session、下单与审批 | 公网；agent 那条用脚本化模型 |
 | `packages-session-panel` | [`packages/session-panel/`](./packages/session-panel/) | 会话面板分区按工作区内容显隐 | 脚本化模型 |

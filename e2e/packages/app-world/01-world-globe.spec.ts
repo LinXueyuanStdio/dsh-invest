@@ -2,6 +2,8 @@
  * 用户故事：打开「世界」，看一颗由 World Bank 指标着色的地球，悬停联动国家，
  * 进入国家档案，换议题与着色方式，并和其他国家并排比较。
  */
+import { routeDataset } from '../../support/dataset-fixture.ts';
+import { worldPayload } from '../../../apps/dsh-invest-app-world/tests/client/helpers/world-payloads.ts';
 import { expect, test } from '@playwright/test';
 import { appUrl, clickThroughGates, passModalGates, suppressOnboarding } from '../../support/trading.ts';
 import {
@@ -14,8 +16,40 @@ import {
 } from '../../support/world.ts';
 
 test.describe('US-41 世界：一颗可探索的发展地球', () => {
+  test('真实 World Bank 横截面和全球趋势出数，上游受限时展示可重试状态', async ({ page }, testInfo) => {
+    test.setTimeout(210_000);
+    const root = await openWorld(page);
+    await root.getByTestId('world-tour-open').click();
+    for (const [section, content] of [
+      ['world-overview', 'world-overview-stats'],
+      ['world-pulse', 'world-pulse-NY.GDP.MKTP.CD'],
+    ] as const) {
+      const panel = root.getByTestId(section);
+      const data = panel.getByTestId(content);
+      const alert = panel.getByRole('alert');
+      await expect(data.or(alert)).toBeVisible({ timeout: 45_000 });
+      if (await alert.isVisible()) {
+        const retry = alert.getByRole('button', { name: /Retry|重试/ });
+        await expect(retry).toBeEnabled();
+        await retry.click();
+        await expect(data.or(alert)).toBeVisible({ timeout: 45_000 });
+        if (await alert.isVisible()) {
+          await expect(retry).toBeEnabled();
+          // 缺 provider、参数错误、连接断开等必须报错，不能凭 Retry 按钮就算通过。
+          const code = await root.getAttribute(`data-${section}-error`);
+          expect(code).toMatch(/^(rate-limited|upstream-error|timeout)$/);
+          testInfo.annotations.push({ type: 'upstream', description: `${section} ${code}: ${await alert.innerText()}` });
+          continue;
+        }
+      }
+      await expect(data).toContainText(/\d/);
+    }
+  });
+
   test('数据着色、悬停联动、国家档案与对比', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    // 国界、行情、偏好等仍走宿主，真实 WDI 另测。
+    await routeDataset(page, (id, params) => id.startsWith('worldbank:') ? worldPayload(id, params) : undefined);
     await openWorld(page);
     const root = worldRoot(page);
     const tour = root.getByTestId('world-tour');
@@ -116,10 +150,13 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await expect(root.getByTestId('world-dossier').locator('.dsh-invest-world-measure-value')).toContainText(/[\d$]/);
 
     await expect(tooltip).toContainText(/发展画像|Development profile/);
-    await page.waitForTimeout(300);
-    const paused = await canvasChecksum(canvas);
-    await page.waitForTimeout(1_000);
-    expect(await canvasChecksum(canvas)).toBe(paused);
+    // 镜头定位、选择脉冲和地球着色会在悬停后继续收尾。要求连续一秒静止。
+    await expect(async () => {
+      await expect(tooltip).toBeVisible();
+      const paused = await canvasChecksum(canvas);
+      await page.waitForTimeout(1_000);
+      expect(await canvasChecksum(canvas)).toBe(paused);
+    }).toPass({ timeout: 12_000 });
     await page.screenshot({ path: testInfo.outputPath('world-02-china-hover.png'), fullPage: true });
     expect(await root.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await root.getByTestId('world-dossier').screenshot({ path: testInfo.outputPath('world-02b-dossier.png') });
