@@ -9,8 +9,6 @@ export const DICT_ZH = {
   'common.copied': '已复制',
   'common.clear': '清空',
 
-  'page.subtitle': '用 World Bank 的真实发展指标，看财富、寿命、能源、机会与气候怎样分布在世界各地。',
-  'page.eyebrow': '世界发展观察',
   'page.dataSource': '数据：World Bank WDI',
   'page.boundarySource': '国界：Natural Earth',
   'page.dataUpdated': '数据更新于 {date}',

@@ -41,6 +41,9 @@ describe('WorldPage', () => {
     await settle();
     const page = byTestId(mounted.container, 'world-page')!;
     expect(page.dataset['indicator']).toBe('NY.GDP.PCAP.CD');
+    const heading = mounted.container.querySelector('h1');
+    expect(heading?.textContent).toBe('世界');
+    expect(heading?.className).toContain('dsh-invest-world-sr-only');
     expect(mounted.text()).toContain('世界脉搏');
     expect(mounted.text()).toContain('世界切面');
     expect(mounted.text()).toContain('人均国内生产总值');

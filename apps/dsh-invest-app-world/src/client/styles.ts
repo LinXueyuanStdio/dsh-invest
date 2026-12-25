@@ -164,62 +164,17 @@ export const WORLD_CSS = `
 .dsh-invest-world-header {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 14px;
   align-items: center;
-}
-
-.dsh-invest-world-brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  flex: 0 1 auto;
-  padding: 5px 12px 5px 7px;
-  border: 1px solid var(--world-border);
-  border-radius: 14px;
-  background: var(--world-card);
-  backdrop-filter: blur(14px) saturate(1.12);
-}
-
-.dsh-invest-world-brand-mark {
-  display: grid;
-  place-items: center;
-  width: 35px;
-  height: 35px;
-  flex: none;
-  border: 1px solid color-mix(in srgb, var(--world-accent) 34%, var(--world-border));
-  border-radius: 11px;
-  color: #bfe9ff;
-  background: radial-gradient(circle at 32% 28%, #2c647e, #0d2e47 56%, #071925);
-  box-shadow: 0 8px 22px rgba(3, 16, 28, 0.35), inset 0 0 18px rgba(122, 203, 255, 0.11);
-}
-
-.dsh-invest-world-title {
-  margin: 0;
-  font-family: var(--world-serif);
-  font-size: 23px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  line-height: 1.08;
-}
-
-.dsh-invest-world-subtitle {
-  display: none;
-  max-width: 80ch;
-  margin: 5px 0 0;
-  color: var(--world-text-soft);
-  font-size: 11px;
-  line-height: 1.45;
 }
 
 .dsh-invest-world-header-tools {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 7px;
-  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .dsh-invest-world-country-search,
@@ -228,8 +183,12 @@ export const WORLD_CSS = `
   min-width: 0;
 }
 
+.dsh-invest-world-country-search {
+  flex: 1 1 160px;
+}
+
 .dsh-invest-world-country-search .dsh-invest-world-search-input {
-  width: min(220px, 54cqw);
+  width: 100%;
 }
 
 .dsh-invest-world-search-icon {
@@ -244,7 +203,7 @@ export const WORLD_CSS = `
 
 .dsh-invest-world-search-input {
   width: 100%;
-  height: 36px;
+  height: 40px;
   padding: 0 32px 0 31px;
   border: 1px solid var(--world-border);
   border-radius: 11px;
@@ -415,7 +374,11 @@ export const WORLD_CSS = `
 
 .dsh-invest-world-random,
 .dsh-invest-world-hud-button {
-  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 40px;
   padding: 0 12px;
   border: 1px solid var(--world-border);
   border-radius: 11px;
@@ -675,7 +638,7 @@ export const WORLD_CSS = `
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
+  gap: 6px;
 }
 
 .dsh-invest-world-toolbar-main .dsh-invest-world-toolbar-controls {
@@ -690,10 +653,10 @@ export const WORLD_CSS = `
 .dsh-invest-world-picker-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 36px;
+  gap: 6px;
+  min-height: 40px;
   max-width: 100%;
-  padding: 5px 9px 5px 11px;
+  padding: 5px 8px 5px 10px;
   border: 1px solid var(--world-border);
   border-radius: 12px;
   color: var(--world-text);
@@ -879,11 +842,13 @@ export const WORLD_CSS = `
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 4px;
 }
 
 .dsh-invest-world-segmented {
   display: inline-flex;
+  align-items: center;
+  min-height: 40px;
   padding: 2px;
   border: 1px solid var(--world-border);
   border-radius: 10px;
@@ -891,7 +856,11 @@ export const WORLD_CSS = `
 }
 
 .dsh-invest-world-segment {
-  padding: 4px 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 7px;
   border: 0;
   border-radius: 8px;
   color: var(--world-text-soft);
@@ -911,6 +880,7 @@ export const WORLD_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 1px;
+  min-height: 40px;
   padding: 2px;
   border: 1px solid var(--world-border);
   border-radius: 10px;
@@ -918,12 +888,17 @@ export const WORLD_CSS = `
 }
 
 .dsh-invest-world-year-label {
-  min-width: 70px;
+  min-width: 50px;
   color: var(--world-text);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
+}
+
+.dsh-invest-world-year .dsh-invest-world-icon-button {
+  width: 29px;
+  height: 32px;
 }
 
 .dsh-invest-world-year-reset {
@@ -2372,10 +2347,6 @@ export const WORLD_CSS = `
 }
 
 @container (min-width: 900px) {
-  .dsh-invest-world-title {
-    font-size: 27px;
-  }
-
   .dsh-invest-world-hud {
     padding: 14px 22px 11px;
   }
@@ -2416,10 +2387,6 @@ export const WORLD_CSS = `
     display: contents;
   }
 
-  .dsh-invest-world-brand {
-    order: 0;
-  }
-
   .dsh-invest-world-toolbar {
     order: 1;
     flex: 1 1 0;
@@ -2428,8 +2395,14 @@ export const WORLD_CSS = `
 
   .dsh-invest-world-header-tools {
     order: 2;
+    flex: 0 1 auto;
     flex-wrap: nowrap;
     min-width: 0;
+    justify-content: flex-end;
+  }
+
+  .dsh-invest-world-country-search {
+    flex: 0 1 auto;
   }
 
   .dsh-invest-world-toolbar-main {
@@ -2475,10 +2448,6 @@ export const WORLD_CSS = `
 }
 
 @container (max-width: 620px) {
-  .dsh-invest-world-title {
-    font-size: 22px;
-  }
-
   .dsh-invest-world-hud {
     gap: 6px;
     padding: 10px 12px 8px;
@@ -2547,23 +2516,9 @@ export const WORLD_CSS = `
     height: 40px;
   }
 
-  .dsh-invest-world-picker-trigger,
-  .dsh-invest-world-search-input {
-    min-height: 40px;
-  }
 }
 
 @container (max-width: 390px) {
-  .dsh-invest-world-brand-mark {
-    width: 30px;
-    height: 30px;
-    border-radius: 10px;
-  }
-
-  .dsh-invest-world-title {
-    font-size: 20px;
-  }
-
   .dsh-invest-world-header-tools {
     width: 100%;
     justify-content: flex-start;

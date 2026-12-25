@@ -11,8 +11,6 @@ export const DICT_EN: Record<DictKey, string> = {
   'common.copied': 'Copied',
   'common.clear': 'Clear',
 
-  'page.subtitle': 'Use real World Bank development indicators to see how wealth, longevity, energy, opportunity and climate are distributed across the world.',
-  'page.eyebrow': 'World development',
   'page.dataSource': 'Data: World Bank WDI',
   'page.boundarySource': 'Boundaries: Natural Earth',
   'page.dataUpdated': 'Data updated {date}',
@@ -77,7 +75,7 @@ export const DICT_EN: Record<DictKey, string> = {
   'globe.level': 'Level',
   'globe.change': 'Annual change',
   'globe.modeAria': 'Colouring mode',
-  'globe.latest': 'Latest available',
+  'globe.latest': 'Latest',
   'globe.year': 'Year',
   'globe.prevYear': 'Previous year',
   'globe.nextYear': 'Next year',

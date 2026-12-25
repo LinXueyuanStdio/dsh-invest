@@ -17,7 +17,6 @@ import {
 import {
   ArrowLeft,
   Compass,
-  Globe2,
   Maximize2,
   Minimize2,
   PanelRight,
@@ -573,15 +572,8 @@ export function WorldPage({
             <span className="dsh-invest-world-stack-crumb">{t('nav.title')}</span>
           </div>
         )}
+        <h1 className="dsh-invest-world-sr-only">{t('nav.title')}</h1>
         <header className="dsh-invest-world-header">
-          <div className="dsh-invest-world-brand">
-            <span className="dsh-invest-world-brand-mark" aria-hidden="true"><Globe2 size={24} strokeWidth={1.5} /></span>
-            <div>
-              <span className="dsh-invest-world-overline">{t('page.eyebrow')}</span>
-              <h1 className="dsh-invest-world-title">{t('nav.title')}</h1>
-              <p className="dsh-invest-world-subtitle">{t('page.subtitle')}</p>
-            </div>
-          </div>
           <div className="dsh-invest-world-header-tools">
             <CountrySearch
               countries={usableCountries}
