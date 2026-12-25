@@ -387,6 +387,12 @@ export const WORLD_CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-world-root button > svg[aria-hidden='true'],
+.dsh-invest-world-root a > svg[aria-hidden='true'] {
+  display: block;
+  flex: none;
+}
+
 .dsh-invest-world-hud-button[aria-expanded='true'],
 .dsh-invest-world-hud-button[aria-pressed='true'] {
   border-color: color-mix(in srgb, var(--world-accent) 45%, var(--world-border));
@@ -2417,7 +2423,8 @@ export const WORLD_CSS = `
 
   .dsh-invest-world-random,
   .dsh-invest-world-hud-button {
-    padding: 0 9px;
+    width: 40px;
+    padding: 0;
   }
 
   .dsh-invest-world-country-search .dsh-invest-world-search-input {
@@ -2443,7 +2450,8 @@ export const WORLD_CSS = `
 
   .dsh-invest-world-random,
   .dsh-invest-world-hud-button {
-    padding: 0 10px;
+    width: 40px;
+    padding: 0;
   }
 }
 
