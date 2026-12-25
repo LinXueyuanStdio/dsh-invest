@@ -16,7 +16,10 @@
  * @module dsh-invest-market/client/styles
  */
 
+import { ETF_FLOW_CSS } from './etf/styles.ts';
+
 export const MARKET_CSS = `
+${ETF_FLOW_CSS}
 /*
  * 变量声明单独一块，并挂在**所有**可能出现的顶层面上：
  * 页面根之外，详情 tab 的内容是核心渲染的（不在 root 里），共用状态件

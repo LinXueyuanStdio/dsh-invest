@@ -92,6 +92,20 @@ export function apply(ctx: InvestHostCtx): void {
       }
     }, 'sse:scene-lhb');
 
+    ctx.effect(() => {
+      try {
+        return ctx.invest.provideSceneBinding!({
+          scene: 'market:etf-shares-sh',
+          sceneVersion: 1,
+          source: 'sse:etf-shares',
+          plugin: name,
+        });
+      } catch (error) {
+        warn(`注册沪市 ETF 份额场景失败：${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    }, 'sse:scene-etf-shares');
+
     // 行情页 A 股「两融」：目前唯一的一手源（深交所站点不可达，接上后成为第二候选）。
     ctx.effect(() => {
       try {

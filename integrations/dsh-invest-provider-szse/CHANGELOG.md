@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 为行情页的 `market:etf-shares-sz` 和 `market:trading-calendar` 场景提供最新 ETF 份额与交易日历。份额支持 `date: latest`，以实际披露日期为准。
 - **新增 `szse:trading-calendar`**：深交所官网 `monthList` 的整月交易日历，逐日
   `isOpen`（`jybz=1` 开市）。参数 `month`（`YYYY-MM`，缺省北京时间当月）。
   空 `data` = 该月尚未公布（`not-covered`）；行数少于当月天数不报错，用 `complete`

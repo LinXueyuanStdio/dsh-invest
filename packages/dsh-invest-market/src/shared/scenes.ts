@@ -15,6 +15,7 @@
  */
 
 import type { SceneDeclaration } from 'dsh-invest';
+import { ETF_SCENES } from './etf-scenes.ts';
 import { BOARD_SCENES } from './board-scenes.ts';
 import { CROSS_ASSET_SCENES } from './cross-asset-scenes.ts';
 import { DISTRIBUTION_SCENES } from './distribution-scene.ts';
@@ -239,6 +240,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
     validate: validateTopCoins,
   },
   ...BOARD_SCENES,
+  ...ETF_SCENES,
   ...INSTRUMENT_SCENES,
   ...LHB_SCENES,
   ...MARGIN_SCENES,

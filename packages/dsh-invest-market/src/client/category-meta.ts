@@ -102,7 +102,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.etf',
     summaryKey: 'category.etf.summary',
     coverage: 'partial',
-    datasets: ['market:etf-ranking'],
+    datasets: ['market:etf-ranking', 'market:etf-shares-sh', 'market:etf-shares-sz', 'market:trading-calendar'],
   },
   {
     id: 'futures',

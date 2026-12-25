@@ -1,5 +1,5 @@
 /**
- * ETF 分类页：场内 ETF 行情板 + 三只代表基金的概况。
+ * ETF 分类页：份额与资金流、场内 ETF 行情板 + 三只代表基金的概况。
  *
  * 同一个 dataset 用不同 `sort` 订阅三次：上游 `clist` 本来就支持按成交额（f6）或
  * 涨跌幅（f3，po 反向即跌幅）排序。三条订阅各自有数据态与重试，一条失败不影响另外两条；
@@ -19,6 +19,7 @@ import {
   ETF_GAINERS_PARAMS,
   ETF_LOSERS_PARAMS,
 } from '../dataset-params.ts';
+import { EtfDashboard } from '../etf/dashboard.tsx';
 import { EtfBoard, type EtfLaneSpec } from '../components/etf-board.tsx';
 import { EtfProfiles } from '../components/modules/etf-profiles.tsx';
 import { etfInstrumentOf } from '../instrument-link.ts';
@@ -92,15 +93,20 @@ export function EtfTab(props: MarketTabProps): ReactNode {
 
   return (
     <div className="dsh-invest-market-page">
+      <ModuleSlot prefs={prefs} id="etf.flow">
+        <EtfDashboard page={props} amount={amount} />
+      </ModuleSlot>
       {lanes.length === 0 ? null : (
-        <Section kind="etf" title={t('section.etf')}>
-          <EtfBoard
-            lanes={lanes}
-            locale={locale}
-            t={t}
-            {...(openRow === undefined ? {} : { onOpen: openRow })}
-          />
-        </Section>
+        <div style={{ order: Math.min(...lanes.map((lane) => prefs.order('etf.' + lane.id))) }}>
+          <Section kind="etf" title={t('section.etf')}>
+            <EtfBoard
+              lanes={lanes}
+              locale={locale}
+              t={t}
+              {...(openRow === undefined ? {} : { onOpen: openRow })}
+            />
+          </Section>
+        </div>
       )}
 
       <ModuleSlot prefs={prefs} id="etf.profiles">

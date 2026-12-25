@@ -1,0 +1,52 @@
+/** 沪深是互补的截面，不能作为同一场景的两个候选。 */
+import type { SceneDeclaration } from 'dsh-invest';
+import { scenePath } from './scene-title.ts';
+import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
+
+export const SCENE_SH_SHARES = 'market:etf-shares-sh';
+export const SCENE_SZ_SHARES = 'market:etf-shares-sz';
+export const SCENE_CALENDAR = 'market:trading-calendar';
+
+export interface Shares {
+  date: string;
+  rows: readonly { code: string; name: string; shares10k: number }[];
+}
+
+export interface Calendar {
+  days: { date: string; isOpen: boolean }[];
+}
+
+function day(value: unknown): boolean {
+  return isText(value) && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
+}
+
+function validateShares(value: unknown): Verdict {
+  if (!isRecord(value) || !day(value.date) || !Array.isArray(value.rows)) return '缺少日期或份额列表';
+  for (const row of value.rows) {
+    if (!isRecord(row) || !isText(row.code) || !/^\d{6}$/.test(row.code) || !isText(row.name)
+      || !isNumber(row.shares10k) || row.shares10k < 0) return 'ETF 份额行无效';
+  }
+  return true;
+}
+
+export const ETF_SCENES: readonly SceneDeclaration[] = [
+  {
+    id: SCENE_SH_SHARES, version: 1, order: ['sse:etf-shares'],
+    title: scenePath('etf', { zh: '沪市 ETF 份额', en: 'Shanghai ETF shares' }),
+    validate: validateShares,
+  },
+  {
+    id: SCENE_SZ_SHARES, version: 1, order: ['szse:etf-shares'],
+    title: scenePath('etf', { zh: '深市 ETF 份额', en: 'Shenzhen ETF shares' }),
+    validate: validateShares,
+  },
+  {
+    id: SCENE_CALENDAR, version: 1, order: ['szse:trading-calendar'],
+    title: scenePath('etf', { zh: '交易日历', en: 'Trading calendar' }),
+    validate(value) {
+      return isRecord(value) && Array.isArray(value.days)
+        && value.days.every((item) => isRecord(item) && day(item.date) && typeof item.isOpen === 'boolean')
+        ? true : '交易日历无效';
+    },
+  },
+];

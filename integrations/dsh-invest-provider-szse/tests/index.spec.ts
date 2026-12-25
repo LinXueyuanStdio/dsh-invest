@@ -10,6 +10,7 @@ describe('apply', () => {
   it('注入 invest 并用一个 effect 注册整批 manifest 与 dataset', () => {
     const manifests: VenueManifest[] = [];
     const datasets: string[] = [];
+    const scenes = new Map<string, string>();
     const effects: Array<() => void> = [];
     const ctx = {
       effect(run: () => (() => void) | void) {
@@ -20,6 +21,10 @@ describe('apply', () => {
         provideVenues(batch: readonly VenueManifest[]) {
           manifests.push(...batch);
           return () => { manifests.splice(0, manifests.length); };
+        },
+        provideSceneBinding(binding: { scene: string; source: string }) {
+          scenes.set(binding.scene, binding.source);
+          return () => scenes.delete(binding.scene);
         },
         provideDatasets(batch: readonly { id: string }[]) {
           datasets.push(...batch.map((one) => one.id));
@@ -36,7 +41,10 @@ describe('apply', () => {
     expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'execution', 'history', 'lake', 'stream']);
     expect(datasets).toEqual(['szse:etf-shares', 'szse:trading-calendar']);
 
+    expect(scenes.get('market:etf-shares-sz')).toBe('szse:etf-shares');
+    expect(scenes.get('market:trading-calendar')).toBe('szse:trading-calendar');
     for (const dispose of effects) dispose();
+    expect(scenes.size).toBe(0);
     expect(manifests).toEqual([]);
     expect(datasets).toEqual([]);
   });

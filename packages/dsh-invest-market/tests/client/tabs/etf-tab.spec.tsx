@@ -56,8 +56,8 @@ describe('EtfTab', () => {
     const { view, calls } = mountEtf();
     mounted = view;
     await flush();
-    // 三种排序各一次 + ETF 概况的三只 ×（资料 + 净值）。
-    expect(calls()).toBe(9);
+    // 沪深份额 + 三种排序各一次 + ETF 概况的三只 ×（资料 + 净值）。
+    expect(calls()).toBe(11);
     const card = view.query('[data-module="etf-amount"]');
     expect(card).not.toBeNull();
     const rows = card?.querySelectorAll('.dsh-invest-market-etf-row') ?? [];
@@ -127,5 +127,55 @@ describe('EtfTab', () => {
     }));
     await flush();
     expect(mounted.text()).toContain(DICT_EN['state.empty']);
+  });
+});
+
+describe('ETF 份额与成交', () => {
+  it('按已披露的交易日比较，切换区间后换基期，选择主题联动明细并能打开详情', async () => {
+    const open = vi.fn();
+    const fake = framesData({
+      'market:etf-ranking': FRAME,
+      'market:trading-calendar': { days: [
+        { date: '2026-12-17', isOpen: true }, { date: '2026-12-22', isOpen: true },
+        { date: '2026-12-23', isOpen: false },
+      ] },
+    });
+    const original = fake.api.scene.subscribe;
+    fake.api.scene.subscribe = (id, params, next, fail, status) => {
+      if (id !== 'market:etf-shares-sh') return original(id, params, next, fail, status);
+      const date = (params as { date?: string }).date ?? '2026-12-24';
+      const data = { date, rows: [
+        { code: '510300', name: '沪深300ETF', shares10k: date === '2026-12-24' ? 40000 : date === '2026-12-22' ? 50000 : 20000 },
+        { code: '518880', name: '黄金ETF', shares10k: 20000 },
+      ] };
+      next({ data, asOf: Date.now() });
+      return () => {};
+    };
+    mounted = mount(createElement(EtfTab, {
+      data: fake.api, localeSource: createLocaleSource(), nonce: 0,
+      active: true, activeId: 'etf', categories: CATEGORIES, selectTab: () => undefined, onOpenInstrument: open,
+    }));
+    await flush();
+    const view = mounted;
+    const click = async (text: string) => {
+      const button = view.queryAll('.dsh-invest-market-flow button').find((item) => item.textContent?.includes(text));
+      expect(button).toBeDefined();
+      await flush(() => (button as HTMLButtonElement).click());
+    };
+    expect(view.text()).toContain('2026-12-22 → 2026-12-24');
+    expect(view.query('.etf-metrics b')?.textContent).toBe('-1.00');
+    await click('7D');
+    expect(view.query('.etf-metrics b')?.textContent).toBe('+2.00');
+    await click('Resources');
+    expect(view.queryAll('.etf-detail tbody tr')).toHaveLength(1);
+    await click('黄金ETF');
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ ticker: 'sh518880', template: 'market:etf' }));
+    await click('Reset');
+    expect(view.queryAll('.etf-detail tbody tr')).toHaveLength(3);
+    await click('Turnover');
+    expect(view.query('.etf-metrics b')?.textContent).toBe('20.60');
+    view.unmount();
+    mounted = undefined;
+    expect(fake.live()).toBe(0);
   });
 });

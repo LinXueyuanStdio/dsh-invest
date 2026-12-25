@@ -50,7 +50,7 @@ function laneTone(id: EtfLaneId): Tone {
 
 /** 已就绪的榜单行；其它状态按空处理。 */
 function rowsOf(state: DatasetState<EtfQuotesPayload>): readonly EtfQuoteRow[] {
-  return state.status === 'ready' ? listOf(state.value.rows) : [];
+  return state.status === 'ready' ? listOf(state.value.rows).slice(0, 10) : [];
 }
 
 /** 一行。 */
@@ -150,7 +150,7 @@ function Lane(props: {
         skeleton={<SkeletonRows rows={6} />}
       >
         {(value) => {
-          const rows = listOf(value.rows);
+          const rows = listOf(value.rows).slice(0, 10);
           if (rows.length === 0) return <EmptyState t={t} closed={false} />;
           return (
             <ol className="dsh-invest-market-etf-rows">

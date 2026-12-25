@@ -116,6 +116,13 @@ describe('szse:etf-shares', () => {
     expect((error as Error).message).toContain('2026-12-04');
   });
 
+  it('latest 允许披露日落后一天，原样返回披露日期', async () => {
+    const data = await read(providerOf(), { date: 'latest' }, async () => ({
+      status: 200, body: page('2026-12-03', 1, 1, [row('158000', '甲', '1')]),
+    }));
+    expect(data).toMatchObject({ date: '2026-12-03', total: 1 });
+  });
+
   it('缺省日期是北京时间今天；与快照不符时 not-covered', async () => {
     const accepted = await read(providerOf(), {}, async () => ({
       status: 200,

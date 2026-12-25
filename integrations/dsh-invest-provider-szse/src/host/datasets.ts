@@ -274,20 +274,24 @@ export function szseDatasets(options: { readonly now?: () => number } = {}): rea
     },
     minIntervalMs: SHARES_MIN_INTERVAL_MS,
     cacheTtlMs: SHARES_MIN_INTERVAL_MS,
+    // 约 40 页逐页读取，整表给独立预算。每次翻页前检查退订，避免在后台继续请求。
+    readTimeoutMs: 45_000,
     params: {
-      date: { type: 'string', description: '快照日期 YYYY-MM-DD，缺省北京时间今天；只接受最新快照的日期' },
+      date: { type: 'string', description: 'YYYY-MM-DD 严格匹配，缺省北京时间今天；latest 取最近披露日' },
     },
     classifyError: classifyDatasetError,
     async read(ctx: DatasetReadContext): Promise<SzseSharesPayload> {
-      const requested = dateParamOf(ctx.params['date']) ?? shanghaiToday(now());
+      const date = ctx.params['date'];
+      const requested = date === 'latest' ? undefined : dateParamOf(date) ?? shanghaiToday(now());
       const port = ctx.port;
       const first = parseSharesPage(await fetchPage(port, 1), 1);
-      if (first.subname !== requested) {
+      if (requested !== undefined && first.subname !== requested) {
         throw failed('not-covered', `深交所 ETF 份额只有 ${first.subname} 的最新快照，没有 ${requested}。`);
       }
 
       const rows: SzseShareRow[] = [...first.rows];
       for (let page = 2; page <= first.pagecount; page += 1) {
+        ctx.signal.throwIfAborted();
         const next = parseSharesPage(await fetchPage(port, page), page);
         if (next.subname !== first.subname
           || next.pagecount !== first.pagecount

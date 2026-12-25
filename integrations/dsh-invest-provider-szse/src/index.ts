@@ -74,4 +74,20 @@ export function apply(ctx: InvestHostCtx): void {
       szseDatasets().map((provider) => ({ ...provider, plugin: name })),
     );
   }, 'szse:datasets');
+
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    for (const binding of [
+      { scene: 'market:etf-shares-sz', source: 'szse:etf-shares' },
+      { scene: 'market:trading-calendar', source: 'szse:trading-calendar' },
+    ]) {
+      ctx.effect(() => {
+        try {
+          return ctx.invest.provideSceneBinding!({ ...binding, sceneVersion: 1, plugin: name });
+        } catch (error) {
+          warn(`注册 ${binding.scene} 失败：${error instanceof Error ? error.message : String(error)}`);
+          return undefined;
+        }
+      }, binding.scene);
+    }
+  }
 }

@@ -22,8 +22,8 @@ export const HOTSPOTS_PARAMS = Object.freeze({ limit: 5 });
 export const HK_MOVERS_PARAMS = Object.freeze({ limit: 10 });
 export const US_MOVERS_PARAMS = Object.freeze({ limit: 10 });
 
-/** 场内 ETF：三种榜单各 10 行（成交额 / 涨幅 / 跌幅）。 */
-export const ETF_AMOUNT_PARAMS = Object.freeze({ limit: 10, sort: 'amount' });
+/** 场内 ETF：成交额前 100 供主题分布与明细，三榜各显示前 10（成交额 / 涨幅 / 跌幅）。 */
+export const ETF_AMOUNT_PARAMS = Object.freeze({ limit: 100, sort: 'amount' });
 export const ETF_GAINERS_PARAMS = Object.freeze({ limit: 10, sort: 'gainers' });
 export const ETF_LOSERS_PARAMS = Object.freeze({ limit: 10, sort: 'losers' });
 

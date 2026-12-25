@@ -10,6 +10,7 @@ describe('apply', () => {
   it('注入 invest 并用一个 effect 注册整批 manifest 与 dataset', () => {
     const manifests: VenueManifest[] = [];
     const datasets: string[] = [];
+    const scenes = new Map<string, string>();
     const effects: Array<() => void> = [];
     const ctx = {
       effect(run: () => (() => void) | void) {
@@ -20,6 +21,10 @@ describe('apply', () => {
         provideVenues(batch: readonly VenueManifest[]) {
           manifests.push(...batch);
           return () => { manifests.splice(0, manifests.length); };
+        },
+        provideSceneBinding(binding: { scene: string; source: string }) {
+          scenes.set(binding.scene, binding.source);
+          return () => scenes.delete(binding.scene);
         },
         provideDatasets(batch: readonly { id: string }[]) {
           datasets.push(...batch.map((one) => one.id));
@@ -37,7 +42,9 @@ describe('apply', () => {
     expect(datasets.sort()).toEqual(['sse:dragon-tiger', 'sse:e-interaction', 'sse:etf-shares', 'sse:margin-trading']);
 
     // 卸载：注册随 effect 消失。
+    expect(scenes.get('market:etf-shares-sh')).toBe('sse:etf-shares');
     for (const dispose of effects) dispose();
+    expect(scenes.size).toBe(0);
     expect(manifests).toEqual([]);
     expect(datasets).toEqual([]);
   });
