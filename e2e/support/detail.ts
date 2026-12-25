@@ -32,7 +32,7 @@ const DETAIL_SECTION_BY_DATASET: Readonly<Record<string, MockedSection>> = {
   'dsh-invest:detail-profile': 'profile',
 };
 
-function registerDetailMuxMock(page: Page, mock: DetailMuxMock): void {
+async function registerDetailMuxMock(page: Page, mock: DetailMuxMock): Promise<void> {
   const list = detailMuxMocks.get(page) ?? [];
   const existing = list.findIndex((one) => one.section === mock.section && one.ticker === mock.ticker);
   if (existing >= 0) list[existing] = mock;
@@ -40,7 +40,7 @@ function registerDetailMuxMock(page: Page, mock: DetailMuxMock): void {
   detailMuxMocks.set(page, list);
   if (detailMuxRoutes.has(page)) return;
   detailMuxRoutes.add(page);
-  void page.routeWebSocket(/\/dsh-invest\/mux(?:\?|$)/u, (ws) => {
+  await page.routeWebSocket(/\/dsh-invest\/mux(?:\?|$)/u, (ws) => {
     const server = ws.connectToServer();
     let seq = 0;
     const answer = (id: string, mock: DetailMuxMock): void => {
@@ -243,7 +243,7 @@ export async function mockDetail(
   status = 200,
   ticker = '*',
 ): Promise<void> {
-  registerDetailMuxMock(page, { section, ticker, body });
+  await registerDetailMuxMock(page, { section, ticker, body });
   await page.route(`**/dsh-invest/detail/*/${ticker}/${section}*`, (route) => route.fulfill({
     status,
     contentType: 'application/json',
@@ -260,7 +260,7 @@ export async function mockDetailSequence(
   ticker = '*',
 ): Promise<() => number> {
   let calls = 0;
-  registerDetailMuxMock(page, { section, ticker, body: bodies[0] });
+  await registerDetailMuxMock(page, { section, ticker, body: bodies[0] });
   await page.route(`**/dsh-invest/detail/*/${ticker}/${section}*`, (route) => {
     const index = Math.min(calls, bodies.length - 1);
     calls += 1;

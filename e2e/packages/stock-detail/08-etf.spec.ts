@@ -21,7 +21,6 @@ const TICKER = '510300';
 test.describe('US 标的详情 · ETF', () => {
   test('基金简况四段', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await seedChartSymbol(page, `SSE:${TICKER}`);
 
     await mockDetail(page, 'news', envelope('news', { items: [] }), 200, TICKER);
     await mockDetail(page, 'profile', envelope('profile', {
@@ -70,6 +69,8 @@ test.describe('US 标的详情 · ETF', () => {
       ],
     }), 200, TICKER);
 
+    // 首次进图表就会建立 mux 连接，必须在导航之前装好两条拦截。
+    await seedChartSymbol(page, `SSE:${TICKER}`);
     const panel = await openDetail(page);
     await expect(panel).toHaveAttribute('data-ticker', TICKER);
     await expect(panel).toHaveAttribute('data-venue', 'sse');
