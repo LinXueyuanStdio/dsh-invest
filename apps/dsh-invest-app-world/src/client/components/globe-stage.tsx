@@ -35,7 +35,8 @@ import {
   formatSignedPercent,
   yearLabel,
 } from '../format.ts';
-import type { LabelBounds, Reading } from '../globe/labels.ts';
+import type { GlobeBounds } from '../globe/framing.ts';
+import type { Reading } from '../globe/labels.ts';
 import { countryNameOf, localizedRef } from '../country-utils.ts';
 import {
   latestPointOf,
@@ -187,7 +188,8 @@ export function GlobeStage({
         fills.set(row.id, mode === 'change' ? changeColor(fraction, colors) : levelColor(fraction));
         positions.set(row.id, mode === 'change' ? (fraction + 1) / 2 : fraction);
         readings.set(row.id, {
-          year: yearLabel(row.date),
+          year: mode === 'change' && row.previous
+            ? `${yearLabel(row.previous.date)}→${yearLabel(row.date)}` : yearLabel(row.date),
           value: mode === 'change' ? formatSignedPercent(row.changePct!, locale) : level(row.value),
         });
       }
@@ -203,7 +205,7 @@ export function GlobeStage({
   const loadingSnapshot = !boundariesError && snapshot === undefined && !snapshotError && !snapshotEmpty;
   const stats = model?.stats;
   // 面板有滑入动画，按布局坐标（不含 transform）一次性为标注和卡片让位。
-  const [bounds, setBounds] = useState<LabelBounds>({ top: 0, right: 640, bottom: 0, obstacles: [] });
+  const [bounds, setBounds] = useState<GlobeBounds>({ top: 0, right: 0, bottom: 0, obstacles: [] });
   useLayoutEffect(() => {
     const stage = stageRef.current;
     const root = stage?.closest('.dsh-invest-world-root');
@@ -215,16 +217,18 @@ export function GlobeStage({
       const width = stage.clientWidth;
       const height = stage.clientHeight;
       const docked = panel && panel.offsetWidth < width / 2;
-      const obstacles = ['globe-controls', 'tour-wrap', 'legend'].flatMap(part => {
+      const rectOf = (part: string) => {
         const el = find(part);
-        if (!el || !el.offsetWidth) return [];
-        return [{ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }];
-      });
+        if (!el?.offsetWidth) return undefined;
+        return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+      };
+      const tour = rectOf('tour-wrap');
+      const obstacles = [rectOf('globe-controls'), tour, rectOf('legend')].filter(rect => rect !== undefined);
       setBounds({
         top: hud?.offsetHeight ?? 0,
         right: docked ? panel.offsetLeft : width,
         bottom: panel && !docked ? panel.offsetTop : height,
-        obstacles,
+        tour, obstacles,
       });
     };
     measure();
@@ -254,14 +258,20 @@ export function GlobeStage({
   const hoverProfileLoading = hoverProfile === undefined
     || (hoverProfile.status === 'loading' && hoverProfile.readings.size === 0);
   const hoverProfileError = hoverProfile?.status === 'error' && hoverProfile.readings.size === 0;
-  const tooltipWidth = Math.min(310, Math.max(200, stageWidth - 16));
+  const tooltipWidth = sidePanelOpen
+    ? Math.min(310, Math.max(212, Math.round(stageWidth * .38)))
+    : Math.min(310, Math.max(200, stageWidth - 16));
   let tooltipLeft = 8;
   if (hover !== null) {
     tooltipLeft = hover.x + 12;
     if (tooltipLeft + tooltipWidth > stageWidth - 8) tooltipLeft = hover.x - 12 - tooltipWidth;
     tooltipLeft = Math.max(8, Math.min(tooltipLeft, Math.max(8, stageWidth - 8 - tooltipWidth)));
   }
+  // 表格预览固定在左侧，可为它让位。球面自身的悬停卡不移动镜头，避免指针反复进出。
   const tooltipSpace = bounds.bottom - bounds.top - 16;
+  const dockPreview = previewCountryId !== null && stageWidth >= 520 && tooltipSpace >= 150;
+  const globeBounds = useMemo(() => dockPreview ? { ...bounds, left: tooltipWidth + 28 } : bounds,
+    [bounds, dockPreview, tooltipWidth]);
   const compactTooltip = tooltipSpace < 320;
   const tooltipTop = Math.max(bounds.top + 8, Math.min(
     (hover?.y ?? 0) - 18, bounds.bottom - (compactTooltip ? 150 : 320),
@@ -280,7 +290,8 @@ export function GlobeStage({
     snapshot?.year === null ? t('globe.latest') : snapshot?.year,
   ].filter((part): part is string => part !== undefined && part !== '').join(' · ');
   const showEmptyChange = mode === 'change' && dataReady && fills.size === 0;
-  const ariaLabel = `${t('globe.aria', { count: countries.length })} ${t('globe.keyboardHint')}`;
+  const metricLabel = mode === 'change' ? `${t('table.change')} · ${metric.name[locale]}` : metric.name[locale];
+  const ariaLabel = `${metricLabel} · ${t('globe.aria', { count: countries.length })} ${t('globe.keyboardHint')}`;
 
   const onHoverFromCanvas = (id: string | null, x: number, y: number): void => {
     if (id === null) {
@@ -317,7 +328,8 @@ export function GlobeStage({
           countries={countries}
           fills={fills}
           readings={readings}
-          bounds={bounds}
+          metricLabel={metricLabel}
+          bounds={globeBounds}
           selectedId={selectedId}
           hoveredId={hover?.id ?? null}
           autoRotate={autoRotate && !reducedMotion}
@@ -505,6 +517,7 @@ export function GlobeStage({
           <div
             className="dsh-invest-world-tooltip"
             data-compact={compactTooltip}
+            hidden={pointerHover === null && !dockPreview}
             role="tooltip"
             data-testid="world-hover-card"
             style={{

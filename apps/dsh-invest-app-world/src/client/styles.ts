@@ -32,7 +32,7 @@ export const WORLD_CSS = `
   height: 100%;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
   padding: 0;
   padding-left: var(--dsh-invest-nav-inset-left, 0px);
   padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px);
@@ -85,7 +85,7 @@ export const WORLD_CSS = `
   z-index: 1;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
   background: radial-gradient(ellipse 72% 68% at 50% 56%, color-mix(in srgb, var(--world-brass) 9%, transparent) 0%, transparent 68%);
 }
 

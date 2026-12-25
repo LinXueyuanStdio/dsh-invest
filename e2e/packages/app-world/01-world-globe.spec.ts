@@ -36,6 +36,9 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     const pausedScene = await tour.getAttribute('data-scene');
     await page.waitForTimeout(9_000);
     await expect(tour).toHaveAttribute('data-scene', pausedScene ?? 'china-growth');
+    await expect(root.getByTestId('world-globe-canvas')).toHaveAttribute('aria-label', /国内生产总值增速|GDP growth/);
+    const body = root.locator('.dsh-invest-world-body');
+    expect(await body.evaluate(element => element.scrollTop)).toBe(0);
     await page.screenshot({ path: testInfo.outputPath('world-06-autoplay-paused.png'), fullPage: true });
 
     await waitForWorldData(page);
@@ -95,7 +98,13 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await canvas.scrollIntoViewIfNeeded();
     const box = await canvas.boundingBox();
     if (box === null) throw new Error('globe canvas has no bounding box');
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const hud = await root.locator('.dsh-invest-world-hud').boundingBox();
+    const panel = await root.getByTestId('world-side').boundingBox();
+    if (!hud || !panel) throw new Error('missing globe framing elements');
+    // 在底部面板上方的可视区域中心拾取，验证相机和反投影共同让位。
+    const centerY = (hud.y + hud.height + panel.y) / 2;
+    expect(centerY).toBeLessThan(box.y + box.height / 2 - 40);
+    await page.mouse.move(box.x + box.width / 2, centerY);
     const tooltip = root.getByTestId('world-hover-card');
     await expect(tooltip).toBeVisible({ timeout: 15_000 });
     await expect(tooltip).toContainText(/中华人民共和国|中国|China/);
@@ -218,6 +227,11 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await expect(root.getByTestId('world-table-panel')).toBeVisible();
     expect(await root.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await page.waitForTimeout(300);
+    const firstRow = root.locator('.dsh-invest-world-country-row').first();
+    await firstRow.hover();
+    await expect(firstRow).toHaveClass(/is-active/);
+    await expect(root.getByTestId('world-hover-card')).toBeHidden();
+    await page.waitForTimeout(800);
     await page.screenshot({ path: testInfo.outputPath('world-04-narrow-table.png'), fullPage: true });
 
     const sheet = root.getByTestId('world-side');

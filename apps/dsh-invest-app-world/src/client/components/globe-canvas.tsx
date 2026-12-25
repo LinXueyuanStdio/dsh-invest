@@ -17,14 +17,13 @@ import {
 } from '../projection.ts';
 import { NO_DATA_FILL } from '../color.ts';
 import { createEarth } from '../globe/scene.ts';
-import { drawLabels, type LabelBounds, type Reading } from '../globe/labels.ts';
+import { easeFrame, frameGlobe, type GlobeBounds, type GlobeFrame } from '../globe/framing.ts';
+import { drawLabels, type Reading } from '../globe/labels.ts';
 
 const INITIAL_VIEW: GlobeView = { lon: 58, lat: 23, zoom: 1 };
 const MIN_ZOOM = 0.88;
 const MAX_ZOOM = 2.8;
 const AUTO_ROTATE_DEG_PER_SECOND = 2.0;
-const GLOBE_RADIUS_FRACTION = 0.422;
-const GLOBE_CENTER_Y_FRACTION = 0.505;
 const SELECTION_PULSE_MS = 900;
 
 export interface GlobeHandle {
@@ -42,7 +41,8 @@ export interface CenterRequest {
 export interface GlobeCanvasProps {
   readonly countries: readonly NaturalEarthCountry[];
   readonly fills: ReadonlyMap<string, string>;
-  readonly bounds: LabelBounds;
+  readonly bounds: GlobeBounds;
+  readonly metricLabel: string;
   readonly readings: ReadonlyMap<string, Reading>;
   readonly selectedId: string | null;
   readonly hoveredId: string | null;
@@ -178,11 +178,19 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
   const labelsRef = useRef<ReturnType<typeof drawLabels>>([]);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const sizeRef = useRef<Size>({ width: 0, height: 0, dpr: 1 });
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const frameNow = useRef<GlobeFrame | null>(null);
+  const frameGoal = useRef<GlobeFrame | null>(null);
+  const reframe = useCallback(() => {
+    const { width, height } = sizeRef.current;
+    const { bounds, reducedMotion } = propsRef.current;
+    frameGoal.current = frameGlobe(width, height, bounds);
+    if (reducedMotion || !frameNow.current) frameNow.current = frameGoal.current;
+  }, []);
   const viewRef = useRef<GlobeView>({ ...INITIAL_VIEW });
   const targetRef = useRef<GlobeView | null>(null);
   const inertiaRef = useRef<{ lon: number; lat: number } | null>(null);
-  const propsRef = useRef(props);
-  propsRef.current = props;
   const dragRef = useRef<DragState | null>(null);
   const pointersRef = useRef(new Map<number, PointerPosition>());
   const pinchRef = useRef<PinchState | null>(null);
@@ -197,9 +205,8 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     if (ctx === null || canvas === null) return;
     const { width, height, dpr } = sizeRef.current;
     if (width < 2 || height < 2) return;
-    const cx = width / 2;
-    const cy = height * GLOBE_CENTER_Y_FRACTION;
-    const radius = Math.min(width, height) * GLOBE_RADIUS_FRACTION;
+    if (!frameNow.current) return;
+    const { cx, cy, radius } = frameNow.current;
     const p = propsRef.current;
     const view = viewRef.current;
     const scene = sceneRef.current;
@@ -209,7 +216,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     else drawFallback(ctx, p, view, cx, cy, radius);
     const pulse = selectedPulseRef.current;
     const progress = pulse && !p.reducedMotion ? (performance.now() - pulse.at) / SELECTION_PULSE_MS : 1;
-    labelsRef.current = drawLabels(ctx, p, view, cx, cy, radius, height, progress);
+    labelsRef.current = drawLabels(ctx, p, view, frameNow.current, progress);
     canvas.dataset['globeRendered'] = 'true';
   }, []);
 
@@ -268,6 +275,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
       const height = Math.max(1, Math.round(rect.height));
       const dpr = Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
       sizeRef.current = { width, height, dpr };
+      reframe();
       scene?.resize(width, height, dpr);
       overlay.width = Math.max(1, Math.round(width * dpr));
       overlay.height = Math.max(1, Math.round(height * dpr));
@@ -294,7 +302,12 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
       sceneRef.current = null;
       ctxRef.current = null;
     };
-  }, [draw, applyZoom]);
+  }, [draw, applyZoom, reframe]);
+
+  useEffect(() => {
+    reframe();
+    if (props.reducedMotion) draw();
+  }, [props.bounds, props.reducedMotion, reframe, draw]);
 
   useEffect(() => {
     draw();
@@ -303,7 +316,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     props.countries,
     props.fills,
     props.readings,
-    props.bounds,
+    props.metricLabel,
     props.selectedId,
     props.hoveredId,
     props.showLabels,
@@ -342,6 +355,10 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
       }
       if (p.reducedMotion) inertiaRef.current = null;
       let dirty = false;
+      if (frameGoal.current && frameNow.current && frameNow.current !== frameGoal.current) {
+        frameNow.current = easeFrame(frameNow.current, frameGoal.current, dt);
+        dirty = true;
+      }
       if (targetRef.current !== null) {
         const target = targetRef.current;
         const weight = p.reducedMotion ? 1 : 1 - Math.exp(-dt * 9);
@@ -392,18 +409,10 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
       const label = labelsRef.current.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
       if (label) return label.id;
     }
-    const size = sizeRef.current;
-    if (size.width < 2) return undefined;
-    const centerX = size.width / 2;
-    const centerY = size.height * GLOBE_CENTER_Y_FRACTION;
-    const radius = Math.min(size.width, size.height) * GLOBE_RADIUS_FRACTION;
+    if (!frameNow.current) return undefined;
+    const { cx, cy, radius } = frameNow.current;
     return countryUnderPoint(
-      x,
-      y,
-      viewRef.current,
-      centerX,
-      centerY,
-      radius,
+      x, y, viewRef.current, cx, cy, radius,
       propsRef.current.countries,
     )?.id;
   }, []);
@@ -476,8 +485,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
       const dx = x - drag.startX;
       const dy = y - drag.startY;
       if (Math.hypot(dx, dy) > 4) drag.moved = true;
-      const size = sizeRef.current;
-      const radius = Math.max(1, Math.min(size.width, size.height) * GLOBE_RADIUS_FRACTION);
+      const radius = Math.max(1, frameNow.current?.radius ?? 1);
       const degreesPerPx = 180 / (Math.PI * radius * viewRef.current.zoom);
       viewRef.current.lon = normalizeLon(drag.startView.lon - dx * degreesPerPx);
       viewRef.current.lat = clamp(drag.startView.lat + dy * degreesPerPx, -80, 80);
@@ -571,8 +579,9 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
         props.onAutoRotateChange?.(!props.autoRotate);
         break;
       case 'Enter': {
-        const size = sizeRef.current;
-        const hit = pickAt(size.width / 2, size.height * GLOBE_CENTER_Y_FRACTION, false);
+        if (!frameNow.current) return;
+        const { cx, cy } = frameNow.current;
+        const hit = pickAt(cx, cy, false);
         if (hit !== undefined) props.onSelect(hit);
         break;
       }

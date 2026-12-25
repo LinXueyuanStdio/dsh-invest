@@ -155,6 +155,7 @@ describe('WorldPage', () => {
     await settle();
     expect(byTestId(mounted.container, 'world-page')?.dataset['mode']).toBe('change');
     expect(modeToggle.textContent).toContain('年度变化');
+    expect(byTestId(mounted.container, 'world-globe-canvas')?.getAttribute('aria-label')).toContain('变化 · 人均国内生产总值');
     expect(ticks()).toEqual(['−12.3%', '0%', '+12.3%']);
     expect(modeToggle.getAttribute('aria-pressed')).toBe('true');
     expect(byTestId(mounted.container, 'world-legend')?.textContent).toContain('较上期变化');
