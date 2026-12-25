@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "revision": 7,
-  "symbol": "HYPERLIQUID:BTC",
-  "instrument": {"venue": "hyperliquid", "ticker": "BTC"},
+  "symbol": "ccxt.hyperliquid:BTC/USDC:USDC",
+  "instrument": {"venue": "ccxt.hyperliquid", "ticker": "BTC/USDC:USDC", "market": "linear-usdc"},
   "timeframe": "240",
   "view": {
     "from": 0,

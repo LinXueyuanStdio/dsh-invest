@@ -19,6 +19,7 @@ mock），所以这些故事**不需要公网、不需要 API Key**。
 DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-ccxt pnpm run e2e:run
 
 # 真实 ccxt：不注入 mock，需要公网能到 gate
+gh workflow run e2e.yml -f suites=integrations-dsh-invest-provider-ccxt -f platforms=all -f real_ccxt=true
 DSH_E2E_REAL_CCXT=1 DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-ccxt/data/04-real-ccxt.spec.ts pnpm run e2e:run
 ```
 

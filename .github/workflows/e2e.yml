@@ -38,6 +38,10 @@ on:
         required: false
         type: string
         default: ''
+      real_ccxt:
+        description: 'CCXT 套件仅跑三个交易所的只读公网行情，其他套件不变'
+        type: boolean
+        default: false
       dsh_version:
         description: 'DSH 宿主版本（例如 0.3.0-rc.5）；留空 = 默认钉住已验证的版本'
         required: false
@@ -479,9 +483,11 @@ jobs:
           esac
 
       - uses: ./.github/actions/run-e2e-suite
+        env:
+          DSH_E2E_REAL_CCXT: ${{ inputs.real_ccxt && matrix.id == 'integrations-dsh-invest-provider-ccxt' && '1' || '0' }}
         with:
           suite: ${{ matrix.id }}
-          path: ${{ matrix.path }}
+          path: ${{ inputs.real_ccxt && matrix.id == 'integrations-dsh-invest-provider-ccxt' && 'e2e/integrations/dsh-invest-provider-ccxt/data/04-real-ccxt.spec.ts' || matrix.path }}
           platform: ${{ matrix.platform }}
           scripted: ${{ matrix.scripted }}
           projects: ${{ matrix.projects }}

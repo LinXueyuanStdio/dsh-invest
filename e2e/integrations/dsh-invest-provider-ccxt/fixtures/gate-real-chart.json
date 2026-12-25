@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "revision": 7,
-  "symbol": "GATE:BTC/USDT",
-  "instrument": {"venue": "gate", "ticker": "BTC/USDT"},
+  "symbol": "ccxt.gate:BTC/USDT",
+  "instrument": {"venue": "ccxt.gate", "ticker": "BTC/USDT"},
   "timeframe": "240",
   "view": {
     "from": 0,

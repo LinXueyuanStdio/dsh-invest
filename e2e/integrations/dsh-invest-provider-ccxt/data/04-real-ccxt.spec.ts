@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs, isBarsUrl } from '../../../support/chart.ts';
+import { dismissStartupGates, openChartTabs, openChartSlug, isBarsUrl } from '../../../support/chart.ts';
 
 const CASES = [
   { id: 'gate', label: 'Gate', host: 'GATE', fixture: 'gate-real-chart.json' },
@@ -40,25 +40,26 @@ test.describe('真实 ccxt 公网图表', () => {
       expect(slug).toBeTruthy();
       if (slug === undefined) return;
 
+      // API 创建的图可能尚未挂到标签栏，也可能在 reload 时已开始回填。
+      const barsResponse = page.waitForResponse((response) => {
+        if (!isBarsUrl(response.url()) || response.request().method() !== 'GET') return false;
+        const params = new URL(response.url()).searchParams;
+        return params.get('venue') === document.instrument.venue
+          && params.get('ticker') === document.instrument.ticker
+          && !['1', 'true'].includes(params.get('partial') ?? '')
+          && Number(params.get('limit')) > 2;
+      }, { timeout: 90_000 });
       await page.reload({ waitUntil: 'domcontentloaded' });
       await dismissStartupGates(page);
-      await openChartTabs(page);
-
-      const tab = page.locator(`.dsh-invest-chart-tabs [role="tab"][data-slug="${slug}"]`);
-      await expect(tab).toBeVisible({ timeout: 30_000 });
-      const barsResponse = page.waitForResponse(
-        (response) => isBarsUrl(response.url()) && response.request().method() === 'GET',
-        { timeout: 90_000 },
-      );
-      await tab.click();
+      await openChartSlug(page, slug);
       const chart = page.locator('.dsh-invest-chart-root');
       await expect(chart).toContainText(item.host, { timeout: 30_000 });
       const response = await barsResponse;
       expect(response.status()).toBe(200);
       const body = await response.json() as { bars?: unknown[] };
-    const payload = (body as { readonly data?: { readonly bars?: unknown[] } }).data ?? body;
+      const payload = (body as { readonly data?: { readonly bars?: unknown[] } }).data ?? body;
       expect(payload.bars?.length ?? 0).toBeGreaterThanOrEqual(1);
-      await page.waitForTimeout(1_500);
+      await expect(chart.locator('canvas').first()).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath(`ccxt-${item.id}-real.png`), fullPage: true });
     });
   }

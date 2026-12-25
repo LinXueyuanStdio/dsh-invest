@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "revision": 7,
-  "symbol": "COINBASE:BTC/USD",
-  "instrument": {"venue": "coinbase", "ticker": "BTC/USD"},
+  "symbol": "ccxt.coinbase:BTC/USD",
+  "instrument": {"venue": "ccxt.coinbase", "ticker": "BTC/USD"},
   "timeframe": "60",
   "view": {
     "from": 0,
