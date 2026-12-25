@@ -97,9 +97,11 @@ describe('dataset 端口', () => {
     const errors: DataError[] = [];
     port.subscribeDataset('x:y', {}, 'dataset', () => {}, (error) => errors.push(error));
     client.last().handlers.onError?.('rate-limited', '慢点');
+    client.last().handlers.onError?.('unconfigured', '缺少凭据');
     client.last().handlers.onError?.('weird', '未知');
     expect(errors.map((error) => [error.code, error.retryable])).toEqual([
       ['rate-limited', true],
+      ['unconfigured', false],
       ['upstream-error', true],
     ]);
   });

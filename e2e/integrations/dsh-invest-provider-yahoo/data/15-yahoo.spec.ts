@@ -4,11 +4,10 @@
  * 这条源**没有目录面**（只有 history），所以走不了 `runProviderStory` 那条
  * 「搜到 → 点中 → 出图」的路。这里直接打生产同一条数据路由
  * `/dsh-invest/router/history`，证明「装进宿主之后真的取到 >1 根」——
- * 三档周期 × 三个市场各一次。
+ * 各市场和周期独立报告，单个请求受限不会遮住后面的断言。
  */
+import { checkUnavailable } from '../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
-
-const DAY = 86_400_000;
 
 /*
  * 窗口必须显式给：不给 `from` 时 provider 只倒推 `limit` 根，1m 就是最近 5 分钟 ——
@@ -25,11 +24,11 @@ const CASES: readonly { instrument: string; timeframe: string; days: number; lab
 ];
 
 test.describe('provider / yahoo', () => {
-  test('三个市场都取到多于一根 K 线', async ({ page }) => {
-    const url = process.env.DSH_E2E_URL;
-    if (url === undefined || url === '') throw new Error('DSH_E2E_URL is not set');
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
-    for (const one of CASES) {
+  for (const one of CASES) {
+    test(`${one.label} 取到多于一根 K 线`, async ({ page }) => {
+      const url = process.env.DSH_E2E_URL;
+      if (!url) throw new Error('DSH_E2E_URL is not set');
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
       const result = await page.evaluate(async (input) => {
         const to = Date.now();
         const from = to - input.days * 86_400_000;
@@ -41,14 +40,14 @@ test.describe('provider / yahoo', () => {
           + `&from=${from}&to=${to}&limit=300`;
         const response = await fetch(url);
         // 成功信封是 { ok, data: { venue, bars }, asOf }，不是裸 bars。
-        const body = await response.json().catch(() => ({})) as { data?: { bars?: unknown[] } };
+        const body = await response.json().catch(() => ({})) as { code?: string; message?: string; data?: { bars?: unknown[] } };
         const bars = body.data?.bars;
-        return { status: response.status, count: Array.isArray(bars) ? bars.length : 0 };
+        return { status: response.status, code: body.code, message: body.message, count: Array.isArray(bars) ? bars.length : 0 };
       }, one);
       // 上游按 IP 限流：共享出口被限时这不是产品缺陷，跳过并说明原因。
-      if (result.status === 429) test.skip(true, `Yahoo 对当前出口 IP 限流（429），跳过 ${one.label}`);
+      if (result.status !== 200) checkUnavailable(`Yahoo ${one.label}`, result.status, result);
       expect(result.status, `${one.label} 的 HTTP 状态`).toBe(200);
       expect(result.count, `${one.label} 的 K 线根数`).toBeGreaterThan(1);
-    }
-  });
+    });
+  }
 });

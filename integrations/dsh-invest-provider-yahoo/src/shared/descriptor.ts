@@ -2,7 +2,7 @@
  * Yahoo Finance 源的身份与协议常量。
  *
  * 上游是 Yahoo 的**非官方**图表端点：没有鉴权、没有文档承诺，按 IP 限流，
- * 且必须带浏览器 UA（无 UA 实测直接 429）。这些事实写进 README，不藏。
+ * 请求使用运行时默认的客户端标识。
  *
  * @module dsh-invest-provider-yahoo/shared/descriptor
  */
@@ -18,14 +18,6 @@ export const CHART_BASE = 'https://query1.finance.yahoo.com';
 
 /** 图表端点路径前缀（符号直接拼在后面）。 */
 export const CHART_PATH = '/v8/finance/chart/';
-
-/**
- * 请求 UA。
- *
- * 不带的后果是确定的（实测 429），不是「可能被限流」。
- */
-export const USER_AGENT =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 /** 能兑现的周期。`2m`/`90m`/`1h` 上游有，但 Vela 与自选不用，不声明。 */
 export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '1d'] as const;

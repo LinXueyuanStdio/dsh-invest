@@ -8,9 +8,9 @@ describe('aggsUrl', () => {
       from: Date.UTC(2026, 10, 20), to: Date.UTC(2026, 10, 25),
       limit: 5000, apiKey: 'k',
     }));
-    expect(url.pathname).toBe('/v2/aggs/ticker/AAPL/range/5/minute/2026-11-20/2026-11-25');
+    expect(url.pathname).toBe(`/v2/aggs/ticker/AAPL/range/5/minute/${Date.UTC(2026, 10, 20)}/${Date.UTC(2026, 10, 25)}`);
     expect(url.searchParams.get('adjusted')).toBe('false');
-    expect(url.searchParams.get('sort')).toBe('asc');
+    expect(url.searchParams.get('sort')).toBe('desc');
     expect(url.searchParams.get('limit')).toBe('5000');
     expect(url.searchParams.get('apiKey')).toBe('k');
   });

@@ -281,6 +281,12 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
           released = true;
           target.refs.delete(refId);
           if (target.refs.size > 0) return;
+          // DatasetHub 自己保留最后一帧和宽限期。这里再保留一个 sink 会让
+          // 已切走的面板仍占轮询额度，Hub 无法按需回收空闲源。
+          if (request.kind === 'dataset') {
+            retire(target);
+            return;
+          }
           target.cancelGrace = schedule(() => {
             target.cancelGrace = undefined;
             retire(target);

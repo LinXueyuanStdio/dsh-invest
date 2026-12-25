@@ -58,8 +58,8 @@ import {
 export interface PolymarketManifestOptions {
   /** Gamma origin。 */
   readonly gammaBase?: string;
-  /** CLOB origin。 */
-  readonly clobBase?: string;
+  /** Data API origin。 */
+  readonly dataApiBase?: string;
   /** 目录读几页。 */
   readonly pages?: number;
   /** 时钟;测试注入固定值。 */
@@ -139,7 +139,7 @@ export function polymarketManifests(options: PolymarketManifestOptions = {}): re
       }),
       history: createPolymarketHistory({
         ...(options.gammaBase === undefined ? {} : { gammaBase: options.gammaBase }),
-        ...(options.clobBase === undefined ? {} : { base: options.clobBase }),
+        ...(options.dataApiBase === undefined ? {} : { base: options.dataApiBase }),
         ...(now === undefined ? {} : { now }),
         minIntervalMs: HISTORY_MIN_INTERVAL_MS,
         retryDelayMs: HISTORY_RETRY_DELAY_MS,
@@ -191,7 +191,7 @@ function polymarketLake(options: PolymarketManifestOptions, resolver: ReturnType
           resolver,
         },
         history: {
-          ...(options.clobBase === undefined ? {} : { base: options.clobBase }),
+          ...(options.dataApiBase === undefined ? {} : { base: options.dataApiBase }),
           ...(options.gammaBase === undefined ? {} : { gammaBase: options.gammaBase }),
           ...(options.now === undefined ? {} : { now: options.now }),
           resolver,

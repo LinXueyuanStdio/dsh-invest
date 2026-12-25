@@ -231,7 +231,7 @@ export function SectionBody<T>(props: {
   }
   if (state.status === 'error') {
     return (
-      <div className="dsh-invest-market-notice" role="alert" title={state.message}>
+      <div className="dsh-invest-market-notice" role="alert" data-error-code={state.code} title={state.message}>
         <span className="dsh-invest-market-notice-text">{t('state.error')}</span>
         <span className="dsh-invest-market-notice-detail">{errorText(t, state.code, state.message)}</span>
         <button type="button" className="dsh-invest-market-text-button" onClick={state.retry}>

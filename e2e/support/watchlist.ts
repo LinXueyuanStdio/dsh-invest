@@ -426,35 +426,22 @@ export async function setColumn(page: Page, title: string | RegExp, checked: boo
   await page.keyboard.press('Escape');
 }
 
-/**
- * 打开宿主的设置。
- *
- * 侧栏那个入口不是每个宿主版本都渲染:2026-11-04 的 CI 上,DOM 快照里侧栏只有
- * New session / Plugins / Automation tasks / More / Account menu —— 没有任何设置
- * 按钮,于是按文本、按 role、按 aria-label 全都等不到元素,US-5 与 US-9 卡满 90s;
- * 同一份代码在本机(1440 宽、dsh@next 的另一版)却能点到。
- *
- * 所以这里分两步:入口在就点它;不在就**明确 skip**,并说清是宿主的能力差异 ——
- * 一条讲"窄屏"的故事不该因为"这台机器的宿主把设置入口收起来了"而红 90 秒。
- * @param page - 页面。
- * @param test - 当前用例(用于 skip)。
- */
-export async function openSettings(page: Page, test?: { skip(condition: boolean, description: string): void }): Promise<void> {
+// 新版宿主把设置收到了账号菜单，旧版仍有直接入口。
+export async function openSettings(page: Page): Promise<void> {
   const entry = page.getByRole('button', { name: /^(设置|Settings)$/ }).first();
-  if (await entry.count() === 0) {
-    test?.skip(true, '这个宿主版本的侧栏没有设置入口(CI 的 DOM 里只有 Account menu),语言/主题切换无从点起');
-    return;
+  if (await entry.isVisible()) {
+    await entry.click();
+  } else {
+    await page.getByRole('button', { name: /账号菜单|账户菜单|Account menu/i }).click({ timeout: 8000 });
+    await page.getByRole('menuitem', { name: /设置|Settings/ }).click({ timeout: 8000 });
   }
-  await entry.click();
   await page.getByRole('dialog').first().waitFor({ state: 'visible', timeout: 10_000 });
 }
 
 /** 把界面恢复成干净 profile 的默认：英文 + 浅色（失败时也尽量恢复）。 */
 export async function restorePreferences(page: Page): Promise<void> {
   try {
-    const entry = page.getByRole('button', { name: /^(设置|Settings)$/ }).first();
-    if (await entry.count() === 0) return;
-    await entry.click();
+    if (!await page.getByRole('dialog').first().isVisible()) await openSettings(page);
     const dialog = page.getByRole('dialog');
     const lang = dialog.getByRole('button', { name: /中文|English/ }).first();
     if (await lang.count()) {

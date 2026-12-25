@@ -10,27 +10,47 @@ import { appUrl } from '../../support/env.ts';
 import { seedOnboardingDismissed } from '../../support/onboarding.ts';
 import { openMarket, openMarketTab } from '../../support/market.ts';
 
-test('无 Token 时官方文件出数；配 TuShare 后换成富字段', async ({ page }, testInfo) => {
-  test.skip(process.env.DSH_E2E_TUSHARE_MOCK !== '1', '没有本地 TuShare 替身，跳过');
-  test.skip(
-    (process.env.TUSHARE_TOKEN ?? '') !== '' || (process.env.LIXINGER_TOKEN ?? '') !== '',
-    '启动环境里已有估值 Token，"全缺"前提不成立',
-  );
+test.beforeEach(() => {
+  expect(process.env.DSH_E2E_TUSHARE_MOCK).toBe('1');
+  expect(process.env.TUSHARE_TOKEN || process.env.LIXINGER_TOKEN).toBeFalsy();
+});
+
+test('无 Token 时显示官方兜底卡片；配 TuShare 后换成富字段', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   await seedOnboardingDismissed();
   await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.removeItem('dsh-invest-market:modules:v1'));
   await page.reload({ waitUntil: 'domcontentloaded' });
+  const headers: Record<string, string> = {};
+  page.on('request', (request) => {
+    for (const key of ['x-dsh-invest-session', 'x-dsh-invest-workspace']) {
+      const value = request.headers()[key];
+      if (value) headers[key] = value;
+    }
+  });
   await openMarket(page);
+  await expect.poll(() => Object.keys(headers).length).toBeGreaterThan(0);
   const aShare = await openMarketTab(page, 'a-share');
   await expect(aShare.locator('section[data-section="indices"]')).toBeVisible({ timeout: 20_000 });
   await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
-  /*
-   * 官方文件是免凭据候选，所以没有 Token 时估值卡也在（不是隐藏）；它可能还在
-   * 读官方 xls，断言只要求「这一节画出来了」，值留给配完 TuShare 之后。
-   */
   const valuation = aShare.locator('section[data-section="valuation"]');
-  await expect(valuation).toBeVisible({ timeout: 90_000 });
+  const official = valuation.locator('.dsh-invest-market-valuation dd').first();
+  await expect(official).toContainText(/\d/, { timeout: 90_000 });
+  const pin = async (source: string | null) => {
+    const response = await page.request.put(new URL('/dsh-invest/scenes/market%3Aindex-valuation/pin', appUrl()).href, {
+      headers,
+      data: { source },
+    });
+    expect(response.ok()).toBe(true);
+  };
+  // 全部排除时仲裁器会保留最后的可用源。显式指定未配置的源才会得到 unconfigured。
+  await pin('tushare:index-valuation');
+  try {
+    await expect(valuation).toHaveCount(0, { timeout: 20_000 });
+  } finally {
+    await pin(null);
+  }
+  await expect(official).toContainText(/\d/, { timeout: 90_000 });
 
   const saved = await page.evaluate(async () => {
     const response = await fetch('/dsh-invest/provider-config/tushare', {

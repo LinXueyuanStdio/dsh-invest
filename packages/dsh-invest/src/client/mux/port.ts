@@ -297,6 +297,8 @@ function datasetErrorCodeOf(code: string): DataErrorCode {
   switch (code) {
     case 'bad-args':
       return 'bad-request';
+    case 'unconfigured':
+      return 'unconfigured';
     case 'not-covered':
       return 'not-covered';
     case 'rate-limited':

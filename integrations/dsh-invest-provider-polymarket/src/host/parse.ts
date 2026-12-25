@@ -6,7 +6,7 @@
  *  · Gamma 的 `outcomes` / `outcomePrices` / `clobTokenIds` 是**字符串化的 JSON
  *    数组**(`'["Yes","No"]'`)。按数组读会把整段当成一个 outcome,或者抛一个
  *    与真实原因无关的 TypeError。
- *  · `prices-history` 给的是 `{history:[{t,p}]}` —— `t` 是**秒**,`p` 是概率,
+ *  · `prices-history` 给的是 `{data:[{timestamp,price}]}` —— `timestamp` 是**秒**,`price` 是概率,
  *    没有 OHLC,也没有成交量。K 线由本包按桶从点聚出来,成交量留 `undefined`
  *    (上游没有这个数,补 0 就是把「没有」写成「成交为零」)。
  *  · `volume` / `liquidity` 在 Gamma 里既有 number 又有数字字符串;`''` / `'-'`
@@ -386,30 +386,32 @@ export function factsOfMarket(market: GammaMarketRecord): MarketFacts | undefine
  *
  * 上层用 `classifyError` 区分 429/404;这里只负责「200 的正文里有没有一段能用的
  * 点」。**空 history 是合法页**,不是错误(上市前 / 还没成交的市场就长这样)。
- * @param body - 响应正文(`{history:[{t,p}]}`)。
+ * @param body - 响应正文(`{data:[{timestamp,price}]}`)。
  * @returns 点数组(升序由调用方再排)。
  * @throws 正文形状不符,或某个点的时间/价格不可读时抛可读错误。
  */
 export function parsePriceHistory(body: unknown): PricePoint[] {
   if (typeof body !== 'object' || body === null) {
-    throw new TypeError('clob prices-history 的响应不是对象(上游形状变了或被网关拦下)');
+    throw new TypeError('Data API prices-history 的响应不是对象(上游形状变了或被网关拦下)');
   }
-  const history = (body as { history?: unknown }).history;
-  if (history === undefined) return [];
+  const history = (body as { data?: unknown }).data;
+  if ((body as { pagination?: { has_more?: boolean } }).pagination?.has_more) {
+    throw new TypeError('Data API prices-history 窗口未完整返回');
+  }
   if (!Array.isArray(history)) {
-    throw new TypeError('clob prices-history 的 history 不是数组');
+    throw new TypeError('Data API prices-history 的 data 不是数组');
   }
   const points: PricePoint[] = [];
   for (let index = 0; index < history.length; index += 1) {
     const item = history[index];
     if (typeof item !== 'object' || item === null) {
-      throw new TypeError(`clob prices-history 第 ${String(index)} 项不是对象`);
+      throw new TypeError(`Data API prices-history 第 ${String(index)} 项不是对象`);
     }
-    const record = item as { t?: unknown; p?: unknown };
-    const seconds = finiteNumberOf(record.t);
-    const price = finiteNumberOf(record.p);
+    const record = item as { timestamp?: unknown; price?: unknown };
+    const seconds = finiteNumberOf(record.timestamp);
+    const price = finiteNumberOf(record.price);
     if (seconds === undefined || price === undefined) {
-      throw new TypeError(`clob prices-history 第 ${String(index)} 项的时间或价格不可读`);
+      throw new TypeError(`Data API prices-history 第 ${String(index)} 项的时间或价格不可读`);
     }
     points.push({ time: Math.round(seconds * 1000), price });
   }

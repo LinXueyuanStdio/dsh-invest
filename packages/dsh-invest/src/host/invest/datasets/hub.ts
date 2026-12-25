@@ -168,7 +168,7 @@ export interface DatasetHub {
   /** 用户重试：丢掉该 dataset 的读缓存，并在数据地板之后重读一次（control/push 无操作）。 */
   refresh(key: string): void;
   /** 配置变化后重读所有活着的场景 topic；普通 dataset 不动。 */
-  refreshScenes(): void;
+  refreshScenes(target?: { scene: string; workspace: string | undefined }): void;
   /** provider/场景撤销：停掉该 id 的全部 source（含只剩 last 的 key），并给 sink 发 `down`。 */
   drop(dataset: string, via?: DatasetVia): void;
   /** 当前统计。 */
@@ -895,12 +895,13 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       queueRefresh(source);
     },
 
-    refreshScenes() {
+    refreshScenes(target) {
       if (disposed) return;
       // 配置变化是明确事件，不等 1s 去抖/5s 地板：直接重读，否则用户会看到
       // 「保存成功但卡片几分钟不出现」。
       for (const source of [...sources.values()]) {
         if (source.mode !== 'scene' || source.closed) continue;
+        if (target && (source.dataset !== target.scene || source.workspace !== target.workspace)) continue;
         source.cancelRefresh?.();
         source.cancelRefresh = undefined;
         executeRefresh(source);

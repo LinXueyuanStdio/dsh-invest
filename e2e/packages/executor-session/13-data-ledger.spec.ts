@@ -331,10 +331,16 @@ async function downloadsEntry(page: Page): Promise<Locator> {
 test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
   test('种下真数据后从管理页进台账：矩阵、缺口与覆盖率都是湖里的事实', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
-    const reachable = await fetch('https://dapi.binance.com/dapi/v1/ping', {
-      signal: AbortSignal.timeout(5_000),
-    }).then((response) => response.ok, () => false);
-    test.skip(!reachable, 'Binance COIN-M 对该出口不可达（常见 HTTP 451）');
+    const probe = await fetch('https://dapi.binance.com/dapi/v1/ping', {
+      signal: AbortSignal.timeout(10_000),
+    }).catch((error: unknown) => {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        test.skip(true, 'Binance COIN-M 连通性探针超时，无法判定是否有地域限制');
+      }
+      throw error;
+    });
+    test.skip([403, 429, 451, 503].includes(probe.status), `Binance COIN-M 连通性探针 HTTP ${probe.status}`);
+    expect(probe.ok, `Binance COIN-M ping HTTP ${probe.status}`).toBe(true);
     // ── 入口：右侧栏「投资」→ 图表 → 交易页 ────────────────────────────────
     await openChart(page);
     await passModalGates(page);
