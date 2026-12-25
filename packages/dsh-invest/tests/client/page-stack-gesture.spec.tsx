@@ -95,7 +95,18 @@ describe('PageStackView 返回手势', () => {
     render(pages);
     const target = sheet();
 
-    act(() => { touch(target, 'touchstart', 4); touch(target, 'touchmove', 40); touch(target, 'touchend', 40); });
+    // 36px / 200ms 是慢滑。真实时钟受调度影响，可能被识别成快速甩动。
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      act(() => {
+        touch(target, 'touchstart', 4);
+        vi.advanceTimersByTime(200);
+        touch(target, 'touchmove', 40);
+        touch(target, 'touchend', 40);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(pages.stack()).toHaveLength(1);
     expect(sheet().style.transform).toBe('');
     expect(container.querySelector('[data-dsh-invest-page-stack]')?.getAttribute('data-dragging')).toBe('false');
