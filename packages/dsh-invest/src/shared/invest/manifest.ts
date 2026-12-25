@@ -144,6 +144,7 @@ export interface EgressPort {
   readonly fetchJson: (
     url: string,
     init?: {
+      readonly redirect?: 'manual';
       readonly method?: string;
       readonly headers?: Readonly<Record<string, string>>;
       readonly body?: string;
@@ -160,6 +161,8 @@ export interface EgressPort {
   ) => Promise<{
     readonly status: number;
     readonly body: unknown;
+    /** 仅手动处理重定向时提供。可能含签名，禁止记录或回传客户端。 */
+    readonly location?: string;
     /** `binary: true` 时的原始字节；其它情况不出现。 */
     readonly bytes?: Uint8Array;
   }>;

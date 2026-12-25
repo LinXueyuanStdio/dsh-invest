@@ -208,6 +208,8 @@ export class FeedError extends Error {
 
 /** `fetch` 请求的最小面。 */
 export interface FetchJsonInit {
+  /** 由调用方核验跳转目的地，避免跨域转发认证头。 */
+  redirect?: 'manual';
   method?: string;
   headers?: Record<string, string>;
   body?: string;
@@ -228,6 +230,7 @@ export type FetchImpl = (
   init?: FetchJsonInit & { signal?: AbortSignal },
 ) => Promise<{
   readonly status: number;
+  readonly headers?: { get(name: string): string | null };
   json(): Promise<unknown>;
   /**
    * 原始响应体。**可选**:它是公开类型,第三方 provider 的替身只实现了 `json()`。
@@ -247,7 +250,7 @@ export type FetchImpl = (
 export type FetchJson = (
   url: string,
   init?: FetchJsonInit,
-) => Promise<{ status: number; body: unknown; bytes?: Uint8Array }>;
+) => Promise<{ status: number; body: unknown; location?: string; bytes?: Uint8Array }>;
 
 /** 缺省的上游超时:挂住的 socket 不能让路由/单飞永远 pending。 */
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -384,6 +387,7 @@ export function createFetchJson(
     }
     let signal: AbortSignal | undefined;
     let status = 0;
+    let location: string | undefined;
     let raw: string | undefined;
     let body: unknown;
     let bytes: Uint8Array | undefined;
@@ -427,6 +431,9 @@ export function createFetchJson(
       };
       const response = await dialWithRetry();
       status = response.status;
+      if (init?.redirect === 'manual' && status >= 300 && status < 400) {
+        location = response.headers?.get('location') ?? undefined;
+      }
       if (init?.binary === true) {
         /*
          * 官方文件（xls/xlsx/GBK HTML）不是 JSON：`text()` 会按 UTF-8 解码，
@@ -520,7 +527,11 @@ export function createFetchJson(
       guard?.fail(url);
       hostGate?.fail(url);
     }
-    return bytes === undefined ? { status, body } : { status, body, bytes };
+    return {
+      status, body,
+      ...(bytes === undefined ? {} : { bytes }),
+      ...(location === undefined ? {} : { location }),
+    };
   };
 }
 

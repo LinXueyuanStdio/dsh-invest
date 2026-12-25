@@ -44,3 +44,33 @@ describe('finnhubCatalogFacet', () => {
       .rejects.toThrow(/FINNHUB_API_KEY/);
   });
 });
+
+describe('Finnhub 静态目录', () => {
+  const facet = finnhubCatalogFacet({ auth: envAuth('k'), gate: openGate(), base: BASE });
+  const location = 'https://static2.finnhub.io/file/exchange/USf.json?Authorization=test';
+
+  it('手动取一次签名文件，第二跳不携带 Key', async () => {
+    const calls: string[] = [];
+    const rows = await facet.list(marketKey('stock'), {
+      async fetchJson(url, init) {
+        calls.push(url);
+        expect(init?.redirect).toBe('manual');
+        if (calls.length === 1) {
+          expect(init?.headers?.['X-Finnhub-Token']).toBe('k');
+          return { status: 302, body: null, location };
+        }
+        expect(init?.headers).toBeUndefined();
+        return { status: 200, body: [{ symbol: 'AAPL', description: 'Apple', type: 'Common Stock' }] };
+      },
+    });
+    expect(calls).toEqual([BASE + '/stock/symbol?exchange=US', location]);
+    expect(rows[0]?.ticker).toBe('AAPL');
+  });
+
+  it.each(['http://static2.finnhub.io/file/a', 'https://static2.finnhub.io.example.test/file/a',
+    'https://static2.finnhub.io/other', 'https://user@static2.finnhub.io/file/a'])('拒绝 %s', async (url) => {
+    const fake = portOf(() => ({ status: 302, body: null, location: url }));
+    await expect(facet.list(marketKey('stock'), fake.port)).rejects.toThrow(/非预期/);
+    expect(fake.calls).toHaveLength(1);
+  });
+});

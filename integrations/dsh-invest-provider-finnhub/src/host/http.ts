@@ -16,11 +16,12 @@ import type { TokenGate } from './gate.ts';
 export type FetchJsonLike = (
   url: string,
   init?: {
+    readonly redirect?: 'manual';
     readonly method?: string;
     readonly headers?: Readonly<Record<string, string>>;
     readonly body?: string;
   },
-) => Promise<{ readonly status: number; readonly body: unknown }>;
+) => Promise<{ readonly status: number; readonly body: unknown; readonly location?: string }>;
 
 /** 本包会折的失败种类。 */
 export type FinnhubErrorCode =
@@ -69,11 +70,12 @@ export interface JsonRequestOptions {
  */
 export async function requestJson(options: JsonRequestOptions): Promise<unknown> {
   await options.gate?.take();
-  let response: { readonly status: number; readonly body: unknown };
+  let response: Awaited<ReturnType<FetchJsonLike>>;
   const headers: Record<string, string> = { ...tokenHeaders(options.key) };
   if (options.body !== undefined) headers['content-type'] = 'application/json';
   try {
     response = await options.fetch(options.url, {
+      redirect: 'manual',
       ...(options.method === undefined ? {} : { method: options.method }),
       headers,
       ...(options.body === undefined ? {} : { body: options.body }),
@@ -83,6 +85,21 @@ export async function requestJson(options: JsonRequestOptions): Promise<unknown>
       'upstream',
       `Finnhub 请求失败：${error instanceof Error ? error.message : String(error)}`,
     );
+  }
+  // 大响应可能通过签名 URL 下发。仅取一次官方静态站，绝不复用原请求的认证头。
+  if (response.status === 302 && response.location && (options.method ?? 'GET') === 'GET') {
+    const target = URL.canParse(response.location) ? new URL(response.location) : undefined;
+    if (!target || target.origin !== 'https://static2.finnhub.io' || target.username || target.password
+      || !target.pathname.startsWith('/file/')) {
+      throw new FinnhubError('upstream', 'Finnhub 返回了非预期的下载地址。');
+    }
+    try {
+      response = await options.fetch(target.href, { redirect: 'manual' });
+    } catch (error) {
+      // 不透传可能含签名 URL 的传输错误。
+      const timeout = error instanceof Error && /timeout|timed out|超时/i.test(error.message);
+      throw new FinnhubError('upstream', timeout ? 'Finnhub 静态文件请求超时。' : 'Finnhub 静态文件连接失败。');
+    }
   }
   if (response.status === 429) {
     throw new FinnhubError('rate-limited', 'Finnhub 限流（HTTP 429），请稍后再读。', 429);

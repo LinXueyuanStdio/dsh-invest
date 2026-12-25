@@ -282,6 +282,7 @@ function requestOver(
         const payload = Buffer.concat(chunks);
         resolve({
           ok: status >= 200 && status < 300,
+          headers: { get: (name) => name.toLowerCase() === 'location' ? response.headers.location ?? null : null },
           status,
           text: async () => decodeBody(encoding, payload),
           /*
@@ -318,6 +319,7 @@ function requestOver(
  * 分流」的调用方用的 —— 只给 `status` 会让每个调用方各写一遍 `>= 200 && < 300`。
  */
 export interface ProxyResponse {
+  readonly headers?: { get(name: string): string | null };
   readonly ok: boolean;
   readonly status: number;
   text(): Promise<string>;
