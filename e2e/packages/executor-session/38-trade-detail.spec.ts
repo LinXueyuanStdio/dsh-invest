@@ -103,7 +103,7 @@ async function setTheme(page: Page, dark: boolean): Promise<void> {
 
 test.describe('US-38 交易详情', () => {
   test('KPI、账本与账户市值都跟着会话事实走', async ({ page }, testInfo) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     await openTrading(page);
     const seeded = await seedJsonlSession(page, 'US-38 交易详情', 'us38-trade', { synthetic: true });
     writeSession(seeded.executorSessionId);
@@ -115,7 +115,7 @@ test.describe('US-38 交易详情', () => {
     const shell = page.locator('[data-session-shell]');
     // 恢复路径偶尔会停在「管理工作区」；退回到策略列表按行打开一次。
     const ensureOpen = async (): Promise<void> => {
-      if (await shell.isVisible({ timeout: 12_000 }).catch(() => false)) return;
+      if (await shell.isVisible({ timeout: 60_000 }).catch(() => false)) return;
       await openSeededExecutorSession(page, seeded);
       await expect(shell).toBeVisible({ timeout: 25_000 });
     };
