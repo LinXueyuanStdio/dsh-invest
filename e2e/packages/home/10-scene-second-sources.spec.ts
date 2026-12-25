@@ -134,6 +134,8 @@ async function candidatesOf(
 }
 
 interface FrameMessage {
+  readonly code?: string;
+  readonly message?: string;
   readonly ch?: string;
   readonly kind?: string;
   readonly id?: string;
@@ -157,10 +159,11 @@ function frameOf(payload: unknown): FrameMessage | undefined {
 }
 
 /** 记录某个 scene 订阅实际收到的供数 `source`（缓存回放也会带）。 */
-function watchSceneSource(page: Page, scene: string): { saw(source: string): boolean } {
-  const sceneById = new Map<string, string>();
+function watchSceneSource(page: Page, scene: string) {
+  const errors = new Map<string, string>();
   const sources = new Set<string>();
   page.on('websocket', (socket) => {
+    const sceneById = new Map<string, string>();
     socket.on('framesent', ({ payload }) => {
       const frame = frameOf(payload);
       if (frame?.ch === 'sub' && frame.kind === 'dataset' && frame.id !== undefined
@@ -170,13 +173,17 @@ function watchSceneSource(page: Page, scene: string): { saw(source: string): boo
     });
     socket.on('framereceived', ({ payload }) => {
       const frame = frameOf(payload);
+      if (frame?.ch === 'err' && frame.id !== undefined && sceneById.get(frame.id) === scene
+        && frame.message && (frame.code === 'rate-limited' || frame.code === 'upstream-error')) {
+        errors.set(frame.message, frame.code);
+      }
       if (frame?.ch === 'frame' && frame.id !== undefined && frame.source !== undefined
         && sceneById.get(frame.id) === scene) {
         sources.add(frame.source);
       }
     });
   });
-  return { saw: (source) => sources.has(source) };
+  return { saw: (source: string) => sources.has(source), errorCode: (message: string) => errors.get(message) };
 }
 
 /** 钉住一个源（`source: null` 回到自动）。 */
@@ -226,18 +233,30 @@ async function pinnedUpstreamFailure(
   one: SceneCase,
   headers: Record<string, string>,
   sampleAt: number,
+  watched: ReturnType<typeof watchSceneSource>,
 ): Promise<string | undefined> {
   // 刚切换涨跌榜时可能仍显示上一张榜的错误，等目标榜本轮采样后再核对。
   const sample = async () => (await sceneOf(page.request, one.scene, headers))
     ?.candidates.find((item) => item.source === one.source);
   let candidate = await sample();
   if ((candidate?.lastSampleAt ?? 0) <= sampleAt) {
+    // 同一 dataset 的涨跌榜共享负缓存。命中时不重复记一次上游失败，
+    // 必须同时验证当前场景的错误帧、来源和界面的同一条错误。
     const retry = panel.getByRole('alert').getByRole('button', { name: /重试|Retry/i });
-    if (await retry.isVisible()) await retry.click();
+    let confirmed: string | undefined;
     await expect.poll(async () => {
       candidate = await sample();
-      return candidate?.lastSampleAt ?? 0;
-    }, { timeout: 60_000 }).toBeGreaterThan(sampleAt);
+      if ((candidate?.lastSampleAt ?? 0) > sampleAt) return true;
+      const message = (await panel.getByRole('alert').allTextContents()).join(' ').trim();
+      const code = watched.errorCode(message.replace(/(?:重试|Retry)$/i, '').trim());
+      const proof = message.match(/HTTP\s*(?:401|403|429|451|5\d\d)|权限不足|限速|退避|冷却|超时|fetch failed|ECONNRESET/i);
+      if (proof && message.startsWith(one.source + ':') && code && await retry.isEnabled()) {
+        confirmed = `${one.source} 本轮订阅 ${code}，可重试，${proof[0]}`;
+        return true;
+      }
+      return await panel.locator('.dsh-invest-home-ranking-row').first().isVisible();
+    }, { timeout: 60_000 }).toBe(true);
+    if (confirmed) return confirmed;
   }
   const alert = await panel.locator('[role="alert"]').allTextContents();
   const usedPinned = (candidate?.lastSampleAt ?? 0) > sampleAt;
@@ -288,7 +307,7 @@ for (const one of HOME_CASES) {
       const rows = panel.locator('.dsh-invest-home-ranking-row');
       await expect(rows.first().or(panel.getByRole('alert')).first()).toBeVisible({ timeout: 90_000 });
       if (!await rows.first().isVisible()) {
-        const failure = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt);
+        const failure = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt, watched);
         if (failure !== undefined) test.skip(true, failure);
         await expect(rows.first()).toBeVisible({ timeout: 90_000 });
       }
@@ -305,7 +324,7 @@ for (const one of HOME_CASES) {
          * 所以 rows 可见不代表钉住的新源已供数。若新源自己只是上游失败/限流，
          * 同样带证据 skip。
          */
-        const reason = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt);
+        const reason = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt, watched);
         if (reason !== undefined) test.skip(true, reason);
         throw error;
       }
