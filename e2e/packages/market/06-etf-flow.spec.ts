@@ -1,4 +1,7 @@
-/** 走宿主场景与 provider，不依赖本地导入文件或固定交易日。 */
+/** 后台回填读真实数据，五年交互用完整的披露样本，不把上游历史覆盖当作前置条件。 */
+import { routeDataset } from '../../support/dataset-fixture.ts';
+import { calculate, plan, shift, type History } from '../../../packages/dsh-invest-market/src/host/etf-calculate.ts';
+import { FLOW_SCENE, FLOW_SOURCE } from '../../../packages/dsh-invest-market/src/shared/etf-flow.ts';
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -6,21 +9,90 @@ import { dshHome, workspaceDir } from '../../support/env.ts';
 import { expect, test } from '@playwright/test';
 import { openMarket, openMarketTab } from '../../support/market.ts';
 
-test('ETF 资金流自动加载，趋势、下钻和导出共享披露日期', async ({ page }, testInfo) => {
-  test.setTimeout(150000);
+test('未打开 ETF 时后台已回填，真实份额缺失时提供重试', async ({ page }, testInfo) => {
+  test.setTimeout(210_000);
   await openMarket(page);
-  // 尚未订阅 ETF。隔离工作区中应已出现深市季末份额。
   const home = dshHome();
-  if (home) {
-    const file = join(home, 'invest', 'cache', 'etf-flow.sqlite');
-    await expect.poll(() => {
-      if (!existsSync(file)) return false;
-      const db = new DatabaseSync(file, { readOnly: true });
-      try {
-        return !!db.prepare("SELECT 1 FROM points WHERE workspace IN (?, ?) AND id LIKE 'r:15%' LIMIT 1").get(workspaceDir(), realpathSync(workspaceDir()));
-      } finally { db.close(); }
-    }, { timeout: 60000 }).toBe(true);
+  if (!home) throw new Error('DSH_E2E_HOME is not set');
+  const file = join(home, 'invest', 'cache', 'etf-flow.sqlite');
+  const workspace = workspaceDir();
+  const canonical = (path: string) => process.platform === 'win32' ? path.replaceAll('\\', '/').toLowerCase() : path;
+  const paths = [workspace, realpathSync.native(workspace)].map(canonical);
+  const records = () => {
+    if (!existsSync(file)) return [];
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return db.prepare('SELECT workspace, id FROM points').all()
+        .filter(row => paths.includes(canonical(String(row.workspace)))).map(row => String(row.id));
+    } finally { db.close(); }
+  };
+  // 即使单一源失败，后台任务也应在当前工作区留下其它可用数据。
+  const hasReports = () => records().some(id => id.startsWith('r:15'));
+  await expect.poll(() => records().some(id => /^(sh$|i:|n:)/.test(id)), { timeout: 60_000 }).toBe(true);
+  // 先留出一轮无人订阅时的回填时间。缺少沪深截面时，后台不会请求深市季报。
+  const ready = await expect.poll(hasReports, { timeout: 45_000 }).toBe(true).then(() => true, () => false);
+  if (!ready && records().includes('sz')) {
+    const result = await page.evaluate(async () => {
+      const params = encodeURIComponent(JSON.stringify({ ticker: '159915' }));
+      const response = await fetch(`/dsh-invest/datasets/eastmoney%3Afund-units?params=${params}`);
+      const body = await response.json();
+      return { status: response.status, code: body.error?.code };
+    });
+    if (result.status === 200) {
+      await expect.poll(hasReports, { timeout: 20_000 }).toBe(true);
+    } else {
+      expect([429, 502]).toContain(result.status);
+      expect(result.code).toBe(result.status === 429 ? 'rate-limited' : 'upstream-error');
+      testInfo.annotations.push({ type: 'upstream', description: `eastmoney:fund-units HTTP ${result.status}` });
+    }
   }
+  const panel = await openMarketTab(page, 'etf');
+  const flow = panel.locator('[data-section="etf-flow"]');
+  const status = flow.locator('.etf-tools[role="status"]');
+  const retry = status.getByRole('button', { name: /重试|Retry/ });
+  await expect(flow.locator('.dsh-invest-market-flow')).toHaveAttribute('aria-busy', 'false', { timeout: 45_000 });
+  if (await retry.isVisible()) {
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect(flow.locator('.dsh-invest-market-flow')).toHaveAttribute('aria-busy', 'false', { timeout: 45_000 });
+  }
+  if (await retry.isVisible()) {
+    await expect(status).toContainText(/份额|share data/i);
+    testInfo.annotations.push({ type: 'upstream', description: 'ETF 份额不完整，重试后仍显示降级提示' });
+    await expect(retry).toBeEnabled();
+  } else {
+    await expect(status).toContainText(/(?:Shanghai|沪市) \d{4}-/);
+    if (!records().includes('sz')) {
+      await expect(status).toContainText(/份额|share data/i);
+      await expect(status).toContainText(/(?:Shenzhen|深市) —/);
+    } else {
+      await expect(status).toContainText(/(?:Shenzhen|深市) \d{4}-/);
+    }
+    await expect(flow.locator('.etf-metrics')).toBeVisible();
+  }
+});
+
+/** 同一个交易日历生成份额、净值和指数，由插件的计算函数产出面板数据。 */
+function flowSample() {
+  const end = '2025-12-31';
+  const dates = Array.from({ length: 1850 }, (_, i) => shift(end, i - 1849))
+    .filter(day => ![0, 6].includes(new Date(day).getUTCDay()));
+  const shares: History = new Map(dates.map((day, i) =>
+    [day, new Map([['510300', 100 + i], ['159915', 80 + i / 2]])]));
+  const series = (base: number) => new Map(dates.map((day, i) => [day, base * (1 + i / 5000)]));
+  const nav = new Map([['510300', series(4)], ['159915', series(2)]]);
+  const indices = new Map([['sh000001', series(3200)], ['sz399006', series(2100)]]);
+  const sheet = (code: string, name: string) => ({
+    date: end, rows: [{ code, name, shares10k: shares.get(end)!.get(code)! * 10000 }],
+  });
+  return calculate(sheet('510300', '沪深300ETF'), { sheet: sheet('159915', '创业板ETF'), source: 'szse' },
+    shares, nav, plan(dates, end), false, { indices, reports: new Map(), estimates: new Map() });
+}
+
+test('ETF 资金流趋势、下钻和导出共享披露日期', async ({ page }, testInfo) => {
+  const sample = flowSample();
+  await routeDataset(page, id => id === FLOW_SCENE || id === FLOW_SOURCE ? sample : undefined);
+  await openMarket(page);
   const panel = await openMarketTab(page, 'etf');
   const flow = panel.locator('[data-section="etf-flow"]');
   await expect(flow).toBeVisible();

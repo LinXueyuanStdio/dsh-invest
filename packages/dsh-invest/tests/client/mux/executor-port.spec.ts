@@ -96,6 +96,24 @@ describe('exec-view 端口', () => {
     expect(events).toEqual(['view:3', 'patch:4']);
   });
 
+  test('单帧跨多条日志仍交付审批，真正缺失基线才重订阅', () => {
+    const client = new FakeClient();
+    const patches: number[] = [];
+    createMuxExecutorPort(client).subscribeView('es_1', 4, {
+      onView: () => {},
+      onPatch: (patch) => patches.push(Number(patch.asOfSeq)),
+    });
+    const handlers = client.last().handlers;
+    handlers.onFrame({ type: 'view/replace', seq: 3, view: view() }, {});
+    handlers.onFrame({ type: 'view/patch', baseSeq: 3, seq: 9, patch: { asOfSeq: 9 } }, {});
+    handlers.onFrame({ type: 'view/patch', baseSeq: 9, seq: 14, patch: { asOfSeq: 14 } }, {});
+    expect(patches).toEqual([9, 14]);
+    expect(client.subs).toHaveLength(1);
+    handlers.onFrame({ type: 'view/patch', baseSeq: 15, seq: 18, patch: { asOfSeq: 18 } }, {});
+    expect(client.subs).toHaveLength(2);
+    expect(patches).toEqual([9, 14]);
+  });
+
   test('跳号时向宿主要一次快照，拿到 replace 之前不再拼 patch', () => {
     const client = new FakeClient();
     const patches: number[] = [];

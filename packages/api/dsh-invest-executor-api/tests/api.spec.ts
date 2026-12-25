@@ -220,8 +220,9 @@ it('streams a patch instead of a full replace once the log grows', async () => {
   const first = await iterator.next();
   expect((first.value as { type: string }).type).toBe('view/replace');
 
-  events.push(event(11, 'title/title', { title: 'new title' }));
+  events.push(event(11, 'title/title', { title: 'intermediate' }), event(12, 'title/title', { title: 'new title' }));
   const second = await iterator.next();
+  expect(second.value).toMatchObject({ baseSeq: 10, seq: 12 });
   expect((second.value as { type: string }).type).toBe('view/patch');
   expect((second.value as { patch: { title?: string } }).patch.title).toBe('new title');
   expect((second.value as { patch: { activity?: unknown } }).patch.activity).toBeDefined();

@@ -180,9 +180,10 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     // `family=perp` + `contract` 这条身份，缺了它宿主只会在能力检查处回 not-covered。
     await expect(ticket).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
     await expect(ticket.locator('[data-ticket-reduce-only]')).toBeVisible();
-    // 合约票据默认按 USDT 报数量；这条故事要下 0.001 BTC 的纸面单，先切到币种。
+    // 合约票据默认按 USDT 报数量；这条故事要下 0.01 BTC 的纸面单，先切到币种。
     const unitSelect = ticket.locator('[data-ticket-unit]');
-    if (await unitSelect.count() > 0) await unitSelect.selectOption('coin');
+    await unitSelect.selectOption('coin');
+    await expect(unitSelect).toHaveValue('coin');
     const typeSelect = ticket.locator('[data-ticket-type-select]');
     expect(await typeSelect.locator('option').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('value'))))
       .toEqual([...TICKET_TYPES]);
@@ -230,9 +231,9 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     });
 
     await test.step('待审批：批准后成交', async () => {
-      await typeSelect.selectOption('limit');
-      await ticket.locator('[data-ticket-qty]').fill('0.001');
-      await ticket.locator('[data-ticket-price]').fill('50000');
+      // 批准后要验证真实成交。固定价格的限价买单在卖一更高时应继续挂单。
+      await typeSelect.selectOption('market');
+      await ticket.locator('[data-ticket-qty]').fill('0.01');
       await submitTicket(page);
 
       const approval = page.locator('[data-approval-panel]');
@@ -240,7 +241,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       await expect(approval).toHaveAttribute('data-outcome', 'pending');
       await expect(approval.locator('[data-approval-status]')).toContainText(/Pending|待/);
       await expect(approval).toContainText('BTC/USDT');
-      await expect(approval).toContainText('0.001');
+      await expect(approval).toContainText('0.01');
       await expect(approval.locator('[data-approval-policy]')).toHaveCount(3);
       await expect(approval.locator('[data-approval-policy="reject"]')).toHaveAttribute('aria-pressed', 'true');
       await expect(approval.locator('[data-approval-policy-line]')).toContainText(/Auto-?reject|自动拒绝/);
@@ -251,7 +252,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       await openDockTab(page, 'positions');
       const position = page.locator('[data-dock] [data-pos-row]').filter({ hasText: 'BTC/USDT' });
       await expect(position).toBeVisible({ timeout: 20_000 });
-      await expect(position).toContainText('0.001');
+      await expect(position).toContainText('0.01');
 
       await page.locator('[data-view-tab="history"]').click();
       const orders = page.locator('[data-records="orders"] [data-record-row]');
@@ -267,14 +268,17 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       // 第一次审批后票据会回到目录第一行；真实用户会重新选回白名单里的标的。
       await pickTicketSymbol(page, 'BTC/USDT');
       // 审批后票据会按新的视图重挂，单位回到默认的 USDT；再切回币种。
-      const secondUnit = second.locator('[data-ticket-unit]');
-      if (await secondUnit.count() > 0) await secondUnit.selectOption('coin');
+      await expect(second).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
       await second.locator('[data-ticket-type-select]').selectOption('limit');
+      const secondUnit = second.locator('[data-ticket-unit]');
+      await secondUnit.selectOption('coin');
+      await expect(secondUnit).toHaveValue('coin');
       await second.locator('[data-ticket-qty]').fill('0.001');
       await second.locator('[data-ticket-price]').fill('50000');
       await submitTicket(page);
       const approval = page.locator('[data-approval-panel]');
       await expect(approval).toBeVisible({ timeout: 20_000 });
+      await expect(approval).toContainText('0.001');
       await approval.locator('[data-approval-action="reject"]').click();
       await expect(page.locator('[data-approval-panel]')).toHaveCount(0, { timeout: 20_000 });
 
@@ -282,7 +286,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       const filled = page.locator('[data-records="orders"] [data-record-row]').filter({ hasText: /Filled|已成交/ });
       await expect(filled).toHaveCount(1, { timeout: 20_000 });
       await openDockTab(page, 'positions');
-      await expect(page.locator('[data-dock] [data-pos-row]').filter({ hasText: 'BTC/USDT' })).toContainText('0.001');
+      await expect(page.locator('[data-dock] [data-pos-row]').filter({ hasText: 'BTC/USDT' })).toContainText('0.01');
     });
 
     await page.locator('[data-session-stop]').click();

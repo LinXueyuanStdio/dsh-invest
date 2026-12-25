@@ -15,7 +15,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 /** 面板根节点(`.vela-panel.vela-panel-<id>`)。 */
 function surfaceOf(page: Page, panelId: string): Locator {
-  return page.locator(`.vela-panel.vela-panel-${panelId}`);
+  return page.locator(`.vela-panel.vela-panel-${panelId}:visible`);
 }
 
 /** 第一个可见的匹配项(没有就是 undefined)。 */
@@ -64,7 +64,8 @@ async function clickToggle(page: Page, panelId: string): Promise<void> {
     await more.click();
     const menu = page.locator('.vela-menu').last();
     await expect(menu).toBeVisible({ timeout: 10_000 });
-    const row = (label === null ? menu.locator('.vela-menu-item') : menu.locator('.vela-menu-item').filter({ hasText: label })).first();
+    // 按菜单自身的 action id 定位。窄档可能根本没有对应的顶栏按钮。
+    const row = menu.locator(`[data-vei-id="panel:${panelId}"]`);
     await expect(row).toBeVisible({ timeout: 10_000 });
     await row.click().catch(async () => {
       await row.evaluate((node) => { (node as HTMLElement).click(); });

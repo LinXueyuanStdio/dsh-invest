@@ -279,7 +279,7 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
       return createElement('div', { className: 'dsh-invest-home-ranking-state' }, t('ranking.noData'));
     }
     if (feed.rows.length === 0 && (feed.state.status === 'error' || feed.state.status === 'unavailable')) {
-      return createElement('div', { className: 'dsh-invest-home-ranking-state', role: 'alert' },
+      return createElement('div', { className: 'dsh-invest-home-ranking-state', role: 'alert', 'data-error-code': feed.state.code },
         createElement('span', null, feed.state.status === 'unavailable'
           ? t('ranking.unavailable')
           : feed.state.message),
