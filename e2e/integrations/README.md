@@ -67,7 +67,7 @@ venue 下；没有目录面的源（Yahoo）放 `data/`。
 | [`dsh-invest-provider-twelvedata/data/17-twelvedata.spec.ts`](./dsh-invest-provider-twelvedata/data/17-twelvedata.spec.ts) | 美股 5m | `TWELVEDATA_API_KEY` |
 | [`dsh-invest-provider-alpaca/data/18-alpaca.spec.ts`](./dsh-invest-provider-alpaca/data/18-alpaca.spec.ts) | 美股 5m | `APCA_API_KEY_ID` + `APCA_API_SECRET_KEY` |
 | [`dsh-invest-provider-tiingo/data/19-tiingo.spec.ts`](./dsh-invest-provider-tiingo/data/19-tiingo.spec.ts) | 美股 5m | `TIINGO_API_KEY` |
-| [`dsh-invest-provider-futu/data/20-futu.spec.ts`](./dsh-invest-provider-futu/data/20-futu.spec.ts) | 港股 5m | 本机 FutuOpenD + `FUTU_E2E=1` |
+| [`dsh-invest-provider-futu/data/20-futu.spec.ts`](./dsh-invest-provider-futu/data/20-futu.spec.ts) | 港股 5m | 默认本地 OpenD 替身，`FUTU_E2E=1` 连真实网关 |
 | [`dsh-invest-provider-finnhub/data/21-finnhub.spec.ts`](./dsh-invest-provider-finnhub/data/21-finnhub.spec.ts) | 目录、报价、简况、新闻与免费 dataset | `FINNHUB_API_KEY` |
 | [`dsh-invest-provider-finnhub/data/22-finnhub-premium.spec.ts`](./dsh-invest-provider-finnhub/data/22-finnhub-premium.spec.ts) | K 线、财报、预期、ETF 持仓、公告搜索与电话会 | `FINNHUB_API_KEY` + `FINNHUB_PREMIUM=1` |
 
@@ -95,5 +95,5 @@ CI 里每个 provider 目录是矩阵的一个套件：跑全部用
 - `fmp` / `longbridge` / `infoway` / `tushare` / `polygon` / `twelvedata` / `alpaca` /
   `tiingo` / `finnhub` 没有对应凭据时自己 skip；
 - `tushare` 还需要 `TUSHARE_E2E=1`：Token 存在不等于账户有接口权限（2000 积分）；
-- `futu` 需要本机 FutuOpenD 与 `FUTU_E2E=1`；
+- `futu` 默认验证 WebSocket 行情与权限不足，`FUTU_E2E=1` 时需要本机 FutuOpenD；
 - 真实 ccxt 的发现会构造 104 个交易所对象，页面 provider 注册比 mock 慢。

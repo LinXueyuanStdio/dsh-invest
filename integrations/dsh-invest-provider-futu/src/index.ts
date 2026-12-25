@@ -94,12 +94,15 @@ export function apply(ctx: InvestHostCtx): void {
     ? (options) => ctx.invest.credentialStore(options)
     : undefined;
   const execution = futuExecutionFacet(credentialStore);
+  // 历史行情与交易默认连接同一台 OpenD，地址仍由 EgressPort 校验。
+  const url = process.env.FUTU_OPEND_URL?.trim();
+  const history = url ? { url } : {};
   ctx.effect(() => {
     const disposers: (() => void)[] = [];
     try {
-      disposers.push(ctx.invest.provideVenues(futuManifests({ execution }).map(withPlugin)));
+      disposers.push(ctx.invest.provideVenues(futuManifests({ execution, ...history }).map(withPlugin)));
       // 原生执行器的 venue 是聚合 `futu`；这个数据面让图表/选标的能按它匹配。
-      disposers.push(ctx.invest.provideVenues([withPlugin(futuTradingVenue())]));
+      disposers.push(ctx.invest.provideVenues([withPlugin(futuTradingVenue(history))]));
     } catch (error) {
       for (const dispose of [...disposers].reverse()) dispose();
       throw error;

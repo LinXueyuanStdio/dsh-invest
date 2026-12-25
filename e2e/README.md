@@ -70,7 +70,7 @@ e2e/
 | `integrations-dsh-invest-provider-eastmoney` | [`...provider-eastmoney/`](./integrations/dsh-invest-provider-eastmoney/) | 东方财富 ETF 行情 | 公网 |
 | `integrations-dsh-invest-provider-finnhub` | [`...provider-finnhub/`](./integrations/dsh-invest-provider-finnhub/) | 目录、报价、简况、新闻与免费 dataset | `FINNHUB_API_KEY` |
 | `integrations-dsh-invest-provider-fmp` | [`...provider-fmp/`](./integrations/dsh-invest-provider-fmp/) | EOD 图表与自选 | `FMP_API_KEY` |
-| `integrations-dsh-invest-provider-futu` | [`...provider-futu/`](./integrations/dsh-invest-provider-futu/) | 港股 5m | 本机 FutuOpenD + `FUTU_E2E=1` |
+| `integrations-dsh-invest-provider-futu` | [`...provider-futu/`](./integrations/dsh-invest-provider-futu/) | 港股 5m | 默认本地 OpenD 替身，`FUTU_E2E=1` 连真实网关 |
 | `integrations-dsh-invest-provider-infoway` | [`...provider-infoway/`](./integrations/dsh-invest-provider-infoway/) | 美股目录与日线，以及插件详情页 | 公网；缺少 `INFOWAY_API_KEY` 时 venue 故事自己 skip |
 | `integrations-dsh-invest-provider-kalshi` | [`...provider-kalshi/`](./integrations/dsh-invest-provider-kalshi/) | Kalshi 预测市场下单、改单、撤单 | 本地替身 |
 | `integrations-dsh-invest-provider-longbridge` | [`...provider-longbridge/`](./integrations/dsh-invest-provider-longbridge/) | 长桥行情与账户 | 长桥 token |

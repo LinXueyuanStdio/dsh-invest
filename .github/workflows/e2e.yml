@@ -82,7 +82,6 @@ jobs:
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
-          FUTU_E2E: ${{ vars.FUTU_E2E }}
           POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
           TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
           TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
@@ -142,7 +141,7 @@ jobs:
               { path: "e2e/integrations/dsh-invest-provider-eastmoney" },
               { path: "e2e/integrations/dsh-invest-provider-finnhub", needs: ["FINNHUB_API_KEY"] },
               { path: "e2e/integrations/dsh-invest-provider-fmp", needs: ["FMP_API_KEY"] },
-              { path: "e2e/integrations/dsh-invest-provider-futu", needs: ["FUTU_E2E"] },
+              { path: "e2e/integrations/dsh-invest-provider-futu" },
               { path: "e2e/integrations/dsh-invest-provider-infoway" },
               { path: "e2e/integrations/dsh-invest-provider-kalshi" },
               { path: "e2e/integrations/dsh-invest-provider-longbridge" },

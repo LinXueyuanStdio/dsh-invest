@@ -120,7 +120,7 @@ const KALSHI_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-kalshi');
 const TIINGO_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tiingo');
 // 美股目录/报价/简况/新闻:Finnhub(需 FINNHUB_API_KEY;没配时故事自己跳过)。
 const FINNHUB_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-finnhub');
-// 港美A 分钟线:Futu(需要本机 FutuOpenD;没有时故事自己跳过)。
+// 港美A 分钟线:Futu（默认本地替身，FUTU_E2E=1 时连接真实 OpenD）。
 const FUTU_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-futu');
 const COINDESK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coindesk');
 const THEBLOCK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-theblock');
@@ -562,6 +562,7 @@ async function main() {
   }
 
   let dshProcess;
+  let futuMock;
   let exitCode = 1;
   try {
     await mkdir(join(workspace, '.dsh', 'invest'), { recursive: true });
@@ -738,6 +739,12 @@ async function main() {
       'utf8',
     );
 
+    if (process.env.FUTU_E2E !== '1' && (providersSuite || !process.env.DSH_E2E_PATH || process.env.DSH_E2E_PATH.includes('provider-futu'))) {
+      const { startMockFutu } = await import('../../e2e/fixtures/mock-futu.mjs');
+      futuMock = await startMockFutu();
+      process.env.FUTU_OPEND_URL = futuMock.url;
+      process.env.DSH_E2E_FUTU_MOCK = '1';
+    }
     if (process.env.DSH_E2E_REAL_CCXT !== '1') {
       const ccxtMockModule = join(ROOT, 'e2e', 'fixtures', 'mock-ccxt.mjs');
       process.env.DSH_INVEST_CCXT_MODULE = ccxtMockModule;
@@ -799,6 +806,7 @@ async function main() {
     await vibenMock?.close();
     await tushareMock?.close();
     await eastmoneyMock?.close();
+    await futuMock?.close();
     await tradingHttpMock?.alpaca.close();
     await tradingHttpMock?.kalshi.close();
     if (process.env.DSH_E2E_KEEP === '1') {

@@ -44,6 +44,7 @@
     "@playwright/test": "1.66.1",
     "jscpd": "5.4.4",
     "oxlint": "1.98.0",
-    "oxlint-tsgolint": "7.1.2000"
+    "oxlint-tsgolint": "7.1.2000",
+    "ws": "8.23.4"
   }
 }
