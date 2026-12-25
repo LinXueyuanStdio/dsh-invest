@@ -24,8 +24,8 @@ const story: ProviderStory = {
 
 test.describe('provider / szse', () => {
   test('搜到、点中、画出 K 线', async ({ page }, testInfo) => {
-    // 等目录索引（可能撞上主机退避）要几分钟；缺省 180s 不够。
-    test.setTimeout(300_000);
+    // 索引等 120s + 命中后搜 180s；Windows 冷启动比这个更长。
+    test.setTimeout(420_000);
     await runProviderStory(page, testInfo, story);
   });
 });

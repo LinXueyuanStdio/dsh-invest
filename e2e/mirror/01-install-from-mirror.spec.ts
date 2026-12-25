@@ -13,10 +13,10 @@ import { addSymbol, openWatchlist, resetWatchlist, rowOf } from '../support/watc
 test.use(DOMESTIC.browser);
 
 /** 一级页面：装上了才会注册这些席位。 */
-const NAV_IDS = ['home', 'chart', 'market', 'watchlist', 'assets', 'strategy', 'me'] as const;
+const NAV_IDS = ['home', 'chart', 'market', 'world', 'watchlist', 'assets', 'strategy', 'me'] as const;
 
 test.describe('US-55 从国内镜像装出来的工作台', () => {
-  test('装完打开投资：版本、七个页面、A 股报价', async ({ page }, testInfo) => {
+  test('装完打开投资：版本、八个页面、A 股报价', async ({ page }, testInfo) => {
     const expected = process.env.DSH_E2E_EXPECT_CORE_VERSION;
     if (expected === undefined || expected === '') {
       throw new Error('DSH_E2E_EXPECT_CORE_VERSION 没设——这条故事必须由 DSH_E2E_INSTALL=mirror 起');
