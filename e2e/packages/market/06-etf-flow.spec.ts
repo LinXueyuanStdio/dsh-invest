@@ -1,35 +1,44 @@
-/** 本地快照在宿主中读入、筛选、导出，不依赖行情源当天是否有数据。 */
+/** 走宿主场景与 provider，不依赖本地导入文件或固定交易日。 */
 import { expect, test } from '@playwright/test';
 import { openMarket, openMarketTab } from '../../support/market.ts';
 
-test('ETF 资金流向看板从大类下钻、导出并切回行情', async ({ page }, testInfo) => {
+test('ETF 资金流自动加载，趋势、下钻和导出共享披露日期', async ({ page }, testInfo) => {
+  test.setTimeout(150000);
   await openMarket(page);
   const panel = await openMarketTab(page, 'etf');
   const flow = panel.locator('[data-section="etf-flow"]');
   await expect(flow).toBeVisible();
-  await expect(flow.locator('.dsh-invest-market-flow')).toHaveAttribute('aria-busy', 'false', { timeout: 55000 });
+  await expect(flow.locator('.etf-metrics b').first()).toHaveText(/[0-9]/, { timeout: 55000 });
+  await expect(flow.getByRole('slider')).toBeVisible({ timeout: 40000 });
+  await expect(flow.getByRole('status').first()).toContainText(/(?:Shenzhen|深市) \d{4}-/, { timeout: 30000 });
+  const date = (await flow.getByRole('status').first().innerText()).match(/\d{4}-\d{2}-\d{2}/g)?.[1];
+  expect(date).toBeTruthy();
   await page.screenshot({ path: testInfo.outputPath('etf-market.png') });
-  const payload = {
-    meta: { date: '2026-12-24' },
-    etfs: [
-      { code: '510300', name: '沪深300ETF', cat: '宽基市场', aum: 45, f1: { flow: 2, ds: 1 } },
-      { code: '588000', name: '科创50ETF', cat: '科技', aum: 23, f1: { flow: -1, ds: -1 } },
-    ],
-    flowwin: { '1m': { dates: ['2026-12-22', '2026-12-23', '2026-12-24'], total: [2, -3, 1] } },
-  };
-  await flow.locator('input[type=file]').setInputFiles({
-    name: 'etf-flow.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)),
-  });
-  await expect(flow.locator('.etf-metrics')).toContainText('+1.00');
-  await flow.getByRole('button', { name: /科技/ }).first().click();
-  await expect(flow.locator('tbody tr')).toHaveCount(1);
-  await expect(flow.locator('tbody')).toContainText('588000');
+  await flow.getByRole('button', { name: /^(20 日|20D)$/ }).click();
+  const output = flow.locator('output');
+  const latest = await output.innerText();
   await flow.getByRole('slider').press('ArrowLeft');
-  await expect(flow.locator('output')).toContainText('2026-12-23');
+  await expect(output).not.toHaveText(latest);
+  await flow.locator('.etf-trend').getByRole('button', { name: /^(5 年|5Y)$/ }).click();
+  await expect(flow.locator('.etf-trend')).toContainText(/每 (5|20|60) 个交易日|(5|20|60)-session/);
+  await flow.locator('.etf-heat button').first().click();
+  await expect(flow.locator('.etf-heat [aria-pressed=true]')).toHaveCount(1);
+  await flow.getByRole('searchbox').fill('510300');
+  await expect(flow.locator('tbody tr')).toHaveCount(1);
+  await expect(flow.locator('tbody')).toContainText('510300');
   const download = page.waitForEvent('download');
   await flow.getByRole('button', { name: /CSV/ }).click();
-  expect((await download).suggestedFilename()).toContain('2026-12-24');
+  expect((await download).suggestedFilename()).toContain(date + '-f20');
+  await flow.getByRole('button', { name: /重置|Reset/ }).click();
+  await expect.poll(async () => {
+    const first = await flow.locator('.etf-dates span').first().textContent({ timeout: 1500 }).catch(() => null);
+    return first ? Date.parse(date!) - Date.parse(first) : 0;
+  }, { timeout: 80000 }).toBeGreaterThan(4 * 365 * 86400000);
+  await flow.locator('.etf-trend').evaluate((node) => node.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: testInfo.outputPath('etf-flow.png') });
-  await flow.getByRole('button', { name: /返回行情|Back to market/ }).click();
-  await expect(flow.getByRole('slider')).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await flow.locator('.etf-metrics').evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  await expect.poll(() => flow.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('etf-compact.png') });
 });

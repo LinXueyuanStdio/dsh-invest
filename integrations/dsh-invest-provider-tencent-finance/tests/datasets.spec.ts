@@ -468,11 +468,11 @@ describe('港美快照', () => {
 });
 
 describe('声明', () => {
-  it('七个 read-only dataset：指数/规模 5s、成交趋势 60s、批量行情 5s、港美快照 10s、逐笔 30s', () => {
+  it('read-only dataset：指数/规模 5s、成交趋势 60s、批量行情 5s、港美快照 10s、逐笔 30s', () => {
     const all = tencentDatasets();
     expect(all.map((one) => one.id)).toEqual([
       INDEX_QUOTES_DATASET, SIZE_STYLE_DATASET, TICKS_DATASET, TURNOVER_DATASET, 'tencent:global', QUOTES_DATASET,
-      HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET,
+      HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET, 'tencent:etf-shares',
     ]);
     expect(all[2]?.minIntervalMs).toBe(30_000);
     expect(all[4]?.minIntervalMs).toBe(10_000);
@@ -691,5 +691,14 @@ describe('parseSizeStyle', () => {
     expect(payload.quotes).toHaveLength(4);
     expect(urls[0]).toBe(quoteUrl(['sh000300', 'sh000905', 'sh000852', 'sz399303']));
     await expect(read(provider, { limit: 1 }, port)).rejects.toMatchObject({ code: 'bad-args' });
+  });
+});
+
+it('ETF 份额按万份返回，行情日期与前一日净值独立，拒绝把盘中估值当净值', async () => {
+  const etf = quoteLine('sz159915', { 2: '159915', 30: '20261225150900', 61: 'ETF', 73: '2000100', 78: '4', 81: '2.03' }, 84);
+  const { port } = fakePort((url) => ({ body: url.includes('getList')
+    ? { code: 0, data: { total: 1, rank_list: [{ code: 'sz159915', name: '创业板ETF' }] } } : etf }));
+  await expect(read(providerOf('tencent:etf-shares'), {}, port)).resolves.toEqual({
+    rows: [{ code: '159915', name: '创业板ETF', shares10k: 200.01, quoteDate: '2026-12-25', previousNav: 2.03 }],
   });
 });

@@ -156,7 +156,7 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'category.etf',
     groups: [{
       modules: [
-        { id: 'etf.flow', titleKey: 'etf.flow.live' },
+        { id: 'etf.flow', titleKey: 'etf.flow.title' },
         { id: 'etf.amount', titleKey: 'etf.byAmount' },
         { id: 'etf.gainers', titleKey: 'etf.gainers' },
         { id: 'etf.losers', titleKey: 'etf.losers' },

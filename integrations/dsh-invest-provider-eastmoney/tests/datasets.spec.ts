@@ -166,7 +166,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('四十六个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -184,7 +184,7 @@ describe('dataset 声明', () => {
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
       BOARD_FLOW_DATASET, INDUSTRY_RESEARCH_DATASET, CONVERTIBLE_BONDS_DATASET, LPR_DATASET,
       EARNINGS_FORECAST_DATASET, INSTITUTION_SURVEY_DATASET, HOLDER_TRADES_DATASET, BUYBACK_DATASET,
-      CHIP_DISTRIBUTION_DATASET, PLEDGE_DATASET,
+      CHIP_DISTRIBUTION_DATASET, PLEDGE_DATASET, 'eastmoney:fund-net-value',
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -2936,5 +2936,22 @@ describe('两融明细（东财第二源）', () => {
     const { port } = fakePort(() => ({ body: {} }));
     await expect(read(providerOf(MARGIN_TRADING_DATASET), { limit: 0 }, port))
       .rejects.toMatchObject({ code: 'bad-args' });
+  });
+});
+
+describe('ETF 历史净值', () => {
+  it('只解析单位净值，按北京时间落日，保留缺口，近期增量与长序列使用同一口径', async () => {
+    const provider = providerOf('eastmoney:fund-net-value');
+    const x = Date.parse('2026-12-24T00:00:00+08:00');
+    const series = [{ x: x - 86400000, y: null }, { x, y: 4.0123 }];
+    const { port, urls } = fakePort((url) => ({ body: url.includes('pingzhongdata')
+      ? 'var Data_netWorthTrend = ' + JSON.stringify(series) + '; throw Error();'
+      : { Data: { LSJZList: [{ FSRQ: '2026-12-24', DWJZ: '4.0123', LJJZ: '8' }] } } }));
+    for (const days of [1500, 20]) {
+      expect(await read(provider, { ticker: '510300', days }, port))
+        .toEqual({ ticker: '510300', rows: [{ date: '2026-12-24', netValue: 4.0123 }] });
+    }
+    await expect(read(provider, { ticker: '../abc' }, port)).rejects.toMatchObject({ code: 'bad-args' });
+    expect(urls).toHaveLength(2);
   });
 });

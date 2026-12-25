@@ -16,7 +16,6 @@ import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText, Qu
 import { instrumentRefKey } from 'dsh-invest/identity';
 import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
 import {
-  GLOBAL_CARD_ID,
   HK_SNAPSHOT_DATASET,
   OVERSEAS_SNAPSHOT_CACHE_TTL_MS,
   OVERSEAS_SNAPSHOT_MAX_BYTES,
@@ -67,6 +66,7 @@ import {
 } from '../shared/datasets.ts';
 import { fetchWithHostFallback, type KlineHttp } from './kline-hosts.ts';
 import { tencentTradableSymbolOf } from './symbol.ts';
+import { fetchEtfCatalog } from './catalog.ts';
 import { ticksProvider } from './ticks-dataset.ts';
 
 /** 失败原因；`code` 会被 `datasetErrorOf` 折成客户端错误码。 */
@@ -841,6 +841,7 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
       { zh: '美股指数与 12 只个股的固定快照（腾讯）', en: 'Fixed US index and stock snapshot (Tencent)' },
       TENCENT_US_ASSETS,
     ),
+    etfShares,
   ];
 }
 
@@ -934,3 +935,51 @@ export function createTencentQuoteFacet(): QuoteFacet {
     },
   };
 }
+
+/** 报价时间不等于份额披露日期。返回沪市对照组，交给消费方与交易所截面校时。 */
+const etfShares: DatasetProvider = {
+  id: 'tencent:etf-shares',
+  title: { zh: 'ETF 行情总份额', en: 'ETF units outstanding in quotes' },
+  minIntervalMs: 60 * 60_000,
+  cacheTtlMs: 60 * 60_000,
+  readTimeoutMs: 45_000,
+  classifyError: classifyDatasetError,
+  async read({ port, signal }) {
+    const catalog = await fetchEtfCatalog((url) => {
+      signal.throwIfAborted();
+      return port.fetchJson(url, { headers: { 'user-agent': USER_AGENT } });
+    });
+    const names = new Map(catalog.map((item) => [item.symbol, item.name]));
+    const codes = [...names.keys()].filter((id) => /^(sz15|sh5)\d+$/.test(id));
+    // 与批量报价相同的百只上限。三路并发，逐批检查退订。
+    const readBatch = async (batch: string[]) => {
+      const rows = [];
+      signal.throwIfAborted();
+      const text = await getText(port, quoteUrl(batch), 'ETF 行情总份额');
+      for (const [symbol, fields] of parseAssignments(text)) {
+        if (!batch.includes(symbol) || fields[61] !== 'ETF' || fields[2] !== symbol.slice(2)) continue;
+        const shares = Number(fields[73]);
+        const day = fields[30]?.slice(0, 8);
+        if (!day || !/^\d{8}$/.test(day) || !Number.isSafeInteger(shares) || shares <= 0) continue;
+        // 81 为上一披露净值。78 为盘中参考净值，不能用于申赎估算。
+        const previousNav = Number(fields[81]);
+        rows.push({
+          ...(Number.isFinite(previousNav) && previousNav > 0 ? { previousNav } : {}),
+          code: symbol.slice(2), name: names.get(symbol) ?? symbol, shares10k: shares / 10000,
+          quoteDate: day.slice(0, 4) + '-' + day.slice(4, 6) + '-' + day.slice(6),
+        });
+      }
+      return rows;
+    };
+    const batches = [];
+    for (let offset = 0; offset < codes.length; offset += 3 * QUOTES_MAX_SYMBOLS) {
+      const chunk = codes.slice(offset, offset + 3 * QUOTES_MAX_SYMBOLS);
+      const jobs = [];
+      for (let i = 0; i < chunk.length; i += QUOTES_MAX_SYMBOLS) jobs.push(readBatch(chunk.slice(i, i + QUOTES_MAX_SYMBOLS)));
+      batches.push(...await Promise.all(jobs));
+    }
+    const rows = batches.flat();
+    if (!rows.some((row) => row.code.startsWith('15'))) throw new DatasetError('upstream-error', '没有深市 ETF 份额。');
+    return { rows };
+  },
+};

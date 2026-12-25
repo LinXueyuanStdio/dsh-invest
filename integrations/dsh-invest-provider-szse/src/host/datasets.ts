@@ -12,16 +12,15 @@
  * @module dsh-invest-provider-szse/host/datasets
  */
 
-import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
+import { SITE_BASE } from '../shared/descriptor.ts';
+import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
 import {
   CALENDAR_BASE,
   CALENDAR_MIN_INTERVAL_MS,
-  CALENDAR_REFERER,
   ETF_SHARES_DATASET,
   SHARES_BASE,
   SHARES_CATALOG_ID,
   SHARES_MIN_INTERVAL_MS,
-  SHARES_REFERER,
   SHARES_TABKEY,
   TRADING_CALENDAR_DATASET,
   type SzseCalendarDay,
@@ -29,9 +28,6 @@ import {
   type SzseShareRow,
   type SzseSharesPayload,
 } from '../shared/datasets.ts';
-
-/** 出站面只用到 fetchJson。 */
-type Port = Pick<EgressPort, 'fetchJson'>;
 
 /** 数据面能折给核心的错误码。 */
 type DatasetErrorCode = 'bad-args' | 'not-covered' | 'rate-limited' | 'upstream-error';
@@ -166,18 +162,27 @@ export function parseSharesPage(payload: unknown, page: number): SzseSharesPage 
   return { subname, pagecount, recordcount, rows };
 }
 
-/** 读一页；429 / 非 2xx 折成数据面码。 */
-async function fetchPage(port: Port, page: number): Promise<unknown> {
-  const response = await port.fetchJson(sharesUrl(page), {
-    headers: { Referer: SHARES_REFERER },
-  });
-  if (response.status === 429) {
-    throw failed('rate-limited', '深交所 ETF 份额接口被限流（HTTP 429）。');
+/** 与目录共用深交所公开站点。部分网络会在 HTTPS 握手后直接断开。
+ * 同一张表优先沿用第一页成功的站点，限流和取消不切换。 */
+async function report<T>(
+  ctx: DatasetReadContext, bases: string[], url: (base: string) => string, parse: (body: unknown) => T,
+): Promise<T> {
+  for (const base of [...bases]) {
+    ctx.signal.throwIfAborted();
+    try {
+      const response = await ctx.port.fetchJson(url(base), { headers: { Referer: base + '/' } });
+      if (response.status === 429) throw failed('rate-limited', '深交所报表被限流（HTTP 429）。');
+      if (response.status < 200 || response.status >= 300) throw failed('upstream-error', `深交所报表返回 HTTP ${response.status}。`);
+      const result = parse(response.body);
+      bases.splice(bases.indexOf(base), 1);
+      bases.unshift(base);
+      return result;
+    } catch (error) {
+      const code = recordOf(error)?.['code'];
+      if (code === 'rate-limited' || code === 'not-covered' || base === bases.at(-1)) throw error;
+    }
   }
-  if (response.status < 200 || response.status >= 300) {
-    throw failed('upstream-error', `深交所 ETF 份额第 ${page} 页返回 HTTP ${response.status}。`);
-  }
-  return response.body;
+  throw failed('upstream-error', '深交所报表不可用。');
 }
 
 /** 参数里的 `date`；缺省交给调用方。 */
@@ -283,8 +288,9 @@ export function szseDatasets(options: { readonly now?: () => number } = {}): rea
     async read(ctx: DatasetReadContext): Promise<SzseSharesPayload> {
       const date = ctx.params['date'];
       const requested = date === 'latest' ? undefined : dateParamOf(date) ?? shanghaiToday(now());
-      const port = ctx.port;
-      const first = parseSharesPage(await fetchPage(port, 1), 1);
+      const bases = [SHARES_BASE, SHARES_BASE.replace('https:', 'http:'), SITE_BASE];
+      const readPage = (page: number) => report(ctx, bases, (base) => sharesUrl(page, base), (body) => parseSharesPage(body, page));
+      const first = await readPage(1);
       if (requested !== undefined && first.subname !== requested) {
         throw failed('not-covered', `深交所 ETF 份额只有 ${first.subname} 的最新快照，没有 ${requested}。`);
       }
@@ -292,7 +298,7 @@ export function szseDatasets(options: { readonly now?: () => number } = {}): rea
       const rows: SzseShareRow[] = [...first.rows];
       for (let page = 2; page <= first.pagecount; page += 1) {
         ctx.signal.throwIfAborted();
-        const next = parseSharesPage(await fetchPage(port, page), page);
+        const next = await readPage(page);
         if (next.subname !== first.subname
           || next.pagecount !== first.pagecount
           || next.recordcount !== first.recordcount) {
@@ -322,16 +328,7 @@ export function szseDatasets(options: { readonly now?: () => number } = {}): rea
     classifyError: classifyDatasetError,
     async read(ctx: DatasetReadContext): Promise<SzseCalendarPayload> {
       const month = monthParamOf(ctx.params['month']) ?? shanghaiMonth(now());
-      const response = await ctx.port.fetchJson(calendarUrl(month), {
-        headers: { Referer: CALENDAR_REFERER },
-      });
-      if (response.status === 429) {
-        throw failed('rate-limited', '深交所月历接口被限流（HTTP 429）。');
-      }
-      if (response.status < 200 || response.status >= 300) {
-        throw failed('upstream-error', `深交所月历返回 HTTP ${response.status}。`);
-      }
-      return parseCalendarMonth(response.body, month);
+      return report(ctx, [CALENDAR_BASE, SITE_BASE], (base) => calendarUrl(month, base), (body) => parseCalendarMonth(body, month));
     },
   };
 

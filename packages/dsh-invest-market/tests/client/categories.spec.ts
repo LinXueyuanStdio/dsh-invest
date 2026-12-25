@@ -73,7 +73,7 @@ describe('分类注册表', () => {
     expect(byId.get('futures')?.datasets).toEqual(['market:futures']);
     expect(byId.get('gold')?.datasets).toEqual(['market:metals']);
     expect(byId.get('convertible')?.datasets).toEqual(['market:convertible-ranking']);
-    expect(byId.get('etf')?.datasets).toEqual(['market:etf-ranking', 'market:etf-shares-sh', 'market:etf-shares-sz', 'market:trading-calendar']);
+    expect(byId.get('etf')?.datasets).toEqual(['market:etf-ranking', 'market:etf-flow']);
     expect(byId.get('crypto')?.datasets).toEqual([
       'market:crypto-top',
       'market:crypto-global',

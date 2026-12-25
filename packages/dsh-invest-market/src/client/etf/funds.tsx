@@ -33,10 +33,9 @@ function download(rows: Fund[], t: Translate, period: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export function FundTable({ rows, metric, snapshot, t, onOpen, period }: {
+export function FundTable({ rows, metric, t, onOpen, period }: {
   rows: Fund[];
   metric: Metric;
-  snapshot: boolean;
   t: Translate;
   onOpen: MarketTabProps['onOpenInstrument'];
   period: string;
@@ -44,7 +43,7 @@ export function FundTable({ rows, metric, snapshot, t, onOpen, period }: {
   const [order, setOrder] = useState<{ key: Column; asc: boolean }>();
   const [page, setPage] = useState(0);
   const columns: Column[] = metric === 'amount' ? ['amount', 'pct', 'price', 'shares']
-    : snapshot ? ['flow', 'rate', 'delta', 'aum', 'shares', 'amount', 'pct'] : ['delta', 'rate', 'shares', 'amount', 'pct'];
+    : metric === 'flow' ? ['flow', 'rate', 'delta', 'aum', 'shares', 'amount', 'pct'] : ['delta', 'rate', 'shares', 'amount', 'pct'];
   const { key, asc } = order ?? { key: metric, asc: false };
   const sorted = rows.slice().sort((a, b) => {
     const left = a[key], right = b[key];
@@ -80,7 +79,7 @@ export function FundTable({ rows, metric, snapshot, t, onOpen, period }: {
               const target = etfInstrumentOf(row.code);
               const open = onOpen && target ? () => onOpen({
                 ...target, template: 'market:etf', name: row.name,
-                ...(snapshot ? {} : { price: row.price, changePct: row.pct }),
+                price: row.price, changePct: row.pct,
               }) : undefined;
               return (
                 <tr key={row.code} onClick={open} data-open={!!open}>

@@ -270,3 +270,18 @@ describe('szse:trading-calendar', () => {
     expect(provider.classifyError?.(limited)).toBe('rate-limited');
   });
 });
+
+it('深交所 ETF 报表连接中断后复用可用站点，限流不重试', async () => {
+  const hosts: string[] = [];
+  const result = await read(providerOf(), { date: 'latest' }, async (url) => {
+    const { origin, searchParams } = new URL(url);
+    hosts.push(origin);
+    if (origin.startsWith('https:')) throw new Error('connection closed');
+    return { status: 200, body: page('2026-12-03', 2, 2, [row('15991' + searchParams.get('PAGENO'), 'ETF', '1')]) };
+  });
+  expect(result).toMatchObject({ total: 2 });
+  expect(hosts).toEqual(['https://fund.szse.cn', 'http://fund.szse.cn', 'http://fund.szse.cn']);
+  let count = 0;
+  expect(await codeOf(read(providerOf(), {}, async () => { count++; return { status: 429, body: null }; }))).toBe('rate-limited');
+  expect(count).toBe(1);
+});

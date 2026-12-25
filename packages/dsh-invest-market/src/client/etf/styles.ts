@@ -121,6 +121,8 @@ export const ETF_FLOW_CSS = `
 .dsh-invest-market-flow .etf-heat i:last-child { top: auto; height: 3px; transform-origin: left; }
 .dsh-invest-market-flow .etf-detail, .dsh-invest-market-flow .etf-trend { display: grid; gap: 8px; min-width: 0; }
 .dsh-invest-market-flow .etf-trend { border-block: 1px solid var(--market-border); padding-block: 12px; }
+.dsh-invest-market-flow .etf-progress { height: 3px; border-radius: 2px; overflow: hidden; background: var(--market-border); }
+.dsh-invest-market-flow .etf-progress i { display: block; height: 100%; background: var(--market-accent); transform-origin: left; }
 .dsh-invest-market-flow .etf-dates { display: flex; justify-content: space-between; margin-left: 55px; }
 .dsh-invest-market-flow .etf-plot { height: 162px; position: relative; margin: 0 6px 0 55px; color: var(--market-accent); }
 .dsh-invest-market-flow .etf-plot span { position: absolute; right: calc(100% + 6px); color: var(--market-text-soft); font-size: 11px; }
@@ -170,6 +172,7 @@ export const ETF_FLOW_CSS = `
 @media (prefers-reduced-motion: no-preference) {
   .dsh-invest-market-flow button, .dsh-invest-market-flow .etf-heat i { transition: background-color .16s, box-shadow .16s, opacity .22s, transform .24s ease-out; }
   .dsh-invest-market-flow button:enabled:active { transform: scale(.97); }
+  .dsh-invest-market-flow .etf-progress i { transition: transform .4s ease-out; }
   .dsh-invest-market-flow .etf-split i { transition: flex-grow .24s; }
   .dsh-invest-market-flow .etf-heat button, .dsh-invest-market-flow tbody { animation: etf-reveal .22s ease-out; }
   .dsh-invest-market-flow .etf-line { animation: etf-trace .55s ease-out; }

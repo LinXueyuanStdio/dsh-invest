@@ -2,15 +2,16 @@
  * host 半入口：场景声明与数据面接线。
  *
  * 页面数据全部来自 `ctx.invest.data` 的 dataset 推送（新浪 / 腾讯 / 东财 provider）；
- * host 半**不取数、不调度、不缓存**。缓存归核心（`datasets.sqlite` 与浏览器
- * IndexedDB），这里只把行情页的场景声明交给核心。
+ * ETF 截面和历史序列由 host 通过 investReads 组合，刷新与推送沿用核心的订阅生命周期。
  *
  * `invest` 不在时只 warn，绝不让插件 pending —— 行情页的主体在浏览器半。
  *
  * @module dsh-invest-market
  */
 
-import type { SceneDeclaration } from 'dsh-invest';
+import type { InvestReadsService, InvestSeam, SceneDeclaration } from 'dsh-invest';
+import { flowDataset } from './host/etf-dataset.ts';
+import { FLOW_SCENE, FLOW_SOURCE } from './shared/etf-flow.ts';
 import { MARKET_SCENES } from './shared/scenes.ts';
 
 /** 插件名（宿主 loader 诊断用；路由前缀与缓存目录都以它为准）。 */
@@ -116,5 +117,20 @@ export function apply(ctx: HostCtx): void {
     };
   });
 
-
+  ctx.inject(['invest', 'investReads'], (injected) => {
+    const invest = injected.get('invest') as InvestSeam | undefined;
+    const reads = injected.get('investReads') as InvestReadsService | undefined;
+    if (!invest?.provideDataset || !invest.provideSceneBinding || !reads?.dataset || !reads.hasDataset) return;
+    const flow = flowDataset(reads, invest.homeDir, log.warn);
+    let remove: (() => void) | undefined;
+    try {
+      remove = invest.provideDataset(flow.provider);
+      const unbind = invest.provideSceneBinding({ scene: FLOW_SCENE, source: FLOW_SOURCE, sceneVersion: 1, plugin: name });
+      return () => { unbind(); remove?.(); flow.close(); };
+    } catch (error) {
+      remove?.();
+      flow.close();
+      log.warn(`ETF 资金流注册失败：${describeError(error)}`);
+    }
+  });
 }

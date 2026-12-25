@@ -73,7 +73,6 @@ import {
   DATASET_LIMIT_MAX,
   DATASET_LIMIT_MIN,
   DATASET_MIN_INTERVAL_MS,
-  DATA_CENTER_CARD,
   DATA_CENTER_PAGE_ID,
   FLASH_DATASET,
   HEADLINES_DATASET,
@@ -82,7 +81,6 @@ import {
   HOT_SECTORS_DATASET,
   HOT_STOCKS_DATASET,
   HOTSPOTS_DATASET,
-  HOTSPOT_GROUPS,
   INDEX_CONSTITUENTS_DATASET,
   INDEX_QUOTES_DATASET,
   INDEX_QUOTE_SPECS,
@@ -93,7 +91,6 @@ import {
   MARGIN_LIMIT_MIN,
   MARGIN_MIN_INTERVAL_MS,
   MOVERS_DATASET,
-  MOVER_SECTIONS,
   TRENDS_DATASET,
   TURNOVER_DATASET,
   TURNOVER_DEFAULT_LIMIT,
@@ -201,6 +198,7 @@ import {
 } from '../shared/datasets.ts';
 import { CATALOG_HOSTS, CATALOG_UT, instrumentTargetOf, KLINE_BASE, KLINE_UT, venueOfCode } from '../shared/descriptor.ts';
 import { SYMBOL_TRENDS_DATASET, type SymbolTrendPayload } from '../shared/trends.ts';
+import { fundNav } from './fund-nav.ts';
 import { classifyFeedError, FeedError } from './errors.ts';
 import { EASTMONEY_REFERER, getJson, UA, WSCN_REFERER } from './http.ts';
 import { classifyPacing, pacedFetchJson } from './pacing.ts';
@@ -4822,7 +4820,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, convertibleQuotes, worldIndices, turnoverProvider(), hkMovers, usMovers, stRisk, lockup, lhb,
     monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds, lpr,
-    earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution, pledge,
+    earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution, pledge, fundNav,
   ];
 }
 
