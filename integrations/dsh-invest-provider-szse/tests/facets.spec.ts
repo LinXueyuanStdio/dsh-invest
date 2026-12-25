@@ -246,7 +246,13 @@ describe('venue', () => {
       ],
     }];
     const { calls, fetchJson } = fakeFetch(catalog);
-    const symbols = await szseCatalogFacet('http://catalog.test').list('etf', { fetchJson });
+    const facet = szseCatalogFacet('http://catalog.test');
+    const read = () => facet.list('etf', { fetchJson });
+    const [symbols, concurrent] = await Promise.all([read(), read()]);
+    expect(concurrent).toEqual(symbols);
+    expect(calls).toHaveLength(1);
+    await read();
+    expect(calls).toHaveLength(2);
     expect(symbols).toEqual([
       { ticker: '159915', description: '创业板ETF易方达', type: 'etf' },
       { ticker: '158065', description: '粮食ETF招商', type: 'etf' },

@@ -11,6 +11,19 @@ import { createFetchJson } from '../../../src/host/feed/index.ts';
 const EXCHANGE_INFO = 'https://fapi.binance.com/fapi/v1/exchangeInfo';
 
 describe('outbound guard', () => {
+  it('退避原因只在同端点本轮冷却期间可见', () => {
+    let now = 0;
+    const guard = createOutboundGuard({ now: () => now });
+    guard.fail(EXCHANGE_INFO, 'HTTP 503');
+    expect(guard.cause?.(EXCHANGE_INFO)).toBe('HTTP 503');
+    expect(guard.cause?.(EXCHANGE_INFO + '/other')).toBeUndefined();
+    now += 2_000;
+    expect(guard.cause?.(EXCHANGE_INFO)).toBeUndefined();
+    guard.fail(EXCHANGE_INFO, 'HTTP 429');
+    guard.succeed(EXCHANGE_INFO);
+    expect(guard.cause?.(EXCHANGE_INFO)).toBeUndefined();
+  });
+
   it('连续失败后指数退避,成功后从 base 重来', () => {
     let now = 0;
     const guard = createOutboundGuard({ now: () => now, baseTtlMs: 2_000, maxTtlMs: 60_000 });

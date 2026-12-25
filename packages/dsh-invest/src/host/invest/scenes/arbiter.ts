@@ -400,7 +400,7 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
             breakerUntil,
             lastError: lastError === undefined
               ? null
-              : { code: lastError.code ?? lastError.outcome, at: lastError.at },
+              : { code: lastError.code ?? lastError.outcome, at: lastError.at, ...(lastError.evidence ? { evidence: lastError.evidence } : {}) },
             lastSampleAt: last?.at ?? null,
           };
         })

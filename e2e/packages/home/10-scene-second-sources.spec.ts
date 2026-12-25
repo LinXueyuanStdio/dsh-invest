@@ -13,6 +13,7 @@
  * 按上游故障 skip；拿不到这条证据就照常判失败（不能拿 skip 盖住换源回归）。
  */
 
+import { upstreamEvidence } from '../../support/upstream.ts';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { appUrl } from '../../support/env.ts';
 import { openHome, openRanking } from '../../support/home.ts';
@@ -37,7 +38,7 @@ interface SceneView {
   readonly candidates: readonly {
     readonly source: string;
     readonly lastSampleAt: number | null;
-    readonly lastError: { readonly code: string; readonly at: number } | null;
+    readonly lastError: { readonly code: string; readonly at: number; readonly evidence?: string } | null;
   }[];
 }
 
@@ -249,9 +250,9 @@ async function pinnedUpstreamFailure(
       if ((candidate?.lastSampleAt ?? 0) > sampleAt) return true;
       const message = (await panel.getByRole('alert').allTextContents()).join(' ').trim();
       const code = watched.errorCode(message.replace(/(?:重试|Retry)$/i, '').trim());
-      const proof = message.match(/HTTP\s*(?:401|403|429|451|5\d\d)|权限不足|限速|退避|冷却|超时|fetch failed|ECONNRESET/i);
+      const proof = upstreamEvidence(message);
       if (proof && message.startsWith(one.source + ':') && code && await retry.isEnabled()) {
-        confirmed = `${one.source} 本轮订阅 ${code}，可重试，${proof[0]}`;
+        confirmed = `${one.source} 本轮订阅 ${code}，可重试，${proof}`;
         return true;
       }
       return await panel.locator('.dsh-invest-home-ranking-row').first().isVisible();
@@ -272,9 +273,9 @@ async function pinnedUpstreamFailure(
   } else {
     await expectPrimaryValues(panel);
   }
-  const evidence = reason.match(/HTTP\s*(?:401|403|429|451|5\d\d)|权限不足|限速|退避|冷却|超时|fetch failed|ECONNRESET/i);
-  if (!evidence && code !== 'rate-limited' && !(code === 'upstream-error' && !reason)) return undefined;
-  return `${one.source} 本轮采样 ${code}，${reason ? '可重试' : '保留已验证的旧数据'}，${evidence?.[0] ?? '未确定具体上游原因'}`;
+  const evidence = candidate.lastError.evidence ?? upstreamEvidence(reason);
+  if (!evidence || !['rate-limited', 'upstream-error'].includes(code)) return undefined;
+  return `${one.source} 本轮采样 ${code}，${reason ? '可重试' : '保留已验证的旧数据'}，${evidence}`;
 }
 
 for (const one of HOME_CASES) {

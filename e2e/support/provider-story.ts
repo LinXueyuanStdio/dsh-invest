@@ -52,7 +52,7 @@ export interface ProviderStory {
    *
    * `probeCatalog` 读的是 HostFeed 的 symbols 缓存，搜索面板读的是目录索引
    * （`/catalog/search`）。几十页的目录（szse）冷启动会撞上出站主机退避，一次
-   * `catalog/refresh` 失败后要等 15 分钟才会重试；这里在等待期间反复排 force
+   * `catalog/refresh` 失败后要等 15 分钟才会重试；这里在等待期间每 30 秒最多排一次 force
    * 刷新，直到索引里真的出现这条标的。
    */
   readonly catalogWaitMs?: number;
@@ -125,7 +125,7 @@ async function waitForCatalogRow(
 ): Promise<boolean> {
   const venues = story.acceptBarsFrom === undefined ? [story.id] : [story.id, ...story.acceptBarsFrom];
   const deadline = Date.now() + timeoutMs;
-  let refreshedAt = 0;
+  let refreshedAt = Date.now();
   for (;;) {
     const rows = await page.evaluate(async (q: string) => {
       try {
@@ -143,7 +143,7 @@ async function waitForCatalogRow(
     });
     if (hit) return true;
     if (Date.now() >= deadline) return false;
-    if (Date.now() - refreshedAt >= 5_000) {
+    if (Date.now() - refreshedAt >= 30_000) {
       refreshedAt = Date.now();
       await page.evaluate(async (venue: string) => {
         try {
@@ -194,7 +194,7 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
     // 不让后一次冷却状态遮住首个 502 的协议错误。
     if (catalog?.status === 502 && !restriction(catalog.status, catalog)) checkUnavailable(story.name, 502, catalog);
     if (catalog !== undefined && catalog.status === 200 && catalog.count > 0) break;
-    await page.waitForTimeout(2_000);
+    await page.waitForTimeout(catalog?.status === 429 || catalog?.status === 502 ? 5_000 * (attempt + 1) : 2_000);
     catalog = await probeCatalog(page, story.id);
   }
   if (!catalog) throw new Error(`${story.name} 目录请求未收到响应`);

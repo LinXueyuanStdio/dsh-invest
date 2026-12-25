@@ -359,11 +359,15 @@ export function createFetchJson(
      * 端点级退避夹在中间:它比主机级更便宜(一个 Map 查表),先在本地挡掉
      * 「同一个端点刚坏过」的那一类。
      */
+    const cause = guard?.cause?.(url);
+    const prior = cause ? `上次同端点请求失败（${cause}）。` : '';
+    const hostCause = hostGate?.cause?.(url);
+    const hostPrior = hostCause ? `上次同主机请求失败（${hostCause}）。` : prior;
     const hostLeft = hostGate?.cooling(url) ?? 0;
     if (hostLeft > 0) {
       throw new FeedError(
         'rate-limited',
-        `上游主机正在退避，约 ${Math.max(1, Math.ceil(hostLeft / 1000))} 秒后自动重试。`,
+        `${hostPrior}上游主机正在退避，约 ${Math.max(1, Math.ceil(hostLeft / 1000))} 秒后自动重试。`,
         { retryAfterMs: hostLeft },
       );
     }
@@ -373,7 +377,7 @@ export function createFetchJson(
      */
     const wait = guard?.admit(url);
     if (wait !== undefined) {
-      throw new FeedError('rate-limited', '上游请求正在退避，下一轮自动重试。', { retryAfterMs: wait });
+      throw new FeedError('rate-limited', `${prior}上游请求正在退避，下一轮自动重试。`, { retryAfterMs: wait });
     }
     if (hostGate !== undefined) {
       try {
@@ -479,8 +483,9 @@ export function createFetchJson(
       }
     } catch (error) {
       // 超时与网络错误都是「暂时性」:退避它,别让 5 秒一轮的调用方把它变成风暴。
-      guard?.fail(url);
-      hostGate?.fail(url);
+      const failure = isAbortError(error) ? '上游请求超时' : '上游连接失败';
+      guard?.fail(url, failure);
+      hostGate?.fail(url, failure);
       if (isAbortError(error)) {
         // 带核心错误码：驱动自己的 classifyError 只认识各自上游的异常，不该让它
         // 把一条中文超时提示猜成 fatal（湖里曾因此把超时写成永久 error attempt）。
@@ -524,8 +529,8 @@ export function createFetchJson(
       guard?.succeed(url);
       hostGate?.succeed(url);
     } else if (status === 429 || status >= 500) {
-      guard?.fail(url);
-      hostGate?.fail(url);
+      guard?.fail(url, `HTTP ${status}`);
+      hostGate?.fail(url, `HTTP ${status}`);
     }
     return {
       status, body,

@@ -72,7 +72,7 @@ export async function fetchReferenceTickers(
   const out: PolygonTicker[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    await options.gate?.take();
+    await options.gate?.take('catalog');
     const response = await http(referenceUrl({
       apiKey,
       ...(options.base === undefined ? {} : { base: options.base }),

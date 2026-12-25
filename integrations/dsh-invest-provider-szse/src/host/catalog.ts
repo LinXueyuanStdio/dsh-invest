@@ -44,7 +44,8 @@ export type CatalogHttp = (
 export const CATALOG_RETRIES = 2;
 
 /** 重试退避基数:第 n 次重试前等 `n × 这个值`。 */
-export const CATALOG_RETRY_BASE_MS = 600;
+// 覆盖宿主端点守卫首轮 2 秒冷却，避免两次重试都在本地被拒。
+export const CATALOG_RETRY_BASE_MS = 2_100;
 
 /** 抓目录的可调参数(端点/上限/重试/诊断,测试可注入)。 */
 export interface CatalogFetchOptions {
@@ -288,15 +289,26 @@ async function requestPage(
   const request = catalogRequest(page, options.base ?? SITE_BASE);
   let last: { status: number; body: unknown } | undefined;
   let lastError: unknown;
+  let cooldown = 0;
 
   for (let attempt = 0; attempt <= retries; attempt += 1) {
-    if (attempt > 0) await sleep(delayOf(attempt));
+    if (attempt > 0) await sleep(Math.max(cooldown, delayOf(attempt)));
+    cooldown = 0;
     try {
       const response = await http(request.url, request.init);
       last = response;
       lastError = undefined;
       if (!isRetryableStatus(response.status)) return response;
     } catch (error) {
+      const retryAfter = (error as { retryAfterMs?: unknown } | null)?.retryAfterMs;
+      if (typeof retryAfter === 'number' && retryAfter > 0) {
+        // 本地拒绝没有发出请求，不能覆盖上一枪的真实响应。
+        if (last === undefined && lastError === undefined) lastError = error;
+        // 主机首轮冷却 10 秒，带 ±20% 抖动。更长的等待交给下轮同步。
+        if (retryAfter > 12_000) break;
+        cooldown = retryAfter + 100;
+        continue;
+      }
       last = undefined;
       lastError = error;
     }

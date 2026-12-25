@@ -102,7 +102,7 @@ export interface Pacer {
   /** 这一枪通了：清掉失败计数与冷却。 */
   succeed(url: string): void;
   /** 这一枪是暂时性失败：累加并进入（更长的）冷却。 */
-  fail(url: string): void;
+  fail(url: string, cause?: number | '上游连接失败'): void;
   /** 诊断：这台主机还要冷却多久（毫秒）。 */
   cooling(url: string): number;
 }
@@ -114,6 +114,7 @@ interface HostState {
   at: number;
   failures: number;
   retryAt: number;
+  cause?: string;
   /** 这一回合是否已经有请求失败过（同一回合只翻一倍）。 */
   episode: boolean;
   /** 最近 5 分钟里每枪的时刻（升序），滑动窗口用。 */
@@ -210,7 +211,7 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
             const seconds = Math.max(1, Math.ceil(cooling / 1000));
             throw new FeedError(
               'rate-limited',
-              `东方财富接口正在退避（${host} 疑似限流/风控），约 ${seconds} 秒后自动重试。`,
+              `东方财富接口正在退避（${host}${state.cause ? ' 上次请求' + state.cause : ''}），约 ${seconds} 秒后自动重试。`,
             );
           }
           // 抖动把起算时刻推到未来时，这一段没有额度可补。
@@ -256,10 +257,11 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
       // 它收回来 —— 否则额度会一直等到那个未来的时刻才肯发第一枪。
       state.at = Math.min(state.at, now());
     },
-    fail(url) {
+    fail(url, cause) {
       const state = stateOf(hostOf(url));
       // 同一回合里已经有请求失败过了：冷却已经按这个回合算过，不重复翻倍。
       if (state.episode) return;
+      state.cause = typeof cause === 'number' ? `HTTP ${cause}` : cause ?? '';
       state.episode = true;
       state.failures += 1;
       const ttl = Math.min(limits.maxCooldownMs, limits.baseCooldownMs * 2 ** (state.failures - 1));
@@ -305,12 +307,12 @@ async function paced<T extends { readonly status: number }>(url: string, call: (
   try {
     response = await call();
   } catch (error) {
-    if (isTransportFailure(error)) pacer.fail(url);
+    if (isTransportFailure(error)) pacer.fail(url, '上游连接失败');
     throw error;
   }
   // 429 是上游明说「别来了」，403 是它干脆不让我们进，5xx 是它自己坏了：
   // 三者都进冷却。别的 4xx 说明主机还活着，只是这次请求不对。
-  if (response.status === 403 || response.status === 429 || response.status >= 500) pacer.fail(url);
+  if (response.status === 403 || response.status === 429 || response.status >= 500) pacer.fail(url, response.status);
   else pacer.succeed(url);
   return response;
 }

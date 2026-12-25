@@ -9,13 +9,16 @@ interface Failure {
 export function restriction(status: number, body: Failure): string | undefined {
   const message = body.message?.trim();
   if (!message) return;
-  if (status === 429 && body.code === 'rate-limited') {
-    return /退避|冷却|排队/.test(message) ? 'rate-limited（本地退避）' : 'rate-limited';
-  }
-  if (status !== 502 || body.code !== 'upstream-error') return;
+  if (!(status === 429 && body.code === 'rate-limited')
+      && !(status === 502 && body.code === 'upstream-error')) return;
+  const proof = upstreamEvidence(message);
+  if (proof) return `${body.code}（${/退避|冷却/.test(message) ? '本地退避，前次' : ''}${proof}）`;
+}
+
+/** 宿主 HTTP 状态、排队和本地配额都不能单独证明出站失败。 */
+export function upstreamEvidence(message: string): string | undefined {
   if (/\b410\b|retired|已下线|已退役/i.test(message)) return;
-  const transport = message.match(/HTTP\s*(?:401|403|429|451|5\d\d)\b|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|fetch failed|socket hang up|timed? ?out|超时|连接被重置|上游主机正在退避|东方财富接口正在退避/i);
-  if (transport) return `upstream-error（${transport[0]}）`;
+  return message.match(/HTTP\s*(?:401|402|403|429|451|5\d\d)\b|TuShare \w+ (?:权限不足|触发限流)|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|socket hang up|上游连接失败|上游请求超时/i)?.[0];
 }
 
 /** 非成功响应必须同时证明错误类型与可读的降级说明。 */

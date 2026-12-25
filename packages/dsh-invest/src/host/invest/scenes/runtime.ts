@@ -287,12 +287,15 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
     const outcome: SceneSample['outcome'] = verdict !== undefined
       ? 'malformed'
       : settled.ok && settled.stale !== true ? 'ok' : 'error';
+    const failure = settled.error;
+    const evidence = failure?.message.match(/\bHTTP\s*(?:401|402|403|429|451|5\d\d)\b|上游连接失败|上游请求超时|ECONNRESET|socket hang up|权限不足|触发限流/i)?.[0];
     const sample: SceneSample = {
       at,
       ms: Math.max(0, at - started),
       outcome,
       ...(settled.ok && settled.stale === true ? { stale: true as const } : {}),
-      ...(settled.ok || settled.error.code === undefined ? {} : { code: settled.error.code }),
+      ...(failure?.code === undefined ? {} : { code: failure.code }),
+      ...(evidence ? { evidence } : {}),
     };
     arbiter.record(planeOf(scene), source, sample, settled.ok ? undefined : settled.error.retryAfterMs);
     return settled.ok

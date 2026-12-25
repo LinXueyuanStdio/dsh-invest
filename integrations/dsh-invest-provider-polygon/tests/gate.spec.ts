@@ -12,6 +12,21 @@ describe('createTokenGate', () => {
     await expect(gate.take()).resolves.toBeUndefined();
   });
 
+  it('目录翻页等待下一窗口时行情仍可用，总量不超限', async () => {
+    let clock = 0;
+    const gate = createTokenGate({
+      limit: 2, windowMs: 60_000, now: () => clock, waitMs: 0,
+      sleep: async (ms) => {
+        await gate.take();
+        await expect(gate.take()).rejects.toThrow(/本地配额/);
+        clock += ms;
+      },
+    });
+    await gate.take('catalog');
+    await gate.take('catalog');
+    expect(clock).toBe(60_000);
+  });
+
   it('还有等待预算时等到下一个窗口再放行', async () => {
     let clock = 0;
     const gate = createTokenGate({

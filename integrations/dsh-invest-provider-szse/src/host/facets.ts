@@ -264,15 +264,20 @@ export function szseCatalogFacet(
   catalogBase: string = SITE_BASE,
   options: SzseCatalogFacetOptions = {},
 ): CatalogFacet {
+  // 同一出站端口的索引预热和直接查询可以共用正在翻页的请求，结束后不缓存。
+  const pending = new WeakMap<FetchJson, ReturnType<typeof fetchCatalog>>();
   return {
     caps: {},
     async list(_market, port): Promise<readonly SymbolRow[]> {
-      const instruments = await fetchCatalog(port.fetchJson, {
+      const fetchJson = port.fetchJson;
+      const request = pending.get(fetchJson) ?? fetchCatalog(fetchJson, {
         base: catalogBase,
         ...(options.warn === undefined ? {} : { warn: options.warn }),
         ...(options.retries === undefined ? {} : { retries: options.retries }),
         ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
-      });
+      }).finally(() => pending.delete(fetchJson));
+      pending.set(fetchJson, request);
+      const instruments = await request;
       return instruments.map((instrument) => {
         const row = venueSymbolOf(instrument);
         return {

@@ -131,7 +131,7 @@ describe('SceneRuntime', () => {
     let fail = false;
     const harness = makeRuntime({
       providers: [provider('sina:global', async () => {
-        if (fail) throw new Error('boom');
+        if (fail) throw new Error('HTTP 503 private-detail');
         return { ok: true, v: 1 };
       })],
     });
@@ -141,7 +141,8 @@ describe('SceneRuntime', () => {
     const second = await harness.runtime.read('market:global', {}, { topic: 't1' });
     expect(second).toMatchObject({ ok: true, stale: true, source: 'sina:global' });
     const samples = harness.stats.window('market:global', 1, 'sina:global', 10, 0);
-    expect(samples.at(-1)).toMatchObject({ outcome: 'error', stale: true });
+    expect(samples.at(-1)).toMatchObject({ outcome: 'error', stale: true, evidence: 'HTTP 503' });
+    expect(JSON.stringify(samples)).not.toContain('private-detail');
     harness.reader.dispose();
     harness.stats.dispose();
   });

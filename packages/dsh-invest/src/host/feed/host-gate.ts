@@ -24,6 +24,8 @@
  * @module dsh-invest/host/feed/host-gate
  */
 
+import type { OutboundFailure } from './guard.ts';
+
 /** 一台主机的配额与退避参数。 */
 export interface HostGateLimits {
   /** 一次可突发几枪。 */
@@ -108,7 +110,8 @@ export interface HostGate {
   /** 这一枪通了:清掉失败计数与冷却。 */
   succeed(url: string): void;
   /** 这一枪是暂时性失败:累加并进入(更长的)冷却,同时把排队中的拒掉。 */
-  fail(url: string): void;
+  fail(url: string, cause?: OutboundFailure): void;
+  cause?(url: string): OutboundFailure | undefined;
   /** 诊断:这台主机还要冷却多久(毫秒)。 */
   cooling(url: string): number;
   /** 诊断:整份快照。 */
@@ -137,6 +140,7 @@ interface HostState {
   refilledAt: number;
   failures: number;
   retryAt: number;
+  cause: OutboundFailure | undefined;
   lastAt: number;
   readonly waiting: Waiter[];
   pump?: ReturnType<typeof setTimeout>;
@@ -179,6 +183,7 @@ export function createHostGate(options: HostGateOptions = {}): HostGate {
       refilledAt: now(),
       failures: 0,
       retryAt: 0,
+      cause: undefined,
       lastAt: now(),
       waiting: [],
       admitted: 0,
@@ -300,13 +305,21 @@ export function createHostGate(options: HostGateOptions = {}): HostGate {
       state.lastAt = now();
     },
 
-    fail(url) {
+    cause(url) {
+      const state = states.get(hostOf(url));
+      return state && state.retryAt > now() ? state.cause : undefined;
+    },
+
+    fail(url, cause) {
       if (unfettered) return;
       const host = hostOf(url);
       const state = stateOf(host);
       const at = now();
       state.lastAt = at;
       state.failed += 1;
+      // 同一批在途请求只触发一轮退避，实际失败次数仍逐次统计。
+      if (at < state.retryAt) return;
+      state.cause = cause;
       state.failures += 1;
       const base = Math.min(limits.maxCooldownMs, limits.baseCooldownMs * 2 ** (state.failures - 1));
       // 抖动把冷却打散:同一毫秒回来的多个页面/多重启实例不该在同一拍重试。

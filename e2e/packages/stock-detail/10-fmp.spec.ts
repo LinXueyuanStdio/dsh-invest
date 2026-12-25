@@ -41,9 +41,11 @@ test.describe('US 标的详情 · FMP 美股', () => {
     if (!(await page.locator('[data-testid="stock-detail-profile"]').isVisible().catch(() => false))) {
       const error = page.getByTestId('stock-detail-error');
       await expect(error).toBeVisible();
-      await expect(error).toContainText(/rate-limited|429|退避|HTTP 40[23]|权限不足|配额/);
+      await expect(error).toContainText(/HTTP\s*(?:429|40[123])\b/);
       await expect(error.getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
-      test.skip(true, 'FMP 简况受限，已显示错误和重试入口');
+      const status = (await error.innerText()).match(/HTTP\s*(?:429|40[123])\b/)?.[0];
+      if (!status) throw new Error('FMP 错误缺少上游状态');
+      test.skip(true, `FMP 简况${status}，已显示错误和重试入口`);
     }
     await expect(panel).toHaveAttribute('data-source', /fmp/i);
     await shot(page, testInfo, 's12-fmp-profile');
@@ -58,9 +60,11 @@ test.describe('US 标的详情 · FMP 美股', () => {
     if (!(await newsItem.isVisible().catch(() => false))) {
       const error = page.getByTestId('stock-detail-error');
       await expect(error).toBeVisible();
-      await expect(error).toContainText(/rate-limited|429|退避|HTTP 40[23]|权限不足|配额/);
+      await expect(error).toContainText(/HTTP\s*(?:429|40[123])\b/);
       await expect(error.getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
-      test.skip(true, 'FMP 资讯受限，已显示错误和重试入口');
+      const status = (await error.innerText()).match(/HTTP\s*(?:429|40[123])\b/)?.[0];
+      if (!status) throw new Error('FMP 错误缺少上游状态');
+      test.skip(true, `FMP 资讯${status}，已显示错误和重试入口`);
     }
     await expect(newsItem).toBeVisible();
     await shot(page, testInfo, 's12-fmp-news');

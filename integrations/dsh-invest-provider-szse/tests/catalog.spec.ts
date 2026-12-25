@@ -287,6 +287,17 @@ describe('目录重试与部分成功', () => {
     expect(out).toHaveLength(10);
   });
 
+  it('宿主冷却不覆盖真实 502，只有冷却时不伪造上游错误', async () => {
+    const cooling = Object.assign(new Error('本地退避'), { retryAfterMs: 5_000 });
+    const waits: number[] = [];
+    const sleep = async (ms: number) => { waits.push(ms); };
+    const failed = scriptedHttp([[502, null], cooling, cooling]);
+    await expect(fetchCatalog(failed.http, { sleep })).rejects.toThrow(/HTTP 502/);
+    expect(waits).toEqual([CATALOG_RETRY_BASE_MS, 5_100]);
+    const blocked = scriptedHttp([cooling, cooling, cooling]);
+    await expect(fetchCatalog(blocked.http, { sleep })).rejects.toThrow(/本地退避/);
+  });
+
   it('429 同样重试,重试用尽才折成限速错误', async () => {
     const { calls, http } = scriptedHttp([[429, null], [429, null], [429, null]]);
     await expect(fetchCatalog(http, { sleep: async () => {} })).rejects.toThrow(/HTTP 429/);

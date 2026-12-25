@@ -86,11 +86,19 @@ describe('host gate 退避', () => {
   it('失败逐次翻倍、封顶;成功一次清零', async () => {
     let now = 0;
     const gate = createHostGate({ limits: limits(), now: () => now, random: () => 0.5 });
-    gate.fail(A);
+    gate.fail(A, 'HTTP 429');
+    gate.fail(A_OTHER, 'HTTP 503');
     expect(gate.cooling(A)).toBe(10_000);
+    expect(gate.cause?.(A)).toBe('HTTP 429');
+    expect(gate.cause?.(B)).toBeUndefined();
+    now += 10_000;
+    expect(gate.cause?.(A)).toBeUndefined();
     gate.fail(A);
     expect(gate.cooling(A)).toBe(20_000);
-    for (let i = 0; i < 10; i += 1) gate.fail(A);
+    for (let i = 0; i < 10; i += 1) {
+      now += gate.cooling(A);
+      gate.fail(A);
+    }
     expect(gate.cooling(A)).toBe(60_000);
 
     now += 60_000;

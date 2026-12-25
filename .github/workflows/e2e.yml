@@ -458,7 +458,8 @@ jobs:
       LONGBRIDGE_APP_SECRET: ${{ secrets.LONGBRIDGE_APP_SECRET }}
       # 账户那条故事要求显式开关；缺 scope 时按 skip 处理。
       LONGBRIDGE_E2E_ACCOUNT: '1'
-      POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
+      # 其他任务也装载目录插件，避免后台同步消耗同一把 Key 的分钟配额。
+      POLYGON_API_KEY: ${{ matrix.id == 'integrations-dsh-invest-provider-polygon' && secrets.POLYGON_API_KEY || '' }}
       TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
       TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
       TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}

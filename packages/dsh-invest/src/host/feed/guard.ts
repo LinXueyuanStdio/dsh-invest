@@ -18,11 +18,14 @@
 export type AdmitResult = number | undefined;
 
 /** 失败退避面。 */
+export type OutboundFailure = `HTTP ${number}` | '上游请求超时' | '上游连接失败';
+
 export interface OutboundGuard {
   /** 放行返回 `undefined`;否则返回还差多少毫秒。 */
   admit(url: string): AdmitResult;
   succeed(url: string): void;
-  fail(url: string): void;
+  fail(url: string, cause?: OutboundFailure): void;
+  cause?(url: string): OutboundFailure | undefined;
   /** 诊断:现在有几个键在冷却。 */
   cooling(): number;
 }
@@ -62,7 +65,7 @@ export function createOutboundGuard(options: OutboundGuardOptions = {}): Outboun
   const now = options.now ?? Date.now;
   const baseTtlMs = options.baseTtlMs ?? DEFAULT_BASE_TTL_MS;
   const maxTtlMs = options.maxTtlMs ?? DEFAULT_MAX_TTL_MS;
-  const entries = new Map<string, { failures: number; retryAt: number }>();
+  const entries = new Map<string, { failures: number; retryAt: number; cause: OutboundFailure | undefined }>();
 
   return {
     admit(url) {
@@ -78,12 +81,17 @@ export function createOutboundGuard(options: OutboundGuardOptions = {}): Outboun
     succeed(url) {
       entries.delete(keyOf(url));
     },
-    fail(url) {
+    cause(url) {
+      const entry = entries.get(keyOf(url));
+      return entry && entry.retryAt > now() ? entry.cause : undefined;
+    },
+    fail(url, cause) {
       const key = keyOf(url);
       const entry = entries.get(key);
+      if (entry && entry.retryAt > now()) return;
       const failures = (entry?.failures ?? 0) + 1;
       const ttl = Math.min(maxTtlMs, baseTtlMs * 2 ** (failures - 1));
-      entries.set(key, { failures, retryAt: now() + ttl });
+      entries.set(key, { failures, cause, retryAt: now() + ttl });
     },
     cooling() {
       const at = now();

@@ -172,6 +172,8 @@ export interface SceneSample {
   readonly stale?: true;
   /** 失败原因（诊断用）；成功时省略。属于 {@link NEUTRAL_SCENE_CODES} 时不算质量。 */
   readonly code?: string;
+  /** 仅限本次请求的状态码或固定错误类别，不保存原始报文。 */
+  readonly evidence?: string;
 }
 
 /** 诊断里的一个候选读数。 */
@@ -195,7 +197,7 @@ export interface SceneCandidateReport {
   /** 候选是否通过 `available()`（Token/API Key 已配置）；未知时省略。 */
   readonly configured?: boolean;
   /** 最近一次非成功尝试。 */
-  readonly lastError: { readonly code: string; readonly at: number } | null;
+  readonly lastError: { readonly code: string; readonly at: number; readonly evidence?: string } | null;
   /** 最近一次尝试时刻。 */
   readonly lastSampleAt: number | null;
 }
