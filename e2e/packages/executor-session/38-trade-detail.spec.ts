@@ -221,12 +221,25 @@ test.describe('US-38 交易详情', () => {
     await expect(card.locator('[data-testid="session-equity-hover-time"]')).toHaveText(/\d/);
     await expect(card.locator('[data-testid="session-equity-latest-pill"]')).toHaveCount(0);
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-hover.png') });
-    const fullPath = await card.locator('.dsh-invest-session-equity-line').getAttribute('d');
+    // 实时报价会延长时间轴，像素路径即使恢复全图也会变。
+    const readRange = () => card.getByTestId('session-equity-canvas').evaluate((element) => ({
+      from: Number(element.getAttribute('data-domain-from')),
+      to: Number(element.getAttribute('data-domain-to')),
+    }));
+    const full = await readRange();
+    expect(full.to).toBeGreaterThan(full.from);
     await page.mouse.move(canvasBox!.x + canvasBox!.width / 2, canvasBox!.y + canvasBox!.height / 2);
     await page.mouse.wheel(0, -240);
-    await expect.poll(async () => card.locator('.dsh-invest-session-equity-line').getAttribute('d')).not.toBe(fullPath);
+    await expect.poll(async () => {
+      const range = await readRange();
+      return range.to - range.from;
+    }).toBeLessThan(full.to - full.from);
     await card.locator('[data-testid="session-equity-fit"]').click();
-    await expect.poll(async () => card.locator('.dsh-invest-session-equity-line').getAttribute('d')).toBe(fullPath);
+    await expect.poll(async () => {
+      const range = await readRange();
+      return range.from <= full.from && range.to >= full.to;
+    }).toBe(true);
+    await expect(card.locator('.dsh-invest-session-equity-line')).toHaveAttribute('d', /^M .+ L /);
 
     // 窄栏：卡片不横向溢出，事实条折成两行。
     await page.setViewportSize({ width: 900, height: 900 });
