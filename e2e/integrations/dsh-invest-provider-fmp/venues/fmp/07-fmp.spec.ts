@@ -10,10 +10,9 @@ import { runProviderStory, type ProviderStory } from '../../../../support/provid
 const story: ProviderStory = {
   id: 'fmp',
   name: 'FMP 美股',
-  // 免费 Key 的目录只有 three active lists（约 150 行），不含 AAPL；用榜内的 NVDA。
-  query: 'NVDA',
-  ticker: 'NVDA',
-    skip: () => (process.env.FMP_API_KEY ?? '') === ''
+  // 免费档只提供当期活跃榜单，固定股票不保证每天都在榜内。
+  discover: 'first',
+  skip: () => (process.env.FMP_API_KEY ?? '') === ''
       ? '没有 FMP_API_KEY:这条走真实公网,没有 Key 就没法证明它取得到数'
       : undefined,
 };

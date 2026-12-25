@@ -18,7 +18,9 @@ export function restriction(status: number, body: Failure): string | undefined {
 /** 宿主 HTTP 状态、排队和本地配额都不能单独证明出站失败。 */
 export function upstreamEvidence(message: string): string | undefined {
   if (/\b410\b|retired|已下线|已退役/i.test(message)) return;
-  return message.match(/HTTP\s*(?:401|402|403|429|451|5\d\d)\b|TuShare \w+ (?:权限不足|触发限流)|ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|socket hang up|上游连接失败|上游请求超时/i)?.[0];
+  const network = message.match(/\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|UND_ERR_HEADERS_TIMEOUT|socket hang up)\b/i);
+  if (network) return network[0];
+  return message.match(/HTTP\s*(?:401|402|403|429|451|5\d\d)\b|TuShare \w+ (?:权限不足|触发限流)|上游请求超时|连接中断|连接超时/i)?.[0];
 }
 
 /** 非成功响应必须同时证明错误类型与可读的降级说明。 */

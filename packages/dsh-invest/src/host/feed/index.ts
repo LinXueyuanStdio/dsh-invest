@@ -483,7 +483,11 @@ export function createFetchJson(
       }
     } catch (error) {
       // 超时与网络错误都是「暂时性」:退避它,别让 5 秒一轮的调用方把它变成风暴。
-      const failure = isAbortError(error) ? '上游请求超时' : '上游连接失败';
+      const detail = transportDetailOf(error);
+      const failure = isAbortError(error) ? '上游请求超时'
+        : /UND_ERR_SOCKET|ECONNRESET|EPIPE|socket hang up/i.test(detail) ? '连接中断'
+        : /ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT/i.test(detail) ? '连接超时'
+        : '上游连接失败';
       guard?.fail(url, failure);
       hostGate?.fail(url, failure);
       if (isAbortError(error)) {
@@ -497,7 +501,7 @@ export function createFetchJson(
        */
       throw new FeedError(
         'upstream-error',
-        `上游连接失败(${transportDetailOf(error)})${dials > 1 ? `，已重试 ${dials - 1} 次` : ''}。`,
+        `上游连接失败(${detail})${dials > 1 ? `，已重试 ${dials - 1} 次` : ''}。`,
       );
     } finally {
       const route = routeOf(url, init?.method);
@@ -644,6 +648,8 @@ export function createFetchJsonFor(
 
 /** `createHostFeedFor` 的构造面:传输面 + 插件 venue。 */
 export interface HostFeedBuildOptions extends FeedTransportOptions {
+  /** 与同工作区目录同步共用出站端口，独立代理配置仍按 venue 建立。 */
+  readonly workspaceFetchJson?: FetchJson;
   /** 注册表里的插件 venue;它们没有 `settings.providers` 配置,代理走全局。 */
   readonly pluginVenues?: readonly Venue[];
   /** 交易所 Key 派生源的 venue 工厂;缺省只认核心 Binance。 */
@@ -684,14 +690,16 @@ export function createHostFeedFor(
     if (transport === undefined) {
       // 插件 venue 不在 settings.providers 里:没有 per-venue 配置时跟随全局代理。
       const provider = hostProviderOf(settings, venueId);
-      const proxy = provider === undefined ? settings.proxy : providerProxyOf(settings, provider);
-      transport = createFetchJsonForProxy(proxy, options);
+      transport = provider === undefined
+        ? options.workspaceFetchJson ?? createFetchJsonForProxy(settings.proxy, options)
+        : createFetchJsonForProxy(providerProxyOf(settings, provider), options);
       transports.set(venueId, transport);
     }
     return transport;
   };
   return createHostFeed({
     fetchJsonForVenue: transportFor,
+    ...(options.catalogSymbols === undefined ? {} : { catalogSymbols: options.catalogSymbols }),
     venues,
     ...(options.diskCache === undefined ? {} : { diskCache: options.diskCache }),
     ...(options.lakeIndex === undefined ? {} : { lakeIndex: options.lakeIndex }),
@@ -1452,11 +1460,12 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
    * @returns 标的列表与缓存时刻。
    */
   const symbolsOf = async (venueId: string): Promise<FeedSymbolsResult> => {
-    if (options.catalogSymbols !== undefined) {
-      const fromCatalog = await options.catalogSymbols(venueId);
-      if (fromCatalog !== undefined) return fromCatalog;
-    }
     const venue = venues.find((candidate) => candidate.id === venueId);
+    // 多市场的 slot 独立刷新，单个市场到齐并不意味着整份 venue 目录已就绪。
+    if (options.catalogSymbols !== undefined && venue?.markets?.length === 1) {
+      const fromCatalog = await options.catalogSymbols(venueId);
+      if (fromCatalog !== undefined && fromCatalog.asOf + symbolsTtlMs > now()) return fromCatalog;
+    }
     if (venue === undefined) {
       throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
     }

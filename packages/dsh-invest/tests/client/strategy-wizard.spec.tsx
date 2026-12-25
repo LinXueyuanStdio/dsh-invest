@@ -377,6 +377,18 @@ describe('StrategyWizard', () => {
     view.unmount();
   });
 
+  test('a timed out preflight can recover without submitting twice', async () => {
+    const client = stub();
+    const view = await reachRiskStep(client.api);
+    await click('[data-testid="wizard-next"]');
+    client.readState.mockRejectedValueOnce(new DOMException('signal timed out', 'TimeoutError'));
+    await click('[data-testid="wizard-create"]');
+    await flush(() => {});
+    expect(client.readState).toHaveBeenCalledTimes(2);
+    expect(client.createStrategy).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
   test('a failed state read before create is shown without touching the strategy', async () => {
     const client = stub({ readState: async () => { throw new Error('state down'); } });
     const view = await reachRiskStep(client.api);

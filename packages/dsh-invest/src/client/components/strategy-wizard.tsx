@@ -479,7 +479,11 @@ export function StrategyWizard({
     setError(undefined);
     let baseRevision = 0;
     try {
-      const current = await api.readState();
+      // 冷启动时宿主可能仍在加载会话。只重试提交前的只读查询，不重放写入。
+      const current = await api.readState().catch((error: unknown) => {
+        if (typeof error === 'object' && error !== null && 'name' in error && error.name === 'TimeoutError') return api.readState();
+        throw error;
+      });
       baseRevision = current.strategies.revision;
       /*
        * 名字同时是 id 与 slug。host 的 duplicate id 是一条 500 级错误,而且创建

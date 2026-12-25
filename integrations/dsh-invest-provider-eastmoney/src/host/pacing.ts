@@ -102,7 +102,7 @@ export interface Pacer {
   /** 这一枪通了：清掉失败计数与冷却。 */
   succeed(url: string): void;
   /** 这一枪是暂时性失败：累加并进入（更长的）冷却。 */
-  fail(url: string, cause?: number | '上游连接失败'): void;
+  fail(url: string, cause?: number | '连接中断' | '连接超时'): void;
   /** 诊断：这台主机还要冷却多久（毫秒）。 */
   cooling(url: string): number;
 }
@@ -307,7 +307,12 @@ async function paced<T extends { readonly status: number }>(url: string, call: (
   try {
     response = await call();
   } catch (error) {
-    if (isTransportFailure(error)) pacer.fail(url, '上游连接失败');
+    if (isTransportFailure(error)) {
+      const detail = error instanceof Error ? error.message : '';
+      const cause = /UND_ERR_SOCKET|ECONNRESET|EPIPE|socket hang up/i.test(detail) ? '连接中断'
+        : /ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT/i.test(detail) ? '连接超时' : undefined;
+      pacer.fail(url, cause);
+    }
     throw error;
   }
   // 429 是上游明说「别来了」，403 是它干脆不让我们进，5xx 是它自己坏了：

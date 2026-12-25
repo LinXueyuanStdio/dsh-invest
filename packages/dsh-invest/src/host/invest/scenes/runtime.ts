@@ -288,7 +288,7 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
       ? 'malformed'
       : settled.ok && settled.stale !== true ? 'ok' : 'error';
     const failure = settled.error;
-    const evidence = failure?.message.match(/\bHTTP\s*(?:401|402|403|429|451|5\d\d)\b|上游连接失败|上游请求超时|ECONNRESET|socket hang up|权限不足|触发限流/i)?.[0];
+    const evidence = failure?.message.match(/\bHTTP\s*(?:401|402|403|429|451|5\d\d)\b|连接中断|连接超时|上游请求超时|ECONNRESET|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|socket hang up|权限不足|触发限流/i)?.[0];
     const sample: SceneSample = {
       at,
       ms: Math.max(0, at - started),

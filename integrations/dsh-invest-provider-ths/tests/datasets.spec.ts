@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EgressPort } from 'dsh-invest';
 import {
   DatasetError,
@@ -326,7 +326,29 @@ describe('涨停揭秘', () => {
     expect(parseLimitUp(empty, 10)!.items).toEqual([]);
   });
 
-  it('dataset 读涨停：date 参数进 URL、缺省北京时间今天、HTTP 失败', async () => {
+  it('涨停池默认取北京时间的最近工作日，显式日期不回拨', async () => {
+    const { port: egress, calls } = port(() => ({ body: LIMIT_UP }));
+    const dataset = thsDatasets({ fetch: egress.fetchJson }).find((one) => one.id === 'ths:limit-up')!;
+    const read = (params: Record<string, string>) => dataset.read({
+      params, port: egress, signal: new AbortController().signal,
+    });
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-25T16:01:00Z')); // 北京时间周六
+      await read({});
+      await read({ date: '2026-12-26' });
+      vi.setSystemTime(new Date('2026-12-27T15:59:00Z')); // 北京时间周日
+      await read({});
+      vi.setSystemTime(new Date('2026-12-27T16:01:00Z')); // 北京时间周一
+      await read({});
+      expect(calls.map((url) => new URL(url).searchParams.get('date')))
+        .toEqual(['20261225', '20261226', '20261225', '20261228']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('dataset 读涨停：date 参数进 URL、HTTP 失败', async () => {
     const { port: egress, calls } = port(() => ({ body: LIMIT_UP }));
     const dataset = thsDatasets({ fetch: egress.fetchJson }).find((one) => one.id === 'ths:limit-up')!;
     const payload = await dataset.read({

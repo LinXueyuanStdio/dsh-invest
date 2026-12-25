@@ -18,7 +18,7 @@
 export type AdmitResult = number | undefined;
 
 /** 失败退避面。 */
-export type OutboundFailure = `HTTP ${number}` | '上游请求超时' | '上游连接失败';
+export type OutboundFailure = `HTTP ${number}` | '上游请求超时' | '上游连接失败' | '连接中断' | '连接超时';
 
 export interface OutboundGuard {
   /** 放行返回 `undefined`;否则返回还差多少毫秒。 */

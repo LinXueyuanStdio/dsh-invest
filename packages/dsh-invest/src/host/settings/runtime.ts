@@ -215,6 +215,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
     // 旧实例没有需要释放的定时器(超时是每次请求的 AbortSignal),直接换掉即可;
     // 它的 LRU 随对象一起回收。
     const feed = createHostFeedFor(settings, {
+      workspaceFetchJson: fetchJson,
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
       pluginVenues,
       ...(options.exchangeVenueFor === undefined ? {} : { exchangeVenueFor: options.exchangeVenueFor }),

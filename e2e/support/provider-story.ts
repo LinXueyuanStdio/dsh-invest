@@ -50,7 +50,7 @@ export interface ProviderStory {
   /**
    * 打开搜索面板前，最多等多久让目录索引能搜到这条标的（毫秒，缺省 0 = 不等）。
    *
-   * `probeCatalog` 读的是 HostFeed 的 symbols 缓存，搜索面板读的是目录索引
+   * `probeCatalog` 优先读已落库的目录快照，搜索面板读的是目录索引
    * （`/catalog/search`）。几十页的目录（szse）冷启动会撞上出站主机退避，一次
    * `catalog/refresh` 失败后要等 15 分钟才会重试；这里在等待期间每 30 秒最多排一次 force
    * 刷新，直到索引里真的出现这条标的。
@@ -108,7 +108,7 @@ async function probeCatalog(page: Page, venue: string): Promise<CatalogProbe | u
 /**
  * 等目录索引里真的能搜到这条标的。
  *
- * 期间每隔几秒再排一次 force 刷新：协调器把 `rate-limited` 的失败按 15 分钟
+ * 期间每隔 30 秒再排一次 force 刷新：协调器把 `rate-limited` 的失败按 15 分钟
  * 退避（目录 backoff），而主机闸门的冷却只有几秒，干等那一次刷新就等于错过窗口。
  * @param page - 页面。
  * @param story - 故事定义（取允许的 venue）。
@@ -123,7 +123,6 @@ async function waitForCatalogRow(
   query: string,
   timeoutMs: number,
 ): Promise<boolean> {
-  const venues = story.acceptBarsFrom === undefined ? [story.id] : [story.id, ...story.acceptBarsFrom];
   const deadline = Date.now() + timeoutMs;
   let refreshedAt = Date.now();
   for (;;) {
@@ -138,21 +137,33 @@ async function waitForCatalogRow(
     const hit = rows.some((row) => {
       const record = row as { readonly ticker?: unknown; readonly venue?: unknown };
       return record.ticker === ticker
-        && typeof record.venue === 'string'
-        && venues.includes(record.venue);
+        && record.venue === story.id;
     });
-    if (hit) return true;
+    if (hit) {
+      const recent = await page.evaluate(async (id) => {
+        const response = await fetch('/dsh-invest/catalog/status');
+        if (!response.ok) throw new Error('目录状态不可读');
+        const { slots } = await response.json();
+        return slots.some((slot: { venue: string; asOf?: number }) =>
+          slot.venue === id && slot.asOf !== undefined && Date.now() - slot.asOf < 3_600_000);
+      }, story.id);
+      if (recent) return true;
+    }
     if (Date.now() >= deadline) return false;
     if (Date.now() - refreshedAt >= 30_000) {
       refreshedAt = Date.now();
-      await page.evaluate(async (venue: string) => {
-        try {
-          await fetch(`/dsh-invest/catalog/refresh?venue=${encodeURIComponent(venue)}`, { method: 'POST' });
-        } catch { /* 下一次循环再排 */ }
-      }, story.id);
+      await refreshCatalog(page, story.id, true);
     }
     await page.waitForTimeout(1_000);
   }
+}
+
+async function refreshCatalog(page: Page, venue: string, force = false): Promise<void> {
+  const ok = await page.evaluate(async ({ id, force }) => {
+    const response = await fetch(`/dsh-invest/catalog/refresh?venue=${encodeURIComponent(id)}&force=${force}`, { method: 'POST' });
+    return response.ok;
+  }, { id: venue, force });
+  expect(ok, `${venue} 目录刷新请求失败`).toBe(true);
 }
 
 /**
@@ -184,6 +195,28 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   await openChartTabs(page);
   await page.screenshot({ path: testInfo.outputPath(`01-open-${story.id}.png`), fullPage: true });
 
+  // 多页目录先等索引落库，再验证 /symbols，避免两条路径各翻一遍。
+  const waitForIndex = story.catalogWaitMs ?? 0;
+  if (waitForIndex) {
+    await refreshCatalog(page, story.id, true);
+    const { ticker, query } = story;
+    if (!ticker || !query) throw new Error('等待索引需要固定 ticker 与 query');
+    const indexed = await waitForCatalogRow(page, story, ticker, query, waitForIndex);
+    if (!indexed) {
+      const errors = await page.evaluate(async (venue) => {
+        const response = await fetch('/dsh-invest/catalog/status');
+        if (!response.ok) throw new Error('目录状态不可读');
+        const { slots } = await response.json();
+        return slots.filter((slot: { venue: string }) => slot.venue === venue);
+      }, story.id);
+      const only = errors.length === 1 ? errors[0] : undefined;
+      if (only?.rows === 0 && only.lastError) {
+        checkUnavailable(story.name, only.lastError.code === 'rate-limited' ? 429 : 502, only.lastError);
+      }
+      throw new Error(`${story.name} 索引缺失 ${ticker}`);
+    }
+  }
+
   // 先证明目录本身取得到:取不到就 skip 并说明,而不是让下面那 60s 猜不出原因。
   /*
    * 重试三次:页面刚起来时宿主的 `/data/:venue/symbols` 可能还没接好(第一次
@@ -209,34 +242,7 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
     throw new Error(`provider/${story.id} 的故事既没有写 query/ticker,目录里也没有第一行`);
   }
 
-  /*
-   * 选择器的搜索读的是目录索引，而索引是后台整轮预热陆续落库的（几十个源，
-   * 可能跑好几分钟）。只等 `findChartSymbolVenue` 的 60 秒，冷启动时会在索引
-   * 轮到这家之前就报「搜不到」。先给这个源排一次刷新 —— `/catalog/warm` 只回报
-   * 后台进度、不排队。
-   */
-  await page.evaluate(async (venue: string) => {
-    try {
-      await fetch(`/dsh-invest/catalog/refresh?venue=${encodeURIComponent(venue)}`, { method: 'POST' });
-    } catch { /* 刷新排队失败就退回原来的搜索等待 */ }
-  }, story.id);
-
-  if (story.catalogWaitMs !== undefined && story.catalogWaitMs > 0) {
-    const indexed = await waitForCatalogRow(page, story, ticker, query, story.catalogWaitMs);
-    if (!indexed) {
-      const errors = await page.evaluate(async (venue) => {
-        const response = await fetch('/dsh-invest/catalog/status');
-        if (!response.ok) throw new Error('目录状态不可读');
-        const { slots } = await response.json();
-        return slots.filter((slot: { venue: string }) => slot.venue === venue);
-      }, story.id);
-      const only = errors.length === 1 ? errors[0] : undefined;
-      if (only?.rows === 0 && only.lastError) {
-        checkUnavailable(story.name, only.lastError.code === 'rate-limited' ? 429 : 502, only.lastError);
-      }
-      throw new Error(`${story.name} 目录可读，但索引缺失 ${ticker}`);
-    }
-  }
+  if (!waitForIndex) await refreshCatalog(page, story.id);
 
   /*
    * 每条故事**建一张新图**再开始:新图的默认标的是 `BTCUSDT`,与上一条故事切到

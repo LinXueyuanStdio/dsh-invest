@@ -267,6 +267,14 @@ export function shanghaiToday(now: number = Date.now()): string {
   return new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
+// 涨停池周末按当天请求会得到成功的空列表。只调整默认日，不改显式历史查询。
+function defaultLimitUpDay(): string {
+  const date = new Date(shanghaiToday());
+  const weekday = date.getUTCDay();
+  if (weekday === 6 || weekday === 0) date.setUTCDate(date.getUTCDate() - (weekday === 6 ? 1 : 2));
+  return date.toISOString().slice(0, 10);
+}
+
 /** `YYYY-MM-DD` → `YYYYMMDD`；写法不对返回 undefined。 */
 function compactDay(value: unknown): string | undefined {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
@@ -474,7 +482,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
     description: { zh: '涨停池 + 封板率/炸板/跌停（同花顺）', en: 'Limit-up pool with seal rate, opened count and limit-downs (THS)' },
     minIntervalMs: DATASET_MIN_INTERVAL_MS,
     params: {
-      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省北京时间今天' },
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省北京时间当天，周末取最近的周五' },
       limit: { type: 'integer', minimum: DATASET_LIMIT_MIN, maximum: DATASET_LIMIT_MAX, description: '行数，缺省 100' },
     },
     async read(ctx) {
@@ -488,7 +496,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
       if (limit === undefined) {
         throw new DatasetError('bad-args', `limit 必须是 ${DATASET_LIMIT_MIN}–${DATASET_LIMIT_MAX} 的整数。`);
       }
-      const day = ctx.params['date'] === undefined ? shanghaiToday() : ctx.params['date'];
+      const day = ctx.params['date'] === undefined ? defaultLimitUpDay() : ctx.params['date'];
       const compact = compactDay(day);
       if (compact === undefined) throw new DatasetError('bad-args', 'date 必须是 YYYY-MM-DD。');
       const url = `${LIMIT_UP_URL}?page=1&limit=${limit}&field=${LIMIT_UP_FIELDS}`
