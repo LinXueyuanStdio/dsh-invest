@@ -215,14 +215,18 @@ function watchTemplateCall(messages) {
 
 /** 模板二：paper 会话。顺序固定：开面板 → 建策略 → 起 paper 执行会话。 */
 function paperTemplateCall(messages) {
+  // 绑定入口的回归用例可能在同一工作区重试，不能再次创建同名策略。
+  const binding = JSON.stringify(messages).match(/e2e-binding-([a-z0-9]+)/)?.[1];
+  const suffix = binding ? '_' + binding : '';
+  const slug = binding ? 'template-paper-' + binding : 'template-paper';
   const count = completedCallCount(messages);
   if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'strategy' } };
   if (count === 1) {
     return {
       action: 'strategy.create',
       args: {
-        id: 'strat_template_paper',
-        slug: 'template-paper',
+        id: 'strat_template_paper' + suffix,
+        slug,
         name: '纸面盘 · BTC/USDT 永续 1 小时',
         document: '# 纸面盘 · BTC/USDT 永续 1 小时\n\n先把执行会话跑起来；策略细节留到会话里。\n',
         riskRuleId: 'full-access',
@@ -235,7 +239,7 @@ function paperTemplateCall(messages) {
     return {
       action: 'executor.create',
       args: {
-        strategyId: 'strat_template_paper',
+        strategyId: 'strat_template_paper' + suffix,
         purpose: 'strategy',
         riskMode: 'full-access',
         accounts: [{
@@ -244,8 +248,8 @@ function paperTemplateCall(messages) {
           kind: 'perp',
           mode: 'paper',
           venue: 'binance',
-          accountId: 'paper:template-paper:paper-binance-linear-usdt',
-          accountRef: 'paper:template-paper:paper:binance:linear-usdt',
+          accountId: `paper:${slug}:paper-binance-linear-usdt`,
+          accountRef: `paper:${slug}:paper:binance:linear-usdt`,
           initialCash: 10000,
           leverage: 5,
           marginMode: 'cross',
@@ -453,14 +457,15 @@ export async function startScriptedModel(options = {}) {
       }
       count += 1;
       const calls = issuedCalls(body.messages);
-      const call = callFor(body.messages);
+      const exhausted = templateOf(body.messages) === 'paper' && failedCalls(body.messages).size >= 3;
+      const call = exhausted ? undefined : callFor(body.messages);
       log(`[scripted-model] #${String(count)} calls=${String(calls.length)} → ${call?.action ?? '(final text)'}`);
       response.writeHead(200, {
         'content-type': 'text/event-stream',
         'cache-control': 'no-cache',
         connection: 'keep-alive',
       });
-      response.end(streamFor(call, { toolUseId: `call_${String(calls.length + 1)}` }, finalTextOf(body.messages)));
+      response.end(streamFor(call, { toolUseId: `call_${String(calls.length + 1)}` }, exhausted ? '纸面盘脚本连续失败，已停止重试。' : finalTextOf(body.messages)));
     });
   });
   await new Promise((resolve, reject) => {

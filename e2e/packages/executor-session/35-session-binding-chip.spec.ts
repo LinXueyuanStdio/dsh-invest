@@ -47,7 +47,11 @@ test.describe('US-43 聊天页 header 的执行会话入口', () => {
     await expect(chip).toHaveCount(0);
 
     // paper 模板会依次调用 list_actions → strategy.create → executor.create。
-    await sendMessage(page, '先纸面盘跑一周，标的 BTC/USDT。');
+    await sendMessage(page, `先纸面盘跑一周，标的 BTC/USDT。e2e-binding-${Date.now().toString(36)}`);
+    // 等这一次工具链结束再取绑定。过早读取可能拿到上一轮的入口。
+    const result = page.getByText(/已按要求建好 paper 账户|纸面盘脚本连续失败/).last();
+    await expect(result).toBeVisible({ timeout: 120_000 });
+    await expect(result).toContainText('已按要求建好 paper 账户');
 
     // 绑定落盘后列表推送会把入口画出来；同时 executor.create 的 reveal 会打开会话页。
     await expect(chip).toBeVisible({ timeout: 120_000 });
@@ -75,7 +79,8 @@ test.describe('US-43 聊天页 header 的执行会话入口', () => {
     }
     await expect(surface).toBeVisible({ timeout: 30_000 });
     await passModalGates(page);
-    await surface.locator('[data-session-back]').first().click();
+    if (!(await surface.isVisible())) await chip.click();
+    await surface.locator('[data-session-back]').first().click({ timeout: 20_000 });
     await expect(surface).toHaveCount(0);
     // 首启引导页还压在页面栈底下；不关掉，收起侧栏的截图里会留一张引导页。
     await dismissStartupGates(page);
