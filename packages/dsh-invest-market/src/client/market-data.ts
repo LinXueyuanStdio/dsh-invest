@@ -519,6 +519,9 @@ export interface OptionContract {
   readonly openInterest?: number;
   readonly volume?: number;
   readonly delta?: number;
+  readonly gamma?: number;
+  readonly theta?: number;
+  readonly vega?: number;
   readonly ivPct?: number;
 }
 

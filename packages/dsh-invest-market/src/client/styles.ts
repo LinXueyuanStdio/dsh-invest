@@ -488,7 +488,7 @@ ${ETF_FLOW_CSS}
 .dsh-invest-market-research-story p, .dsh-invest-market-research-hint {
   color: var(--market-text-soft); font-size: 12px; line-height: 1.55; margin: 5px 0; overflow-wrap: anywhere;
 }
-article.dsh-invest-market-research-story p {
+.dsh-invest-market-research article.dsh-invest-market-research-story p {
   color: var(--market-text); font-size: 14px; line-height: 1.75; margin-block: 12px; white-space: pre-wrap;
 }
 .dsh-invest-market-research :focus-visible, .dsh-invest-market-research-search :focus-visible {

@@ -264,7 +264,7 @@ export function validateOptionChain(data: unknown): true | string {
   if (!isRecord(data)) return '载荷不是对象';
   if (!isText(data['underlying'])) return 'underlying 不是字符串';
   if (!isText(data['month'])) return 'month 不是字符串';
-  if (!Array.isArray(data['months'])) return 'months 不是数组';
+  if (!Array.isArray(data['months']) || !data['months'].every(isText)) return 'months 不是文本数组';
   if (!Array.isArray(data['rows'])) return 'rows 不是数组';
   for (const row of data['rows']) {
     if (!isRecord(row)) return 'rows 的元素不是对象';
@@ -273,6 +273,10 @@ export function validateOptionChain(data: unknown): true | string {
     }
     if (row['type'] !== 'call' && row['type'] !== 'put') return 'row.type 不是 call/put';
     if (!isNumber(row['strike'])) return 'row.strike 不是有限数';
+    for (const key of ['last', 'changePct', 'volume', 'openInterest', 'delta', 'gamma', 'theta', 'vega', 'ivPct']) {
+      const problem = optionalNumber(row, key);
+      if (problem !== true) return problem;
+    }
   }
   return true;
 }

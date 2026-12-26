@@ -1,8 +1,10 @@
 /** 行情板按工作区可用宽度排版。详情、排序及筛选不因侧栏伸缩重挂载。 */
+import { INSIGHT_CSS } from './insight-styles.ts';
 import { CARD_CSS } from './card-styles.ts';
 
 export const BOARD_CSS = `
 ${CARD_CSS}
+${INSIGHT_CSS}
 .dsh-invest-market-board-info,
 .dsh-invest-market-sample,
 .dsh-invest-market-filter {
@@ -244,6 +246,7 @@ ${CARD_CSS}
 
 /* 认购与认沽共用一条行权价轴。长名称与附加指标在原列内展开。 */
 .dsh-invest-market-chain {
+  color: var(--market-text);
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
@@ -327,5 +330,93 @@ ${CARD_CSS}
     background: var(--market-hover);
   }
   .dsh-invest-market-news a:hover { text-decoration: underline; }
+}
+
+.dsh-invest-market-research-tools,
+.dsh-invest-market-contract-months {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  grid-column: 1 / -1;
+}
+.dsh-invest-market-research-tools input { max-width: 360px; }
+.dsh-invest-market-research-tools small { font-variant-numeric: tabular-nums; }
+.dsh-invest-market-panel .dsh-invest-market-research[data-layout] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--market-cell, 270px)), 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.dsh-invest-market-research[data-layout='calendar'] { --market-cell: 102px; }
+.dsh-invest-market-research[data-layout='compact'] { --market-cell: 154px; }
+.dsh-invest-market-research[data-layout='small'] { --market-cell: 218px; }
+.dsh-invest-market-research[data-layout='news'] { --market-cell: 335px; }
+.dsh-invest-market-research[data-layout='article'] { --market-cell: 100%; max-width: 72ch; margin-inline: auto; }
+.dsh-invest-market-research > .dsh-invest-market-research-hint,
+.dsh-invest-market-research > .dsh-invest-market-research-search,
+.dsh-invest-market-research > .dsh-invest-market-text-button,
+.dsh-invest-market-research > .dsh-invest-market-levels,
+.dsh-invest-market-research > .dsh-invest-market-research-stats { grid-column: 1 / -1; }
+.dsh-invest-market-research > .dsh-invest-market-reading-item,
+.dsh-invest-market-research > .dsh-invest-market-research-line,
+.dsh-invest-market-research > .dsh-invest-market-research-story {
+  min-width: 0;
+  border: 1px solid var(--market-border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  background: var(--market-card);
+}
+.dsh-invest-market-research .dsh-invest-market-reading {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-market-reading div:only-child,
+.dsh-invest-market-extra .dsh-invest-market-reading div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.dsh-invest-market-research .dsh-invest-market-reading dd { font-weight: 500; }
+.dsh-invest-market-reading-item .dsh-invest-market-research-line { padding-block: 0 8px; }
+.dsh-invest-market-drill:only-child .dsh-invest-market-research-line { padding-bottom: 0; }
+.dsh-invest-market-drill { min-height: 28px; }
+.dsh-invest-market-extra summary {
+  margin-top: 6px;
+  line-height: 28px;
+  color: var(--market-accent);
+  cursor: pointer;
+  font-size: 12px;
+}
+.dsh-invest-market-extra summary:focus-visible { outline: 2px solid var(--market-accent); }
+.dsh-invest-market-research[data-research='profile'] .dsh-invest-market-extra .dsh-invest-market-reading {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dsh-invest-market-research[data-research='profile'] .dsh-invest-market-extra .dsh-invest-market-reading > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+.dsh-invest-market-research[data-research='profile'] .dsh-invest-market-extra dd { text-align: end; }
+.dsh-invest-market-research[data-layout='calendar'] .dsh-invest-market-research-line {
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-market-page > .dsh-invest-market-segments ~ .dsh-invest-market-segments .dsh-invest-market-segment {
+  font-size: 12px;
+  padding-inline: 10px;
+}
+@container (min-width: 660px) {
+  .dsh-invest-market-chain details[open] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .dsh-invest-market-chain details[open]::details-content { display: contents; }
+  .dsh-invest-market-chain details summary,
+  .dsh-invest-market-chain .dsh-invest-market-contract-name { grid-column: 1 / -1; }
+}
+@media (pointer: coarse) {
+  .dsh-invest-market-extra summary { line-height: 40px; }
+  .dsh-invest-market-drill,
+  .dsh-invest-market-research-tools input { min-height: 40px; }
 }
 `;

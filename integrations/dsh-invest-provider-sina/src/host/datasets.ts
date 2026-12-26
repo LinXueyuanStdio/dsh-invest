@@ -1041,17 +1041,11 @@ async function fetchSinaText(port: EgressPort, url: string, what: string): Promi
   return gbkText(response.bytes);
 }
 
-/** 解析 `var hq_str_...="a,b,c";` 的字段。 */
-function assignmentFields(text: string): string[] {
-  const inside = /="([^"]*)"/.exec(text)?.[1];
-  return inside === undefined || inside === '' ? [] : inside.split(',');
-}
-
 /**
  * 一份响应里的多个 `var hq_str_KEY="…";`（`KEY` 是 `CON_OP_10011426` 这种全名）。
  *
  * 新浪允许一次请求里逗号分隔多个代码，所以整条期权链只要两次请求：一次报价、
- * 一次希腊字母。按单条 `assignmentFields` 逐个取会退化成每合约一次请求。
+ * 一次希腊字母。按单条合约逐个取会退化成每合约一次请求。
  * @param text - GBK 解码后的响应文本。
  * @returns KEY → 字段数组。
  */
@@ -1088,6 +1082,7 @@ export interface OptionGreeks {
 export function greeksOf(fields: readonly string[]): OptionGreeks {
   if (fields.length < 14) return {};
   const numberAt = (at: number): number | undefined => {
+    if (!fields[at]?.trim()) return undefined;
     const parsed = Number(fields[at]);
     return Number.isFinite(parsed) ? parsed : undefined;
   };
@@ -1106,6 +1101,7 @@ export function greeksOf(fields: readonly string[]): OptionGreeks {
 function optionOf(code: string, type: 'call' | 'put', fields: readonly string[]): Omit<OptionContract, 'month'> | undefined {
   if (fields.length < 43) return undefined;
   const numberAt = (at: number): number | undefined => {
+    if (!fields[at]?.trim()) return undefined;
     const parsed = Number(fields[at]);
     return Number.isFinite(parsed) ? parsed : undefined;
   };
@@ -1301,7 +1297,8 @@ function optionChain(): DatasetProvider {
       const available: OptionMonth[] = [];
       for (const one of Array.isArray(rawMonths) ? rawMonths : []) {
         const parsed = optionMonthOf(one);
-        if (parsed !== undefined) available.push(parsed);
+        // The rollover response can list the nearest expiry twice.
+        if (parsed !== undefined && !available.some(month => month.label === parsed.label)) available.push(parsed);
       }
       if (available.length === 0) {
         throw new DatasetError('not-covered', '新浪没有返回这个 ETF 的期权月份。');

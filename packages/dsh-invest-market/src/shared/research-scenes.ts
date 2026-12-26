@@ -6,6 +6,7 @@ export interface Manager {
   id?: string;
   name: string;
   since?: string;
+  until?: string;
   days?: number;
   returnPct?: number;
 }
@@ -16,7 +17,7 @@ export interface ResearchRow {
   cursor?: string;
   published?: number;
   seats?: { id: string; name: string; side: 'buy' | 'sell' }[];
-  facts?: { zh: string; en: string; value: number | string | null; format?: 'amount' | 'percent' }[];
+  facts?: { trend?: boolean; metric?: 'return' | 'peer' | 'rank'; zh: string; en: string; value: number | string | null; format?: 'amount' | 'percent' }[];
   name: string;
   code?: string;
   note?: string;
@@ -39,6 +40,7 @@ export interface ResearchRow {
   weight?: number;
   basis?: number;
   exchange?: string;
+  listed?: string;
   lastTrade?: string;
   end?: string;
   multiplier?: number;
@@ -69,18 +71,20 @@ function validate(data: unknown): true | string {
       if (row[key] !== undefined && !isNumber(row[key])) return 'Invalid ' + key;
     }
     for (const key of ['companyId', 'ref', 'cursor', 'code', 'note', 'date', 'time', 'subscriptionCode', 'subscription', 'listing',
-      'company', 'manager', 'inception', 'exchange', 'lastTrade', 'end', 'unit']) {
+      'company', 'manager', 'inception', 'exchange', 'listed', 'lastTrade', 'end', 'unit']) {
       if (row[key] !== undefined && typeof row[key] !== 'string') return 'Invalid ' + key;
     }
     if (row.url !== undefined && (!isText(row.url) || !/^https?:\/\//iu.test(row.url))) return 'Invalid URL';
     if (row.target !== undefined && (!isRecord(row.target) || !isText(row.target.ticker) || !isText(row.target.venue))) return 'Invalid target';
     if (row.facts !== undefined && (!Array.isArray(row.facts) || !row.facts.every(f => isRecord(f) && isText(f.zh) && isText(f.en)
       && (f.value === null || isNumber(f.value) || isText(f.value))
+      && (f.metric === undefined || f.metric === 'return' || f.metric === 'peer' || f.metric === 'rank')
+      && (f.trend === undefined || typeof f.trend === 'boolean')
       && (f.format === undefined || f.format === 'amount' || f.format === 'percent')))) return 'Invalid figures';
     if (row.seats !== undefined && (!Array.isArray(row.seats) || !row.seats.every(s => isRecord(s) && isText(s.name)
       && isText(s.id) && (s.side === 'buy' || s.side === 'sell')))) return 'Invalid seats';
     if (row.managers !== undefined && (!Array.isArray(row.managers) || !row.managers.every(m => isRecord(m) && isText(m.name)
-      && (m.id === undefined || isText(m.id)) && (m.since === undefined || isText(m.since)) && (m.days === undefined || isNumber(m.days))
+      && (m.id === undefined || isText(m.id)) && (m.since === undefined || isText(m.since)) && (m.until === undefined || isText(m.until)) && (m.days === undefined || isNumber(m.days))
       && (m.returnPct === undefined || isNumber(m.returnPct))))) return 'Invalid manager';
   }
   return true;

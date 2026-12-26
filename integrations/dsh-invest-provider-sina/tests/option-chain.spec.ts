@@ -39,7 +39,7 @@ function fakePort(options: { readonly ivStrikeShift?: number } = {}): EgressPort
   return {
     async fetchJson(url: string) {
       if (url.includes('getStockName')) {
-        return { status: 200, body: { result: { data: { contractMonth: ['2026-11', '2026-12'] } } } };
+        return { status: 200, body: { result: { data: { contractMonth: ['2026-11', '2026-11', '2026-12'] } } } };
       }
       if (url.includes('OP_UP_') || url.includes('OP_DOWN_')) {
         // 合约代码带月份，才能让「一次取全部月份」的用例拿到两组不同的代码。
@@ -132,7 +132,7 @@ describe('sina:option-chain', () => {
     expect(payload.rows.every((one) => one.month === '2026-12')).toBe(true);
   });
 
-  it('month=all 一次取全部月份，每行标明所属月份', async () => {
+  it('month=all 对重复月份去重，每行标明所属月份', async () => {
     const payload = await read({ underlying: '510050', month: 'all' }) as Chain;
     expect(payload.months).toEqual(['2026-11', '2026-12']);
     expect(payload.rows).toHaveLength(20);
@@ -153,6 +153,13 @@ describe('assignmentMap / greeksOf', () => {
     const map = assignmentMap('var hq_str_A="1,2";' + String.fromCharCode(10) + 'var hq_str_B="";');
     expect(map.get('A')).toEqual(['1', '2']);
     expect(map.get('B')).toEqual([]);
+  });
+
+  it('空白风险指标不当成零，数值零仍可展示', () => {
+    const fields = greeksFields(2.8, 0.12, 0).split(',');
+    expect(greeksOf(fields).delta).toBe(0);
+    fields[6] = ' ';
+    expect(greeksOf(fields)).toEqual({});
   });
 
   it('字段不足 14 个时不给希腊字母', () => {

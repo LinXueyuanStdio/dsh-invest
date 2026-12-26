@@ -8,7 +8,9 @@ function stories(data: unknown) {
     const name = text(row.title);
     const url = articleUrl(row.encoded_url);
     const ref = url && /\/([\w.~+=-]+)\.shtml$/u.exec(new URL(url).pathname)?.[1];
-    return name ? [{ name, url, ref, note: text(row.summary), date: shanghaiDate(row.create_time_ms),
+    const tags = Array.isArray(row.tags) ? row.tags.filter(object).map(tag => text(tag.name)).filter(Boolean) : [];
+    const summary = text(row.summary);
+    return name ? [{ name, url, ref, code: tags.join(' · ') || undefined, note: summary === name ? undefined : summary, date: shanghaiDate(row.create_time_ms),
       cursor: text(row.seq), published: typeof row.create_time_ms === 'number' ? row.create_time_ms : undefined }] : [];
   });
   return { rows };
@@ -19,7 +21,8 @@ export const newsResearch = {
   article(data: unknown) {
     if (!object(data)) malformed();
     return { rows: [{ name: text(data.title) ?? text(data.encoded_seq), date: shanghaiDate(data.publish_time_ms),
-      note: plainText(text(data.content) ?? text(data.summary) ?? ''), code: text(data.source) }] };
+      note: plainText(text(data.content) ?? text(data.summary) ?? ''), published: typeof data.publish_time_ms === 'number' ? data.publish_time_ms : undefined,
+      code: [...new Set([text(data.source), text(data.author)].filter(Boolean))].join(' · ') }] };
   },
   filings: project(r => ({ name: r.title, ref: text(r.seq), date: text(r.date), url: articleUrl(r.pc_url) }), 'items'),
   filing(data: unknown) {
