@@ -34,9 +34,9 @@ function percentText(value: number): string {
 }
 
 /** 选中的账户只有币种相同才可以直接相加。 */
-export function comparableSlices(slices: readonly PortfolioSlice[]): boolean {
+export function comparableSlices(slices: readonly Pick<PortfolioSlice, 'currency'>[]): boolean {
   return slices.length === 1 || (slices.length > 1 && slices.every((slice) =>
-    slice.currency !== null && slice.currency === slices[0]?.currency));
+    !!slice.currency && slice.currency === slices[0]?.currency));
 }
 
 function sumOf(slices: readonly PortfolioSlice[], pick: (slice: PortfolioSlice) => string | null): number | undefined {
@@ -83,7 +83,7 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
       value: equityValue === undefined ? t('executor.unread') : money(t, equityValue),
       sub: startingEquity === undefined
         ? (currencies === '' ? t('executor.trade.currency.native') : currencies)
-        : t('executor.trade.equitySub', { value: money(t, startingEquity) }),
+        : t('executor.trade.equitySub', { value: [money(t, startingEquity), currencies].filter(Boolean).join(' ') }),
       tone: 'flat',
     },
     {

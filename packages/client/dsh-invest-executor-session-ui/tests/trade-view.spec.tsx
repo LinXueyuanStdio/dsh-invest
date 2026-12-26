@@ -16,6 +16,7 @@ it('uses host account summaries for the cards and keeps a slot for the equity cu
   );
   expect(html).toContain('未实现盈亏');
   expect(html).toContain('1,200.00');
+  expect(html).toContain('起始权益 1,187.66 USDT');
   expect(html).toContain('+12.34');
   expect(html).toContain('持仓市值');
   expect(html).toContain('16.67%');

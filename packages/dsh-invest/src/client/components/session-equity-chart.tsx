@@ -32,12 +32,14 @@ import {
   type EquityGuide,
   type EquityTimeDomain,
 } from '../chart/equity-chart.ts';
-import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
+import { comparableSlices, money } from 'dsh-invest-executor-session-ui';
+import { formatPct, pnlTone } from '../trading-format.ts';
 import { SessionEquityPlot } from './session-equity-plot.tsx';
 
 /** 账户下拉的一行。 */
 export interface EquityAccountOption {
   readonly accountId: string;
+  readonly currency: string | null;
   readonly label: string;
   /** 会话出生时的起始资金；有它就在图上画「初始资金」并用它算收益率。 */
   readonly initialCash?: number;
@@ -73,6 +75,8 @@ export interface ExecutorSessionEquityChartProps {
   /** 执行会话状态；用来区分「实时 / 待更新 / 已停止」。 */
   readonly status?: ExecutorSessionStatus;
 }
+
+const NO_POINTS: readonly EquityPoint[] = [];
 
 /** 时间范围。 */
 type EquityRange = 'all' | '1d' | '1w' | '1m';
@@ -125,7 +129,7 @@ function sumOf(values: readonly (number | undefined)[]): number | undefined {
  * @param props - 见 {@link ExecutorSessionEquityChartProps}。
  * @returns 一张卡片;数据不足/不可用时画可断言的说明。
  */
-export function ExecutorSessionEquityChart({ t, points, accounts, account, onAccountChange, loading, backfilling, hasOlder, onLoadOlder, error, onRetry, startingEquity, fees, status }: ExecutorSessionEquityChartProps): ReactElement {
+export function ExecutorSessionEquityChart({ t, points: sourcePoints, accounts, account, onAccountChange, loading, backfilling, hasOlder, onLoadOlder, error, onRetry, startingEquity, fees, status }: ExecutorSessionEquityChartProps): ReactElement {
   const [range, setRange] = useState<EquityRange>('all');
   const [accountOpen, setAccountOpen] = useState(false);
   /** 「实时 / 待更新」要有自己的节拍：没有新事件时订阅不会推帧，卡片就不重渲染。 */
@@ -141,6 +145,16 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
   hasOlderRef.current = hasOlder;
   const onLoadOlderRef = useRef(onLoadOlder);
   onLoadOlderRef.current = onLoadOlder;
+
+  /* 选定账户的出生事实；全部账户时取合计，缺任何一个就不猜。 */
+  const selectedAccounts = useMemo(
+    () => account === undefined || account === '' ? accounts ?? [] : (accounts ?? []).filter((entry) => entry.accountId === account),
+    [accounts, account],
+  );
+  const incomparable = selectedAccounts.length > 1 && !comparableSlices(selectedAccounts);
+  const currency = incomparable ? '' : selectedAccounts[0]?.currency ?? '';
+  const points = incomparable ? NO_POINTS : sourcePoints;
+  const formatAmount = (value: number | undefined) => money(t, value);
 
   const sortedPoints = useMemo(
     () => [...points]
@@ -160,11 +174,6 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
   const deltaPct = first === undefined || first.equity === 0 || delta === undefined ? undefined : (delta / first.equity) * 100;
   const drawable = visiblePoints.length >= 2;
 
-  /* 选定账户的出生事实；全部账户时取合计，缺任何一个就不猜。 */
-  const selectedAccounts = useMemo(
-    () => account === undefined || account === '' ? accounts ?? [] : (accounts ?? []).filter((entry) => entry.accountId === account),
-    [accounts, account],
-  );
   const accountInitialCash = sumOf(selectedAccounts.map((entry) => entry.initialCash));
   const accountFees = sumOf(selectedAccounts.map((entry) => entry.fees ?? 0));
   const baseEquity = accountInitialCash ?? startingEquity;
@@ -173,18 +182,18 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
   const baseline = baseEquity ?? first?.equity;
 
   const guides: EquityGuide[] = (() => {
-    if (baseline === undefined || !Number.isFinite(baseline)) return [];
+    if (incomparable || baseline === undefined || !Number.isFinite(baseline)) return [];
     const items: EquityGuide[] = [{
       price: baseline,
       label: baseEquity === undefined
-        ? t('trading.session.equity.rangeStart', { value: formatMoney(baseline) })
-        : t('trading.session.equity.startingLine', { value: formatMoney(baseline) }),
+        ? t('trading.session.equity.rangeStart', { value: formatAmount(baseline) })
+        : t('trading.session.equity.startingLine', { value: formatAmount(baseline) }),
       color: '#8b949e',
     }];
     if (paidFees !== undefined && Number.isFinite(paidFees) && paidFees > 0) {
       items.push({
         price: baseline + paidFees,
-        label: t('trading.session.equity.breakEven', { value: formatMoney(baseline + paidFees) }),
+        label: t('trading.session.equity.breakEven', { value: formatAmount(baseline + paidFees) }),
         color: '#2da44e',
       });
     }
@@ -399,7 +408,7 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
             selectedId={account === undefined || account === '' ? 'all' : account}
             items={[
               { id: 'all', label: t('trading.session.equity.allAccounts') },
-              ...accounts.map((entry) => ({ id: entry.accountId, label: entry.label })),
+              ...accounts.map((entry) => ({ id: entry.accountId, label: entry.currency ? `${entry.label} · ${entry.currency}` : entry.label })),
             ]}
             onSelect={(id) => {
               setAccountOpen(false);
@@ -449,24 +458,31 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
         </div>
       </header>
 
-      <div className="dsh-invest-session-equity-hero" data-testid="session-equity-hero">
-        <strong className="dsh-invest-session-equity-latest">{formatMoney(latest?.equity)}</strong>
-        {delta === undefined ? null : (
-          <span className="dsh-invest-session-equity-delta" data-tone={pnlTone(delta)}>
-            {formatSignedMoney(delta)}
-            <small>{formatPct(deltaPct)}</small>
-          </span>
-        )}
-        {latest === undefined ? null : (
-          <span className="dsh-invest-session-equity-updated">{t('trading.session.equity.updatedAt', { time: timeText(latest.at, t) })}</span>
-        )}
-      </div>
+      {incomparable ? null : (
+        <div className="dsh-invest-session-equity-hero" data-testid="session-equity-hero">
+          <strong className="dsh-invest-session-equity-latest">
+            {formatAmount(latest?.equity)}
+            {currency && latest !== undefined ? <small> {currency}</small> : null}
+          </strong>
+          {delta === undefined ? null : (
+            <span className="dsh-invest-session-equity-delta" data-tone={pnlTone(delta)}>
+              {delta > 0 ? '+' : ''}{formatAmount(delta)}
+              <small>{formatPct(deltaPct)}</small>
+            </span>
+          )}
+          {latest === undefined ? null : (
+            <span className="dsh-invest-session-equity-updated">{t('trading.session.equity.updatedAt', { time: timeText(latest.at, t) })}</span>
+          )}
+        </div>
+      )}
 
       {error !== undefined ? (
         <div className="dsh-invest-session-files-error">
           <p className="dsh-invest-trade-muted" role="alert">{t('trading.session.equity.error', { message: error })}</p>
           {onRetry === undefined ? null : <button type="button" data-testid="session-equity-retry" onClick={onRetry}>{t('trading.files.retry')}</button>}
         </div>
+      ) : incomparable ? (
+        <div className="dsh-invest-session-equity-notice">{t('trading.session.equity.selectAccount')}</div>
       ) : loading === true && points.length === 0 ? (
         <p className="dsh-invest-trade-muted" role="status">{t('trading.session.equity.loading')}</p>
       ) : !drawable ? (
@@ -499,10 +515,12 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
                 width={size.width}
                 height={size.height}
                 locale={locale}
+                currency={currency}
+                formatAmount={formatAmount}
                 tone={pnlTone(delta ?? 0)}
                 {...(first === undefined ? {} : { percentBase: first.equity })}
                 {...(hoverIndex === undefined ? {} : { hoverIndex })}
-                label={t('trading.session.equity.title')}
+                label={[t('trading.session.equity.title'), currency].filter(Boolean).join(' · ')}
               />
             )}
           </div>
@@ -524,19 +542,19 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
         <div className="dsh-invest-session-equity-stats" data-testid="session-equity-stats">
           <div className="dsh-invest-session-equity-stat">
             <span>{baseEquity === undefined ? t('trading.session.equity.rangeStartLabel') : t('trading.session.equity.startingLineLabel')}</span>
-            <b>{formatMoney(baseline)}</b>
+            <b>{formatAmount(baseline)}</b>
           </div>
           <div className="dsh-invest-session-equity-stat">
             <span>{t('trading.session.equity.cash')}</span>
-            <b>{formatMoney(latest.cash)}</b>
+            <b>{formatAmount(latest.cash)}</b>
           </div>
           <div className="dsh-invest-session-equity-stat">
             <span>{t('trading.session.equity.positions')}</span>
-            <b>{formatMoney(latest.positionsValue)}</b>
+            <b>{formatAmount(latest.positionsValue)}</b>
           </div>
           <div className="dsh-invest-session-equity-stat">
             <span>{t('trading.session.equity.rangeExtremes')}</span>
-            <b>{formatMoney(high)} / {formatMoney(low)}</b>
+            <b>{formatAmount(high)} / {formatAmount(low)}</b>
           </div>
         </div>
       )}

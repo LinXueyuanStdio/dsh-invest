@@ -126,7 +126,8 @@ test.describe('US-38 交易详情', () => {
     await expect(trade).toBeVisible({ timeout: 20_000 });
     // 权益订阅的首帧不是同步的；等卡片拿到序列再断言。
     const card = trade.locator('[data-testid="session-equity"]');
-    await expect(card).toContainText('$42.39', { timeout: 20_000 });
+    await expect(card.getByTestId('session-equity-hero')).toContainText('42.39 USDT', { timeout: 20_000 });
+    await expect(card).not.toContainText('$');
 
     // 四个组合 KPI：权益、未实现盈亏、持仓市值、挂单/审批。
     await expect(trade.locator('[data-kpi="equity"]')).toContainText('42.39');
@@ -138,17 +139,17 @@ test.describe('US-38 交易详情', () => {
     // 市值卡：起点是所有账户都报过快照之后，不是从 0 跳上来。
     await expect(card.locator('[data-testid="session-equity-status"]')).toHaveAttribute('data-state', 'live');
     await expect(card).toContainText(/Live|实时/);
-    await expect(card).toContainText(/\+\$0\.78/);
+    await expect(card).toContainText(/\+0\.78/);
     await expect(card).toContainText(/\+1\.87%|\+1\.88%/);
-    await expect(card).not.toContainText(/\+\$42\.39/);
+    await expect(card).not.toContainText(/\+42\.39/);
     await expect(card).toContainText(/Range start|区间起点/);
-    await expect(card).toContainText(/\$41\.61/);
+    await expect(card).toContainText(/41\.61/);
     await expect(card).toContainText(/Cash|现金/);
-    await expect(card).toContainText('$40.46');
-    await expect(card).toContainText('$230.53');
+    await expect(card).toContainText('40.46');
+    await expect(card).toContainText('230.53');
     await expect(card).toContainText(/Range high \/ low|区间高低/);
     // 区间高点来自历史价格回算，会随行情变动；起点才是这条快照序列的定值。
-    await expect(card).toContainText(/\$\d[\d,.]* \/ \$41\.61/);
+    await expect(card).toContainText(/\d[\d,.]* \/ 41\.61/);
     // 时间轴跟着浏览器时区（不再是 Vela 默认的 UTC）。
     const localHour = await page.evaluate(() => new Date().toLocaleTimeString('en-US', { hour: '2-digit', hour12: false }).slice(0, 2));
     await expect(card).toContainText(new RegExp(`Updated (${String(Number(localHour))}|${localHour}):`));
@@ -156,9 +157,9 @@ test.describe('US-38 交易详情', () => {
     // 曲线沿用会话面板 hover SVG 的双轴：左值轴、右相对区间起点的百分比轴，当前值贴着左轴。
     await expect(card.locator('[data-testid="session-equity-svg"]')).toHaveAttribute('data-tone', 'up');
     await expect(card.locator('[data-testid="session-equity-percent-axis"]')).toContainText('%');
-    await expect(card.locator('[data-testid="session-equity-value-axis"]')).toContainText('$41.61');
+    await expect(card.locator('[data-testid="session-equity-value-axis"]')).toContainText('41.61');
     await expect(card.locator('[data-testid="session-equity-time-axis"]')).toContainText(':');
-    await expect(card.locator('[data-testid="session-equity-latest-pill"]')).toContainText('$');
+    await expect(card.locator('[data-testid="session-equity-latest-pill"]')).toContainText('42.39');
 
     // 图例筛选不修改上方组合读数，交易所明细按需展开。
     const dynamics = trade.locator('[data-executor-dynamics]');
@@ -266,8 +267,8 @@ test.describe('US-38 交易详情', () => {
     const option = page.locator('[role="menuitem"]').filter({ hasText: /binance\/perp|Binance Perp/i });
     await expect(option).toHaveCount(1);
     await option.click();
-    await expect(card).toContainText('$32.39');
-    await expect(card).toContainText(/\$31\.61/);
+    await expect(card).toContainText('32.39 USDT');
+    await expect(card).toContainText(/31\.61/);
 
     // 时间范围按钮在，1 日区间仍能画出这条序列。
     await card.locator('[data-testid="session-equity-range-1d"]').click();
@@ -281,8 +282,12 @@ test.describe('US-38 交易详情', () => {
     expect(canvasBox).not.toBeNull();
     await page.mouse.move(canvasBox!.x + canvasBox!.width * 0.6, canvasBox!.y + canvasBox!.height * 0.5);
     await expect(card.locator('[data-testid="session-equity-hover"]')).toBeVisible();
-    await expect(card.locator('[data-testid="session-equity-hover"]')).toContainText(/\$/);
+    await expect(card.locator('[data-testid="session-equity-hover"]')).toContainText('USDT');
     await expect(card.locator('[data-testid="session-equity-hover"]')).toContainText(/%/);
+    const hover = card.getByTestId('session-equity-hover');
+    const box = await hover.locator('rect').boundingBox();
+    const value = await hover.getByTestId('session-equity-hover-value').boundingBox();
+    expect(value!.x + value!.width).toBeLessThanOrEqual(box!.x + box!.width - 4);
     await expect(card.locator('[data-testid="session-equity-hover-time"]')).toHaveText(/\d/);
     await expect(card.locator('[data-testid="session-equity-latest-pill"]')).toHaveCount(0);
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-hover.png') });

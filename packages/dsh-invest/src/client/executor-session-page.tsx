@@ -851,6 +851,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
     const executor = view.executors.find((entry) => entry.executorId === account.executorId);
     return {
       accountId: account.accountId,
+      currency: account.currency,
       label: executor === undefined ? account.label : executorLabel(translate, executor),
       ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),
       fees,

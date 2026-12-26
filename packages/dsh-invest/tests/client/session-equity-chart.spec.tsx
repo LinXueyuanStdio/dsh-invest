@@ -20,14 +20,15 @@ const SERIES = [point(0, 1000), point(25_000, 1010), point(50_000, 1020), point(
 describe('ExecutorSessionEquityChart', () => {
   test('draws the account value curve as SVG and keeps the account value and four facts', () => {
     const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
-    expect(view.text()).toContain('$1,010.00');
-    expect(view.text()).toContain('+$10.00');
+    expect(view.text()).not.toContain('$');
+    expect(view.text()).toContain('1,010.00');
+    expect(view.text()).toContain('+10.00');
     expect(view.text()).toContain('+1.00%');
     expect(view.text()).toContain('trading.session.equity.rangeStartLabel');
     expect(view.text()).toContain('trading.session.equity.cash');
     expect(view.text()).toContain('trading.session.equity.positions');
     expect(view.text()).toContain('trading.session.equity.rangeExtremes');
-    expect(view.text()).toContain('$1,010.00 / $1,000.00');
+    expect(view.text()).toContain('1,010.00 / 1,000.00');
     const svg = svgOf(view);
     expect(svg).not.toBeNull();
     expect(svg.tagName.toLowerCase()).toBe('svg');
@@ -38,8 +39,29 @@ describe('ExecutorSessionEquityChart', () => {
     view.unmount();
   });
 
+  test('shows the actual currency and waits for an account when balances cannot be added', () => {
+    const points = [point(1, 1000), point(2, 1010)];
+    const usdt = { accountId: 'a1', label: 'Perp', currency: 'USDT', initialCash: 900 };
+    const hkd = { accountId: 'a2', label: 'HK', currency: 'HKD', initialCash: 100 };
+    const view = mount(<ExecutorSessionEquityChart t={t} points={points} accounts={[usdt, hkd]} />);
+    expect(view.text()).toContain('trading.session.equity.selectAccount');
+    expect(view.text()).not.toContain('1,010.00');
+    expect(svgOf(view)).toBeNull();
+    expect(view.query('[data-testid="session-equity-guides"]')).toBeNull();
+    view.rerender(<ExecutorSessionEquityChart t={t} points={points} accounts={[usdt, hkd]} account="a2" />);
+    expect(view.query('[data-testid="session-equity-hero"]')?.textContent).toContain('1,010.00 HKD');
+    expect(view.text()).not.toContain('$');
+    expect(svgOf(view)).not.toBeNull();
+    view.rerender(<ExecutorSessionEquityChart t={t} points={points} accounts={[usdt, { ...hkd, currency: null }]} />);
+    expect(svgOf(view)).toBeNull();
+    view.rerender(<ExecutorSessionEquityChart t={t} points={points} accounts={[usdt, { ...hkd, currency: 'USDT' }]} />);
+    expect(view.query('[data-testid="session-equity-hero"]')?.textContent).toContain('1,010.00 USDT');
+    expect(view.text()).not.toContain('$');
+    view.unmount();
+  });
+
   test('uses a host Menu for the account filter and hides it with a single account', async () => {
-    const single = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} accounts={[{ accountId: 'a1', label: 'Binance' }]} />);
+    const single = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} accounts={[{ accountId: 'a1', currency: 'USDT', label: 'Binance' }]} />);
     expect(single.query('[data-testid="session-equity-account"]')).toBeNull();
     single.unmount();
 
@@ -48,7 +70,7 @@ describe('ExecutorSessionEquityChart', () => {
       <ExecutorSessionEquityChart
         t={t}
         points={[point(1, 1000), point(2, 1010)]}
-        accounts={[{ accountId: 'a1', label: 'Binance' }, { accountId: 'a2', label: 'OKX' }]}
+        accounts={[{ accountId: 'a1', currency: 'USDT', label: 'Binance' }, { accountId: 'a2', currency: 'USDT', label: 'OKX' }]}
         account="a1"
         onAccountChange={onAccountChange}
       />,
@@ -77,11 +99,11 @@ describe('ExecutorSessionEquityChart', () => {
     const now = Date.now();
     const points = [point(now - 3 * 86_400_000, 900), point(now - 2 * 86_400_000, 950), point(now - 3_600_000, 1000), point(now, 1010)];
     const view = mount(<ExecutorSessionEquityChart t={t} points={points} />);
-    expect(view.text()).toContain('$1,010.00 / $900.00');
+    expect(view.text()).toContain('1,010.00 / 900.00');
     const before = linePathOf(view);
     await flush(() => { (view.query('[data-testid="session-equity-range-1d"]') as HTMLButtonElement).click(); });
-    expect(view.text()).toContain('$1,010.00 / $1,000.00');
-    expect(view.text()).not.toContain('$1,010.00 / $900.00');
+    expect(view.text()).toContain('1,010.00 / 1,000.00');
+    expect(view.text()).not.toContain('1,010.00 / 900.00');
     expect(domainOf(view)).toEqual({ from: now - 3_600_000, to: now });
     expect(linePathOf(view)).not.toBe(before);
     view.unmount();
@@ -118,7 +140,7 @@ describe('ExecutorSessionEquityChart', () => {
     await flush(() => { canvas.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 300, clientY: 80 })); });
     const hover = view.query('[data-testid="session-equity-hover"]');
     expect(hover).not.toBeNull();
-    expect(hover?.textContent).toContain('$1,010.00');
+    expect(hover?.textContent).toContain('1,010.00');
     expect(hover?.textContent).toContain('+1.00%');
     expect(view.query('[data-testid="session-equity-hover-time"]')?.textContent).not.toBe('');
     expect(view.query('[data-testid="session-equity-latest-pill"]')).toBeNull();
@@ -145,7 +167,7 @@ describe('ExecutorSessionEquityChart', () => {
     expect(percents).not.toBeNull();
     expect(percents?.textContent).toContain('%');
     expect(percents?.textContent).toContain('0.00%');
-    expect(view.query('[data-testid="session-equity-latest-pill"]')?.textContent).toContain('$1,010.00');
+    expect(view.query('[data-testid="session-equity-latest-pill"]')?.textContent).toContain('1,010.00');
     expect(view.queryAll('[data-testid="session-equity-value-axis"] text').length).toBeGreaterThanOrEqual(2);
     expect(view.queryAll('[data-testid="session-equity-value-axis"] text').length).toBeLessThanOrEqual(5);
 
@@ -259,7 +281,7 @@ describe('ExecutorSessionEquityChart', () => {
       <ExecutorSessionEquityChart
         t={t}
         points={[point(1, 1000), point(2, 1010)]}
-        accounts={[{ accountId: 'a1', label: 'Paper', initialCash: 1000, fees: 2 }]}
+        accounts={[{ accountId: 'a1', currency: 'USDT', label: 'Paper', initialCash: 1000, fees: 2 }]}
       />,
     );
     const guides = view.queryAll('[data-testid="session-equity-guide"]');
@@ -267,15 +289,15 @@ describe('ExecutorSessionEquityChart', () => {
     expect(guides.every((guide) => guide.tagName.toLowerCase() === 'line')).toBe(true);
     expect(guides.map((guide) => Number(guide.getAttribute('data-price')))).toEqual([1000, 1002]);
     expect(Number(guides[1]!.getAttribute('y1'))).toBeLessThan(Number(guides[0]!.getAttribute('y1')));
-    expect(view.text()).toContain('trading.session.equity.startingLine:$1,000.00');
-    expect(view.text()).toContain('trading.session.equity.breakEven:$1,002.00');
+    expect(view.text()).toContain('trading.session.equity.startingLine:1,000.00');
+    expect(view.text()).toContain('trading.session.equity.breakEven:1,002.00');
     expect(view.text()).toContain('trading.session.equity.startingLineLabel');
 
     view.rerender(
       <ExecutorSessionEquityChart
         t={t}
         points={[point(1, 1000), point(2, 1010)]}
-        accounts={[{ accountId: 'a1', label: 'Paper', initialCash: 1000, fees: 5 }]}
+        accounts={[{ accountId: 'a1', currency: 'USDT', label: 'Paper', initialCash: 1000, fees: 5 }]}
       />,
     );
     expect(view.queryAll('[data-testid="session-equity-guide"]').map((guide) => Number(guide.getAttribute('data-price')))).toEqual([1000, 1005]);

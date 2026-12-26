@@ -765,6 +765,7 @@ export const DICT_EN = {
   'trading.session.live': 'LIVE',
   'trading.session.filesEmpty': 'This executor session directory is empty.',
   'trading.session.filesUnavailable': 'This Host does not list executor session files yet.',
+  'trading.session.equity.selectAccount': 'Currencies differ or are unknown. Select one account to view its equity curve.',
   'trading.session.equity.allAccounts': 'All accounts',
   'trading.session.equity.title': 'Account value',
   'trading.session.equity.loading': 'Reading account value…',

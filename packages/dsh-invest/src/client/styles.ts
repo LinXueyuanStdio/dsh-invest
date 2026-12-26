@@ -7152,6 +7152,12 @@ const CSS = `
   line-height: 1.1;
 }
 
+.dsh-invest-session-equity-latest small {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 13px;
+  letter-spacing: normal;
+}
+
 .dsh-invest-session-equity-delta {
   display: inline-flex;
   align-items: baseline;
@@ -7272,6 +7278,7 @@ const CSS = `
 
 .dsh-invest-session-equity-hover-value {
   fill: #fff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;

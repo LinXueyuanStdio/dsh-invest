@@ -1299,6 +1299,7 @@ export const DICT_ZH = {
   'trading.session.live': 'LIVE',
   'trading.session.filesEmpty': '这个执行会话目录还是空的。',
   'trading.session.filesUnavailable': '当前 Host 还不提供执行会话文件列表。',
+  'trading.session.equity.selectAccount': '账户币种不同或未知，请选择单个账户查看权益曲线。',
   'trading.session.equity.allAccounts': '全部账户',
   'trading.session.equity.title': '账户市值',
   'trading.session.equity.loading': '正在读取账户市值…',

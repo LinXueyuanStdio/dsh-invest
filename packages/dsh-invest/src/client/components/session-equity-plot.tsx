@@ -15,7 +15,7 @@ import {
   type EquityGuide,
   type EquityTimeDomain,
 } from '../chart/equity-chart.ts';
-import { formatMoney, formatPct, type PnlTone } from '../trading-format.ts';
+import { formatPct, type PnlTone } from '../trading-format.ts';
 
 /** 绘图区的上下留白；左右刻度叠在绘图区里，跟现有 hover 图一致。 */
 const TOP = 10;
@@ -34,6 +34,8 @@ export interface SessionEquityPlotProps {
   readonly width: number;
   readonly height: number;
   readonly locale: 'zh' | 'en';
+  readonly currency: string;
+  readonly formatAmount: (value: number) => string;
   /** 当前悬停点在 `points` 里的下标。 */
   readonly hoverIndex?: number;
   /** 无障碍名称。 */
@@ -83,7 +85,7 @@ function hoverTimeText(at: number, span: number, locale: 'zh' | 'en'): string {
  * @returns SVG 节点。
  */
 export function SessionEquityPlot(props: SessionEquityPlotProps): ReactElement {
-  const { points, domain, guides, width, height, locale, hoverIndex, label, percentBase, tone } = props;
+  const { points, domain, guides, width, height, locale, currency, formatAmount, hoverIndex, label, percentBase, tone } = props;
   const rawId = useId();
   const id = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
   const gradientId = `dsh-invest-session-equity-area-${id}`;
@@ -172,8 +174,8 @@ export function SessionEquityPlot(props: SessionEquityPlotProps): ReactElement {
   const lastPoint = inDomain[inDomain.length - 1];
   const lastX = lastPoint === undefined ? undefined : xOf(lastPoint.at);
   const lastY = lastPoint === undefined ? undefined : yOf(lastPoint.equity);
-  const currentText = lastPoint === undefined ? '' : formatMoney(lastPoint.equity);
-  const leftLabelWidth = Math.max(0, ...tickValues.map((value) => labelWidth(formatMoney(value))));
+  const currentText = lastPoint === undefined ? '' : formatAmount(lastPoint.equity);
+  const leftLabelWidth = Math.max(0, ...tickValues.map((value) => labelWidth(formatAmount(value))));
   const currentWidth = pillWidth(currentText);
   const currentX = clamp(leftLabelWidth + 12, AXIS_INSET, Math.max(AXIS_INSET, width - currentWidth - AXIS_INSET));
   const currentPillY = lastY === undefined ? undefined : clamp(lastY - PILL_HEIGHT / 2, TOP, plotBottom - PILL_HEIGHT);
@@ -186,10 +188,11 @@ export function SessionEquityPlot(props: SessionEquityPlotProps): ReactElement {
   const hoverY = hoverAllowed ? yOf(hovered.equity) : 0;
   const hoveredReturn = hoverAllowed ? formatPercent(hovered.equity) : undefined;
   const hoverLine = hoverAllowed
-    ? `${formatMoney(hovered.equity)}${hoveredReturn === undefined ? '' : `  ${hoveredReturn}`}`
+    ? `${formatAmount(hovered.equity)}${currency ? ' ' + currency : ''}${hoveredReturn === undefined ? '' : `  ${hoveredReturn}`}`
     : '';
   const hoverTime = hoverAllowed ? hoverTimeText(hovered.at, span, locale) : '';
-  const hoverWidth = Math.max(44, Math.max(labelWidth(hoverTime), labelWidth(hoverLine)) + 12);
+  // 10px 等宽金额行包含币种和回报率，左右各留 8px。
+  const hoverWidth = Math.ceil(Math.max(44, Math.max(labelWidth(hoverTime), hoverLine.length * 6.25) + 16));
   const hoverXOut = hoverX + 10 + hoverWidth > width - AXIS_INSET ? hoverX - 10 - hoverWidth : hoverX + 10;
   const hoverBoxX = clamp(hoverXOut, AXIS_INSET, Math.max(AXIS_INSET, width - hoverWidth - AXIS_INSET));
   const hoverBoxY = clamp(hoverY - HOVER_HEIGHT / 2, TOP, Math.max(TOP, plotBottom - HOVER_HEIGHT));
@@ -292,7 +295,7 @@ export function SessionEquityPlot(props: SessionEquityPlotProps): ReactElement {
             y={yOf(value) + 3}
             textAnchor="start"
           >
-            {formatMoney(value)}
+            {formatAmount(value)}
           </text>
         ))}
       </g>
