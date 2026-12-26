@@ -33,10 +33,10 @@ describe('yahooManifests', () => {
   const INDEX = 7;
   const WORLD_INDEX = 8;
 
-  it('九个 venue 的 id 与顺序', () => {
+  it('十个 venue 的 id 与顺序', () => {
     expect(manifests.map((one) => one.id)).toEqual([
       'yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.jp', 'yahoo.kr', 'yahoo.tw', 'yahoo.in',
-      'yahoo.index', 'yahoo.index.world',
+      'yahoo.index', 'yahoo.index.world', 'yahoo.eu',
     ]);
   });
 
@@ -84,11 +84,11 @@ describe('yahooManifests', () => {
     expect(page.bars).toHaveLength(2);
   });
 
-  it('七个股票市场的展示名能区分市场', () => {
+  it('股票市场的展示名能区分市场', () => {
     expect(yahooManifests().map((one) => one.display.zh))
       .toEqual([
         'Yahoo 美股', 'Yahoo 港股', 'Yahoo A 股', 'Yahoo 日股',
-        'Yahoo 韩股', 'Yahoo 台股', 'Yahoo 印度股', 'Yahoo 美股指数', 'Yahoo 全球指数',
+        'Yahoo 韩股', 'Yahoo 台股', 'Yahoo 印度股', 'Yahoo 美股指数', 'Yahoo 全球指数', 'Yahoo 欧元区股票',
       ]);
   });
 

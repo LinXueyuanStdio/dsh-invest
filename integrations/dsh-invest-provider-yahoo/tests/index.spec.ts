@@ -23,7 +23,7 @@ describe('插件入口', () => {
     apply(ctx as never);
     expect(effects).toBe(1);
     expect(batches).toHaveLength(1);
-    expect(batches[0]!.map((one) => one.plugin)).toEqual(Array.from({ length: 9 }, () => name));
+    expect(batches[0]!.map((one) => one.plugin)).toEqual(Array.from({ length: 10 }, () => name));
     expect(inject).toEqual(['invest']);
   });
 });

@@ -36,7 +36,7 @@ export const SOURCE_DESCRIPTION = {
 /** venue id。 */
 export const VENUE_IDS = [
   'yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.jp', 'yahoo.kr', 'yahoo.tw', 'yahoo.in',
-  'yahoo.index', 'yahoo.index.world',
+  'yahoo.index', 'yahoo.index.world', 'yahoo.eu',
 ] as const;
 
 /** 一个股票市场。 */

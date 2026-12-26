@@ -1,6 +1,6 @@
 # dsh-invest-provider-yahoo
 
-Yahoo Finance 的分钟与日线 K 线，免 Key；另带一份静态全量目录供选择器搜索。
+Yahoo Finance 的分钟与日线 K 线，免 Key；另带一份静态目录供选择器搜索。
 
 | venue | 市场 | 标的写法 | 时钟 |
 |---|---|---|---|
@@ -11,6 +11,7 @@ Yahoo Finance 的分钟与日线 K 线，免 Key；另带一份静态全量目�
 | `yahoo.kr` | 韩股 | `005930.KS` / `005930.KQ` | Asia/Seoul |
 | `yahoo.tw` | 台股 | `2330.TW` / `6488.TWO` | Asia/Taipei |
 | `yahoo.in` | 印度股 | `INFY.IN` / `INFY.NS` / `500325.BO` | Asia/Kolkata |
+| `yahoo.eu` | 欧元区代表股 | `ASML.AS` / `IFX.DE` / `SU.PA` | Europe/Paris |
 | `yahoo.index` | 美股指数 | `^GSPC` / `^DJI` / `^IXIC` | America/New_York |
 | `yahoo.index.world` | 全球指数 | `N225.JP` / `HSI.HK` / `FTSE.UK` / `GDAXI.DE` / `FCHI.FR` | 后缀分派（JP / HK / UK / DE / FR / US） |
 
@@ -22,8 +23,7 @@ Yahoo Finance 的分钟与日线 K 线，免 Key；另带一份静态全量目�
 ## 目录
 
 上游没有可用的目录端点，选择器里的候选来自写死的名单：美股/港股/A 股来自
-`src/host/seed.generated.ts`（7061 / 2824 / 5224 行），日股/韩股/台股/印度股各先给
-5 只蓝筹；美股指数与全球指数也各有一份静态种子（`^GSPC`；`N225.JP` / `HSI.HK` 等）。
+`src/host/seed.generated.ts`（7061 / 2824 / 5224 行），日股、韩股、台股、印度和欧元区提供代表股目录。美股指数与全球指数也各有一份静态种子（`^GSPC`；`N225.JP` / `HSI.HK` 等）。
 目录只影响
 「能搜到哪些标的」，不影响行情：手写 `VENUE:TICKER` 仍可访问名单之外的标的。名单
 更新时重新生成该文件。
@@ -31,11 +31,15 @@ Yahoo Finance 的分钟与日线 K 线，免 Key；另带一份静态全量目�
 全球指数 ticker 必须带地区后缀，后缀同时决定交易时段；Yahoo 符号里的 `^` 由本包
 补上（`HSCEI.HK` 映射到 Yahoo 的 `^HSCE`）。
 
+## 全球股票批量报价
+
+`yahoo:global-quotes` 接收逗号分隔的 Yahoo 代码 `symbols`（去重后最多 80 个），串行分批读取 Spark 快照和近一个月日线。每行有原币种、交易所当地时间和涨跌幅；盘中当天最后一个日线点可能未收盘。上游缺行会列入 `unavailable`。部分批次失败仍保留成功的标的，限流时停止后续读取。由宿主缓存 60 秒。
+
 ## 限制
 
-- **非官方接口**：`query1.finance.yahoo.com/v8/finance/chart` 没有公开文档与 SLA，按 IP 限流；使用运行时默认的客户端标识，遇到 HTTP 429 会返回限流错误。使用前请自行确认其条款。
+- **非官方接口**：`query1.finance.yahoo.com/v8/finance/chart` 和 `/v7/finance/spark` 没有公开文档与 SLA，按 IP 限流。遇到 HTTP 429 会返回限流错误。使用前请自行确认其条款。
 - **保留期**：`1m` 约 7 天，`5m–1h` 约 60 天，日线不限。超出保留期的窗口返回空页，不会报错。
-- **没有详情/盘口**：只有 K 线切面，没有详情页数据与盘口。
+- **没有详情/盘口**：没有详情页数据与盘口。
 - **不支持北交所**（`920xxx` 会得到 `not-covered`）。
-- **港股/日股/韩股/台股/印度股没有本地假期表**：只按周末休市，假期当天时钟仍显示开市。
+- **港股/日股/韩股/台股/印度股/欧元区没有本地假期表**：只按周末休市，假期当天时钟仍显示开市。
 - 数据可能有延迟，不适合高频决策。

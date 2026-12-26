@@ -1,3 +1,4 @@
+import { globalQuotes } from './host/quotes.ts';
 import type { InvestHostCtx } from 'dsh-invest';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
 import { yahooManifests } from './shared/manifest.ts';
@@ -8,10 +9,12 @@ export const name = PLUGIN_NAME;
 export const inject = ['invest'];
 
 /**
- * 注册三个 venue。
+ * 注册行情与目录。
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
+  if (typeof ctx.invest.provideDatasets === 'function')
+    ctx.effect(() => ctx.invest.provideDatasets!([globalQuotes]), 'yahoo:datasets');
   ctx.effect(
     () => ctx.invest.provideVenues(yahooManifests().map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME }))),
     'yahoo:venues',

@@ -16,6 +16,7 @@ import {
   type YahooMarket,
 } from './descriptor.ts';
 import {
+  euroCatalogFacet,
   yahooCatalogFacet,
   yahooIndexCatalogFacet,
   yahooWorldIndexCatalogFacet,
@@ -212,5 +213,24 @@ export function yahooManifests(): VenueManifest[] {
       }),
     },
   };
-  return [...stocks, index, indexWorld];
+  const europeanSymbol = (raw: string) => /^[A-Z0-9-]{1,12}\.(AS|DE|PA|MI|MC|BR)$/u.test(raw) ? raw : undefined;
+  const europe: VenueManifest = {
+    id: 'yahoo.eu',
+    display: { zh: 'Yahoo 欧元区股票', en: 'Yahoo euro area equities' },
+    description: { zh: '欧元区代表股目录及分钟与日线', en: 'Selected euro area stocks, intraday and daily candles' },
+    assetClass: 'equity',
+    marketType: 'stock',
+    defaultInstrument: { ticker: 'ASML.AS', market: 'stock', region: 'eu' },
+    markets: [{
+      family: 'stock',
+      display: { zh: '欧元区股票', en: 'Euro area equities' },
+      symbols: { matches: (raw: string) => europeanSymbol(raw) !== undefined },
+      clock: { timezone: 'Europe/Paris', sessions: [{ open: '09:00', close: '17:30' }] },
+    }],
+    facets: {
+      catalog: euroCatalogFacet(),
+      history: yahooHistoryFacet('us', { symbolOf: europeanSymbol, planes: { stock: 'stock:eu' } }),
+    },
+  };
+  return [...stocks, index, indexWorld, europe];
 }
