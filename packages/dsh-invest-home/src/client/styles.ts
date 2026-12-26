@@ -14,7 +14,10 @@
  * @module dsh-invest-home/client/styles
  */
 
+import { STORY_CSS } from './news/story-styles.ts';
+
 export const HOME_CSS = `
+${STORY_CSS}
 /*
  * 令牌在页面根与**账号弹窗**上都定义:弹窗 portal 到 body,不在页面根的子树里,
  * 否则里面所有 var(--home-*) 都会因为读不到值而整条失效。
