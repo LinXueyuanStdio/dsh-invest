@@ -50,7 +50,8 @@ import { domIdOf } from '../../shared/chart-contributions/ids.ts';
 import { rememberSurfaceApi, surfaceApiOf } from '../chart/surface-api.ts';
 import type { ChartApi } from '../../shared/chart-contributions/types.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
-import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
+import { timeframeOfVela, velaTimeframeMs } from '../../shared/invest/timeframe.ts';
+import { createPredictionVisuals } from '../chart/prediction-visuals.ts';
 import { DETAIL_BARS, loadDetailBars } from '../detail-bars.ts';
 import { preloadDepthFor, visibleBarsBetween } from '../detail-preload.ts';
 import { createDetailChartStateApi, type DetailChartStateApi } from '../detail-chart-state.ts';
@@ -107,6 +108,7 @@ export interface DetailChartOptions {
   readonly venue?: string;
   readonly ticker?: string;
   readonly type?: string;
+  readonly predictionRows?: InstrumentDetailTarget['predictionRows'];
   readonly market?: string;
   readonly timeframe: string;
   readonly theme: VelaThemeName;
@@ -173,6 +175,8 @@ const PERIODS = [
 ] as const;
 
 const DEFAULT_PERIOD = 'D';
+// 事件日线等长周期按时间限制首屏，避免恢复旧日线时一次取数跨过太多限速窗口。
+const PREDICTION_WINDOW_MS = 60 * 86_400_000;
 
 function copy(locale: 'zh' | 'en', zh: string, en: string): string {
   return locale === 'en' ? en : zh;
@@ -190,6 +194,7 @@ function copy(locale: 'zh' | 'en', zh: string, en: string): string {
  */
 interface PausableDetailProvider {
   readonly provider: DataProvider;
+  barsFor(timeframe: string): readonly OHLCV[] | undefined;
   setPaused(paused: boolean): void;
 }
 
@@ -198,6 +203,7 @@ function chartProviderOf(
   market: string | undefined,
   onResult: (ticker: string, timeframe: string, error?: string) => void,
 ): PausableDetailProvider {
+  const initialBars = new Map<string, readonly OHLCV[]>();
   let paused = false;
   let live: (() => void) | undefined;
   let liveQuery: { ticker: string; timeframe: string; onBar: (bar: OHLCV) => void } | undefined;
@@ -233,8 +239,18 @@ function chartProviderOf(
       // 向左拖动补历史是后台请求:不能把整张图切回 loading/empty,也不能弹错误。
       const historyRequest = range.from !== undefined || range.to !== undefined;
       try {
-        const bars = await loadDetailBars({ venue, ticker, ...(market === undefined ? {} : { market }) }, timeframe, range);
-        if (!historyRequest) onResult(ticker, timeframe);
+        const interval = !historyRequest && market === 'prediction' ? velaTimeframeMs(timeframe) : undefined;
+        const limit = range.limit ?? DETAIL_BARS;
+        const windowLimit = interval ? Math.max(1, Math.floor(PREDICTION_WINDOW_MS / interval)) : limit;
+        const bars = await loadDetailBars(
+          { venue, ticker, ...(market === undefined ? {} : { market }) },
+          timeframe,
+          windowLimit < limit ? { ...range, limit: windowLimit } : range,
+        );
+        if (!historyRequest) {
+          if (market === 'prediction') initialBars.set(timeframe, bars);
+          onResult(ticker, timeframe);
+        }
         return [...bars];
       } catch (error) {
         if (!historyRequest) onResult(ticker, timeframe, describeError(error));
@@ -253,6 +269,7 @@ function chartProviderOf(
 
   return {
     provider,
+    barsFor: (timeframe) => initialBars.get(timeframe),
     setPaused(next) {
       if (next === paused) return;
       paused = next;
@@ -273,7 +290,7 @@ function chartProviderOf(
  */
 async function createVelaChart(container: HTMLElement, options: DetailChartOptions): Promise<DetailChartHandle> {
   ensureVelaLocales();
-  const [{ bindIntradayWorkspace }, { VelaWorkspace }, { resolveTheme, timeframeToMs }, { installVelaDrawToolsAction, installVelaSettingsAction, installVelaIntradayAction }] = await Promise.all([
+  const [{ bindIntradayWorkspace }, { VelaWorkspace }, { resolveTheme, timeframeToMs }, { installVelaDrawToolsAction, installVelaSettingsAction, installVelaIntradayAction, installPredictionOverlay }] = await Promise.all([
     import('../chart/intraday-mode.ts'),
     import('@luxalgo/vela/workspace'),
     import('@luxalgo/vela'),
@@ -357,6 +374,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
    * 撤销/重做、警报、截图都在它这一侧。详情页只取**单 cell** 内核,把顶部
    * symbol/layout 藏掉,换成自己的 header + Vela 的周期条。
    */
+  const prediction = options.market === 'prediction';
+  if (prediction) installPredictionOverlay();
   const workspace = new VelaWorkspace(container, {
     layout: false,
     drawingToolbar: false,
@@ -383,8 +402,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     locale: velaLocaleOf(options.locale ?? 'en'),
     live: true,
     bars: DETAIL_BARS,
-    priceStyle: 'candles',
-    volume: true,
+    priceStyle: prediction ? 'line' : 'candles',
+    volume: !prediction,
     providers: {
       [venue]: () => pausable.provider,
     },
@@ -392,6 +411,15 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     ...(currentDown === undefined ? {} : { downColor: currentDown }),
   });
   const chart = workspace.chart;
+  let locale = options.locale ?? 'en';
+  const visuals = prediction ? createPredictionVisuals({
+    element: container,
+    locale: () => locale,
+    ...(options.predictionRows === undefined ? {} : { rows: options.predictionRows }),
+    cachedBarsOf: (active) => pausable.barsFor(active.timeframe),
+    readBars: (source, ticker, timeframe, limit) =>
+      loadDetailBars({ venue: source, ticker, market: 'prediction' }, timeframe, { limit }),
+  }) : undefined;
   // 窄栏顶栏会换行，首屏慢请求或空结果时也要留出实际高度，允许立即改周期和画法。
   const stage = container.parentElement;
   const topbar = container.querySelector<HTMLElement>('.vela-widget-topbar');
@@ -412,6 +440,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     if (bars > 0) options.onStatus?.('ready');
     else if (error !== undefined) options.onStatus?.('error', error);
     else options.onStatus?.('empty');
+    visuals?.sync(workspace.active, true);
   });
   /*
    * 详情图只接一个指标选择器：动作 id 与图表页相同，topbar 组合显式列出这个 id。
@@ -623,7 +652,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     chart.renderer.set('gridlines', true);
   } catch { /* 旧渲染器没有富配置 */ }
   // 新图默认「MA20 + 布林带 + RSI」;用户已经加/删过指标(保存清单不是旧默认)就不再补。
-  for (const type of defaultIndicatorsFor(options.initialState)) {
+  for (const type of prediction ? [] : defaultIndicatorsFor(options.initialState)) {
     try { chart.addNativeIndicator(type); } catch { /* 指标不可用时只画 K 线 */ }
   }
   const offState = workspace.on('state:changed', () => {
@@ -658,6 +687,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     },
     destroy() {
       clearTimeout(preloadTimer);
+      visuals?.dispose();
       offIntraday();
       observer?.disconnect();
       stage?.style.removeProperty('--dsh-detail-topbar-height');
@@ -693,8 +723,9 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       applyThemeBackground(next);
       syncDialogTokens();
     },
-    setLocale(locale) {
-      workspace.setLocale(velaLocaleOf(locale));
+    setLocale(next) {
+      locale = next;
+      workspace.setLocale(velaLocaleOf(next));
     },
     resize() { workspace.resize(); },
     async retry() {
@@ -860,9 +891,9 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     if (list !== undefined && list.length > 0) return [...list];
     return PERIODS.map((one) => one.id);
   })();
-  const initialTimeframe = availableTimeframes.includes(DEFAULT_PERIOD)
-    ? DEFAULT_PERIOD
-    : availableTimeframes[0]!;
+  // 事件合约的存续期可能只有几小时，优先用源支持的小时档。已保存的周期仍优先。
+  const preferred = target.market === 'prediction' ? ['60', '120', DEFAULT_PERIOD] : [DEFAULT_PERIOD];
+  const initialTimeframe = preferred.find((period) => availableTimeframes.includes(period)) ?? availableTimeframes[0]!;
   const timeframesKey = availableTimeframes.join(',');
 
   // 卸载/换标的/换支持列表都重建:VelaWorkspace 的 topbar 周期预设是构造期选项。
@@ -916,8 +947,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     setSwitching(false);
     setMessage(undefined);
     setSwitchError(undefined);
-    const timeframe = savedTimeframeOf(savedState, availableTimeframes)
-      ?? (availableTimeframes.includes(DEFAULT_PERIOD) ? DEFAULT_PERIOD : initialTimeframe);
+    const timeframe = savedTimeframeOf(savedState, availableTimeframes) ?? initialTimeframe;
     const create = props.createChart ?? createVelaChart;
     void (async () => {
       try {
@@ -925,6 +955,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           symbol,
           venue,
           ticker,
+          ...(target.predictionRows === undefined ? {} : { predictionRows: target.predictionRows }),
           ...(target.assetClass === undefined ? {} : { type: target.assetClass }),
           ...(target.market === undefined ? {} : { market: target.market }),
           timeframe,
@@ -970,7 +1001,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     };
     // currentTimeframe 只作为初始周期读一次;顶栏之后自己换周期,不触发重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, target.market, target.assetClass, stateApi]);
+  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, target.market, target.assetClass, target.predictionRows, stateApi]);
 
   /*
    * 实例的 chart port：挂载时交给 controller，卸载时收回。port 的每个方法都读

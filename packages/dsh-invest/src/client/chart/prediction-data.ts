@@ -8,7 +8,7 @@
  */
 
 import { withSessionHeader } from '../session.ts';
-import type { PredictionSymbolRow } from './prediction-view.ts';
+import { predictionGroupOf, type PredictionSymbolRow } from './prediction-view.ts';
 
 /**
  * 读一个标的同事件（或同 question）的目录行。
@@ -18,6 +18,30 @@ import type { PredictionSymbolRow } from './prediction-view.ts';
  * @returns 目录行；宿主不认识这个标的时为空数组。
  */
 export async function loadPredictionRows(
+  venue: string,
+  ticker: string,
+  market?: string,
+  fallback?: readonly PredictionSymbolRow[],
+): Promise<readonly PredictionSymbolRow[]> {
+  const known = fallback?.some(row => row.ticker === ticker) ? fallback : undefined;
+  try {
+    const rows = await catalogRows(venue, ticker, market);
+    if (!known) return rows;
+    // 目录可提供整场事件，卡片价格更及时。目录缺行或尚未能分组时保留卡片。
+    const group = predictionGroupOf(ticker, rows);
+    if (!group || group.outcomes.length < known.length) return known;
+    const prices = new Map(known.map(row => [row.ticker, row.price]));
+    return rows.map(row => {
+      const price = prices.get(row.ticker);
+      return price === undefined ? row : { ...row, price };
+    });
+  } catch (error) {
+    if (known) return known;
+    throw error;
+  }
+}
+
+async function catalogRows(
   venue: string,
   ticker: string,
   market?: string,

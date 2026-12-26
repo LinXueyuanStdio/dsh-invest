@@ -13,7 +13,7 @@ import type { ChartInstrument } from '../../shared/document.ts';
 import type { AssetClass } from '../../shared/market/ids.ts';
 import type { MarketFamily, MarketIdentity } from '../../shared/invest/identity.ts';
 import type { DetailSection } from '../../shared/detail.ts';
-import type { MarketApi } from '../../shared/chart-contributions/types.ts';
+import type { ContributionSymbol, MarketApi } from '../../shared/chart-contributions/types.ts';
 import type { DetailSectionState } from '../detail-model.ts';
 import type { Translate } from '../i18n.ts';
 import type { DetailApi } from '../detail-api.ts';
@@ -21,6 +21,8 @@ import type { DetailStream } from '../detail-stream.ts';
 
 /** 一个标的的身份；venue/ticker/market 就是全部字段。 */
 export interface InstrumentDetailTarget {
+  /** 事件卡已知的结果。目录还没收录这张卡时供预测面板和图例使用。 */
+  readonly predictionRows?: readonly ContributionSymbol[];
   /** 行情 venue；已知就填。 */
   readonly venue?: string;
   /** 源侧 ticker（不含 venue / 市场段）；必填。 */

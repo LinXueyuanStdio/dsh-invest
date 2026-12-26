@@ -124,6 +124,25 @@ describe('InstrumentDetailChart', () => {
     view.unmount();
   });
 
+  test.each([
+    { periods: ['60', 'D'], saved: undefined, expected: '60' },
+    { periods: ['1s', '120', 'D'], saved: undefined, expected: '120' },
+    { periods: ['60', 'D'], saved: 'D', expected: 'D' },
+    { periods: ['D', 'W'], saved: '60', expected: 'D' },
+  ])('预测市场按可用周期和已保存选择建图 $periods / $saved', async ({ periods, saved, expected }) => {
+    const createChart = readyCreate(fakeChart(expected).handle);
+    const view = mount(
+      <InstrumentDetailChart
+        symbol="events:123" target={{ venue: 'events', ticker: '123', market: 'prediction' }}
+        locale="zh" supportedTimeframes={periods} createChart={createChart}
+        stateApi={stateApi(saved && { charts: [{ timeframe: saved }] })}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    expect(createChart.mock.calls[0]?.[1].timeframe).toBe(expected);
+    view.unmount();
+  });
+
   test('数据库有状态时恢复它的周期,并把它作为 initialState 交给建图', async () => {
     const made = fakeChart('60');
     const createChart = readyCreate(made.handle);

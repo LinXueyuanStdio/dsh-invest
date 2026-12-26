@@ -106,7 +106,7 @@ export function predictionGroupOf(
     if (eventId !== undefined) {
       if (row.eventId !== eventId) continue;
       // 事件里每个 market 仍带 Yes/No；只取 Yes，当前选中的 No 额外保留。
-      if (row.outcomeIndex !== undefined && row.outcomeIndex !== 0 && row.ticker !== selectedTicker) continue;
+      if (multiMarket && row.outcomeIndex !== undefined && row.outcomeIndex !== 0 && row.ticker !== selectedTicker) continue;
     } else if (parsed.question !== head.question) {
       continue;
     }

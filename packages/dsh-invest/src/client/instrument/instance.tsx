@@ -28,6 +28,7 @@ import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import { observePanelVisibility } from '../panel-visibility.ts';
 import { copy, detailIdentityOf } from '../detail-model.ts';
+import { priceText } from '../chart/prediction-view.ts';
 import { formatPercent, formatPrice } from '../detail-format.ts';
 import { DockLayout } from './builtin/dock.tsx';
 import { DetailSplitter } from './builtin/splitter.tsx';
@@ -80,7 +81,7 @@ function HeaderQuote({ ctx }: { readonly ctx: DetailContext }): ReactNode {
     className: `dsh-invest-instrument-header-quote ${changePct === undefined ? '' : changePct >= 0 ? 'is-up' : 'is-down'}`,
     'data-testid': 'instrument-detail-header-quote',
   },
-  createElement('strong', null, price === undefined ? '—' : formatPrice(price)),
+  createElement('strong', null, ctx.target.market === 'prediction' ? priceText(price) : formatPrice(price)),
   createElement('span', null, formatPercent(changePct)));
 }
 

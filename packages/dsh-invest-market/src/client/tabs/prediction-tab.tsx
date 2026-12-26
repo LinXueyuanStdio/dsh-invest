@@ -45,6 +45,13 @@ function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & {
   const tokens = venue === 'fortytwo';
   const { question, outcomes, endsAt, volume } = market;
   const topic = topicOf(market);
+  const openOutcome = (ticker: string, label: string, price: number) => onOpen?.({
+    venue, ticker, market: 'prediction', assetClass: 'prediction', price, name: `${question} · ${label}`,
+    // 活跃榜和本地目录异步更新，新事件也要能立即切换同一张卡的其它结果。
+    predictionRows: outcomes.map((item) => ({
+      ticker: item.ticker, description: `${question} · ${item.label}`, price: item.price,
+    })),
+  });
   const peak = tokens ? Math.max(...outcomes.map(o => o.price)) : 0;
   const reveal = needle && outcomes.slice(3).some(outcome => outcome.label.toLowerCase().includes(needle));
   const language = locale.startsWith('zh') ? 'zh-CN' : 'en-US';
@@ -67,7 +74,7 @@ function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & {
             const text = label + ' · ' + prices.format(price) + ' USDT';
             const height = 42 * price / peak;
             return <button type="button" key={ticker} disabled={!onOpen} title={text} aria-label={text}
-              onClick={() => onOpen?.({ venue, ticker, market: 'prediction', assetClass: 'prediction', price, name: question + ' · ' + label })}>
+              onClick={() => openOutcome(ticker, label, price)}>
               <svg aria-hidden="true">
                 <rect x="12%" width="76%" y={44 - height} height={height} rx="2" fill="currentColor" opacity={price === peak ? 1 : .48} />
               </svg>
@@ -80,9 +87,7 @@ function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & {
           <button
             type="button" key={ticker} disabled={!onOpen}
             className="dsh-invest-market-outcome"
-            onClick={() => onOpen?.({
-              venue, ticker, market: 'prediction', assetClass: 'prediction', price, name: `${question} · ${label}`,
-            })}
+            onClick={() => openOutcome(ticker, label, price)}
           >
             {!tokens && <span aria-hidden="true" className="dsh-invest-market-probability" style={{ transform: `scaleX(${price})` }} />}
             <span>{label}</span>

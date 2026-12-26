@@ -58,7 +58,7 @@ import { chartContributionRegistry } from './contributions/registry.ts';
 import { exitIntraday, hostSupportsIntraday } from './intraday-entry.ts';
 import { INTRADAY_5D_PRICE_STYLE, INTRADAY_PRICE_STYLE, isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { predictionPanelContribution } from './prediction-panel.ts';
-import { predictionOverlayContribution } from './prediction-overlay.ts';
+import { predictionOverlayDescriptor } from './prediction-overlay.ts';
 import { venueOfChartSymbol } from './prediction.ts';
 import { hostVenueIsPrediction } from './host-provider.ts';
 import { withSessionHeader } from '../session.ts';
@@ -960,6 +960,14 @@ function runReplayAction(ctx: WidgetContext): void {
   ctx.toast(copy('选择回放开始:点击图表或输入日期。', 'Pick a replay start: click the chart or enter a date.'));
 }
 
+// 详情图也能独立启动，不能依赖图表页的贡献注册与活动 cell。
+let predictionOverlayInstalled = false;
+export function installPredictionOverlay(): void {
+  if (predictionOverlayInstalled) return;
+  registerNativeIndicator({ ...predictionOverlayDescriptor, title: copy('结果叠加', 'Outcome overlay') });
+  predictionOverlayInstalled = true;
+}
+
 export function installVelaExtensions(options: { readonly scripts?: boolean } = {}): void {
   if (installed) return;
   installed = true;
@@ -988,7 +996,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     // 只有预测市场的标的才有 outcome 可看；股票/外汇图上这个按钮点开只会说「不是预测市场」。
     when: (api) => isPredictionChart(api),
   });
-  chartContributionRegistry.nativeIndicator({ ...predictionOverlayContribution, title: copy('结果叠加', 'Outcome overlay') });
+  installPredictionOverlay();
   /*
    * 叠加 K 线的原生指标由核心直接注册：它要的是 Vela 的 `fetchSeries` /
    * `subscribeSeries`（历史回填与实时尾巴），而贡献面的 `EngineApi` 只有

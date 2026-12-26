@@ -42,6 +42,7 @@ describe('kalshi detail profile', () => {
     expect(result.data.title).toBe('Bitcoin price on Nov 28, 2026?');
     expect(result.data.subtitle).toBe('$59,000 or above · Kalshi');
     expect(result.data.updatedAt).toBe(NOW);
+    expect(result.data.prediction).toEqual({ closed: false, endDate: Date.parse(BTC_MARKET.close_time) });
 
     const facts = result.data.sections.find((section) => section.id === 'facts');
     expect(facts?.kind).toBe('facts');

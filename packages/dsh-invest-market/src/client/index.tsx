@@ -38,6 +38,7 @@ import {
 import { instrumentDetailOf, investOf, localeFaceOf, loggerOf, pagesOf } from './services.ts';
 import { setMarketHistory, stripTrends } from './history.ts';
 import { SCENE_INTRADAY_TRENDS } from '../shared/surface-scenes.ts';
+import { PREDICTION_VENUES } from '../shared/prediction-scenes.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, MarketInvestService, OpenInstrumentTarget } from './types.ts';
 
@@ -168,6 +169,7 @@ export function apply(ctx: ClientCtx): void {
                 ...(target.venue === undefined ? {} : { venue: target.venue }),
                 ...(target.ticker === undefined ? {} : { ticker: target.ticker }),
                 ...(target.market === undefined ? {} : { market: target.market }),
+                ...(target.predictionRows === undefined ? {} : { predictionRows: target.predictionRows }),
                 ...(target.template === undefined ? {} : { template: target.template }),
                 ...(target.name === undefined ? {} : { name: target.name }),
                 ...(target.assetClass === undefined ? {} : { assetClass: target.assetClass }),
@@ -184,9 +186,11 @@ export function apply(ctx: ClientCtx): void {
         if (detail === undefined) return;
         try {
           void detail.open({
+            ...(target.market === 'prediction' ? { tab: 'core:profile' } : {}),
             ...(target.venue === undefined ? {} : { venue: target.venue }),
             ...(target.ticker === undefined ? {} : { ticker: target.ticker }),
             ...(target.market === undefined ? {} : { market: target.market }),
+            ...(target.predictionRows === undefined ? {} : { predictionRows: target.predictionRows }),
             ...(target.template === undefined ? {} : { template: target.template }),
             ...(target.assetClass === undefined ? {} : { assetClass: target.assetClass as never }),
             ...(target.name === undefined ? {} : { name: target.name }),
@@ -273,6 +277,14 @@ export function apply(ctx: ClientCtx): void {
             templates: ['index'],
             when: (ctx) => indexCodeOfInstrument(ctx.target) !== undefined,
             hide: (tab) => tab.source === 'core',
+          }));
+          // 三家事件详情都提供简况，不提供资讯。42.space 也没有盘口推送。
+          detailDisposers.push(detail.slots.registerTabFilter({
+            id: 'market:prediction-sections',
+            when: ({ target }) => target.market === 'prediction'
+              && PREDICTION_VENUES.some((venue) => venue === target.venue),
+            hide: (tab, { target }) => tab.id === 'core:news'
+              || (tab.id === 'core:depth' && target.venue === 'fortytwo'),
           }));
         }
       } catch (error) {

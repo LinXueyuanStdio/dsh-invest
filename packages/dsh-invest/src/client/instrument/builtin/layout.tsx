@@ -15,6 +15,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { DetailPredictionPanel } from './prediction-panel.tsx';
+import { priceText } from '../../chart/prediction-view.ts';
 import { copy } from '../../detail-model.ts';
 import { formatAmount, formatPercent, formatPrice, formatVolume } from '../../detail-format.ts';
 import { useDetailQuote } from '../quote-source.tsx';
@@ -24,16 +26,16 @@ import type { DetailContext, InstrumentDetailTemplateProps } from '../types.ts';
 function QuoteBlock(props: { readonly ctx: DetailContext; readonly facts: ReactNode }): ReactNode {
   const { ctx, facts } = props;
   const quote = useDetailQuote(ctx);
-  const price = quote?.price;
+  const displayPrice = ctx.target.market === 'prediction' ? priceText : formatPrice;
   const changePct = quote?.changePct;
   const tone = changePct === undefined ? '' : changePct >= 0 ? 'is-up' : 'is-down';
   const items = quote === undefined
     ? []
     : [
-      { key: 'open', label: copy(ctx.locale, '今开', 'Open'), value: formatPrice(quote.open) },
-      { key: 'high', label: copy(ctx.locale, '最高', 'High'), value: formatPrice(quote.high) },
-      { key: 'low', label: copy(ctx.locale, '最低', 'Low'), value: formatPrice(quote.low) },
-      { key: 'prevClose', label: copy(ctx.locale, '昨收', 'Prev close'), value: formatPrice(quote.prevClose) },
+      { key: 'open', label: copy(ctx.locale, '今开', 'Open'), value: displayPrice(quote.open) },
+      { key: 'high', label: copy(ctx.locale, '最高', 'High'), value: displayPrice(quote.high) },
+      { key: 'low', label: copy(ctx.locale, '最低', 'Low'), value: displayPrice(quote.low) },
+      { key: 'prevClose', label: copy(ctx.locale, '昨收', 'Prev close'), value: displayPrice(quote.prevClose) },
       { key: 'volume', label: copy(ctx.locale, '成交量', 'Volume'), value: formatVolume(quote.volume) },
       { key: 'turnover', label: copy(ctx.locale, '成交额', 'Turnover'), value: formatAmount(quote.amount) },
     ].filter((fact) => fact.value !== '—');
@@ -42,7 +44,7 @@ function QuoteBlock(props: { readonly ctx: DetailContext; readonly facts: ReactN
       className: `dsh-invest-instrument-price ${tone}`,
       'data-testid': 'instrument-detail-price',
     },
-    createElement('strong', null, price === undefined ? '—' : formatPrice(price)),
+    createElement('strong', null, displayPrice(quote?.price)),
     createElement('span', null, formatPercent(changePct))),
     createElement('dl', { className: 'dsh-invest-instrument-facts', 'data-testid': 'instrument-detail-facts' },
       items.map((fact) => createElement('div', { className: 'dsh-invest-instrument-fact', key: fact.key },
@@ -127,5 +129,9 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
       ctx.setTab(next.id);
     },
     onPointerCancel: () => { swipe.current = undefined; },
-  }, slots.tabBody())));
+  },
+  hasChart && ctx.target.market === 'prediction' && state.tab === 'core:profile'
+    ? createElement(DetailPredictionPanel, { controller: props.controller, target: ctx.target, locale: ctx.locale })
+    : null,
+  slots.tabBody())));
 }

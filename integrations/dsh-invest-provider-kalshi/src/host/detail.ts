@@ -168,7 +168,12 @@ export function profileOf(market: MarketRecord, locale: 'zh' | 'en', updatedAt: 
     });
   }
 
+  const endDate = Date.parse(market.closeTime ?? '');
   return {
+    prediction: {
+      ...(Number.isFinite(endDate) ? { endDate } : {}),
+      closed: market.status === 'closed' || market.status === 'settled' || market.status === 'finalized',
+    },
     title: market.title ?? market.ticker,
     ...(market.yesSubTitle === undefined ? {} : { subtitle: `${market.yesSubTitle} · ${DETAIL_LABEL[locale]}` }),
     updatedAt,

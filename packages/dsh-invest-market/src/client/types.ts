@@ -62,6 +62,7 @@ export interface ClientCtx {
 
 /** 一次「打开标的详情」的请求（分类页与壳共用）。 */
 export interface OpenInstrumentTarget {
+  readonly predictionRows?: readonly { ticker: string; description: string; price: number }[];
   /** 行情 venue；已知就直传，页面/详情不再拆 id。 */
   readonly venue?: string;
   /** 源侧 ticker（不含 venue / 市场段）；必填，下游不再拆 id。 */

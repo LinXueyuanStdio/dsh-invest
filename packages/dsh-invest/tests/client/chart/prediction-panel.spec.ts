@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { predictionPanelAction, predictionPanelContribution } from '../../../src/client/chart/prediction-panel.ts';
+import { mountPredictionPanel, predictionPanelAction, predictionPanelContribution } from '../../../src/client/chart/prediction-panel.ts';
 import { registerHostVenue } from '../../../src/client/chart/host-provider.ts';
 import type { PanelApi } from '../../../src/shared/chart-contributions/types.ts';
 
@@ -60,6 +60,18 @@ afterEach(() => {
 });
 
 describe('predictionPanelContribution', () => {
+  it('本地目录未收录新事件时仍可从详情切换卡片里的另一结果', async () => {
+    stubEventRows([]);
+    const api = apiOf();
+    const host = document.createElement('div');
+    const dispose = mountPredictionPanel(host, { ...api, rows });
+    await flush();
+    expect(host.querySelector('[aria-current="true"]')?.textContent).toContain('0.62');
+    host.querySelector<HTMLButtonElement>('[data-ticker="561974.0"]')?.click();
+    expect(api.setSymbolWithInstrument).toHaveBeenCalledWith({ ...api.instrument, ticker: '561974.0' });
+    dispose();
+  });
+
   it('列出同 question 的 outcome 和价格，选中项高亮', async () => {
     stubEventRows(rows);
     const api = apiOf();

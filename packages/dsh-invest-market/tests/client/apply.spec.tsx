@@ -313,12 +313,24 @@ describe('apply', () => {
     expect(options.when({ target: { venue: 'eastmoney.sh.etf', ticker: '510050' } })).toBe(true);
     expect(options.when({ target: { venue: 'eastmoney.sh.etf', ticker: '159915' } })).toBe(false);
 
-    expect(host.registerTabFilter).toHaveBeenCalledTimes(1);
-    const filter = host.registerTabFilter.mock.calls[0]?.[0] as {
-      hide: (tab: { source: string }) => boolean;
-    };
-    expect(filter.hide({ source: 'core' })).toBe(true);
-    expect(filter.hide({ source: 'plugin' })).toBe(false);
+    const filters = host.registerTabFilter.mock.calls.map(([filter]) => filter as {
+      id: string;
+      when: (ctx: { target: { venue: string; market: string } }) => boolean;
+      hide: (tab: { source?: string; id?: string }, ctx?: { target: { venue: string } }) => boolean;
+    });
+    const index = filters.find((one) => one.id === 'market:index-core-hide')!;
+    expect(index.hide({ source: 'core' })).toBe(true);
+    expect(index.hide({ source: 'plugin' })).toBe(false);
+
+    const prediction = filters.find((one) => one.id === 'market:prediction-sections')!;
+    for (const venue of ['polymarket', 'kalshi', 'fortytwo']) {
+      const ctx = { target: { venue, market: 'prediction' } };
+      expect(prediction.when(ctx)).toBe(true);
+      expect(prediction.hide({ id: 'core:profile' }, ctx)).toBe(false);
+      expect(prediction.hide({ id: 'core:news' }, ctx)).toBe(true);
+      expect(prediction.hide({ id: 'core:depth' }, ctx)).toBe(venue === 'fortytwo');
+    }
+    expect(prediction.when({ target: { venue: 'other', market: 'prediction' } })).toBe(false);
 
     expect(host.registerTemplate).toHaveBeenCalledTimes(5);
     const templateIds = host.registerTemplate.mock.calls.map((call) => (call[0] as { id: string }).id);

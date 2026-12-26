@@ -14,6 +14,11 @@ const rows = [
 ];
 
 describe('predictionGroupOf', () => {
+  it('只有一个市场的事件保留全部结果', () => {
+    const event = rows.slice(0, 2).map((row, outcomeIndex) => ({ ...row, eventId: 'one', outcomeIndex }));
+    expect(predictionGroupOf('561974.0', event)?.outcomes.map(item => item.label)).toEqual(['Yes', 'No']);
+  });
+
   it('只聚合同一 question 的 outcome，选中项置顶', () => {
     const group = predictionGroupOf('POLYMARKET:561974.1', rows);
     expect(group?.question).toBe('Will Vance win?');

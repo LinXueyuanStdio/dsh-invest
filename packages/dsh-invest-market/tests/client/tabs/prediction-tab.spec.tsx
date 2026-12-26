@@ -45,6 +45,10 @@ it('过滤过期市场，按成交、分歧和截止时间排序，切换不发�
   expect(view.text()).toContain('24h vol. $1.50K');
   await flush(() => (view.queryAll('.dsh-invest-market-outcome')[1] as HTMLElement).click());
   expect(open).toHaveBeenCalledWith({
+    predictionRows: [
+      { ticker: '42', description: 'First? · Yes', price: 0.25 },
+      { ticker: '42.1', description: 'First? · No', price: 0.75 },
+    ],
     venue: 'polymarket', ticker: '42.1', price: 0.75, name: 'First? · No', assetClass: 'prediction', market: 'prediction',
   });
   const buttons = view.queryAll('.dsh-invest-market-segment') as HTMLElement[];

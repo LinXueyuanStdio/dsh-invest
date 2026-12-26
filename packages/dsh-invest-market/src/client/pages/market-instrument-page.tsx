@@ -23,11 +23,14 @@ import type {
   PageRenderProps,
 } from 'dsh-invest/client/service';
 
+import type { OpenInstrumentTarget } from '../types.ts';
+
 /** 页面 kind（`pages.register` / `pages.open` 的同一个值）。 */
 export const MARKET_INSTRUMENT_PAGE = 'market:instrument';
 
 /** `market:instrument` 页的入口参数。 */
 export interface MarketInstrumentPageParams {
+  readonly predictionRows?: OpenInstrumentTarget['predictionRows'];
   /** 行情 venue；核心压页时带下来，详情不再拆 id。 */
   readonly venue?: string;
   /** 源侧 ticker（不含 venue / 市场段）；必填，详情不再拆 id。 */
@@ -61,11 +64,13 @@ export function createMarketInstrumentPage(
         target: {
           ...(params.venue === undefined ? {} : { venue: params.venue }),
           ticker: params.ticker,
+          ...(params.predictionRows === undefined ? {} : { predictionRows: params.predictionRows }),
           ...(params.market === undefined ? {} : { market: params.market }),
           ...(params.name === undefined ? {} : { name: params.name }),
           ...(params.assetClass === undefined ? {} : { assetClass: params.assetClass as never }),
         },
         variant: 'page',
+        ...(params.market === 'prediction' ? { initialTab: 'core:profile' } : {}),
         // 页面在栈里就是「可见」；隐藏/切走由 visibilityRoot 观察，别让盘口在后台轮询。
         visible: true,
         visibilityRoot: () => host.current,
@@ -80,7 +85,7 @@ export function createMarketInstrumentPage(
       });
       setInstance(created);
       return () => { created.dispose(); };
-    }, [detail, params.template, params.name, params.assetClass, params.price, params.changePct, back]);
+    }, [detail, params.venue, params.ticker, params.market, params.predictionRows, params.template, params.name, params.assetClass, params.price, params.changePct, back]);
     return instance === undefined
       ? null
       : createElement('div', { className: 'dsh-invest-market-detail-page', ref: host }, createElement(instance.View));

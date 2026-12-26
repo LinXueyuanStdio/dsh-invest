@@ -9,12 +9,8 @@
  */
 
 import { domIdOf } from '../../shared/chart-contributions/ids.ts';
-import type {
-  ContributionBar,
-  EngineApi,
-  NativeIndicatorContribution,
-  NativeIndicatorInstance,
-} from '../../shared/chart-contributions/types.ts';
+import type { NativeIndicator, NativeIndicatorContext, NativeIndicatorDescriptor } from '@luxalgo/vela';
+import type { ContributionBar } from '../../shared/chart-contributions/types.ts';
 import { tickerOfChartSymbol } from './prediction-view.ts';
 
 export const PREDICTION_OVERLAY_CONTRIBUTION_ID = 'dsh-invest:prediction-overlay';
@@ -115,52 +111,54 @@ function pointsOf(
   });
 }
 
-function instance(): NativeIndicatorInstance {
-  let api: (EngineApi & { emit(output: unknown): void; setStatus?(status: 'loading' | 'live' | 'idle'): void }) | undefined;
+function instance(): NativeIndicator {
+  let api: NativeIndicatorContext | undefined;
+  let suspended = false;
   let offData: (() => void) | undefined;
 
   const draw = (): void => {
-    if (api === undefined) return;
-    const data = predictionOverlayData(api.symbol, api.timeframe) ?? [];
-    const selected = api.instrument?.ticker ?? tickerOfChartSymbol(api.symbol);
+    if (api === undefined || suspended) return;
+    const data = predictionOverlayData(api.symbol, api.timeframe);
+    // 恢复工作区时指标可能先于目录启动，等各结果的序列 id 确定后再首次 emit。
+    if (data === undefined) return;
+    const selected = tickerOfChartSymbol(api.symbol);
     const base = api.bars();
     const series = data
       .filter((item) => item.ticker !== selected)
       .map((item, index) => {
         const points = pointsOf(item.bars, base);
-        if (points.every((point) => point.value === null)) return undefined;
         return {
           id: `${PREDICTION_OVERLAY_TYPE}:${item.ticker}`,
           title: item.label,
-          kind: 'line',
-          paneHint: 'price',
+          kind: 'line' as const,
           paneId: '',
           points,
-          style: { color: item.color ?? PREDICTION_OUTCOME_COLORS[index % PREDICTION_OUTCOME_COLORS.length], width: 1.4 },
+          style: { color: item.color ?? PREDICTION_OUTCOME_COLORS[index % PREDICTION_OUTCOME_COLORS.length]!, width: 1.4, lineStyle: 'solid' as const },
         };
-      })
-      .filter((one): one is NonNullable<typeof one> => one !== undefined);
+      });
     api.emit({ title: 'Outcome overlay', series, paneHint: 'price' });
-    api.setStatus?.(series.length > 0 ? 'live' : 'idle');
+    api.setStatus?.(series.some(line => line.points.some(point => point.value !== null)) ? 'live' : 'idle');
   };
 
   return {
     start(next) {
+      offData?.();
+      suspended = false;
       api = next;
-      offData = subscribePredictionOverlayData(() => { if (api !== undefined) draw(); });
+      offData = subscribePredictionOverlayData(draw);
       draw();
     },
     onBars() { draw(); },
     onViewport() {},
     setInputs() {},
-    suspend() { api = undefined; },
-    resume() { draw(); },
+    suspend() { suspended = true; },
+    resume() { suspended = false; draw(); },
     stop() { offData?.(); offData = undefined; api = undefined; },
   };
 }
 
-export const predictionOverlayContribution: NativeIndicatorContribution = {
-  id: PREDICTION_OVERLAY_CONTRIBUTION_ID,
+export const predictionOverlayDescriptor: NativeIndicatorDescriptor = {
+  type: PREDICTION_OVERLAY_TYPE,
   title: 'Outcome overlay',
   paneHint: 'price',
   overlay: true,

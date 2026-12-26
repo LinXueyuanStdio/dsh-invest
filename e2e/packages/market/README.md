@@ -16,6 +16,7 @@
 | US-17b | 点 A 股指数卡 | 详情页 K 线 ready、facts 行（今开/最高/最低/昨收/成交额）可见 | `market-index-detail.png` |
 | US-17b | 在分类页底部点「自定义布局」，关掉「全球指数」 | 分区消失；刷新后仍生效；恢复默认后回来 | `market-settings.png` |
 | 预测 | 行情 → 预测 → 势均力敌 → 点击结果 | 平台独立展示，切换后可以打开标的详情，窄屏不溢出 | `wide.png`、`prediction-390.png` |
+| 预测详情 | 在 Polymarket、Kalshi、42.space 分别点开结果 | 核对历史响应、图例、简况与结算信息，检查 Polymarket 画布叠加开关、切结果和日线 | `polymarket-overlay.png`、`polymarket-detail.png`、`kalshi-detail.png`、`fortytwo-detail.png` |
 | US-17b | 点「全部分类」 | 十行索引、完整 / 部分两档覆盖度徽标；点一行切过去 | `market-all.png` |
 | US-17c | A 股点指数卡 → 详情 → 返回 | 详情是面板内整页（无窗口级 overlay）；返回仍停在 A 股 | `market-index-detail.png` |
 | US-17c | 整页刷新后再开 A 股 | 第一帧先画缓存（无骨架），指数价立刻有数字 | `market-reload.png` |
