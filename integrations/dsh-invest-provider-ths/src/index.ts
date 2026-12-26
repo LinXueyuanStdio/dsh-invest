@@ -1,12 +1,5 @@
-/**
- * 宿主半入口：把同花顺的人气热榜注册进核心的微内核。
- *
- * 一个面：`ctx.invest.provideDatasets`。没有 venue —— 榜单没有标的与周期轴，
- * 塞进 venue 会把「一张表」写成「一条序列」。
- *
- * @module dsh-invest-provider-ths
- */
-
+/** 同花顺免 Key 数据与官方金融数据共用一个 provider。 */
+import { ThsClient } from './host/api-client.ts';
 import type { InvestHostCtx } from 'dsh-invest';
 import { thsDatasets } from './host/datasets.ts';
 import { limitUpCardOf, limitUpRowsOf } from './host/rankings.ts';
@@ -23,6 +16,8 @@ export const inject = ['invest'];
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
+  const client = new ThsClient(() => ctx.invest.credentials);
+  ctx.effect(() => ctx.invest.provideProviderConfig?.(client.config(name)), 'ths:config');
   ctx.effect(() => ctx.invest.provideDatasets(
     thsDatasets().map((provider) => ({ ...provider, plugin: name })),
   ), 'ths:datasets');

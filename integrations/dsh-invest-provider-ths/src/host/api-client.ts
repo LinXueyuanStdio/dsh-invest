@@ -1,0 +1,109 @@
+import { createHash } from 'node:crypto';
+import type { EgressPort, InvestHostCtx, ProviderConfigBackend } from 'dsh-invest';
+
+export const KEY_REF = 'HITHINK_FINANCE_API_KEY';
+type Credentials = Pick<InvestHostCtx['invest']['credentials'], 'resolve' | 'set'>;
+type Code = 'unconfigured' | 'bad-args' | 'rate-limited' | 'not-covered' | 'upstream-error';
+export type Row = Record<string, unknown>;
+export function object(value: unknown): value is Row {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+export class ApiError extends Error {
+  constructor(readonly code: Code, message: string) {
+    super(message);
+  }
+}
+export function invalid(message: string): never {
+  throw new ApiError('bad-args', message);
+}
+export function malformed(): never {
+  throw new ApiError('upstream-error', 'THS returned an invalid response');
+}
+
+interface Access {
+  workspace?: string;
+  credentials?: Readonly<Record<string, string>>;
+  signal?: AbortSignal;
+}
+
+/** Re-resolve on each read. A change of credential must not inherit a prior quota. */
+export class ThsClient {
+  private readonly blockedUntil = new Map<string, number>();
+
+  constructor(
+    private readonly credentials: () => Credentials | undefined,
+    private readonly environment = () => process.env[KEY_REF],
+    private readonly now = Date.now,
+  ) {}
+
+  private async key(access: Access): Promise<string | undefined> {
+    const explicit = access.credentials?.[KEY_REF]?.trim() || access.credentials?.apiKey?.trim();
+    if (explicit) return explicit;
+    const resolved = await this.credentials()?.resolve(KEY_REF, access.workspace);
+    return resolved?.value?.trim() || this.environment()?.trim() || undefined;
+  }
+
+  config(plugin: string): ProviderConfigBackend {
+    const read = async (workspace?: string) => ({ apiKey: (await this.key({ workspace })) ?? '' });
+    return {
+      id: 'ths', plugin,
+      label: { zh: '同花顺金融数据', en: 'HiThink Finance' },
+      description: { zh: '官方接口使用 API Key，原有公开榜单无需配置。', en: 'An API key enables official queries. Public rankings work without it.' },
+      fields: [{ key: 'apiKey', kind: 'secret', env: KEY_REF, label: { zh: 'API Key', en: 'API key' } }],
+      read,
+      write: async (values, workspace) => {
+        const value = typeof values.apiKey === 'string' ? values.apiKey.trim() : '';
+        if (value) {
+          const credentials = this.credentials();
+          if (!credentials) throw new Error('Credential storage unavailable');
+          await credentials.set(KEY_REF, value);
+        }
+        return read(workspace);
+      },
+    };
+  }
+
+  async configured(workspace?: string): Promise<boolean> {
+    return Boolean(await this.key({ workspace }));
+  }
+
+  async get(port: EgressPort, path: string, params: Readonly<Record<string, string | number | boolean>>, access: Access = {}): Promise<Row> {
+    const key = await this.key(access);
+    if (!key) throw new ApiError('unconfigured', 'Configure HITHINK_FINANCE_API_KEY');
+    const id = createHash('sha256').update(key).digest('hex');
+    const now = this.now();
+    for (const [entry, until] of this.blockedUntil) if (until <= now) this.blockedUntil.delete(entry);
+    if (this.blockedUntil.has(id)) throw new ApiError('rate-limited', 'THS quota temporarily exhausted');
+    // Only package-owned paths are accepted. Never follow redirects with the key.
+    if (!/^\/api\/[a-z0-9/-]+$/u.test(path)) invalid('Invalid THS path');
+    const url = new URL(path, 'https://fuyao.aicubes.cn');
+    for (const [field, value] of Object.entries(params)) url.searchParams.set(field, String(value));
+    access.signal?.throwIfAborted();
+    let response;
+    try {
+      response = await port.fetchJson(url.href, { method: 'GET', redirect: 'manual', headers: { 'X-api-key': key } });
+    } catch (error) {
+      if (object(error) && error.code === 'rate-limited') throw new ApiError('rate-limited', 'THS throttled');
+      throw new ApiError('upstream-error', 'THS request failed');
+    }
+    access.signal?.throwIfAborted();
+    const { status, body } = response;
+    const code = object(body) ? body.code : undefined;
+    if (status === 429 || code === 4001) {
+      const daily = object(body) && body.message === 'daily_limited';
+      const day = 86_400_000;
+      const nextDay = (Math.floor((now + 28_800_000) / day) + 1) * day - 28_800_000;
+      this.blockedUntil.set(id, Math.max(this.blockedUntil.get(id) ?? 0, daily ? nextDay : this.now() + 1000));
+      throw new ApiError('rate-limited', daily ? 'THS daily quota exhausted' : 'THS throttled');
+    }
+    if (code === 2004) throw new ApiError('not-covered', 'THS account lacks permission for this endpoint');
+    if (status === 401 || status === 403 || code === 2001 || code === 2003) {
+      throw new ApiError('unconfigured', 'Check the THS API key and account permissions');
+    }
+    if (typeof code === 'number' && code >= 1001 && code <= 1004) invalid('THS rejected query parameters');
+    if (code === 3001 || code === 3004) throw new ApiError('not-covered', 'THS does not cover this instrument');
+    if (code === 3002) throw new ApiError('upstream-error', 'THS data is not ready');
+    if (status !== 200 || code !== 0 || !object(body) || !object(body.data)) malformed();
+    return body.data;
+  }
+}
