@@ -473,7 +473,7 @@ export function installMuxDatasetPort(port: DatasetPort | undefined): () => void
   };
 }
 
-/** 取页面级 dataset 端口；没有 mux 时 undefined（调用方回退旧数据面）。 */
+/** 获取场景和控制订阅共用的传输端口。没有 mux 时返回 undefined。 */
 export function muxDatasetPort(): DatasetPort | undefined {
   return installedDataset;
 }
@@ -493,7 +493,7 @@ export function installMuxDetailPort(port: DetailStream | undefined): () => void
   };
 }
 
-/** 取页面级详情端口；没有 mux 时 undefined（调用方回退旧数据面）。 */
+/** 获取详情场景端口。没有 mux 时返回 undefined。 */
 export function muxDetailPort(): DetailStream | undefined {
   return installedDetail;
 }

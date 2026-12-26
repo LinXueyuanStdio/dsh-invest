@@ -21,7 +21,8 @@ function* clients(dir: string): Generator<string> {
     if (item.isDirectory()) {
       if (!['node_modules', 'lib', 'dist', 'tests', 'scripts', 'dsh-invest-canvas'].includes(item.name)
         && !item.name.startsWith('.')) yield* clients(path);
-    } else if (/\/src\/client(?:\/.*)?\.tsx?$/u.test(path) && !path.endsWith('.d.ts')) yield path;
+    } else if (/\/(?:src\/client(?:\/.*)?|packages\/client\/[^/]+\/src\/.*)\.tsx?$/u.test(path)
+      && !path.endsWith('.d.ts')) yield path;
   }
 }
 
@@ -35,11 +36,15 @@ function violations(file: string, text: string) {
       hits.push('scene fallback ' + code(ref).slice(0, 90));
     }
     if (ref.name === 'ObjectExpression') {
-      const fields = ref.node.getChildren('Property').map(code);
-      if (fields.some(p => /^kind\s*:\s*['"]dataset['"]/u.test(p))
-        && !fields.some(p => /^key\s*:/u.test(p) && /\bscene\s*:\s*true/u.test(p))) {
-        hits.push('mux ' + code(ref).slice(0, 90));
-      }
+      const fields = ref.node.getChildren('Property');
+      if (!fields.some(p => /^['"]?kind['"]?\s*:\s*['"]dataset['"]/u.test(code(p)))) return;
+      const key = fields.find(p => /^['"]?key['"]?\s*:/u.test(code(p)))?.getChild('ObjectExpression');
+      // 只认 key 的直接字段。params.scene 不能改变订阅身份。
+      const direct = key?.getChildren('Property').map(code) ?? [];
+      const scene = direct.some(p => /^scene\s*:\s*true(?:\s+as\s+const)?$/u.test(p));
+      const transport = file === 'packages/dsh-invest/src/client/mux/port.ts'
+        && direct.some(p => p.includes("via === 'scene' ? { scene: true as const }"));
+      if (!scene && !transport) hits.push('mux ' + code(ref).slice(0, 90));
     }
     if (ref.name !== 'CallExpression') return;
     const call = ref.node;
@@ -78,9 +83,15 @@ describe('业务数据只走场景', () => {
       "api['peek'](id, params);", 'data.refresh(id);', "open({ kind: 'dataset', key: { dataset: id } });",
       'alias.peek(id);', 'alias.subscribe(query, params, cb);', 'port.subscribeDataset(id, args, via, cb);',
       'const scene = data.scene ?? data;',
-    ].join('\n'))).toHaveLength(9);
+      "open({ kind: 'dataset', key: { dataset: id, params: { scene: true } } });",
+    ].join('\n'))).toHaveLength(10);
+    expect(violations('example.ts', "open({ kind: 'dataset', key: { dataset: id, scene: true } });")).toEqual([]);
   });
   test('前端只从控制面入口直订布局和榜单目录', () => {
+    for (const [id, [owner, symbol]] of Object.entries(controls)) {
+      const declaration = symbol === 'RANKING_DATASET_ID' ? 'packages/dsh-invest-home/src/shared/rankings.ts' : owner;
+      expect(readFileSync(join(root, declaration), 'utf8')).toContain("const " + symbol + " = '" + id + "'");
+    }
     const hits = [];
     for (const dir of ['packages', 'apps', 'integrations']) {
       for (const path of clients(join(root, dir))) {
