@@ -5,7 +5,9 @@
 ## 数据来源
 
 数据来自 Yahoo Finance 的图表接口 `query1.finance.yahoo.com/v8/finance/chart/{symbol}` 与批量行情接口 `query1.finance.yahoo.com/v7/finance/spark`。
-这些接口**没有公开文档、没有鉴权、没有 SLA**，按 IP 限流，使用前请自行确认其条款。
+财报使用同域名的 `/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}`，热门榜使用 `/v1/finance/trending/{region}`。
+最新价推送来自 `wss://streamer.finance.yahoo.com/?version=2`，字段参考 [PricingData 消息定义](https://github.com/ranaroussi/yfinance/blob/main/yfinance/pricing.proto)，本包自行解码。
+这些端点没有公开的开发者契约与 SLA。匿名请求可用不代表获得采集、商业使用或再分发授权。
 
 本包与 Yahoo **没有**隶属或合作关系，也不代表 Yahoo 认可本项目。
 

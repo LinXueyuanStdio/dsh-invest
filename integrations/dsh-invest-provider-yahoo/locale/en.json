@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Yahoo Finance",
-    "description": "Global equities, indices, FX and crypto. Intraday through monthly bars, quotes, corporate actions and adjusted closes. Unofficial market data endpoints, no API key required."
+    "description": "Global equities, indices, FX and crypto. Candles, quotes, streaming tickers, corporate actions, adjusted closes, financials and trending symbols. Unofficial endpoints, no API key required."
   }
 }

@@ -1,6 +1,7 @@
 import type { DatasetProvider, EgressPort, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
 import { CHART_BASE, PLUGIN_NAME } from '../shared/descriptor.ts';
 import { classifyYahooError, numberOf, readYahoo, record, YahooError } from './parse.ts';
+import { yahooStream } from './stream.ts';
 import { datasetSymbol } from './symbol.ts';
 
 const BATCH = 16;
@@ -73,7 +74,7 @@ async function spark(port: EgressPort, symbols: readonly string[]) {
 }
 
 /** 上游按规范代码去重，返回时恢复调用方的 venue / ticker / market。 */
-export function yahooQuoteFacet(symbolOf: (raw: string) => string | undefined): QuoteFacet {
+function yahooQuoteFacet(symbolOf: (raw: string) => string | undefined): QuoteFacet {
   return {
     caps: { batch: BATCH, fields: ['high', 'low'] },
     async quote(targets, port, options) {
@@ -102,6 +103,10 @@ export function yahooQuoteFacet(symbolOf: (raw: string) => string | undefined): 
       return { rows, missing: missing.concat(targets.slice(BATCH)), asOf: Date.now() };
     },
   };
+}
+
+export function yahooQuotes(symbolOf: (raw: string) => string | undefined, family: 'stock' | 'spot' | 'fx' = 'stock') {
+  return { quote: yahooQuoteFacet(symbolOf), stream: yahooStream(symbolOf, family) };
 }
 
 export const globalQuotes: DatasetProvider = {

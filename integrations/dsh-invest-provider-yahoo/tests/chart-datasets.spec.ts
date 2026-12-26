@@ -113,7 +113,7 @@ it('入口默认只注册行情与研究数据，显式开启才有私人 RSS', 
     return providers.map((p) => p.id);
   }
   try {
-    const ids = ['yahoo:global-quotes', 'yahoo:corporate-actions', 'yahoo:adjusted-closes', 'yahoo:market-info', 'yahoo:extended-hours'];
+    const ids = ['yahoo:global-quotes', 'yahoo:corporate-actions', 'yahoo:adjusted-closes', 'yahoo:market-info', 'yahoo:extended-hours', 'yahoo:financials', 'yahoo:trending'];
     expect(datasets()).toEqual(ids);
     expect(datasets('1')).toEqual([...ids, 'yahoo:finance-news']);
   } finally {

@@ -21,7 +21,7 @@ import {
   yahooWorldIndexCatalogFacet,
 } from '../host/static-catalog.ts';
 import { chartHistory, yahooHistoryFacet } from '../host/venue.ts';
-import { yahooQuoteFacet } from '../host/quotes.ts';
+import { yahooQuotes } from '../host/quotes.ts';
 import { additionalMarkets } from './markets.ts';
 import {
   yahooAccepts,
@@ -147,7 +147,7 @@ export function yahooManifests(): VenueManifest[] {
       facets: {
         catalog: yahooCatalogFacet(market),
         history: yahooHistoryFacet(market),
-        quote: yahooQuoteFacet((raw) => yahooSymbolOf(market, raw)),
+        ...yahooQuotes((raw) => yahooSymbolOf(market, raw)),
         execution: cashPaperExecution(venue.id, {
           market: 'stock',
           currency: { us: 'USD', cn: 'CNY', hk: 'HKD', jp: 'JPY', kr: 'KRW', tw: 'TWD', in: 'INR' }[market],
@@ -185,7 +185,7 @@ export function yahooManifests(): VenueManifest[] {
     }],
     facets: {
       catalog: yahooIndexCatalogFacet(),
-      quote: yahooQuoteFacet(yahooIndexSymbolOf),
+      ...yahooQuotes(yahooIndexSymbolOf),
       history: chartHistory('index', yahooIndexSymbolOf, {
         planes: { stock: 'index:us' },
       }),
@@ -210,7 +210,7 @@ export function yahooManifests(): VenueManifest[] {
     }],
     facets: {
       catalog: yahooWorldIndexCatalogFacet(),
-      quote: yahooQuoteFacet(yahooWorldIndexSymbolOf),
+      ...yahooQuotes(yahooWorldIndexSymbolOf),
       history: chartHistory('index.world', yahooWorldIndexSymbolOf, {
         planes: { stock: 'index:world' },
       }),
@@ -232,7 +232,7 @@ export function yahooManifests(): VenueManifest[] {
     }],
     facets: {
       catalog: euroCatalogFacet(),
-      quote: yahooQuoteFacet(europeanSymbol),
+      ...yahooQuotes(europeanSymbol),
       history: chartHistory('eu', europeanSymbol, { planes: { stock: 'stock:eu' } }),
     },
   };

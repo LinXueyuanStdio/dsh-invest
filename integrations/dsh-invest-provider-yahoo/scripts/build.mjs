@@ -23,7 +23,8 @@ const CLIENT_BANNER = clientBanner(pkg.name);
  */
 const MARKERS = ['finance.yahoo.com', '/v8/finance/chart/', 'indicators',
   '/v7/finance/spark', 'yahoo:corporate-actions', 'yahoo:adjusted-closes', 'yahoo:extended-hours',
-  'yahoo:market-info', 'yahoo:finance-news'];
+  'yahoo:market-info', 'yahoo:finance-news', 'yahoo:financials', 'yahoo:trending',
+  'streamer.finance.yahoo.com'];
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });

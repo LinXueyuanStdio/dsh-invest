@@ -1,5 +1,5 @@
 import type { MarketDecl, SymbolRow, VenueManifest } from 'dsh-invest';
-import { yahooQuoteFacet } from '../host/quotes.ts';
+import { yahooQuotes } from '../host/quotes.ts';
 import { staticCatalog } from '../host/static-catalog.ts';
 import { chartHistory } from '../host/venue.ts';
 
@@ -66,7 +66,7 @@ const markets: readonly Market[] = [
   },
 ];
 
-/** 只提供目录、报价和历史，避免套用美国的交易时钟或模拟盘规则。 */
+/** 只提供目录、报价、推送和历史，避免套用美国的交易时钟或模拟盘规则。 */
 export function additionalMarkets(): VenueManifest[] {
   return markets.map(({ region, family, name, pattern, clock, symbols }) => {
     const symbolOf = (raw: string) => {
@@ -86,7 +86,7 @@ export function additionalMarkets(): VenueManifest[] {
       markets: [{ family, display, symbols: { matches: (raw: string) => !!symbolOf(raw) }, clock }],
       facets: {
         catalog: staticCatalog(rows, '2026-12-27'),
-        quote: yahooQuoteFacet(symbolOf),
+        ...yahooQuotes(symbolOf, family),
         history: chartHistory(region, symbolOf, { planes: { [family]: family === 'stock' ? 'stock:' + region : family + ':yahoo' } }),
       },
     };

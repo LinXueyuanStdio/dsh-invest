@@ -1,6 +1,6 @@
 # dsh-invest-provider-yahoo
 
-Yahoo Finance 的多市场 K 线、批量报价和公司行动数据。18 个行情入口均提供静态搜索目录与自选报价，无需 API Key。
+Yahoo Finance 的多市场 K 线、批量报价和公司行动数据。18 个行情入口均提供静态搜索目录、自选报价和 ticker 推送。支持财报主要科目及地区热门榜，无需配置 API Key。
 
 | venue | 市场 | 标的写法 | 时钟 |
 |---|---|---|---|
@@ -41,6 +41,12 @@ Yahoo Finance 的多市场 K 线、批量报价和公司行动数据。18 个行
 全球指数 ticker 必须带地区后缀，后缀同时决定交易时段；Yahoo 符号里的 `^` 由本包
 补上（`HSCEI.HK` 映射到 Yahoo 的 `^HSCE`）。
 
+## 最新价推送
+
+所有入口均通过宿主的 WebSocket 端口订阅 Yahoo `ticker`。同一工作区、同一 venue 的多个标的共用连接，同一代码仅订阅一次。
+最后一个订阅者离开时退订。仅保留每个订阅待发的最新报价，不提供逐笔成交、盘口或 K 线推送。
+股票默认只投递常规时段，`session: 'extended'` 包含盘前盘后。推送的 `timestamp` 是上游报价时间。连接成功只说明已发订阅，休市、延迟或无覆盖时可能没有消息。
+
 ## 数据集
 
 参数使用 Yahoo 原生代码，全球指数传 `^N225` 而非目录里的 `N225.JP`。时间戳均为 Unix 毫秒。
@@ -52,6 +58,16 @@ Yahoo Finance 的多市场 K 线、批量报价和公司行动数据。18 个行
 | `yahoo:adjusted-closes` | `{"symbol":"AAPL","range":"1y"}` | `prices` 对齐 `eventTime`、`close` 和 `adjustedClose`，缺失配对的日期跳过 |
 | `yahoo:market-info` | `{"symbol":"0700.HK"}` | 名称、交易所、币种、时区、最新常规时段报价、52 周高低及本期交易时段 |
 | `yahoo:extended-hours` | `{"symbol":"AAPL"}` | 近五个交易日盘前和盘后的 5 分钟 `bars`，按上游逐日时段标记 `phase` 为 `pre` 或 `post` |
+| `yahoo:financials` | `{"symbol":"AAPL","period":"quarterly","statement":"all"}` | `reports` 按报告期倒序，按币种分行，`values` 保留 Yahoo 原始数值 |
+| `yahoo:trending` | `{"region":"US","count":20}` | `items` 含原始名次 `rank` 和 Yahoo 代码 `symbol`，无搜索量 |
+
+财报取近六年窗口内上游可用的主要科目，缓存一小时。年度、季度及滚动十二个月分别使用 `annual`（默认）、`quarterly` 和 `trailing`。
+`statement` 支持 `all`（默认）、`income`、`balance` 和 `cashflow`。滚动口径不含资产负债表。
+`asOfDate` 是报告期末，不能当作当时已公开的日期。上游可能只提供部分科目和期间。
+`unavailable` 列出整个窗口都未返回的科目。缺失字段不补零，也不会用 `OperatingRevenue` 替代 `TotalRevenue`。
+
+热门榜默认取美国前 20 名，`region` 为两个英文字母，`count` 为 1 到 50 的整数。实际覆盖取决于地区和时段。
+上游未提供榜单生成时间时 `generatedAt` 为 `null`，不能用读取时间推断榜单新鲜度。缓存五分钟。
 
 公司行动和复权收盘价缓存一小时。`range` 可选 `1mo / 3mo / 6mo / 1y / 2y / 5y / 10y`，默认 `1y`。
 公司行动的 `type` 可选 `all / dividend / split / capitalGain`，默认全部。顶层币种指报价币种，分配币种仅在上游明确给出时随事件返回。
@@ -72,7 +88,8 @@ Yahoo Finance 的多市场 K 线、批量报价和公司行动数据。18 个行
 
 ## 限制
 
-- **非官方接口**：`query1.finance.yahoo.com/v8/finance/chart` 和 `/v7/finance/spark` 没有公开文档与 SLA，按 IP 限流。遇到 HTTP 429 会返回限流错误。使用前请自行确认其条款。
+- **非官方接口**。图表、批量行情、财报、热门榜和推送没有公开的开发者契约或 SLA。匿名可连接不代表获得自动采集或再分发许可，使用前请核对[服务条款与数据来源](./THIRD-PARTY-NOTICES.md)。
+- 未提供期权链。`/v7/finance/options` 及 `/v10/finance/quoteSummary` 在匿名实测时返回 HTTP 401。财报使用可读取的时间序列接口。
 - **保留期**：`1m` 约 7 天，`5m–1h` 约 60 天，日线不限。超出保留期的窗口返回空页，不会报错。
 - **没有详情/盘口**：没有详情页数据与盘口。
 - **不支持北交所**（`920xxx` 会得到 `not-covered`）。
