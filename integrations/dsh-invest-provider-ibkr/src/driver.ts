@@ -1,0 +1,117 @@
+import { createHash } from 'node:crypto';
+import { identifier, json, list, number, record } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+
+const gateway = 'https://localhost:5000/v1/api';
+
+function numeric(value: unknown) {
+  const id = identifier(value);
+  // IBKR 用 -1 表示批量撤单。
+  if (!/^[1-9]\d*$/.test(id)) throw new Error('Invalid IBKR ID');
+  return id;
+}
+
+function ticker(raw: string) {
+  if (!Number.isSafeInteger(number(numeric(raw)))) throw new Error('Expected an IBKR conid');
+  return raw;
+}
+
+async function call(ctx: BrokerContext, path: string, method = 'GET', body?: object) {
+  return json(ctx, gateway + path, { method, body: JSON.stringify(body),
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' } });
+}
+
+async function session(ctx: BrokerContext) {
+  const id = identifier(ctx.credentials.accountId);
+  if (!/^[A-Z0-9]+$/.test(id)) throw new Error('Invalid IBKR account ID');
+  const auth = record(await call(ctx, '/iserver/auth/status', 'POST'));
+  if (auth.authenticated !== true || auth.competing !== false || auth.connected !== true || auth.fail) {
+    throw new Error('Log in to the local IBKR Client Portal Gateway');
+  }
+  const result = record(await call(ctx, '/iserver/accounts'));
+  if (result.isPaper !== (ctx.mode === 'testnet') || result.selectedAccount !== id
+    || !Array.isArray(result.accounts) || !result.accounts.includes(id)) {
+    throw new Error('Unexpected IBKR environment or selected account');
+  }
+  const props = record(record(result.acctProps)[id]);
+  if (props.hasChildAccounts !== false || props.allowCustomerTime !== false) {
+    throw new Error('Unsupported IBKR account structure');
+  }
+  return id;
+}
+
+async function portfolio(ctx: BrokerContext) {
+  const id = await session(ctx);
+  const matches = list(await call(ctx, '/portfolio/accounts')).filter(row => row.accountId === id);
+  const row = matches[0];
+  if (matches.length !== 1 || row?.currency !== 'USD' || row.tradingType !== 'CASH' || row.clearingStatus !== 'O'
+    || row.brokerageAccess !== true || row.noClientTrading !== false) throw new Error('Expected an open USD cash account');
+  return id;
+}
+
+const states = new Map<string, Progress['status']>([
+  ['PendingSubmit', 'open'], ['PreSubmitted', 'open'], ['Submitted', 'open'], ['PendingCancel', 'open'],
+  ['PreCancelled', 'open'], ['Filled', 'filled'], ['Cancelled', 'canceled'],
+]);
+
+async function lookup(ctx: BrokerContext, id: string, ref: OrderRef): Promise<Progress> {
+  const order = record(await call(ctx, '/iserver/account/order/status/' + numeric(ref.venueOrderId)));
+  if (order.account !== id || numeric(order.order_id) !== ref.venueOrderId || order.sec_type !== 'STK'
+    || order.currency !== 'USD' || order.tif !== 'DAY' || !['LIMIT', 'LMT'].includes(identifier(order.order_type))) {
+    throw new Error('Unexpected IBKR order');
+  }
+  const filledQty = number(order.cum_fill);
+  return { status: states.get(identifier(order.order_status)) ?? 'unknown', filledQty,
+    avgPrice: filledQty ? number(order.average_price) : undefined };
+}
+
+export const driver: BrokerDriver = {
+  id: 'ibkr', label: 'IBKR', currency: 'USD', modes: ['testnet', 'live'], ticker,
+  fields: [{ key: 'accountId', label: 'Account ID', secret: true, required: true }],
+  async snapshot(ctx) {
+    const id = await portfolio(ctx);
+    const ledger = record(await call(ctx, '/portfolio/' + id + '/ledger'));
+    const usd = record(ledger.USD);
+    const base = record(ledger.BASE);
+    if (usd.acctcode !== id || usd.currency !== 'USD' || base.acctcode !== id || base.currency !== 'BASE'
+      || Object.keys(ledger).some(k => !['BASE', 'USD'].includes(k))) throw new Error('Expected a USD-only IBKR ledger');
+    const positions = list(await call(ctx, '/portfolio2/' + id + '/positions'));
+    if (positions.length === 0 && number(usd.stockmarketvalue) !== 0) throw new Error('Missing IBKR positions');
+    return { cash: number(usd.cashbalance), availableCash: number(usd.settledcash), equity: number(base.netliquidationvalue),
+      positions: positions.map(row => {
+        if (row.secType !== 'STK' || row.currency !== 'USD' || (row.acctId && row.acctId !== id)) {
+          throw new Error('Unsupported IBKR position');
+        }
+        return { ticker: ticker(identifier(row.conid)), qty: number(row.position), avgPrice: number(row.avgPrice) };
+      }) };
+  },
+  async place(ctx, ticket) {
+    const conid = Number(ticker(ticket.ticker));
+    // 账户类型和持仓已由当次快照核对，发单前重读当前登录环境，不自动切换账户。
+    const id = await session(ctx);
+    const contract = record(await call(ctx, '/iserver/contract/' + conid + '/info'));
+    if ((contract.con_id ?? contract.conid) !== conid || (contract.instrument_type ?? contract.secType) !== 'STK'
+      || contract.currency !== 'USD' || contract.smart_available !== true) throw new Error('Expected IBKR SMART USD stock');
+    const orders = list(await call(ctx, '/iserver/account/' + id + '/orders', 'POST', {
+      orders: [{ acctId: id, conid, conidex: conid + '@SMART', side: ticket.side.toUpperCase(),
+        orderType: 'LMT', tif: 'DAY', quantity: ticket.qty, price: ticket.price, outsideRTH: false,
+        cOID: createHash('sha256').update(ticket.clientOrderId).digest('hex').slice(0, 32) }],
+    }));
+    const order = orders[0];
+    if (orders.length !== 1 || !order || order.id || order.error || order.message || !order.order_status) {
+      throw new Error('IBKR order requires review');
+    }
+    return numeric(order.order_id);
+  },
+  async status(ctx, ref) {
+    return lookup(ctx, await session(ctx), ref);
+  },
+  async cancel(ctx, ref) {
+    const id = await session(ctx);
+    const current = await lookup(ctx, id, ref);
+    if (current.status !== 'open') return current.status === 'canceled';
+    const result = record(await call(ctx, '/iserver/account/' + id + '/order/' + ref.venueOrderId, 'DELETE'));
+    if (result.error || numeric(result.order_id) !== ref.venueOrderId || (result.account !== null && result.account !== id)) return false;
+    return (await lookup(ctx, id, ref)).status === 'canceled';
+  },
+};
