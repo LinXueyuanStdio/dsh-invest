@@ -1,59 +1,65 @@
-/** 加密市场全天开市。回填从窗口左端向前翻页，图表历史则取右端。 */
-import type { CatalogFacet, LakeFacet, MarketCalendar } from 'dsh-invest';
-import { CRYPTO_VENUE, FREE_LIMIT, PAGE_SIZE, TIMEFRAME_MS, TIMEFRAMES, type MassiveTimeframe } from '../shared/descriptor.ts';
-import { aggregateUrl, type MassiveHistoryOptions } from './history.ts';
-import { callMassive, classifyMassiveError, MassiveError } from './http.ts';
-import { aggsBars } from './parse.ts';
-import { massiveCryptoSymbolOf } from './symbols.ts';
+/** 行情湖只接固定时长且不超过一天的周期。回填和热读使用相同的编码与市场键。 */
+import type { CatalogFacet, LakeFacet } from 'dsh-invest';
+import { closedThrough, lakeCalendars } from '../shared/calendar.ts';
+import { FREE_LIMIT, PAGE_SIZE, TIMEFRAME_MS, TIMEFRAMES } from '../shared/descriptor.ts';
+import { readAggregateBars, type MassiveHistoryOptions } from './history.ts';
+import { classifyMassiveError, MassiveError } from './http.ts';
+import { instruments } from './symbols.ts';
 
-const calendar: MarketCalendar = { timezone: 'UTC', sessions: [{ open: '00:00', close: '24:00' }], holidays: [] };
+const timeframes = TIMEFRAMES.filter((tf) => tf !== '1w' && tf !== '1M');
 
-function nextOpen(time: number, tf: MassiveTimeframe): number {
-  if (tf !== '1M') return time + TIMEFRAME_MS[tf];
-  const date = new Date(time);
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+function lakeSymbol(ticker: string): string {
+  return encodeURIComponent(ticker.trim().toUpperCase());
 }
 
-export function cryptoLake(
-  options: Omit<MassiveHistoryOptions, 'kind'>, catalog: CatalogFacet, paid: boolean,
+export function massiveLake(
+  options: MassiveHistoryOptions, id: string, catalog: CatalogFacet | undefined, paid: boolean,
 ): LakeFacet {
+  const { kind } = options;
+  const { symbol, market } = instruments[kind];
+  const calendar = lakeCalendars[kind];
   const weightPerMinute = paid ? 60 : FREE_LIMIT - 1;
-  const id = CRYPTO_VENUE;
-  const marketTypes = ['spot'];
+  const marketTypes = [market];
   const kinds = ['trade'] as const;
+  const now = options.now ?? Date.now;
   return {
-    caps: { markets: marketTypes, kinds, weightPerMinute, calendars: { spot: calendar } },
-    map: { venue: id, marketType: 'spot', ticker: (symbol) => encodeURIComponent(symbol.toUpperCase()), canonical: decodeURIComponent },
+    caps: { markets: marketTypes, kinds, weightPerMinute, calendars: { [market]: calendar } },
+    map: { venue: id, marketType: market, ticker: lakeSymbol, canonical: decodeURIComponent },
     create(port) {
-      const common = { id, marketTypes, kinds };
+      const common = { id, marketTypes, kinds, timeframes, calendar };
       return {
         ...common,
         bars: {
-          ...common, calendar,
+          ...common,
           limits: { weightPerMinute, cost: () => 1 },
           async listInstruments() {
-            const rows = await catalog.list('spot', port);
-            return rows.map(({ ticker }) => ({
-              schemaVersion: 1 as const, venue: id, marketType: 'spot', symbol: encodeURIComponent(ticker),
+            // 未选期权标的时允许按代码回填，不自动遍历全市场合约。
+            if (!catalog) return [];
+            const rows = await catalog.list(market, port);
+            return rows.map(({ ticker, description }) => ({
+              schemaVersion: 1 as const, venue: id, marketType: market, symbol: lakeSymbol(ticker),
+              ...(description ? { name: description } : {}),
               status: 'TRADING', listings: [{ validFrom: 0 }],
             }));
           },
           async fetchBars(request) {
-            const ticker = massiveCryptoSymbolOf(decodeURIComponent(request.symbol));
-            const tf = TIMEFRAMES.find((one) => one === request.tf);
-            if (request.venue !== id || request.kind !== 'trade' || request.marketType !== 'spot' || !ticker || !tf) {
-              throw new RangeError('Massive 加密行情湖不支持此序列。');
+            const ticker = symbol(decodeURIComponent(request.symbol));
+            const tf = timeframes.find((one) => one === request.tf);
+            if (request.venue !== id || request.kind !== 'trade' || request.marketType !== market || !ticker || !tf) {
+              throw new RangeError(`${id} 行情湖不支持此序列。`);
             }
-            const { from, to } = request;
+            const step = TIMEFRAME_MS[tf];
+            const from = tf === '1d' ? Math.ceil(request.from / step) * step : request.from;
+            const to = Math.min(request.to, tf === '1d' ? closedThrough(kind, now()) : now() - step);
+            if (from > to) return { records: [] };
             const limit = Math.max(1, Math.min(PAGE_SIZE, Math.floor(request.limit)));
-            const url = aggregateUrl({ ticker, timeframe: tf, from, to, limit, sort: 'asc', adjusted: false, base: options.base });
-            const body = await callMassive({ ...options, url, fetch: port.fetchJson, bucket: 'currencies' });
-            const now = (options.now ?? Date.now)();
-            const records = aggsBars(body, tf)
-              .filter(({ eventTime }) => eventTime >= from && eventTime <= to && nextOpen(eventTime, tf) <= now)
-              .slice(0, limit);
+            // 上游向下对齐到周期起点，窗口从半根开始时要为被裁掉的首根多取一个名额。
+            const bars = await readAggregateBars(options, port, {
+              ticker, timeframe: tf, from, to, limit: limit + (from % step ? 1 : 0), sort: 'asc', adjusted: false,
+            });
+            const records = bars.slice(0, limit);
             const last = records.at(-1);
-            return { records, ...(last ? { nextFrom: nextOpen(last.eventTime, tf) } : {}) };
+            return { records, ...(last ? { nextFrom: last.eventTime + step } : {}) };
           },
           classifyError(error) {
             if (classifyMassiveError(error) === 'rate-limited') return { kind: 'rate-limit', retryAfterMs: 60_000 };

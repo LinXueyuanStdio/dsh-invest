@@ -16,7 +16,7 @@ describe('massiveManifests', () => {
 
   it('美股 venue：目录 / K 线 / 报价 / 详情 / 模拟执行', () => {
     const stock = byId('massive');
-    expect(Object.keys(stock.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'quote', 'snapshot']);
+    expect(Object.keys(stock.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'lake', 'quote', 'snapshot']);
     expect(stock.facets.history!.caps).toMatchObject({
       timeframes: [...TIMEFRAMES],
       pageSize: PAGE_SIZE,

@@ -22,9 +22,9 @@ describe('aggregateUrl', () => {
   });
 
   it('期货用 resolution 与纳秒窗口', () => {
-    const url = futuresAggregateUrl({ ticker: 'GCZ6', timeframe: '1d', from: 1_000, to: 2_000, limit: 300 });
+    const url = futuresAggregateUrl({ ticker: 'GCZ6', timeframe: '5m', from: 1_000, to: 2_000, limit: 300 });
     expect(url).toContain('/futures/v1/aggs/GCZ6');
-    expect(url).toContain('resolution=1session');
+    expect(url).toContain('resolution=5min');
     expect(url).toContain('window_start.gte=1000000000');
     expect(url).toContain('window_start.lte=2000000000');
     expect(url).toContain('limit=300');

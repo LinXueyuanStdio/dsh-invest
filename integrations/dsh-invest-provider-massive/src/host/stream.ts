@@ -7,6 +7,24 @@ import { MassiveError, tokenlessError } from './http.ts';
 import { recordOf } from './parse.ts';
 import { instruments, type MassiveInstrumentKind } from './symbols.ts';
 
+/**
+ * 上游把 Key 错误和未订阅 WebSocket 都报成 auth_failed。
+ * 只用 message 消歧，不能把可能含有凭据的原文交给 Hub。
+ */
+function rejection(status: string, message: unknown): MassiveError {
+  const hint = typeof message === 'string' ? message : '';
+  if (status === 'max_connections' || /(?:maximum|max|too many) (?:concurrent )?connections|connection limit/i.test(hint)) {
+    return new MassiveError('rate-limited', 'Massive 推送连接数已达上限，请检查是否有其他连接占用同一市场。');
+  }
+  if (status === 'not_authorized' || /\b(?:plan|subscription|upgrade|entitlement)\b/i.test(hint)) {
+    return new MassiveError('forbidden', '当前 Massive 套餐没有此 WebSocket 权限，请核对市场和实时或延迟订阅。可将 stream 设为 off 使用 REST。');
+  }
+  if (status === 'auth_failed') {
+    return new MassiveError('unauthorized', 'Massive 推送认证失败，请检查当前工作区的 MASSIVE_API_KEY。');
+  }
+  return new MassiveError('upstream', 'Massive 拒绝推送请求，请检查订阅频道和标的。');
+}
+
 export function massiveStreamFacet(
   auth: MassiveAuthOptions, kind: MassiveInstrumentKind, feed: Exclude<MassiveFeed, 'off'>,
 ): StreamFacet {
@@ -99,16 +117,14 @@ function driverOf(
             send('subscribe', [...topics.keys()].join(','));
           }
           break;
-        case 'auth_failed':
-          finish(new MassiveError('unauthorized', 'Massive 推送认证失败，请检查 API Key 和套餐。'));
-          break;
         case 'success':
           if (authenticated) confirm();
           break;
+        case 'auth_failed':
         case 'error':
         case 'not_authorized':
         case 'max_connections':
-          finish(new MassiveError('forbidden', 'Massive 拒绝推送订阅，请检查频道权限与连接数。'));
+          finish(rejection(row['status'], row['message']));
       }
       return;
     }

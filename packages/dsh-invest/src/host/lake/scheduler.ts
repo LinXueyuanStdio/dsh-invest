@@ -55,11 +55,11 @@
  */
 
 import { createLogger } from '../../shared/log.ts';
-import { appendAttempt, blockedWindows, groupAttemptsBySeries, readAttempts, type AttemptEvent } from './attempts.ts';
+import { appendAttempt, blockedWindows, groupAttemptsBySeries, type AttemptEvent } from './attempts.ts';
 import { upsertCheck } from './checks.ts';
 import { readCalendar } from './calendar.ts';
 import { readChecks, type CheckRow } from './checks.ts';
-import { completionOf, readCompletions, setCompletion, type CompletionsFile } from './completions.ts';
+import { completionOf, setCompletion, type CompletionsFile } from './completions.ts';
 import { resolveCoverage, type CoverageDeps, type CoverageSegment } from './coverage.ts';
 import type { Intent, IntentsFile } from './intents.ts';
 import { lastClosedBar, marketOfDriver, openRanges, type Market } from './market.ts';
@@ -576,7 +576,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           // 「首根那天之前」的最后一格。
           const prefixTo = firstBar.eventTime - 1;
           if (prefixTo >= current.from
-            && openRanges({ calendar }, { from: current.from, to: prefixTo }).length > 0) {
+            && openRanges({ calendar }, { from: current.from, to: prefixTo }, item.key.tf).length > 0) {
             await upsertCheck(root, {
               venue: item.key.venue,
               marketType: item.key.marketType,
@@ -606,7 +606,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
          * 覆盖永远补不满，Intent 永远 done 不了。
          */
         const closedWindow = page.records.length === 0
-          && openRanges({ calendar }, { from: current.from, to: current.to }).length === 0;
+          && openRanges({ calendar }, { from: current.from, to: current.to }, item.key.tf).length === 0;
         const verifiedEmpty = page.records.length === 0
           && (closedWindow || driver.bars.emptyIsVerified === true);
         if (verifiedEmpty) {
@@ -796,7 +796,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
            * 24x7 市场永远落在时段里，因此行为与以前一致。
            */
           if (!(intent.target.to < closedEdge)) {
-            const stillOpen = openRanges(market, { from: intent.target.to, to: intent.target.to + 1 }).length > 0;
+            const stillOpen = openRanges(market, { from: intent.target.to, to: intent.target.to }, tf).length > 0;
             if (stillOpen) return false;
           }
           if (blockedWindows(attemptsBySeries.get(seriesIdOf(key)) ?? attempts, seriesIdOf(key), sinceRetry).length > 0) return false;

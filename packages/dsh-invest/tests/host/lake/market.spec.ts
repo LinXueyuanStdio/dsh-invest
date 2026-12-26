@@ -280,3 +280,22 @@ describe('openRanges', () => {
     })).toEqual([{ from: beijing('2026-10-01', '09:00'), to: beijing('2026-10-01', '15:00') - 1 }]);
   });
 });
+
+it('按整点聚合的市场从 09:00 取小时线，分钟线仍从 09:30 开始', () => {
+  const market = createMarket({
+    venue: 'example', marketType: 'stock', kinds: ['trade'],
+    calendar: {
+      timezone: 'America/New_York', hourlyAlignment: 'clock',
+      sessions: [{ open: '09:30', close: '16:00' }], holidays: [],
+    },
+  });
+  const hour = 3_600_000;
+  const from = Date.UTC(2026, 11, 1, 14);
+  const to = from + 7 * hour;
+  expect(lastClosedBar(market, '1h', to)).toBe(to - hour);
+  expect(barOpenAtOrBefore(market, '1h', from + hour / 2)).toBe(from);
+  expect(openRanges(market, { from, to }, '1h')).toEqual([{ from, to: to - 1 }]);
+  expect(openRanges(market, { from, to }, '5m')).toEqual([{ from: from + hour / 2, to: to - 1 }]);
+  expect(openRanges(market, { from, to: from }, '1h')).toEqual([{ from, to: from }]);
+  expect(openRanges(market, { from, to: from }, '5m')).toEqual([]);
+});

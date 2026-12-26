@@ -199,15 +199,10 @@ export async function resolveCoverageWithSummary(
       clipSegments(checkSegmentsOf(deps.checks, key), range),
       withData,
     );
-  /*
-   * 零长区间不能判 closed：openRanges 返回的是有时长的开市段，单点会被裁成
-   * `[t, t]` 后因 `to <= from` 丢掉；把它当成「休市」会让 latest 在没有任何数据时
-   * 误判完成。单点只由数据/台账/unknown 决定。
-   */
-  const closed = deps.calendar === undefined || range.from === range.to
+  const closed = deps.calendar === undefined
     ? []
     : subtractSegments(
-      subtractSegments(whole, openRangesOf(deps.calendar, range)),
+      subtractSegments(whole, openRanges({ calendar: deps.calendar }, range, key.tf).map(({ from, to }) => [from, to] as const)),
       mergeSegments([...withData, ...verifiedEmpty]),
     );
   const missing = subtractSegments(
@@ -268,10 +263,6 @@ function summaryOf(parts: readonly SeriesPart[], tail: SeriesTailIndex | undefin
  * 就等于把没验证的猜测当成事实。系列身份按 `seriesPath`（缺省按目录口径补）比对，
  * 所以同一市场的另一个 kind/tf 不会被顺带标成已核对。
  */
-function openRangesOf(calendar: MarketCalendar, range: { from: number; to: number }): Segment[] {
-  return openRanges({ calendar }, range).map((open) => [open.from, open.to] as const);
-}
-
 function checkSegmentsOf(checks: readonly CheckRow[], key: SeriesKey): Segment[] {
   const expected = [key.venue, key.marketType, key.symbol, key.kind, key.tf].join('/');
   return mergeSegments(

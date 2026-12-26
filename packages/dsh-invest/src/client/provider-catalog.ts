@@ -477,7 +477,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     order: 18,
     chips: ['quote', 'catalog', 'snapshot', 'detail', 'news', 'profile', 'index', 'fundamental', 'trading'],
     summary: { zh: '美股、指数、外汇、加密、期货和期权的 K 线、批量报价与可选推送，需 MASSIVE_API_KEY。', en: 'Bars, quotes and optional streaming for US equities, indices, FX, crypto, futures and options. Requires MASSIVE_API_KEY.' },
-    coverage: { zh: '1 分钟至月线、美股简况与新闻、美股模拟盘、加密行情湖、逐笔与涨跌榜、期权分析、宏观与财务数据', en: 'Minute to monthly bars, US profiles, news and paper trading, crypto backfill, ticks, movers, option analytics, macro and financial data' },
+    coverage: { zh: '1 分钟至月线、美股简况与新闻、美股模拟盘、六类市场行情湖、逐笔与涨跌榜、期权分析、宏观与财务数据', en: 'Minute to monthly bars, US profiles, news and paper trading, backfill for all six markets, ticks, movers, option analytics, macro and financial data' },
     docs: `${REPO}/integrations/dsh-invest-provider-massive`,
     configurable: true,
   },

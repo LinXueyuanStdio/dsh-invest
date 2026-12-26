@@ -128,3 +128,22 @@ describe('Massive 推送', () => {
     expect(bad.urls).toEqual([]);
   });
 });
+
+it.each([
+  ['auth_failed', 'Your plan does not include WebSocket access. Please upgrade.', 'forbidden'],
+  ['auth_failed', 'Invalid api key', 'unauthorized'],
+  ['auth_failed', 'Maximum concurrent connections reached', 'rate-limited'],
+  ['max_connections', '', 'rate-limited'],
+  ['not_authorized', '', 'forbidden'],
+  ['error', 'invalid ticker', 'upstream'],
+])('%s %s 在握手阶段明确失败且不回显上游信息', async (status, hint, code) => {
+  const c = connection(ticker);
+  const driver = await massiveStreamFacet(auth, 'stock', 'realtime').connect(c.init);
+  c.open();
+  c.status('connected');
+  c.receive({ ev: 'status', status, message: hint + ' test-secret' });
+  c.status('auth_success');
+  await expect(driver.ready).rejects.toMatchObject({ code, message: expect.not.stringContaining('test-secret') });
+  expect(c.sent).toHaveLength(1);
+  expect(c.closes()).toBe(1);
+});

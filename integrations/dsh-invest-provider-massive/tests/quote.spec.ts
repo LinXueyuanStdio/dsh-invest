@@ -76,7 +76,7 @@ describe('massiveQuoteFacet', () => {
     expect(batch.rows[0]!.cells).toEqual({ open: 100, low: 99 });
     expect(fake.calls).toHaveLength(2);
     expect(fake.calls[1]!.url).toContain('/range/1/day/');
-    expect(fake.calls[1]!.url).toContain(`/range/1/day/${NOW - 14 * DAY}/${NOW}`);
+    expect(fake.calls[1]!.url).toContain('/range/1/day/2026-11-17/2026-12-01');
   });
 
   it('文法语外的代码放 missing，不抛整批', async () => {

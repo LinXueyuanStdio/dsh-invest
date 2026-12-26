@@ -2,12 +2,12 @@
 
 Massive（原 Polygon）的六类市场行情与 58 个数据集。接口范围见[官方索引](https://massive.com/docs/llms.txt)。
 
-| venue | 示例代码 | 历史与批量报价以外的能力 |
+| venue | 示例代码 | 历史、批量报价和行情湖以外的能力 |
 |---|---|---|
 | `massive` 美股 | `AAPL` / `BRK.B` | 目录、全市场快照、新闻、简况、模拟执行 |
 | `massive.index` 指数 | `I:SPX` / `I:NDX` | 目录 |
 | `massive.fx` 外汇 | `C:EURUSD` | 目录、全市场快照 |
-| `massive.crypto` 加密 | `X:BTCUSD` | 目录、全市场快照、行情湖回填与热读 |
+| `massive.crypto` 加密 | `X:BTCUSD` | 目录、全市场快照 |
 | `massive.futures` 期货 | `GCZ6` | 在市合约目录 |
 | `massive.options` 期权 | `O:SPY280121C00750000` | 按标的加载在市合约目录 |
 
@@ -48,18 +48,32 @@ config:
 加密推送识别 USD、EUR、GBP、JPY、AUD、BTC、ETH、USDT、USDC 计价的代码。
 非 1 分钟 K 线走宿主历史轮询。详见[官方 WebSocket 指南](https://massive.com/docs/websocket/quickstart)。
 
+**鉴权排查**。REST 请求成功只能说明 Key 对该接口有效。WebSocket 返回 `auth_failed` 时，
+插件会区分套餐未授权（`forbidden`）、Key 认证失败（`unauthorized`）和连接数超限（`rate-limited`）。
+先核对订阅的市场、实时或延迟权限，以及是否有其他客户端占用连接。
+例如[加密逐笔](https://massive.com/docs/websocket/crypto/trades)需要相应的货币数据订阅。
+本地设置 `plan: paid` 不会开通上游权限。只用 REST 时可设 `stream: off`，行情湖仍可回填。
+
 ## 覆盖范围
 
 **K 线**：`1m / 5m / 15m / 30m / 1h / 1d / 1w / 1M`。美股 `adjust` 声明 `none` 与 `qfq`
-（`qfq` 对应上游 `adjusted=true`，只按拆股调整）。上游聚合端点的 `limit` 数的是基础聚合，
-本包已经按周期换算（`limit × 基础因子`，期货 `1d` 对应 `1session`）。单页 800 根。
+（`qfq` 对应上游 `adjusted=true`，只按拆股调整）。v2 聚合端点的 `limit` 数的是基础聚合，
+本包按周期换算。期货 v1 按返回根数计，日线使用 `1session`。单页最多 800 根。
 
 **报价**按市场批量读取快照，每批最多 50 只。若快照返回 403 或缺少某只标的，
 尝试读取其最近两根日线，期货取交易时段聚合。回退报价的时间是交易日的 UTC 零点。
 限流时保留已成功的行，其余放在 `missing`。全市场快照不做逐只回退。
 
-**加密行情湖**用 REST 按时间升序回填，只写已经收盘的 K 线。湖中标的按路径段编码，
-热读将 `X:BTCUSD` 映射到同一份数据。
+**行情湖**支持以上六类市场的回填和热读。REST 按时间升序取已收盘的 `trade` K 线，
+支持 `1m / 5m / 15m / 30m / 1h / 1d`，美股使用未复权价格。标的代码中的冒号在湖内按路径段编码。
+期权未设 `optionUnderlyings` 时目录为空，仍可按完整合约代码回填。
+
+- 日线用交易日的 UTC 零点标记。美股、指数和期权按纽约常规时段规划，小时线按整点对齐。
+  日历包含 2024 至 2029 年 NYSE 全日休市日，提前收市日仍按常规收盘时间确认日线。
+- [期货聚合](https://massive.com/docs/rest/futures/aggregates)按前一晚的开盘时间查询，
+  用 `session_end_date` 标记交易日。回填日历用 UTC+2 的工作日覆盖 CME 夜盘。
+- 加密全天开放。外汇按 UTC 排除周六，保留周日晚间。期货的产品假期、维护时段和外汇周末
+  的部分休市时段没有逐一建模，无成交时保留缺口，不合成 K 线。
 
 **美股详情**：`/v2/reference/news` 的个股新闻（游标透传）与 `/v3/reference/tickers/{ticker}`
 的公司简况（文本简介 + 基本信息 + 标识）。

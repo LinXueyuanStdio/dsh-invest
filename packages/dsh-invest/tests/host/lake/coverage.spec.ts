@@ -295,7 +295,28 @@ describe('lake resolveCoverage 的单点区间', () => {
   });
 });
 
-describe('lake resolveCoverage 的日线周末', () => {
+describe('lake resolveCoverage 的日线交易日', () => {
+  it('日线以 UTC 日期为标签，不能拿盘中交易时段裁掉首尾日期', async () => {
+    await makeRoot();
+    await openCache();
+    const day = 86_400_000;
+    const calendar = {
+      timezone: 'America/New_York',
+      sessions: [{ open: '09:30', close: '16:00' }],
+      holidays: ['2026-10-27'],
+    };
+    const segments = await resolveCoverage(
+      { ...deps(), calendar },
+      { ...key, symbol: 'DAILY', tf: '1d' },
+      { from: T0, to: T0 + 2 * day },
+    );
+    expect(segments).toEqual([
+      { from: T0, to: T0 + day - 1, status: 'missing' },
+      { from: T0 + day, to: T0 + 2 * day - 1, status: 'closed', reason: '日历休市' },
+      { from: T0 + 2 * day, to: T0 + 2 * day, status: 'missing' },
+    ]);
+  });
+
   it('日线跨周末时，休市日标 closed 而不是 missing', async () => {
     await makeRoot();
     await openCache();

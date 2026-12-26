@@ -86,18 +86,6 @@ export const FUTURES_RESOLUTION: Readonly<Record<MassiveTimeframe, string>> = {
   '1M': '1month',
 };
 
-/** 期货聚合以这些周期为「基础聚合」来计 `limit`。日/周/月以 session 计。 */
-export const FUTURES_BASE: Readonly<Record<MassiveTimeframe, number>> = {
-  '1m': 1,
-  '5m': 5,
-  '15m': 15,
-  '30m': 30,
-  '1h': 60,
-  '1d': 1,
-  '1w': 5,
-  '1M': 20,
-};
-
 /**
  * 单页 bar 数。
  *

@@ -112,11 +112,12 @@ export function futuresBars(body: unknown, timeframe: string): Bar[] {
     const l = numberOf(row['low']);
     const c = numberOf(row['close']);
     if (startNs === undefined || o === undefined || h === undefined || l === undefined || c === undefined) continue;
-    let eventTime: number | undefined;
+    let eventTime: number;
     if (timeframe === '1d') {
       const end = textOf(row['session_end_date']);
-      const parsed = end === undefined ? undefined : Date.parse(`${end}T00:00:00Z`);
-      eventTime = parsed === undefined || Number.isNaN(parsed) ? dayFloor(startNs / NS_PER_MS) : parsed;
+      if (!end) continue;
+      eventTime = Date.parse(`${end}T00:00:00Z`);
+      if (!Number.isFinite(eventTime) || new Date(eventTime).toISOString().slice(0, 10) !== end) continue;
     } else if (timeframe === '1m' || timeframe === '5m' || timeframe === '15m' || timeframe === '30m' || timeframe === '1h') {
       eventTime = Math.floor(startNs / NS_PER_MS);
     } else {

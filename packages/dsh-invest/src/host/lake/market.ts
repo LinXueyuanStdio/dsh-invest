@@ -163,7 +163,7 @@ export function lastClosedBar(market: Market, tf: Timeframe, now: number): numbe
 
   const timezone = calendar.timezone;
   const holidays = new Set(calendar.holidays);
-  const sessions = sortedSessions(calendar);
+  const sessions = sortedSessions(calendar, tf);
   const today = localDayAt(timezone, now);
 
   if (tf === '1d') {
@@ -210,7 +210,7 @@ export function lastClosedBar(market: Market, tf: Timeframe, now: number): numbe
  * 与 {@link lastClosedBar} 只差「收没收盘」：这里回答「`at` 这一刻落在哪根 bar 上」。
  * 下载目标必须落在这条网格上 —— bar 的 `eventTime` 是它的起点，终点留在两根 bar 之间
  * 时，请求窗口、尝试记录与进度分母都停在一个下不到的时刻上。日线按 UTC 00:00 取整；
- * 分钟/小时线锚在 session 开盘（09:30 起的 1h 是 09:30 / 10:30）。
+ * 分钟/小时线默认锚在 session 开盘，日历可以指定小时线按整点对齐。
  *
  * 往前 400 天都找不到 session 时原样返回 `at`；这种日历下整段都是 closed。
  */
@@ -223,7 +223,7 @@ export function barOpenAtOrBefore(market: Market, tf: Timeframe, at: number): nu
 
   const timezone = calendar.timezone;
   const holidays = new Set(calendar.holidays);
-  const sessions = sortedSessions(calendar);
+  const sessions = sortedSessions(calendar, tf);
   const today = localDayAt(timezone, at);
   for (let offset = 0; offset <= MAX_LOOKBACK_DAYS; offset += 1) {
     const day = addLocalDays(today, -offset);
@@ -263,7 +263,7 @@ export function barCoverEnd(market: Pick<Market, 'calendar'>, tf: Timeframe, ope
 
   const timezone = calendar.timezone;
   const day = localDayAt(timezone, open);
-  for (const session of sortedSessions(calendar)) {
+  for (const session of sortedSessions(calendar, tf)) {
     const sessionOpen = epochOfLocal(timezone, day, session.open);
     const sessionClose = epochOfLocal(timezone, day, session.close);
     if (open < sessionOpen || open >= sessionClose) continue;
@@ -283,20 +283,25 @@ export function barCoverEnd(market: Pick<Market, 'calendar'>, tf: Timeframe, ope
  *
  * 24x7 的市场原样返回输入区间——它没有「时段」，展开只会得到同一段。
  */
-export function openRanges(market: Pick<Market, 'calendar'>, range: TimeRange): TimeRange[] {
+export function openRanges(market: Pick<Market, 'calendar'>, range: TimeRange, tf?: Timeframe): TimeRange[] {
   if (!Number.isFinite(range.from) || !Number.isFinite(range.to)) {
     throw new TypeError('lake: 区间端点必须是有限数');
   }
-  const calendar = market.calendar;
+  // 日线按交易日的 UTC 零点标记，覆盖整天。盘中时段只决定何时收线，
+  // 不能把当日零点或最后一个交易日当成休市。
+  const calendar = tf === '1d'
+    ? { ...market.calendar, timezone: 'UTC', sessions: [{ open: '00:00', close: '24:00' }] }
+    : market.calendar;
   const start = calendar.firstDay === undefined
     ? range.from
     : Math.max(range.from, epochOfLocal(calendar.timezone, dayOfKey(calendar.firstDay), 0));
-  if (range.to <= start) return [];
+  // 单根 bar 的查询也是闭区间。未指定周期时保留时段查询的零长语义。
+  if (range.to < start || (range.to === start && tf === undefined)) return [];
   if (isAlwaysOpen(calendar)) return [{ from: start, to: range.to }];
 
   const timezone = calendar.timezone;
   const holidays = new Set(calendar.holidays);
-  const sessions = sortedSessions(calendar);
+  const sessions = sortedSessions(calendar, tf);
   const lastDay = localDayAt(timezone, range.to);
   const out: { from: number; to: number }[] = [];
   for (let day = localDayAt(timezone, start); compareLocalDays(day, lastDay) <= 0; day = addLocalDays(day, 1)) {
@@ -341,6 +346,7 @@ function normalizeCalendar(input: MarketCalendar): MarketCalendar {
     timezone: input.timezone,
     sessions,
     holidays,
+    ...(input.hourlyAlignment === undefined ? {} : { hourlyAlignment: input.hourlyAlignment }),
     ...(input.firstDay === undefined ? {} : { firstDay: input.firstDay }),
   };
 }
@@ -365,9 +371,14 @@ function clockMinutes(value: string): number {
   return minutes;
 }
 
-function sortedSessions(calendar: MarketCalendar): SessionBounds[] {
+function sortedSessions(calendar: MarketCalendar, tf?: Timeframe): SessionBounds[] {
   return calendar.sessions
-    .map((session) => sessionBounds(session))
+    .map((session) => {
+      const bounds = sessionBounds(session);
+      return tf === '1h' && calendar.hourlyAlignment === 'clock'
+        ? { open: Math.floor(bounds.open / 60) * 60, close: bounds.close }
+        : bounds;
+    })
     .sort((left, right) => left.open - right.open);
 }
 

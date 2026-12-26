@@ -1,9 +1,10 @@
 /** Massive 的六类市场。 */
 
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
-import type { VenueManifest } from 'dsh-invest';
+import type { CatalogFacet, VenueManifest } from 'dsh-invest';
 import type { MassiveFeed } from '../config.ts';
-import { cryptoLake } from '../host/lake.ts';
+import { US_STOCK_CLOCK } from './calendar.ts';
+import { massiveLake } from '../host/lake.ts';
 import { massiveStreamFacet } from '../host/stream.ts';
 import type { MassiveAuthOptions } from '../host/auth.ts';
 import { massiveCatalogFacet, massiveFuturesCatalogFacet, massiveOptionsCatalogFacet } from '../host/catalog.ts';
@@ -40,21 +41,7 @@ import {
   SOURCE_LABEL,
 } from './descriptor.ts';
 
-/** NYSE 假期（2024–2026；与 fmp / polygon 同一份表）。 */
-export const US_MARKET_HOLIDAYS = [
-  '2024-01-01', '2024-01-15', '2024-02-19', '2024-03-29', '2024-05-27',
-  '2024-06-19', '2024-07-04', '2024-09-02', '2024-11-28', '2024-12-25',
-  '2025-01-01', '2025-01-20', '2025-02-17', '2025-04-18', '2025-05-26',
-  '2025-06-19', '2025-07-04', '2025-09-01', '2025-11-27', '2025-12-25',
-  '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25',
-  '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
-];
-
-const US_STOCK_CLOCK = {
-  timezone: 'America/New_York',
-  sessions: [{ open: '09:30', close: '16:00' }],
-  holidays: US_MARKET_HOLIDAYS,
-} as const;
+export { US_MARKET_HOLIDAYS } from './calendar.ts';
 
 /** 造 manifest 的入参。 */
 export interface MassiveManifestOptions {
@@ -71,14 +58,13 @@ export interface MassiveManifestOptions {
 export function massiveManifests(options: MassiveManifestOptions): VenueManifest[] {
   const { auth, gate, base, now, stream = 'off' } = options;
   const source = { auth, gate, base, now };
-  const data = (kind: MassiveInstrumentKind) => ({
+  const data = (kind: MassiveInstrumentKind, id: string, catalog?: CatalogFacet) => ({
+    ...(catalog ? { catalog } : {}),
+    lake: massiveLake({ ...source, kind }, id, catalog, options.paid === true),
     history: massiveHistoryFacet({ ...source, kind }),
     quote: massiveQuoteFacet(source, kind),
     ...(stream === 'off' ? {} : { stream: massiveStreamFacet(auth, kind, stream) }),
     ...(kind === 'stock' || kind === 'fx' || kind === 'crypto' ? { snapshot: massiveSnapshotFacet(source, kind) } : {}),
-  });
-  const cryptoCatalog = massiveCatalogFacet({
-    ...source, bucket: 'currencies', market: 'crypto', rowType: 'crypto', accept: massiveCryptoAccepts,
   });
   const underlyings = [...new Set((options.optionUnderlyings ?? []).flatMap((value) => {
     const symbol = massiveStockSymbolOf(value);
@@ -101,14 +87,13 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
         clock: US_STOCK_CLOCK,
       }],
       facets: {
-        catalog: massiveCatalogFacet({
+        ...data('stock', SOURCE_ID, massiveCatalogFacet({
           ...source,
           bucket: 'stocks',
           market: 'stocks',
           rowType: 'stock',
           accept: massiveStockAccepts,
-        }),
-        ...data('stock'),
+        })),
         detail: massiveDetailFacet(source),
         execution: cashPaperExecution(SOURCE_ID, {
           market: 'stock', currency: 'USD', tickerOf: massiveStockSymbolOf,
@@ -130,14 +115,13 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
         clock: US_STOCK_CLOCK,
       }],
       facets: {
-        catalog: massiveCatalogFacet({
+        ...data('index', INDEX_VENUE, massiveCatalogFacet({
           ...source,
           bucket: 'indices',
           market: 'indices',
           rowType: 'index',
           accept: massiveIndexAccepts,
-        }),
-        ...data('index'),
+        })),
       },
     },
     {
@@ -155,14 +139,13 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
         clock: { timezone: 'UTC', sessions: [{ open: '00:00', close: '24:00' }] },
       }],
       facets: {
-        catalog: massiveCatalogFacet({
+        ...data('fx', FX_VENUE, massiveCatalogFacet({
           ...source,
           bucket: 'currencies',
           market: 'fx',
           rowType: 'fx',
           accept: massiveFxAccepts,
-        }),
-        ...data('fx'),
+        })),
       },
     },
     {
@@ -179,9 +162,9 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
         symbols: { matches: massiveCryptoAccepts },
       }],
       facets: {
-        catalog: cryptoCatalog,
-        lake: cryptoLake(source, cryptoCatalog, options.paid === true),
-        ...data('crypto'),
+        ...data('crypto', CRYPTO_VENUE, massiveCatalogFacet({
+          ...source, bucket: 'currencies', market: 'crypto', rowType: 'crypto', accept: massiveCryptoAccepts,
+        })),
       },
     },
     {
@@ -198,11 +181,10 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
         symbols: { matches: massiveFuturesAccepts },
       }],
       facets: {
-        catalog: massiveFuturesCatalogFacet({
+        ...data('futures', FUTURES_VENUE, massiveFuturesCatalogFacet({
           ...source,
           accept: massiveFuturesAccepts,
-        }),
-        ...data('futures'),
+        })),
       },
     },
     {
@@ -223,8 +205,7 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
         clock: US_STOCK_CLOCK,
       }],
       facets: {
-        ...data('option'),
-        ...(underlyings.length ? { catalog: massiveOptionsCatalogFacet(source, underlyings) } : {}),
+        ...data('option', OPTIONS_VENUE, underlyings.length ? massiveOptionsCatalogFacet(source, underlyings) : undefined),
       },
     },
   ];
