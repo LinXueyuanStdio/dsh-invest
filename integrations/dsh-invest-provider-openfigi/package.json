@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-openfigi",
   "description": "TICKER、ISIN、CUSIP 或 SEDOL 到 FIGI、交易所代码与证券类型的映射；无需 API Key，免费；可选。 | Mapping from TICKER, ISIN, CUSIP or SEDOL to FIGI, exchange code and security type; no API key needed, free; optional.",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

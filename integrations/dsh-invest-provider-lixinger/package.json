@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-lixinger",
   "description": "指数估值、成分与跟踪基金，个股估值与财务，以及基金资料、净值和分红；需要理杏仁 API Key；可选。 | Index valuation, constituents and tracking funds, company valuation and financials, and fund profiles, NAV and dividends; requires a Lixinger API key; optional.",
-  "version": "0.11.7",
+  "version": "0.11.8",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

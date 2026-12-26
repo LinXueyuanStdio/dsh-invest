@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-tickdb",
   "description": "TickDB A 股 / 港股 / 美股行情",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "type": "module",
   "license": "MIT",
   "author": {

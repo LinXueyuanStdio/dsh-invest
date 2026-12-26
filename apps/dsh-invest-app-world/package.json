@@ -2,7 +2,7 @@
   "name": "dsh-invest-app-world",
   "description": "DSH 投资「世界」应用：按真实发展指标着色的可交互地球，联动世界银行 71 个数据库的指标、国家档案、对比与 AI 研究提示；下游应用的参考实现。 | DSH Invest World app: an interactive globe coloured by real development indicators, linked to World Bank data, country profiles, comparisons and AI research prompts; a reference for downstream apps.",
   "icon": "icon.svg",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",

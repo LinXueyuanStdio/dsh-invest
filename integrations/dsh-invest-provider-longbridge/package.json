@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-longbridge",
   "description": "港股与美股行情、盘口和资讯，以及长桥账户交易；需要长桥 API Key；可选。 | Hong Kong and US quotes, depth and news, plus trading through a Longbridge account; requires Longbridge API credentials; optional.",
-  "version": "0.7.7",
+  "version": "0.7.8",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

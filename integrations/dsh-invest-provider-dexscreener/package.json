@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-dexscreener",
   "description": "跨链 DEX 交易对关键词搜索，含价格、24 小时涨跌、成交额、流动性与快照；无需 API Key，免费；可选。 | Keyword search across cross-chain DEX pairs with price, 24-hour change, volume, liquidity and snapshots; no API key needed, free; optional.",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
