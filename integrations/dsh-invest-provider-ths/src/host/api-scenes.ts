@@ -1,5 +1,6 @@
 import type { SceneBinding } from 'dsh-invest';
 import { invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
+import { defaultLimitUpDay } from './datasets.ts';
 import { articleUrl } from './news.ts';
 import { etfCode, indexCode, stockCode } from './symbols.ts';
 
@@ -156,7 +157,11 @@ export function sceneQuery(id: string, input: Readonly<Row>) {
     const { limit, ...rest } = input;
     if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 200) invalid('Invalid THS row limit');
     if (id === 'ths:api-flash') return { tag_id: 21103, seq: '0', ...rest };
-    return id === 'ths:api-limit-up' ? { ...rest, size: limit } : rest;
+    if (id === 'ths:api-limit-up') {
+      const date_ms = Date.parse(defaultLimitUpDay() + 'T00:00:00+08:00');
+      return { date_ms, ...rest, size: limit };
+    }
+    return rest;
   }
   return input;
 }

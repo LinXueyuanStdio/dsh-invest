@@ -4,27 +4,21 @@
 
 | 角色 | 有没有第三方代码进包 | 说明 |
 |---|---|---|
-| `lib/index.js` | **没有** | 自包含 ESM；只用标准库的 `URLSearchParams` 拼查询串 |
+| `lib/index.js` | **没有** | 自包含 ESM；使用 Node.js 标准库及内置 Web API |
 | `dsh-invest` | **没有** | 只有 `import type`，构建期被擦除；运行期由宿主提供 |
 | 构建期 | 不适用 | `esbuild` / `typescript` / `vitest` 都是 `devDependencies`，不进包 |
 
 ## 数据来源
 
-数据来自同花顺（10jqka）的公开 JSON 端点：
+[同花顺 Financial-API](https://github.com/Hithink-Tech-Org/Financial-API) 提供官方接口文档。
+本包通过宿主请求 `https://fuyao.aicubes.cn/api/`，使用用户配置的 API Key。
+调用权限、额度和数据使用范围由上游账号与服务条款决定。本包不分发官方客户端或凭据。
 
-`https://dq.10jqka.com.cn/fuyao/hot_list_data/out/hot_list/v1/stock`
+原有免 Key 数据来自同花顺的 `dq.10jqka.com.cn`、`data.hexin.cn`、
+`data.10jqka.com.cn` 和 `zx.10jqka.com.cn`。这些端点的结构与可用性可能改变。
+题材与点评由上游提供。交易日休市表复用本仓库 BaoStock 接入的节假日快照。
 
-本包只读取排名字段、涨跌幅、概念标签与题材归因标题，折成发现页的榜单行。
-
-本包与同花顺**没有**隶属或合作关系，也不代表其认可本项目。
-
-使用前请注意：
-
-- 上游没有对本包的 SLA 承诺，响应形状可能变化；本包对形状的假设由 `tests/`
-  钉住（fixture 是 2026-11-18 的真实响应片段），上游一改就会在测试里先红；
-- 这是**借用的公开端点**：请按 provider 的限速使用（本包声明 5s 下限），
-  不要高频抓取或再分发；
-- 题材归因/点评是上游（含 AI 生成内容）的表述，不是本包的判断，也不构成投资建议。
+本包与同花顺没有隶属或合作关系。软件许可证不授予行情、新闻或其他上游数据的再分发权。
 
 ## 与核心的许可边界
 

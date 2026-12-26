@@ -88,11 +88,27 @@ it('advertises only forward-adjusted ETF bars even when the wire adjustment is n
   const etf = manifests(new ThsClient(() => undefined, () => 'key')).find(v => v.id === 'ths.sh.etf')!;
   const history = etf.facets.history!;
   const id = { ...series, venue: etf.id, family: 'etf', symbol: '510300' } as const;
-  const api = port({ item: [bar], adjust: null });
-  expect(history.caps.adjust).toEqual(['qfq']);
-  await expect(history.fetch({ series: { ...id, adjust: 'none' } }, api)).rejects.toMatchObject({ code: 'bad-args' });
-  await expect(history.fetch({ series: id, to: Date.UTC(2000, 1) }, api)).rejects.toMatchObject({ code: 'not-covered' });
-  expect((await history.fetch({ series: id, to: at + 86400000 }, api)).bars).toHaveLength(1);
-  expect(api.fetchJson).toHaveBeenCalledTimes(1);
-  expect(api.fetchJson.mock.calls[0]![0]).not.toContain('adjust');
+  const api = port({ item: [{ ...bar, date_ms: Date.UTC(2000, 1) }, bar], adjust: null });
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(at + 86400000);
+  try {
+    expect(history.caps.adjust).toEqual(['qfq']);
+    await expect(history.fetch({ series: { ...id, adjust: 'none' } }, api)).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(history.fetch({ series: id, to: Date.UTC(2000, 1) }, api)).rejects.toMatchObject({ code: 'not-covered' });
+    expect((await history.fetch({ series: id, to: at + 86400000 }, api)).bars).toHaveLength(1);
+    expect(api.fetchJson).toHaveBeenCalledTimes(1);
+    expect(api.fetchJson.mock.calls[0]![0]).not.toContain('adjust');
+  } finally { clock.mockRestore(); }
+});
+
+it('deduplicates the timeline page and stops when the cursor does not advance', async () => {
+  const article = { id: '9223372036854775805', title: 'News', publish_time_ms: at, jump_url: 'javascript:alert(0)' };
+  const api = port({ items: [article, article], has_more: true, offset: 'opaque==' });
+  const page = await venue.facets.detail!.news!({ venue: venue.id, ticker: '600519', cursor: 'opaque==', locale: 'zh' },
+    { ...api, now: Date.now, warn: () => {} });
+  if (!page.ok) throw new Error('Expected a news page');
+  expect(page.data.items).toHaveLength(1);
+  expect(page.data.items[0]?.id).toBe(article.id);
+  expect(page.data.items[0]?.url).toBeUndefined();
+  expect(page.data.nextCursor).toBeUndefined();
+  expect(new URL(api.fetchJson.mock.calls[0]![0]).searchParams.get('offset')).toBe('opaque==');
 });

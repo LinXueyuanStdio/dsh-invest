@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import type { DatasetProvider, InvestHostCtx } from 'dsh-invest';
+import { describe, expect, it, vi } from 'vitest';
+import type { DatasetProvider, InvestHostCtx, ProviderConfigBackend, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
 describe('apply', () => {
@@ -12,6 +12,7 @@ describe('apply', () => {
         disposers.push(typeof dispose === 'function' ? dispose : () => {});
       },
       invest: {
+        provideProviderConfig() { throw new Error('registry unavailable'); },
         provideDatasets(batch: readonly DatasetProvider[]) {
           datasets.push(...batch);
           return () => { datasets.splice(0, datasets.length); };
@@ -22,6 +23,9 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-ths');
     expect(inject).toEqual(['invest']);
     apply(ctx);
+    expect(datasets).toHaveLength(114);
+    expect(new Set(datasets.map(d => d.id)).size).toBe(114);
+    expect(datasets.every(d => d.plugin === name)).toBe(true);
     expect(datasets.map((one) => one.id)).toEqual(expect.arrayContaining(['ths:hot-list', 'ths:northbound', 'ths:limit-up', 'ths:hot-reason', 'ths:lockup', 'ths:api-search']));
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
@@ -59,4 +63,41 @@ describe('apply', () => {
     for (const dispose of disposers) dispose();
     expect(bindings).toHaveLength(0);
   });
+});
+
+it('registers the secret field, six venues and only resolvable scene sources together', async () => {
+  const configs: ProviderConfigBackend[] = [];
+  const venues: VenueManifest[] = [];
+  const datasets: DatasetProvider[] = [];
+  const bindings: string[] = [];
+  const disposers: Array<() => void> = [];
+  const ctx = {
+    effect(fn: () => () => void) { disposers.push(fn()); },
+    invest: {
+      provideProviderConfig(config: ProviderConfigBackend) { configs.push(config); return () => configs.pop(); },
+      provideVenues(batch: VenueManifest[]) { venues.push(...batch); return () => venues.splice(0); },
+      provideDatasets(batch: DatasetProvider[]) { datasets.push(...batch); return () => datasets.splice(0); },
+      provideSceneBinding(binding: { source: string }) { bindings.push(binding.source); return () => bindings.pop(); },
+    },
+  } as unknown as InvestHostCtx;
+  vi.stubEnv('HITHINK_FINANCE_API_KEY', undefined);
+  try {
+    apply(ctx);
+    expect(configs).toMatchObject([{ id: 'ths', plugin: name, fields: [
+      { key: 'apiKey', kind: 'secret', env: 'HITHINK_FINANCE_API_KEY' },
+    ] }]);
+    expect(venues).toHaveLength(6);
+    expect(venues.every(v => v.requiresApiKey && v.plugin === name)).toBe(true);
+    expect(bindings).toHaveLength(16);
+    expect(bindings.every(source => datasets.some(d => d.id === source))).toBe(true);
+    const fetchJson = vi.fn();
+    const search = datasets.find(d => d.id === 'ths:api-search')!;
+    await expect(search.read({ params: { q: '600519' }, port: { fetchJson }, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'unconfigured' });
+    expect(fetchJson).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+    for (const dispose of disposers.reverse()) dispose();
+  }
+  expect([...configs, ...venues, ...datasets, ...bindings]).toEqual([]);
 });

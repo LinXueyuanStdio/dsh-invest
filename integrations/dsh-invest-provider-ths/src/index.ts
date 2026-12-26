@@ -20,7 +20,16 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   const client = new ThsClient(() => ctx.invest.credentials);
-  ctx.effect(() => ctx.invest.provideProviderConfig?.(client.config(name)), 'ths:config');
+  ctx.effect(() => {
+    try {
+      return ctx.invest.provideProviderConfig?.(client.config(name));
+    } catch {
+      // Some host compositions expose this method without a config registry.
+      // Public datasets and environment credentials must still work there.
+      const { logger } = ctx as InvestHostCtx & { logger?: { warn?(message: string): void } };
+      logger?.warn?.('同花顺配置面不可用，仍可通过宿主凭据或环境变量配置 API Key');
+    }
+  }, 'ths:config');
   ctx.effect(() => ctx.invest.provideDatasets(
     [...thsDatasets(), ...apiDatasets(client)].map((provider) => ({ ...provider, plugin: name })),
   ), 'ths:datasets');

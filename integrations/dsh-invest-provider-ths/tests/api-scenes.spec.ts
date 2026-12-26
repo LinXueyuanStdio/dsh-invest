@@ -17,7 +17,7 @@ async function scene(id: string, params: Record<string, unknown>, data: unknown)
 }
 
 it('does not select unconfigured or incompatible targets', async () => {
-  const scoped = new ThsClient(() => ({ set: vi.fn(), resolve: async (_, workspace) => workspace ? { value: 'key' } : undefined }));
+  const scoped = new ThsClient(() => ({ set: vi.fn(), resolve: async (_, workspace) => workspace ? { value: 'key' } : undefined }), () => undefined);
   const binding = bindings(scoped).find(b => b.scene === 'instrument:financials')!;
   expect(await binding.supports!({ params })).toBe(false);
   expect(await binding.supports!({ params, workspace: 'A' })).toBe(true);
@@ -81,4 +81,17 @@ it('uses disclosed equity weights for ETF holdings, filtering out bonds and othe
   ] });
   expect(result.query.get('thscode')).toBe('510300.SH');
   expect(result.payload).toEqual({ ticker: '510300', asOf: '2026-06-30', rows: [{ code: '600519', name: 'A', market: 1, weightPercent: 4.67 }] });
+});
+
+it('uses Friday at Shanghai midnight for weekend limit-up scenes and respects explicit dates', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(Date.parse('2026-12-25T16:05:00Z'));
+    const page = { pagination: { total: 0 }, item: [] };
+    const latest = await scene('market:a-share-limit-up', { limit: 20 }, page);
+    expect(latest.query.get('date_ms')).toBe(String(Date.parse('2026-12-25T00:00:00+08:00')));
+    const date_ms = Date.parse('2026-12-23T00:00:00+08:00');
+    const explicit = await scene('market:a-share-limit-up', { limit: 20, date_ms }, page);
+    expect(explicit.query.get('date_ms')).toBe(String(date_ms));
+  } finally { vi.useRealTimers(); }
 });

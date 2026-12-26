@@ -34,6 +34,8 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
     description: { zh: '需要 API Key。GET ' + route.path, en: 'API key required. GET ' + route.path },
     params: route.params,
     minIntervalMs: 60_000,
+    // A full ticker page or ten daily histories can exceed the host's 512 KiB default.
+    maxBytes: 6 * 1024 * 1024,
     classifyError(error) {
       return error instanceof ApiError && error.code !== 'bad-args' ? error.code : undefined;
     },
@@ -44,12 +46,13 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
         if (!Array.isArray(data[route.collection])) malformed();
         if (route.path.endsWith('-batch')) {
           for (const group of items(data, route.collection)) {
-            if (typeof group.thscode !== 'string' || !group.thscode.trim()) malformed();
+            if (group.thscode !== null && (typeof group.thscode !== 'string' || !group.thscode.trim())) malformed();
             items(group);
           }
         }
       } else {
         const id = data[route.collection.identity];
+        if (route.collection.identity === 'thscode' && id === null) return data;
         if (!(typeof id === 'string' && id.trim()) && !Number.isSafeInteger(id)) malformed();
       }
       if (route.id === 'ths:api-dragon-tiger' && typeof ctx.params.limit === 'number') {

@@ -85,10 +85,11 @@ export function historyOf(client: ThsClient, market: Market): HistoryFacet {
       const group = tf === '1d' ? data : items(data).find(row => row.thscode === code);
       if (!group) throw new ApiError('not-covered', 'THS omitted the requested instrument');
       if (data.interval && data.interval !== interval || equity && data.adjust && data.adjust !== params.adjust) malformed();
+      const earliest = Math.max(from ?? 0, periodStart(start, tf));
       const byTime = new Map<number, Bar>();
       for (const row of items(group)) {
         const bar = barOf(row, tf);
-        if (bar.eventTime >= (from ?? 0) && bar.eventTime <= to) byTime.set(bar.eventTime, bar);
+        if (bar.eventTime >= earliest && bar.eventTime <= to) byTime.set(bar.eventTime, bar);
       }
       return { bars: [...byTime.values()].sort((a, b) => a.eventTime - b.eventTime).slice(-count) };
     },

@@ -77,3 +77,24 @@ it('checks futures variety and preserves broker sides, signed basis and warehous
   expect((await read('futures-warehouse', { thscode, start_date: date, end_date: date }, receipts)).result).toEqual(receipts);
   await expect(read('futures-warehouse', { thscode, start_date: date, end_date: '2026-01-01' })).rejects.toMatchObject({ code: 'bad-args' });
 });
+
+it('preserves an explicitly unresolved code without relabelling the record', async () => {
+  const data = { item: [{ thscode: null, timestamp: null, item: [] }] };
+  expect((await read('income-batch', { thscodes: '600519.SH', period: 'annual' }, data)).result).toEqual(data);
+});
+
+it('preserves long flash cursors and rejects out-of-range or imprecise refresh inputs', async () => {
+  const params = { tag_id: 21103, seq: '9223372036854775807', create_time_ms: 1785462400000 };
+  const result = await read('flash-refresh', params, { items: [] });
+  expect(result.url.searchParams.get('seq')).toBe(params.seq);
+  await expect(read('flash-refresh', { ...params, seq: '9223372036854775808' })).rejects.toMatchObject({ code: 'bad-args' });
+  await expect(read('flash-refresh', { ...params, create_time_ms: params.create_time_ms + 1 })).rejects.toMatchObject({ code: 'bad-args' });
+});
+
+it('keeps current index groups distinct and accepts only declared categories', async () => {
+  for (const tag of ['cn_concept', 'region', 'tszs', 'industry']) {
+    const result = await read('indices', { tag });
+    expect(result.url.searchParams.get('tag')).toBe(tag);
+  }
+  await expect(read('indices', { tag: 'unknown' })).rejects.toMatchObject({ code: 'bad-args' });
+});

@@ -268,7 +268,7 @@ export function shanghaiToday(now: number = Date.now()): string {
 }
 
 // 涨停池周末按当天请求会得到成功的空列表。只调整默认日，不改显式历史查询。
-function defaultLimitUpDay(): string {
+export function defaultLimitUpDay(): string {
   const date = new Date(shanghaiToday());
   const weekday = date.getUTCDay();
   if (weekday === 6 || weekday === 0) date.setUTCDate(date.getUTCDate() - (weekday === 6 ? 1 : 2));

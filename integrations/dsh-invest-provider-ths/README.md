@@ -1,8 +1,70 @@
 # dsh-invest-provider-ths
 
-把**同花顺人气热榜**（含题材归因）注册进核心 `dsh-invest` 的发现页数据面。
+在 `dsh-invest` 的首页、行情、标的详情和数据集里使用同花顺数据。原有五项公开数据免 Key。
+配置同花顺官方 API Key 后，可使用 6 个行情源和 109 个官方数据集。具体权限及额度取决于账号。
 
-装上它，宿主多出五个可订阅的 dataset：
+## 安装与配置
+
+```bash
+pnpm add dsh-invest-provider-ths
+```
+
+在数据源管理页打开「同花顺金融数据」，填写 API Key 并保存。留空保存会保留已有值。
+也可以通过宿主凭据或启动环境提供 `HITHINK_FINANCE_API_KEY`。支持工作区的查询按工作区解析，
+未提供工作区的行情入口请使用宿主全局凭据或环境变量。密钥仅用于官方主机的请求头。
+
+本包自带接口映射，运行时无需安装官方 SDK、CLI 或下载参考仓库。
+接口字段、枚举与数据权限见[同花顺官方文档](https://github.com/Hithink-Tech-Org/Financial-API/tree/main/docs/api)。
+
+## 行情和现有页面
+
+| 行情源 | 代码示例 | 可用能力 |
+|---|---|---|
+| `ths.sh.stock`、`ths.sz.stock`、`ths.bj.stock` | `600519`、`000001`、`920982` | 目录、批量报价、市场快照、日周月线、新闻、公告、收盘日线下载 |
+| `ths.cn.index` | `000300.SH`、`886042.TI` | 目录、批量报价、近五年日线，代码保留后缀 |
+| `ths.sh.etf`、`ths.sz.etf` | `510300`、`159915` | 目录、批量报价、近五年前复权日线 |
+
+A 股默认不复权。显式指定复权的行情请求支持前复权和后复权。单次历史窗口最长十年。
+成交量以股为单位，成交额以元为单位。日期按上海交易日解释，图表使用 UTC 周期起点。
+行情湖只按单只 A 股回填已收盘的不复权日线。ETF 日线即使返回 `adjust: null` 也采用前复权。
+
+已有场景可以选择官方热榜、涨停池、龙虎榜、A 股快讯、年度财务、最新估值、分红、指数成分及 ETF 持仓。
+免 Key 热榜保留题材归因。新闻和公告详情沿用现有展示入口，公告解读单独查询。
+期货与期权可查询合约、时段、当日分时和日线，保留原始交易日和合约标识。
+这些查询不注册交易场所，也不从分时点生成分钟 K 线。
+
+## 官方数据集
+
+完整 ID 为 `ths:api-` 加下表后缀。按官方 GET 接口传参数，每次读取一页或一个时间窗口。
+例如用 `ths:api-search` 查询 `{"q":"贵州茅台","limit":5}`，再用 `ths:api-snapshot`
+查询 `{"thscodes":"600519.SH,000001.SZ"}`。原始数据集的股票代码需带交易所后缀。
+
+| 领域 | ID 后缀 |
+|---|---|
+| 标的与日历 | `tickers`、`search`、`trading-days` |
+| A 股行情 | `snapshot`、`historical`、`historical-batch` |
+| 人气、异动与竞价 | `abnormal-stocks`、`anomalies`、`stock-anomalies`、`auction`、`auction-benchmark`、`skyrocket`、`hot-list`、`hot-history`、`hot-trend` |
+| 涨跌停与龙虎榜 | `dragon-tiger`、`limit-statistics`、`institutional-trades`、`limit-up`、`limit-down`、`limit-break`、`ladder`、`department-record`、`department-history` |
+| 财报、估值与公司行动 | `financial-indicators`、`income`、`balance`、`cash-flow`、`income-batch`、`balance-batch`、`cash-flow-batch`、`valuations`、`adjustment-factors` |
+| 指数与板块 | `indices`、`index-members`、`index-snapshot`、`index-history`、`index-history-batch` |
+| 资讯与公告 | `article`、`topics`、`anomaly-history`、`timeline`、`flash`、`flash-refresh`、`notices`、`notice` |
+| 新股发行 | `ipo`、`hk-applications`、`hk-ipo`、`hk-issue` |
+| 基金行情与业绩 | `fund-company`、`fund-profile`、`fund-snapshot`、`fund-history`、`fund-history-batch`、`fund-nav`、`fund-nav-snapshot`、`fund-volatility`、`fund-returns`、`fund-indicators`、`fund-drawdowns` |
+| 基金持仓、配置与持有人 | `fund-holdings`、`fund-stocks`、`fund-bonds`、`fund-stock-dates`、`fund-bond-dates`、`fund-allocation`、`fund-industries`、`fund-holders`、`fund-top-holders` |
+| 基金财务、经理与资讯 | `fund-financials`、`fund-income`、`fund-balance`、`manager-style`、`manager-performance`、`manager-experience`、`manager-profile`、`qdii-summary`、`qdii-list`、`fund-news`、`fund-offerings`、`fund-diagnosis`、`fund-dividends` |
+| 期货期权合约与行情 | `futures-trading-schedule`、`futures-session`、`options-session`、`futures-varieties`、`futures-plates`、`futures-contract`、`futures-contracts`、`futures-intraday`、`futures-daily`、`futures-continuous`、`futures-main`、`futures-secondary`、`futures-indices`、`options-varieties`、`options-contract`、`options-contracts`、`options-intraday`、`options-daily` |
+| 期货持仓、基差与仓单 | `futures-positions`、`futures-company-positions`、`futures-contract-positions`、`futures-position-history`、`futures-companies`、`futures-basis`、`futures-basis-history`、`futures-warehouse` |
+
+返回官方响应的 `data`，保留日期、空值、单位、分组和分页游标。两个 QDII 额度接口把顶层数组放在 `item`。
+批量历史查询每次最多 10 个代码。缺失的标的与返回空列表的标的分别处理。
+A 股历史查询省略 `adjust` 时发送 `none`。分时接口的 `trade_date` 只接受字符串 `"0"`。
+
+未配置密钥时，直接查询官方数据集返回 `unconfigured`，场景跳过该候选。
+参数错误返回 `bad-args`，账号无接口权限或标的无覆盖返回 `not-covered`。
+触发限额返回 `rate-limited`。日限额按密钥暂停至上海时间次日零点，状态保存在当前插件实例中。
+返回格式错误或上游服务异常时返回 `upstream-error`。
+
+## 免 Key 数据集
 
 ```text
 dataset:  ths:hot-list     （排名 / 人气值 / 涨跌幅 / 排名变化 / 题材归因 / 概念标签）
@@ -12,22 +74,15 @@ dataset:  ths:hot-reason   （当日强势股 + 人工题材归因）
 dataset:  ths:lockup       （限售解禁日历；含是否为实际值）
 ```
 
-卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
-
-## 它接什么、不接什么
-
-**接**：`dq.10jqka.com.cn` 人气热榜（UTF-8 JSON）、`data.hexin.cn` 北向分钟、
-`data.10jqka.com.cn` 涨停揭秘，以及 `zx.10jqka.com.cn` 的强势股题材归因 ——
-最后这个是 **GBK**：本包按 `binary: true` 取回字节、自己 `TextDecoder('gbk')` 解码。
+数据来自 `dq.10jqka.com.cn` 人气热榜（UTF-8 JSON）、`data.hexin.cn` 北向分钟、
+`data.10jqka.com.cn` 涨停揭秘，以及 `zx.10jqka.com.cn` 的强势股题材归因。
+强势股题材归因使用 **GBK**，本包按 `binary: true` 取回字节、自己 `TextDecoder('gbk')` 解码。
 用 UTF-8 读它不会报错，只会把名称与归因变成一屏乱码。
-
-**不接**：同花顺的 K 线、一致预期、F10 —— 它们是 GBK HTML 页面，行与列只能靠表头猜，
-不属于愿意背的技术债（要接先确认表头稳定）。
 
 `ths:hot-reason` 与人气榜不是一个端点：它按**交易日**取「当天走强的票」，`reason`
 是同花顺编辑部写的题材标签（如「华为昇腾+AI算力+算力服务」），东财没有这个口径。
 
-## 载荷
+## 人气热榜（`ths:hot-list`）
 
 ```json
 {
@@ -111,14 +166,14 @@ dataset:  ths:lockup       （限售解禁日历；含是否为实际值）
 `stats` 是判断情绪的唯一来源，所以**计数块缺失就折 `upstream-error`**，不返回半个池子；
 `info: []`（当日没有涨停）是合法的空 `items`。
 
-## 参数
+## 人气热榜参数
 
 | 参数 | 取值 | 缺省 |
 |---|---|---|
 | `limit` | 1–100 的整数 | 50 |
 | `period` | `hour` / `day` | `hour` |
 
-## 失败语义
+## 人气热榜失败语义
 
 | 情况 | 结果 |
 |---|---|
@@ -133,12 +188,6 @@ dataset:  ths:lockup       （限售解禁日历；含是否为实际值）
 - 可选字段缺席时**省略键**，不补 0；
 - 题字归因是上游（含 AI 生成）的表述，本包只透传，不做投资建议。
 
-## 安装
-
-```bash
-pnpm add dsh-invest-provider-ths
-```
-
 ## 许可
 
-MIT。上游端点是公开接口，没有 SLA；使用前请自行确认服务条款。
+代码采用 MIT 许可。数据使用范围由上游服务条款决定，详见[第三方声明](./THIRD-PARTY-NOTICES.md)。
