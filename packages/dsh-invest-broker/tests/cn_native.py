@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 tests = Path(__file__).resolve().parent
 common = tests.parent / "src/cn"
@@ -23,9 +23,12 @@ class TestNative(unittest.TestCase):
                 source = tests.parents[2] / ("integrations/dsh-invest-provider-" + provider) / "gateway"
                 header = (tests / "cn_sdk.hpp").read_text().replace("PFX", provider.upper()).replace("pfx", provider)
                 (folder / (provider + "_trader_api.h")).write_text(header)
+                # Compile a clean source copy so the previous build's local header cannot shadow src/cn.
+                bridge = folder / (provider + ".cpp")
+                bridge.write_bytes((source / bridge.name).read_bytes())
                 lib = folder / (provider + ".so")
                 subprocess.run(["c++", "-std=c++17", "-shared", "-fPIC", "-pthread", "-I", tmp,
-                                "-I", str(common), str(source / (provider + ".cpp")), "-o", str(lib)], check=True)
+                                "-I", str(common), str(bridge), "-o", str(lib)], check=True)
                 profile = folder / "profile.json"
                 profile.write_text(json.dumps(dict(provider=provider, mode="testnet", instance="test",
                     account="00123", client=1, logs=tmp, ip="127.0.0.1", port=1999, localIp="127.0.0.1")))
@@ -52,8 +55,15 @@ class TestNative(unittest.TestCase):
         ref = dict(venueOrderId=oid, clientOrderId="abc")
         self.assertEqual(trader.status(ref), dict(status="open", filledQty=100, avgPrice=12.7))
         with self.assertRaises(ValueError):
-            trader.cancel(dict(ref, clientOrderId="mismatch"))
-        self.assertTrue(trader.cancel(ref))
+            trader.cancel(dict(ref, clientOrderId="mismatch"), lambda: True)
+        reserve = Mock(return_value=True)
+        with patch.object(trader.sdk, "broker_owner", return_value=b"wrong"):
+            with self.assertRaises(ValueError):
+                trader.cancel(ref, reserve)
+            reserve.assert_not_called()
+        self.assertFalse(trader.cancel(ref, lambda: False))
+        self.assertTrue(trader.cancel(ref, reserve))
+        reserve.assert_called_once()
         self.assertEqual(trader.status(ref), dict(status="canceled", filledQty=100, avgPrice=12.7))
 
 

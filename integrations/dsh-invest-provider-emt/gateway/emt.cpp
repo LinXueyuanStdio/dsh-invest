@@ -8,6 +8,7 @@ using OrderRsp = EMTQueryOrderRsp;
 using ErrorRsp = EMTRI;
 
 constexpr auto emptyPosition = 0;
+constexpr auto orderAccount = &Api::GetAccountByEMTID;
 constexpr auto queryOrder = &Api::QueryOrderByEMTID;
 constexpr auto orderId = &OrderRsp::order_emt_id;
 constexpr auto normalAccount = EMT_ACCOUNT_NORMAL;

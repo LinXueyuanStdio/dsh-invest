@@ -3,11 +3,10 @@ import ctypes as c
 import json
 import os
 import re
-from datetime import datetime, timezone, timedelta
 from ipaddress import IPv4Address
 from pathlib import Path
 
-from gateway import check_mainland_order, digest, progress, require
+from gateway import check_mainland_order, digest, mainland_day, progress, require
 
 
 class Cash(c.Structure):
@@ -31,6 +30,7 @@ def load_sdk(provider):
         ("open", integer, [string, integer, string, string, string, integer, string, string]),
         ("close", None, []),
         ("day", string, []),
+        ("owner", string, [oid]),
         ("cash", integer, [c.POINTER(Cash)]),
         ("positions", integer, [c.POINTER(Position), integer]),
         ("order", integer, [oid, c.POINTER(Order)]),
@@ -63,9 +63,10 @@ class Trader:
         password = os.environ.pop(prefix + "_PASSWORD")
         key = os.environ.pop(prefix + "_KEY") if provider == "xtp" else ""
         require(password and "\x00" not in password and (provider != "xtp" or key))
+        self.account = account.encode("ascii")
         self.sdk = load_sdk(provider)
         try:
-            require(self.sdk.broker_open(str(address).encode(), profile["port"], account.encode(),
+            require(self.sdk.broker_open(str(address).encode(), profile["port"], self.account,
                                          password.encode(), key.encode(), profile["client"],
                                          os.fsencode(directory), str(local).encode()))
             self.cash()
@@ -77,8 +78,7 @@ class Trader:
         self.sdk.broker_close()
 
     def day(self):
-        today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d").encode()
-        require(self.sdk.broker_day() == today)
+        require(self.sdk.broker_day() == mainland_day().encode())
 
     def cash(self):
         self.day()
@@ -110,6 +110,7 @@ class Trader:
         oid = int(ref["venueOrderId"])
         require(0 < oid < 2**64 and self.sdk.broker_order(oid, c.byref(order)) == 1)
         require(order.id == oid and order.client == client_number(ref))
+        require(self.sdk.broker_owner(oid) == self.account)
         return order
 
     def status(self, ref):
@@ -118,11 +119,12 @@ class Trader:
         return progress(states.get(row.status, "unknown"), row.quantity, row.traded,
                         row.amount / row.traded if row.traded else 0)
 
-    def cancel(self, ref):
+    def cancel(self, ref, reserve):
         row = self.lookup(ref)
         if row.status in (3, 5):
             return True
         if row.status not in (2, 4):
             return False
-        require(self.sdk.broker_cancel(row.id) != 0)
+        if reserve():
+            require(self.sdk.broker_cancel(row.id) != 0)
         return self.status(ref)["status"] == "canceled"

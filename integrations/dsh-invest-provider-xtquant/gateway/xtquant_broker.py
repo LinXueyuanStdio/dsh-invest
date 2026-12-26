@@ -71,13 +71,14 @@ class MiniQmt:
         return progress(state.get(row.order_status, "unknown"), row.order_volume,
                         row.traded_volume, row.traded_price)
 
-    def cancel(self, ref):
+    def cancel(self, ref, reserve):
         row = self.lookup(ref)
         if row.order_status in (53, 54):
             return True
         if row.order_status not in (50, 55):
             return False
-        require(self.sdk.cancel_order_stock(self.account, row.order_id) == 0)
+        if reserve():
+            require(self.sdk.cancel_order_stock(self.account, row.order_id) == 0)
         return self.status(ref)["status"] == "canceled"
 
 

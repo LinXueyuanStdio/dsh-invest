@@ -43,15 +43,15 @@ class TestMiniQmt(unittest.TestCase):
         self.sdk.query_stock_order.return_value = row
         self.assertEqual(self.b.status(ref), dict(status="open", filledQty=100, avgPrice=15.4))
         self.sdk.cancel_order_stock.return_value = 0
-        self.assertFalse(self.b.cancel(ref))
+        self.assertFalse(self.b.cancel(ref, lambda: True))
         row.order_status = 52
-        self.assertFalse(self.b.cancel(ref))
+        self.assertFalse(self.b.cancel(ref, lambda: True))
         row.order_status = 53
-        self.assertTrue(self.b.cancel(ref))
+        self.assertTrue(self.b.cancel(ref, lambda: True))
         self.sdk.cancel_order_stock.assert_called_once()
         row.order_remark = "wrong"
         with self.assertRaises(ValueError):
-            self.b.cancel(ref)
+            self.b.cancel(ref, lambda: True)
 
     def test_wrong_account_or_order_type(self):
         self.sdk.query_account_status.return_value[0].account_type = 3

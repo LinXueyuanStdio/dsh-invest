@@ -52,6 +52,9 @@ public:
     uint64_t Login(const char*, int, const char*, const char*, int, const char*) { return 42; }
     void Logout(uint64_t) {}
     void Release() { delete this; }
+    const char* GetAccountByPFXID(uint64_t oid) {
+        return oid == order.order_pfx_id ? "00123" : nullptr;
+    }
     const char* GetTradingDay() {
         static char day[9];
         std::time_t t = std::time(nullptr) + 8 * 3600;

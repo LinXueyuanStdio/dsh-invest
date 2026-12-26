@@ -143,6 +143,9 @@ void broker_close() {
     trader.api = nullptr;
 }
 
+const char* broker_owner(uint64_t oid) {
+    return trader.online() ? (trader.api->*orderAccount)(oid) : nullptr;
+}
 const char* broker_day() { return trader.online() ? trader.api->GetTradingDay() : nullptr; }
 int broker_cash(Cash* out) { return trader.cash(*out); }
 int broker_positions(Position* out, int capacity) { return trader.positions(out, capacity); }

@@ -5,10 +5,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/cn"))
-from gateway import Gateway
+from gateway import Gateway, ledger_path
 
 
 class TestGateway(unittest.TestCase):
@@ -47,6 +47,55 @@ class TestGateway(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.g.execute("place", self.ticket)
         self.sdk.place.assert_called_once()
+
+    def mainland(self, instance="desk", mode="live", account="00123"):
+        ledger = ledger_path(Path(self.tmp.name), "xtp", mode, account, instance)
+        bridge = Gateway(self.sdk, "xtp", mode, account, instance, "1"*64, True, ledger)
+        self.addCleanup(bridge.db.close)
+        return bridge
+
+    def test_mainland_account_wide_dedup_and_day_bound_ownership(self):
+        self.sdk.place.return_value = "999"
+        with patch("gateway.mainland_day", return_value="20260810"):
+            bridge = self.mainland()
+            ref = dict(venueOrderId=bridge.execute("place", self.ticket), clientOrderId="one")
+            other = self.mainland(instance="backup")
+            with self.assertRaises(sqlite3.IntegrityError):
+                other.execute("place", self.ticket)
+            self.sdk.place.assert_called_once()
+            for wrong in (other, self.mainland(mode="testnet"), self.mainland(account="other")):
+                with self.assertRaises(ValueError):
+                    wrong.execute("cancel", ref)
+        with patch("gateway.mainland_day", return_value="20260811"):
+            with self.assertRaises(ValueError):
+                bridge.execute("cancel", ref)
+        self.sdk.cancel.assert_not_called()
+
+    def test_mainland_timeout_cancel_can_only_recheck_after_restart(self):
+        submitted = Mock(side_effect=TimeoutError())
+        def cancel(ref, reserve):
+            if reserve():
+                submitted()
+            return False
+
+        self.sdk.place.return_value = "999"
+        self.sdk.cancel.side_effect = cancel
+        bridge = self.mainland()
+        ref = dict(venueOrderId=bridge.execute("place", self.ticket), clientOrderId="one")
+        with self.assertRaises(TimeoutError):
+            bridge.execute("cancel", ref)
+        self.assertFalse(self.mainland().execute("cancel", ref))
+        submitted.assert_called_once()
+
+    def test_signed_wrong_mode_cannot_reach_sdk(self):
+        bridge = self.mainland()
+        for bad in (dict(mode="testnet"), dict(account="123"), dict(provider="emt"), dict(instance="other")):
+            data = {**bridge.identity, **bad, "operation": "place", "args": self.ticket,
+                    "nonce": "e"*32, "at": int(time.time()*1000)}
+            raw = json.dumps(data).encode()
+            with self.assertRaises(ValueError):
+                bridge.handle(raw, bridge.sign(raw))
+        self.sdk.place.assert_not_called()
 
     def test_ticket_binding_and_read_only(self):
         self.sdk.place.return_value = "999"

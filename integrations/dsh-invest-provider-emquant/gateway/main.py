@@ -69,13 +69,14 @@ class EmQuant:
         return progress(states.get(order["status"], "unknown"), order["volume"],
                         order["filled_volume"], order["filled_vwap"])
 
-    def cancel(self, ref):
+    def cancel(self, ref, reserve):
         order = self.lookup(ref)
         if order["status"] == 5:
             return True
         if order["status"] not in (1, 2):
             return False
-        self.api.order_cancel(wait_cancel_orders=[order])
+        if reserve():
+            self.api.order_cancel(wait_cancel_orders=[order])
         return self.status(ref)["status"] == "canceled"
 
 

@@ -21,6 +21,21 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+MAINLAND = {"xtp", "emt", "xtquant", "emquant"}
+
+
+def mainland_day():
+    return time.strftime("%Y%m%d", time.gmtime(time.time() + 8 * 3600))
+
+
+def ledger_path(folder, provider, mode, account, instance):
+    # A second terminal for the same account must not resend an uncertain order.
+    scope = [provider, mode, account]
+    if provider not in MAINLAND:
+        scope.append(instance)
+    return folder / (digest(json.dumps(scope)) + ".sqlite")
+
+
 class Gateway:
     def __init__(self, adapter, provider, mode, account, instance, secret, trading, database):
         self.adapter = adapter
@@ -30,6 +45,22 @@ class Gateway:
         self.db = sqlite3.connect(database, timeout=1)
         self.db.execute("CREATE TABLE IF NOT EXISTS requests(nonce TEXT PRIMARY KEY, at INTEGER)")
         self.db.execute("CREATE TABLE IF NOT EXISTS orders(client TEXT PRIMARY KEY, venue TEXT)")
+
+        self.mainland = provider in MAINLAND
+        if self.mainland:
+            self.db.execute("CREATE TABLE IF NOT EXISTS cancellations(client TEXT PRIMARY KEY)")
+
+    def venue_hash(self, venue, day):
+        # Some native SDKs recycle venue IDs on subsequent trading days.
+        if self.mainland:
+            return digest(json.dumps([self.identity, day, venue]))
+        return digest(venue)
+
+    def reserve_cancel(self, client, day):
+        require(mainland_day() == day)
+        with self.db:
+            cursor = self.db.execute("INSERT OR IGNORE INTO cancellations VALUES (?)", (client,))
+        return cursor.rowcount == 1
 
     def sign(self, data):
         return hmac.new(self.secret, data, hashlib.sha256).hexdigest()
@@ -59,6 +90,7 @@ class Gateway:
         client = args["clientOrderId"]
         require(isinstance(client, str) and 0 < len(client) <= 256)
         client_hash = digest(client)
+        day = mainland_day() if self.mainland else None
         if operation == "place":
             require(self.trading and args["side"] in ("buy", "sell"))
             require(type(args["qty"]) is int and args["qty"] > 0)
@@ -71,13 +103,15 @@ class Gateway:
             venue = self.adapter.place(args)
             require(isinstance(venue, str) and venue.strip() and venue != "0")
             with self.db:
-                self.db.execute("UPDATE orders SET venue=? WHERE client=?", (digest(venue), client_hash))
+                self.db.execute("UPDATE orders SET venue=? WHERE client=?", (self.venue_hash(venue, day), client_hash))
             return venue
         row = self.db.execute("SELECT venue FROM orders WHERE client=?", (client_hash,)).fetchone()
-        require(row and row[0] == digest(args["venueOrderId"]))
+        require(row and row[0] == self.venue_hash(args["venueOrderId"], day))
         if operation == "status":
             return self.adapter.status(args)
         require(self.trading)
+        if self.mainland:
+            return self.adapter.cancel(args, lambda: self.reserve_cancel(client_hash, day))
         return self.adapter.cancel(args)
 
 
@@ -121,7 +155,7 @@ def local_server(provider, factory, modes=("live",)):
     require(mode in modes and mode in ("testnet", "live") and account.strip() and instance.strip())
     folder = Path.home() / ".dsh-invest-broker"
     folder.mkdir(mode=0o700, exist_ok=True)
-    database = folder / (digest(json.dumps([provider, mode, account, instance])) + ".sqlite")
+    database = ledger_path(folder, provider, mode, account, instance)
     with HTTPServer(("127.0.0.1", port), Handler) as server:
         adapter = factory(mode, account, instance)
         try:

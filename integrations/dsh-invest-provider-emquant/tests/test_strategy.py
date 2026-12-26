@@ -41,9 +41,9 @@ class TestStrategy(unittest.TestCase):
         ref = dict(venueOrderId=oid)
         self.api.get_orders.return_value = [dict(row, strategy_id="wrong")]
         with self.assertRaises(ValueError):
-            self.broker.cancel(ref)
+            self.broker.cancel(ref, lambda: True)
         self.api.get_orders.return_value = [row]
-        self.assertFalse(self.broker.cancel(ref))
+        self.assertFalse(self.broker.cancel(ref, lambda: True))
         self.api.order_cancel.assert_called_once_with(wait_cancel_orders=[row])
         row["status"] = 5
         self.assertEqual(self.broker.status(ref), dict(status="canceled", filledQty=60, avgPrice=20))

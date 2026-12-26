@@ -8,6 +8,7 @@ using OrderRsp = XTPQueryOrderRsp;
 using ErrorRsp = XTPRI;
 
 constexpr auto emptyPosition = 11000350;
+constexpr auto orderAccount = &Api::GetAccountByXTPID;
 constexpr auto queryOrder = &Api::QueryOrderByXTPID;
 constexpr auto orderId = &OrderRsp::order_xtp_id;
 constexpr auto normalAccount = XTP_ACCOUNT_NORMAL;
