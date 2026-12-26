@@ -6,7 +6,7 @@
  * @module dsh-invest-market/client/components/modules/lockup
  */
 
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { formatAmount, formatCount } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { LockupPayload, LockupRow } from '../../../shared/lockup-scene.ts';
@@ -16,11 +16,13 @@ import { aShareStockTargetOf } from '../../instrument-target.ts';
 import { clickableRowProps, EmptyState, listOf } from './shared.tsx';
 
 const DASH = '—';
+const PAGE_SIZE = 8;
 
 /** 一个解禁日的一组批次。 */
 interface LockupDay {
   readonly date: string;
   readonly rows: readonly LockupRow[];
+  readonly offset: number;
   readonly marketCap: number;
   readonly hasMarketCap: boolean;
 }
@@ -28,18 +30,19 @@ interface LockupDay {
 /** 按日期分组（上游已按解禁日升序，同一天内保持原序）。 */
 function byDate(rows: readonly LockupRow[]): readonly LockupDay[] {
   const days: LockupDay[] = [];
-  for (const row of rows) {
+  for (const [offset, row] of rows.entries()) {
     const last = days[days.length - 1];
     if (last !== undefined && last.date === row.date) {
       const marketCap = last.marketCap + (row.marketCap ?? 0);
       days[days.length - 1] = {
-        date: last.date,
+        ...last,
         rows: [...last.rows, row],
         marketCap,
         hasMarketCap: last.hasMarketCap || row.marketCap !== undefined,
       };
     } else {
       days.push({
+        offset,
         date: row.date,
         rows: [row],
         marketCap: row.marketCap ?? 0,
@@ -106,6 +109,12 @@ export function LockupBoard(props: {
   const { value, t, locale, closed, days } = props;
   const rows = useMemo(() => listOf(value.rows), [value.rows]);
   const daysList = useMemo(() => byDate(rows), [rows]);
+  // 在完整的分日汇总上切页，跨页时同一天的批次数和市值保持一致。
+  const [index, setIndex] = useState(0);
+  const pageCount = Math.ceil(rows.length / PAGE_SIZE);
+  const page = Math.max(0, Math.min(index, pageCount - 1));
+  const start = page * PAGE_SIZE;
+  const end = start + PAGE_SIZE;
   const total = typeof value.count === 'number' && Number.isFinite(value.count) ? value.count : rows.length;
 
   return (
@@ -123,7 +132,7 @@ export function LockupBoard(props: {
               className="dsh-invest-market-lockup-range"
               aria-pressed={option === days}
               data-days={option}
-              onClick={() => { props.onDaysChange(option); }}
+              onClick={() => { setIndex(0); props.onDaysChange(option); }}
             >
               {t('lockup.range', { days: option })}
             </button>
@@ -141,8 +150,17 @@ export function LockupBoard(props: {
                 </p>
               )
               : null}
+            {pageCount > 1 && (
+              <div className="dsh-invest-market-lockup-pages">
+                <button type="button" className="dsh-invest-market-text-button" disabled={page === 0}
+                  onClick={() => setIndex(page - 1)}>{t('research.prev')}</button>
+                <span aria-live="polite">{page + 1} / {pageCount}</span>
+                <button type="button" className="dsh-invest-market-text-button" disabled={page + 1 === pageCount}
+                  onClick={() => setIndex(page + 1)}>{t('research.next')}</button>
+              </div>
+            )}
             <div className="dsh-invest-market-lockup-days">
-              {daysList.map((day) => (
+              {daysList.filter(day => day.offset < end && day.offset + day.rows.length > start).map((day) => (
                 <div key={day.date} className="dsh-invest-market-lockup-day">
                   <div className="dsh-invest-market-lockup-day-head">
                     <span className="dsh-invest-market-lockup-date">{day.date.slice(5)}</span>
@@ -154,7 +172,7 @@ export function LockupBoard(props: {
                     </span>
                   </div>
                   <ul className="dsh-invest-market-lockup-rows">
-                    {day.rows.map((row, index) => {
+                    {day.rows.slice(Math.max(0, start - day.offset), end - day.offset).map((row, index) => {
                       const target = aShareStockTargetOf(row);
                       const key = `${row.ticker}:${row.date}:${row.type ?? ''}:${String(index)}`;
                       return (

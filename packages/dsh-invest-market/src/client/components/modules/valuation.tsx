@@ -58,7 +58,7 @@ function ValuationBody(props: {
     );
   }
   return (
-    <dl className="dsh-invest-market-valuation">
+    <dl className="dsh-invest-market-valuation" data-official={official}>
       {rich ? (
         <>
           <div className="dsh-invest-market-valuation-row">

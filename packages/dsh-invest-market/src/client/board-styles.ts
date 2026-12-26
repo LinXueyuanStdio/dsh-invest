@@ -1,5 +1,8 @@
 /** 行情板按工作区可用宽度排版。详情、排序及筛选不因侧栏伸缩重挂载。 */
+import { CARD_CSS } from './card-styles.ts';
+
 export const BOARD_CSS = `
+${CARD_CSS}
 .dsh-invest-market-board-info,
 .dsh-invest-market-sample,
 .dsh-invest-market-filter {
@@ -193,6 +196,39 @@ export const BOARD_CSS = `
   }
 }
 
+/* 期货四组按 8:4 配对，每格留出日内区间与价格的宽度。 */
+@container (min-width: 930px) {
+  .dsh-invest-market-quote-board[data-layout='grid']:has(> [data-group='bonds']) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+  .dsh-invest-market-quote-board[data-layout='grid']:has(> [data-group='bonds']) .dsh-invest-market-quote-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .dsh-invest-market-quote-board[data-layout='grid'] [data-group='bonds'] .dsh-invest-market-quote-grid,
+  .dsh-invest-market-quote-board[data-layout='grid'] [data-group='overseas'] .dsh-invest-market-quote-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 港美股三大指数的名称、点位与涨幅可在同一行读完。 */
+@container (min-width: 1060px) {
+  .dsh-invest-market-overseas [data-group='indices'] .dsh-invest-market-quote-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    text-align: start;
+    column-gap: 10px;
+  }
+  .dsh-invest-market-overseas [data-group='indices'] .dsh-invest-market-quote-meta { justify-content: end; }
+}
+
+/* 贵金属 2 + 4 + 2，现货、期货和 ETF 同屏。 */
+@container (min-width: 1160px) {
+  .dsh-invest-market-quote-board[data-layout='grid']:has(> [data-group='spot']) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
 @container (max-width: 589px) {
   .dsh-invest-market-quote-board[data-layout='grid'] .dsh-invest-market-quote-grid:has(> :nth-child(4)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -204,28 +240,6 @@ export const BOARD_CSS = `
   .dsh-invest-market-panel .dsh-invest-market-segment { flex: 1 1 auto; }
   .dsh-invest-market-board-info .dsh-invest-market-segment { flex: none; }
   .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-item { padding-inline: 2px; }
-}
-
-@container (min-width: 760px) {
-  .dsh-invest-market-research:not([data-research='profile']) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 24px;
-  }
-  .dsh-invest-market-research > input,
-  .dsh-invest-market-research > small,
-  .dsh-invest-market-research > button.dsh-invest-market-text-button,
-  .dsh-invest-market-research > .dsh-invest-market-research-search,
-  .dsh-invest-market-research > .dsh-invest-market-research-stats,
-  .dsh-invest-market-research > .dsh-invest-market-research-hint { grid-column: 1 / -1; }
-  .dsh-invest-market-research > input { max-width: 420px; margin-bottom: 8px; }
-  .dsh-invest-market-research > .dsh-invest-market-research-line,
-  .dsh-invest-market-research > .dsh-invest-market-research-story { border-top: 1px solid var(--market-border); }
-  .dsh-invest-market-section[data-section='wire'] .dsh-invest-market-news {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 24px;
-    align-items: start;
-  }
 }
 
 /* 认购与认沽共用一条行权价轴。长名称与附加指标在原列内展开。 */

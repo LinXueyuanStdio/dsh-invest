@@ -59,7 +59,7 @@ function QuoteWithValuations(props: {
 }): ReactNode {
   const { page, pageKey, config, valuations, movers, prefs, quotesId, moversId, valuationId } = props;
   return (
-    <div className="dsh-invest-market-page">
+    <div className="dsh-invest-market-page dsh-invest-market-overseas">
       <ModuleSlot prefs={prefs} id={quotesId}>
         <QuoteTab {...page} config={config} enabled={prefs.enabled(quotesId)} />
       </ModuleSlot>

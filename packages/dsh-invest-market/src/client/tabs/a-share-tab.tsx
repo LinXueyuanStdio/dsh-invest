@@ -17,7 +17,7 @@ import {
 import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
 import { A_SHARE_PAGE_KEYS, useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
-import { ModuleSlot } from '../components/module-slot.tsx';
+import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
 import { SCENE_A_SHARE_INDICES, SCENE_BREADTH, SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
 import { SCENE_LHB } from '../../shared/lhb-scene.ts';
 import { SCENE_LIMIT_UP } from '../../shared/limit-up-scene.ts';
@@ -269,8 +269,8 @@ export function AShareTab(props: MarketTabProps): ReactNode {
       {segment === 'ipo' && <IpoCalendar ctx={props} />}
       {segment === 'lhb' && billboard}
       {segment === 'market' ? (
-        <>
-          <ModuleSlot prefs={marketPrefs} id="a-share.indices">
+        <ModuleGrid>
+          <ModuleTile prefs={marketPrefs} id="a-share.indices" wide>
           <Section
             kind="indices"
             title={t('section.indices')}
@@ -313,9 +313,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               }}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
 
-          <ModuleSlot prefs={marketPrefs} id="a-share.pulse">
+          <ModuleTile prefs={marketPrefs} id="a-share.pulse" wide>
           <Section kind="pulse" title={t('section.pulse')}>
             <div className="dsh-invest-market-pulse">
               <Card
@@ -342,10 +342,10 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               </Card>
             </div>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
 
           {hiddenByConfiguration(distribution) ? null : (
-          <ModuleSlot prefs={marketPrefs} id="a-share.distribution">
+          <ModuleTile prefs={marketPrefs} id="a-share.distribution">
           <Section
             kind="distribution"
             title={t('section.distribution')}
@@ -358,11 +358,11 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
           )}
 
           {hiddenByConfiguration(sizeStyle) ? null : (
-          <ModuleSlot prefs={marketPrefs} id="a-share.size-style">
+          <ModuleTile prefs={marketPrefs} id="a-share.size-style">
           <Section
             kind="size-style"
             title={t('section.sizeStyle')}
@@ -375,11 +375,11 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
           )}
 
           {hiddenByConfiguration(sentiment) ? null : (
-          <ModuleSlot prefs={marketPrefs} id="a-share.sentiment">
+          <ModuleTile prefs={marketPrefs} id="a-share.sentiment">
           <Section
             kind="sentiment"
             title={t('section.sentiment')}
@@ -392,11 +392,11 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
           )}
 
           {hiddenByConfiguration(limitReview) ? null : (
-          <ModuleSlot prefs={marketPrefs} id="a-share.limit-review">
+          <ModuleTile prefs={marketPrefs} id="a-share.limit-review">
           <Section
             kind="limit-review"
             title={t('section.limitReview')}
@@ -409,10 +409,10 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
           )}
 
-          <ModuleSlot prefs={marketPrefs} id="a-share.margin">
+          <ModuleTile prefs={marketPrefs} id="a-share.margin">
           <Section
             kind="margin"
             title={t('section.margin')}
@@ -425,9 +425,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
 
-          <ModuleSlot prefs={marketPrefs} id="a-share.lockup">
+          <ModuleTile prefs={marketPrefs} id="a-share.lockup">
           <Section
             kind="lockup"
             title={t('section.lockup')}
@@ -448,9 +448,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
 
-          <ModuleSlot prefs={marketPrefs} id="a-share.valuation">
+          <ModuleTile prefs={marketPrefs} id="a-share.valuation">
           <ConfiguredGate states={valuationStates}>
             <Section
               kind="valuation"
@@ -468,9 +468,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               />
             </Section>
           </ConfiguredGate>
-          </ModuleSlot>
+          </ModuleTile>
 
-          <ModuleSlot prefs={marketPrefs} id="a-share.capital">
+          <ModuleTile prefs={marketPrefs} id="a-share.capital">
           <Section
             kind="capital-flow"
             title={t(capital.status === 'ready' && capital.value.basis === 'net' ? 'section.capitalFlowNet' : 'section.capitalFlow')}
@@ -483,15 +483,16 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
-        </>
+          </ModuleTile>
+        </ModuleGrid>
       ) : null}
 
       {segment === 'sectors' ? (
         <>
           <SectorDirectory ctx={props} />
+          <ModuleGrid>
           {hiddenByConfiguration(boardFlow) ? null : (
-          <ModuleSlot prefs={sectorPrefs} id="a-share.sector-heat">
+          <ModuleTile prefs={sectorPrefs} id="a-share.sector-heat" wide>
           <Section
             kind="sector-heat"
             title={t('section.sectorHeat')}
@@ -504,10 +505,10 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
           )}
 
-          <ModuleSlot prefs={sectorPrefs} id="a-share.hotspots">
+          <ModuleTile prefs={sectorPrefs} id="a-share.hotspots">
           <Section
             kind="hotspots"
             title={t('section.hotspots')}
@@ -518,9 +519,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               {(value) => <HotspotsGrid value={value} t={t} retry={hotspots.retry} closed={quiet} {...openStock} />}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
 
-          <ModuleSlot prefs={sectorPrefs} id="a-share.hot-sectors">
+          <ModuleTile prefs={sectorPrefs} id="a-share.hot-sectors">
           <Section
             kind="hot-sectors"
             title={t('section.hotSectors')}
@@ -533,13 +534,14 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
+          </ModuleGrid>
         </>
       ) : null}
 
       {segment === 'stocks' ? (
-        <>
-          <ModuleSlot prefs={stockPrefs} id="a-share.limit-up">
+        <ModuleGrid>
+          <ModuleTile prefs={stockPrefs} id="a-share.limit-up">
           <Section
             kind="limit-up"
             title={t('section.limitUp')}
@@ -552,13 +554,13 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
+          </ModuleTile>
 
-          <ModuleSlot prefs={stockPrefs} id="a-share.billboard">
+          <ModuleTile prefs={stockPrefs} id="a-share.billboard">
             {billboard}
-          </ModuleSlot>
+          </ModuleTile>
 
-          <ModuleSlot prefs={stockPrefs} id="a-share.movers">
+          <ModuleTile prefs={stockPrefs} id="a-share.movers" wide>
           <Section
             kind="movers"
             title={t('section.movers')}
@@ -571,8 +573,8 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
-          </ModuleSlot>
-        </>
+          </ModuleTile>
+        </ModuleGrid>
       ) : null}
 
       {(segment === 'market' || segment === 'sectors' || segment === 'stocks') &&

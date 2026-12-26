@@ -87,6 +87,23 @@ describe('LockupBoard', () => {
     expect(open).toHaveBeenCalledWith({ venue: 'tencent', ticker: '688653', template: 'stock', name: '康希通信' });
   });
 
+  it('长日历分页不拆散当日的汇总，换窗口回到第一页', async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({ ...VALUE.rows[0]!, name: `公司${i}` }));
+    mounted = mountLockup({ value: { ...VALUE, count: rows.length, rows } });
+    const next = mounted.query('.dsh-invest-market-lockup-pages button:last-child') as HTMLButtonElement;
+    const day = mounted.query('.dsh-invest-market-lockup-day-meta')?.textContent;
+    expect(mounted.queryAll('.dsh-invest-market-lockup-row')).toHaveLength(8);
+    await flush(() => next.click());
+    expect(next.disabled).toBe(true);
+    expect(mounted.queryAll('.dsh-invest-market-lockup-row')).toHaveLength(2);
+    expect(mounted.text()).toContain('公司9');
+    expect(mounted.query('.dsh-invest-market-lockup-day-meta')?.textContent).toBe(day);
+    const range = mounted.query('[data-days="30"]') as HTMLButtonElement;
+    await flush(() => range.click());
+    expect(mounted.text()).toContain('公司0');
+    expect(next.disabled).toBe(false);
+  });
+
   it('空表给空态', () => {
     mounted = mountLockup({ value: { from: '2026-12-25', to: '2027-03-25', count: 0, rows: [] } });
     expect(mounted.text()).toContain(DICT_EN['state.empty']);
