@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { executionError, identifier, list, number, parseJson, record } from 'dsh-invest-broker';
+import { checkHttpStatus, executionError, identifier, list, number, parseJson, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 type Params = Record<string, string>;
@@ -34,9 +34,7 @@ async function api(ctx: BrokerContext, op: string, tr: string, fields: Params, n
     },
     body: post ? JSON.stringify(data) : undefined,
   });
-  if (response.status === 401 || response.status === 403)
-    throw executionError('unauthorized', 'KIS authorization failed');
-  if (response.status !== 200) throw new Error('KIS request failed');
+  checkHttpStatus(response.status, 200);
   const result = record(parseJson(await response.text()));
   if (result.rt_cd !== '0') throw new Error('KIS request rejected');
   return { result, cont: response.headers?.get('tr_cont') };

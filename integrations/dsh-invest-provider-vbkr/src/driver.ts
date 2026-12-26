@@ -1,5 +1,5 @@
 import { identifier, json, list, number, record } from 'dsh-invest-broker';
-import type { BrokerContext, BrokerDriver, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, ReadOnlyBrokerDriver, Progress } from 'dsh-invest-broker';
 
 function ticker(raw: string) {
   const value = raw.replace(/\.HK$/, '');
@@ -53,7 +53,7 @@ const states: Record<string, Progress['status']> = {
   W: 'open',
 };
 
-export const driver: BrokerDriver = {
+export const driver = {
   id: 'vbkr',
   identityFields: ['market'],
   label: '华盛 OpenAPI Gateway (HK · read only)',
@@ -97,10 +97,4 @@ export const driver: BrokerDriver = {
       avgPrice: filledQty ? number(row.businessBalance) / filledQty : undefined,
     };
   },
-  async place() {
-    throw new Error('Gateway cannot identify the active account');
-  },
-  async cancel() {
-    throw new Error('Gateway cannot identify the active account');
-  },
-};
+} satisfies ReadOnlyBrokerDriver;

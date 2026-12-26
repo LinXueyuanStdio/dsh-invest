@@ -36,9 +36,8 @@ export interface Progress {
   avgPrice?: number;
   fee?: number;
 }
-export interface BrokerDriver {
+interface AccountDriver {
   id: string;
-  readOnly?: boolean;
   /** 默认使用 accountId；终端、渠道或其他标识必须单独声明。 */
   identityFields?: readonly string[];
   label: string;
@@ -48,11 +47,26 @@ export interface BrokerDriver {
   /** 收到的代码不含 venue 前缀，需拒绝不支持的市场。 */
   ticker(raw: string): string;
   snapshot(ctx: BrokerContext): Promise<Balance>;
+  lotSize?: number;
+  priceStep?: number;
+}
+
+export interface ReadOnlyBrokerDriver extends AccountDriver {
+  readOnly: true;
+  status?: BrokerDriver['status'];
+}
+
+export type Broker = BrokerDriver | ReadOnlyBrokerDriver;
+
+export interface BrokerDriver extends AccountDriver {
+  readOnly?: false;
   /** 受理单号保持十进制原文。无确认时抛错，不重发。 */
-  place(ctx: BrokerContext, order: Ticket): Promise<string>;
+  place(
+    ctx: BrokerContext,
+    order: Ticket,
+    preflight?: { readonly context: BrokerContext; readonly balance: Balance },
+  ): Promise<string>;
   status(ctx: BrokerContext, order: OrderRef): Promise<Progress>;
   /** 只有已确认撤销才能返回 true。 */
   cancel(ctx: BrokerContext, order: OrderRef): Promise<boolean>;
-  lotSize?: number;
-  priceStep?: number;
 }

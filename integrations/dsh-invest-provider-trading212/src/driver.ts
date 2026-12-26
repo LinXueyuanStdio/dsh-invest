@@ -1,4 +1,4 @@
-import { executionError, identifier, list, number, parseJson, record } from 'dsh-invest-broker';
+import { checkHttpStatus, executionError, identifier, list, number, parseJson, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 const root = '/api/v0/equity';
@@ -24,9 +24,7 @@ async function request(ctx: BrokerContext, path: string, method = 'GET', body?: 
   };
   const response = await ctx.fetch(origin + root + path, { method, headers, body: JSON.stringify(body) });
   if (response.status === 404 && method === 'GET' && path.startsWith('/orders/')) return undefined;
-  if (response.status === 401 || response.status === 403)
-    throw executionError('unauthorized', 'Trading 212 authentication or permission denied.');
-  if (response.status !== 200) throw new Error('Trading 212 request failed');
+  checkHttpStatus(response.status, 200);
   // 复用公共解析器保留 64 位订单号。
   return parseJson(await response.text());
 }

@@ -1,4 +1,13 @@
+import { executionError } from './execution-error.ts';
 import type { BrokerContext } from './driver.ts';
+
+export function checkHttpStatus(status: number, expected?: number): void {
+  if (status === 401 || status === 403) {
+    throw executionError('unauthorized', 'Broker authentication or permission denied.');
+  }
+  const ok = expected === undefined ? status >= 200 && status < 300 : status === expected;
+  if (!ok) throw new Error('HTTP ' + status);
+}
 
 export async function json(
   ctx: BrokerContext,
@@ -6,7 +15,7 @@ export async function json(
   init?: Parameters<BrokerContext['fetch']>[1],
 ): Promise<unknown> {
   const response = await ctx.fetch(url, init);
-  if (response.status < 200 || response.status >= 300) throw new Error('HTTP ' + response.status);
+  checkHttpStatus(response.status);
   return parseJson(await response.text());
 }
 

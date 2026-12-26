@@ -20,7 +20,10 @@
     ],
     "paths": {
       "dsh-invest": [
-        "../../packages/dsh-invest/src/index.ts"
+        "../dsh-invest/src/index.ts"
+      ],
+      "dsh-invest/identity": [
+        "../dsh-invest/src/identity.ts"
       ]
     }
   },

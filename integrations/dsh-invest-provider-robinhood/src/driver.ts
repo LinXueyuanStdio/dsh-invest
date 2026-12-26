@@ -1,4 +1,13 @@
-import { identifier, list, number, parseJson, record, type BrokerContext, type BrokerDriver } from 'dsh-invest-broker';
+import {
+  checkHttpStatus,
+  identifier,
+  list,
+  number,
+  parseJson,
+  record,
+  type BrokerContext,
+  type ReadOnlyBrokerDriver,
+} from 'dsh-invest-broker';
 
 const url = 'https://agent.robinhood.com/mcp/trading';
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -58,7 +67,7 @@ async function snapshot(ctx: BrokerContext) {
       headers: { ...headers },
       body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(notify ? {} : { id }) }),
     });
-    requireValue(res.status === (notify ? 202 : 200));
+    checkHttpStatus(res.status, notify ? 202 : 200);
     if (notify) return {};
     const kind = res.headers?.get('content-type')?.split(';')[0]?.trim();
     requireValue(kind === 'application/json' || kind === 'text/event-stream');
@@ -140,10 +149,7 @@ async function snapshot(ctx: BrokerContext) {
   }
 }
 
-async function unavailable(): Promise<never> {
-  throw new Error('Read-only Robinhood account');
-}
-export const driver: BrokerDriver = {
+export const driver = {
   id: 'robinhood',
   readOnly: true,
   label: 'Robinhood Trading MCP (read only)',
@@ -156,7 +162,4 @@ export const driver: BrokerDriver = {
   ],
   ticker,
   snapshot,
-  place: unavailable,
-  status: unavailable,
-  cancel: unavailable,
-};
+} satisfies ReadOnlyBrokerDriver;

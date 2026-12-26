@@ -40,7 +40,7 @@ it('does not forward writes or simulation calls', async () => {
   const ctx = fixture();
   expect(driver.readOnly).toBe(true);
   await expect(driver.snapshot({ ...ctx, mode: 'testnet' })).rejects.toThrow();
-  await expect(driver.place(ctx, { ...ref, ticker: '01810', qty: 1, side: 'buy', price: 22 })).rejects.toThrow();
-  await expect(driver.cancel(ctx, ref)).rejects.toThrow();
+  expect(driver).not.toHaveProperty('place');
+  expect(driver).not.toHaveProperty('cancel');
   expect(ctx.fetch).not.toHaveBeenCalled();
 });

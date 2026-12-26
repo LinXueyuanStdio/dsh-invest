@@ -82,3 +82,11 @@ it.each(['schema', 'partial', 'account'])('rejects unsupported %s', async (issue
   await expect(driver.snapshot(ctx)).rejects.toThrow();
   if (issue === 'schema') expect(calls).toHaveLength(0);
 });
+it.each([401, 403])('reports HTTP %i as an authorization failure without reading the response', async (status) => {
+  const { ctx } = setup();
+  const text = vi.fn();
+  await expect(driver.snapshot({ ...ctx, fetch: async () => ({ status, text }) })).rejects.toMatchObject({
+    code: 'unauthorized',
+  });
+  expect(text).not.toHaveBeenCalled();
+});

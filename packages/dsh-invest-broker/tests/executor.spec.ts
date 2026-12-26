@@ -8,7 +8,7 @@ import type {
   InvestHostCtx,
 } from 'dsh-invest';
 import { validateManifest } from '../../dsh-invest/src/shared/invest/validation.ts';
-import { brokerPlugin, json, type BrokerDriver } from '../src/index.ts';
+import { brokerPlugin, executionError, json, type BrokerDriver } from '../src/index.ts';
 
 const account: TradingAccount = {
   id: 'acc',
@@ -37,7 +37,7 @@ function fixture() {
     availableCash: 200,
     positions: [{ ticker: 'XYZ', qty: 10, avgPrice: 5, availableQty: 3 }],
   }));
-  const place = vi.fn(async () => '9876543210987654321');
+  const place = vi.fn<BrokerDriver['place']>(async () => '9876543210987654321');
   const driver: BrokerDriver = {
     id: 'sample',
     identityFields: ['token'],
@@ -199,4 +199,68 @@ it('连接异常时不能报撤，即使已启用实盘写入', async () => {
   expect(place).not.toHaveBeenCalled();
   await expect(executor.place(intent, { ...live, state: 'connected' })).resolves.toMatchObject({ resting: true });
   expect(place).toHaveBeenCalledTimes(1);
+});
+
+it('宿主在 effect 启动后抛错，立即撤销注册且不重复清理', () => {
+  const { driver } = fixture();
+  const dispose = vi.fn();
+  let stop!: () => void;
+  expect(() =>
+    brokerPlugin(driver).apply({
+      invest: { provideVenues: () => dispose },
+      effect(start: () => () => void) {
+        stop = start();
+        throw Error('effect failed');
+      },
+    } as unknown as InvestHostCtx),
+  ).toThrow('effect failed');
+  expect(dispose).toHaveBeenCalledTimes(1);
+  stop();
+  expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+it('预检只用于本次委托，连接凭据为独立的只读副本', async () => {
+  const { executor, snapshot, place, store } = fixture();
+  const credentials = { token: 'secret' };
+  vi.mocked(store.read).mockResolvedValue(credentials);
+  await executor.place(intent, account);
+  const [ctx, , preflight] = place.mock.calls[0]!;
+  expect(snapshot).toHaveBeenCalledWith(ctx);
+  expect(preflight?.context).toBe(ctx);
+  expect(preflight?.balance).toBe(await snapshot.mock.results[0]!.value);
+  expect(ctx.credentials).not.toBe(credentials);
+  expect(Object.isFrozen(ctx.credentials)).toBe(true);
+});
+
+it('区分明确拒单、未知写入和权限不足，不透传外部异常', async () => {
+  const { executor, place, snapshot } = fixture();
+  place.mockRejectedValueOnce(executionError('rejected', 'Order rejected.'));
+  await expect(executor.place(intent, account)).rejects.toMatchObject({ code: 'rejected' });
+  place.mockRejectedValueOnce(Object.assign(Error('secret'), { code: 'rejected' }));
+  await expect(executor.place(intent, account)).rejects.toMatchObject({
+    code: 'unknown',
+    message: expect.not.stringContaining('secret'),
+  });
+  snapshot.mockRejectedValueOnce(executionError('unauthorized', 'Invalid credentials.'));
+  await expect(executor.probe!(account)).resolves.toMatchObject({ state: 'unauthorized' });
+  expect(place).toHaveBeenCalledTimes(2);
+});
+
+it('表单、预览和报单都在本地拒绝不覆盖的标的', async () => {
+  const { executor, store } = fixture();
+  const invalid = { ...intent, instrument: { ...intent.instrument, ticker: '' } };
+  await expect(executor.orderForm!({ account, ticker: '' })).rejects.toMatchObject({ code: 'not-covered' });
+  await expect(executor.previewOrder!(invalid, account)).rejects.toMatchObject({ code: 'not-covered' });
+  await expect(executor.place(invalid, account)).rejects.toMatchObject({ code: 'not-covered' });
+  expect(store.read).not.toHaveBeenCalled();
+});
+
+it('未取得平台订单号不撤单，成交回退或与状态矛盾时不记账', async () => {
+  const { executor, store } = fixture();
+  await expect(executor.cancel!(account, 'mine')).rejects.toMatchObject({ code: 'unknown' });
+  expect(store.read).not.toHaveBeenCalled();
+  const order = (await executor.place(intent, account)) as RestingOrder;
+  for (const patch of [{ filledQty: 3 }, { filledQty: 1, filledNotional: 8 }, { qty: 2 }]) {
+    await expect(executor.orderStatus!(account, { ...order, ...patch })).rejects.toMatchObject({ code: 'unknown' });
+  }
 });

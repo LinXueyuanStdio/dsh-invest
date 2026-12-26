@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { executionError, identifier, list, number, parseJson, record } from 'dsh-invest-broker';
+import { checkHttpStatus, executionError, identifier, list, number, parseJson, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 function ticker(raw: string) {
@@ -60,9 +60,7 @@ async function call(ctx: BrokerContext, path: string, method = 'GET', body?: str
     },
   });
   if (response.status === 204 && path.endsWith('/portfolio.json')) return undefined;
-  if (response.status === 401 || response.status === 403)
-    throw executionError('unauthorized', 'E*TRADE authentication or permission denied.');
-  if (response.status !== 200) throw new Error('E*TRADE request failed');
+  checkHttpStatus(response.status, 200);
   const data = record(parseJson(await response.text()));
   if (data.Error || data.error) throw new Error('E*TRADE error response');
   return data;

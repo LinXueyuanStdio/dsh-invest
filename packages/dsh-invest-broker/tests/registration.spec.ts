@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { CredentialStoreFactory, InvestHostCtx, VenueManifest } from 'dsh-invest';
-import { validateManifest } from '../../dsh-invest/src/shared/invest/validation.ts';
+import { assertVenue } from '../../dsh-invest/src/testing.ts';
 import { projectExecution } from '../../dsh-invest/src/host/invest/execution.ts';
 import { createExchangeRegistry } from '../../dsh-invest/src/host/trading/exchange-registry.ts';
 
@@ -55,7 +55,7 @@ it('loads broker entries together, validates real account registrations, fails c
         credentialStore,
         provideVenues: ([manifest]: VenueManifest[]) => {
           venue = manifest!;
-          validateManifest(venue);
+          assertVenue(venue);
           return registry.register(venue.facets.execution!.adapter!);
         },
       },
@@ -74,6 +74,11 @@ it('loads broker entries together, validates real account registrations, fails c
       const executor = factory.create({ root: '', credentialStore, now: Date.now, egress: async () => fetch });
       expect(executor.id).toBe(factory.id);
       expect(executor.selectable).toBe(writable);
+      expect(executor.credentialFields?.some((f) => f.key === 'confirmLive')).toBe(writable && factory.mode === 'live');
+      for (const method of ['cancel', 'previewOrder', 'orderForm'] as const) {
+        expect(typeof executor[method] === 'function').toBe(writable);
+      }
+      expect(typeof executor.orderStatus === 'function').toBe(id !== 'robinhood');
       const result = await adapter.probe({
         mode: factory.mode,
         credentials: {},
@@ -81,7 +86,7 @@ it('loads broker entries together, validates real account registrations, fails c
         fetch,
         proxy: { enabled: false, url: '' },
       });
-      expect(result.capabilities[0]?.available).toBe(false);
+      expect(result.capabilities[0]).toMatchObject({ available: false, state: 'unauthorized' });
       const cards = adapter.cards({
         connectionId: 'abc',
         mode: factory.mode,
@@ -92,6 +97,25 @@ it('loads broker entries together, validates real account registrations, fails c
       const managed = parseAccount({ ...cards.accounts[0], id: 'abc-stock', connectionId: 'abc', mode: factory.mode });
       if (!managed.ok) throw Error(managed.message);
       const current = managed.value;
+      await expect(executor.probe!(current)).resolves.toMatchObject({ state: 'unauthorized' });
+      if (!writable) {
+        await expect(
+          executor.place(
+            {
+              accountId: current.id,
+              executorSessionId: 'test',
+              clientOrderId: 'test',
+              instrument: { venue: id, ticker: 'XYZ' },
+              side: 'buy',
+              type: 'limit',
+              qty: 1,
+              limitPrice: 1,
+              basis: 'test',
+            },
+            current,
+          ),
+        ).rejects.toMatchObject({ code: 'unauthorized' });
+      }
       const key = adapter.credentialFields[0]!.key;
       const value = { [key]: 'test-value-' + executor.id };
       expect(await executor.credentials!.read(current)).toBeUndefined();
