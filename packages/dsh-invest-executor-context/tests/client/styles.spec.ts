@@ -47,8 +47,6 @@ describe('交易动态样式', () => {
     expect(CSS).toMatch(/\.dsh-invest-executor-context-act-masonry\s*\{[^}]*column-gap:\s*var\(--act-masonry-gap\)/);
     expect(CSS).toMatch(/\.dsh-invest-executor-context-act-masonry-item\s*\{[^}]*padding-bottom:\s*var\(--act-masonry-gap\)/);
     expect(CSS).toMatch(/\.dsh-invest-executor-context-act-masonry-item\[data-span="all"\]\s*\{[^}]*grid-column:\s*1 \/ -1/);
-    expect(CSS).toMatch(/\.dsh-invest-executor-context-grid\s*\{[^}]*grid-auto-rows:\s*8px/);
-    expect(CSS).toMatch(/\.dsh-invest-executor-context-grid-item\s*\{[^}]*padding-bottom:\s*var\(--ctx-grid-gap\)/);
   });
 
   it('卡片列数按容器宽度逐档加，窄档只叠成一列', () => {

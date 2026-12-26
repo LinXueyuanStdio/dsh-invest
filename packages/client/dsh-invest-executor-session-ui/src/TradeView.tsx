@@ -135,6 +135,7 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
           ))}
         </dl>
       </div>
+      {sections}
       <AccountLedger
         t={t}
         view={view}
@@ -164,7 +165,6 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
           })}
         </div>
       )}
-      {sections}
     </section>
   );
 }

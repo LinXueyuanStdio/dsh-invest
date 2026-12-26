@@ -9,8 +9,8 @@
  * (与 `pendingApprovalOf` 一致——筛掉的账户上的 live 审批不能静默消失)。
  * @module dsh-invest-executor-context/client/model
  */
-import type { ApprovalView, ExecutorSessionView, OrderView } from 'dsh-invest-executor-api';
-import type { ExecutorAccountStat } from 'dsh-invest-executor-ui';
+import type { ApprovalView, ExecutorSessionView, FillView, OrderView, PositionView } from 'dsh-invest-executor-api';
+import { resolveExecutorUi, resolveSymbolIdentity, type ExecutorAccountStat, type SymbolIdentity } from 'dsh-invest-executor-ui';
 
 /** 语气:只决定颜色,不决定文案。 */
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted' | 'up' | 'down';
@@ -56,35 +56,29 @@ export interface AccountTotals {
   readonly perCurrency: readonly CurrencyTotal[];
 }
 
-/** 权益构成的一段。 */
-export interface CompositionSegment {
-  readonly accountId: string;
-  readonly label: string;
-  readonly currency: string;
-  readonly value: number;
-  readonly share: number;
-}
-
-/** 权益构成;多币种时不合并,`segments` 为空。 */
-export interface Composition {
-  readonly mixed: boolean;
-  readonly currency: string;
-  readonly total: number;
-  readonly metric: 'positionsValue' | 'equity';
-  readonly segments: readonly CompositionSegment[];
-}
-
-/** 一个持仓行。 */
 export interface PositionRow {
   readonly id: string;
   readonly accountId: string;
-  readonly instrument: import('dsh-invest-executor-api').InstrumentRef;
+  readonly instrument: PositionView['instrument'];
+  readonly position: PositionView;
+  readonly symbol: SymbolIdentity;
   readonly side: 'long' | 'short' | null;
-  readonly qty: string;
-  readonly avg: string;
   readonly pnl: number | null;
   readonly value: number | null;
+  readonly valueCurrency: string;
+  readonly currency: string;
+  readonly accountLabel: string;
 }
+
+/** 扇区保存所覆盖的持仓，图例点选后可直接定位到下方列表。 */
+export interface AllocationSlice {
+  readonly key: string;
+  readonly label: string;
+  readonly value: number;
+  readonly ids: readonly string[];
+}
+
+export type AllocationMode = 'positions' | 'equity';
 
 /** 待处理的审批。 */
 export interface PendingApprovalRow {
@@ -129,7 +123,7 @@ export interface Pending {
 export interface DynamicsModel {
   readonly accounts: readonly AccountRow[];
   readonly totals: AccountTotals;
-  readonly composition: Composition;
+  readonly recentFills: readonly FillView[];
   readonly positions: readonly PositionRow[];
   readonly pending: Pending;
 }
@@ -151,14 +145,12 @@ function keepAccount(selected: readonly string[], accountId: string | undefined)
 
 function sumOf(rows: readonly AccountRow[], pick: (row: AccountRow) => number | null): number | null {
   let sum = 0;
-  let seen = false;
   for (const row of rows) {
     const value = pick(row);
-    if (value === null) continue;
+    if (value === null) return null;
     sum += value;
-    seen = true;
   }
-  return seen ? sum : null;
+  return rows.length === 0 ? null : sum;
 }
 
 /**
@@ -186,7 +178,7 @@ export function accountRows(
         venue: account.venue,
         kind: executor?.kind ?? '',
         mode: account.mode,
-        currency: account.currency ?? '',
+        currency: account.currency ?? slice?.currency ?? '',
         equity: stat?.equity ?? numberOf(slice?.equity) ?? numberOf(account.equity),
         pnl: stat?.pnl ?? numberOf(slice?.unrealizedPnl),
         dayPnl: stat?.dayPnl ?? null,
@@ -209,7 +201,7 @@ export function accountTotals(
   selected: readonly string[],
 ): AccountTotals {
   const currencies = [...new Set(rows.map((row) => row.currency))];
-  const mixed = currencies.length > 1;
+  const mixed = currencies.length > 1 || (rows.length > 1 && currencies[0] === '');
   const perCurrency = currencies.map((currency) => {
     const scoped = rows.filter((row) => row.currency === currency);
     return {
@@ -238,63 +230,82 @@ export function accountTotals(
   };
 }
 
-/**
- * 权益构成:单币种才画堆叠条;优先用持仓市值,没有时退回权益。
- * @param rows - 可见账户行。
- * @param totals - 汇总(判多币种)。
- * @returns 构成。
- */
-export function compositionOf(rows: readonly AccountRow[], totals: AccountTotals): Composition {
-  const metric = rows.some((row) => row.positionsValue !== null) ? 'positionsValue' : 'equity';
-  if (totals.currency === null) {
-    return { mixed: true, currency: '', total: 0, metric, segments: [] };
+/** 持仓按标的汇总绝对市值，权益按账户分组。缺价或负权益时饼图没有可靠的分母。 */
+export function allocationOf(accounts: readonly AccountRow[], positions: readonly PositionRow[], mode: AllocationMode): {
+  currency: string;
+  total: number | null;
+  slices: readonly AllocationSlice[];
+} {
+  const byEquity = mode === 'equity';
+  const currencies = new Set(byEquity ? accounts.map((row) => row.currency) : positions.map((row) => row.valueCurrency));
+  const currency = currencies.size === 1 ? [...currencies][0]! : '';
+  const unavailable = { currency, total: null, slices: [] };
+  if (currency === '') return unavailable;
+  const slices: AllocationSlice[] = [];
+  if (byEquity) {
+    for (const row of accounts) {
+      if (row.equity === null || !Number.isFinite(row.equity) || row.equity < 0) return unavailable;
+      if (row.equity === 0) continue;
+      slices.push({ key: JSON.stringify(['account', row.accountId]), label: row.label || row.accountId, value: row.equity,
+        ids: positions.filter((p) => p.accountId === row.accountId).map((p) => p.id) });
+    }
+  } else {
+    const symbols = new Map<string, { key: string; label: string; value: number; ids: string[] }>();
+    for (const row of positions) {
+      if (row.value === null) return unavailable;
+      if (row.value === 0) continue;
+      const { venue, market, ticker } = row.instrument;
+      const key = JSON.stringify([venue, market, ticker]);
+      const slice = symbols.get(key) ?? { key, label: row.symbol.name, value: 0, ids: [] };
+      slice.ids.push(row.id);
+      slice.value += row.value;
+      symbols.set(key, slice);
+    }
+    slices.push(...symbols.values());
   }
-  const valued = rows
-    .map((row) => ({
-      accountId: row.accountId,
-      label: row.label,
-      currency: row.currency,
-      value: metric === 'positionsValue' ? row.positionsValue : row.equity,
-    }))
-    .filter((row): row is { accountId: string; label: string; currency: string; value: number } => row.value !== null && row.value > 0)
-    .sort((one, other) => other.value - one.value);
-  const total = valued.reduce((sum, row) => sum + row.value, 0);
-  return {
-    mixed: false,
-    currency: totals.currency,
-    total,
-    metric,
-    segments: valued.map((row) => ({ ...row, share: total > 0 ? row.value / total : 0 })),
-  };
+  slices.sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));
+  const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+  if (!Number.isFinite(total)) return unavailable;
+  if (slices.length > 6) {
+    const others = slices.splice(5);
+    slices.push({ key: 'other', label: '', ids: others.flatMap((slice) => slice.ids),
+      value: others.reduce((sum, slice) => sum + slice.value, 0) });
+  }
+  return { currency, total, slices };
 }
 
-/**
- * 持仓行:按账户筛选,按市值(或数量×均价)从大到小。
- * @param view - 会话视图。
- * @param selected - 选中的账户。
- * @returns 持仓行。
- */
+/** 市值和浮盈由执行器投影；强平价、杠杆等明细仍由 provider 展示。 */
 export function positionRows(view: ExecutorSessionView, selected: readonly string[]): readonly PositionRow[] {
+  const executors = new Map(view.executors.map((entry) => [entry.executorId, entry]));
+  const accounts = new Map(view.accounts.map((entry) => [entry.accountId, entry]));
   return view.positions
     .filter((position) => keepAccount(selected, position.accountId))
-    .map((position) => {
+    .map((position): PositionRow => {
+      const { executorId, accountId, instrument } = position;
+      const executor = executors.get(executorId);
+      const account = accounts.get(accountId);
+      const currency = account?.currency ?? view.portfolio.byAccount.find((row) => row.accountId === accountId)?.currency ?? '';
+      const market = instrument.market ?? executor?.marketType ?? '';
+      const valueCurrency = market.startsWith('inverse-') ? 'USD'
+        : market.startsWith('linear-') ? market.slice('linear-'.length).toUpperCase() : currency;
+      const ui = executor === undefined ? undefined : resolveExecutorUi(executor.pluginId, executor.kind);
       const qty = numberOf(position.qty);
-      const side: PositionRow['side'] = qty === null || qty === 0 ? null : qty > 0 ? 'long' : 'short';
-      const value = numberOf(position.notional)
-        ?? (qty !== null && numberOf(position.mark) !== null ? Math.abs(qty * (numberOf(position.mark) as number)) : null)
-        ?? (qty !== null && numberOf(position.avg) !== null ? Math.abs(qty * (numberOf(position.avg) as number)) : null);
+      const notional = numberOf(position.notional);
       return {
-        id: `${position.accountId}:${position.instrument.venue}:${position.instrument.market ?? ''}:${position.instrument.ticker}`,
-        accountId: position.accountId,
-        instrument: position.instrument,
-        side,
-        qty: position.qty,
-        avg: position.avg,
+        id: JSON.stringify([executorId, accountId, instrument.venue, instrument.market, instrument.ticker]),
+        accountId, instrument, position, currency, valueCurrency,
+        accountLabel: account?.label ?? accountId,
+        symbol: resolveSymbolIdentity(ui?.symbolIdentity, {
+          ticker: instrument.ticker,
+          ...(instrument.name === undefined ? {} : { name: instrument.name }),
+          ...(executor === undefined ? {} : { executor }),
+        }),
+        side: qty === null || qty === 0 ? null : qty > 0 ? 'long' : 'short',
         pnl: numberOf(position.unrealizedPnl),
-        value,
+        value: notional === null ? null : Math.abs(notional),
       };
     })
-    .sort((one, other) => (other.value ?? 0) - (one.value ?? 0) || one.instrument.ticker.localeCompare(other.instrument.ticker));
+    .sort((a, b) => a.valueCurrency.localeCompare(b.valueCurrency) || (b.value ?? -1) - (a.value ?? -1) || a.id.localeCompare(b.id));
 }
 
 function approvalRow(approval: ApprovalView): PendingApprovalRow {
@@ -333,11 +344,12 @@ export function pendingOf(view: ExecutorSessionView, selected: readonly string[]
     .filter((order) => keepAccount(selected, order.accountId) && OPEN_ORDER_STATUSES.has(order.status))
     .sort((one, other) => (other.time ?? 0) - (one.time ?? 0))
     .map(pendingOrderRow);
+  const resolved = new Set(view.reconcile.filter((row) => row.status === 'resolved').map((row) => row.driftId));
   const reconciles = view.reconcile
-    .filter((row) => row.status === 'drift' && row.accountId !== undefined && keepAccount(selected, row.accountId))
+    .filter((row) => row.status === 'drift' && row.outstanding !== false && !resolved.has(row.driftId) && keepAccount(selected, row.accountId))
     .map((row) => ({
-      id: `${row.accountId!}:${row.executorId ?? ''}:drift:${row.seq}`,
-      accountId: row.accountId!,
+      id: row.driftId,
+      accountId: row.accountId ?? '',
       status: 'drift' as const,
       fields: row.diff.length,
     }));
@@ -363,20 +375,14 @@ export function buildDynamics(
   stats?: Readonly<Record<string, ExecutorAccountStat>>,
 ): DynamicsModel {
   const positions = positionRows(view, selected);
-  const valued = new Map<string, number>();
-  for (const position of positions) {
-    if (position.value === null) continue;
-    valued.set(position.accountId, (valued.get(position.accountId) ?? 0) + Math.abs(position.value));
-  }
-  const accounts = accountRows(view, selected, stats).map((row) =>
-    row.positionsValue !== null || !valued.has(row.accountId)
-      ? row
-      : { ...row, positionsValue: valued.get(row.accountId) as number });
+  const accounts = accountRows(view, selected, stats);
+  const recentFills = view.fills.filter((fill) => keepAccount(selected, fill.accountId))
+    .sort((a, b) => (b.time ?? 0) - (a.time ?? 0) || (b.seq ?? 0) - (a.seq ?? 0)).slice(0, 3);
   const totals = accountTotals(view, accounts, selected);
   return {
     accounts,
     totals,
-    composition: compositionOf(accounts, totals),
+    recentFills,
     positions,
     pending: pendingOf(view, selected),
   };

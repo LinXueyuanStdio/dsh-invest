@@ -3,7 +3,7 @@ import {
   accountRows,
   accountTotals,
   buildDynamics,
-  compositionOf,
+  allocationOf,
   pendingOf,
   positionRows,
 } from '../../src/client/model.ts';
@@ -54,17 +54,36 @@ describe('账户投影与汇总', () => {
     expect(accountTotals(full, accountRows(full, ['a1']), ['a1']).pendingApprovals).toBe(1);
   });
 
-  it('权益构成:优先持仓市值;多币种不画堆叠条', () => {
-    const single = singleCurrencyView();
-    const singleTotals = accountTotals(single, accountRows(single, [], { a1: STATS.a1 }), []);
-    const composition = compositionOf(accountRows(single, [], { a1: STATS.a1 }), singleTotals);
-    expect(composition.metric).toBe('positionsValue');
-    expect(composition.segments).toHaveLength(1);
-    expect(composition.segments[0]?.share).toBe(1);
+  it('权益和持仓用各自的分母，跨币种和缺价不画误导性的占比', () => {
+    const view = sessionView();
+    const accounts = accountRows(view, [], STATS);
+    const rows = positionRows(view, []);
+    expect(allocationOf(accounts, rows, 'equity').total).toBeNull();
+    expect(allocationOf(accounts, rows, 'positions').slices).toHaveLength(0);
+    const one = accounts.slice(0, 1);
+    const long = rows[1]!;
+    expect(allocationOf(one, [long], 'equity').total).toBe(11100);
+    expect(allocationOf(one, [long], 'positions').total).toBe(6840);
+    expect(allocationOf(one, [long, { ...long, value: null }], 'positions').total).toBeNull();
+    expect(allocationOf([{ ...one[0]!, equity: -8 }], [long], 'equity').total).toBeNull();
+  });
 
-    const mixed = sessionView();
-    const mixedTotals = accountTotals(mixed, accountRows(mixed, []), []);
-    expect(compositionOf(accountRows(mixed, []), mixedTotals)).toMatchObject({ mixed: true, segments: [] });
+  it('同标的合并绝对市值，其他一组保留每行，反向合约不拿均价补估值', () => {
+    const view = singleCurrencyView();
+    const base = view.positions[0]!;
+    const rows = positionRows({ ...view, accounts: [...view.accounts, { ...view.accounts[0]!, accountId: 'a2' }], positions: [
+      base, { ...base, accountId: 'a2', notional: '-160', qty: '-1' },
+      ...Array.from({ length: 7 }, (_, i) => ({ ...base, instrument: { ...base.instrument, ticker: String(i) }, notional: '100' })),
+    ] }, []);
+    const chart = allocationOf([], rows, 'positions');
+    expect(chart.total).toBe(7700);
+    expect(chart.slices).toHaveLength(6);
+    expect(chart.slices[0]?.value).toBe(7000);
+    expect(chart.slices.flatMap((slice) => slice.ids)).toHaveLength(9);
+    const { notional, ...withoutPrice } = base;
+    expect(notional).toBeDefined();
+    const inverse = { ...withoutPrice, instrument: { ...base.instrument, market: 'inverse-btc' } };
+    expect(positionRows({ ...view, positions: [inverse] }, [])[0]).toMatchObject({ value: null, valueCurrency: 'USD' });
   });
 });
 
@@ -86,6 +105,20 @@ describe('持仓与待处理', () => {
     expect(all.orders.map((row) => row.clientOrderId)).toEqual(['c2']);
     expect(all.reconciles).toHaveLength(1);
     expect(all.openOrders).toBe(1);
+  });
+
+  it('只提醒尚未解决的对账差异，成交按时间倒序取所选账户的最近三笔', () => {
+    const view = sessionView();
+    const fills = [1, 4, 2, 3].map((time) => ({ ...view.fills[0]!, time, fillId: String(time) }));
+    const model = buildDynamics({
+      ...view,
+      fills: [...fills, view.fills[1]!],
+      reconcile: [{ ...view.reconcile[0]!, outstanding: false }],
+    }, ['a1', 'a2']);
+    expect(model.pending.reconciles).toHaveLength(0);
+    expect(model.recentFills.map((row) => row.fillId)).toEqual(['f2', '4', '3']);
+    expect(buildDynamics({ ...view, fills: [...fills, view.fills[1]!] }, ['a1']).recentFills.map((row) => row.fillId))
+      .toEqual(['4', '3', '2']);
   });
 
   it('buildDynamics 一次给全页签要的数据', () => {

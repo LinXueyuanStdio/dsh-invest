@@ -177,245 +177,240 @@ export const DYNAMICS_CSS = `
   text-overflow: ellipsis;
 }
 
-/* ── 主栅格 ───────────────────────────────────────────────────────── */
-.dsh-invest-executor-context-embedded-summary {
+/* 交易详情与账户表共用页面的滚动容器。 */
+.dsh-invest-executor-context[data-executor-dynamics] {
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-executor-context[data-executor-dynamics] h3 { margin: 0; font-size: 13px; font-weight: 500; }
+.dsh-invest-executor-context-analysis b, .dsh-invest-executor-context-activity b, .dsh-invest-executor-context-attention b,
+.dsh-invest-executor-context-symbol b { font-weight: 500; }
+.dsh-invest-executor-context-activity small, .dsh-invest-executor-context-analysis small, .dsh-invest-executor-context-position small, .dsh-invest-executor-context-heading small { font-size: 11px; color: var(--ctx-muted); }
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-heading button,
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-legend button,
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-position button,
+.dsh-invest-executor-context[data-executor-dynamics] button[data-position-limit] {
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.dsh-invest-executor-context[data-executor-dynamics] button:focus-visible { outline: 2px solid var(--ctx-info); outline-offset: 1px; }
+.dsh-invest-executor-context-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.dsh-invest-executor-context-heading > span { color: var(--ctx-muted); font-size: 11px; }
+.dsh-invest-executor-context-heading > h3 { margin-right: auto; }
+.dsh-invest-executor-context-heading small { margin-left: 5px; font-weight: 400; }
+.dsh-invest-executor-context-switch {
+  margin-left: auto;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 12px;
-  padding: 2px 0 4px;
-  color: var(--ctx-dim);
-  font-size: 10.5px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ctx-muted) 8%, transparent);
 }
-.dsh-invest-executor-context-embedded-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-invest-executor-context-embedded-pending { white-space: nowrap; }
-.dsh-invest-executor-context-embedded-pending b {
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-heading .dsh-invest-executor-context-switch button {
+  min-height: 26px;
+  padding: 2px 9px;
+  color: var(--ctx-muted);
+  font-size: 12px;
+}
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-heading .dsh-invest-executor-context-switch button[aria-pressed="true"] {
   color: var(--ctx-text);
-  font-family: var(--act-mono, ui-monospace);
-  font-size: 13px;
   font-weight: 500;
+  background: var(--ctx-bg);
+  box-shadow: 0 1px 3px var(--ctx-line);
 }
-.dsh-invest-executor-context-grid {
-  --ctx-grid-gap: 12px;
+.dsh-invest-executor-context-analysis, .dsh-invest-executor-context-activity {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: 8px;
-  column-gap: var(--ctx-grid-gap);
-  align-items: start;
+  gap: 12px;
 }
-.dsh-invest-executor-context-grid-item {
-  min-width: 0;
-  padding-bottom: var(--ctx-grid-gap);
-  grid-column: span 1;
-}
-@container dsh-invest-act-root (min-width: 680px) {
-  .dsh-invest-executor-context-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-.dsh-invest-executor-context-card {
+.dsh-invest-executor-context-analysis > section {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
+  gap: 10px;
   min-width: 0;
+  padding: 12px 14px;
   border: 1px solid var(--ctx-line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--ctx-bg);
-  overflow: hidden;
 }
-.dsh-invest-executor-context-card-head {
+.dsh-invest-executor-context-empty { margin: auto 0; padding: 18px 0; text-align: center; font-size: 12px; color: var(--ctx-muted); }
+.dsh-invest-executor-context-composition {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 138px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+}
+.dsh-invest-executor-context-composition .dsh-invest-executor-context-act-donut-seg { stroke-width: 6; animation: none; }
+.dsh-invest-executor-context-composition .dsh-invest-executor-context-act-donut-center b { font-size: 18px; }
+.dsh-invest-executor-context-composition .dsh-invest-executor-context-act-donut-center span { color: var(--ctx-muted); font-size: 11px; }
+.dsh-invest-executor-context-legend { min-width: 0; font-size: 12px; }
+.dsh-invest-executor-context-legend > div {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 6px 9px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--ctx-line);
+  color: var(--ctx-muted);
+}
+.dsh-invest-executor-context-legend > div b { font-size: 13px; color: var(--ctx-text); }
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-legend button {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto 50px;
   align-items: center;
   gap: 8px;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--ctx-line-soft);
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 6px;
+  text-align: right;
 }
-.dsh-invest-executor-context-card-title {
+.dsh-invest-executor-context-legend button span:first-of-type { text-align: left; }
+.dsh-invest-executor-context-legend button span:last-of-type { color: var(--ctx-muted); }
+.dsh-invest-executor-context-legend i, .dsh-invest-executor-context-symbol > i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-legend [data-highlight="true"],
+.dsh-invest-executor-context-driver[data-highlight="true"] { background: color-mix(in srgb, var(--ctx-info) 9%, transparent); }
+.dsh-invest-executor-context-breadth {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ctx-line);
+  color: var(--ctx-muted);
   font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
 }
-.dsh-invest-executor-context-card-sub {
-  margin-left: auto;
-  color: var(--ctx-dim);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* ── 空态 ─────────────────────────────────────────────────────────── */
-.dsh-invest-executor-context-empty {
-  display: flex;
-  flex-direction: column;
+.dsh-invest-executor-context-breadth b { color: var(--ctx-text); margin-left: 4px; font-size: 13px; }
+.dsh-invest-executor-context-driver {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(70px, 1.4fr) minmax(64px, .7fr);
+  gap: 10px;
   align-items: center;
-  gap: 3px;
-  padding: 26px 16px;
-  text-align: center;
+  min-height: 34px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  font-size: 12px;
 }
-.dsh-invest-executor-context-empty[data-compact] { padding: 16px 12px; }
-.dsh-invest-executor-context-empty-title { font-size: 12px; font-weight: 600; }
-.dsh-invest-executor-context-empty-hint { color: var(--ctx-dim); font-size: 11px; }
-
-/* ── 权益构成 ─────────────────────────────────────────────────────── */
-.dsh-invest-executor-context-composition { padding: 10px 12px 12px; }
-.dsh-invest-executor-context-bar {
-  display: flex;
+.dsh-invest-executor-context-driver small { display: block; }
+.dsh-invest-executor-context-driver > span:nth-child(2) {
+  position: relative;
   height: 8px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--ctx-bg-2);
+  background: color-mix(in srgb, var(--ctx-muted) 8%, transparent);
+  border-radius: 3px;
 }
-.dsh-invest-executor-context-seg { height: 100%; min-width: 2px; }
-.dsh-invest-executor-context-seg[data-index="0"] { background: var(--ctx-seg-1); }
-.dsh-invest-executor-context-seg[data-index="1"] { background: var(--ctx-seg-2); }
-.dsh-invest-executor-context-seg[data-index="2"] { background: var(--ctx-seg-3); }
-.dsh-invest-executor-context-seg[data-index="3"] { background: var(--ctx-seg-4); }
-.dsh-invest-executor-context-seg[data-index="4"] { background: var(--ctx-seg-5); }
-.dsh-invest-executor-context-seg[data-index="5"] { background: var(--ctx-seg-6); }
-.dsh-invest-executor-context-legend {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-top: 9px;
+.dsh-invest-executor-context-driver > span:nth-child(2)::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  bottom: -4px;
+  width: 1px;
+  background: var(--ctx-muted);
 }
-.dsh-invest-executor-context-legend-row {
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-}
-.dsh-invest-executor-context-legend-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-}
-.dsh-invest-executor-context-legend-row[data-index="0"] .dsh-invest-executor-context-legend-dot { background: var(--ctx-seg-1); }
-.dsh-invest-executor-context-legend-row[data-index="1"] .dsh-invest-executor-context-legend-dot { background: var(--ctx-seg-2); }
-.dsh-invest-executor-context-legend-row[data-index="2"] .dsh-invest-executor-context-legend-dot { background: var(--ctx-seg-3); }
-.dsh-invest-executor-context-legend-row[data-index="3"] .dsh-invest-executor-context-legend-dot { background: var(--ctx-seg-4); }
-.dsh-invest-executor-context-legend-row[data-index="4"] .dsh-invest-executor-context-legend-dot { background: var(--ctx-seg-5); }
-.dsh-invest-executor-context-legend-row[data-index="5"] .dsh-invest-executor-context-legend-dot { background: var(--ctx-seg-6); }
-.dsh-invest-executor-context-legend-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ctx-text);
-}
-.dsh-invest-executor-context-legend-value,
-.dsh-invest-executor-context-legend-share {
-  color: var(--ctx-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.dsh-invest-executor-context-legend-share { min-width: 38px; text-align: right; color: var(--ctx-dim); }
-.dsh-invest-executor-context-mixed {
-  padding: 10px 12px 12px;
-  color: var(--ctx-dim);
-  font-size: 11px;
-}
-.dsh-invest-executor-context-mixed-note { margin: 0 0 8px; }
-.dsh-invest-executor-context-currency {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.dsh-invest-executor-context-currency-row {
-  display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--ctx-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.dsh-invest-executor-context-currency-code {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ctx-text);
-  font-weight: 600;
-}
-.dsh-invest-executor-context-currency-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-invest-executor-context-currency-pnl { text-align: right; white-space: nowrap; }
-.dsh-invest-executor-context-currency-pnl[data-tone="up"] { color: var(--ctx-up); }
-.dsh-invest-executor-context-currency-pnl[data-tone="down"] { color: var(--ctx-down); }
-
-/* ── 持仓 ─────────────────────────────────────────────────────────── */
-.dsh-invest-executor-context-positions { display: flex; flex-direction: column; }
+.dsh-invest-executor-context-driver i { position: absolute; left: 50%; height: 100%; background: var(--ctx-up); border-radius: 0 3px 3px 0; }
+.dsh-invest-executor-context-driver[data-tone="down"] i { left: auto; right: 50%; background: var(--ctx-down); border-radius: 3px 0 0 3px; }
+.dsh-invest-executor-context-driver b { text-align: right; font-size: 13px; }
+.dsh-invest-executor-context-driver[data-tone="up"] b,
+.dsh-invest-executor-context-pos-pnl[data-tone="up"] { color: var(--ctx-up); }
+.dsh-invest-executor-context-driver[data-tone="down"] b,
+.dsh-invest-executor-context-pos-pnl[data-tone="down"] { color: var(--ctx-down); }
+.dsh-invest-executor-context-holdings > .dsh-invest-executor-context-heading { margin-bottom: 8px; }
+.dsh-invest-executor-context-holdings ul { list-style: none; padding: 0; margin: 0; }
+.dsh-invest-executor-context-holdings li { border-bottom: 1px solid var(--ctx-line); }
 .dsh-invest-executor-context-position {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 10px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--ctx-line-soft);
-}
-.dsh-invest-executor-context-position:last-child { border-bottom: 0; }
-.dsh-invest-executor-context-pos-main { min-width: 0; }
-.dsh-invest-executor-context-pos-instrument {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  font-size: 12px;
-  font-weight: 600;
-}
-.dsh-invest-executor-context-pos-identity {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.dsh-invest-executor-context-pos-identity b {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dsh-invest-executor-context-pos-identity small {
-  flex: none;
-  color: var(--ctx-dim);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10px;
-  font-weight: 500;
-}
-.dsh-invest-executor-context-pos-side {
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--ctx-bg-2);
-  color: var(--ctx-muted);
-  font-size: 9px;
-}
-.dsh-invest-executor-context-pos-side[data-side="long"] { color: var(--ctx-ok); }
-.dsh-invest-executor-context-pos-side[data-side="short"] { color: var(--ctx-bad); }
-.dsh-invest-executor-context-pos-numbers {
-  margin-top: 1px;
-  color: var(--ctx-dim);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.dsh-invest-executor-context-pos-pnl {
-  align-self: center;
-  text-align: right;
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.dsh-invest-executor-context-pos-pnl[data-tone="up"] { color: var(--ctx-up); }
-.dsh-invest-executor-context-pos-pnl[data-tone="down"] { color: var(--ctx-down); }
-
-.dsh-invest-executor-context-foot {
-  display: flex;
-  align-items: center;
+  grid-template-columns: minmax(0, 2.65fr) minmax(0, 1fr) minmax(0, 1.65fr) repeat(2, minmax(0, 1.1fr)) 60px;
   gap: 8px;
-  color: var(--ctx-dim);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
+  align-items: center;
+  text-align: right;
+  font-size: 13px;
+  padding: 12px 10px;
 }
-.dsh-invest-executor-context-foot-item[data-tone="warn"] { color: var(--ctx-warn); }
-.dsh-invest-executor-context-foot-item[data-tone="bad"] { color: var(--ctx-bad); }
+.dsh-invest-executor-context-position[data-position-head] {
+  color: var(--ctx-muted);
+  padding-block: 8px;
+  font-size: 11px;
+  border-block: 1px solid var(--ctx-line);
+}
+.dsh-invest-executor-context-position > :first-child { text-align: left; }
+.dsh-invest-executor-context-position small { display: block; margin-top: 2px; }
+.dsh-invest-executor-context-position [data-field] > small:first-child { display: none; }
+.dsh-invest-executor-context-symbol { display: flex; gap: 8px; align-items: start; }
+.dsh-invest-executor-context-symbol i { margin-top: 8px; }
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-symbol button { text-align: left; min-height: 24px; font-weight: 500; }
+.dsh-invest-executor-context-symbol button:focus-visible, .dsh-invest-executor-context-symbol button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dsh-invest-executor-context-pos-pnl { font-weight: 500; }
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-position button[data-position-details],
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-heading button[data-clear-position-filter] {
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 1px solid var(--ctx-line);
+  color: var(--ctx-muted);
+  font-size: 12px;
+}
+.dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-heading button[data-clear-position-filter] { color: var(--ctx-info); }
+.dsh-invest-executor-context[data-executor-dynamics] button[data-position-limit] { width: 100%; min-height: 36px; color: var(--ctx-muted); font-size: 12px; }
+.dsh-invest-executor-context-position button[data-position-details] { white-space: nowrap; }
+.dsh-invest-executor-context-holdings li > :nth-child(2) { margin-bottom: 12px; }
+.dsh-invest-executor-context-activity > section { min-width: 0; }
+.dsh-invest-executor-context-activity h3 { padding-bottom: 8px; }
+.dsh-invest-executor-context-activity section > div, .dsh-invest-executor-context-attention > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(64px, .7fr);
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--ctx-line);
+  font-size: 12px;
+}
+.dsh-invest-executor-context-activity section > div > :last-child, .dsh-invest-executor-context-attention time { text-align: right; color: var(--ctx-muted); }
+.dsh-invest-executor-context-activity span small { display: block; }
+.dsh-invest-executor-context-activity time { font-size: 11px; }
+.dsh-invest-executor-context-attention { padding-inline: 12px; border-left: 3px solid var(--ctx-warn); background: color-mix(in srgb, var(--ctx-warn) 7%, transparent); }
+.dsh-invest-executor-context-attention > div { grid-template-columns: auto minmax(0, 1fr) auto; border: 0; }
+.dsh-invest-executor-context-runtime { color: var(--ctx-muted); font-size: 12px; }
+.dsh-invest-executor-context-runtime summary { cursor: pointer; padding-block: 4px; }
+.dsh-invest-executor-context-runtime span { display: block; margin-block: 4px; }
+@container dsh-invest-act-root (min-width: 870px) {
+  .dsh-invest-executor-context-analysis, .dsh-invest-executor-context-activity { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dsh-invest-executor-context-analysis > :only-child, .dsh-invest-executor-context-activity > :only-child { grid-column: 1 / -1; }
+}
+@container (max-width: 380px) {
+  .dsh-invest-executor-context-composition { grid-template-columns: 1fr; gap: 4px; }
+  .dsh-invest-executor-context-composition .dsh-invest-executor-context-act-donut { justify-self: center; }
+  .dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-legend button { min-height: 40px; }
+  .dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-heading .dsh-invest-executor-context-switch button { min-height: 34px; }
+}
+@container dsh-invest-act-root (max-width: 560px) {
+  .dsh-invest-executor-context-position[data-position-head] { display: none; }
+  .dsh-invest-executor-context-position {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 12px 0;
+    gap: 8px;
+    border-top: 1px solid var(--ctx-line);
+  }
+  .dsh-invest-executor-context-holdings li { border-bottom: 0; }
+  .dsh-invest-executor-context-symbol { grid-column: span 2; }
+  .dsh-invest-executor-context-position [data-field="pnl"] { grid-column: 3; grid-row: 1; }
+  .dsh-invest-executor-context-position [data-field="qty"] { text-align: left; }
+  .dsh-invest-executor-context-position [data-field] > small:first-child { display: block; margin: 0 0 2px; }
+  .dsh-invest-executor-context-position [data-field="more"] { grid-column: 1 / -1; }
+  .dsh-invest-executor-context-position [data-field="more"]:empty { display: none; }
+  .dsh-invest-executor-context-attention > div { grid-template-columns: 1fr auto; }
+  .dsh-invest-executor-context-attention > div > span:first-of-type { grid-column: 1 / -1; grid-row: 2; }
+}
 
 @keyframes dsh-invest-executor-context-pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ctx-ok) 45%, transparent); }

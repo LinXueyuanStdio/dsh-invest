@@ -9,7 +9,7 @@
 /** 交易详情扩展区块 id(`<plugin>:<local>`)。 */
 export const TAB_ID = 'executor-context:trade-dynamics';
 
-/** 扩展区块排在内置账本之后。 */
+/** 交易详情扩展区块的注册顺序。 */
 export const TAB_ORDER = 15;
 
 /** 唯一页签:上下文(动作目录 / 调用痕迹)。 */

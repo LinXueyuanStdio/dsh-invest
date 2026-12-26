@@ -25,7 +25,7 @@ export function formatNumber(value: number, locale: LocaleId, digits = 2): strin
  */
 export function formatMoney(value: number | null, currency: string, locale: LocaleId): string {
   if (value === null) return '—';
-  const text = formatNumber(value, locale);
+  const text = formatNumber(value, locale, Math.abs(value) < 0.01 ? 8 : 2);
   return currency === '' ? text : `${text} ${currency}`;
 }
 

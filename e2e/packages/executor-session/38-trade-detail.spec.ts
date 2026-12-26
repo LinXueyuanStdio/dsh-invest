@@ -160,6 +160,40 @@ test.describe('US-38 交易详情', () => {
     await expect(card.locator('[data-testid="session-equity-time-axis"]')).toContainText(':');
     await expect(card.locator('[data-testid="session-equity-latest-pill"]')).toContainText('$');
 
+    // 图例筛选不修改上方组合读数，交易所明细按需展开。
+    const dynamics = trade.locator('[data-executor-dynamics]');
+    const rows = dynamics.locator('[data-position]');
+    const focusBreakdown = async () => {
+      await dynamics.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    };
+    await expect(rows).toHaveCount(2);
+    await expect(dynamics.locator('[data-allocation] svg')).toBeVisible();
+    await expect(dynamics.locator('[data-pnl-drivers]')).toContainText('+1.95');
+    await expect(dynamics.locator('[data-pnl-drivers]')).toContainText('-0.80');
+    await expect(dynamics.locator('[data-allocation] [data-segment]')).toHaveCount(2);
+    await focusBreakdown();
+    await trade.screenshot({ path: testInfo.outputPath('breakdown.png') });
+    await dynamics.locator('[data-segment]').first().click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('NVDA');
+    await expect(trade.locator('[data-kpi="equity"]')).toContainText('42.39');
+    await dynamics.locator('[data-clear-position-filter]').click();
+    await expect(rows).toHaveCount(2);
+    await dynamics.locator('[data-sort-positions="pnl"]').click();
+    await expect(rows.first()).toContainText('ANT');
+    await rows.first().locator('[data-position-details]').click();
+    await expect(rows.first().locator('[data-position-details]')).toHaveAttribute('aria-expanded', 'true');
+    await expect(rows.first().locator('[data-executor-ui-slot="position"]')).toBeVisible();
+    await trade.screenshot({ path: testInfo.outputPath('position-details.png') });
+    await rows.first().locator('[data-position-details]').click();
+    await dynamics.locator('[data-allocation-mode="equity"]').click();
+    await expect(dynamics.locator('[data-allocation]')).toContainText('42.39');
+    await expect(dynamics.locator('[data-allocation] [data-segment]')).toHaveCount(2);
+    await focusBreakdown();
+    await trade.screenshot({ path: testInfo.outputPath('equity-mix.png') });
+    await dynamics.locator('[data-allocation-mode="positions"]').click();
+    await dynamics.locator('[data-sort-positions="value"]').click();
+
     // 账户账本：现金、持仓市值、未实现盈亏都是真值，不是破折号。
     const perp = trade.locator('[data-account-slice]').filter({ hasText: /binance\/perp|Binance Perp/i });
     await expect(perp).toContainText('32.39');
@@ -194,6 +228,7 @@ test.describe('US-38 交易详情', () => {
     await page.locator('[data-ledger-group-option="none"]').click();
     await expect(ledger.locator('[data-ledger-group-row]')).toHaveCount(0);
 
+    await trade.evaluate((pane) => { pane.scrollTop = 0; });
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail.png') });
 
     // 全屏时曲线与组合指标并排，账户表仍在两者下方。
@@ -220,6 +255,9 @@ test.describe('US-38 交易详情', () => {
     await page.getByRole('button', { name: /^(Fullscreen|全屏)$/u }).first().click();
     await expectLayout(1);
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-wide.png') });
+    await focusBreakdown();
+    await trade.screenshot({ path: testInfo.outputPath('breakdown-wide.png') });
+    await trade.evaluate((pane) => { pane.scrollTop = 0; });
     await page.getByRole('button', { name: /^(Exit fullscreen|退出全屏)$/u }).first().click();
     await expectLayout(4);
 
@@ -281,6 +319,11 @@ test.describe('US-38 交易详情', () => {
     await page.waitForTimeout(300);
     await expectLayout(2);
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-390.png') });
+    await focusBreakdown();
+    await trade.screenshot({ path: testInfo.outputPath('breakdown-390.png') });
+    await expectLayout(2);
+    await dynamics.locator('[data-holdings]').evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await trade.screenshot({ path: testInfo.outputPath('holdings-390.png') });
     const ledgerScroll = trade.locator('[data-account-ledger-scroll]');
     await expect(ledgerScroll).toBeVisible();
     const ledgerMetrics = await ledgerScroll.evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
@@ -308,6 +351,8 @@ test.describe('US-38 交易详情', () => {
     await card.scrollIntoViewIfNeeded();
     await card.screenshot({ path: testInfo.outputPath('us38-equity-dark.png') });
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-dark.png') });
+    await focusBreakdown();
+    await trade.screenshot({ path: testInfo.outputPath('breakdown-dark.png') });
     await setTheme(page, false);
     await page.waitForTimeout(200);
   });

@@ -15,7 +15,7 @@ describe('交易动态页签', () => {
     const hub = createLocaleHub('zh');
     const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} stats={{ a1: STATS.a1 }} hub={hub} />);
     expect(tree.query('[data-executor-dynamics]')?.getAttribute('data-status')).toBe('running');
-    for (const text of ['交易动态', '运行中', '组合权益', '未实现盈亏', '持仓市值', '待处理', '权益构成', '持仓']) {
+    for (const text of ['交易动态', '运行中', '组合权益', '未实现盈亏', '持仓市值', '待处理', '仓位分布', '持仓']) {
       expect(tree.text()).toContain(text);
     }
     expect(tree.text()).toContain('11,100.00 USDT');
@@ -26,8 +26,8 @@ describe('交易动态页签', () => {
     expect(tree.query('[data-position] .dsh-invest-executor-context-pos-pnl')?.getAttribute('data-tone')).toBe('up');
     expect(tree.queryAll('[data-position]')).toHaveLength(1);
     expect(tree.queryAll('[data-segment]')).toHaveLength(1);
-    // 权益构成与持仓落在同一张 masonry 网格里：宽容器两列，窄容器一列。
-    expect(tree.queryAll('.dsh-invest-executor-context-grid-item')).toHaveLength(2);
+    expect(tree.query('[data-allocation] svg')).not.toBeNull();
+    expect(tree.query('[data-pnl-drivers]')?.textContent).toContain('+40.00');
     tree.unmount();
   });
 
@@ -37,13 +37,13 @@ describe('交易动态页签', () => {
     const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} stats={{ a1: STATS.a1 }} hub={hub} embedded />);
     expect(tree.query('[data-executor-dynamics]')?.getAttribute('data-embedded')).toBe('true');
     expect(tree.query('[data-embedded-status]')?.textContent).toMatch(/\d{2}:\d{2}/);
-    expect(tree.query('[data-embedded-pending]')?.textContent).not.toBe('');
+    expect(tree.query('[data-trade-fills]')?.textContent).toContain('BTCUSDT');
     expect(tree.queryAll('[data-kpi]')).toHaveLength(0);
     expect(tree.queryAll('[data-position]')).toHaveLength(1);
     tree.unmount();
   });
 
-  it('持仓行优先用 provider 注册的卡片', () => {
+  it('持仓明细按需展开，只读展示 provider 注册的卡片', async () => {
     const hub = createLocaleHub('zh');
     const dispose = registerExecutorUi({
       pluginId: 'binance',
@@ -52,8 +52,11 @@ describe('交易动态页签', () => {
     });
     try {
       const tree = mount(<DynamicsTab view={singleCurrencyView()} selectedAccountIds={[]} stats={{ a1: STATS.a1 }} hub={hub} />);
+      expect(tree.query('[data-provider-position]')).toBeNull();
+      await flush(() => tree.query('[data-position-details]')!.click());
       expect(tree.query('[data-provider-position]')?.textContent).toBe('BTCUSDT');
-      expect(tree.query('[data-position]')).toBeNull();
+      await flush(() => tree.query('[data-position-details]')!.click());
+      expect(tree.query('[data-provider-position]')).toBeNull();
       tree.unmount();
     } finally {
       dispose();
@@ -83,8 +86,10 @@ describe('交易动态页签', () => {
           onOpenInstrument={(position) => { opened.push(position); }}
         />,
       );
-      await flush(() => { (tree.query('[data-provider-position]') as HTMLButtonElement).click(); });
-      expect(opened).toEqual([view.positions[0]]);
+      await flush(() => tree.query('[data-open-instrument]')!.click());
+      await flush(() => tree.query('[data-position-details]')!.click());
+      await flush(() => tree.query('[data-provider-position]')!.click());
+      expect(opened).toEqual([view.positions[0], view.positions[0]]);
       tree.unmount();
     } finally {
       dispose();
@@ -107,13 +112,25 @@ describe('交易动态页签', () => {
     tree.unmount();
   });
 
-  it('多币种账户不做合并汇总', () => {
+  it('多币种账户各看自己的分布，持仓和挂单继续跟随页面筛选', async () => {
     const view = sessionView();
     const hub = createLocaleHub('zh');
     const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} hub={hub} />);
-    expect(tree.text()).toContain('多币种');
-    expect(tree.query('[data-composition-mixed]')?.textContent).toContain('多币种账户，不做合并汇总');
-    expect(tree.queryAll('[data-segment]')).toHaveLength(0);
+    expect(tree.query('[data-allocation]')?.textContent).toContain('6,840.00 USDT');
+    await flush(() => tree.queryAll('[data-composition-mixed] button').find((button) => button.textContent === 'HKD')!.click());
+    expect(tree.query('[data-allocation]')?.textContent).toContain('37,900.00 HKD');
+    expect(tree.query('[data-trade-orders]')?.textContent).toContain('0700.HK');
+    expect(tree.queryAll('[data-position]')).toHaveLength(2);
+    await flush(() => tree.query('[data-segment]')!.click());
+    expect(tree.queryAll('[data-position]')).toHaveLength(1);
+    expect(tree.query('[data-position]')?.textContent).toContain('0700.HK');
+    await flush(() => tree.query('[data-allocation-mode="equity"]')!.click());
+    expect(tree.query('[data-allocation]')?.textContent).toContain('42,500.00 HKD');
+    expect(tree.queryAll('[data-position]')).toHaveLength(2);
+    tree.rerender(<DynamicsTab view={view} selectedAccountIds={['a1']} hub={hub} embedded />);
+    expect(tree.query('[data-trade-orders]')).toBeNull();
+    expect(tree.query('[data-trade-attention]')?.textContent).toContain('BUY 100 0700.HK');
+    expect(tree.query('[data-trade-attention]')?.textContent).not.toContain('对账漂移');
     tree.unmount();
   });
 
