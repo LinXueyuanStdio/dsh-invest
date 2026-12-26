@@ -1051,6 +1051,17 @@ function calendarItems(count: number): unknown[] {
 }
 
 describe('eastmoney:calendar', () => {
+  it('显式指定周起点后请求对应北京日期并保留已公布的事件', async () => {
+    const { port, urls } = fakePort(() => ({ body: CALENDAR_FIXTURE }));
+    const provider = providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW });
+    const payload = await read(provider, { from: '2026-11-13', limit: 200 }, port) as { rows: { event: string }[] };
+    expect(payload.rows.map(row => row.event)).toEqual(['已发布的社会融资规模', '美国初请失业金人数']);
+    const query = new URL(urls[0]!).searchParams;
+    expect(Number(query.get('start'))).toBe(Date.parse('2026-11-13T00:00:00+08:00') / 1000);
+    expect(Number(query.get('end'))).toBe(Date.parse('2026-11-19T23:59:59+08:00') / 1000);
+    await expect(read(provider, { from: '2026-02-29' }, port)).rejects.toMatchObject({ code: 'bad-args' });
+  });
+
   it('把宏观日历 fixture 解析成即将发布的载荷：北京时间、单位拼上、升序、排除已发布', async () => {
     const { port, urls, headers } = fakePort(() => ({ body: CALENDAR_FIXTURE }));
     const payload = await read(
@@ -1616,9 +1627,10 @@ describe('宿主卡片元数据', () => {
       target: { kind: 'detail' },
     });
     for (const card of cards.slice(2)) {
-      const category = card.local === 'lockup' ? 'lockup' : card.local === 'ipo-calendar' ? 'ipo' : undefined;
-      expect(card.target).toEqual(category
-        ? { kind: 'stack', pageKind: 'calendar', params: { category } }
+      const params = card.local === 'lockup' ? { category: 'lockup', range: '90d' }
+        : card.local === 'ipo-calendar' ? { category: 'ipo' } : undefined;
+      expect(card.target).toEqual(params
+        ? { kind: 'stack', pageKind: 'calendar', params }
         : { kind: 'detail' });
     }
     expect(cards.filter((one) => one.board !== undefined)).toHaveLength(0);
@@ -2239,6 +2251,22 @@ describe('eastmoney:st-risk', () => {
 });
 
 describe('eastmoney:lockup', () => {
+  it('按指定起点查到第 90 天，跨过 500 行分页边界仍保留末日', async () => {
+    const { port, urls } = fakePort(url => {
+      const query = new URL(url).searchParams;
+      expect(query.get('filter')).toBe("(FREE_DATE>='2026-12-01')(FREE_DATE<='2027-03-01')");
+      const first = query.get('pageNumber') === '1';
+      const data = Array.from({ length: first ? 500 : 1 }, (_, i) => ({
+        SECURITY_CODE: String(600000 + i), SECURITY_NAME_ABBR: '甲', FREE_DATE: first ? '2026-12-02' : '2027-03-01',
+      }));
+      return { body: { success: true, result: { count: 501, data } } };
+    });
+    const payload = await read(providerOf(LOCKUP_DATASET), { from: '2026-12-01', days: 90, limit: 1000 }, port) as { rows: { date: string }[] };
+    expect(payload.rows).toHaveLength(501);
+    expect(payload.rows[500]?.date).toBe('2027-03-01');
+    expect(urls).toHaveLength(2);
+  });
+
   it('按窗口过滤，万股折成股、占比折成百分数', async () => {
     const port = fakePort((url) => {
       expect(url).toContain('RPT_LIFT_STAGE');
@@ -2317,7 +2345,7 @@ describe('eastmoney:lockup', () => {
       .rejects.toMatchObject({ code: 'bad-args' });
     await expect(read(providerOf(LOCKUP_DATASET), { days: 400 }, port))
       .rejects.toMatchObject({ code: 'bad-args' });
-    await expect(read(providerOf(LOCKUP_DATASET), { limit: 501 }, port))
+    await expect(read(providerOf(LOCKUP_DATASET), { limit: 1001 }, port))
       .rejects.toMatchObject({ code: 'bad-args' });
   });
 });

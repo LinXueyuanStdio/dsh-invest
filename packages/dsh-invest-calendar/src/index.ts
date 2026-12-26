@@ -13,12 +13,18 @@ const titles = {
   macro: { zh: '日历 > 财经事件', en: 'Calendar > Economic events' },
 };
 
+const order = {
+  ipo: ['eastmoney:ipo-calendar', 'ths:api-ipo-calendar'],
+  lockup: ['eastmoney:lockup', 'sina:lockup', 'ths:lockup'],
+  macro: ['eastmoney:calendar', 'forex-factory:calendar'],
+};
+
 export function apply(ctx: InvestHostCtx): void {
   for (const kind of feedKeys) {
     const { id } = feeds[kind];
     ctx.effect(() => ctx.invest.provideScene({
       id, version: 1, title: titles[kind],
-      ...(kind === 'ipo' ? { order: ['eastmoney:ipo-calendar', 'ths:api-ipo-calendar'] } : {}),
+      ...(kind === 'hk' || kind === 'fund' ? {} : { order: order[kind] }),
       minIntervalMs: kind === 'macro' ? 60_000 : 600_000,
       budgetMs: 8_000,
       validate: value => validPayload(kind, value) || 'Invalid calendar rows',

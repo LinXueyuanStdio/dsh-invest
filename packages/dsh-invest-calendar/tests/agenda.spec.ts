@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { InvestHostCtx, SceneDeclaration } from 'dsh-invest';
 import { apply } from '../src/index.ts';
-import { agenda, beijingDate, byDate, weekOf } from '../src/client/agenda.ts';
+import { agenda, beijingDate, byDate, monthGrid, weekOf, weekStart } from '../src/client/agenda.ts';
 import { copy } from '../src/client/copy.ts';
 
 describe('投资日历', () => {
+  it('月历从周一开始，补足整周，保留闰日与跨年周', () => {
+    const grid = monthGrid('2028-02-29');
+    expect(grid[0]).toBe('2028-01-31');
+    expect(grid).toContain('2028-02-29');
+    expect(grid.at(-1)).toBe('2028-03-05');
+    expect(monthGrid('2027-02-01')).toHaveLength(28);
+    expect(monthGrid('2026-11-01')).toHaveLength(42);
+    expect(weekStart('2027-01-01', '2026-12-31')).toBe('2026-12-25');
+    expect(weekStart('2027-01-01', '2027-01-08')).toBe('2027-01-08');
+  });
+
   it('五种场景独立注册和撤销，拒绝无效日期、时刻与单位错误的数值', () => {
     const scenes = new Map<string, SceneDeclaration>();
     const stops: (() => void)[] = [];

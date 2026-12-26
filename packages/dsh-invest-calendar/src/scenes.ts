@@ -1,7 +1,7 @@
 export const feeds = {
   ipo: { id: 'calendar:ipo', params: { limit: 100 } },
-  lockup: { id: 'calendar:lockup', params: { days: 7, limit: 500 } },
-  macro: { id: 'calendar:macro', params: { limit: 100 } },
+  lockup: { id: 'calendar:lockup', params: { days: 90, limit: 1000 } },
+  macro: { id: 'calendar:macro', params: { limit: 200 } },
   hk: { id: 'calendar:hk-ipo', params: {} },
   fund: { id: 'calendar:fund', params: {} },
 } as const;
@@ -12,7 +12,9 @@ export type Category = typeof categories[number];
 
 export interface CalendarParams {
   category?: Category;
-  /** 北京时间，须在从今天起的七天内。 */
+  /** 未来 90 天仅适用于解禁，选定具体日期时优先显示单日。 */
+  range?: 'week' | '90d';
+  /** 北京时间 YYYY-MM-DD。 */
   date?: string;
   search?: string;
 }

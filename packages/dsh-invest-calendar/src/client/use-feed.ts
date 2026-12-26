@@ -1,24 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DatasetEvent, InvestDataApi } from 'dsh-invest/client/service';
 import { feeds, validPayload, type Feed, type Payload } from '../scenes.ts';
 
 interface Snapshot<K extends Feed> {
+  params?: object;
   payload?: Payload<K>;
   status: 'loading' | 'failed' | 'missing' | 'stale' | 'ready';
 }
 
-export function useFeed<K extends Feed>(data: InvestDataApi | undefined, kind: K, active: boolean, from?: string) {
+export function useFeed<K extends Feed>(data: InvestDataApi | undefined, kind: K, active: boolean, from?: string, days?: number) {
   const [attempt, setAttempt] = useState(0);
   const lastAttempt = useRef(0);
-  const [state, set] = useState<Snapshot<K>>({ status: 'loading' });
+  const { id, params: base } = feeds[kind];
+  const params = useMemo(() => ({
+    ...base, ...(from ? { from } : {}), ...(days === undefined ? {} : { days }),
+  }), [base, from, days]);
+  const [snapshot, set] = useState<Snapshot<K>>({ status: 'loading' });
+  // 同一窗口断线可以显示旧值。翻周后旧窗口的空表和记录都不能当作当前首帧。
+  const state: Snapshot<K> = snapshot.params === params ? snapshot : { status: 'loading' };
   useEffect(() => {
     if (!active) return;
     if (!data?.scene) {
-      set({ status: 'failed' });
+      set({ params, status: 'failed' });
       return;
     }
-    const { id, params: base } = feeds[kind];
-    const params = from ? { ...base, from } : base;
     const retry = attempt !== lastAttempt.current;
     lastAttempt.current = attempt;
     let live = true;
@@ -35,9 +40,9 @@ export function useFeed<K extends Feed>(data: InvestDataApi | undefined, kind: K
       if (!validPayload(kind, frame.data)) return fail();
       received = true;
       clearTimeout(timeout);
-      set({ payload: frame.data, status: frame.stale ? 'stale' : 'ready' });
+      set({ params, payload: frame.data, status: frame.stale ? 'stale' : 'ready' });
     }
-    set(prev => ({ ...prev, status: 'loading' }));
+    set(prev => ({ params, payload: prev.params === params ? prev.payload : undefined, status: 'loading' }));
     try {
       const cached = data.scene.peek(id, params);
       // 同一订阅在宽限期内复用句柄，不一定会再发首帧。
@@ -54,7 +59,7 @@ export function useFeed<K extends Feed>(data: InvestDataApi | undefined, kind: K
       clearTimeout(timeout);
       stop?.();
     };
-  }, [active, attempt, data, kind, from]);
+  }, [active, attempt, data, id, kind, params]);
   const count = state.payload?.rows.length ?? 0;
   const limited = state.payload?.partial || (state.payload?.count ?? 0) > count || (kind === 'macro' && count === feeds.macro.params.limit);
   return { ...state, limited, retry: () => setAttempt(n => n + 1) };

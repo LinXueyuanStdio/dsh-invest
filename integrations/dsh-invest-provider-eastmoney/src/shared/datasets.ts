@@ -11,8 +11,6 @@
  * @module dsh-invest-provider-eastmoney/shared/datasets
  */
 
-import type { IndexQuote, IndexQuotesPayload } from 'dsh-invest-market/scenes';
-
 /** 热门股票（沪深京 A 股涨幅榜）。 */
 export const HOT_STOCKS_DATASET = 'eastmoney:hot-stocks';
 
@@ -430,8 +428,7 @@ export interface CalendarRow {
 /**
  * `eastmoney:calendar` 的载荷。
  *
- * 只含**未发布**的事件：上游窗口从北京时间今天 00:00 取 7 天（全天事件只有当天
- * 00:00 的戳），映射后按当前时刻过滤掉已发布的条目，再升序、按 `limit` 截断。
+ * 北京时间起始日 00:00 起取七天。首页缺省只展示未发布事件，显式指定 from 时保留已发布事件。
  */
 export interface CalendarPayload {
   readonly rows: readonly CalendarRow[];

@@ -168,6 +168,7 @@ export function thsLockupProvider(options: ThsLockupOptions = {}): DatasetProvid
     minIntervalMs: 600_000,
     cacheTtlMs: 600_000,
     params: {
+      from: { type: 'string', description: '北京时间起始日 YYYY-MM-DD，缺省今天' },
       days: { type: 'number', description: `1–${LOCKUP_DAYS_MAX}，缺省 ${LOCKUP_DAYS_DEFAULT}` },
       limit: { type: 'number', description: `1–${LOCKUP_LIMIT_MAX}，缺省 100` },
     },
@@ -190,8 +191,12 @@ export function thsLockupProvider(options: ThsLockupOptions = {}): DatasetProvid
       if (limit === undefined) {
         throw new LockupError('bad-args', `limit 必须是 1–${LOCKUP_LIMIT_MAX} 的整数。`);
       }
-      const today = shanghaiToday(options.now?.() ?? Date.now());
-      const to = addDays(today, days);
+      const from = ctx.params['from'] ?? shanghaiToday(options.now?.() ?? Date.now());
+      if (typeof from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(from)
+        || !Number.isFinite(Date.parse(from)) || new Date(from).toISOString().slice(0, 10) !== from) {
+        throw new LockupError('bad-args', 'from 必须是有效的 YYYY-MM-DD。');
+      }
+      const to = addDays(from, days);
 
       const collected: LockupRow[] = [];
       let totalPages = 1;
@@ -212,8 +217,8 @@ export function thsLockupProvider(options: ThsLockupOptions = {}): DatasetProvid
         if (parsed.rows.length === 0) break;
       }
 
-      const rows = inWindow(collected, today, to).sort(byDate);
-      return { from: today, to, count: rows.length, rows: rows.slice(0, limit) };
+      const rows = inWindow(collected, from, to).sort(byDate);
+      return { from, to, count: rows.length, rows: rows.slice(0, limit) };
     },
   };
 }

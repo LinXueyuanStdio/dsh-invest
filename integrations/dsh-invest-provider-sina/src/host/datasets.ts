@@ -2084,6 +2084,7 @@ function sinaLockup(options: DatasetOptions): DatasetProvider {
     cacheTtlMs: 600_000,
     classifyError: classifyDatasetError,
     params: {
+      from: { type: 'string', description: '北京时间起始日 YYYY-MM-DD，缺省今天' },
       days: { type: 'number', description: `1–${SINA_LOCKUP_DAYS_MAX}，缺省 ${SINA_LOCKUP_DAYS_DEFAULT}` },
       limit: { type: 'number', description: `1–${SINA_LOCKUP_LIMIT_MAX}，缺省 100` },
     },
@@ -2106,13 +2107,17 @@ function sinaLockup(options: DatasetOptions): DatasetProvider {
       if (limit === undefined) {
         throw new DatasetError('bad-args', `limit 必须是 1–${SINA_LOCKUP_LIMIT_MAX} 的整数。`);
       }
-      const today = todayInShanghai(options.now?.() ?? Date.now());
-      const to = addCalendarDays(today, days);
+      const from = ctx.params['from'] ?? todayInShanghai(options.now?.() ?? Date.now());
+      if (typeof from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(from)
+        || !Number.isFinite(Date.parse(from)) || new Date(from).toISOString().slice(0, 10) !== from) {
+        throw new DatasetError('bad-args', 'from 必须是有效的 YYYY-MM-DD。');
+      }
+      const to = addCalendarDays(from, days);
 
       const collected: SinaLockupRow[] = [];
       for (let page = 1; page <= SINA_LOCKUP_MAX_PAGES; page += 1) {
         const params = new URLSearchParams({
-          bdate: today,
+          bdate: from,
           edate: to,
           num: String(SINA_LOCKUP_PAGE_SIZE),
           p: String(page),
@@ -2145,11 +2150,11 @@ function sinaLockup(options: DatasetOptions): DatasetProvider {
         if (parsed.length < SINA_LOCKUP_PAGE_SIZE) break;
       }
 
-      const rows = collected.filter((row) => row.date >= today && row.date <= to);
+      const rows = collected.filter((row) => row.date >= from && row.date <= to);
       rows.sort((left, right) => (left.date === right.date
         ? left.ticker.localeCompare(right.ticker)
         : left.date.localeCompare(right.date)));
-      return { from: today, to, count: rows.length, rows: rows.slice(0, limit) };
+      return { from, to, count: rows.length, rows: rows.slice(0, limit) };
     },
   };
 }

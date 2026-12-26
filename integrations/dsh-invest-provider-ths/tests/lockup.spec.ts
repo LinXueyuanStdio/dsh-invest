@@ -105,12 +105,21 @@ describe('ths lockup parse', () => {
     expect(calls[1]).toContain('/page/2/ajax/1/');
   });
 
+  it('按选中周过滤前面页已到期的批次', async () => {
+    const { port: egress } = port(url => ({ bytes: bytesOf(/page\/2\//.test(url) ? PAGE2 : PAGE1) }));
+    const provider = thsLockupProvider({ fetch: egress.fetchJson });
+    await expect(provider.read({ params: { from: '2027-01-01', days: 6, limit: 1000 },
+      port: egress, signal: new AbortController().signal })).resolves.toMatchObject({
+      from: '2027-01-01', to: '2027-01-07', rows: [{ date: '2027-01-05' }],
+    });
+  });
+
   it('days / limit 越界是 bad-args', async () => {
     const { port: egress } = port(() => ({ bytes: bytesOf(PAGE1) }));
     const provider = thsLockupProvider({ fetch: egress.fetchJson, now: () => Date.parse('2026-12-25T10:00:00+08:00') });
     await expect(provider.read({ params: { days: 0 }, port: egress, signal: new AbortController().signal }))
       .rejects.toMatchObject({ code: 'bad-args' });
-    await expect(provider.read({ params: { limit: 501 }, port: egress, signal: new AbortController().signal }))
+    await expect(provider.read({ params: { limit: 1001 }, port: egress, signal: new AbortController().signal }))
       .rejects.toMatchObject({ code: 'bad-args' });
   });
 });

@@ -133,7 +133,7 @@ it('首帧超时可单独重试，断线保留数据并允许后续恢复', () =
   act(() => host.querySelector<HTMLButtonElement>('[aria-label="Retry Lock-ups"]')!.click());
   expect(h.subscribe.mock.calls.filter(([id]) => id === 'calendar:lockup')).toHaveLength(2);
   expect(h.subscribe.mock.calls.filter(([id]) => id === 'calendar:macro')).toHaveLength(1);
-  expect(h.refresh).toHaveBeenCalledWith('calendar:lockup', { days: 7, limit: 500 });
+  expect(h.refresh).toHaveBeenCalledWith('calendar:lockup', { from: '2027-01-01', days: 90, limit: 1000 });
   act(() => {
     h.emit('lockup', []);
     h.handlers.get('calendar:macro')![4]?.('down');
@@ -196,4 +196,67 @@ it('同日大批基金按阶段收起，日期仍计入所有份额', () => {
   act(() => batch.querySelector('summary')!.click());
   expect(batch.open).toBe(true);
   expect(batch.querySelectorAll('span')).toHaveLength(6);
+});
+
+function click(selector: string) {
+  act(() => host.querySelector<HTMLButtonElement>(selector)!.click());
+}
+
+it('翻周重订财经和解禁窗口，过期帧不回填，今天恢复默认周', () => {
+  const h = harness();
+  act(() => root.render(<CalendarView data={h.data} />));
+  const old = h.handlers.get('calendar:macro')!;
+  click('[aria-label="上一周"]');
+  expect(h.handlers.get('calendar:macro')![1]).toMatchObject({ from: '2026-12-24' });
+  expect(h.handlers.get('calendar:ipo')![1]).toMatchObject({ from: '2026-11-24' });
+  expect(h.handlers.get('calendar:lockup')![1]).toMatchObject({ from: '2026-12-24', days: 6 });
+  act(() => old[2]({ data: { rows: [{ event: '旧窗口', date: '2026-12-28' }] }, asOf: 0 }));
+  expect(host.querySelector('li')).toBeNull();
+  act(() => h.emit('macro', [{ event: '上周数据', date: '2026-12-28' }]));
+  expect(host.textContent).toContain('上周数据');
+  click('[aria-label="下一周"]');
+  click('[aria-label="下一周"]');
+  expect(h.handlers.get('calendar:macro')![1]).toMatchObject({ from: '2027-01-07' });
+  expect(host.textContent).not.toContain('上周数据');
+  click('[aria-label="回到今天"]');
+  expect(h.handlers.get('calendar:macro')![1]).toMatchObject({ from: date });
+  expect(host.querySelector('[aria-current=date]')).not.toBeNull();
+});
+
+it('从解禁卡打开完整 90 天，选日、翻周、搜索共享同一窗口', () => {
+  const h = harness();
+  act(() => root.render(<CalendarView data={h.data} initial={{ category: 'lockup', range: '90d', search: '600001' }} />));
+  expect(h.handlers.get('calendar:lockup')![1]).toEqual({ from: date, days: 90, limit: 1000 });
+  act(() => h.emit('lockup', [stock, { ...stock, date: '2027-03-31' }, { ...stock, date: '2027-04-01' },
+    { ...stock, ticker: '600002' }]));
+  expect(host.querySelectorAll('li')).toHaveLength(2);
+  click('.dsh-invest-cal-toggle');
+  click('[aria-label="下个月"]');
+  click('[aria-label="下个月"]');
+  click('[aria-label="下个月"]');
+  click('[aria-label="2027-03-31"]');
+  expect(host.querySelector('.dsh-invest-cal-month')).toBeNull();
+  expect(host.querySelector('h3 time')?.getAttribute('datetime')).toBe('2027-03-31');
+  expect(host.querySelectorAll('li')).toHaveLength(1);
+  click('[aria-label="上一周"]');
+  expect(host.querySelectorAll('li')).toHaveLength(0);
+  expect(host.querySelector('input')?.value).toBe('600001');
+  expect(h.subscribe.mock.calls.length).toBe(1);
+});
+
+it('页面指定历史日期可以直接打开，月历可跨年并用 Escape 关闭', () => {
+  const h = harness();
+  act(() => root.render(<CalendarView data={h.data} initial={{ category: 'macro', date: '2025-01-02' }} />));
+  act(() => h.emit('macro', [{ event: 'PMI', date: '2025-01-02' }, { event: 'CPI', date: '2025-01-03' }]));
+  expect(host.querySelectorAll('li')).toHaveLength(1);
+  expect(host.textContent).toContain('PMI');
+  click('.dsh-invest-cal-toggle');
+  act(() => host.querySelector('.dsh-invest-cal-month [tabindex="0"]')!
+    .dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowUp' })));
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('2024-12-26');
+  expect(host.querySelector('[aria-label="2024-12-01"]')).not.toBeNull();
+  act(() => host.querySelector('.dsh-invest-cal-month button')!
+    .dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' })));
+  expect(host.querySelector('.dsh-invest-cal-month')).toBeNull();
+  expect(document.activeElement).toBe(host.querySelector('.dsh-invest-cal-toggle'));
 });

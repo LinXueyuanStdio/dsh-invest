@@ -304,15 +304,15 @@ function rowsOf(value: unknown): Record<string, unknown>[] | undefined {
 }
 
 /**
- * 读 `limit`：夹到 1–100；不是数就退回缺省。
+ * 读 `limit`：缺省上限 100，非数值退回缺省。
  * @param params - 调用方参数。
  * @param fallback - 缺省行数。
- * @returns 1–100 的整数。
+ * @returns 限定范围内的整数。
  */
-function limitOf(params: DatasetReadContext['params'], fallback: number): number {
+function limitOf(params: DatasetReadContext['params'], fallback: number, maximum = DATASET_LIMIT_MAX): number {
   const raw = params['limit'];
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
-  return Math.min(DATASET_LIMIT_MAX, Math.max(DATASET_LIMIT_MIN, Math.floor(raw)));
+  return Math.min(maximum, Math.max(DATASET_LIMIT_MIN, Math.floor(raw)));
 }
 
 /** 北京时间的今天（`YYYY-MM-DD`）；交易所按这个时区算「今天」。 */
@@ -956,10 +956,10 @@ const CALENDAR_PATH = '/apiv1/finance/macrodatas';
 const CALENDAR_HOSTS = [CALENDAR_BASE] as const;
 
 /**
- * 日历窗口：北京时间今天起 7 天（含今天）。上游单次最多允许一周。
+ * 日历窗口：从指定日期（缺省北京时间今天）起 7 天。上游单次最多允许一周。
  *
- * 窗口从今天 00:00 而不是「现在」开始：全天事件（会议/央行讲话）上游就是当天
- * 00:00 的戳，从「现在」开始取会把它们漏掉。返回前再按当前时刻过滤掉已发布的条目。
+ * 窗口从首日 00:00 而不是「现在」开始：全天事件（会议/央行讲话）上游就是当天
+ * 00:00 的戳，从「现在」开始取会把它们漏掉。未指定起点的首页卡片只展示尚未发布的条目。
  */
 const CALENDAR_WINDOW_DAYS = 7;
 
@@ -1055,7 +1055,7 @@ function parseCalendar(
   firstDate: string,
   lastDate: string,
   limit: number,
-  now: number,
+  now: number | undefined,
 ): CalendarPayload {
   const code = numberOf(body['code']);
   if (code !== 20000) {
@@ -1075,8 +1075,7 @@ function parseCalendar(
     throw new FeedError('upstream-error', '华尔街见闻宏观日历的 items 不是数组，接口可能已变。');
   }
 
-  const nowSeconds = now / 1000;
-  const today = shanghaiToday(now);
+  const nowSeconds = now === undefined ? undefined : now / 1000;
   const seen = new Set<number>();
   const rows: Array<CalendarRow & { readonly sort: number }> = [];
   for (const raw of items) {
@@ -1087,9 +1086,8 @@ function parseCalendar(
     if (stamp === undefined || stamp <= 0 || event === undefined) continue;
     const when = shanghaiStamp(stamp);
     if (when.date < firstDate || when.date > lastDate) continue;
-    // 已发布的不返回；全天事件按「日期 >= 今天」保留（00:00 只是日期标记，不是发布时刻）。
-    const upcoming = when.allDay ? when.date >= today : stamp >= nowSeconds;
-    if (!upcoming) continue;
+    // 指定窗口保留已公布值。全天事件的零点时间戳只是日期标记。
+    if (nowSeconds !== undefined && !when.allDay && stamp < nowSeconds) continue;
     // `importance` 是可选字段；给了就必须在 1–4，越界的行整行丢掉。
     const rawImportance = item['importance'];
     const importance = importanceOf(rawImportance);
@@ -2076,7 +2074,7 @@ const LOCKUP_PAGE_SIZE = 500;
 const LOCKUP_MAX_PAGES = 20;
 
 /** 解禁日历行数上限：窗口内可能几百批，100 行不够看。 */
-const LOCKUP_LIMIT_MAX = 500;
+const LOCKUP_LIMIT_MAX = 1000;
 
 /**
  * 风险警示板的行数上限。
@@ -2108,6 +2106,9 @@ function dateParamOf(params: DatasetReadContext['params'], key: string): string 
   if (raw === undefined) return undefined;
   if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     throw new FeedError('bad-args', `${key} 必须是 YYYY-MM-DD。`);
+  }
+  if (!Number.isFinite(Date.parse(raw)) || addDays(raw, 0) !== raw) {
+    throw new FeedError('bad-args', `${key} 不是有效日期。`);
   }
   return raw;
 }
@@ -3422,11 +3423,15 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     ),
     minIntervalMs: CALENDAR_MIN_INTERVAL_MS,
     cacheTtlMs: CALENDAR_MIN_INTERVAL_MS,
-    params: { limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_CALENDAR_LIMIT}` } },
+    params: {
+      from: { type: 'string', description: '北京时间起始日 YYYY-MM-DD，指定后保留已公布的事件' },
+      limit: { type: 'number', description: '指定日期时最多 200 条，缺省窗口最多 100 条' },
+    },
     async read(ctx) {
-      const limit = limitOf(ctx.params, DEFAULT_CALENDAR_LIMIT);
       const nowMs = now();
-      const firstDate = shanghaiToday(nowMs);
+      const from = dateParamOf(ctx.params, 'from');
+      const firstDate = from ?? shanghaiToday(nowMs);
+      const limit = limitOf(ctx.params, DEFAULT_CALENDAR_LIMIT, from ? 200 : DATASET_LIMIT_MAX);
       const begin = Date.parse(`${firstDate}T00:00:00+08:00`) / 1000;
       const end = begin + CALENDAR_WINDOW_DAYS * 86400 - 1;
       const body = await getCalendar(
@@ -3437,7 +3442,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
         '华尔街见闻宏观日历',
       );
       const lastDate = shanghaiStamp(end).date;
-      return parseCalendar(body, firstDate, lastDate, limit, nowMs);
+      return parseCalendar(body, firstDate, lastDate, limit, from ? undefined : nowMs);
     },
   };
 
@@ -4112,6 +4117,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     minIntervalMs: 600_000,
     cacheTtlMs: 600_000,
     params: {
+      from: { type: 'string', description: '北京时间起始日 YYYY-MM-DD，缺省今天' },
       days: { type: 'number', description: `1–${LOCKUP_DAYS_MAX}，缺省 ${DEFAULT_LOCKUP_DAYS}` },
       limit: { type: 'number', description: `1–${LOCKUP_LIMIT_MAX}，缺省 ${DEFAULT_LIST_LIMIT}` },
     },
@@ -4134,9 +4140,9 @@ function rankQuery(limit: number, sort: string, fs: string): string {
       if (limit === undefined) {
         throw new FeedError('bad-args', `limit 必须是 1–${LOCKUP_LIMIT_MAX} 的整数。`);
       }
-      const today = shanghaiToday(now());
-      const to = addDays(today, days);
-      const filter = `(FREE_DATE>='${today}')(FREE_DATE<='${to}')`;
+      const from = dateParamOf(ctx.params, 'from') ?? shanghaiToday(now());
+      const to = addDays(from, days);
+      const filter = `(FREE_DATE>='${from}')(FREE_DATE<='${to}')`;
       // 90 天窗口就有 390 多批、365 天约 1500 批：只读第一页（500 行）会把后面半年的解禁漏掉。
       const rows: Record<string, unknown>[] = [];
       let count: number | undefined;
@@ -4157,7 +4163,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
       if (count !== undefined && rows.length < count) {
         throw new FeedError('upstream-error', `东财解禁日历共 ${count} 批，翻 ${LOCKUP_MAX_PAGES} 页仍未取完。`);
       }
-      return parseLockup(rows, today, to, limit);
+      return parseLockup(rows, from, to, limit);
     },
   };
 
@@ -4887,7 +4893,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       description: { zh: '未来 90 天的限售解禁批次', en: 'Share lock-up expiries over the next 90 days' },
       defaultSpan: 1,
       dataset: { scene: 'home:lockup', id: LOCKUP_DATASET, params: { days: 90 } },
-      target: { kind: 'stack', pageKind: 'calendar', params: { category: 'lockup' } },
+      target: { kind: 'stack', pageKind: 'calendar', params: { category: 'lockup', range: '90d' } },
     },
     {
       local: 'lhb',

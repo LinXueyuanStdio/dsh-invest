@@ -233,7 +233,7 @@ export const LOCKUP_DAYS_MAX = 365;
 export const LOCKUP_DAYS_DEFAULT = 90;
 
 /** 解禁列表行数上限（窗口内可能几百批）。 */
-export const LOCKUP_LIMIT_MAX = 500;
+export const LOCKUP_LIMIT_MAX = 1000;
 
 /** 一页解禁记录。 */
 export interface LockupRow {

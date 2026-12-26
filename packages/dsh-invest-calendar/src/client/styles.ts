@@ -32,33 +32,71 @@ export const css: string = `
   outline: 2px solid var(--cal-accent);
   outline-offset: -2px;
 }
-.dsh-invest-cal-period, .dsh-invest-cal-tools, .dsh-invest-cal-note,
+.dsh-invest-cal-scope, .dsh-invest-cal-tools, .dsh-invest-cal-note,
 .dsh-invest-cal-name, .dsh-invest-cal-facts, .dsh-invest-cal-group h3 {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 10px;
 }
-.dsh-invest-cal-period, .dsh-invest-cal-tools, .dsh-invest-cal-note {
+.dsh-invest-cal-scope, .dsh-invest-cal-tools, .dsh-invest-cal-note {
   align-items: center;
 }
-.dsh-invest-cal-period strong { font-size: 16px; font-weight: 600; }
-.dsh-invest-cal-period span, .dsh-invest-cal-group h3 span,
+.dsh-invest-cal-scope span, .dsh-invest-cal-group h3 span,
 .dsh-invest-cal-name span, .dsh-invest-cal-facts, .dsh-invest-cal-note {
   color: var(--cal-soft);
   font-size: 12px;
   font-weight: 400;
 }
-.dsh-invest-cal-period button { margin-inline-start: auto; }
+.dsh-invest-cal-period {
+  display: grid;
+  grid-template-columns: 34px minmax(0,auto) 34px 1fr;
+  align-items: center;
+  gap: 4px;
+}
+.dsh-invest-cal-period button { display: inline-flex; justify-content: center; align-items: center; padding: 4px; }
+.dsh-invest-cal-period .dsh-invest-cal-toggle { gap: 10px; font-size: 16px; font-weight: 600; }
+.dsh-invest-cal-arrow {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-top: 1.6px solid currentColor;
+  border-right: 1.6px solid currentColor;
+  transform: rotate(-135deg);
+}
+.dsh-invest-cal-toggle .dsh-invest-cal-arrow { transform: rotate(135deg); margin-top: -4px; }
+.dsh-invest-cal-toggle[aria-expanded=true] .dsh-invest-cal-arrow { transform: rotate(-45deg); margin-top: 4px; }
+.dsh-invest-cal-toggle + button .dsh-invest-cal-arrow { transform: rotate(45deg); }
+.dsh-invest-cal-period .dsh-invest-cal-today {
+  justify-self: end;
+  border: 1px solid var(--cal-rule);
+  padding-inline: 9px;
+  white-space: nowrap;
+}
+.dsh-invest-cal-scope { gap: 4px; padding-bottom: 8px; margin: 6px 0 10px; border-bottom: 1px solid var(--cal-rule); }
+.dsh-invest-cal-scope span { margin-inline-end: auto; }
+.dsh-invest-cal-scope button { font-size: 12px; }
+.dsh-invest-cal-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  gap: 3px;
+  margin: 12px 0;
+}
+.dsh-invest-cal-month span { color: var(--cal-soft); font-size: 12px; padding-block: 3px; }
+.dsh-invest-cal-month button { padding: 3px; min-height: 36px; }
+.dsh-invest-cal-month [data-outside] { color: var(--cal-soft); opacity: .65; }
+.dsh-invest-cal-month [aria-current=date] { color: var(--cal-accent); box-shadow: inset 0 0 0 1px currentColor; }
 @container calendar (max-width: 420px) {
-  .dsh-invest-cal-period { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; }
-  .dsh-invest-cal-period button { grid-area: 1 / 2 / 3; }
+  .dsh-invest-cal-period { grid-template-columns: 32px 1fr 32px auto; gap: 1px; }
+  .dsh-invest-cal-period .dsh-invest-cal-toggle { font-size: 14px; gap: 7px; }
+  .dsh-invest-cal-scope button { padding-inline: 6px; }
 }
 .dsh-invest-cal-days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0,1fr));
   gap: 4px;
-  margin: 8px 0 12px;
+  margin: 6px 0;
 }
 .dsh-invest-cal-days button {
   display: flex;

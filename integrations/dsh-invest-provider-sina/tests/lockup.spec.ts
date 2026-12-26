@@ -93,6 +93,15 @@ describe('sina:lockup', () => {
     expect(calls[0]).toContain('num=60');
   });
 
+  it('指定解禁周时向上游传对应日期', async () => {
+    const { port: egress, calls } = port(() => ({ bytes: bytesOf(PAGE) }));
+    const provider = providerOf(egress.fetchJson);
+    await expect(provider.read({ params: { from: '2027-01-05', days: 6, limit: 1000 },
+      port: egress, signal: new AbortController().signal })).resolves.toMatchObject({ from: '2027-01-05', to: '2027-01-11' });
+    expect(calls[0]).toContain('bdate=2027-01-05');
+    expect(calls[0]).toContain('edate=2027-01-11');
+  });
+
   it('第一页满 60 行会翻到下一页直到不满', async () => {
     let pages = 0;
     const { port: egress, calls } = port((url) => {
@@ -114,7 +123,7 @@ describe('sina:lockup', () => {
     const provider = providerOf(egress.fetchJson);
     await expect(provider.read({ params: { days: 400 }, port: egress, signal: new AbortController().signal }))
       .rejects.toMatchObject({ code: 'bad-args' });
-    await expect(provider.read({ params: { limit: 501 }, port: egress, signal: new AbortController().signal }))
+    await expect(provider.read({ params: { limit: 1001 }, port: egress, signal: new AbortController().signal }))
       .rejects.toMatchObject({ code: 'bad-args' });
   });
 });

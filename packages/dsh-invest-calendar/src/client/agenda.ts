@@ -10,8 +10,31 @@ export function shiftDay(day: string, offset: number): string {
   return new Date(Date.parse(day) + offset * DAY).toISOString().slice(0, 10);
 }
 
-export function weekOf(today: string): string[] {
-  return Array.from({ length: 7 }, (_, i) => shiftDay(today, i));
+export function daysFrom(start: string, count: number): string[] {
+  return Array.from({ length: count }, (_, i) => shiftDay(start, i));
+}
+
+export function weekOf(start: string): string[] {
+  return daysFrom(start, 7);
+}
+
+/** 以今天为第一页起点，月历跳转和按周翻页采用同一组七日窗口。 */
+export function weekStart(today: string, date: string): string {
+  const offset = Math.floor((Date.parse(date) - Date.parse(today)) / (7 * DAY));
+  return shiftDay(today, 7 * offset);
+}
+
+export function firstOfMonth(date: string, offset = 0): string {
+  const first = new Date(date.slice(0, 7) + '-01');
+  first.setUTCMonth(first.getUTCMonth() + offset);
+  return first.toISOString().slice(0, 10);
+}
+
+export function monthGrid(month: string): string[] {
+  const first = firstOfMonth(month);
+  const lead = (new Date(first).getUTCDay() + 6) % 7;
+  const length = (Date.parse(firstOfMonth(first, 1)) - Date.parse(first)) / DAY;
+  return daysFrom(shiftDay(first, -lead), Math.ceil((length + lead) / 7) * 7);
 }
 
 export interface Entry {

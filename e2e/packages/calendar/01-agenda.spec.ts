@@ -2,9 +2,12 @@ import { expect, test } from '@playwright/test';
 import { routeDataset } from '../../support/dataset-fixture.ts';
 import { openDiscover, openHome } from '../../support/home.ts';
 
-test('首页日历展示七天日程，日期与类型可以组合筛选', async ({ page }, testInfo) => {
+function date(offset: number) {
+  return new Date(Date.now() + 28_800_000 + offset * 86_400_000).toISOString().slice(0, 10);
+}
+
+test('首页日历前后翻周、月历选日与组合筛选', async ({ page }, testInfo) => {
   await routeDataset(page, id => {
-    const date = (offset: number) => new Date(Date.now() + 28_800_000 + offset * 86_400_000).toISOString().slice(0, 10);
     if (id === 'calendar:ipo') return { rows: [
       { name: '新禾科技', ticker: '688001', applyDate: date(0), ballotDate: date(2), board: '科创板', issuePrice: 16.8 },
     ] };
@@ -35,12 +38,29 @@ test('首页日历展示七天日程，日期与类型可以组合筛选', async
   await expect.poll(() => calendar.evaluate(el => el.clientWidth)).toBeLessThan(550);
   expect(await calendar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: testInfo.outputPath('calendar-dark.png') });
+  await calendar.getByRole('button', { name: /下一周|Next week/ }).click();
+  await expect(dates.first()).toHaveAttribute('aria-label', new RegExp(date(7)));
+  await expect(calendar.locator('li')).toHaveCount(1);
+  await calendar.getByRole('button', { name: /上一周|Previous week/ }).click();
+  await expect(dates.first()).toHaveAttribute('aria-label', new RegExp(date(0)));
+  await calendar.getByRole('button', { name: /展开月历|Show month/ }).click();
+  const month = calendar.locator('.dsh-invest-cal-month');
+  await expect(month).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('calendar-month.png') });
+  expect(await calendar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await calendar.getByRole('button', { name: /下个月|Next month/ }).click();
+  const selected = month.locator('button:not([data-outside])').nth(14);
+  const day = await selected.getAttribute('aria-label');
+  await selected.click();
+  await expect(month).toHaveCount(0);
+  await expect(calendar.locator('.dsh-invest-cal-days [aria-pressed=true]')).toHaveAttribute('aria-label', new RegExp(day!));
+  await calendar.locator('.dsh-invest-cal-today').click();
   await dates.nth(1).click();
   await expect(dates.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await calendar.getByRole('button', { name: /^(解禁|Lock-ups)$/ }).click();
   await expect(calendar.locator('li')).toHaveCount(1);
   await expect(calendar.locator('li:not([data-kind="lockup"])')).toHaveCount(0);
-  await calendar.getByRole('button', { name: /未来 7 天|Next 7 days/ }).click();
+  await calendar.getByRole('button', { name: /整周|Full week/ }).click();
   await expect(dates.nth(1)).toHaveAttribute('aria-pressed', 'false');
   await calendar.getByRole('searchbox').fill('ZZZ_NO_SUCH_STOCK');
   await expect(calendar.locator('li')).toHaveCount(0);
@@ -53,8 +73,12 @@ test('首页日历展示七天日程，日期与类型可以组合筛选', async
   await expect(calendar).toBeVisible();
 });
 
-test('发现卡片按分类压入日历，退栈回到发现', async ({ page }) => {
-  await routeDataset(page, id => {
+test('发现卡片按分类压入日历，退栈回到发现', async ({ page }, testInfo) => {
+  await routeDataset(page, (id, params) => {
+    if (id === 'calendar:lockup' && params.days === 90) return { rows: [
+      { name: '近期解禁', ticker: '600001', date: date(1) },
+      { name: '远期解禁', ticker: '600002', date: date(90) },
+    ] };
     if (id.startsWith('calendar:')) return { rows: [] };
   });
   const home = await openDiscover(page);
@@ -65,7 +89,17 @@ test('发现卡片按分类压入日历，退栈回到发现', async ({ page }) 
     const card = home.locator(`.dsh-invest-home-masonry-item[data-card-local="${local}"]`);
     await card.locator('.dsh-invest-home-card-title').click({ timeout: 15_000 });
     await expect(stack.locator(`.dsh-invest-calendar [data-category="${category}"]`)).toHaveAttribute('aria-pressed', 'true');
-    await stack.getByRole('button', { name: /返回|Back/ }).click();
+    if (category === 'lockup') {
+      const all = stack.getByRole('button', { name: /未来 90 天|Next 90 days/ });
+      await expect(all).toHaveAttribute('aria-pressed', 'true');
+      await expect(stack.getByText('远期解禁')).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath('lockup-90-days.png') });
+      await stack.getByRole('button', { name: /整周|Full week/ }).click();
+      await expect(stack.getByText('远期解禁')).toHaveCount(0);
+      await all.click();
+      await expect(stack.getByText('远期解禁')).toBeVisible();
+    }
+    await stack.locator('.dsh-invest-page-back').click();
     await expect(stack).toHaveCount(0);
     await expect(home.locator('.dsh-invest-home-discover')).toBeVisible();
   }

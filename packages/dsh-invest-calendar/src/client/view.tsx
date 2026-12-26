@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { InvestDataApi, InvestPagesApi } from 'dsh-invest/client/service';
-import { categories, feedKeys, type CalendarParams, type Category } from '../scenes.ts';
-import { agenda, beijingDate, byDate, shiftDay, weekOf, type Entry } from './agenda.ts';
+import { categories, feedKeys, feeds as definitions, validDate, type CalendarParams, type Category } from '../scenes.ts';
+import { DateNavigator, type Period } from './date-navigator.tsx';
+import { agenda, beijingDate, byDate, daysFrom, shiftDay, weekOf, weekStart, type Entry } from './agenda.ts';
 import { copy, type Copy } from './copy.ts';
 import { useFeed } from './use-feed.ts';
 import { css } from './styles.ts';
@@ -78,18 +79,25 @@ export function CalendarView({ data, pages, locale, active = true, initial }: Ca
   const t = copy(locale);
   const lang = locale?.startsWith('en') ? 'en-US' : 'zh-CN';
   const today = useToday(active);
-  const days = useMemo(() => weekOf(today), [today]);
-  const [date, selectDay] = useState(initial?.date);
-  const chosen = date && days.includes(date) ? date : undefined;
+  const [period, change] = useState<Period>(() => validDate(initial?.date)
+    ? { date: initial.date } : { long: initial?.range === '90d' && initial.category === 'lockup' });
   const [category, select] = useState<Category | 'all'>(() =>
     initial?.category && categories.includes(initial.category) ? initial.category : 'all');
+  const chosen = period.date;
+  const long = category === 'lockup' && period.long;
+  const start = period.start ?? (chosen ? weekStart(today, chosen) : today);
+  // 各解禁源与发现卡的 days 均表示结束日偏移，起止日都算在内。
+  const horizon = definitions.lockup.params.days;
+  const days = useMemo(() => long ? daysFrom(today, horizon + 1) : weekOf(start), [long, today, start, horizon]);
+  const inHorizon = start >= today && days[days.length - 1]! <= shiftDay(today, horizon);
   const [query, search] = useState(typeof initial?.search === 'string' ? initial.search : '');
   // 上市日可能比申购日晚数周，订阅窗口以申购日为起点，展示窗口按各事件自己的日期过滤。
-  const from = shiftDay(today, -30);
+  const from = shiftDay(start, -30);
   const enabled = (key: Category) => active && (category === 'all' || category === key);
   const ipo = useFeed(data, 'ipo', enabled('ipo'), from);
-  const lockup = useFeed(data, 'lockup', enabled('lockup'));
-  const macro = useFeed(data, 'macro', enabled('macro'));
+  // 翻看未来 90 天时共用一次订阅。历史或更远的周按实际日期向来源查询。
+  const lockup = useFeed(data, 'lockup', enabled('lockup'), inHorizon ? today : start, inHorizon ? horizon : 6);
+  const macro = useFeed(data, 'macro', enabled('macro'), start);
   const hk = useFeed(data, 'hk', enabled('ipo'));
   const fund = useFeed(data, 'fund', enabled('fund'));
   const feeds = { ipo, lockup, macro, hk, fund };
@@ -107,33 +115,16 @@ export function CalendarView({ data, pages, locale, active = true, initial }: Ca
   const filtered = !!chosen || category !== 'all' || query.trim() !== '';
   const weekday = new Intl.DateTimeFormat(lang, { weekday: 'short', timeZone: 'UTC' });
   const dateLabel = new Intl.DateTimeFormat(lang, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-  const range = dateLabel.format(new Date(today)) + ' – ' + dateLabel.format(new Date(days[6]!));
   return <section className="dsh-invest-calendar" aria-label={t.title}>
     <style>{css}</style>
-    <div className="dsh-invest-cal-period">
-      <strong>{range}</strong>
-      <span>{t.zone}</span>
-      <button type="button" aria-pressed={!chosen} onClick={() => selectDay(undefined)}>{t.week}</button>
-    </div>
-    <div className="dsh-invest-cal-days" role="group" aria-label={t.dates}>
-      {days.map(day => {
-        const count = groups.get(day)!.length;
-        return <button key={day} type="button" aria-pressed={chosen === day}
-          aria-current={day === today ? 'date' : undefined}
-          aria-label={day + ' · ' + count + ' ' + (count === 1 ? t.event : t.events)}
-          onClick={() => selectDay(day === chosen ? undefined : day)}>
-          <span>{day === today ? t.today : weekday.format(new Date(day))}</span>
-          <strong>{Number(day.slice(-2))}</strong>
-          <small>{count || '–'}</small>
-        </button>;
-      })}
-    </div>
+    <DateNavigator t={t} lang={lang} today={today} days={days} groups={groups}
+      chosen={chosen} lockup={category === 'lockup'} change={change} />
     <div className="dsh-invest-cal-tools">
       <div role="group" aria-label={t.category}>
         {(['all', ...categories] as const)
           .filter(key => key !== 'fund' || category === 'fund' || fund.status !== 'missing')
           .map(key => <button key={key} data-category={key} type="button" aria-pressed={key === category}
-            onClick={() => select(key)}>{t[key]}</button>)}
+            onClick={() => { if (long && key !== category) change({}); select(key); }}>{t[key]}</button>)}
       </div>
       <input type="search" aria-label={t.search} placeholder={t.search}
         value={query} onChange={event => search(event.currentTarget.value)} />
@@ -151,7 +142,7 @@ export function CalendarView({ data, pages, locale, active = true, initial }: Ca
       {!visible.length && relevant.some(kind => feeds[kind].status === 'ready')
         && relevant.every(kind => feeds[kind].status !== 'loading' && !feeds[kind].payload?.partial) &&
         <div className="dsh-invest-cal-note">{query.trim() ? t.noMatch : t.empty}
-          {filtered && <button type="button" onClick={() => { search(''); select('all'); selectDay(undefined); }}>
+          {filtered && <button type="button" onClick={() => { search(''); select('all'); change({ start }); }}>
             {t.reset}
           </button>}
         </div>}

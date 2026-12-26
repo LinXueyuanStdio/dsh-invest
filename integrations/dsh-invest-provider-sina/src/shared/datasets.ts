@@ -642,7 +642,7 @@ export const SINA_LOCKUP_DAYS_DEFAULT = 90;
 export const SINA_LOCKUP_DAYS_MAX = 365;
 
 /** 解禁列表行数上限。 */
-export const SINA_LOCKUP_LIMIT_MAX = 500;
+export const SINA_LOCKUP_LIMIT_MAX = 1000;
 
 /** 一页新浪解禁记录（原始单位已折成股 / 元 / 百分数）。 */
 export interface SinaLockupRow {
