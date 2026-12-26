@@ -150,6 +150,8 @@ export type CatalogMergePolicy =
 
 /** 一个 slot 的声明。 */
 export interface CatalogSlotDecl {
+  /** 当前声明或已成功写入的静态种子版本。 */
+  readonly staticRevision?: string;
   readonly id: string;
   readonly venue: string;
   readonly market: string;
@@ -193,6 +195,8 @@ export interface CatalogError {
 
 /** 一个 slot 的对外状态。 */
 export interface CatalogSlotState {
+  /** 当前声明或已成功写入的静态种子版本。 */
+  readonly staticRevision?: string;
   readonly id: string;
   readonly venue: string;
   readonly market: string;

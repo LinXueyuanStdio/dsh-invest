@@ -114,14 +114,14 @@ describe('catalog service', () => {
     const dir = mkdtempSync(join(tmpdir(), 'catalog-static-'));
     dirs.push(dir);
     let reads = 0;
-    const staticManifest = (): VenueManifest => ({
+    const staticManifest = (staticRevision?: string, ticker = '510050'): VenueManifest => ({
       ...manifest(),
       facets: {
         catalog: {
-          caps: { names: true, static: true },
+          caps: { names: true, static: true, staticRevision },
           list: async () => {
             reads += 1;
-            return [{ ticker: '510050', description: '50ETF', type: 'etf' }];
+            return [{ ticker, description: '50ETF', type: 'etf' }];
           },
         },
       },
@@ -148,6 +148,20 @@ describe('catalog service', () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(reads).toBe(1);
     second.close();
+
+    // 旧库首次得到版本号，即使内容未变也要存下版本，下一次挂载不再读。
+    for (const [revision, ticker, calls] of [
+      ['a', '510050', 2], ['a', '510050', 2], ['b', '510300', 3], ['b', '510300', 3],
+    ] as const) {
+      const service = make();
+      service.registerVenue({ manifest: staticManifest(revision, ticker), marketKeys: ['etf'] });
+      service.start();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(service.slots()[0]?.staticRevision).toBe(revision);
+      expect(service.search({ q: '50ETF' }).rows[0]?.ticker).toBe(ticker);
+      expect(reads).toBe(calls);
+      service.close();
+    }
   });
 });
 

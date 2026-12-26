@@ -52,7 +52,6 @@ const SCHEMA_VERSION = 6;
 const SEARCH_LIMIT_MAX = 2_000;
 const SEARCH_LIMIT_DEFAULT = 500;
 const SEARCH_ESCAPE = '\\';
-const STAGING_TTL_MS = 60 * 60 * 1_000;
 const GC_INTERVAL_MS = 60 * 60 * 1_000;
 /** staging 每批行数；批与批之间让出事件循环。 */
 const STAGING_CHUNK = 2_000;
@@ -449,7 +448,7 @@ function digestOf(rows: readonly CatalogRow[]): { digest: string; bytes: number 
   return { digest: hash.digest('hex').slice(0, 16), bytes };
 }
 
-function rowOf(raw: Row, stale: boolean): CatalogHitRow {
+function rowOf(raw: Row): CatalogHitRow {
   return {
     venue: String(raw['venue']),
     ticker: String(raw['ticker']),
@@ -475,7 +474,7 @@ function rowOf(raw: Row, stale: boolean): CatalogHitRow {
 }
 
 function catalogRowOfRaw(raw: Row): CatalogRow {
-  return { ...rowOf(raw, false) };
+  return { ...rowOf(raw) };
 }
 
 function contributorsOf(raw: string | null): readonly CatalogContributor[] {
@@ -712,6 +711,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       rows: Number(raw['rows']),
       bytes: Number(raw['bytes']),
       digest: String(raw['digest']),
+      ...(typeof raw['policy_hash'] === 'string' ? { staticRevision: raw['policy_hash'] } : {}),
       state,
       stale: state === 'stale' || (hardDeadline !== undefined && hardDeadline < now()),
       missing: missingOf(raw['missing'] === null ? null : String(raw['missing'])),
@@ -966,9 +966,9 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
           `UPDATE slot
               SET as_of = ?, indexed_at = ?, next_refresh_at = ?, hard_deadline_at = ?,
                   state = 'active', last_error = NULL, failures = 0, unchanged_streak = ?,
-                  blocked = 0
+                  blocked = 0, policy_hash = ?
             WHERE id = ?`,
-        ).run(input.asOf, now(), nextRefreshAt, hardDeadlineAt, unchangedStreak, input.slot.id);
+        ).run(input.asOf, now(), nextRefreshAt, hardDeadlineAt, unchangedStreak, input.slot.staticRevision ?? null, input.slot.id);
         return { generation: previousGeneration, rows: rows.length, digest, bytes, unchanged: true };
       }
 
@@ -1094,7 +1094,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
             (id, venue, market, generation, previous_generation, source, contributors, missing,
              as_of, indexed_at, rows, bytes, digest, state, next_refresh_at, hard_deadline_at,
              last_error, failures, unchanged_streak, blocked, policy_hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL, 0, 0, 0, NULL)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL, 0, 0, 0, ?)
            ON CONFLICT(id) DO UPDATE SET
              venue=excluded.venue, market=excluded.market, generation=excluded.generation,
              previous_generation=excluded.previous_generation, source=excluded.source,
@@ -1102,11 +1102,12 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
              as_of=excluded.as_of, indexed_at=excluded.indexed_at, rows=excluded.rows,
              bytes=excluded.bytes, digest=excluded.digest, state=excluded.state,
              next_refresh_at=excluded.next_refresh_at, hard_deadline_at=excluded.hard_deadline_at,
-             last_error=excluded.last_error, failures=0, unchanged_streak=0, blocked=0`,
+             last_error=excluded.last_error, failures=0, unchanged_streak=0, blocked=0,
+             policy_hash=excluded.policy_hash`,
         ).run(
           input.slot.id, input.slot.venue, input.slot.market, generation, previous ?? null,
           input.source, jsonOf(input.contributors), jsonOf(input.missing ?? []),
-          input.asOf, now(), rows.length, bytes, digest, nextRefreshAt, hardDeadline,
+          input.asOf, now(), rows.length, bytes, digest, nextRefreshAt, hardDeadline, input.slot.staticRevision ?? null,
         );
         database.prepare(
           'INSERT INTO source_state(slot, source, last_rows, last_at) VALUES (?, ?, ?, ?) '
@@ -1267,7 +1268,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         })).toString('base64url');
       return {
         q,
-        rows: rawRows.map((row) => rowOf(row, staleSlots.length > 0)),
+        rows: rawRows.map(rowOf),
         total,
         limit,
         revision,
@@ -1296,7 +1297,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         "SELECT id FROM slot WHERE state = 'stale' OR (hard_deadline_at IS NOT NULL AND hard_deadline_at < ?)",
       ).all(now()) as Row[]).map((row) => String(row['id']));
       const asOfRow = database.prepare('SELECT MAX(as_of) AS at FROM slot').get() as Row | undefined;
-      const rows = rawRows.map((row) => rowOf(row, staleSlots.length > 0));
+      const rows = rawRows.map(rowOf);
       return {
         q,
         rows,
@@ -1361,7 +1362,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const stale = raw['slot_state'] === 'stale'
         || (typeof raw['hard_deadline_at'] === 'number' && raw['hard_deadline_at'] < now());
       return {
-        row: rowOf(raw, stale),
+        row: rowOf(raw),
         asOf: Number(raw['as_of']),
         stale,
         generation: Number(raw['generation']),

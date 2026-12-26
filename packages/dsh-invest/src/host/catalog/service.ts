@@ -301,7 +301,13 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
           fresh.push(slot);
           continue;
         }
-        if (decl.cadence.kind === 'static') continue;
+        if (decl.cadence.kind === 'static') {
+          // 静态源没有下次排期，只有换了种子才需要重建。失败时保留旧目录供查询。
+          if (decl.staticRevision && decl.staticRevision !== state.staticRevision) {
+            coordinator.refresh([slot], { force: true });
+          }
+          continue;
+        }
         if (state.blocked === true) {
           blocked.push(slot);
           continue;

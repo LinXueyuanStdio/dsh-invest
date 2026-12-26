@@ -13,7 +13,6 @@
 
 import type { Bar } from '../market/series.ts';
 import type { AssetClass } from '../market/ids.ts';
-import type { InstrumentRef } from './identity.ts';
 import type { DataKind, MarketCalendar, VenueDriver } from '../lake/driver.ts';
 import type { ExchangeCredentialField } from '../exchanges.ts';
 import type { ExecutionMode } from '../trading/types.ts';
@@ -24,7 +23,6 @@ import type { DetailLive, DetailLivePorts, DetailPorts } from '../../shared/deta
 import type { LocalizedText } from '../locale.ts';
 import type { CatalogErrorCode, CatalogField } from './catalog.ts';
 import type {
-  DepthSnapshot,
   DetailQuery,
   DetailResult,
   DetailSection,
@@ -198,6 +196,8 @@ export interface CatalogCaps {
   readonly provides?: readonly CatalogField[];
   /** 静态种子目录：不联网，cadence 用 static。 */
   readonly static?: boolean;
+  /** 静态目录的种子版本。变更后下次注册重新索引，未声明的静态目录仍只首次落库。 */
+  readonly staticRevision?: string;
   /**
    * 目录行带展示名(`description` 不只是 ticker)。
    *

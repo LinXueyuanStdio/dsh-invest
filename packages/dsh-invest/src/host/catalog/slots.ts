@@ -140,6 +140,7 @@ export function deriveCatalogSlots(
         en: `${manifest.display.en} · ${decl.display.en}`,
       },
       version: 1,
+      ...(cadence.kind === 'static' && caps.staticRevision ? { staticRevision: caps.staticRevision } : {}),
       needs,
       cadence,
       retention,
