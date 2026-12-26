@@ -18,6 +18,8 @@ export interface PredictionOutcome {
 export interface PredictionMarket {
   readonly id: string;
   readonly question: string;
+  /** 平台提供的类别、标签或合约系列对应的主题。 */
+  readonly topics?: readonly string[];
   readonly endsAt?: number;
   /** Polymarket 24h 美元成交额，Kalshi 24h 张数，42.space 累计成交量。 */
   readonly volume?: number;
@@ -40,7 +42,8 @@ function validate(data: unknown, venue: PredictionVenue): true | string {
       return 'Invalid prediction market';
     }
     ids.add(row['id']);
-    const { endsAt, volume, outcomes } = row;
+    const { endsAt, volume, outcomes, topics } = row;
+    if (topics !== undefined && (!Array.isArray(topics) || !topics.every(isText))) return 'Invalid topics';
     if (endsAt !== undefined && (!isNumber(endsAt) || !Number.isFinite(new Date(endsAt).getTime()))) return 'Invalid end time';
     if (volume !== undefined && (!isNumber(volume) || volume < 0)) return 'Invalid volume';
     if (!Array.isArray(outcomes) || !outcomes.length) return 'Missing outcomes';

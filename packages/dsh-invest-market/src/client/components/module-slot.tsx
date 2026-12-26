@@ -16,12 +16,12 @@ interface SlotProps {
   readonly children: ReactNode;
 }
 
-/** 模块槽。 */
-export function ModuleSlot(props: SlotProps): ReactNode {
+/** 筛选暂时无匹配时仅隐藏，保留搜索词和排序。 */
+export function ModuleSlot(props: SlotProps & { readonly hidden?: boolean }): ReactNode {
   const { prefs, id, children } = props;
   if (!prefs.enabled(id)) return null;
   return (
-    <div className="dsh-invest-market-module" style={{ order: prefs.order(id) }} data-module-slot={id}>
+    <div className="dsh-invest-market-module" style={{ order: prefs.order(id), display: props.hidden ? 'none' : undefined }} data-module-slot={id}>
       {children}
     </div>
   );

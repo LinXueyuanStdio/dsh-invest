@@ -24,6 +24,7 @@ export interface MarketRecord {
   readonly question: string;
   readonly title: string;
   readonly status?: string;
+  readonly categories?: readonly string[];
   readonly endDate?: string;
   readonly resolutionTime?: string;
   readonly volume?: number;
@@ -119,6 +120,8 @@ export function parseMarket(raw: unknown): MarketRecord | undefined {
     .sort((left, right) => left.index - right.index);
   const translation = recordOf(record['translation']);
   const title = textOf(translation?.['title']) ?? question;
+  const categories = Array.isArray(record['categories'])
+    ? record['categories'].map(textOf).filter((name): name is string => !!name) : [];
   const status = textOf(record['status']);
   const endDate = textOf(record['endDate']);
   const resolutionTime = textOf(record['resolutionTime']);
@@ -129,6 +132,7 @@ export function parseMarket(raw: unknown): MarketRecord | undefined {
     address,
     question,
     title,
+    ...(categories.length ? { categories } : {}),
     ...(status === undefined ? {} : { status }),
     ...(endDate === undefined ? {} : { endDate }),
     ...(resolutionTime === undefined ? {} : { resolutionTime }),

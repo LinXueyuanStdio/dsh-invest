@@ -12,6 +12,19 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
   await expect(first).toContainText('%');
   await expect(panel.locator('.dsh-invest-market-loading')).toHaveCount(0);
   await root.screenshot({ path: testInfo.outputPath('sidebar.png') });
+  const shelf = panel.locator('.dsh-invest-market-topic-grid');
+  await expect(shelf).toBeVisible();
+  const topic = shelf.locator('button').nth(1);
+  await topic.focus();
+  await page.keyboard.press('Enter');
+  await expect(topic).toHaveAttribute('aria-pressed', 'true');
+  const selected = await topic.getAttribute('data-topic');
+  const tags = panel.locator('.dsh-invest-market-topic-tag:visible');
+  await expect(tags.first()).toBeVisible();
+  expect(await tags.evaluateAll(nodes => [...new Set(nodes.map(node => node.getAttribute('data-topic')))]))
+    .toEqual([selected]);
+  await shelf.locator('[data-topic="all"]').click();
+  await expect(first).toBeVisible();
   await page.getByRole('button', { name: /^(Fullscreen|全屏)$/u }).first().click();
   await expect(root).toHaveAttribute('data-category', 'prediction');
   await poly.locator('.dsh-invest-market-segment').nth(1).click();

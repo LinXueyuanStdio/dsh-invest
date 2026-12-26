@@ -11,7 +11,9 @@ export const predictions: DatasetProvider = {
   title: { zh: 'Polymarket 活跃市场', en: 'Active Polymarket markets' },
   minIntervalMs: 60_000,
   async read({ port }) {
-    const response = await port.fetchJson(marketListUrl(0, undefined, 'volume24hr'));
+    const url = new URL(marketListUrl(0, undefined, 'volume24hr'));
+    url.searchParams.set('include_tag', 'true');
+    const response = await port.fetchJson(url.href);
     if (response.status !== 200) throw errorOfStatus(response.status, 'gamma /markets');
     if (!Array.isArray(response.body)) throw new PolymarketError('upstream-error', 'Invalid Gamma markets');
     const rows = [];
@@ -34,7 +36,10 @@ export const predictions: DatasetProvider = {
       if (!outcomes.length) continue;
       seen.add(first.marketId);
       const endsAt = Date.parse(first.endDate ?? '');
+      const topics = Array.isArray(market.tags) ? market.tags.flatMap(tag =>
+        typeof tag?.slug === 'string' && tag.slug.trim() ? [tag.slug.trim()] : []) : [];
       rows.push({
+        ...(topics.length ? { topics } : {}),
         id: first.marketId, question: first.question, outcomes,
         ...(Number.isFinite(endsAt) ? { endsAt } : {}),
         ...(first.quoteVolume !== undefined && first.quoteVolume >= 0 ? { volume: first.quoteVolume } : {}),

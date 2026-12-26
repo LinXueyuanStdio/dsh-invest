@@ -104,3 +104,34 @@ it('按首结果概率和剩余时间交互筛选，切换维度清除旧筛选�
   expect(view.queryAll('h4')).toHaveLength(2);
   expect(fake.callsOf(kalshi)).toBe(1);
 });
+
+it('插画分类按在列的活跃市场计数，跨平台筛选且保留排序', async () => {
+  const fake = framesData({
+    [poly]: { rows: [
+      { ...market, topics: ['politics', 'geopolitics'] },
+      { ...market, id: 's', question: 'Game?', topics: ['sports', 'games'] },
+      { ...market, id: 'end', endsAt: 999, topics: ['finance'] },
+    ] },
+    [kalshi]: { rows: [{ ...market, topics: ['sports'] }] },
+    [tokens]: { rows: [{ ...market, topics: ['Crypto', 'TGE'] }, { ...market, id: 'new', topics: ['Unmapped'] }] },
+  });
+  await render(fake);
+  const topic = (key: string) => view.query('button[data-topic="' + key + '"]') as HTMLButtonElement | null;
+  expect(topic('all')?.textContent).toBe('All5');
+  expect(topic('crypto')?.querySelector('svg')).toBeTruthy();
+  expect(topic('sports')?.textContent).toBe('Sports2');
+  expect(topic('world')?.textContent).toBe('World1');
+  expect(topic('other')?.textContent).toBe('Other1');
+  expect(topic('politics')).toBeNull();
+  expect(topic('finance')).toBeNull();
+  await flush(() => (view.queryAll('.dsh-invest-market-segment')[1] as HTMLElement).click());
+  await flush(() => topic('sports')!.click());
+  expect(view.queryAll('h4').map(el => el.textContent)).toEqual(['Game?', 'First?']);
+  expect(view.queryAll('.dsh-invest-market-bins')).toHaveLength(2);
+  expect(topic('sports')?.getAttribute('aria-pressed')).toBe('true');
+  await flush(() => topic('sports')!.click());
+  expect(topic('all')?.getAttribute('aria-pressed')).toBe('true');
+  expect(view.queryAll('h4')).toHaveLength(5);
+  expect(view.queryAll('.dsh-invest-market-segment')[1]?.getAttribute('aria-pressed')).toBe('true');
+  for (const scene of [poly, kalshi, tokens]) expect(fake.callsOf(scene)).toBe(1);
+});

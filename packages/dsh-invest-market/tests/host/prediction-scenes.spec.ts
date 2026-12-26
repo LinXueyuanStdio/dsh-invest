@@ -8,6 +8,8 @@ it('按市场校验概率和代币价格，空页合法，坏行、重复结果�
     const check = (patch: object) => scene.validate({ rows: [{ ...row, ...patch }] });
     expect(scene.validate({ rows: [] })).toBe(true);
     expect(check({})).toBe(true);
+    expect(check({ topics: ['sports'] })).toBe(true);
+    expect(check({ topics: ['sports', 2] })).not.toBe(true);
     expect(check({ endsAt: Infinity })).not.toBe(true);
     expect(check({ outcomes: [] })).not.toBe(true);
     expect(check({ outcomes: [quote, quote] })).not.toBe(true);

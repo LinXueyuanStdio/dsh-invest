@@ -4,6 +4,15 @@ import { PLUGIN_NAME } from '../shared/descriptor.ts';
 import { fetchActiveMarkets } from './catalog.ts';
 import { priceOf } from './quote.ts';
 
+// /markets 不带事件分类。只按明确的系列代码归类，避免逐条请求 /events。
+function seriesTopic(eventTicker?: string) {
+  const series = eventTicker?.split('-')[0] ?? '';
+  if (/^KX(?:NBA|WNBA|NFL|MLB|NHL|EFOOTBALL|ESOCCER|EBASKETBALL|DOTA2|THAIL1|VLEAGUE1|IDNSL)/u.test(series)) return 'sports';
+  if (/^KX(?:BTC|ETH|SOL)(?:D|15M|MAXH?|MINH?)?$/u.test(series)) return 'crypto';
+  if (/^KXTEMP[A-Z]+$/u.test(series)) return 'weather';
+  return undefined;
+}
+
 export const predictions: DatasetProvider = {
   id: 'kalshi:predictions',
   plugin: PLUGIN_NAME,
@@ -16,9 +25,11 @@ export const predictions: DatasetProvider = {
       const question = title ?? yesSubTitle;
       const price = priceOf(market);
       if (!question || price === undefined || price < 0 || price > 1) return [];
+      const topic = seriesTopic(market.eventTicker);
       const endsAt = Date.parse(closeTime ?? '');
       return [{
         id: ticker, question,
+        ...(topic ? { topics: [topic] } : {}),
         outcomes: [{ ticker, label: yesSubTitle && yesSubTitle !== question ? yesSubTitle : 'Yes', price }],
         ...(Number.isFinite(endsAt) ? { endsAt } : {}),
         ...(volume24h !== undefined && volume24h >= 0 ? { volume: volume24h } : {}),

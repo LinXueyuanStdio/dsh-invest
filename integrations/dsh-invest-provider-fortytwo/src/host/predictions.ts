@@ -25,6 +25,7 @@ export const predictions: DatasetProvider = {
       const endsAt = Date.parse(endDate ?? '');
       rows.push({
         id: address, question: title, outcomes,
+        ...(market.categories ? { topics: market.categories } : {}),
         ...(Number.isFinite(endsAt) ? { endsAt } : {}),
         ...(volume !== undefined && volume >= 0 ? { volume } : {}),
       });

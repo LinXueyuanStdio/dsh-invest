@@ -3,6 +3,8 @@ import { useState, type ReactNode } from 'react';
 import {
   PREDICTION_VENUES, predictionScene, type PredictionMarket, type PredictionPayload, type PredictionVenue,
 } from '../../shared/prediction-scenes.ts';
+import { TopicShelf, type TopicFilter } from '../components/topic-shelf.tsx';
+import { groupTopics, topicOf } from '../components/prediction-topics.ts';
 import { PredictionBins, bucket, type Axis } from '../components/prediction-bins.tsx';
 import { ListFilter } from '../components/list-filter.tsx';
 import { LayoutFooter } from '../components/layout-footer.tsx';
@@ -25,8 +27,8 @@ function byVolume(a: PredictionMarket, b: PredictionMarket): number {
   return (b.volume ?? -1) - (a.volume ?? -1);
 }
 
-function ranked(rows: readonly PredictionMarket[], sort: Sort, now: number): PredictionMarket[] {
-  const active = rows.filter((row) => row.endsAt === undefined || row.endsAt > now);
+function ranked(rows: readonly PredictionMarket[], sort: Sort): PredictionMarket[] {
+  const active = [...rows];
   if (sort === 'close') {
     return active.filter((row) => row.endsAt !== undefined)
       .sort((a, b) => a.endsAt! - b.endsAt! || byVolume(a, b));
@@ -42,6 +44,7 @@ function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & {
   const [expanded, setExpanded] = useState(false);
   const tokens = venue === 'fortytwo';
   const { question, outcomes, endsAt, volume } = market;
+  const topic = topicOf(market);
   const peak = tokens ? Math.max(...outcomes.map(o => o.price)) : 0;
   const reveal = needle && outcomes.slice(3).some(outcome => outcome.label.toLowerCase().includes(needle));
   const language = locale.startsWith('zh') ? 'zh-CN' : 'en-US';
@@ -53,6 +56,9 @@ function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & {
   }).format(endsAt);
   return (
     <article aria-label={question} className="dsh-invest-market-card dsh-invest-market-prediction-card">
+      <span className="dsh-invest-market-topic-tag" data-topic={topic}>
+        {t('prediction.topic.' + topic)}
+      </span>
       <h4>{question}</h4>
       {tokens && peak > 0 && outcomes.length > 1 && <div className="dsh-invest-market-token-chart">
         <span>{t('depth.priceScale')}</span>
@@ -101,15 +107,23 @@ function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & {
   );
 }
 
-function Board(props: BoardProps & { rows: readonly PredictionMarket[]; now: number }): ReactNode {
-  const { t, venue, rows, now } = props;
+type VenueProps = BoardProps & { rows: readonly PredictionMarket[]; now: number; topic: TopicFilter };
+
+function Board(props: VenueProps): ReactNode {
   const [sort, setSort] = useState<Sort>('volume');
-  const [limit, setLimit] = useState(3);
   const [query, setQuery] = useState('');
+  return <BoardContent key={props.topic} {...props} sort={sort} setSort={setSort} query={query} setQuery={setQuery} />;
+}
+
+function BoardContent(props: VenueProps & {
+  sort: Sort; setSort: (sort: Sort) => void; query: string; setQuery: (query: string) => void;
+}): ReactNode {
+  const { t, venue, rows, now, sort, setSort, query, setQuery } = props;
+  const [limit, setLimit] = useState(3);
   const needle = query.trim().toLowerCase();
   const [axis, setAxis] = useState<Axis>(venue === 'fortytwo' ? 'deadline' : 'distribution');
   const [index, select] = useState(-1);
-  const sample = ranked(rows, sort, now).filter(market => !needle || market.question.toLowerCase().includes(needle)
+  const sample = ranked(rows, sort).filter(market => !needle || market.question.toLowerCase().includes(needle)
     || market.outcomes.some(outcome => outcome.label.toLowerCase().includes(needle)));
   const counts = [0, 0, 0, 0, 0];
   for (const market of sample) counts[bucket(market, axis, now)]!++;
@@ -173,16 +187,25 @@ export function PredictionTab(page: MarketTabProps): ReactNode {
   const enabled = PREDICTION_VENUES.filter((venue) => prefs.enabled(`prediction.${venue}`));
   const visible = enabled.filter((venue) => !hiddenByConfiguration(boards[venue]));
   const now = page.now?.() ?? Date.now();
+  const [selected, choose] = useState<TopicFilter>('all');
+  const samples = new Map<PredictionVenue, readonly PredictionMarket[]>();
+  for (const venue of visible) {
+    const state = boards[venue];
+    if (state.status === 'ready') samples.set(venue, state.value.rows);
+  }
+  const { counts, active, filter } = groupTopics(samples, now, selected);
   return (
     <div className="dsh-invest-market-page">
+      <TopicShelf counts={counts} active={filter} rows={[...active.values()].flat()} now={now} choose={choose} t={t} />
       {visible.map((venue) => {
         const state = boards[venue];
         return (
-          <ModuleSlot key={venue} id={`prediction.${venue}`} prefs={prefs}>
+          <ModuleSlot key={venue} id={`prediction.${venue}`} prefs={prefs}
+            hidden={filter !== 'all' && active.get(venue)?.length === 0}>
             <Section kind={`prediction-${venue}`} title={t(`prediction.${venue}`)}
               chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
               <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
-                {({ rows }) => <Board venue={venue} rows={rows} now={now} t={t} locale={locale} onOpen={page.onOpenInstrument} />}
+                {() => <Board venue={venue} topic={filter} rows={active.get(venue) ?? []} now={now} t={t} locale={locale} onOpen={page.onOpenInstrument} />}
               </SectionBody>
             </Section>
           </ModuleSlot>

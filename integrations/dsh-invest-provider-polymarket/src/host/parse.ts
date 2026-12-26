@@ -23,6 +23,7 @@ interface GammaMarketRecord {
   readonly question?: unknown;
   readonly slug?: unknown;
   readonly groupItemTitle?: unknown;
+  readonly tags?: unknown;
   readonly description?: unknown;
   readonly outcomes?: unknown;
   readonly outcomePrices?: unknown;
