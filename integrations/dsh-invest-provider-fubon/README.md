@@ -7,3 +7,5 @@
 3. 默认只读。写入还需网关环境变量 `BROKER_TRADING=1`，实盘在插件填写 LIVE。遇到未确认订单时先核对官方终端，保留本机去重记录。
 
 [交割银行余额](https://www.fbs.com.tw/TradeAPI/docs/trading/library/python/accountManagement/Balance/)仅覆盖台北富邦银行和 LINE Bank。无法查询余额、存在融资融券持仓或不支持的代码时停止探测。成本和股数来自[未实现损益](https://www.fbs.com.tw/TradeAPI/docs/trading/library/python/accountManagement/UnrealizedPnLDetail/)。[当日订单](https://www.fbs.com.tw/TradeAPI/docs/trading/library/python/trade/GetOrderResults/)使用交易日加流水号核对，撤单后复查。测试仅使用离线 SDK 替身。
+
+同一系统用户下，同一协议、账户和环境的多个终端共享客户单号去重记录。查单和撤单需使用下单时的实例。撤单超时后重复请求只核对状态，不再次发起撤单。请保留本机 `.dsh-invest-broker` 目录，并在券商端核对未确认的委托。

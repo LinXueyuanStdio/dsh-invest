@@ -93,11 +93,13 @@ class Sinopac:
         price = sum(d.price * d.quantity for d in fills) / lots if lots else None
         return progress(state, trade.order.quantity * 1000, lots * 1000, price)
 
-    def cancel(self, args):
+    def cancel(self, args, reserve):
         trade = self.lookup(args)
         state = value(trade.status.status)
         if state not in ("Submitted", "PartFilled", "PreSubmitted"):
             return state == "Cancelled"
+        if not reserve():
+            return False
         self.api.cancel_order(trade)
         return self.status(args)["status"] == "canceled"
 

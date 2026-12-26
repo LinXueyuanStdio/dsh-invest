@@ -33,9 +33,13 @@ class TestMoomoo(unittest.TestCase):
         self.assertEqual(api.place_order.call_args.kwargs["trd_env"], "SIMULATE")
         ref = dict(clientOrderId="x", venueOrderId=order_id)
         row = dict(order_id=order_id, remark=tag("x"), qty=2, dealt_qty=1, dealt_avg_price=9)
-        api.order_list_query.side_effect = [data(dict(row, order_status=state)) for state in ("FILLED_PART", "CANCELLED_PART")]
+        api.order_list_query.side_effect = [data(dict(row, order_status=state)) for state in ("CANCELLING_PART", "FILLED_PART", "FILLED_PART", "CANCELLED_PART")]
         api.modify_order.return_value = data()
-        self.assertTrue(broker.cancel(ref))
+        self.assertFalse(broker.cancel(ref, lambda: True))
+        self.assertFalse(broker.cancel(ref, lambda: False))
+        api.modify_order.assert_not_called()
+        self.assertTrue(broker.cancel(ref, lambda: True))
+        api.modify_order.assert_called_once()
         api.order_list_query.side_effect = None
         api.order_list_query.return_value = data(dict(row, remark="other"))
         with self.assertRaises(ValueError):

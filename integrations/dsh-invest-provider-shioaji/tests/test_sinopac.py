@@ -42,7 +42,8 @@ class TestSinopac(unittest.TestCase):
         order = self.api.place_order.call_args.args[1]
         self.assertEqual((order.quantity, order.price_type, order.order_type), (4, "LMT", "ROD"))
         self.assertEqual(self.adapter.status(ref), dict(status="open", filledQty=3000, avgPrice=47))
-        self.assertFalse(self.adapter.cancel(ref))
+        self.assertFalse(self.adapter.cancel(ref, lambda: False))
+        self.assertFalse(self.adapter.cancel(ref, lambda: True))
         self.report.status = "Cancelled"
         self.assertEqual(self.adapter.status(ref)["status"], "canceled")
         self.report.deal_quantity = 2
@@ -50,7 +51,7 @@ class TestSinopac(unittest.TestCase):
             self.adapter.status(ref)
         self.order.account = Obj(broker_id="other", account_id="0123")
         with self.assertRaises(ValueError):
-            self.adapter.cancel(ref)
+            self.adapter.cancel(ref, lambda: True)
         self.api.cancel_order.assert_called_once()
 
     def test_account_and_contract_checks(self):

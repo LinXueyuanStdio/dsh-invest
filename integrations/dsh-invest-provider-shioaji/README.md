@@ -7,3 +7,5 @@
 - 现金取[交割银行余额](https://sinotrade.github.io/zh/tutor/accounting/account_balance/)，不代表扣除全部未交割款后的购买力。持仓按股读取。若有信用、空头或不支持的持仓，停止探测。委托经[官方证券接口](https://sinotrade.github.io/zh/tutor/order/Stock/)提交，按[逐笔成交](https://sinotrade.github.io/zh/tutor/order/UpdateStatus/)计算加权均价并核对累计股数。撤单需复查，未确认时先到官方终端核对。保留本机去重记录。
 
 仅做过离线 SDK 替身测试。凭证和 SDK 不随插件分发。
+
+同一系统用户下，同一协议、账户和环境的多个终端共享客户单号去重记录。查单和撤单需使用下单时的实例。撤单超时后重复请求只核对状态，不再次发起撤单。请保留本机 `.dsh-invest-broker` 目录，并在券商端核对未确认的委托。

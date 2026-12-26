@@ -48,14 +48,15 @@ class TestFubon(unittest.TestCase):
         self.assertEqual((order.quantity, order.buy_sell, order.price, order.time_in_force), (2000, 5, "50", 4))
         self.assertEqual(self.gateway.status(ref), dict(filledQty=1000, avgPrice=50, status="open"))
         self.sdk.stock.cancel_order.return_value = ok(self.row)
-        self.assertFalse(self.gateway.cancel(ref))
+        self.assertFalse(self.gateway.cancel(ref, lambda: False))
+        self.assertFalse(self.gateway.cancel(ref, lambda: True))
         self.row.status = 40
         self.assertEqual(self.gateway.status(ref)["status"], "canceled")
         self.row.status = 9
         self.assertEqual(self.gateway.status(ref)["status"], "unknown")
         self.row.account = "29"
         with self.assertRaises(ValueError):
-            self.gateway.cancel(ref)
+            self.gateway.cancel(ref, lambda: True)
         self.sdk.stock.cancel_order.assert_called_once()
         with self.assertRaises(ValueError):
             self.gateway.place(dict(args, qty=1))

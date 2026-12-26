@@ -84,10 +84,12 @@ class Fubon:
         price = row.filled_money / row.filled_qty if row.filled_qty else None
         return progress(state, row.quantity, row.filled_qty, price)
 
-    def cancel(self, args):
+    def cancel(self, args, reserve):
         row = self.lookup(args)
         if row.status not in (0, 10):
             return row.status in (30, 40)
+        if not reserve():
+            return False
         reply = result(self.sdk.stock.cancel_order(self.account, row))
         require(owner(reply) == self.key and reply.order_no == row.order_no)
         return self.status(args)["status"] == "canceled"

@@ -76,17 +76,24 @@ class Moomoo:
         require(isinstance(result["order_id"], str) and result["order_id"].isdigit())
         return result["order_id"]
 
-    def status(self, ref):
+    def lookup(self, ref):
         row = one(self.api.order_list_query(order_id=ref["venueOrderId"], refresh_cache=True, **self.target))
         require(row["order_id"] == ref["venueOrderId"] and row["remark"] == tag(ref["clientOrderId"]))
+        return row
+
+    def status(self, ref):
+        row = self.lookup(ref)
         states = {"FILLED_ALL": "filled", "CANCELLED_ALL": "canceled", "CANCELLED_PART": "canceled",
                   "SUBMIT_FAILED": "rejected", "FAILED": "rejected", "SUBMITTED": "open",
                   "FILLED_PART": "open", "CANCELLING_PART": "open", "CANCELLING_ALL": "open"}
         return progress(states.get(row["order_status"], "unknown"), row["qty"], row["dealt_qty"], row["dealt_avg_price"])
 
-    def cancel(self, ref):
+    def cancel(self, ref, reserve):
         self.check_account()
-        if self.status(ref)["status"] != "open":
+        row = self.lookup(ref)
+        if row["order_status"] not in ("SUBMITTED", "FILLED_PART"):
+            return row["order_status"] in ("CANCELLED_ALL", "CANCELLED_PART")
+        if not reserve():
             return False
         result, _ = self.api.modify_order("CANCEL", ref["venueOrderId"], 0, 0, **self.target)
         require(result == 0)

@@ -49,7 +49,7 @@ class TestGateway(unittest.TestCase):
         self.sdk.place.assert_called_once()
 
     def mainland(self, instance="desk", mode="live", account="00123"):
-        ledger = ledger_path(Path(self.tmp.name), "xtp", mode, account, instance)
+        ledger = ledger_path(Path(self.tmp.name), "xtp", mode, account)
         bridge = Gateway(self.sdk, "xtp", mode, account, instance, "1"*64, True, ledger)
         self.addCleanup(bridge.db.close)
         return bridge
@@ -96,6 +96,34 @@ class TestGateway(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bridge.handle(raw, bridge.sign(raw))
         self.sdk.place.assert_not_called()
+
+    def test_overseas_replay_and_uncertain_cancel_across_sessions(self):
+        for provider in ("moomoo", "fubon", "shioaji"):
+            with self.subTest(provider=provider):
+                def connect(instance):
+                    ledger = ledger_path(Path(self.tmp.name), provider, "live", "01")
+                    gateway = Gateway(self.sdk, provider, "live", "01", instance, "a"*64, True, ledger)
+                    self.addCleanup(gateway.db.close)
+                    return gateway
+                def cancel(ref, reserve):
+                    if reserve():
+                        raise TimeoutError()
+                    return False
+                self.sdk.place.return_value = "01"
+                self.sdk.cancel.side_effect = cancel
+                original = connect("desk")
+                ref = dict(clientOrderId="one", venueOrderId=original.execute("place", self.ticket))
+                with self.assertRaises(TimeoutError):
+                    original.execute("cancel", ref)
+                self.assertFalse(connect("desk").execute("cancel", ref))
+                other = connect("backup")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    other.execute("place", self.ticket)
+                with self.assertRaises(ValueError):
+                    other.execute("cancel", ref)
+                with self.assertRaises(ValueError):
+                    other.execute("status", ref)
+        self.assertEqual(self.sdk.place.call_count, 3)
 
     def test_ticket_binding_and_read_only(self):
         self.sdk.place.return_value = "999"
