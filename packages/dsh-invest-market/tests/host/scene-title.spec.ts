@@ -30,7 +30,7 @@ describe('场景展示名', () => {
     expect(titles.get('market:hk-quotes')).toBe('行情 > 港股 > 港股快照');
     expect(titles.get('market:us-quotes')).toBe('行情 > 美股 > 美股快照');
     expect(titles.get('market:etf-ranking')).toBe('行情 > 基金 > ETF 榜单');
-    expect(titles.get('market:convertible-ranking')).toBe('行情 > 可转债 > 可转债榜单');
+    expect(titles.get('market:convertible-ranking')).toBe('行情 > 债券 > 可转债榜单');
   });
 
   it('类目文案与客户端字典同源，页面上看到的是同一个词', () => {

@@ -84,3 +84,23 @@ it('模块隐藏后不再订阅，剩余平台缺席时指明数据源', async (
   expect(fake.liveOf(kalshi)).toBe(0);
   expect(view.text()).toContain('Enable Polymarket');
 });
+
+it('按首结果概率和剩余时间交互筛选，切换维度清除旧筛选，不重新订阅', async () => {
+  const fake = framesData({ [kalshi]: { rows: [
+    { ...market, endsAt: 1000 + 86_400_000 },
+    { ...market, id: 'b', question: 'Other?', outcomes: [{ ...outcome, price: 1 }] },
+  ] } });
+  await render(fake);
+  const click = async (selector: string, i: number) => {
+    await flush(() => (view.queryAll('.dsh-invest-market-bins ' + selector)[i] as HTMLElement).click());
+  };
+  await click('.dsh-invest-market-bars-plot button', 4);
+  expect(view.queryAll('h4').map(el => el.textContent)).toEqual(['Other?']);
+  await click('.dsh-invest-market-depth-tools button', 1);
+  expect(view.queryAll('h4')).toHaveLength(2);
+  await click('.dsh-invest-market-bars-plot button', 0);
+  expect(view.queryAll('h4').map(el => el.textContent)).toEqual(['First?']);
+  await click('.dsh-invest-market-bars-plot button', 0);
+  expect(view.queryAll('h4')).toHaveLength(2);
+  expect(fake.callsOf(kalshi)).toBe(1);
+});

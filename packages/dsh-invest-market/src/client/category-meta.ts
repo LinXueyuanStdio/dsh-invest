@@ -162,7 +162,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.convertible',
     summaryKey: 'category.convertible.summary',
     coverage: 'partial',
-    datasets: ['market:convertible-ranking'],
+    datasets: ['market:convertible-ranking', 'market:yield-curves'],
   },
   {
     id: 'all',

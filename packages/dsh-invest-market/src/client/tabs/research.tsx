@@ -1,3 +1,4 @@
+import { Drawdowns, IndustryWeights, onlyDrawdowns } from '../components/fund-periods.tsx';
 import { useState, type ReactNode } from 'react';
 import type { ResearchPage, ResearchRow } from '../../shared/research-scenes.ts';
 import { EventBands, groupEvents } from '../components/event-bands.tsx';
@@ -367,12 +368,15 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
         const events = groupEvents(searched, view, band);
         const filtered = events ? searched.filter(events.matches) : searched;
         const rows = latestFirst.includes(view) ? [...filtered].sort((a, b) => b.name.localeCompare(a.name)) : filtered;
+        const chartOnly = view === 'drawdowns' && onlyDrawdowns(rows);
         return <div className="dsh-invest-market-research" data-research={view} data-layout={layout}>
           {model && <ReasonCharts model={model} t={t} locale={locale}
             choose={next => { setReason(next); setCount(batch); setQuery(''); }} />}
           {events && <EventBands {...events} t={t} choose={id => { setBand(id); setCount(batch); }} />}
           {distribution && <Distribution rows={page.rows} t={t} basis={basis} selected={selected}
             choose={id => { setGroup(id); setCount(batch); }} />}
+          {view === 'drawdowns' && <Drawdowns rows={rows} t={t} />}
+          {view === 'industries' && <IndustryWeights rows={rows} t={t} />}
           {view === 'returns' && <Performance rows={rows} t={t} />}
           {view === 'portfolio' && <Concentration rows={rows} t={t} />}
           {!needle && latestFirst.includes(view) && <Trend rows={rows} locale={locale} t={t} />}
@@ -386,9 +390,9 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
           </div>}
           {view === 'strength' ? <Strength page={page} t={t} /> :
             !rows.length ? <p className="dsh-invest-market-research-hint">{t(needle ? 'research.noMatch' : 'research.empty')}</p> :
-            view === 'profile' ? fundSummary(rows[0]!, t, locale, managers, pick) :
+            chartOnly ? null : view === 'profile' ? fundSummary(rows[0]!, t, locale, managers, pick) :
             rows.slice(0, count).map((row, i) => <PanelRow key={[row.ref ?? row.code, row.name, i].join('/')} pick={onSelect ?? pick} view={view} row={row} ctx={ctx} t={t} locale={locale} />)}
-          {view !== 'strength' && rows.length > count &&
+          {!chartOnly && view !== 'strength' && rows.length > count &&
             <button type="button" className="dsh-invest-market-text-button" onClick={() => setCount(n => n + batch)}>{t('research.more')}</button>}
           {pagination && <div className="dsh-invest-market-research-search">
             <button type="button" className="dsh-invest-market-text-button" disabled={!pagination.page}

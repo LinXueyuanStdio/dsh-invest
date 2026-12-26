@@ -9,6 +9,7 @@
  * @module dsh-invest-market/client/components/modules/quote-board
  */
 
+import { MetalComparison } from '../metal-comparison.tsx';
 import { QuoteComparison } from '../quote-comparison.tsx';
 import { useState, type ReactNode } from 'react';
 import { DayRange } from '../day-range.tsx';
@@ -154,6 +155,7 @@ export function QuoteBoard(props: {
         {hasDetails && <button type="button" className="dsh-invest-market-segment"
           aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{t('board.details')}</button>}
       </div>
+      {groups[0]?.id === 'spot' && <MetalComparison quotes={byId} t={t} />}
       {compare && <QuoteComparison groups={groups} byId={byId} t={t} active={active} choose={choose} />}
       {displayed.map((group) => (
         <section key={group.id} className="dsh-invest-market-quote-region" data-group={group.id}>

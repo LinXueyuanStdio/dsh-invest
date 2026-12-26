@@ -40,7 +40,7 @@ export const SCENE_CATEGORY_LABELS: Record<SceneCategoryId, LocalizedText> = {
   options: { zh: '期权', en: 'Options' },
   futures: { zh: '期货', en: 'Futures' },
   gold: { zh: '黄金', en: 'Gold' },
-  convertible: { zh: '可转债', en: 'Convertibles' },
+  convertible: { zh: '债券', en: 'Bonds' },
 };
 
 /**

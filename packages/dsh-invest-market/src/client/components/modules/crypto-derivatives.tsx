@@ -138,19 +138,35 @@ function LiquidationTable(props: {
   readonly locale: string;
 }): ReactNode {
   const { value, t, locale } = props;
+  const long = value.rows.reduce((sum, r) => sum + r.longLiquidationUsd24h, 0);
+  const short = value.rows.reduce((sum, r) => sum + r.shortLiquidationUsd24h, 0);
+  const share = long + short > 0 ? long * 100 / (long + short) : undefined;
   return (
-    <MiniTable
-      t={t}
-      rows={value.rows}
-      rowKey={(row) => row.symbol}
-      nameLabel={t('crypto.col.symbol')}
-      titleOf={(row) => row.symbol}
-      columns={[
-        { key: 'total', label: t('crypto.col.liquidation24h'), value: (row) => formatAmount(row.liquidationUsd24h, locale) },
-        { key: 'long', label: t('crypto.col.long'), value: (row) => formatAmount(row.longLiquidationUsd24h, locale) },
-        { key: 'short', label: t('crypto.col.short'), value: (row) => formatAmount(row.shortLiquidationUsd24h, locale) },
-      ]}
-    />
+    <>
+      {share != null && <div className="dsh-invest-market-depth">
+        <b>{t('depth.liquidations')}</b>
+        <svg width="100%" height="8" aria-hidden="true">
+          <rect width="100%" height="8" rx="4" fill="var(--market-down)" />
+          <rect width={share + '%'} height="8" rx="4" fill="var(--market-up)" />
+        </svg>
+        <div className="dsh-invest-market-depth-title">
+          <span>{t('crypto.col.long')} {share.toFixed(1)}%</span>
+          <span>{t('crypto.col.short')} {(100 - share).toFixed(1)}%</span>
+        </div>
+      </div>}
+      <MiniTable
+        t={t}
+        rows={value.rows}
+        rowKey={(row) => row.symbol}
+        nameLabel={t('crypto.col.symbol')}
+        titleOf={(row) => row.symbol}
+        columns={[
+          { key: 'total', label: t('crypto.col.liquidation24h'), value: (row) => formatAmount(row.liquidationUsd24h, locale) },
+          { key: 'long', label: t('crypto.col.long'), value: (row) => formatAmount(row.longLiquidationUsd24h, locale) },
+          { key: 'short', label: t('crypto.col.short'), value: (row) => formatAmount(row.shortLiquidationUsd24h, locale) },
+        ]}
+      />
+    </>
   );
 }
 
@@ -301,23 +317,42 @@ function EtfFlowsBody(props: {
 }): ReactNode {
   const { value, t, locale } = props;
   const recent = [...value.points].slice(-8).reverse();
+  const net = recent.reduce((sum, r) => sum + r.flowUsd, 0);
+  const peak = Math.max(...recent.map(r => Math.abs(r.flowUsd)));
   return (
-    <MiniTable
-      t={t}
-      rows={recent}
-      rowKey={(row) => String(row.time)}
-      nameLabel={t('crypto.col.date')}
-      titleOf={(row) => utcDay(row.time)}
-      columns={[
-        {
-          key: 'flow',
-          label: t('crypto.etf.flow'),
-          value: (row) => formatAmount(row.flowUsd, locale),
-          tone: (row) => toneOf(row.flowUsd),
-        },
-        { key: 'price', label: t('crypto.col.price'), value: (row) => priceText(row.priceUsd, locale) },
-      ]}
-    />
+    <>
+      {peak > 0 && <div className="dsh-invest-market-depth">
+        <div className="dsh-invest-market-depth-title">
+          <span>{t('depth.netDays', { n: recent.length })} <b data-tone={toneOf(net)}>${formatAmount(net, locale)}</b></span>
+          <span>{t('depth.inDays', { n: recent.filter(r => r.flowUsd > 0).length })}</span>
+        </div>
+        <svg width="100%" height="54" aria-hidden="true">
+          <line x2="100%" y1="27" y2="27" stroke="var(--market-muted)" />
+          {[...recent].reverse().map(({ time, flowUsd }, i) => {
+            const h = Math.abs(flowUsd) * 26 / peak;
+            return <rect key={time} x={(i + .12) * 100 / recent.length + '%'} width={76 / recent.length + '%'}
+              rx="2" y={flowUsd > 0 ? 27 - h : 27} height={h} fill={flowUsd > 0 ? 'var(--market-up)' : 'var(--market-down)'} />;
+          })}
+        </svg>
+        <div className="dsh-invest-market-depth-title">{utcDay(recent[recent.length - 1]!.time)}<span>{utcDay(recent[0]!.time)}</span></div>
+      </div>}
+      <MiniTable
+        t={t}
+        rows={recent}
+        rowKey={(row) => String(row.time)}
+        nameLabel={t('crypto.col.date')}
+        titleOf={(row) => utcDay(row.time)}
+        columns={[
+          {
+            key: 'flow',
+            label: t('crypto.etf.flow'),
+            value: (row) => formatAmount(row.flowUsd, locale),
+            tone: (row) => toneOf(row.flowUsd),
+          },
+          { key: 'price', label: t('crypto.col.price'), value: (row) => priceText(row.priceUsd, locale) },
+        ]}
+      />
+    </>
   );
 }
 

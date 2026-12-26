@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import {
   PREDICTION_VENUES, predictionScene, type PredictionMarket, type PredictionPayload, type PredictionVenue,
 } from '../../shared/prediction-scenes.ts';
+import { PredictionBins, bucket, type Axis } from '../components/prediction-bins.tsx';
 import { ListFilter } from '../components/list-filter.tsx';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { ModuleSlot } from '../components/module-slot.tsx';
@@ -41,6 +42,7 @@ function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & {
   const [expanded, setExpanded] = useState(false);
   const tokens = venue === 'fortytwo';
   const { question, outcomes, endsAt, volume } = market;
+  const peak = tokens ? Math.max(...outcomes.map(o => o.price)) : 0;
   const reveal = needle && outcomes.slice(3).some(outcome => outcome.label.toLowerCase().includes(needle));
   const language = locale.startsWith('zh') ? 'zh-CN' : 'en-US';
   const prices = new Intl.NumberFormat(language, tokens
@@ -52,6 +54,21 @@ function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & {
   return (
     <article aria-label={question} className="dsh-invest-market-card dsh-invest-market-prediction-card">
       <h4>{question}</h4>
+      {tokens && peak > 0 && outcomes.length > 1 && <div className="dsh-invest-market-token-chart">
+        <span>{t('depth.priceScale')}</span>
+        <div className="dsh-invest-market-bars-plot">
+          {outcomes.map(({ ticker, price, label }) => {
+            const text = label + ' · ' + prices.format(price) + ' USDT';
+            const height = 42 * price / peak;
+            return <button type="button" key={ticker} disabled={!onOpen} title={text} aria-label={text}
+              onClick={() => onOpen?.({ venue, ticker, market: 'prediction', assetClass: 'prediction', price, name: question + ' · ' + label })}>
+              <svg aria-hidden="true">
+                <rect x="12%" width="76%" y={44 - height} height={height} rx="2" fill="currentColor" opacity={price === peak ? 1 : .48} />
+              </svg>
+            </button>;
+          })}
+        </div>
+      </div>}
       <div className="dsh-invest-market-outcomes">
         {(expanded || reveal ? outcomes : outcomes.slice(0, 3)).map(({ ticker, label, price, delta }) => (
           <button
@@ -90,8 +107,14 @@ function Board(props: BoardProps & { rows: readonly PredictionMarket[]; now: num
   const [limit, setLimit] = useState(3);
   const [query, setQuery] = useState('');
   const needle = query.trim().toLowerCase();
-  const sorted = ranked(rows, sort, now).filter(market => !needle || market.question.toLowerCase().includes(needle)
+  const [axis, setAxis] = useState<Axis>(venue === 'fortytwo' ? 'deadline' : 'distribution');
+  const [index, select] = useState(-1);
+  const sample = ranked(rows, sort, now).filter(market => !needle || market.question.toLowerCase().includes(needle)
     || market.outcomes.some(outcome => outcome.label.toLowerCase().includes(needle)));
+  const counts = [0, 0, 0, 0, 0];
+  for (const market of sample) counts[bucket(market, axis, now)]!++;
+  const selected = counts[index] ? index : -1;
+  const sorted = selected < 0 ? sample : sample.filter(row => bucket(row, axis, now) === selected);
   const sorts: Sort[] = venue === 'fortytwo' ? ['volume', 'close'] : ['volume', 'tight', 'close'];
   return (
     <>
@@ -110,7 +133,9 @@ function Board(props: BoardProps & { rows: readonly PredictionMarket[]; now: num
         </span>
       </div>
       <ListFilter label={t('filter.prediction')} t={t} query={query} count={sorted.length}
-        onChange={value => { setQuery(value); setLimit(3); }} />
+        onChange={value => { setQuery(value); select(-1); setLimit(3); }} />
+      <PredictionBins t={t} tokens={venue === 'fortytwo'} axis={axis} counts={counts} selected={selected}
+        choose={(next, bin) => { setAxis(next); select(bin); setLimit(3); }} />
       {sorted.length === 0 ? !needle && <div className="dsh-invest-market-empty" role="status">{t('prediction.empty')}</div> : (
         <div className="dsh-invest-market-prediction-grid">
           {sorted.slice(0, limit).map((market) => (

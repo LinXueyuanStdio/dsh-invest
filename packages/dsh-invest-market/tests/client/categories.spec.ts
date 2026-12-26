@@ -20,7 +20,7 @@ const DICTS: ReadonlyArray<readonly [string, Record<string, string>]> = [
 ];
 
 describe('分类注册表', () => {
-  it('十二项、顺序固定：全球/A 股/港股/美股/加密货币/预测/基金/期货/期权/黄金/可转债/全部分类', () => {
+  it('十二项、顺序固定：全球/A 股/港股/美股/加密货币/预测/基金/期货/期权/黄金/债券/全部分类', () => {
     const expected = [
       'global', 'a-share', 'hk', 'us', 'crypto', 'prediction',
       'etf', 'futures', 'options', 'gold', 'convertible', 'all',
@@ -72,7 +72,7 @@ describe('分类注册表', () => {
     expect(byId.get('us')?.datasets).toEqual(['market:us-quotes']);
     expect(byId.get('futures')?.datasets).toEqual(expect.arrayContaining(['market:futures', 'market:futures-basis', 'market:futures-main', 'market:futures-positions']));
     expect(byId.get('gold')?.datasets).toEqual(['market:metals']);
-    expect(byId.get('convertible')?.datasets).toEqual(['market:convertible-ranking']);
+    expect(byId.get('convertible')?.datasets).toEqual(['market:convertible-ranking', 'market:yield-curves']);
     expect(byId.get('etf')?.datasets).toEqual(expect.arrayContaining(['market:etf-ranking', 'market:etf-flow', 'market:fund-profile', 'market:fund-portfolio', 'market:fund-returns']));
     expect(byId.get('crypto')?.datasets).toEqual([
       'market:crypto-top',

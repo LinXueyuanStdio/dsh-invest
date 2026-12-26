@@ -141,6 +141,8 @@ describe('加密货币页的衍生品卡片', () => {
     expect(view.text()).toContain('BTC');
     expect(view.text()).toContain('1.50%');
     expect(view.text()).toContain('1.50');
+    expect(view.query('[data-module="crypto-liquidation-rank"] .dsh-invest-market-depth')?.textContent).toContain('60.0%');
+    expect(view.query('[data-module="crypto-etf-flows"] .dsh-invest-market-depth')?.textContent).toContain('$655.30M');
   });
 
   it('某个场景没有候选 → 只有这张卡不画，其他卡不受影响', async () => {

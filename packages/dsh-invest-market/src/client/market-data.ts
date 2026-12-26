@@ -118,6 +118,7 @@ export interface ConvertiblesPayload {
 
 /** 场内 ETF 的一行。 */
 export interface EtfQuoteRow {
+  readonly marketTime?: string;
   readonly code: string;
   readonly name: string;
   readonly price: number;

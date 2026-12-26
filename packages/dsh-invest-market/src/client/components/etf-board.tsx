@@ -15,6 +15,7 @@
  * @module dsh-invest-market/client/components/etf-board
  */
 
+import { PriceBars } from './rank-bars.tsx';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { DayRange } from './day-range.tsx';
 import { formatAmount, formatEtfPrice, formatPct, toneOf, type Tone } from '../format.ts';
@@ -144,6 +145,7 @@ function Lane(props: {
           )}
         </span>
       </header>
+      <PriceBars rows={rowsOf(lane.state)} t={t} locale={locale} turnover={lane.id === 'amount'} />
       <LaneColumns t={t} />
       <SectionBody
         state={lane.state}
@@ -191,6 +193,7 @@ function BoardSummary(props: {
   const losers = losersState === undefined ? [] : rowsOf(losersState);
   const leader = gainers[0];
   const laggard = losers[0];
+  const quoted = amountRows.filter(row => row.amount != null).length;
   const total = amountRows.reduce((sum, row) => sum + (row.amount ?? 0), 0);
   let up = 0;
   let down = 0;
@@ -213,9 +216,9 @@ function BoardSummary(props: {
       {counted > 0 ? (
         <div className="dsh-invest-market-etf-summary-cell">
           <span className="dsh-invest-market-etf-summary-label">{t('etf.summary.turnover')}</span>
-          <strong className="dsh-invest-market-etf-summary-value">{formatAmount(total, locale)}</strong>
+          <strong className="dsh-invest-market-etf-summary-value">{quoted ? formatAmount(total, locale) : '—'}</strong>
           <span className="dsh-invest-market-etf-summary-caption">
-            {t('etf.summary.turnoverHint', { count: counted })}
+            {t('etf.summary.turnoverHint', { count: quoted })}
           </span>
         </div>
       ) : null}

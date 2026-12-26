@@ -1,7 +1,7 @@
 /**
  * 宿主半入口：把中债收益率曲线注册进核心的微内核。
  *
- * 一个面：`ctx.invest.provideDatasets`。收益率曲线是「一个区间的一张表」，没有标的与
+ * 数据集与行情页的收益率曲线场景。收益率曲线是「一个区间的一张表」，没有标的与
  * 周期轴；中债曲线的图表侧留给消费方，不在这里。
  *
  * 只走中央结算公司官网的公开「历史数据」查询页，没有 API Key、没有鉴权。
@@ -10,6 +10,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { YIELD_CURVE_DATASET } from './shared/datasets.ts';
 import { chinabondDatasets } from './host/datasets.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -26,4 +27,9 @@ export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
     chinabondDatasets().map((provider) => ({ ...provider, plugin: name })),
   ), 'chinabond:datasets');
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => ctx.invest.provideSceneBinding!({
+      scene: 'market:yield-curves', sceneVersion: 1, source: YIELD_CURVE_DATASET, plugin: name,
+    }), 'chinabond:yield-curves');
+  }
 }

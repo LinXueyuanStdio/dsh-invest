@@ -570,7 +570,10 @@ async function main() {
       // 行情页的预测分类需要三个平台独立供数。
       const marketSuite = (process.env.DSH_E2E_PATH ?? '').includes('packages/market');
       if (marketSuite || providersSuite || (process.env.DSH_E2E_PATH ?? '').includes('provider-kalshi')) bundles.push(KALSHI_DIR);
-      if (marketSuite) bundles.push(join(ROOT, 'integrations', 'dsh-invest-provider-fortytwo'));
+      if (marketSuite) bundles.push(
+        join(ROOT, 'integrations', 'dsh-invest-provider-fortytwo'),
+        join(ROOT, 'integrations', 'dsh-invest-provider-chinabond'),
+      );
       // Binance 是图表故事里的 BINANCE / 交易账户；CCXT 默认用 mock 模块（104 所本地
       // 可点，真实公网烟测用 DSH_E2E_REAL_CCXT=1）；Polymarket 走公开 REST，不要 Key。
       bundles.push(BINANCE_DIR, CCXT_DIR, POLYMARKET_DIR, FMP_DIR);

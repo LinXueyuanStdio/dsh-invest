@@ -1,5 +1,5 @@
 /**
- * 可转债分类页：成交额 / 涨幅 / 跌幅三张榜单。
+ * 债券分类页：可转债三张榜单与中债收益率曲线。
  *
  * 新浪的转债列表在同一张表上换 `sort`/`asc` 就能给出三种口径，所以页面用同一
  * dataset 的三次订阅，而不是三条 dataset。点一行进整页详情：K 线走东财的股票
@@ -9,7 +9,9 @@
  * @module dsh-invest-market/client/tabs/convertible-tab
  */
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { PriceBars } from '../components/rank-bars.tsx';
+import { BondCurves } from '../components/yield-curves.tsx';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { SCENE_CONVERTIBLE_RANKING } from '../../shared/board-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
@@ -42,6 +44,7 @@ import {
 
 /** 一张榜单里的行。 */
 function ConvertibleRows(props: {
+  readonly turnover: boolean;
   readonly rows: readonly ConvertibleRow[];
   readonly t: Translate;
   readonly locale: string;
@@ -59,34 +62,50 @@ function ConvertibleRows(props: {
   });
   if (viewRows.length === 0) return <EmptyState t={t} closed={false} />;
   return (
-    <ul className="dsh-invest-market-rows">
-      {viewRows.map((row, index) => (
-        <Row
-          key={row.code}
-          rank={index + 1}
-          name={row.name}
-          code={row.code + ' · ' + formatEtfPrice(row.price, locale)}
-          tone={toneOf(row.changePct)}
-          primary={formatPct(row.changePct)}
-          secondary={row.amount === undefined ? undefined : formatAmount(row.amount, locale)}
-          {...(onOpenInstrument === undefined || row.target === undefined
-            ? {}
-            : {
-              openLabel: t('instrument.open', { name: row.name }),
-              onOpen: () => { onOpenInstrument(row.target!); },
-            })}
-        />
-      ))}
-    </ul>
+    <>
+      <PriceBars rows={rows} t={t} locale={locale} turnover={props.turnover} />
+      <ul className="dsh-invest-market-rows">
+        {viewRows.map((row, index) => (
+          <Row
+            key={row.code}
+            rank={index + 1}
+            name={row.name}
+            code={row.code + ' · ' + formatEtfPrice(row.price, locale)}
+            tone={toneOf(row.changePct)}
+            primary={formatPct(row.changePct)}
+            secondary={row.amount === undefined ? undefined : formatAmount(row.amount, locale)}
+            {...(onOpenInstrument === undefined || row.target === undefined
+              ? {}
+              : {
+                openLabel: t('instrument.open', { name: row.name }),
+                onOpen: () => { onOpenInstrument(row.target!); },
+              })}
+          />
+        ))}
+      </ul>
+    </>
   );
 }
 
 /**
- * 可转债页。
+ * 债券页。
  * @param props - 页面 props。
  * @returns 页面内容。
  */
 export function ConvertibleTab(props: MarketTabProps): ReactNode {
+  const [curve, choose] = useState(false);
+  const { t } = useLocale(props.localeSource);
+  return <div className="dsh-invest-market-page">
+    <div className="dsh-invest-market-segments" role="group" aria-label={t('category.convertible')}>
+      {[false, true].map(value => <button type="button" className="dsh-invest-market-segment"
+        data-segment={value ? 'curve' : 'convertibles'} key={String(value)} aria-pressed={value === curve}
+        onClick={() => choose(value)}>{t(value ? 'depth.curve' : 'section.convertibles')}</button>)}
+    </div>
+    {curve ? <BondCurves page={props} /> : <Convertibles {...props} />}
+  </div>;
+}
+
+function Convertibles(props: MarketTabProps) {
   const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('convertible');
@@ -108,7 +127,7 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
       >
         <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
           {(value) => (
-            <ConvertibleRows rows={listOf(value.rows)} t={t} locale={locale} {...(open === undefined ? {} : { onOpenInstrument: open })} />
+            <ConvertibleRows turnover={module === 'cb-amount'} rows={listOf(value.rows)} t={t} locale={locale} {...(open === undefined ? {} : { onOpenInstrument: open })} />
           )}
         </SectionBody>
       </Card>
@@ -116,7 +135,7 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
   });
 
   return (
-    <div className="dsh-invest-market-page">
+    <>
       <Section kind="convertibles" title={t('section.convertibles')}>
         <RankingLanes prefs={prefs} t={t} lanes={[
           board('convertible.amount', t('convertible.byAmount'), 'cb-amount', amount),
@@ -125,6 +144,6 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
         ]} />
       </Section>
       <LayoutFooter pageKey="convertible" localeSource={localeSource} />
-    </div>
+    </>
   );
 }

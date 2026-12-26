@@ -7,6 +7,7 @@ import { toneOf as tone } from '../format.ts';
 import { display, FundTable } from './funds.tsx';
 import { fundsOf, groupsOf, totals, type Metric } from './model.ts';
 import { FLOW_SCENE, periods, type FlowPanel, type Period } from '../../shared/etf-flow.ts';
+import { Balance, splitFunds, type Slice } from './balance.tsx';
 import { FlowTrend } from './trend.tsx';
 
 export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: DatasetState<EtfQuotesPayload> }) {
@@ -14,17 +15,23 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
   const flow = useDataset<FlowPanel>(page.data, FLOW_SCENE, {}, page.nonce);
   const panel = flow.status === 'ready' ? flow.value : undefined;
   const [period, setPeriod] = useState<Period>('f1');
-  const [selected, setSelected] = useState<Metric>('flow');
+  const [selected, setSelected] = useState<Metric>();
+  const [slice, setSlice] = useState<Slice>();
+  const [coveredOnly, setCoveredOnly] = useState(false);
   const [industry, setIndustry] = useState(false);
   const [group, setGroup] = useState('');
   const [query, setQuery] = useState('');
   const [asset, setAsset] = useState('');
   const [alerts, setAlerts] = useState(false);
-  const reset = () => { setGroup(''); setQuery(''); setAsset(''); setAlerts(false); };
+  const reset = () => { setSlice(undefined); setCoveredOnly(false); setGroup(''); setQuery(''); setAsset(''); setAlerts(false); };
   const quotes = amount.status === 'ready' ? listOf(amount.value.rows) : [];
   const funds = fundsOf(panel, period, quotes, t);
   const pending = flow.status === 'loading';
-  const metric = !panel && quotes.length ? 'amount' : selected;
+  const hasFlow = funds.some(r => r.flow != null);
+  const hasDelta = funds.some(r => r.delta != null);
+  const hasAmount = quotes.some(r => r.amount != null);
+  const fallback = hasFlow ? 'flow' : hasDelta ? 'delta' : hasAmount ? 'amount' : 'flow';
+  const metric = selected === 'amount' && !hasAmount ? fallback : selected ?? fallback;
   const assets = [...new Set(funds.flatMap((row) => row.asset ? [row.asset] : []))];
   const q = query.trim().toLowerCase();
   const matches = funds.filter((row) =>
@@ -33,6 +40,9 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
   const groups = groupsOf(matches, metric, industry);
   const filtered = group ? matches.filter((row) => group === (industry ? row.industry : row.category)) : matches;
   const stats = totals(filtered, metric);
+  const split = splitFunds(filtered, metric);
+  const active = slice && split?.[slice]?.length ? slice : undefined;
+  const details = active ? split![active]! : coveredOnly ? filtered.filter(r => r[metric] != null) : filtered;
   const estimated = metric === 'amount' ? 0 : filtered.filter((r) => r.estimated && r[metric] !== undefined).length;
   const size = totals(filtered, metric === 'flow' ? 'aum' : 'shares');
   const breadth = totals(filtered, 'delta');
@@ -44,6 +54,7 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
     <Section kind="etf-flow" title={t('etf.flow.title')}>
       <div className="dsh-invest-market-flow" aria-busy={pending}>
         <div className="etf-tools etf-sub" role="status">
+          {panel && !selected && metric !== 'flow' && <span>{t('depth.navPending')}</span>}
           {pending && t('state.loading')}
           {panel && <>
             <span>{t('etf.flow.sh')} {signed && since ? since + ' → ' : ''}{panel.date}</span>
@@ -60,8 +71,8 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
               <div className="etf-choice">
                 {(['flow', 'delta', 'amount'] as const).map((key) => (
                   <button key={key} type="button" aria-pressed={metric === key}
-                    disabled={key === 'amount' ? !quotes.length : !panel}
-                    onClick={() => setSelected(key)}>{t('etf.field.' + key)}</button>
+                    disabled={key === 'amount' ? !hasAmount : !panel}
+                    onClick={() => { setSelected(key); setSlice(undefined); }}>{t('etf.field.' + key)}</button>
                 ))}
               </div>
               {signed && (
@@ -75,7 +86,7 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
               )}
               <input type="search" aria-label={t('etf.flow.search')} placeholder={t('etf.flow.search')}
                 value={query} onChange={(event) => { setQuery(event.currentTarget.value); setGroup(''); }} />
-              <button type="button" disabled={!group && !query && !asset && !alerts} onClick={reset}>{t('etf.flow.reset')}</button>
+              <button type="button" disabled={!group && !query && !asset && !alerts && !coveredOnly && !slice} onClick={reset}>{t('etf.flow.reset')}</button>
             </div>
             {panel && (
               <div className="etf-tools">
@@ -90,26 +101,29 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
                 </button>
               </div>
             )}
-            <div className="etf-metrics">
-              <div>
-                <span>{t('etf.field.' + metric)} · {unit}</span>
-                <b data-tone={signed ? tone(stats.sum) : undefined}>{display(stats.sum, signed)}</b>
-                <small>{t('etf.flow.coverage', { n: stats.count, total: filtered.length })}{estimated > 0 && ' · ' + t('etf.flow.estCount', { n: estimated })}</small>
-              </div>
-              <div>
-                <span>{t(metric === 'flow' ? 'etf.field.aum' : 'etf.field.shares')} · {t(metric === 'flow' ? 'etf.flow.yuan' : 'etf.flow.shares')}</span>
-                <b>{display(size.sum, false)}</b>
-                <small>{t('etf.flow.coverage', { n: size.count, total: filtered.length })}</small>
-              </div>
-              {signed && breadth.count > 0 && (
+            <div className="etf-overview">
+              <div className="etf-metrics">
                 <div>
-                  <span>{t('etf.flow.breadth')}</span>
-                  <b><span data-tone="up">{breadth.inc}</span> / <span data-tone="down">{breadth.dec}</span></b>
-                  <div className="etf-split" aria-hidden="true">
-                    <i style={{ flexGrow: breadth.inc }} /><i style={{ flexGrow: breadth.dec }} />
-                  </div>
+                  <span>{t('etf.field.' + metric)} · {unit}</span>
+                  <b data-tone={signed ? tone(stats.sum) : undefined}>{display(stats.sum, signed)}</b>
+                  <small>{t('etf.flow.coverage', { n: stats.count, total: filtered.length })}{estimated > 0 && ' · ' + t('etf.flow.estCount', { n: estimated })}</small>
                 </div>
-              )}
+                <div>
+                  <span>{t(metric === 'flow' ? 'etf.field.aum' : 'etf.field.shares')} · {t(metric === 'flow' ? 'etf.flow.yuan' : 'etf.flow.shares')}</span>
+                  <b>{display(size.sum, false)}</b>
+                  <small>{t('etf.flow.coverage', { n: size.count, total: filtered.length })}</small>
+                </div>
+                {signed && breadth.count > 0 && (
+                  <div>
+                    <span>{t('etf.flow.breadth')}</span>
+                    <b><span data-tone="up">{breadth.inc}</span> / <span data-tone="down">{breadth.dec}</span></b>
+                    <div className="etf-split" aria-hidden="true">
+                      <i style={{ flexGrow: breadth.inc }} /><i style={{ flexGrow: breadth.dec }} />
+                    </div>
+                  </div>
+                )}
+              </div>
+              {split && <Balance split={split} active={active} choose={setSlice} metric={metric} t={t} unit={unit} />}
             </div>
             <div className="etf-tools">
               <strong>{t(industry ? 'etf.flow.industry' : 'etf.flow.heat')} · {t('etf.field.' + metric)} ({unit})</strong>
@@ -143,8 +157,13 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
               {t('etf.flow.note')}
             </details>
             {panel && <FlowTrend panel={panel} category={industry ? '' : group} t={t} />}
-            <FundTable key={JSON.stringify([query, asset, group, alerts, metric, period, panel?.date])}
-              rows={filtered} metric={metric} t={t} onOpen={page.onOpenInstrument}
+            {stats.count < filtered.length && !active && <div className="etf-tools">
+              <button type="button" aria-pressed={coveredOnly} onClick={() => setCoveredOnly(!coveredOnly)}>
+                {t('depth.complete')} · {stats.count}
+              </button>
+            </div>}
+            <FundTable key={JSON.stringify([query, asset, group, alerts, metric, period, panel?.date, active, coveredOnly])}
+              rows={details} metric={metric} t={t} onOpen={page.onOpenInstrument}
               period={`${panel?.date ?? 'live'}-${period}`} />
           </>
         )}

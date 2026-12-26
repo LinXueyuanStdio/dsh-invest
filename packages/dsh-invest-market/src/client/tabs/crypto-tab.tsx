@@ -8,7 +8,8 @@
  * @module dsh-invest-market/client/tabs/crypto-tab
  */
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { CoinBars } from '../components/rank-bars.tsx';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
@@ -44,6 +45,7 @@ import {
 
 /** 一张榜里的行。 */
 function CoinRows(props: {
+  readonly benchmark: number | undefined;
   readonly ranking: string;
   readonly rows: readonly TopCoinRow[];
   readonly t: Translate;
@@ -70,33 +72,36 @@ function CoinRows(props: {
   });
   if (viewRows.length === 0) return <EmptyState t={t} closed={false} />;
   return (
-    <ul className="dsh-invest-market-rows">
-      {viewRows.map((row, index) => {
-        const symbol = row.symbol;
-        const metric = props.ranking === 'coin-volume' ? row.volume24h : row.marketCap;
-        const price = row.price > 0 && row.price < 1
-          ? row.price.toLocaleString(locale, { maximumSignificantDigits: 5 })
-          : formatPrice(row.price, locale);
-        return (
-          <Row
-            key={row.id}
-            rank={props.ranking === 'coin-cap' && Number.isFinite(row.rank) && row.rank > 0 ? row.rank : index + 1}
-            name={row.name}
-            code={metric === undefined ? symbol : `${symbol} · ${formatAmount(metric, locale)}`}
-            tone={toneOf(row.changePct24h)}
-            primary={price}
-            secondary={formatPct(row.changePct24h)}
-            secondaryTone={toneOf(row.changePct24h)}
-            {...(onOpenInstrument === undefined
-              ? {}
-              : {
-                openLabel: t('instrument.open', { name: row.name }),
-                onOpen: () => { onOpenInstrument(row.target); },
-              })}
-          />
-        );
-      })}
-    </ul>
+    <>
+      <CoinBars rows={rows} t={t} locale={locale} benchmark={props.benchmark} ranking={props.ranking} />
+      <ul className="dsh-invest-market-rows">
+        {viewRows.map((row, index) => {
+          const symbol = row.symbol;
+          const metric = props.ranking === 'coin-volume' ? row.volume24h : row.marketCap;
+          const price = row.price > 0 && row.price < 1
+            ? row.price.toLocaleString(locale, { maximumSignificantDigits: 5 })
+            : formatPrice(row.price, locale);
+          return (
+            <Row
+              key={row.id}
+              rank={props.ranking === 'coin-cap' && Number.isFinite(row.rank) && row.rank > 0 ? row.rank : index + 1}
+              name={row.name}
+              code={metric === undefined ? symbol : `${symbol} · ${formatAmount(metric, locale)}`}
+              tone={toneOf(row.changePct24h)}
+              primary={price}
+              secondary={formatPct(row.changePct24h)}
+              secondaryTone={toneOf(row.changePct24h)}
+              {...(onOpenInstrument === undefined
+                ? {}
+                : {
+                  openLabel: t('instrument.open', { name: row.name }),
+                  onOpen: () => { onOpenInstrument(row.target); },
+                })}
+            />
+          );
+        })}
+      </ul>
+    </>
   );
 }
 
@@ -124,11 +129,24 @@ function StatsStrip(props: {
 }): ReactNode {
   const { value, t, locale } = props;
   const tone = toneOf(value.marketCapChangePct24h);
+  const [other, showOther] = useState(false);
+  const share = other ? 100 - value.btcDominancePct : value.btcDominancePct;
   return (
     <div className="dsh-invest-market-stats">
       <StatTile label={t('crypto.stats.cap')} value={formatAmount(value.totalMarketCapUsd, locale)} />
       <StatTile label={t('crypto.stats.volume')} value={formatAmount(value.totalVolumeUsd, locale)} />
-      <StatTile label={t('crypto.stats.dominance')} value={`${value.btcDominancePct.toFixed(1)}%`} />
+      <button type="button" className="dsh-invest-market-stat dsh-invest-market-dominance"
+        aria-pressed={other} onClick={() => showOther(!other)} title={t('depth.btc') + ' / ' + t('depth.exBtc')}>
+        <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+          <circle cx="20" cy="20" r="16" fill="none" stroke="var(--market-divider)" strokeWidth="6" />
+          <circle cx="20" cy="20" r="16" fill="none" stroke={other ? 'var(--market-accent)' : '#c38b24'}
+            strokeWidth="6" pathLength="100" strokeDasharray={share + ' 100'} transform="rotate(-90 20 20)" />
+        </svg>
+        <span><span className="dsh-invest-market-stat-label">{t(other ? 'depth.exBtc' : 'crypto.stats.dominance')} ⇄</span>
+          <span className="dsh-invest-market-stat-value">{share.toFixed(1)}%</span></span>
+      </button>
+      {value.totalMarketCapUsd > 0 && <StatTile label={t('depth.activityName')}
+        value={(100 * value.totalVolumeUsd / value.totalMarketCapUsd).toFixed(2) + '%'} />}
       <StatTile label={t('crypto.stats.change')} value={formatPct(value.marketCapChangePct24h)} tone={tone} />
       {Number.isFinite(value.activeCoins) && <StatTile label={t('crypto.stats.coins')} value={formatCount(value.activeCoins, locale)} />}
     </div>
@@ -166,7 +184,7 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
       >
         <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
           {(value) => (
-            <CoinRows ranking={module} rows={listOf(value.rows)} t={t} locale={locale} {...(open === undefined ? {} : { onOpenInstrument: open })} />
+            <CoinRows benchmark={stats.status === 'ready' ? stats.value.marketCapChangePct24h : undefined} ranking={module} rows={listOf(value.rows)} t={t} locale={locale} {...(open === undefined ? {} : { onOpenInstrument: open })} />
           )}
         </SectionBody>
       </Card>

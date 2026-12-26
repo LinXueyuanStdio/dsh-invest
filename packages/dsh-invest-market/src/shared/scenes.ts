@@ -24,6 +24,7 @@ import { INSTRUMENT_SCENES } from './instrument-scenes.ts';
 import { LHB_SCENES } from './lhb-scene.ts';
 import { LIMIT_UP_SCENES } from './limit-up-scene.ts';
 import { LIMIT_UP_REVIEW_SCENES } from './limit-up-review-scene.ts';
+import { YIELD_SCENE } from './yields.ts';
 import { LIVE_SCENES } from './live-scenes.ts';
 import { MARGIN_SCENES } from './margin-scene.ts';
 import { MOVERS_SCENES } from './movers-scene.ts';
@@ -245,6 +246,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
     validate: validateTopCoins,
   },
   ...BOARD_SCENES,
+  YIELD_SCENE,
   ...ETF_SCENES,
   ...INSTRUMENT_SCENES,
   ...LHB_SCENES,
