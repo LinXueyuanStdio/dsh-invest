@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
-import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress } from 'dsh-invest-broker';
 
 const gateway = 'https://localhost:5000/v1/api';
 
@@ -91,7 +91,7 @@ async function lookup(ctx: BrokerContext, id: string, ref: OrderRef) {
     numeric(order.order_id) !== ref.venueOrderId ||
     order.sec_type !== 'STK' ||
     order.currency !== 'USD' ||
-    order.tif !== 'DAY' ||
+    (order.tif !== 'DAY' && order.tif !== 'GTC') ||
     !['LIMIT', 'LMT'].includes(identifier(order.order_type))
   ) {
     throw new Error('Unexpected IBKR order');
@@ -110,6 +110,7 @@ export const driver: BrokerDriver = {
   id: 'ibkr',
   label: 'IBKR',
   currency: 'USD',
+  timeInForces: ['GTC'],
   modes: ['testnet', 'live'],
   ticker,
   fields: [{ key: 'accountId', label: 'Account ID', secret: true, required: true }],
@@ -136,9 +137,51 @@ export const driver: BrokerDriver = {
         if (row.secType !== 'STK' || row.currency !== 'USD' || (row.acctId && row.acctId !== id)) {
           throw new Error('Unsupported IBKR position');
         }
-        return { ticker: ticker(identifier(row.conid)), qty: number(row.position), avgPrice: number(row.avgPrice) };
+        const mark = row.marketPrice ?? row.mktPrice;
+        return {
+          ticker: ticker(identifier(row.conid)),
+          qty: number(row.position),
+          avgPrice: number(row.avgPrice),
+          markPrice: mark == null ? undefined : number(mark),
+        };
       }),
     };
+  },
+  async openOrders(ctx) {
+    const id = await session(ctx);
+    const active = record(await call(ctx, '/iserver/account/orders?accountId=' + id));
+    const rows = list(active.orders);
+    // force=true 返回的空数组是清理缓存的应答。只读完整快照，达到上限时无法证明完整。
+    if (active.snapshot !== true || active.error || rows.length >= 1000)
+      throw new Error('Incomplete IBKR order snapshot');
+    const orders: OpenOrder[] = [];
+    for (const row of rows) {
+      const state = orderStatusOf(row.status);
+      if (row.acct !== id || (row.account != null && row.account !== id) || state === 'unknown')
+        throw new Error('Unexpected IBKR order state or account');
+      if (state !== 'open') continue;
+      const kind = identifier(row.orderType ?? row.origOrderType).toUpperCase();
+      if (
+        row.cashCcy !== 'USD' ||
+        row.secType !== 'STK' ||
+        !['LIMIT', 'LMT'].includes(kind) ||
+        (row.side !== 'BUY' && row.side !== 'SELL')
+      )
+        throw new Error('Unsupported IBKR open order');
+      const filledQty = number(row.filledQuantity);
+      const qty = filledQty + number(row.remainingQuantity);
+      if (row.totalSize != null && number(row.totalSize) !== qty) throw new Error('Inconsistent IBKR quantities');
+      orders.push({
+        venueOrderId: numeric(row.orderId),
+        ticker: ticker(identifier(row.conid)),
+        side: row.side === 'BUY' ? 'buy' : 'sell',
+        qty,
+        price: number(row.price),
+        filledQty,
+        filledNotional: filledQty ? filledQty * number(row.avgPrice) : 0,
+      });
+    }
+    return orders;
   },
   async place(ctx, ticket) {
     const conid = Number(ticker(ticket.ticker));
@@ -161,7 +204,7 @@ export const driver: BrokerDriver = {
             conidex: conid + '@SMART',
             side: ticket.side.toUpperCase(),
             orderType: 'LMT',
-            tif: 'DAY',
+            tif: ticket.timeInForce ?? 'DAY',
             quantity: ticket.qty,
             price: ticket.price,
             outsideRTH: false,

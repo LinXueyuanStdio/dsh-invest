@@ -45,13 +45,13 @@ function context(...data: unknown[]) {
 }
 it('reads an authenticated local cash ledger and uncached positions', async () => {
   const ctx = context(auth, accounts, [portfolio], ledger, [
-    { secType: 'STK', currency: 'USD', position: 2, conid: '265598', avgPrice: 9 },
+    { secType: 'STK', currency: 'USD', position: 2, conid: '265598', avgPrice: 9, marketPrice: 10 },
   ]);
   expect(await driver.snapshot(ctx)).toEqual({
     cash: 20,
     availableCash: 15,
     equity: 38,
-    positions: [{ ticker: '265598', qty: 2, avgPrice: 9 }],
+    positions: [{ ticker: '265598', qty: 2, avgPrice: 9, markPrice: 10 }],
   });
   expect(ctx.fetch.mock.calls.every(([url]) => url.startsWith('https://localhost:5000/v1/api/'))).toBe(true);
   await expect(driver.snapshot(context(auth, accounts, [portfolio], ledger, []))).rejects.toThrow();
@@ -127,4 +127,38 @@ it('classifies a lost session as unauthorized and leaves pending orders open', a
     filledQty: 1,
     avgPrice: 10.5,
   });
+});
+
+it('keeps only working orders from complete account snapshots and passes GTC', async () => {
+  const row = {
+    acct: 'DU1',
+    conid: 265598,
+    orderId: 170,
+    status: 'Submitted',
+    cashCcy: 'USD',
+    secType: 'STK',
+    orderType: 'Limit',
+    side: 'SELL',
+    filledQuantity: 1,
+    remainingQuantity: 1,
+    price: 10,
+    avgPrice: '10.5',
+  };
+  expect(
+    await driver.openOrders!(
+      context(auth, accounts, { snapshot: true, orders: [row, { ...row, orderId: 171, status: 'Filled' }] }),
+    ),
+  ).toEqual([
+    { venueOrderId: '170', ticker: '265598', side: 'sell', qty: 2, price: 10, filledQty: 1, filledNotional: 10.5 },
+  ]);
+  for (const batch of [
+    { snapshot: false, orders: [] },
+    { snapshot: true, orders: [{ ...row, acct: 'other' }] },
+    { snapshot: true, orders: Array(1000).fill(row) },
+    { snapshot: true, orders: [{ ...row, price: undefined }] },
+  ])
+    await expect(driver.openOrders!(context(auth, accounts, batch))).rejects.toThrow();
+  const ctx = context(auth, accounts, contract, [{ order_id: '170', order_status: 'Submitted' }]);
+  await driver.place(ctx, { ...ticket, timeInForce: 'GTC' });
+  expect(JSON.parse(ctx.fetch.mock.calls[3]![1]!.body!).orders[0].tif).toBe('GTC');
 });
