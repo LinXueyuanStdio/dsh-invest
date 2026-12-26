@@ -2,6 +2,7 @@ import type { CatalogFacet, EgressPort, SymbolRow, VenueManifest } from 'dsh-inv
 import { ApiError, malformed, type Row, type ThsClient } from './api-client.ts';
 import { items } from './api-datasets.ts';
 import { historyOf, quotesOf, snapshotOf } from './prices.ts';
+import { dailyLake } from './lake.ts';
 import holidays from '../shared/holidays.json' with { type: 'json' };
 
 const exchanges = [
@@ -78,6 +79,7 @@ export function manifests(client: ThsClient): VenueManifest[] {
       },
       ticker: row => row.exchange === exchange && typeof row.ticker === 'string' ? row.ticker : undefined,
     };
+    const history = historyOf(client, market);
     const display = { zh: '同花顺金融数据 · ' + zh, en: 'HiThink · ' + en };
     return {
       id: market.id, display, order: 60 + i, requiresApiKey: true,
@@ -89,7 +91,8 @@ export function manifests(client: ThsClient): VenueManifest[] {
           sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }] },
       }],
       facets: {
-        catalog: catalog(client, market), history: historyOf(client, market),
+        catalog: catalog(client, market), history,
+        lake: dailyLake(market, history, port => instruments(client, port, market)),
         quote: quotesOf(client, market), snapshot: snapshotOf(client, market),
       },
     };

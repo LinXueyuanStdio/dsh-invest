@@ -39,3 +39,22 @@ it('reports missing targets and filters snapshots by exchange', async () => {
   expect(await quote!.quote([first, missing], api)).toMatchObject({ rows: [{ ...first, price: 13, pct: -1.7, timestamp: at }], missing: [missing] });
   expect(await snapshot!.read(api)).toMatchObject({ tickers: [{ ticker: '600519', price: 13 }] });
 });
+
+it('downloads only closed daily bars from the oldest record and advances the lake cursor', async () => {
+  const day = 86_400_000;
+  const start = Date.UTC(2026, 5, 17);
+  const api = port({ item: [{ ...bar, date_ms: at + day }, bar] });
+  const driver = venue.facets.lake!.create(api);
+  if (!('bars' in driver)) throw new Error('expected one lake driver');
+  const request = { venue: venue.id, marketType: 'stock', symbol: '600519', tf: '1d', kind: 'trade', from: start, to: start + day, limit: 1 } as const;
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(start + day + 6 * 3_600_000);
+    expect(await driver.bars.fetchBars(request)).toMatchObject({ records: [{ eventTime: start }], nextFrom: start + day });
+    expect(await driver.bars.fetchBars({ ...request, from: start + day })).toEqual({ records: [] });
+    vi.setSystemTime(start + 2 * day);
+    expect((await driver.bars.fetchBars({ ...request, from: start + day })).records[0]?.eventTime).toBe(start + day);
+    expect(api.fetchJson.mock.calls[0]![0]).toContain('adjust=none');
+    expect(driver.bars.emptyIsVerified).not.toBe(true);
+  } finally { vi.useRealTimers(); }
+});
