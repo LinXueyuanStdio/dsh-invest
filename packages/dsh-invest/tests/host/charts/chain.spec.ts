@@ -12,12 +12,13 @@
  * @module tests/host/charts/chain
  */
 
+import { seededCharts } from '../helpers/charts.ts';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { registerChartDocumentActions } from '../../../src/host/charts/actions.ts';
-import { createChartsStore, type ChartsStore } from '../../../src/host/charts/index.ts';
+import type { ChartsStore } from '../../../src/host/charts/index.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { createBroker } from '../../../src/host/actions/broker.ts';
 import { invoke } from '../../../src/host/actions/tool.ts';
@@ -52,7 +53,7 @@ afterEach(async () => {
 describe('场景二全栈:关掉页面也能把指标写进 chart.json', () => {
   it('invest_action → broker → 图库 → 原子写 → 磁盘(全程没有客户端)', async () => {
     dir = await mkdtemp(join(tmpdir(), 'dsh-invest-apply-ema-host-'));
-    const charts: ChartsStore = createChartsStore({ root: dir, warn: () => {} });
+    const charts: ChartsStore = seededCharts(dir);
     // 第一次 list 会建默认图;「当前图」由索引的 active 决定(页面最后一次写的就是它)。
     const list = await charts.list();
     const slug = list.active ?? list.charts[0]?.slug;

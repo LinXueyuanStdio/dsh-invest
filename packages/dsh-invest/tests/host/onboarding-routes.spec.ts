@@ -13,7 +13,7 @@ import { createOnboardingStore } from '../../src/host/onboarding/store.ts';
 import { registerOnboardingActions } from '../../src/host/onboarding/actions.ts';
 import { createChartsStore } from '../../src/host/charts/index.ts';
 import { createActionRegistry } from '../../src/shared/actions/registry.ts';
-import { preferredDefaultInstrument } from '../../src/shared/chart-defaults.ts';
+import { defaultInstrumentOf, preferredDefaultInstrument } from '../../src/shared/chart-defaults.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import type { PluginSourceInfo } from '../../src/shared/sources.ts';
 import { sourceInfoOf } from '../../src/host/sources/project.ts';
@@ -173,7 +173,12 @@ describe('引导偏好 → 默认图表标的', () => {
     assetClass: 'equity',
     defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
   });
+  const crypto = sampleManifest({
+    id: 'binance', order: 0, assetClass: 'crypto',
+    defaultInstrument: { ticker: 'BTC/USDT', market: 'spot' },
+  });
   const sources: readonly PluginSourceInfo[] = [
+    sourceInfoOf(crypto, projectVenue(crypto), false),
     sourceInfoOf(manifest, projectVenue(manifest), false),
   ];
 
@@ -182,10 +187,13 @@ describe('引导偏好 → 默认图表标的', () => {
     const root = await mkdtemp(join(tmpdir(), 'invest-chart-defaults-'));
     const charts = createChartsStore({
       root,
-      defaultInstrument: async () => {
+      defaults: async () => {
         const profile = await onboarding.readProfile();
         const answers = profile === undefined ? (await onboarding.readOnboarding()).answers : undefined;
-        return preferredDefaultInstrument(sources, profile?.markets ?? answers?.markets ?? []);
+        return {
+          preferred: preferredDefaultInstrument(sources, profile?.markets ?? answers?.markets ?? []),
+          fallback: defaultInstrumentOf(sources),
+        };
       },
     });
     await charts.list();
@@ -201,7 +209,7 @@ describe('引导偏好 → 默认图表标的', () => {
   it('答案落盘后把已经自动建出来的初始图补成偏好的 A 股标的', async () => {
     const { charts, displayed, handler } = await setup();
     const before = await charts.list();
-    expect(before.charts[0]?.instrument).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
+    expect(before.charts[0]?.instrument).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT', assetClass: 'crypto' });
 
     const written = await request(handler as Handler, {
       method: 'PUT',

@@ -532,11 +532,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   check(toolDisposeCalls === 1, '清理时调用了工具 disposer', String(toolDisposeCalls));
 }
 
-/*
- * 图库的接线:默认图必须落在 `DSH_INVEST_WORKSPACE` 下,而且是在**第一次请求**
- * 时才落盘(apply 期间不碰磁盘)。这两条一起才有意义:只测"文件建出来了"会漏掉
- * "apply 时就把目录写了",而那会让插件加载依赖工作区的可写性。
- */
+// 只加载核心时，首次请求和插件加载都不应创建图表文件。
 {
   const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-verify-'));
   const previous = process.env.DSH_INVEST_WORKSPACE;
@@ -557,36 +553,18 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
         return { dispose() {} };
       },
     });
-    // apply 刚返回时,工作区里不该有 `.dsh/invest`:目录是第一次请求建的。
-    let createdEarly = true;
-    try {
-      await readFile(join(workspace, '.dsh', 'invest', 'charts', 'binance-btc-usdt-60', 'chart.json'), 'utf8');
-    } catch {
-      createdEarly = false;
-    }
-    check(!createdEarly, 'apply 期间不碰磁盘(默认文档在第一次请求时才落盘)');
-
+    const chartsDir = join(workspace, '.dsh', 'invest', 'charts');
+    const noChartsDir = () => stat(chartsDir).then(() => false, (error) => error.code === 'ENOENT');
+    check(await noChartsDir(), 'apply 期间不建图库目录');
     const first = await callAsync(registered[0].handler, { url: '/charts' });
     check(first.statusCode === 200, '经 apply 的 GET /charts → 200', String(first.statusCode));
     const firstBody = json(first);
     check(
-      firstBody?.charts?.length === 1 && firstBody?.active === 'binance-btc-usdt-60',
-      '第一次 GET /charts 建出默认图并设为当前',
-      JSON.stringify({ charts: firstBody?.charts?.length, active: firstBody?.active }),
+      firstBody?.charts?.length === 0 && firstBody?.open?.length === 0 && firstBody?.active === null,
+      '没有数据源时 GET /charts 返回空图库',
+      JSON.stringify(firstBody),
     );
-    const onDisk = JSON.parse(await readFile(join(workspace, '.dsh', 'invest', 'charts', 'binance-btc-usdt-60', 'chart.json'), 'utf8'));
-    check(
-      onDisk?.schemaVersion === 2
-        && onDisk?.instrument?.venue === 'binance'
-        && onDisk?.instrument?.market === 'spot'
-        && onDisk?.instrument?.ticker === 'BTC/USDT'
-        && onDisk?.timeframe === '60',
-      '默认文档落盘(schemaVersion 2 / instrument / BTC/USDT / 60)',
-      JSON.stringify({ v: onDisk?.schemaVersion, i: onDisk?.instrument, t: onDisk?.timeframe }),
-    );
-    const again = await callAsync(registered[0].handler, { url: '/charts/binance-btc-usdt-60' });
-    check(json(again)?.source === 'file', '按 slug 读到同一份文档（source=file）',
-      String(json(again)?.source));
+    check(await noChartsDir(), '只装核心时读图库不创建图表或索引');
 
     // 设置走同一个会话工作区:第一次 GET 读出厂值,且**不**建 settings.json。
     const settingsFirst = await callAsync(registered[0].handler, { url: '/settings' });

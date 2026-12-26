@@ -117,7 +117,7 @@ describe('preferredDefaultInstrument', () => {
     expect(preferredDefaultInstrument([catalogOnly, crypto], ['crypto'])?.venue).toBe('binance');
   });
 
-  it('没有匹配的默认标的时交回内置默认文档的现况', () => {
+  it('没有匹配的默认标的时返回 undefined', () => {
     expect(preferredDefaultInstrument([crypto, cn], ['us'])).toBeUndefined();
     expect(preferredDefaultInstrument([crypto, cn], [])).toBeUndefined();
   });

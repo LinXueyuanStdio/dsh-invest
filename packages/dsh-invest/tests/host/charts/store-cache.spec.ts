@@ -11,11 +11,11 @@
  * @module tests/host/charts/store-cache
  */
 
+import { seededCharts } from '../helpers/charts.ts';
 import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createChartsStore } from '../../../src/host/charts/store.ts';
 import { chartsRoot } from '../../../src/host/charts/paths.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
 
@@ -61,7 +61,7 @@ function doc(overrides: Record<string, unknown> = {}): Record<string, unknown> {
 
 describe('摘要缓存', () => {
   test('连续两次 list 摘要一致，且第二次不再读 chart.json', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'cached' });
     const first = await store.list();
     const file = join(chartsRoot(dir), slug, 'chart.json');
@@ -75,7 +75,7 @@ describe('摘要缓存', () => {
   });
 
   test('修改 chart.json 的名称与标的后 list 反映新值', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'before-name' });
     const current = (await store.list()).charts.find((chart) => chart.slug === slug);
     expect(current).toMatchObject({ name: 'before-name', instrument: DEFAULT_CHART_DOCUMENT.instrument });
@@ -100,7 +100,7 @@ describe('摘要缓存', () => {
   });
 
   test('新增图出现在列表，删除后消失', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
 
     await writeChart('added', doc({ name: 'Added', instrument: { venue: 'binance', ticker: 'ETHUSDT' } }), new Date('2021-01-01T00:00:00Z'));
@@ -112,7 +112,7 @@ describe('摘要缓存', () => {
   });
 
   test('坏 JSON 仍标 broken（缓存命中也不丢），修好后恢复', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     await writeChart('flaky', '{ this is not json', new Date('2021-01-01T00:00:00Z'));
 
@@ -130,7 +130,7 @@ describe('摘要缓存', () => {
   });
 
   test('版本不认识的图标 broken，文件修好后恢复', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     await writeChart('newer', { schemaVersion: 3 }, new Date('2021-02-01T00:00:00Z'));
     expect((await store.list()).charts.find((chart) => chart.slug === 'newer'))
@@ -142,13 +142,13 @@ describe('摘要缓存', () => {
     expect(fixed).toMatchObject({ name: 'Older Now', source: 'file' });
   });
 
-  test('缺 chart.json 的目录先按默认文档出现，补上文件后反映文件内容', async () => {
-    const store = createChartsStore({ root: dir });
+  test('缺 chart.json 的目录先标为损坏，补上文件后反映文件内容', async () => {
+    const store = seededCharts(dir);
     await store.list();
     await mkdir(join(chartsRoot(dir), 'late'), { recursive: true });
 
     const before = (await store.list()).charts.find((chart) => chart.slug === 'late');
-    expect(before).toMatchObject({ source: 'default', instrument: DEFAULT_CHART_DOCUMENT.instrument });
+    expect(before).toMatchObject({ source: 'default', broken: 'malformed-source' });
 
     await writeChart('late', doc({ name: 'Late', instrument: { venue: 'binance', ticker: 'ETHUSDT' } }), new Date('2021-03-01T00:00:00Z'));
     const after = (await store.list()).charts.find((chart) => chart.slug === 'late');

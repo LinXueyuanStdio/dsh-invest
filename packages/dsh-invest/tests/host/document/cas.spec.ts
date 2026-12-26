@@ -97,6 +97,7 @@ describe('并发', () => {
 
 describe('stale-revision', () => {
   test('过期 revision:带回当前 revision,且一个字节都不写', async () => {
+    await seed(DEFAULT_CHART_DOCUMENT);
     const store = createDocumentStore({ file: chartFile() });
     await store.load();
     await store.commit({ timeframe: '1D' }, 0);
@@ -164,6 +165,7 @@ describe('合并语义', () => {
 
 describe('提交后的校验', () => {
   test('非法 patch → bad-args,不写盘(不是"写进去再报错")', async () => {
+    await seed(DEFAULT_CHART_DOCUMENT);
     const store = createDocumentStore({ file: chartFile() });
     await store.load();
     const before = await readFile(chartFile(), 'utf8');
@@ -233,6 +235,7 @@ describe('基线', () => {
  */
 describe('外部写入的防护', () => {
   test('load 之后文件被换成不认识的版本:提交被拒,且一个字节都不写', async () => {
+    await seed(DEFAULT_CHART_DOCUMENT);
     const store = createDocumentStore({ file: chartFile() });
     await store.load(); // rev 0 的 v1 文档
     const newer = `${JSON.stringify({ ...DEFAULT_CHART_DOCUMENT, schemaVersion: 3, revision: 7 }, null, 2)}\n`;

@@ -158,6 +158,11 @@ export function openPluginBundle(packageName: string): boolean {
   return openPluginList();
 }
 
+/** 宿主只在有插件管理权限时提供列表入口。 */
+export function hasPluginListNavigation(): boolean {
+  return openPluginListFn !== undefined;
+}
+
 /** 当前部署能不能打开某个 bundle 的详情页（按钮据此决定画不画）。 */
 export function hasPluginBundleNavigation(): boolean {
   return openPluginBundleFn !== undefined;

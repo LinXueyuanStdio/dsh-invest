@@ -19,6 +19,8 @@ import { mountShell, type FetchInitLike, type FetchLike, type FetchResponseLike,
 import { setRequestWorkspace, setSessionId } from '../../../src/client/session.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
 import type { ChartSummary } from '../../../src/shared/charts.ts';
+import { setPluginNavigation } from '../../../src/client/navigation.ts';
+import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
 import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
@@ -242,6 +244,48 @@ describe('switchToChart', () => {
 });
 
 describe('ChartTabsPage', () => {
+  test('没有源时不建图，插件管理入口随宿主权限到达，打开失败时仍保留包名', async () => {
+    const server = fakeServer([]);
+    const shell = mountWith(server);
+    vi.spyOn(shell, 'bootstrap').mockResolvedValue({ charts: server.state, sources: [], settings: DEFAULT_SETTINGS });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    try {
+      await settle();
+      expect(view.text()).toContain(t('chartTabs.providerTitle'));
+      expect(fake.created).toHaveLength(0);
+      expect(view.query('button')).toBeNull();
+      await flush(() => setPluginNavigation({ openList: () => { throw new Error('denied'); } }));
+      await flush(() => { view.query('button')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+      expect(view.query('[role="alert"]')?.textContent).toBe(t('chartTabs.pluginsFailed'));
+      expect(view.query('code')?.textContent).toMatch(/^dsh-invest-provider-/u);
+    } finally {
+      view.unmount();
+      setPluginNavigation(undefined);
+      shell.dispose();
+    }
+  });
+
+  test.each([
+    { title: '源清单缺失', boot: { settings: DEFAULT_SETTINGS } },
+    { title: '设置缺失', boot: { sources: [] } },
+    { title: '已有插件源', boot: { sources: [{ id: 'demo', label: { zh: '示例', en: 'Demo' } }], settings: DEFAULT_SETTINGS } },
+    { title: '已有自定义源', boot: { sources: [], settings: { ...DEFAULT_SETTINGS, custom: [{
+      id: 'custom', label: 'Demo', urlTemplate: 'https://example.com/', enabled: true, proxy: { mode: 'none' as const, url: '' },
+    }] } } },
+  ])('$title 时保留图表界面', async ({ boot }) => {
+    const server = fakeServer();
+    const shell = mountWith(server);
+    vi.spyOn(shell, 'bootstrap').mockResolvedValue({ charts: server.state, ...boot });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    try {
+      await settle();
+      expect(view.query('.dsh-invest-chart-root')).not.toBeNull();
+    } finally {
+      view.unmount();
+      shell.dispose();
+    }
+  });
+
   test('导航浮层广播切图：列表就绪时走与标签条相同的切换路径', async () => {
     const server = fakeServer();
     servers.push(server);

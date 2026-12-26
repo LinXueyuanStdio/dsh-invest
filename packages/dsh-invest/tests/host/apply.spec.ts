@@ -250,15 +250,28 @@ describe('图表默认标的的凭据可用性', () => {
     readonly plugin: string;
     readonly order: number;
     readonly requiresApiKey?: boolean;
-  }) => ({
-    ...sampleManifest({
+    readonly onHistory?: () => void;
+  }) => {
+    const base = sampleManifest();
+    return sampleManifest({
       id: input.id,
+      assetClass: 'equity',
+      markets: [{ ...base.markets[0]!, family: 'stock' }],
+      facets: {
+        history: {
+          ...base.facets.history!,
+          fetch: async () => {
+            input.onHistory?.();
+            return { bars: [] };
+          },
+        },
+      },
       plugin: input.plugin,
       order: input.order,
       ...(input.requiresApiKey === true ? { requiresApiKey: true } : {}),
       defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
-    }),
-  });
+    });
+  };
 
   const writeProfile = async (): Promise<void> => {
     const investDir = join(home, 'invest');
@@ -299,6 +312,65 @@ describe('图表默认标的的凭据可用性', () => {
       read: async () => ({ token }),
       write: async () => ({ token }),
     });
+
+  it('源未声明默认标的时保持空图库', async () => {
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    const invest = ctx.services.get('invest') as InvestRuntime;
+    const dispose = invest.provideVenues([sampleManifest()]);
+    try {
+      const response = await callRoute(ctx.routes, '/charts');
+      expect(JSON.parse(response.body)).toMatchObject({ charts: [], open: [], active: null });
+      await expect(readdir(join(home, '.dsh', 'invest', 'charts'))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      dispose();
+    }
+  });
+
+  it('多源按声明的 order 选择，无需请求行情，即使已配置 TuShare 也优先腾讯', async () => {
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    const invest = ctx.services.get('invest') as InvestRuntime;
+    const requests: string[] = [];
+    const unregister = invest.provideVenues([
+      cnSource({
+        id: 'tushare.sh.stock', plugin: 'dsh-invest-provider-tushare', order: 41,
+        requiresApiKey: true, onHistory: () => requests.push('tushare'),
+      }),
+      cnSource({
+        id: 'tencent', plugin: 'dsh-invest-provider-tencent-finance', order: 10,
+        onHistory: () => requests.push('tencent'),
+      }),
+    ]);
+    const disposeConfig = configureToken(invest, 'configured-token');
+    try {
+      const boot = JSON.parse((await callRoute(ctx.routes, '/bootstrap')).body);
+      expect(boot.document).toMatchObject({ instrument: { venue: 'tencent', ticker: '600519' }, timeframe: 'D' });
+      expect(requests).toEqual([]);
+    } finally {
+      disposeConfig();
+      unregister();
+    }
+  });
+
+  it('空图库等到首个可用源注册后再建图，无画像也按源选择，不生成模板备份', async () => {
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    const boot = JSON.parse((await callRoute(ctx.routes, '/bootstrap')).body);
+    expect(boot.charts).toMatchObject({ charts: [], open: [], active: null });
+    expect(boot.document).toBeUndefined();
+    const invest = ctx.services.get('invest') as InvestRuntime;
+    const disposeSources = registerSources(invest);
+    try {
+      const list = JSON.parse((await callRoute(ctx.routes, '/charts')).body);
+      expect(list.charts).toMatchObject([{ instrument: { venue: 'tencent', ticker: '600519' } }]);
+      const path = join(home, '.dsh', 'invest', 'charts', list.active);
+      expect(await readdir(path)).toEqual(['chart.json']);
+      expect(JSON.parse(await readFile(join(path, 'chart.json'), 'utf8')).instrument).toEqual(list.charts[0].instrument);
+    } finally {
+      disposeSources();
+    }
+  });
 
   it('未配置 Token 的 Tushare 不能成为默认，退到无需凭据的 Tencent', async () => {
     ctx = fakeCtx();

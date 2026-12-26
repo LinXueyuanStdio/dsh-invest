@@ -28,7 +28,7 @@ import { ONBOARDING_PAGE } from '../shared/pages.ts';
 import { buildOnboardingPrompt, buildOnboardingTemplatePrompt } from './onboarding-prompt.ts';
 import { prefillOnboardingSession, type OnboardingServices } from './onboarding-flow.ts';
 import { snapshotOf, type OnboardingApi, type OnboardingSnapshot } from './onboarding-api.ts';
-import { getShell } from './shell.ts';
+import { getShell, needsMarketDataProvider } from './shell.ts';
 import { coachSeen, markCoachSeen, touchCoachActive } from './coach-storage.ts';
 import {
   clearOnboardingFlow,
@@ -247,6 +247,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
   const [seenReceipt, setSeenReceipt] = useState<boolean>(() => coachSeen('receipt'));
   const [receiptSymbol, setReceiptSymbol] = useState<string | undefined>(undefined);
   const autoOpened = useRef(false);
+  const needsProvider = useRef(false);
   const pageId = useRef<string | undefined>(undefined);
   const answersRef = useRef<{ markets: OnboardingMarket[]; goal: OnboardingGoal }>({ markets: [], goal: 'watch' });
   const flowRef = useRef<OnboardingFlowValue | undefined>(undefined);
@@ -392,6 +393,8 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
          * 时回退到独立读。
          */
         const boot = await getShell()?.bootstrap();
+        if (!live) return;
+        needsProvider.current = needsMarketDataProvider(boot);
         const seeded = boot?.onboarding === undefined ? undefined : snapshotOf(boot.onboarding);
         const next = seeded ?? await attached.api.read();
         if (!live) return;
@@ -415,7 +418,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     if (!autoOpen || props.narrow === undefined || snapshot === undefined) return;
     const explicit = openRequest > 0;
     /* 已经跳过/开始过（本地兜底）就不再自动弹；主动重开（explicit）跳过这个门。 */
-    const wanted = explicit || (snapshot.status === 'new' && !localDone());
+    const wanted = explicit || (!needsProvider.current && snapshot.status === 'new' && !localDone());
     if (!wanted) return;
     if (autoOpened.current && !explicit) return;
     autoOpened.current = true;

@@ -7,12 +7,13 @@
  * @module tests/host/charts/routes
  */
 
+import { seededCharts } from '../helpers/charts.ts';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { ROUTE_PREFIX, createInvestHandler } from '../../../src/index.ts';
-import { createChartsStore, chartsRoot, type ChartsStore } from '../../../src/host/charts/index.ts';
+import { chartsRoot, type ChartsStore } from '../../../src/host/charts/index.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts';
@@ -38,7 +39,7 @@ function handlerFor(store: ChartsStore, extras: { isCurrentEpoch?: (epoch: numbe
 
 /** 一个已经 ensure 过的图库。 */
 async function readyStore(): Promise<ChartsStore> {
-  const store = createChartsStore({ root: dir });
+  const store = seededCharts(dir);
   await store.list();
   return store;
 }
@@ -50,13 +51,13 @@ async function firstSlug(store: ChartsStore): Promise<string> {
 
 describe('GET /charts', () => {
   test('列表带云端能力开关（v1 全关：界面据此隐藏探索/发布）', async () => {
-    const res = await invoke(handlerFor(createChartsStore({ root: dir })), { url: `${ROUTE_PREFIX}/charts` });
+    const res = await invoke(handlerFor(seededCharts(dir)), { url: `${ROUTE_PREFIX}/charts` });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toMatchObject({ capabilities: { explore: false, publish: false } });
   });
 
   test('列表带 open/active，首次会建默认图', async () => {
-    const res = await invoke(handlerFor(createChartsStore({ root: dir })), { url: `${ROUTE_PREFIX}/charts` });
+    const res = await invoke(handlerFor(seededCharts(dir)), { url: `${ROUTE_PREFIX}/charts` });
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.body) as { charts: unknown[]; open: string[]; active: string };
     expect(body.charts).toHaveLength(1);
@@ -64,12 +65,12 @@ describe('GET /charts', () => {
   });
 
   test('带前缀的全路径也命中', async () => {
-    const res = await invoke(handlerFor(createChartsStore({ root: dir })), { url: '/dsh-invest/charts' });
+    const res = await invoke(handlerFor(seededCharts(dir)), { url: '/dsh-invest/charts' });
     expect(res.statusCode).toBe(200);
   });
 
   test('HEAD 与 GET 同样放行', async () => {
-    const res = await invoke(handlerFor(createChartsStore({ root: dir })), { method: 'HEAD', url: `${ROUTE_PREFIX}/charts` });
+    const res = await invoke(handlerFor(seededCharts(dir)), { method: 'HEAD', url: `${ROUTE_PREFIX}/charts` });
     expect(res.statusCode).toBe(200);
   });
 

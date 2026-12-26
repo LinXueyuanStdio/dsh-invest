@@ -6,6 +6,7 @@
  * @module tests/host/charts/store
  */
 
+import { seededCharts } from '../helpers/charts.ts';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,8 +44,20 @@ async function writeChart(slug: string, content: string): Promise<void> {
 
 
 describe('ensure', () => {
-  test('什么都没有 → 建一张默认图，open 与 active 都指向它', async () => {
-    const list = await createChartsStore({ root: dir }).list();
+  test('没有可用源时读取和无参建图都不落盘，仍允许导入用户文档', async () => {
+    const store = createChartsStore({ root: dir });
+    expect(await store.list()).toEqual({ charts: [], open: [], active: null });
+    expect(await store.open('unknown')).toBeUndefined();
+    await expect(store.create()).rejects.toMatchObject({ code: 'bad-args' });
+    expect(await exists(chartsRoot(dir))).toBe(false);
+    const instrument = { venue: 'saved', ticker: 'USER' };
+    const { slug } = await store.create({ document: { ...DEFAULT_CHART_DOCUMENT, instrument } });
+    expect((await store.list()).charts).toMatchObject([{ slug, instrument }]);
+    expect(await readdir(join(chartsRoot(dir), slug))).toEqual(['chart.json']);
+  });
+
+  test('有可用标的 → 建一张默认图，open 与 active 都指向它', async () => {
+    const list = await seededCharts(dir).list();
     expect(list.charts).toHaveLength(1);
     expect(list.charts[0]?.slug).toBe('binance-btc-usdt-60');
     expect(list.charts[0]?.name).toBe('BTC/USDT');
@@ -63,7 +76,7 @@ describe('默认标的跟随引导偏好', () => {
   };
 
   test('初始图与新图都用偏好的默认标的', async () => {
-    const store = createChartsStore({ root: dir, defaultInstrument: () => cn });
+    const store = createChartsStore({ root: dir, defaults: () => ({ preferred: cn }) });
     const first = await store.list();
     expect(first.charts[0]?.instrument).toEqual(cn);
     expect(first.charts[0]?.slug).toBe('tencent-600519-60');
@@ -76,7 +89,7 @@ describe('默认标的跟随引导偏好', () => {
 
   test('偏好晚到时，自动建出来的初始图补一次默认标的，之后不再跟着偏好变', async () => {
     let preferred: ChartInstrument | undefined;
-    const store = createChartsStore({ root: dir, defaultInstrument: () => preferred });
+    const store = createChartsStore({ root: dir, defaults: () => ({ preferred, fallback: DEFAULT_CHART_DOCUMENT.instrument }) });
     const first = await store.list();
     const slug = first.charts[0]!.slug;
     expect(first.charts[0]?.instrument).toEqual(DEFAULT_CHART_DOCUMENT.instrument);
@@ -101,7 +114,7 @@ describe('默认标的跟随引导偏好', () => {
 
   test('自动图里的标的被用户换掉后，偏好晚到也不覆盖它', async () => {
     let preferred: ChartInstrument | undefined;
-    const store = createChartsStore({ root: dir, defaultInstrument: () => preferred });
+    const store = createChartsStore({ root: dir, defaults: () => ({ preferred, fallback: DEFAULT_CHART_DOCUMENT.instrument }) });
     const first = await store.list();
     const slug = first.charts[0]!.slug;
     const opened = await store.open(slug);
@@ -118,7 +131,7 @@ describe('默认标的跟随引导偏好', () => {
   });
 
   test('显式文档建图不套偏好，也不留待补标记', async () => {
-    const store = createChartsStore({ root: dir, defaultInstrument: () => cn });
+    const store = createChartsStore({ root: dir, defaults: () => ({ preferred: cn }) });
     const imported = { ...DEFAULT_CHART_DOCUMENT, defaultInstrumentPending: true };
     const created = await store.create({ document: imported });
     const opened = await store.open(created.slug);
@@ -130,7 +143,7 @@ describe('默认标的跟随引导偏好', () => {
 
 describe('list', () => {
   test('摘要带 createdAt；文件系统不给 birthtime 时退回落盘时间', async () => {
-    const list = await createChartsStore({ root: dir }).list();
+    const list = await seededCharts(dir).list();
     const first = list.charts[0]!;
     expect(typeof first.createdAt).toBe('number');
     expect(first.createdAt).toBeGreaterThan(0);
@@ -138,7 +151,7 @@ describe('list', () => {
   });
 
   test('读不出来的图仍然出现，并带 broken 原因', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     await writeChart('bad', JSON.stringify({ schemaVersion: 3 }));
     const list = await store.list();
@@ -149,7 +162,7 @@ describe('list', () => {
   });
 
   test('列表是只读的：坏图读第二次仍然 broken（不会被 load 的自愈修好）', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     await writeChart('twice-broken', '{ this is not json');
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -161,7 +174,7 @@ describe('list', () => {
   });
 
   test('损坏但读得下来的图 → broken(malformed-source)，而不是冒充默认图', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     // 形状不对（缺 instrument/timeframe/studies…）：load 会降级成默认文档，source=default。
     await writeChart('mangled', JSON.stringify({ schemaVersion: 1, revision: 3 }));
@@ -171,17 +184,19 @@ describe('list', () => {
     expect(mangled?.name).toBe('mangled');
   });
 
-  test('缺 chart.json 的目录当默认文档，不报错', async () => {
-    const store = createChartsStore({ root: dir });
+  test('缺 chart.json 的目录不展示模板标的、不补文件', async () => {
+    const store = seededCharts(dir);
     await store.list();
     await mkdir(join(chartsRoot(dir), 'empty'), { recursive: true });
     const list = await store.list();
     const empty = list.charts.find((chart) => chart.slug === 'empty');
-    expect(empty).toMatchObject({ slug: 'empty', source: 'default', instrument: DEFAULT_CHART_DOCUMENT.instrument });
+    expect(empty?.instrument).toBeUndefined();
+    expect(await readdir(join(chartsRoot(dir), 'empty'))).toEqual([]);
+    expect(empty).toMatchObject({ slug: 'empty', source: 'default', broken: 'malformed-source' });
   });
 
   test('排序：open 顺序在前，其余按 updatedAt 倒序', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const a = await store.create({ name: 'alpha' });
     const b = await store.create({ name: 'beta' });
@@ -194,7 +209,7 @@ describe('list', () => {
   });
 
   test('索引里的未知 slug 不出现；active 不在 open 里 → null', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     await writeFile(join(chartsRoot(dir), 'index.json'), JSON.stringify({
       schemaVersion: 1, open: ['ghost'], active: 'ghost',
@@ -208,18 +223,18 @@ describe('list', () => {
 
 describe('create', () => {
   test('重名自动加序号，新图进 open 并成为 active', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const first = await store.create({ name: 'btc' });
     const second = await store.create({ name: 'btc' });
     expect(first.slug).toBe('btc');
     expect(second.slug).toBe('btc-2');
     const list = await store.list();
-    expect(list.open).toEqual(['binance-btc-usdt-60', 'btc', 'btc-2']);
+    expect(list.open).toEqual(['btc', 'btc-2']);
     expect(list.active).toBe('btc-2');
   });
 
   test('名字撞保留名：自动追加序号，而不是 400', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const active = await store.create({ name: 'Active' });
     expect(active.slug).toBe('active-2');
     const explore = await store.create({ name: 'Explore' });
@@ -227,7 +242,7 @@ describe('create', () => {
   });
 
   test('显示名去重：没起名字的图，第二张起叫 `BTCUSDT 2`', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     // list 会 ensure 出第一张默认图（`BTCUSDT` / 60）。
     await store.list();
     await store.create();
@@ -237,7 +252,7 @@ describe('create', () => {
   });
 
   test('序号不落盘：chart.json 里仍然没有 name', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const second = await store.create();
     const raw = JSON.parse(
@@ -250,7 +265,7 @@ describe('create', () => {
   });
 
   test('用户起的名字先占位：未命名的同标的图让位到 `2` / `3`', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const first = await store.list();
     const named = await store.create({ name: 'BTC/USDT' });
     const last = await store.create();
@@ -264,7 +279,7 @@ describe('create', () => {
   });
 
   test('关掉中间那张，后面的序号前移（与浏览器标签页一致）', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     await store.create();
     const third = await store.create();
@@ -277,7 +292,7 @@ describe('create', () => {
   });
 
   test('序号跟着标签顺序，不跟文件创建时间', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const first = await store.list();
     const second = await store.create();
     // 把后建的那张挪到标签条最前：它拿 base 名，先建的那张让位。
@@ -290,7 +305,7 @@ describe('create', () => {
   });
 
   test('默认名跟随标的：没起过名字的图换标的后，名字跟着变', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const first = (await store.list()).charts[0]!;
     const document = await (await store.open(first.slug))!.load();
     if (!document.ok) throw new Error(document.message);
@@ -302,7 +317,7 @@ describe('create', () => {
   });
 
   test('用户改过名以后，换标的也不再跟着变', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const first = (await store.list()).charts[0]!;
     await store.rename(first.slug, '我的图');
     const document = await (await store.open(first.slug))!.load();
@@ -315,7 +330,7 @@ describe('create', () => {
   });
 
   test('改名留空：回到自动跟随标的，之后换标的也跟着变', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const first = (await store.list()).charts[0]!;
     const auto = first.name;
     await store.rename(first.slug, '我的图');
@@ -332,7 +347,7 @@ describe('create', () => {
   });
 
   test('创建时给了名字：之后换标的也保持不变', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'Agent 命名' });
     const document = await (await store.open(slug))!.load();
     if (!document.ok) throw new Error(document.message);
@@ -344,7 +359,7 @@ describe('create', () => {
   });
 
   test('关掉的图不带序号（它不在标签条上）', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const first = await store.list();
     const second = await store.create();
     // 只留第二张开着。
@@ -357,7 +372,7 @@ describe('create', () => {
   });
 
   test('导入 malformed 文档 → ChartsError(bad-args)，且磁盘上没多目录', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const root = chartsRoot(dir);
     const before = (await readdir(root)).sort();
@@ -369,7 +384,7 @@ describe('create', () => {
   });
 
   test('不认识的 schemaVersion → ChartsError(not-implemented)，也不建目录', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const root = chartsRoot(dir);
     const before = (await readdir(root)).sort();
@@ -379,7 +394,7 @@ describe('create', () => {
   });
 
   test('导入不继承来源的 revision（本地从 1 起算），name/origin 落盘', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({
       name: 'BTC Spot',
       document: { ...DEFAULT_CHART_DOCUMENT, revision: 350 },
@@ -392,7 +407,7 @@ describe('create', () => {
   });
 
   test('坏的 origin → ChartsError(bad-args)，且不留目录', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const root = chartsRoot(dir);
     const before = (await readdir(root)).sort();
@@ -404,7 +419,7 @@ describe('create', () => {
   });
 
   test('导入文档自带的 origin 字段原样保留（由调用方决定怎么合并）', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({
       document: {
         ...DEFAULT_CHART_DOCUMENT,
@@ -418,19 +433,19 @@ describe('create', () => {
 
 describe('open / rename', () => {
   test('非法或不存在的 slug → undefined（路由据此 404）', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     expect(await store.open('../x')).toBeUndefined();
     expect(await store.open('nope')).toBeUndefined();
   });
 
   test('同一份 chart.json 只对应一个 DocumentStore 实例（CAS 不分裂）', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'one' });
     expect(await store.open(slug)).toBe(await store.open(slug));
   });
 
   test('rename 只改 name：slug 与目录都不动', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'old-name' });
     expect(await store.rename(slug, '新名字')).toEqual({ name: '新名字' });
     expect(await exists(join(chartsRoot(dir), slug, 'chart.json'))).toBe(true);
@@ -439,13 +454,13 @@ describe('open / rename', () => {
   });
 
   test('rename 未知 slug → undefined', async () => {
-    expect(await createChartsStore({ root: dir }).rename('ghost', 'x')).toBeUndefined();
+    expect(await seededCharts(dir).rename('ghost', 'x')).toBeUndefined();
   });
 });
 
 describe('remove', () => {
   test('目录进 .trash、从 open 移除；第二次 → false', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'gone' });
     expect(await store.remove(slug)).toBe(true);
     expect(await exists(join(chartsRoot(dir), slug))).toBe(false);
@@ -459,7 +474,7 @@ describe('remove', () => {
   });
 
   test('删掉 active → active 落回 null，而不是替用户挑一张', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'active-one' });
     await store.remove(slug);
     expect((await readIndex(join(chartsRoot(dir), 'index.json')))?.active ?? null).toBeNull();
@@ -468,14 +483,14 @@ describe('remove', () => {
 
 describe('setActive', () => {
   test('丢未知 slug；active 不在 open 里 → null', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const index = await store.setActive({ active: 'nope', open: ['ghost'] });
     expect(index).toEqual({ schemaVersion: 1, open: [], active: null });
   });
 
   test('open 省略时沿用索引现状', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const first = (await store.list()).charts[0]!.slug;
     const index = await store.setActive({ active: first });
@@ -485,7 +500,7 @@ describe('setActive', () => {
 
 describe('tablist 按 agent session 分桶', () => {
   test('两个会话各记各的，切回来恢复自己的 tablist', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const first = (await store.list()).charts[0]!.slug;
     const { slug: second } = await store.create({ name: 'second' });
@@ -504,7 +519,7 @@ describe('tablist 按 agent session 分桶', () => {
   });
 
   test('没有自己桶的会话不继承别的会话的 tablist', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const first = (await store.list()).charts[0]!.slug;
     const { slug: second } = await store.create({ name: 'second' });
@@ -520,7 +535,7 @@ describe('tablist 按 agent session 分桶', () => {
   });
 
   test('新建图只把 tab 加进创建它的会话', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const first = (await store.list()).charts[0]!.slug;
     await store.setActive({ active: first, open: [first] }, 'session-a');
@@ -535,7 +550,7 @@ describe('tablist 按 agent session 分桶', () => {
   });
 
   test('删图从所有会话的桶里摘掉', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     const first = (await store.list()).charts[0]!.slug;
     const { slug: second } = await store.create({ name: 'second' });
@@ -550,7 +565,7 @@ describe('tablist 按 agent session 分桶', () => {
 
 describe('replace（整份替换，更新用）', () => {
   test('整份替换：旧字段不残留、revision +1、旧文件进 .trash', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'target' });
     const before = await (await store.open(slug))!.load();
     if (!before.ok) throw new Error(before.message);
@@ -572,7 +587,7 @@ describe('replace（整份替换，更新用）', () => {
   });
 
   test('baseRevision 不对 → stale-revision，文件不动', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'target' });
     const before = await (await store.open(slug))!.load();
     if (!before.ok) throw new Error(before.message);
@@ -583,11 +598,11 @@ describe('replace（整份替换，更新用）', () => {
   });
 
   test('未知 slug → undefined', async () => {
-    expect(await createChartsStore({ root: dir }).replace('ghost', DEFAULT_CHART_DOCUMENT, 0)).toBeUndefined();
+    expect(await seededCharts(dir).replace('ghost', DEFAULT_CHART_DOCUMENT, 0)).toBeUndefined();
   });
 
   test('malformed 文档 → bad-args，文件不动', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'target' });
     const before = await (await store.open(slug))!.load();
     if (!before.ok) throw new Error(before.message);
@@ -598,7 +613,7 @@ describe('replace（整份替换，更新用）', () => {
 
 describe('replace 与 rename 的边角', () => {
   test('缺 chart.json 的图也能被整份替换（没有旧版本可备份）', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     await mkdir(join(chartsRoot(dir), 'empty'), { recursive: true });
     expect(await store.replace('empty', { ...DEFAULT_CHART_DOCUMENT, name: 'Filled' }, 0))
@@ -608,7 +623,7 @@ describe('replace 与 rename 的边角', () => {
   });
 
   test('读不出来的图 rename → ChartsError(not-implemented)，不覆盖', async () => {
-    const store = createChartsStore({ root: dir });
+    const store = seededCharts(dir);
     await store.list();
     await writeChart('bad', JSON.stringify({ schemaVersion: 9 }));
     await expect(store.rename('bad', 'x')).rejects.toMatchObject({ code: 'not-implemented' });

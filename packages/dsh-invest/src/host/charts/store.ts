@@ -5,8 +5,7 @@
  * 共享。`open`/`active` 是**页面状态**，按调用方 agent session 分开（见
  * `index-store.ts`）：切会话要恢复那个会话自己的 tab 集合，而图库仍是同一批图。
  *
- * 所有公开方法都先 `ensure()`：首次取用时建一张默认图，`ensure()` 记一次结果，
- * 后续调用等同一个 promise。
+ * 首次取用时，只有可用源声明了默认标的才建图。空图库允许后到的源触发初始化。
  *
  * ## 为什么每个 slug 一个 `DocumentStore`
  *
@@ -48,12 +47,19 @@ export interface CreateChartInput {
   origin?: ChartOrigin;
 }
 
+/** 从 provider 声明中选出的标的和周期。 */
+interface ChartDefaults {
+  readonly timeframe?: string;
+  readonly preferred?: ChartInstrument | undefined;
+  readonly fallback?: ChartInstrument | undefined;
+}
+
 /** 图库依赖：工作区根、诊断出口与可选的用户默认标的。 */
 export interface CreateChartsStoreOptions {
   readonly root: string;
   readonly warn?: (message: string) => void;
-  /** 当前常用市场对应的默认标的；缺省或返回 undefined 时用内置默认。 */
-  readonly defaultInstrument?: () => ChartInstrument | undefined | Promise<ChartInstrument | undefined>;
+  /** 只从可用源选择，偏好未匹配时按源顺序取默认标的。 */
+  readonly defaults?: () => ChartDefaults | Promise<ChartDefaults>;
 }
 
 /** 图库里可以直接拒绝的业务失败（路由据此给 400/409，而不是 500）。 */
@@ -69,7 +75,7 @@ export class ChartsError extends Error {
 
 /** 图库门面。 */
 export interface ChartsStore {
-  /** 首次取用时建一张默认图；幂等。 */
+  /** 有可用默认标的时初始化空图库；幂等。 */
   ensure(): Promise<void>;
   /** `open`/`active` 是**调用方 agent session** 的 tablist；`charts` 仍是整个工作区的图库。 */
   list(sessionId?: string): Promise<ChartsList>;
@@ -112,10 +118,15 @@ function sameInstrumentIdentity(left: ChartInstrument, right: ChartInstrument): 
 }
 
 /** 自动建图用的全新文档；共享常量里的数组不交给后续写入。 */
-function freshDefaultDocument(instrument: ChartInstrument, pending: boolean): ChartDocument {
+function freshDefaultDocument(
+  instrument: ChartInstrument,
+  pending: boolean,
+  timeframe = DEFAULT_CHART_DOCUMENT.timeframe,
+): ChartDocument {
   return {
     ...DEFAULT_CHART_DOCUMENT,
     instrument,
+    timeframe,
     view: { ...DEFAULT_CHART_DOCUMENT.view },
     studies: [],
     drawings: [],
@@ -243,15 +254,19 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
   };
   let ensuring: Promise<void> | undefined;
 
-  /** 读当前偏好；偏好不可用只影响默认选哪只，不该让建图/建库失败。 */
-  const preferredInstrument = async (): Promise<ChartInstrument | undefined> => {
-    if (options.defaultInstrument === undefined) return undefined;
+  const defaults = async (): Promise<ChartDefaults> => {
     try {
-      return await options.defaultInstrument();
+      return await options.defaults?.() ?? {};
     } catch (error) {
-      options.warn?.(`读取默认图表偏好失败：${error instanceof Error ? error.message : String(error)}`);
-      return undefined;
+      options.warn?.(`读取默认图表标的失败：${error instanceof Error ? error.message : String(error)}`);
+      return {};
     }
+  };
+
+  const newDocument = async (): Promise<ChartDocument | undefined> => {
+    const { preferred, fallback, timeframe } = await defaults();
+    const instrument = preferred ?? fallback;
+    return instrument === undefined ? undefined : freshDefaultDocument(instrument, preferred === undefined, timeframe);
   };
 
   /** 目录下可寻址的图（点开头跳过，非法 slug 跳过）。 */
@@ -346,14 +361,7 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
       createdAt,
       source: 'default',
     };
-    /*
-     * 先**自己读一遍原始文件**，再决定要不要 `load()`。
-     *
-     * `load()` 对损坏文件会把它备份成 `.bak` 再写一份默认文档（这是自愈，不是读失败）。
-     * 如果 `list()` 依赖那个副作用来判断「坏不坏」，那么第二次列表就会看到一份刚被
-     * 修好的默认文档，坏图悄悄变成正常图 —— 标签上的警告点会自己消失。列表是读操作，
-     * 不该改文件，也不该受「之前读没读过」影响。
-     */
+    // 列表要标出损坏的主文件，即使 load() 能恢复备份。
     let raw: string | undefined;
     try {
       raw = await readFile(file, 'utf8');
@@ -373,15 +381,10 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
       }
     }
     try {
-      const hadFile = raw !== undefined;
       const loaded = await storeFor(slug).load();
       if (!loaded.ok) return { summary: { ...base, broken: loaded.code }, named: false };
-      /*
-       * 「文件本来就在、却读成默认文档」= 内容坏了。这条必须报出来：否则坏图会顶着
-       * 默认标的（BINANCE:BTCUSDT）出现在标签条上，用户会以为自己的图被换了，
-       * 而接下来的编辑还会把坏字节连同 `.bak` 一起盖掉。
-       */
-      if (hadFile && loaded.source === 'default') {
+      // 缺主文件也没有备份时，不能把内存模板当成用户的图。
+      if (loaded.source === 'default') {
         return { summary: { ...base, updatedAt, broken: 'malformed-source' }, named: false };
       }
       /*
@@ -441,11 +444,7 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
         return cached.listed;
       }
     } catch {
-      /*
-       * 文件不在：**不缓存**。缺 `chart.json` 的图在 `load()` 里会被补一份默认文档
-       * （现有自愈语义），下一次列表就该看到那份新文件；把「没有文件」缓存住会让
-       * 新出现的文件永远不生效。顺手清掉旧条目，删掉再重建的 slug 不串摘要。
-       */
+      // 缺文件时不缓存，随后补上的文件应立即可见。
       forgetSummary(slug);
     }
     const listed = await readListed(slug, updatedAt, createdAt);
@@ -453,19 +452,17 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
     return listed;
   };
 
-  const createInternal = async (input?: CreateChartInput, sessionId?: string): Promise<{ slug: string }> => {
-    const source = input?.document;
-    const preferred = source === undefined ? await preferredInstrument() : undefined;
-    const pending = source === undefined && options.defaultInstrument !== undefined && preferred === undefined;
+  const createInternal = async (
+    base: ChartDocument,
+    input?: CreateChartInput,
+    sessionId?: string,
+  ): Promise<{ slug: string }> => {
     /*
      * **不**先单独校验传入的文档：朋友发来的那份文件可能自带一个 `origin`（别人的
      * 发布记录，没有我们要求的 `importedAt`/`appliedRevision`）。本进程的 `origin`
      * 由导入方重新写一次、别人的那份挪进 `origin.upstream`；所以校验对象是**合并后**
      * 的最终文档 —— 先校验原件会把一份完全正常的分享文件拒掉。
      */
-    const base = source === undefined
-      ? freshDefaultDocument(preferred ?? DEFAULT_CHART_DOCUMENT.instrument, pending)
-      : withoutPendingDefault(source);
     const name = input?.name ?? base.name;
     const origin = input?.origin ?? base.origin;
     const final = parseDocument({
@@ -521,8 +518,14 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
   const ensure = (): Promise<void> => {
     if (ensuring === undefined) {
       ensuring = (async () => {
-        // 第一次用这个工作区：一张图都没有就建一张默认图。
-        if ((await slugs()).length === 0) await createInternal();
+        if ((await slugs()).length !== 0) return;
+        const document = await newDocument();
+        if (document === undefined) {
+          // provider 可能晚于第一次读取才注册，不能永久记住空结果。
+          ensuring = undefined;
+          return;
+        }
+        await createInternal(document);
       })();
       // 失败不要被 memo 住：磁盘临时不可用时，下一次请求应该能重试。
       ensuring.catch(() => { ensuring = undefined; });
@@ -531,23 +534,26 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
   };
 
   const adoptDefaultInstrument = async (): Promise<boolean> => {
-    const preferred = await preferredInstrument();
-    if (preferred === undefined) return false;
     const existing = await slugs();
     if (existing.length === 0) {
       await ensure();
       return (await slugs()).length > 0;
     }
+    let selected: ChartDefaults | undefined;
     let changed = false;
     for (const slug of existing) {
       const store = storeFor(slug);
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const loaded = await store.load();
         if (!loaded.ok || loaded.doc.defaultInstrumentPending !== true) break;
-        const seed = sameInstrumentIdentity(loaded.doc.instrument, DEFAULT_CHART_DOCUMENT.instrument);
+        // 没有待定图时不读取偏好和凭据状态；一次偏好变更只选择一次默认标的。
+        selected ??= await defaults();
+        const { preferred, fallback, timeframe } = selected;
+        if (preferred === undefined) return false;
+        const seed = fallback !== undefined && sameInstrumentIdentity(loaded.doc.instrument, fallback);
         const result = await store.commit(
           seed
-            ? { instrument: preferred, defaultInstrumentPending: undefined }
+            ? { instrument: preferred, ...(timeframe === undefined ? {} : { timeframe }), defaultInstrumentPending: undefined }
             : { defaultInstrumentPending: undefined },
           loaded.doc.revision,
         );
@@ -600,8 +606,11 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
     },
 
     async create(input, sessionId) {
-      await ensure();
-      return createInternal(input, sessionId);
+      // 显式建图就是首图，不额外创建一张自动图，也不为导入请求行情。
+      await ensuring;
+      const base = input?.document === undefined ? await newDocument() : withoutPendingDefault(input.document);
+      if (base === undefined) throw new ChartsError('bad-args', '没有可用的默认标的，请安装并配置行情数据源，或导入图表。');
+      return createInternal(base, input, sessionId);
     },
 
     open: openOf,

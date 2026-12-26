@@ -8,13 +8,13 @@
  * @module tests/host/charts/actions
  */
 
+import { seededCharts } from '../helpers/charts.ts';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerChartDocumentActions } from '../../../src/host/charts/actions.ts';
 import { createDocumentStore, type DocumentStore } from '../../../src/host/document/index.ts';
-import { createChartsStore } from '../../../src/host/charts/store.ts';
 import { FeedError, type FeedQuery, type HostFeed } from '../../../src/host/feed/index.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { createBroker } from '../../../src/host/actions/broker.ts';
@@ -251,9 +251,8 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
     expect(after.doc.instrument).toEqual(DEFAULT_CHART_DOCUMENT.instrument);
-    // 一次都没提交:revision 不动(load 会把默认文档落盘,所以看 revision 而不是文件是否存在)。
-    const written = JSON.parse(await readFile(file, 'utf8')) as { revision: number };
-    expect(written.revision).toBe(0);
+    expect(after.doc.revision).toBe(0);
+    await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('不存在的图 → bad-args,并列出可用的 slug', async () => {
@@ -710,7 +709,7 @@ describe('图表动作按调用方 agent session 解析当前图', () => {
   it('chart.list / chart.get_state 省略 chart 时用本会话的 active', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-invest-chart-actions-sessions-'));
     try {
-      const charts = createChartsStore({ root });
+      const charts = seededCharts(root);
       await charts.list();
       const first = (await charts.list()).charts[0]!.slug;
       const second = (await charts.create({ name: 'second' })).slug;

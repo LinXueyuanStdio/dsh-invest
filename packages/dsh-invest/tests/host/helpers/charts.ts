@@ -8,9 +8,14 @@
  */
 
 import type { ChartSummary, ChartsList } from '../../../src/shared/charts.ts';
-import type { ChartsStore } from '../../../src/host/charts/index.ts';
+import { createChartsStore, type ChartsStore } from '../../../src/host/charts/index.ts';
 import type { DocumentStore } from '../../../src/host/document/index.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
+
+/** 已有可用数据源的工作区，供需要初始图的用例使用。 */
+export function seededCharts(root: string): ChartsStore {
+  return createChartsStore({ root, defaults: () => ({ preferred: DEFAULT_CHART_DOCUMENT.instrument }) });
+}
 
 /** 造一个图库替身：只有 `slug` 这一张图。 */
 export function oneChartCharts(store: DocumentStore, slug = 'main'): ChartsStore {

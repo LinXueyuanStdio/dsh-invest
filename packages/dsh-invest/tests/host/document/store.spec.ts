@@ -68,31 +68,20 @@ async function seed(doc: ChartDocument): Promise<void> {
 }
 
 describe('load:首次读取', () => {
-  test('文件不存在:自动建默认文档并落盘,source 是 default', async () => {
+  test('缺文件时反复读取只返回内存模板，连父目录也不创建', async () => {
+    for (let i = 0; i < 2; i += 1) {
+      const loaded = await createDocumentStore({ file: chartFile() }).load();
+      expect(loaded).toEqual({ ok: true, source: 'default', doc: DEFAULT_CHART_DOCUMENT });
+      expect(await exists(join(dir, '.dsh', 'invest'))).toBe(false);
+    }
+  });
+
+  test('首次提交只写真实文档，没有模板备份', async () => {
     const store = createDocumentStore({ file: chartFile() });
-    const loaded = await store.load();
-    expect(loaded).toMatchObject({ ok: true, source: 'default' });
-    if (!loaded.ok) return;
-    expect(loaded.doc).toEqual(DEFAULT_CHART_DOCUMENT);
-    // 真的落盘了(否则"第一次打开"每次都从头开始)。
-    expect(await readJson(chartFile())).toEqual(DEFAULT_CHART_DOCUMENT);
-    // 首次没有"上一版"可备份。
+    await store.load();
+    await store.commit({ instrument: custom().instrument }, 0);
+    expect(await readJson(chartFile())).toMatchObject({ instrument: custom().instrument, revision: 1 });
     expect(await exists(backupFile())).toBe(false);
-  });
-
-  test('父目录不存在时自动创建', async () => {
-    await mkdir(dir, { recursive: true });
-    expect(await exists(join(dir, '.dsh', 'invest'))).toBe(false);
-    await createDocumentStore({ file: chartFile() }).load();
-    expect((await stat(join(dir, '.dsh', 'invest'))).isDirectory()).toBe(true);
-  });
-
-  test('第二次读取就是 file(默认文档已经落盘)', async () => {
-    const first = createDocumentStore({ file: chartFile() });
-    await first.load();
-    const second = createDocumentStore({ file: chartFile() });
-    const loaded = await second.load();
-    expect(loaded).toMatchObject({ ok: true, source: 'file' });
   });
 
   test('合法文件:原样读回,source 是 file', async () => {
@@ -206,6 +195,7 @@ describe('load:坏文件与备份', () => {
 describe('commit:原子写与备份', () => {
   test('提交后 revision +1,而 .bak 恰好是上一版', async () => {
     const store = createDocumentStore({ file: chartFile() });
+    await seed(DEFAULT_CHART_DOCUMENT);
     await store.load();
     const before = await readFile(chartFile(), 'utf8');
 
@@ -350,6 +340,7 @@ describe('整份替换（replace）', () => {
   });
 
   test('磁盘上的版本在提交前被换成不认识的 → not-implemented', async () => {
+    await seed(custom());
     const store = createDocumentStore({ file: chartFile() });
     const loaded = await store.load();
     if (!loaded.ok) throw new Error(loaded.message);
@@ -371,6 +362,7 @@ describe('整份替换（replace）', () => {
 
 describe('replace 的磁盘竞态', () => {
   test('提交前文件被外部推进 → stale-revision，内存不换', async () => {
+    await seed(custom());
     const store = createDocumentStore({ file: chartFile() });
     const loaded = await store.load();
     if (!loaded.ok) throw new Error(loaded.message);

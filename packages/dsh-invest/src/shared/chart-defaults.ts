@@ -32,6 +32,35 @@ const MARKET_ASSET_CLASSES: Readonly<Partial<Record<OnboardingMarket, readonly (
   prediction: ['prediction', undefined],
 };
 
+function orderedSources(sources: readonly PluginSourceInfo[]): PluginSourceInfo[] {
+  return [...sources].sort((left, right) => {
+    const leftOrder = left.order ?? Number.POSITIVE_INFINITY;
+    const rightOrder = right.order ?? Number.POSITIVE_INFINITY;
+    return leftOrder === rightOrder ? 0 : leftOrder - rightOrder;
+  });
+}
+
+function declaredInstrument(source: PluginSourceInfo): ChartInstrument | undefined {
+  const instrument = source.defaultInstrument;
+  if (instrument === undefined || instrument.ticker.trim() === '' || !servesHistoryOf(source)) return undefined;
+  return {
+    venue: source.id,
+    ticker: instrument.ticker,
+    ...(instrument.market === undefined ? {} : { market: instrument.market }),
+    ...(instrument.region === undefined ? {} : { region: instrument.region }),
+    ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+  };
+}
+
+/** 从调用方可用的源中，按声明顺序选第一个能画图的默认标的。 */
+export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): ChartInstrument | undefined {
+  for (const source of orderedSources(sources)) {
+    const instrument = declaredInstrument(source);
+    if (instrument !== undefined) return instrument;
+  }
+  return undefined;
+}
+
 /** 默认标的的候选过滤条件。 */
 export interface PreferredDefaultInstrumentOptions {
   /** 当前这个源是否真的可用；缺省只认无需凭据的源。 */
@@ -41,7 +70,7 @@ export interface PreferredDefaultInstrumentOptions {
 /** 源声明的默认标的是否属于这个引导市场（资产类别已由外层按优先级筛选）。 */
 function matchesMarket(
   source: PluginSourceInfo,
-  defaultInstrument: NonNullable<PluginSourceInfo['defaultInstrument']>,
+  defaultInstrument: ChartInstrument,
   market: OnboardingMarket,
 ): boolean {
   if (market === 'crypto') return source.assetClass === 'crypto' || defaultInstrument.region === 'crypto';
@@ -61,11 +90,7 @@ export function preferredDefaultInstrument(
   markets: readonly OnboardingMarket[],
   options: PreferredDefaultInstrumentOptions = {},
 ): ChartInstrument | undefined {
-  const ordered = [...sources].sort((left, right) => {
-    const leftOrder = left.order ?? Number.POSITIVE_INFINITY;
-    const rightOrder = right.order ?? Number.POSITIVE_INFINITY;
-    return leftOrder === rightOrder ? 0 : leftOrder - rightOrder;
-  });
+  const ordered = orderedSources(sources);
   for (const market of markets) {
     for (const assetClass of MARKET_ASSET_CLASSES[market] ?? [undefined]) {
       for (const source of ordered) {
@@ -74,17 +99,8 @@ export function preferredDefaultInstrument(
           ? source.venue?.requiresApiKey !== true
           : options.available(source);
         if (!available) continue;
-        if (!servesHistoryOf(source)) continue;
-        const declared = source.defaultInstrument;
-        if (declared === undefined || declared.ticker.trim() === '') continue;
-        if (!matchesMarket(source, declared, market)) continue;
-        return {
-          venue: source.id,
-          ticker: declared.ticker,
-          ...(declared.market === undefined ? {} : { market: declared.market }),
-          ...(declared.region === undefined ? {} : { region: declared.region }),
-          ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
-        };
+        const instrument = declaredInstrument(source);
+        if (instrument !== undefined && matchesMarket(source, instrument, market)) return instrument;
       }
     }
   }

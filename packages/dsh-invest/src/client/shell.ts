@@ -114,6 +114,13 @@ export interface BootstrapData {
   readonly onboarding?: unknown;
 }
 
+/** 只有源清单和设置都确认没有行情源才引导安装。任一项读取失败时保留原页面的降级路径。 */
+export function needsMarketDataProvider(boot: BootstrapData | undefined): boolean {
+  const settings = boot?.settings;
+  return boot?.sources?.length === 0 && settings !== undefined
+    && settings.builtins?.length === 0 && settings.custom?.length === 0 && settings.exchangeSources?.length === 0;
+}
+
 /** `documents.commit()` 的结果。失败是返回值,不是异常。 */
 export type CommitResult =
   | { ok: true; revision: number }

@@ -69,7 +69,7 @@ export interface DocumentStoreOptions {
   readonly file: string;
 }
 
-/** 读文件的三种结果。`missing` 与 `unreadable` 必须分开:前者要建默认文档,后者绝不能覆盖。 */
+/** 读文件的三种结果。 */
 type ReadAttempt =
   | { status: 'ok'; text: string }
   | { status: 'missing' }
@@ -233,6 +233,7 @@ async function writeAtomic(
   doc: ChartDocument,
   source: DocumentSource,
 ): Promise<void> {
+  await mkdir(dirname(target), { recursive: true });
   const temp = tempPathFor(target);
   try {
     await writeTemp(temp, `${JSON.stringify(doc, null, 2)}\n`);
@@ -277,8 +278,7 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
   /**
    * 读与写的同一条队列。
    *
-   * 读也要排队:首次读会**建默认文档**,如果它与并发的提交交错,后一次读可能把
-   * revision 0 的文件 rename 到提交后的文件上 —— 用户刚保存的改动凭空消失。
+   * 读也会更新内存，必须与提交串行，避免把旧版本覆盖回内存。
    * 链上挂的是「已完成」而不是「结果」:一次失败不该让后面的操作全部跟着 reject,
    * 但它的顺序位置必须保留。
    */
@@ -298,15 +298,8 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
     blocked = undefined;
   };
 
-  /**
-   * 读一次盘并更新内存。
-   *
-   * **只允许在队列内调用**(`load` 与 `commit` 都在队列里)。它会在"主文件不存在且
-   * 没有可用备份"时建默认文档,那次写也必须在队列内 —— 那是唯一一次"读会写"。
-   */
+  /** 仅在队列内调用。缺文件时的默认文档只用于内存，首次提交才建目录和文件。 */
   const loadInternal = async (): Promise<LoadResult> => {
-    // 父目录不存在时先建:那是"第一次用这个工作区"。
-    await mkdir(dirname(file), { recursive: true });
     const attempt = await readAttempt(file);
     if (attempt.status === 'ok') {
       const parsed = parseDocument(parseJson(attempt.text));
@@ -320,26 +313,7 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
         return { ok: false, code: 'not-implemented', message: parsed.message };
       }
     }
-    if (attempt.status === 'missing') {
-      /*
-       * 主文件不在了 ≠ 新工作区:备份是最后一份完整副本,先看它。
-       * 顺序很关键 —— 先建默认文档会把备份留在那儿,而下一次提交就把它覆盖了。
-       */
-      const restored = await readCandidate(backup);
-      if (restored.status === 'doc') {
-        adopt(restored.doc, 'backup');
-        return { ok: true, doc: restored.doc, source: 'backup' };
-      }
-      if (restored.status === 'not-implemented') {
-        blocked = { message: restored.message };
-        return { ok: false, code: 'not-implemented', message: restored.message };
-      }
-      const fresh = defaultDocument();
-      await writeAtomic(file, backup, fresh, 'default');
-      adopt(fresh, 'default');
-      return { ok: true, doc: fresh, source: 'default' };
-    }
-    // 到这里:文件在,但读不出来或形状不对。**不覆盖它**,先看备份。
+    // 主文件缺失或损坏都先尝试备份，读取本身不覆盖任何文件。
     const restored = await readCandidate(backup);
     if (restored.status === 'doc') {
       adopt(restored.doc, 'backup');

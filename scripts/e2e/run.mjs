@@ -78,7 +78,14 @@ async function loadLocalEnv() {
   return loadedKeys;
 }
 
-const loadedEnvKeys = await loadLocalEnv();
+// 独立运行安装故事时也要走干净 profile，避免误用普通套件的插件清单。
+const installPath = (process.env.DSH_E2E_PATH ?? '').replaceAll('\\', '/');
+if (!process.env.DSH_E2E_INSTALL && /^e2e\/install(?:\/[^,]*)?$/u.test(installPath)) {
+  process.env.DSH_E2E_INSTALL = 'core';
+}
+const coreOnly = process.env.DSH_E2E_INSTALL === 'core';
+if (coreOnly && !process.env.DSH_E2E_PATH) process.env.DSH_E2E_PATH = 'e2e/install';
+const loadedEnvKeys = coreOnly ? [] : await loadLocalEnv();
 // 独立估值套件从没有凭据的干净宿主启动，不影响真实源套件。
 if (process.env.DSH_E2E_PATH === 'e2e/packages/valuation') {
   delete process.env.TUSHARE_TOKEN;
@@ -450,48 +457,8 @@ async function pruneArtifactRuns(keepRuns = ARTIFACT_KEEP_RUNS) {
   return expiredRuns.length;
 }
 
-/** 主流程。 */
-async function main() {
-  const dshVersion = requireDsh();
-  console.info(`[e2e] dsh: ${dshBin} (${dshVersion})`);
-  const prunedRuns = await pruneArtifactRuns();
-  if (prunedRuns > 0) console.info(`[e2e] 已清理 ${prunedRuns} 个旧产物目录（保留最近 ${ARTIFACT_KEEP_RUNS} 次）`);
-  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
-  // 行情缓存跨次复用：只接 `invest/cache` 与 `invest/lake`，其余数据仍在临时 HOME。
-  const releaseMarketCache = await attachMarketCache(dshHome, { root: ROOT, log: (line) => console.info(line) });
-  /*
-   * 脚本化模型：给「需要 agent」的故事一条不依赖真实凭据的路径。
-   * 只替换模型那一层（`DEEPSEEK_BASE_URL` 指到本地），会话、agent loop、
-   * invest_action 与订单门都是真的。与真实凭据互斥 —— 有它就不复制凭据。
-   */
-  let scriptedModel;
-  if (process.env.DSH_E2E_SCRIPTED_MODEL === '1') {
-    const { startScriptedModel } = await import('../../e2e/fixtures/scripted-model.mjs');
-    scriptedModel = await startScriptedModel({ log: (line) => { console.info(line); } });
-    process.env.DEEPSEEK_BASE_URL = scriptedModel.url;
-    process.env.DEEPSEEK_API_KEY = 'scripted-key';
-    console.info(`[e2e] 脚本化模型: ${scriptedModel.url}`);
-  }
-  /*
-   * 真实模型 e2e 需要宿主的模型凭据。默认**不**复制，保证干净机器/CI 的隔离；
-   * 只有显式 `DSH_E2E_REUSE_CREDENTIALS=1` 才把本机凭据放进临时 HOME，退出即删。
-   */
-  if (process.env.DSH_E2E_REUSE_CREDENTIALS === '1' && scriptedModel === undefined) {
-    try {
-      await copyFile(join(homedir(), '.dsh', '.credentials.yaml'), join(dshHome, '.credentials.yaml'));
-      console.info('[e2e] 已把本机模型凭据复制到临时 HOME（仅本次运行）');
-    } catch {
-      console.warn('[e2e] 读取本机模型凭据失败;真实模型用例会失败/跳过');
-    }
-  }
-  // DSH 的默认工作区在 `<Documents>/deepseek-harness/default-workspace`。
-  // 通过 profile patch 把 workspace-controller 的 documentsDirectory 指到临时目录；
-  // 这样默认工作区自动创建且隔离，不需要用户手选工作区。
-  const documentsDir = join(dshHome, 'documents');
-  const workspace = join(documentsDir, 'deepseek-harness', 'default-workspace');
-  // 子进程（dsh → 它内部的 pnpm）用仓库钉的那个 pnpm，见 pinnedPnpmDir。
-  const pnpmDir = await pinnedPnpmDir(dshHome);
-
+/** 页面、账户和数据源插件用到的本地替身。核心独立安装不需要这些服务。 */
+async function startPluginMocks() {
   /*
    * Viben 上游:默认起本地替身(真实 HTTP,但是固定的演示数据);想打真实部署时
    * 用 `DSH_E2E_VIBEN_BASE_URL` 覆盖,替身就不启动。
@@ -565,13 +532,60 @@ async function main() {
     tradingHttpMock = { alpaca, kalshi };
     console.info(`[e2e] mock Alpaca trading: ${alpaca.url}; mock Kalshi: ${kalshi.url}`);
   }
+  return { vibenMock, tokenPlanMock, tushareMock, eastmoneyMock, tradingHttpMock };
+}
 
+/** 主流程。 */
+async function main() {
+  const dshVersion = requireDsh();
+  console.info(`[e2e] dsh: ${dshBin} (${dshVersion})`);
+  const prunedRuns = await pruneArtifactRuns();
+  if (prunedRuns > 0) console.info(`[e2e] 已清理 ${prunedRuns} 个旧产物目录（保留最近 ${ARTIFACT_KEEP_RUNS} 次）`);
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
+  const installMode = process.env.DSH_E2E_INSTALL || 'local';
+  // 行情缓存跨次复用：只接 `invest/cache` 与 `invest/lake`，其余数据仍在临时 HOME。
+  const releaseMarketCache = coreOnly ? undefined : await attachMarketCache(dshHome, { root: ROOT, log: (line) => console.info(line) });
+  /*
+   * 脚本化模型：给「需要 agent」的故事一条不依赖真实凭据的路径。
+   * 只替换模型那一层（`DEEPSEEK_BASE_URL` 指到本地），会话、agent loop、
+   * invest_action 与订单门都是真的。与真实凭据互斥 —— 有它就不复制凭据。
+   */
+  let scriptedModel;
+  if (process.env.DSH_E2E_SCRIPTED_MODEL === '1') {
+    const { startScriptedModel } = await import('../../e2e/fixtures/scripted-model.mjs');
+    scriptedModel = await startScriptedModel({ log: (line) => { console.info(line); } });
+    process.env.DEEPSEEK_BASE_URL = scriptedModel.url;
+    process.env.DEEPSEEK_API_KEY = 'scripted-key';
+    console.info(`[e2e] 脚本化模型: ${scriptedModel.url}`);
+  }
+  /*
+   * 真实模型 e2e 需要宿主的模型凭据。默认**不**复制，保证干净机器/CI 的隔离；
+   * 只有显式 `DSH_E2E_REUSE_CREDENTIALS=1` 才把本机凭据放进临时 HOME，退出即删。
+   */
+  if (process.env.DSH_E2E_REUSE_CREDENTIALS === '1' && scriptedModel === undefined) {
+    try {
+      await copyFile(join(homedir(), '.dsh', '.credentials.yaml'), join(dshHome, '.credentials.yaml'));
+      console.info('[e2e] 已把本机模型凭据复制到临时 HOME（仅本次运行）');
+    } catch {
+      console.warn('[e2e] 读取本机模型凭据失败;真实模型用例会失败/跳过');
+    }
+  }
+  // DSH 的默认工作区在 `<Documents>/deepseek-harness/default-workspace`。
+  // 通过 profile patch 把 workspace-controller 的 documentsDirectory 指到临时目录；
+  // 这样默认工作区自动创建且隔离，不需要用户手选工作区。
+  const documentsDir = join(dshHome, 'documents');
+  const workspace = join(documentsDir, 'deepseek-harness', 'default-workspace');
+  // 子进程（dsh → 它内部的 pnpm）用仓库钉的那个 pnpm，见 pinnedPnpmDir。
+  const pnpmDir = await pinnedPnpmDir(dshHome);
+
+  let mocks = {};
   let dshProcess;
   let futuMock;
   let exitCode = 1;
   try {
+    if (!coreOnly) mocks = await startPluginMocks();
     await mkdir(join(workspace, '.dsh', 'invest'), { recursive: true });
-    await writeFile(
+    if (!coreOnly) await writeFile(
       join(workspace, '.dsh', 'invest', 'settings.json'),
       `${JSON.stringify({
         ...(process.env.HTTP_PROXY ?? process.env.http_proxy) === undefined
@@ -617,7 +631,6 @@ async function main() {
      * `mirror` 装 npmmirror 上**已发布**的 workbench（国内用户的真实路径）。
      * 镜像装的时候 pnpm 的 registry 也必须跟着换，否则只是把 tarball 换了来源。
      */
-    const installMode = process.env.DSH_E2E_INSTALL || 'local';
     const mirrorRegistry = process.env.DSH_E2E_REGISTRY || 'https://registry.npmmirror.com';
     if (installMode === 'mirror' || installMode === 'versioned') {
       // 这份文件与 DSH 自己的 profile 模板同形(少了它 pnpm 会在根上加依赖报错),
@@ -665,7 +678,12 @@ async function main() {
       .split(',')
       .some((entry) => entry.trim().replace(/\\/gu, '/').replace(/\/+$/u, '') === 'e2e/integrations');
     const bundles = [];
-    if (installMode === 'mirror') {
+    if (coreOnly) {
+      // 只装发布文件，避免从仓库目录解析到开发依赖或其它工作区包。
+      run('pnpm', ['pack', '--pack-destination', dshHome], { cwd: CORE_DIR, env, stdio: ['ignore', 'ignore', 'inherit'] });
+      const { version } = JSON.parse(await readFile(join(CORE_DIR, 'package.json'), 'utf8'));
+      bundles.push(join(dshHome, `dsh-invest-${version}.tgz`));
+    } else if (installMode === 'mirror') {
       const version = process.env.DSH_E2E_MIRROR_VERSION?.trim()
         || await publishedVersion('dsh-invest-workbench', mirrorRegistry);
       bundles.push(`dsh-invest-workbench@${version}`);
@@ -722,7 +740,7 @@ async function main() {
     } else {
       run(dshBin, ['plugin', '--profile', 'web', 'add', ...bundles], { env });
     }
-    if (installMode === 'mirror' || installMode === 'versioned') {
+    if (coreOnly || installMode === 'mirror' || installMode === 'versioned') {
       // 页面上的版本必须等于这次装出来的那份，才证明跑的是发布物而不是旧缓存。
       // pnpm 把传递依赖放进 `.pnpm`，所以要按 profile 的解析规则找，别拼 node_modules 路径。
       const requireFromProfile = createRequire(join(dshHome, 'profiles', 'web', 'package.json'));
@@ -733,41 +751,45 @@ async function main() {
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     const patchRows = [
       `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documentsDir)}\n    documentsLookupTimeoutMs: 10000`,
+    ];
+    if (!coreOnly) patchRows.push(
       ...(process.env.DSH_E2E_VIBEN_BASE_URL === undefined || process.env.DSH_E2E_VIBEN_BASE_URL === ''
         ? []
         : [`- id: dsh-invest-provider-viben\n  config:\n    baseUrl: ${JSON.stringify(process.env.DSH_E2E_VIBEN_BASE_URL)}\n    openBrowser: false`]),
-      `- id: dsh-invest-ai\n  config:\n    baseUrl: ${JSON.stringify(process.env.DSH_E2E_TOKEN_PLAN_BASE_URL ?? tokenPlanMock?.url ?? '')}\n    openBrowser: false`,
-    ];
+      `- id: dsh-invest-ai\n  config:\n    baseUrl: ${JSON.stringify(process.env.DSH_E2E_TOKEN_PLAN_BASE_URL ?? '')}\n    openBrowser: false`,
+    );
     await writeFile(
       join(dshHome, 'profiles', 'web', 'cordis.patch.yml'),
       `${patchRows.join('\n')}\n`,
       'utf8',
     );
 
-    if (process.env.FUTU_E2E !== '1' && (providersSuite || !process.env.DSH_E2E_PATH || process.env.DSH_E2E_PATH.includes('provider-futu'))) {
-      const { startMockFutu } = await import('../../e2e/fixtures/mock-futu.mjs');
-      futuMock = await startMockFutu();
-      process.env.FUTU_OPEND_URL = futuMock.url;
-      process.env.DSH_E2E_FUTU_MOCK = '1';
+    if (!coreOnly) {
+      if (process.env.FUTU_E2E !== '1' && (providersSuite || !process.env.DSH_E2E_PATH || process.env.DSH_E2E_PATH.includes('provider-futu'))) {
+        const { startMockFutu } = await import('../../e2e/fixtures/mock-futu.mjs');
+        futuMock = await startMockFutu();
+        process.env.FUTU_OPEND_URL = futuMock.url;
+        process.env.DSH_E2E_FUTU_MOCK = '1';
+      }
+      if (process.env.DSH_E2E_REAL_CCXT !== '1') {
+        const ccxtMockModule = join(ROOT, 'e2e', 'fixtures', 'mock-ccxt.mjs');
+        process.env.DSH_INVEST_CCXT_MODULE = ccxtMockModule;
+        console.info(`[e2e] CCXT mock: ${ccxtMockModule}`);
+      } else {
+        delete process.env.DSH_INVEST_CCXT_MODULE;
+      }
+      if ((process.env.FMP_API_KEY ?? '') === '') {
+        console.warn('[e2e] 没有 FMP_API_KEY:e2e/integrations/dsh-invest-provider-fmp 的故事会被跳过(需要 Financial Modeling Prep 的 Key)');
+      }
+      if ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') === ''
+        && (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') === '') {
+        console.warn('[e2e] 没有 LONGBRIDGE_OAUTH_TOKEN / LONGBRIDGE_ACCESS_TOKEN:e2e/integrations/dsh-invest-provider-longbridge 的故事会失败');
+      }
+      // 自动化任务的故事要一条不依赖公网、必定命中的事件源；只有这个隔离 DSH 会注册它。
+      process.env.DSH_E2E_EVENT_SOURCE = '1';
+      // 价格预警故事用确定性假行情源（schedule 包内，生产不注册）。
+      process.env.DSH_E2E_PRICE_ALERT = '1';
     }
-    if (process.env.DSH_E2E_REAL_CCXT !== '1') {
-      const ccxtMockModule = join(ROOT, 'e2e', 'fixtures', 'mock-ccxt.mjs');
-      process.env.DSH_INVEST_CCXT_MODULE = ccxtMockModule;
-      console.info(`[e2e] CCXT mock: ${ccxtMockModule}`);
-    } else {
-      delete process.env.DSH_INVEST_CCXT_MODULE;
-    }
-    if ((process.env.FMP_API_KEY ?? '') === '') {
-      console.warn('[e2e] 没有 FMP_API_KEY:e2e/integrations/dsh-invest-provider-fmp 的故事会被跳过(需要 Financial Modeling Prep 的 Key)');
-    }
-    if ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') === ''
-      && (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') === '') {
-      console.warn('[e2e] 没有 LONGBRIDGE_OAUTH_TOKEN / LONGBRIDGE_ACCESS_TOKEN:e2e/integrations/dsh-invest-provider-longbridge 的故事会失败');
-    }
-    // 自动化任务的故事要一条不依赖公网、必定命中的事件源；只有这个隔离 DSH 会注册它。
-    process.env.DSH_E2E_EVENT_SOURCE = '1';
-    // 价格预警故事用确定性假行情源（schedule 包内，生产不注册）。
-    process.env.DSH_E2E_PRICE_ALERT = '1';
     dshProcess = startDsh({ dshHome, workspace, pnpmDir });
     const appUrl = await dshProcess.url;
     console.log(`\n[e2e] DSH: ${redactToken(appUrl)}`);
@@ -805,15 +827,15 @@ async function main() {
     if (dshProcess !== undefined) console.error(`\n[e2e] dsh 输出:\n${redactToken(dshProcess.output())}`);
   } finally {
     await stopChild(dshProcess?.child);
-    await releaseMarketCache();
-    await tokenPlanMock?.close();
+    await releaseMarketCache?.();
+    await mocks.tokenPlanMock?.close();
     await scriptedModel?.close();
-    await vibenMock?.close();
-    await tushareMock?.close();
-    await eastmoneyMock?.close();
+    await mocks.vibenMock?.close();
+    await mocks.tushareMock?.close();
+    await mocks.eastmoneyMock?.close();
     await futuMock?.close();
-    await tradingHttpMock?.alpaca.close();
-    await tradingHttpMock?.kalshi.close();
+    await mocks.tradingHttpMock?.alpaca.close();
+    await mocks.tradingHttpMock?.kalshi.close();
     if (process.env.DSH_E2E_KEEP === '1') {
       console.log(`[e2e] 保留现场: dshHome=${dshHome} workspace=${workspace}`);
     } else {

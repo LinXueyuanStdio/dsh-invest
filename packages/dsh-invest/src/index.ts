@@ -290,8 +290,8 @@ import {
   type WorkspaceHints,
   type WorkspaceRegistryLike,
 } from './host/workspace.ts';
-import type { ChartDocument, ChartInstrument, ChartOrigin } from './shared/document.ts';
-import { preferredDefaultInstrument } from './shared/chart-defaults.ts';
+import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type ChartOrigin } from './shared/document.ts';
+import { defaultInstrumentOf, preferredDefaultInstrument } from './shared/chart-defaults.ts';
 import type { WatchlistHostService, WatchlistScope } from './shared/watchlist.ts';
 import { watchlistFieldCatalog, type WatchlistFieldDecl } from './shared/watchlist-fields.ts';
 import { describeError } from './shared/errors.ts';
@@ -6273,15 +6273,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   };
   const detailChart = async (hints: WorkspaceHints): Promise<DetailChartStore> =>
     detailChartFor(await resolveWorkspace.resolve(hints));
-  /**
-   * 新图默认标的。画像比引导弹窗的答案新；两个都没有时交回内置默认（BTC）。
-   */
-  const chartDefaultInstrument = async (root: string): Promise<ChartInstrument | undefined> => {
+  /** 画像优先于引导答案。未选市场时也只能用已注册且可用的源。 */
+  const chartDefaults = async (root: string) => {
+    const sources = sourceRegistry.list();
+    if (sources.length === 0) return {};
     const profile = await onboardingStore.readProfile();
     const onboarding = profile === undefined ? await onboardingStore.readOnboarding() : undefined;
-    const markets = profile?.markets ?? onboarding?.answers?.markets;
-    if (markets === undefined) return undefined;
-    const sources = sourceRegistry.list();
+    const markets = profile?.markets ?? onboarding?.answers?.markets ?? [];
     const credentialPlugins = new Set<string>();
     for (const source of sources) {
       if (source.venue?.requiresApiKey === true && source.plugin !== undefined) {
@@ -6297,10 +6295,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         log.debug(`读取 ${backend.id} 的配置状态失败:${describeError(error)}`);
       }
     }
-    return preferredDefaultInstrument(sources, markets, {
-      available: (source) => source.venue?.requiresApiKey !== true
-        || (source.plugin !== undefined && configuredPlugins.has(source.plugin)),
-    });
+    const available = (source: PluginSourceInfo) => source.venue?.requiresApiKey !== true
+      || (source.plugin !== undefined && configuredPlugins.has(source.plugin));
+    const preferred = preferredDefaultInstrument(sources, markets, { available });
+    const fallback = defaultInstrumentOf(sources.filter(available));
+    const instrument = preferred ?? fallback;
+    if (instrument === undefined) return {};
+    const frames = sources.find((source) => source.id === instrument.venue)?.venue?.timeframes ?? [];
+    const timeframe = frames.includes(DEFAULT_CHART_DOCUMENT.timeframe) ? DEFAULT_CHART_DOCUMENT.timeframe : frames[0];
+    if (timeframe === undefined) return {};
+    return { preferred, fallback, timeframe };
   };
   const chartsByRoot = new Map<string, ChartsStore>();
   const chartsStoreFor = (root: string): ChartsStore => {
@@ -6309,7 +6313,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       charts = createChartsStore({
         root,
         warn: (message) => log.warn(message),
-        defaultInstrument: () => chartDefaultInstrument(root),
+        defaults: () => chartDefaults(root),
       });
       chartsByRoot.set(root, charts);
     }

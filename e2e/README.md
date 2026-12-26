@@ -18,6 +18,7 @@ e2e/
 │     ├─ ui/                      插件页 / 设置 / 账户 / 下单 / 自选
 │     ├─ data/                    直接打 router / data / datasets 的取数故事
 │     └─ venues/<venue-id>/       「搜到 → 点中 → 画出 K 线」
+├─ install/                       仅安装核心包的首次使用路径
 ├─ docs/                          文档配图
 ├─ journey/ onboarding/ performance/  跨包的路径、首跑与资源账单
 ├─ support/                       跨套件共用动作：导航/图表/自选/行情/首页/我的/详情/设置/provider 故事
@@ -96,6 +97,7 @@ e2e/
 | `docs` | [`docs/`](./docs/) | 文档配图：每篇 md 一条，截图写进 `apps/docs/content/_screenshots/` | 公网 + Chrome |
 | `domestic` | [`domestic/`](./domestic/) | **国内用户身份**：zh-CN / Asia/Shanghai，中文导航、红涨绿跌、A 股行情与自选 600519 | 公网（腾讯） |
 | `mirror` | [`mirror/`](./mirror/) | **国内用户身份**：从 npmmirror 装已发布的 `dsh-invest-workbench`，打开投资面板并拿到 A 股报价 | 公网 + npmmirror + Chrome |
+| `install` | [`install/`](./install/) | 只安装核心包，检查无源指引、策略创建与宿主插件入口 | 下载 npm 依赖，无需行情或凭据 |
 | `upgrade` | [`upgrade/`](./upgrade/) | **工作台版本安装**：把当前源码打成下一补丁版本，像正式包一样安装到干净 profile 并加载 | Linux、macOS、Windows；公网 |
 | `platform` | [`platform/`](./platform/) | **跨平台烟测**：各平台的投资面板与工作区路径，Windows 盘符工作区的执行会话落盘 | 无 |
 

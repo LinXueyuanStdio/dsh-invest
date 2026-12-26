@@ -17,7 +17,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactElement }
 import { openedCharts, type ChartsList } from '../../shared/charts.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { Translate } from '../i18n.ts';
-import { getShell } from '../shell.ts';
+import { getShell, needsMarketDataProvider } from '../shell.ts';
 import { requestChartActivation } from '../invest/chart-activation.ts';
 import { avatarInitialOf, avatarToneOf, markGlyphSize, markOfChart, tickerOfChart } from './chart-avatar.ts';
 
@@ -35,6 +35,7 @@ export interface ChartQuickSwitchProps {
 /** 浮层的数据态。 */
 type QuickState =
   | { readonly status: 'loading' }
+  | { readonly status: 'no-sources' }
   | { readonly status: 'ready'; readonly list: ChartsList }
   | { readonly status: 'error'; readonly message?: string };
 
@@ -64,6 +65,10 @@ export function ChartQuickSwitch({ t, active, close, navigate }: ChartQuickSwitc
     }
     setState((current) => (current.status === 'ready' ? current : { status: 'loading' }));
     try {
+      if (needsMarketDataProvider(await shell.bootstrap())) {
+        if (mounted.current) setState({ status: 'no-sources' });
+        return;
+      }
       const list = await shell.charts.list();
       if (mounted.current) setState({ status: 'ready', list });
     } catch (failure) {
@@ -128,12 +133,14 @@ export function ChartQuickSwitch({ t, active, close, navigate }: ChartQuickSwitc
     </div>
   );
 
-  if (state.status === 'loading') {
+  if (state.status === 'loading' || state.status === 'no-sources') {
     return (
       <>
         {header}
         {noticeText(notice)}
-        <div className="dsh-invest-nav-popover-state" role="status">{t('chartTabs.loading')}</div>
+        <div className="dsh-invest-nav-popover-state" role="status">
+          {state.status === 'loading' ? t('chartTabs.loading') : t('chartTabs.providerTitle')}
+        </div>
       </>
     );
   }

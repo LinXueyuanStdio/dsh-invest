@@ -13409,6 +13409,40 @@ const CSS = `
   padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px);
 }
 
+.dsh-invest-provider-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  margin: auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 440px;
+  padding: 24px;
+  overflow: auto;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-provider-guide h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-provider-guide p { margin: 0; }
+.dsh-invest-provider-guide code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
 .dsh-invest-chart-tabs-loading,
 .dsh-invest-chart-tabs-error,
 .dsh-invest-chart-tabs-empty {

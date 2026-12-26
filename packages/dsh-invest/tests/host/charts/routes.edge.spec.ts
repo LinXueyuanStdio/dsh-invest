@@ -7,7 +7,7 @@
  */
 
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -263,7 +263,7 @@ describe('apply 的接线', () => {
     }
   }
 
-  test('apply 期间不碰磁盘，第一次 GET /charts 才建默认图', async () => {
+  test('apply 期间不碰磁盘，没有数据源时 GET /charts 也保持空图库', async () => {
     const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-ws-lazy-'));
     const previous = process.env.DSH_INVEST_WORKSPACE;
     process.env.DSH_INVEST_WORKSPACE = workspace;
@@ -278,19 +278,13 @@ describe('apply 的接线', () => {
           return { dispose() {} };
         },
       } as never);
-      // apply 返回时工作区还是空的：目录是第一次请求建的。
+      // apply 返回时工作区还是空的。
       expect(await readdir(workspace)).toEqual([]);
 
       const res = await invoke(routes[0]!.handler, { url: '/charts' });
       expect(res.statusCode).toBe(200);
-      expect((json(res) as { charts: Array<{ slug: string }> }).charts.map((chart) => chart.slug))
-        .toEqual(['binance-btc-usdt-60']);
-      const onDisk = JSON.parse(await readFile(
-        join(workspace, '.dsh', 'invest', 'charts', 'binance-btc-usdt-60', 'chart.json'),
-        'utf8',
-      )) as { schemaVersion: number; revision: number };
-      expect(onDisk).toMatchObject({ schemaVersion: 2 });
-      expect(onDisk.revision).toBeGreaterThanOrEqual(1);
+      expect(json(res)).toMatchObject({ charts: [], open: [], active: null });
+      await expect(readdir(chartsRoot(workspace))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;
@@ -319,11 +313,15 @@ describe('apply 的接线', () => {
       } as never);
       const handler = routes[0]!.handler;
       const header = (id: string): Record<string, string> => ({ [SESSION_HEADER]: id });
-      expect(json(await invoke(handler, { url: '/charts', headers: header('sa') })).charts).toHaveLength(1);
-      expect(json(await invoke(handler, { url: '/charts', headers: header('sb') })).charts).toHaveLength(1);
-      // A 的默认图落在 A，B 的落在 B：两份独立工作区。
-      expect(await readdir(join(a, '.dsh', 'invest', 'charts'))).toContain('binance-btc-usdt-60');
-      expect(await readdir(join(b, '.dsh', 'invest', 'charts'))).toContain('binance-btc-usdt-60');
+      for (const id of ['sa', 'sb']) {
+        await invoke(handler, {
+          method: 'POST', url: '/charts', headers: header(id),
+          chunks: [JSON.stringify({ name: id, document: DEFAULT_CHART_DOCUMENT })],
+        });
+        expect(json(await invoke(handler, { url: '/charts', headers: header(id) })).charts).toMatchObject([{ slug: id }]);
+      }
+      expect(await readdir(chartsRoot(a))).toContain('sa');
+      expect(await readdir(chartsRoot(b))).toContain('sb');
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;
@@ -354,9 +352,12 @@ describe('apply 的接线', () => {
           return { dispose() {} };
         },
       } as never);
-      await invoke(routes[0]!.handler, { url: '/charts', headers: { [SESSION_HEADER]: 's' } });
-      expect(await readdir(join(canonical, '.dsh', 'invest', 'charts'))).toContain('binance-btc-usdt-60');
-      await expect(readFile(join(raw, '.dsh', 'invest', 'chart.json'), 'utf8')).rejects.toThrow();
+      await invoke(routes[0]!.handler, {
+        method: 'POST', url: '/charts', headers: { [SESSION_HEADER]: 's' },
+        chunks: [JSON.stringify({ name: 'imported', document: DEFAULT_CHART_DOCUMENT })],
+      });
+      expect(await readdir(chartsRoot(canonical))).toContain('imported');
+      await expect(readdir(chartsRoot(raw))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;
@@ -413,7 +414,7 @@ describe('apply 的接线', () => {
       } as never)).not.toThrow();
       const res = await invoke(routes[0]!.handler, { url: '/charts' });
       expect(res.statusCode).toBe(200);
-      expect((json(res) as { charts: unknown[] }).charts).toHaveLength(1);
+      expect(json(res).charts).toEqual([]);
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;

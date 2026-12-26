@@ -11,12 +11,13 @@
 
 import { Copy, PanelLeftClose, PanelRightClose, Pencil, Settings as SettingsIcon, Trash2, X, XCircle, XSquare } from 'lucide-react';
 import { Button, Menu, Modal, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { openedCharts, type ChartsList } from '../../shared/charts.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
-import { getShell } from '../shell.ts';
+import { getShell, needsMarketDataProvider } from '../shell.ts';
+import { hasPluginListNavigation, openPluginList, subscribeNavigation } from '../navigation.ts';
 import { identityOf } from '../session.ts';
 import { subscribeChartActivation, takePendingChartActivation } from '../invest/chart-activation.ts';
 import { OPEN_CHART_SETTINGS_EVENT } from '../chart/extensions.ts';
@@ -80,6 +81,7 @@ const FLUSH_TIMEOUT_MS = 1000;
 interface LoadedCharts {
   readonly identity: string;
   readonly list: ChartsList;
+  readonly needsProvider?: boolean;
 }
 
 /** 一次失败,连同它发生在哪个 agent session。 */
@@ -94,6 +96,26 @@ interface TabMenuState {
   readonly point: { readonly x: number; readonly y: number };
   /** 键盘唤起：菜单拿初始焦点，关闭/选中后把焦点还给 tab。 */
   readonly keyboard: boolean;
+}
+
+/** 没有行情源时不挂载默认标的和图表控制器。安装与启用仍由宿主管理。 */
+function ProviderGuide({ t }: { readonly t: Translate }): ReactElement {
+  const canBrowse = useSyncExternalStore(subscribeNavigation, hasPluginListNavigation, hasPluginListNavigation);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="dsh-invest-provider-guide" data-testid="provider-guide">
+      <h2>{t('chartTabs.providerTitle')}</h2>
+      <p>{t('chartTabs.providerHint')}</p>
+      <code>dsh-invest-provider-tencent-finance</code>
+      {canBrowse ? (
+        <Button variant="primary" onClick={() => setFailed(!openPluginList())}>
+          {t('chartTabs.openPlugins')}
+        </Button>
+      ) : null}
+      {failed ? <p role="alert">{t('chartTabs.pluginsFailed')}</p> : null}
+      <p>{t('chartTabs.strategyHint')}</p>
+    </div>
+  );
 }
 
 /** 标签页宿主。 */
@@ -131,7 +153,8 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     input?.select();
   }, [renameOpen]);
 
-  const list = loaded !== null && loaded.identity === identity ? loaded.list : null;
+  const currentCharts = loaded?.identity === identity ? loaded : null;
+  const list = currentCharts?.needsProvider ? null : currentCharts?.list ?? null;
   const error = failure !== null && failure.identity === identity ? failure.message : null;
   /** 丢弃比这一次更早的读取结果:同一会话下的乱序响应也不该盖掉新结果。 */
   const loadSeq = useRef(0);
@@ -148,7 +171,11 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
         const boot = await shell.bootstrap();
         if (seq !== loadSeq.current) return;
         if (boot?.charts !== undefined) {
-          setLoaded({ identity: owner, list: boot.charts });
+          setLoaded({
+            identity: owner,
+            list: boot.charts,
+            needsProvider: needsMarketDataProvider(boot),
+          });
           setFailure(null);
           return;
         }
@@ -553,6 +580,10 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
         </div>
       </div>
     );
+  }
+
+  if (currentCharts?.needsProvider) {
+    return <div className="dsh-invest-chart-tabs-page"><ProviderGuide t={t} /></div>;
   }
 
   if (list === null) {

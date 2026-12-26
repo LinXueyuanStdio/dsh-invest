@@ -6,9 +6,9 @@
 [![npm](https://img.shields.io/npm/v/dsh-invest?label=npm&color=4d6bfe)](https://www.npmjs.com/package/dsh-invest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](./LICENSE)
 
-> A DSH plugin: an **investment life-cycle** workbench in the official right sidebar.
-> **Current release: 0.8.1.** The core is a microkernel: quotes, charts, watchlist,
-> instrument detail, trading and backtesting are contributed by sub-plugins and providers.
+> Install `dsh-invest` on its own for the Invest panel, Chart and Strategy pages,
+> data services, backtesting and execution. Providers supply market data.
+> Optional apps add pages such as Home, Watchlist and Assets.
 
 A dual-half plugin for [DSH (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness):
 the node half registers `dsh-invest/*` routes (loopback, read and write) on the shared
@@ -31,7 +31,7 @@ Backtesting, paper trading and live trading are **execution modes inside the tra
 
 The stage model has one source of truth, `src/shared/stages.ts`, imported by both halves.
 
-## Status (0.8.1)
+## Core and optional features
 
 | Capability | Status |
 |---|---|
@@ -39,8 +39,8 @@ The stage model has one source of truth, `src/shared/stages.ts`, imported by bot
 | Stage model shared by host routes and the UI | ✅ |
 | Chinese / English UI (follows the DSH language setting) | ✅ |
 | Preferences on the Plugins page | ✅ |
-| Quotes / charts / watchlist / instrument detail | ✅ contributed by data-source and view plugins; the core ships contracts and empty tables |
-| Backtest / paper trading / live execution | ✅ contributed by engine and executor plugins |
+| Quotes / charts / watchlist / instrument detail | The core provides charts and instrument detail views. Providers supply quotes and an app adds Watchlist. |
+| Backtest / paper trading / live execution | The core includes backtesting and paper trading. Live trading requires an exchange plugin. |
 | Dataset plane (registration, WS push, control plane, diagnostics) | ✅ |
 | Scene-based source selection (declare, bind, score, fall back, diagnose) | ✅ |
 | Watchlist AI columns / dynamic groups | ✅ since 0.7 |
@@ -65,6 +65,22 @@ dsh plugin --profile <profile> add /path/to/dsh-invest/packages/dsh-invest
 
 Restart DSH and hard-refresh the page afterwards (the host half is a Node module and does
 not reload with the page). A tab named `invest` appears in the right sidebar.
+
+### Using the core on its own
+
+Open **Invest** to find **Chart** and **Strategy**. To write a strategy without market data,
+create one in **Strategy** and select **Next** at the data source step. You can save the document
+before connecting a provider.
+
+To see candles, choose **Open Plugins** in **Chart**, then **Add plugin**. Enter a provider package
+name such as `dsh-invest-provider-tencent-finance` for Chinese A-shares. Install and enable it,
+restart or reload as prompted, then return to **Chart**. An empty library gets its first chart
+from the default symbol declared by an available provider. Without one, the library stays empty.
+You can also install the provider from the CLI using the same profile.
+
+```bash
+dsh plugin --profile web add dsh-invest-provider-tencent-finance
+```
 
 > **DSH Desktop users**: the `desktop` profile is owned by the Electron app, so
 > `dsh plugin --profile desktop …` is refused. Use the in-app **Plugins** page:

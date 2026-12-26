@@ -6,10 +6,8 @@
 [![npm](https://img.shields.io/npm/v/dsh-invest?label=npm&color=4d6bfe)](https://www.npmjs.com/package/dsh-invest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](./LICENSE)
 
-> DSH 插件：面向**投资全生命周期**的右侧栏工作台。
-> **当前是 0.8.1** —— 核心只认识契约与空表：行情、图表、自选、标的详情、交易与
-> 回测都通过子插件/provider 接入；0.8 新增 `quote.read`、`catalog.*` 动作与指标库，
-> 自选 AI 列、消息中心与场景化选源在 0.7 落地。
+> `dsh-invest` 可独立安装。核心提供投资面板、图表和策略页面，以及取数、回测与执行服务。
+> 行情由数据源插件提供，首页、自选和资产等页面由应用插件提供。
 
 [DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 的双半插件：
 node 半在 host 进程注册 `dsh-invest/*` 路由（loopback，读写都有），浏览器半在官方右侧栏注册一个 `invest` tab。
@@ -38,7 +36,7 @@ host 半与浏览器半 import 同一份，所以两侧不可能漂移。
 而「计划外的追高」正是从这种错觉里来的。合并后的 `trade` 必须在一段之内同时交代
 买入理由、失效条件与跟踪清单，被合并两段的内容一条都没丢。
 
-## 状态（0.8.1）
+## 核心与扩展能力
 
 | 能力 | 状态 |
 |---|---|
@@ -46,8 +44,8 @@ host 半与浏览器半 import 同一份，所以两侧不可能漂移。
 | 阶段模型（host 路由 + 界面共享） | ✅ |
 | 中文 / 英文界面（跟随 DSH 语言设置） | ✅ |
 | Plugins 页里的偏好设置（后台会话要面板时怎么处理、是否固定到左侧栏） | ✅ |
-| 行情 / 图表 / 自选 / 标的详情 | ✅ 由数据源与视图子插件接入；核心只有契约与空表 |
-| 回测 / 模拟盘 / 交易执行 | ✅ 由引擎与执行器插件接入 |
+| 行情 / 图表 / 自选 / 标的详情 | 核心提供图表与标的详情框架，数据源提供行情，自选页面由应用插件提供 |
+| 回测 / 模拟盘 / 交易执行 | 核心内置回测与通用模拟执行器，实盘需要交易所插件 |
 | dataset 数据面（注册 / WS 推送 / 控制面 / 诊断） | ✅ |
 | 场景化选源（声明、绑定、打分、回退、诊断） | ✅ |
 | 自选 AI 列 / 动态分组 | ✅ 0.7 起 |
@@ -78,6 +76,20 @@ dsh plugin --profile <profile> add /path/to/dsh-invest/packages/dsh-invest
 
 安装后重启 DSH 并硬刷新页面（host 半是 Node 模块，不随页面刷新重新加载）。
 右侧栏会出现名为 `invest` 的 tab；未自动打开时从右侧栏的 tab 胶囊里选它。
+
+### 只安装核心包
+
+打开「投资」后，一级导航只有「图表」和「策略」。没有数据源时，可以直接在「策略」
+新建策略，在数据源步骤选择下一步，保存策略文档。查看 K 线需要安装行情数据源。
+
+从「图表」选择「打开插件页」→「添加插件」，输入数据源包名，例如 A 股行情可用
+`dsh-invest-provider-tencent-finance`。安装并启用后按宿主提示重启或刷新，再回到「图表」。
+空图库会用可用数据源声明的默认标的创建首图。没有可用的默认标的时，图库保持为空。
+也可以用同一 profile 的命令行安装。
+
+```bash
+dsh plugin --profile web add dsh-invest-provider-tencent-finance
+```
 
 > **DSH Desktop 用户注意**：`desktop` profile 由 Electron 应用独占管理，
 > `dsh plugin --profile desktop …` 会被拒绝（`profile "desktop" is managed

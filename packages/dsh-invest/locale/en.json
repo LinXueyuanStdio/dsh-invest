@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Invest",
-    "description": "The core of the invest workbench: the invest page, chart library, window manager and data-source service surface; requires DSH and usually comes with dsh-invest-workbench; required.",
+    "description": "Install the Invest core on its own for charts, strategies, backtesting and paper trading. Enable a data provider for market data.",
     "detail": "docs/DETAIL.md"
   }
 }

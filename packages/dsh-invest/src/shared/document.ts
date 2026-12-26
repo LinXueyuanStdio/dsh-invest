@@ -138,7 +138,7 @@ export interface ChartDocument {
    */
   workspaceInstruments?: Readonly<Record<string, ChartInstrument>>;
   /**
-   * 自动建出来、标的还是内置默认的图；用户偏好首次落定后只改一次。
+   * 自动建出来、标的还是数据源默认的图；用户偏好首次落定后只改一次。
    * 用户已经换过标的时不再改写。
    */
   defaultInstrumentPending?: boolean;
@@ -223,10 +223,8 @@ export const DEFAULT_CHART_STUDIES: readonly Study[] = [
 export const DEFAULT_TIMEFRAME_FAVORITES: readonly string[] = ['1', '15', '60', '240', 'D', 'W'];
 
 /**
- * 新工作区的默认文档。
- *
- * 标的选 `BINANCE:BTC/USDT` / `60` 是刻意的:它是设计里的默认视图,也是
- * "第一次打开就有东西可看"的最小前提。revision 0 让第一个提交必然是 1。
+ * 文档读写的内存模板，revision 0 让首个提交从 1 开始。
+ * 自动建图使用数据源声明的默认标的和周期，不直接落盘模板。
  */
 export const DEFAULT_CHART_DOCUMENT: ChartDocument = {
   schemaVersion: 2,

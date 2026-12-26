@@ -69,6 +69,7 @@ import {
   type Drawing,
   type Study,
 } from '../../shared/document.ts';
+import { defaultInstrumentOf } from '../../shared/chart-defaults.ts';
 import { instrumentRefKey, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { instrumentOfVelaSymbol } from '../chart/vela-symbol.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -416,21 +417,6 @@ function registerSourceVenues(sources: readonly PluginSourceInfo[], locale: 'zh'
 }
 
 /**
- * 这条插件源能不能读历史 K 线。
- *
- * 优先读 manifest 的能力投影（`caps.history` 存在 = 有 history 切面）；旧宿主
- * 没有 `caps` 时退回「`timeframes` 非空」这条粗信号 —— 它正是设置页今天判断
- * 一个源能不能画图用的字段。
- * @param source - `/sources` 的一条源。
- * @returns 能读历史时为 true。
- */
-function servesHistoryOf(source: PluginSourceInfo): boolean {
-  const venue = source.venue;
-  if (venue === undefined) return false;
-  return venue.caps === undefined ? venue.timeframes.length > 0 : venue.caps.history !== undefined;
-}
-
-/**
  * 这条源是不是某个 provider 段（id / 旧别名 / venue id）。
  * @param source - `/sources` 的一条源。
  * @param venue - 标的里的 provider 段，例如 `BINANCE`。
@@ -442,35 +428,6 @@ function sourceMatchesVenue(source: PluginSourceInfo, venue: string): boolean {
   if (wanted === '' || source.venue === undefined) return false;
   const names = [source.id, ...(source.aliases ?? []), source.venue.id];
   return names.some((name) => name.trim().toLowerCase() === wanted);
-}
-
-/**
- * 默认文档里的标的在当前源里是否有主人；没有就改选第一个能画图的默认标的。
- *
- * 只用源自己声明的 `defaultInstrument`：核心不猜「第一个标的」，也不认识任何
- * 交易所。没有任何源、或没有源声明默认标的时返回 undefined，调用方保留空态。
- * @param sources - 当前 `/sources` 投影。
- * @returns 可用的默认标的；没有时 undefined。
- */
-export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): ChartInstrument | undefined {
-  const ordered = [...sources].sort((left, right) => {
-    const leftOrder = left.order ?? Number.POSITIVE_INFINITY;
-    const rightOrder = right.order ?? Number.POSITIVE_INFINITY;
-    return leftOrder === rightOrder ? 0 : leftOrder - rightOrder;
-  });
-  for (const source of ordered) {
-    const instrument = source.defaultInstrument;
-    if (instrument === undefined || instrument.ticker.trim() === '') continue;
-    if (!servesHistoryOf(source)) continue;
-    return {
-      venue: source.id,
-      ticker: instrument.ticker,
-      ...(instrument.market === undefined ? {} : { market: instrument.market }),
-      ...(instrument.region === undefined ? {} : { region: instrument.region }),
-      ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
-    };
-  }
-  return undefined;
 }
 
 /**
@@ -488,12 +445,7 @@ function withSourceAssetClass(instrument: ChartInstrument, source: PluginSourceI
 }
 
 /**
- * 默认文档的标的选择：当前 venue 有源就保留，没有就换第一个可画的默认标的。
- *
- * `DEFAULT_CHART_DOCUMENT.instrument` 是刻意的 fail-open（见 `shared/document.ts`），
- * 不能删；但它只在 binance 源在场时画得出来。一个源都没有时保留原标的（空态），
- * 不编一个不存在的 venue。
- *
+ * 仅处理读取失败时的内存模板。新图库的首图由宿主按数据源声明创建。
  * 当前 venue 有源时保留结构、只补源声明的资产类别；没有才换用源声明的默认标的。
  * @param instrument - 文档里的结构化标的。
  * @param sources - 当前 `/sources` 投影。
