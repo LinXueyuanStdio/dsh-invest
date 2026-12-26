@@ -110,3 +110,29 @@ it('keeps pending cancellation open and preserves confirmed cancellation without
     code: 'rejected',
   });
 });
+
+it('reads tagged session orders, handles single rows and refuses ambiguous batches', async () => {
+  const row = { ...order, symbol: 'IBM', side: 'buy', quantity: 3, price: 14 };
+  const ctx = context(balance, { orders: { order: row } });
+  expect(await driver.openOrders!(ctx)).toEqual([
+    {
+      venueOrderId: '812',
+      clientOrderId: 'client',
+      ticker: 'IBM',
+      side: 'buy',
+      qty: 3,
+      price: 14,
+      filledQty: 1,
+      filledNotional: 13,
+    },
+  ]);
+  expect(ctx.fetch.mock.calls[1]?.[0]).toContain('/accounts/VA12/orders?includeTags=true&limit=1000&page=1');
+  for (const orders of [
+    { order: [row, row] },
+    { order: { ...row, status: 'mystery' } },
+    { order: { ...row, account_number: 'other' } },
+    undefined,
+  ]) {
+    await expect(driver.openOrders!(context(balance, { orders }))).rejects.toThrow();
+  }
+});

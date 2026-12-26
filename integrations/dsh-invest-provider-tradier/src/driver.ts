@@ -1,12 +1,12 @@
 import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
-import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress } from 'dsh-invest-broker';
 
-function ticker(raw: string) {
+export function ticker(raw: string) {
   if (!/^[A-Z]{1,5}$/.test(raw)) throw executionError('not-covered', 'Unsupported Tradier symbol');
   return raw;
 }
 
-async function request(ctx: BrokerContext, path: string, method = 'GET', body?: string) {
+export async function request(ctx: BrokerContext, path: string, method = 'GET', body?: string) {
   const { accountId, accessToken } = ctx.credentials;
   if (!accountId || !/^[A-Za-z0-9]+$/.test(accountId) || !accessToken)
     throw executionError('unauthorized', 'Invalid Tradier credentials');
@@ -26,7 +26,7 @@ async function request(ctx: BrokerContext, path: string, method = 'GET', body?: 
   return response;
 }
 
-async function balances(ctx: BrokerContext) {
+export async function balances(ctx: BrokerContext) {
   const balance = record((await request(ctx, '/balances')).balances);
   if (balance.account_number !== ctx.credentials.accountId || balance.account_type !== 'cash') {
     throw new Error('Expected the configured Tradier cash account');
@@ -34,7 +34,7 @@ async function balances(ctx: BrokerContext) {
   return balance;
 }
 
-function orderId(value: unknown) {
+export function orderId(value: unknown) {
   const id = identifier(value);
   if (!/^[1-9]\d*$/.test(id)) throw new Error('Invalid Tradier order ID');
   return id;
@@ -60,7 +60,7 @@ function orderStatusOf(raw: unknown): Progress['status'] {
   }
 }
 
-async function lookup(ctx: BrokerContext, ref: OrderRef) {
+export async function lookup(ctx: BrokerContext, ref: OrderRef) {
   const order = record((await request(ctx, '/orders/' + orderId(ref.venueOrderId) + '?includeTags=true')).order);
   if (
     orderId(order.id) !== ref.venueOrderId ||
@@ -76,7 +76,7 @@ async function lookup(ctx: BrokerContext, ref: OrderRef) {
     filledQty,
     avgPrice: filledQty ? number(order.avg_fill_price) : undefined,
   };
-  return { progress, tag: order.tag, pendingCancel: order.status === 'pending_cancel' };
+  return { order, progress, tag: order.tag, pendingCancel: order.status === 'pending_cancel' };
 }
 
 export const driver: BrokerDriver = {
@@ -108,6 +108,43 @@ export const driver: BrokerDriver = {
         return { ticker: ticker(identifier(row.symbol)), qty, avgPrice: number(row.cost_basis) / qty };
       }),
     };
+  },
+  async openOrders(ctx) {
+    await balances(ctx);
+    const orders: OpenOrder[] = [];
+    const seen = new Set<string>();
+    for (let page = 1; page <= 10; page++) {
+      const raw = (await request(ctx, '/orders?includeTags=true&limit=1000&page=' + page)).orders;
+      const rows = record(raw).order;
+      const batch = Array.isArray(rows) ? list(rows) : [record(rows)];
+      for (const row of batch) {
+        const venueOrderId = orderId(row.id);
+        const status = orderStatusOf(row.status);
+        if (
+          seen.has(venueOrderId) ||
+          status === 'unknown' ||
+          (row.account_number != null && row.account_number !== ctx.credentials.accountId)
+        )
+          throw new Error('Inconsistent Tradier orders');
+        seen.add(venueOrderId);
+        if (status !== 'open') continue;
+        if (row.class !== 'equity' || row.type !== 'limit' || (row.side !== 'buy' && row.side !== 'sell'))
+          throw new Error('Unsupported Tradier open order');
+        const filledQty = number(row.exec_quantity);
+        orders.push({
+          venueOrderId,
+          clientOrderId: row.tag == null ? undefined : identifier(row.tag),
+          ticker: ticker(identifier(row.symbol)),
+          side: row.side,
+          qty: number(row.quantity),
+          price: number(row.price),
+          filledQty,
+          filledNotional: filledQty ? filledQty * number(row.avg_fill_price) : 0,
+        });
+      }
+      if (batch.length < 1000) return orders;
+    }
+    throw new Error('Incomplete Tradier orders');
   },
   async place(ctx, ticket, preflight) {
     const form = new URLSearchParams({
