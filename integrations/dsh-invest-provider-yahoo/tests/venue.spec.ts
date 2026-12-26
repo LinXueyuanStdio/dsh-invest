@@ -143,3 +143,30 @@ describe('yahooHistoryFacet', () => {
     await expect(facet.fetch(query(), port)).rejects.toMatchObject({ kind: 'not-covered' });
   });
 });
+
+it('东半球按当地日期对齐月线并保留月柱，忽略追加的当日快照', async () => {
+  const facet = yahooHistoryFacet('us', { now: () => NOW });
+  const port = fakePort(() => {
+    const t = [Date.parse('2026-09-30T14:00Z'), Date.parse('2026-10-31T13:00Z'), NOW];
+    const prices = [12, 13, 14];
+    return { status: 200, body: { chart: { result: [{
+      meta: { exchangeTimezoneName: 'Australia/Sydney' }, timestamp: t.map((ms) => ms / 1000),
+      indicators: { quote: [{ open: prices, high: prices, low: prices, close: prices }] },
+    }] } } };
+  });
+  const page = await facet.fetch(query({ timeframe: '1M' }, { from: Date.UTC(2026, 9, 1) }), port);
+  expect(new URL(port.calls[0]!.url).searchParams.get('interval')).toBe('1mo');
+  expect(page.bars.map((bar) => [bar.eventTime, bar.close])).toEqual([
+    [Date.UTC(2026, 9, 1), 12], [Date.UTC(2026, 10, 1), 13],
+  ]);
+});
+
+it('周线折到周一，美股仅在请求扩展盘中时段时开启盘前盘后', async () => {
+  const facet = yahooHistoryFacet('us', { now: () => NOW });
+  const port = fakePort(() => ({ status: 200, body: bodyOf(1, NOW) }));
+  const weekly = await facet.fetch(query({ timeframe: '1w' }, { from: NOW - 7 * 86400000 }), port);
+  expect(weekly.bars[0]?.eventTime).toBe(Date.UTC(2026, 10, 23));
+  expect(new URL(port.calls[0]!.url).searchParams.get('interval')).toBe('1wk');
+  await facet.fetch({ ...query(), session: 'extended' }, port);
+  expect(new URL(port.calls[1]!.url).searchParams.get('includePrePost')).toBe('true');
+});

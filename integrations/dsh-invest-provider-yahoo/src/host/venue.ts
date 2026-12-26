@@ -1,5 +1,5 @@
 /**
- * Yahoo 的 history 切面：三个市场共用一套请求与解析，只有符号写法不同。
+ * Yahoo 的 history 切面：各市场共用一套请求与解析，只有符号写法不同。
  *
  * 分页由核心驱动（`to = 上一页最旧的一根 - 1`），这里只负责：夹进保留期、
  * 裁窗口、去重、留尾部。
@@ -7,9 +7,9 @@
  * @module dsh-invest-provider-yahoo/host/venue
  */
 
-import type { Bar, HistoryFacet, HistoryQuery } from 'dsh-invest';
+import type { HistoryFacet, HistoryQuery } from 'dsh-invest';
 import { TIMEFRAMES, type YahooMarket } from '../shared/descriptor.ts';
-import { YahooError, barsOf } from './parse.ts';
+import { YahooError, barsOf, classifyYahooError, readYahoo } from './parse.ts';
 import { yahooSymbolOf } from './symbol.ts';
 import { chartUrl, retentionMsOf } from './url.ts';
 
@@ -24,6 +24,8 @@ function barMsOf(timeframe: string): number {
     case '15m': return 15 * MINUTE;
     case '30m': return 30 * MINUTE;
     case '1h': return 60 * MINUTE;
+    case '1w': return 7 * DAY;
+    case '1M': return 31 * DAY;
     default: return DAY;
   }
 }
@@ -37,8 +39,6 @@ function barMsOf(timeframe: string): number {
 export interface YahooHistoryOptions {
   readonly base?: string;
   readonly now?: () => number;
-  /** 符号写法；缺省按 market 走 `yahooSymbolOf`。 */
-  readonly symbolOf?: (raw: string) => string | undefined;
   /** 平面映射；缺省 `{ stock: 'stock:<market>' }`。 */
   readonly planes?: Readonly<Record<string, string>>;
 }
@@ -47,8 +47,15 @@ export function yahooHistoryFacet(
   market: YahooMarket,
   options: YahooHistoryOptions = {},
 ): HistoryFacet {
-  const now = options.now ?? (() => Date.now());
-  const symbolOf = options.symbolOf ?? ((raw: string) => yahooSymbolOf(market, raw));
+  return chartHistory(market, (raw) => yahooSymbolOf(market, raw), options);
+}
+
+export function chartHistory(
+  market: string,
+  symbolOf: (raw: string) => string | undefined,
+  options: YahooHistoryOptions,
+): HistoryFacet {
+  const now = options.now ?? Date.now;
 
   return {
     caps: {
@@ -79,25 +86,20 @@ export function yahooHistoryFacet(
        */
       const retention = retentionMsOf(timeframe);
       const from = retention === undefined ? asked : Math.max(asked, nowMs - retention);
-      if (from >= to) return { bars: [] };
+      if (from > to || from > nowMs || limit <= 0) return { bars: [] };
 
-      const response = await port.fetchJson(
-        chartUrl({ symbol, timeframe, from, to, ...(options.base === undefined ? {} : { base: options.base }) }),
-      );
-      if (response.status === 429) throw new Error('HTTP 429');
-      if (response.status === 404) throw new YahooError('Yahoo 不认识这个标的', 'not-covered');
-      if (response.status < 200 || response.status >= 300) throw new Error(`Yahoo 返回 HTTP ${response.status}`);
-
-      const bars = barsOf(response.body, timeframe);
+      // 东半球的开盘时间可能在前一 UTC 日，西半球则可能晚于窗口末日的 UTC 零点。
+      const calendar = timeframe === '1d' || timeframe === '1w' || timeframe === '1M';
+      const body = await readYahoo(port, chartUrl({
+        symbol, timeframe, base: options.base,
+        extended: !calendar && q.session === 'extended',
+        from: calendar ? from - DAY : from,
+        to: calendar ? Math.min(nowMs, to + DAY) : to,
+      }));
+      const bars = barsOf(body, timeframe);
       const inside = bars.filter((bar) => bar.eventTime >= from && bar.eventTime <= to);
-      const tail = inside.length > limit ? inside.slice(inside.length - limit) : inside;
-      return { bars: tail as Bar[] };
+      return { bars: inside.slice(-limit) };
     },
-
-    classifyError(error) {
-      if (error instanceof YahooError) return error.kind;
-      if (error instanceof Error && /HTTP 429|rate.?limit/i.test(error.message)) return 'rate-limited';
-      return undefined;
-    },
+    classifyError: classifyYahooError,
   };
 }

@@ -21,7 +21,9 @@ const CLIENT_BANNER = clientBanner(pkg.name);
  * 上游标记：每个数据面至少一个，写域名 + 关键路径 + 上游字段名。
  * 少一个面时构建会成功、装上会静默少数据 —— 这是唯一能发现它的闸。
  */
-const MARKERS = ['finance.yahoo.com', '/v8/finance/chart/', 'indicators'];
+const MARKERS = ['finance.yahoo.com', '/v8/finance/chart/', 'indicators',
+  '/v7/finance/spark', 'yahoo:corporate-actions', 'yahoo:adjusted-closes', 'yahoo:extended-hours',
+  'yahoo:market-info', 'yahoo:finance-news'];
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });

@@ -1,7 +1,9 @@
-import type { DatasetProvider } from 'dsh-invest';
+import type { DatasetProvider, EgressPort, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
 import { CHART_BASE, PLUGIN_NAME } from '../shared/descriptor.ts';
+import { classifyYahooError, numberOf, readYahoo, record, YahooError } from './parse.ts';
+import { datasetSymbol } from './symbol.ts';
 
-const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
+const BATCH = 16;
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 // chartPreviousClose is the day BEFORE the entire spark window, not yesterday.
@@ -14,12 +16,14 @@ function readRow(item: unknown, requested: Set<string>) {
     currency,
     regularMarketTime,
     regularMarketPrice: price,
-    regularMarketChangePercent: changePct,
+    regularMarketChangePercent, previousClose,
     regularMarketDayHigh,
     regularMarketDayLow,
     regularMarketVolume,
     gmtoffset,
   } = r.meta;
+  const changePct = numberOf(regularMarketChangePercent) ?? (positive(previousClose) && positive(price)
+    ? (price / previousClose - 1) * 100 : undefined);
   if (
     typeof symbol !== 'string' ||
     !requested.has(symbol) ||
@@ -32,15 +36,15 @@ function readRow(item: unknown, requested: Set<string>) {
     typeof gmtoffset !== 'number' ||
     !Number.isInteger(gmtoffset) ||
     Math.abs(gmtoffset) > 50400 ||
-    typeof changePct !== 'number' ||
-    !Number.isFinite(changePct) ||
-    changePct <= -100
+    changePct === undefined || !Number.isFinite(changePct) || changePct <= -100
   )
     return;
   const closes: unknown =
     record(r.indicators) && Array.isArray(r.indicators.quote) && r.indicators.quote[0]?.close;
   return {
     symbol,
+    timestamp: regularMarketTime * 1000,
+    prevClose: positive(previousClose) ? previousClose : undefined,
     currency,
     price,
     changePct,
@@ -52,10 +56,58 @@ function readRow(item: unknown, requested: Set<string>) {
   };
 }
 
+type SparkRow = NonNullable<ReturnType<typeof readRow>>;
+
+async function spark(port: EgressPort, symbols: readonly string[]) {
+  const requested = new Set(symbols);
+  const url = CHART_BASE + '/v7/finance/spark?range=1mo&interval=1d&symbols='
+    + [...requested].map(encodeURIComponent).join(',');
+  const data = await readYahoo(port, url, { 'User-Agent': 'dsh-invest-provider-yahoo/1.0', Accept: 'application/json' });
+  if (!record(data) || !record(data.spark) || !Array.isArray(data.spark.result)) throw new YahooError('Invalid Yahoo spark', 'upstream-error');
+  const rows = new Map<string, SparkRow>();
+  for (const item of data.spark.result) {
+    const row = readRow(item, requested);
+    if (row) rows.set(row.symbol, row);
+  }
+  return rows;
+}
+
+/** 上游按规范代码去重，返回时恢复调用方的 venue / ticker / market。 */
+export function yahooQuoteFacet(symbolOf: (raw: string) => string | undefined): QuoteFacet {
+  return {
+    caps: { batch: BATCH, fields: ['high', 'low'] },
+    async quote(targets, port, options) {
+      const rows: QuoteRow[] = [];
+      const missing: QuoteTarget[] = [];
+      const entries = targets.slice(0, BATCH).map((target) => ({ target, symbol: symbolOf(target.ticker) }));
+      const symbols = entries.flatMap(({ symbol }) => symbol ? [symbol] : []);
+      const prices = symbols.length ? await spark(port, symbols) : undefined;
+      for (const { target, symbol } of entries) {
+        const price = symbol && prices?.get(symbol);
+        if (!price) {
+          missing.push(target);
+          continue;
+        }
+        const cells: Record<string, number> = {};
+        for (const field of ['high', 'low'] as const) {
+          const value = price[field];
+          if (value !== undefined && options?.fields?.includes(field)) cells[field] = value;
+        }
+        rows.push({
+          ...(Object.keys(cells).length ? { cells } : {}),
+          ...target, price: price.price, timestamp: price.timestamp,
+          prevClose: price.prevClose, pct: price.changePct, volume: price.volume,
+        });
+      }
+      return { rows, missing: missing.concat(targets.slice(BATCH)), asOf: Date.now() };
+    },
+  };
+}
+
 export const globalQuotes: DatasetProvider = {
   id: 'yahoo:global-quotes',
   plugin: PLUGIN_NAME,
-  title: { zh: '全球股票批量行情', en: 'Global equity quotes' },
+  title: { zh: '全球多资产批量行情', en: 'Global multi-asset quotes' },
   description: {
     zh: '交易所当地时间、本币报价及近一个月日线收盘价',
     en: 'Exchange local time, local currency quotes and one month of daily closes',
@@ -64,7 +116,8 @@ export const globalQuotes: DatasetProvider = {
   cacheTtlMs: 60000,
   // Up to five sequential spark requests share the same dataset deadline.
   readTimeoutMs: 18000,
-  params: { symbols: { type: 'string', description: 'Comma-separated Yahoo equity symbols (max 80)' } },
+  params: { symbols: { type: 'string', description: 'Yahoo symbols e.g. AAPL,^GSPC,EURUSD=X,BTC-USD,GC=F (max 80)' } },
+  classifyError: classifyYahooError,
   async read({ params, port, signal }) {
     const input = params['symbols'];
     const symbols =
@@ -72,41 +125,25 @@ export const globalQuotes: DatasetProvider = {
     if (
       !symbols.length ||
       symbols.length > 80 ||
-      symbols.some((s) => !/^[A-Z0-9][A-Z0-9-]{0,13}(?:\.[A-Z]{1,3})?$/.test(s))
+      symbols.some((symbol) => !datasetSymbol(symbol))
     )
       throw Object.assign(new Error('Invalid Yahoo symbols'), { code: 'bad-args' });
-    const batches = Array.from({ length: Math.ceil(symbols.length / 16) }, (_, i) =>
-      symbols.slice(i * 16, i * 16 + 16),
-    );
-    const quotes = new Map<string, NonNullable<ReturnType<typeof readRow>>>();
+    const quotes = new Map<string, SparkRow>();
     let error: unknown;
-    // Keep one request in flight per batch reader and respect the host’s backoff.
-    for (const batch of batches) {
+    for (let start = 0; start < symbols.length; start += BATCH) {
       signal?.throwIfAborted();
       try {
-        const response = await port.fetchJson(
-          CHART_BASE + '/v7/finance/spark?range=1mo&interval=1d&symbols=' + batch.join(','),
-          { headers: { 'User-Agent': 'dsh-invest-provider-yahoo/1.0', Accept: 'application/json' } },
-        );
-        const data = response.body;
-        if (response.status === 429) {
-          error = new Error('Yahoo spark HTTP 429');
-          break;
-        }
-        if (response.status !== 200 || !record(data) || !record(data.spark) || !Array.isArray(data.spark.result)) {
-          error = new Error('Yahoo spark HTTP ' + response.status);
-          continue;
-        }
-        const requested = new Set(batch);
-        for (const row of data.spark.result) {
-          const q = readRow(row, requested);
-          if (q) quotes.set(q.symbol, q);
+        const batch = await spark(port, symbols.slice(start, start + BATCH));
+        for (const [symbol, row] of batch) {
+          quotes.set(symbol, row);
         }
       } catch (cause) {
         error = cause;
-        break;
+        // 某一批被上游拒绝时继续，其余网络异常与限流不重试。
+        if (!(cause instanceof YahooError)) break;
       }
     }
+    signal?.throwIfAborted();
     if (!quotes.size) throw error ?? new Error('No Yahoo quotes available');
     return { quotes: [...quotes.values()], unavailable: symbols.filter((s) => !quotes.has(s)) };
   },

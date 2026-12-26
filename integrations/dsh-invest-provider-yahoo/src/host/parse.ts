@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-yahoo/host/parse
  */
 
-import type { Bar } from 'dsh-invest';
+import type { Bar, EgressPort } from 'dsh-invest';
 
 const DAY = 86_400_000;
 
@@ -20,36 +20,62 @@ export class YahooError extends Error {
 }
 
 /** 读一个数，非有限值算缺失。 */
-function numberOf(value: unknown): number | undefined {
+export function numberOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-/**
- * 一个响应里的所有 bar。
- * @param body - 上游 JSON。
- * @param timeframe - 契约周期（决定时间戳的取整口径）。
- * @returns 升序、去重后的 bar；窗口空时是空数组。
- */
-export function barsOf(body: unknown, timeframe: string): Bar[] {
-  const chart = (body as { chart?: Record<string, unknown> } | undefined)?.chart;
-  if (chart === undefined) return [];
+export function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
 
+export function classifyYahooError(error: unknown) {
+  if (error instanceof YahooError) return error.kind;
+  if (error instanceof Error && /HTTP 429|rate.?limit/i.test(error.message)) return 'rate-limited' as const;
+  return undefined;
+}
+
+export async function readYahoo(port: EgressPort, url: string, headers?: Record<string, string>) {
+  const response = await port.fetchJson(url, headers ? { headers } : undefined);
+  if (response.status === 404) throw new YahooError('Yahoo 不认识这个标的', 'not-covered');
+  if (response.status === 429) throw new Error('Yahoo HTTP 429');
+  if (response.status !== 200) throw new YahooError(`Yahoo HTTP ${response.status}`, 'upstream-error');
+  return response.body;
+}
+
+export function chartResult(body: unknown) {
+  if (!record(body) || !record(body.chart)) throw new YahooError('Invalid Yahoo chart', 'upstream-error');
+  const chart = body.chart;
   const result = chart['result'];
   if (!Array.isArray(result) || result.length === 0) {
     const error = chart['error'];
     if (error !== undefined && error !== null) {
-      const record = error as Record<string, unknown>;
-      const code = typeof record['code'] === 'string' ? record['code'] : '';
-      const description = typeof record['description'] === 'string' ? record['description'] : code;
+      const details = error as Record<string, unknown>;
+      const code = typeof details['code'] === 'string' ? details['code'] : '';
+      const description = typeof details['description'] === 'string' ? details['description'] : code;
       throw new YahooError(
         `Yahoo ${code === '' ? '错误' : code}: ${description}`,
         code === 'Not Found' ? 'not-covered' : 'upstream-error',
       );
     }
-    return [];
+    if (!Array.isArray(result)) throw new YahooError('Missing chart result', 'upstream-error');
+    return undefined;
   }
+  if (!record(result[0])) throw new YahooError('Invalid chart result', 'upstream-error');
+  return result[0];
+}
 
-  const first = result[0] as Record<string, unknown> | undefined;
+/** 交易所当地日历日，按契约表示为 UTC 零点。逐根按时区换算以处理夏令时。 */
+export function dayOf(meta: unknown): (ms: number) => number {
+  const zone = record(meta) && meta.exchangeTimezoneName;
+  if (typeof zone !== 'string') return (ms) => Math.floor(ms / DAY) * DAY;
+  const date = new Intl.DateTimeFormat('sv-SE', {
+    year: 'numeric', month: '2-digit', day: '2-digit', timeZone: zone,
+  });
+  return (ms) => Date.parse(date.format(ms) + 'T00:00:00Z');
+}
+
+export function barsOf(body: unknown, timeframe: string): Bar[] {
+  const first = chartResult(body);
   const timestamps = first?.['timestamp'];
   if (!Array.isArray(timestamps) || timestamps.length === 0) return [];
   const quote = ((first?.['indicators'] as Record<string, unknown> | undefined)?.['quote'] as unknown[] | undefined)?.[0];
@@ -65,6 +91,8 @@ export function barsOf(body: unknown, timeframe: string): Bar[] {
   const closes = column('close');
   const volumes = column('volume');
 
+  const calendar = timeframe === '1d' || timeframe === '1w' || timeframe === '1M';
+  const localDay = calendar ? dayOf(first?.meta) : undefined;
   const byTime = new Map<number, Bar>();
   for (let index = 0; index < timestamps.length; index += 1) {
     const seconds = numberOf(timestamps[index]);
@@ -77,7 +105,12 @@ export function barsOf(body: unknown, timeframe: string): Bar[] {
     }
     const volume = numberOf(volumes[index]);
     const millis = seconds * 1000;
-    const eventTime = timeframe === '1d' ? Math.floor(millis / DAY) * DAY : millis;
+    if (Math.abs(seconds) >= 1e11) continue;
+    let eventTime = localDay ? localDay(millis) : millis;
+    if (timeframe === '1w') eventTime -= ((new Date(eventTime).getUTCDay() + 6) % 7) * DAY;
+    if (timeframe === '1M') eventTime = new Date(eventTime).setUTCDate(1);
+    // Yahoo 会在完整周期柱后附上最新交易日快照，不能覆盖整周或整月的 OHLC。
+    if ((timeframe === '1w' || timeframe === '1M') && byTime.has(eventTime)) continue;
     // 上游偶发同一时刻两条（除权/补数），留后出现的那条。
     byTime.set(eventTime, {
       eventTime: eventTime as unknown as Bar['eventTime'],

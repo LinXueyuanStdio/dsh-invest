@@ -150,3 +150,11 @@ export function yahooWorldIndexSymbolOf(raw: string): string | undefined {
 export function yahooWorldIndexAccepts(ticker: string): boolean {
   return yahooWorldIndexSymbolOf(ticker) !== undefined;
 }
+
+/** Dataset 直接使用 Yahoo 代码，避免对无市场上下文的输入猜测交易所。 */
+export function datasetSymbol(input: unknown): string | undefined {
+  if (typeof input !== 'string') return undefined;
+  const symbol = input.trim().toUpperCase();
+  return /^(?:[A-Z0-9][A-Z0-9&-]{0,19}(?:\.[A-Z]{1,3})?|\^[A-Z0-9][A-Z0-9.-]{0,14}|[A-Z]{3}(?:[A-Z]{3})?=X|[A-Z0-9]{1,10}=F)$/u.test(symbol)
+    ? symbol : undefined;
+}

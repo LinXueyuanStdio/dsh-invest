@@ -113,6 +113,10 @@ const INDEX_SEED: readonly StaticSymbol[] = [
   { ticker: '^DJI', description: '道琼斯', type: 'index' },
   { ticker: '^IXIC', description: '纳斯达克综合', type: 'index' },
   { ticker: '^RUT', description: '罗素2000', type: 'index' },
+  { ticker: '^IRX', description: '美国 13 周国库券收益率', type: 'index' },
+  { ticker: '^FVX', description: '美国 5 年期国债收益率', type: 'index' },
+  { ticker: '^TNX', description: '美国 10 年期国债收益率', type: 'index' },
+  { ticker: '^TYX', description: '美国 30 年期国债收益率', type: 'index' },
   { ticker: '^VIX', description: '波动率指数', type: 'index' },
 ];
 
@@ -128,16 +132,11 @@ const WORLD_INDEX_SEED: readonly StaticSymbol[] = [
   { ticker: 'IXIC.US', description: '纳斯达克综合', type: 'index' },
 ];
 
-function staticCatalog(seed: readonly StaticSymbol[], staticRevision?: string): CatalogFacet {
-  const rows: readonly SymbolRow[] = seed.map(({ ticker, description, type }) => ({
-    ticker,
-    description,
-    type,
-  }));
+export function staticCatalog(seed: readonly SymbolRow[], staticRevision?: string): CatalogFacet {
   return {
     caps: { names: true, static: true, ...(staticRevision ? { staticRevision } : {}) },
     async list(_market, _port): Promise<readonly SymbolRow[]> {
-      return rows;
+      return seed;
     },
   };
 }
@@ -154,7 +153,7 @@ export function yahooCatalogFacet(market: YahooMarket): CatalogFacet {
 
 /** 美股指数静态目录。 */
 export function yahooIndexCatalogFacet(): CatalogFacet {
-  return staticCatalog(INDEX_SEED);
+  return staticCatalog(INDEX_SEED, '2026-12-27');
 }
 
 /** 全球指数静态目录。 */

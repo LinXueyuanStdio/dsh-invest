@@ -65,3 +65,65 @@ it('遇到限流停止后续批次', async () => {
   ).rejects.toThrow('429');
   expect(fetchJson).toHaveBeenCalledOnce();
 });
+
+function sparkResult(symbol: string) {
+  return { symbol, response: [{ meta: {
+    symbol, regularMarketTime: 1704067200, regularMarketPrice: 123, regularMarketChangePercent: 1.1,
+    chartPreviousClose: 88, currency: 'USD', gmtoffset: 0, regularMarketDayHigh: 125, regularMarketDayLow: 119,
+  } }] };
+}
+
+it('批量报价支持指数、外汇、期货与加密货币，特殊符号不改变参数结构', async () => {
+  const codes = ['^GSPC', 'EURUSD=X', 'GC=F', 'BTC-USD', 'M&M.NS'];
+  const fetchJson = vi.fn(async (_url: string) => ({ status: 200, body: { spark: { result: codes.map(sparkResult) } } }));
+  const result = await globalQuotes.read({
+    params: { symbols: codes.join(',') }, port: { fetchJson }, signal: new AbortController().signal,
+  });
+  expect(result).toMatchObject({ unavailable: [], quotes: codes.map((symbol) => ({ symbol })) });
+  const url = new URL(fetchJson.mock.calls[0]![0]);
+  expect(url.searchParams.get('symbols')).toBe(codes.join(','));
+  expect(url.searchParams.size).toBe(3);
+});
+
+it('自选报价按目标回显，规范代码去重，未命中行可回退，不能用整月前收充当昨收', async () => {
+  const venue = 'yahoo.index.world';
+  const facet = yahooManifests().find((m) => m.id === venue)!.facets.quote!;
+  const fetchJson = vi.fn(async (_url: string) => ({
+    status: 200, body: { spark: { result: [sparkResult('^HSCE'), sparkResult('^DJI')] } },
+  }));
+  const targets = ['HSCEI.HK', 'hscei.hk', 'N225.JP', 'bad'].map((ticker) => ({ venue, ticker }));
+  const batch = await facet.quote(targets, { fetchJson }, { fields: ['high'] });
+  expect(new URL(fetchJson.mock.calls[0]![0]).searchParams.get('symbols')).toBe('^HSCE,^N225');
+  expect(batch.rows).toMatchObject(targets.slice(0, 2).map((target) => ({
+    ...target, timestamp: 1704067200000, price: 123, pct: 1.1, cells: { high: 125 },
+  })));
+  expect(batch.rows[0]?.prevClose).toBeUndefined();
+  expect(batch.rows[0]?.cells?.low).toBeUndefined();
+  expect(batch.missing).toEqual(targets.slice(2));
+});
+
+it('每个市场都有行情，新增目录的代表代码可用于自选和历史查询', async () => {
+  for (const venue of yahooManifests()) {
+    expect(venue.facets.quote?.caps.batch).toBe(16);
+    expect(venue.facets.history?.caps.timeframes).toEqual(expect.arrayContaining(['1w', '1M']));
+    if (!['ca', 'au', 'uk', 'sg', 'br', 'ch', 'fx', 'crypto'].includes(venue.id.slice(6))) continue;
+    const market = venue.markets[0]!;
+    const rows = await venue.facets.catalog!.list(market.family, { fetchJson: vi.fn() });
+    const grammar = market.symbols;
+    if (!('matches' in grammar)) throw new Error('Missing symbol matcher');
+    expect(rows.every((r) => grammar.matches(r.ticker))).toBe(true);
+    expect(grammar.matches('AAPL')).toBe(false);
+    expect(rows.map((r) => r.ticker)).toContain(venue.defaultInstrument?.ticker);
+    expect(venue.facets.execution).toBeUndefined();
+  }
+});
+
+it('单批 HTTP 失败不丢掉后续批次', async () => {
+  const unavailable = Array.from({ length: 16 }, (_, i) => 'S' + i);
+  const fetchJson = vi.fn().mockResolvedValueOnce({ status: 503 })
+    .mockResolvedValueOnce({ status: 200, body: { spark: { result: [sparkResult('AAPL')] } } });
+  const result = await globalQuotes.read({
+    params: { symbols: [...unavailable, 'AAPL'].join(',') }, port: { fetchJson }, signal: new AbortController().signal,
+  });
+  expect(result).toMatchObject({ unavailable, quotes: [{ symbol: 'AAPL' }] });
+});

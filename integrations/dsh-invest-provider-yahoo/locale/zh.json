@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Yahoo Finance",
-    "description": "美股、港股与 A 股的目录与分钟至日线；无需 API Key，免费，接口非官方、行情不复权；可选。"
+    "description": "全球股票、指数、外汇与加密货币的分钟至月线、批量报价、公司行动及复权收盘价。行情接口非官方，无需 API Key。"
   }
 }

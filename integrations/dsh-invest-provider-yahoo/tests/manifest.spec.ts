@@ -33,17 +33,18 @@ describe('yahooManifests', () => {
   const INDEX = 7;
   const WORLD_INDEX = 8;
 
-  it('十个 venue 的 id 与顺序', () => {
+  it('所有 venue 的 id 与顺序', () => {
     expect(manifests.map((one) => one.id)).toEqual([
       'yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.jp', 'yahoo.kr', 'yahoo.tw', 'yahoo.in',
       'yahoo.index', 'yahoo.index.world', 'yahoo.eu',
+      'yahoo.ca', 'yahoo.au', 'yahoo.uk', 'yahoo.sg', 'yahoo.br', 'yahoo.ch', 'yahoo.fx', 'yahoo.crypto',
     ]);
   });
 
   it('caps 按市场一致且不撒谎', () => {
     for (const manifest of manifests.slice(0, INDEX)) {
       expect(manifest.facets.history!.caps).toEqual({
-        timeframes: ['1m', '5m', '15m', '30m', '1h', '1d'],
+        timeframes: ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'],
         pageSize: 2000,
         adjust: ['none'],
         planes: { stock: `stock:${manifest.id.slice('yahoo.'.length)}` },
@@ -89,6 +90,8 @@ describe('yahooManifests', () => {
       .toEqual([
         'Yahoo 美股', 'Yahoo 港股', 'Yahoo A 股', 'Yahoo 日股',
         'Yahoo 韩股', 'Yahoo 台股', 'Yahoo 印度股', 'Yahoo 美股指数', 'Yahoo 全球指数', 'Yahoo 欧元区股票',
+        'Yahoo 加拿大股票', 'Yahoo 澳大利亚股票', 'Yahoo 英国股票', 'Yahoo 新加坡股票',
+        'Yahoo 巴西股票', 'Yahoo 瑞士股票', 'Yahoo 外汇', 'Yahoo 加密货币',
       ]);
   });
 

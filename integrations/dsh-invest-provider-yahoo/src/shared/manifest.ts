@@ -1,9 +1,8 @@
 /**
- * Yahoo 的股票 venue（美股 / 港股 / A 股 / 日股 / 韩股 / 台股 / 印度股）与美股指数。
+ * Yahoo 的股票、指数、外汇与加密货币入口。
  *
- * `history` 之外只提供一份静态蓝筹目录：Yahoo 没有可用的目录端点，目录里的行由
- * `host/static-catalog.ts` 的种子投影而来。一个市场一个 id 而不是一个 venue 的多个
- * market —— 同一个 family 在一个 manifest 里出现两次会被 `marketKey` 去重拒掉。
+ * 各市场共用 Chart 历史行情与 Spark 批量报价，搜索目录来自本地种子。
+ * 同一个 family 在一个 manifest 里出现两次会被 `marketKey` 去重拒掉，因此每个市场独立注册。
  *
  * @module dsh-invest-provider-yahoo/shared/manifest
  */
@@ -21,7 +20,9 @@ import {
   yahooIndexCatalogFacet,
   yahooWorldIndexCatalogFacet,
 } from '../host/static-catalog.ts';
-import { yahooHistoryFacet } from '../host/venue.ts';
+import { chartHistory, yahooHistoryFacet } from '../host/venue.ts';
+import { yahooQuoteFacet } from '../host/quotes.ts';
+import { additionalMarkets } from './markets.ts';
 import {
   yahooAccepts,
   yahooSymbolOf,
@@ -120,7 +121,7 @@ const WORLD_INDEX_CLOCKS = {
 
 /**
  * 股票 venue 的 manifest。
- * @returns 七个股票市场各一份，最后追加美股指数。
+ * @returns 股票、指数、外汇和加密货币的行情入口。
  */
 export function yahooManifests(): VenueManifest[] {
   const stocks: VenueManifest[] = (Object.keys(VENUES) as YahooMarket[]).map((market) => {
@@ -138,6 +139,7 @@ export function yahooManifests(): VenueManifest[] {
         symbols: { matches: yahooAccepts(market) },
         clock: {
           timezone: venue.timezone,
+          ...(market === 'us' ? { extended: [{ open: '04:00', close: '09:30' }, { open: '16:00', close: '20:00' }] } : {}),
           sessions: [...venue.sessions],
           ...(venue.holidays === undefined ? {} : { holidays: [...venue.holidays] }),
         },
@@ -145,6 +147,7 @@ export function yahooManifests(): VenueManifest[] {
       facets: {
         catalog: yahooCatalogFacet(market),
         history: yahooHistoryFacet(market),
+        quote: yahooQuoteFacet((raw) => yahooSymbolOf(market, raw)),
         execution: cashPaperExecution(venue.id, {
           market: 'stock',
           currency: { us: 'USD', cn: 'CNY', hk: 'HKD', jp: 'JPY', kr: 'KRW', tw: 'TWD', in: 'INR' }[market],
@@ -165,7 +168,7 @@ export function yahooManifests(): VenueManifest[] {
   const index: VenueManifest = {
     id: 'yahoo.index',
     display: { zh: 'Yahoo 美股指数', en: 'Yahoo US indices' },
-    description: { zh: '美股指数分钟与日线（Yahoo 图表接口，免 Key）', en: 'US index intraday and daily candles from the Yahoo chart endpoint' },
+    description: { zh: '美股指数分钟至月线（Yahoo 图表接口，免 Key）', en: 'US index intraday to monthly candles from the Yahoo chart endpoint' },
     assetClass: 'index',
     marketType: 'stock',
     order: 36,
@@ -182,8 +185,8 @@ export function yahooManifests(): VenueManifest[] {
     }],
     facets: {
       catalog: yahooIndexCatalogFacet(),
-      history: yahooHistoryFacet('us', {
-        symbolOf: yahooIndexSymbolOf,
+      quote: yahooQuoteFacet(yahooIndexSymbolOf),
+      history: chartHistory('index', yahooIndexSymbolOf, {
         planes: { stock: 'index:us' },
       }),
     },
@@ -192,8 +195,8 @@ export function yahooManifests(): VenueManifest[] {
     id: 'yahoo.index.world',
     display: { zh: 'Yahoo 全球指数', en: 'Yahoo world indices' },
     description: {
-      zh: '全球主要指数的分钟与日线（Yahoo 图表接口，免 Key）',
-      en: 'Global index intraday and daily candles from the Yahoo chart endpoint',
+      zh: '全球主要指数的分钟至月线（Yahoo 图表接口，免 Key）',
+      en: 'Global index intraday to monthly candles from the Yahoo chart endpoint',
     },
     assetClass: 'index',
     marketType: 'stock',
@@ -207,8 +210,8 @@ export function yahooManifests(): VenueManifest[] {
     }],
     facets: {
       catalog: yahooWorldIndexCatalogFacet(),
-      history: yahooHistoryFacet('us', {
-        symbolOf: yahooWorldIndexSymbolOf,
+      quote: yahooQuoteFacet(yahooWorldIndexSymbolOf),
+      history: chartHistory('index.world', yahooWorldIndexSymbolOf, {
         planes: { stock: 'index:world' },
       }),
     },
@@ -217,7 +220,7 @@ export function yahooManifests(): VenueManifest[] {
   const europe: VenueManifest = {
     id: 'yahoo.eu',
     display: { zh: 'Yahoo 欧元区股票', en: 'Yahoo euro area equities' },
-    description: { zh: '欧元区代表股目录及分钟与日线', en: 'Selected euro area stocks, intraday and daily candles' },
+    description: { zh: '欧元区代表股目录及分钟至月线', en: 'Selected euro area stocks, intraday to monthly candles' },
     assetClass: 'equity',
     marketType: 'stock',
     defaultInstrument: { ticker: 'ASML.AS', market: 'stock', region: 'eu' },
@@ -229,8 +232,9 @@ export function yahooManifests(): VenueManifest[] {
     }],
     facets: {
       catalog: euroCatalogFacet(),
-      history: yahooHistoryFacet('us', { symbolOf: europeanSymbol, planes: { stock: 'stock:eu' } }),
+      quote: yahooQuoteFacet(europeanSymbol),
+      history: chartHistory('eu', europeanSymbol, { planes: { stock: 'stock:eu' } }),
     },
   };
-  return [...stocks, index, indexWorld, europe];
+  return [...stocks, index, indexWorld, europe, ...additionalMarkets()];
 }

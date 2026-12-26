@@ -30,17 +30,19 @@ export function retentionMsOf(timeframe: string): number | undefined {
 export function chartUrl(input: {
   readonly symbol: string;
   readonly timeframe: string;
-  readonly from: number;
-  readonly to: number;
   readonly base?: string;
-}): string {
+  readonly extended?: boolean;
+  readonly capitalGains?: boolean;
+} & ({ from: number; to: number } | { range: string })): string {
   const params = new URLSearchParams({
-    interval: input.timeframe,
-    period1: String(Math.floor(input.from / 1000)),
-    // 上游的 period2 是右开区间：不 +1s，`to` 正好落在边界时最后一根会消失。
-    period2: String(Math.floor((input.to + 1000) / 1000)),
-    includePrePost: 'false',
-    events: 'div,splits',
+    interval: input.timeframe === '1w' ? '1wk' : input.timeframe === '1M' ? '1mo' : input.timeframe,
+    ...('range' in input ? { range: input.range } : {
+      period1: String(Math.floor(input.from / 1000)),
+      // 上游的 period2 是右开区间，保留 to 边界上的最后一根。
+      period2: String(Math.floor(input.to / 1000) + 1),
+    }),
+    includePrePost: String(input.extended ?? false),
+    events: input.capitalGains ? 'div,splits,capitalGains' : 'div,splits',
   });
   return `${input.base ?? CHART_BASE}${CHART_PATH}${encodeURIComponent(input.symbol)}?${params.toString()}`;
 }
