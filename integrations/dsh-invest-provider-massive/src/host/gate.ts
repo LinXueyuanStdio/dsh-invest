@@ -6,6 +6,8 @@
  * 一个窗口 —— 其它进程 / 别的客户端共享同一把 Key 时，本地计数并不知道。
  */
 
+import { MassiveError } from './http.ts';
+
 export type MassiveBucket = 'stocks' | 'options' | 'indices' | 'currencies' | 'futures' | 'reference';
 
 export interface TokenGate {
@@ -41,7 +43,7 @@ export function createTokenGate(input: {
 
   return {
     async take(bucket, kind) {
-      if (!Number.isFinite(input.limit)) return;
+      const unlimited = !Number.isFinite(input.limit);
       const catalog = kind === 'catalog';
       // 目录逐页读取，给交互行情留一枪。目录可以等一个完整窗口。
       const cap = catalog ? Math.max(1, input.limit - 1) : input.limit;
@@ -55,10 +57,10 @@ export function createTokenGate(input: {
           blockedUntil - at,
         );
         if (wait <= 0) {
-          log.push(at);
+          if (!unlimited) log.push(at);
           return;
         }
-        if (at + wait > deadline) throw new Error('rate-limited: massive 本地配额已用完');
+        if (at + wait > deadline) throw new MassiveError('rate-limited', 'Massive 请求过于频繁，请稍后再试。');
         await sleep(Math.max(1, wait));
       }
     },

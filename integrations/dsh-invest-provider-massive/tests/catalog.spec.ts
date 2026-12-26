@@ -1,3 +1,4 @@
+import { massiveManifests } from '../src/shared/manifest.ts';
 import { describe, expect, it } from 'vitest';
 import { massiveCatalogFacet, massiveFuturesCatalogFacet } from '../src/host/catalog.ts';
 import { massiveStockAccepts, massiveFuturesAccepts } from '../src/host/symbols.ts';
@@ -54,16 +55,22 @@ describe('massiveCatalogFacet', () => {
     expect(fake.calls).toHaveLength(1);
   });
 
-  it('403 折 not-covered', () => {
+  it('403 标记为无权限，缺 Key 提示配置', async () => {
     const facet = massiveCatalogFacet({
       auth: envAuth('k'), gate: openGate(), base: BASE, bucket: 'stocks',
       market: 'stocks', rowType: 'stock', accept: massiveStockAccepts,
     });
     expect(facet.classifyError!(new Error('HTTP 403'))).toBeUndefined();
     const fake = portOf(() => ({ status: 403, body: {} }));
+    const keyless = massiveCatalogFacet({
+      auth: envAuth(undefined), bucket: 'stocks', market: 'stocks', rowType: 'stock', accept: massiveStockAccepts,
+    });
+    await expect(keyless.list('stock', fake.port).catch((error: unknown) => keyless.classifyError!(error)))
+      .resolves.toBe('unconfigured');
+    expect(fake.calls).toHaveLength(0);
     return facet.list('stock', fake.port).then(
       () => { throw new Error('should fail'); },
-      (error: unknown) => { expect(facet.classifyError!(error)).toBe('not-covered'); },
+      (error: unknown) => { expect(facet.classifyError!(error)).toBe('forbidden'); },
     );
   });
 });
@@ -86,4 +93,27 @@ describe('massiveFuturesCatalogFacet', () => {
     expect(fake.calls[0]!.url).toContain('/futures/v1/contracts');
     expect(fake.calls[0]!.url).toContain('active=true');
   });
+});
+
+it('按配置的标的索引期权合约，分页仅转发游标，异常循环拒绝不完整目录', async () => {
+  const ticker = 'O:SPY280121C00750000';
+  const fake = portOf(({ url }) => ({
+    status: 200,
+    body: url.includes('cursor=')
+      ? { results: [{ ticker }, { ticker: 'O:SPY280230P00750000' }] }
+      : {
+        results: [{ ticker, underlying_ticker: 'SPY', expiration_date: '2028-01-21', contract_type: 'call', strike_price: 750 }],
+        next_url: 'https://unrelated.test/path?cursor=next&apiKey=discard',
+      },
+  }));
+  const venue = massiveManifests({ auth: envAuth('k'), base: BASE, optionUnderlyings: ['spy', 'SPY', '?'] })
+    .find((one) => one.id === 'massive.options')!;
+  const catalog = venue.facets.catalog!;
+  expect(await catalog.list('stock', fake.port)).toEqual([{ ticker, description: 'SPY 2028-01-21 call 750', type: 'option' }]);
+  expect(fake.calls).toHaveLength(2);
+  expect(fake.calls[0]!.url).toContain('underlying_ticker=SPY&expired=false');
+  expect(fake.calls[1]!.url).toBe(BASE + '/v3/reference/options/contracts?cursor=next');
+  const loop = portOf(() => ({ status: 200, body: { next_url: '?cursor=same' } }));
+  await expect(catalog.list('stock', loop.port)).rejects.toMatchObject({ code: 'upstream' });
+  expect(loop.calls).toHaveLength(2);
 });

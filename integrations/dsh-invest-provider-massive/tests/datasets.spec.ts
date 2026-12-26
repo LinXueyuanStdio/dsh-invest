@@ -8,7 +8,7 @@ const BASE = 'https://example.test';
 const auth = envAuth('test-key');
 const providers = massiveDatasets({ auth, gate: openGate(), base: BASE });
 const provider = (id: string): DatasetProvider => {
-  const found = providers.find((one) => one.id === id);
+  const found = massiveDatasets({ auth, gate: openGate(), base: BASE }).find((one) => one.id === id);
   if (found === undefined) throw new Error(`missing dataset ${id}`);
   return found;
 };
@@ -20,12 +20,12 @@ const ctx = (params: Record<string, unknown>, port: ReturnType<typeof portOf>['p
 });
 
 describe('dataset 目录', () => {
-  it('48 个、id 唯一、格式合法', () => {
-    expect(providers).toHaveLength(48);
+  it('58 个、id 唯一、格式合法', () => {
+    expect(providers).toHaveLength(58);
     const ids = providers.map((one) => one.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^massive:[a-z0-9][a-z0-9._-]*$/);
-    expect(datasetSpecs()).toHaveLength(48);
+    expect(datasetSpecs()).toHaveLength(58);
   });
 });
 
@@ -126,5 +126,38 @@ describe('dataset 错误分类', () => {
       .find((one) => one.id === 'massive:ratios')!;
     const missing = await keyless.read(ctx({ ticker: 'AAPL' }, portOf(() => ({ status: 200, body: {} })).port)).catch((one: unknown) => one);
     expect(keyless.classifyError!(missing)).toBe('unconfigured');
+  });
+});
+
+describe('逐笔与涨跌榜', () => {
+  it.each([
+    ['stock-trades', 'AAPL', '/v3/trades/AAPL'],
+    ['option-quotes', 'O:SPY280121C00750000', '/v3/quotes/O%3ASPY280121C00750000'],
+    ['fx-quotes', 'C:EURUSD', '/v3/quotes/C%3AEURUSD'],
+    ['crypto-trades', 'X:BTCUSD', '/v3/trades/X%3ABTCUSD'],
+    ['futures-trades', 'GCZ6', '/futures/v1/trades/GCZ6'],
+  ])('%s 的时间窗口、纳秒精度与排序', async (id, ticker, path) => {
+    const fake = portOf(() => ({ status: 200, body: {} }));
+    const to = '1753851600000000001';
+    await provider('massive:' + id).read(ctx({ ticker, from: '2025-01-01', to, order: 'asc' }, fake.port));
+    const url = new URL(fake.calls[0]!.url);
+    expect(url.pathname).toBe(path);
+    expect(url.searchParams.get('timestamp.gte')).toBe('2025-01-01');
+    expect(url.searchParams.get('timestamp.lte')).toBe(to);
+    expect(url.searchParams.get('sort')).toBe(id.startsWith('futures') ? 'timestamp.asc' : 'timestamp');
+    expect(url.searchParams.get('order')).toBe(id.startsWith('futures') ? null : 'asc');
+  });
+
+  it('最新报价和涨跌榜路径正确，错误市场和参数在出站前拒绝', async () => {
+    const fake = portOf(() => ({ status: 200, body: {} }));
+    const quote = provider('massive:stock-last-quote');
+    const movers = provider('massive:crypto-movers');
+    await quote.read(ctx({ ticker: 'aapl' }, fake.port));
+    await movers.read(ctx({ direction: 'losers' }, fake.port));
+    await expect(quote.read(ctx({ ticker: 'I:SPX' }, fake.port))).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(movers.read(ctx({ direction: 'other' }, fake.port))).rejects.toMatchObject({ code: 'bad-args' });
+    expect(fake.calls.map((one) => new URL(one.url).pathname)).toEqual([
+      '/v2/last/nbbo/AAPL', '/v2/snapshot/locale/global/markets/crypto/losers',
+    ]);
   });
 });

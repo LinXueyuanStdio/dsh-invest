@@ -1,28 +1,52 @@
 # dsh-invest-provider-massive
 
-Massive（Polygon 改名后的同一套接口）的数据面：5 个 venue、48 个 dataset。
+Massive（原 Polygon）的六类市场行情与 58 个数据集。接口范围见[官方索引](https://massive.com/docs/llms.txt)。
 
-| venue | 市场 | 标的写法 | 切面 |
-|---|---|---|---|
-| `massive` | 美股 | `AAPL` / `BRK.B` | 目录 / K 线 / 报价 / 详情 / 模拟执行 |
-| `massive.index` | 美国指数 | `I:SPX` / `I:NDX` | 目录 / K 线 |
-| `massive.fx` | 外汇 | `C:EURUSD` | 目录 / K 线 |
-| `massive.crypto` | 加密 | `X:BTCUSD` | 目录 / K 线 |
-| `massive.futures` | 美国期货 | `GCZ6` | 目录 / K 线 |
+| venue | 示例代码 | 历史与批量报价以外的能力 |
+|---|---|---|
+| `massive` 美股 | `AAPL` / `BRK.B` | 目录、全市场快照、新闻、简况、模拟执行 |
+| `massive.index` 指数 | `I:SPX` / `I:NDX` | 目录 |
+| `massive.fx` 外汇 | `C:EURUSD` | 目录、全市场快照 |
+| `massive.crypto` 加密 | `X:BTCUSD` | 目录、全市场快照、行情湖回填与热读 |
+| `massive.futures` 期货 | `GCZ6` | 在市合约目录 |
+| `massive.options` 期权 | `O:SPY280121C00750000` | 按标的加载在市合约目录 |
 
-美股 venue 的 `detail` 有 `news` 与 `profile` 两个 section；`execution` 是 `cashPaperExecution`
-的模拟执行（paper-only，没有真实下单）。
+期货和期权使用 `stock` 市场槽，合约身份包含在 ticker 中。美股执行仅支持模拟盘。
 
 ## 配置
 
-| 字段 | 说明 |
-|---|---|
-| `MASSIVE_API_KEY` | 设置页、工作区 `.env` 或启动环境。认证头 `Authorization: Bearer`，Key 不进 URL。 |
-| `plan` | `free`（缺省）或 `paid`；只影响包内令牌闸。免费档每个资产类别 5 次/分钟，付费档不限。注册期读取，改档需重载插件。 |
+在设置页、工作区 `.env` 或启动环境配置 `MASSIVE_API_KEY`。REST 用 Bearer 请求头，
+WebSocket 在握手后的认证帧里发送 Key。Key 不放进 URL。
 
-上游把限流按**资产类别**分桶（股票 / 期权 / 指数 / 货币 / 期货 / 参考数据各自独立），
-包内令牌闸同样按桶计数，不做一个全局额度。收到 429 的桶会再锁一个窗口。
-目录翻页只占 `limit - 1` 个名额，给交互行情留一枪。
+下面是插件行配置示例。按实际套餐选择推送入口，更改后重载插件。
+
+```yaml
+config:
+  plan: paid
+  stream: delayed
+  optionUnderlyings: [AAPL, SPY]
+```
+
+- `plan` 默认为 `free`，本地每个资产桶每分钟 5 次。目录翻页为交互请求留一次额度。
+  `paid` 取消本地次数限制。两档收到 429 后都暂停该桶一分钟。
+- `stream` 可选 `auto`（默认）、`off`、`realtime` 或 `delayed`。`auto` 在免费档关闭推送，
+  付费档使用实时入口。延迟档下外汇和加密仍使用它们唯一的实时入口。各频道权限取决于订阅。
+- `optionUnderlyings` 默认空，不自动下载期权目录。可用 `massive:option-contracts` 查找合约，
+  再用完整 `O:` 代码查询 K 线、报价或订阅推送。配置后仅索引指定标的的未到期合约。
+
+## 推送
+
+| 市场 | 1 分钟 K 线 | 最新价 | 逐笔成交 | 最优买卖价 |
+|---|---|---|---|---|
+| 美股、期权、期货 | AM | T | T | Q |
+| 指数 | AM | V | — | — |
+| 外汇 | CA | C 买卖中间价 | — | C |
+| 加密 | XA | XT | XT | XQ |
+
+同一工作区和市场共用一条连接，同一频道的最后一个订阅退出时才向上游退订。
+上游默认限制每类市场同时一条连接，多工作区共用 Key 时请留意连接额度。
+加密推送识别 USD、EUR、GBP、JPY、AUD、BTC、ETH、USDT、USDC 计价的代码。
+非 1 分钟 K 线走宿主历史轮询。详见[官方 WebSocket 指南](https://massive.com/docs/websocket/quickstart)。
 
 ## 覆盖范围
 
@@ -30,13 +54,17 @@ Massive（Polygon 改名后的同一套接口）的数据面：5 个 venue、48 
 （`qfq` 对应上游 `adjusted=true`，只按拆股调整）。上游聚合端点的 `limit` 数的是基础聚合，
 本包已经按周期换算（`limit × 基础因子`，期货 `1d` 对应 `1session`）。单页 800 根。
 
-**美股报价**：先读一次可以批量取的全市场快照；当前套餐没有快照（HTTP 403）时退到逐只的
-最近两根日线（`price` = 最新收盘，`prevClose` = 前一日收盘）。两条路的结果都带数据点时间。
+**报价**按市场批量读取快照，每批最多 50 只。若快照返回 403 或缺少某只标的，
+尝试读取其最近两根日线，期货取交易时段聚合。回退报价的时间是交易日的 UTC 零点。
+限流时保留已成功的行，其余放在 `missing`。全市场快照不做逐只回退。
+
+**加密行情湖**用 REST 按时间升序回填，只写已经收盘的 K 线。湖中标的按路径段编码，
+热读将 `X:BTCUSD` 映射到同一份数据。
 
 **美股详情**：`/v2/reference/news` 的个股新闻（游标透传）与 `/v3/reference/tickers/{ticker}`
 的公司简况（文本简介 + 基本信息 + 标识）。
 
-**dataset（48 个）**：
+**dataset（58 个）**：
 
 | 领域 | id（省略 `massive:` 前缀） |
 |---|---|
@@ -45,37 +73,21 @@ Massive（Polygon 改名后的同一套接口）的数据面：5 个 venue、48 
 | 公司行动 / 卖空 | `dividends` `splits` `short-interest` `short-volume` |
 | 财务 | `ratios` `income-statements` `balance-sheets` `cash-flow-statements` |
 | 技术指标 | `sma` `ema` `rsi` `macd` |
-| 期权 | `option-contracts` `option-contract` `option-chain` `option-contract-snapshot` `option-greeks-iv` `option-open-interest` `option-open-interest-by-underlying` `option-exposure` `option-exposure-by-strike` `option-exposure-by-expiration` `option-unusual-trades` |
+| 美股逐笔与涨跌榜 | `stock-trades` `stock-quotes` `stock-last-trade` `stock-last-quote` `stock-movers` |
+| 期权 | `option-trades` `option-quotes` `option-last-trade` `option-contracts` `option-contract` `option-chain` `option-contract-snapshot` `option-greeks-iv` `option-open-interest` `option-open-interest-by-underlying` `option-exposure` `option-exposure-by-strike` `option-exposure-by-expiration` `option-unusual-trades` |
 | 期货 | `futures-products` `futures-contracts` `futures-schedules` `futures-snapshot` `futures-trades` `futures-quotes` `futures-exchanges` `futures-market-status` |
-| 外汇 / 加密 | `fx-quotes` `fx-last-quote` `fx-conversion` `crypto-trades` `crypto-last-trade` |
+| 外汇 / 加密 | `fx-movers` `crypto-movers` `fx-quotes` `fx-last-quote` `fx-conversion` `crypto-trades` `crypto-last-trade` |
 
 每个 dataset 的参数在 `/dsh-invest/datasets` 的 schema 里。参数名是 `ticker`、`date`、`from`、
 `to`、`limit` 这类直白写法；`underlying` 是期权的标的，`ticker` 是期权合约本身。
 
-## 套餐与限制
+逐笔历史可用 `from` 和 `to` 指定日期或 19 位纳秒时间戳字符串，`order` 取 `asc` 或
+`desc`，默认降序。涨跌榜的 `direction` 为 `gainers`（默认）或 `losers`。
 
-- 免费 Basic 每个资产类别 5 次/分钟；付费档对已订阅的类别不限。403 是「这把 Key 的套餐没有
-  这个端点 / 这个时间范围」，包内折成 `not-covered`；401 与缺 Key 折成 `unconfigured` /
-  一条可操作的说明。
-- 快照族（`/v2/snapshot/...`、`/v3/snapshot`）、期权链 / 合约快照、历史 Greeks、部分基本面
-  （财务三表、比率）在免费档会 403 —— 切面与 dataset 仍注册，失败是 `not-covered`。
-  实测这把 Key：股票目录 / K 线 / 新闻 / 简况 / 指标、期货目录与 K 线、期权合约与日线、
-  外汇与加密 K 线、五个宏观端点可用；`/v3/snapshot`、`/v2/last/*`、`/v3/quotes/*` 403。
-- 免费档的历史窗口有限（股票 Basic 为 2 年）。窗口外的请求返回空页，不是错误。
+## 权限与限制
 
-## 没有接的
-
-- WebSocket（stocks / options / futures / indices / forex / crypto 的实时频道）与 Flat Files。
-- `vX` 文档占位的 15 个端点（`/stocks/filings/vX/*`、`/stocks/insiders/vX/*`、
-  `/vX/reference/ipos`、`/stocks/vX/float` 等）：文档列出了接口，但用 `v1`–`v4` 实测全是 404。
-- Partners（Benzinga / ETF Global / TMX 等第三方）与 Alternative（Fable 消费支出）。
-- 全市场日内成交 / 报价的逐笔历史（`/v3/trades/*`、`/v3/quotes/*`）与顶部异动
-  （`top-market-movers`）等快照族；以及 `ticker-events` 这类 `vX` 端点。
-
-## 目录
-
-- 股票：`/v3/reference/tickers?market=stocks` 游标翻页，过滤到 `massive` 的标文法。
-- 指数 / 外汇 / 加密：同一个端点的 `market=indices / fx / crypto`；指数代码带 `I:`、
-  外汇 `C:`、加密 `X:` 前缀（上游写法，原样当 ticker 用）。
-- 期货：`/futures/v1/contracts?active=true` 游标翻页。
-- 目录 caps 给了 `timeoutMs: 900000`（免费档翻十几页要几分钟），不是默认的 120 秒。
+- 套餐决定可用的历史窗口、快照、逐笔、财务和期权分析权限。数据集遇到缺 Key 或 401
+  返回 `unconfigured`，403 返回 `not-covered`，429 返回 `rate-limited`。
+- 尚未接入 S3 Flat Files、第三方合作数据、替代数据和部分实验性端点。
+- 目录通过游标分页，单次刷新超时 15 分钟。遇到重复游标或超过单个查询的 100 页上限时，
+  刷新失败，避免用不完整的结果覆盖原有目录。

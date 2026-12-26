@@ -1,6 +1,6 @@
 /**
  * 目录切面：`/v3/reference/tickers` 的游标翻页（股票 / 指数 / 外汇 / 加密），
- * 以及 `/futures/v1/contracts` 的期货合约目录。
+ * 以及期货和期权合约目录。
  *
  * 免费档每个资产类别 5 次/分钟，一个目录十几页要几分钟 —— 目录的 caps 里给了
  * 足够长的 `timeoutMs`，令牌闸在目录翻页时只占 `limit - 1` 个名额，给交互行情
@@ -8,9 +8,11 @@
  */
 
 import type { CatalogFacet, EgressPort, MarketKey, SymbolRow } from 'dsh-invest';
+import { CATALOG_MAX_PAGES, CATALOG_PAGE_LIMIT } from '../shared/descriptor.ts';
+import { massiveOptionSymbolOf } from './symbols.ts';
 import type { MassiveAuthOptions } from './auth.ts';
 import type { MassiveBucket, TokenGate } from './gate.ts';
-import { classifyMassiveError, endpoint, callMassive } from './http.ts';
+import { MassiveError, classifyMassiveError, endpoint, callMassive } from './http.ts';
 import { numberOf, recordOf, resultsOf, textOf } from './parse.ts';
 
 export type MassiveTickerMarket = 'stocks' | 'indices' | 'fx' | 'crypto';
@@ -48,48 +50,74 @@ function symbolRowsOf(body: unknown, rowType: string, accept: (ticker: string) =
   return rows;
 }
 
-/**
- * 造一个通用证券目录（股票 / 指数 / 外汇 / 加密共用 `v3/reference/tickers`）。
- * @param options - 认证、令牌闸、市场过滤与标的文法。
- * @returns 目录切面。
- */
-export function massiveCatalogFacet(options: MassiveCatalogOptions): CatalogFacet {
+type CatalogOptions = Pick<MassiveCatalogOptions, 'auth' | 'gate' | 'base' | 'timeoutMs'>;
+
+/** 只取游标，在原路径上重建下一页。禁止把认证头转给 next_url 指向的任意主机。 */
+function pagedCatalog(
+  options: CatalogOptions,
+  bucket: MassiveBucket,
+  firstPages: readonly string[],
+  parse: (body: unknown) => readonly SymbolRow[],
+): CatalogFacet {
   return {
     caps: { names: true, timeoutMs: options.timeoutMs ?? CATALOG_TIMEOUT_MS },
-    async list(_market: MarketKey, port: EgressPort): Promise<readonly SymbolRow[]> {
-      const first = endpoint('/v3/reference/tickers', {
-        market: options.market,
-        active: 'true',
-        limit: 1000,
-        sort: 'ticker',
-        order: 'asc',
-      }, options.base);
-      const seen = new Set<string>();
-      const rows: SymbolRow[] = [];
-      let url: string | undefined = first;
-      let pages = 0;
-      while (url !== undefined && pages < 100) {
-        pages += 1;
-        const body = await callMassive({
-          fetch: port.fetchJson,
-          url,
-          auth: options.auth,
-          bucket: options.bucket,
-          kind: 'catalog',
-          ...(options.gate === undefined ? {} : { gate: options.gate }),
-        });
-        for (const row of symbolRowsOf(body, options.rowType, options.accept)) {
-          if (seen.has(row.ticker)) continue;
-          seen.add(row.ticker);
-          rows.push(row);
+    async list(_market: MarketKey, port: EgressPort) {
+      const rows = new Map<string, SymbolRow>();
+      for (const first of firstPages) {
+        const visited = new Set<string>();
+        let url = first;
+        for (;;) {
+          if (visited.has(url) || visited.size >= CATALOG_MAX_PAGES) {
+            throw new MassiveError('upstream', 'Massive 目录分页重复或超出上限。');
+          }
+          visited.add(url);
+          const body = await callMassive({
+            fetch: port.fetchJson, url, auth: options.auth, gate: options.gate, bucket, kind: 'catalog',
+          });
+          for (const row of parse(body)) {
+            if (!rows.has(row.ticker)) rows.set(row.ticker, row);
+          }
+          const next = textOf(recordOf(body)?.['next_url']);
+          if (!next) break;
+          const cursor = new URL(next, first).searchParams.get('cursor');
+          if (!cursor) throw new MassiveError('upstream', 'Massive 目录下一页缺少游标。');
+          const page = new URL(first);
+          page.search = new URLSearchParams({ cursor }).toString();
+          url = page.href;
         }
-        const next = recordOf(body)?.['next_url'];
-        url = typeof next === 'string' && next !== '' ? next : undefined;
       }
-      return rows;
+      return [...rows.values()];
     },
-    classifyError: classifyMassiveError,
+    classifyError(error) {
+      if (error instanceof MassiveError) {
+        if (error.code === 'missing-key') return 'unconfigured';
+        if (error.code === 'unauthorized' || error.code === 'forbidden') return error.code;
+      }
+      return classifyMassiveError(error);
+    },
   };
+}
+
+export function massiveCatalogFacet(options: MassiveCatalogOptions): CatalogFacet {
+  const first = endpoint('/v3/reference/tickers', {
+    market: options.market, active: true, limit: CATALOG_PAGE_LIMIT, sort: 'ticker', order: 'asc',
+  }, options.base);
+  return pagedCatalog(options, options.bucket, [first], (body) => symbolRowsOf(body, options.rowType, options.accept));
+}
+
+/** 仅索引指定标的的在市合约，避免刷新目录时扫描整个 OPRA。 */
+export function massiveOptionsCatalogFacet(options: CatalogOptions, underlyings: readonly string[]): CatalogFacet {
+  const pages = underlyings.map((underlying) => endpoint('/v3/reference/options/contracts', {
+    underlying_ticker: underlying, expired: false, limit: CATALOG_PAGE_LIMIT,
+  }, options.base));
+  return pagedCatalog(options, 'options', pages, (body) => resultsOf(body).flatMap((raw) => {
+    const row = recordOf(raw);
+    const ticker = massiveOptionSymbolOf(textOf(row?.['ticker']) ?? '');
+    if (!ticker || !row) return [];
+    const description = [row['underlying_ticker'], row['expiration_date'], row['contract_type'], row['strike_price']]
+      .filter((value) => typeof value === 'string' || typeof value === 'number').join(' ');
+    return [{ ticker, type: 'option', description: description || ticker }];
+  }));
 }
 
 /** 期货目录的一行（`/futures/v1/contracts`）。 */
@@ -125,47 +153,9 @@ export function parseFuturesContracts(body: unknown, accept: (ticker: string) =>
 }
 
 /** 期货合约目录切面。 */
-export function massiveFuturesCatalogFacet(options: {
-  readonly auth: MassiveAuthOptions;
-  readonly gate?: TokenGate;
-  readonly base?: string;
-  readonly accept: (ticker: string) => boolean;
-  readonly timeoutMs?: number;
-}): CatalogFacet {
-  return {
-    caps: { names: true, timeoutMs: options.timeoutMs ?? CATALOG_TIMEOUT_MS },
-    async list(_market: MarketKey, port: EgressPort): Promise<readonly SymbolRow[]> {
-      let url: string | undefined = endpoint('/futures/v1/contracts', {
-        active: 'true',
-        limit: 1000,
-      }, options.base);
-      const seen = new Set<string>();
-      const rows: SymbolRow[] = [];
-      let pages = 0;
-      while (url !== undefined && pages < 100) {
-        pages += 1;
-        const body = await callMassive({
-          fetch: port.fetchJson,
-          url,
-          auth: options.auth,
-          bucket: 'futures',
-          kind: 'catalog',
-          ...(options.gate === undefined ? {} : { gate: options.gate }),
-        });
-        for (const row of parseFuturesContracts(body, options.accept)) {
-          if (!row.active || seen.has(row.ticker)) continue;
-          seen.add(row.ticker);
-          rows.push({
-            ticker: row.ticker,
-            ...(row.description === undefined ? {} : { description: row.description }),
-            type: 'future',
-          });
-        }
-        const next = recordOf(body)?.['next_url'];
-        url = typeof next === 'string' && next !== '' ? next : undefined;
-      }
-      return rows;
-    },
-    classifyError: classifyMassiveError,
-  };
+export function massiveFuturesCatalogFacet(options: CatalogOptions & Pick<MassiveCatalogOptions, 'accept'>): CatalogFacet {
+  const first = endpoint('/futures/v1/contracts', { active: true, limit: CATALOG_PAGE_LIMIT }, options.base);
+  return pagedCatalog(options, 'futures', [first], (body) => parseFuturesContracts(body, options.accept)
+    .filter((row) => row.active)
+    .map(({ ticker, description }) => ({ ticker, description, type: 'future' })));
 }

@@ -2,7 +2,7 @@
  * 宿主半入口：把 Massive 的数据注册进核心的微内核。
  *
  * 三块各自注册，一块坏了不该拖垮另外两块：
- *  · `ctx.invest.provideVenues` —— 美股、指数、外汇、加密、期货五个 venue；
+ *  · `ctx.invest.provideVenues` —— 美股、指数、外汇、加密、期货、期权六个 venue；
  *  · `ctx.invest.provideDatasets` —— 宏观、公司行动、财务、期权、期货与汇率的 dataset；
  *  · `ctx.invest.provideProviderConfig` —— 一行 secret 字段，写进官方凭据域。
  *
@@ -10,7 +10,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
-import { readPlan, type ConfigInput } from './config.ts';
+import { readFeed, readPlan, type ConfigInput } from './config.ts';
 import type { MassiveAuthOptions } from './host/auth.ts';
 import { datasetSpecs, massiveDatasets } from './host/datasets/index.ts';
 import { createTokenGate } from './host/gate.ts';
@@ -73,7 +73,9 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
 
   ctx.effect(
     () => ctx.invest.provideVenues(
-      massiveManifests({ auth, gate }).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
+      massiveManifests({
+        auth, gate, paid: plan === 'paid', stream: readFeed(config), optionUnderlyings: config?.optionUnderlyings,
+      }).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
     ),
     'massive:venues',
   );
@@ -100,5 +102,5 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
     }
   }
 
-  log.info(`数据源 massive 已注册（Key: MASSIVE_API_KEY；配额档 ${plan}；五个 venue + ${datasetSpecs().length} 个 dataset）`);
+  log.info(`数据源 massive 已注册（Key: MASSIVE_API_KEY；配额档 ${plan}；六个 venue + ${datasetSpecs().length} 个 dataset）`);
 }

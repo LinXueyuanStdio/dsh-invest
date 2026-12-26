@@ -2,7 +2,7 @@
  * Massive 的认证：一次请求解析一次。
  *
  * 顺序固定：显式注入的 `q.credentials` → 宿主凭据接缝（工作区 `.env` > 启动环境 >
- * 官方凭据域）→ 启动环境。Key 只进请求头 `Authorization: Bearer`，不进 URL。
+ * 官方凭据域）→ 启动环境。REST 走 Bearer 头，推送走认证帧，Key 不进 URL。
  */
 
 import { CREDENTIAL_ENV } from '../shared/descriptor.ts';

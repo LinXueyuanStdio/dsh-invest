@@ -20,18 +20,18 @@ function fakeCtx() {
 }
 
 describe('插件入口', () => {
-  it('一次注册五个 venue，plugin 归属正确', () => {
+  it('一次注册六个 venue，plugin 归属正确', () => {
     const fake = fakeCtx();
     apply(fake.ctx as never);
-    expect(fake.venues.map((one) => one.id)).toEqual(['massive', 'massive.index', 'massive.fx', 'massive.crypto', 'massive.futures']);
+    expect(fake.venues.map((one) => one.id)).toEqual(['massive', 'massive.index', 'massive.fx', 'massive.crypto', 'massive.futures', 'massive.options']);
     expect(fake.venues.every((one) => one.plugin === name)).toBe(true);
     expect(inject).toEqual(['invest']);
   });
 
-  it('注册 48 个 dataset 与 Massive 配置后端', () => {
+  it('注册 58 个 dataset 与 Massive 配置后端', () => {
     const fake = fakeCtx();
     apply(fake.ctx as never);
-    expect(fake.datasets).toHaveLength(48);
+    expect(fake.datasets).toHaveLength(58);
     expect(fake.datasets.every((one) => one.plugin === name)).toBe(true);
     expect(fake.backends.map((one) => one.id)).toEqual(['massive']);
     expect(fake.backends[0]!.plugin).toBe(name);
@@ -42,4 +42,16 @@ describe('插件入口', () => {
     expect(readPlan({ plan: 'paid' })).toBe('paid');
     expect(readPlan({ plan: 'gold' })).toBe('free');
   });
+});
+
+it('付费档的入口会装配推送和指定标的的期权目录', () => {
+  const fake = fakeCtx();
+  apply(fake.ctx as never, { plan: 'paid', optionUnderlyings: ['SPY'] });
+  const options = fake.venues.find((venue) => venue.id === 'massive.options')!;
+  expect(options.facets.catalog).toBeDefined();
+  expect(options.facets.stream!.caps).toMatchObject({
+    channels: ['bars', 'ticker', 'trades', 'bidsAsks'], timeframes: ['1m'], unwatch: true, push: true,
+  });
+  expect(fake.venues.find((venue) => venue.id === 'massive.index')!.facets.stream!.caps.channels)
+    .toEqual(['bars', 'ticker']);
 });

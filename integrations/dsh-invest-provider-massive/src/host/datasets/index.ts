@@ -4,6 +4,7 @@ import type { DatasetProvider } from 'dsh-invest';
 import { createMassiveDatasets, type MassiveDatasetOptions, type MassiveDatasetSpec } from './factory.ts';
 import { futuresDatasets } from './futures.ts';
 import { fxCryptoSymbolDatasets } from './fx-crypto.ts';
+import { marketDatasets } from './market.ts';
 import { macroDatasets } from './macro.ts';
 import { optionDatasets } from './options.ts';
 import { referenceDatasets } from './reference.ts';
@@ -14,6 +15,7 @@ export function datasetSpecs(): readonly MassiveDatasetSpec[] {
   return [
     ...referenceDatasets(),
     ...macroDatasets(),
+    ...marketDatasets(),
     ...stockDatasets(),
     ...optionDatasets(),
     ...futuresDatasets(),

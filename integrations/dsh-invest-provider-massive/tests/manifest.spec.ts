@@ -9,14 +9,14 @@ const manifests = massiveManifests({ auth, gate });
 const byId = (id: string) => manifests.find((one) => one.id === id)!;
 
 describe('massiveManifests', () => {
-  it('五个 venue', () => {
-    expect(manifests.map((one) => one.id)).toEqual(['massive', 'massive.index', 'massive.fx', 'massive.crypto', 'massive.futures']);
+  it('六个 venue', () => {
+    expect(manifests.map((one) => one.id)).toEqual(['massive', 'massive.index', 'massive.fx', 'massive.crypto', 'massive.futures', 'massive.options']);
     expect(manifests.every((one) => one.requiresApiKey === true)).toBe(true);
   });
 
   it('美股 venue：目录 / K 线 / 报价 / 详情 / 模拟执行', () => {
     const stock = byId('massive');
-    expect(Object.keys(stock.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'quote']);
+    expect(Object.keys(stock.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'quote', 'snapshot']);
     expect(stock.facets.history!.caps).toMatchObject({
       timeframes: [...TIMEFRAMES],
       pageSize: PAGE_SIZE,
@@ -28,14 +28,19 @@ describe('massiveManifests', () => {
     expect(stock.facets.execution!.caps.modes).toEqual(['paper']);
   });
 
-  it('其他 venue 只做目录与 K 线，各自的市场键与平面', () => {
+  it('各市场报价、快照与历史平面', () => {
     expect(byId('massive.index').facets.history!.caps.planes).toEqual({ stock: 'index:us' });
     expect(byId('massive.fx').facets.history!.caps.planes).toEqual({ fx: 'fx:global' });
     expect(byId('massive.crypto').facets.history!.caps.planes).toEqual({ spot: 'crypto:spot' });
     expect(byId('massive.futures').facets.history!.caps.planes).toEqual({ stock: 'future:us' });
-    for (const id of ['massive.index', 'massive.fx', 'massive.crypto', 'massive.futures']) {
-      expect(Object.keys(byId(id).facets).sort()).toEqual(['catalog', 'history']);
+    expect(byId('massive.options').facets.history!.caps.planes).toEqual({ stock: 'option:us' });
+    for (const venue of manifests) {
+      expect(venue.facets.quote).toBeDefined();
+      expect(venue.facets.stream).toBeUndefined();
     }
+    expect(manifests.filter((one) => one.facets.snapshot).map((one) => one.id))
+      .toEqual(['massive', 'massive.fx', 'massive.crypto']);
+    expect(byId('massive.options').facets.catalog).toBeUndefined();
   });
 
   it('符号文法是各资产类别的上游写法', () => {

@@ -1,16 +1,20 @@
-/** Massive 的五个 venue：美股、指数、外汇、加密与期货。 */
+/** Massive 的六类市场。 */
 
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
+import type { MassiveFeed } from '../config.ts';
+import { cryptoLake } from '../host/lake.ts';
+import { massiveStreamFacet } from '../host/stream.ts';
 import type { MassiveAuthOptions } from '../host/auth.ts';
-import { massiveCatalogFacet, massiveFuturesCatalogFacet } from '../host/catalog.ts';
+import { massiveCatalogFacet, massiveFuturesCatalogFacet, massiveOptionsCatalogFacet } from '../host/catalog.ts';
 import { massiveDetailFacet } from '../host/detail.ts';
 import type { TokenGate } from '../host/gate.ts';
 import { massiveHistoryFacet } from '../host/history.ts';
-import { massiveQuoteFacet } from '../host/quote.ts';
+import { massiveQuoteFacet, massiveSnapshotFacet } from '../host/quote.ts';
 import {
   massiveCryptoAccepts,
-  massiveCryptoAccepts as massiveCryptoAcceptsOf,
+  massiveOptionSymbolOf,
+  type MassiveInstrumentKind,
   massiveFuturesAccepts,
   massiveFxAccepts,
   massiveIndexAccepts,
@@ -30,6 +34,7 @@ import {
   INDEX_DESCRIPTION,
   INDEX_LABEL,
   INDEX_VENUE,
+  OPTIONS_VENUE,
   SOURCE_DESCRIPTION,
   SOURCE_ID,
   SOURCE_LABEL,
@@ -53,6 +58,9 @@ const US_STOCK_CLOCK = {
 
 /** 造 manifest 的入参。 */
 export interface MassiveManifestOptions {
+  readonly stream?: MassiveFeed;
+  readonly paid?: boolean;
+  readonly optionUnderlyings?: readonly string[];
   readonly auth: MassiveAuthOptions;
   readonly gate?: TokenGate;
   /** 测试 origin。 */
@@ -60,15 +68,22 @@ export interface MassiveManifestOptions {
   readonly now?: () => number;
 }
 
-/**
- * 五个 venue 的 manifest。
- * @param options - 认证面、令牌闸、origin 与时钟。
- * @returns 美股、指数、外汇、加密、期货。
- */
 export function massiveManifests(options: MassiveManifestOptions): VenueManifest[] {
-  const gate = options.gate === undefined ? {} : { gate: options.gate };
-  const base = options.base === undefined ? {} : { base: options.base };
-  const now = options.now === undefined ? {} : { now: options.now };
+  const { auth, gate, base, now, stream = 'off' } = options;
+  const source = { auth, gate, base, now };
+  const data = (kind: MassiveInstrumentKind) => ({
+    history: massiveHistoryFacet({ ...source, kind }),
+    quote: massiveQuoteFacet(source, kind),
+    ...(stream === 'off' ? {} : { stream: massiveStreamFacet(auth, kind, stream) }),
+    ...(kind === 'stock' || kind === 'fx' || kind === 'crypto' ? { snapshot: massiveSnapshotFacet(source, kind) } : {}),
+  });
+  const cryptoCatalog = massiveCatalogFacet({
+    ...source, bucket: 'currencies', market: 'crypto', rowType: 'crypto', accept: massiveCryptoAccepts,
+  });
+  const underlyings = [...new Set((options.optionUnderlyings ?? []).flatMap((value) => {
+    const symbol = massiveStockSymbolOf(value);
+    return symbol ? [symbol] : [];
+  }))];
   return [
     {
       id: SOURCE_ID,
@@ -87,17 +102,14 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
       }],
       facets: {
         catalog: massiveCatalogFacet({
-          auth: options.auth,
-          ...gate,
-          ...base,
+          ...source,
           bucket: 'stocks',
           market: 'stocks',
           rowType: 'stock',
           accept: massiveStockAccepts,
         }),
-        history: massiveHistoryFacet({ auth: options.auth, ...gate, ...base, ...now, kind: 'stock' }),
-        quote: massiveQuoteFacet({ auth: options.auth, ...gate, ...base, ...now }),
-        detail: massiveDetailFacet({ auth: options.auth, ...gate, ...base, ...now }),
+        ...data('stock'),
+        detail: massiveDetailFacet(source),
         execution: cashPaperExecution(SOURCE_ID, {
           market: 'stock', currency: 'USD', tickerOf: massiveStockSymbolOf,
         }),
@@ -119,15 +131,13 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
       }],
       facets: {
         catalog: massiveCatalogFacet({
-          auth: options.auth,
-          ...gate,
-          ...base,
+          ...source,
           bucket: 'indices',
           market: 'indices',
           rowType: 'index',
           accept: massiveIndexAccepts,
         }),
-        history: massiveHistoryFacet({ auth: options.auth, ...gate, ...base, ...now, kind: 'index' }),
+        ...data('index'),
       },
     },
     {
@@ -146,15 +156,13 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
       }],
       facets: {
         catalog: massiveCatalogFacet({
-          auth: options.auth,
-          ...gate,
-          ...base,
+          ...source,
           bucket: 'currencies',
           market: 'fx',
           rowType: 'fx',
           accept: massiveFxAccepts,
         }),
-        history: massiveHistoryFacet({ auth: options.auth, ...gate, ...base, ...now, kind: 'fx' }),
+        ...data('fx'),
       },
     },
     {
@@ -168,19 +176,12 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
       markets: [{
         family: 'spot',
         display: { zh: '加密货币', en: 'Crypto' },
-        symbols: { matches: massiveCryptoAcceptsOf },
+        symbols: { matches: massiveCryptoAccepts },
       }],
       facets: {
-        catalog: massiveCatalogFacet({
-          auth: options.auth,
-          ...gate,
-          ...base,
-          bucket: 'currencies',
-          market: 'crypto',
-          rowType: 'crypto',
-          accept: massiveCryptoAccepts,
-        }),
-        history: massiveHistoryFacet({ auth: options.auth, ...gate, ...base, ...now, kind: 'crypto' }),
+        catalog: cryptoCatalog,
+        lake: cryptoLake(source, cryptoCatalog, options.paid === true),
+        ...data('crypto'),
       },
     },
     {
@@ -198,12 +199,32 @@ export function massiveManifests(options: MassiveManifestOptions): VenueManifest
       }],
       facets: {
         catalog: massiveFuturesCatalogFacet({
-          auth: options.auth,
-          ...gate,
-          ...base,
+          ...source,
           accept: massiveFuturesAccepts,
         }),
-        history: massiveHistoryFacet({ auth: options.auth, ...gate, ...base, ...now, kind: 'futures' }),
+        ...data('futures'),
+      },
+    },
+    {
+      id: OPTIONS_VENUE,
+      display: { zh: 'Massive 期权', en: 'Massive options' },
+      description: {
+        zh: '按 O: 合约代码查询美国期权行情，目录按配置的标的加载。',
+        en: 'US option prices by O: contract ticker, with a directory for configured underlyings.',
+      },
+      assetClass: 'option',
+      marketType: 'option',
+      requiresApiKey: true,
+      // 与期货一致，合约条款由源侧 ticker 区分，市场槽不固定到某一到期日或行权价。
+      markets: [{
+        family: 'stock',
+        display: { zh: '美国期权', en: 'US options' },
+        symbols: { matches: (ticker) => massiveOptionSymbolOf(ticker) !== undefined },
+        clock: US_STOCK_CLOCK,
+      }],
+      facets: {
+        ...data('option'),
+        ...(underlyings.length ? { catalog: massiveOptionsCatalogFacet(source, underlyings) } : {}),
       },
     },
   ];

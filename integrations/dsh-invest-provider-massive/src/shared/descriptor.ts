@@ -17,6 +17,7 @@ export const SOURCE_LINKS = [
 ] as const;
 
 /** 除美股外的 venue id（美股用 `SOURCE_ID`）。 */
+export const OPTIONS_VENUE = 'massive.options';
 export const INDEX_VENUE = 'massive.index';
 export const FX_VENUE = 'massive.fx';
 export const CRYPTO_VENUE = 'massive.crypto';

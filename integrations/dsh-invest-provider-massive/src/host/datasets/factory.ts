@@ -65,7 +65,6 @@ export function classifyDatasetError(
     if (error.code === 'forbidden') return 'not-covered';
     return 'upstream-error';
   }
-  if (error instanceof Error && /rate-limited/.test(error.message)) return 'rate-limited';
   return undefined;
 }
 
@@ -180,7 +179,7 @@ export function createMassiveDatasets(
       const body = await callMassive({
         fetch: ctx.port.fetchJson,
         url: endpoint(path, query, options.base),
-        auth: options.auth,
+        auth: { ...options.auth, workspaceRoot: ctx.workspace ?? options.auth.workspaceRoot },
         bucket: spec.bucket,
         ...(options.gate === undefined ? {} : { gate: options.gate }),
       });

@@ -84,13 +84,12 @@ export async function requestJson(options: JsonRequestOptions): Promise<unknown>
   try {
     response = await options.fetch(options.url, {
       method: 'GET',
+      redirect: 'manual',
       headers: { ...authHeaders(options.key) },
     });
-  } catch (error) {
-    throw new MassiveError(
-      'upstream',
-      `Massive 请求失败：${error instanceof Error ? error.message : String(error)}`,
-    );
+  } catch {
+    // 出站层异常可能包含请求头，不把原文传到数据面。
+    throw new MassiveError('upstream', 'Massive 请求失败，请检查网络或代理。');
   }
   if (response.status === 429) {
     options.gate?.penalize?.(options.bucket);
@@ -143,6 +142,5 @@ export function classifyMassiveError(
     if (error.code === 'unauthorized' || error.code === 'forbidden') return 'not-covered';
     return 'upstream-error';
   }
-  if (error instanceof Error && /rate-limited/.test(error.message)) return 'rate-limited';
   return undefined;
 }

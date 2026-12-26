@@ -1,6 +1,6 @@
 /** 外汇与加密 dataset：报价、最近成交与汇率换算。 */
 
-import { integerParam, massiveId, textParam, tickerPath, type MassiveDatasetSpec } from './factory.ts';
+import { massiveId, textParam, type MassiveDatasetSpec } from './factory.ts';
 
 function currencyOf(params: Readonly<Record<string, unknown>>, key: string): string {
   const value = textParam(params, key, { required: true, maxLength: 12 });
@@ -10,21 +10,6 @@ function currencyOf(params: Readonly<Record<string, unknown>>, key: string): str
 /** 外汇与加密 dataset。 */
 export function fxCryptoSymbolDatasets(): readonly MassiveDatasetSpec[] {
   return [
-    {
-      id: massiveId('fx-quotes'),
-      title: { zh: '外汇买卖报价', en: 'FX quotes' },
-      description: { zh: '一个外汇货币对的 BBO 报价历史', en: 'Historical best bid/ask quotes for one FX pair' },
-      bucket: 'currencies',
-      path: (params) => `/v3/quotes/${tickerPath(params)}`,
-      params: {
-        ticker: { type: 'string', description: '外汇代码，如 C:EURUSD' },
-        limit: { type: 'number', description: '返回条数（默认 100，最多 50000）' },
-      },
-      query: (params) => ({
-        limit: integerParam(params, 'limit', { min: 1, max: 50000, fallback: 100 }),
-        sort: 'timestamp.desc',
-      }),
-    },
     {
       id: massiveId('fx-last-quote'),
       title: { zh: '外汇最新报价', en: 'FX last quote' },
@@ -56,21 +41,6 @@ export function fxCryptoSymbolDatasets(): readonly MassiveDatasetSpec[] {
           ...(typeof precision === 'number' && Number.isInteger(precision) ? { precision } : {}),
         };
       },
-    },
-    {
-      id: massiveId('crypto-trades'),
-      title: { zh: '加密逐笔成交', en: 'Crypto trades' },
-      description: { zh: '一个加密货币对的逐笔成交（时间、价格、数量与交易所）', en: 'Tick trades for one crypto pair: time, price, size and exchange' },
-      bucket: 'currencies',
-      path: (params) => `/v3/trades/${tickerPath(params)}`,
-      params: {
-        ticker: { type: 'string', description: '加密代码，如 X:BTCUSD' },
-        limit: { type: 'number', description: '返回条数（默认 100，最多 50000）' },
-      },
-      query: (params) => ({
-        limit: integerParam(params, 'limit', { min: 1, max: 50000, fallback: 100 }),
-        sort: 'participant_timestamp.desc',
-      }),
     },
     {
       id: massiveId('crypto-last-trade'),

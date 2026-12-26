@@ -34,9 +34,6 @@ function failureOf(error: unknown, what: string): DetailResult<never> {
       return failure('not-covered', `${what}：${error.message}`);
     }
   }
-  if (error instanceof Error && /rate-limited/.test(error.message)) {
-    return failure('rate-limited', `${what}：${error.message}`);
-  }
   return failure('upstream-error', `${what}：${error instanceof Error ? error.message : String(error)}`);
 }
 

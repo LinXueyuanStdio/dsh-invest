@@ -24,6 +24,9 @@ const CLIENT_BANNER = clientBanner(pkg.name);
 const MARKERS = [
   'api.massive.com',
   'MASSIVE_API_KEY',
+  'auth_success',
+  '/v3/snapshot/indices',
+  'massive.options',
   '/v3/reference/tickers',
   '/v2/aggs/ticker/',
   '/v2/reference/news',

@@ -5,7 +5,6 @@ import {
   integerParam,
   massiveId,
   textParam,
-  tickerPath,
   type MassiveDatasetSpec,
 } from './factory.ts';
 
@@ -105,36 +104,6 @@ export function futuresDatasets(): readonly MassiveDatasetSpec[] {
           limit: integerParam(params, 'limit', { min: 1, max: 50000, fallback: 20 }),
         };
       },
-    },
-    {
-      id: massiveId('futures-trades'),
-      title: { zh: '期货逐笔成交', en: 'Futures trades' },
-      description: { zh: '一个期货合约的逐笔成交（时间、价格、数量与交易所）', en: 'Tick trades for one futures contract: time, price, size and exchange' },
-      bucket: 'futures',
-      path: (params) => `/futures/v1/trades/${tickerPath(params)}`,
-      params: {
-        ticker: { type: 'string', description: '合约代码，如 GCZ6' },
-        limit: { type: 'number', description: '返回条数（默认 100，最多 50000）' },
-      },
-      query: (params) => ({
-        limit: integerParam(params, 'limit', { min: 1, max: 50000, fallback: 100 }),
-        sort: 'timestamp.desc',
-      }),
-    },
-    {
-      id: massiveId('futures-quotes'),
-      title: { zh: '期货报价', en: 'Futures quotes' },
-      description: { zh: '一个期货合约的买卖报价历史', en: 'Historical bid/ask quotes for one futures contract' },
-      bucket: 'futures',
-      path: (params) => `/futures/v1/quotes/${tickerPath(params)}`,
-      params: {
-        ticker: { type: 'string', description: '合约代码，如 GCZ6' },
-        limit: { type: 'number', description: '返回条数（默认 100，最多 50000）' },
-      },
-      query: (params) => ({
-        limit: integerParam(params, 'limit', { min: 1, max: 50000, fallback: 100 }),
-        sort: 'timestamp.desc',
-      }),
     },
     {
       id: massiveId('futures-exchanges'),

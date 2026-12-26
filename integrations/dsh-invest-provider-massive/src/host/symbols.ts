@@ -63,3 +63,25 @@ export function massiveCryptoAccepts(ticker: string): boolean {
 export function massiveFuturesAccepts(ticker: string): boolean {
   return massiveFuturesSymbolOf(ticker) !== undefined;
 }
+
+/** OCC 紧凑合约代码。行权价为八位千分之一美元，到期日必须存在。 */
+export function massiveOptionSymbolOf(raw: string): string | undefined {
+  const ticker = raw.trim().toUpperCase();
+  const date = /^O:[A-Z][A-Z0-9.-]{0,5}(\d{2})(\d{2})(\d{2})[CP]\d{8}$/.exec(ticker);
+  if (!date) return undefined;
+  const iso = `20${date[1]}-${date[2]}-${date[3]}`;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(iso) ? ticker : undefined;
+}
+
+/** 行情、报价和推送共用同一套源侧代码和市场身份。 */
+export const instruments = {
+  stock: { symbol: massiveStockSymbolOf, bucket: 'stocks', market: 'stock', plane: 'stock:us', feed: 'stocks' },
+  index: { symbol: massiveIndexSymbolOf, bucket: 'indices', market: 'stock', plane: 'index:us', feed: 'indices' },
+  fx: { symbol: massiveFxSymbolOf, bucket: 'currencies', market: 'fx', plane: 'fx:global', feed: 'forex' },
+  crypto: { symbol: massiveCryptoSymbolOf, bucket: 'currencies', market: 'spot', plane: 'crypto:spot', feed: 'crypto' },
+  futures: { symbol: massiveFuturesSymbolOf, bucket: 'futures', market: 'stock', plane: 'future:us', feed: 'futures' },
+  option: { symbol: massiveOptionSymbolOf, bucket: 'options', market: 'stock', plane: 'option:us', feed: 'options' },
+} as const;
+
+export type MassiveInstrumentKind = keyof typeof instruments;

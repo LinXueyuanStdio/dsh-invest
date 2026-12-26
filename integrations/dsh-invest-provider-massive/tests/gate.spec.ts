@@ -24,7 +24,7 @@ describe('createTokenGate', () => {
   it('每个资产类别一份滑窗，互不挤占', async () => {
     const { gate } = clockGate(5);
     for (let i = 0; i < 5; i += 1) await gate.take('stocks');
-    await expect(gate.take('stocks')).rejects.toThrow(/rate-limited/);
+    await expect(gate.take('stocks')).rejects.toMatchObject({ code: 'rate-limited' });
     await gate.take('options');
     await gate.take('futures');
   });
@@ -32,7 +32,7 @@ describe('createTokenGate', () => {
   it('窗口过去后恢复', async () => {
     const { gate, advance } = clockGate(5);
     for (let i = 0; i < 5; i += 1) await gate.take('stocks');
-    await expect(gate.take('stocks')).rejects.toThrow(/rate-limited/);
+    await expect(gate.take('stocks')).rejects.toMatchObject({ code: 'rate-limited' });
     advance(60_000);
     await gate.take('stocks');
   });
@@ -48,7 +48,7 @@ describe('createTokenGate', () => {
   it('penalize 让这个桶继续等一个窗口', async () => {
     const { gate } = clockGate(5);
     gate.penalize!('stocks');
-    await expect(gate.take('stocks')).rejects.toThrow(/rate-limited/);
+    await expect(gate.take('stocks')).rejects.toMatchObject({ code: 'rate-limited' });
     await gate.take('options');
   });
 
@@ -56,5 +56,8 @@ describe('createTokenGate', () => {
     const { gate, sleeps } = clockGate(Number.POSITIVE_INFINITY);
     for (let i = 0; i < 50; i += 1) await gate.take('stocks');
     expect(sleeps).toEqual([]);
+    gate.penalize!('stocks');
+    await expect(gate.take('stocks')).rejects.toMatchObject({ code: 'rate-limited' });
+    await gate.take('options');
   });
 });

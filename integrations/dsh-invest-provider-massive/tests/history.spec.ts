@@ -121,3 +121,15 @@ describe('massiveHistoryFacet', () => {
     expect(fake.calls[0]!.url).toContain('resolution=1session');
   });
 });
+
+it('期权历史保留 O: 前缀，拒绝不合法的到期日，出站异常不回显认证信息', async () => {
+  const fake = portOf(() => { throw new Error('Authorization: Bearer test-secret'); });
+  const history = massiveHistoryFacet({ auth: envAuth('test-secret'), kind: 'option', now: () => NOW });
+  const series = { venue: 'massive.options', family: 'stock', symbol: 'o:spy280121c00750000', timeframe: '1d' } as const;
+  await expect(history.fetch({ series }, fake.port)).rejects.toMatchObject({
+    code: 'upstream', message: expect.not.stringContaining('test-secret'),
+  });
+  expect(fake.calls[0]!.url).toContain('/ticker/O%3ASPY280121C00750000/range/1/day/');
+  await expect(history.fetch({ series: { ...series, symbol: 'O:SPY280230P00750000' } }, fake.port)).rejects.toThrow();
+  expect(fake.calls).toHaveLength(1);
+});

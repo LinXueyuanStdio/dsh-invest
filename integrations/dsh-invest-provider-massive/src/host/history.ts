@@ -20,18 +20,12 @@ import {
   type MassiveTimeframe,
 } from '../shared/descriptor.ts';
 import type { MassiveAuthOptions } from './auth.ts';
-import type { MassiveBucket, TokenGate } from './gate.ts';
+import type { TokenGate } from './gate.ts';
 import { callMassive, classifyMassiveError, endpoint } from './http.ts';
 import { aggsBars, futuresBars } from './parse.ts';
-import {
-  massiveCryptoSymbolOf,
-  massiveFxSymbolOf,
-  massiveFuturesSymbolOf,
-  massiveIndexSymbolOf,
-  massiveStockSymbolOf,
-} from './symbols.ts';
+import { instruments, type MassiveInstrumentKind } from './symbols.ts';
 
-export type MassiveInstrumentKind = 'stock' | 'index' | 'fx' | 'crypto' | 'futures';
+export type { MassiveInstrumentKind } from './symbols.ts';
 
 export interface MassiveHistoryOptions {
   readonly auth: MassiveAuthOptions;
@@ -40,39 +34,6 @@ export interface MassiveHistoryOptions {
   readonly now?: () => number;
   readonly kind: MassiveInstrumentKind;
 }
-
-const SYMBOL_OF: Readonly<Record<MassiveInstrumentKind, (raw: string) => string | undefined>> = {
-  stock: massiveStockSymbolOf,
-  index: massiveIndexSymbolOf,
-  fx: massiveFxSymbolOf,
-  crypto: massiveCryptoSymbolOf,
-  futures: massiveFuturesSymbolOf,
-};
-
-/** 各 venue 的资产类别 bucket 与 K 线平面。 */
-const BUCKET: Readonly<Record<MassiveInstrumentKind, MassiveBucket>> = {
-  stock: 'stocks',
-  index: 'indices',
-  fx: 'currencies',
-  crypto: 'currencies',
-  futures: 'futures',
-};
-
-const PLANE: Readonly<Record<MassiveInstrumentKind, string>> = {
-  stock: 'stock:us',
-  index: 'index:us',
-  fx: 'fx:global',
-  crypto: 'crypto:spot',
-  futures: 'future:us',
-};
-
-const MARKET_KEY: Readonly<Record<MassiveInstrumentKind, string>> = {
-  stock: 'stock',
-  index: 'stock',
-  fx: 'fx',
-  crypto: 'spot',
-  futures: 'stock',
-};
 
 /** 纳秒时间戳（futures 聚合用纳秒窗口）。 */
 function nsOf(ms: number): string {
@@ -87,6 +48,7 @@ export function aggregateUrl(input: {
   readonly to: number;
   readonly limit: number;
   readonly adjusted: boolean;
+  readonly sort?: 'asc' | 'desc';
   readonly base?: string;
 }): string {
   const agg = AGG[input.timeframe];
@@ -94,7 +56,7 @@ export function aggregateUrl(input: {
     `/v2/aggs/ticker/${encodeURIComponent(input.ticker)}/range/${agg.multiplier}/${agg.timespan}/${input.from}/${input.to}`,
     {
       adjusted: input.adjusted,
-      sort: 'desc',
+      sort: input.sort ?? 'desc',
       limit: Math.min(AGG_LIMIT_MAX, input.limit * agg.base),
     },
     input.base,
@@ -130,15 +92,13 @@ export function futuresAggregateUrl(input: {
  */
 export function massiveHistoryFacet(options: MassiveHistoryOptions): HistoryFacet {
   const now = options.now ?? (() => Date.now());
-  const symbolOf = SYMBOL_OF[options.kind];
-  const bucket = BUCKET[options.kind];
-  const market = MARKET_KEY[options.kind];
+  const { symbol: symbolOf, market, bucket, plane } = instruments[options.kind];
   return {
     caps: {
       timeframes: [...TIMEFRAMES],
       pageSize: PAGE_SIZE,
       adjust: options.kind === 'stock' ? ['none', 'qfq'] : ['none'],
-      planes: { [market]: PLANE[options.kind] },
+      planes: { [market]: plane },
     },
     async fetch(q: HistoryQuery, port): Promise<InvestBarPage> {
       const ticker = symbolOf(q.series.symbol);
@@ -151,7 +111,7 @@ export function massiveHistoryFacet(options: MassiveHistoryOptions): HistoryFace
       const to = Number.isFinite(q.to) ? (q.to as number) : now();
       const limit = Math.max(1, Math.min(q.limit ?? DEFAULT_BARS, PAGE_SIZE));
       const from = Number.isFinite(q.from) ? (q.from as number) : to - limit * TIMEFRAME_MS[tf];
-      const adjusted = q.series.adjust === 'qfq';
+      const adjusted = options.kind === 'stock' && q.series.adjust === 'qfq';
 
       const url = options.kind === 'futures'
         ? futuresAggregateUrl({
