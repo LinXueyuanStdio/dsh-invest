@@ -150,11 +150,20 @@ export function SessionEquityPlot(props: SessionEquityPlotProps): ReactElement {
     : `${line} L ${lastCoord.x.toFixed(2)} ${plotBottom.toFixed(2)} L ${firstCoord.x.toFixed(2)} ${plotBottom.toFixed(2)} Z`;
 
   const timeTicks = equityTimeTicks(domain, clamp(Math.round(width / 110), 2, 6), locale);
-  const timeLabels = new Map<number, string>(
-    timeTicks.map((tick) => [tick.time, tick.label] as const),
-  );
-  timeLabels.set(domain.from, equityTimeText(domain.from, span, locale));
-  timeLabels.set(domain.to, equityTimeText(domain.to, span, locale));
+  // 首尾时间贴边显示，整点刻度居中。先为两端留出完整文字宽度。
+  const startLabel = equityTimeText(domain.from, span, locale);
+  const endLabel = equityTimeText(domain.to, span, locale);
+  const timeLabels = [{ time: domain.from, label: startLabel }];
+  let nextLeft = plotLeft + labelWidth(startLabel) + 10;
+  const endLeft = plotRight - labelWidth(endLabel);
+  for (const tick of timeTicks) {
+    const x = xOf(tick.time);
+    const half = labelWidth(tick.label) / 2;
+    if (x - half < nextLeft || x + half + 10 > endLeft) continue;
+    timeLabels.push(tick);
+    nextLeft = x + half + 10;
+  }
+  if (endLeft >= nextLeft) timeLabels.push({ time: domain.to, label: endLabel });
   const formatPercent = (value: number): string | undefined => {
     if (percentBase === undefined || !Number.isFinite(percentBase) || percentBase === 0) return undefined;
     return formatPct(((value - percentBase) / Math.abs(percentBase)) * 100);
@@ -307,23 +316,17 @@ export function SessionEquityPlot(props: SessionEquityPlotProps): ReactElement {
         </g>
       )}
       <g data-testid="session-equity-time-axis">
-        {[...timeLabels.entries()]
-          .sort(([left], [right]) => left - right)
-          .map(([time, label]) => {
-            const x = xOf(time);
-            const anchor = x < 24 ? 'start' : x > width - 24 ? 'end' : 'middle';
-            return (
-              <text
-                key={`time-${time}`}
-                className="dsh-invest-session-equity-axis-text"
-                x={clamp(x, 2, Math.max(2, width - 2))}
-                y={height - 7}
-                textAnchor={anchor}
-              >
-                {label}
-              </text>
-            );
-          })}
+        {timeLabels.map(({ time, label }) => (
+          <text
+            key={time}
+            className="dsh-invest-session-equity-axis-text"
+            x={xOf(time)}
+            y={height - 7}
+            textAnchor={time === domain.from ? 'start' : time === domain.to ? 'end' : 'middle'}
+          >
+            {label}
+          </text>
+        ))}
       </g>
       {lastPoint === undefined || lastX === undefined || lastY === undefined ? null : (
         <g>

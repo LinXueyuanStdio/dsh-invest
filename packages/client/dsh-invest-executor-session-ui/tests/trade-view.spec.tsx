@@ -94,6 +94,8 @@ it('renders the two CSV download actions when the host provides them', () => {
   );
   expect(html).toContain('data-trade-download="transactions"');
   expect(html).toContain('data-trade-download="positions"');
+  expect(html).toContain('导出交易');
+  expect(html).toContain('导出持仓');
   expect(html).toContain('transaction.csv');
   expect(html).toContain('position.csv');
 });
@@ -103,6 +105,7 @@ it('选中多个币种时保留账户数字，不加总为组合金额', () => {
   const html = renderToStaticMarkup(<TradeView view={sessionView()} selectedAccountIds={['a1', 'a3']}
     tradeStats={{ a1: stat, a3: stat }} />);
   expect(html).toContain('1,234.00');
+  expect(html).toContain('敞口 —');
   expect(html).not.toContain('2,468.00');
   expect(html).not.toContain('53,342.20');
 });

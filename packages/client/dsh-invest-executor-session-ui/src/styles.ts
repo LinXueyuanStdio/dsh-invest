@@ -1121,100 +1121,80 @@ export const SESSION_UI_CSS = `
   border: 0;
   background: transparent;
 }
-.dsh-invest-executor-session-trade { display: flex; flex-direction: column; gap: 10px; }
-/* 详情页比一屏高时让 pane 自己滚，卡片/KPI 不许被挤扁（挤扁后 overflow 会裁掉底部事实条）。 */
-.dsh-invest-executor-session-trade > * { flex: 0 0 auto; }
-.dsh-invest-executor-session-trade-exports {
-  display: inline-flex; align-items: center; gap: 5px; margin-left: auto;
+.dsh-invest-executor-session-trade { display: flex; flex-direction: column; gap: 16px; }
+.dsh-invest-executor-session-trade > * { flex: 0 0 auto; min-width: 0; }
+/* 曲线的账户筛选只管曲线。组合指标独立成组，账本始终占满下一行。 */
+.dsh-invest-executor-session-trade-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
-.dsh-invest-executor-session-trade-exports button {
-  height: 22px; padding: 0 7px; border: 1px solid var(--ex-line); border-radius: 6px;
-  background: transparent; color: var(--ex-muted); font: inherit; font-size: 9px; cursor: pointer;
-}
-.dsh-invest-executor-session-trade-exports button:hover { color: var(--ex-text); border-color: var(--ex-muted); }
-/* 旧详情页的四张统计卡:独立卡面 + 图标语义,数字用等宽字形保证纵向对位。 */
 .dsh-invest-executor-session-trade-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  margin: 0;
+  gap: 1px;
+  border: 1px solid var(--ex-line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--ex-line);
 }
 .dsh-invest-executor-session-trade-kpi {
   display: grid;
-  gap: 4px;
-  min-width: 0;
-  padding: 9px 10px 10px;
-  border: 1px solid var(--ex-line);
-  border-radius: 9px;
+  align-content: start;
+  gap: 3px;
+  padding: 10px 14px;
   background: var(--ex-panel);
+  overflow-wrap: anywhere;
 }
-.dsh-invest-executor-session-trade-kpi-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.dsh-invest-executor-session-trade-kpi-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: color-mix(in srgb, currentColor 12%, var(--ex-panel-2));
-  color: var(--ex-muted);
-}
-.dsh-invest-executor-session-trade-kpi-icon svg { width: 13px; height: 13px; }
-.dsh-invest-executor-session-trade-kpi[data-tone="up"] .dsh-invest-executor-session-trade-kpi-icon { color: var(--ex-up); }
-.dsh-invest-executor-session-trade-kpi[data-tone="down"] .dsh-invest-executor-session-trade-kpi-icon { color: var(--ex-down); }
-.dsh-invest-executor-session-trade-kpi-label {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ex-dim);
-  font-size: 10px;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.dsh-invest-executor-session-trade-kpi-label { color: var(--ex-muted); font-size: 12px; }
 .dsh-invest-executor-session-trade-kpi-value {
-  overflow: hidden;
+  margin: 0;
   color: var(--ex-text);
-  font-family: var(--ex-mono);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 500;
-  letter-spacing: -.01em;
-  line-height: 1.15;
+  line-height: 1.25;
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .dsh-invest-executor-session-trade-kpi[data-tone="up"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-up); }
 .dsh-invest-executor-session-trade-kpi[data-tone="down"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-down); }
 .dsh-invest-executor-session-trade-kpi[data-tone="warn"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-amber); }
-.dsh-invest-executor-session-trade-kpi[data-tone="warn"] .dsh-invest-executor-session-trade-kpi-icon { color: var(--ex-amber); }
-.dsh-invest-executor-session-trade-kpi-sub {
-  overflow: hidden;
-  color: var(--ex-dim);
-  font-size: 9.5px;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dsh-invest-executor-session-trade-kpi-sub { margin: 0; color: var(--ex-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+@container (min-width: 860px) {
+  .dsh-invest-executor-session-trade-overview { grid-template-columns: minmax(0, 1fr) clamp(210px, 24%, 280px); }
+  .dsh-invest-executor-session-trade-kpis { grid-template-columns: minmax(0, 1fr); }
+  .dsh-invest-executor-session-trade-kpi { align-content: center; }
+}
+@container (620px < width < 720px) {
+  .dsh-invest-executor-session-trade-kpi { padding-inline: 10px; }
+  .dsh-invest-executor-session-trade-kpi-value { font-size: 16px; }
+}
+@container (max-width: 620px) {
+  .dsh-invest-executor-session-trade-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dsh-invest-executor-session-trade-kpi { padding: 8px 12px; }
 }
 .dsh-invest-executor-session-trade-up { color: var(--ex-up) !important; }
 .dsh-invest-executor-session-trade-down { color: var(--ex-down) !important; }
-.dsh-invest-executor-session-equity { border: 1px solid var(--ex-line); border-radius: 10px; background: var(--ex-panel); overflow: hidden; }
-.dsh-invest-executor-session-equity header { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--ex-line); }
-.dsh-invest-executor-session-equity header h3 { margin: 0; color: var(--ex-text); font-size: 12px; font-weight: 600; }
-.dsh-invest-executor-session-equity header span { color: var(--ex-dim); font-size: 9.5px; }
-.dsh-invest-executor-session-equity-empty { display: grid; gap: 3px; padding: 20px 12px; text-align: center; }
-.dsh-invest-executor-session-equity-empty b { color: var(--ex-muted); font-size: 11px; font-weight: 550; }
-.dsh-invest-executor-session-equity-empty span { color: var(--ex-dim); font-size: 9.5px; line-height: 1.5; }
-.dsh-invest-executor-session-account-ledger { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid var(--ex-line); }
-.dsh-invest-executor-session-account-ledger-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; padding: 10px 0 6px; }
-.dsh-invest-executor-session-account-ledger-head b { color: var(--ex-text); font-size: 12px; font-weight: 600; }
-.dsh-invest-executor-session-account-ledger-count { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9.5px; }
-.dsh-invest-executor-session-account-ledger-tools { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; margin-left: auto; }
-.dsh-invest-executor-session-account-ledger-tools .dsh-invest-executor-session-trade-exports { margin-left: 0; }
+.dsh-invest-executor-session-equity { display: flex; flex-direction: column; border: 1px solid var(--ex-line); border-radius: 12px; background: var(--ex-panel); }
+.dsh-invest-executor-session-equity header { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; padding: 12px 14px; border-bottom: 1px solid var(--ex-line); }
+.dsh-invest-executor-session-equity header h3 { margin: 0; color: var(--ex-text); font-size: 13px; font-weight: 500; }
+.dsh-invest-executor-session-equity header span { color: var(--ex-muted); font-size: 11px; }
+.dsh-invest-executor-session-equity-empty { flex: 1; display: grid; align-content: center; gap: 3px; padding: 20px 12px; text-align: center; }
+.dsh-invest-executor-session-equity-empty b { color: var(--ex-text); font-size: 13px; font-weight: 500; }
+.dsh-invest-executor-session-equity-empty span { color: var(--ex-muted); font-size: 11px; line-height: 1.5; }
+.dsh-invest-executor-session-account-ledger { display: flex; flex-direction: column; min-width: 0; gap: 8px; }
+.dsh-invest-executor-session-account-ledger-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.dsh-invest-executor-session-account-ledger-head > b,
+.dsh-invest-executor-session-account-ledger-head h3 { margin: 0; color: var(--ex-text); font-size: 13px; font-weight: 500; }
+.dsh-invest-executor-session-account-ledger-count { margin-left: 8px; color: var(--ex-muted); font-size: 11px; font-weight: 400; }
+.dsh-invest-executor-session-account-ledger-tools,
+.dsh-invest-executor-session-trade-exports { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .dsh-invest-executor-session-account-slice {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  overflow-wrap: anywhere;
   padding: 6px 0;
   border-top: 1px solid var(--ex-line);
 }
@@ -1224,28 +1204,30 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-account-slice-cell { min-width: 62px; color: var(--ex-muted); font-family: var(--ex-mono); font-size: 10.5px; text-align: right; }
 .dsh-invest-executor-session-account-slice-cell small { display: block; color: var(--ex-dim); font-family: inherit; font-size: 8.5px; }
 .dsh-invest-executor-session-account-empty { margin: 0; padding: 12px 0; color: var(--ex-dim); font-size: 10.5px; }
-.dsh-invest-executor-session-ledger-group-trigger {
-  height: 22px;
+.dsh-invest-executor-session-trade-exports button,
+.dsh-invest-executor-session-account-ledger .dsh-invest-executor-session-ledger-group-trigger {
+  height: 28px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 0 5px 0 7px;
+  padding: 0 8px;
   border: 1px solid var(--ex-line);
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
-  color: var(--ex-dim);
-  font: inherit;
-  font-size: 9.5px;
+  color: var(--ex-muted);
+  font-size: 12px;
   white-space: nowrap;
-  cursor: pointer;
 }
-.dsh-invest-executor-session-ledger-group-trigger:hover { border-color: var(--ex-line-2); color: var(--ex-muted); }
+@media (hover: hover) {
+  .dsh-invest-executor-session-trade-exports button:hover,
+  .dsh-invest-executor-session-account-ledger .dsh-invest-executor-session-ledger-group-trigger:hover { border-color: var(--ex-line-2); color: var(--ex-text); }
+}
 .dsh-invest-executor-session-ledger-group-trigger[aria-expanded="true"] { color: var(--ex-text); }
 .dsh-invest-executor-session-ledger-group-trigger[data-grouped="true"] {
   border-color: color-mix(in srgb, var(--ex-green) 30%, var(--ex-line));
   background: color-mix(in srgb, var(--ex-green) 8%, transparent);
 }
-.dsh-invest-executor-session-ledger-group-trigger b { color: var(--ex-muted); font-weight: 560; }
+.dsh-invest-executor-session-ledger-group-trigger b { color: var(--ex-text); font-weight: 500; }
 .dsh-invest-executor-session-ledger-group-trigger svg { width: 10px; height: 10px; flex: 0 0 auto; }
 .dsh-invest-executor-session-ledger-scroll {
   max-width: 100%;
@@ -1263,17 +1245,17 @@ export const SESSION_UI_CSS = `
   outline: 2px solid color-mix(in srgb, var(--ex-green) 55%, transparent);
   outline-offset: 1px;
 }
-.dsh-invest-executor-session-ledger-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.dsh-invest-executor-session-ledger-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 .dsh-invest-executor-session-ledger-table th,
 .dsh-invest-executor-session-ledger-table td {
-  padding: 6px 9px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--ex-line);
   font-weight: 400;
   text-align: right;
   white-space: nowrap;
 }
 .dsh-invest-executor-session-ledger-table tbody:last-child > tr:last-child > * { border-bottom: 0; }
-.dsh-invest-executor-session-ledger-table thead th { background: var(--ex-panel); color: var(--ex-dim); font-size: 9px; letter-spacing: .02em; }
+.dsh-invest-executor-session-ledger-table thead th { background: var(--ex-panel-2); color: var(--ex-muted); font-size: 11px; }
 .dsh-invest-executor-session-ledger-table th[aria-sort="ascending"] .dsh-invest-executor-session-ledger-sort,
 .dsh-invest-executor-session-ledger-table th[aria-sort="descending"] .dsh-invest-executor-session-ledger-sort { color: var(--ex-text); }
 .dsh-invest-executor-session-ledger-table th[data-ledger-account-col] {
@@ -1287,10 +1269,10 @@ export const SESSION_UI_CSS = `
   box-shadow: 8px 0 10px -10px rgba(0, 0, 0, .55);
   text-align: left;
 }
-.dsh-invest-executor-session-ledger-table thead th[data-ledger-account-col] { z-index: 3; }
+.dsh-invest-executor-session-ledger-table thead th[data-ledger-account-col] { z-index: 3; background: var(--ex-panel-2); }
 .dsh-invest-executor-session-ledger-account-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; max-width: 200px; }
-.dsh-invest-executor-session-ledger-account-copy b { max-width: 100%; overflow: hidden; color: var(--ex-text); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-invest-executor-session-ledger-account-copy span { max-width: 100%; overflow: hidden; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-ledger-account-copy b { max-width: 100%; overflow-wrap: anywhere; color: var(--ex-text); font-size: 12px; font-weight: 500; white-space: normal; }
+.dsh-invest-executor-session-ledger-account-copy span { max-width: 100%; overflow-wrap: anywhere; color: var(--ex-muted); font-family: var(--ex-mono); font-size: 11px; white-space: normal; }
 .dsh-invest-executor-session-ledger-sort {
   display: inline-flex;
   align-items: center;
@@ -1299,13 +1281,15 @@ export const SESSION_UI_CSS = `
   border: 0;
   background: transparent;
   color: inherit;
-  font: inherit;
+  font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
 }
 .dsh-invest-executor-session-ledger-sort:hover { color: var(--ex-text); }
+/* 数字列的箭头留在左边，表头与金额共用右边缘。 */
+.dsh-invest-executor-session-ledger-table th[data-ledger-col] .dsh-invest-executor-session-ledger-sort-arrow { order: -1; }
 .dsh-invest-executor-session-ledger-sort-arrow { display: inline-block; width: 7px; flex: 0 0 auto; color: var(--ex-green); font-size: 7px; line-height: 1; text-align: center; }
-.dsh-invest-executor-session-ledger-cell { color: var(--ex-muted); font-family: var(--ex-mono); }
+.dsh-invest-executor-session-ledger-cell { color: var(--ex-text); }
 .dsh-invest-executor-session-ledger-group-row th {
   padding: 5px 10px;
   border-top: 1px solid var(--ex-line);
@@ -1313,9 +1297,9 @@ export const SESSION_UI_CSS = `
   background: var(--ex-panel-2);
   text-align: left;
 }
-.dsh-invest-executor-session-ledger-group-label { position: sticky; left: 10px; display: inline-block; color: var(--ex-text); font-size: 10px; font-weight: 600; }
-.dsh-invest-executor-session-ledger-group-count { margin-left: 6px; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; }
-.dsh-invest-executor-session-ledger-group-total { margin-left: 8px; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; }
+.dsh-invest-executor-session-ledger-group-label { position: sticky; left: 10px; display: inline-block; color: var(--ex-text); font-size: 12px; font-weight: 500; }
+.dsh-invest-executor-session-ledger-group-count { margin-left: 6px; color: var(--ex-muted); font-family: var(--ex-mono); font-size: 11px; }
+.dsh-invest-executor-session-ledger-group-total { margin-left: 8px; color: var(--ex-muted); font-family: var(--ex-mono); font-size: 11px; }
 .dsh-invest-executor-session-ledger-table tbody tr[data-account-slice]:hover > * { background: var(--ex-panel-2); }
 /* ── 订单 / 成交历史 ─────────────────────────────────────────── */
 .dsh-invest-executor-session-records { display: flex; flex-direction: column; gap: 10px; }
@@ -2763,9 +2747,6 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-executor-name,
   .dsh-invest-executor-session-executor-kind { font-size: 12px; }
   .dsh-invest-executor-session-executor-menu { width: min(230px, calc(100vw - 36px)); }
-  .dsh-invest-executor-session-trade-kpis { grid-template-columns: 1fr 1fr; }
-  .dsh-invest-executor-session-trade-kpi { padding: 8px 9px; }
-  .dsh-invest-executor-session-trade-kpi-value { font-size: 16px; }
   /* 窄栏里账户名独占一行，四个事实并排等宽；不然 4×62px 会被挤到第二行。 */
   .dsh-invest-executor-session-account-slice-main { flex: 1 1 100%; }
   .dsh-invest-executor-session-account-slice-cell { flex: 1 1 0; min-width: 0; text-align: left; }
@@ -2799,9 +2780,7 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-filter-clear { height: 32px; padding: 0 10px; font-size: 11px; }
   .dsh-invest-executor-session-record-status { margin-left: auto; }
   .dsh-invest-executor-session-record-facts { grid-template-columns: 1fr; }
-  .dsh-invest-executor-session-account-slice-cell { min-width: 70px; }
-  .dsh-invest-executor-session-account-ledger-head { gap: 5px 6px; }
-  .dsh-invest-executor-session-account-ledger-tools { gap: 4px; }
+  .dsh-invest-executor-session-account-ledger-tools { flex: 1 1 100%; justify-content: space-between; }
   .dsh-invest-executor-session-ledger-table th,
   .dsh-invest-executor-session-ledger-table td { padding: 6px 8px; }
   .dsh-invest-executor-session-ledger-table th[data-ledger-account-col] { min-width: 132px; max-width: 168px; }
@@ -2834,7 +2813,8 @@ export const SESSION_UI_CSS = `
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .dsh-invest-executor-session-ledger-group-trigger { height: 40px; padding: 0 10px; border-radius: 10px; font-size: 12px; }
+  .dsh-invest-executor-session-trade-exports button,
+  .dsh-invest-executor-session-account-ledger .dsh-invest-executor-session-ledger-group-trigger { height: 40px; padding: 0 10px; border-radius: 10px; font-size: 12px; }
   .dsh-invest-executor-session-ledger-sort { min-height: 40px; }
   .dsh-invest-executor-session-ledger-table th,
   .dsh-invest-executor-session-ledger-table td { padding: 11px 9px; font-size: 12px; }

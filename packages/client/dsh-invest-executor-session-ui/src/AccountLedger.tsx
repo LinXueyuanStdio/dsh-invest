@@ -128,10 +128,12 @@ export function AccountLedger({
   return (
     <section className="dsh-invest-executor-session-account-ledger" data-account-ledger>
       <div className="dsh-invest-executor-session-account-ledger-head">
-        <b>{t('executor.trade.accountLedger')}</b>
-        <span className="dsh-invest-executor-session-account-ledger-count" data-ledger-count>
-          {t('executor.account.count', { count: slices.length })}
-        </span>
+        <h3>
+          {t('executor.trade.accountLedger')}
+          <span className="dsh-invest-executor-session-account-ledger-count" data-ledger-count>
+            {t(slices.length === 1 ? 'executor.trade.ledgerGroupCountOne' : 'executor.trade.ledgerGroupCountOther', { count: slices.length })}
+          </span>
+        </h3>
         <span className="dsh-invest-executor-session-account-ledger-tools">
           {slices.length === 0 ? null : (
             <Menu
@@ -182,10 +184,14 @@ export function AccountLedger({
           {hasExports ? (
             <span className="dsh-invest-executor-session-trade-exports" data-trade-exports>
               {onDownloadTransactions === undefined ? null : (
-                <button type="button" data-trade-download="transactions" onClick={onDownloadTransactions}>{t('executor.trade.downloadTransactions')}</button>
+                <button type="button" data-trade-download="transactions" title={t('executor.trade.downloadTransactions')} onClick={onDownloadTransactions}>
+                  {t('executor.trade.exportTransactions')}
+                </button>
               )}
               {onDownloadPositions === undefined ? null : (
-                <button type="button" data-trade-download="positions" onClick={onDownloadPositions}>{t('executor.trade.downloadPositions')}</button>
+                <button type="button" data-trade-download="positions" title={t('executor.trade.downloadPositions')} onClick={onDownloadPositions}>
+                  {t('executor.trade.exportPositions')}
+                </button>
               )}
             </span>
           ) : null}

@@ -390,38 +390,38 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
             <span className="dsh-invest-session-equity-backfill" role="status">{t('trading.session.equity.backfilling')}</span>
           ) : null}
         </div>
+        {accounts === undefined || accounts.length <= 1 ? null : (
+          <Menu
+            open={accountOpen}
+            portal
+            align="end"
+            selection="fill"
+            selectedId={account === undefined || account === '' ? 'all' : account}
+            items={[
+              { id: 'all', label: t('trading.session.equity.allAccounts') },
+              ...accounts.map((entry) => ({ id: entry.accountId, label: entry.label })),
+            ]}
+            onSelect={(id) => {
+              setAccountOpen(false);
+              onAccountChange?.(id === 'all' ? '' : id);
+            }}
+            onClose={() => { setAccountOpen(false); }}
+            anchor={(
+              <button
+                type="button"
+                className="dsh-invest-session-equity-account"
+                data-testid="session-equity-account"
+                aria-haspopup="menu"
+                aria-expanded={accountOpen}
+                onClick={() => { setAccountOpen((value) => !value); }}
+              >
+                <span>{accountLabel}</span>
+                <ChevronDown size={12} aria-hidden="true" />
+              </button>
+            )}
+          />
+        )}
         <div className="dsh-invest-session-equity-tools">
-          {accounts === undefined || accounts.length <= 1 ? null : (
-            <Menu
-              open={accountOpen}
-              portal
-              align="end"
-              selection="fill"
-              selectedId={account === undefined || account === '' ? 'all' : account}
-              items={[
-                { id: 'all', label: t('trading.session.equity.allAccounts') },
-                ...accounts.map((entry) => ({ id: entry.accountId, label: entry.label })),
-              ]}
-              onSelect={(id) => {
-                setAccountOpen(false);
-                onAccountChange?.(id === 'all' ? '' : id);
-              }}
-              onClose={() => { setAccountOpen(false); }}
-              anchor={(
-                <button
-                  type="button"
-                  className="dsh-invest-session-equity-account"
-                  data-testid="session-equity-account"
-                  aria-haspopup="menu"
-                  aria-expanded={accountOpen}
-                  onClick={() => { setAccountOpen((value) => !value); }}
-                >
-                  <span>{accountLabel}</span>
-                  <ChevronDown size={12} aria-hidden="true" />
-                </button>
-              )}
-            />
-          )}
           <div className="dsh-invest-session-equity-range" role="group" aria-label={t('trading.session.equity.range.label')}>
             {RANGES.map((entry) => (
               <button

@@ -33,44 +33,6 @@ function percentText(value: number): string {
   return `${Math.abs(value).toFixed(2)}%`;
 }
 
-function WalletGlyph(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 16.5z" />
-      <path d="M4 8h14" />
-      <circle cx="16.5" cy="13.5" r="1" />
-    </svg>
-  );
-}
-
-function TrendGlyph(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <path d="m4 16 5-5 4 3 7-7" />
-      <path d="M15 7h5v5" />
-    </svg>
-  );
-}
-
-function GaugeGlyph(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <path d="M4 17a8 8 0 1 1 16 0" />
-      <path d="m12 17 4-4" />
-      <circle cx="12" cy="17" r="1.2" />
-    </svg>
-  );
-}
-
-function ClockGlyph(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <circle cx="12" cy="12" r="8" />
-      <path d="M12 7.5V12l3 2" />
-    </svg>
-  );
-}
-
 /** 选中的账户只有币种相同才可以直接相加。 */
 export function comparableSlices(slices: readonly PortfolioSlice[]): boolean {
   return slices.length === 1 || (slices.length > 1 && slices.every((slice) =>
@@ -114,7 +76,7 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
     : (positionsValue / equityValue) * 100;
   const pnlTone = pnlValue === undefined || pnlValue === 0 ? 'flat' : pnlValue < 0 ? 'down' : 'up';
   const openCount = portfolio.openOrders + portfolio.pendingApprovals;
-  const cards = [
+  const metrics = [
     {
       key: 'equity',
       label: t('executor.trade.equity'),
@@ -123,7 +85,6 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
         ? (currencies === '' ? t('executor.trade.currency.native') : currencies)
         : t('executor.trade.equitySub', { value: money(t, startingEquity) }),
       tone: 'flat',
-      icon: <WalletGlyph />,
     },
     {
       key: 'pnl',
@@ -133,17 +94,13 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
         ? t('executor.trade.positionCount', { count: view.positions.length })
         : t('executor.trade.pnlSub', { value: signedPercent(returnPct) }),
       tone: pnlTone,
-      icon: <TrendGlyph />,
     },
     {
       key: 'positions',
       label: t('executor.trade.positions'),
       value: positionsValue === undefined ? t('executor.unread') : money(t, positionsValue),
-      sub: exposurePct === undefined
-        ? t('executor.trade.positionsSub.empty')
-        : t('executor.trade.positionsSub', { value: percentText(exposurePct) }),
+      sub: t('executor.trade.positionsSub', { value: exposurePct === undefined ? t('executor.dash') : percentText(exposurePct) }),
       tone: 'flat',
-      icon: <GaugeGlyph />,
     },
     {
       key: 'open',
@@ -151,35 +108,33 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
       value: String(openCount),
       sub: t('executor.trade.openSub', { orders: portfolio.openOrders, approvals: portfolio.pendingApprovals }),
       tone: portfolio.pendingApprovals > 0 ? 'warn' : 'flat',
-      icon: <ClockGlyph />,
     },
   ];
   return (
     <section className="dsh-invest-executor-session-pane dsh-invest-executor-session-trade" data-trade>
-      <div className="dsh-invest-executor-session-trade-kpis">
-        {cards.map((card) => (
-          <div key={card.key} className="dsh-invest-executor-session-trade-kpi" data-kpi={card.key} data-tone={card.tone}>
-            <div className="dsh-invest-executor-session-trade-kpi-head">
-              <span className="dsh-invest-executor-session-trade-kpi-icon" aria-hidden="true">{card.icon}</span>
-              <span className="dsh-invest-executor-session-trade-kpi-label">{card.label}</span>
+      <div className="dsh-invest-executor-session-trade-overview">
+        {equityCard ?? (
+          <div className="dsh-invest-executor-session-equity" data-equity-placeholder>
+            <header>
+              <h3>{t('executor.trade.equityCurve')}</h3>
+              <span>{t('executor.trade.equityCurveSub')}</span>
+            </header>
+            <div className="dsh-invest-executor-session-equity-empty">
+              <b>{t('executor.trade.equityEmptyTitle')}</b>
+              <span>{t('executor.trade.equityEmptyBody')}</span>
             </div>
-            <strong className="dsh-invest-executor-session-trade-kpi-value">{card.value}</strong>
-            <span className="dsh-invest-executor-session-trade-kpi-sub">{card.sub}</span>
           </div>
-        ))}
+        )}
+        <dl className="dsh-invest-executor-session-trade-kpis">
+          {metrics.map((metric) => (
+            <div key={metric.key} className="dsh-invest-executor-session-trade-kpi" data-kpi={metric.key} data-tone={metric.tone}>
+              <dt className="dsh-invest-executor-session-trade-kpi-label">{metric.label}</dt>
+              <dd className="dsh-invest-executor-session-trade-kpi-value">{metric.value}</dd>
+              <dd className="dsh-invest-executor-session-trade-kpi-sub">{metric.sub}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
-      {equityCard ?? (
-        <div className="dsh-invest-executor-session-equity" data-equity-placeholder>
-          <header>
-            <h3>{t('executor.trade.equityCurve')}</h3>
-            <span>{t('executor.trade.equityCurveSub')}</span>
-          </header>
-          <div className="dsh-invest-executor-session-equity-empty">
-            <b>{t('executor.trade.equityEmptyTitle')}</b>
-            <span>{t('executor.trade.equityEmptyBody')}</span>
-          </div>
-        </div>
-      )}
       <AccountLedger
         t={t}
         view={view}

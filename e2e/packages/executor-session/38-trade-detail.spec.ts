@@ -196,6 +196,33 @@ test.describe('US-38 交易详情', () => {
 
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail.png') });
 
+    // 全屏时曲线与组合指标并排，账户表仍在两者下方。
+    const overviewLayout = () => trade.evaluate((pane) => {
+      const rect = (selector: string) => pane.querySelector(selector)!.getBoundingClientRect();
+      const chart = rect('[data-testid="session-equity"]');
+      const equity = rect('[data-kpi="equity"]');
+      const pnl = rect('[data-kpi="pnl"]');
+      const open = rect('[data-kpi="open"]');
+      const ledger = rect('[data-account-ledger]');
+      const ticks = Array.from(pane.querySelectorAll('[data-testid="session-equity-time-axis"] text'), (node) => node.getBoundingClientRect());
+      return {
+        columns: equity.left >= chart.right ? 1 : equity.top === open.top ? 4 : equity.top === pnl.top ? 2 : 0,
+        chartFirst: equity.left >= chart.right || equity.top >= chart.bottom,
+        ledgerBelow: ledger.top >= Math.max(chart.bottom, open.bottom),
+        overflow: pane.scrollWidth > pane.clientWidth + 1,
+        tickOverlap: ticks.some((tick, i) => i > 0 && ticks[i - 1]!.right > tick.left),
+      };
+    });
+    const expectLayout = (columns: number) => expect.poll(overviewLayout).toEqual({
+      columns, chartFirst: true, ledgerBelow: true, overflow: false, tickOverlap: false,
+    });
+    await expectLayout(4);
+    await page.getByRole('button', { name: /^(Fullscreen|全屏)$/u }).first().click();
+    await expectLayout(1);
+    await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-wide.png') });
+    await page.getByRole('button', { name: /^(Exit fullscreen|退出全屏)$/u }).first().click();
+    await expectLayout(4);
+
     // 账户筛选只改曲线：切到永续，大数字从组合权益换成该账户权益。
     await card.locator('[data-testid="session-equity-account"]').click();
     const option = page.locator('[role="menuitem"]').filter({ hasText: /binance\/perp|Binance Perp/i });
@@ -252,6 +279,8 @@ test.describe('US-38 交易详情', () => {
     // 390 宽：账户权益表在自己的滚动区里横向滑动，首列账户固定，页面本身不溢出。
     await page.setViewportSize({ width: 390, height: 900 });
     await page.waitForTimeout(300);
+    await expectLayout(2);
+    await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-390.png') });
     const ledgerScroll = trade.locator('[data-account-ledger-scroll]');
     await expect(ledgerScroll).toBeVisible();
     const ledgerMetrics = await ledgerScroll.evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
