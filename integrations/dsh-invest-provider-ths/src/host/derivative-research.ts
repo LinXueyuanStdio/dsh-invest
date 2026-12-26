@@ -41,8 +41,8 @@ function positions(r: Row) {
 }
 
 const day = project(r => ({ name: shanghaiDate(r.timestamp), facts: [
-  fact('开盘', 'Open', r.open_price), fact('最高', 'High', r.high_price), fact('最低', 'Low', r.low_price),
-  { ...fact('收盘', 'Close', r.close_price), trend: true }, fact('成交量', 'Volume', r.volume), fact('成交额', 'Turnover', r.turnover, 'amount'),
+  { ...fact('开盘', 'Open', r.open_price), metric: 'open' }, { ...fact('最高', 'High', r.high_price), metric: 'high' }, { ...fact('最低', 'Low', r.low_price), metric: 'low' },
+  { ...fact('收盘', 'Close', r.close_price), trend: true }, { ...fact('成交量', 'Volume', r.volume), metric: 'volume' }, fact('成交额', 'Turnover', r.turnover, 'amount'),
   fact('持仓量', 'Open interest', r.open_interest)] }));
 const points = project(r => ({ name: clock(r.timestamp), facts: [
   { ...fact('价格', 'Price', r.price), trend: true }, fact('成交量', 'Volume', r.volume), fact('成交额', 'Turnover', r.turnover, 'amount')] }));

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ResearchRow } from '../../shared/research-scenes.ts';
 import { toneOf } from '../format.ts';
 import type { Translate } from '../i18n.ts';
+import { Candles, priceBars } from './research-graphics.tsx';
 import { Sparkline } from './sparkline.tsx';
 
 type Props = { rows: ResearchRow[]; t: Translate };
@@ -58,8 +59,9 @@ export function Trend({ rows, locale, t }: Props & { locale: string }) {
   }
   const label = locale.startsWith('zh') ? first.zh : first.en;
   const format = (n: number) => first.format === 'percent' ? pct(n) : String(n);
-  const high = Math.max(...points);
-  const low = Math.min(...points);
+  const bars = priceBars(rows);
+  const high = Math.max(...(bars?.map(bar => bar.high) ?? points));
+  const low = Math.min(...(bars?.map(bar => bar.low) ?? points));
   const tone = toneOf(points[0]! - points[points.length - 1]!);
   return <div className="dsh-invest-market-insight">
     <div className="dsh-invest-market-readout">
@@ -68,7 +70,8 @@ export function Trend({ rows, locale, t }: Props & { locale: string }) {
       <span>{t('insight.high')} {format(high)}　{t('insight.low')} {format(low)}</span>
     </div>
     <div className="dsh-invest-market-series">
-      <Sparkline points={points.reverse()} label={label} tone={tone} area />
+      {bars ? <Candles bars={bars} low={low} high={high} locale={locale} />
+        : <Sparkline points={points.reverse()} label={label} tone={tone} area />}
       <span>{rows[rows.length - 1]!.name}</span><span>{rows[0]!.name}</span>
     </div>
   </div>;
@@ -102,7 +105,7 @@ export function Distribution({ rows, t, basis, selected, choose }: Props & {
     if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   const entries = [...counts].sort((a, b) => Number(a[0] === 'missing') - Number(b[0] === 'missing') || b[1] - a[1]);
-  if (entries.length < 2 || entries.length > 6) return null;
+  if (entries.length < 2 || entries.length > 8) return null;
   const labels: Record<string, string> = { up: t('insight.positive'), down: t('insight.negative'), flat: t('insight.zero'), missing: t('insight.missing') };
   const active = entries.find(([id]) => id === selected) ?? entries[0]!;
   return <div className="dsh-invest-market-insight">

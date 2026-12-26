@@ -92,3 +92,16 @@ it('omits invalid contract intervals and retains the last trade date', async () 
   expect(view.queryAll('.dsh-invest-market-timeline svg')).toHaveLength(1);
   expect(view.text()).toContain('2025-11-21');
 });
+
+it('plots daily candles from the earliest bar, taking extremes from highs and lows', async () => {
+  const rows = ['2026-11-02', '2026-11-01'].map(name => ({ name, facts: [
+    { metric: 'open', value: 10 }, { metric: 'high', value: 14 }, { metric: 'low', value: 4 },
+    { trend: true, value: 9 }, { metric: 'volume', value: 0 },
+  ].map(f => ({ ...f, zh: '价', en: 'Price' })) }));
+  const fake = framesData({ 'market:futures-daily': { rows } });
+  view = mount(createElement(ResearchPanel, { ctx: context(fake.api), view: 'futDay' }));
+  await flush();
+  expect(view.query('.dsh-invest-market-readout')?.textContent).toContain('High 14');
+  expect(view.query('.dsh-invest-market-candles title')?.textContent).toContain('2026-11-01');
+  expect(view.queryAll('.dsh-invest-market-candles g[data-direction=down]')).toHaveLength(2);
+});

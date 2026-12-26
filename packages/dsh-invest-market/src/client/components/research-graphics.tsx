@@ -47,3 +47,46 @@ export function Allocation({ row, locale, t }: { row: ResearchRow; locale: strin
     </div>)}</dl>
   </div>;
 }
+
+type Bar = { open: number; high: number; low: number; close: number; volume: number; row: ResearchRow };
+
+export function priceBars(rows: ResearchRow[]): Bar[] | undefined {
+  const bars: Bar[] = [];
+  for (const row of rows) {
+    const cell = (key: string) => row.facts?.find(f => f.metric === key)?.value;
+    const open = cell('open');
+    const high = cell('high');
+    const low = cell('low');
+    const close = row.facts?.find(f => f.trend)?.value;
+    const volume = cell('volume');
+    if (typeof open !== 'number' || typeof high !== 'number' || typeof low !== 'number' ||
+      typeof close !== 'number' || typeof volume !== 'number' || volume < 0 ||
+      high < Math.max(open, close) || low > Math.min(open, close)) return undefined;
+    bars.push({ open, high, low, close, volume, row });
+  }
+  return bars.reverse();
+}
+
+export function Candles({ bars, low, high, locale }: { bars: Bar[]; low: number; high: number; locale: string }) {
+  const maxVolume = Math.max(1, ...bars.map(bar => bar.volume));
+  const y = (n: number) => high === low ? 48 : 4 + 88 * (high - n) / (high - low);
+  const step = 600 / bars.length;
+  const w = Math.min(14, step * .68);
+  const labels = (row: ResearchRow) => row.facts?.filter(f => f.metric || f.trend)
+    .map(f => (locale.startsWith('zh') ? f.zh : f.en) + ' ' + f.value).join(' · ');
+  return <svg className="dsh-invest-market-candles" role="img" aria-label={labels(bars[bars.length - 1]!.row)}
+    viewBox="0 0 600 132" preserveAspectRatio="none">
+    <path d="M0 48H600 M0 98H600" stroke="var(--market-border)" strokeDasharray="3 4" />
+    {bars.map(({ open, high, low, close, volume, row }, i) => {
+      const h = volume / maxVolume * 28;
+      return <g key={i} transform={'translate(' + (i + .5) * step + ' 0)'}
+        data-direction={close > open ? 'up' : close < open ? 'down' : 'flat'} fill="currentColor">
+        <title>{row.name} · {labels(row)}</title>
+        <rect x={-step / 2} width={step} height="132" fill="transparent" />
+        <line x1="0" x2="0" y1={y(high)} y2={y(low)} stroke="currentColor" vectorEffect="non-scaling-stroke" />
+        <rect x={-w / 2} y={y(Math.max(open, close))} width={w} height={Math.max(1, Math.abs(y(open) - y(close)))} />
+        <rect x={-w / 2} y={132 - h} width={w} height={h} opacity=".55" />
+      </g>;
+    })}
+  </svg>;
+}

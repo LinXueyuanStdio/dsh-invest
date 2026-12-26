@@ -11,13 +11,15 @@ export interface Manager {
   returnPct?: number;
 }
 
+const metrics = ['return', 'peer', 'rank', 'open', 'high', 'low', 'volume'] as const;
+
 export interface ResearchRow {
   companyId?: string;
   ref?: string;
   cursor?: string;
   published?: number;
   seats?: { id: string; name: string; side: 'buy' | 'sell' }[];
-  facts?: { trend?: boolean; metric?: 'return' | 'peer' | 'rank'; zh: string; en: string; value: number | string | null; format?: 'amount' | 'percent' }[];
+  facts?: { trend?: boolean; metric?: typeof metrics[number]; zh: string; en: string; value: number | string | null; format?: 'amount' | 'percent' }[];
   name: string;
   code?: string;
   note?: string;
@@ -78,7 +80,7 @@ function validate(data: unknown): true | string {
     if (row.target !== undefined && (!isRecord(row.target) || !isText(row.target.ticker) || !isText(row.target.venue))) return 'Invalid target';
     if (row.facts !== undefined && (!Array.isArray(row.facts) || !row.facts.every(f => isRecord(f) && isText(f.zh) && isText(f.en)
       && (f.value === null || isNumber(f.value) || isText(f.value))
-      && (f.metric === undefined || f.metric === 'return' || f.metric === 'peer' || f.metric === 'rank')
+      && (f.metric === undefined || metrics.some(key => key === f.metric))
       && (f.trend === undefined || typeof f.trend === 'boolean')
       && (f.format === undefined || f.format === 'amount' || f.format === 'percent')))) return 'Invalid figures';
     if (row.seats !== undefined && (!Array.isArray(row.seats) || !row.seats.every(s => isRecord(s) && isText(s.name)
