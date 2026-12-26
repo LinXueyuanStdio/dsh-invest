@@ -265,7 +265,8 @@ export function sceneQuery(id: string, input: Readonly<Row>) {
     const tag_id = channels.get(input.channel);
     if (!tag_id) invalid('Invalid news category');
     if (id === 'ths:api-flash-refresh') return { tag_id, seq: input.cursor, create_time_ms: input.published };
-    return { tag_id, seq: '0' };
+    if (input.before !== undefined && (typeof input.before !== 'string' || !/^\d+$/u.test(input.before))) invalid('Invalid news cursor');
+    return { tag_id, seq: input.before ?? '0' };
   }
   if (id === 'ths:api-article' && 'article' in input) {
     if (typeof input.article !== 'string' || !/^[\w.~+=-]+$/u.test(input.article) || /^\.{1,2}$/u.test(input.article)) invalid('Invalid article id');

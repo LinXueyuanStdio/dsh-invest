@@ -113,14 +113,20 @@ const pool = project(row => ({ name: row.name, target: stockTarget(row), code: t
   facts: [fact('最新价', 'Last', row.last_price), fact('换手率', 'Turnover rate', row.turnover_ratio_pct, 'percent'),
     fact('首次封板', 'First hit', row.first_limit_time ?? row.first_seal_time), fact('成交额', 'Turnover', row.turnover, 'amount')].filter(f => f.value != null) }));
 
+const topics = project(row => ({ name: row.title, url: articleUrl(row.url), date: text(row.source_created_at), code: text(row.pin_label),
+    note: text(row.propagation_chain) }), 'items');
+
 export const research = {
   auction: project(row => ({ name: row.name, code: text(row.ticker), target: stockTarget(row),
     changePct: number(row.auction_pct), price: number(row.auction_price), amount: number(row.auction_amount),
     note: Array.isArray(row.tags) ? row.tags.map(text).filter(Boolean).join(' · ') : undefined })),
   ipo: project(row => ({ name: row.name, code: text(row.ticker), subscriptionCode: text(row.subscription_code),
     subscription: text(row.subscription_date), listing: text(row.listing_date), price: number(row.issue_price) })),
-  topics: project(row => ({ name: row.title, url: articleUrl(row.url), date: text(row.source_created_at), code: text(row.pin_label),
-    note: text(row.propagation_chain) }), 'items'),
+  topics(data: unknown) {
+    const page = topics(data);
+    const next = object(data) && data.has_more === true ? text(data.next_cursor) : undefined;
+    return next ? { ...page, next } : page;
+  },
   review,
   pool,
   boards: project(row => {

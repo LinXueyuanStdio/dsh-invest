@@ -17,8 +17,8 @@
  *    注册组件的 `.ranking` 上;
  *  · **服务面** `ctx.investHome`:登录协议 + 布局订阅/保存 + 搜索来源注册。
  *
- * 首页**自己**注册内建 `discover`(order 30)、`hot`(order 40)与 `guide`(order 50)
- * 三个 tab,priority 都是 -1:旧版 viben 也注册同 id 的条目(priority 0),按席位规则
+ * 首页**自己**注册内建 `discover`(order 30)、`news`(order 35)、`hot`(order 40)与 `guide`(order 50)
+ * 四个 tab,priority 都是 -1:旧版 viben 也注册同 id 的条目(priority 0),按席位规则
  * 被内建的遮蔽;旧首页 + 新 viben 则只剩 viben 那一条。关注/推荐仍归 provider(10 / 20)。
  * 引导 tab 讲的是「用 DSH 创造模式给投资面板加页面」,「在创造模式里打开」走核心的
  * `startCreatorSession`(新建空白会话 + 创造模式 + 预填提示词)。
@@ -31,6 +31,7 @@
  * @module dsh-invest-home/client
  */
 
+import { NewsTab } from './news/tab.tsx';
 import type { HomeOpenTarget } from '../shared/cards.ts';
 import { createElement, type ReactElement } from 'react';
 import { startCreatorSession } from 'dsh-invest/client';
@@ -278,6 +279,7 @@ function makeDiscoverTabPage(deps: {
         ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
         openInstrument: deps.openers.openInstrument,
         openPage: deps.openers.openPage,
+        openTab: props.openTab,
         ...(deps.pages === undefined ? {} : { pages: deps.pages }),
     });
   };
@@ -584,19 +586,10 @@ function makeGuideTabPage(deps: {
   };
 }
 
-/**
- * 注册引导 tab（order 50）。
- *
- * 引导页不声明子席位：它讲的是「让创造模式写新页面」，不接收下游条目。
- * @param ctx - 插件 context。
- * @param slots - 席位面。
- * @param component - tab 组件。
- * @param label - 标题 thunk。
- * @param warn - 诊断出口。
- * @returns 撤销函数。
- */
-function registerGuideTab(
-  ctx: ClientCtx,
+/** 资讯和引导没有子席位，共用首页的注册和销毁路径。 */
+function registerSimpleTab(
+  id: 'news' | 'guide',
+  order: number,
   slots: SlotsLike,
   component: (props: InvestHomeTabProps) => ReactElement,
   label: () => string,
@@ -604,22 +597,22 @@ function registerGuideTab(
 ): () => void {
   try {
     return slots.inject(HOME_TABS_SLOT, () => {
-      if (entrySeated(slots, HOME_TABS_SLOT, GUIDE_TAB_ID)) return undefined;
+      if (entrySeated(slots, HOME_TABS_SLOT, id)) return undefined;
       try {
         return slots.register({
           name: HOME_TABS_SLOT,
-          id: GUIDE_TAB_ID,
-          order: 50,
+          id,
+          order,
           priority: -1,
           label,
         }, component);
       } catch (error) {
-        warn(`引导 tab 注册被拒:${messageOf(error)}`);
+        warn(`${id} tab 注册被拒:${messageOf(error)}`);
         return undefined;
       }
     });
   } catch (error) {
-    warn(`引导 tab 席位注入失败:${messageOf(error)}`);
+    warn(`${id} tab 席位注入失败:${messageOf(error)}`);
     return () => undefined;
   }
 }
@@ -824,8 +817,13 @@ export function apply(ctx: ClientCtx): void {
       () => translateWith(localeSource, 'tab.hot'),
       warn,
     );
-    const disposeGuideTab = registerGuideTab(
-      ctx,
+    const disposeNewsTab = registerSimpleTab(
+      'news', 35, slots,
+      props => createElement(NewsTab, { ...props, data }),
+      () => translateWith(localeSource, 'tab.news'), warn,
+    );
+    const disposeGuideTab = registerSimpleTab(
+      GUIDE_TAB_ID, 50,
       slots,
       makeGuideTabPage({ ...(report === undefined ? {} : { report }) }),
       () => translateWith(localeSource, 'tab.guide'),
@@ -855,6 +853,7 @@ export function apply(ctx: ClientCtx): void {
       disposeSearch();
       disposeHomeCardPage();
       disposeGuideTab();
+      disposeNewsTab();
       disposeRankingTab();
       disposeDiscoverTab();
       if (typeof disposeNav === 'function') disposeNav();

@@ -7,7 +7,7 @@
  *  · `integrations/dsh-invest-provider-tencent-finance/src/shared/datasets.ts`
  *    （`tencent:index-quotes` / `tencent:turnover`）
  *  · `integrations/dsh-invest-provider-eastmoney/src/shared/datasets.ts`
- *    （`eastmoney:breadth` / `movers` / `hotspots` / `trends` / `headlines` / `flash`）
+ *    （`eastmoney:breadth` / `movers` / `hotspots` / `trends`）
  *
  * provider 改字段时这里会先红（页面渲染不出），这正是要的：不要静默画半张表。
  *
@@ -312,14 +312,6 @@ export interface TrendsPayload {
   readonly series: readonly IndexTrend[];
   readonly unavailable: readonly string[];
 }
-
-// ── eastmoney:headlines / flash ────────────────────────────────────────────
-// 条目/载荷在 `shared/live-scenes.ts`，这里只做转发。
-
-export type {
-  MarketNewsItem as NewsItem,
-  MarketNewsPayload as NewsPayload,
-} from '../shared/live-scenes.ts';
 
 // ── eastmoney:index-constituents ───────────────────────────────────────────
 

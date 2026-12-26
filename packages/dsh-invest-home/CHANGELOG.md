@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Changed
+- 首页新增资讯标签，支持宽屏双栏、缓存预读、自动翻页和按需展开正文。数据中心的资讯入口同步跳转。
 - **`home.cards.list` 默认只回卡片摘要**：`id`/`local`/名称/启停/位置/跨度与可用性；
   dataset/scene/variants 与双语描述收进 `detail:"full"`，避免一页卡片把工具结果撑到截断。
 

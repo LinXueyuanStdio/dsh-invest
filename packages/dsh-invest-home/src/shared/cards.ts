@@ -244,4 +244,6 @@ export interface HomeCardProps extends GlobalStandardProps {
   /** 第三段 `name` 只是 header 的显示名：没有目录/简况的标的按它显示，不给就露裸代码。 */
   openInstrument(target: HomeOpenTarget, template?: string, name?: string): void;
   openPage(pageId: string): void;
+  /** 切换当前首页的标签，旧宿主没有这个入口。 */
+  openTab?(id: string): void;
 }

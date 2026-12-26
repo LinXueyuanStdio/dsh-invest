@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Home",
-    "description": "Invest home page: an account/search/messages row above a tab strip that downstream plugins can inject into; requires dsh-invest; optional."
+    "description": "Invest home page: account, search and messages above extensible tabs including Discover and News; requires dsh-invest; optional."
   }
 }

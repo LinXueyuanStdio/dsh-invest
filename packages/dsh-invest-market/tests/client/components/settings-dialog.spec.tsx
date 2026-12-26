@@ -67,7 +67,7 @@ describe('SettingsDialog', () => {
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain(DICT_EN['settings.title']);
     expect(panel?.textContent).toContain(DICT_EN['settings.hint']);
-    expect(panel?.querySelectorAll('[data-settings-row]')).toHaveLength(5);
+    expect(panel?.querySelectorAll('[data-settings-row]')).toHaveLength(4);
     expect(panel?.textContent).toContain(DICT_EN['section.globalIndices']);
     expect(panel?.textContent).toContain(DICT_EN['section.crossAsset']);
     expect(panel?.textContent).toContain(DICT_EN['section.indexFutures']);
@@ -86,10 +86,10 @@ describe('SettingsDialog', () => {
 
   it('上移一行：DOM 顺序变化', async () => {
     mounted = mountDialog();
-    const up = dialog()?.querySelector<HTMLButtonElement>('[data-settings-row="global.news"] button[aria-label^="Move up"]')!;
+    const up = dialog()?.querySelector<HTMLButtonElement>('[data-settings-row="global.movers"] button[aria-label^="Move up"]')!;
     await flush(() => { up.click(); });
     const ids = [...(dialog()?.querySelectorAll('[data-settings-row]') ?? [])].map((node) => node.getAttribute('data-settings-row'));
-    expect(ids).toEqual(['global.cross-asset', 'global.indices', 'global.futures', 'global.news', 'global.movers']);
+    expect(ids).toEqual(['global.cross-asset', 'global.indices', 'global.movers', 'global.futures']);
   });
 
   it('恢复默认：清掉这一页的记录', async () => {

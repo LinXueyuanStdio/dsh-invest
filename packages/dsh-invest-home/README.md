@@ -66,8 +66,7 @@ pnpm dev:web                                  # 重启 dsh web
 - **并购重组**（`eastmoney:ma`，双列）：最近披露的并购事件，带交易标的/买方/进展/
   金额，整卡点击进详情（并购标的未必上市，没有行内标的动作）；
 - **数据中心**（`eastmoney:data-center`）：**静态入口**，没有 dataset；卡片 body 画
-  公告/研报/数据/资讯四个入口，每个入口与整卡标题都切到行情页（`market`，由
-  `dsh-invest-market` 注册），没有详情组件。
+  公告、研报、数据和资讯四个入口。资讯打开首页的资讯标签，其余入口和标题打开行情页。
 
 0 个占位位置。没有数据源插件时，首页仍按 seed 画「待安装数据源 + 需要安装哪个
 插件」；数据源注册了但客户端卡片没跟上时显示「卡片组件未加载」——那是「插件没装/
@@ -173,6 +172,19 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
 发现面是 `dsh-invest-home.discover` 席位（single，priority 最小者生效）。首页的默认
 容器以 priority `1000` 注册；下游用更低的 priority 可以整页替换发现面，卸载后自动
 回到默认面。`?dsh-invest-home=default` 是只在本次页面生命周期内生效的逃生口，不写盘。
+
+## 资讯
+
+「发现」与「热榜」之间的 `news` 标签提供 7×24 快讯、要闻、热门专题和分类快讯。
+面板宽度达到 780px 时，右栏同时显示要闻或快讯。相邻标签预读本地缓存，进入资讯后只订阅
+可见栏目。滚动接近列表末尾时自动加载更多，也可手动加载。搜索范围是已加载的标题和摘要。
+分类快讯可按频道刷新和翻阅历史，点开标题才请求正文。
+
+首页负责注册以下场景，沿用原有 ID，保留数据源绑定。独立安装首页即可使用。
+
+- 要闻和快讯用 `market:headlines`、`market:flash`。
+- 同花顺专题、分类快讯、增量刷新和正文用 `market:topics`、`market:news-by-category`、
+  `market:flash-refresh`、`market:article`，需要配置同花顺 API Key。
 
 ## 热榜（分类榜单）
 

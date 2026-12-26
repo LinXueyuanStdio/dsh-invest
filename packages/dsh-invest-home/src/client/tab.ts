@@ -16,6 +16,8 @@ export interface InvestHomeTabProps {
   readonly locale?: string;
   /** 这个 tab 现在是不是可见的那一个。轮询/定时器应当按它停表。 */
   readonly active: boolean;
+  /** 在当前首页内切换到另一个标签。 */
+  readonly openTab?: (id: string) => void;
   /**
    * 预热信号:这一页是相邻页(左右各一格),用户很可能马上滑到。
    *

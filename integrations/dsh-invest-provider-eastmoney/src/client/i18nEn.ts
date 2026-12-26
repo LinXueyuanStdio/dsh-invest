@@ -84,7 +84,7 @@ export const DICT_EN = {
   'ma.amount': 'Amount',
 
   'dc.caption': 'Data entries',
-  'dc.captionHint': 'Browse on Markets',
+  'dc.captionHint': 'Markets and news',
   'dc.announcements': 'Announcements',
   'dc.announcementsHint': 'New issues and company filings',
   'dc.research': 'Research',
@@ -93,7 +93,7 @@ export const DICT_EN = {
   'dc.dataHint': 'Macro and market data',
   'dc.news': 'News',
   'dc.newsHint': 'Headlines and 7×24 flashes',
-  'dc.note': 'Opens the market page; announcements/research live in instrument details',
+  'dc.note': 'Find announcements and research in instrument details.',
 
 
   'detail.ma': 'Recent M&A and restructuring',

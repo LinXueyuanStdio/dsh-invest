@@ -202,3 +202,14 @@ it('keeps the reported precision of cash ratios and distinguishes turnover multi
   expect(query.get('report')).toBe(report);
   expect(payload).toMatchObject({ rows: [{ facts: [{ value: '89.12000000%' }, { value: '2.800' }, { value: null }] }] });
 });
+
+it('uses the last opaque sequence for historical news and respects the topic end marker', async () => {
+  const before = '9007199254740993123';
+  const page = await scene('market:news-by-category', { channel: 'us', before }, { items: [] });
+  expect(Object.fromEntries(page.query)).toMatchObject({ seq: before, tag_id: '21107' });
+  const topics = await scene('market:topics', { limit: 10 }, { items: [{ title: 'A' }], has_more: true, next_cursor: 'page-B' });
+  expect(topics.payload).toMatchObject({ next: 'page-B' });
+  const end = await scene('market:topics', { cursor: 'page-B', limit: 10 }, { items: [], has_more: false, next_cursor: 'page-C' });
+  expect(end.query.get('cursor')).toBe('page-B');
+  expect(end.payload).not.toHaveProperty('next');
+});

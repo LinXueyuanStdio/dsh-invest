@@ -80,22 +80,6 @@ it('期权链按行权价排序，保留单边和同档调整合约，退出后�
   expect(fake.liveOf('instrument:option-chain')).toBe(0);
 });
 
-it('快讯能按摘要筛选，清除空结果后恢复列表', async () => {
-  const fake = await render('news', { 'market:flash': { items: [
-    { id: 'a', title: 'First', summary: 'Gold', time: '2026-12-25 16:00:30' },
-    { id: 'b', title: 'Second', summary: '', time: '2026-12-24 10:00:30' },
-  ] } });
-  await search('GOLD');
-  expect(view.queryAll('li')).toHaveLength(1);
-  expect(view.query('li p')?.textContent).toBe('Gold');
-  expect(view.text()).toContain('12-25');
-  await search('missing');
-  expect(view.text()).toContain('No matches');
-  await search('');
-  expect(view.queryAll('li')).toHaveLength(2);
-  expect(fake.callsOf('market:flash')).toBe(1);
-});
-
 it('搜索预测结果能看见第四个选项，清空后仍按默认数量显示', async () => {
   const fake = await render('prediction', { 'market:prediction-polymarket': { rows: [
     { id: 'a', question: 'Winner?', outcomes: ['A', 'B', 'C', 'Fourth'].map(label => ({ ticker: label, label, price: 0.25 })) },

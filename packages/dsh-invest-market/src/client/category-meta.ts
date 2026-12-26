@@ -25,7 +25,6 @@ export const MARKET_CATEGORY_IDS: readonly MarketCategoryId[] = [
   'etf',
   'futures',
   'options',
-  'news',
   'gold',
   'convertible',
   'all',
@@ -46,8 +45,6 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
       'market:futures',
       'market:us-movers',
       'market:hk-movers',
-      'market:headlines',
-      'market:flash',
     ],
   },
   {
@@ -151,16 +148,6 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
       'market:option-varieties', 'market:option-contracts', 'instrument:option-chain',
       'market:options-contract', 'market:options-daily', 'market:options-intraday',
       'market:options-session',
-    ],
-  },
-  {
-    id: 'news',
-    titleKey: 'category.news',
-    summaryKey: 'category.news.summary',
-    coverage: 'partial',
-    datasets: [
-      'market:flash', 'market:topics', 'market:news-by-category',
-      'market:flash-refresh', 'market:article',
     ],
   },
   {

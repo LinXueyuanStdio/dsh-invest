@@ -166,9 +166,6 @@ export const RESEARCH_SCENES = [
   entry('market:options-session', 'options', '交易时段', 'Trading hours'),
   entry('instrument:notices', 'a-share', '公告列表', 'Announcements'),
   entry('instrument:notice', 'a-share', '公告解读', 'Announcement notes'),
-  entry('market:news-by-category', 'news', '分类快讯', 'By category'),
-  entry('market:flash-refresh', 'news', '后续快讯', 'Newer stories'),
-  entry('market:article', 'news', '资讯正文', 'Full story'),
   entry('market:auction-benchmark', 'a-share', '竞价风向标', 'Opening auction'),
   entry('market:limit-statistics', 'a-share', '涨停强度', 'Limit-up strength'),
   entry('market:opened-limits', 'a-share', '炸板池', 'Reopened limits'),
@@ -181,7 +178,6 @@ export const RESEARCH_SCENES = [
   entry('market:futures-main', 'futures', '主力合约', 'Active contracts'),
   entry('market:option-varieties', 'options', '期权品种', 'Option classes'),
   entry('market:option-contracts', 'options', '期权合约', 'Option contracts'),
-  entry('market:topics', 'news', '热门专题', 'Trending stories'),
   entry('instrument:auction', 'a-share', '个股集合竞价', 'Stock opening auction'),
   entry('instrument:stock-events', 'a-share', '近期异动解读', 'Recent stock events'),
 ];

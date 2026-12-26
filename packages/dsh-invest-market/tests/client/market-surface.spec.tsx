@@ -1,5 +1,5 @@
 /**
- * 行情页的壳：十三个分类 tab、懒挂载、手势、滚动复位与页头。
+ * 行情页的壳：十二个分类 tab、懒挂载、手势、滚动复位与页头。
  *
  * 分类页自己的内容与数据态在 `tests/client/tabs/*` 与 `tests/client/modules/*` 里
  * 钉住；这里只回答「壳有没有把页面、焦点、滚动与手势接对」。
@@ -60,10 +60,6 @@ const FRAMES: Record<string, unknown> = {
   'market:hotspots': { industry: [], concept: [], unavailable: [] },
   'market:hot-sectors': { rows: [] },
   'market:capital-flow': { rows: [], basis: 'main' },
-  'eastmoney:headlines': { items: [{ id: '1', title: '要闻', time: '2026-11-20 14:32:00', summary: '摘要' }] },
-  'eastmoney:flash': { items: [{ id: '2', title: '快讯', time: '2026-11-20 14:31:00', summary: '' }] },
-  'market:headlines': { items: [{ id: '1', title: '要闻', time: '2026-11-20 14:32:00', summary: '摘要' }] },
-  'market:flash': { items: [{ id: '2', title: '快讯', time: '2026-11-20 14:31:00', summary: '' }] },
 };
 
 /** 挂行情页。 */
@@ -107,11 +103,11 @@ function selected(view: Mounted): string | null {
 }
 
 describe('行情页的壳', () => {
-  it('十三个分类 tab，默认落在全球，全球页内容可见', async () => {
+  it('十二个分类 tab，默认落在全球，全球页内容可见', async () => {
     mounted = mountSurface();
     await settle();
     const tabs = mounted.queryAll('[role="tab"]');
-    expect(tabs).toHaveLength(13);
+    expect(tabs).toHaveLength(12);
     expect(selected(mounted)).toBe('global');
     // 当前面板不是 aria-hidden，且能看到全球指数。
     const panel = mounted.query('[role="tabpanel"][data-category="global"]');

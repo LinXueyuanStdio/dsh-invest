@@ -34,7 +34,6 @@ import type { HomeOpenTarget } from '../../shared/cards.ts';
 import {
   createElement,
   useCallback,
-  useEffect,
   useMemo,
   useState,
   type ComponentType,
@@ -109,6 +108,7 @@ export interface DiscoverSurfaceProps {
   openInstrument(target: HomeOpenTarget, template?: string, name?: string): boolean;
   /** 切到一级导航页;没有导航壳时返回 false。 */
   openPage(pageId: string): boolean;
+  openTab?(id: string): void;
   /** 当前布局(只有默认面收)。 */
   readonly config?: HomeLayoutSnapshot;
   /** 单卡组件账本,按卡 id 取(只有默认面收)。 */
@@ -228,46 +228,6 @@ function placeholderOf(layout: HomeLayoutState): ReactElement {
     }, layoutStatusText(layout)));
 }
 
-/** 首页的滚动容器(HomePage 的根节点);详情栈只记录/恢复它的位置。 */
-const HOME_ROOT_SELECTOR = '.dsh-invest-home-root';
-
-/**
- * 找滚动容器。
- *
- * 优先取外壳自己的祖先:同一套工作台可能同时挂在两个席位(右栏 tab 与左栏面板),
- * 全局查第一个会把滚动写到另一个席位的根上。没有祖先时(测试/精简宿主)退回文档里
- * 的那个,失败开放。
- * @param node - 外壳的 DOM 节点。
- * @returns 滚动容器;找不到时 null(调用方据此跳过)。
- */
-function scrollRootOf(node: HTMLElement | null): HTMLElement | null {
-  const ancestor = node?.closest(HOME_ROOT_SELECTOR);
-  if (ancestor instanceof HTMLElement) return ancestor;
-  if (typeof document === 'undefined') return null;
-  const found = document.querySelector(HOME_ROOT_SELECTOR);
-  return found instanceof HTMLElement ? found : null;
-}
-
-/**
- * 打开详情的那个控件:卡片标题(没有标题时退回卡片本身)。
- *
- * 不按 `options.id` 查账本 —— 账本里没有 DOM;按容器给卡槽写的 `data-card-id`
- * 找,与卡片外框的结构约定一致。焦点只可能还给还挂在页面上的元素。
- * @param root - 发现面的 DOM 根。
- * @param cardId - 卡 id。
- * @returns 可聚焦元素;找不到时 null。
- */
-function openerOf(root: ParentNode | null, cardId: string): HTMLElement | null {
-  if (root === null) return null;
-  for (const node of root.querySelectorAll('[data-card-id]')) {
-    if (node.getAttribute('data-card-id') !== cardId) continue;
-    const title = node.querySelector('.dsh-invest-home-card-title');
-    if (title instanceof HTMLElement) return title;
-    if (node instanceof HTMLElement) return node;
-  }
-  return null;
-}
-
 /**
  * 一个卡片面的外壳。
  * @param props - 席位面、环境与打开动作。
@@ -379,6 +339,7 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     openCardDetail,
     openInstrument: props.openInstrument,
     openPage: props.openPage,
+    openTab: props.openTab,
   };
 
   const dict = props.locale !== undefined && props.locale.toLowerCase().startsWith('en') ? DICT_EN : DICT_ZH;

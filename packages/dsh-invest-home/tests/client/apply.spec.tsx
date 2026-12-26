@@ -450,7 +450,7 @@ function layoutFrame(revision: number): unknown {
     const owners = host.registrations.filter((entry) => entry.spec['id'] === HOME_SLOT_OWNER_ID);
     expect(owners).toHaveLength(1);
     const tabs = host.registrations.filter((entry) => entry.spec['name'] === HOME_TABS_SLOT);
-    expect(tabs.map((entry) => entry.spec['id'])).toEqual(['discover', 'hot', 'guide']);
+    expect(tabs.map((entry) => entry.spec['id'])).toEqual(['discover', 'hot', 'news', 'guide']);
     const surfaces = host.registrations.filter((entry) => entry.spec['name'] === HOME_DISCOVER_SLOT);
     expect(surfaces).toHaveLength(1);
   });

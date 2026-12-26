@@ -407,6 +407,7 @@ export function HomePage(props: HomePageProps): ReactElement {
         const owner = {
           ...(props.locale === undefined ? {} : { locale: props.locale }),
           active: tab.id === activeTab?.id && pageVisible,
+          openTab: selectTab,
           ...(tab.id === activeTab?.id || Math.abs(index - activeIndex) > 1 ? {} : { warm: true }),
           ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
           ...(props.workspace === undefined ? {} : { workspace: props.workspace }),

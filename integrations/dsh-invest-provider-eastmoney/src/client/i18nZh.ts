@@ -83,7 +83,7 @@ export const DICT_ZH = {
   'ma.amount': '金额',
 
   'dc.caption': '数据入口',
-  'dc.captionHint': '在行情页查看',
+  'dc.captionHint': '行情与资讯',
   'dc.announcements': '公告',
   'dc.announcementsHint': '新股与公司公告',
   'dc.research': '研报',
@@ -92,7 +92,7 @@ export const DICT_ZH = {
   'dc.dataHint': '宏观与市场数据',
   'dc.news': '资讯',
   'dc.newsHint': '要闻与 7×24 快讯',
-  'dc.note': '入口打开行情页；公告/研报在标的详情查看',
+  'dc.note': '公告和研报可在标的详情查看',
 
 
   'detail.ma': '近期并购重组',

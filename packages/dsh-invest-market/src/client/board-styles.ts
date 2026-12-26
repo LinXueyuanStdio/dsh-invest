@@ -114,22 +114,9 @@ ${INSIGHT_CSS}
   min-width: 0;
 }
 
-.dsh-invest-market-filter input:focus-visible,
-.dsh-invest-market-news-details summary:focus-visible {
+.dsh-invest-market-filter input:focus-visible {
   outline: 2px solid var(--market-accent);
   outline-offset: 1px;
-}
-
-.dsh-invest-market-news-details {
-  grid-column: 2;
-  font-size: 12px;
-  color: var(--market-text-soft);
-}
-
-.dsh-invest-market-news-details summary {
-  cursor: pointer;
-  width: fit-content;
-  padding: 4px 0;
 }
 
 .dsh-invest-market-rankings {
@@ -317,8 +304,7 @@ ${INSIGHT_CSS}
   .dsh-invest-market-filter input,
   .dsh-invest-market-research input,
   .dsh-invest-market-research-search input { font-size: 16px; }
-  .dsh-invest-market-panel .dsh-invest-market-segment,
-  .dsh-invest-market-news-details summary { min-height: 40px; }
+  .dsh-invest-market-panel .dsh-invest-market-segment { min-height: 40px; }
 }
 
 @media (hover: hover) {
@@ -329,7 +315,6 @@ ${INSIGHT_CSS}
   .dsh-invest-market-research button.dsh-invest-market-research-line:hover {
     background: var(--market-hover);
   }
-  .dsh-invest-market-news a:hover { text-decoration: underline; }
 }
 
 .dsh-invest-market-research-tools,

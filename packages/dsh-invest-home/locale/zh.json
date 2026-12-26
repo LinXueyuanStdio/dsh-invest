@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "首页",
-    "description": "投资首页：头像、搜索与消息一行，下面是可被下游插件注入的 tablist；需要 dsh-invest；可选。"
+    "description": "投资首页：头像、搜索与消息一行，下方提供发现、资讯等可扩展标签页；需要 dsh-invest；可选。"
   }
 }

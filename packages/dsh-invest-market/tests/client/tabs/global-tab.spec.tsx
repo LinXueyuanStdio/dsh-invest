@@ -83,17 +83,7 @@ function crossAssetFrames(): Record<string, unknown> {
   };
 }
 
-/** 一帧资讯。 */
-function newsFrame(): Record<string, unknown> {
-  return {
-    items: [
-      { id: '1', title: '日韩股市收跌', time: '2026-11-20 14:32:00', summary: '摘要一' },
-      { id: '2', title: '港股走弱', time: '2026-11-20 14:31:00', summary: '第二条摘要' },
-    ],
-  };
-}
-
-/** 十个分类的占位（全球页不读，但 props 要求完整）。 */
+/** 分类的占位（全球页不读，但 props 要求完整）。 */
 const CATEGORIES: readonly MarketCategory[] = MARKET_CATEGORY_IDS.map((id) => ({
   id,
   titleKey: 'category.global',
@@ -116,10 +106,6 @@ function mountGlobal(options: {
       ...crossAssetFrames(),
       'market:world-indices': worldFrame(),
       'market:futures': futuresFrame(),
-      'market:headlines': newsFrame(),
-      'market:flash': newsFrame(),
-      'eastmoney:headlines': newsFrame(),
-      'eastmoney:flash': newsFrame(),
     }).api,
     localeSource: createLocaleSource(),
     nonce: 0,
@@ -205,29 +191,14 @@ describe('GlobalTab', () => {
     }));
   });
 
-  it('要闻第一条带摘要，其余与快讯都收成单行', async () => {
-    mounted = mountGlobal();
-    await flush();
-    const cards = mounted.queryAll('.dsh-invest-market-news-card');
-    expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['headlines', 'flash']);
-    expect(cards[0]?.textContent).toContain('摘要一');
-    expect(cards[0]?.textContent).not.toContain('第二条摘要');
-    expect(cards[1]?.textContent).toContain('日韩股市收跌');
-  });
-
-  it('一条 dataset 缺失只坏一个分区，资讯照常', async () => {
+  it('全球指数缺失时股指期货仍然可读', async () => {
     mounted = mountGlobal({
-      data: framesData({
-        'market:headlines': newsFrame(),
-        'market:flash': newsFrame(),
-        'eastmoney:headlines': newsFrame(),
-        'eastmoney:flash': newsFrame(),
-      }).api,
+      data: framesData({ 'market:futures': futuresFrame() }).api,
     });
     await flush();
     const worldSection = mounted.query('section[data-section="global-indices"]');
     expect(worldSection?.textContent).toContain('No data');
-    expect(mounted.queryAll('.dsh-invest-market-news-card')[0]?.textContent).toContain('日韩股市收跌');
+    expect(mounted.queryAll('.dsh-invest-market-quote-item')).toHaveLength(8);
   });
 
   it('全空时给可重试的整页空卡', async () => {

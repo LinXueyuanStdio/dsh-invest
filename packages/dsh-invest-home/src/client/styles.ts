@@ -15,8 +15,10 @@
  */
 
 import { STORY_CSS } from './news/story-styles.ts';
+import { NEWS_CSS } from './news/styles.ts';
 
 export const HOME_CSS = `
+${NEWS_CSS}
 ${STORY_CSS}
 /*
  * 令牌在页面根与**账号弹窗**上都定义:弹窗 portal 到 body,不在页面根的子树里,

@@ -20,7 +20,6 @@ import {
   LayoutGrid,
   Layers,
   ScrollText,
-  Newspaper,
   Split,
 } from 'lucide-react';
 import { CATEGORY_META } from './category-meta.ts';
@@ -30,7 +29,7 @@ import { AllCategoriesTab } from './tabs/all-categories-tab.tsx';
 import { ConvertibleTab } from './tabs/convertible-tab.tsx';
 import { CryptoTab } from './tabs/crypto-tab.tsx';
 import { PredictionTab } from './tabs/prediction-tab.tsx';
-import { Funds, Futures, Options, News, HkMarket } from './tabs/research.tsx';
+import { Funds, Futures, Options, HkMarket } from './tabs/research.tsx';
 import { GlobalTab } from './tabs/global-tab.tsx';
 import {
   GOLD_QUOTE_CONFIG,
@@ -49,7 +48,6 @@ const COMPONENTS: Readonly<Record<MarketCategoryId, (props: MarketTabProps) => R
   etf: Funds,
   futures: Futures,
   options: Options,
-  news: News,
   gold: (props) => createElement(QuoteTab, { ...props, config: GOLD_QUOTE_CONFIG }),
   convertible: ConvertibleTab,
   all: AllCategoriesTab,
@@ -65,7 +63,6 @@ const ICONS: Readonly<Record<MarketCategoryId, (size: number) => ReactNode>> = {
   prediction: (size) => createElement(ChartNoAxesCombined, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   etf: (size) => createElement(Layers, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   options: (size) => createElement(Split, { size, strokeWidth: 1.75, 'aria-hidden': true }),
-  news: (size) => createElement(Newspaper, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   futures: (size) => createElement(ChartCandlestick, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   gold: (size) => createElement(Coins, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   convertible: (size) => createElement(ScrollText, { size, strokeWidth: 1.75, 'aria-hidden': true }),

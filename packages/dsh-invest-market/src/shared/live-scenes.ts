@@ -1,5 +1,5 @@
 /**
- * 行情页之前直连的卡片：快讯、热点、成交额与资金流。
+ * 行情页之前直连的卡片：热点、成交额与资金流。
  *
  * 这些卡片原本各自订阅一个 dataset；同一个槽位已经有第二家时，主源故障只能整块
  * 变错误卡。这里把它们提到场景层，载荷保持原来的形状。
@@ -11,8 +11,6 @@ import type { SceneDeclaration } from 'dsh-invest';
 import { scenePath } from './scene-title.ts';
 import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
 
-export const SCENE_MARKET_HEADLINES = 'market:headlines';
-export const SCENE_MARKET_FLASH = 'market:flash';
 export const SCENE_MARKET_HOTSPOTS = 'market:hotspots';
 export const SCENE_MARKET_HOT_SECTORS = 'market:hot-sectors';
 export const SCENE_MARKET_TURNOVER = 'market:turnover';
@@ -20,18 +18,6 @@ export const SCENE_MARKET_CAPITAL_FLOW = 'market:capital-flow';
 
 /** 场景版本；形状变化时 +1。 */
 export const LIVE_SCENE_VERSION = 1;
-
-export interface MarketNewsItem {
-  readonly id: string;
-  readonly title: string;
-  readonly time: string;
-  readonly summary: string;
-  readonly url?: string;
-}
-
-export interface MarketNewsPayload {
-  readonly items: readonly MarketNewsItem[];
-}
 
 export interface MarketHotspotRow {
   readonly code: string;
@@ -94,21 +80,6 @@ export interface MarketCapitalFlowPayload {
 function optionalNumber(record: Record<string, unknown>, key: string): Verdict {
   const value = record[key];
   return value === undefined || isNumber(value) ? true : `${key} 不是有限数`;
-}
-
-/** 快讯/要闻：`items` 每行都有 id/title/time/summary。 */
-export function validateMarketNews(data: unknown): Verdict {
-  if (!isRecord(data)) return '载荷不是对象';
-  if (!Array.isArray(data['items'])) return 'items 不是数组';
-  for (const item of data['items']) {
-    if (!isRecord(item)) return 'items 的元素不是对象';
-    for (const key of ['id', 'title', 'time'] as const) {
-      if (!isText(item[key])) return `item.${key} 不是字符串`;
-    }
-    if (typeof item['summary'] !== 'string') return 'item.summary 不是字符串';
-    if (item['url'] !== undefined && typeof item['url'] !== 'string') return 'item.url 不是字符串';
-  }
-  return true;
 }
 
 /** 板块热点：行业/概念两组，`unavailable` 标出这次没取到的组。 */
@@ -183,20 +154,6 @@ export function validateMarketCapitalFlow(data: unknown): Verdict {
 
 /** 行情页直连卡片迁入的场景。 */
 export const LIVE_SCENES: readonly SceneDeclaration[] = [
-  {
-    id: SCENE_MARKET_HEADLINES,
-    version: LIVE_SCENE_VERSION,
-    title: scenePath('global', { zh: '要闻', en: 'Headlines' }),
-    validate: validateMarketNews,
-    order: ['eastmoney:headlines', 'sina:news-roll'],
-  },
-  {
-    id: SCENE_MARKET_FLASH,
-    version: LIVE_SCENE_VERSION,
-    title: scenePath('global', { zh: '7×24 快讯', en: '7×24 wire' }),
-    validate: validateMarketNews,
-    order: ['eastmoney:flash', 'sina:news-roll'],
-  },
   {
     id: SCENE_MARKET_HOTSPOTS,
     version: LIVE_SCENE_VERSION,

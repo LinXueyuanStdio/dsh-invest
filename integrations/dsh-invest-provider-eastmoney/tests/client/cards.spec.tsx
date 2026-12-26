@@ -591,7 +591,7 @@ describe('数据中心卡', () => {
       expect(byText(container, text)).toBeTruthy();
     }
     // 入口都去行情页,而行情页没有公告/研报分区 —— 底部必须说清它们实际在哪。
-    expect(byText(container, '入口打开行情页；公告/研报在标的详情查看')).toBeTruthy();
+    expect(byText(container, '公告和研报可在标的详情查看')).toBeTruthy();
     // 被截断的 hint 有完整 title(窄容器里 hint 会省略)。
     const hint = container.querySelector('[data-data-center-entry="announcements"] .dsh-invest-eastmoney-dc-hint');
     expect(hint?.getAttribute('title')).toBe('新股与公司公告');
@@ -603,7 +603,18 @@ describe('数据中心卡', () => {
     )).toHaveLength(0);
   });
 
-  it('每个入口都调用 openPage(选定的页面),不走标的详情', () => {
+  it('资讯入口切换首页标签，保留其他入口的页面目标', () => {
+    const openTab = vi.fn();
+    const openPage = vi.fn();
+    const container = mount(createElement(DataCenterCard, staticProps({ openTab, openPage })));
+    click(container.querySelector('[data-data-center-entry="news"]')!);
+    expect(openTab).toHaveBeenCalledWith('news');
+    expect(openPage).not.toHaveBeenCalled();
+    click(container.querySelector('[data-data-center-entry="announcements"]')!);
+    expect(openPage).toHaveBeenCalledWith(DATA_CENTER_PAGE_ID);
+  });
+
+  it('旧版首页没有 openTab 时沿用一级页面目标', () => {
     const open = vi.fn();
     const openInstrument = vi.fn();
     const openPage = vi.fn();
@@ -633,7 +644,7 @@ describe('数据中心卡', () => {
     for (const text of ['Announcements', 'Research', 'Data', 'News']) {
       expect(byText(container, text)).toBeTruthy();
     }
-    expect(byText(container, 'Opens the market page; announcements/research live in instrument details'))
+    expect(byText(container, 'Find announcements and research in instrument details.'))
       .toBeTruthy();
     expect(container.textContent).not.toContain('公告');
   });

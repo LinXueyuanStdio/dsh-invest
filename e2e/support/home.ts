@@ -83,3 +83,14 @@ export async function openRanking(page: Page): Promise<{ root: Locator; ranking:
   await expect(ranking).toBeVisible({ timeout: 20_000 });
   return { root, ranking };
 }
+
+/** 打开首页资讯，等待当前面板切换完成。 */
+export async function openNews(page: Page): Promise<Locator> {
+  const root = await openHome(page);
+  const tab = root.getByRole('tab', { name: /^(资讯|News)$/ });
+  await tab.click({ timeout: 20_000 });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  const news = root.getByTestId('home-news');
+  await expect(news).toBeVisible();
+  return news;
+}

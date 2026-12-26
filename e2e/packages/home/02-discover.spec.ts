@@ -501,7 +501,7 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(root).toBeVisible();
   });
 
-  test('数据中心:静态入口卡把整卡与入口都落到行情页', async ({ page }, testInfo) => {
+  test('数据中心:静态入口卡分别打开首页资讯和行情页', async ({ page }, testInfo) => {
     const root = await openDiscover(page);
     // 上一条失败了可能留下关掉的卡;静态入口没有 dataset,布局里必须先有它。
     if (await slot(page, 'data-center').count() === 0) {
@@ -556,13 +556,18 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(card.locator('[data-data-center-entry]')).toHaveCount(4);
     // 行情页没有公告/研报分区,卡片底部必须说清它们实际在哪(否则 hint 在承诺不存在的分区)。
     await expect(card.locator('[data-data-center-note]')).toHaveText(
-      /入口打开行情页；公告\/研报在标的详情查看|Opens the market page; announcements\/research live in instrument details/,
+      /公告和研报可在标的详情查看|Find announcements and research in instrument details/,
     );
     await expect(card.locator(
       '[data-stock-ticker], [data-limit-up-ticker], [data-capital-flow-ticker], [data-sector-code]',
     )).toHaveCount(0);
 
-    // 入口 → 一级页(行情页);导航项标记当前页。
+    await card.locator('[data-data-center-entry="news"]').click();
+    await expect(root.getByRole('tab', { name: /^(资讯|News)$/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(root.getByTestId('home-news')).toBeVisible();
+    await root.getByRole('tab', { name: /发现|Discover/ }).first().click();
+    // 其他入口仍走一级页面。
+
     await card.locator('[data-data-center-entry="announcements"]').click();
     const market = page.getByTestId('market-root').last();
     await expect(market).toBeVisible({ timeout: 20_000 });

@@ -1,19 +1,4 @@
-/**
- * 数据中心卡(静态入口)。
- *
- * 首页 seed 里它是唯一**没有 dataset** 的卡:卡片 body 不订阅、不渲染任何行情,
- * 只画公告 / 研报 / 数据 / 资讯四个入口。每个入口与整卡标题都切到同一个一级页
- * (`DATA_CENTER_PAGE_ID`),所以这里没有行内标的动作,也不注册详情组件。
- *
- * 行情页并没有公告/研报分区(它只有全球/指数/脉搏/排行/热点/资讯),所以卡片底部
- * 必须写明入口去哪、公告与研报实际在哪 —— 否则那两行 hint 会承诺一个不存在的分区。
- *
- * 入口是原生 `button` 并标 `[data-card-interactive]`:首页外框的整卡点击必须给它们
- * 让路,否则一次点击会既切页又叠一层详情意图。
- *
- * @module dsh-invest-provider-eastmoney/client/cards/data-center
- */
-
+/** 数据中心静态入口。资讯切到首页标签，其他入口沿用行情页。 */
 import type { ReactElement } from 'react';
 import type { HomeCardProps } from 'dsh-invest-home/client/service';
 import { DATA_CENTER_PAGE_ID } from '../../shared/datasets.ts';
@@ -81,7 +66,7 @@ function EntryIcon(props: { readonly id: string }): ReactElement {
 
 /**
  * 卡片 body。数据视图恒为 `static`(宿主不订阅 dataset),所以不画五态。
- * @param props - 首页卡片 props;只用到语言与 `openPage`。
+ * @param props - 首页卡片 props;使用首页的标签和页面导航。
  * @returns 静态入口卡。
  */
 export function DataCenterCard(props: HomeCardProps): ReactElement {
@@ -100,7 +85,10 @@ export function DataCenterCard(props: HomeCardProps): ReactElement {
             className="dsh-invest-eastmoney-dc-row"
             data-card-interactive="true"
             data-data-center-entry={entry.id}
-            onClick={() => { props.openPage(DATA_CENTER_PAGE_ID); }}
+            onClick={() => {
+              if (entry.id === 'news' && props.openTab) props.openTab('news');
+              else props.openPage(DATA_CENTER_PAGE_ID);
+            }}
           >
             <span className="dsh-invest-eastmoney-dc-icon" aria-hidden="true">
               <EntryIcon id={entry.id} />

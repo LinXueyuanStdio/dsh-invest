@@ -91,7 +91,7 @@ test.describe('同花顺官方数据', () => {
     await expect(result(panel, 'ipo')).toBeVisible({ timeout });
   });
 
-  test('基金查询与经理持仓、期货基差、期权合约和专题', async ({ page }, info) => {
+  test('基金查询与经理持仓、期货基差、期权合约', async ({ page }, info) => {
     await openMarket(page);
     const fund = await openMarketTab(page, 'etf');
     await select(fund, 'otc');
@@ -117,8 +117,5 @@ test.describe('同花顺官方数据', () => {
     await contracts.locator('.dsh-invest-market-research-search button').last().click();
     await expect(contracts.locator('.dsh-invest-market-research-code').first()).toBeVisible({ timeout });
     expect(await contracts.locator('.dsh-invest-market-research-code').first().innerText()).not.toBe(before);
-    const news = await openMarketTab(page, 'news');
-    await select(news, 'topics');
-    await expect(result(news, 'topics').locator('a').first()).toBeVisible({ timeout });
   });
 });

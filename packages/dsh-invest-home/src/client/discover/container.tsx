@@ -95,6 +95,7 @@ export interface DiscoverContainerProps {
   openInstrument(target: HomeOpenTarget, template?: string, name?: string): boolean;
   /** 切到一级导航页。 */
   openPage(pageId: string): boolean;
+  openTab?(id: string): void;
   /** 「自定义首页」;缺省只打开弹窗(旧的注入回调仍会被调用)。 */
   readonly onCustomize?: () => void;
   /** 布局写入口(来自外壳的 `useHomeLayout.save`);缺席时不能拖拽/保存。 */
@@ -128,6 +129,7 @@ interface CardSlotProps {
   openCardDetail(cardId: string, view?: HomeCardView): boolean;
   openInstrument(target: HomeOpenTarget, template?: string, name?: string): boolean;
   openPage(pageId: string): boolean;
+  openTab?(id: string): void;
 }
 
 /** 没有组件账本时的空表(同一引用,避免无意义的重渲染)。 */
@@ -274,6 +276,7 @@ function CardSlot(props: CardSlotProps): ReactElement {
         openInstrument(target, template, name);
       },
       openPage: (pageId: string): void => { openPage(pageId); },
+      openTab: props.openTab,
       ...(locale === undefined ? {} : { locale }),
       ...(sessionId === undefined ? {} : { sessionId }),
       ...(workspace === undefined ? {} : { workspace }),
@@ -433,6 +436,7 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
       openCardDetail: props.openCardDetail,
       openInstrument: props.openInstrument,
       openPage: props.openPage,
+      openTab: props.openTab,
     }));
   });
   if (dragging && drag.targetIndex === views.length) slots.push(dragLine('line-end'));

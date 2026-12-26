@@ -170,20 +170,6 @@ export const CARD_CSS = `
   }
 }
 
-.dsh-invest-market-news-grid > .dsh-invest-market-card { container-type: inline-size; }
-@container (min-width: 650px) {
-  .dsh-invest-market-news-grid .dsh-invest-market-news {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-    gap: 8px 16px;
-  }
-  .dsh-invest-market-news-grid .dsh-invest-market-news-item:first-child {
-    padding-top: 6px;
-    border-top-color: var(--market-border);
-  }
-  .dsh-invest-market-news-grid .dsh-invest-market-news-item::after { display: none; }
-}
-
 /* 双榜与估值并排。关掉估值或未配置时，榜单仍能用满两列。 */
 @container (min-width: 1000px) {
   .dsh-invest-market-overseas {
@@ -221,8 +207,7 @@ export const CARD_CSS = `
 @container (min-width: 660px) {
   .dsh-invest-market-page > .dsh-invest-market-section[data-section='lhb'] .dsh-invest-market-rows,
   .dsh-invest-market-panel .dsh-invest-market-etf-profiles,
-  .dsh-invest-market-panel .dsh-invest-market-research,
-  .dsh-invest-market-section[data-section='wire'] .dsh-invest-market-news {
+  .dsh-invest-market-panel .dsh-invest-market-research {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
     gap: 10px;
@@ -237,8 +222,7 @@ export const CARD_CSS = `
   .dsh-invest-market-panel .dsh-invest-market-etf-profiles .dsh-invest-market-profile,
   .dsh-invest-market-panel .dsh-invest-market-research > .dsh-invest-market-research-line,
   .dsh-invest-market-panel .dsh-invest-market-research > .dsh-invest-market-reading-item,
-  .dsh-invest-market-panel .dsh-invest-market-research > .dsh-invest-market-research-story,
-  .dsh-invest-market-section[data-section='wire'] .dsh-invest-market-news .dsh-invest-market-news-item {
+  .dsh-invest-market-panel .dsh-invest-market-research > .dsh-invest-market-research-story {
     border: 1px solid var(--market-border);
     border-radius: 10px;
     background: var(--market-card);
@@ -247,8 +231,6 @@ export const CARD_CSS = `
   }
   .dsh-invest-market-panel .dsh-invest-market-reading-item > :first-child { padding-top: 0; }
   .dsh-invest-market-panel .dsh-invest-market-reading-item > :last-child { padding-bottom: 0; }
-  .dsh-invest-market-section[data-section='wire'] .dsh-invest-market-news-item::before,
-  .dsh-invest-market-section[data-section='wire'] .dsh-invest-market-news-item::after { display: none; }
   .dsh-invest-market-research > input,
   .dsh-invest-market-research > small,
   .dsh-invest-market-research > button.dsh-invest-market-text-button,

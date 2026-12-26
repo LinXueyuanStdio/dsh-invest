@@ -1,3 +1,4 @@
+import { openNews } from '../../../support/home.ts';
 import { expect, test, type Locator } from '@playwright/test';
 import { openMarket, openMarketTab } from '../../../support/market.ts';
 import { configured, result, select, timeout } from './support.ts';
@@ -19,7 +20,7 @@ async function ready(panel: Locator, view: string) {
   return body;
 }
 
-test('复盘的连板、人气和监控，港股递表与快讯正文', async ({ page }, info) => {
+test('复盘的连板、人气和监控，港股递表', async ({ page }) => {
   await openMarket(page);
   const stocks = await openMarketTab(page, 'a-share');
   await select(stocks, 'review');
@@ -33,14 +34,33 @@ test('复盘的连板、人气和监控，港股递表与快讯正文', async ({
   const hk = await openMarketTab(page, 'hk');
   await select(hk, 'hkFilings');
   await expect((await ready(hk, 'hkFilings')).locator('strong').first()).toBeVisible();
-  const news = await openMarketTab(page, 'news');
-  await select(news, 'headlines');
-  const headlines = await ready(news, 'headlines');
-  await headlines.locator('.dsh-invest-market-drill').first().click({ timeout });
-  const article = await ready(news, 'article');
-  await expect(article.locator('strong').first()).toBeVisible();
+});
+
+test('首页资讯打开专题、分类快讯和正文，滚动加载历史', async ({ page }, info) => {
+  const news = await openNews(page);
+  await news.locator('[data-news-section="topics"]').click();
+  const topics = news.locator('[data-news-feed="topics"]');
+  await expect(topics.locator('a').first()).toBeVisible({ timeout });
+  await news.locator('[data-news-section="headlines"]').click();
+  const feed = news.locator('[data-news-feed="headlines"]');
+  const first = feed.locator('button.dsh-invest-home-news-title').first();
+  await expect(first).toBeVisible({ timeout });
+  await first.click();
+  const article = feed.locator('[data-news-article]');
+  await expect(article.locator('p')).toHaveText(/\S/, { timeout });
   await expect(article.locator('script, iframe, img')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('ths-article.png') });
+  await first.click();
+  await expect(article).toHaveCount(0);
+  const items = feed.locator('li');
+  await expect.poll(async () => {
+    await items.last().scrollIntoViewIfNeeded();
+    return items.count();
+  }, { timeout }).toBeGreaterThan(20);
+  await news.locator('[data-news-channel="hk"]').click();
+  await expect(first).toBeVisible({ timeout });
+  await feed.locator('header button').click();
+  await expect(feed.locator('header button')).toBeEnabled({ timeout });
 });
 
 test('基金从经理资料进入业绩、持仓报告和财务数据', async ({ page }, info) => {

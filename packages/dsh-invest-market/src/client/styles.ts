@@ -2170,101 +2170,6 @@ ${ETF_FLOW_CSS}
   outline-offset: -1px;
 }
 
-/* ── 资讯 ─────────────────────────────────────────────────────────────── */
-
-.dsh-invest-market-news-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  align-items: start;
-}
-
-.dsh-invest-market-news {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.dsh-invest-market-news-item {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  column-gap: 8px;
-  row-gap: 3px;
-  padding: 6px 0;
-  border-top: 1px solid var(--market-border);
-}
-
-.dsh-invest-market-news-item:first-child {
-  border-top-color: transparent;
-  padding-top: 0;
-}
-
-.dsh-invest-market-news-time {
-  color: var(--market-muted);
-  font-size: 11px;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-market-news-title {
-  color: var(--market-text);
-  font-size: 13px;
-  line-height: 1.45;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-
-.dsh-invest-market-news-item.is-lead .dsh-invest-market-news-title {
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.dsh-invest-market-news-summary {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--market-text-soft);
-  font-size: 11px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.dsh-invest-market-news.is-wire {
-  gap: 0;
-}
-
-.dsh-invest-market-news.is-wire .dsh-invest-market-news-item {
-  position: relative;
-  padding-left: 14px;
-  border-top: 0;
-}
-
-.dsh-invest-market-news.is-wire .dsh-invest-market-news-item::before {
-  content: '';
-  position: absolute;
-  top: 13px;
-  left: 1px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--market-muted);
-}
-
-.dsh-invest-market-news.is-wire .dsh-invest-market-news-item::after {
-  content: '';
-  position: absolute;
-  top: 20px;
-  bottom: 2px;
-  left: 3px;
-  width: 1px;
-  background: var(--market-divider);
-}
-
-.dsh-invest-market-news.is-wire .dsh-invest-market-news-item:last-child::after {
-  display: none;
-}
-
 /* ── 状态：失败 / 空 / 加载 ───────────────────────────────────────────── */
 
 .dsh-invest-market-notice {
@@ -3619,7 +3524,6 @@ ${ETF_FLOW_CSS}
 
 .dsh-invest-market-icon-button:focus-visible,
 .dsh-invest-market-text-button:focus-visible,
-.dsh-invest-market-news-title:focus-visible,
 .dsh-invest-market-empty-card-action:focus-visible {
   outline: 2px solid var(--market-accent);
   outline-offset: 1px;
@@ -3803,9 +3707,7 @@ ${ETF_FLOW_CSS}
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .dsh-invest-market-news-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+
 }
 
 @container (max-width: 560px) {

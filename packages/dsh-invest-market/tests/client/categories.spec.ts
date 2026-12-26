@@ -1,5 +1,5 @@
 /**
- * 分类注册表的纯数据：十三项、顺序、文案 key 与覆盖度。
+ * 分类注册表的纯数据：十二项、顺序、文案 key 与覆盖度。
  *
  * @module dsh-invest-market/tests/client/categories
  */
@@ -20,10 +20,10 @@ const DICTS: ReadonlyArray<readonly [string, Record<string, string>]> = [
 ];
 
 describe('分类注册表', () => {
-  it('十三项、顺序固定：全球/A 股/港股/美股/加密货币/预测/基金/期货/期权/资讯/黄金/可转债/全部分类', () => {
+  it('十二项、顺序固定：全球/A 股/港股/美股/加密货币/预测/基金/期货/期权/黄金/可转债/全部分类', () => {
     const expected = [
       'global', 'a-share', 'hk', 'us', 'crypto', 'prediction',
-      'etf', 'futures', 'options', 'news', 'gold', 'convertible', 'all',
+      'etf', 'futures', 'options', 'gold', 'convertible', 'all',
     ];
     expect(CATEGORY_META.map((one) => one.id)).toEqual(expected);
     expect(MARKET_CATEGORY_IDS).toEqual(expected);
