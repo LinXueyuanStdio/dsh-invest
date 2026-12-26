@@ -1,0 +1,5 @@
+# 三菱 UFJ eSmart · kabu Station
+
+按[官方 REST 1.5 规范](https://github.com/kabucom/kabusapi/blob/master/reference/kabu_STATION_API.yaml)接本机终端，只支持日本股票特定口座、日元、100 股整手、东证+ 限价。授权后在对应环境输入 /token 取得的令牌。测试用本机 18081，生产用 18080。终端验证环境仅用于协议核验，不以其结果推断实盘撮合。实盘默认只读，写入另填 LIVE。
+
+令牌与已登录的单个终端绑定，切换账户须重新连接。终端不提供独立账面现金字段，账户现金按证券端现货可买额 AuKCStockAccountWallet 展示，不含银行联动额度，不能用作净值核算。ExpireDay=0 按终端的最近可交易日解释，收盘后可能是下一交易日。查询与撤单用终端回执 OrderId，超时不补发。仅离线验证。

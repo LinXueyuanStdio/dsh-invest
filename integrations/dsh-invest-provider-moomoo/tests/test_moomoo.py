@@ -1,0 +1,46 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
+sys.path.insert(1, str(Path(__file__).resolve().parents[3] / "packages/dsh-invest-broker/src/cn"))
+from moomoo_broker import Moomoo, tag
+
+
+def data(*items):
+    frame = Mock()
+    frame.to_dict.return_value = list(items)
+    return 0, frame
+
+
+class TestMoomoo(unittest.TestCase):
+    def test_account_and_orders(self):
+        sdk = Mock()
+        api = sdk.OpenSecTradeContext.return_value
+        acc = dict(acc_id=123, acc_status="ACTIVE", trd_env="SIMULATE", acc_type="CASH",
+                   trdmarket_auth=["US"], sim_acc_type="STOCK")
+        api.get_acc_list.return_value = data(acc)
+        with patch.dict(sys.modules, moomoo=sdk), patch.dict("os.environ", MOOMOO_INSTANCE="one", MOOMOO_OPEND_PORT="11111"):
+            broker = Moomoo("testnet", "123", "one")
+            with self.assertRaises(ValueError):
+                Moomoo("live", "123", "one")
+        api.accinfo_query.return_value = data(dict(us_cash=150))
+        api.position_list_query.return_value = data()
+        self.assertEqual(broker.snapshot()["cash"], 150)
+        api.place_order.return_value = data(dict(order_id="123456789123456789"))
+        order_id = broker.place(dict(clientOrderId="x", side="buy", ticker="AB", qty=2, price=10))
+        self.assertEqual(api.place_order.call_args.kwargs["trd_env"], "SIMULATE")
+        ref = dict(clientOrderId="x", venueOrderId=order_id)
+        row = dict(order_id=order_id, remark=tag("x"), qty=2, dealt_qty=1, dealt_avg_price=9)
+        api.order_list_query.side_effect = [data(dict(row, order_status=state)) for state in ("FILLED_PART", "CANCELLED_PART")]
+        api.modify_order.return_value = data()
+        self.assertTrue(broker.cancel(ref))
+        api.order_list_query.side_effect = None
+        api.order_list_query.return_value = data(dict(row, remark="other"))
+        with self.assertRaises(ValueError):
+            broker.status(ref)
+
+
+if __name__ == "__main__":
+    unittest.main()

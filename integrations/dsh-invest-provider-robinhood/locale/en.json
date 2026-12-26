@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Robinhood agent account",
+    "description": "US stocks · experimental, requires OAuth and MCP mapping. Read-only cash and positions."
+  }
+}

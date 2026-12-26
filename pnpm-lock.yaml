@@ -166,6 +166,9 @@ importers:
       dsh-invest-provider-cftc:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-cftc
+      dsh-invest-provider-chief:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-chief
       dsh-invest-provider-chinabond:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-chinabond
@@ -202,6 +205,15 @@ importers:
       dsh-invest-provider-ecb:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-ecb
+      dsh-invest-provider-emquant:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-emquant
+      dsh-invest-provider-emt:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-emt
+      dsh-invest-provider-etrade:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-etrade
       dsh-invest-provider-federal-reserve:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-federal-reserve
@@ -217,6 +229,9 @@ importers:
       dsh-invest-provider-fortytwo:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-fortytwo
+      dsh-invest-provider-fubon:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-fubon
       dsh-invest-provider-futu:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-futu
@@ -226,6 +241,9 @@ importers:
       dsh-invest-provider-hkex:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-hkex
+      dsh-invest-provider-ibkr:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-ibkr
       dsh-invest-provider-ine:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-ine
@@ -235,9 +253,15 @@ importers:
       dsh-invest-provider-jpx:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-jpx
+      dsh-invest-provider-kabu:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-kabu
       dsh-invest-provider-kalshi:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-kalshi
+      dsh-invest-provider-kis:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-kis
       dsh-invest-provider-klineshare:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-klineshare
@@ -250,6 +274,9 @@ importers:
       dsh-invest-provider-longbridge:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-longbridge
+      dsh-invest-provider-moomoo:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-moomoo
       dsh-invest-provider-natural-earth:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-natural-earth
@@ -271,6 +298,12 @@ importers:
       dsh-invest-provider-polymarket:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-polymarket
+      dsh-invest-provider-robinhood:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-robinhood
+      dsh-invest-provider-saxo:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-saxo
       dsh-invest-provider-sec:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-sec
@@ -280,6 +313,9 @@ importers:
       dsh-invest-provider-shfe:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-shfe
+      dsh-invest-provider-shioaji:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-shioaji
       dsh-invest-provider-sina:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-sina
@@ -307,9 +343,21 @@ importers:
       dsh-invest-provider-tickdb:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-tickdb
+      dsh-invest-provider-tiger:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-tiger
       dsh-invest-provider-tiingo:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-tiingo
+      dsh-invest-provider-tradestation:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-tradestation
+      dsh-invest-provider-tradier:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-tradier
+      dsh-invest-provider-trading212:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-trading212
       dsh-invest-provider-tushare:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-tushare
@@ -319,9 +367,24 @@ importers:
       dsh-invest-provider-twse:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-twse
+      dsh-invest-provider-usmart:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-usmart
+      dsh-invest-provider-vbkr:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-vbkr
+      dsh-invest-provider-webull:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-webull
       dsh-invest-provider-worldbank:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-worldbank
+      dsh-invest-provider-xtp:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-xtp
+      dsh-invest-provider-xtquant:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-xtquant
       dsh-invest-provider-yahoo:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-yahoo
@@ -587,6 +650,27 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-chief:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -871,6 +955,69 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  integrations/dsh-invest-provider-emquant:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-emt:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-etrade:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   integrations/dsh-invest-provider-federal-reserve:
     devDependencies:
       '@types/node':
@@ -1018,6 +1165,27 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  integrations/dsh-invest-provider-fubon:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   integrations/dsh-invest-provider-futu:
     devDependencies:
       '@types/node':
@@ -1080,6 +1248,27 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-ibkr:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1199,6 +1388,27 @@ importers:
         specifier: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
         version: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
 
+  integrations/dsh-invest-provider-kabu:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   integrations/dsh-invest-provider-kalshi:
     devDependencies:
       '@types/node':
@@ -1228,6 +1438,27 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-kis:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -1361,6 +1592,27 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-moomoo:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -1555,6 +1807,48 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  integrations/dsh-invest-provider-robinhood:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-saxo:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   integrations/dsh-invest-provider-sec:
     devDependencies:
       '@types/node':
@@ -1599,6 +1893,27 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-shioaji:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1899,6 +2214,27 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  integrations/dsh-invest-provider-tiger:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   integrations/dsh-invest-provider-tiingo:
     devDependencies:
       '@types/node':
@@ -1928,6 +2264,69 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-tradestation:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-tradier:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-trading212:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -2043,6 +2442,48 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  integrations/dsh-invest-provider-usmart:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-vbkr:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   integrations/dsh-invest-provider-viben:
     dependencies:
       lucide-react:
@@ -2086,6 +2527,27 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  integrations/dsh-invest-provider-webull:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   integrations/dsh-invest-provider-worldbank:
     dependencies:
       dsh-invest-shared:
@@ -2110,6 +2572,48 @@ importers:
       xlsx:
         specifier: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
         version: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+
+  integrations/dsh-invest-provider-xtp:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-xtquant:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      dsh-invest-broker:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-broker
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   integrations/dsh-invest-provider-yahoo:
     devDependencies:
@@ -2687,6 +3191,24 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/dsh-invest-broker:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       typescript:
         specifier: ^7.1.2
         version: 7.1.2

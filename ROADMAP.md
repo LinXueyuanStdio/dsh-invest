@@ -92,23 +92,45 @@ Deribit / Derive 的期权那部分仍是空的。
 | 长桥 | 港股 / 美股 | ✅ | ✅ | ✅ |
 | Infoway | 美 / 港 / A / 日 / 印 / 韩 / 台 / 加密 / 外汇 | ✅ | — | ✅ᵖ |
 | 富途 | 港 / 美 / 沪深（实盘限沪深股通标的） | ✅ | ✅ | ✅ |
-| Interactive Brokers | 沪深股通 / 港股 / 美股 / 期货 | ◻ | ◻ | ◻ |
+| Interactive Brokers | 美元股票 · 本机网关 | ◻ | ✅ | ✅ |
 
 **券商接入复核（2026-12-26）**　[富途](./integrations/dsh-invest-provider-futu/src/index.ts)、
 [长桥](./integrations/dsh-invest-provider-longbridge/src/index.ts)和 [Alpaca](./integrations/dsh-invest-provider-alpaca/src/index.ts)
 都已注册券商模拟与实盘执行器。这里的 ✅ 表示代码已接入，实际可用性取决于地区、账户和交易权限。
 富途的[内地股票实盘](https://openapi.futunn.com/futu-api-doc/trade/trade.html)走沪深股通，内地券商资金账户需另接。
 
-以下是调研候选，尚未接入。境外接口仅评估获准地区和账户的使用场景。
+#### 新增券商连接（2026-12-26）
 
-| 目标 | 候选接口 | 需要先验证的条件 |
+下表记录代码和离线验收范围。**19 个限价委托适配器、2 个只读适配器，均未连接券商实测**。每个链接列出凭据、标的代码格式、适用账户和官方协议。沿用工作台的交易所连接入口。账户查询、持仓、报单、查单和撤单独立于行情，未新增图表数据源。
+
+“测试”表示接入了上游测试地址或模拟模式，可能仅返回样本数据，不代表有完整撮合。未声明测试模式的连接不使用真实账户代替测试。仅供账户和部署获准的场景使用。
+
+| 市场和适配器 | 模式 | 接入条件和限制 |
 | :--- | :--- | :--- |
-| 内地券商现货 | [中泰 XTP](https://xtp.zts.com.cn/docs/xtp-api/测试环境模拟撮合规则/测试环境模拟撮合规则.html) / [东方财富证券 EMT](https://emt.18.cn/apply) | 分别申请测试。XTP 可指定部分成交、废单等结果。EMT 与现有东财行情源分开接入 |
-| 复用内地量化终端 | [MiniQMT + XtQuant](https://dict.thinktrader.net/nativeApi/start_now.html) | 向开户券商确认外部 Python 下单权限。仅提供 QMT 终端不足以确认可用 |
-| 港美股 | [老虎证券](https://docs.itigerup.com/docs/authentication) / [盈立](https://api-doc.usmart.sg/zh-cn/function.html) | 老虎的 TypeScript SDK 支持签名，暂不支持 OAuth2。盈立需申请 API 授权 |
-| 美股第三方应用 | [Webull Connect](https://developer.webull.com/apis/docs/connect-api/about-connect-api/) / [Tradier](https://docs.tradier.com/brokerage-api/overview/faq) | 核对合作资格、用户授权和沙箱范围 |
-| 台股 | [富邦证券](https://www.fbs.com.tw/TradeAPI/docs/welcome/) | 可先用测试环境，正式接入需电子交易凭证、声明和连线测试 |
-| 全球多市场 | [盈透 IBKR Web API](https://www.interactivebrokers.com/campus/ibkr-api-page/web-api-trading/) | 个人模拟需已入金的 IBKR Pro 账户，第三方应用需单独审批 |
+| A 股 · [中泰 XTP](./integrations/dsh-invest-provider-xtp/) / [东方财富 EMT](./integrations/dsh-invest-provider-emt/) | 测试、实盘 | 需分别取得券商 SDK、测试账户和对应权限。已用 C++ 替身测试，未验证正式 SDK 的版本兼容性 |
+| A 股 · [MiniQMT / XtQuant](./integrations/dsh-invest-provider-xtquant/) | 实盘 | 共用终端协议。国联民生、国盛、国金、湘财分别核实外部调用权限和版本，四家均待联调 |
+| A 股 · [东方财富掘金](./integrations/dsh-invest-provider-emquant/) | 实盘 | 独立端和配套 Python 环境 |
+| 美股 · [老虎](./integrations/dsh-invest-provider-tiger/) / [moomoo US](./integrations/dsh-invest-provider-moomoo/) | 测试、实盘 | 老虎使用签名认证。moomoo 使用 OpenD 和本地 SDK |
+| 美股 · [盈立新加坡](./integrations/dsh-invest-provider-usmart/) | 实盘 | 需获准的交易会话 |
+| 港股 · [致富](./integrations/dsh-invest-provider-chief/) | 实盘 | 本机 Open Link，港元现金账户 |
+| 港股 · [华盛](./integrations/dsh-invest-provider-vbkr/) | 只读 | 本机专用网关，无法核验当前资金账户，未开放报撤单 |
+| 美元股票 · [盈透](./integrations/dsh-invest-provider-ibkr/) / [盛宝](./integrations/dsh-invest-provider-saxo/) | 测试、实盘 | 盈透使用有可信证书的本机 Client Portal Gateway 和 conid。盛宝使用 OAuth 和 UIC |
+| 美股 · [微牛](./integrations/dsh-invest-provider-webull/) | 测试、实盘 | 个人 Trading API 或合作应用的 Connect 令牌。授权码交换和续期在获准应用中完成 |
+| 美股 · [Tradier](./integrations/dsh-invest-provider-tradier/) / [TradeStation](./integrations/dsh-invest-provider-tradestation/) / [E*TRADE](./integrations/dsh-invest-provider-etrade/) | 测试、实盘 | 分环境配置凭据。E*TRADE 提交前需通过订单预览 |
+| 美元账户 · [Trading 212](./integrations/dsh-invest-provider-trading212/) | 测试、实盘 | 使用券商代码，委托查不到时核对历史成交 |
+| 美股 · [Robinhood](./integrations/dsh-invest-provider-robinhood/) | 实验性只读 | 需 Trading MCP 专用 OAuth 令牌及真实字段映射。仅验证了协议和样例映射，真实账户查询也待验证 |
+| 台股 · [富邦](./integrations/dsh-invest-provider-fubon/) | 测试、实盘 | 需配套 SDK。测试环境账务不能用于核算 |
+| 台股 · [永丰金](./integrations/dsh-invest-provider-shioaji/) | 实盘 | Shioaji 和电子凭证，交割银行余额不代表实际可买额 |
+| 日股 · [三菱 UFJ eSmart](./integrations/dsh-invest-provider-kabu/) | 测试、实盘 | kabu Station 特定口座，现金按证券端现货可买额展示 |
+| 韩股 · [韩国投资证券](./integrations/dsh-invest-provider-kis/) | 测试、实盘 | KIS 国内股票账户 |
+
+**尚未接入的三种协议**
+
+- [国投证券 PTrade](https://www.sdicsc.com.cn/service/trading/software) 需确认获准的外部程序通信方式、账户及委托接口。
+- [华泰 MATIC](https://www.htsc.com/en/about/) 需取得股票现金账户双向委托协议或 SDK。手工导入算法参数不足以自动报撤单。
+- [嘉信 Schwab](https://developer.schwab.com/products/trader-api--individual) 需核对获授权的 Trader API 账户、订单与 OAuth 规范。
+
+这些协议没有可验证的外部调用契约，暂不注册入口。内地终端或 SDK 还应核对[外部接入资格与部署要求](https://www.amac.org.cn/xwfb/tzgg/202608/P020260902356065183745.pdf)。不随插件分发券商 SDK、证书和账户凭据。
 
 ### 期货 · 期权 · 外汇 · 债券 · 指数
 

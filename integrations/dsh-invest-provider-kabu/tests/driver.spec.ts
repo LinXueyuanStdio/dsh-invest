@@ -1,0 +1,53 @@
+import { it, expect } from 'vitest';
+import type { BrokerContext } from 'dsh-invest-broker';
+import { driver } from '../src/driver.ts';
+function fixture(...queue: unknown[]) {
+  const calls: { url: string; body?: string; method?: string }[] = [];
+  const ctx: BrokerContext = {
+    mode: 'testnet',
+    now: Date.now,
+    credentials: { token: 'test' },
+    async fetch(url, init) {
+      calls.push({ url, body: init?.body, method: init?.method });
+      const response = queue.shift();
+      return { status: 200, text: async () => JSON.stringify(response) };
+    },
+  };
+  return { ctx, calls };
+}
+const ref = { clientOrderId: 'local', venueOrderId: 'abc' };
+const receipt = { Result: 0, OrderId: 'abc' };
+const row = {
+  ID: 'abc',
+  CashMargin: 1,
+  AccountType: 4,
+  OrderQty: 300,
+  CumQty: 100,
+  State: 3,
+  Details: [{ RecType: 8, Qty: 100, Price: 22 }],
+};
+it('uses broker-only cash, locked qty and verification port', async () => {
+  const { ctx, calls } = fixture(
+    { AuKCStockAccountWallet: 50, StockAccountWallet: 500 },
+    [{ AccountType: 4, Symbol: '7203', Price: 5, LeavesQty: 300, HoldQty: 100 }],
+    receipt,
+  );
+  expect(await driver.snapshot(ctx)).toMatchObject({ cash: 50, positions: [{ availableQty: 200 }] });
+  expect(await driver.place(ctx, { ticker: '7203', side: 'sell', qty: 100, price: 22, clientOrderId: 'local' })).toBe(
+    'abc',
+  );
+  expect(calls.every((c) => c.url.startsWith('http://127.0.0.1:18081/kabusapi/'))).toBe(true);
+  expect(JSON.parse(calls[2]!.body!)).toMatchObject({
+    FrontOrderType: 20,
+    Side: '1',
+    FundType: '  ',
+    AccountType: 4,
+  });
+});
+it('checks partial execution details and distinguishes completed from canceled', async () => {
+  const { ctx, calls } = fixture([row], receipt, [{ ...row, State: 5, Details: [...row.Details, { RecType: 6 }] }]);
+  expect(await driver.cancel(ctx, ref)).toBe(true);
+  expect(calls[1]?.method).toBe('PUT');
+  await expect(driver.status(fixture([{ ...row, CumQty: 90 }]).ctx, ref)).rejects.toThrow();
+  await expect(driver.status(fixture([{ ...row, AccountType: 2 }]).ctx, ref)).rejects.toThrow();
+});

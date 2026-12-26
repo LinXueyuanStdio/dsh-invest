@@ -578,7 +578,8 @@ describe('workbench 总览', () => {
       // 组件组只有总数（状态表不覆盖组件），且不列逐个组件。
       expect(view.query('[data-group="workbench"]')?.textContent).toContain(copy('pluginPage.componentsRowMeta'));
       expect(view.text()).toContain(copy('pluginPage.componentsRowTitle'));
-      expect(view.text()).toContain(copy('pluginPage.groupCount', { count: 6 }));
+      expect(view.query('[data-group="workbench"]')?.parentElement?.querySelector('.dsh-invest-board-section-meta')?.textContent)
+        .toBe(copy('pluginPage.groupCount', { count: WORKBENCH_COMPONENTS.length }));
     });
   });
 
@@ -868,8 +869,8 @@ describe('provider 行页', () => {
     });
   });
 
-  test('分类表覆盖全部 64 个 provider,并给每个组至少一个成员', () => {
-    expect(ALL_PROVIDER_PACKAGES).toHaveLength(64);
+  test('分类表覆盖全部 85 个 provider,并给每个组至少一个成员', () => {
+    expect(ALL_PROVIDER_PACKAGES).toHaveLength(85);
     expect(new Set(ALL_PROVIDER_PACKAGES).size).toBe(ALL_PROVIDER_PACKAGES.length);
     expect(new Set(PROVIDER_CATALOG.map((entry) => entry.group))).toEqual(
       new Set(['a-share', 'global-equity', 'crypto', 'prediction', 'news', 'macro', 'futures', 'discovery']),

@@ -250,6 +250,50 @@
     - id: dsh-invest-provider-alpaca
       name: dsh-invest-provider-alpaca
 
+    # ── 券商账户，需单独授权。实盘默认只读。
+    - id: dsh-invest-provider-xtp
+      name: dsh-invest-provider-xtp
+    - id: dsh-invest-provider-emt
+      name: dsh-invest-provider-emt
+    - id: dsh-invest-provider-emquant
+      name: dsh-invest-provider-emquant
+    - id: dsh-invest-provider-xtquant
+      name: dsh-invest-provider-xtquant
+    - id: dsh-invest-provider-tiger
+      name: dsh-invest-provider-tiger
+    - id: dsh-invest-provider-usmart
+      name: dsh-invest-provider-usmart
+    - id: dsh-invest-provider-chief
+      name: dsh-invest-provider-chief
+    - id: dsh-invest-provider-vbkr
+      name: dsh-invest-provider-vbkr
+    - id: dsh-invest-provider-moomoo
+      name: dsh-invest-provider-moomoo
+    - id: dsh-invest-provider-fubon
+      name: dsh-invest-provider-fubon
+    - id: dsh-invest-provider-shioaji
+      name: dsh-invest-provider-shioaji
+    - id: dsh-invest-provider-kabu
+      name: dsh-invest-provider-kabu
+    - id: dsh-invest-provider-kis
+      name: dsh-invest-provider-kis
+    - id: dsh-invest-provider-ibkr
+      name: dsh-invest-provider-ibkr
+    - id: dsh-invest-provider-saxo
+      name: dsh-invest-provider-saxo
+    - id: dsh-invest-provider-webull
+      name: dsh-invest-provider-webull
+    - id: dsh-invest-provider-tradier
+      name: dsh-invest-provider-tradier
+    - id: dsh-invest-provider-tradestation
+      name: dsh-invest-provider-tradestation
+    - id: dsh-invest-provider-trading212
+      name: dsh-invest-provider-trading212
+    - id: dsh-invest-provider-etrade
+      name: dsh-invest-provider-etrade
+    - id: dsh-invest-provider-robinhood
+      name: dsh-invest-provider-robinhood
+
     # ── 美股分钟线:Tiingo(需 TIINGO_API_KEY)──────────────────────────────
     - id: dsh-invest-provider-tiingo
       name: dsh-invest-provider-tiingo

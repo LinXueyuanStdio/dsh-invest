@@ -1,0 +1,76 @@
+{
+  "name": "dsh-invest-provider-emquant",
+  "description": "东方财富掘金 · A 股 · 掘金终端。仅实盘账户，支持限价委托。 | East Money GM · A shares · GM terminal. Live accounts only with limit orders.",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "lib/index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.md",
+    "LICENSE",
+    "gateway/gateway.py",
+    "gateway/main.py"
+  ],
+  "author": {
+    "name": "兮尘",
+    "url": "https://github.com/LinXueyuanStdio"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "invest",
+    "provider",
+    "emquant"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LinXueyuanStdio/dsh-invest.git"
+  },
+  "homepage": "https://github.com/LinXueyuanStdio/dsh-invest#readme",
+  "bugs": {
+    "url": "https://github.com/LinXueyuanStdio/dsh-invest/issues"
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --charset=utf8 --outfile=lib/index.js && node --input-type=module -e \"import {copyFileSync} from 'node:fs'; for(const file of ['gateway.py']) copyFileSync('../../packages/dsh-invest-broker/src/cn/'+file,'gateway/'+file)\"",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "node --check lib/index.js",
+    "verify:pack": "pnpm pack --dry-run",
+    "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify:pack && pnpm run test",
+    "prepublishOnly": "pnpm run check:all"
+  },
+  "peerDependencies": {
+    "dsh-invest": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "dsh-invest": "workspace:*",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "dsh-invest-broker": "workspace:*"
+  }
+}

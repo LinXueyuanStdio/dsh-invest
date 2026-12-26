@@ -7,7 +7,10 @@ export async function json(
 ): Promise<unknown> {
   const response = await ctx.fetch(url, init);
   if (response.status < 200 || response.status >= 300) throw new Error('HTTP ' + response.status);
-  const body = await response.text();
+  return parseJson(await response.text());
+}
+
+export function parseJson(body: string): unknown {
   if (!body.trim()) return undefined;
   // 交易所常把 64 位流水号直接编码成 JSON 数字。
   return JSON.parse(body, (_key: string, value: unknown, context?: { source?: string }) =>

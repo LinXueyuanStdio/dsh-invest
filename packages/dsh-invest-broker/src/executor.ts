@@ -47,7 +47,7 @@ export function context(
     now,
     async fetch(url, init) {
       const target = new URL(url);
-      const local = target.hostname === '127.0.0.1';
+      const local = target.hostname === '127.0.0.1' || target.hostname === 'localhost';
       if (
         target.username ||
         target.password ||
@@ -169,7 +169,9 @@ export function executor(
     const values = await guarded(() => store.read(account));
     if (
       write &&
-      (driver.readOnly || account.state === 'read-only' || (mode === 'live' && values?.['confirmLive'] !== 'LIVE'))
+      (driver.readOnly ||
+        (account.state !== undefined && account.state !== 'connected') ||
+        (mode === 'live' && values?.['confirmLive'] !== 'LIVE'))
     ) {
       fail('unauthorized', 'Broker connection is read-only.');
     }
@@ -190,8 +192,8 @@ export function executor(
     supportsTpSl: false,
     lotSize: lot,
     selectable: !driver.readOnly,
-    orderTypes: ['limit'],
-    orderEntryTypes: ['limit'],
+    orderTypes: driver.readOnly ? [] : ['limit'],
+    orderEntryTypes: driver.readOnly ? [] : ['limit'],
     timeInForces: [],
     description: { zh: driver.label + ' 股票', en: driver.label + ' equities' },
     async orderForm({ ticker }) {
@@ -205,6 +207,7 @@ export function executor(
       };
     },
     async previewOrder(intent, account) {
+      if (driver.readOnly) fail('unauthorized', 'Broker connection is read-only.');
       const { qty, price } = ticket(driver, intent, account);
       return { qty, price, notional: qty * price, stepSize: lot, minQty: lot };
     },

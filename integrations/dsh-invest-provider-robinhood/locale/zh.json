@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Robinhood 智能体账户",
+    "description": "美股 · 需 OAuth 和 MCP 字段映射，实验性。只读查询资金与持仓。"
+  }
+}

@@ -125,7 +125,7 @@ it('读取可卖，拒绝超卖、组合或不支持时效，受理后按累计�
   expect(await executor.cancel!(account, 'mine', result.venueOrderId)).toBe(false);
 });
 it('异常、未知状态和不完整成交不泄露凭据或重复提交', async () => {
-  const { executor, place, driver } = fixture();
+  const { executor, place } = fixture();
   place.mockRejectedValueOnce(new Error('secret'));
   await expect(executor.place(intent, account)).rejects.toMatchObject({ code: 'unknown' });
   expect(place).toHaveBeenCalledTimes(1);
@@ -177,4 +177,25 @@ it('实盘须明确启用，缺失授权时只读，目标与环境共同决定�
   await expect(executor.place(intent, live)).rejects.toMatchObject({ code: 'unauthorized' });
   expect(place).not.toHaveBeenCalled();
   expect(store.read).toHaveBeenCalledWith(expect.objectContaining({ mode: 'live', connectionId: 'link' }));
+});
+it('连接异常时不能报撤，即使已启用实盘写入', async () => {
+  const { facet, store, place } = fixture();
+  vi.mocked(store.read).mockResolvedValue({ token: 'x', confirmLive: 'LIVE' });
+  const live: TradingAccount = { ...account, mode: 'live', executorId: 'live:sample:stock' };
+  const executor = facet.create!('live', {
+    root: '',
+    credentialStore: () => store,
+    now: Date.now,
+    egress: async () => async () => {
+      throw Error('offline');
+    },
+  });
+  for (const state of ['unauthorized', 'unreachable', 'read-only'] as const) {
+    const blocked = { ...live, state };
+    await expect(executor.place(intent, blocked)).rejects.toMatchObject({ code: 'unauthorized' });
+    await expect(executor.cancel!(blocked, 'local', '1')).rejects.toMatchObject({ code: 'unauthorized' });
+  }
+  expect(place).not.toHaveBeenCalled();
+  await expect(executor.place(intent, { ...live, state: 'connected' })).resolves.toMatchObject({ resting: true });
+  expect(place).toHaveBeenCalledTimes(1);
 });
