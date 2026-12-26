@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { identifier, list, number, parseJson, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
@@ -17,8 +18,10 @@ async function request(ctx: BrokerContext, path: string, method = 'GET', body?: 
   const { apiKey, apiSecret } = ctx.credentials;
   if (!apiKey || !apiSecret || apiKey.includes(':')) throw new Error('Missing Trading 212 key pair');
   const origin = ctx.mode === 'live' ? 'https://live.trading212.com' : 'https://demo.trading212.com';
-  const headers = { Authorization: 'Basic ' + Buffer.from(apiKey + ':' + apiSecret).toString('base64'),
-    'Content-Type': 'application/json' };
+  const headers = {
+    Authorization: 'Basic ' + Buffer.from(apiKey + ':' + apiSecret).toString('base64'),
+    'Content-Type': 'application/json',
+  };
   const response = await ctx.fetch(origin + root + path, { method, headers, body: JSON.stringify(body) });
   if (response.status === 404 && method === 'GET' && path.startsWith('/orders/')) return undefined;
   if (response.status !== 200) throw new Error('Trading 212 request failed');
@@ -27,33 +30,37 @@ async function request(ctx: BrokerContext, path: string, method = 'GET', body?: 
 }
 
 // 摘要限频为每 5 秒一次。每个执行操作有独立的 ctx，只在同一次操作中复用已验证的身份。
-const checked = new WeakMap<BrokerContext, Pick<BrokerContext, 'mode' | 'credentials'>>();
-async function verify(ctx: BrokerContext) {
-  const proof = checked.get(ctx);
-  if (proof?.mode !== ctx.mode || proof.credentials !== ctx.credentials) await summary(ctx);
+const checked = new WeakMap<BrokerContext, string>();
+function identity(ctx: BrokerContext) {
+  const { accountId, apiKey, apiSecret } = ctx.credentials;
+  return createHash('sha256').update(JSON.stringify([ctx.mode, accountId, apiKey, apiSecret])).digest('hex');
 }
 async function summary(ctx: BrokerContext) {
   const result = record(await request(ctx, '/account/summary'));
   if (result.currency !== 'USD' || identifier(result.id) !== ctx.credentials.accountId) {
     throw new Error('Trading 212 requires the configured USD account');
   }
-  checked.set(ctx, { mode: ctx.mode, credentials: ctx.credentials });
   return result;
 }
 
 const states = new Map<string, Progress['status']>([
-  ['NEW', 'open'], ['CONFIRMED', 'open'], ['PARTIALLY_FILLED', 'open'], ['CANCELLING', 'open'],
-  ['FILLED', 'filled'], ['CANCELLED', 'canceled'], ['REJECTED', 'rejected'],
+  ['NEW', 'open'],
+  ['CONFIRMED', 'open'],
+  ['PARTIALLY_FILLED', 'open'],
+  ['CANCELLING', 'open'],
+  ['FILLED', 'filled'],
+  ['CANCELLED', 'canceled'],
+  ['REJECTED', 'rejected'],
 ]);
 
 function progress(row: Record<string, unknown>, id: string): Progress {
-  if (orderId(row.id) !== id || row.type !== 'LIMIT' || row.currency !== 'USD') throw new Error('Unexpected Trading 212 order');
+  if (orderId(row.id) !== id || row.type !== 'LIMIT' || row.currency !== 'USD')
+    throw new Error('Unexpected Trading 212 order');
   return { status: states.get(identifier(row.status)) ?? 'unknown', filledQty: Math.abs(number(row.filledQuantity)) };
 }
 
 async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
   const id = orderId(ref.venueOrderId);
-  await verify(ctx);
   const active = await request(ctx, '/orders/' + id);
   let result = active == null ? undefined : progress(record(active), id);
   if (result?.filledQty === 0) return result;
@@ -93,41 +100,84 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
 }
 
 export const driver: BrokerDriver = {
-  id: 'trading212', label: 'Trading 212', currency: 'USD', modes: ['testnet', 'live'], ticker,
+  id: 'trading212',
+  label: 'Trading 212',
+  currency: 'USD',
+  modes: ['testnet', 'live'],
+  ticker,
   fields: [
     { key: 'accountId', label: 'Account ID', secret: true, required: true },
     { key: 'apiKey', label: 'API key', secret: true, required: true },
     { key: 'apiSecret', label: 'API secret', secret: true, required: true },
   ],
   async snapshot(ctx) {
+    checked.delete(ctx);
     const account = await summary(ctx);
     const cash = record(account.cash);
     const availableCash = number(cash.availableToTrade);
     const positions = list(await request(ctx, '/positions'));
-    return { cash: availableCash + number(cash.inPies) + number(cash.reservedForOrders),
-      availableCash, equity: number(account.totalValue), positions: positions.map(row => {
+    const result = {
+      cash: availableCash + number(cash.inPies) + number(cash.reservedForOrders),
+      availableCash,
+      equity: number(account.totalValue),
+      positions: positions.map((row) => {
         const instrument = record(row.instrument);
         const symbol = identifier(instrument.ticker);
         if (instrument.currency !== 'USD' || !symbol.endsWith('_US_EQ')) throw new Error('Expected a US equity');
-        return { ticker: ticker(symbol.slice(0, -6)), qty: number(row.quantity),
-          availableQty: number(row.quantityAvailableForTrading), avgPrice: number(row.averagePricePaid) };
-      }) };
+        return {
+          ticker: ticker(symbol.slice(0, -6)),
+          qty: number(row.quantity),
+          availableQty: number(row.quantityAvailableForTrading),
+          avgPrice: number(row.averagePricePaid),
+        };
+      }),
+    };
+    checked.set(ctx, identity(ctx));
+    return result;
   },
   async place(ctx, ticket) {
-    await verify(ctx);
+    const proof = checked.get(ctx);
+    checked.delete(ctx);
+    if (proof !== identity(ctx)) await summary(ctx);
     const symbol = ticker(ticket.ticker) + '_US_EQ';
     const quantity = ticket.side === 'sell' ? -ticket.qty : ticket.qty;
-    const order = record(await request(ctx, '/orders/limit', 'POST', {
-      ticker: symbol, quantity, timeValidity: 'DAY', limitPrice: ticket.price,
-    }));
-    if (order.ticker !== symbol || order.type !== 'LIMIT' || order.side !== ticket.side.toUpperCase()
-      || order.status === 'REJECTED') throw new Error('Unexpected Trading 212 submission');
+    const order = record(
+      await request(ctx, '/orders/limit', 'POST', {
+        ticker: symbol,
+        quantity,
+        timeValidity: 'DAY',
+        limitPrice: ticket.price,
+      }),
+    );
+    if (
+      order.ticker !== symbol ||
+      order.type !== 'LIMIT' ||
+      order.side !== ticket.side.toUpperCase() ||
+      order.currency !== 'USD' ||
+      identifier(order.status) === 'REJECTED'
+    )
+      throw new Error('Unexpected Trading 212 submission');
     return orderId(order.id);
   },
-  status,
+  async status(ctx, ref) {
+    await summary(ctx);
+    return status(ctx, ref);
+  },
   async cancel(ctx, ref) {
-    await verify(ctx);
-    await request(ctx, '/orders/' + orderId(ref.venueOrderId), 'DELETE');
+    await summary(ctx);
+    const id = orderId(ref.venueOrderId);
+    // 撤单前用未结清单核对委托。单笔查询另有限频，留给撤单后的确认。
+    const active = list(await request(ctx, '/orders')).filter((row) => identifier(row.id) === id);
+    if (!active.length) return (await status(ctx, ref)).status === 'canceled';
+    const candidate = active[0];
+    if (
+      active.length !== 1 ||
+      !candidate ||
+      candidate.status === 'CANCELLING' ||
+      progress(candidate, id).status !== 'open'
+    )
+      return false;
+    await request(ctx, '/orders/' + id, 'DELETE');
     return (await status(ctx, ref)).status === 'canceled';
   },
 };

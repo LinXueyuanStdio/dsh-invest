@@ -14,32 +14,47 @@ function numeric(value: unknown) {
 }
 
 function escape(value: string) {
-  return encodeURIComponent(value).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return encodeURIComponent(value).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 }
 
 // RFC 5849 §3.4。JSON 正文不参与 OAuth 的参数规范化，URL 查询参数必须参与。
 function authorization(ctx: BrokerContext, method: string, url: URL) {
   const credentials = ctx.credentials;
   const oauth = {
-    oauth_consumer_key: identifier(credentials.consumerKey), oauth_token: identifier(credentials.accessToken),
-    oauth_nonce: randomBytes(16).toString('hex'), oauth_timestamp: String(Math.floor(ctx.now() / 1000)),
-    oauth_signature_method: 'HMAC-SHA1', oauth_version: '1.0',
+    oauth_consumer_key: identifier(credentials.consumerKey),
+    oauth_token: identifier(credentials.accessToken),
+    oauth_nonce: randomBytes(16).toString('hex'),
+    oauth_timestamp: String(Math.floor(ctx.now() / 1000)),
+    oauth_signature_method: 'HMAC-SHA1',
+    oauth_version: '1.0',
   };
   const params = [...url.searchParams, ...Object.entries(oauth)]
-    .map(([key, value]) => escape(key) + '=' + escape(value)).sort().join('&');
+    .map(([key, value]) => escape(key) + '=' + escape(value))
+    .sort()
+    .join('&');
   const base = [method, url.origin + url.pathname, params].map(escape).join('&');
-  const secret = [credentials.consumerSecret, credentials.tokenSecret].map(v => escape(identifier(v))).join('&');
+  const secret = [credentials.consumerSecret, credentials.tokenSecret].map((v) => escape(identifier(v))).join('&');
   const signature = createHmac('sha1', secret).update(base).digest('base64');
-  return 'OAuth ' + Object.entries({ ...oauth, oauth_signature: signature })
-    .map(([key, value]) => key + '="' + escape(value) + '"').join(', ');
+  return (
+    'OAuth ' +
+    Object.entries({ ...oauth, oauth_signature: signature })
+      .map(([key, value]) => key + '="' + escape(value) + '"')
+      .join(', ')
+  );
 }
 
 async function call(ctx: BrokerContext, path: string, method = 'GET', body?: string) {
   const origin = ctx.mode === 'live' ? 'https://api.etrade.com' : 'https://apisb.etrade.com';
   const url = new URL('/v1/accounts/' + path, origin);
-  const response = await ctx.fetch(url.href, { method, body, headers: {
-    Authorization: authorization(ctx, method, url), Accept: 'application/json', 'Content-Type': 'application/json',
-  } });
+  const response = await ctx.fetch(url.href, {
+    method,
+    body,
+    headers: {
+      Authorization: authorization(ctx, method, url),
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+  });
   if (response.status === 204 && path.endsWith('/portfolio.json')) return undefined;
   if (response.status !== 200) throw new Error('E*TRADE request failed');
   const data = record(parseJson(await response.text()));
@@ -56,24 +71,38 @@ function single(value: unknown) {
 async function account(ctx: BrokerContext) {
   const id = identifier(ctx.credentials.accountId);
   const response = record((await call(ctx, 'list.json'))?.AccountListResponse);
-  const row = single(list(record(response.Accounts).Account).filter(a => a.accountId === id));
+  const row = single(list(record(response.Accounts).Account).filter((a) => a.accountId === id));
   const key = identifier(row.accountIdKey);
-  if (!/^[a-zA-Z0-9_-]+$/.test(key) || row.accountStatus !== 'ACTIVE' || row.accountMode !== 'CASH'
-    || row.institutionType !== 'BROKERAGE') throw new Error('Expected an active E*TRADE brokerage cash account');
+  if (
+    !/^[a-zA-Z0-9_-]+$/.test(key) ||
+    row.accountStatus !== 'ACTIVE' ||
+    row.accountMode !== 'CASH' ||
+    row.institutionType !== 'BROKERAGE'
+  )
+    throw new Error('Expected an active E*TRADE brokerage cash account');
   return { id, key };
 }
 
 function details(order: Record<string, unknown>) {
   const instrument = single(order.Instrument);
   const product = record(instrument.Product);
-  if (order.orderTerm !== 'GOOD_FOR_DAY' || order.priceType !== 'LIMIT' || order.marketSession !== 'REGULAR'
-    || product.securityType !== 'EQ') throw new Error('Unexpected E*TRADE order details');
+  if (
+    order.orderTerm !== 'GOOD_FOR_DAY' ||
+    order.priceType !== 'LIMIT' ||
+    order.marketSession !== 'REGULAR' ||
+    product.securityType !== 'EQ'
+  )
+    throw new Error('Unexpected E*TRADE order details');
   return { instrument, product };
 }
 
 const states = new Map<string, Progress['status']>([
-  ['OPEN', 'open'], ['CANCEL_REQUESTED', 'open'], ['CANCELLED', 'canceled'],
-  ['EXECUTED', 'filled'], ['REJECTED', 'rejected'], ['EXPIRED', 'expired'],
+  ['OPEN', 'open'],
+  ['CANCEL_REQUESTED', 'open'],
+  ['CANCELLED', 'canceled'],
+  ['EXECUTED', 'filled'],
+  ['REJECTED', 'rejected'],
+  ['EXPIRED', 'expired'],
 ]);
 
 async function lookup(ctx: BrokerContext, key: string, ref: OrderRef): Promise<Progress> {
@@ -82,15 +111,18 @@ async function lookup(ctx: BrokerContext, key: string, ref: OrderRef): Promise<P
   const seen = new Set<string>();
   for (let page = 0; page < 10; page++) {
     const result = record((await call(ctx, key + '/orders.json?' + query))?.OrdersResponse);
-    const matches = list(result.Order).filter(row => identifier(row.orderId) === id);
+    const matches = list(result.Order).filter((row) => identifier(row.orderId) === id);
     if (matches.length) {
       const order = single(matches);
       if (order.orderType !== 'EQ') throw new Error('Expected an E*TRADE equity order');
       const detail = single(order.OrderDetail);
       const { instrument } = details(detail);
       const filledQty = number(instrument.filledQuantity);
-      return { status: states.get(identifier(detail.status)) ?? 'unknown', filledQty,
-        avgPrice: filledQty ? number(instrument.averageExecutionPrice) : undefined };
+      return {
+        status: states.get(identifier(detail.status)) ?? 'unknown',
+        filledQty,
+        avgPrice: filledQty ? number(instrument.averageExecutionPrice) : undefined,
+      };
     }
     if (!result.marker) break;
     const marker = identifier(result.marker);
@@ -102,7 +134,11 @@ async function lookup(ctx: BrokerContext, key: string, ref: OrderRef): Promise<P
 }
 
 export const driver: BrokerDriver = {
-  id: 'etrade', label: 'E*TRADE', currency: 'USD', modes: ['testnet', 'live'], ticker,
+  id: 'etrade',
+  label: 'E*TRADE',
+  currency: 'USD',
+  modes: ['testnet', 'live'],
+  ticker,
   fields: [
     { key: 'accountId', label: 'Account ID', secret: true, required: true },
     { key: 'consumerKey', label: 'Consumer key', secret: true, required: true },
@@ -118,42 +154,91 @@ export const driver: BrokerDriver = {
     const computed = record(balance.Computed);
     const result = await call(ctx, key + '/portfolio.json');
     const portfolio = result && single(record(result.PortfolioResponse).AccountPortfolio);
-    if (portfolio && (portfolio.accountId !== id || portfolio.next || portfolio.nextPageNo
-      || (portfolio.totalNoOfPages != null && number(portfolio.totalNoOfPages) !== 1))) {
+    if (
+      portfolio &&
+      (portfolio.accountId !== id ||
+        portfolio.next ||
+        portfolio.nextPageNo ||
+        (portfolio.totalNoOfPages != null && number(portfolio.totalNoOfPages) !== 1))
+    ) {
       throw new Error('Unexpected or incomplete E*TRADE portfolio');
     }
     const positions = portfolio ? list(portfolio.Position) : [];
     const values = computed.RealTimeValues == null ? undefined : record(computed.RealTimeValues);
     if (!positions.length && values && number(values.netMv) !== 0) throw new Error('Missing E*TRADE positions');
-    return { cash: number(computed.cashBalance), availableCash: number(computed.cashAvailableForInvestment),
-      equity: values && number(values.totalAccountValue), positions: positions.map(row => {
+    return {
+      cash: number(computed.cashBalance),
+      availableCash: number(computed.cashAvailableForInvestment),
+      equity: values && number(values.totalAccountValue),
+      positions: positions.map((row) => {
         const product = record(row.Product);
         if (product.securityType !== 'EQ' || row.positionType !== 'LONG' || (row.accountId && row.accountId !== id)) {
           throw new Error('Unsupported E*TRADE position');
         }
-        return { ticker: ticker(identifier(product.symbol)), qty: number(row.quantity), avgPrice: number(row.pricePaid) };
-      }) };
+        return {
+          ticker: ticker(identifier(product.symbol)),
+          qty: number(row.quantity),
+          avgPrice: number(row.pricePaid),
+        };
+      }),
+    };
   },
   async place(ctx, ticket) {
     const { id, key } = await account(ctx);
-    const request = { orderType: 'EQ',
+    const request = {
+      orderType: 'EQ',
       clientOrderId: createHash('sha256').update(ticket.clientOrderId).digest('hex').slice(0, 20),
-      Order: [{ allOrNone: 'false', priceType: 'LIMIT', orderTerm: 'GOOD_FOR_DAY', marketSession: 'REGULAR',
-        limitPrice: String(ticket.price), Instrument: [{ Product: { securityType: 'EQ', symbol: ticker(ticket.ticker) },
-          orderAction: ticket.side.toUpperCase(), quantityType: 'QUANTITY', quantity: String(ticket.qty) }] }] };
-    const preview = record((await call(ctx, key + '/orders/preview.json', 'POST',
-      JSON.stringify({ PreviewOrderRequest: request })))?.PreviewOrderResponse);
+      Order: [
+        {
+          allOrNone: 'false',
+          priceType: 'LIMIT',
+          orderTerm: 'GOOD_FOR_DAY',
+          marketSession: 'REGULAR',
+          limitPrice: String(ticket.price),
+          Instrument: [
+            {
+              Product: { securityType: 'EQ', symbol: ticker(ticket.ticker) },
+              orderAction: ticket.side.toUpperCase(),
+              quantityType: 'QUANTITY',
+              quantity: String(ticket.qty),
+            },
+          ],
+        },
+      ],
+    };
+    const preview = record(
+      (await call(ctx, key + '/orders/preview.json', 'POST', JSON.stringify({ PreviewOrderRequest: request })))
+        ?.PreviewOrderResponse,
+    );
     const detail = single(preview.Order);
     const { product, instrument } = details(detail);
-    if (preview.accountId !== id || preview.orderType !== 'EQ' || product.symbol !== ticket.ticker
-      || number(detail.limitPrice) !== ticket.price || instrument.orderAction !== ticket.side.toUpperCase()
-      || number(instrument.quantity) !== ticket.qty || detail.messages || detail.Messages || preview.Messages || preview.messages) {
+    if (
+      preview.accountId !== id ||
+      preview.orderType !== 'EQ' ||
+      product.symbol !== ticket.ticker ||
+      number(detail.limitPrice) !== ticket.price ||
+      instrument.orderAction !== ticket.side.toUpperCase() ||
+      number(instrument.quantity) !== ticket.qty ||
+      detail.messages ||
+      detail.Messages ||
+      preview.Messages ||
+      preview.messages
+    ) {
       throw new Error('E*TRADE preview requires review');
     }
     const previewId = numeric(single(preview.PreviewIds).previewId);
-    const placed = record((await call(ctx, key + '/orders/place.json', 'POST', JSON.stringify({
-      PlaceOrderRequest: { ...request, PreviewIds: [{ previewId }] },
-    })))?.PlaceOrderResponse);
+    const placed = record(
+      (
+        await call(
+          ctx,
+          key + '/orders/place.json',
+          'POST',
+          JSON.stringify({
+            PlaceOrderRequest: { ...request, PreviewIds: [{ previewId }] },
+          }),
+        )
+      )?.PlaceOrderResponse,
+    );
     if (placed.accountId !== id || placed.orderType !== 'EQ') throw new Error('Unexpected E*TRADE submission');
     return numeric(single(placed.OrderIds).orderId);
   },

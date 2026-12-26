@@ -10,10 +10,17 @@ async function request(ctx: BrokerContext, path: string, method = 'GET', body?: 
   const { accountId, accessToken } = ctx.credentials;
   if (!accountId || !/^[A-Za-z0-9]+$/.test(accountId) || !accessToken) throw new Error('Invalid Tradier credentials');
   const base = ctx.mode === 'live' ? 'https://api.tradier.com' : 'https://sandbox.tradier.com';
-  const response = record(await json(ctx, base + '/v1/accounts/' + accountId + path, {
-    method, body, headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json',
-      'Content-Type': 'application/x-www-form-urlencoded' },
-  }));
+  const response = record(
+    await json(ctx, base + '/v1/accounts/' + accountId + path, {
+      method,
+      body,
+      headers: {
+        Authorization: 'Bearer ' + accessToken,
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+    }),
+  );
   if (response.errors || response.error || response.fault) throw new Error('Tradier request failed');
   return response;
 }
@@ -34,19 +41,37 @@ function orderId(value: unknown) {
 
 async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
   const order = record((await request(ctx, '/orders/' + orderId(ref.venueOrderId) + '?includeTags=true')).order);
-  if (orderId(order.id) !== ref.venueOrderId || order.class !== 'equity' || order.type !== 'limit'
-    || (order.tag != null && order.tag !== ref.clientOrderId)) throw new Error('Unexpected Tradier order');
+  if (
+    orderId(order.id) !== ref.venueOrderId ||
+    order.class !== 'equity' ||
+    order.type !== 'limit' ||
+    (order.tag != null && order.tag !== ref.clientOrderId)
+  )
+    throw new Error('Unexpected Tradier order');
   const filledQty = number(order.exec_quantity);
   const states = new Map<string, Progress['status']>([
-    ['open', 'open'], ['pending', 'open'], ['pending_cancel', 'open'], ['partially_filled', 'open'],
-    ['filled', 'filled'], ['canceled', 'canceled'], ['expired', 'expired'], ['rejected', 'rejected'],
+    ['open', 'open'],
+    ['pending', 'open'],
+    ['pending_cancel', 'open'],
+    ['partially_filled', 'open'],
+    ['filled', 'filled'],
+    ['canceled', 'canceled'],
+    ['expired', 'expired'],
+    ['rejected', 'rejected'],
   ]);
-  return { status: states.get(identifier(order.status)) ?? 'unknown', filledQty,
-    avgPrice: filledQty ? number(order.avg_fill_price) : undefined };
+  return {
+    status: states.get(identifier(order.status)) ?? 'unknown',
+    filledQty,
+    avgPrice: filledQty ? number(order.avg_fill_price) : undefined,
+  };
 }
 
 export const driver: BrokerDriver = {
-  id: 'tradier', label: 'Tradier', currency: 'USD', modes: ['testnet', 'live'], ticker,
+  id: 'tradier',
+  label: 'Tradier',
+  currency: 'USD',
+  modes: ['testnet', 'live'],
+  ticker,
   fields: [
     { key: 'accountId', label: 'Account ID', secret: true, required: true },
     { key: 'accessToken', label: 'Access token', secret: true, required: true },
@@ -60,16 +85,28 @@ export const driver: BrokerDriver = {
     if (!positions.length && (number(balance.long_market_value) !== 0 || number(balance.short_market_value) !== 0)) {
       throw new Error('Missing Tradier positions');
     }
-    return { cash: number(balance.total_cash), availableCash: number(record(balance.cash).cash_available),
-      equity: number(balance.total_equity), positions: positions.map(row => {
+    return {
+      cash: number(balance.total_cash),
+      availableCash: number(record(balance.cash).cash_available),
+      equity: number(balance.total_equity),
+      positions: positions.map((row) => {
         const qty = number(row.quantity);
         if (qty <= 0) throw new Error('Unsupported Tradier position');
         return { ticker: ticker(identifier(row.symbol)), qty, avgPrice: number(row.cost_basis) / qty };
-      }) };
+      }),
+    };
   },
   async place(ctx, ticket) {
-    const form = new URLSearchParams({ class: 'equity', symbol: ticker(ticket.ticker), type: 'limit',
-      side: ticket.side, quantity: String(ticket.qty), price: String(ticket.price), duration: 'day', tag: ticket.clientOrderId });
+    const form = new URLSearchParams({
+      class: 'equity',
+      symbol: ticker(ticket.ticker),
+      type: 'limit',
+      side: ticket.side,
+      quantity: String(ticket.qty),
+      price: String(ticket.price),
+      duration: 'day',
+      tag: ticket.clientOrderId,
+    });
     await balances(ctx);
     const order = record((await request(ctx, '/orders', 'POST', form.toString())).order);
     if (order.status !== 'ok') throw new Error('Unconfirmed Tradier submission');
@@ -80,7 +117,8 @@ export const driver: BrokerDriver = {
     const before = await status(ctx, ref);
     if (before.status !== 'open') return before.status === 'canceled';
     const order = record((await request(ctx, '/orders/' + ref.venueOrderId, 'DELETE')).order);
-    if (orderId(order.id) !== ref.venueOrderId || !['ok', 'pending_cancel'].includes(identifier(order.status))) return false;
+    if (orderId(order.id) !== ref.venueOrderId || !['ok', 'pending_cancel'].includes(identifier(order.status)))
+      return false;
     return (await status(ctx, ref)).status === 'canceled';
   },
 };

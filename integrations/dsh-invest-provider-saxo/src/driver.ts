@@ -14,9 +14,18 @@ function ticker(raw: string) {
 }
 
 async function call(ctx: BrokerContext, path: string, method = 'GET', body?: object) {
-  const base = ctx.mode === 'live' ? 'https://gateway.saxobank.com/openapi' : 'https://gateway.saxobank.com/sim/openapi';
-  const result = record(await json(ctx, base + path, { method, body: JSON.stringify(body),
-    headers: { Authorization: 'Bearer ' + identifier(ctx.credentials.accessToken), 'Content-Type': 'application/json' } }));
+  const base =
+    ctx.mode === 'live' ? 'https://gateway.saxobank.com/openapi' : 'https://gateway.saxobank.com/sim/openapi';
+  const result = record(
+    await json(ctx, base + path, {
+      method,
+      body: JSON.stringify(body),
+      headers: {
+        Authorization: 'Bearer ' + identifier(ctx.credentials.accessToken),
+        'Content-Type': 'application/json',
+      },
+    }),
+  );
   if (result.ErrorInfo || result.ErrorCode || result.__next) throw new Error('Saxo failure or incomplete response');
   return result;
 }
@@ -48,8 +57,14 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
   params.set('EntryType', 'Last');
   const records = rows(await call(ctx, '/cs/v1/audit/orderactivities?' + params));
   const row = records[0];
-  if (records.length !== 1 || !row || row.AccountId !== id || row.OrderId !== ref.venueOrderId
-    || row.AssetType !== 'Stock' || (row.ExternalReference && row.ExternalReference !== reference(ref.clientOrderId))) {
+  if (
+    records.length !== 1 ||
+    !row ||
+    row.AccountId !== id ||
+    row.OrderId !== ref.venueOrderId ||
+    row.AssetType !== 'Stock' ||
+    (row.ExternalReference && row.ExternalReference !== reference(ref.clientOrderId))
+  ) {
     throw new Error('Unexpected Saxo order activity');
   }
   // 只有 Confirmed 的 Cancelled 才表示已经撤销。Rejected 也可能是撤销或改单请求被拒。
@@ -57,12 +72,20 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
   if (row.Status === 'Placed' && row.SubStatus === 'Rejected') state = 'rejected';
   if (row.SubStatus === 'Confirmed') {
     switch (row.Status) {
-      case 'Cancelled': state = 'canceled'; break;
-      case 'Expired': state = 'expired'; break;
-      case 'FinalFill': state = 'filled'; break;
+      case 'Cancelled':
+        state = 'canceled';
+        break;
+      case 'Expired':
+        state = 'expired';
+        break;
+      case 'FinalFill':
+        state = 'filled';
+        break;
       case 'Fill':
       case 'Placed':
-      case 'Working': state = 'open'; break;
+      case 'Working':
+        state = 'open';
+        break;
     }
   }
   const initial = row.Status === 'Placed' && row.FilledAmount == null;
@@ -71,7 +94,11 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
 }
 
 export const driver: BrokerDriver = {
-  id: 'saxo', label: 'Saxo', currency: 'USD', modes: ['testnet', 'live'], ticker,
+  id: 'saxo',
+  label: 'Saxo',
+  currency: 'USD',
+  modes: ['testnet', 'live'],
+  ticker,
   fields: [
     { key: 'accountKey', label: 'AccountKey', secret: true, required: true },
     { key: 'accessToken', label: 'OAuth access token', secret: true, required: true },
@@ -82,29 +109,49 @@ export const driver: BrokerDriver = {
     if (balance.Currency !== 'USD') throw new Error('Unexpected Saxo currency');
     params.set('FieldGroups', 'NetPositionBase,NetPositionView,DisplayAndFormat');
     const positions = rows(await call(ctx, '/port/v1/netpositions?' + params));
-    return { cash: number(balance.CashBalance), availableCash: number(balance.CashAvailableForTrading),
-      equity: number(balance.TotalValue), positions: positions.map(row => {
+    return {
+      cash: number(balance.CashBalance),
+      availableCash: number(balance.CashAvailableForTrading),
+      equity: number(balance.TotalValue),
+      positions: positions.map((row) => {
         const base = record(row.NetPositionBase);
         if (base.AccountId !== id || base.AssetType !== 'Stock' || record(row.DisplayAndFormat).Currency !== 'USD') {
           throw new Error('Unsupported Saxo position');
         }
         const qty = number(base.Amount);
-        return { ticker: ticker(identifier(base.Uic)), qty, availableQty: base.CanBeClosed === true ? qty : 0,
-          avgPrice: number(record(row.NetPositionView).AverageOpenPrice) };
-      }) };
+        return {
+          ticker: ticker(identifier(base.Uic)),
+          qty,
+          availableQty: base.CanBeClosed === true ? qty : 0,
+          avgPrice: number(record(row.NetPositionView).AverageOpenPrice),
+        };
+      }),
+    };
   },
   async place(ctx, ticket) {
     const uic = Number(ticker(ticket.ticker));
     const { key, params } = await account(ctx);
     const instrument = await call(ctx, '/ref/v1/instruments/details/' + uic + '/Stock?' + params);
-    if (instrument.Uic !== uic || instrument.AssetType !== 'Stock' || instrument.IsTradable !== true
-      || instrument.CurrencyCode !== 'USD' || (instrument.PriceCurrency && instrument.PriceCurrency !== 'USD')) {
+    if (
+      instrument.Uic !== uic ||
+      instrument.AssetType !== 'Stock' ||
+      instrument.IsTradable !== true ||
+      instrument.CurrencyCode !== 'USD' ||
+      (instrument.PriceCurrency && instrument.PriceCurrency !== 'USD')
+    ) {
       throw new Error('Expected a tradable USD stock on Saxo');
     }
     const order = await call(ctx, '/trade/v2/orders', 'POST', {
-      AccountKey: key, AssetType: 'Stock', Uic: uic, Amount: ticket.qty, OrderPrice: ticket.price,
-      BuySell: ticket.side === 'buy' ? 'Buy' : 'Sell', OrderType: 'Limit', OrderDuration: { DurationType: 'DayOrder' },
-      ExternalReference: reference(ticket.clientOrderId), ManualOrder: false,
+      AccountKey: key,
+      AssetType: 'Stock',
+      Uic: uic,
+      Amount: ticket.qty,
+      OrderPrice: ticket.price,
+      BuySell: ticket.side === 'buy' ? 'Buy' : 'Sell',
+      OrderType: 'Limit',
+      OrderDuration: { DurationType: 'DayOrder' },
+      ExternalReference: reference(ticket.clientOrderId),
+      ManualOrder: false,
     });
     return numeric(order.OrderId);
   },

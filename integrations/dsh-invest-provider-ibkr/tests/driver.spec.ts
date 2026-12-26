@@ -3,31 +3,67 @@ import type { BrokerContext } from 'dsh-invest-broker';
 import { driver } from '../src/driver.ts';
 
 const auth = { authenticated: true, competing: false, connected: true };
-const accounts = { accounts: ['DU1'], selectedAccount: 'DU1', isPaper: true,
-  acctProps: { DU1: { hasChildAccounts: false, allowCustomerTime: false } } };
-const portfolio = { accountId: 'DU1', currency: 'USD', tradingType: 'CASH', clearingStatus: 'O', brokerageAccess: true, noClientTrading: false };
-const ledger = { USD: { acctcode: 'DU1', currency: 'USD', cashbalance: 20, settledcash: 15, stockmarketvalue: 18 },
-  BASE: { acctcode: 'DU1', currency: 'BASE', netliquidationvalue: 38 } };
+const accounts = {
+  accounts: ['DU1'],
+  selectedAccount: 'DU1',
+  isPaper: true,
+  acctProps: { DU1: { hasChildAccounts: false, allowCustomerTime: false } },
+};
+const portfolio = {
+  accountId: 'DU1',
+  currency: 'USD',
+  tradingType: 'CASH',
+  clearingStatus: 'O',
+  brokerageAccess: true,
+  noClientTrading: false,
+};
+const ledger = {
+  USD: { acctcode: 'DU1', currency: 'USD', cashbalance: 20, settledcash: 15, stockmarketvalue: 18 },
+  BASE: { acctcode: 'DU1', currency: 'BASE', netliquidationvalue: 38 },
+};
 const contract = { con_id: 265598, currency: 'USD', instrument_type: 'STK', smart_available: true };
 const ref = { venueOrderId: '170', clientOrderId: 't' };
 const ticket = { ticker: '265598', qty: 2, price: 10, side: 'sell' as const, clientOrderId: 't' };
-const order = { order_id: 170, account: 'DU1', sec_type: 'STK', currency: 'USD', tif: 'DAY',
-  order_type: 'LIMIT', order_status: 'Submitted', cum_fill: '1', average_price: '10.5' };
+const order = {
+  order_id: 170,
+  account: 'DU1',
+  sec_type: 'STK',
+  currency: 'USD',
+  tif: 'DAY',
+  order_type: 'LIMIT',
+  order_status: 'Submitted',
+  cum_fill: '1',
+  average_price: '10.5',
+};
 
 function context(...data: unknown[]) {
-  const fetch = vi.fn<BrokerContext['fetch']>(async () => ({ status: 200, text: async () => JSON.stringify(data.shift()) }));
+  const fetch = vi.fn<BrokerContext['fetch']>(async () => ({
+    status: 200,
+    text: async () => JSON.stringify(data.shift()),
+  }));
   return { mode: 'testnet' as const, credentials: { accountId: 'DU1' }, now: Date.now, fetch };
 }
 it('reads an authenticated local cash ledger and uncached positions', async () => {
-  const ctx = context(auth, accounts, [portfolio], ledger, [{ secType: 'STK', currency: 'USD', position: 2, conid: '265598', avgPrice: 9 }]);
-  expect(await driver.snapshot(ctx)).toEqual({ cash: 20, availableCash: 15, equity: 38, positions: [{ ticker: '265598', qty: 2, avgPrice: 9 }] });
+  const ctx = context(auth, accounts, [portfolio], ledger, [
+    { secType: 'STK', currency: 'USD', position: 2, conid: '265598', avgPrice: 9 },
+  ]);
+  expect(await driver.snapshot(ctx)).toEqual({
+    cash: 20,
+    availableCash: 15,
+    equity: 38,
+    positions: [{ ticker: '265598', qty: 2, avgPrice: 9 }],
+  });
   expect(ctx.fetch.mock.calls.every(([url]) => url.startsWith('https://localhost:5000/v1/api/'))).toBe(true);
   await expect(driver.snapshot(context(auth, accounts, [portfolio], ledger, []))).rejects.toThrow();
   await expect(driver.snapshot(context(auth, accounts, [{ ...portfolio, tradingType: 'PMRGN' }]))).rejects.toThrow();
 });
 it('refuses competing sessions, wrong environment, other account or non-stock contract', async () => {
-  for (const ctx of [context({ ...auth, competing: true }), context(auth, { ...accounts, isPaper: false }),
-    context(auth, { ...accounts, selectedAccount: 'OTHER' }), context(auth, accounts, { ...contract, instrument_type: 'OPT' })]) {
+  for (const ctx of [
+    context({ ...auth, competing: true }),
+    context(auth, { ...accounts, isPaper: false }),
+    context(auth, { ...accounts, selectedAccount: 'OTHER' }),
+    context(auth, accounts, { ...contract, instrument_type: 'OPT' }),
+  ]) {
     await expect(driver.place(ctx, ticket)).rejects.toThrow();
     expect(ctx.fetch.mock.calls.some(([url]) => url.endsWith('/orders'))).toBe(false);
   }
@@ -35,8 +71,9 @@ it('refuses competing sessions, wrong environment, other account or non-stock co
 it('submits one SMART day limit order without confirming warnings', async () => {
   const ctx = context(auth, accounts, contract, [{ order_id: '170', order_status: 'Submitted' }]);
   expect(await driver.place(ctx, ticket)).toBe('170');
-  expect(JSON.parse(ctx.fetch.mock.calls[3]?.[1]?.body ?? '')).toMatchObject({ orders: [
-    { acctId: 'DU1', conid: 265598, side: 'SELL', orderType: 'LMT', tif: 'DAY', price: 10, quantity: 2 }] });
+  expect(JSON.parse(ctx.fetch.mock.calls[3]?.[1]?.body ?? '')).toMatchObject({
+    orders: [{ acctId: 'DU1', conid: 265598, side: 'SELL', orderType: 'LMT', tif: 'DAY', price: 10, quantity: 2 }],
+  });
   const pending = context(auth, accounts, contract, [{ id: 'warn', message: ['review'] }]);
   await expect(driver.place(pending, ticket)).rejects.toThrow();
   expect(pending.fetch).toHaveBeenCalledTimes(4);
@@ -45,8 +82,16 @@ it('blocks mass cancel and reconciles a partial execution', async () => {
   const bad = context(auth, accounts);
   await expect(driver.cancel(bad, { ...ref, venueOrderId: '-1' })).rejects.toThrow();
   expect(bad.fetch).toHaveBeenCalledTimes(2);
-  const ctx = context(auth, accounts, order, { order_id: 170, account: 'DU1' }, { ...order, order_status: 'PendingCancel' },
-    auth, accounts, { ...order, order_status: 'Cancelled' });
+  const ctx = context(
+    auth,
+    accounts,
+    order,
+    { order_id: 170, account: 'DU1' },
+    { ...order, order_status: 'PendingCancel' },
+    auth,
+    accounts,
+    { ...order, order_status: 'Cancelled' },
+  );
   expect(await driver.cancel(ctx, ref)).toBe(false);
   expect(ctx.fetch.mock.calls[3]?.[1]?.method).toBe('DELETE');
   expect(await driver.status(ctx, ref)).toEqual({ status: 'canceled', filledQty: 1, avgPrice: 10.5 });
