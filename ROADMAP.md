@@ -161,7 +161,7 @@ venue 模型的 `future` / `option` 市场还没有任何源注册（见上面 C
 [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) 提供，腾讯 A 股由
 [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance) 提供，
 CCXT 多交易所由 [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) 提供。
-54 个包与它们各自的面见 [README「整合包支持的数据源和交易所」](./README.md#整合包支持的数据源和交易所)：
+54 个包与它们各自的面见 [README「整合包：预装的数据源、交易所、应用」](./README.md#整合包预装的数据源交易所应用)：
 东财、上交所、深交所、TuShare、理杏仁、中证国证、巨潮、同花顺、新浪、CoinDesk、The Block、
 CoinGecko、Polymarket、Kalshi、FMP、Finnhub、长桥、富途、Infoway、Viben、Yahoo、Polygon、Twelve Data、
 Alpaca、Tiingo、SEC、Cboe、CFTC、World Bank、中金所、上期所、上期能源、郑商所、美联储、ECB、

@@ -86,33 +86,6 @@
 - **叠加**：别的 K 线叠上来，相关与相对收益一眼可见。
 - **多图**：想开几张开几张，能导入、能找回。
 
-## 🌍 世界：把发展数据放到一颗地球上
-
-> **独立发布**：`dsh-invest-app-world` 不随工作台整合包安装；它依赖 `dsh-invest`、`dsh-invest-provider-worldbank` 与 `dsh-invest-provider-natural-earth`。已经装过工作台的 profile 只需要再添加世界应用；没装工作台时，请同时安装核心与这两个数据源。
-
-<p align="center"><img src="./assets/readme/world.png" width="100%" alt="全屏世界页：按发展指标着色的地球、数据面板与议题和指标选择器"></p>
-
-<p align="center"><img src="./assets/readme/world-autoplay.png" width="46%" alt="自动播放中的世界：地球、数据卡、进度控制与同国画像"></p>
-
-<p align="center"><img src="./assets/readme/world-table.png" width="46%" alt="国家数据表：悬停美国一行，地球自动定位并显示详情"></p>
-
-- **全屏沉浸**：可交互地球占满整个宽高，透明玻璃 HUD、议题与指标选择器、数据卡和数据面板覆盖在
-  球面之上；打开数据面板时地球不缩小。一键进入浏览器全屏，亮 / 暗主题跟随宿主。
-- **默认自动播放**：自动切换指标、国家与着色方式，球面、数据卡、图例和同国画像同步联动；
-  悬停数据卡暂停计时，用户操作即接管，标题栏可重新开始。
-- **可旋转地球**：空闲慢转，拖动 / 滚轮 / 触控 / 键盘都能转；国家颜色跟着 World Bank 指标走，
-  水平值用深蓝—薄荷单色相亮度阶，年度变化跟随宿主「红涨绿跌 / 绿涨红跌」。
-- **不止于经济总量**：十个议题、七十个策展指标，也能搜完整的 WDI 目录；从寿命、教育、电力到
-  森林与治理，换一个问题就换一种地球。
-- **悬停就联动**：当前指标值、变化、世界排名和六项发展画像在一张卡里；点进去是国家档案、
-  年度趋势、十二项画像与最多三个国家并排比较。
-- **国家数据表**：按当前指标排名列出有数据的国家，悬停任意行会让地球自动定位到该国并
-  展示详情；点击行进入国家档案。数据表的「表格」入口在图例里。
-- **留给 AI 的入口**：把当前国家和指标写成研究提示，一键带给新对话；`world.focus` /
-  `world.compare` 也给 agent 用。
-- **给下游的样例**：一级导航、页面栈、dataset 订阅、宿主配色、动作 reveal、可访问的 Canvas
-  交互与真实页面验收都在 [`apps/dsh-invest-app-world`](./apps/dsh-invest-app-world) 里。
-
 ## 🔎 自选：从一句话到一组票
 
 <p align="center"><img src="./assets/readme/watchlist.png" width="100%" alt="自选表：动态分组与 AI 列"></p>
@@ -144,7 +117,7 @@
 |---|---|
 | 首页 | 发现卡片、热榜、引导 |
 | 行情 | 全球到 A 股，指数、板块、个股 |
-| 世界（独立插件） | World Bank 指标着色的可旋转地球、国家数据表、国家档案、对比与 AI 提示 |
+| 世界（独立应用） | World Bank 指标着色的地球、国家数据表、国家档案、对比与 AI 可控制 |
 | 图表 | 指标、画线、叠加、多图 |
 | 自选 | 一句话选股、动态分组、AI 列、大表 |
 | 资产 | 账户与策略两种视角，敞口与盈亏 |
@@ -191,7 +164,7 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 
 安装供应商插件包：
 
-从以下 [**整合包支持的数据源和交易所**](#整合包支持的数据源和交易所) 章节中选装。
+从 [**整合包：预装的数据源、交易所、应用**](#整合包预装的数据源交易所应用) 章节中选装。
 
 以 dsh-invest-provider-ccxt 为例：
 
@@ -201,7 +174,7 @@ dsh plugin --profile web add dsh-invest-provider-ccxt
 dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provider-ccxt
 ```
 
-## 整合包支持的数据源和交易所
+## 整合包：预装的数据源、交易所、应用
 
 ### 🇨🇳 A 股
 
@@ -487,6 +460,25 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 | [predict.fun](https://predict.fun)                       | [![predictfun](https://github.com/user-attachments/assets/9fb5dccf-faa3-4b5a-b144-81d6994bc598)](https://predict.fun)                        | predictfun  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.predict.fun)                                                      |
 | [SX Bet](https://sx.bet)                                 | [![sxbet](https://github.com/user-attachments/assets/6d1d1e37-2b9c-4011-93c6-c9c25cd2c2f7)](https://sx.bet)                                  | sxbet       | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.sx.bet)                                                           |
 <!--- end prediction list -->
+
+### 🌍 精选应用样例：世界
+
+世界应用独立发布，可单独安装；它使用整合包中已有的 World Bank 与 Natural Earth 数据源，把发展指标落到一颗可探索的地球上。已经装过工作台时，只需再添加 `dsh-invest-app-world`；没装工作台时，请同时安装核心包与这两个数据源。
+
+<p align="center"><img src="./assets/readme/world.png" width="100%" alt="按发展指标着色的地球，标注国家与当前指标值"></p>
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="./assets/readme/world-table.png" width="300" alt="国家数据表：悬停美国一行，地球定位到美国并显示详情"></td>
+    <td align="center"><img src="./assets/readme/world-country.png" width="300" alt="国家档案：当前指标、世界排名与年度趋势"></td>
+  </tr>
+</table>
+
+- **用地球看发展**：把当前发展指标铺到国家轮廓上，看全球差距与年度变化；十个议题、七十个策展指标，可搜索完整的世界银行发展指标目录。
+- **国家数据表**：按当前指标列出有数据的国家，显示排名、指标值与变化。悬停任意一行，地球会定位并缩放到该国，同步显示当前指标、变化、世界排名和发展画像；点击进入完整档案。
+- **国家档案与比较**：一个国家的年度趋势和十二项发展画像，可与最多三个国家并排比较。
+- **AI 可控制**：在对话里指定国家、指标、年份或对比，DSH 会把世界页打开到对应视角；`world.focus` 与 `world.compare` 也供 agent 调用。
+- **精选应用样例**：`dsh-invest-app-world` 是给下游开发者的参考实现：复用已有的 World Bank 与 Natural Earth 数据源，把页面、AI 控制与前端交互串成一个独立应用。
 
 ## 🏗️ 架构：核心很小，能力都是注册进来的
 
