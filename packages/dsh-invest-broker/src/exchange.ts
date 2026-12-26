@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { CredentialStoreFactory, ExchangeAdapter, ExecutionFacet } from 'dsh-invest';
+import type {
+  CredentialStoreFactory,
+  ExchangeAdapter,
+  ExecutionFacet,
+  ExecutorScope,
+  TradingExecutor,
+} from 'dsh-invest';
 import { executorIdOf } from 'dsh-invest/identity';
 import { context, probe } from './account.ts';
 import type { Broker, Mode } from './driver.ts';
@@ -7,6 +13,7 @@ import { executor } from './executor.ts';
 
 function exchange(
   driver: Broker,
+  executorIds: readonly string[],
   credentialFields: Broker['fields'],
   credentials: ExchangeAdapter['credentials'],
 ): ExchangeAdapter {
@@ -16,7 +23,7 @@ function exchange(
     id: driver.id,
     label: driver.label,
     modes: driver.modes,
-    executorIds: driver.modes.map(executorId),
+    executorIds,
     credentialFields,
     credentials,
     capabilities: [{ id, label: driver.label, kind: 'account', market: 'stock' }],
@@ -44,7 +51,11 @@ function exchange(
   };
 }
 
-export function executionFacet(driver: Broker, factory?: CredentialStoreFactory): ExecutionFacet {
+export function executionFacet(
+  driver: Broker,
+  factory?: CredentialStoreFactory,
+  paper?: (scope: ExecutorScope) => TradingExecutor,
+): ExecutionFacet {
   const identityFields = driver.identityFields ?? ['accountId'];
   if (!identityFields.length || identityFields.some((key) => !driver.fields.some((f) => f.key === key && f.required))) {
     throw new Error('Missing broker identity fields');
@@ -76,17 +87,24 @@ export function executionFacet(driver: Broker, factory?: CredentialStoreFactory)
     });
   }
   const store = credentials(factory);
+  const watch = driver.readOnly ? undefined : driver.createWatch?.();
+  const modes = paper ? ['paper' as const, ...driver.modes] : driver.modes;
+  const executorIds = modes.map((mode) => executorIdOf(mode, driver.id, 'stock'));
   return {
-    adapter: exchange(driver, fields, store),
+    adapter: exchange(driver, executorIds, fields, store),
     credential: fields,
     caps: {
-      modes: driver.modes,
+      modes,
       markets: ['stock'],
-      methods: driver.readOnly
-        ? ['fetchBalance', 'fetchPositions']
-        : ['fetchBalance', 'fetchPositions', 'createOrder', 'fetchOrders', 'cancelOrder'],
+      methods: [
+        'fetchBalance',
+        'fetchPositions',
+        ...(driver.status || driver.openOrders ? (['fetchOrders'] as const) : []),
+        ...(driver.readOnly ? [] : (['createOrder', 'cancelOrder'] as const)),
+      ],
     },
     create(mode, scope) {
+      if (mode === 'paper' && paper) return paper(scope);
       if (mode === 'paper' || !driver.modes.includes(mode)) throw new Error('Unsupported broker mode');
       return executor(
         driver,
@@ -94,6 +112,7 @@ export function executionFacet(driver: Broker, factory?: CredentialStoreFactory)
         scope,
         mode === 'live' ? fields : driver.fields,
         credentials(scope.credentialStore) ?? store,
+        watch,
       );
     },
   };

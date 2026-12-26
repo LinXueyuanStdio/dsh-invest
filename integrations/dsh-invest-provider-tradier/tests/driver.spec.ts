@@ -122,6 +122,7 @@ it('reads tagged session orders, handles single rows and refuses ambiguous batch
       side: 'buy',
       qty: 3,
       price: 14,
+      type: 'limit',
       filledQty: 1,
       filledNotional: 13,
     },
@@ -136,3 +137,19 @@ it('reads tagged session orders, handles single rows and refuses ambiguous batch
     await expect(driver.openOrders!(context(balance, { orders }))).rejects.toThrow();
   }
 });
+
+it.each([
+  ['market', undefined, 'market'],
+  ['market', 10, 'stop'],
+  ['limit', 10, 'stop_limit'],
+] as const)(
+  'submits %s with trigger %s without converting reference prices into limits',
+  async (type, stopPrice, expected) => {
+    const ctx = context(balance, { order: { id: 123, status: 'ok' } });
+    await driver.place(ctx, { ...ticket, type, stopPrice });
+    const form = new URLSearchParams(ctx.fetch.mock.calls[1]?.[1]?.body);
+    expect(form.get('type')).toBe(expected);
+    expect(form.get('price')).toBe(type === 'limit' ? '12' : null);
+    expect(form.get('stop')).toBe(stopPrice === undefined ? null : String(stopPrice));
+  },
+);

@@ -75,11 +75,13 @@ function normalize(driver: Broker, balance: Balance): TradingAccountSnapshot {
   return {
     cash: checked(balance.cash),
     ...(balance.availableCash === undefined ? {} : { availableCash: checked(balance.availableCash) }),
+    ...(balance.frozenCash === undefined ? {} : { frozenCash: checked(balance.frozenCash, 0) }),
     ...(balance.equity === undefined ? {} : { equity: checked(balance.equity) }),
     positions: balance.positions.map((row) => {
       const ticker = identifier(driver.ticker(row.ticker));
       const qty = checked(row.qty, 0);
       const avgPrice = checked(row.avgPrice, 0);
+      const markPrice = row.markPrice === undefined ? avgPrice : checked(row.markPrice, 0);
       if (seen.has(ticker) || (row.availableQty !== undefined && checked(row.availableQty, 0) > qty)) {
         throw executionError('venue-error', 'Inconsistent broker positions.');
       }
@@ -88,8 +90,8 @@ function normalize(driver: Broker, balance: Balance): TradingAccountSnapshot {
         instrument: { venue: driver.id, market: 'stock', ticker },
         qty,
         avgPrice,
-        markPrice: avgPrice,
-        notional: checked(qty * avgPrice),
+        markPrice,
+        notional: checked(qty * markPrice),
         ...(row.availableQty === undefined ? {} : { sellableQty: row.availableQty }),
       };
     }),

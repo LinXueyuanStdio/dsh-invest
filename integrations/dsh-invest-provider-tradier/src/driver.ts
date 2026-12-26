@@ -60,12 +60,16 @@ function orderStatusOf(raw: unknown): Progress['status'] {
   }
 }
 
+function isOrderType(raw: unknown) {
+  return raw === 'limit' || raw === 'market' || raw === 'stop' || raw === 'stop_limit';
+}
+
 export async function lookup(ctx: BrokerContext, ref: OrderRef) {
   const order = record((await request(ctx, '/orders/' + orderId(ref.venueOrderId) + '?includeTags=true')).order);
   if (
     orderId(order.id) !== ref.venueOrderId ||
     order.class !== 'equity' ||
-    order.type !== 'limit' ||
+    !isOrderType(order.type) ||
     order.duration !== 'day' ||
     (order.tag != null && order.tag !== ref.clientOrderId)
   )
@@ -85,9 +89,17 @@ export const driver: BrokerDriver = {
   currency: 'USD',
   modes: ['testnet', 'live'],
   ticker,
+  marketOrders: true,
+  stopOrders: true,
   fields: [
     { key: 'accountId', label: 'Account ID', secret: true, required: true },
     { key: 'accessToken', label: 'Access token', secret: true, required: true },
+    {
+      key: 'streamOrders',
+      label: 'Beta 订单推送填 STREAM / Type STREAM for beta order events',
+      required: false,
+      secret: false,
+    },
   ],
   async snapshot(ctx) {
     const balance = await balances(ctx);
@@ -128,7 +140,7 @@ export const driver: BrokerDriver = {
           throw new Error('Inconsistent Tradier orders');
         seen.add(venueOrderId);
         if (status !== 'open') continue;
-        if (row.class !== 'equity' || row.type !== 'limit' || (row.side !== 'buy' && row.side !== 'sell'))
+        if (row.class !== 'equity' || !isOrderType(row.type) || (row.side !== 'buy' && row.side !== 'sell'))
           throw new Error('Unsupported Tradier open order');
         const filledQty = number(row.exec_quantity);
         orders.push({
@@ -137,7 +149,9 @@ export const driver: BrokerDriver = {
           ticker: ticker(identifier(row.symbol)),
           side: row.side,
           qty: number(row.quantity),
-          price: number(row.price),
+          type: row.type === 'market' || row.type === 'stop' ? 'market' : 'limit',
+          price: row.type === 'market' || row.type === 'stop' ? 0 : number(row.price),
+          ...(row.type === 'stop' || row.type === 'stop_limit' ? { triggerPrice: number(row.stop_price) } : {}),
           filledQty,
           filledNotional: filledQty ? filledQty * number(row.avg_fill_price) : 0,
         });
@@ -147,13 +161,16 @@ export const driver: BrokerDriver = {
     throw new Error('Incomplete Tradier orders');
   },
   async place(ctx, ticket, preflight) {
+    const market = ticket.type === 'market';
+    const type = ticket.stopPrice === undefined ? (market ? 'market' : 'limit') : market ? 'stop' : 'stop_limit';
     const form = new URLSearchParams({
       class: 'equity',
       symbol: ticker(ticket.ticker),
-      type: 'limit',
+      type,
       side: ticket.side,
       quantity: String(ticket.qty),
-      price: String(ticket.price),
+      ...(market ? {} : { price: String(ticket.price) }),
+      ...(ticket.stopPrice === undefined ? {} : { stop: String(ticket.stopPrice) }),
       duration: 'day',
       tag: ticket.clientOrderId,
     });

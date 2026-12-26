@@ -31,7 +31,7 @@ const intent: OrderIntent = {
   limitPrice: 4,
   side: 'buy',
 };
-function fixture() {
+function fixture(options: Partial<BrokerDriver> = {}) {
   const snapshot = vi.fn(async () => ({
     cash: 500,
     availableCash: 200,
@@ -56,6 +56,7 @@ function fixture() {
     async cancel() {
       return false;
     },
+    ...options,
   };
   const plugin = brokerPlugin(driver);
   let manifest!: VenueManifest;
@@ -263,4 +264,123 @@ it('未取得平台订单号不撤单，成交回退或与状态矛盾时不记�
   for (const patch of [{ filledQty: 3 }, { filledQty: 1, filledNotional: 8 }, { qty: 2 }]) {
     await expect(executor.orderStatus!(account, { ...order, ...patch })).rejects.toMatchObject({ code: 'unknown' });
   }
+});
+
+it('按标记价计算持仓市值，缺失时回退成本，冻结金额独立于可用余额', async () => {
+  const { executor } = fixture({
+    snapshot: async () => ({
+      cash: 100,
+      frozenCash: 12,
+      availableCash: 83,
+      positions: [
+        { ticker: 'A', qty: 2, avgPrice: 3, markPrice: 5 },
+        { ticker: 'B', qty: 3, avgPrice: 4 },
+      ],
+    }),
+  });
+  expect(await executor.snapshot!(account)).toMatchObject({
+    cash: 100,
+    availableCash: 83,
+    frozenCash: 12,
+    positions: [
+      { markPrice: 5, avgPrice: 3, notional: 10 },
+      { markPrice: 4, notional: 12 },
+    ],
+  });
+});
+
+it('按券商声明投影时效，预览和写入都拒绝未支持的时效', async () => {
+  const { executor, place } = fixture({ timeInForces: ['GTC', 'IOC'] });
+  expect(await executor.orderForm!({ account, ticker: 'XYZ' })).toMatchObject({
+    entries: [{ fields: ['price', 'timeInForce'], timeInForces: ['DAY', 'GTC', 'IOC'] }],
+  });
+  await expect(executor.previewOrder!({ ...intent, timeInForce: 'FOK' }, account)).rejects.toMatchObject({
+    code: 'rejected',
+  });
+  await expect(executor.place({ ...intent, timeInForce: 'FOK' }, account)).rejects.toMatchObject({ code: 'rejected' });
+  for (const timeInForce of ['DAY', 'GTC'] as const) {
+    await expect(executor.place({ ...intent, timeInForce }, account)).resolves.toMatchObject({ timeInForce });
+  }
+  expect(place.mock.calls.map(([, order]) => order.timeInForce)).toEqual([undefined, 'GTC']);
+});
+
+const working = {
+  venueOrderId: '123',
+  ticker: 'XYZ',
+  side: 'buy' as const,
+  qty: 5,
+  price: 4,
+  filledQty: 1,
+  filledNotional: 3,
+};
+it('挂单只投影允许字段，不编造客户标签，拒绝截断和重复委托', async () => {
+  const raw = { ...working, private: 'hidden' };
+  const openOrders = vi.fn<NonNullable<BrokerDriver['openOrders']>>().mockResolvedValue([raw]);
+  const { executor } = fixture({ openOrders });
+  expect(await executor.openOrders!(account)).toEqual([
+    {
+      id: '123',
+      venueOrderId: '123',
+      instrument: { venue: 'sample', market: 'stock', ticker: 'XYZ' },
+      type: 'limit',
+      side: 'buy',
+      qty: 5,
+      price: 4,
+      filledQty: 1,
+      filledNotional: 3,
+    },
+  ]);
+  for (const bad of [[working, working], [{ ...working, filledQty: 5 }], [{ ...working, filledNotional: -1 }]]) {
+    openOrders.mockResolvedValueOnce(bad);
+    await expect(executor.openOrders!(account)).rejects.toMatchObject({ code: 'venue-error' });
+  }
+  await expect(executor.openOrders!({ ...account, mode: 'live' })).rejects.toMatchObject({ code: 'unauthorized' });
+  expect(openOrders).toHaveBeenCalledTimes(4);
+});
+
+it('改单只接受改价，复查增量资金与权限，不改量、不补单', async () => {
+  const modifyPrice = vi
+    .fn<NonNullable<BrokerDriver['modifyPrice']>>()
+    .mockResolvedValue({ status: 'open', filledQty: 1, avgPrice: 3 });
+  const { executor, place } = fixture({ modifyPrice, openOrders: async () => [working] });
+  const order: RestingOrder = {
+    ...working,
+    resting: true,
+    accountId: account.id,
+    clientOrderId: 'mine',
+    instrument: intent.instrument,
+    type: 'limit',
+    createdAt: 0,
+  };
+  await expect(executor.modify!(account, order, { qty: 6, price: 5 })).rejects.toMatchObject({ code: 'not-covered' });
+  await expect(executor.modify!(account, order, { price: 100 })).rejects.toMatchObject({ code: 'rejected' });
+  await expect(executor.modify!({ ...account, state: 'read-only' }, order, { price: 5 })).rejects.toMatchObject({
+    code: 'unauthorized',
+  });
+  await expect(executor.modify!(account, order, { price: 5 })).resolves.toMatchObject({
+    status: 'partial',
+    filledQty: 1,
+    filledNotional: 3,
+  });
+  expect(modifyPrice).toHaveBeenCalledOnce();
+  expect(place).not.toHaveBeenCalled();
+});
+
+it('市价和止损委托必须显式启用，保留触发价，市价参考价不能绕过资金检查', async () => {
+  const market = { ...intent, type: 'market' as const, referencePrice: 4 };
+  const ordinary = fixture();
+  await expect(ordinary.executor.place(market, account)).rejects.toMatchObject({ code: 'rejected' });
+  const { executor, place } = fixture({ marketOrders: true, stopOrders: true });
+  const form = await executor.orderForm!({ account, ticker: 'XYZ' });
+  expect(form?.entries.map((e) => e.type)).toEqual(['limit', 'market', 'stop-limit', 'stop-market']);
+  await expect(executor.place({ ...market, stopPrice: 60 }, account)).rejects.toMatchObject({ code: 'rejected' });
+  await expect(executor.place({ ...market, stopPrice: 5 }, account)).resolves.toMatchObject({
+    type: 'market',
+    triggerPrice: 5,
+  });
+  expect(place.mock.calls[0]?.[1]).toMatchObject({ type: 'market', price: 4, stopPrice: 5 });
+  await expect(executor.place({ ...intent, stopPrice: 5, stopKind: 'take-profit' }, account)).rejects.toMatchObject({
+    code: 'rejected',
+  });
+  expect(place).toHaveBeenCalledOnce();
 });

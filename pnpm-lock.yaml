@@ -2303,6 +2303,9 @@ importers:
       dsh-invest-broker:
         specifier: workspace:*
         version: link:../../packages/dsh-invest-broker
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

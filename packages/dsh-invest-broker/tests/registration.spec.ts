@@ -25,6 +25,7 @@ const dual = [
 ];
 const live = ['emquant', 'xtquant', 'usmart', 'chief', 'shioaji'];
 const readOnly = ['vbkr', 'robinhood'];
+const repricing = ['tradier', 'ibkr', 'saxo', 'tiger', 'usmart', 'chief', 'moomoo', 'fubon', 'shioaji'];
 
 it('loads broker entries together, validates real account registrations, fails closed offline and disposes all', async () => {
   const registry = createExchangeRegistry();
@@ -70,7 +71,15 @@ it('loads broker entries together, validates real account registrations, fails c
     const factories = projectExecution(venue, facet);
     expect(factories.map((f) => f.id)).toEqual(adapter.executorIds);
     for (const factory of factories) {
-      if (!factory.mode || factory.mode === 'paper') throw Error('unsupported environment');
+      if (factory.mode === 'paper') {
+        expect(factory.id).toBe('paper:tradier:stock');
+        const local = factory.create({ root: '', credentialStore, now: Date.now, egress: async () => fetch });
+        expect(local.id).toBe(factory.id);
+        expect(local.credentials).toBeUndefined();
+        expect(local.seedPositions).toBeTypeOf('function');
+        continue;
+      }
+      if (!factory.mode) throw Error('unsupported environment');
       const executor = factory.create({ root: '', credentialStore, now: Date.now, egress: async () => fetch });
       expect(executor.id).toBe(factory.id);
       expect(executor.selectable).toBe(writable);
@@ -79,6 +88,10 @@ it('loads broker entries together, validates real account registrations, fails c
         expect(typeof executor[method] === 'function').toBe(writable);
       }
       expect(typeof executor.orderStatus === 'function').toBe(id !== 'robinhood');
+      expect(typeof executor.openOrders === 'function').toBe(id !== 'robinhood');
+      expect(typeof executor.modify === 'function').toBe(repricing.includes(id));
+      expect(facet.caps.methods.includes('fetchOrders')).toBe(id !== 'robinhood');
+      if (writable) expect(executor.timeInForces?.[0]).toBe('DAY');
       const result = await adapter.probe({
         mode: factory.mode,
         credentials: {},
