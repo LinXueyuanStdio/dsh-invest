@@ -34,7 +34,11 @@ enum {
 namespace PFX::API {
 class TraderSpi {
 public:
+#ifdef TEST_EMT
+    virtual void OnDisconnected(int) {}
+#else
     virtual void OnDisconnected(uint64_t, int) {}
+#endif
     virtual void OnQueryAsset(PFXQueryAssetRsp*, PFXRI*, int, bool, uint64_t) {}
     virtual void OnQueryPosition(PFXQueryStkPositionRsp*, PFXRI*, int, bool, uint64_t) {}
     virtual void OnQueryOrder(PFXQueryOrderRsp*, PFXRI*, int, bool, uint64_t) {}
@@ -75,7 +79,15 @@ public:
         spi->OnQueryPosition(&second, nullptr, n, true, session);
         return 0;
     }
-    int QueryOrderByPFXID(uint64_t, uint64_t session, int n) {
+    int QueryOrderByPFXID(uint64_t oid, uint64_t session, int n) {
+        if (oid == 1) {
+#ifdef TEST_EMT
+            spi->OnDisconnected(-1);
+#else
+            spi->OnDisconnected(session, -1);
+#endif
+            return 0;
+        }
         spi->OnQueryOrder(&order, nullptr, n, true, session);
         return 0;
     }

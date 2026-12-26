@@ -68,7 +68,7 @@ public:
     void bind(uint64_t sid) { session = sid; }
     uint64_t id() const { return session; }
 
-    void OnDisconnected(uint64_t, int) override {
+    void markDisconnected() override {
         std::lock_guard<std::mutex> guard(lock);
         disconnected = true;
         ready.notify_one();

@@ -1,11 +1,15 @@
 #include <xtp_trader_api.h>
 using Api = XTP::API::TraderApi;
-using Spi = XTP::API::TraderSpi;
 using Insert = XTPOrderInsertInfo;
 using AssetRsp = XTPQueryAssetRsp;
 using PositionRsp = XTPQueryStkPositionRsp;
 using OrderRsp = XTPQueryOrderRsp;
 using ErrorRsp = XTPRI;
+
+class Spi : public XTP::API::TraderSpi {
+    virtual void markDisconnected() = 0;
+    void OnDisconnected(uint64_t, int) final { markDisconnected(); }
+};
 
 constexpr auto emptyPosition = 11000350;
 constexpr auto orderAccount = &Api::GetAccountByXTPID;

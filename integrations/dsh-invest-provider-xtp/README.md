@@ -1,6 +1,8 @@
 # 中泰证券 XTP
 
-仅面向取得现货 API 授权的用户部署。接口依据为[中泰交易接入指南](https://xtp.zts.com.cn/docs/xtp-api/交易Trader-API使用指南QuickStart.html)及[常见问题 3.2.48、4.1.2](https://xtp.zts.com.cn/docs/xtp-api/常见问题/API常见问题.html)。只将持仓查询结束时的空记录码 11000350 视作空仓。本地测试通过离线 API 替身编译并验证了资金、持仓、当日限价报查撤和部分成交。未使用真实 SDK、券商测试账户或实盘账户，仍需核对获配版本和环境。
+仅面向取得现货 API 授权的用户部署。接口依据为[中泰交易接入指南](https://xtp.zts.com.cn/docs/xtp-api/交易Trader-API使用指南QuickStart.html)及[常见问题 3.2.48、4.1.2](https://xtp.zts.com.cn/docs/xtp-api/常见问题/API常见问题.html)。只将持仓查询结束时的空记录码 11000350 视作空仓。
+
+桥接代码已用[中泰官方 Python SDK 内的 Linux 交易头文件 2.2.51.1](https://github.com/ztsec/xtp_api_python/tree/df77138b74ebdd1441838a3f1b036fca4c61d6c2/source/Linux/xtp_api_python3_2.2.51.1/xtpapi)通过 C++17 语法编译。资金、持仓、当日限价报查撤、部分成交和断线停单均使用离线替身测试。未链接券商动态库，未连接测试或实盘账户。
 
 涉及外部系统接入时，请先向券商核实客户资格、软件版本、部署环境和接入方式是否已获认可。终端权限或 SDK 本身不能证明外部接入资格。参见[《证券公司交易信息系统接入管理规范（试行）》第 2、6、13、32 条](https://www.amac.org.cn/xwfb/tzgg/202608/P020260902356065183745.pdf)。
 

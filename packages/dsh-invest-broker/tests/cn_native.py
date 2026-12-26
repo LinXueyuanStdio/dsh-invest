@@ -27,7 +27,8 @@ class TestNative(unittest.TestCase):
                 bridge = folder / (provider + ".cpp")
                 bridge.write_bytes((source / bridge.name).read_bytes())
                 lib = folder / (provider + ".so")
-                subprocess.run(["c++", "-std=c++17", "-shared", "-fPIC", "-pthread", "-I", tmp,
+                subprocess.run(["c++", "-std=c++17", "-shared", "-fPIC", "-pthread",
+                                "-DTEST_" + provider.upper(), "-I", tmp,
                                 "-I", str(common), str(bridge), "-o", str(lib)], check=True)
                 profile = folder / "profile.json"
                 profile.write_text(json.dumps(dict(provider=provider, mode="testnet", instance="test",
@@ -65,6 +66,12 @@ class TestNative(unittest.TestCase):
         self.assertTrue(trader.cancel(ref, reserve))
         reserve.assert_called_once()
         self.assertEqual(trader.status(ref), dict(status="canceled", filledQty=100, avgPrice=12.7))
+        # A disconnect while waiting for a query must disable the session even if
+        # the vendor library reconnects before the operator reconciles orders.
+        with self.assertRaises(ValueError):
+            trader.status(dict(ref, venueOrderId="1"))
+        with self.assertRaises(ValueError):
+            trader.snapshot()
 
 
 if __name__ == "__main__":

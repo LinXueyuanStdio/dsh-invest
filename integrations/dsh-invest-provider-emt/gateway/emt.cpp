@@ -1,11 +1,15 @@
 #include <emt_trader_api.h>
 using Api = EMT::API::TraderApi;
-using Spi = EMT::API::TraderSpi;
 using Insert = EMTOrderInsertInfo;
 using AssetRsp = EMTQueryAssetRsp;
 using PositionRsp = EMTQueryStkPositionRsp;
 using OrderRsp = EMTQueryOrderRsp;
 using ErrorRsp = EMTRI;
+
+class Spi : public EMT::API::TraderSpi {
+    virtual void markDisconnected() = 0;
+    void OnDisconnected(int) final { markDisconnected(); }
+};
 
 constexpr auto emptyPosition = 0;
 constexpr auto orderAccount = &Api::GetAccountByEMTID;
