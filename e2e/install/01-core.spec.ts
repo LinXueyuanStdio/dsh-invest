@@ -3,12 +3,14 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { appUrl, dshHome, workspaceDir } from '../support/env.ts';
 import { clickThroughGates, dismissHostGates } from '../support/gates.ts';
+import { DOMESTIC } from '../support/personas.ts';
 import { ensureRailNav } from '../support/trading.ts';
 import { onboardingDialog, onboardingPage } from '../support/onboarding.ts';
 
 // 普通全量运行共用带插件的 profile。CI 单列 install 套件并创建独立宿主。
 test.skip(!process.env.DSH_E2E_PATH, '独立运行 e2e/install');
 test.describe.configure({ retries: 0 });
+test.use(DOMESTIC.browser);
 
 test('只安装核心包，能查看安装指引、保存无数据源策略并打开宿主插件页', async ({ page }, testInfo) => {
   expect(process.env.DSH_E2E_INSTALL).toBe('core');
@@ -46,7 +48,10 @@ test('只安装核心包，能查看安装指引、保存无数据源策略并�
   await expect(nav).toHaveText([/Chart|图表/u, /Strategy|策略/u]);
   await expect(guide.getByRole('heading')).toHaveText(/安装数据源插件|Install a data provider/u);
   await expect(guide.locator('code')).toHaveText(/^dsh-invest-provider-\S+$/u);
-  await page.screenshot({ path: testInfo.outputPath('core.png') });
+  await dismissHostGates(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.mouse.move(1, 1);
+  await page.screenshot({ path: testInfo.outputPath('core.png'), animations: 'disabled' });
 
   const chart = page.locator('[data-nav-id="chart"]');
   await ensureRailNav(page);

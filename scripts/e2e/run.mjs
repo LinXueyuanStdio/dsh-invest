@@ -18,24 +18,19 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import { statSync } from 'node:fs';
 import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
+import { defaultWorkspace, launchCommand, packPlugin, run, startDsh, stopChild, workspacePatch } from './dsh-process.mjs';
 import { attachMarketCache } from './market-cache.mjs';
 import { packVersionedWorkbench } from './versioned-packages.mjs';
 import { redactToken } from './redact.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** `dsh web` 从启动到打印带 token URL 的等待上限。 */
-const DSH_URL_TIMEOUT_MS = 90_000;
-/** 停子进程：先 SIGTERM，宽限期内没退再 SIGKILL。 */
-const CHILD_STOP_TIMEOUT_MS = 8_000;
-const CHILD_STOP_POLL_MS = 100;
 /** 产物目录只留最近几次；mtime 在窗口内视作另一个会话仍在写。 */
 const ARTIFACT_KEEP_RUNS = 3;
 const ARTIFACT_BUSY_WINDOW_MS = 10 * 60_000;
@@ -249,51 +244,6 @@ async function pinnedPnpmDir(dshHome) {
   return undefined;
 }
 
-/** Windows 上按 PATH/PATHEXT 找可执行文件；其它平台不需要。 */
-function findOnPath(name) {
-  if (process.platform !== 'win32') return undefined;
-  const hasExtension = /\.[^\\/]+$/u.test(name);
-  const extensions = hasExtension ? [''] : (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter((one) => one !== '');
-  for (const dir of (process.env.PATH ?? '').split(delimiter).filter((one) => one !== '')) {
-    for (const extension of extensions) {
-      const candidate = join(dir, name + extension);
-      try {
-        if (statSync(candidate).isFile()) return candidate;
-      } catch {
-        // 这个目录里没有，试下一个。
-      }
-    }
-  }
-  return undefined;
-}
-
-/**
- * 把命令变成可以直接 spawn/execFileSync 的形态。
- *
- * Windows 上 npm 装的 CLI 是 `.cmd` 批处理，不经 shell 起不来；`.js` 入口
- * （DSH_BIN 可以指向它）交给同一个 node 跑，进程树里只剩真正的宿主进程。
- */
-function launchCommand(command, args) {
-  if (/\.[cm]?js$/iu.test(command)) {
-    return { command: process.execPath, args: [command, ...args], windowsVerbatimArguments: false };
-  }
-  if (process.platform !== 'win32') {
-    return { command, args, windowsVerbatimArguments: false };
-  }
-  const resolved = command.includes('/') || command.includes('\\')
-    ? command
-    : findOnPath(command) ?? command;
-  if (/\.(?:cmd|bat)$/iu.test(resolved)) {
-    const line = [resolved, ...args].map((value) => `"${value.replaceAll('"', '\\"')}"`).join(' ');
-    return {
-      command: process.env.ComSpec ?? 'cmd.exe',
-      args: ['/d', '/s', '/c', `"${line}"`],
-      windowsVerbatimArguments: true,
-    };
-  }
-  return { command: resolved, args, windowsVerbatimArguments: false };
-}
-
 /** 本机/CI 的 dsh 命令是否存在。 */
 function requireDsh() {
   try {
@@ -322,19 +272,6 @@ async function publishedVersion(name, registry) {
   return version;
 }
 
-/** 跑一条命令，失败时抛出。 */
-function run(command, args, options = {}) {
-  console.log(`\n[e2e] $ ${command} ${args.join(' ')}`);
-  const launch = launchCommand(command, args);
-  execFileSync(launch.command, launch.args, {
-    cwd: ROOT,
-    stdio: 'inherit',
-    env: process.env,
-    windowsVerbatimArguments: launch.windowsVerbatimArguments,
-    ...options,
-  });
-}
-
 /** 异步跑一条命令：mock 上游的 HTTP 服务跑在本进程的事件循环里，不能用 execFileSync 阻塞。 */
 function runAsync(command, args, options = {}) {
   console.log(`\n[e2e] $ ${command} ${args.join(' ')}`);
@@ -353,80 +290,6 @@ function runAsync(command, args, options = {}) {
       else reject(new Error(`${command} 退出（code=${String(code)} signal=${String(signal)}）`));
     });
   });
-}
-
-/** 启动 dsh web 并解析带 token 的 URL。 */
-function startDsh({ dshHome, workspace, pnpmDir }) {
-  const launch = launchCommand(dshBin, ['web', '--no-open', '--port', '0']);
-  const child = spawn(launch.command, launch.args, {
-    cwd: workspace,
-    env: {
-      ...process.env,
-      HOME: dshHome,
-      ...(process.platform === 'win32' ? { USERPROFILE: dshHome } : {}),
-      DSH_HOME: dshHome,
-      DSH_INVEST_WORKSPACE: workspace,
-      // 一拍 5 分钟太长：e2e 的每条用例都在等下一拍结算。
-      DSH_INVEST_LAKE_TICK_MS: process.env['DSH_INVEST_LAKE_TICK_MS'] ?? '3000',
-      // 指标库官方源用仓库里的 fixture，避免 e2e 首次打开去 GitHub 拉 143 份 Pine。
-      DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1',
-      DSH_INVEST_INDICATOR_OFFICIAL_INDEX: process.env['DSH_INVEST_INDICATOR_OFFICIAL_INDEX']
-        ?? join(ROOT, 'packages', 'dsh-invest-indicator', 'tests', 'fixtures', 'official', 'index.json'),
-      ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}${delimiter}${process.env.PATH ?? ''}` }),
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsVerbatimArguments: launch.windowsVerbatimArguments,
-  });
-  let logText = '';
-  let urlSettled = false;
-  const url = new Promise((resolveUrl, reject) => {
-    const timeout = setTimeout(() => {
-      if (!urlSettled) {
-        urlSettled = true;
-        reject(new Error(`dsh web ${DSH_URL_TIMEOUT_MS / 1000} 秒内没有打印 URL。输出:\n${redactToken(logText)}`));
-      }
-    }, DSH_URL_TIMEOUT_MS);
-    const onData = (chunk) => {
-      logText += chunk.toString();
-      const urlMatch = /http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+/.exec(logText);
-      if (urlMatch !== null && !urlSettled) {
-        urlSettled = true;
-        clearTimeout(timeout);
-        resolveUrl(urlMatch[0]);
-      }
-    };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
-    child.once('exit', (code) => {
-      if (!urlSettled) {
-        urlSettled = true;
-        clearTimeout(timeout);
-        reject(new Error(`dsh web 提前退出（${String(code)}）。输出:\n${redactToken(logText)}`));
-      }
-    });
-  });
-  return { child, url, output: () => logText };
-}
-
-/** 等进程退出（POSIX 先 SIGTERM 再 SIGKILL；Windows 杀整棵进程树）。 */
-async function stopChild(child) {
-  if (child === undefined) return;
-  const gone = () => child.exitCode !== null || child.signalCode !== null;
-  if (gone()) return;
-  if (process.platform === 'win32') {
-    try {
-      execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-    } catch {
-      // 进程已经退出时 taskkill 也报错，下面的等待会立刻结束。
-    }
-  } else {
-    child.kill('SIGTERM');
-  }
-  const deadline = Date.now() + CHILD_STOP_TIMEOUT_MS;
-  while (!gone() && Date.now() < deadline) {
-    await new Promise((resolveWait) => { setTimeout(resolveWait, CHILD_STOP_POLL_MS); });
-  }
-  if (!gone()) child.kill('SIGKILL');
 }
 
 /**
@@ -574,7 +437,7 @@ async function main() {
   // 通过 profile patch 把 workspace-controller 的 documentsDirectory 指到临时目录；
   // 这样默认工作区自动创建且隔离，不需要用户手选工作区。
   const documentsDir = join(dshHome, 'documents');
-  const workspace = join(documentsDir, 'deepseek-harness', 'default-workspace');
+  const workspace = defaultWorkspace(documentsDir);
   // 子进程（dsh → 它内部的 pnpm）用仓库钉的那个 pnpm，见 pinnedPnpmDir。
   const pnpmDir = await pinnedPnpmDir(dshHome);
 
@@ -680,9 +543,7 @@ async function main() {
     const bundles = [];
     if (coreOnly) {
       // 只装发布文件，避免从仓库目录解析到开发依赖或其它工作区包。
-      run('pnpm', ['pack', '--pack-destination', dshHome], { cwd: CORE_DIR, env, stdio: ['ignore', 'ignore', 'inherit'] });
-      const { version } = JSON.parse(await readFile(join(CORE_DIR, 'package.json'), 'utf8'));
-      bundles.push(join(dshHome, `dsh-invest-${version}.tgz`));
+      bundles.push(await packPlugin(CORE_DIR, dshHome, env));
     } else if (installMode === 'mirror') {
       const version = process.env.DSH_E2E_MIRROR_VERSION?.trim()
         || await publishedVersion('dsh-invest-workbench', mirrorRegistry);
@@ -736,9 +597,9 @@ async function main() {
       );
     }
     if (installMode === 'versioned') {
-      run(dshBin, ['plugin', '--profile', 'web', 'add', versioned.workbenchTarball], { env });
+      run(dshBin, ['plugin', '--profile', 'web', 'add', versioned.workbenchTarball], { cwd: ROOT, env });
     } else {
-      run(dshBin, ['plugin', '--profile', 'web', 'add', ...bundles], { env });
+      run(dshBin, ['plugin', '--profile', 'web', 'add', ...bundles], { cwd: ROOT, env });
     }
     if (coreOnly || installMode === 'mirror' || installMode === 'versioned') {
       // 页面上的版本必须等于这次装出来的那份，才证明跑的是发布物而不是旧缓存。
@@ -749,9 +610,7 @@ async function main() {
       console.info(`[e2e] 装出来的核心版本：${installed.version}`);
     }
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
-    const patchRows = [
-      `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documentsDir)}\n    documentsLookupTimeoutMs: 10000`,
-    ];
+    const patchRows = [workspacePatch(documentsDir)];
     if (!coreOnly) patchRows.push(
       ...(process.env.DSH_E2E_VIBEN_BASE_URL === undefined || process.env.DSH_E2E_VIBEN_BASE_URL === ''
         ? []
@@ -790,7 +649,7 @@ async function main() {
       // 价格预警故事用确定性假行情源（schedule 包内，生产不注册）。
       process.env.DSH_E2E_PRICE_ALERT = '1';
     }
-    dshProcess = startDsh({ dshHome, workspace, pnpmDir });
+    dshProcess = startDsh({ dshHome, workspace, pnpmDir, root: ROOT });
     const appUrl = await dshProcess.url;
     console.log(`\n[e2e] DSH: ${redactToken(appUrl)}`);
     console.log(`[e2e] workspace: ${workspace}`);
@@ -815,6 +674,7 @@ async function main() {
       cwd: ROOT,
       env: {
         ...process.env,
+        ...(coreOnly ? { PATH: env.PATH, DSH_E2E_CORE_TARBALL: bundles[0] } : {}),
         DSH_E2E_URL: appUrl,
         DSH_E2E_WORKSPACE: workspace,
         DSH_E2E_HOME: dshHome,
