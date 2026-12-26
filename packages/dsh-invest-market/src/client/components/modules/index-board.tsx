@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import { formatAmount, formatPct, formatPrice, formatSigned, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { IndexId, IndexQuote, TrendsPayload } from '../../market-data.ts';
+import { DayRange } from '../day-range.tsx';
 import { Sparkline } from '../sparkline.tsx';
 import { listOf, toneClass } from './shared.tsx';
 
@@ -87,6 +88,7 @@ export function IndexTile(props: {
           <span className="dsh-invest-market-index-spark-empty">{t('trends.unavailable')}</span>
         )}
       </span>
+      {!missing && <DayRange low={quote.low} high={quote.high} price={quote.price} t={t} locale={locale} tone={tone} compact />}
     </>
   );
   if (open === undefined) {

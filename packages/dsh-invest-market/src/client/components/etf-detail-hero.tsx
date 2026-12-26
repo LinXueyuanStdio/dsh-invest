@@ -28,6 +28,7 @@ import type {
 import { SCENE_ETF_RANKING, type RankingPayload } from '../../shared/board-scenes.ts';
 import { formatAmount, formatEtfPrice, formatPct, toneOf } from '../format.ts';
 import { exchangeLabel, fundTypeLabel } from '../etf-labels.ts';
+import { DayRange } from './day-range.tsx';
 import { listOf, toneClass, useLocale } from './modules/shared.tsx';
 
 /** 场内 ETF 的交易所代码。 */
@@ -42,17 +43,6 @@ function exchangeOf(code: string): Exchange | undefined {
 /** 带符号的涨跌额；ETF 的价格刻度常见 3 位小数。 */
 function changeText(value: number): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(3)}`;
-}
-
-/** 数字保留指定小数位（去掉末尾多余的 0）。 */
-function trimmed(value: number, digits: number): string {
-  return value.toFixed(digits).replace(/\.?0+$/, '');
-}
-
-/** 一段区间里的位置（0..1）。 */
-function positionOf(value: number, low: number, high: number): number {
-  if (!(high > low)) return 0.5;
-  return Math.max(0, Math.min(1, (value - low) / (high - low)));
 }
 
 /** 净值、折溢价。 */
@@ -165,33 +155,7 @@ export function EtfDetailHero(props: {
           <NavInfo code={code} price={price} data={data} locale={locale} t={t} />
         </div>
       </div>
-      {range === undefined ? null : (
-        <div
-          className={`dsh-invest-market-etf-range ${toneClass(tone)}`}
-          role="img"
-          aria-label={t('etf.detail.rangeLabel', {
-            low: formatEtfPrice(range.low, locale),
-            high: formatEtfPrice(range.high, locale),
-            price: formatEtfPrice(range.price, locale),
-          })}
-        >
-          <span className="dsh-invest-market-etf-range-label">{t('etf.detail.range')}</span>
-          <span className="dsh-invest-market-etf-range-track" aria-hidden="true">
-            <span
-              className="dsh-invest-market-etf-range-fill"
-              style={{ width: `${positionOf(range.price, range.low, range.high) * 100}%` }}
-            />
-            <span
-              className="dsh-invest-market-etf-range-dot"
-              style={{ left: `${positionOf(range.price, range.low, range.high) * 100}%` }}
-            />
-          </span>
-          <span className="dsh-invest-market-etf-range-ends" aria-hidden="true">
-            <span>{formatEtfPrice(range.low, locale)}</span>
-            <span>{formatEtfPrice(range.high, locale)}</span>
-          </span>
-        </div>
-      )}
+      {range && <DayRange {...range} locale={locale} tone={tone} t={t} precision={3} />}
       {hasFacts ? (
         <dl className="dsh-invest-instrument-facts dsh-invest-market-etf-hero-facts">
           {dayFacts.map((fact) => (

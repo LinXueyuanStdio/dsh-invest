@@ -16,6 +16,7 @@
  */
 
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { DayRange } from './day-range.tsx';
 import { formatAmount, formatEtfPrice, formatPct, toneOf, type Tone } from '../format.ts';
 import type { Translate } from '../i18n.ts';
 import type { DatasetState } from '../use-dataset.ts';
@@ -94,6 +95,7 @@ function EtfRow(props: {
       <span className="dsh-invest-market-etf-amount">
         {row.amount === undefined ? '' : formatAmount(row.amount, locale)}
       </span>
+      <DayRange low={row.low} high={row.high} price={row.price} t={t} locale={locale} tone={tone} precision={3} compact />
     </li>
   );
 }

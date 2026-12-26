@@ -144,12 +144,13 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   const rootVisible = useElementVisible(rootRef);
   const docVisible = useDocumentVisible();
   const pageVisible = rootVisible && docVisible;
+  const showPhase = activeId === 'global' || activeId === 'a-share';
   const indices = useDataset<IndexQuotesPayload>(
     data,
     SCENE_A_SHARE_INDICES,
     undefined,
     nonce,
-    { scene: true, visible: pageVisible },
+    { scene: true, visible: pageVisible && showPhase },
   );
   const reported = indices.status === 'ready' ? indices.value.marketStatus : undefined;
   const phase = resolveMarketPhase(isMarketStatus(reported) ? reported : undefined, now());
@@ -223,10 +224,10 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
         <div className="dsh-invest-market-hero-inner">
           <div className="dsh-invest-market-heading">
             <h2 className="dsh-invest-market-title">{t('page.title')}</h2>
-            {activeId !== 'prediction' && (
+            {showPhase && (
               <span className={`dsh-invest-market-status is-${phase}`}>
                 <span className="dsh-invest-market-status-dot" aria-hidden="true" />
-                {t(`status.${phase}`)}
+                {t('category.a-share')} · {t(`status.${phase}`)}
               </span>
             )}
           </div>

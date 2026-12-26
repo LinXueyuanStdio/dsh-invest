@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import {
   PREDICTION_VENUES, predictionScene, type PredictionMarket, type PredictionPayload, type PredictionVenue,
 } from '../../shared/prediction-scenes.ts';
+import { ListFilter } from '../components/list-filter.tsx';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import {
@@ -36,10 +37,11 @@ function ranked(rows: readonly PredictionMarket[], sort: Sort, now: number): Pre
   return active.sort(byVolume);
 }
 
-function MarketCard({ market, venue, locale, t, onOpen }: BoardProps & { market: PredictionMarket }): ReactNode {
+function MarketCard({ market, venue, locale, t, onOpen, needle }: BoardProps & { market: PredictionMarket; needle: string }): ReactNode {
   const [expanded, setExpanded] = useState(false);
   const tokens = venue === 'fortytwo';
   const { question, outcomes, endsAt, volume } = market;
+  const reveal = needle && outcomes.slice(3).some(outcome => outcome.label.toLowerCase().includes(needle));
   const language = locale.startsWith('zh') ? 'zh-CN' : 'en-US';
   const prices = new Intl.NumberFormat(language, tokens
     ? { maximumSignificantDigits: 5 }
@@ -51,7 +53,7 @@ function MarketCard({ market, venue, locale, t, onOpen }: BoardProps & { market:
     <article aria-label={question} className="dsh-invest-market-card dsh-invest-market-prediction-card">
       <h4>{question}</h4>
       <div className="dsh-invest-market-outcomes">
-        {(expanded ? outcomes : outcomes.slice(0, 3)).map(({ ticker, label, price, delta }) => (
+        {(expanded || reveal ? outcomes : outcomes.slice(0, 3)).map(({ ticker, label, price, delta }) => (
           <button
             type="button" key={ticker} disabled={!onOpen}
             className="dsh-invest-market-outcome"
@@ -67,7 +69,7 @@ function MarketCard({ market, venue, locale, t, onOpen }: BoardProps & { market:
             <strong>{prices.format(price)}{tokens && ' USDT'}</strong>
           </button>
         ))}
-        {outcomes.length > 3 && (
+        {outcomes.length > 3 && !reveal && (
           <button type="button" aria-expanded={expanded} className="dsh-invest-market-text-button"
             onClick={() => setExpanded(!expanded)}>
             {expanded ? t('prediction.less') : t('prediction.all', { count: outcomes.length })}
@@ -86,7 +88,10 @@ function Board(props: BoardProps & { rows: readonly PredictionMarket[]; now: num
   const { t, venue, rows, now } = props;
   const [sort, setSort] = useState<Sort>('volume');
   const [limit, setLimit] = useState(3);
-  const sorted = ranked(rows, sort, now);
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const sorted = ranked(rows, sort, now).filter(market => !needle || market.question.toLowerCase().includes(needle)
+    || market.outcomes.some(outcome => outcome.label.toLowerCase().includes(needle)));
   const sorts: Sort[] = venue === 'fortytwo' ? ['volume', 'close'] : ['volume', 'tight', 'close'];
   return (
     <>
@@ -104,10 +109,12 @@ function Board(props: BoardProps & { rows: readonly PredictionMarket[]; now: num
           {venue === 'kalshi' && ` · ${t('prediction.sample', { count: rows.length })}`}
         </span>
       </div>
-      {sorted.length === 0 ? <div className="dsh-invest-market-empty" role="status">{t('prediction.empty')}</div> : (
+      <ListFilter label={t('filter.prediction')} t={t} query={query} count={sorted.length}
+        onChange={value => { setQuery(value); setLimit(3); }} />
+      {sorted.length === 0 ? !needle && <div className="dsh-invest-market-empty" role="status">{t('prediction.empty')}</div> : (
         <div className="dsh-invest-market-prediction-grid">
           {sorted.slice(0, limit).map((market) => (
-            <MarketCard key={market.id} {...props} market={market} />
+            <MarketCard key={market.id} needle={needle} {...props} market={market} />
           ))}
         </div>
       )}

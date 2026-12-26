@@ -13,6 +13,7 @@ import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { CryptoDerivatives } from '../components/modules/crypto-derivatives.tsx';
+import { RankingLanes } from '../components/ranking-lanes.tsx';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import { SCENE_CRYPTO_TOP } from '../../shared/scenes.ts';
 import { SCENE_CRYPTO_GLOBAL } from '../../shared/surface-scenes.ts';
@@ -22,7 +23,7 @@ import {
   COIN_MARKET_CAP_PARAMS,
   COIN_VOLUME_PARAMS,
 } from '../dataset-params.ts';
-import { formatAmount, formatPct, formatPrice, toneOf } from '../format.ts';
+import { formatAmount, formatCount, formatPct, formatPrice, toneOf } from '../format.ts';
 import type { GlobalStatsPayload, TopCoinRow, TopCoinsPayload } from '../market-data.ts';
 import type { Translate } from '../i18n.ts';
 import type { MarketTabProps, OpenInstrumentTarget } from '../types.ts';
@@ -43,6 +44,7 @@ import {
 
 /** 一张榜里的行。 */
 function CoinRows(props: {
+  readonly ranking: string;
   readonly rows: readonly TopCoinRow[];
   readonly t: Translate;
   readonly locale: string;
@@ -71,14 +73,18 @@ function CoinRows(props: {
     <ul className="dsh-invest-market-rows">
       {viewRows.map((row, index) => {
         const symbol = row.symbol;
+        const metric = props.ranking === 'coin-volume' ? row.volume24h : row.marketCap;
+        const price = row.price > 0 && row.price < 1
+          ? row.price.toLocaleString(locale, { maximumSignificantDigits: 5 })
+          : formatPrice(row.price, locale);
         return (
           <Row
             key={row.id}
-            rank={Number.isFinite(row.rank) && row.rank > 0 ? row.rank : index + 1}
+            rank={props.ranking === 'coin-cap' && Number.isFinite(row.rank) && row.rank > 0 ? row.rank : index + 1}
             name={row.name}
-            code={row.marketCap === undefined ? symbol : `${symbol} · ${formatAmount(row.marketCap, locale)}`}
+            code={metric === undefined ? symbol : `${symbol} · ${formatAmount(metric, locale)}`}
             tone={toneOf(row.changePct24h)}
-            primary={formatPrice(row.price, locale)}
+            primary={price}
             secondary={formatPct(row.changePct24h)}
             secondaryTone={toneOf(row.changePct24h)}
             {...(onOpenInstrument === undefined
@@ -98,7 +104,7 @@ function CoinRows(props: {
 function StatTile(props: {
   readonly label: string;
   readonly value: string;
-  readonly tone?: 'up' | 'down';
+  readonly tone?: 'up' | 'down' | 'flat';
 }): ReactNode {
   return (
     <div className="dsh-invest-market-stat">
@@ -117,13 +123,14 @@ function StatsStrip(props: {
   readonly locale: string;
 }): ReactNode {
   const { value, t, locale } = props;
-  const tone = value.marketCapChangePct24h >= 0 ? 'up' : 'down';
+  const tone = toneOf(value.marketCapChangePct24h);
   return (
     <div className="dsh-invest-market-stats">
       <StatTile label={t('crypto.stats.cap')} value={formatAmount(value.totalMarketCapUsd, locale)} />
       <StatTile label={t('crypto.stats.volume')} value={formatAmount(value.totalVolumeUsd, locale)} />
       <StatTile label={t('crypto.stats.dominance')} value={`${value.btcDominancePct.toFixed(1)}%`} />
       <StatTile label={t('crypto.stats.change')} value={formatPct(value.marketCapChangePct24h)} tone={tone} />
+      {Number.isFinite(value.activeCoins) && <StatTile label={t('crypto.stats.coins')} value={formatCount(value.activeCoins, locale)} />}
     </div>
   );
 }
@@ -149,21 +156,23 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
   const open = props.onOpenInstrument;
-  const board = (title: string, module: string, state: DatasetState<TopCoinsPayload>): ReactNode => (
-    <Card
-      module={module}
-      title={title}
-      t={t}
-      chips={maybeChip(dataChip(t, state, locale))}
-      retry={retryActionOf(t, state)?.onClick}
-    >
-      <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
-        {(value) => (
-          <CoinRows rows={listOf(value.rows)} t={t} locale={locale} {...(open === undefined ? {} : { onOpenInstrument: open })} />
-        )}
-      </SectionBody>
-    </Card>
-  );
+  const board = (id: string, title: string, module: string, state: DatasetState<TopCoinsPayload>) => ({
+    id, title, content: (
+      <Card
+        module={module}
+        title={title}
+        t={t}
+        chips={maybeChip(dataChip(t, state, locale))}
+        retry={retryActionOf(t, state)?.onClick}
+      >
+        <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
+          {(value) => (
+            <CoinRows ranking={module} rows={listOf(value.rows)} t={t} locale={locale} {...(open === undefined ? {} : { onOpenInstrument: open })} />
+          )}
+        </SectionBody>
+      </Card>
+    ),
+  });
 
   return (
     <div className="dsh-invest-market-page">
@@ -178,12 +187,12 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
             {(value) => <StatsStrip value={value} t={t} locale={locale} />}
           </SectionBody>
         </ModuleSlot>
-        <div className="dsh-invest-market-lists is-four">
-          <ModuleSlot prefs={prefs} id="crypto.market-cap">{board(t('crypto.byMarketCap'), 'coin-cap', cap)}</ModuleSlot>
-          <ModuleSlot prefs={prefs} id="crypto.volume">{board(t('crypto.byVolume'), 'coin-volume', volume)}</ModuleSlot>
-          <ModuleSlot prefs={prefs} id="crypto.gainers">{board(t('crypto.gainers'), 'coin-gainers', gainers)}</ModuleSlot>
-          <ModuleSlot prefs={prefs} id="crypto.losers">{board(t('crypto.losers'), 'coin-losers', losers)}</ModuleSlot>
-        </div>
+        <RankingLanes prefs={prefs} t={t} lanes={[
+          board('crypto.market-cap', t('crypto.byMarketCap'), 'coin-cap', cap),
+          board('crypto.volume', t('crypto.byVolume'), 'coin-volume', volume),
+          board('crypto.gainers', t('crypto.gainers'), 'coin-gainers', gainers),
+          board('crypto.losers', t('crypto.losers'), 'coin-losers', losers),
+        ]} />
       </Section>
       <CryptoDerivatives
         data={data}

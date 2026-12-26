@@ -129,7 +129,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.options',
     summaryKey: 'category.options.summary',
     coverage: 'partial',
-    datasets: ['market:option-varieties', 'market:option-contracts'],
+    datasets: ['market:option-varieties', 'market:option-contracts', 'instrument:option-chain'],
   },
   {
     id: 'news',

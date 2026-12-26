@@ -200,7 +200,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
             retry={headlines.status === 'ready' && (headlines.cached || headlines.stale) ? headlines.retry : undefined}
           >
             <SectionBody state={headlines} t={t} closed={false}>
-              {(value) => <NewsList value={value} t={t} closed={false} variant="lead" />}
+              {(value) => <NewsList compact value={value} t={t} closed={false} variant="lead" />}
             </SectionBody>
           </Card>
           <Card
@@ -212,7 +212,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
             retry={flash.status === 'ready' && (flash.cached || flash.stale) ? flash.retry : undefined}
           >
             <SectionBody state={flash} t={t} closed={false}>
-              {(value) => <NewsList value={value} t={t} closed={false} variant="wire" />}
+              {(value) => <NewsList compact value={value} t={t} closed={false} variant="wire" />}
             </SectionBody>
           </Card>
         </div>

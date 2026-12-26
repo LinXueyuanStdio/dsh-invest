@@ -9,11 +9,11 @@
  * @module dsh-invest-market/client/components/modules/quote-board
  */
 
-import type { KeyboardEvent, ReactNode } from 'react';
-import { formatPct, formatPrice, formatSigned, toneOf } from '../../format.ts';
+import { useState, type ReactNode } from 'react';
+import { DayRange } from '../day-range.tsx';
+import { formatEtfPrice, formatPct, formatPrice, toneOf } from '../../format.ts';
 import type { DictKey, Translate } from '../../i18n.ts';
 import type { OverseasPayload, OverseasQuote } from '../../market-data.ts';
-import type { OpenInstrumentTarget } from '../../types.ts';
 import { EmptyState, listOf } from './shared.tsx';
 
 /** 一组资产与它的标题。 */
@@ -31,25 +31,27 @@ function QuoteCell(props: {
   readonly t: Translate;
   readonly locale: string;
   readonly onOpen?: () => void;
-  readonly openLabel?: string;
+  readonly expanded: boolean;
+  readonly fund: boolean;
 }): ReactNode {
   const { id, quote, t, locale, onOpen } = props;
   const label = t(`quote.${id}` as DictKey);
   const tone = toneOf(quote?.changePct);
+  const format = props.fund ? formatEtfPrice : formatPrice;
   const missing = quote === undefined;
   const detail = quote === undefined
     ? undefined
     : t('quote.ohlc', {
-      open: quote.open === null ? '—' : formatPrice(quote.open, locale),
-      high: quote.high === null ? '—' : formatPrice(quote.high, locale),
-      low: quote.low === null ? '—' : formatPrice(quote.low, locale),
-      prevClose: quote.previousClose === null ? '—' : formatPrice(quote.previousClose, locale),
+      open: quote.open == null ? '—' : format(quote.open, locale),
+      high: quote.high == null ? '—' : format(quote.high, locale),
+      low: quote.low == null ? '—' : format(quote.low, locale),
+      prevClose: quote.previousClose == null ? '—' : format(quote.previousClose, locale),
     });
   const content = (
     <>
       <span className="dsh-invest-market-quote-name">{label}</span>
       <span className={`dsh-invest-market-quote-price${missing ? ' is-flat' : tone === 'up' ? ' is-up' : tone === 'down' ? ' is-down' : ''}`}>
-        {missing ? '—' : formatPrice(quote.price, locale)}
+        {missing ? '—' : format(quote.price, locale)}
       </span>
       <span className="dsh-invest-market-quote-meta">
         {missing ? (
@@ -57,7 +59,7 @@ function QuoteCell(props: {
         ) : (
           <>
             <span className={`dsh-invest-market-quote-change${tone === 'up' ? ' is-up' : tone === 'down' ? ' is-down' : ''}`}>
-              {formatSigned(quote.change, locale)}
+              {quote.change > 0 ? '+' : ''}{format(quote.change, locale)}
             </span>
             <span className={`dsh-invest-market-quote-pct ${tone === 'up' ? ' is-up' : tone === 'down' ? ' is-down' : ''}`}>
               {formatPct(quote.changePct)}
@@ -65,6 +67,17 @@ function QuoteCell(props: {
           </>
         )}
       </span>
+      {props.expanded && quote && (
+        <span className="dsh-invest-market-day">
+          <DayRange low={quote.low} high={quote.high} price={quote.price} t={t} locale={locale}
+            tone={tone} precision={props.fund ? 3 : 2} compact />
+          <span className="dsh-invest-market-day-facts">
+            {quote.open != null && <span>{t('etf.detail.open')} {format(quote.open, locale)}</span>}
+            {quote.previousClose != null && <span>{t('etf.detail.prevClose')} {format(quote.previousClose, locale)}</span>}
+          </span>
+          {quote.marketTime && <span>{quote.marketTime}</span>}
+        </span>
+      )}
     </>
   );
   if (onOpen === undefined) {
@@ -75,14 +88,10 @@ function QuoteCell(props: {
       type="button"
       className="dsh-invest-market-quote-item is-clickable"
       data-quote-id={id}
-      aria-label={props.openLabel}
+      aria-label={t('instrument.open', { name: label })}
+      aria-description={quote && [format(quote.price, locale), formatPct(quote.changePct), detail, quote.marketTime].filter(Boolean).join(' · ')}
       title={detail}
       onClick={onOpen}
-      onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        onOpen();
-      }}
     >
       {content}
     </button>
@@ -109,11 +118,37 @@ export function QuoteBoard(props: {
   readonly onOpen?: (id: string, quote: OverseasQuote) => void;
 }): ReactNode {
   const { value, groups, t, locale } = props;
+  const [expanded, setExpanded] = useState(false);
   const quotes = listOf(value.quotes);
   const byId = new Map(quotes.map((quote) => [quote.id, quote]));
+  // 全球页和期货页共用同一帧，统计范围只含当前板块列出的品种。
+  const counts = { up: 0, flat: 0, down: 0, missing: 0 };
+  let hasDetails = false;
+  for (const group of groups) {
+    for (const id of group.ids) {
+      const quote = byId.get(id);
+      if (!quote) {
+        counts.missing++;
+        continue;
+      }
+      counts[toneOf(quote.changePct)]++;
+      hasDetails ||= quote.open != null || quote.previousClose != null || !!quote.marketTime
+        || (quote.low != null && quote.high != null && quote.high > quote.low);
+    }
+  }
   if (quotes.length === 0) return <EmptyState t={t} closed={false} />;
   return (
-    <div className="dsh-invest-market-quote-board" data-layout={props.layout ?? 'grid'}>
+    <div className="dsh-invest-market-quote-board" data-layout={props.layout ?? 'grid'} data-expanded={expanded}>
+      <div className="dsh-invest-market-board-info">
+        <span className="dsh-invest-market-sample" role="group" aria-label={t('board.sample')}>
+          <span className="is-up">{t('board.up', { count: counts.up })}</span>
+          <span>{t('board.flat', { count: counts.flat })}</span>
+          <span className="is-down">{t('board.down', { count: counts.down })}</span>
+          {counts.missing > 0 && <span>{t('board.missing', { count: counts.missing })}</span>}
+        </span>
+        {hasDetails && <button type="button" className="dsh-invest-market-segment"
+          aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{t('board.details')}</button>}
+      </div>
       {groups.map((group) => (
         <section key={group.id} className="dsh-invest-market-quote-region" data-group={group.id}>
           {group.titleKey === undefined ? null : (
@@ -127,12 +162,13 @@ export function QuoteBoard(props: {
                   key={id}
                   id={id}
                   quote={quote}
+                  expanded={expanded}
+                  fund={group.id === 'etf'}
                   t={t}
                   locale={locale}
                   {...(quote === undefined || props.onOpen === undefined
                     ? {}
                     : {
-                      openLabel: t('instrument.open', { name: t(`quote.${id}` as DictKey) }),
                       onOpen: () => { props.onOpen?.(id, quote); },
                     })}
                 />

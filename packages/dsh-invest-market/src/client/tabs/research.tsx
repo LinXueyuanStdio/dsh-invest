@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { ResearchPage, ResearchRow } from '../../shared/research-scenes.ts';
+import { OptionChain } from '../components/option-chain.tsx';
 import { NewsList } from '../components/modules/news.tsx';
 import { Section, SectionBody, useLocale, dataChip, maybeChip, useReportDataTime, retryActionOf } from '../components/modules/shared.tsx';
 import { FLASH_PARAMS } from '../dataset-params.ts';
@@ -47,7 +48,8 @@ function fundSummary(row: ResearchRow, t: Translate, managers: boolean) {
     </div>}
     {managers && (row.managers?.length ? row.managers.map((m, i) =>
       <div key={i} className="dsh-invest-market-research-line">
-        <span>{m.name}<small>{m.since && t('research.since', { date: m.since })}</small></span>
+        <span>{m.name}<small>{[m.since && t('research.since', { date: m.since }),
+          m.days != null && t('research.days', { count: m.days })].filter(Boolean).join(' · ')}</small></span>
         <span>{change(m.returnPct)}<small>{t('research.tenure')}</small></span>
       </div>) : <p>{row.manager ?? t('research.empty')}</p>)}
   </>;
@@ -66,13 +68,17 @@ function ResearchLine({ row, view, ctx, t, locale }: {
     case 'breaks':
       right = change(row.changePct);
       caption = row.count !== undefined ? t('research.reopens', { count: row.count }) : row.time;
-      if (view === 'opening') {
+      if (view === 'opening' || view === 'auction') {
         caption = row.price === undefined ? undefined : t('research.openPrice', { price: formatPrice(row.price, locale) });
-        left = row.amount === undefined ? undefined : formatAmount(row.amount, locale);
+        left = [row.note, row.amount == null ? undefined : t('etf.detail.turnover') + ' ' + formatAmount(row.amount, locale)].filter(Boolean).join(' · ');
+      } else if (row.count != null) {
+        left = row.time;
       }
       break;
     case 'ipo':
-      left = row.subscriptionCode && t('research.subscriptionCode', { code: row.subscriptionCode });
+      left = [row.subscriptionCode && t('research.subscriptionCode', { code: row.subscriptionCode }),
+        row.price == null ? undefined : t('research.issuePrice', { price: formatPrice(row.price, locale) }),
+        row.listing && row.subscription && t('research.subscription') + ' ' + row.subscription].filter(Boolean).join(' · ');
       right = row.listing ?? row.subscription ?? t('research.pending');
       caption = row.listing ? t('research.listing') : t('research.subscription');
       break;
@@ -81,17 +87,18 @@ function ResearchLine({ row, view, ctx, t, locale }: {
       caption = t('research.weight');
       break;
     case 'basis':
+      left = [row.date, row.price == null ? undefined : t('research.close', { price: formatPrice(row.price, locale) })].filter(Boolean).join(' · ');
       right = row.basis ?? '—';
       caption = t('research.closeBasis');
       break;
     case 'contracts':
     case 'main':
-      left = row.exchange;
+      left = [row.exchange, row.lastTrade && row.end && t('research.expiry') + ' ' + row.end].filter(Boolean).join(' · ');
       right = row.lastTrade ?? row.end ?? '—';
       caption = row.lastTrade ? t('research.lastTrade') : t('research.expiry');
       break;
     case 'varieties':
-      left = row.exchange;
+      left = [row.exchange, row.unit].filter(Boolean).join(' · ');
       right = row.multiplier ?? '—';
       caption = t('research.multiplier');
       break;
@@ -112,11 +119,17 @@ function ResearchLine({ row, view, ctx, t, locale }: {
 }
 
 function Strength({ page, t }: { page: ResearchPage; t: Translate }) {
-  return <div className="dsh-invest-market-research-stats">
-    <span>{t('research.sealed')}<strong>{page.sealed ?? '—'}</strong></span>
-    <span>{t('research.breaks')}<strong>{page.opened ?? '—'}</strong></span>
-    <span>{t('research.sealRate')}<strong>{page.sealPct === undefined ? '—' : page.sealPct.toFixed(1) + '%'}</strong></span>
-  </div>;
+  return <>
+    <div className="dsh-invest-market-research-stats">
+      <span>{t('research.sealed')}<strong>{page.sealed ?? '—'}</strong></span>
+      {page.touched != null && <span>{t('research.touched')}<strong>{page.touched}</strong></span>}
+      <span>{t('research.breaks')}<strong>{page.opened ?? '—'}</strong></span>
+      <span>{t('research.sealRate')}<strong>{page.sealPct === undefined ? '—' : page.sealPct.toFixed(1) + '%'}</strong></span>
+    </div>
+    {page.rows.length > 0 && <div className="dsh-invest-market-levels">
+      {page.rows.map(row => <span key={row.name}>{row.name} <strong>{row.count ?? '—'}</strong></span>)}
+    </div>}
+  </>;
 }
 
 export function ResearchPanel({ ctx, view, params, managers = false, pagination }: {
@@ -126,14 +139,14 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination 
   const state = useDataset<ResearchPage>(ctx.data, sources[view], params, ctx.nonce, { scene: true, enabled: ctx.active });
   const [query, setQuery] = useState('');
   const [count, setCount] = useState(10);
-  const searchable = ['sectors', 'varieties', 'main', 'basis'].includes(view);
+  const searchable = ['sectors', 'varieties', 'main', 'basis', 'topics', 'portfolio', 'ipo'].includes(view);
   const missing = hiddenByConfiguration(state);
   const titleKey: DictKey = managers && view === 'profile' ? 'research.managers' : `research.${view}`;
   return <Section kind={view} title={t(titleKey)} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
     {missing ? <p className="dsh-invest-market-research-hint">{t('research.configure')}</p> :
       <SectionBody state={state} t={t} closed={false}>{page => {
         const needle = query.trim().toLowerCase();
-        const rows = needle ? page.rows.filter(r => [r.name, r.code, r.exchange].join(' ').toLowerCase().includes(needle)) : page.rows;
+        const rows = needle ? page.rows.filter(r => [r.name, r.code, r.exchange, r.note, r.subscriptionCode].join(' ').toLowerCase().includes(needle)) : page.rows;
         return <div className="dsh-invest-market-research" data-research={view}>
           {page.date && <small>{page.date}</small>}
           {searchable && <input type="search" value={query} placeholder={t('research.filter')} aria-label={t('research.filter')}
@@ -221,11 +234,11 @@ export function Futures(ctx: MarketTabProps) {
 
 export function Options(ctx: MarketTabProps) {
   const { t } = useLocale(ctx.localeSource);
-  const [part, choose] = useState<'varieties' | 'contracts'>('varieties');
+  const [part, choose] = useState<'varieties' | 'contracts' | 'chain'>('varieties');
   const [page, setPage] = useState(0);
   return <div className="dsh-invest-market-page">
-    <Switches t={t} label="category.options" choices={[['varieties', 'research.varieties'], ['contracts', 'research.contracts']]} selected={part} choose={choose} />
-    {part === 'contracts'
+    <Switches t={t} label="category.options" choices={[['varieties', 'research.varieties'], ['contracts', 'research.contracts'], ['chain', 'options.chain']]} selected={part} choose={choose} />
+    {part === 'chain' ? <OptionChain ctx={ctx} /> : part === 'contracts'
       ? <ResearchPanel key={page} view="contracts" ctx={ctx} params={{ limit: 10, offset: page * 10 }} pagination={{ page, change: setPage }} />
       : <ResearchPanel view="varieties" ctx={ctx} />}
   </div>;

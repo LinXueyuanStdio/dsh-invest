@@ -1,5 +1,5 @@
 /**
- * 全部分类：十类索引 + 覆盖度。
+ * 全部分类：分类索引 + 覆盖度。
  *
  * 「全部分类」是**导航与诚实度的目录**：每行说清这一类现在
  * 能画多少（完整 / 部分 / 暂无），点一行切过去。它自己不订阅任何 dataset —— 覆盖度
@@ -8,7 +8,8 @@
  * @module dsh-invest-market/client/tabs/all-categories-tab
  */
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { ListFilter } from '../components/list-filter.tsx';
 import type { MarketTabProps } from '../types.ts';
 import { useLocale, useReportDataTime } from '../components/modules/shared.tsx';
 
@@ -22,10 +23,14 @@ export function AllCategoriesTab(props: MarketTabProps): ReactNode {
   // 本页没有数据：页头的「更新于」应当是「等待数据」。
   useReportDataTime([], props.onDataTime);
 
-  const rows = props.categories.filter((one) => one.id !== 'all');
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const rows = props.categories.filter(one => one.id !== 'all'
+    && [one.id, t(one.titleKey), t(one.summaryKey)].some(text => text.toLowerCase().includes(needle)));
 
   return (
     <div className="dsh-invest-market-page">
+      <ListFilter label={t('filter.categories')} t={t} query={query} onChange={setQuery} count={rows.length} />
       <ul className="dsh-invest-market-categories" aria-label={t('tabs.label')}>
         {rows.map((category) => (
           <li key={category.id}>

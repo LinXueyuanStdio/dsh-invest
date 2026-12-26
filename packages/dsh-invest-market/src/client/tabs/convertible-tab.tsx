@@ -14,13 +14,13 @@ import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { SCENE_CONVERTIBLE_RANKING } from '../../shared/board-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
-import { ModuleSlot } from '../components/module-slot.tsx';
+import { RankingLanes } from '../components/ranking-lanes.tsx';
 import {
   CONVERTIBLE_AMOUNT_PARAMS,
   CONVERTIBLE_GAINERS_PARAMS,
   CONVERTIBLE_LOSERS_PARAMS,
 } from '../dataset-params.ts';
-import { formatAmount, formatPct, toneOf } from '../format.ts';
+import { formatAmount, formatEtfPrice, formatPct, toneOf } from '../format.ts';
 import type { Translate } from '../i18n.ts';
 import { convertibleInstrumentOf } from '../instrument-link.ts';
 import type { ConvertibleRow, ConvertiblesPayload } from '../market-data.ts';
@@ -65,7 +65,7 @@ function ConvertibleRows(props: {
           key={row.code}
           rank={index + 1}
           name={row.name}
-          code={row.code}
+          code={row.code + ' · ' + formatEtfPrice(row.price, locale)}
           tone={toneOf(row.changePct)}
           primary={formatPct(row.changePct)}
           secondary={row.amount === undefined ? undefined : formatAmount(row.amount, locale)}
@@ -97,30 +97,32 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
   const open = props.onOpenInstrument;
-  const board = (title: string, module: string, state: DatasetState<ConvertiblesPayload>): ReactNode => (
-    <Card
-      module={module}
-      title={title}
-      t={t}
-      chips={maybeChip(dataChip(t, state, locale))}
-      retry={retryActionOf(t, state)?.onClick}
-    >
-      <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
-        {(value) => (
-          <ConvertibleRows rows={listOf(value.rows)} t={t} locale={locale} {...(open === undefined ? {} : { onOpenInstrument: open })} />
-        )}
-      </SectionBody>
-    </Card>
-  );
+  const board = (id: string, title: string, module: string, state: DatasetState<ConvertiblesPayload>) => ({
+    id, title, content: (
+      <Card
+        module={module}
+        title={title}
+        t={t}
+        chips={maybeChip(dataChip(t, state, locale))}
+        retry={retryActionOf(t, state)?.onClick}
+      >
+        <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
+          {(value) => (
+            <ConvertibleRows rows={listOf(value.rows)} t={t} locale={locale} {...(open === undefined ? {} : { onOpenInstrument: open })} />
+          )}
+        </SectionBody>
+      </Card>
+    ),
+  });
 
   return (
     <div className="dsh-invest-market-page">
       <Section kind="convertibles" title={t('section.convertibles')}>
-        <div className="dsh-invest-market-lists">
-          <ModuleSlot prefs={prefs} id="convertible.amount">{board(t('convertible.byAmount'), 'cb-amount', amount)}</ModuleSlot>
-          <ModuleSlot prefs={prefs} id="convertible.gainers">{board(t('convertible.gainers'), 'cb-gainers', gainers)}</ModuleSlot>
-          <ModuleSlot prefs={prefs} id="convertible.losers">{board(t('convertible.losers'), 'cb-losers', losers)}</ModuleSlot>
-        </div>
+        <RankingLanes prefs={prefs} t={t} lanes={[
+          board('convertible.amount', t('convertible.byAmount'), 'cb-amount', amount),
+          board('convertible.gainers', t('convertible.gainers'), 'cb-gainers', gainers),
+          board('convertible.losers', t('convertible.losers'), 'cb-losers', losers),
+        ]} />
       </Section>
       <LayoutFooter pageKey="convertible" localeSource={localeSource} />
     </div>

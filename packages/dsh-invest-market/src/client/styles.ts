@@ -16,6 +16,7 @@
  * @module dsh-invest-market/client/styles
  */
 
+import { BOARD_CSS } from './board-styles.ts';
 import { PREDICTION_CSS } from './tabs/prediction-styles.ts';
 import { ETF_FLOW_CSS } from './etf/styles.ts';
 
@@ -34,8 +35,8 @@ ${ETF_FLOW_CSS}
 .dsh-invest-market-settings,
 .dsh-invest-market-settings-backdrop,
 .dsh-invest-market-etf-detail {
-  --market-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
-  --market-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
+  --market-up: color-mix(in srgb, var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d)) 72%, var(--market-text));
+  --market-down: color-mix(in srgb, var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81)) 60%, var(--market-text));
   --market-text: var(--dsw-alias-label-primary, #1f1f1f);
   --market-text-soft: var(--dsw-alias-label-secondary, #606060);
   --market-muted: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -310,9 +311,9 @@ ${ETF_FLOW_CSS}
 .dsh-invest-market-heading {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 2px 8px;
   min-width: 0;
-  overflow: hidden;
+  flex-wrap: wrap;
 }
 
 .dsh-invest-market-title {
@@ -445,7 +446,7 @@ ${ETF_FLOW_CSS}
 .dsh-invest-market-research-line + .dsh-invest-market-research-line,
 .dsh-invest-market-research-story + .dsh-invest-market-research-story { border-top: 1px solid var(--market-border); }
 .dsh-invest-market-research button.dsh-invest-market-research-line { cursor: pointer; }
-.dsh-invest-market-research-line strong { font-weight: 550; }
+.dsh-invest-market-research-line strong { font-weight: 500; }
 .dsh-invest-market-research-line > span:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; max-width: 48%; }
 .dsh-invest-market-research small,
 .dsh-invest-market-research-code { color: var(--market-text-soft); font-size: 11.5px; }
@@ -459,7 +460,7 @@ ${ETF_FLOW_CSS}
   padding: 8px 10px; color: var(--market-text); font: inherit; font-size: 13px;
 }
 .dsh-invest-market-research-stats {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 0 4px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; padding: 10px 0 4px;
   font-size: 12px; color: var(--market-text-soft); overflow-wrap: anywhere;
 }
 .dsh-invest-market-research-stats strong { display: block; color: var(--market-text); font-size: 18px; margin-top: 4px; font-variant-numeric: tabular-nums; }
@@ -513,9 +514,9 @@ ${ETF_FLOW_CSS}
 /* ── 全部分类索引 ─────────────────────────────────────────────────────── */
 
 .dsh-invest-market-categories {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -526,11 +527,12 @@ ${ETF_FLOW_CSS}
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 10px 8px;
-  border: 0;
-  border-radius: 8px;
+  height: 100%;
+  padding: 12px;
+  border: 1px solid var(--market-sheet-stroke);
+  border-radius: 10px;
   color: inherit;
-  background: transparent;
+  background: var(--market-sheet);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -566,12 +568,10 @@ ${ETF_FLOW_CSS}
 }
 
 .dsh-invest-market-category-summary {
-  color: var(--market-muted);
+  color: var(--market-text-soft);
   font-size: 11px;
   line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-market-category-badge {
@@ -820,10 +820,11 @@ ${ETF_FLOW_CSS}
 }
 
 .dsh-invest-market-section-title {
-  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
-  color: var(--market-text-soft);
-  font-size: 12px;
+  color: var(--market-text);
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: 0.02em;
 }
@@ -918,7 +919,7 @@ ${ETF_FLOW_CSS}
   color: var(--market-text-soft);
   font-size: 12px;
   font-weight: 500;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-market-card-dot {
@@ -2052,7 +2053,7 @@ ${ETF_FLOW_CSS}
 
 .dsh-invest-market-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -2166,7 +2167,7 @@ ${ETF_FLOW_CSS}
 
 .dsh-invest-market-news-item {
   display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
+  grid-template-columns: 44px minmax(0, 1fr);
   column-gap: 8px;
   row-gap: 3px;
   padding: 6px 0;
@@ -2180,14 +2181,14 @@ ${ETF_FLOW_CSS}
 
 .dsh-invest-market-news-time {
   color: var(--market-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-market-news-title {
   color: var(--market-text);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -2198,20 +2199,13 @@ ${ETF_FLOW_CSS}
   font-weight: 500;
 }
 
-.dsh-invest-market-news-title:hover {
-  text-decoration: underline;
-}
-
 .dsh-invest-market-news-summary {
   grid-column: 1 / -1;
   margin: 0;
   color: var(--market-text-soft);
   font-size: 11px;
   line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-market-news.is-wire {
@@ -2253,6 +2247,7 @@ ${ETF_FLOW_CSS}
 
 .dsh-invest-market-notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
@@ -2268,11 +2263,10 @@ ${ETF_FLOW_CSS}
 }
 
 .dsh-invest-market-notice-detail {
+  flex: 1 1 128px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--market-muted);
+  overflow-wrap: anywhere;
+  color: var(--market-text-soft);
 }
 
 .dsh-invest-market-text-button {
@@ -3770,6 +3764,7 @@ ${ETF_FLOW_CSS}
   .dsh-invest-market-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .dsh-invest-market-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
   .dsh-invest-market-global-grid,
   .dsh-invest-market-quote-grid {
@@ -4232,6 +4227,7 @@ ${ETF_FLOW_CSS}
 }
 
 ${PREDICTION_CSS}
+${BOARD_CSS}
 `;
 
 /** 样式元素 id（幂等注入的判据）。 */

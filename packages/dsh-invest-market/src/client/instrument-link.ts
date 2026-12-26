@@ -334,12 +334,12 @@ export function globalIdOf(target: InstrumentTargetLike): string | undefined {
 }
 
 /** 新浪期权支持的 ETF 标的。 */
-const OPTION_UNDERLYINGS = new Set(['510050', '510300', '588000', '510500']);
+export const OPTION_UNDERLYINGS = ['510050', '510300', '588000', '510500'] as const;
 
 /** ETF target → 期权标的代码。 */
 export function optionUnderlyingOf(target: Pick<InstrumentTargetLike, 'ticker'>): string | undefined {
   const ticker = target.ticker?.trim().toUpperCase() ?? '';
-  return /^\d{6}$/.test(ticker) && OPTION_UNDERLYINGS.has(ticker) ? ticker : undefined;
+  return /^\d{6}$/.test(ticker) && OPTION_UNDERLYINGS.some(code => code === ticker) ? ticker : undefined;
 }
 
 /** 期货 / 贵金属 → `sina.futures` 的标的。 */
