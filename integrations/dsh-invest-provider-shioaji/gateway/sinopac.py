@@ -2,7 +2,7 @@
 import os
 import re
 from decimal import Decimal
-from gateway import progress, require, serve
+from gateway import mark, pending, progress, require, serve
 
 
 def code(value):
@@ -44,8 +44,33 @@ class Sinopac:
         for row in rows:
             require(value(row.cond) == "Cash" and value(row.direction) == "Buy")
             require(row.quantity >= 0 and row.price >= 0)
-            positions.append(dict(ticker=code(row.code), qty=row.quantity, avgPrice=row.price))
+            positions.append(dict(ticker=code(row.code), qty=row.quantity, avgPrice=row.price,
+                                  **mark(row.last_price)))
         return dict(cash=bank.acc_balance, positions=positions)
+
+    def open_orders(self):
+        self.api.update_status(self.account, timeout=10000)
+        trades = self.api.list_trades()
+        require(isinstance(trades, list))
+        health = self.api.trade_cache_health(self.account)
+        require(value(health.state) == "Healthy")
+        orders = []
+        for trade in trades:
+            order, status = trade.order, trade.status
+            if value(trade.contract.security_type) != "STK" or owner(order.account) != self.key:
+                continue
+            if value(status.status) in ("Filled", "Cancelled", "Failed"):
+                continue
+            require(value(order.order_lot) == "Common" and value(order.order_cond) == "Cash")
+            require(value(order.price_type) == "LMT")
+            report = self.report(trade)
+            require(report["status"] == "open")
+            qty = (status.order_quantity - status.cancel_quantity) * 1000
+            price = status.modified_price or order.price
+            amount = sum(d.price * d.quantity * 1000 for d in status.deals)
+            orders.append(pending(order_key(trade), code(trade.contract.code), value(order.action).lower(),
+                                  qty, price, report["filledQty"], amount))
+        return orders
 
     def place(self, args):
         sj = self.sj

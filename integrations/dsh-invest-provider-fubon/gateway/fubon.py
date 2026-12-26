@@ -2,7 +2,7 @@
 import os
 import re
 from decimal import Decimal
-from gateway import progress, require, serve
+from gateway import pending, progress, require, serve
 
 
 def result(response):
@@ -52,6 +52,24 @@ class Fubon:
                 positions.append(dict(ticker=stock(row.stock_no), qty=row.today_qty,
                                       availableQty=row.tradable_qty, avgPrice=row.cost_price))
         return dict(cash=bank.balance, availableCash=bank.available_balance, positions=positions)
+
+    def open_orders(self):
+        rows = result(self.sdk.stock.get_order_results(self.account))
+        require(isinstance(rows, list))
+        orders = []
+        c = self.constants
+        for row in rows:
+            require(owner(row) == self.key)
+            if row.status in (30, 40, 50, 90):
+                continue
+            require(row.status in (0, 4, 8, 10))
+            require(row.market_type == c.MarketType.Common and row.order_type == c.OrderType.Stock)
+            effective = row.after_price_type if row.after_price_type is not None else row.price_type
+            require(effective == c.PriceType.Limit)
+            side = {c.BSAction.Buy: "buy", c.BSAction.Sell: "sell"}[row.buy_sell]
+            orders.append(pending(order_id(row), stock(row.stock_no), side, row.after_qty,
+                                  row.after_price, row.filled_qty, row.filled_money))
+        return orders
 
     def place(self, args):
         c = self.constants

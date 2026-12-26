@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Balance, BrokerContext, BrokerDriver, OrderRef, Progress, Ticket } from '../driver.ts';
+import type { Balance, BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress, Ticket } from '../driver.ts';
 
-type LocalConfig = Omit<BrokerDriver, 'fields' | 'snapshot' | 'place' | 'status' | 'cancel'>;
+type LocalConfig = Omit<BrokerDriver, 'fields' | 'snapshot' | 'place' | 'status' | 'cancel' | 'openOrders'> & { supportsOpenOrders?: boolean };
 
 function check(value: unknown): asserts value {
   if (!value) throw new Error('Invalid broker gateway configuration or response');
@@ -43,8 +43,27 @@ export function localBroker(config: LocalConfig): BrokerDriver {
       throw new Error('Unauthenticated or invalid local broker response');
     }
   }
+  const { supportsOpenOrders, ...base } = config;
   return {
-    ...config,
+    ...base,
+    ...(supportsOpenOrders ? {
+      async openOrders(ctx: BrokerContext): Promise<OpenOrder[]> {
+        const rows = await call(ctx, 'openOrders');
+        check(Array.isArray(rows));
+        const seen = new Set<string>();
+        return rows.map((row: OpenOrder) => {
+          validId(row.venueOrderId);
+          // The gateway stores only hashes. An SDK remark is not the original client ID.
+          check(row.clientOrderId === undefined && !seen.has(row.venueOrderId));
+          seen.add(row.venueOrderId);
+          check(row.type === 'limit' && (row.side === 'buy' || row.side === 'sell'));
+          check(isAmount(row.price) && row.price > 0 && Number.isSafeInteger(row.qty));
+          check(Number.isSafeInteger(row.filledQty) && row.filledQty >= 0 && row.filledQty < row.qty);
+          check(isAmount(row.filledNotional) && (row.filledQty === 0) === (row.filledNotional === 0));
+          return { ...row, ticker: config.ticker(row.ticker) };
+        });
+      },
+    } : {}),
     identityFields: ['account', 'instance'],
     fields: [
       { key: 'account', label: 'Account', required: true, secret: true },
@@ -56,15 +75,18 @@ export function localBroker(config: LocalConfig): BrokerDriver {
       const balance = await call(ctx, 'snapshot') as Balance;
       check(isAmount(balance.cash) && Array.isArray(balance.positions) && typeof balance.readOnly === 'boolean');
       check(balance.availableCash === undefined || isAmount(balance.availableCash));
+      check(balance.frozenCash === undefined || isAmount(balance.frozenCash));
       check(balance.equity === undefined || isAmount(balance.equity));
       for (const row of balance.positions) {
         check(typeof row.ticker === 'string' && row.ticker && isAmount(row.qty) && isAmount(row.avgPrice));
+        check(row.markPrice === undefined || (isAmount(row.markPrice) && row.markPrice > 0));
         check(row.availableQty === undefined || (isAmount(row.availableQty) && row.availableQty <= row.qty));
       }
       return balance;
     },
     async place(ctx, order) {
       validId(order.clientOrderId);
+      check(order.timeInForce === undefined);
       check(['buy', 'sell'].includes(order.side) && isAmount(order.price) && order.price > 0);
       check(Number.isSafeInteger(order.qty) && order.qty > 0 && order.qty % (config.lotSize ?? 1) === 0);
       if (config.priceStep) {

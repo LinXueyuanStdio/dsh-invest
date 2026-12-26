@@ -50,9 +50,15 @@ class TestNative(unittest.TestCase):
         self.assertEqual(snapshot["cash"], 2380)
         self.assertEqual(snapshot["availableCash"], 2300)
         self.assertEqual([p["ticker"] for p in snapshot["positions"]], ["600000.SH", "000001.SZ"])
+        self.assertEqual(snapshot["frozenCash"], 80)
+        self.assertEqual(trader.open_orders(), [])
         ticket = dict(ticker="600000.SH", qty=200, side="sell", price=12.35, clientOrderId="abc")
         oid = trader.place(ticket)
         self.assertEqual(oid, str(2**64-3))
+        self.assertEqual(trader.open_orders(), [dict(venueOrderId=oid, side="sell", ticker="600000.SH",
+            price=12.35, qty=200, filledQty=100, filledNotional=1270, type="limit")])
+        cursor = ctypes.c_int64(-1)
+        self.assertEqual(trader.sdk.broker_page(ctypes.byref(cursor), (native.OpenOrder * 2)(), 2), -1)
         ref = dict(venueOrderId=oid, clientOrderId="abc")
         self.assertEqual(trader.status(ref), dict(status="open", filledQty=100, avgPrice=12.7))
         with self.assertRaises(ValueError):
@@ -62,6 +68,8 @@ class TestNative(unittest.TestCase):
             with self.assertRaises(ValueError):
                 trader.cancel(ref, reserve)
             reserve.assert_not_called()
+            with self.assertRaises(ValueError):
+                trader.open_orders()
         self.assertFalse(trader.cancel(ref, lambda: False))
         self.assertTrue(trader.cancel(ref, reserve))
         reserve.assert_called_once()

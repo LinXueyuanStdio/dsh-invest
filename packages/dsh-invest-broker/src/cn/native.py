@@ -3,10 +3,11 @@ import ctypes as c
 import json
 import os
 import re
+import time
 from ipaddress import IPv4Address
 from pathlib import Path
 
-from gateway import check_mainland_order, digest, mainland_day, progress, require
+from gateway import check_mainland_order, digest, mainland_day, pending, progress, require
 
 
 class Cash(c.Structure):
@@ -23,6 +24,11 @@ class Order(c.Structure):
                 ("quantity", c.c_int64), ("traded", c.c_int64), ("amount", c.c_double)]
 
 
+class OpenOrder(c.Structure):
+    _fields_ = [("id", c.c_uint64), ("ticker", c.c_char * 16), ("quantity", c.c_int64),
+                ("traded", c.c_int64), ("amount", c.c_double), ("price", c.c_double), ("is_buy", c.c_int32)]
+
+
 def load_sdk(provider):
     sdk = c.CDLL(str(Path(__file__).resolve().with_name(provider + ".so")))
     string, integer, oid = c.c_char_p, c.c_int, c.c_uint64
@@ -33,6 +39,7 @@ def load_sdk(provider):
         ("owner", string, [oid]),
         ("cash", integer, [c.POINTER(Cash)]),
         ("positions", integer, [c.POINTER(Position), integer]),
+        ("page", integer, [c.POINTER(c.c_int64), c.POINTER(OpenOrder), integer]),
         ("order", integer, [oid, c.POINTER(Order)]),
         ("place", oid, [string, integer, c.c_int64, c.c_double, c.c_uint32]),
         ("cancel", oid, [oid]),
@@ -94,7 +101,28 @@ class Trader:
         positions = [dict(ticker=p.ticker.decode("ascii"), qty=p.qty, avgPrice=p.avg, availableQty=p.sellable)
                      for p in rows[:count]]
         # total_asset includes a reserved security_asset field, not a reliable equity mark.
-        return dict(cash=cash.available + cash.withheld, availableCash=cash.available, positions=positions)
+        return dict(cash=cash.available + cash.withheld, availableCash=cash.available,
+                    frozenCash=cash.withheld, positions=positions)
+
+    def open_orders(self):
+        cursor = c.c_int64(0)
+        rows = (OpenOrder * 250)()
+        seen = set()
+        orders = []
+        deadline = time.monotonic() + 9
+        while True:
+            self.day()
+            require(cursor.value not in seen and len(seen) < 100 and time.monotonic() < deadline)
+            seen.add(cursor.value)
+            count = self.sdk.broker_page(c.byref(cursor), rows, len(rows))
+            require(0 <= count <= len(rows))
+            for row in rows[:count]:
+                require(row.id and self.sdk.broker_owner(row.id) == self.account)
+                orders.append(pending(str(row.id), row.ticker.decode("ascii"), "buy" if row.is_buy else "sell",
+                                      row.quantity, row.price, row.traded, row.amount))
+            if not cursor.value:
+                self.day()
+                return orders
 
     def place(self, ticket):
         check_mainland_order(ticket)

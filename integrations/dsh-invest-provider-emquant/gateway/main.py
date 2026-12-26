@@ -3,7 +3,7 @@ import atexit
 import os
 from functools import partial
 
-from gateway import check_mainland_order, local_server, progress, require
+from gateway import mark, pending, check_mainland_order, local_server, progress, require
 
 
 class EmQuant:
@@ -34,12 +34,29 @@ class EmQuant:
             ticker = code + {"SHSE": ".SH", "SZSE": ".SZ"}[market]
             if row["volume"]:
                 positions.append(dict(ticker=ticker, qty=row["volume"], avgPrice=row["vwap"],
-                                      availableQty=row["available_now"]))
+                                      availableQty=row["available_now"], **mark(row.get("price"))))
         return dict(cash=cash["available"] + cash["order_frozen"], availableCash=cash["available"],
-                    equity=cash["nav"], positions=positions)
+                    frozenCash=cash["order_frozen"], equity=cash["nav"], positions=positions)
 
     def owned(self, order):
         return order["account_id"] == self.account and order["strategy_id"] == self.strategy
+
+    def open_orders(self):
+        self.check()
+        rows = self.api.get_unfinished_orders()
+        require(isinstance(rows, list))
+        orders = []
+        for row in rows:
+            require(row["account_id"])
+            if row["account_id"] != self.account:
+                continue
+            require(row["status"] in (1, 2, 10) and row["order_type"] == self.api.OrderType_Limit)
+            market, code = row["symbol"].split(".")
+            ticker = code + {"SHSE": ".SH", "SZSE": ".SZ"}[market]
+            side = {self.api.OrderSide_Buy: "buy", self.api.OrderSide_Sell: "sell"}[row["side"]]
+            orders.append(pending(row["cl_ord_id"], ticker, side, row["volume"], row["price"],
+                                  row["filled_volume"], row["filled_amount"]))
+        return orders
 
     def place(self, ticket):
         check_mainland_order(ticket)

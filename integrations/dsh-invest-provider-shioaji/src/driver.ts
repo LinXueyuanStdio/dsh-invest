@@ -2,6 +2,7 @@ import { localBroker } from 'dsh-invest-broker/cn';
 import type { BrokerDriver } from 'dsh-invest-broker';
 
 export const driver: BrokerDriver = localBroker({
+  supportsOpenOrders: true,
   id: 'shioaji',
   label: '永豐金證券 Shioaji',
   currency: 'TWD',

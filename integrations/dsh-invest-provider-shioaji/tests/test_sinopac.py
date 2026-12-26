@@ -28,12 +28,26 @@ class TestSinopac(unittest.TestCase):
 
     def test_cash_position_units(self):
         self.api.account_balance.return_value = Obj(errmsg="", acc_balance=2300)
-        self.api.list_positions.return_value = [Obj(cond="Cash", direction="Buy", quantity=1200, price=45, code="2330")]
-        self.assertEqual(self.adapter.snapshot(), dict(cash=2300, positions=[dict(ticker="2330", qty=1200, avgPrice=45)]))
+        self.api.list_positions.return_value = [Obj(cond="Cash", direction="Buy", quantity=1200, price=45, last_price=46.5, code="2330")]
+        self.assertEqual(self.adapter.snapshot(), dict(cash=2300, positions=[dict(ticker="2330", qty=1200, avgPrice=45, markPrice=46.5)]))
         self.api.list_positions.assert_called_once_with(account=self.account, unit="Share")
         self.api.account_balance.return_value.errmsg = "unavailable"
         with self.assertRaises(ValueError):
             self.adapter.snapshot()
+
+    def test_open_orders_refresh_health_lots_and_price(self):
+        self.order.price_type = "LMT"
+        self.report.order_quantity = 4
+        self.report.cancel_quantity = 0
+        self.report.modified_price = 48
+        self.api.trade_cache_health.return_value = Obj(state="Healthy")
+        self.assertEqual(self.adapter.open_orders(), [dict(venueOrderId="2026-10-05:abc",
+            ticker="2330", side="buy", price=48, qty=4000, filledQty=3000,
+            filledNotional=141000, type="limit")])
+        self.api.update_status.assert_called_once_with(self.account, timeout=10000)
+        self.api.trade_cache_health.return_value.state = "Degraded"
+        with self.assertRaises(ValueError):
+            self.adapter.open_orders()
 
     def test_order_lots_and_fills(self):
         args = dict(ticker="2330", side="buy", price=48, qty=4000)

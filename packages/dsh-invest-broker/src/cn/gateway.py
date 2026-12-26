@@ -78,6 +78,11 @@ class Gateway:
         return json.dumps(dict(payload=payload, signature=signature)).encode()
 
     def execute(self, operation, args):
+        if operation == "openOrders":
+            rows = self.adapter.open_orders()
+            require(isinstance(rows, list))
+            require(len({row["venueOrderId"] for row in rows}) == len(rows))
+            return rows
         if operation == "snapshot":
             result = self.adapter.snapshot()
             require(isinstance(result, dict) and isinstance(result.get("positions"), list))
@@ -88,6 +93,7 @@ class Gateway:
         client_hash = digest(client)
         day = mainland_day() if self.mainland else None
         if operation == "place":
+            require("timeInForce" not in args)
             require(self.trading and args["side"] in ("buy", "sell"))
             require(type(args["qty"]) is int and args["qty"] > 0)
             require(type(args["price"]) in (float, int) and math.isfinite(args["price"]) and args["price"] > 0)
@@ -184,3 +190,18 @@ def progress(status, quantity, traded, price):
         require(price > 0 and math.isfinite(price))
         result["avgPrice"] = price
     return result
+
+def mark(price):
+    if price is None or price == 0:
+        return {}
+    require(math.isfinite(price) and price > 0)
+    return {"markPrice": price}
+
+
+def pending(oid, ticker, side, qty, price, filled, amount):
+    require(isinstance(oid, str) and oid.strip() and oid != "0")
+    require(side in ("buy", "sell") and ticker and math.isfinite(price) and price > 0)
+    require(0 <= filled < qty and int(qty) == qty and int(filled) == filled)
+    require(math.isfinite(amount) and (amount == 0 if filled == 0 else amount > 0))
+    return dict(venueOrderId=oid, ticker=ticker, side=side, qty=int(qty), price=price,
+                filledQty=int(filled), filledNotional=amount, type="limit")

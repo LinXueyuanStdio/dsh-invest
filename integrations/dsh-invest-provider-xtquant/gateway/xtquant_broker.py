@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from gateway import check_mainland_order, digest, progress, require, serve
+from gateway import mark, pending, check_mainland_order, digest, progress, require, serve
 
 
 class MiniQmt:
@@ -42,10 +42,29 @@ class MiniQmt:
         require(asset and self.matches(asset))
         rows = self.sdk.query_stock_positions(self.account)
         require(isinstance(rows, list) and all(self.matches(row) for row in rows))
-        positions = [dict(ticker=p.stock_code, qty=p.volume, availableQty=p.can_use_volume, avgPrice=p.avg_price)
+        positions = [dict(ticker=p.stock_code, qty=p.volume, availableQty=p.can_use_volume, avgPrice=p.avg_price,
+                          **mark(p.market_value / p.volume))
                      for p in rows if p.volume != 0]
         return dict(cash=asset.cash + asset.frozen_cash, availableCash=asset.cash,
-                    equity=asset.total_asset, positions=positions)
+                    frozenCash=asset.frozen_cash, equity=asset.total_asset, positions=positions)
+
+    def open_orders(self):
+        self.check_account()
+        rows = self.sdk.query_stock_orders(self.account, False)
+        # None can indicate either no orders or a failed query. Only [] is conclusive.
+        require(isinstance(rows, list))
+        orders = []
+        for row in rows:
+            require(self.matches(row))
+            if row.order_status in (53, 54, 56, 57):
+                continue
+            require(row.order_status in (48, 49, 50, 51, 52, 55))
+            # XtOrder reports the counter's BROKER_PRICE_LIMIT, not XtQuant FIX_PRICE.
+            require(row.price_type == 50 and type(row.order_id) is int and row.order_id > 0)
+            side = {self.constants.STOCK_BUY: "buy", self.constants.STOCK_SELL: "sell"}[row.order_type]
+            orders.append(pending(str(row.order_id), row.stock_code, side, row.order_volume,
+                                  row.price, row.traded_volume, row.traded_volume * row.traded_price))
+        return orders
 
     def place(self, order):
         check_mainland_order(order)

@@ -23,14 +23,31 @@ class TestMiniQmt(unittest.TestCase):
     def test_snapshot(self):
         self.sdk.query_stock_asset.return_value = Row(**self.identity, cash=12, frozen_cash=8, total_asset=200)
         self.sdk.query_stock_positions.return_value = [
-            Row(**self.identity, volume=100, can_use_volume=20, avg_price=8, stock_code="600009.SH")]
+            Row(**self.identity, volume=100, can_use_volume=20, avg_price=8, market_value=1020, stock_code="600009.SH")]
         snapshot = self.b.snapshot()
         self.assertEqual(snapshot["positions"][0]["availableQty"], 20)
+        self.assertEqual(snapshot["positions"][0]["markPrice"], 10.2)
+        self.assertEqual(snapshot["frozenCash"], 8)
         self.assertEqual(snapshot["cash"], 20)
         self.assertEqual(snapshot["availableCash"], 12)
         self.sdk.query_stock_positions.return_value = None
         with self.assertRaises(ValueError):
             self.b.snapshot()
+
+    def test_open_orders_rejects_unavailable_and_unowned_rows(self):
+        row = Row(**self.identity, order_id=9007199254740995, order_status=52, order_type=24,
+                  stock_code="600009.SH", price_type=50, order_volume=200, price=20,
+                  traded_volume=100, traded_price=20.2)
+        self.sdk.query_stock_orders.return_value = [Row(**self.identity, order_status=56), row]
+        self.assertEqual(self.b.open_orders(), [dict(venueOrderId="9007199254740995",
+            ticker="600009.SH", price=20, side="sell", qty=200, filledQty=100,
+            filledNotional=2020, type="limit")])
+        row.account_id = "654"
+        with self.assertRaises(ValueError):
+            self.b.open_orders()
+        self.sdk.query_stock_orders.return_value = None
+        with self.assertRaises(ValueError):
+            self.b.open_orders()
 
     def test_cumulative_trades_and_pending_cancel(self):
         self.sdk.order_stock.return_value = 9007199254740995

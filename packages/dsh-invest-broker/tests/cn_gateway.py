@@ -39,6 +39,23 @@ class TestGateway(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.g.handle(raw, self.g.sign(raw))
 
+    def test_open_orders_signed_read_only_replay_and_duplicates(self):
+        self.g.trading = False
+        self.sdk.open_orders.return_value = []
+        req = dict(self.g.identity, operation="openOrders", at=int(time.time()*1000), nonce="b"*32)
+        raw = json.dumps(req).encode()
+        with self.assertRaises(ValueError):
+            self.g.handle(raw, "unsigned")
+        self.sdk.open_orders.assert_not_called()
+        response = json.loads(self.g.handle(raw, self.g.sign(raw)))
+        self.assertEqual(response["payload"], "[]")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.g.handle(raw, self.g.sign(raw))
+        self.sdk.open_orders.assert_called_once()
+        self.sdk.open_orders.return_value = [dict(venueOrderId="123")]*2
+        with self.assertRaises(ValueError):
+            self.g.execute("openOrders", None)
+
     def test_timeout_reserves_order_across_restarts(self):
         self.sdk.place.side_effect = TimeoutError()
         with self.assertRaises(TimeoutError):

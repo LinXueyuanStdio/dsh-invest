@@ -3,7 +3,7 @@ import math
 import os
 import re
 
-from gateway import digest, progress, require, serve
+from gateway import mark, pending, digest, progress, require, serve
 
 
 def rows(result):
@@ -65,8 +65,29 @@ class Moomoo:
             if self.sim:
                 require(row["cost_price_valid"])
             avg = row["cost_price"] if self.sim else row["average_cost"]
-            positions.append(dict(ticker=ticker, qty=row["qty"], availableQty=row["can_sell_qty"], avgPrice=avg))
+            positions.append(dict(ticker=ticker, qty=row["qty"], availableQty=row["can_sell_qty"], avgPrice=avg,
+                                  **mark(row["nominal_price"])))
         return dict(cash=cash, positions=positions)
+
+    def open_orders(self):
+        self.check_account()
+        result = rows(self.api.order_list_query(order_market="US", refresh_cache=True, **self.target))
+        require(isinstance(result, list))
+        orders = []
+        for row in result:
+            state = row["order_status"]
+            if state in ("FILLED_ALL", "CANCELLED_ALL", "CANCELLED_PART", "FAILED", "SUBMIT_FAILED",
+                         "DISABLED", "DELETED"):
+                continue
+            require(state in ("WAITING_SUBMIT", "SUBMITTING", "SUBMITTED", "FILLED_PART",
+                              "CANCELLING_PART", "CANCELLING_ALL"))
+            ticker = row["code"].removeprefix("US.")
+            require(symbol(ticker) == row["code"] and row["order_type"] == "NORMAL")
+            require(isinstance(row["order_id"], str) and row["order_id"].isdigit())
+            filled = row["dealt_qty"]
+            orders.append(pending(row["order_id"], ticker, row["trd_side"].lower(), row["qty"],
+                                  row["price"], filled, filled * row["dealt_avg_price"] if filled else 0))
+        return orders
 
     def place(self, ticket):
         self.check_account()

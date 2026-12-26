@@ -3,6 +3,7 @@ using Api = XTP::API::TraderApi;
 using Insert = XTPOrderInsertInfo;
 using AssetRsp = XTPQueryAssetRsp;
 using PositionRsp = XTPQueryStkPositionRsp;
+using PageReq = XTPQueryOrderByPageReq;
 using OrderRsp = XTPQueryOrderRsp;
 using ErrorRsp = XTPRI;
 

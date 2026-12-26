@@ -3,6 +3,7 @@ using Api = EMT::API::TraderApi;
 using Insert = EMTOrderInsertInfo;
 using AssetRsp = EMTQueryAssetRsp;
 using PositionRsp = EMTQueryStkPositionRsp;
+using PageReq = EMTQueryOrderByPageReq;
 using OrderRsp = EMTQueryOrderRsp;
 using ErrorRsp = EMTRI;
 

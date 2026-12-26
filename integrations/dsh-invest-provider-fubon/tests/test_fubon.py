@@ -39,6 +39,22 @@ class TestFubon(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.gateway.snapshot()
 
+    def test_effective_order_values_and_owner(self):
+        self.row.after_qty = 1500
+        self.row.after_price = 51
+        self.row.after_price_type = self.constants.PriceType.Limit
+        self.assertEqual(self.gateway.open_orders(), [dict(venueOrderId="2026/11/03:0007",
+            ticker="2330", side="sell", qty=1500, price=51, filledQty=1000,
+            filledNotional=50000, type="limit")])
+        self.row.status = 9
+        with self.assertRaises(ValueError):
+            self.gateway.open_orders()
+        self.row.status = 50
+        self.assertEqual(self.gateway.open_orders(), [])
+        self.row.account = "29"
+        with self.assertRaises(ValueError):
+            self.gateway.open_orders()
+
     def test_order(self):
         self.sdk.stock.place_order.return_value = ok(self.row)
         args = dict(ticker="2330", price=50, qty=2000, side="sell")

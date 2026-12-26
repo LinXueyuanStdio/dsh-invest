@@ -59,3 +59,21 @@ it('fails closed on bad response signatures, SDK failures or malformed output wi
   await expect(driver.place(ctx, ticket)).rejects.toThrow();
   expect(ctx.fetch).toHaveBeenCalledTimes(5);
 });
+
+it('opts in to signed open orders without fabricating a local ID or hiding partial responses', async () => {
+  const enabled = localBroker({ id: 'test', label: 'Test', currency: 'CNY', modes: ['live'],
+    ticker: mainlandTicker, supportsOpenOrders: true });
+  const order = { venueOrderId: ref.venueOrderId, ticker: '600000.SH', side: 'buy', type: 'limit',
+    qty: 100, price: 12, filledQty: 10, filledNotional: 118 };
+  expect(driver.openOrders).toBeUndefined();
+  const ctx = context([order], [], { positions: [{ ticker: '600000.SH', qty: 100, avgPrice: 7, markPrice: 10 }],
+    frozenCash: 5, cash: 10, readOnly: true });
+  expect(await enabled.openOrders!(ctx)).toEqual([order]);
+  expect(JSON.parse(vi.mocked(ctx.fetch).mock.calls[0]![1]!.body!).operation).toBe('openOrders');
+  expect(await enabled.openOrders!(ctx)).toEqual([]);
+  expect(await enabled.snapshot(ctx)).toMatchObject({ frozenCash: 5, positions: [{ markPrice: 10 }] });
+  for (const malformed of [null, [order, order], [{ ...order, filledQty: 100 }],
+    [{ ...order, clientOrderId: 'remark' }], [{ ...order, ticker: '000001.SH' }]]) {
+    await expect(enabled.openOrders!(context(malformed))).rejects.toThrow();
+  }
+});

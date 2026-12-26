@@ -31,3 +31,9 @@ python3 gateway/start.py
 仓库离线验证可运行包内 `pnpm exec vitest run tests/driver.spec.ts` 和仓库根目录 `python3 -B packages/dsh-invest-broker/tests/cn_native.py`。
 
 同一系统用户下，同一接入协议、环境和资金账户的所有终端共享客户订单号去重记录。查单与撤单还会核对原终端实例和北京时间下单日期。撤单请求发出后，重复请求只查询结果，不再次提交。若撤单失败或未确认，请在券商端核对并处理。
+
+## 挂单与估值
+
+通过 [QueryOrdersByPage 回调](https://emt.18.cn/api/help/classEMT_1_1API_1_1TraderSpi.html) 分页查询当日委托。每页最多 250 条，上限 100 页，超时或分页不连续时整个查询失败。冻结资金取预扣金额 withholding_amount。
+
+只读模式可查询挂单。遇到无法识别的未完成委托或重复订单号时，整次查询失败。网关仅保存客户单号的摘要，因此列表只返回券商单号，不能据此直接撤销其他来源的订单。更新插件后需同步更新并重启本机网关。

@@ -13,7 +13,15 @@ struct Cash { double available, withheld; };
 struct Position { char ticker[16]; int64_t quantity, sellable; double average; };
 struct Order { uint64_t id; uint32_t client; int32_t status; int64_t quantity, traded; double amount; };
 
-enum class Kind { cash, positions, order };
+struct OpenOrder {
+    uint64_t id;
+    char ticker[16];
+    int64_t quantity, traded;
+    double amount, price;
+    int32_t isBuy;
+};
+
+enum class Kind { cash, positions, order, page };
 
 class Session final : public Spi {
     std::mutex lock;
@@ -26,6 +34,7 @@ class Session final : public Spi {
     std::vector<AssetRsp> funds;
     std::vector<PositionRsp> rows;
     std::vector<OrderRsp> orders;
+    int64_t pageSize = 0, cursor = 0;
 
     template<typename T>
     void receive(Kind type, std::vector<T>& out, T* value, ErrorRsp* error, int n, bool last, uint64_t sid) {
@@ -84,6 +93,56 @@ public:
 
     void OnQueryOrder(OrderRsp* value, ErrorRsp* error, int n, bool last, uint64_t sid) override {
         receive(Kind::order, orders, value, error, n, last, sid);
+    }
+
+    void OnQueryOrderByPage(OrderRsp* value, int64_t count, int64_t sequence, int64_t reference,
+                            int n, bool last, uint64_t sid) override {
+        std::lock_guard<std::mutex> guard(lock);
+        if (n != request || kind != Kind::page || sid != session || done) return;
+        if (sequence == 0) {
+            failed = !last || !orders.empty();
+        } else if (!value || count != pageSize || sequence > count ||
+                   sequence != static_cast<int64_t>(orders.size()) + 1) {
+            failed = true;
+        } else {
+            orders.push_back(*value);
+            cursor = sequence == count ? reference : 0;
+        }
+        if (last || failed) {
+            done = true;
+            ready.notify_one();
+        }
+    }
+
+    int page(int64_t& reference, OpenOrder* out, int capacity) {
+        PageReq req{};
+        req.req_count = pageSize = capacity;
+        req.reference = reference;
+        cursor = 0;
+        if (!query(Kind::page, [&](int n){ return api->QueryOrdersByPage(&req, session, n); })) return -1;
+        if (orders.size() == static_cast<size_t>(capacity) && (!cursor || reference == cursor)) return -1;
+        reference = cursor;
+        int count = 0;
+        for (const auto& row : orders) {
+            switch (row.order_status) {
+                case 1: case 3: case 5: case 6: continue;
+                case 2: case 4: break;
+                default: return -1;
+            }
+            if (row.business_type != cashBusiness || row.price_type != limitPrice ||
+                (row.side != buy && row.side != sell) || (row.market != sh && row.market != sz) ||
+                row.ticker[6] || std::strspn(row.ticker, "0123456789") != 6) return -1;
+            auto& item = out[count++];
+            item.id = row.*orderId;
+            std::memcpy(item.ticker, row.ticker, 6);
+            std::memcpy(item.ticker+6, row.market == sh ? ".SH" : ".SZ", 4);
+            item.quantity = row.quantity;
+            item.traded = row.qty_traded;
+            item.amount = row.trade_amount;
+            item.price = row.price;
+            item.isBuy = row.side == buy;
+        }
+        return count;
     }
 
     int cash(Cash& out) {
@@ -147,6 +206,9 @@ const char* broker_owner(uint64_t oid) {
     return trader.online() ? (trader.api->*orderAccount)(oid) : nullptr;
 }
 const char* broker_day() { return trader.online() ? trader.api->GetTradingDay() : nullptr; }
+int broker_page(int64_t* cursor, OpenOrder* out, int capacity) {
+    return trader.page(*cursor, out, capacity);
+}
 int broker_cash(Cash* out) { return trader.cash(*out); }
 int broker_positions(Position* out, int capacity) { return trader.positions(out, capacity); }
 int broker_order(uint64_t oid, Order* out) { return trader.lookup(oid, *out); }

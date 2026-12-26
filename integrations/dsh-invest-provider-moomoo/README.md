@@ -8,3 +8,9 @@
 4. 用[账户列表](https://openapi.moomoo.com/moomoo-api-doc/en/trade/get-acc-list.html)核对身份。按[当日委托](https://openapi.moomoo.com/moomoo-api-doc/en/trade/get-order-list.html)及订单备注核对，跨日或未知结果需在券商端复核，勿重报。
 
 同一系统用户下，同一协议、账户和环境的多个终端共享客户单号去重记录。查单和撤单需使用下单时的实例。撤单超时后重复请求只核对状态，不再次发起撤单。请保留本机 `.dsh-invest-broker` 目录，并在券商端核对未确认的委托。
+
+## 挂单与估值
+
+查询所选美股账户的[委托列表](https://openapi.moomoo.com/moomoo-api-doc/en/trade/get-order-list.html)时要求 OpenD 刷新缓存。持仓估值取[持仓列表](https://openapi.moomoo.com/moomoo-api-doc/en/trade/get-position-list.html)中的 nominal_price。
+
+只读模式可查询挂单。遇到无法识别的未完成委托或重复订单号时，整次查询失败。网关仅保存客户单号的摘要，因此列表只返回券商单号，不能据此直接撤销其他来源的订单。更新插件后需同步更新并重启本机网关。
