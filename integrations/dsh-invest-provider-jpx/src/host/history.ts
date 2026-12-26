@@ -156,7 +156,7 @@ export function jpxHistoryFacet(options: HistoryOptions = {}): HistoryFacet {
     async fetch(q: HistoryQuery, port: EgressPort) {
       const code = jpxCodeOf(q.series.symbol);
       if (code === undefined) {
-        throw new JpxError('not-covered', `${q.series.symbol} 不是 JPX 的四位数代码`);
+        throw new JpxError('not-covered', `${q.series.symbol} 不是 JPX 的四位代码`);
       }
       if (!(TIMEFRAMES as readonly string[]).includes(q.series.timeframe)) {
         throw new JpxError('not-covered', `JPX 只有日线,没有 ${q.series.timeframe}`);

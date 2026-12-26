@@ -8,12 +8,14 @@
  */
 
 import type { Bar } from 'dsh-invest';
-import { STOCK_CATEGORIES } from '../shared/descriptor.ts';
+import { jpxCodeOf, STOCK_CATEGORIES } from '../shared/descriptor.ts';
 
 /** 名录里的一行。 */
 export interface JpxRow {
   readonly ticker: string;
   readonly name: string;
+  readonly industry?: string;
+  readonly industryCode?: string;
 }
 
 const DAY = 86_400_000;
@@ -33,19 +35,18 @@ function textOf(value: unknown): string | undefined {
 /**
  * 代码补到四位。
  * @param value - 单元格里的代码(可能是数字)。
- * @returns 四位数代码,或 undefined。
+ * @returns 四位代码,或 undefined。
  */
 function codeOf(value: unknown): string | undefined {
   const text = textOf(value);
   if (text === undefined) return undefined;
-  if (!/^\d{1,4}$/u.test(text)) return undefined;
-  return text.padStart(4, '0');
+  return jpxCodeOf(text.padStart(4, '0'));
 }
 
 /**
  * 解析「上場銘柄一覧」的工作表。
  * @param rows - `sheet_to_json(..., { header: 1 })` 的行。
- * @returns 三个内国股票板块的四位数代码与名称。
+ * @returns 三个内国股票板块的四位代码与名称。
  */
 export function catalogRowsOf(rows: readonly (readonly unknown[])[]): JpxRow[] {
   const header = rows.findIndex((row) => row.some((cell) => textOf(cell) === 'コード'));
@@ -66,7 +67,9 @@ export function catalogRowsOf(rows: readonly (readonly unknown[])[]): JpxRow[] {
     const name = textOf(row[nameAt]);
     if (ticker === undefined || name === undefined || seen.has(ticker)) continue;
     seen.add(ticker);
-    out.push({ ticker, name });
+    const industry = textOf(row[titles.indexOf('33業種区分')]);
+    const industryCode = textOf(row[titles.indexOf('33業種コード')]);
+    out.push({ ticker, name, industry, industryCode });
   }
   return out;
 }

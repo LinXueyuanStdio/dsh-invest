@@ -26,13 +26,13 @@ const CN_PREFIXED = /^(sh|sz)(\d{6})$/i;
 const CN_SUFFIXED = /^(\d{6})\.(SS|SZ)$/i;
 
 /** 日股：`7203.JP` / `7203.T` / `jp7203`。 */
-const JP_CODE = /^(?:jp)?(\d{4})(?:\.(?:JP|T))?$/i;
+const JP_CODE = /^(?:jp)?(\d[0-9ACDFGHJKLMNPRSTUWXY]\d[0-9ACDFGHJKLMNPRSTUWXY])(?:\.(?:JP|T))?$/i;
 
 /** 印度股：`INFY.IN` / `INFY.NS` / `INFY.BO`。 */
 const IN_CODE = /^([A-Z0-9][A-Z0-9&-]{0,19})(?:\.(IN|NS|BO))?$/i;
 
 /** 韩股：`005930.KS` / `005930.KQ` / `kr005930`。 */
-const KR_CODE = /^(?:kr)?(\d{6})(?:\.(KS|KQ))?$/i;
+const KR_CODE = /^(?:kr)?(\d{4}[0-9A-Z]\d)(?:\.(KS|KQ))?$/i;
 
 /** 台股：`2330.TW` / `2330.TWO` / `tw2330`。 */
 const TW_CODE = /^(?:tw)?(\d{4,6})(?:\.(TW|TWO))?$/i;

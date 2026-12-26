@@ -11,7 +11,8 @@ describe('名录解析', () => {
   it('EUC-KR 表格按列名取代码与公司名', () => {
     const rows = listedRowsOf(new TextDecoder('euc-kr').decode(bytes));
     expect(rows).toHaveLength(4);
-    expect(rows[0]).toEqual({ ticker: '0091L0', name: '엔키화이트햇', market: '코스닥' });
+    expect(rows[0]).toEqual({ ticker: '0091L0', name: '엔키화이트햇', market: '코스닥',
+      industry: '소프트웨어 개발 및 공급업', products: 'OFFen(올인원 오펜시브 보안 제품)' });
     expect(rows[3]).toMatchObject({ ticker: '0061P0', market: '코넥스' });
   });
 

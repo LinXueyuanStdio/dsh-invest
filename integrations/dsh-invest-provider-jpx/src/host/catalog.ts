@@ -27,7 +27,7 @@ export function jpxCatalogFacet(options: CatalogOptions = {}): CatalogFacet {
   const url = options.url ?? LIST_URL;
 
   return {
-    caps: { names: true },
+    caps: { names: true, provides: ['ticker', 'assetClass', 'name', 'description', 'industry', 'industryCode'] },
 
     async list(_market: MarketKey, port: EgressPort): Promise<readonly SymbolRow[]> {
       // xlsx 是二进制:要原始字节,不能让出站层按 UTF-8 解成文本。
@@ -62,6 +62,8 @@ export function jpxCatalogFacet(options: CatalogOptions = {}): CatalogFacet {
       const rows = catalogRowsOf(sheetRows).map((row): SymbolRow => ({
         ticker: row.ticker,
         description: row.name,
+        ...(row.industry ? { industry: row.industry } : {}),
+        ...(row.industryCode ? { industryCode: row.industryCode } : {}),
         type: 'stock',
       }));
       // 名录永远有股票行:一行都没有说明拿到的是别的东西(比如错误页),不能让目录静默变空。

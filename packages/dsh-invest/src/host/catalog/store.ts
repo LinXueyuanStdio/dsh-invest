@@ -48,7 +48,10 @@ import { SCREEN_MAX_ROWS, SCREEN_TABLE, validateAndPrepare } from './sqlsafe.ts'
 import { scoreOf } from '../invest/scenes/score.ts';
 
 /** 热库 schema 版本。 */
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
+const PROFILE_COLUMNS = ['industry', 'industry_code', 'products', 'aliases', 'exchange', 'isin'] as const;
+// 扩展索引的文本投影，原始 description 保留。旧库未刷新时新列均为空，无需重建全库 FTS。
+const SEARCH_TEXT = "concat_ws(char(10), description, industry, industry_code, products, aliases, exchange, isin)";
 const SEARCH_LIMIT_MAX = 2_000;
 const SEARCH_LIMIT_DEFAULT = 500;
 const SEARCH_ESCAPE = '\\';
@@ -224,6 +227,7 @@ CREATE TABLE IF NOT EXISTS active_instrument (
   ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
   base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
   asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
+  industry TEXT, industry_code TEXT, products TEXT, aliases TEXT, exchange TEXT, isin TEXT,
   status TEXT, mintick REAL, price REAL, market_cap REAL, float_market_cap REAL,
   turnover REAL, volume REAL, change_pct REAL, event_id TEXT, event_title TEXT,
   outcome_index INTEGER, source TEXT NOT NULL, generation INTEGER NOT NULL,
@@ -243,6 +247,7 @@ CREATE TABLE IF NOT EXISTS previous_instrument (
   ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
   base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
   asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
+  industry TEXT, industry_code TEXT, products TEXT, aliases TEXT, exchange TEXT, isin TEXT,
   status TEXT, mintick REAL, price REAL, market_cap REAL, float_market_cap REAL,
   turnover REAL, volume REAL, change_pct REAL, event_id TEXT, event_title TEXT,
   outcome_index INTEGER, source TEXT NOT NULL, generation INTEGER NOT NULL,
@@ -255,6 +260,7 @@ CREATE TABLE IF NOT EXISTS staging_instrument (
   market TEXT NOT NULL, ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
   base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
   asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
+  industry TEXT, industry_code TEXT, products TEXT, aliases TEXT, exchange TEXT, isin TEXT,
   status TEXT, mintick REAL, price REAL, market_cap REAL, float_market_cap REAL,
   turnover REAL, volume REAL, change_pct REAL, event_id TEXT, event_title TEXT,
   outcome_index INTEGER, source TEXT NOT NULL, as_of INTEGER NOT NULL, seq INTEGER NOT NULL,
@@ -308,6 +314,7 @@ CREATE TABLE IF NOT EXISTS instrument_cold (
   ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
   base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
   asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
+  industry TEXT, industry_code TEXT, products TEXT, aliases TEXT, exchange TEXT, isin TEXT,
   status TEXT, mintick REAL, price REAL, event_id TEXT, event_title TEXT,
   outcome_index INTEGER, source TEXT NOT NULL, as_of INTEGER NOT NULL,
   PRIMARY KEY (generation, slot, ticker)
@@ -454,6 +461,12 @@ function rowOf(raw: Row): CatalogHitRow {
     ticker: String(raw['ticker']),
     market: String(raw['market'] ?? ''),
     ...(typeof raw['name'] === 'string' ? { name: raw['name'] } : {}),
+    ...(typeof raw['industry'] === 'string' ? { industry: raw['industry'] } : {}),
+    ...(typeof raw['industry_code'] === 'string' ? { industryCode: raw['industry_code'] } : {}),
+    ...(typeof raw['products'] === 'string' ? { products: raw['products'] } : {}),
+    ...(typeof raw['aliases'] === 'string' ? { aliases: raw['aliases'] } : {}),
+    ...(typeof raw['exchange'] === 'string' ? { exchange: raw['exchange'] } : {}),
+    ...(typeof raw['isin'] === 'string' ? { isin: raw['isin'] } : {}),
     ...(typeof raw['description'] === 'string' ? { description: raw['description'] } : {}),
     ...(typeof raw['base'] === 'string' ? { base: raw['base'] } : {}),
     ...(typeof raw['quote'] === 'string' ? { quote: raw['quote'] } : {}),
@@ -538,7 +551,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       database.exec(
         `INSERT INTO instrument_fts
            (ticker_upper, base_upper, name, description, event_title, slot, ticker, venue, asset_class)
-         SELECT ticker_upper, base_upper, coalesce(name, ''), coalesce(description, ''),
+         SELECT ticker_upper, base_upper, coalesce(name, ''), ${SEARCH_TEXT},
                 coalesce(event_title, ''), slot, ticker, venue, asset_class
            FROM active_instrument`,
       );
@@ -586,10 +599,6 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         // v1 没有连续失败计数；原地加列，旧目录不用丢。
         database.exec('ALTER TABLE slot ADD COLUMN failures INTEGER NOT NULL DEFAULT 0');
       }
-      if (version <= 2) {
-        // v2 没有搜索索引。全量目录重建一次要几十分钟,不能为了加索引把它丢掉。
-        ensureFts(database);
-      }
       ensureColumn(database, 'slot', 'unchanged_streak', 'INTEGER NOT NULL DEFAULT 0');
       ensureColumn(database, 'slot', 'blocked', 'INTEGER NOT NULL DEFAULT 0');
       /*
@@ -601,12 +610,14 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
           "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
         ).get(table) !== undefined;
         if (!exists) continue;
+        if (version < 7) for (const column of PROFILE_COLUMNS) ensureColumn(database, table, column, 'TEXT');
         ensureColumn(database, table, 'market_cap', 'REAL');
         ensureColumn(database, table, 'float_market_cap', 'REAL');
         ensureColumn(database, table, 'turnover', 'REAL');
         ensureColumn(database, table, 'volume', 'REAL');
         ensureColumn(database, table, 'change_pct', 'REAL');
       }
+      if (version <= 2) ensureFts(database);
       if (version === 5) {
         /*
          * v5 的目录行没有这些列，升级后旧行全是 NULL，排序只能一路降级到代码。
@@ -679,8 +690,11 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const version = Number((database.prepare('PRAGMA user_version').get() as Row | undefined)?.['user_version'] ?? 0);
       if (version === 0) {
         database.exec(COLD_DDL);
-        database.exec('PRAGMA user_version = 1');
-      } else if (version !== 1) {
+        database.exec('PRAGMA user_version = 2');
+      } else if (version === 1) {
+        for (const column of PROFILE_COLUMNS) ensureColumn(database, 'instrument_cold', column, 'TEXT');
+        database.exec('PRAGMA user_version = 2');
+      } else if (version !== 2) {
         database.close();
         renameSync(options.archiveFile, `${options.archiveFile}.stale-${Date.now()}`);
         return coldDb();
@@ -783,9 +797,9 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const insert = archive.prepare(
         `INSERT OR REPLACE INTO instrument_cold
           (generation, slot, venue, market, ticker, ticker_upper, base, base_upper, quote,
-           asset_class, type, name, description, status, mintick, price, event_id, event_title,
+           asset_class, type, name, description, industry, industry_code, products, aliases, exchange, isin, status, mintick, price, event_id, event_title,
            outcome_index, source, as_of)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const row of rows) {
         const values: (string | number | null)[] = [
@@ -796,6 +810,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
           row['type'] === null ? null : String(row['type']),
           row['name'] === null ? null : String(row['name']),
           row['description'] === null ? null : String(row['description']),
+          ...PROFILE_COLUMNS.map((key) => typeof row[key] === 'string' ? row[key] : null),
           row['status'] === null ? null : String(row['status']),
           typeof row['mintick'] === 'number' ? row['mintick'] : null,
           typeof row['price'] === 'number' ? row['price'] : null,
@@ -838,10 +853,16 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       pageFilters.push(`a.asset_class IN (${classes.map(() => '?').join(',')})`);
     }
     if (market !== undefined && market !== '') pageFilters.push('a.market = ?');
+    if (query.tickers !== undefined) {
+      pageFilters.push(`a.ticker IN (${query.tickers.map(() => '?').join(',')})`);
+    }
+    if (query.industryCode !== undefined) pageFilters.push('a.industry_code = ?');
     const filterArgs: string[] = [
       ...(venues ?? []),
       ...(classes ?? []),
       ...(market === undefined || market === '' ? [] : [market]),
+      ...(query.tickers ?? []),
+      ...(query.industryCode === undefined ? [] : [query.industryCode]),
     ];
     const needle = q.toUpperCase();
     const contains = likePattern(needle, false);
@@ -852,7 +873,11 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
      * `1000PEPEUSDT`,`prime minister` 仍是短语。更短的查询切不出三元组,
      * 退回 LIKE。
      */
-    const useFts = q.length >= FTS_MIN_QUERY;
+    const useFts = Array.from(q).length >= FTS_MIN_QUERY;
+    const phrases = [q, ...(query.alternatives ?? []).map((term) => term.trim())];
+    if (phrases.length > 1 && phrases.some((term) => Array.from(term).length < FTS_MIN_QUERY)) {
+      throw new RangeError('目录联合检索的每个短语至少需要三个字符');
+    }
     const from = useFts
       ? `(SELECT slot, ticker FROM instrument_fts WHERE instrument_fts MATCH ?) m
          JOIN active_instrument a ON a.slot = m.slot AND a.ticker = m.ticker`
@@ -861,6 +886,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       ? ''
       : `(a.ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR a.base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
          OR a.name LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR a.description LIKE ? ESCAPE '${SEARCH_ESCAPE}'
+         OR ${PROFILE_COLUMNS.map((column) => `a.${column} LIKE ? ESCAPE '${SEARCH_ESCAPE}'`).join(' OR ')}
          OR a.event_title LIKE ? ESCAPE '${SEARCH_ESCAPE}')`;
     const whereParts = [match, ...pageFilters].filter((one) => one !== '');
     const whereBody = whereParts.join(' AND ');
@@ -868,8 +894,8 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     const matchArgs = q === ''
       ? []
       : useFts
-        ? [ftsQueryOf(q)]
-        : [contains, contains, description, description, description];
+        ? [phrases.map(ftsQueryOf).join(' OR ')]
+        : [contains, contains, description, description, ...PROFILE_COLUMNS.map(() => description), description];
     return { q, pageFilters, filterArgs, needle, prefix, useFts, from, whereBody, where, matchArgs };
   }
 
@@ -993,10 +1019,10 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const insert = database.prepare(
         `INSERT INTO staging_instrument
           (slot, generation, venue, market, ticker, ticker_upper, base, base_upper, quote,
-           asset_class, type, name, description, status, mintick, price,
+           asset_class, type, name, description, industry, industry_code, products, aliases, exchange, isin, status, mintick, price,
            market_cap, float_market_cap, turnover, volume, change_pct,
            event_id, event_title, outcome_index, source, as_of, seq)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (let start = 0; start < rows.length; start += STAGING_CHUNK) {
         const end = Math.min(rows.length, start + STAGING_CHUNK);
@@ -1008,6 +1034,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
               input.slot.id, generation, input.slot.venue, row.market, row.ticker, row.ticker.toUpperCase(),
               row.base ?? row.ticker, (row.base ?? row.ticker).toUpperCase(), row.quote ?? '',
               row.assetClass, row.type ?? null, row.name ?? null, row.description ?? null,
+              row.industry ?? null, row.industryCode ?? null, row.products ?? null, row.aliases ?? null, row.exchange ?? null, row.isin ?? null,
               row.status ?? null, row.mintick ?? null, row.price ?? null,
               row.marketCap ?? null, row.floatMarketCap ?? null, row.turnover ?? null,
               row.volume ?? null, row.changePct ?? null,
@@ -1052,11 +1079,11 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         database.prepare(
           `INSERT INTO previous_instrument
             (slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
-             type, name, description, status, mintick, price,
+             type, name, description, industry, industry_code, products, aliases, exchange, isin, status, mintick, price,
              market_cap, float_market_cap, turnover, volume, change_pct,
              event_id, event_title, outcome_index, source, generation, as_of)
            SELECT slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
-                  type, name, description, status, mintick, price,
+                  type, name, description, industry, industry_code, products, aliases, exchange, isin, status, mintick, price,
                   market_cap, float_market_cap, turnover, volume, change_pct,
                   event_id, event_title, outcome_index, source, generation, as_of
            FROM active_instrument WHERE slot = ?`,
@@ -1065,11 +1092,11 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         database.prepare(
           `INSERT INTO active_instrument
             (slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
-             type, name, description, status, mintick, price,
+             type, name, description, industry, industry_code, products, aliases, exchange, isin, status, mintick, price,
              market_cap, float_market_cap, turnover, volume, change_pct,
              event_id, event_title, outcome_index, source, generation, as_of, seq)
            SELECT slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
-                  type, name, description, status, mintick, price,
+                  type, name, description, industry, industry_code, products, aliases, exchange, isin, status, mintick, price,
                   market_cap, float_market_cap, turnover, volume, change_pct,
                   event_id, event_title, outcome_index, source, generation, as_of, seq
            FROM staging_instrument WHERE slot = ? AND generation = ?`,
@@ -1079,7 +1106,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         database.prepare(
           `INSERT INTO instrument_fts
              (ticker_upper, base_upper, name, description, event_title, slot, ticker, venue, asset_class)
-           SELECT ticker_upper, base_upper, coalesce(name, ''), coalesce(description, ''),
+           SELECT ticker_upper, base_upper, coalesce(name, ''), ${SEARCH_TEXT},
                   coalesce(event_title, ''), slot, ticker, venue, asset_class
              FROM active_instrument WHERE slot = ?`,
         ).run(input.slot.id);
@@ -1211,7 +1238,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         'base_upper', 'seq',
       ] as const;
       const sub = `SELECT a.venue, a.market, a.ticker, a.ticker_upper, a.base, a.base_upper, a.quote,
-                          a.asset_class, a.type, a.name, a.description, a.status, a.mintick, a.price,
+                          a.asset_class, a.type, a.name, a.description, a.industry, a.industry_code, a.products, a.aliases, a.exchange, a.isin, a.status, a.mintick, a.price,
                           a.market_cap, a.float_market_cap, a.turnover, a.volume, a.change_pct,
                           a.event_id, a.event_title, a.outcome_index, a.seq, ${rank} AS rank,
                           (a.market_cap IS NULL) AS cap_null, -COALESCE(a.market_cap, 0) AS cap_key,
@@ -1287,7 +1314,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const revision = Number((database.prepare("SELECT value FROM meta WHERE key='revision'").get() as Row | undefined)?.['value'] ?? 0);
       const rawRows = database.prepare(
         `SELECT a.venue, a.market, a.ticker, a.base, a.quote, a.asset_class, a.type, a.name,
-                a.description, a.status, a.mintick, a.price, a.market_cap, a.float_market_cap,
+                a.description, a.industry, a.industry_code, a.products, a.aliases, a.exchange, a.isin, a.status, a.mintick, a.price, a.market_cap, a.float_market_cap,
                 a.turnover, a.volume, a.change_pct, a.event_id, a.event_title, a.outcome_index
            FROM ${from}
            ${where}

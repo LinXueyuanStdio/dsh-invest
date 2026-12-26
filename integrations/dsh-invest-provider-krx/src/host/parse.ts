@@ -19,6 +19,8 @@ export interface ListedRow {
   readonly ticker: string;
   readonly name: string;
   readonly market: string;
+  readonly industry?: string;
+  readonly products?: string;
 }
 
 /**
@@ -63,7 +65,9 @@ export function listedRowsOf(html: string): ListedRow[] {
     if (name === undefined || market === undefined || ticker === undefined) continue;
     if (!markets.has(market) || !/^[0-9A-Z]{6}$/u.test(ticker) || seen.has(ticker)) continue;
     seen.add(ticker);
-    out.push({ ticker, name, market });
+    const industry = cells[header.indexOf('업종')];
+    const products = cells[header.indexOf('주요제품')];
+    out.push({ ticker, name, market, ...(industry ? { industry } : {}), ...(products ? { products } : {}) });
   }
   return out;
 }

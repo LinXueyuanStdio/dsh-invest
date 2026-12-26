@@ -16,6 +16,12 @@ export const CATALOG_FIELDS = [
   'ticker',
   'name',
   'description',
+  'industry',
+  'industryCode',
+  'products',
+  'aliases',
+  'exchange',
+  'isin',
   'base',
   'quote',
   'assetClass',
@@ -76,8 +82,19 @@ export function isCatalogBlockingError(code: string | undefined): boolean {
     && (CATALOG_BLOCKING_ERROR_CODES as readonly string[]).includes(code);
 }
 
+/** 交易所或数据源自己的分类口径。代码只在来源范围内解释。 */
+export interface CatalogProfile {
+  readonly industry?: string;
+  readonly industryCode?: string;
+  /** 发布方披露的主要产品原文，不从简称推断。 */
+  readonly products?: string;
+  readonly aliases?: string;
+  readonly exchange?: string;
+  readonly isin?: string;
+}
+
 /** 标准化后的目录行。 */
-export interface CatalogRow {
+export interface CatalogRow extends CatalogProfile {
   readonly ticker: string;
   readonly market: string;
   readonly name?: string;
@@ -282,6 +299,12 @@ export interface CatalogSource {
 
 /** 搜索入参。 */
 export interface CatalogSearchQuery {
+  /** FTS 联合检索。主词 q 与各备选短语均至少三个字符，按 q 的代码匹配优先排序。 */
+  readonly alternatives?: readonly string[];
+  /** 与全文检索取交集。按原始 ticker 批量解析，避免逐只搜索。 */
+  readonly tickers?: readonly string[];
+  /** 精确匹配分类编码，通常与 venues 一起使用。 */
+  readonly industryCode?: string;
   readonly q: string;
   readonly limit?: number;
   /** keyset 游标；与 `offset` 二选一。 */

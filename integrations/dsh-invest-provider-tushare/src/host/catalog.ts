@@ -50,7 +50,7 @@ export function createTushareCatalog(options: CatalogOptions): CatalogFacet {
   return {
     // `names: true`：目录行带中文名。宿主的规则是「有湖的源先读湖，湖里只有代码时
     // 再回头问目录」；本包没有湖，这个声明只影响投影里的能力位。
-    caps: { markets: [MARKET_KEY], names: true },
+    caps: { markets: [MARKET_KEY], names: true, provides: ['ticker', 'assetClass', 'name', 'description', 'industry'] },
     async list(market, port: EgressPort): Promise<readonly SymbolRow[]> {
       if (market !== MARKET_KEY) {
         throw new TushareError('not-covered', `${venue.venue} 只有一个市场（${MARKET_KEY}），没有 ${String(market)}`);

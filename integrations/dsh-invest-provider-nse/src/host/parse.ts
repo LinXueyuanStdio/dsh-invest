@@ -26,6 +26,7 @@ export interface BhavRow {
 
 /** 名录里的一行。 */
 export interface EquityRow {
+  readonly isin?: string;
   readonly symbol: string;
   readonly name: string;
   readonly series: string;
@@ -117,7 +118,8 @@ export function equityRowsOf(text: string): EquityRow[] {
     const series = row['SERIES'] ?? '';
     if (symbol === '' || name === '' || seen.has(symbol)) continue;
     seen.add(symbol);
-    rows.push({ symbol, name, series });
+    const isin = row['ISIN NUMBER'];
+    rows.push({ symbol, name, series, ...(isin && /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/u.test(isin) ? { isin } : {}) });
   }
   return rows;
 }

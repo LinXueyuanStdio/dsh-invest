@@ -38,6 +38,7 @@ describe('tushare 目录（一个交易所一份）', () => {
     });
     const rows = await catalogOf(port).list('stock', port);
     expect(rows.map((one) => one.ticker)).toEqual(['600519']);
+    expect(rows[0]!.industry).toBe('白酒');
     expect(rows[0]!.description).toBe('贵州茅台 · 主板');
     // 一次请求、只要 SSE 这一家（不再三家合并）。
     expect(port.calls).toHaveLength(1);

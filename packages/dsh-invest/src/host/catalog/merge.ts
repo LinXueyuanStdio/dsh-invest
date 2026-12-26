@@ -37,7 +37,13 @@ function fieldOf(row: CatalogRow, field: CatalogField): unknown {
   switch (field) {
     case 'ticker': return row.ticker;
     case 'name': return row.name;
-    case 'description': return row.description;
+    case 'industry':
+    case 'industryCode':
+    case 'products':
+    case 'aliases':
+    case 'exchange':
+    case 'isin':
+    case 'description': return row[field];
     case 'base': return row.base;
     case 'quote': return row.quote;
     case 'assetClass': return row.assetClass;
@@ -60,7 +66,13 @@ function fill(row: CatalogRow, field: CatalogField, from: CatalogRow): CatalogRo
   if (!empty(fieldOf(row, field)) || empty(fieldOf(from, field))) return row;
   switch (field) {
     case 'name': return { ...row, name: from.name };
-    case 'description': return { ...row, description: from.description };
+    case 'industry':
+    case 'industryCode':
+    case 'products':
+    case 'aliases':
+    case 'exchange':
+    case 'isin':
+    case 'description': return { ...row, [field]: from[field] };
     case 'base': return { ...row, base: from.base };
     case 'quote': return { ...row, quote: from.quote };
     case 'type': return { ...row, type: from.type };

@@ -147,6 +147,7 @@ export function symbolRowOf(
   const description = market === '' ? `${name} · ${EXCHANGE_LABEL[parsed.exchange]}` : `${name} · ${market}`;
   return {
     ticker: parsed.code,
+    ...(typeof row['industry'] === 'string' && row['industry'].trim() ? { industry: row['industry'].trim() } : {}),
     description,
     type: 'stock',
     // A 股最小价格变动是 0.01 元（科创板/创业板也一样）；影响价格轴的小数位。

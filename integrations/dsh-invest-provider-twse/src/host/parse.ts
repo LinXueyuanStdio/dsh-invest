@@ -131,6 +131,8 @@ export function dayBarsOf(body: unknown, errorOf: (message: string) => TwseError
 
 /** 名录里的一行。 */
 export interface ListedRow {
+  readonly industryCode?: string;
+  readonly aliases?: string;
   readonly ticker: string;
   readonly name: string;
 }
@@ -150,7 +152,10 @@ export function listedRowsOf(body: unknown, errorOf: (message: string) => TwseEr
     const code = textOf(record['公司代號']);
     const short = textOf(record['公司簡稱']) ?? textOf(record['公司名稱']);
     if (code === undefined || short === undefined || !/^\d{4}$/u.test(code)) continue;
-    rows.push({ ticker: code, name: short });
+    const industryCode = textOf(record['產業別']);
+    const aliases = [textOf(record['公司名稱']), textOf(record['英文簡稱'])]
+      .filter((value) => value && value !== short).join(' ');
+    rows.push({ ticker: code, name: short, industryCode, aliases });
   }
   return rows;
 }

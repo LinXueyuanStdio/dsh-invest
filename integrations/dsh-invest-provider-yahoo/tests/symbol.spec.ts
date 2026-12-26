@@ -7,6 +7,10 @@ import {
 } from '../src/host/symbol.ts';
 
 describe('yahooSymbolOf', () => {
+  it('日本与韩国带字母的新代码', () => {
+    expect(yahooSymbolOf('jp', '285A.T')).toBe('285A.T');
+    expect(yahooSymbolOf('kr', '0155E0.KQ')).toBe('0155E0.KQ');
+  });
   it('美股：剥前缀与 .US 后缀', () => {
     expect(yahooSymbolOf('us', 'AAPL')).toBe('AAPL');
     expect(yahooSymbolOf('us', 'YAHOO:AAPL')).toBe('AAPL');

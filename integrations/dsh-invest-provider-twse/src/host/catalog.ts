@@ -27,7 +27,7 @@ export function twseCatalogFacet(options: CatalogOptions = {}): CatalogFacet {
   const base = options.base ?? OPENAPI_BASE;
 
   return {
-    caps: { names: true },
+    caps: { names: true, provides: ['ticker', 'assetClass', 'name', 'description', 'industryCode', 'aliases'] },
 
     async list(_market: MarketKey, port: EgressPort): Promise<readonly SymbolRow[]> {
       const response = await port.fetchJson(`${base}${LISTED_PATH}`, {
@@ -46,6 +46,8 @@ export function twseCatalogFacet(options: CatalogOptions = {}): CatalogFacet {
       return rows.map((row): SymbolRow => ({
         ticker: row.ticker,
         description: row.name,
+        ...(row.industryCode ? { industryCode: row.industryCode } : {}),
+        ...(row.aliases ? { aliases: row.aliases } : {}),
         type: 'stock',
       }));
     },

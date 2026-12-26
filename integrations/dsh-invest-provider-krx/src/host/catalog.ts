@@ -27,7 +27,7 @@ export function krxCatalogFacet(options: CatalogOptions = {}): CatalogFacet {
   const url = options.url ?? LIST_URL;
 
   return {
-    caps: { names: true },
+    caps: { names: true, provides: ['ticker', 'assetClass', 'name', 'description', 'industry', 'products', 'exchange'] },
 
     async list(_market: MarketKey, port: EgressPort): Promise<readonly SymbolRow[]> {
       const response = await port.fetchJson(url, {
@@ -54,6 +54,9 @@ export function krxCatalogFacet(options: CatalogOptions = {}): CatalogFacet {
       const rows = listedRowsOf(text).map((row): SymbolRow => ({
         ticker: row.ticker,
         description: row.name,
+        exchange: row.market,
+        ...(row.industry ? { industry: row.industry } : {}),
+        ...(row.products ? { products: row.products } : {}),
         type: 'stock',
       }));
       // 名录永远有行:一行都没有说明拿到的是别的东西,不能让目录静默变空。

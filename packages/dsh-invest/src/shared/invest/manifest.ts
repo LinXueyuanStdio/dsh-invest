@@ -21,7 +21,7 @@ import type { ExecutorScope, TradingExecutor } from '../../host/trading/executor
 import type { ExchangeAdapter } from '../../host/trading/exchange-registry.ts';
 import type { DetailLive, DetailLivePorts, DetailPorts } from '../../shared/detail.ts';
 import type { LocalizedText } from '../locale.ts';
-import type { CatalogErrorCode, CatalogField } from './catalog.ts';
+import type { CatalogErrorCode, CatalogField, CatalogProfile } from './catalog.ts';
 import type {
   DetailQuery,
   DetailResult,
@@ -44,7 +44,7 @@ import type { TimeframeInput } from './timeframe.ts';
 import type { ConnectionDriver, ConnectionInit, StreamChannel, StreamSpec } from './stream.ts';
 
 /** 一条可枚举的标的（宿主自己的形状，客户端再映射成 Vela 的 SymbolDescriptor）。 */
-export interface SymbolRow {
+export interface SymbolRow extends CatalogProfile {
   /** 路由的 `ticker` / 上游认的写法。 */
   readonly ticker: string;
   /** 人类可读的一行。 */

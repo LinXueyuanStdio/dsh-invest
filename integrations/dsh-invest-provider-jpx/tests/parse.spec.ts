@@ -16,6 +16,8 @@ describe('名录解析', () => {
       [20261130, 1301, '極洋（重複行）', 'プライム（内国株式）', 50, '水産・農林業', 1, '食品', 6, 'TOPIX Small 1'],
     ];
     expect(catalogRowsOf(rows).map((row) => row.ticker)).toEqual(['1301', '7203', '9020', '5253']);
+    expect(catalogRowsOf([header, [20261130, '285A', 'キオクシア', 'プライム（内国株式）', 3650, '電気機器']]))
+      .toEqual([{ ticker: '285A', name: 'キオクシア', industry: '電気機器', industryCode: '3650' }]);
     expect(catalogRowsOf(rows)[1]?.name).toBe('トヨタ自動車');
   });
 

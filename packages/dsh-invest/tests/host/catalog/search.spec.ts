@@ -196,3 +196,45 @@ describe('catalog search: FTS', () => {
     reopened.close();
   });
 });
+
+it('目录更新同时替换行业、产品、别名和 ISIN 的索引，保留原始名称与说明', async () => {
+  const store = makeStore();
+  const profile = {
+    description: 'Parts', industry: '半導體業', industryCode: '24', products: '반도체 CMP slurry',
+    aliases: '晶圆科技', exchange: 'KOSDAQ', isin: 'KR0000000001',
+  };
+  await put(store, slot(), [row('1234', profile), row('5678', { industryCode: '42' })]);
+  for (const q of ['CMP', '半導', '반도체', '晶圆科', 'KR0000000001', 'kosdaq', '24']) {
+    const result = store.search({ q, venues: ['sse'], market: 'etf', tickers: ['1234'], industryCode: '24' });
+    expect(result.total).toBe(1);
+    expect(result.rows[0]).toMatchObject(profile);
+  }
+  expect(store.search({ q: 'NONE', alternatives: ['CMP', '晶圆科技', 'a" OR *'] }).total).toBe(1);
+  expect(() => store.search({ q: 'CMP', alternatives: ['a'] })).toThrow(RangeError);
+  expect(store.search({ q: '', industryCode: '24', tickers: ['5678'] }).total).toBe(0);
+  expect(store.search({ q: '', tickers: [] }).total).toBe(0);
+  await put(store, slot(), [row('1234', { ...profile, products: 'probe cards' })]);
+  expect(store.search({ q: 'CMP' }).total).toBe(0);
+  expect(store.searchAll({ q: 'probe' }).rows[0]?.products).toBe('probe cards');
+  store.close();
+});
+
+it('v6 原地迁移可搜索旧行，新一代补齐产品字段', async () => {
+  const old = makeStore();
+  await put(old, slot(), [row('OLD')]);
+  old.close();
+  const file = join(dirs.at(-1)!, 'catalog.sqlite');
+  const db = new DatabaseSync(file);
+  for (const table of ['active_instrument', 'previous_instrument', 'staging_instrument']) {
+    for (const column of ['industry', 'industry_code', 'products', 'exchange', 'aliases', 'isin']) {
+      db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+    }
+  }
+  db.exec('PRAGMA user_version = 6');
+  db.close();
+  const store = createCatalogStore({ file, archiveFile: join(dirs.at(-1)!, 'catalog-archive.sqlite'), now: () => clock });
+  expect(store.search({ q: 'OLD' }).total).toBe(1);
+  await put(store, slot(), [row('OLD', { products: '光刻胶' })]);
+  expect(store.search({ q: '光刻胶' }).total).toBe(1);
+  store.close();
+});

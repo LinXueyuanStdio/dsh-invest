@@ -11,6 +11,7 @@ describe('目录', () => {
     const port = fakePort(() => ({ status: 200, body: listed }));
     const rows = await nseCatalogFacet().list('stock' as MarketKey, port);
     expect(rows.map((row) => row.ticker)).toEqual(['INFY', 'RELIANCE', 'TCS']);
+    expect(rows[0]?.isin).toBe('INE009A01021');
     expect(rows[1]?.description).toBe('Reliance Industries Limited');
     expect(rows.every((row) => row.type === 'stock')).toBe(true);
     expect(port.calls[0]?.url).toBe('https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv');

@@ -13,6 +13,7 @@ describe('目录', () => {
     const port = fakePort(() => ({ status: 200, body: listed }));
     const rows = await twseCatalogFacet().list('stock' as MarketKey, port);
     expect(rows.map((row) => row.ticker)).toEqual(['1101', '2330']);
+    expect(rows[0]).toMatchObject({ industryCode: '01', aliases: expect.stringContaining('臺灣水泥') });
     expect(rows[0]?.description).toBe('台泥');
     expect(rows.every((row) => row.type === 'stock')).toBe(true);
     expect(port.calls[0]?.url).toBe('https://openapi.twse.com.tw/v1/opendata/t187ap03_L');

@@ -505,6 +505,7 @@ export type { InstrumentFile } from './host/lake/instrument.ts';
 export type { Timeframe, TimeframeInput, Resolution } from './shared/market/time.ts';
 export type {
   VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet, QuoteFacet, LakeFacet, LakeCaps, ExecutionFacet,
+  CatalogHitRow, CatalogSearchQuery, CatalogPage, CatalogProfile,
   CatalogCaps, HistoryCaps, SnapshotCaps, SnapshotTicker, SnapshotPage,
   HistoryQuery, BarPage as InvestBarPage,
   SymbolRow, SymbolGrammar, SymbolMatchContext, EgressPort, SocketLike, VenueInfo, MarketInfo, VenueCaps, CapabilityQuery,
@@ -3579,6 +3580,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 请求时读到的就是已经就绪的那一份。
      */
     catalog: () => catalogService === undefined ? undefined : {
+      search: (query) => catalogService!.search(query),
       slots: () => catalogService!.slotSummaries(),
       screen: (sql, limit) => catalogService!.screen(sql, limit),
     },

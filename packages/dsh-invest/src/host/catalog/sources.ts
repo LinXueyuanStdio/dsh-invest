@@ -128,6 +128,12 @@ export function catalogRowOf(
     market,
     ...(symbol.description === undefined ? {} : { name: symbol.description }),
     ...(symbol.description === undefined ? {} : { description: symbol.description }),
+    ...(symbol.industry === undefined ? {} : { industry: symbol.industry }),
+    ...(symbol.industryCode === undefined ? {} : { industryCode: symbol.industryCode }),
+    ...(symbol.products === undefined ? {} : { products: symbol.products }),
+    ...(symbol.aliases === undefined ? {} : { aliases: symbol.aliases }),
+    ...(symbol.exchange === undefined ? {} : { exchange: symbol.exchange }),
+    ...(symbol.isin === undefined ? {} : { isin: symbol.isin }),
     // provider 给了就用；没给才按 ticker 推（推法是东财/币安各自的老规则）。
     base: symbol.base?.trim() || parts.base,
     quote: symbol.quote?.trim() || parts.quote,

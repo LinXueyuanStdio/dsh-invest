@@ -26,7 +26,7 @@ export function nseCatalogFacet(options: CatalogOptions = {}): CatalogFacet {
   const base = options.base ?? ARCHIVE_BASE;
 
   return {
-    caps: { names: true },
+    caps: { names: true, provides: ['ticker', 'assetClass', 'name', 'description', 'isin'] },
 
     async list(_market: MarketKey, port: EgressPort): Promise<readonly SymbolRow[]> {
       const response = await port.fetchJson(`${base}${EQUITY_LIST_PATH}`, {
@@ -44,6 +44,7 @@ export function nseCatalogFacet(options: CatalogOptions = {}): CatalogFacet {
       return equityRowsOf(response.body).map((row): SymbolRow => ({
         ticker: row.symbol,
         description: row.name,
+        ...(row.isin ? { isin: row.isin } : {}),
         type: 'stock',
       }));
     },

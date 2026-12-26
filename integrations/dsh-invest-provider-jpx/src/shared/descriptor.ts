@@ -62,22 +62,20 @@ export const REQUEST_INTERVAL_MS = 12_500;
 export const STOCK_CATEGORIES = ['プライム（内国株式）', 'スタンダード（内国株式）', 'グロース（内国株式）'] as const;
 
 /**
- * 标的写法 → 四位数代码。
+ * 标的写法 → 四位代码。
  *
  * 认 `7203` / `7203.T` / `jp7203` / `JPX:7203`;不足四位补零。
  * @param raw - 用户输入。
- * @returns 四位数代码,或 undefined。
+ * @returns 四位代码,或 undefined。
  */
 export function jpxCodeOf(raw: string): string | undefined {
   const trimmed = raw.trim();
   if (trimmed === '') return undefined;
   const colon = trimmed.indexOf(':');
   const body = (colon < 0 ? trimmed : trimmed.slice(colon + 1)).trim();
-  const prefixed = /^jp(\d{4})$/iu.exec(body);
-  if (prefixed !== null) return prefixed[1];
-  const suffixed = /^(\d{4})\.T$/iu.exec(body);
-  if (suffixed !== null) return suffixed[1];
-  return /^\d{4}$/u.test(body) ? body : undefined;
+  // JPX SICC：第二位和第四位可以使用 19 个指定字母。
+  const code = body.toUpperCase().replace(/^JP/, '').replace(/\.T$/, '');
+  return /^\d[0-9ACDFGHJKLMNPRSTUWXY]\d[0-9ACDFGHJKLMNPRSTUWXY]$/u.test(code) ? code : undefined;
 }
 
 /**
@@ -90,8 +88,8 @@ export function jpxAccepts(ticker: string): boolean {
 }
 
 /**
- * 四位数代码 → J-Quants 的五位代码(末位是校验位)。
- * @param code - 四位数代码。
+ * 四位代码 → J-Quants 的五位代码(末位是校验位)。
+ * @param code - 四位代码。
  * @returns 例如 `7203` → `72030`。
  */
 export function jquantsCodeOf(code: string): string {
