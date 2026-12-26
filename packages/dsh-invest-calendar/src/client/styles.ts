@@ -104,6 +104,15 @@ export const css: string = `
 }
 .dsh-invest-cal-group ul { list-style: none; padding: 0; margin: 0 0 12px; }
 .dsh-invest-cal-group li + li { border-top: 1px solid var(--cal-rule); }
+.dsh-invest-cal-batch summary { cursor: pointer; padding: 11px 10px; font-weight: 550; }
+.dsh-invest-cal-batch div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: 6px;
+  padding: 0 10px 12px;
+  color: var(--cal-soft);
+  overflow-wrap: anywhere;
+}
 .dsh-invest-cal-group .dsh-invest-cal-row {
   display: grid;
   grid-template-columns: 92px minmax(0,1fr);

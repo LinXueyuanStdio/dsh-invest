@@ -1615,7 +1615,12 @@ describe('宿主卡片元数据', () => {
       dataset: { id: MA_DATASET, params: { limit: 20 } },
       target: { kind: 'detail' },
     });
-    for (const card of cards.slice(2)) expect(card.target).toEqual({ kind: 'detail' });
+    for (const card of cards.slice(2)) {
+      const category = card.local === 'lockup' ? 'lockup' : card.local === 'ipo-calendar' ? 'ipo' : undefined;
+      expect(card.target).toEqual(category
+        ? { kind: 'stack', pageKind: 'calendar', params: { category } }
+        : { kind: 'detail' });
+    }
     expect(cards.filter((one) => one.board !== undefined)).toHaveLength(0);
     // 通用卡（热门股票 / 热门板块 / 涨停聚焦 / 主力资金 / 财经日历 / 人气榜）已归首页，
     // 这里不能再出现它们。

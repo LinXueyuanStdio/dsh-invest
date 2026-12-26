@@ -375,7 +375,7 @@ test.describe('US-2 首页发现卡片', () => {
           page.waitForEvent('popup', { timeout: 15_000 }),
           eventLink.click(),
         ]);
-        await expect(page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('calendar')}"]`)).toBeHidden();
+        await expect(page.locator('[data-dsh-invest-page-stack]')).toBeHidden();
         await source.close();
       }
     }

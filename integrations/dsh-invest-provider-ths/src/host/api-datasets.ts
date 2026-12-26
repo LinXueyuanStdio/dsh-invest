@@ -1,5 +1,6 @@
 import type { DatasetProvider } from 'dsh-invest';
 import { ApiError, invalid, malformed, items, type Row, type ThsClient } from './api-client.ts';
+import { calendarDatasets } from './calendar.ts';
 import { sceneQuery } from './api-scenes.ts';
 import { validateQuery } from './params.ts';
 import { endpoints, type Endpoint } from './endpoints.ts';
@@ -28,7 +29,7 @@ export function queryOf(route: Endpoint, input: Readonly<Row>) {
 }
 
 export function apiDatasets(client: ThsClient): DatasetProvider[] {
-  return endpoints.map(route => ({
+  const raw = endpoints.map<DatasetProvider>(route => ({
     id: route.id,
     title: { zh: '同花顺金融数据 · ' + route.title.zh, en: 'HiThink · ' + route.title.en },
     description: { zh: '需要 API Key。GET ' + route.path, en: 'API key required. GET ' + route.path },
@@ -66,4 +67,5 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
       return data;
     },
   }));
+  return [...raw, ...calendarDatasets(raw)];
 }

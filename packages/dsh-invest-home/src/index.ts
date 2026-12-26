@@ -284,6 +284,7 @@ export function apply(ctx: HostCtx): void {
       description: { zh: '已申购新股及预计上市日', en: 'Subscribed IPOs and expected listing dates' },
       defaultOrder: 14,
       dataset: { id: 'ths:api-ipo', scene: 'home:ipo', params: { market: 'sh_sz', status: 'awaiting_listing' } },
+      target: { kind: 'stack', pageKind: 'calendar', params: { category: 'ipo' } },
     }),
     service.register(ctx, {
       local: 'skyrocket',
@@ -315,7 +316,7 @@ export function apply(ctx: HostCtx): void {
     service.register(ctx, {
       local: 'calendar',
       dataset: { id: 'eastmoney:calendar', scene: 'home:calendar', params: { limit: 20 } },
-      target: { kind: 'detail' },
+      target: { kind: 'stack', pageKind: 'calendar', params: { category: 'macro' } },
     }),
     service.register(ctx, {
       local: 'turnover',

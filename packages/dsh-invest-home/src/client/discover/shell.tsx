@@ -6,7 +6,7 @@
  *  1. **席位选择** —— 读 `dsh-invest-home.discover` 账本,priority 最低的一条生效。
  *  2. **布局控制面** —— 快照由 {@link useHomeLayout} 内部订阅,不经过 prop;默认面
  *     拿到 `config`,替换面也可以自己用 `data` 订阅自己要的数据。
- *  3. **详情栈** —— 卡片 id 的 push/pop;详情组件按 id 从
+ *  3. **详情栈** —— 显式的 stack 目标优先。详情组件按 id 从
  *     `dsh-invest-home.card-details` 取(priority 最低),没有组件时按卡片的
  *     `target` 回退到标的详情/一级页。栈归外壳而不是发现面:替换面也调同一个
  *     `openCardDetail`,行为不该随版式换。
@@ -100,7 +100,7 @@ export interface DiscoverSurfaceProps {
   /** 宿主 renderSlot。 */
   readonly renderSlot?: RenderSlot;
   /**
-   * push 卡片详情。有详情组件时进栈;没有时按 `target` 回退到标的详情/一级页;
+   * 优先打开已注册的 stack 页面，其次是卡片详情，最后按 `target` 回退到标的详情/一级页;
    * 两者都没有时返回 false(调用方据此不把标题画成按钮)。
    */
   openCardDetail(cardId: string, view?: HomeCardView): boolean;
@@ -114,7 +114,7 @@ export interface DiscoverSurfaceProps {
   /** 单卡组件账本,按卡 id 取(只有默认面收)。 */
   readonly components?: ReadonlyMap<string, ComponentType<HomeCardProps>>;
   /**
-   * 当前注册了详情组件的卡 id。
+   * 有详情组件或已注册 stack 页面的卡 id。
    *
    * `target.kind === 'detail'` 只是声明;默认容器据此决定标题是按钮还是 `<h3>`,
    * 避免「标题可点但 openCardDetail 返回 false」。替换面可以忽略。
@@ -259,17 +259,14 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
   );
   const layout = useHomeLayout({ data, board, active: props.active });
 
-  /** 给默认面判断「`target.kind === 'detail'` 的标题能不能点」。 */
-  const detailIds = useMemo(() => new Set(details.keys()), [details]);
+  const detailIds = useMemo(() => {
+    const ids = new Set(details.keys());
+    for (const { id, target } of layout.snapshot?.catalog ?? []) {
+      if (target?.kind === 'stack' && props.pages?.registration?.(target.pageKind)) ids.add(id);
+    }
+    return ids;
+  }, [details, layout.snapshot, props.pages]);
 
-  /**
-   * 打开一张卡的详情。
-   *
-   * 解析顺序是设计里定死的:① 有详情组件 → push;② 卡的 target 是 instrument →
-   * 核心的标的详情;③ 是 page → 一级导航页;④ 都没有 → 返回 false。标题能不能点
-   * 由调用方按 `detailIds` / target 判断,不靠「先点一下看看返回值」。详情组件
-   * 第一优先,所以同一张卡注册了详情组件时不会再走 target。
-   */
   const openCardDetail = useCallback((cardId: string, known?: HomeCardView): boolean => {
     /*
      * 容器把自己正在画的那一份视图递进来:布局推送可能正在重连(例如连续进出
@@ -277,6 +274,17 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
      * 点击无声无息地什么都不做。快照只作为替换面调用时的退路。
      */
     const card = known ?? layout.snapshot?.catalog.find((view) => view.id === cardId);
+    // 页面插件可单独卸载，点击时再查一次。缺席时仍可看原卡片详情。
+    const target = card?.target;
+    if (target?.kind === 'stack' && props.pages?.registration?.(target.pageKind)) {
+      const title = typeof target.title === 'function' ? target.title() : target.title;
+      props.pages.open({
+        kind: target.pageKind,
+        params: target.params ?? {},
+        ...(title === undefined ? {} : { title }),
+      });
+      return true;
+    }
     const component = details.get(cardId);
     if (card !== undefined && component !== undefined) {
       if (props.pages === undefined) return false;
@@ -290,21 +298,10 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
       });
       return true;
     }
-    const target = card?.target;
     if (target?.kind === 'instrument') return props.openInstrument(target, target.template, target.name);
     if (target?.kind === 'page') return props.openPage(target.pageId);
-    if (target?.kind === 'stack') {
-      if (props.pages === undefined) return false;
-      const title = typeof target.title === 'function' ? target.title() : target.title;
-      props.pages.open({
-        kind: target.pageKind,
-        params: target.params ?? {},
-        ...(title === undefined ? {} : { title }),
-      });
-      return true;
-    }
     return false;
-  }, [details, layout.snapshot, props.pages, props.openInstrument, props.openPage]);
+  }, [details, layout.snapshot, props.pages, props.locale, props.openInstrument, props.openPage]);
 
   const winner = useMemo(() => readSurface<DiscoverSurfaceProps>(discoverEntries), [discoverEntries]);
   const defaultSurface = useMemo(

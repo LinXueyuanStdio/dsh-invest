@@ -19,7 +19,7 @@ import {
   useHomeLayout,
   type HomeLayoutController,
 } from '../../../src/client/discover/use-layout.ts';
-import { HOME_CARDS_SLOT, HOME_DISCOVER_SLOT } from '../../../src/client/constants.ts';
+import { HOME_CARD_DETAILS_SLOT, HOME_CARDS_SLOT, HOME_DISCOVER_SLOT } from '../../../src/client/constants.ts';
 import type { HomeLayoutSnapshot } from '../../../src/host/registry.ts';
 import type { SlotsLike } from '../../../src/client/types.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
@@ -327,6 +327,38 @@ describe('DiscoverShell:发现面选择', () => {
      * (声明了 cards),卡片一渲染就抛 `slot ... not declared`。
      */
     expect(discover?.props['renderSlot']).toBeUndefined();
+  });
+
+  it('优先压入可用的日历页面，卸载后回退到原卡片详情', () => {
+    const data = fakeDataApi();
+    let seen: DiscoverSurfaceProps | undefined;
+    const open = vi.fn();
+    const registration = vi.fn().mockReturnValue({});
+    const id = 'dsh-invest-home:calendar';
+    const name = { zh: '财经日历', en: 'Financial calendar' };
+    const card = {
+      id, name, description: name, local: 'calendar', variants: [], available: true,
+      enabled: true, position: 0, span: 1,
+      target: { kind: 'stack', pageKind: 'calendar', params: { category: 'macro' } },
+    } as const;
+    mounted = mount(createElement(DiscoverShell, {
+      ...baseProps(data.api),
+      slots: makeSlots({
+        [HOME_DISCOVER_SLOT]: [{ options: { id: 'p' }, component: (props: DiscoverSurfaceProps) => {
+          seen = props;
+          return null;
+        } }],
+        [HOME_CARD_DETAILS_SLOT]: [{ options: { id }, component: () => null }],
+      }),
+      pages: { open, registration } as unknown as DiscoverShellProps['pages'],
+    }));
+    expect(seen?.openCardDetail(id, card)).toBe(true);
+    expect(open).toHaveBeenCalledWith({ kind: 'calendar', params: { category: 'macro' } });
+    registration.mockReturnValue(undefined);
+    expect(seen?.openCardDetail(id, card)).toBe(true);
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'home-card', params: { cardId: id, card } }));
+    expect(seen?.openCardDetail('no-detail', card)).toBe(false);
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it('forwards the environment and openers to a replacement surface', async () => {

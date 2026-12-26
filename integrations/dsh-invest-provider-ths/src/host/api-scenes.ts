@@ -1,5 +1,6 @@
 import type { SceneBinding } from 'dsh-invest';
 import { invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
+import { subscriptions } from './calendar.ts';
 import { derivativeResearch } from './derivative-research.ts';
 import { equityResearch } from './equity-research.ts';
 import { fundResearch } from './fund-research.ts';
@@ -124,6 +125,10 @@ function otcFund(params: Row) {
 }
 
 const mappings: Mapping[] = [
+  { source: 'ths:api-ipo-calendar', scenes: ['calendar:ipo'], adapt: data => data },
+  { source: 'ths:api-ipo-calendar', scenes: ['home:ipo-calendar'], adapt: subscriptions },
+  { source: 'ths:api-hk-ipo-calendar', scenes: ['calendar:hk-ipo'], adapt: data => data },
+  { source: 'ths:api-fund-calendar', scenes: ['calendar:fund'], adapt: data => data },
   { source: 'ths:api-search', scenes: ['market:fund-search'], adapt: fundResearch.fundSearch },
   { source: 'ths:api-manager-experience', scenes: ['market:manager-experience'], adapt: fundResearch.managerHistory },
   { source: 'ths:api-skyrocket', scenes: ['home:skyrocket', 'market:skyrocket'], adapt: equityResearch.skyrocket },

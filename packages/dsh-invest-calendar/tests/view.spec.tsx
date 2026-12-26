@@ -78,7 +78,7 @@ it('首页缺席时直接压栈，按入口参数筛选，能打开标的并从�
     params, back: h.pages.back, t: () => '返回', locale: 'zh',
   })));
   act(() => {
-    h.emit('ipo', [{ ...stock, applyDate: date }]);
+    expect([...h.handlers.keys()]).toEqual(['calendar:lockup']);
     h.emit('lockup', [stock, { ...stock, ticker: '600002' }, { ...stock, date: '2027-01-01' }]);
   });
   expect(host.querySelectorAll('li')).toHaveLength(1);
@@ -100,7 +100,7 @@ it('首页重复挂载不重复占位，隐藏时不订阅，恢复后只接收�
   act(() => root.render(<Tab active={false} />));
   expect(h.handlers.size).toBe(0);
   act(() => root.render(<Tab active />));
-  expect([...h.handlers.keys()]).toEqual(['calendar:ipo', 'calendar:lockup', 'calendar:macro']);
+  expect([...h.handlers.keys()]).toEqual(['calendar:ipo', 'calendar:lockup', 'calendar:macro', 'calendar:hk-ipo', 'calendar:fund']);
   const old = h.handlers.get('calendar:lockup')!;
   act(() => root.render(<Tab active={false} />));
   expect(h.handlers.size).toBe(0);
@@ -144,4 +144,56 @@ it('首帧超时可单独重试，断线保留数据并允许后续恢复', () =
   expect(status()).toContain('No events');
   act(() => root.render(null));
   expect(h.handlers.size).toBe(0);
+});
+
+it('新股分类包含港股，基金和发行编号都不作为 A 股代码打开', () => {
+  const h = harness();
+  h.pages.register({ kind: 'instrument', component: () => null });
+  act(() => root.render(<CalendarView data={h.data} pages={h.pages} initial={{ category: 'ipo' }} />));
+  act(() => {
+    h.emit('ipo', [{ ...stock, listingDate: date }]);
+    h.emit('hk-ipo', [{ issueCode: 'HK6157', name: '海洋科技', closeDate: date,
+      listingDate: '2027-01-01', price: '3.92–5.07' }]);
+  });
+  expect(host.querySelectorAll('li')).toHaveLength(3);
+  expect(host.querySelectorAll('li button')).toHaveLength(1);
+  expect(host.textContent).toContain('港股认购截止');
+  expect(host.textContent).toContain('港股上市');
+  expect(host.textContent).toContain('HK$3.92–5.07');
+  act(() => host.querySelector<HTMLButtonElement>('[data-category=fund]')!.click());
+  act(() => h.emit('fund', [{ code: '025480.OF', startDate: date, endDate: '2027-01-03' }]));
+  expect(host.querySelectorAll('li')).toHaveLength(2);
+  expect(host.textContent).toContain('025480.OF');
+  expect(host.querySelector('li button')).toBeNull();
+});
+
+it('可选源未配置时不打扰已有分类，部分响应保留可用记录并提示', () => {
+  const h = harness();
+  act(() => root.render(<CalendarView data={h.data} />));
+  act(() => {
+    for (const key of ['hk-ipo', 'fund']) {
+      h.handlers.get('calendar:' + key)![3]?.({ code: 'unconfigured', message: '', retryable: false });
+    }
+    h.handlers.get('calendar:ipo')![2]({ data: { rows: [{ ...stock, applyDate: date, subscriptionCode: '730001' }],
+      partial: true }, asOf: Date.now() });
+  });
+  expect(host.textContent).not.toContain('未接入数据源');
+  expect(host.querySelector('[data-category=fund]')).toBeNull();
+  expect(host.textContent).toContain('仅显示部分记录');
+  expect(host.textContent).toContain('申购代码 730001');
+});
+
+it('同日大批基金按阶段收起，日期仍计入所有份额', () => {
+  const h = harness();
+  act(() => root.render(<CalendarView data={h.data} initial={{ category: 'fund' }} />));
+  act(() => h.emit('fund', Array.from({ length: 6 }, (_, i) => ({
+    code: '02548' + i + '.OF', startDate: date, endDate: '2027-01-03',
+  }))));
+  expect(host.querySelectorAll('details')).toHaveLength(2);
+  expect(host.querySelector('summary')?.textContent).toContain('基金开募 · 6');
+  expect(host.querySelector('[aria-current=date]')?.getAttribute('aria-label')).toContain('6 项');
+  const batch = host.querySelector('details')!;
+  act(() => batch.querySelector('summary')!.click());
+  expect(batch.open).toBe(true);
+  expect(batch.querySelectorAll('span')).toHaveLength(6);
 });

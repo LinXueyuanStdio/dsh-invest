@@ -79,7 +79,7 @@ export interface DiscoverContainerProps {
   /** 单卡组件账本,按卡 id 取;缺席时全部按「组件未加载」画。 */
   readonly components?: ReadonlyMap<string, ComponentType<HomeCardProps>>;
   /**
-   * 当前注册了详情组件的卡 id。
+   * 有详情组件或已注册 stack 页面的卡 id。
    *
    * `target.kind === 'detail'` 只声明「我想进详情」,不保证详情组件真的在;没有这条
    * 集合时无法把「声明了 target 但没人实现详情」的标题画成不可点,所以由外壳把
@@ -119,7 +119,7 @@ interface CardSlotProps {
   readonly workspace?: string;
   /** 这张卡正在被拖动(样式与可断言状态用)。 */
   readonly dragging?: boolean;
-  /** 当前注册了详情组件的卡 id(决定 `target.kind === 'detail'` 的标题是否可点)。 */
+  /** 有详情组件或已注册 stack 页面的卡 id(决定 `target.kind === 'detail'` 的标题是否可点)。 */
   readonly detailIds?: ReadonlySet<string>;
   readonly t: (key: DictKey) => string;
   onDragStart?(event: ReactPointerEvent<HTMLElement>): void;
@@ -226,15 +226,10 @@ function CardSlot(props: CardSlotProps): ReactElement {
 
   const target = view.target;
   const hasDetail = detailIds?.has(view.id) === true;
-  /*
-   * 可点 = 标题有人接。详情组件优先;instrument/page 的 target 自己就能打开;
-   * `kind === 'detail'` 只是声明,详情组件没注册时标题退回 `<h3>`(点击不装死)。
-   */
   const openable = view.available && component !== undefined
-    && (hasDetail || (target !== undefined && target.kind !== 'detail'));
+    && (hasDetail || target?.kind === 'instrument' || target?.kind === 'page');
 
   const open = (): void => {
-    // 先问详情栈:详情组件优先于 target(设计 §10.1 的打开顺序)。返回 false 才回退。
     if (openCardDetail(view.id, view)) return;
     if (target === undefined) return;
     if (target.kind === 'instrument') {

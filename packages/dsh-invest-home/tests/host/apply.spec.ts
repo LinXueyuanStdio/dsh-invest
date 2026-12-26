@@ -454,6 +454,9 @@ describe('host 入口', () => {
       expect(cards.get(local)?.dataset?.scene).toBeDefined();
       expect(cards.get(local)?.provider).toBeDefined();
     }
+    for (const [local, category] of [['calendar', 'macro'], ['ipo', 'ipo']] as const) {
+      expect(cards.get(local)?.target).toEqual({ kind: 'stack', pageKind: 'calendar', params: { category } });
+    }
     // 人气榜与榜单面共用同一条双源场景（同花顺 + 东财）。
     expect(cards.get('hot')?.dataset).toMatchObject({
       id: 'ths:hot-list',

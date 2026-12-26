@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DatasetEvent, InvestDataApi } from 'dsh-invest/client/service';
-import { feeds, validPayload, type Category, type Payload } from '../scenes.ts';
+import { feeds, validPayload, type Feed, type Payload } from '../scenes.ts';
 
-interface Snapshot<K extends Category> {
+interface Snapshot<K extends Feed> {
   payload?: Payload<K>;
   status: 'loading' | 'failed' | 'missing' | 'stale' | 'ready';
 }
 
-export function useFeed<K extends Category>(data: InvestDataApi | undefined, kind: K, active: boolean, from?: string) {
+export function useFeed<K extends Feed>(data: InvestDataApi | undefined, kind: K, active: boolean, from?: string) {
   const [attempt, setAttempt] = useState(0);
   const lastAttempt = useRef(0);
   const [state, set] = useState<Snapshot<K>>({ status: 'loading' });
@@ -56,6 +56,6 @@ export function useFeed<K extends Category>(data: InvestDataApi | undefined, kin
     };
   }, [active, attempt, data, kind, from]);
   const count = state.payload?.rows.length ?? 0;
-  const limited = (state.payload?.count ?? 0) > count || (kind === 'macro' && count === feeds.macro.params.limit);
+  const limited = state.payload?.partial || (state.payload?.count ?? 0) > count || (kind === 'macro' && count === feeds.macro.params.limit);
   return { ...state, limited, retry: () => setAttempt(n => n + 1) };
 }

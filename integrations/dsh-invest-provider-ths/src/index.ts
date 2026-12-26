@@ -86,7 +86,7 @@ export function apply(ctx: InvestHostCtx): void {
     }), 'ths:scene-limit-up');
 
     // 行情页「限售解禁日历」的第二家：载荷与场景同形（已归一成股 / 元 / 百分数），不另做 adapt。
-    for (const scene of ['market:a-share-lockup', 'calendar:lockup']) {
+    for (const scene of ['market:a-share-lockup', 'calendar:lockup', 'home:lockup']) {
       ctx.effect(() => ctx.invest.provideSceneBinding!({
         scene,
         sceneVersion: 1,

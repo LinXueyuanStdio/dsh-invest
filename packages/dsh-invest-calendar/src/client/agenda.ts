@@ -1,4 +1,4 @@
-import type { Category, Payload } from '../scenes.ts';
+import type { Category, Feed, Payload } from '../scenes.ts';
 import type { Copy } from './copy.ts';
 
 const DAY = 86_400_000;
@@ -25,7 +25,7 @@ export interface Entry {
   important?: boolean;
 }
 
-type Data = { [K in Category]?: Payload<K> };
+type Data = { [K in Feed]?: Payload<K> };
 
 export function agenda(data: Data, t: Copy, locale: string): Entry[] {
   const entries: Entry[] = [];
@@ -35,10 +35,20 @@ export function agenda(data: Data, t: Copy, locale: string): Entry[] {
     for (const [date, stage] of stages) {
       if (!date) continue;
       const facts: string[] = [];
+      if (stage === 'apply' && row.subscriptionCode) facts.push(t.subscription + ' ' + row.subscriptionCode);
       if (row.board) facts.push(row.board);
       if (row.issuePrice !== undefined) facts.push(t.price + ' ¥' + row.issuePrice);
       if (row.winRatePct !== undefined && stage !== 'apply') facts.push(t.rate + ' ' + row.winRatePct + '%');
       entries.push({ category: 'ipo', date, label: t[stage], title: row.name, ticker: row.ticker, facts });
+    }
+  }
+  for (const row of data.hk?.rows ?? []) {
+    const facts = [row.issueCode];
+    if (row.price !== undefined) facts.push(t.price + ' HK$' + row.price);
+    if (row.entryFee !== undefined) facts.push(t.fee + ' HK$' + row.entryFee);
+    // 发行记录编号与证券代码不同，不用它打开标的。
+    for (const [date, label] of [[row.closeDate, t.hkClose], [row.listingDate, t.hkListing]] as const) {
+      if (date) entries.push({ category: 'ipo', date, label, title: row.name, facts });
     }
   }
   for (const row of data.lockup?.rows ?? []) {
@@ -58,6 +68,10 @@ export function agenda(data: Data, t: Copy, locale: string): Entry[] {
     if (row.previous) facts.push(t.previous + ' ' + row.previous);
     entries.push({ category: 'macro', date: row.date, time: row.time, label: t.macro, title: row.event,
       important: (row.importance ?? 0) >= 4, facts });
+  }
+  for (const row of data.fund?.rows ?? []) {
+    entries.push({ category: 'fund', date: row.startDate, label: t.fundOpen, title: row.code, facts: [] });
+    entries.push({ category: 'fund', date: row.endDate, label: t.fundClose, title: row.code, facts: [] });
   }
   return entries.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''));
 }

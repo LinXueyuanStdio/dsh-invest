@@ -1,5 +1,7 @@
 const zh = {
   title: '投资日历', tab: '日历', all: '全部', ipo: '新股', lockup: '解禁', macro: '财经',
+  hk: '港股新股', hkClose: '港股认购截止', hkListing: '港股上市', fee: '入场费', subscription: '申购代码',
+  fund: '基金', fundOpen: '基金开募', fundClose: '基金募集截止',
   today: '今天', week: '未来 7 天', zone: '北京时间', dates: '选择日期', category: '事件类型',
   search: '搜索事件、名称或代码', apply: '申购', ballot: '中签公布', listing: '上市',
   price: '发行价', rate: '中签率', shares: '解禁股数', ratio: '占总股本', value: '解禁市值',
@@ -12,6 +14,8 @@ export type Copy = typeof zh;
 
 const en: Copy = {
   title: 'Investment calendar', tab: 'Calendar', all: 'All', ipo: 'IPOs', lockup: 'Lock-ups', macro: 'Macro',
+  hk: 'HK IPOs', hkClose: 'HK offer closes', hkListing: 'HK listing', fee: 'Entry fee', subscription: 'Offer code',
+  fund: 'Funds', fundOpen: 'Fund opens', fundClose: 'Fund closes',
   today: 'Today', week: 'Next 7 days', zone: 'Beijing time', dates: 'Choose date', category: 'Event type',
   search: 'Search events or tickers', apply: 'IPO opens', ballot: 'IPO results', listing: 'Listing',
   price: 'Offer price', rate: 'Allotment rate', shares: 'Shares released', ratio: 'Of total shares', value: 'Value',

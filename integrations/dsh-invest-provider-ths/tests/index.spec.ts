@@ -23,8 +23,8 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-ths');
     expect(inject).toEqual(['invest']);
     apply(ctx);
-    expect(datasets).toHaveLength(114);
-    expect(new Set(datasets.map(d => d.id)).size).toBe(114);
+    expect(datasets).toHaveLength(117);
+    expect(new Set(datasets.map(d => d.id)).size).toBe(117);
     expect(datasets.every(d => d.plugin === name)).toBe(true);
     expect(datasets.map((one) => one.id)).toEqual(expect.arrayContaining(['ths:hot-list', 'ths:northbound', 'ths:limit-up', 'ths:hot-reason', 'ths:lockup', 'ths:api-search']));
     for (const dispose of disposers) dispose();
@@ -48,7 +48,7 @@ describe('apply', () => {
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(bindings.filter(b => !b.source.startsWith('ths:api-'))).toHaveLength(6);
+    expect(bindings.filter(b => !b.source.startsWith('ths:api-'))).toHaveLength(7);
     const reasons = bindings.find(b => b.scene === 'market:hot-reason') as import('dsh-invest').SceneBinding;
     expect(reasons.source).toBe('ths:hot-reason');
     expect(reasons.adapt!({ date: '2026-01-05', rows: [
@@ -56,7 +56,9 @@ describe('apply', () => {
     ] })).toMatchObject({ date: '2026-01-05', rows: [
       { code: '600519', name: 'A', note: '消费', changePct: 0, price: 10, target: { venue: 'ths.sh.stock', ticker: '600519' } },
     ] });
-    expect(bindings).toContainEqual(expect.objectContaining({ scene: 'calendar:lockup', source: 'ths:lockup' }));
+    for (const scene of ['calendar:lockup', 'home:lockup']) {
+      expect(bindings).toContainEqual(expect.objectContaining({ scene, source: 'ths:lockup' }));
+    }
     expect(bindings.some((one) => one.scene === 'market:a-share-lockup'
       && (one as { source?: string }).source === 'ths:lockup')).toBe(true);
     for (const scene of [
@@ -96,7 +98,7 @@ it('registers the secret field, six venues and only resolvable scene sources tog
     ] }]);
     expect(venues).toHaveLength(6);
     expect(venues.every(v => v.requiresApiKey && v.plugin === name)).toBe(true);
-    expect(bindings).toHaveLength(109);
+    expect(bindings).toHaveLength(114);
     expect(bindings.every(source => datasets.some(d => d.id === source))).toBe(true);
     const fetchJson = vi.fn();
     const search = datasets.find(d => d.id === 'ths:api-search')!;

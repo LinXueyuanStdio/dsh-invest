@@ -4887,7 +4887,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       description: { zh: '未来 90 天的限售解禁批次', en: 'Share lock-up expiries over the next 90 days' },
       defaultSpan: 1,
       dataset: { scene: 'home:lockup', id: LOCKUP_DATASET, params: { days: 90 } },
-      target: { kind: 'detail' },
+      target: { kind: 'stack', pageKind: 'calendar', params: { category: 'lockup' } },
     },
     {
       local: 'lhb',
@@ -4919,7 +4919,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       description: { zh: '按申购日排列的新股与中签率', en: 'Upcoming IPOs with allotment rates' },
       defaultSpan: 1,
       dataset: { scene: 'home:ipo-calendar', id: IPO_DATASET },
-      target: { kind: 'detail' },
+      target: { kind: 'stack', pageKind: 'calendar', params: { category: 'ipo' } },
     },
   ];
 }

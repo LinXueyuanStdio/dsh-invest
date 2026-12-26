@@ -95,7 +95,9 @@ test.describe('US-5 每张卡的详情', () => {
         continue;
       }
 
-      const detail = page.locator(`.dsh-invest-home-detail[data-card-id="${id}"]`);
+      const detail = id === 'dsh-invest-home:calendar'
+        ? page.locator('[data-dsh-invest-page-stack] .dsh-invest-calendar')
+        : page.locator(`.dsh-invest-home-detail[data-card-id="${id}"]`);
       const stack = page.locator('[data-dsh-invest-page-stack]');
       await expect(stack).toBeVisible({ timeout: 20_000 });
       await expect(detail).toBeVisible({ timeout: 20_000 });
@@ -124,7 +126,7 @@ test.describe('US-5 每张卡的详情', () => {
     const calendar = slot(page, 'dsh-invest-home:calendar');
     await calendar.scrollIntoViewIfNeeded();
     await calendar.locator('.dsh-invest-home-card-title').click();
-    const darkDetail = page.locator('.dsh-invest-home-detail[data-card-id="dsh-invest-home:calendar"]');
+    const darkDetail = page.locator('[data-dsh-invest-page-stack] .dsh-invest-calendar');
     await expect(darkDetail).toBeVisible({ timeout: 20_000 });
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     await page.waitForTimeout(800);

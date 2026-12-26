@@ -5,7 +5,7 @@ import { agenda, beijingDate, byDate, weekOf } from '../src/client/agenda.ts';
 import { copy } from '../src/client/copy.ts';
 
 describe('投资日历', () => {
-  it('三种场景独立注册和撤销，拒绝无效日期、时刻与单位错误的数值', () => {
+  it('五种场景独立注册和撤销，拒绝无效日期、时刻与单位错误的数值', () => {
     const scenes = new Map<string, SceneDeclaration>();
     const stops: (() => void)[] = [];
     apply({
@@ -15,11 +15,14 @@ describe('投资日历', () => {
       } },
       effect(fn: () => () => void) { stops.push(fn()); },
     } as unknown as InvestHostCtx);
-    expect([...scenes.keys()].sort()).toEqual(['calendar:ipo', 'calendar:lockup', 'calendar:macro']);
+    expect([...scenes.keys()].sort()).toEqual(['calendar:fund', 'calendar:hk-ipo', 'calendar:ipo', 'calendar:lockup', 'calendar:macro']);
     const stock = { name: '甲', ticker: '000001' };
     const day = '2028-02-29';
     for (const [id, good, bad] of [
       ['calendar:ipo', { ...stock, applyDate: day }, { ...stock, applyDate: day, listingDate: '2028-02-30' }],
+      ['calendar:hk-ipo', { issueCode: 'HK1', name: '甲', closeDate: day }, { issueCode: 'HK1', name: '甲' }],
+      ['calendar:fund', { code: '000001.OF', startDate: day, endDate: day },
+        { code: '000001.OF', startDate: day, endDate: '2028-02-28' }],
       ['calendar:lockup', { ...stock, date: day, shares: 0 }, { ...stock, date: day, shares: '1万' }],
       ['calendar:macro', { date: day, event: 'CPI' }, { date: day, event: 'CPI', time: '24:00' }],
     ] as const) {

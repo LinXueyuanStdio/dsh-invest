@@ -1,12 +1,18 @@
 import { expect, test } from '@playwright/test';
 import { routeDataset } from '../../support/dataset-fixture.ts';
-import { openHome } from '../../support/home.ts';
+import { openDiscover, openHome } from '../../support/home.ts';
 
 test('首页日历展示七天日程，日期与类型可以组合筛选', async ({ page }, testInfo) => {
   await routeDataset(page, id => {
     const date = (offset: number) => new Date(Date.now() + 28_800_000 + offset * 86_400_000).toISOString().slice(0, 10);
     if (id === 'calendar:ipo') return { rows: [
       { name: '新禾科技', ticker: '688001', applyDate: date(0), ballotDate: date(2), board: '科创板', issuePrice: 16.8 },
+    ] };
+    if (id === 'calendar:hk-ipo') return { rows: [
+      { name: '海洋科技', issueCode: 'HK6157', closeDate: date(1), listingDate: date(4), price: '3.92–5.07' },
+    ] };
+    if (id === 'calendar:fund') return { rows: [
+      { code: '025480.OF', startDate: date(2), endDate: date(9) },
     ] };
     if (id === 'calendar:lockup') return { rows: [
       { name: '远山股份', ticker: '600001', date: date(1), shares: 13050000, ratioPct: 4.72, marketCap: 249000000 },
@@ -22,7 +28,7 @@ test('首页日历展示七天日程，日期与类型可以组合筛选', async
   const calendar = home.locator('.dsh-invest-calendar');
   const dates = calendar.locator('.dsh-invest-cal-days button');
   await expect(dates).toHaveCount(7);
-  await expect(calendar.locator('.dsh-invest-cal-row')).toHaveCount(5);
+  await expect(calendar.locator('.dsh-invest-cal-row')).toHaveCount(8);
   await page.screenshot({ path: testInfo.outputPath('calendar-light.png') });
   await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''));
   await page.setViewportSize({ width: 1024, height: 900 });
@@ -39,10 +45,28 @@ test('首页日历展示七天日程，日期与类型可以组合筛选', async
   await calendar.getByRole('searchbox').fill('ZZZ_NO_SUCH_STOCK');
   await expect(calendar.locator('li')).toHaveCount(0);
   await calendar.getByRole('button', { name: /清除筛选|Clear filters/ }).click();
-  await expect(calendar.locator('li')).toHaveCount(5);
+  await expect(calendar.locator('li')).toHaveCount(8);
   await calendar.getByRole('button', { name: /远山股份/ }).click();
   await expect(page.locator('[data-dsh-invest-page-stack]')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
   await expect(calendar).toBeVisible();
+});
+
+test('发现卡片按分类压入日历，退栈回到发现', async ({ page }) => {
+  await routeDataset(page, id => {
+    if (id.startsWith('calendar:')) return { rows: [] };
+  });
+  const home = await openDiscover(page);
+  const stack = page.locator('[data-dsh-invest-page-stack]');
+  for (const [local, category] of [
+    ['calendar', 'macro'], ['ipo-calendar', 'ipo'], ['lockup', 'lockup'], ['ipo', 'ipo'],
+  ]) {
+    const card = home.locator(`.dsh-invest-home-masonry-item[data-card-local="${local}"]`);
+    await card.locator('.dsh-invest-home-card-title').click({ timeout: 15_000 });
+    await expect(stack.locator(`.dsh-invest-calendar [data-category="${category}"]`)).toHaveAttribute('aria-pressed', 'true');
+    await stack.getByRole('button', { name: /返回|Back/ }).click();
+    await expect(stack).toHaveCount(0);
+    await expect(home.locator('.dsh-invest-home-discover')).toBeVisible();
+  }
 });
