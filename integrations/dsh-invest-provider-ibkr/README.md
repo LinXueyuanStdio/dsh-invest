@@ -9,3 +9,5 @@
 撤单还会对照[活动委托](https://www.interactivebrokers.com/docs/web-api/v1/endpoints/order-monitoring/live-orders)回传的账户和客户单号。找不到对应记录、客户单号不符或已在等待撤销时，不再发出撤单请求。
 
 按网关持仓的市场价估值。活动委托必须返回完整快照和[结构化限价](https://www.interactivebrokers.com/api/doc.json)，条数达到 1000 或状态不明时不返回部分列表。
+
+[原生改价](https://www.interactivebrokers.com/docs/web-api/api-reference/trading/trading-orders/modify-open-order)只支持当前账户中本驱动提交、尚未成交的 SMART 股票限价单。沿用券商返回的 DAY 或 GTC，改后必须在相同单号下确认新价。若遇警告、网关限流或快照滞后，请在网关核实，驱动不会自动确认或重发。

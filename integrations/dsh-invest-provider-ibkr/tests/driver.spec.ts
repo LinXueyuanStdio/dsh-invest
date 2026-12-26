@@ -162,3 +162,63 @@ it('keeps only working orders from complete account snapshots and passes GTC', a
   await driver.place(ctx, { ...ticket, timeInForce: 'GTC' });
   expect(JSON.parse(ctx.fetch.mock.calls[3]![1]!.body!).orders[0].tif).toBe('GTC');
 });
+
+it('modifies an unfilled order by its original ID and checks the echoed GTC limit', async () => {
+  const row = {
+    acct: 'DU1',
+    conid: 265598,
+    orderId: 170,
+    order_ref: 'e3b98a4da31a127d4bde6e43033f66ba',
+    status: 'Submitted',
+    cashCcy: 'USD',
+    secType: 'STK',
+    orderType: 'Limit',
+    side: 'SELL',
+    filledQuantity: 0,
+    remainingQuantity: 2,
+    price: 10,
+    timeInForce: 'GTC',
+  };
+  const before = { snapshot: true, orders: [row] };
+  const receipt = [{ order_id: '170', order_status: 'Submitted' }];
+  const ctx = context(auth, accounts, before, receipt, { snapshot: true, orders: [{ ...row, price: 11 }] });
+  expect(await driver.modifyPrice!(ctx, ref, ticket, 11)).toMatchObject({ status: 'open', filledQty: 0 });
+  const [url, init] = ctx.fetch.mock.calls[3]!;
+  expect(url).toBe('https://localhost:5000/v1/api/iserver/account/DU1/order/170');
+  expect(init?.method).toBe('POST');
+  expect(JSON.parse(init!.body!)).toEqual({
+    acctId: 'DU1',
+    conid: 265598,
+    conidex: '265598@SMART',
+    side: 'SELL',
+    orderType: 'LMT',
+    tif: 'GTC',
+    quantity: 2,
+    price: 11,
+    outsideRTH: false,
+    cOID: row.order_ref,
+  });
+  for (const change of [
+    { acct: 'other' },
+    { order_ref: 'other' },
+    { price: 9 },
+    { side: 'BUY' },
+    { conid: 22 },
+    { remainingQuantity: 1, filledQuantity: 1, avgPrice: '10' },
+    { status: 'PendingCancel' },
+  ]) {
+    const bad = context(auth, accounts, { snapshot: true, orders: [{ ...row, ...change }] });
+    await expect(driver.modifyPrice!(bad, ref, ticket, 11)).rejects.toThrow();
+    expect(bad.fetch).toHaveBeenCalledTimes(3);
+  }
+  for (const bad of [
+    context(auth, accounts, before, [{ id: 'warning', message: ['confirm'] }]),
+    context(auth, accounts, before, [{ order_id: '171', order_status: 'Submitted' }]),
+    context(auth, accounts, before, receipt, before),
+    context(auth, accounts, before, receipt, { snapshot: true, orders: [{ ...row, price: 11, timeInForce: 'DAY' }] }),
+    context(auth, accounts, before, receipt, { snapshot: true, orders: [{ ...row, price: 11, acct: 'DU2' }] }),
+  ]) {
+    await expect(driver.modifyPrice!(bad, ref, ticket, 11)).rejects.toThrow();
+    expect(bad.fetch.mock.calls.filter(([path]) => path.endsWith('/order/170'))).toHaveLength(1);
+  }
+});

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
-import type { BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress, Ticket } from 'dsh-invest-broker';
 
 const gateway = 'https://localhost:5000/v1/api';
 
@@ -106,6 +106,54 @@ async function lookup(ctx: BrokerContext, id: string, ref: OrderRef) {
   return { progress, pendingCancel: status === 'PendingCancel' || status === 'PreCancelled' };
 }
 
+async function liveOrders(ctx: BrokerContext, id: string) {
+  const active = record(await call(ctx, '/iserver/account/orders?accountId=' + id));
+  const rows = list(active.orders);
+  // force=true 返回的空数组是清理缓存的应答。只读完整快照，达到上限时无法证明完整。
+  if (active.snapshot !== true || active.error || rows.length >= 1000)
+    throw new Error('Incomplete IBKR order snapshot');
+  return rows;
+}
+
+function liveLimit(row: Record<string, unknown>): OpenOrder {
+  const kind = identifier(row.orderType ?? row.origOrderType).toUpperCase();
+  if (
+    row.cashCcy !== 'USD' ||
+    row.secType !== 'STK' ||
+    !['LIMIT', 'LMT'].includes(kind) ||
+    (row.side !== 'BUY' && row.side !== 'SELL')
+  )
+    throw new Error('Unsupported IBKR open order');
+  const filledQty = number(row.filledQuantity);
+  const qty = filledQty + number(row.remainingQuantity);
+  if (row.totalSize != null && number(row.totalSize) !== qty) throw new Error('Inconsistent IBKR quantities');
+  return {
+    venueOrderId: numeric(row.orderId),
+    ticker: ticker(identifier(row.conid)),
+    side: row.side === 'BUY' ? 'buy' : 'sell',
+    qty,
+    price: number(row.price),
+    filledQty,
+    filledNotional: filledQty ? filledQty * number(row.avgPrice) : 0,
+  };
+}
+
+function limitOrder(id: string, ticket: Ticket) {
+  const conid = Number(ticker(ticket.ticker));
+  return {
+    acctId: id,
+    conid,
+    conidex: conid + '@SMART',
+    side: ticket.side.toUpperCase(),
+    orderType: 'LMT',
+    tif: ticket.timeInForce ?? 'DAY',
+    quantity: ticket.qty,
+    price: ticket.price,
+    outsideRTH: false,
+    cOID: reference(ticket.clientOrderId),
+  };
+}
+
 export const driver: BrokerDriver = {
   id: 'ibkr',
   label: 'IBKR',
@@ -149,37 +197,14 @@ export const driver: BrokerDriver = {
   },
   async openOrders(ctx) {
     const id = await session(ctx);
-    const active = record(await call(ctx, '/iserver/account/orders?accountId=' + id));
-    const rows = list(active.orders);
-    // force=true 返回的空数组是清理缓存的应答。只读完整快照，达到上限时无法证明完整。
-    if (active.snapshot !== true || active.error || rows.length >= 1000)
-      throw new Error('Incomplete IBKR order snapshot');
+    const rows = await liveOrders(ctx, id);
     const orders: OpenOrder[] = [];
     for (const row of rows) {
       const state = orderStatusOf(row.status);
       if (row.acct !== id || (row.account != null && row.account !== id) || state === 'unknown')
         throw new Error('Unexpected IBKR order state or account');
       if (state !== 'open') continue;
-      const kind = identifier(row.orderType ?? row.origOrderType).toUpperCase();
-      if (
-        row.cashCcy !== 'USD' ||
-        row.secType !== 'STK' ||
-        !['LIMIT', 'LMT'].includes(kind) ||
-        (row.side !== 'BUY' && row.side !== 'SELL')
-      )
-        throw new Error('Unsupported IBKR open order');
-      const filledQty = number(row.filledQuantity);
-      const qty = filledQty + number(row.remainingQuantity);
-      if (row.totalSize != null && number(row.totalSize) !== qty) throw new Error('Inconsistent IBKR quantities');
-      orders.push({
-        venueOrderId: numeric(row.orderId),
-        ticker: ticker(identifier(row.conid)),
-        side: row.side === 'BUY' ? 'buy' : 'sell',
-        qty,
-        price: number(row.price),
-        filledQty,
-        filledNotional: filledQty ? filledQty * number(row.avgPrice) : 0,
-      });
+      orders.push(liveLimit(row));
     }
     return orders;
   },
@@ -197,20 +222,7 @@ export const driver: BrokerDriver = {
       throw executionError('not-covered', 'Expected IBKR SMART USD stock');
     const orders = list(
       await call(ctx, '/iserver/account/' + id + '/orders', 'POST', {
-        orders: [
-          {
-            acctId: id,
-            conid,
-            conidex: conid + '@SMART',
-            side: ticket.side.toUpperCase(),
-            orderType: 'LMT',
-            tif: ticket.timeInForce ?? 'DAY',
-            quantity: ticket.qty,
-            price: ticket.price,
-            outsideRTH: false,
-            cOID: reference(ticket.clientOrderId),
-          },
-        ],
+        orders: [limitOrder(id, ticket)],
       }),
     );
     const order = orders[0];
@@ -218,6 +230,70 @@ export const driver: BrokerDriver = {
       throw new Error('IBKR order requires review');
     }
     return numeric(order.order_id);
+  },
+  async modifyPrice(ctx, ref, ticket, price) {
+    const id = await session(ctx);
+    const orderId = numeric(ref.venueOrderId);
+    async function current() {
+      const rows = (await liveOrders(ctx, id)).filter((row) => identifier(row.orderId) === orderId);
+      const row = rows[0];
+      if (
+        rows.length !== 1 ||
+        !row ||
+        row.acct !== id ||
+        (row.account != null && row.account !== id) ||
+        ref.clientOrderId !== ticket.clientOrderId ||
+        row.order_ref !== reference(ticket.clientOrderId) ||
+        (row.timeInForce !== 'GTC' && row.timeInForce !== 'DAY')
+      )
+        throw new Error('Mismatched IBKR order reference');
+      const order = liveLimit(row);
+      if (
+        order.ticker !== ticket.ticker ||
+        order.side !== ticket.side ||
+        order.qty !== ticket.qty ||
+        !Number.isSafeInteger(order.filledQty) ||
+        order.filledQty < 0 ||
+        order.filledQty > order.qty
+      )
+        throw new Error('Mismatched IBKR order terms');
+      return {
+        order,
+        tif: identifier(row.timeInForce),
+        state: identifier(row.status),
+        avgPrice: order.filledQty ? number(row.avgPrice) : undefined,
+      };
+    }
+    const before = await current();
+    if (
+      !['Submitted', 'PreSubmitted'].includes(before.state) ||
+      before.order.price !== ticket.price ||
+      before.order.filledQty !== 0
+    )
+      throw executionError('rejected', 'IBKR requires an unchanged, unfilled order.');
+    // 修改端点要求完整的原委托，正文是单笔对象；不能调用新建端点。
+    const body = limitOrder(id, { ...ticket, price, timeInForce: before.tif === 'GTC' ? 'GTC' : undefined });
+    const reply = list(await call(ctx, '/iserver/account/' + id + '/order/' + orderId, 'POST', body));
+    const result = reply[0];
+    if (
+      reply.length !== 1 ||
+      !result ||
+      result.id ||
+      result.error ||
+      result.message ||
+      numeric(result.order_id) !== orderId ||
+      !['Submitted', 'PreSubmitted', 'PendingSubmit', 'Filled'].includes(identifier(result.order_status))
+    )
+      throw new Error('Unconfirmed IBKR amendment');
+    const after = await current();
+    if (
+      before.tif !== after.tif ||
+      (after.state === 'Filled') !== (after.order.filledQty === after.order.qty) ||
+      after.order.price !== price ||
+      !['Submitted', 'PreSubmitted', 'Filled'].includes(after.state)
+    )
+      throw new Error('Unverified IBKR amendment');
+    return { status: orderStatusOf(after.state), filledQty: after.order.filledQty, avgPrice: after.avgPrice };
   },
   async status(ctx, ref) {
     return (await lookup(ctx, await session(ctx), ref)).progress;
@@ -227,11 +303,9 @@ export const driver: BrokerDriver = {
     const { progress, pendingCancel } = await lookup(ctx, id, ref);
     if (pendingCancel || progress.status !== 'open') return progress.status === 'canceled';
     // 单笔查询的 request_id 并非 cOID。用当前活动委托回显的 order_ref 再核对一次客户单号。
-    const active = record(await call(ctx, '/iserver/account/orders?accountId=' + id));
-    const matches = list(active.orders).filter((row) => identifier(row.orderId) === ref.venueOrderId);
+    const matches = (await liveOrders(ctx, id)).filter((row) => identifier(row.orderId) === ref.venueOrderId);
     const row = matches[0];
     if (
-      active.snapshot !== true ||
       matches.length !== 1 ||
       !row ||
       row.account !== id ||
