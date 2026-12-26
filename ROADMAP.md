@@ -63,7 +63,7 @@ Deribit / Derive 的期权那部分仍是空的。
 | Infoway | ✅ | — | ✅ᵖ |
 | 东方财富 | ✅ | — | — |
 | Yahoo Finance | ✅ | — | — |
-| 富途（本机 FutuOpenD） | ✅ | ◻ | ◻ |
+| 富途（本机 FutuOpenD） | ✅ | ✅ | ✅ |
 | 老虎证券 | ◻ | ◻ | ◻ |
 | AkShare | ◻ | ◻ | ◻ |
 
@@ -78,9 +78,9 @@ Deribit / Derive 的期权那部分仍是空的。
 | Yahoo Finance（分钟 / 日线） | ✅ | — | — |
 | Twelve Data（分钟 / 日线） | ✅ | — | — |
 | Tiingo（分钟 / 日线） | ✅ | — | — |
-| Alpaca（分钟 / 日线） | ✅ | — | ◻ |
+| Alpaca（分钟 / 日线） | ✅ | ✅ | ✅ |
 | 东方财富 | ✅ | — | — |
-| 富途（本机 FutuOpenD） | ✅ | ◻ | ◻ |
+| 富途（本机 FutuOpenD） | ✅ | ✅ | ✅ |
 | SEC EDGAR（公告 / XBRL） | ✅ | — | — |
 | Finnhub | ✅ | — | — |
 | AkShare | ◻ | ◻ | ◻ |
@@ -91,8 +91,24 @@ Deribit / Derive 的期权那部分仍是空的。
 | :--- | :--- | :-: | :-: | :-: |
 | 长桥 | 港股 / 美股 | ✅ | ✅ | ✅ |
 | Infoway | 美 / 港 / A / 日 / 印 / 韩 / 台 / 加密 / 外汇 | ✅ | — | ✅ᵖ |
-| 富途 | 港 / 美 / 沪深 | ✅ | ◻ | ◻ |
-| Interactive Brokers | A 股 / 港股 / 美股 / 期货 | ◻ | ◻ | ◻ |
+| 富途 | 港 / 美 / 沪深（实盘限沪深股通标的） | ✅ | ✅ | ✅ |
+| Interactive Brokers | 沪深股通 / 港股 / 美股 / 期货 | ◻ | ◻ | ◻ |
+
+**券商接入复核（2026-12-26）**　[富途](./integrations/dsh-invest-provider-futu/src/index.ts)、
+[长桥](./integrations/dsh-invest-provider-longbridge/src/index.ts)和 [Alpaca](./integrations/dsh-invest-provider-alpaca/src/index.ts)
+都已注册券商模拟与实盘执行器。这里的 ✅ 表示代码已接入，实际可用性取决于地区、账户和交易权限。
+富途的[内地股票实盘](https://openapi.futunn.com/futu-api-doc/trade/trade.html)走沪深股通，内地券商资金账户需另接。
+
+以下是调研候选，尚未接入。境外接口仅评估获准地区和账户的使用场景。
+
+| 目标 | 候选接口 | 需要先验证的条件 |
+| :--- | :--- | :--- |
+| 内地券商现货 | [中泰 XTP](https://xtp.zts.com.cn/docs/xtp-api/测试环境模拟撮合规则/测试环境模拟撮合规则.html) / [东方财富证券 EMT](https://emt.18.cn/apply) | 分别申请测试。XTP 可指定部分成交、废单等结果。EMT 与现有东财行情源分开接入 |
+| 复用内地量化终端 | [MiniQMT + XtQuant](https://dict.thinktrader.net/nativeApi/start_now.html) | 向开户券商确认外部 Python 下单权限。仅提供 QMT 终端不足以确认可用 |
+| 港美股 | [老虎证券](https://docs.itigerup.com/docs/authentication) / [盈立](https://api-doc.usmart.sg/zh-cn/function.html) | 老虎的 TypeScript SDK 支持签名，暂不支持 OAuth2。盈立需申请 API 授权 |
+| 美股第三方应用 | [Webull Connect](https://developer.webull.com/apis/docs/connect-api/about-connect-api/) / [Tradier](https://docs.tradier.com/brokerage-api/overview/faq) | 核对合作资格、用户授权和沙箱范围 |
+| 台股 | [富邦证券](https://www.fbs.com.tw/TradeAPI/docs/welcome/) | 可先用测试环境，正式接入需电子交易凭证、声明和连线测试 |
+| 全球多市场 | [盈透 IBKR Web API](https://www.interactivebrokers.com/campus/ibkr-api-page/web-api-trading/) | 个人模拟需已入金的 IBKR Pro 账户，第三方应用需单独审批 |
 
 ### 期货 · 期权 · 外汇 · 债券 · 指数
 
