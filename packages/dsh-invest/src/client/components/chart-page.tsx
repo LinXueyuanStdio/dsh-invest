@@ -453,7 +453,12 @@ function sourceMatchesVenue(source: PluginSourceInfo, venue: string): boolean {
  * @returns 可用的默认标的；没有时 undefined。
  */
 export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): ChartInstrument | undefined {
-  for (const source of sources) {
+  const ordered = [...sources].sort((left, right) => {
+    const leftOrder = left.order ?? Number.POSITIVE_INFINITY;
+    const rightOrder = right.order ?? Number.POSITIVE_INFINITY;
+    return leftOrder === rightOrder ? 0 : leftOrder - rightOrder;
+  });
+  for (const source of ordered) {
     const instrument = source.defaultInstrument;
     if (instrument === undefined || instrument.ticker.trim() === '') continue;
     if (!servesHistoryOf(source)) continue;

@@ -595,6 +595,36 @@ describe('文档来源与降级', () => {
     view.unmount();
   });
 
+  it('source=default 按源声明的 order 选默认，不受注册顺序影响', async () => {
+    const tushare = {
+      id: 'tushare.sh.stock',
+      order: 41,
+      defaultInstrument: { ticker: '600519' },
+      venue: {
+        id: 'tushare.sh.stock',
+        timeframes: ['D'],
+        maxLimit: 320,
+        caps: { history: { markets: ['stock'], timeframes: ['1d'], pageSize: 320, adjust: ['none'] } },
+      },
+    };
+    const tencent = {
+      id: 'tencent',
+      order: 10,
+      defaultInstrument: { ticker: '600519' },
+      venue: {
+        id: 'tencent',
+        timeframes: ['D'],
+        maxLimit: 320,
+        caps: { history: { markets: ['stock'], timeframes: ['1d'], pageSize: 320, adjust: ['none'] } },
+      },
+    };
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')], undefined, undefined, [tushare, tencent]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    expect(controller().options['symbol']).toBe('tencent:600519');
+    view.unmount();
+  });
+
   it('source=default 且 binance 源在场时保留默认标的', async () => {
     const binance = {
       id: 'binance',

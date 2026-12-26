@@ -6276,15 +6276,31 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /**
    * 新图默认标的。画像比引导弹窗的答案新；两个都没有时交回内置默认（BTC）。
    */
-  const chartDefaultInstrument = async (): Promise<ChartInstrument | undefined> => {
+  const chartDefaultInstrument = async (root: string): Promise<ChartInstrument | undefined> => {
     const profile = await onboardingStore.readProfile();
-    if (profile !== undefined) {
-      return preferredDefaultInstrument(sourceRegistry.list(), profile.markets);
+    const onboarding = profile === undefined ? await onboardingStore.readOnboarding() : undefined;
+    const markets = profile?.markets ?? onboarding?.answers?.markets;
+    if (markets === undefined) return undefined;
+    const sources = sourceRegistry.list();
+    const credentialPlugins = new Set<string>();
+    for (const source of sources) {
+      if (source.venue?.requiresApiKey === true && source.plugin !== undefined) {
+        credentialPlugins.add(source.plugin);
+      }
     }
-    const onboarding = await onboardingStore.readOnboarding();
-    return onboarding.answers === undefined
-      ? undefined
-      : preferredDefaultInstrument(sourceRegistry.list(), onboarding.answers.markets);
+    const configuredPlugins = new Set<string>();
+    for (const backend of providerConfigs.list()) {
+      if (backend.plugin === undefined || !credentialPlugins.has(backend.plugin)) continue;
+      try {
+        if ((await projectProviderConfig(backend, root)).configured) configuredPlugins.add(backend.plugin);
+      } catch (error) {
+        log.debug(`读取 ${backend.id} 的配置状态失败:${describeError(error)}`);
+      }
+    }
+    return preferredDefaultInstrument(sources, markets, {
+      available: (source) => source.venue?.requiresApiKey !== true
+        || (source.plugin !== undefined && configuredPlugins.has(source.plugin)),
+    });
   };
   const chartsByRoot = new Map<string, ChartsStore>();
   const chartsStoreFor = (root: string): ChartsStore => {
@@ -6293,7 +6309,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       charts = createChartsStore({
         root,
         warn: (message) => log.warn(message),
-        defaultInstrument: chartDefaultInstrument,
+        defaultInstrument: () => chartDefaultInstrument(root),
       });
       chartsByRoot.set(root, charts);
     }

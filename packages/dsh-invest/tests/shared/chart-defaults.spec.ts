@@ -69,6 +69,44 @@ describe('preferredDefaultInstrument', () => {
     expect(preferredDefaultInstrument([withoutRegion], ['cn'])).toBeUndefined();
   });
 
+  it('按源声明的 order 选默认，注册顺序不改变优先级', () => {
+    const tushare = sourceOf({
+      id: 'tushare.sh.stock',
+      assetClass: 'equity',
+      order: 41,
+      requiresApiKey: true,
+      defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
+    });
+    const tencent = sourceOf({
+      id: 'tencent',
+      assetClass: 'equity',
+      order: 10,
+      defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
+    });
+    expect(preferredDefaultInstrument([tushare, tencent], ['cn'])?.venue).toBe('tencent');
+  });
+
+  it('调用方标为不可用的源不能成为默认标的', () => {
+    const tushare = sourceOf({
+      id: 'tushare.sh.stock',
+      assetClass: 'equity',
+      order: 41,
+      requiresApiKey: true,
+      defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
+    });
+    const tencent = sourceOf({
+      id: 'tencent',
+      assetClass: 'equity',
+      order: 10,
+      defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
+    });
+    expect(preferredDefaultInstrument([tushare, tencent], ['cn'], {
+      available: (source) => source.id === 'tencent',
+    })?.venue).toBe('tencent');
+    expect(preferredDefaultInstrument([tushare], ['cn'])).toBeUndefined();
+    expect(preferredDefaultInstrument([tushare], ['cn'], { available: () => false })).toBeUndefined();
+  });
+
   it('跳过没有历史行情的源', () => {
     const catalogOnly = sourceOf({
       id: 'catalog-only',

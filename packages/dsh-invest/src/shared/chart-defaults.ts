@@ -32,6 +32,12 @@ const MARKET_ASSET_CLASSES: Readonly<Partial<Record<OnboardingMarket, readonly (
   prediction: ['prediction', undefined],
 };
 
+/** 默认标的的候选过滤条件。 */
+export interface PreferredDefaultInstrumentOptions {
+  /** 当前这个源是否真的可用；缺省只认无需凭据的源。 */
+  readonly available?: (source: PluginSourceInfo) => boolean;
+}
+
 /** 源声明的默认标的是否属于这个引导市场（资产类别已由外层按优先级筛选）。 */
 function matchesMarket(
   source: PluginSourceInfo,
@@ -45,18 +51,29 @@ function matchesMarket(
 
 /**
  * 依偏好顺序找第一个有可用默认标的的市场。
- * @param sources - `/sources` 的当前投影（源自身顺序决定同市场的优先级）。
+ * @param sources - `/sources` 的当前投影；同市场按源声明的 `order` 排列。
  * @param markets - 用户的常用市场偏好，靠前者优先。
+ * @param options - 可选的可用性过滤。
  * @returns 可直接写进 `ChartDocument.instrument` 的结构化标的；没有匹配时 undefined。
  */
 export function preferredDefaultInstrument(
   sources: readonly PluginSourceInfo[],
   markets: readonly OnboardingMarket[],
+  options: PreferredDefaultInstrumentOptions = {},
 ): ChartInstrument | undefined {
+  const ordered = [...sources].sort((left, right) => {
+    const leftOrder = left.order ?? Number.POSITIVE_INFINITY;
+    const rightOrder = right.order ?? Number.POSITIVE_INFINITY;
+    return leftOrder === rightOrder ? 0 : leftOrder - rightOrder;
+  });
   for (const market of markets) {
     for (const assetClass of MARKET_ASSET_CLASSES[market] ?? [undefined]) {
-      for (const source of sources) {
+      for (const source of ordered) {
         if (source.assetClass !== assetClass) continue;
+        const available = options.available === undefined
+          ? source.venue?.requiresApiKey !== true
+          : options.available(source);
+        if (!available) continue;
         if (!servesHistoryOf(source)) continue;
         const declared = source.defaultInstrument;
         if (declared === undefined || declared.ticker.trim() === '') continue;

@@ -244,6 +244,99 @@ describe('invest 服务装配', () => {
   });
 });
 
+describe('图表默认标的的凭据可用性', () => {
+  const cnSource = (input: {
+    readonly id: string;
+    readonly plugin: string;
+    readonly order: number;
+    readonly requiresApiKey?: boolean;
+  }) => ({
+    ...sampleManifest({
+      id: input.id,
+      plugin: input.plugin,
+      order: input.order,
+      ...(input.requiresApiKey === true ? { requiresApiKey: true } : {}),
+      defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
+    }),
+  });
+
+  const writeProfile = async (): Promise<void> => {
+    const investDir = join(home, 'invest');
+    await mkdir(investDir, { recursive: true });
+    await writeFile(join(investDir, 'profile.json'), JSON.stringify({
+      version: 1,
+      updatedAt: '2026-11-18T00:00:00.000Z',
+      markets: ['cn'],
+    }), 'utf8');
+  };
+
+  const registerSources = (invest: InvestRuntime): () => void =>
+    invest.provideVenues([
+      cnSource({
+        id: 'tushare.sh.stock',
+        plugin: 'dsh-invest-provider-tushare',
+        order: 1,
+        requiresApiKey: true,
+      }),
+      cnSource({
+        id: 'tencent',
+        plugin: 'dsh-invest-provider-tencent-finance',
+        order: 10,
+      }),
+    ]);
+
+  const configureToken = (invest: InvestRuntime, token: string): () => void =>
+    invest.provideProviderConfig({
+      id: 'tushare',
+      plugin: 'dsh-invest-provider-tushare',
+      label: { zh: 'TuShare', en: 'TuShare' },
+      fields: [{
+        key: 'token',
+        kind: 'secret',
+        required: true,
+        label: { zh: 'Token', en: 'Token' },
+      }],
+      read: async () => ({ token }),
+      write: async () => ({ token }),
+    });
+
+  it('未配置 Token 的 Tushare 不能成为默认，退到无需凭据的 Tencent', async () => {
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    const invest = ctx.services.get('invest') as InvestRuntime;
+    const disposeSources = registerSources(invest);
+    const disposeConfig = configureToken(invest, '');
+    await writeProfile();
+    try {
+      const response = await callRoute(ctx.routes, '/charts');
+      expect(response.statusCode).toBe(200);
+      const body = JSON.parse(response.body) as { charts: Array<{ instrument?: { venue?: string } }> };
+      expect(body.charts[0]?.instrument?.venue).toBe('tencent');
+    } finally {
+      disposeConfig();
+      disposeSources();
+    }
+  });
+
+  it('配置好 Token 的源可以按 order 成为默认', async () => {
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    const invest = ctx.services.get('invest') as InvestRuntime;
+    const disposeSources = registerSources(invest);
+    const disposeConfig = configureToken(invest, 'configured-token');
+    await writeProfile();
+    try {
+      const response = await callRoute(ctx.routes, '/charts');
+      expect(response.statusCode).toBe(200);
+      const body = JSON.parse(response.body) as { charts: Array<{ instrument?: { venue?: string } }> };
+      expect(body.charts[0]?.instrument?.venue).toBe('tushare.sh.stock');
+    } finally {
+      disposeConfig();
+      disposeSources();
+    }
+  });
+});
+
 describe('端点记录', () => {
   it('webServer 接上后写端点记录,dispose 时删掉', async () => {
     ctx = fakeCtx();
