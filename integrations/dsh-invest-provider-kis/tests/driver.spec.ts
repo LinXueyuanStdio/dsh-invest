@@ -93,3 +93,21 @@ it('checks live cancelable quantity and never retries an ambiguous submission', 
   await expect(driver.place(margin, ticket)).rejects.toThrow();
   expect(margin.fetch).toHaveBeenCalledTimes(1);
 });
+
+it('does not report an inconsistent fill as terminal or send a cancellation for it', async () => {
+  const ctx = fixture(
+    'testnet',
+    accepted,
+    { output1: [{ ...row, tot_ccld_qty: 2 }] },
+    { output1: [{ ...row, cnc_cfrm_qty: 1 }] },
+  );
+  const ref = { clientOrderId: 'a', venueOrderId: await driver.place(ctx, { ...ticket, side: 'sell' }) };
+  await expect(driver.status(ctx, ref)).rejects.toThrow();
+  await expect(driver.cancel(ctx, ref)).rejects.toThrow();
+  expect(ctx.fetch).toHaveBeenCalledTimes(3);
+});
+it('distinguishes insufficient cash from a trade with unknown outcome', async () => {
+  const ctx = fixture('live', { output: { nrcvb_buy_amt: 100, nrcvb_buy_qty: 0 } });
+  await expect(driver.place(ctx, ticket)).rejects.toMatchObject({ code: 'rejected' });
+  expect(ctx.fetch).toHaveBeenCalledTimes(1);
+});

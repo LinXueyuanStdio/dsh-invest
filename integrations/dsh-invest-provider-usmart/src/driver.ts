@@ -1,22 +1,25 @@
 import { createHash, randomBytes, sign } from 'node:crypto';
-import { identifier, json, list, number, parseJson, record } from 'dsh-invest-broker';
+import { executionError, identifier, json, list, number, parseJson, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
+const orders = 'order-center-sg/open-api/';
+const market = { exchangeType: 5, businessType: 'S' };
+
 function ticker(value: string) {
-  if (!/^[A-Z]{1,5}(?:\.[A-Z])?$/.test(value)) throw new Error('US stock symbol required');
+  if (!/^[A-Z]{1,5}(?:\.[A-Z])?$/.test(value)) throw executionError('not-covered', 'US stock symbol required');
   return value;
 }
 
 function session(ctx: BrokerContext) {
   const { token, uuid, channel, privateKey } = ctx.credentials;
   if (ctx.mode !== 'live' || !token || !channel || !privateKey || !uuid || !/^\d+$/.test(uuid)) {
-    throw new Error('Missing SG production credentials');
+    throw executionError('unauthorized', 'Missing SG production credentials');
   }
   // 只做用户编号匹配。令牌有效性由券商在每次请求时验证。
   const parts = token.split('.');
-  if (parts.length !== 3 || !parts[1]) throw new Error('Expected a uSMART login token');
+  if (parts.length !== 3 || !parts[1]) throw executionError('unauthorized', 'Expected a uSMART login token');
   const claims = record(parseJson(Buffer.from(parts[1], 'base64url').toString('utf8')));
-  if (identifier(claims.uuid) !== uuid) throw new Error('uSMART user mismatch');
+  if (identifier(claims.uuid) !== uuid) throw executionError('unauthorized', 'uSMART user mismatch');
   return { token, uuid, channel, privateKey };
 }
 
@@ -54,6 +57,7 @@ async function post(ctx: BrokerContext, path: string, params: Record<string, unk
       },
     }),
   );
+  if (response.code === 300101) throw executionError('unauthorized', 'uSMART token invalid');
   if (response.code !== 0) throw new Error('uSMART request failed');
   return record(response.data);
 }
@@ -64,18 +68,30 @@ function orderId(raw: unknown) {
   return id;
 }
 
-const orders = 'order-center-sg/open-api/';
-const market = { exchangeType: 5, businessType: 'S' };
+function orderState(code: number): Progress['status'] {
+  if (code === 0) return 'filled';
+  if ([6, 7, 61].includes(code)) return 'canceled';
+  if (code === -1 || code === 8) return 'rejected';
+  if ([1, 2, 3, 4, 5, 11].includes(code)) return 'open';
+  return 'unknown';
+}
 
-async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+async function todayOrder(ctx: BrokerContext, ref: OrderRef) {
   const id = orderId(ref.venueOrderId);
   const expected = serial(ctx, ref.clientOrderId);
   const seen = new Set<string>();
+  let expectedTotal: number | undefined;
   for (let pageNum = 1; pageNum <= 50; pageNum++) {
     const result = await post(ctx, orders + 'today-entrust', { ...market, pageNum, pageSize: 20 });
     const rows = list(result.list);
     const total = number(result.total);
-    if (number(result.pageNum) !== pageNum || !Number.isSafeInteger(total) || seen.size + rows.length > total)
+    expectedTotal ??= total;
+    if (
+      total !== expectedTotal ||
+      number(result.pageNum) !== pageNum ||
+      !Number.isSafeInteger(total) ||
+      seen.size + rows.length > total
+    )
       throw new Error('Invalid uSMART page');
     for (const row of rows) {
       const current = orderId(row.entrustId);
@@ -85,30 +101,22 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
       if (identifier(row.serialNo) !== expected || row.exchangeType !== 5 || row.moneyType !== 1 || row.flag !== '0') {
         throw new Error('uSMART order mismatch');
       }
-      const state = number(row.status);
-      const filledQty = number(row.businessAmount);
-      const totalQty = number(row.entrustAmount);
-      if (totalQty <= 0 || filledQty < 0 || filledQty > totalQty || (state === 0 && filledQty !== totalQty))
-        throw new Error('Invalid uSMART fills');
-      return {
-        status:
-          state === 0
-            ? 'filled'
-            : [6, 7, 61].includes(state)
-              ? 'canceled'
-              : [-1, 8].includes(state)
-                ? 'rejected'
-                : [1, 2, 3, 4, 5, 11].includes(state)
-                  ? 'open'
-                  : 'unknown',
-        filledQty,
-        avgPrice: filledQty ? number(row.businessAveragePrice) : undefined,
-      };
+      return row;
     }
-    if (seen.size === total) return { status: 'unknown', filledQty: 0 };
+    if (seen.size === total) return undefined;
     if (!rows.length) break;
   }
   throw new Error('Truncated uSMART order list');
+}
+
+function orderReport(row: Record<string, unknown> | undefined): Progress {
+  if (!row) return { status: 'unknown', filledQty: 0 };
+  const status = orderState(number(row.status));
+  const filledQty = number(row.businessAmount);
+  const total = number(row.entrustAmount);
+  if (total <= 0 || filledQty < 0 || filledQty > total || (status === 'filled' && filledQty !== total))
+    throw executionError('unknown', 'Invalid uSMART fills');
+  return { status, filledQty, avgPrice: filledQty ? number(row.businessAveragePrice) : undefined };
 }
 
 export const driver: BrokerDriver = {
@@ -129,7 +137,7 @@ export const driver: BrokerDriver = {
     const profile = await post(ctx, 'user-server-sg/open-api/get-user-info-with-market-for-stock/v1', {
       marketType: 5,
     });
-    if (profile.assetProp !== '0') throw new Error('uSMART US cash account required');
+    if (profile.assetProp !== '0') throw executionError('not-covered', 'uSMART US cash account required');
     const funds = await post(ctx, 'asset-center-sg/open-api/stock-asset', { exchangeType: 5 });
     const cash = number(funds.enableBalance);
     return {
@@ -164,13 +172,18 @@ export const driver: BrokerDriver = {
       },
       serialNo,
     );
-    if ([-1, 8].includes(number(reply.status))) throw new Error('uSMART rejected order');
+    if (orderState(number(reply.status)) === 'rejected') throw executionError('rejected', 'uSMART rejected order');
     return orderId(reply.entrustId);
   },
-  status,
+  async status(ctx, ref) {
+    return orderReport(await todayOrder(ctx, ref));
+  },
   async cancel(ctx, ref) {
-    const prior = await status(ctx, ref);
-    if (prior.status !== 'open') return prior.status === 'canceled';
+    const row = await todayOrder(ctx, ref);
+    const report = orderReport(row);
+    if (!row || report.status !== 'open') return report.status === 'canceled';
+    // 等待撤单、等待改单时，不能再次发起修改请求。
+    if ([4, 5].includes(number(row.status)) || report.filledQty === number(row.entrustAmount)) return false;
     const reply = await post(ctx, orders + 'modify-order', {
       actionType: 0,
       entrustAmount: 0,
@@ -178,6 +191,6 @@ export const driver: BrokerDriver = {
       entrustId: ref.venueOrderId,
     });
     if (orderId(reply.entrustId) !== ref.venueOrderId) throw new Error('uSMART cancel mismatch');
-    return (await status(ctx, ref)).status === 'canceled';
+    return orderReport(await todayOrder(ctx, ref)).status === 'canceled';
   },
 };

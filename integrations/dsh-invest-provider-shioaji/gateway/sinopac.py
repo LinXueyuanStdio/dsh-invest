@@ -54,14 +54,16 @@ class Sinopac:
         contract = self.api.contracts.get(symbol)
         require(contract.code == symbol and value(contract.security_type) == "STK")
         require(value(contract.exchange) in ("TSE", "OTC"))
+        action = sj.Action.Buy if args["side"] == "buy" else sj.Action.Sell
+        lots = args["qty"] // 1000
         order = sj.StockOrder(
-            account=self.account, price=args["price"], quantity=args["qty"] // 1000,
-            action=sj.Action.Buy if args["side"] == "buy" else sj.Action.Sell,
+            account=self.account, price=args["price"], quantity=lots, action=action,
             price_type=sj.StockPriceType.LMT, order_type=sj.OrderType.ROD,
             order_lot=sj.StockOrderLot.Common, order_cond=sj.StockOrderCond.Cash,
         )
         trade = self.api.place_order(contract, order)
         require(owner(trade.order.account) == self.key and trade.contract.code == symbol)
+        require(value(trade.order.action) == value(action) and trade.order.quantity == lots)
         require(value(trade.status.status) != "Failed")
         return order_key(trade)
 
@@ -79,25 +81,32 @@ class Sinopac:
         require(value(trade.order.order_lot) == "Common" and value(trade.order.order_cond) == "Cash")
         return trade
 
-    def status(self, args):
-        trade = self.lookup(args)
+    @staticmethod
+    def report(trade):
         report = trade.status
         state = {"PendingSubmit": "open", "PreSubmitted": "open", "Submitted": "open",
                  "PartFilled": "open", "Filled": "filled", "Cancelled": "canceled",
                  "Failed": "rejected"}.get(value(report.status), "unknown")
         fills = report.deals
         require(isinstance(fills, list) and len({d.seq for d in fills}) == len(fills))
-        require(all(d.quantity > 0 and d.price > 0 for d in fills))
+        # Common orders and each execution are reported in integer lots, unlike the position API.
+        require(type(trade.order.quantity) is int)
+        require(all(type(d.quantity) is int and d.quantity > 0 and d.price > 0 for d in fills))
         lots = sum(d.quantity for d in fills)
         require(lots == report.deal_quantity)
+        if value(report.status) == "PartFilled":
+            require(0 < lots < trade.order.quantity)
         price = sum(d.price * d.quantity for d in fills) / lots if lots else None
         return progress(state, trade.order.quantity * 1000, lots * 1000, price)
 
+    def status(self, args):
+        return self.report(self.lookup(args))
+
     def cancel(self, args, reserve):
         trade = self.lookup(args)
-        state = value(trade.status.status)
-        if state not in ("Submitted", "PartFilled", "PreSubmitted"):
-            return state == "Cancelled"
+        report = self.report(trade)
+        if value(trade.status.status) not in ("Submitted", "PartFilled", "PreSubmitted"):
+            return report["status"] == "canceled"
         if not reserve():
             return False
         self.api.cancel_order(trade)

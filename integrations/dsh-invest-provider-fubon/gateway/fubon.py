@@ -58,14 +58,17 @@ class Fubon:
         require(args["qty"] % 1000 == 0)
         price = Decimal(str(args["price"]))
         require(price % Decimal("0.01") == 0)
+        side = c.BSAction.Buy if args["side"] == "buy" else c.BSAction.Sell
         order = self.order(
             symbol=stock(args["ticker"]), price=format(price, "f"), quantity=args["qty"],
-            buy_sell=c.BSAction.Buy if args["side"] == "buy" else c.BSAction.Sell,
+            buy_sell=side,
             price_type=c.PriceType.Limit, market_type=c.MarketType.Common,
             time_in_force=c.TimeInForce.ROD, order_type=c.OrderType.Stock,
         )
         row = result(self.sdk.stock.place_order(self.account, order))
         require(owner(row) == self.key and row.stock_no == args["ticker"] and row.status not in (9, 90))
+        require(row.buy_sell == side and row.quantity == args["qty"])
+        require(row.market_type == c.MarketType.Common and row.order_type == c.OrderType.Stock)
         return order_id(row)
 
     def lookup(self, args):
@@ -77,17 +80,27 @@ class Fubon:
         require(row.order_type == self.constants.OrderType.Stock and row.market_type == self.constants.MarketType.Common)
         return row
 
-    def status(self, args):
-        row = self.lookup(args)
+    @staticmethod
+    def report(row):
+        require(type(row.quantity) is int and type(row.filled_qty) is int)
+        require((row.filled_qty == 0) == (row.filled_money == 0))
+        if row.status == 30:
+            require(row.filled_qty == 0)
+        elif row.status == 40:
+            require(0 < row.filled_qty < row.quantity)
         state = {0: "open", 4: "open", 8: "open", 10: "open", 30: "canceled",
                  40: "canceled", 50: "filled", 90: "rejected"}.get(row.status, "unknown")
         price = row.filled_money / row.filled_qty if row.filled_qty else None
         return progress(state, row.quantity, row.filled_qty, price)
 
+    def status(self, args):
+        return self.report(self.lookup(args))
+
     def cancel(self, args, reserve):
         row = self.lookup(args)
+        report = self.report(row)
         if row.status not in (0, 10):
-            return row.status in (30, 40)
+            return report["status"] == "canceled"
         if not reserve():
             return False
         reply = result(self.sdk.stock.cancel_order(self.account, row))

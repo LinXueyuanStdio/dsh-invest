@@ -1,27 +1,29 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import { identifier, json, list, number, record } from 'dsh-invest-broker';
+import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 function ticker(raw: string) {
-  if (!/^\d{5}$/.test(raw) || raw === '00000') throw new Error('Expected a five-digit HK symbol');
+  if (!/^\d{5}$/.test(raw) || raw === '00000') throw executionError('not-covered', 'Expected a five-digit HK symbol');
   return raw;
 }
 
 function account(ctx: BrokerContext) {
   const { accountId } = ctx.credentials;
-  if (ctx.mode !== 'live' || !accountId || !/^P\d+$/.test(accountId)) throw new Error('HK cash account required');
+  if (ctx.mode !== 'live' || !accountId || !/^P\d+$/.test(accountId))
+    throw executionError('unauthorized', 'HK cash account required');
   return { AccountID: accountId, AccountType: 'U' };
 }
 
 function check(ctx: BrokerContext, row: Record<string, unknown>) {
   const expected = account(ctx);
   if (row.AccountID !== expected.AccountID || row.AccountType !== expected.AccountType)
-    throw new Error('Chief account mismatch');
+    throw executionError('unauthorized', 'Chief account mismatch');
 }
 
 async function request(ctx: BrokerContext, path: string, method: 'GET' | 'POST', params: Record<string, string>) {
   const { appId, secret } = ctx.credentials;
-  if (!appId || !secret || !/^[\w+/\-]+={0,2}$/.test(secret)) throw new Error('Chief credentials required');
+  if (!appId || !secret || !/^[\w+/\-]+={0,2}$/.test(secret))
+    throw executionError('unauthorized', 'Chief credentials required');
   const nonce = randomBytes(8).toString('hex');
   const timestamp = String(ctx.now());
   const query = new URLSearchParams(params);
@@ -61,7 +63,15 @@ const openStates = new Set(
   ].flatMap((group) => group.split(' ')),
 );
 
-async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+function orderState(code: string): Progress['status'] {
+  if (openStates.has(code)) return 'open';
+  if (['801', '802', '831', '832'].includes(code)) return 'filled';
+  if (code === '402' || code === '403') return 'canceled';
+  if (code === '401') return 'rejected';
+  return 'unknown';
+}
+
+async function lookup(ctx: BrokerContext, ref: OrderRef): Promise<{ report: Progress; canCancel: boolean }> {
   account(ctx);
   const row = await request(ctx, 'stock/order/listSingle', 'GET', { OrderNo: orderNo(ref.venueOrderId) });
   check(ctx, row);
@@ -71,23 +81,26 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
   const state = identifier(row.Status);
   const filledQty = number(row.CumQty);
   const total = number(row.OrderQty);
-  const done = ['801', '802', '831', '832'].includes(state);
-  if (total <= 0 || filledQty < 0 || filledQty > total || (done && filledQty !== total))
+  const status = orderState(state);
+  if (total <= 0 || filledQty < 0 || filledQty > total || (status === 'filled' && filledQty !== total))
     throw new Error('Invalid Chief fill');
-  const open = openStates.has(state);
+  // 待撤仍是活动委托，但不能重复发起撤单。
+  const canCancel =
+    filledQty < total &&
+    (row.CanCancel === undefined || row.CanCancel === 'Y') &&
+    !['111', '211', '311', '511', '611', '711', '911'].includes(state);
   return {
-    status: done
-      ? 'filled'
-      : ['402', '403'].includes(state)
-        ? 'canceled'
-        : state === '401'
-          ? 'rejected'
-          : open
-            ? 'open'
-            : 'unknown',
-    filledQty,
-    avgPrice: filledQty ? number(row.AvgFilledPrice) : undefined,
+    canCancel,
+    report: {
+      status,
+      filledQty,
+      avgPrice: filledQty ? number(row.AvgFilledPrice) : undefined,
+    },
   };
+}
+
+async function status(ctx: BrokerContext, ref: OrderRef) {
+  return (await lookup(ctx, ref)).report;
 }
 
 export const driver: BrokerDriver = {
@@ -138,14 +151,14 @@ export const driver: BrokerDriver = {
       IsHeld: 'N',
       TimeInForce: 'DAY',
     });
-    if (result.RejectCode || String(result.Status) === '401') throw new Error('Chief rejected order');
+    if (result.RejectCode || String(result.Status) === '401') throw executionError('rejected', 'Chief rejected order');
     return orderNo(result.OrderNo);
   },
   status,
   async cancel(ctx, ref) {
     // 撤单请求只有单号，先核对原单所属账户。
-    const prior = await status(ctx, ref);
-    if (prior.status !== 'open') return prior.status === 'canceled';
+    const { report, canCancel } = await lookup(ctx, ref);
+    if (report.status !== 'open' || !canCancel) return report.status === 'canceled';
     const reply = await request(ctx, 'stock/order/cancel', 'POST', { OrderNo: ref.venueOrderId, Channel: 'K' });
     if (orderNo(reply.OrderNo) !== ref.venueOrderId) throw new Error('Chief cancel mismatch');
     return (await status(ctx, ref)).status === 'canceled';

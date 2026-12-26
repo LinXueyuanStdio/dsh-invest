@@ -1,9 +1,9 @@
 import { sign } from 'node:crypto';
-import { identifier, json, list, number, parseJson, record } from 'dsh-invest-broker';
+import { executionError, identifier, json, list, number, parseJson, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 function ticker(value: string) {
-  if (!/^[A-Z]{1,5}(?:\.[A-Z])?$/.test(value)) throw new Error('Expected US stock symbol');
+  if (!/^[A-Z]{1,5}(?:\.[A-Z])?$/.test(value)) throw executionError('not-covered', 'Expected US stock symbol');
   return value;
 }
 
@@ -11,13 +11,13 @@ function account(ctx: BrokerContext) {
   // 两个环境共用网关。官方综合账号 5–10 位数字，模拟账号 17 位数字。
   const id = identifier(ctx.credentials.accountId);
   const format = ctx.mode === 'testnet' ? /^\d{17}$/ : /^\d{5,10}$/;
-  if (!format.test(id)) throw new Error('Tiger account and mode mismatch');
+  if (!format.test(id)) throw executionError('unauthorized', 'Tiger account and mode mismatch');
   return id;
 }
 
 async function call(ctx: BrokerContext, method: string, business = {}) {
   const { privateKey, tigerId, token } = ctx.credentials;
-  if (!privateKey || !tigerId) throw new Error('Missing Tiger credentials');
+  if (!privateKey || !tigerId) throw executionError('unauthorized', 'Missing Tiger credentials');
   const now = new Date(ctx.now());
   const timestamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
     .toISOString()
@@ -82,35 +82,45 @@ function id(value: unknown) {
 function scaled(value: unknown, scale: unknown) {
   const digits = scale === undefined ? 0 : number(scale);
   if (!Number.isInteger(digits) || digits < 0 || digits > 12) throw new Error('Invalid Tiger quantity scale');
-  return number(value) / 10 ** digits;
+  const units = number(value);
+  if (!Number.isSafeInteger(units)) throw executionError('unknown', 'Invalid Tiger quantity');
+  return units / 10 ** digits;
 }
 
-async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+function orderState(code: string): Progress['status'] {
+  if (['Initial', 'Submitted', 'PendingSubmit', 'PendingCancel', '-1', '3', '5', '8'].includes(code)) return 'open';
+  if (code === '6' || code === 'Filled') return 'filled';
+  if (code === '4' || code === 'Cancelled') return 'canceled';
+  if (code === '-2' || code === 'Invalid') return 'rejected';
+  return 'unknown';
+}
+
+async function lookup(ctx: BrokerContext, ref: OrderRef): Promise<{ report: Progress; canCancel: boolean }> {
   const data = await call(ctx, 'orders', { id: id(ref.venueOrderId) });
   const rows = Array.isArray(data) || 'items' in record(data) ? items(data) : [record(data)];
-  if (!rows.length) return { status: 'unknown', filledQty: 0 };
+  if (!rows.length) return { report: { status: 'unknown', filledQty: 0 }, canCancel: false };
   const row = rows[0]!;
   checkStock(ctx, row);
   if (rows.length !== 1 || id(row.id) !== ref.venueOrderId) throw new Error('Tiger order mismatch');
   const filledQty = scaled(row.filledQuantity, row.filledQuantityScale);
   const total = scaled(row.totalQuantity, row.totalQuantityScale);
   const state = identifier(row.status);
-  const done = ['6', 'Filled'].includes(state);
-  const active = ['Initial', 'Submitted', 'PendingSubmit', 'PendingCancel', '-1', '3', '5', '8'].includes(state);
-  if (total <= 0 || filledQty < 0 || filledQty > total || (done && filledQty !== total))
+  const status = orderState(state);
+  if (total <= 0 || filledQty < 0 || filledQty > total || (status === 'filled' && filledQty !== total))
     throw new Error('Invalid Tiger fills');
+  const canCancel =
+    filledQty < total &&
+    (row.canCancel === undefined || row.canCancel === true) &&
+    row.cancelStatus !== 'RECEIVED' &&
+    state !== '3' &&
+    state !== 'PendingCancel';
   return {
-    status: done
-      ? 'filled'
-      : ['4', 'Cancelled'].includes(state)
-        ? 'canceled'
-        : ['-2', 'Invalid'].includes(state)
-          ? 'rejected'
-          : active
-            ? 'open'
-            : 'unknown',
-    filledQty,
-    avgPrice: filledQty ? number(row.avgFillPrice) : undefined,
+    canCancel,
+    report: {
+      status,
+      filledQty,
+      avgPrice: filledQty ? number(row.avgFillPrice) : undefined,
+    },
   };
 }
 
@@ -130,7 +140,7 @@ export const driver: BrokerDriver = {
   ticker,
   async snapshot(ctx) {
     const assets = record(await call(ctx, 'prime_assets'));
-    if (identifier(assets.accountId) !== account(ctx)) throw new Error('Tiger assets mismatch');
+    if (identifier(assets.accountId) !== account(ctx)) throw executionError('unauthorized', 'Tiger assets mismatch');
     const segments = list(assets.segments).filter((s) => s.category === 'S');
     if (segments.length !== 1) throw new Error('Expected securities segment');
     const segment = segments[0]!;
@@ -167,12 +177,14 @@ export const driver: BrokerDriver = {
     );
     return id(result.id);
   },
-  status,
+  async status(ctx, ref) {
+    return (await lookup(ctx, ref)).report;
+  },
   async cancel(ctx, ref) {
-    const prior = await status(ctx, ref);
-    if (prior.status !== 'open') return prior.status === 'canceled';
+    const { report, canCancel } = await lookup(ctx, ref);
+    if (report.status !== 'open' || !canCancel) return report.status === 'canceled';
     const reply = record(await call(ctx, 'cancel_order', { id: ref.venueOrderId }));
     if (id(reply.id) !== ref.venueOrderId) throw new Error('Tiger cancel mismatch');
-    return (await status(ctx, ref)).status === 'canceled';
+    return (await lookup(ctx, ref)).report.status === 'canceled';
   },
 };

@@ -1,21 +1,21 @@
 import { createHash } from 'node:crypto';
-import { identifier, list, number, record } from 'dsh-invest-broker';
+import { executionError, identifier, list, number, parseJson, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 type Params = Record<string, string>;
 function ticker(value: string) {
-  if (!/^\d{6}$/.test(value) || value === '000000') throw new Error('Six-digit KRX code required');
+  if (!/^\d{6}$/.test(value) || value === '000000') throw executionError('not-covered', 'Six-digit KRX code required');
   return value;
 }
 function account(ctx: BrokerContext) {
   const { accountId } = ctx.credentials;
-  if (!accountId || !/^\d{8}-01$/.test(accountId)) throw new Error('KIS account must end in -01');
+  if (!accountId || !/^\d{8}-01$/.test(accountId)) throw executionError('unauthorized', 'KIS account must end in -01');
   return { CANO: accountId.slice(0, 8), ACNT_PRDT_CD: '01' };
 }
 
 async function api(ctx: BrokerContext, op: string, tr: string, fields: Params, next = false) {
   const { appKey, appSecret, accessToken } = ctx.credentials;
-  if (!appKey || !appSecret || !accessToken) throw new Error('Missing KIS authorization');
+  if (!appKey || !appSecret || !accessToken) throw executionError('unauthorized', 'Missing KIS authorization');
   const base =
     ctx.mode === 'live' ? 'https://openapi.koreainvestment.com:9443' : 'https://openapivts.koreainvestment.com:29443';
   const data = { ...account(ctx), ...fields };
@@ -34,8 +34,10 @@ async function api(ctx: BrokerContext, op: string, tr: string, fields: Params, n
     },
     body: post ? JSON.stringify(data) : undefined,
   });
+  if (response.status === 401 || response.status === 403)
+    throw executionError('unauthorized', 'KIS authorization failed');
   if (response.status !== 200) throw new Error('KIS request failed');
-  const result = record(JSON.parse(await response.text()));
+  const result = record(parseJson(await response.text()));
   if (result.rt_cd !== '0') throw new Error('KIS request rejected');
   return { result, cont: response.headers?.get('tr_cont') };
 }
@@ -79,7 +81,7 @@ function orderId(ctx: BrokerContext, day: string, output: unknown) {
 }
 function parse(ctx: BrokerContext, ref: OrderRef) {
   const match = /^([a-f0-9]{16})\.(\d{8})\.(\d{5})\.(\d{10})$/.exec(ref.venueOrderId);
-  if (!match || match[1] !== scope(ctx)) throw new Error('KIS order scope mismatch');
+  if (!match || match[1] !== scope(ctx)) throw executionError('unauthorized', 'KIS order scope mismatch');
   return { day: match[2]!, branch: match[3]!, id: match[4]! };
 }
 async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
@@ -106,22 +108,22 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
     remaining = number(row.rmn_qty);
   const revoked = number(row.cnc_cfrm_qty),
     rejected = number(row.rjct_qty);
-  if (total <= 0 || [filledQty, remaining, revoked, rejected].some((n) => n < 0 || n > total))
-    throw new Error('Invalid KIS quantities');
-  return {
-    status:
-      filledQty === total
-        ? 'filled'
-        : rejected === total
-          ? 'rejected'
-          : !remaining && revoked + filledQty === total
-            ? 'canceled'
-            : remaining > 0 && row.cncl_yn === 'N'
-              ? 'open'
-              : 'unknown',
-    filledQty,
-    avgPrice: filledQty ? number(row.tot_ccld_amt) / filledQty : undefined,
-  };
+  const accounted = filledQty + remaining + revoked + rejected;
+  if (
+    total <= 0 ||
+    [total, filledQty, remaining, revoked, rejected].some((n) => !Number.isSafeInteger(n) || n < 0) ||
+    accounted > total
+  )
+    throw executionError('unknown', 'Invalid KIS quantities');
+  const amount = number(row.tot_ccld_amt);
+  if (!Number.isSafeInteger(amount) || amount < 0 || (filledQty === 0 ? amount !== 0 : amount === 0))
+    throw executionError('unknown', 'Invalid KIS fill amount');
+  let status: Progress['status'] = 'unknown';
+  if (filledQty === total) status = 'filled';
+  else if (rejected === total) status = 'rejected';
+  else if (revoked + filledQty === total) status = 'canceled';
+  else if (accounted === total && remaining > 0 && row.cncl_yn === 'N') status = 'open';
+  return { status, filledQty, avgPrice: filledQty ? amount / filledQty : undefined };
 }
 
 export const driver: BrokerDriver = {
@@ -163,7 +165,7 @@ export const driver: BrokerDriver = {
     };
   },
   async place(ctx, order) {
-    if (!Number.isSafeInteger(order.price)) throw new Error('Whole KRW price required');
+    if (!Number.isSafeInteger(order.price)) throw executionError('rejected', 'Whole KRW price required');
     const PDNO = ticker(order.ticker),
       ORD_UNPR = String(order.price);
     const buy = order.side === 'buy';
@@ -177,7 +179,7 @@ export const driver: BrokerDriver = {
       });
       const cash = record(result.output);
       if (number(cash.nrcvb_buy_amt) < order.qty * order.price || number(cash.nrcvb_buy_qty) < order.qty)
-        throw new Error('Insufficient KIS cash');
+        throw executionError('rejected', 'Insufficient KIS cash');
     }
     const day = today(ctx);
     const { result } = await api(ctx, 'order-cash', buy ? 'TTC0012U' : 'TTC0011U', {
@@ -194,7 +196,7 @@ export const driver: BrokerDriver = {
   status,
   async cancel(ctx, ref) {
     const { id, day, branch } = parse(ctx, ref);
-    if (today(ctx) !== day) throw new Error('KIS order is not from today');
+    if (today(ctx) !== day) throw executionError('rejected', 'KIS order is not from today');
     const prior = await status(ctx, ref);
     if (prior.status !== 'open') return prior.status === 'canceled';
     if (ctx.mode === 'live') {
@@ -204,7 +206,7 @@ export const driver: BrokerDriver = {
       );
       if (eligible.length !== 1) return false;
     }
-    if (day !== today(ctx)) throw new Error('KIS trading day changed');
+    if (day !== today(ctx)) throw executionError('rejected', 'KIS trading day changed');
     const { result } = await api(ctx, 'order-rvsecncl', 'TTC0013U', {
       KRX_FWDG_ORD_ORGNO: branch,
       ORGN_ODNO: id,

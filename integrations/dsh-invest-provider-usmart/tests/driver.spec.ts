@@ -95,3 +95,33 @@ it('rejects truncated data and never repeats an unconfirmed order', async () => 
     driver.status(fixture({ pageNum: 1, total: 1, list: [] }), { venueOrderId: '9', clientOrderId: 'a' }),
   ).rejects.toThrow();
 });
+
+it('preserves partial fills without re-sending a pending cancellation', async () => {
+  const entrustId = '123';
+  const ctx = fixture({ status: 1, entrustId });
+  const ref = { clientOrderId: ticket.clientOrderId, venueOrderId: await driver.place(ctx, ticket) };
+  const serialNo = ctx.fetch.mock.calls[0]![1]!.headers!['X-Request-Id'];
+  const row = {
+    serialNo,
+    entrustId,
+    status: 4,
+    moneyType: 1,
+    exchangeType: 5,
+    flag: '0',
+    entrustAmount: 2,
+    businessAmount: 1,
+    businessAveragePrice: 45,
+  };
+  const page = { pageNum: 1, total: 1, list: [row] };
+  ctx.rows.push(page, page);
+  expect(await driver.status(ctx, ref)).toEqual({ status: 'open', filledQty: 1, avgPrice: 45 });
+  expect(await driver.cancel(ctx, ref)).toBe(false);
+  expect(ctx.fetch).toHaveBeenCalledTimes(3);
+});
+it('classifies explicit broker rejection and invalid session credentials', async () => {
+  await expect(driver.place(fixture({ status: 8 }), ticket)).rejects.toMatchObject({ code: 'rejected' });
+  const ctx = fixture();
+  await expect(driver.snapshot({ ...ctx, credentials: { ...ctx.credentials, uuid: '1' } })).rejects.toMatchObject({
+    code: 'unauthorized',
+  });
+});

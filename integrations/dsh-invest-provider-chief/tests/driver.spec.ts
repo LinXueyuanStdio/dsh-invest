@@ -75,3 +75,18 @@ it('blocks other accounts, markets and uncertain retries', async () => {
   expect(missing.fetch).toHaveBeenCalledTimes(1);
   expect((await driver.status(fixture({ ...open, Status: '999' }), ref)).status).toBe('unknown');
 });
+
+it('keeps a partial order pending while a cancellation is in flight or forbidden', async () => {
+  for (const row of [
+    { ...open, Status: '611' },
+    { ...open, CanCancel: 'N' },
+  ]) {
+    const ctx = fixture(row, row);
+    expect(await driver.status(ctx, ref)).toEqual({ status: 'open', filledQty: 1, avgPrice: 21 });
+    expect(await driver.cancel(ctx, ref)).toBe(false);
+    expect(ctx.fetch).toHaveBeenCalledTimes(2);
+  }
+});
+it('signals a confirmed rejection separately from missing acknowledgement', async () => {
+  await expect(driver.place(fixture({ Status: '401' }), ticket)).rejects.toMatchObject({ code: 'rejected' });
+});

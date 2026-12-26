@@ -80,3 +80,22 @@ it('prevents paper/live confusion and refuses unknown or ambiguous orders', asyn
   await expect(driver.status(fixture([open, open]), ref)).rejects.toThrow();
   await expect(driver.status(fixture({ ...open, currency: 'HKD' }), ref)).rejects.toThrow();
 });
+
+it('never submits a second cancellation while reports still show a pending order', async () => {
+  for (const state of [
+    { status: 3 },
+    { status: 'PendingCancel' },
+    { canCancel: false },
+    { cancelStatus: 'RECEIVED' },
+  ]) {
+    const row = { ...open, ...state };
+    const ctx = fixture(row, row);
+    expect(await driver.status(ctx, ref)).toEqual({ status: 'open', filledQty: 1, avgPrice: 20 });
+    expect(await driver.cancel(ctx, ref)).toBe(false);
+    expect(ctx.fetch).toHaveBeenCalledTimes(2);
+  }
+});
+it('rejects precision loss on scaled integer quantities', async () => {
+  const report = { ...open, filledQuantity: '9007199254740993', filledQuantityScale: 10, totalQuantity: 1_000_000 };
+  await expect(driver.status(fixture(report), ref)).rejects.toThrow();
+});

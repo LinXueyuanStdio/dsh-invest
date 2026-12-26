@@ -19,7 +19,7 @@ class TestSinopac(unittest.TestCase):
         self.adapter = Sinopac(self.api, self.sj, "9A00-0123", [self.account])
         stock = Obj(code="2330", security_type="STK", exchange="TSE")
         self.api.contracts.get.return_value = stock
-        self.order = Obj(account=self.account, id="abc", quantity=4, order_lot="Common", order_cond="Cash")
+        self.order = Obj(account=self.account, id="abc", action="Buy", quantity=4, order_lot="Common", order_cond="Cash")
         self.report = Obj(id="abc", order_datetime=datetime.datetime(2026, 10, 5), status="PartFilled", deal_quantity=3,
                           deals=[Obj(seq="a", quantity=1, price=45), Obj(seq="b", quantity=2, price=48)])
         trade = Obj(order=self.order, status=self.report, contract=stock)
@@ -61,3 +61,19 @@ class TestSinopac(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.adapter.place(dict(ticker="2330", side="buy", price=48, qty=1000))
         self.api.place_order.assert_not_called()
+
+    def test_order_receipt_must_match_requested_lots(self):
+        self.order.quantity = 4000
+        with self.assertRaises(ValueError):
+            self.adapter.place(dict(ticker="2330", side="buy", price=48, qty=4000))
+        self.api.place_order.assert_called_once()
+
+    def test_fractional_common_lots_do_not_confirm_a_fill_or_cancel(self):
+        self.report.deals = [Obj(seq="a", quantity=1.5, price=46)]
+        self.report.deal_quantity = 1.5
+        ref = dict(venueOrderId="2026-10-05:abc")
+        with self.assertRaises(ValueError):
+            self.adapter.status(ref)
+        with self.assertRaises(ValueError):
+            self.adapter.cancel(ref, lambda: True)
+        self.api.cancel_order.assert_not_called()

@@ -23,7 +23,7 @@ class TestFubon(unittest.TestCase):
         self.gateway = Fubon(self.sdk, "6460-28", [self.account], self.constants, Obj)
         self.row = Obj(**self.key, status=10, seq_no="0007", date="2026/11/03", order_no="A23",
                        stock_no="2330", quantity=2000, filled_money=50000, filled_qty=1000,
-                       order_type=1, market_type=2)
+                       order_type=1, market_type=2, buy_sell=5)
         self.sdk.stock.get_order_results.return_value = ok([self.row])
 
     def test_account(self):
@@ -61,3 +61,19 @@ class TestFubon(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.gateway.place(dict(args, qty=1))
         self.sdk.stock.place_order.assert_called_once()
+
+    def test_acknowledgement_must_match_original_side(self):
+        self.row.buy_sell = self.constants.BSAction.Buy
+        self.sdk.stock.place_order.return_value = ok(self.row)
+        with self.assertRaises(ValueError):
+            self.gateway.place(dict(ticker="2330", side="sell", price=50, qty=2000))
+        self.sdk.stock.place_order.assert_called_once()
+
+    def test_partial_cancellation_needs_an_actual_partial_fill(self):
+        self.row.status = 40
+        self.row.filled_qty = 0
+        self.row.filled_money = 0
+        ref = dict(venueOrderId="2026/11/03:0007")
+        with self.assertRaises(ValueError):
+            self.gateway.cancel(ref, lambda: True)
+        self.sdk.stock.cancel_order.assert_not_called()
