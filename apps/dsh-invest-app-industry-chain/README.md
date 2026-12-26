@@ -1,14 +1,41 @@
-# dsh-invest-app-industry-chain
+# 产业链 · dsh-invest-app-industry-chain
 
-在 DSH 投资工作台的「产业链 / Chain」页沿工艺流向探索动力电池、光伏、输配电、半导体和人形机器人。应用独立安装，复用工作台已有的数据源。
+请先安装 dsh-invest-workbench。
+
+沿三维工艺图追踪产品从原料到成品的路径。选中一个环节，就能查看相关上市公司、行情和原料期货。支持半导体、人形机器人、动力电池、光伏和输配电五个主题。
+
+![半导体总览选中晶圆制造，底部显示相关公司和台积电行情](https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/chain-semiconductor.png)
+
+## 安装
+
+在 DSH 桌面端的「插件」页添加 `dsh-invest-app-industry-chain`。请使用安装工作台时的同一份配置。Web 版可用以下命令，已有工作台时跳过第一行。
 
 ```sh
-# 仓库根目录，已有本地核心和 provider 的开发环境
-pnpm --filter dsh-invest-app-industry-chain run build
-dsh plugin --profile web add apps/dsh-invest-app-industry-chain
+dsh plugin --profile web add dsh-invest-workbench
+dsh plugin --profile web add dsh-invest-app-industry-chain
 ```
 
-重启宿主并刷新客户端。开发环境如使用本地链接，请同时构建核心和使用的 provider。升级后由宿主原地迁移目录，正常定时刷新的股票目录会提前更新一次。应用不随工作台自动启用。
+重启 DSH 并刷新页面，在投资工作台的导航栏打开「产业链」。
+
+## 从一个产品开始
+
+**一颗 AI 芯片怎样封装？** 打开「半导体 → 封装与测试 → 爆炸图」，拖动滑杆观察 GPU、HBM、硅中介层与封装载板如何合在一起。点选 HBM，再从展开的面板进入「存储与 HBM」，追溯到 DRAM 和硅通孔。
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/chain-package.png" width="450" alt="芯片封装的六类部件">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/chain-discovery.png" width="450" alt="从产品关键词发现不同市场的上市公司">
+</p>
+
+**一个关节会用到哪些零件？** 打开「人形机器人」，点选减速器或丝杠查看相关公司，再点「组装整机」看它们回到机器人身上的位置。
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/chain-exploded.png" width="450" alt="人形机器人爆炸图与部件标注">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/chain-humanoid.png" width="450" alt="机器人组装完成后的整机视图">
+</p>
+
+**原料价格如何影响下游？** 在「动力电池」里选中铜箔，打开「追溯路径」查看上游投入和下游用途。切换到「原料」可查合约与结算日，点「AI 研究」可把当前数据带入对话。
+
+![动力电池工艺图与锂电铜箔相关公司行情](https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/chain-full.png)
 
 ## 读图与操作
 
@@ -21,6 +48,8 @@ dsh plugin --profile web add apps/dsh-invest-app-industry-chain
 - AI 研究使用当前节点、相邻环节、行情日期与期货结算价生成研究提示。优先打开宿主对话草稿，无法打开时复制提示。Agent 可调用 `chain.focus`，例如 `{"chain":"solar","node":"wafer"}`。支持 `battery`、`solar`、`grid`、`semiconductor` 和 `humanoid` 五个主题及半导体分图，例如 `{"chain":"chip-fab","node":"chip-cmp"}`。省略节点时定位到该链的重点产品。
 
 ## 数据与边界
+
+应用使用工作台已有的标的目录。升级后，宿主会原地迁移目录并为正常定时更新的股票目录提前安排一次刷新。新字段随数据源更新逐步补齐。
 
 | Scene | Dataset | 用途 |
 | --- | --- | --- |
@@ -54,3 +83,13 @@ dsh plugin --profile web add apps/dsh-invest-app-industry-chain
 - 半导体的工序与设备参照 [ASML 制造流程](https://www.asml.com/en/technology/all-about-microchips/how-microchips-are-made)、[台积电 CoWoS](https://www.tsmc.com/english/dedicatedFoundry/technology/cowos) 和 [Advantest 测试体系](https://www.advantest.com/en/about/business/)。制程中反复发生的工序用汇入晶圆制造的多条投入边表示。
 - 人形机器人的驱动和机械件参考 [TI 电机控制](https://www.ti.com/document-viewer/lit/html/slla659a)、[Schaeffler 执行器与轴承](https://www.schaeffler.com/en/media/press-releases/press-releases-detail.jsp?id=88086592) 和 [Harmonic Drive 应用资料](https://www.hds.co.jp/english/products/example/)。训练与落地参考 [NVIDIA Isaac GR00T](https://developer.nvidia.com/isaac/gr00t)、[优必选工业人形机器人](https://www.ubtrobot.com/en/humanoid/products/walker-s) 与 [现代汽车工厂试点](https://www.hyundaimotorgroup.com/en/tv/atlas-robot-hmgma-end-to-end-task-evolution)。
 - 能源链参考 IEA 的[电池供应链](https://www.iea.org/reports/global-supply-chains-of-ev-batteries)和[光伏供应链](https://www.iea.org/reports/solar-pv-global-supply-chains/)，以及 [Hitachi Energy 换流变压器](https://www.hitachienergy.com/products-and-solutions/transformers/power-transformers/hvdc-converter-transformers/hvdc-classic-converter-transformers)。
+
+
+## 本地开发
+
+在仓库根目录构建核心和所需的数据源，再构建并加载本应用。
+
+```sh
+pnpm --filter dsh-invest-app-industry-chain run build
+dsh plugin --profile web add apps/dsh-invest-app-industry-chain
+```

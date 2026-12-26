@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "世界",
-    "description": "可旋转的三维地球：按世界银行发展指标着色，联动国家档案、全球排名、对比与 AI 研究提示；世界银行数据来自 provider，国界来自 Natural Earth。"
+    "description": "请先安装 dsh-invest-workbench。在三维地球上探索世界银行发展指标、全球股指和汇率。选中一个国家查看历年趋势与世界排名，对比多个国家，带着数据发起 AI 研究。"
   }
 }

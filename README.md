@@ -117,7 +117,8 @@
 |---|---|
 | 首页 | 发现卡片、热榜、引导 |
 | 行情 | 全球到 A 股，指数、板块、个股 |
-| 世界（独立应用） | World Bank 指标着色的地球、国家数据表、国家档案、对比与 AI 可控制 |
+| [产业链](#产业链)（独立应用） | 追踪上下游、按产品发现全球标的、拆装人形机器人与芯片封装 |
+| [世界](#世界)（独立应用） | 在三维地球上查看发展指标、国家对比、全球股指与汇率 |
 | 图表 | 指标、画线、叠加、多图 |
 | 自选 | 一句话选股、动态分组、AI 列、大表 |
 | 资产 | 账户与策略两种视角，敞口与盈亏 |
@@ -462,28 +463,51 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 | [SX Bet](https://sx.bet)                                 | [![sxbet](https://github.com/user-attachments/assets/6d1d1e37-2b9c-4011-93c6-c9c25cd2c2f7)](https://sx.bet)                                  | sxbet       | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.sx.bet)                                                           |
 <!--- end prediction list -->
 
+## 精选应用案例
+
+请先安装 dsh-invest-workbench。以下两个应用独立发布，可按需添加到同一份 DSH 配置。桌面端在「插件」页输入应用包名，Web 版可使用下方命令。安装后重启 DSH 并刷新页面。
+
 ### 产业链
 
-[产业链应用](./apps/dsh-invest-app-industry-chain) 可独立安装到工作台。沿动力电池、光伏或输配电的三维工艺图查看原料期货、环节涨跌和成交占比，点选产品可继续查看相关公司和分时行情。
+[产业链](./apps/dsh-invest-app-industry-chain) 把半导体、人形机器人、动力电池、光伏和输配电画成可交互的三维工艺图。点选产品，就能沿连线查看上游投入、下游用途和相关上市公司。
 
-### 🌍 精选应用样例：世界
+```sh
+dsh plugin --profile web add dsh-invest-app-industry-chain
+```
 
-世界应用独立发布，可单独安装；它使用整合包中已有的 World Bank 与 Natural Earth 数据源，把发展指标落到一颗可探索的地球上。已经装过工作台时，只需再添加 `dsh-invest-app-world`；没装工作台时，请同时安装核心包与这两个数据源。
-
-<p align="center"><img src="./assets/readme/world.png" width="100%" alt="按发展指标着色的地球，标注国家与当前指标值"></p>
+![半导体总览与晶圆制造环节的全球公司行情](./assets/readme/chain-semiconductor.png)
 
 <table align="center">
   <tr>
-    <td align="center"><img src="./assets/readme/world-table.png" width="300" alt="国家数据表：悬停美国一行，地球定位到美国并显示详情"></td>
-    <td align="center"><img src="./assets/readme/world-country.png" width="300" alt="国家档案：当前指标、世界排名与年度趋势"></td>
+    <td align="center"><img src="./assets/readme/chain-exploded.png" width="450" alt="人形机器人爆炸图与关节零件"></td>
+    <td align="center"><img src="./assets/readme/chain-package.png" width="450" alt="芯片封装爆炸图中的 GPU、HBM 和硅中介层"></td>
   </tr>
 </table>
 
-- **用地球看发展**：把当前发展指标铺到国家轮廓上，看全球差距与年度变化；十个议题、七十个策展指标，可搜索完整的世界银行发展指标目录。
-- **国家数据表**：按当前指标列出有数据的国家，显示排名、指标值与变化。悬停任意一行，地球会定位并缩放到该国，同步显示当前指标、变化、世界排名和发展画像；点击进入完整档案。
-- **国家档案与比较**：一个国家的年度趋势和十二项发展画像，可与最多三个国家并排比较。
-- **AI 可控制**：在对话里指定国家、指标、年份或对比，DSH 会把世界页打开到对应视角；`world.focus` 与 `world.compare` 也供 agent 调用。
-- **精选应用样例**：`dsh-invest-app-world` 是给下游开发者的参考实现：复用已有的 World Bank 与 Natural Earth 数据源，把页面、AI 控制与前端交互串成一个独立应用。
+- 在七张半导体分图中**追踪一颗芯片**。从 HBM 追到 DRAM、硅通孔和堆叠工序，再切到封装图查看它如何与 GPU 合封。
+- 拖动滑杆**拆装人形机器人**，选中减速器、丝杠或传感器可查看相关企业。
+- 在「发现」中**按市场和产品筛选标的**，查看主营、公告与报价。工艺连线仅表示投入产出方向，企业间的供货关系需另查披露。
+
+### 世界
+
+[世界](./apps/dsh-invest-app-world) 把世界银行发展指标铺到可旋转的地球上。选择人均 GDP 等指标，就能比较各国水平和年度变化，也可以切换到全球股指和汇率。
+
+```sh
+dsh plugin --profile web add dsh-invest-app-world
+```
+
+![三维地球按人均 GDP 着色，标注国家、数值与年份](./assets/readme/world.png)
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="./assets/readme/world-table.png" width="300" alt="悬停数据表中的美国，地球同步定位"></td>
+    <td align="center"><img src="./assets/readme/world-country.png" width="300" alt="国家档案中的世界排名和年度趋势"></td>
+  </tr>
+</table>
+
+- 从十个议题、七十个精选指标中选择，或**搜索世界银行发展指标目录**。悬停表格中的一行，地球会定位到对应国家。
+- 在档案里查看十二项发展指标和年度趋势，最多可**并排比较三个国家**。不同国家的最新数据可能来自不同年份。
+- 在对话中指定国家、指标和年份，或从当前视图**生成 AI 研究提示**。应用提供 `world.focus` 和 `world.compare` 两个动作。
 
 ## 🏗️ 架构：核心很小，能力都是注册进来的
 

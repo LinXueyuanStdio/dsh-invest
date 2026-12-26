@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-app-world",
-  "description": "DSH 投资「世界」应用：按真实发展指标着色的可交互地球，联动世界银行 71 个数据库的指标、国家档案、对比与 AI 研究提示；下游应用的参考实现。 | DSH Invest World app: an interactive globe coloured by real development indicators, linked to World Bank data, country profiles, comparisons and AI research prompts; a reference for downstream apps.",
+  "description": "请先安装 dsh-invest-workbench。在三维地球上探索世界银行发展指标、全球股指和汇率。选中一个国家查看历年趋势与世界排名，对比多个国家，带着数据发起 AI 研究。 | Please install dsh-invest-workbench first. Explore World Bank indicators, stock indices and exchange rates on a 3D globe. See national trends and rankings, compare countries and start an AI research conversation with the selected data.",
   "icon": "icon.svg",
   "version": "0.1.3",
   "type": "module",
@@ -30,6 +30,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "screenshot.json",
+    "screenshots.json",
     "README.md",
     "CHANGELOG.md",
     "THIRD-PARTY-NOTICES.md",
@@ -51,9 +53,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/LinXueyuanStdio/dsh-invest.git"
+    "url": "git+https://github.com/LinXueyuanStdio/dsh-invest.git",
+    "directory": "apps/dsh-invest-app-world"
   },
-  "homepage": "https://github.com/LinXueyuanStdio/dsh-invest#readme",
+  "homepage": "https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-app-world#readme",
   "bugs": {
     "url": "https://github.com/LinXueyuanStdio/dsh-invest/issues"
   },

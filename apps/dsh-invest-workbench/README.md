@@ -59,7 +59,7 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 每个源仍然是它自己那个包:可以单独安装、单独卸载、单独发版。
 
 只发 `next` 的独立插件(`dsh-invest-canvas`、`dsh-invest-provider-viben`)不在这个组合里,
-需要单独安装。`dsh-invest-app-world` 也独立发布，不随工作台安装。
+需要单独安装。「产业链」和「世界」也独立发布。装好工作台后，可在同一配置中按需添加 `dsh-invest-app-industry-chain` 或 `dsh-invest-app-world`。
 
 Pine 是 AGPL-3.0-only,与 MIT 的其余包**分开分发**;装 workbench 等于把它一并带进 profile。
 不想要它的用户应当改成单装,而不是装 workbench 后再关掉(开关只卸载条目,包仍在依赖里)。

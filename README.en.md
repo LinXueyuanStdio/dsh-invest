@@ -116,6 +116,8 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 |---|---|
 | Home | Discover cards, hot lists, guide |
 | Markets | Global to A-shares, indices, sectors and stocks |
+| [Chain](#chain) (add-on) | Explore production stages, find listed companies by product and assemble 3D models |
+| [World](#world) (add-on) | Compare development indicators, stock indices and exchange rates on a globe |
 | Charting | Indicators, drawings, overlays, many charts |
 | Watchlist | Screening in one line, dynamic groups, AI columns, large tables |
 | Assets | Account or strategy view, exposure and P&L |
@@ -463,6 +465,52 @@ CCXT declares support for 9 prediction markets (not wired into this repository; 
 | [predict.fun](https://predict.fun)                       | [![predictfun](https://github.com/user-attachments/assets/9fb5dccf-faa3-4b5a-b144-81d6994bc598)](https://predict.fun)                        | predictfun  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.predict.fun)                                                      |
 | [SX Bet](https://sx.bet)                                 | [![sxbet](https://github.com/user-attachments/assets/6d1d1e37-2b9c-4011-93c6-c9c25cd2c2f7)](https://sx.bet)                                  | sxbet       | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.sx.bet)                                                           |
 <!--- end prediction list -->
+
+## Featured apps
+
+Please install dsh-invest-workbench first. Add either app to the same DSH profile. On desktop, enter its package name on the Plugins page. For the web profile, use the commands below. Restart DSH and refresh the page after installation.
+
+### Chain
+
+[Chain](./apps/dsh-invest-app-industry-chain) maps semiconductors, humanoid robots, EV batteries, solar power and electricity grids in 3D. Select a product to trace its inputs, explore downstream uses and find listed companies.
+
+```sh
+dsh plugin --profile web add dsh-invest-app-industry-chain
+```
+
+![Semiconductor production stages and market quotes for foundries](./assets/readme/chain-semiconductor.png)
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="./assets/readme/chain-exploded.png" width="450" alt="Exploded view of a humanoid robot and its joints"></td>
+    <td align="center"><img src="./assets/readme/chain-package.png" width="450" alt="GPU, HBM and silicon interposer in a chip package"></td>
+  </tr>
+</table>
+
+- **Trace a chip.** Explore seven semiconductor maps. Follow HBM back to DRAM, through-silicon vias and die stacking, then see how HBM fits alongside a GPU.
+- **Assemble a robot.** Select a gear reducer, screw or sensor to see related companies. Drag the slider to see where each part fits.
+- **Check the evidence.** Filter listings by market and product, then review business descriptions, filings and quotes. Process links show how products are used. Verify supplier relationships separately.
+
+### World
+
+[World](./apps/dsh-invest-app-world) maps World Bank indicators on a rotatable globe. Compare GDP per capita and annual changes across countries, or switch to stock indices and exchange rates.
+
+```sh
+dsh plugin --profile web add dsh-invest-app-world
+```
+
+![GDP per capita by country and observation year](./assets/readme/world.png)
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="./assets/readme/world-table.png" width="300" alt="Hovering over the United States in the country table"></td>
+    <td align="center"><img src="./assets/readme/world-country.png" width="300" alt="Country profile with ranking and annual trend"></td>
+  </tr>
+</table>
+
+- **Explore the data.** Choose from 70 indicators across ten topics or search the World Development Indicators catalog. Hover over a table row to locate that country.
+- **Compare countries.** View twelve indicators and annual trends in a country profile. Compare up to three countries side by side and check their observation years.
+- **Continue in chat.** Ask DSH to show a country, indicator and year, or start a research prompt from the current view. The app exposes `world.focus` and `world.compare`.
 
 ## 🏗️ Architecture: a small core, everything else registers in
 

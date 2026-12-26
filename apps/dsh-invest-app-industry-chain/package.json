@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-app-industry-chain",
-  "description": "探索全球三维产业链，拆装人形机器人，追溯工艺路径并联动标的行情、原料期货和 AI 研究。 | Explore global supply chains in 3D, assemble a humanoid robot and trace products to stocks, commodity futures and AI research.",
+  "description": "请先安装 dsh-invest-workbench。在三维产业图上追踪半导体、人形机器人、动力电池、光伏和输配电的上下游。拆装机器人和芯片封装，按产品发现全球上市公司，查看行情与公告。 | Please install dsh-invest-workbench first. Trace semiconductor, humanoid robot, battery, solar and power grid supply chains in 3D. Explore exploded views of robots and chip packages, find listed companies by product and check quotes and filings.",
   "icon": "icon.svg",
   "version": "0.1.0",
   "type": "module",
@@ -29,6 +29,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "screenshot.json",
+    "screenshots.json",
     "README.md",
     "CHANGELOG.md",
     "THIRD-PARTY-NOTICES.md",
@@ -48,9 +50,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/LinXueyuanStdio/dsh-invest.git"
+    "url": "git+https://github.com/LinXueyuanStdio/dsh-invest.git",
+    "directory": "apps/dsh-invest-app-industry-chain"
   },
-  "homepage": "https://github.com/LinXueyuanStdio/dsh-invest#readme",
+  "homepage": "https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-app-industry-chain#readme",
   "bugs": {
     "url": "https://github.com/LinXueyuanStdio/dsh-invest/issues"
   },

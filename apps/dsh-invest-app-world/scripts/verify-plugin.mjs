@@ -29,6 +29,18 @@ const peers = pkg.peerDependencies ?? {};
 check(String(peers['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
 check(pkg.license === 'MIT', `清单 license 是 MIT（${pkg.license}）`);
 
+const screenshots = await readFile(new URL('../screenshots.json', import.meta.url), 'utf8');
+const urls = JSON.parse(screenshots);
+check(
+  Array.isArray(urls) && urls.length >= 1 && urls.length <= 8 && new Set(urls).size === urls.length
+    && urls.every((url) => typeof url === 'string' && url.startsWith('https://raw.githubusercontent.com/')),
+  '商店截图为 1 到 8 张不重复的 GitHub 托管图片',
+);
+check(
+  screenshots === await readFile(new URL('../screenshot.json', import.meta.url), 'utf8'),
+  '两份商店截图清单一致',
+);
+
 console.log('打包内容:');
 let files = null;
 try {
@@ -44,7 +56,7 @@ try {
 }
 
 if (files !== null) {
-  for (const one of ['lib/index.js', 'lib/client.js', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'README.md', 'THIRD-PARTY-NOTICES.md', 'icon.svg']) {
+  for (const one of ['lib/index.js', 'lib/client.js', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'screenshot.json', 'screenshots.json', 'README.md', 'THIRD-PARTY-NOTICES.md', 'icon.svg']) {
     check(files.includes(one), `包里含 ${one}`);
   }
   const leaked = files.filter(

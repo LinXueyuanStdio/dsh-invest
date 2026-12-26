@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "World",
-    "description": "A rotatable globe coloured by World Bank development indicators, linked to country profiles, global rankings, comparisons and AI research prompts; World Bank data comes from providers and boundaries from Natural Earth."
+    "description": "Please install dsh-invest-workbench first. Explore World Bank indicators, stock indices and exchange rates on a 3D globe. See national trends and rankings, compare countries and start an AI research conversation with the selected data."
   }
 }
