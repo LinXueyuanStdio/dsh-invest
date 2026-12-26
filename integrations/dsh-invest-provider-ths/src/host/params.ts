@@ -18,6 +18,9 @@ function checkCodes(path: string, value: string, plural: boolean) {
 export function validateQuery(path: string, p: Record<string, string | number | boolean>) {
   if (typeof p.thscode === 'string') checkCodes(path, p.thscode, false);
   if (typeof p.thscodes === 'string') checkCodes(path, p.thscodes, true);
+  if (typeof p.varieties === 'string' && !/^[A-Z]+(?:,[A-Z]+){0,4}$/u.test(p.varieties)) invalid('Expected 1–5 uppercase varieties');
+  if (typeof p.variety === 'string' && (!/^[A-Z]+$/u.test(p.variety)
+    || String(p.thscode).match(/^[a-z]+/iu)?.[0].toUpperCase() !== p.variety)) invalid('Variety must match contract');
   if ((p.start === undefined) !== (p.end === undefined)) invalid('Supply both start and end');
   if (typeof p.start === 'number' && typeof p.end === 'number') {
     const end = new Date(p.start);

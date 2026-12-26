@@ -14,7 +14,7 @@ export interface Endpoint {
   title: { zh: string; en: string };
   params: Record<string, Field>;
   /** Collection field. Details without a collection use a required scalar instead. */
-  collection: string | null;
+  collection: string | { identity: string };
 }
 const text: Field = { type: 'string' };
 const required = { ...text, required: true };
@@ -24,7 +24,7 @@ function int(minimum = 0, maximum = Number.MAX_SAFE_INTEGER): Field {
 function choice(...values: (string | number)[]): Field {
   return { type: typeof values[0] === 'number' ? 'integer' : 'string', enum: values };
 }
-function endpoint(slug: string, path: string, zh: string, en: string, params: Record<string, Field>, collection: string | null = 'item'): Endpoint {
+function endpoint(slug: string, path: string, zh: string, en: string, params: Record<string, Field>, collection: string | { identity: string } = 'item'): Endpoint {
   return { id: 'ths:api-' + slug, path, title: { zh, en }, params, collection };
 }
 
@@ -76,7 +76,7 @@ export const endpoints: Endpoint[] = [
   endpoint('ladder', '/api/a-share/special-data/limit-up-ladder', '连板天梯', 'Limit-up streaks',
     {}),
   endpoint('department-record', '/api/a-share/special-data/dragon-tiger-department-classic-record', '营业部经典战绩', 'Broker branch highlights',
-    { department_id: required }, null),
+    { department_id: required }, { identity: 'department_id' }),
   endpoint('department-history', '/api/a-share/special-data/dragon-tiger-department-history', '营业部历史上榜记录', 'Broker branch history',
     { department_id: required, page: int(1), size: int(1, 30), min_net_buy_amount: choice(5000000, 30000000, 50000000, 100000000), sort_field: choice('trade_date', 'change_ratio', 'net_buy_amount'), sort_dir: choice('asc', 'desc') }),
   endpoint('financial-indicators', '/api/a-share/financials/indicators', '财务指标数据', 'Financial indicators',
@@ -108,7 +108,7 @@ export const endpoints: Endpoint[] = [
   endpoint('index-history-batch', '/api/a-share-index/prices/historical-batch', '指数批量历史 K 线', 'Batch index bars',
     { thscodes: required, interval: must(choice('1d')), start: must(int()), end: must(int()) }),
   endpoint('article', '/api/news/article/detail', '资讯详情', 'News article',
-    { client_type: must(choice('WEB', 'WEB_ENCRYPTED', 'PC', 'PC_LIST')), encoded_seq: required }, null),
+    { client_type: must(choice('WEB', 'WEB_ENCRYPTED', 'PC', 'PC_LIST')), encoded_seq: required }, { identity: 'encoded_seq' }),
   endpoint('topics', '/api/news/topic/hot-list', '热门深度专题', 'Trending topics',
     { cursor: text, limit: int(1, 10), important_only: { type: 'boolean' } }, 'items'),
   endpoint('anomaly-history', '/api/news/anomaly/analysis', '日期范围异动解读', 'Activity history',
@@ -122,7 +122,7 @@ export const endpoints: Endpoint[] = [
   endpoint('notices', '/api/news/notice/list', '个股公告列表', 'Announcements',
     { thscode: required, ctime: text, limit: int(1, 100), classify: text }, 'items'),
   endpoint('notice', '/api/news/notice/detail', '公告详情与解读', 'Announcement analysis',
-    { seq: required }, null),
+    { seq: required }, { identity: 'seq' }),
   endpoint('ipo', '/api/a-share/ipo/calendar-list', '新股发行与申购', 'A-share IPO calendar',
     { market: must(choice('sh_sz', 'bj')), status: must(choice('upcoming', 'subscribable', 'awaiting_listing')) }),
   endpoint('hk-applications', '/api/hk-share/ipo/application-list', '港股新股递表记录', 'HK listing applications',
@@ -130,7 +130,7 @@ export const endpoints: Endpoint[] = [
   endpoint('hk-ipo', '/api/hk-share/ipo/calendar-list', '港股认购与待上市日历', 'HK IPO calendar',
     { status: must(choice('subscribable', 'awaiting_listing')) }),
   endpoint('hk-issue', '/api/hk-share/ipo/issue-detail', '港股新股发行详情', 'HK offering details',
-    { issue_code: required }, null),
+    { issue_code: required }, { identity: 'issue_code' }),
   endpoint('fund-company', '/api/fund/companies/detail', '基金公司详情', 'Fund company',
     { company_id: required }),
   endpoint('fund-profile', '/api/fund/profile/detail', '基金基本资料', 'Fund profile',
@@ -197,4 +197,56 @@ export const endpoints: Endpoint[] = [
     { thscode: required }),
   endpoint('fund-dividends', '/api/fund/corporate-actions/dividends', '基金分红记录', 'Fund dividends',
     { thscode: required }),
+  endpoint('futures-trading-schedule', '/api/futures/calendar/trading-schedule', '期货交易日', 'Futures trading calendar',
+    { thscode: required, start_date: required, end_date: required }, 'trade_dates'),
+  endpoint('futures-session', '/api/futures/calendar/session-timeline', '期货交易时间轴', 'Futures sessions',
+    { thscode: required }, 'trade_stages'),
+  endpoint('options-session', '/api/options/calendar/session-timeline', '期权交易时间轴', 'Options sessions',
+    { thscode: required }, 'trade_stages'),
+  endpoint('futures-varieties', '/api/futures/varieties/list', '期货品种资料', 'Futures varieties',
+    {}),
+  endpoint('futures-plates', '/api/futures/variety-plates/list', '期货品种板块', 'Futures sectors',
+    {}),
+  endpoint('futures-contract', '/api/futures/contracts/detail', '期货合约详情', 'Futures contract',
+    { thscode: required }, { identity: 'thscode' }),
+  endpoint('futures-contracts', '/api/futures/contracts/list', '期货合约基础信息列表', 'Futures directory',
+    { limit: int(1, 1000), offset: int() }),
+  endpoint('futures-intraday', '/api/futures/prices/intraday', '期货分时', 'Intraday futures',
+    { thscode: required, session: choice('pre_market', 'intraday', 'post_market'), trade_date: choice('0') }),
+  endpoint('futures-daily', '/api/futures/prices/daily', '期货K线', 'Daily futures',
+    { thscode: required, start: int(), end: int(), time_period: choice('day_1') }),
+  endpoint('futures-continuous', '/api/futures/contracts/main-continuous-list', '期货主连资料', 'Continuous contracts',
+    {}),
+  endpoint('futures-main', '/api/futures/contracts/main-list', '期货主力合约', 'Main contracts',
+    {}),
+  endpoint('futures-secondary', '/api/futures/contracts/secondary-main-list', '期货次主力合约', 'Secondary contracts',
+    {}),
+  endpoint('futures-indices', '/api/futures/contracts/commodity-index-list', '商品指数合约列表', 'Commodity indices',
+    {}),
+  endpoint('options-varieties', '/api/options/varieties/list', '期权品种资料', 'Options varieties',
+    {}),
+  endpoint('options-contract', '/api/options/contracts/detail', '期权合约详情', 'Option contract',
+    { thscode: required }, { identity: 'thscode' }),
+  endpoint('options-contracts', '/api/options/contracts/list', '期权合约基础信息列表', 'Options directory',
+    { limit: int(1, 1000), offset: int() }),
+  endpoint('options-intraday', '/api/options/prices/intraday', '期权分时', 'Intraday options',
+    { thscode: required, session: choice('pre_market', 'intraday', 'post_market'), trade_date: choice('0') }),
+  endpoint('options-daily', '/api/options/prices/daily', '期权K线', 'Daily options',
+    { thscode: required, start: int(), end: int(), time_period: choice('day_1') }),
+  endpoint('futures-positions', '/api/futures/positions/variety-daily', '期货品种日持仓', 'Positions by variety',
+    { date: required }),
+  endpoint('futures-company-positions', '/api/futures/positions/company-variety-daily', '期货公司品种日持仓', 'Broker positions',
+    { date: required, varieties: required }),
+  endpoint('futures-contract-positions', '/api/futures/positions/contract-daily', '期货公司合约日持仓', 'Positions by contract',
+    { thscode: required, variety: required, date: required }, 'position_item'),
+  endpoint('futures-position-history', '/api/futures/positions/contract-historical', '期货公司合约历史持仓', 'Position history',
+    { thscode: required, variety: required, company: required, start_date: required }, 'position_item'),
+  endpoint('futures-companies', '/api/futures/positions/company-list', '期货公司列表', 'Futures brokers',
+    {}),
+  endpoint('futures-basis', '/api/futures/basis/main-continuous-latest', '期货主连最新基差', 'Latest basis',
+    {}),
+  endpoint('futures-basis-history', '/api/futures/basis/historical', '期货历史基差', 'Basis history',
+    { thscode: required, spot_indicator_id: text }),
+  endpoint('futures-warehouse', '/api/futures/warehouse-receipts/historical', '期货历史仓单', 'Warehouse receipts',
+    { thscode: required, start_date: required, end_date: required }),
 ];

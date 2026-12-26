@@ -42,3 +42,38 @@ it('preserves QDII array results, manager IDs and opaque cursors', async () => {
   expect((await read('fund-news', { thscode: '510300.SH', offset: 'a+b/=' })).url.searchParams.get('offset')).toBe('a+b/=');
   await expect(read('qdii-summary', { tab: 'foo' })).rejects.toMatchObject({ code: 'bad-args' });
 });
+
+it('rejects truncated batch groups and missing detail identities', async () => {
+  await expect(read('income-batch', { thscodes: '600519.SH', period: 'annual' },
+    { item: [{ thscode: '600519.SH' }] })).rejects.toMatchObject({ code: 'upstream-error' });
+  await expect(read('options-contract', { thscode: 'IO2601-C-4000.CFE' }, {})).rejects.toMatchObject({ code: 'upstream-error' });
+});
+
+it('keeps contract expiration, continuous symbols and night trading dates intact', async () => {
+  const thscode = 'IO2601-C-4000.CFE';
+  const contract = { thscode, end_date: '2026-01-16', strike_price: 4000, option_type: 'C' };
+  expect((await read('options-contract', { thscode }, contract)).result).toEqual(contract);
+  const continuous = { item: [{ thscode: 'CU.L8' }] };
+  expect((await read('futures-continuous', {}, continuous)).result).toEqual(continuous);
+  const night = { date: '2026-01-06', item: [{ timestamp: Date.parse('2026-01-05T21:00:00+08:00'), price: null }] };
+  expect((await read('futures-intraday', { thscode: 'CU2601.SHF', trade_date: '0' }, night)).result).toEqual(night);
+  await expect(read('options-intraday', { thscode, trade_date: '2026-01-05' })).rejects.toMatchObject({ code: 'bad-args' });
+  await expect(read('options-daily', { thscode, time_period: 'minute_1' })).rejects.toMatchObject({ code: 'bad-args' });
+  await expect(read('futures-daily', { thscode: 'CU2601.SHF', start: 1 })).rejects.toMatchObject({ code: 'bad-args' });
+});
+
+it('checks futures variety and preserves broker sides, signed basis and warehouse units', async () => {
+  const thscode = 'CU2601.SHF';
+  const date = '2026-01-05';
+  const positions = { position_item: [{ company_id: '001', long: 45, short: 13 }], average_item: [] };
+  expect((await read('futures-contract-positions', { thscode, date, variety: 'CU' }, positions)).result).toEqual(positions);
+  await expect(read('futures-contract-positions', { thscode, date, variety: 'AU' })).rejects.toMatchObject({ code: 'bad-args' });
+  for (const varieties of ['au', 'AU,CU,AL,RB,AG,ZN']) {
+    await expect(read('futures-company-positions', { date, varieties })).rejects.toMatchObject({ code: 'bad-args' });
+  }
+  const basis = { item: [{ date, basis: -15, spot_price: null }] };
+  expect((await read('futures-basis-history', { thscode }, basis)).result).toEqual(basis);
+  const receipts = { item: [{ date, amount: 50, equivalent_lots: 10 }] };
+  expect((await read('futures-warehouse', { thscode, start_date: date, end_date: date }, receipts)).result).toEqual(receipts);
+  await expect(read('futures-warehouse', { thscode, start_date: date, end_date: '2026-01-01' })).rejects.toMatchObject({ code: 'bad-args' });
+});

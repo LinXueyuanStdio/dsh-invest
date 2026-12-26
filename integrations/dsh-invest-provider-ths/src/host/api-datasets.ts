@@ -40,7 +40,18 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
     async read(ctx) {
       const params = queryOf(route, sceneQuery(route.id, ctx.params));
       const data = await client.get(ctx.port, route.path, params, ctx);
-      if (route.collection !== null && !Array.isArray(data[route.collection])) malformed();
+      if (typeof route.collection === 'string') {
+        if (!Array.isArray(data[route.collection])) malformed();
+        if (route.path.endsWith('-batch')) {
+          for (const group of items(data, route.collection)) {
+            if (typeof group.thscode !== 'string' || !group.thscode.trim()) malformed();
+            items(group);
+          }
+        }
+      } else {
+        const id = data[route.collection.identity];
+        if (!(typeof id === 'string' && id.trim()) && !Number.isSafeInteger(id)) malformed();
+      }
       if (route.id === 'ths:api-dragon-tiger' && typeof ctx.params.limit === 'number') {
         return { ...data, stock_items: items(data, 'stock_items').slice(0, ctx.params.limit) };
       }
