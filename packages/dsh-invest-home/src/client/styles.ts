@@ -1783,6 +1783,17 @@ export const HOME_CSS = `
   list-style: none;
 }
 
+.dsh-invest-home-brief { display: grid; min-width: 0; gap: 4px; }
+.dsh-invest-home-brief-line {
+  display: flex; min-width: 0; align-items: center; justify-content: space-between;
+  gap: 10px; min-height: 36px; padding: 6px 0; background: none; border: 0;
+  font: inherit; color: inherit; text-align: left; text-decoration: none; overflow-wrap: anywhere;
+}
+.dsh-invest-home-brief-line + .dsh-invest-home-brief-line { border-top: 1px solid var(--home-border); }
+.dsh-invest-home-brief-line small { display: block; font-size: 11px; color: var(--home-text-soft); margin-top: 3px; }
+.dsh-invest-home-brief-line > span + span { flex: none; font-variant-numeric: tabular-nums; }
+.dsh-invest-home-brief a:hover, .dsh-invest-home-brief button:hover { cursor: pointer; text-decoration: underline; }
+
 .dsh-invest-home-hotrank-row {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;

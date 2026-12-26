@@ -7,6 +7,8 @@
 import type { DictKey } from './i18nZh.ts';
 
 export const DICT_EN = {
+  'card.brief.configure': 'Set a HiThink API key in data source settings to view this card.',
+  'card.brief.pending': 'Listing date pending',
   'nav.title': 'Home',
   'nav.description': 'Account avatar, search, messages, and a content tab strip injected by downstream plugins.',
 

@@ -1,5 +1,5 @@
 /**
- * 行情页十一个分类的**纯数据**（不含 React 组件）。
+ * 行情页行情分类的**纯数据**（不含 React 组件）。
  *
  * 与 `categories.tsx` 分开，是为了让「全部分类」页与单测能只读这份表，而不把
  * 分类页面组件（以及它们背后的 dataset 订阅）一起拖进来 —— 也避免
@@ -14,7 +14,7 @@
 import { PREDICTION_VENUES, predictionScene } from '../shared/prediction-scenes.ts';
 import type { CategoryMeta, MarketCategoryId } from './types.ts';
 
-/** 十一个分类的 id，顺序就是 tablist 与全部分类页的顺序。 */
+/** 行情分类的 id，顺序就是 tablist 与全部分类页的顺序。 */
 export const MARKET_CATEGORY_IDS: readonly MarketCategoryId[] = [
   'global',
   'a-share',
@@ -24,6 +24,8 @@ export const MARKET_CATEGORY_IDS: readonly MarketCategoryId[] = [
   'prediction',
   'etf',
   'futures',
+  'options',
+  'news',
   'gold',
   'convertible',
   'all',
@@ -54,6 +56,8 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     summaryKey: 'category.a-share.summary',
     coverage: 'full',
     datasets: [
+      'market:auction-benchmark', 'market:limit-statistics', 'market:opened-limits', 'market:limit-down',
+      'market:sector-directory', 'market:ipo-calendar',
       'market:a-share-indices',
       'market:intraday-trends',
       'market:breadth',
@@ -111,14 +115,28 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.etf',
     summaryKey: 'category.etf.summary',
     coverage: 'partial',
-    datasets: ['market:etf-ranking', 'market:etf-flow-panel'],
+    datasets: ['market:etf-ranking', 'market:etf-flow-panel', 'market:fund-profile', 'market:fund-portfolio'],
   },
   {
     id: 'futures',
     titleKey: 'category.futures',
     summaryKey: 'category.futures.summary',
     coverage: 'partial',
-    datasets: ['market:futures'],
+    datasets: ['market:futures', 'market:futures-basis', 'market:futures-main'],
+  },
+  {
+    id: 'options',
+    titleKey: 'category.options',
+    summaryKey: 'category.options.summary',
+    coverage: 'partial',
+    datasets: ['market:option-varieties', 'market:option-contracts'],
+  },
+  {
+    id: 'news',
+    titleKey: 'category.news',
+    summaryKey: 'category.news.summary',
+    coverage: 'partial',
+    datasets: ['market:flash', 'market:topics'],
   },
   {
     id: 'gold',

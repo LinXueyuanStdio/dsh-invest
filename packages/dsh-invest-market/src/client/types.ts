@@ -87,6 +87,8 @@ export type MarketCategoryId =
   | 'prediction'
   | 'etf'
   | 'futures'
+  | 'options'
+  | 'news'
   | 'gold'
   | 'convertible'
   | 'all';

@@ -234,7 +234,7 @@ describe('apply', () => {
     apply(host.ctx as never);
     host.runAll();
 
-    expect(host.registerTab).toHaveBeenCalledTimes(13);
+    expect(host.registerTab).toHaveBeenCalledTimes(14);
     type Tab = {
       id: string;
       templates: readonly string[];

@@ -88,7 +88,7 @@ it('registers the secret field, six venues and only resolvable scene sources tog
     ] }]);
     expect(venues).toHaveLength(6);
     expect(venues.every(v => v.requiresApiKey && v.plugin === name)).toBe(true);
-    expect(bindings).toHaveLength(16);
+    expect(bindings).toHaveLength(34);
     expect(bindings.every(source => datasets.some(d => d.id === source))).toBe(true);
     const fetchJson = vi.fn();
     const search = datasets.find(d => d.id === 'ths:api-search')!;

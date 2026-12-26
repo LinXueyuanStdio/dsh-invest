@@ -1,5 +1,5 @@
 /**
- * 用户故事：行情页的十一个分类 tab、全球/A 股两页、手势、粘滞视差、分类索引、
+ * 用户故事：行情页的十三个分类 tab、全球/A 股两页、手势、粘滞视差、分类索引、
  * 详情页与窄栏/深色主题。
  *
  * 真实 DSH 页面 + 真实公开行情：断言只看「出现/消失/顺序/几何」，不绑具体数字。
@@ -17,12 +17,12 @@ async function waitForCoins(page: Page, panel: Locator): Promise<void> {
 }
 
 test.describe('US-17 行情页的分类版式', () => {
-  test('十一个分类 tab，默认落在全球，三区域指数有真实报价', async ({ page }, testInfo) => {
+  test('十三个分类 tab，默认落在全球，三区域指数有真实报价', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     const panel = await openMarket(page);
 
     const tabs = panel.getByRole('tab');
-    await expect(tabs).toHaveCount(11, { timeout: 20_000 });
+    await expect(tabs).toHaveCount(13, { timeout: 20_000 });
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
     // 默认是「全球」页：九格指数（三个区域）+ 八格股指期货 + 资讯。
     const indices = panel.locator('section[data-section="global-indices"]');
@@ -52,13 +52,13 @@ test.describe('US-17 行情页的分类版式', () => {
     await panel.evaluate((element) => { element.scrollTop = 0; });
   });
 
-  test('A 股页：大盘/板块/个股三段，各自的分区与数据都可断言', async ({ page }, testInfo) => {
+  test('A 股页：市场总览/板块研究/个股，各自的分区与数据都可断言', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openMarket(page);
     const aShare = await openMarketTab(page, 'a-share');
     const segments = aShare.locator('.dsh-invest-market-segment');
 
-    await expect(segments).toHaveCount(3, { timeout: 20_000 });
+    await expect(segments).toHaveCount(6, { timeout: 20_000 });
     // 默认「大盘」：指数 / 脉搏 / 估值（有候选就画）/ 主力资金。
     const sectionIds = await aShare.locator('section[data-section]').evaluateAll(
       (nodes) => nodes.map((node) => node.getAttribute('data-section')),
@@ -93,9 +93,9 @@ test.describe('US-17 行情页的分类版式', () => {
     await page.screenshot({ path: testInfo.outputPath('market-capital.png'), fullPage: true });
 
     // 「板块」：板块热点 + 热门板块。
-    await segments.nth(1).click();
-    await expect(segments.nth(1)).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
-    await expect(aShare.locator('section[data-section]')).toHaveCount(3, { timeout: 20_000 });
+    await aShare.locator('[data-segment="sectors"]').click();
+    await expect(aShare.locator('[data-segment="sectors"]')).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+    await expect(aShare.locator('section[data-section]')).toHaveCount(4, { timeout: 20_000 });
     await expect(aShare).toContainText(/板块热力|Sector heat/);
     // 热力网格在打开这一页时才订阅：等它离开骨架（数据或可重试的失败）。
     await expect(aShare.locator('section[data-section="sector-heat"] .dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
@@ -104,8 +104,8 @@ test.describe('US-17 行情页的分类版式', () => {
     await page.screenshot({ path: testInfo.outputPath('market-sectors.png'), fullPage: true });
 
     // 「个股」：涨停池 + 龙虎榜 + 四张排行榜。
-    await segments.nth(2).click();
-    await expect(segments.nth(2)).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+    await aShare.locator('[data-segment="stocks"]').click();
+    await expect(aShare.locator('[data-segment="stocks"]')).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
     await expect(aShare.locator('section[data-section]')).toHaveCount(3, { timeout: 20_000 });
     await expect(aShare).toContainText(/涨停池|Limit-up pool/);
     await expect(aShare).toContainText(/龙虎榜|Billboard/);
@@ -377,12 +377,12 @@ test.describe('US-17b 其余分类与缺口', () => {
     await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 20_000 });
   });
 
-  test('全部分类：十行索引、覆盖度徽标，点一行切过去', async ({ page }, testInfo) => {
+  test('全部分类：十二行索引、覆盖度徽标，点一行切过去', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openMarket(page);
     const all = await openMarketTab(page, 'all');
 
-    await expect(all.locator('.dsh-invest-market-category-row')).toHaveCount(10, { timeout: 20_000 });
+    await expect(all.locator('.dsh-invest-market-category-row')).toHaveCount(12, { timeout: 20_000 });
     await expect(all.locator('.dsh-invest-market-category-badge.is-full').first()).toBeVisible();
     await expect(all.locator('.dsh-invest-market-category-badge.is-partial').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('market-all.png'), fullPage: true });
@@ -545,7 +545,7 @@ test.describe('US-17d 深色与窄栏', () => {
       await page.setViewportSize({ width, height: 900 });
       const panel = await openMarket(page);
       const tabs = panel.getByRole('tab');
-      await expect(tabs).toHaveCount(11, { timeout: 20_000 });
+      await expect(tabs).toHaveCount(13, { timeout: 20_000 });
       // 分类条自己横向滚动，而不是把页面撑宽。
       const strip = panel.locator('.dsh-invest-market-stick');
       const overflow = await strip.evaluate((element) => element.scrollWidth > element.clientWidth);

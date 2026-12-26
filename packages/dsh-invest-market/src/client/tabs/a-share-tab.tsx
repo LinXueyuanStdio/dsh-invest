@@ -1,16 +1,4 @@
-/**
- * A 股分类页：大盘 / 板块 / 个股 三段。
- *
- * 三段对应设计稿里的二级页签，**只切内容，不改外层分类**：同一时刻只渲染一段的
- * 分区，页面因此不会被八块内容拉成长条。数据仍然一次全订阅（八条都在本页的 hooks
- * 里）：段与段之间只差渲染，切回来不需要等网络。
- *
- * 休市是**整页的一件事**，只在页内说一次，不在每个分区各挂一条 —— 那正是上一版最
- * 吵的地方。
- *
- * @module dsh-invest-market/client/tabs/a-share-tab
- */
-
+/** A 股分段共用行情页的布局偏好，只订阅当前分段需要的数据。 */
 import { useState, type ReactNode } from 'react';
 import {
   BOARD_FLOW_PARAMS,
@@ -80,6 +68,7 @@ import { CapitalFlowList } from '../components/modules/capital-flow.tsx';
 import { HotSectorList } from '../components/modules/hot-sectors.tsx';
 import { HotspotsGrid } from '../components/modules/hotspots.tsx';
 import { IndexBoard } from '../components/modules/index-board.tsx';
+import { IpoCalendar, Review, SectorDirectory } from './research.tsx';
 import { LhbBoard } from '../components/modules/lhb.tsx';
 import { LimitSentimentBoard } from '../components/modules/limit-sentiment.tsx';
 import { LimitReviewBoard } from '../components/modules/limit-review.tsx';
@@ -109,8 +98,8 @@ import {
 import { TurnoverBody } from '../components/modules/turnover.tsx';
 import { ValuationSection, type ValuationSpec } from '../components/modules/valuation.tsx';
 
-/** 二级页签：大盘 / 板块 / 个股。 */
-export type AShareSegment = 'market' | 'sectors' | 'stocks';
+/** A 股页内导航。 */
+export type AShareSegment = 'market' | 'sectors' | 'stocks' | 'review' | 'lhb' | 'ipo';
 
 /** 大盘段里的三个估值指数（理杏仁日频数据，需要 Token）。 */
 const VALUATIONS: readonly ValuationSpec[] = [
@@ -119,11 +108,14 @@ const VALUATIONS: readonly ValuationSpec[] = [
   { id: 'csi500', labelKey: 'valuation.csi500', market: 'cn', index: '000905' },
 ];
 
-/** 三段的顺序与标题。 */
+/** 页签的顺序与标题。 */
 const SEGMENTS: readonly { readonly id: AShareSegment; readonly titleKey: DictKey }[] = [
   { id: 'market', titleKey: 'aShare.segment.market' },
+  { id: 'review', titleKey: 'research.review' },
   { id: 'sectors', titleKey: 'aShare.segment.sectors' },
   { id: 'stocks', titleKey: 'aShare.segment.stocks' },
+  { id: 'lhb', titleKey: 'section.lhb' },
+  { id: 'ipo', titleKey: 'research.ipo' },
 ];
 
 /**
@@ -141,49 +133,52 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const sectorPrefs = useModulePrefs('a-share/sectors');
   const stockPrefs = useModulePrefs('a-share/stocks');
 
-  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, { enabled: marketPrefs.enabled('a-share.indices'), scene: true });
+  const overview = segment === 'market';
+  const stocks = segment === 'stocks';
+  const sectors = segment === 'sectors';
+  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.indices'), scene: true });
   const trends = useDataset<TrendsPayload>(data, SCENE_INTRADAY_TRENDS, undefined, nonce, {
-    enabled: marketPrefs.enabled('a-share.indices'),
+    enabled: overview && marketPrefs.enabled('a-share.indices'),
     history: TRENDS_HISTORY,
     scene: true,
   });
-  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, { enabled: marketPrefs.enabled('a-share.pulse'), scene: true });
-  const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, { enabled: marketPrefs.enabled('a-share.pulse'), scene: true });
-  const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, { enabled: marketPrefs.enabled('a-share.capital'), scene: true });
+  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse'), scene: true });
+  const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse'), scene: true });
+  const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.capital'), scene: true });
   const sentiment = useDataset<LimitPoolsPayload>(data, SCENE_LIMIT_POOLS, LIMIT_POOLS_PARAMS, nonce, {
-    enabled: marketPrefs.enabled('a-share.sentiment'),
+    enabled: overview && marketPrefs.enabled('a-share.sentiment'),
     scene: true,
   });
   const distribution = useDataset<DistributionPayload>(data, SCENE_DISTRIBUTION, undefined, nonce, {
-    enabled: marketPrefs.enabled('a-share.distribution'),
+    enabled: overview && marketPrefs.enabled('a-share.distribution'),
     scene: true,
   });
   const sizeStyle = useDataset<SizeStylePayload>(data, SCENE_SIZE_STYLE, undefined, nonce, {
-    enabled: marketPrefs.enabled('a-share.size-style'),
+    enabled: overview && marketPrefs.enabled('a-share.size-style'),
     scene: true,
   });
   // 与「涨跌停情绪」共用同一次涨停四池读取（同 dataset + 同参数由宿主去重）。
   const limitReview = useDataset<LimitUpReviewPayload>(data, SCENE_LIMIT_UP_REVIEW, LIMIT_POOLS_PARAMS, nonce, {
-    enabled: marketPrefs.enabled('a-share.limit-review'),
+    enabled: overview && marketPrefs.enabled('a-share.limit-review'),
     scene: true,
   });
-  const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: marketPrefs.enabled('a-share.margin'), scene: true });
-  const lockup = useDataset<LockupPayload>(data, SCENE_LOCKUP, LOCKUP_PARAMS_BY_DAYS[lockupDays], nonce, { enabled: marketPrefs.enabled('a-share.lockup'), scene: true });
-  const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stockPrefs.enabled('a-share.limit-up'), scene: true });
-  const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: stockPrefs.enabled('a-share.billboard'), scene: true });
-  const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stockPrefs.enabled('a-share.movers'), scene: true });
-  const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a-share.hotspots'), scene: true });
+  const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.margin'), scene: true });
+  const lockup = useDataset<LockupPayload>(data, SCENE_LOCKUP, LOCKUP_PARAMS_BY_DAYS[lockupDays], nonce, { enabled: overview && marketPrefs.enabled('a-share.lockup'), scene: true });
+  const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.limit-up'), scene: true });
+  const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: segment === 'lhb' || (stocks && stockPrefs.enabled('a-share.billboard')), scene: true });
+  const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.movers'), scene: true });
+  const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hotspots'), scene: true });
   /*
    * 板块热力是 48 行的横截面，只在「板块」段真的被打开时才订阅：它是 push2 上最重
    * 的一条，和指数 / 脉搏 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
    * 8 秒的排队上限之外。切段时先出骨架，比首屏少一块数据更划算。
    */
   const boardFlow = useDataset<BoardFlowPayload>(data, SCENE_SECTOR_FLOW, BOARD_FLOW_PARAMS, nonce, {
-    enabled: sectorPrefs.enabled('a-share.sector-heat') && segment === 'sectors',
+    enabled: sectors && sectorPrefs.enabled('a-share.sector-heat'),
     scene: true,
   });
-  const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a-share.hot-sectors'), scene: true });
-  const valuationEnabled = marketPrefs.enabled('a-share.valuation');
+  const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hot-sectors'), scene: true });
+  const valuationEnabled = overview && marketPrefs.enabled('a-share.valuation');
   const valuation300 = useDataset<IndexFundamentalPayload>(
     data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000300' }, nonce, { enabled: valuationEnabled, scene: true },
   );
@@ -194,19 +189,19 @@ export function AShareTab(props: MarketTabProps): ReactNode {
     data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000905' }, nonce, { enabled: valuationEnabled, scene: true },
   );
 
-  const states = [
-    indices, trends, breadth, turnover, capital, sentiment, distribution, sizeStyle, limitReview,
-    lockup, limitUp, movers, hotspots, hotSectors, boardFlow, valuation300, valuation50, valuation500,
-  ] as const;
-  useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
+  const states: readonly DatasetState<unknown>[] = overview
+    ? [indices, trends, breadth, turnover, capital, sentiment, distribution, sizeStyle, limitReview,
+      lockup, margin, valuation300, valuation50, valuation500]
+    : stocks ? [limitUp, lhb, movers]
+    : sectors ? [hotspots, hotSectors, boardFlow]
+    : segment === 'lhb' ? [lhb] : [];
+  useReportDataTime(states, props.onDataTime);
 
   const reported = indices.status === 'ready' ? indices.value.marketStatus : undefined;
   const phase = resolveMarketPhase(isMarketStatus(reported) ? reported : undefined, now());
   const quiet = isQuietPhase(phase);
   const quietChip = phaseChip(t, phase);
-  // 未打开「板块」段时热力不订阅（loading），不能把它算成「整页有数据」。
-  const allEmpty = (segment === 'sectors' ? states : states.filter((one) => one !== boardFlow))
-    .every((one) => one.status === 'empty');
+  const allEmpty = (overview || stocks) && states.every(one => one.status === 'empty');
   /*
    * 估值是可选增强：没配理杏仁 Token 时三条都会失败，这时整段隐藏，而不是在 A 股页
    * 上摆三张「数据源暂时不可用」。有 Token 时先进 loading（骨架），再出数。
@@ -228,6 +223,14 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const openStock = props.onOpenInstrument === undefined
     ? {}
     : { onOpenInstrument: props.onOpenInstrument };
+
+  const billboard = (
+    <Section kind="lhb" title={t('section.lhb')} chips={chipsFor(lhb)} retry={retryActionOf(t, lhb)}>
+      <SectionBody state={lhb} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
+        {value => <LhbBoard value={value} t={t} locale={locale} closed={quiet} {...openStock} />}
+      </SectionBody>
+    </Section>
+  );
 
   return (
     <div className="dsh-invest-market-page">
@@ -262,6 +265,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
         ))}
       </div>
 
+      {segment === 'review' && <Review ctx={props} />}
+      {segment === 'ipo' && <IpoCalendar ctx={props} />}
+      {segment === 'lhb' && billboard}
       {segment === 'market' ? (
         <>
           <ModuleSlot prefs={marketPrefs} id="a-share.indices">
@@ -483,6 +489,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
 
       {segment === 'sectors' ? (
         <>
+          <SectorDirectory ctx={props} />
           {hiddenByConfiguration(boardFlow) ? null : (
           <ModuleSlot prefs={sectorPrefs} id="a-share.sector-heat">
           <Section
@@ -548,18 +555,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleSlot>
 
           <ModuleSlot prefs={stockPrefs} id="a-share.billboard">
-          <Section
-            kind="lhb"
-            title={t('section.lhb')}
-            chips={chipsFor(lhb)}
-            retry={retryActionOf(t, lhb)}
-          >
-            <SectionBody state={lhb} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
-              {(value) => (
-                <LhbBoard value={value} t={t} locale={locale} closed={quiet} {...openStock} />
-              )}
-            </SectionBody>
-          </Section>
+            {billboard}
           </ModuleSlot>
 
           <ModuleSlot prefs={stockPrefs} id="a-share.movers">
@@ -579,7 +575,8 @@ export function AShareTab(props: MarketTabProps): ReactNode {
         </>
       ) : null}
 
-      <LayoutFooter pageKey={A_SHARE_PAGE_KEYS[segment]} localeSource={localeSource} />
+      {(segment === 'market' || segment === 'sectors' || segment === 'stocks') &&
+        <LayoutFooter pageKey={A_SHARE_PAGE_KEYS[segment]} localeSource={localeSource} />}
     </div>
   );
 }

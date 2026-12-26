@@ -2,12 +2,8 @@ import type { SceneBinding } from 'dsh-invest';
 import { invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
 import { defaultLimitUpDay } from './datasets.ts';
 import { articleUrl } from './news.ts';
+import { research, shanghaiDate } from './research.ts';
 import { etfCode, indexCode, stockCode } from './symbols.ts';
-
-export function shanghaiDate(value: unknown) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 8e15) return undefined;
-  return new Date(value + 28_800_000).toISOString().slice(0, 10);
-}
 
 function list(data: unknown, key = 'item'): Row[] {
   if (!object(data)) malformed();
@@ -119,9 +115,29 @@ function company(params: Row) {
   return params.market === 'cn' && typeof params.ticker === 'string' ? stockCode(params.ticker) : undefined;
 }
 
+function otcFund(params: Row) {
+  return typeof params.fund === 'string' && /^\d{6}\.OF$/u.test(params.fund) ? params.fund : undefined;
+}
+
 const mappings: Mapping[] = [
+  { source: 'ths:api-auction-benchmark', scenes: ['home:auction', 'market:auction-benchmark'], adapt: research.auction },
+  { source: 'ths:api-topics', scenes: ['home:topics', 'market:topics'], adapt: research.topics },
+  { source: 'ths:api-ipo', scenes: ['home:ipo', 'market:ipo-calendar'], adapt: research.ipo },
+  { source: 'ths:api-limit-statistics', scenes: ['market:limit-statistics'], adapt: research.review },
+  { source: 'ths:api-limit-break', scenes: ['market:opened-limits'], adapt: research.pool },
+  { source: 'ths:api-limit-down', scenes: ['market:limit-down'], adapt: research.pool },
+  { source: 'ths:api-indices', scenes: ['market:sector-directory'], adapt: research.boards },
+  { source: 'ths:api-fund-profile', scenes: ['market:fund-profile'], adapt: research.fund, symbol: otcFund },
+  { source: 'ths:api-futures-basis', scenes: ['market:futures-basis'], adapt: research.basis },
+  { source: 'ths:api-futures-main', scenes: ['market:futures-main'], adapt: research.contracts },
+  { source: 'ths:api-options-varieties', scenes: ['market:option-varieties'], adapt: research.varieties },
+  { source: 'ths:api-options-contracts', scenes: ['market:option-contracts'], adapt: research.contracts },
+  { source: 'ths:api-auction', scenes: ['instrument:auction'], adapt: research.auction, symbol: company },
+  { source: 'ths:api-anomaly-history', scenes: ['instrument:stock-events'], adapt: research.events, symbol: company },
   { source: 'ths:api-fund-holdings', scenes: ['instrument:etf-holdings'], adapt: holdings,
     symbol: params => params.market === 'cn' && typeof params.ticker === 'string' ? etfCode(params.ticker) : undefined },
+  { source: 'ths:api-fund-holdings', scenes: ['market:fund-portfolio'], adapt: research.holdings,
+    symbol: otcFund },
   { source: 'ths:api-index-members', scenes: ['instrument:index-constituents'], adapt: constituents,
     symbol: params => typeof params.index === 'string' ? indexCode(params.index) : undefined },
   { source: 'ths:api-flash', scenes: ['market:flash'], adapt: flash },
@@ -145,19 +161,33 @@ export function bindings(client: ThsClient): SceneBinding[] {
 // The host forwards scene parameters unchanged. Keep REST-only callers on the
 // exact upstream contract and translate only the known scene argument sets.
 export function sceneQuery(id: string, input: Readonly<Row>) {
-  const symbol = mappings.find(m => m.source === id)?.symbol;
+  if ((id === 'ths:api-fund-holdings' || id === 'ths:api-fund-profile') && 'fund' in input) {
+    const code = otcFund(input);
+    if (Object.keys(input).length !== 1 || !code) invalid('Invalid OTC fund');
+    return { thscode: code };
+  }
+  if (id === 'ths:api-auction-benchmark' && input.latest === true) {
+    if (Object.keys(input).length !== 1) invalid('Invalid benchmark query');
+    return { date: defaultLimitUpDay() };
+  }
+  const symbol = mappings.find(m => m.source === id && m.symbol !== otcFund)?.symbol;
   if (symbol && ('ticker' in input || 'index' in input)) {
     const code = symbol(input);
     if (!code || Object.keys(input).some(k => !['ticker', 'market', 'venue', 'index'].includes(k))) invalid('Invalid THS target');
+    if (id === 'ths:api-auction') return { thscodes: code, stage: 'final' };
+    if (id === 'ths:api-anomaly-history') {
+      const day = defaultLimitUpDay();
+      return { thscode: code, begin_date: new Date(Date.parse(day) - 2 * 86400000).toISOString().slice(0, 10), end_date: day };
+    }
     if (id === 'ths:api-valuations') return { thscodes: code };
     if (id === 'ths:api-income') return { thscode: code, period: 'annual', limit: 5 };
     return { thscode: code };
   }
-  if ('limit' in input && (id === 'ths:api-flash' || id === 'ths:api-limit-up' || id === 'ths:api-dragon-tiger')) {
+  if ('limit' in input && (id === 'ths:api-flash' || ['ths:api-limit-up', 'ths:api-limit-down', 'ths:api-limit-break', 'ths:api-dragon-tiger'].includes(id))) {
     const { limit, ...rest } = input;
     if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 200) invalid('Invalid THS row limit');
     if (id === 'ths:api-flash') return { tag_id: 21103, seq: '0', ...rest };
-    if (id === 'ths:api-limit-up') {
+    if (id !== 'ths:api-dragon-tiger') {
       const date_ms = Date.parse(defaultLimitUpDay() + 'T00:00:00+08:00');
       return { date_ms, ...rest, size: limit };
     }

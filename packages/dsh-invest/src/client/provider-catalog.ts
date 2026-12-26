@@ -38,6 +38,8 @@ export interface ProviderCatalogEntry {
   readonly docs: string;
   /** 是否注册了 provider 配置后端（决定行页里有没有字段）。 */
   readonly configurable?: boolean;
+  /** Optional official credential application link for the shared secret form. */
+  readonly credentialGuide?: { readonly url: string; readonly action: LocalizedText; readonly instructions: LocalizedText };
   /**
    * 只在「首页 / 自己的路由」里工作、**不注册 invest 数据面**（venue / dataset / 配置都没有）。
    *
@@ -164,6 +166,14 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '人气热榜、涨停揭秘等免 Key。配置官方 API Key 可查行情、财报、基金和衍生品数据。', en: 'Public rankings and limit-up data work without a key. Add an API key for prices, financials, funds and derivatives.' },
     coverage: { zh: '沪深京 A 股日周月线、指数及 ETF 日线、财报、龙虎榜、资讯公告、新股、公募基金、期货与期权数据集', en: 'Daily, weekly and monthly A-share bars, daily index and ETF bars, financials, trading leaderboards, news, filings, IPOs, funds, futures and options datasets' },
     docs: `${REPO}/integrations/dsh-invest-provider-ths`,
+    credentialGuide: {
+      url: 'https://fuyao.aicubes.cn/admin/',
+      action: { zh: '前往同花顺申请 API Key', en: 'Get a HiThink API key' },
+      instructions: {
+        zh: '登录同花顺官方管理页，创建或复制 API Key。回到这里粘贴并保存，即可使用账号已获授权的数据。',
+        en: 'Sign in to the official console and create or copy an API key. Paste it here and save to use the data your account can access.',
+      },
+    },
     configurable: true,
   },
   {

@@ -17,6 +17,7 @@ import { ResearchTab } from './research.tsx';
 import { OwnershipTab } from './ownership.tsx';
 import { EtfHoldingsTab } from './etf-holdings.tsx';
 import { IndexValuationTab } from './index-valuation.tsx';
+import { EventsTab } from './events.tsx';
 import { FundamentalsTab } from './fundamentals.tsx';
 import { GlobalQuoteTab } from './global-quote.tsx';
 import { WorldQuoteTab } from './world-quote.tsx';
@@ -62,6 +63,14 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     order: 30,
     when: (ctx) => worldIndexIdOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(WorldQuoteTab, { ctx, deps }),
+  },
+  {
+    id: 'market:events',
+    titleKey: 'detail.events',
+    templates: ['stock'],
+    order: 23,
+    when: ctx => lixingerCompanyOf(ctx.target)?.market === 'cn',
+    render: (ctx, deps) => createElement(EventsTab, { ctx, deps }),
   },
   {
     id: 'market:fundamentals',

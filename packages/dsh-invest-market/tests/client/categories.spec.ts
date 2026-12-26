@@ -1,5 +1,5 @@
 /**
- * 分类注册表的纯数据：十一项、顺序、文案 key 与覆盖度。
+ * 分类注册表的纯数据：十三项、顺序、文案 key 与覆盖度。
  *
  * @module dsh-invest-market/tests/client/categories
  */
@@ -20,10 +20,10 @@ const DICTS: ReadonlyArray<readonly [string, Record<string, string>]> = [
 ];
 
 describe('分类注册表', () => {
-  it('十一项、顺序固定：全球/A 股/港股/美股/加密货币/预测/ETF/期货/黄金/可转债/全部分类', () => {
+  it('十三项、顺序固定：全球/A 股/港股/美股/加密货币/预测/基金/期货/期权/资讯/黄金/可转债/全部分类', () => {
     const expected = [
       'global', 'a-share', 'hk', 'us', 'crypto', 'prediction',
-      'etf', 'futures', 'gold', 'convertible', 'all',
+      'etf', 'futures', 'options', 'news', 'gold', 'convertible', 'all',
     ];
     expect(CATEGORY_META.map((one) => one.id)).toEqual(expected);
     expect(MARKET_CATEGORY_IDS).toEqual(expected);
@@ -62,7 +62,7 @@ describe('分类注册表', () => {
     for (const id of ['hk', 'us', 'prediction', 'etf', 'futures', 'convertible'] as const) {
       expect(byId.get(id)?.coverage, id).toBe('partial');
     }
-    // 十一个分类都有界面与数据源：不再有缺口页。
+    // 十三个分类都有界面与数据源：不再有缺口页。
     expect(CATEGORY_META.filter((one) => one.coverage === 'none')).toEqual([]);
   });
 
@@ -70,10 +70,10 @@ describe('分类注册表', () => {
     const byId = new Map(CATEGORY_META.map((one) => [one.id, one]));
     expect(byId.get('hk')?.datasets).toEqual(['market:hk-quotes']);
     expect(byId.get('us')?.datasets).toEqual(['market:us-quotes']);
-    expect(byId.get('futures')?.datasets).toEqual(['market:futures']);
+    expect(byId.get('futures')?.datasets).toEqual(['market:futures', 'market:futures-basis', 'market:futures-main']);
     expect(byId.get('gold')?.datasets).toEqual(['market:metals']);
     expect(byId.get('convertible')?.datasets).toEqual(['market:convertible-ranking']);
-    expect(byId.get('etf')?.datasets).toEqual(['market:etf-ranking', 'market:etf-flow-panel']);
+    expect(byId.get('etf')?.datasets).toEqual(['market:etf-ranking', 'market:etf-flow-panel', 'market:fund-profile', 'market:fund-portfolio']);
     expect(byId.get('crypto')?.datasets).toEqual([
       'market:crypto-top',
       'market:crypto-global',

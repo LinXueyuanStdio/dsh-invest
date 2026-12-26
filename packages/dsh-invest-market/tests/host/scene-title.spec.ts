@@ -29,7 +29,7 @@ describe('场景展示名', () => {
     expect(titles.get('market:crypto-top')).toBe('行情 > 加密货币 > 加密市值榜');
     expect(titles.get('market:hk-quotes')).toBe('行情 > 港股 > 港股快照');
     expect(titles.get('market:us-quotes')).toBe('行情 > 美股 > 美股快照');
-    expect(titles.get('market:etf-ranking')).toBe('行情 > ETF > ETF 榜单');
+    expect(titles.get('market:etf-ranking')).toBe('行情 > 基金 > ETF 榜单');
     expect(titles.get('market:convertible-ranking')).toBe('行情 > 可转债 > 可转债榜单');
   });
 

@@ -49,7 +49,9 @@ export class ThsClient {
       id: 'ths', plugin,
       label: { zh: '同花顺金融数据', en: 'HiThink Finance' },
       description: { zh: '官方接口使用 API Key，原有公开榜单无需配置。', en: 'An API key enables official queries. Public rankings work without it.' },
-      fields: [{ key: 'apiKey', kind: 'secret', env: KEY_REF, label: { zh: 'API Key', en: 'API key' } }],
+      fields: [{ key: 'apiKey', kind: 'secret', env: KEY_REF,
+        description: { zh: '也可使用环境变量 HITHINK_FINANCE_API_KEY。留空保存会保留现有密钥。', en: 'You can also set HITHINK_FINANCE_API_KEY. Leave this field blank to keep the current key.' },
+        label: { zh: 'API Key', en: 'API key' } }],
       read,
       write: async (values, workspace) => {
         const value = typeof values.apiKey === 'string' ? values.apiKey.trim() : '';

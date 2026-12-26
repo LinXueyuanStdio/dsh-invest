@@ -95,3 +95,37 @@ it('uses Friday at Shanghai midnight for weekend limit-up scenes and respects ex
     expect(explicit.query.get('date_ms')).toBe(String(date_ms));
   } finally { vi.useRealTimers(); }
 });
+
+it('keeps auction percentages, exchange identity and the most recent weekday', async () => {
+  const { payload, query } = await scene('home:auction', { latest: true }, { item: [{ ...stock, auction_pct: -1.2 }] });
+  expect(query.has('latest')).toBe(false);
+  expect([1, 2, 3, 4, 5]).toContain(new Date(query.get('date')!).getUTCDay());
+  expect(payload).toMatchObject({ rows: [{ target: { venue: 'ths.sh.stock', ticker: '600519' }, changePct: -1.2 }] });
+  const individual = await scene('instrument:auction', params, { item: [{ ...stock, auction_price: 32 }] });
+  expect(individual.query.get('thscodes')).toBe('600519.SH');
+  expect(individual.payload).toMatchObject({ rows: [{ price: 32 }] });
+  const events = await scene('instrument:stock-events', params, { items: [{ tag_name: 'event', create_time: Date.parse('2026-01-01T16:00Z') }] });
+  expect(events.payload).toMatchObject({ rows: [{ name: 'event', date: '2026-01-02' }] });
+});
+
+it('maps the fractional seal rate and keeps zero counts', async () => {
+  const { payload } = await scene('market:limit-statistics', {}, { seal_rate: 0.83, limit_up_stock_count: 5,
+    open_stock_count: 0, page_boards: [{ board_level: '首板', stock_count: 3 }] });
+  expect(payload).toMatchObject({ sealed: 5, opened: 0, sealPct: 83, rows: [{ name: '首板', count: 3 }] });
+});
+
+it('routes OTC fund codes independently of ETF symbols', async () => {
+  const fund = { fund: '000001.OF' };
+  const profile = await scene('market:fund-profile', fund, { item: [{ fund_name: 'Fund', unit_nav: 1.125,
+    manager_info: [{ manager_name: 'A', tenure_return_pct: -2.4 }] }] });
+  expect(profile.query.get('thscode')).toBe(fund.fund);
+  expect(profile.payload).toMatchObject({ rows: [{ nav: 1.125, managers: [{ name: 'A', returnPct: -2.4 }] }] });
+  const portfolio = await scene('market:fund-portfolio', fund, { item: [{ ...stock, stock_name: 'A', asset_type: 'stock', hold_ratio: 3.5 }] });
+  expect(portfolio.query.get('thscode')).toBe(fund.fund);
+  expect(portfolio.payload).toMatchObject({ rows: [{ name: 'A', weight: 3.5, target: { ticker: '600519' } }] });
+});
+
+it('discards unsafe topic links while retaining article titles', async () => {
+  const { payload } = await scene('market:topics', { limit: 10 }, { items: [{ title: 'Title', url: 'javascript:alert(1)' }] });
+  expect(payload).toMatchObject({ rows: [{ name: 'Title', url: undefined }] });
+});

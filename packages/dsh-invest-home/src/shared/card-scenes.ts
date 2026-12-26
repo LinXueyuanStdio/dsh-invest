@@ -176,6 +176,17 @@ function title(zh: string, en: string): { zh: string; en: string } {
   return { zh: `主页 > 卡片 > ${zh}`, en: `Home > Cards > ${en}` };
 }
 
+function validateBrief(data: unknown): Verdict {
+  const rows = rowsOf(data, 'rows');
+  if (typeof rows === 'string') return rows;
+  return checkRows(rows, 'rows', (row) => {
+    if (!isText(row.name)) return 'Missing name';
+    if (row.url !== undefined && (!isText(row.url) || !/^https?:\/\//iu.test(row.url))) return 'Invalid URL';
+    if (row.target !== undefined && (!isRecord(row.target) || !isText(row.target.ticker) || !isText(row.target.venue))) return 'Invalid target';
+    return optionalNumber(row, 'changePct') ?? optionalText(row, 'code') ?? optionalText(row, 'note') ?? optionalText(row, 'listing');
+  });
+}
+
 /** 发现页卡片场景；按主源在前的顺序声明候选。 */
 export const HOME_CARD_SCENES: readonly SceneDeclaration[] = [
   {
@@ -227,4 +238,7 @@ export const HOME_CARD_SCENES: readonly SceneDeclaration[] = [
     validate: validateCalendar,
     order: ['eastmoney:calendar', 'forex-factory:calendar'],
   },
+  { id: 'home:auction', version: HOME_CARD_SCENE_VERSION, title: title('竞价风向标', 'Opening auction'), validate: validateBrief },
+  { id: 'home:topics', version: HOME_CARD_SCENE_VERSION, title: title('热门专题', 'Trending stories'), validate: validateBrief },
+  { id: 'home:ipo', version: HOME_CARD_SCENE_VERSION, title: title('沪深新股待上市', 'Upcoming Shanghai & Shenzhen listings'), validate: validateBrief },
 ];

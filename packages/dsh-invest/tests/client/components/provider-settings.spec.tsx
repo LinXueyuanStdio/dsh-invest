@@ -106,6 +106,18 @@ afterEach(() => {
 });
 
 describe('ProviderSettings', () => {
+  it('未配置同花顺时显示官方申请步骤与独立窗口链接', async () => {
+    const fake = fakeApi([viewOf('ths', '同花顺', { plugin: 'dsh-invest-provider-ths' })]);
+    mounted = mount(createElement(ProviderSettings, { t, api: fake.api }));
+    await flush(async () => { await Promise.resolve(); });
+    const guide = mounted.query('.dsh-invest-credential-guide');
+    expect(guide?.querySelector('p')?.textContent).toContain('API Key');
+    expect(guide?.querySelector('a')?.href).toBe('https://fuyao.aicubes.cn/admin/');
+    expect(guide?.querySelector('a')?.rel).toContain('noopener');
+    expect(guide?.querySelector('a')?.target).toBe('_blank');
+  });
+
+
   it('选择器 + 表单：保存提交字段，成功后进入已配置列表', async () => {
     const fake = fakeApi([viewOf('demo', '示例提供商')]);
     mounted = mount(createElement(ProviderSettings, { t, api: fake.api }));

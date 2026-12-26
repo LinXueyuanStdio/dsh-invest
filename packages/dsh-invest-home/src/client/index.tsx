@@ -59,6 +59,7 @@ import {
   DiscoverShell,
 } from './discover/shell.tsx';
 import { createLayoutHub, dataFaceOf } from './discover/use-layout.ts';
+import { BriefCard } from './discover/cards/brief.tsx';
 import { HotRankCard } from './discover/cards/hot-rank.tsx';
 import { TodayCard, TodayDetail } from './discover/cards/today.tsx';
 import { HotStocksCard, HotStocksDetail } from './discover/cards/hot-stocks.tsx';
@@ -473,6 +474,9 @@ function registerHomeCards(
   registerSeatedEntries<HomeCardProps>(ctx, slots, HOME_CARDS_SLOT, [
     { id: fullCardId(owner, 'today'), component: TodayCard },
     { id: fullCardId(owner, 'hot'), component: HotRankCard },
+    { id: fullCardId(owner, 'auction'), component: BriefCard },
+    { id: fullCardId(owner, 'topics'), component: BriefCard },
+    { id: fullCardId(owner, 'ipo'), component: BriefCard },
     { id: fullCardId(owner, 'hot-stocks'), component: HotStocksCard },
     { id: fullCardId(owner, 'hot-sectors'), component: HotSectorsCard },
     { id: fullCardId(owner, 'limit-up'), component: LimitUpCard },

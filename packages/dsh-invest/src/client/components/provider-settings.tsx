@@ -26,6 +26,7 @@ import { currentInvestService } from '../invest/current.ts';
 import { getShell } from '../shell.ts';
 import type { ProviderConfigApi, ProviderConfigList } from '../provider-config-api.ts';
 import { hasPluginBundleNavigation, openPluginBundle, subscribeNavigation } from '../navigation.ts';
+import { catalogEntryOf } from '../provider-catalog.ts';
 import { ProviderPicker } from './provider-picker.tsx';
 
 /** 一页显示几个已配置的 provider。 */
@@ -144,8 +145,17 @@ function ProviderForm({ view, t, draft, onField, onSave, busy, notice, custom, t
   readonly custom?: ReactElement | null;
   readonly testIdPrefix: string;
 }): ReactElement {
+  const guide = view.plugin && catalogEntryOf(view.plugin)?.credentialGuide;
   return (
     <>
+      {guide && (
+        <div className="dsh-invest-credential-guide">
+          {!view.configured && <p className="dsh-invest-provider-config-desc">{textOf(guide.instructions, t)}</p>}
+          <a className="dsh-invest-provider-docs" href={guide.url} target="_blank" rel="noopener noreferrer">
+            {textOf(guide.action, t)} <ExternalLink size={13} aria-hidden="true" />
+          </a>
+        </div>
+      )}
       {custom ?? (
         <div className="dsh-invest-connect-fields">
           {view.fields.map((field) => {

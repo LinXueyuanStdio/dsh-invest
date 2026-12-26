@@ -434,9 +434,49 @@ ${ETF_FLOW_CSS}
   line-height: 1.5;
 }
 
-/* ── A 股的二级分段（大盘 / 板块 / 个股） ─────────────────────────────── */
+/* ── 行情研究数据与二级分段 ─────────────────────────────── */
+
+.dsh-invest-market-research { display: grid; min-width: 0; gap: 0; color: var(--market-text); }
+.dsh-invest-market-research-line {
+  display: flex; justify-content: space-between; align-items: center; text-align: left;
+  gap: 10px; border: 0; background: none; color: inherit; padding: 10px 0; min-width: 0;
+  font: inherit; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.dsh-invest-market-research-line + .dsh-invest-market-research-line,
+.dsh-invest-market-research-story + .dsh-invest-market-research-story { border-top: 1px solid var(--market-border); }
+.dsh-invest-market-research button.dsh-invest-market-research-line { cursor: pointer; }
+.dsh-invest-market-research-line strong { font-weight: 550; }
+.dsh-invest-market-research-line > span:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; max-width: 48%; }
+.dsh-invest-market-research small,
+.dsh-invest-market-research-code { color: var(--market-text-soft); font-size: 11.5px; }
+.dsh-invest-market-research small { display: block; margin-top: 2px; }
+.dsh-invest-market-research-code { display: inline-block; margin-inline-start: 6px; }
+.dsh-invest-market-research-line [data-direction='up'] { color: var(--market-up); }
+.dsh-invest-market-research-line [data-direction='down'] { color: var(--market-down); }
+.dsh-invest-market-research-search { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.dsh-invest-market-research input, .dsh-invest-market-research-search input {
+  flex: 1; min-width: 0; border-radius: 8px; background: var(--market-card); border: 1px solid var(--market-divider);
+  padding: 8px 10px; color: var(--market-text); font: inherit; font-size: 13px;
+}
+.dsh-invest-market-research-stats {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 0 4px;
+  font-size: 12px; color: var(--market-text-soft); overflow-wrap: anywhere;
+}
+.dsh-invest-market-research-stats strong { display: block; color: var(--market-text); font-size: 18px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.dsh-invest-market-research-story { padding: 10px 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.dsh-invest-market-research-story a { color: var(--market-accent); }
+.dsh-invest-market-research-story p, .dsh-invest-market-research-hint {
+  color: var(--market-text-soft); font-size: 12px; line-height: 1.55; margin: 5px 0; overflow-wrap: anywhere;
+}
+.dsh-invest-market-research :focus-visible, .dsh-invest-market-research-search :focus-visible {
+  outline: 2px solid var(--market-accent); outline-offset: 1px;
+}
+.dsh-invest-market-research-search button:disabled { opacity: .55; cursor: default; }
 
 .dsh-invest-market-segments {
+  max-width: 100%;
+  box-sizing: border-box;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -447,7 +487,8 @@ ${ETF_FLOW_CSS}
 }
 
 .dsh-invest-market-segment {
-  padding: 4px 14px;
+  padding: 6px 10px;
+  min-height: 32px;
   border: 0;
   border-radius: 7px;
   color: var(--market-text-soft);

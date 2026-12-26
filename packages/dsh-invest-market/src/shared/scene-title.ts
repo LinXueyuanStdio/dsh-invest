@@ -23,6 +23,8 @@ export type SceneCategoryId =
   | 'prediction'
   | 'etf'
   | 'futures'
+  | 'options'
+  | 'news'
   | 'gold'
   | 'convertible';
 
@@ -35,7 +37,9 @@ export const SCENE_CATEGORY_LABELS: Record<SceneCategoryId, LocalizedText> = {
   us: { zh: '美股', en: 'US' },
   crypto: { zh: '加密货币', en: 'Crypto' },
   prediction: { zh: '预测', en: 'Predictions' },
-  etf: { zh: 'ETF', en: 'ETF' },
+  etf: { zh: '基金', en: 'Funds' },
+  options: { zh: '期权', en: 'Options' },
+  news: { zh: '资讯', en: 'News' },
   futures: { zh: '期货', en: 'Futures' },
   gold: { zh: '黄金', en: 'Gold' },
   convertible: { zh: '可转债', en: 'Convertibles' },

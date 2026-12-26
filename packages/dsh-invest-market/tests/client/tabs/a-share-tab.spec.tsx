@@ -209,7 +209,7 @@ describe('AShareTab', () => {
     mounted = mountAShare();
     await flush();
     const segments = mounted.queryAll('.dsh-invest-market-segment');
-    expect(segments.map((one) => one.getAttribute('data-segment'))).toEqual(['market', 'sectors', 'stocks']);
+    expect(segments.map((one) => one.getAttribute('data-segment'))).toEqual(['market', 'review', 'sectors', 'stocks', 'lhb', 'ipo']);
     expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
@@ -287,6 +287,27 @@ describe('AShareTab', () => {
     expect(sections).not.toContain('valuation');
   });
 
+  it('短线复盘只在选中时取数，打开默认段不预读个股与板块榜单', async () => {
+    const fake = framesData({
+      ...frames(),
+      'market:limit-statistics': { sealed: 34, opened: 0, sealPct: 100, rows: [] },
+      'market:auction-benchmark': { rows: [{ name: 'Test', changePct: -1.5, target: { venue: 'ths.sh.stock', ticker: '600519' } }] },
+    });
+    const onOpenInstrument = vi.fn();
+    mounted = mountAShare({ fake, onOpenInstrument });
+    await flush();
+    for (const id of ['market:auction-benchmark', 'market:limit-statistics', 'market:a-share-lhb', 'market:hot-sectors']) {
+      expect(fake.callsOf(id)).toBe(0);
+    }
+    await flush(() => { (mounted!.query('[data-segment="review"]') as HTMLElement).click(); });
+    expect(fake.callsOf('market:auction-benchmark')).toBe(1);
+    expect(mounted.text()).toContain('100.0%');
+    const stock = mounted.query('[data-research="auction"] button') as HTMLElement;
+    expect(stock.textContent).toContain('1.50%');
+    stock.click();
+    expect(onOpenInstrument).toHaveBeenCalledWith({ venue: 'ths.sh.stock', ticker: '600519', name: 'Test', template: 'stock' });
+  });
+
   it('板块热力只在打开「板块」段时订阅：不抢首屏的 push2 配额', async () => {
     const fake = framesData(frames());
     mounted = mountAShare({ fake });
@@ -306,7 +327,7 @@ describe('AShareTab', () => {
     await flush(() => { button.click(); });
     expect(mounted.query('[data-segment="sectors"]')?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
-    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['sector-heat', 'hotspots', 'hot-sectors']);
+    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['sectors', 'sector-heat', 'hotspots', 'hot-sectors']);
     expect(mounted.queryAll('.dsh-invest-market-heat-cell')).toHaveLength(2);
     expect(mounted.query('section[data-section="sector-heat"]')?.textContent).toContain('银行');
     expect(mounted.text()).toContain('其他数字媒体');

@@ -264,6 +264,27 @@ export function apply(ctx: HostCtx): void {
       dataset: { id: 'ths:hot-list', scene: 'home:ranking:dsh-invest-home.ths-hot', params: { limit: 10, period: 'day' } },
     }),
     service.register(ctx, {
+      local: 'auction',
+      name: { zh: '竞价风向标', en: 'Opening auction' },
+      description: { zh: '竞价基准股与开盘涨跌幅', en: 'Benchmark stocks and auction moves' },
+      defaultOrder: 12,
+      dataset: { id: 'ths:api-auction-benchmark', scene: 'home:auction', params: { latest: true } },
+    }),
+    service.register(ctx, {
+      local: 'topics',
+      name: { zh: '热门专题', en: 'Trending stories' },
+      description: { zh: '热点事件与相关专题', en: 'Market themes and related events' },
+      defaultOrder: 13,
+      dataset: { id: 'ths:api-topics', scene: 'home:topics', params: { limit: 4 } },
+    }),
+    service.register(ctx, {
+      local: 'ipo',
+      name: { zh: '沪深新股待上市', en: 'Upcoming Shanghai & Shenzhen listings' },
+      description: { zh: '已申购新股及预计上市日', en: 'Subscribed IPOs and expected listing dates' },
+      defaultOrder: 14,
+      dataset: { id: 'ths:api-ipo', scene: 'home:ipo', params: { market: 'sh_sz', status: 'awaiting_listing' } },
+    }),
+    service.register(ctx, {
       local: 'hot-stocks',
       dataset: { id: 'eastmoney:hot-stocks', scene: 'home:hot-stocks' },
       target: { kind: 'detail' },

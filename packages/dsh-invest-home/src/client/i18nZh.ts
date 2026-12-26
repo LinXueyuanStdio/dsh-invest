@@ -8,6 +8,8 @@
  */
 
 export const DICT_ZH = {
+  'card.brief.configure': '在数据源设置中配置同花顺 API Key 后可查看',
+  'card.brief.pending': '上市日待定',
   'nav.title': '首页',
   'nav.description': '登录头像、搜索、消息,以及可被下游插件注入的内容标签。',
 

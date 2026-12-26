@@ -1,5 +1,5 @@
 /**
- * 十一个分类的注册表：纯数据（`category-meta.ts`）+ 图标 + 页面组件。
+ * 行情分类的注册表：纯数据（`category-meta.ts`）+ 图标 + 页面组件。
  *
  * 页面组件在这里一次性绑定，避免「全部分类」页反向 import 注册表造成循环。图标只
  * 出现在全部分类页与未来的设置页，tab 条是纯文字（分类标签再加图标会挤爆）。
@@ -20,6 +20,8 @@ import {
   LayoutGrid,
   Layers,
   ScrollText,
+  Newspaper,
+  Split,
 } from 'lucide-react';
 import { CATEGORY_META } from './category-meta.ts';
 import type { MarketCategory, MarketCategoryId, MarketTabProps } from './types.ts';
@@ -28,10 +30,9 @@ import { AllCategoriesTab } from './tabs/all-categories-tab.tsx';
 import { ConvertibleTab } from './tabs/convertible-tab.tsx';
 import { CryptoTab } from './tabs/crypto-tab.tsx';
 import { PredictionTab } from './tabs/prediction-tab.tsx';
-import { EtfTab } from './tabs/etf-tab.tsx';
+import { Funds, Futures, Options, News } from './tabs/research.tsx';
 import { GlobalTab } from './tabs/global-tab.tsx';
 import {
-  FUTURES_QUOTE_CONFIG,
   GOLD_QUOTE_CONFIG,
   QuoteTab,
 } from './tabs/quote-tab.tsx';
@@ -45,8 +46,10 @@ const COMPONENTS: Readonly<Record<MarketCategoryId, (props: MarketTabProps) => R
   us: UsTab,
   crypto: CryptoTab,
   prediction: PredictionTab,
-  etf: EtfTab,
-  futures: (props) => createElement(QuoteTab, { ...props, config: FUTURES_QUOTE_CONFIG }),
+  etf: Funds,
+  futures: Futures,
+  options: Options,
+  news: News,
   gold: (props) => createElement(QuoteTab, { ...props, config: GOLD_QUOTE_CONFIG }),
   convertible: ConvertibleTab,
   all: AllCategoriesTab,
@@ -61,13 +64,15 @@ const ICONS: Readonly<Record<MarketCategoryId, (size: number) => ReactNode>> = {
   crypto: (size) => createElement(Bitcoin, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   prediction: (size) => createElement(ChartNoAxesCombined, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   etf: (size) => createElement(Layers, { size, strokeWidth: 1.75, 'aria-hidden': true }),
+  options: (size) => createElement(Split, { size, strokeWidth: 1.75, 'aria-hidden': true }),
+  news: (size) => createElement(Newspaper, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   futures: (size) => createElement(ChartCandlestick, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   gold: (size) => createElement(Coins, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   convertible: (size) => createElement(ScrollText, { size, strokeWidth: 1.75, 'aria-hidden': true }),
   all: (size) => createElement(LayoutGrid, { size, strokeWidth: 1.75, 'aria-hidden': true }),
 };
 
-/** 十一个分类（顺序 = tab 顺序）。 */
+/** 行情分类（顺序 = tab 顺序）。 */
 export const MARKET_CATEGORIES: readonly MarketCategory[] = CATEGORY_META.map((meta) => ({
   ...meta,
   icon: ICONS[meta.id],

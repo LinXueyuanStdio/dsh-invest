@@ -1,5 +1,5 @@
 /**
- * 行情页的壳：十一个分类 tab、懒挂载、手势、滚动复位与页头。
+ * 行情页的壳：十三个分类 tab、懒挂载、手势、滚动复位与页头。
  *
  * 分类页自己的内容与数据态在 `tests/client/tabs/*` 与 `tests/client/modules/*` 里
  * 钉住；这里只回答「壳有没有把页面、焦点、滚动与手势接对」。
@@ -107,11 +107,11 @@ function selected(view: Mounted): string | null {
 }
 
 describe('行情页的壳', () => {
-  it('十一个分类 tab，默认落在全球，全球页内容可见', async () => {
+  it('十三个分类 tab，默认落在全球，全球页内容可见', async () => {
     mounted = mountSurface();
     await settle();
     const tabs = mounted.queryAll('[role="tab"]');
-    expect(tabs).toHaveLength(11);
+    expect(tabs).toHaveLength(13);
     expect(selected(mounted)).toBe('global');
     // 当前面板不是 aria-hidden，且能看到全球指数。
     const panel = mounted.query('[role="tabpanel"][data-category="global"]');
@@ -323,7 +323,7 @@ describe('分类页底部的自定义布局', () => {
     expect(document.querySelector('[data-settings-toggle="a-share.limit-up"]')).toBeNull();
     await flush(() => { document.querySelector<HTMLButtonElement>('[data-testid="market-settings-close"]')?.click(); });
 
-    const sectors = panel.querySelectorAll<HTMLButtonElement>('.dsh-invest-market-segment')[1]!;
+    const sectors = panel.querySelector<HTMLButtonElement>('[data-segment="sectors"]')!;
     await flush(() => { sectors.click(); });
     await flush(() => { (panel.querySelector('[data-testid="market-customize"]') as HTMLElement).click(); });
     expect(document.querySelector('[data-settings-toggle="a-share.sector-heat"]')).not.toBeNull();
