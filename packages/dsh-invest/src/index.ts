@@ -413,6 +413,7 @@ export type {
   NewsItem,
   ProfileDocument,
   ProfileFact,
+  ProfileLink,
   ProfileSection,
 } from './shared/detail.ts';
 export type {

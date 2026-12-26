@@ -10,6 +10,7 @@
 
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { DETAIL_SCENES } from '../../packages/dsh-invest/src/shared/detail.ts';
 import { dismissStartupGates, openChartTabs, pickChartSymbol } from './chart.ts';
 import { closeVelaPanel, openVelaPanel } from './vela-panels.ts';
 import { workspaceDir } from './env.ts';
@@ -29,7 +30,7 @@ const detailMuxMocks = new WeakMap<Page, DetailMuxMock[]>();
 const detailMuxRoutes = new WeakSet<Page>();
 const DETAIL_SECTION_BY_DATASET: Readonly<Record<string, MockedSection>> = {
   'dsh-invest:detail-news': 'news',
-  'dsh-invest:detail-profile': 'profile',
+  [DETAIL_SCENES.profile]: 'profile',
 };
 
 async function registerDetailMuxMock(page: Page, mock: DetailMuxMock): Promise<void> {

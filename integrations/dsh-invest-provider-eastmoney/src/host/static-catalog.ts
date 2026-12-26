@@ -68,6 +68,11 @@ const SEEDS: Readonly<Record<EastmoneyStaticCatalogVenue, readonly StaticSymbol[
   'eastmoney.index.world': WORLD,
 };
 
+/** 资料只给名称时，限于目录内完整同名的板块或指数。 */
+export function staticTicker(venue: EastmoneyStaticCatalogVenue, name: string): string | undefined {
+  return SEEDS[venue].find((row) => row.description === name)?.ticker;
+}
+
 /**
  * 造一个纯静态目录切面。
  *

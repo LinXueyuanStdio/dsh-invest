@@ -215,8 +215,19 @@ export interface NewsFeed {
   readonly nextCursor?: string;
 }
 
+/** 简况里可打开的标的。text 是原文中的连续片段，name 是目标的显示名。 */
+export interface ProfileLink {
+  readonly text: string;
+  readonly venue: string;
+  readonly ticker: string;
+  readonly name: string;
+  readonly template?: string;
+}
+
 /** 简况的一行 key/value。 */
 export interface ProfileFact {
+  /** 按原文顺序标注 value 中的关联标的。 */
+  readonly links?: readonly ProfileLink[];
   readonly label: string;
   readonly value: string;
 }
@@ -235,6 +246,8 @@ export type ProfileSection =
       readonly kind: 'table';
       readonly columns: readonly string[];
       readonly rows: readonly (readonly string[])[];
+      /** 与 rows 同序，标注首列里的关联标的。 */
+      readonly rowLinks?: readonly (ProfileLink | null)[];
       readonly note?: string;
     }
   | {

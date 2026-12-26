@@ -870,41 +870,6 @@
       "count": 1
     },
     {
-      "file": "packages/dsh-invest/src/client/detail-section-body.tsx",
-      "rule": "eslint(no-unused-vars)",
-      "hash": "9359f2f287c406a1",
-      "line": "formatAmount,",
-      "count": 1
-    },
-    {
-      "file": "packages/dsh-invest/src/client/detail-section-body.tsx",
-      "rule": "eslint(no-unused-vars)",
-      "hash": "590a27fac39091d3",
-      "line": "formatDateTime,",
-      "count": 1
-    },
-    {
-      "file": "packages/dsh-invest/src/client/detail-section-body.tsx",
-      "rule": "eslint(no-unused-vars)",
-      "hash": "80007a9d0408ef66",
-      "line": "formatPercent,",
-      "count": 1
-    },
-    {
-      "file": "packages/dsh-invest/src/client/detail-section-body.tsx",
-      "rule": "eslint(no-unused-vars)",
-      "hash": "c3067ce28b9a1682",
-      "line": "formatPrice,",
-      "count": 1
-    },
-    {
-      "file": "packages/dsh-invest/src/client/detail-section-body.tsx",
-      "rule": "eslint(no-unused-vars)",
-      "hash": "cc5460cacf37630b",
-      "line": "formatVolume,",
-      "count": 1
-    },
-    {
       "file": "packages/dsh-invest/src/client/index.ts",
       "rule": "eslint(no-unused-vars)",
       "hash": "be248d7691d62d88",

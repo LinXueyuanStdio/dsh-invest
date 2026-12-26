@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
+import { boardLink, holderLink, indexLink, industryLinks } from '../src/host/profile-links.ts';
 import type { DetailFetchJson, DetailPorts } from 'dsh-invest';
 import {
   eastmoneyQuoteReader,
@@ -146,7 +147,7 @@ describe('eastmoney profile (F10)', () => {
       TURNOVERRATE: 56.74 }],
   };
   const operations = {
-    ssbk: [{ BOARD_NAME: '食品饮料', BOARD_RANK: 1 }, { BOARD_NAME: '白酒', BOARD_RANK: 2 }],
+    ssbk: [{ BOARD_NAME: '食品饮料', BOARD_CODE: '438', BOARD_RANK: 1 }, { BOARD_NAME: '白酒', BOARD_RANK: 2 }],
     hxtc: [{ KEYWORD: '茅台酒', MAINPOINT_CONTENT: '主营茅台酒' }],
     zyzb: [{ REPORT_DATE_NAME: '2026三季报', TOTALOPERATEREVE: 133283652508, TOTALOPERATEREVETZ: 1.81,
       PARENTNETPROFIT: 64467425981, PARENTNETPROFITTZ: -0.24, KCFJCXSYJLR: 64324824599, EPSJB: 51.53,
@@ -159,7 +160,8 @@ describe('eastmoney profile (F10)', () => {
   const shareholders = {
     gdrs: [{ HOLDER_TOTAL_NUM: 220000, AVG_FREE_SHARES: 5600 }],
     sjkzr: [{ HOLDER_NAME: '茅台集团' }],
-    sdltgd: [{ HOLDER_RANK: 1, HOLDER_NAME: '茅台集团', HOLD_NUM: 700000000, FREE_HOLDNUM_RATIO: 55.6, HOLD_NUM_CHANGE: 0 }],
+    sdltgd: [{ HOLDER_RANK: 1, HOLDER_NAME: '茅台集团', HOLD_NUM: 700000000, FREE_HOLDNUM_RATIO: 55.6, HOLD_NUM_CHANGE: 0 },
+      { HOLDER_RANK: 2, HOLDER_NAME: '托管行-华泰柏瑞沪深300交易型开放式指数证券投资基金' }],
   };
   const business = {
     zygcfx: [{ REPORT_DATE: '2026-09-30', MAINOP_TYPE: '2', ITEM_NAME: '茅台酒', MAIN_BUSINESS_INCOME: 100000000000, MBI_RATIO: 0.85, GROSS_RPOFIT_RATIO: 0.94 }],
@@ -233,6 +235,16 @@ describe('eastmoney profile (F10)', () => {
     expect(result.data.sections.find((one) => one.id === 'overview')?.kind).toBe('facts');
     const overview = result.data.sections.find((one) => one.id === 'overview');
     expect(overview?.kind === 'facts' ? overview.facts.find((one) => one.label === '注册资本')?.value : undefined).toBe('12.50亿');
+    const industry = overview?.kind === 'facts' && overview.facts.find((one) => one.label === '所属行业');
+    expect(industry && industry.links?.map((link) => link.ticker)).toEqual(['BK0438', 'BK0896']);
+    const sectors = result.data.sections.find((one) => one.id === 'sectors');
+    expect(sectors?.kind === 'table' && sectors.rowLinks?.[0]).toMatchObject({
+      text: '食品饮料', venue: 'eastmoney.board', ticker: 'BK0438', template: 'market:board',
+    });
+    const holders = result.data.sections.find((one) => one.id === 'shareholders');
+    expect(holders?.kind === 'table' && holders.rowLinks?.at(-1)).toMatchObject({
+      venue: 'eastmoney.sh.etf', ticker: '510300', template: 'market:etf',
+    });
     const main = result.data.sections.find((one) => one.id === 'business');
     expect(main?.kind).toBe('table');
     expect(main?.kind === 'table' ? main.rows[0] : undefined).toEqual(['产品', '茅台酒', '1000.00亿', '85.00%', '94.00%']);
@@ -408,6 +420,10 @@ describe('eastmoney ETF（场内基金）', () => {
     const fact = (label: string) => facts.find((one) => one.label === label)?.value;
     expect(fact('基金全称')).toBe('华泰柏瑞沪深300交易型开放式指数证券投资基金');
     expect(fact('跟踪指数')).toBe('沪深300指数');
+    expect(facts.find((one) => one.label === '跟踪指数')?.links?.[0]).toEqual({
+      venue: 'tencent.index', ticker: 'sh000300', text: '沪深300指数', name: '沪深300指数', template: 'index',
+    });
+    expect(facts.find((one) => one.label === '跟踪指数代码')?.links?.[0]?.text).toBe('000300');
     expect(fact('上市日期')).toBe('2012-05-28');
     expect(fact('成立日期')).toBe('2012-05-04');
     expect(fact('基金管理人')).toBe('华泰柏瑞基金');
@@ -616,5 +632,25 @@ describe('eastmoney ticker（ticker 通道）', () => {
     expect(reader.accepts({ venue: 'eastmoney.sh.etf', ticker: '510300' })).toBe(true);
     expect(reader.accepts({ venue: 'eastmoney.sh.etf', ticker: '600519' })).toBe(false);
     expect(reader.accepts({ venue: 'tencent', ticker: '600519' })).toBe(false);
+  });
+});
+
+describe('简况关联标的', () => {
+  test('按行业层级匹配板块，不把无法确认的中间层连到其他板块', () => {
+    const boards = [boardLink('食品饮料', '438'), boardLink('白酒Ⅱ', '1277'), boardLink('白酒Ⅲ', 'BK1575')];
+    expect(industryLinks('食品饮料-饮料-白酒', boards).map(({ text, ticker }) => [text, ticker]))
+      .toEqual([['食品饮料', 'BK0438'], ['白酒', 'BK1575']]);
+    expect(boardLink('银行', 'bad')).toBeNull();
+    expect(industryLinks('无法识别', boards)).toEqual([]);
+  });
+
+  test('跟踪指数与基金分市场，未确认的名称和非场内代码不跳转', () => {
+    expect(indexLink('399006', '创业板指')).toMatchObject({ venue: 'tencent.index', ticker: 'sz399006' });
+    expect(indexLink(undefined, '沪深300指数')).toMatchObject({ venue: 'tencent.index', ticker: 'sh000300' });
+    expect(indexLink('600519', '某指数')).toBeUndefined();
+    expect(indexLink(undefined, '沪深300指数收益率×95%')).toBeUndefined();
+    expect(holderLink('托管行-某基金', '159915')).toMatchObject({ venue: 'eastmoney.sz.etf', ticker: '159915' });
+    expect(holderLink('托管行-某基金', '000001')).toBeNull();
+    expect(holderLink('某基金')).toBeNull();
   });
 });

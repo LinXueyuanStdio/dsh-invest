@@ -10,6 +10,7 @@
 
 import { createElement, type ReactNode } from 'react';
 import { DetailSectionBody } from '../../detail-section-body.tsx';
+import { currentInvestService } from '../../invest/current.ts';
 import { BookBody } from '../book-body.tsx';
 import type { DetailSection } from '../../../shared/detail.ts';
 import type { DetailContext, DetailTabContribution } from '../types.ts';
@@ -19,6 +20,10 @@ function CoreTab(ctx: DetailContext, section: DetailSection): ReactNode {
     tab: section,
     state: ctx.sections[section],
     locale: ctx.locale,
+    onOpen: ({ venue, ticker, name, template }) => {
+      const target = { venue, ticker, name };
+      if (!currentInvestService()?.openInstrument(target, template)) ctx.openSymbol(target);
+    },
     onRetry: () => { ctx.refresh(); },
     onMore: () => { ctx.loadMore(); },
   });

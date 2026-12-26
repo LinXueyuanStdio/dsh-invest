@@ -24,10 +24,12 @@ import type {
   NewsItem,
   ProfileDocument,
   ProfileFact,
+  ProfileLink,
   ProfileSection,
   StreamTicker,
 } from 'dsh-invest';
 import { DETAIL_LABEL, SOURCE_ID } from '../shared/descriptor.ts';
+import { boardLink, holderLink, indexLink, industryLinks } from './profile-links.ts';
 import { pacedFetch } from './pacing.ts';
 import { eastmoneySymbolOf, eastmoneySymbolOfAny, type EastmoneySymbol } from './symbol.ts';
 
@@ -310,11 +312,11 @@ function cell(value: unknown): string {
 }
 
 /** 一组 fact；空值跳过。 */
-function factsOf(entries: readonly (readonly [string, unknown])[]): ProfileFact[] {
+function factsOf(entries: readonly (readonly [string, unknown, (readonly ProfileLink[])?])[]): ProfileFact[] {
   const out: ProfileFact[] = [];
-  for (const [label, raw] of entries) {
+  for (const [label, raw, links] of entries) {
     const value = text(raw);
-    if (value !== undefined) out.push({ label, value });
+    if (value !== undefined) out.push({ label, value, ...(links?.length ? { links } : {}) });
   }
   return out;
 }
@@ -436,6 +438,10 @@ function fundSections(
   const listingDate = compactDayOf(quote?.['f26']);
   const sections: ProfileSection[] = [];
 
+  const indexCode = text(fund['INDEXCODE']);
+  const indexName = text(fund['INDEXNAME']) ?? text(fund['BENCH']);
+  const index = indexLink(indexCode, indexName);
+  const indexLinks = index ? [index] : undefined;
   sections.push({
     id: 'fund-overview',
     title: '基金概况',
@@ -450,9 +456,9 @@ function fundSections(
       ['基金管理人', fund['JJGS']],
       ['基金托管人', fund['TGYH']],
       ['基金经理', fund['JJJL']],
-      ['跟踪指数', fund['INDEXNAME'] ?? fund['BENCH']],
-      ['跟踪指数代码', fund['INDEXCODE']],
-      ['业绩比较基准', fund['BENCH']],
+      ['跟踪指数', indexName, indexLinks],
+      ['跟踪指数代码', indexCode, index && indexCode ? [{ ...index, text: indexCode }] : undefined],
+      ['业绩比较基准', fund['BENCH'], text(fund['BENCH']) === indexName ? indexLinks : undefined],
     ]),
   });
 
@@ -808,6 +814,8 @@ function profileSections(
   const fxxg = rowsOf(survey['fxxg'])[0] ?? {};
   const sections: ProfileSection[] = [];
 
+  const sectors = rowsOf(operations?.['ssbk']).slice(0, 12);
+  const boards = sectors.map((row) => boardLink(cell(row['BOARD_NAME']), text(row['BOARD_CODE'])));
   sections.push({
     id: 'overview',
     title: '公司概况',
@@ -818,7 +826,7 @@ function profileSections(
       ['证券代码', jbzl['SECURITY_CODE']],
       ['上市市场', jbzl['TRADE_MARKET']],
       ['证券类型', jbzl['SECURITY_TYPE']],
-      ['所属行业', jbzl['EM2016']],
+      ['所属行业', jbzl['EM2016'], industryLinks(text(jbzl['EM2016']), boards)],
       ['证监会行业', jbzl['INDUSTRYCSRC1']],
       ['注册地址', jbzl['REG_ADDRESS']],
       ['办公地址', jbzl['ADDRESS']],
@@ -852,13 +860,13 @@ function profileSections(
     ]),
   });
 
-  const sectors = rowsOf(operations?.['ssbk']).slice(0, 12);
   if (sectors.length > 0) {
     sections.push({
       id: 'sectors',
       title: '所属板块',
       kind: 'table',
       columns: ['板块', '排名'],
+      rowLinks: boards,
       rows: sectors.map((row) => [cell(row['BOARD_NAME']), cell(row['BOARD_RANK'])]),
     });
   }
@@ -937,37 +945,24 @@ function profileSections(
     ['控股股东', shareholders?.['sjkzr'] === undefined ? undefined : cell(rowsOf(shareholders['sjkzr'])[0]?.['HOLDER_NAME'])],
   ]);
   if (holderRows.length > 0 || holderFacts.length > 0) {
-    const parts: ProfileSection[] = [];
-    if (holderFacts.length > 0) parts.push({ id: 'holders-facts', title: '股东结构', kind: 'facts', facts: holderFacts });
-    if (holderRows.length > 0) {
-      parts.push({
-        id: 'holders',
-        title: '十大流通股东',
-        kind: 'table',
-        columns: ['排名', '名称', '持股数', '占流通股比', '增减'],
-        rows: holderRows.slice(0, 10).map((row) => [
-          cell(row['HOLDER_RANK']),
-          cell(row['HOLDER_NAME']),
-          cell(row['HOLD_NUM']),
-          pct(row['FREE_HOLDNUM_RATIO']),
-          cell(row['HOLD_NUM_CHANGE']),
-        ]),
-      });
-    }
-    const merged: ProfileSection = {
+    const topHolders = holderRows.slice(0, 10);
+    sections.push({
       id: 'shareholders',
       title: '股东结构',
       kind: 'table',
       columns: ['项目', '值'],
+      rowLinks: [
+        ...holderFacts.map(() => null),
+        ...topHolders.map((row) => holderLink(cell(row['HOLDER_NAME']), text(row['FUND_CODE']))),
+      ],
       rows: [
         ...holderFacts.map((fact) => [fact.label, fact.value] as const),
-        ...holderRows.slice(0, 10).map((row) => [
+        ...topHolders.map((row) => [
           `${cell(row['HOLDER_RANK'])} ${cell(row['HOLDER_NAME'])}`,
           `${cell(row['HOLD_NUM'])} / ${pct(row['FREE_HOLDNUM_RATIO'])}`,
         ] as const),
       ],
-    };
-    if (merged.kind === 'table') sections.push(merged);
+    });
   }
 
   const dividends = rowsOf(bonus?.['fhyx']).slice(0, 6);

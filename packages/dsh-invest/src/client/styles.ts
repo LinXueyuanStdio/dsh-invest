@@ -1176,19 +1176,6 @@ const CSS = `
   }
 }
 
-/* 自选右栏最窄时(约 250px):标签放上行、值放下行,值不再被挤成两三行。 */
-@container dsh-invest-instrument (max-width: 300px) {
-  .dsh-invest-detail-fact {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1px;
-    padding: 6px 0;
-  }
-
-  .dsh-invest-detail-fact dt {
-    font-size: 10.5px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-nav-editor-scrim,
   .dsh-invest-nav-editor-sheet {
@@ -16109,10 +16096,16 @@ const CSS = `
 
 /* 简况:一页尽调资料。抬头 → 数字带 → 段目录;15 段默认只展开前 3 段。 */
 .dsh-invest-detail-profile {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
+  --profile-blue: var(--dsw-alias-state-business-primary, #4d6bfe);
+  --profile-teal: #28a699;
+  container: profile / inline-size;
+  min-width: 0;
   padding: 4px 0 16px;
+}
+
+/* 图表抽屉左下方有固定的 Vela 标志，给滚动经过的数值和链接留出位置。 */
+.dsh-invest-instrument-dock-body .dsh-invest-detail-profile {
+  padding-left: 28px;
 }
 
 .dsh-invest-detail-profile-head {
@@ -16124,42 +16117,128 @@ const CSS = `
 
 .dsh-invest-detail-profile-meta {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
+  padding: 8px 10px 8px 14px;
+  border-radius: 12px;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--profile-blue) 6%, transparent), color-mix(in srgb, var(--profile-blue) 12%, transparent));
+}
+
+.dsh-invest-detail-profile-meta > div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-detail-profile-meta strong {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-primary, #202020);
+}
+
+.dsh-invest-profile-art {
+  width: min(32%, 142px);
+  flex: none;
+  color: var(--profile-blue);
 }
 
 .dsh-invest-detail-subtitle {
-  overflow: hidden;
   color: var(--dsw-alias-label-secondary, #606060);
   font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.6;
 }
 
 .dsh-invest-detail-profile-updated {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary, #808080);
-  font-size: 10.5px;
+  color: var(--dsw-alias-label-secondary, #606060);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
-/*
- * 数字带:上下各一条发丝线,中间是 4 个裸数字。不是四张卡片 ——
- * 卡片边框会把「营收 / 净利 / ROE / 毛利率」切成一堆同等重量的小块,
- * 而这里应该是「这一页最重要的一组事实」。
- */
+.dsh-invest-profile-link {
+  all: unset;
+  display: inline;
+  color: color-mix(in srgb, var(--profile-blue) 78%, var(--dsw-alias-label-primary, #202020));
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 4px;
+}
+
+.dsh-invest-profile-link svg {
+  vertical-align: -2px;
+}
+
+@media (hover: hover) {
+  .dsh-invest-profile-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.dsh-invest-profile-link:focus-visible {
+  outline: 2px solid var(--profile-blue);
+}
+
+.dsh-invest-profile-dates {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+  color: var(--dsw-alias-label-secondary, #606060);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.dsh-invest-profile-dates::before {
+  content: '';
+  position: absolute;
+  inset-inline: 44px;
+  top: 4px;
+  border-top: 1px dashed var(--profile-blue);
+  opacity: .55;
+}
+
+.dsh-invest-profile-dates > div {
+  width: 88px;
+}
+
+.dsh-invest-profile-dates dt::before {
+  content: '';
+  display: block;
+  width: 9px;
+  height: 9px;
+  margin: 0 auto 6px;
+  background: var(--profile-blue);
+  border-radius: 50%;
+}
+
+.dsh-invest-profile-dates dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary, #202020);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-profile-share {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  height: 4px;
+  color: var(--profile-blue);
+}
+
 .dsh-invest-detail-profile-figures {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 2px;
-  border-top: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
-  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  padding: 4px 2px;
 }
 
 .dsh-invest-detail-profile-figures-head {
@@ -16171,17 +16250,15 @@ const CSS = `
 }
 
 .dsh-invest-detail-profile-figures-caption {
-  overflow: hidden;
-  color: var(--dsw-alias-label-tertiary, #808080);
-  font-size: 10.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary, #606060);
+  font-size: 12px;
 }
 
 .dsh-invest-detail-profile-figures-period {
   flex: none;
   color: var(--dsw-alias-label-secondary, #606060);
-  font-size: 10.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -16204,23 +16281,19 @@ const CSS = `
 }
 
 .dsh-invest-detail-profile-kpi-label {
-  overflow: hidden;
-  color: var(--dsw-alias-label-tertiary, #808080);
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary, #606060);
   font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .dsh-invest-detail-profile-kpi-value {
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--dsw-alias-label-primary, #202020);
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
   line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .dsh-invest-detail-profile-tools {
@@ -16305,7 +16378,7 @@ const CSS = `
   overflow: hidden;
   color: var(--dsw-alias-label-primary, #202020);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -16388,7 +16461,7 @@ const CSS = `
  * 宽表在窄栏里只露出前几列:右缘做一道渐隐,提示「还能横向滚」。
  * 只在窄容器里加 —— 宽栏里表格本来就放得下,渐隐会把最后一列吃掉。
  */
-@container dsh-invest-instrument (max-width: 460px) {
+@container profile (max-width: 460px) {
   .dsh-invest-detail-table-wrap.is-wide {
     -webkit-mask-image: linear-gradient(to right, #000000 calc(100% - 18px), transparent);
     mask-image: linear-gradient(to right, #000000 calc(100% - 18px), transparent);
@@ -16412,6 +16485,12 @@ const CSS = `
 }
 
 /* 首列钉住:财务表 12 列,横向滚动时「报告期」必须还在。 */
+.dsh-invest-detail-table:has(.dsh-invest-profile-link) td:first-child {
+  max-width: min(52cqi, 360px);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .dsh-invest-detail-table th:first-child,
 .dsh-invest-detail-table td:first-child {
   position: sticky;
@@ -16467,8 +16546,8 @@ const CSS = `
 .dsh-invest-detail-profile-legend {
   display: flex;
   gap: 14px;
-  color: var(--dsw-alias-label-tertiary, #808080);
-  font-size: 10.5px;
+  color: var(--dsw-alias-label-secondary, #606060);
+  font-size: 11px;
 }
 
 .dsh-invest-detail-profile-legend span {
@@ -16483,118 +16562,102 @@ const CSS = `
   width: 7px;
   height: 7px;
   border-radius: 2px;
-  background: var(--dsw-alias-state-business-primary, #4d6bfe);
+  background: var(--profile-blue);
 }
 
 .dsh-invest-detail-profile-legend .is-profit::before {
-  background: var(--dsw-alias-state-success-primary, #0ecb81);
+  background: var(--profile-teal);
 }
 
 .dsh-invest-detail-profile-plot {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 6px;
-  align-items: end;
+  color: var(--dsw-alias-label-secondary, #606060);
 }
 
 .dsh-invest-detail-profile-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.dsh-invest-detail-profile-columns {
-  position: relative;
-  height: 96px;
-}
-
-.dsh-invest-detail-profile-zero {
-  position: absolute;
-  right: 0;
-  left: 0;
-  height: 1px;
-  background: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
-}
-
-.dsh-invest-detail-profile-bar {
-  position: absolute;
-  width: 38%;
-  max-width: 34px;
-  border-radius: 2px 2px 0 0;
-}
-
-.dsh-invest-detail-profile-bar.is-revenue {
-  left: 4%;
-  background: var(--dsw-alias-state-business-primary, #4d6bfe);
-  opacity: 0.88;
-}
-
-.dsh-invest-detail-profile-bar.is-profit {
-  right: 4%;
-  background: var(--dsw-alias-state-success-primary, #0ecb81);
-  opacity: 0.88;
-}
-
-.dsh-invest-detail-profile-bar.is-negative {
-  border-radius: 0 0 2px 2px;
-  opacity: 0.5;
-}
-
-.dsh-invest-detail-profile-bar-label {
-  overflow: hidden;
-  color: var(--dsw-alias-label-tertiary, #808080);
-  font-size: 9px;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 主营构成:标签与占比一行,占比条整行 —— 长中文名不会被挤成一条竖线。 */
-.dsh-invest-detail-profile-composition-row {
+  all: unset;
+  cursor: pointer;
+  border-radius: 5px;
+  padding: 5px 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  column-gap: 10px;
-  row-gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 4px;
+  align-content: start;
+  font-size: 10px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
-.dsh-invest-detail-profile-composition-label {
-  overflow: hidden;
-  color: var(--dsw-alias-label-secondary, #606060);
-  font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dsh-invest-detail-profile-composition-value {
+.dsh-invest-detail-profile-group[aria-pressed='true'] {
   color: var(--dsw-alias-label-primary, #202020);
-  font-size: 11px;
+  background: color-mix(in srgb, var(--profile-blue) 9%, transparent);
+  font-weight: 500;
+}
+
+.dsh-invest-detail-profile-group:focus-visible {
+  outline: 2px solid var(--profile-blue);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .dsh-invest-detail-profile-group[aria-pressed='false']:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  }
+}
+
+.dsh-invest-detail-profile-group svg {
+  width: min(100%, 104px);
+  height: clamp(78px, 20cqi, 124px);
+}
+
+.dsh-invest-profile-breakdown {
+  display: grid;
+  grid-template-columns: min(30%, 106px) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 6px 0;
+  color: var(--dsw-alias-label-primary, #202020);
+  font-size: 12px;
+}
+
+.dsh-invest-profile-ring {
+  display: grid;
+  place-items: center;
+}
+
+.dsh-invest-profile-ring > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  width: 100%;
+  text-align: center;
+}
+
+.dsh-invest-profile-slice {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-detail-profile-composition-track {
-  grid-column: 1 / -1;
-  height: 5px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.12));
+.dsh-invest-profile-slice i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
 }
 
-.dsh-invest-detail-profile-composition-fill {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--dsw-alias-state-business-primary, #4d6bfe);
-  opacity: 0.85;
-}
-
-@container dsh-invest-instrument (min-width: 560px) {
+/* 详情宽屏分栏可以拖窄，按简况正文的实际宽度排版。 */
+@container profile (min-width: 560px) {
   .dsh-invest-detail-profile-kpis {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
     gap: 0;
   }
 
@@ -16616,23 +16679,6 @@ const CSS = `
     font-size: 22px;
   }
 
-  .dsh-invest-detail-profile-columns {
-    height: 132px;
-  }
-
-  .dsh-invest-detail-profile-bar {
-    width: 32%;
-    max-width: 56px;
-  }
-
-  .dsh-invest-detail-profile-bar.is-revenue {
-    left: 9%;
-  }
-
-  .dsh-invest-detail-profile-bar.is-profit {
-    right: 9%;
-  }
-
   .dsh-invest-detail-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 24px;
@@ -16643,16 +16689,15 @@ const CSS = `
   }
 }
 
-/* 自选右栏最窄时(约 250px):标签放上行、值放下行,值不再被挤成两三行。 */
-@container dsh-invest-instrument (max-width: 300px) {
+@container profile (max-width: 300px) {
   .dsh-invest-detail-fact {
     grid-template-columns: minmax(0, 1fr);
     gap: 1px;
     padding: 6px 0;
   }
 
-  .dsh-invest-detail-fact dt {
-    font-size: 10.5px;
+  .dsh-invest-detail-profile-kpi-value {
+    font-size: 17px;
   }
 }
 
@@ -18598,19 +18643,6 @@ const CSS = `
 .dsh-invest-onboarding-start:disabled {
   opacity: 0.55;
   cursor: default;
-}
-
-/* 自选右栏最窄时(约 250px):标签放上行、值放下行,值不再被挤成两三行。 */
-@container dsh-invest-instrument (max-width: 300px) {
-  .dsh-invest-detail-fact {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1px;
-    padding: 6px 0;
-  }
-
-  .dsh-invest-detail-fact dt {
-    font-size: 10.5px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

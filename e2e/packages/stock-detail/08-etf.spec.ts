@@ -33,7 +33,10 @@ test.describe('US 标的详情 · ETF', () => {
           kind: 'facts',
           facts: [
             { label: '基金全称', value: '华泰柏瑞沪深300交易型开放式指数证券投资基金' },
-            { label: '跟踪指数', value: '沪深300指数' },
+            { label: '跟踪指数', value: '沪深300指数', links: [
+              { text: '沪深300指数', name: '沪深300指数', venue: 'tencent.index', ticker: 'sh000300', template: 'index' },
+            ] },
+            { label: '成立日期', value: '2012-05-04' },
             { label: '上市日期', value: '2012-05-28' },
             { label: '基金管理人', value: '华泰柏瑞基金' },
           ],
@@ -84,6 +87,18 @@ test.describe('US 标的详情 · ETF', () => {
     await expect(page.locator('[data-testid="stock-detail-section-fund-premium"]')).toContainText('折溢价');
     // 基金资料不该出现公司 F10 的字段。
     await expect(page.locator('[data-testid="stock-detail-profile"]')).not.toContainText('董事长');
+    const overview = page.getByTestId('stock-detail-section-fund-overview');
+    await expect(overview.locator('time')).toHaveCount(2);
+    await overview.evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await shot(page, testInfo, 's10-etf-profile');
+    await panel.getByRole('button', { name: '沪深300指数' }).click();
+    const detail = page.locator('[data-testid="instrument-detail-page"][data-variant="page"]').last();
+    await expect(detail.getByTestId('instrument-detail-identity').first()).toContainText('000300');
+    await expect(detail.locator(':scope > [data-testid="instrument-detail-scroll"] > [data-testid="instrument-detail-tabs"]')
+      .getByTestId('instrument-detail-tab-market:constituents')).toBeVisible();
+    await shot(page, testInfo, 's10-tracked-index');
+    await detail.getByTestId('instrument-detail-back').first().click();
+    await expect(detail).toBeHidden();
+    await expect(panel).toHaveAttribute('data-ticker', TICKER);
   });
 });
