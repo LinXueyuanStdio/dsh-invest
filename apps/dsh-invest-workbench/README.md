@@ -7,6 +7,7 @@
 ```
 dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / 图表 / 工作台)
 ├─ dsh-invest-home                        首页(头像/搜索/消息 + 可注入 tablist)
+├─ dsh-invest-calendar                    投资日历（首页标签与独立页面）
 ├─ dsh-invest-ai                          Token Plan(首页账号 + 模型/余额/充值)
 ├─ dsh-invest-me                          「我的」收口页(插件注入条目 + 二级页)
 ├─ dsh-invest-schedule                    自动化任务(宿主存储上的定时处理器)

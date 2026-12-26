@@ -1,5 +1,5 @@
 /**
- * 用户故事 1:首页的头像 / 搜索 / 消息、六个 tab、滑动切换、粘滞与视差、登录。
+ * 用户故事 1:首页的头像 / 搜索 / 消息、七个 tab、滑动切换、粘滞与视差、登录。
  *
  * 关注 / 推荐的 tab 上游是 `e2e/fixtures/mock-viben.mjs`(真实 HTTP,固定演示数据),
  * 所以断言可以落到具体文案上,但**不**绑定真实 Viben 部署的排序/计数。发现页的
@@ -20,7 +20,7 @@ import { selectAcross, touchDrag } from '../../support/touch.ts';
 import { openHome } from '../../support/home.ts';
 
 test.describe('US-1 首页', () => {
-  test('头像 / 搜索 / 消息、六个 tab、滑动、粘滞视差、登录', async ({ page }, testInfo) => {
+  test('头像 / 搜索 / 消息、七个 tab、滑动、粘滞视差、登录', async ({ page }, testInfo) => {
     const root = await openHome(page);
 
     // ── 第一行:登录头像 / 搜索 / 消息 ────────────────────────────────
@@ -44,15 +44,16 @@ test.describe('US-1 首页', () => {
       await expect(auth).toBeHidden();
     }
 
-    // ── 第二行:provider 注入的关注/推荐 + 内建的发现/资讯/热榜/引导 ──────────
+    // ── 第二行:关注/推荐、发现、资讯、热榜、日历、引导 ──────────
     const tabs = root.locator('.dsh-invest-home-tab');
-    await expect(tabs).toHaveCount(6);
+    await expect(tabs).toHaveCount(7);
     await expect(tabs.nth(0)).toHaveText(/关注|Following/);
     await expect(tabs.nth(1)).toHaveText(/推荐|For you/);
     await expect(tabs.nth(2)).toHaveText(/发现|Discover/);
     await expect(tabs.nth(3)).toHaveText(/资讯|News/);
     await expect(tabs.nth(4)).toHaveText(/热榜|Hot list|Trending/);
-    await expect(tabs.nth(5)).toHaveText(/引导|Guide/);
+    await expect(tabs.nth(5)).toHaveText(/日历|Calendar/);
+    await expect(tabs.nth(6)).toHaveText(/引导|Guide/);
 
     // ── 默认落在「发现」:匿名首屏先给内容,而不是登录引导 ────────────
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');

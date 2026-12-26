@@ -118,6 +118,9 @@ importers:
       dsh-invest-asset:
         specifier: workspace:^
         version: link:../../packages/dsh-invest-asset
+      dsh-invest-calendar:
+        specifier: workspace:^
+        version: link:../../packages/dsh-invest-calendar
       dsh-invest-executor-context:
         specifier: workspace:^
         version: link:../../packages/dsh-invest-executor-context
@@ -3212,6 +3215,39 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/dsh-invest-calendar:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      jsdom:
+        specifier: ^31.3.0
+        version: 31.3.0(@noble/hashes@2.2.0)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
       typescript:
         specifier: ^7.1.2
         version: 7.1.2

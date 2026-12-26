@@ -1,0 +1,13 @@
+{
+  "id": "dsh-invest-calendar",
+  "name": {
+    "zh": "投资日历",
+    "en": "Investment calendar"
+  },
+  "description": {
+    "zh": "按日查看新股申购、中签、上市、限售解禁和全球财经事件。",
+    "en": "Browse upcoming IPOs, lock-up expiries and economic events by day."
+  },
+  "version": "0.1.0",
+  "contributes": {}
+}

@@ -79,6 +79,7 @@ describe('apply', () => {
   it('自荐行情页与首页的场景绑定', () => {
     const host = start();
     expect(host.bindings.map((one) => one.scene)).toEqual(expect.arrayContaining([
+      'calendar:ipo', 'calendar:lockup', 'calendar:macro',
       'market:breadth',
       'market:a-share-indices',
       'market:world-indices',

@@ -27,6 +27,8 @@
     # ── 首页 / 行情 / 自选 / 指标引擎:首页、行情页、右栏自选主表、Pine ───────
     - id: dsh-invest-home
       name: dsh-invest-home
+    - id: dsh-invest-calendar
+      name: dsh-invest-calendar
     - id: dsh-invest-me
       name: dsh-invest-me
     - id: dsh-invest-ai

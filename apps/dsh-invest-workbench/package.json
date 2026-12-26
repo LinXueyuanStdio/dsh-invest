@@ -70,6 +70,7 @@
     "dsh-invest-ai": "workspace:^",
     "dsh-invest-asset": "workspace:^",
     "dsh-invest-executor-context": "workspace:^",
+    "dsh-invest-calendar": "workspace:^",
     "dsh-invest-home": "workspace:^",
     "dsh-invest-indicator": "workspace:^",
     "dsh-invest-market": "workspace:^",

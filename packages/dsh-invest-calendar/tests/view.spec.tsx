@@ -1,0 +1,147 @@
+import { act, createElement, type ComponentType } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { ClientCtx, InvestDataApi, InvestSceneApi } from 'dsh-invest/client/service';
+import { createPages } from '../../dsh-invest/src/client/invest/pages.ts';
+import { apply, CalendarView } from '../src/client/index.tsx';
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const date = '2026-12-31';
+const stock = { ticker: '600001', name: '新禾科技', date };
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(date + 'T15:59:59Z'));
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+});
+
+function harness() {
+  const pages = createPages();
+  const handlers = new Map<string, Parameters<InvestSceneApi['subscribe']>>();
+  const refresh = vi.fn();
+  const subscribe = vi.fn<InvestSceneApi['subscribe']>((...args) => {
+    handlers.set(args[0], args);
+    return () => { handlers.delete(args[0]); };
+  });
+  const data = { scene: { subscribe, peek: vi.fn(), refresh } } as unknown as InvestDataApi;
+  const stops: (() => void)[] = [];
+  const tabs = new Map<string, ComponentType<{ active: boolean }>>();
+  const services = new Map<string, unknown>([['invest', { pages, data }]]);
+  const ctx: ClientCtx = {
+    effect(fn) { const stop = fn(); if (stop) stops.push(stop); },
+    get: key => services.get(key),
+    inject(keys, fn) {
+      if (!keys.every(key => services.has(key))) return;
+      const stop = fn({ get: key => services.get(key) });
+      if (stop) stops.push(stop);
+    },
+    slots: {
+      inject(slot, fn) {
+        expect(slot).toBe('dsh-invest-home.tabs');
+        return fn() ?? (() => {});
+      },
+      entries: () => [...tabs.keys()].map(id => ({ options: { id } })),
+      register(spec, component) {
+        const id = String(spec.id);
+        if (tabs.has(id)) throw new Error('duplicate tab');
+        tabs.set(id, component as ComponentType<{ active: boolean }>);
+        return () => { tabs.delete(id); };
+      },
+    },
+  };
+  function emit(kind: string, rows: unknown[]) {
+    handlers.get('calendar:' + kind)![2]({ data: { rows }, asOf: Date.now() });
+  }
+  const dispose = () => stops.reverse().forEach(stop => stop());
+  return { ctx, data, tabs, handlers, pages, services, emit, dispose, subscribe, refresh };
+}
+
+it('首页缺席时直接压栈，按入口参数筛选，能打开标的并从页头返回', () => {
+  const h = harness();
+  h.pages.register({ kind: 'instrument', component: () => null });
+  apply(h.ctx);
+  expect(h.tabs.size).toBe(0);
+  const params = { category: 'lockup', date, search: '600001' };
+  h.pages.open({ kind: 'calendar', params });
+  expect(h.pages.top()?.title).toBe('投资日历');
+  const page = h.pages.registration('calendar')!;
+  act(() => root.render(createElement(page.component, {
+    params, back: h.pages.back, t: () => '返回', locale: 'zh',
+  })));
+  act(() => {
+    h.emit('ipo', [{ ...stock, applyDate: date }]);
+    h.emit('lockup', [stock, { ...stock, ticker: '600002' }, { ...stock, date: '2027-01-01' }]);
+  });
+  expect(host.querySelectorAll('li')).toHaveLength(1);
+  act(() => host.querySelector<HTMLButtonElement>('li button')!.click());
+  expect(h.pages.top()).toMatchObject({ kind: 'instrument', params: { name: stock.name, ticker: stock.ticker } });
+  h.pages.back();
+  act(() => host.querySelector<HTMLButtonElement>('header button')!.click());
+  expect(h.pages.top()).toBeUndefined();
+  h.dispose();
+  expect(h.pages.registration('calendar')).toBeUndefined();
+});
+
+it('首页重复挂载不重复占位，隐藏时不订阅，恢复后只接收当前订阅的帧', () => {
+  const h = harness();
+  h.services.set('investHome', {});
+  apply(h.ctx);
+  apply(h.ctx);
+  const Tab = h.tabs.get('calendar')!;
+  act(() => root.render(<Tab active={false} />));
+  expect(h.handlers.size).toBe(0);
+  act(() => root.render(<Tab active />));
+  expect([...h.handlers.keys()]).toEqual(['calendar:ipo', 'calendar:lockup', 'calendar:macro']);
+  const old = h.handlers.get('calendar:lockup')!;
+  act(() => root.render(<Tab active={false} />));
+  expect(h.handlers.size).toBe(0);
+  act(() => root.render(<Tab active />));
+  act(() => old[2]({ data: { rows: [stock] }, asOf: 0 }));
+  expect(host.querySelector('li')).toBeNull();
+  act(() => h.emit('lockup', [stock]));
+  expect(host.querySelector('li')?.textContent).toContain(stock.name);
+  act(() => vi.advanceTimersByTime(1100));
+  expect(host.querySelector('li')).toBeNull();
+  expect(host.querySelector('[aria-current=date]')?.getAttribute('aria-label')).toContain('2027-01-01');
+  expect(h.handlers.get('calendar:ipo')?.[1]).toMatchObject({ from: '2026-12-02' });
+  h.dispose();
+  expect(h.tabs.size).toBe(0);
+});
+
+it('首帧超时可单独重试，断线保留数据并允许后续恢复', () => {
+  const h = harness();
+  vi.setSystemTime(new Date('2027-01-01T03:00:00Z'));
+  act(() => root.render(<CalendarView data={h.data} locale="en" />));
+  const status = () => host.querySelector('[role=status]')!.textContent;
+  expect(status()).toContain('Loading');
+  act(() => {
+    h.emit('ipo', []);
+    h.emit('macro', [{ event: 'PMI', date: '2027-01-01' }]);
+    vi.advanceTimersByTime(12_000);
+  });
+  expect(status()).toContain('Lock-ups · Unavailable');
+  expect(host.querySelector('li')?.textContent).toContain('PMI');
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Retry Lock-ups"]')!.click());
+  expect(h.subscribe.mock.calls.filter(([id]) => id === 'calendar:lockup')).toHaveLength(2);
+  expect(h.subscribe.mock.calls.filter(([id]) => id === 'calendar:macro')).toHaveLength(1);
+  expect(h.refresh).toHaveBeenCalledWith('calendar:lockup', { days: 7, limit: 500 });
+  act(() => {
+    h.emit('lockup', []);
+    h.handlers.get('calendar:macro')![4]?.('down');
+  });
+  expect(status()).toContain('Showing last data');
+  expect(host.querySelector('li')?.textContent).toContain('PMI');
+  act(() => h.emit('macro', []));
+  expect(status()).toContain('No events');
+  act(() => root.render(null));
+  expect(h.handlers.size).toBe(0);
+});

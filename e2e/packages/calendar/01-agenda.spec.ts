@@ -1,0 +1,48 @@
+import { expect, test } from '@playwright/test';
+import { routeDataset } from '../../support/dataset-fixture.ts';
+import { openHome } from '../../support/home.ts';
+
+test('首页日历展示七天日程，日期与类型可以组合筛选', async ({ page }, testInfo) => {
+  await routeDataset(page, id => {
+    const date = (offset: number) => new Date(Date.now() + 28_800_000 + offset * 86_400_000).toISOString().slice(0, 10);
+    if (id === 'calendar:ipo') return { rows: [
+      { name: '新禾科技', ticker: '688001', applyDate: date(0), ballotDate: date(2), board: '科创板', issuePrice: 16.8 },
+    ] };
+    if (id === 'calendar:lockup') return { rows: [
+      { name: '远山股份', ticker: '600001', date: date(1), shares: 13050000, ratioPct: 4.72, marketCap: 249000000 },
+    ] };
+    if (id === 'calendar:macro') return { rows: [
+      { date: date(0), time: '09:30', country: '中国', event: '制造业采购经理指数', importance: 4, forecast: '50.2', previous: '49.9' },
+      { date: date(1), time: '21:30', country: 'US', event: 'Core personal consumption expenditures price index, year over year', previous: '2.8%' },
+    ] };
+  });
+  const home = await openHome(page);
+  await expect(home.locator('.dsh-invest-home-tab').nth(5)).toHaveText(/日历|Calendar/);
+  await home.getByRole('tab', { name: /日历|Calendar/ }).click();
+  const calendar = home.locator('.dsh-invest-calendar');
+  const dates = calendar.locator('.dsh-invest-cal-days button');
+  await expect(dates).toHaveCount(7);
+  await expect(calendar.locator('.dsh-invest-cal-row')).toHaveCount(5);
+  await page.screenshot({ path: testInfo.outputPath('calendar-light.png') });
+  await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''));
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect.poll(() => calendar.evaluate(el => el.clientWidth)).toBeLessThan(550);
+  expect(await calendar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: testInfo.outputPath('calendar-dark.png') });
+  await dates.nth(1).click();
+  await expect(dates.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await calendar.getByRole('button', { name: /^(解禁|Lock-ups)$/ }).click();
+  await expect(calendar.locator('li')).toHaveCount(1);
+  await expect(calendar.locator('li:not([data-kind="lockup"])')).toHaveCount(0);
+  await calendar.getByRole('button', { name: /未来 7 天|Next 7 days/ }).click();
+  await expect(dates.nth(1)).toHaveAttribute('aria-pressed', 'false');
+  await calendar.getByRole('searchbox').fill('ZZZ_NO_SUCH_STOCK');
+  await expect(calendar.locator('li')).toHaveCount(0);
+  await calendar.getByRole('button', { name: /清除筛选|Clear filters/ }).click();
+  await expect(calendar.locator('li')).toHaveCount(5);
+  await calendar.getByRole('button', { name: /远山股份/ }).click();
+  await expect(page.locator('[data-dsh-invest-page-stack]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
+  await expect(calendar).toBeVisible();
+});

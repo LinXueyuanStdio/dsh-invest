@@ -153,6 +153,7 @@ const LIXINGER_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-lixinger');
 // 首页与 Viben:首页默认进开箱装,但它的内容全部来自 provider;e2e 两个都装,
 // 上游用 `e2e/fixtures/mock-viben.mjs`(登录 / 动态 / 榜单都是真的 HTTP)。
 const HOME_DIR = join(ROOT, 'packages', 'dsh-invest-home');
+const CALENDAR_DIR = join(ROOT, 'packages', 'dsh-invest-calendar');
 // 「我的」收口页与它的首个二级页插件:二级页的页头/返回键样式由这两包装出来。
 const ME_DIR = join(ROOT, 'packages', 'dsh-invest-me');
 const SCHEDULE_DIR = join(ROOT, 'packages', 'dsh-invest-schedule');
@@ -592,8 +593,8 @@ async function main() {
         EASTMONEY_DIR, SSE_DIR, SZSE_DIR,
         // 自选、资产、成分回退（中证/国证）、指数相关 ETF（理杏仁）、新浪全球行情、同花顺热榜。
         WATCHLIST_DIR, ASSET_DIR, CNINDEX_DIR, LIXINGER_DIR, SINA_DIR, THS_DIR,
-        // 页面：行情、首页、我的（含 schedule 注入的二级页）、Viben、Token Plan。
-        MARKET_DIR, HOME_DIR, ME_DIR, SCHEDULE_DIR, VIBEN_DIR, TOKEN_PLAN_DIR,
+        // 页面：行情、首页、日历、我的（含 schedule 注入的二级页）、Viben、Token Plan。
+        MARKET_DIR, HOME_DIR, CALENDAR_DIR, ME_DIR, SCHEDULE_DIR, VIBEN_DIR, TOKEN_PLAN_DIR,
       );
     }
     if (installMode === 'versioned') {

@@ -397,6 +397,9 @@ export function apply(ctx: HostCtx): void {
            * params 原样透传（limit / date / venue + ticker）。
            */
           const directSceneDispose = [
+            { scene: 'calendar:ipo', source: 'eastmoney:ipo-calendar' },
+            { scene: 'calendar:lockup', source: 'eastmoney:lockup' },
+            { scene: 'calendar:macro', source: 'eastmoney:calendar' },
             { scene: 'market:intraday-trends', source: 'eastmoney:trends' },
             { scene: 'market:limit-pools', source: 'eastmoney:limit-pools' },
             { scene: 'market:sector-flow', source: 'eastmoney:board-flow' },

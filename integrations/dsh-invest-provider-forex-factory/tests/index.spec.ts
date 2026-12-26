@@ -39,7 +39,7 @@ describe('apply', () => {
 
 
 describe('apply 场景自荐', () => {
-  it('核心有 provideSceneBinding 时绑定首页财经日历，撤销后清空', () => {
+  it('核心有 provideSceneBinding 时绑定首页和独立财经日历，撤销后清空', () => {
     const bindings: Array<{ scene: string; sceneVersion: number; source: string; adapt?: unknown }> = [];
     const disposers: Array<() => void> = [];
     const ctx = {
@@ -51,19 +51,16 @@ describe('apply 场景自荐', () => {
         provideDatasets() { return () => {}; },
         provideSceneBinding(binding: { scene: string; sceneVersion: number; source: string; adapt?: unknown }) {
           bindings.push(binding);
-          return () => {};
+          return () => { bindings.splice(bindings.indexOf(binding), 1); };
         },
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(bindings).toHaveLength(1);
-    expect(bindings[0]).toMatchObject({
-      scene: 'home:calendar',
-      sceneVersion: 1,
-      source: 'forex-factory:calendar',
-    });
-    expect(typeof bindings[0]?.adapt).toBe('function');
+    expect(bindings.map(b => b.scene)).toEqual(['home:calendar', 'calendar:macro']);
+    for (const binding of bindings) {
+      expect(binding).toMatchObject({ sceneVersion: 1, source: 'forex-factory:calendar', adapt: expect.any(Function) });
+    }
     for (const dispose of disposers) dispose();
-    expect(bindings).toHaveLength(1);
+    expect(bindings).toHaveLength(0);
   });
 });
