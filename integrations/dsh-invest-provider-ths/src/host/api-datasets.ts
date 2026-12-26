@@ -1,5 +1,6 @@
 import type { DatasetProvider } from 'dsh-invest';
 import { ApiError, invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
+import { sceneQuery } from './api-scenes.ts';
 import { validateQuery } from './params.ts';
 import { endpoints, type Endpoint } from './endpoints.ts';
 
@@ -43,9 +44,13 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
       return error instanceof ApiError && error.code !== 'bad-args' ? error.code : undefined;
     },
     async read(ctx) {
-      const params = queryOf(route, ctx.params);
+      const params = queryOf(route, sceneQuery(route.id, ctx.params));
       const data = await client.get(ctx.port, route.path, params, ctx);
       if (route.collection !== null && !Array.isArray(data[route.collection])) malformed();
+      if (route.id === 'ths:api-dragon-tiger' && typeof ctx.params.limit === 'number') {
+        return { ...data, stock_items: items(data, 'stock_items').slice(0, ctx.params.limit) };
+      }
+      if (route.id === 'ths:api-income' && ctx.params.ticker) return { ...data, ticker: ctx.params.ticker };
       return data;
     },
   }));

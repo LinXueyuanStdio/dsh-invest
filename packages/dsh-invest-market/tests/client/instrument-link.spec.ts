@@ -143,3 +143,9 @@ it('BaoStock 沪深股票可以进入 A 股资料和基本面页签', () => {
     expect(lixingerCompanyOf({ venue, ticker })).toEqual({ market: 'cn', ticker });
   }
 });
+
+it('同花顺官方沪深京股票可以使用现有基本面页签', () => {
+  expect(lixingerCompanyOf({ venue: 'ths.bj.stock', ticker: '920982' })).toEqual({ market: 'cn', ticker: '920982' });
+  expect(aShareParamsOf({ venue: 'ths.sh.stock', ticker: '600519' })).toBeDefined();
+  expect(aShareParamsOf({ venue: 'ths.cn.index', ticker: '000001' })).toBeUndefined();
+});

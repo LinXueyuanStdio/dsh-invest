@@ -84,6 +84,6 @@ export const LIMIT_UP_SCENES: readonly SceneDeclaration[] = [
     version: LIMIT_UP_SCENE_VERSION,
     title: scenePath('a-share', { zh: '涨停池', en: 'Limit-up pool' }),
     validate: validateLimitUp,
-    order: ['eastmoney:limit-up', 'ths:limit-up'],
+    order: ['eastmoney:limit-up', 'ths:api-limit-up', 'ths:limit-up'],
   },
 ];

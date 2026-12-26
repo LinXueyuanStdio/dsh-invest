@@ -209,7 +209,7 @@ describe('涨停池场景校验', () => {
   it('market:a-share-limit-up 接受东财数字连板与同花顺文字连板', () => {
     const scene = MARKET_SCENES.find((one) => one.id === 'market:a-share-limit-up');
     expect(scene?.version).toBe(1);
-    expect(scene?.order).toEqual(['eastmoney:limit-up', 'ths:limit-up']);
+    expect(scene?.order).toEqual(['eastmoney:limit-up', 'ths:api-limit-up', 'ths:limit-up']);
     const validate = scene!.validate;
     expect(validate({ count: 23, rows: [{ ticker: '600212', name: 'x', price: 10, changePct: 10, streak: 2 }] })).toBe(true);
     expect(validate({ date: '2026-12-03', rows: [{ ticker: '600212', name: 'x', streak: '2天2板', sealAmount: 1 }] })).toBe(true);

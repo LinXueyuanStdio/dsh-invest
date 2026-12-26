@@ -204,7 +204,7 @@ export const HOME_CARD_SCENES: readonly SceneDeclaration[] = [
     version: HOME_CARD_SCENE_VERSION,
     title: title('涨停聚焦', 'Limit-up focus'),
     validate: validateLimitUp,
-    order: ['eastmoney:limit-up', 'ths:limit-up'],
+    order: ['eastmoney:limit-up', 'ths:api-limit-up', 'ths:limit-up'],
   },
   {
     id: SCENE_TURNOVER,

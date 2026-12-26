@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { describeVenue } from 'dsh-invest/testing';
 import { ThsClient } from '../src/host/api-client.ts';
-import { manifests, stockCode } from '../src/host/catalog.ts';
+import { stockCode } from '../src/host/symbols.ts';
+import { manifests } from '../src/host/catalog.ts';
 import { apiDatasets } from '../src/host/api-datasets.ts';
 
 const client = new ThsClient(() => undefined, () => 'key');

@@ -39,12 +39,12 @@ describe('apply', () => {
         provideDatasets() { return () => {}; },
         provideSceneBinding(binding: { scene: string; sceneVersion: number; source: string }) {
           bindings.push(binding);
-          return () => {};
+          return () => { bindings.splice(bindings.indexOf(binding), 1); };
         },
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(bindings).toHaveLength(4);
+    expect(bindings.filter(b => !b.source.startsWith('ths:api-'))).toHaveLength(4);
     expect(bindings.some((one) => one.scene === 'market:a-share-lockup'
       && (one as { source?: string }).source === 'ths:lockup')).toBe(true);
     for (const scene of [
@@ -52,11 +52,11 @@ describe('apply', () => {
       'home:limit-up',
       'market:a-share-limit-up',
     ]) {
-      const binding = bindings.find((one) => one.scene === scene);
+      const binding = bindings.find((one) => one.scene === scene && one.source === 'ths:limit-up');
       expect(binding).toMatchObject({ scene, sceneVersion: 1, source: 'ths:limit-up' });
       expect(typeof (binding as { adapt?: unknown } | undefined)?.adapt).toBe('function');
     }
     for (const dispose of disposers) dispose();
-    expect(bindings).toHaveLength(4);
+    expect(bindings).toHaveLength(0);
   });
 });

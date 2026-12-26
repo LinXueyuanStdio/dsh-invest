@@ -1,4 +1,5 @@
 /** 同花顺免 Key 数据与官方金融数据共用一个 provider。 */
+import { bindings } from './host/api-scenes.ts';
 import { manifests } from './host/catalog.ts';
 import { apiDatasets } from './host/api-datasets.ts';
 import { ThsClient } from './host/api-client.ts';
@@ -26,8 +27,11 @@ export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideVenues?.(
     manifests(client).map(venue => ({ ...venue, plugin: name })),
   ), 'ths:venues');
-  // 首页涨停榜原源是东财；同花顺的载荷是 `items` 与文字连板，走 adapt。
+
   if (typeof ctx.invest.provideSceneBinding === 'function') {
+    for (const binding of bindings(client)) {
+      ctx.effect(() => ctx.invest.provideSceneBinding!({ ...binding, plugin: name }), binding.source + '/' + binding.scene);
+    }
     ctx.effect(() => ctx.invest.provideSceneBinding!({
       scene: 'home:ranking:eastmoney.a-share-limit-up',
       sceneVersion: 1,

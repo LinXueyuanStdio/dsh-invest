@@ -1,3 +1,4 @@
+import { stockCode } from './symbols.ts';
 import type { CatalogFacet, EgressPort, SymbolRow, VenueManifest } from 'dsh-invest';
 import { ApiError, malformed, type Row, type ThsClient } from './api-client.ts';
 import { items } from './api-datasets.ts';
@@ -10,15 +11,6 @@ const exchanges = [
   ['SZ', '深市', 'Shenzhen', '000001'],
   ['BJ', '北交所', 'Beijing', '920982'],
 ] as const;
-
-export function stockCode(raw: string): string | undefined {
-  const match = /^(\d{6})(?:\.(SH|SZ|BJ))?$/u.exec(raw.trim().toUpperCase());
-  if (!match) return undefined;
-  const code = match[1]!;
-  const exchange = /^(?:4|8|92)/u.test(code) ? 'BJ' : /^6/u.test(code) ? 'SH' : /^[03]/u.test(code) ? 'SZ' : undefined;
-  if (!exchange || (match[2] && exchange !== match[2])) return undefined;
-  return code + '.' + exchange;
-}
 
 export interface Market {
   id: string;
