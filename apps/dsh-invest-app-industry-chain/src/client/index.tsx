@@ -37,7 +37,8 @@ export function apply(ctx: ClientCtx) {
   ctx.inject?.(['invest'], (i) => {
     const invest = i.get('invest') as InvestWorkbenchServiceLike | undefined;
     const data = invest?.data;
-    if (!data?.scene || !invest?.nav?.register || !invest.features?.includes('nav')) return;
+    if (!data?.scene) return;
+    if (!invest?.nav?.register || !invest.features?.includes('nav')) return;
     const stops: (() => void)[] = [];
     const dispose = () => {
       for (const off of stops.splice(0).reverse()) off();

@@ -99,6 +99,7 @@ it('目录换代能新增和撤回产品角色，过期、同名与行业候选�
       { products: '반도체테스트핸들러' },
     )[0]?.node,
   ).toBe('chip-handler');
+  expect(symbolOf(row('920001', { venue: 'tencent', exchange: '北京证券交易所' }))).toBe('bj920001');
   expect(symbolOf(row('285A', { venue: 'jpx' }))).toBe('285A.T');
   expect(symbolOf(row('521100', { exchange: '유가' }))).toBe('521100.KS');
   expect(symbolOf(row('LSCC.US', { venue: 'longbridge' }))).toBe('LSCC');

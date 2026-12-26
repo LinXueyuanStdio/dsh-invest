@@ -79,7 +79,7 @@ describe('etfHoldingsOf', () => {
 describe('market:etf-holdings', () => {
   it('只在展开年报后查询前十只不重复的 A 股，切表沿用样本', async () => {
     const rows = Array.from({ length: 12 }, (_, i) => ({ code: String(600000 + i), name: 'Stock ' + i }));
-    const fake = fakeData({ rows: [{ name: 'Other', code: 'ABC' }, rows[0], ...rows] });
+    const fake = fakeData({ rows: [{ name: 'Other', code: 'ABC' }, { name: 'ETF', code: '510050', exchange: '上海' }, rows[0], ...rows] });
     mounted = mount(tab(fake.api, 'eastmoney.sh.etf:510050'));
     await settle();
     const reports = () => fake.sceneCalls.filter(call => call.id.startsWith('instrument:member-'));

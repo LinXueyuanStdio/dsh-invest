@@ -158,6 +158,16 @@ export function matchRoles(chain: Chain, row: Pick<CatalogHitRow, 'name' | 'prod
   return matches;
 }
 
+// 中证成分与目录共用交易所身份。缺失交易所的旧快照才按原有代码段回退。
+export function mainlandSymbol(t: string, exchange?: string) {
+  if (!/^\d{6}$/.test(t)) return;
+  if (exchange?.includes('上海') || exchange === 'SSE') return 'sh' + t;
+  if (exchange?.includes('深圳') || exchange === 'SZSE') return 'sz' + t;
+  if (exchange?.includes('北京') || exchange === 'BSE') return 'bj' + t;
+  if (/^[603]\d{5}$/.test(t)) return (t.startsWith('6') ? 'sh' : 'sz') + t;
+  if (/^[489]\d{5}$/.test(t)) return 'bj' + t;
+}
+
 export function symbolOf(row: CatalogHitRow) {
   const t = row.ticker;
   if (
@@ -179,9 +189,7 @@ export function symbolOf(row: CatalogHitRow) {
   if (row.venue === 'twse') return t + '.TW';
   if (row.venue === 'nse') return t + '.NS';
   if (row.venue === 'tencent' || row.venue.startsWith('tushare.')) {
-    if (/^[603]\d{5}$/.test(t)) return (t.startsWith('6') ? 'sh' : 'sz') + t;
-    if (/^[489]\d{5}$/.test(t)) return 'bj' + t;
-    return;
+    return mainlandSymbol(t, row.exchange);
   }
   if (row.venue.startsWith('yahoo.')) return t;
 }

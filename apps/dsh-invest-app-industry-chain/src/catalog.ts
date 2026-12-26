@@ -1,6 +1,6 @@
 import type { CatalogPage, CatalogSearchQuery, DatasetProvider, InvestReadsService } from 'dsh-invest';
 import { maps, companies, domestic, regionOf, type Chain, type Listing } from './shared/chains.ts';
-import { classify, indices, phrases, topicOf } from './discovery.ts';
+import { classify, indices, phrases, mainlandSymbol, topicOf } from './discovery.ts';
 import type { Candidate, Universe } from './shared/discovery.ts';
 
 export interface Market {
@@ -10,12 +10,15 @@ export interface Market {
     | undefined;
 }
 
+const chinaSuffix = new Map([['sh', '.SS'], ['sz', '.SZ']]);
+
 export function candidates(symbol: string) {
   const region = regionOf(symbol),
     code = domestic(symbol) ? symbol.slice(2) : symbol.split('.')[0]!;
   const native = { jp: 'jpx', kr: 'krx', tw: 'twse', in: 'nse', cn: 'tencent', hk: '', eu: '', us: '' }[region];
-  const ticker = domestic(symbol) ? code + (symbol.startsWith('sh') ? '.SS' : '.SZ') : symbol;
-  const refs: { venue: string; ticker: string }[] = symbol.startsWith('bj')
+  const suffix = region === 'cn' ? chinaSuffix.get(symbol.slice(0, 2)) : '';
+  const ticker = region === 'cn' ? code + (suffix ?? '') : symbol;
+  const refs: { venue: string; ticker: string }[] = suffix === undefined
     ? []
     : [{ venue: 'yahoo.' + region, ticker }];
   if (native && !symbol.endsWith('.TWO')) refs.unshift({ venue: native, ticker: code });
@@ -172,14 +175,14 @@ export function basketDataset(market: Market, reads: InvestReadsService): Datase
           missing.push(index);
           continue;
         }
-        const b = r.value.data as { index: string; rows?: { code: string }[]; asOf: string };
+        const b = r.value.data as { index: string; rows?: { code: string; exchange?: string }[]; asOf: string };
         if (b?.index !== index || !Array.isArray(b.rows)) {
           missing.push(index);
           continue;
         }
-        for (const { code } of b.rows) {
-          if (!/^[603489]\d{5}$/.test(code)) continue;
-          const symbol = (code.startsWith('6') ? 'sh' : /^[03]/.test(code) ? 'sz' : 'bj') + code;
+        for (const { code, exchange } of b.rows) {
+          const symbol = mainlandSymbol(code, exchange);
+          if (!symbol) continue;
           const entry = entries.get(symbol) ?? { codes: [], date: b.asOf, stale: false };
           entry.codes.push(index);
           entry.stale ||= !!r.value.stale;
