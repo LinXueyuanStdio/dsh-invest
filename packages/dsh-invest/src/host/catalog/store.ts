@@ -878,10 +878,13 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     if (phrases.length > 1 && phrases.some((term) => Array.from(term).length < FTS_MIN_QUERY)) {
       throw new RangeError('目录联合检索的每个短语至少需要三个字符');
     }
+    // 多个 venue 与代码联合查找时 SQLite 可能选择低选择性的 asset_class 索引，
+    // 对每个请求扫描整张股票目录。精确批量查找沿 venue + ticker 索引定位。
+    const index = query.tickers?.length && venues?.length ? ' INDEXED BY active_venue_ticker' : '';
     const from = useFts
       ? `(SELECT slot, ticker FROM instrument_fts WHERE instrument_fts MATCH ?) m
          JOIN active_instrument a ON a.slot = m.slot AND a.ticker = m.ticker`
-      : 'active_instrument a';
+      : 'active_instrument a' + index;
     const match = q === '' || useFts
       ? ''
       : `(a.ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR a.base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
@@ -1274,7 +1277,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const countFrom = useFtsCount
         ? `instrument_fts JOIN active_instrument a
            ON a.slot = instrument_fts.slot AND a.ticker = instrument_fts.ticker`
-        : 'active_instrument a';
+        : from;
       const countWhere = useFtsCount
         ? [`instrument_fts MATCH ?`, ...pageFilters].join(' AND ')
         : whereBody;
