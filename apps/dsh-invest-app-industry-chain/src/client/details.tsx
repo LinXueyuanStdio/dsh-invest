@@ -8,6 +8,11 @@ import {
   type Company,
   type Language,
   adjacent,
+  companies,
+  domestic,
+  codeOf,
+  regionOf,
+  marketNames,
   type Material,
 } from '../shared/chains.ts';
 import { aggregate, compare, contracts, delta, finite, type Daily, type Quote } from '../shared/market.ts';
@@ -54,13 +59,14 @@ export function CompanyTable({ chain, locale, quotes, selected, jump }: Props) {
   const zh = locale === 'zh',
     id = useId();
   const [filter, filterBy] = useState('all');
+  const [market, setMarket] = useState('');
   const [query, search] = useState('');
   const fields = {
     name: zh ? '公司' : 'Company',
     node: zh ? '环节' : 'Stage',
-    price: zh ? '最新价' : 'Last',
+    price: zh ? '最新价（本币）' : 'Last (local)',
     changePct: zh ? '涨跌幅' : 'Change',
-    amount: zh ? '成交额' : 'Value',
+    amount: zh ? 'A 股成交额' : 'CN Value',
   };
   type Field = keyof typeof fields;
   const [sort, setSort] = useState<{ field: Field; asc: boolean }>({ field: 'changePct', asc: false });
@@ -73,6 +79,7 @@ export function CompanyTable({ chain, locale, quotes, selected, jump }: Props) {
           name: firm.name[locale],
           station: node,
           firm,
+          currency: q?.currency ?? (domestic(firm.symbol) ? 'CNY' : ''),
           price: q?.price,
           changePct: q?.changePct,
           amount: q?.amount,
@@ -81,15 +88,28 @@ export function CompanyTable({ chain, locale, quotes, selected, jump }: Props) {
       }),
     )
     .filter((row) => {
+      if (market && regionOf(row.firm.symbol) !== market) return false;
       if (filter === 'up' && !(finite(row.changePct) && row.changePct > 0)) return false;
       if (filter === 'down' && !(finite(row.changePct) && row.changePct < 0)) return false;
       if (filter === 'here' && row.station !== selected) return false;
-      return [row.firm.name.zh, row.firm.name.en, row.firm.symbol, row.node]
+      return [
+        row.firm.name.zh,
+        row.firm.name.en,
+        row.firm.alias,
+        row.firm.symbol,
+        row.firm.listing?.name,
+        row.firm.listing?.venue,
+        row.node,
+      ]
         .join(' ')
         .toLowerCase()
         .includes(query.toLowerCase().trim());
     })
-    .sort((a, b) => compare(a[sort.field], b[sort.field], sort.asc));
+    .sort((a, b) => {
+      if (sort.field === 'price' && finite(a.price) && finite(b.price) && a.currency !== b.currency)
+        return a.currency.localeCompare(b.currency);
+      return compare(a[sort.field], b[sort.field], sort.asc);
+    });
   return (
     <>
       <div className="ic-filters">
@@ -114,6 +134,20 @@ export function CompanyTable({ chain, locale, quotes, selected, jump }: Props) {
             onChange={(e) => search(e.target.value)}
           />
         </label>
+      </div>
+      <div className="ic-markets">
+        <button type="button" aria-pressed={!market} onClick={() => setMarket('')}>
+          {zh ? '全球' : 'World'}
+        </button>
+        {Array.from(new Set(companies(chain).map((f) => regionOf(f.symbol)))).map((m) => (
+          <button key={m} type="button" aria-pressed={market === m} onClick={() => setMarket(m)}>
+            {marketNames[m][locale]}
+          </button>
+        ))}
+        <small>
+          {new Set(items.map((r) => r.firm.symbol)).size} {zh ? '家' : 'stocks'} · {items.length}{' '}
+          {zh ? '项关联' : 'links'}
+        </small>
       </div>
       <div role="tabpanel" id={id + '-' + filter + '-panel'} aria-labelledby={id + '-' + filter}>
         <table className="ic-table">
@@ -146,7 +180,8 @@ export function CompanyTable({ chain, locale, quotes, selected, jump }: Props) {
           <tbody>
             {items.map((row) => (
               <tr
-                key={row.firm.symbol}
+                key={row.firm.symbol + row.station.id}
+                title={row.firm.listing?.name}
                 data-current={row.station === selected}
                 onClick={() => jump(row.station, row.firm)}
               >
@@ -158,7 +193,7 @@ export function CompanyTable({ chain, locale, quotes, selected, jump }: Props) {
                 </td>
                 <td>{row.node}</td>
                 <td>
-                  {price(row.price)}
+                  {price(row.price)} {row.currency}
                   <small>{row.time?.slice(5, 16)}</small>
                 </td>
                 <td style={{ color: tone(row.changePct) }}>{pct(row.changePct)}</td>
@@ -220,9 +255,10 @@ export function Profile({
   const zh = locale === 'zh',
     q = quotes.get(company.symbol),
     stats = aggregate(n, quotes);
-  const ticker = company.symbol.slice(2);
-  const trend = useFeed(data, 'chain:trend', { ticker }, 320);
-  const flow = useFeed(data, 'chain:flow', { ticker, venue: 'tencent', days: 5 }, 480);
+  const local = domestic(company.symbol),
+    ticker = codeOf(company.symbol);
+  const trend = useFeed(data, 'chain:trend', local ? { ticker } : null, 320);
+  const flow = useFeed(data, 'chain:flow', local ? { ticker, venue: 'tencent', days: 5 } : null, 480);
   const points = trend.value?.points ?? [];
   const flows = flow.value?.points ?? [];
   const sameDay = q && q.marketTime.slice(0, 10) === points.at(-1)?.time.slice(0, 10);
@@ -247,8 +283,10 @@ export function Profile({
             return (
               <button key={f.symbol} type="button" aria-pressed={company === f} onClick={() => jump(n, f)}>
                 <b>{f.name[locale]}</b>
-                <small>{f.symbol.slice(2)}</small>
-                <span>{price(r?.price)}</span>
+                <small>{codeOf(f.symbol)}</small>
+                <span>
+                  {price(r?.price)} {r?.currency}
+                </span>
                 <strong style={{ color: tone(r?.changePct) }}>{pct(r?.changePct)}</strong>
               </button>
             );
@@ -262,7 +300,18 @@ export function Profile({
             </button>
             <small>{points.at(-1)?.time ?? q?.marketTime ?? '—'}</small>
           </div>
-          {points.length >= 2 ? (
+          {!local ? (
+            <>
+              <small>
+                Yahoo · {zh ? '近一个月日线' : '1 month · daily'} · {q?.currency}
+              </small>
+              {q?.closes && q.closes.length > 1 ? (
+                <Intraday prices={q.closes} />
+              ) : (
+                <div className="ic-placeholder">{zh ? '暂无海外行情' : 'No quote available'}</div>
+              )}
+            </>
+          ) : points.length >= 2 ? (
             <Intraday base={baseline} prices={points.map((p) => p.price)} />
           ) : (
             <div className="ic-placeholder">
@@ -270,23 +319,25 @@ export function Profile({
               {trend.state === 'ready' ? ' —' : ''}
             </div>
           )}
-          <div className="ic-line">
-            <small>
-              {!net && flow.state === 'error' && finite(q?.turnover)
-                ? zh
-                  ? '换手率 ' + price(q.turnover) + '%'
-                  : 'Turnover ' + price(q.turnover) + '%'
-                : zh
-                  ? '主力净流入'
-                  : 'Main net flow'}{' '}
-              {net?.date}
-            </small>
-            {net ? (
-              <strong style={{ color: tone(net.mainNet) }}>{amount(net.mainNet, zh)}</strong>
-            ) : (
-              <Source feed={flow} locale={locale} label={zh ? '资金流' : 'Fund flow'} />
-            )}
-          </div>
+          {local && (
+            <div className="ic-line">
+              <small>
+                {!net && flow.state === 'error' && finite(q?.turnover)
+                  ? zh
+                    ? '换手率 ' + price(q.turnover) + '%'
+                    : 'Turnover ' + price(q.turnover) + '%'
+                  : zh
+                    ? '主力净流入'
+                    : 'Main net flow'}{' '}
+                {net?.date}
+              </small>
+              {net ? (
+                <strong style={{ color: tone(net.mainNet) }}>{amount(net.mainNet, zh)}</strong>
+              ) : (
+                <Source feed={flow} locale={locale} label={zh ? '资金流' : 'Fund flow'} />
+              )}
+            </div>
+          )}
           {(flow.state === 'stale' || trend.state === 'stale') && (
             <small>{zh ? '含旧数据' : 'Includes stale data'}</small>
           )}
@@ -311,59 +362,102 @@ export function Profile({
             </b>
             <small>{q?.marketTime}</small>
           </div>
-          <div className="ic-figures">
-            {(zh ? ['昨收', '今开', '最高', '最低', '成交额'] : ['Prev', 'Open', 'High', 'Low', 'Value']).map(
-              (name, i) => (
+          <p className="ic-listing">
+            {company.listing
+              ? [
+                  company.listing.name,
+                  company.listing.venue,
+                  company.listing.ticker,
+                  company.listing.status === 'halted'
+                    ? zh
+                      ? '停牌'
+                      : 'Halted'
+                    : company.listing.status === 'delisted'
+                      ? zh
+                        ? '已退市'
+                        : 'Delisted'
+                      : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : zh
+                ? '目录未匹配 · 参考代码'
+                : 'Unmatched · reference ticker'}{' '}
+            · {q?.currency ?? (local ? 'CNY' : '')}
+          </p>
+          {!local ? (
+            <div className="ic-figures">
+              {(zh
+                ? ['最新价', '涨跌幅', '最高', '最低', '成交量']
+                : ['Last', 'Change', 'High', 'Low', 'Volume']
+              ).map((name, i) => (
                 <div key={name}>
                   <small>{name}</small>
-                  <b>{i === 4 ? amount(q?.amount, zh) : price([q?.previousClose, q?.open, q?.high, q?.low][i])}</b>
+                  <b>
+                    {[price(q?.price), pct(q?.changePct), price(q?.high), price(q?.low), amount(q?.volume, zh)][i]}
+                  </b>
                 </div>
-              ),
-            )}
-          </div>
-          <div className="ic-figures">
-            {(zh
-              ? ['总市值', '市盈率 TTM', '市净率', '换手率', '量比']
-              : ['Mkt cap', 'P/E TTM', 'P/B', 'Turnover', 'Vol. ratio']
-            ).map((name, i) => (
-              <div key={name}>
-                <small>{name}</small>
-                <b>
-                  {
-                    [
-                      amount(finite(q?.marketCapYi) ? q.marketCapYi * 1e8 : undefined, zh),
-                      price(q?.pe),
-                      price(q?.pb),
-                      finite(q?.turnover) ? price(q.turnover) + '%' : '—',
-                      price(q?.vr),
-                    ][i]
-                  }
-                </b>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="ic-figures">
+                {(zh ? ['昨收', '今开', '最高', '最低', '成交额'] : ['Prev', 'Open', 'High', 'Low', 'Value']).map(
+                  (name, i) => (
+                    <div key={name}>
+                      <small>{name}</small>
+                      <b>
+                        {i === 4 ? amount(q?.amount, zh) : price([q?.previousClose, q?.open, q?.high, q?.low][i])}
+                      </b>
+                    </div>
+                  ),
+                )}
               </div>
-            ))}
-          </div>
-          <div className="ic-line">
-            <b>{zh ? '近五个交易日主力净流入' : 'Recent main net flows'}</b>
-            <Source feed={flow} locale={locale} label="Eastmoney" />
-          </div>
-          <div className="ic-figures">
-            {flows.map((p) => (
-              <div key={p.date}>
-                <small>{p.date.slice(5)}</small>
-                <b style={{ color: tone(p.mainNet) }}>{amount(p.mainNet, zh)}</b>
+              <div className="ic-figures">
+                {(zh
+                  ? ['总市值', '市盈率 TTM', '市净率', '换手率', '量比']
+                  : ['Mkt cap', 'P/E TTM', 'P/B', 'Turnover', 'Vol. ratio']
+                ).map((name, i) => (
+                  <div key={name}>
+                    <small>{name}</small>
+                    <b>
+                      {
+                        [
+                          amount(finite(q?.marketCapYi) ? q.marketCapYi * 1e8 : undefined, zh),
+                          price(q?.pe),
+                          price(q?.pb),
+                          finite(q?.turnover) ? price(q.turnover) + '%' : '—',
+                          price(q?.vr),
+                        ][i]
+                      }
+                    </b>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <small>
-            {baseline
-              ? zh
-                ? '分时虚线为昨收 · '
-                : 'Dashed line = previous close · '
-              : zh
-                ? '分时 · '
-                : 'Intraday · '}
-            <Source feed={trend} locale={locale} label={zh ? '分时行情' : 'Trend'} />
-          </small>
+              <div className="ic-line">
+                <b>{zh ? '近五个交易日主力净流入' : 'Recent main net flows'}</b>
+                <Source feed={flow} locale={locale} label="Eastmoney" />
+              </div>
+              <div className="ic-figures">
+                {flows.map((p) => (
+                  <div key={p.date}>
+                    <small>{p.date.slice(5)}</small>
+                    <b style={{ color: tone(p.mainNet) }}>{amount(p.mainNet, zh)}</b>
+                  </div>
+                ))}
+              </div>
+              <small>
+                {baseline
+                  ? zh
+                    ? '分时虚线为昨收 · '
+                    : 'Dashed line = previous close · '
+                  : zh
+                    ? '分时 · '
+                    : 'Intraday · '}
+                <Source feed={trend} locale={locale} label={zh ? '分时行情' : 'Trend'} />
+              </small>
+            </>
+          )}
         </>
       )}
     </>

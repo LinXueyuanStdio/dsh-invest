@@ -37,6 +37,8 @@ export function prewarm(data: InvestDataApi, id: Feed, params: Params, delay: nu
 }
 export function warmOpening(data: InvestDataApi) {
   const release = [
+    prewarm(data, 'chain:catalog', { chain: battery.id }, 1150),
+    prewarm(data, 'chain:global', symbols(battery, true), 1650),
     prewarm(data, 'chain:quotes', symbols(battery), 1400),
     prewarm(data, 'chain:gfex', latest, 1900),
     prewarm(data, 'chain:shfe', {}, 2400),
@@ -51,6 +53,7 @@ export function useFeed<K extends Feed>(data: InvestDataApi, id: K, params: Para
     const args = JSON.parse(key) as Params | null;
     const decode = (e: Frame): Snapshot<Feeds[K]> => {
       if (!valid(id, e.data)) return { state: 'error' };
+      if (args?.chain && 'chain' in e.data && args.chain !== e.data.chain) return { state: 'error' };
       if (args?.ticker && 'ticker' in e.data && e.data.ticker !== args.ticker) return { state: 'error' };
       return { state: e.stale ? 'stale' : 'ready', value: e.data, source: e.source, asOf: e.asOf };
     };
@@ -88,7 +91,7 @@ export function useFeed<K extends Feed>(data: InvestDataApi, id: K, params: Para
       });
     };
     const start = setTimeout(() => {
-      timeout = setTimeout(fail, 22000);
+      timeout = setTimeout(() => fail(), 22000);
       try {
         off = data.scene.subscribe(
           id,
@@ -100,7 +103,7 @@ export function useFeed<K extends Feed>(data: InvestDataApi, id: K, params: Para
           },
           fail,
           (status) => {
-            if (status === 'down' || status === 'retrying') fail();
+            if ((received || seed.value) && (status === 'down' || status === 'retrying')) fail();
           },
         );
         if (retry?.request === request) data.scene.refresh(id, args);

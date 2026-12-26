@@ -158,3 +158,70 @@ it('断线保留旧值和标记，主动重试刷新，切链立即清空', () =
   expect(one('h2').textContent).toBe('Modules');
   expect(one('.ic-status').textContent).toContain('Loading');
 });
+it('海外公司联动交易所目录、本币、日线，港股与台股分开筛选，停用国内资金流', () => {
+  const { api, calls } = feed();
+  const open = vi.fn(() => true);
+  act(() =>
+    root.render(
+      <ChainPage
+        data={api}
+        locale="zh"
+        ask={() => true}
+        open={open}
+        initial={{ chain: 'semiconductor', node: 'fab' }}
+      />,
+    ),
+  );
+  step(500);
+  const send = (id: string, data: unknown) =>
+    act(() => calls.find((c) => c.id === id)!.send({ data, source: 'fixture', asOf: 12 }));
+  send('chain:catalog', {
+    chain: 'semiconductor',
+    listings: { '2330.TW': { venue: 'twse', ticker: '2330', market: 'stock', name: '台積電' } },
+  });
+  send('chain:global', {
+    quotes: [
+      {
+        symbol: '2330.TW',
+        marketTime: '2026-01-12 13:30:00',
+        price: 908,
+        currency: 'TWD',
+        changePct: 2.53,
+        closes: [880, 908],
+      },
+      {
+        symbol: '005930.KS',
+        marketTime: '2026-01-12 14:30:00',
+        price: 78000,
+        currency: 'KRW',
+        changePct: 0.5,
+        closes: [77900, 78000],
+      },
+    ],
+  });
+  expect(one('h2').textContent).toBe('晶圆制造');
+  expect(one('.ic-firms').textContent).toContain('TWD');
+  expect(one('.ic-spark')).toBeTruthy();
+  expect(calls.some((c) => ['chain:flow', 'chain:trend'].includes(c.id))).toBe(false);
+  click('.ic-link');
+  expect(open.mock.calls[0]).toMatchObject([{ listing: { venue: 'twse', ticker: '2330' } }]);
+  click('.ic-bar [role=tab]:nth-of-type(2)');
+  // 升序也保持同币种相邻，不按名义单价跨币种比较。
+  click('.ic-table th:nth-child(3) button');
+  click('.ic-table th:nth-child(3) button');
+  expect(one('tbody tr').textContent).toContain('KRW');
+  act(() =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>('.ic-markets button'))
+      .find((b) => b.textContent === '台湾')!
+      .click(),
+  );
+  expect(one('tbody').textContent).toContain('2382.TW');
+  expect(one('tbody').textContent).not.toContain('ASML.AS');
+  act(() => {
+    const input = host.querySelector('input[type=search]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '台积电');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(one('tbody').textContent).toContain('台積電');
+  expect(one('tbody').textContent).not.toContain('2382.TW');
+});

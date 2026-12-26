@@ -57,6 +57,11 @@ export const css = `
 .ic-metrics button {padding:4px 9px}
 .ic-metrics [aria-pressed=true] {color:var(--ic-text);background:var(--ic-card);box-shadow:0 1px 4px #284e7821}
 .ic-pulse>button {margin-left:0}
+.ic-trace[aria-pressed=true] {background:var(--ic-mist);color:var(--ic-accent)}
+.ic-anchor[data-path=up] .ic-tag {border-color:#21bdf4}
+.ic-anchor[data-path=down] .ic-tag {border-color:#eea338}
+.ic-anchor[data-path=off] .ic-tag {opacity:.45}
+.ic-coverage {margin-right:14px}
 .ic-pulse b {color:var(--ic-text)}
 .ic-pulse>button+button:before {content:'';background:var(--ic-line);width:1px;height:12px;margin:0 6px 0 -12px}
 .ic-stage,.ic-stage canvas,.ic-relations {position:absolute;inset:0;width:100%;height:100%}
@@ -198,12 +203,58 @@ export const css = `
 .ic-stage[data-tiny=true] .ic-tag {font-size:10px;padding:2px 4px}
 .ic-stage[data-tiny=true] .ic-anchor[data-hot=true] .ic-tag {flex-direction:column;gap:0}
 .ic-stage[data-tight=true] .ic-tag {gap:3px;flex-direction:row;top:calc(1.77 * var(--r) + 3px)}
+ .ic-stage[data-inline=true] .ic-anchor .ic-tag {left:calc(2 * var(--r) + 3px);top:calc(1.3 * var(--r));transform:translateY(-50%);max-width:23cqw;padding:1px 3px;line-height:14px;font-size:10px}
+.ic-stage[data-inline=true] .ic-anchor .ic-tag b {overflow:hidden;text-overflow:ellipsis}
+.ic-stage[data-inline=true] .ic-anchor .ic-tag strong {display:none}
 @container (max-height:490px) {
   .ic-head h1 {display:none}
   .ic-sheet[data-level="0"] {height:64px}
   .ic-sheet[data-level="1"] {height:62cqh}
   .ic-pulse {margin-top:1px}
 }
+.ic-switch {min-width:0;overflow:auto;scrollbar-width:none}
+.ic-switch button,.ic-pulse button {flex:none}
+.ic-switch button {padding-inline:10px}
+.ic-metrics+.ic-metrics {margin-left:9px}
+.ic-markets {display:flex;align-items:center;overflow:auto;scrollbar-width:none;gap:4px;margin:5px 0 8px}
+.ic-markets button {padding:4px 9px;font-size:12px}
+.ic-markets button[aria-pressed=true] {background:var(--ic-mist);color:var(--ic-accent)}
+.ic-markets small {margin-left:auto;white-space:nowrap}
+.ic-firms button b {max-width:9em;overflow:hidden;text-overflow:ellipsis}
+.ic-sheet[data-level="0"] .ic-firms {max-height:108px;overflow:auto;scrollbar-width:thin}
+.ic-assembly {background:radial-gradient(ellipse at 50% 40%,#4ac4fe24,transparent 49%)}
+.ic-assembly .ic-guides {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:var(--ic-accent);stroke-width:1;stroke-opacity:.38}
+.ic-guides path[data-active=true] {stroke-opacity:1;stroke-width:2}
+.ic-assembly .ic-part {position:absolute;transform:translateY(-50%);height:32px;min-width:128px;justify-content:space-between;padding:0 10px;border-radius:9px;background:color-mix(in srgb,var(--ic-card) 82%,transparent);border:1px solid var(--ic-edge);font-size:12px}
+.ic-assembly .ic-part[data-side=left] {transform:translate(-100%,-50%)}
+.ic-part[aria-pressed=true],.ic-part:hover {border-color:var(--ic-accent);box-shadow:0 0 18px #23b5ff38}
+.ic-assembly-controls {position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:4px;max-width:98%}
+.ic-assembly-controls button {font-size:12px;height:29px;padding:0 8px}
+.ic-assembly-controls button[aria-pressed=true] {background:var(--ic-text);color:var(--ic-bg)}
+.ic-assembly-controls input {accent-color:var(--ic-accent);width:clamp(70px,20cqw,260px);min-width:50px}
+.ic-assembly[data-compact=true] .ic-part {min-width:0;font-size:11px;height:24px;padding:0 6px}
+.ic-assembly[data-compact=true] .ic-part strong {display:none}
+.ic-assembly[data-short=true] .ic-part {height:17px;font-size:10px}
+@container(max-width:1100px){
+ .ic-time {display:none}
+ .ic-head h1,.ic-switch svg {display:none}
+ .ic-switch button {padding-inline:7px}
+}
+@container(max-width:960px){
+ .ic-zoom {right:var(--ic-gutter);padding:2px}
+ .ic-zoom button {min-width:28px;height:25px}
+ .ic-firms button {gap:4px;font-size:12px}
+}
+@container(max-width:680px){
+ .ic-head .ic-switch button {min-width:auto;padding-inline:6px}
+ .ic-switch {gap:0;padding:2px}
+ .ic-part {max-width:19.5cqw}
+ .ic-part b {overflow:hidden;text-overflow:ellipsis}
+ .ic-assembly-controls button {padding-inline:5px;font-size:11px}
+ .ic-table th:last-child,.ic-table td:last-child {display:none}
+ .ic-contracts .ic-table :is(th,td):last-child {display:table-cell}
+}
+
 @media (prefers-reduced-motion:reduce) {
   .ic-space * {transition:none!important}
 }

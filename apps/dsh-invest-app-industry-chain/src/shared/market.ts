@@ -1,20 +1,23 @@
-import { companies, type Chain, type Station, type Material } from './chains.ts';
+import { domestic, type Listing, companies, type Chain, type Station, type Material } from './chains.ts';
 
 export interface Quote {
   symbol: string;
   price: number;
   changePct: number;
-  amount: number;
+  amount?: number;
+  currency?: string;
+  closes?: number[];
+  volume?: number;
   marketTime: string;
   pe?: number;
   pb?: number;
   marketCapYi?: number;
   turnover?: number;
   vr?: number;
-  previousClose: number;
-  open: number;
-  high: number;
-  low: number;
+  previousClose?: number;
+  open?: number;
+  high?: number;
+  low?: number;
 }
 export interface Contract {
   symbol: string;
@@ -29,6 +32,8 @@ export interface Daily {
   rows: Contract[];
 }
 export interface Feeds {
+  'chain:catalog': { chain: string; listings: Record<string, Listing> };
+  'chain:global': { quotes: Quote[] };
   'chain:quotes': { quotes: Quote[] };
   'chain:gfex': Daily;
   'chain:shfe': Daily;
@@ -41,6 +46,36 @@ const record = (x: unknown): x is Record<string, unknown> => x !== null && typeo
 export const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 export function valid<K extends Feed>(key: K, data: unknown): data is Feeds[K] {
   if (!record(data)) return false;
+  if (key === 'chain:catalog')
+    return (
+      typeof data.chain === 'string' &&
+      record(data.listings) &&
+      Object.values(data.listings).every(
+        (r) =>
+          record(r) &&
+          typeof r.venue === 'string' &&
+          typeof r.ticker === 'string' &&
+          r.market === 'stock' &&
+          (r.name === undefined || typeof r.name === 'string'),
+      )
+    );
+  if (key === 'chain:global')
+    return (
+      Array.isArray(data.quotes) &&
+      data.quotes.every(
+        (q) =>
+          record(q) &&
+          typeof q.symbol === 'string' &&
+          !domestic(q.symbol) &&
+          typeof q.marketTime === 'string' &&
+          typeof q.currency === 'string' &&
+          finite(q.price) &&
+          finite(q.changePct) &&
+          Array.isArray(q.closes) &&
+          q.closes.every(finite) &&
+          ['volume', 'low', 'high'].every((k) => q[k] === undefined || finite(q[k])),
+      )
+    );
   if (key === 'chain:quotes')
     return (
       Array.isArray(data.quotes) &&
@@ -76,9 +111,10 @@ export function valid<K extends Feed>(key: K, data: unknown): data is Feeds[K] {
     )
   );
 }
-export const symbols = (chain: Chain) => ({
+export const symbols = (chain: Chain, global = false) => ({
   symbols: companies(chain)
     .map((f) => f.symbol)
+    .filter((s) => domestic(s) !== global)
     .sort()
     .join(','),
 });
@@ -105,7 +141,7 @@ export function aggregate(node: Station, quotes: Map<string, Quote>) {
   return {
     count: rows.length,
     change: rows.length ? rows.reduce((s, q) => s + q.changePct, 0) / rows.length : undefined,
-    amount: rows.length ? rows.reduce((s, q) => s + q.amount, 0) : undefined,
+    amount: rows.some((q) => finite(q.amount)) ? rows.reduce((s, q) => s + (q.amount ?? 0), 0) : undefined,
   };
 }
 export function compare(a: number | string | undefined, b: number | string | undefined, asc: boolean) {

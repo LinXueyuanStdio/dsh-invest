@@ -1,9 +1,12 @@
 import type { ActionRegistry, InvestSeam, InvestAction } from 'dsh-invest';
+import { catalogDataset, type Market } from './catalog.ts';
 import { chains, text } from './shared/chains.ts';
 import { valid } from './shared/market.ts';
 export const name = 'dsh-invest-app-industry-chain';
 
 const bindings = [
+  ['chain:catalog', 'industry:instruments', '宿主标的目录', 'Host catalog', 30000],
+  ['chain:global', 'yahoo:global-quotes', '海外股票行情', 'Overseas equities', 60000],
   ['chain:quotes', 'tencent:quotes', '环节公司行情', 'Company quotes', 5000],
   ['chain:gfex', 'gfex:futures-daily', '广期所结算', 'GFEX settlements', 21600000],
   ['chain:shfe', 'shfe:futures-daily', '上期所结算', 'SHFE settlements', 21600000],
@@ -48,6 +51,11 @@ interface Context {
   inject(deps: string[], cb: (ctx: { get(key: string): unknown }) => (() => void) | void): unknown;
 }
 export function apply(ctx: Context) {
+  ctx.inject(['invest', 'investMarket'], (runtime) => {
+    const invest = runtime.get('invest') as InvestSeam | undefined;
+    const market = runtime.get('investMarket') as Market | undefined;
+    if (market?.catalog && invest?.provideDataset) return invest.provideDataset(catalogDataset(market));
+  });
   ctx.inject(['invest'], (runtime) => {
     const invest = runtime.get('invest') as InvestSeam | undefined;
     if (!invest?.provideScene || !invest.provideSceneBinding) return;

@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-app-industry-chain",
-  "description": "交互式三维产业链，联动 A 股、原料期货、分时、资金流与 AI 研究。 | Explore 3D supply chains with A-share quotes, futures, intraday prices, fund flows and AI research.",
+  "description": "探索全球三维产业链，拆装人形机器人，追溯工艺路径并联动标的行情、原料期货和 AI 研究。 | Explore global supply chains in 3D, assemble a humanoid robot and trace products to stocks, commodity futures and AI research.",
   "icon": "icon.svg",
   "version": "0.1.0",
   "type": "module",

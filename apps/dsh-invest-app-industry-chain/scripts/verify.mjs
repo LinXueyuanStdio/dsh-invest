@@ -15,15 +15,30 @@ const register = (set) => (value) => {
   set.add(id);
   return () => set.delete(id);
 };
-const invest = { provideScene: register(scenes), provideSceneBinding: register(bindings) };
+const datasets = new Set();
+const invest = {
+  provideDataset: register(datasets),
+  provideScene: register(scenes),
+  provideSceneBinding: register(bindings),
+};
 const stops = [];
 host.apply({
   inject: ([name], cb) =>
-    stops.push(cb({ get: () => (name === 'invest' ? invest : { register: register(actions) }) })),
+    stops.push(
+      cb({
+        get: (key) =>
+          key === 'investMarket'
+            ? { catalog: () => undefined }
+            : name === 'invest'
+              ? invest
+              : { register: register(actions) },
+      }),
+    ),
 });
-assert.equal(scenes.size, 5);
+assert.equal(scenes.size, 7);
+assert(datasets.has('industry:instruments'));
 assert.deepEqual(bindings, scenes);
 for (const id of scenes) assert(client.includes(id));
 assert(actions.has('chain.focus') && client.includes('chain:focus'));
 for (const stop of stops) stop();
-assert.equal(scenes.size + actions.size + bindings.size, 0);
+assert.equal(datasets.size + scenes.size + actions.size + bindings.size, 0);

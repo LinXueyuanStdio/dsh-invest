@@ -4,7 +4,7 @@ import { buildGraph, framing, type Display } from './scene.ts';
 import type { Chain, Language, Product } from '../shared/chains.ts';
 import { pct } from './format.ts';
 
-interface Props extends Display {
+export interface StageProps extends Display {
   chain: Chain;
   locale: Language;
   changes: Map<Product, number | undefined>;
@@ -16,7 +16,7 @@ interface Props extends Display {
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x));
 const home = () => ({ zoom: 1, x: 0, y: 0, yaw: 0 });
 
-export function Stage(props: Props) {
+export function Stage(props: StageProps) {
   const { chain, header, sheet, locale, changes, active, hover, pick } = props;
   const zh = locale === 'zh';
   const root = useRef<HTMLDivElement>(null);
@@ -104,13 +104,14 @@ export function Stage(props: Props) {
     const measure = () => {
       width = stage.clientWidth;
       height = stage.clientHeight;
-      top = (header.current?.offsetHeight ?? 0) + (width < 680 ? 25 : 0);
+      top = (header.current?.offsetHeight ?? 0) + (width < 960 ? 25 : 0);
       usable = Math.max(1, (sheet.current?.offsetTop ?? height) - top - 6);
       offset = top + usable / 2;
       frame = framing(chain, width, usable);
+      stage.dataset.inline = String(frame.inline);
       stage.dataset.tight = String(frame.size < 26);
       stage.dataset.tiny = String(width < 520 && frame.size < 26);
-      toolbar.style.top = (width < 680 ? top - 24 : Math.max(6, Math.min(24, width * 0.0165))) + 'px';
+      toolbar.style.top = (width < 960 ? top - 24 : Math.max(6, Math.min(24, width * 0.0165))) + 'px';
       if (width && height) graph?.resize(width, height, frame);
       if (!graph) {
         const svg = stage.querySelector('svg.ic-relations');
@@ -257,6 +258,16 @@ export function Stage(props: Props) {
           className="ic-anchor"
           key={n.id}
           data-node={n.id}
+          title={n.name[locale]}
+          data-path={
+            props.route && active !== n.id
+              ? props.route.upstream.has(n.id)
+                ? 'up'
+                : props.route.downstream.has(n.id)
+                  ? 'down'
+                  : 'off'
+              : undefined
+          }
           data-hot={active === n.id}
           aria-pressed={props.active === n.id}
           onClick={() => pick(n.id)}

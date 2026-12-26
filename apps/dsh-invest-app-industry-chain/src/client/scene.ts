@@ -25,27 +25,36 @@ import { product } from './models.ts';
 
 export interface Display {
   active: Product;
+  route?: { upstream: Set<Product>; downstream: Set<Product> };
   shares?: Map<Product, number | undefined>;
   colors: Map<Product, string>;
   paused: boolean;
   reduced: boolean;
 }
 type Point = { x: number; y: number };
-export type Frame = { points: Point[]; size: number; vertical: boolean };
+export type Frame = { points: Point[]; size: number; vertical: boolean; inline: boolean };
 export function framing(chain: Chain, width: number, height: number): Frame {
-  const vertical = height > width * 1.04;
-  const size = Math.max(
-    14,
-    Math.min(86, (width - 18) / (vertical ? 8 : 11), (height - 20) / (vertical ? 14 : 10)),
-  );
-  const dx = Math.max(1, width - Math.max(128, Math.min(width * 0.23, Math.max(164, size * 4.15)))),
-    dy = Math.max(1, height - size * 2.55 - 60);
+  const columns = Math.max(...chain.nodes.map((n) => n.x)) + 1;
+  const vertical = height > width * 1.04 || width < 610;
+  const inline = vertical && height < columns * 46;
+  const nx = vertical ? 3 : columns,
+    ny = vertical ? columns : 3;
+  const size = inline
+    ? Math.max(5, Math.min(14, (height / columns) * 0.36))
+    : Math.max(6, Math.min(76, (width - 18) / (nx * 2.9), (height - ny * 22) / (ny * 2.75)));
+  const dx = Math.max(1, width - Math.max(Math.min(130, width * 0.32), size * 3.05));
+  const dy = Math.max(1, height - size * 2.5 - (size < 23 ? 49 : 59));
   return {
     size,
     vertical,
+    inline,
     points: chain.nodes.map((n) => ({
-      x: ((vertical ? n.y / 2 : n.x / 3) - 0.5) * dx,
-      y: (0.5 - (vertical ? n.x / 3 : n.y / 2)) * dy + 12 - size * 0.45,
+      x: inline
+        ? (width * (n.y + 0.5)) / 3 - width * 0.5 - Math.min(36, width * 0.083)
+        : ((vertical ? n.y / 2 : n.x / (columns - 1)) - 0.5) * dx,
+      y: inline
+        ? (0.5 - (n.x + 0.5) / columns) * height
+        : (0.5 - (vertical ? n.x / (columns - 1) : n.y / 2)) * dy + (size < 23 ? 8 : 13) - size * 0.4,
     })),
   };
 }
@@ -180,6 +189,12 @@ export function buildGraph(canvas: HTMLCanvasElement, chain: Chain) {
       const axis = f.vertical ? 'x' : 'y';
       curve.v1[axis] = a[axis];
       curve.v2[axis] = b[axis];
+      // Bend long links away from intermediate station decks.
+      if (Math.abs(from.node.x - to.node.x) > 1 && from.node.y === to.node.y) {
+        const detour = (from.node.y === 0 ? -1 : 1) * f.size * 1.92;
+        curve.v1[axis] += detour;
+        curve.v2[axis] += detour;
+      }
       curve.v1.y += f.size * 0.32;
       curve.v2.y += f.size * 0.32;
       curve.v1.z += f.size * 0.4;
@@ -217,6 +232,7 @@ export function buildGraph(canvas: HTMLCanvasElement, chain: Chain) {
     world.scale.setScalar(zoom);
     const active = stations.find((s) => s.node.id === opts.active)!;
     if (last !== opts) {
+      const route = opts.route;
       const connected = adjacent(chain, active.node);
       for (const s of stations) {
         const hot = active === s;
@@ -226,10 +242,17 @@ export function buildGraph(canvas: HTMLCanvasElement, chain: Chain) {
         s.item.material.emissive.set(hot ? 0x163853 : 0x000000);
       }
       for (const line of lines) {
-        const on = line.from === active || line.to === active;
-        line.mat.uniforms.alpha!.value = on ? 1 : 0.56;
-        line.mat.uniforms.tint!.value.set(on ? 0x08bafa : 0x6395cf);
-        line.casing.material.opacity = on ? 0.28 : 0.09;
+        const input =
+          route?.upstream.has(line.from.node.id) && (line.to === active || route.upstream.has(line.to.node.id));
+        const output =
+          route?.downstream.has(line.to.node.id) &&
+          (line.from === active || route.downstream.has(line.from.node.id));
+        const on = route ? input || output : line.from === active || line.to === active;
+        line.pointer.visible = !route || !!on;
+        line.pointer.material.color.set(output ? 0xeb9b38 : 0x2da4e9);
+        line.mat.uniforms.alpha!.value = on ? 1 : route ? 0.045 : 0.36;
+        line.mat.uniforms.tint!.value.set(output ? 0xffa236 : on ? 0x08bafa : 0x6395cf);
+        line.casing.material.opacity = on ? 0.28 : route ? 0 : 0.055;
       }
       last = opts;
     }
@@ -254,7 +277,7 @@ export function buildGraph(canvas: HTMLCanvasElement, chain: Chain) {
       parcel.rotation.set(0.56, time * 1.3, 0);
       const fade = Math.min(1, phase * 6, (1 - phase) * 6);
       parcel.scale.setScalar(frame.size * 0.21 * fade);
-      parcel.visible = fade > 0.2;
+      parcel.visible = line.pointer.visible && fade > 0.2;
     });
     renderer.render(scene, camera);
   }

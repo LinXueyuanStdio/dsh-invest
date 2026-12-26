@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, useId, type CSSProperties } from 'react';
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
+  Bot,
+  Cpu,
   ArrowLeft,
   BatteryCharging,
   ChevronDown,
@@ -19,8 +21,11 @@ import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-in
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import {
   adjacent,
+  paths,
   battery,
   chains,
+  enrich,
+  domestic,
   companies,
   type Company,
   type Focus,
@@ -32,6 +37,8 @@ import { aggregate, contracts, delta, latest, symbols } from '../shared/market.t
 import { useFeed } from './data.ts';
 import { CompanyTable, Materials, Profile, Source } from './details.tsx';
 import { pct, price, tone } from './format.ts';
+import { callouts } from './humanoid.ts';
+import { Assembly } from './assembly.tsx';
 import { Stage } from './stage.tsx';
 import { css } from './styles.ts';
 
@@ -43,7 +50,7 @@ interface Props {
   open: (firm: Company) => boolean;
   back?: () => void;
 }
-const icons = [BatteryCharging, Sun, UtilityPole];
+const icons = [BatteryCharging, Sun, UtilityPole, Cpu, Bot];
 function media() {
   return typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : undefined;
 }
@@ -61,8 +68,8 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
   const colors = upDownColorsOf(
     useSyncExternalStore(subscribeColorScheme, currentColorScheme, currentColorScheme),
   );
-  const [chain, choose] = useState(() => chains.find((c) => c.id === initial?.chain) ?? battery);
-  const [pin, setPin] = useState<Product>(initial?.node ?? chain.focus);
+  const [base, choose] = useState(() => chains.find((c) => c.id === initial?.chain) ?? battery);
+  const [pin, setPin] = useState<Product>(initial?.node ?? base.focus);
   const [preview, hover] = useState<Product | null>(null);
   const [ticker, select] = useState('');
   const [tab, setTab] = useState<Tab>('overview');
@@ -79,15 +86,24 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
   const suppress = useRef(false);
   const touch = useRef<number | null>(null);
   const id = useId();
+  const catalog = useFeed(data, 'chain:catalog', { chain: base.id });
+  const chain = enrich(base, catalog.value?.listings);
+  const global = useFeed(data, 'chain:global', symbols(chain, true), 180);
+  const [trace, setTrace] = useState(false);
+  const [assembly, setAssembly] = useState(false);
   const selected = chain.nodes.find((n) => n.id === pin) ?? chain.nodes[0]!;
   const active = chain.nodes.find((n) => n.id === preview) ?? selected;
   const company = active.firms.find((f) => f.symbol === ticker) ?? active.firms[0]!;
-  const stocks = useFeed(data, 'chain:quotes', symbols(chain));
-  const gfex = useFeed(data, 'chain:gfex', chain.id === 'grid' ? null : latest);
-  const shfe = useFeed(data, 'chain:shfe', {});
+  const stocks = useFeed(data, 'chain:quotes', symbols(chain), base === battery ? 0 : 110);
+  const gfex = useFeed(
+    data,
+    'chain:gfex',
+    chain.nodes.some((n) => ['ps', 'lc', 'si'].includes(n.commodity ?? '')) ? latest : null,
+  );
+  const shfe = useFeed(data, 'chain:shfe', chain.id === 'semiconductor' ? null : {});
   const firms = companies(chain);
   const quotes = new Map(
-    stocks.value?.quotes
+    [...(stocks.value?.quotes ?? []).filter((q) => domestic(q.symbol)), ...(global.value?.quotes ?? [])]
       .filter((q) => q.price > 0 && firms.some((f) => f.symbol === q.symbol))
       .map((q) => [q.symbol, q]),
   );
@@ -96,7 +112,19 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
   const down = rows.filter((q) => q.changePct < 0).length;
   const stats = chain.nodes.map((n) => ({ id: n.id, ...aggregate(n, quotes) }));
   const changes = new Map(stats.map((s) => [s.id, s.change]));
-  const total = rows.reduce((sum, q) => sum + q.amount, 0);
+  // 分母按唯一标的，分子对跨环节公司的成交额均分，避免一笔成交重复计入全链。
+  const total = rows.reduce((sum, q) => sum + (q.amount ?? 0), 0);
+  const counts = new Map(
+    firms.map((f) => [f.symbol, chain.nodes.filter((n) => n.firms.some((x) => x.symbol === f.symbol)).length]),
+  );
+  for (const n of chain.nodes) {
+    const stat = stats.find((s) => s.id === n.id)!;
+    if (stat.amount !== undefined)
+      stat.amount = n.firms.reduce(
+        (sum, f) => sum + (quotes.get(f.symbol)?.amount ?? 0) / counts.get(f.symbol)!,
+        0,
+      );
+  }
   const shares = valueMode
     ? new Map(stats.map((s) => [s.id, total > 0 && s.amount !== undefined ? (s.amount / total) * 100 : undefined]))
     : undefined;
@@ -122,6 +150,7 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
     if (scroll.current) scroll.current.scrollTop = 0;
   };
   const jump = (n: Station, f?: Company) => {
+    if (assembly && n.id !== 'humanoid' && !callouts.flat().some((id) => id === n.id)) setAssembly(false);
     setPin(n.id);
     select(f?.symbol ?? '');
     hover(null);
@@ -158,7 +187,15 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
         n.firms
           .map((f) => {
             const q = quotes.get(f.symbol);
-            return [f.name[locale], f.symbol, price(q?.price), pct(q?.changePct), q?.marketTime].join(' ');
+            return [
+              f.name[locale],
+              f.symbol,
+              price(q?.price),
+              q?.currency ?? (domestic(f.symbol) ? 'CNY' : ''),
+              f.listing?.venue,
+              pct(q?.changePct),
+              q?.marketTime,
+            ].join(' ');
           })
           .join(' / '),
     );
@@ -169,6 +206,7 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
       chain.name[locale] + ' / ' + active.name[locale] + ' / ' + company.name[locale],
       active.note[locale],
       (stocks.source ?? 'A shares') + ' · ' + stocks.state + ' · CNY',
+      (global.source ?? 'Yahoo') + ' · ' + global.state,
       ...evidence,
       ...goods.map(({ label, feed, r, code }) =>
         [
@@ -191,6 +229,25 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
       notify(zh ? '无法打开对话或写入剪贴板' : 'Chat and clipboard unavailable');
     }
   }
+  const route = trace && !assembly ? paths(chain, active.id) : undefined;
+  const stage = {
+    route,
+    active: active.id,
+    colors: heat,
+    changes,
+    shares,
+    chain: base,
+    locale,
+    paused,
+    reduced,
+    hover,
+    header,
+    sheet,
+    pick: (key: Product) => {
+      jump(chain.nodes.find((n) => n.id === key)!);
+      if (!assembly && (page.current?.clientWidth ?? 0) < 680) setLevel(1);
+    },
+  };
   const common = { chain, locale, quotes, selected: active, jump };
   const expandLabel = expanded ? (zh ? '收起面板' : 'Collapse') : zh ? '展开面板' : 'Expand';
   const title = zh ? '产业链' : 'Chain';
@@ -215,24 +272,17 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
     >
       <style>{css}</style>
       <div className="ic-space">
-        <Stage
-          key={chain.id}
-          active={active.id}
-          colors={heat}
-          changes={changes}
-          shares={shares}
-          chain={chain}
-          locale={locale}
-          paused={paused}
-          reduced={reduced}
-          hover={hover}
-          pick={(key) => {
-            jump(chain.nodes.find((n) => n.id === key)!);
-            if ((page.current?.clientWidth ?? 0) < 680) setLevel(1);
-          }}
-          header={header}
-          sheet={sheet}
-        />
+        {assembly ? (
+          <Assembly
+            {...stage}
+            fallback={() => {
+              setAssembly(false);
+              notify(zh ? '三维渲染不可用，已切回产业图' : '3D unavailable. Showing process map.');
+            }}
+          />
+        ) : (
+          <Stage key={base.id} {...stage} />
+        )}
         <div className="ic-hud" ref={header}>
           <div className="ic-head">
             {back && (
@@ -251,9 +301,10 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
                   <button
                     key={c.id}
                     type="button"
-                    aria-pressed={chain === c}
+                    aria-pressed={base === c}
                     onClick={() => {
-                      if (c === chain) return;
+                      if (c === base) return;
+                      setAssembly(c.id === 'humanoid');
                       choose(c);
                       setPin(c.focus);
                       hover(null);
@@ -269,7 +320,7 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
               })}
             </div>
             <div className="ic-tools ic-glass">
-              {!reduced && (
+              {!reduced && !assembly && (
                 <button
                   type="button"
                   title={paused ? (zh ? '继续流动' : 'Resume') : zh ? '暂停流动' : 'Pause'}
@@ -288,12 +339,36 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
             </div>
           </div>
           <div className="ic-pulse" aria-label={zh ? '环节指标与期货结算价' : 'Stage metrics and settlements'}>
+            {chain.id === 'humanoid' && (
+              <div className="ic-metrics ic-mode">
+                <button
+                  type="button"
+                  aria-pressed={!assembly}
+                  onClick={() => {
+                    setAssembly(false);
+                    hover(null);
+                  }}
+                >
+                  {zh ? '产业图' : 'Chain'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={assembly}
+                  onClick={() => {
+                    setAssembly(true);
+                    hover(null);
+                  }}
+                >
+                  {zh ? '爆炸图' : 'Assembly'}
+                </button>
+              </div>
+            )}
             <div className="ic-metrics" role="group" aria-label={zh ? '节点指标' : 'Overlay'}>
               <button type="button" aria-pressed={!valueMode} onClick={() => setValueMode(false)}>
                 {zh ? '等权涨跌' : 'Equal weight'}
               </button>
               <button type="button" aria-pressed={valueMode} onClick={() => setValueMode(true)}>
-                {zh ? '成交占比' : 'Value share'}
+                {zh ? 'A 股成交占比' : 'CN Value share'}
               </button>
             </div>
             <button type="button" onClick={() => show('companies')}>
@@ -302,14 +377,27 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
               </span>
               <strong style={{ color: tone(1) }}>↑ {up}</strong>
               <strong style={{ color: tone(-1) }}>↓ {down}</strong>
-              {stocks.state === 'stale' && <small>{zh ? '旧数据' : 'Stale'}</small>}
+              {(stocks.state === 'stale' || global.state === 'stale') && <small>{zh ? '旧数据' : 'Stale'}</small>}
             </button>
+            {!assembly && (
+              <button type="button" className="ic-trace" aria-pressed={trace} onClick={() => setTrace(!trace)}>
+                <Network />
+                {zh ? '追溯路径' : 'Trace paths'}
+                {route && (
+                  <small>
+                    ↑ {route.upstream.size} · ↓ {route.downstream.size}
+                  </small>
+                )}
+              </button>
+            )}
             {goods.map(({ n, feed, r, code, label }) => (
               <button
                 key={code}
                 type="button"
                 title={[r?.symbol, feed.value?.date, code === 'ag' ? 'CNY/kg' : 'CNY/t'].join(' ')}
                 onClick={() => {
+                  if (assembly && n.id !== 'humanoid' && !callouts.flat().some((id) => id === n.id))
+                    setAssembly(false);
                   setPin(n.id);
                   show('materials');
                 }}
@@ -386,9 +474,10 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
             />
             <div className="ic-status">
               <Source feed={stocks} label="Tencent" locale={locale} />
-              {rows.length > 0 && (
-                <span>
-                  {rows
+              <Source feed={global} label="Yahoo" locale={locale} />
+              {!!stocks.value?.quotes.length && (
+                <span className="ic-time">
+                  {stocks.value.quotes
                     .map((q) => q.marketTime)
                     .sort()
                     .at(-1)}
@@ -445,19 +534,24 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
             {expanded && (
               <footer>
                 <Source feed={stocks} label="Tencent" locale={locale} />
-                {chain.id !== 'grid' && <Source feed={gfex} label="GFEX" locale={locale} />}
-                <Source feed={shfe} label="SHFE" locale={locale} />
+                <Source feed={global} label="Yahoo" locale={locale} />
+                <Source feed={catalog} label={zh ? '标的目录' : 'Catalog'} locale={locale} />
+                <span className="ic-coverage">
+                  {Object.keys(catalog.value?.listings ?? {}).length}/{firms.length}
+                </span>
+                {gfex.state !== 'idle' && <Source feed={gfex} label="GFEX" locale={locale} />}
+                {shfe.state !== 'idle' && <Source feed={shfe} label="SHFE" locale={locale} />}
                 {valueMode && (
                   <p>
                     {zh
-                      ? '成交占比为环节内样本成交额占整条链样本成交额的比例，金色标出高于各环节平均占比的节点。'
-                      : 'Value share is the fraction of total sample turnover. Gold marks above-average shares.'}
+                      ? '仅统计 A 股，跨环节公司成交额在各环节均分。金色标出高于各环节平均占比的节点。'
+                      : 'A-share turnover only, divided equally among each company’s stages. Gold marks above-average shares.'}
                   </p>
                 )}
                 <p>
                   {zh
-                    ? '等权涨跌为有报价样本股较前收盘的等权涨跌，仅作环节观察。连线为工艺示意，不代表企业供货关系或实际流量。'
-                    : 'Stage change averages quoted sample stocks vs previous close. Links illustrate processes, not contracts or volumes.'}
+                    ? '涨跌为有报价样本相对各自前收的等权均值，交易日可能不同。金额按本币，时间为交易所当地时间。样本包括相关技术、母公司和应用方。连线为工艺示意，不代表企业供货关系或实际流量。'
+                    : 'Mean change vs each previous close. Local prices and times, possibly different sessions. Includes technology peers, parents and users. Links illustrate processes, not contracts or volumes.'}
                 </p>
               </footer>
             )}

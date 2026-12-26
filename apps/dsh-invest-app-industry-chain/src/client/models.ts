@@ -12,6 +12,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { miniature } from './humanoid.ts';
 import type { Product } from '../shared/chains.ts';
 
 const ice = 0xdceef9,
@@ -61,6 +62,242 @@ export function product(id: Product) {
       }
   }
   switch (id) {
+    case 'vision':
+    case 'imu':
+    case 'compute':
+    case 'control':
+    case 'motor':
+    case 'rotary':
+    case 'linear':
+    case 'hand':
+    case 'force':
+    case 'encoder':
+    case 'reducer':
+    case 'screw':
+    case 'bearing':
+    case 'driver':
+    case 'frameBody':
+    case 'humanoid':
+      return miniature(id)!;
+    case 'fab':
+    case 'factory':
+      box(0, 0.34, 0, 1.58, 0.67, 1.22, ice, 0.06);
+      box(0, 0.71, 0, 1.61, 0.115, 1.26, metal);
+      for (const x of [-0.52, 0, 0.52]) {
+        box(x, 0.416, 0.616, 0.39, 0.22, 0.036, blue);
+        box(x, 0.427, 0.64, 0.035, 0.23, 0.025, ice);
+        drum(x, 0.818, 0.245, 0.19, 0.22, dark);
+        drum(x, 0.936, 0.245, 0.15, 0.025, cyan);
+        drum(x, 0.95, -0.38, 0.13, 0.46, metal);
+      }
+      break;
+    case 'inspect':
+    case 'probe': {
+      // 两侧探针臂与上方光学物镜分别对应电测和量测。
+      const probe = id === 'probe';
+      box(0, 0.15, 0, 1.56, 0.28, 1.18, probe ? dark : ice, 0.08);
+      drum(0, 0.32, 0.05, 0.55, 0.11, metal);
+      drum(0, 0.39, 0.05, 0.47, 0.045, 0x625de4);
+      for (const x of [-0.61, 0.61]) {
+        box(x, 0.68, -0.32, 0.16, 0.84, 0.28, metal);
+        if (probe) {
+          drum(x, 0.5, 0.24, 0.15, 0.4, gold);
+          beam([x, 0.7, 0.24], [0.37 * x, 0.45, 0.12], 0.044, ice);
+        }
+      }
+      box(0, 1.08, -0.24, 1.51, 0.21, 0.46, probe ? blue : dark, 0.05);
+      if (probe) {
+        drum(0, 0.9, 0, 0.36, 0.23, ice);
+        for (let i = -2; i <= 2; i++) drum(i * 0.112, 0.62, 0, 0.022, 0.33, gold);
+      } else {
+        drum(0, 1.09, 0.08, 0.22, 0.59, ice);
+        drum(0, 0.71, 0.08, 0.128, 0.2, dark, 0.214);
+        drum(0, 0.515, 0.08, 0.19, 0.19, cyan, 0.048);
+      }
+      break;
+    }
+    case 'etch':
+    case 'deposit': {
+      const plasma = id === 'etch';
+      box(0, 0.17, 0, 1.45, 0.31, 1.06, dark, 0.052);
+      for (const x of plasma ? [0] : [-0.37, 0.37]) {
+        const r = plasma ? 0.58 : 0.34;
+        drum(x, 0.65, 0, r, 0.68, metal);
+        for (let i = 0; i < (plasma ? 2 : 5); i++)
+          drum(x, 0.43 + i * (plasma ? 0.37 : 0.105), 0, r + 0.017, 0.059, plasma ? ice : cu);
+        if (plasma) drum(x, 0.62, 0, r + 0.02, 0.23, 0xa64bff);
+        drum(x, 1, 0, r + 0.025, 0.13, ice, r * 0.65);
+        drum(x, 1.14, 0, r * 0.42, 0.17, plasma ? dark : blue);
+      }
+      break;
+    }
+    case 'bond':
+    case 'test': {
+      const bond = id === 'bond';
+      box(0, 0.195, 0, 1.54, 0.36, 1.02, ice, 0.055);
+      box(0, 0.39, 0.04, 1.42, 0.06, 0.8, 0x156c77);
+      for (let i = -2; i <= 2; i++)
+        for (let j = -1; j <= 1; j++)
+          box(i * 0.267, 0.47, 0.05 + j * 0.24, 0.218, 0.1, 0.186, (i + j) % 3 ? dark : gold);
+      if (bond) {
+        box(-0.53, 0.8, -0.28, 0.33, 0.95, 0.45, metal);
+        box(-0.18, 1.19, -0.12, 1.16, 0.23, 0.43, blue, 0.06);
+        drum(0.24, 0.987, 0.05, 0.15, 0.43, dark);
+        drum(0.24, 0.671, 0.05, 0.039, 0.201, gold, 0.12);
+      } else {
+        for (const x of [-0.6, 0.6]) drum(x, 0.74, -0.35, 0.074, 0.94, metal);
+        box(0, 1, -0.16, 1.38, 0.39, 0.66, dark, 0.066);
+        for (let i = -2; i <= 2; i++) box(i * 0.23, 1, 0.174, 0.138, 0.096, 0.022, i === 2 ? gold : cyan);
+      }
+      break;
+    }
+    case 'tools':
+    case 'lithography':
+    case 'formation':
+    case 'coating':
+      box(0, 0.1, 0, 1.55, 0.2, 1.05, dark, 0.05);
+      box(-0.42, 0.59, 0, 0.64, 1.03, 0.97, ice, 0.045);
+      box(0.35, 0.84, -0.18, 0.89, 0.59, 0.61, white, 0.04);
+      box(0.38, 0.31, 0, 0.86, 0.3, 0.96, metal, 0.04);
+      box(-0.42, 0.73, 0.49, 0.5, 0.32, 0.023, blue);
+      for (let i = 0; i < 3; i++) box(-0.44, 0.65 + i * 0.075, 0.51, 0.33, 0.024, 0.023, cyan);
+      drum(0.39, 0.485, 0.22, 0.295, 0.032, 0x664bd5);
+      if (id === 'lithography') {
+        drum(0.39, 0.91, 0.265, 0.24, 0.57, dark, 0.29);
+        drum(0.39, 0.61, 0.265, 0.115, 0.1, cyan);
+        drum(0.39, 1.2, 0.265, 0.26, 0.052, gold);
+      } else {
+        for (let i = 0; i < 3; i++) box(0.15 + 0.215 * i, 0.79, 0.2, 0.16, 0.32, 0.13, blue);
+        drum(-0.42, 1.18, 0.21, 0.059, 0.16, gold);
+      }
+      break;
+    case 'eda':
+    case 'simulation':
+      box(0, 0.049, 0, 1.13, 0.1, 0.5, metal);
+      box(0, 0.28, 0, 0.19, 0.47, 0.23, dark);
+      box(0, 0.76, 0, 1.54, 0.91, 0.145, dark, 0.05);
+      for (let j = -3; j <= 3; j++)
+        for (let i = -2; i <= 2; i++)
+          if ((i * j) % 3 !== 1)
+            box(j * 0.195, 0.76 + i * 0.15, 0.078, 0.161, 0.117, 0.03, (i - j) % 3 ? blue : cyan);
+      break;
+    case 'mask':
+    case 'design':
+      box(0, 0.1, 0, 1.4, 0.14, 1.4, metal);
+      for (let j = -3; j <= 3; j++)
+        for (let i = -3; i <= 3; i++) {
+          box(j * 0.18, 0.184, i * 0.18, 0.167, 0.034, 0.166, id === 'design' ? blue : dark);
+          if ((i * j) % 2 === 0) box(j * 0.18, 0.206, i * 0.18, 0.113, 0.021, 0.066, id === 'mask' ? ice : gold);
+        }
+      break;
+    case 'carrier':
+      for (let i = 0; i < 4; i++) box(0, 0.11 + i * 0.089, 0, 1.33, 0.083, 1.28, i % 2 ? 0x17806b : cu, 0.03);
+      for (let j = -3; j <= 3; j++)
+        for (let i = -3; i <= 3; i++)
+          if (Math.abs(i) + Math.abs(j) > 1) drum(i * 0.173, 0.44, j * 0.171, 0.052, 0.063, gold);
+      break;
+    case 'ip':
+    case 'memory':
+    case 'package':
+    case 'powerChip':
+    case 'bms':
+    case 'relay': {
+      const layers = id === 'memory' ? 7 : id === 'package' ? 3 : 1;
+      box(0, 0.12, 0, 1.32, 0.15, 1.32, 0x177d83, 0.04);
+      for (let i = 0; i < layers; i++) {
+        box(0, 0.26 + 0.114 * i, 0, 0.92, 0.125, 0.92, dark, 0.032);
+        box(0, 0.33 + 0.114 * i, 0, 0.81, 0.034, 0.81, metal);
+      }
+      for (let i = -4; i <= 4; i++)
+        for (const j of [-1, 1]) {
+          box(i * 0.128, 0.19, j * 0.61, 0.067, 0.05, 0.31, gold);
+          box(j * 0.61, 0.19, i * 0.128, 0.31, 0.05, 0.067, gold);
+        }
+      const y = 0.244 + 0.114 * layers;
+      for (const x of [-1, 1])
+        for (const z of [-1, 1]) box(x * 0.184, y, z * 0.184, 0.342, 0.05, 0.342, x === z ? blue : cyan);
+      break;
+    }
+    case 'substrate':
+      for (let j = 0; j < 4; j++) drum(0, 0.15 + j * 0.121, 0, 0.695, 0.084, j === 3 ? 0x594fde : metal);
+      for (let i = -3; i <= 3; i++) {
+        const d = 2 * Math.sqrt(0.69 ** 2 - (i * 0.19) ** 2);
+        box(i * 0.19, 0.558, 0, 0.012, 0.01, d, cyan);
+        box(0, 0.558, i * 0.19, d, 0.01, 0.012, cyan);
+      }
+      break;
+    case 'server':
+    case 'cloud':
+    case 'inverter':
+    case 'switchgear':
+    case 'charging':
+    case 'meter':
+    case 'dispatch':
+      for (let i = -1; i <= 1; i++) {
+        box(i * 0.468, 0.6, 0, 0.434, 1.19, 0.734, id === 'server' ? dark : ice, 0.055);
+        for (let j = 0; j < 6; j++) {
+          box(i * 0.468, 0.18 + j * 0.155, 0.375, 0.33, 0.113, 0.036, dark);
+          box(i * 0.468 - 0.08, 0.18 + j * 0.155, 0.405, 0.132, 0.044, 0.029, (i + j) % 3 === 0 ? gold : cyan);
+        }
+      }
+      break;
+    case 'tracker':
+    case 'epc':
+      return product('solar');
+    case 'frame':
+    case 'steel':
+    case 'magnet':
+      return product('aluminium');
+    case 'transmit':
+      return product('tower');
+    case 'distribution':
+    case 'hvdc':
+    case 'substation':
+      return product('transformer');
+    case 'recycling':
+      return product('grid');
+    case 'pack':
+      return product('storage');
+    case 'diamond':
+    case 'insulation':
+      return product('cable');
+    case 'chem':
+      for (let i = -1; i <= 1; i++) {
+        const x = i * 0.45;
+        drum(x, 0.56, 0, 0.211, 1.05, i === 0 ? blue : metal);
+        drum(x, 1.174, 0, 0.211, 0.178, ice, 0.072);
+        drum(x, 1.32, 0, 0.065, 0.15, gold);
+        drum(x, 0.9, 0, 0.216, 0.117, i === 0 ? cyan : dark);
+      }
+      break;
+    case 'resist':
+      for (const x of [-0.315, 0.315]) {
+        box(x, 0.417, 0, 0.581, 0.801, 0.61, 0x9c461b, 0.109);
+        drum(x, 0.873, 0, 0.137, 0.2, 0xbd612a);
+        drum(x, 1, 0, 0.185, 0.124, dark);
+        box(x, 0.406, 0.311, 0.414, 0.38, 0.024, ice);
+        box(x, 0.493, 0.329, 0.335, 0.098, 0.025, gold);
+      }
+      break;
+    case 'brine':
+      return product('electrolyte');
+    case 'film':
+    case 'separator':
+      return product('glass');
+    case 'crystal':
+      drum(0, 0.64, 0, 0.464, 1.12, metal);
+      drum(0, 1.293, 0, 0.46, 0.19, ice, 0.135);
+      break;
+    case 'rare':
+    case 'bauxite':
+    case 'silverOre':
+      return product('ore');
+    case 'graphite':
+    case 'anode':
+      return product('silicon');
+    case 'salt':
+    case 'soda':
+      return product('lithium');
     case 'battery':
       for (let i = -1; i <= 1; i++)
         for (let j = 0; j < 2; j++) {

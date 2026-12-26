@@ -5,7 +5,7 @@ import type {
   InvestNavPageProps,
   LocaleFace,
 } from 'dsh-invest/client/service';
-import type { Focus } from '../shared/chains.ts';
+import { type Focus, domestic, regionOf } from '../shared/chains.ts';
 import { warmOpening } from './data.ts';
 import { ChainPage } from './page.tsx';
 
@@ -52,7 +52,11 @@ export function apply(ctx: ClientCtx) {
           locale={props.locale ?? lang()}
           open={(f) =>
             invest?.openInstrument?.(
-              { venue: 'tencent', ticker: f.symbol.slice(2) },
+              f.listing
+                ? { venue: f.listing.venue, ticker: f.listing.ticker }
+                : domestic(f.symbol)
+                  ? { venue: 'tencent', ticker: f.symbol.slice(2) }
+                  : { venue: 'yahoo.' + regionOf(f.symbol), ticker: f.symbol },
               'stock',
               f.name[props.locale ?? lang()],
             ) ?? false

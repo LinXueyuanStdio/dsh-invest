@@ -1,7 +1,10 @@
+import { catalogDataset } from '../../src/catalog.ts';
+import { callouts, mechanicalParts } from '../../src/client/humanoid.ts';
+import type { DatasetReadContext } from 'dsh-invest';
 import { describe, expect, it, vi } from 'vitest';
 import type { InvestAction } from 'dsh-invest';
 import { apply } from '../../src/index.ts';
-import { chains, companies, battery } from '../../src/shared/chains.ts';
+import { chains, companies, paths, battery } from '../../src/shared/chains.ts';
 import { valid, contracts, aggregate, compare, delta, symbols } from '../../src/shared/market.ts';
 import { product } from '../../src/client/models.ts';
 import { framing } from '../../src/client/scene.ts';
@@ -15,14 +18,19 @@ describe('产品图谱', () => {
         for (const from of n.inputs) expect(placed.has(from)).toBe(true);
         expect(placed.has(n.id)).toBe(false);
         placed.add(n.id);
-        expect(n.firms.length).toBeGreaterThan(0);
+        expect(n.firms.length).toBeGreaterThanOrEqual(2);
+        expect(new Set(n.firms.map((f) => f.symbol)).size).toBe(n.firms.length);
         const model = product(n.id);
         model.computeBoundingSphere();
         expect(model.boundingSphere!.radius).toBeGreaterThan(0.3);
         model.dispose();
       }
       const tickers = symbols(c).symbols.split(',');
-      expect(new Set(tickers).size).toBe(companies(c).length);
+      const overseas = symbols(c, true).symbols.split(',');
+      expect(new Set([...tickers, ...overseas]).size).toBe(companies(c).length);
+      expect(overseas.length).toBeGreaterThan(12);
+      expect(c.nodes.length).toBeGreaterThan(17);
+      expect(c.nodes.flatMap((n) => n.inputs).length).toBeGreaterThan(c.nodes.length);
       for (const symbol of tickers) expect(symbol).toMatch(/^(sh6|sz[03])\d{5}$/);
       for (const [w, h] of [
         [390, 510],
@@ -96,4 +104,47 @@ describe('产品图谱', () => {
     stops.forEach((off) => off());
     expect(stop).toHaveBeenCalledOnce();
   });
+});
+it('同代码不同市场精确匹配，优先交易所；不会把浏览器参数当成 SQL', async () => {
+  const screen = vi.fn(() => ({
+    rows: [
+      { venue: 'yahoo.hk', ticker: '2382.HK', market: 'stock' },
+      { venue: 'twse', ticker: '2382', market: 'stock', name: '廣達' },
+      { venue: 'yahoo.tw', ticker: '2382.TW', market: 'stock' },
+      { venue: 'yahoo.eu', ticker: 'ASML.AS', market: 'stock' },
+    ],
+  }));
+  const d = catalogDataset({ catalog: () => ({ screen }) });
+  const read = (chain: string) => d.read({ params: { chain } } as unknown as DatasetReadContext);
+  await expect(read('semiconductor')).resolves.toEqual({
+    chain: 'semiconductor',
+    listings: {
+      '2382.TW': { venue: 'twse', ticker: '2382', market: 'stock', name: '廣達' },
+      'ASML.AS': { venue: 'yahoo.eu', ticker: 'ASML.AS', market: 'stock' },
+    },
+  });
+  await expect(read("unknown'")).rejects.toThrow();
+  expect(screen).toHaveBeenCalledTimes(1);
+});
+it('爆炸图拆出的每个部件都可回到整机位置且与产品一一对应', () => {
+  const pieces = mechanicalParts();
+  const ids = chains.find((c) => c.id === 'humanoid')!.nodes.map((n) => n.id);
+  expect(new Set(pieces.map((p) => p.id))).toEqual(new Set(callouts.flat()));
+  for (const p of pieces) {
+    expect(ids).toContain(p.id);
+    expect(p.travel.length()).toBeGreaterThan(0);
+    expect(p.center.clone().add(p.travel).sub(p.travel).distanceTo(p.center)).toBeLessThan(0.0001);
+    expect(p.geo.attributes.position!.count).toBeGreaterThan(30);
+    p.geo.dispose();
+  }
+});
+
+it('追溯区分输入与输出路径，汇合的其他支路不会串入上游', () => {
+  const chip = chains.find((c) => c.id === 'semiconductor')!;
+  const { upstream, downstream } = paths(chip, 'lithography');
+  expect(upstream.has('eda')).toBe(true);
+  expect(upstream.has('etch')).toBe(false);
+  expect(downstream.has('cloud')).toBe(true);
+  expect(downstream.has('probe')).toBe(true);
+  expect(downstream.has('deposit')).toBe(false);
 });
