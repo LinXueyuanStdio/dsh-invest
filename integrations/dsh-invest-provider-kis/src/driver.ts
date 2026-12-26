@@ -82,14 +82,13 @@ function parse(ctx: BrokerContext, ref: OrderRef) {
   if (!match || match[1] !== scope(ctx)) throw executionError('unauthorized', 'KIS order scope mismatch');
   return { day: match[2]!, branch: match[3]!, id: match[4]! };
 }
-async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
-  const { id, day } = parse(ctx, ref);
-  const { rows } = await pages(ctx, 'inquire-daily-ccld', 'TTC0081R', {
+function dailyOrders(ctx: BrokerContext, day: string, id: string) {
+  return pages(ctx, 'inquire-daily-ccld', 'TTC0081R', {
     INQR_STRT_DT: day,
     INQR_END_DT: day,
     SLL_BUY_DVSN_CD: '00',
     PDNO: '',
-    CCLD_DVSN: '00',
+    CCLD_DVSN: id ? '00' : '02',
     INQR_DVSN: '00',
     INQR_DVSN_3: '01',
     ORD_GNO_BRNO: '',
@@ -97,10 +96,20 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
     INQR_DVSN_1: '',
     EXCG_ID_DVSN_CD: 'KRX',
   });
+}
+
+async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+  const { id, day, branch } = parse(ctx, ref);
+  const { rows } = await dailyOrders(ctx, day, id);
   const matches = rows.filter((row) => row.odno === id && row.ord_dt === day);
   if (!matches.length) return { status: 'unknown', filledQty: 0 };
   const row = matches[0]!;
   if (matches.length !== 1 || row.ord_dvsn_cd !== '00') throw new Error('Ambiguous KIS order');
+  if (row.ord_orgno !== undefined && row.ord_orgno !== branch) throw new Error('KIS order branch mismatch');
+  return progress(row);
+}
+
+function progress(row: Record<string, unknown>): Progress {
   const filledQty = number(row.tot_ccld_qty),
     total = number(row.ord_qty),
     remaining = number(row.rmn_qty);
@@ -159,8 +168,36 @@ export const driver: BrokerDriver = {
           qty: number(row.hldg_qty),
           avgPrice: number(row.pchs_avg_pric),
           availableQty: number(row.ord_psbl_qty),
+          markPrice: row.prpr == null || number(row.prpr) === 0 ? undefined : number(row.prpr),
         })),
     };
+  },
+  async openOrders(ctx) {
+    const day = today(ctx);
+    const { rows } = await dailyOrders(ctx, day, '');
+    if (day !== today(ctx)) throw new Error('KIS trading day changed');
+    return rows.map((row) => {
+      const report = progress(row);
+      const exchange = row.excg_id_dvsn_cd ?? row.excg_id_dvsn_Cd;
+      if (
+        row.ord_dt !== day ||
+        exchange !== 'KRX' ||
+        report.status !== 'open' ||
+        (row.sll_buy_dvsn_cd !== '01' && row.sll_buy_dvsn_cd !== '02') ||
+        (row.ord_dvsn_cd !== '00' && row.ord_dvsn_cd !== '01')
+      )
+        throw new Error('Unexpected KIS cash order');
+      return {
+        venueOrderId: orderId(ctx, day, { KRX_FWDG_ORD_ORGNO: row.ord_orgno, ODNO: row.odno }),
+        ticker: ticker(identifier(row.pdno)),
+        side: row.sll_buy_dvsn_cd === '01' ? 'sell' : 'buy',
+        type: row.ord_dvsn_cd === '00' ? 'limit' : 'market',
+        price: number(row.ord_unpr),
+        qty: number(row.ord_qty),
+        filledQty: report.filledQty,
+        filledNotional: number(row.tot_ccld_amt),
+      };
+    });
   },
   async place(ctx, order) {
     if (!Number.isSafeInteger(order.price)) throw executionError('rejected', 'Whole KRW price required');

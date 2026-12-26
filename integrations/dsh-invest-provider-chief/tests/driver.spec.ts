@@ -30,16 +30,20 @@ function fixture(...rows: unknown[]) {
 }
 it('signs sorted queries and maps HK balances', async () => {
   const ctx = fixture(
-    { ...id, Currency: 'HKD', Ledger: '42', curAvail: 30, NetAV: 84 },
-    { ...id, instrumentBalanceDetailVos: [{ ...open, Symbol: '00700', AllLedger: 2, MaxSellLedger: 1, AvgPx: 21 }] },
+    { ...id, Currency: 'HKD', Ledger: '42', curAvail: 30, CashHold: '12', NetAV: 84 },
+    {
+      ...id,
+      instrumentBalanceDetailVos: [{ ...open, Symbol: '00700', AllLedger: 2, MaxSellLedger: 1, AvgPx: 21, RTPx: 22 }],
+    },
   );
   const snapshot = await driver.snapshot(ctx);
   expect(driver.ticker(snapshot.positions[0]!.ticker)).toBe('00700');
   expect(snapshot).toEqual({
     cash: 42,
     availableCash: 30,
+    frozenCash: 12,
     equity: 84,
-    positions: [{ ticker: '00700', qty: 2, availableQty: 1, avgPrice: 21 }],
+    positions: [{ ticker: '00700', qty: 2, availableQty: 1, avgPrice: 21, markPrice: 22 }],
   });
   const [url, options] = ctx.fetch.mock.calls[0]!;
   const query = 'AccountID=P123&AccountType=U';
@@ -89,4 +93,49 @@ it('keeps a partial order pending while a cancellation is in flight or forbidden
 });
 it('signals a confirmed rejection separately from missing acknowledgement', async () => {
   await expect(driver.place(fixture({ Status: '401' }), ticket)).rejects.toMatchObject({ code: 'rejected' });
+});
+
+it('reads a single Chief order or list and rejects mismatched or unknown rows', async () => {
+  const row = { ...open, AccountType: undefined, Symbol: '00700', Side: 'S', OrdType: 'LL', Price: '21' };
+  const ctx = fixture(row, [row, { ...row, OrderNo: '234', Status: '402' }]);
+  const expected = [
+    {
+      venueOrderId: '0123',
+      ticker: '00700',
+      side: 'sell',
+      type: 'limit',
+      qty: 2,
+      price: 21,
+      filledQty: 1,
+      filledNotional: 21,
+    },
+  ];
+  expect(await driver.openOrders!(ctx)).toEqual(expected);
+  expect(await driver.openOrders!(ctx)).toEqual(expected);
+  expect(JSON.parse(ctx.fetch.mock.calls[0]![1]!.body!)).toEqual({ ...id, Exchange: 'HKG' });
+  for (const bad of [{ ...row, AccountID: 'P777' }, { ...row, Status: '999' }, {}])
+    await expect(driver.openOrders!(fixture([row, bad]))).rejects.toThrow();
+});
+
+it('only updates a matching and amendable Chief order after rechecking the limit price', async () => {
+  const row = {
+    ...open,
+    Status: '301',
+    CumQty: 0,
+    Symbol: '00700',
+    Side: 'S',
+    OrdType: 'LL',
+    Price: 21,
+    CanModify: 'Y',
+    TimeInForce: 'DAY',
+    TriggerCondition: '0',
+  };
+  const ctx = fixture(row, open, { ...row, Price: 22 });
+  expect((await driver.modifyPrice!(ctx, ref, ticket, 22)).status).toBe('open');
+  expect(JSON.parse(ctx.fetch.mock.calls[1]![1]!.body!)).toEqual({ OrderNo: '0123', Channel: 'K', Qty: 2, Price: 22 });
+  for (const ack of [{ OrderNo: '321' }, open])
+    await expect(driver.modifyPrice!(fixture(row, ack, row), ref, ticket, 22)).rejects.toThrow();
+  const changed = fixture({ ...row, AccountID: 'P321' });
+  await expect(driver.modifyPrice!(changed, ref, ticket, 22)).rejects.toThrow();
+  expect(changed.fetch).toHaveBeenCalledTimes(1);
 });

@@ -2,4 +2,4 @@
 
 支持 KIS 个人综合账户（八位 CANO 加 `-01`），仅限韩元、KRX 六位数字代码和当日普通限价。按[官方示例](https://github.com/koreainvestment/open-trading-api/blob/main/kis_devlp.yaml)分开配置模拟和实盘的账户、App Key、App Secret 和对应的有效 Access Token（不含 Bearer）。令牌由用户自行更新。实盘交易还需显式启用 LIVE。
 
-[官方国内证券接口](https://github.com/koreainvestment/open-trading-api/tree/main/examples_llm/domestic_stock)提供余额与持仓、现金下单、逐日成交和撤单。买入先查询不使用信用的可买量与金额，卖出使用普通卖出。价格为整数韩元，还需符合标的价格档。查询按韩国日期和订单号定位。仅撤销当日余量，实盘额外校验可撤数量，模拟按当日委托剩余量判断。撤单受理后需再次查询确认。未确认请在券商终端核对。测试仅使用本地响应。
+[官方国内证券接口](https://github.com/koreainvestment/open-trading-api/tree/main/examples_llm/domestic_stock)提供余额与持仓现价、现金下单、逐日成交和撤单。按韩国交易日查询 KRX 现金未结委托，以订单组织编号和订单号还原回执，跨日或分页不完整时拒绝结果。买入先查询不使用信用的可买量与金额，卖出使用普通卖出。价格为整数韩元，还需符合标的价格档。查询按韩国日期和订单号定位。仅撤销当日余量，实盘额外校验可撤数量，模拟按当日委托剩余量判断。撤单受理后需再次查询确认。未确认请在券商终端核对。测试仅使用本地响应。

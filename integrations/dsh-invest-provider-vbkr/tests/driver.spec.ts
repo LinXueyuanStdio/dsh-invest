@@ -9,7 +9,7 @@ function fixture(...rows: unknown[]) {
   }));
   return { mode: 'live' as const, credentials: { market: 'HK' }, now: Date.now, fetch };
 }
-const funds = { enableBalance: '200', assetBalance: 300 };
+const funds = { enableBalance: '200', frozenBalance: '11', assetBalance: 300 };
 const position = { stockCode: '01810.HK', exchangeType: 'K', currentAmount: 10, enableAmount: 8, costPrice: 10 };
 const ref = { venueOrderId: '234', clientOrderId: 'a' };
 it('reads a dedicated local HK gateway and refuses missing holdings', async () => {
@@ -20,6 +20,7 @@ it('reads a dedicated local HK gateway and refuses missing holdings', async () =
     readOnly: true,
     cash: 200,
     availableCash: 200,
+    frozenCash: 11,
     equity: 300,
     positions: [{ ticker: '01810', qty: 10, availableQty: 8, avgPrice: 10 }],
   });
@@ -43,4 +44,44 @@ it('does not forward writes or simulation calls', async () => {
   expect(driver).not.toHaveProperty('place');
   expect(driver).not.toHaveProperty('cancel');
   expect(ctx.fetch).not.toHaveBeenCalled();
+});
+
+it('follows the final HK row cursor and fails closed on a cursor loop or unknown status', async () => {
+  const open = {
+    ...position,
+    entrustId: '234',
+    entrustBs: '1',
+    entrustTypeNum: '3',
+    entrustPrice: '10',
+    entrustAmount: '3',
+    businessAmount: '1',
+    businessBalance: '9',
+    status: '7',
+  };
+  const page = Array.from({ length: 20 }, (_, i) => ({
+    ...open,
+    entrustId: String(i + 1),
+    status: '5',
+    queryParamStr: 'cursor' + i,
+  }));
+  const ctx = fixture({ data: page }, { data: [open] });
+  expect(await driver.openOrders(ctx)).toEqual([
+    {
+      venueOrderId: '234',
+      ticker: '01810',
+      side: 'buy',
+      type: 'limit',
+      qty: 3,
+      price: 10,
+      filledQty: 1,
+      filledNotional: 9,
+    },
+  ]);
+  expect(JSON.parse(ctx.fetch.mock.calls[1]![1]!.body!).params).toEqual({
+    exchangeType: 'K',
+    queryCount: 20,
+    queryParamStr: 'cursor19',
+  });
+  await expect(driver.openOrders(fixture(page, page, []))).rejects.toThrow();
+  await expect(driver.openOrders(fixture([{ ...open, status: '?' }]))).rejects.toThrow();
 });

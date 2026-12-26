@@ -1,6 +1,6 @@
 import { createHash, randomBytes, sign } from 'node:crypto';
 import { executionError, identifier, json, list, number, parseJson, record } from 'dsh-invest-broker';
-import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress } from 'dsh-invest-broker';
 
 const orders = 'order-center-sg/open-api/';
 const market = { exchangeType: 5, businessType: 'S' };
@@ -79,6 +79,20 @@ function orderState(code: number): Progress['status'] {
 async function todayOrder(ctx: BrokerContext, ref: OrderRef) {
   const id = orderId(ref.venueOrderId);
   const expected = serial(ctx, ref.clientOrderId);
+  for await (const row of todayOrders(ctx)) {
+    if (orderId(row.entrustId) !== id) continue;
+    if (identifier(row.serialNo) !== expected) throw new Error('uSMART order mismatch');
+    checkMarket(row);
+    return row;
+  }
+  return undefined;
+}
+
+function checkMarket(row: Record<string, unknown>) {
+  if (row.exchangeType !== 5 || row.moneyType !== 1 || row.flag !== '0') throw new Error('Unexpected uSMART order');
+}
+
+async function* todayOrders(ctx: BrokerContext) {
   const seen = new Set<string>();
   let expectedTotal: number | undefined;
   for (let pageNum = 1; pageNum <= 50; pageNum++) {
@@ -97,13 +111,9 @@ async function todayOrder(ctx: BrokerContext, ref: OrderRef) {
       const current = orderId(row.entrustId);
       if (seen.has(current)) throw new Error('Duplicate uSMART order');
       seen.add(current);
-      if (current !== id) continue;
-      if (identifier(row.serialNo) !== expected || row.exchangeType !== 5 || row.moneyType !== 1 || row.flag !== '0') {
-        throw new Error('uSMART order mismatch');
-      }
-      return row;
+      yield row;
     }
-    if (seen.size === total) return undefined;
+    if (seen.size === total) return;
     if (!rows.length) break;
   }
   throw new Error('Truncated uSMART order list');
@@ -143,6 +153,7 @@ export const driver: BrokerDriver = {
     return {
       cash,
       availableCash: cash,
+      frozenCash: funds.frozenBalance == null ? undefined : number(funds.frozenBalance),
       equity: number(funds.asset),
       positions: list(funds.stockHoldingList).map((row) => {
         if (row.exchangeType !== 5) throw new Error('uSMART market mismatch');
@@ -150,9 +161,33 @@ export const driver: BrokerDriver = {
           ticker: ticker(identifier(row.stockCode)),
           qty: number(row.currentAmount),
           avgPrice: number(row.costPriceAccurate),
+          markPrice: row.lastPrice == null || number(row.lastPrice) === 0 ? undefined : number(row.lastPrice),
+          availableQty: row.enableAmount == null ? undefined : number(row.enableAmount),
         };
       }),
     };
+  },
+  async openOrders(ctx) {
+    const active: OpenOrder[] = [];
+    for await (const row of todayOrders(ctx)) {
+      const report = orderReport(row);
+      if (report.status === 'unknown') throw new Error('Unknown uSMART status');
+      if (report.status !== 'open') continue;
+      checkMarket(row);
+      if ((row.entrustType !== 0 && row.entrustType !== 1) || row.entrustProp !== '0')
+        throw new Error('Unsupported uSMART order');
+      active.push({
+        venueOrderId: orderId(row.entrustId),
+        ticker: ticker(identifier(row.stockCode)),
+        type: 'limit',
+        side: row.entrustType === 0 ? 'buy' : 'sell',
+        qty: number(row.entrustAmount),
+        price: number(row.entrustPrice),
+        filledQty: report.filledQty,
+        filledNotional: report.filledQty * (report.avgPrice ?? 0),
+      });
+    }
+    return active;
   },
   async place(ctx, order) {
     const serialNo = serial(ctx, order.clientOrderId);
@@ -174,6 +209,35 @@ export const driver: BrokerDriver = {
     );
     if (orderState(number(reply.status)) === 'rejected') throw executionError('rejected', 'uSMART rejected order');
     return orderId(reply.entrustId);
+  },
+  async modifyPrice(ctx, ref, order, price) {
+    // 只改尚未成交的常规限价单，避免将剩余量误作委托总量。
+    const verify = async (expectedPrice: number) => {
+      const row = await todayOrder(ctx, ref);
+      if (
+        !row ||
+        row.entrustProp !== '0' ||
+        row.stockCode !== order.ticker ||
+        row.entrustType !== (order.side === 'buy' ? 0 : 1) ||
+        (row.sessionType !== undefined && row.sessionType !== 0) ||
+        number(row.entrustPrice) !== expectedPrice ||
+        number(row.entrustAmount) !== order.qty ||
+        number(row.status) !== 2 ||
+        number(row.businessAmount) !== 0
+      )
+        throw new Error('Unconfirmed uSMART limit order');
+      return orderReport(row);
+    };
+    await verify(order.price);
+    const reply = await post(ctx, orders + 'modify-order', {
+      actionType: 1,
+      entrustAmount: order.qty,
+      entrustPrice: price,
+      entrustId: ref.venueOrderId,
+      forceEntrustFlag: false,
+    });
+    if (orderId(reply.entrustId) !== ref.venueOrderId) throw new Error('uSMART modify mismatch');
+    return verify(price);
   },
   async status(ctx, ref) {
     return orderReport(await todayOrder(ctx, ref));

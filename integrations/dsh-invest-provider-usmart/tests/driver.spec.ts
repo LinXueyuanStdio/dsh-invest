@@ -28,7 +28,17 @@ it('verifies the session owner and cash account type', async () => {
     {
       asset: 100,
       enableBalance: '20',
-      stockHoldingList: [{ exchangeType: 5, stockCode: 'IBM', currentAmount: '2', costPriceAccurate: '40' }],
+      frozenBalance: '2',
+      stockHoldingList: [
+        {
+          exchangeType: 5,
+          stockCode: 'IBM',
+          currentAmount: '2',
+          lastPrice: '43',
+          enableAmount: '1',
+          costPriceAccurate: '40',
+        },
+      ],
     },
   );
   await expect(driver.snapshot({ ...ctx, mode: 'testnet' })).rejects.toThrow();
@@ -36,7 +46,12 @@ it('verifies the session owner and cash account type', async () => {
   expect(ctx.fetch).not.toHaveBeenCalled();
   const snapshot = await driver.snapshot(ctx);
   expect(driver.ticker(snapshot.positions[0]!.ticker)).toBe('IBM');
-  expect(snapshot).toMatchObject({ cash: 20, equity: 100, positions: [{ ticker: 'IBM', qty: 2, avgPrice: 40 }] });
+  expect(snapshot).toMatchObject({
+    cash: 20,
+    frozenCash: 2,
+    equity: 100,
+    positions: [{ ticker: 'IBM', qty: 2, avgPrice: 40, markPrice: 43, availableQty: 1 }],
+  });
   await expect(driver.snapshot(fixture({ assetProp: 'M' }))).rejects.toThrow();
 });
 it('binds the signed submission to its serial number and reconciles a partial cancellation', async () => {
@@ -124,4 +139,83 @@ it('classifies explicit broker rejection and invalid session credentials', async
   await expect(driver.snapshot({ ...ctx, credentials: { ...ctx.credentials, uuid: '1' } })).rejects.toMatchObject({
     code: 'unauthorized',
   });
+});
+
+it('reads every page of US cash orders and never treats a serial hash as a client order ID', async () => {
+  const row = {
+    entrustId: '345',
+    stockCode: 'IBM',
+    exchangeType: 5,
+    moneyType: 1,
+    flag: '0',
+    entrustType: 1,
+    entrustProp: '0',
+    status: 3,
+    entrustPrice: 45,
+    entrustAmount: 2,
+    businessAmount: 1,
+    businessAveragePrice: 46,
+    serialNo: '1234',
+  };
+  const first = { pageNum: 1, total: 2, list: [row] };
+  const second = { pageNum: 2, total: 2, list: [{ ...row, entrustId: '567', status: 7 }] };
+  expect(await driver.openOrders!(fixture(first, second))).toEqual([
+    {
+      venueOrderId: '345',
+      ticker: 'IBM',
+      side: 'sell',
+      qty: 2,
+      price: 45,
+      type: 'limit',
+      filledQty: 1,
+      filledNotional: 46,
+    },
+  ]);
+  for (const bad of [
+    { ...second, total: 1 },
+    { ...second, list: [] },
+    { ...second, list: [row] },
+    { ...second, list: [{ ...row, entrustId: '777', status: 999 }] },
+  ])
+    await expect(driver.openOrders!(fixture(first, bad))).rejects.toThrow();
+});
+
+it('requires the original serial and a confirmed regular US limit after a price change', async () => {
+  const ack = { entrustId: '357', status: 5 };
+  const ctx = fixture({ ...ack, status: 2 });
+  const ref = { clientOrderId: ticket.clientOrderId, venueOrderId: await driver.place(ctx, ticket) };
+  const serialNo = ctx.fetch.mock.calls[0]![1]!.headers!['X-Request-Id'];
+  const page = (price: number, status = 2) => ({
+    pageNum: 1,
+    total: 1,
+    list: [
+      {
+        ...ack,
+        serialNo,
+        stockCode: 'IBM',
+        entrustAmount: 2,
+        businessAmount: 0,
+        moneyType: 1,
+        exchangeType: 5,
+        flag: '0',
+        entrustType: 1,
+        entrustProp: '0',
+        entrustPrice: price,
+        status,
+      },
+    ],
+  });
+  ctx.rows.push(page(45), ack, page(46));
+  expect((await driver.modifyPrice!(ctx, ref, ticket, 46)).status).toBe('open');
+  expect(JSON.parse(ctx.fetch.mock.calls[2]![1]!.body!)).toMatchObject({
+    actionType: 1,
+    entrustId: '357',
+    entrustPrice: 46,
+    entrustAmount: 2,
+  });
+  for (const bad of [page(45), page(46, 5)])
+    await expect(driver.modifyPrice!(fixture(page(45), ack, bad), ref, ticket, 46)).rejects.toThrow();
+  const mismatch = fixture(page(45));
+  await expect(driver.modifyPrice!(mismatch, { ...ref, clientOrderId: 'other' }, ticket, 46)).rejects.toThrow();
+  expect(mismatch.fetch).toHaveBeenCalledTimes(1);
 });

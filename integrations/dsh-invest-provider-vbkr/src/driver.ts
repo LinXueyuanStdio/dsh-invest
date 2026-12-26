@@ -1,5 +1,5 @@
 import { identifier, json, list, number, record } from 'dsh-invest-broker';
-import type { BrokerContext, ReadOnlyBrokerDriver, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, OpenOrder, ReadOnlyBrokerDriver, Progress } from 'dsh-invest-broker';
 
 function ticker(raw: string) {
   const value = raw.replace(/\.HK$/, '');
@@ -53,6 +53,20 @@ const states: Record<string, Progress['status']> = {
   W: 'open',
 };
 
+function describeOrder(row: Record<string, unknown>) {
+  const status = identifier(row.status);
+  const filledQty = number(row.businessAmount),
+    qty = number(row.entrustAmount);
+  if (qty <= 0 || filledQty < 0 || filledQty > qty || (status === '8' && qty !== filledQty))
+    throw new Error('Invalid fills');
+  return {
+    status: Object.hasOwn(states, status) ? states[status]! : ('unknown' as const),
+    qty,
+    filledQty,
+    amount: filledQty ? number(row.businessBalance) : 0,
+  };
+}
+
 export const driver = {
   id: 'vbkr',
   identityFields: ['market'],
@@ -70,6 +84,7 @@ export const driver = {
       readOnly: true,
       cash,
       availableCash: cash,
+      frozenCash: funds.frozenBalance == null ? undefined : number(funds.frozenBalance),
       equity: number(funds.assetBalance),
       positions: holdings.map((row) => ({
         ticker: check(row),
@@ -79,6 +94,44 @@ export const driver = {
       })),
     };
   },
+  async openOrders(ctx) {
+    const active: OpenOrder[] = [];
+    const cursors = new Set<string>();
+    const queryCount = 20;
+    let queryParamStr = '0';
+    for (let page = 0; page < 50; page++) {
+      if (cursors.has(queryParamStr)) throw new Error('Repeated gateway cursor');
+      const rows = entries(await query(ctx, 'RealEntrustList', { queryCount, queryParamStr }));
+      if (rows.length > queryCount) throw new Error('Invalid gateway page');
+      cursors.add(queryParamStr);
+      for (const row of rows) {
+        const stock = check(row);
+        const { status, qty, filledQty, amount } = describeOrder(row);
+        if (status === 'unknown') throw new Error('Unknown gateway order state');
+        if (status !== 'open') continue;
+        const venueOrderId = identifier(row.entrustId);
+        if (
+          !/^\d+$/.test(venueOrderId) ||
+          (row.entrustBs !== '1' && row.entrustBs !== '2') ||
+          !['0', '2', '3', '4'].includes(identifier(row.entrustTypeNum))
+        )
+          throw new Error('Unsupported gateway order');
+        active.push({
+          venueOrderId,
+          ticker: stock,
+          side: row.entrustBs === '1' ? 'buy' : 'sell',
+          type: 'limit',
+          price: number(row.entrustPrice),
+          qty,
+          filledQty,
+          filledNotional: amount,
+        });
+      }
+      if (rows.length < queryCount) return active;
+      queryParamStr = identifier(rows.at(-1)!.queryParamStr);
+    }
+    throw new Error('Incomplete gateway order list');
+  },
   async status(ctx, ref) {
     const id = identifier(ref.venueOrderId);
     if (!/^\d+$/.test(id)) throw new Error('Invalid gateway order ID');
@@ -87,14 +140,7 @@ export const driver = {
     const row = rows[0]!;
     if (rows.length !== 1 || identifier(row.entrustId) !== id) throw new Error('Ambiguous gateway order');
     check(row);
-    const status = identifier(row.status);
-    const filledQty = number(row.businessAmount),
-      qty = number(row.entrustAmount);
-    if (filledQty < 0 || filledQty > qty || (status === '8' && qty !== filledQty)) throw new Error('Invalid fills');
-    return {
-      status: Object.hasOwn(states, status) ? states[status]! : 'unknown',
-      filledQty,
-      avgPrice: filledQty ? number(row.businessBalance) / filledQty : undefined,
-    };
+    const { status, filledQty, amount } = describeOrder(row);
+    return { status, filledQty, avgPrice: filledQty ? amount / filledQty : undefined };
   },
 } satisfies ReadOnlyBrokerDriver;

@@ -2,10 +2,10 @@ import { expect, it, vi } from 'vitest';
 import { driver } from '../src/driver.ts';
 
 function setup(issue = '') {
-  const funds = { id: 'A', ledger: { cash: '9' }, buying_power: '88', equity: '25', currency: 'USD' };
+  const funds = { id: 'A', ledger: { cash: '9', free: 7, held: 2 }, buying_power: '88', equity: '25', currency: 'USD' };
   const positions = {
     id: issue === 'account' ? 'B' : 'A',
-    positions: [{ symbol: 'ABC', qty: 2, price: 8 }],
+    positions: [{ symbol: 'ABC', qty: 2, price: 8, spot: 10, free: 1 }],
     count: issue === 'partial' ? 2 : 1,
   };
   const calls: string[] = [];
@@ -89,4 +89,23 @@ it.each([401, 403])('reports HTTP %i as an authorization failure without reading
     code: 'unauthorized',
   });
   expect(text).not.toHaveBeenCalled();
+});
+
+it('uses only explicitly mapped marks and available balances, rejecting missing paths', async () => {
+  const { ctx } = setup();
+  const mapping = {
+    ...JSON.parse(ctx.credentials.mapping),
+    markPrice: 'spot',
+    availableQty: 'free',
+    availableCash: 'ledger.free',
+    frozenCash: 'ledger.held',
+  };
+  ctx.credentials.mapping = JSON.stringify(mapping);
+  expect(await driver.snapshot(ctx)).toMatchObject({
+    availableCash: 7,
+    frozenCash: 2,
+    positions: [{ availableQty: 1, markPrice: 10 }],
+  });
+  ctx.credentials.mapping = JSON.stringify({ ...mapping, markPrice: 'missing' });
+  await expect(driver.snapshot(ctx)).rejects.toThrow();
 });

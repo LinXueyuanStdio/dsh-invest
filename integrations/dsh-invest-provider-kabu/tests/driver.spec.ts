@@ -29,10 +29,10 @@ const row = {
 it('uses broker-only cash, locked qty and verification port', async () => {
   const { ctx, calls } = fixture(
     { AuKCStockAccountWallet: 50, StockAccountWallet: 500 },
-    [{ AccountType: 4, Symbol: '7203', Price: 5, LeavesQty: 300, HoldQty: 100 }],
+    [{ AccountType: 4, Symbol: '7203', Price: 5, CurrentPrice: 6, LeavesQty: 300, HoldQty: 100 }],
     receipt,
   );
-  expect(await driver.snapshot(ctx)).toMatchObject({ cash: 50, positions: [{ availableQty: 200 }] });
+  expect(await driver.snapshot(ctx)).toMatchObject({ cash: 50, positions: [{ availableQty: 200, markPrice: 6 }] });
   expect(await driver.place(ctx, { ticker: '7203', side: 'sell', qty: 100, price: 22, clientOrderId: 'local' })).toBe(
     'abc',
   );
@@ -72,4 +72,33 @@ it('does not cancel if reported fills exceed the order or include an invalid tra
     await expect(driver.cancel(ctx, ref)).rejects.toThrow();
     expect(calls).toHaveLength(1);
   }
+});
+
+it('sends IOC limit and lists only active specific-account cash orders with detail totals', async () => {
+  const order = { ...row, Symbol: '7203', Side: '1', Price: 22 };
+  const { ctx, calls } = fixture(receipt, [{ ...order, State: 5 }, order]);
+  const venueOrderId = await driver.place(ctx, {
+    ticker: '7203',
+    side: 'sell',
+    qty: 300,
+    price: 22,
+    clientOrderId: 'a',
+    timeInForce: 'IOC',
+  });
+  expect(JSON.parse(calls[0]!.body!).FrontOrderType).toBe(27);
+  expect(await driver.openOrders!(ctx)).toEqual([
+    {
+      venueOrderId,
+      ticker: '7203',
+      side: 'sell',
+      qty: 300,
+      price: 22,
+      type: 'limit',
+      filledQty: 100,
+      filledNotional: 2200,
+    },
+  ]);
+  expect(calls[1]!.url).toContain('/orders?product=1&details=true');
+  for (const bad of [{ State: 6 }, { Details: [] }, { CashMargin: 2 }, { AccountType: 1 }])
+    await expect(driver.openOrders!(fixture([{ ...order, ...bad }]).ctx)).rejects.toThrow();
 });

@@ -52,6 +52,7 @@ function ticker(value: string) {
 }
 
 async function snapshot(ctx: BrokerContext) {
+  requireValue(ctx.mode === 'live');
   const account = identifier(ctx.credentials.accountId);
   const mapping = record(parseJson(identifier(ctx.credentials.mapping)));
   const headers: Record<string, string> = {
@@ -138,10 +139,14 @@ async function snapshot(ctx: BrokerContext) {
       readOnly: true,
       cash: number(field(funds, mapping.cash)),
       equity: number(field(funds, mapping.equity)),
+      availableCash: mapping.availableCash === undefined ? undefined : number(field(funds, mapping.availableCash)),
+      frozenCash: mapping.frozenCash === undefined ? undefined : number(field(funds, mapping.frozenCash)),
       positions: rows.map((row) => ({
         ticker: ticker(identifier(field(row, mapping.ticker))),
         qty: number(field(row, mapping.quantity)),
         avgPrice: number(field(row, mapping.averagePrice)),
+        markPrice: mapping.markPrice === undefined ? undefined : number(field(row, mapping.markPrice)),
+        availableQty: mapping.availableQty === undefined ? undefined : number(field(row, mapping.availableQty)),
       })),
     };
   } finally {

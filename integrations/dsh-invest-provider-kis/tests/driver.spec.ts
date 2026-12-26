@@ -45,7 +45,7 @@ it('paginates KRX positions and rejects incomplete responses', async () => {
     ctx_area_nk100: 'next ',
   };
   const ctx = fixture('live', first, {
-    output1: [{ pdno: '005930', hldg_qty: '1', ord_psbl_qty: '0', pchs_avg_pric: '50' }],
+    output1: [{ pdno: '005930', hldg_qty: '1', ord_psbl_qty: '0', pchs_avg_pric: '50', prpr: '53' }],
     cont: 'E',
   });
   const snapshot = await driver.snapshot(ctx);
@@ -53,7 +53,7 @@ it('paginates KRX positions and rejects incomplete responses', async () => {
   expect(snapshot).toEqual({
     cash: 10,
     equity: 60,
-    positions: [{ ticker: '005930', qty: 1, avgPrice: 50, availableQty: 0 }],
+    positions: [{ ticker: '005930', qty: 1, avgPrice: 50, availableQty: 0, markPrice: 53 }],
   });
   const [url, options] = ctx.fetch.mock.calls[1]!;
   expect(new URL(url).searchParams.get('CTX_AREA_NK100')).toBe('next ');
@@ -110,4 +110,40 @@ it('distinguishes insufficient cash from a trade with unknown outcome', async ()
   const ctx = fixture('live', { output: { nrcvb_buy_amt: 100, nrcvb_buy_qty: 0 } });
   await expect(driver.place(ctx, ticket)).rejects.toMatchObject({ code: 'rejected' });
   expect(ctx.fetch).toHaveBeenCalledTimes(1);
+});
+
+it('round-trips daily cash order IDs across pages, checking KRX and the trading date', async () => {
+  const open = {
+    ...row,
+    ord_orgno: '06010',
+    ord_unpr: '43000',
+    pdno: '005930',
+    excg_id_dvsn_cd: 'KRX',
+    sll_buy_dvsn_cd: '02',
+  };
+  const first = { output1: [], cont: 'F', ctx_area_fk100: 'key', ctx_area_nk100: 'next' };
+  const ctx = fixture('live', cash, accepted, first, { output1: [open] });
+  const venueOrderId = await driver.place(ctx, ticket);
+  expect(await driver.openOrders!(ctx)).toEqual([
+    {
+      venueOrderId,
+      ticker: '005930',
+      side: 'buy',
+      type: 'limit',
+      qty: 2,
+      price: 43000,
+      filledQty: 1,
+      filledNotional: 42900,
+    },
+  ]);
+  const query = new URL(ctx.fetch.mock.calls[3]![0]).searchParams;
+  expect(Object.fromEntries(query)).toMatchObject({
+    CANO: '01234567',
+    INQR_DVSN_3: '01',
+    CCLD_DVSN: '02',
+    ODNO: '',
+    CTX_AREA_NK100: 'next',
+  });
+  for (const bad of [{ ord_dt: '20261208' }, { excg_id_dvsn_cd: 'NXT' }, { ord_orgno: '' }, { cncl_yn: 'Y' }])
+    await expect(driver.openOrders!(fixture('live', { output1: [{ ...open, ...bad }] }))).rejects.toThrow();
 });

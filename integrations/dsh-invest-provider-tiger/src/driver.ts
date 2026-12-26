@@ -1,6 +1,6 @@
 import { sign } from 'node:crypto';
 import { executionError, identifier, json, list, number, parseJson, record } from 'dsh-invest-broker';
-import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OrderRef, Progress, Ticket } from 'dsh-invest-broker';
 
 function ticker(value: string) {
   if (!/^[A-Z]{1,5}(?:\.[A-Z])?$/.test(value)) throw executionError('not-covered', 'Expected US stock symbol');
@@ -54,6 +54,7 @@ function items(data: unknown) {
   const rows = list(envelope.items);
   if (
     envelope.nextPageToken ||
+    envelope.pageToken ||
     envelope.hasMore ||
     (envelope.total !== undefined && number(envelope.total) !== rows.length)
   ) {
@@ -95,13 +96,20 @@ function orderState(code: string): Progress['status'] {
   return 'unknown';
 }
 
-async function lookup(ctx: BrokerContext, ref: OrderRef): Promise<{ report: Progress; canCancel: boolean }> {
+async function lookup(
+  ctx: BrokerContext,
+  ref: OrderRef,
+): Promise<{ report: Progress; canCancel: boolean; row?: Record<string, unknown>; total?: number }> {
   const data = await call(ctx, 'orders', { id: id(ref.venueOrderId) });
   const rows = Array.isArray(data) || 'items' in record(data) ? items(data) : [record(data)];
   if (!rows.length) return { report: { status: 'unknown', filledQty: 0 }, canCancel: false };
   const row = rows[0]!;
   checkStock(ctx, row);
   if (rows.length !== 1 || id(row.id) !== ref.venueOrderId) throw new Error('Tiger order mismatch');
+  return { ...describeOrder(row), row };
+}
+
+function describeOrder(row: Record<string, unknown>) {
   const filledQty = scaled(row.filledQuantity, row.filledQuantityScale);
   const total = scaled(row.totalQuantity, row.totalQuantityScale);
   const state = identifier(row.status);
@@ -112,9 +120,11 @@ async function lookup(ctx: BrokerContext, ref: OrderRef): Promise<{ report: Prog
     filledQty < total &&
     (row.canCancel === undefined || row.canCancel === true) &&
     row.cancelStatus !== 'RECEIVED' &&
+    row.replaceStatus !== 'RECEIVED' &&
     state !== '3' &&
     state !== 'PendingCancel';
   return {
+    total,
     canCancel,
     report: {
       status,
@@ -125,12 +135,25 @@ async function lookup(ctx: BrokerContext, ref: OrderRef): Promise<{ report: Prog
 }
 
 const stock = { sec_type: 'STK', market: 'US', currency: 'USD' };
+function limitOrder(order: Ticket, price: number, timeInForce: string) {
+  return {
+    ...stock,
+    symbol: ticker(order.ticker),
+    action: order.side === 'buy' ? 'BUY' : 'SELL',
+    order_type: 'LMT',
+    total_quantity: order.qty,
+    limit_price: price,
+    time_in_force: timeInForce,
+    outside_rth: false,
+  };
+}
 export const driver: BrokerDriver = {
   id: 'tiger',
   label: 'Tiger Brokers',
   modes: ['testnet', 'live'],
   currency: 'USD',
   priceStep: 0.01,
+  timeInForces: ['GTC'],
   fields: [
     { key: 'accountId', label: 'Tiger account', required: true, secret: true },
     { key: 'tigerId', label: 'Tiger ID', required: true, secret: true },
@@ -149,6 +172,7 @@ export const driver: BrokerDriver = {
     const usd = currencies[0]!;
     return {
       cash: number(usd.cashBalance),
+      equity: segment.currency === 'USD' && segment.netLiquidation != null ? number(segment.netLiquidation) : undefined,
       availableCash: number(usd.cashAvailableForTrade),
       readOnly: ctx.mode === 'live' && String(segment.capability).toUpperCase() !== 'CASH',
       positions: items(await call(ctx, 'positions', stock)).map((row) => {
@@ -156,26 +180,79 @@ export const driver: BrokerDriver = {
         return {
           ticker: ticker(identifier(row.symbol)),
           avgPrice: number(row.averageCost),
+          markPrice: row.latestPrice == null || number(row.latestPrice) === 0 ? undefined : number(row.latestPrice),
           availableQty: number(row.salableQty),
           qty: row.positionQty === undefined ? scaled(row.position, row.positionScale) : number(row.positionQty),
         };
       }),
     };
   },
+  async openOrders(ctx) {
+    // active_orders 不保证满页后仍有可用游标，满页不能当成完整列表。
+    const limit = 100;
+    const rows = items(await call(ctx, 'active_orders', { sec_type: 'STK', market: 'US', limit }));
+    if (rows.length >= limit) throw new Error('Incomplete Tiger active orders');
+    return rows.map((row) => {
+      checkStock(ctx, row);
+      const { total, report } = describeOrder(row);
+      if (
+        report.status !== 'open' ||
+        (row.action !== 'BUY' && row.action !== 'SELL') ||
+        (row.orderType !== 'LMT' && row.orderType !== 'MKT')
+      )
+        throw new Error('Unexpected Tiger active order');
+      return {
+        venueOrderId: id(row.id),
+        ticker: ticker(identifier(row.symbol)),
+        side: row.action === 'BUY' ? 'buy' : 'sell',
+        type: row.orderType === 'LMT' ? 'limit' : 'market',
+        qty: total,
+        price: row.orderType === 'LMT' ? number(row.limitPrice) : 0,
+        filledQty: report.filledQty,
+        filledNotional: report.filledQty * (report.avgPrice ?? 0),
+      };
+    });
+  },
   async place(ctx, order) {
-    const result = record(
-      await call(ctx, 'place_order', {
-        ...stock,
-        symbol: ticker(order.ticker),
-        action: order.side === 'buy' ? 'BUY' : 'SELL',
-        order_type: 'LMT',
-        total_quantity: order.qty,
-        limit_price: order.price,
-        time_in_force: 'DAY',
-        outside_rth: false,
-      }),
-    );
+    if (order.timeInForce !== undefined && order.timeInForce !== 'GTC')
+      throw executionError('not-covered', 'Unsupported Tiger time in force');
+    const result = record(await call(ctx, 'place_order', limitOrder(order, order.price, order.timeInForce ?? 'DAY')));
     return id(result.id);
+  },
+  async modifyPrice(ctx, ref, order, price) {
+    const read = async (expectedPrice: number) => {
+      const { row, total, report } = await lookup(ctx, ref);
+      if (
+        !row ||
+        total !== order.qty ||
+        row.symbol !== order.ticker ||
+        row.action !== (order.side === 'buy' ? 'BUY' : 'SELL') ||
+        row.orderType !== 'LMT' ||
+        number(row.limitPrice) !== expectedPrice ||
+        row.outsideRth !== false ||
+        (row.timeInForce !== 'GTC' && row.timeInForce !== 'DAY') ||
+        row.cancelStatus === 'RECEIVED' ||
+        !['5', 'Submitted'].includes(identifier(row.status)) ||
+        report.filledQty >= total
+      )
+        throw new Error('Unconfirmed Tiger order terms');
+      return { row, report, timeInForce: row.timeInForce };
+    };
+    const before = await read(order.price);
+    if (before.row.canModify !== true || before.row.replaceStatus === 'RECEIVED')
+      throw executionError('rejected', 'Tiger order cannot be changed');
+    const ack = record(
+      await call(ctx, 'modify_order', { ...limitOrder(order, price, before.timeInForce), id: ref.venueOrderId }),
+    );
+    if (id(ack.id) !== ref.venueOrderId) throw new Error('Tiger modify mismatch');
+    const after = await read(price);
+    if (
+      after.timeInForce !== before.timeInForce ||
+      after.row.replaceStatus !== 'REPLACED' ||
+      after.report.filledQty < before.report.filledQty
+    )
+      throw new Error('Tiger modification not confirmed');
+    return after.report;
   },
   async status(ctx, ref) {
     return (await lookup(ctx, ref)).report;

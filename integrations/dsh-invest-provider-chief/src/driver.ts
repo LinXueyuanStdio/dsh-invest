@@ -20,13 +20,19 @@ function check(ctx: BrokerContext, row: Record<string, unknown>) {
     throw executionError('unauthorized', 'Chief account mismatch');
 }
 
-async function request(ctx: BrokerContext, path: string, method: 'GET' | 'POST', params: Record<string, string>) {
+async function requestData(
+  ctx: BrokerContext,
+  path: string,
+  method: 'GET' | 'POST',
+  params: Record<string, string | number>,
+) {
   const { appId, secret } = ctx.credentials;
   if (!appId || !secret || !/^[\w+/\-]+={0,2}$/.test(secret))
     throw executionError('unauthorized', 'Chief credentials required');
   const nonce = randomBytes(8).toString('hex');
   const timestamp = String(ctx.now());
-  const query = new URLSearchParams(params);
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) query.set(key, String(value));
   query.sort();
   const data = method === 'GET' ? query.toString() : JSON.stringify(params);
   const sign = createHmac('sha256', Buffer.from(secret, 'base64url'))
@@ -41,7 +47,15 @@ async function request(ctx: BrokerContext, path: string, method: 'GET' | 'POST',
     }),
   );
   if (result.code !== 0 && result.code !== 200) throw new Error('Chief request failed');
-  return record(result.data);
+  return result.data;
+}
+async function request(
+  ctx: BrokerContext,
+  path: string,
+  method: 'GET' | 'POST',
+  params: Record<string, string | number>,
+) {
+  return record(await requestData(ctx, path, method, params));
 }
 
 function orderNo(value: unknown) {
@@ -66,7 +80,7 @@ const openStates = new Set(
 function orderState(code: string): Progress['status'] {
   if (openStates.has(code)) return 'open';
   if (['801', '802', '831', '832'].includes(code)) return 'filled';
-  if (code === '402' || code === '403') return 'canceled';
+  if (code === '205' || code === '402' || code === '403') return 'canceled';
   if (code === '401') return 'rejected';
   return 'unknown';
 }
@@ -78,6 +92,10 @@ async function lookup(ctx: BrokerContext, ref: OrderRef): Promise<{ report: Prog
   if (orderNo(row.OrderNo) !== ref.venueOrderId || row.Exchange !== 'HKG' || row.Currency !== 'HKD') {
     throw new Error('Chief order mismatch');
   }
+  return describeOrder(row);
+}
+
+function describeOrder(row: Record<string, unknown>) {
   const state = identifier(row.Status);
   const filledQty = number(row.CumQty);
   const total = number(row.OrderQty);
@@ -90,6 +108,7 @@ async function lookup(ctx: BrokerContext, ref: OrderRef): Promise<{ report: Prog
     (row.CanCancel === undefined || row.CanCancel === 'Y') &&
     !['111', '211', '311', '511', '611', '711', '911'].includes(state);
   return {
+    total,
     canCancel,
     report: {
       status,
@@ -101,6 +120,23 @@ async function lookup(ctx: BrokerContext, ref: OrderRef): Promise<{ report: Prog
 
 async function status(ctx: BrokerContext, ref: OrderRef) {
   return (await lookup(ctx, ref)).report;
+}
+
+async function todayOrders(ctx: BrokerContext) {
+  const owner = account(ctx);
+  const data = await requestData(ctx, 'stock/order/list', 'POST', { ...owner, Exchange: 'HKG' });
+  // §2.1 单笔示例的 data 是订单本身，且没有回显 AccountType。
+  const rows = Array.isArray(data) ? list(data) : [record(data)];
+  return rows.map((row) => {
+    if (
+      row.AccountID !== owner.AccountID ||
+      (row.AccountType !== undefined && row.AccountType !== owner.AccountType) ||
+      row.Exchange !== 'HKG' ||
+      row.Currency !== 'HKD'
+    )
+      throw new Error('Unexpected Chief account or market');
+    return row;
+  });
 }
 
 export const driver: BrokerDriver = {
@@ -125,6 +161,7 @@ export const driver: BrokerDriver = {
     return {
       cash: number(funds.Ledger),
       availableCash: number(funds.curAvail),
+      frozenCash: funds.CashHold == null ? undefined : number(funds.CashHold),
       equity: number(funds.NetAV),
       positions: list(holdings.instrumentBalanceDetailVos).map((row) => {
         check(ctx, row);
@@ -134,9 +171,31 @@ export const driver: BrokerDriver = {
           qty: number(row.AllLedger),
           availableQty: number(row.MaxSellLedger),
           avgPrice: number(row.AvgPx),
+          markPrice: row.RTPx == null || number(row.RTPx) === 0 ? undefined : number(row.RTPx),
         };
       }),
     };
+  },
+  async openOrders(ctx) {
+    return (await todayOrders(ctx)).flatMap((row) => {
+      const { total, report } = describeOrder(row);
+      if (report.status === 'unknown') throw new Error('Unknown Chief order state');
+      if (report.status !== 'open') return [];
+      if ((row.Side !== 'B' && row.Side !== 'S') || (row.OrdType !== 'LL' && row.OrdType !== 'MO'))
+        throw new Error('Unsupported Chief order');
+      return [
+        {
+          venueOrderId: orderNo(row.OrderNo),
+          ticker: ticker(identifier(row.Symbol)),
+          side: row.Side === 'B' ? 'buy' : 'sell',
+          type: row.OrdType === 'MO' ? 'market' : 'limit',
+          qty: total,
+          price: row.OrdType === 'MO' ? 0 : number(row.Price),
+          filledQty: report.filledQty,
+          filledNotional: report.filledQty * (report.avgPrice ?? 0),
+        },
+      ];
+    });
   },
   async place(ctx, order) {
     const result = await request(ctx, 'stock/order/create', 'POST', {
@@ -153,6 +212,38 @@ export const driver: BrokerDriver = {
     });
     if (result.RejectCode || String(result.Status) === '401') throw executionError('rejected', 'Chief rejected order');
     return orderNo(result.OrderNo);
+  },
+  async modifyPrice(ctx, ref, order, price) {
+    // §2.6 详情的 Price 标注为最新成交价，委托价取自 §2.1 的当日订单。
+    const read = async (expectedPrice: number) => {
+      const matches = (await todayOrders(ctx)).filter((row) => orderNo(row.OrderNo) === ref.venueOrderId);
+      const row = matches[0];
+      if (
+        matches.length !== 1 ||
+        !row ||
+        row.OrdType !== 'LL' ||
+        row.TimeInForce !== 'DAY' ||
+        row.Symbol !== order.ticker ||
+        row.Side !== (order.side === 'buy' ? 'B' : 'S') ||
+        number(row.OrderQty) !== order.qty ||
+        number(row.Price) !== expectedPrice ||
+        number(row.CumQty) !== 0 ||
+        row.TriggerCondition !== '0' ||
+        !['101', '201', '301'].includes(identifier(row.Status))
+      )
+        throw new Error('Unconfirmed Chief limit order');
+      return row;
+    };
+    const before = await read(order.price);
+    if (before.CanModify !== 'Y') throw executionError('rejected', 'Chief order cannot be changed');
+    const ack = await request(ctx, 'stock/order/update', 'POST', {
+      OrderNo: ref.venueOrderId,
+      Qty: order.qty,
+      Price: price,
+      Channel: 'K',
+    });
+    if (orderNo(ack.OrderNo) !== ref.venueOrderId) throw new Error('Chief modify mismatch');
+    return describeOrder(await read(price)).report;
   },
   status,
   async cancel(ctx, ref) {

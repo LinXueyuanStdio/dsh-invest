@@ -1,4 +1,4 @@
-import { identifier, json, list, number, record } from 'dsh-invest-broker';
+import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 function ticker(value: string) {
@@ -34,6 +34,10 @@ async function lookup(ctx: BrokerContext, ref: OrderRef) {
   const order = rows[0];
   if (rows.length !== 1 || order?.ID !== ref.venueOrderId || order.AccountType !== 4 || order.CashMargin !== 1)
     throw Error('Unknown order');
+  return describeOrder(order);
+}
+
+function describeOrder(order: Record<string, unknown>) {
   const details = list(order.Details);
   const qty = number(order.OrderQty);
   const filledQty = number(order.CumQty);
@@ -57,7 +61,7 @@ async function lookup(ctx: BrokerContext, ref: OrderRef) {
     ...(filledQty ? { avgPrice: amount / filledQty } : {}),
   };
   // State 4 已在发送更正或撤单，仍需对账，不能再次发送撤单。
-  return { progress, canCancel: state === 3 && filledQty < qty };
+  return { progress, qty, amount, canCancel: state === 3 && filledQty < qty };
 }
 export const driver: BrokerDriver = {
   id: 'kabu',
@@ -66,6 +70,7 @@ export const driver: BrokerDriver = {
   currency: 'JPY',
   modes: ['testnet', 'live'],
   lotSize: 100,
+  timeInForces: ['IOC'],
   ticker,
   fields: [{ key: 'token', label: 'kabu Station API token (特定口座)', required: true, secret: true }],
   async snapshot(ctx) {
@@ -77,13 +82,40 @@ export const driver: BrokerDriver = {
       return {
         ticker: ticker(identifier(row.Symbol)),
         avgPrice: number(row.Price),
+        markPrice: row.CurrentPrice == null || number(row.CurrentPrice) === 0 ? undefined : number(row.CurrentPrice),
         qty,
         availableQty: qty - number(row.HoldQty),
       };
     });
     return { cash, availableCash: cash, positions };
   },
+  async openOrders(ctx) {
+    const orders = list(await request(ctx, '/orders?product=1&details=true'));
+    return orders.flatMap((row) => {
+      if (row.AccountType !== 4 || row.CashMargin !== 1) throw new Error('Unexpected account in cash orders');
+      // State=5 已终止。无明细时不能推测其原因，但不再属于挂单。
+      if (row.State === 5) return [];
+      const { progress, qty, amount } = describeOrder(row);
+      if (progress.status !== 'open' || (row.Side !== '1' && row.Side !== '2'))
+        throw new Error('Invalid current order');
+      const price = number(row.Price);
+      return [
+        {
+          venueOrderId: identifier(row.ID),
+          ticker: ticker(identifier(row.Symbol)),
+          side: row.Side === '1' ? 'sell' : 'buy',
+          qty,
+          price,
+          type: price === 0 ? 'market' : 'limit',
+          filledQty: progress.filledQty,
+          filledNotional: amount,
+        },
+      ];
+    });
+  },
   async place(ctx, order) {
+    if (order.timeInForce !== undefined && order.timeInForce !== 'IOC')
+      throw executionError('not-covered', 'Unsupported kabu time in force');
     const buy = order.side === 'buy';
     return receipt(
       await request(ctx, '/sendorder', 'POST', {
@@ -98,7 +130,7 @@ export const driver: BrokerDriver = {
         Qty: order.qty,
         Price: order.price,
         ExpireDay: 0,
-        FrontOrderType: 20,
+        FrontOrderType: order.timeInForce === 'IOC' ? 27 : 20,
       }),
     );
   },
