@@ -37,11 +37,13 @@ if (CORE_IMPORT.test(clientJs)) {
 for (const marker of ['dsh-invest.windows', 'dsh-invest-root', 'chart.status.loading']) {
   if (clientJs.includes(marker)) problems.push(`lib/client.js 里出现了核心浏览器半标记「${marker}」—— 核心被打进来了。`);
 }
-for (const marker of ['dsh-invest-app-world', 'world', 'worldbank:countries', 'worldbank:snapshot', 'worldbank:indicator', 'natural-earth:countries', 'world:focus']) {
-  if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有「${marker}」`);
+const scenes = ['world:countries', 'world:boundaries', 'world:sources', 'world:indicator', 'world:indicators', 'world:snapshot', 'world:fx'];
+const sources = ['worldbank:countries', 'natural-earth:countries', 'worldbank:sources', 'worldbank:indicator', 'worldbank:indicators', 'worldbank:snapshot', 'chinamoney:ccpr'];
+for (const marker of ['dsh-invest-app-world', 'world:focus', ...scenes]) {
+  if (!clientJs.includes(JSON.stringify(marker))) problems.push(`lib/client.js 里没有「${marker}」`);
 }
-for (const marker of ['world.focus', 'world.compare', 'world:focus']) {
-  if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有「${marker}」`);
+for (const marker of ['world.focus', 'world.compare', 'world:focus', ...scenes, ...sources]) {
+  if (!indexJs.includes(JSON.stringify(marker))) problems.push(`lib/index.js 里没有「${marker}」`);
 }
 if (/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs)) {
   problems.push('lib/client.js 里出现了外部脚本 / 样式 URL（运行时零 CDN）。');
