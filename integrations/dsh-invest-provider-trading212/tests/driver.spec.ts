@@ -14,6 +14,9 @@ const order = {
   side: 'SELL',
   ticker: 'AAPL_US_EQ',
   type: 'LIMIT',
+  timeInForce: 'DAY',
+  initiatedFrom: 'API',
+  strategy: 'QUANTITY',
   filledQuantity: -2,
   status: 'CANCELLED',
 };
@@ -108,4 +111,12 @@ it('invalidates the account check if a key is replaced', async () => {
   ctx.credentials.apiKey = 'another';
   await expect(driver.place(ctx, ticket)).rejects.toThrow();
   expect(ctx.fetch.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+});
+
+it('will not cancel a manual, non-day or non-US order with the same ID', async () => {
+  for (const other of [{ ticker: 'VOD_EQ' }, { initiatedFrom: 'WEB' }, { timeInForce: 'GOOD_TILL_CANCEL' }]) {
+    const ctx = context(summary, [{ ...order, status: 'NEW', ...other }]);
+    await expect(driver.cancel(ctx, ref)).rejects.toThrow();
+    expect(ctx.fetch).toHaveBeenCalledTimes(2);
+  }
 });

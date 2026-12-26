@@ -18,6 +18,7 @@ const activity = {
   AccountId: 'AB',
   AssetType: 'Stock',
   OrderId: '456',
+  ExternalReference: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd1',
   Status: 'Fill',
   SubStatus: 'Confirmed',
   FilledAmount: 1,
@@ -89,4 +90,12 @@ it('does not interpret rejected cancellation as rejection of the order', async (
   const ctx = context(account, { Data: [{ ...activity, Status: 'Cancelled', SubStatus: 'Rejected' }] });
   expect(await driver.status({ ...ctx, mode: 'live' }, ref)).toEqual({ status: 'unknown', filledQty: 1, avgPrice: 9 });
   expect(ctx.fetch.mock.calls[0]?.[0]).toBe('https://gateway.saxobank.com/openapi/port/v1/accounts/XYZ%3D%3D');
+});
+
+it('refuses missing or wrong client references on a cancel', async () => {
+  for (const ExternalReference of [undefined, 'other']) {
+    const ctx = context(account, { Data: [{ ...activity, ExternalReference }] });
+    await expect(driver.cancel(ctx, ref)).rejects.toThrow();
+    expect(ctx.fetch).toHaveBeenCalledTimes(2);
+  }
 });

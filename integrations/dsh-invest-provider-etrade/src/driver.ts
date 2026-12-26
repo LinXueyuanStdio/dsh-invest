@@ -43,9 +43,13 @@ function authorization(ctx: BrokerContext, method: string, url: URL) {
   );
 }
 
-async function call(ctx: BrokerContext, path: string, method = 'GET', body?: string) {
+function endpoint(ctx: BrokerContext, path: string) {
   const origin = ctx.mode === 'live' ? 'https://api.etrade.com' : 'https://apisb.etrade.com';
-  const url = new URL('/v1/accounts/' + path, origin);
+  return new URL('/v1/accounts/' + path, origin);
+}
+
+async function call(ctx: BrokerContext, path: string, method = 'GET', body?: string) {
+  const url = endpoint(ctx, path);
   const response = await ctx.fetch(url.href, {
     method,
     body,
@@ -105,7 +109,7 @@ const states = new Map<string, Progress['status']>([
   ['EXPIRED', 'expired'],
 ]);
 
-async function lookup(ctx: BrokerContext, key: string, ref: OrderRef): Promise<Progress> {
+async function lookup(ctx: BrokerContext, key: string, ref: OrderRef, beforeCancel = false): Promise<Progress> {
   const id = numeric(ref.venueOrderId);
   const query = new URLSearchParams({ count: '100' });
   const seen = new Set<string>();
@@ -114,12 +118,22 @@ async function lookup(ctx: BrokerContext, key: string, ref: OrderRef): Promise<P
     const matches = list(result.Order).filter((row) => identifier(row.orderId) === id);
     if (matches.length) {
       const order = single(matches);
-      if (order.orderType !== 'EQ') throw new Error('Expected an E*TRADE equity order');
+      // details 若有值，必须指向当前环境、账户及单号。绝不向返回的地址发送签名。
+      const expected = endpoint(ctx, key + '/orders/' + id).href;
+      if (
+        order.orderType !== 'EQ' ||
+        (order.details != null && order.details !== expected && order.details !== expected + '.json')
+      ) {
+        throw new Error('Unexpected E*TRADE equity order');
+      }
       const detail = single(order.OrderDetail);
       const { instrument } = details(detail);
       const filledQty = number(instrument.filledQuantity);
       return {
-        status: states.get(identifier(detail.status)) ?? 'unknown',
+        status:
+          beforeCancel && detail.status === 'CANCEL_REQUESTED'
+            ? 'unknown'
+            : (states.get(identifier(detail.status)) ?? 'unknown'),
         filledQty,
         avgPrice: filledQty ? number(instrument.averageExecutionPrice) : undefined,
       };
@@ -247,7 +261,7 @@ export const driver: BrokerDriver = {
   },
   async cancel(ctx, ref) {
     const { id, key } = await account(ctx);
-    const before = await lookup(ctx, key, ref);
+    const before = await lookup(ctx, key, ref, true);
     if (before.status !== 'open') return before.status === 'canceled';
     // 接口要求 int64，不能先转 JS Number。
     const body = '{"CancelOrderRequest":{"orderId":' + numeric(ref.venueOrderId) + '}}';

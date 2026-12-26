@@ -73,7 +73,11 @@ const states = new Map<string, Progress['status']>([
   ['Cancelled', 'canceled'],
 ]);
 
-async function lookup(ctx: BrokerContext, id: string, ref: OrderRef): Promise<Progress> {
+function reference(clientOrderId: string) {
+  return createHash('sha256').update(clientOrderId).digest('hex').slice(0, 32);
+}
+
+async function lookup(ctx: BrokerContext, id: string, ref: OrderRef, beforeCancel = false): Promise<Progress> {
   const order = record(await call(ctx, '/iserver/account/order/status/' + numeric(ref.venueOrderId)));
   if (
     order.account !== id ||
@@ -87,7 +91,10 @@ async function lookup(ctx: BrokerContext, id: string, ref: OrderRef): Promise<Pr
   }
   const filledQty = number(order.cum_fill);
   return {
-    status: states.get(identifier(order.order_status)) ?? 'unknown',
+    status:
+      beforeCancel && ['PendingCancel', 'PreCancelled'].includes(identifier(order.order_status))
+        ? 'unknown'
+        : (states.get(identifier(order.order_status)) ?? 'unknown'),
     filledQty,
     avgPrice: filledQty ? number(order.average_price) : undefined,
   };
@@ -152,7 +159,7 @@ export const driver: BrokerDriver = {
             quantity: ticket.qty,
             price: ticket.price,
             outsideRTH: false,
-            cOID: createHash('sha256').update(ticket.clientOrderId).digest('hex').slice(0, 32),
+            cOID: reference(ticket.clientOrderId),
           },
         ],
       }),
@@ -168,8 +175,22 @@ export const driver: BrokerDriver = {
   },
   async cancel(ctx, ref) {
     const id = await session(ctx);
-    const current = await lookup(ctx, id, ref);
+    const current = await lookup(ctx, id, ref, true);
     if (current.status !== 'open') return current.status === 'canceled';
+    // 单笔查询的 request_id 并非 cOID。用当前活动委托回显的 order_ref 再核对一次客户单号。
+    const active = record(await call(ctx, '/iserver/account/orders?accountId=' + id));
+    const matches = list(active.orders).filter((row) => identifier(row.orderId) === ref.venueOrderId);
+    const row = matches[0];
+    if (
+      active.snapshot !== true ||
+      matches.length !== 1 ||
+      !row ||
+      row.account !== id ||
+      (row.acct != null && row.acct !== id) ||
+      row.order_ref !== reference(ref.clientOrderId) ||
+      !['Submitted', 'PreSubmitted', 'PendingSubmit'].includes(identifier(row.status))
+    )
+      return false;
     const result = record(await call(ctx, '/iserver/account/' + id + '/order/' + ref.venueOrderId, 'DELETE'));
     if (
       result.error ||

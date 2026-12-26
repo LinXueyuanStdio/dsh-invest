@@ -8,6 +8,7 @@ const ref = { clientOrderId: 'sample', venueOrderId: '99' };
 const order = {
   AccountID: 'SIM12',
   OrderID: '99',
+  Currency: 'USD',
   OrderType: 'Limit',
   Duration: 'DAY',
   Legs: [{ AssetType: 'STOCK', ExecQuantity: '1' }],
@@ -76,4 +77,10 @@ it('keeps unknown statuses distinct from a fill and uses the live origin for liv
     avgPrice: 208.1,
   });
   expect(ctx.fetch.mock.calls[0]?.[0]).toBe('https://api.tradestation.com/v3/brokerage/accounts/SIM12/orders/99');
+});
+
+it('does not repeat a cancel already sent to the exchange', async () => {
+  const ctx = context({ Orders: [{ ...order, Status: 'UCN' }] });
+  expect(await driver.cancel(ctx, ref)).toBe(false);
+  expect(ctx.fetch).toHaveBeenCalledTimes(1);
 });

@@ -33,7 +33,9 @@ async function request(ctx: BrokerContext, path: string, method = 'GET', body?: 
 const checked = new WeakMap<BrokerContext, string>();
 function identity(ctx: BrokerContext) {
   const { accountId, apiKey, apiSecret } = ctx.credentials;
-  return createHash('sha256').update(JSON.stringify([ctx.mode, accountId, apiKey, apiSecret])).digest('hex');
+  return createHash('sha256')
+    .update(JSON.stringify([ctx.mode, accountId, apiKey, apiSecret]))
+    .digest('hex');
 }
 async function summary(ctx: BrokerContext) {
   const result = record(await request(ctx, '/account/summary'));
@@ -54,7 +56,15 @@ const states = new Map<string, Progress['status']>([
 ]);
 
 function progress(row: Record<string, unknown>, id: string): Progress {
-  if (orderId(row.id) !== id || row.type !== 'LIMIT' || row.currency !== 'USD')
+  if (
+    orderId(row.id) !== id ||
+    row.type !== 'LIMIT' ||
+    row.currency !== 'USD' ||
+    row.timeInForce !== 'DAY' ||
+    row.initiatedFrom !== 'API' ||
+    row.strategy !== 'QUANTITY' ||
+    !/^[A-Z]{1,5}_US_EQ$/.test(identifier(row.ticker))
+  )
     throw new Error('Unexpected Trading 212 order');
   return { status: states.get(identifier(row.status)) ?? 'unknown', filledQty: Math.abs(number(row.filledQuantity)) };
 }

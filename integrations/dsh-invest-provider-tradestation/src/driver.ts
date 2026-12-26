@@ -69,7 +69,7 @@ const states = new Map<string, Progress['status']>([
   ['REJ', 'rejected'],
 ]);
 
-async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+async function status(ctx: BrokerContext, ref: OrderRef, beforeCancel = false): Promise<Progress> {
   const id = account(ctx);
   const row = single((await call(ctx, '/brokerage/accounts/' + id + '/orders/' + orderId(ref.venueOrderId))).Orders);
   const leg = single(row.Legs);
@@ -77,13 +77,14 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
     row.AccountID !== id ||
     row.OrderID !== ref.venueOrderId ||
     row.OrderType !== 'Limit' ||
+    row.Currency !== 'USD' ||
     leg.AssetType !== 'STOCK' ||
     row.Duration !== 'DAY'
   )
     throw new Error('Unexpected TradeStation order');
   const filledQty = number(leg.ExecQuantity);
   return {
-    status: states.get(identifier(row.Status)) ?? 'unknown',
+    status: beforeCancel && row.Status === 'UCN' ? 'unknown' : (states.get(identifier(row.Status)) ?? 'unknown'),
     filledQty,
     avgPrice: filledQty > 0 ? number(row.FilledPrice) : undefined,
   };
@@ -142,7 +143,7 @@ export const driver: BrokerDriver = {
   status,
   async cancel(ctx, ref) {
     // DELETE 的路径不含账户号，先通过账户下的单号查询确认归属。
-    const current = await status(ctx, ref);
+    const current = await status(ctx, ref, true);
     if (current.status !== 'open') return current.status === 'canceled';
     const answer = await call(ctx, '/orderexecution/orders/' + ref.venueOrderId, 'DELETE');
     if (answer.OrderID !== ref.venueOrderId) return false;

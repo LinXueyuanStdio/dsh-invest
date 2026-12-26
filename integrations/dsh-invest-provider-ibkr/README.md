@@ -5,3 +5,5 @@
 使用 [isPaper 和 selectedAccount](https://www.interactivebrokers.com/docs/web-api/v1/endpoints/accounts/receive-brokerage-accounts) 区分模拟和实盘，要求非层级美元现金账户，tradingType 明确返回 CASH。仅支持美元账簿、[普通股票持仓](https://www.interactivebrokers.com/docs/web-api/v1/endpoints/portfolio/positions-new)、SMART 路由和常规交易时段。代码填写数字 conid。按[合约详情](https://www.interactivebrokers.com/docs/web-api/v1/endpoints/contract/contract-information-by-contract-id)检查 STK、USD 和 SMART。
 
 [整股当日限价委托](https://www.interactivebrokers.com/docs/web-api/v1/endpoints/orders/place-order)遇到需要回复的警告即停止，须在券商处核对后再操作。[单笔委托查询](https://www.interactivebrokers.com/docs/web-api/v1/endpoints/order-monitoring/order-status)可能无法取得上一会话的已结订单。只撤单个正整数单号，并用委托状态确认。测试只使用离线模拟响应。账户准入、纸面交易资格及第三方分发须单独取得 IBKR 授权。
+
+撤单还会对照[活动委托](https://www.interactivebrokers.com/docs/web-api/v1/endpoints/order-monitoring/live-orders)回传的账户和客户单号。找不到对应记录、客户单号不符或已在等待撤销时，不再发出撤单请求。

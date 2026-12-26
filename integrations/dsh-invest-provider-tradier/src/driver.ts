@@ -39,20 +39,21 @@ function orderId(value: unknown) {
   return id;
 }
 
-async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+async function status(ctx: BrokerContext, ref: OrderRef, beforeCancel = false): Promise<Progress> {
   const order = record((await request(ctx, '/orders/' + orderId(ref.venueOrderId) + '?includeTags=true')).order);
   if (
     orderId(order.id) !== ref.venueOrderId ||
     order.class !== 'equity' ||
     order.type !== 'limit' ||
-    (order.tag != null && order.tag !== ref.clientOrderId)
+    order.duration !== 'day' ||
+    ((beforeCancel || order.tag != null) && order.tag !== ref.clientOrderId)
   )
     throw new Error('Unexpected Tradier order');
   const filledQty = number(order.exec_quantity);
   const states = new Map<string, Progress['status']>([
     ['open', 'open'],
     ['pending', 'open'],
-    ['pending_cancel', 'open'],
+    ['pending_cancel', beforeCancel ? 'unknown' : 'open'],
     ['partially_filled', 'open'],
     ['filled', 'filled'],
     ['canceled', 'canceled'],
@@ -114,7 +115,7 @@ export const driver: BrokerDriver = {
   },
   status,
   async cancel(ctx, ref) {
-    const before = await status(ctx, ref);
+    const before = await status(ctx, ref, true);
     if (before.status !== 'open') return before.status === 'canceled';
     const order = record((await request(ctx, '/orders/' + ref.venueOrderId, 'DELETE')).order);
     if (orderId(order.id) !== ref.venueOrderId || !['ok', 'pending_cancel'].includes(identifier(order.status)))

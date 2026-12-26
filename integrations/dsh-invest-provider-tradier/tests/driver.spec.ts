@@ -19,6 +19,8 @@ const order = {
   id: 812,
   class: 'equity',
   type: 'limit',
+  duration: 'day',
+  tag: 'client',
   status: 'partially_filled',
   exec_quantity: 1,
   avg_fill_price: 13,
@@ -84,4 +86,15 @@ it('keeps a large order ID intact on the live endpoint with offline transport', 
   }));
   expect(await driver.place({ ...ctx, mode: 'live' }, ticket)).toBe('9223372036854775807');
   expect(ctx.fetch.mock.calls[1]?.[0]).toBe('https://api.tradier.com/v1/accounts/VA12/orders');
+});
+
+it('requires the submitted tag before cancel and does not repeat a pending request', async () => {
+  for (const tag of [undefined, 'other']) {
+    const ctx = context({ order: { ...order, tag } });
+    await expect(driver.cancel(ctx, ref)).rejects.toThrow();
+    expect(ctx.fetch).toHaveBeenCalledTimes(1);
+  }
+  const ctx = context({ order: { ...order, status: 'pending_cancel' } });
+  expect(await driver.cancel(ctx, ref)).toBe(false);
+  expect(ctx.fetch).toHaveBeenCalledTimes(1);
 });

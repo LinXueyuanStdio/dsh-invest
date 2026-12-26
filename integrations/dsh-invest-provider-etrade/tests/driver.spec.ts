@@ -118,3 +118,19 @@ it('does not submit after a failed live account check', async () => {
   await expect(driver.place({ ...ctx, mode: 'live' }, ticket)).rejects.toThrow();
   expect(ctx.fetch.mock.calls.map(([url]) => url)).toEqual(['https://api.etrade.com/v1/accounts/list.json']);
 });
+
+it('rejects conflicting account and environment links and does not repeat cancellation', async () => {
+  for (const details of [
+    'https://api.etrade.com/v1/accounts/AB_cd/orders/981',
+    'https://apisb.etrade.com/v1/accounts/OTHER/orders/981',
+  ]) {
+    const candidate = orders('OPEN');
+    Object.assign(candidate.OrdersResponse.Order[0]!, { details });
+    const ctx = context(accounts, candidate);
+    await expect(driver.cancel(ctx, ref)).rejects.toThrow();
+    expect(ctx.fetch).toHaveBeenCalledTimes(2);
+  }
+  const pending = context(accounts, orders('CANCEL_REQUESTED'));
+  expect(await driver.cancel(pending, ref)).toBe(false);
+  expect(pending.fetch).toHaveBeenCalledTimes(2);
+});

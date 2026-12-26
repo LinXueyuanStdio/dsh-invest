@@ -86,6 +86,10 @@ it('blocks mass cancel and reconciles a partial execution', async () => {
     auth,
     accounts,
     order,
+    {
+      snapshot: true,
+      orders: [{ orderId: 170, account: 'DU1', status: 'Submitted', order_ref: 'e3b98a4da31a127d4bde6e43033f66ba' }],
+    },
     { order_id: 170, account: 'DU1' },
     { ...order, order_status: 'PendingCancel' },
     auth,
@@ -93,6 +97,23 @@ it('blocks mass cancel and reconciles a partial execution', async () => {
     { ...order, order_status: 'Cancelled' },
   );
   expect(await driver.cancel(ctx, ref)).toBe(false);
-  expect(ctx.fetch.mock.calls[3]?.[1]?.method).toBe('DELETE');
+  expect(ctx.fetch.mock.calls[4]?.[1]?.method).toBe('DELETE');
   expect(await driver.status(ctx, ref)).toEqual({ status: 'canceled', filledQty: 1, avgPrice: 10.5 });
+});
+
+it('requires matching account and order reference and never resends a pending cancellation', async () => {
+  const foreign = context(auth, accounts, { ...order, account: 'DU2' });
+  await expect(driver.cancel(foreign, ref)).rejects.toThrow();
+  expect(foreign.fetch).toHaveBeenCalledTimes(3);
+  for (const status of ['PreCancelled', 'PendingCancel']) {
+    const ctx = context(auth, accounts, { ...order, order_status: status });
+    expect(await driver.cancel(ctx, ref)).toBe(false);
+    expect(ctx.fetch).toHaveBeenCalledTimes(3);
+  }
+  const other = context(auth, accounts, order, {
+    snapshot: true,
+    orders: [{ orderId: 170, account: 'DU1', status: 'Submitted', order_ref: 'other' }],
+  });
+  expect(await driver.cancel(other, ref)).toBe(false);
+  expect(other.fetch).toHaveBeenCalledTimes(4);
 });

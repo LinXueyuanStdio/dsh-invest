@@ -51,7 +51,7 @@ function reference(clientOrderId: string) {
   return createHash('sha256').update(clientOrderId).digest('hex').slice(0, 50);
 }
 
-async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+async function status(ctx: BrokerContext, ref: OrderRef, beforeCancel = false): Promise<Progress> {
   const { id, params } = await account(ctx);
   params.set('OrderId', numeric(ref.venueOrderId));
   params.set('EntryType', 'Last');
@@ -63,7 +63,7 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
     row.AccountId !== id ||
     row.OrderId !== ref.venueOrderId ||
     row.AssetType !== 'Stock' ||
-    (row.ExternalReference && row.ExternalReference !== reference(ref.clientOrderId))
+    ((beforeCancel || row.ExternalReference != null) && row.ExternalReference !== reference(ref.clientOrderId))
   ) {
     throw new Error('Unexpected Saxo order activity');
   }
@@ -157,7 +157,7 @@ export const driver: BrokerDriver = {
   },
   status,
   async cancel(ctx, ref) {
-    const before = await status(ctx, ref);
+    const before = await status(ctx, ref, true);
     if (before.status !== 'open') return before.status === 'canceled';
     const params = new URLSearchParams({ AccountKey: identifier(ctx.credentials.accountKey) });
     const canceled = list((await call(ctx, '/trade/v2/orders/' + ref.venueOrderId + '?' + params, 'DELETE')).Orders);
