@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-sws",
   "description": "申万宏源研究所的 A 股行业分类变迁史（每只股票每次调整一行）；无需 API Key，免费；可选。 | SWS A-share industry classification history, one row per stock per reclassification; no API key needed, free; optional.",
-  "version": "0.5.10",
+  "version": "0.5.11",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
