@@ -9,6 +9,7 @@
  * @module dsh-invest-market/client/components/modules/quote-board
  */
 
+import { QuoteComparison } from '../quote-comparison.tsx';
 import { useState, type ReactNode } from 'react';
 import { DayRange } from '../day-range.tsx';
 import { formatEtfPrice, formatPct, formatPrice, toneOf } from '../../format.ts';
@@ -118,13 +119,17 @@ export function QuoteBoard(props: {
   readonly onOpen?: (id: string, quote: OverseasQuote) => void;
 }): ReactNode {
   const { value, groups, t, locale } = props;
+  const [selected, choose] = useState('');
+  const compare = ['asiaPacific', 'indices', 'indexFutures'].includes(groups[0]?.id ?? '');
   const [expanded, setExpanded] = useState(false);
   const quotes = listOf(value.quotes);
   const byId = new Map(quotes.map((quote) => [quote.id, quote]));
+  const active = compare && groups.find(g => g.id === selected)?.ids.some(id => byId.has(id)) ? selected : '';
   // 全球页和期货页共用同一帧，统计范围只含当前板块列出的品种。
   const counts = { up: 0, flat: 0, down: 0, missing: 0 };
   let hasDetails = false;
-  for (const group of groups) {
+  const displayed = groups.filter(g => !active || active === g.id);
+  for (const group of displayed) {
     for (const id of group.ids) {
       const quote = byId.get(id);
       if (!quote) {
@@ -138,7 +143,7 @@ export function QuoteBoard(props: {
   }
   if (quotes.length === 0) return <EmptyState t={t} closed={false} />;
   return (
-    <div className="dsh-invest-market-quote-board" data-layout={props.layout ?? 'grid'} data-expanded={expanded}>
+    <div className="dsh-invest-market-quote-board" data-layout={active ? 'grid' : props.layout ?? 'grid'} data-expanded={expanded}>
       <div className="dsh-invest-market-board-info">
         <span className="dsh-invest-market-sample" role="group" aria-label={t('board.sample')}>
           <span className="is-up">{t('board.up', { count: counts.up })}</span>
@@ -149,7 +154,8 @@ export function QuoteBoard(props: {
         {hasDetails && <button type="button" className="dsh-invest-market-segment"
           aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{t('board.details')}</button>}
       </div>
-      {groups.map((group) => (
+      {compare && <QuoteComparison groups={groups} byId={byId} t={t} active={active} choose={choose} />}
+      {displayed.map((group) => (
         <section key={group.id} className="dsh-invest-market-quote-region" data-group={group.id}>
           {group.titleKey === undefined ? null : (
             <h4 className="dsh-invest-market-quote-region-title">{t(group.titleKey)}</h4>

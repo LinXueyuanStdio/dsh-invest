@@ -175,6 +175,8 @@ export const DICT_ZH = {
   'ranking.categories': '榜单类目',
   'ranking.chips': '榜单切换',
   'ranking.list': '榜单',
+  'ranking.median': '榜内中位数 · {count} 个样本',
+  'ranking.range': '范围',
   'ranking.name': '名称',
   'ranking.empty': '还没有榜单',
   'ranking.noData': '暂无数据',

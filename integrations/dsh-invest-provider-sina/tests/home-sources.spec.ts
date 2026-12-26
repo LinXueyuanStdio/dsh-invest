@@ -211,6 +211,22 @@ describe('dataset 读路径', () => {
     expect((payload as { rows: Array<{ name: string }> }).rows[0]?.name).toBe('Huawei Car');
   });
 
+  it('四榜保留全单口径并单独标出失效的榜', async () => {
+    const payload = await read(provider('sina:a-share-rankings', url => ({
+      body: url.includes('sort=netamount&asc=1') ? [] : FLOW_BODY,
+    })), { limit: 1 });
+    expect(payload).toMatchObject({ basis: 'net', netInflow: [{ ticker: '603893', netInflow: 1094273824.9 }],
+      losers: [{ ticker: '603893' }], netOutflow: [], unavailable: ['netOutflow'] });
+  });
+
+  it('港股场景保留可用的一边，另一边缺失不伪装成空榜', async () => {
+    const payload = await read(provider('sina:hk-movers', url => ({
+      body: url.includes('asc=1') ? [] : [{ symbol: '00977', name: '酷芯', lasttrade: '273.2', changepercent: '108.23' }],
+    })), { limit: 1 });
+    expect(payload).toEqual({ gainers: [{ code: '00977', name: '酷芯', price: 273.2, changePct: 108.23 }],
+      losers: [], unavailable: ['losers'] });
+  });
+
   it('港股榜按 sort/asc 请求，limit 走 num', async () => {
     const urls: string[] = [];
     const body = [{ symbol: '00977', name: '酷芯', lasttrade: '273.2', changepercent: '108.23' }];
@@ -220,6 +236,13 @@ describe('dataset 读路径', () => {
     expect(urls[0]).toContain('sort=changepercent&asc=0');
     expect(urls[1]).toContain('sort=changepercent&asc=1');
     expect(urls[0]).toContain('num=1');
+  });
+
+  it('板块场景分别读取行业与概念，并分别应用行数上限', async () => {
+    const payload = await read(provider('sina:hotspots', url => ({
+      bytes: new TextEncoder().encode(SECTOR_TEXT.replaceAll('玻璃行业', url.includes('param=class') ? 'Theme' : 'Industry')),
+    })), { limit: 1 });
+    expect(payload).toMatchObject({ industry: [{ name: 'Industry' }], concept: [{ name: 'Theme' }], unavailable: [] });
   });
 
   it('行业板块：二进制响应按 GBK 解码后再解析', async () => {

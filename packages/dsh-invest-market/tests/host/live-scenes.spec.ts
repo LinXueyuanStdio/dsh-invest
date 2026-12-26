@@ -20,7 +20,7 @@ describe('行情页直连卡片场景', () => {
       SCENE_MARKET_TURNOVER,
       SCENE_MARKET_CAPITAL_FLOW,
     ]);
-    expect(orders.get(SCENE_MARKET_HOTSPOTS)).toEqual(['eastmoney:hotspots', 'sina:sector-boards', 'sina:concept-boards']);
+    expect(orders.get(SCENE_MARKET_HOTSPOTS)).toEqual(['eastmoney:hotspots', 'sina:hotspots', 'sina:sector-boards', 'sina:concept-boards']);
     expect(orders.get(SCENE_MARKET_TURNOVER)).toEqual(['tencent:turnover', 'eastmoney:turnover']);
     expect(orders.get(SCENE_MARKET_CAPITAL_FLOW)).toEqual(['eastmoney:capital-flow', 'sina:a-share-inflow']);
   });

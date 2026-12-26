@@ -22,6 +22,7 @@ function harness(): {
   manifests: VenueManifest[];
   datasets: Array<{ id: string }>;
   bindings: Array<{
+    adapt?: (data: unknown) => unknown;
     scene: string;
     source: string;
     available?: () => boolean | Promise<boolean>;
@@ -89,9 +90,16 @@ describe('apply', () => {
     expect(host.bindings.map((one) => one.scene)).toEqual([
       'home:ranking:eastmoney.us-gainers',
       'home:ranking:eastmoney.us-losers',
+      'market:us-movers',
       'instrument:etf-holdings',
     ]);
     expect(await host.bindings[0]!.available!()).toBe(false);
+    const movers = host.bindings.find(one => one.scene === 'market:us-movers')!;
+    expect(await movers.available!()).toBe(false);
+    const lists = { gainers: [], losers: [] };
+    expect(movers.adapt!(lists)).toEqual({ ...lists, unavailable: [] });
+    const partial = { ...lists, unavailable: ['losers'] };
+    expect(movers.adapt!(partial)).toEqual(partial);
     const holdings = host.bindings.find((one) => one.scene === 'instrument:etf-holdings')!;
     expect(holdings.source).toBe('fmp:etf-holdings');
     expect(await holdings.supports!({ params: { market: 'us', ticker: 'SPY' } })).toBe(true);

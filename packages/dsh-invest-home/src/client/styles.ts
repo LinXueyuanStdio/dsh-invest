@@ -2484,7 +2484,51 @@ ${STORY_CSS}
   background: color-mix(in srgb, var(--home-accent) 10%, transparent);
 }
 
+.dsh-invest-home-distribution {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 6px 18px;
+  align-items: center;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--home-accent) 5%, var(--home-layer));
+  border-radius: 12px;
+  margin-block: 6px 12px;
+  color: var(--home-text-soft);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.dsh-invest-home-distribution b { display: block; color: var(--home-text); font-weight: 500; font-size: 14px; margin: 4px 0; }
+.dsh-invest-home-metric-tabs { display: flex; flex-wrap: wrap; }
+.dsh-invest-home-distribution button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  min-height: 40px;
+  padding: 4px 9px;
+  border-radius: 8px;
+}
+.dsh-invest-home-distribution button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--home-accent) 12%, transparent);
+  color: var(--home-accent);
+}
+.dsh-invest-home-histogram { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.dsh-invest-home-histogram-axis {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-inline: 10%;
+  text-align: center;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-home-histogram button { padding: 4px; color: var(--home-text); }
+.dsh-invest-home-histogram svg { width: 100%; height: 44px; display: block; color: var(--home-accent); }
+.dsh-invest-home-histogram button:disabled { cursor: default; opacity: .5; }
+.dsh-invest-home-distribution button:enabled:hover { background: var(--home-layer); }
 .dsh-invest-home-ranking-panel-body {
+  container: home-ranking-body / inline-size;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2618,6 +2662,29 @@ ${STORY_CSS}
   color: var(--home-down);
 }
 
+@container home-ranking-body (min-width: 1000px) {
+  .dsh-invest-home-ranking-head { display: none; }
+  .dsh-invest-home-ranking-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(490px, 1fr));
+    gap: 8px;
+  }
+  .dsh-invest-home-ranking-list > li { min-width: 0; }
+  .dsh-invest-home-ranking-list .dsh-invest-home-ranking-row {
+    height: 100%;
+    padding: 10px;
+    border: 1px solid var(--home-border);
+    border-radius: 10px;
+    background: var(--home-layer);
+  }
+  .dsh-invest-home-ranking-row .dsh-invest-home-ranking-metric::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    font: 11px/1.4 system-ui;
+    color: var(--home-text-soft);
+  }
+}
 .dsh-invest-home-ranking-foot {
   display: flex;
   flex-wrap: wrap;

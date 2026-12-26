@@ -167,6 +167,7 @@ export interface IndexFundamentalPayload {
   readonly index: string;
   readonly asOf?: string;
   readonly peTtm?: number;
+  readonly peTtmPercentile5y?: number;
   readonly peTtmPercentile10y?: number;
   readonly pb?: number;
   readonly pbPercentile10y?: number;

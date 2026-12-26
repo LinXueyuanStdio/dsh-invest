@@ -14,12 +14,15 @@ import { SINA_STOCK_VENUE } from '../shared/stock.ts';
 import {
   SINA_A_SHARE_INFLOW_DATASET,
   SINA_A_SHARE_LOSERS_DATASET,
+  SINA_A_SHARE_RANKINGS_DATASET,
   SINA_A_SHARE_OUTFLOW_DATASET,
   SINA_CONCEPT_BOARDS_DATASET,
+  SINA_HOTSPOTS_DATASET,
   SINA_CONCEPT_BOARDS_URL,
   SINA_FUTURES_ASSETS,
   SINA_FUTURES_MOVERS_DATASET,
   SINA_HK_GAINERS_DATASET,
+  SINA_HK_MOVERS_DATASET,
   SINA_HK_LIST_URL,
   SINA_HK_LOSERS_DATASET,
   SINA_NEWS_ROLL_DATASET,
@@ -343,6 +346,15 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
     },
   };
 
+  async function readFlow(ctx: DatasetReadContext, sort: 'changeratio' | 'netamount', asc: 0 | 1, title: string) {
+    const limit = limitOf(ctx.params['limit'], ROW_LIMIT_MIN, ROW_LIMIT_MAX, ROW_DEFAULT_LIMIT, 'limit');
+    // 多取一倍再按 A 股代码过滤：资金流里混着 ETF 与债券。
+    const num = Math.min(ROW_LIMIT_MAX, limit * 2);
+    const url = `${SINA_MONEY_FLOW_URL}?page=1&num=${num}&sort=${sort}&asc=${asc}&bankuai=&shichang=`;
+    const body = await readJson(ctx, options, url, title);
+    return { rows: parseMoneyFlow(body, num).rows.slice(0, limit) } satisfies SinaFlowPayload;
+  }
+
   const flowDataset = (
     id: string,
     title: { readonly zh: string; readonly en: string },
@@ -358,14 +370,14 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
     classifyError: classifyDatasetError,
     params: { limit: { type: 'number', description: `${ROW_LIMIT_MIN}–${ROW_LIMIT_MAX}，缺省 ${ROW_DEFAULT_LIMIT}` } },
     async read(ctx) {
-      const limit = limitOf(ctx.params['limit'], ROW_LIMIT_MIN, ROW_LIMIT_MAX, ROW_DEFAULT_LIMIT, 'limit');
-      // 多取一倍再按 A 股代码过滤：资金流里混着 ETF 与债券。
-      const num = Math.min(ROW_LIMIT_MAX, limit * 2);
-      const url = `${SINA_MONEY_FLOW_URL}?page=1&num=${num}&sort=${sort}&asc=${asc}&bankuai=&shichang=`;
-      const body = await readJson(ctx, options, url, title.zh);
-      return { rows: parseMoneyFlow(body, num).rows.slice(0, limit) } satisfies SinaFlowPayload;
+      return readFlow(ctx, sort, asc, title.zh);
     },
   });
+
+  async function readBoard(ctx: DatasetReadContext, url: string, title: string) {
+    const limit = limitOf(ctx.params['limit'], ROW_LIMIT_MIN, ROW_LIMIT_MAX, ROW_DEFAULT_LIMIT, 'limit');
+    return parseSectorBoards(await readGbk(ctx, options, url, title), limit);
+  }
 
   const boardDataset = (
     id: string,
@@ -381,9 +393,7 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
     classifyError: classifyDatasetError,
     params: { limit: { type: 'number', description: `${ROW_LIMIT_MIN}–${ROW_LIMIT_MAX}，缺省 ${ROW_DEFAULT_LIMIT}` } },
     async read(ctx) {
-      const limit = limitOf(ctx.params['limit'], ROW_LIMIT_MIN, ROW_LIMIT_MAX, ROW_DEFAULT_LIMIT, 'limit');
-      const text = await readGbk(ctx, options, url, title.zh);
-      return parseSectorBoards(text, limit);
+      return readBoard(ctx, url, title.zh);
     },
   });
   const sectors = boardDataset(
@@ -399,6 +409,13 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
     SINA_CONCEPT_BOARDS_URL,
   );
 
+  async function readHk(ctx: DatasetReadContext, asc: 0 | 1, title: string) {
+    const limit = limitOf(ctx.params['limit'], HK_MOVERS_LIMIT_MIN, HK_MOVERS_LIMIT_MAX, HK_MOVERS_LIMIT_DEFAULT, 'limit');
+    const url = `${SINA_HK_LIST_URL}?page=1&num=${limit}&sort=changepercent&asc=${asc}&node=qbgg_hk&_s_r_a=page`;
+    const body = await readJson(ctx, options, url, title);
+    return { rows: parseHkMovers(body, limit).rows.slice(0, limit) } satisfies SinaHkMoversPayload;
+  }
+
   const hkMoverDataset = (
     id: string,
     title: { readonly zh: string; readonly en: string },
@@ -413,10 +430,7 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
     classifyError: classifyDatasetError,
     params: { limit: { type: 'number', description: `${HK_MOVERS_LIMIT_MIN}–${HK_MOVERS_LIMIT_MAX}，缺省 ${HK_MOVERS_LIMIT_DEFAULT}` } },
     async read(ctx) {
-      const limit = limitOf(ctx.params['limit'], HK_MOVERS_LIMIT_MIN, HK_MOVERS_LIMIT_MAX, HK_MOVERS_LIMIT_DEFAULT, 'limit');
-      const url = `${SINA_HK_LIST_URL}?page=1&num=${limit}&sort=changepercent&asc=${asc}&node=qbgg_hk&_s_r_a=page`;
-      const body = await readJson(ctx, options, url, title.zh);
-      return { rows: parseHkMovers(body, limit).rows.slice(0, limit) } satisfies SinaHkMoversPayload;
+      return readHk(ctx, asc, title.zh);
     },
   });
 
@@ -438,6 +452,33 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
 
   return [
     news,
+    {
+      id: SINA_A_SHARE_RANKINGS_DATASET,
+      title: { zh: 'A 股涨跌与资金榜', en: 'A-share moves and flows' },
+      description: { zh: '涨跌幅与全单净额四榜', en: 'Gainers, losers and net flows across all order sizes' },
+      minIntervalMs: FLOW_MIN_INTERVAL_MS,
+      cacheTtlMs: FLOW_MIN_INTERVAL_MS,
+      classifyError: classifyDatasetError,
+      params: { limit: { type: 'number', description: `${ROW_LIMIT_MIN}–${ROW_LIMIT_MAX}，缺省 ${ROW_DEFAULT_LIMIT}` } },
+      async read(ctx) {
+        const keys = ['gainers', 'losers', 'netInflow', 'netOutflow'] as const;
+        const results = await Promise.allSettled([
+          readFlow(ctx, 'changeratio', 0, 'A 股涨幅榜'),
+          readFlow(ctx, 'changeratio', 1, 'A 股跌幅榜'),
+          readFlow(ctx, 'netamount', 0, 'A 股净流入榜'),
+          readFlow(ctx, 'netamount', 1, 'A 股净流出榜'),
+        ]);
+        const unavailable = keys.filter((_, i) => results[i]!.status === 'rejected');
+        if (unavailable.length === keys.length && results[0].status === 'rejected') throw results[0].reason;
+        const groups = keys.map((key, i) => {
+          const result = results[i]!;
+          const rows = result.status === 'fulfilled' ? result.value.rows : [];
+          return [key, rows.map(({ ticker, name, changePct, price, netAmount }) =>
+            ({ ticker, name, changePct, price, netInflow: netAmount }))];
+        });
+        return { ...Object.fromEntries(groups), unavailable, basis: 'net' };
+      },
+    },
     flowDataset(
       SINA_A_SHARE_LOSERS_DATASET,
       { zh: 'A 股跌幅榜', en: 'A-share losers' },
@@ -461,6 +502,27 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
     ),
     sectors,
     concepts,
+    {
+      id: SINA_HOTSPOTS_DATASET,
+      title: { zh: '板块热点', en: 'Sector movers' },
+      description: { zh: '行业与概念涨跌榜', en: 'Industry and theme moves' },
+      minIntervalMs: SECTOR_MIN_INTERVAL_MS,
+      cacheTtlMs: SECTOR_MIN_INTERVAL_MS,
+      classifyError: classifyDatasetError,
+      params: { limit: { type: 'number', description: `${ROW_LIMIT_MIN}–${ROW_LIMIT_MAX}，缺省 ${ROW_DEFAULT_LIMIT}` } },
+      async read(ctx) {
+        const [industry, concept] = await Promise.allSettled([
+          readBoard(ctx, SINA_SECTOR_BOARDS_URL, '行业板块'),
+          readBoard(ctx, SINA_CONCEPT_BOARDS_URL, '概念板块'),
+        ]);
+        if (industry.status === 'rejected' && concept.status === 'rejected') throw industry.reason;
+        return {
+          industry: industry.status === 'fulfilled' ? industry.value.rows : [],
+          concept: concept.status === 'fulfilled' ? concept.value.rows : [],
+          unavailable: industry.status === 'rejected' ? ['industry'] : concept.status === 'rejected' ? ['concept'] : [],
+        };
+      },
+    },
     hkMoverDataset(
       SINA_HK_GAINERS_DATASET,
       { zh: '港股涨幅榜', en: 'HK gainers' },
@@ -473,6 +535,24 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
       { zh: '全量港股的跌幅榜（新浪）', en: 'Hong Kong losers across the full market (Sina)' },
       1,
     ),
+    {
+      id: SINA_HK_MOVERS_DATASET,
+      title: { zh: '港股涨跌榜', en: 'HK movers' },
+      description: { zh: '全量港股涨跌幅榜', en: 'Hong Kong gainers and losers' },
+      minIntervalMs: FLOW_MIN_INTERVAL_MS,
+      cacheTtlMs: FLOW_MIN_INTERVAL_MS,
+      classifyError: classifyDatasetError,
+      params: { limit: { type: 'number', description: `${HK_MOVERS_LIMIT_MIN}–${HK_MOVERS_LIMIT_MAX}，缺省 ${HK_MOVERS_LIMIT_DEFAULT}` } },
+      async read(ctx) {
+        const [up, down] = await Promise.allSettled([readHk(ctx, 0, '港股涨幅榜'), readHk(ctx, 1, '港股跌幅榜')]);
+        if (up.status === 'rejected' && down.status === 'rejected') throw up.reason;
+        return {
+          gainers: up.status === 'fulfilled' ? up.value.rows : [],
+          losers: down.status === 'fulfilled' ? down.value.rows : [],
+          unavailable: up.status === 'rejected' ? ['gainers'] : down.status === 'rejected' ? ['losers'] : [],
+        };
+      },
+    },
     futures,
   ];
 }

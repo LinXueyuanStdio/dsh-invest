@@ -12,7 +12,7 @@ export function localizedText(locale: string | undefined, label: LocalizedText):
   return locale?.toLowerCase().startsWith('en') === true ? label.en : label.zh;
 }
 
-function numberOf(value: unknown): number | undefined {
+export function numberOf(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   if (typeof value === 'string' && value.trim() !== '') {
     const parsed = Number(value);
@@ -65,7 +65,7 @@ export function formatRankingValue(
     case 'integer':
       return Math.round(number).toLocaleString(locale?.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN');
     case 'delta':
-      return signed(number, String(Math.round(Math.abs(number))));
+      return signed(number, String(Math.round(number)));
     default:
       return String(number);
   }

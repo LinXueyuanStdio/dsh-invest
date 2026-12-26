@@ -36,7 +36,8 @@ export function HotSectorList(props: {
           code={row.code}
           tone={toneOf(row.changePct)}
           primary={formatPct(row.changePct)}
-          secondary={row.leader ?? (row.inflow === undefined ? undefined : formatAmount(row.inflow, props.locale))}
+          secondary={[row.leader, row.amount == null ? '' : formatAmount(row.amount, props.locale),
+            row.leader || row.inflow == null ? '' : formatAmount(row.inflow, props.locale)].filter(Boolean).join(' ') || undefined}
           {...(props.onOpenInstrument === undefined || row.target === undefined
             ? {}
             : {

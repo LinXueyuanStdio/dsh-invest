@@ -174,6 +174,8 @@ export const DICT_EN = {
   'ranking.categories': 'Board categories',
   'ranking.chips': 'Switch board',
   'ranking.list': 'Board',
+  'ranking.median': 'Median of {count}',
+  'ranking.range': 'Range',
   'ranking.name': 'Name',
   'ranking.empty': 'No boards yet',
   'ranking.noData': 'No data',

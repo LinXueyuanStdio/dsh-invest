@@ -279,7 +279,7 @@ describe('个股四榜场景校验', () => {
   it('market:a-share-movers 接受东财四榜与新浪的部分兜底', () => {
     const scene = MARKET_SCENES.find((one) => one.id === 'market:a-share-movers');
     expect(scene?.version).toBe(1);
-    expect(scene?.order).toEqual(['eastmoney:a-share-movers', 'sina:a-share-movers']);
+    expect(scene?.order).toEqual(['eastmoney:a-share-movers', 'sina:a-share-rankings', 'sina:a-share-movers']);
     const validate = scene!.validate;
     const row = { ticker: '600519', name: '贵州茅台', price: 1500, changePct: 3.5, netInflow: 1 };
     expect(validate({

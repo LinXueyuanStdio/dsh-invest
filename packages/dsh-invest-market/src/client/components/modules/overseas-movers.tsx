@@ -9,6 +9,7 @@
  * @module dsh-invest-market/client/components/modules/overseas-movers
  */
 
+import { RankProfile } from '../rank-profile.tsx';
 import type { ReactNode } from 'react';
 import { formatPct, formatPrice, toneOf } from '../../format.ts';
 import type { DictKey, LocaleSource, Translate } from '../../i18n.ts';
@@ -45,25 +46,28 @@ function MoverRows(props: {
     return <p className="dsh-invest-market-valuation-empty">{t('state.emptyHint')}</p>;
   }
   return (
-    <ul className="dsh-invest-market-rows">
-      {rows.map((row, index) => (
-        <Row
-          key={row.code}
-          rank={index + 1}
-          name={row.name}
-          code={row.code}
-          tone={toneOf(row.changePct)}
-          primary={formatPct(row.changePct)}
-          secondary={formatPrice(row.price, locale)}
-          {...(onOpen === undefined
-            ? {}
-            : {
-              openLabel: openLabelOf?.(row),
-              onOpen: () => { onOpen(row); },
-            })}
-        />
-      ))}
-    </ul>
+    <>
+      <RankProfile t={t} locale={locale} values={rows.map(row => row.changePct)} />
+      <ul className="dsh-invest-market-rows">
+        {rows.map((row, index) => (
+          <Row
+            key={row.code}
+            rank={index + 1}
+            name={row.name}
+            code={row.code}
+            tone={toneOf(row.changePct)}
+            primary={formatPct(row.changePct)}
+            secondary={formatPrice(row.price, locale)}
+            {...(onOpen === undefined
+              ? {}
+              : {
+                openLabel: openLabelOf?.(row),
+                onOpen: () => { onOpen(row); },
+              })}
+          />
+        ))}
+      </ul>
+    </>
   );
 }
 

@@ -523,6 +523,9 @@ export interface SinaNewsPayload {
   readonly items: readonly SinaNewsItem[];
 }
 
+/** A 股涨跌和全单资金四榜。 */
+export const SINA_A_SHARE_RANKINGS_DATASET = 'sina:a-share-rankings';
+
 /** A 股跌幅榜。 */
 export const SINA_A_SHARE_LOSERS_DATASET = 'sina:a-share-losers';
 
@@ -561,6 +564,9 @@ export const SINA_SECTOR_BOARDS_DATASET = 'sina:sector-boards';
 /** 行业板块汇总文件（GBK）。 */
 export const SINA_SECTOR_BOARDS_URL = 'https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php';
 
+/** 行业与概念热点。 */
+export const SINA_HOTSPOTS_DATASET = 'sina:hotspots';
+
 /** 概念板块（同一套字段，换一个汇总文件）。 */
 export const SINA_CONCEPT_BOARDS_DATASET = 'sina:concept-boards';
 
@@ -590,6 +596,9 @@ export interface SinaSectorPayload {
  * 新浪的全量港股行情列表（`node=qbgg_hk`）支持按涨跌幅排序，和东财的港股
  * 涨跌榜是同一个语义。行只留代码/名称/价格/涨跌幅；东财的 `market` 字段不要。
  */
+
+/** 港股涨跌双榜。 */
+export const SINA_HK_MOVERS_DATASET = 'sina:hk-movers';
 
 /** 港股涨幅榜。 */
 export const SINA_HK_GAINERS_DATASET = 'sina:hk-gainers';

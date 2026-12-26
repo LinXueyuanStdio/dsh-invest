@@ -8,6 +8,7 @@
  * @module dsh-invest-market/client/components/modules/capital-flow
  */
 
+import { useFlowPlot } from '../flow-plot.tsx';
 import { useMemo, type ReactNode } from 'react';
 import { formatAmount, formatPct, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
@@ -30,27 +31,31 @@ export function CapitalFlowList(props: {
     const pct = row.mainPct ?? row.netPct;
     return [{ ...row, net, pct, target: aShareStockTargetOf(row) }];
   }), [props.value.rows]);
+  const { plot, visible } = useFlowPlot(rows, row => row.net, props.t, props.locale);
   if (rows.length === 0) return <EmptyState t={props.t} closed={props.closed} />;
   return (
-    <ul className="dsh-invest-market-rows">
-      {rows.map((row, index) => (
-        <Row
-          key={row.ticker}
-          rank={index + 1}
-          name={row.name}
-          code={row.ticker}
-          tone={toneOf(row.net)}
-          primary={formatAmount(row.net, props.locale)}
-          secondary={row.pct === undefined ? undefined : formatPct(row.pct)}
-          secondaryTone={row.pct === undefined ? undefined : toneOf(row.pct)}
-          {...(props.onOpenInstrument === undefined || row.target === undefined
-            ? {}
-            : {
-              openLabel: props.t('instrument.open', { name: row.name }),
-              onOpen: () => { props.onOpenInstrument?.(row.target!); },
-            })}
-        />
-      ))}
-    </ul>
+    <>
+      {plot}
+      <ul className="dsh-invest-market-rows">
+        {rows.map((row, index) => visible(index) && (
+          <Row
+            key={row.ticker}
+            rank={index + 1}
+            name={row.name}
+            code={row.ticker}
+            tone={toneOf(row.net)}
+            primary={formatAmount(row.net, props.locale)}
+            secondary={row.pct === undefined ? undefined : formatPct(row.pct)}
+            secondaryTone={row.pct === undefined ? undefined : toneOf(row.pct)}
+            {...(props.onOpenInstrument === undefined || row.target === undefined
+              ? {}
+              : {
+                openLabel: props.t('instrument.open', { name: row.name }),
+                onOpen: () => { props.onOpenInstrument?.(row.target!); },
+              })}
+          />
+        ))}
+      </ul>
+    </>
   );
 }

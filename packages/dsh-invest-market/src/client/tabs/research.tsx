@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { ResearchPage, ResearchRow } from '../../shared/research-scenes.ts';
+import { EventBands, groupEvents } from '../components/event-bands.tsx';
 import { Allocation, ContractTimeline } from '../components/research-graphics.tsx';
 import { Concentration, Distribution, groupOf, Performance, Trend } from '../components/research-insights.tsx';
 import { ReasonCharts, reasonBreakdown, type ReasonSelection } from '../components/hot-reason.tsx';
@@ -302,9 +303,11 @@ function Strength({ page, t }: { page: ResearchPage; t: Translate }) {
       <span>{t('research.breaks')}<strong>{page.opened ?? '—'}</strong></span>
       <span>{t('research.sealRate')}<strong>{page.sealPct === undefined ? '—' : page.sealPct.toFixed(1) + '%'}</strong></span>
     </div>
-    {page.rows.length > 0 && <div className="dsh-invest-market-levels">
-      {page.rows.map(row => <span key={row.name}>{row.name} <strong>{row.count ?? '—'}</strong></span>)}
-    </div>}
+    {page.rows.some(r => r.count != null) && <EventBands label="streak" t={t}
+      bands={page.rows.flatMap(row => row.count == null ? [] : [{
+        id: ['one', 'two', 'three', 'four', 'five_plus'].includes(row.name) ? t('lens.' + row.name) : row.name,
+        count: row.count,
+      }])} />}
   </>;
 }
 
@@ -334,6 +337,7 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
   const state = useDataset<ResearchPage>(ctx.data, sources[view], params, ctx.nonce, { enabled: ctx.active && !picked });
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('');
+  const [band, setBand] = useState('');
   const [reason, setReason] = useState<ReasonSelection>({});
   const distribution = ['basis', 'main', 'varieties', 'continuous', 'secondary'].includes(view);
   const basis = view === 'basis';
@@ -358,12 +362,15 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
         const selected = distribution && group && page.rows.some(r => groupOf(r, basis) === group) ? group : '';
         const model = view === 'hotReason' && page.rows.length ? reasonBreakdown(page.rows, reason) : undefined;
         const subset = model?.filtered ?? (selected ? page.rows.filter(r => groupOf(r, basis) === selected) : page.rows);
-        const filtered = needle ? subset.filter(r => [r.name, r.code, r.date, r.exchange, r.note, r.subscriptionCode,
+        const searched = needle ? subset.filter(r => [r.name, r.code, r.date, r.exchange, r.note, r.subscriptionCode,
           r.listed, r.end, r.lastTrade, r.unit, ...(r.facts?.map(f => f.value) ?? [])].join(' ').toLowerCase().includes(needle)) : subset;
+        const events = groupEvents(searched, view, band);
+        const filtered = events ? searched.filter(events.matches) : searched;
         const rows = latestFirst.includes(view) ? [...filtered].sort((a, b) => b.name.localeCompare(a.name)) : filtered;
         return <div className="dsh-invest-market-research" data-research={view} data-layout={layout}>
           {model && <ReasonCharts model={model} t={t} locale={locale}
             choose={next => { setReason(next); setCount(batch); setQuery(''); }} />}
+          {events && <EventBands {...events} t={t} choose={id => { setBand(id); setCount(batch); }} />}
           {distribution && <Distribution rows={page.rows} t={t} basis={basis} selected={selected}
             choose={id => { setGroup(id); setCount(batch); }} />}
           {view === 'returns' && <Performance rows={rows} t={t} />}

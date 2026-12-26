@@ -55,6 +55,10 @@ describe('ValuationSection', () => {
           index: '000300',
           peTtm: 12.34,
           peTtmPercentile10y: 18,
+          peTtmPercentile5y: 44,
+          psTtm: 1.77,
+          dividendYieldPercentile10y: 66,
+          marketCap: 9_200_000_000,
           pb: 1.42,
           pbPercentile10y: 64,
           dividendYieldPercent: 2.97,
@@ -67,6 +71,10 @@ describe('ValuationSection', () => {
     expect(card?.textContent).toContain('12.34');
     expect(card?.textContent).toContain('PE-TTM');
     expect(card?.textContent).toContain('18%');
+    expect(card?.querySelector('.dsh-invest-market-five-year line')?.getAttribute('x1')).toBe('44%');
+    expect(card?.textContent).toContain('1.77');
+    expect(card?.textContent).toContain('66%');
+    expect(card?.textContent).toContain('9.20B');
     expect(card?.textContent).toContain('1.42');
     expect(card?.textContent).toContain('2.97%');
     expect(card?.textContent).toContain('2026-11-20');

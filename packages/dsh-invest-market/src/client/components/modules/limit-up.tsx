@@ -8,7 +8,8 @@
  * @module dsh-invest-market/client/components/modules/limit-up
  */
 
-import { useMemo, type ReactNode } from 'react';
+import { EventBands, groupEvents } from '../event-bands.tsx';
+import { useMemo, useState, type ReactNode } from 'react';
 import { formatCount, formatPct, formatMarketTime } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { LimitUpPayload, LimitUpRow } from '../../market-data.ts';
@@ -75,6 +76,8 @@ export function LimitUpBoard(props: {
 }): ReactNode {
   const { value, t, locale, closed } = props;
   const rows = useMemo(() => listOf(value.rows).map((row) => ({ ...row, target: aShareStockTargetOf(row) })), [value.rows]);
+  const [selected, choose] = useState('');
+  const events = groupEvents(rows, 'limitUp', selected);
   if (rows.length === 0) return <EmptyState t={t} closed={closed} />;
   const count = typeof value.count === 'number' && Number.isFinite(value.count) && value.count >= rows.length
     ? value.count
@@ -84,8 +87,9 @@ export function LimitUpBoard(props: {
       <p className="dsh-invest-market-limit-up-count">
         {t('limitUp.count', { count: formatCount(count, locale) })}
       </p>
+      {events && <EventBands {...events} choose={choose} t={t} />}
       <ul className="dsh-invest-market-rows is-limit-up">
-        {rows.map((row, index) => (
+        {rows.map((row, index) => (!events || events.matches(row)) && (
           <LimitUpItem
             key={row.ticker}
             row={row}

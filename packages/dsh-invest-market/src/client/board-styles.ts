@@ -1,9 +1,11 @@
 /** 行情板按工作区可用宽度排版。详情、排序及筛选不因侧栏伸缩重挂载。 */
+import { LENS_CSS } from './lens-styles.ts';
 import { INSIGHT_CSS } from './insight-styles.ts';
 import { CARD_CSS } from './card-styles.ts';
 
 export const BOARD_CSS = `
 ${CARD_CSS}
+${LENS_CSS}
 ${INSIGHT_CSS}
 .dsh-invest-market-board-info,
 .dsh-invest-market-sample,

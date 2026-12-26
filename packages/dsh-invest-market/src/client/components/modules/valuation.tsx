@@ -9,7 +9,7 @@
  */
 
 import type { ReactNode } from 'react';
-import { formatCount, formatPct } from '../../format.ts';
+import { formatAmount, formatCount, formatPct } from '../../format.ts';
 import type { DictKey, Translate } from '../../i18n.ts';
 import type { LocaleSource } from '../../i18n.ts';
 import type { IndexFundamentalPayload } from '../../market-data.ts';
@@ -30,12 +30,15 @@ export interface ValuationSpec {
 }
 
 /** 一条分位细条。 */
-function PercentileBar({ value }: { readonly value: number }): ReactNode {
+function PercentileBar({ value, five }: { readonly value: number; readonly five?: number | undefined }): ReactNode {
   const clamped = Math.max(0, Math.min(100, value));
   const tone = clamped <= 30 ? 'is-cheap' : clamped >= 70 ? 'is-rich' : '';
   return (
     <span className="dsh-invest-market-percentile" aria-hidden="true">
       <span className={`dsh-invest-market-percentile-fill ${tone}`} style={{ width: `${clamped}%` }} />
+      {five != null && <svg className="dsh-invest-market-five-year">
+        <line x1={five + '%'} x2={five + '%'} y2="100%" stroke="var(--market-text)" strokeWidth="3" />
+      </svg>}
     </span>
   );
 }
@@ -47,7 +50,8 @@ function ValuationBody(props: {
   readonly locale: string;
 }): ReactNode {
   const { value, t, locale } = props;
-  const rich = value.peTtm !== undefined || value.pb !== undefined || value.dividendYieldPercent !== undefined;
+  const rich = value.peTtm != null || value.pb != null || value.dividendYieldPercent != null
+    || value.psTtm != null || value.marketCap != null;
   const official = value.peTotal !== undefined || value.peCalculation !== undefined
     || value.dividendYieldTotalPercent !== undefined || value.dividendYieldCalculationPercent !== undefined;
   if (!rich && !official) {
@@ -65,13 +69,16 @@ function ValuationBody(props: {
             <dt>{t('valuation.peTtm')}</dt>
             <dd>
               {value.peTtm === undefined ? t('valuation.noValue') : value.peTtm.toFixed(2)}
+              {value.peTtmPercentile5y != null && <span className="dsh-invest-market-valuation-pct">
+                ▏{t('lens.five')} {formatCount(value.peTtmPercentile5y, locale)}%
+              </span>}
               {value.peTtmPercentile10y === undefined ? null : (
                 <span className="dsh-invest-market-valuation-pct">
                   {t('valuation.percentile10y')} {formatCount(value.peTtmPercentile10y, locale)}%
                 </span>
               )}
             </dd>
-            {value.peTtmPercentile10y === undefined ? null : <PercentileBar value={value.peTtmPercentile10y} />}
+            {value.peTtmPercentile10y === undefined ? null : <PercentileBar value={value.peTtmPercentile10y} five={value.peTtmPercentile5y} />}
           </div>
           <div className="dsh-invest-market-valuation-row">
             <dt>{t('valuation.pb')}</dt>
@@ -90,9 +97,16 @@ function ValuationBody(props: {
             <dd>
               {value.dividendYieldPercent === undefined
                 ? t('valuation.noValue')
-                : formatPct(value.dividendYieldPercent)}
+                : value.dividendYieldPercent.toFixed(2) + '%'}
+              {value.dividendYieldPercentile10y != null && <span className="dsh-invest-market-valuation-pct">
+                {t('valuation.percentile10y')} {formatCount(value.dividendYieldPercentile10y, locale)}%
+              </span>}
             </dd>
           </div>
+          {value.psTtm != null && <div className="dsh-invest-market-valuation-row"><dt>PS TTM</dt><dd>{value.psTtm.toFixed(2)}</dd></div>}
+          {value.marketCap != null && <div className="dsh-invest-market-valuation-row">
+            <dt>{t('lens.cap')}</dt><dd>{formatAmount(value.marketCap, locale)}</dd>
+          </div>}
         </>
       ) : null}
       {official ? (

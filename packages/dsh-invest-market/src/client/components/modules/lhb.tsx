@@ -8,8 +8,9 @@
  * @module dsh-invest-market/client/components/modules/lhb
  */
 
+import { useFlowPlot } from '../flow-plot.tsx';
 import { useMemo, type ReactNode } from 'react';
-import { formatAmount, formatCount } from '../../format.ts';
+import { formatAmount, formatCount, formatPct } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { LhbPayload, LhbRow } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
@@ -49,8 +50,11 @@ function LhbItem(props: {
           <span className="dsh-invest-market-name">{row.name}</span>
         </span>
         <span className="dsh-invest-market-code">
-          {[row.ticker, row.reason].filter((one): one is string => one !== undefined && one !== '').join(' · ')}
+          {[row.ticker, row.changePct == null ? undefined : formatPct(row.changePct), row.reason].filter((one): one is string => one !== undefined && one !== '').join(' · ')}
         </span>
+        {row.buy != null && row.sell != null && <span className="dsh-invest-market-code">
+          {t('lens.buy')} {formatAmount(row.buy, props.locale)} · {t('lens.sell')} {formatAmount(row.sell, props.locale)}
+        </span>}
       </span>
       <span className={`dsh-invest-market-primary${figure.tone === '' ? '' : ` is-${figure.tone}`}`}>
         {figure.text}
@@ -69,6 +73,7 @@ export function LhbBoard(props: {
 }): ReactNode {
   const { value, t, locale, closed } = props;
   const rows = useMemo(() => listOf(value.rows).map((row) => ({ ...row, target: aShareStockTargetOf(row) })), [value.rows]);
+  const { plot, visible } = useFlowPlot(rows, row => row.netBuy, props.t, props.locale);
   if (rows.length === 0) return <EmptyState t={t} closed={closed} />;
   return (
     <div className="dsh-invest-market-limit-up">
@@ -76,8 +81,9 @@ export function LhbBoard(props: {
         {t('lhb.count', { count: formatCount(rows.length, locale) })}
         {value.date === undefined ? '' : ` · ${value.date}`}
       </p>
+      {plot}
       <ul className="dsh-invest-market-rows is-limit-up">
-        {rows.map((row, index) => (
+        {rows.map((row, index) => visible(index) && (
           <LhbItem
             key={`${row.ticker}:${index}`}
             row={row}

@@ -45,7 +45,12 @@ const THS_HOT: RankingEntry = {
     codePath: 'ticker',
     subtitlePath: 'reason',
   },
+  normalize: row => {
+    const concepts = Array.isArray(row.concepts) ? row.concepts.filter(v => typeof v === 'string') : [];
+    return { ...row, reason: textAt(row, 'reason') ?? [textAt(row, 'tag'), ...concepts].filter(Boolean).join(' · ') };
+  },
   columns: [
+    { key: 'heat', label: { zh: '热度', en: 'Heat' }, path: 'heat', kind: 'integer', tier: 'tertiary' },
     { key: 'rankChange', label: { zh: '名次变化', en: 'Rank change' }, path: 'rankChange', kind: 'delta', tier: 'secondary' },
     { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change' },
   ],

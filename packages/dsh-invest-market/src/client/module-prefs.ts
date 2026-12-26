@@ -114,9 +114,9 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'aShare.segment.sectors',
     groups: [{
       modules: [
-        { id: 'a-share.sector-heat', titleKey: 'section.sectorHeat' },
         { id: 'a-share.hotspots', titleKey: 'section.hotspots' },
         { id: 'a-share.hot-sectors', titleKey: 'section.hotSectors' },
+        { id: 'a-share.sector-heat', titleKey: 'section.sectorHeat' },
       ],
     }],
   },

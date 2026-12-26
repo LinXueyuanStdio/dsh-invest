@@ -17,6 +17,7 @@ import type { HomeRankingView } from '../../shared/rankings.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 import { SurfaceBoundary } from '../surface-boundary.tsx';
+import { RankingDistribution } from './distribution.tsx';
 import { useRankingFeed } from './feed.ts';
 import { formatRankingValue, localizedText, toneOf } from './format.ts';
 import type {
@@ -129,6 +130,7 @@ function Row(props: {
         className: `dsh-invest-home-ranking-metric ${tone === 'flat' ? '' : `is-${tone}`}`,
         'data-tier': column.tier ?? 'primary',
         'data-col': column.key,
+        'data-label': localizedText(locale, column.label),
       }, formatRankingValue(value, column, locale));
     }),
   ];
@@ -296,6 +298,7 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
     const state = stateBlock();
     const columns = visibleColumnsOf(entry.columns, feed.rows);
     return createElement('div', { className: 'dsh-invest-home-ranking-panel-body' },
+      createElement(RankingDistribution, { key: entry.id, rows: feed.rows, columns, locale, t }),
       createElement(DefaultRows, {
         rows: feed.rows,
         revealed,

@@ -206,12 +206,16 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
     id: SCENE_HK_MOVERS,
     version: SURFACE_SCENE_VERSION,
     title: scenePath('hk', { zh: '港股涨跌榜', en: 'Hong Kong movers' }),
+    budgetMs: 8000,
+    order: ['eastmoney:hk-movers', 'sina:hk-movers'],
     validate: validateOverseasMovers,
   },
   {
     id: SCENE_US_MOVERS,
     version: SURFACE_SCENE_VERSION,
     title: scenePath('us', { zh: '美股涨跌榜', en: 'US movers' }),
+    budgetMs: 8000,
+    order: ['eastmoney:us-movers', 'fmp:movers'],
     validate: validateOverseasMovers,
   },
 ];

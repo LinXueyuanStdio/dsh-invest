@@ -1,9 +1,5 @@
 /**
- * A 股「个股四榜」场景：东财四榜 + 新浪涨幅榜。
- *
- * 东财与新浪的载荷形状不同：东财一个 dataset 给四张榜，新浪只给涨幅榜。场景契约
- * 由应用拥有，绑定把新浪映射成同一形状，另三榜标 `unavailable`；界面据此画重试
- * 入口，不把「这家源没有」画成「今天没有数据」。
+ * A 股个股四榜。资金榜区分主力和全单净额，各榜可以单独失效。
  *
  * @module dsh-invest-market/shared/movers-scene
  */
@@ -31,12 +27,13 @@ export interface MoverRow {
   readonly price: number;
   /** 百分数：`3.5` 表示 +3.5%。 */
   readonly changePct: number;
-  /** 主力净流入（元）；涨跌幅榜可能没有。 */
+  /** 净流入（元），口径见 basis。 */
   readonly netInflow?: number;
 }
 
 /** `market:a-share-movers` 的载荷。 */
 export interface MoversPayload {
+  readonly basis?: 'net' | 'main';
   readonly gainers: readonly MoverRow[];
   readonly losers: readonly MoverRow[];
   readonly netInflow: readonly MoverRow[];
@@ -82,13 +79,14 @@ export function validateMoversPayload(data: unknown): true | string {
   return true;
 }
 
-/** 东财结构化四榜在前；新浪只供涨幅榜，作为部分兜底。 */
+/** 东财四榜优先，新浪全单榜次之，单独涨幅榜仅作部分兜底。 */
 export const MOVERS_SCENES: readonly SceneDeclaration[] = [
   {
     id: SCENE_A_SHARE_MOVERS,
     version: MOVERS_SCENE_VERSION,
     title: scenePath('a-share', { zh: '个股涨跌与资金榜', en: 'Stock movers and fund flows' }),
     validate: validateMoversPayload,
-    order: ['eastmoney:a-share-movers', 'sina:a-share-movers'],
+    budgetMs: 8000,
+    order: ['eastmoney:a-share-movers', 'sina:a-share-rankings', 'sina:a-share-movers'],
   },
 ];

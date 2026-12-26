@@ -23,7 +23,7 @@ import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
 import { FMP_ETF_HOLDINGS_DATASET, fmpDatasets } from './host/datasets.ts';
 import { createMoversDataset, FMP_MOVERS_DATASET } from './host/movers.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
-import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
+import { credentialSourceLabel, PLUGIN_NAME } from './shared/descriptor.ts';
 import { fmpManifests } from './shared/manifest.ts';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
@@ -176,6 +176,14 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
             plugin: PLUGIN_NAME,
             available: configured,
           })),
+        ctx.invest.provideSceneBinding!({
+          scene: 'market:us-movers',
+          sceneVersion: 1,
+          source: FMP_MOVERS_DATASET,
+          plugin: PLUGIN_NAME,
+          available: configured,
+          adapt: (data: unknown) => typeof data === 'object' && data !== null ? { unavailable: [], ...data } : data,
+        }),
         ctx.invest.provideSceneBinding!({
           scene: 'instrument:etf-holdings',
           sceneVersion: 1,

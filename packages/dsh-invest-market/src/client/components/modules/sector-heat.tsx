@@ -8,6 +8,7 @@
  * @module dsh-invest-market/client/components/modules/sector-heat
  */
 
+import { useFlowPlot } from '../flow-plot.tsx';
 import type { ReactNode } from 'react';
 import { formatAmount, formatPct, toneOf, type Tone } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
@@ -37,46 +38,51 @@ export function SectorHeatmap(props: {
   const rows = listOf(props.value.rows).filter(
     (row): row is BoardFlowRow & { changePct: number } => typeof row?.changePct === 'number',
   );
-  if (rows.length === 0) return <EmptyState t={t} closed={closed} />;
   const peak = rows.reduce((max, row) => Math.max(max, Math.abs(row.changePct)), 0);
   const sorted = [...rows].sort((a, b) => b.changePct - a.changePct);
+  const { plot, visible } = useFlowPlot(sorted, row => row.mainNet, t, locale);
+  if (rows.length === 0) return <EmptyState t={t} closed={closed} />;
   return (
-    <div
-      className="dsh-invest-market-heat"
-      role="group"
-      aria-label={t('sectorHeat.aria', { count: String(sorted.length) })}
-    >
-      {sorted.map((row) => {
-        const tone: Tone = toneOf(row.changePct);
-        const cellClass = tone === 'flat'
-          ? 'dsh-invest-market-heat-cell is-flat'
-          : `dsh-invest-market-heat-cell is-${tone}-${tintOf(row.changePct, peak)}`;
-        const content = (
-          <>
-            <span className="dsh-invest-market-heat-name">{row.name}</span>
-            <span className={`dsh-invest-market-heat-pct is-${tone}`}>{formatPct(row.changePct)}</span>
-            {row.mainNet === undefined ? null : (
-              <span className="dsh-invest-market-heat-flow">{formatAmount(row.mainNet, locale)}</span>
-            )}
-          </>
-        );
-        const target = boardTargetOf(row);
-        if (props.onOpenInstrument === undefined || target === undefined) {
-          return <div key={row.code} className={cellClass} data-board={row.code}>{content}</div>;
-        }
-        return (
-          <button
-            key={row.code}
-            type="button"
-            className={`${cellClass} is-clickable`}
-            data-board={row.code}
-            aria-label={t('instrument.open', { name: row.name })}
-            onClick={() => { props.onOpenInstrument?.(target); }}
-          >
-            {content}
-          </button>
-        );
-      })}
-    </div>
+    <>
+      {plot}
+      <div
+        className="dsh-invest-market-heat"
+        role="group"
+        aria-label={t('sectorHeat.aria', { count: String(sorted.length) })}
+      >
+        {sorted.map((row, index) => {
+          if (!visible(index)) return null;
+          const tone: Tone = toneOf(row.changePct);
+          const cellClass = tone === 'flat'
+            ? 'dsh-invest-market-heat-cell is-flat'
+            : `dsh-invest-market-heat-cell is-${tone}-${tintOf(row.changePct, peak)}`;
+          const content = (
+            <>
+              <span className="dsh-invest-market-heat-name">{row.name}</span>
+              <span className={`dsh-invest-market-heat-pct is-${tone}`}>{formatPct(row.changePct)}</span>
+              {row.mainNet === undefined ? null : (
+                <span className="dsh-invest-market-heat-flow">{formatAmount(row.mainNet, locale)}</span>
+              )}
+            </>
+          );
+          const target = boardTargetOf(row);
+          if (props.onOpenInstrument === undefined || target === undefined) {
+            return <div key={row.code} className={cellClass} data-board={row.code}>{content}</div>;
+          }
+          return (
+            <button
+              key={row.code}
+              type="button"
+              className={`${cellClass} is-clickable`}
+              data-board={row.code}
+              aria-label={t('instrument.open', { name: row.name })}
+              onClick={() => { props.onOpenInstrument?.(target); }}
+            >
+              {content}
+            </button>
+          );
+        })}
+      </div>
+    </>
   );
 }

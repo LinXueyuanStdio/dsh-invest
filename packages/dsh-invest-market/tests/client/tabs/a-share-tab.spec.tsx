@@ -390,7 +390,7 @@ describe('AShareTab', () => {
     await flush(() => { button.click(); });
     expect(mounted.query('[data-segment="sectors"]')?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
-    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['sectors', 'sector-heat', 'hotspots', 'hot-sectors']);
+    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['hotspots', 'hot-sectors', 'sector-heat', 'sectors']);
     expect(mounted.queryAll('.dsh-invest-market-heat-cell')).toHaveLength(2);
     expect(mounted.query('section[data-section="sector-heat"]')?.textContent).toContain('银行');
     expect(mounted.text()).toContain('其他数字媒体');

@@ -8,6 +8,7 @@
  * @module dsh-invest-market/client/components/modules/index-board
  */
 
+import { QuoteComparison } from '../quote-comparison.tsx';
 import type { ReactNode } from 'react';
 import { formatAmount, formatPct, formatPrice, formatSigned, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
@@ -125,6 +126,8 @@ export function IndexBoard(props: {
   const series = listOf(trends?.series);
   return (
     <div className="dsh-invest-market-indices">
+      <QuoteComparison index groups={[{ id: 'cn', ids: INDEX_IDS }]} byId={new Map(quotes.map(q => [q.id, q]))}
+        t={t} active="" choose={() => {}} />
       {INDEX_IDS.map((id) => {
         const trend = series.find((one) => one.id === id);
         const points = listOf(trend?.points);

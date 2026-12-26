@@ -8,6 +8,7 @@
  * @module dsh-invest-market/client/components/modules/movers
  */
 
+import { RankProfile } from '../rank-profile.tsx';
 import { useMemo, type ReactNode } from 'react';
 import { formatAmount, formatPct, formatPrice, toneOf, type Tone } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
@@ -41,27 +42,30 @@ export function MoverList(props: {
   if (safeRows.length === 0) return <EmptyState t={t} closed={closed} />;
   const flow = section === 'netInflow' || section === 'netOutflow';
   return (
-    <ul className="dsh-invest-market-rows">
-      {safeRows.map((row, index) => (
-        <Row
-          key={row.ticker}
-          rank={index + 1}
-          name={row.name}
-          code={row.ticker}
-          // 资金榜的主值是金额，它的红绿跟着**资金方向**走；当天涨跌另给次要值上色。
-          tone={flow ? MOVER_TONE[section] : toneOf(row.changePct)}
-          primary={flow ? (row.netInflow === undefined ? '—' : formatAmount(row.netInflow, locale)) : formatPct(row.changePct)}
-          secondary={flow ? formatPct(row.changePct) : formatPrice(row.price, locale)}
-          {...(flow ? { secondaryTone: toneOf(row.changePct) } : {})}
-          {...(onOpenInstrument === undefined || row.target === undefined
-            ? {}
-            : {
-              openLabel: t('instrument.open', { name: row.name }),
-              onOpen: () => { onOpenInstrument(row.target!); },
-            })}
-        />
-      ))}
-    </ul>
+    <>
+      <RankProfile t={t} locale={locale} values={safeRows.map(row => flow ? row.netInflow : row.changePct)} money={flow} />
+      <ul className="dsh-invest-market-rows">
+        {safeRows.map((row, index) => (
+          <Row
+            key={row.ticker}
+            rank={index + 1}
+            name={row.name}
+            code={row.ticker}
+            // 资金榜的主值是金额，它的红绿跟着**资金方向**走；当天涨跌另给次要值上色。
+            tone={flow ? MOVER_TONE[section] : toneOf(row.changePct)}
+            primary={flow ? (row.netInflow === undefined ? '—' : formatAmount(row.netInflow, locale)) : formatPct(row.changePct)}
+            secondary={flow ? formatPct(row.changePct) : formatPrice(row.price, locale)}
+            {...(flow ? { secondaryTone: toneOf(row.changePct) } : {})}
+            {...(onOpenInstrument === undefined || row.target === undefined
+              ? {}
+              : {
+                openLabel: t('instrument.open', { name: row.name }),
+                onOpen: () => { onOpenInstrument(row.target!); },
+              })}
+          />
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -84,7 +88,7 @@ export function MoversGrid(props: {
           <Card
             key={section}
             module={section}
-            title={t(`movers.${section}`)}
+            title={t(`movers.${section}`) + (value.basis === 'net' && section.startsWith('net') ? ' · ' + t('lens.allOrders') : '')}
             tone={MOVER_TONE[section]}
             t={t}
           >

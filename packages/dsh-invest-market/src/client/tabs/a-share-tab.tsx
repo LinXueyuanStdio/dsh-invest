@@ -483,26 +483,8 @@ export function AShareTab(props: MarketTabProps): ReactNode {
 
       {segment === 'sectors' ? (
         <>
-          <SectorDirectory ctx={props} />
           <ModuleGrid>
-          {hiddenByConfiguration(boardFlow) ? null : (
-          <ModuleTile prefs={sectorPrefs} id="a-share.sector-heat" wide>
-          <Section
-            kind="sector-heat"
-            title={t('section.sectorHeat')}
-            chips={chipsFor(boardFlow)}
-            retry={retryActionOf(t, boardFlow)}
-          >
-            <SectionBody state={boardFlow} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
-              {(value) => (
-                <SectorHeatmap value={value} t={t} locale={locale} closed={quiet} {...openStock} />
-              )}
-            </SectionBody>
-          </Section>
-          </ModuleTile>
-          )}
-
-          <ModuleTile prefs={sectorPrefs} id="a-share.hotspots">
+          <ModuleTile prefs={sectorPrefs} id="a-share.hotspots" wide>
           <Section
             kind="hotspots"
             title={t('section.hotspots')}
@@ -510,7 +492,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
             retry={retryActionOf(t, hotspots)}
           >
             <SectionBody state={hotspots} t={t} closed={quiet} skeleton={<SkeletonRows rows={3} />}>
-              {(value) => <HotspotsGrid value={value} t={t} retry={hotspots.retry} closed={quiet} {...openStock} />}
+              {(value) => <HotspotsGrid locale={locale} value={value} t={t} retry={hotspots.retry} closed={quiet} {...openStock} />}
             </SectionBody>
           </Section>
           </ModuleTile>
@@ -529,7 +511,25 @@ export function AShareTab(props: MarketTabProps): ReactNode {
             </SectionBody>
           </Section>
           </ModuleTile>
+          {hiddenByConfiguration(boardFlow) ? null : (
+          <ModuleTile prefs={sectorPrefs} id="a-share.sector-heat" wide={boardFlow.status === 'ready'}>
+          <Section
+            kind="sector-heat"
+            title={t('section.sectorHeat')}
+            chips={chipsFor(boardFlow)}
+            retry={retryActionOf(t, boardFlow)}
+          >
+            <SectionBody state={boardFlow} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
+              {(value) => (
+                <SectorHeatmap value={value} t={t} locale={locale} closed={quiet} {...openStock} />
+              )}
+            </SectionBody>
+          </Section>
+          </ModuleTile>
+          )}
+
           </ModuleGrid>
+          <SectorDirectory ctx={props} />
         </>
       ) : null}
 

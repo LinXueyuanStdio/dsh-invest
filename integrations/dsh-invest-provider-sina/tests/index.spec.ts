@@ -38,13 +38,16 @@ describe('apply', () => {
       'sina:adjust-factor',
       'sina:lockup',
       'sina:news-roll',
+      'sina:a-share-rankings',
       'sina:a-share-losers',
       'sina:a-share-inflow',
       'sina:a-share-outflow',
       'sina:sector-boards',
       'sina:concept-boards',
+      'sina:hotspots',
       'sina:hk-gainers',
       'sina:hk-losers',
+      'sina:hk-movers',
       'sina:futures-movers',
     ]);
     for (const dispose of disposers) dispose();
@@ -102,12 +105,15 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       expect.objectContaining({ scene: 'home:ranking:dsh-invest-home.futures-czce', sceneVersion: 1, source: 'sina:futures-movers', plugin: name }),
       expect.objectContaining({ scene: 'home:ranking:dsh-invest-home.futures-ine', sceneVersion: 1, source: 'sina:futures-movers', plugin: name }),
     ]));
-    expect(bindings).toHaveLength(43);
+    expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:hk-movers', source: 'sina:hk-movers' }));
+    expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:hotspots', source: 'sina:hotspots' }));
+    expect(bindings).toHaveLength(46);
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'calendar:lockup', source: 'sina:lockup' }));
     expect(bindings.some((one) => one.scene === 'market:a-share-lockup' && one.source === 'sina:lockup')).toBe(true);
     const gainers = bindings.find((one) => one.scene === 'home:ranking:eastmoney.a-share-gainers');
     expect(typeof gainers?.adapt).toBe('function');
-    const movers = bindings.find((one) => one.scene === 'market:a-share-movers');
+    expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:a-share-movers', source: 'sina:a-share-rankings' }));
+    const movers = bindings.find((one) => one.scene === 'market:a-share-movers' && one.source === 'sina:a-share-movers');
     expect(typeof movers?.adapt).toBe('function');
   });
 });

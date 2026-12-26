@@ -20,6 +20,8 @@ export const SCENE_MARKET_CAPITAL_FLOW = 'market:capital-flow';
 export const LIVE_SCENE_VERSION = 1;
 
 export interface MarketHotspotRow {
+  readonly leader?: string;
+  readonly amount?: number;
   readonly code: string;
   readonly name: string;
   readonly changePct: number;
@@ -35,6 +37,7 @@ export interface MarketHotspotsPayload {
 }
 
 export interface MarketHotSectorRow {
+  readonly amount?: number;
   readonly code: string;
   readonly name: string;
   readonly changePct: number;
@@ -159,7 +162,8 @@ export const LIVE_SCENES: readonly SceneDeclaration[] = [
     version: LIVE_SCENE_VERSION,
     title: scenePath('a-share', { zh: '板块热点', en: 'Sector hotspots' }),
     validate: validateMarketHotspots,
-    order: ['eastmoney:hotspots', 'sina:sector-boards', 'sina:concept-boards'],
+    budgetMs: 8000,
+    order: ['eastmoney:hotspots', 'sina:hotspots', 'sina:sector-boards', 'sina:concept-boards'],
   },
   {
     id: SCENE_MARKET_HOT_SECTORS,
