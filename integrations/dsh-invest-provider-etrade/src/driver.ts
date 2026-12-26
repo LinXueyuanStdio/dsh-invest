@@ -1,9 +1,9 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { identifier, list, number, parseJson, record } from 'dsh-invest-broker';
+import { executionError, identifier, list, number, parseJson, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 function ticker(raw: string) {
-  if (!/^[A-Z]{1,5}$/.test(raw)) throw new Error('Unsupported E*TRADE stock symbol');
+  if (!/^[A-Z]{1,5}$/.test(raw)) throw executionError('not-covered', 'Unsupported E*TRADE stock symbol');
   return raw;
 }
 
@@ -60,6 +60,8 @@ async function call(ctx: BrokerContext, path: string, method = 'GET', body?: str
     },
   });
   if (response.status === 204 && path.endsWith('/portfolio.json')) return undefined;
+  if (response.status === 401 || response.status === 403)
+    throw executionError('unauthorized', 'E*TRADE authentication or permission denied.');
   if (response.status !== 200) throw new Error('E*TRADE request failed');
   const data = record(parseJson(await response.text()));
   if (data.Error || data.error) throw new Error('E*TRADE error response');
@@ -100,16 +102,25 @@ function details(order: Record<string, unknown>) {
   return { instrument, product };
 }
 
-const states = new Map<string, Progress['status']>([
-  ['OPEN', 'open'],
-  ['CANCEL_REQUESTED', 'open'],
-  ['CANCELLED', 'canceled'],
-  ['EXECUTED', 'filled'],
-  ['REJECTED', 'rejected'],
-  ['EXPIRED', 'expired'],
-]);
+function orderStatusOf(raw: unknown): Progress['status'] {
+  switch (raw) {
+    case 'OPEN':
+    case 'CANCEL_REQUESTED':
+      return 'open';
+    case 'CANCELLED':
+      return 'canceled';
+    case 'EXECUTED':
+      return 'filled';
+    case 'REJECTED':
+      return 'rejected';
+    case 'EXPIRED':
+      return 'expired';
+    default:
+      return 'unknown';
+  }
+}
 
-async function lookup(ctx: BrokerContext, key: string, ref: OrderRef, beforeCancel = false): Promise<Progress> {
+async function lookup(ctx: BrokerContext, key: string, ref: OrderRef) {
   const id = numeric(ref.venueOrderId);
   const query = new URLSearchParams({ count: '100' });
   const seen = new Set<string>();
@@ -129,14 +140,12 @@ async function lookup(ctx: BrokerContext, key: string, ref: OrderRef, beforeCanc
       const detail = single(order.OrderDetail);
       const { instrument } = details(detail);
       const filledQty = number(instrument.filledQuantity);
-      return {
-        status:
-          beforeCancel && detail.status === 'CANCEL_REQUESTED'
-            ? 'unknown'
-            : (states.get(identifier(detail.status)) ?? 'unknown'),
+      const progress: Progress = {
+        status: orderStatusOf(detail.status),
         filledQty,
         avgPrice: filledQty ? number(instrument.averageExecutionPrice) : undefined,
       };
+      return { progress, pendingCancel: detail.status === 'CANCEL_REQUESTED' };
     }
     if (!result.marker) break;
     const marker = identifier(result.marker);
@@ -238,7 +247,7 @@ export const driver: BrokerDriver = {
       preview.Messages ||
       preview.messages
     ) {
-      throw new Error('E*TRADE preview requires review');
+      throw executionError('rejected', 'E*TRADE preview requires review');
     }
     const previewId = numeric(single(preview.PreviewIds).previewId);
     const placed = record(
@@ -257,16 +266,16 @@ export const driver: BrokerDriver = {
     return numeric(single(placed.OrderIds).orderId);
   },
   async status(ctx, ref) {
-    return lookup(ctx, (await account(ctx)).key, ref);
+    return (await lookup(ctx, (await account(ctx)).key, ref)).progress;
   },
   async cancel(ctx, ref) {
     const { id, key } = await account(ctx);
-    const before = await lookup(ctx, key, ref, true);
-    if (before.status !== 'open') return before.status === 'canceled';
+    const { progress, pendingCancel } = await lookup(ctx, key, ref);
+    if (pendingCancel || progress.status !== 'open') return progress.status === 'canceled';
     // 接口要求 int64，不能先转 JS Number。
     const body = '{"CancelOrderRequest":{"orderId":' + numeric(ref.venueOrderId) + '}}';
     const result = record((await call(ctx, key + '/orders/cancel.json', 'PUT', body))?.CancelOrderResponse);
     if (result.accountId !== id || numeric(result.orderId) !== ref.venueOrderId) return false;
-    return (await lookup(ctx, key, ref)).status === 'canceled';
+    return (await lookup(ctx, key, ref)).progress.status === 'canceled';
   },
 };

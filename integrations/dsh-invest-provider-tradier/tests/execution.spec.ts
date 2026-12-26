@@ -97,6 +97,11 @@ it('uses the matching account and token on each executor even when connection an
     },
     paperAccount,
   )) as RestingOrder;
+  expect(routed).toEqual([
+    'sandbox.tradier.com VA12 Bearer demo GET',
+    'sandbox.tradier.com VA12 Bearer demo GET',
+    'sandbox.tradier.com VA12 Bearer demo POST',
+  ]);
   expect(await testnet.orderStatus!(paperAccount, placed)).toMatchObject({
     status: 'partial',
     filledQty: 1,

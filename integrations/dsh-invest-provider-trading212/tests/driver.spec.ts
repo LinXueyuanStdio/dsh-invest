@@ -47,13 +47,14 @@ it('maps instruments and signs sell quantities after account verification', asyn
     ],
     { ...order, status: 'NEW' },
   );
-  expect(await driver.snapshot(ctx)).toEqual({
+  const balance = await driver.snapshot(ctx);
+  expect(balance).toEqual({
     cash: 10,
     availableCash: 8,
     equity: 20,
     positions: [{ ticker: 'AAPL', qty: 4, avgPrice: 10, availableQty: 3 }],
   });
-  expect(await driver.place(ctx, ticket)).toBe('4040');
+  expect(await driver.place(ctx, ticket, { context: ctx, balance })).toBe('4040');
   const post = ctx.fetch.mock.calls[2];
   expect(post?.[0]).toBe('https://demo.trading212.com/api/v0/equity/orders/limit');
   expect(post?.[1]?.headers?.Authorization).toBe('Basic YTpi');
@@ -99,17 +100,17 @@ it('checks the active order before cancellation and never reuses a snapshot afte
   await expect(driver.cancel(wrong, ref)).rejects.toThrow();
   expect(wrong.fetch).toHaveBeenCalledTimes(2);
   const ctx = context(summary, [], { ...order, status: 'NEW' }, { ...summary, id: 987 });
-  await driver.snapshot(ctx);
-  expect(await driver.place(ctx, ticket)).toBe('4040');
+  const balance = await driver.snapshot(ctx);
+  expect(await driver.place(ctx, ticket, { context: ctx, balance })).toBe('4040');
   await expect(driver.place(ctx, { ...ticket, clientOrderId: 'new' })).rejects.toThrow();
   expect(ctx.fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
 });
 
-it('invalidates the account check if a key is replaced', async () => {
-  const ctx = context(summary, [], { ...summary, id: 987 });
-  await driver.snapshot(ctx);
-  ctx.credentials.apiKey = 'another';
-  await expect(driver.place(ctx, ticket)).rejects.toThrow();
+it('refuses a preflight from a different connection', async () => {
+  const first = context(summary, []);
+  const balance = await driver.snapshot(first);
+  const ctx = context({ ...summary, id: 987 });
+  await expect(driver.place(ctx, ticket, { context: first, balance })).rejects.toThrow();
   expect(ctx.fetch.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
 });
 
@@ -119,4 +120,17 @@ it('will not cancel a manual, non-day or non-US order with the same ID', async (
     await expect(driver.cancel(ctx, ref)).rejects.toThrow();
     expect(ctx.fetch).toHaveBeenCalledTimes(2);
   }
+});
+
+it('does not equate throttling with a missing order, fill or rejection', async () => {
+  const ctx = context();
+  ctx.fetch
+    .mockResolvedValueOnce({ status: 200, text: async () => JSON.stringify(summary) })
+    .mockResolvedValueOnce({ status: 429, text: async () => '' });
+  await expect(driver.status(ctx, ref)).rejects.toThrow();
+  expect(ctx.fetch).toHaveBeenCalledTimes(2);
+  expect(ctx.fetch.mock.calls[1]?.[0]).toMatch(/\/orders\/4040$/);
+  await expect(driver.place(context(summary, { ...order, status: 'REJECTED' }), ticket)).rejects.toMatchObject({
+    code: 'rejected',
+  });
 });

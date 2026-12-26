@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { identifier, json, list, number, record } from 'dsh-invest-broker';
+import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 const gateway = 'https://localhost:5000/v1/api';
@@ -26,10 +26,10 @@ async function call(ctx: BrokerContext, path: string, method = 'GET', body?: obj
 
 async function session(ctx: BrokerContext) {
   const id = identifier(ctx.credentials.accountId);
-  if (!/^[A-Z0-9]+$/.test(id)) throw new Error('Invalid IBKR account ID');
+  if (!/^[A-Z0-9]+$/.test(id)) throw executionError('unauthorized', 'Invalid IBKR account ID');
   const auth = record(await call(ctx, '/iserver/auth/status', 'POST'));
   if (auth.authenticated !== true || auth.competing !== false || auth.connected !== true || auth.fail) {
-    throw new Error('Log in to the local IBKR Client Portal Gateway');
+    throw executionError('unauthorized', 'Log in to the local IBKR Client Portal Gateway');
   }
   const result = record(await call(ctx, '/iserver/accounts'));
   if (
@@ -38,11 +38,11 @@ async function session(ctx: BrokerContext) {
     !Array.isArray(result.accounts) ||
     !result.accounts.includes(id)
   ) {
-    throw new Error('Unexpected IBKR environment or selected account');
+    throw executionError('unauthorized', 'Unexpected IBKR environment or selected account');
   }
   const props = record(record(result.acctProps)[id]);
   if (props.hasChildAccounts !== false || props.allowCustomerTime !== false) {
-    throw new Error('Unsupported IBKR account structure');
+    throw executionError('not-covered', 'Unsupported IBKR account structure');
   }
   return id;
 }
@@ -63,21 +63,28 @@ async function portfolio(ctx: BrokerContext) {
   return id;
 }
 
-const states = new Map<string, Progress['status']>([
-  ['PendingSubmit', 'open'],
-  ['PreSubmitted', 'open'],
-  ['Submitted', 'open'],
-  ['PendingCancel', 'open'],
-  ['PreCancelled', 'open'],
-  ['Filled', 'filled'],
-  ['Cancelled', 'canceled'],
-]);
+function orderStatusOf(raw: unknown): Progress['status'] {
+  switch (raw) {
+    case 'PendingSubmit':
+    case 'PreSubmitted':
+    case 'Submitted':
+    case 'PendingCancel':
+    case 'PreCancelled':
+      return 'open';
+    case 'Filled':
+      return 'filled';
+    case 'Cancelled':
+      return 'canceled';
+    default:
+      return 'unknown';
+  }
+}
 
 function reference(clientOrderId: string) {
   return createHash('sha256').update(clientOrderId).digest('hex').slice(0, 32);
 }
 
-async function lookup(ctx: BrokerContext, id: string, ref: OrderRef, beforeCancel = false): Promise<Progress> {
+async function lookup(ctx: BrokerContext, id: string, ref: OrderRef) {
   const order = record(await call(ctx, '/iserver/account/order/status/' + numeric(ref.venueOrderId)));
   if (
     order.account !== id ||
@@ -90,14 +97,13 @@ async function lookup(ctx: BrokerContext, id: string, ref: OrderRef, beforeCance
     throw new Error('Unexpected IBKR order');
   }
   const filledQty = number(order.cum_fill);
-  return {
-    status:
-      beforeCancel && ['PendingCancel', 'PreCancelled'].includes(identifier(order.order_status))
-        ? 'unknown'
-        : (states.get(identifier(order.order_status)) ?? 'unknown'),
+  const status = identifier(order.order_status);
+  const progress: Progress = {
+    status: orderStatusOf(status),
     filledQty,
     avgPrice: filledQty ? number(order.average_price) : undefined,
   };
+  return { progress, pendingCancel: status === 'PendingCancel' || status === 'PreCancelled' };
 }
 
 export const driver: BrokerDriver = {
@@ -145,7 +151,7 @@ export const driver: BrokerDriver = {
       contract.currency !== 'USD' ||
       contract.smart_available !== true
     )
-      throw new Error('Expected IBKR SMART USD stock');
+      throw executionError('not-covered', 'Expected IBKR SMART USD stock');
     const orders = list(
       await call(ctx, '/iserver/account/' + id + '/orders', 'POST', {
         orders: [
@@ -171,12 +177,12 @@ export const driver: BrokerDriver = {
     return numeric(order.order_id);
   },
   async status(ctx, ref) {
-    return lookup(ctx, await session(ctx), ref);
+    return (await lookup(ctx, await session(ctx), ref)).progress;
   },
   async cancel(ctx, ref) {
     const id = await session(ctx);
-    const current = await lookup(ctx, id, ref, true);
-    if (current.status !== 'open') return current.status === 'canceled';
+    const { progress, pendingCancel } = await lookup(ctx, id, ref);
+    if (pendingCancel || progress.status !== 'open') return progress.status === 'canceled';
     // 单笔查询的 request_id 并非 cOID。用当前活动委托回显的 order_ref 再核对一次客户单号。
     const active = record(await call(ctx, '/iserver/account/orders?accountId=' + id));
     const matches = list(active.orders).filter((row) => identifier(row.orderId) === ref.venueOrderId);
@@ -198,6 +204,6 @@ export const driver: BrokerDriver = {
       (result.account !== null && result.account !== id)
     )
       return false;
-    return (await lookup(ctx, id, ref)).status === 'canceled';
+    return (await lookup(ctx, id, ref)).progress.status === 'canceled';
   },
 };

@@ -117,3 +117,14 @@ it('requires matching account and order reference and never resends a pending ca
   expect(await driver.cancel(other, ref)).toBe(false);
   expect(other.fetch).toHaveBeenCalledTimes(4);
 });
+
+it('classifies a lost session as unauthorized and leaves pending orders open', async () => {
+  await expect(driver.status(context({ ...auth, authenticated: false }), ref)).rejects.toMatchObject({
+    code: 'unauthorized',
+  });
+  expect(await driver.status(context(auth, accounts, { ...order, order_status: 'PreCancelled' }), ref)).toEqual({
+    status: 'open',
+    filledQty: 1,
+    avgPrice: 10.5,
+  });
+});

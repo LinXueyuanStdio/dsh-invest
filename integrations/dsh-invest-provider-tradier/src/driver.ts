@@ -1,14 +1,15 @@
-import { identifier, json, list, number, record } from 'dsh-invest-broker';
+import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 function ticker(raw: string) {
-  if (!/^[A-Z]{1,5}$/.test(raw)) throw new Error('Unsupported Tradier symbol');
+  if (!/^[A-Z]{1,5}$/.test(raw)) throw executionError('not-covered', 'Unsupported Tradier symbol');
   return raw;
 }
 
 async function request(ctx: BrokerContext, path: string, method = 'GET', body?: string) {
   const { accountId, accessToken } = ctx.credentials;
-  if (!accountId || !/^[A-Za-z0-9]+$/.test(accountId) || !accessToken) throw new Error('Invalid Tradier credentials');
+  if (!accountId || !/^[A-Za-z0-9]+$/.test(accountId) || !accessToken)
+    throw executionError('unauthorized', 'Invalid Tradier credentials');
   const base = ctx.mode === 'live' ? 'https://api.tradier.com' : 'https://sandbox.tradier.com';
   const response = record(
     await json(ctx, base + '/v1/accounts/' + accountId + path, {
@@ -39,32 +40,43 @@ function orderId(value: unknown) {
   return id;
 }
 
-async function status(ctx: BrokerContext, ref: OrderRef, beforeCancel = false): Promise<Progress> {
+function orderStatusOf(raw: unknown): Progress['status'] {
+  switch (raw) {
+    case 'open':
+    case 'pending':
+    case 'pending_cancel':
+    case 'partially_filled':
+      return 'open';
+    case 'filled':
+      return 'filled';
+    case 'canceled':
+      return 'canceled';
+    case 'expired':
+      return 'expired';
+    case 'rejected':
+      return 'rejected';
+    default:
+      return 'unknown';
+  }
+}
+
+async function lookup(ctx: BrokerContext, ref: OrderRef) {
   const order = record((await request(ctx, '/orders/' + orderId(ref.venueOrderId) + '?includeTags=true')).order);
   if (
     orderId(order.id) !== ref.venueOrderId ||
     order.class !== 'equity' ||
     order.type !== 'limit' ||
     order.duration !== 'day' ||
-    ((beforeCancel || order.tag != null) && order.tag !== ref.clientOrderId)
+    (order.tag != null && order.tag !== ref.clientOrderId)
   )
     throw new Error('Unexpected Tradier order');
   const filledQty = number(order.exec_quantity);
-  const states = new Map<string, Progress['status']>([
-    ['open', 'open'],
-    ['pending', 'open'],
-    ['pending_cancel', beforeCancel ? 'unknown' : 'open'],
-    ['partially_filled', 'open'],
-    ['filled', 'filled'],
-    ['canceled', 'canceled'],
-    ['expired', 'expired'],
-    ['rejected', 'rejected'],
-  ]);
-  return {
-    status: states.get(identifier(order.status)) ?? 'unknown',
+  const progress: Progress = {
+    status: orderStatusOf(order.status),
     filledQty,
     avgPrice: filledQty ? number(order.avg_fill_price) : undefined,
   };
+  return { progress, tag: order.tag, pendingCancel: order.status === 'pending_cancel' };
 }
 
 export const driver: BrokerDriver = {
@@ -97,7 +109,7 @@ export const driver: BrokerDriver = {
       }),
     };
   },
-  async place(ctx, ticket) {
+  async place(ctx, ticket, preflight) {
     const form = new URLSearchParams({
       class: 'equity',
       symbol: ticker(ticket.ticker),
@@ -108,18 +120,22 @@ export const driver: BrokerDriver = {
       duration: 'day',
       tag: ticket.clientOrderId,
     });
-    await balances(ctx);
+    if (preflight?.context !== ctx) await balances(ctx);
     const order = record((await request(ctx, '/orders', 'POST', form.toString())).order);
+    if (order.status === 'rejected') throw executionError('rejected', 'Tradier rejected the order.');
     if (order.status !== 'ok') throw new Error('Unconfirmed Tradier submission');
     return orderId(order.id);
   },
-  status,
+  async status(ctx, ref) {
+    return (await lookup(ctx, ref)).progress;
+  },
   async cancel(ctx, ref) {
-    const before = await status(ctx, ref, true);
-    if (before.status !== 'open') return before.status === 'canceled';
+    const { progress, tag, pendingCancel } = await lookup(ctx, ref);
+    if (pendingCancel || progress.status !== 'open') return progress.status === 'canceled';
+    if (tag !== ref.clientOrderId) throw new Error('Missing Tradier order tag');
     const order = record((await request(ctx, '/orders/' + ref.venueOrderId, 'DELETE')).order);
     if (orderId(order.id) !== ref.venueOrderId || !['ok', 'pending_cancel'].includes(identifier(order.status)))
       return false;
-    return (await status(ctx, ref)).status === 'canceled';
+    return (await lookup(ctx, ref)).progress.status === 'canceled';
   },
 };

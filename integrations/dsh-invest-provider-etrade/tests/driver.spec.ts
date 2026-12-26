@@ -134,3 +134,14 @@ it('rejects conflicting account and environment links and does not repeat cancel
   expect(await driver.cancel(pending, ref)).toBe(false);
   expect(pending.fetch).toHaveBeenCalledTimes(2);
 });
+
+it('returns a definitive refusal for a blocked preview and leaves a pending cancel open', async () => {
+  const ctx = context(accounts, { PreviewOrderResponse: { ...preview, Messages: {} } });
+  await expect(driver.place(ctx, ticket)).rejects.toMatchObject({ code: 'rejected' });
+  expect(ctx.fetch).toHaveBeenCalledTimes(2);
+  expect(await driver.status(context(accounts, orders('CANCEL_REQUESTED')), ref)).toEqual({
+    status: 'open',
+    filledQty: 1,
+    avgPrice: 119,
+  });
+});

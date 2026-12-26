@@ -75,7 +75,6 @@ it('requires confirmed cancellation and preserves cumulative fills', async () =>
     account,
     { Data: [activity] },
     { Orders: [{ OrderId: '456' }] },
-    account,
     { Data: [{ ...canceled, SubStatus: 'Requested' }] },
     account,
     { Data: [canceled] },
@@ -98,4 +97,13 @@ it('refuses missing or wrong client references on a cancel', async () => {
     await expect(driver.cancel(ctx, ref)).rejects.toThrow();
     expect(ctx.fetch).toHaveBeenCalledTimes(2);
   }
+});
+
+it('distinguishes a broker rejection from an ambiguous technical error', async () => {
+  await expect(
+    driver.place(context(account, stock, { ErrorInfo: { ErrorCode: 'OrderRejectedByBroker' } }), ticket),
+  ).rejects.toMatchObject({ code: 'rejected' });
+  await expect(
+    driver.place(context(account, stock, { ErrorInfo: { ErrorCode: 'CouldNotCompleteRequest' } }), ticket),
+  ).rejects.not.toMatchObject({ code: 'rejected' });
 });

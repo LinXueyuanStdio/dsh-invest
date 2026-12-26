@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { identifier, json, list, number, record } from 'dsh-invest-broker';
+import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 function numeric(value: unknown) {
@@ -26,13 +26,21 @@ async function call(ctx: BrokerContext, path: string, method = 'GET', body?: obj
       },
     }),
   );
+  if (
+    method === 'POST' &&
+    !result.OrderId &&
+    result.ErrorInfo &&
+    record(result.ErrorInfo).ErrorCode === 'OrderRejectedByBroker'
+  ) {
+    throw executionError('rejected', 'Saxo rejected the order.');
+  }
   if (result.ErrorInfo || result.ErrorCode || result.__next) throw new Error('Saxo failure or incomplete response');
   return result;
 }
 
 async function account(ctx: BrokerContext) {
   const key = identifier(ctx.credentials.accountKey);
-  if (!/^[a-zA-Z0-9_|=-]+$/.test(key)) throw new Error('Invalid Saxo account key');
+  if (!/^[a-zA-Z0-9_|=-]+$/.test(key)) throw executionError('unauthorized', 'Invalid Saxo account key');
   const row = await call(ctx, '/port/v1/accounts/' + encodeURIComponent(key));
   if (row.AccountKey !== key || row.Active !== true || row.Currency !== 'USD' || row.IsMarginTradingAllowed !== false) {
     throw new Error('Saxo requires an active USD cash account');
@@ -51,8 +59,8 @@ function reference(clientOrderId: string) {
   return createHash('sha256').update(clientOrderId).digest('hex').slice(0, 50);
 }
 
-async function status(ctx: BrokerContext, ref: OrderRef, beforeCancel = false): Promise<Progress> {
-  const { id, params } = await account(ctx);
+async function lookup(ctx: BrokerContext, ref: OrderRef, owner: Awaited<ReturnType<typeof account>>) {
+  const params = new URLSearchParams(owner.params);
   params.set('OrderId', numeric(ref.venueOrderId));
   params.set('EntryType', 'Last');
   const records = rows(await call(ctx, '/cs/v1/audit/orderactivities?' + params));
@@ -60,10 +68,10 @@ async function status(ctx: BrokerContext, ref: OrderRef, beforeCancel = false): 
   if (
     records.length !== 1 ||
     !row ||
-    row.AccountId !== id ||
+    row.AccountId !== owner.id ||
     row.OrderId !== ref.venueOrderId ||
     row.AssetType !== 'Stock' ||
-    ((beforeCancel || row.ExternalReference != null) && row.ExternalReference !== reference(ref.clientOrderId))
+    (row.ExternalReference != null && row.ExternalReference !== reference(ref.clientOrderId))
   ) {
     throw new Error('Unexpected Saxo order activity');
   }
@@ -90,7 +98,8 @@ async function status(ctx: BrokerContext, ref: OrderRef, beforeCancel = false): 
   }
   const initial = row.Status === 'Placed' && row.FilledAmount == null;
   const filledQty = initial ? 0 : number(row.FilledAmount);
-  return { status: state, filledQty, avgPrice: filledQty ? number(row.AveragePrice) : undefined };
+  const progress: Progress = { status: state, filledQty, avgPrice: filledQty ? number(row.AveragePrice) : undefined };
+  return { progress, externalReference: row.ExternalReference };
 }
 
 export const driver: BrokerDriver = {
@@ -140,7 +149,7 @@ export const driver: BrokerDriver = {
       instrument.CurrencyCode !== 'USD' ||
       (instrument.PriceCurrency && instrument.PriceCurrency !== 'USD')
     ) {
-      throw new Error('Expected a tradable USD stock on Saxo');
+      throw executionError('not-covered', 'Expected a tradable USD stock on Saxo');
     }
     const order = await call(ctx, '/trade/v2/orders', 'POST', {
       AccountKey: key,
@@ -156,13 +165,17 @@ export const driver: BrokerDriver = {
     });
     return numeric(order.OrderId);
   },
-  status,
+  async status(ctx, ref) {
+    return (await lookup(ctx, ref, await account(ctx))).progress;
+  },
   async cancel(ctx, ref) {
-    const before = await status(ctx, ref, true);
-    if (before.status !== 'open') return before.status === 'canceled';
-    const params = new URLSearchParams({ AccountKey: identifier(ctx.credentials.accountKey) });
+    const owner = await account(ctx);
+    const { progress, externalReference } = await lookup(ctx, ref, owner);
+    if (progress.status !== 'open') return progress.status === 'canceled';
+    if (externalReference == null) throw new Error('Missing Saxo order reference');
+    const params = new URLSearchParams({ AccountKey: owner.key });
     const canceled = list((await call(ctx, '/trade/v2/orders/' + ref.venueOrderId + '?' + params, 'DELETE')).Orders);
     if (canceled.length !== 1 || canceled[0]?.OrderId !== ref.venueOrderId || canceled[0].ErrorInfo) return false;
-    return (await status(ctx, ref)).status === 'canceled';
+    return (await lookup(ctx, ref, owner)).progress.status === 'canceled';
   },
 };

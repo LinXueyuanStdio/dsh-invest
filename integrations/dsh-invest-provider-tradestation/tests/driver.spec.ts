@@ -84,3 +84,17 @@ it('does not repeat a cancel already sent to the exchange', async () => {
   expect(await driver.cancel(ctx, ref)).toBe(false);
   expect(ctx.fetch).toHaveBeenCalledTimes(1);
 });
+
+it('uses only the current preflight and distinguishes explicit refusal from ambiguous submission', async () => {
+  const ctx = context(
+    accounts,
+    { Balances: [{ ...account, Equity: '10', CashBalance: '8', BuyingPower: '7' }] },
+    { Positions: [] },
+    { Orders: [], Errors: [{ Error: 'FAILED' }] },
+  );
+  const balance = await driver.snapshot(ctx);
+  await expect(driver.place(ctx, ticket, { context: ctx, balance })).rejects.toMatchObject({ code: 'rejected' });
+  expect(ctx.fetch.mock.calls.filter(([url]) => url.endsWith('/brokerage/accounts'))).toHaveLength(1);
+  const conflict = context(accounts, { Orders: [{ OrderID: '99' }], Errors: [{ Error: 'FAILED' }] });
+  await expect(driver.place(conflict, ticket)).rejects.not.toMatchObject({ code: 'rejected' });
+});

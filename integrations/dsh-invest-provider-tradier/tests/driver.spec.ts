@@ -98,3 +98,15 @@ it('requires the submitted tag before cancel and does not repeat a pending reque
   expect(await driver.cancel(ctx, ref)).toBe(false);
   expect(ctx.fetch).toHaveBeenCalledTimes(1);
 });
+
+it('keeps pending cancellation open and preserves confirmed cancellation without another DELETE', async () => {
+  const pending = { order: { ...order, status: 'pending_cancel' } };
+  const ctx = context(pending, pending, { order: { ...order, status: 'canceled' } });
+  expect(await driver.status(ctx, ref)).toMatchObject({ status: 'open', filledQty: 1 });
+  expect(await driver.cancel(ctx, ref)).toBe(false);
+  expect(await driver.cancel(ctx, ref)).toBe(true);
+  expect(ctx.fetch.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+  await expect(driver.place(context(balance, { order: { status: 'rejected' } }), ticket)).rejects.toMatchObject({
+    code: 'rejected',
+  });
+});

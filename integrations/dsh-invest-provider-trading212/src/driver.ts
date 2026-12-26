@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
-import { identifier, list, number, parseJson, record } from 'dsh-invest-broker';
+import { executionError, identifier, list, number, parseJson, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 const root = '/api/v0/equity';
 function ticker(raw: string) {
-  if (!/^[A-Z]{1,5}$/.test(raw)) throw new Error('Unsupported Trading 212 US symbol');
+  if (!/^[A-Z]{1,5}$/.test(raw)) throw executionError('not-covered', 'Unsupported Trading 212 US symbol');
   return raw;
 }
 
@@ -16,7 +15,8 @@ function orderId(value: unknown) {
 
 async function request(ctx: BrokerContext, path: string, method = 'GET', body?: object) {
   const { apiKey, apiSecret } = ctx.credentials;
-  if (!apiKey || !apiSecret || apiKey.includes(':')) throw new Error('Missing Trading 212 key pair');
+  if (!apiKey || !apiSecret || apiKey.includes(':'))
+    throw executionError('unauthorized', 'Missing Trading 212 key pair');
   const origin = ctx.mode === 'live' ? 'https://live.trading212.com' : 'https://demo.trading212.com';
   const headers = {
     Authorization: 'Basic ' + Buffer.from(apiKey + ':' + apiSecret).toString('base64'),
@@ -24,19 +24,13 @@ async function request(ctx: BrokerContext, path: string, method = 'GET', body?: 
   };
   const response = await ctx.fetch(origin + root + path, { method, headers, body: JSON.stringify(body) });
   if (response.status === 404 && method === 'GET' && path.startsWith('/orders/')) return undefined;
+  if (response.status === 401 || response.status === 403)
+    throw executionError('unauthorized', 'Trading 212 authentication or permission denied.');
   if (response.status !== 200) throw new Error('Trading 212 request failed');
   // 复用公共解析器保留 64 位订单号。
   return parseJson(await response.text());
 }
 
-// 摘要限频为每 5 秒一次。每个执行操作有独立的 ctx，只在同一次操作中复用已验证的身份。
-const checked = new WeakMap<BrokerContext, string>();
-function identity(ctx: BrokerContext) {
-  const { accountId, apiKey, apiSecret } = ctx.credentials;
-  return createHash('sha256')
-    .update(JSON.stringify([ctx.mode, accountId, apiKey, apiSecret]))
-    .digest('hex');
-}
 async function summary(ctx: BrokerContext) {
   const result = record(await request(ctx, '/account/summary'));
   if (result.currency !== 'USD' || identifier(result.id) !== ctx.credentials.accountId) {
@@ -45,15 +39,23 @@ async function summary(ctx: BrokerContext) {
   return result;
 }
 
-const states = new Map<string, Progress['status']>([
-  ['NEW', 'open'],
-  ['CONFIRMED', 'open'],
-  ['PARTIALLY_FILLED', 'open'],
-  ['CANCELLING', 'open'],
-  ['FILLED', 'filled'],
-  ['CANCELLED', 'canceled'],
-  ['REJECTED', 'rejected'],
-]);
+function orderStatusOf(raw: unknown): Progress['status'] {
+  switch (raw) {
+    case 'NEW':
+    case 'CONFIRMED':
+    case 'PARTIALLY_FILLED':
+    case 'CANCELLING':
+      return 'open';
+    case 'FILLED':
+      return 'filled';
+    case 'CANCELLED':
+      return 'canceled';
+    case 'REJECTED':
+      return 'rejected';
+    default:
+      return 'unknown';
+  }
+}
 
 function progress(row: Record<string, unknown>, id: string): Progress {
   if (
@@ -66,7 +68,7 @@ function progress(row: Record<string, unknown>, id: string): Progress {
     !/^[A-Z]{1,5}_US_EQ$/.test(identifier(row.ticker))
   )
     throw new Error('Unexpected Trading 212 order');
-  return { status: states.get(identifier(row.status)) ?? 'unknown', filledQty: Math.abs(number(row.filledQuantity)) };
+  return { status: orderStatusOf(row.status), filledQty: Math.abs(number(row.filledQuantity)) };
 }
 
 async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
@@ -121,12 +123,11 @@ export const driver: BrokerDriver = {
     { key: 'apiSecret', label: 'API secret', secret: true, required: true },
   ],
   async snapshot(ctx) {
-    checked.delete(ctx);
     const account = await summary(ctx);
     const cash = record(account.cash);
     const availableCash = number(cash.availableToTrade);
     const positions = list(await request(ctx, '/positions'));
-    const result = {
+    return {
       cash: availableCash + number(cash.inPies) + number(cash.reservedForOrders),
       availableCash,
       equity: number(account.totalValue),
@@ -142,13 +143,10 @@ export const driver: BrokerDriver = {
         };
       }),
     };
-    checked.set(ctx, identity(ctx));
-    return result;
   },
-  async place(ctx, ticket) {
-    const proof = checked.get(ctx);
-    checked.delete(ctx);
-    if (proof !== identity(ctx)) await summary(ctx);
+  async place(ctx, ticket, preflight) {
+    // 摘要每 5 秒限查一次。只复用本次下单已核对的账户，不跨请求保存凭据。
+    if (preflight?.context !== ctx) await summary(ctx);
     const symbol = ticker(ticket.ticker) + '_US_EQ';
     const quantity = ticket.side === 'sell' ? -ticket.qty : ticket.qty;
     const order = record(
@@ -163,10 +161,10 @@ export const driver: BrokerDriver = {
       order.ticker !== symbol ||
       order.type !== 'LIMIT' ||
       order.side !== ticket.side.toUpperCase() ||
-      order.currency !== 'USD' ||
-      identifier(order.status) === 'REJECTED'
+      order.currency !== 'USD'
     )
       throw new Error('Unexpected Trading 212 submission');
+    if (identifier(order.status) === 'REJECTED') throw executionError('rejected', 'Trading 212 rejected the order.');
     return orderId(order.id);
   },
   async status(ctx, ref) {
