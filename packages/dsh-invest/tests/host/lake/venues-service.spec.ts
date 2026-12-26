@@ -119,3 +119,26 @@ describe('investLakeVenues 临时兼容层', () => {
     await expect(driver!.bars.fetchBars(request)).rejects.toThrow('lake: 出站面尚未就绪');
   });
 });
+
+it('湖驱动先注册后取当前 TCP 端口，替换出站面后不沿用旧连接工厂', async () => {
+  const registry = createVenueRegistry();
+  let current: FetchJson | undefined;
+  const service = createLakeVenueService(registry, () => current);
+  service.register(http => ({
+    ...fakeBars('binance', ['usdm']),
+    async fetchBars() {
+      await http.openTcp!('example.test', 1234);
+      return { records: [] };
+    },
+  }));
+  const bars = registry.get('binance', 'usdm')!.bars;
+  await expect(bars.fetchBars(request)).rejects.toThrow('TCP');
+  const first = vi.fn();
+  const second = vi.fn();
+  for (const openTcp of [first, second]) {
+    current = Object.assign(async () => ({ status: 200, body: {} }), { openTcp });
+    await bars.fetchBars(request);
+    expect(openTcp).toHaveBeenCalledWith('example.test', 1234);
+  }
+  expect(first).toHaveBeenCalledTimes(1);
+});

@@ -3,7 +3,7 @@ import type { Bar, HistoryFacet } from 'dsh-invest';
 import { BaoClient, BaoError, type Row } from './client.ts';
 
 export type Exchange = 'sh' | 'sz';
-const DAY = 86_400_000;
+export const DAY = 86_400_000;
 const SHANGHAI = 8 * 3_600_000;
 const FREQUENCIES = {
   '5m': '5', '15m': '15', '30m': '30', '1h': '60', '1d': 'd', '1w': 'w', '1M': 'm',
@@ -26,7 +26,7 @@ export function dayOf(text: string): number {
   return value;
 }
 
-function dateOf(ms: number): string {
+export function dateOf(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 

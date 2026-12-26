@@ -87,6 +87,7 @@ describe('详情页场景校验', () => {
       'cnindex:cni-constituents',
       'sina:index-constituents',
       'lixinger:index-constituents',
+      'baostock:index-constituents',
     ]);
     const validate = scene!.validate;
     // 东财 / 新浪：market 号
@@ -145,7 +146,7 @@ describe('详情页财务与分红场景校验', () => {
   it('instrument:financials 接受理杏仁与 TuShare 两种形状', () => {
     const scene = MARKET_SCENES.find((one) => one.id === 'instrument:financials');
     expect(scene?.version).toBe(1);
-    expect(scene?.order).toEqual(['lixinger:company-financials', 'tushare:financials']);
+    expect(scene?.order).toEqual(['lixinger:company-financials', 'tushare:financials', 'baostock:profit']);
     const validate = scene!.validate;
     expect(validate({
       ticker: '600519',
@@ -168,7 +169,7 @@ describe('详情页财务与分红场景校验', () => {
   it('instrument:dividend 接受理杏仁与 TuShare 两种形状', () => {
     const scene = MARKET_SCENES.find((one) => one.id === 'instrument:dividend');
     expect(scene?.version).toBe(1);
-    expect(scene?.order).toEqual(['lixinger:company-dividend', 'tushare:dividend']);
+    expect(scene?.order).toEqual(['lixinger:company-dividend', 'tushare:dividend', 'baostock:dividend']);
     const validate = scene!.validate;
     expect(validate({
       ticker: '600519',

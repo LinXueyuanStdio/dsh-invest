@@ -15,6 +15,7 @@
  * @module dsh-invest/shared/detail
  */
 
+import type { EgressPort } from './invest/manifest.ts';
 import type { LocalizedText } from './locale.ts';
 import type { AssetClass } from './market/ids.ts';
 import type { MarketFamily } from './invest/identity.ts';
@@ -79,10 +80,10 @@ export interface DetailHttpInit {
  * 宿主 `host/feed/index.ts` 的 `FetchJson` 结构上直接赋给它；`src/shared/**`
  * 不依赖 host 目录。
  */
-export type DetailFetchJson = (
+export type DetailFetchJson = ((
   url: string,
   init?: DetailHttpInit,
-) => Promise<{ readonly status: number; readonly body: unknown }>;
+) => Promise<{ readonly status: number; readonly body: unknown }>) & Pick<EgressPort, 'openTcp'>;
 
 /** 宿主提供的 WebSocket 最小面（provider 不 import `ws`）。 */
 export interface DetailSocket {
@@ -104,7 +105,7 @@ export interface DetailConnectHints {
 export type DetailConnect = (url: string, hints?: DetailConnectHints) => Promise<DetailSocket>;
 
 /** provider 每次调用拿到的端口。 */
-export interface DetailPorts {
+export interface DetailPorts extends Pick<EgressPort, 'openTcp'> {
   /** 宿主唯一的出站面：代理 / 并发闸 / 退避 / 计量都在里面。 */
   readonly fetchJson: DetailFetchJson;
   readonly now: () => number;

@@ -295,6 +295,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         let result: DetailResult<unknown>;
         try {
           result = await method.call(provider, effective, {
+            ...(fetchJson.openTcp ? { openTcp: fetchJson.openTcp } : {}),
             fetchJson, now, warn,
             ...(effective.credentials === undefined ? {} : { credentials: effective.credentials }),
             ...(proxyUrl === undefined ? {} : { proxyUrl }),
@@ -439,6 +440,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
           section,
           effective,
           {
+            ...(fetchJson.openTcp ? { openTcp: fetchJson.openTcp } : {}),
             fetchJson,
             now,
             warn,

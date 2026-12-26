@@ -43,6 +43,17 @@ describe('projectDetail', () => {
     expect(providers[0]!.planes).toEqual(['stock:cn', 'etf:cn']);
   });
 
+  it('向详情选择器传递市场和品种，同代码的不同市场不会混淆', () => {
+    const [one] = projectDetail(sampleManifest(), facet({
+      accepts: ref => ref.symbol === '000001' && ref.assetClass === 'equity' && ref.family === 'stock' && ref.market === 'stock',
+      planeOf: ref => ref.market,
+    }));
+    const ref = { venue: 'demo', ticker: '000001', family: 'stock', assetClass: 'equity', market: 'stock' } as const;
+    expect(one!.accepts(ref)).toBe(true);
+    expect(one!.accepts({ ...ref, market: 'index' })).toBe(false);
+    expect(one!.planeOf!(ref)).toBe('stock');
+  });
+
   it('planeOf：切面声明优先；缺省用唯一平面', () => {
     const [single] = projectDetail(sampleManifest(), {
       caps: { sections: ['news'], planes: ['stock:us'] },

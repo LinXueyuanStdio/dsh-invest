@@ -6914,10 +6914,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * 湖的出站面必须与行情**共用同一个实例**:每次请求新建一个 `createFetchJsonFor`
        * 会让退避与计量各记各的(旧实现就是那样,还把设置按 cwd 回退读了一遍)。
        */
-      lakeHttp = async (url, init) => {
-        const fetchJson = await runtime.fetchJson();
-        return fetchJson(url, init);
-      };
+      const fetchForLake: typeof datasetFetch = (url, init) => datasetFetch(url, init);
+      lakeHttp = Object.assign(fetchForLake, { openTcp: datasetPort.openTcp });
       const lakeProcessRoot = (): string => process.env.DSH_INVEST_WORKSPACE ?? process.cwd();
       lakeRuntime = createLakeRuntime({
         /* 按执行器自带的 marketType 认市场，不要从 id 段推。 */

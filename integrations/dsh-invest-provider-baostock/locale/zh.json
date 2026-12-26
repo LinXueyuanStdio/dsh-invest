@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "BaoStock 沪深 A 股",
-    "description": "沪深 A 股目录、历史 K 线、上市与退市日期、交易日历。无需 API Key。"
+    "description": "沪深 A 股盘后行情、历史 K 线、交易日历、财务分红、指数成分与宏观数据。无需 API Key。"
   }
 }

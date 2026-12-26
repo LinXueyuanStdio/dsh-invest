@@ -1,0 +1,106 @@
+import { expect, it } from 'vitest';
+import type { EgressPort } from 'dsh-invest';
+import { MARKET_SCENES } from '../../../packages/dsh-invest-market/src/shared/scenes.ts';
+import { baostockBindings, baostockDatasets } from '../src/index.ts';
+import { fixture } from './fixture.ts';
+
+const ticker = '600000';
+const code = 'sh.600000';
+const date = '2025-01-02';
+const range = { start: date, end: '2025-01-31' };
+const report = { ticker, year: 2024, quarter: 4 };
+const read = (name: string, params: Record<string, unknown>, port: EgressPort) =>
+  baostockDatasets().find(d => d.id === 'baostock:' + name)!.read({ params, port, signal: new AbortController().signal });
+
+// 官方 0.9.4 SDK 在 send_msg 前生成的请求 CRC，覆盖方法号、参数次序和大小写。
+it.each([
+  ['profit', report, 1670041464],
+  ['growth', report, 2441799626],
+  ['operation', report, 1603558192],
+  ['balance', report, 3371789786],
+  ['cash-flow', report, 2488536133],
+  ['dupont', report, 277871444],
+  ['performance-express', { ticker, ...range }, 3380031702],
+  ['forecast', { ticker, ...range }, 1307403790],
+  ['adjust-factor', { ticker, ...range }, 256287818],
+  ['dividend', { ticker, year: 2024 }, 2694515430],
+  ['stock-industry', { ticker, date }, 949150843],
+  ['index-constituents', { index: '000300', date }, 462418833],
+  ['index-constituents', { index: '000016', date }, 2965938457],
+  ['index-constituents', { index: '000905', date }, 1451210305],
+  ['all-stock', { date }, 1120305756],
+  ['daily-adjust-factor', { date }, 4106117522],
+  ['etf-daily', { date }, 417476403],
+  ['deposit-rate', range, 581857178],
+  ['loan-rate', range, 4048133718],
+  ['reserve-ratio', range, 2555546285],
+  ['money-supply-month', { start: '2024-01', end: '2024-03' }, 625374231],
+  ['money-supply-year', { start: '2023', end: '2024' }, 229082276],
+] as const)('%s 和 SDK 请求帧一致，按上游字段解码', async (id, params, crc) => {
+  const { port, checksums } = fixture(() => [[code, '123']], false, 'code,value');
+  expect(await read(id, params, port)).toMatchObject({ rows: [{ code, value: '123' }] });
+  expect(checksums[1]).toBe(crc);
+});
+
+it.each([
+  ['trade-dates', { month: '2025-13' }], ['trade-dates', { month: '2025-01', ...range }],
+  ['index-constituents', { index: 'constructor' }], ['stock-industry', { date: '2025-02-29' }],
+  ['profit', { ...report, quarter: 5 }], ['growth', { ...report, year: '2024\n' }],
+  ['dividend', { ticker, yearType: 'other' }], ['forecast', { ticker, start: date, end: '2024-01-02' }],
+  ['daily-basic', { ticker, market: 'hk' }], ['reserve-ratio', { ...range, basis: 'other' }],
+  ['money-supply-month', { start: '2025-00', end: '2025-03' }], ['etf-daily', {}],
+] as const)('%s 拒绝无效参数且不登录', async (id, params) => {
+  const { port, openTcp } = fixture(() => []);
+  await expect(read(id, params, port)).rejects.toMatchObject({ code: 'bad-args' });
+  expect(openTcp).not.toHaveBeenCalled();
+});
+
+it('单次匿名登录顺序读取五个年报，不为缺失的收入补零', async () => {
+  const { port, calls, openTcp } = fixture((_, __, args) => [[code, args[1] + '-12-31', '', '-120']],
+    false, 'code,statDate,MBRevenue,netProfit');
+  const data = await read('profit', { ticker }, port);
+  const result = baostockBindings.find(b => b.source === 'baostock:profit')!.adapt!(data);
+  expect(openTcp).toHaveBeenCalledOnce();
+  expect(calls.slice(1, -1).map(c => c[6])).toEqual(['4', '4', '4', '4', '4']);
+  expect(result).toHaveProperty('rows.length', 5);
+  expect(result).toHaveProperty('rows.0.netProfit', -120);
+  expect(result).toHaveProperty('rows.0.revenue', undefined);
+});
+
+it('按月请求覆盖闰日，未返回的自然日不会标成休市', async () => {
+  const { port, calls } = fixture(() => [['2024-02-29', '1']]);
+  expect(await read('trade-dates', { month: '2024-02' }, port)).toEqual({
+    month: '2024-02', complete: false, days: [{ date: '2024-02-29', isOpen: true }],
+  });
+  expect(calls[1]!.slice(-2)).toEqual(['2024-02-01', '2024-02-29']);
+});
+
+it('六个绑定全部经过实际行情页场景校验，财务、估值和分红单位保持一致', async () => {
+  const samples = [
+    ['trade-dates', { month: '2025-01' }, '', [[date, '1']], { days: [{ date, isOpen: true }] }],
+    ['market-breadth', { date }, 'code,date,close,preclose', [[code, date, '10', '9']], { rising: 1 }],
+    ['index-constituents', { index: '000300' }, 'code,code_name', [[code, '浦发银行']],
+      { index: '000300', rows: [{ code: ticker, name: '浦发银行', market: 1 }] }],
+    ['profit', report, 'code,statDate,MBRevenue,netProfit', [[code, '2024-12-31', '120', '24.3']],
+      { ticker, rows: [{ period: '2024-12-31', revenue: 120, netProfit: 24.3 }] }],
+    ['dividend', { ticker, year: 2025 }, 'code,dividOperateDate,dividCashPsBeforeTax', [[code, date, '0.51']],
+      { ticker, rows: [{ date, exDate: date, dividendPerShare: 0.51 }] }],
+    ['daily-basic', { ticker, ...range }, '', [[date, code, '10', '5', '1.2', '2', '3', '0.2', '1', '0']],
+      { ticker, asOf: date, price: 10, peTtm: 5, pb: 1.2, psTtm: 2 }],
+  ] as const;
+  for (const [id, params, columns, rows, expected] of samples) {
+    const { port } = fixture(() => rows.map(row => [...row]), false, columns);
+    const binding = baostockBindings.find(b => b.source === 'baostock:' + id)!;
+    expect(binding.supports?.({ params }) ?? true).toBe(true);
+    const scene = MARKET_SCENES.find(s => s.id === binding.scene)!;
+    expect(scene.version).toBe(binding.sceneVersion);
+    if (scene.order) expect(scene.order).toContain(binding.source);
+    const data = await read(id, params, port);
+    const payload = binding.adapt ? binding.adapt(data) : data;
+    expect(payload).toMatchObject(expected);
+    expect(scene.validate(payload)).toBe(true);
+  }
+  for (const binding of baostockBindings.filter(b => b.scene.startsWith('instrument:'))) {
+    expect(binding.supports!({ params: { market: 'us', ticker, index: '000001' } })).toBe(false);
+  }
+});

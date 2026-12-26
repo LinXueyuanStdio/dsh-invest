@@ -328,7 +328,7 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
       ? {}
       : {
         tickersRead: async (ports: LegacyPorts) => {
-          const page = await tracked(() => snapshot.read({ fetchJson: ports.fetchJson }));
+          const page = await tracked(() => snapshot.read(egressPortOf(ports.fetchJson)));
           return {
             tickers: page.tickers.map((ticker) => ({ ...ticker })),
             asOf: page.asOf,

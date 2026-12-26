@@ -156,8 +156,15 @@ export function apply(ctx: HostCtx): void {
     try {
       remove = invest.provideDataset(flow.provider);
       const unbind = invest.provideSceneBinding({ scene: FLOW_SCENE, source: FLOW_SOURCE, sceneVersion: 1, plugin: name });
-      holidays = () => invest.venues?.().find((venue) => venue.id === 'tencent')?.markets
-        .find((market) => market.clock?.timezone === 'Asia/Shanghai')?.clock?.holidays ?? [];
+      holidays = () => {
+        const venues = invest.venues?.() ?? [];
+        for (const id of ['tencent', 'baostock.sh.stock', 'baostock.sz.stock']) {
+          const dates = venues.find(venue => venue.id === id)?.markets
+            .find(market => market.clock?.timezone === 'Asia/Shanghai')?.clock?.holidays;
+          if (dates?.length) return dates;
+        }
+        return [];
+      };
       active = flow;
       bindSchedule();
       return () => {

@@ -4,8 +4,7 @@
  * 东财 F10 只给「主要财务指标」的绝对值；这个 tab 补的是「贵不贵」——PE-TTM/PB/PS-TTM
  * 在近 10 年里的位置。它只对个股出现（ETF/指数由各自的 tab 回答）。
  *
- * 财务与分红两段走**场景**（`instrument:financials` / `instrument:dividend`）：理杏仁是
- * 主源、TuShare 是兜底，选源在核心，这里只认一个契约。
+ * 财务与分红分别消费 instrument:financials 和 instrument:dividend，核心负责选源。
  *
  * @module dsh-invest-market/client/detail-tabs/fundamentals
  */
@@ -101,9 +100,8 @@ function DividendsSection(props: {
   market: 'cn' | 'hk' | 'us';
   ticker: string;
   t: Translate;
-  locale: string;
 }): ReactNode {
-  const { t, market, ticker, locale } = props;
+  const { t, market, ticker } = props;
   const state = useDetailDataset<DividendPayload>(
     props.deps.data,
     
@@ -228,7 +226,7 @@ function FundamentalsBody(props: {
         </dl>
       ) : null}
       <FinancialsSection deps={props.deps} market={market} ticker={ticker} t={t} locale={locale} />
-      <DividendsSection deps={props.deps} market={market} ticker={ticker} t={t} locale={locale} />
+      <DividendsSection deps={props.deps} market={market} ticker={ticker} t={t} />
       <EquitySection deps={props.deps} market={market} ticker={ticker} t={t} locale={locale} />
     </DetailTabFrame>
   );

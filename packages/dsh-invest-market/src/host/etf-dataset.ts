@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { basename, isAbsolute } from 'node:path';
 import type { DatasetProvider, InvestReadsService, InvestScheduleService, ScheduleRunView, ScheduleChild } from 'dsh-invest';
 import { FLOW_SOURCE, themeOf, type FlowPanel } from '../shared/etf-flow.ts';
-import { validateShares, type Shares } from '../shared/etf-scenes.ts';
+import { CALENDAR_SOURCES, validateShares, type Shares } from '../shared/etf-scenes.ts';
 import { isNumber, isRecord, isText } from '../shared/scene-validate.ts';
 import { alignQuotes, calculate, plan, shift } from './etf-calculate.ts';
 import { disclosureAt, nextDisclosure } from './etf-schedule.ts';
@@ -170,11 +170,14 @@ class FlowReader {
     if (!dates.length) {
       const months = new Set([sh.date.slice(0, 7), shift(sh.date, -10).slice(0, 7)]);
       for (const month of months) {
-        const data = await get('szse:trading-calendar', { month }, 3000);
-        if (Array.isArray(data?.days)) {
-          for (const day of data.days) {
-            if (isRecord(day) && day.isOpen === true && isText(day.date) && day.date < sh.date) dates.push(day.date);
-          }
+        for (const source of CALENDAR_SOURCES) {
+          const data = await get(source, { month }, 3000);
+          if (!Array.isArray(data?.days)) continue;
+          const open = data.days.flatMap(day => isRecord(day) && day.isOpen === true
+            && isText(day.date) && day.date.startsWith(month + '-') && day.date < sh.date ? [day.date] : []);
+          if (!open.length) continue;
+          dates.push(...open);
+          break;
         }
       }
       if (!dates.length) {

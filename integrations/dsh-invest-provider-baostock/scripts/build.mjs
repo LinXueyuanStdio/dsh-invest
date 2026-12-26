@@ -17,7 +17,11 @@ import {
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const CLIENT_BANNER = clientBanner(pkg.name);
 
-const MARKERS = ['public-api.baostock.com', 'query_stock_basic', 'query_history_k_data_plus', 'query_trade_dates', 'inflateSync'];
+const MARKERS = [
+  'public-api.baostock.com', 'query_stock_basic', 'query_history_k_data_plus', 'query_trade_dates', 'inflateSync',
+  'query_daily_history_k_AStock', 'query_profit_data', 'query_dividend_data', 'query_money_supply_data_month',
+  'instrument:index-constituents', 'market:trading-calendar', 'baostock.listing', 'fetchBars',
+];
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });

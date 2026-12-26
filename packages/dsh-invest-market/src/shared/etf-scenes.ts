@@ -6,6 +6,7 @@ import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
 
 export const SCENE_SH_SHARES = 'market:etf-shares-sh';
 export const SCENE_SZ_SHARES = 'market:etf-shares-sz';
+export const CALENDAR_SOURCES = ['szse:trading-calendar', 'baostock:trade-dates'] as const;
 export const SCENE_CALENDAR = 'market:trading-calendar';
 
 export interface Shares {
@@ -65,7 +66,7 @@ export const ETF_SCENES: readonly SceneDeclaration[] = [
     validate: validateShares,
   },
   {
-    id: SCENE_CALENDAR, version: 1, order: ['szse:trading-calendar'],
+    id: SCENE_CALENDAR, version: 1, order: CALENDAR_SOURCES,
     title: scenePath('etf', { zh: '交易日历', en: 'Trading calendar' }),
     validate(value) {
       return isRecord(value) && Array.isArray(value.days)

@@ -238,7 +238,7 @@ export function aShareParamsOf(target: { readonly venue?: string; readonly ticke
 /** 个股/ETF 的 venue（A 股行情源）；指数、板块、全球指数不在这里。 */
 function isAShareEquityVenue(venue: string): boolean {
   return venue === '' || venue === 'sse' || venue === 'szse' || venue === 'eastmoney' || venue === 'tencent'
-    || /^eastmoney\.(?:sh|sz|bj)\.(?:stock|etf)$/.test(venue);
+    || /^eastmoney\.(?:sh|sz|bj)\.(?:stock|etf)$/.test(venue) || /^baostock\.(?:sh|sz)\.stock$/.test(venue);
 }
 
 /**

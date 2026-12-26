@@ -9,6 +9,7 @@
 
 import type { LakeFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { VenueDriver } from '../../shared/lake/driver.ts';
+import { egressPortOf } from '../feed/tcp.ts';
 import type { FetchJson } from '../feed/index.ts';
 
 /** 晚绑定 http，返回 1..N 个驱动（binance 一个切面有 linear-usdt + inverse-btc）。 */
@@ -22,7 +23,7 @@ export type ManifestLakeFactory = (http: FetchJson) => readonly VenueDriver[];
  */
 export function projectLake(_manifest: VenueManifest, facet: LakeFacet): ManifestLakeFactory {
   return (http) => {
-    const created = facet.create({ fetchJson: http });
+    const created = facet.create(egressPortOf(http));
     return Array.isArray(created) ? created : [created];
   };
 }

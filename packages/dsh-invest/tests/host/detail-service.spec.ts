@@ -516,3 +516,15 @@ describe('createDetailService 载荷校验', () => {
     expect(bad).toHaveBeenCalledTimes(2);
   });
 });
+
+test('详情出站面保留工作区 TCP 能力', async () => {
+  const openTcp = vi.fn();
+  const fetchJson = Object.assign(async () => ({ status: 200, body: {} }), { openTcp });
+  const source = provider('demo:news', async (_, ports) => {
+    await ports.openTcp!('example.test', 1234);
+    return ok(1);
+  });
+  const { service } = serviceOf([source], { fetchJsonFor: async () => fetchJson });
+  expect(await service.read('news', query, {})).toMatchObject({ ok: true });
+  expect(openTcp).toHaveBeenCalledWith('example.test', 1234);
+});

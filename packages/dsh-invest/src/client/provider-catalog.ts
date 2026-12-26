@@ -87,9 +87,9 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     title: { zh: 'BaoStock 沪深 A 股', en: 'BaoStock A-shares' },
     group: 'a-share',
     order: 14,
-    chips: ['catalog', 'quote', 'profile'],
-    summary: { zh: '沪深 A 股历史行情、上市与退市日期、交易日历，免 Key。', en: 'Historical A-share prices, listing and delisting dates, and trading calendar. No key required.' },
-    coverage: { zh: '沪深 A 股目录，5/15/30/60 分钟、日、周、月线，支持不复权与前后复权。', en: 'Shanghai and Shenzhen stocks. Raw and adjusted 5/15/30/60-minute, daily, weekly and monthly bars.' },
+    chips: ['catalog', 'quote', 'profile', 'fundamental'],
+    summary: { zh: '沪深 A 股盘后报价、历史行情、财务分红与交易日历，免 Key。', en: 'A-share closing quotes, history, financials, dividends and trading calendar. No key required.' },
+    coverage: { zh: '沪深 A 股目录，5/15/30/60 分钟及日周月线，日线回填，估值、指数成分、ETF 日行情与宏观数据。', en: 'Shanghai and Shenzhen stock catalog, 5/15/30/60-minute and daily/weekly/monthly bars, daily backfill, valuation, index constituents, ETF closes and macro data.' },
     docs: `${REPO}/integrations/dsh-invest-provider-baostock`,
   },
   {

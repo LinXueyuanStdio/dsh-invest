@@ -177,3 +177,17 @@ describe('market:fundamentals', () => {
     expect(mounted.text()).toContain('No company data for this instrument');
   });
 });
+
+it('BaoStock 股票会订阅沪深个股场景并显示估值交易日和税前每股分红', async () => {
+  const ticker = '600000';
+  const fake = fakeData({ ticker, asOf: '2025-01-02', peTtm: 5.32 }, {
+    'instrument:financials': { ticker, rows: [{ period: '2023-12-31', netProfit: 90000000 }] },
+    'instrument:dividend': { ticker, rows: [{ date: '2024-07-01', dividendPerShare: 0.51 }] },
+  });
+  mounted = mount(tab(fake.api, 'baostock.sh.stock:600000'));
+  await settle();
+  for (const id of ['instrument:company-fundamental', 'instrument:financials', 'instrument:dividend']) {
+    expect(fake.calls).toContainEqual({ id, params: { market: 'cn', ticker } });
+  }
+  for (const value of ['2025-01-02', '5.32', '2023-12-31', '0.510']) expect(mounted.text()).toContain(value);
+});

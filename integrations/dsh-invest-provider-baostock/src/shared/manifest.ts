@@ -2,8 +2,11 @@ import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { SymbolRow, VenueManifest } from 'dsh-invest';
 import { BaoClient, BaoError } from '../host/client.ts';
 import { classifyError, historyOf, stockCode } from '../host/market.ts';
-
-export const PLUGIN = 'dsh-invest-provider-baostock';
+import { detailOf } from '../host/detail.ts';
+import { lakeOf } from '../host/lake.ts';
+import { quotesOf, snapshotOf } from '../host/snapshot.ts';
+import holidays from './holidays.json' with { type: 'json' };
+import { PLUGIN } from './dataset.ts';
 
 const MARKETS = [
   { exchange: 'sh', zh: '沪市', en: 'Shanghai', ticker: '600519', order: 44 },
@@ -17,10 +20,11 @@ export function baostockManifests(client = new BaoClient()): VenueManifest[] {
       const code = stockCode(raw);
       return code?.startsWith(exchange + '.') ? code.slice(3) : undefined;
     }
+    const history = historyOf(client, exchange);
     return {
       id, order, plugin: PLUGIN,
       display: { zh: 'BaoStock·' + zh + '股票', en: 'BaoStock · ' + en + ' stocks' },
-      description: { zh: '沪深 A 股历史行情，盘后更新', en: 'Historical A-share bars updated after close' },
+      description: { zh: '沪深 A 股盘后报价、历史行情和日线回填', en: 'A-share closing quotes, history and daily backfill' },
       links: [{ rel: 'docs', url: 'https://www.baostock.com/mainContent?file=stockKData.md', label: { zh: '行情文档', en: 'Historical bars' } }],
       defaultInstrument: { ticker, region: 'cn', market: 'stock' },
       defaultMarket: 'stock', marketType: 'stock', assetClass: 'equity',
@@ -29,13 +33,17 @@ export function baostockManifests(client = new BaoClient()): VenueManifest[] {
         display: { zh: zh + ' A 股', en: en + ' A-shares' },
         symbols: { matches: (raw) => tickerOf(raw) !== undefined },
         clock: {
-          timezone: 'Asia/Shanghai',
+          timezone: 'Asia/Shanghai', holidays,
           sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
         },
       }],
       facets: {
         execution: cashPaperExecution(id, { tickerOf, currency: 'CNY', market: 'stock' }),
-        history: historyOf(client, exchange),
+        history,
+        snapshot: snapshotOf(client, exchange),
+        quote: quotesOf(client, id, exchange),
+        detail: detailOf(client, id, exchange),
+        lake: lakeOf(client, id, tickerOf, history),
         catalog: {
           caps: { names: true, markets: ['stock'] },
           classifyError,

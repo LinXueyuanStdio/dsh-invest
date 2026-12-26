@@ -183,7 +183,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | 腾讯财经 | [dsh-invest-provider-tencent-finance](./integrations/dsh-invest-provider-tencent-finance) | 免费 | 沪深京 A 股、指数与 ETF:目录、分钟～月 K 线、实时报价、盘口与分笔;港股日线;首页「成交趋势」卡 |
 | 东方财富 | [dsh-invest-provider-eastmoney](./integrations/dsh-invest-provider-eastmoney) | 免费 | 沪深京股票、ETF、板块、指数、港股、美股与全球指数;目录、分钟～月 K 线、详情分时;热榜、资金流、龙虎榜、涨停、可转债、财经日历等 38 张数据表;首页发现页卡片 |
 | [理杏仁](https://www.lixinger.com/) | [dsh-invest-provider-lixinger](./integrations/dsh-invest-provider-lixinger) | [申请 API KEY](https://www.lixinger.com/open/api/token) | 指数估值、成分、K 线、跟踪基金;个股估值、财务、分红、公告、质押;基金资料、净值、分红;共 15 张数据表 |
-| [BaoStock](https://www.baostock.com/) | [dsh-invest-provider-baostock](./integrations/dsh-invest-provider-baostock) | 免费 | 沪深 A 股目录、分钟及日周月 K 线、上市与退市日期、交易日历 |
+| [BaoStock](https://www.baostock.com/) | [dsh-invest-provider-baostock](./integrations/dsh-invest-provider-baostock) | 免费 | 沪深 A 股盘后报价、分钟及日周月 K 线、财务分红、指数成分、日历与宏观数据 |
 | [TuShare](https://tushare.pro) | [dsh-invest-provider-tushare](./integrations/dsh-invest-provider-tushare) | [申请 API KEY](https://tushare.pro/user/token) | 沪、深、北三份行情:目录、日 / 周 / 月 K 线(前 / 后复权);每日指标、财务三表、财务指标、资金流、龙虎榜、股东户数、分红、指数估值、市场宽度共 9 张数据表,需 2000 积分 |
 | 同花顺 | [dsh-invest-provider-ths](./integrations/dsh-invest-provider-ths) | 免费 | 人气热榜、北向分钟、涨停揭秘 |
 | [KlineShare](https://klineshare.cn) | [dsh-invest-provider-klineshare](./integrations/dsh-invest-provider-klineshare) | 申请 API KEY | A 股与 ETF:目录、多周期 K 线、实时报价、个股 Tick 推送 |

@@ -69,11 +69,7 @@ export function createLakeVenueService(
 ): InvestLakeVenues {
   const factories: LakeDriverFactory[] = [];
   const disposers = new Map<LakeDriverFactory, () => void>();
-  const lateHttp: FetchJson = async (url, init) => {
-    const fetchJson = http();
-    if (fetchJson === undefined) throw new Error('lake: 出站面尚未就绪');
-    return fetchJson(url, init);
-  };
+  const lateHttp = lateBoundHttp(http);
 
   /** 把一个已实例化的驱动注册进真表；返回撤销。 */
   const registerDriver = (driver: BarSource | VenueDriver): (() => void) => {
@@ -291,11 +287,18 @@ async function fetchFundingPages(
 
 /** 出站面的晚绑定壳：工厂拿到的函数真正调用时才去取当前出站面。 */
 function lateBoundHttp(http: () => FetchJson | undefined): FetchJson {
-  return async (url, init) => {
+  const fetch: FetchJson = async (url, init) => {
     const current = http();
     if (current === undefined) throw new Error('lake: 出站面尚未就绪');
     return current(url, init);
   };
+  return Object.assign(fetch, {
+    async openTcp(host: string, port: number) {
+      const openTcp = http()?.openTcp;
+      if (!openTcp) throw new Error('lake: TCP 出站面尚未就绪');
+      return openTcp(host, port);
+    },
+  });
 }
 
 /**

@@ -12,7 +12,7 @@
  */
 
 import type { DetailFacet, DetailTarget, VenueManifest } from '../../shared/invest/manifest.ts';
-import type { DetailProvider, DetailResult } from '../../shared/detail.ts';
+import type { DetailProvider, DetailResult, DetailSelectionRef } from '../../shared/detail.ts';
 import { DETAIL_SECTIONS } from '../../shared/detail.ts';
 import type { VenueReadHooks } from './venue-health.ts';
 
@@ -57,6 +57,11 @@ export function projectDetail(
       },
     );
 
+  // 实参可能是带凭据的详情请求，选择阶段仅传递标的身份。
+  const targetOf = ({ venue, ticker, market, family, assetClass }: DetailSelectionRef): DetailTarget => ({
+    venue, symbol: ticker, market, family, assetClass,
+  });
+
   /** 平面解析：切面自己的 planeOf 优先，缺省只认单一平面。 */
   const planeOf = (ref: DetailTarget): string | undefined => {
     try {
@@ -76,12 +81,12 @@ export function projectDetail(
     // 顶层 `requiresApiKey` 是详情源唯一的声明处（detail-only 源没有市场）。
     ...(manifest.requiresApiKey === true ? { requiresApiKey: true } : {}),
     ...(facet.caps.planes === undefined ? {} : { planes: [...facet.caps.planes] }),
-    planeOf: (ref) => planeOf({ venue: ref.venue, symbol: ref.ticker }),
+    planeOf: (ref) => planeOf(targetOf(ref)),
     accepts: (ref) => {
       try {
         // 详情切面认领的是「目标标的」，不是「manifest 自己的市场」：资讯源可以
         // 同时服务多个 venue（空 markets 的 manifest 正是这么用的）。
-        return facet.accepts({ venue: ref.venue, symbol: ref.ticker });
+        return facet.accepts(targetOf(ref));
       } catch {
         return false;
       }

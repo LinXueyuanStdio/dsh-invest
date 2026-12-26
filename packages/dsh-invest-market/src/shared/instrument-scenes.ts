@@ -377,6 +377,7 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
       'cnindex:cni-constituents',
       'sina:index-constituents',
       'lixinger:index-constituents',
+      'baostock:index-constituents',
     ],
   },
   {
@@ -384,15 +385,15 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股财务', en: 'Company financials' }),
     validate: validateFinancials,
-    // 理杏仁的字段最全（ROE/扣非），TuShare 是免费兜底；两家都只覆盖 A 股。
-    order: ['lixinger:company-financials', 'tushare:financials'],
+    // 理杏仁字段较全，TuShare 和 BaoStock 可提供 A 股财务数据。
+    order: ['lixinger:company-financials', 'tushare:financials', 'baostock:profit'],
   },
   {
     id: SCENE_DIVIDEND,
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股分红', en: 'Company dividends' }),
     validate: validateDividend,
-    order: ['lixinger:company-dividend', 'tushare:dividend'],
+    order: ['lixinger:company-dividend', 'tushare:dividend', 'baostock:dividend'],
   },
   {
     id: SCENE_ETF_HOLDINGS,
@@ -458,6 +459,7 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('index', { zh: '个股估值', en: 'Company valuation' }),
     validate: validateCompanyFundamental,
+    order: ['lixinger:company-fundamental', 'tushare:daily-basic', 'baostock:daily-basic'],
   },
   {
     id: SCENE_TRACKING_FUND,

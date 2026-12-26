@@ -260,19 +260,23 @@ describe('projectVenue', () => {
   });
 
   it('snapshot 切面投影到 tickersRead（有端口、带 asOf）', async () => {
+    const openTcp = async (): Promise<never> => { throw new Error('offline'); };
     const base = sampleManifest();
     const manifest = sampleManifest({
       facets: {
         ...base.facets,
         snapshot: {
           caps: {},
-          read: async () => ({ tickers: [{ ticker: 'X', price: 1 }], asOf: 9 }),
+          read: async (egress) => {
+            expect(egress.openTcp).toBe(openTcp);
+            return { tickers: [{ ticker: 'X', price: 1 }], asOf: 9 };
+          },
         },
       },
     });
     const venue = projectVenue(manifest)!;
     expect(venue.tickersRead).toBeTypeOf('function');
-    expect(await venue.tickersRead!({ fetchJson: port.fetchJson })).toEqual({
+    expect(await venue.tickersRead!({ fetchJson: Object.assign(async () => port.fetchJson(), { openTcp }) })).toEqual({
       tickers: [{ ticker: 'X', price: 1 }],
       asOf: 9,
     });

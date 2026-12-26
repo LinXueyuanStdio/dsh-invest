@@ -284,3 +284,37 @@ it('上午完成历史核对后，次日收到的前一日净值仍会检查折�
     expect(history.needsSplits('510310')).toBe(false);
   } finally { vi.useRealTimers(); }
 });
+
+it.each([true, false])('没有净值日历时优先深交所，空日历才读 BaoStock，深交所有数据 %s', async primary => {
+  const home = mkdtempSync(join(tmpdir(), 'market-calendar-'));
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-24T00:00:00Z'));
+  const calls: string[] = [];
+  const history: unknown[] = [];
+  const dataset: InvestReadsService['dataset'] = async (id, params) => {
+    if (id === 'sse:etf-shares') {
+      history.push(params?.date);
+      return { ok: true, data: sh(String(params?.date)) };
+    }
+    calls.push(id);
+    const open = primary || id === 'baostock:trade-dates';
+    return { ok: true, data: { days: open ? [{ date: '2026-12-21', isOpen: true }] : [] } };
+  };
+  const flow = flowDataset({
+    dataset,
+    hasDataset: id => ['sse:etf-shares', 'szse:trading-calendar', 'baostock:trade-dates'].includes(id),
+  }, home);
+  const scheduler = createInvestSchedule();
+  try {
+    flow.start(scheduler, () => ['A']);
+    await scheduler.runNow('market:etf-flow');
+    expect(calls).toEqual(primary ? ['szse:trading-calendar'] : ['szse:trading-calendar', 'baostock:trade-dates']);
+    expect(history).toContain('2026-12-21');
+    expect(history).not.toContain('2026-12-22');
+  } finally {
+    flow.close();
+    await scheduler.dispose();
+    vi.useRealTimers();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

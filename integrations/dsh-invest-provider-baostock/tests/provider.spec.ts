@@ -1,71 +1,13 @@
-import { crc32, deflateSync } from 'node:zlib';
+import { fixture, stocks } from './fixture.ts';
 import { expect, it, vi } from 'vitest';
-import type { DatasetProvider, EgressPort, HistoryQuery, InvestHostCtx, VenueManifest } from 'dsh-invest';
+import type { HistoryQuery, InvestHostCtx } from 'dsh-invest';
 import { assertVenue } from 'dsh-invest/testing';
 import { apply, baostockDatasets, baostockManifests, name } from '../src/index.ts';
+import { createInvestRuntime } from '../../../packages/dsh-invest/src/host/invest/runtime.ts';
+import { createVenueRegistry } from '../../../packages/dsh-invest/src/host/lake/venues/registry.ts';
+import { createLakeVenueService } from '../../../packages/dsh-invest/src/host/lake/venues/service.ts';
+import { MARKET_SCENES } from '../../../packages/dsh-invest-market/src/shared/scenes.ts';
 import { BaoClient } from '../src/host/client.ts';
-
-const SEP = '\x01';
-const basic = 'code,code_name,ipoDate,outDate,type,status';
-const stocks = [
-  ['sh.600000', '浦发银行', '1999-11-10', '', '1', '1'],
-  ['sz.000001', '平安银行', '1991-04-03', '', '1', '1'],
-  ['sh.000001', '上证指数', '', '', '2', '1'],
-  ['sh.600001', '邯郸钢铁', '1998-01-22', '2009-12-29', '1', '0'],
-];
-
-function packet(type: string, parts: string[]) {
-  const body = Buffer.from(parts.join(SEP));
-  const payload = type === '96' ? deflateSync(body) : body;
-  const header = Buffer.from(['00.9.10', type, String(payload.length).padStart(10, '0')].join(SEP));
-  return Buffer.concat([header, payload, Buffer.from(SEP + '123<![CDATA[]]>\n')]);
-}
-
-/** 验证完整出站帧，响应分割在包头、正文和尾标记内部。 */
-function fixture(data: (method: string, page: number) => string[][], blocked = false) {
-  const checksums: number[] = [];
-  const calls: string[][] = [];
-  const close = vi.fn();
-  const openTcp = vi.fn(async (host: string, port: number) => {
-    expect([host, port]).toEqual(['public-api.baostock.com', 10030]);
-    const chunks: Buffer[] = [];
-    return {
-      close,
-      send(bytes: Uint8Array) {
-        const frame = Buffer.from(bytes).toString();
-        const request = frame.slice(0, frame.lastIndexOf(SEP));
-        expect(frame).toBe(request + SEP + String(crc32(request)) + '\n');
-        const [version, type, length] = request.slice(0, 21).split(SEP);
-        expect(version).toBe('00.9.40');
-        expect(Number(length)).toBe(request.length - 21);
-        const parts = request.slice(21).split(SEP);
-        const [method, user, page, size, ...args] = parts;
-        checksums.push(crc32(request));
-        calls.push(parts);
-        let reply: Buffer;
-        if (blocked) reply = packet('04', ['10001011', '访问受限']);
-        else if (type === '00' || type === '02') {
-          reply = packet(type === '00' ? '01' : '03', ['0', 'ok', method!, user!]);
-        } else {
-          const records = data(method!, Number(page));
-          const tail = type === '45' ? [...args, basic]
-            : type === '33' ? [...args, 'calendar_date,is_trading_day'] : args;
-          reply = packet(String(Number(type) + 1), [
-            '0', 'ok', method!, user!, page!, size!, JSON.stringify({ record: records }), ...tail,
-          ]);
-        }
-        chunks.push(reply.subarray(0, 7), reply.subarray(7, 24), reply.subarray(24, -5), reply.subarray(-5));
-      },
-      async receive() {
-        const chunk = chunks.shift();
-        if (!chunk) throw new Error('unexpected read');
-        return chunk;
-      },
-    };
-  });
-  const port: EgressPort = { fetchJson: async () => { throw new Error('unexpected HTTP'); }, openTcp };
-  return { port, openTcp, close, calls, checksums };
-}
 
 function query(timeframe = '1d', adjust: 'none' | 'qfq' | 'hfq' = 'none'): HistoryQuery {
   return {
@@ -74,24 +16,38 @@ function query(timeframe = '1d', adjust: 'none' | 'qfq' | 'hfq' = 'none'): Histo
   };
 }
 
-it('宿主注册两个合法 venue 与两个数据集，卸载时撤销', () => {
-  const dispose = vi.fn();
-  const venues: VenueManifest[] = [];
-  const datasets: DatasetProvider[] = [];
+it('核心注册表挂载沪深两市、湖、模拟盘、数据集和场景，卸载时逐项撤销', () => {
+  const registry = createVenueRegistry();
+  const lake = createLakeVenueService(registry, () => undefined);
+  const detach = vi.fn();
+  const invest = createInvestRuntime({
+    lakeSink: factory => lake.registerMany!(factory),
+    executorSink: () => detach,
+    catalogSink: () => detach,
+  });
+  for (const scene of MARKET_SCENES) invest.provideScene(scene);
   const cleanups: (() => void)[] = [];
   apply({
-    invest: {
-      provideVenues(rows: VenueManifest[]) { venues.push(...rows); return dispose; },
-      provideDatasets(rows: DatasetProvider[]) { datasets.push(...rows); return dispose; },
-    },
+    invest,
     effect(register: () => () => void) { cleanups.push(register()); },
   } as unknown as InvestHostCtx);
-  expect(venues.map(v => v.id)).toEqual(['baostock.sh.stock', 'baostock.sz.stock']);
-  for (const venue of venues) assertVenue(venue);
-  expect(datasets.map(d => d.id)).toEqual(['baostock:stock-basic', 'baostock:trade-dates']);
-  expect([...venues, ...datasets].every(row => row.plugin === name)).toBe(true);
+  expect(invest.ids()).toEqual(['baostock.sh.stock', 'baostock.sz.stock']);
+  for (const venue of baostockManifests()) {
+    assertVenue(venue);
+    expect(registry.get(venue.id, 'stock')).toHaveProperty('timeframes', ['1d']);
+  }
+  expect(invest.datasets()).toHaveLength(25);
+  const sources = invest.scenes().flatMap(scene => scene.candidates);
+  expect(sources).toHaveLength(6);
+  for (const source of sources) expect(invest.datasetOf(source)?.plugin).toBe(name);
+  expect(invest.stats().detailProviders).toBe(2);
   cleanups.reverse().forEach(fn => fn());
-  expect(dispose).toHaveBeenCalledTimes(2);
+  expect(detach).toHaveBeenCalledTimes(4);
+  expect(invest.ids()).toEqual([]);
+  expect(invest.datasets()).toEqual([]);
+  expect(invest.scenes().flatMap(scene => scene.candidates)).toEqual([]);
+  expect(registry.get('baostock.sh.stock', 'stock')).toBeUndefined();
+  invest.dispose();
 });
 
 it('沪深目录共用全量分页结果，排除指数和退市股票，保留六位代码', async () => {
@@ -149,7 +105,7 @@ it('上游空页、损坏的行和不覆盖的请求分开处理', async () => {
   expect(broken.close).toHaveBeenCalledOnce();
 });
 
-it('证券资料包含退市日期，交易日历保留休市日，两个数据集串行执行', async () => {
+it('证券资料包含退市日期，交易日历保留休市日，数据集和场景绑定串行执行', async () => {
   const { port, calls, checksums } = fixture(m => m === 'query_stock_basic' ? stocks : [['2025-01-01', '0'], ['2025-01-02', '1']]);
   const [info, calendar] = baostockDatasets();
   const ctx = { port, signal: new AbortController().signal };

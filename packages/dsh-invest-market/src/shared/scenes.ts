@@ -234,6 +234,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
     version: MARKET_SCENE_VERSION,
     title: scenePath('a-share', { zh: '涨跌家数', en: 'Market breadth' }),
     validate: validateBreadth,
+    order: ['eastmoney:breadth', 'tushare:market-breadth', 'baostock:market-breadth'],
   },
   {
     id: SCENE_CRYPTO_TOP,

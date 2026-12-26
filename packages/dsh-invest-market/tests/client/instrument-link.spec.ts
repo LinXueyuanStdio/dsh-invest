@@ -136,3 +136,10 @@ describe('globalIdOf', () => {
     expect(globalIdOf({ venue: 'fmp', ticker: 'AAPL' })).toBeUndefined();
   });
 });
+
+it('BaoStock 沪深股票可以进入 A 股资料和基本面页签', () => {
+  for (const [venue, ticker] of [['baostock.sh.stock', '600000'], ['baostock.sz.stock', '000001']] as const) {
+    expect(aShareParamsOf({ venue, ticker })).toEqual({ venue, ticker });
+    expect(lixingerCompanyOf({ venue, ticker })).toEqual({ market: 'cn', ticker });
+  }
+});

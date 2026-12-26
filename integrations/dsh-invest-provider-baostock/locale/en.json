@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "BaoStock A-shares",
-    "description": "Shanghai and Shenzhen A-share catalog, historical bars, listing and delisting dates, and trading calendar. No API key required."
+    "description": "A-share closing quotes, historical bars, trading calendar, financials, dividends, index constituents and macro data. No API key required."
   }
 }
