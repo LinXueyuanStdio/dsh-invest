@@ -27,7 +27,7 @@ import type {
 } from 'dsh-invest';
 
 import { advanceQueue, joinQueue, parseQueue, sweepDepth, type QueuePosition } from 'dsh-invest-executor-paper';
-import { paperExecutionError } from './execution-error.ts';
+import { executionError, paperExecutionError } from './execution-error.ts';
 import { upstreamTickerOf } from '../shared/market.ts';
 
 /** 结构化标的身份；核心没有从公开面导出 `OrderInstrumentRef`，借挂单记录取同形。 */
@@ -162,6 +162,7 @@ export function paperOrderOf(
     readonly market?: string;
   },
 ): PaperOrderState {
+  if (intent.timeInForce === 'DAY') throw executionError('not-covered', 'binance-day-unsupported');
   const stopPrice = input.triggerPrice;
   const instrument = intent.instrument.market === undefined && input.market !== undefined
     ? { ...intent.instrument, market: input.market }

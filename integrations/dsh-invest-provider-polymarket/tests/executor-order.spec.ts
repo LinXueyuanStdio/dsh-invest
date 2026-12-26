@@ -243,6 +243,7 @@ describe('live order placement', () => {
     expect(body['orderType']).toBe('GTC');
 
     const { executor: fresh, mock: freshMock } = makeExecutor(baseHandler());
+    await expect(fresh.place(intentOf({ timeInForce: 'DAY' }), ACCOUNT)).rejects.toMatchObject({ code: 'not-covered' });
     await expect(fresh.place(intentOf({ reduceOnly: true }), ACCOUNT)).rejects.toMatchObject({ code: 'not-covered' });
     expect(freshMock.requests).toHaveLength(0);
   });

@@ -14,7 +14,7 @@
  * @module dsh-invest/host/trading/order-ledger
  */
 
-import { instrumentKeyOf, orderEntryTypeOf, type OrderIntent, type OrderInstrumentRef } from '../../shared/trading/index.ts';
+import { instrumentKeyOf, orderEntryTypeOf, type OrderIntent, type OrderInstrumentRef, type TimeInForce } from '../../shared/trading/index.ts';
 import { instrumentOfRaw } from './order-state.ts';
 import type { FileStore } from './file-store.ts';
 import { csvDate, csvClock, csvNumber, csvTime, encodeCsv, parseCsv, parseCsvTime, type CsvRow } from './csv.ts';
@@ -542,7 +542,7 @@ export function createOrderLedger(options: {
             ...(row.type === 'market' ? { referencePrice: price ?? 0 } : { limitPrice: price ?? 0 }),
             ...(row.triggerPrice === undefined ? {} : { stopPrice: row.triggerPrice }),
             ...(conditional ? { stopKind: takeProfit ? 'take-profit' as const : 'stop' as const } : {}),
-            ...(row.timeInForce === undefined ? {} : { timeInForce: row.timeInForce as 'GTC' | 'IOC' | 'FOK' }),
+            ...(row.timeInForce === undefined ? {} : { timeInForce: row.timeInForce as TimeInForce }),
             ...(row.postOnly === true ? { postOnly: true } : {}),
             ...(row.trailingPercent === undefined ? {} : { trailingStop: { percent: row.trailingPercent, ...(row.trailingActivation === undefined ? {} : { activationPrice: row.trailingActivation }) } }),
             basis,
@@ -589,7 +589,7 @@ export function createOrderLedger(options: {
                 qty: Math.abs(row.qty),
                 price: row.limitPrice ?? row.triggerPrice ?? (row.filledQty === 0 ? 0 : Math.abs(row.filledNotional / row.filledQty)),
                 ...(row.triggerPrice === undefined ? {} : { triggerPrice: row.triggerPrice }),
-                ...(row.timeInForce === undefined ? {} : { timeInForce: row.timeInForce as 'GTC' | 'IOC' | 'FOK' }),
+                ...(row.timeInForce === undefined ? {} : { timeInForce: row.timeInForce as TimeInForce }),
                 ...(row.postOnly === true ? { postOnly: true } : {}),
                 ...(row.trailingPercent === undefined ? {} : { trailingStop: { percent: row.trailingPercent, ...(row.trailingActivation === undefined ? {} : { activationPrice: row.trailingActivation }) } }),
                 filledQty: Math.abs(row.filledQty),

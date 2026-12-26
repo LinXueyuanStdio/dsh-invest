@@ -560,3 +560,9 @@ describe('执行面封闭码', () => {
     expect(seen).toEqual({ venue: 'binance', market: 'spot', tf: '1d' });
   });
 });
+
+it('不把 DAY 挂单当成永久有效', async () => {
+  const ex = executor({ data: { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } } });
+  await expect(ex.place(intent({ type: 'limit', limitPrice: 59_000, timeInForce: 'DAY' }), account()))
+    .rejects.toMatchObject({ code: 'not-covered' });
+});

@@ -411,7 +411,7 @@ export const ORDER_ENTRY_TYPES = [
 
 export type OrderEntryType = typeof ORDER_ENTRY_TYPES[number];
 
-export const TIME_IN_FORCES = ['GTC', 'IOC', 'FOK'] as const;
+export const TIME_IN_FORCES = ['GTC', 'IOC', 'FOK', 'DAY'] as const;
 
 /** 限价单的生效时间。 */
 export type TimeInForce = typeof TIME_IN_FORCES[number];

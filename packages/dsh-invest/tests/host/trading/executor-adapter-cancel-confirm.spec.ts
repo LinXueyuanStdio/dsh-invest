@@ -197,3 +197,69 @@ test('实盘挂单和即时成交各只确认一次，受理事件带上游编�
     expect(events.filter(event => event.type === 'fill/fill')).toHaveLength(resting ? 0 : 1);
   }
 });
+
+test('实盘同步按会话原单和券商单号查证，计入挂单列表中消失的成交，不代管同账户其他委托', async () => {
+  const events: PendingExecutorEvent[] = [];
+  let filled = 0;
+  const queries: string[] = [];
+  const executor = adapt({
+    id: account.executorId, modes: ['live'], place: async () => { throw Error('unexpected order'); },
+    openOrders: async () => [{ ...ORDER, clientOrderId: 'other', venueOrderId: 'manual' }],
+    async orderStatus(_, order) {
+      queries.push(order.clientOrderId + '/' + order.venueOrderId);
+      return { status: filled === 2 ? 'filled' : filled ? 'partial' : 'open', filledQty: filled, filledNotional: filled * 99 };
+    },
+  }, events);
+  await executor.recover?.({ orders: [{ ...ORDER, venueOrderId: 'v1' }] });
+  events.length = 0;
+  for (const count of [1, 1, 2, 2]) {
+    filled = count;
+    await executor.submit({ ...call('order.sync', {}), actionId: 's-' + queries.length });
+    await executor.pumpOne();
+  }
+  expect(queries).toEqual(['c1/v1', 'c1/v1', 'c1/v1', 'c1/v1']);
+  expect(events.filter(e => e.type === 'fill/fill').map(e => e.data)).toMatchObject([
+    { clientOrderId: 'c1', qty: 1, price: 99 }, { clientOrderId: 'c1', qty: 1, price: 99 },
+  ]);
+  expect(events.filter(e => e.type === 'order/filled')).toHaveLength(1);
+});
+
+test('仅有平台单号的挂单仍可恢复并按归属撤单，不信任其他订单复用的客户标签', async () => {
+  const events: PendingExecutorEvent[] = [];
+  const canceled: unknown[] = [];
+  const executor = adapt({
+    id: account.executorId, modes: ['live'], place: async () => { throw Error('unexpected order'); },
+    openOrders: async () => [{ venueOrderId: 'v1' }, { venueOrderId: 'other', clientOrderId: 'c1' }],
+    cancel: async (_, id, venueId) => { canceled.push([id, venueId]); return true; },
+    orderStatus: async () => { throw Error('unavailable'); },
+  }, events);
+  await executor.recover?.({ orders: [{ ...ORDER, venueOrderId: 'v1' }] });
+  expect(events.map(e => e.type)).toContain('order/ack');
+  await executor.drain?.();
+  expect(canceled).toEqual([['c1', 'v1']]);
+});
+
+test('实盘改价按平台单号匹配，未同步的成交或其他会话的挂单不可修改', async () => {
+  const events: PendingExecutorEvent[] = [];
+  const modified: string[] = [];
+  let filledQty = 0;
+  const executor = adapt({
+    id: account.executorId, modes: ['live'], place: async () => { throw Error('unexpected order'); },
+    openOrders: async () => [
+      { ...ORDER, clientOrderId: undefined, venueOrderId: 'v1', filledQty, type: 'limit' },
+      { ...ORDER, clientOrderId: 'other', venueOrderId: 'v2' },
+    ],
+    async modify(_, order) {
+      modified.push(order.venueOrderId!);
+      return { status: 'open', filledQty: 0, filledNotional: 0, venueOrderId: order.venueOrderId };
+    },
+    orderStatus: async () => ({ status: 'open', filledQty: 0, filledNotional: 0, venueOrderId: 'v1' }),
+  }, events);
+  await executor.recover?.({ orders: [{ ...ORDER, venueOrderId: 'v1' }] });
+  for (const [id, fills, expected] of [['other', 0, 'rejected'], ['c1', 1, 'rejected'], ['c1', 0, 'accepted']] as const) {
+    filledQty = fills;
+    await executor.submit({ ...call('order.modify', { clientOrderId: id, price: 98 }), actionId: id + fills });
+    await expect(executor.pumpOne()).resolves.toMatchObject({ status: expected });
+  }
+  expect(modified).toEqual(['v1']);
+});

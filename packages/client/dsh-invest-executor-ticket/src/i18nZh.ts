@@ -109,6 +109,7 @@ export const DICT_ZH = {
   'executor.ticket.stopLossPrice': '止损价',
   'executor.ticket.stopLossLimitPrice': '止损限价',
   'executor.ticket.timeInForce': '生效时间',
+  'executor.ticket.tif.DAY': '当日有效',
   'executor.ticket.tif.GTC': '撤销前有效',
   'executor.ticket.tif.IOC': '立即成交或取消',
   'executor.ticket.tif.FOK': '全部成交或取消',

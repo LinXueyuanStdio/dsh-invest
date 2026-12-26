@@ -1,3 +1,4 @@
+import { TIME_IN_FORCES } from '../../shared/trading/index.ts';
 import type { ExecutorSessionApi, ExecutorSessionRecord, ExecutorSessionSource } from 'dsh-invest-executor-api';
 import type { OrderForm, OrderFormPreview, OrderFormPreviewRequest } from 'dsh-invest-executor';
 import { createExecutorSessionRoutes } from 'dsh-invest-executor-api';
@@ -172,6 +173,8 @@ export function createExecutorRouteHandler(
         const qty = row?.['qty'];
         const notional = row?.['notional'];
         const price = row?.['price'];
+        const stopPrice = row?.['stopPrice'];
+        const timeInForce = row?.['timeInForce'];
         const referencePrice = row?.['referencePrice'];
         const leverage = row?.['leverage'];
         const reduceOnly = row?.['reduceOnly'];
@@ -187,6 +190,8 @@ export function createExecutorRouteHandler(
           || (notional !== undefined && (typeof notional !== 'number' || !Number.isFinite(notional) || notional <= 0))
           || (qty === undefined && notional === undefined)
           || (price !== undefined && typeof price !== 'string')
+          || (stopPrice !== undefined && typeof stopPrice !== 'string')
+          || (timeInForce !== undefined && (typeof timeInForce !== 'string' || !(TIME_IN_FORCES as readonly string[]).includes(timeInForce)))
           || (referencePrice !== undefined && typeof referencePrice !== 'string')
           || (leverage !== undefined && (typeof leverage !== 'number' || !Number.isFinite(leverage)))
           || (reduceOnly !== undefined && typeof reduceOnly !== 'boolean')
@@ -204,6 +209,8 @@ export function createExecutorRouteHandler(
           ...(qty === undefined ? {} : { qty }),
           ...(notional === undefined ? {} : { notional }),
           ...(price === undefined ? {} : { price }),
+          ...(stopPrice === undefined ? {} : { stopPrice }),
+          ...(timeInForce === undefined ? {} : { timeInForce: timeInForce as OrderFormPreviewRequest['timeInForce'] }),
           ...(referencePrice === undefined ? {} : { referencePrice }),
           ...(leverage === undefined ? {} : { leverage }),
           ...(reduceOnly === undefined ? {} : { reduceOnly }),

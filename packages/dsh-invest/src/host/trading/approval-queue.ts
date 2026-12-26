@@ -24,7 +24,7 @@ export interface ApprovalOrderBase {
   readonly basis?: string;
   readonly stopPrice?: number;
   readonly stopKind?: 'stop' | 'take-profit';
-  readonly timeInForce?: 'GTC' | 'IOC' | 'FOK';
+  readonly timeInForce?: import('../../shared/trading/types.ts').TimeInForce;
   readonly postOnly?: boolean;
   readonly trailingStop?: { readonly percent: number; readonly activationPrice?: number };
 }

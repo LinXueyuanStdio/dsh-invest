@@ -611,6 +611,7 @@ export function createPolymarketLiveExecutor(
     },
 
     async place(intent, account): Promise<unknown> {
+      if (intent.timeInForce === 'DAY') throw executionError('not-covered', 'polymarket-day-unsupported');
       const localKey = key(account, intent.clientOrderId);
       if (intent.accountId !== account.id) throw executionError('rejected', 'polymarket-account-mismatch');
       if (intent.notional !== undefined || intent.orderClass !== undefined) throw executionError('not-covered', 'polymarket-order-type');

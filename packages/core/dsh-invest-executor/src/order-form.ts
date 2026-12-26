@@ -36,7 +36,7 @@ export interface OrderFormEntry {
   /** 市价 / 条件单的参考价从哪来。 */
   readonly reference?: 'last' | 'book-mid';
   /** 这一型允许的生效方式；缺省只有 GTC。 */
-  readonly timeInForces?: readonly ('GTC' | 'IOC' | 'FOK')[];
+  readonly timeInForces?: readonly ('GTC' | 'IOC' | 'FOK' | 'DAY')[];
   /** 这一型可选的交易时段（`fields` 含 `session` 时才出现选择器）；第一项是默认。 */
   readonly sessions?: readonly OrderFormSessionOption[];
   /** 这一型的数量单位；缺省用 `OrderForm.quantity.unit`。`quote` 表示输入的是计价币金额。 */
@@ -98,6 +98,8 @@ export interface OrderFormPreviewRequest {
   readonly qty?: string;
   readonly price?: string;
   readonly referencePrice?: string;
+  readonly stopPrice?: string;
+  readonly timeInForce?: NonNullable<OrderFormEntry['timeInForces']>[number];
   readonly leverage?: number;
   readonly reduceOnly?: boolean;
   readonly session?: string;
@@ -121,7 +123,7 @@ export interface OrderFormPreview {
 
 const FIELDS: readonly string[] = ['price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'session', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'];
 const FEEDS: readonly string[] = ['book', 'ticker', 'markPrice', 'fundingRate'];
-const TIME_IN_FORCES: readonly string[] = ['GTC', 'IOC', 'FOK'];
+const TIME_IN_FORCES: readonly string[] = ['GTC', 'IOC', 'FOK', 'DAY'];
 
 function textOf(value: unknown): value is string {
   return typeof value === 'string' && value !== '';
@@ -189,7 +191,7 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
     ...(normalizedLabel === undefined ? {} : { label: normalizedLabel }),
     fields: fields as readonly OrderFormField[],
     ...(reference === undefined ? {} : { reference: reference as 'last' | 'book-mid' }),
-    ...(timeInForces === undefined ? {} : { timeInForces: timeInForces as readonly ('GTC' | 'IOC' | 'FOK')[] }),
+    ...(timeInForces === undefined ? {} : { timeInForces: timeInForces as readonly ('GTC' | 'IOC' | 'FOK' | 'DAY')[] }),
     ...(sessions === undefined ? {} : { sessions }),
     ...(quantityUnit === undefined ? {} : { quantityUnit }),
   };

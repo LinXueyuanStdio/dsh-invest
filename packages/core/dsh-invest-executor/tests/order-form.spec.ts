@@ -51,7 +51,12 @@ describe('normalizeOrderForm', () => {
     expect(normalizeOrderForm({ ...valid, settlement: { days: 3 } })).toBeUndefined();
     expect(normalizeOrderForm({ ...valid, leverage: { min: 10, max: 1, step: 1 } })).toBeUndefined();
     expect(normalizeOrderForm({ ...valid, hints: [{ zh: 'a', en: 'a' }, { zh: 'b', en: 'b' }, { zh: 'c', en: 'c' }] })).toBeUndefined();
-    expect(normalizeOrderForm({ ...valid, entries: [{ type: 'limit', fields: ['price'], timeInForces: ['DAY'] }] })).toBeUndefined();
+    expect(normalizeOrderForm({ ...valid, entries: [{ type: 'limit', fields: ['price'], timeInForces: ['INVALID'] }] })).toBeUndefined();
+  });
+
+  it('保留股票委托的当日有效默认值和其他可选时效', () => {
+    const entry = { type: 'limit', fields: ['price', 'timeInForce'], timeInForces: ['DAY', 'GTC'] };
+    expect(normalizeOrderForm({ ...valid, entries: [entry] })?.entries).toEqual([entry]);
   });
 
   it('接受 session 字段与 sessions 选项；声明了 session 却没有选项被拒', () => {

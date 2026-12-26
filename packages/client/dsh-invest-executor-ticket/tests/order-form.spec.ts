@@ -210,3 +210,14 @@ describe('order form validation', () => {
     }, 'acc-1')).toMatchObject({ type: 'bracket', takeProfitPrice: '110', stopLossPrice: '90' });
   });
 });
+
+it('股票默认 DAY，明确切换后才发送 GTC', () => {
+  const form: OrderForm = {
+    ...FORM,
+    entries: [{ type: 'limit', fields: ['price', 'timeInForce'], timeInForces: ['DAY', 'GTC'] }],
+  };
+  const draft = { ...createOrderFormDraft(form), instrument: 'XYZ', qty: '100', price: '10' };
+  expect(orderFormPreviewRequest(form, draft, 'acc-1')).toMatchObject({ timeInForce: 'DAY' });
+  expect(orderFormCall(form, draft)).toMatchObject({ call: { args: { timeInForce: 'DAY' } } });
+  expect(orderFormCall(form, { ...draft, timeInForce: 'GTC' })).toMatchObject({ call: { args: { timeInForce: 'GTC' } } });
+});

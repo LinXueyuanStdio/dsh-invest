@@ -7,7 +7,7 @@ import {
   type RecoveryOrder,
 } from 'dsh-invest-executor';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
-import { ORDER_ENTRY_TYPES, TIME_IN_FORCES } from '../../shared/trading/index.ts';
+import { ORDER_ENTRY_TYPES } from '../../shared/trading/index.ts';
 import type { OrderClass, OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
 
@@ -296,6 +296,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       : { quantityUnit: (!shares && input.trading.lotSize > 1 ? 'lot' : 'share') as 'lot' | 'share' }),
     ...(input.trading.supportsTpSl === undefined ? {} : { supportsTpSl: input.trading.supportsTpSl }),
   };
+  const allowedTifs = input.trading.timeInForces ?? ['GTC', 'IOC', 'FOK'];
   const actions: readonly ActionDescriptor[] = Object.freeze([
     {
       name: 'order.place', owner: 'executor', riskClass: 'write', capabilities,
@@ -327,7 +328,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           referencePrice: { type: ['string', 'number'], description: '市价单的参考价。' },
           stopPrice: { type: ['string', 'number'] },
           reduceOnly: { type: 'boolean' },
-          timeInForce: { type: 'string', enum: ['GTC', 'IOC', 'FOK'] },
+          ...(allowedTifs.length ? { timeInForce: { type: 'string', enum: allowedTifs } } : {}),
           postOnly: { type: 'boolean' },
           session: { type: 'string', description: '交易时段；取值由 OrderForm 的 session 字段声明。' },
           leverage: { type: 'number' },
@@ -406,7 +407,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             qty: { type: ['string', 'number'], description: '改单后的总数量（含已成交）。' },
             price: { type: ['string', 'number'], description: '改单后的限价。' },
             stopPrice: { type: ['string', 'number'], description: '改单后的条件触发价。' },
-            timeInForce: { type: 'string', enum: ['GTC', 'IOC', 'FOK'] },
+            ...(allowedTifs.length ? { timeInForce: { type: 'string', enum: allowedTifs } } : {}),
             postOnly: { type: 'boolean' },
           },
         },
@@ -444,6 +445,15 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
 
   const owned = new Set<string>();
 
+  // 券商可能只回平台单号。收到平台单号后，不能再凭可复用的客户标签认领另一张单。
+  function matchesOpenOrder(raw: unknown, clientId: string): boolean {
+    const row = record(raw);
+    const expected = orderShapes.get(clientId)?.venueOrderId;
+    const venueId = payloadText(row?.['venueOrderId']);
+    if (expected && venueId) return expected === venueId && (!row?.['clientOrderId'] || row['clientOrderId'] === clientId);
+    return row?.['clientOrderId'] === clientId || (!!expected && row?.['id'] === expected);
+  }
+
   function write(event: PendingExecutorEvent): Promise<void> | undefined {
     return input.append?.(event);
   }
@@ -464,6 +474,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       previousQty?: number; previousPrice?: number;
     } = {},
   ): Promise<void> | undefined {
+    if (status === 'filled' || status === 'canceled' || status === 'rejected') owned.delete(clientOrderId);
     const shape = orderShapes.get(clientOrderId) ?? {};
     const next = { ...shape };
     if (extra.instrument !== undefined) next.instrument = extra.instrument;
@@ -669,8 +680,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
 
   async function sync(call: ActionCall): Promise<ExecutorReceipt> {
     try {
-      const rows = await input.trading.openOrders!(tradingAccount);
-      const { synced, filled } = await syncRows(rows);
+      // 远端挂单列表是整个账户的，且已成交的单会消失。只按本会话的订单和本地累计值回查。
+      const { synced, filled } = mode === 'paper'
+        ? await syncRows(await input.trading.openOrders!(tradingAccount))
+        : await syncTracked([...owned].map((clientOrderId) => ({ ...orderShapes.get(clientOrderId), clientOrderId })), true);
       await writeSnapshot();
       return { requestId: call.actionId, status: 'accepted', data: { synced, filled } };
     } catch (error) {
@@ -804,8 +817,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     }
     const timeInForce = args['timeInForce'] === undefined
       ? undefined
-      : typeof args['timeInForce'] === 'string' && (TIME_IN_FORCES as readonly string[]).includes(args['timeInForce'])
-        ? args['timeInForce'] as (typeof TIME_IN_FORCES)[number]
+      : typeof args['timeInForce'] === 'string' && (allowedTifs as readonly string[]).includes(args['timeInForce'])
+        ? args['timeInForce'] as TimeInForce
         : null;
     if (timeInForce === null) return badArgs('timeInForce is invalid', call.actionId);
     if (timeInForce !== undefined && !limitLike) return badArgs('timeInForce is only valid on limit orders', call.actionId);
@@ -1161,7 +1174,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const timeInForceRaw = args['timeInForce'];
     const timeInForce = timeInForceRaw === undefined
       ? undefined
-      : typeof timeInForceRaw === 'string' && (TIME_IN_FORCES as readonly string[]).includes(timeInForceRaw)
+      : typeof timeInForceRaw === 'string' && (allowedTifs as readonly string[]).includes(timeInForceRaw)
         ? timeInForceRaw as TimeInForce
         : null;
     if (timeInForce === null) return badArgs('timeInForce is invalid', call.actionId);
@@ -1185,8 +1198,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       await writeError('venue-error', false, message);
       return { requestId: call.actionId, status: 'unknown', data: { code: 'venue-error', message: redactMessage(message) } };
     }
-    const row = rows.map(record).find((entry) => entry?.['clientOrderId'] === clientOrderId);
-    if (row === undefined) {
+    const matches = rows.filter((entry) => matchesOpenOrder(entry, clientOrderId));
+    const row = matches.length === 1 ? record(matches[0]) : undefined;
+    if (row === undefined || (mode !== 'paper' && !owned.has(clientOrderId))) {
       return { requestId: call.actionId, status: 'rejected', data: { code: 'unknown-order', message: '没有找到这张挂单' } };
     }
     const instrument = refOf(row['instrument']);
@@ -1199,6 +1213,11 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const rowPrice = positive(row['price']) ?? 0;
     const filledQty = nonNegative(row['filledQty']) ?? 0;
     const venueOrderId = payloadText(row['venueOrderId']);
+    const local = orderShapes.get(clientOrderId);
+    if (mode !== 'paper' && ((local?.filledQty ?? 0) !== filledQty ||
+      (local?.qty !== undefined && local.qty !== rowQty) || (local?.side !== undefined && local.side !== side))) {
+      return badArgs('order changed, sync before modifying', call.actionId);
+    }
     const rowType = row['type'] === 'limit' ? 'limit' as const : row['type'] === 'market' ? 'market' as const : undefined;
     if (rowType === 'market' && price !== undefined) {
       return badArgs('price cannot be changed on a market order', call.actionId);
@@ -1210,6 +1229,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       instrument,
       side: side ?? 'buy',
       type: rowType ?? 'limit',
+      ...(positive(row['triggerPrice']) === undefined ? {} : {triggerPrice: positive(row['triggerPrice'])}),
       qty: rowQty,
       price: rowPrice,
       filledQty,
@@ -1311,6 +1331,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             qty: order.qty ?? 0,
             price: order.price ?? 0,
             filledQty: order.filledQty ?? 0,
+            ...(order.filledNotional === undefined ? {} : { filledNotional: order.filledNotional }),
             ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
             createdAt: 0,
           };
@@ -1328,8 +1349,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           open = memo.get('open');
         }
         if (open !== undefined) {
-          const openIds = new Set(open.map((row) => record(row)?.['clientOrderId']).filter((value): value is string => typeof value === 'string'));
-          await writeOrder(id, openIds.has(id) ? 'ack' : 'unknown', {
+          const found = open.some((row) => matchesOpenOrder(row, id));
+          await writeOrder(id, found ? 'ack' : 'unknown', {
+            ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
             ...(order.qty === undefined ? {} : { qty: order.qty }),
             ...(order.price === undefined ? {} : { price: order.price }),
             ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
@@ -1380,19 +1402,12 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     }
   }
 
-  /**
-   * 周期性同步：只写**增量**成交与终态。
-   *
-   * 与 `recover` 的差别是不能把「查不到」写成 `unknown` —— 每一轮都查一次时，
-   * 一张正常挂着的单不该因此变成待人工确认。已成交/已撤/被拒才收口。
-   */
-  async function syncOrders(sync: {
-    readonly orders: readonly RecoveryOrder[];
-    readonly knownOrderIds?: readonly string[];
-  }): Promise<void> {
+  async function syncTracked(orders: readonly RecoveryOrder[], manual: boolean) {
+    let synced = 0;
+    let filled = 0;
     /* 没有 orderStatus 的执行器仍然可以 advance；挂单循环直接跳过。 */
     const orderStatus = input.trading.orderStatus;
-    for (const order of sync.orders) {
+    for (const order of orders) {
       if (orderStatus === undefined) break;
       const id = order.clientOrderId;
       if (order.instrument === undefined) continue;
@@ -1408,14 +1423,20 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           qty: order.qty ?? 0,
           price: order.price ?? 0,
           filledQty: order.filledQty ?? 0,
+          ...(order.filledNotional === undefined ? {} : { filledNotional: order.filledNotional }),
           ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
           createdAt: 0,
         };
         view = await orderStatus(tradingAccount, resting);
-      } catch {
+      } catch (error) {
+        if (manual) throw error;
         continue;
       }
-      if (view === undefined || view.status === 'unknown') continue;
+      if (view === undefined || view.status === 'unknown') {
+        if (manual) throw new Error('order-sync-unconfirmed');
+        continue;
+      }
+      synced += 1;
       const recent = orderShapes.get(id);
       const prior = recent && (recent.filledQty ?? 0) > (order.filledQty ?? 0) ? recent : order;
       const already = prior.filledQty ?? 0;
@@ -1428,6 +1449,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ? undefined
         : Math.max(0, view.feeNotional - (prior.feeNotional ?? 0));
       if (deltaQty > 0 && price !== undefined) {
+        filled += 1;
         await writeFill(id, {
           qty: deltaQty,
           price, notional: positive(deltaNotional),
@@ -1450,21 +1472,35 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       if (view.status === 'filled') {
         await writeOrder(id, 'filled', extra);
         await writeState();
-        if (deltaQty > 0) await writeSnapshot();
+        if (!manual && deltaQty > 0) await writeSnapshot();
       } else if (view.status === 'canceled' || view.status === 'expired') {
         await writeOrder(id, 'canceled', extra);
         await writeState();
-        if (deltaQty > 0) await writeSnapshot();
+        if (!manual && deltaQty > 0) await writeSnapshot();
       } else if (view.status === 'rejected') {
         await writeOrder(id, 'rejected', extra);
         await writeState();
-        if (deltaQty > 0) await writeSnapshot();
+        if (!manual && deltaQty > 0) await writeSnapshot();
       } else if (deltaQty > 0) {
         await writeOrder(id, 'partial', extra);
-        await writeSnapshot();
+        if (!manual) await writeSnapshot();
       }
     }
 
+    return { synced, filled };
+  }
+
+  /**
+   * 周期性同步：只写**增量**成交与终态。
+   *
+   * 与 `recover` 的差别是不能把「查不到」写成 `unknown` —— 每一轮都查一次时，
+   * 一张正常挂着的单不该因此变成待人工确认。已成交/已撤/被拒才收口。
+   */
+  async function syncOrders(sync: {
+    readonly orders: readonly RecoveryOrder[];
+    readonly knownOrderIds?: readonly string[];
+  }): Promise<void> {
+    await syncTracked(sync.orders, false);
     if (typeof input.trading.advance !== 'function') return;
     const journaled = new Set(sync.knownOrderIds ?? []);
     const acknowledged = [...new Set([...writtenEffectIds, ...journaled])];
@@ -1547,10 +1583,11 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     } catch {
       return;
     }
-    for (const row of rows) {
-      const clientOrderId = record(row)?.['clientOrderId'];
+    const ids = mode === 'paper'
+      ? rows.map((row) => record(row)?.['clientOrderId'])
+      : [...owned].filter((id) => rows.filter((row) => matchesOpenOrder(row, id)).length === 1);
+    for (const clientOrderId of ids) {
       if (typeof clientOrderId !== 'string' || clientOrderId === '') continue;
-      if (mode !== 'paper' && !owned.has(clientOrderId)) continue;
       try {
         await cancelAndRecord(clientOrderId);
       } catch (error) {
@@ -1633,6 +1670,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (groupClass !== undefined && !(input.trading.orderEntryTypes ?? []).includes(groupClass)) {
       return { ok: false, issues: ['unsupported-order-type'] };
     }
+    const conditional = request.type === 'stop-limit' || request.type === 'stop-market'
+      || request.type === 'take-profit-limit' || request.type === 'take-profit-market';
+    const stopPrice = amountOf(request.stopPrice);
+    if (conditional ? stopPrice === undefined : request.stopPrice !== undefined) return { ok: false, issues: ['bad-trigger'] };
+    if (request.timeInForce !== undefined && (!limitLike || !allowedTifs.includes(request.timeInForce))) {
+      return { ok: false, issues: ['unsupported-tif'] };
+    }
     const referencePrice = amountOf(request.referencePrice) ?? price;
     if (limitLike && price === undefined) return { ok: false, issues: ['bad-price'] };
     if (marketLike && referencePrice === undefined) return { ok: false, issues: ['bad-price'] };
@@ -1682,6 +1726,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             : { stopLoss: { stopPrice: stopLossPrice, ...(stopLossLimitPrice === undefined ? {} : { limitPrice: stopLossLimitPrice }) } }),
         }),
       basis: 'order-preview',
+      ...(stopPrice === undefined ? {} : { stopPrice }),
+      ...(request.timeInForce === undefined ? {} : { timeInForce: request.timeInForce }),
       ...(request.leverage === undefined ? {} : { leverage: request.leverage }),
       ...(request.reduceOnly === true ? { reduceOnly: true } : {}),
       ...(request.session === undefined ? {} : { session: request.session }),

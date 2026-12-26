@@ -55,8 +55,8 @@ function idOf(value: unknown): string | undefined {
   if (typeof value === 'string' && value !== '') return value;
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     const row = value as Record<string, unknown>;
-    // 交易所的挂单行两种形状：OpenOrderView 带 clientOrderId，原始 payload 带 id。
-    const id = row['clientOrderId'] ?? row['id'];
+    // 有些券商不返回客户单号，只能与账本里的平台单号对齐。
+    const id = row['clientOrderId'] ?? row['venueOrderId'] ?? row['id'];
     if (typeof id === 'string' && id !== '') return id;
   }
   return undefined;

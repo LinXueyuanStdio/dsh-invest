@@ -180,7 +180,7 @@ it('GET order-form 缺参数是 400，正常回 form', async () => {
 });
 
 it('POST order-preview 回 { preview }，并校验必填字段', async () => {
-  const body = { accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10' };
+  const body = { accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'stop-limit', qty: '100', price: '10', stopPrice: '9', timeInForce: 'DAY' };
   const calls: unknown[] = [];
   const handler = createExecutorRouteHandler({
     api: {} as ExecutorSessionApi,

@@ -109,6 +109,7 @@ export const DICT_EN = {
   'executor.ticket.stopLossPrice': 'Stop-loss price',
   'executor.ticket.stopLossLimitPrice': 'Stop-loss limit',
   'executor.ticket.timeInForce': 'Time in force',
+  'executor.ticket.tif.DAY': 'Day',
   'executor.ticket.tif.GTC': 'GTC',
   'executor.ticket.tif.IOC': 'IOC',
   'executor.ticket.tif.FOK': 'FOK',

@@ -134,7 +134,7 @@ export function ProviderOrderFormTicket(props: ProviderOrderFormTicketProps): Re
       qty: seed.qty,
       price: seed.price ?? base.price,
       reduceOnly: seed.reduceOnly === true,
-      timeInForce: tifs.includes('GTC') ? 'GTC' : tifs[0]!,
+      timeInForce: tifs[0]!,
     };
   });
   useEffect(() => {

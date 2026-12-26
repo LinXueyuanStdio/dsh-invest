@@ -11,7 +11,7 @@ export function unitNotional(quantity: OrderForm['quantity'], price: number | un
 }
 
 export type OrderFormSide = 'buy' | 'sell';
-export type OrderFormTimeInForce = 'GTC' | 'IOC' | 'FOK';
+export type OrderFormTimeInForce = NonNullable<OrderFormEntry['timeInForces']>[number];
 
 /** 票据认识的下单类型。 */
 export type OrderType =
@@ -303,6 +303,8 @@ export function orderFormPreviewRequest(
     qty: draft.qty,
     ...(unit === 'quote' ? { notional: Number(draft.qty) } : {}),
     ...(fields.has('price') ? { price: draft.price } : {}),
+    ...(fields.has('triggerPrice') ? { stopPrice: draft.triggerPrice } : {}),
+    ...(fields.has('timeInForce') ? { timeInForce: draft.timeInForce } : {}),
     ...(fields.has('takeProfitPrice') && draft.takeProfitPrice.trim() !== '' ? { takeProfitPrice: draft.takeProfitPrice } : {}),
     ...(fields.has('stopLossPrice') && draft.stopLossPrice.trim() !== '' ? { stopLossPrice: draft.stopLossPrice } : {}),
     ...(fields.has('stopLossLimitPrice') && draft.stopLossLimitPrice.trim() !== '' ? { stopLossLimitPrice: draft.stopLossLimitPrice } : {}),

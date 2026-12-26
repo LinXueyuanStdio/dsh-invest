@@ -427,6 +427,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
+      if (intent.timeInForce === 'DAY') throw executionError('not-covered', 'binance-day-unsupported');
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = upstreamTickerOf(intent.instrument);
@@ -444,7 +445,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (intent.type === 'market') {
         const quoteAsset = baseQuoteOf(intentTickerOf(intent))?.quote ?? '';
         if (quoteAsset === 'USDT') {
-          const ticker = await tickerPrice(account, symbol);
+          await tickerPrice(account, symbol);
         }
       }
       /*

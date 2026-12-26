@@ -961,3 +961,16 @@ test('反向合约未给成交价时保留待对账状态，不能把面值当�
   expect(sink.events.map(event => event.type)).not.toContain('fill/fill');
   expect(sink.events.map(event => event.type)).not.toContain('order/filled');
 });
+
+test('预览与下单使用相同的时效和触发价，拒绝未声明的时效', async () => {
+  const seen: OrderIntent[] = [];
+  const executor = adapt(legacy({
+    timeInForces: ['DAY', 'GTC'],
+    previewOrder: async (intent) => { seen.push(intent); return { qty: 2, price: 10, notional: 20 }; },
+  }));
+  const request = { accountId: 'acc-1', ticker: 'ABC', side: 'buy', type: 'stop-limit', qty: '2', price: '10', stopPrice: '9' } as const;
+  await executor.previewOrder!({ ...request, timeInForce: 'DAY' });
+  expect(seen[0]).toMatchObject({ type: 'limit', limitPrice: 10, stopPrice: 9, timeInForce: 'DAY' });
+  await expect(executor.previewOrder!({ ...request, timeInForce: 'IOC' })).resolves.toMatchObject({ ok: false });
+  expect(seen).toHaveLength(1);
+});
