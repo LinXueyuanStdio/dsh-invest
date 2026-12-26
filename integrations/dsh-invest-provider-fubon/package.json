@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-fubon",
   "description": "富邦证券 · 台股 · 富邦 SDK。测试与实盘账户，支持限价委托。 | Fubon Neo · Taiwan equities · Fubon SDK. Test and live accounts with limit orders.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

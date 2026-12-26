@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-tiger",
   "description": "老虎证券 · 美股 · 签名认证。测试与实盘账户，支持限价委托。 | Tiger Brokers · US equities · signed API. Test and live accounts with limit orders.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
