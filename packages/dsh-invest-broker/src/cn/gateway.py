@@ -1,0 +1,148 @@
+"""Single-account, single-threaded local SDK gateway. No remote endpoints."""
+import hashlib
+import hmac
+import json
+import math
+import os
+import re
+import sqlite3
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("broker check failed")
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+class Gateway:
+    def __init__(self, adapter, provider, mode, account, instance, secret, trading, database):
+        self.adapter = adapter
+        self.identity = dict(provider=provider, mode=mode, account=account, instance=instance)
+        self.secret = bytes.fromhex(secret)
+        self.trading = trading
+        self.db = sqlite3.connect(database, timeout=1)
+        self.db.execute("CREATE TABLE IF NOT EXISTS requests(nonce TEXT PRIMARY KEY, at INTEGER)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS orders(client TEXT PRIMARY KEY, venue TEXT)")
+
+    def sign(self, data):
+        return hmac.new(self.secret, data, hashlib.sha256).hexdigest()
+
+    def handle(self, body, signature):
+        require(hmac.compare_digest(self.sign(body), signature))
+        req = json.loads(body)
+        require(all(req.get(k) == v for k, v in self.identity.items()))
+        now = int(time.time() * 1000)
+        require(type(req["at"]) is int and abs(req["at"] - now) <= 5000)
+        nonce = req["nonce"]
+        require(re.fullmatch("[0-9a-f]{32}", nonce))
+        with self.db:
+            self.db.execute("DELETE FROM requests WHERE at < ?", (now - 5000,))
+            self.db.execute("INSERT INTO requests VALUES (?,?)", (nonce, req["at"]))
+        result = self.execute(req["operation"], req.get("args"))
+        payload = json.dumps(result, allow_nan=False, separators=(",", ":"))
+        signature = self.sign((nonce + "." + payload).encode())
+        return json.dumps(dict(payload=payload, signature=signature)).encode()
+
+    def execute(self, operation, args):
+        if operation == "snapshot":
+            result = self.adapter.snapshot()
+            require(isinstance(result, dict) and isinstance(result.get("positions"), list))
+            return dict(result, readOnly=not self.trading or result.get("readOnly", False))
+        require(operation in ("place", "status", "cancel"))
+        client = args["clientOrderId"]
+        require(isinstance(client, str) and 0 < len(client) <= 256)
+        client_hash = digest(client)
+        if operation == "place":
+            require(self.trading and args["side"] in ("buy", "sell"))
+            require(type(args["qty"]) is int and args["qty"] > 0)
+            require(type(args["price"]) in (float, int) and math.isfinite(args["price"]) and args["price"] > 0)
+            require(isinstance(args["ticker"], str) and args["ticker"])
+            # Reserve durably before calling the SDK. An interrupted submission
+            # remains reserved until reconciled manually, even across restarts.
+            with self.db:
+                self.db.execute("INSERT INTO orders(client) VALUES (?)", (client_hash,))
+            venue = self.adapter.place(args)
+            require(isinstance(venue, str) and venue.strip() and venue != "0")
+            with self.db:
+                self.db.execute("UPDATE orders SET venue=? WHERE client=?", (digest(venue), client_hash))
+            return venue
+        row = self.db.execute("SELECT venue FROM orders WHERE client=?", (client_hash,)).fetchone()
+        require(row and row[0] == digest(args["venueOrderId"]))
+        if operation == "status":
+            return self.adapter.status(args)
+        require(self.trading)
+        return self.adapter.cancel(args)
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 3
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        try:
+            require(self.path == "/broker" and self.headers.get("Host") == "127.0.0.1:%d" % self.server.server_port)
+            require("Origin" not in self.headers and "Transfer-Encoding" not in self.headers)
+            require(self.headers.get("Content-Type") == "application/json")
+            size = int(self.headers["Content-Length"])
+            require(0 < size <= 16384)
+            body = self.rfile.read(size)
+            require(len(body) == size)
+            data = self.server.gateway.handle(body, self.headers["X-Broker-Signature"])
+        except Exception:
+            self.send_response(400)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def serve(provider, factory, modes=("live",)):
+    mode = os.environ["BROKER_MODE"]
+    account = os.environ["BROKER_ACCOUNT"]
+    instance = os.environ["BROKER_INSTANCE"]
+    port = int(os.environ["BROKER_PORT"])
+    secret = os.environ.pop("BROKER_SECRET")
+    trading = os.environ.get("BROKER_TRADING") == "1"
+    require(1024 <= port <= 65535 and re.fullmatch("[0-9a-f]{64}", secret))
+    require(mode in modes and mode in ("testnet", "live") and account.strip() and instance.strip())
+    folder = Path.home() / ".dsh-invest-broker"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    database = folder / (digest(json.dumps([provider, mode, account, instance])) + ".sqlite")
+    with HTTPServer(("127.0.0.1", port), Handler) as server:
+        adapter = factory(mode, account, instance)
+        try:
+            server.gateway = Gateway(adapter, provider, mode, account, instance, secret, trading, database)
+            server.serve_forever()
+        finally:
+            if hasattr(adapter, "close"):
+                adapter.close()
+
+
+def check_mainland_order(order):
+    from decimal import Decimal
+
+    require(re.fullmatch(r"(?:60[0135][0-9]{3}\.SH|(?:00[0123]|30[01])[0-9]{3}\.SZ)", order["ticker"]))
+    require(order["qty"] % 100 == 0 and order["qty"] <= 2**31 - 1)
+    require(Decimal(str(order["price"])) % Decimal("0.01") == 0)
+
+
+def progress(status, quantity, traded, price):
+    require(0 <= traded <= quantity and quantity > 0)
+    require(status != "filled" or traded == quantity)
+    result = dict(status=status, filledQty=traded)
+    if traded:
+        require(price > 0 and math.isfinite(price))
+        result["avgPrice"] = price
+    return result
