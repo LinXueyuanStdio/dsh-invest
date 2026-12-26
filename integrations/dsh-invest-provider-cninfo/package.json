@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-cninfo",
   "description": "沪深京上市公司公告，按标的检索；无需 API Key，免费；可选。 | Shanghai, Shenzhen and Beijing listed-company filings, searchable by symbol; no API key needed, free; optional.",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

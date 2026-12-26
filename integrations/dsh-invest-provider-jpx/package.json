@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-jpx",
   "description": "东京证券交易所（JPX）上市名录与 J-Quants 日线；名录免 Key，日线需 J-Quants API Key（免费档延迟 12 周）；可选。 | JPX listed companies plus J-Quants daily candles; the directory needs no key, daily bars need a J-Quants API key (free plan delayed 12 weeks); optional.",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
