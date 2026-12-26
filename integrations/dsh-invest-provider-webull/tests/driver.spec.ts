@@ -31,7 +31,7 @@ it('binds client ids to the account and confirms cancel after partial fill', asy
   const venueOrderId = await driver.place(ctx, { ticker: 'AAPL', side: 'buy', qty: 3, price: 1, clientOrderId });
   const ref = { clientOrderId, venueOrderId };
   const row = { client_order_id: venueOrderId, status: 'CANCELLED', filled_quantity: 2, filled_price: '1.0' };
-  expect(await driver.cancel(fixture([{}, row]), ref)).toBe(true);
+  expect(await driver.cancel(fixture([{ ...row, status: 'PARTIALLY_FILLED' }, {}, row]), ref)).toBe(true);
   expect(await driver.status(fixture([{ orders: [row] }]), ref)).toEqual({
     status: 'canceled',
     filledQty: 2,
@@ -61,4 +61,40 @@ it.each(['testnet', 'live'] as const)('routes Connect via %s without leaking per
     driver.place({ ...ctx, credentials: { ...ctx.credentials, appKey: 'personal' } }, ticket),
   ).rejects.toThrow();
   expect(calls).toBe(1);
+});
+
+it('checks the owner and current state before cancellation, including terminal and unknown states', async () => {
+  const clientOrderId = 'mine';
+  const venueOrderId = await driver.place(fixture(['echo']), {
+    ticker: 'AAPL',
+    side: 'sell',
+    qty: 3,
+    price: 1,
+    clientOrderId,
+  });
+  const ref = { clientOrderId, venueOrderId };
+  const row = { client_order_id: venueOrderId, status: 'CANCELED', filled_quantity: 0 };
+  for (const [status, canceled] of [
+    ['CANCELED', true],
+    ['OTHER', false],
+  ] as const) {
+    const ctx = fixture([{ ...row, status }]);
+    await expect(driver.cancel(ctx, ref)).resolves.toBe(canceled);
+  }
+  await expect(driver.cancel(fixture([{ account_id: 'different', orders: [row] }]), ref)).rejects.toThrow();
+  await expect(
+    driver.status(fixture([{ ...row, status: 'FILLED', quantity: '3', filled_quantity: 1, filled_price: 1 }]), ref),
+  ).rejects.toThrow();
+});
+
+it('distinguishes a matching rejection from an unrelated order response', async () => {
+  const ticket = { ticker: 'AAPL', side: 'buy' as const, qty: 1, price: 10, clientOrderId: 'abc' };
+  const client_order_id = await driver.place(fixture(['echo']), ticket);
+  await expect(driver.place(fixture([{ client_order_id, status: 'REJECTED' }]), ticket)).rejects.toMatchObject({
+    code: 'rejected',
+  });
+  await expect(driver.place(fixture([{ client_order_id, account_id: 'other' }]), ticket)).rejects.toThrow();
+  await expect(
+    driver.place(fixture([{ client_order_id: 'other', status: 'REJECTED' }]), ticket),
+  ).rejects.not.toMatchObject({ code: 'rejected' });
 });

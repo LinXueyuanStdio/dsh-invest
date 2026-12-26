@@ -51,3 +51,25 @@ it('checks partial execution details and distinguishes completed from canceled',
   await expect(driver.status(fixture([{ ...row, CumQty: 90 }]).ctx, ref)).rejects.toThrow();
   await expect(driver.status(fixture([{ ...row, AccountType: 2 }]).ctx, ref)).rejects.toThrow();
 });
+it('keeps partial fills during modification and only cancels a working order', async () => {
+  const pending = { ...row, State: 4 };
+  const { ctx, calls } = fixture(
+    [pending],
+    [pending],
+    [{ ...row, State: 5, Details: [...row.Details, { RecType: 6 }] }],
+  );
+  await expect(driver.status(ctx, ref)).resolves.toEqual({ status: 'open', filledQty: 100, avgPrice: 22 });
+  await expect(driver.cancel(ctx, ref)).resolves.toBe(false);
+  await expect(driver.cancel(ctx, ref)).resolves.toBe(true);
+  expect(calls.every((c) => c.method === 'GET')).toBe(true);
+});
+it('does not cancel if reported fills exceed the order or include an invalid trade', async () => {
+  for (const bad of [
+    { ...row, OrderQty: 50 },
+    { ...row, Details: [{ RecType: 8, Qty: 100, Price: -1 }] },
+  ]) {
+    const { ctx, calls } = fixture([bad]);
+    await expect(driver.cancel(ctx, ref)).rejects.toThrow();
+    expect(calls).toHaveLength(1);
+  }
+});

@@ -19,7 +19,15 @@ function receipt(value: unknown) {
   if (response.Result !== 0) throw Error('Unconfirmed terminal request');
   return identifier(response.OrderId);
 }
-async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+function orderStatus(state: number, details: Record<string, unknown>[], filled: boolean): Progress['status'] {
+  if (state !== 5) return [1, 2, 3, 4].includes(state) ? 'open' : 'unknown';
+  if (filled) return 'filled';
+  if (details.some((d) => d.RecType === 6)) return 'canceled';
+  if (details.some((d) => d.RecType === 3 || d.RecType === 7)) return 'expired';
+  return 'unknown';
+}
+
+async function lookup(ctx: BrokerContext, ref: OrderRef) {
   const rows = list(
     await request(ctx, '/orders?product=1&details=true&id=' + encodeURIComponent(identifier(ref.venueOrderId))),
   );
@@ -27,29 +35,29 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
   if (rows.length !== 1 || order?.ID !== ref.venueOrderId || order.AccountType !== 4 || order.CashMargin !== 1)
     throw Error('Unknown order');
   const details = list(order.Details);
-  const fills = details.filter((d) => d.RecType === 8);
+  const qty = number(order.OrderQty);
   const filledQty = number(order.CumQty);
-  if (fills.reduce((s, d) => s + number(d.Qty), 0) !== filledQty) throw Error('Incomplete execution details');
+  let shares = 0;
+  let amount = 0;
+  for (const detail of details) {
+    if (detail.RecType !== 8) continue;
+    const size = number(detail.Qty);
+    const price = number(detail.Price);
+    if (!Number.isSafeInteger(size) || size <= 0 || price <= 0) throw Error('Invalid execution');
+    shares += size;
+    amount += size * price;
+  }
+  if (!Number.isSafeInteger(qty) || qty <= 0 || filledQty > qty || shares !== filledQty || !Number.isFinite(amount)) {
+    throw Error('Inconsistent execution details');
+  }
   const state = number(order.State);
-  const result: Progress['status'] =
-    state !== 5
-      ? [1, 2, 3, 4].includes(state)
-        ? 'open'
-        : 'unknown'
-      : details.some((d) => d.RecType === 6)
-        ? 'canceled'
-        : details.some((d) => d.RecType === 3)
-          ? 'expired'
-          : details.some((d) => d.RecType === 7)
-            ? 'rejected'
-            : filledQty === order.OrderQty && filledQty > 0
-              ? 'filled'
-              : 'unknown';
-  return {
-    status: result,
+  const progress: Progress = {
+    status: orderStatus(state, details, filledQty === qty),
     filledQty,
-    ...(filledQty ? { avgPrice: fills.reduce((s, d) => s + number(d.Qty) * number(d.Price), 0) / filledQty } : {}),
+    ...(filledQty ? { avgPrice: amount / filledQty } : {}),
   };
+  // State 4 已在发送更正或撤单，仍需对账，不能再次发送撤单。
+  return { progress, canCancel: state === 3 && filledQty < qty };
 }
 export const driver: BrokerDriver = {
   id: 'kabu',
@@ -94,11 +102,14 @@ export const driver: BrokerDriver = {
       }),
     );
   },
-  status,
+  async status(ctx, ref) {
+    return (await lookup(ctx, ref)).progress;
+  },
   async cancel(ctx, ref) {
-    if ((await status(ctx, ref)).status !== 'open') return false;
+    const { progress, canCancel } = await lookup(ctx, ref);
+    if (!canCancel) return progress.status === 'canceled';
     if (receipt(await request(ctx, '/cancelorder', 'PUT', { OrderId: ref.venueOrderId })) !== ref.venueOrderId)
       throw Error('Mismatched cancel');
-    return (await status(ctx, ref)).status === 'canceled';
+    return (await lookup(ctx, ref)).progress.status === 'canceled';
   },
 };

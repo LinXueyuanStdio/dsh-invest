@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { identifier, json, list, number, record } from 'dsh-invest-broker';
+import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
 
 function account(ctx: BrokerContext) {
@@ -41,7 +41,9 @@ export function signed(
 }
 async function request(ctx: BrokerContext, path: string, query: Record<string, string>, payload?: object) {
   const { appKey, appSecret, token, connectToken } = ctx.credentials;
-  if (connectToken && (appKey || appSecret || token)) throw Error('Mixed Webull authentication');
+  if (connectToken ? appKey || appSecret || token : !appKey || !appSecret) {
+    throw executionError('unauthorized', 'Expected one Webull authentication method.');
+  }
   const sandbox = ctx.mode === 'testnet';
   const host = connectToken
     ? sandbox
@@ -86,6 +88,20 @@ function refOf(ctx: BrokerContext, ref: OrderRef) {
   if (client_order_id !== ref.venueOrderId) throw Error('Order mismatch');
   return { account_id: account(ctx), client_order_id };
 }
+const states: Record<string, Progress['status']> = {
+  FILLED: 'filled',
+  CANCELLED: 'canceled',
+  CANCELED: 'canceled',
+  EXPIRED: 'expired',
+  REJECTED: 'rejected',
+  PARTIALLY_FILLED: 'open',
+  SUBMITTED: 'open',
+  WORKING: 'open',
+  PENDING: 'open',
+  PARTIAL_FILLED: 'open',
+  NEW: 'open',
+};
+
 async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
   const query = refOf(ctx, ref);
   const detail = record(await request(ctx, '/trading/orders/get', query));
@@ -94,29 +110,26 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
   if (
     !order ||
     rows.length !== 1 ||
+    (detail.account_id !== undefined && detail.account_id !== query.account_id) ||
     order.client_order_id !== query.client_order_id ||
     (order.account_id !== undefined && order.account_id !== query.account_id)
   )
     throw Error('Order mismatch');
-  const states: Record<string, Progress['status']> = {
-    FILLED: 'filled',
-    CANCELLED: 'canceled',
-    CANCELED: 'canceled',
-    EXPIRED: 'expired',
-    REJECTED: 'rejected',
-    PARTIALLY_FILLED: 'open',
-    SUBMITTED: 'open',
-    WORKING: 'open',
-    PENDING: 'open',
-    PARTIAL_FILLED: 'open',
-    NEW: 'open',
-  };
+  const state = identifier(order.status);
+  const status = Object.hasOwn(states, state) ? states[state]! : 'unknown';
   const filledQty = number(order.filled_quantity);
-  return {
-    status: states[identifier(order.status)] ?? 'unknown',
-    filledQty,
-    ...(filledQty ? { avgPrice: number(order.filled_price) } : {}),
-  };
+  const qty = order.quantity === undefined ? undefined : number(order.quantity);
+  const avgPrice = filledQty ? number(order.filled_price) : undefined;
+  if (
+    !Number.isSafeInteger(filledQty) ||
+    filledQty < 0 ||
+    (avgPrice !== undefined && avgPrice <= 0) ||
+    (qty !== undefined && (!Number.isSafeInteger(qty) || qty <= 0 || filledQty > qty)) ||
+    (status === 'filled' && (filledQty === 0 || (qty !== undefined && filledQty !== qty))) ||
+    (status === 'open' && filledQty === qty)
+  )
+    throw Error('Inconsistent Webull fill');
+  return { status, filledQty, ...(avgPrice === undefined ? {} : { avgPrice }) };
 }
 export const driver: BrokerDriver = {
   id: 'webull',
@@ -192,11 +205,19 @@ export const driver: BrokerDriver = {
         },
       ),
     );
-    if (result.client_order_id !== client_order_id || result.status === 'REJECTED') throw Error('Unconfirmed order');
+    if (
+      result.client_order_id !== client_order_id ||
+      (result.account_id !== undefined && result.account_id !== account(ctx))
+    ) {
+      throw Error('Unconfirmed order');
+    }
+    if (result.status === 'REJECTED') throw executionError('rejected', 'Webull rejected the order.');
     return client_order_id;
   },
   status,
   async cancel(ctx, ref) {
+    const current = await status(ctx, ref);
+    if (current.status !== 'open') return current.status === 'canceled';
     await request(ctx, '/trading/orders/cancel', {}, refOf(ctx, ref));
     return (await status(ctx, ref)).status === 'canceled';
   },
