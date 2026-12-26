@@ -5,26 +5,24 @@ async function expectCompactTopics(shelf: Locator) {
   const cards = await shelf.locator('button').evaluateAll(buttons => buttons.map(button => {
     const art = button.querySelector('svg')!.getBoundingClientRect();
     const label = button.querySelector('span')!.getBoundingClientRect();
-    const count = button.querySelector('strong')!.getBoundingClientRect();
     return {
       top: button.offsetTop, width: button.offsetWidth, height: button.offsetHeight,
-      gap: Math.min(label.top, count.top) - art.bottom,
-      textGap: count.left - label.right,
-      aligned: Math.abs(label.top - count.top) < 2,
+      gap: label.top - art.bottom,
+      inset: (button.offsetWidth - Math.max(art.width, label.width)) / 2,
+      offset: Math.abs(label.left + label.width / 2 - art.left - art.width / 2),
       overflow: button.scrollWidth - button.clientWidth,
     };
   }));
   expect(cards.length).toBeGreaterThan(1);
   expect(new Set(cards.map(card => card.top)).size).toBe(1);
   for (const card of cards) {
-    expect(card.width).toBeLessThanOrEqual(116);
+    expect(card.width).toBeGreaterThanOrEqual(44);
+    expect(card.inset).toBeLessThanOrEqual(6);
     expect(card.height).toBeGreaterThanOrEqual(44);
     expect(card.height).toBeLessThanOrEqual(60);
     expect(card.gap).toBeGreaterThanOrEqual(0);
     expect(card.gap).toBeLessThanOrEqual(4);
-    expect(card.aligned).toBe(true);
-    expect(card.textGap).toBeGreaterThanOrEqual(0);
-    expect(card.textGap).toBeLessThanOrEqual(8);
+    expect(card.offset).toBeLessThanOrEqual(1);
     expect(card.overflow).toBeLessThanOrEqual(1);
   }
 }

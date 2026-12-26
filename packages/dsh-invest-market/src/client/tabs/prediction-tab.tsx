@@ -198,10 +198,10 @@ export function PredictionTab(page: MarketTabProps): ReactNode {
     const state = boards[venue];
     if (state.status === 'ready') samples.set(venue, state.value.rows);
   }
-  const { counts, active, filter } = groupTopics(samples, now, selected);
+  const { present, active, filter } = groupTopics(samples, now, selected);
   return (
     <div className="dsh-invest-market-page">
-      <TopicShelf counts={counts} active={filter} rows={[...active.values()].flat()} now={now} choose={choose} t={t} />
+      <TopicShelf present={present} active={filter} rows={[...active.values()].flat()} now={now} choose={choose} t={t} />
       {visible.map((venue) => {
         const state = boards[venue];
         return (

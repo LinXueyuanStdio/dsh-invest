@@ -10,7 +10,7 @@ export const PREDICTION_CSS = `
 .dsh-invest-market-topic-grid {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: clamp(96px, 10% - 6px, 112px);
+  grid-auto-columns: minmax(54px, max-content);
   gap: 6px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -20,12 +20,11 @@ export const PREDICTION_CSS = `
 .dsh-invest-market-topic-grid button {
   --tint: color-mix(in srgb, var(--topic) 13%, var(--market-card));
   display: grid;
-  grid-template-columns: repeat(2, max-content);
   place-content: center;
   place-items: center;
-  gap: 1px 5px;
+  gap: 1px;
   scroll-snap-align: start;
-  padding: 2px 5px 3px;
+  padding: 2px 3px 3px;
   border: 1px solid color-mix(in srgb, var(--topic) 25%, transparent);
   border-radius: 10px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--topic) 29%, var(--market-card)), var(--tint) 80%);
@@ -36,10 +35,7 @@ export const PREDICTION_CSS = `
   font-weight: 500;
   cursor: pointer;
 }
-.dsh-invest-market-topic-grid strong { font-size: 14px; font-weight: 600; line-height: 1.1; }
 .dsh-invest-market-topic-grid svg {
-  grid-column: 1 / -1;
-  grid-row: 1;
   width: 43px;
   height: 36px;
   color: var(--topic);

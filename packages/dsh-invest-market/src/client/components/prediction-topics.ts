@@ -22,20 +22,17 @@ export function topicOf(row: PredictionMarket): Topic {
 }
 
 export function groupTopics(boards: ReadonlyMap<PredictionVenue, readonly PredictionMarket[]>, now: number, selected: Topic | 'all') {
-  const counts = new Map<Topic, number>();
+  const present = new Set<Topic>();
   const active = new Map<PredictionVenue, PredictionMarket[]>();
   for (const [venue, rows] of boards) {
     const open = rows.filter(row => row.endsAt === undefined || row.endsAt > now);
     active.set(venue, open);
-    for (const row of open) {
-      const topic = topicOf(row);
-      counts.set(topic, (counts.get(topic) ?? 0) + 1);
-    }
+    for (const row of open) present.add(topicOf(row));
   }
   // Refresh or hiding a venue can remove the last match. Keep the other markets accessible.
-  const filter: Topic | 'all' = selected !== 'all' && counts.has(selected) && counts.size > 1 ? selected : 'all';
+  const filter: Topic | 'all' = selected !== 'all' && present.has(selected) && present.size > 1 ? selected : 'all';
   if (filter !== 'all') {
     for (const [venue, rows] of active) active.set(venue, rows.filter(row => topicOf(row) === filter));
   }
-  return { counts, active, filter };
+  return { present, active, filter };
 }

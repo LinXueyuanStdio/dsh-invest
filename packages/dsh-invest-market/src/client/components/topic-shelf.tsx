@@ -5,13 +5,12 @@ import { topics, type Topic } from './prediction-topics.ts';
 
 export type TopicFilter = Topic | 'all';
 
-export function TopicShelf({ counts, active, rows, now, choose, t }: {
-  counts: ReadonlyMap<Topic, number>; active: TopicFilter; rows: readonly PredictionMarket[];
+export function TopicShelf({ present, active, rows, now, choose, t }: {
+  present: ReadonlySet<Topic>; active: TopicFilter; rows: readonly PredictionMarket[];
   now: number; choose: (topic: TopicFilter) => void; t: Translate;
 }) {
-  const available = topics.filter(key => counts.has(key));
+  const available = topics.filter(key => present.has(key));
   if (available.length < 2) return null;
-  const total = [...counts.values()].reduce((sum, n) => sum + n, 0);
   const soon = rows.filter(r => r.endsAt != null && r.endsAt <= now + 86_400_000).length;
   const options: TopicFilter[] = ['all', ...available];
   return <div className="dsh-invest-market-topic-shelf" role="group" aria-label={t('prediction.topic.heading')}>
@@ -28,9 +27,8 @@ export function TopicShelf({ counts, active, rows, now, choose, t }: {
           event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
           choose(active === key ? 'all' : key);
         }}>
-        <span>{t('prediction.topic.' + key)}</span>
-        <strong>{key === 'all' ? total : counts.get(key)}</strong>
         <TopicArt topic={key} />
+        <span>{t('prediction.topic.' + key)}</span>
       </button>)}
     </div>
   </div>;
