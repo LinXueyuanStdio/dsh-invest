@@ -472,7 +472,7 @@ describe('声明', () => {
     const all = tencentDatasets();
     expect(all.map((one) => one.id)).toEqual([
       INDEX_QUOTES_DATASET, SIZE_STYLE_DATASET, TICKS_DATASET, TURNOVER_DATASET, 'tencent:global', QUOTES_DATASET,
-      HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET, 'tencent:etf-shares', 'tencent:etf-history',
+      HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET, 'tencent:etf-shares', 'tencent:etf-history', 'tencent:intraday',
     ]);
     expect(all[2]?.minIntervalMs).toBe(30_000);
     expect(all[4]?.minIntervalMs).toBe(10_000);
@@ -719,4 +719,28 @@ it('ETF 历史按上一交易日归属，过滤低换手和无成交，指数取
     rows: day.map(([date, , close]) => ({ date, close })),
   });
   await expect(read(provider, { symbol: 'sz000001' }, port)).rejects.toThrow();
+});
+
+describe('沪深个股分时', () => {
+  it('只返回最近交易日的升序分钟收盘价，不猜昨收', async () => {
+    const { port, urls } = fakePort(() => ({ body: { code: 0, data: { sz300750: { m1: [
+      ['202612041500', '11', '11', '11', '10', '100'],
+      ['202612070932', '13', '14', '14', '13', '100'],
+      ['202612070931', '12', '13', '13', '12', '100'],
+    ] } } } }));
+    await expect(read(providerOf('tencent:intraday'), { ticker: '300750' }, port)).resolves.toEqual({
+      ticker: '300750', market: 'cn', points: [
+        { time: '2026-12-07 09:31', price: 13 }, { time: '2026-12-07 09:32', price: 14 },
+      ],
+    });
+    expect(urls[0]).toContain('sz300750,m1,,250');
+  });
+
+  it('拒绝错误代码和串标的响应', async () => {
+    const { port, urls } = fakePort(() => ({ body: { data: { sz000001: {} } } }));
+    const provider = providerOf('tencent:intraday');
+    await expect(read(provider, { ticker: 'AAPL' }, port)).rejects.toMatchObject({ code: 'bad-args' });
+    expect(urls).toHaveLength(0);
+    await expect(read(provider, { ticker: '300750' }, port)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
 });

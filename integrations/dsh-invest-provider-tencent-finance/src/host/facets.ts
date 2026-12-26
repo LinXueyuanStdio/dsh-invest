@@ -17,7 +17,7 @@
 
 import type { Bar, CatalogFacet, FeedBar, HistoryCaps, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
 import { DAILY_BASE_URL, MAX_LIMIT, MINUTE_BASE_URL } from '../shared/descriptor.ts';
-import { fetchWithHostFallback } from './kline-hosts.ts';
+import { fetchWithHostFallback, minuteResponse } from './kline-hosts.ts';
 import { A_SHARE_HOLIDAYS } from './holidays.ts';
 import {
   CATALOG_BASE,
@@ -234,8 +234,7 @@ export function tencentHistoryFacet(
         if (!minuteEnabled) {
           throw new TencentMinuteUnavailableError(`${label}没有分钟 K 线（腾讯 mkline 只支持沪深代码）。`);
         }
-        response = await fetchWithHostFallback(port.fetchJson, minuteBaseUrl, 'minute',
-          (host) => `${host}/appstock/app/kline/mkline?param=${symbol},${minute},,${limit}`);
+        response = await minuteResponse(port.fetchJson, minuteBaseUrl, symbol, minute, limit);
         if (response.status < 200 || response.status >= 300) {
           throw httpStatusError(response.status, '腾讯 K 线');
         }

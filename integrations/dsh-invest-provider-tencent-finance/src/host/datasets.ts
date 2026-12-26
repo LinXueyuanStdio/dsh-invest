@@ -14,7 +14,8 @@
 
 import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText, QuoteBatch, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
 import { instrumentRefKey } from 'dsh-invest/identity';
-import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
+import { parseMinute } from './parse.ts';
+import { DAILY_BASE_URL, DAILY_FALLBACK_URL, MINUTE_BASE_URL } from '../shared/descriptor.ts';
 import {
   HK_SNAPSHOT_DATASET,
   OVERSEAS_SNAPSHOT_CACHE_TTL_MS,
@@ -64,7 +65,7 @@ import {
   type TurnoverPayload,
   type TurnoverPoint,
 } from '../shared/datasets.ts';
-import { fetchWithHostFallback, type KlineHttp } from './kline-hosts.ts';
+import { fetchWithHostFallback, minuteResponse, type KlineHttp } from './kline-hosts.ts';
 import { tencentTradableSymbolOf } from './symbol.ts';
 import { fetchEtfCatalog } from './catalog.ts';
 import { ticksProvider } from './ticks-dataset.ts';
@@ -734,6 +735,40 @@ function quotesProvider(): DatasetProvider {
   };
 }
 
+/** 只取最近一个实际交易日。上一根分钟线不是昨收，不从这里推算基线。 */
+const intraday: DatasetProvider = {
+  id: 'tencent:intraday',
+  title: { zh: '沪深个股分时', en: 'Shanghai and Shenzhen intraday prices' },
+  description: {
+    zh: '最近交易日每分钟收盘价，时间为北京时间',
+    en: 'Unadjusted minute closes for the latest session in Beijing time',
+  },
+  minIntervalMs: 30_000,
+  cacheTtlMs: 30_000,
+  params: { ticker: { type: 'string', description: '沪深个股六位代码' } },
+  classifyError: classifyDatasetError,
+  async read({ params, port }) {
+    const ticker = params['ticker'];
+    if (typeof ticker !== 'string' || !/^[036]\d{5}$/.test(ticker)) {
+      throw new DatasetError('bad-args', 'ticker 必须是沪深个股六位代码。');
+    }
+    const symbol = tencentTradableSymbolOf(ticker);
+    if (!symbol) throw new DatasetError('bad-args', '无法识别的个股代码。');
+    const { status, body } = await minuteResponse(port.fetchJson, MINUTE_BASE_URL, symbol, 'm1', 250);
+    if (status === 429) throw new DatasetError('rate-limited', '腾讯分时被限流。');
+    if (status < 200 || status >= 300) throw new DatasetError('upstream-error', `腾讯分时 HTTP ${status}`);
+    const data = (body as { data?: object } | null)?.data;
+    if (!data || Object.keys(data)[0] !== symbol) throw new DatasetError('upstream-error', '腾讯分时代码不匹配。');
+    const bars = parseMinute(body, symbol, 'm1');
+    const chinaTime = (ms: number) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+    const last = bars.at(-1);
+    const date = last && chinaTime(last.time).slice(0, 10);
+    const points = bars.map(bar => ({ time: chinaTime(bar.time), price: bar.close }))
+      .filter(point => point.price > 0 && date && point.time.startsWith(date));
+    return { ticker, market: 'cn', points };
+  },
+};
+
 /** 造 `tencent:turnover`。 */
 function turnoverProvider(): DatasetProvider {
   return {
@@ -841,7 +876,7 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
       { zh: '美股指数与 12 只个股的固定快照（腾讯）', en: 'Fixed US index and stock snapshot (Tencent)' },
       TENCENT_US_ASSETS,
     ),
-    etfShares, etfHistory,
+    etfShares, etfHistory, intraday,
   ];
 }
 

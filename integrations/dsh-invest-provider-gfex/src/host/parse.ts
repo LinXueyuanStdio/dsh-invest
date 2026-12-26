@@ -12,9 +12,9 @@ import type { FuturesQuote, OptionQuote, Price, TradeType } from '../shared/data
 
 /** 数据面错误码（核心按 `code` 折成客户端错误码）。 */
 export class GfexError extends Error {
-  readonly code: 'bad-args' | 'rate-limited' | 'upstream-error';
+  readonly code: 'bad-args' | 'rate-limited' | 'not-covered' | 'upstream-error';
 
-  constructor(code: 'bad-args' | 'rate-limited' | 'upstream-error', message: string) {
+  constructor(code: 'bad-args' | 'rate-limited' | 'not-covered' | 'upstream-error', message: string) {
     super(message);
     this.name = 'GfexError';
     this.code = code;

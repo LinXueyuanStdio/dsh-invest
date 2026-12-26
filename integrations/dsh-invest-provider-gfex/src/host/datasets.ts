@@ -5,8 +5,8 @@
  * 一行一个合约，外加每品种的小计与全市场总计。上游行里没有交易日字段，日期靠
  * `param` 回显校验（见 `parse.ts`）。
  *
- * 非交易日上游只回合计行（或空表），那是**空数据**，不是错误：返回空 `rows`，不往回
- * 找最近一个交易日 —— 图表侧要的是「这一天」，替它挑一天等于伪造。
+ * 非交易日上游只回合计行（或空表），那是**空数据**，不是错误：返回空 `rows`，仅期货显式
+ * 请求 latest 时回溯；指定日期与缺省日期始终严格对应当天。
  *
  * @module dsh-invest-provider-gfex/host/datasets
  */
@@ -104,6 +104,11 @@ async function readRows(port: Port, date: string, tradeType: TradeType, what: st
   return parseDailyResponse(response.body, { ymd: compact(date), tradeType });
 }
 
+async function futuresOn(port: Port, date: string): Promise<FuturesDailyPayload> {
+  const rows = (await readRows(port, date, 0, '广期所期货日行情')).map(futuresOf);
+  return { date, total: rows.length, rows };
+}
+
 /**
  * 造两个 dataset 面。
  * @param options - 时钟与出站可注入（测试）。
@@ -129,13 +134,23 @@ export function gfexDatasets(
     cacheTtlMs: MIN_INTERVAL_MS,
     maxBytes: MAX_BYTES,
     params: {
-      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省北京时间今天；非交易日返回空表' },
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省北京时间今天；非交易日返回空表。latest 取近 14 天最近有数据的一天' },
     },
     async read(ctx) {
-      const date = dateOf(ctx.params, now());
-      const rows = await readRows(portOf(ctx.port), date, 0, '广期所期货日行情');
-      const quotes = rows.map(futuresOf);
-      return { date, total: quotes.length, rows: quotes } satisfies FuturesDailyPayload;
+      const at = now();
+      if (ctx.params['date'] === 'latest') {
+        // 只对确认的空表回溯。限流、回显不符和网络错误均由上层处理。
+        for (let i = 0; i < 14; i++) {
+          ctx.signal.throwIfAborted();
+          const date = shanghaiToday(at - i * 86_400_000);
+          const weekday = new Date(date).getUTCDay();
+          if (weekday === 0 || weekday === 6) continue;
+          const result = await futuresOn(portOf(ctx.port), date);
+          if (result.total) return result;
+        }
+        throw new GfexError('not-covered', '广期所近 14 天没有期货日行情。');
+      }
+      return futuresOn(portOf(ctx.port), dateOf(ctx.params, at));
     },
   };
 

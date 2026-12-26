@@ -88,3 +88,9 @@ export async function fetchWithHostFallback(
   if (lastBlocked !== undefined) return lastBlocked;
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
+
+/** 分钟历史与分时场景使用同一端点及主机偏好。 */
+export function minuteResponse(http: KlineHttp, base: string, symbol: string, minute: string, limit: number) {
+  return fetchWithHostFallback(http, base, 'minute',
+    (host) => `${host}/appstock/app/kline/mkline?param=${symbol},${minute},,${limit}`);
+}

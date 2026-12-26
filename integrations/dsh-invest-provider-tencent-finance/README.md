@@ -10,6 +10,7 @@
 搜索:  A 股目录（约 5500 只）+ 指数静态目录（常见 A 股 / 港美指数）
 行情湖: tencent / stock / trade / 1d
 侧栏:  tencent:index-quotes
+分时:  tencent:intraday（ticker 为沪深个股六位代码，最近交易日的分钟收盘价，时间为北京时间）
 首页:  发现页「成交趋势」「全球机会」两张卡的数据（组件在 `dsh-invest-home`）
 ```
 

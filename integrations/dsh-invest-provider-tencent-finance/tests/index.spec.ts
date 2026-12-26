@@ -55,7 +55,7 @@ describe('apply', () => {
     expect(manifests).toHaveLength(8); // tencent + .sh/.sz/.bj/.hk + tencent-1d + 指数 + 全球指数
     expect(datasets.map((one) => one.id)).toEqual([
       'tencent:index-quotes', 'tencent:size-style', 'tencent:ticks', 'tencent:turnover', 'tencent:global', 'tencent:quotes',
-      'tencent:hk-snapshot', 'tencent:us-snapshot', 'tencent:etf-shares', 'tencent:etf-history',
+      'tencent:hk-snapshot', 'tencent:us-snapshot', 'tencent:etf-shares', 'tencent:etf-history', 'tencent:intraday',
     ]);
     expect(manifests[0]!.id).toBe('tencent');
     // 客户端的前缀解析只认 /sources 的 id/aliases；`SSE:600519` 这类导入靠这段别名。

@@ -157,3 +157,27 @@ describe('失败分类', () => {
     })).rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
+
+describe('期货 latest', () => {
+  const read = (port: EgressPort, signal = new AbortController().signal) =>
+    datasetOf(FUTURES_DAILY_DATASET, { now: () => NOW() + 3 * 86_400_000 })
+      .read({ params: { date: 'latest' }, port, signal });
+
+  it('周一未出表时跨周末取周五，返回真实交易日', async () => {
+    const calls: Call[] = [];
+    const port = portOf({ ...idleDay(), param: { trade_date: ['20261207'], trade_type: ['0'] } }, calls);
+    const friday = portOf(futuresDay(), calls);
+    const fetch = port.fetchJson;
+    const result = await read({ ...port, fetchJson: (...args) => calls.length ? friday.fetchJson(...args) : fetch(...args) });
+    expect(result).toMatchObject({ date: '2026-12-04', total: 3 });
+    expect(calls.map(call => call.init?.body)).toEqual(['trade_date=20261207&trade_type=0', 'trade_date=20261204&trade_type=0']);
+  });
+
+  it('限流立即停止，取消后不请求', async () => {
+    const calls: Call[] = [];
+    const port = portOf({}, calls, 429);
+    await expect(read(port)).rejects.toMatchObject({ code: 'rate-limited' });
+    await expect(read(port, AbortSignal.abort())).rejects.toThrow();
+    expect(calls).toHaveLength(1);
+  });
+});
