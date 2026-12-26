@@ -49,6 +49,7 @@ const HOME_CASES: readonly SceneCase[] = [
   { scene: 'home:ranking:eastmoney.a-share-main-inflow', source: 'sina:a-share-inflow', category: /^(A股|A-shares)$/, chip: /^(主力净流入|Main inflow)$/, slug: 'a-share-inflow-sina' },
   { scene: 'home:ranking:eastmoney.a-share-net-outflow', source: 'sina:a-share-outflow', category: /^(A股|A-shares)$/, chip: /^(主力净流出|Net outflow)$/, slug: 'a-share-outflow-sina' },
   { scene: 'home:ranking:eastmoney.a-share-limit-up', source: 'ths:limit-up', category: /^(A股|A-shares)$/, chip: /^(涨停|Limit up)$/, slug: 'a-share-limit-up-ths' },
+  { scene: 'home:ranking:eastmoney.a-share-limit-up', source: 'ths:api-limit-up', category: /^(A股|A-shares)$/, chip: /^(涨停|Limit up)$/, slug: 'a-share-limit-up-ths-api' },
   { scene: 'home:ranking:eastmoney.a-share-lhb', source: 'tushare:top-list', category: /^(A股|A-shares)$/, chip: /^(龙虎榜|Billboard)$/, slug: 'a-share-lhb-tushare' },
 
   { scene: 'home:ranking:eastmoney.sector-gainers', source: 'sina:sector-boards', category: /^(板块|Sectors)$/, chip: /^(涨幅|Gainers)$/, slug: 'sector-gainers-sina' },
@@ -280,6 +281,7 @@ async function pinnedUpstreamFailure(
 
 for (const one of HOME_CASES) {
   test(`US-20 第二源出数：${one.scene} ← ${one.source}`, async ({ page }, testInfo) => {
+    test.skip(one.source === 'ths:api-limit-up' && !process.env.HITHINK_FINANCE_API_KEY?.trim(), '同花顺官方涨停池需要 API Key');
     test.setTimeout(240_000);
     const headers = await pageHeaders(page);
     const candidates = await candidatesOf(page.request, one.scene, headers);

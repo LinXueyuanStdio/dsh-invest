@@ -159,6 +159,7 @@ export async function handleDetailRoute(
   }
   const marketRaw = params.get('market')?.trim() ?? '';
 
+  const paginated = section === 'news' || section === 'announcements';
   const query: DetailQuery = {
     venue,
     ticker,
@@ -166,8 +167,8 @@ export async function handleDetailRoute(
     ...(marketRaw === '' ? {} : { market: marketRaw }),
     ...(familyRaw === '' ? {} : { family: familyRaw as DetailQuery['family'] }),
     locale: localeRaw === 'en' ? 'en' : 'zh',
-    ...(section === 'news' && limit !== undefined ? { limit } : {}),
-    ...(section === 'news' && cursor !== undefined ? { cursor } : {}),
+    ...(paginated && limit !== undefined ? { limit } : {}),
+    ...(paginated && cursor !== undefined ? { cursor } : {}),
   };
 
   let result: DetailResponse<unknown>;

@@ -60,6 +60,18 @@ describe('handleDetailRoute', () => {
     expect(JSON.parse(res.body)).toMatchObject({ ok: true, section: 'news' });
   });
 
+  test('公告和新闻共用分页参数，简况不带分页参数', async () => {
+    const service = fakeService(okResponse());
+    const cursor = '1.793213579380E9';
+    const target = { venue: 'source', ticker: '600519', locale: 'zh' };
+    for (const section of ['announcements', 'profile']) {
+      const path = '/detail/source/600519/' + section;
+      await direct(path + '?limit=3&cursor=' + cursor, path, service);
+    }
+    expect(service.read).toHaveBeenNthCalledWith(1, 'announcements', { ...target, limit: 3, cursor }, {});
+    expect(service.read).toHaveBeenNthCalledWith(2, 'profile', target, {});
+  });
+
   test('非 GET/HEAD → 405；未知 section → 404；非 detail → false', async () => {
     expect((await direct('/detail/tencent/600519/news', '/detail/tencent/600519/news', fakeService(okResponse()), 'POST')).statusCode).toBe(405);
     expect((await direct('/detail/tencent/600519/nope', '/detail/tencent/600519/nope', fakeService(okResponse()))).statusCode).toBe(404);

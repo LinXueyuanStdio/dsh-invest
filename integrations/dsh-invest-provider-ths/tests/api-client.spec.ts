@@ -41,3 +41,14 @@ it.each(['daily_limited', 'rate_limited'])('isolates %s by key and resumes after
   now++;
   expect(await client.get({ fetchJson }, path, {})).toEqual({ item: [] });
 });
+
+it('distinguishes a service failure in HTTP 200 from an invalid envelope without exposing upstream text', async () => {
+  const client = new ThsClient(() => undefined, () => 'private-key');
+  const fetchJson = vi.fn(async () => ({
+    status: 200, body: { code: 5003, message: 'private-key', data: null },
+  }));
+  const result = client.get({ fetchJson }, '/api/hk-share/ipo/calendar-list', { status: 'awaiting_listing' });
+  await expect(result).rejects.toMatchObject({ code: 'upstream-error', message: expect.stringContaining('5003') });
+  await expect(result).rejects.not.toThrow('private-key');
+  expect(fetchJson).toHaveBeenCalledTimes(1);
+});

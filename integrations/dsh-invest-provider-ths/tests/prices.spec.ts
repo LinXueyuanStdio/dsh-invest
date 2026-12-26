@@ -112,3 +112,26 @@ it('deduplicates the timeline page and stops when the cursor does not advance', 
   expect(page.data.nextCursor).toBeUndefined();
   expect(new URL(api.fetchJson.mock.calls[0]![0]).searchParams.get('offset')).toBe('opaque==');
 });
+
+it('resumes oversized notice pages from the last visible row, preserving the opaque time', async () => {
+  const notices = ['1.793213579381E9', '1.793213579380E9', '1.793213579379E9'].map((time, i) => ({
+    seq: String(i), date: '2026-10-28', title: 'Report ' + i, time,
+  }));
+  const fetchJson = vi.fn(async (url: string) => {
+    const ctime = new URL(url).searchParams.get('ctime');
+    const start = notices.findIndex(row => row.time === ctime) + 1;
+    return { status: 200, body: { code: 0, data: { items: notices.slice(start), next_ctime: notices.at(-1)!.time } } };
+  });
+  const read = (cursor?: string) => venue.facets.detail!.announcements!(
+    { venue: venue.id, ticker: '600519', locale: 'zh', limit: 2, cursor }, { fetchJson, now: Date.now, warn: () => {} },
+  );
+  const first = await read();
+  if (!first.ok) throw new Error('Expected the first notice page');
+  expect(first.data.items.map(row => row.id)).toEqual(['0', '1']);
+  expect(first.data.nextCursor).toBe(notices[1]!.time);
+  const second = await read(first.data.nextCursor);
+  if (!second.ok) throw new Error('Expected the next notice page');
+  expect(second.data.items.map(row => row.id)).toEqual(['2']);
+  expect(second.data.nextCursor).toBe(notices[2]!.time);
+  expect(await read(second.data.nextCursor)).toMatchObject({ ok: true, data: { items: [], nextCursor: undefined } });
+});
