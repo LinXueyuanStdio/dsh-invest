@@ -1,0 +1,86 @@
+import { identifier, json, list, number, record } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+
+function ticker(raw: string) {
+  if (!/^[A-Z]{1,5}$/.test(raw)) throw new Error('Unsupported Tradier symbol');
+  return raw;
+}
+
+async function request(ctx: BrokerContext, path: string, method = 'GET', body?: string) {
+  const { accountId, accessToken } = ctx.credentials;
+  if (!accountId || !/^[A-Za-z0-9]+$/.test(accountId) || !accessToken) throw new Error('Invalid Tradier credentials');
+  const base = ctx.mode === 'live' ? 'https://api.tradier.com' : 'https://sandbox.tradier.com';
+  const response = record(await json(ctx, base + '/v1/accounts/' + accountId + path, {
+    method, body, headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded' },
+  }));
+  if (response.errors || response.error || response.fault) throw new Error('Tradier request failed');
+  return response;
+}
+
+async function balances(ctx: BrokerContext) {
+  const balance = record((await request(ctx, '/balances')).balances);
+  if (balance.account_number !== ctx.credentials.accountId || balance.account_type !== 'cash') {
+    throw new Error('Expected the configured Tradier cash account');
+  }
+  return balance;
+}
+
+function orderId(value: unknown) {
+  const id = identifier(value);
+  if (!/^[1-9]\d*$/.test(id)) throw new Error('Invalid Tradier order ID');
+  return id;
+}
+
+async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+  const order = record((await request(ctx, '/orders/' + orderId(ref.venueOrderId) + '?includeTags=true')).order);
+  if (orderId(order.id) !== ref.venueOrderId || order.class !== 'equity' || order.type !== 'limit'
+    || (order.tag != null && order.tag !== ref.clientOrderId)) throw new Error('Unexpected Tradier order');
+  const filledQty = number(order.exec_quantity);
+  const states = new Map<string, Progress['status']>([
+    ['open', 'open'], ['pending', 'open'], ['pending_cancel', 'open'], ['partially_filled', 'open'],
+    ['filled', 'filled'], ['canceled', 'canceled'], ['expired', 'expired'], ['rejected', 'rejected'],
+  ]);
+  return { status: states.get(identifier(order.status)) ?? 'unknown', filledQty,
+    avgPrice: filledQty ? number(order.avg_fill_price) : undefined };
+}
+
+export const driver: BrokerDriver = {
+  id: 'tradier', label: 'Tradier', currency: 'USD', modes: ['testnet', 'live'], ticker,
+  fields: [
+    { key: 'accountId', label: 'Account ID', secret: true, required: true },
+    { key: 'accessToken', label: 'Access token', secret: true, required: true },
+  ],
+  async snapshot(ctx) {
+    const balance = await balances(ctx);
+    const raw = (await request(ctx, '/positions')).positions;
+    // Tradier XML → JSON 有单个对象和数组两种形状。空结果须再与持仓市值核对。
+    const rows = raw === 'null' || raw === null ? [] : record(raw).position;
+    const positions = Array.isArray(rows) ? list(rows) : [record(rows)];
+    if (!positions.length && (number(balance.long_market_value) !== 0 || number(balance.short_market_value) !== 0)) {
+      throw new Error('Missing Tradier positions');
+    }
+    return { cash: number(balance.total_cash), availableCash: number(record(balance.cash).cash_available),
+      equity: number(balance.total_equity), positions: positions.map(row => {
+        const qty = number(row.quantity);
+        if (qty <= 0) throw new Error('Unsupported Tradier position');
+        return { ticker: ticker(identifier(row.symbol)), qty, avgPrice: number(row.cost_basis) / qty };
+      }) };
+  },
+  async place(ctx, ticket) {
+    const form = new URLSearchParams({ class: 'equity', symbol: ticker(ticket.ticker), type: 'limit',
+      side: ticket.side, quantity: String(ticket.qty), price: String(ticket.price), duration: 'day', tag: ticket.clientOrderId });
+    await balances(ctx);
+    const order = record((await request(ctx, '/orders', 'POST', form.toString())).order);
+    if (order.status !== 'ok') throw new Error('Unconfirmed Tradier submission');
+    return orderId(order.id);
+  },
+  status,
+  async cancel(ctx, ref) {
+    const before = await status(ctx, ref);
+    if (before.status !== 'open') return before.status === 'canceled';
+    const order = record((await request(ctx, '/orders/' + ref.venueOrderId, 'DELETE')).order);
+    if (orderId(order.id) !== ref.venueOrderId || !['ok', 'pending_cancel'].includes(identifier(order.status))) return false;
+    return (await status(ctx, ref)).status === 'canceled';
+  },
+};
