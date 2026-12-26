@@ -15,7 +15,8 @@ function account(ctx: BrokerContext) {
 
 function check(ctx: BrokerContext, row: Record<string, unknown>) {
   const expected = account(ctx);
-  if (row.AccountID !== expected.AccountID || row.AccountType !== expected.AccountType) throw new Error('Chief account mismatch');
+  if (row.AccountID !== expected.AccountID || row.AccountType !== expected.AccountType)
+    throw new Error('Chief account mismatch');
 }
 
 async function request(ctx: BrokerContext, path: string, method: 'GET' | 'POST', params: Record<string, string>) {
@@ -30,10 +31,13 @@ async function request(ctx: BrokerContext, path: string, method: 'GET' | 'POST',
     .update('appid=' + appId + '.nonce=' + nonce + '.timestamp=' + timestamp + '.' + data)
     .digest('base64url');
   const url = 'http://127.0.0.1:9001/api/v1/' + path + (method === 'GET' ? '?' + data : '');
-  const result = record(await json(ctx, url, {
-    method, headers: { appid: appId, nonce, timestamp, sign, 'Content-Type': 'application/json' },
-    body: method === 'POST' ? data : undefined,
-  }));
+  const result = record(
+    await json(ctx, url, {
+      method,
+      headers: { appid: appId, nonce, timestamp, sign, 'Content-Type': 'application/json' },
+      body: method === 'POST' ? data : undefined,
+    }),
+  );
   if (result.code !== 0 && result.code !== 200) throw new Error('Chief request failed');
   return record(result.data);
 }
@@ -43,6 +47,19 @@ function orderNo(value: unknown) {
   if (!/^\d+$/.test(id) || /^0+$/.test(id)) throw new Error('Missing Chief order number');
   return id;
 }
+
+// Chief Open Link §4.1。未列明的状态不推测委托是否仍可撤销。
+const openStates = new Set(
+  [
+    '101 111 113 121 122 123',
+    '201 202 203 204 207 209 211 213 221 222 223 229',
+    '301 311 313 321 322 323 329 QUEUE',
+    '501 507 509 511 513 521 522 523 529',
+    '601 611 613 621 622 623 629',
+    '701 711 713 721 722 723 729',
+    '901 911 913 921',
+  ].flatMap((group) => group.split(' ')),
+);
 
 async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
   account(ctx);
@@ -55,18 +72,32 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
   const filledQty = number(row.CumQty);
   const total = number(row.OrderQty);
   const done = ['801', '802', '831', '832'].includes(state);
-  if (total <= 0 || filledQty < 0 || filledQty > total || (done && filledQty !== total)) throw new Error('Invalid Chief fill');
-  const open = /^(?:[1235679](?:01|11|13|21|22|23)|20[23479]|509|[23567]29|QUEUE)$/.test(state);
+  if (total <= 0 || filledQty < 0 || filledQty > total || (done && filledQty !== total))
+    throw new Error('Invalid Chief fill');
+  const open = openStates.has(state);
   return {
-    status: done ? 'filled' : ['402', '403'].includes(state) ? 'canceled' : state === '401' ? 'rejected' : open ? 'open' : 'unknown',
-    filledQty, avgPrice: filledQty ? number(row.AvgFilledPrice) : undefined,
+    status: done
+      ? 'filled'
+      : ['402', '403'].includes(state)
+        ? 'canceled'
+        : state === '401'
+          ? 'rejected'
+          : open
+            ? 'open'
+            : 'unknown',
+    filledQty,
+    avgPrice: filledQty ? number(row.AvgFilledPrice) : undefined,
   };
 }
 
 export const driver: BrokerDriver = {
-  id: 'chief', label: 'Chief Open Link', currency: 'HKD', modes: ['live'], priceStep: 0.001,
+  id: 'chief',
+  label: 'Chief Open Link',
+  currency: 'HKD',
+  modes: ['live'],
+  priceStep: 0.001,
   fields: [
-    { key: 'accountId', label: 'HK cash account (P…)', secret: false, required: true },
+    { key: 'accountId', label: 'HK cash account (P…)', secret: true, required: true },
     { key: 'appId', label: 'APPID', secret: false, required: true },
     { key: 'secret', label: 'SECRET (Base64)', secret: true, required: true },
   ],
@@ -79,18 +110,33 @@ export const driver: BrokerDriver = {
     const holdings = await request(ctx, 'user/balance/detail', 'POST', { ...id, Exchange: 'HK' });
     check(ctx, holdings);
     return {
-      cash: number(funds.Ledger), availableCash: number(funds.curAvail), equity: number(funds.NetAV),
-      positions: list(holdings.instrumentBalanceDetailVos).map(row => {
+      cash: number(funds.Ledger),
+      availableCash: number(funds.curAvail),
+      equity: number(funds.NetAV),
+      positions: list(holdings.instrumentBalanceDetailVos).map((row) => {
         check(ctx, row);
         if (row.Currency !== 'HKD' || row.Exchange !== 'HKG') throw new Error('Expected HKD holdings');
-        return { ticker: ticker(identifier(row.Symbol)), qty: number(row.AllLedger), availableQty: number(row.MaxSellLedger), avgPrice: number(row.AvgPx) };
+        return {
+          ticker: ticker(identifier(row.Symbol)),
+          qty: number(row.AllLedger),
+          availableQty: number(row.MaxSellLedger),
+          avgPrice: number(row.AvgPx),
+        };
       }),
     };
   },
   async place(ctx, order) {
     const result = await request(ctx, 'stock/order/create', 'POST', {
-      ...account(ctx), Exchange: 'HKG', Symbol: ticker(order.ticker), BuySell: order.side === 'buy' ? 'B' : 'S',
-      Qty: String(order.qty), Price: String(order.price), OrderType: 'LL', Channel: 'K', IsHeld: 'N', TimeInForce: 'DAY',
+      ...account(ctx),
+      Exchange: 'HKG',
+      Symbol: ticker(order.ticker),
+      BuySell: order.side === 'buy' ? 'B' : 'S',
+      Qty: String(order.qty),
+      Price: String(order.price),
+      OrderType: 'LL',
+      Channel: 'K',
+      IsHeld: 'N',
+      TimeInForce: 'DAY',
     });
     if (result.RejectCode || String(result.Status) === '401') throw new Error('Chief rejected order');
     return orderNo(result.OrderNo);

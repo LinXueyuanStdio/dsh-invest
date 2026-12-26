@@ -3,7 +3,10 @@ import type { BrokerContext } from 'dsh-invest-broker';
 import { driver } from '../src/driver.ts';
 
 function fixture(...rows: unknown[]) {
-  const fetch = vi.fn<BrokerContext['fetch']>(async () => ({ status: 200, text: async () => JSON.stringify({ ok: true, data: rows.shift() }) }));
+  const fetch = vi.fn<BrokerContext['fetch']>(async () => ({
+    status: 200,
+    text: async () => JSON.stringify({ ok: true, data: rows.shift() }),
+  }));
   return { mode: 'live' as const, credentials: { market: 'HK' }, now: Date.now, fetch };
 }
 const funds = { enableBalance: '200', assetBalance: 300 };
@@ -11,8 +14,15 @@ const position = { stockCode: '01810.HK', exchangeType: 'K', currentAmount: 10, 
 const ref = { venueOrderId: '234', clientOrderId: 'a' };
 it('reads a dedicated local HK gateway and refuses missing holdings', async () => {
   const ctx = fixture(funds, [position]);
-  expect(await driver.snapshot(ctx)).toEqual({ readOnly: true, cash: 200, availableCash: 200, equity: 300,
-    positions: [{ ticker: '01810', qty: 10, availableQty: 8, avgPrice: 10 }] });
+  const snapshot = await driver.snapshot(ctx);
+  expect(driver.ticker(snapshot.positions[0]!.ticker)).toBe('01810');
+  expect(snapshot).toEqual({
+    readOnly: true,
+    cash: 200,
+    availableCash: 200,
+    equity: 300,
+    positions: [{ ticker: '01810', qty: 10, availableQty: 8, avgPrice: 10 }],
+  });
   const [url, options] = ctx.fetch.mock.calls[0]!;
   expect(url).toBe('http://127.0.0.1:11111/trade/TradeQueryMarginFundInfo');
   expect(JSON.parse(options!.body!)).toEqual({ timeout_sec: 10, params: { exchangeType: 'K' } });

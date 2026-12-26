@@ -5,23 +5,56 @@ import { driver } from '../src/driver.ts';
 function fixture(mode: Mode, ...rows: Record<string, unknown>[]) {
   const fetch = vi.fn<BrokerContext['fetch']>(async () => {
     const value = rows.shift()!;
-    return { status: 200, headers: { get: () => value.cont === undefined ? 'D' : value.cont as string },
-      text: async () => JSON.stringify({ rt_cd: '0', ...value }) };
+    return {
+      status: 200,
+      headers: { get: () => (value.cont === undefined ? 'D' : (value.cont as string)) },
+      text: async () => JSON.stringify({ rt_cd: '0', ...value }),
+    };
   });
-  return { mode, credentials: { accountId: '01234567-01', appKey: 'key', appSecret: 'secret', accessToken: 'test' }, now: () => Date.UTC(2026, 11, 8, 16), fetch };
+  return {
+    mode,
+    credentials: { accountId: '01234567-01', appKey: 'key', appSecret: 'secret', accessToken: 'test' },
+    now: () => Date.UTC(2026, 11, 8, 16),
+    fetch,
+  };
 }
 const ticket = { clientOrderId: 'a', ticker: '005930', qty: 2, price: 43000, side: 'buy' as const };
 const accepted = { output: { KRX_FWDG_ORD_ORGNO: '06010', ODNO: '0000002101' } };
 const cash = { output: { nrcvb_buy_qty: 3, nrcvb_buy_amt: 130000 } };
-const row = { ord_dt: '20261209', odno: '0000002101', ord_qty: '2', ord_dvsn_cd: '00', tot_ccld_qty: '1', tot_ccld_amt: '42900',
-  rmn_qty: '1', cnc_cfrm_qty: '0', rjct_qty: '0', cncl_yn: 'N' };
+const row = {
+  ord_dt: '20261209',
+  odno: '0000002101',
+  ord_qty: '2',
+  ord_dvsn_cd: '00',
+  tot_ccld_qty: '1',
+  tot_ccld_amt: '42900',
+  rmn_qty: '1',
+  cnc_cfrm_qty: '0',
+  rjct_qty: '0',
+  cncl_yn: 'N',
+};
 const partial = { output1: [row] };
 const cancel = { output1: [{ ...row, cnc_cfrm_qty: 1, rmn_qty: 0, cncl_yn: 'Y' }] };
 
 it('paginates KRX positions and rejects incomplete responses', async () => {
-  const first = { output1: [], output2: [{ dnca_tot_amt: '10', nass_amt: '60' }], cont: 'F', ctx_area_fk100: 'abc', ctx_area_nk100: 'next ' };
-  const ctx = fixture('live', first, { output1: [{ pdno: '005930', hldg_qty: '1', ord_psbl_qty: '0', pchs_avg_pric: '50' }], cont: 'E' });
-  expect(await driver.snapshot(ctx)).toEqual({ cash: 10, equity: 60, positions: [{ ticker: '005930', qty: 1, avgPrice: 50, availableQty: 0 }] });
+  const first = {
+    output1: [],
+    output2: [{ dnca_tot_amt: '10', nass_amt: '60' }],
+    cont: 'F',
+    ctx_area_fk100: 'abc',
+    ctx_area_nk100: 'next ',
+  };
+  const ctx = fixture('live', first, {
+    output1: [{ pdno: '005930', hldg_qty: '1', ord_psbl_qty: '0', pchs_avg_pric: '50' }],
+    cont: 'E',
+  });
+  const snapshot = await driver.snapshot(ctx);
+  expect(driver.ticker(snapshot.positions[0]!.ticker)).toBe('005930');
+  expect(snapshot).toEqual({
+    cash: 10,
+    equity: 60,
+    positions: [{ ticker: '005930', qty: 1, avgPrice: 50, availableQty: 0 }],
+  });
   const [url, options] = ctx.fetch.mock.calls[1]!;
   expect(new URL(url).searchParams.get('CTX_AREA_NK100')).toBe('next ');
   expect(options!.headers).toMatchObject({ tr_cont: 'N', tr_id: 'TTTC8434R' });
@@ -38,9 +71,15 @@ it('routes simulation, binds KST date and rejects cross-account or cross-mode ca
   expect(JSON.parse(options!.body!)).toMatchObject({ CANO: '01234567', ORD_DVSN: '00', ORD_UNPR: '43000' });
   expect(await driver.status(ctx, ref)).toEqual({ status: 'open', filledQty: 1, avgPrice: 42900 });
   await expect(driver.cancel({ ...ctx, mode: 'live' }, ref)).rejects.toThrow();
-  await expect(driver.cancel({ ...ctx, credentials: { ...ctx.credentials, accountId: '12345678-01' } }, ref)).rejects.toThrow();
+  await expect(
+    driver.cancel({ ...ctx, credentials: { ...ctx.credentials, accountId: '12345678-01' } }, ref),
+  ).rejects.toThrow();
   expect(await driver.cancel(ctx, ref)).toBe(true);
-  expect(JSON.parse(ctx.fetch.mock.calls[4]![1]!.body!)).toMatchObject({ ORGN_ODNO: '0000002101', KRX_FWDG_ORD_ORGNO: '06010', RVSE_CNCL_DVSN_CD: '02' });
+  expect(JSON.parse(ctx.fetch.mock.calls[4]![1]!.body!)).toMatchObject({
+    ORGN_ODNO: '0000002101',
+    KRX_FWDG_ORD_ORGNO: '06010',
+    RVSE_CNCL_DVSN_CD: '02',
+  });
 });
 it('checks live cancelable quantity and never retries an ambiguous submission', async () => {
   const ctx = fixture('live', accepted, partial, { output: [] });
