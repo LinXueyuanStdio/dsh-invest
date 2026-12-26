@@ -43,6 +43,7 @@ it('maps instruments and signs sell quantities after account verification', asyn
         quantity: 4,
         quantityAvailableForTrading: 3,
         averagePricePaid: 10,
+        currentPrice: 11,
       },
     ],
     { ...order, status: 'NEW' },
@@ -51,8 +52,9 @@ it('maps instruments and signs sell quantities after account verification', asyn
   expect(balance).toEqual({
     cash: 10,
     availableCash: 8,
+    frozenCash: 1,
     equity: 20,
-    positions: [{ ticker: 'AAPL', qty: 4, avgPrice: 10, availableQty: 3 }],
+    positions: [{ ticker: 'AAPL', qty: 4, avgPrice: 10, markPrice: 11, availableQty: 3 }],
   });
   expect(await driver.place(ctx, ticket, { context: ctx, balance })).toBe('4040');
   const post = ctx.fetch.mock.calls[2];
@@ -114,8 +116,8 @@ it('refuses a preflight from a different connection', async () => {
   expect(ctx.fetch.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
 });
 
-it('will not cancel a manual, non-day or non-US order with the same ID', async () => {
-  for (const other of [{ ticker: 'VOD_EQ' }, { initiatedFrom: 'WEB' }, { timeInForce: 'GOOD_TILL_CANCEL' }]) {
+it('will not cancel a manual, unsupported-duration or non-US order with the same ID', async () => {
+  for (const other of [{ ticker: 'VOD_EQ' }, { initiatedFrom: 'WEB' }, { timeInForce: 'GOOD_TILL_DATE' }]) {
     const ctx = context(summary, [{ ...order, status: 'NEW', ...other }]);
     await expect(driver.cancel(ctx, ref)).rejects.toThrow();
     expect(ctx.fetch).toHaveBeenCalledTimes(2);
@@ -133,4 +135,15 @@ it('does not equate throttling with a missing order, fill or rejection', async (
   await expect(driver.place(context(summary, { ...order, status: 'REJECTED' }), ticket)).rejects.toMatchObject({
     code: 'rejected',
   });
+});
+
+it('reads active US limit orders without inventing client IDs or fill values and forwards GTC', async () => {
+  const row = { ...order, status: 'PARTIALLY_FILLED', quantity: -3, limitPrice: 10, timeInForce: 'GOOD_TILL_CANCEL' };
+  expect(await driver.openOrders!(context(summary, [row]))).toEqual([
+    { venueOrderId: '4040', ticker: 'AAPL', side: 'sell', qty: 3, price: 10, filledQty: 2 },
+  ]);
+  await expect(driver.openOrders!(context(summary, [{ ...row, strategy: 'VALUE' }]))).rejects.toThrow();
+  const ctx = context(summary, row);
+  await driver.place(ctx, { ...ticket, timeInForce: 'GTC' });
+  expect(JSON.parse(ctx.fetch.mock.calls[1]![1]!.body!)).toMatchObject({ timeValidity: 'GOOD_TILL_CANCEL' });
 });

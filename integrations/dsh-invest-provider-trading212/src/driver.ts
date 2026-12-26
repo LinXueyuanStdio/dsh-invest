@@ -60,7 +60,7 @@ function progress(row: Record<string, unknown>, id: string): Progress {
     orderId(row.id) !== id ||
     row.type !== 'LIMIT' ||
     row.currency !== 'USD' ||
-    row.timeInForce !== 'DAY' ||
+    (row.timeInForce !== 'DAY' && row.timeInForce !== 'GOOD_TILL_CANCEL') ||
     row.initiatedFrom !== 'API' ||
     row.strategy !== 'QUANTITY' ||
     !/^[A-Z]{1,5}_US_EQ$/.test(identifier(row.ticker))
@@ -113,6 +113,7 @@ export const driver: BrokerDriver = {
   id: 'trading212',
   label: 'Trading 212',
   currency: 'USD',
+  timeInForces: ['GTC'],
   modes: ['testnet', 'live'],
   ticker,
   fields: [
@@ -128,6 +129,7 @@ export const driver: BrokerDriver = {
     return {
       cash: availableCash + number(cash.inPies) + number(cash.reservedForOrders),
       availableCash,
+      frozenCash: number(cash.reservedForOrders),
       equity: number(account.totalValue),
       positions: positions.map((row) => {
         const instrument = record(row.instrument);
@@ -138,9 +140,33 @@ export const driver: BrokerDriver = {
           qty: number(row.quantity),
           availableQty: number(row.quantityAvailableForTrading),
           avgPrice: number(row.averagePricePaid),
+          markPrice: row.currentPrice == null ? undefined : number(row.currentPrice),
         };
       }),
     };
+  },
+  async openOrders(ctx) {
+    await summary(ctx);
+    return list(await request(ctx, '/orders')).map((row) => {
+      const symbol = identifier(row.ticker);
+      if (
+        !symbol.endsWith('_US_EQ') ||
+        row.type !== 'LIMIT' ||
+        row.currency !== 'USD' ||
+        row.strategy !== 'QUANTITY' ||
+        (row.side !== 'BUY' && row.side !== 'SELL') ||
+        orderStatusOf(row.status) !== 'open'
+      )
+        throw new Error('Unsupported Trading 212 open order');
+      return {
+        venueOrderId: orderId(row.id),
+        ticker: ticker(symbol.slice(0, -6)),
+        side: row.side === 'BUY' ? 'buy' : 'sell',
+        qty: Math.abs(number(row.quantity)),
+        price: number(row.limitPrice),
+        filledQty: Math.abs(number(row.filledQuantity)),
+      };
+    });
   },
   async place(ctx, ticket, preflight) {
     // 摘要每 5 秒限查一次。只复用本次下单已核对的账户，不跨请求保存凭据。
@@ -151,7 +177,7 @@ export const driver: BrokerDriver = {
       await request(ctx, '/orders/limit', 'POST', {
         ticker: symbol,
         quantity,
-        timeValidity: 'DAY',
+        timeValidity: ticket.timeInForce === 'GTC' ? 'GOOD_TILL_CANCEL' : 'DAY',
         limitPrice: ticket.price,
       }),
     );
