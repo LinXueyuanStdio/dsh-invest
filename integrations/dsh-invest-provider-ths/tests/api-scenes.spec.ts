@@ -72,3 +72,13 @@ it('maps flashes without losing long IDs or unsafe URLs reaching the consumer', 
   expect(result.query.get('seq')).toBe('0');
   expect(result.payload).toEqual({ items: [{ id: '9007199254740993', title: 'A', time: '2026-01-01 08:00:00', summary: '' }] });
 });
+
+it('uses disclosed equity weights for ETF holdings, filtering out bonds and other reporting periods', async () => {
+  const result = await scene('instrument:etf-holdings', { ticker: '510300', market: 'cn', venue: 'sse' }, { item: [
+    { ...stock, stock_name: 'A', hold_ratio: 4.67, end_date_ms: Date.UTC(2026, 5, 30), asset_type: 'stock' },
+    { ...stock, stock_name: 'A', hold_ratio: 2, end_date_ms: Date.UTC(2026, 2, 31), asset_type: 'stock' },
+    { asset_type: 'bond', hold_ratio: 20 },
+  ] });
+  expect(result.query.get('thscode')).toBe('510300.SH');
+  expect(result.payload).toEqual({ ticker: '510300', asOf: '2026-06-30', rows: [{ code: '600519', name: 'A', market: 1, weightPercent: 4.67 }] });
+});

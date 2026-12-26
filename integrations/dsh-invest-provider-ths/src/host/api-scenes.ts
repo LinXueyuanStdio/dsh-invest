@@ -1,7 +1,7 @@
 import type { SceneBinding } from 'dsh-invest';
 import { invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
 import { articleUrl } from './news.ts';
-import { indexCode, stockCode } from './symbols.ts';
+import { etfCode, indexCode, stockCode } from './symbols.ts';
 
 export function shanghaiDate(value: unknown) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 8e15) return undefined;
@@ -85,6 +85,19 @@ function constituents(data: unknown) {
   return { index: object(data) ? data.index : undefined, rows };
 }
 
+function holdings(data: unknown) {
+  const stocks = list(data).filter(row => row.asset_type === 'stock');
+  const dates = stocks.map(row => shanghaiDate(row.end_date_ms)).filter((d): d is string => !!d);
+  const asOf = dates.sort().at(-1);
+  const rows = stocks.flatMap(row => {
+    if (shanghaiDate(row.end_date_ms) !== asOf) return [];
+    const target = stock({ ...row, name: row.stock_name });
+    return target ? [{ code: target.ticker, name: target.name,
+      market: target.market === 'sh' ? 1 : 0, weightPercent: num(row.hold_ratio) }] : [];
+  });
+  return { ticker: object(data) ? data.ticker : undefined, asOf, rows };
+}
+
 function flash(data: unknown) {
   return { items: list(data, 'items').flatMap(row => {
     const ms = num(row.create_time_ms);
@@ -106,6 +119,8 @@ function company(params: Row) {
 }
 
 const mappings: Mapping[] = [
+  { source: 'ths:api-fund-holdings', scenes: ['instrument:etf-holdings'], adapt: holdings,
+    symbol: params => params.market === 'cn' && typeof params.ticker === 'string' ? etfCode(params.ticker) : undefined },
   { source: 'ths:api-index-members', scenes: ['instrument:index-constituents'], adapt: constituents,
     symbol: params => typeof params.index === 'string' ? indexCode(params.index) : undefined },
   { source: 'ths:api-flash', scenes: ['market:flash'], adapt: flash },

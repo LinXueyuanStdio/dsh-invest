@@ -1,5 +1,5 @@
 import { newsOf } from './news.ts';
-import { indexCode, stockCode } from './symbols.ts';
+import { etfCode, indexCode, stockCode } from './symbols.ts';
 import type { CatalogFacet, EgressPort, SymbolRow, VenueManifest } from 'dsh-invest';
 import { ApiError, items, malformed, type Row, type ThsClient } from './api-client.ts';
 import { historyOf, quotesOf, snapshotOf } from './prices.ts';
@@ -79,6 +79,19 @@ export function manifests(client: ThsClient): VenueManifest[] {
       ticker: row => typeof row.thscode === 'string' ? row.thscode : undefined,
     },
   });
+  for (const [exchange, zh, ticker] of [['SH', '沪市 ETF', '510300'], ['SZ', '深市 ETF', '159915']] as const) {
+    markets.push({
+      zh, en: exchange + ' ETF', ticker,
+      market: {
+        id: 'ths.' + exchange.toLowerCase() + '.etf', asset: 'etf', family: 'etf', codes: 'fund-etf',
+        fullCode(raw) {
+          const code = etfCode(raw);
+          return code?.endsWith('.' + exchange) ? code : undefined;
+        },
+        ticker: row => row.exchange === exchange && typeof row.ticker === 'string' ? row.ticker : undefined,
+      },
+    });
+  }
   return markets.map(({ market, ticker, zh, en }, i) => {
     const history = historyOf(client, market);
     const display = { zh: '同花顺金融数据 · ' + zh, en: 'HiThink · ' + en };

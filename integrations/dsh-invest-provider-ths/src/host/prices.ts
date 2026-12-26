@@ -63,7 +63,7 @@ export function historyOf(client: ThsClient, market: Market): HistoryFacet {
       const count = Math.min(limit, 2500);
       const span = tf === '1M' ? 31 : tf === '1w' ? 7 : 2;
       const boundary = new Date(to);
-      boundary.setUTCFullYear(boundary.getUTCFullYear() - 10);
+      boundary.setUTCFullYear(boundary.getUTCFullYear() - (market.asset === 'etf' ? 5 : 10));
       if (market.asset === 'index') {
         boundary.setTime(periodStart(Date.now(), '1d'));
         boundary.setUTCFullYear(boundary.getUTCFullYear() - 5);

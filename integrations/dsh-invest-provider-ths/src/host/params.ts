@@ -21,7 +21,7 @@ export function validateQuery(path: string, p: Record<string, string | number | 
   if ((p.start === undefined) !== (p.end === undefined)) invalid('Supply both start and end');
   if (typeof p.start === 'number' && typeof p.end === 'number') {
     const end = new Date(p.start);
-    end.setUTCFullYear(end.getUTCFullYear() + 10);
+    end.setUTCFullYear(end.getUTCFullYear() + (path.startsWith('/api/fund/market/') ? 5 : 10));
     if (p.limit !== undefined || p.start > p.end || !Number.isFinite(+end) || p.end > +end) invalid('Invalid THS time range');
   }
   for (const field of dateFields) {

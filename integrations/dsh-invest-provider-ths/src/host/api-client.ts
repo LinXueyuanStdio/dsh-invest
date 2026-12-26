@@ -103,7 +103,10 @@ export class ThsClient {
     if (typeof code === 'number' && code >= 1001 && code <= 1004) invalid('THS rejected query parameters');
     if (code === 3001 || code === 3004) throw new ApiError('not-covered', 'THS does not cover this instrument');
     if (code === 3002) throw new ApiError('upstream-error', 'THS data is not ready');
-    if (status !== 200 || code !== 0 || !object(body) || !object(body.data)) malformed();
+    if (status !== 200 || code !== 0 || !object(body)) malformed();
+    // QDII quota endpoints alone use a top-level data array.
+    if (path.startsWith('/api/fund/quota/') && Array.isArray(body.data)) return { item: body.data };
+    if (!object(body.data)) malformed();
     return body.data;
   }
 }

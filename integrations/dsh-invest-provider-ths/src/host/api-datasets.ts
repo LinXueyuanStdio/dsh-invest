@@ -48,7 +48,7 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
       if (route.id === 'ths:api-flash' && typeof ctx.params.limit === 'number') {
         return { ...data, items: items(data, 'items').slice(0, ctx.params.limit) };
       }
-      if (route.id === 'ths:api-income' && ctx.params.ticker) return { ...data, ticker: ctx.params.ticker };
+      if ((route.id === 'ths:api-income' || route.id === 'ths:api-fund-holdings') && ctx.params.ticker) return { ...data, ticker: ctx.params.ticker };
       return data;
     },
   }));
