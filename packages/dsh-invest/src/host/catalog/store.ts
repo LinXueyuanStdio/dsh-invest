@@ -239,7 +239,6 @@ CREATE INDEX IF NOT EXISTS active_base_seq ON active_instrument(base_upper, seq)
 CREATE INDEX IF NOT EXISTS active_class_base ON active_instrument(asset_class, base_upper);
 -- 单标的查找(/catalog/instrument、事件查询的起点)与事件聚合:
 -- 主键是 (slot, ticker),不按 venue 查会全表扫。
-CREATE INDEX IF NOT EXISTS active_venue_ticker ON active_instrument(venue, ticker);
 CREATE INDEX IF NOT EXISTS active_venue_event ON active_instrument(venue, event_id);
 
 CREATE TABLE IF NOT EXISTS previous_instrument (
@@ -618,6 +617,15 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         ensureColumn(database, table, 'change_pct', 'REAL');
       }
       if (version <= 2) ensureFts(database);
+      if (version < 7) {
+        // v7 先让老行继续可搜。只把正在定时更新的股票目录提前到期一次，
+        // 沿用 coordinator 的租约、限速和错误退避。静态/按需/暂停的目录不动。
+        database.exec(`
+          UPDATE slot SET next_refresh_at = 0
+           WHERE state = 'active' AND generation > 0 AND market = 'stock'
+             AND blocked = 0 AND next_refresh_at IS NOT NULL AND policy_hash IS NULL
+        `);
+      }
       if (version === 5) {
         /*
          * v5 的目录行没有这些列，升级后旧行全是 NULL，排序只能一路降级到代码。
@@ -640,6 +648,14 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
            AND state = 'failed'
            AND (CASE WHEN json_valid(last_error) THEN json_extract(last_error, '$.code') END) IN
                ('unconfigured', 'unauthorized', 'forbidden', 'not-covered', 'bad-args')
+      `);
+    }
+    // 只索引有行业编码的目录，其他资产不承担索引行开销。旧库加列完成后才能建。
+    if (database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='active_instrument'").get()) {
+      database.exec(`
+        CREATE INDEX IF NOT EXISTS active_venue_ticker ON active_instrument(venue, ticker);
+        CREATE INDEX IF NOT EXISTS active_industry_code ON active_instrument(industry_code, venue, market)
+          WHERE industry_code IS NOT NULL;
       `);
     }
     /*

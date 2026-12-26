@@ -170,6 +170,7 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       const revision = store.revision();
       const cacheKey = JSON.stringify([
         revision, query.q.trim(), query.venues ?? null, query.classes ?? null, query.market ?? null,
+        query.alternatives ?? null, query.tickers ?? null, query.industryCode ?? null,
       ]);
       let page = symbolOrderCache?.key === cacheKey ? symbolOrderCache.page : undefined;
       if (page === undefined) {

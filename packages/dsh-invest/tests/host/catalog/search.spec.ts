@@ -221,10 +221,14 @@ it('目录更新同时替换行业、产品、别名和 ISIN 的索引，保留�
 
 it('v6 原地迁移可搜索旧行，新一代补齐产品字段', async () => {
   const old = makeStore();
-  await put(old, slot(), [row('OLD')]);
+  const stock = slot('market:stock', 'market', 'stock');
+  const instrument = row('OLD', { market: 'stock', assetClass: 'equity' });
+  await put(old, stock, [instrument]);
+  await put(old, slot(), [row('OTHER')]);
   old.close();
   const file = join(dirs.at(-1)!, 'catalog.sqlite');
   const db = new DatabaseSync(file);
+  db.exec('DROP INDEX active_industry_code');
   for (const table of ['active_instrument', 'previous_instrument', 'staging_instrument']) {
     for (const column of ['industry', 'industry_code', 'products', 'exchange', 'aliases', 'isin']) {
       db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
@@ -234,7 +238,12 @@ it('v6 原地迁移可搜索旧行，新一代补齐产品字段', async () => {
   db.close();
   const store = createCatalogStore({ file, archiveFile: join(dirs.at(-1)!, 'catalog-archive.sqlite'), now: () => clock });
   expect(store.search({ q: 'OLD' }).total).toBe(1);
-  await put(store, slot(), [row('OLD', { products: '光刻胶' })]);
+  expect(store.due(clock).map((s) => s.id)).toEqual([stock.id]);
+  await put(store, stock, [{ ...instrument, products: '光刻胶', industryCode: '24' }]);
   expect(store.search({ q: '光刻胶' }).total).toBe(1);
   store.close();
+  const next = createCatalogStore({ file, archiveFile: join(dirs.at(-1)!, 'catalog-archive.sqlite'), now: () => clock });
+  expect(next.due(clock)).toHaveLength(0);
+  expect(next.search({ q: '', venues: ['market'], industryCode: '24' }).rows[0]?.products).toBe('光刻胶');
+  next.close();
 });
