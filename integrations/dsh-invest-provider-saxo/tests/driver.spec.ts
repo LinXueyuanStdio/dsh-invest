@@ -143,3 +143,56 @@ it('pages account orders without following supplied URLs and verifies order curr
   await driver.place(gtc, { ...ticket, timeInForce: 'GTC' });
   expect(JSON.parse(gtc.fetch.mock.calls[2]![1]!.body!).OrderDuration.DurationType).toBe('GoodTillCancel');
 });
+
+it('changes only the original order limit and confirms the same account, duration, order and fills', async () => {
+  const row = {
+    ...activity,
+    Price: 8,
+    Duration: { DurationType: 'GoodTillCancel' },
+    OrderType: 'Limit',
+    Uic: 123,
+    BuySell: 'Sell',
+    OrderRelation: 'StandAlone',
+    Amount: 2,
+  };
+  const before = { Data: [row] };
+  const after = { Data: [{ ...row, Price: 9, Status: 'Changed' }] };
+  const receipt = { OrderId: '456' };
+  const ctx = context(account, before, receipt, after);
+  expect(await driver.modifyPrice!(ctx, ref, ticket, 9)).toEqual({ status: 'open', filledQty: 1, avgPrice: 9 });
+  const [url, init] = ctx.fetch.mock.calls[2]!;
+  expect(url).toBe('https://gateway.saxobank.com/sim/openapi/trade/v2/orders');
+  expect(init?.method).toBe('PATCH');
+  expect(JSON.parse(init!.body!)).toEqual({
+    OrderId: '456',
+    AccountKey: 'XYZ==',
+    OrderType: 'Limit',
+    AssetType: 'Stock',
+    OrderDuration: { DurationType: 'GoodTillCancel' },
+    Amount: 2,
+    OrderPrice: 9,
+  });
+  for (const change of [
+    { ExternalReference: undefined },
+    { Uic: 88 },
+    { Amount: 4 },
+    { BuySell: 'Buy' },
+    { Price: 10 },
+    { OrderRelation: 'Oco' },
+    { Status: 'Cancelled' },
+  ]) {
+    const bad = context(account, { Data: [{ ...row, ...change }] });
+    await expect(driver.modifyPrice!(bad, ref, ticket, 9)).rejects.toThrow();
+    expect(bad.fetch.mock.calls.every(([, request]) => request?.method === 'GET')).toBe(true);
+  }
+  for (const bad of [
+    context(account, before, { OrderId: 'new' }),
+    context(account, before, receipt, before),
+    context(account, before, receipt, { Data: [{ ...row, Price: 9, Duration: { DurationType: 'DayOrder' } }] }),
+    context(account, before, receipt, { Data: [{ ...row, Price: 9, AccountId: 'other' }] }),
+    context(account, before, receipt, { Data: [{ ...row, Price: 9, FilledAmount: 0 }] }),
+  ]) {
+    await expect(driver.modifyPrice!(bad, ref, ticket, 9)).rejects.toThrow();
+    expect(bad.fetch.mock.calls.filter(([, request]) => request?.method === 'PATCH')).toHaveLength(1);
+  }
+});

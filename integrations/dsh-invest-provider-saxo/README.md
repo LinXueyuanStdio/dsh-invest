@@ -9,3 +9,5 @@
 撤单前必须在委托活动中核实下单时的 ExternalReference。缺失或不匹配时请到券商处核对。
 
 使用净持仓 CurrentPrice 估值，报价可能延迟。[挂单](https://www.developer.saxo/openapi/referencedocs/port/v1/orders/get__port)按账户查询全部状态，以实际返回条数翻页，最多 10 页。
+
+[原生改价](https://www.developer.saxo/openapi/referencedocs/trade/v2/orders/patch__trade)仅用于本连接的独立限价单。保留原单数量和期限，以最新委托活动复核同一订单的新价及累计成交。若记录滞后，须到券商端核实，不自动再次修改。

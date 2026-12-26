@@ -92,6 +92,7 @@ async function lookup(ctx: BrokerContext, ref: OrderRef, owner: Awaited<ReturnTy
         break;
       case 'Fill':
       case 'Placed':
+      case 'Changed':
       case 'Working':
         state = 'open';
         break;
@@ -100,7 +101,7 @@ async function lookup(ctx: BrokerContext, ref: OrderRef, owner: Awaited<ReturnTy
   const initial = row.Status === 'Placed' && row.FilledAmount == null;
   const filledQty = initial ? 0 : number(row.FilledAmount);
   const progress: Progress = { status: state, filledQty, avgPrice: filledQty ? number(row.AveragePrice) : undefined };
-  return { progress, externalReference: row.ExternalReference };
+  return { row, progress, externalReference: row.ExternalReference };
 }
 
 export const driver: BrokerDriver = {
@@ -212,6 +213,56 @@ export const driver: BrokerDriver = {
       ManualOrder: false,
     });
     return numeric(order.OrderId);
+  },
+  async modifyPrice(ctx, ref, ticket, price) {
+    const owner = await account(ctx);
+    async function current() {
+      const { row, progress, externalReference } = await lookup(ctx, ref, owner);
+      const duration = identifier(record(row.Duration).DurationType);
+      if (
+        ticket.clientOrderId !== ref.clientOrderId ||
+        externalReference !== reference(ticket.clientOrderId) ||
+        row.OrderRelation !== 'StandAlone' ||
+        row.OrderType !== 'Limit' ||
+        identifier(row.Uic) !== ticket.ticker ||
+        row.BuySell !== (ticket.side === 'buy' ? 'Buy' : 'Sell') ||
+        number(row.Amount) !== ticket.qty ||
+        !['DayOrder', 'GoodTillCancel'].includes(duration) ||
+        !Number.isSafeInteger(progress.filledQty) ||
+        progress.filledQty < 0 ||
+        progress.filledQty > ticket.qty
+      )
+        throw new Error('Mismatched Saxo order');
+      return { duration, progress, price: number(row.Price) };
+    }
+    const before = await current();
+    if (before.progress.status !== 'open' || before.price !== ticket.price || before.progress.filledQty >= ticket.qty)
+      throw executionError('rejected', 'Saxo order changed or no longer working.');
+    const reply = await call(ctx, '/trade/v2/orders', 'PATCH', {
+      AccountKey: owner.key,
+      OrderId: ref.venueOrderId,
+      OrderType: 'Limit',
+      AssetType: 'Stock',
+      Amount: ticket.qty,
+      OrderPrice: price,
+      OrderDuration: { DurationType: before.duration },
+    });
+    if (
+      reply.OrderId !== ref.venueOrderId ||
+      (reply.ExternalReference != null && reply.ExternalReference !== reference(ticket.clientOrderId)) ||
+      (reply.Orders != null && list(reply.Orders).length)
+    )
+      throw new Error('Unconfirmed Saxo amendment');
+    const after = await current();
+    if (
+      after.price !== price ||
+      after.duration !== before.duration ||
+      (after.progress.status === 'filled') !== (after.progress.filledQty === ticket.qty) ||
+      after.progress.filledQty < before.progress.filledQty ||
+      !['open', 'filled'].includes(after.progress.status)
+    )
+      throw new Error('Unverified Saxo amendment');
+    return after.progress;
   },
   async status(ctx, ref) {
     return (await lookup(ctx, ref, await account(ctx))).progress;
