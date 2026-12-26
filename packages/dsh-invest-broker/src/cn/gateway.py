@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import time
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -108,7 +109,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def serve(provider, factory, modes=("live",)):
+@contextmanager
+def local_server(provider, factory, modes=("live",)):
     mode = os.environ["BROKER_MODE"]
     account = os.environ["BROKER_ACCOUNT"]
     instance = os.environ["BROKER_INSTANCE"]
@@ -124,10 +126,18 @@ def serve(provider, factory, modes=("live",)):
         adapter = factory(mode, account, instance)
         try:
             server.gateway = Gateway(adapter, provider, mode, account, instance, secret, trading, database)
-            server.serve_forever()
+            try:
+                yield server
+            finally:
+                server.gateway.db.close()
         finally:
             if hasattr(adapter, "close"):
                 adapter.close()
+
+
+def serve(provider, factory, modes=("live",)):
+    with local_server(provider, factory, modes) as server:
+        server.serve_forever()
 
 
 def check_mainland_order(order):

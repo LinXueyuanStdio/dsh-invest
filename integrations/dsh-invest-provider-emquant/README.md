@@ -1,0 +1,16 @@
+# 东方财富掘金
+
+使用东方财富量化终端的 Python 策略 SDK，委托以 `cl_ord_id` 关联，按账户及策略 ID 复核。参见[策略与定时器](https://emt.18.cn/api/quant-help/python/python_basic.html)、[资金持仓查询](https://emt.18.cn/api/quant-help/python/trade_data.html)、[交易数据结构](https://emt.18.cn/api/quant-help/python/python_object_trade.html)和[Python 交易接口](https://emt.18.cn/api/quant-help/python/book.pdf#page=290)。
+
+## 部署
+
+1. 仅用于已获准在本人终端运行外部 Python 策略的普通证券现金账户。安装与终端匹配的 gm SDK，需支持 3.0.163 新增的 `get_cash` 和 `get_position`，以及策略定时器。插件不带 SDK。仓库用户先在包目录执行 `pnpm run build`。
+2. 在终端创建并关联专用策略。设置 `BROKER_INSTANCE` 为策略 ID，`BROKER_ACCOUNT` 为所关联的交易账户 ID，`EMQUANT_TOKEN` 使用终端为本机签发的密钥。仅支持 `BROKER_MODE=live`，SDK 实时模式本身无法区分仿真和实盘。请先核实实际绑定的账户。
+3. 设置 `BROKER_PORT` 为未占用的 1024 到 65535 端口，用 `python -c "import secrets; print(secrets.token_hex(32))"` 为本策略生成独立的 `BROKER_SECRET`。密钥不要写入脚本。进入包内 `gateway` 目录执行 `python main.py`。策略定时器处理本机签名请求，所有 SDK 调用都在策略事件线程执行。
+4. 工作台填写账户 ID、策略 ID、端口和网关密钥，无需提交终端 token。默认只读，核实可用资金和可卖量并完成券商要求的报告、授权及本机验收后，写入还需网关启动时设置 `BROKER_TRADING=1`，工作台填写 `confirmLive=LIVE`。
+
+## 范围
+
+仅支持沪深主板、创业板普通 A 股的当日限价单，100 股整数倍，价格步长 0.01 元。持有其他品种时拒绝探测。没有使用 CSV 或 DBF 文件下单。断线、策略重启或报单结果未知时先到终端核对，不自动补发。保留主目录 `.dsh-invest-broker` 中的去重记录，勿重复使用客户订单号。
+
+目前只做离线验证，未连接券商或正式 SDK。在包目录执行 `python -B tests/test_strategy.py` 和 `pnpm exec vitest run tests/driver.spec.ts` 可复查。
