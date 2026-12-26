@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["_astro/mermaid-element.DV_LKTP9.js","_astro/preload-helper.C_TS3VOc.js"])))=>i.map(i=>d[i]);
+import{t as e}from"./preload-helper.C_TS3VOc.js";var t=Object.defineProperty,n=((e,n)=>{let r=Object.setPrototypeOf({},null);for(var i in e)t(r,i,{get:e[i],enumerable:!0});return n&1||t(r,Symbol.toStringTag,{value:`Module`}),n&2?r:Object.preventExtensions(r)})({loadEpub:()=>null}),r=()=>e(()=>import(`./mermaid-element.DV_LKTP9.js`),__vite__mapDeps([0,1]));export{r as n,n as t};

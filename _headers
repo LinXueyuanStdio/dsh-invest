@@ -1,0 +1,30 @@
+/*.md
+  Content-Type: text/markdown; charset=utf-8
+/*.mdx
+  Content-Type: text/markdown; charset=utf-8
+/*.txt
+  Content-Type: text/plain; charset=utf-8
+/*.md
+  X-Robots-Tag: noindex
+/*.mdx
+  X-Robots-Tag: noindex
+/*
+  X-Powered-By: Blume
+/
+  Link: </.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json; profile=\"https://www.rfc-editor.org/info/rfc9727\"", </.well-known/ai-catalog.json>; rel="ai-catalog"; type="application/ai-catalog+json", </openapi.json>; rel="service-desc"; type="application/json", </agent-readability.json>; rel="describedby"; type="application/json", </llms.txt>; rel="describedby"; type="text/plain", </index.md>; rel="alternate"; type="text/markdown"
+/.well-known/api-catalog
+  Content-Type: application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"
+/.well-known/ai-catalog.json
+  Access-Control-Allow-Origin: *
+/.well-known/ard.json
+  Access-Control-Allow-Origin: *
+/.well-known/api-catalog
+  Access-Control-Allow-Origin: *
+/.well-known/agent-skills/*.md
+  Content-Type: text/markdown; charset=utf-8
+/.well-known/agent-skills/*.tar.gz
+  Content-Type: application/gzip
+/blume-assets/*.svg
+  Content-Security-Policy: sandbox
+/blume-assets/*.svg
+  X-Content-Type-Options: nosniff

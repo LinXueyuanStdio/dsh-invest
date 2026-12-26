@@ -1,0 +1,248 @@
+{
+  "actions": [],
+  "cta": null,
+  "featured": [],
+  "root": "/",
+  "selectors": [],
+  "sidebar": [
+    {
+      "children": [
+        {
+          "description": "安装 dsh-invest-workbench，重启 DSH，打开投资 tab，看到首页与第一张图。",
+          "kind": "page",
+          "label": "快速开始",
+          "pageId": "filesystem:index.mdx",
+          "route": "/"
+        },
+        {
+          "description": "配置行情源、填凭据、设置代理，以及读不到数据时的排查顺序。",
+          "kind": "page",
+          "label": "数据源",
+          "pageId": "filesystem:data-sources.mdx",
+          "route": "/data-sources"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "开始"
+    },
+    {
+      "children": [
+        {
+          "description": "投资 tab 的页面结构：首页、行情、资产、策略与「我的」，以及共用的标的详情。",
+          "kind": "page",
+          "label": "工作台",
+          "pageId": "filesystem:workspace.mdx",
+          "route": "/workspace"
+        },
+        {
+          "description": "看 K 线、换周期、挂指标、画线、叠加、回放与多图。",
+          "kind": "page",
+          "label": "图表",
+          "pageId": "filesystem:charts.mdx",
+          "route": "/charts"
+        },
+        {
+          "description": "自选表、分组、AI 列、动态选股、持仓页签与列设置。",
+          "kind": "page",
+          "label": "自选",
+          "pageId": "filesystem:watchlist.mdx",
+          "route": "/watchlist"
+        },
+        {
+          "description": "建账户、建策略、跑 paper 执行会话、下单，以及审批、轨迹与风控。",
+          "kind": "page",
+          "label": "交易",
+          "pageId": "filesystem:trading.mdx",
+          "route": "/trading"
+        },
+        {
+          "description": "价格触发器、事件提醒、价格预警与定时任务：到点叫醒会话，命中写回会话。",
+          "kind": "page",
+          "label": "自动化",
+          "pageId": "filesystem:automation.mdx",
+          "route": "/automation"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "工作台"
+    },
+    {
+      "children": [
+        {
+          "description": "从 provider 的切面到界面上的数据：一次读取、持续订阅与数据集分别经过哪些层，缓存在哪里，失败由谁重试。",
+          "kind": "page",
+          "label": "数据链路",
+          "pageId": "filesystem:data-flow.mdx",
+          "route": "/data-flow"
+        },
+        {
+          "description": "通过 provideVenue(s) 注册的 venue、显示名与市场。",
+          "kind": "page",
+          "label": "Venue 清单",
+          "pageId": "filesystem:venues.mdx",
+          "route": "/venues"
+        },
+        {
+          "description": "数据从哪来、哪些接口没有公开文档、使用时的责任与地区限制。",
+          "kind": "page",
+          "label": "数据源与合规",
+          "pageId": "filesystem:compliance.mdx",
+          "route": "/compliance"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "数据"
+    },
+    {
+      "children": [
+        {
+          "description": "provider、图表、页面、测试与发布的扩展点总览。",
+          "kind": "page",
+          "label": "扩展点",
+          "pageId": "filesystem:extend.mdx",
+          "route": "/extend"
+        },
+        {
+          "description": "用 provideVenue(s) 注册一份 venue manifest，并跑通第一条数据面。",
+          "kind": "page",
+          "label": "接入一个 provider",
+          "pageId": "filesystem:provider-manifest.mdx",
+          "route": "/provider-manifest"
+        },
+        {
+          "description": "实现 catalog 与 history 切面：列标的、取 K 线、把错误折成契约码。",
+          "kind": "page",
+          "label": "目录与 K 线",
+          "pageId": "filesystem:provider-catalog-history.mdx",
+          "route": "/provider-catalog-history"
+        },
+        {
+          "description": "实现 snapshot 与 detail 切面：24 小时快照、资讯/公告/简况。",
+          "kind": "page",
+          "label": "快照与详情",
+          "pageId": "filesystem:provider-snapshot-detail.mdx",
+          "route": "/provider-snapshot-detail"
+        },
+        {
+          "description": "实现 stream 切面：连接、订阅、帧与重连边界。",
+          "kind": "page",
+          "label": "实时流",
+          "pageId": "filesystem:provider-streams.mdx",
+          "route": "/provider-streams"
+        },
+        {
+          "description": "实现 execution 切面：执行器、账户、凭据与下单。",
+          "kind": "page",
+          "label": "交易执行",
+          "pageId": "filesystem:provider-execution.mdx",
+          "route": "/provider-execution"
+        },
+        {
+          "description": "实现 lake 切面：回填、热读映射与限速，不自己写文件。",
+          "kind": "page",
+          "label": "湖与落盘缓存",
+          "pageId": "filesystem:provider-lake.mdx",
+          "route": "/provider-lake"
+        },
+        {
+          "description": "注册图表 provider 与周期表；行情走宿主路由，不在浏览器直连上游。",
+          "kind": "page",
+          "label": "图表接缝",
+          "pageId": "filesystem:chart-provider.mdx",
+          "route": "/chart-provider"
+        },
+        {
+          "description": "往投资工作台注入一级页面，或往已有的详情/首页注入一个 tab。",
+          "kind": "page",
+          "label": "页面与 tab",
+          "pageId": "filesystem:page-tabs.mdx",
+          "route": "/page-tabs"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "扩展"
+    },
+    {
+      "children": [
+        {
+          "description": "用 describeVenue 跑契约检查，用假端口跑数据面，用 e2e 只验真实页面。",
+          "kind": "page",
+          "label": "测试",
+          "pageId": "filesystem:testing.mdx",
+          "route": "/testing"
+        },
+        {
+          "description": "双通道 latest / next、依赖边规则与 order → pack → verify-installed → publish。",
+          "kind": "page",
+          "label": "发布",
+          "pageId": "filesystem:publishing.mdx",
+          "route": "/publishing"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "工程"
+    },
+    {
+      "children": [
+        {
+          "description": "一份 venue manifest 的全部字段、类型与必填性。",
+          "kind": "page",
+          "label": "VenueManifest 字段",
+          "pageId": "filesystem:provider-manifest-fields.mdx",
+          "route": "/provider-manifest-fields"
+        },
+        {
+          "description": "invest_action 的动作名、执行侧、类别与幂等性。",
+          "kind": "page",
+          "label": "动作清单",
+          "pageId": "filesystem:actions.mdx",
+          "route": "/actions"
+        },
+        {
+          "description": "宿主注册的只读与写入路由清单。",
+          "kind": "page",
+          "label": "HTTP 路由",
+          "pageId": "filesystem:http-routes.mdx",
+          "route": "/http-routes"
+        },
+        {
+          "description": "Config schema 的字段、取值、默认值与说明。",
+          "kind": "page",
+          "label": "配置字段",
+          "pageId": "filesystem:config.mdx",
+          "route": "/config"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "参考"
+    },
+    {
+      "children": [
+        {
+          "description": "安装、数据源、paper、密钥、迁移、手机与升级的常见问题。",
+          "kind": "page",
+          "label": "常见问题",
+          "pageId": "filesystem:faq.mdx",
+          "route": "/faq"
+        },
+        {
+          "description": "dsh-invest 收集什么、存在哪里、怎么退出。",
+          "kind": "page",
+          "label": "隐私",
+          "pageId": "filesystem:privacy.mdx",
+          "route": "/privacy"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "关于"
+    }
+  ],
+  "tabs": []
+}

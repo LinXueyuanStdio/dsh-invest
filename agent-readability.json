@@ -1,0 +1,26 @@
+{
+  "artifacts": {
+    "markdown": {
+      "pattern": "https://docs.dsh-invest.com/{route}.md"
+    },
+    "api": {
+      "openapi": "https://docs.dsh-invest.com/openapi.json",
+      "pages": "https://docs.dsh-invest.com/api/docs/pages.json"
+    },
+    "llmsFullTxt": "https://docs.dsh-invest.com/llms-full.txt",
+    "llmsTxt": "https://docs.dsh-invest.com/llms.txt",
+    "aiCatalog": "https://docs.dsh-invest.com/.well-known/ai-catalog.json",
+    "apiCatalog": "https://docs.dsh-invest.com/.well-known/api-catalog",
+    "agentSkills": "https://docs.dsh-invest.com/.well-known/agent-skills/index.json",
+    "sitemap": "https://docs.dsh-invest.com/sitemap.xml"
+  },
+  "description": "dsh-invest 的安装、使用、扩展与参考文档。",
+  "generator": "blume@2.3.0",
+  "name": "dsh-invest 文档",
+  "site": "https://docs.dsh-invest.com",
+  "contentUsage": {
+    "search": true,
+    "ai-input": true,
+    "ai-train": true
+  }
+}

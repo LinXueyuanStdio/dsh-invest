@@ -1,0 +1,44 @@
+{
+  "entries": [
+    {
+      "displayName": "dsh-invest",
+      "identifier": "urn:air:docs.dsh-invest.com:skill:dsh-invest",
+      "representativeQueries": [
+        "load the dsh-invest agent skill",
+        "how do I use dsh-invest"
+      ],
+      "type": "application/agent-skills+md",
+      "url": "https://docs.dsh-invest.com/.well-known/agent-skills/dsh-invest/SKILL.md",
+      "description": "Read the dsh-invest 文档 docs instead of answering from memory. dsh-invest 的安装、使用、扩展与参考文档。 Use when a task involves dsh-invest 文档: how it works, how to set it up or configure it, or its API."
+    },
+    {
+      "displayName": "dsh-invest 文档 docs API",
+      "identifier": "urn:air:docs.dsh-invest.com:api:docs",
+      "representativeQueries": [
+        "fetch a page of the dsh-invest 文档 docs as JSON",
+        "list the pages in the dsh-invest 文档 docs",
+        "get the navigation tree of the dsh-invest 文档 docs"
+      ],
+      "type": "application/vnd.oai.openapi+json",
+      "url": "https://docs.dsh-invest.com/openapi.json",
+      "description": "REST API over the dsh-invest 文档 documentation: the page index, each page as JSON or Markdown, and the navigation tree, described by this OpenAPI document."
+    },
+    {
+      "displayName": "dsh-invest 文档 llms.txt",
+      "identifier": "urn:air:docs.dsh-invest.com:docs:llms-txt",
+      "representativeQueries": [
+        "what is dsh-invest 文档",
+        "overview of the dsh-invest 文档 documentation"
+      ],
+      "type": "text/plain",
+      "url": "https://docs.dsh-invest.com/llms.txt",
+      "description": "llms.txt index of the dsh-invest 文档 documentation: every page with a one-line summary, plus the agent-facing resources on this site."
+    }
+  ],
+  "host": {
+    "displayName": "dsh-invest 文档",
+    "documentationUrl": "https://docs.dsh-invest.com/",
+    "identifier": "did:web:docs.dsh-invest.com"
+  },
+  "specVersion": "1.0"
+}

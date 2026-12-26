@@ -1,0 +1,65 @@
+$ node scripts/e2e/run.mjs
+[e2e] dsh: dsh (0.3.0-rc.4)
+[e2e] 行情缓存: D:\a\dsh-invest\dsh-invest\.e2e-cache（cache + lake；DSH_E2E_NO_CACHE=1 关闭）
+[e2e] mock Viben: http://127.0.0.1:53762(登录 demo@viben.test / viben)
+[e2e] mock Token Plan: http://127.0.0.1:53763
+[e2e] mock TuShare: http://127.0.0.1:53764
+[e2e] mock Eastmoney trends: http://127.0.0.1:53765
+[e2e] mock Alpaca trading: http://127.0.0.1:53766; mock Kalshi: http://127.0.0.1:53767
+
+[e2e] $ dsh plugin --profile web add D:\a\dsh-invest\dsh-invest\packages\dsh-invest D:\a\dsh-invest\dsh-invest\packages\dsh-invest-pine D:\a\dsh-invest\dsh-invest\packages\dsh-invest-indicator D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tencent-finance D:\a\dsh-invest\dsh-invest\packages\dsh-invest-executor-context D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-binance D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ccxt D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-polymarket D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-fmp D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-longbridge D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tushare D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-infoway D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-yahoo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-polygon D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-twelvedata D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-alpaca D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-tiingo D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-finnhub D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-futu D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-coindesk D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-theblock D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-coingecko D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-eastmoney D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-sse D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-szse D:\a\dsh-invest\dsh-invest\packages\dsh-invest-watchlist D:\a\dsh-invest\dsh-invest\packages\dsh-invest-asset D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-cnindex D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-lixinger D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-sina D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-ths D:\a\dsh-invest\dsh-invest\packages\dsh-invest-market D:\a\dsh-invest\dsh-invest\packages\dsh-invest-home D:\a\dsh-invest\dsh-invest\packages\dsh-invest-me D:\a\dsh-invest\dsh-invest\packages\dsh-invest-schedule D:\a\dsh-invest\dsh-invest\integrations\dsh-invest-provider-viben D:\a\dsh-invest\dsh-invest\packages\dsh-invest-ai
+dsh: initialized profile web at C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-rSX9L9\profiles\web
+
+dependencies:
++ dsh-invest link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest
++ dsh-invest-ai link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-ai
++ dsh-invest-asset link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-asset
++ dsh-invest-executor-context link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-executor-context
++ dsh-invest-home link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-home
++ dsh-invest-indicator link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-indicator
++ dsh-invest-market link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-market
++ dsh-invest-me link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-me
++ dsh-invest-pine link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-pine
++ dsh-invest-provider-alpaca link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-alpaca
++ dsh-invest-provider-binance link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-binance
++ dsh-invest-provider-ccxt link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ccxt
++ dsh-invest-provider-cnindex link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-cnindex
++ dsh-invest-provider-coindesk link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coindesk
++ dsh-invest-provider-coingecko link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-coingecko
++ dsh-invest-provider-eastmoney link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-eastmoney
++ dsh-invest-provider-finnhub link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-finnhub
++ dsh-invest-provider-fmp link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-fmp
++ dsh-invest-provider-futu link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-futu
++ dsh-invest-provider-infoway link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-infoway
++ dsh-invest-provider-lixinger link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-lixinger
++ dsh-invest-provider-longbridge link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-longbridge
++ dsh-invest-provider-polygon link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polygon
++ dsh-invest-provider-polymarket link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-polymarket
++ dsh-invest-provider-sina link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sina
++ dsh-invest-provider-sse link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-sse
++ dsh-invest-provider-szse link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-szse
++ dsh-invest-provider-tencent-finance link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tencent-finance
++ dsh-invest-provider-theblock link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-theblock
++ dsh-invest-provider-ths link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-ths
++ dsh-invest-provider-tiingo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tiingo
++ dsh-invest-provider-tushare link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-tushare
++ dsh-invest-provider-twelvedata link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-twelvedata
++ dsh-invest-provider-viben link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-viben
++ dsh-invest-provider-yahoo link:D:/a/dsh-invest/dsh-invest/integrations/dsh-invest-provider-yahoo
++ dsh-invest-schedule link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-schedule
++ dsh-invest-watchlist link:D:/a/dsh-invest/dsh-invest/packages/dsh-invest-watchlist
+
+Done in 356ms using pnpm v11.8.0
+[e2e] CCXT mock: D:\a\dsh-invest\dsh-invest\e2e\fixtures\mock-ccxt.mjs
+
+[e2e] DSH: http://127.0.0.1:53773/?token=***
+[e2e] workspace: C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-rSX9L9\documents\deepseek-harness\default-workspace
+
+[e2e] $ C:\hostedtoolcache\windows\node\24.24.0\x64\node.exe D:\a\dsh-invest\dsh-invest\node_modules\.pnpm\@playwright+test@1.66.1\node_modules\@playwright\test\cli.js test --config D:\a\dsh-invest\dsh-invest\playwright.config.ts e2e/integrations/dsh-invest-provider-szse
+
+Running 1 test using 1 worker
+
+  -  1 [main] › e2e\integrations\dsh-invest-provider-szse\venues\szse\06-szse.spec.ts:26:3 › provider / szse › 搜到、点中、画出 K 线
+
+  1 skipped
+[e2e] 保留现场: dshHome=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-rSX9L9 workspace=C:\Users\RUNNER~1\AppData\Local\Temp\dsh-invest-e2e-home-rSX9L9\documents\deepseek-harness\default-workspace
