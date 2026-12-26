@@ -1,0 +1,49 @@
+import type { DatasetProvider } from 'dsh-invest';
+import { ApiError, invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
+import { endpoints, type Endpoint } from './endpoints.ts';
+
+export function items(data: Row, key = 'item'): Row[] {
+  const list = data[key];
+  if (!Array.isArray(list) || !list.every(object)) malformed();
+  return list;
+}
+
+export function queryOf(route: Endpoint, input: Readonly<Row>) {
+  const params: Record<string, string | boolean | number> = {};
+  for (const key of Object.keys(input)) {
+    if (!Object.hasOwn(route.params, key)) invalid('Unknown THS parameter: ' + key);
+  }
+  for (const [key, spec] of Object.entries(route.params)) {
+    const value = input[key];
+    if (value === undefined && !spec.required) continue;
+    if (typeof value === 'string' && spec.type === 'string' && value.trim() && value.length <= 4096) {
+      params[key] = value;
+    } else if (typeof value === 'number' && spec.type === 'integer' && Number.isSafeInteger(value)
+        && value >= (spec.minimum ?? 0) && value <= (spec.maximum ?? Number.MAX_SAFE_INTEGER)) {
+      params[key] = value;
+    } else if (typeof value === 'boolean' && spec.type === 'boolean') {
+      params[key] = value;
+    } else invalid('Invalid THS parameter: ' + key);
+    if (spec.enum && !spec.enum.includes(String(value)) && !spec.enum.includes(Number(value))) invalid('Invalid THS choice: ' + key);
+  }
+  return params;
+}
+
+export function apiDatasets(client: ThsClient): DatasetProvider[] {
+  return endpoints.map(route => ({
+    id: route.id,
+    title: { zh: '同花顺金融数据 · ' + route.title.zh, en: 'HiThink · ' + route.title.en },
+    description: { zh: '需要 API Key。GET ' + route.path, en: 'API key required. GET ' + route.path },
+    params: route.params,
+    minIntervalMs: 60_000,
+    classifyError(error) {
+      return error instanceof ApiError && error.code !== 'bad-args' ? error.code : undefined;
+    },
+    async read(ctx) {
+      const params = queryOf(route, ctx.params);
+      const data = await client.get(ctx.port, route.path, params, ctx);
+      if (route.collection !== null && !Array.isArray(data[route.collection])) malformed();
+      return data;
+    },
+  }));
+}

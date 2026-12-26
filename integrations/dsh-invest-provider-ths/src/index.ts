@@ -1,4 +1,6 @@
 /** 同花顺免 Key 数据与官方金融数据共用一个 provider。 */
+import { manifests } from './host/catalog.ts';
+import { apiDatasets } from './host/api-datasets.ts';
 import { ThsClient } from './host/api-client.ts';
 import type { InvestHostCtx } from 'dsh-invest';
 import { thsDatasets } from './host/datasets.ts';
@@ -19,8 +21,11 @@ export function apply(ctx: InvestHostCtx): void {
   const client = new ThsClient(() => ctx.invest.credentials);
   ctx.effect(() => ctx.invest.provideProviderConfig?.(client.config(name)), 'ths:config');
   ctx.effect(() => ctx.invest.provideDatasets(
-    thsDatasets().map((provider) => ({ ...provider, plugin: name })),
+    [...thsDatasets(), ...apiDatasets(client)].map((provider) => ({ ...provider, plugin: name })),
   ), 'ths:datasets');
+  ctx.effect(() => ctx.invest.provideVenues?.(
+    manifests(client).map(venue => ({ ...venue, plugin: name })),
+  ), 'ths:venues');
   // 首页涨停榜原源是东财；同花顺的载荷是 `items` 与文字连板，走 adapt。
   if (typeof ctx.invest.provideSceneBinding === 'function') {
     ctx.effect(() => ctx.invest.provideSceneBinding!({
