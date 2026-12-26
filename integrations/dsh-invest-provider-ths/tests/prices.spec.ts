@@ -58,3 +58,20 @@ it('downloads only closed daily bars from the oldest record and advances the lak
     expect(driver.bars.emptyIsVerified).not.toBe(true);
   } finally { vi.useRealTimers(); }
 });
+
+it('uses opaque announcement cursors and the reported date, not the cursor as a timestamp', async () => {
+  const cursor = '1.788797014689449E9';
+  const api = port({ items: [{ seq: '10987', title: 'A', date: '2026-10-23', pc_url: 'https://example.org/' }], next_ctime: cursor });
+  const page = await venue.facets.detail!.announcements!({ venue: venue.id, ticker: '600519', locale: 'zh' },
+    { ...api, now: Date.now, warn: () => {} });
+  expect(page).toMatchObject({ ok: true, data: { nextCursor: cursor, items: [{ publishedAt: Date.parse('2026-10-23T00:00:00+08:00') }] } });
+});
+
+it('rejects index windows entirely outside coverage and omits adjust from index requests', async () => {
+  const index = manifests(new ThsClient(() => undefined, () => 'key')).find(v => v.assetClass === 'index')!;
+  const id = { ...series, venue: index.id, symbol: '886042.TI' };
+  const api = port({ item: [] });
+  await expect(index.facets.history!.fetch({ series: id, to: Date.UTC(2000, 1) }, api)).rejects.toMatchObject({ code: 'not-covered' });
+  await index.facets.history!.fetch({ series: id }, api);
+  expect(api.fetchJson.mock.calls[0]![0]).not.toContain('adjust');
+});

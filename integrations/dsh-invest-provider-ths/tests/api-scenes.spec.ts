@@ -58,3 +58,17 @@ it('uses fiscal year-end and parent net profit, not filing date or total earning
   ] });
   expect(dividends.payload).toMatchObject({ rows: [{ date: '2025-12-19', dividendPerShare: 0.8 }] });
 });
+
+it('keeps the full index identity and does not invent historical weights', async () => {
+  const result = await scene('instrument:index-constituents', { index: '886042.TI' }, { item: [stock] });
+  expect(result.query.get('thscode')).toBe('886042.TI');
+  expect(result.payload).toEqual({ index: '886042.TI', rows: [{ code: '600519', market: 1, name: 'A' }] });
+});
+
+it('maps flashes without losing long IDs or unsafe URLs reaching the consumer', async () => {
+  const result = await scene('market:flash', { limit: 10 }, { items: [
+    { id: '9007199254740993', title: 'A', create_time_ms: Date.UTC(2026, 0, 1), encoded_url: 'javascript:alert(1)' },
+  ] });
+  expect(result.query.get('seq')).toBe('0');
+  expect(result.payload).toEqual({ items: [{ id: '9007199254740993', title: 'A', time: '2026-01-01 08:00:00', summary: '' }] });
+});

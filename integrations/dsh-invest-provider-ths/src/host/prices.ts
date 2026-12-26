@@ -1,6 +1,5 @@
 import type { Bar, HistoryFacet, QuoteFacet, QuoteRow, QuoteTarget, SnapshotFacet } from 'dsh-invest';
-import { ApiError, invalid, malformed, type Row, type ThsClient } from './api-client.ts';
-import { items } from './api-datasets.ts';
+import { ApiError, items, invalid, malformed, type Row, type ThsClient } from './api-client.ts';
 import type { Market } from './catalog.ts';
 
 export const DAY = 86_400_000;

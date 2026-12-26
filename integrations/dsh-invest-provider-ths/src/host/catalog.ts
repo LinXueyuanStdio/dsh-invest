@@ -1,7 +1,7 @@
-import { stockCode } from './symbols.ts';
+import { newsOf } from './news.ts';
+import { indexCode, stockCode } from './symbols.ts';
 import type { CatalogFacet, EgressPort, SymbolRow, VenueManifest } from 'dsh-invest';
-import { ApiError, malformed, type Row, type ThsClient } from './api-client.ts';
-import { items } from './api-datasets.ts';
+import { ApiError, items, malformed, type Row, type ThsClient } from './api-client.ts';
 import { historyOf, quotesOf, snapshotOf } from './prices.ts';
 import { dailyLake } from './lake.ts';
 import holidays from '../shared/holidays.json' with { type: 'json' };
@@ -62,15 +62,24 @@ function catalog(client: ThsClient, market: Market): CatalogFacet {
 }
 
 export function manifests(client: ThsClient): VenueManifest[] {
-  return exchanges.map(([exchange, zh, en, ticker], i) => {
-    const market: Market = {
+  const markets: Array<{ market: Market; zh: string; en: string; ticker: string }> =
+    exchanges.map(([exchange, zh, en, ticker]) => ({ zh, en, ticker, market: {
       id: 'ths.' + exchange.toLowerCase() + '.stock', family: 'stock', asset: 'equity', codes: 'a-share',
       fullCode(raw) {
         const code = stockCode(raw);
         return code?.endsWith('.' + exchange) ? code : undefined;
       },
       ticker: row => row.exchange === exchange && typeof row.ticker === 'string' ? row.ticker : undefined,
-    };
+    } }));
+  markets.push({
+    zh: '指数与板块', en: 'Indices', ticker: '000300.SH',
+    market: {
+      id: 'ths.cn.index', asset: 'index', family: 'stock', codes: 'a-share-index',
+      fullCode: indexCode,
+      ticker: row => typeof row.thscode === 'string' ? row.thscode : undefined,
+    },
+  });
+  return markets.map(({ market, ticker, zh, en }, i) => {
     const history = historyOf(client, market);
     const display = { zh: '同花顺金融数据 · ' + zh, en: 'HiThink · ' + en };
     return {
@@ -84,8 +93,12 @@ export function manifests(client: ThsClient): VenueManifest[] {
       }],
       facets: {
         catalog: catalog(client, market), history,
-        lake: dailyLake(market, history, port => instruments(client, port, market)),
-        quote: quotesOf(client, market), snapshot: snapshotOf(client, market),
+        quote: quotesOf(client, market),
+        ...(market.asset === 'equity' ? {
+          lake: dailyLake(market, history, port => instruments(client, port, market)),
+          snapshot: snapshotOf(client, market),
+          detail: newsOf(client, market),
+        } : {}),
       },
     };
   });

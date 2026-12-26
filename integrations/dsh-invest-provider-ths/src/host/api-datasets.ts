@@ -1,14 +1,8 @@
 import type { DatasetProvider } from 'dsh-invest';
-import { ApiError, invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
+import { ApiError, invalid, malformed, items, type Row, type ThsClient } from './api-client.ts';
 import { sceneQuery } from './api-scenes.ts';
 import { validateQuery } from './params.ts';
 import { endpoints, type Endpoint } from './endpoints.ts';
-
-export function items(data: Row, key = 'item'): Row[] {
-  const list = data[key];
-  if (!Array.isArray(list) || !list.every(object)) malformed();
-  return list;
-}
 
 export function queryOf(route: Endpoint, input: Readonly<Row>) {
   const params: Record<string, string | boolean | number> = {};
@@ -49,6 +43,10 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
       if (route.collection !== null && !Array.isArray(data[route.collection])) malformed();
       if (route.id === 'ths:api-dragon-tiger' && typeof ctx.params.limit === 'number') {
         return { ...data, stock_items: items(data, 'stock_items').slice(0, ctx.params.limit) };
+      }
+      if (route.id === 'ths:api-index-members' && ctx.params.index) return { ...data, index: ctx.params.index };
+      if (route.id === 'ths:api-flash' && typeof ctx.params.limit === 'number') {
+        return { ...data, items: items(data, 'items').slice(0, ctx.params.limit) };
       }
       if (route.id === 'ths:api-income' && ctx.params.ticker) return { ...data, ticker: ctx.params.ticker };
       return data;

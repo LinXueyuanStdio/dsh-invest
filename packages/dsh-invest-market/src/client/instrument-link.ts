@@ -156,6 +156,7 @@ export function indexCodeOfInstrument(target: InstrumentTargetLike): string | un
   const parts = venueTickerOf(target);
   if (parts === undefined) return undefined;
   const { venue, ticker } = parts;
+  if (venue === 'ths.cn.index' && /^\d{6}\.(?:SH|SZ|BJ|TI)$/i.test(ticker)) return ticker.toUpperCase();
   if (venue === 'eastmoney.index' && /^\d{6}$/.test(ticker)) return ticker;
   if (/^sh0\d{5}$/.test(ticker)) return ticker.slice(2);
   if (/^sz399\d{3}$/.test(ticker)) return ticker.slice(2);

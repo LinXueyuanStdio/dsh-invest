@@ -1,6 +1,7 @@
 import type { SceneBinding } from 'dsh-invest';
 import { invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
-import { stockCode } from './symbols.ts';
+import { articleUrl } from './news.ts';
+import { indexCode, stockCode } from './symbols.ts';
 
 export function shanghaiDate(value: unknown) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 8e15) return undefined;
@@ -76,6 +77,23 @@ function valuation(data: unknown) {
   return { ticker: row.ticker, peTtm: num(row.pe_ttm), pb: num(row.pb_mrq), psTtm: num(row.ps_ttm) };
 }
 
+function constituents(data: unknown) {
+  const rows = list(data).flatMap(row => {
+    const target = stock(row);
+    return target ? [{ code: target.ticker, name: target.name, market: target.market === 'sh' ? 1 : 0 }] : [];
+  });
+  return { index: object(data) ? data.index : undefined, rows };
+}
+
+function flash(data: unknown) {
+  return { items: list(data, 'items').flatMap(row => {
+    const ms = num(row.create_time_ms);
+    if (!ms || !text(row.id) || !text(row.title)) return [];
+    const time = new Date(ms + 28_800_000).toISOString().slice(0, 19).replace('T', ' ');
+    return [{ id: row.id, title: row.title, time, summary: text(row.summary) ?? '', url: articleUrl(row.encoded_url) }];
+  }) };
+}
+
 interface Mapping {
   source: string;
   scenes: string[];
@@ -88,6 +106,9 @@ function company(params: Row) {
 }
 
 const mappings: Mapping[] = [
+  { source: 'ths:api-index-members', scenes: ['instrument:index-constituents'], adapt: constituents,
+    symbol: params => typeof params.index === 'string' ? indexCode(params.index) : undefined },
+  { source: 'ths:api-flash', scenes: ['market:flash'], adapt: flash },
   { source: 'ths:api-hot-list', scenes: ['home:ranking:dsh-invest-home.ths-hot'], adapt: hot },
   { source: 'ths:api-limit-up', scenes: ['market:a-share-limit-up', 'home:limit-up', 'home:ranking:eastmoney.a-share-limit-up'], adapt: pool },
   { source: 'ths:api-dragon-tiger', scenes: ['market:a-share-lhb', 'home:ranking:eastmoney.a-share-lhb'], adapt: leaderboard },
@@ -116,9 +137,10 @@ export function sceneQuery(id: string, input: Readonly<Row>) {
     if (id === 'ths:api-income') return { thscode: code, period: 'annual', limit: 5 };
     return { thscode: code };
   }
-  if ('limit' in input && (id === 'ths:api-limit-up' || id === 'ths:api-dragon-tiger')) {
+  if ('limit' in input && (id === 'ths:api-flash' || id === 'ths:api-limit-up' || id === 'ths:api-dragon-tiger')) {
     const { limit, ...rest } = input;
     if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 200) invalid('Invalid THS row limit');
+    if (id === 'ths:api-flash') return { tag_id: 21103, seq: '0', ...rest };
     return id === 'ths:api-limit-up' ? { ...rest, size: limit } : rest;
   }
   return input;

@@ -74,6 +74,7 @@ describe('worldIndexIdOf', () => {
 
 describe('结构化 target 的详情 helper', () => {
   it('指数/板块/理杏仁/期权只读 target 字段', () => {
+    expect(indexCodeOfInstrument({ venue: 'ths.cn.index', ticker: '886042.TI' })).toBe('886042.TI');
     expect(indexCodeOfInstrument({ venue: 'eastmoney.index', ticker: '000001' })).toBe('000001');
     expect(indexCodeOfInstrument({ venue: 'tencent', ticker: 'sh000001' })).toBe('000001');
     expect(lixingerCompanyOf({ venue: 'fmp', ticker: 'AAPL', market: 'stock' }))
