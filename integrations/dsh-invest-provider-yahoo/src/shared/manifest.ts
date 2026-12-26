@@ -22,7 +22,7 @@ import {
 } from '../host/static-catalog.ts';
 import { chartHistory, yahooHistoryFacet } from '../host/venue.ts';
 import { yahooQuotes } from '../host/quotes.ts';
-import { additionalMarkets } from './markets.ts';
+import { additionalMarkets } from '../host/markets.ts';
 import {
   yahooAccepts,
   yahooSymbolOf,

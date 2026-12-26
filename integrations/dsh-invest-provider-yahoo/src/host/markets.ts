@@ -1,7 +1,7 @@
 import type { MarketDecl, SymbolRow, VenueManifest } from 'dsh-invest';
-import { yahooQuotes } from '../host/quotes.ts';
-import { staticCatalog } from '../host/static-catalog.ts';
-import { chartHistory } from '../host/venue.ts';
+import { yahooQuotes } from './quotes.ts';
+import { staticCatalog } from './static-catalog.ts';
+import { chartHistory } from './venue.ts';
 
 interface Market {
   readonly region: string;
