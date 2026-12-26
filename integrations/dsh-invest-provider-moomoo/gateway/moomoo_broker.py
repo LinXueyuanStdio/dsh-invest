@@ -109,6 +109,27 @@ class Moomoo:
                   "FILLED_PART": "open", "CANCELLING_PART": "open", "CANCELLING_ALL": "open"}
         return progress(states.get(row["order_status"], "unknown"), row["qty"], row["dealt_qty"], row["dealt_avg_price"])
 
+    def modify(self, args, reserve):
+        def checked(price, states):
+            self.check_account()
+            row = self.lookup(args)
+            require(row["order_status"] in states and row["order_type"] == "NORMAL")
+            require(row["code"] == symbol(args["ticker"]) and row["trd_side"] == args["side"].upper())
+            require(row["price"] == price and row["qty"] == args["qty"])
+            return row
+
+        states = ("SUBMITTED", "FILLED_PART")
+        before = checked(args["price"], states)["dealt_qty"]
+        require(0 <= before < args["qty"])
+        reserve()
+        reply = one(self.api.modify_order("NORMAL", args["venueOrderId"], args["qty"], args["newPrice"],
+                                          adjust_limit=0, **self.target))
+        require(reply["order_id"] == args["venueOrderId"] and reply["trd_env"] == self.target["trd_env"])
+        after = checked(args["newPrice"], states + ("FILLED_ALL",))
+        require(after["dealt_qty"] >= before)
+        state = "filled" if after["order_status"] == "FILLED_ALL" else "open"
+        return progress(state, after["qty"], after["dealt_qty"], after["dealt_avg_price"])
+
     def cancel(self, ref, reserve):
         self.check_account()
         row = self.lookup(ref)

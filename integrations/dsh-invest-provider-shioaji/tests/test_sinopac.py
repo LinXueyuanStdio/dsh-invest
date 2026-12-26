@@ -91,3 +91,22 @@ class TestSinopac(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.adapter.cancel(ref, lambda: True)
         self.api.cancel_order.assert_not_called()
+
+    def test_update_requires_new_modified_price_and_same_account(self):
+        self.order.ordno = "N0001"
+        self.order.price_type, self.order.order_type, self.order.price = "LMT", "ROD", 48
+        self.report.order_quantity, self.report.cancel_quantity, self.report.modified_price = 4, 0, 0
+        self.api.trade_cache_health.return_value = Obj(state="Healthy")
+        args = dict(ticker="2330", side="buy", venueOrderId="2026-10-05:abc", qty=4000, price=48, newPrice=49)
+        reserve = Mock()
+        with self.assertRaises(ValueError):
+            self.adapter.modify(dict(args, price=47), reserve)
+        reserve.assert_not_called()
+        self.api.update_order.side_effect = lambda trade, price: setattr(trade.status, "modified_price", price)
+        self.assertEqual(self.adapter.modify(args, reserve), dict(status="open", filledQty=3000, avgPrice=47))
+        self.api.update_order.assert_called_once_with(trade=self.api.place_order.return_value, price=49)
+        self.api.update_order.side_effect = lambda trade, price: setattr(trade.order.account, "account_id", "other")
+        with self.assertRaises(ValueError):
+            self.adapter.modify(dict(args, price=49, newPrice=50), reserve)
+        self.api.cancel_order.assert_not_called()
+        self.api.place_order.assert_not_called()

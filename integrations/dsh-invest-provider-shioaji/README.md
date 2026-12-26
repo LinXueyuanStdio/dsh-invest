@@ -15,3 +15,7 @@
 调用 [update_status](https://sinotrade.github.io/zh/tutor/order/UpdateStatus/) 后核对委托缓存健康状态，再筛选所选现股账户。整张委托扣除取消张数后统一换算为股数。估值取[持仓](https://sinotrade.github.io/zh/tutor/accounting/position/)的 last_price。
 
 只读模式可查询挂单。遇到无法识别的未完成委托或重复订单号时，整次查询失败。网关仅保存客户单号的摘要，因此列表只返回券商单号，不能据此直接撤销其他来源的订单。更新插件后需同步更新并重启本机网关。
+
+## 原单改价
+
+使用 [update_order](https://sinotrade.github.io/zh/tutor/order/Stock/)，核对交易日、原委托 ID、委托书号、缓存健康状态及 modified_price。仅处理本机已登记、仍可交易的限价单。改价前后均核对账户、订单、证券、方向、数量与价格。每个订单的同一组旧价和新价只发送一次。超时、拒绝或回查未确认时，该单停止后续改价，即使重启也不会重发。请在券商端核对实际委托。

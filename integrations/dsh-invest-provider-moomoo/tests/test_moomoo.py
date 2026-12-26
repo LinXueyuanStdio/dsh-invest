@@ -56,6 +56,27 @@ class TestMoomoo(unittest.TestCase):
         with self.assertRaises(ValueError):
             broker.status(ref)
 
+    def test_same_order_reprice(self):
+        broker = Moomoo.__new__(Moomoo)
+        broker.api = api = Mock()
+        broker.target = dict(acc_id=123, trd_env="REAL")
+        broker.check_account = Mock()
+        args = dict(ticker="AB", side="buy", venueOrderId="42", clientOrderId="c", qty=2, price=10, newPrice=11)
+        row = dict(order_id="42", remark=tag("c"), qty=2, dealt_qty=1, dealt_avg_price=9, order_status="FILLED_PART",
+                   price=10, order_type="NORMAL", trd_side="BUY", code="US.AB")
+        api.modify_order.return_value = data(dict(order_id="42", trd_env="REAL"))
+        api.order_list_query.side_effect = [data(dict(row, remark="other")), data(row), data(dict(row, price=11))]
+        reserve = Mock()
+        with self.assertRaises(ValueError):
+            broker.modify(args, reserve)
+        reserve.assert_not_called()
+        self.assertEqual(broker.modify(args, reserve), dict(status="open", filledQty=1, avgPrice=9))
+        api.modify_order.assert_called_once_with("NORMAL", "42", 2, 11, adjust_limit=0, **broker.target)
+        api.order_list_query.side_effect = [data(row), data(row)]
+        with self.assertRaises(ValueError):
+            broker.modify(args, reserve)
+        api.place_order.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

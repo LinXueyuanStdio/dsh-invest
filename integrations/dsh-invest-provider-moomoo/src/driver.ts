@@ -2,6 +2,7 @@ import { localBroker } from 'dsh-invest-broker/cn';
 
 export const driver = localBroker({
   supportsOpenOrders: true,
+  supportsModifyPrice: true,
   id: 'moomoo',
   label: 'moomoo US',
   currency: 'USD',

@@ -77,3 +77,21 @@ it('opts in to signed open orders without fabricating a local ID or hiding parti
     await expect(enabled.openOrders!(context(malformed))).rejects.toThrow();
   }
 });
+
+it('restricts signed same-order repricing to opted-in gateways with a matching ticket', async () => {
+  expect(driver.modifyPrice).toBeUndefined();
+  const enabled = localBroker({ id: 'test', label: 'Test', currency: 'CNY', modes: ['live'],
+    ticker: mainlandTicker, supportsModifyPrice: true, priceStep: 0.01 });
+  const partial = { status: 'open', filledQty: 20, avgPrice: 10 };
+  const ctx = context(partial, { status: 'unknown', filledQty: 0 });
+  await expect(enabled.modifyPrice!(ctx, ref, ticket, ticket.price)).rejects.toThrow();
+  await expect(enabled.modifyPrice!(ctx, ref, ticket, 12.001)).rejects.toThrow();
+  await expect(enabled.modifyPrice!(ctx, { ...ref, clientOrderId: 'other' }, ticket, 12)).rejects.toThrow();
+  expect(ctx.fetch).not.toHaveBeenCalled();
+  expect(await enabled.modifyPrice!(ctx, ref, ticket, 12)).toEqual(partial);
+  expect(JSON.parse(vi.mocked(ctx.fetch).mock.calls[0]![1]!.body!)).toMatchObject({
+    operation: 'modifyPrice', args: { ...ref, ...ticket, newPrice: 12 },
+  });
+  await expect(enabled.modifyPrice!(ctx, ref, ticket, 13)).rejects.toThrow();
+  expect(ctx.fetch).toHaveBeenCalledTimes(2);
+});

@@ -14,3 +14,7 @@
 查询所选美股账户的[委托列表](https://openapi.moomoo.com/moomoo-api-doc/en/trade/get-order-list.html)时要求 OpenD 刷新缓存。持仓估值取[持仓列表](https://openapi.moomoo.com/moomoo-api-doc/en/trade/get-position-list.html)中的 nominal_price。
 
 只读模式可查询挂单。遇到无法识别的未完成委托或重复订单号时，整次查询失败。网关仅保存客户单号的摘要，因此列表只返回券商单号，不能据此直接撤销其他来源的订单。更新插件后需同步更新并重启本机网关。
+
+## 原单改价
+
+使用 [modify_order](https://openapi.moomoo.com/moomoo-api-doc/en/trade/modify-order.html) 的 NORMAL 操作，传入原股数并关闭自动调价，同时核对订单备注与交易环境。仅处理本机已登记、仍可交易的限价单。改价前后均核对账户、订单、证券、方向、数量与价格。每个订单的同一组旧价和新价只发送一次。超时、拒绝或回查未确认时，该单停止后续改价，即使重启也不会重发。请在券商端核对实际委托。

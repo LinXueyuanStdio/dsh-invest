@@ -127,6 +127,32 @@ class Sinopac:
     def status(self, args):
         return self.report(self.lookup(args))
 
+    def modify(self, args, reserve):
+        def checked(price, states):
+            trade = self.lookup(args)
+            require(value(self.api.trade_cache_health(self.account).state) == "Healthy")
+            order, status = trade.order, trade.status
+            require(value(status.status) in states and value(order.price_type) == "LMT")
+            require(value(order.order_type) == "ROD" and trade.contract.code == code(args["ticker"]))
+            require(value(order.action).lower() == args["side"] and order.quantity * 1000 == args["qty"])
+            require(status.order_quantity == order.quantity and status.cancel_quantity == 0)
+            require((status.modified_price or order.price) == price)
+            return trade
+
+        states = ("Submitted", "PartFilled")
+        trade = checked(args["price"], states)
+        number = trade.order.ordno
+        require(isinstance(number, str) and number.strip())
+        filled = self.report(trade)["filledQty"]
+        require(filled < args["qty"])
+        reserve()
+        self.api.update_order(trade=trade, price=args["newPrice"])
+        after = checked(args["newPrice"], states + ("Filled",))
+        require(after.order.ordno == number and after.status.modified_price == args["newPrice"])
+        report = self.report(after)
+        require(report["filledQty"] >= filled)
+        return report
+
     def cancel(self, args, reserve):
         trade = self.lookup(args)
         report = self.report(trade)

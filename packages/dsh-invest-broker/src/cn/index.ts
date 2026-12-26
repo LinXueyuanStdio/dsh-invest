@@ -1,7 +1,9 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Balance, BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress, Ticket } from '../driver.ts';
 
-type LocalConfig = Omit<BrokerDriver, 'fields' | 'snapshot' | 'place' | 'status' | 'cancel' | 'openOrders'> & { supportsOpenOrders?: boolean };
+type LocalConfig = Omit<BrokerDriver, 'fields' | 'snapshot' | 'place' | 'status' | 'cancel' | 'openOrders' | 'modifyPrice'> & {
+  supportsOpenOrders?: boolean; supportsModifyPrice?: boolean;
+};
 
 function check(value: unknown): asserts value {
   if (!value) throw new Error('Invalid broker gateway configuration or response');
@@ -23,7 +25,7 @@ function validId(value: unknown): asserts value is string {
 }
 
 export function localBroker(config: LocalConfig): BrokerDriver {
-  async function call(ctx: BrokerContext, operation: string, args?: Ticket | OrderRef): Promise<unknown> {
+  async function call(ctx: BrokerContext, operation: string, args?: Ticket | OrderRef | (Ticket & OrderRef & { newPrice: number })): Promise<unknown> {
     const { account, instance, port, secret } = ctx.credentials;
     check(config.modes.includes(ctx.mode) && account && instance && port && secret);
     check(/^[1-9]\d{3,4}$/.test(port) && +port >= 1024 && +port <= 65535 && /^[0-9a-f]{64}$/.test(secret));
@@ -43,9 +45,40 @@ export function localBroker(config: LocalConfig): BrokerDriver {
       throw new Error('Unauthenticated or invalid local broker response');
     }
   }
-  const { supportsOpenOrders, ...base } = config;
+  function validate(order: Ticket) {
+    validId(order.clientOrderId);
+    check(order.timeInForce === undefined);
+    check(['buy', 'sell'].includes(order.side) && isAmount(order.price) && order.price > 0);
+    check(Number.isSafeInteger(order.qty) && order.qty > 0 && order.qty % (config.lotSize ?? 1) === 0);
+    if (config.priceStep) {
+      const ticks = order.price / config.priceStep;
+      check(Math.abs(ticks - Math.round(ticks)) < 1e-8);
+    }
+  }
+  function progress(result: Progress) {
+    check(['open', 'filled', 'canceled', 'rejected', 'expired', 'unknown'].includes(result.status));
+    check(isAmount(result.filledQty) && (result.status !== 'filled' || result.filledQty > 0));
+    if (result.filledQty) check(isAmount(result.avgPrice) && result.avgPrice > 0);
+    if (result.fee !== undefined) check(isAmount(result.fee));
+    return result;
+  }
+  const { supportsOpenOrders, supportsModifyPrice, ...base } = config;
   return {
     ...base,
+    ...(supportsModifyPrice ? {
+      async modifyPrice(ctx: BrokerContext, ref: OrderRef, ticket: Ticket, price: number) {
+        validId(ref.venueOrderId);
+        check(ticket.clientOrderId === ref.clientOrderId && ticket.price !== price);
+        validate(ticket);
+        validate({ ...ticket, price });
+        const result = progress(await call(ctx, 'modifyPrice', {
+          ...ticket, venueOrderId: ref.venueOrderId, ticker: config.ticker(ticket.ticker), newPrice: price,
+        }) as Progress);
+        check(Number.isSafeInteger(result.filledQty) && result.filledQty <= ticket.qty);
+        check(result.status === (result.filledQty === ticket.qty ? 'filled' : 'open'));
+        return result;
+      },
+    } : {}),
     ...(supportsOpenOrders ? {
       async openOrders(ctx: BrokerContext): Promise<OpenOrder[]> {
         const rows = await call(ctx, 'openOrders');
@@ -85,25 +118,14 @@ export function localBroker(config: LocalConfig): BrokerDriver {
       return balance;
     },
     async place(ctx, order) {
-      validId(order.clientOrderId);
-      check(order.timeInForce === undefined);
-      check(['buy', 'sell'].includes(order.side) && isAmount(order.price) && order.price > 0);
-      check(Number.isSafeInteger(order.qty) && order.qty > 0 && order.qty % (config.lotSize ?? 1) === 0);
-      if (config.priceStep) {
-        const ticks = order.price / config.priceStep;
-        check(Math.abs(ticks - Math.round(ticks)) < 1e-8);
-      }
+      validate(order);
       const id = await call(ctx, 'place', { ...order, ticker: config.ticker(order.ticker) });
       validId(id);
       return id;
     },
     async status(ctx, ref) {
       const result = await call(ctx, 'status', ref) as Progress;
-      check(['open', 'filled', 'canceled', 'rejected', 'expired', 'unknown'].includes(result.status));
-      check(isAmount(result.filledQty) && (result.status !== 'filled' || result.filledQty > 0));
-      if (result.filledQty) check(isAmount(result.avgPrice) && result.avgPrice > 0);
-      if (result.fee !== undefined) check(isAmount(result.fee));
-      return result;
+      return progress(result);
     },
     async cancel(ctx, ref) {
       const result = await call(ctx, 'cancel', ref);

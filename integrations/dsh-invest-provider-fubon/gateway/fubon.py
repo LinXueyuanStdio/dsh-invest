@@ -114,6 +114,30 @@ class Fubon:
     def status(self, args):
         return self.report(self.lookup(args))
 
+    def modify(self, args, reserve):
+        c = self.constants
+        side = c.BSAction.Buy if args["side"] == "buy" else c.BSAction.Sell
+
+        def checked(price, states):
+            row = self.lookup(args)
+            require(row.status in states and row.stock_no == stock(args["ticker"]) and row.buy_sell == side)
+            require(row.quantity == row.after_qty == args["qty"] and row.time_in_force == c.TimeInForce.ROD)
+            effective = row.after_price_type if row.after_price_type is not None else row.price_type
+            require(effective == c.PriceType.Limit and row.after_price == price)
+            require(isinstance(row.order_no, str) and row.order_no.strip())
+            return row
+
+        row = checked(args["price"], (10,))
+        number, filled = row.order_no, self.report(row)["filledQty"]
+        require(filled < args["qty"])
+        request = self.sdk.stock.make_modify_price_obj(row, format(Decimal(str(args["newPrice"])), "f"))
+        reserve()
+        reply = result(self.sdk.stock.modify_price(self.account, request))
+        require(owner(reply) == self.key and reply.order_no == number and reply.function_type == 15)
+        after = checked(args["newPrice"], (10, 50))
+        require(after.order_no == number and after.filled_qty >= filled)
+        return self.report(after)
+
     def cancel(self, args, reserve):
         row = self.lookup(args)
         report = self.report(row)

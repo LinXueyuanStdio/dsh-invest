@@ -8,6 +8,7 @@ import re
 import sqlite3
 import time
 from contextlib import contextmanager
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -46,6 +47,39 @@ class Gateway:
 
         self.mainland = provider in MAINLAND
         self.db.execute("CREATE TABLE IF NOT EXISTS cancellations(client TEXT PRIMARY KEY)")
+
+        self.db.execute("CREATE TABLE IF NOT EXISTS edits(client TEXT, change TEXT, pending INTEGER, "
+                        "PRIMARY KEY(client, change))")
+        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS pending_edit ON edits(client) WHERE pending=1")
+
+    def modify(self, args, client):
+        require(self.identity["provider"] in ("moomoo", "fubon", "shioaji"))
+        require("timeInForce" not in args and args["side"] in ("buy", "sell"))
+        require(type(args["qty"]) is int and args["qty"] > 0)
+        require(isinstance(args["ticker"], str) and args["ticker"])
+        old, new = args["price"], args["newPrice"]
+        for price in (old, new):
+            require(type(price) in (float, int) and math.isfinite(price) and price > 0)
+            require(Decimal(str(price)) % Decimal("0.01") == 0)
+        require(old != new)
+        # Keep a pending reservation on any exception, including a stale post-write
+        # snapshot. A later nonce must not result in another SDK write.
+        change = digest(json.dumps([str(Decimal(str(p)).normalize()) for p in (old, new)]))
+
+        def reserve():
+            with self.db:
+                self.db.execute("INSERT INTO edits VALUES (?,?,1)", (client, change))
+                require(not self.db.execute("SELECT 1 FROM cancellations WHERE client=?", (client,)).fetchone())
+
+        result = self.adapter.modify(args, reserve)
+        filled = result["filledQty"]
+        require(0 <= filled <= args["qty"] and int(filled) == filled)
+        require(result["status"] == ("filled" if filled == args["qty"] else "open"))
+        with self.db:
+            updated = self.db.execute("UPDATE edits SET pending=0 WHERE client=? AND change=? AND pending=1",
+                                      (client, change))
+            require(updated.rowcount == 1)
+        return result
 
     def venue_hash(self, venue, day):
         # Some native SDKs recycle venue IDs on subsequent trading days.
@@ -87,7 +121,7 @@ class Gateway:
             result = self.adapter.snapshot()
             require(isinstance(result, dict) and isinstance(result.get("positions"), list))
             return dict(result, readOnly=not self.trading or result.get("readOnly", False))
-        require(operation in ("place", "status", "cancel"))
+        require(operation in ("place", "status", "cancel", "modifyPrice"))
         client = args["clientOrderId"]
         require(isinstance(client, str) and 0 < len(client) <= 256)
         client_hash = digest(client)
@@ -112,6 +146,8 @@ class Gateway:
         if operation == "status":
             return self.adapter.status(args)
         require(self.trading)
+        if operation == "modifyPrice":
+            return self.modify(args, client_hash)
         return self.adapter.cancel(args, lambda: self.reserve_cancel(client_hash, day))
 
 
@@ -175,8 +211,6 @@ def serve(provider, factory, modes=("live",)):
 
 
 def check_mainland_order(order):
-    from decimal import Decimal
-
     require(re.fullmatch(r"(?:60[0135][0-9]{3}\.SH|(?:00[0123]|30[01])[0-9]{3}\.SZ)", order["ticker"]))
     require(order["qty"] % 100 == 0 and order["qty"] <= 2**31 - 1)
     require(Decimal(str(order["price"])) % Decimal("0.01") == 0)

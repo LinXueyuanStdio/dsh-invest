@@ -157,6 +157,40 @@ class TestGateway(unittest.TestCase):
             self.g.execute("cancel", ref)
         self.sdk.cancel.assert_not_called()
 
+    def test_signed_edit_reservation_and_uncertain_outcome(self):
+        def connect():
+            gateway = Gateway(self.sdk, "moomoo", "live", "123", "desk", "1"*64, True, Path(self.tmp.name)/"edit")
+            self.addCleanup(gateway.db.close)
+            return gateway
+        attempts = Mock(side_effect=[dict(status="open", filledQty=0), TimeoutError()])
+        def modify(args, reserve):
+            reserve()
+            return attempts()
+        self.sdk.modify.side_effect = modify
+        self.sdk.place.return_value = "10"
+        gateway = connect()
+        ticket = dict(self.ticket, ticker="AB")
+        args = dict(ticket, venueOrderId=gateway.execute("place", ticket), newPrice=16)
+        raw = json.dumps(dict(gateway.identity, operation="modifyPrice", at=int(time.time()*1000),
+                              nonce="c"*32, args=args)).encode()
+        gateway.trading = False
+        with self.assertRaises(ValueError):
+            gateway.execute("modifyPrice", args)
+        gateway.trading = True
+        with self.assertRaises(ValueError):
+            gateway.execute("modifyPrice", dict(args, venueOrderId="11"))
+        self.sdk.modify.assert_not_called()
+        gateway.handle(raw, gateway.sign(raw))
+        with self.assertRaises(sqlite3.IntegrityError):
+            gateway.handle(raw, gateway.sign(raw))
+        with self.assertRaises(sqlite3.IntegrityError):
+            connect().execute("modifyPrice", dict(args, newPrice=16.0))
+        with self.assertRaises(TimeoutError):
+            connect().execute("modifyPrice", dict(args, price=16, newPrice=17))
+        with self.assertRaises(sqlite3.IntegrityError):
+            connect().execute("modifyPrice", dict(args, price=16, newPrice=18))
+        self.assertEqual(attempts.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

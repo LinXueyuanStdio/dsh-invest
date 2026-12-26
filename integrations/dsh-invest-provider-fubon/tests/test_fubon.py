@@ -93,3 +93,20 @@ class TestFubon(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.gateway.cancel(ref, lambda: True)
         self.sdk.stock.cancel_order.assert_not_called()
+
+    def test_native_reprice_rechecks_both_identifiers(self):
+        args = dict(ticker="2330", side="sell", venueOrderId="2026/11/03:0007", qty=2000, price=50, newPrice=51)
+        row = self.row
+        row.time_in_force, row.after_price_type, row.after_qty, row.after_price = 4, 3, 2000, 50
+        after = Obj(**dict(vars(row), after_price=51))
+        stock = self.sdk.stock
+        stock.modify_price.return_value = ok(Obj(**self.key, function_type=15, order_no="A23"))
+        stock.get_order_results.side_effect = [ok([row]), ok([after]), ok([row]), ok([after])]
+        self.assertEqual(self.gateway.modify(args, Mock()), dict(status="open", filledQty=1000, avgPrice=50))
+        stock.make_modify_price_obj.assert_called_once_with(row, "51")
+        stock.modify_price.assert_called_once_with(self.account, stock.make_modify_price_obj.return_value)
+        after.seq_no = "other"
+        with self.assertRaises(ValueError):
+            self.gateway.modify(args, Mock())
+        stock.cancel_order.assert_not_called()
+        stock.place_order.assert_not_called()

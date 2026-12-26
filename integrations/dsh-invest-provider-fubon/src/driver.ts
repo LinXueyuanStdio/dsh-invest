@@ -3,6 +3,7 @@ import { localBroker } from 'dsh-invest-broker/cn';
 
 export const driver: BrokerDriver = localBroker({
   supportsOpenOrders: true,
+  supportsModifyPrice: true,
   id: 'fubon',
   label: '富邦證券 Fubon Neo',
   currency: 'TWD',
