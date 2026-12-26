@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
-import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress } from 'dsh-invest-broker';
 
 function account(ctx: BrokerContext) {
   const id = identifier(ctx.credentials.accountId);
@@ -135,6 +135,7 @@ export const driver: BrokerDriver = {
   id: 'webull',
   label: 'Webull US',
   currency: 'USD',
+  timeInForces: ['GTC'],
   modes: ['testnet', 'live'],
   ticker,
   fields: [
@@ -153,6 +154,7 @@ export const driver: BrokerDriver = {
     );
     const assets = list(balances.account_currency_assets);
     if (
+      (balances.total_asset_currency != null && balances.total_asset_currency !== 'USD') ||
       assets.length !== 1 ||
       assets[0]?.currency !== 'USD' ||
       (balances.account_id !== undefined && balances.account_id !== account_id)
@@ -161,22 +163,90 @@ export const driver: BrokerDriver = {
     const asset = assets[0];
     const raw = await request(ctx, '/trading/assets/positions/list', { account_id });
     const page = Array.isArray(raw) ? { positions: raw } : record(raw);
-    if (page.has_more || page.next_page_token) throw Error('Incomplete positions');
+    if (
+      (page.account_id != null && page.account_id !== account_id) ||
+      page.has_more ||
+      page.next_page_token ||
+      page.pagination_key ||
+      page.next_pagination_key
+    )
+      throw Error('Incomplete positions');
     const rows = list(page.positions);
     return {
       cash: number(asset.cash_balance),
-      availableCash: number(asset.settled_cash),
+      availableCash:
+        asset.buying_power == null
+          ? number(asset.settled_cash)
+          : Math.min(number(asset.settled_cash), number(asset.buying_power)),
+      equity: balances.total_net_liquidation_value == null ? undefined : number(balances.total_net_liquidation_value),
       positions: rows.map((row) => {
-        if (row.currency !== 'USD' || row.instrument_type !== 'EQUITY' || row.side === 'SHORT')
+        if (
+          (row.account_id != null && row.account_id !== account_id) ||
+          row.currency !== 'USD' ||
+          row.instrument_type !== 'EQUITY' ||
+          row.side === 'SHORT'
+        )
           throw Error('Expected cash stock');
         return {
           ticker: ticker(identifier(row.symbol)),
           qty: number(row.quantity),
           avgPrice: number(row.cost_price),
+          markPrice: row.last_price == null ? undefined : number(row.last_price),
           availableQty: number(row.available_quantity),
         };
       }),
     };
+  },
+  async openOrders(ctx) {
+    const account_id = account(ctx);
+    const query: Record<string, string> = { account_id };
+    const orders: OpenOrder[] = [];
+    const seen = new Set<string>();
+    for (let page = 0; page < 10; page++) {
+      const raw = await request(ctx, '/trading/orders/open-orders/list', query);
+      const result: Record<string, unknown> = Array.isArray(raw) ? { data: raw } : record(raw);
+      if (result.account_id != null && result.account_id !== account_id) throw new Error('Webull account mismatch');
+      for (const group of list(result.data)) {
+        const items = group.orders == null ? [group] : list(group.orders);
+        const row = items[0];
+        if (
+          !row ||
+          items.length !== 1 ||
+          (group.combo_type != null && group.combo_type !== 'NORMAL') ||
+          (group.account_id != null && group.account_id !== account_id) ||
+          (row.account_id != null && row.account_id !== account_id) ||
+          (group.client_order_id != null &&
+            row.client_order_id != null &&
+            group.client_order_id !== row.client_order_id) ||
+          row.instrument_type !== 'EQUITY' ||
+          row.market !== 'US' ||
+          row.order_type !== 'LIMIT' ||
+          (row.side !== 'BUY' && row.side !== 'SELL') ||
+          states[identifier(row.status)] !== 'open'
+        )
+          throw new Error('Unexpected Webull open order');
+        const filledQty = number(row.filled_quantity);
+        orders.push({
+          venueOrderId: identifier(row.client_order_id ?? group.client_order_id),
+          ticker: ticker(identifier(row.symbol)),
+          side: row.side === 'BUY' ? 'buy' : 'sell',
+          qty: number(row.quantity ?? row.total_quantity),
+          price: number(row.limit_price),
+          filledQty,
+          filledNotional: filledQty ? filledQty * number(row.filled_price) : 0,
+        });
+      }
+      const next = result.pagination_key || result.next_pagination_key;
+      if (!next) {
+        if (result.has_more || result.next_page_token) break;
+        return orders;
+      }
+      const cursor = identifier(next);
+      if (seen.has(cursor)) break;
+      seen.add(cursor);
+      query.pagination_key = cursor;
+    }
+    throw new Error('Incomplete Webull open orders');
   },
   async place(ctx, order) {
     const client_order_id = client(ctx, order.clientOrderId);
@@ -198,7 +268,7 @@ export const driver: BrokerDriver = {
               quantity: String(order.qty),
               support_trading_session: 'CORE',
               side: order.side.toUpperCase(),
-              time_in_force: 'DAY',
+              time_in_force: order.timeInForce ?? 'DAY',
               entrust_type: 'QTY',
             },
           ],

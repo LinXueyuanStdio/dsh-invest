@@ -51,11 +51,19 @@ it.each(['testnet', 'live'] as const)('routes Connect via %s without leaking per
       expect(url).toBe('https://' + host + '/trading/orders/place');
       expect(init?.headers?.Authorization).toBe('Bearer access');
       expect(init?.headers?.['x-app-key']).toBeUndefined();
+      expect(JSON.parse(init!.body!).new_orders[0].time_in_force).toBe('GTC');
       expect(init?.headers?.['x-signature']).toBeUndefined();
       return { status: 200, text: async () => JSON.stringify(JSON.parse(init!.body!).new_orders[0]) };
     },
   };
-  const ticket = { ticker: 'AAPL', side: 'buy' as const, qty: 1, price: 10, clientOrderId: 'mine' };
+  const ticket = {
+    timeInForce: 'GTC' as const,
+    ticker: 'AAPL',
+    side: 'buy' as const,
+    qty: 1,
+    price: 10,
+    clientOrderId: 'mine',
+  };
   await expect(driver.place(ctx, ticket)).resolves.toMatch(/^[a-f0-9]{32}$/);
   await expect(
     driver.place({ ...ctx, credentials: { ...ctx.credentials, appKey: 'personal' } }, ticket),
@@ -88,7 +96,14 @@ it('checks the owner and current state before cancellation, including terminal a
 });
 
 it('distinguishes a matching rejection from an unrelated order response', async () => {
-  const ticket = { ticker: 'AAPL', side: 'buy' as const, qty: 1, price: 10, clientOrderId: 'abc' };
+  const ticket = {
+    timeInForce: 'GTC' as const,
+    ticker: 'AAPL',
+    side: 'buy' as const,
+    qty: 1,
+    price: 10,
+    clientOrderId: 'abc',
+  };
   const client_order_id = await driver.place(fixture(['echo']), ticket);
   await expect(driver.place(fixture([{ client_order_id, status: 'REJECTED' }]), ticket)).rejects.toMatchObject({
     code: 'rejected',
@@ -97,4 +112,53 @@ it('distinguishes a matching rejection from an unrelated order response', async 
   await expect(
     driver.place(fixture([{ client_order_id: 'other', status: 'REJECTED' }]), ticket),
   ).rejects.not.toMatchObject({ code: 'rejected' });
+});
+
+it('uses Webull net liquidation, buying power and last trade', async () => {
+  const accounts = [{ account_id: 'abc', account_type: 'CASH' }];
+  const balance = {
+    total_asset_currency: 'USD',
+    total_net_liquidation_value: '102',
+    account_currency_assets: [{ currency: 'USD', cash_balance: '80', settled_cash: '70', buying_power: '50' }],
+  };
+  const stock = {
+    symbol: 'IBM',
+    currency: 'USD',
+    instrument_type: 'EQUITY',
+    quantity: '2',
+    cost_price: '10',
+    last_price: '11',
+    available_quantity: '1',
+  };
+  expect(await driver.snapshot(fixture([accounts, balance, [stock]]))).toEqual({
+    cash: 80,
+    availableCash: 50,
+    equity: 102,
+    positions: [{ ticker: 'IBM', qty: 2, avgPrice: 10, markPrice: 11, availableQty: 1 }],
+  });
+});
+it('pages by cursor, preserves the submitted Webull id, and refuses grouped or mismatched orders', async () => {
+  const row = {
+    status: 'PARTIALLY_FILLED',
+    market: 'US',
+    instrument_type: 'EQUITY',
+    symbol: 'IBM',
+    order_type: 'LIMIT',
+    side: 'BUY',
+    quantity: '2',
+    limit_price: '11',
+    filled_quantity: '1',
+    filled_price: '10',
+  };
+  const group = { client_order_id: 'external', combo_type: 'NORMAL', orders: [row] };
+  const page = { data: [group], pagination_key: 'cursor' };
+  expect(await driver.openOrders!(fixture([page, { data: [] }]))).toEqual([
+    { venueOrderId: 'external', ticker: 'IBM', side: 'buy', qty: 2, price: 11, filledQty: 1, filledNotional: 10 },
+  ]);
+  for (const response of [
+    { data: [{ ...group, account_id: 'other' }] },
+    { data: [{ ...group, orders: [row, row] }] },
+    page,
+  ])
+    await expect(driver.openOrders!(fixture([page, response]))).rejects.toThrow();
 });
