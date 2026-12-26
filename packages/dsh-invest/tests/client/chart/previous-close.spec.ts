@@ -43,6 +43,13 @@ describe('readPreviousCloseOf', () => {
     expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toContain('market=stock');
   });
 
+  it('日线网络错误不让已到达的分钟线一起失败', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+    await expect(readPreviousCloseOf('sina.cn', 'sh600000', A_SHARE, {
+      now: Date.UTC(2026, 11, 4, 2, 0),
+    })).resolves.toBeUndefined();
+  });
+
   it('没有时钟不请求', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

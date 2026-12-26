@@ -43,11 +43,13 @@ export async function readPreviousCloseOf(
   const params = new URLSearchParams({ venue, ticker, timeframe: '1d', limit: '3' });
   if (options.market !== undefined && options.market !== '') params.set('market', options.market);
   if (options.type !== undefined && options.type !== '') params.set('type', options.type);
+  // 昨收只用于涨跌幅和对称刻度，日线慢或断网不能拖住已经返回的分钟线。
+  const timeout = AbortSignal.timeout(1500);
   const response = await fetch(`${ROUTE}/router/history?${params.toString()}`, {
     headers: withSessionHeader(),
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-  });
-  if (!response.ok) return undefined;
+    signal: options.signal === undefined ? timeout : AbortSignal.any([options.signal, timeout]),
+  }).catch(() => undefined);
+  if (!response?.ok) return undefined;
   const body = await response.json().catch(() => undefined) as { ok?: unknown; data?: { bars?: unknown } } | undefined;
   if (body?.ok !== true || !Array.isArray(body.data?.bars)) return undefined;
   const rows = (body.data.bars as { time?: unknown; close?: unknown }[]).flatMap((row) => (

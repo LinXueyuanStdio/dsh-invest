@@ -155,6 +155,8 @@ vi.mock('@luxalgo/vela/workspace', () => {
       if (bars !== undefined) this.market.bars = bars;
     }
 
+    getVisibleRange(): { from: number; to: number } | null { return { from: 1, to: 2 }; }
+
     async historyComplete(): Promise<void> {
       await new Promise<void>((resolve) => { this.historyDone = resolve; });
     }
@@ -384,6 +386,7 @@ interface MockWorkspaceLike {
       };
       historyDone: (() => void) | undefined;
       historyComplete(): Promise<void>;
+      getVisibleRange(): { from: number; to: number } | null;
       handlers: Map<string, Array<(payload: unknown) => void>>;
       emit(event: string, payload?: unknown): void;
     };
@@ -1342,6 +1345,42 @@ describe('画线', () => {
 });
 
 describe('状态行', () => {
+  it('初次订阅时首屏数据仍未到，不能用兜底计时器提前宣布就绪', () => {
+    vi.useFakeTimers();
+    const { controller } = mounted();
+    try {
+      const listener = vi.fn();
+      const chart = workspace().cellObject.chart;
+      chart.getVisibleRange = () => null;
+      controller.onStatus(listener);
+      vi.advanceTimersByTime(2000);
+      expect(listener).not.toHaveBeenCalled();
+      chart.emit('load:end', { symbol: 'BINANCE:BTCUSDT', timeframe: '60', bars: 20 });
+      expect(listener).toHaveBeenLastCalledWith({ kind: 'ready', bars: 20 });
+    } finally {
+      controller.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('慢周期切换收到 load:end 才就绪，不受首屏兜底或请求耗时影响', () => {
+    vi.useFakeTimers();
+    const { controller } = mounted();
+    try {
+      const listener = vi.fn();
+      controller.onStatus(listener);
+      const chart = workspace().cellObject.chart;
+      chart.emit('load:start', { symbol: 'BINANCE:BTCUSDT', timeframe: '1' });
+      vi.advanceTimersByTime(6000);
+      expect(listener).toHaveBeenLastCalledWith({ kind: 'loading' });
+      chart.emit('load:end', { symbol: 'BINANCE:BTCUSDT', timeframe: '5', bars: 240 });
+      expect(listener).toHaveBeenLastCalledWith({ kind: 'ready', bars: 240 });
+    } finally {
+      controller.destroy();
+      vi.useRealTimers();
+    }
+  });
+
   it('load:start → loading,load:end 有 bar → ready', () => {
     const { controller } = mounted();
     const listener = vi.fn();

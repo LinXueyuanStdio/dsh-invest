@@ -17577,7 +17577,7 @@ const CSS = `
 
 .dsh-invest-instrument-chart-state {
   position: absolute;
-  inset: 0;
+  inset: var(--dsh-detail-topbar-height, 0px) 0 0;
   display: flex;
   flex-direction: column;
   align-items: center;

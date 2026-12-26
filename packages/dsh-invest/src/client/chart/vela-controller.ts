@@ -1067,19 +1067,13 @@ export function createVelaController(
     const activeSymbol = cell.symbol;
     let hadBars = false;
     let lastBars = 0;
-    const armFallback = (delay: number): void => {
-      if (statusFallback !== undefined) clearTimeout(statusFallback);
-      statusFallback = setTimeout(() => {
-        statusFallback = undefined;
-        emitStatus({ kind: 'ready', bars: 0 });
-      }, delay);
-    };
     const offs = [
       chart.on('load:start', () => {
+        // 已经收到 start 就一定会有对应的 end（连续切换合并成一对）。
+        // 首次订阅的兜底不能在慢请求期间把空画布提前标成 ready。
+        if (statusFallback !== undefined) clearTimeout(statusFallback);
+        statusFallback = undefined;
         emitStatus({ kind: 'loading' });
-        // 数据源缓存命中时 Vela 会在挂载订阅之前就把 load:end 发完;没有后续
-        // 事件的"加载中"必须自己收口,否则状态行永远停在转圈。
-        armFallback(5000);
       }),
       chart.on(
         'load:end',
@@ -1120,8 +1114,11 @@ export function createVelaController(
         if (isActiveSymbolFailure(symbol, activeSymbol, instrumentOfText)) emitStatus({ kind: 'unresolved', symbol });
       }),
     ];
-    // 首次挂载可能已经错过 load:end;给一个短兜底,不把页面钉在加载中。
-    armFallback(1500);
+    // 初次订阅有可能错过 start 或整对事件。只在已有可见行情时补发就绪。
+    statusFallback = setTimeout(() => {
+      statusFallback = undefined;
+      if (chart.getVisibleRange() !== null) emitStatus({ kind: 'ready', bars: 0 });
+    }, 1500);
     const statusCell = cell;
     offs.push(chart.on('data:unavailable', (event) => {
       if (event.reason !== 'timeframe') return;

@@ -185,7 +185,7 @@ function copy(locale: 'zh' | 'en', zh: string, en: string): string {
  * `sharedMarketStream`（Router 那条 WebSocket），所以切标的只是换订阅，不会新开
  * 连接，也不会重建图表。推送失败不影响已经读到的 bars。
  * @param venue - 数据源 id。
- * @param onStatus - 数据面状态回调。
+ * @param onResult - 首屏请求的诊断信息，供 Vela 确认加载结束后读取。
  * @returns 交给 Vela feed 的 provider。
  */
 interface PausableDetailProvider {
@@ -196,7 +196,7 @@ interface PausableDetailProvider {
 function chartProviderOf(
   venue: string,
   market: string | undefined,
-  onStatus?: (status: 'loading' | 'ready' | 'empty' | 'error', message?: string) => void,
+  onResult: (ticker: string, timeframe: string, error?: string) => void,
 ): PausableDetailProvider {
   let paused = false;
   let live: (() => void) | undefined;
@@ -232,17 +232,12 @@ function chartProviderOf(
     async getBars(ticker, timeframe, range) {
       // 向左拖动补历史是后台请求:不能把整张图切回 loading/empty,也不能弹错误。
       const historyRequest = range.from !== undefined || range.to !== undefined;
-      if (!historyRequest) onStatus?.('loading');
       try {
         const bars = await loadDetailBars({ venue, ticker, ...(market === undefined ? {} : { market }) }, timeframe, range);
-        if (bars.length === 0) {
-          if (!historyRequest) onStatus?.('empty');
-          return [];
-        }
-        if (!historyRequest) onStatus?.('ready');
+        if (!historyRequest) onResult(ticker, timeframe);
         return [...bars];
       } catch (error) {
-        if (!historyRequest) onStatus?.('error', describeError(error));
+        if (!historyRequest) onResult(ticker, timeframe, describeError(error));
         throw error;
       }
     },
@@ -326,14 +321,16 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     ...(currentUp === undefined ? {} : { upColor: currentUp }),
     ...(currentDown === undefined ? {} : { downColor: currentDown }),
   });
-  let terminal: 'empty' | 'error' | undefined;
-  const report = (status: 'loading' | 'ready' | 'empty' | 'error', message?: string): void => {
-    if (status === 'empty' || status === 'error') terminal = status;
-    options.onStatus?.(status, message);
-  };
   const venue = options.venue ?? '';
   if (venue === '') throw new Error(`详情图缺少 venue:${options.symbol}`);
-  const pausable = chartProviderOf(venue, options.market, (status, message) => { report(status, message); });
+  // Vela 会复用进行中的请求，也可能直接命中缓存。provider 只保留错误原因，
+  // 不在这里更新界面，否则晚到的旧周期空响应会盖住已经画好的新周期。
+  const failures = new Map<string, string>();
+  const pausable = chartProviderOf(venue, options.market, (ticker, timeframe, error) => {
+    const key = `${venue}:${ticker}|${timeframe}`;
+    if (error === undefined) failures.delete(key);
+    else failures.set(key, error);
+  });
   let detailApiForAction: ChartApi | undefined;
   let disposeEarlyAction: (() => void) | undefined;
   const pickerActionId = domIdOf('dsh-invest-indicator:picker');
@@ -371,7 +368,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
      * undo-redo/alerts/screenshot 都是 Vela 自带,保留。
      */
     topbar: {
-      left: ['timeframes', 'dsh-invest.intraday', 'dsh-invest.intraday5d', 'style', pickerActionId, 'undo-redo'],
+      left: ['timeframes', 'dsh-invest.intraday', 'dsh-invest.intraday5d', 'dsh-invest.kline', 'style', pickerActionId, 'undo-redo'],
       right: ['alerts', 'screenshot', drawToolsActionId, settingsActionId],
     },
     statusline: false,
@@ -395,6 +392,27 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     ...(currentDown === undefined ? {} : { downColor: currentDown }),
   });
   const chart = workspace.chart;
+  // 窄栏顶栏会换行，首屏慢请求或空结果时也要留出实际高度，允许立即改周期和画法。
+  const stage = container.parentElement;
+  const topbar = container.querySelector<HTMLElement>('.vela-widget-topbar');
+  const measureTopbar = (): void => {
+    if (topbar !== null) stage?.style.setProperty('--dsh-detail-topbar-height', `${topbar.offsetHeight}px`);
+  };
+  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measureTopbar);
+  if (topbar !== null) {
+    measureTopbar();
+    observer?.observe(topbar);
+  }
+  // 只有当前一轮加载能发出 load:end，含直接命中缓存和 A → B → A 的复用。
+  const offStart = chart.on('load:start', () => { options.onStatus?.('loading'); });
+  const offEnd = chart.on('load:end', ({ symbol, timeframe, bars }) => {
+    const key = `${symbol}|${timeframe}`;
+    const error = failures.get(key);
+    failures.delete(key);
+    if (bars > 0) options.onStatus?.('ready');
+    else if (error !== undefined) options.onStatus?.('error', error);
+    else options.onStatus?.('empty');
+  });
   /*
    * 详情图只接一个指标选择器：动作 id 与图表页相同，topbar 组合显式列出这个 id。
    * 动作执行时用 surface-api 按 ctx 解析到这张图的 ChartApi。
@@ -608,9 +626,6 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   for (const type of defaultIndicatorsFor(options.initialState)) {
     try { chart.addNativeIndicator(type); } catch { /* 指标不可用时只画 K 线 */ }
   }
-  void chart.ready().then(() => {
-    if (terminal === undefined) report('ready');
-  }).catch(() => { /* provider 已经报过 */ });
   const offState = workspace.on('state:changed', () => {
     options.onStateChange?.(stripWorkspaceThemeEchoes(workspace.getState()));
   });
@@ -644,6 +659,10 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     destroy() {
       clearTimeout(preloadTimer);
       offIntraday();
+      observer?.disconnect();
+      stage?.style.removeProperty('--dsh-detail-topbar-height');
+      offStart();
+      offEnd();
       offState?.();
       offMarket?.();
       offHistory?.();
@@ -659,9 +678,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       workspace.destroy();
     },
     async setMarket(symbol, timeframe) {
-      terminal = undefined;
       await chart.setMarket({ symbol, timeframe });
-      if (terminal === undefined) report('ready');
     },
     setPaused(paused) {
       pausable.setPaused(paused);
@@ -682,11 +699,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     resize() { workspace.resize(); },
     async retry() {
       const market = chart.market;
-      terminal = undefined;
-      await chart.setMarket({ data: [] });
       if (market.symbol === undefined || market.timeframe === undefined) return;
-      await chart.setMarket({ symbol: market.symbol, timeframe: market.timeframe });
-      if (terminal === undefined) report('ready');
+      await chart.setMarket({ symbol: market.symbol, timeframe: market.timeframe, force: true });
     },
     openSettings() { chart.renderer.openSettings(); },
     availableIndicators() { return chart.availableNativeIndicators(); },
@@ -782,6 +796,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<DetailChartHandle | undefined>(undefined);
   const mountedRef = useRef(true);
+  const hasData = useRef(false);
   const localeRef = useRef(locale);
   localeRef.current = locale;
   /*
@@ -859,11 +874,13 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const onStatus = useCallback((next: 'loading' | 'ready' | 'empty' | 'error', nextMessage?: string): void => {
     if (!mountedRef.current) return;
     if (next === 'loading') {
-      if (chartRef.current === undefined) setStatus('loading');
+      setSwitchError(undefined);
+      if (!hasData.current) setStatus('loading');
       else setSwitching(true);
       return;
     }
     if (next === 'ready') {
+      hasData.current = true;
       setStatus('ready');
       setMessage(undefined);
       setSwitching(false);
@@ -871,13 +888,14 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       return;
     }
     if (next === 'empty') {
+      hasData.current = false;
       setStatus('empty');
       setMessage(nextMessage ?? copy(localeRef.current, '这个标的还没有 K 线。', 'No candles for this instrument yet.'));
       setSwitching(false);
       return;
     }
     setSwitching(false);
-    if (chartRef.current === undefined) {
+    if (!hasData.current) {
       setStatus('error');
       setMessage(nextMessage ?? copy(localeRef.current, 'K 线读取失败。', 'Could not load candles.'));
     } else {
@@ -893,7 +911,9 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     chartRef.current?.destroy();
     chartRef.current = undefined;
     container.replaceChildren();
+    hasData.current = false;
     setStatus('loading');
+    setSwitching(false);
     setMessage(undefined);
     setSwitchError(undefined);
     const timeframe = savedTimeframeOf(savedState, availableTimeframes)
@@ -916,7 +936,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           upColor,
           downColor,
           mobile: props.mobile === true,
-          onStatus,
+          onStatus: (next, message) => { if (!disposed) onStatus(next, message); },
           onTimeframeChange: (next) => {
             if (!disposed) setCurrentTimeframe(next);
           },
@@ -932,10 +952,9 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
         chartRef.current = chart;
         setCurrentTimeframe(chart.getTimeframe?.() ?? timeframe);
       } catch (error) {
-        if (!mountedRef.current) return;
+        if (disposed || !mountedRef.current) return;
         setStatus('error');
         setMessage(describeError(error));
-      } finally {
       }
     })();
     return () => {
@@ -1035,11 +1054,12 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   }, []);
 
   const retry = (): void => {
-    if (chartRef.current?.retry !== undefined) {
+    const chart = chartRef.current;
+    if (chart?.retry !== undefined) {
       setSwitching(true);
       setSwitchError(undefined);
-      void chartRef.current.retry().catch((error: unknown) => {
-        if (!mountedRef.current) return;
+      void chart.retry().catch((error: unknown) => {
+        if (!mountedRef.current || chartRef.current !== chart) return;
         setSwitching(false);
         setSwitchError(describeError(error));
       });

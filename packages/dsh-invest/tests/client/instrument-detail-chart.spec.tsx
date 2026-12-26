@@ -153,6 +153,28 @@ describe('InstrumentDetailChart', () => {
     view.unmount();
   });
 
+  test('重建后旧图晚到的空结果和错误不会覆盖新图', async () => {
+    const createChart = readyCreate(fakeChart().handle);
+    const api = stateApi();
+    const chart = (ticker: string) => (
+      <InstrumentDetailChart symbol={`binance:${ticker}`} target={{ venue: 'binance', ticker }}
+        locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} createChart={createChart} />
+    );
+    const view = mount(chart('BTCUSDT'));
+    await flush(async () => { await Promise.resolve(); });
+    const old = createChart.mock.calls[0]![1];
+    view.rerender(chart('ETHUSDT'));
+    await flush(async () => { await Promise.resolve(); });
+    expect(createChart.mock.calls.at(-1)?.[1].symbol).toBe('binance:ETHUSDT');
+    act(() => {
+      old.onStatus?.('empty');
+      old.onStatus?.('error', 'stale');
+    });
+    expect(view.query('[data-testid="instrument-detail-chart"]')?.getAttribute('data-status')).toBe('ready');
+    expect(view.query('[data-testid="instrument-detail-chart-switch-error"]')).toBeNull();
+    view.unmount();
+  });
+
   test('颜色变化只调 setColors', async () => {
     const made = fakeChart();
     const createChart = readyCreate(made.handle);
@@ -188,6 +210,33 @@ describe('InstrumentDetailChart', () => {
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(createChart).toHaveBeenCalledTimes(2);
     expect(view.query('[data-testid="instrument-detail-chart-error"]')).toBeNull();
+    view.unmount();
+  });
+
+  test('建图后首笔行情才失败仍可重试，已有数据时切换失败只提示一次', async () => {
+    const made = fakeChart();
+    const createChart = vi.fn((_container: HTMLElement, _options: DetailChartOptions) => made.handle);
+    const view = mount(
+      <InstrumentDetailChart symbol="binance:BTCUSDT" target={{ venue: 'binance', ticker: 'BTCUSDT' }}
+        locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={stateApi()} createChart={createChart} />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    const { onStatus } = createChart.mock.calls[0]![1];
+    act(() => { onStatus?.('error', '首屏失败'); });
+    expect(view.query('[data-testid="instrument-detail-chart-error"]')?.textContent).toContain('首屏失败');
+    act(() => { (view.query('[data-testid="instrument-detail-chart-retry"]') as HTMLButtonElement).click(); });
+    expect(made.retry).toHaveBeenCalledOnce();
+    act(() => {
+      onStatus?.('ready');
+      onStatus?.('loading');
+      onStatus?.('error', '切换失败');
+    });
+    expect(view.query('[data-testid="instrument-detail-chart-error"]')).toBeNull();
+    expect(view.query('[data-testid="instrument-detail-chart-switch-error"]')?.textContent).toContain('切换失败');
+    act(() => { onStatus?.('loading'); });
+    expect(view.query('[data-testid="instrument-detail-chart-switch-error"]')).toBeNull();
+    act(() => { onStatus?.('ready'); });
+    expect(view.query('[data-testid="instrument-detail-chart"]')?.hasAttribute('data-switching')).toBe(false);
     view.unmount();
   });
 

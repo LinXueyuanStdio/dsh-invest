@@ -131,7 +131,9 @@ export async function openChartTabs(page: Page): Promise<Locator> {
     await expect(strip).toBeVisible({ timeout: 20_000 });
     return strip;
   }
-  return expect(page.locator('.dsh-invest-chart-tabs')).toBeVisible({ timeout: 20_000 });
+  const strip = page.locator('.dsh-invest-chart-tabs');
+  await expect(strip).toBeVisible({ timeout: 20_000 });
+  return strip;
 }
 
 /** 标签条上「打开着的」tab。 */
