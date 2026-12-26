@@ -1,0 +1,118 @@
+"""Fubon Neo stock accounts. Keep the SDK and certificate on the user's machine."""
+import os
+import re
+from decimal import Decimal
+from gateway import progress, require, serve
+
+
+def result(response):
+    require(response.is_success is True and response.data is not None)
+    return response.data
+
+
+def owner(value):
+    return f"{value.branch_no}-{value.account}"
+
+
+def order_id(value):
+    require(isinstance(value.seq_no, str) and value.seq_no.strip())
+    require(isinstance(value.date, str) and value.date.strip())
+    return value.date + ":" + value.seq_no
+
+
+def stock(code):
+    require(re.fullmatch("[1-9][0-9]{3}", code))
+    return code
+
+
+class Fubon:
+    def __init__(self, sdk, account, accounts, constants, order):
+        self.sdk = sdk
+        self.constants = constants
+        self.order = order
+        matches = [a for a in accounts if a.account_type == "stock" and owner(a) == account]
+        require(len(matches) == 1)
+        self.account = matches[0]
+        self.key = account
+
+    def close(self):
+        self.sdk.logout()
+
+    def snapshot(self):
+        accounting = self.sdk.accounting
+        bank = result(accounting.bank_remain(self.account))
+        require(owner(bank) == self.key and bank.currency == "TWD")
+        rows = result(accounting.unrealized_gains_and_loses(self.account))
+        require(isinstance(rows, list))
+        positions = []
+        for row in rows:
+            require(owner(row) == self.key and row.order_type == self.constants.OrderType.Stock)
+            require(0 <= row.tradable_qty <= row.today_qty and row.cost_price >= 0)
+            if row.today_qty:
+                positions.append(dict(ticker=stock(row.stock_no), qty=row.today_qty,
+                                      availableQty=row.tradable_qty, avgPrice=row.cost_price))
+        return dict(cash=bank.balance, availableCash=bank.available_balance, positions=positions)
+
+    def place(self, args):
+        c = self.constants
+        require(args["qty"] % 1000 == 0)
+        price = Decimal(str(args["price"]))
+        require(price % Decimal("0.01") == 0)
+        order = self.order(
+            symbol=stock(args["ticker"]), price=format(price, "f"), quantity=args["qty"],
+            buy_sell=c.BSAction.Buy if args["side"] == "buy" else c.BSAction.Sell,
+            price_type=c.PriceType.Limit, market_type=c.MarketType.Common,
+            time_in_force=c.TimeInForce.ROD, order_type=c.OrderType.Stock,
+        )
+        row = result(self.sdk.stock.place_order(self.account, order))
+        require(owner(row) == self.key and row.stock_no == args["ticker"] and row.status not in (9, 90))
+        return order_id(row)
+
+    def lookup(self, args):
+        rows = result(self.sdk.stock.get_order_results(self.account))
+        require(isinstance(rows, list))
+        matches = [r for r in rows if owner(r) == self.key and order_id(r) == args["venueOrderId"]]
+        require(len(matches) == 1)
+        row = matches[0]
+        require(row.order_type == self.constants.OrderType.Stock and row.market_type == self.constants.MarketType.Common)
+        return row
+
+    def status(self, args):
+        row = self.lookup(args)
+        state = {0: "open", 4: "open", 8: "open", 10: "open", 30: "canceled",
+                 40: "canceled", 50: "filled", 90: "rejected"}.get(row.status, "unknown")
+        price = row.filled_money / row.filled_qty if row.filled_qty else None
+        return progress(state, row.quantity, row.filled_qty, price)
+
+    def cancel(self, args):
+        row = self.lookup(args)
+        if row.status not in (0, 10):
+            return row.status in (30, 40)
+        reply = result(self.sdk.stock.cancel_order(self.account, row))
+        require(owner(reply) == self.key and reply.order_no == row.order_no)
+        return self.status(args)["status"] == "canceled"
+
+
+def connect(mode, account, _instance):
+    from fubon_neo import constant
+    from fubon_neo.sdk import FubonSDK, Order
+
+    require(mode in ("testnet", "live"))
+    # Separate names keep live certificates out of the shared test system.
+    if mode == "testnet":
+        prefix = "FUBON_TEST_"
+        sdk = FubonSDK(url="wss://neoapitest.fbs.com.tw/TASP/XCPXWS")
+    else:
+        prefix = "FUBON_LIVE_"
+        sdk = FubonSDK()
+    try:
+        accounts = result(sdk.login(*(os.environ[prefix + key] for key in
+                                      ("ID", "PASSWORD", "CERT_PATH", "CERT_PASSWORD"))))
+        return Fubon(sdk, account, accounts, constant, Order)
+    except Exception:
+        sdk.logout()
+        raise
+
+
+if __name__ == "__main__":
+    serve("fubon", connect, modes=("testnet", "live"))

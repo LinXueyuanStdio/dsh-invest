@@ -1,0 +1,9 @@
+# 富邦證券 Fubon Neo
+
+仅限台股现股、四位非零开头代码、新台币。按股输入数量，每 1,000 股一张。限价、整张、当日有效。报价仍须符合交易所档位。只使用[官方 Python SDK](https://www.fbs.com.tw/TradeAPI/docs/trading/quickstart/) 和本机认证网关，SDK 和凭证不随包分发。
+
+1. 在本机按[官方流程](https://www.fbs.com.tw/TradeAPI/docs/welcome/)安装 SDK。用独立环境运行。正式环境设置 `FUBON_LIVE_ID`、`FUBON_LIVE_PASSWORD`、`FUBON_LIVE_CERT_PATH`、`FUBON_LIVE_CERT_PASSWORD`。测试环境用对应的 `FUBON_TEST_` 前缀，仅使用券商说明包中的测试身份。测试环境账务数据可能不准确。
+2. 设置 `BROKER_MODE` 为 `live` 或 `testnet`，`BROKER_ACCOUNT` 为分公司代码和账号（例如 6460-28），`BROKER_INSTANCE` 为固定实例名，`BROKER_PORT` 为独占本机端口，`BROKER_SECRET` 为 32 字节随机密钥的小写十六进制串。运行 `python3 gateway/fubon.py`，在插件填写对应的模式、账号、实例名、端口和密钥。签名网关仅绑定回环地址。
+3. 默认只读。写入还需网关环境变量 `BROKER_TRADING=1`，实盘在插件填写 LIVE。遇到未确认订单时先核对官方终端，保留本机去重记录。
+
+[交割银行余额](https://www.fbs.com.tw/TradeAPI/docs/trading/library/python/accountManagement/Balance/)仅覆盖台北富邦银行和 LINE Bank。无法查询余额、存在融资融券持仓或不支持的代码时停止探测。成本和股数来自[未实现损益](https://www.fbs.com.tw/TradeAPI/docs/trading/library/python/accountManagement/UnrealizedPnLDetail/)。[当日订单](https://www.fbs.com.tw/TradeAPI/docs/trading/library/python/trade/GetOrderResults/)使用交易日加流水号核对，撤单后复查。测试仅使用离线 SDK 替身。

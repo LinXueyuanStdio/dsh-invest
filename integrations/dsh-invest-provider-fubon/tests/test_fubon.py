@@ -1,0 +1,62 @@
+from pathlib import Path
+from types import SimpleNamespace as Obj
+import sys
+import unittest
+from unittest.mock import Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
+sys.path.insert(1, str(Path(__file__).resolve().parents[3] / "packages/dsh-invest-broker/src/cn"))
+from fubon import Fubon
+
+
+def ok(data):
+    return Obj(is_success=True, data=data)
+
+
+class TestFubon(unittest.TestCase):
+    def setUp(self):
+        self.sdk = Mock()
+        self.key = dict(branch_no="6460", account="28")
+        self.account = Obj(**self.key, account_type="stock")
+        self.constants = Obj(OrderType=Obj(Stock=1), MarketType=Obj(Common=2),
+                             PriceType=Obj(Limit=3), TimeInForce=Obj(ROD=4), BSAction=Obj(Sell=5, Buy=6))
+        self.gateway = Fubon(self.sdk, "6460-28", [self.account], self.constants, Obj)
+        self.row = Obj(**self.key, status=10, seq_no="0007", date="2026/11/03", order_no="A23",
+                       stock_no="2330", quantity=2000, filled_money=50000, filled_qty=1000,
+                       order_type=1, market_type=2)
+        self.sdk.stock.get_order_results.return_value = ok([self.row])
+
+    def test_account(self):
+        with self.assertRaises(ValueError):
+            Fubon(self.sdk, "other-28", [self.account], self.constants, Obj)
+        accounting = self.sdk.accounting
+        accounting.bank_remain.return_value = ok(Obj(**self.key, currency="TWD", balance=12000, available_balance=10000))
+        accounting.unrealized_gains_and_loses.return_value = ok([Obj(**self.key, order_type=1, tradable_qty=1000,
+                                                                      today_qty=2000, cost_price=43, stock_no="2330")])
+        self.assertEqual(self.gateway.snapshot(), dict(cash=12000, availableCash=10000, positions=[
+            dict(ticker="2330", qty=2000, avgPrice=43, availableQty=1000)]))
+        accounting.bank_remain.return_value.is_success = False
+        with self.assertRaises(ValueError):
+            self.gateway.snapshot()
+
+    def test_order(self):
+        self.sdk.stock.place_order.return_value = ok(self.row)
+        args = dict(ticker="2330", price=50, qty=2000, side="sell")
+        ref = dict(venueOrderId=self.gateway.place(args))
+        self.assertEqual(ref["venueOrderId"], "2026/11/03:0007")
+        order = self.sdk.stock.place_order.call_args.args[1]
+        self.assertEqual((order.quantity, order.buy_sell, order.price, order.time_in_force), (2000, 5, "50", 4))
+        self.assertEqual(self.gateway.status(ref), dict(filledQty=1000, avgPrice=50, status="open"))
+        self.sdk.stock.cancel_order.return_value = ok(self.row)
+        self.assertFalse(self.gateway.cancel(ref))
+        self.row.status = 40
+        self.assertEqual(self.gateway.status(ref)["status"], "canceled")
+        self.row.status = 9
+        self.assertEqual(self.gateway.status(ref)["status"], "unknown")
+        self.row.account = "29"
+        with self.assertRaises(ValueError):
+            self.gateway.cancel(ref)
+        self.sdk.stock.cancel_order.assert_called_once()
+        with self.assertRaises(ValueError):
+            self.gateway.place(dict(args, qty=1))
+        self.sdk.stock.place_order.assert_called_once()
