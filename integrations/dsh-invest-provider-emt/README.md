@@ -2,6 +2,8 @@
 
 仅面向取得现货 API 授权的用户部署。接口依据为东方财富证券 [TraderApi](https://emt.18.cn/api/help/classEMT_1_1API_1_1TraderApi.html) 和 [TraderSpi](https://emt.18.cn/api/help/classEMT_1_1API_1_1TraderSpi.html) 的 2.27.0 文档。任何非零持仓查询错误均使账户探测失败。本地测试通过离线 API 替身编译并验证了资金、持仓、当日限价报查撤和部分成交。未使用真实 SDK、券商测试账户或实盘账户，仍需核对获配版本和环境。
 
+涉及外部系统接入时，请先向券商核实客户资格、软件版本、部署环境和接入方式是否已获认可。终端权限或 SDK 本身不能证明外部接入资格。参见[《证券公司交易信息系统接入管理规范（试行）》第 2、6、13、32 条](https://www.amac.org.cn/xwfb/tzgg/202608/P020260902356065183745.pdf)。
+
 ## 安装
 
 在与工作台宿主相同的 Linux 用户下运行。准备 Python 3.9+、C++17 和券商授权的匹配头文件与动态库。仓库用户先在包目录运行 `pnpm run build`。安装包不带券商 SDK。指定 `SDK_INCLUDE` 为包含 `emt_trader_api.h` 的目录，`SDK_LIBRARY` 为交易动态库绝对路径。按券商说明配置依赖库搜索路径。

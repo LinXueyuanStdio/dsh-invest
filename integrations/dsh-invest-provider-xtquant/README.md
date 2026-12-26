@@ -2,6 +2,8 @@
 
 供获批 MiniQMT 外部 Python 交易权限的普通证券资金账户在本人终端使用。国联民生、国盛、国金和湘财等券商需分别确认开户主体、终端版本和外部权限。普通 QMT 内置策略权限无法代替外部报单授权。详见[迅投运行要求](https://dict.thinktrader.net/nativeApi/start_now.html)、[XtTrader 交易接口](https://dict.thinktrader.net/nativeApi/xttrader.html)和[权限排查](https://dict.thinktrader.net/nativeApi/question_function.html)。
 
+涉及外部系统接入时，请先向券商核实客户资格、软件版本、部署环境和接入方式是否已获认可。终端权限或 SDK 本身不能证明外部接入资格。参见[《证券公司交易信息系统接入管理规范（试行）》第 2、6、13、32 条](https://www.amac.org.cn/xwfb/tzgg/202608/P020260902356065183745.pdf)。
+
 ## 本机配置
 
 1. 在 Windows 同一用户下启动已确认属于实际账户的 MiniQMT，安装该终端配套的 64 位 Python 及 xtquant。插件不分发 SDK。仓库使用者先在包目录运行 `pnpm run build`。

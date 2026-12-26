@@ -2,6 +2,8 @@
 
 使用东方财富量化终端的 Python 策略 SDK，委托以 `cl_ord_id` 关联，按账户及策略 ID 复核。参见[策略与定时器](https://emt.18.cn/api/quant-help/python/python_basic.html)、[资金持仓查询](https://emt.18.cn/api/quant-help/python/trade_data.html)、[交易数据结构](https://emt.18.cn/api/quant-help/python/python_object_trade.html)和[Python 交易接口](https://emt.18.cn/api/quant-help/python/book.pdf#page=290)。
 
+涉及外部系统接入时，请先向券商核实客户资格、软件版本、部署环境和接入方式是否已获认可。终端权限或 SDK 本身不能证明外部接入资格。参见[《证券公司交易信息系统接入管理规范（试行）》第 2、6、13、32 条](https://www.amac.org.cn/xwfb/tzgg/202608/P020260902356065183745.pdf)。
+
 ## 部署
 
 1. 仅用于已获准在本人终端运行外部 Python 策略的普通证券现金账户。安装与终端匹配的 gm SDK，需支持 3.0.163 新增的 `get_cash` 和 `get_position`，以及策略定时器。插件不带 SDK。仓库用户先在包目录执行 `pnpm run build`。
