@@ -557,6 +557,13 @@ async function main() {
       // 故事里的 tencent:600519 只会得到一行失败。
       bundles.push(CORE_DIR, PINE_DIR, INDICATOR_DIR, TENCENT_DIR);
       bundles.push(join(ROOT, 'packages', 'dsh-invest-executor-context'));
+      if ((process.env.DSH_E2E_PATH ?? '').includes('app-industry-chain')) {
+        bundles.push(
+          join(ROOT, 'integrations', 'dsh-invest-provider-gfex'),
+          join(ROOT, 'integrations', 'dsh-invest-provider-shfe'),
+          join(ROOT, 'apps', 'dsh-invest-app-industry-chain'),
+        );
+      }
       // 「世界」页只在跑它自己的套件时安装它依赖的 dataset provider；
       // 其它套件不额外拉 World Bank 的长读，避免拖慢无关故事。
       if ((process.env.DSH_E2E_PATH ?? '').includes('app-world')) {

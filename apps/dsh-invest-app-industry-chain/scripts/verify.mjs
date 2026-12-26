@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { CLIENT_BANNER, CLIENT_FOOTER, pkg } from './build-config.mjs';
+const client = await readFile('lib/client.js', 'utf8');
+assert(client.startsWith(CLIENT_BANNER) && client.includes(CLIENT_FOOTER.trim()));
+assert(!client.includes('dsh-invest.windows'));
+assert(!/https?:\/\/[^"'\s]+\.(js|css)/.test(client));
+const host = await import('../lib/index.js');
+assert.equal(host.name, pkg.name);
+const scenes = new Set(),
+  actions = new Set(),
+  bindings = new Set();
+const register = (set) => (value) => {
+  const id = value.id ?? value.scene ?? value.name;
+  set.add(id);
+  return () => set.delete(id);
+};
+const invest = { provideScene: register(scenes), provideSceneBinding: register(bindings) };
+const stops = [];
+host.apply({
+  inject: ([name], cb) =>
+    stops.push(cb({ get: () => (name === 'invest' ? invest : { register: register(actions) }) })),
+});
+assert.equal(scenes.size, 5);
+assert.deepEqual(bindings, scenes);
+for (const id of scenes) assert(client.includes(id));
+assert(actions.has('chain.focus') && client.includes('chain:focus'));
+for (const stop of stops) stop();
+assert.equal(scenes.size + actions.size + bindings.size, 0);

@@ -230,6 +230,7 @@ for (const [name, reason] of NOT_BUNDLED) {
 }
 // 独立发布的应用由用户按需安装，不随工作台分发；不要求只发 next。
 const STANDALONE_APPS = new Map([
+  ['dsh-invest-app-industry-chain', '产业链应用单独发布，由用户按需安装'],
   ['dsh-invest-app-world', '世界应用单独发布，由用户按需安装'],
 ]);
 for (const [name, reason] of STANDALONE_APPS) {

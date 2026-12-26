@@ -462,6 +462,10 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 | [SX Bet](https://sx.bet)                                 | [![sxbet](https://github.com/user-attachments/assets/6d1d1e37-2b9c-4011-93c6-c9c25cd2c2f7)](https://sx.bet)                                  | sxbet       | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.sx.bet)                                                           |
 <!--- end prediction list -->
 
+### 产业链
+
+[产业链应用](./apps/dsh-invest-app-industry-chain) 可独立安装到工作台。沿动力电池、光伏或输配电的三维工艺图查看原料期货、环节涨跌和成交占比，点选产品可继续查看相关公司和分时行情。
+
 ### 🌍 精选应用样例：世界
 
 世界应用独立发布，可单独安装；它使用整合包中已有的 World Bank 与 Natural Earth 数据源，把发展指标落到一颗可探索的地球上。已经装过工作台时，只需再添加 `dsh-invest-app-world`；没装工作台时，请同时安装核心包与这两个数据源。
