@@ -1,0 +1,7 @@
+# Saxo OpenAPI
+
+选择 [SIM 或 LIVE](https://www.developer.saxo/openapi/learn/environments)，提供此环境的 OAuth access token 和 [AccountKey](https://www.developer.saxo/openapi/referencedocs/port/v1/accounts/get__port__me)。需要账户、持仓、标的和委托活动读取权限，交易需额外授权。LIVE 和[第三方应用](https://www.developer.saxo/openapi/learn/request-app-access) 需分别确认资格。令牌过期需自行更新。
+
+限已启用的美元非保证金账户。代码栏填写 [Stock 的数字 UIC](https://www.developer.saxo/openapi/referencedocs/ref/v1/instruments/get__ref__details_uic_assettype)。下单前核对 UIC、可交易标志和币种。只发整股 [DayOrder 限价单](https://www.developer.saxo/openapi/referencedocs/trade/v2/orders/post__trade)，标记为自动委托。净持仓跨页时停止，不提交部分结果。
+
+按账户、订单号查询[最新委托活动](https://www.developer.saxo/openapi/referencedocs/cs/v1/audit-orderactivities/get__cs_audit_orderactivities)。成交数量或均价不明确时需到券商端核对。仅在确认撤销后报告已撤。测试使用离线响应。

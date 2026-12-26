@@ -1,0 +1,120 @@
+import { createHash } from 'node:crypto';
+import { identifier, json, list, number, record } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+
+function numeric(value: unknown) {
+  const id = identifier(value);
+  if (!/^[1-9]\d*$/.test(id)) throw new Error('Expected numeric Saxo identifier');
+  return id;
+}
+
+function ticker(raw: string) {
+  if (number(numeric(raw)) > 2_147_483_647) throw new Error('Invalid Saxo stock UIC');
+  return raw;
+}
+
+async function call(ctx: BrokerContext, path: string, method = 'GET', body?: object) {
+  const base = ctx.mode === 'live' ? 'https://gateway.saxobank.com/openapi' : 'https://gateway.saxobank.com/sim/openapi';
+  const result = record(await json(ctx, base + path, { method, body: JSON.stringify(body),
+    headers: { Authorization: 'Bearer ' + identifier(ctx.credentials.accessToken), 'Content-Type': 'application/json' } }));
+  if (result.ErrorInfo || result.ErrorCode || result.__next) throw new Error('Saxo failure or incomplete response');
+  return result;
+}
+
+async function account(ctx: BrokerContext) {
+  const key = identifier(ctx.credentials.accountKey);
+  if (!/^[a-zA-Z0-9_|=-]+$/.test(key)) throw new Error('Invalid Saxo account key');
+  const row = await call(ctx, '/port/v1/accounts/' + encodeURIComponent(key));
+  if (row.AccountKey !== key || row.Active !== true || row.Currency !== 'USD' || row.IsMarginTradingAllowed !== false) {
+    throw new Error('Saxo requires an active USD cash account');
+  }
+  const params = new URLSearchParams({ AccountKey: key, ClientKey: identifier(row.ClientKey) });
+  return { id: identifier(row.AccountId), key, params };
+}
+
+function rows(response: Record<string, unknown>) {
+  const data = list(response.Data);
+  if (response.__count != null && number(response.__count) !== data.length) throw new Error('Incomplete Saxo data');
+  return data;
+}
+
+function reference(clientOrderId: string) {
+  return createHash('sha256').update(clientOrderId).digest('hex').slice(0, 50);
+}
+
+async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+  const { id, params } = await account(ctx);
+  params.set('OrderId', numeric(ref.venueOrderId));
+  params.set('EntryType', 'Last');
+  const records = rows(await call(ctx, '/cs/v1/audit/orderactivities?' + params));
+  const row = records[0];
+  if (records.length !== 1 || !row || row.AccountId !== id || row.OrderId !== ref.venueOrderId
+    || row.AssetType !== 'Stock' || (row.ExternalReference && row.ExternalReference !== reference(ref.clientOrderId))) {
+    throw new Error('Unexpected Saxo order activity');
+  }
+  // 只有 Confirmed 的 Cancelled 才表示已经撤销。Rejected 也可能是撤销或改单请求被拒。
+  let state: Progress['status'] = 'unknown';
+  if (row.Status === 'Placed' && row.SubStatus === 'Rejected') state = 'rejected';
+  if (row.SubStatus === 'Confirmed') {
+    switch (row.Status) {
+      case 'Cancelled': state = 'canceled'; break;
+      case 'Expired': state = 'expired'; break;
+      case 'FinalFill': state = 'filled'; break;
+      case 'Fill':
+      case 'Placed':
+      case 'Working': state = 'open'; break;
+    }
+  }
+  const initial = row.Status === 'Placed' && row.FilledAmount == null;
+  const filledQty = initial ? 0 : number(row.FilledAmount);
+  return { status: state, filledQty, avgPrice: filledQty ? number(row.AveragePrice) : undefined };
+}
+
+export const driver: BrokerDriver = {
+  id: 'saxo', label: 'Saxo', currency: 'USD', modes: ['testnet', 'live'], ticker,
+  fields: [
+    { key: 'accountKey', label: 'AccountKey', secret: true, required: true },
+    { key: 'accessToken', label: 'OAuth access token', secret: true, required: true },
+  ],
+  async snapshot(ctx) {
+    const { id, params } = await account(ctx);
+    const balance = await call(ctx, '/port/v1/balances?' + params);
+    if (balance.Currency !== 'USD') throw new Error('Unexpected Saxo currency');
+    params.set('FieldGroups', 'NetPositionBase,NetPositionView,DisplayAndFormat');
+    const positions = rows(await call(ctx, '/port/v1/netpositions?' + params));
+    return { cash: number(balance.CashBalance), availableCash: number(balance.CashAvailableForTrading),
+      equity: number(balance.TotalValue), positions: positions.map(row => {
+        const base = record(row.NetPositionBase);
+        if (base.AccountId !== id || base.AssetType !== 'Stock' || record(row.DisplayAndFormat).Currency !== 'USD') {
+          throw new Error('Unsupported Saxo position');
+        }
+        const qty = number(base.Amount);
+        return { ticker: ticker(identifier(base.Uic)), qty, availableQty: base.CanBeClosed === true ? qty : 0,
+          avgPrice: number(record(row.NetPositionView).AverageOpenPrice) };
+      }) };
+  },
+  async place(ctx, ticket) {
+    const uic = Number(ticker(ticket.ticker));
+    const { key, params } = await account(ctx);
+    const instrument = await call(ctx, '/ref/v1/instruments/details/' + uic + '/Stock?' + params);
+    if (instrument.Uic !== uic || instrument.AssetType !== 'Stock' || instrument.IsTradable !== true
+      || instrument.CurrencyCode !== 'USD' || (instrument.PriceCurrency && instrument.PriceCurrency !== 'USD')) {
+      throw new Error('Expected a tradable USD stock on Saxo');
+    }
+    const order = await call(ctx, '/trade/v2/orders', 'POST', {
+      AccountKey: key, AssetType: 'Stock', Uic: uic, Amount: ticket.qty, OrderPrice: ticket.price,
+      BuySell: ticket.side === 'buy' ? 'Buy' : 'Sell', OrderType: 'Limit', OrderDuration: { DurationType: 'DayOrder' },
+      ExternalReference: reference(ticket.clientOrderId), ManualOrder: false,
+    });
+    return numeric(order.OrderId);
+  },
+  status,
+  async cancel(ctx, ref) {
+    const before = await status(ctx, ref);
+    if (before.status !== 'open') return before.status === 'canceled';
+    const params = new URLSearchParams({ AccountKey: identifier(ctx.credentials.accountKey) });
+    const canceled = list((await call(ctx, '/trade/v2/orders/' + ref.venueOrderId + '?' + params, 'DELETE')).Orders);
+    if (canceled.length !== 1 || canceled[0]?.OrderId !== ref.venueOrderId || canceled[0].ErrorInfo) return false;
+    return (await status(ctx, ref)).status === 'canceled';
+  },
+};
