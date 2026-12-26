@@ -105,7 +105,7 @@ it('A 股复盘保留触板数、连板分布和竞价量价，零值不当作�
   });
   await click('[data-segment="review"]');
   expect(view.query('[data-research="strength"]')?.textContent).toContain('108');
-  expect(view.query('.dsh-invest-market-levels')?.textContent).toContain('42');
+  expect(view.query('[data-research="strength"] .dsh-invest-market-bands b')?.textContent).toBe('42');
   const line = view.query('[data-research="auction"]')!.textContent;
   expect(line).toContain('12.45');
   expect(line).toContain('Tech');
