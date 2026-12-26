@@ -13,7 +13,7 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { miniature } from './humanoid.ts';
-import type { Product } from '../shared/chains.ts';
+import type { Product, Model } from '../shared/chains.ts';
 
 const ice = 0xdceef9,
   white = 0xfcffff,
@@ -26,7 +26,7 @@ const ice = 0xdceef9,
 const tau = Math.PI * 2;
 
 // 将同一模型的小零件烘成一张顶点色网格。货物和站台共享几何体，整件产品一次绘制。
-export function product(id: Product) {
+export function product(id: Model, detail?: Product) {
   const parts: BufferGeometry[] = [];
   function add(g: BufferGeometry, tint: number, x: number, y: number, z: number) {
     const geo = g.index ? g.toNonIndexed() : g;
@@ -61,6 +61,55 @@ export function product(id: Product) {
         box(i * 0.275, 0.237, z + j * 0.27, 0.012, 0.008, 0.25, ice);
       }
   }
+  switch (detail) {
+    case 'chip-cowos':
+    case 'chip-accelerator':
+      box(0, 0.12, 0, 1.64, 0.17, 1.32, 0x19736d, 0.04);
+      box(0, 0.24, 0, 1.48, 0.084, 1.1, metal);
+      box(0, 0.38, 0, 0.62, 0.22, 1, dark, 0.025);
+      for (const x of [-1, 1]) {
+        for (let i = -1; i <= 1; i++) {
+          for (let j = 0; j < 4; j++)
+            box(0.51 * x, 0.322 + j * 0.075, i * 0.334, 0.315, 0.066, 0.294, j % 2 ? blue : cyan);
+          box(x * 0.146, 0.502, i * 0.316, 0.26, 0.034, 0.294, i === 0 ? blue : 0x4461ba);
+        }
+        for (let i = -5; i <= 5; i++) box(i * 0.13, 0.216, x * 0.591, 0.064, 0.038, 0.076, gold);
+      }
+      break;
+    case 'chip-balls':
+    case 'chip-bump':
+      box(0, 0.08, 0, 1.48, 0.14, 1.48, 0x145564, 0.04);
+      for (let x = -3; x <= 3; x++)
+        for (let z = -3; z <= 3; z++)
+          drum(x * 0.19, 0.236, z * 0.19, 0.069, 0.17, detail === 'chip-bump' ? gold : ice);
+      break;
+    case 'chip-cmp':
+    case 'chip-clean':
+      box(0, 0.15, 0, 1.55, 0.28, 1.34, ice, 0.06);
+      drum(0, 0.318, 0, 0.625, 0.125, dark);
+      drum(0, 0.392, 0, 0.581, 0.043, detail === 'chip-cmp' ? 0xffc667 : cyan);
+      drum(-0.545, 0.75, -0.46, 0.113, 0.92, metal);
+      box(-0.17, 1.14, -0.186, 0.93, 0.15, 0.22, blue, 0.03).rotateY(-0.46);
+      drum(0.131, 0.837, 0.02, 0.097, 0.51, metal);
+      drum(0.131, 0.544, 0.02, 0.312, 0.18, blue);
+      drum(0.131, 0.452, 0.02, 0.34, 0.04, ice);
+      break;
+    case 'chip-ald':
+    case 'chip-cvd':
+    case 'chip-pvd':
+      box(0, 0.17, 0, 1.6, 0.32, 1.18, metal, 0.055);
+      for (let i = 0; i < (detail === 'chip-ald' ? 2 : 3); i++) {
+        const a = (i * tau) / 3;
+        const x = 0.47 * Math.cos(a),
+          z = 0.44 * Math.sin(a);
+        drum(x, 0.64, z, 0.327, 0.62, dark);
+        drum(x, 0.73, z, 0.331, 0.15, detail === 'chip-cvd' ? gold : cyan);
+        drum(x, 1, z, 0.326, 0.114, ice, 0.25);
+        drum(x, 1.11, z, 0.092, 0.12, blue);
+      }
+      break;
+  }
+  if (parts.length) return finish();
   switch (id) {
     case 'vision':
     case 'imu':
@@ -457,7 +506,10 @@ export function product(id: Product) {
       break;
     }
   }
-  const geo = mergeGeometries(parts);
-  parts.forEach((g) => g.dispose());
-  return geo;
+  return finish();
+  function finish() {
+    const geo = mergeGeometries(parts);
+    parts.forEach((g) => g.dispose());
+    return geo;
+  }
 }

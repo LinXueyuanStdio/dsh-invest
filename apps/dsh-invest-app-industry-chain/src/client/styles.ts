@@ -255,6 +255,37 @@ export const css = `
  .ic-contracts .ic-table :is(th,td):last-child {display:table-cell}
 }
 
+.ic-sections.ic-markets {pointer-events:auto;margin:7px 0 0;max-width:100%;width:fit-content;border-bottom:1px solid var(--ic-edge)}
+.ic-sections button {border-radius:0;color:var(--ic-sub);border-bottom:2px solid transparent;font-weight:550}
+.ic-sections button[aria-pressed=true] {background:transparent;border-color:currentColor}
+.ic-sections+.ic-pulse {margin-top:5px}
+.ic-firms {max-height:175px;overflow:auto;scrollbar-width:thin}
+.ic-dot {display:inline-block;background:var(--ic-accent);width:5px;height:5px;border-radius:50%;vertical-align:middle;margin-right:5px}
+.ic-results article {display:grid;grid-template-columns:minmax(160px,27%) minmax(0,1fr) auto;gap:13px;border-top:1px solid var(--ic-edge);padding:12px 4px;align-items:start;content-visibility:auto;contain-intrinsic-size:auto 85px}
+.ic-results article>div {min-width:0;overflow-wrap:anywhere}
+.ic-results article>button,.ic-match,.ic-evidence button {font-size:12px;padding:5px 9px;background:var(--ic-mist);color:var(--ic-accent)}
+.ic-evidence a,.ic-results .ic-title {color:var(--ic-accent);font-weight:550;white-space:normal;text-align:left;justify-content:start}
+.ic-results small {display:block;margin:3px 0}
+.ic-results .ic-extra {grid-column:1/-1}
+.ic-results .ic-match {margin:2px 6px 1px 0;white-space:normal;color:var(--ic-sub)}
+.ic-match[data-linked=true] {color:var(--ic-accent)}
+.ic-connections .ic-links {padding:6px 0}
+.ic-connections .ic-links button {white-space:normal;overflow-wrap:anywhere}
+.ic-evidence {margin:5px 0;overflow-wrap:anywhere}
+.ic-evidence button {margin:0 8px 3px 0}
+.ic-evidence button[aria-expanded=true] {background:var(--ic-accent);color:var(--ic-card)}
+.ic-evidence p {font-size:12px}
+.ic-markets button {flex:none}
+@container(max-width:680px){
+ .ic-results article {grid-template-columns:minmax(0,1fr) auto;gap:2px 5px}
+ .ic-results article>div:nth-child(2) {grid-column:1/-1;grid-row:2}
+ .ic-results article>button {grid-column:2;grid-row:1}
+ .ic-bar .ic-ai {font-size:0;gap:0}
+ .ic-sheet .ic-bar [role=tab] {padding:0 6px}
+ .ic-markets {max-width:100%}
+ .ic-filters {gap:2px}
+}
+
 @media (prefers-reduced-motion:reduce) {
   .ic-space * {transition:none!important}
 }

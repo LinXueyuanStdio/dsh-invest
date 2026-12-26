@@ -559,6 +559,7 @@ async function main() {
       bundles.push(join(ROOT, 'packages', 'dsh-invest-executor-context'));
       if ((process.env.DSH_E2E_PATH ?? '').includes('app-industry-chain')) {
         bundles.push(
+          ...['jpx', 'twse', 'krx', 'nse'].map((id) => join(ROOT, 'integrations', 'dsh-invest-provider-' + id)),
           join(ROOT, 'integrations', 'dsh-invest-provider-gfex'),
           join(ROOT, 'integrations', 'dsh-invest-provider-shfe'),
           join(ROOT, 'apps', 'dsh-invest-app-industry-chain'),

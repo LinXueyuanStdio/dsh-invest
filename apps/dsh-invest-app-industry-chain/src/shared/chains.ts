@@ -1,11 +1,15 @@
+import { chipSections } from './chips.ts';
+import type { CatalogProfile } from 'dsh-invest';
+import type { Match } from './discovery.ts';
 import { processes } from './processes.ts';
 import { aliases } from './aliases.ts';
 
 export type Language = 'zh' | 'en';
 export type Text = Record<Language, string>;
 export type Material = 'lc' | 'cu' | 'al' | 'ag' | 'ps' | 'si';
-export type Product = (typeof processes)[number]['columns'][number][number]['id'];
-export interface Listing {
+export type Product = Model | `chip-${string}`;
+export type Model = (typeof processes)[number]['columns'][number][number]['id'];
+export interface Listing extends CatalogProfile {
   venue: string;
   ticker: string;
   market: string;
@@ -17,6 +21,7 @@ export interface Company {
   name: Text;
   listing?: Listing;
   alias?: string;
+  match?: Match;
 }
 export interface Station {
   id: Product;
@@ -27,8 +32,11 @@ export interface Station {
   inputs: readonly Product[];
   firms: Company[];
   commodity?: Material;
+  model: Model;
+  terms?: string;
 }
 export interface Chain {
+  parent?: string;
   id: string;
   name: Text;
   focus: Product;
@@ -39,7 +47,7 @@ export interface Focus {
   node: Product;
 }
 export const text = (zh: string, en: string): Text => ({ zh, en });
-export const domestic = (s: string) => /^(sh|sz)\d{6}$/.test(s);
+export const domestic = (s: string) => /^(sh|sz|bj)\d{6}$/.test(s);
 export const codeOf = (s: string) => (domestic(s) ? s.slice(2) : s);
 export const marketNames = {
   cn: text('A 股', 'CN'),
@@ -56,7 +64,7 @@ export function regionOf(symbol: string): keyof typeof marketNames {
   const suffix = symbol.split('.')[1];
   if (!suffix) return 'us';
   if (suffix === 'T') return 'jp';
-  if (suffix === 'KS' || suffix === 'KQ') return 'kr';
+  if (suffix === 'KS' || suffix === 'KQ' || suffix === 'KONEX') return 'kr';
   if (suffix === 'TW' || suffix === 'TWO') return 'tw';
   if (suffix === 'NS') return 'in';
   if (suffix === 'HK') return 'hk';
@@ -69,12 +77,14 @@ export const chains: Chain[] = processes.map(({ id, name, focus, columns }) => (
   nodes: columns.flatMap((column, x) =>
     column.map(({ symbols, ...stage }, y) => ({
       ...stage,
+      model: stage.id,
       x,
       y: y + (3 - column.length) * 0.5,
       firms: symbols.map((symbol) => ({ symbol, name: aliases[symbol] })),
     })),
   ),
 }));
+export const maps = [...chains, ...chipSections];
 export const battery = chains[0]!;
 export const companies = (chain: Chain) =>
   Array.from(new Map(chain.nodes.flatMap((n) => n.firms.map((f) => [f.symbol, f] as const))).values());

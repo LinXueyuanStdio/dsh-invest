@@ -135,7 +135,7 @@ export function buildGraph(canvas: HTMLCanvasElement, chain: Chain) {
     const meter = new Mesh(new RingGeometry(1.12, 1.22, 100).rotateX(-Math.PI / 2), tint);
     meter.rotation.y = -Math.PI / 2;
     const item = new Mesh(
-      product(node.id),
+      product(node.model, node.id),
       new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.18 }),
     );
     item.position.y = 0.25;

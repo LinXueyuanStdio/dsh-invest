@@ -35,8 +35,8 @@ host.apply({
       }),
     ),
 });
-assert.equal(scenes.size, 7);
-assert(datasets.has('industry:instruments'));
+assert.equal(scenes.size, 10);
+assert.deepEqual(datasets, new Set(['industry:instruments', 'industry:constituents', 'industry:evidence']));
 assert.deepEqual(bindings, scenes);
 for (const id of scenes) assert(client.includes(id));
 assert(actions.has('chain.focus') && client.includes('chain:focus'));

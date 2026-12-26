@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, useId, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useId, type CSSProperties } from 'react';
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   Bot,
@@ -24,6 +24,8 @@ import {
   paths,
   battery,
   chains,
+  maps,
+  type Chain,
   enrich,
   domestic,
   companies,
@@ -33,12 +35,13 @@ import {
   type Product,
   type Station,
 } from '../shared/chains.ts';
-import { aggregate, contracts, delta, latest, symbols } from '../shared/market.ts';
+import { aggregate, contracts, delta, latest, symbols, quotable } from '../shared/market.ts';
+import { Discovery, Connections } from './discovery.tsx';
+import { attach, combine } from '../shared/discovery.ts';
 import { useFeed } from './data.ts';
 import { CompanyTable, Materials, Profile, Source } from './details.tsx';
 import { pct, price, tone } from './format.ts';
-import { callouts } from './humanoid.ts';
-import { Assembly } from './assembly.tsx';
+import { Assembly, labelsFor } from './assembly.tsx';
 import { Stage } from './stage.tsx';
 import { css } from './styles.ts';
 
@@ -60,7 +63,7 @@ function subscribe(listener: () => void) {
   return () => m?.removeEventListener('change', listener);
 }
 const motion = () => media()?.matches ?? false;
-type Tab = 'overview' | 'companies' | 'materials';
+type Tab = 'overview' | 'companies' | 'materials' | 'discover';
 
 export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
   const zh = locale === 'zh';
@@ -68,7 +71,7 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
   const colors = upDownColorsOf(
     useSyncExternalStore(subscribeColorScheme, currentColorScheme, currentColorScheme),
   );
-  const [base, choose] = useState(() => chains.find((c) => c.id === initial?.chain) ?? battery);
+  const [base, choose] = useState(() => maps.find((c) => c.id === initial?.chain) ?? battery);
   const [pin, setPin] = useState<Product>(initial?.node ?? base.focus);
   const [preview, hover] = useState<Product | null>(null);
   const [ticker, select] = useState('');
@@ -86,25 +89,60 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
   const suppress = useRef(false);
   const touch = useRef<number | null>(null);
   const id = useId();
+  useEffect(() => {
+    const activeMap = header.current?.querySelector<HTMLElement>('.ic-sections [aria-pressed=true]');
+    activeMap?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [base]);
   const catalog = useFeed(data, 'chain:catalog', { chain: base.id });
-  const chain = enrich(base, catalog.value?.listings);
-  const global = useFeed(data, 'chain:global', symbols(chain, true), 180);
+  const topic = base.parent ?? base.id;
+  const members = useFeed(data, 'chain:members', { chain: topic }, 550);
+  const found = useMemo(() => combine(catalog.value?.found, members.value?.found), [catalog.value, members.value]);
+  const { chain, foreign, local, second, counts } = useMemo(() => {
+    const chain = attach(enrich(base, catalog.value?.listings), found);
+    const counts = new Map<string, number>();
+    for (const n of chain.nodes) for (const f of n.firms) counts.set(f.symbol, (counts.get(f.symbol) ?? 0) + 1);
+    return {
+      chain,
+      foreign: symbols(chain, true),
+      local: symbols(chain),
+      second: symbols(chain, true, 80),
+      counts,
+    };
+  }, [base, catalog.value, found]);
+  const overseas = useFeed(data, 'chain:global', second.symbols ? second : null, 1400);
+  const global = useFeed(data, 'chain:global', foreign.symbols ? foreign : null, 180);
   const [trace, setTrace] = useState(false);
   const [assembly, setAssembly] = useState(false);
   const selected = chain.nodes.find((n) => n.id === pin) ?? chain.nodes[0]!;
   const active = chain.nodes.find((n) => n.id === preview) ?? selected;
-  const company = active.firms.find((f) => f.symbol === ticker) ?? active.firms[0]!;
-  const stocks = useFeed(data, 'chain:quotes', symbols(chain), base === battery ? 0 : 110);
+  const company = active.firms.find((f) => f.symbol === ticker) ?? active.firms[0];
+  const extra =
+    company &&
+    quotable(company.symbol) &&
+    !second.symbols.split(',').includes(company.symbol) &&
+    !(domestic(company.symbol) ? local : foreign).symbols.split(',').includes(company.symbol)
+      ? company.symbol
+      : undefined;
+  const more = useFeed(
+    data,
+    extra && domestic(extra) ? 'chain:quotes' : 'chain:global',
+    extra ? { symbols: extra } : null,
+    400,
+  );
+  const stocks = useFeed(data, 'chain:quotes', local.symbols ? local : null, base === battery ? 0 : 110);
   const gfex = useFeed(
     data,
     'chain:gfex',
     chain.nodes.some((n) => ['ps', 'lc', 'si'].includes(n.commodity ?? '')) ? latest : null,
   );
-  const shfe = useFeed(data, 'chain:shfe', chain.id === 'semiconductor' ? null : {});
-  const firms = companies(chain);
+  const shfe = useFeed(data, 'chain:shfe', topic === 'semiconductor' ? null : {});
   const quotes = new Map(
-    [...(stocks.value?.quotes ?? []).filter((q) => domestic(q.symbol)), ...(global.value?.quotes ?? [])]
-      .filter((q) => q.price > 0 && firms.some((f) => f.symbol === q.symbol))
+    [
+      ...(stocks.value?.quotes ?? []).filter((q) => domestic(q.symbol)),
+      ...(global.value?.quotes ?? []),
+      ...(overseas.value?.quotes ?? []),
+    ]
+      .filter((q) => q.price > 0 && counts.has(q.symbol))
       .map((q) => [q.symbol, q]),
   );
   const rows = Array.from(quotes.values());
@@ -114,9 +152,6 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
   const changes = new Map(stats.map((s) => [s.id, s.change]));
   // 分母按唯一标的，分子对跨环节公司的成交额均分，避免一笔成交重复计入全链。
   const total = rows.reduce((sum, q) => sum + (q.amount ?? 0), 0);
-  const counts = new Map(
-    firms.map((f) => [f.symbol, chain.nodes.filter((n) => n.firms.some((x) => x.symbol === f.symbol)).length]),
-  );
   for (const n of chain.nodes) {
     const stat = stats.find((s) => s.id === n.id)!;
     if (stat.amount !== undefined)
@@ -149,8 +184,23 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
     hover(null);
     if (scroll.current) scroll.current.scrollTop = 0;
   };
+  function switchMap(c: Chain, n?: Station) {
+    if (base === c && !n) return;
+    setAssembly(c.id === 'humanoid' && !n);
+    choose(c);
+    setPin(n?.id ?? c.focus);
+    hover(null);
+    select('');
+    setLevel(n ? 1 : 0);
+    setTab('overview');
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }
+  function leaveAssembly(n: Station) {
+    if (assembly && n.id !== 'humanoid' && n.id !== 'chip-cowos' && !labelsFor(chain.id).includes(n.id))
+      setAssembly(false);
+  }
   const jump = (n: Station, f?: Company) => {
-    if (assembly && n.id !== 'humanoid' && !callouts.flat().some((id) => id === n.id)) setAssembly(false);
+    leaveAssembly(n);
     setPin(n.id);
     select(f?.symbol ?? '');
     hover(null);
@@ -185,6 +235,7 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
         n.name[locale] +
         ' · ' +
         n.firms
+          .slice(0, 6)
           .map((f) => {
             const q = quotes.get(f.symbol);
             return [
@@ -193,6 +244,7 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
               price(q?.price),
               q?.currency ?? (domestic(f.symbol) ? 'CNY' : ''),
               f.listing?.venue,
+              f.match?.term,
               pct(q?.changePct),
               q?.marketTime,
             ].join(' ');
@@ -203,7 +255,8 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
       zh
         ? '研究以下产业链的成本传导与需求变化，说明上下游影响、可能时滞、反例和需要核实的公告。请核实交易日和数据来源，区分事实与假设。图中连线为工艺示意，不代表企业供货关系。'
         : 'Research cost pass-through, demand, lags and counterexamples. Verify dates, sources and filings. Separate evidence from hypotheses. Process links do not imply company supply contracts.',
-      chain.name[locale] + ' / ' + active.name[locale] + ' / ' + company.name[locale],
+      chain.name[locale] + ' / ' + active.name[locale] + ' / ' + (company?.name[locale] ?? ''),
+      company?.listing?.products,
       active.note[locale],
       (stocks.source ?? 'A shares') + ' · ' + stocks.state + ' · CNY',
       (global.source ?? 'Yahoo') + ' · ' + global.state,
@@ -249,6 +302,18 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
     },
   };
   const common = { chain, locale, quotes, selected: active, jump };
+  const detailQuotes = new Map(quotes);
+  for (const q of more.value?.quotes ?? []) if (q.symbol === extra && q.price > 0) detailQuotes.set(q.symbol, q);
+  const inspect = {
+    ...common,
+    data,
+    open: (f: Company) => {
+      if (!open(f)) notify(zh ? '无法打开标的详情' : 'Instrument unavailable');
+    },
+  };
+  const connections = (
+    <Connections {...inspect} firm={company} change={switchMap} discover={() => show('discover')} />
+  );
   const expandLabel = expanded ? (zh ? '收起面板' : 'Collapse') : zh ? '展开面板' : 'Expand';
   const title = zh ? '产业链' : 'Chain';
   const toggle = () => {
@@ -298,21 +363,7 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
               {chains.map((c, i) => {
                 const Icon = icons[i]!;
                 return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    aria-pressed={base === c}
-                    onClick={() => {
-                      if (c === base) return;
-                      setAssembly(c.id === 'humanoid');
-                      choose(c);
-                      setPin(c.focus);
-                      hover(null);
-                      select('');
-                      setLevel(0);
-                      setTab('overview');
-                    }}
-                  >
+                  <button key={c.id} type="button" aria-pressed={topic === c.id} onClick={() => switchMap(c)}>
                     <Icon />
                     {c.name[locale]}
                   </button>
@@ -338,8 +389,29 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
               </button>
             </div>
           </div>
+          {topic === 'semiconductor' && (
+            <div
+              className="ic-sections ic-markets"
+              role="group"
+              aria-label={zh ? '半导体分图' : 'Semiconductor maps'}
+            >
+              {maps
+                .filter((c) => c.id === topic || c.parent === topic)
+                .map((c) => (
+                  <button
+                    key={c.id}
+                    data-map={c.id}
+                    type="button"
+                    aria-pressed={c === base}
+                    onClick={() => switchMap(c)}
+                  >
+                    {c.id === topic ? (zh ? '总览' : 'Overview') : c.name[locale]}
+                  </button>
+                ))}
+            </div>
+          )}
           <div className="ic-pulse" aria-label={zh ? '环节指标与期货结算价' : 'Stage metrics and settlements'}>
-            {chain.id === 'humanoid' && (
+            {(chain.id === 'humanoid' || chain.id === 'chip-packaging') && (
               <div className="ic-metrics ic-mode">
                 <button
                   type="button"
@@ -355,6 +427,8 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
                   type="button"
                   aria-pressed={assembly}
                   onClick={() => {
+                    if (!labelsFor(chain.id).includes(pin))
+                      setPin(chain.id === 'humanoid' ? 'humanoid' : 'chip-cowos');
                     setAssembly(true);
                     hover(null);
                   }}
@@ -373,11 +447,16 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
             </div>
             <button type="button" onClick={() => show('companies')}>
               <span>
-                {zh ? '样本' : 'Stocks'} {quotes.size}/{firms.length}
+                {zh ? '样本' : 'Stocks'} {quotes.size}/{counts.size}
               </span>
               <strong style={{ color: tone(1) }}>↑ {up}</strong>
               <strong style={{ color: tone(-1) }}>↓ {down}</strong>
-              {(stocks.state === 'stale' || global.state === 'stale') && <small>{zh ? '旧数据' : 'Stale'}</small>}
+              {(stocks.state === 'stale' || global.state === 'stale' || overseas.state === 'stale') && (
+                <small>{zh ? '旧数据' : 'Stale'}</small>
+              )}
+            </button>
+            <button type="button" onClick={() => show('discover')}>
+              {zh ? '发现' : 'Discover'} <b>{found.length || '—'}</b>
             </button>
             {!assembly && (
               <button type="button" className="ic-trace" aria-pressed={trace} onClick={() => setTrace(!trace)}>
@@ -396,8 +475,7 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
                 type="button"
                 title={[r?.symbol, feed.value?.date, code === 'ag' ? 'CNY/kg' : 'CNY/t'].join(' ')}
                 onClick={() => {
-                  if (assembly && n.id !== 'humanoid' && !callouts.flat().some((id) => id === n.id))
-                    setAssembly(false);
+                  leaveAssembly(n);
                   setPin(n.id);
                   show('materials');
                 }}
@@ -470,11 +548,12 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
                 { value: 'overview', label: zh ? '环节' : 'Stage' },
                 { value: 'companies', label: zh ? '公司' : 'Stocks' },
                 { value: 'materials', label: zh ? '原料' : 'Inputs' },
+                { value: 'discover', label: zh ? '发现' : 'Find' },
               ]}
             />
             <div className="ic-status">
-              <Source feed={stocks} label="Tencent" locale={locale} />
-              <Source feed={global} label="Yahoo" locale={locale} />
+              {stocks.state !== 'idle' && <Source feed={stocks} label="Tencent" locale={locale} />}
+              {global.state !== 'idle' && <Source feed={global} label="Yahoo" locale={locale} />}
               {!!stocks.value?.quotes.length && (
                 <span className="ic-time">
                   {stocks.value.quotes
@@ -518,27 +597,46 @@ export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
             aria-labelledby={id + '-' + tab}
             hidden={level === -1}
           >
-            {tab === 'overview' && (
-              <Profile
-                {...common}
-                company={company}
-                data={data}
-                expanded={expanded}
-                open={(f) => {
-                  if (!open(f)) notify(zh ? '无法打开标的详情' : 'Instrument unavailable');
-                }}
+            {tab === 'overview' &&
+              (company ? (
+                <Profile
+                  {...inspect}
+                  details={detailQuotes}
+                  company={company}
+                  expanded={expanded}
+                  connections={connections}
+                />
+              ) : (
+                connections
+              ))}
+            {tab === 'discover' && (
+              <Discovery
+                {...inspect}
+                found={found}
+                revision={catalog.value?.revision}
+                truncated={catalog.value?.truncated}
+                pending={catalog.state === 'loading' || members.state === 'loading'}
               />
             )}
             {tab === 'companies' && <CompanyTable {...common} />}
             {tab === 'materials' && <Materials {...common} gfex={gfex.value} shfe={shfe.value} />}
             {expanded && (
               <footer>
-                <Source feed={stocks} label="Tencent" locale={locale} />
-                <Source feed={global} label="Yahoo" locale={locale} />
+                {stocks.state !== 'idle' && <Source feed={stocks} label="Tencent" locale={locale} />}
+                {global.state !== 'idle' && <Source feed={global} label="Yahoo" locale={locale} />}
+                {overseas.state !== 'idle' && <Source feed={overseas} label="Yahoo II" locale={locale} />}
+                {more.state !== 'idle' && <Source feed={more} label={extra ?? ''} locale={locale} />}
                 <Source feed={catalog} label={zh ? '标的目录' : 'Catalog'} locale={locale} />
+                <small>{zh ? '参考代码匹配 ' : 'References '}</small>
                 <span className="ic-coverage">
-                  {Object.keys(catalog.value?.listings ?? {}).length}/{firms.length}
+                  {Object.keys(catalog.value?.listings ?? {}).length}/{companies(base).length}
                 </span>
+                <Source feed={members} label="CSI" locale={locale} />
+                {members.value?.missing.length ? (
+                  <small>
+                    {zh ? '指数缺失' : 'Missing index'} {members.value.missing.join(' · ')}
+                  </small>
+                ) : null}
                 {gfex.state !== 'idle' && <Source feed={gfex} label="GFEX" locale={locale} />}
                 {shfe.state !== 'idle' && <Source feed={shfe} label="SHFE" locale={locale} />}
                 {valueMode && (

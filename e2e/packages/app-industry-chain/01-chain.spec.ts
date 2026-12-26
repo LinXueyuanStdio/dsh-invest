@@ -110,4 +110,23 @@ test('产业链：工艺图联动公司、原料与展开面板', async ({ page 
   await expect(root.locator('input[type=range]')).toHaveValue('100');
   await root.locator('.ic-mode button').first().click();
   await expect(root.locator('.ic-anchor')).toHaveCount(25);
+
+  await root.locator('.ic-switch button').nth(3).click();
+  await root.locator('.ic-bar [role=tab]').last().click();
+  await expect(root.locator('.ic-results article').first()).toBeVisible({ timeout: 25_000 });
+  await page.screenshot({ path: info.outputPath('discovery.png') });
+  await root.locator('[data-map=chip-fab]').click();
+  await expect(root.locator('[data-node=chip-cmp]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(root.locator('[data-node=chip-pad]')).toHaveAttribute('data-path', 'up');
+  await root.locator('[data-map=chip-packaging]').click();
+  await root.locator('.ic-mode button').last().click();
+  await expect(root.locator('.ic-part')).toHaveCount(6);
+  await root.locator('[data-node=chip-hbm]').click();
+  await root.locator('.ic-bar').hover();
+  await expect(root.locator('.ic-firms')).toContainText('000660.KS');
+  await page.screenshot({ path: info.outputPath('package.png') });
+  await root.locator('.ic-assembly-controls button').first().click();
+  await expect(root.locator('input[type=range]')).toHaveValue('0');
+  await expect(root.locator('h2')).toHaveText('CoWoS');
+  await page.screenshot({ path: info.outputPath('assembled.png') });
 });

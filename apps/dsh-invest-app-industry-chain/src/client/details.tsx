@@ -246,14 +246,18 @@ export function Profile({
   company,
   open,
   expanded,
+  connections,
+  details,
 }: Props & {
   data: InvestDataApi;
   company: Company;
   open: (f: Company) => void;
   expanded: boolean;
+  details: Map<string, Quote>;
+  connections: import('react').ReactNode;
 }) {
   const zh = locale === 'zh',
-    q = quotes.get(company.symbol),
+    q = details.get(company.symbol),
     stats = aggregate(n, quotes);
   const local = domestic(company.symbol),
     ticker = codeOf(company.symbol);
@@ -276,13 +280,29 @@ export function Profile({
             </small>
           </div>
           <p>{n.note[locale]}</p>
+          {chain.parent && (
+            <small>
+              {adjacent(chain, n)
+                .map((a) => (n.inputs.includes(a.id) ? '↑ ' : '↓ ') + a.name[locale])
+                .join(' · ')}
+            </small>
+          )}
         </section>
         <section className="ic-firms">
           {n.firms.map((f) => {
-            const r = quotes.get(f.symbol);
+            const r = details.get(f.symbol);
             return (
-              <button key={f.symbol} type="button" aria-pressed={company === f} onClick={() => jump(n, f)}>
-                <b>{f.name[locale]}</b>
+              <button
+                title={f.match?.term ?? f.listing?.name}
+                key={f.symbol}
+                type="button"
+                aria-pressed={company === f}
+                onClick={() => jump(n, f)}
+              >
+                <b>
+                  {f.match && <i className="ic-dot" />}
+                  {f.name[locale]}
+                </b>
                 <small>{codeOf(f.symbol)}</small>
                 <span>
                   {price(r?.price)} {r?.currency}
@@ -385,6 +405,7 @@ export function Profile({
                 : 'Unmatched · reference ticker'}{' '}
             · {q?.currency ?? (local ? 'CNY' : '')}
           </p>
+          {connections}
           {!local ? (
             <div className="ic-figures">
               {(zh

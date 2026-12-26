@@ -1,10 +1,14 @@
-import type { ActionRegistry, InvestSeam, InvestAction } from 'dsh-invest';
-import { catalogDataset, type Market } from './catalog.ts';
-import { chains, text } from './shared/chains.ts';
+import type { ActionRegistry, InvestReadsService, InvestSeam, InvestAction } from 'dsh-invest';
+import { evidenceDataset } from './evidence.ts';
+import { discover, basketDataset, catalogDataset, type Market } from './catalog.ts';
+import { maps, text } from './shared/chains.ts';
 import { valid } from './shared/market.ts';
 export const name = 'dsh-invest-app-industry-chain';
 
 const bindings = [
+  ['chain:relationships', 'finnhub:supply-chain', '供应商与客户', 'Suppliers & customers', 21600000],
+  ['chain:members', 'industry:constituents', '产业指数成分', 'Index members', 21600000],
+  ['chain:evidence', 'industry:evidence', '主营与公告', 'Business & filings', 300000],
   ['chain:catalog', 'industry:instruments', '宿主标的目录', 'Host catalog', 30000],
   ['chain:global', 'yahoo:global-quotes', '海外股票行情', 'Overseas equities', 60000],
   ['chain:quotes', 'tencent:quotes', '环节公司行情', 'Company quotes', 5000],
@@ -14,48 +18,86 @@ const bindings = [
   ['chain:flow', 'eastmoney:stock-fund-flow', '个股资金流', 'Fund flows', 60000],
 ] as const;
 
-const focus: InvestAction = {
-  name: 'chain.focus',
-  side: 'host',
-  class: 'display',
-  title: '打开产业链，定位产品并查看对应公司与行情',
-  idempotency: 'pure',
-  timeoutMs: 5000,
-  args: {
-    type: 'object',
-    properties: {
-      chain: { type: 'string', enum: chains.map((c) => c.id) },
-      node: {
-        type: 'string',
-        description: chains
-          .map((c) => c.id + ' = ' + c.nodes.map((n) => n.id + ' (' + n.name.zh + ')').join(', '))
-          .join(' / '),
+function focusAction(getMarket: () => Market | undefined): InvestAction {
+  return {
+    name: 'chain.focus',
+    side: 'host',
+    class: 'display',
+    title: '打开产业链，定位产品并查看对应公司与行情',
+    idempotency: 'pure',
+    timeoutMs: 5000,
+    args: {
+      type: 'object',
+      properties: {
+        chain: { type: 'string', enum: maps.map((c) => c.id) },
+        node: {
+          type: 'string',
+          description: maps
+            .map((c) => c.id + ' = ' + c.nodes.map((n) => n.id + ' (' + n.name.zh + ')').join(', '))
+            .join(' / '),
+        },
       },
+      required: ['chain'],
     },
-    required: ['chain'],
-  },
-  async run(args) {
-    const input = args as { chain?: unknown; node?: unknown } | null;
-    const chain = chains.find((c) => c.id === input?.chain);
-    const node = chain?.nodes.find((n) => n.id === (input?.node === undefined ? chain.focus : input.node));
-    if (!chain || !node) throw Object.assign(new Error('请指定有效产业链及其环节。'), { code: 'bad-args' });
-    return { chain: chain.id, node: node.id, companies: node.firms.map((f) => f.symbol), inputs: node.inputs };
-  },
-  reveal(result) {
-    const { chain, node } = result as { chain: string; node: string };
-    return { kind: 'chain:focus', params: { chain, node } };
-  },
-};
+    async run(args) {
+      const input = args as { chain?: unknown; node?: unknown } | null;
+      const chain = maps.find((c) => c.id === input?.chain);
+      const node = chain?.nodes.find((n) => n.id === (input?.node === undefined ? chain.focus : input.node));
+      if (!chain || !node) throw Object.assign(new Error('请指定有效产业链及其环节。'), { code: 'bad-args' });
+      const market = getMarket();
+      let matches: string[] = [];
+      if (market?.catalog) {
+        try {
+          const universe = discover(market, chain);
+          matches =
+            universe.found
+              ?.filter((c) => !c.stale && c.matches.some((m) => m.kind === 'products' && m.node === node.id))
+              .map((c) => c.symbol) ?? [];
+        } catch {
+          /* 目录离线时仍可打开图 */
+        }
+      }
+      return {
+        chain: chain.id,
+        node: node.id,
+        companies: [...new Set([...node.firms.map((f) => f.symbol), ...matches])],
+        productMatches: matches,
+        inputs: node.inputs,
+        outputs: chain.nodes.filter((n) => n.inputs.includes(node.id)).map((n) => n.id),
+      };
+    },
+    reveal(result) {
+      const { chain, node } = result as { chain: string; node: string };
+      return { kind: 'chain:focus', params: { chain, node } };
+    },
+  };
+}
 
 interface Context {
   inject(deps: string[], cb: (ctx: { get(key: string): unknown }) => (() => void) | void): unknown;
 }
 export function apply(ctx: Context) {
+  let current: Market | undefined;
   ctx.inject(['invest', 'investMarket'], (runtime) => {
     const invest = runtime.get('invest') as InvestSeam | undefined;
     const market = runtime.get('investMarket') as Market | undefined;
-    if (market?.catalog && invest?.provideDataset) return invest.provideDataset(catalogDataset(market));
+    if (market?.catalog && invest?.provideDataset) {
+      const off = invest.provideDataset(catalogDataset(market));
+      current = market;
+      return () => {
+        if (current === market) current = undefined;
+        off();
+      };
+    }
   });
+  for (const dataset of [basketDataset, evidenceDataset]) {
+    ctx.inject(['invest', 'investMarket', 'investReads'], (runtime) => {
+      const invest = runtime.get('invest') as InvestSeam | undefined;
+      const market = runtime.get('investMarket') as Market | undefined;
+      const reads = runtime.get('investReads') as InvestReadsService | undefined;
+      if (market?.catalog && reads && invest?.provideDataset) return invest.provideDataset(dataset(market, reads));
+    });
+  }
   ctx.inject(['invest'], (runtime) => {
     const invest = runtime.get('invest') as InvestSeam | undefined;
     if (!invest?.provideScene || !invest.provideSceneBinding) return;
@@ -87,6 +129,6 @@ export function apply(ctx: Context) {
     }
   });
   ctx.inject(['investActions'], (runtime) =>
-    (runtime.get('investActions') as ActionRegistry | undefined)?.register?.(focus),
+    (runtime.get('investActions') as ActionRegistry | undefined)?.register?.(focusAction(() => current)),
   );
 }

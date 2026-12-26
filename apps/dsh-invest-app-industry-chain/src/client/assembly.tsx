@@ -12,16 +12,21 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { Boxes, Bot, RotateCcw } from 'lucide-react';
+import { Boxes, Bot, Cpu, RotateCcw } from 'lucide-react';
 import { mechanicalParts, callouts } from './humanoid.ts';
 import type { StageProps } from './stage.tsx';
 import { pct, tone } from './format.ts';
 import type { Product } from '../shared/chains.ts';
 
-const all = callouts.flat();
+import { packageLabels, packageParts } from './package-model.ts';
+const robotLabels: Product[] = callouts.flat();
+export const labelsFor = (id: string) => (id === 'chip-packaging' ? packageLabels : robotLabels);
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 export function Assembly(props: StageProps & { fallback: () => void }) {
   const { header, sheet, locale, chain } = props;
+  const chip = chain.id === 'chip-packaging',
+    all = labelsFor(chain.id),
+    rows = all.length / 2;
   const zh = locale === 'zh';
   const stage = useRef<HTMLDivElement>(null);
   const current = useRef(props);
@@ -58,7 +63,7 @@ export function Assembly(props: StageProps & { fallback: () => void }) {
     rim.position.set(-3, 3, -4);
     side.position.set(-4, 0, 2);
     scene.add(robot, key, rim, side, new AmbientLight(0xd7e6ff, 1.45));
-    const pieces = mechanicalParts().map((p) => {
+    const pieces = (chip ? packageParts() : mechanicalParts()).map((p) => {
       const mesh = new Mesh(
         p.geo,
         new MeshStandardMaterial({ vertexColors: true, metalness: 0.24, roughness: 0.37 }),
@@ -69,7 +74,7 @@ export function Assembly(props: StageProps & { fallback: () => void }) {
     });
     const anchors = all.map((id, i) =>
       pieces.find(
-        (p) => p.id === id && (Math.abs(p.center.x) < 0.1 || Math.sign(p.center.x) === (i < 8 ? -1 : 1)),
+        (p) => p.id === id && (Math.abs(p.center.x) < 0.1 || Math.sign(p.center.x) === (i < rows ? -1 : 1)),
       )!,
     );
     let width = 0,
@@ -81,8 +86,8 @@ export function Assembly(props: StageProps & { fallback: () => void }) {
       from = 1,
       to = 1,
       start = 0,
-      angle = -0.26,
-      pitch = 0.075,
+      angle = chip ? -0.52 : -0.26,
+      pitch = chip ? 0.48 : 0.075,
       zoom = 1,
       visible = true;
     let drag: { x: number; y: number; angle: number; pitch: number; id: number; moved: boolean } | undefined;
@@ -98,9 +103,10 @@ export function Assembly(props: StageProps & { fallback: () => void }) {
         'aria-valuetext',
         Math.round((1 - exploded) * 100) + '% ' + (current.current.locale === 'zh' ? '已装配' : 'assembled'),
       );
-      const size =
-        Math.min(h / (10.65 + 2.55 * exploded), (width * (width < 620 ? 0.56 : 0.62)) / (5.4 + 7.6 * exploded)) *
-        zoom;
+      const size = chip
+        ? Math.min(h / (6.2 + 6.25 * exploded), (width * 0.56) / (10.5 + exploded * 1.5)) * zoom
+        : Math.min(h / (10.65 + 2.55 * exploded), (width * (width < 620 ? 0.56 : 0.62)) / (5.4 + 7.6 * exploded)) *
+          zoom;
       camera.zoom = size;
       camera.updateProjectionMatrix();
       robot.position.y = (height / 2 - top - h / 2) / size + 0.1 * exploded;
@@ -117,8 +123,8 @@ export function Assembly(props: StageProps & { fallback: () => void }) {
       anchors.forEach((p, i) => {
         const label = labels[i]!,
           path = guides[i]!,
-          left = i < 8;
-        const row = ((i % 8) + 0.5) / 8;
+          left = i < rows;
+        const row = ((i % rows) + 0.5) / rows;
         const gap = Math.min(
           width * (width < 600 ? 0.294 : 0.31),
           Math.max(width * 0.245, size * (4.9 + 1.8 * exploded)),
@@ -148,8 +154,8 @@ export function Assembly(props: StageProps & { fallback: () => void }) {
       invalidate();
     };
     reset.current = () => {
-      angle = -0.26;
-      pitch = 0.075;
+      angle = chip ? -0.52 : -0.26;
+      pitch = chip ? 0.48 : 0.075;
       zoom = 1;
       invalidate();
     };
@@ -261,7 +267,7 @@ export function Assembly(props: StageProps & { fallback: () => void }) {
       renderer.dispose();
       wake.current = () => {};
     };
-  }, [header, sheet]);
+  }, [header, sheet, chip, all, rows]);
   return (
     <div className="ic-stage ic-assembly" ref={stage}>
       <canvas
@@ -280,7 +286,7 @@ export function Assembly(props: StageProps & { fallback: () => void }) {
             key={id}
             className="ic-part ic-glass"
             data-node={id}
-            data-side={i < 8 ? 'left' : 'right'}
+            data-side={i < rows ? 'left' : 'right'}
             aria-pressed={props.active === id}
             onPointerMove={(e) => {
               if (e.pointerType !== 'touch' && (e.movementX || e.movementY)) props.hover(id);
@@ -301,11 +307,11 @@ export function Assembly(props: StageProps & { fallback: () => void }) {
           aria-pressed={target === 0}
           onClick={() => {
             seek.current(0, true);
-            props.pick('humanoid');
+            props.pick(chip ? 'chip-cowos' : 'humanoid');
           }}
         >
-          <Bot />
-          {zh ? '组装整机' : 'Assemble'}
+          {chip ? <Cpu /> : <Bot />}
+          {zh ? (chip ? '合封' : '组装整机') : 'Assemble'}
         </button>
         <input
           type="range"

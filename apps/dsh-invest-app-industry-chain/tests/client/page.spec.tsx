@@ -225,3 +225,41 @@ it('海外公司联动交易所目录、本币、日线，港股与台股分开�
   expect(one('tbody').textContent).toContain('台積電');
   expect(one('tbody').textContent).not.toContain('2382.TW');
 });
+
+it('从分图发现产品并定位新增公司，按需读取证据，切换空环节与跨图时状态不残留', () => {
+  const { api, calls } = feed();
+  act(() =>
+    root.render(
+      <ChainPage
+        data={api}
+        locale="zh"
+        ask={() => true}
+        open={() => true}
+        initial={{ chain: 'chip-fab', node: 'chip-pad' }}
+      />,
+    ),
+  );
+  step(650);
+  expect(one('h2').textContent).toBe('抛光垫');
+  expect(one('.ic-connections').textContent).toContain('暂无环节样本');
+  const listing = { venue: 'krx', market: 'stock', ticker: '1234A0', name: '신규', products: 'CMP pad' };
+  const c = { symbol: '1234A0.KQ', listing, matches: [{ kind: 'products', node: 'chip-pad', term: 'CMP pad' }] };
+  act(() =>
+    calls
+      .find((r) => r.id === 'chain:catalog')!
+      .send({ data: { chain: 'chip-fab', listings: {}, found: [c] }, asOf: 1, source: 'test' }),
+  );
+  click('.ic-bar [role=tab]:last-child');
+  expect(one('.ic-results').textContent).toContain('신규');
+  click('.ic-results .ic-match');
+  expect(one('.ic-firms').textContent).toContain('1234A0.KQ');
+  expect(calls.some((r) => r.id === 'chain:evidence')).toBe(false);
+  click('.ic-evidence button');
+  step(10);
+  const ref = calls.find((r) => r.id === 'chain:evidence')!;
+  expect(ref.params).toEqual({ venue: 'krx', ticker: '1234A0', chain: 'chip-fab', locale: 'zh' });
+  click('.ic-connections .ic-links button');
+  expect(one('[data-map=chip-materials]').getAttribute('aria-pressed')).toBe('true');
+  expect(ref.close).toHaveBeenCalledOnce();
+  expect(one('.ic-body').textContent).not.toContain('신규');
+});

@@ -20,7 +20,7 @@ describe('产品图谱', () => {
         placed.add(n.id);
         expect(n.firms.length).toBeGreaterThanOrEqual(2);
         expect(new Set(n.firms.map((f) => f.symbol)).size).toBe(n.firms.length);
-        const model = product(n.id);
+        const model = product(n.model, n.id);
         model.computeBoundingSphere();
         expect(model.boundingSphere!.radius).toBeGreaterThan(0.3);
         model.dispose();
@@ -106,17 +106,19 @@ describe('产品图谱', () => {
   });
 });
 it('同代码不同市场精确匹配，优先交易所；不会把浏览器参数当成 SQL', async () => {
-  const screen = vi.fn(() => ({
+  const search = vi.fn(() => ({
+    revision: 2,
+    staleSlots: [],
     rows: [
       { venue: 'yahoo.hk', ticker: '2382.HK', market: 'stock' },
       { venue: 'twse', ticker: '2382', market: 'stock', name: '廣達' },
       { venue: 'yahoo.tw', ticker: '2382.TW', market: 'stock' },
       { venue: 'yahoo.eu', ticker: 'ASML.AS', market: 'stock' },
-    ],
+    ].map((r) => ({ ...r, assetClass: 'equity' as const, asOf: 1, source: r.venue })),
   }));
-  const d = catalogDataset({ catalog: () => ({ screen }) });
+  const d = catalogDataset({ catalog: () => ({ search }) });
   const read = (chain: string) => d.read({ params: { chain } } as unknown as DatasetReadContext);
-  await expect(read('semiconductor')).resolves.toEqual({
+  await expect(read('semiconductor')).resolves.toMatchObject({
     chain: 'semiconductor',
     listings: {
       '2382.TW': { venue: 'twse', ticker: '2382', market: 'stock', name: '廣達' },
@@ -124,7 +126,7 @@ it('同代码不同市场精确匹配，优先交易所；不会把浏览器参�
     },
   });
   await expect(read("unknown'")).rejects.toThrow();
-  expect(screen).toHaveBeenCalledTimes(1);
+  expect(search).toHaveBeenCalledTimes(3);
 });
 it('爆炸图拆出的每个部件都可回到整机位置且与产品一一对应', () => {
   const pieces = mechanicalParts();

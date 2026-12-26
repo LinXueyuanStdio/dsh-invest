@@ -8,7 +8,7 @@ pnpm --filter dsh-invest-app-industry-chain run build
 dsh plugin --profile web add apps/dsh-invest-app-industry-chain
 ```
 
-重启宿主并刷新客户端。开发环境如使用本地链接，请同时构建本次更新的广期所、腾讯行情和 Yahoo 插件。应用不随工作台自动启用。
+重启宿主并刷新客户端。开发环境如使用本地链接，请同时构建核心和使用的 provider。升级后由宿主原地迁移目录，正常定时刷新的股票目录会提前更新一次。应用不随工作台自动启用。
 
 ## 读图与操作
 
@@ -16,14 +16,19 @@ dsh plugin --profile web add apps/dsh-invest-app-industry-chain
 - 悬停或用键盘聚焦产品，查看关联上下游和公司。开启「追溯路径」可沿工艺方向高亮全部直接和间接上游、下游。点选锁定，再选公司查看分时、估值、成交额和资金流。点击分时上方的公司名可打开宿主标的详情。
 - 底板向上拖或向下浏览即可展开。滚回顶部后下拉收起，也可点把手。公司表支持按上市市场、环节、涨跌筛选，按公司、环节、价格、涨跌和成交额排序，并能搜索公司、代码和环节。最新价按币种分组后在组内排序。
 - 人形机器人默认进入爆炸图。拖动画面旋转，选中实物或两侧标注可查对应公司。点「组装整机」「拆解」或拖动滑杆查看中间状态。在「产业图」切回材料、部件、软件到工厂应用的完整路径。装配位置是通用构型示意，不是厂商物料清单。
-- AI 研究使用当前节点、相邻环节、行情日期与期货结算价生成研究提示。优先打开宿主对话草稿，无法打开时复制提示。Agent 可调用 `chain.focus`，例如 `{"chain":"solar","node":"wafer"}`。支持 `battery`、`solar`、`grid`、`semiconductor` 和 `humanoid` 五个主题，省略节点时定位到该链的重点产品。
+- 半导体总览下可切换材料与衬底、光刻系统、前道工艺、厂务与零件、存储与 HBM、封装与测试、芯片与终端。展开面板后可沿共用产品切换分图。在「封装与测试 → 爆炸图」拖动滑杆，将 GPU、HBM、微凸点、中介层、载板和焊球合封。封装结构与尺寸均为示意。
+- 「发现」可按市场、产品命中、本环节和待核对筛选。点命中词定位产品，点公司名打开标的详情。「核对」展开来源与可用的查询操作。没有匹配样本的节点仍可查看工序路径。
+- AI 研究使用当前节点、相邻环节、行情日期与期货结算价生成研究提示。优先打开宿主对话草稿，无法打开时复制提示。Agent 可调用 `chain.focus`，例如 `{"chain":"solar","node":"wafer"}`。支持 `battery`、`solar`、`grid`、`semiconductor` 和 `humanoid` 五个主题及半导体分图，例如 `{"chain":"chip-fab","node":"chip-cmp"}`。省略节点时定位到该链的重点产品。
 
 ## 数据与边界
 
 | Scene | Dataset | 用途 |
 | --- | --- | --- |
 | `chain:quotes` | `tencent:quotes` | 当前主题的 A 股合并成一批，价格与金额为人民币 |
-| `chain:catalog` | `industry:instruments` | 从宿主 `investMarket.catalog().screen` 批量匹配目录原名、交易状态与详情入口 |
+| `chain:catalog` | `industry:instruments` | 复用 `investMarket.catalog().search` 做分市场代码匹配、多语种产品检索和行业编码筛选 |
+| `chain:members` | `industry:constituents` | 通过 `investReads.dataset` 读取中证成分，按交易所代码匹配标的 |
+| `chain:evidence` | `industry:evidence` | 用户点击后通过 `investReads.detail` 读取简况、主营和公告 |
+| `chain:relationships` | `finnhub:supply-chain` | 美股按需查询客户和供应商，需要已配置的 Finnhub Premium 权限 |
 | `chain:global` | `yahoo:global-quotes` | 海外股票的本币最新价、涨跌、当日高低、交易所当地时间和一个月日线 |
 | `chain:gfex` | `gfex:futures-daily` | 碳酸锂、工业硅、多晶硅，显式请求 `date=latest` |
 | `chain:shfe` | `shfe:futures-daily` | 铜、铝、银，显示实际交易日 |
@@ -34,11 +39,15 @@ dsh plugin --profile web add apps/dsh-invest-app-industry-chain
 
 等权涨跌是节点内有报价的样本股较前收盘涨跌幅的算术平均值。成交占比仅使用 A 股，跨环节标的均分成交额，分母对标的去重，金色标出高于环节平均份额的节点。两者都不代表行业指数。原料显示各品种有结算价的合约，按当日成交量排序，首位用于顶栏。涨跌基准为昨结。白银单位为元/千克，其余为元/吨。银价仅代表银浆的原料之一。日表和盘中行情的时间不同。
 
-产品、工艺路径和代表公司由应用维护，覆盖部分典型环节。连线与动画表达投入产出方向，不表明公司间存在采购关系、实际物流数量或股价因果关系。建模参考[电池供应链资料](https://www.energy.gov/sites/default/files/2015/06/f23/Lithium-ion%20Battery%20CEMAC.pdf)、[光伏制造流程](https://www.energy.gov/cmei/systems/solar-photovoltaic-manufacturing-basics)和企业披露，如[湖南裕能](https://static.cninfo.com.cn/finalpage/enpage/301358_1.pdf)、[诺德股份](https://static.cninfo.com.cn/finalpage/2026-07-31/1225449005.PDF)、[风范股份](https://static.cninfo.com.cn/finalpage/2026-12-26/1225745398.PDF)。
+应用维护工艺路径、产品词表和代表公司，宿主目录与指数成分提供增量标的。连线与动画表达投入产出方向，不表明公司间存在采购关系、实际物流数量或股价因果关系。建模参考[电池供应链资料](https://www.energy.gov/sites/default/files/2015/06/f23/Lithium-ion%20Battery%20CEMAC.pdf)、[光伏制造流程](https://www.energy.gov/cmei/systems/solar-photovoltaic-manufacturing-basics)和企业披露，如[湖南裕能](https://static.cninfo.com.cn/finalpage/enpage/301358_1.pdf)、[诺德股份](https://static.cninfo.com.cn/finalpage/2026-07-31/1225449005.PDF)、[风范股份](https://static.cninfo.com.cn/finalpage/2026-12-26/1225745398.PDF)。
 
 ## 标的与关系
 
 `processes.ts` 用股票代码关联环节。`aliases.ts` 是图中双语短名。每次只查询当前链，用 venue、stock 和完整 ticker 精确匹配，优先使用腾讯、JPX、KRX、TWSE 和 NSE 的目录，另有 Yahoo 分市场目录。台湾上柜代码保留 .TWO。目录未预热或未命中时保留参考代码和短名，允许通过相应行情源打开详情。目录命中数和报价覆盖数分别显示。跨市场交易日可能不同，缺行情的公司不参加涨跌幅统计。公司表按环节列示，同一标的可以有多个角色。地域按上市市场划分，包含母公司、技术参与者与应用方，不能从图中推断订单和收入占比。
+
+目录按交易场所和代码识别标的。韩国 KIND 名录的主要产品可直接命中多个工序，台湾证券交易所行业代码 24、行业与名称检索结果、中证成分进入候选。只有未过期的产品字段命中会自动扩充行情样本。产品命中是文本匹配，仍需查证应用领域。目录更新后，下次 scene 读取会重新计算，不保存单独的公司名单。每张图最多展示 1,600 个目录候选，超出时显示加号。发现列表按页展开，不会为每行订阅详情。
+
+行情先订阅代表企业，再按容量纳入产品匹配。A 股一批至多 100 个代码，海外分两批、每批至多 80 个。超出容量的标的可在选中时单独取价，单查结果不改变全图统计。分图的「跨图追踪」沿工序或共用产品跳转。相邻工序企业仅用于探索。单独标注的披露关系来自 [NVIDIA 2026 财年 10-K](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm)，另可按需读取 [Finnhub 供应链数据](https://finnhub.io/docs/api/supply-chain)。没有相应权限时仍可查目录和公开资料。
 
 ### 建模资料
 

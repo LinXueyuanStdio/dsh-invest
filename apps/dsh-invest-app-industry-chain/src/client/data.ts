@@ -54,6 +54,7 @@ export function useFeed<K extends Feed>(data: InvestDataApi, id: K, params: Para
     const decode = (e: Frame): Snapshot<Feeds[K]> => {
       if (!valid(id, e.data)) return { state: 'error' };
       if (args?.chain && 'chain' in e.data && args.chain !== e.data.chain) return { state: 'error' };
+      if (args?.venue && 'venue' in e.data && args.venue !== e.data.venue) return { state: 'error' };
       if (args?.ticker && 'ticker' in e.data && e.data.ticker !== args.ticker) return { state: 'error' };
       return { state: e.stale ? 'stale' : 'ready', value: e.data, source: e.source, asOf: e.asOf };
     };

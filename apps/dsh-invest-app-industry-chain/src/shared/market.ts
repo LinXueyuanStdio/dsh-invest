@@ -1,4 +1,5 @@
-import { domestic, type Listing, companies, type Chain, type Station, type Material } from './chains.ts';
+import type { Universe, Basket, Evidence } from './discovery.ts';
+import { domestic, companies, type Chain, type Station, type Material } from './chains.ts';
 
 export interface Quote {
   symbol: string;
@@ -32,7 +33,19 @@ export interface Daily {
   rows: Contract[];
 }
 export interface Feeds {
-  'chain:catalog': { chain: string; listings: Record<string, Listing> };
+  'chain:relationships': {
+    ticker: string;
+    data: {
+      symbol: string;
+      country?: string;
+      name: string;
+      customer: boolean | 0 | 1;
+      supplier: boolean | 0 | 1;
+    }[];
+  };
+  'chain:catalog': Universe;
+  'chain:members': Basket;
+  'chain:evidence': Evidence;
   'chain:global': { quotes: Quote[] };
   'chain:quotes': { quotes: Quote[] };
   'chain:gfex': Daily;
@@ -44,19 +57,70 @@ export interface Feeds {
 export type Feed = keyof Feeds;
 const record = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object';
 export const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+const str = (v: unknown): v is string => typeof v === 'string';
+const isListing = (r: unknown) =>
+  record(r) &&
+  str(r.venue) &&
+  str(r.ticker) &&
+  r.market === 'stock' &&
+  ['name', 'industry', 'industryCode', 'aliases', 'products', 'exchange', 'isin'].every(
+    (k) => r[k] === undefined || str(r[k]),
+  );
+const matches = (list: unknown) =>
+  Array.isArray(list) &&
+  list.every((m) => record(m) && str(m.node) && str(m.term) && (m.kind === 'products' || m.kind === 'name'));
 export function valid<K extends Feed>(key: K, data: unknown): data is Feeds[K] {
   if (!record(data)) return false;
-  if (key === 'chain:catalog')
+  if (key === 'chain:relationships')
     return (
-      typeof data.chain === 'string' &&
-      record(data.listings) &&
-      Object.values(data.listings).every(
+      str(data.ticker) &&
+      (!data.symbol || data.symbol === data.ticker) &&
+      Array.isArray(data.data) &&
+      data.data.every(
         (r) =>
           record(r) &&
-          typeof r.venue === 'string' &&
-          typeof r.ticker === 'string' &&
-          r.market === 'stock' &&
-          (r.name === undefined || typeof r.name === 'string'),
+          str(r.symbol) &&
+          str(r.name) &&
+          (r.country === undefined || str(r.country)) &&
+          [r.customer, r.supplier].every((v) => v === 0 || v === 1 || typeof v === 'boolean') &&
+          !!(r.customer || r.supplier),
+      )
+    );
+  if (key === 'chain:catalog' || key === 'chain:members') {
+    if (typeof data.chain !== 'string') return false;
+    if (key === 'chain:catalog' && (!record(data.listings) || !Object.values(data.listings).every(isListing)))
+      return false;
+    if (key === 'chain:members' && (!Array.isArray(data.missing) || !data.missing.every(str))) return false;
+    return (
+      (data.found === undefined && key === 'chain:catalog') ||
+      (Array.isArray(data.found) &&
+        data.found.every(
+          (c) =>
+            record(c) &&
+            str(c.symbol) &&
+            isListing(c.listing) &&
+            matches(c.matches) &&
+            [c.index, c.date].every((v) => v === undefined || str(v)),
+        ))
+    );
+  }
+  if (key === 'chain:evidence')
+    return (
+      str(data.chain) &&
+      str(data.venue) &&
+      str(data.ticker) &&
+      Array.isArray(data.lines) &&
+      data.lines.every(str) &&
+      matches(data.matches) &&
+      Array.isArray(data.filings) &&
+      data.filings.every(
+        (f) =>
+          record(f) &&
+          str(f.title) &&
+          str(f.source) &&
+          finite(f.publishedAt) &&
+          Math.abs(f.publishedAt) < 8.64e15 &&
+          (f.url === undefined || (str(f.url) && f.url.startsWith('https://'))),
       )
     );
   if (key === 'chain:global')
@@ -111,10 +175,13 @@ export function valid<K extends Feed>(key: K, data: unknown): data is Feeds[K] {
     )
   );
 }
-export const symbols = (chain: Chain, global = false) => ({
+export const quotable = (s: string) => domestic(s) || /^[A-Z0-9][A-Z0-9-]{0,13}(?:\.[A-Z]{1,3})?$/.test(s);
+export const symbols = (chain: Chain, global = false, offset = 0) => ({
   symbols: companies(chain)
+    .sort((a, b) => Number(!!a.match) - Number(!!b.match))
     .map((f) => f.symbol)
-    .filter((s) => domestic(s) !== global)
+    .filter((s) => domestic(s) !== global && quotable(s))
+    .slice(offset, offset + (global ? 80 : 100))
     .sort()
     .join(','),
 });
