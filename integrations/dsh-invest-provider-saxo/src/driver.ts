@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
-import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress } from 'dsh-invest-broker';
 
 function numeric(value: unknown) {
   const id = identifier(value);
@@ -34,7 +34,8 @@ async function call(ctx: BrokerContext, path: string, method = 'GET', body?: obj
   ) {
     throw executionError('rejected', 'Saxo rejected the order.');
   }
-  if (result.ErrorInfo || result.ErrorCode || result.__next) throw new Error('Saxo failure or incomplete response');
+  if (result.ErrorInfo || result.ErrorCode || (result.__next && !path.startsWith('/port/v1/orders?')))
+    throw new Error('Saxo failure or incomplete response');
   return result;
 }
 
@@ -107,6 +108,7 @@ export const driver: BrokerDriver = {
   identityFields: ['accountKey'],
   label: 'Saxo',
   currency: 'USD',
+  timeInForces: ['GTC'],
   modes: ['testnet', 'live'],
   ticker,
   fields: [
@@ -129,14 +131,60 @@ export const driver: BrokerDriver = {
           throw new Error('Unsupported Saxo position');
         }
         const qty = number(base.Amount);
+        const view = record(row.NetPositionView);
         return {
           ticker: ticker(identifier(base.Uic)),
           qty,
           availableQty: base.CanBeClosed === true ? qty : 0,
-          avgPrice: number(record(row.NetPositionView).AverageOpenPrice),
+          avgPrice: number(view.AverageOpenPrice),
+          markPrice: view.CurrentPrice == null ? undefined : number(view.CurrentPrice),
         };
       }),
     };
+  },
+  async openOrders(ctx) {
+    const { id, key, params } = await account(ctx);
+    params.set('Status', 'All');
+    params.set('FieldGroups', 'DisplayAndFormat');
+    params.set('$top', '100');
+    const orders: OpenOrder[] = [];
+    let total: number | undefined;
+    for (let page = 0; page < 10; page++) {
+      params.set('$skip', String(orders.length));
+      const result = await call(ctx, '/port/v1/orders?' + params);
+      const batch = list(result.Data);
+      if (result.__count != null) {
+        total ??= number(result.__count);
+        if (total !== number(result.__count)) throw new Error('Saxo orders changed during pagination');
+      }
+      for (const row of batch) {
+        if (
+          row.AccountId !== id ||
+          row.AccountKey !== key ||
+          row.AssetType !== 'Stock' ||
+          row.OrderAmountType !== 'Quantity' ||
+          row.OpenOrderType !== 'Limit' ||
+          record(row.DisplayAndFormat).Currency !== 'USD' ||
+          (row.BuySell !== 'Buy' && row.BuySell !== 'Sell')
+        )
+          throw new Error('Unexpected Saxo open order');
+        orders.push({
+          venueOrderId: numeric(row.OrderId),
+          ticker: ticker(identifier(row.Uic)),
+          side: row.BuySell === 'Buy' ? 'buy' : 'sell',
+          qty: number(row.Amount),
+          price: number(row.Price),
+          filledQty: row.FilledAmount == null ? 0 : number(row.FilledAmount),
+        });
+      }
+      // 只根据已读行数翻页，不将凭据发送到响应中的 URL。
+      if (!result.__next) {
+        if (total != null && total !== orders.length) break;
+        return orders;
+      }
+      if (!batch.length) break;
+    }
+    throw new Error('Incomplete Saxo orders');
   },
   async place(ctx, ticket) {
     const uic = Number(ticker(ticket.ticker));
@@ -159,7 +207,7 @@ export const driver: BrokerDriver = {
       OrderPrice: ticket.price,
       BuySell: ticket.side === 'buy' ? 'Buy' : 'Sell',
       OrderType: 'Limit',
-      OrderDuration: { DurationType: 'DayOrder' },
+      OrderDuration: { DurationType: ticket.timeInForce === 'GTC' ? 'GoodTillCancel' : 'DayOrder' },
       ExternalReference: reference(ticket.clientOrderId),
       ManualOrder: false,
     });

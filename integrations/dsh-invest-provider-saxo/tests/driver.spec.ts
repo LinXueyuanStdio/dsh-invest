@@ -40,14 +40,14 @@ it('scopes net positions to an account and rejects paginated results', async () 
   const position = {
     NetPositionBase: { AccountId: 'AB', ...stock, Amount: 2, CanBeClosed: true },
     DisplayAndFormat: { Currency: 'USD' },
-    NetPositionView: { AverageOpenPrice: 6 },
+    NetPositionView: { AverageOpenPrice: 6, CurrentPrice: 7 },
   };
   const ctx = context(account, balance, { Data: [position], __count: 1 });
   expect(await driver.snapshot(ctx)).toEqual({
     cash: 8,
     availableCash: 5,
     equity: 20,
-    positions: [{ ticker: '123', qty: 2, availableQty: 2, avgPrice: 6 }],
+    positions: [{ ticker: '123', qty: 2, availableQty: 2, avgPrice: 6, markPrice: 7 }],
   });
   expect(new URL(ctx.fetch.mock.calls[2]![0]).searchParams.get('AccountKey')).toBe('XYZ==');
   await expect(driver.snapshot(context(account, balance, { Data: [], __next: 'more' }))).rejects.toThrow();
@@ -106,4 +106,40 @@ it('distinguishes a broker rejection from an ambiguous technical error', async (
   await expect(
     driver.place(context(account, stock, { ErrorInfo: { ErrorCode: 'CouldNotCompleteRequest' } }), ticket),
   ).rejects.not.toMatchObject({ code: 'rejected' });
+});
+
+it('pages account orders without following supplied URLs and verifies order currency', async () => {
+  const row = {
+    ...account,
+    ...stock,
+    OrderId: '456',
+    OrderAmountType: 'Quantity',
+    OpenOrderType: 'Limit',
+    DisplayAndFormat: { Currency: 'USD' },
+    BuySell: 'Sell',
+    Amount: 2,
+    Price: 8,
+    FilledAmount: 1,
+  };
+  const ctx = context(
+    account,
+    { __count: 2, __next: 'https://elsewhere.invalid', Data: [row] },
+    { __count: 2, Data: [{ ...row, OrderId: '457' }] },
+  );
+  expect(await driver.openOrders!(ctx)).toMatchObject([
+    { venueOrderId: '456', ticker: '123', qty: 2, price: 8, filledQty: 1, side: 'sell' },
+    { venueOrderId: '457' },
+  ]);
+  const url = new URL(ctx.fetch.mock.calls[2]![0]);
+  expect(url.host).toBe('gateway.saxobank.com');
+  expect(url.searchParams.get('$skip')).toBe('1');
+  for (const response of [
+    { Data: [], __count: 2 },
+    { Data: [{ ...row, AccountKey: 'other' }] },
+    { Data: [{ ...row, DisplayAndFormat: { Currency: 'EUR' } }] },
+  ])
+    await expect(driver.openOrders!(context(account, response))).rejects.toThrow();
+  const gtc = context(account, stock, { OrderId: '456' });
+  await driver.place(gtc, { ...ticket, timeInForce: 'GTC' });
+  expect(JSON.parse(gtc.fetch.mock.calls[2]![1]!.body!).OrderDuration.DurationType).toBe('GoodTillCancel');
 });
