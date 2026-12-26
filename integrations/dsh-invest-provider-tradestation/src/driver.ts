@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { executionError, identifier, json, list, number, record } from 'dsh-invest-broker';
-import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress } from 'dsh-invest-broker';
 
 function ticker(symbol: string) {
   if (!/^[A-Z]{1,5}$/.test(symbol)) throw executionError('not-covered', 'Invalid TradeStation stock');
@@ -27,7 +27,7 @@ async function call(ctx: BrokerContext, path: string, method = 'GET', body?: obj
   ) {
     throw executionError('rejected', 'TradeStation rejected the order.');
   }
-  if (response.Error || errors.length || response.NextToken) {
+  if (response.Error || errors.length || (response.NextToken && !path.includes('/orders?'))) {
     throw new Error('TradeStation error or incomplete response');
   }
   return response;
@@ -98,7 +98,7 @@ async function lookup(ctx: BrokerContext, ref: OrderRef) {
     row.OrderType !== 'Limit' ||
     row.Currency !== 'USD' ||
     leg.AssetType !== 'STOCK' ||
-    row.Duration !== 'DAY'
+    !['DAY', 'GTC', 'IOC', 'FOK'].includes(identifier(row.Duration))
   )
     throw new Error('Unexpected TradeStation order');
   const filledQty = number(leg.ExecQuantity);
@@ -114,6 +114,7 @@ export const driver: BrokerDriver = {
   id: 'tradestation',
   label: 'TradeStation',
   currency: 'USD',
+  timeInForces: ['GTC', 'IOC', 'FOK'],
   modes: ['testnet', 'live'],
   ticker,
   fields: [
@@ -138,9 +139,50 @@ export const driver: BrokerDriver = {
           ticker: ticker(identifier(row.Symbol)),
           qty: number(row.Quantity),
           avgPrice: number(row.AveragePrice),
+          markPrice: row.Last == null ? undefined : number(row.Last),
         };
       }),
     };
+  },
+  async openOrders(ctx) {
+    const id = account(ctx);
+    const query = new URLSearchParams({ status: 'Open', pageSize: '600' });
+    const orders: OpenOrder[] = [];
+    const seen = new Set<string>();
+    for (let page = 0; page < 10; page++) {
+      const result = await call(ctx, '/brokerage/accounts/' + id + '/orders?' + query);
+      for (const row of list(result.Orders)) {
+        const leg = single(row.Legs);
+        if (
+          row.AccountID !== id ||
+          row.Currency !== 'USD' ||
+          row.OrderType !== 'Limit' ||
+          leg.AssetType !== 'STOCK' ||
+          (leg.BuyOrSell !== 'Buy' && leg.BuyOrSell !== 'Sell') ||
+          orderStatusOf(row.Status) !== 'open'
+        )
+          throw new Error('Unexpected TradeStation open order');
+        const filledQty = number(leg.ExecQuantity);
+        const qty = number(leg.QuantityOrdered);
+        if (leg.QuantityRemaining != null && number(leg.QuantityRemaining) + filledQty !== qty)
+          throw new Error('Inconsistent TradeStation quantity');
+        orders.push({
+          venueOrderId: orderId(row.OrderID),
+          ticker: ticker(identifier(leg.Symbol)),
+          side: leg.BuyOrSell === 'Buy' ? 'buy' : 'sell',
+          qty,
+          price: number(row.LimitPrice),
+          filledQty,
+          filledNotional: filledQty ? filledQty * number(row.FilledPrice) : 0,
+        });
+      }
+      if (result.NextToken == null || result.NextToken === '') return orders;
+      const token = identifier(result.NextToken);
+      if (seen.has(token)) break;
+      seen.add(token);
+      query.set('nextToken', token);
+    }
+    throw new Error('Incomplete TradeStation open orders');
   },
   async place(ctx, ticket, preflight) {
     const id = preflight?.context === ctx ? account(ctx) : await verify(ctx);
@@ -151,7 +193,7 @@ export const driver: BrokerDriver = {
       Quantity: String(ticket.qty),
       LimitPrice: String(ticket.price),
       OrderType: 'Limit',
-      TimeInForce: { Duration: 'DAY' },
+      TimeInForce: { Duration: ticket.timeInForce ?? 'DAY' },
       Route: 'Intelligent',
       OrderConfirmID: createHash('sha256')
         .update(JSON.stringify([id, ticket.clientOrderId]))

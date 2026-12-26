@@ -30,12 +30,20 @@ function context(...data: unknown[]) {
 }
 it('checks active cash account, balance and positions, including nested errors', async () => {
   const balances = { Balances: [{ ...account, Equity: '10', CashBalance: '8', BuyingPower: '7' }] };
-  const pos = { ...account, LongShort: 'Long', AssetType: 'STOCK', Symbol: 'IBM', Quantity: '1', AveragePrice: '2' };
+  const pos = {
+    ...account,
+    LongShort: 'Long',
+    AssetType: 'STOCK',
+    Symbol: 'IBM',
+    Quantity: '1',
+    AveragePrice: '2',
+    Last: '3',
+  };
   expect(await driver.snapshot(context(accounts, balances, { Positions: [pos] }))).toEqual({
     cash: 8,
     availableCash: 7,
     equity: 10,
-    positions: [{ ticker: 'IBM', qty: 1, avgPrice: 2 }],
+    positions: [{ ticker: 'IBM', qty: 1, avgPrice: 2, markPrice: 3 }],
   });
   await expect(driver.snapshot(context(accounts, balances, { Positions: [], Errors: [{}] }))).rejects.toThrow();
   await expect(driver.place(context({ Accounts: [{ ...account, AccountType: 'Margin' }] }), ticket)).rejects.toThrow();
@@ -97,4 +105,23 @@ it('uses only the current preflight and distinguishes explicit refusal from ambi
   expect(ctx.fetch.mock.calls.filter(([url]) => url.endsWith('/brokerage/accounts'))).toHaveLength(1);
   const conflict = context(accounts, { Orders: [{ OrderID: '99' }], Errors: [{ Error: 'FAILED' }] });
   await expect(driver.place(conflict, ticket)).rejects.not.toMatchObject({ code: 'rejected' });
+});
+
+it('pages active orders using opaque tokens, checks ownership and passes duration', async () => {
+  const row = {
+    ...order,
+    LimitPrice: '210',
+    Legs: [{ ...order.Legs[0], Symbol: 'MSFT', BuyOrSell: 'Buy', QuantityOrdered: '2', QuantityRemaining: '1' }],
+  };
+  const page = { Orders: [row], NextToken: 'a+b=' };
+  const ctx = context(page, { Orders: [] });
+  expect(await driver.openOrders!(ctx)).toEqual([
+    { venueOrderId: '99', ticker: 'MSFT', side: 'buy', qty: 2, price: 210, filledQty: 1, filledNotional: 208.1 },
+  ]);
+  expect(new URL(ctx.fetch.mock.calls[1]![0]).searchParams.get('nextToken')).toBe('a+b=');
+  await expect(driver.openOrders!(context(page, page))).rejects.toThrow();
+  await expect(driver.openOrders!(context({ Orders: [{ ...row, AccountID: 'wrong' }] }))).rejects.toThrow();
+  const place = context(accounts, { Orders: [{ OrderID: '99' }] });
+  await driver.place(place, { ...ticket, timeInForce: 'IOC' });
+  expect(JSON.parse(place.fetch.mock.calls[1]![1]!.body!).TimeInForce.Duration).toBe('IOC');
 });
