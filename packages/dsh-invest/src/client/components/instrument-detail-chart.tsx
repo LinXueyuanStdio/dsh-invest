@@ -33,12 +33,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
 import { registerIcon, registerWidgetAction, widgetActions, type WidgetContext } from '@luxalgo/vela/plugin';
 import { describeError } from '../../shared/errors.ts';
-import { venueClockOf, venueStreamChannelsOf, venueTimeframesOf } from '../chart/venue-timeframes.ts';
-import { setIntradayContext, setIntradaySupport } from '../chart/intraday-entry.ts';
-import type { IntradaySubject } from '../../shared/invest/intraday.ts';
-import type { VenueClock } from '../../shared/venue-clock.ts';
-import type { StreamChannel } from '../../shared/invest/stream.ts';
-import type { InstrumentDetailTarget } from '../instrument/types.ts';
+import { venueTimeframesOf } from '../chart/venue-timeframes.ts';
+import { isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import { marketOfTicker } from '../instrument/market.ts';
 import { readDocumentTheme, type VelaThemeName } from '../chart/theme.ts';
@@ -60,7 +56,7 @@ import { preloadDepthFor, visibleBarsBetween } from '../detail-preload.ts';
 import { createDetailChartStateApi, type DetailChartStateApi } from '../detail-chart-state.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
 import { velaSymbolOf } from '../../shared/invest/identity.ts';
-import type { DetailChartPort } from '../instrument/types.ts';
+import type { DetailChartPort, InstrumentDetailTarget } from '../instrument/types.ts';
 
 /** 向左拖到已加载历史边缘时，一次补多少根。 */
 const DETAIL_BARS_STEP = 480;
@@ -102,21 +98,6 @@ export interface DetailChartHandle {
   availableIndicators?(): Promise<readonly NativeIndicatorInfo[]>;
   /** 往图上加一个原生指标（SMA / EMA / BOLL / RSI / MACD …）。 */
   addIndicator?(type: string): void;
-  /** 把「这个 workspace host 支不支持分时」写进入口表并刷新动作。 */
-  setIntradaySupport?(supported: boolean): void;
-  /** 分时的 subject/clock：动作取昨收/状态行/交互锁用，不解析符号串。 */
-  setIntradayContext?(context: {
-    readonly subject: IntradaySubject;
-    readonly clock?: VenueClock;
-    readonly setStatuslineOhlc?: (visible: boolean) => void;
-    readonly setInteractionLock?: (locked: boolean) => void;
-  }): void;
-  /** 分时里隐藏/恢复原生 OHLC 状态行。 */
-  setStatuslineOhlc?(visible: boolean): void;
-  /** 分时里锁住/恢复平移、缩放与触摸滑动。 */
-  setInteractionLock?(locked: boolean): void;
-  /** Vela workspace 的根元素（分时事件的源）；没有时 undefined。 */
-  workspaceHost?(): HTMLElement | undefined;
 }
 
 /** 建图入参。 */
@@ -125,6 +106,7 @@ export interface DetailChartOptions {
   /** 结构化身份；缺省时从 `symbol` 兜底解析。 */
   readonly venue?: string;
   readonly ticker?: string;
+  readonly type?: string;
   readonly market?: string;
   readonly timeframe: string;
   readonly theme: VelaThemeName;
@@ -296,7 +278,8 @@ function chartProviderOf(
  */
 async function createVelaChart(container: HTMLElement, options: DetailChartOptions): Promise<DetailChartHandle> {
   ensureVelaLocales();
-  const [{ VelaWorkspace }, { resolveTheme, timeframeToMs }, { installVelaDrawToolsAction, installVelaSettingsAction, installVelaIntradayAction }] = await Promise.all([
+  const [{ bindIntradayWorkspace }, { VelaWorkspace }, { resolveTheme, timeframeToMs }, { installVelaDrawToolsAction, installVelaSettingsAction, installVelaIntradayAction }] = await Promise.all([
+    import('../chart/intraday-mode.ts'),
     import('@luxalgo/vela/workspace'),
     import('@luxalgo/vela'),
     import('../chart/extensions.ts'),
@@ -437,10 +420,10 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   const detailView: ChartViewLike = {
     get symbol() { return chart.market.symbol ?? options.symbol; },
     get timeframe() { return chart.market.timeframe ?? options.timeframe; },
-    get priceStyle() { return 'candles'; },
+    get priceStyle() { return workspace.active.priceStyle; },
     live: true,
-    setTimeframe: (value) => { void chart.setMarket({ symbol: chart.market.symbol ?? options.symbol, timeframe: value }); },
-    setPriceStyle: () => {},
+    setTimeframe: (value) => { workspace.active.setTimeframe(value); },
+    setPriceStyle: (style) => { workspace.active.setPriceStyle(style); },
     openSymbolSearch: () => {},
     togglePanel: () => {},
     toast: (message, kind) => { try { workspace.context().toast(message, kind); } catch { /* 旧 workspace */ } },
@@ -562,7 +545,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
    * 这是深度扩展，不换标的；Vela 只从最老一根向前 backfill。
    */
   const ensurePreloadDepth = (): void => {
-    if (depthPending || depthDone) return;
+    if (isIntradayPriceStyle(workspace.active.priceStyle) || depthPending || depthDone) return;
     const target = preloadDepthFor(visibleBarsOf());
     if (target === undefined) return;
     const next = Math.min(DETAIL_BARS_MAX, target);
@@ -586,7 +569,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     if (reason === 'genesis') depthDone = true;
   });
   const deepenIfNeeded = (from: number): void => {
-    if (!userTouched || depthPending || depthDone || oldestTime <= 0) return;
+    if (isIntradayPriceStyle(workspace.active.priceStyle) || !userTouched || depthPending || depthDone || oldestTime <= 0) return;
     if (from > oldestTime + Math.max(1, intervalMs * 0.25)) return;
     if (historyDepth >= DETAIL_BARS_MAX) { depthDone = true; return; }
     const visibleTarget = preloadDepthFor(visibleBarsOf());
@@ -631,6 +614,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   const offState = workspace.on('state:changed', () => {
     options.onStateChange?.(stripWorkspaceThemeEchoes(workspace.getState()));
   });
+  let preloadTimer: ReturnType<typeof setTimeout> | undefined;
   const offMarket = chart.on('market:changed', ({ timeframe }) => {
     options.onTimeframeChange?.(timeframe);
     historyDepth = DETAIL_BARS;
@@ -639,9 +623,16 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     depthDone = false;
     try { intervalMs = timeframeToMs(timeframe); } catch { intervalMs = 86_400_000; }
     // 切周期后 Vela 会重新 fit；按新周期的可见根数补深度。
-    setTimeout(() => { ensurePreloadDepth(); }, 0);
+    clearTimeout(preloadTimer);
+    preloadTimer = setTimeout(ensurePreloadDepth, 0);
   });
-  let interactionLockCleanup: (() => void) | undefined;
+  const offIntraday = bindIntradayWorkspace(workspace, {
+    subject: () => options.ticker === undefined ? undefined : {
+      venue, ticker: options.ticker,
+      ...(options.market === undefined ? {} : { market: options.market }),
+      ...(options.type === undefined ? {} : { type: options.type }),
+    },
+  });
   return {
     setTheme(theme) {
       const next = themed(theme);
@@ -651,6 +642,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       syncDialogTokens();
     },
     destroy() {
+      clearTimeout(preloadTimer);
+      offIntraday();
       offState?.();
       offMarket?.();
       offHistory?.();
@@ -674,76 +667,6 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       pausable.setPaused(paused);
       if (paused) workspace.suspend();
       else workspace.resume();
-    },
-    setIntradaySupport(supported) {
-      try {
-        setIntradaySupport(workspace.context().host, supported);
-        workspace.refreshActions();
-      } catch {
-        // 旧 workspace 没有 context()/refreshActions 时只少一个入口。
-      }
-    },
-    setIntradayContext(context) {
-      try {
-        setIntradayContext(workspace.context().host, context);
-        workspace.refreshActions();
-      } catch {
-        // 同上。
-      }
-    },
-    setInteractionLock(locked) {
-      interactionLockCleanup?.();
-      interactionLockCleanup = undefined;
-      try {
-        chart.renderer.set('axisDrag', !locked);
-        chart.renderer.set('keyboard', !locked);
-        chart.renderer.set('crosshairOverride', locked ? { horizontal: false } : null);
-      } catch {
-        // 旧 renderer 没有这两个 feature 时只做事件拦截。
-      }
-      if (!locked) return;
-      // 锁 canvas 的父层（plot），不锁整个 container（topbar 的 K 线按钮要能点）。
-      const targets = new Set<Element>();
-      for (const canvas of container.querySelectorAll('canvas')) {
-        if (canvas.parentElement !== null) targets.add(canvas.parentElement);
-      }
-      const stop = (event: Event): void => {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      };
-      const types = ['pointerdown', 'wheel', 'touchstart', 'touchmove', 'dblclick'] as const;
-      for (const target of targets) {
-        for (const type of types) target.addEventListener(type, stop, { capture: true, passive: false });
-      }
-      interactionLockCleanup = () => {
-        for (const target of targets) {
-          for (const type of types) target.removeEventListener(type, stop, true);
-        }
-      };
-    },
-    setStatuslineOhlc(visible) {
-      try {
-        const state = workspace.getState();
-        const activeId = state.activeCellId ?? state.charts[0]?.id;
-        const cell = state.charts.find((entry) => entry.id === activeId);
-        const current = cell?.statuslineParts ?? {};
-        if (cell === undefined || ((current.ohlc ?? true) === visible && (current.change ?? true) === visible)) return;
-        workspace.applyState({
-          ...state,
-          charts: state.charts.map((entry) => entry.id === activeId
-            ? { ...entry, statuslineParts: { ...(entry.statuslineParts ?? {}), ohlc: visible, change: visible } }
-            : entry),
-        });
-      } catch {
-        // 旧 workspace 没有 applyState 时保留原生状态行。
-      }
-    },
-    workspaceHost() {
-      try {
-        return workspace.context().host;
-      } catch {
-        return undefined;
-      }
     },
     setColors(up, down) {
       currentUp = up;
@@ -772,8 +695,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     applyState(state) { workspace.applyState(state); },
     getTimeframe() { return chart.market.timeframe; },
     async setTimeframe(timeframe) {
-      const symbol = chart.market.symbol ?? options.symbol;
-      await chart.setMarket({ symbol, timeframe });
+      workspace.active.setTimeframe(timeframe);
+      await chart.historyComplete();
     },
     screenshot() { return workspace.screenshot(); },
   };
@@ -853,11 +776,6 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const [fetchedTimeframes, setFetchedTimeframes] = useState<readonly string[] | undefined>(undefined);
   const [timeframesReady, setTimeframesReady] = useState(props.supportedTimeframes !== undefined);
   const [currentTimeframe, setCurrentTimeframe] = useState<string>(DEFAULT_PERIOD);
-  const [intradayMeta, setIntradayMeta] = useState<{
-    readonly clock?: VenueClock;
-    readonly supported: boolean;
-  }>({ supported: false });
-  const intradaySupportedRef = useRef(false);
   const [savedState, setSavedState] = useState<unknown>(undefined);
   const [stateReady, setStateReady] = useState(false);
   const stateApi = useMemo(() => props.stateApi ?? createDetailChartStateApi(), [props.stateApi]);
@@ -879,39 +797,6 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const target = props.target;
   const venue = target.venue ?? '';
   const ticker = target.ticker;
-  const intradaySubject: IntradaySubject = {
-    venue,
-    ticker,
-    ...(target.market === undefined ? {} : { market: target.market }),
-    ...(target.assetClass === undefined ? {} : { type: target.assetClass }),
-  };
-
-  // 分时的 venue 元数据：时钟/通道/1m 支持；写进入口表。
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all([
-      venueClockOf(venue, locale),
-      venueTimeframesOf(venue, locale),
-    ]).then(([clock, timeframes]) => {
-      if (cancelled) return;
-      const supported = clock !== undefined && timeframes?.includes('1') === true;
-      intradaySupportedRef.current = supported;
-      setIntradayMeta({
-        ...(clock === undefined ? {} : { clock }),
-        supported,
-      });
-      chartRef.current?.setIntradaySupport?.(supported);
-      chartRef.current?.setIntradayContext?.({
-        subject: intradaySubject,
-        ...(clock === undefined ? {} : { clock }),
-        ...(timeframes === undefined ? {} : { timeframes }),
-        setStatuslineOhlc: (visible) => { chartRef.current?.setStatuslineOhlc?.(visible); },
-        setInteractionLock: (locked) => { chartRef.current?.setInteractionLock?.(locked); },
-      });
-    });
-    return () => { cancelled = true; };
-  }, [venue, locale]);
-
   // 详情图表状态:每个 `venue:ticker` 一行;失败/没有都不挡图,走默认状态。
   useEffect(() => {
     let cancelled = false;
@@ -1020,6 +905,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           symbol,
           venue,
           ticker,
+          ...(target.assetClass === undefined ? {} : { type: target.assetClass }),
           ...(target.market === undefined ? {} : { market: target.market }),
           timeframe,
           timeframes: availableTimeframes,
@@ -1044,7 +930,6 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           return;
         }
         chartRef.current = chart;
-        chart.setIntradaySupport?.(intradaySupportedRef.current);
         setCurrentTimeframe(chart.getTimeframe?.() ?? timeframe);
       } catch (error) {
         if (!mountedRef.current) return;
@@ -1066,7 +951,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     };
     // currentTimeframe 只作为初始周期读一次;顶栏之后自己换周期,不触发重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, target.market, stateApi]);
+  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, target.market, target.assetClass, stateApi]);
 
   /*
    * 实例的 chart port：挂载时交给 controller，卸载时收回。port 的每个方法都读

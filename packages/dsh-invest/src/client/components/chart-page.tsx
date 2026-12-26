@@ -23,26 +23,12 @@
  * @module dsh-invest/client/components/chart-page
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
-import { intradayContextOf, setIntradayContext, setIntradaySupport, takeIntraday5DayWindow } from '../chart/intraday-entry.ts';
-import { intradayPriceAxisTicks } from '../chart/intraday-vela.ts';
-import { readPreviousCloseOf } from '../chart/previous-close.ts';
-import { venueClockOf, venueStreamChannelsOf, venueTimeframesOf } from '../chart/venue-timeframes.ts';
+import { isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { hostVenueTimeframes } from '../chart/host-provider.ts';
-import type { VenueClock } from '../../shared/venue-clock.ts';
-import type { StreamChannel } from '../../shared/invest/stream.ts';
-import {
-  INTRADAY_5D_PRICE_STYLE,
-  INTRADAY_5D_SESSIONS,
-  INTRADAY_PRICE_STYLE,
-  intraday5DayTimeframeOf,
-  intraday5DayWindow,
-  isIntradayPriceStyle,
-  type IntradaySubject,
-} from '../../shared/invest/intraday.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
@@ -66,6 +52,7 @@ import {
   DEFAULT_TIMEFRAME_FAVORITES,
   type ChartDocument,
   type ChartInstrument,
+  type IntradayPrevious,
   type Drawing,
   type Study,
 } from '../../shared/document.ts';
@@ -548,14 +535,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const [painted, setPainted] = useState(false);
   const [documentState, setDocumentState] = useState<PageDocument>(INITIAL_DOCUMENT);
   const instrumentKey = instrumentRefKey(documentState.instrument);
-  /** 分时的 venue 元数据；模式本身是 priceStyle + 1m，不是这个状态。 */
-  const [intradayMeta, setIntradayMeta] = useState<{
-    readonly clock?: VenueClock;
-    readonly timeframes?: readonly string[];
-    readonly supported: boolean;
-  }>({ supported: false });
-  /** 元数据可能先于控制器到达：记下结论，控制器建好后再写入口表。 */
-  const intradaySupportedRef = useRef(false);
   /** 数据源设置;未读到(加载中/失败)时 undefined —— 界面 fail open 到文档里的标的。 */
   const localeRef = useRef(pageLocale);
   localeRef.current = pageLocale;
@@ -789,32 +768,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     return () => { window.clearTimeout(timer); };
   }, [status.kind, instrumentKey, venueMissing]);
 
-  /** 把右侧原生价格轴换成涨跌幅；退出分时清掉。 */
-  const applyIntradayTicks = useCallback((): void => {
-    const context = intradayContextOf(controllerRef.current?.workspaceHost?.());
-    if (context === undefined) {
-      controllerRef.current?.setPriceAxisTicks?.(null);
-      return;
-    }
-    void readPreviousCloseOf(context.subject.venue, context.subject.ticker, context.clock, {
-      ...(context.subject.market === undefined ? {} : { market: context.subject.market }),
-      ...(context.subject.type === undefined ? {} : { type: context.subject.type }),
-    }).then((previousClose) => {
-      controllerRef.current?.setPriceAxisTicks?.(intradayPriceAxisTicks(previousClose));
-    }).catch(() => { /* 取不到就保留原生轴 */ });
-  }, []);
-
-  /*
-   * Vela workspace 的状态是异步恢复的，挂载初次的 setStatuslineOhlc 可能被持久化的
-   * statuslineParts 盖回去。数据 ready 后再按当前分时画法补一次。
-   */
-  useEffect(() => {
-    if (status.kind !== 'ready') return;
-    if (!isIntradayPriceStyle(documentStateRef.current.priceStyle ?? '')) return;
-    controllerRef.current?.setStatuslineOhlc?.(false);
-    controllerRef.current?.setInteractionLock?.(true);
-  }, [status.kind, status.kind === 'ready' ? status.bars : 0, documentState.priceStyle]);
-
   useEffect(() => {
     const shell = getShell();
     // 没有壳 = 没有 HTTP 客户端(组件被单独挂载)。这不是可重试的错误:不画错误,
@@ -884,66 +837,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     return () => { cancelled = true; };
   }, [settingsReload, pageLocale]);
 
-  /*
-   * 分时的 venue 元数据：时钟/实时通道/1m 支持。结论写进入口表（动作的 when
-   * 只查表，不解析 ctx.symbol），元数据晚到时 refreshActions 补投影。
-   */
-  useEffect(() => {
-    const locale = resolvedLocaleOf(pageLocale) === 'en' ? 'en' : 'zh';
-    const instrument = documentState.instrument;
-    let cancelled = false;
-    void Promise.all([
-      venueClockOf(instrument.venue, locale),
-      venueTimeframesOf(instrument.venue, locale),
-    ]).then(([clock, timeframes]) => {
-      if (cancelled) return;
-      const supported = clock !== undefined && timeframes?.includes('1') === true;
-      intradaySupportedRef.current = supported;
-      setIntradayMeta({
-        ...(clock === undefined ? {} : { clock }),
-        ...(timeframes === undefined ? {} : { timeframes }),
-        supported,
-      });
-      const host = controllerRef.current?.workspaceHost?.();
-      const subject = {
-        venue: instrument.venue,
-        ticker: instrument.ticker,
-        ...(instrument.market === undefined ? {} : { market: instrument.market }),
-        ...(instrument.type === undefined ? {} : { type: instrument.type }),
-      };
-      setIntradaySupport(host, supported);
-      setIntradayContext(host, clock === undefined ? undefined : {
-        subject,
-        clock,
-        ...(timeframes === undefined ? {} : { timeframes }),
-        setStatuslineOhlc: (visible) => { controllerRef.current?.setStatuslineOhlc?.(visible); },
-        setInteractionLock: (locked) => { controllerRef.current?.setInteractionLock?.(locked); },
-      });
-      controllerRef.current?.refreshActions?.();
-    }).catch(() => {
-      // /sources 读不到：入口保持隐藏（fail closed），不影响 K 线。
-    });
-    return () => { cancelled = true; };
-  }, [documentState.instrument.venue, documentState.instrument.ticker, pageLocale]);
-
-  /*
-   * 5 日分时的文档恢复：等 venue 时钟到位后按最近 5 场重新框定 1m 深度与可见范围。
-   * 动作进入时已经下过同样的窗口；这里再调一次是幂等的（已够深就只补可见范围）。
-   */
-  useEffect(() => {
-    if (documentState.priceStyle !== INTRADAY_5D_PRICE_STYLE) return;
-    const controller = controllerRef.current;
-    const clock = intradayMeta.clock;
-    if (controller?.showFiveDayWindow === undefined || clock === undefined) return;
-    const timeframe = intraday5DayTimeframeOf(intradayMeta.timeframes);
-    const window = intraday5DayWindow(clock, Date.now(), INTRADAY_5D_SESSIONS, timeframe);
-    if (window === undefined) return;
-    const applied = takeIntraday5DayWindow(controller.workspaceHost?.());
-    if (applied !== undefined && applied.from === window.from && applied.to === window.to && applied.bars === window.bars) return;
-    controller.showFiveDayWindow(window);
-    applyIntradayTicks();
-  }, [documentState.priceStyle, documentState.instrument.venue, documentState.instrument.ticker, intradayMeta.clock, painted]);
-
   useEffect(() => {
     const shell = getShell();
     // 没有壳(组件被单独挂载,或壳已卸载)时只画框架:这不是可重试的错误。
@@ -988,6 +881,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
      */
     let latestRead: ReadResult | undefined;
     let writeChain: Promise<void> = Promise.resolve();
+    // 画法、周期的去重比较也必须排队。A → B → A 时，最后一次不能拿 B 写入前的 A 做比较。
+    let displayWrites = Promise.resolve();
     const readLatest = async (force = false): Promise<ReadResult> => {
       if (!force && latestRead !== undefined) return latestRead;
       latestRead = await documents.read();
@@ -1108,6 +1003,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       await Promise.allSettled([
         flushStudies(),
         sync === undefined ? Promise.resolve() : sync.flush(),
+        displayWrites,
         workspaceWrite,
       ]);
     };
@@ -1376,13 +1272,13 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     }
 
     /** 写回图表类型;失败只在第一行提示,不把图切回去。 */
-    async function persistPriceStyle(priceStyle: string): Promise<void> {
+    async function persistPriceStyle(priceStyle: string, previous?: IntradayPrevious): Promise<void> {
       if (documentStateRef.current.degraded) return;
       try {
         for (let attempt = 0; ; attempt += 1) {
           const current = await readLatest(attempt > 0);
           if (current.document.priceStyle === priceStyle) return;
-          const result = await commitQueued({ priceStyle });
+          const result = await commitQueued({ priceStyle, ...(previous === undefined ? {} : { intradayPrevious: previous }) });
           if (result.ok) return;
           if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
           notifyFailure('type', t('chart.notice.chartTypeFailed', { message: 'message' in result ? result.message : result.code }));
@@ -1599,7 +1495,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             }
             void persistStudies(studies);
           },
-          onPriceStyleChange: (style) => {
+          ...(document.intradayPrevious !== undefined && isIntradayPriceStyle(document.priceStyle ?? '')
+            ? { intradayPrevious: document.intradayPrevious } : {}),
+          onPriceStyleChange: (style, previous) => {
             documentStateRef.current = { ...documentStateRef.current, priceStyle: style };
             setDocumentState(documentStateRef.current);
             /*
@@ -1607,20 +1505,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              * `prepareWorkspace` 打开时再用它盖回 workspace 快照。所以这里无条件写回;
              * `persistPriceStyle` 自己会在值没变时早返回。
              */
-            void persistPriceStyle(style);
-            const intradayStyle = isIntradayPriceStyle(style);
-            controllerRef.current?.setStatuslineOhlc?.(!intradayStyle);
-            controllerRef.current?.setInteractionLock?.(intradayStyle);
-            if (style === INTRADAY_PRICE_STYLE) {
-              void controllerRef.current?.setTimeframe('1');
-              window.setTimeout(() => { controllerRef.current?.fitVisibleRange?.(); }, 500);
-              // 状态行重建会换掉 chart，刻度要写在重建之后。
-              window.setTimeout(() => { applyIntradayTicks(); }, 120);
-            } else if (style === INTRADAY_5D_PRICE_STYLE) {
-              controllerRef.current?.setPriceAxisTicks?.(null);
-            } else {
-              controllerRef.current?.setPriceAxisTicks?.(null);
-            }
+            displayWrites = displayWrites.then(() => persistPriceStyle(style, previous));
           },
           engine: indicatorEngines.get('pine'),
           onWorkspaceChange: (info) => { setWorkspaceInfo(info); },
@@ -1669,7 +1554,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              * 用文档顶层的 `instrument/timeframe` 覆盖活动 cell —— 顶层仍是权威。只写 workspace 的话,搜索框里换一只票(或者手输一个
              * `TENCENT:600519`),画布会换、刷新一次却回到旧标的。
              */
-            void persistMarket(timeframe, identity);
+            displayWrites = displayWrites.then(() => persistMarket(timeframe, identity));
           },
         });
         /*
@@ -1800,27 +1685,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           slug: props.slug,
           label: tRef.current('chart.panel.resizeHeight'),
         });
-        setIntradaySupport(created.workspaceHost?.(), intradaySupportedRef.current);
-        if (isIntradayPriceStyle(documentStateRef.current.priceStyle ?? '')) {
-          created.setStatuslineOhlc?.(false);
-          created.setInteractionLock?.(true);
-          if (documentStateRef.current.priceStyle === INTRADAY_PRICE_STYLE) {
-            void created.setTimeframe('1');
-          }
-          window.setTimeout(() => { applyIntradayTicks(); }, 200);
-        }
-        setIntradayContext(created.workspaceHost?.(), intradayMeta.clock === undefined ? undefined : {
-          subject: {
-            venue: documentState.instrument.venue,
-            ticker: documentState.instrument.ticker,
-            ...(documentState.instrument.market === undefined ? {} : { market: documentState.instrument.market }),
-            ...(documentState.instrument.type === undefined ? {} : { type: documentState.instrument.type }),
-          },
-          clock: intradayMeta.clock,
-          setStatuslineOhlc: (visible) => { controllerRef.current?.setStatuslineOhlc?.(visible); },
-          setInteractionLock: (locked) => { controllerRef.current?.setInteractionLock?.(locked); },
-        });
-        created.refreshActions?.();
         setPainted(true);
         /*
          * Vela 的 workspace 状态在保存时快照了 `drawings`,恢复时却不套用它;
@@ -1910,7 +1774,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
               const workspaceState = created?.getWorkspaceState();
               if (workspaceState !== null && typeof workspaceState === 'object') {
                 /*
-                 * 分时只支持单图；默认 chips 放出 1 分，但只 pin 这个 venue 真有的档。
+                 * 默认 chips 放出 1 分，但只 pin 这个 venue 真有的档。
                  * 没有登记过周期表时保留全表（fail open）。
                  */
                 const supported = hostVenueTimeframes(instrument.venue);
@@ -2149,13 +2013,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     : undefined;
 
   const compact = settings?.general.compact === true;
-  const intradaySubject: IntradaySubject = {
-    venue: documentState.instrument.venue,
-    ticker: documentState.instrument.ticker,
-    ...(documentState.instrument.market === undefined ? {} : { market: documentState.instrument.market }),
-    ...(documentState.instrument.type === undefined ? {} : { type: documentState.instrument.type }),
-  };
-
   return (
     <div
       className={`dsh-invest-chart-root${compact ? ' dsh-invest-chart-compact' : ''}`}

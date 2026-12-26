@@ -965,6 +965,21 @@ describe('恢复 workspace:文档里的市场优先', () => {
     view.unmount();
   });
 
+  it('快速从折线切分时再切回折线，最后一笔不能被旧快照去重', async () => {
+    const shell = mountTestShell([okDocument(documentWith('BINANCE:BTCUSDT', { priceStyle: 'line' }))]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    await flush(async () => {
+      controller().emitPriceStyle('dsh-intraday');
+      await Promise.resolve();
+      controller().emitPriceStyle('line');
+    });
+    await settle();
+    const styles = shell.writes.map(({ patch }) => (patch as Partial<ChartDocument>)?.priceStyle).filter(Boolean);
+    expect(styles.at(-1) ?? 'line').toBe('line');
+    view.unmount();
+  });
+
   it('已有 workspace 的图换画法也写回顶层 priceStyle', async () => {
     const shell = mountTestShell([okDocument(documentWith('BINANCE:BTCUSDT', {
       workspace: {

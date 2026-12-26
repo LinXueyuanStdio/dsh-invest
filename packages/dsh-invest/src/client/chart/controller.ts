@@ -21,23 +21,6 @@ import type { IndicatorBar, IndicatorOutput } from '../../shared/indicator/engin
 import type { ChartApi, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import type { ChartSymbolSearchPick } from './symbol-search/panel.ts';
 
-/** 原生价格轴的一根刻度（结构类型，刻意不 import Vela）。 */
-export interface ChartPriceAxisTick {
-  readonly price: number;
-  readonly label: string;
-  readonly major?: boolean;
-}
-
-/** 原生价格轴刻度函数的入参（只声明分时用到的字段）。 */
-export interface ChartPriceAxisTickContext {
-  readonly mode: string;
-  readonly baseline?: number;
-  readonly defaults: readonly ChartPriceAxisTick[];
-}
-
-/** 原生价格轴刻度函数。 */
-export type ChartPriceAxisTicks = (context: ChartPriceAxisTickContext) => readonly ChartPriceAxisTick[] | null;
-
 /** 画布当前的状态快照。 */
 export interface ChartState {
   /** 标的,例如 `BINANCE:BTCUSDT`。 */
@@ -164,24 +147,6 @@ export interface ChartController {
    * 跟到文档，走与用户点顶栏同一个入口。
    */
   setPriceStyle?(style: string): void;
-  /**
-   * 换原生价格轴的刻度函数（结构上与 Vela 的 `priceAxisTicks` 同形）。
-   *
-   * 可选：假控制器不需要它；分时用它把右侧价格轴换成涨跌幅。
-   */
-  setPriceAxisTicks?(ticks: ChartPriceAxisTicks | null): void;
-
-  /** 把可见范围收到最近一场（分时进场的 1D 取景）。 */
-  fitVisibleRange?(): void;
-
-  /** 把最近几场的 5 日分时窗口交给图表（对应周期深度 + 整段可见范围）。 */
-  showFiveDayWindow?(window: { readonly from: number; readonly to: number; readonly bars: number; readonly timeframe: string }): void;
-
-  /** 分时里隐藏原生 OHLC 状态行（workspace cell 的 statuslineParts）。 */
-  setStatuslineOhlc?(visible: boolean): void;
-
-  /** 分时里锁住/恢复平移、缩放、触摸滑动与键盘导航。 */
-  setInteractionLock?(locked: boolean): void;
   /** 在当前 bars 上跑脚本;`signal` 用于活动 cell 变了以后取消在途校验。 */
   runScript(source: string, opts?: { last?: number; signal?: AbortSignal; inputs?: Record<string, unknown> }): Promise<IndicatorOutput>;
   /** 把脚本指标挂到图上(带 inputs)。 */

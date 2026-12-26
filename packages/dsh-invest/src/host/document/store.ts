@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../shared/document.ts';
+import { isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { parseDocument } from './shape.ts';
 
 /** 内存里这份文档是从哪来的。它决定提交时怎么处理 `.bak`。 */
@@ -251,6 +252,8 @@ function mergeDocument(current: ChartDocument, patch: Partial<ChartDocument>): C
   return {
     ...current,
     ...patch,
+    // 浏览器退出分时的 JSON 补丁不能传 undefined，普通画法不保留过期的返回位置。
+    ...(patch.priceStyle !== undefined && !isIntradayPriceStyle(patch.priceStyle) ? { intradayPrevious: undefined } : {}),
     // 版本与 revision 只能由 store 决定:让 patch 带这两个字段就等于允许调用方
     // 把文件写成自己的下一个版本号,或者写成一个我们自己都不认识的 schemaVersion。
     schemaVersion: current.schemaVersion,

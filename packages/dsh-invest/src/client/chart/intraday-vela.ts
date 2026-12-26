@@ -1,9 +1,9 @@
 /**
- * 分时的 Vela 原生实现：一个 chart type（priceStyle）+ 一个 renderer layer。
+ * 分时的 Vela 原生实现：单日、五日各注册一种画法和一个绘制层。
  *
- * 为什么不是独立视图：分时就是「1m 周期上的一种价格画法」。Vela 的横轴是
- * **逻辑 bar 序号**（不是连续时间），所以只放 session 内的 1m bars，午休天然压缩；
- * 模式用 `priceStyle` + `timeframe=1m` 表达，跟着 chart.json 持久化，多 cell/详情图
+ * 为什么不是独立视图：单日和五日分时是分钟周期上的两种价格画法。Vela 的横轴是
+ * **逻辑 bar 序号**（不是连续时间），所以只放 session 内的分钟 bars，午休天然压缩；
+ * 模式用 `priceStyle` + 对应分钟周期表达，跟着 chart.json 持久化，多 cell/详情图
  * 都走同一套，不需要隐藏 canvas 或另一棵 React 树。
  *
  * 昨收中轴：公开 SDK 没有「按值居中」的价格轴，所以 barTransform 把每根 bar 的
@@ -123,7 +123,9 @@ export const intradayBarTransform = {
   full: (raw: readonly OHLCV[]): OHLCV[] => {
     const previousClose = previousCloseOf(raw);
     if (previousClose === undefined || raw.length === 0) return [...raw];
-    const half = halfRangeOf(raw, previousClose);
+    // 加深历史或从五日切回时，屏外几天的极值不能压扁当日曲线。
+    const lastSession = daySegmentsOf(raw).at(-1)!;
+    const half = halfRangeOf(raw.slice(lastSession.start), previousClose);
     return raw.map((bar) => anchored(bar, previousClose, half));
   },
   next: (bar: OHLCV): OHLCV => {
@@ -133,46 +135,6 @@ export const intradayBarTransform = {
     return anchored(bar, previousClose, half);
   },
 };
-
-/** 驱动 5 日分时只需要 Vela 的这几项；测试可以给替身。 */
-export interface Intraday5DayChart {
-  readonly market: { readonly timeframe?: string; readonly bars?: number };
-  setMarket(next: {
-    timeframe?: string;
-    bars?: number;
-    visibleRange?: { from: number; to: number };
-    force?: boolean;
-  }): Promise<void>;
-  setVisibleRange(range: { from: number; to: number }): void;
-  historyComplete?(): Promise<void>;
-}
-
-/**
- * 把 5 日分时的周期深度和整段取景交给现有 Vela 数据面。
- *
- * 深度不够时先重载周期与深度（仍走已有 history 与订阅），等历史落定再框定可见范围。
- */
-export function showIntraday5DayWindow(
-  chart: Intraday5DayChart,
-  window: { readonly from: number; readonly to: number; readonly bars: number; readonly timeframe: string },
-  options: { readonly isCurrent?: () => boolean } = {},
-): void {
-  const needsDepth = chart.market.timeframe !== window.timeframe || (chart.market.bars ?? 0) < window.bars;
-  if (!needsDepth) {
-    chart.setVisibleRange({ from: window.from, to: window.to });
-    return;
-  }
-  void (async () => {
-    try {
-      await chart.setMarket({ timeframe: window.timeframe, bars: window.bars, force: true });
-      await chart.historyComplete?.();
-      if (options.isCurrent !== undefined && !options.isCurrent()) return;
-      chart.setVisibleRange({ from: window.from, to: window.to });
-    } catch {
-      // 图表自己会显示这次加载的失败状态并保留重试入口。
-    }
-  })();
-}
 
 function formatNumber(value: number, digits = 2): string {
   return value.toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -215,7 +177,11 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
   const { bars, bounds, coords, i18n, priceStyle, scale, theme, cursor } = args;
   context.clearRect(0, 0, canvas.width, canvas.height);
   const fiveDay = priceStyle === INTRADAY_5D_PRICE_STYLE;
-  if ((!fiveDay && priceStyle !== INTRADAY_PRICE_STYLE) || bars.length === 0) return;
+  if ((!fiveDay && priceStyle !== INTRADAY_PRICE_STYLE) || bars.length === 0) {
+    delete canvas.dataset['intradayMode'];
+    delete canvas.dataset['intradayDays'];
+    return;
+  }
   const width = canvas.clientWidth;
   const dpr = canvas.width / Math.max(1, width);
   context.setTransform(dpr, 0, 0, dpr, 0, 0);

@@ -6,7 +6,6 @@ import type { OHLCV } from '@luxalgo/vela';
 import {
   intradayBarTransform,
   intradayPriceAxisTicks,
-  showIntraday5DayWindow,
 } from '../../../src/client/chart/intraday-vela.ts';
 
 type Bar = OHLCV & { prevClose?: number; quoteVolume?: number };
@@ -30,6 +29,16 @@ describe('intradayBarTransform', () => {
     expect(out[1]?.low).toBeCloseTo(100 - half);
   });
 
+  it('从五日切回分时，历史深度里的旧日极值不压缩最新一场', () => {
+    const raw = [
+      bar(1, 80, 102, 70, 99, { prevClose: 100 }),
+      bar(86_400_001, 100, 101, 99, 101, { prevClose: 100 }),
+    ];
+    const last = intradayBarTransform.full(raw).at(-1)!;
+    expect(last.high).toBeCloseTo(101.06);
+    expect(last.low).toBeCloseTo(98.94);
+  });
+
   it('没有昨收时原样返回', () => {
     const raw = [bar(1, 10, 12, 9, 11)];
     expect(intradayBarTransform.full(raw)).toEqual(raw);
@@ -50,6 +59,16 @@ describe('intradayPriceAxisTicks', () => {
     ]);
   });
 
+  it('从五日切回分时，历史深度里的旧日极值不压缩最新一场', () => {
+    const raw = [
+      bar(1, 80, 102, 70, 99, { prevClose: 100 }),
+      bar(86_400_001, 100, 101, 99, 101, { prevClose: 100 }),
+    ];
+    const last = intradayBarTransform.full(raw).at(-1)!;
+    expect(last.high).toBeCloseTo(101.06);
+    expect(last.low).toBeCloseTo(98.94);
+  });
+
   it('没有昨收保留原生刻度', () => {
     expect(intradayPriceAxisTicks(undefined)(context)).toEqual(context.defaults);
   });
@@ -63,39 +82,5 @@ describe('intradayPriceAxisTicks', () => {
       ...context,
       pane: { id: 'pane-native-2', kind: 'study' },
     })).toBeNull();
-  });
-});
-
-describe('showIntraday5DayWindow', () => {
-  it('深度不够时先取齐对应周期，historyComplete 后再框定可见范围', async () => {
-    const calls: unknown[] = [];
-    let finish: (() => void) | undefined;
-    const complete = new Promise<void>((resolve) => { finish = resolve; });
-    const chart = {
-      market: { timeframe: '60', bars: 300 },
-      setMarket: async (next: unknown) => { calls.push(['market', next]); },
-      historyComplete: () => complete,
-      setVisibleRange: (range: unknown) => { calls.push(['range', range]); },
-    };
-    showIntraday5DayWindow(chart as never, { from: 10, to: 20, bars: 252, timeframe: '5' });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(calls).toEqual([['market', { timeframe: '5', bars: 252, force: true }]]);
-    finish?.();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(calls).toEqual([
-      ['market', { timeframe: '5', bars: 252, force: true }],
-      ['range', { from: 10, to: 20 }],
-    ]);
-  });
-
-  it('已经够深就只框定可见范围', () => {
-    const calls: unknown[] = [];
-    const chart = {
-      market: { timeframe: '5', bars: 252 },
-      setMarket: async (next: unknown) => { calls.push(['market', next]); },
-      setVisibleRange: (range: unknown) => { calls.push(['range', range]); },
-    };
-    showIntraday5DayWindow(chart as never, { from: 10, to: 20, bars: 252, timeframe: '5' });
-    expect(calls).toEqual([['range', { from: 10, to: 20 }]]);
   });
 });

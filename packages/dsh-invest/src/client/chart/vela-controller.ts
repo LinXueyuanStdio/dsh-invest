@@ -47,7 +47,7 @@ import { timeframeLabel } from '@luxalgo/vela/widget';
 import { VelaWorkspace, registerLayout } from '@luxalgo/vela/workspace';
 import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
 import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
-import type { ChartInstrument, Drawing, Study } from '../../shared/document.ts';
+import type { ChartInstrument, Drawing, IntradayPrevious, Study } from '../../shared/document.ts';
 import { velaProviderOfSymbol, velaSymbolOf } from '../../shared/invest/identity.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -96,8 +96,8 @@ import {
   setVelaPanelVisible,
   VELA_PANELS,
 } from './extensions.ts';
-import { showIntraday5DayWindow } from './intraday-vela.ts';
-import { INTRADAY_5D_PRICE_STYLE, isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
+import { bindIntradayWorkspace } from './intraday-mode.ts';
+import { isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
@@ -564,7 +564,8 @@ export interface VelaControllerOptions {
   /** 指标增删/输入变化时上报整份指标清单(用于写回文档)。 */
   readonly onStudiesChange?: (studies: Study[]) => void;
   /** 图表类型变化时上报新的 priceStyle。 */
-  readonly onPriceStyleChange?: (priceStyle: string) => void;
+  readonly onPriceStyleChange?: (priceStyle: string, previous?: IntradayPrevious) => void;
+  readonly intradayPrevious?: IntradayPrevious;
   /** 初始布局;多 cell 模式默认 `'1'`(仍有布局选择器),单图测试可传 `false`。 */
   readonly initialLayout?: string | false;
   /** Vela 状态文档的存储适配器;页面把它接到 chart.json。 */
@@ -633,7 +634,6 @@ export function createVelaController(
   /** 重新应用贡献（语言变了:标题/文案要按新语言重算）。 */
   let refreshContributions: (() => void) | undefined;
   let cell: ChartCell | undefined;
-  let intradayLockCleanup: (() => void) | undefined;
   /** prediction outcomes 面板是否已自动打开过。 */
   let predictionPanelOpened = false;
   /** 数据落地后再校准一次：目录元数据可能晚于首帧。 */
@@ -2157,18 +2157,18 @@ export function createVelaController(
         ];
         unsubscribeStudies = () => { for (const off of offs) off(); };
       }
-      if (options.onPriceStyleChange !== undefined) {
-        const report = options.onPriceStyleChange;
-        unsubscribePriceStyle = cell.chart.on('priceStyle:change', ({ to }) => {
-          report(to);
-          // 1 日与 5 日分时共用 1m，切过去时 market 不一定变；顶栏动作的 when 要重投影。
-          setTimeout(() => { workspace?.refreshActions(); }, 0);
-          if (isIntradayPriceStyle(to)) {
+      unsubscribePriceStyle = bindIntradayWorkspace(workspace, {
+        subject: (each) => knownInstruments.get(each.symbol) ?? resolvedInstrumentOf(each, each.symbol)
+          ?? instrumentOfText(each.symbol),
+        ...(options.intradayPrevious === undefined ? {} : { previous: options.intradayPrevious }),
+        onStyle(style, previous) {
+          options.onPriceStyleChange?.(style, previous);
+          if (isIntradayPriceStyle(style)) {
             const context = workspace?.context();
             if (context !== undefined) openIntradayDetailPanel(context);
           }
-        });
-      }
+        },
+      });
       if (options.onConfigChange !== undefined) {
         const report = options.onConfigChange;
         unsubscribeConfig = cell.chart.renderer.onConfigChanged(() => {
@@ -2337,79 +2337,6 @@ export function createVelaController(
 
     setPriceStyle(style) {
       currentCell().setPriceStyle(style);
-    },
-
-    setPriceAxisTicks(ticks) {
-      currentCell().chart.renderer.set('priceAxisTicks', ticks as never);
-    },
-
-    fitVisibleRange() {
-      currentCell().chart.setVisibleRangePreset('1D');
-    },
-
-    showFiveDayWindow(window) {
-      const cell = currentCell();
-      showIntraday5DayWindow(cell.chart, window, {
-        isCurrent: () => cell.priceStyle === INTRADAY_5D_PRICE_STYLE && !destroyed,
-      });
-    },
-
-    setStatuslineOhlc(visible) {
-      const target = workspace;
-      if (target === undefined) return;
-      const state = target.getState();
-      const activeId = state.activeCellId ?? state.charts[0]?.id;
-      const cell = state.charts.find((entry) => entry.id === activeId);
-      if (cell === undefined) return;
-      const current = cell.statuslineParts ?? {};
-      if ((current.ohlc ?? true) === visible && (current.change ?? true) === visible) return;
-      target.applyState({
-        ...state,
-        charts: state.charts.map((entry) => entry.id === activeId
-          ? { ...entry, statuslineParts: { ...(entry.statuslineParts ?? {}), ohlc: visible, change: visible } }
-          : entry),
-      });
-    },
-
-    setInteractionLock(locked) {
-      intradayLockCleanup?.();
-      intradayLockCleanup = undefined;
-      const current = currentCell();
-      try {
-        current.chart.renderer.set('axisDrag', !locked);
-        current.chart.renderer.set('keyboard', !locked);
-        // 原生水平轴标签是价格；分时用 layer 的涨跌幅标签，隐藏原生的。
-        current.chart.renderer.set('crosshairOverride', locked ? { horizontal: false } : null);
-      } catch {
-        // 旧 renderer 没有这两个 feature 时只做事件拦截。
-      }
-      if (!locked) return;
-      /*
-       * Vela 没有公开的 pan/zoom 开关；在 cell 的捕获阶段拦下按下/滚轮/触摸。
-       * pointermove 不拦：十字线和数据窗还要跟着鼠标。
-       */
-      /*
-       * 锁 canvas 的父层（图表 plot），不锁 canvas 自己：Vela 的 pointerdown 可能
-       * 是 canvas 的捕获监听，注册得比我们早；父层捕获才一定先到。也不能锁 cell host，
-       * 那会把 topbar 的「K线」按钮一起锁掉。
-       */
-      const targets = new Set<Element>();
-      for (const canvas of current.host.querySelectorAll('canvas')) {
-        if (canvas.parentElement !== null) targets.add(canvas.parentElement);
-      }
-      const stop = (event: Event): void => {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      };
-      const types = ['pointerdown', 'wheel', 'touchstart', 'touchmove', 'dblclick'] as const;
-      for (const target of targets) {
-        for (const type of types) target.addEventListener(type, stop, { capture: true, passive: false });
-      }
-      intradayLockCleanup = () => {
-        for (const target of targets) {
-          for (const type of types) target.removeEventListener(type, stop, true);
-        }
-      };
     },
 
     refreshActions() {

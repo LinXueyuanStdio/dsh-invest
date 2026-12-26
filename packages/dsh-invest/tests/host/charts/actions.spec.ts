@@ -233,6 +233,17 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     expect(after.doc.instrument).toEqual(DEFAULT_CHART_DOCUMENT.instrument);
   });
 
+  it('分时中明确改周期，保留所选周期、恢复普通画法并清空返回位置', async () => {
+    await store.commit({ timeframe: 'D', priceStyle: 'line' }, 0);
+    const { run } = harness();
+    await run('chart.open_intraday');
+    await run('chart.set_timeframe', { timeframe: '15m' });
+    const after = await store.load();
+    if (!after.ok) throw new Error('提交后文档读不出来');
+    expect(after.doc).toMatchObject({ timeframe: '15', priceStyle: 'line' });
+    expect(after.doc.intradayPrevious).toBeUndefined();
+  });
+
   it('契约写法统一折成 Vela 写法，非法周期拒绝', async () => {
     const { run, failureOf } = harness();
     await run('chart.set_timeframe', { timeframe: '1h' });

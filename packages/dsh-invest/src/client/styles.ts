@@ -17571,9 +17571,8 @@ const CSS = `
   inset: 0;
 }
 
-.dsh-invest-instrument-chart-host.is-intraday-hidden {
-  visibility: hidden;
-  pointer-events: none;
+.dsh-invest-chart-root [data-dsh-intraday] .vela-statusline :is(.vela-sl-ohlc, .vela-sl-change) {
+  display: none !important;
 }
 
 .dsh-invest-instrument-chart-state {

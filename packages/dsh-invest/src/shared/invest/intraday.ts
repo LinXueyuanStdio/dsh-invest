@@ -19,7 +19,7 @@ import type { ContractSpec, MarketFamily } from './identity.ts';
  */
 export const INTRADAY_PRICE_STYLE = 'dsh-intraday';
 
-/** 5 日分时的 Vela `priceStyle`：同样用 1 分钟周期，横轴拼最近 5 个交易日。 */
+/** 5 日分时的 Vela `priceStyle`：优先用 5 分钟周期，横轴拼最近 5 个交易日。 */
 export const INTRADAY_5D_PRICE_STYLE = 'dsh-intraday-5d';
 
 /** 5 日分时覆盖的交易日数。 */
@@ -38,7 +38,7 @@ export function isIntradayPriceStyle(style: string): boolean {
   return style === INTRADAY_PRICE_STYLE || style === INTRADAY_5D_PRICE_STYLE;
 }
 
-/** 5 日分时的读取窗口：最近几场的起止时间，以及装下这些 1m bar 的深度。 */
+/** 5 日分时的读取窗口：最近几场的起止时间，以及装下对应周期 bar 的深度。 */
 export interface Intraday5DayWindow {
   readonly from: number;
   readonly to: number;

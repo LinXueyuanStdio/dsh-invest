@@ -6,7 +6,7 @@
  * 再从已有「指标」入口添加 MACD → 出现独立副图 pane 与 MACD 图例 → 截图；
  * 切回「分时」再点「K线」退出，原周期恢复。
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { openChartSlug } from '../../support/chart.ts';
@@ -104,7 +104,10 @@ async function seed(mode: 'kline' | 'fiveDay' = 'kline'): Promise<void> {
     instrument: { venue: 'sina.cn', ticker: 'sh600519' },
     symbol: SYMBOL,
     timeframe: fiveDay ? '5' : '60',
-    ...(fiveDay ? { priceStyle: 'dsh-intraday-5d' } : {}),
+    ...(fiveDay ? {
+      priceStyle: 'dsh-intraday-5d',
+      intradayPrevious: { priceStyle: 'line', timeframe: '15' },
+    } : {}),
     view: { from: 0, to: 0 },
     studies: [],
     drawings: [],
@@ -252,6 +255,42 @@ test.describe('US-32 Vela 分时 · 5 日与副图指标', () => {
     await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 30_000 });
   });
 
+  test('折线 → 分时 → 五日 → 15 分钟 → 分时 → K 线样式，周期与交互锁跟随最后选择', async ({ page }) => {
+    await mockHistory(page);
+    await seed();
+    await openChartSlug(page, SLUG);
+    const root = page.locator('.dsh-invest-chart-root');
+    const style = root.locator('.vela-widget-style').first();
+    const tf = root.locator('.vela-widget-tf[aria-current="true"]').first();
+    const one = root.locator('[data-action-id="dsh-invest.intraday"]').first();
+    const five = root.locator('[data-action-id="dsh-invest.intraday5d"]').first();
+    const select = async (label: RegExp) => {
+      await style.click();
+      await page.locator('.vela-menu:visible').last().locator('.vela-menu-item').filter({ hasText: label }).click();
+    };
+    await expect(one).toBeVisible({ timeout: 60_000 });
+    await select(/^(折线|Line)$/);
+    await one.click();
+    await five.click();
+    await expect(tf).toHaveText(/^5(m|分)/);
+    await root.locator('.vela-widget-tf').filter({ hasText: /^15(m|分)/ }).click();
+    await expect(tf).toHaveText(/^15(m|分)/);
+    await expect(style).toHaveAttribute('aria-label', /折线|Line/);
+    await expect(root.locator('[data-dsh-intraday]')).toHaveCount(0);
+    await one.click();
+    await select(/^(K线|Candles)$/);
+    await expect(root).toHaveAttribute('data-chart-state', 'ready');
+    await expect(tf).toHaveText(/^1(m|分)/);
+    await expect(style).toHaveAttribute('aria-label', /K线|Candles/);
+    await expect(root.locator('[data-dsh-intraday]')).toHaveCount(0);
+    await expect(root.locator('.vela-sl-ohlc').first()).toBeVisible();
+    const file = join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'charts', SLUG, 'chart.json');
+    await expect.poll(async () => {
+      const saved = JSON.parse(await readFile(file, 'utf8'));
+      return [saved.priceStyle, saved.timeframe, saved.intradayPrevious];
+    }).toEqual(['candles', '1', undefined]);
+  });
+
   test('文档已记 5 日分时 → 重开按最近 5 场恢复', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await mockHistory(page);
@@ -263,5 +302,8 @@ test.describe('US-32 Vela 分时 · 5 日与副图指标', () => {
     await expect(page.locator('canvas[data-intraday-mode="5d"]').first()).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('canvas[data-intraday-days="5"]').first()).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath('intraday-five-day-restored.png') });
+    await root.locator('[data-action-id="dsh-invest.kline"]').first().click();
+    await expect(root.locator('.vela-widget-style').first()).toHaveAttribute('aria-label', /折线|Line/);
+    await expect(root.locator('.vela-widget-tf[aria-current="true"]').first()).toHaveText(/^15(m|分)/);
   });
 });

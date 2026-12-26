@@ -321,8 +321,13 @@ async function commitOnce(
   throw codedError(result.code, `写入图表文档失败:${result.message}`);
 }
 
+/** 图表文档存 Vela 周期；动作的对外契约用核心 N+单位写法。 */
+function contractTimeframeOf(vela: string): string {
+  return timeframeOfVela(vela) ?? vela;
+}
+
 /**
- * 提交一个**与文档内容无关**的 patch,撞车时重读重提一次。
+ * 换标的或周期，撞车时按新文档重算分时退出画法再提交一次。
  *
  * 一次是因为另一个窗口可能刚好写一手:无限重试会让两个执行体互相顶掉对方。第二次
  * 仍撞车就如实回 `stale-revision`。只给「换标的/换周期」这类整字段写入用。
@@ -330,11 +335,6 @@ async function commitOnce(
  * @param patch - 要提交的字段。
  * @returns 新 revision。
  */
-/** 图表文档存 Vela 周期；动作的对外契约用核心 N+单位写法。 */
-function contractTimeframeOf(vela: string): string {
-  return timeframeOfVela(vela) ?? vela;
-}
-
 async function commitChart(
   store: DocumentStore,
   patch: Partial<ChartDocument>,
@@ -342,7 +342,13 @@ async function commitChart(
   for (let attempt = 0; ; attempt += 1) {
     const current = await loadChart(store);
     try {
-      return await commitOnce(store, patch, current.doc.revision);
+      const exit = patch.timeframe !== undefined && patch.timeframe !== current.doc.timeframe
+        && isIntradayPriceStyle(current.doc.priceStyle ?? '');
+      const previous = exit ? intradayPreviousOf(current.doc.intradayPrevious) : undefined;
+      return await commitOnce(store, exit ? {
+        ...patch,
+        priceStyle: previous?.priceStyle ?? 'candles',
+      } : patch, current.doc.revision);
     } catch (error) {
       const code = (error as { code?: unknown }).code;
       if (code === 'stale-revision' && attempt === 0) continue;
@@ -400,7 +406,7 @@ function intradayPreviousOf(raw: unknown): IntradayPrevious | undefined {
   if (!isRecord(raw)) return undefined;
   const priceStyle = raw['priceStyle'];
   const timeframe = raw['timeframe'];
-  if (typeof priceStyle !== 'string' || priceStyle === '') return undefined;
+  if (typeof priceStyle !== 'string' || priceStyle === '' || isIntradayPriceStyle(priceStyle)) return undefined;
   if (typeof timeframe !== 'string' || timeframe === '') return undefined;
   return { priceStyle, timeframe };
 }
