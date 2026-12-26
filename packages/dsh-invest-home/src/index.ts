@@ -285,6 +285,13 @@ export function apply(ctx: HostCtx): void {
       dataset: { id: 'ths:api-ipo', scene: 'home:ipo', params: { market: 'sh_sz', status: 'awaiting_listing' } },
     }),
     service.register(ctx, {
+      local: 'skyrocket',
+      name: { zh: '人气飙升', en: 'Rising popularity' },
+      description: { zh: '近一小时人气飙升榜', en: 'Stocks rising in popularity over the past hour' },
+      defaultOrder: 15,
+      dataset: { id: 'ths:api-skyrocket', scene: 'home:skyrocket', params: { period: 'hour', limit: 5 } },
+    }),
+    service.register(ctx, {
       local: 'hot-stocks',
       dataset: { id: 'eastmoney:hot-stocks', scene: 'home:hot-stocks' },
       target: { kind: 'detail' },

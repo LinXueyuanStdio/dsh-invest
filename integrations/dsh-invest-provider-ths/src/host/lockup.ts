@@ -44,7 +44,7 @@ function addDays(day: string, days: number): string {
 }
 
 /** 剥掉标签与常见实体。 */
-function plainText(html: string): string {
+export function plainText(html: string): string {
   return html.replace(/<[^>]*>/g, '')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')

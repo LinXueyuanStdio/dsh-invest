@@ -183,7 +183,7 @@ describe('席位与导航页', () => {
     expect(components.map((entry) => entry.spec['id'])).toEqual([
       'dsh-invest-home:today',
       'dsh-invest-home:hot',
-      'dsh-invest-home:auction', 'dsh-invest-home:topics', 'dsh-invest-home:ipo',
+      'dsh-invest-home:auction', 'dsh-invest-home:topics', 'dsh-invest-home:ipo', 'dsh-invest-home:skyrocket',
       'dsh-invest-home:hot-stocks',
       'dsh-invest-home:hot-sectors',
       'dsh-invest-home:limit-up',

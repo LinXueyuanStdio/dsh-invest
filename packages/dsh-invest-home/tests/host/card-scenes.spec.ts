@@ -19,7 +19,7 @@ import {
 import { HOME_CARD_SEED } from '../../src/shared/catalog.ts';
 
 describe('卡片场景声明', () => {
-  it('十个场景、版本一致、id 不重复', () => {
+  it('十一个场景、版本一致、id 不重复', () => {
     expect(HOME_CARD_SCENES.map((one) => one.id)).toEqual([
       'home:today',
       'home:hot-stocks',
@@ -28,7 +28,7 @@ describe('卡片场景声明', () => {
       'home:turnover',
       'home:capital-flow',
       'home:calendar',
-      'home:auction', 'home:topics', 'home:ipo',
+      'home:auction', 'home:topics', 'home:skyrocket', 'home:ipo',
     ]);
     expect(new Set(HOME_CARD_SCENES.map((one) => one.id)).size).toBe(HOME_CARD_SCENES.length);
     expect(HOME_CARD_SCENES.every((one) => one.version === HOME_CARD_SCENE_VERSION)).toBe(true);

@@ -477,6 +477,7 @@ function registerHomeCards(
     { id: fullCardId(owner, 'auction'), component: BriefCard },
     { id: fullCardId(owner, 'topics'), component: BriefCard },
     { id: fullCardId(owner, 'ipo'), component: BriefCard },
+    { id: fullCardId(owner, 'skyrocket'), component: BriefCard },
     { id: fullCardId(owner, 'hot-stocks'), component: HotStocksCard },
     { id: fullCardId(owner, 'hot-sectors'), component: HotSectorsCard },
     { id: fullCardId(owner, 'limit-up'), component: LimitUpCard },

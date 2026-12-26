@@ -1,20 +1,9 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { openChartTabs } from '../../../support/chart.ts';
 import { openDiscover } from '../../../support/home.ts';
 import { openMarket, openMarketTab } from '../../../support/market.ts';
 
-const configured = Boolean(process.env.HITHINK_FINANCE_API_KEY?.trim());
-const timeout = 30_000;
-
-async function select(panel: Locator, id: string) {
-  const button = panel.locator(`[data-segment="${id}"]`);
-  await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
-}
-
-function result(panel: Locator, view: string) {
-  return panel.locator(`[data-research="${view}"]`);
-}
+import { configured, timeout, select, result } from './support.ts';
 
 test.setTimeout(150_000);
 
@@ -42,20 +31,26 @@ test.describe('同花顺官方数据', () => {
 
   test('首页竞价与热点、个股详情的竞价与事件', async ({ page }) => {
     const home = await openDiscover(page);
-    for (const card of ['topics', 'ipo', 'auction']) {
+    for (const card of ['topics', 'ipo', 'skyrocket', 'auction']) {
       const tile = home.locator(`[data-card-id="dsh-invest-home:${card}"]`).first();
       // Earlier cards grow as quotes arrive, moving the lazy-loaded tiles.
-      let retried = false;
+      let retries = 0;
       await expect.poll(async () => {
         await tile.evaluate(el => el.scrollIntoView({ block: 'center' }));
         const status = await tile.getAttribute('data-card-state');
         const retry = tile.locator('.dsh-invest-home-card-state-action');
-        if (status === 'error' && !retried && await retry.isVisible()) {
-          retried = true;
-          await retry.click();
+        if (status === 'error' && retries < 2 && await retry.isVisible()) {
+          if (++retries === 1) {
+            await retry.click({ timeout });
+          } else {
+            // Refresh reuses the subscription. Scroll away past its one-second
+            // grace period so the next visit can subscribe again.
+            await home.locator('[data-card-id]').first().scrollIntoViewIfNeeded();
+            await page.waitForTimeout(1500);
+          }
         }
         return status;
-      }, { timeout, message: card }).toMatch(/^(ready|empty)$/);
+      }, { timeout: 45_000, message: card }).toMatch(/^(ready|empty)$/);
       if (card !== 'ipo') await expect(tile.locator('.dsh-invest-home-brief-line').first()).toBeVisible({ timeout });
     }
     await home.locator('[data-home-card="auction"] button').first().click();
@@ -63,6 +58,18 @@ test.describe('同花顺官方数据', () => {
     const events = page.getByTestId('market-stock-events').last();
     await expect(result(events, 'opening')).toBeVisible({ timeout });
     await expect(result(events, 'events')).toBeVisible({ timeout });
+    await select(events, 'rankTrend');
+    await expect(result(events, 'rankTrend')).toBeVisible({ timeout });
+    await select(events, 'filings');
+    await expect(result(events, 'filings')).toBeVisible({ timeout });
+    await page.getByTestId('instrument-detail-tab-market:fundamentals').last().click({ timeout });
+    const reports = page.getByTestId('market-reports').last();
+    await select(reports, 'balance');
+    await expect(result(reports, 'balance').locator('dd').first()).toHaveText(/\d/, { timeout });
+    await select(reports, 'cashFlow');
+    await expect(result(reports, 'cashFlow').locator('dd').first()).toHaveText(/\d/, { timeout });
+    await select(reports, 'quarterly');
+    await expect(result(reports, 'cashFlow')).toBeVisible({ timeout });
   });
 
   test('A 股短线复盘、板块研究、龙虎榜与新股日历', async ({ page }, info) => {
@@ -90,7 +97,7 @@ test.describe('同花顺官方数据', () => {
     await select(fund, 'otc');
     await expect(result(fund, 'profile')).toContainText('000001', { timeout });
     const code = fund.locator('form input');
-    await code.fill('abc');
+    await code.fill('123');
     await expect(fund.locator('form button')).toBeDisabled();
     await code.fill('110011');
     await code.press('Enter');

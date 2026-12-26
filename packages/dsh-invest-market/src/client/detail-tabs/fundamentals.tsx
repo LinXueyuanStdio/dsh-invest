@@ -9,7 +9,8 @@
  * @module dsh-invest-market/client/detail-tabs/fundamentals
  */
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Selected, Switches } from '../tabs/research.tsx';
 import type { DetailContext } from 'dsh-invest/client/service';
 import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
@@ -239,17 +240,18 @@ function FundamentalsBody(props: {
  */
 export function FundamentalsTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
   const { t, locale } = useDetailLocale(props.deps.localeSource);
+  const [view, choose] = useState<'overview' | 'balance' | 'cashFlow' | 'ratios'>('overview');
   const ref = lixingerCompanyOf(props.ctx.target);
   if (ref === undefined) {
     return <p className="dsh-invest-market-empty">{t('fundamentals.notStock')}</p>;
   }
-  return (
-    <FundamentalsBody
-      deps={props.deps}
-      market={ref.market}
-      ticker={ref.ticker}
-      t={t}
-      locale={locale}
-    />
-  );
+  const context = { data: props.deps.data, localeSource: props.deps.localeSource, active: true, nonce: 0 };
+  const overview = <FundamentalsBody deps={props.deps} market={ref.market} ticker={ref.ticker} t={t} locale={locale} />;
+  if (ref.market !== 'cn') return overview;
+  return <div className="dsh-invest-market-detail-tab" data-testid="market-reports">
+    <Switches t={t} label="research.periods" choices={[['overview', 'research.overview'], ['balance', 'research.balance'],
+      ['cashFlow', 'research.cashFlow'], ['ratios', 'research.ratios']]} selected={view} choose={choose} />
+    {view === 'overview' ? overview :
+      <Selected key={view + ref.ticker} view={view} ctx={context} params={{ market: ref.market, ticker: ref.ticker }} />}
+  </div>;
 }

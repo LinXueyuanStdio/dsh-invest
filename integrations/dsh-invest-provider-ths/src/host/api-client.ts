@@ -116,7 +116,8 @@ export class ThsClient {
   }
 }
 
-export function items(data: Row, key = 'item'): Row[] {
+export function items(data: unknown, key = 'item'): Row[] {
+  if (!object(data)) malformed();
   const list = data[key];
   if (!Array.isArray(list) || !list.every(object)) malformed();
   return list;

@@ -437,6 +437,25 @@ ${ETF_FLOW_CSS}
 
 /* ── 行情研究数据与二级分段 ─────────────────────────────── */
 
+.dsh-invest-market-reading {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(108px, 100%), 1fr));
+  gap: 8px 16px; margin: 0; padding: 0 0 12px; font-size: 12px; line-height: 1.4;
+}
+.dsh-invest-market-reading dt { color: var(--market-text-soft); }
+.dsh-invest-market-reading dd { margin: 2px 0 0; font-weight: 550; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dsh-invest-market-reading-item { min-width: 0; border-bottom: 1px solid var(--market-border); }
+.dsh-invest-market-reading-item > .dsh-invest-market-research-line { width: 100%; }
+.dsh-invest-market-reading-item > a { display: inline-block; color: var(--market-accent); margin-bottom: 10px; font-size: 12px; }
+.dsh-invest-market-drill {
+  display: flex; align-items: center; text-align: left; width: 100%; gap: 12px; padding: 0;
+  font: inherit; background: none; color: inherit; border: 0; cursor: pointer;
+}
+.dsh-invest-market-drill:hover { background: var(--market-hover); }
+.dsh-invest-market-drill > :first-child { flex: 1; }
+.dsh-invest-market-drill > span:last-child { font-size: 18px; color: var(--market-accent); }
+.dsh-invest-market-detail-tab .dsh-invest-market-segments,
+.dsh-invest-market-page .dsh-invest-market-segments { margin-block: 4px; }
+.dsh-invest-market-detail-tab .dsh-invest-market-research-search { margin-block: 8px; }
 .dsh-invest-market-research { display: grid; min-width: 0; gap: 0; color: var(--market-text); }
 .dsh-invest-market-research-line {
   display: flex; justify-content: space-between; align-items: center; text-align: left;
@@ -468,6 +487,9 @@ ${ETF_FLOW_CSS}
 .dsh-invest-market-research-story a { color: var(--market-accent); }
 .dsh-invest-market-research-story p, .dsh-invest-market-research-hint {
   color: var(--market-text-soft); font-size: 12px; line-height: 1.55; margin: 5px 0; overflow-wrap: anywhere;
+}
+article.dsh-invest-market-research-story p {
+  color: var(--market-text); font-size: 14px; line-height: 1.75; margin-block: 12px; white-space: pre-wrap;
 }
 .dsh-invest-market-research :focus-visible, .dsh-invest-market-research-search :focus-visible {
   outline: 2px solid var(--market-accent); outline-offset: 1px;

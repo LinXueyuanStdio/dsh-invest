@@ -8,6 +8,7 @@ interface Brief {
   code?: string;
   note?: string;
   changePct?: number;
+  rank?: number;
   listing?: string;
   url?: string;
   target?: { venue: string; ticker: string };
@@ -33,6 +34,7 @@ export function BriefCard(props: HomeCardProps) {
         return <a key={i} className="dsh-invest-home-brief-line" href={row.url} target="_blank" rel="noopener noreferrer">{label}<span aria-hidden="true">↗</span></a>;
       }
       const content = <>{label}{card.local === 'ipo' ? <span>{row.listing ?? t('card.brief.pending')}</span>
+        : card.local === 'skyrocket' ? <span>{row.rank == null ? '—' : '#' + row.rank}</span>
         : <span className={`dsh-invest-home-hotrank-pct is-${pct.tone}`}>{pct.text}</span>}</>;
       return target ? <button className="dsh-invest-home-brief-line" key={i} type="button"
         onClick={() => props.openInstrument(target, 'stock', row.name)}>{content}</button>

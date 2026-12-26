@@ -2,9 +2,19 @@ import { items, malformed, object, type Row } from './api-client.ts';
 import { articleUrl } from './news.ts';
 import { indexCode, stockCode } from './symbols.ts';
 
-function text(value: unknown) {
+export function text(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
+// Keep numeric cells numeric. Percentages here are in percentage points.
+export function fact(zh: string, en: string, value: unknown, format?: 'amount' | 'percent') {
+  const valid = typeof value === 'number' && Number.isFinite(value) ? value : text(value);
+  return { zh, en, value: valid ?? null, format };
+}
+
+export function ratio(value: unknown) {
+  return typeof value === 'number' ? value * 100 : undefined;
+}
+
 function number(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
@@ -13,14 +23,14 @@ export function shanghaiDate(value: unknown) {
   return new Date(value + 28_800_000).toISOString().slice(0, 10);
 }
 
-function stockTarget(row: Row) {
+export function stockTarget(row: Row) {
   const code = text(row.thscode);
   if (!code || stockCode(code) !== code) return undefined;
   return { venue: 'ths.' + code.slice(7).toLowerCase() + '.stock', ticker: code.slice(0, 6) };
 }
 
 type Projection = (row: Row) => Row;
-function project(fields: Projection, key = 'item') {
+export function project(fields: Projection, key = 'item') {
   return (data: unknown) => {
     if (!object(data)) malformed();
     const rows = items(data, key).flatMap(row => {
@@ -28,7 +38,8 @@ function project(fields: Projection, key = 'item') {
       const name = text(mapped.name);
       return name ? [{ ...mapped, name }] : [];
     });
-    return { rows, total: number(data.total), date: text(data.date) ?? text(data.trade_date) };
+    const more = object(data.pagination) ? data.pagination.has_next : undefined;
+    return { rows, hasNext: typeof more === 'boolean' ? more : undefined, total: number(data.total), date: text(data.date) ?? text(data.trade_date) };
   };
 }
 
@@ -55,10 +66,10 @@ function fund(data: unknown) {
   if (!name) malformed();
   const managers = Array.isArray(row.manager_info) ? row.manager_info.filter(object).flatMap(m => {
     const name = text(m.manager_name);
-    return name ? [{ name, since: shanghaiDate(m.start_date_ms), days: number(m.tenure_days),
+    return name ? [{ name, id: text(m.manager_id), since: shanghaiDate(m.start_date_ms), days: number(m.tenure_days),
       returnPct: number(m.tenure_return_pct) }] : [];
   }) : [];
-  return { rows: [{ name, code: text(row.thscode), company: text(row.mgmt_name), manager: text(row.manager_name),
+  return { rows: [{ name, code: text(row.thscode), company: text(row.mgmt_name), companyId: text(row.company_id), manager: text(row.manager_name),
     nav: number(row.unit_nav), inception: shanghaiDate(row.estab_date), managers }] };
 }
 

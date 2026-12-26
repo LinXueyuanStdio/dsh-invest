@@ -129,3 +129,76 @@ it('discards unsafe topic links while retaining article titles', async () => {
   const { payload } = await scene('market:topics', { limit: 10 }, { items: [{ title: 'Title', url: 'javascript:alert(1)' }] });
   expect(payload).toMatchObject({ rows: [{ name: 'Title', url: undefined }] });
 });
+
+it('shares rank and instrument targets across home and the review tab', async () => {
+  const data = { item: [{ ...stock, rank: 8, rank_change: -3 }] };
+  const home = await scene('home:skyrocket', { period: 'hour', limit: 5 }, data);
+  const market = await scene('market:skyrocket', {}, data);
+  expect(home.payload).toEqual(market.payload);
+  expect(home.payload).toMatchObject({ rows: [{ rank: 8, target: { venue: 'ths.sh.stock', ticker: '600519' } }] });
+});
+
+it('queries quarterly statements by exchange code and displays Shanghai period ends', async () => {
+  const { query, payload } = await scene('instrument:balance', { ...params, period: 'quarterly' },
+    { item: [{ period_end_ms: Date.parse('2025-03-30T16:00Z'), assets_total: 123, total_debt: 0 }] });
+  expect(Object.fromEntries(query)).toMatchObject({ thscode: stock.thscode, period: 'quarterly', limit: '5' });
+  expect(payload).toMatchObject({ rows: [{ name: '2025-03-31', facts: [
+    { value: 123, format: 'amount' }, { value: 0 }, { value: null }, { value: null },
+  ] }] });
+});
+
+it('keeps buy and sell seats separate and converts fractional net rates once', async () => {
+  const date = '2025-05-07';
+  const { query, payload } = await scene('instrument:institutional-trades', { ...params, date },
+    { item: [{ end_date: date, org_net_rate: -0.125, buy_departments: [{ department_id: '001' }],
+      sell_departments: [{ department_id: '002' }, { name: 'No ID' }] }] });
+  expect(query.get('date')).toBe(date);
+  expect(payload).toMatchObject({ rows: [{ seats: [{ side: 'buy', id: '001' }, { side: 'sell', id: '002' }],
+    facts: expect.arrayContaining([{ zh: '净买入比例', en: 'Net ratio', value: -12.5, format: 'percent' }]) }] });
+});
+
+it('only offers OTC fund targets in fund search and preserves percentage points', async () => {
+  const { query, payload } = await scene('market:fund-search', { query: '测试' }, { item: [
+    stock, { thscode: '110011.OF', name: '测试' }, { thscode: '510300.SH', name: 'ETF' },
+  ] });
+  expect(Object.fromEntries(query)).toMatchObject({ q: '测试', asset_type: 'fund-otc' });
+  expect(payload).toMatchObject({ rows: [{ name: '测试', code: '110011.OF' }] });
+  const sectors = await scene('market:fund-industries', { fund: '110011.OF' },
+    { item: [{ industry_name: 'F', ratio_pct: 3.2 }] });
+  expect(sectors.query.get('thscode')).toBe('110011.OF');
+  expect(sectors.payload).toMatchObject({ rows: [{ facts: [{ value: 3.2, format: 'percent' }] }] });
+});
+
+it.each(['futures', 'options'])('keeps the %s trading date separate from the night session', async kind => {
+  const { payload, query } = await scene('market:' + kind + '-session', { contract: 'au2612.SHF' },
+    { trade_date: '2026-06-08', trade_stages: [{ trade_period: 'night',
+      trade_ranges: [{ begin_time: Date.parse('2026-06-05T13:00Z'), end_time: Date.parse('2026-06-05T18:30Z') }] }] });
+  expect(query.get('thscode')).toBe('au2612.SHF');
+  expect(payload).toMatchObject({ date: '2026-06-08', rows: [{ name: 'night', facts: [
+    { value: '2026-06-05 21:00' }, { value: '2026-06-06 02:30' },
+  ] }] });
+});
+
+it('preserves opaque flash cursors and renders article content as plain text', async () => {
+  const cursor = '9007199254740993123';
+  const published = Date.parse('2026-05-04T09:00Z');
+  const { query } = await scene('market:flash-refresh', { channel: 'hk', cursor, published }, { items: [] });
+  expect(Object.fromEntries(query)).toMatchObject({ tag_id: '21105', seq: cursor, create_time_ms: String(published) });
+  const { payload } = await scene('market:article', { article: 'abc123' },
+    { encoded_seq: 'abc123', title: 'Headline', content: '<p>One &amp; two</p><img src="untrusted">' });
+  expect(payload).toMatchObject({ rows: [{ name: 'Headline', note: 'One & two' }] });
+});
+
+it('keeps the reported precision of cash ratios and distinguishes turnover multiples', async () => {
+  const report = '2025-1';
+  const { payload, query } = await scene('instrument:financial-indicators', { ...params, report }, {
+    report, thscode: stock.thscode, abilities: [{ indicators: [
+      { index_id: 'cash_ratio', value: '89.12000000' },
+      { index_id: 'receive_account_turnover_ratio', value: '2.800' },
+      { index_id: 'sale_gross_margin', value: null },
+      { index_id: 'new_metric', value: '4' },
+    ] }],
+  });
+  expect(query.get('report')).toBe(report);
+  expect(payload).toMatchObject({ rows: [{ facts: [{ value: '89.12000000%' }, { value: '2.800' }, { value: null }] }] });
+});

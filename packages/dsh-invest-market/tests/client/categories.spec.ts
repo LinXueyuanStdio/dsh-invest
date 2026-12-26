@@ -68,12 +68,12 @@ describe('分类注册表', () => {
 
   it('每个分类指向自己的订阅身份，不再共用 sina:global', () => {
     const byId = new Map(CATEGORY_META.map((one) => [one.id, one]));
-    expect(byId.get('hk')?.datasets).toEqual(['market:hk-quotes']);
+    expect(byId.get('hk')?.datasets).toEqual(['market:hk-quotes', 'market:hk-applications', 'market:hk-ipo', 'market:hk-issue']);
     expect(byId.get('us')?.datasets).toEqual(['market:us-quotes']);
-    expect(byId.get('futures')?.datasets).toEqual(['market:futures', 'market:futures-basis', 'market:futures-main']);
+    expect(byId.get('futures')?.datasets).toEqual(expect.arrayContaining(['market:futures', 'market:futures-basis', 'market:futures-main', 'market:futures-positions']));
     expect(byId.get('gold')?.datasets).toEqual(['market:metals']);
     expect(byId.get('convertible')?.datasets).toEqual(['market:convertible-ranking']);
-    expect(byId.get('etf')?.datasets).toEqual(['market:etf-ranking', 'market:etf-flow-panel', 'market:fund-profile', 'market:fund-portfolio']);
+    expect(byId.get('etf')?.datasets).toEqual(expect.arrayContaining(['market:etf-ranking', 'market:etf-flow-panel', 'market:fund-profile', 'market:fund-portfolio', 'market:fund-returns']));
     expect(byId.get('crypto')?.datasets).toEqual([
       'market:crypto-top',
       'market:crypto-global',

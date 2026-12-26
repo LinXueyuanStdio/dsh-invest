@@ -1,5 +1,9 @@
 import type { SceneBinding } from 'dsh-invest';
 import { invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
+import { derivativeResearch } from './derivative-research.ts';
+import { equityResearch } from './equity-research.ts';
+import { fundResearch } from './fund-research.ts';
+import { newsResearch } from './news-research.ts';
 import { defaultLimitUpDay } from './datasets.ts';
 import { articleUrl } from './news.ts';
 import { research, shanghaiDate } from './research.ts';
@@ -120,6 +124,78 @@ function otcFund(params: Row) {
 }
 
 const mappings: Mapping[] = [
+  { source: 'ths:api-search', scenes: ['market:fund-search'], adapt: fundResearch.fundSearch },
+  { source: 'ths:api-manager-experience', scenes: ['market:manager-experience'], adapt: fundResearch.managerHistory },
+  { source: 'ths:api-skyrocket', scenes: ['home:skyrocket', 'market:skyrocket'], adapt: equityResearch.skyrocket },
+  { source: 'ths:api-abnormal-stocks', scenes: ['market:abnormal-stocks'], adapt: equityResearch.monitor },
+  { source: 'ths:api-ladder', scenes: ['market:ladder'], adapt: equityResearch.ladder },
+  { source: 'ths:api-anomalies', scenes: ['market:anomalies'], adapt: equityResearch.signals },
+  { source: 'ths:api-hot-history', scenes: ['market:hot-history'], adapt: equityResearch.hotPast },
+  { source: 'ths:api-trading-days', scenes: ['market:trading-days'], adapt: equityResearch.tradingDays },
+  { source: 'ths:api-hk-applications', scenes: ['market:hk-applications'], adapt: equityResearch.hkFilings },
+  { source: 'ths:api-hk-ipo', scenes: ['market:hk-ipo'], adapt: equityResearch.hkOffers },
+  { source: 'ths:api-hk-issue', scenes: ['market:hk-issue'], adapt: equityResearch.hkTerms },
+  { source: 'ths:api-hot-trend', scenes: ['instrument:hot-trend'], adapt: equityResearch.rankTrend, symbol: company },
+  { source: 'ths:api-stock-anomalies', scenes: ['instrument:stock-anomalies'], adapt: equityResearch.stockSignals, symbol: company },
+  { source: 'ths:api-institutional-trades', scenes: ['instrument:institutional-trades'], adapt: equityResearch.institutions, symbol: company },
+  { source: 'ths:api-department-record', scenes: ['instrument:department-record'], adapt: equityResearch.department },
+  { source: 'ths:api-department-history', scenes: ['instrument:department-history'], adapt: equityResearch.departmentHistory },
+  { source: 'ths:api-balance', scenes: ['instrument:balance'], adapt: equityResearch.balance, symbol: company },
+  { source: 'ths:api-cash-flow', scenes: ['instrument:cash-flow'], adapt: equityResearch.cashFlow, symbol: company },
+  { source: 'ths:api-financial-indicators', scenes: ['instrument:financial-indicators'], adapt: equityResearch.ratios, symbol: company },
+  { source: 'ths:api-fund-nav', scenes: ['market:fund-nav'], adapt: fundResearch.navHistory, symbol: otcFund },
+  { source: 'ths:api-fund-nav-snapshot', scenes: ['market:fund-nav-snapshot'], adapt: fundResearch.navLatest, symbol: otcFund },
+  { source: 'ths:api-fund-volatility', scenes: ['market:fund-volatility'], adapt: fundResearch.navVolatility, symbol: otcFund },
+  { source: 'ths:api-fund-returns', scenes: ['market:fund-returns'], adapt: fundResearch.returns, symbol: otcFund },
+  { source: 'ths:api-fund-drawdowns', scenes: ['market:fund-drawdowns'], adapt: fundResearch.drawdowns, symbol: otcFund },
+  { source: 'ths:api-fund-indicators', scenes: ['market:fund-indicators'], adapt: fundResearch.fundIndicators, symbol: otcFund },
+  { source: 'ths:api-fund-allocation', scenes: ['market:fund-allocation'], adapt: fundResearch.allocation, symbol: otcFund },
+  { source: 'ths:api-fund-industries', scenes: ['market:fund-industries'], adapt: fundResearch.industries, symbol: otcFund },
+  { source: 'ths:api-fund-holders', scenes: ['market:fund-holders'], adapt: fundResearch.holders, symbol: otcFund },
+  { source: 'ths:api-fund-top-holders', scenes: ['market:fund-top-holders'], adapt: fundResearch.topHolders, symbol: otcFund },
+  { source: 'ths:api-fund-financials', scenes: ['market:fund-financials'], adapt: fundResearch.fundResults, symbol: otcFund },
+  { source: 'ths:api-fund-income', scenes: ['market:fund-income'], adapt: fundResearch.fundIncome, symbol: otcFund },
+  { source: 'ths:api-fund-balance', scenes: ['market:fund-balance'], adapt: fundResearch.fundBalance, symbol: otcFund },
+  { source: 'ths:api-fund-dividends', scenes: ['market:fund-dividends'], adapt: fundResearch.payouts, symbol: otcFund },
+  { source: 'ths:api-fund-news', scenes: ['market:fund-news'], adapt: fundResearch.fundNews, symbol: otcFund },
+  { source: 'ths:api-fund-offerings', scenes: ['market:fund-offerings'], adapt: fundResearch.offers },
+  { source: 'ths:api-qdii-summary', scenes: ['market:qdii-summary'], adapt: fundResearch.quota },
+  { source: 'ths:api-qdii-list', scenes: ['market:qdii-list'], adapt: fundResearch.quotaList },
+  { source: 'ths:api-fund-company', scenes: ['market:fund-company'], adapt: fundResearch.company },
+  { source: 'ths:api-manager-profile', scenes: ['market:manager-profile'], adapt: fundResearch.managerInfo },
+  { source: 'ths:api-manager-performance', scenes: ['market:manager-performance'], adapt: fundResearch.managerReturns },
+  { source: 'ths:api-manager-style', scenes: ['market:manager-style'], adapt: fundResearch.managerStyle },
+  { source: 'ths:api-fund-stock-dates', scenes: ['market:fund-stock-dates'], adapt: fundResearch.stockDates, symbol: otcFund },
+  { source: 'ths:api-fund-bond-dates', scenes: ['market:fund-bond-dates'], adapt: fundResearch.bondDates, symbol: otcFund },
+  { source: 'ths:api-fund-stocks', scenes: ['market:fund-stocks'], adapt: fundResearch.stockHoldings, symbol: otcFund },
+  { source: 'ths:api-fund-bonds', scenes: ['market:fund-bonds'], adapt: fundResearch.bondHoldings, symbol: otcFund },
+  { source: 'ths:api-futures-varieties', scenes: ['market:futures-varieties'], adapt: derivativeResearch.futVarieties },
+  { source: 'ths:api-futures-plates', scenes: ['market:futures-plates'], adapt: derivativeResearch.plates },
+  { source: 'ths:api-futures-contracts', scenes: ['market:futures-contracts'], adapt: derivativeResearch.futContracts },
+  { source: 'ths:api-futures-continuous', scenes: ['market:futures-continuous'], adapt: derivativeResearch.continuous },
+  { source: 'ths:api-futures-secondary', scenes: ['market:futures-secondary'], adapt: derivativeResearch.secondary },
+  { source: 'ths:api-futures-indices', scenes: ['market:futures-indices'], adapt: derivativeResearch.commodities },
+  { source: 'ths:api-futures-contract', scenes: ['market:futures-contract'], adapt: derivativeResearch.futInfo },
+  { source: 'ths:api-futures-daily', scenes: ['market:futures-daily'], adapt: derivativeResearch.futDay },
+  { source: 'ths:api-futures-intraday', scenes: ['market:futures-intraday'], adapt: derivativeResearch.futPoints },
+  { source: 'ths:api-futures-session', scenes: ['market:futures-session'], adapt: derivativeResearch.futSession },
+  { source: 'ths:api-futures-trading-schedule', scenes: ['market:futures-trading-schedule'], adapt: derivativeResearch.schedule },
+  { source: 'ths:api-futures-basis-history', scenes: ['market:futures-basis-history'], adapt: derivativeResearch.basisHistory },
+  { source: 'ths:api-futures-warehouse', scenes: ['market:futures-warehouse'], adapt: derivativeResearch.warehouse },
+  { source: 'ths:api-futures-positions', scenes: ['market:futures-positions'], adapt: derivativeResearch.positions },
+  { source: 'ths:api-futures-company-positions', scenes: ['market:futures-company-positions'], adapt: derivativeResearch.companyPositions },
+  { source: 'ths:api-futures-contract-positions', scenes: ['market:futures-contract-positions'], adapt: derivativeResearch.contractPositions },
+  { source: 'ths:api-futures-position-history', scenes: ['market:futures-position-history'], adapt: derivativeResearch.positionHistory },
+  { source: 'ths:api-futures-companies', scenes: ['market:futures-companies'], adapt: derivativeResearch.brokers },
+  { source: 'ths:api-options-contract', scenes: ['market:options-contract'], adapt: derivativeResearch.optInfo },
+  { source: 'ths:api-options-daily', scenes: ['market:options-daily'], adapt: derivativeResearch.optDay },
+  { source: 'ths:api-options-intraday', scenes: ['market:options-intraday'], adapt: derivativeResearch.optPoints },
+  { source: 'ths:api-options-session', scenes: ['market:options-session'], adapt: derivativeResearch.optSession },
+  { source: 'ths:api-notices', scenes: ['instrument:notices'], adapt: newsResearch.filings, symbol: company },
+  { source: 'ths:api-notice', scenes: ['instrument:notice'], adapt: newsResearch.filing },
+  { source: 'ths:api-flash', scenes: ['market:news-by-category'], adapt: newsResearch.headlines },
+  { source: 'ths:api-flash-refresh', scenes: ['market:flash-refresh'], adapt: newsResearch.updates },
+  { source: 'ths:api-article', scenes: ['market:article'], adapt: newsResearch.article },
   { source: 'ths:api-auction-benchmark', scenes: ['home:auction', 'market:auction-benchmark'], adapt: research.auction },
   { source: 'ths:api-topics', scenes: ['home:topics', 'market:topics'], adapt: research.topics },
   { source: 'ths:api-ipo', scenes: ['home:ipo', 'market:ipo-calendar'], adapt: research.ipo },
@@ -161,10 +237,44 @@ export function bindings(client: ThsClient): SceneBinding[] {
 // The host forwards scene parameters unchanged. Keep REST-only callers on the
 // exact upstream contract and translate only the known scene argument sets.
 export function sceneQuery(id: string, input: Readonly<Row>) {
-  if ((id === 'ths:api-fund-holdings' || id === 'ths:api-fund-profile') && 'fund' in input) {
+  if (id === 'ths:api-search' && 'query' in input) {
+    return { q: input.query, asset_type: 'fund-otc', limit: 20 };
+  }
+  if ('fund' in input && mappings.some(m => m.source === id && m.symbol === otcFund)) {
     const code = otcFund(input);
-    if (Object.keys(input).length !== 1 || !code) invalid('Invalid OTC fund');
-    return { thscode: code };
+    const { fund: _, ...rest } = input;
+    if (!code || 'thscode' in rest || 'thscodes' in rest) invalid('Invalid OTC fund');
+    if (id === 'ths:api-fund-nav-snapshot' || id === 'ths:api-fund-volatility') return { thscodes: code, ...rest };
+    if (id === 'ths:api-fund-indicators') {
+      const end = Date.parse(defaultLimitUpDay() + 'T23:59:59+08:00');
+      return { thscode: code, start: end - 90 * 86400000, end, ...rest };
+    }
+    return { thscode: code, ...rest };
+  }
+  if (typeof input.contract === 'string' && (id.startsWith('ths:api-futures-') || id.startsWith('ths:api-options-'))) {
+    const { contract, ...rest } = input;
+    if ('thscode' in rest) invalid('Duplicate contract');
+    if (id === 'ths:api-futures-contract-positions' || id === 'ths:api-futures-position-history') {
+      const variety = contract.match(/^[a-z]+/iu)?.[0]?.toUpperCase();
+      return { ...rest, thscode: contract, variety };
+    }
+    return { thscode: contract, ...rest };
+  }
+  if (typeof input.channel === 'string' && (id === 'ths:api-flash' || id === 'ths:api-flash-refresh')) {
+    const channels = new Map([['a-share', 21103], ['hk', 21105], ['us', 21107], ['futures', 33775], ['filings', 34843], ['signals', 21111]]);
+    const tag_id = channels.get(input.channel);
+    if (!tag_id) invalid('Invalid news category');
+    if (id === 'ths:api-flash-refresh') return { tag_id, seq: input.cursor, create_time_ms: input.published };
+    return { tag_id, seq: '0' };
+  }
+  if (id === 'ths:api-article' && 'article' in input) {
+    if (typeof input.article !== 'string' || !/^[\w.~+=-]+$/u.test(input.article) || /^\.{1,2}$/u.test(input.article)) invalid('Invalid article id');
+    return { client_type: 'WEB', encoded_seq: input.article };
+  }
+  if ((id === 'ths:api-qdii-list' || id === 'ths:api-qdii-summary') && 'group' in input) {
+    if (input.group !== 'popular' && input.group !== 'nasdaq') invalid('Invalid group');
+    const tab = JSON.stringify([input.group === 'popular' ? 'remen' : 'nazhi100']);
+    return id === 'ths:api-qdii-list' ? { tab, buy: true } : { tab };
   }
   if (id === 'ths:api-auction-benchmark' && input.latest === true) {
     if (Object.keys(input).length !== 1) invalid('Invalid benchmark query');
@@ -173,7 +283,20 @@ export function sceneQuery(id: string, input: Readonly<Row>) {
   const symbol = mappings.find(m => m.source === id && m.symbol !== otcFund)?.symbol;
   if (symbol && ('ticker' in input || 'index' in input)) {
     const code = symbol(input);
-    if (!code || Object.keys(input).some(k => !['ticker', 'market', 'venue', 'index'].includes(k))) invalid('Invalid THS target');
+    const allowed = ['ticker', 'market', 'venue', 'index'];
+    if (id === 'ths:api-balance' || id === 'ths:api-cash-flow') allowed.push('period');
+    if (id === 'ths:api-financial-indicators') allowed.push('report');
+    if (id === 'ths:api-institutional-trades') allowed.push('date');
+    if (!code || Object.keys(input).some(k => !allowed.includes(k))) invalid('Invalid THS target');
+    if (id === 'ths:api-balance' || id === 'ths:api-cash-flow') return { thscode: code, period: input.period ?? 'annual', limit: 5 };
+    if (id === 'ths:api-financial-indicators') return { thscode: code, report: input.report };
+    if (id === 'ths:api-institutional-trades') return { thscode: code, date: input.date };
+    if (id === 'ths:api-stock-anomalies') return { thscodes: code };
+    if (id === 'ths:api-notices') return { thscode: code, ctime: '0', limit: 20 };
+    if (id === 'ths:api-hot-trend') {
+      const end_date = defaultLimitUpDay();
+      return { thscode: code, start_date: new Date(Date.parse(end_date) - 29 * 86400000).toISOString().slice(0, 10), end_date };
+    }
     if (id === 'ths:api-auction') return { thscodes: code, stage: 'final' };
     if (id === 'ths:api-anomaly-history') {
       const day = defaultLimitUpDay();

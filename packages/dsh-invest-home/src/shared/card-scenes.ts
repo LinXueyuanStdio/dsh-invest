@@ -183,7 +183,7 @@ function validateBrief(data: unknown): Verdict {
     if (!isText(row.name)) return 'Missing name';
     if (row.url !== undefined && (!isText(row.url) || !/^https?:\/\//iu.test(row.url))) return 'Invalid URL';
     if (row.target !== undefined && (!isRecord(row.target) || !isText(row.target.ticker) || !isText(row.target.venue))) return 'Invalid target';
-    return optionalNumber(row, 'changePct') ?? optionalText(row, 'code') ?? optionalText(row, 'note') ?? optionalText(row, 'listing');
+    return optionalNumber(row, 'rank') ?? optionalNumber(row, 'changePct') ?? optionalText(row, 'code') ?? optionalText(row, 'note') ?? optionalText(row, 'listing');
   });
 }
 
@@ -240,5 +240,6 @@ export const HOME_CARD_SCENES: readonly SceneDeclaration[] = [
   },
   { id: 'home:auction', version: HOME_CARD_SCENE_VERSION, title: title('竞价风向标', 'Opening auction'), validate: validateBrief },
   { id: 'home:topics', version: HOME_CARD_SCENE_VERSION, title: title('热门专题', 'Trending stories'), validate: validateBrief },
+  { id: 'home:skyrocket', version: HOME_CARD_SCENE_VERSION, title: title('人气飙升', 'Rising popularity'), validate: validateBrief },
   { id: 'home:ipo', version: HOME_CARD_SCENE_VERSION, title: title('沪深新股待上市', 'Upcoming Shanghai & Shenzhen listings'), validate: validateBrief },
 ];

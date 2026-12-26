@@ -22,10 +22,10 @@ import type { HomeCardRegistration } from '../../src/shared/cards.ts';
 import { fullCardId } from '../../src/shared/card-id.ts';
 import { HOME_CARD_SEED } from '../../src/shared/catalog.ts';
 
-/** 发现面默认目录:十张 seed 和四张追加卡片。 */
+/** 发现面默认目录:十张 seed 和五张追加卡片。 */
 const HOME_CARD_LOCALS: readonly string[] = [
   ...HOME_CARD_SEED.map((one) => one.local),
-  'hot', 'auction', 'topics', 'ipo',
+  'hot', 'auction', 'topics', 'ipo', 'skyrocket',
 ];
 /** 首页自己注册的卡片 local（reset 后带 selected 的就是这些）。 */
 const HOME_REGISTERED: ReadonlySet<string> = new Set([
@@ -33,7 +33,7 @@ const HOME_REGISTERED: ReadonlySet<string> = new Set([
 ]);
 const HOME_CARD_IDS: readonly string[] = [
   ...HOME_CARD_SEED.map((one) => fullCardId(one.owner ?? 'dsh-invest-home', one.local)),
-  'dsh-invest-home:hot', 'dsh-invest-home:auction', 'dsh-invest-home:topics', 'dsh-invest-home:ipo',
+  'dsh-invest-home:hot', 'dsh-invest-home:auction', 'dsh-invest-home:topics', 'dsh-invest-home:ipo', 'dsh-invest-home:skyrocket',
 ];
 import { apply, name } from '../../src/index.ts';
 import type { InvestHomeCardsService } from '../../src/host/registry.ts';
@@ -432,7 +432,7 @@ describe('host 入口', () => {
         enabled: true,
         span: one.defaultSpan,
       })),
-      ...['hot', 'auction', 'topics', 'ipo'].map(local => ({ local, selected: 'dsh-invest-home:' + local, enabled: true, span: 1 })),
+      ...['hot', 'auction', 'topics', 'ipo', 'skyrocket'].map(local => ({ local, selected: 'dsh-invest-home:' + local, enabled: true, span: 1 })),
     ]);
     expect(reset.cards.length).toBe(HOME_CARD_IDS.length);
     expect(reset.persisted).toBe(true);

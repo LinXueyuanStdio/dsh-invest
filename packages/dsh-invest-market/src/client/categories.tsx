@@ -30,19 +30,19 @@ import { AllCategoriesTab } from './tabs/all-categories-tab.tsx';
 import { ConvertibleTab } from './tabs/convertible-tab.tsx';
 import { CryptoTab } from './tabs/crypto-tab.tsx';
 import { PredictionTab } from './tabs/prediction-tab.tsx';
-import { Funds, Futures, Options, News } from './tabs/research.tsx';
+import { Funds, Futures, Options, News, HkMarket } from './tabs/research.tsx';
 import { GlobalTab } from './tabs/global-tab.tsx';
 import {
   GOLD_QUOTE_CONFIG,
   QuoteTab,
 } from './tabs/quote-tab.tsx';
-import { HkTab, UsTab } from './tabs/market-pages.tsx';
+import { UsTab } from './tabs/market-pages.tsx';
 
 /** 每个分类的页面组件。 */
 const COMPONENTS: Readonly<Record<MarketCategoryId, (props: MarketTabProps) => ReactNode>> = {
   global: GlobalTab,
   'a-share': AShareTab,
-  hk: HkTab,
+  hk: HkMarket,
   us: UsTab,
   crypto: CryptoTab,
   prediction: PredictionTab,
