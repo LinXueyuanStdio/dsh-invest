@@ -146,9 +146,9 @@ describe('服务到达时序', () => {
      * 这些都必须是**可选**依赖:一个都没有时界面照常起得来。
      */
     // 侧栏、语言、设置、窗口层、左栏、引导基础面、引导草稿面、插件页的 layout 座位、
-    // 板式开关的 remote、湖目录的 remote.session（File 管理器）、插件行开关的 remote、
+    // 更新安装口的 remote + remote.pluginManager、板式开关的 remote、湖目录的 remote.session（File 管理器）、插件行开关的 remote、
     // 执行会话目录的 sessions、链接右键菜单的 contextMenus。
-    expect(ctx.pendingCount()).toBe(14);
+    expect(ctx.pendingCount()).toBe(15);
   });
 
   test('ctx.inject 不可用时直接返回,不抛错(只是没有 tab)', () => {

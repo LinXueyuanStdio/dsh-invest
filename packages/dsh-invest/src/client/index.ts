@@ -346,6 +346,7 @@ export function apply(ctx: ClientCtx): void {
    * 插件管理器的远端面;两者都只在这一处装配,首页按钮与设置页共用同一份状态。
    */
   const getService = typeof ctx.get === 'function' ? (name: string) => ctx.get?.(name) : undefined;
+  const updateInstall = createUpdateInstallPort(ctx);
   const update = createInvestUpdateStore({
     request: createUpdateRequest(),
     /*
@@ -353,7 +354,7 @@ export function apply(ctx: ClientCtx): void {
      * 宿主那边可能跑 pnpm（秒级），排在首屏数据前面会把打开面板拖慢。
      */
     autoCheckDelayMs: 10_000,
-    install: (input) => createUpdateInstallPort(getService ? () => getService('remote') : undefined).install(input),
+    install: (input) => updateInstall.install(input),
     /*
      * 通道偏好就住在这个 store 旁边:读的是偏好快照,写走同一条受围栏的写入。
      * 宿主那边的检查读同一份配置,所以这里不需要把通道塞进请求。

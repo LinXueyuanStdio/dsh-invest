@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createUpdateRequest, DEFAULT_UPDATE_TIMEOUT_MS } from '../../../src/client/update/request.ts';
 import { createUpdateInstallPort, outcomeOf, requestIdOf } from '../../../src/client/update/remote.ts';
+import { TestCtx } from '../helpers/harness.ts';
 
 /** 一个成功响应。 */
 function ok(body: unknown): { ok: boolean; status: number; json(): Promise<unknown> } {
@@ -81,6 +82,28 @@ describe('outcomeOf', () => {
 });
 
 describe('createUpdateInstallPort', () => {
+  it('只提供 remote 不算数,必须单独注入 remote.pluginManager', () => {
+    const ctx = new TestCtx();
+    const port = createUpdateInstallPort(ctx);
+    ctx.provide('remote', {
+      $on: () => () => { /* 无 */ },
+      pluginManager: { updateBundle: async () => ({ ok: true, value: { result: { application: 'applied' } } }) },
+    });
+    expect(port.canInstall()).toBe(false);
+    ctx.provide('remote.pluginManager', { updateBundle: async () => ({ ok: true }) });
+    expect(port.canInstall()).toBe(true);
+  });
+
+  it('注入撤销后不再可用', () => {
+    const ctx = new TestCtx();
+    const port = createUpdateInstallPort(ctx);
+    ctx.provide('remote', {});
+    ctx.provide('remote.pluginManager', { updateBundle: async () => ({ ok: true }) });
+    expect(port.canInstall()).toBe(true);
+    ctx.disposeAll();
+    expect(port.canInstall()).toBe(false);
+  });
+
   it('同一 requestId 的 update-state 才映射成步骤,结束时退订', async () => {
     const steps: string[] = [];
     const off = vi.fn();
@@ -91,14 +114,16 @@ describe('createUpdateInstallPort', () => {
       return { ok: true, value: { result: { application: 'applied' } } };
     });
     let listener: ((payload: unknown) => void) | undefined;
-    const port = createUpdateInstallPort(() => ({
+    const ctx = new TestCtx();
+    ctx.provide('remote', {
       $on: (event: string, callback: (payload: unknown) => void) => {
         expect(event).toBe('plugin-manager/update-state');
         listener = callback;
         return off;
       },
-      pluginManager: { updateBundle },
-    }));
+    });
+    ctx.provide('remote.pluginManager', { updateBundle });
+    const port = createUpdateInstallPort(ctx);
     expect(port.canInstall()).toBe(true);
     await expect(port.install({ name: 'dsh-invest-workbench', version: '0.2.1', onStep: (step) => { steps.push(step); } }))
       .resolves.toEqual({ kind: 'applied' });
@@ -116,9 +141,12 @@ describe('createUpdateInstallPort', () => {
   });
 
   it('updateBundle 抛错 → 失败,不 reject', async () => {
-    const port = createUpdateInstallPort(() => ({
-      pluginManager: { updateBundle: async () => { throw new Error('lock timeout'); } },
-    }));
+    const ctx = new TestCtx();
+    ctx.provide('remote', {});
+    ctx.provide('remote.pluginManager', {
+      updateBundle: async () => { throw new Error('lock timeout'); },
+    });
+    const port = createUpdateInstallPort(ctx);
     await expect(port.install({ name: 'x', version: '1.0.0', onStep: () => {} }))
       .resolves.toMatchObject({ kind: 'failed', message: expect.stringContaining('lock timeout') });
   });

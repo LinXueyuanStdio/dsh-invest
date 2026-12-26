@@ -102,35 +102,61 @@ export interface UpdateInstallPort {
   }): Promise<InvestUpdateOutcome>;
 }
 
+/** 造安装口时需要的客户端 context 切面。 */
+export interface UpdateInstallContext {
+  inject?(
+    deps: readonly string[],
+    callback: (injected: { get(name: string): unknown }) => (() => void) | void,
+  ): unknown;
+}
+
 /** 拿浏览器远端服务(测试可传替身)。 */
-function remoteOf(get: (() => unknown) | undefined): UpdateRemoteLike | undefined {
-  const value = get?.();
+function remoteOf(value: unknown): UpdateRemoteLike | undefined {
   const record = asRecord(value);
   if (record === undefined) return undefined;
   return record as UpdateRemoteLike;
 }
 
+/** 一次动态注入绑定的根远端与插件管理面。 */
+interface UpdateRemoteFace {
+  readonly root?: UpdateRemoteLike;
+  readonly manager?: UpdateRemoteLike['pluginManager'];
+}
+
 /**
  * 造安装口。
- * @param get - 取 `ctx.remote` 的闭包(每次调用时取,容忍晚到与被替换)。
- * @returns 安装口;没有远端时 `canInstall()` 为 false。
+ *
+ * `remote` 下的命名空间是独立服务,`pluginManager` 必须单独点名注入;只从
+ * `ctx.get('remote')` 读 `.pluginManager` 会被 Cordis 拒绝。两者都可能晚到或被替换,
+ * 所以每次注入回调都重新绑定,撤销时清掉。
+ * @param ctx - 客户端 context。
+ * @returns 安装口;服务未到位时 `canInstall()` 为 false。
  */
-export function createUpdateInstallPort(get: (() => unknown) | undefined): UpdateInstallPort {
-  const managerOf = (): UpdateRemoteLike['pluginManager'] => remoteOf(get)?.pluginManager;
+export function createUpdateInstallPort(ctx: UpdateInstallContext | undefined): UpdateInstallPort {
+  let face: UpdateRemoteFace = {};
+  if (typeof ctx?.inject === 'function') {
+    ctx.inject(['remote', 'remote.pluginManager'], (injected) => {
+      face = {
+        root: remoteOf(injected.get('remote')),
+        manager: injected.get('remote.pluginManager') as UpdateRemoteLike['pluginManager'],
+      };
+      return () => { face = {}; };
+    });
+  }
   return {
     canInstall() {
-      return typeof managerOf()?.updateBundle === 'function';
+      return typeof face.manager?.updateBundle === 'function';
     },
     async install({ name, version, onStep }) {
-      const remote = remoteOf(get);
-      const manager = remote?.pluginManager;
-      if (remote === undefined || typeof manager?.updateBundle !== 'function') {
+      const remote = face.root;
+      const manager = face.manager;
+      if (typeof manager?.updateBundle !== 'function') {
         return { kind: 'failed', message: '这个宿主没有提供插件更新能力。', restored: false };
       }
       const requestId = requestIdOf();
       let off: (() => void) | void = undefined;
       try {
-        off = remote.$on?.('plugin-manager/update-state', (payload) => {
+        off = remote?.$on?.('plugin-manager/update-state', (payload) => {
           const record = asRecord(payload);
           if (record === undefined || textOf(record['requestId']) !== requestId) return;
           const step = stepOf(record['step']);
