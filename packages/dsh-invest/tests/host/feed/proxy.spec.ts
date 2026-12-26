@@ -138,7 +138,7 @@ async function jsonTarget(status = 200, body: unknown = { ok: true }): Promise<S
     let received = '';
     request.on('data', (chunk) => { received += String(chunk); });
     request.on('end', () => {
-      response.writeHead(status, { 'content-type': 'application/json' });
+      response.writeHead(status, { 'content-type': 'application/json', 'x-page': 'next' });
       response.end(JSON.stringify({ body, method: request.method, received }));
     });
   }));
@@ -202,6 +202,8 @@ describe('createProxyFetch:HTTP 目标', () => {
         body: '{"a":1}',
       });
       expect(response.status).toBe(200);
+      expect(response.headers?.get('X-Page')).toBe('next');
+      expect(response.headers?.get('X-Unknown')).toBeNull();
       expect(await bodyOf(response)).toEqual({
         body: { ok: true },
         method: 'POST',

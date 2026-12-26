@@ -289,7 +289,12 @@ function requestOver(
         const payload = Buffer.concat(chunks);
         resolve({
           ok: status >= 200 && status < 300,
-          headers: { get: (name) => name.toLowerCase() === 'location' ? response.headers.location ?? null : null },
+          headers: {
+            get(name) {
+              const value = response.headers[name.toLowerCase()];
+              return typeof value === 'string' ? value : null;
+            },
+          },
           status,
           text: async () => decodeBody(encoding, payload),
           /*

@@ -17,6 +17,7 @@ import { createProxyFetch, parseProxyUrl } from './proxy.ts';
 
 /** 出站响应:只保留这条链路需要的部分。 */
 export interface EgressResponse {
+  readonly headers?: { get(name: string): string | null };
   readonly ok: boolean;
   readonly status: number;
   text(): Promise<string>;
