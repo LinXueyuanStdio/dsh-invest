@@ -113,6 +113,7 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
 
 export const driver: BrokerDriver = {
   id: 'usmart',
+  identityFields: ['uuid', 'channel'],
   label: 'uSMART Singapore',
   currency: 'USD',
   modes: ['live'],

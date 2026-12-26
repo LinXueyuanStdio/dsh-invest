@@ -40,6 +40,7 @@ function fixture() {
   const place = vi.fn(async () => '9876543210987654321');
   const driver: BrokerDriver = {
     id: 'sample',
+    identityFields: ['token'],
     label: 'Sample',
     currency: 'USD',
     fields: [{ key: 'token', label: 'Token', secret: true, required: true }],

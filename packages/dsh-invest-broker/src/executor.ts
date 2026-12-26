@@ -62,6 +62,14 @@ export function context(
   };
 }
 
+export async function probeState(driver: BrokerDriver, ctx: BrokerContext): Promise<'read-only' | 'connected'> {
+  const balance = await driver.snapshot(ctx);
+  normalize(driver, balance);
+  return driver.readOnly || balance.readOnly || (ctx.mode === 'live' && ctx.credentials['confirmLive'] !== 'LIVE')
+    ? 'read-only'
+    : 'connected';
+}
+
 function checked(n: number, min = -Infinity): number {
   if (!Number.isFinite(n) || n < min) fail('venue-error', 'Invalid broker amount.');
   return n;
@@ -210,6 +218,17 @@ export function executor(
       if (driver.readOnly) fail('unauthorized', 'Broker connection is read-only.');
       const { qty, price } = ticket(driver, intent, account);
       return { qty, price, notional: qty * price, stepSize: lot, minQty: lot };
+    },
+    async probe(account) {
+      try {
+        return { state: await probeState(driver, await connect(account)) };
+      } catch (error) {
+        const unauthorized = error instanceof Error && 'code' in error && error.code === 'unauthorized';
+        return {
+          state: unauthorized ? 'unauthorized' : 'unreachable',
+          message: 'Check account, permissions and environment.',
+        };
+      }
     },
     async snapshot(account) {
       const ctx = await connect(account);

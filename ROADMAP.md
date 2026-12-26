@@ -107,7 +107,7 @@ Deribit / Derive 的期权那部分仍是空的。
 
 | 市场和适配器 | 模式 | 接入条件和限制 |
 | :--- | :--- | :--- |
-| A 股 · [中泰 XTP](./integrations/dsh-invest-provider-xtp/) / [东方财富 EMT](./integrations/dsh-invest-provider-emt/) | 测试、实盘 | 需分别取得券商 SDK、测试账户和对应权限。已用 C++ 替身测试，未验证正式 SDK 的版本兼容性 |
+| A 股 · [中泰 XTP](./integrations/dsh-invest-provider-xtp/) / [东方财富 EMT](./integrations/dsh-invest-provider-emt/) | 测试、实盘 | 需分别取得券商 SDK、测试账户和对应权限。已用中泰 2.2.51.1 和东财 2.28.0 官方头文件通过 C++17 语法检查，回调仅以替身测试，尚未链接券商动态库 |
 | A 股 · [MiniQMT / XtQuant](./integrations/dsh-invest-provider-xtquant/) | 实盘 | 共用终端协议。国联民生、国盛、国金、湘财分别核实外部调用权限和版本，四家均待联调 |
 | A 股 · [东方财富掘金](./integrations/dsh-invest-provider-emquant/) | 实盘 | 独立端和配套 Python 环境 |
 | 美股 · [老虎](./integrations/dsh-invest-provider-tiger/) / [moomoo US](./integrations/dsh-invest-provider-moomoo/) | 测试、实盘 | 老虎使用签名认证。moomoo 使用 OpenD 和本地 SDK |

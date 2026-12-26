@@ -53,6 +53,7 @@ async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
 }
 export const driver: BrokerDriver = {
   id: 'kabu',
+  identityFields: ['token'],
   label: 'kabu Station',
   currency: 'JPY',
   modes: ['testnet', 'live'],

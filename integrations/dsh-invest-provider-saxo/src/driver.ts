@@ -95,6 +95,7 @@ async function status(ctx: BrokerContext, ref: OrderRef, beforeCancel = false): 
 
 export const driver: BrokerDriver = {
   id: 'saxo',
+  identityFields: ['accountKey'],
   label: 'Saxo',
   currency: 'USD',
   modes: ['testnet', 'live'],

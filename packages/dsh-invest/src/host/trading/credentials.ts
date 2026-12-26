@@ -25,7 +25,7 @@
  * @module dsh-invest/host/trading/credentials
  */
 
-import type { CredentialField, ExecutionMode } from '../../shared/trading/index.ts';
+import type { CredentialField, ExecutionMode, TradingAccount } from '../../shared/trading/index.ts';
 import type { WorkspaceCredentials } from './workspace-credentials.ts';
 
 /** 一次调用用的字段值；只在这次调用里活着，不缓存、不落日志。 */
@@ -57,6 +57,8 @@ export interface CredentialFieldState {
  * 地址与存储介质（默认实现用官方凭据域，provider 也可以完全自己来）。
  */
 export interface ProviderCredentials {
+  /** 更新账户元数据前，让 provider 拒绝改变已绑定的账户或执行环境。 */
+  validateUpdate?(current: TradingAccount, next: TradingAccount, values?: CredentialValues): Promise<void>;
   /** 读一次；没有配置时 undefined。调用方不缓存，所以改 Key 下一次操作就生效。 */
   read(target: CredentialTarget): Promise<CredentialValues | undefined>;
   /** 写/合并；空字符串表示「保留原值」（界面留空 = 不改）。 */
@@ -321,6 +323,8 @@ export interface SeamCredentialStoreOptions {
   readonly seam: () => CredentialSeam;
   /** 地址：默认 `connectionId ?? id`（受管账户与连接共用一把钥匙）。 */
   readonly idOf?: (target: CredentialTarget) => string;
+  /** 指定后，账户与环境固定。已存的这些字段只能在新连接中更换。 */
+  readonly identityFields?: readonly string[];
 }
 
 /**
@@ -343,7 +347,28 @@ export function createSeamCredentialStore(options: SeamCredentialStoreOptions): 
     return payloadOf(await options.seam().readRecord(keyOf(target)));
   }
 
+  const identity = options.identityFields ?? [];
+  function checkIdentity(stored: CredentialValues, values: CredentialValues): void {
+    for (const name of identity) {
+      const value = values[name]?.trim();
+      if (value && stored[name] !== undefined && value !== stored[name]) {
+        throw new Error('bad-args: account identity is fixed. Create a new connection.');
+      }
+    }
+  }
+
   return {
+    ...(identity.length === 0 ? {} : {
+      async validateUpdate(current: TradingAccount, next: TradingAccount, values?: CredentialValues) {
+        if (current.id !== next.id || current.connectionId !== next.connectionId ||
+            current.mode !== next.mode || current.executorId !== next.executorId || current.market !== next.market) {
+          throw new Error('bad-args: account identity is fixed. Create a new connection.');
+        }
+        if (values && identity.some((name) => values[name]?.trim())) {
+          checkIdentity(await readStored(current), values);
+        }
+      },
+    }),
     async read(target) {
       const stored = await readStored(target);
       const values: Record<string, string> = {};
@@ -371,7 +396,10 @@ export function createSeamCredentialStore(options: SeamCredentialStoreOptions): 
       if (Object.keys(incoming).length === 0) return;
       const key = keyOf(target);
       await options.seam().modifyRecord(key, (current: unknown) => {
-        const merged = { ...payloadOf(current), ...incoming };
+        // 也在原子更新内校验，防止并发改写或直写凭据绕过账户校验。
+        const stored = payloadOf(current);
+        checkIdentity(stored, incoming);
+        const merged = { ...stored, ...incoming };
         const payload: StoredPayload = { schemaVersion: 1, fields: merged };
         return { kind: 'grant', payload };
       });

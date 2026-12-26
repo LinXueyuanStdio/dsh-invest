@@ -97,6 +97,10 @@ it('loads broker entries together, validates real account registrations, fails c
       expect(await executor.credentials!.read(current)).toBeUndefined();
       await adapter.credentials!.write({ id: 'abc', mode: factory.mode }, value);
       expect(await executor.credentials!.read(current)).toEqual(value);
+      await expect(executor.credentials!.write(current, { [key]: 'different', confirmLive: 'LIVE' })).rejects.toThrow(
+        'identity',
+      );
+      expect(await executor.credentials!.read(current)).toEqual(value);
       expect(await executor.credentials!.read({ ...current, connectionId: 'elsewhere' })).toBeUndefined();
     }
   }

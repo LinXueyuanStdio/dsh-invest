@@ -3,13 +3,14 @@ export * from './data.ts';
 
 import { createHash } from 'node:crypto';
 import type { CredentialStoreFactory, ExchangeAdapter, InvestHostCtx, VenueManifest } from 'dsh-invest';
-import { context, executor, normalize } from './executor.ts';
+import { context, executor, probeState } from './executor.ts';
 import type { BrokerDriver } from './driver.ts';
 
 function credentials(driver: BrokerDriver, factory?: CredentialStoreFactory) {
   return factory?.({
     scope: 'dsh-invest-provider-' + driver.id,
     fields: driver.fields,
+    identityFields: driver.identityFields,
     idOf: (t) =>
       t.mode +
       '-' +
@@ -22,7 +23,13 @@ function credentials(driver: BrokerDriver, factory?: CredentialStoreFactory) {
 
 export function brokerPlugin(source: BrokerDriver) {
   const name = 'dsh-invest-provider-' + source.id;
-  const driver = { ...source };
+  const driver = { ...source, identityFields: source.identityFields ?? ['accountId'] };
+  if (
+    !driver.identityFields.length ||
+    driver.identityFields.some((key) => !driver.fields.some((f) => f.key === key && f.required))
+  ) {
+    throw new Error('Missing broker identity fields');
+  }
   driver.fields =
     !driver.readOnly && source.modes.includes('live')
       ? [
@@ -53,13 +60,8 @@ export function brokerPlugin(source: BrokerDriver) {
       async probe(input) {
         try {
           const connection = context(driver, input.mode, input.credentials, input.now, input.fetch);
-          const balance = await driver.snapshot(connection);
-          normalize(driver, balance);
-          const readOnly =
-            driver.readOnly ||
-            balance.readOnly ||
-            (input.mode === 'live' && input.credentials['confirmLive'] !== 'LIVE');
-          return { capabilities: [{ id, available: true, state: readOnly ? 'read-only' : 'connected' }] };
+          const state = await probeState(driver, connection);
+          return { capabilities: [{ id, available: true, state }] };
         } catch {
           return {
             capabilities: [

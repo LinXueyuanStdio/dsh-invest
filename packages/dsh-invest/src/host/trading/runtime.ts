@@ -1443,6 +1443,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (wantsPaper) throw new Error('paper-account-removed');
       const parsed = parseAccount({ ...current, ...patch });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
+      await executors.get(current.executorId)?.credentials?.validateUpdate?.(current, parsed.value, credentials);
       const result = await accounts.update(accountId, patch, snapshot.revision);
       if (credentials !== undefined) {
         await writeAccountCredentials(result.value, credentials);

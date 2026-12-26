@@ -55,6 +55,7 @@ const states: Record<string, Progress['status']> = {
 
 export const driver: BrokerDriver = {
   id: 'vbkr',
+  identityFields: ['market'],
   label: '华盛 OpenAPI Gateway (HK · read only)',
   modes: ['live'],
   currency: 'HKD',

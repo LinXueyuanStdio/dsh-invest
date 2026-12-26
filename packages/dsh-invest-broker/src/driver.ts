@@ -39,6 +39,8 @@ export interface Progress {
 export interface BrokerDriver {
   id: string;
   readOnly?: boolean;
+  /** 默认使用 accountId；终端、渠道或其他标识必须单独声明。 */
+  identityFields?: readonly string[];
   label: string;
   currency: string;
   modes: readonly Mode[];

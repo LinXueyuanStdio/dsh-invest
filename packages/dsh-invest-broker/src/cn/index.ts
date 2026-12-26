@@ -45,6 +45,7 @@ export function localBroker(config: LocalConfig): BrokerDriver {
   }
   return {
     ...config,
+    identityFields: ['account', 'instance'],
     fields: [
       { key: 'account', label: 'Account', required: true, secret: true },
       { key: 'instance', label: 'Terminal instance', required: true, secret: false },
