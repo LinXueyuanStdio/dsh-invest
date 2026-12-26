@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { checkHttpStatus, executionError, identifier, list, number, parseJson, record } from 'dsh-invest-broker';
-import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress } from 'dsh-invest-broker';
 
 function ticker(raw: string) {
   if (!/^[A-Z]{1,5}$/.test(raw)) throw executionError('not-covered', 'Unsupported E*TRADE stock symbol');
@@ -87,11 +87,12 @@ async function account(ctx: BrokerContext) {
   return { id, key };
 }
 
+const terms = { GTC: 'GOOD_UNTIL_CANCEL', IOC: 'IMMEDIATE_OR_CANCEL', FOK: 'FILL_OR_KILL' };
 function details(order: Record<string, unknown>) {
   const instrument = single(order.Instrument);
   const product = record(instrument.Product);
   if (
-    order.orderTerm !== 'GOOD_FOR_DAY' ||
+    !['GOOD_FOR_DAY', ...Object.values(terms)].includes(identifier(order.orderTerm)) ||
     order.priceType !== 'LIMIT' ||
     order.marketSession !== 'REGULAR' ||
     product.securityType !== 'EQ'
@@ -118,38 +119,48 @@ function orderStatusOf(raw: unknown): Progress['status'] {
   }
 }
 
-async function lookup(ctx: BrokerContext, key: string, ref: OrderRef) {
-  const id = numeric(ref.venueOrderId);
+async function* orderPages(ctx: BrokerContext, key: string) {
   const query = new URLSearchParams({ count: '100' });
   const seen = new Set<string>();
   for (let page = 0; page < 10; page++) {
     const result = record((await call(ctx, key + '/orders.json?' + query))?.OrdersResponse);
-    const matches = list(result.Order).filter((row) => identifier(row.orderId) === id);
-    if (matches.length) {
-      const order = single(matches);
-      // details 若有值，必须指向当前环境、账户及单号。绝不向返回的地址发送签名。
-      const expected = endpoint(ctx, key + '/orders/' + id).href;
-      if (
-        order.orderType !== 'EQ' ||
-        (order.details != null && order.details !== expected && order.details !== expected + '.json')
-      ) {
-        throw new Error('Unexpected E*TRADE equity order');
-      }
-      const detail = single(order.OrderDetail);
-      const { instrument } = details(detail);
-      const filledQty = number(instrument.filledQuantity);
-      const progress: Progress = {
-        status: orderStatusOf(detail.status),
-        filledQty,
-        avgPrice: filledQty ? number(instrument.averageExecutionPrice) : undefined,
-      };
-      return { progress, pendingCancel: detail.status === 'CANCEL_REQUESTED' };
+    yield list(result.Order);
+    if (result.marker == null || result.marker === '') {
+      if (result.next) throw new Error('Missing E*TRADE marker');
+      return;
     }
-    if (!result.marker) break;
     const marker = identifier(result.marker);
     if (seen.has(marker)) break;
     seen.add(marker);
     query.set('marker', marker);
+  }
+  throw new Error('Incomplete E*TRADE order list');
+}
+
+function equityOrder(ctx: BrokerContext, key: string, order: Record<string, unknown>) {
+  const venueOrderId = numeric(order.orderId);
+  const expected = endpoint(ctx, key + '/orders/' + venueOrderId).href;
+  if (
+    order.orderType !== 'EQ' ||
+    (order.details != null && order.details !== expected && order.details !== expected + '.json')
+  )
+    throw new Error('Unexpected E*TRADE equity order');
+  const detail = single(order.OrderDetail);
+  const { instrument, product } = details(detail);
+  const filledQty = number(instrument.filledQuantity);
+  const progress: Progress = {
+    status: orderStatusOf(detail.status),
+    filledQty,
+    avgPrice: filledQty ? number(instrument.averageExecutionPrice) : undefined,
+  };
+  return { venueOrderId, detail, instrument, product, progress, pendingCancel: detail.status === 'CANCEL_REQUESTED' };
+}
+
+async function lookup(ctx: BrokerContext, key: string, ref: OrderRef) {
+  const id = numeric(ref.venueOrderId);
+  for await (const rows of orderPages(ctx, key)) {
+    const matches = rows.filter((row) => identifier(row.orderId) === id);
+    if (matches.length) return equityOrder(ctx, key, single(matches));
   }
   throw new Error('E*TRADE order not found in recent orders');
 }
@@ -158,6 +169,7 @@ export const driver: BrokerDriver = {
   id: 'etrade',
   label: 'E*TRADE',
   currency: 'USD',
+  timeInForces: ['GTC', 'IOC', 'FOK'],
   modes: ['testnet', 'live'],
   ticker,
   fields: [
@@ -200,9 +212,34 @@ export const driver: BrokerDriver = {
           ticker: ticker(identifier(product.symbol)),
           qty: number(row.quantity),
           avgPrice: number(row.pricePaid),
+          markPrice: row.marketValue == null ? undefined : number(row.marketValue) / number(row.quantity),
         };
       }),
     };
+  },
+  async openOrders(ctx) {
+    const { key } = await account(ctx);
+    const orders: OpenOrder[] = [];
+    for await (const batch of orderPages(ctx, key)) {
+      for (const row of batch) {
+        const state = orderStatusOf(single(row.OrderDetail).status);
+        if (state === 'unknown') throw new Error('Unknown E*TRADE order state');
+        if (state !== 'open') continue;
+        const { venueOrderId, detail, instrument, product, progress } = equityOrder(ctx, key, row);
+        if (instrument.orderAction !== 'BUY' && instrument.orderAction !== 'SELL')
+          throw new Error('Unsupported E*TRADE order action');
+        orders.push({
+          venueOrderId,
+          ticker: ticker(identifier(product.symbol)),
+          side: instrument.orderAction === 'BUY' ? 'buy' : 'sell',
+          qty: number(instrument.orderedQuantity),
+          price: number(detail.limitPrice),
+          filledQty: progress.filledQty,
+          filledNotional: progress.filledQty * (progress.avgPrice ?? 0),
+        });
+      }
+    }
+    return orders;
   },
   async place(ctx, ticket) {
     const { id, key } = await account(ctx);
@@ -213,7 +250,7 @@ export const driver: BrokerDriver = {
         {
           allOrNone: 'false',
           priceType: 'LIMIT',
-          orderTerm: 'GOOD_FOR_DAY',
+          orderTerm: ticket.timeInForce ? terms[ticket.timeInForce] : 'GOOD_FOR_DAY',
           marketSession: 'REGULAR',
           limitPrice: String(ticket.price),
           Instrument: [
@@ -236,6 +273,7 @@ export const driver: BrokerDriver = {
     if (
       preview.accountId !== id ||
       preview.orderType !== 'EQ' ||
+      detail.orderTerm !== request.Order[0]!.orderTerm ||
       product.symbol !== ticket.ticker ||
       number(detail.limitPrice) !== ticket.price ||
       instrument.orderAction !== ticket.side.toUpperCase() ||

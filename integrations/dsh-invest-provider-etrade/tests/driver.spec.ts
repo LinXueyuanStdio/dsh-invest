@@ -47,12 +47,15 @@ function context(...data: unknown[]) {
 }
 
 it('signs the exact balance URL with OAuth 1 and parses equity holdings', async () => {
-  const row = { accountId: '123', Position: [{ Product: product, quantity: 3, pricePaid: 110, positionType: 'LONG' }] };
+  const row = {
+    accountId: '123',
+    Position: [{ Product: product, quantity: 3, pricePaid: 110, marketValue: 360, positionType: 'LONG' }],
+  };
   const ctx = context(accounts, balance, { PortfolioResponse: { AccountPortfolio: [row] } });
   expect(await driver.snapshot(ctx)).toMatchObject({
     cash: 14,
     availableCash: 12,
-    positions: [{ ticker: 'IBM', qty: 3, avgPrice: 110 }],
+    positions: [{ ticker: 'IBM', qty: 3, avgPrice: 110, markPrice: 120 }],
   });
   const [url, init] = ctx.fetch.mock.calls[1]!;
   expect(url).toBe('https://apisb.etrade.com/v1/accounts/AB_cd/balance.json?instType=BROKERAGE&realTimeNAV=true');
@@ -144,4 +147,21 @@ it('returns a definitive refusal for a blocked preview and leaves a pending canc
     filledQty: 1,
     avgPrice: 119,
   });
+});
+
+it('collects active orders across markers and checks preview term before submission', async () => {
+  const row = {
+    orderType: 'EQ',
+    orderId: 981,
+    OrderDetail: [{ ...detail, status: 'OPEN', Instrument: [{ ...instrument, orderedQuantity: 2 }] }],
+  };
+  const first = { OrdersResponse: { Order: [row], marker: 'next' } };
+  const ctx = context(accounts, first, orders('EXECUTED'));
+  expect(await driver.openOrders!(ctx)).toEqual([
+    { venueOrderId: '981', ticker: 'IBM', side: 'buy', qty: 2, price: 120, filledQty: 1, filledNotional: 119 },
+  ]);
+  await expect(driver.openOrders!(context(accounts, first, first))).rejects.toThrow();
+  const gtc = context(accounts, { PreviewOrderResponse: preview });
+  await expect(driver.place(gtc, { ...ticket, timeInForce: 'GTC' })).rejects.toMatchObject({ code: 'rejected' });
+  expect(gtc.fetch).toHaveBeenCalledTimes(2);
 });

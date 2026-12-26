@@ -4,4 +4,6 @@
 
 连接[活跃现金经纪账户](https://apisb.etrade.com/docs/api/account/api-account-v1.html)，按 [余额](https://apisb.etrade.com/docs/api/account/api-balance-v1.html) 和 [持仓](https://apisb.etrade.com/docs/api/account/api-portfolio-v1.html) 读取美元资金和美股多头。多页持仓、非股票、空头会阻止下单。沙箱样本若不符合上述条件，驱动同样拒绝执行。
 
-[委托](https://apisb.etrade.com/docs/api/order/api-order-v1.html) 只支持整股、常规时段、当日限价。先预览，核对账户、标的、方向、价格、数量。预览有提示时暂停，须在券商端审核。提交和预览沿用同一客户单号，查单最多读取 10 页近期委托。撤单后回查最终状态。测试只使用离线响应，沙箱不能验证真实撮合。
+[委托](https://apisb.etrade.com/docs/api/order/api-order-v1.html) 只支持整股、常规时段、DAY、GTC、IOC 或 FOK 限价。先预览，核对账户、标的、方向、价格、数量。预览有提示时暂停，须在券商端审核。提交和预览沿用同一客户单号，查单最多读取 10 页近期委托。撤单后回查最终状态。测试只使用离线响应，沙箱不能验证真实撮合。
+
+持仓按券商市值除以股数估值。挂单按 marker 分页核对，包含撤销待确认的委托，最多读取 10 页，分页不完整即停止。
