@@ -7,18 +7,24 @@ async function expectCompactTopics(shelf: Locator) {
     const label = button.querySelector('span')!.getBoundingClientRect();
     const count = button.querySelector('strong')!.getBoundingClientRect();
     return {
-      width: button.offsetWidth, height: button.offsetHeight,
-      gap: Math.min(label.left, count.left) - art.right,
+      top: button.offsetTop, width: button.offsetWidth, height: button.offsetHeight,
+      gap: Math.min(label.top, count.top) - art.bottom,
+      textGap: count.left - label.right,
+      aligned: Math.abs(label.top - count.top) < 2,
       overflow: button.scrollWidth - button.clientWidth,
     };
   }));
   expect(cards.length).toBeGreaterThan(1);
+  expect(new Set(cards.map(card => card.top)).size).toBe(1);
   for (const card of cards) {
-    expect(card.width).toBeLessThanOrEqual(136);
+    expect(card.width).toBeLessThanOrEqual(116);
     expect(card.height).toBeGreaterThanOrEqual(44);
     expect(card.height).toBeLessThanOrEqual(60);
     expect(card.gap).toBeGreaterThanOrEqual(0);
-    expect(card.gap).toBeLessThanOrEqual(12);
+    expect(card.gap).toBeLessThanOrEqual(4);
+    expect(card.aligned).toBe(true);
+    expect(card.textGap).toBeGreaterThanOrEqual(0);
+    expect(card.textGap).toBeLessThanOrEqual(8);
     expect(card.overflow).toBeLessThanOrEqual(1);
   }
 }
@@ -81,5 +87,11 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
     await expectCompactTopics(shelf);
     expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await root.screenshot({ path: testInfo.outputPath(`prediction-${width}.png`) });
+    if (width === 390 && await shelf.evaluate(node => node.scrollWidth > node.clientWidth)) {
+      await shelf.hover();
+      await page.mouse.wheel(1200, 0);
+      await expect(shelf.locator('button').last()).toBeInViewport({ ratio: 0.98 });
+      await expect(root).toHaveAttribute('data-category', 'prediction');
+    }
   }
 });

@@ -19,9 +19,15 @@ export function TopicShelf({ counts, active, rows, now, choose, t }: {
       <b>{t('prediction.topic.heading')}</b>
       <span role="status">{t('prediction.topic.summary', { count: rows.length, soon })}</span>
     </div>
-    <div className="dsh-invest-market-topic-grid">
+    <div className="dsh-invest-market-topic-grid" onPointerDown={event => {
+      // 有溢出时把触摸横滑留给分类条，避免外层行情翻页。
+      if (event.currentTarget.scrollWidth > event.currentTarget.clientWidth) event.stopPropagation();
+    }}>
       {options.map(key => <button type="button" key={key} data-topic={key} aria-pressed={active === key}
-        onClick={() => choose(active === key ? 'all' : key)}>
+        onClick={event => {
+          event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+          choose(active === key ? 'all' : key);
+        }}>
         <span>{t('prediction.topic.' + key)}</span>
         <strong>{key === 'all' ? total : counts.get(key)}</strong>
         <TopicArt topic={key} />

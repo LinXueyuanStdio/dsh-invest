@@ -9,24 +9,26 @@ export const PREDICTION_CSS = `
 .dsh-invest-market-topic-shelf [role=status] { font-size: 12px; color: var(--market-text-soft); }
 .dsh-invest-market-topic-grid {
   display: grid;
-  /* 空轨道保留列宽，少量类别和末行都不拉伸。 */
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 106px), 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(96px, 10% - 6px, 112px);
   gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
 }
 .dsh-invest-market-topic-grid button {
   --tint: color-mix(in srgb, var(--topic) 13%, var(--market-card));
   display: grid;
-  grid-template-columns: minmax(0, 52px) max-content;
-  grid-template-rows: auto auto;
+  grid-template-columns: repeat(2, max-content);
   place-content: center;
-  justify-items: start;
-  column-gap: 5px;
-  max-width: 132px;
-  min-height: 54px;
-  padding: 5px 7px;
+  place-items: center;
+  gap: 1px 5px;
+  scroll-snap-align: start;
+  padding: 2px 5px 3px;
   border: 1px solid color-mix(in srgb, var(--topic) 25%, transparent);
   border-radius: 10px;
-  background: linear-gradient(110deg, color-mix(in srgb, var(--topic) 32%, var(--market-card)), var(--tint) 80%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--topic) 29%, var(--market-card)), var(--tint) 80%);
   color: var(--market-text);
   font: inherit;
   font-size: 12px;
@@ -34,14 +36,12 @@ export const PREDICTION_CSS = `
   font-weight: 500;
   cursor: pointer;
 }
-.dsh-invest-market-topic-grid button span { align-self: end; }
-.dsh-invest-market-topic-grid strong { font-size: 17px; font-weight: 600; line-height: 1.2; }
+.dsh-invest-market-topic-grid strong { font-size: 14px; font-weight: 600; line-height: 1.1; }
 .dsh-invest-market-topic-grid svg {
-  grid-column: 1;
-  grid-row: 1 / 3;
-  align-self: center;
-  width: 100%;
-  height: 42px;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  width: 43px;
+  height: 36px;
   color: var(--topic);
 }
 .dsh-invest-market-topic-grid [aria-pressed=true] {
@@ -49,7 +49,7 @@ export const PREDICTION_CSS = `
   border-color: var(--topic);
   box-shadow: inset 0 0 0 1.5px var(--topic);
 }
-.dsh-invest-market-topic-grid button:focus-visible { outline: 2px solid var(--market-accent); outline-offset: 2px; }
+.dsh-invest-market-topic-grid button:focus-visible { outline: 2px solid var(--market-accent); outline-offset: -3px; }
 .dsh-invest-market-topic-tag {
   display: inline-flex;
   align-items: center;
