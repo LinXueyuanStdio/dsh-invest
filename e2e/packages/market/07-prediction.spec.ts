@@ -1,5 +1,27 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { openMarket, openMarketTab, skipUnavailableBoards } from '../../support/market.ts';
+
+async function expectCompactTopics(shelf: Locator) {
+  const cards = await shelf.locator('button').evaluateAll(buttons => buttons.map(button => {
+    const art = button.querySelector('svg')!.getBoundingClientRect();
+    const label = button.querySelector('span')!.getBoundingClientRect();
+    const count = button.querySelector('strong')!.getBoundingClientRect();
+    return {
+      width: button.offsetWidth, height: button.offsetHeight,
+      gap: Math.min(label.left, count.left) - art.right,
+      overflow: button.scrollWidth - button.clientWidth,
+    };
+  }));
+  expect(cards.length).toBeGreaterThan(1);
+  for (const card of cards) {
+    expect(card.width).toBeLessThanOrEqual(136);
+    expect(card.height).toBeGreaterThanOrEqual(44);
+    expect(card.height).toBeLessThanOrEqual(60);
+    expect(card.gap).toBeGreaterThanOrEqual(0);
+    expect(card.gap).toBeLessThanOrEqual(12);
+    expect(card.overflow).toBeLessThanOrEqual(1);
+  }
+}
 
 test('预测市场按平台浏览、切换排序并打开结果详情', async ({ page }, testInfo) => {
   const root = await openMarket(page);
@@ -14,6 +36,7 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
   await root.screenshot({ path: testInfo.outputPath('sidebar.png') });
   const shelf = panel.locator('.dsh-invest-market-topic-grid');
   await expect(shelf).toBeVisible();
+  await expectCompactTopics(shelf);
   const topic = shelf.locator('button').nth(1);
   await topic.focus();
   await page.keyboard.press('Enter');
@@ -33,6 +56,7 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
   await expect(page.locator('.dsh-invest-app[data-nav-autohide="true"]:visible').last())
     .toHaveAttribute('data-nav-revealed', 'false', { timeout: 10_000 });
   await expect(page.locator('.dsh-invest-nav:visible').last()).toHaveCSS('opacity', '0');
+  await expectCompactTopics(shelf);
   await root.screenshot({ path: testInfo.outputPath('wide.png') });
   const tokenBoard = panel.locator('[data-section="prediction-fortytwo"]');
   const expand = tokenBoard.locator('button[aria-expanded]').first();
@@ -54,6 +78,7 @@ test('预测市场按平台浏览、切换排序并打开结果详情', async ({
     await page.setViewportSize({ width, height: 920 });
     await expect(root.locator('[role="tab"][aria-selected="true"]')).toBeInViewport({ ratio: 0.99 });
     await expect(first).toBeVisible();
+    await expectCompactTopics(shelf);
     expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await root.screenshot({ path: testInfo.outputPath(`prediction-${width}.png`) });
   }

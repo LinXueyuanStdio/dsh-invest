@@ -2,7 +2,6 @@ export const PREDICTION_CSS = `
 .dsh-invest-market-topic-shelf {
   order: -1;
   min-width: 0;
-  container: topics / inline-size;
   color: var(--market-text);
   font-variant-numeric: tabular-nums;
 }
@@ -10,40 +9,39 @@ export const PREDICTION_CSS = `
 .dsh-invest-market-topic-shelf [role=status] { font-size: 12px; color: var(--market-text-soft); }
 .dsh-invest-market-topic-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  /* 空轨道保留列宽，少量类别和末行都不拉伸。 */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 106px), 1fr));
+  gap: 6px;
 }
 .dsh-invest-market-topic-grid button {
-  --tint: color-mix(in srgb, var(--topic) 16%, var(--market-card));
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
+  --tint: color-mix(in srgb, var(--topic) 13%, var(--market-card));
   display: grid;
+  grid-template-columns: minmax(0, 52px) max-content;
+  grid-template-rows: auto auto;
+  place-content: center;
   justify-items: start;
-  align-content: center;
-  gap: 4px;
+  column-gap: 5px;
+  max-width: 132px;
+  min-height: 54px;
+  padding: 5px 7px;
   border: 1px solid color-mix(in srgb, var(--topic) 25%, transparent);
-  border-radius: 13px;
-  background: linear-gradient(112deg, var(--tint) 30%, color-mix(in srgb, var(--topic) 37%, var(--market-card)));
+  border-radius: 10px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--topic) 32%, var(--market-card)), var(--tint) 80%);
   color: var(--market-text);
-  padding: 10px 6px 10px 12px;
-  min-height: 78px;
-  text-align: start;
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.3;
   font-weight: 500;
   cursor: pointer;
 }
-.dsh-invest-market-topic-grid strong { font-size: 21px; font-weight: 600; line-height: 1.1; }
+.dsh-invest-market-topic-grid button span { align-self: end; }
+.dsh-invest-market-topic-grid strong { font-size: 17px; font-weight: 600; line-height: 1.2; }
 .dsh-invest-market-topic-grid svg {
-  pointer-events: none;
-  position: absolute;
-  z-index: -1;
-  bottom: 0;
-  right: 0;
-  width: min(56%, 104px);
-  height: auto;
-  max-height: 100%;
+  grid-column: 1;
+  grid-row: 1 / 3;
+  align-self: center;
+  width: 100%;
+  height: 42px;
   color: var(--topic);
 }
 .dsh-invest-market-topic-grid [aria-pressed=true] {
@@ -81,44 +79,25 @@ export const PREDICTION_CSS = `
 @container (min-width: 1300px) {
   .dsh-invest-market-topic-shelf { flex: 0 0 100%; }
 }
-@container topics (max-width: 599px) {
-  .dsh-invest-market-topic-grid button:where(:last-child:nth-child(odd)) { grid-column: 1 / -1; }
-}
-@container topics (min-width: 340px) and (max-width: 599px) {
-  .dsh-invest-market-topic-grid:has(> :nth-child(9):last-child) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
+@container (min-width: 1380px) {
+  .dsh-invest-market-topic-shelf {
+    display: grid;
+    grid-template-columns: fit-content(245px) minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
   }
-  .dsh-invest-market-topic-grid:has(> :nth-child(9):last-child) button {
-    grid-column: auto;
-    padding-inline-start: 9px;
-    min-height: 72px;
-    align-content: space-between;
+  .dsh-invest-market-topic-shelf .dsh-invest-market-depth-title {
+    flex-direction: column;
+    align-items: flex-start;
+    margin-bottom: 0;
   }
-  .dsh-invest-market-topic-grid:has(> :nth-child(9):last-child) svg { width: 54%; }
-}
-@container topics (min-width: 600px) and (max-width: 1159px) {
-  .dsh-invest-market-topic-grid:has(> :nth-child(3n):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@container topics (min-width: 600px) {
-  .dsh-invest-market-topic-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .dsh-invest-market-topic-grid button { min-height: 88px; }
-}
-@container topics (min-width: 1160px) {
-  .dsh-invest-market-topic-grid { grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); }
-}
-@container topics (min-width: 1160px) and (max-width: 1451px) {
-  .dsh-invest-market-topic-grid:has(> :nth-child(10)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-}
-@container topics (min-width: 1160px) and (max-width: 1305px) {
-  .dsh-invest-market-topic-grid:has(> :nth-child(9):last-child) { grid-template-columns: repeat(9, minmax(0, 1fr)); }
 }
 @media (hover: hover) {
   .dsh-invest-market-topic-grid button:hover { border-color: var(--topic); }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .dsh-invest-market-topic-grid svg { transition: transform .22s ease-out; }
-  .dsh-invest-market-topic-grid button:hover svg { transform: translate(-3px,-2px) rotate(-4deg); }
+  .dsh-invest-market-topic-grid button:hover svg { transform: translateY(-1px) rotate(-4deg); }
 }
 
 .dsh-invest-market-prediction-tools,
