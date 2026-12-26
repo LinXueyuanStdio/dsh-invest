@@ -48,7 +48,7 @@ describe('useDataset history', () => {
       write: vi.fn(),
     };
     const data = fakeData();
-    (data as unknown as { peek: unknown }).peek = () => ({ data: { n: 1 }, asOf: 1, stale: true });
+    (data.scene as unknown as { peek: unknown }).peek = () => ({ data: { n: 1 }, asOf: 1, stale: true });
     mounted = mount(createElement(Probe, { data, history }));
     expect(mounted.text()).toBe('1');
     await settle();
@@ -63,7 +63,7 @@ describe('useDataset history', () => {
       write: vi.fn(),
     };
     const data = fakeData();
-    (data as unknown as { peek: unknown }).peek = () => ({ data: { n: 1 }, asOf: 1, stale: true });
+    (data.scene as unknown as { peek: unknown }).peek = () => ({ data: { n: 1 }, asOf: 1, stale: true });
     mounted = mount(createElement(Probe, { data, history }));
     expect(mounted.text()).toBe('1');
     await settle();
@@ -78,7 +78,7 @@ describe('useDataset history', () => {
     };
     const data = fakeData();
     let emit: ((frame: { data: unknown; asOf: number }) => void) | undefined;
-    (data as unknown as { subscribe: unknown }).subscribe = (
+    (data.scene as unknown as { subscribe: unknown }).subscribe = (
       _id: string,
       _params: unknown,
       onData: (frame: { data: unknown; asOf: number }) => void,
