@@ -1,0 +1,107 @@
+import { createHmac, randomBytes } from 'node:crypto';
+import { identifier, json, list, number, record } from 'dsh-invest-broker';
+import type { BrokerContext, BrokerDriver, OrderRef, Progress } from 'dsh-invest-broker';
+
+function ticker(raw: string) {
+  if (!/^\d{5}$/.test(raw) || raw === '00000') throw new Error('Expected a five-digit HK symbol');
+  return raw;
+}
+
+function account(ctx: BrokerContext) {
+  const { accountId } = ctx.credentials;
+  if (ctx.mode !== 'live' || !accountId || !/^P\d+$/.test(accountId)) throw new Error('HK cash account required');
+  return { AccountID: accountId, AccountType: 'U' };
+}
+
+function check(ctx: BrokerContext, row: Record<string, unknown>) {
+  const expected = account(ctx);
+  if (row.AccountID !== expected.AccountID || row.AccountType !== expected.AccountType) throw new Error('Chief account mismatch');
+}
+
+async function request(ctx: BrokerContext, path: string, method: 'GET' | 'POST', params: Record<string, string>) {
+  const { appId, secret } = ctx.credentials;
+  if (!appId || !secret || !/^[\w+/\-]+={0,2}$/.test(secret)) throw new Error('Chief credentials required');
+  const nonce = randomBytes(8).toString('hex');
+  const timestamp = String(ctx.now());
+  const query = new URLSearchParams(params);
+  query.sort();
+  const data = method === 'GET' ? query.toString() : JSON.stringify(params);
+  const sign = createHmac('sha256', Buffer.from(secret, 'base64url'))
+    .update('appid=' + appId + '.nonce=' + nonce + '.timestamp=' + timestamp + '.' + data)
+    .digest('base64url');
+  const url = 'http://127.0.0.1:9001/api/v1/' + path + (method === 'GET' ? '?' + data : '');
+  const result = record(await json(ctx, url, {
+    method, headers: { appid: appId, nonce, timestamp, sign, 'Content-Type': 'application/json' },
+    body: method === 'POST' ? data : undefined,
+  }));
+  if (result.code !== 0 && result.code !== 200) throw new Error('Chief request failed');
+  return record(result.data);
+}
+
+function orderNo(value: unknown) {
+  const id = identifier(value);
+  if (!/^\d+$/.test(id) || /^0+$/.test(id)) throw new Error('Missing Chief order number');
+  return id;
+}
+
+async function status(ctx: BrokerContext, ref: OrderRef): Promise<Progress> {
+  account(ctx);
+  const row = await request(ctx, 'stock/order/listSingle', 'GET', { OrderNo: orderNo(ref.venueOrderId) });
+  check(ctx, row);
+  if (orderNo(row.OrderNo) !== ref.venueOrderId || row.Exchange !== 'HKG' || row.Currency !== 'HKD') {
+    throw new Error('Chief order mismatch');
+  }
+  const state = identifier(row.Status);
+  const filledQty = number(row.CumQty);
+  const total = number(row.OrderQty);
+  const done = ['801', '802', '831', '832'].includes(state);
+  if (total <= 0 || filledQty < 0 || filledQty > total || (done && filledQty !== total)) throw new Error('Invalid Chief fill');
+  const open = /^(?:[1235679](?:01|11|13|21|22|23)|20[23479]|509|[23567]29|QUEUE)$/.test(state);
+  return {
+    status: done ? 'filled' : ['402', '403'].includes(state) ? 'canceled' : state === '401' ? 'rejected' : open ? 'open' : 'unknown',
+    filledQty, avgPrice: filledQty ? number(row.AvgFilledPrice) : undefined,
+  };
+}
+
+export const driver: BrokerDriver = {
+  id: 'chief', label: 'Chief Open Link', currency: 'HKD', modes: ['live'], priceStep: 0.001,
+  fields: [
+    { key: 'accountId', label: 'HK cash account (P…)', secret: false, required: true },
+    { key: 'appId', label: 'APPID', secret: false, required: true },
+    { key: 'secret', label: 'SECRET (Base64)', secret: true, required: true },
+  ],
+  ticker,
+  async snapshot(ctx) {
+    const id = account(ctx);
+    const funds = await request(ctx, 'user/balance/summary', 'GET', id);
+    check(ctx, funds);
+    if (funds.Currency !== 'HKD') throw new Error('HKD balance required');
+    const holdings = await request(ctx, 'user/balance/detail', 'POST', { ...id, Exchange: 'HK' });
+    check(ctx, holdings);
+    return {
+      cash: number(funds.Ledger), availableCash: number(funds.curAvail), equity: number(funds.NetAV),
+      positions: list(holdings.instrumentBalanceDetailVos).map(row => {
+        check(ctx, row);
+        if (row.Currency !== 'HKD' || row.Exchange !== 'HKG') throw new Error('Expected HKD holdings');
+        return { ticker: ticker(identifier(row.Symbol)), qty: number(row.AllLedger), availableQty: number(row.MaxSellLedger), avgPrice: number(row.AvgPx) };
+      }),
+    };
+  },
+  async place(ctx, order) {
+    const result = await request(ctx, 'stock/order/create', 'POST', {
+      ...account(ctx), Exchange: 'HKG', Symbol: ticker(order.ticker), BuySell: order.side === 'buy' ? 'B' : 'S',
+      Qty: String(order.qty), Price: String(order.price), OrderType: 'LL', Channel: 'K', IsHeld: 'N', TimeInForce: 'DAY',
+    });
+    if (result.RejectCode || String(result.Status) === '401') throw new Error('Chief rejected order');
+    return orderNo(result.OrderNo);
+  },
+  status,
+  async cancel(ctx, ref) {
+    // 撤单请求只有单号，先核对原单所属账户。
+    const prior = await status(ctx, ref);
+    if (prior.status !== 'open') return prior.status === 'canceled';
+    const reply = await request(ctx, 'stock/order/cancel', 'POST', { OrderNo: ref.venueOrderId, Channel: 'K' });
+    if (orderNo(reply.OrderNo) !== ref.venueOrderId) throw new Error('Chief cancel mismatch');
+    return (await status(ctx, ref)).status === 'canceled';
+  },
+};

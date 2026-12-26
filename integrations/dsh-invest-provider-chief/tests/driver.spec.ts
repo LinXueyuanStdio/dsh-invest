@@ -1,0 +1,41 @@
+import { createHmac } from 'node:crypto';
+import { expect, it, vi } from 'vitest';
+import type { BrokerContext } from 'dsh-invest-broker';
+import { driver } from '../src/driver.ts';
+
+const id = { AccountID: 'P123', AccountType: 'U' };
+const ref = { venueOrderId: '0123', clientOrderId: 'c' };
+const open = { ...id, Currency: 'HKD', Exchange: 'HKG', OrderNo: '0123', Status: '601', CumQty: 1, OrderQty: 2, AvgFilledPrice: 21 };
+const ticket = { ticker: '00700', side: 'sell' as const, qty: 2, price: 21, clientOrderId: 'c' };
+function fixture(...rows: unknown[]) {
+  const fetch = vi.fn<BrokerContext['fetch']>(async () => ({ status: 200, text: async () => JSON.stringify({ code: 0, data: rows.shift() }) }));
+  return { mode: 'live' as const, now: () => 123, credentials: { appId: 'app', secret: 'YWJj', accountId: 'P123' }, fetch };
+}
+it('signs sorted queries and maps HK balances', async () => {
+  const ctx = fixture({ ...id, Currency: 'HKD', Ledger: '42', curAvail: 30, NetAV: 84 },
+    { ...id, instrumentBalanceDetailVos: [{ ...open, Symbol: '00700', AllLedger: 2, MaxSellLedger: 1, AvgPx: 21 }] });
+  expect(await driver.snapshot(ctx)).toEqual({ cash: 42, availableCash: 30, equity: 84, positions: [{ ticker: '00700', qty: 2, availableQty: 1, avgPrice: 21 }] });
+  const [url, options] = ctx.fetch.mock.calls[0]!;
+  const query = 'AccountID=P123&AccountType=U';
+  expect(url).toBe('http://127.0.0.1:9001/api/v1/user/balance/summary?' + query);
+  expect(options!.headers!.sign).toBe(createHmac('sha256', 'abc').update('appid=app.nonce=' + options!.headers!.nonce + '.timestamp=123.' + query).digest('base64url'));
+});
+it('places LL DAY and preserves partial fills through cancellation', async () => {
+  const ctx = fixture(open, open, open, { OrderNo: '0123' }, { ...open, Status: '402' });
+  expect(await driver.place(ctx, ticket)).toBe('0123');
+  expect(JSON.parse(ctx.fetch.mock.calls[0]![1]!.body!)).toMatchObject({ ...id, Symbol: '00700', BuySell: 'S', OrderType: 'LL', TimeInForce: 'DAY' });
+  expect(await driver.status(ctx, ref)).toEqual({ status: 'open', filledQty: 1, avgPrice: 21 });
+  expect(await driver.cancel(ctx, ref)).toBe(true);
+  expect(await driver.cancel(fixture(open, open, open), ref)).toBe(false);
+});
+it('blocks other accounts, markets and uncertain retries', async () => {
+  const ctx = fixture({ ...open, AccountID: 'P321' });
+  await expect(driver.cancel(ctx, ref)).rejects.toThrow();
+  await expect(driver.place({ ...ctx, mode: 'testnet' }, ticket)).rejects.toThrow();
+  expect(ctx.fetch).toHaveBeenCalledTimes(1);
+  expect(() => driver.ticker('AAPL')).toThrow();
+  const missing = fixture({});
+  await expect(driver.place(missing, ticket)).rejects.toThrow();
+  expect(missing.fetch).toHaveBeenCalledTimes(1);
+  expect((await driver.status(fixture({ ...open, Status: '999' }), ref)).status).toBe('unknown');
+});
