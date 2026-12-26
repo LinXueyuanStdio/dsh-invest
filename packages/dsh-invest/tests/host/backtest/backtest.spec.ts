@@ -32,6 +32,7 @@ import {
 import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { investDir } from '../../../src/host/paths.ts';
 import { isActionErrorCode, type ActionResult } from '../../../src/shared/actions.ts';
+import { seededCharts } from '../helpers/charts.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
 import type {
   IndicatorEngine,
@@ -1112,6 +1113,7 @@ async function actionNames(
 describe('经 apply 注册的宿主动作', () => {
   test('没有客户端与 WebSocket:backtest.run 从清单可发现并跑完', async () => {
     const base = join(investDir(root), 'backtest');
+    await seededCharts(root).ensure();
     await writeRun({ base });
     const previous = process.env.DSH_INVEST_WORKSPACE;
     process.env.DSH_INVEST_WORKSPACE = root;
@@ -1143,6 +1145,7 @@ describe('经 apply 注册的宿主动作', () => {
 
   test('工具调用用 exec 的会话 cwd 当回测根(不依赖 DSH_INVEST_WORKSPACE)', async () => {
     const base = join(investDir(root), 'backtest');
+    await seededCharts(root).ensure();
     await writeRun({ base });
     const previous = process.env.DSH_INVEST_WORKSPACE;
     delete process.env.DSH_INVEST_WORKSPACE;
