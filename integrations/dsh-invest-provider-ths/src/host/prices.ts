@@ -17,6 +17,7 @@ function pricePath(market: Market) {
 
 function classifyError(error: unknown) {
   if (error instanceof ApiError && (error.code === 'not-covered' || error.code === 'rate-limited')) return error.code;
+  if (error instanceof ApiError && error.code === 'unconfigured') return 'not-covered';
   return 'upstream-error' as const;
 }
 
@@ -34,7 +35,7 @@ function barOf(row: Row, tf: string): Bar {
   const high = numberOf(row.high_price);
   const low = numberOf(row.low_price);
   const close = numberOf(row.close_price);
-  if (!date || !open || !high || !low || !close || low < 0 || high < Math.max(open, close) || low > Math.min(open, close)) malformed();
+  if (!date || date < 0 || date > 8e15 || !open || !high || !low || !close || low < 0 || high < Math.max(open, close) || low > Math.min(open, close)) malformed();
   return {
     eventTime: periodStart(date, tf) as Bar['eventTime'], open, high, low, close,
     volume: numberOf(row.volume), amount: numberOf(row.turnover),
@@ -43,10 +44,12 @@ function barOf(row: Row, tf: string): Bar {
 
 export function historyOf(client: ThsClient, market: Market): HistoryFacet {
   const equity = market.asset === 'equity';
+  // The ETF wire has adjust: null but the published prices are forward-adjusted.
+  const defaultAdjust = market.asset === 'etf' ? 'qfq' : 'none';
   return {
     caps: {
       timeframes: equity ? ['1d', '1w', '1M'] : ['1d'], pageSize: 2500,
-      adjust: equity ? ['none', 'qfq', 'hfq'] : ['none'],
+      adjust: equity ? ['none', 'qfq', 'hfq'] : [defaultAdjust],
       ...(equity ? { planes: { stock: 'stock:cn' } } : {}),
     },
     classifyError,
@@ -54,20 +57,21 @@ export function historyOf(client: ThsClient, market: Market): HistoryFacet {
       const code = market.fullCode(series.symbol);
       if (!code || series.venue !== market.id || series.family !== market.family) throw new ApiError('not-covered', 'Unknown THS instrument');
       const tf = series.timeframe;
-      const adjust = series.adjust ?? 'none';
+      const adjust = series.adjust ?? defaultAdjust;
       if (tf !== '1d' && (!equity || (tf !== '1w' && tf !== '1M'))) invalid('Unsupported THS interval');
-      if (!equity && adjust !== 'none') invalid('Adjustment not supported');
+      if (!equity && adjust !== defaultAdjust) invalid('Adjustment not supported');
       if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isFinite(to) || (from !== undefined && (!Number.isFinite(from) || from > to))) {
         invalid('Invalid THS history window');
       }
       const count = Math.min(limit, 2500);
       const span = tf === '1M' ? 31 : tf === '1w' ? 7 : 2;
       const boundary = new Date(to);
-      boundary.setUTCFullYear(boundary.getUTCFullYear() - (market.asset === 'etf' ? 5 : 10));
-      if (market.asset === 'index') {
-        boundary.setTime(periodStart(Date.now(), '1d'));
-        boundary.setUTCFullYear(boundary.getUTCFullYear() - 5);
-        if (to < boundary.getTime()) throw new ApiError('not-covered', 'Index history covers the last five years');
+      boundary.setUTCFullYear(boundary.getUTCFullYear() - (equity ? 10 : 5));
+      if (!equity) {
+        const earliest = new Date(periodStart(Date.now(), '1d'));
+        earliest.setUTCFullYear(earliest.getUTCFullYear() - 5);
+        boundary.setTime(Math.max(+boundary, +earliest - SHANGHAI));
+        if (to < +boundary) throw new ApiError('not-covered', 'THS only covers the last five years');
       }
       const start = Math.max(0, boundary.getTime(), periodStart(from ?? to - (count * span + 14) * DAY, tf) - SHANGHAI);
       const interval = tf === '1M' ? '1mo' : tf;

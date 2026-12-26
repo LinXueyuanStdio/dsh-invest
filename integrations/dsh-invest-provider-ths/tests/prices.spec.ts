@@ -75,3 +75,24 @@ it('rejects index windows entirely outside coverage and omits adjust from index 
   await index.facets.history!.fetch({ series: id }, api);
   expect(api.fetchJson.mock.calls[0]![0]).not.toContain('adjust');
 });
+
+it('keeps index symbols distinct from bare A-share tickers', () => {
+  const index = manifests(new ThsClient(() => undefined, () => 'key')).find(v => v.assetClass === 'index')!;
+  const symbols = index.markets[0]!.symbols;
+  if (!('matches' in symbols)) throw new Error('Expected a symbol matcher');
+  expect(symbols.matches('000001')).toBe(false);
+  expect(symbols.matches('000001.SH')).toBe(true);
+});
+
+it('advertises only forward-adjusted ETF bars even when the wire adjustment is null', async () => {
+  const etf = manifests(new ThsClient(() => undefined, () => 'key')).find(v => v.id === 'ths.sh.etf')!;
+  const history = etf.facets.history!;
+  const id = { ...series, venue: etf.id, family: 'etf', symbol: '510300' } as const;
+  const api = port({ item: [bar], adjust: null });
+  expect(history.caps.adjust).toEqual(['qfq']);
+  await expect(history.fetch({ series: { ...id, adjust: 'none' } }, api)).rejects.toMatchObject({ code: 'bad-args' });
+  await expect(history.fetch({ series: id, to: Date.UTC(2000, 1) }, api)).rejects.toMatchObject({ code: 'not-covered' });
+  expect((await history.fetch({ series: id, to: at + 86400000 }, api)).bars).toHaveLength(1);
+  expect(api.fetchJson).toHaveBeenCalledTimes(1);
+  expect(api.fetchJson.mock.calls[0]![0]).not.toContain('adjust');
+});

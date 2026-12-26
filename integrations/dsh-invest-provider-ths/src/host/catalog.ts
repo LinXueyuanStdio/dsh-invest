@@ -75,7 +75,9 @@ export function manifests(client: ThsClient): VenueManifest[] {
     zh: '指数与板块', en: 'Indices', ticker: '000300.SH',
     market: {
       id: 'ths.cn.index', asset: 'index', family: 'stock', codes: 'a-share-index',
-      fullCode: indexCode,
+      // A bare 000001 is also a Shenzhen stock. Only the index detail scene
+      // can infer a suffix because its input is explicitly an index.
+      fullCode: raw => raw.includes('.') ? indexCode(raw) : undefined,
       ticker: row => typeof row.thscode === 'string' ? row.thscode : undefined,
     },
   });
