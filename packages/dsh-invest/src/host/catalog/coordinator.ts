@@ -15,7 +15,7 @@ import type {
 } from '../../shared/invest/catalog.ts';
 import { isCatalogBlockingError } from '../../shared/invest/catalog.ts';
 import type { FetchJson } from '../feed/index.ts';
-import { createWebSocketOpener } from '../feed/ws.ts';
+import { egressPortOf } from '../feed/tcp.ts';
 import type { CatalogArbiter } from './arbiter.ts';
 import { retryDelayMs } from './backoff.ts';
 import { nextRefreshAt } from './clock.ts';
@@ -227,10 +227,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
   const readOne = async (source: CatalogSource, slot: string, workspace?: string): Promise<CatalogContribution> => {
     const decl = options.registry.slot(slot);
     if (decl === undefined) throw new Error(`没有 slot ${slot}`);
-    const port = {
-      fetchJson: await options.fetchJsonFor(workspace === undefined ? {} : { workspace }),
-      openWebSocket: createWebSocketOpener(),
-    };
+    const port = egressPortOf(await options.fetchJsonFor(workspace === undefined ? {} : { workspace }));
     /*
      * 超时按 slot 声明取值:全量目录一次要走几十上百页,用缺省的 2 分钟会在
      * 走完之前被 abort。其它源仍用协调器的缺省。

@@ -124,6 +124,7 @@ function openTunnel(
   host: string,
   port: number,
   signal?: AbortSignal,
+  paused = false,
 ): Promise<Socket> {
   /*
    * 不能走 `http.request`：宿主/环境可能设置 `NODE_USE_ENV_PROXY`，那会把「到
@@ -153,6 +154,7 @@ function openTunnel(
       buffer = Buffer.concat([buffer, chunk]);
       const end = buffer.indexOf('\r\n\r\n');
       if (end < 0) return;
+      if (paused) socket.pause();
       socket.off('data', onData);
       const head = buffer.subarray(0, end).toString('latin1');
       const status = Number(/^HTTP\/1\.[01] (\d{3})/i.exec(head)?.[1] ?? 0);
@@ -176,6 +178,11 @@ function openTunnel(
       ].join('\r\n'));
     });
   });
+}
+
+/** 字节流用异步迭代器读取，提前暂停，保留 CONNECT 响应后跟着的首段。 */
+export function openTcpTunnel(proxy: ProxyEndpoint, address: string, port: number, signal: AbortSignal): Promise<Socket> {
+  return openTunnel(proxy, address, port, signal, true);
 }
 
 /** 只认一条已连通的 socket 的 agent:`http` 客户端因此不会另拨一条连接。 */

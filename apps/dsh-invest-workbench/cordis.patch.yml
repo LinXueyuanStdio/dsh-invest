@@ -185,6 +185,10 @@
     - id: dsh-invest-provider-lixinger
       name: dsh-invest-provider-lixinger
 
+    # BaoStock 沪深 A 股历史行情、上市与退市日期、交易日历
+    - id: dsh-invest-provider-baostock
+      name: dsh-invest-provider-baostock
+
     # ── A 股行情与基本面:TuShare(Token;目录 + 日/周/月 K 线 + 七个 dataset)──
     - id: dsh-invest-provider-tushare
       name: dsh-invest-provider-tushare

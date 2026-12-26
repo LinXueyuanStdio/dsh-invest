@@ -14,7 +14,7 @@
  */
 
 import { FeedError, type FeedBar, type FetchJson, type Venue, type VenueSymbol } from '../feed/index.ts';
-import { createWebSocketOpener } from '../feed/ws.ts';
+import { egressPortOf } from '../feed/tcp.ts';
 import { InvestError } from '../../shared/invest/errors.ts';
 import { marketKey, type Adjust } from '../../shared/invest/identity.ts';
 import { projectVenueInfo } from '../../shared/invest/projection.ts';
@@ -298,7 +298,7 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
             ...(query.limit === undefined ? {} : { limit: query.limit }),
             ...(query.session === undefined ? {} : { session: query.session }),
             ...(query.credentials === undefined ? {} : { credentials: query.credentials }),
-          }, { fetchJson: ports.fetchJson, openWebSocket: createWebSocketOpener() }));
+          }, egressPortOf(ports.fetchJson)));
           return page.bars.map(feedBarOf);
         },
       }),
@@ -313,10 +313,7 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
           const seen = new Set<string>();
           const out: VenueSymbol[] = [];
           for (const entry of covered) {
-            const rows = await tracked(() => catalog.list(entry.id, {
-              fetchJson: ports.fetchJson,
-              openWebSocket: createWebSocketOpener(),
-            }));
+            const rows = await tracked(() => catalog.list(entry.id, egressPortOf(ports.fetchJson)));
             for (const row of rows) {
               // 旧 `VenueSymbol` 只有 ticker，没有市场轴；重复时保留先声明的那一行。
               if (seen.has(row.ticker)) continue;

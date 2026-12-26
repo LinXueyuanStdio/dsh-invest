@@ -77,6 +77,8 @@ export type DatasetReadResult =
 export interface DatasetReaderOptions {
   /** 出站 HTTP；代理/UA/超时归核心，provider 只拿端口。 */
   readonly port: EgressPort;
+  /** 按读取工作区绑定传输，未提供时使用默认端口。 */
+  readonly portFor?: (workspace?: string) => EgressPort;
   /** 时钟（测试注入假时钟）。 */
   readonly now?: () => number;
   /** 读超时，默认 8s。 */
@@ -162,7 +164,7 @@ const textEncoder = new TextEncoder();
  * @returns reader。
  */
 export function createDatasetReader(options: DatasetReaderOptions): DatasetReader {
-  const { port } = options;
+  const { port, portFor } = options;
   const nowOf = options.now ?? ((): number => Date.now());
   const timeoutMs = options.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS;
   const warn = options.warn ?? ((): void => {});
@@ -379,7 +381,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     try {
       const produced = provider.read({
         params,
-        port,
+        port: portFor?.(options.workspace) ?? port,
         signal: controller.signal,
         workspace: options.workspace,
       } satisfies DatasetReadContext);

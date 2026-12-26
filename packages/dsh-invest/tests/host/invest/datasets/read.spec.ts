@@ -241,3 +241,15 @@ it('keeps the cache payload under 512 KiB', async () => {
   expect(reader.stats().entries).toBe(1);
   expect(reader.stats().bytes).toBeLessThanOrEqual(512 * 1024);
 });
+
+it('按本次读取的工作区选择出站端口', async () => {
+  const workspacePort = { ...port, openTcp: vi.fn() };
+  const reader = createDatasetReader({ port, portFor: workspace => workspace === 'ws-1' ? workspacePort : port });
+  const read = vi.fn(async (_ctx: DatasetReadContext) => ({}));
+  const provider = { ...makeProvider(), read };
+  await reader.read(provider, {}, { workspace: 'ws-1' });
+  await reader.read(provider, {}, { workspace: 'ws-2' });
+  expect(read.mock.calls[0]?.[0].port).toBe(workspacePort);
+  expect(read.mock.calls[1]?.[0].port).toBe(port);
+  reader.dispose();
+});

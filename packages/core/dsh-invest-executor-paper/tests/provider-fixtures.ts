@@ -5,6 +5,7 @@ import type { CashPaperExecutor } from '../src/index.ts';
 import { projectExecution } from '../../../dsh-invest/src/host/invest/execution.ts';
 import { TdxDays } from '../../../../integrations/dsh-invest-provider-tdx/src/host/days.ts';
 import { alpacaManifests } from '../../../../integrations/dsh-invest-provider-alpaca/src/shared/manifest.ts';
+import { baostockManifests } from '../../../../integrations/dsh-invest-provider-baostock/src/shared/manifest.ts';
 import { ecbManifests } from '../../../../integrations/dsh-invest-provider-ecb/src/shared/manifest.ts';
 import { finnhubManifests } from '../../../../integrations/dsh-invest-provider-finnhub/src/shared/manifest.ts';
 import { fortytwoManifests } from '../../../../integrations/dsh-invest-provider-fortytwo/src/shared/manifest.ts';
@@ -28,7 +29,7 @@ const blocked = async (): Promise<never> => { throw new Error('unexpected networ
 const auth = { headers: () => undefined, resolve: blocked, refName: () => '' };
 const gate = { take: blocked };
 export const manifests: readonly VenueManifest[] = [
-  ...alpacaManifests({ auth }), ...ecbManifests(), ...finnhubManifests({ auth: {} }),
+  ...alpacaManifests({ auth }), ...baostockManifests(), ...ecbManifests(), ...finnhubManifests({ auth: {} }),
   ...fortytwoManifests(), ...futuManifests(), ...jpxManifests(), ...kalshiManifests(),
   ...klineShareManifests(auth), ...krxManifests(), ...nseManifests(), ...polygonManifests({ auth, gate }),
   ...sinaManifests(), tdxVenue({ days: new TdxDays({ now: () => 0 }) }), ...tickDbManifests(auth),
@@ -39,6 +40,8 @@ export const factories = manifests.flatMap((m) => m.facets.execution ? projectEx
 const outcome = '0x38d8ca35d8662b2c6c94199497d787c93aa34fee.2';
 export const cases: [venue: string, market: string, currency: string, ticker: string, normalized?: string][] = [
   ['alpaca', 'stock', 'USD', 'aapl', 'AAPL'],
+  ['baostock.sh.stock', 'stock', 'CNY', 'sh.600519', '600519'],
+  ['baostock.sz.stock', 'stock', 'CNY', '000001.SZ', '000001'],
   ['ecb.fx', 'fx', 'USD', 'EURUSD'],
   ['finnhub', 'stock', 'USD', 'AAPL'],
   ['finnhub.crypto', 'spot', 'USDT', 'BTCUSDT', 'BINANCE:BTCUSDT'],

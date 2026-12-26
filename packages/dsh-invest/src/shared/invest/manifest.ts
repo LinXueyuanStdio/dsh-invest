@@ -173,13 +173,15 @@ export interface EgressPort {
    * 实现必须只允许 loopback。
    */
   readonly openWebSocket?: (url: string) => Promise<SocketLike>;
+  /** 公网 TCP 字节流。只传 provider 内固定的目标，receive 返回任意长度的分片。 */
+  readonly openTcp?: (host: string, port: number) => Promise<SocketLike>;
 }
 
-/** 一条本机会话式连接（当前只有 Futu 的 WebSocket 用到）。 */
+/** 一条会话式连接。WebSocket 按帧接收，TCP 按字节流分片接收。 */
 export interface SocketLike {
-  /** 发一帧。 */
+  /** 发送字节。 */
   send(bytes: Uint8Array): void;
-  /** 收下一帧；超时或关闭时 reject。 */
+  /** 收下一帧或分片；超时或关闭时 reject。 */
   receive(): Promise<Uint8Array>;
   /** 关闭。 */
   close(): void;

@@ -167,7 +167,7 @@ import type { ProviderUsageCounts } from './shared/provider-status.ts';
 import { executorSchedulesDeclaration } from './host/trading/executor-schedule.ts';
 import { lakeScheduleDeclaration } from './host/lake/schedule.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
-import { createWebSocketOpener } from './host/feed/ws.ts';
+import { egressPortOf } from './host/feed/tcp.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { MUX_PATH } from './shared/mux/wire.ts';
 import { createMuxServer, type MuxSocket } from './host/mux/server.ts';
@@ -3638,11 +3638,19 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 在 apply 返回之后。订阅式 provider 的 `ctx.port` 也用它 —— 缺了它只能给一个
    * 「成功返回空」的假端口，那会把配置错误藏起来。
    */
-  const datasetPort: EgressPort = {
-    fetchJson: async (url, init) => (await runtime.fetchJson())(url, init),
-  };
+  const datasetFetch: EgressPort['fetchJson'] = async (url, init) => (await runtime.fetchJson())(url, init);
+  const datasetPortFor = (workspace?: string): EgressPort => ({
+    openTcp: async (host, port) => {
+      const { openTcp } = await runtime.fetchJson(workspace === undefined ? {} : { workspace });
+      if (!openTcp) throw new Error('当前工作区没有 TCP 出站能力');
+      return openTcp(host, port);
+    },
+    fetchJson: datasetFetch,
+  });
+  const datasetPort = datasetPortFor();
   const datasetReader = createDatasetReader({
     port: datasetPort,
+    portFor: datasetPortFor,
     warn: (message) => log.warn(`${message}`),
   });
   /*
@@ -6406,10 +6414,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   };
   hubProxyFor = (workspace) => proxyUrlFor(workspace === undefined ? {} : { workspace });
-  hubPortFor = async (workspace) => ({
-    openWebSocket: createWebSocketOpener(),
-    fetchJson: await runtime.fetchJson(workspace === undefined ? {} : { workspace }),
-  });
+  hubPortFor = async (workspace) => egressPortOf(await runtime.fetchJson(workspace === undefined ? {} : { workspace }));
   /*
    * 所有宿主侧读路径（自选报价、脚本动作、盯盘 warmup、服务端轮询回退）都拿这一层：
    * 它是 Router 的 HostFeed 形状门面，`feed.bars/symbols/tickers/...` 都先经

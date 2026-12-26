@@ -28,6 +28,8 @@
  * @module dsh-invest/host/feed
  */
 
+import { createTcpOpener } from './tcp.ts';
+import type { EgressPort } from '../../shared/invest/manifest.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { InvestSettings, ProxySettings } from '../../shared/settings.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
@@ -247,10 +249,10 @@ export type FetchImpl = (
  * `body` 是解析后的 JSON；响应不是 JSON 时（RSS/XML/纯文本）保留原始字符串，
  * 让 provider 自己解析。上游 204/空 body 仍是 `undefined`。
  */
-export type FetchJson = (
+export type FetchJson = ((
   url: string,
   init?: FetchJsonInit,
-) => Promise<{ status: number; body: unknown; location?: string; bytes?: Uint8Array }>;
+) => Promise<{ status: number; body: unknown; location?: string; bytes?: Uint8Array }>) & Pick<EgressPort, 'openTcp'>;
 
 /** 缺省的上游超时:挂住的 socket 不能让路由/单飞永远 pending。 */
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -629,14 +631,13 @@ export function createFetchJsonForProxy(
   options: FeedTransportOptions = {},
 ): FetchJson {
   const endpoint = proxy.enabled ? parseProxyUrl(proxy.url) : undefined;
-  if (endpoint === undefined) {
-    if (proxy.enabled) {
-      options.warn?.(`[dsh-invest] 代理地址不可用(只支持 http://),已回退直连:${proxy.url}`);
-    }
-    return createFetchJson(options.fetchImpl, options.timeoutMs, meterOption(options));
+  if (!endpoint && proxy.enabled) {
+    options.warn?.(`[dsh-invest] 代理地址不可用(只支持 http://),已回退直连:${proxy.url}`);
   }
-  const proxied = (options.createProxy ?? createProxyFetch)(endpoint);
-  return createFetchJson(proxied, options.timeoutMs, meterOption(options));
+  const fetchImpl = endpoint ? (options.createProxy ?? createProxyFetch)(endpoint) : options.fetchImpl;
+  return Object.assign(createFetchJson(fetchImpl, options.timeoutMs, meterOption(options)), {
+    openTcp: createTcpOpener(endpoint, options),
+  });
 }
 
 export function createFetchJsonFor(

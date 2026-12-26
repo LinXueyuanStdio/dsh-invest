@@ -70,7 +70,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 63 个数据源。 */
+/** 数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -81,6 +81,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '沪深京 A 股与指数；K 线、目录、盘口与当日逐笔，免 Key。', en: 'Shanghai/Shenzhen/Beijing A-shares and indices; bars, directory, depth and the day\'s ticks, no key.' },
     coverage: { zh: '沪深京 A 股与主要指数；日线 / 周线 / 月线与分钟线；当日全部分笔（`tencent:ticks`）', en: 'Shanghai/Shenzhen/Beijing A-shares and major indices; daily/weekly/monthly and intraday bars, plus all trade prints for the latest trading day' },
     docs: `${REPO}/integrations/dsh-invest-provider-tencent-finance`,
+  },
+  {
+    package: 'dsh-invest-provider-baostock',
+    title: { zh: 'BaoStock 沪深 A 股', en: 'BaoStock A-shares' },
+    group: 'a-share',
+    order: 14,
+    chips: ['catalog', 'quote', 'profile'],
+    summary: { zh: '沪深 A 股历史行情、上市与退市日期、交易日历，免 Key。', en: 'Historical A-share prices, listing and delisting dates, and trading calendar. No key required.' },
+    coverage: { zh: '沪深 A 股目录，5/15/30/60 分钟、日、周、月线，支持不复权与前后复权。', en: 'Shanghai and Shenzhen stocks. Raw and adjusted 5/15/30/60-minute, daily, weekly and monthly bars.' },
+    docs: `${REPO}/integrations/dsh-invest-provider-baostock`,
   },
   {
     package: 'dsh-invest-provider-tushare',
