@@ -1,0 +1,27 @@
+# 东方财富证券 EMT
+
+仅面向取得现货 API 授权的用户部署。接口依据为东方财富证券 [TraderApi](https://emt.18.cn/api/help/classEMT_1_1API_1_1TraderApi.html) 和 [TraderSpi](https://emt.18.cn/api/help/classEMT_1_1API_1_1TraderSpi.html) 的 2.27.0 文档。任何非零持仓查询错误均使账户探测失败。本地测试通过离线 API 替身编译并验证了资金、持仓、当日限价报查撤和部分成交。未使用真实 SDK、券商测试账户或实盘账户，仍需核对获配版本和环境。
+
+## 安装
+
+在与工作台宿主相同的 Linux 用户下运行。准备 Python 3.9+、C++17 和券商授权的匹配头文件与动态库。仓库用户先在包目录运行 `pnpm run build`。安装包不带券商 SDK。指定 `SDK_INCLUDE` 为包含 `emt_trader_api.h` 的目录，`SDK_LIBRARY` 为交易动态库绝对路径。按券商说明配置依赖库搜索路径。
+
+```sh
+c++ -std=c++17 -O2 -fPIC -shared -pthread -I"$SDK_INCLUDE" gateway/emt.cpp "$SDK_LIBRARY" -o gateway/emt.so
+python3 gateway/start.py
+```
+
+## 启动前配置
+
+- 用 `BROKER_PROFILE` 指定只有部署人可写的本地 JSON 文件。字段为 `provider`（`emt`）、`mode`（`testnet` 或 `live`）、`account`（保留前导零的资金账号字符串）、`instance`（此网关的唯一名称）、`ip` 和 `port`（券商分配的交易节点 IPv4 和整数端口）、`localIp`（本机网卡 IPv4）、`client`（1 到 99 的未占用整数客户端号）、`logs`（受保护的 SDK 日志目录，须已存在）。
+- 环境变量 `BROKER_MODE`、`BROKER_ACCOUNT`、`BROKER_INSTANCE` 必须与文件逐项相符。环境由获配地址和账号决定，SDK 没有返回可独立核对的仿真标志。必须使用券商确认的地址，仿真与实盘分开配置，不能确定归属时保持只读。测试和实盘密码分别由 `EMT_TESTNET_PASSWORD` 和 `EMT_LIVE_PASSWORD` 提供，仅设置该进程对应的一项。若账户要求另行申报终端信息或白名单，先向券商确认。网关仅支持常规 TCP 登录，未填报可选终端结构。
+- 将 `BROKER_PORT` 设为未占用的 1024 到 65535 端口，用 `python3 -c "import secrets; print(secrets.token_hex(32))"` 生成每实例独立的 `BROKER_SECRET`。在工作台的账户、终端实例、端口、密钥字段填入相同的值。工作台不接收交易密码和交易节点地址。
+- 启动默认只读。先核对账户资产与可用资金。完成报告、授权及本机验收后，网关写入需设置 `BROKER_TRADING=1`，实盘还需在工作台填入 `confirmLive=LIVE`。只接受本机签名请求。
+
+## 使用限制
+
+只支持沪深主板和创业板普通 A 股，按 100 股整数倍，价格步长 0.01 元。含不支持品种的持仓、非普通账户、查询失败或持仓超过 10000 行时拒绝探测。按可用和预扣资金计算现金，不把预留的证券资产字段当作净值。
+
+每日开市前重启程序。断线或结果未知时停单，在券商端核对委托与成交后再恢复。保留主目录 `.dsh-invest-broker` 下的去重数据库，勿重复使用客户订单号。查撤只允许已登记的单号并复核券商返回的客户编号，撤单受理后须查到已撤或部撤。
+
+仓库离线验证可运行包内 `pnpm exec vitest run tests/driver.spec.ts` 和仓库根目录 `python3 -B packages/dsh-invest-broker/tests/cn_native.py`。
