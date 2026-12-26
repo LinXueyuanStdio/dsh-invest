@@ -9,6 +9,13 @@ describe('detailTargetOf', () => {
       .toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
   });
 
+  it('只有类别或家族的预测合约仍进入预测视图，保留显式市场键', () => {
+    const target = { venue: 'events', ticker: 'X' };
+    expect(detailTargetOf({ ...target, family: 'prediction' }).market).toBe('prediction');
+    expect(detailTargetOf({ ...target, assetClass: 'prediction' }).market).toBe('prediction');
+    expect(detailTargetOf({ ...target, assetClass: 'prediction', market: 'spot' }).market).toBe('spot');
+  });
+
   it('没有 venue 时只留 ticker', () => {
     expect(detailTargetOf({ ticker: ' BK1325 ' })).toEqual({ ticker: 'BK1325' });
   });

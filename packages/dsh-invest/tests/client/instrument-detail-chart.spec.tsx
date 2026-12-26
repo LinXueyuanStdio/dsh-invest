@@ -143,6 +143,24 @@ describe('InstrumentDetailChart', () => {
     view.unmount();
   });
 
+  test.each([
+    { active: '240', expected: '240' },
+    { active: '120', expected: 'D' },
+  ])('同事件切结果时沿用当前可用周期 $active，不支持才回退到标的保存的周期', async ({ active, expected }) => {
+    const createChart = readyCreate(fakeChart(expected).handle);
+    const view = mount(
+      <InstrumentDetailChart
+        symbol="events:123"
+        target={{ venue: 'events', ticker: '123', market: 'prediction', predictionTimeframe: active }}
+        locale="zh" supportedTimeframes={TIMEFRAMES} createChart={createChart}
+        stateApi={stateApi({ charts: [{ timeframe: 'D' }] })}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    expect(createChart.mock.calls[0]?.[1].timeframe).toBe(expected);
+    view.unmount();
+  });
+
   test('数据库有状态时恢复它的周期,并把它作为 initialState 交给建图', async () => {
     const made = fakeChart('60');
     const createChart = readyCreate(made.handle);

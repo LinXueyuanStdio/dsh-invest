@@ -402,7 +402,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     commit({
       ...(resolution.assetClass === undefined || snapshot.target.assetClass !== undefined
         ? {}
-        : { target: { ...snapshot.target, assetClass: resolution.assetClass } }),
+        : { target: normalizeTarget({ ...snapshot.target, assetClass: resolution.assetClass }) }),
       template: { id: resolution.id, resolvedBy: resolution.resolvedBy, status: 'ready' },
     });
     applyTabs(resolution.id, preferPersisted, first);

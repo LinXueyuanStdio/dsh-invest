@@ -43,6 +43,8 @@ export function predictionPanelAction(isPrediction: boolean, opened: boolean): '
   return opened ? 'close' : 'none';
 }
 
+export const PREDICTION_PANEL_TITLE = { zh: '预测市场', en: 'Prediction Market' } as const;
+
 /** 面板的注册 id；控制器用它开关面板。 */
 export const PREDICTION_PANEL_CONTRIBUTION_ID = 'dsh-invest:prediction';
 /** Vela DOM 里的面板 id。 */
@@ -176,10 +178,13 @@ interface Loaded {
   meta?: PredictionMeta;
 }
 
-type PredictionPanelApi = Pick<PanelApi, 'symbol' | 'timeframe' | 'locale' | 'instrument' | 'setSymbolWithInstrument'> & {
+type PredictionPanelApi = Pick<PanelApi, 'symbol' | 'timeframe' | 'locale' | 'instrument'> & {
   readonly onMarketChange?: PanelApi['onMarketChange'];
   readonly rows?: readonly PredictionSymbolRow[];
-};
+} & (Pick<PanelApi, 'setSymbolWithInstrument'> | {
+  /** 详情需要整个事件的名称和报价，包含仅目录里有的候选。 */
+  selectOutcome(question: string, outcome: PredictionOutcomeView): void;
+});
 
 async function loadOutcomes(api: PredictionPanelApi): Promise<Loaded | undefined> {
   const venue = venueOfChartSymbol(api.symbol);
@@ -215,7 +220,7 @@ async function loadOutcomes(api: PredictionPanelApi): Promise<Loaded | undefined
  */
 export const predictionPanelContribution: ChartPanelContribution = {
   id: PREDICTION_PANEL_CONTRIBUTION_ID,
-  title: 'Prediction market',
+  title: PREDICTION_PANEL_TITLE.en,
   icon: 'dsh-watchlist',
   order: 12,
   width: 320,
@@ -285,7 +290,8 @@ export function mountPredictionPanel(container: HTMLElement, api: PredictionPane
     const question = document.createElement('div');
     question.className = 'dsh-invest-prediction-question';
     question.dataset.testid = 'prediction-question';
-    question.textContent = last.question;
+    const eventQuestion = last.question;
+    question.textContent = eventQuestion;
 
     const hero = document.createElement('div');
     hero.className = 'dsh-invest-prediction-hero';
@@ -356,6 +362,10 @@ export function mountPredictionPanel(container: HTMLElement, api: PredictionPane
       row.append(dot, name, priceEl, change);
       row.addEventListener('click', () => {
         if (itemTicker === selectedTicker) return;
+        if ('selectOutcome' in api) {
+          api.selectOutcome(eventQuestion, { ...item.outcome, ...(itemPrice === undefined ? {} : { price: itemPrice }) });
+          return;
+        }
         if (api.instrument === undefined) return;
         api.setSymbolWithInstrument({ ...api.instrument, ticker: itemTicker });
       });
@@ -393,7 +403,9 @@ export function mountPredictionPanel(container: HTMLElement, api: PredictionPane
     if (disposed) return;
     const current = ++seq;
     const venue = venueOfChartSymbol(api.symbol);
-    if (!api.rows && hostVenueInfo(venue) === undefined) {
+    // 详情可用显式市场先启动。主图换 venue 时，上一张图的标的可能还没撤下。
+    const explicit = api.instrument?.market === 'prediction' && api.instrument.venue.toLowerCase() === venue;
+    if (!explicit && hostVenueInfo(venue) === undefined) {
       /*
        * 面板比 `/sources` 先挂载时，不能先发 event/profile 请求：那会在非预测
        * 标的上也拉一整套。元数据晚到就短延迟再看一眼，不猜。
@@ -408,7 +420,7 @@ export function mountPredictionPanel(container: HTMLElement, api: PredictionPane
       return;
     }
     metaAttempts = 0;
-    if (!api.rows && !hostVenueIsPrediction(venue)) {
+    if (!explicit && !hostVenueIsPrediction(venue)) {
       last = undefined;
       renderMessage(textOf(api.locale).unsupported);
       return;

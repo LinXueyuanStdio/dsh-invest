@@ -8,7 +8,7 @@
  * @module dsh-invest/client/chart/prediction-symbol
  */
 
-const TARGETS = '.vela-widget-symbol, .vela-mb-symbol';
+const TARGETS = '.vela-widget-symbol, .vela-mb-symbol, :scope > .dsh-invest-instrument-switcher [data-prediction-symbol-slot]';
 
 export interface PredictionSymbolModel {
   readonly question: string;
@@ -16,7 +16,7 @@ export interface PredictionSymbolModel {
   readonly color: string;
 }
 
-const observers = new Map<Element, { observer: MutationObserver; model: PredictionSymbolModel }>();
+const observers = new WeakMap<Element, { observer: MutationObserver; model: PredictionSymbolModel }>();
 
 function paint(node: Element, model: PredictionSymbolModel): void {
   const existing = node.querySelector<HTMLElement>('.dsh-invest-prediction-symbol');
@@ -69,12 +69,6 @@ export function renderPredictionSymbol(root: HTMLElement | undefined, model: Pre
 /** 离开预测市场时撤掉观察者；symbol 文字交给 symbolLabels 重新贴。 */
 export function clearPredictionSymbol(root: HTMLElement | undefined): void {
   if (root === undefined) return;
-  for (const [node, observed] of observers) {
-    if (!root.contains(node)) {
-      observed.observer.disconnect();
-      observers.delete(node);
-    }
-  }
   for (const node of root.querySelectorAll(TARGETS)) {
     const observed = observers.get(node);
     if (observed !== undefined) {

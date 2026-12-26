@@ -64,6 +64,8 @@ export function CoreHeader(props: { readonly ctx: DetailContext; readonly parts:
     className: 'dsh-invest-instrument-identity',
     'data-testid': 'instrument-detail-identity',
   },
+  ctx.chrome.chart !== false && ctx.target.market === 'prediction'
+    ? createElement('span', { 'data-prediction-symbol-slot': true }) : null,
   createElement('strong', { className: 'dsh-invest-instrument-name', title: name }, name),
   createElement('span', { className: 'dsh-invest-instrument-meta' },
     createElement('span', { className: 'dsh-invest-instrument-code' }, code),

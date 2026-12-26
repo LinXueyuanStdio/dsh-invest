@@ -25,13 +25,14 @@ export function sameDetailTarget(left: InstrumentDetailTarget, right: Instrument
 export function detailTargetOf(target: InstrumentDetailTarget): DetailTarget {
   const venue = target.venue?.trim() ?? '';
   const ticker = target.ticker.trim();
-  const market = target.market?.trim();
+  // 从自选、搜索或目录进入时可能只有类别。显式市场键始终优先。
+  const market = target.market?.trim() || (target.family === 'prediction' || target.assetClass === 'prediction' ? 'prediction' : undefined);
   const { venue: _venue, ticker: _ticker, market: _market, ...rest } = target;
   return {
     ...rest,
     ticker,
     ...(venue === '' ? {} : { venue }),
-    ...(market === undefined || market === '' ? {} : { market }),
+    ...(market === undefined ? {} : { market }),
   };
 }
 

@@ -57,7 +57,7 @@ import { ensureVelaLocales, VELA_MESSAGES } from './vela-locale.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
 import { exitIntraday, hostSupportsIntraday } from './intraday-entry.ts';
 import { INTRADAY_5D_PRICE_STYLE, INTRADAY_PRICE_STYLE, isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
-import { predictionPanelContribution } from './prediction-panel.ts';
+import { PREDICTION_PANEL_TITLE, predictionPanelContribution } from './prediction-panel.ts';
 import { predictionOverlayDescriptor } from './prediction-overlay.ts';
 import { venueOfChartSymbol } from './prediction.ts';
 import { hostVenueIsPrediction } from './host-provider.ts';
@@ -992,7 +992,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
 
   chartContributionRegistry.panel({
     ...predictionPanelContribution,
-    title: () => copy('预测市场', 'Prediction Market'),
+    title: () => PREDICTION_PANEL_TITLE[bridge?.locale() ?? 'zh'],
     // 只有预测市场的标的才有 outcome 可看；股票/外汇图上这个按钮点开只会说「不是预测市场」。
     when: (api) => isPredictionChart(api),
   });

@@ -17,3 +17,11 @@ import { parseInstrument } from '../../shared/invest/identity.ts';
 export function venueOfChartSymbol(symbol: string): string {
   return parseInstrument(symbol)?.venue ?? '';
 }
+
+/**
+ * 预测市场的首屏与叠加历史深度。
+ *
+ * 120 个 1h 点就是 5 天；原型画的是 30 天，这里取 720（30 天 × 24 小时），
+ * 对上 CLOB 的两个 15 天窗口。再多只会把公共端点的节流窗口占满。
+ */
+export const PREDICTION_INITIAL_BARS = 720;

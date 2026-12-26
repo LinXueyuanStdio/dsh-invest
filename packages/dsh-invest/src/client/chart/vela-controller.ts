@@ -68,7 +68,7 @@ import {
   type HostProvider,
 } from './host-provider.ts';
 import { defaultChartTimezone } from './timezone.ts';
-import { venueOfChartSymbol } from './prediction.ts';
+import { PREDICTION_INITIAL_BARS, venueOfChartSymbol } from './prediction.ts';
 import { PREDICTION_PANEL_ID, predictionPanelAction } from './prediction-panel.ts';
 import { createPredictionVisuals } from './prediction-visuals.ts';
 import {
@@ -142,13 +142,6 @@ let moreSequence = 0;
  * 缺省档一致,同时比 500 多给一屏历史。
  */
 const INITIAL_BARS = 1_000;
-/**
- * 预测市场的首屏与叠加历史深度。
- *
- * 120 个 1h 点就是 5 天；原型画的是 30 天，这里取 720（30 天 × 24 小时），
- * 对上 CLOB 的两个 15 天窗口。再多只会把公共端点的节流窗口占满。
- */
-const PREDICTION_INITIAL_BARS = 720;
 /**
  * 距最老一根不到这么多根时,把深度翻倍再往左拉一段。
  *

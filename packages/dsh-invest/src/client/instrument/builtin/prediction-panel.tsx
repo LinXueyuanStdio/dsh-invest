@@ -1,7 +1,7 @@
 /** 详情的右栏（窄屏时在图下）复用 Vela 预测面板，切结果同步整页标的。 */
 import { useEffect, useRef } from 'react';
 import { velaSymbolOf } from '../../../shared/invest/identity.ts';
-import { mountPredictionPanel } from '../../chart/prediction-panel.ts';
+import { mountPredictionPanel, PREDICTION_PANEL_TITLE } from '../../chart/prediction-panel.ts';
 import type { InstrumentDetailController, InstrumentDetailTarget } from '../types.ts';
 
 export function DetailPredictionPanel({ controller, target, locale }: {
@@ -20,16 +20,21 @@ export function DetailPredictionPanel({ controller, target, locale }: {
       locale,
       ...(predictionRows === undefined ? {} : { rows: predictionRows }),
       get timeframe() { return controller.getChartPort()?.getTimeframe() ?? '60'; },
-      setSymbolWithInstrument(next) {
-        const row = predictionRows?.find(item => item.ticker === next.ticker);
+      selectOutcome(question, outcome) {
+        const timeframe = controller.getChartPort()?.getTimeframe();
         controller.setTarget({
-          ...instrument, ticker: next.ticker,
-          ...(row?.description ? { name: row.description } : {}),
+          ...instrument, ticker: outcome.ticker, name: `${question} · ${outcome.label}`,
+          ...(timeframe === undefined ? {} : { predictionTimeframe: timeframe }),
           ...(predictionRows === undefined ? {} : { predictionRows }),
         });
-        if (row?.price !== undefined) controller.setQuoteHint({ price: row.price });
+        if (outcome.price !== undefined) controller.setQuoteHint({ price: outcome.price });
       },
     });
   }, [controller, venue, ticker, locale, predictionRows]);
-  return <div ref={ref} />;
+  return (
+    <details className="dsh-invest-detail-prediction" open>
+      <summary data-testid="prediction-panel-toggle">{PREDICTION_PANEL_TITLE[locale]}</summary>
+      <div ref={ref} />
+    </details>
+  );
 }

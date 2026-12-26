@@ -51,6 +51,7 @@ import { rememberSurfaceApi, surfaceApiOf } from '../chart/surface-api.ts';
 import type { ChartApi } from '../../shared/chart-contributions/types.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela, velaTimeframeMs } from '../../shared/invest/timeframe.ts';
+import { PREDICTION_INITIAL_BARS } from '../chart/prediction.ts';
 import { createPredictionVisuals } from '../chart/prediction-visuals.ts';
 import { DETAIL_BARS, loadDetailBars } from '../detail-bars.ts';
 import { preloadDepthFor, visibleBarsBetween } from '../detail-preload.ts';
@@ -375,6 +376,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
    * symbol/layout 藏掉,换成自己的 header + Vela 的周期条。
    */
   const prediction = options.market === 'prediction';
+  const initialBars = prediction ? PREDICTION_INITIAL_BARS : DETAIL_BARS;
   if (prediction) installPredictionOverlay();
   const workspace = new VelaWorkspace(container, {
     layout: false,
@@ -401,7 +403,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     theme: themed(options.theme),
     locale: velaLocaleOf(options.locale ?? 'en'),
     live: true,
-    bars: DETAIL_BARS,
+    bars: initialBars,
     priceStyle: prediction ? 'line' : 'candles',
     volume: !prediction,
     providers: {
@@ -414,6 +416,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   let locale = options.locale ?? 'en';
   const visuals = prediction ? createPredictionVisuals({
     element: container,
+    // 详情页隐藏 Vela 顶栏的 symbol 按钮，事件身份放在这张图自己的详情 header。
+    symbolRoot: container.closest('.dsh-invest-instrument-detail')?.querySelector<HTMLElement>(':scope > header') ?? container,
     locale: () => locale,
     ...(options.predictionRows === undefined ? {} : { rows: options.predictionRows }),
     cachedBarsOf: (active) => pausable.barsFor(active.timeframe),
@@ -432,6 +436,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     observer?.observe(topbar);
   }
   // 只有当前一轮加载能发出 load:end，含直接命中缓存和 A → B → A 的复用。
+  // 和主图一样，首屏等待历史时已经能读目录、显示事件和候选。
+  visuals?.sync(workspace.active, false);
   const offStart = chart.on('load:start', () => { options.onStatus?.('loading'); });
   const offEnd = chart.on('load:end', ({ symbol, timeframe, bars }) => {
     const key = `${symbol}|${timeframe}`;
@@ -570,7 +576,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
    * 会从最老一根向前 backfill。只把用户真的拖动过之后、且视口已经贴到最早
    * bar 时才触发,避免首屏 fit 就无限加深。
    */
-  let historyDepth = DETAIL_BARS;
+  let historyDepth = initialBars;
   let oldestTime = 0;
   let depthPending = false;
   let depthDone = false;
@@ -660,8 +666,9 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   });
   let preloadTimer: ReturnType<typeof setTimeout> | undefined;
   const offMarket = chart.on('market:changed', ({ timeframe }) => {
+    visuals?.sync(workspace.active, true);
     options.onTimeframeChange?.(timeframe);
-    historyDepth = DETAIL_BARS;
+    historyDepth = initialBars;
     oldestTime = 0;
     depthPending = false;
     depthDone = false;
@@ -947,7 +954,9 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     setSwitching(false);
     setMessage(undefined);
     setSwitchError(undefined);
-    const timeframe = savedTimeframeOf(savedState, availableTimeframes) ?? initialTimeframe;
+    const timeframe = target.market === 'prediction' && target.predictionTimeframe && availableTimeframes.includes(target.predictionTimeframe)
+      ? target.predictionTimeframe
+      : savedTimeframeOf(savedState, availableTimeframes) ?? initialTimeframe;
     const create = props.createChart ?? createVelaChart;
     void (async () => {
       try {
@@ -1001,7 +1010,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     };
     // currentTimeframe 只作为初始周期读一次;顶栏之后自己换周期,不触发重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, target.market, target.assetClass, target.predictionRows, stateApi]);
+  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, target.market, target.assetClass, target.predictionRows, target.predictionTimeframe, stateApi]);
 
   /*
    * 实例的 chart port：挂载时交给 controller，卸载时收回。port 的每个方法都读

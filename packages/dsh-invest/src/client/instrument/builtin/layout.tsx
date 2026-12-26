@@ -130,7 +130,7 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
     },
     onPointerCancel: () => { swipe.current = undefined; },
   },
-  hasChart && ctx.target.market === 'prediction' && state.tab === 'core:profile'
+  hasChart && ctx.target.market === 'prediction'
     ? createElement(DetailPredictionPanel, { controller: props.controller, target: ctx.target, locale: ctx.locale })
     : null,
   slots.tabBody())));

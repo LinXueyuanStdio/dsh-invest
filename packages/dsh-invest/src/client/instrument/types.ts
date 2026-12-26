@@ -21,6 +21,8 @@ import type { DetailStream } from '../detail-stream.ts';
 
 /** 一个标的的身份；venue/ticker/market 就是全部字段。 */
 export interface InstrumentDetailTarget {
+  /** 在同一事件中切换结果时沿用当前周期；直接打开仍读这只标的自己的保存状态。 */
+  readonly predictionTimeframe?: string;
   /** 事件卡已知的结果。目录还没收录这张卡时供预测面板和图例使用。 */
   readonly predictionRows?: readonly ContributionSymbol[];
   /** 行情 venue；已知就填。 */

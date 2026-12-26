@@ -34,6 +34,7 @@ function predictionBarsForDays(timeframe: string, days: number): number {
 
 interface PredictionVisualOptions {
   element: HTMLElement;
+  symbolRoot?: HTMLElement;
   locale(): 'zh' | 'en';
   cachedBarsOf(cell: ChartCell): readonly ContributionBar[] | undefined;
   readBars(venue: string, ticker: string, timeframe: string, limit: number): Promise<readonly ContributionBar[]>;
@@ -42,9 +43,14 @@ interface PredictionVisualOptions {
 }
 
 export function createPredictionVisuals(options: PredictionVisualOptions) {
-  const { element, cachedBarsOf } = options;
+  const { element, symbolRoot = element, cachedBarsOf } = options;
   let cell: ChartCell | undefined;
   let predictionLoadEnded = false;
+  let resumeHistory: (() => void) | undefined;
+  function releaseHistory(): void {
+    resumeHistory?.();
+    resumeHistory = undefined;
+  }
   let destroyed = false;
   let predictionOverlay: { remove(): void } | undefined;
   let predictionOverlayChart: unknown;
@@ -64,7 +70,7 @@ export function createPredictionVisuals(options: PredictionVisualOptions) {
     predictionLegendRoot?.remove();
     predictionLegendRoot = undefined;
     predictionLegendModel = undefined;
-    clearPredictionSymbol(element);
+    clearPredictionSymbol(symbolRoot);
     options.refreshLabels?.();
   }
 
@@ -107,7 +113,7 @@ export function createPredictionVisuals(options: PredictionVisualOptions) {
     predictionLegendRoot.dataset.series = String(series.filter(item => item.bars.length > 0).length);
     const selectedIndex = group.outcomes.findIndex((one) => one.selected);
     const selected = group.outcomes[selectedIndex];
-    renderPredictionSymbol(element, {
+    renderPredictionSymbol(symbolRoot, {
       question: group.question,
       outcome: selected?.label ?? selectedTicker,
       color: (selected === undefined ? undefined : series[selectedIndex]?.color)
@@ -174,6 +180,12 @@ export function createPredictionVisuals(options: PredictionVisualOptions) {
       }
       // 目录价格已经够画 legend/面板；历史可以慢补，不要让它挡住第一屏。
       renderPredictionLegendFor(current, venue, group, []);
+      // 主序列由 Vela 读取。让标题和图例先显示，等首屏结束再复用主序列，
+      // 避免慢源上重复读取，也避免在结算标记计算之前还没有时间轴。
+      if (!predictionLoadEnded && cachedBarsOf(current) === undefined) {
+        await new Promise<void>(resolve => { resumeHistory = resolve; });
+        if (seq !== predictionOverlaySeq) return;
+      }
       const selectedTicker = tickerOfChartSymbol(symbol);
       void loadPredictionProfile(venue, selectedTicker).then((profile) => {
         const at = profile.meta?.endDate;
@@ -297,6 +309,7 @@ export function createPredictionVisuals(options: PredictionVisualOptions) {
   function reset(): void {
     if (predictionDataKey === undefined) return;
     predictionOverlaySeq += 1;
+    releaseHistory();
     predictionDataInFlight = undefined;
     const owners = activeCharts.get(predictionDataKey) ?? 0;
     if (owners > 1) {
@@ -321,6 +334,7 @@ export function createPredictionVisuals(options: PredictionVisualOptions) {
       if (cell?.chart !== active?.chart && cell !== undefined) reset();
       cell = active;
       predictionLoadEnded = loaded;
+      if (loaded) releaseHistory();
       syncPredictionOverlay();
     },
     dispose() {

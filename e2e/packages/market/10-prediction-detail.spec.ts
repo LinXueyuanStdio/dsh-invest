@@ -1,30 +1,6 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { openMarket, openMarketTab, skipUnavailableBoards } from '../../support/market.ts';
-
-// 图例有价格不代表 Vela 已挂上指标。只查画布，排除图例本身的彩色圆点。
-async function hasSiblingCurve(chart: Locator, legend: Locator): Promise<boolean> {
-  const color = await legend.locator('[role="listitem"]:not([aria-current])').first()
-    .evaluate(item => getComputedStyle(item).getPropertyValue('--outcome-color').trim());
-  return chart.locator('canvas').evaluateAll((canvases: HTMLCanvasElement[], hex: string) => {
-    const rgb = hex.slice(1).match(/../g)!.map(channel => parseInt(channel, 16));
-    return canvases.some(canvas => {
-      if (canvas.width < 100 || canvas.height < 100) return false;
-      const copy = document.createElement('canvas');
-      copy.width = canvas.width;
-      copy.height = canvas.height;
-      const ctx = copy.getContext('2d')!;
-      ctx.drawImage(canvas, 0, 0);
-      const pixels = ctx.getImageData(0, 0, copy.width, copy.height).data;
-      let count = 0;
-      for (let i = 0; i < pixels.length; i += 4) {
-        if (pixels[i + 3]! > 100 && Math.abs(pixels[i]! - rgb[0]!) < 25
-          && Math.abs(pixels[i + 1]! - rgb[1]!) < 25 && Math.abs(pixels[i + 2]! - rgb[2]!) < 25
-          && ++count > 10) return true;
-      }
-      return false;
-    });
-  }, color);
-}
+import { hasSiblingCurve } from '../../support/prediction.ts';
 
 for (const venue of ['polymarket', 'kalshi', 'fortytwo']) {
   test(`预测市场 · ${venue} 点开事件结果即显示简况与行情`, async ({ page }, testInfo) => {

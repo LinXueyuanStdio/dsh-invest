@@ -1882,6 +1882,18 @@ const CSS = `
  * 左右 12px 与画布容器对齐;顶部留 8px,避免贴着 tab 标题。
  */
 /* 预测市场：侧栏、图内 legend 与左上角 symbol 槽。 */
+.dsh-invest-detail-prediction > summary {
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dsh-invest-instrument-identity [data-prediction-symbol-slot] { min-width: 0; max-width: 100%; }
+.dsh-invest-instrument-identity [data-prediction-symbol-slot]:empty,
+.dsh-invest-instrument-identity [data-prediction-symbol-slot]:not(:empty) + .dsh-invest-instrument-name { display: none; }
+.dsh-invest-instrument-identity .dsh-invest-prediction-symbol { align-items: inherit; text-align: inherit; }
+.dsh-invest-instrument-identity .dsh-invest-prediction-symbol-question { font-size: 12px; font-weight: 600; }
+.dsh-invest-instrument-identity .dsh-invest-prediction-symbol-outcome { justify-content: center; }
 .dsh-invest-prediction-root {
   display: flex;
   flex-direction: column;
