@@ -1,16 +1,16 @@
 /**
  * 一张卡的**数据面**:把 `ctx.invest.data` 的推送折成 {@link HomeCardData} 五态。
  *
- * 四条纪律:
+ * 六条纪律:
  *
  * 1. **只在真的需要时订阅。** 挂载后先等 300ms(一屏 10 张卡同时订阅会在连接建立
  *    瞬间打一串请求);卡片可见(IntersectionObserver)且页面可见才订阅;离开视口、
- *    `active` 为假、dataset 变了、组件卸载都退订 —— 滚过去的卡不能继续挂着订阅。
- *    滚动抖动由 store 的 1s 宽限吸收。占位卡没有 dataset,一次都不订阅。
- * 2. **身份用 canonical key。** dataset 的 `params` 键序不同不算换了一份数据 ——
+ *    `active` 为假、scene 变了、组件卸载都退订 —— 滚过去的卡不能继续挂着订阅。
+ *    滚动抖动由 store 的 1s 宽限吸收。占位卡没有 scene,一次都不订阅。
+ * 2. **身份用 canonical key。** scene 的 `params` 键序不同不算换了一份数据 ——
  *    否则每次父组件重建对象都会退订再订阅。
  * 3. **没有帧要说出来。** 10s 没收到第一帧就转 `error` 并给 `retry`;订阅**不**拆,
- *    下一帧到达时自己恢复。`retry` 走 `data.refresh`(同一条订阅,不新开)。
+ *    下一帧到达时自己恢复。`retry` 走 `data.scene.refresh`(同一条订阅,不新开)。
  * 4. **错误只报一次。** store 的 `onError` 与 `onStatus('down')` 走同一个出口;
  *    `down` 只在还没有数据时生效,不把已经画出来的数据抹掉。
  * 5. **旧数据要自己说出来。** 订阅 `retrying`/`down` 之后画面保留,但同时标
@@ -27,8 +27,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import type { HomeCardData, HomeCardDatasetRef, HomeCardResolved } from '../../shared/cards.ts';
-import type { DatasetVia } from 'dsh-invest/client/service';
+import type { HomeCardData, HomeCardResolved } from '../../shared/cards.ts';
 
 /** 挂载防抖:首屏一屏内的卡不必在同一毫秒一起订阅。 */
 export const SUBSCRIBE_DEBOUNCE_MS = 300;
@@ -43,7 +42,7 @@ export const STALE_FLOOR_MS = 15_000;
 export const STALE_INTERVAL_FACTOR = 3;
 
 /**
- * 一条 dataset 的旧值阈值:3× 有效刷新间隔,地板 {@link STALE_FLOOR_MS}。
+ * 一条 scene 的旧值阈值:3× 有效刷新间隔,地板 {@link STALE_FLOOR_MS}。
  *
  * 有效间隔由宿主按当前注册表现算(核心已取过 5s 地板)并随 `HomeCardView` 下来。
  * 60s 轮询的卡在 15s 就标旧,等于每分钟有 45 秒把刚取到的数据说成过期;10s 的
@@ -59,7 +58,7 @@ export function staleAfterMs(minIntervalMs: number | undefined): number {
   return Math.max(STALE_FLOOR_MS, STALE_INTERVAL_FACTOR * minIntervalMs);
 }
 
-/** 这条 dataset 订阅自己的状态(与核心 `StreamStatus` 结构相同,不引值)。 */
+/** 这条 scene 订阅自己的状态(与核心 `StreamStatus` 结构相同,不引值)。 */
 type DatasetStatus = 'live' | 'retrying' | 'down';
 
 /** 一帧推送(与核心 `DatasetEvent` 结构相同)。 */
@@ -75,10 +74,8 @@ interface Frame {
 export interface UseCardDataOptions {
   /** 浏览器数据面(只有推送)。 */
   readonly data: InvestDataApi;
-  /** 宿主解析后的实际订阅身份;缺省回落到 `dataset`。 */
+  /** 宿主解析后的实际订阅身份。 */
   readonly resolved?: HomeCardResolved;
-  /** 卡片声明的 dataset;没有 `resolved` 时直接订阅它。 */
-  readonly dataset?: HomeCardDatasetRef;
   /** 发现 tab 是否活跃;为假时不订阅并释放已有订阅。 */
   readonly active: boolean;
   /** 观察这个元素是否在视口内;缺省视为在视野内(无 DOM 的探针)。 */
@@ -86,19 +83,19 @@ export interface UseCardDataOptions {
   /** 超时/上游不可用时消息的语言;缺省中文。 */
   readonly locale?: string;
   /**
-   * 这条 dataset 的有效刷新间隔(宿主已取过地板);缺省按 5s 地板算,
+   * 这条 scene 的有效刷新间隔(宿主已取过地板);缺省按 5s 地板算,
    * 也就是 {@link STALE_FLOOR_MS} 的旧值阈值。
    */
   readonly minIntervalMs?: number;
 }
 
 /**
- * dataset 的身份键:同 id、同参数(键序无关)就是同一份订阅。
- * @param dataset - 卡片声明的 dataset。
+ * scene 的身份键:同 id、同参数(键序无关)就是同一份订阅。
+ * @param scene - 卡片声明的 scene。
  * @returns 稳定的键。
  */
-export function canonicalDatasetKey(dataset: HomeCardDatasetRef | HomeCardResolved): string {
-  return `${dataset.id}\u0000${canonicalParamsOf(dataset.params ?? {})}`;
+export function canonicalSceneKey(scene: Pick<HomeCardResolved, 'id' | 'params'>): string {
+  return `${scene.id}\u0000${canonicalParamsOf(scene.params ?? {})}`;
 }
 
 /** 参数的稳定文本：键排序、丢 `undefined`，非法值折成 null（只用于身份比较）。 */
@@ -143,20 +140,17 @@ function cardDataOf(frame: Frame | undefined): HomeCardData {
  * 安静的数据源上甚至会走到 10s 超时 —— 而卡片明明有数据。`peek` 是同步的缓存读,
  * 不发请求、不算一条订阅。
  * @param data - 浏览器数据面。
- * @param dataset - 这条 demand 的 dataset;没有 dataset 的卡是 `static`。
+ * @param scene - 这条 demand 的 scene;没有 scene 的卡是 `static`。
  * @returns 可立即用的视图;store 里没有这一帧时为 undefined。
  */
 function seedOf(
   data: InvestDataApi,
-  dataset: HomeCardDatasetRef | HomeCardResolved | undefined,
-  via: DatasetVia,
+  scene: HomeCardResolved | undefined,
 ): HomeCardData | undefined {
-  if (dataset === undefined) return { status: 'static' };
+  if (scene === undefined) return { status: 'static' };
   let event: unknown;
   try {
-    event = via === 'scene'
-      ? data.scene.peek(dataset.id, dataset.params ?? {})
-      : data.peek(dataset.id, dataset.params ?? {});
+    event = data.scene.peek(scene.id, scene.params ?? {});
   } catch {
     return undefined;
   }
@@ -212,35 +206,27 @@ function observeTarget(targetRef: UseCardDataOptions['targetRef']): boolean {
 
 /**
  * 订阅一张卡的数据。
- * @param options - 数据面、dataset、活跃标记、观察目标与语言。
+ * @param options - 数据面、scene、活跃标记、观察目标与语言。
  * @returns 五态数据视图。
  */
 export function useCardData(options: UseCardDataOptions): HomeCardData {
-  const { data, dataset, active, targetRef, locale, minIntervalMs } = options;
-  const target = options.resolved ?? dataset;
-  /** 目标由宿主解析:场景走 `data.scene`,dataset 走 `data`。 */
-  const via: DatasetVia = options.resolved?.via ?? 'dataset';
-  const key = target === undefined ? '' : `${via}\u0000${canonicalDatasetKey(target)}`;
-  const fallbackKey = dataset === undefined || options.resolved === undefined ? '' : canonicalDatasetKey(dataset);
+  const { data, active, targetRef, locale, minIntervalMs } = options;
+  const target = options.resolved?.via === 'scene' ? options.resolved : undefined;
+  const key = target === undefined ? '' : canonicalSceneKey(target);
   const staleAfter = staleAfterMs(minIntervalMs);
 
-  // retry 与定时器回调都读最新的 data/dataset/locale;不捕获旧闭包。
+  // retry 与定时器回调都读最新的 data/scene/locale;不捕获旧闭包。
   const dataRef = useRef(data);
   const dataTargetRef = useRef(target);
-  const viaRef = useRef<DatasetVia>(via);
-  const fallbackRef = useRef(options.resolved === undefined ? undefined : dataset);
   const localeRef = useRef(locale);
 
-  // 场景优先；迁移期先从兜底 dataset 的 store 帧/缓存取种子，避免首帧前闪空。
-  const seedCard = (): HomeCardData | undefined =>
-    seedOf(data, target, via)
-    ?? (options.resolved === undefined || dataset === undefined ? undefined : seedOf(data, dataset, 'dataset'));
+  const seedCard = (): HomeCardData | undefined => seedOf(data, target);
 
   const [state, setState] = useState<HomeCardData>(() =>
     seedCard() ?? (target === undefined ? { status: 'static' } : { status: 'loading' }));
   const stateRef = useRef(state);
   /*
-   * 换 dataset 时**在渲染期**重置(React 的「跟随 props 调整 state」模式):
+   * 换 scene 时**在渲染期**重置(React 的「跟随 props 调整 state」模式):
    * 用 effect 会先提交一帧旧状态,详情打开的第一帧就可能是「正在读取」。store 里
    * 已有这一帧时直接渲染 ready/empty,没有才回 loading。
    */
@@ -270,15 +256,13 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     if (typeof data.ready === 'function') void data.ready().then(apply, apply);
     else apply();
     return () => { cancelled = true; };
-  }, [data, key, fallbackKey]);
+  }, [data, key]);
 
   // 每个 commit 同步一次 ref。放在所有其它 effect 之前:订阅 effect 与 retry 在
   // 同一次 commit 里读到的都是刚提交的值,而不是尚未生效的下一次渲染。
   useEffect(() => {
     dataRef.current = data;
     dataTargetRef.current = target;
-    viaRef.current = via;
-    fallbackRef.current = options.resolved === undefined ? undefined : dataset;
     localeRef.current = locale;
     stateRef.current = state;
   });
@@ -299,9 +283,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     armRef.current?.();
     try {
       const api = dataRef.current;
-      const via = viaRef.current;
-      if (via === 'scene') api.scene.refresh(current.id, current.params ?? {});
-      else api.refresh(current.id, current.params ?? {});
+      api.scene.refresh(current.id, current.params ?? {});
     } catch {
       // 旧 store / 替代实现没有 refresh:保持 loading,用户还能等下一帧。
     }
@@ -352,7 +334,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
         if (latest === undefined) return;
         /*
          * 双向跟随,而且不 disconnect:卡槽是常驻的,只认第一次进入的那版会让
-         * 滚过去的卡一直挂着 dataset 订阅。不给 rootMargin —— 预取一屏等于让
+         * 滚过去的卡一直挂着 scene 订阅。不给 rootMargin —— 预取一屏等于让
          * 不可见的卡也订阅,而 store 的 1s 宽限已经够吸收抖动。
          */
         setVisible(latest.isIntersecting);
@@ -419,11 +401,9 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
      */
     if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'empty') arm();
 
-    const via = viaRef.current;
     debounce = setTimeout(() => {
       try {
-        const face = via === 'scene' ? data.scene : data;
-        off = face.subscribe(
+        off = data.scene.subscribe(
           current.id,
           current.params ?? {},
           (frame: Frame) => {

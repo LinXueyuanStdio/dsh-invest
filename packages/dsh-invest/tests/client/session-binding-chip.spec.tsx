@@ -52,7 +52,7 @@ function fakeData(onSubscribe?: (dataset: string, params: unknown) => void): Fak
   let dataset: string | undefined;
   let params: unknown;
   let stopped = false;
-  const api = {
+  const api = { scene: {
     subscribe(nextDataset: string, nextParams: unknown, onData: typeof data, onError: typeof error, onStatus: typeof status) {
       dataset = nextDataset;
       params = nextParams;
@@ -62,7 +62,7 @@ function fakeData(onSubscribe?: (dataset: string, params: unknown) => void): Fak
       onSubscribe?.(nextDataset, nextParams);
       return () => { stopped = true; };
     },
-  } as unknown as InvestDataApi;
+  } } as unknown as InvestDataApi;
   return {
     api,
     emit(rows) { data?.({ data: rows, asOf: Date.now() }); },
@@ -91,7 +91,7 @@ describe('SessionBindingChip', () => {
     const open = vi.fn();
     const data = fakeData();
     const mounted = mount(<SessionBindingChip sessionId="agent-1" data={data.api} localeSource={createLocaleSource()} open={open} />);
-    expect(data.dataset).toBe('dsh-invest:executor-sessions');
+    expect(data.dataset).toBe('executor:sessions');
     await flush(() => { data.emit([row('es_1', 10, ['agent-1'], 'BTC 模拟盘')]); });
     const chip = mounted.query('[data-testid="session-binding-chip"]') as HTMLElement;
     expect(chip.querySelectorAll('svg')).toHaveLength(1);
@@ -151,7 +151,7 @@ describe('SessionBindingChip', () => {
         useSessions={useSessions}
       />,
     );
-    expect(subscribe).toHaveBeenCalledWith('dsh-invest:executor-sessions', { workspace: '/tmp/ws' });
+    expect(subscribe).toHaveBeenCalledWith('executor:sessions', { workspace: '/tmp/ws' });
     mounted.unmount();
   });
 

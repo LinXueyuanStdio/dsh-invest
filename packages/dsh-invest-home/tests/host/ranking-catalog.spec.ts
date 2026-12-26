@@ -48,11 +48,11 @@ describe('榜单宿主目录', () => {
     catalog.dispose();
   });
 
-  it('没有场景候选时退回 dataset；两者都没有就不可用', () => {
+  it('缺少场景或没有有效候选时不可用', () => {
     const catalog = createHomeRankingCatalog({ seed: SEED });
     const views = catalog.views([dataset('demo:fallback')], [scene('home:ranking:demo.rows', ['missing:rows'])]);
-    expect(views[1]?.resolved).toEqual({ id: 'demo:fallback', via: 'dataset' });
-    expect(views[1]?.minIntervalMs).toBe(5000);
+    expect(views[1]?.available).toBe(false);
+    expect(views[1]?.resolved).toBeUndefined();
     expect(views[0]?.available).toBe(false);
     catalog.dispose();
   });
@@ -68,12 +68,12 @@ describe('榜单宿主目录', () => {
       categoryOrder: 90,
       label: { zh: '市值', en: 'Market cap' },
       itemsPath: 'rows',
-      dataset: { id: 'acme:coins', params: { limit: 10 } },
+      dataset: { id: 'acme:coins', scene: 'acme:ranking', params: { limit: 10 } },
     });
-    expect(catalog.views([dataset('acme:coins')], [])[2]?.resolved).toEqual({
-      id: 'acme:coins',
+    expect(catalog.views([dataset('acme:coins')], [scene('acme:ranking', ['acme:coins'])])[2]?.resolved).toEqual({
+      id: 'acme:ranking',
       params: { limit: 10 },
-      via: 'dataset',
+      via: 'scene',
     });
     expect(views.length).toBe(1);
     dispose();

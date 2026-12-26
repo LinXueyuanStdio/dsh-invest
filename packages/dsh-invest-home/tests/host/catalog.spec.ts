@@ -98,7 +98,7 @@ describe('可用性', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     registry.register(entry(HOME, 'hot-stocks', { dataset: { id: 'eastmoney:hot-stocks' } }));
     const find = (datasets: readonly DatasetInfo[]) =>
-      registry.views('discover', seedRows(), datasets).find((one) => one.local === 'hot-stocks');
+      registry.views('discover', seedRows(), datasets, [scene('home:hot-stocks', ['eastmoney:hot-stocks'])]).find((one) => one.local === 'hot-stocks');
     expect(find([])).toMatchObject({ available: false, reason: 'dataset-missing' });
     expect(find([dataset('eastmoney:hot-stocks')])).toMatchObject({ available: true });
   });
@@ -111,25 +111,21 @@ describe('可用性', () => {
     expect(view?.resolved).toBeUndefined();
   });
 
-  it('carries the effective interval of the selected dataset', () => {
+  it('carries the effective interval of the selected scene', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     registry.register(entry(HOME, 'calendar', { dataset: { id: 'eastmoney:calendar' } }));
     const view = registry
-      .views('discover', seedRows(), [{ ...dataset('eastmoney:calendar'), minIntervalMs: 60_000 }])
+      .views('discover', seedRows(), [dataset('eastmoney:calendar')], [scene('home:calendar', ['eastmoney:calendar'], 60_000)])
       .find((one) => one.local === 'calendar');
     expect(view).toMatchObject({ available: true, minIntervalMs: 60_000 });
   });
 });
 
 describe('场景解析', () => {
-  function scene(id: string, candidates: readonly string[], minIntervalMs = 30_000): SceneInfo {
-    return { id, version: 1, title: text(id), candidates, minIntervalMs };
-  }
-
   it('prefers a scene with candidates', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     registry.register(entry(TEN, 'global', { dataset: { id: 'sina:global', scene: 'market:global' } }));
-    const view = registry.views('discover', seedRows(), [], [scene('market:global', ['sina:global'])])
+    const view = registry.views('discover', seedRows(), [dataset('sina:global')], [scene('market:global', ['sina:global'])])
       .find((one) => one.local === 'global');
     expect(view).toMatchObject({
       available: true,
@@ -161,13 +157,13 @@ describe('场景解析', () => {
     }
   });
 
-  it('falls back to the dataset when the scene has no candidates', () => {
+  it('marks a scene without candidates unavailable', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     registry.register(entry(TEN, 'global', { dataset: { id: 'sina:global', scene: 'market:global' } }));
     const view = registry
       .views('discover', seedRows(), [dataset('sina:global')], [scene('market:global', [])])
       .find((one) => one.local === 'global');
-    expect(view).toMatchObject({ available: true, resolved: { id: 'sina:global', via: 'dataset' } });
+    expect(view).toMatchObject({ available: false, reason: 'dataset-missing' });
   });
 
   it('is unavailable when neither scene nor dataset exists', () => {
@@ -183,10 +179,10 @@ describe('variant 组', () => {
   it('groups same local from different owners into one row', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     registry.register(entry(HOME, 'global', { dataset: { id: 'sina:global' } }));
-    registry.register(entry(EAST, 'global', { dataset: { id: 'eastmoney:global' } }));
+    registry.register(entry(EAST, 'global', { dataset: { id: 'eastmoney:global', scene: 'demo:world' } }));
     const rows = registry.defaults('discover');
     expect(rows.filter((one) => one.local === 'global')).toHaveLength(1);
-    const view = registry.views('discover', rows, [dataset('sina:global'), dataset('eastmoney:global')])
+    const view = registry.views('discover', rows, [dataset('sina:global'), dataset('eastmoney:global')], [scene('market:global', ['sina:global']), scene('demo:world', ['eastmoney:global'])])
       .find((one) => one.local === 'global');
     expect(view?.variants.map((one) => one.id)).toEqual([
       `${HOME}:global`, `${EAST}:global`,
@@ -206,11 +202,11 @@ describe('variant 组', () => {
   it('uses row.selected and falls back to an available variant', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     registry.register(entry(HOME, 'global', { dataset: { id: 'sina:global' } }));
-    registry.register(entry(EAST, 'global', { dataset: { id: 'eastmoney:global' } }));
+    registry.register(entry(EAST, 'global', { dataset: { id: 'eastmoney:global', scene: 'demo:world' } }));
     const rows = seedRows().map((one) => one.local === 'global'
       ? { ...one, selected: `${EAST}:global` }
       : one);
-    const view = registry.views('discover', rows, [dataset('eastmoney:global')])
+    const view = registry.views('discover', rows, [dataset('eastmoney:global')], [scene('market:global', ['sina:global']), scene('demo:world', ['eastmoney:global'])])
       .find((one) => one.local === 'global');
     expect(view?.id).toBe(`${EAST}:global`);
     expect(view?.variants.find((one) => one.id === `${HOME}:global`)?.available).toBe(false);
@@ -292,3 +288,7 @@ describe('合并与布局', () => {
     expect(registry.views('discover', [{ local: 'card', enabled: true, span: 1 }], [])).toEqual([]);
   });
 });
+
+  function scene(id: string, candidates: readonly string[], minIntervalMs = 30_000): SceneInfo {
+    return { id, version: 1, title: text(id), candidates, minIntervalMs };
+  }

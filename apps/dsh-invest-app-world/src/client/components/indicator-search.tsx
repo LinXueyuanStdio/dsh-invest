@@ -27,7 +27,7 @@ export function IndicatorSearch({ data, t, locale, onSelect, onInteract }: Indic
   const term = debounced.trim();
   const enabled = term.length >= 2;
   const params = useMemo(() => ({ source: '2', query: term.slice(0, 64), limit: 24 }), [term]);
-  const view = useDataset<IndicatorCatalogPayload>(data, 'worldbank:indicators', params, { enabled, timeoutMs: 20_000 });
+  const view = useDataset<IndicatorCatalogPayload>(data, 'world:indicators', params, { enabled, timeoutMs: 20_000 });
   const results = view.status === 'ready' ? view.value?.indicators ?? [] : [];
 
   useEffect(() => {

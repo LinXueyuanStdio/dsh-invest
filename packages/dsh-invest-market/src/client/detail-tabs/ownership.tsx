@@ -67,12 +67,12 @@ function OwnershipBody(props: {
   const state = useDetailDataset<StockOwnershipPayload>(
     props.deps.data,
     
-    { id: SCENE_STOCK_OWNERSHIP, params: { market: 'cn', venue: props.stock.venue, ticker: props.stock.ticker }, scene: true },
+    { id: SCENE_STOCK_OWNERSHIP, params: { market: 'cn', venue: props.stock.venue, ticker: props.stock.ticker } },
   );
   const holders = useDetailDataset<ShareholderCountPayload>(
     props.deps.data,
     
-    { id: SCENE_SHAREHOLDER_COUNT, params: { market: 'cn', venue: props.stock.venue, ticker: props.stock.ticker }, scene: true },
+    { id: SCENE_SHAREHOLDER_COUNT, params: { market: 'cn', venue: props.stock.venue, ticker: props.stock.ticker } },
   );
   const sections = state.status === 'ready' ? state.value.sections : undefined;
   const holderSection: OwnershipSection<ShareholderCountRow> | undefined = holders.status === 'ready'

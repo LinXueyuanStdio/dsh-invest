@@ -1,7 +1,7 @@
 /**
- * 宿主入口：注册世界页的两条 agent 动作。
+ * 宿主入口：注册世界页的数据场景与两条 agent 动作。
  */
-import type { ActionRegistry } from 'dsh-invest';
+import type { ActionRegistry, InvestSeam } from 'dsh-invest';
 import { registerWorldActions } from './host/actions.ts';
 
 /** 插件名。 */
@@ -41,6 +41,34 @@ function warningSink(ctx: HostCtx): (message: string) => void {
  */
 export function apply(ctx: HostCtx): void {
   const warn = warningSink(ctx);
+  ctx.inject?.(['invest'], (injected) => {
+    const invest = injected.get('invest') as InvestSeam | undefined;
+    if (!invest?.provideScene || !invest.provideSceneBinding) return;
+    const disposers: Array<() => void> = [];
+    const dispose = () => { for (const stop of disposers.splice(0).reverse()) stop(); };
+    try {
+      for (const [id, source, zh, en, field] of [
+        ['world:countries', 'worldbank:countries', '国家与地区', 'Countries', 'countries'],
+        ['world:boundaries', 'natural-earth:countries', '国界', 'Boundaries', 'countries'],
+        ['world:sources', 'worldbank:sources', '数据来源', 'Sources', 'sources'],
+        ['world:indicator', 'worldbank:indicator', '指标序列', 'Indicator series', 'readings'],
+        ['world:indicators', 'worldbank:indicators', '指标检索', 'Indicator search', 'indicators'],
+        ['world:snapshot', 'worldbank:snapshot', '指标快照', 'Indicator snapshot', 'rows'],
+        ['world:fx', 'chinamoney:ccpr', '人民币中间价', 'CNY central parity', 'rows'],
+      ] as const) {
+        disposers.push(invest.provideScene({
+          id, version: 1, title: { zh, en }, budgetMs: 30_000,
+          validate: value => value !== null && typeof value === 'object'
+            && Array.isArray((value as Record<string, unknown>)[field]) || 'Expected ' + field,
+        }));
+        disposers.push(invest.provideSceneBinding({ scene: id, source, sceneVersion: 1, plugin: name }));
+      }
+      return dispose;
+    } catch (error) {
+      dispose();
+      warn('世界页场景注册失败：' + String(error));
+    }
+  });
   ctx.inject?.(['investActions'], (injected) => {
     const registry = injected.get('investActions') as ActionRegistry | undefined;
     if (registry === undefined || typeof registry.register !== 'function') return;

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { ResearchPage, ResearchRow } from '../../shared/research-scenes.ts';
 import { Allocation, ContractTimeline } from '../components/research-graphics.tsx';
 import { Concentration, Distribution, groupOf, Performance, Trend } from '../components/research-insights.tsx';
+import { ReasonCharts, reasonBreakdown, type ReasonSelection } from '../components/hot-reason.tsx';
 import { OptionChain } from '../components/option-chain.tsx';
 import { Section, SectionBody, useLocale, dataChip, maybeChip, retryActionOf } from '../components/modules/shared.tsx';
 import { formatAmount, formatPct, formatPrice, toneOf } from '../format.ts';
@@ -20,6 +21,7 @@ const sources = {
   monitor: 'market:abnormal-stocks',
   ladder: 'market:ladder',
   signals: 'market:anomalies',
+  hotReason: 'market:hot-reason',
   hotPast: 'market:hot-history',
   tradingDays: 'market:trading-days',
   hkFilings: 'market:hk-applications',
@@ -147,6 +149,11 @@ function ResearchLine({ row, view, ctx, t, locale }: {
     case 'drawdowns':
       if (name === 'ALL') name = t('research.sinceLaunch');
       if (name === 'YTD') name = t('research.ytd');
+      break;
+    case 'hotReason':
+      left = [row.note, row.amount == null ? undefined : t('etf.detail.turnover') + ' ' + formatAmount(row.amount, locale)].filter(Boolean).join(' · ');
+      right = change(row.changePct);
+      caption = row.price === undefined ? undefined : formatPrice(row.price, locale);
       break;
     case 'continuous':
       left = row.exchange;
@@ -324,9 +331,10 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
 }): ReactNode {
   const { t, locale } = useLocale(ctx.localeSource);
   const [picked, pick] = useState<ResearchRow>();
-  const state = useDataset<ResearchPage>(ctx.data, sources[view], params, ctx.nonce, { scene: true, enabled: ctx.active && !picked });
+  const state = useDataset<ResearchPage>(ctx.data, sources[view], params, ctx.nonce, { enabled: ctx.active && !picked });
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('');
+  const [reason, setReason] = useState<ReasonSelection>({});
   const distribution = ['basis', 'main', 'varieties', 'continuous', 'secondary'].includes(view);
   const basis = view === 'basis';
   const layout = layoutOf(view);
@@ -348,11 +356,14 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
         const needle = query.trim().toLowerCase();
         const searchable = view !== 'strength' && layout !== 'article' && (page.rows.length > 12 || !!query || !!pagination || distribution);
         const selected = distribution && group && page.rows.some(r => groupOf(r, basis) === group) ? group : '';
-        const subset = selected ? page.rows.filter(r => groupOf(r, basis) === selected) : page.rows;
+        const model = view === 'hotReason' && page.rows.length ? reasonBreakdown(page.rows, reason) : undefined;
+        const subset = model?.filtered ?? (selected ? page.rows.filter(r => groupOf(r, basis) === selected) : page.rows);
         const filtered = needle ? subset.filter(r => [r.name, r.code, r.date, r.exchange, r.note, r.subscriptionCode,
           r.listed, r.end, r.lastTrade, r.unit, ...(r.facts?.map(f => f.value) ?? [])].join(' ').toLowerCase().includes(needle)) : subset;
         const rows = latestFirst.includes(view) ? [...filtered].sort((a, b) => b.name.localeCompare(a.name)) : filtered;
         return <div className="dsh-invest-market-research" data-research={view} data-layout={layout}>
+          {model && <ReasonCharts model={model} t={t} locale={locale}
+            choose={next => { setReason(next); setCount(batch); setQuery(''); }} />}
           {distribution && <Distribution rows={page.rows} t={t} basis={basis} selected={selected}
             choose={id => { setGroup(id); setCount(batch); }} />}
           {view === 'returns' && <Performance rows={rows} t={t} />}
@@ -405,7 +416,7 @@ export function Selected({ ctx, view, params }: { ctx: Context; view: View; para
   const [year, setYear] = useState(Number(day().slice(0, 4)) - 1);
   let switches: [string, DictKey][] = [];
   const query = { ...params };
-  const dated = ['hotPast', 'positions', 'contractPositions', 'institutions'].includes(view);
+  const dated = ['hotReason', 'hotPast', 'positions', 'contractPositions', 'institutions'].includes(view);
   if (dated) query.date = date;
   switch (view) {
     case 'monitor':
@@ -476,7 +487,7 @@ export function Review({ ctx }: { ctx: MarketTabProps }) {
     <ResearchPanel view="strength" ctx={ctx} />
     <Switches t={t} label="research.review" choices={[['auction', 'research.auction'], ['breaks', 'research.breaks'], ['down', 'research.down'],
       ['ladder', 'research.ladder'], ['skyrocket', 'research.skyrocket'], ['monitor', 'research.monitor'], ['signals', 'research.signals'],
-      ['hotPast', 'research.hotPast'], ['tradingDays', 'research.tradingDays']]} selected={view} choose={choose} />
+      ['hotReason', 'research.hotReason'], ['hotPast', 'research.hotPast'], ['tradingDays', 'research.tradingDays']]} selected={view} choose={choose} />
     <Selected key={view} ctx={ctx} view={view} params={view === 'auction' ? { latest: true }
       : view === 'breaks' || view === 'down' ? { limit: 30 } : {}} />
   </>;

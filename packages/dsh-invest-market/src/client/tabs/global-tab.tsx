@@ -52,8 +52,8 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('global');
 
-  const world = useDataset<OverseasPayload>(data, SCENE_WORLD_INDICES, undefined, nonce, { enabled: prefs.enabled('global.indices'), scene: true });
-  const futures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: prefs.enabled('global.futures'), scene: true });
+  const world = useDataset<OverseasPayload>(data, SCENE_WORLD_INDICES, undefined, nonce, { enabled: prefs.enabled('global.indices') });
+  const futures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: prefs.enabled('global.futures') });
 
   const states = [world, futures] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);

@@ -212,18 +212,11 @@ function CardSlot(props: CardSlotProps): ReactElement {
 
   // 占位卡与组件缺失卡不订阅:没有消费者时占一条 WS 订阅是纯浪费。只给真的要
   // 取数的卡挂观察目标,占位卡连一个 IntersectionObserver 都不建。
-  // 旧宿主没有 `resolved` 时按声明的 dataset 兜底，行为与改造前一致。
-  const resolved = view.resolved ?? (view.dataset === undefined
-    ? undefined
-    : {
-      id: view.dataset.id,
-      ...(view.dataset.params === undefined ? {} : { params: view.dataset.params }),
-      via: 'dataset' as const,
-    });
+  const resolved = view.resolved;
   const wantsData = view.available && component !== undefined && resolved !== undefined;
   const cardData = useCardData({
     data,
-    ...(wantsData ? { dataset: view.dataset, resolved, targetRef: slotRef } : {}),
+    ...(wantsData ? { resolved, targetRef: slotRef } : {}),
     // 旧值阈值按 dataset 的有效间隔算(60s 轮询的卡不该 15s 就标旧)。
     ...(view.minIntervalMs === undefined ? {} : { minIntervalMs: view.minIntervalMs }),
     active: active && wantsData,

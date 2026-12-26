@@ -81,7 +81,7 @@ packages/dsh-invest-watchlist/  自选视图子插件
 packages/dsh-invest-home/       首页子插件(头像/搜索/消息 + 可注入 tablist;卡片可声明 scene,
                                 宿主解析出 resolved 后再订阅)
 packages/dsh-invest-asset/      资产页子插件(账户/策略持仓、敞口与盈亏)
-packages/dsh-invest-market/     行情页子插件(全球/指数/脉搏/分时/排行/热点/资讯;消费 dataset)
+packages/dsh-invest-market/     行情页子插件(全球/指数/脉搏/分时/排行/热点/资讯;消费 scene)
 packages/dsh-invest-me/         「我的」收口页 —— 条目列表 + 二级页,边缘/支持/低频功能由插件注入
 packages/dsh-invest-ai/         Token Plan(登录、模型清单、余额与充值;登录态模型进宿主选择器)
 packages/dsh-invest-canvas/     投资逻辑画布(多画布、自由卡片、因果连线、按卡片订阅;只发 next)
@@ -105,7 +105,7 @@ apps/                      ★ 应用:开箱即用的组合包、命令行与文
   │                        **没有运行期代码**,全部内容是 cordis.patch.yml 与 dependencies;
   │                        改法(行 ↔ 依赖双向一致、发布顺序)见该包 README
   ├─ dsh-invest-app-world/  「世界」应用样例:可旋转地球、World Bank 指标联动、国家档案与
-  │                        AI 动作;下游应用可从这里抄一级导航 / 页面栈 / dataset 订阅
+  │                        AI 动作;下游应用可从这里抄一级导航 / 页面栈 / scene 订阅
   ├─ dsh-invest-cli/       命令行(bin 只有 `dsh-invest`;对核心只有类型依赖):
   │                        连上运行中的宿主或自起一个,把动作注册表投影成命令。
   │                        `bin/` 是构建产物、不进版本库,发布时要先 build
@@ -429,15 +429,13 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
 
 ## 订阅与选源
 
-**同义多源的槽位由应用声明 scene，客户端只订阅 scene id。** 候选 dataset id 只出现在
-`provideSceneBinding` 里；客户端不得硬编码某个候选 id，也不得自己排来源顺序或写回退。
-单源 dataset 仍可直订；后端已经包了选源的门面 dataset（`dsh-invest:detail-news` 等）
-也按单源面处理。
+**前端业务数据统一订阅 scene。** 单源和宿主已聚合的详情也由应用声明 scene，宿主通过
+`provideSceneBinding` 接入来源。场景不可用时展示对应的数据态，禁止直订、读取 dataset
+缓存或自行回退。推送型场景固定单一来源，保留逐帧投递语义。
 
-scene 的选源发生在宿主读路径，每次读都可能换候选；帧上的 `source` 是这次实际供数的
-dataset id，不是订阅身份。应用客户端直订 dataset 的白名单与判据在
-`packages/dsh-invest/tests/build/application-dataset-ids.spec.ts`，新增直订要么是单源，
-要么改用 scene。
+选源发生在宿主，帧上的 `source` 表示本次实际供数的 dataset，不参与前端订阅身份。
+仅首页布局和榜单目录两条控制订阅可直连，门禁在
+`packages/dsh-invest/tests/build/application-dataset-ids.spec.ts`。画布插件不在本次迁移范围内。
 
 ## 数据态约定
 

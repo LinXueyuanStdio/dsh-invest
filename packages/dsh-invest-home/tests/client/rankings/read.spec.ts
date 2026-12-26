@@ -6,7 +6,7 @@ const entry = (id: string, category: string, order = 0) => ({
   label: { zh: id, en: id },
   order,
   category,
-  dataset: { id: 'demo:x' },
+  scene: 'home:ranking:demo.x',
   row: { idPath: 'id', namePath: 'name' },
   columns: [{ key: 'c', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent' }],
 });

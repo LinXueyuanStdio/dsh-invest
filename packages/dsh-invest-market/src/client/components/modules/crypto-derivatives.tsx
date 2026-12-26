@@ -383,39 +383,39 @@ export function CryptoDerivatives(props: CryptoDerivativesProps): ReactNode {
 
   const liquidation = useDataset<CryptoLiquidationPayload>(
     data, SCENE_CRYPTO_LIQUIDATION_RANK, { limit: 12 }, nonce,
-    { scene: true, enabled: prefs.enabled('crypto.liquidation-rank') },
+    { enabled: prefs.enabled('crypto.liquidation-rank') },
   );
   const exchangeRank = useDataset<CryptoExchangeRankPayload>(
     data, SCENE_CRYPTO_EXCHANGE_RANK, { limit: 8 }, nonce,
-    { scene: true, enabled: prefs.enabled('crypto.exchange-rank') },
+    { enabled: prefs.enabled('crypto.exchange-rank') },
   );
   const perpPairs = useDataset<CryptoPerpPairsPayload>(
     data, SCENE_CRYPTO_PERP_PAIRS, { coin: 'BTC', limit: 8 }, nonce,
-    { scene: true, enabled: prefs.enabled('crypto.perp-pairs') },
+    { enabled: prefs.enabled('crypto.perp-pairs') },
   );
   const longShort = useDataset<CryptoLongShortPayload>(
     data, SCENE_CRYPTO_LONG_SHORT,
     { kind: 'global-account', exchange: 'Binance', symbol: 'BTCUSDT', interval: '1d', limit: 30 },
     nonce,
-    { scene: true, enabled: prefs.enabled('crypto.long-short') },
+    { enabled: prefs.enabled('crypto.long-short') },
   );
   const etfFlows = useDataset<CryptoEtfFlowsPayload>(
     data, SCENE_CRYPTO_ETF_FLOWS, { asset: 'bitcoin', days: 30 }, nonce,
-    { scene: true, enabled: prefs.enabled('crypto.etf-flows') },
+    { enabled: prefs.enabled('crypto.etf-flows') },
   );
   const maxPain = useDataset<CryptoMaxPainPayload>(
     data, SCENE_CRYPTO_MAX_PAIN, { coin: 'BTC', exchange: 'Deribit' }, nonce,
-    { scene: true, enabled: prefs.enabled('crypto.max-pain') },
+    { enabled: prefs.enabled('crypto.max-pain') },
   );
   const balance = useDataset<CryptoExchangeBalancePayload>(
     data, SCENE_CRYPTO_EXCHANGE_BALANCE, { coin: 'BTC', limit: 10 }, nonce,
-    { scene: true, enabled: prefs.enabled('crypto.exchange-balance') },
+    { enabled: prefs.enabled('crypto.exchange-balance') },
   );
   const basis = useDataset<CryptoBasisPayload>(
     data, SCENE_CRYPTO_BASIS,
     { exchange: 'Binance', symbol: 'BTCUSDT', interval: '1d', limit: 30 },
     nonce,
-    { scene: true, enabled: prefs.enabled('crypto.basis') },
+    { enabled: prefs.enabled('crypto.basis') },
   );
 
   const states = [liquidation, exchangeRank, perpPairs, longShort, etfFlows, maxPain, balance, basis] as const;

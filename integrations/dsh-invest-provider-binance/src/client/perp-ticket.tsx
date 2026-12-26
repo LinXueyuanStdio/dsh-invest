@@ -35,7 +35,7 @@ import {
 } from 'dsh-invest-executor-ui';
 import { BinancePerpBook } from './perp-book.tsx';
 import { ensureBinancePerpStyles } from './perp-ticket-styles.ts';
-import { PREMIUM_DATASET, premiumData, premiumFactsOf, premiumTickerOf, subscribePremiumData, type PremiumFacts } from './premium-data.ts';
+import { PREMIUM_SCENE, premiumData, premiumFactsOf, premiumTickerOf, subscribePremiumData, type PremiumFacts } from './premium-data.ts';
 
 type OrderType = Extract<TicketOrderType,
   'limit' | 'market' | 'stop-limit' | 'stop-market' | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop'>;
@@ -438,11 +438,11 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   useEffect(() => subscribePremiumData(() => { setPremiumApi(premiumData()); }), []);
   useEffect(() => {
     setPremium(undefined);
-    const data = premiumApi;
+    const scene = premiumApi;
     const ticker = premiumTickerOf(draft.instrument);
-    if (data === undefined || ticker === '') return undefined;
+    if (scene === undefined || ticker === '') return undefined;
     try {
-      return data.subscribe(PREMIUM_DATASET, { ticker }, (event) => {
+      return scene.subscribe(PREMIUM_SCENE, { ticker }, (event) => {
         const payload = premiumFactsOf(event.data);
         if (payload !== undefined) setPremium(payload);
       });

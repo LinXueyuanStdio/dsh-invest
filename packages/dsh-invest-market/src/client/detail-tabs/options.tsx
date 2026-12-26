@@ -24,7 +24,7 @@ function OptionsBody(props: {
   const state = useDetailDataset<OptionChainPayload>(
     props.deps.data,
     
-    { id: SCENE_OPTION_CHAIN, params: { underlying }, scene: true },
+    { id: SCENE_OPTION_CHAIN, params: { underlying } },
   );
   const rows = state.status === 'ready' ? state.value.rows : [];
   return (

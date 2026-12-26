@@ -9,7 +9,7 @@ import {
 import type { MuxStreamStatus } from '../../../src/client/mux/client.ts';
 import type { WatchlistQuote } from '../../../src/shared/watchlist.ts';
 import { instrumentRefKey } from '../../../src/shared/invest/identity.ts';
-import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../../src/shared/invest/session.ts';
+import { SESSION_JOURNAL_SCENE, SESSION_VIEW_SCENE } from '../../../src/shared/invest/session.ts';
 
 interface Call {
   readonly need: WireNeed;
@@ -157,7 +157,7 @@ describe('NeedBus', () => {
     expect(calls.map((call) => call.need.kind)).toEqual(['dataset', 'dataset']);
     expect(calls[0]!.need).toMatchObject({
       key: {
-        dataset: 'dsh-invest:detail-news',
+        scene: true, dataset: 'detail:news',
         params: { venue: 'tencent', ticker: '600519', locale: 'zh' },
       },
     });
@@ -165,43 +165,16 @@ describe('NeedBus', () => {
   });
 
 
-  test('session-view/journal 归一到 dataset，旧宿主回退到 exec kind', () => {
+  test('session-view/journal 订阅会话场景', () => {
     expect(wireNeedOf({ kind: 'session-view', sessionId: 'es1' })).toMatchObject({
       kind: 'dataset',
-      key: { dataset: SESSION_VIEW_DATASET_ID, params: { sessionId: 'es1', fromSeq: 0 } },
+      key: { scene: true, dataset: SESSION_VIEW_SCENE, params: { sessionId: 'es1', fromSeq: 0 } },
     });
     expect(wireNeedOf({ kind: 'session-journal', sessionId: 'es1' })).toMatchObject({
       kind: 'dataset',
-      key: { dataset: SESSION_JOURNAL_DATASET_ID, params: { sessionId: 'es1', fromSeq: 1 } },
+      key: { scene: true, dataset: SESSION_JOURNAL_SCENE, params: { sessionId: 'es1', fromSeq: 1 } },
     });
 
-    const { transport, calls } = fakeTransport();
-    const bus = createNeedBus({ transport: () => transport });
-    const store = bus.createStore({ kind: 'session-view', sessionId: 'es1' });
-    store.attach();
-    vi.advanceTimersByTime(5);
-    expect(calls[0]!.need.kind).toBe('dataset');
-    calls[0]!.handlers.onError?.('not-covered', '没有注册 dataset');
-    vi.advanceTimersByTime(5);
-    expect(calls[1]!.need).toMatchObject({ kind: 'exec-view', key: { sessionId: 'es1', fromSeq: 0 } });
-    bus.dispose();
-  });
-
-  test('旧宿主没有 detail dataset 时回退到 detail kind', () => {
-    const { transport, calls } = fakeTransport();
-    const bus = createNeedBus({ transport: () => transport });
-    const store = bus.createStore({ kind: 'news', venue: 'tencent', symbol: '600519', locale: 'zh' });
-    store.attach();
-    vi.advanceTimersByTime(5);
-    expect(calls[0]!.need.kind).toBe('dataset');
-    calls[0]!.handlers.onError?.('not-covered', '没有注册 dataset');
-    vi.advanceTimersByTime(5);
-    expect(calls).toHaveLength(2);
-    expect(calls[0]!.stopped).toBe(true);
-    expect(calls[1]!.need.kind).toBe('detail');
-    calls[1]!.handlers.onFrame({ ok: true, section: 'news', data: { items: [] } });
-    expect(store.getSnapshot().status).toBe('ready');
-    bus.dispose();
   });
 
   test('最后一个 store 离开后等宽限再停；期间回来复用', () => {
@@ -262,7 +235,7 @@ describe('NeedBus', () => {
   test('dataset 载荷里的 ok:false 只是载荷字段，不是 detail 的失败信封', () => {
     const { transport, calls } = fakeTransport();
     const bus = createNeedBus({ transport: () => transport });
-    const store = bus.createStore({ kind: 'dataset', id: 'demo:payload' });
+    const store = bus.createStore({ kind: 'scene', id: 'demo:payload' });
     store.attach();
     vi.advanceTimersByTime(5);
     calls[0]!.handlers.onFrame({ ok: false, value: 1 });

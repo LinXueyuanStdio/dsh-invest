@@ -21,9 +21,9 @@ afterEach(() => {
 
 const ENTRY: RankingEntry = {
   id: 'demo:rows',
+  scene: 'home:ranking:demo.rows',
   label: { zh: '榜', en: 'Board' },
   category: 'a-share',
-  dataset: { id: 'demo:rows' },
   itemsPath: 'items',
   row: { idPath: 'id', namePath: 'name' },
   columns: [{ key: 'c', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent' }],

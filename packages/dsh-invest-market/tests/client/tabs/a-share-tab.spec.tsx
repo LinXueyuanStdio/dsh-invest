@@ -6,6 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
+import { reasonBreakdown } from '../../../src/client/components/hot-reason.tsx';
 import { AShareTab } from '../../../src/client/tabs/a-share-tab.tsx';
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
 import { MARKET_CATEGORY_IDS } from '../../../src/client/category-meta.ts';
@@ -285,6 +286,68 @@ describe('AShareTab', () => {
     await flush();
     const sections = mounted.queryAll('section[data-section]').map((one) => one.getAttribute('data-section'));
     expect(sections).not.toContain('valuation');
+  });
+
+  it('题材内去重，按左闭右开分组，缺值不参与中位数或成交额占比', () => {
+    const rows = [-1, 0, 5, 10, 15, 20, undefined].map((changePct, i) => ({
+      name: String(i), note: 'A + B＋A', changePct, amount: i === 0 ? undefined : i,
+    }));
+    const model = reasonBreakdown(rows, { theme: 'A' });
+    expect(model.members).toHaveLength(7);
+    expect(model.bins.map(bin => bin.length)).toEqual([1, 1, 1, 1, 2]);
+    expect(model.median).toBe(7.5);
+    expect(model.leaders).toEqual([]);
+    expect(reasonBreakdown(rows.slice(1), { leaders: true }).filtered.map(row => row.name)).toEqual(['6', '5']);
+    expect(reasonBreakdown(rows, { theme: 'missing', band: 4 }).filtered.map(row => row.name)).toEqual(['4', '5']);
+  });
+
+  it('复盘图表联动筛选并复用同一份场景数据', async () => {
+    const fake = framesData({
+      ...frames(), 'market:limit-statistics': { rows: [] },
+      'market:hot-reason': { rows: [1, 2, 3, 10, 15].map((changePct, i) => ({
+        name: 'Stock' + i, note: i === 4 ? 'B' : 'A', changePct, amount: i + 1,
+      })) },
+    });
+    mounted = mountAShare({ fake });
+    const click = (selector: string) => flush(() => { (mounted!.query(selector) as HTMLElement).click(); });
+    const lines = () => mounted!.queryAll('[data-research="hotReason"] .dsh-invest-market-research-line');
+    await click('[data-segment="review"]');
+    await click('[data-segment="hotReason"]');
+    await click('[data-theme-name="A"]');
+    expect(lines()).toHaveLength(4);
+    await click('[data-band="1"]');
+    expect(lines()).toHaveLength(3);
+    await click('.dsh-invest-market-turnover-curve');
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]?.textContent).toContain('Stock2');
+    await click('.dsh-invest-market-reason-filter button');
+    expect(lines()).toHaveLength(5);
+    expect(fake.callsOf('market:hot-reason')).toBe(1);
+  });
+
+  it('短线复盘按所选日期订阅强势股题材，点行打开个股', async () => {
+    const fake = framesData({
+      ...frames(),
+      'market:limit-statistics': { rows: [] },
+      'market:hot-reason': { rows: [{
+        name: '示例股票', code: '600519', note: '消费+白酒', changePct: 3.2, price: 120,
+        target: { venue: 'ths.sh.stock', ticker: '600519' },
+      }] },
+    });
+    const subscribe = vi.spyOn(fake.api.scene, 'subscribe');
+    const onOpenInstrument = vi.fn();
+    mounted = mountAShare({ fake, onOpenInstrument });
+    await flush(() => { (mounted!.query('[data-segment="review"]') as HTMLElement).click(); });
+    expect(fake.callsOf('market:hot-reason')).toBe(0);
+    await flush(() => { (mounted!.query('[data-segment="hotReason"]') as HTMLElement).click(); });
+    const date = (mounted.query('input[type="date"]') as HTMLInputElement).value;
+    expect(subscribe.mock.calls.some(([id, params]) => id === 'market:hot-reason'
+      && (params as { date: string }).date === date)).toBe(true);
+    const row = mounted.query('[data-research="hotReason"] button.dsh-invest-market-research-line') as HTMLElement;
+    expect(row.textContent).toContain('消费+白酒');
+    expect(row.textContent).toContain('3.20%');
+    row.click();
+    expect(onOpenInstrument).toHaveBeenCalledWith(expect.objectContaining({ ticker: '600519', template: 'stock' }));
   });
 
   it('短线复盘只在选中时取数，打开默认段不预读个股与板块榜单', async () => {

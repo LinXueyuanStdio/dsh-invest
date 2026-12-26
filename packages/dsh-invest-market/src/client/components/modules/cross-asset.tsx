@@ -39,7 +39,7 @@ function CrossAssetCell(props: {
   readonly params: Readonly<Record<string, unknown>>;
 }): ReactNode {
   const { data, nonce, t, locale, id, params } = props;
-  const state = useDataset<CrossAssetQuote>(data, crossAssetSceneId(id), params, nonce, { scene: true });
+  const state = useDataset<CrossAssetQuote>(data, crossAssetSceneId(id), params, nonce, {});
   const quote = state.status === 'ready' ? state.value : undefined;
   const tone = toneOf(quote?.changePct);
   const label = t(`crossAsset.${id}`);

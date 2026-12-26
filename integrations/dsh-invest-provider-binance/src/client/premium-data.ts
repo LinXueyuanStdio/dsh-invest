@@ -24,7 +24,7 @@ interface DatasetEventLike {
 /** 核心 `ctx.invest.data` 的最小面。 */
 export interface InvestDataLike {
   subscribe(
-    dataset: string,
+    scene: string,
     params: unknown,
     onData: (event: DatasetEventLike) => void,
     onError?: (error: unknown) => void,
@@ -32,8 +32,8 @@ export interface InvestDataLike {
   ): () => void;
 }
 
-/** dataset id；与 host 的 `BINANCE_PREMIUM_DATASET` 保持一致。 */
-export const PREMIUM_DATASET = 'binance:premium-index';
+/** 交易票据的标记价场景。 */
+export const PREMIUM_SCENE = 'ticket:binance-premium';
 
 let installed: InvestDataLike | undefined;
 const installListeners = new Set<() => void>();
@@ -57,11 +57,11 @@ export function premiumData(): InvestDataLike | undefined {
   return installed;
 }
 
-/** 从 `ctx.invest` 里再证一次 `data.subscribe` 的形状。 */
+/** 从 `ctx.invest` 里再证一次 `data.scene.subscribe` 的形状。 */
 export function premiumDataOf(value: unknown): InvestDataLike | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const face = value as { readonly data?: unknown };
-  const data = face.data;
+  const data = (face.data as { scene?: unknown } | undefined)?.scene;
   if (typeof data !== 'object' || data === null) return undefined;
   const subscribe = (data as { readonly subscribe?: unknown }).subscribe;
   return typeof subscribe === 'function' ? data as InvestDataLike : undefined;

@@ -6,12 +6,12 @@ import { Section, SkeletonRows, listOf, useLocale } from '../components/modules/
 import { toneOf as tone } from '../format.ts';
 import { display, FundTable } from './funds.tsx';
 import { fundsOf, groupsOf, totals, type Metric } from './model.ts';
-import { FLOW_SOURCE, periods, type FlowPanel, type Period } from '../../shared/etf-flow.ts';
+import { FLOW_SCENE, periods, type FlowPanel, type Period } from '../../shared/etf-flow.ts';
 import { FlowTrend } from './trend.tsx';
 
 export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: DatasetState<EtfQuotesPayload> }) {
   const { t } = useLocale(page.localeSource);
-  const flow = useDataset<FlowPanel>(page.data, FLOW_SOURCE, {}, page.nonce);
+  const flow = useDataset<FlowPanel>(page.data, FLOW_SCENE, {}, page.nonce);
   const panel = flow.status === 'ready' ? flow.value : undefined;
   const [period, setPeriod] = useState<Period>('f1');
   const [selected, setSelected] = useState<Metric>('flow');

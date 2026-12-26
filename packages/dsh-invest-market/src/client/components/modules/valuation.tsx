@@ -172,10 +172,10 @@ export function IndexValuationPair(props: {
 }): ReactNode {
   const { specs, data, nonce, localeSource } = props;
   const first = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: specs[0].market, index: specs[0].index }, nonce, { scene: true },
+    data, SCENE_INDEX_VALUATION, { market: specs[0].market, index: specs[0].index }, nonce, {},
   );
   const second = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: specs[1].market, index: specs[1].index }, nonce, { scene: true },
+    data, SCENE_INDEX_VALUATION, { market: specs[1].market, index: specs[1].index }, nonce, {},
   );
   const { t, locale } = useLocale(localeSource);
   return (

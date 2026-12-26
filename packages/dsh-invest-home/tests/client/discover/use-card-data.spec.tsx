@@ -9,9 +9,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, useRef, type ReactElement } from 'react';
 import type { DatasetEvent, InvestDataApi } from 'dsh-invest/client/service';
-import type { HomeCardData, HomeCardDatasetRef, HomeCardResolved } from '../../../src/shared/cards.ts';
+import type { HomeCardData, HomeCardResolved } from '../../../src/shared/cards.ts';
 import {
-  canonicalDatasetKey,
+  canonicalSceneKey,
   staleAfterMs,
   useCardData,
 } from '../../../src/client/discover/use-card-data.ts';
@@ -126,7 +126,6 @@ function stateBody(data: HomeCardData): ReactElement {
 
 interface ProbeProps {
   readonly data: InvestDataApi;
-  readonly dataset?: HomeCardDatasetRef;
   readonly resolved?: HomeCardResolved;
   readonly active: boolean;
   readonly minIntervalMs?: number;
@@ -136,7 +135,6 @@ interface ProbeProps {
 function Probe(props: ProbeProps): ReactElement {
   const card = useCardData({
     data: props.data,
-    ...(props.dataset === undefined ? {} : { dataset: props.dataset }),
     ...(props.resolved === undefined ? {} : { resolved: props.resolved }),
     ...(props.minIntervalMs === undefined ? {} : { minIntervalMs: props.minIntervalMs }),
     active: props.active,
@@ -149,7 +147,6 @@ function ObservedProbe(props: ProbeProps): ReactElement {
   const ref = useRef<HTMLDivElement | null>(null);
   const card = useCardData({
     data: props.data,
-    ...(props.dataset === undefined ? {} : { dataset: props.dataset }),
     ...(props.resolved === undefined ? {} : { resolved: props.resolved }),
     active: props.active,
     targetRef: ref,
@@ -224,7 +221,7 @@ describe('useCardData', () => {
     mounted = mount(createElement(Probe, { data: data.api, active: true }));
 
     expect(mounted.text()).toBe('static');
-    expect(data.subscribe).not.toHaveBeenCalled();
+    expect(data.subscribeScene).not.toHaveBeenCalled();
     expect(data.refresh).not.toHaveBeenCalled();
   });
 
@@ -233,17 +230,17 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y', params: { limit: 20 } },
+      resolved: { via: 'scene', id: 'x:y', params: { limit: 20 } },
       active: true,
     }));
 
     expect(mounted.text()).toContain(DICT_ZH['card.loading']);
     await advance(299);
-    expect(data.subscribe).not.toHaveBeenCalled();
+    expect(data.subscribeScene).not.toHaveBeenCalled();
     await advance(1);
-    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
 
-    const call = data.subscribe.mock.calls[0] as [string, unknown, unknown, unknown, unknown];
+    const call = data.subscribeScene.mock.calls[0] as [string, unknown, unknown, unknown, unknown];
     expect(call[0]).toBe('x:y');
     expect(call[1]).toEqual({ limit: 20 });
     expect(typeof call[2]).toBe('function');
@@ -259,7 +256,7 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
     await advance(300);
@@ -270,12 +267,12 @@ describe('useCardData', () => {
     expect(mounted.text()).toBe('ready:{"n":2}:3:stale');
   });
 
-  it('maps a store error to a retryable error and retries through data.refresh', async () => {
+  it('maps a store error to a retryable error and retries through data.scene.refresh', async () => {
     vi.useFakeTimers();
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y', params: { limit: 20 } },
+      resolved: { via: 'scene', id: 'x:y', params: { limit: 20 } },
       active: true,
     }));
     await advance(300);
@@ -289,7 +286,7 @@ describe('useCardData', () => {
     expect(retry).toBeDefined();
 
     await flush(() => { retry?.click(); });
-    expect(data.refresh).toHaveBeenCalledWith('x:y', { limit: 20 });
+    expect(data.refreshScene).toHaveBeenCalledWith('x:y', { limit: 20 });
     expect(mounted.text()).toContain(DICT_ZH['card.loading']);
 
     await flush(() => { data.emit('x:y', { data: { n: 3 }, asOf: 9 }); });
@@ -301,7 +298,7 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
 
@@ -321,7 +318,7 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
     await advance(300);
@@ -335,7 +332,7 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
     await advance(300);
@@ -358,7 +355,7 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
     await advance(300);
@@ -388,7 +385,7 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
       minIntervalMs: 60_000,
     }));
@@ -409,7 +406,7 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'sina:global' },
+      resolved: { via: 'scene', id: 'sina:global' },
       active: true,
       minIntervalMs: 10_000,
     }));
@@ -429,7 +426,7 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
     await advance(300);
@@ -444,21 +441,21 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: false,
     }));
     await advance(5_000);
-    expect(data.subscribe).not.toHaveBeenCalled();
+    expect(data.subscribeScene).not.toHaveBeenCalled();
 
-    mounted.rerender(createElement(Probe, { data: data.api, dataset: { id: 'x:y' }, active: true }));
+    mounted.rerender(createElement(Probe, { data: data.api, resolved: { via: 'scene', id: 'x:y' }, active: true }));
     await advance(300);
-    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
     const off = data.subs[0]?.off;
 
-    mounted.rerender(createElement(Probe, { data: data.api, dataset: { id: 'x:y' }, active: false }));
+    mounted.rerender(createElement(Probe, { data: data.api, resolved: { via: 'scene', id: 'x:y' }, active: false }));
     expect(off).toHaveBeenCalledTimes(1);
     await advance(5_000);
-    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
   });
 
   it('uses a canonical dataset key: reordered params do not resubscribe', async () => {
@@ -466,38 +463,38 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y', params: { a: 1, b: 2 } },
+      resolved: { via: 'scene', id: 'x:y', params: { a: 1, b: 2 } },
       active: true,
     }));
     await advance(300);
-    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
 
     mounted.rerender(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y', params: { b: 2, a: 1 } },
+      resolved: { via: 'scene', id: 'x:y', params: { b: 2, a: 1 } },
       active: true,
     }));
     await advance(300);
-    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
 
     mounted.rerender(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y', params: { a: 1, b: 3 } },
+      resolved: { via: 'scene', id: 'x:y', params: { a: 1, b: 3 } },
       active: true,
     }));
     await advance(300);
-    expect(data.subscribe).toHaveBeenCalledTimes(2);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(2);
     expect(data.subs[0]?.off).toHaveBeenCalledTimes(1);
     expect(data.subs[1]?.params).toEqual({ a: 1, b: 3 });
   });
 
-  it('canonicalDatasetKey ignores key order and distinguishes values', () => {
-    expect(canonicalDatasetKey({ id: 'x:y', params: { b: 2, a: 1 } }))
-      .toBe(canonicalDatasetKey({ id: 'x:y', params: { a: 1, b: 2 } }));
-    expect(canonicalDatasetKey({ id: 'x:y' })).toBe(canonicalDatasetKey({ id: 'x:y', params: {} }));
-    expect(canonicalDatasetKey({ id: 'x:y', params: { a: 1 } }))
-      .not.toBe(canonicalDatasetKey({ id: 'x:y', params: { a: 2 } }));
-    expect(canonicalDatasetKey({ id: 'x:y' })).not.toBe(canonicalDatasetKey({ id: 'x:z' }));
+  it('canonicalSceneKey ignores key order and distinguishes values', () => {
+    expect(canonicalSceneKey({ id: 'x:y', params: { b: 2, a: 1 } }))
+      .toBe(canonicalSceneKey({ id: 'x:y', params: { a: 1, b: 2 } }));
+    expect(canonicalSceneKey({ id: 'x:y' })).toBe(canonicalSceneKey({ id: 'x:y', params: {} }));
+    expect(canonicalSceneKey({ id: 'x:y', params: { a: 1 } }))
+      .not.toBe(canonicalSceneKey({ id: 'x:y', params: { a: 2 } }));
+    expect(canonicalSceneKey({ id: 'x:y' })).not.toBe(canonicalSceneKey({ id: 'x:z' }));
   });
 
   it('subscribes only once the card is visible', async () => {
@@ -507,7 +504,7 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(ObservedProbe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
 
@@ -519,11 +516,11 @@ describe('useCardData', () => {
     expect(observer?.observed).toHaveLength(1);
 
     await advance(300);
-    expect(data.subscribe).not.toHaveBeenCalled();
+    expect(data.subscribeScene).not.toHaveBeenCalled();
 
     await flush(() => { observer?.intersect(); });
     await advance(300);
-    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
     // 观察器留着:离开范围时还要靠它退订。
     expect(observer?.disconnected).toBe(false);
   });
@@ -535,14 +532,14 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(ObservedProbe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
     const observer = FakeIntersectionObserver.instances[0];
 
     await flush(() => { observer?.intersect(false); });
     await advance(5_000);
-    expect(data.subscribe).not.toHaveBeenCalled();
+    expect(data.subscribeScene).not.toHaveBeenCalled();
   });
 
   it('releases while the card is invisible, keeping the view, and resubscribes on return', async () => {
@@ -552,14 +549,14 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(ObservedProbe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
     const observer = FakeIntersectionObserver.instances[0];
 
     await flush(() => { observer?.intersect(); });
     await advance(300);
-    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
     await flush(() => { data.emit('x:y', { data: { n: 1 }, asOf: 7 }); });
     expect(mounted.text()).toBe('ready:{"n":1}:7');
     const off = data.subs[0]?.off;
@@ -572,7 +569,7 @@ describe('useCardData', () => {
     // 滚回来:重新订阅(store 的 1s 宽限决定要不要真退)。
     await flush(() => { observer?.intersect(); });
     await advance(300);
-    expect(data.subscribe).toHaveBeenCalledTimes(2);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(2);
   });
 
   it('waits for a visible document and releases the subscription when hidden', async () => {
@@ -581,18 +578,18 @@ describe('useCardData', () => {
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
     await advance(300);
-    expect(data.subscribe).not.toHaveBeenCalled();
+    expect(data.subscribeScene).not.toHaveBeenCalled();
 
     await flush(() => {
       setVisibility('visible');
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await advance(300);
-    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
     const off = data.subs[0]?.off;
 
     await flush(() => {
@@ -605,18 +602,17 @@ describe('useCardData', () => {
 
 
 describe('场景解析', () => {
-  it('subscribes the resolved scene id and params instead of the fallback dataset', async () => {
+  it('subscribes the resolved scene id and params on the scene port', async () => {
     vi.useFakeTimers();
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'sina:global' },
       resolved: { id: 'market:global', params: { market: 'global' }, via: 'scene' },
       active: true,
     }));
     await advance(300);
     expect(data.subscribeScene).toHaveBeenCalledTimes(1);
-    expect(data.subscribe.mock.calls.length).toBe(0);
+    expect(data.subscribeScene.mock.calls.length).toBe(1);
     expect(data.subscribeScene.mock.calls[0]?.[0]).toBe('market:global');
     expect(data.subscribeScene.mock.calls[0]?.[1]).toEqual({ market: 'global' });
 
@@ -639,34 +635,11 @@ describe('场景解析', () => {
     expect(mounted.text()).toBe('ready:{"n":1}:7:source=sina:global:degraded');
   });
 
-  it('seeds from the fallback dataset frame when the scene has none', async () => {
-    vi.useFakeTimers();
-    const data = makeData({
-      peek: (dataset) => (dataset === 'sina:global'
-        ? { data: { n: 0 }, asOf: 1, stale: true }
-        : undefined),
-    });
-    mounted = mount(createElement(Probe, {
-      data: data.api,
-      dataset: { id: 'sina:global' },
-      resolved: { id: 'market:global', via: 'scene' },
-      active: true,
-    }));
-
-    await flush();
-    expect(mounted.text()).toBe('ready:{"n":0}:1:stale:cached');
-
-    await advance(300);
-    await flush(() => { data.emit('market:global', { data: { n: 1 }, asOf: 5 }); });
-    expect(mounted.text()).toBe('ready:{"n":1}:5');
-  });
-
   it('retries through the resolved identity', async () => {
     vi.useFakeTimers();
     const data = makeData();
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'sina:global' },
       resolved: { id: 'market:global', via: 'scene' },
       active: true,
     }));
@@ -683,19 +656,19 @@ describe('缓存', () => {
   it('先渲染持久层的旧数据(带 stale),推送到达后覆盖', async () => {
     vi.useFakeTimers();
     const data = makeData({
-      peek: (dataset) => (dataset === 'x:y'
+      peekScene: (dataset) => (dataset === 'x:y'
         ? { data: { n: 0 }, asOf: 1, stale: true }
         : undefined),
     });
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y', params: { limit: 20 } },
+      resolved: { via: 'scene', id: 'x:y', params: { limit: 20 } },
       active: true,
     }));
 
     await flush();
     expect(mounted.text()).toBe('ready:{"n":0}:1:stale:cached');
-    expect(data.subscribe).not.toHaveBeenCalled();
+    expect(data.subscribeScene).not.toHaveBeenCalled();
 
     await advance(300);
     await flush(() => { data.emit('x:y', { data: { n: 1 }, asOf: 5 }); });
@@ -705,11 +678,11 @@ describe('缓存', () => {
   it('订阅报错不抹掉已经画出来的旧数据,只把它标旧', async () => {
     vi.useFakeTimers();
     const data = makeData({
-      peek: () => ({ data: { n: 0 }, asOf: 1, stale: true }),
+      peekScene: () => ({ data: { n: 0 }, asOf: 1, stale: true }),
     });
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
     await flush();
@@ -726,12 +699,12 @@ describe('缓存', () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const data = makeData({
-      peek: () => ({ data: { n: 0 }, asOf: 1, stale: true }),
+      peekScene: () => ({ data: { n: 0 }, asOf: 1, stale: true }),
       ready: gate,
     });
     mounted = mount(createElement(Probe, {
       data: data.api,
-      dataset: { id: 'x:y' },
+      resolved: { via: 'scene', id: 'x:y' },
       active: true,
     }));
 

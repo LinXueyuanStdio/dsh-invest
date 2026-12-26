@@ -48,7 +48,14 @@ describe('apply', () => {
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(bindings.filter(b => !b.source.startsWith('ths:api-'))).toHaveLength(4);
+    expect(bindings.filter(b => !b.source.startsWith('ths:api-'))).toHaveLength(5);
+    const reasons = bindings.find(b => b.scene === 'market:hot-reason') as import('dsh-invest').SceneBinding;
+    expect(reasons.source).toBe('ths:hot-reason');
+    expect(reasons.adapt!({ date: '2026-01-05', rows: [
+      { ticker: '600519', name: 'A', reason: '消费', changePct: 0, close: 10 },
+    ] })).toMatchObject({ date: '2026-01-05', rows: [
+      { code: '600519', name: 'A', note: '消费', changePct: 0, price: 10, target: { venue: 'ths.sh.stock', ticker: '600519' } },
+    ] });
     expect(bindings.some((one) => one.scene === 'market:a-share-lockup'
       && (one as { source?: string }).source === 'ths:lockup')).toBe(true);
     for (const scene of [
@@ -88,7 +95,7 @@ it('registers the secret field, six venues and only resolvable scene sources tog
     ] }]);
     expect(venues).toHaveLength(6);
     expect(venues.every(v => v.requiresApiKey && v.plugin === name)).toBe(true);
-    expect(bindings).toHaveLength(107);
+    expect(bindings).toHaveLength(108);
     expect(bindings.every(source => datasets.some(d => d.id === source))).toBe(true);
     const fetchJson = vi.fn();
     const search = datasets.find(d => d.id === 'ths:api-search')!;

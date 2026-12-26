@@ -17,7 +17,7 @@ import type {
   InvestDataApi,
 } from 'dsh-invest/client/service';
 import { INTRADAY_TAB_ID, IntradayTab, registerIntradayTab } from '../../src/client/intraday-tab.tsx';
-import { SYMBOL_TRENDS_DATASET, type SymbolTrendPayload } from '../../src/shared/trends.ts';
+import { SYMBOL_TRENDS_SCENE, type SymbolTrendPayload } from '../../src/shared/trends.ts';
 
 const mounted: Array<{ root: Root; container: HTMLElement }> = [];
 
@@ -83,17 +83,17 @@ function fakeData(): {
     ...state,
     get unsubscribes() { return state.unsubscribes; },
     api: {
-      subscribe(dataset, params, data, error) {
-        calls.push({ dataset, params });
-        onData = data;
-        onError = error as never;
-        return () => { state.unsubscribes += 1; };
-      },
+      subscribe() { throw new Error(); },
       refresh() {},
       peek() { return undefined; },
       status() { return 'live'; },
       scene: {
-        subscribe() { return () => {}; },
+        subscribe(dataset, params, data, error) {
+          calls.push({ dataset, params });
+          onData = data;
+          onError = error as never;
+          return () => { state.unsubscribes += 1; };
+        },
         refresh() {},
         peek() { return undefined; },
       },
@@ -145,7 +145,7 @@ describe('IntradayTab', () => {
   it('订阅按 ticker 参数走，加载中有可读文本', () => {
     const data = fakeData();
     const container = mount(createElement(IntradayTab, { ctx: detailCtx('tencent:sh600519'), data: data.api }));
-    expect(data.calls).toEqual([{ dataset: SYMBOL_TRENDS_DATASET, params: { ticker: 'sh600519' } }]);
+    expect(data.calls).toEqual([{ dataset: SYMBOL_TRENDS_SCENE, params: { ticker: 'sh600519' } }]);
     byText(container, '分时加载中…');
   });
 

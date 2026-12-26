@@ -9,3 +9,8 @@ export const SESSION_EXECUTION_EVENTS_DATASET_ID = 'dsh-invest:session-execution
 export const SESSION_SIGNALS_DATASET_ID = 'dsh-invest:session-signals';
 /** 执行会话列表；会话变化时宿主推送，页面不再自己轮询。 */
 export const SESSION_LIST_DATASET_ID = 'dsh-invest:executor-sessions';
+
+/** 浏览器的执行会话场景。视图补丁与日志必须逐帧送达。 */
+export const SESSION_VIEW_SCENE = 'executor:session-view';
+export const SESSION_JOURNAL_SCENE = 'executor:session-journal';
+export const SESSION_LIST_SCENE = 'executor:sessions';

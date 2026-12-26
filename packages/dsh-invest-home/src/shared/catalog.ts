@@ -89,7 +89,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '并购重组事件与进展', en: 'Merger and restructuring events' },
     defaultOrder: 8,
     defaultSpan: 2,
-    dataset: { id: 'eastmoney:ma', params: { limit: 20 } },
+    dataset: { id: 'eastmoney:ma', scene: 'home:ma', params: { limit: 20 } },
     owner: 'dsh-invest-provider-eastmoney',
     provider: 'dsh-invest-provider-eastmoney',
   },

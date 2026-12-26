@@ -25,16 +25,14 @@ interface MuxFrame {
 /**
  * 这些帧里详情面板的订阅 id。
  *
- * 现在的详情 section 走 `dataset` kind（`dsh-invest:detail-news` 等），
- * `detail` kind 只是老宿主的回退；两种都收。
+ * 详情内容统一通过场景订阅。
  */
 function detailSubIds(frames: readonly MuxFrame[]): string[] {
   return frames.flatMap((frame) => {
     if (frame.ch !== 'sub' || typeof frame.id !== 'string') return [];
-    if (frame.kind === 'detail') return [frame.id];
-    const key = frame.key as { readonly dataset?: unknown } | undefined;
-    if (frame.kind === 'dataset' && typeof key?.dataset === 'string'
-      && key.dataset.startsWith('dsh-invest:detail-')) return [frame.id];
+    const key = frame.key as { readonly dataset?: unknown; readonly scene?: true } | undefined;
+    if (frame.kind === 'dataset' && key?.scene === true && typeof key.dataset === 'string'
+      && key.dataset.startsWith('detail:')) return [frame.id];
     return [];
   });
 }

@@ -136,38 +136,33 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const overview = segment === 'market';
   const stocks = segment === 'stocks';
   const sectors = segment === 'sectors';
-  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.indices'), scene: true });
+  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.indices') });
   const trends = useDataset<TrendsPayload>(data, SCENE_INTRADAY_TRENDS, undefined, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.indices'),
     history: TRENDS_HISTORY,
-    scene: true,
   });
-  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse'), scene: true });
-  const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse'), scene: true });
-  const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.capital'), scene: true });
+  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
+  const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
+  const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.capital') });
   const sentiment = useDataset<LimitPoolsPayload>(data, SCENE_LIMIT_POOLS, LIMIT_POOLS_PARAMS, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.sentiment'),
-    scene: true,
   });
   const distribution = useDataset<DistributionPayload>(data, SCENE_DISTRIBUTION, undefined, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.distribution'),
-    scene: true,
   });
   const sizeStyle = useDataset<SizeStylePayload>(data, SCENE_SIZE_STYLE, undefined, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.size-style'),
-    scene: true,
   });
   // 与「涨跌停情绪」共用同一次涨停四池读取（同 dataset + 同参数由宿主去重）。
   const limitReview = useDataset<LimitUpReviewPayload>(data, SCENE_LIMIT_UP_REVIEW, LIMIT_POOLS_PARAMS, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.limit-review'),
-    scene: true,
   });
-  const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.margin'), scene: true });
-  const lockup = useDataset<LockupPayload>(data, SCENE_LOCKUP, LOCKUP_PARAMS_BY_DAYS[lockupDays], nonce, { enabled: overview && marketPrefs.enabled('a-share.lockup'), scene: true });
-  const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.limit-up'), scene: true });
-  const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: segment === 'lhb' || (stocks && stockPrefs.enabled('a-share.billboard')), scene: true });
-  const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.movers'), scene: true });
-  const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hotspots'), scene: true });
+  const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.margin') });
+  const lockup = useDataset<LockupPayload>(data, SCENE_LOCKUP, LOCKUP_PARAMS_BY_DAYS[lockupDays], nonce, { enabled: overview && marketPrefs.enabled('a-share.lockup') });
+  const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.limit-up') });
+  const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: segment === 'lhb' || (stocks && stockPrefs.enabled('a-share.billboard')) });
+  const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.movers') });
+  const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hotspots') });
   /*
    * 板块热力是 48 行的横截面，只在「板块」段真的被打开时才订阅：它是 push2 上最重
    * 的一条，和指数 / 脉搏 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
@@ -175,18 +170,17 @@ export function AShareTab(props: MarketTabProps): ReactNode {
    */
   const boardFlow = useDataset<BoardFlowPayload>(data, SCENE_SECTOR_FLOW, BOARD_FLOW_PARAMS, nonce, {
     enabled: sectors && sectorPrefs.enabled('a-share.sector-heat'),
-    scene: true,
   });
-  const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hot-sectors'), scene: true });
+  const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hot-sectors') });
   const valuationEnabled = overview && marketPrefs.enabled('a-share.valuation');
   const valuation300 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000300' }, nonce, { enabled: valuationEnabled, scene: true },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000300' }, nonce, { enabled: valuationEnabled },
   );
   const valuation50 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000016' }, nonce, { enabled: valuationEnabled, scene: true },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000016' }, nonce, { enabled: valuationEnabled },
   );
   const valuation500 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000905' }, nonce, { enabled: valuationEnabled, scene: true },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000905' }, nonce, { enabled: valuationEnabled },
   );
 
   const states: readonly DatasetState<unknown>[] = overview

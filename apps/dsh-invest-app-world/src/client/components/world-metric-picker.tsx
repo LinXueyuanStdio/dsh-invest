@@ -45,7 +45,7 @@ export function WorldMetricPicker({
   const [hint, setHint] = useState<string | null>(null);
   useEffect(() => {
     if (!open || !hint || hint === indicatorId) return;
-    return warmDataset(data, 'worldbank:snapshot', snapshotParams(hint, year), 250);
+    return warmDataset(data, 'world:snapshot', snapshotParams(hint, year), 250);
   }, [data, open, hint, indicatorId, year]);
 
   const rootRef = useRef<HTMLDivElement | null>(null);

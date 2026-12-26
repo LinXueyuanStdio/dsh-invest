@@ -150,7 +150,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
     SCENE_A_SHARE_INDICES,
     undefined,
     nonce,
-    { scene: true, visible: pageVisible && showPhase },
+    { visible: pageVisible && showPhase },
   );
   const reported = indices.status === 'ready' ? indices.value.marketStatus : undefined;
   const phase = resolveMarketPhase(isMarketStatus(reported) ? reported : undefined, now());

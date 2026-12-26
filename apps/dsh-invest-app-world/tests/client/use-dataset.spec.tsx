@@ -6,7 +6,7 @@ import { mount, settle } from './helpers/kit.ts';
 import { worldData } from './helpers/world-data.ts';
 
 function Probe({ api, active = true }: { readonly api: InvestDataApi; readonly active?: boolean }) {
-  const view = useDataset<unknown>(api, 'worldbank:countries', {}, { active });
+  const view = useDataset<unknown>(api, 'world:countries', {}, { active });
   return (
     <button
       type="button"
@@ -25,19 +25,19 @@ describe('useDataset', () => {
 
   it('没有首帧时 12 秒后转可重试错误；retry 重新订阅', async () => {
     vi.useFakeTimers();
-    const data = worldData(['worldbank:countries']);
+    const data = worldData(['world:countries']);
     const mounted = mount(<Probe api={data.api} />);
     await settle();
     const button = (): HTMLButtonElement => mounted.query('button') as HTMLButtonElement;
     expect(button().dataset['status']).toBe('loading');
-    expect(data.countOf('worldbank:countries')).toBe(1);
+    expect(data.countOf('world:countries')).toBe(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(FIRST_FRAME_TIMEOUT_MS + 10); });
     expect(button().dataset['status']).toBe('error');
     expect(button().dataset['error']).toBe('timeout');
     act(() => { button().click(); });
     await settle();
     expect(button().dataset['status']).toBe('loading');
-    expect(data.countOf('worldbank:countries')).toBe(2);
+    expect(data.countOf('world:countries')).toBe(2);
     mounted.unmount();
   });
 
@@ -46,7 +46,7 @@ describe('useDataset', () => {
     const { api } = worldData();
     let deliver!: Parameters<InvestDataApi['subscribe']>[2];
     let fail!: Parameters<InvestDataApi['subscribe']>[3];
-    api.subscribe = (_id, _params, onData, onError) => {
+    api.scene.subscribe = (_id, _params, onData, onError) => {
       deliver = onData;
       fail = onError;
       return () => {};
@@ -73,7 +73,7 @@ describe('useDataset', () => {
       expect(button.dataset['status']).toBe('ready');
       page.rerender(<Probe api={api} active={false} />);
       let deliver!: Parameters<InvestDataApi['subscribe']>[2];
-      api.subscribe = (_id, _params, onData, onError) => {
+      api.scene.subscribe = (_id, _params, onData, onError) => {
         deliver = onData;
         onError?.({ code: 'upstream-error', message: 'offline', retryable: true });
         return () => {};
@@ -90,7 +90,7 @@ describe('useDataset', () => {
     const data = worldData();
     const mounted = mount(<Probe api={data.api} active={false} />);
     await settle();
-    expect(data.countOf('worldbank:countries')).toBe(0);
+    expect(data.countOf('world:countries')).toBe(0);
     expect((mounted.query('button') as HTMLButtonElement).dataset['status']).toBe('loading');
     mounted.unmount();
   });

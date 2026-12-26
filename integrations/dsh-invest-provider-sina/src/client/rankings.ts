@@ -14,10 +14,8 @@ import type {
   RankingPanelComponent,
   RankingPanelProps,
 } from 'dsh-invest-home/client/service';
-import { SINA_METALS_DATASET, SINA_WORLD_INDICES_DATASET } from '../shared/datasets.ts';
 
 const HOME_RANKINGS_SLOT: HomeRankingsSlotName = 'dsh-invest-home.rankings';
-const DATASET = 'sina:convertibles';
 
 interface SlotsLike {
   inject(name: string, fn: () => (() => void) | void): () => void;
@@ -90,13 +88,12 @@ function instrumentFor(row: Readonly<Record<string, unknown>>) {
   };
 }
 
-function entry(id: string, zh: string, en: string, order: number, sort: 'gainers' | 'amount' | 'losers'): RankingEntry {
+function entry(id: string, zh: string, en: string, order: number): RankingEntry {
   return {
     id,
     label: { zh, en },
     order,
     category: 'convertible',
-    dataset: { id: DATASET, params: { limit: 100, sort } },
     itemsPath: 'rows',
     row: { idPath: 'code', namePath: 'name', codePath: 'code' },
     columns: [PRICE, CHANGE, AMOUNT],
@@ -132,7 +129,6 @@ function quoteEntry(
   category: 'commodity' | 'global',
   zh: string,
   en: string,
-  dataset: string,
   names: Readonly<Record<string, string>>,
 ): RankingEntry {
   return {
@@ -140,7 +136,6 @@ function quoteEntry(
     label: { zh, en },
     order: 10,
     category,
-    dataset: { id: dataset },
     itemsPath: 'quotes',
     row: { idPath: 'id', namePath: 'name', codePath: 'id' },
     columns: [PRICE, CHANGE],
@@ -152,11 +147,11 @@ function quoteEntry(
 }
 
 const ENTRIES: readonly RankingEntry[] = [
-  entry('sina:convertible-gainers', '涨幅', 'Gainers', 10, 'gainers'),
-  entry('sina:convertible-amount', '成交额', 'Turnover', 20, 'amount'),
-  entry('sina:convertible-losers', '跌幅', 'Losers', 30, 'losers'),
-  quoteEntry('sina:metals', 'commodity', '黄金白银', 'Metals', SINA_METALS_DATASET, METAL_NAMES),
-  quoteEntry('sina:world-indices', 'global', '全球指数', 'World indices', SINA_WORLD_INDICES_DATASET, WORLD_NAMES),
+  entry('sina:convertible-gainers', '涨幅', 'Gainers', 10),
+  entry('sina:convertible-amount', '成交额', 'Turnover', 20),
+  entry('sina:convertible-losers', '跌幅', 'Losers', 30),
+  quoteEntry('sina:metals', 'commodity', '黄金白银', 'Metals', METAL_NAMES),
+  quoteEntry('sina:world-indices', 'global', '全球指数', 'World indices', WORLD_NAMES),
 ];
 
 const RANKINGS: readonly RankingRegistration[] = ENTRIES.map((one) => ({

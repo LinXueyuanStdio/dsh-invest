@@ -31,10 +31,10 @@ function byTestId(root: ParentNode, id: string): HTMLElement | null {
 describe('WorldPage', () => {
   it('切换年份后首帧失败不能把上一年的成功当成当前帧，重试触发刷新', async () => {
     const { api } = worldData();
-    const subscribe = api.subscribe;
+    const subscribe = api.scene.subscribe;
     let fail = true;
-    api.subscribe = (id, params, onData, onError, onStatus) => {
-      if (fail && id === 'worldbank:snapshot' && (params as { year?: string }).year) {
+    api.scene.subscribe = (id, params, onData, onError, onStatus) => {
+      if (fail && id === 'world:snapshot' && (params as { year?: string }).year) {
         fail = false;
         onError?.({ code: 'upstream-error', message: 'unavailable', retryable: true });
         return () => {};
@@ -51,17 +51,17 @@ describe('WorldPage', () => {
       expect(mounted.query('.dsh-invest-world-legend-ticks')).toBeNull();
       act(() => { retry.click(); });
       await settle();
-      expect(api.refresh).toHaveBeenCalledWith('worldbank:snapshot', expect.objectContaining({ year: '2023' }));
+      expect(api.scene.refresh).toHaveBeenCalledWith('world:snapshot', expect.objectContaining({ year: '2023' }));
       expect(mounted.query('.dsh-invest-world-legend-ticks')).not.toBeNull();
     } finally { mounted.unmount(); }
   });
 
   it('国家目录失败时国界可以先着色，重试只刷新目录', async () => {
     const { api } = worldData();
-    const subscribe = api.subscribe;
+    const subscribe = api.scene.subscribe;
     let fail = true;
-    api.subscribe = (id, params, onData, onError, onStatus) => {
-      if (fail && id === 'worldbank:countries') {
+    api.scene.subscribe = (id, params, onData, onError, onStatus) => {
+      if (fail && id === 'world:countries') {
         fail = false;
         onError?.({ code: 'upstream-error', message: 'unavailable', retryable: true });
         return () => {};
@@ -75,7 +75,7 @@ describe('WorldPage', () => {
       expect(mounted.query('.dsh-invest-world-globe [role="alert"]')?.textContent).toContain('国家目录');
       act(() => { (mounted.query('.dsh-invest-world-globe [role="alert"] button') as HTMLButtonElement).click(); });
       await settle();
-      expect(api.refresh).toHaveBeenCalledWith('worldbank:countries', {});
+      expect(api.scene.refresh).toHaveBeenCalledWith('world:countries', {});
       expect(mounted.query('.dsh-invest-world-globe [role="alert"]')).toBeNull();
     } finally { mounted.unmount(); }
   });
@@ -105,9 +105,9 @@ describe('WorldPage', () => {
     expect(byTestId(mounted.container, 'world-pulse-NY.GDP.MKTP.CD')?.textContent).toContain('万亿');
     expect(byTestId(mounted.container, 'world-overview-stats')?.textContent).toContain('$25,000');
     expect(byTestId(mounted.container, 'world-overview-stats')?.textContent).toContain('$39,667');
-    expect(data.countOf('worldbank:snapshot')).toBe(1);
-    expect(data.countOf('worldbank:countries')).toBe(1);
-    expect(data.countOf('natural-earth:countries')).toBe(1);
+    expect(data.countOf('world:snapshot')).toBe(1);
+    expect(data.countOf('world:countries')).toBe(1);
+    expect(data.countOf('world:boundaries')).toBe(1);
     mounted.unmount();
   });
 
@@ -237,9 +237,9 @@ describe('WorldPage', () => {
 
   it('表格按方向过滤并保留全球名次，升降序都把没有上期的国家放到最后', async () => {
     const { api } = worldData();
-    const subscribe = api.subscribe;
-    api.subscribe = (id, params, onData, ...rest) => subscribe(id, params, event => {
-      if (id !== 'worldbank:snapshot') return onData(event);
+    const subscribe = api.scene.subscribe;
+    api.scene.subscribe = (id, params, onData, ...rest) => subscribe(id, params, event => {
+      if (id !== 'world:snapshot') return onData(event);
       const snapshot = event.data as SnapshotPayload;
       const rows = snapshot.rows.map(row => ({
         ...row, changePct: row.id === 'USA' ? null : row.id === 'CHN' ? -5 : 8,
@@ -371,11 +371,11 @@ describe('WorldPage', () => {
       storage={memoryStorage({ indicator: 'SP.DYN.LE00.IN', year: '2020' })} />);
     try {
       await settle();
-      expect(data.countOf('worldbank:snapshot')).toBe(1);
-      expect(data.lastParamsOf('worldbank:snapshot')?.['indicator']).toBe('NY.GDP.PCAP.CD');
+      expect(data.countOf('world:snapshot')).toBe(1);
+      expect(data.lastParamsOf('world:snapshot')?.['indicator']).toBe('NY.GDP.PCAP.CD');
       await act(async () => { await vi.advanceTimersByTimeAsync(450); });
-      expect(data.countOf('worldbank:snapshot')).toBe(2);
-      const next = data.lastParamsOf('worldbank:snapshot')?.['indicator'];
+      expect(data.countOf('world:snapshot')).toBe(2);
+      const next = data.lastParamsOf('world:snapshot')?.['indicator'];
       expect(next).not.toBe('NY.GDP.PCAP.CD');
       act(() => { byTestId(mounted.container, 'world-tour-next')!.click(); });
       expect(byTestId(mounted.container, 'world-page')?.dataset['indicator']).toBe(next);

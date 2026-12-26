@@ -113,9 +113,12 @@ function makeService(options: {
 
 describe('读路径', () => {
   it('returns local rows plus joined catalog views', async () => {
-    const { service, register } = makeService({ datasets: [dataset('acme:b')] });
+    const { service, register } = makeService({
+      datasets: [dataset('acme:b')],
+      scenes: [{ id: 'market:b', version: 1, title: text('b'), candidates: ['acme:b'], minIntervalMs: 30_000 }],
+    });
     register('acme', 'a');
-    register('acme', 'b', { dataset: { id: 'acme:b' } });
+    register('acme', 'b', { dataset: { id: 'acme:b', scene: 'market:b' } });
     const snapshot = await service.readLayout();
     expect(snapshot).toMatchObject({ revision: 0, persisted: false, status: 'ready' });
     expect(snapshot.cards).toEqual([

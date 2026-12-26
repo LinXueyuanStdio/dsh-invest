@@ -134,7 +134,7 @@ export function QuoteTab(props: MarketTabProps & {
 }): ReactNode {
   const { data, nonce, localeSource, config, enabled = true } = props;
   const { t, locale } = useLocale(localeSource);
-  const state = useDataset<OverseasPayload>(data, config.sceneId, undefined, nonce, { enabled, scene: true });
+  const state = useDataset<OverseasPayload>(data, config.sceneId, undefined, nonce, { enabled });
   useReportDataTime([state], props.onDataTime);
 
   return (

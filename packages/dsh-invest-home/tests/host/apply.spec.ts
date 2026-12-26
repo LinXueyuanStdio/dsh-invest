@@ -459,8 +459,7 @@ describe('host 入口', () => {
       id: 'ths:hot-list',
       scene: 'home:ranking:dsh-invest-home.ths-hot',
     });
-    // 留在东财的两张卡没有场景绑定，也不由首页注册。
-    expect(cards.get('ma')?.dataset?.scene).toBeUndefined();
+    expect(cards.get('ma')?.dataset?.scene).toBe('home:ma');
     expect(cards.get('data-center')?.dataset).toBeUndefined();
   });
 

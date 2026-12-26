@@ -26,7 +26,7 @@ function RelatedBody(props: {
   const state = useDetailDataset<RelatedEtfsPayload>(
     props.deps.data,
     
-    { id: SCENE_TRACKING_FUND, params: { index }, scene: true },
+    { id: SCENE_TRACKING_FUND, params: { index } },
   );
   const rows = state.status === 'ready' ? state.value.rows : [];
   return (

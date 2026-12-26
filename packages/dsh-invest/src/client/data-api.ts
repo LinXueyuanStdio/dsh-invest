@@ -60,8 +60,11 @@ export interface InvestSceneApi {
   peek(scene: string, params?: unknown): DatasetEvent | undefined;
 }
 
+// 业务读取统一使用 scene。控制面由宿主主动推送，不参与场景选源。
+export type ControlDatasetId = 'dsh-invest-home:layout' | 'dsh-invest-home:rankings';
+
 /**
- * 页面级 dataset 订阅面。
+ * 页面级数据订阅面。
  *
  * 形状不是 store 的别名:卡片只需要「订阅/刷新/旧值/页面状态」,
  * 可见性与 teardown 归装配方(`index.ts` 的 `apply`)。子插件拿到的是一个门面,
@@ -69,7 +72,7 @@ export interface InvestSceneApi {
  */
 export interface InvestDataApi {
   /**
-   * 订阅一份 dataset;返回退订(幂等)。
+   * 订阅一份控制 dataset;返回退订(幂等)。
    * @param dataset - `<plugin>:<local>` 形状的 dataset id。
    * @param params - 参数;缺省 / null 与 `{}` 同一份身份。
    * @param onData - 每帧数据;`stale` 表示上游这次没刷新成功。
@@ -78,16 +81,16 @@ export interface InvestDataApi {
    * @returns 退订函数。
    */
   subscribe(
-    dataset: string,
+    dataset: ControlDatasetId,
     params: unknown,
     onData: DatasetDataHandler,
     onError?: DatasetErrorHandler,
     onStatus?: (status: StreamStatus) => void,
   ): () => void;
   /** 让宿主重读一次这份 dataset;没有活跃订阅时什么也不做。 */
-  refresh(dataset: string, params?: unknown): void;
+  refresh(dataset: ControlDatasetId, params?: unknown): void;
   /** 这份身份最后收到的一帧(`lastTtlMs` 内);没有则 undefined。 */
-  peek(dataset: string, params?: unknown): DatasetEvent | undefined;
+  peek(dataset: ControlDatasetId, params?: unknown): DatasetEvent | undefined;
   /**
    * 注册一份 dataset 的**快照转换**：落 localStorage 前摘掉/替换历史数组。
    *

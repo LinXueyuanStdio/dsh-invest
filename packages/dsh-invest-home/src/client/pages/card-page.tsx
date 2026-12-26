@@ -60,7 +60,6 @@ export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderPr
     const data = useCardData({
       data: deps.data,
       active: true,
-      ...(card?.dataset === undefined ? {} : { dataset: card.dataset }),
       ...(card?.resolved === undefined ? {} : { resolved: card.resolved }),
       ...(card?.minIntervalMs === undefined ? {} : { minIntervalMs: card.minIntervalMs }),
       ...(locale === undefined ? {} : { locale }),

@@ -7,7 +7,12 @@ import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import type { DatasetEvent, DatasetProvider } from '../../../../src/shared/invest/dataset.ts';
 import { datasetTopicKey } from '../../../../src/shared/invest/dataset.ts';
-import type { DatasetHub } from '../../../../src/host/invest/datasets/hub.ts';
+import { providePageScenes } from '../../../../src/host/invest/page-scenes.ts';
+import { createSceneRegistry } from '../../../../src/host/invest/scenes/registry.ts';
+import { createSceneStatsStore } from '../../../../src/host/invest/scenes/stats.ts';
+import { createSceneRuntime } from '../../../../src/host/invest/scenes/runtime.ts';
+import { createDatasetReader } from '../../../../src/host/invest/datasets/read.ts';
+import { createDatasetHub, type DatasetHub } from '../../../../src/host/invest/datasets/hub.ts';
 import { createDatasetRegistry } from '../../../../src/host/invest/datasets/registry.ts';
 import type { MuxOpenRequest, MuxSink } from '../../../../src/host/mux/server.ts';
 import { createDatasetPlanner, normalizeDatasetKey } from '../../../../src/host/mux/kinds/dataset.ts';
@@ -258,4 +263,49 @@ describe('注册期版本校验与目录', () => {
     expect(plain?.versions).toEqual([1]);
     expect(plain?.schemas).toBe('opaque');
   });
+});
+
+test('会话日志场景通过真实 hub 逐帧投递，保留游标、工作区、来源和清理', async () => {
+  const stop = vi.fn();
+  const registry = createSceneRegistry();
+  const source: DatasetProvider = {
+    id: 'dsh-invest:session-journal', title: { zh: '日志', en: 'Journal' }, delivery: 'journal',
+    read: vi.fn(async () => { throw new Error('push only'); }),
+    subscribe(ctx, emit) {
+      expect(ctx.workspace).toBe('ws');
+      expect(ctx.params).toEqual({ sessionId: 's', fromSeq: 5 });
+      emit({ seq: 5 });
+      emit({ seq: 6 });
+      return { stop };
+    },
+  };
+  const dispose = providePageScenes({
+    provideScene: registry.provideScene, provideSceneBinding: registry.provideBinding,
+  }, [source]);
+  const providerOf = (id: string) => id === source.id ? source : undefined;
+  const reader = createDatasetReader({ port: { fetchJson: async () => ({ status: 200, body: {} }) } });
+  const stats = createSceneStatsStore({ file: ':memory:' });
+  const scenes = createSceneRuntime({ registry, reader, stats, providerOf });
+  const hub = createDatasetHub({ scenes, reader, providerOf, schedule: (fn, ms) => {
+    const timer = setTimeout(fn, ms);
+    return () => clearTimeout(timer);
+  } });
+  try {
+    const planner = createDatasetPlanner({ hub, scenes, providerOf, workspaceOf: async () => 'ws' });
+    const plan = await planner(request({ dataset: 'executor:session-journal', scene: true, params: { sessionId: 's', fromSeq: 5 } }));
+    expect(plan.delivery).toBe('journal');
+    const rec = recorder();
+    const sub = await plan.open(rec.sink);
+    expect(sub).toMatchObject({ mode: 'stream', intervalMs: 0 });
+    expect(rec.frames).toMatchObject([5, 6].map(seq => ({ payload: { seq }, meta: { source: source.id } })));
+    expect(source.read).not.toHaveBeenCalled();
+    sub.stop();
+  } finally {
+    hub.dispose();
+    dispose();
+    stats.dispose();
+    reader.dispose();
+  }
+  expect(registry.list()).toHaveLength(0);
+  expect(stop).toHaveBeenCalledTimes(1);
 });

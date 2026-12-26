@@ -20,12 +20,13 @@ afterEach(() => {
 
 /** 订阅时立刻推一帧;其余方法用不到。 */
 function dataOf(items: readonly unknown[]): InvestDataApi {
-  return {
+  return { scene: {
     subscribe: (_dataset: string, _params: unknown, onData: (frame: { readonly data: unknown }) => void) => {
+      expect(_dataset).toBe('market:flash');
       onData({ data: { items } });
       return () => undefined;
     },
-  } as unknown as InvestDataApi;
+  } } as unknown as InvestDataApi;
 }
 
 describe('发现页信息流', () => {

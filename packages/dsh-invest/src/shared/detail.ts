@@ -376,3 +376,9 @@ export interface InvestDetailsCatalog {
   /** 单调递增；缓存签名/诊断用。 */
   signature(): string;
 }
+
+export const DETAIL_SCENES = {
+  news: 'detail:news',
+  announcements: 'detail:announcements',
+  profile: 'detail:profile',
+} as const;

@@ -55,10 +55,9 @@ export interface RankingEntry {
   readonly category: string;
   readonly categoryLabel?: LocalizedText;
   readonly categoryOrder?: number;
-  readonly dataset: {
-    readonly id: string;
-    readonly params?: Readonly<Record<string, unknown>>;
-  };
+  /** 自定义榜的订阅场景。内置榜统一用共享目录。 */
+  readonly scene?: string;
+  readonly params?: Readonly<Record<string, unknown>>;
   /** 载荷里的行数组路径，缺省 `items`。 */
   readonly itemsPath?: string;
   readonly row: {

@@ -9,6 +9,7 @@
  */
 
 /** 一份单标的的分时。 */
+export const SYMBOL_TRENDS_SCENE = 'instrument:intraday-trends';
 export const SYMBOL_TRENDS_DATASET = 'eastmoney:symbol-trends';
 
 /** 三个市场的代码写法不同，归一后的市场只用于展示与错误说明。 */

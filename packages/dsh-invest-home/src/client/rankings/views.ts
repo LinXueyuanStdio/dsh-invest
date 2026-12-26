@@ -1,7 +1,7 @@
 /**
  * 订阅宿主投影的榜单目录（解析后的订阅身份、可用性与刷新下限）。
  *
- * 控制 dataset 第一帧之前返回空表；页面退回客户端描述符里的 dataset，不空白。
+ * 控制 dataset 第一帧之前返回空表；内置榜按共享目录中的场景订阅，不空白。
  *
  * @module dsh-invest-home/client/rankings/views
  */

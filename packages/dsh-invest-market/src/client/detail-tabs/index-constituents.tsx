@@ -36,9 +36,9 @@ type ConstituentsValue = IndexConstituentsPayload | BoardMembersPayload;
  */
 function sourceOf(index: string | undefined, board: string | undefined): DetailSource {
   if (board !== undefined) {
-    return { id: SCENE_BOARD_MEMBERS, params: { board }, scene: true };
+    return { id: SCENE_BOARD_MEMBERS, params: { board } };
   }
-  return { id: SCENE_INDEX_CONSTITUENTS, params: { index: index ?? '' }, scene: true };
+  return { id: SCENE_INDEX_CONSTITUENTS, params: { index: index ?? '' } };
 }
 
 /** 交易所/市场 → 能否用 `tencent:` 打开。 */

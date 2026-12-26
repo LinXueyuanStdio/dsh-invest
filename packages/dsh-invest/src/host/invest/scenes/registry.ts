@@ -189,6 +189,9 @@ function checkScene(declaration: SceneDeclaration): void {
   if (typeof declaration.validate !== 'function') {
     throw new Error(`scene '${declaration.id}': validate 必须是函数`);
   }
+  if (declaration.push && declaration.accept?.length !== 1) {
+    throw new Error('Push scenes require exactly one accepted source');
+  }
   if (declaration.budgetMs !== undefined
     && (!Number.isFinite(declaration.budgetMs) || declaration.budgetMs <= 0)) {
     throw new Error(`scene '${declaration.id}': budgetMs 必须是正数`);

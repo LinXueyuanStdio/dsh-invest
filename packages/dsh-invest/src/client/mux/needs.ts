@@ -7,8 +7,8 @@
  * @module dsh-invest/client/mux/needs
  */
 
-import { DETAIL_DATASET_IDS } from '../../shared/detail.ts';
-import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../shared/invest/session.ts';
+import { DETAIL_SCENES } from '../../shared/detail.ts';
+import { SESSION_JOURNAL_SCENE, SESSION_VIEW_SCENE } from '../../shared/invest/session.ts';
 import { instrumentRefKey, type ContractSpec, type MarketFamily } from '../../shared/invest/identity.ts';
 import type { QuoteRowInput } from '../../shared/invest/quote.ts';
 import type { KindId } from '../../shared/mux/wire.ts';
@@ -96,7 +96,7 @@ export type Need =
       readonly fromSeq?: number;
     }
   | {
-      readonly kind: 'dataset';
+      readonly kind: 'scene';
       readonly id: string;
       readonly params?: Readonly<Record<string, unknown>>;
     };
@@ -197,7 +197,6 @@ interface InternalStore<T> extends NeedStore<T> {
   readonly need: Need;
   readonly options: NeedOptions;
   readonly wire: WireNeed;
-  readonly fallbackWire?: WireNeed;
   group?: Group;
   accept(payload: unknown, meta?: NeedFrameMeta): void;
   onTransportStatus(status: MuxStreamStatus): void;
@@ -211,7 +210,6 @@ interface Group {
   subscribeKey?: string;
   handle?: { stop(): void; refresh(): void; readonly status: MuxStreamStatus };
   status: MuxStreamStatus;
-  fallbackActive: boolean;
   last?: { payload: unknown; meta?: NeedFrameMeta };
   flushTimer?: () => void;
   stopTimer?: () => void;
@@ -363,7 +361,8 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
       return {
         kind: 'dataset',
         key: {
-          dataset: DETAIL_DATASET_IDS.news,
+          scene: true,
+          dataset: DETAIL_SCENES.news,
           params: {
             venue: need.venue,
             ticker: need.symbol,
@@ -377,7 +376,8 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
       return {
         kind: 'dataset',
         key: {
-          dataset: DETAIL_DATASET_IDS.announcements,
+          scene: true,
+          dataset: DETAIL_SCENES.announcements,
           params: { venue: need.venue, ticker: need.symbol, locale: need.locale },
         },
       };
@@ -385,7 +385,8 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
       return {
         kind: 'dataset',
         key: {
-          dataset: DETAIL_DATASET_IDS.profile,
+          scene: true,
+          dataset: DETAIL_SCENES.profile,
           params: { venue: need.venue, ticker: need.symbol, locale: need.locale },
         },
       };
@@ -393,7 +394,8 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
       return {
         kind: 'dataset',
         key: {
-          dataset: SESSION_VIEW_DATASET_ID,
+          scene: true,
+          dataset: SESSION_VIEW_SCENE,
           params: { sessionId: need.sessionId, fromSeq: need.fromSeq ?? 0 },
         },
       };
@@ -401,57 +403,17 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
       return {
         kind: 'dataset',
         key: {
-          dataset: SESSION_JOURNAL_DATASET_ID,
+          scene: true,
+          dataset: SESSION_JOURNAL_SCENE,
           params: { sessionId: need.sessionId, fromSeq: need.fromSeq ?? 1 },
         },
       };
-    case 'dataset':
+    case 'scene':
       return {
         kind: 'dataset',
-        key: { dataset: need.id, params: need.params ?? {} },
+        key: { scene: true, dataset: need.id, params: need.params ?? {} },
       };
   }
-}
-
-/** 详情内容 need 的旧宿主回退：老宿主没有 detail dataset，只能走 detail kind。 */
-function fallbackWireOf(need: Need, options: NeedOptions = {}): WireNeed | undefined {
-  if (need.kind === 'session-view') {
-    return {
-      kind: 'exec-view',
-      key: { sessionId: need.sessionId, fromSeq: need.fromSeq ?? 0 },
-    };
-  }
-  if (need.kind === 'session-journal') {
-    return {
-      kind: 'exec-journal',
-      key: { sessionId: need.sessionId, fromSeq: need.fromSeq ?? 1 },
-    };
-  }
-  if (need.kind === 'news') {
-    return {
-      kind: 'detail',
-      key: {
-        venue: need.venue,
-        ticker: need.symbol,
-        section: 'news',
-        locale: need.locale,
-        ...(need.limit === undefined ? {} : { limit: need.limit }),
-      },
-    };
-  }
-  if (need.kind === 'announcements') {
-    return {
-      kind: 'detail',
-      key: { venue: need.venue, ticker: need.symbol, section: 'announcements', locale: need.locale },
-    };
-  }
-  if (need.kind === 'profile') {
-    return {
-      kind: 'detail',
-      key: { venue: need.venue, ticker: need.symbol, section: 'profile', locale: need.locale },
-    };
-  }
-  return undefined;
 }
 
 /** 一个 need 的稳定键；同键的 hook 复用同一个 store 语义。 */
@@ -505,13 +467,12 @@ function asOfOf(payload: unknown): number | undefined {
 function desiredWireOf(group: Group): WireNeed | undefined {
   const first = group.stores.values().next().value as InternalStore<unknown> | undefined;
   if (first === undefined) return undefined;
-  const wire = group.fallbackActive && first.fallbackWire !== undefined ? first.fallbackWire : first.wire;
-  if (group.fallbackActive && first.fallbackWire !== undefined && !isQuotesWire(wire)) return wire;
+  const wire = first.wire;
   if (!isQuotesWire(wire)) return wire;
   const rows = new Map<string, QuoteRowInput>();
   const fields = new Set<string>();
   for (const store of group.stores) {
-    const source = group.fallbackActive && store.fallbackWire !== undefined ? store.fallbackWire : store.wire;
+    const source = store.wire;
     for (const row of rowsOf(source)) rows.set(instrumentRefKey(row), row);
     for (const field of fieldsOf(source)) fields.add(field);
   }
@@ -607,16 +568,6 @@ export function createNeedBus(options: NeedBusOptions = {}): NeedBus {
           setGroupStatus(group, status);
         },
         onError(code, message) {
-          const fallback = group.stores.values().next().value as InternalStore<unknown> | undefined;
-          if ((code === 'not-covered' || code === 'unsupported') && !group.fallbackActive && fallback?.fallbackWire !== undefined) {
-            group.fallbackActive = true;
-            group.handle?.stop();
-            group.handle = undefined;
-            group.subscribeKey = undefined;
-            group.last = undefined;
-            scheduleFlush(group);
-            return;
-          }
           for (const store of [...group.stores]) store.onTransportError(code, message);
         },
       });
@@ -643,7 +594,7 @@ export function createNeedBus(options: NeedBusOptions = {}): NeedBus {
     const key = groupKeyOf(store.wire);
     let group = groups.get(key);
     if (group === undefined) {
-      group = { key, kind: store.wire.kind, stores: new Set(), status: 'retrying', fallbackActive: false };
+      group = { key, kind: store.wire.kind, stores: new Set(), status: 'retrying' };
       groups.set(key, group);
     }
     group.stores.add(store);
@@ -685,7 +636,6 @@ export function createNeedBus(options: NeedBusOptions = {}): NeedBus {
         need,
         options: storeOptions,
         wire,
-        ...(fallbackWireOf(need, storeOptions) === undefined ? {} : { fallbackWire: fallbackWireOf(need, storeOptions) }),
         get group() { return group; },
         set group(next) { group = next; },
         getSnapshot: () => state,
@@ -745,7 +695,6 @@ export function createNeedBus(options: NeedBusOptions = {}): NeedBus {
         group.handle = undefined;
         group.subscribeKey = undefined;
         group.last = undefined;
-        group.fallbackActive = false;
         setGroupStatus(group, 'retrying');
         if (group.stores.size === 0) armStop(group);
         else scheduleFlush(group);

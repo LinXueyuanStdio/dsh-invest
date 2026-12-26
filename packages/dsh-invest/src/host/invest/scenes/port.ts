@@ -22,10 +22,17 @@ export interface SceneReadOptions {
   readonly force?: boolean;
 }
 
+export interface ScenePush {
+  readonly source: string;
+  readonly validate: (data: unknown) => true | string;
+}
+
 /** 场景读端口。 */
 export interface SceneReadPort {
   /** 这个 id 现在是不是已注册的场景。 */
   has(sceneId: string): boolean;
+  /** 推送型场景固定到一个已注册来源，缺席或被排除时拒绝订阅。 */
+  pushOf?(sceneId: string, workspace?: string): ScenePush | undefined;
   /** 场景声明的载荷版本；没注册时 undefined（快照按同一版回放）。 */
   version?(sceneId: string): number | undefined;
   /** 场景的轮询下限（毫秒）。 */

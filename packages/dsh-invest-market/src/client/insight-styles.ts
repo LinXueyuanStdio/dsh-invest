@@ -1,4 +1,76 @@
 export const INSIGHT_CSS = `
+.dsh-invest-market-reasons {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  align-items: start;
+  gap: 14px 22px;
+  padding: 14px;
+  border: 1px solid var(--market-border);
+  border-radius: 12px;
+  background: linear-gradient(125deg, var(--market-accent-bg), transparent 65%);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.dsh-invest-market-reasons > div { min-width: 0; overflow-wrap: anywhere; }
+.dsh-invest-market-reasons strong { display: block; font-size: 13px; margin-bottom: 6px; }
+.dsh-invest-market-reasons button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 5px;
+  padding: 4px;
+}
+.dsh-invest-market-reasons button:not(:disabled):hover { background: var(--market-hover); }
+.dsh-invest-market-reasons button[aria-pressed='true'] {
+  background: var(--market-accent-bg);
+  box-shadow: inset 0 0 0 1px var(--market-accent);
+}
+.dsh-invest-market-reasons button:disabled { cursor: default; color: var(--market-text-soft); }
+.dsh-invest-market-reasons small button,
+.dsh-invest-market-reason-filter button { color: var(--market-accent); }
+.dsh-invest-market-theme-bar {
+  display: grid;
+  grid-template-columns: 40% minmax(0, 1fr) 3ch;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  width: 100%;
+  text-align: right;
+}
+.dsh-invest-market-theme-bar span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.dsh-invest-market-reason-bins { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+.dsh-invest-market-reason-bins button { padding-inline: 0; font-size: 11px; }
+.dsh-invest-market-reason-bins svg { display: block; margin-block: 5px; border-bottom: 1px solid var(--market-divider); }
+.dsh-invest-market-reasons b[data-direction='up'] { color: var(--market-up); }
+.dsh-invest-market-reasons b[data-direction='down'] { color: var(--market-down); }
+.dsh-invest-market-turnover-curve {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  grid-template-columns: minmax(0, 1fr) 44%;
+  gap: 12px;
+  align-items: center;
+}
+.dsh-invest-market-turnover-curve svg { height: 88px; width: 100%; overflow: visible; }
+.dsh-invest-market-turnover-curve b { display: block; font-size: 21px; font-weight: 500; }
+.dsh-invest-market-reason-filter {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--market-border);
+  padding-top: 8px;
+}
+.dsh-invest-market-reason-filter button { flex-shrink: 0; }
+@media (pointer: coarse) {
+  .dsh-invest-market-reasons button { min-height: 44px; }
+}
+
 .dsh-invest-market-insight,
 .dsh-invest-market-interest {
   grid-column: 1 / -1;

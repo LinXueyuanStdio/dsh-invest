@@ -1,8 +1,7 @@
 /**
- * 榜单页的**目录真源**：类目、内置榜、场景 id 与 dataset 兜底。
+ * 榜单页的**目录真源**：类目、内置榜、场景 id 与候选来源。
  *
- * 宿主半用它解析场景/可用性并投影给浏览器；浏览器半用它兜底（旧宿主没有控制
- * dataset 时仍能按 dataset 订阅）并决定分组。provider 只声明自己供哪条榜。
+ * 宿主半用它解析场景/可用性并投影给浏览器；浏览器半用它在控制帧到达前订阅场景并决定分组。provider 只声明自己供哪条榜。
  *
  * @module dsh-invest-home/shared/rankings
  */
@@ -37,7 +36,7 @@ export const RANKING_DATASET_ID = 'dsh-invest-home:rankings';
 /** 榜单场景版本；载荷约定变化时 +1。 */
 export const RANKING_SCENE_VERSION = 1;
 
-/** 一条榜的 dataset 引用；`scene` 优先，`id` 是兜底。 */
+/** 一条榜的 dataset 引用；`scene` 是订阅身份，`id` 是默认候选。 */
 export interface RankingDatasetRef {
   readonly id: string;
   readonly scene?: string;
@@ -64,7 +63,7 @@ export interface HomeRankingSeed {
 export interface HomeRankingResolved {
   readonly id: string;
   readonly params?: Readonly<Record<string, unknown>>;
-  readonly via: 'scene' | 'dataset';
+  readonly via: 'scene';
 }
 
 /** 下游注册一条榜的宿主元数据（内置榜不需要再注册）。 */
@@ -191,17 +190,15 @@ export const HOME_RANKING_SEED: readonly HomeRankingSeed[] = Object.freeze([
   seed('sina:world-indices', 'global', '全球指数', 'World indices', 10, 'quotes', 'sina:world-indices', undefined, 'sina'),
 ]);
 
-const SCENE_BY_RANKING = new Map(HOME_RANKING_SEED.map((one) => [one.id, one.dataset.scene]));
+const SCENE_BY_RANKING = new Map<string, HomeRankingResolved>();
+for (const { id, dataset } of HOME_RANKING_SEED) {
+  const params = dataset.sceneParams ?? dataset.params;
+  if (dataset.scene) SCENE_BY_RANKING.set(id, {
+    id: dataset.scene, via: 'scene', ...(params === undefined ? {} : { params }),
+  });
+}
 
-/**
- * 内置榜的 scene id。
- *
- * 控制 dataset 缺帧时浏览器靠它兜底：同义多源的榜必须继续按 scene 订阅，
- * 不能退回条目上的主导出 dataset —— 那会绕过场景层的 pin/exclude 选择。
- * 不在共享目录里的下游榜没有这个兜底，仍按宿主视图的 resolved 订阅。
- * @param id - 榜单 id。
- * @returns scene id；不是内置榜时 undefined。
- */
-export function rankingSceneOf(id: string): string | undefined {
+/** 目录首帧前，内置榜的场景和参数也取自同一份种子。 */
+export function rankingSceneOf(id: string): HomeRankingResolved | undefined {
   return SCENE_BY_RANKING.get(id);
 }

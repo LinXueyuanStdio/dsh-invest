@@ -56,16 +56,15 @@ describe('东财榜单注册', () => {
     ]));
   });
 
-  it('榜单的 dataset/params 与列口径', () => {
+  it('榜单的分类与行路径', () => {
     const { entries, ctx } = register();
     apply(ctx as never);
     expect(rankingOf(entries, 'eastmoney:a-share-gainers')).toMatchObject({
       category: 'a-share',
-      dataset: { id: 'eastmoney:hot-stocks', params: { limit: 100 } },
       itemsPath: 'rows',
     });
     expect(rankingOf(entries, 'eastmoney:etf-amount')).toMatchObject({
-      dataset: { id: 'eastmoney:etf-quotes', params: { limit: 100, sort: 'amount' } },
+      category: 'etf', itemsPath: 'rows',
     });
     expect(rankingOf(entries, 'eastmoney:sector-industry')).toMatchObject({
       section: 'industry',

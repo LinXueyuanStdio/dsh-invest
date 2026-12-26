@@ -48,7 +48,7 @@ import {
 import { binanceManifests } from './shared/manifest.ts';
 import { createBinancePrivateStream } from './host/private-stream.ts';
 import { BINANCE_TOP_TICKERS_DATASET, createTopTickersDataset } from './host/top-tickers.ts';
-import { createPremiumIndexDataset } from './host/premium-index.ts';
+import { BINANCE_PREMIUM_DATASET, createPremiumIndexDataset } from './host/premium-index.ts';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
 function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
@@ -478,6 +478,17 @@ export function apply(ctx: InvestHostCtx): void {
     ]);
   }, 'binance:datasets');
 
+  if (typeof ctx.invest.provideScene === 'function' && typeof ctx.invest.provideSceneBinding === 'function') {
+    const scene = 'ticket:binance-premium';
+    ctx.effect(() => ctx.invest.provideScene({
+      id: scene, version: 1, minIntervalMs: 2_000,
+      title: { zh: '币安永续资金费率与标记价', en: 'Binance perpetual funding and mark price' },
+      validate: data => !!data && typeof data === 'object' && 'ticker' in data && typeof data.ticker === 'string' || 'Expected ticker',
+    }), 'binance:premium-scene');
+    ctx.effect(() => ctx.invest.provideSceneBinding({
+      scene, source: BINANCE_PREMIUM_DATASET, plugin: PLUGIN_NAME, sceneVersion: 1,
+    }), 'binance:premium-binding');
+  }
   if (typeof ctx.invest.provideSceneBinding === 'function') {
     ctx.effect(() => {
       // 成交额与涨幅两榜。涨幅榜的市值列 Binance 没有，消费端按实际数据隐藏该列。

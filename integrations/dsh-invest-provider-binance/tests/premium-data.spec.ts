@@ -22,7 +22,7 @@ describe('premium dataset seam', () => {
   });
 
   it('only accepts a data face with subscribe', () => {
-    expect(premiumDataOf({ data: { subscribe: () => () => {} } })).toBeTypeOf('object');
+    expect(premiumDataOf({ data: { scene: { subscribe: () => () => {} } } })).toBeTypeOf('object');
     expect(premiumDataOf({ data: {} })).toBeUndefined();
     expect(premiumDataOf(undefined)).toBeUndefined();
   });

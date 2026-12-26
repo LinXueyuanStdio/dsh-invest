@@ -122,11 +122,11 @@ describe('InvestDataApi', () => {
     const onError = vi.fn();
     const onStatus = vi.fn();
 
-    const off = api.subscribe('eastmoney:hot-stocks', { limit: 10 }, onData, onError, onStatus);
+    const off = api.subscribe('dsh-invest-home:layout', { limit: 10 }, onData, onError, onStatus);
 
     expect(store.subscribe).toHaveBeenCalledTimes(1);
     expect(store.subscribe.mock.calls[0]).toEqual([
-      'eastmoney:hot-stocks',
+      'dsh-invest-home:layout',
       { limit: 10 },
       onData,
       onError,
@@ -142,25 +142,25 @@ describe('InvestDataApi', () => {
     const api = createInvestDataApi({ store });
     const onData = (): void => { /* 替身不投帧 */ };
 
-    api.subscribe('x:y', undefined, onData);
-    api.subscribe('x:y', null, onData);
+    api.subscribe('dsh-invest-home:layout', undefined, onData);
+    api.subscribe('dsh-invest-home:layout', null, onData);
     expect(store.subscribe.mock.calls.map((call) => call[1])).toEqual([{}, {}]);
 
-    api.refresh('x:y');
-    api.refresh('x:y', undefined);
-    expect(store.refresh.mock.calls).toEqual([['x:y', {}], ['x:y', {}]]);
+    api.refresh('dsh-invest-home:layout');
+    api.refresh('dsh-invest-home:layout', undefined);
+    expect(store.refresh.mock.calls).toEqual([['dsh-invest-home:layout', {}], ['dsh-invest-home:layout', {}]]);
 
-    api.peek('x:y');
-    api.peek('x:y', null);
-    expect(store.peek.mock.calls).toEqual([['x:y', {}], ['x:y', {}]]);
+    api.peek('dsh-invest-home:layout');
+    api.peek('dsh-invest-home:layout', null);
+    expect(store.peek.mock.calls).toEqual([['dsh-invest-home:layout', {}], ['dsh-invest-home:layout', {}]]);
   });
 
   it('refresh 用调用方给的参数,不做二次解释', () => {
     const { store } = fakeStore();
     const api = createInvestDataApi({ store });
 
-    api.refresh('x:y', { limit: 3, sort: 'hot' });
-    expect(store.refresh.mock.calls[0]).toEqual(['x:y', { limit: 3, sort: 'hot' }]);
+    api.refresh('dsh-invest-home:layout', { limit: 3, sort: 'hot' });
+    expect(store.refresh.mock.calls[0]).toEqual(['dsh-invest-home:layout', { limit: 3, sort: 'hot' }]);
   });
 
   it('peek 返回 store 的旧值,没有时是 undefined', () => {
@@ -169,9 +169,9 @@ describe('InvestDataApi', () => {
     const event = eventOf(100);
     store.peek.mockReturnValueOnce(event);
 
-    expect(api.peek('x:y', { limit: 1 })).toBe(event);
-    expect(store.peek.mock.calls[0]).toEqual(['x:y', { limit: 1 }]);
-    expect(api.peek('x:none')).toBeUndefined();
+    expect(api.peek('dsh-invest-home:layout', { limit: 1 })).toBe(event);
+    expect(store.peek.mock.calls[0]).toEqual(['dsh-invest-home:layout', { limit: 1 }]);
+    expect(api.peek('dsh-invest-home:rankings')).toBeUndefined();
   });
 
   it('status 每次都读 store 当前值(不把构造时的状态冻进来)', () => {
@@ -191,23 +191,23 @@ describe('InvestDataApi', () => {
     const api = createInvestDataApi({ store: first });
     const onData = (): void => { /* 替身不投帧 */ };
 
-    api.subscribe('eastmoney:hot-stocks', { limit: 10 }, onData);
+    api.subscribe('dsh-invest-home:layout', { limit: 10 }, onData);
     expect(first.subscribe).toHaveBeenCalledTimes(1);
 
     const removeFirst = installDatasetStore(first);
-    api.subscribe('eastmoney:hot-stocks', { limit: 10 }, onData);
+    api.subscribe('dsh-invest-home:layout', { limit: 10 }, onData);
     expect(first.subscribe).toHaveBeenCalledTimes(2);
 
     // 新一轮 apply 装上新账本,旧清理随后才跑:不能把新账本摘掉。
     const removeSecond = installDatasetStore(second);
     removeFirst();
-    api.subscribe('eastmoney:hot-stocks', { limit: 10 }, onData);
+    api.subscribe('dsh-invest-home:layout', { limit: 10 }, onData);
     expect(first.subscribe).toHaveBeenCalledTimes(2);
     expect(second.subscribe).toHaveBeenCalledTimes(1);
 
     removeSecond();
     // 没有账本了:回到构造时的回退,而不是停在已卸下的那个上。
-    api.subscribe('eastmoney:hot-stocks', { limit: 10 }, onData);
+    api.subscribe('dsh-invest-home:layout', { limit: 10 }, onData);
     expect(first.subscribe).toHaveBeenCalledTimes(3);
   });
 
@@ -217,17 +217,17 @@ describe('InvestDataApi', () => {
     const onError = vi.fn();
     const onStatus = vi.fn();
 
-    const off = api.subscribe('ths:hot-list', { limit: 10 }, () => {}, onError, onStatus);
+    const off = api.subscribe('dsh-invest-home:layout', { limit: 10 }, () => {}, onError, onStatus);
 
     expect(onStatus).toHaveBeenCalledWith('down');
     expect(onError).toHaveBeenCalledTimes(1);
     const error = onError.mock.calls[0]![0];
     expect(error.code).toBe('upstream-error');
     expect(error.retryable).toBe(true);
-    expect(error.message).toContain('ths:hot-list');
+    expect(error.message).toContain('dsh-invest-home:layout');
     expect(warn).toHaveBeenCalledTimes(1);
     expect(off).toBeTypeOf('function');
-    expect(api.peek('ths:hot-list')).toBeUndefined();
+    expect(api.peek('dsh-invest-home:layout')).toBeUndefined();
     expect(api.status()).toBe('retrying');
   });
 });

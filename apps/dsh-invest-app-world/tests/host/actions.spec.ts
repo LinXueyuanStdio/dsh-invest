@@ -97,6 +97,38 @@ describe('world.focus / world.compare', () => {
 });
 
 describe('host apply', () => {
+  it('装配世界页的场景及其来源，撤销注入时一并卸载', () => {
+    const scenes = new Map<string, (data: unknown) => true | string>();
+    const bindings = new Map<string, string>();
+    const invest = {
+      provideScene({ id, validate }: { id: string; validate: (data: unknown) => true | string }) {
+        scenes.set(id, validate);
+        return () => scenes.delete(id);
+      },
+      provideSceneBinding({ scene, source }: { scene: string; source: string }) {
+        bindings.set(scene, source);
+        return () => bindings.delete(scene);
+      },
+    };
+    let cleanup: void | (() => void);
+    apply({
+      effect: () => undefined,
+      inject(deps, attach) {
+        if (deps[0] === 'invest') cleanup = attach({ get: () => invest });
+      },
+    });
+    expect([...scenes.keys()]).toEqual([...bindings.keys()]);
+    expect(Object.fromEntries(bindings)).toEqual({
+      'world:countries': 'worldbank:countries', 'world:boundaries': 'natural-earth:countries',
+      'world:sources': 'worldbank:sources', 'world:indicator': 'worldbank:indicator',
+      'world:indicators': 'worldbank:indicators', 'world:snapshot': 'worldbank:snapshot', 'world:fx': 'chinamoney:ccpr',
+    });
+    expect(scenes.get('world:indicator')?.({ readings: [] })).toBe(true);
+    expect(scenes.get('world:indicator')?.({ rows: [] })).toBeTypeOf('string');
+    cleanup!();
+    expect(bindings.size + scenes.size).toBe(0);
+  });
+
   it('没有 investActions 时安静地什么都不做', () => {
     expect(name).toBe('dsh-invest-app-world');
     expect(() => apply({ effect: () => undefined })).not.toThrow();
@@ -108,7 +140,7 @@ describe('host apply', () => {
     apply({
       effect: () => undefined,
       inject: (deps, fn) => {
-        expect(deps).toEqual(['investActions']);
+        if (deps[0] !== 'investActions') return;
         const returned = fn({ get: (key) => key === 'investActions' ? registry : undefined });
         cleanup = typeof returned === 'function' ? returned : undefined;
         return { dispose() { cleanup?.(); } };

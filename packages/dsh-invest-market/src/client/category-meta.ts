@@ -60,7 +60,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
       'market:a-share-movers', 'market:hotspots', 'market:hot-sectors',
       'market:limit-pools', 'market:sector-flow', 'market:skyrocket',
       'market:abnormal-stocks', 'market:ladder', 'market:anomalies',
-      'market:hot-history', 'market:trading-days',
+      'market:hot-reason', 'market:hot-history', 'market:trading-days',
     ],
   },
   {
@@ -111,7 +111,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     summaryKey: 'category.etf.summary',
     coverage: 'partial',
     datasets: [
-      'market:etf-ranking', 'market:etf-flow-panel', 'market:fund-profile',
+      'market:etf-ranking', 'market:etf-flow', 'market:fund-profile',
       'market:fund-portfolio', 'market:fund-nav', 'market:fund-nav-snapshot',
       'market:fund-volatility', 'market:fund-returns', 'market:fund-drawdowns',
       'market:fund-indicators', 'market:fund-allocation', 'market:fund-industries',

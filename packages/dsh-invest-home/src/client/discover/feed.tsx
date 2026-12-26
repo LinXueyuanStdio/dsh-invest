@@ -1,7 +1,7 @@
 /**
  * 发现页末尾的 7×24 信息流。
  *
- * 数据来自宿主的 `eastmoney:flash` dataset(同一份推送面,不新开 HTTP):首屏取
+ * 数据来自宿主的 `market:flash` 场景(同一份推送面,不新开 HTTP):首屏取
  * 20 条,哨兵进入一屏预取范围就加 20 条,直到 dataset 上限 100 条。预取与自动
  * 加载是同一件事 —— 页面短到哨兵一直在视野里时,会连续补到填满一屏。
  *
@@ -13,10 +13,9 @@ import type { InvestDataApi } from 'dsh-invest/client/service';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 
-/** 快讯 dataset 的 id;provider 没装时这里会以 no-provider 失败,而不是空白。 */
-export const FEED_DATASET = 'eastmoney:flash';
+import { NEWS } from '../../shared/news.ts';
 
-/** 每页条数;与 `eastmoney:flash` 的默认 limit 一致。 */
+/** 每页条数。 */
 export const FEED_PAGE_SIZE = 20;
 
 /** 最多加载多少条;超过就没有更多可读的了。 */
@@ -108,8 +107,8 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
     }, 10_000);
     timer = setTimeout(() => {
       try {
-        off = props.data.subscribe(
-          FEED_DATASET,
+        off = props.data.scene.subscribe(
+          NEWS.wire,
           { limit },
           (frame: { readonly data: unknown }) => {
             if (cancelled) return;

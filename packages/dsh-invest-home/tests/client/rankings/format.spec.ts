@@ -30,7 +30,7 @@ describe('行构建', () => {
       id: 'demo:x',
       label: { zh: 'x', en: 'x' },
       category: 'a-share',
-      dataset: { id: 'demo:x' },
+      scene: 'home:ranking:demo.x',
       itemsPath: 'rows',
       row: { idPath: 'code', namePath: 'name' },
       columns: [{ key: 'c', label: { zh: '涨跌', en: 'C' }, path: 'changePct', kind: 'percent' }],

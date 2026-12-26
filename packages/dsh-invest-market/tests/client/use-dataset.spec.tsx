@@ -90,9 +90,9 @@ function Probe(props: { data: InvestDataApi; nonce?: number }) {
       : null);
 }
 
-/** 探针：场景订阅（`scene: true`）。 */
+/** 探针：场景订阅。 */
 function SceneProbe(props: { data: InvestDataApi }) {
-  const state = useDataset<{ n: number }>(props.data, 'market:global', { market: 'global' }, 0, { scene: true });
+  const state = useDataset<{ n: number }>(props.data, 'market:global', { market: 'global' });
   return createElement('span', { 'data-testid': 'status' }, state.status);
 }
 
@@ -107,7 +107,7 @@ function VisibleProbe(props: { data: InvestDataApi; visible: boolean }) {
 }
 
 describe('useDataset', () => {
-  it('scene: true 时走 data.scene，旧值也从场景面取', async () => {
+  it('走 data.scene，旧值也从场景面取', async () => {
     const fake = fakeData({ data: { n: 9 }, asOf: 5 });
     mounted = mount(createElement(SceneProbe, { data: fake.api }));
     await settle();
@@ -142,10 +142,10 @@ describe('useDataset', () => {
     mounted = mount(createElement(Probe, { data: fake.api }));
     await flush(() => { fake.fail({ code: 'rate-limited', message: 'slow down' }); });
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('error');
-    expect(fake.subscribe).toHaveBeenCalledTimes(1);
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(1);
 
     await flush(() => { (mounted!.query('[data-testid="retry"]') as HTMLElement | null)?.click(); });
-    expect(fake.subscribe).toHaveBeenCalledTimes(2);
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(2);
 
     await flush(() => { fake.emit({ data: { n: 1 }, asOf: 1 }); });
     await flush(() => { fake.status('down'); });
@@ -192,10 +192,10 @@ describe('useDataset', () => {
   it('nonce 变化时重新订阅', async () => {
     const fake = fakeData();
     mounted = mount(createElement(Probe, { data: fake.api, nonce: 0 }));
-    expect(fake.subscribe).toHaveBeenCalledTimes(1);
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(1);
     mounted.rerender(createElement(Probe, { data: fake.api, nonce: 1 }));
     await settle();
-    expect(fake.subscribe).toHaveBeenCalledTimes(2);
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -213,7 +213,7 @@ describe('useDataset 可见性', () => {
 
     mounted.rerender(createElement(VisibleProbe, { data: fake.api, visible: true }));
     await settle();
-    expect(fake.subscribe).toHaveBeenCalledTimes(2);
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(2);
   });
 
   it('壳给的不可见 context 让整棵子树的订阅都停下', async () => {
@@ -229,7 +229,7 @@ describe('useDataset 可见性', () => {
 
     mounted.rerender(render(true));
     await settle();
-    expect(fake.subscribe).toHaveBeenCalledTimes(1);
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -249,14 +249,14 @@ describe('useDataset unconfigured', () => {
     try {
       const fake = fakeData();
       mounted = mount(createElement(Probe, { data: fake.api }));
-      expect(fake.subscribe).toHaveBeenCalledTimes(1);
+      expect(fake.subscribeScene).toHaveBeenCalledTimes(1);
       fake.fail({ code: 'unconfigured', message: 'missing token' });
       await settle();
       expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
 
       await vi.advanceTimersByTimeAsync(5_000);
       await settle();
-      expect(fake.subscribe).toHaveBeenCalledTimes(2);
+      expect(fake.subscribeScene).toHaveBeenCalledTimes(2);
 
       fake.emit({ data: { n: 9 }, asOf: 2 });
       await settle();

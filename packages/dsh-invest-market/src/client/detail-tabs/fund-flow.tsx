@@ -33,7 +33,7 @@ function FundFlowBody(props: {
   const state = useDetailDataset<FundFlowPayload>(
     props.deps.data,
     
-    { id: SCENE_STOCK_FUND_FLOW, params: { venue: props.stock.venue, ticker: props.stock.ticker, days: 20 }, scene: true },
+    { id: SCENE_STOCK_FUND_FLOW, params: { venue: props.stock.venue, ticker: props.stock.ticker, days: 20 } },
   );
   return (
     <DetailTabFrame

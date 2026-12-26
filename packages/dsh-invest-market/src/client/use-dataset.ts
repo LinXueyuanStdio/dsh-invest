@@ -1,9 +1,9 @@
 /**
  * 把 `ctx.invest.data` 的推送折成页面的数据态。
  *
- * 五条纪律（与首页卡片一致）：
+ * 六条纪律（与首页卡片一致）：
  *
- * 1. **只订阅一次**：`data.subscribe` 返回的句柄在卸载时调用；`retry` 换一个
+ * 1. **只订阅一次**：`data.scene.subscribe` 返回的句柄在卸载时调用；`retry` 换一个
  *    nonce 重新订阅，而不是在旧句柄上反复 `refresh`（down 之后刷新不一定能复活）。
  * 2. **先吃快照**：先看 store 里这一帧（同一会话里另一张卡刚收到的），再看核心
  *    缓存（IndexedDB）里的上一份数据 —— 重开页面时**第一次渲染**就要有数据，不能
@@ -30,7 +30,7 @@ const UNCONFIGURED_RETRY_MS = 5_000;
 
 /** 每个数据态都带重试入口：有旧数据时也能重订阅，不必等下一次断线。 */
 interface Retryable {
-  /** 重新订阅这条 dataset（保留当前画面，直到新帧到达）。 */
+  /** 重新订阅这条场景（保留当前画面，直到新帧到达）。 */
   readonly retry: () => void;
 }
 
@@ -44,7 +44,7 @@ export interface DatasetHistory {
   write(data: unknown): void;
 }
 
-/** 一条 dataset 的视图状态。 */
+/** 一个场景 的视图状态。 */
 export type DatasetState<T> =
   | ({ readonly status: 'loading' } & Retryable)
   | ({
@@ -126,19 +126,17 @@ function paramsKey(params: Readonly<Record<string, unknown>> | undefined): strin
 /**
  * 立刻可渲染的种子：store 里的上一帧（会话内最新，或刚 hydrate 进来的持久帧）。
  * @param data - 浏览器数据面。
- * @param id - dataset id 或场景 id。
+ * @param id - 场景 id。
  * @param params - 参数。
- * @param scene - id 是场景时走 `data.scene` 的旧值。
  * @returns 可直接画的数据态；没有旧数据时 undefined。
  */
 function seedOf<T>(
   data: InvestDataApi,
   id: string,
   params: Readonly<Record<string, unknown>> | undefined,
-  scene: boolean,
 ): InnerState<T> | undefined {
   try {
-    const event = scene ? data.scene.peek(id, params ?? {}) : data.peek(id, params ?? {});
+    const event = data.scene.peek(id, params ?? {});
     if (event !== undefined) {
       return frameState<T>({
         data: event.data,
@@ -153,14 +151,13 @@ function seedOf<T>(
 }
 
 /**
- * 订阅一条 dataset。
+ * 订阅一个场景。
  * @param data - 浏览器数据面。
- * @param id - `<plugin>:<local>` 的 dataset id。
+ * @param id - `<plugin>:<local>` 的场景 id。
  * @param params - 参数；缺省 `{}`。
  * @param nonce - 外部刷新信号；变化时重新订阅。
  * @param options - `enabled: false` 时**不订阅、不读旧数据**（模块被设置隐藏）；
- *   `visible: false` 时暂停订阅但保留画面（分类页不可见）；`scene: true` 表示
- *   id 是场景，走 `data.scene`。
+ *   `visible: false` 时暂停订阅但保留画面（分类页不可见）。
  * @returns 数据态 + `retry`。
  */
 export function useDataset<T>(
@@ -171,31 +168,29 @@ export function useDataset<T>(
   options: {
     readonly enabled?: boolean;
     readonly visible?: boolean;
-    readonly scene?: boolean;
-    /** 历史被摘到 IndexedDB 的 dataset（trends）用它补读/补写。 */
+    /** 历史被摘到 IndexedDB 的场景（trends）用它补读/补写。 */
     readonly history?: DatasetHistory;
   } = {},
 ): DatasetState<T> {
   const enabled = options.enabled !== false;
-  const scene = options.scene === true;
   const contextVisible = useContext(MarketVisibilityContext);
   // 壳把不可见的分类页留在树上：退订，否则隐藏页会一直跟着推帧重渲染。
   const live = options.visible !== false && contextVisible;
   const key = paramsKey(params);
-  const identity = `${scene ? 'scene' : 'dataset'}\u0000${id}\u0000${key}`;
+  const identity = `${id}\u0000${key}`;
   const loadingState: InnerState<T> = { status: 'loading' };
   const [state, setState] = useState<InnerState<T>>(() =>
-    enabled ? seedOf<T>(data, id, params, scene) ?? loadingState : loadingState);
+    enabled ? seedOf<T>(data, id, params) ?? loadingState : loadingState);
   /** 回调里要判断「现在到底有没有数据」，不能读渲染期闭包里的旧 state。 */
   const stateRef = useRef(state);
   /*
-   * dataset id / 参数换了就是另一份数据。详情 tab 的多来源回退会换 id；如果
+   * 场景 id 或参数变了就是另一份数据。如果
    * 不在这里重置，上一份数据的 error/ready 会先多活一帧，让回退逻辑误判。
    */
   const [renderedIdentity, setRenderedIdentity] = useState(identity);
   if (renderedIdentity !== identity) {
     setRenderedIdentity(identity);
-    const next = enabled ? seedOf<T>(data, id, params, scene) ?? loadingState : loadingState;
+    const next = enabled ? seedOf<T>(data, id, params) ?? loadingState : loadingState;
     stateRef.current = next;
     setState(next);
   }
@@ -273,7 +268,7 @@ export function useDataset<T>(
     };
 
     // 先吃 store/缓存里已有的那一帧；没有才进入 loading。
-    const seeded = seedOf<T>(data, id, params, scene);
+    const seeded = seedOf<T>(data, id, params);
     if (seeded !== undefined) {
       // 已经在画的帧（或刚 hydrate 的帧）不比这一份旧，别用同一帧把它重置回去。
       if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'empty') settle(seeded);
@@ -285,7 +280,7 @@ export function useDataset<T>(
         timer = undefined;
         // 订阅不拆：下一帧到达时 onData 会覆盖这个 error。
         if (stateRef.current.status !== 'loading') return;
-        const next = errorState({ code: 'timeout', message: 'dataset 在 12s 内没有发出第一帧' });
+        const next = errorState({ code: 'timeout', message: '场景在 12s 内没有发出第一帧' });
         settle(next);
       }, FIRST_FRAME_TIMEOUT_MS);
     }
@@ -296,7 +291,7 @@ export function useDataset<T>(
       void data.ready().then(() => {
         if (closed) return;
         if (stateRef.current.status !== 'loading' && stateRef.current.status !== 'error') return;
-        const hit = seedOf<T>(data, id, params, scene);
+        const hit = seedOf<T>(data, id, params);
         if (hit !== undefined) settle(hit);
       });
     }
@@ -304,8 +299,7 @@ export function useDataset<T>(
     // 缓存里可能躺着上一次的 unconfigured；配置可能已经补上，照常定时重订阅。
     if (stateRef.current.status === 'unconfigured') scheduleUnconfiguredRetry();
 
-    const face = scene ? data.scene : data;
-    const off = face.subscribe(
+    const off = data.scene.subscribe(
       id,
       params ?? {},
       (frame) => {
@@ -345,7 +339,7 @@ export function useDataset<T>(
           }
           // 一次都还没收到就断了：这才是实际的失败，要给出可重试的说明。
           if (status === 'down' && prev.status === 'loading') {
-            const failure = errorState({ code: 'down', message: 'dataset 订阅已断开' });
+            const failure = errorState({ code: 'down', message: '场景订阅已断开' });
             settle(failure);
           }
         }
@@ -359,7 +353,7 @@ export function useDataset<T>(
       off();
     };
     // `key` 覆盖 params 的内容；params 对象本身不参与依赖，避免每次渲染重订阅。
-  }, [data, identity, nonce, generation, retry, enabled, scene, live]);
+  }, [data, identity, nonce, generation, retry, enabled, live]);
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，error 态只是其中之一。
@@ -368,7 +362,7 @@ export function useDataset<T>(
 
 /**
  * 这张卡是否只因为「所有候选都没配置」而该默认隐藏。
- * @param state - dataset 状态。
+ * @param state - 场景状态。
  * @returns unconfigured 时为 true。
  */
 export function hiddenByConfiguration(state: DatasetState<unknown>): boolean {

@@ -25,6 +25,8 @@
 import {
   SESSION_EXECUTION_EVENTS_DATASET_ID,
   SESSION_JOURNAL_DATASET_ID,
+  SESSION_JOURNAL_SCENE,
+  SESSION_VIEW_SCENE,
   SESSION_LIST_DATASET_ID,
   SESSION_SIGNALS_DATASET_ID,
   SESSION_VIEW_DATASET_ID,
@@ -96,9 +98,11 @@ export function agentDenyOf(kind: KindId, key: unknown): string | undefined {
     ? (key as { dataset?: unknown }).dataset
     : undefined;
   if (typeof dataset !== 'string') return undefined;
-  const decision = AGENT_DATASET_DECISIONS[dataset as keyof typeof AGENT_DATASET_DECISIONS];
+  const source = dataset === SESSION_JOURNAL_SCENE ? SESSION_JOURNAL_DATASET_ID
+    : dataset === SESSION_VIEW_SCENE ? SESSION_VIEW_DATASET_ID : dataset;
+  const decision = AGENT_DATASET_DECISIONS[source as keyof typeof AGENT_DATASET_DECISIONS];
   if (decision !== 'deny') return undefined;
-  return dataset === SESSION_JOURNAL_DATASET_ID
+  return source === SESSION_JOURNAL_DATASET_ID
     ? 'session-journal 是整本日志；agent 请用 executor.snapshot，信号订 dsh-invest:session-signals'
     : 'session-view 是页面投影；agent 请用 executor.snapshot';
 }

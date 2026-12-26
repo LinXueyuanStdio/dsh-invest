@@ -30,7 +30,7 @@ function SectorsBody(props: {
   const state = useDetailDataset<StockSectorsPayload>(
     props.deps.data,
     
-    { id: SCENE_STOCK_SECTORS, params: { venue: props.stock.venue, ticker: props.stock.ticker }, scene: true },
+    { id: SCENE_STOCK_SECTORS, params: { venue: props.stock.venue, ticker: props.stock.ticker } },
   );
   return (
     <DetailTabFrame

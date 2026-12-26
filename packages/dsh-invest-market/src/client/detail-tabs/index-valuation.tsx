@@ -86,7 +86,7 @@ function ValuationBody(props: {
     { market: 'cn', index },
     0,
     
-    { scene: true },
+    {},
   );
   return (
     <DetailTabFrame

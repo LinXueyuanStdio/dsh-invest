@@ -1,5 +1,5 @@
 /**
- * 把 `ctx.invest.data` 的 dataset 推送折成世界页可直接用的状态。
+ * 把 `ctx.invest.data` 的 scene 推送折成世界页可直接用的状态。
  *
  * 只有同一请求可以沿用旧帧。不同国家、指标、年份的失败绝不能折成旧请求的成功。
  */
@@ -57,8 +57,8 @@ function stableParams(params: unknown): string {
   }
 }
 
-function identityOf(dataset: string, params: unknown): string {
-  return `${dataset}\u0000${stableParams(params)}`;
+function identityOf(scene: string, params: unknown): string {
+  return `${scene}\u0000${stableParams(params)}`;
 }
 
 function failureOf(error: unknown): DatasetErrorView {
@@ -83,9 +83,9 @@ function frameState<T>(identity: string, frame: FrameLike, cached: boolean): Sta
 }
 
 /**
- * 订阅一条 dataset。id / params 变化就是另一条订阅；新请求只使用自己的缓存与推送。
+ * 订阅一条 scene。id / params 变化就是另一条订阅；新请求只使用自己的缓存与推送。
  * @param data - 浏览器数据面。
- * @param id - dataset id。
+ * @param id - scene id。
  * @param params - 参数（键序无关）。
  * @param options - `enabled`、`active` 与重订阅 nonce。
  * @returns 视图状态。
@@ -95,7 +95,6 @@ export function useDataset<T>(
   id: string,
   params: unknown = {},
   options: {
-    readonly scene?: boolean;
     readonly enabled?: boolean;
     readonly active?: boolean;
     readonly nonce?: number;
@@ -105,8 +104,8 @@ export function useDataset<T>(
 ): DatasetView<T> {
   const enabled = options.enabled !== false;
   const active = options.active !== false;
-  const port = options.scene ? data.scene : data;
-  const identity = identityOf(options.scene ? 'scene:' + id : id, params);
+  const scene = data.scene;
+  const identity = identityOf(id, params);
   const nonce = options.nonce ?? 0;
   const timeoutMs = options.timeoutMs ?? FIRST_FRAME_TIMEOUT_MS;
   const paramsRef = useRef(params);
@@ -122,12 +121,12 @@ export function useDataset<T>(
   const seed = useMemo<State<T>>(() => {
     if (enabled && active) {
       try {
-        const frame = port.peek(id, paramsRef.current);
+        const frame = scene.peek(id, paramsRef.current);
         if (frame) return frameState<T>(identity, frame, true);
       } catch { /* 缓存不可用时以订阅为准 */ }
     }
     return { status: 'loading', identity, stale: false, cached: false };
-  }, [data, port, id, identity, enabled, active]);
+  }, [data, scene, id, identity, enabled, active]);
   const [state, setState] = useState(seed);
   const current = state.identity === identity ? state : seed;
   const currentRef = useRef(current);
@@ -165,13 +164,13 @@ export function useDataset<T>(
     }
     if (latest.status === 'loading') {
       timer = setTimeout(() => fail({
-        code: 'timeout', message: `dataset 在 ${Math.round(timeoutMs / 1000)} 秒内没有发出第一帧`,
+        code: 'timeout', message: `scene 在 ${Math.round(timeoutMs / 1000)} 秒内没有发出第一帧`,
       }), timeoutMs);
     }
     if (latest.value === undefined && data.ready) {
       void data.ready().then(() => {
         if (closed || received) return;
-        const event = port.peek(id, args);
+        const event = scene.peek(id, args);
         if (!event) return;
         const restored = frameState<T>(identity, event, true);
         if (latest.status === 'error') {
@@ -182,15 +181,15 @@ export function useDataset<T>(
       }).catch(() => { /* 缓存恢复失败不影响订阅 */ });
     }
     try {
-      off = port.subscribe(id, args, frame => {
+      off = scene.subscribe(id, args, frame => {
         received = true;
         update(frameState<T>(identity, frame, false));
       }, fail, status => {
-        if (status === 'down') fail({ code: 'down', message: 'dataset 订阅已断开' });
+        if (status === 'down') fail({ code: 'down', message: 'scene 订阅已断开' });
         else if (status === 'retrying' && latest.value !== undefined) update({ ...latest, stale: true });
       });
       // 账本在退订宽限期内复用原句柄，仅重订不会触发重读。
-      if (refresh) port.refresh(id, args);
+      if (refresh) scene.refresh(id, args);
     } catch (error) {
       fail(error);
     }
@@ -199,7 +198,7 @@ export function useDataset<T>(
       clearTimeout(timer);
       try { off?.(); } catch { /* 退订失败不影响卸载 */ }
     };
-  }, [data, port, id, identity, enabled, active, generation, nonce, timeoutMs, seed]);
+  }, [data, scene, id, identity, enabled, active, generation, nonce, timeoutMs, seed]);
 
   return useMemo(() => ({ ...current, retry }), [current, retry]);
 }

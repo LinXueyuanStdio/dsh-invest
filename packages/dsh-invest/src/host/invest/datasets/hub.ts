@@ -46,7 +46,7 @@ import {
 import { datasetMinIntervalMs } from './registry.ts';
 import type { DatasetReadResult, DatasetReader } from './read.ts';
 import type { DatasetSnapshotStore } from './snapshot-store.ts';
-import type { SceneReadPort } from '../scenes/port.ts';
+import type { ScenePush, SceneReadPort } from '../scenes/port.ts';
 
 /** 1→0 后的宽限；与市场 hub 的 slot 宽限同值。 */
 const DEFAULT_GRACE_MS = 5_000;
@@ -192,6 +192,7 @@ interface Source {
   readonly provider?: DatasetProvider;
   /** scene 模式下的选择层；直连 dataset 时为 undefined。 */
   readonly scene?: SceneReadPort;
+  readonly pushScene?: ScenePush;
   readonly params: Readonly<Record<string, unknown>>;
   readonly workspace: string | undefined;
   /**
@@ -395,7 +396,20 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   /** provider 的 emit：control 直接放行，数据源走地板。 */
   const emit = (source: Source, data: unknown): void => {
     if (source.closed || disposed) return;
-    const event: DatasetEvent = { data, asOf: nowOf() };
+    const push = source.pushScene;
+    if (push) {
+      let verdict: true | string;
+      try {
+        verdict = push.validate(data);
+      } catch (error) {
+        verdict = describeError(error);
+      }
+      if (verdict !== true) {
+        pool.publishError(source.key, { code: 'dataset-invalid', message: verdict });
+        return;
+      }
+    }
+    const event: DatasetEvent = { data, asOf: nowOf(), ...(push && { source: push.source }) };
     if (source.mode === 'control' || source.delivery === 'journal') publish(source, event);
     else publishData(source, event);
   };
@@ -763,7 +777,9 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       if (scenery && (scene === undefined || !scene.has(dataset))) {
         throw new FeedError('not-covered', `没有注册场景 '${dataset}'`);
       }
-      const provider = scenery ? undefined : options.providerOf(dataset);
+      const pushScene = scene?.pushOf?.(dataset, workspace);
+      const provider = pushScene ? options.providerOf(pushScene.source) : scenery ? undefined : options.providerOf(dataset);
+      if (pushScene && !provider?.subscribe) throw new FeedError('not-covered', 'Missing push source ' + pushScene.source);
       if (!scenery && provider === undefined) {
         throw new FeedError('not-covered', `没有注册 dataset '${dataset}'`);
       }
@@ -780,7 +796,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
        * 全不可用时先把 unconfigured 发给这个 sink，卡片无需等第一拍轮询就能隐藏；
        * source 仍然照常挂上，用户补完 Key 后下一拍会恢复，不会因为首帧失败而永久失订。
        */
-      if (scene?.configured !== undefined) {
+      if (!pushScene && scene?.configured !== undefined) {
         // 不阻塞 source 的创建：凭据域检查可能慢（跨进程/文件锁），但第一拍轮询
         // 仍应照常开始；检查结果只用于提前发一个 unconfigured 状态。
         void scene.configured(dataset, checked, workspace).then((configured) => {
@@ -803,15 +819,15 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         return handleOf(existing, topicSub);
       }
 
-      const floorMs = scene !== undefined
+      const floorMs = scene !== undefined && !pushScene
         ? Math.max(1_000, scene.floorMs(dataset))
         : datasetMinIntervalMs(provider!, checked);
-      const mode: SourceMode = scene !== undefined
+      const mode: SourceMode = scene !== undefined && !pushScene
         ? 'scene'
         : provider!.control === true
           ? 'control'
           : typeof provider!.subscribe === 'function' ? 'push' : 'poll';
-      const delivery: DatasetDelivery = scene === undefined && provider!.delivery === 'journal' ? 'journal' : 'latest';
+      const delivery: DatasetDelivery = provider?.delivery === 'journal' ? 'journal' : 'latest';
       const record = known.get(key);
       if (record === undefined) {
         /*
@@ -838,7 +854,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         via: scenery ? 'scene' : 'dataset',
         version,
         ...(provider === undefined ? {} : { provider }),
-        ...(scene === undefined ? {} : { scene }),
+        ...(pushScene ? { pushScene } : scene === undefined ? {} : { scene }),
         params: checked,
         workspace,
         controller: new AbortController(),

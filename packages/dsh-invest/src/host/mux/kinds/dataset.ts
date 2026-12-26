@@ -35,7 +35,7 @@ export interface DatasetPlannerOptions {
   /** 按 id 取 provider；被撤销后返回 undefined。 */
   readonly providerOf: (id: string) => DatasetProvider | undefined;
   /** 场景读端口：key 显式声明 `scene: true` 时用它解析。 */
-  readonly scenes?: Pick<SceneReadPort, 'has' | 'floorMs' | 'version'>;
+  readonly scenes?: Pick<SceneReadPort, 'has' | 'floorMs' | 'version' | 'pushOf'>;
   readonly workspaceOf?: (sessionId?: string) => Promise<string | undefined> | string | undefined;
 }
 
@@ -115,8 +115,10 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
       }
       const floorMs = options.scenes.floorMs(key.dataset);
       const sceneVersion = options.scenes.version?.(key.dataset);
+      const push = options.scenes.pushOf?.(key.dataset, workspace);
       return {
         identity,
+        ...(push && { delivery: options.providerOf(push.source)?.delivery ?? 'latest' }),
         ...(sceneVersion === undefined ? {} : { version: sceneVersion }),
         open: async (sink) => {
           const subscription = await options.hub.subscribe(key.dataset, key.params ?? {}, workspace, {
@@ -135,8 +137,8 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
           return {
             stop: () => { subscription.stop(); },
             refresh: () => { options.hub.refresh(subscription.key); },
-            mode: 'poll' as const,
-            intervalMs: Math.max(1_000, floorMs),
+            mode: push ? 'stream' : 'poll',
+            intervalMs: push ? 0 : Math.max(1_000, floorMs),
           };
         },
       };

@@ -79,7 +79,6 @@ function EtfHoldingsBody(props: {
         ...(holding.venue === undefined ? {} : { venue: holding.venue }),
         ticker: holding.ticker,
       },
-      scene: true,
     },
   );
   const { quotes, onSymbolsChange, feed } = useConstituentQuotes(props.deps.data, props.ctx.warm !== true);

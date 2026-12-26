@@ -33,7 +33,6 @@ export function IndexFacts(props: {
   const { t, locale } = useLocale(localeSource);
   const state = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, 0, {
     enabled: code !== undefined,
-    scene: true,
   });
   if (code === undefined || state.status !== 'ready') return null;
   const quote = state.value.quotes.find((one) => one.ticker.endsWith(code));

@@ -38,7 +38,6 @@ const THS_HOT: RankingEntry = {
   label: { zh: '人气', en: 'Popular' },
   order: 10,
   category: 'a-share',
-  dataset: { id: 'ths:hot-list', params: { limit: 100, period: 'day' } },
   itemsPath: 'items',
   row: {
     idPath: 'ticker',
@@ -59,11 +58,11 @@ const THS_HOT: RankingEntry = {
   },
 };
 
-const FUTURES: readonly { id: string; label: { zh: string; en: string }; order: number; dataset: string }[] = [
-  { id: 'dsh-invest-home:futures-cffex', label: { zh: '中金所', en: 'CFFEX' }, order: 10, dataset: 'cffex:futures-daily' },
-  { id: 'dsh-invest-home:futures-shfe', label: { zh: '上期所', en: 'SHFE' }, order: 20, dataset: 'shfe:futures-daily' },
-  { id: 'dsh-invest-home:futures-czce', label: { zh: '郑商所', en: 'CZCE' }, order: 30, dataset: 'czce:futures-daily' },
-  { id: 'dsh-invest-home:futures-ine', label: { zh: '能源中心', en: 'INE' }, order: 40, dataset: 'ine:futures-daily' },
+const FUTURES: readonly { id: string; label: { zh: string; en: string }; order: number }[] = [
+  { id: 'dsh-invest-home:futures-cffex', label: { zh: '中金所', en: 'CFFEX' }, order: 10 },
+  { id: 'dsh-invest-home:futures-shfe', label: { zh: '上期所', en: 'SHFE' }, order: 20 },
+  { id: 'dsh-invest-home:futures-czce', label: { zh: '郑商所', en: 'CZCE' }, order: 30 },
+  { id: 'dsh-invest-home:futures-ine', label: { zh: '能源中心', en: 'INE' }, order: 40 },
 ];
 
 function futuresEntry(one: (typeof FUTURES)[number]): RankingEntry {
@@ -72,7 +71,6 @@ function futuresEntry(one: (typeof FUTURES)[number]): RankingEntry {
     label: one.label,
     order: one.order,
     category: 'futures',
-    dataset: { id: one.dataset, params: { limit: 4000 } },
     itemsPath: 'rows',
     row: {
       idPath: 'symbol',
@@ -107,7 +105,6 @@ const CRYPTO_MARKET_CAP: RankingEntry = {
   label: { zh: '市值', en: 'Market cap' },
   order: 10,
   category: 'crypto',
-  dataset: { id: 'coingecko:top-coins', params: { limit: 50, sort: 'market_cap' } },
   itemsPath: 'rows',
   row: { idPath: 'id', namePath: 'name', codePath: 'symbol' },
   columns: [
@@ -129,7 +126,6 @@ const CRYPTO_GAINERS: RankingEntry = {
   id: 'dsh-invest-home:crypto-gainers',
   label: { zh: '涨幅', en: 'Gainers' },
   order: 20,
-  dataset: { id: 'coingecko:top-coins', params: { limit: 50, sort: 'gainers' } },
 };
 
 const CRYPTO_VOLUME: RankingEntry = {
@@ -137,7 +133,6 @@ const CRYPTO_VOLUME: RankingEntry = {
   id: 'dsh-invest-home:crypto-volume',
   label: { zh: '成交额', en: 'Turnover' },
   order: 30,
-  dataset: { id: 'coingecko:top-coins', params: { limit: 50, sort: 'volume' } },
   columns: [
     { key: 'price', label: { zh: '价格', en: 'Price' }, path: 'price', kind: 'price', decimals: 2 },
     { key: 'changePct24h', label: { zh: '24h', en: '24h' }, path: 'changePct24h', kind: 'percent', tone: 'change' },

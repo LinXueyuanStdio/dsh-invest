@@ -56,8 +56,8 @@ function NavInfo(props: {
   const { code, price, data, locale, t } = props;
   const enabled = code !== undefined;
   const key = code ?? '';
-  const profile = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: key }, 0, { enabled, scene: true });
-  const nav = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: key, days: 1 }, 0, { enabled, scene: true });
+  const profile = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: key }, 0, { enabled });
+  const nav = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: key, days: 1 }, 0, { enabled });
   const latest = nav.status === 'ready' ? listOf(nav.value.rows).at(-1) : undefined;
   const fund = profile.status === 'ready' ? profile.value : undefined;
   const type = fundTypeLabel(t, fund?.fundType);
@@ -109,7 +109,7 @@ export function EtfDetailHero(props: {
     SCENE_ETF_RANKING,
     ETF_AMOUNT_PARAMS,
     0,
-    { enabled: code !== undefined, scene: true },
+    { enabled: code !== undefined },
   );
   const row = amount.status !== 'ready' || code === undefined
     ? undefined

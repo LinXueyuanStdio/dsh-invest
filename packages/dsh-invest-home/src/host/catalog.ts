@@ -105,7 +105,7 @@ function mergeDataset(
   };
 }
 
-/** 解析 dataset / scene，得到实际订阅身份。 */
+/** 解析场景，得到实际订阅身份。 */
 function resolveOf(
   entry: HomeCardEntry,
   datasetIds: ReadonlySet<string>,
@@ -115,18 +115,11 @@ function resolveOf(
   if (wanted === undefined) return undefined;
   const sceneDef = wanted.scene === undefined ? undefined : sceneById.get(wanted.scene);
   const sceneParams = wanted.sceneParams ?? wanted.params;
-  if (sceneDef !== undefined && sceneDef.candidates.length > 0) {
+  if (sceneDef !== undefined && sceneDef.candidates.some(source => datasetIds.has(source))) {
     return {
       id: sceneDef.id,
       ...(sceneParams === undefined ? {} : { params: sceneParams }),
       via: 'scene',
-    };
-  }
-  if (datasetIds.has(wanted.id)) {
-    return {
-      id: wanted.id,
-      ...(wanted.params === undefined ? {} : { params: wanted.params }),
-      via: 'dataset',
     };
   }
   return undefined;
@@ -137,7 +130,7 @@ type MergedEntry = HomeCardEntry & { readonly name: LocalizedText; readonly desc
 
 /** 一个条目的可渲染状态。 */
 interface Renderable {
-  readonly entry: HomeCardEntry;
+  readonly entry: MergedEntry;
   readonly available: boolean;
   readonly resolved?: HomeCardResolved;
   readonly minIntervalMs?: number;
@@ -145,30 +138,16 @@ interface Renderable {
 
 /** 按 variant 计算可渲染状态。 */
 function renderableOf(
-  entry: HomeCardEntry,
+  entry: MergedEntry,
   datasetIds: ReadonlySet<string>,
-  intervalById: ReadonlyMap<string, number>,
   sceneById: ReadonlyMap<string, SceneInfo>,
 ): Renderable {
   if (entry.dataset === undefined) return { entry, available: true };
   const resolved = resolveOf(entry, datasetIds, sceneById);
   const available = resolved !== undefined;
   if (resolved === undefined) return { entry, available };
-  if (resolved.via === 'scene') {
-    const scene = sceneById.get(resolved.id);
-    return {
-      entry,
-      available,
-      resolved,
-      ...(scene?.minIntervalMs === undefined ? {} : { minIntervalMs: scene.minIntervalMs }),
-    };
-  }
-  return {
-    entry,
-    available,
-    resolved,
-    ...(intervalById.get(resolved.id) === undefined ? {} : { minIntervalMs: intervalById.get(resolved.id) }),
-  };
+  const minIntervalMs = sceneById.get(resolved.id)?.minIntervalMs;
+  return { entry, available, resolved, ...(minIntervalMs === undefined ? {} : { minIntervalMs }) };
 }
 
 /** 默认选中的 variant：seed 的归属插件 → default → priority → owner 升序。 */
@@ -259,7 +238,6 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
 
     views(board, layout, datasets, scenes = []) {
       const datasetIds = new Set(datasets.map((one) => one.id));
-      const intervalById = new Map(datasets.map((one) => [one.id, one.minIntervalMs]));
       const sceneById = new Map(scenes.map((one) => [one.id, one]));
       const views: HomeCardView[] = [];
       layout.forEach((row, position) => {
@@ -271,7 +249,7 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
         }
         if (seeded === undefined && entriesForLocal.length === 0) return;
         const renderables = entriesForLocal.map((entry) =>
-          renderableOf(entry, datasetIds, intervalById, sceneById));
+          renderableOf(mergeEntry(seeded, entry), datasetIds, sceneById));
         const byId = new Map(renderables.map((one) => [one.entry.id, one]));
         const defaultEntry = defaultVariantOf(seeded, entriesForLocal);
         const selected = row.selected === undefined ? undefined : byId.get(row.selected);
@@ -282,9 +260,6 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
             ?? selected
             ?? renderables[0];
         const chosenEntry = chosen?.entry;
-        const base = chosenEntry === undefined
-          ? undefined
-          : mergeEntry(seeded, chosenEntry);
         const displayId = chosenEntry?.id
           ?? (seeded === undefined ? undefined : fullCardId(seedOwnerOf(seeded), seeded.local));
         if (displayId === undefined) return;
@@ -305,7 +280,7 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
           ? sceneById.get(chosen.resolved.id)
           : undefined;
         views.push({
-          ...(base ?? {
+          ...(chosenEntry ?? {
             local: row.local,
             name: seeded?.name ?? { zh: row.local, en: row.local },
             description: seeded?.description ?? { zh: row.local, en: row.local },

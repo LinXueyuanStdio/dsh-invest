@@ -103,6 +103,7 @@ export const RESEARCH_SCENES = [
   entry('market:abnormal-stocks', 'a-share', '重点监控', 'Stocks under monitoring'),
   entry('market:ladder', 'a-share', '连板天梯', 'Limit-up streaks'),
   entry('market:anomalies', 'a-share', '盘中异动', 'Market activity'),
+  entry('market:hot-reason', 'a-share', '强势股题材归因', 'Themes behind strong stocks'),
   entry('market:hot-history', 'a-share', '历史人气', 'Past rankings'),
   entry('market:trading-days', 'a-share', '交易日历', 'Trading calendar'),
   entry('market:hk-applications', 'hk', '港股递表', 'HK applications'),

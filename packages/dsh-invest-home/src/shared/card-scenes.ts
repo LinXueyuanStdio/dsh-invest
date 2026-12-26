@@ -238,6 +238,21 @@ export const HOME_CARD_SCENES: readonly SceneDeclaration[] = [
     validate: validateCalendar,
     order: ['eastmoney:calendar', 'forex-factory:calendar'],
   },
+  ...([
+    ['ma', '并购重组', 'M&A and restructuring'],
+    ['st-risk', '风险警示', 'Risk warnings'],
+    ['lockup', '解禁日历', 'Lock-up calendar'],
+    ['lhb', '全市场龙虎榜', 'Dragon-tiger list'],
+    ['monitor', '重点监控', 'Exchange watch list'],
+    ['anomaly', '严重异动', 'Price anomalies'],
+    ['ipo-calendar', '新股申购', 'IPO calendar'],
+  ] as const).map(([local, zh, en]): SceneDeclaration => ({
+    id: 'home:' + local, version: HOME_CARD_SCENE_VERSION, title: title(zh, en),
+    validate(data) {
+      const rows = rowsOf(data, 'rows');
+      return typeof rows === 'string' ? rows : true;
+    },
+  })),
   { id: 'home:auction', version: HOME_CARD_SCENE_VERSION, title: title('竞价风向标', 'Opening auction'), validate: validateBrief },
   { id: 'home:topics', version: HOME_CARD_SCENE_VERSION, title: title('热门专题', 'Trending stories'), validate: validateBrief },
   { id: 'home:skyrocket', version: HOME_CARD_SCENE_VERSION, title: title('人气飙升', 'Rising popularity'), validate: validateBrief },

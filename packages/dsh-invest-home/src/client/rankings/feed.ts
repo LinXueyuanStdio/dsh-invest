@@ -9,10 +9,10 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import type { DatasetVia, InvestDataApi } from 'dsh-invest/client/service';
+import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeRankingView } from '../../shared/rankings.ts';
 import { rankingSceneOf } from '../../shared/rankings.ts';
-import { canonicalDatasetKey, staleAfterMs } from '../discover/use-card-data.ts';
+import { canonicalSceneKey, staleAfterMs } from '../discover/use-card-data.ts';
 import { asRecord } from '../services.ts';
 import { rowsOf } from './rows.ts';
 import type { RankingEntry, RankingFeedState, RankingRow } from './types.ts';
@@ -26,7 +26,7 @@ export interface RankingFeedInput {
   readonly entry: RankingEntry;
   readonly active: boolean;
   readonly locale?: string;
-  /** 宿主解析后的订阅身份；缺席时退回描述符里的 dataset。 */
+  /** 宿主解析后的订阅身份；缺席时使用内置榜的场景。 */
   readonly view?: HomeRankingView;
 }
 
@@ -117,14 +117,11 @@ function peekState(
   data: InvestDataApi | undefined,
   target: { readonly id: string; readonly params?: Readonly<Record<string, unknown>> } | undefined,
   entry: RankingEntry,
-  via: DatasetVia,
 ): { readonly state: RankingFeedState; readonly rows: readonly RankingRow[] } | undefined {
   if (data === undefined || target === undefined) return undefined;
   let event: unknown;
   try {
-    event = via === 'scene'
-      ? data.scene.peek(target.id, target.params ?? {})
-      : data.peek(target.id, target.params ?? {});
+    event = data.scene.peek(target.id, target.params ?? {});
   } catch {
     return undefined;
   }
@@ -154,36 +151,15 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
   const entryRef = useRef(entry);
   entryRef.current = entry;
   const entryKey = `${entry.id}\u0000${entry.itemsPath}\u0000${entry.unavailablePath ?? ''}\u0000${entry.section ?? ''}`;
-  /*
-   * 控制 dataset 缺帧时不能退回主导出 dataset：多源榜的候选与 pin/exclude 只在
-   * 场景层，直订主源会绕过它。共享目录已经声明了这条榜的 scene，先按 scene 订阅，
-   * 等宿主视图到了再用 resolved。
-   */
-  const scene = data?.scene === undefined ? undefined : rankingSceneOf(entry.id);
-  const fallbackTarget = entry.dataset === undefined
-    ? undefined
-    : scene === undefined
-      ? { id: entry.dataset.id, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }), via: 'dataset' as const }
-      : { id: scene, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }), via: 'scene' as const };
-  const target = view?.resolved ?? fallbackTarget;
-  /*
-   * 兜底身份：宿主把订阅切到场景后，上一轮会话可能是按 dataset 身份缓存的
-   * （控制 dataset 晚到、换源、旧宿主）。只按解析后的身份读会在那种时候整片漏掉，
-   * 而卡片那边一直两种身份都读。
-   */
-  const fallback = view?.resolved === undefined
-    ? undefined
-    : { id: entry.dataset.id, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }) };
-  const fallbackKey = fallback === undefined ? '' : canonicalDatasetKey(fallback);
-  const via: DatasetVia = target?.via ?? 'dataset';
-  const targetKey = target === undefined ? '' : canonicalDatasetKey(target);
-  const renderKey = `${via}\u0000${targetKey}\u0000${fallbackKey}\u0000${entryKey}`;
+  // 目录首帧到达后只认宿主解析的场景，包含不可用状态。
+  const target = view === undefined
+    ? rankingSceneOf(entry.id) ?? (entry.scene ? { id: entry.scene, params: entry.params } : undefined)
+    : view.resolved?.via === 'scene' ? view.resolved : undefined;
+  const targetKey = target === undefined ? '' : canonicalSceneKey(target);
+  const renderKey = JSON.stringify([targetKey, entryKey]);
   const staleAfter = staleAfterMs(view?.minIntervalMs);
 
-  /** 先吃 store 里已有的帧；解析后的身份没有就用兜底 dataset 身份。 */
-  const seed = (): { readonly state: RankingFeedState; readonly rows: readonly RankingRow[] } | undefined =>
-    peekState(data, target, entry, via)
-    ?? (fallback === undefined ? undefined : peekState(data, fallback, entry, 'dataset'));
+  const seed = () => peekState(data, target, entry);
 
   const [state, setState] = useState<RankingFeedState>(() => seed()?.state ?? { status: 'loading' });
   const [rows, setRows] = useState<readonly RankingRow[]>(() => seed()?.rows ?? []);
@@ -196,8 +172,6 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
   dataRef.current = data;
   const targetRef = useRef(target);
   targetRef.current = target;
-  const targetViaRef = useRef<DatasetVia>(via);
-  targetViaRef.current = via;
 
   if (renderedKey !== renderKey) {
     setRenderedKey(renderKey);
@@ -281,8 +255,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       off = undefined;
     };
     try {
-      const face = via === 'scene' ? data.scene : data;
-      off = face.subscribe(
+      off = data.scene.subscribe(
         target.id,
         target.params ?? {},
         (event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }) => {
@@ -342,17 +315,14 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       finish();
       stop();
     };
-  }, [data, via, entryKey, targetKey, active, docVisible, locale, attempt]);
+  }, [data, entryKey, targetKey, active, docVisible, locale, attempt]);
 
   useEffect(() => {
     if (target === undefined || data === undefined) return undefined;
     let cancelled = false;
     const apply = (): void => {
       if (cancelled) return;
-      const hit = (target.via === 'scene' ? data.scene.peek(target.id, target.params ?? {}) : data.peek(target.id, target.params ?? {}))
-        ?? (fallback === undefined
-          ? undefined
-          : data.peek(fallback.id, fallback.params ?? {}));
+      const hit = data.scene.peek(target.id, target.params ?? {});
       if (hit === undefined) return;
       setState((current) => (current.status === 'ready' || current.status === 'empty'
         ? current
@@ -362,7 +332,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
     if (typeof data.ready === 'function') void data.ready().then(apply, apply);
     else apply();
     return () => { cancelled = true; };
-  }, [targetKey, fallbackKey, entryKey, data]);
+  }, [targetKey, entryKey, data]);
 
   return {
     state,
@@ -380,9 +350,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       });
       armRef.current?.();
       try {
-        const via = targetViaRef.current;
-        if (via === 'scene') api.scene.refresh(currentTarget.id, currentTarget.params ?? {});
-        else api.refresh(currentTarget.id, currentTarget.params ?? {});
+        api.scene.refresh(currentTarget.id, currentTarget.params ?? {});
         return;
       } catch {
         // 旧数据面没有 refresh:退回重开订阅。

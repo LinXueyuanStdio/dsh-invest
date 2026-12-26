@@ -1,102 +1,95 @@
 /**
- * 应用客户端直订 dataset 的存量门禁。
- *
- * 规则：同义多源的槽位由应用声明 scene，客户端订阅 scene；候选 dataset id 只出现在
- * provider 绑定里。单源数据仍可直订 —— 下面这份白名单就是「当前确实是单源」的清单，
- * 新增一项要说明理由，而不是让新直订静默长回来。
- *
- * @module tests/build/application-dataset-ids
+ * 业务订阅在 InvestDataApi 处受类型约束。再查调用表达式，覆盖结构化替身、
+ * 常量、动态 id 和下层 mux key。画布的自定义订阅不属于这次迁移。
  */
-
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tsxLanguage, typescriptLanguage } from '@codemirror/lang-javascript';
 import { describe, expect, test } from 'vitest';
+import type { ControlDatasetId } from '../../src/client/data-api.ts';
 
-/** 仓库根：本文件在 `packages/dsh-invest/tests/build/`。 */
-const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
+const controls = {
+  'dsh-invest-home:layout': ['packages/dsh-invest-home/src/client/discover/use-layout.ts', 'LAYOUT_DATASET_ID'],
+  'dsh-invest-home:rankings': ['packages/dsh-invest-home/src/client/rankings/views.ts', 'RANKING_DATASET_ID'],
+} satisfies Record<ControlDatasetId, [string, string]>;
 
-/** 受约束的应用插件客户端目录。provider 包不在内：它的自有面板归它自己。 */
-const SCAN_ROOTS = [
-  'packages/dsh-invest-market/src/client',
-  'packages/dsh-invest-home/src/client',
-];
-
-/**
- * 允许直订的 dataset / 控制面 id。
- *
- * 每一项都必须是单源，或本身就是后端选源门面：
- *  - `eastmoney:flash` 是首页快讯的第二源，首页按 scene 订阅；
- *  - `dsh-invest-home:layout` 是控制面。
- *
- * 行情页已全部改走 scene（单源也有 scene），所以这里不再有它的 id。
- */
-const ALLOWED_DIRECT = new Set([
-  'eastmoney:flash',
-  // home 的单源控制面
-  'dsh-invest-home:layout',
-]);
-
-/** 从源码里抽出的直订 id。 */
-interface Hit {
-  readonly file: string;
-  readonly id: string;
-}
-
-/** 递归收集 `.ts` / `.tsx`。 */
-function sources(directory: string): string[] {
-  const files: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      files.push(...sources(join(directory, entry.name)));
-      continue;
-    }
-    if (/\.(ts|tsx)$/.test(entry.name) && !/\.d\.ts$/.test(entry.name)) {
-      files.push(join(directory, entry.name));
-    }
+function* clients(dir: string): Generator<string> {
+  for (const item of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, item.name);
+    if (item.isDirectory()) {
+      if (!['node_modules', 'lib', 'dist', 'tests', 'scripts', 'dsh-invest-canvas'].includes(item.name)
+        && !item.name.startsWith('.')) yield* clients(path);
+    } else if (/\/src\/client(?:\/.*)?\.tsx?$/u.test(path) && !path.endsWith('.d.ts')) yield path;
   }
-  return files;
 }
 
-/** 一条订阅 / 一个 dataset 常量。 */
-const PATTERNS: readonly { readonly kind: string; readonly pattern: RegExp }[] = [
-  { kind: 'useDataset', pattern: /useDataset(?:<[A-Za-z0-9_<>[\]|, .?:'\-{}]+>)?\s*\(\s*[^,]+,\s*'([^']+)'/g },
-  { kind: 'useDetailDataset', pattern: /useDetailDataset(?:<[A-Za-z0-9_<>[\]|, .?:'\-{}]+>)?\s*\([^;]*?\{[^}]*?id:\s*'([^']+)'/g },
-  { kind: 'subscribe', pattern: /(?:data|face|props\.data)\.subscribe\s*\(\s*'([^']+)'/g },
-  { kind: 'datasetConst', pattern: /(?:const|let)\s+[A-Z0-9_]*DATASET[A-Z0-9_]*\s*=\s*'([^']+)'/g },
-];
-
-/** 收集所有命中。 */
-function hits(): Hit[] {
-  const found: Hit[] = [];
-  for (const root of SCAN_ROOTS) {
-    for (const absolute of sources(join(ROOT, root))) {
-      const text = readFileSync(absolute, 'utf8');
-      for (const { pattern } of PATTERNS) {
-        pattern.lastIndex = 0;
-        for (const match of text.matchAll(pattern)) {
-          const id = match[1];
-          if (id === undefined) continue;
-          found.push({ file: relative(ROOT, absolute).split('\\').join('/'), id });
-        }
+function violations(file: string, text: string) {
+  const hits: string[] = [];
+  if (!/\b(?:subscribeDataset|subscribe|refresh|peek|scene)\b|kind\s*:\s*['"]dataset['"]/u.test(text)) return hits;
+  const tree = (file.endsWith('.tsx') ? tsxLanguage : typescriptLanguage).parser.parse(text);
+  const code = (n: { from: number; to: number }) => text.slice(n.from, n.to);
+  tree.iterate({ enter(ref) {
+    if (ref.name === 'BinaryExpression' && /\.scene\s*(?:\?\?|\|\|)/u.test(code(ref))) {
+      hits.push('scene fallback ' + code(ref).slice(0, 90));
+    }
+    if (ref.name === 'ObjectExpression') {
+      const fields = ref.node.getChildren('Property').map(code);
+      if (fields.some(p => /^kind\s*:\s*['"]dataset['"]/u.test(p))
+        && !fields.some(p => /^key\s*:/u.test(p) && /\bscene\s*:\s*true/u.test(p))) {
+        hits.push('mux ' + code(ref).slice(0, 90));
       }
     }
-  }
-  return found;
+    if (ref.name !== 'CallExpression') return;
+    const call = ref.node;
+    const args = call.getChild('ArgList');
+    const fn = call.firstChild;
+    if (!args || !fn) return;
+    const name = code(fn).replace(/\s|\?/gu, '').replace(/\[['"](\w+)['"]\]/gu, '.$1').replace(/<.*>$/u, '');
+    if (name.endsWith('.subscribeDataset') && file !== 'packages/dsh-invest/src/client/index.ts'
+      && file !== 'packages/dsh-invest/src/client/dataset-store.ts') hits.push(code(ref).slice(0, 90));
+    const method = /\.(subscribe|refresh|peek)$/u.exec(name)?.[1];
+    if (!method) return;
+    const face = name.slice(0, name.lastIndexOf('.'));
+    if (/(^|\.)scene$/u.test(face)) return;
+    const first = args.firstChild?.nextSibling;
+    if (!first || first.name === 'ObjectExpression') return;
+    // 适配器还订阅行情与视图等专用端口，传入结构化 query / ticker / sessionId。
+    const count = args.getChildren(',').length + (args.lastChild?.prevSibling?.name === ',' ? 0 : 1);
+    if (method === 'subscribe') {
+      if (count < 3) return;
+      if (file === 'packages/dsh-invest/src/client/detail-stream.ts' && name === 'port.subscribe') return;
+      if (file === 'packages/dsh-invest/src/client/chart/contributions/market.ts' && code(first) === 'query.ticker') return;
+      if (file === 'packages/dsh-invest/src/client/executor-session-live.ts' && name === 'entry.init.subscribe') return;
+    } else if (count > 2 || first.name === ')' || (method === 'refresh' && count === 1
+      && (first.name === 'BooleanLiteral' || name === 'ai.refresh'))) return;
+    if (Object.values(controls).some(([owner, id]) => file === owner && args.firstChild?.nextSibling
+      && code(args.firstChild.nextSibling) === id)) return;
+    hits.push(code(ref).slice(0, 90));
+  } });
+  return hits;
 }
 
-describe('应用客户端直订 dataset', () => {
-  test('只允许白名单里的单源 id；新增直订必须改这里或改用 scene', () => {
-    const violations = hits().filter((hit) => !ALLOWED_DIRECT.has(hit.id));
-    expect(
-      violations.map((hit) => `${hit.file}: ${hit.id}`),
-      '同义多源槽位请订阅 scene；单源直订请加入 ALLOWED_DIRECT 并说明理由',
-    ).toEqual([]);
+describe('业务数据只走场景', () => {
+  test('常量、动态参数、可选链和直接组装的 mux 订阅同样受约束', () => {
+    expect(violations('example.ts', [
+      'props.data?.subscribe(ID, {}, cb);', 'alias.subscribe<T>(sources[i], args, cb);',
+      "api['peek'](id, params);", 'data.refresh(id);', "open({ kind: 'dataset', key: { dataset: id } });",
+      'alias.peek(id);', 'alias.subscribe(query, params, cb);', 'port.subscribeDataset(id, args, via, cb);',
+      'const scene = data.scene ?? data;',
+    ].join('\n'))).toHaveLength(9);
   });
-
-  test('白名单里的 id 仍出现在客户端（防止过期项掩盖新增直订）', () => {
-    const seen = new Set(hits().map((hit) => hit.id));
-    const stale = [...ALLOWED_DIRECT].filter((id) => !seen.has(id));
-    expect(stale, '这些 id 已不在应用客户端；从白名单删掉').toEqual([]);
-  });
+  test('前端只从控制面入口直订布局和榜单目录', () => {
+    const hits = [];
+    for (const dir of ['packages', 'apps', 'integrations']) {
+      for (const path of clients(join(root, dir))) {
+        const file = relative(root, path).split('\\').join('/');
+        // 数据面实现负责向底层 store 分派两种身份。
+        if (file === 'packages/dsh-invest/src/client/data-api.ts') continue;
+        for (const hit of violations(file, readFileSync(path, 'utf8'))) hits.push(file + ' ' + hit);
+      }
+    }
+    expect(hits).toEqual([]);
+  }, 30_000);
 });

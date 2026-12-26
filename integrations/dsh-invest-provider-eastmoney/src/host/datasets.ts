@@ -4862,7 +4862,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '并购重组', en: 'M&A and restructuring' },
       description: { zh: '并购重组事件与进展', en: 'Merger and restructuring events' },
       defaultSpan: 2,
-      dataset: { id: MA_DATASET, params: { limit: DEFAULT_MA_LIMIT } },
+      dataset: { scene: 'home:ma', id: MA_DATASET, params: { limit: DEFAULT_MA_LIMIT } },
       target: { kind: 'detail' },
     },
     {
@@ -4878,7 +4878,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '风险警示', en: 'Risk warnings' },
       description: { zh: '沪深京 ST / *ST 名单与当日表现', en: 'ST / *ST names and today\'s moves' },
       defaultSpan: 1,
-      dataset: { id: ST_RISK_DATASET },
+      dataset: { scene: 'home:st-risk', id: ST_RISK_DATASET },
       target: { kind: 'detail' },
     },
     {
@@ -4886,7 +4886,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '解禁日历', en: 'Lock-up calendar' },
       description: { zh: '未来 90 天的限售解禁批次', en: 'Share lock-up expiries over the next 90 days' },
       defaultSpan: 1,
-      dataset: { id: LOCKUP_DATASET, params: { days: 90 } },
+      dataset: { scene: 'home:lockup', id: LOCKUP_DATASET, params: { days: 90 } },
       target: { kind: 'detail' },
     },
     {
@@ -4894,7 +4894,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '全市场龙虎榜', en: 'Dragon-tiger list' },
       description: { zh: '最近一个交易日的全部 A 股上榜记录', en: 'Every A-share billboard entry for the latest session' },
       defaultSpan: 1,
-      dataset: { id: LHB_DATASET },
+      dataset: { scene: 'home:lhb', id: LHB_DATASET },
       target: { kind: 'detail' },
     },
     {
@@ -4902,7 +4902,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '重点监控', en: 'Exchange watch list' },
       description: { zh: '交易所重点监控名单与生效窗口', en: 'Exchange watch list with its effective window' },
       defaultSpan: 1,
-      dataset: { id: MONITOR_DATASET },
+      dataset: { scene: 'home:monitor', id: MONITOR_DATASET },
       target: { kind: 'detail' },
     },
     {
@@ -4910,7 +4910,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '严重异动', en: 'Price anomalies' },
       description: { zh: '交易所口径的严重异常波动名单', en: 'Exchange-defined severe price anomalies' },
       defaultSpan: 1,
-      dataset: { id: ANOMALY_DATASET },
+      dataset: { scene: 'home:anomaly', id: ANOMALY_DATASET },
       target: { kind: 'detail' },
     },
     {
@@ -4918,7 +4918,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '新股申购', en: 'IPO calendar' },
       description: { zh: '按申购日排列的新股与中签率', en: 'Upcoming IPOs with allotment rates' },
       defaultSpan: 1,
-      dataset: { id: IPO_DATASET },
+      dataset: { scene: 'home:ipo-calendar', id: IPO_DATASET },
       target: { kind: 'detail' },
     },
   ];

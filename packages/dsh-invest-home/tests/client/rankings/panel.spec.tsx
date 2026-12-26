@@ -31,9 +31,9 @@ class FakeIntersectionObserver {
 
 const ENTRY: RankingEntry = {
   id: 'demo:rows',
+  scene: 'home:ranking:demo.rows',
   label: { zh: '涨幅', en: 'Gainers' },
   category: 'a-share',
-  dataset: { id: 'demo:rows' },
   itemsPath: 'items',
   row: { idPath: 'id', namePath: 'name' },
   columns: [{ key: 'c', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change' }],
@@ -161,8 +161,8 @@ describe('榜单面板', () => {
     expect(mounted.text()).toContain('上游限速');
     expect(mounted.text()).toContain(DICT_ZH['card.retry']);
     await flush(() => { (mounted!.query('.dsh-invest-home-ranking-retry') as HTMLElement).click(); });
-    expect(fake.api.refresh).toHaveBeenCalledTimes(1);
-    expect(fake.subscribe).toHaveBeenCalledTimes(1);
+    expect(fake.api.scene.refresh).toHaveBeenCalledTimes(1);
+    expect(fake.subscribeScene).toHaveBeenCalledTimes(1);
   });
 
   it('空数据说暂无数据', async () => {
@@ -206,7 +206,7 @@ describe('榜单面板', () => {
 
   it('先吃持久层的旧数据，再被第一帧覆盖', async () => {
     const fake = makeData({
-      peek: () => ({
+      peekScene: () => ({
         data: { items: [{ id: 'cached', name: '缓存行', changePct: 1.2 }] },
         // 本地墙钟时间：`clockOf` 按 getHours/getMinutes 渲染，写死 +08:00 的瞬间会在
         // UTC runner 上显示成 06:00。
@@ -220,33 +220,6 @@ describe('榜单面板', () => {
     expect(mounted.text()).toContain(DICT_ZH['ranking.cachedAt'].replace('{time}', '14:00'));
     await flush(() => { fake.emit({ items: [{ id: 'live', name: '实时行', changePct: 2 }] }); });
     expect(mounted.text()).toContain('实时行');
-  });
-
-  it('场景身份没有旧数据时，读兜底 dataset 身份的旧数据', async () => {
-    const fake = makeData({
-      peek: (dataset) => (dataset === 'demo:rows'
-        ? {
-          data: { items: [{ id: 'fallback', name: '兜底缓存行', changePct: 0.8 }] },
-          asOf: Date.parse('2026-11-28T13:20:00+08:00'),
-          stale: true,
-        }
-        : undefined),
-    });
-    const view: HomeRankingView = {
-      id: 'demo:rows',
-      category: 'a-share',
-      label: ENTRY.label,
-      order: 10,
-      itemsPath: 'items',
-      dataset: { id: 'demo:rows', params: { limit: 100 } },
-      available: true,
-      resolved: { id: 'home:ranking:demo.rows', params: { limit: 5 }, via: 'scene' },
-    };
-    mounted = render(fake, { view });
-    await flush(() => undefined);
-    expect(fake.api.scene.peek).toHaveBeenCalledWith('home:ranking:demo.rows', { limit: 5 });
-    expect(fake.api.peek).toHaveBeenCalledWith('demo:rows', {});
-    expect(mounted.text()).toContain('兜底缓存行');
   });
 
   it('空数据的兼容列不画，剩下的列按优先级给唯一档位', async () => {

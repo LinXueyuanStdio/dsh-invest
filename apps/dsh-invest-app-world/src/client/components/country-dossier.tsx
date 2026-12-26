@@ -89,7 +89,7 @@ export function CountryDossier({
     frequency: 'year',
     limit: 40,
   }), [metric.id, info.id]);
-  const series = useDataset<IndicatorPayload>(data, 'worldbank:indicator', params, { timeoutMs: 25_000 });
+  const series = useDataset<IndicatorPayload>(data, 'world:indicator', params, { timeoutMs: 25_000 });
   const points: readonly SeriesPoint[] = useMemo(() => {
     const reading = series.value?.readings.find((one) => one.indicator.id === metric.id);
     return reading?.points ?? [];

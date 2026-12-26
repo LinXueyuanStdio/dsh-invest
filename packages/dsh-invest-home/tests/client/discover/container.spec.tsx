@@ -28,7 +28,7 @@ import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 /** 三个真的装了客户端组件的东财卡(Task 20 的那三张)。 */
 const REGISTERED = ['hot-stocks', 'hot-sectors', 'limit-up'] as const;
-const REGISTERED_DATASETS = ['eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up'] as const;
+const REGISTERED_DATASETS = ['home:hot-stocks', 'home:hot-sectors', 'home:limit-up'] as const;
 
 /** 测试里的 local 对应的完整卡 id。 */
 function fullOf(local: string): string {
@@ -166,6 +166,9 @@ function viewOf(
     defaultOrder: seed.defaultOrder,
     defaultSpan: seed.defaultSpan,
     ...(seed.dataset === undefined ? {} : { dataset: seed.dataset }),
+    ...(seed.dataset?.scene ? { resolved: {
+      via: 'scene' as const, id: seed.dataset.scene, ...(seed.dataset.params && { params: seed.dataset.params }),
+    } } : {}),
     provider: seed.provider,
     available: options.available,
     ...(options.available ? {} : { reason: 'no-provider' as const }),
@@ -338,14 +341,14 @@ describe('DiscoverContainer:布局', () => {
     await flush(() => { hotStocks?.enter(); });
     await advance(300);
     expect(data.subscribe).toHaveBeenCalledTimes(1);
-    expect(data.subscribe.mock.calls[0]?.[0]).toBe('eastmoney:hot-stocks');
+    expect(data.subscribe.mock.calls[0]?.[0]).toBe('home:hot-stocks');
 
-    await flush(() => { data.emit('eastmoney:hot-stocks', { data: { n: 1 }, asOf: 5 }); });
+    await flush(() => { data.emit('home:hot-stocks', { data: { n: 1 }, asOf: 5 }); });
     expect(mounted.text()).toContain('值:{"n":1}');
 
     // 滚出视口:退订,已经画出来的画面留着。之后的新帧不再进来。
     await flush(() => { hotStocks?.leave(); });
-    await flush(() => { data.emit('eastmoney:hot-stocks', { data: { n: 2 }, asOf: 6 }); });
+    await flush(() => { data.emit('home:hot-stocks', { data: { n: 2 }, asOf: 6 }); });
     expect(mounted.text()).toContain('值:{"n":1}');
     expect(mounted.text()).not.toContain('值:{"n":2}');
 
@@ -480,19 +483,19 @@ describe('DiscoverContainer:卡片状态', () => {
     expect(mounted.text()).toContain(DICT_ZH['card.loading']);
     await advance(300);
     expect(data.subscribe).toHaveBeenCalledTimes(1);
-    expect(data.subscribe.mock.calls[0]?.[0]).toBe('eastmoney:hot-stocks');
+    expect(data.subscribe.mock.calls[0]?.[0]).toBe('home:hot-stocks');
     expect(data.subscribe.mock.calls[0]?.[1]).toEqual({ limit: 20 });
 
-    await flush(() => { data.emit('eastmoney:hot-stocks', { data: { n: 1 }, asOf: 5 }); });
+    await flush(() => { data.emit('home:hot-stocks', { data: { n: 1 }, asOf: 5 }); });
     expect(mounted.text()).toContain('值:{"n":1}');
     expect(mounted.query('.dsh-invest-home-masonry-item[data-card-state="ready"]')).not.toBeNull();
 
-    await flush(() => { data.emit('eastmoney:hot-stocks', { data: null, asOf: 6 }); });
+    await flush(() => { data.emit('home:hot-stocks', { data: null, asOf: 6 }); });
     expect(mounted.text()).toContain(DICT_ZH['card.empty']);
     expect(mounted.query('.dsh-invest-home-masonry-item[data-card-state="empty"]')).not.toBeNull();
 
     await flush(() => {
-      data.emitError('eastmoney:hot-stocks', { code: 'rate-limited', message: '限速', retryable: true });
+      data.emitError('home:hot-stocks', { code: 'rate-limited', message: '限速', retryable: true });
     });
     expect(mounted.text()).toContain('限速');
     expect(mounted.query('.dsh-invest-home-masonry-item[data-card-state="error"]')).not.toBeNull();
@@ -500,7 +503,7 @@ describe('DiscoverContainer:卡片状态', () => {
     expect(retry).toBeDefined();
 
     await flush(() => { retry?.click(); });
-    expect(data.refresh).toHaveBeenCalledWith('eastmoney:hot-stocks', { limit: 20 });
+    expect(data.refresh).toHaveBeenCalledWith('home:hot-stocks', { limit: 20 });
     expect(mounted.text()).toContain(DICT_ZH['card.loading']);
   });
 

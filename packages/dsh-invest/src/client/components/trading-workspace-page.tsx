@@ -10,7 +10,7 @@ import { observePanelVisibility, shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import type { InvestDataApi } from '../data-api.ts';
-import { SESSION_LIST_DATASET_ID } from '../../shared/invest/session.ts';
+import { SESSION_LIST_SCENE } from '../../shared/invest/session.ts';
 import { executorSessionRowsOf } from '../executor-session-binding.ts';
 import { DEFAULT_LOCALE, resolveText } from '../../shared/locale.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
@@ -516,8 +516,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     // 换会话/工作区会重订：新的第一帧同样只落列表，状态由 loadKey 的 effect 负责。
     jsonlFrameKey.current = undefined;
     setJsonlLoaded(false);
-    const off = data.subscribe(
-      SESSION_LIST_DATASET_ID,
+    const off = data.scene.subscribe(
+      SESSION_LIST_SCENE,
       // 把工作区随订阅带上：切会话后 mux 连接还是旧 hello，不能只靠服务端解析。
       { workspace },
       (frame) => {

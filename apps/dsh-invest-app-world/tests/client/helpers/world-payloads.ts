@@ -262,12 +262,12 @@ export const TEST_PROFILE_IDS: readonly string[] = PROFILE_METRIC_IDS;
 /** 组件测试与浏览器测试共用同一套 dataset 帧。 */
 export function worldPayload(dataset: string, params: Record<string, unknown>): unknown {
   let data: unknown;
-  if (dataset === 'worldbank:countries') data = TEST_COUNTRIES_PAYLOAD;
-  else if (dataset === 'natural-earth:countries') data = TEST_SHAPES_PAYLOAD;
-  else if (dataset === 'worldbank:sources') data = TEST_SOURCES_PAYLOAD;
-  else if (dataset === 'worldbank:snapshot') {
+  if (dataset === 'world:countries') data = TEST_COUNTRIES_PAYLOAD;
+  else if (dataset === 'world:boundaries') data = TEST_SHAPES_PAYLOAD;
+  else if (dataset === 'world:sources') data = TEST_SOURCES_PAYLOAD;
+  else if (dataset === 'world:snapshot') {
     data = snapshotPayload(String(params['indicator'] ?? ''), params['year'] === undefined ? null : String(params['year']));
-  } else if (dataset === 'worldbank:indicators') {
+  } else if (dataset === 'world:indicators') {
     const query = String(params['query'] ?? '').toLowerCase();
     const list = CATALOG.filter((one) => one.id.toLowerCase().includes(query) || one.name.toLowerCase().includes(query));
     const payload: IndicatorCatalogPayload = {
@@ -279,7 +279,7 @@ export function worldPayload(dataset: string, params: Record<string, unknown>): 
       indicators: list,
     };
     data = payload;
-  } else if (dataset === 'worldbank:indicator') {
+  } else if (dataset === 'world:indicator') {
     const indicatorText = String(params['indicator'] ?? '');
     const countryText = String(params['country'] ?? '');
     const ids = indicatorText.split(';').filter((one) => one !== '');

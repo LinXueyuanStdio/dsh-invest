@@ -57,7 +57,7 @@ function FinancialsSection(props: {
   const state = useDetailDataset<FinancialsPayload>(
     props.deps.data,
     
-    { id: SCENE_FINANCIALS, params: { market, ticker }, scene: true },
+    { id: SCENE_FINANCIALS, params: { market, ticker } },
   );
   const rows: readonly FinancialPeriod[] = state.status === 'ready' && Array.isArray(state.value.rows)
     ? state.value.rows
@@ -106,7 +106,7 @@ function DividendsSection(props: {
   const state = useDetailDataset<DividendPayload>(
     props.deps.data,
     
-    { id: SCENE_DIVIDEND, params: { market, ticker }, scene: true },
+    { id: SCENE_DIVIDEND, params: { market, ticker } },
   );
   const rows: readonly DividendRow[] = state.status === 'ready' && Array.isArray(state.value.rows)
     ? state.value.rows.slice(0, 5)
@@ -157,7 +157,7 @@ function EquitySection(props: {
   const state = useDetailDataset<LixingerEquityPayload>(
     props.deps.data,
     
-    { id: SCENE_COMPANY_EQUITY, params: { market, ticker }, scene: true },
+    { id: SCENE_COMPANY_EQUITY, params: { market, ticker } },
   );
   const rows: readonly LixingerEquityRow[] = state.status === 'ready' && Array.isArray(state.value.rows)
     ? state.value.rows.slice(0, 3)
@@ -200,7 +200,7 @@ function FundamentalsBody(props: {
   const state = useDetailDataset<LixingerCompanyFundamentalPayload>(
     props.deps.data,
     
-    { id: SCENE_COMPANY_FUNDAMENTAL, params: { market, ticker }, scene: true },
+    { id: SCENE_COMPANY_FUNDAMENTAL, params: { market, ticker } },
   );
   return (
     <DetailTabFrame

@@ -46,11 +46,7 @@ describe('新浪可转债榜单', () => {
     expect(convertibles.map((entry) => entry.component.ranking?.category)).toEqual([
       'convertible', 'convertible', 'convertible',
     ]);
-    expect(convertibles.map((entry) => entry.component.ranking?.dataset.params)).toEqual([
-      { limit: 100, sort: 'gainers' },
-      { limit: 100, sort: 'amount' },
-      { limit: 100, sort: 'losers' },
-    ]);
+    expect(convertibles.map((entry) => entry.component.ranking?.itemsPath)).toEqual(['rows', 'rows', 'rows']);
   });
 
   it('转债行点击映射到东财 stock venue + market:bond', () => {

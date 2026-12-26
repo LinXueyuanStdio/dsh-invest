@@ -1,4 +1,7 @@
 /** 同花顺免 Key 数据与官方金融数据共用一个 provider。 */
+import type { HotReasonPayload } from './shared/datasets.ts';
+import { stockCode } from './host/symbols.ts';
+import { stockTarget } from './host/research.ts';
 import { bindings } from './host/api-scenes.ts';
 import { manifests } from './host/catalog.ts';
 import { apiDatasets } from './host/api-datasets.ts';
@@ -48,6 +51,21 @@ export function apply(ctx: InvestHostCtx): void {
       plugin: name,
       adapt: limitUpRowsOf,
     }), 'ths:scene');
+
+    ctx.effect(() => ctx.invest.provideSceneBinding!({
+      scene: 'market:hot-reason',
+      sceneVersion: 1,
+      source: 'ths:hot-reason',
+      plugin: name,
+      adapt(data) {
+        const { date, rows } = data as HotReasonPayload;
+        return { date, rows: rows.map(row => ({
+          name: row.name, code: row.ticker, note: row.reason, price: row.close,
+          changePct: row.changePct, amount: row.amount,
+          target: stockTarget({ thscode: stockCode(row.ticker) }),
+        })) };
+      },
+    }), 'ths:scene-hot-reason');
 
     // 首页发现页「涨停聚焦」卡：卡片比榜单多要价与封板时间，单独折一次。
     ctx.effect(() => ctx.invest.provideSceneBinding!({

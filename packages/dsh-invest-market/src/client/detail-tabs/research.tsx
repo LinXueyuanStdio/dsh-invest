@@ -24,7 +24,7 @@ function ResearchBody(props: {
   const state = useDetailDataset<StockResearchPayload>(
     props.deps.data,
     
-    { id: SCENE_STOCK_RESEARCH, params: { venue: props.stock.venue, ticker: props.stock.ticker, limit: 20 }, scene: true },
+    { id: SCENE_STOCK_RESEARCH, params: { venue: props.stock.venue, ticker: props.stock.ticker, limit: 20 } },
   );
   const empty = state.status === 'ready' && state.value.items.length === 0;
   return (

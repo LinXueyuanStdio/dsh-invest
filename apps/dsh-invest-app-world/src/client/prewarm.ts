@@ -18,10 +18,10 @@ export function warmDataset(data: InvestDataApi, id: string, params: unknown, de
   let timer = setTimeout(() => {
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
-      const frame = data.peek(id, params);
+      const frame = data.scene.peek(id, params);
       if (frame?.data != null && !frame.stale) return;
       timer = setTimeout(stop, 15_000);
-      off = data.subscribe(id, params, stop, stop);
+      off = data.scene.subscribe(id, params, stop, stop);
       if (stopped) off(); // 有些宿主同步回放
     } catch { stop(); }
   }, delay);
@@ -31,9 +31,9 @@ export function warmDataset(data: InvestDataApi, id: string, params: unknown, de
 /** 等工作台启动后只预热世界首页必需的三份公开数据，不预取整套指标或用户档案。 */
 export function warmOpening(data: InvestDataApi) {
   const release = [
-    warmDataset(data, 'natural-earth:countries', {}, 1200),
-    warmDataset(data, 'worldbank:countries', {}, 1200),
-    warmDataset(data, 'worldbank:snapshot', snapshotParams(WORLD_TOUR_SCENES[0]!.indicator), 1400),
+    warmDataset(data, 'world:boundaries', {}, 1200),
+    warmDataset(data, 'world:countries', {}, 1200),
+    warmDataset(data, 'world:snapshot', snapshotParams(WORLD_TOUR_SCENES[0]!.indicator), 1400),
   ];
   return () => { for (const stop of release) stop(); };
 }

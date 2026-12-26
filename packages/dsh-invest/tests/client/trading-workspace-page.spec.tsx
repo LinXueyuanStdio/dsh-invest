@@ -107,7 +107,7 @@ describe('TradingWorkspacePage', () => {
       const client = api();
       const readState = vi.spyOn(client, 'readState');
       let push: ((event: { readonly data: unknown; readonly asOf: number }) => void) | undefined;
-      const data = {
+      const data = { scene: {
         subscribe: (
           _dataset: string,
           _params: unknown,
@@ -119,7 +119,7 @@ describe('TradingWorkspacePage', () => {
         refresh: () => undefined,
         peek: () => undefined,
         status: () => 'live',
-        scene: {},
+      },
       } as unknown as InvestDataApi;
       const view = mount(<TradingWorkspacePage t={t} api={client} data={data} />);
       await flush(() => {});
@@ -153,7 +153,7 @@ describe('TradingWorkspacePage', () => {
       refresh: () => undefined,
       peek: () => undefined,
       status: () => 'live',
-      scene: {},
+      scene: { subscribe },
     } as unknown as InvestDataApi;
     const view = mount(<TradingWorkspacePage t={t} api={api()} data={data} />);
     await flush(() => {});

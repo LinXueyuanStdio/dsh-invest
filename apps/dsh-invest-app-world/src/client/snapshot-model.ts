@@ -1,7 +1,7 @@
 /**
  * 一条指标横截面的派生量：有效行、色阶域、排名、分位与分布。
  *
- * 只做纯计算，不依赖 React 与 DOM；对外的行数据来自 `worldbank:snapshot`。
+ * 只做纯计算，不依赖 React 与 DOM；对外的行数据来自 `world:snapshot`。
  */
 import type { CuratedMetric } from '../shared/metrics.ts';
 import type { SnapshotRow } from '../shared/contracts.ts';

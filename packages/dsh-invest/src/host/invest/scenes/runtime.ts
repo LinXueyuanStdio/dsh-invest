@@ -326,6 +326,17 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
   return {
     has: (sceneId) => registry.scene(sceneId) !== undefined,
 
+    pushOf(sceneId, workspace) {
+      const scene = registry.scene(sceneId);
+      if (!scene?.push) return undefined;
+      const binding = registry.candidatesOf(sceneId)[0]?.binding;
+      if (!binding || binding.adapt || binding.available || binding.supports
+        || (mode !== 'declared' && options.excludedOf?.(workspace, sceneId).includes(binding.source))) {
+        throw Object.assign(new Error('No eligible push source for ' + sceneId), { code: 'not-covered' });
+      }
+      return { source: binding.source, validate: scene.validate };
+    },
+
     version: (sceneId) => registry.scene(sceneId)?.version,
 
     floorMs(sceneId) {

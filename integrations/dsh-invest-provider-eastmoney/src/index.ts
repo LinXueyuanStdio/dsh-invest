@@ -13,7 +13,8 @@
  * @module dsh-invest-provider-eastmoney
  */
 
-import type { DatasetProvider, InvestAction, SceneBinding, VenueManifest } from 'dsh-invest';
+import { SYMBOL_TRENDS_DATASET, SYMBOL_TRENDS_SCENE } from './shared/trends.ts';
+import type { DatasetProvider, InvestAction, SceneBinding, SceneDeclaration, VenueManifest } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import { researchPdfAction } from './host/actions.ts';
 import {
@@ -55,6 +56,7 @@ interface LoggerLike {
 interface InvestLike {
   provideVenues(batch: readonly VenueManifest[]): (() => void) | void;
   provideDatasets(batch: readonly DatasetProvider[]): (() => void) | void;
+  readonly provideScene?: (scene: SceneDeclaration) => (() => void) | void;
   readonly provideSceneBinding?: (binding: SceneBinding) => (() => void) | void;
   /** 出站字节面（研报 PDF）；老核心没有它时动作报 `not-implemented`。 */
   readonly fetchBytes?: (
@@ -229,6 +231,11 @@ export function apply(ctx: HostCtx): void {
         const fetchBytes = invest.fetchBytes.bind(invest);
         seams.fetchBytes = (url, init) => fetchBytes(url, init);
       }
+      registerEffect(ctx, log, 'eastmoney:intraday', () => invest.provideScene?.({
+        id: SYMBOL_TRENDS_SCENE, version: 1,
+        title: { zh: '个股分时', en: 'Intraday prices' },
+        validate: data => !!data && typeof data === 'object' && 'points' in data && Array.isArray(data.points) || 'Expected points',
+      }) ?? (() => {}));
       // 自荐行情页的涨跌家数场景；旧核心没有这个面时只少一个候选。
       if (typeof invest.provideSceneBinding === 'function') {
         registerEffect(ctx, log, 'eastmoney:scene', () => {
@@ -416,6 +423,9 @@ export function apply(ctx: HostCtx): void {
             plugin: name,
           }));
           const homeCardDispose = [
+            { scene: SYMBOL_TRENDS_SCENE, source: SYMBOL_TRENDS_DATASET },
+            ...eastmoneyCardRegistrations().flatMap(({ dataset }) => dataset?.scene
+              ? [{ scene: dataset.scene, source: dataset.id }] : []),
             { scene: 'home:today', source: 'eastmoney:headlines' },
             { scene: 'home:hot-stocks', source: 'eastmoney:hot-stocks' },
             { scene: 'home:hot-sectors', source: 'eastmoney:hot-sectors' },

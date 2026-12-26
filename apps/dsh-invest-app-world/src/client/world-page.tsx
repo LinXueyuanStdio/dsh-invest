@@ -1,8 +1,8 @@
 /**
  * 「世界」页：数据订阅、状态编排与三块界面的组合。
  *
- * 数据来自 `worldbank:countries`、`worldbank:sources`、`worldbank:snapshot`、
- * `worldbank:indicator`、`worldbank:indicators`（搜索）与 `natural-earth:countries`。
+ * 数据来自 `world:countries`、`world:sources`、`world:snapshot`、
+ * `world:indicator`、`world:indicators`（搜索）与 `world:boundaries`。
  * 页面不 fetch，也不自己缓存；手动重试由核心刷新。
  */
 import {
@@ -282,10 +282,10 @@ export function WorldPage({
     return () => { document.removeEventListener('fullscreenchange', onChange); };
   }, []);
 
-  const countriesState = useDataset<CountriesPayload>(data, 'worldbank:countries', {}, { timeoutMs: 25_000 });
-  const shapesState = useDataset<NaturalEarthCountriesPayload>(data, 'natural-earth:countries', {}, { timeoutMs: 25_000 });
-  const sourcesState = useDataset<SourcesPayload>(data, 'worldbank:sources', {}, { timeoutMs: 25_000 });
-  const pulseState = useDataset<IndicatorPayload>(data, 'worldbank:indicator', PULSE_PARAMS, { timeoutMs: 25_000 });
+  const countriesState = useDataset<CountriesPayload>(data, 'world:countries', {}, { timeoutMs: 25_000 });
+  const shapesState = useDataset<NaturalEarthCountriesPayload>(data, 'world:boundaries', {}, { timeoutMs: 25_000 });
+  const sourcesState = useDataset<SourcesPayload>(data, 'world:sources', {}, { timeoutMs: 25_000 });
+  const pulseState = useDataset<IndicatorPayload>(data, 'world:indicator', PULSE_PARAMS, { timeoutMs: 25_000 });
 
   const countries = useMemo(() => countriesState.value?.countries ?? [], [countriesState.value]);
   const shapes = useMemo(() => shapesState.value?.countries ?? [], [shapesState.value]);
@@ -318,7 +318,7 @@ export function WorldPage({
   const selectedCurated = curatedMetricOf(prefs.indicator);
 
   const snapshotState = useDataset<SnapshotPayload>(
-    data, 'worldbank:snapshot', snapshotParams(prefs.indicator, prefs.year), { timeoutMs: 30_000 },
+    data, 'world:snapshot', snapshotParams(prefs.indicator, prefs.year), { timeoutMs: 30_000 },
   );
   const currentSnapshot = snapshotState.value;
   const officialName = currentSnapshot?.indicator.name
@@ -511,7 +511,7 @@ export function WorldPage({
   const nextScene = tour.upcoming[0];
   useEffect(() => {
     if (!tourReady || tourMode !== 'playing' || !nextScene || 'market' in nextScene) return;
-    return warmDataset(data, 'worldbank:snapshot', snapshotParams(nextScene.indicator), 400);
+    return warmDataset(data, 'world:snapshot', snapshotParams(nextScene.indicator), 400);
   }, [data, tourMode, tourReady, nextScene]);
 
   useEffect(() => {

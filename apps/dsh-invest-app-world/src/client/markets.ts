@@ -124,9 +124,9 @@ export function fxRows(frame: DatasetView<FxFrame>, locale: LocaleId): MarketQuo
 }
 
 export function useMarkets(data: InvestDataApi, locale: LocaleId, enabled: boolean) {
-  const world = useDataset<IndexFrame>(data, 'market:world-indices', {}, { enabled, scene: true });
-  const global = useDataset<IndexFrame>(data, 'market:global', {}, { enabled, scene: true });
-  const fx = useDataset<FxFrame>(data, 'chinamoney:ccpr', {}, { enabled, timeoutMs: 25_000 });
+  const world = useDataset<IndexFrame>(data, 'market:world-indices', {}, { enabled });
+  const global = useDataset<IndexFrame>(data, 'market:global', {}, { enabled });
+  const fx = useDataset<FxFrame>(data, 'world:fx', {}, { enabled, timeoutMs: 25_000 });
   return useMemo<Record<MarketKind, MarketBook>>(() => ({
     indices: {
       kind: 'indices', rows: indexRows(world, global, locale),

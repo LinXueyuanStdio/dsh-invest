@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { createMuxExecutorPort, installMuxExecutorPort, muxExecutorPort } from '../../../src/client/mux/port.ts';
 import type { MuxClient, MuxHandlers, MuxNeed, MuxStreamStatus, MuxSubscription } from '../../../src/client/mux/client.ts';
 import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../../src/shared/invest/session.ts';
+import { SESSION_JOURNAL_SCENE, SESSION_VIEW_SCENE } from '../../../src/shared/invest/session.ts';
 import { subscribeExecutorJournal, subscribeExecutorSessionView } from '../../../src/client/executor-session-api.ts';
 
 class FakeClient implements MuxClient {
@@ -76,7 +76,7 @@ describe('exec-view 端口', () => {
     createMuxExecutorPort(client).subscribeView('es_1', 7, { onView: () => {} });
     expect(client.last().need).toEqual({
       kind: 'dataset',
-      key: { dataset: SESSION_VIEW_DATASET_ID, params: { sessionId: 'es_1', fromSeq: 7 } },
+      key: { scene: true, dataset: SESSION_VIEW_SCENE, params: { sessionId: 'es_1', fromSeq: 7 } },
     });
   });
 
@@ -129,7 +129,7 @@ describe('exec-view 端口', () => {
     expect(client.subs).toHaveLength(2);
     expect(client.last().need).toEqual({
       kind: 'dataset',
-      key: { dataset: SESSION_VIEW_DATASET_ID, params: { sessionId: 'es_1', fromSeq: 0 } },
+      key: { scene: true, dataset: SESSION_VIEW_SCENE, params: { sessionId: 'es_1', fromSeq: 0 } },
     });
     expect(patches).toEqual([]);
 
@@ -222,7 +222,7 @@ describe('exec-journal 端口', () => {
     createMuxExecutorPort(client).subscribeJournal('es_1', 6, { onFrame: (frame) => frames.push(frame) });
     expect(client.last().need).toEqual({
       kind: 'dataset',
-      key: { dataset: SESSION_JOURNAL_DATASET_ID, params: { sessionId: 'es_1', fromSeq: 6 } },
+      key: { scene: true, dataset: SESSION_JOURNAL_SCENE, params: { sessionId: 'es_1', fromSeq: 6 } },
     });
 
     const opened: ExecutorJournalFrame = { type: 'opened', cursor: 6, entries: [], hasMore: false, projections: {}, chatBaseline: {} } as unknown as ExecutorJournalFrame;

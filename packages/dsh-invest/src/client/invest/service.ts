@@ -138,7 +138,7 @@ export const INVEST_FEATURES = [
   'onboarding',
   /** `ctx.invest.preferences.open()`：从任意页面打开偏好对话框。 */
   'preferences',
-  /** `ctx.invest.data`：WS 推送的 dataset 订阅面（**没有 `read`**）。 */
+  /** `ctx.invest.data`：WS 推送的控制数据订阅面（**没有 `read`**）。 */
   'datasets',
   /** `ctx.invest.data.scene`：同一份推送面上的场景订阅面。 */
   'scenes',

@@ -90,9 +90,9 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
   const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('convertible');
-  const amount = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('convertible.amount'), scene: true });
-  const gainers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('convertible.gainers'), scene: true });
-  const losers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('convertible.losers'), scene: true });
+  const amount = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('convertible.amount') });
+  const gainers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('convertible.gainers') });
+  const losers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('convertible.losers') });
   const states = [amount, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 

@@ -51,7 +51,7 @@ export function ConstituentQuoteFeed(props: ConstituentQuoteFeedProps): null {
     CONSTITUENT_QUOTES_SCENE,
     { symbols: requestedKey },
     undefined,
-    { scene: true },
+    {},
   );
   useEffect(() => {
     if (state.status === 'ready') {

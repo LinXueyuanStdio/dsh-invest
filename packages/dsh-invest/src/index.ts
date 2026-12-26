@@ -139,6 +139,7 @@ import { createMergedDetailRegistry } from './host/detail/merged.ts';
 import { registerDetailActions } from './host/detail/actions.ts';
 import { registerCatalogActions } from './host/catalog/actions.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
+import { providePageScenes } from './host/invest/page-scenes.ts';
 import { createDetailDatasets } from './host/detail/datasets.ts';
 import { createExecutorDatasets } from './host/trading/executor-datasets.ts';
 import { executorSessionSummaryOf } from './host/trading/executor-session-summaries.ts';
@@ -6657,7 +6658,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 详情内容 section 也收进 dataset：目录/版本/组合订阅走同一条面；
      * `DetailService` 仍是 resolver，depth 仍走 market 的 orderbook。
      */
-    const disposeDatasets = investRuntime.provideDatasets([
+    const pageProviders = [
       ...createDetailDatasets({ service: detailService }),
       ...createExecutorDatasets({
         sessionsFor: (hints) => executorSessionsFor(hints),
@@ -6671,8 +6672,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           executorHostFor(workspace).watchAppendAll((_executorSessionId, event) => { listener(event); }),
         warn: (message) => log.warn(message),
       }),
-    ]);
+    ];
+    const disposeDatasets = investRuntime.provideDatasets(pageProviders);
+    const disposeScenes = providePageScenes(investRuntime, pageProviders);
     return () => {
+      disposeScenes();
       disposeDatasets();
       disposeActions();
     };

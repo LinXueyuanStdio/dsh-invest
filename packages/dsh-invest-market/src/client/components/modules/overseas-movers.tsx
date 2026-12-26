@@ -86,7 +86,7 @@ export function OverseasMoversBoard(props: {
     sceneId, params, titleKey, kind, emptyHintKey, data, nonce, localeSource,
     onOpenInstrument, targetOf, template = 'market:quote',
   } = props;
-  const state = useDataset<OverseasMoversPayload>(data, sceneId, params, nonce, { scene: true });
+  const state = useDataset<OverseasMoversPayload>(data, sceneId, params, nonce, {});
   const { t, locale } = useLocale(localeSource);
 
   const rowsWithTarget = (rows: readonly OverseasMoverRow[]) => rows.map((row) => ({

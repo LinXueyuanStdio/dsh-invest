@@ -28,7 +28,7 @@ import type {
 } from 'dsh-invest/client/service';
 import {
   symbolTrendParams,
-  SYMBOL_TRENDS_DATASET,
+  SYMBOL_TRENDS_SCENE,
   tickerOfTarget,
   trendTickerOf,
   type SymbolTrendPayload,
@@ -106,10 +106,10 @@ function useTrend(
       settled = true;
       setState({ status: 'ready', payload, stale: event.stale === true });
     };
-    const cached = data.peek(SYMBOL_TRENDS_DATASET, params);
+    const cached = data.scene.peek(SYMBOL_TRENDS_SCENE, params);
     if (cached !== undefined) accept(cached);
-    const off = data.subscribe(
-      SYMBOL_TRENDS_DATASET,
+    const off = data.scene.subscribe(
+      SYMBOL_TRENDS_SCENE,
       params,
       (event) => { if (alive) accept(event); },
       (error) => {

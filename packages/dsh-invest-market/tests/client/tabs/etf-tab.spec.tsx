@@ -135,7 +135,7 @@ describe('ETF 份额与成交', () => {
     const open = vi.fn();
     const fake = framesData({
       'market:etf-ranking': FRAME,
-      'market:etf-flow-panel': {
+      'market:etf-flow': {
         date: '2026-12-24', szDate: '2026-12-24', szSource: 'tencent', step: 5, since: ['2026-12-22', '2026-12-17'],
         rows: [
           { code: '510300', name: '沪深300ETF', shares: 4, bases: [5, 2], nav: 4 },

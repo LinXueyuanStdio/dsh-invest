@@ -69,10 +69,14 @@ describe('全球行情', () => {
     const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
     const inks = new Map<string, string>();
     ctx.fillText = text => inks.set(text, String(ctx.fillStyle));
-    api.scene.subscribe = vi.fn((_id, _params, push) => {
+    const subscribe = api.scene.subscribe;
+    const marketCalls = vi.fn();
+    api.scene.subscribe = (id, params, push, ...rest) => {
+      if (!id.startsWith('market:')) return subscribe(id, params, push, ...rest);
+      marketCalls(id);
       push({ data: global, asOf: 110 });
       return () => {};
-    });
+    };
     applyColorScheme('cn');
     const page = mount(<WorldPage data={api} t={translatorFor('zh')} locale="zh" autoTour={false} />);
     try {
@@ -86,7 +90,7 @@ describe('全球行情', () => {
       act(() => { applyColorScheme('intl'); });
       expect(inks.get('+1.1%')).toBe(upDownColorsOf('intl').up);
       expect(inks.get('3,200.00')).toBe(priceInk);
-      expect(api.scene.subscribe).toHaveBeenCalledTimes(2);
+      expect(marketCalls).toHaveBeenCalledTimes(2);
     } finally {
       page.unmount();
       applyColorScheme('cn');
@@ -100,14 +104,14 @@ describe('全球行情', () => {
 
   it('按需订阅两条行情场景与中间价，切换、排序、定位后退出恢复原指标', async () => {
     const { api } = worldData();
-    const subscribe = api.subscribe;
-    api.scene.subscribe = vi.fn((id, _params, push) => {
-      push({ data: id === 'market:global' ? global : indices, asOf: 110, source: 'sina:global' });
-      return () => {};
-    });
-    api.subscribe = (id, params, push, ...rest) => {
-      if (id !== 'chinamoney:ccpr') return subscribe(id, params, push, ...rest);
-      push({ data: fx, asOf: 120 });
+    const subscribe = api.scene.subscribe;
+    const marketCalls = vi.fn();
+    api.scene.subscribe = (id, params, push, ...rest) => {
+      if (id === 'world:fx') push({ data: fx, asOf: 120 });
+      else if (id.startsWith('market:')) {
+        marketCalls(id);
+        push({ data: id === 'market:global' ? global : indices, asOf: 110, source: 'sina:global' });
+      } else return subscribe(id, params, push, ...rest);
       return () => {};
     };
     const page = mount(<WorldPage data={api} t={translatorFor('zh')} locale="zh" autoTour={false} />);
@@ -116,9 +120,9 @@ describe('全球行情', () => {
     try {
       await settle();
       const original = get('page').dataset['indicator'];
-      expect(api.scene.subscribe).not.toHaveBeenCalled();
+      expect(marketCalls).not.toHaveBeenCalled();
       click('markets-toggle');
-      expect(api.scene.subscribe).toHaveBeenCalledTimes(2);
+      expect(marketCalls).toHaveBeenCalledTimes(2);
       expect(get('markets').textContent).toContain('布伦特原油');
       expect(get('market-sp500').textContent).toContain('标普 500');
       click('market-sp500');
@@ -140,14 +144,11 @@ describe('全球行情', () => {
 
   it('自动播放只穿插有效报价，回看和打开面板沿用同一货币对', async () => {
     const { api } = worldData();
-    const subscribe = api.subscribe;
-    api.subscribe = (id, params, push, ...rest) => {
-      if (id !== 'chinamoney:ccpr') return subscribe(id, params, push, ...rest);
-      push({ data: { ...fx, rows: fx.rows.slice(0, 1) }, asOf: 120 });
-      return () => {};
-    };
-    api.scene.subscribe = (_id, _params, push) => {
-      push({ data: indices, asOf: 110, stale: true });
+    const subscribe = api.scene.subscribe;
+    api.scene.subscribe = (id, params, push, ...rest) => {
+      if (id === 'world:fx') push({ data: { ...fx, rows: fx.rows.slice(0, 1) }, asOf: 120 });
+      else if (id.startsWith('market:')) push({ data: indices, asOf: 110, stale: true });
+      else return subscribe(id, params, push, ...rest);
       return () => {};
     };
     const page = mount(<WorldPage data={api} t={translatorFor('zh')} locale="zh" autoTour />);

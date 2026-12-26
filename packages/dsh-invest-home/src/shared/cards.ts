@@ -28,7 +28,7 @@ export interface LayoutRow {
 
 /** 卡片声明要订阅的 dataset。 */
 export interface HomeCardDatasetRef {
-  /** 兜底 dataset 的 `DatasetProvider` id。 */
+  /** 注册来源的 `DatasetProvider` id。 */
   readonly id: string;
   /** 首选场景 id;在册且有候选时优先于 `id`。 */
   readonly scene?: string;
@@ -40,10 +40,10 @@ export interface HomeCardDatasetRef {
 
 /** 宿主解析后的实际订阅身份。 */
 export interface HomeCardResolved {
-  /** 场景 id 或 dataset id。 */
+  /** 场景 id。 */
   readonly id: string;
   readonly params?: Readonly<Record<string, unknown>>;
-  readonly via: 'scene' | 'dataset';
+  readonly via: 'scene';
 }
 
 /** 卡片标题/整卡点击的目标。没有 target 表示这张卡没有可打开的详情。 */

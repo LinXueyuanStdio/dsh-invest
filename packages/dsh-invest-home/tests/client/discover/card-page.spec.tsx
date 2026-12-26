@@ -126,8 +126,8 @@ describe('HomeCardPage', () => {
 
   it('header 右上角画状态章,详情 body 不再重复过期提示', () => {
     const data = makeData();
-    const card = { ...cardOf(), dataset: { id: 'test:data' } } as HomeCardView;
-    (data.api as unknown as { peek: () => unknown }).peek = () => ({
+    const card = { ...cardOf(), resolved: { id: 'test:data', via: 'scene' } } as HomeCardView;
+    (data.api.scene as unknown as { peek: () => unknown }).peek = () => ({
       data: { n: 1 },
       asOf: 1,
       stale: true,

@@ -94,7 +94,7 @@ export function OptionChain({ ctx }: { ctx: MarketTabProps }): ReactNode {
   const [month, chooseMonth] = useState<string>();
   const params = month === undefined ? { underlying } : { underlying, month: 'all' };
   const state = useDataset<OptionChainPayload>(ctx.data, SCENE_OPTION_CHAIN, params, ctx.nonce,
-    { scene: true, enabled: ctx.active });
+    { enabled: ctx.active });
   return (
     <Section kind="option-chain" title={t(month === undefined ? 'options.near' : 'options.chain')} chips={maybeChip(dataChip(t, state, locale))}
       retry={retryActionOf(t, state)}>

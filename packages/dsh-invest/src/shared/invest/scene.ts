@@ -87,6 +87,8 @@ export interface SceneDeclaration {
    * 应用只能**收紧**：名单里出现没有自荐的 source 不会凭空产生候选。
    */
   readonly accept?: readonly string[];
+  /** 单源原生推送。必须锁定唯一候选，逐帧校验，不经过快照轮询。 */
+  readonly push?: boolean;
   /** 先验顺序；缺席 = 按自荐顺序。 */
   readonly order?: readonly string[];
   /** 一次逻辑读取的预算，默认 {@link DEFAULT_SCENE_BUDGET_MS}。 */

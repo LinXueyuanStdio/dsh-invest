@@ -38,7 +38,7 @@ function WorldBody(props: {
   const state = useDetailDataset<OverseasPayload>(
     deps.data,
     
-    { id: SCENE_WORLD_INDICES, params: {}, scene: true },
+    { id: SCENE_WORLD_INDICES, params: {} },
   );
   const quote: OverseasQuote | undefined = state.status === 'ready'
     ? state.value.quotes.find((one) => one.id === id)

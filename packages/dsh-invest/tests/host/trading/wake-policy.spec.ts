@@ -29,6 +29,10 @@ describe('kind / dataset 准入', () => {
     expect(agentDenyOf('dataset', { dataset: 'dsh-invest:session-signals' })).toBeUndefined();
     expect(agentDenyOf('dataset', { dataset: 'dsh-invest:session-execution-events' })).toBeUndefined();
     expect(agentDenyOf('dataset', { dataset: 'dsh-invest:executor-sessions' })).toBeUndefined();
+    for (const dataset of ['executor:session-view', 'executor:session-journal']) {
+      expect(agentDenyOf('dataset', { dataset, scene: true })).toContain('executor.snapshot');
+    }
+    expect(agentDenyOf('dataset', { dataset: 'executor:sessions', scene: true })).toBeUndefined();
     expect(agentDenyOf('bars', { symbol: 'BTC/USDT' })).toBeUndefined();
   });
 

@@ -80,7 +80,7 @@ function columnsOf(value: unknown): RankingColumn[] | undefined {
   return columns;
 }
 
-function datasetOf(value: unknown): RankingEntry['dataset'] | undefined {
+function datasetOf(value: unknown): HomeRankingView['dataset'] | undefined {
   const record = asRecord(value);
   const id = textOf(record?.['id']);
   if (id === undefined) return undefined;
@@ -116,11 +116,11 @@ function specOf(value: unknown): RankingEntry | undefined {
   const id = textOf(record['id']);
   const label = labelOf(record['label']);
   const category = textOf(record['category']);
-  const dataset = datasetOf(record['dataset']);
+  const params = asRecord(record['params']);
   const row = rowOf(record['row']);
   const columns = columnsOf(record['columns']);
   if (id === undefined || label === undefined || category === undefined
-    || dataset === undefined || row === undefined || columns === undefined) return undefined;
+    || row === undefined || columns === undefined) return undefined;
   const categoryLabel = labelOf(record['categoryLabel']);
   const categoryOrder = numberOf(record['categoryOrder']);
   const itemsPath = textOf(record['itemsPath']);
@@ -129,6 +129,7 @@ function specOf(value: unknown): RankingEntry | undefined {
   const revealSize = numberOf(record['revealSize']);
   const unavailablePath = textOf(record['unavailablePath']);
   const section = textOf(record['section']);
+  const scene = textOf(record['scene']);
   const normalize = typeof record['normalize'] === 'function'
     ? record['normalize'] as NonNullable<RankingEntry['normalize']>
     : undefined;
@@ -139,7 +140,8 @@ function specOf(value: unknown): RankingEntry | undefined {
     id,
     label,
     category,
-    dataset,
+    ...(scene ? { scene } : {}),
+    ...(params === null ? {} : { params }),
     row,
     columns,
     ...(order === undefined ? {} : { order }),
@@ -191,12 +193,12 @@ export function parseRankingViews(value: unknown): ReadonlyMap<string, HomeRanki
     const resolvedId = textOf(resolvedRecord?.['id']);
     const resolvedParams = asRecord(resolvedRecord?.['params']);
     const via = resolvedRecord?.['via'];
-    const resolved = resolvedId === undefined || (via !== 'scene' && via !== 'dataset')
+    const resolved = resolvedId === undefined || via !== 'scene'
       ? undefined
       : {
         id: resolvedId,
         ...(resolvedParams === null ? {} : { params: resolvedParams }),
-        via: via as 'scene' | 'dataset',
+        via: via as 'scene',
       };
     views.set(id, {
       id,

@@ -86,12 +86,12 @@ export function EtfProfiles(props: {
   readonly localeSource: LocaleSource;
 }): ReactNode {
   const { data, nonce, localeSource } = props;
-  const p300 = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: '510300' }, nonce, { scene: true });
-  const n300 = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: '510300', days: 1 }, nonce, { scene: true });
-  const p588 = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: '588000' }, nonce, { scene: true });
-  const n588 = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: '588000', days: 1 }, nonce, { scene: true });
-  const p518 = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: '518880' }, nonce, { scene: true });
-  const n518 = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: '518880', days: 1 }, nonce, { scene: true });
+  const p300 = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: '510300' }, nonce, {});
+  const n300 = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: '510300', days: 1 }, nonce, {});
+  const p588 = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: '588000' }, nonce, {});
+  const n588 = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: '588000', days: 1 }, nonce, {});
+  const p518 = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: '518880' }, nonce, {});
+  const n518 = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: '518880', days: 1 }, nonce, {});
   const { t, locale } = useLocale(localeSource);
 
   const states = [p300, n300, p588, n588, p518, n518] as const;

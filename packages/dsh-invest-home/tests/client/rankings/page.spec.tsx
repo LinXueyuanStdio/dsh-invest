@@ -22,10 +22,10 @@ afterEach(() => {
 function entry(id: string, category: string, order: number): RankingEntry {
   return {
     id,
+    scene: 'home:ranking:' + id,
     label: { zh: id, en: id },
     order,
     category,
-    dataset: { id: `demo:${id}` },
     itemsPath: 'items',
     row: { idPath: 'id', namePath: 'name' },
     columns: [{ key: 'c', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent' }],
@@ -151,9 +151,9 @@ describe('榜单页', () => {
     ]);
     mounted = render(host.slots, data);
     await flush();
-    expect(subscribed.filter((id) => id !== 'dsh-invest-home:rankings')).toEqual(['demo:a']);
+    expect(subscribed.filter((id) => id !== 'dsh-invest-home:rankings')).toEqual(['home:ranking:a']);
     await flush(() => { (mounted!.queryAll('[role="tab"]')[1] as HTMLElement).click(); });
-    expect(subscribed.filter((id) => id !== 'dsh-invest-home:rankings')).toEqual(['demo:a', 'demo:e']);
+    expect(subscribed.filter((id) => id !== 'dsh-invest-home:rankings')).toEqual(['home:ranking:a', 'home:ranking:e']);
   });
 
   it('类目懒挂载：初始只挂当前类目，点开另一个才挂', async () => {
@@ -185,7 +185,7 @@ describe('榜单页', () => {
     expect(JSON.parse(window.localStorage.getItem('dsh-invest-home:rankings:display:v1') ?? '{}'))
       .toMatchObject({ hiddenCategories: ['a-share'], hiddenRankings: [] });
     // 只剩一个类目时不出二级 tablist，但 ETF 的内容还在。
-    expect(mounted.text()).toContain('demo:e');
+    expect(mounted.text()).toContain('home:ranking:e');
     expect(mounted.queryAll('[role="tab"]')).toHaveLength(0);
 
     // 把剩下的类目也隐藏：页脚仍留齿轮/空态，能再打开设置恢复。

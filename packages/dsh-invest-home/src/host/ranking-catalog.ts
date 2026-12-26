@@ -98,9 +98,6 @@ function resolveOf(
   if (scene !== undefined && scene.candidates.some((source) => datasets.has(source))) {
     return { id: scene.id, ...(params === undefined ? {} : { params }), via: 'scene' };
   }
-  if (datasets.has(wanted.id)) {
-    return { id: wanted.id, ...(wanted.params === undefined ? {} : { params: wanted.params }), via: 'dataset' };
-  }
   return undefined;
 }
 
@@ -154,9 +151,7 @@ export function createHomeRankingCatalog(options: CreateHomeRankingCatalogOption
         const resolved = resolveOf(entry.dataset, datasetById, sceneById);
         const minIntervalMs = resolved === undefined
           ? undefined
-          : resolved.via === 'scene'
-            ? sceneById.get(resolved.id)?.minIntervalMs
-            : datasetById.get(resolved.id)?.minIntervalMs;
+          : sceneById.get(resolved.id)?.minIntervalMs;
         views.push({
           ...entry,
           available: resolved !== undefined,
@@ -169,9 +164,7 @@ export function createHomeRankingCatalog(options: CreateHomeRankingCatalogOption
         const resolved = resolveOf(entry.dataset, datasetById, sceneById);
         const minIntervalMs = resolved === undefined
           ? undefined
-          : resolved.via === 'scene'
-            ? sceneById.get(resolved.id)?.minIntervalMs
-            : datasetById.get(resolved.id)?.minIntervalMs;
+          : sceneById.get(resolved.id)?.minIntervalMs;
         views.push({
           ...entry,
           order: entry.order ?? 0,

@@ -1,5 +1,5 @@
 /**
- * 国家档案的按需读取：选中国家、悬停国家与对比国家共用 `worldbank:indicator` 的
+ * 国家档案的按需读取：选中国家、悬停国家与对比国家共用 `world:indicator` 的
  * 12 条指标批量读（国家 × 指标 ≤ 12）。每个国家一个探针组件，自己没有界面。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -49,7 +49,7 @@ interface ProbeProps {
 }
 
 function CountryProfileProbe({ data, countryId, onUpdate, active }: ProbeProps) {
-  const view = useDataset<IndicatorPayload>(data, 'worldbank:indicator', profileParamsOf(countryId), { active, timeoutMs: 30_000 });
+  const view = useDataset<IndicatorPayload>(data, 'world:indicator', profileParamsOf(countryId), { active, timeoutMs: 30_000 });
   const readings = useMemo(() => {
     const map = new Map<string, IndicatorReading>();
     for (const reading of view.value?.readings ?? []) {

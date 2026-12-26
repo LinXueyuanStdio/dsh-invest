@@ -16,7 +16,7 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { SESSION_LIST_DATASET_ID } from '../shared/invest/session.ts';
+import { SESSION_LIST_SCENE } from '../shared/invest/session.ts';
 import type { InvestDataApi } from './data-api.ts';
 import { executorSessionRowsOf } from './executor-session-binding.ts';
 import {
@@ -184,8 +184,8 @@ function startList(entry: ListEntry): void {
   const data = entry.init.data;
   if (data !== undefined) {
     try {
-      const off = data.subscribe(
-        SESSION_LIST_DATASET_ID,
+      const off = data.scene.subscribe(
+        SESSION_LIST_SCENE,
         entry.init.workspace === undefined ? {} : { workspace: entry.init.workspace },
         (frame) => {
           const rows = executorSessionRowsOf(frame.data);

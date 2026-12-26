@@ -132,7 +132,7 @@ function Board(props: BoardProps & { rows: readonly PredictionMarket[]; now: num
 
 function useBoard(page: MarketTabProps, prefs: ModulePrefsView, venue: PredictionVenue) {
   return useDataset<PredictionPayload>(page.data, predictionScene(venue), undefined, page.nonce, {
-    enabled: prefs.enabled(`prediction.${venue}`), scene: true,
+    enabled: prefs.enabled(`prediction.${venue}`),
   });
 }
 

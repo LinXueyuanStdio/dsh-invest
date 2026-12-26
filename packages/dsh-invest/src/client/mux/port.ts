@@ -18,9 +18,9 @@ import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { PortfolioView } from '../../shared/trading/portfolio.ts';
-import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../shared/invest/session.ts';
+import { SESSION_JOURNAL_SCENE, SESSION_VIEW_SCENE } from '../../shared/invest/session.ts';
 import type { DatasetEvent, DatasetVia } from '../../shared/invest/dataset.ts';
-import { DETAIL_DATASET_IDS, type DetailResponse } from '../../shared/detail.ts';
+import { DETAIL_SCENES, type DetailResponse } from '../../shared/detail.ts';
 import type { DetailStream, DetailStreamQuery } from '../detail-stream.ts';
 import { dataError, type DataErrorCode } from '../../shared/market/result.ts';
 import type { DepthSnapshot } from '../../shared/detail.ts';
@@ -394,28 +394,12 @@ export function createMuxDatasetPort(client: MuxClient): DatasetPort {
   };
 }
 
-const DETAIL_FALLBACK_CODES: ReadonlySet<string> = new Set(['not-covered', 'unsupported', 'not-implemented']);
-
-/** 详情 section 的线上身份：内容走 dataset。 */
-function detailNeedOf(query: DetailStreamQuery, fallback: boolean): MuxNeed {
-  if (fallback) {
-    return {
-      kind: 'detail',
-      key: {
-        venue: query.venue,
-        ticker: query.ticker,
-        section: query.section,
-        locale: query.locale,
-        ...(query.assetClass === undefined ? {} : { assetClass: query.assetClass }),
-        ...(query.market === undefined ? {} : { market: query.market }),
-        ...(query.family === undefined ? {} : { family: query.family }),
-      },
-    };
-  }
+function detailNeedOf(query: DetailStreamQuery): MuxNeed {
   return {
     kind: 'dataset',
     key: {
-      dataset: DETAIL_DATASET_IDS[query.section],
+      scene: true,
+      dataset: DETAIL_SCENES[query.section],
       params: { venue: query.venue, ticker: query.ticker, locale: query.locale },
     },
   };
@@ -433,24 +417,14 @@ export function createMuxDetailPort(client: MuxClient): DetailStream {
   return {
     subscribe(query: DetailStreamQuery, onSnapshot, onError) {
       let stopped = false;
-      let sub: MuxSubscription | undefined;
-      const start = (fallback: boolean): void => {
-        sub = client.subscribe(detailNeedOf(query, fallback), {
-          onFrame(payload) {
-            if (!stopped) onSnapshot(payload as DetailResponse<unknown>);
-          },
-          onError(code, message) {
-            if (stopped) return;
-            if (!fallback && DETAIL_FALLBACK_CODES.has(code)) {
-              sub?.stop();
-              start(true);
-              return;
-            }
-            onError?.(code, message);
-          },
-        });
-      };
-      start(false);
+      const sub = client.subscribe(detailNeedOf(query), {
+        onFrame(payload) {
+          if (!stopped) onSnapshot(payload as DetailResponse<unknown>);
+        },
+        onError(code, message) {
+          if (!stopped) onError?.(code, message);
+        },
+      });
       return () => {
         stopped = true;
         sub?.stop();
@@ -623,7 +597,8 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
           {
             kind: 'dataset',
             key: {
-              dataset: SESSION_VIEW_DATASET_ID,
+              scene: true,
+              dataset: SESSION_VIEW_SCENE,
               params: { sessionId, fromSeq: cursor },
             },
             ...(workspace === undefined ? {} : { workspace }),
@@ -760,7 +735,8 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
         {
           kind: 'dataset',
           key: {
-            dataset: SESSION_JOURNAL_DATASET_ID,
+            scene: true,
+            dataset: SESSION_JOURNAL_SCENE,
             params: { sessionId, fromSeq },
           },
           ...(workspace === undefined ? {} : { workspace }),

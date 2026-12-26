@@ -5,7 +5,7 @@
  * 点一下就把右侧栏的投资 tab 摆到前台，并压入那条执行会话的整页。
  *
  * 绑定来自执行会话列表的 `sessionIds`（link 事件折出来的结果），列表由宿主推送
- * （`SESSION_LIST_DATASET_ID`）；推送不可用（旧宿主 / 没有 socket 载体）时退回一次
+ * （`SESSION_LIST_SCENE`）；推送不可用（旧宿主 / 没有 socket 载体）时退回一次
  * HTTP 读取。两条路都失败就什么都不画 —— 头部没有地方显示失败说明，一个假入口
  * 比没有入口更糟。
  *
@@ -16,7 +16,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { TrendingUp } from 'lucide-react';
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
-import { SESSION_LIST_DATASET_ID } from '../../shared/invest/session.ts';
+import { SESSION_LIST_SCENE } from '../../shared/invest/session.ts';
 import { EXECUTOR_SESSION_PAGE } from '../../shared/pages.ts';
 import { NAMESPACE, TAB_ID } from '../constants.ts';
 import type { InvestDataApi } from '../data-api.ts';
@@ -154,8 +154,8 @@ export function SessionBindingChip(props: SessionBindingChipProps): ReactElement
         .then((rows) => { if (!framed) show(rows); })
         .catch(() => { /* 读不到就当作没有绑定：头部不显示错误 */ });
     };
-    const off = data.subscribe(
-      SESSION_LIST_DATASET_ID,
+    const off = data.scene.subscribe(
+      SESSION_LIST_SCENE,
       workspace === undefined ? {} : { workspace },
       (frame) => {
         const rows = executorSessionRowsOf(frame.data);

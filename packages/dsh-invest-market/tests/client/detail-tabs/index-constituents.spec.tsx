@@ -44,7 +44,7 @@ type Behavior = { kind: 'ready'; data: unknown; source?: string } | { kind: 'emp
 function fakeData(behaviors: Record<string, Behavior>) {
   const calls = new Map<string, number>();
   const params = new Map<string, unknown[]>();
-  const api = {
+  const scene = {
     subscribe(id: string, nextParams: unknown, onData: (frame: unknown) => void, onError?: (error: unknown) => void, onStatus?: (status: string) => void) {
       calls.set(id, (calls.get(id) ?? 0) + 1);
       const seen = params.get(id) ?? [];
@@ -60,15 +60,8 @@ function fakeData(behaviors: Record<string, Behavior>) {
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
-    // 场景面与 dataset 面共用同一套行为表：tab 只认 id。
-    scene: {
-      subscribe(id: string, nextParams: unknown, onData: (frame: unknown) => void, onError?: (error: unknown) => void, onStatus?: (status: string) => void) {
-        return api.subscribe(id, nextParams, onData, onError, onStatus);
-      },
-      refresh: vi.fn(),
-      peek: () => undefined,
-    },
-  } as unknown as InvestDataApi;
+  };
+  const api = { scene } as unknown as InvestDataApi;
   return {
     api,
     calls: (id: string) => calls.get(id) ?? 0,

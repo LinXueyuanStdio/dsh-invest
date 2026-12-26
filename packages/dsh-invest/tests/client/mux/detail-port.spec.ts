@@ -36,7 +36,7 @@ class FakeClient implements MuxClient {
 }
 
 describe('详情端口', () => {
-  test('news 映射到 detail-news dataset', () => {
+  test('news 订阅详情资讯场景', () => {
     const client = new FakeClient();
     createMuxDetailPort(client).subscribe(
       { venue: 'v', ticker: 'T', section: 'news', locale: 'zh' },
@@ -45,28 +45,10 @@ describe('详情端口', () => {
     expect(client.last().need).toEqual({
       kind: 'dataset',
       key: {
-        dataset: 'dsh-invest:detail-news',
+        scene: true, dataset: 'detail:news',
         params: { venue: 'v', ticker: 'T', locale: 'zh' },
       },
     });
-  });
-
-  test('dataset 不存在时回退 detail kind', () => {
-    const client = new FakeClient();
-    const errors: string[] = [];
-    createMuxDetailPort(client).subscribe(
-      { venue: 'v', ticker: 'T', section: 'news', locale: 'zh' },
-      () => {},
-      (code) => { errors.push(code); },
-    );
-    client.last().handlers.onError?.('not-covered', '没有注册 dataset');
-    // FakeClient 的 stop 会摘掉旧条目，所以这里只剩回退后的那一条。
-    expect(client.subs).toHaveLength(1);
-    expect(client.last().need).toMatchObject({
-      kind: 'detail',
-      key: { venue: 'v', ticker: 'T', section: 'news', locale: 'zh' },
-    });
-    expect(errors).toEqual([]);
   });
 
   test('帧转成快照回调；错误原样转发', () => {

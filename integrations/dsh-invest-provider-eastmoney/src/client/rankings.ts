@@ -14,20 +14,6 @@ import type {
   RankingPanelComponent,
   RankingPanelProps,
 } from 'dsh-invest-home/client/service';
-import {
-  BOARD_FLOW_DATASET,
-  CAPITAL_FLOW_DATASET,
-  ETF_QUOTES_DATASET,
-  HK_MOVERS_DATASET,
-  HOT_SECTORS_DATASET,
-  HOT_STOCKS_DATASET,
-  HOTSPOTS_DATASET,
-  INDEX_QUOTES_DATASET,
-  LHB_DATASET,
-  LIMIT_UP_DATASET,
-  MOVERS_DATASET,
-  US_MOVERS_DATASET,
-} from '../shared/datasets.ts';
 import { instrumentTargetOf } from '../shared/descriptor.ts';
 
 const HOME_RANKINGS_SLOT: HomeRankingsSlotName = 'dsh-invest-home.rankings';
@@ -131,7 +117,6 @@ const A_SHARE_GAINERS: RankingEntry = {
   label: { zh: '涨幅', en: 'Gainers' },
   order: 20,
   category: 'a-share',
-  dataset: { id: HOT_STOCKS_DATASET, params: { limit: 100 } },
   itemsPath: 'rows',
   row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
   columns: [price(), change(), money('turnover', '成交额', 'Turnover')],
@@ -143,7 +128,6 @@ const A_SHARE_MAIN_INFLOW: RankingEntry = {
   label: { zh: '主力净流入', en: 'Main inflow' },
   order: 30,
   category: 'a-share',
-  dataset: { id: CAPITAL_FLOW_DATASET, params: { limit: 100 } },
   itemsPath: 'rows',
   row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
   columns: [
@@ -162,7 +146,6 @@ const A_SHARE_LOSERS: RankingEntry = {
   label: { zh: '跌幅', en: 'Losers' },
   order: 30,
   category: 'a-share',
-  dataset: { id: MOVERS_DATASET, params: { limit: 100 } },
   itemsPath: 'losers',
   row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
   columns: [
@@ -179,7 +162,6 @@ const A_SHARE_NET_OUTFLOW: RankingEntry = {
   label: { zh: '主力净流出', en: 'Net outflow' },
   order: 50,
   category: 'a-share',
-  dataset: { id: MOVERS_DATASET, params: { limit: 100 } },
   itemsPath: 'netOutflow',
   row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
   columns: [
@@ -195,7 +177,6 @@ const A_SHARE_LIMIT_UP: RankingEntry = {
   label: { zh: '涨停', en: 'Limit up' },
   order: 40,
   category: 'a-share',
-  dataset: { id: LIMIT_UP_DATASET, params: { limit: 100 } },
   itemsPath: 'rows',
   row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker', subtitlePath: 'reason' },
   columns: [
@@ -211,7 +192,6 @@ const A_SHARE_LHB: RankingEntry = {
   label: { zh: '龙虎榜', en: 'Billboard' },
   order: 50,
   category: 'a-share',
-  dataset: { id: LHB_DATASET, params: { limit: 100 } },
   itemsPath: 'rows',
   row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker', subtitlePath: 'reason' },
   columns: [
@@ -226,7 +206,6 @@ const SECTOR_GAINERS: RankingEntry = {
   label: { zh: '涨幅', en: 'Gainers' },
   order: 10,
   category: 'sector',
-  dataset: { id: HOT_SECTORS_DATASET, params: { limit: 100 } },
   itemsPath: 'rows',
   row: { idPath: 'code', namePath: 'name', codePath: 'code', subtitlePath: 'leader' },
   columns: [change(), money('inflow', '主力净流入', 'Main inflow')],
@@ -238,7 +217,6 @@ const SECTOR_INDUSTRY: RankingEntry = {
   label: { zh: '行业热点', en: 'Industry' },
   order: 20,
   category: 'sector',
-  dataset: { id: HOTSPOTS_DATASET, params: { limit: 20 } },
   itemsPath: 'industry',
   row: { idPath: 'code', namePath: 'name', codePath: 'code' },
   columns: [change(), price()],
@@ -252,7 +230,6 @@ const SECTOR_CONCEPT: RankingEntry = {
   label: { zh: '概念热点', en: 'Concepts' },
   order: 30,
   category: 'sector',
-  dataset: { id: HOTSPOTS_DATASET, params: { limit: 20 } },
   itemsPath: 'concept',
   row: { idPath: 'code', namePath: 'name', codePath: 'code' },
   columns: [change(), price()],
@@ -266,7 +243,6 @@ const SECTOR_FLOW: RankingEntry = {
   label: { zh: '主力资金', en: 'Main funds' },
   order: 40,
   category: 'sector',
-  dataset: { id: BOARD_FLOW_DATASET, params: { limit: 100, boardType: 'industry', period: 'today' } },
   itemsPath: 'rows',
   row: { idPath: 'code', namePath: 'name', codePath: 'code', subtitlePath: 'leader' },
   columns: [money('mainNet', '主力净额', 'Main net'), change('secondary')],
@@ -278,7 +254,6 @@ const ETF_AMOUNT: RankingEntry = {
   label: { zh: '成交额', en: 'Turnover' },
   order: 10,
   category: 'etf',
-  dataset: { id: ETF_QUOTES_DATASET, params: { limit: 100, sort: 'amount' } },
   itemsPath: 'rows',
   row: { idPath: 'code', namePath: 'name', codePath: 'code' },
   columns: [price(3), change(), money('amount', '成交额', 'Turnover')],
@@ -290,7 +265,6 @@ const ETF_GAINERS: RankingEntry = {
   label: { zh: '涨幅', en: 'Gainers' },
   order: 20,
   category: 'etf',
-  dataset: { id: ETF_QUOTES_DATASET, params: { limit: 100, sort: 'gainers' } },
   itemsPath: 'rows',
   row: { idPath: 'code', namePath: 'name', codePath: 'code' },
   columns: [price(3), change(), money('amount', '成交额', 'Turnover')],
@@ -302,7 +276,6 @@ const ETF_LOSERS: RankingEntry = {
   label: { zh: '跌幅', en: 'Losers' },
   order: 30,
   category: 'etf',
-  dataset: { id: ETF_QUOTES_DATASET, params: { limit: 100, sort: 'losers' } },
   itemsPath: 'rows',
   row: { idPath: 'code', namePath: 'name', codePath: 'code' },
   columns: [price(3), change(), money('amount', '成交额', 'Turnover')],
@@ -321,7 +294,6 @@ const INDEX_QUOTES: RankingEntry = {
   label: { zh: '指数', en: 'Indices' },
   order: 10,
   category: 'index',
-  dataset: { id: INDEX_QUOTES_DATASET },
   itemsPath: 'quotes',
   row: { idPath: 'id', namePath: 'name', codePath: 'ticker' },
   columns: [price(), change(), money('amount', '成交额', 'Turnover')],
@@ -337,7 +309,6 @@ function overseasEntry(input: {
   label: { zh: string; en: string };
   order: number;
   category: 'hk' | 'us';
-  dataset: string;
   section: 'gainers' | 'losers';
   instrumentOf: RankingEntry['instrumentOf'];
 }): RankingEntry {
@@ -346,7 +317,6 @@ function overseasEntry(input: {
     label: input.label,
     order: input.order,
     category: input.category,
-    dataset: { id: input.dataset, params: { limit: 50 } },
     itemsPath: input.section,
     row: { idPath: 'code', namePath: 'name', codePath: 'code' },
     columns: [price(), change()],
@@ -372,19 +342,19 @@ const ENTRIES: readonly RankingEntry[] = [
   ETF_LOSERS,
   overseasEntry({
     id: 'eastmoney:hk-gainers', label: { zh: '涨幅', en: 'Gainers' }, order: 10,
-    category: 'hk', dataset: HK_MOVERS_DATASET, section: 'gainers', instrumentOf: hkInstrument,
+    category: 'hk', section: 'gainers', instrumentOf: hkInstrument,
   }),
   overseasEntry({
     id: 'eastmoney:hk-losers', label: { zh: '跌幅', en: 'Losers' }, order: 20,
-    category: 'hk', dataset: HK_MOVERS_DATASET, section: 'losers', instrumentOf: hkInstrument,
+    category: 'hk', section: 'losers', instrumentOf: hkInstrument,
   }),
   overseasEntry({
     id: 'eastmoney:us-gainers', label: { zh: '涨幅', en: 'Gainers' }, order: 10,
-    category: 'us', dataset: US_MOVERS_DATASET, section: 'gainers', instrumentOf: usInstrument,
+    category: 'us', section: 'gainers', instrumentOf: usInstrument,
   }),
   overseasEntry({
     id: 'eastmoney:us-losers', label: { zh: '跌幅', en: 'Losers' }, order: 20,
-    category: 'us', dataset: US_MOVERS_DATASET, section: 'losers', instrumentOf: usInstrument,
+    category: 'us', section: 'losers', instrumentOf: usInstrument,
   }),
   INDEX_QUOTES,
 ];
