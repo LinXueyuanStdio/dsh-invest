@@ -1482,3 +1482,69 @@ describe('lake scheduler', () => {
     expect(fetched).toEqual(['S0', 'S1', 'S2', 'S3', 'S4']);
   });
 });
+
+describe('驱动核实的逐标的休市区间', () => {
+  const minute = 60_000;
+  const market = { venue: 'binance', marketType: 'usdm' };
+  const target = { kind: 'range', from: T0, to: T0 + 4 * minute } as const;
+  const job = intent({ target, tfs: ['1m'] });
+
+  it('纯休市窗口只请求一次，重新创建调度器和 Intent 后也复用台账', async () => {
+    const fetchBars = vi.fn(async () => ({
+      records: [], verifiedEmptyRanges: [
+        { from: T0 - DAY, to: T0 + minute },
+        { from: T0 + minute, to: T0 + DAY },
+      ],
+    }));
+    const driver = driverOf({ fetchBars });
+    await forTicks(schedulerOf(driver, fileOf(job)), 4);
+    await forTicks(schedulerOf(driver, fileOf({ ...job, id: 'again' })), 3);
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(await readAttempts(root)).toMatchObject([{ outcome: 'verified-empty' }]);
+    expect(await readChecks(root, market)).toMatchObject([
+      { symbol: 'BTCUSDT', timeframe: '1m', from: T0, to: target.to + minute - 1, verified: true },
+    ]);
+    expect((await readSettlements(root)).items['again']?.status).toBe('done');
+  });
+
+  it('单日节假日核实后，扩大目标只补下一交易日，不留下首日零点之后的碎片', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => request.from === T0
+      ? { records: [], verifiedEmptyRanges: [{ from: T0, to: T0 }] }
+      : barsBetween(request));
+    const driver = driverOf({ fetchBars });
+    await forTicks(schedulerOf(driver, fileOf(intent({ target: { kind: 'range', from: T0, to: T0 } }))), 2);
+    await forTicks(schedulerOf(driver, fileOf(intent({ id: 'extend', target: { kind: 'range', from: T0, to: T0 + DAY } }))), 3);
+    expect(fetchBars.mock.calls.map(([r]) => r.from)).toEqual([T0, T0 + DAY]);
+    expect((await readSettlements(root)).items['extend']?.status).toBe('done');
+  });
+
+  it('同页两段休市立即参与翻页，不能再次请求中间的维护窗口', async () => {
+    const fetchBars = vi.fn(async () => ({
+      records: [T0, T0 + 2 * minute, target.to].map((time) => bar(time, 1, 1, 1, 1)),
+      verifiedEmptyRanges: [1, 3].map((i) => ({ from: T0 + i * minute, to: T0 + (i + 1) * minute - 1 })),
+    }));
+    await forTicks(schedulerOf(driverOf({ fetchBars }), fileOf(job)), 4);
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(await readChecks(root, market)).toHaveLength(2);
+    expect((await readSettlements(root)).items[job.id]?.status).toBe('done');
+  });
+
+  it('部分休市的空页仍补开市缺口，不影响同市场其他合约', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => {
+      if (request.symbol === 'BTCUSDT' && request.from === T0) {
+        return { records: [], verifiedEmptyRanges: [{ from: T0, to: T0 + 2 * minute - 1 }] };
+      }
+      return barsBetween(request);
+    });
+    const driver = driverOf({ fetchBars });
+    await forTicks(schedulerOf(driver, fileOf(job)), 4);
+    const other = { ...job, id: 'other', selector: { ...job.selector, symbols: ['ETHUSDT'] } };
+    await forTicks(schedulerOf(driver, fileOf(other)), 2);
+    expect(fetchBars.mock.calls.map(([req]) => [req.symbol, req.from, req.to])).toEqual([
+      ['BTCUSDT', T0, target.to],
+      ['BTCUSDT', T0 + 2 * minute, target.to],
+      ['ETHUSDT', T0, target.to],
+    ]);
+    expect((await readAttempts(root))[0]).toMatchObject({ outcome: 'empty' });
+  });
+});

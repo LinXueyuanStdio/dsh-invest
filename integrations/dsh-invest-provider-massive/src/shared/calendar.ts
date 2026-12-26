@@ -42,7 +42,7 @@ export const lakeCalendars: Record<MassiveInstrumentKind, MarketCalendar> = {
   crypto: { timezone: 'UTC', sessions: fullDay, holidays: [] },
   fx: { timezone: 'UTC', sessions: fullDay, holidays: saturdays },
   // 湖时段不能跨午夜。UTC+2 的周一至周五覆盖 CME 周日 17:00 至周五 16:00 CT，
-  // 冬夏时令都不会截断夜盘。维护间隔与各产品假期由上游是否有 bar 决定。
+  // 冬夏时令都不会截断夜盘。具体维护和节日窗口由产品级交易时间表核实。
   futures: { timezone: 'Etc/GMT-2', sessions: fullDay, holidays: weekends },
 };
 

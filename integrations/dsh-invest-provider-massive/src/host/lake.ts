@@ -2,6 +2,8 @@
 import type { CatalogFacet, LakeFacet } from 'dsh-invest';
 import { closedThrough, lakeCalendars } from '../shared/calendar.ts';
 import { FREE_LIMIT, PAGE_SIZE, TIMEFRAME_MS, TIMEFRAMES } from '../shared/descriptor.ts';
+import { clipRanges, forexCalendar, holidayGaps } from './closures.ts';
+import { futuresCalendar } from './futures-calendar.ts';
 import { readAggregateBars, type MassiveHistoryOptions } from './history.ts';
 import { classifyMassiveError, MassiveError } from './http.ts';
 import { instruments } from './symbols.ts';
@@ -26,6 +28,7 @@ export function massiveLake(
     caps: { markets: marketTypes, kinds, weightPerMinute, calendars: { [market]: calendar } },
     map: { venue: id, marketType: market, ticker: lakeSymbol, canonical: decodeURIComponent },
     create(port) {
+      const schedule = kind === 'futures' ? futuresCalendar(options, port) : undefined;
       const common = { id, marketTypes, kinds, timeframes, calendar };
       return {
         ...common,
@@ -52,14 +55,28 @@ export function massiveLake(
             const from = tf === '1d' ? Math.ceil(request.from / step) * step : request.from;
             const to = Math.min(request.to, tf === '1d' ? closedThrough(kind, now()) : now() - step);
             if (from > to) return { records: [] };
+            const window = { from, to };
+            const fx = kind === 'fx' ? forexCalendar(ticker, window, step) : undefined;
+            const futures = await schedule?.(ticker, window, step);
+            let closed = fx?.closed ?? futures?.closed ?? [];
+            if (closed[0]?.from === from && closed[0].to === to) {
+              return { records: [], verifiedEmptyRanges: closed };
+            }
             const limit = Math.max(1, Math.min(PAGE_SIZE, Math.floor(request.limit)));
             // 上游向下对齐到周期起点，窗口从半根开始时要为被裁掉的首根多取一个名额。
-            const bars = await readAggregateBars(options, port, {
+            const { bars, complete } = await readAggregateBars(options, port, {
               ticker, timeframe: tf, from, to, limit: limit + (from % step ? 1 : 0), sort: 'asc', adjusted: false,
+              sessionStart: futures?.sessionStart,
             });
+            if (fx?.holidays.length && complete) {
+              closed = clipRanges([...closed, ...holidayGaps(fx.holidays, bars, step)], window);
+            }
             const records = bars.slice(0, limit);
             const last = records.at(-1);
-            return { records, ...(last ? { nextFrom: last.eventTime + step } : {}) };
+            return {
+              records, ...(last ? { nextFrom: last.eventTime + step } : {}),
+              ...(closed.length ? { verifiedEmptyRanges: closed } : {}),
+            };
           },
           classifyError(error) {
             if (classifyMassiveError(error) === 'rate-limited') return { kind: 'rate-limit', retryAfterMs: 60_000 };

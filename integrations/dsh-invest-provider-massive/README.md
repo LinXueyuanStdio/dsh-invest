@@ -70,10 +70,18 @@ config:
 
 - 日线用交易日的 UTC 零点标记。美股、指数和期权按纽约常规时段规划，小时线按整点对齐。
   日历包含 2024 至 2029 年 NYSE 全日休市日，提前收市日仍按常规收盘时间确认日线。
-- [期货聚合](https://massive.com/docs/rest/futures/aggregates)按前一晚的开盘时间查询，
-  用 `session_end_date` 标记交易日。回填日历用 UTC+2 的工作日覆盖 CME 夜盘。
-- 加密全天开放。外汇按 UTC 排除周六，保留周日晚间。期货的产品假期、维护时段和外汇周末
-  的部分休市时段没有逐一建模，无成交时保留缺口，不合成 K 线。
+- 期货先按合约查品种和交易所，再读 [Massive 交易时间表](https://massive.com/docs/rest/futures/schedules)。
+  以 UTC 事件判断维护、盘中暂停、提前收市和节日停盘。多个夜盘合并结算时，
+  [日线聚合](https://massive.com/docs/rest/futures/aggregates)从最早一晚查询，按 `session_end_date` 入库。
+  同一驱动按交易所和品种复用一小时内已加载的日程。上游日程仅覆盖近两年，
+  日程无权限、缺页或无法确认边界时仍尝试聚合，保留未核实的缺口。
+- [外汇](https://massive.com/knowledge-base/article/what-are-the-forex-market-hours)按纽约时间周五 17 点至周日 17 点休市，
+  自动处理夏令时。现货金银 `C:XAUUSD` 和 `C:XAGUSD` 每天 17 至 18 点停报。
+  圣诞和元旦前后以完整聚合结果核实停报区间，保留零星报价。加密市场全天开放。
+
+行情湖将已核实的休市段按合约、行情类型和周期写入市场的 `missing_data_checks.csv`。
+后续任务复用这些记录。交易时段的普通空响应、错误和限流不会直接核销缺口。
+市场日历只给出规划范围，具体品种的休市证据随首次回填写入。
 
 **美股详情**：`/v2/reference/news` 的个股新闻（游标透传）与 `/v3/reference/tickers/{ticker}`
 的公司简况（文本简介 + 基本信息 + 标识）。

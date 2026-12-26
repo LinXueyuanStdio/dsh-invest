@@ -56,9 +56,9 @@
 
 import { createLogger } from '../../shared/log.ts';
 import { appendAttempt, blockedWindows, groupAttemptsBySeries, type AttemptEvent } from './attempts.ts';
-import { upsertCheck } from './checks.ts';
+import { clipSegments } from './segments.ts';
 import { readCalendar } from './calendar.ts';
-import { readChecks, type CheckRow } from './checks.ts';
+import { readChecks, upsertCheck, upsertChecks, type CheckRow } from './checks.ts';
 import { completionOf, setCompletion, type CompletionsFile } from './completions.ts';
 import { resolveCoverage, type CoverageDeps, type CoverageSegment } from './coverage.ts';
 import type { Intent, IntentsFile } from './intents.ts';
@@ -260,7 +260,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
    * 本 tick 的台账/日历（按市场懒读一次）。
    *
    * 全市场 Intent 有几千条序列，而同一份 `calendar.csv` / `missing_data_checks.csv`
-   * 在一个 tick 里不会变；逐序列各读一遍是纯浪费。每轮 tick 开头换一张新表，
+   * 逐序列各读一遍是纯浪费。驱动补入休市段后失效该市场，每轮 tick 开头换一张新表，
    * 于是用户手改 CSV 下一轮仍然生效。
    */
   let extrasByMarket = new Map<string, Promise<CoverageExtras>>();
@@ -605,11 +605,28 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
          * 再声明 emptyIsVerified。2022 国庆、周末这类窗口以前会一直停在 empty 上重试，
          * 覆盖永远补不满，Intent 永远 done 不了。
          */
+        // 产品可能共用市场日历，但在节假日提前收盘或盘中暂停。只核销本次请求内
+        // 明确给出的区间；部分休市不代表整张空页已核实。
+        const ranges = clipSegments((page.verifiedEmptyRanges ?? [])
+          .filter(({ from, to }) => Number.isSafeInteger(from) && Number.isSafeInteger(to) && from <= to)
+          .map(({ from, to }) => [from, to] as const), current);
+        if (ranges.length > 0) {
+          const step = lakeTimeframeMs(item.key.tf);
+          // 目标常止于末根的起点。已核实该根没有 bar 时要覆盖整个周期，否则将目标
+          // 延长一根就会从旧终点 + 1ms 再请求同一段休市（尤其是 UTC 零点的日线）。
+          await upsertChecks(root, ranges.map(([from, to]) => ({
+            ...item.key, timeframe: item.key.tf, from,
+            to: to === current.to && to % step === 0 ? to + step - 1 : to,
+            reasonType: 'no-data', reason: '驱动按标的交易日历核实休市', verified: true,
+          })));
+          extrasByMarket.delete(marketKey);
+        }
+        const verifiedWindow = ranges.length === 1 && ranges[0]![0] === current.from && ranges[0]![1] === current.to;
         const closedWindow = page.records.length === 0
           && openRanges({ calendar }, { from: current.from, to: current.to }, item.key.tf).length === 0;
         const verifiedEmpty = page.records.length === 0
-          && (closedWindow || driver.bars.emptyIsVerified === true);
-        if (verifiedEmpty) {
+          && (verifiedWindow || closedWindow || driver.bars.emptyIsVerified === true);
+        if (verifiedEmpty && !verifiedWindow) {
           /*
            * 稀疏市场（预测市场）的空窗口是「核实过没有」，不是缺口：写进缺口台账的
            * verified 行，覆盖解析才会把它当 verified-empty。否则 blockedWindows 三次

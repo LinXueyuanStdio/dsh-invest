@@ -76,6 +76,8 @@ export interface BarRequest {
 /** 一页 bar。 */
 export interface BarPage {
   readonly records: readonly Bar[];
+  /** 逐标的交易日历确认没有 bar 的起点区间（闭区间，毫秒）。末根须整根休市。普通空页不提供。 */
+  readonly verifiedEmptyRanges?: readonly { readonly from: number; readonly to: number }[];
   readonly nextFrom?: number;
 }
 

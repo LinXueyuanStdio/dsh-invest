@@ -107,7 +107,7 @@ it('期货按前夜纳秒窗口升序取数，缺失结算日的响应不能落�
   expect(await bars.fetchBars(request)).toEqual({ records: [] });
   now++;
   expect(await bars.fetchBars(request)).toMatchObject({ records: [{ eventTime: today }], nextFrom: today + DAY });
-  const params = new URL(fake.calls[0]!.url).searchParams;
+  const params = new URL(fake.calls.find(({ url }) => url.includes('/futures/v1/aggs/'))!.url).searchParams;
   expect(Object.fromEntries(params)).toMatchObject({
     resolution: '1session', sort: 'window_start.asc', limit: '1',
     'window_start.gte': String(today - DAY) + '000000', 'window_start.lte': String(today - 1) + '000000',

@@ -1,7 +1,7 @@
 /**
  * 缺口台账：`<venue>/<marketType>/missing_data_checks.csv`。
  *
- * 这是「该有但确认没有」的**人工断言**，也是覆盖解析器 `verified-empty` 的唯一来源。
+ * 这是「该有但确认没有」的人工或驱动断言，也是覆盖解析器 `verified-empty` 的唯一来源。
  * 文件即权威：人可以手改、可以加注释行，所以读只取能解析的行，写只替换同键的行 ——
  * 其它行（包括读不懂的）原样写回，绝不因为一次 upsert 把用户手写的内容吃掉。
  *
@@ -195,24 +195,40 @@ export async function readChecks(root: string, market: MarketRef): Promise<Check
  * 会让「刚核对过的原因」在下次读时被旧值盖回去。
  */
 export async function upsertCheck(root: string, row: CheckRow): Promise<void> {
-  const invalid = validateCheckRow(row);
-  if (invalid !== undefined) throw new TypeError(`lake: ${invalid}`);
-  const path = checksPath(root, row);
+  await upsertChecks(root, [row]);
+}
+
+/** 同市场的一批断言只重写一次 CSV，保留其它行和手工注释。 */
+export async function upsertChecks(root: string, rows: readonly CheckRow[]): Promise<void> {
+  const first = rows[0];
+  if (!first) return;
+  const path = checksPath(root, first);
+  const updates = new Map<string, CheckRow>();
+  for (const row of rows) {
+    const invalid = validateCheckRow(row);
+    if (invalid !== undefined) throw new TypeError(`lake: ${invalid}`);
+    if (row.venue !== first.venue || row.marketType !== first.marketType) {
+      throw new TypeError('lake: 不能跨市场批量写入台账');
+    }
+    updates.set(checkKeyOf(row), row);
+  }
   const lines = (await readCsvLines(path)) ?? [];
-  const key = checkKeyOf(row);
   const out: string[] = [];
-  let replaced = false;
+  const replaced = new Set<string>();
   for (const line of lines) {
     if (isCsvHeader(line, CHECK_COLUMNS)) continue;
-    // 其它行**原样**写回（连排版、空行一起）：用户手改的候选行不该被一次 upsert 重排。
     const existing = parseCheckRow(line);
-    if (existing !== undefined && checkKeyOf(existing) === key) {
-      if (!replaced) out.push(csvOf(fieldsOf(row)));
-      replaced = true;
-      continue;
+    const key = existing && checkKeyOf(existing);
+    const update = key && updates.get(key);
+    if (key && update) {
+      if (!replaced.has(key)) out.push(csvOf(fieldsOf(update)));
+      replaced.add(key);
+    } else {
+      out.push(line);
     }
-    out.push(line);
   }
-  if (!replaced) out.push(csvOf(fieldsOf(row)));
+  for (const [key, row] of updates) {
+    if (!replaced.has(key)) out.push(csvOf(fieldsOf(row)));
+  }
   await writeCsvLines(path, [CHECK_COLUMNS.join(','), ...out]);
 }

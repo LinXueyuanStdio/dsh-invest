@@ -21,7 +21,7 @@ import {
 import type { MassiveAuthOptions } from './auth.ts';
 import type { TokenGate } from './gate.ts';
 import { callMassive, classifyMassiveError, endpoint } from './http.ts';
-import { aggsBars, dayFloor, futuresBars } from './parse.ts';
+import { aggsBars, dayFloor, futuresBars, recordOf, resultsOf } from './parse.ts';
 import { instruments, type MassiveInstrumentKind } from './symbols.ts';
 
 export type { MassiveInstrumentKind } from './symbols.ts';
@@ -46,6 +46,8 @@ interface AggregateRange {
   readonly to: number;
   readonly limit: number;
   readonly sort?: 'asc' | 'desc';
+  /** 跨假期的首个 session 可能从结算日前两晚开始。 */
+  readonly sessionStart?: number;
   readonly base?: string;
 }
 
@@ -71,7 +73,7 @@ export function futuresAggregateUrl(input: AggregateRange): string {
     `/futures/v1/aggs/${encodeURIComponent(input.ticker)}`,
     {
       resolution: FUTURES_RESOLUTION[input.timeframe],
-      'window_start.gte': nsOf(session ? dayFloor(input.from) - TIMEFRAME_MS['1d'] : input.from),
+      'window_start.gte': nsOf(session ? (input.sessionStart ?? dayFloor(input.from) - TIMEFRAME_MS['1d']) : input.from),
       'window_start.lte': nsOf(session ? dayFloor(input.to) - 1 : input.to),
       limit: Math.min(AGG_LIMIT_MAX, input.limit),
       sort: `window_start.${input.sort ?? 'desc'}`,
@@ -84,7 +86,7 @@ export function futuresAggregateUrl(input: AggregateRange): string {
 export async function readAggregateBars(
   options: MassiveHistoryOptions, port: EgressPort,
   range: AggregateRange & { readonly adjusted: boolean; readonly supplied?: Readonly<Record<string, string>> },
-): Promise<Bar[]> {
+): Promise<{ bars: Bar[]; complete: boolean }> {
   const futures = options.kind === 'futures';
   const input = { ...range, base: options.base };
   const body = await callMassive({
@@ -93,7 +95,14 @@ export async function readAggregateBars(
     auth: options.auth, bucket: instruments[options.kind].bucket, gate: options.gate, supplied: range.supplied,
   });
   const bars = (futures ? futuresBars : aggsBars)(body, range.timeframe);
-  return bars.filter((bar) => bar.eventTime >= range.from && bar.eventTime <= range.to);
+  const page = recordOf(body);
+  // 节日停报需要完整的 v2 响应。截断、坏行、未确认的空页都不能变成永久缺口断言。
+  const complete = !futures && page?.['status'] === 'OK' && !page['next_url']
+    && (page['results'] === undefined || Array.isArray(page['results']))
+    && (page['queryCount'] === undefined || Number(page['queryCount']) < range.limit * AGG[range.timeframe].base)
+    && page['resultsCount'] === bars.length && resultsOf(body).length === bars.length
+    && bars.length < range.limit;
+  return { bars: bars.filter((bar) => bar.eventTime >= range.from && bar.eventTime <= range.to), complete };
 }
 
 /**
@@ -124,7 +133,7 @@ export function massiveHistoryFacet(options: MassiveHistoryOptions): HistoryFace
       const from = Number.isFinite(q.from) ? (q.from as number) : to - limit * TIMEFRAME_MS[tf];
       const adjusted = options.kind === 'stock' && q.series.adjust === 'qfq';
 
-      const bars = await readAggregateBars(options, port, {
+      const { bars } = await readAggregateBars(options, port, {
         ticker, timeframe: tf, from, to, limit, adjusted, supplied: q.credentials,
       });
       return { bars: bars.slice(-limit) };
