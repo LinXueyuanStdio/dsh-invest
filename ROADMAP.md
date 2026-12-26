@@ -118,13 +118,13 @@ Deribit / Derive 的期权那部分仍是空的。
 | 美股 · [微牛](./integrations/dsh-invest-provider-webull/) | 测试、实盘 | 个人 Trading API 或合作应用的 Connect 令牌。授权码交换和续期在获准应用中完成 |
 | 美股 · [Tradier](./integrations/dsh-invest-provider-tradier/) / [TradeStation](./integrations/dsh-invest-provider-tradestation/) / [E*TRADE](./integrations/dsh-invest-provider-etrade/) | 测试、实盘 | 分环境配置凭据。E*TRADE 提交前需通过订单预览 |
 | 美元账户 · [Trading 212](./integrations/dsh-invest-provider-trading212/) | 测试、实盘 | 使用券商代码，委托查不到时核对历史成交 |
-| 美股 · [Robinhood](./integrations/dsh-invest-provider-robinhood/) | 实验性只读 | 需 Trading MCP 专用 OAuth 令牌及真实字段映射。仅验证了协议和样例映射，真实账户查询也待验证 |
+| 美股 · [Robinhood](./integrations/dsh-invest-provider-robinhood/) | 实验性只读 | 需 Trading MCP 专用 OAuth 令牌及真实字段映射。仅验证了协议和样例映射，真实账户核验及交易暂缓 |
 | 台股 · [富邦](./integrations/dsh-invest-provider-fubon/) | 测试、实盘 | 需配套 SDK。测试环境账务不能用于核算 |
 | 台股 · [永丰金](./integrations/dsh-invest-provider-shioaji/) | 实盘 | Shioaji 和电子凭证，交割银行余额不代表实际可买额 |
 | 日股 · [三菱 UFJ eSmart](./integrations/dsh-invest-provider-kabu/) | 测试、实盘 | kabu Station 特定口座，现金按证券端现货可买额展示 |
 | 韩股 · [韩国投资证券](./integrations/dsh-invest-provider-kis/) | 测试、实盘 | KIS 国内股票账户 |
 
-**尚未接入的三种协议**
+**暂缓接入的三种协议**
 
 - [国投证券 PTrade](https://www.sdicsc.com.cn/service/trading/software) 需确认获准的外部程序通信方式、账户及委托接口。
 - [华泰 MATIC](https://www.htsc.com/en/about/) 需取得股票现金账户双向委托协议或 SDK。手工导入算法参数不足以自动报撤单。
