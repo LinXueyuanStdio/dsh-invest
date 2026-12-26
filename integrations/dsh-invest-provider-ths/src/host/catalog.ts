@@ -1,6 +1,7 @@
 import type { CatalogFacet, EgressPort, SymbolRow, VenueManifest } from 'dsh-invest';
 import { ApiError, malformed, type Row, type ThsClient } from './api-client.ts';
 import { items } from './api-datasets.ts';
+import { historyOf, quotesOf, snapshotOf } from './prices.ts';
 import holidays from '../shared/holidays.json' with { type: 'json' };
 
 const exchanges = [
@@ -87,7 +88,10 @@ export function manifests(client: ThsClient): VenueManifest[] {
         clock: { timezone: 'Asia/Shanghai', holidays,
           sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }] },
       }],
-      facets: { catalog: catalog(client, market) },
+      facets: {
+        catalog: catalog(client, market), history: historyOf(client, market),
+        quote: quotesOf(client, market), snapshot: snapshotOf(client, market),
+      },
     };
   });
 }

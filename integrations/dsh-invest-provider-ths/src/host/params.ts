@@ -1,0 +1,47 @@
+import { invalid } from './api-client.ts';
+
+const dateFields = ['from', 'to', 'date', 'start_date', 'end_date', 'begin_date'];
+const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
+const stock = /^\d{6}\.(?:SH|SZ|BJ)$/iu;
+const index = /^\d{6}\.(?:SH|SZ|BJ|TI)$/iu;
+const code = /^[\w-]+\.[\w]+$/u;
+
+function checkCodes(path: string, value: string, plural: boolean) {
+  const list = value.split(',').map(s => s.trim());
+  const max = path.endsWith('-batch') ? 10 : path.endsWith('anomaly-analysis-stock') ? 50
+    : path.startsWith('/api/fund/performance/') ? 20 : 100;
+  const pattern = path.startsWith('/api/a-share/') ? stock : path.startsWith('/api/a-share-index/') ? index : code;
+  if (list.length > (plural || path.endsWith('/fund/market/snapshot') ? max : 1)
+    || list.some(s => !pattern.test(s))) invalid('Invalid THS symbol or batch size');
+}
+
+export function validateQuery(path: string, p: Record<string, string | number | boolean>) {
+  if (typeof p.thscode === 'string') checkCodes(path, p.thscode, false);
+  if (typeof p.thscodes === 'string') checkCodes(path, p.thscodes, true);
+  if ((p.start === undefined) !== (p.end === undefined)) invalid('Supply both start and end');
+  if (typeof p.start === 'number' && typeof p.end === 'number') {
+    const end = new Date(p.start);
+    end.setUTCFullYear(end.getUTCFullYear() + 10);
+    if (p.limit !== undefined || p.start > p.end || !Number.isFinite(+end) || p.end > +end) invalid('Invalid THS time range');
+  }
+  for (const field of dateFields) {
+    const value = p[field];
+    if (typeof value === 'string' && (!datePattern.test(value) || !Number.isFinite(Date.parse(value))
+        || new Date(value).toISOString().slice(0, 10) !== value)) invalid('Expected YYYY-MM-DD: ' + field);
+  }
+  const start = p.start_date ?? p.begin_date ?? p.from;
+  const end = p.end_date ?? p.to;
+  if (start !== undefined && end !== undefined && start > end) invalid('Inverted date range');
+  if (typeof p.date_ms === 'number' && (p.date_ms + 28_800_000) % 86_400_000 !== 0) invalid('Expected Shanghai midnight');
+  if (p.report && !/^\d{4}-[1-4]$/u.test(String(p.report))) invalid('Expected a report quarter');
+  if (path.endsWith('/returns') || path.endsWith('/drawdowns')) {
+    if (!!p.thscode === !!p.thscodes) invalid('Supply either thscode or thscodes');
+  }
+  if (path.includes('/news/flash/') && (!/^\d{1,19}$/u.test(String(p.seq)) || BigInt(String(p.seq)) > 9223372036854775807n)) invalid('Invalid news cursor');
+  if (typeof p.create_time_ms === 'number' && p.create_time_ms % 1000) invalid('Expected whole seconds in milliseconds');
+  if (typeof p.tab === 'string') {
+    let tabs: unknown;
+    try { tabs = JSON.parse(p.tab); } catch { invalid('Expected JSON tab array'); }
+    if (!Array.isArray(tabs) || !tabs.length || tabs.some(t => typeof t !== 'string' || !t.trim())) invalid('Invalid QDII categories');
+  }
+}

@@ -1,5 +1,6 @@
 import type { DatasetProvider } from 'dsh-invest';
 import { ApiError, invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
+import { validateQuery } from './params.ts';
 import { endpoints, type Endpoint } from './endpoints.ts';
 
 export function items(data: Row, key = 'item'): Row[] {
@@ -24,8 +25,10 @@ export function queryOf(route: Endpoint, input: Readonly<Row>) {
     } else if (typeof value === 'boolean' && spec.type === 'boolean') {
       params[key] = value;
     } else invalid('Invalid THS parameter: ' + key);
-    if (spec.enum && !spec.enum.includes(String(value)) && !spec.enum.includes(Number(value))) invalid('Invalid THS choice: ' + key);
+    if (spec.enum && !spec.enum.some(choice => choice === value)) invalid('Invalid THS choice: ' + key);
   }
+  validateQuery(route.path, params);
+  if (route.path.startsWith('/api/a-share/prices/historical')) params.adjust ??= 'none';
   return params;
 }
 

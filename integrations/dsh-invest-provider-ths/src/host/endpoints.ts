@@ -28,8 +28,19 @@ function endpoint(slug: string, path: string, zh: string, en: string, params: Re
   return { id: 'ths:api-' + slug, path, title: { zh, en }, params, collection };
 }
 
+function must(field: Field): Field { return { ...field, required: true }; }
+
 export const endpoints: Endpoint[] = [
-  endpoint('tickers', '/api/meta/tickers/list', '标的目录', 'Instruments', { asset_type: text, limit: int(1, 10000), offset: int() }),
-  endpoint('search', '/api/meta/tickers/search', '标的检索', 'Instrument search', { q: required, exchange: text, asset_type: text, limit: int(1, 50) }),
-  endpoint('trading-days', '/api/a-share/calendar/trading-days', '近一年 A 股交易日历', 'A-share trading days', {}),
+  endpoint('tickers', '/api/meta/tickers/list', '标的列表获取', 'Instrument directory',
+    { asset_type: text, limit: int(1, 10000), offset: int() }),
+  endpoint('search', '/api/meta/tickers/search', '标的检索', 'Instrument search',
+    { q: required, exchange: text, asset_type: text, limit: int(1, 50) }),
+  endpoint('trading-days', '/api/a-share/calendar/trading-days', '交易日历', 'A-share trading days',
+    {}),
+  endpoint('snapshot', '/api/a-share/prices/snapshot', '行情快照', 'A-share quotes',
+    { thscodes: text, limit: int(1, 1000), offset: int() }),
+  endpoint('historical', '/api/a-share/prices/historical', '历史 K 线', 'A-share bars',
+    { thscode: required, interval: must(choice('1d')), start: must(int()), end: must(int()), adjust: choice('none', 'forward', 'backward') }),
+  endpoint('historical-batch', '/api/a-share/prices/historical-batch', '批量历史 K 线', 'Batch A-share bars',
+    { thscodes: required, interval: must(choice('1d', '1w', '1mo')), start: must(int()), end: must(int()), adjust: choice('none', 'forward', 'backward') }),
 ];

@@ -1,0 +1,41 @@
+import { expect, it, vi } from 'vitest';
+import { ThsClient } from '../src/host/api-client.ts';
+import { manifests } from '../src/host/catalog.ts';
+
+const venue = manifests(new ThsClient(() => undefined, () => 'key'))[0]!;
+const { history, quote, snapshot } = venue.facets;
+const series = { venue: venue.id, family: 'stock', symbol: '600519', timeframe: '1d' } as const;
+const at = Date.parse('2026-06-17T00:00:00+08:00');
+const bar = { date_ms: at, open_price: 14, high_price: 15, low_price: 13, close_price: 13, volume: 1200, turnover: 16000 };
+export function port(data: unknown) {
+  const fetchJson = vi.fn(async (_url: string) => ({ status: 200, body: { code: 0, data } }));
+  return { fetchJson };
+}
+
+it('aligns to the trading date, deduplicates corrections, and defaults to unadjusted', async () => {
+  const api = port({ item: [{ ...bar, close_price: 14 }, bar] });
+  const { bars } = await history!.fetch({ series, to: at + 86400000 }, api);
+  expect(bars).toEqual([{ eventTime: Date.UTC(2026, 5, 17), open: 14, high: 15, low: 13, close: 13, amount: 16000, volume: 1200 }]);
+  expect(api.fetchJson.mock.calls[0]![0]).toContain('adjust=none');
+});
+
+it.each([['1w', 15, '1w'], ['1M', 1, '1mo']] as const)('uses the exact group and period start for %s', async (timeframe, date, interval) => {
+  const api = port({ item: [{ thscode: '600519.SH', item: [bar] }] });
+  const request = { series: { ...series, timeframe, adjust: 'qfq' as const }, to: at + 86400000 };
+  const { bars } = await history!.fetch(request, api);
+  expect(bars[0]!.eventTime).toBe(Date.UTC(2026, 5, date));
+  expect(api.fetchJson.mock.calls[0]![0]).toContain('interval=' + interval);
+  expect(api.fetchJson.mock.calls[0]![0]).toContain('adjust=forward');
+  await expect(history!.fetch(request, port({ item: [] }))).rejects.toMatchObject({ code: 'not-covered' });
+  await expect(history!.fetch(request, port({ item: [{ thscode: '600519.SH', item: [], timestamp: null }] }))).resolves.toEqual({ bars: [] });
+});
+
+it('reports missing targets and filters snapshots by exchange', async () => {
+  const api = port({ timestamp: at, total: 2, item: [
+    { thscode: '000001.SZ', last_price: 2 }, { thscode: '600519.SH', last_price: 13, price_change_ratio_pct: -1.7 },
+  ] });
+  const first = { venue: venue.id, ticker: '600519' };
+  const missing = { ...first, ticker: '600000' };
+  expect(await quote!.quote([first, missing], api)).toMatchObject({ rows: [{ ...first, price: 13, pct: -1.7, timestamp: at }], missing: [missing] });
+  expect(await snapshot!.read(api)).toMatchObject({ tickers: [{ ticker: '600519', price: 13 }] });
+});
