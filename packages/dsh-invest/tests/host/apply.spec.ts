@@ -313,6 +313,43 @@ describe('图表默认标的的凭据可用性', () => {
       write: async () => ({ token }),
     });
 
+  it('画像晚到时按常用市场更新首图，后续新图也遵循画像，优先于引导答案和 provider 顺序', async () => {
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    const invest = ctx.services.get('invest') as InvestRuntime;
+    const unregister = invest.provideVenues([
+      sampleManifest({
+        id: 'crypto', assetClass: 'crypto', order: 0,
+        defaultInstrument: { ticker: 'BTC/USDT', market: 'spot', region: 'crypto' },
+      }),
+      cnSource({ id: 'tencent', plugin: 'dsh-invest-provider-tencent-finance', order: 10 }),
+    ]);
+    try {
+      const initial = JSON.parse((await callRoute(ctx.routes, '/bootstrap')).body);
+      expect(initial.document.instrument.venue).toBe('crypto');
+      const endpoint = await readRecord();
+      const profile = { version: 1, updatedAt: '2026-11-18T00:00:00.000Z', markets: ['cn', 'crypto'] };
+      const saved = await callRoute(ctx.routes, '/actions/profile.set', {
+        'x-dsh-invest-token': endpoint.token,
+        'content-type': 'application/json',
+      }, { method: 'POST', body: JSON.stringify({ args: { profile } }) });
+      expect(JSON.parse(saved.body)).toMatchObject({ ok: true });
+      const after = JSON.parse((await callRoute(ctx.routes, '/charts')).body);
+      expect(after.charts).toMatchObject([{ slug: initial.charts.active, instrument: { venue: 'tencent', ticker: '600519' } }]);
+      const answers = await callRoute(ctx.routes, '/onboarding', {}, {
+        method: 'PUT', body: JSON.stringify({ status: 'dismissed', answers: { markets: ['crypto'], goal: 'watch' } }),
+      });
+      expect(answers.statusCode).toBe(200);
+      const created = await callRoute(ctx.routes, '/charts', {}, { method: 'POST', body: '{}' });
+      expect(created.statusCode).toBe(201);
+      const list = JSON.parse((await callRoute(ctx.routes, '/charts')).body);
+      expect(list.charts.map((chart: { instrument: unknown }) => chart.instrument))
+        .toMatchObject([{ venue: 'tencent', ticker: '600519' }, { venue: 'tencent', ticker: '600519' }]);
+    } finally {
+      unregister();
+    }
+  });
+
   it('源未声明默认标的时保持空图库', async () => {
     ctx = fakeCtx();
     apply(ctx as unknown as ApplyCtx, {});

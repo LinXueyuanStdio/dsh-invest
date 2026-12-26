@@ -1,21 +1,21 @@
 /**
  * 按引导里的市场偏好选新图的默认标的。
  *
- * 标的必须来自数据源自己声明的 `defaultInstrument`；这里只回答「哪条源的默认
- * 标的匹配这个市场」，不猜交易所、代码或市场轴。
+ * 标的必须来自 provider 声明的 `defaultInstrument`。建图时先按常用市场匹配，
+ * 没有匹配才按声明的顺序兜底。
  *
  * @module dsh-invest/shared/chart-defaults
  */
 
-import type { ChartInstrument } from './document.ts';
+import { DEFAULT_CHART_DOCUMENT, type ChartInstrument } from './document.ts';
 import type { OnboardingMarket } from './onboarding.ts';
 import type { PluginSourceInfo } from './sources.ts';
 
 /** 源是否真的能画图（有历史行情，而不是只有目录或详情）。 */
 function servesHistoryOf(source: PluginSourceInfo): boolean {
   const venue = source.venue;
-  if (venue === undefined) return false;
-  return venue.caps === undefined ? venue.timeframes.length > 0 : venue.caps.history !== undefined;
+  if (venue === undefined || venue.timeframes.length === 0) return false;
+  return venue.caps === undefined || venue.caps.history !== undefined;
 }
 
 /**
@@ -52,7 +52,7 @@ function declaredInstrument(source: PluginSourceInfo): ChartInstrument | undefin
   };
 }
 
-/** 从调用方可用的源中，按声明顺序选第一个能画图的默认标的。 */
+/** 没有匹配偏好时，按 provider 声明的 order 取第一个可画的默认标的。 */
 export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): ChartInstrument | undefined {
   for (const source of orderedSources(sources)) {
     const instrument = declaredInstrument(source);
@@ -65,6 +65,10 @@ export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): Chart
 export interface PreferredDefaultInstrumentOptions {
   /** 当前这个源是否真的可用；缺省只认无需凭据的源。 */
   readonly available?: (source: PluginSourceInfo) => boolean;
+}
+
+function withoutCredentials(source: PluginSourceInfo): boolean {
+  return source.venue?.requiresApiKey !== true;
 }
 
 /** 源声明的默认标的是否属于这个引导市场（资产类别已由外层按优先级筛选）。 */
@@ -90,19 +94,39 @@ export function preferredDefaultInstrument(
   markets: readonly OnboardingMarket[],
   options: PreferredDefaultInstrumentOptions = {},
 ): ChartInstrument | undefined {
+  if (markets.length === 0) return undefined;
+  const available = options.available ?? withoutCredentials;
   const ordered = orderedSources(sources);
   for (const market of markets) {
     for (const assetClass of MARKET_ASSET_CLASSES[market] ?? [undefined]) {
       for (const source of ordered) {
-        if (source.assetClass !== assetClass) continue;
-        const available = options.available === undefined
-          ? source.venue?.requiresApiKey !== true
-          : options.available(source);
-        if (!available) continue;
+        if (source.assetClass !== assetClass || !available(source)) continue;
         const instrument = declaredInstrument(source);
         if (instrument !== undefined && matchesMarket(source, instrument, market)) return instrument;
       }
     }
   }
   return undefined;
+}
+
+/** 一次选择的结果。pending 表示尚未匹配用户偏好。 */
+export interface ChartDefaults {
+  readonly instrument: ChartInstrument;
+  readonly timeframe: string;
+  readonly pending: boolean;
+}
+
+/** 新图优先匹配常用市场；无匹配才用提供方声明的默认标的。 */
+export function chartDefaultsOf(
+  sources: readonly PluginSourceInfo[],
+  markets: readonly OnboardingMarket[],
+  options: PreferredDefaultInstrumentOptions = {},
+): ChartDefaults | undefined {
+  const preferred = preferredDefaultInstrument(sources, markets, options);
+  const instrument = preferred ?? defaultInstrumentOf(sources.filter(options.available ?? withoutCredentials));
+  if (instrument === undefined) return undefined;
+  const frames = sources.find((source) => source.id === instrument.venue)?.venue?.timeframes ?? [];
+  const timeframe = frames.includes(DEFAULT_CHART_DOCUMENT.timeframe) ? DEFAULT_CHART_DOCUMENT.timeframe : frames[0];
+  if (timeframe === undefined) return undefined;
+  return { instrument, timeframe, pending: preferred === undefined };
 }

@@ -10,7 +10,7 @@
  * @module dsh-invest/host/onboarding/actions
  */
 
-import { codedError } from '../../shared/actions.ts';
+import { codedError, type ActionRunContext } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import {
   normalizeProfile,
@@ -29,12 +29,14 @@ import type { OnboardingStore } from './store.ts';
  * @param registry - 宿主动作注册表。
  * @param store - 全局状态存储（惰性解析；缺席时动作回 not-implemented）。
  * @param log - 诊断出口（读失败时说一句，不让用户只看到空结果）。
+ * @param onProfileSaved - 画像落盘后，按调用方的工作区更新待定首图。
  * @returns 幂等 disposer。
  */
 export function registerOnboardingActions(
   registry: ActionRegistry,
   store: () => OnboardingStore | undefined,
   log?: InvestLogger,
+  onProfileSaved?: (context: ActionRunContext) => Promise<void>,
 ): () => void {
   const disposeHint = registry.describe(
     'profile',
@@ -75,7 +77,7 @@ export function registerOnboardingActions(
     },
     idempotency: 'mutable',
     timeoutMs: 5_000,
-    async run(args) {
+    async run(args, context) {
       const target = store();
       if (target === undefined) throw codedError('not-implemented', '这个部署没有接上画像存储。');
       const input = typeof args === 'object' && args !== null ? args as Record<string, unknown> : {};
@@ -113,7 +115,9 @@ export function registerOnboardingActions(
         throw codedError('bad-args', 'profile 不合法：至少需要 version:1、updatedAt 与非空 markets，枚举值必须认识');
       }
       try {
-        return { profile: await target.writeProfile(normalized) };
+        const profile = await target.writeProfile(normalized);
+        await onProfileSaved?.(context ?? {});
+        return { profile };
       } catch (error) {
         log?.warn(`写入画像失败：${error instanceof Error ? error.message : String(error)}`);
         throw codedError('script-error', `写入画像失败：${error instanceof Error ? error.message : String(error)}`);

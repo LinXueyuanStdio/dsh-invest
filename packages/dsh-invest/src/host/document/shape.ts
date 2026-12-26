@@ -416,6 +416,12 @@ export function parseDocument(raw: unknown): DocumentParseResult {
    */
   const passthrough = { ...raw };
   delete passthrough['symbol'];
+  // 待定标记损坏时保留用户当前的图，不再自动切换标的。
+  if (raw.defaultInstrumentPending !== undefined && raw.defaultInstrumentPending !== true) {
+    const pending = parseChartInstrument(raw.defaultInstrumentPending);
+    if (pending.ok) passthrough['defaultInstrumentPending'] = pending.value;
+    else delete passthrough['defaultInstrumentPending'];
+  }
   return {
     ok: true,
     doc: {

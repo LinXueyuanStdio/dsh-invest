@@ -27,6 +27,13 @@ function ok(raw: unknown): ChartDocument {
   return result.doc;
 }
 
+test('待定标的损坏时仍能读取用户的图，丢弃待定标记', () => {
+  const current = { venue: 'saved', ticker: 'USER' };
+  const doc = ok(valid({ instrument: current, defaultInstrumentPending: { ticker: 'broken' } }));
+  expect(doc.instrument).toEqual(current);
+  expect(doc.defaultInstrumentPending).toBeUndefined();
+});
+
 /** 一份填满数组项的合法文档。 */
 function populated(): Record<string, unknown> {
   return valid({

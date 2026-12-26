@@ -14,7 +14,10 @@ import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
 
 /** 已有可用数据源的工作区，供需要初始图的用例使用。 */
 export function seededCharts(root: string): ChartsStore {
-  return createChartsStore({ root, defaults: () => ({ preferred: DEFAULT_CHART_DOCUMENT.instrument }) });
+  return createChartsStore({
+    root,
+    defaults: () => ({ instrument: DEFAULT_CHART_DOCUMENT.instrument, timeframe: '60', pending: false }),
+  });
 }
 
 /** 造一个图库替身：只有 `slug` 这一张图。 */

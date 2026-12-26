@@ -290,8 +290,8 @@ import {
   type WorkspaceHints,
   type WorkspaceRegistryLike,
 } from './host/workspace.ts';
-import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type ChartOrigin } from './shared/document.ts';
-import { defaultInstrumentOf, preferredDefaultInstrument } from './shared/chart-defaults.ts';
+import type { ChartDocument, ChartOrigin } from './shared/document.ts';
+import { chartDefaultsOf } from './shared/chart-defaults.ts';
 import type { WatchlistHostService, WatchlistScope } from './shared/watchlist.ts';
 import { watchlistFieldCatalog, type WatchlistFieldDecl } from './shared/watchlist-fields.ts';
 import { describeError } from './shared/errors.ts';
@@ -1987,7 +1987,7 @@ async function writeProfileRoute(
     : {};
   try {
     const profile = await store.writeProfile(input['profile'] as import('./shared/onboarding.ts').InvestmentProfile);
-    await adoptDefaultChartInstrument(req, extras, log);
+    await adoptDefaultChartInstrument(sessionHintOf(req), extras, log);
     sendJson(res, 200, { profile });
   } catch (error) {
     if (error instanceof TypeError) {
@@ -2015,15 +2015,15 @@ async function serveOnboarding(res: HttpResponseLike, extras: InvestHandlerExtra
 
 /** 偏好写成功后补一次自动默认图的标的；失败只记诊断，不回滚已落盘的偏好。 */
 async function adoptDefaultChartInstrument(
-  req: HttpRequestLike,
-  extras: InvestHandlerExtras | undefined,
+  hints: WorkspaceHints,
+  extras: Pick<InvestHandlerExtras, 'charts' | 'notifyDisplay'> | undefined,
   log: InvestLogger,
 ): Promise<void> {
   try {
-    const charts = await extras?.charts?.(sessionHintOf(req));
+    const charts = await extras?.charts?.(hints);
     if (charts === undefined) return;
     if (await charts.adoptDefaultInstrument()) {
-      extras?.notifyDisplay?.(agentSessionOf(req), 'chart.set_symbol');
+      extras?.notifyDisplay?.(typeof hints.sessionId === 'string' ? hints.sessionId : undefined, 'chart.set_symbol');
     }
   } catch (error) {
     log.warn(`按市场偏好更新默认图表失败：${describeError(error)}`);
@@ -2065,7 +2065,7 @@ async function writeOnboarding(
       ...(answers === undefined ? {} : { answers }),
       ...(templates === undefined ? {} : { templates }),
     });
-    if (state.answers !== undefined) await adoptDefaultChartInstrument(req, extras, log);
+    if (state.answers !== undefined) await adoptDefaultChartInstrument(sessionHintOf(req), extras, log);
     sendJson(res, 200, await onboardingBody(state, extras));
   } catch (error) {
     if (error instanceof TypeError) {
@@ -6276,7 +6276,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /** 画像优先于引导答案。未选市场时也只能用已注册且可用的源。 */
   const chartDefaults = async (root: string) => {
     const sources = sourceRegistry.list();
-    if (sources.length === 0) return {};
+    if (sources.length === 0) return undefined;
     const profile = await onboardingStore.readProfile();
     const onboarding = profile === undefined ? await onboardingStore.readOnboarding() : undefined;
     const markets = profile?.markets ?? onboarding?.answers?.markets ?? [];
@@ -6297,14 +6297,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
     const available = (source: PluginSourceInfo) => source.venue?.requiresApiKey !== true
       || (source.plugin !== undefined && configuredPlugins.has(source.plugin));
-    const preferred = preferredDefaultInstrument(sources, markets, { available });
-    const fallback = defaultInstrumentOf(sources.filter(available));
-    const instrument = preferred ?? fallback;
-    if (instrument === undefined) return {};
-    const frames = sources.find((source) => source.id === instrument.venue)?.venue?.timeframes ?? [];
-    const timeframe = frames.includes(DEFAULT_CHART_DOCUMENT.timeframe) ? DEFAULT_CHART_DOCUMENT.timeframe : frames[0];
-    if (timeframe === undefined) return {};
-    return { preferred, fallback, timeframe };
+    return chartDefaultsOf(sources, markets, { available });
   };
   const chartsByRoot = new Map<string, ChartsStore>();
   const chartsStoreFor = (root: string): ChartsStore => {
@@ -6703,8 +6696,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     workspaceRoot: (hints) => resolveWorkspace.resolve(hints),
     describeSecret: (ref, workspaceRoot) => investRuntime.credentials.describe(ref, workspaceRoot),
 }), 'dsh-invest: settings actions');
+  const notifyDisplay = (sessionId: string | undefined, action: string) => channel.notifyDisplay(sessionId, action);
   ctx.effect(
-    () => registerOnboardingActions(hostActions, () => onboardingStore, log),
+    () => registerOnboardingActions(hostActions, () => onboardingStore, log,
+      (context) => adoptDefaultChartInstrument(context, { charts, notifyDisplay }, log)),
     'dsh-invest: onboarding actions',
   );
   /*
@@ -7021,7 +7016,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           catalog: catalogFor,
           settings: (hints) => runtime.settings(hints),
           onboarding: () => onboardingStore,
-          notifyDisplay: (sessionId, action) => channel.notifyDisplay(sessionId, action),
+          notifyDisplay,
           skillAvailable: () => skillsAvailable,
           trading: tradingFor,
           liveSession: (hints, input) => liveSessionFor(hints, input.agentSessionId, input.force === true),

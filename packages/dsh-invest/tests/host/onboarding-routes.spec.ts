@@ -13,7 +13,7 @@ import { createOnboardingStore } from '../../src/host/onboarding/store.ts';
 import { registerOnboardingActions } from '../../src/host/onboarding/actions.ts';
 import { createChartsStore } from '../../src/host/charts/index.ts';
 import { createActionRegistry } from '../../src/shared/actions/registry.ts';
-import { defaultInstrumentOf, preferredDefaultInstrument } from '../../src/shared/chart-defaults.ts';
+import { chartDefaultsOf } from '../../src/shared/chart-defaults.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import type { PluginSourceInfo } from '../../src/shared/sources.ts';
 import { sourceInfoOf } from '../../src/host/sources/project.ts';
@@ -190,10 +190,7 @@ describe('引导偏好 → 默认图表标的', () => {
       defaults: async () => {
         const profile = await onboarding.readProfile();
         const answers = profile === undefined ? (await onboarding.readOnboarding()).answers : undefined;
-        return {
-          preferred: preferredDefaultInstrument(sources, profile?.markets ?? answers?.markets ?? []),
-          fallback: defaultInstrumentOf(sources),
-        };
+        return chartDefaultsOf(sources, profile?.markets ?? answers?.markets ?? []);
       },
     });
     await charts.list();

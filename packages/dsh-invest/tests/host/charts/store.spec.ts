@@ -76,7 +76,7 @@ describe('默认标的跟随引导偏好', () => {
   };
 
   test('初始图与新图都用偏好的默认标的', async () => {
-    const store = createChartsStore({ root: dir, defaults: () => ({ preferred: cn }) });
+    const store = createChartsStore({ root: dir, defaults: () => ({ instrument: cn, timeframe: '60', pending: false }) });
     const first = await store.list();
     expect(first.charts[0]?.instrument).toEqual(cn);
     expect(first.charts[0]?.slug).toBe('tencent-600519-60');
@@ -89,7 +89,14 @@ describe('默认标的跟随引导偏好', () => {
 
   test('偏好晚到时，自动建出来的初始图补一次默认标的，之后不再跟着偏好变', async () => {
     let preferred: ChartInstrument | undefined;
-    const store = createChartsStore({ root: dir, defaults: () => ({ preferred, fallback: DEFAULT_CHART_DOCUMENT.instrument }) });
+    const store = createChartsStore({
+      root: dir,
+      defaults: () => ({
+        instrument: preferred ?? DEFAULT_CHART_DOCUMENT.instrument,
+        timeframe: '60',
+        pending: preferred === undefined,
+      }),
+    });
     const first = await store.list();
     const slug = first.charts[0]!.slug;
     expect(first.charts[0]?.instrument).toEqual(DEFAULT_CHART_DOCUMENT.instrument);
@@ -112,9 +119,41 @@ describe('默认标的跟随引导偏好', () => {
     expect((await store.list()).charts[0]?.instrument).toEqual(cn);
   });
 
+  test('偏好晚到前插件优先级变化，仍能识别未改过的首图', async () => {
+    const initial = createChartsStore({ root: dir, defaults: () => ({ instrument: cn, timeframe: '60', pending: true }) });
+    expect((await initial.list()).charts[0]?.instrument).toEqual(cn);
+    const preferred = { venue: 'us', ticker: 'AAPL' };
+    const reopened = createChartsStore({
+      root: dir,
+      defaults: () => ({ instrument: preferred, timeframe: '60', pending: false }),
+    });
+    expect(await reopened.adoptDefaultInstrument()).toBe(true);
+    expect((await reopened.list()).charts[0]?.instrument).toEqual(preferred);
+  });
+
+  test('用户换到的标的恰好成了新的兜底标的，偏好晚到仍尊重手动选择', async () => {
+    const initial = createChartsStore({ root: dir, defaults: () => ({ instrument: cn, timeframe: '60', pending: true }) });
+    const { active } = await initial.list();
+    const opened = await initial.open(active!);
+    const before = await opened?.load();
+    if (opened === undefined || before?.ok !== true) throw new Error('自动图没有建出来');
+    const manual = { venue: 'us', ticker: 'AAPL' };
+    await opened.commit({ instrument: manual }, before.doc.revision);
+    const reopened = createChartsStore({ root: dir, defaults: () => ({ instrument: cn, timeframe: '60', pending: false }) });
+    expect(await reopened.adoptDefaultInstrument()).toBe(false);
+    expect((await reopened.list()).charts[0]?.instrument).toEqual(manual);
+  });
+
   test('自动图里的标的被用户换掉后，偏好晚到也不覆盖它', async () => {
     let preferred: ChartInstrument | undefined;
-    const store = createChartsStore({ root: dir, defaults: () => ({ preferred, fallback: DEFAULT_CHART_DOCUMENT.instrument }) });
+    const store = createChartsStore({
+      root: dir,
+      defaults: () => ({
+        instrument: preferred ?? DEFAULT_CHART_DOCUMENT.instrument,
+        timeframe: '60',
+        pending: preferred === undefined,
+      }),
+    });
     const first = await store.list();
     const slug = first.charts[0]!.slug;
     const opened = await store.open(slug);
@@ -131,7 +170,7 @@ describe('默认标的跟随引导偏好', () => {
   });
 
   test('显式文档建图不套偏好，也不留待补标记', async () => {
-    const store = createChartsStore({ root: dir, defaults: () => ({ preferred: cn }) });
+    const store = createChartsStore({ root: dir, defaults: () => ({ instrument: cn, timeframe: '60', pending: false }) });
     const imported = { ...DEFAULT_CHART_DOCUMENT, defaultInstrumentPending: true };
     const created = await store.create({ document: imported });
     const opened = await store.open(created.slug);
@@ -573,6 +612,7 @@ describe('replace（整份替换，更新用）', () => {
     const result = await store.replace(slug, {
       ...DEFAULT_CHART_DOCUMENT,
       name: 'Replaced',
+      defaultInstrumentPending: DEFAULT_CHART_DOCUMENT.instrument,
       instrument: { venue: 'binance', ticker: 'ETHUSDT' },
       studies: [],
     }, before.doc.revision);
@@ -580,6 +620,7 @@ describe('replace（整份替换，更新用）', () => {
     expect(result).toMatchObject({ ok: true, revision: before.doc.revision + 1 });
     const after = await (await store.open(slug))!.load();
     expect(after.ok && after.doc.name).toBe('Replaced');
+    expect(after.ok && after.doc.defaultInstrumentPending).toBeUndefined();
     expect(after.ok && after.doc.instrument).toEqual({ venue: 'binance', ticker: 'ETHUSDT' });
 
     const trash = await readdir(join(chartsRoot(dir), '.trash'));

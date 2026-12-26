@@ -22,6 +22,7 @@ import type {
   ChartInstrument,
   ChartOrigin,
 } from '../../shared/document.ts';
+import type { ChartDefaults } from '../../shared/chart-defaults.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../shared/document.ts';
 import { createDocumentStore, type DocumentStore } from '../document/index.ts';
 import type { CommitResult } from '../document/store.ts';
@@ -47,19 +48,12 @@ export interface CreateChartInput {
   origin?: ChartOrigin;
 }
 
-/** 从 provider 声明中选出的标的和周期。 */
-interface ChartDefaults {
-  readonly timeframe?: string;
-  readonly preferred?: ChartInstrument | undefined;
-  readonly fallback?: ChartInstrument | undefined;
-}
-
 /** 图库依赖：工作区根、诊断出口与可选的用户默认标的。 */
 export interface CreateChartsStoreOptions {
   readonly root: string;
   readonly warn?: (message: string) => void;
   /** 只从可用源选择，偏好未匹配时按源顺序取默认标的。 */
-  readonly defaults?: () => ChartDefaults | Promise<ChartDefaults>;
+  readonly defaults?: () => ChartDefaults | undefined | Promise<ChartDefaults | undefined>;
 }
 
 /** 图库里可以直接拒绝的业务失败（路由据此给 400/409，而不是 500）。 */
@@ -118,11 +112,7 @@ function sameInstrumentIdentity(left: ChartInstrument, right: ChartInstrument): 
 }
 
 /** 自动建图用的全新文档；共享常量里的数组不交给后续写入。 */
-function freshDefaultDocument(
-  instrument: ChartInstrument,
-  pending: boolean,
-  timeframe = DEFAULT_CHART_DOCUMENT.timeframe,
-): ChartDocument {
+function freshDefaultDocument({ instrument, pending, timeframe }: ChartDefaults): ChartDocument {
   return {
     ...DEFAULT_CHART_DOCUMENT,
     instrument,
@@ -131,7 +121,7 @@ function freshDefaultDocument(
     studies: [],
     drawings: [],
     reports: [],
-    ...(pending ? { defaultInstrumentPending: true } : {}),
+    ...(pending ? { defaultInstrumentPending: instrument } : {}),
   };
 }
 
@@ -254,19 +244,18 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
   };
   let ensuring: Promise<void> | undefined;
 
-  const defaults = async (): Promise<ChartDefaults> => {
+  const defaults = async (): Promise<ChartDefaults | undefined> => {
     try {
-      return await options.defaults?.() ?? {};
+      return await options.defaults?.();
     } catch (error) {
       options.warn?.(`读取默认图表标的失败：${error instanceof Error ? error.message : String(error)}`);
-      return {};
+      return undefined;
     }
   };
 
   const newDocument = async (): Promise<ChartDocument | undefined> => {
-    const { preferred, fallback, timeframe } = await defaults();
-    const instrument = preferred ?? fallback;
-    return instrument === undefined ? undefined : freshDefaultDocument(instrument, preferred === undefined, timeframe);
+    const selected = await defaults();
+    return selected === undefined ? undefined : freshDefaultDocument(selected);
   };
 
   /** 目录下可寻址的图（点开头跳过，非法 slug 跳过）。 */
@@ -545,15 +534,16 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
       const store = storeFor(slug);
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const loaded = await store.load();
-        if (!loaded.ok || loaded.doc.defaultInstrumentPending !== true) break;
-        // 没有待定图时不读取偏好和凭据状态；一次偏好变更只选择一次默认标的。
+        if (!loaded.ok || !loaded.doc.defaultInstrumentPending) break;
         selected ??= await defaults();
-        const { preferred, fallback, timeframe } = selected;
-        if (preferred === undefined) return false;
-        const seed = fallback !== undefined && sameInstrumentIdentity(loaded.doc.instrument, fallback);
+        if (selected === undefined || selected.pending) return false;
+        const original = loaded.doc.defaultInstrumentPending === true
+          ? DEFAULT_CHART_DOCUMENT.instrument
+          : loaded.doc.defaultInstrumentPending;
+        const seed = sameInstrumentIdentity(loaded.doc.instrument, original);
         const result = await store.commit(
           seed
-            ? { instrument: preferred, ...(timeframe === undefined ? {} : { timeframe }), defaultInstrumentPending: undefined }
+            ? { instrument: selected.instrument, timeframe: selected.timeframe, defaultInstrumentPending: undefined }
             : { defaultInstrumentPending: undefined },
           loaded.doc.revision,
         );
@@ -670,7 +660,7 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
       } catch {
         // 文件本来就不在（缺 chart.json 的图）：没有旧版本可备份，继续替换。
       }
-      const result = await store.replace(document, baseRevision);
+      const result = await store.replace(withoutPendingDefault(document), baseRevision);
       // 失败时也丢：文件可能已经动了，让下一次列表重读比赌身份更便宜。
       forgetSummary(slug);
       return result;
