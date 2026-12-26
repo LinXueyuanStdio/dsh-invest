@@ -6,7 +6,7 @@
 
 ```text
 dataset:  ths:hot-list     （排名 / 人气值 / 涨跌幅 / 排名变化 / 题材归因 / 概念标签）
-dataset:  ths:northbound   （沪股通 / 深股通分钟累计净买入）
+dataset:  ths:northbound   （沪股通 / 深股通分钟序列，单位未核实）
 dataset:  ths:limit-up     （涨停池 + 封板率 / 炸板 / 跌停）
 dataset:  ths:hot-reason   （当日强势股 + 人工题材归因）
 dataset:  ths:lockup       （限售解禁日历；含是否为实际值）

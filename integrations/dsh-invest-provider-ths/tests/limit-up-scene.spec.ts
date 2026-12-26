@@ -9,7 +9,7 @@ describe('toLimitUpScene', () => {
   it('firstSealAt → time，文字连板原样，缺字段省略', () => {
     const payload = toLimitUpScene({
       date: '2026-12-03',
-      rows: [
+      items: [
         {
           ticker: '600212', name: '绿能慧充', price: 10.2, changePct: 10.02,
           streak: '2天2板', reason: '储能+充电桩', boardType: '换手板',
@@ -32,6 +32,6 @@ describe('toLimitUpScene', () => {
 
   it('坏载荷不抛', () => {
     expect(toLimitUpScene(null)).toEqual({ rows: [] });
-    expect(toLimitUpScene({ rows: 'x' })).toEqual({ rows: [] });
+    expect(toLimitUpScene({ items: 'x' })).toEqual({ rows: [] });
   });
 });

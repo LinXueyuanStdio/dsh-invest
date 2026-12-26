@@ -10,6 +10,8 @@ import {
   paramsOf,
   thsDatasets,
 } from '../src/host/datasets.ts';
+import { limitUpRowsOf, limitUpCardOf } from '../src/host/rankings.ts';
+import { toLimitUpScene } from '../src/host/scene-adapt.ts';
 import { NORTHBOUND_URL } from '../src/shared/datasets.ts';
 
 /** 真实响应的一角（2026-11-18 抓取，截到 3 行）。 */
@@ -360,6 +362,12 @@ describe('涨停揭秘', () => {
     expect(calls[0]).toContain('limit=2');
     expect(calls[0]).toContain('filter=HS,GEM2STAR');
     expect(payload.items).toHaveLength(2);
+    const market = toLimitUpScene(payload);
+    expect(market.count).toBe(40);
+    expect(market.rows).toHaveLength(2);
+    expect(market.rows[0]!.ticker).toBe('002463');
+    expect(limitUpRowsOf(payload).rows[0]!.ticker).toBe('002463');
+    expect(limitUpCardOf(payload)).toMatchObject({ count: 40, rows: [expect.objectContaining({ ticker: '002463' }), expect.anything()] });
 
     await expect(dataset!.read({
       params: { date: '2026/11/17' }, port: egress, signal: new AbortController().signal,

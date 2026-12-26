@@ -27,15 +27,16 @@ function text(value: unknown): string | undefined {
 
 /**
  * `ths:limit-up` → `market:a-share-limit-up`。
- * @param data - dataset 载荷（`{date, rows:[{ticker,name,...}]}`）。
+ * @param data - dataset 载荷（`{date, items:[{ticker,name,...}]}`）。
  * @returns 场景载荷。
  */
 export function toLimitUpScene(data: unknown): {
   date?: string;
+  count?: number;
   rows: Array<Record<string, unknown>>;
 } {
-  const payload = (data ?? {}) as { date?: unknown; rows?: unknown };
-  const rows = Array.isArray(payload.rows) ? (payload.rows as Row[]) : [];
+  const payload = (data ?? {}) as { date?: unknown; items?: unknown; stats?: { limitUp?: { today?: { count?: unknown } } } };
+  const rows = Array.isArray(payload.items) ? (payload.items as Row[]) : [];
   const out: Array<Record<string, unknown>> = [];
   for (const row of rows) {
     const ticker = text(row['ticker']);
@@ -62,5 +63,6 @@ export function toLimitUpScene(data: unknown): {
     });
   }
   const date = text(payload.date);
-  return { ...(date === undefined ? {} : { date }), rows: out };
+  const count = num(payload.stats?.limitUp?.today?.count);
+  return { ...(count === undefined ? {} : { count }), ...(date === undefined ? {} : { date }), rows: out };
 }

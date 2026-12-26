@@ -463,7 +463,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
   const northbound: DatasetProvider = {
     id: NORTHBOUND_DATASET,
     title: { zh: '北向资金', en: 'Northbound flow' },
-    description: { zh: '沪股通/深股通分钟累计净买入（亿元；深股通上游只回很短一段）', en: 'Minute cumulative northbound net buying in CNY 100m; the Shenzhen channel is partial upstream' },
+    description: { zh: '沪股通与深股通分钟序列，单位未核实，深股通数据可能不完整', en: 'Northbound minute series with unverified units and potentially partial Shenzhen coverage' },
     minIntervalMs: DATASET_MIN_INTERVAL_MS,
     async read(ctx) {
       const body = await fetchBody(ctx, NORTHBOUND_URL, '同花顺北向资金');
