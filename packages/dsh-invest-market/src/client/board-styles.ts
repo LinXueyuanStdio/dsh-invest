@@ -408,4 +408,24 @@ ${INSIGHT_CSS}
   .dsh-invest-market-drill,
   .dsh-invest-market-research-tools input { min-height: 40px; }
 }
+
+.dsh-invest-market-period { margin-block: 6px; font-size: 13px; }
+.dsh-invest-market-period-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.dsh-invest-market-period-tools > button { min-height: 34px; margin-left: 0; font-size: 13px; }
+.dsh-invest-market-period-tools .dsh-invest-market-segments { margin: 0; }
+.dsh-invest-market-period small { display: block; font-size: 12px; color: var(--market-text-soft); }
+.dsh-invest-market-period-grid {
+  display: grid; gap: 0 24px; margin-top: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+.dsh-invest-market-period-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 32% minmax(68px, auto); align-items: center;
+  gap: 8px; padding-block: 9px; border-top: 1px solid var(--market-divider); font-variant-numeric: tabular-nums;
+}
+.dsh-invest-market-member-report { padding-block: 10px; border-top: 1px solid var(--market-divider); min-width: 0; }
+.dsh-invest-market-member-report .dsh-invest-market-reading { margin-bottom: 0; }
+.dsh-invest-market-period-row > span { overflow-wrap: anywhere; }
+.dsh-invest-market-period-row > small { grid-column: 2 / -1; text-align: end; }
+.dsh-invest-market-period-row b { text-align: end; }
+.dsh-invest-market-period-row .dsh-invest-market-chart { height: 36px; width: 100%; }
 `;

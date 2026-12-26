@@ -96,7 +96,16 @@ function entry(id: string, category: SceneCategoryId, zh: string, en: string): S
   return { id, version: 1, title: scenePath(category, { zh, en }), validate };
 }
 
+export const MEMBER_REPORTS = {
+  income: 'instrument:member-income',
+  balance: 'instrument:member-balance',
+  cashFlow: 'instrument:member-cash-flow',
+} as const;
+
 export const RESEARCH_SCENES = [
+  entry(MEMBER_REPORTS.income, 'a-share', '成分股年报 · 利润表', 'Member annual income statements'),
+  entry(MEMBER_REPORTS.balance, 'a-share', '成分股年报 · 资产负债表', 'Member annual balance sheets'),
+  entry(MEMBER_REPORTS.cashFlow, 'a-share', '成分股年报 · 现金流量表', 'Member annual cash flows'),
   entry('market:fund-search', 'etf', '查找场外基金', 'Find mutual funds'),
   entry('market:manager-experience', 'etf', '任职履历', 'Management history'),
   entry('market:skyrocket', 'a-share', '人气飙升', 'Rising popularity'),

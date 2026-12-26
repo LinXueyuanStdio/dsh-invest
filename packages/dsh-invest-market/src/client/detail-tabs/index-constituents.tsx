@@ -102,6 +102,7 @@ function ConstituentsBody(props: {
         </div>
         <ConstituentList
           key={`${source.id}:${state.status === 'ready' ? state.source ?? '' : ''}:${index ?? board}`}
+          reportData={ctx.warm ? undefined : deps.data}
           rows={listRows}
           t={t}
           locale={locale}

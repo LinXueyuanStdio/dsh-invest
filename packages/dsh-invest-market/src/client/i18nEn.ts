@@ -7,6 +7,14 @@
 import type { DictKey } from './i18nZh.ts';
 
 export const DICT_EN = {
+  'members.annual': 'Annual reports · first {n} A-shares',
+  'returns.index': 'Index returns',
+  'returns.etf': 'Top ETFs by turnover · returns',
+  'returns.days': '{n}D',
+  'returns.close': 'Index closes',
+  'returns.adjusted': 'Forward-adjusted closes',
+  'returns.insufficient': 'Insufficient data',
+  'returns.chart': '{name} over {n} trading days',
   'depth.curveMissing': 'Enable the ChinaBond provider to view yield curves.',
   'depth.barsHint': 'Dashed median · select a bar',
   'depth.recovery': 'Gain to recover',

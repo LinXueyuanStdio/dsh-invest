@@ -7,6 +7,14 @@
  */
 
 export const DICT_ZH = {
+  'members.annual': '查看年报 · 前 {n} 只 A 股',
+  'returns.index': '指数阶段涨跌',
+  'returns.etf': '成交额榜 ETF 阶段涨跌',
+  'returns.days': '{n} 日',
+  'returns.close': '指数收盘点位',
+  'returns.adjusted': '前复权收盘价',
+  'returns.insufficient': '数据不足',
+  'returns.chart': '{name} 近 {n} 个交易日走势',
   'depth.curveMissing': '启用中债数据源后可查看收益率曲线。',
   'depth.barsHint': '虚线为中位数，选柱看明细',
   'depth.recovery': '回到前高所需涨幅',

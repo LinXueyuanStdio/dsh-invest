@@ -38,11 +38,21 @@ A 股默认不复权。显式指定复权的行情请求支持前复权和后复
 | 首页 · 资讯 | 分类快讯、增量更新、历史翻页、正文和热门专题。 |
 | 标的详情 | A 股集合竞价、人气走势、异动解读、机构交易与营业部、财务报表和指标、估值、分红、新闻公告与公告解读。另有指数成分和 ETF 持仓。 |
 
-109 个官方数据集中，94 个接入页面场景。目录、行情和详情还直接使用 `tickers`、`snapshot`、
+109 个官方数据集中，99 个接入页面场景。目录、行情和详情还直接使用 `tickers`、`snapshot`、
 `historical`、`historical-batch`、`index-snapshot`、`index-history`、`fund-snapshot`、
-`fund-history` 和 `timeline`。以下 6 个仅提供数据集查询。批量报表（`income-batch`、
-`balance-batch`、`cash-flow-batch`）和批量历史（`index-history-batch`、`fund-history-batch`）
-没有多标的对比页。基金诊断（`fund-diagnosis`）的部分指标缺少明确解释，页面暂不展示。
+`fund-history` 和 `timeline`。基金诊断（`fund-diagnosis`）的部分指标缺少明确解释，仅提供数据集查询。
+
+### 批量日线和财报
+
+- A 股指数卡下方和 ETF 成交额榜上方可展开阶段涨跌。场景 `market:index-closes`、`market:etf-closes`
+  分别调用 `index-history-batch` 和 `fund-history-batch`。每次取最近 120 个自然日内最多 61 个收盘价，
+  ETF 使用前复权价格。切换 5、20、60 个交易日复用同一批数据，缺少区间内的价格时显示数据不足。
+- 指数成分股和 ETF 持仓列表可展开前十只匹配的 A 股年报。按所选报表订阅
+  `instrument:member-income`、`instrument:member-balance` 或 `instrument:member-cash-flow`，
+  分别调用 `income-batch`、`balance-batch` 和 `cash-flow-batch`。每家公司显示最近一期年报的报告期和原币，
+  各家披露进度可能不同。列表搜索后需重新展开。
+- 上述场景接受 `{ "tickers": ["600519", "000858"] }` 形式的参数，最多 10 个六位代码。
+  直接查询官方数据集时仍需在 `thscodes` 中使用带交易所后缀的完整代码。
 
 期货与期权可查询合约、时段、当日分时和日线，保留原始交易日和合约标识。
 这些查询不注册交易场所，也不从分时点生成分钟 K 线。

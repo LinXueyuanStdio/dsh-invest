@@ -67,7 +67,8 @@ import { BreadthBody } from '../components/modules/breadth.tsx';
 import { CapitalFlowList } from '../components/modules/capital-flow.tsx';
 import { HotSectorList } from '../components/modules/hot-sectors.tsx';
 import { HotspotsGrid } from '../components/modules/hotspots.tsx';
-import { IndexBoard } from '../components/modules/index-board.tsx';
+import { PeriodReturns } from '../components/period-returns.tsx';
+import { INDEX_IDS, IndexBoard } from '../components/modules/index-board.tsx';
 import { IpoCalendar, Review, SectorDirectory } from './research.tsx';
 import { LhbBoard } from '../components/modules/lhb.tsx';
 import { LimitSentimentBoard } from '../components/modules/limit-sentiment.tsx';
@@ -306,6 +307,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
                 );
               }}
             </SectionBody>
+            <PeriodReturns page={props} kind="index" t={t} instruments={INDEX_IDS.map(id => ({
+              ticker: INDEX_TICKERS[id].slice(2), name: t(`index.${id}`),
+            }))} />
           </Section>
           </ModuleTile>
 

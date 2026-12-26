@@ -77,6 +77,21 @@ describe('etfHoldingsOf', () => {
 });
 
 describe('market:etf-holdings', () => {
+  it('只在展开年报后查询前十只不重复的 A 股，切表沿用样本', async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ code: String(600000 + i), name: 'Stock ' + i }));
+    const fake = fakeData({ rows: [{ name: 'Other', code: 'ABC' }, rows[0], ...rows] });
+    mounted = mount(tab(fake.api, 'eastmoney.sh.etf:510050'));
+    await settle();
+    const reports = () => fake.sceneCalls.filter(call => call.id.startsWith('instrument:member-'));
+    expect(reports()).toHaveLength(0);
+    await flush(() => (mounted!.query('[data-member-reports] button[aria-expanded]') as HTMLElement).click());
+    const params = { tickers: rows.slice(0, 10).map(r => r.code) };
+    expect(reports()).toEqual([{ id: 'instrument:member-income', params }]);
+    await flush(() => (mounted!.query('[data-report="balance"]') as HTMLElement).click());
+    expect(reports().at(-1)).toEqual({ id: 'instrument:member-balance', params });
+    expect(mounted.queryAll('[data-member]')).toHaveLength(10);
+  });
+
   it('A 股 ETF 订阅天天基金并显示权重/点击', async () => {
     const fake = fakeData({
       venue: 'eastmoney.sh.etf', ticker: '510050', asOf: '2026-09-30',
@@ -109,6 +124,7 @@ describe('market:etf-holdings', () => {
       params: { market: 'us', venue: 'fmp', ticker: 'SPY' },
     });
     expect(fake.calls).toEqual([]);
+    expect(mounted.query('[data-member-reports]')).toBeNull();
     expect(mounted.text()).toContain('Apple');
     expect(mounted.text()).toContain('7.10%');
     expect(mounted.query('.dsh-invest-market-constituent-column-price')).toBeNull();

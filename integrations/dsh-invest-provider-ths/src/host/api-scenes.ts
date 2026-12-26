@@ -1,5 +1,6 @@
 import type { SceneBinding } from 'dsh-invest';
 import { invalid, malformed, object, type Row, type ThsClient } from './api-client.ts';
+import { annualReports, batchCodes, batchQuery, closingPrices } from './batch.ts';
 import { subscriptions } from './calendar.ts';
 import { derivativeResearch } from './derivative-research.ts';
 import { equityResearch } from './equity-research.ts';
@@ -125,6 +126,16 @@ function otcFund(params: Row) {
 }
 
 const mappings: Mapping[] = [
+  { source: 'ths:api-income-batch', scenes: ['instrument:member-income'],
+    symbol: params => batchCodes(params, 'stock'), adapt: data => annualReports(data, 'income') },
+  { source: 'ths:api-balance-batch', scenes: ['instrument:member-balance'],
+    symbol: params => batchCodes(params, 'stock'), adapt: data => annualReports(data, 'balance') },
+  { source: 'ths:api-cash-flow-batch', scenes: ['instrument:member-cash-flow'],
+    symbol: params => batchCodes(params, 'stock'), adapt: data => annualReports(data, 'cashFlow') },
+  { source: 'ths:api-index-history-batch', scenes: ['market:index-closes'],
+    symbol: params => batchCodes(params, 'index'), adapt: data => closingPrices(data, 'index') },
+  { source: 'ths:api-fund-history-batch', scenes: ['market:etf-closes'],
+    symbol: params => batchCodes(params, 'etf'), adapt: data => closingPrices(data, 'etf') },
   { source: 'ths:api-ipo-calendar', scenes: ['calendar:ipo'], adapt: data => data },
   { source: 'ths:api-ipo-calendar', scenes: ['home:ipo-calendar'], adapt: subscriptions },
   { source: 'ths:api-hk-ipo-calendar', scenes: ['calendar:hk-ipo'], adapt: data => data },
@@ -242,6 +253,11 @@ export function bindings(client: ThsClient): SceneBinding[] {
 // The host forwards scene parameters unchanged. Keep REST-only callers on the
 // exact upstream contract and translate only the known scene argument sets.
 export function sceneQuery(id: string, input: Readonly<Row>) {
+  if ('tickers' in input) {
+    if (['ths:api-income-batch', 'ths:api-balance-batch', 'ths:api-cash-flow-batch'].includes(id)) return batchQuery(input, 'stock');
+    if (id === 'ths:api-index-history-batch') return batchQuery(input, 'index');
+    if (id === 'ths:api-fund-history-batch') return batchQuery(input, 'etf');
+  }
   if (id === 'ths:api-search' && 'query' in input) {
     return { q: input.query, asset_type: 'fund-otc', limit: 20 };
   }

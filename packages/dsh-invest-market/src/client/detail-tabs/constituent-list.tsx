@@ -17,7 +17,8 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
-import type { DetailContext } from 'dsh-invest/client/service';
+import { MemberReports } from './member-reports.tsx';
+import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
 import { formatAmount, formatPct, formatPrice, toneOf } from '../format.ts';
 import type { Translate } from '../i18n.ts';
 import type { BatchQuote } from '../market-data.ts';
@@ -71,6 +72,7 @@ export interface ConstituentListProps {
   readonly quotes?: ReadonlyMap<string, BatchQuote>;
   /** 当前可见块能报价的标的；滚动/搜索后重新上报。 */
   readonly onSymbolsChange?: (rows: readonly { readonly venue?: string; readonly ticker: string }[]) => void;
+  readonly reportData?: InvestDataApi;
   readonly pageSize?: number;
   readonly searchThreshold?: number;
   /** 过滤后没有匹配行时的说明。 */
@@ -407,6 +409,7 @@ export function ConstituentList(props: ConstituentListProps): ReactNode {
           />
         </div>
       ) : null}
+      {props.reportData && <MemberReports key={query} data={props.reportData} matches={shown} t={t} locale={locale} />}
       <div
         className={`dsh-invest-market-constituent-columns${showQuotes ? ' is-quoted' : ''}${showWeight ? ' is-weighted' : ''}`}
         aria-hidden="true"

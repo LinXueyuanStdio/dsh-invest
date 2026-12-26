@@ -55,7 +55,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     datasets: [
       'market:auction-benchmark', 'market:limit-statistics', 'market:opened-limits',
       'market:limit-down', 'market:sector-directory', 'market:ipo-calendar',
-      'market:a-share-indices', 'market:intraday-trends', 'market:breadth',
+      'market:a-share-indices', 'market:index-closes', 'market:intraday-trends', 'market:breadth',
       'market:turnover', 'market:capital-flow', 'market:a-share-limit-up',
       'market:a-share-movers', 'market:hotspots', 'market:hot-sectors',
       'market:limit-pools', 'market:sector-flow', 'market:skyrocket',
@@ -111,7 +111,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     summaryKey: 'category.etf.summary',
     coverage: 'partial',
     datasets: [
-      'market:etf-ranking', 'market:etf-flow', 'market:fund-profile',
+      'market:etf-ranking', 'market:etf-closes', 'market:etf-flow', 'market:fund-profile',
       'market:fund-portfolio', 'market:fund-nav', 'market:fund-nav-snapshot',
       'market:fund-volatility', 'market:fund-returns', 'market:fund-drawdowns',
       'market:fund-indicators', 'market:fund-allocation', 'market:fund-industries',

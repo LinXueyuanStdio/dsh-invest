@@ -109,6 +109,7 @@ function EtfHoldingsBody(props: {
           </div>
           <ConstituentList
             key={`${holding.market}:${holding.ticker}`}
+            reportData={fmp || props.ctx.warm ? undefined : props.deps.data}
             rows={listRows}
             t={t}
             locale={locale}

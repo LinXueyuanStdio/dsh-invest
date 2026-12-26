@@ -20,6 +20,7 @@ import {
   ETF_LOSERS_PARAMS,
 } from '../dataset-params.ts';
 import { EtfDashboard } from '../etf/dashboard.tsx';
+import { PeriodReturns } from '../components/period-returns.tsx';
 import { EtfBoard, type EtfLaneSpec } from '../components/etf-board.tsx';
 import { EtfProfiles } from '../components/modules/etf-profiles.tsx';
 import { etfInstrumentOf } from '../instrument-link.ts';
@@ -27,6 +28,7 @@ import type { Translate } from '../i18n.ts';
 import type { EtfQuoteRow, EtfQuotesPayload } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
 import {
+  listOf,
   Section,
   useLocale,
   useReportDataTime,
@@ -99,6 +101,10 @@ export function EtfTab(props: MarketTabProps): ReactNode {
       {lanes.length === 0 ? null : (
         <div style={{ order: Math.min(...lanes.map((lane) => prefs.order('etf.' + lane.id))) }}>
           <Section kind="etf" title={t('section.etf')}>
+            {prefs.enabled('etf.amount') && amount.status === 'ready' && (
+              <PeriodReturns page={props} kind="etf" t={t} instruments={listOf(amount.value.rows)
+                .slice(0, 10).map(row => ({ ticker: row.code, name: row.name }))} />
+            )}
             <EtfBoard
               lanes={lanes}
               locale={locale}

@@ -15,6 +15,7 @@
  */
 
 import type { SceneDeclaration } from 'dsh-invest';
+import { CLOSE_SCENES } from './closing-prices.ts';
 import { RESEARCH_SCENES } from './research-scenes.ts';
 import { ETF_SCENES } from './etf-scenes.ts';
 import { BOARD_SCENES } from './board-scenes.ts';
@@ -207,6 +208,7 @@ export function validateBreadth(data: unknown): Verdict {
 
 /** 行情页第一版接的场景。 */
 export const MARKET_SCENES: readonly SceneDeclaration[] = [
+  ...CLOSE_SCENES,
   ...RESEARCH_SCENES,
   {
     id: SCENE_GLOBAL,

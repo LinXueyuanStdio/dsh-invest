@@ -213,3 +213,52 @@ it('uses the last opaque sequence for historical news and respects the topic end
   expect(end.query.get('cursor')).toBe('page-B');
   expect(end.payload).not.toHaveProperty('next');
 });
+
+it.each([
+  ['market:index-closes', '399001', '000001'],
+  ['market:etf-closes', '159915', '510300'],
+])('maps %s by code and Shanghai day, retaining empty groups and the last valid close', async (id, sz, sh) => {
+  const date = Date.parse('2026-10-19T16:00:00Z');
+  const result = await scene(id, { tickers: [sz, sh, sz] }, { interval: '1d', adjust: null, item: [
+    { thscode: sh + '.SH', item: [] },
+    { thscode: sz + '.SZ', item: [
+      { date_ms: date, close_price: 3 }, { date_ms: date - 86400000, close_price: 1 },
+      { date_ms: date, close_price: 2 }, { date_ms: date + 86400000, close_price: null },
+    ] },
+  ] });
+  expect(result.query.get('thscodes')).toBe(sz + '.SZ,' + sh + '.SH');
+  expect(result.query.get('interval')).toBe('1d');
+  expect(+result.query.get('end')! - +result.query.get('start')!).toBe(120 * 86400000);
+  expect(result.payload).toEqual({ series: [
+    { ticker: sh, points: [] },
+    { ticker: sz, points: [{ date: '2026-10-19', close: 1 }, { date: '2026-10-20', close: 2 }] },
+  ] });
+});
+
+it('declines malformed board requests and never assigns a close to a different market', async () => {
+  const binding = bindings(client).find(b => b.scene === 'market:etf-closes')!;
+  for (const tickers of [[], ['000001'], ['510300.SH'], ['510300', null], Array(11).fill('510300')]) {
+    expect(await binding.supports!({ params: { tickers } })).toBe(false);
+  }
+  expect(() => binding.adapt!({ interval: '1d', item: [{ thscode: '510300.SZ', item: [] }] })).toThrow();
+});
+
+it.each([
+  ['income', 'operating_income'], ['balance', 'assets_total'], ['cash-flow', 'act_cash_flow_net'],
+])('selects one annual %s per member with its actual year, currency and missing fields', async (report, metric) => {
+  const { query, payload } = await scene('instrument:member-' + report, { tickers: ['600519', '000858'] }, { item: [
+    { thscode: '000858.SZ', item: [] },
+    { thscode: '600519.SH', item: [{ thscode: '600519.SH', period: 'annual', currency: 'CNY',
+      period_end_ms: Date.parse('2025-12-30T16:00:00Z'), [metric]: -123 }] },
+  ] });
+  expect(Object.fromEntries(query)).toEqual({ thscodes: '600519.SH,000858.SZ', period: 'annual', limit: '1' });
+  expect(payload).toMatchObject({ rows: [{ name: '600519', date: '2025-12-31', code: 'CNY',
+    facts: [{ value: -123, format: 'amount' }, { value: null }, { value: null }] }] });
+});
+
+it('rejects a report attributed to the wrong member', async () => {
+  const match = bindings(client).find(b => b.scene === 'instrument:member-balance')!;
+  expect(() => match.adapt!({ item: [{ thscode: '000858.SZ', item: [
+    { thscode: '600519.SH', period: 'annual', period_end_ms: Date.parse('2025-12-31') },
+  ] }] })).toThrow();
+});
