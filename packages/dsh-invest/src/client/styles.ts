@@ -17619,7 +17619,8 @@ const CSS = `
   inset: 0;
 }
 
-.dsh-invest-chart-root [data-dsh-intraday] .vela-statusline :is(.vela-sl-ohlc, .vela-sl-change) {
+.dsh-invest-chart-root [data-dsh-intraday] .vela-statusline .vela-sl-ohlc,
+.dsh-invest-chart-root [data-dsh-intraday] .vela-statusline .vela-sl-change {
   display: none !important;
 }
 

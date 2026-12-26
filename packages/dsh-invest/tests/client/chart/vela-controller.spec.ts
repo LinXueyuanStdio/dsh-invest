@@ -20,13 +20,15 @@ vi.mock('@luxalgo/vela/workspace', () => {
   class Workspace {
     private readonly cellValue: unknown;
     readonly replay: unknown;
-    constructor(_element?: unknown, opts?: unknown) {
+    constructor(_element: unknown, opts: { symbol?: string; timeframe?: string }) {
       state.created += 1;
       state.options = opts;
+      Object.assign((state.chart as { market: object }).market, { symbol: opts.symbol, timeframe: opts.timeframe });
       this.cellValue = {
         id: 'c1',
         chart: state.chart,
-        symbol: (opts as { readonly symbol?: string } | undefined)?.symbol,
+        symbol: opts.symbol,
+        timeframe: opts.timeframe,
         setReplayWatermarkVisible: vi.fn(),
         setTimeframe: vi.fn(),
       };
@@ -57,7 +59,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
     cells(): unknown { return [this.cellValue]; }
     on(_event: string, _cb: () => void): () => void { return () => {}; }
     refreshActions(): void { /* 假实现 */ }
-    context(): unknown { return undefined; }
+    context(): unknown { return { activeCellId: 'c1' }; }
     cell(): unknown { return this.cellValue; }
     suspend(): void { state.suspends += 1; }
     resume(): void { state.resumes += 1; }
@@ -120,6 +122,7 @@ function fakeChart(symbol?: { readonly description?: string }) {
     : { ticker, description: symbol.description }));
   return {
     chart: {
+      market: {},
       addIndicator,
       addNativeIndicator,
       setTheme: vi.fn(),
@@ -212,7 +215,7 @@ describe('指标与图表类型事件', () => {
     fake.chart.emit('indicator:visibility', { id: 's1' });
     expect(onStudies).toHaveBeenCalledTimes(4);
     fake.chart.emit('priceStyle:change', { from: 'candles', to: 'line' });
-    expect(onPriceStyle).toHaveBeenCalledWith('line');
+    expect(onPriceStyle).toHaveBeenCalledWith('line', undefined);
 
     await expect(controller.addStudy({
       id: 'bad', language: 'pine', visible: true, title: 'empty',
