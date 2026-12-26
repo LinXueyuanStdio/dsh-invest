@@ -304,6 +304,10 @@
     - id: dsh-invest-provider-finnhub
       name: dsh-invest-provider-finnhub
 
+    # ── 美股 / 指数 / 外汇 / 加密 / 期货:Massive(需 MASSIVE_API_KEY)────────
+    - id: dsh-invest-provider-massive
+      name: dsh-invest-provider-massive
+
     # ── 港股/美股/A 股:本机 FutuOpenD(WebSocket 33333,免 Key)────────────────
     - id: dsh-invest-provider-futu
       name: dsh-invest-provider-futu

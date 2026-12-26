@@ -127,6 +127,8 @@ const KALSHI_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-kalshi');
 const TIINGO_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tiingo');
 // 美股目录/报价/简况/新闻:Finnhub(需 FINNHUB_API_KEY;没配时故事自己跳过)。
 const FINNHUB_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-finnhub');
+// Massive：美股 / 指数 / 外汇 / 加密 / 期货 (需 MASSIVE_API_KEY;没配时故事自己跳过)。
+const MASSIVE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-massive');
 // 港美A 分钟线:Futu（默认本地替身，FUTU_E2E=1 时连接真实 OpenD）。
 const FUTU_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-futu');
 const COINDESK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coindesk');
@@ -597,7 +599,7 @@ async function main() {
         TUSHARE_DIR, INFOWAY_DIR,
         // 免 Key 的行情源：Yahoo 三市场分钟线，Polygon / Twelve Data / Alpaca / Tiingo
         // 的美股分钟线，Finnhub 的目录/报价/简况/新闻，Futu 的本机 FutuOpenD。
-        YAHOO_DIR, POLYGON_DIR, TWELVEDATA_DIR, ALPACA_DIR, TIINGO_DIR, FINNHUB_DIR, FUTU_DIR,
+        YAHOO_DIR, POLYGON_DIR, TWELVEDATA_DIR, ALPACA_DIR, TIINGO_DIR, FINNHUB_DIR, MASSIVE_DIR, FUTU_DIR,
         // 加密资讯/资料：CoinDesk 与 The Block 走 RSS，CoinGecko 走公共 API。
         COINDESK_DIR, THEBLOCK_DIR, COINGECKO_DIR,
         // 场内 ETF 的三个源：目录来自交易所/东财的公开端点。

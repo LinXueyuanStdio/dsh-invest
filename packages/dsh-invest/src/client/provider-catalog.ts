@@ -471,6 +471,17 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     configurable: true,
   },
   {
+    package: 'dsh-invest-provider-massive',
+    title: { zh: 'Massive 全球行情', en: 'Massive global markets' },
+    group: 'global-equity',
+    order: 18,
+    chips: ['quote', 'catalog', 'detail', 'news', 'profile', 'index', 'fundamental', 'trading'],
+    summary: { zh: '美股、指数、外汇、加密与期货五个 venue，48 个 dataset 覆盖宏观、期权、财务与期货合约；需 MASSIVE_API_KEY。', en: 'Five venues (US equities, indices, FX, crypto, futures) and 48 datasets covering macro, options, fundamentals and futures contracts; requires MASSIVE_API_KEY.' },
+    coverage: { zh: '美股 / 指数 / 外汇 / 加密 / 期货；目录、1 分钟至月线、美股报价、简况与新闻、宏观（国债收益率 / 通胀 / 劳动力 / 资金面）、期权合约与 Gamma 敞口、财务三表与比率、期货合约与逐笔', en: 'US equities / indices / FX / crypto / futures; directories, 1-minute to monthly bars, US quotes, profiles and news, macro (Treasury yields / inflation / labour / funding), option contracts and gamma exposures, financial statements and ratios, futures contracts and ticks' },
+    docs: `${REPO}/integrations/dsh-invest-provider-massive`,
+    configurable: true,
+  },
+  {
     package: 'dsh-invest-provider-fmp',
     title: { zh: 'FMP 美股 / 外汇', en: 'FMP US equities / FX' },
     group: 'global-equity',

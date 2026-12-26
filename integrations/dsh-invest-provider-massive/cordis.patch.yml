@@ -1,0 +1,6 @@
+# massive:把 Massive 注册进核心的微内核。
+#
+# 五个 venue（美股 / 指数 / 外汇 / 加密 / 期货）、行情与详情的切面、以及一组 dataset。
+- insert:
+    - id: dsh-invest-provider-massive
+      name: dsh-invest-provider-massive

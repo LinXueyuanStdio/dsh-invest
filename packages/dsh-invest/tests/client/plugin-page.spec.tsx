@@ -869,14 +869,14 @@ describe('provider 行页', () => {
     });
   });
 
-  test('分类表覆盖全部 85 个 provider,并给每个组至少一个成员', () => {
-    expect(ALL_PROVIDER_PACKAGES).toHaveLength(85);
+  test('分类表覆盖全部 86 个 provider,并给每个组至少一个成员', () => {
+    expect(ALL_PROVIDER_PACKAGES).toHaveLength(86);
     expect(new Set(ALL_PROVIDER_PACKAGES).size).toBe(ALL_PROVIDER_PACKAGES.length);
     expect(new Set(PROVIDER_CATALOG.map((entry) => entry.group))).toEqual(
       new Set(['a-share', 'global-equity', 'crypto', 'prediction', 'news', 'macro', 'futures', 'discovery']),
     );
-    expect(WORKBENCH_COMPONENTS).toHaveLength(7);
-    expect(CONFIGURABLE_PROVIDERS).toHaveLength(13);
+    expect(WORKBENCH_COMPONENTS).toHaveLength(8);
+    expect(CONFIGURABLE_PROVIDERS).toHaveLength(14);
     expect(CONFIGURABLE_PROVIDERS).toContain('dsh-invest-provider-ths');
   });
 });

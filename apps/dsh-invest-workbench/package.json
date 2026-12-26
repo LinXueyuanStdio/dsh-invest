@@ -122,6 +122,7 @@
     "dsh-invest-provider-krx": "workspace:^",
     "dsh-invest-provider-lixinger": "workspace:^",
     "dsh-invest-provider-longbridge": "workspace:^",
+    "dsh-invest-provider-massive": "workspace:^",
     "dsh-invest-provider-moomoo": "workspace:^",
     "dsh-invest-provider-natural-earth": "workspace:^",
     "dsh-invest-provider-nbs": "workspace:^",
