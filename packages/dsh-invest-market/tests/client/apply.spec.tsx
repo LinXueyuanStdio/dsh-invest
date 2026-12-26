@@ -34,7 +34,7 @@ function makeHost(options: {
 } = {}) {
   const navEntries: InvestNavEntry[] = [];
   const localeRegistrations: Array<{ namespace: string; dicts: Record<string, Record<string, string>> }> = [];
-  const injections: Array<{ deps: readonly string[]; run: () => void; disposed: boolean }> = [];
+  const injections: Array<{ deps: readonly string[]; run: () => (() => void) | void; disposed: boolean }> = [];
   const cleanups: Array<() => void> = [];
   const navRegister = vi.fn((entry: InvestNavEntry) => {
     navEntries.push(entry);
@@ -152,7 +152,7 @@ function makeHost(options: {
         disposed: false,
         run() {
           if (item.disposed) return;
-          fn({ get: (dep: string) => services[dep] });
+          return fn({ get: (dep: string) => services[dep] });
         },
       };
       injections.push(item);
@@ -166,6 +166,7 @@ function makeHost(options: {
 
   return {
     ctx,
+    services,
     navEntries,
     localeRegistrations,
     injections,
@@ -206,6 +207,32 @@ describe('apply', () => {
     expect(title).toBe('Market');
     expect(host.localeRegistrations.map((one) => one.namespace)).toEqual(['dsh-invest-market']);
     expect(document.getElementById('dsh-invest-market-styles')).not.toBeNull();
+  });
+
+  it('首页服务晚到或撤销时只替换账号入口，保留搜索框和当前分类', async () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    host.runAll();
+    const view = mount(createElement(host.navEntries[0]!.component as never, {
+      t: (key: string) => key, locale: 'en', sessionId: 'session',
+    }));
+    await flush();
+    const trigger = view.query('[data-testid="market-search-trigger"]');
+    expect(trigger).not.toBeNull();
+    await flush(() => { (view.query('[role="tab"][data-category="hk"]') as HTMLElement).click(); });
+    host.services['investHome'] = {
+      AccountButton: ({ sessionId }: { sessionId: string }) => createElement('button', { id: 'account' }, sessionId),
+    };
+    const home = host.injections.find(item => item.deps.includes('investHome'))!;
+    let dispose: (() => void) | void;
+    await flush(() => { dispose = home.run(); });
+    expect(view.query('#account')?.textContent).toBe('session');
+    await flush(() => { dispose?.(); });
+    expect(view.query('#account')).toBeNull();
+    expect(view.query('[data-testid="market-search-trigger"]')).toBe(trigger);
+    expect(view.query('[role="tab"][aria-selected="true"]')?.getAttribute('data-category')).toBe('hk');
+    view.unmount();
+    host.cleanup();
   });
 
   it('清理时撤销导航页与语言字典', () => {

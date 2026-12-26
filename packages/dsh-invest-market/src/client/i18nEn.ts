@@ -290,6 +290,7 @@ export const DICT_EN = {
   'nav.description': 'Global assets, A-share indices, breadth, turnover, intraday charts, movers and sectors',
 
   'page.title': 'Market',
+  'messages.open': 'Messages',
   'search.open': 'Search',
   'search.placeholder': 'Ticker or name',
   'layout.customize': 'Customize layout',

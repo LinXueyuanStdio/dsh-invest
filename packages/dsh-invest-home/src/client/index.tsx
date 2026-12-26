@@ -17,7 +17,7 @@
  *    注册组件的 `.ranking` 上;
  *  · **服务面** `ctx.investHome`:登录协议 + 布局订阅/保存 + 搜索来源注册。
  *
- * 首页**自己**注册内建 `discover`(order 30)、`news`(order 35)、`hot`(order 40)与 `guide`(order 50)
+ * 首页**自己**注册内建 `discover`(order 30)、`hot`(order 40)、`news`(order 42)与 `guide`(order 50)
  * 四个 tab,priority 都是 -1:旧版 viben 也注册同 id 的条目(priority 0),按席位规则
  * 被内建的遮蔽;旧首页 + 新 viben 则只剩 viben 那一条。关注/推荐仍归 provider(10 / 20)。
  * 引导 tab 讲的是「用 DSH 创造模式给投资面板加页面」,「在创造模式里打开」走核心的
@@ -33,7 +33,7 @@
 
 import { NewsTab } from './news/tab.tsx';
 import type { HomeOpenTarget } from '../shared/cards.ts';
-import { createElement, type ReactElement } from 'react';
+import { createElement, useState, type ReactElement } from 'react';
 import { startCreatorSession } from 'dsh-invest/client';
 import type { InvestPagesApi } from 'dsh-invest/client/service';
 import { createHomeCardPage } from './pages/card-page.tsx';
@@ -52,6 +52,7 @@ import {
   OVERLAY_SLOT,
 } from './constants.ts';
 import { GuidePage } from './guide/page.tsx';
+import { AccountControl } from './components/account-control.tsx';
 import { HomePage } from './components/home-page.tsx';
 import { DiscoverContainer } from './discover/container.tsx';
 import { createSearchHub, registerCatalogSearch } from './discover/search.ts';
@@ -106,6 +107,7 @@ const DISCOVER_TAB_ID = 'discover';
 const INVEST_HOME_FEATURES: readonly string[] = Object.freeze([
   'cards',
   'cardDetails',
+  'accountButton',
   'surfaces',
   'rankings',
   'search',
@@ -695,6 +697,13 @@ export function apply(ctx: ClientCtx): void {
   const investHome: InvestHomeService = {
     ...registry,
     features: INVEST_HOME_FEATURES,
+    AccountButton: function AccountButton(props) {
+      const [open, setOpen] = useState(false);
+      return createElement(AccountControl, {
+        ...props, registry, open, onOpenChange: setOpen,
+        t: (key, params) => translateWith(localeSource, key, params),
+      });
+    },
     subscribeLayout: (listener) => layoutHub.subscribe(listener),
     saveLayout: (patch) => layoutHub.save(patch),
     registerSearch: (provider) => searchHub.register(provider),
@@ -818,7 +827,7 @@ export function apply(ctx: ClientCtx): void {
       warn,
     );
     const disposeNewsTab = registerSimpleTab(
-      'news', 35, slots,
+      'news', 42, slots,
       props => createElement(NewsTab, { ...props, data }),
       () => translateWith(localeSource, 'tab.news'), warn,
     );

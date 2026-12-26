@@ -19,10 +19,13 @@ import {
   type SymbolSearchSurfaceHandle,
 } from 'dsh-invest/client';
 import { boundTranslate, type LocaleSource, type Translate } from '../i18n.ts';
+import type { MarketStatus } from '../market-data.ts';
 import type { OpenInstrumentTarget } from '../types.ts';
 
 /** 搜索按钮的入参。 */
 export interface MarketSearchButtonProps {
+  readonly phase: MarketStatus | undefined;
+  readonly visible: boolean;
   /** 本页字典（按钮文案）。 */
   readonly t: Translate;
   /** 语言面（核心面板有自己的字典，选中项要回传到详情）。 */
@@ -42,7 +45,8 @@ export function MarketSearchButton(props: MarketSearchButtonProps): ReactElement
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const surfaceRef = useRef<SymbolSearchSurfaceHandle | null>(null);
   const catalog = useMemo(() => createSymbolCatalogApi(), []);
-  const { localeSource, onOpenInstrument } = props;
+  const { localeSource, onOpenInstrument, phase, t } = props;
+  const status = phase && `${t('category.a-share')} · ${t(`status.${phase}`)}`;
 
   /** 弹窗关掉后把焦点还给触发按钮；整页由页面栈自己还。 */
   const focusTrigger = useCallback((): void => {
@@ -94,11 +98,22 @@ export function MarketSearchButton(props: MarketSearchButtonProps): ReactElement
       type="button"
       className="dsh-invest-market-search-trigger"
       data-testid="market-search-trigger"
-      aria-label={props.t('search.open')}
+      aria-label={t('search.open')}
+      aria-description={status}
       onClick={open}
     >
       <Search size={16} strokeWidth={1.75} aria-hidden="true" className="dsh-invest-market-search-glyph" />
-      <span className="dsh-invest-market-search-trigger-text">{props.t('search.placeholder')}</span>
+      <span className="dsh-invest-market-search-window" aria-hidden="true">
+        <span className="dsh-invest-market-search-track" data-rotating={!!phase} data-paused={!props.visible}>
+          <span className="dsh-invest-market-search-trigger-text">{t('search.placeholder')}</span>
+          {phase && (
+            <span className={`dsh-invest-market-status is-${phase}`}>
+              <span className="dsh-invest-market-status-dot" />
+              {status}
+            </span>
+          )}
+        </span>
+      </span>
     </button>
   );
 }

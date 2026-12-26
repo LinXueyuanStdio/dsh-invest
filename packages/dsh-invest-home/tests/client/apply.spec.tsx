@@ -218,6 +218,22 @@ describe('席位与导航页', () => {
     expect(tab?.spec['children']).toEqual({ [HOME_RANKINGS_SLOT]: { kind: 'list', scope: 'root' } });
   });
 
+  it('其他页面共用登录头像，卸载即退订账号状态', () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const home = host.provided.get('investHome') as InvestHomeService;
+    const unsubscribe = vi.fn();
+    home.registerAccount({
+      ...makeProtocol(),
+      getSnapshot: () => ({ status: 'authenticated', user: { id: '42', name: 'Alice' } }),
+      subscribe: () => unsubscribe,
+    });
+    const view = mount(createElement(home.AccountButton, { locale: 'en' }));
+    expect(view.query('.dsh-invest-home-avatar')?.textContent).toBe('A');
+    view.unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
   it('注册引导 tab(-1/50),不声明子席位', () => {
     const host = makeHost();
     apply(host.ctx as never);
@@ -450,6 +466,7 @@ function layoutFrame(revision: number): unknown {
     const owners = host.registrations.filter((entry) => entry.spec['id'] === HOME_SLOT_OWNER_ID);
     expect(owners).toHaveLength(1);
     const tabs = host.registrations.filter((entry) => entry.spec['name'] === HOME_TABS_SLOT);
+    tabs.sort((a, b) => Number(a.spec['order']) - Number(b.spec['order']));
     expect(tabs.map((entry) => entry.spec['id'])).toEqual(['discover', 'hot', 'news', 'guide']);
     const surfaces = host.registrations.filter((entry) => entry.spec['name'] === HOME_DISCOVER_SLOT);
     expect(surfaces).toHaveLength(1);

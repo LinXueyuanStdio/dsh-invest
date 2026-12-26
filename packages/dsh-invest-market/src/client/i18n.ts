@@ -7,6 +7,7 @@
  * @module dsh-invest-market/client/i18n
  */
 
+import { createServiceSource, type ServiceSource } from './services.ts';
 import type { LocaleFace } from './types.ts';
 import { DICT_EN } from './i18nEn.ts';
 import { DICT_ZH, type DictKey } from './i18nZh.ts';
@@ -67,38 +68,10 @@ export function boundTranslate(face: LocaleFace | undefined, namespace = NAMESPA
   };
 }
 
-/** 语言面的可观察持有者（服务可能比页面晚到）。 */
-export interface LocaleSource {
-  subscribe(listener: () => void): () => void;
-  getSnapshot(): LocaleFace | undefined;
-  set(face: LocaleFace | undefined): void;
-}
+export type LocaleSource = ServiceSource<LocaleFace>;
 
-/**
- * 造一个语言面持有者。
- * @returns 空的持有者。
- */
 export function createLocaleSource(): LocaleSource {
-  let face: LocaleFace | undefined;
-  const listeners = new Set<() => void>();
-  return {
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-    getSnapshot: () => face,
-    set(next) {
-      if (next === face) return;
-      face = next;
-      for (const listener of [...listeners]) {
-        try {
-          listener();
-        } catch {
-          /* 订阅者抛错不该带走持有者 */
-        }
-      }
-    },
-  };
+  return createServiceSource<LocaleFace>();
 }
 
 /**

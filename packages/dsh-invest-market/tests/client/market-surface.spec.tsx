@@ -240,15 +240,14 @@ describe('行情页的壳', () => {
     expect(fake.liveOf('market:world-indices')).toBe(1);
   });
 
-  it('顶部居中的搜索按钮打开 symbol search；页头没有更新时间与刷新', async () => {
+  it('搜索框打开 symbol search，消息按钮在右侧', async () => {
     mounted = mountSurface();
     await settle();
     const hero = mounted.query('.dsh-invest-market-hero');
     const trigger = hero?.querySelector('[data-testid="market-search-trigger"]');
     expect(trigger).not.toBeNull();
     expect(trigger?.getAttribute('aria-label')).toBe(DICT_EN['search.open']);
-    // 页头右侧不再有设置/刷新图标按钮。
-    expect(hero?.querySelector('.dsh-invest-market-icon-button')).toBeNull();
+    expect(trigger?.nextElementSibling?.getAttribute('aria-label')).toBe(DICT_EN['messages.open']);
 
     await flush(() => { (trigger as HTMLElement).click(); });
     expect(document.querySelector('[data-testid="batch-dialog"]')).not.toBeNull();
@@ -257,10 +256,25 @@ describe('行情页的壳', () => {
     });
   });
 
-  it('页头写着 A 股时段（来自指数这一条）', async () => {
+  it('全球和 A 股搜索框轮播提示与指数时段，隐藏时暂停，其他市场只显示提示', async () => {
     mounted = mountSurface();
     await settle();
-    expect(mounted.text()).toContain(DICT_EN['status.trading']);
+    const trigger = mounted.query('[data-testid="market-search-trigger"]')!;
+    const track = trigger.querySelector('.dsh-invest-market-search-track')!;
+    expect(track.textContent).toContain(DICT_EN['search.placeholder']);
+    expect(track.textContent).toContain(DICT_EN['status.trading']);
+    expect(trigger.getAttribute('aria-description')).toContain(DICT_EN['status.trading']);
+    expect(track.getAttribute('data-rotating')).toBe('true');
+    await flush(() => { setDocumentVisibility('hidden'); });
+    expect(track.getAttribute('data-paused')).toBe('true');
+    await flush(() => { setDocumentVisibility('visible'); });
+    expect(track.getAttribute('data-paused')).toBe('false');
+    await flush(() => { (mounted!.query('[role="tab"][data-category="a-share"]') as HTMLElement).click(); });
+    expect(track.getAttribute('data-rotating')).toBe('true');
+    await flush(() => { (mounted!.query('[role="tab"][data-category="hk"]') as HTMLElement).click(); });
+    expect(track.getAttribute('data-rotating')).toBe('false');
+    expect(track.textContent).toBe(DICT_EN['search.placeholder']);
+    expect(trigger.hasAttribute('aria-description')).toBe(false);
   });
 
   it('整页没有数据时每个已挂载分类页各自给空卡', async () => {

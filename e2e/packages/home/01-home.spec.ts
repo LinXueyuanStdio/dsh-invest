@@ -44,14 +44,14 @@ test.describe('US-1 首页', () => {
       await expect(auth).toBeHidden();
     }
 
-    // ── 第二行:关注/推荐、发现、资讯、热榜、日历、引导 ──────────
+    // ── 第二行:关注/推荐、发现、热榜、资讯、日历、引导 ──────────
     const tabs = root.locator('.dsh-invest-home-tab');
     await expect(tabs).toHaveCount(7);
     await expect(tabs.nth(0)).toHaveText(/关注|Following/);
     await expect(tabs.nth(1)).toHaveText(/推荐|For you/);
     await expect(tabs.nth(2)).toHaveText(/发现|Discover/);
-    await expect(tabs.nth(3)).toHaveText(/资讯|News/);
-    await expect(tabs.nth(4)).toHaveText(/热榜|Hot list|Trending/);
+    await expect(tabs.nth(3)).toHaveText(/热榜|Hot list|Trending/);
+    await expect(tabs.nth(4)).toHaveText(/资讯|News/);
     await expect(tabs.nth(5)).toHaveText(/日历|Calendar/);
     await expect(tabs.nth(6)).toHaveText(/引导|Guide/);
 
@@ -131,7 +131,7 @@ test.describe('US-1 首页', () => {
     await page.waitForTimeout(350);
     await page.screenshot({ path: testInfo.outputPath('home-wheel.png') });
 
-    // ── 资讯是长页(视口底边在滚动区之外):滚轮落在视口内的任意位置仍能翻页 ──
+    // ── 热榜是长页(视口底边在滚动区之外):滚轮落在视口内的任意位置仍能翻页 ──
     await root.evaluate((element) => { element.scrollTop = 0; });
     await page.waitForTimeout(400); // 离开上一次手势,否则算同一次
     const hotBox = await pager.boundingBox();

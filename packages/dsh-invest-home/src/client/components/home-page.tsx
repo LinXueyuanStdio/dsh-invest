@@ -32,13 +32,7 @@ import {
   type UIEvent as ReactUIEvent,
 } from 'react';
 import { Bell, Search } from 'lucide-react';
-import {
-  readAccountSnapshot,
-  subscribeAccount,
-  type InvestHomeAccountProtocol,
-  type InvestHomeAccountSnapshot,
-  type InvestHomeRegistry,
-} from '../account.ts';
+import type { InvestHomeRegistry } from '../account.ts';
 import type { InvestPagesApi, RenderSlot } from 'dsh-invest/client/service';
 import { openOutbox, openSymbolSearchSurface, useOutboxUnread, type SymbolSearchSurfaceHandle } from 'dsh-invest/client';
 import { HOME_TABS_SLOT } from '../constants.ts';
@@ -48,10 +42,9 @@ import { applyHeaderScroll, applySticky, scrollTopOf } from '../scroll.ts';
 import { readTabs, useSlotEntries } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
 import { useDocumentVisible, useElementVisible } from '../visibility.ts';
-import { AccountAvatar } from './account-avatar.tsx';
+import { AccountControl } from './account-control.tsx';
 import { UpdateBanner } from './update-banner.tsx';
 import { UpdateButton } from './update-button.tsx';
-import { AccountDialog } from './account-dialog.tsx';
 import { Pager } from './pager.tsx';
 import { TabStrip } from './tab-strip.tsx';
 
@@ -79,44 +72,6 @@ export interface HomePageProps {
   readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
   /** 宿主 renderSlot。 */
   readonly renderSlot?: RenderSlot;
-}
-
-/** 当前展开的行内面板(同时只开一个)。搜索是独立的模态浮层,不占这一行。 */
-type Disclosure = 'account' | null;
-
-/** 两份快照是否是同一个值(用于 `useSyncExternalStore` 的引用稳定)。 */
-function sameSnapshot(a: InvestHomeAccountSnapshot, b: InvestHomeAccountSnapshot): boolean {
-  if (a.status !== b.status || a.detail !== b.detail) return false;
-  if (a.user === undefined || b.user === undefined) return a.user === b.user;
-  return a.user.id === b.user.id && a.user.name === b.user.name
-    && a.user.handle === b.user.handle && a.user.avatarUrl === b.user.avatarUrl;
-}
-
-/**
- * 订阅登录协议的快照。
- *
- * `getSnapshot` 必须返回稳定引用,否则 React 会认为每次都变了。协议返回新对象
- * 是合理的(它每次从状态重建),所以这里按字段比较、只在真的变了时换引用。
- * @param protocol - 当前协议。
- * @returns 归一后的快照。
- */
-function useAccountSnapshot(protocol: InvestHomeAccountProtocol | undefined): InvestHomeAccountSnapshot {
-  const cache = useRef<{ readonly has: boolean; readonly protocol?: InvestHomeAccountProtocol; readonly value?: InvestHomeAccountSnapshot }>({ has: false });
-  const getSnapshot = useCallback((): InvestHomeAccountSnapshot => {
-    const next = readAccountSnapshot(protocol);
-    const previous = cache.current;
-    if (previous.has && previous.protocol === protocol && previous.value !== undefined
-      && sameSnapshot(previous.value, next)) {
-      return previous.value;
-    }
-    cache.current = { has: true, ...(protocol === undefined ? {} : { protocol }), value: next };
-    return next;
-  }, [protocol]);
-  const subscribe = useCallback(
-    (listener: () => void) => subscribeAccount(protocol, listener),
-    [protocol],
-  );
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /** 一个行内展开区的无障碍 id(由 useId 派生,同页多份也不撞)。 */
@@ -150,11 +105,9 @@ export function HomePage(props: HomePageProps): ReactElement {
 
   const entries = useSlotEntries(props.slots, HOME_TABS_SLOT);
   const tabs = useMemo(() => readTabs(entries), [entries]);
-  const protocol = useSyncExternalStore(registry.subscribe, registry.account, registry.account);
   const defaultTabId = useSyncExternalStore(registry.subscribe, registry.defaultTab, registry.defaultTab);
-  const snapshot = useAccountSnapshot(protocol);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [disclosure, setDisclosure] = useState<Disclosure>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
   const update = props.update;
   const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
   const searchSurfaceRef = useRef<SymbolSearchSurfaceHandle | null>(null);
@@ -248,10 +201,6 @@ export function HomePage(props: HomePageProps): ReactElement {
     selectTab(next.id);
   }, [activeIndex, selectTab, tabs]);
 
-  const toggle = useCallback((next: Exclude<Disclosure, null>): void => {
-    setDisclosure((current) => (current === next ? null : next));
-  }, []);
-
   /**
    * 打开搜索:窄屏压页面栈,宽屏开 symbol search 弹窗。
    *
@@ -313,12 +262,11 @@ export function HomePage(props: HomePageProps): ReactElement {
   },
   createElement('header', { className: 'dsh-invest-home-hero' },
     createElement('div', { className: 'dsh-invest-home-hero-inner', ref: heroRef },
-      createElement(AccountAvatar, {
-        snapshot,
-        hasProvider: protocol !== undefined,
-        open: disclosure === 'account',
-        onToggle: () => { toggle('account'); },
-        t,
+      createElement(AccountControl, {
+        registry, t, open: accountOpen, onOpenChange: setAccountOpen,
+        ...(props.locale === undefined ? {} : { locale: props.locale }),
+        ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+        ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
       }),
       update === undefined ? null : createElement(UpdateButton, {
         update,
@@ -361,19 +309,6 @@ export function HomePage(props: HomePageProps): ReactElement {
 
   update === undefined ? null : createElement(UpdateBanner, { update, t }),
 
-  disclosure === 'account'
-    ? createElement(AccountDialog, {
-      t,
-      ...(protocol === undefined ? {} : { protocol }),
-      snapshot,
-      ...(props.locale === undefined ? {} : { locale: props.locale }),
-      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
-      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-      onClose: () => { setDisclosure(null); },
-      onSignedIn: () => { setDisclosure(null); },
-    })
-    : null,
-
   hasTabs
     ? createElement(TabStrip, {
       tabs,
@@ -413,7 +348,7 @@ export function HomePage(props: HomePageProps): ReactElement {
           ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
           // 兼容旧契约:tab 仍收到 search,但首页不再往这里传非空词(搜索走浮层)。
           search: '',
-          onSignIn: () => { setDisclosure('account'); },
+          onSignIn: () => { setAccountOpen(true); },
         };
         return props.renderSlot === undefined
           ? createElement(tab.component, owner)

@@ -34,6 +34,8 @@ import {
   type ReactNode,
   type UIEvent as ReactUIEvent,
 } from 'react';
+import { Bell, UserRound } from 'lucide-react';
+import { openOutbox, useOutboxUnread } from 'dsh-invest/client';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { MARKET_CATEGORIES } from '../categories.tsx';
 import { DEFAULT_CATEGORY_ID } from '../category-meta.ts';
@@ -57,6 +59,8 @@ import { useLocale } from './modules/shared.tsx';
 
 /** 页面 props。 */
 export interface MarketSurfaceProps {
+  /** 首页插件提供的账号入口。 */
+  readonly account?: ReactNode;
   /** 浏览器数据面（只有推送）。 */
   readonly data: InvestDataApi;
   /** 语言面；晚到时页面自己重渲染。 */
@@ -70,6 +74,25 @@ export interface MarketSurfaceProps {
   readonly now?: () => number;
   /** 打开标的详情；缺省时卡片/行不可点（没有详情能力的旧宿主）。 */
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
+}
+
+function MessagesButton({ t }: { readonly t: Translate }): ReactElement {
+  const unread = useOutboxUnread();
+  const label = t('messages.open');
+  return (
+    <button
+      type="button"
+      className="dsh-invest-market-icon-button dsh-invest-market-messages"
+      aria-label={label}
+      title={label}
+      onClick={openOutbox}
+    >
+      <Bell size={17} strokeWidth={1.75} aria-hidden="true" />
+      {unread > 0 && (
+        <span className="dsh-invest-market-unread" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>
+      )}
+    </button>
+  );
 }
 
 /** 两个 DOM id 的构造器（aria 关系与面板一一对应）。 */
@@ -222,23 +245,20 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
     >
       <header className="dsh-invest-market-hero">
         <div className="dsh-invest-market-hero-inner">
-          <div className="dsh-invest-market-heading">
-            <h2 className="dsh-invest-market-title">{t('page.title')}</h2>
-            {showPhase && (
-              <span className={`dsh-invest-market-status is-${phase}`}>
-                <span className="dsh-invest-market-status-dot" aria-hidden="true" />
-                {t('category.a-share')} · {t(`status.${phase}`)}
-              </span>
-            )}
-          </div>
+          {props.account ?? (
+            <span className="dsh-invest-market-avatar" aria-hidden="true">
+              <UserRound size={18} strokeWidth={1.75} />
+            </span>
+          )}
           <MarketSearchButton
+            phase={showPhase ? phase : undefined}
+            visible={pageVisible}
             t={t}
             localeSource={localeSource}
             {...(props.symbolT === undefined ? {} : { symbolT: props.symbolT })}
             {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
           />
-          {/* 右侧留一格空白，搜索按钮才会落在页头正中。 */}
-          <div className="dsh-invest-market-hero-spacer" aria-hidden="true" />
+          <MessagesButton t={t} />
         </div>
       </header>
 

@@ -496,7 +496,7 @@ test.describe('US-17d 深色与窄栏', () => {
     await page.screenshot({ path: testInfo.outputPath('market-dark-pulse.png'), fullPage: true });
   });
 
-  test('页头：搜索居中，右侧没有更新时间与刷新；分类页底部一个「自定义布局」', async ({ page }, testInfo) => {
+  test('页头：头像、搜索与交易时段、消息；分类页底部一个「自定义布局」', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     const panel = await openMarket(page);
     const hero = panel.locator('.dsh-invest-market-hero');
@@ -511,10 +511,31 @@ test.describe('US-17d 深色与窄栏', () => {
     const heroCenter = heroBox!.x + heroBox!.width / 2;
     const triggerCenter = triggerBox!.x + triggerBox!.width / 2;
     expect(Math.abs(heroCenter - triggerCenter)).toBeLessThanOrEqual(8);
-    // 右侧不再有更新时间、刷新与设置图标。
-    await expect(hero.locator('.dsh-invest-market-icon-button')).toHaveCount(0);
+    const avatar = hero.locator('.dsh-invest-home-avatar');
+    const messages = hero.getByRole('button', { name: /消息|Messages/ });
+    await expect(avatar).toBeVisible();
+    await expect(messages).toBeVisible();
+    const phase = trigger.locator('.dsh-invest-market-status');
+    await expect(phase).toContainText(/A 股|A-shares/);
+    // 使用裁切窗口检查两个停留位置，不依赖截图刚好赶上哪一帧。
+    await expect(trigger.locator('.dsh-invest-market-search-trigger-text')).toBeInViewport({ ratio: 0.95 });
+    await expect(phase).toBeInViewport({ ratio: 0.95 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(phase).toBeInViewport({ ratio: 0.95 });
+    await expect(trigger.locator('.dsh-invest-market-search-trigger-text')).toBeInViewport({ ratio: 0.95 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await expect(hero).not.toContainText(/更新于|Updated/);
     await page.screenshot({ path: testInfo.outputPath('market-hero-search.png'), fullPage: true });
+
+    await avatar.click();
+    const account = page.getByRole('dialog').last();
+    await expect(account).toHaveAccessibleName(/Token Plan/);
+    await account.getByRole('button', { name: /关闭账号面板|Close account panel/ }).click();
+    await expect(account).toBeHidden();
+    await messages.click();
+    await expect(page.getByTestId('outbox-page')).toBeVisible();
+    await page.locator('[data-dsh-invest-page-stack]').getByRole('button', { name: /返回|Back/ }).click();
+    await expect(page.getByTestId('outbox-page')).toHaveCount(0);
 
     // 点开搜索：核心 symbol search 弹窗。
     await trigger.click();
@@ -553,6 +574,12 @@ test.describe('US-17d 深色与窄栏', () => {
       const search = panel.getByTestId('market-search-trigger');
       await expect(search).toBeVisible();
       await expect(search).toBeInViewport();
+      const buttons = panel.locator('.dsh-invest-market-hero button');
+      await expect(buttons).toHaveCount(3);
+      const [avatar, input, messages] = await buttons.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      expect(avatar.right).toBeLessThan(input.left);
+      expect(input.right).toBeLessThan(messages.left);
+      expect(input.width).toBeGreaterThan(width * 0.5);
       await expect(marketPanel(page, 'global').locator('.dsh-invest-market-loading'))
         .toHaveCount(0, { timeout: 90_000 });
       await page.screenshot({ path: testInfo.outputPath(`market-${name}.png`), fullPage: true });

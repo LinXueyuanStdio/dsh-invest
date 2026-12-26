@@ -6,6 +6,40 @@
 
 import type { MarketInvestService, LocaleFace } from './types.ts';
 
+/** 可选服务可能比页面晚到，也可能独立卸载。 */
+export interface ServiceSource<T> {
+  subscribe(listener: () => void): () => void;
+  getSnapshot(): T | undefined;
+  set(face: T | undefined): void;
+}
+
+/**
+ * 创建可观察的服务引用。
+ * @returns 空的持有者。
+ */
+export function createServiceSource<T>(): ServiceSource<T> {
+  let face: T | undefined;
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    getSnapshot: () => face,
+    set(next) {
+      if (next === face) return;
+      face = next;
+      for (const listener of [...listeners]) {
+        try {
+          listener();
+        } catch {
+          /* 订阅者抛错不该带走持有者 */
+        }
+      }
+    },
+  };
+}
+
 /** 结构探测核心的标的详情面；缺 `open` 或 `slots.registerTab` 就当没有。 */
 export function instrumentDetailOf(value: unknown): MarketInvestService['instrumentDetail'] {
   const face = asRecord(asRecord(value)?.['instrumentDetail']);

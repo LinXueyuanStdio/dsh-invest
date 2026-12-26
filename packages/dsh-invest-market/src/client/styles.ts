@@ -131,18 +131,13 @@ ${ETF_FLOW_CSS}
   flex: none;
   position: relative;
   overflow: hidden;
-  padding: 12px 16px 4px;
-  min-height: 58px;
+  padding: 12px 14px;
+  min-height: 62px;
 }
 
 .dsh-invest-market-hero-inner {
   position: relative;
-  /*
-   * 三段等比的左右留白把搜索按钮钉在页头正中：两侧各占 1fr，中间 2fr
-   * 再被下面那条 max-width 收住。窄到放不下时（见文末容器查询）改成上下两行。
-   */
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  display: flex;
   align-items: center;
   gap: 8px;
   transform: translate3d(0, calc(var(--market-scroll, 0px) * 0.35), 0);
@@ -159,9 +154,7 @@ ${ETF_FLOW_CSS}
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
-  justify-self: center;
-  width: 100%;
-  max-width: 360px;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 34px;
   padding: 0 10px;
@@ -179,8 +172,39 @@ ${ETF_FLOW_CSS}
   flex: none;
 }
 
-.dsh-invest-market-search-trigger-text {
+.dsh-invest-market-search-window {
   flex: 1 1 auto;
+  min-width: 0;
+  height: 1.6em;
+  overflow: hidden;
+}
+
+.dsh-invest-market-search-track {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  line-height: 1.6em;
+}
+
+/* 每次停留约 3 秒，提示与时段共用一个裁切窗口，图标和点击区域不移动。 */
+@media (prefers-reduced-motion: no-preference) {
+  .dsh-invest-market-search-track[data-rotating='true'] {
+    animation: dsh-invest-market-roll 6.6s ease-in-out infinite;
+  }
+
+  .dsh-invest-market-search-track[data-paused='true'] {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes dsh-invest-market-roll {
+  0%, 45%, 100% { transform: translateY(0); }
+  50%, 95% { transform: translateY(-100%); }
+}
+
+.dsh-invest-market-search-trigger-text {
+  flex: none;
+  height: 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -308,28 +332,14 @@ ${ETF_FLOW_CSS}
   padding: 10px 16px 18px;
 }
 
-.dsh-invest-market-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 2px 8px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.dsh-invest-market-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-}
-
 .dsh-invest-market-status {
   display: inline-flex;
+  flex: none;
+  height: 100%;
+  padding-inline-start: 3px;
   align-items: center;
   gap: 5px;
   color: var(--market-text-soft);
-  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -380,6 +390,40 @@ ${ETF_FLOW_CSS}
   color: var(--market-text-soft);
   background: transparent;
   cursor: pointer;
+}
+
+.dsh-invest-market-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--market-border);
+  border-radius: 50%;
+  background: var(--market-card);
+}
+
+.dsh-invest-market-messages {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+.dsh-invest-market-unread {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--dsw-alias-state-business-primary, var(--market-accent));
+  color: var(--dsw-alias-label-on-color, #fff);
+  font-weight: 500;
+  font-size: 9px;
+  line-height: 15px;
+  text-align: center;
 }
 
 /* ── 分类页底部：自定义布局 ─────────────────────────────────────────── */
@@ -3611,6 +3655,15 @@ ${ETF_FLOW_CSS}
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .dsh-invest-market-search-track {
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .dsh-invest-market-search-trigger-text {
+    flex: 0 1 auto;
+  }
+
   .dsh-invest-market-skeleton-row {
     animation: none;
   }
@@ -3790,22 +3843,6 @@ ${ETF_FLOW_CSS}
   }
 }
 
-/* 页头三栏放不下时改成上下两行：标题一行，搜索整行。 */
-@container (max-width: 430px) {
-  .dsh-invest-market-hero-inner {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 8px;
-  }
-
-  .dsh-invest-market-hero-spacer {
-    display: none;
-  }
-
-  .dsh-invest-market-search-trigger {
-    max-width: none;
-  }
-}
-
 @container (max-width: 360px) {
 
   .dsh-invest-market-indices {
@@ -3833,6 +3870,7 @@ ${ETF_FLOW_CSS}
 
 @media (pointer: coarse) {
   .dsh-invest-market-search-trigger {
+    padding-inline: 12px;
     min-height: 40px;
   }
 
@@ -3840,6 +3878,7 @@ ${ETF_FLOW_CSS}
     min-height: 40px;
   }
 
+  .dsh-invest-market-avatar,
   .dsh-invest-market-icon-button {
     width: 40px;
     height: 40px;

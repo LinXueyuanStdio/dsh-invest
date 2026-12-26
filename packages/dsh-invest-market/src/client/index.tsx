@@ -10,14 +10,14 @@
  *
  * ## 静态 inject 为空
  *
- * 本插件不注册席位（不需要 `slots`），只动态注入 `locale` 与 `invest`。
+ * 本插件不注册席位（不需要 `slots`），动态注入 `locale`、`invest` 与可选的首页账号入口。
  * 任何一个晚到或不存在都只降级：语言晚到时页面先用默认语言，invest 不在时
  * 页面不注册（没有数据面的页面没有意义）。
  *
  * @module dsh-invest-market/client
  */
 
-import { createElement, type ReactElement } from 'react';
+import { createElement, useSyncExternalStore, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
 import type { InvestNavPageProps } from 'dsh-invest/client/service';
 import { LazyMarketSurface } from './lazy-market-surface.tsx';
@@ -35,7 +35,7 @@ import {
   translateWith,
   type LocaleSource,
 } from './i18n.ts';
-import { instrumentDetailOf, investOf, localeFaceOf, loggerOf, pagesOf } from './services.ts';
+import { asRecord, createServiceSource, instrumentDetailOf, investOf, localeFaceOf, loggerOf, pagesOf } from './services.ts';
 import { setMarketHistory, stripTrends } from './history.ts';
 import { SCENE_INTRADAY_TRENDS } from '../shared/surface-scenes.ts';
 import { PREDICTION_VENUES } from '../shared/prediction-scenes.ts';
@@ -73,6 +73,8 @@ const localeSource: LocaleSource = createLocaleSource();
  */
 export function apply(ctx: ClientCtx): void {
   const log = loggerOf(ctx);
+  type AccountButton = (props: Pick<InvestNavPageProps, 'locale' | 'sessionId' | 'workspace'>) => ReactElement;
+  const account = createServiceSource<AccountButton>();
   const injections: Array<{ dispose?: () => void }> = [];
 
   ctx.effect(() => {
@@ -114,6 +116,16 @@ export function apply(ctx: ClientCtx): void {
       }
     });
     if (offLocale !== undefined) injections.push(offLocale);
+
+    const offHome = ctx.inject?.(['investHome'], (injected) => {
+      const button = asRecord(injected.get('investHome'))?.['AccountButton'];
+      if (typeof button !== 'function') return;
+      account.set(button as AccountButton);
+      return () => {
+        if (account.getSnapshot() === button) account.set(undefined);
+      };
+    });
+    if (offHome !== undefined) injections.push(offHome);
 
     const offInvest = ctx.inject?.(['invest'], (injected) => {
       const invest = investOf(injected.get('invest'));
@@ -210,12 +222,18 @@ export function apply(ctx: ClientCtx): void {
           title: () => translateWith(localeSource, 'nav.title'),
           description: () => translateWith(localeSource, 'nav.description'),
           icon: (size, selected) => marketIcon(size, selected),
-          component: (navProps: InvestNavPageProps) => {
+          component: function MarketPage(navProps: InvestNavPageProps) {
+            const Account = useSyncExternalStore(account.subscribe, account.getSnapshot, account.getSnapshot);
             ensureStyles();
             return createElement(LazyMarketSurface, {
               data: invest.data,
               localeSource,
               symbolT: navProps.t,
+              account: Account && createElement(Account, {
+                ...(navProps.locale === undefined ? {} : { locale: navProps.locale }),
+                ...(navProps.sessionId === undefined ? {} : { sessionId: navProps.sessionId }),
+                ...(navProps.workspace === undefined ? {} : { workspace: navProps.workspace }),
+              }),
               onOpenInstrument: (target) => { openInstrument(target, navProps.seat); },
               onRestartGuide: () => {
                 const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;

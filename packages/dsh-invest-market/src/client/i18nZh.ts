@@ -290,6 +290,7 @@ export const DICT_ZH = {
   'nav.description': '全球资产、A 股指数、涨跌家数、成交额、分时、排行、板块热点',
 
   'page.title': '行情',
+  'messages.open': '消息',
   'search.open': '搜索',
   'search.placeholder': '输入代码或名称',
   'layout.customize': '自定义布局',

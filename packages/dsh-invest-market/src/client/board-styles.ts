@@ -170,13 +170,6 @@ ${INSIGHT_CSS}
   gap: 8px;
 }
 
-@container (min-width: 431px) and (max-width: 800px) {
-  .dsh-invest-market-root .dsh-invest-market-hero-inner {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .dsh-invest-market-root .dsh-invest-market-hero-spacer { display: none; }
-}
-
 @container (min-width: 600px) {
   .dsh-invest-market-quote-board[data-layout='grid'] .dsh-invest-market-quote-grid:has(> :nth-child(8)) {
     grid-template-columns: repeat(4, minmax(0, 1fr));

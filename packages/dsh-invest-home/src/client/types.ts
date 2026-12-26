@@ -10,7 +10,7 @@
  * @module dsh-invest-home/client/types
  */
 
-import type { InvestNavRegistry } from 'dsh-invest/client/service';
+import type { InvestNavPageProps, InvestNavRegistry } from 'dsh-invest/client/service';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../host/registry.ts';
 import type { InvestHomeRegistry as InvestHomeAccountRegistry } from './account.ts';
 import type { InvestHomeSearchProvider } from './discover/search.ts';
@@ -113,6 +113,8 @@ export type {
 export interface InvestHomeService extends InvestHomeAccountRegistry {
   /** 能力清单:`cards` / `cardDetails` / `surfaces` / `search` / `layout`。 */
   readonly features: readonly string[];
+  /** 其他导航页可直接挂载的账号入口。 */
+  readonly AccountButton: (props: Pick<InvestNavPageProps, 'locale' | 'sessionId' | 'workspace'>) => import('react').ReactElement;
   /** 订阅发现页布局(内部就是 `dsh-invest-home:layout` 控制 dataset)。 */
   subscribeLayout(listener: () => void): () => void;
   /** 保存布局:布局的唯一写路径(一次 `PUT`)。 */
