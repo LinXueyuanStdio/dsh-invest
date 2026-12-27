@@ -4,11 +4,9 @@
  * 版式参考 `docs/watchlist/screenshots/add.png`:顶部搜索、市场 tab、左侧
  * 结果列表、右侧市场多选、底部键盘提示与添加按钮。
  *
- * 标的目录与市场名**全部来自宿主投影**:`/sources` 给出有哪些源，`/data/:venue/symbols`
- * 给出每个源的目录。客户端不写死交易所、代码或「某个代码在别处也叫什么」的映射；
- * 取不到就是空态，并提供重试。
+ * /sources 提供市场信息，/catalog/search 读取已提交的目录。后台刷新与搜索独立。
  *
- * @module dsh-invest-watchlist/client/components/add-symbol-dialog
+ * @module dsh-invest/client/components/symbol-search-panel
  */
 
 import { markOfInstrument } from '../../shared/invest/mark.ts';
@@ -37,12 +35,6 @@ import {
   marketKeysOfSource,
   regionOfEntry,
 } from '../../shared/invest/symbol-search.ts';
-
-/** 首屏先加载多少个源(按声明的 order)。其余长尾源在主源预热完后自动补。 */
-const PRIMARY_SOURCE_LIMIT = 20;
-
-/** 客户端源目录缓存:关掉弹窗再打开不重拉;10 分钟后允许重新验证。 */
-const SOURCE_CACHE_TTL_MS = 10 * 60_000;
 
 /** 服务端搜索结果缓存:同一查询在会话内立即出结果,网络请求仍会刷新。 */
 const SEARCH_CACHE_TTL_MS = 30_000;
@@ -295,6 +287,8 @@ export interface SymbolSearchWatchlist {
 
 /** 搜索面板需要的最小目录面。 */
 export interface SymbolCatalogPort {
+  /** 已有源快照时先画，sources() 在后台复核。 */
+  peekSources?(): readonly SymbolSourceInfo[] | undefined;
   sources(): Promise<readonly SymbolSourceInfo[]>;
   catalogSearch(
     q: string,
@@ -303,6 +297,7 @@ export interface SymbolCatalogPort {
     venues?: readonly string[],
     /** 宿主按跨源标的聚合排序（同一只标的的多个场所行相邻并按组分页）。 */
     grouped?: boolean,
+    region?: string,
   ): Promise<SymbolSearchResult>;
   catalogStatus(): Promise<SymbolStatusResult>;
   catalogWarm(venues: readonly string[], force?: boolean): Promise<SymbolWarmResult>;
@@ -854,9 +849,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   /** 父级没给 `/sources` 时(首页搜索)自己读;自选页由父级拥有并负责刷新。 */
   const [ownSources, setOwnSources] = useState<readonly SymbolSourceInfo[] | undefined>(undefined);
   const [ownSourcesFailed, setOwnSourcesFailed] = useState(false);
-  const sources = props.sources ?? ownSources;
   const sourcesFailed = props.sourcesFailed ?? ownSourcesFailed;
   const parentOwnsSources = props.sources !== undefined || props.onReloadSources !== undefined;
+  const sources = props.sources ?? ownSources ?? (parentOwnsSources ? undefined : api.peekSources?.());
   const loadSources = useCallback(async (): Promise<void> => {
     try {
       const rows = await api.sources();
@@ -920,12 +915,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const quoteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loadQuotesRef = useRef(props.loadQuotes);
   loadQuotesRef.current = props.loadQuotes;
-  /** 索引刷新的最后时点与最后一次看到的行数(见 revision 监听)。 */
+  /** 索引刷新的最后时点(见 revision 监听)。 */
   const lastRefreshAt = useRef(0);
-  const lastRefreshRows = useRef(-1);
   const inputRef = useRef<HTMLInputElement>(null);
-  /** 目录来源:只能读宿主索引;`unavailable` 表示索引打不开。 */
-  const [mode, setMode] = useState<'checking' | 'index' | 'unavailable'>('checking');
+  const mode = sources === undefined ? 'checking'
+    : sources.some((source) => source.venue?.capabilities?.enumerate === true) ? 'index' : 'unavailable';
   const [warming, setWarming] = useState<SymbolWarmInfo | undefined>(undefined);
   /**
    * 渲染窗口(已加载列表里的半开区间)。
@@ -943,20 +937,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const keyScrollRef = useRef(false);
   /** 上一次渲染窗口对应的筛选键;变了就先按表头画,不等 effect。 */
   const layoutKeyRef = useRef('');
-  /** 宿主/旧路径的目录已经取完,再滚也没有更多。 */
+  /** 已经取完当前查询的所有页。 */
   const [exhausted, setExhausted] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
-  const modeRef = useRef<'checking' | 'index' | 'unavailable'>('checking');
-  const primaryRef = useRef<readonly SymbolSourceInfo[]>([]);
-  const longTailRef = useRef<readonly SymbolSourceInfo[]>([]);
-  const allIdsRef = useRef<readonly string[]>([]);
-  const searchSeq = useRef(0);
   const queryRef = useRef('');
-  const fingerprintRef = useRef('');
-  const warmingRef = useRef<SymbolWarmInfo | undefined>(undefined);
-  /** 长尾源是否已经排进过预热队列(每次打开/重试只排一次)。 */
-  const longTailAsked = useRef(false);
+  const previousQuery = useRef(query.trim());
   /** 预热结束的刷新撞上正在取页时,记下来等这一页回来再跑。 */
   const refreshWanted = useRef(false);
   const refreshRef = useRef<() => void>(() => { /* 首次渲染前挂上 */ });
@@ -977,7 +963,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     key: '', offset: 0, started: false, exhausted: false, busy: false,
   });
   const alive = useRef(true);
-  const generation = useRef(0);
   queryRef.current = query;
 
   useEffect(() => {
@@ -1053,6 +1038,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const selectedMarket = marketTabs.find((one) => one.id === tab) ?? marketTabs[0]!;
   const tabVenues = selectedMarket.id === 'all' ? undefined : selectedMarket.venues;
 
+  // 港美股和期货/商品共用同一批来源，按成员地区筛选后再分页。
+  const regionTab = tab !== 'all' && tab !== WATCHLIST_TAB && tab !== 'hkUs' && ROW_SPLIT_TABS.has(tab)
+    ? tab : undefined;
+
   // 源重载后当前市场 tab 消失了,或这个入口没有自选面:回到 All。
   useEffect(() => {
     if (tab === WATCHLIST_TAB) {
@@ -1111,7 +1100,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   /** 一次目录查询的数据集键:查询词 + 语言 + tab 的源子集。 */
   const datasetKeyOf = useCallback((q: string): string =>
-    `${q}\u0000${props.locale ?? ''}\u0000${venueKeyOf(queryVenuesRef.current)}`, [props.locale]);
+    `${q}\u0000${props.locale ?? ''}\u0000${regionTab ?? ''}\u0000${venueKeyOf(queryVenuesRef.current)}`, [props.locale, regionTab]);
 
   /** 服务端索引行 → 候选;源已从 `/sources` 消失时跳过。 */
   const rowsToEntries = useCallback((rows: readonly SymbolCatalogRow[]): SymbolSearchEntry[] => {
@@ -1166,51 +1155,26 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     }
   }, [api, rowsToEntries]);
 
-  /** 预热进度存两份:轮询要比较上一刻的 running,不能等下一次渲染。 */
-  const applyWarming = useCallback((info: SymbolWarmInfo | undefined): void => {
-    warmingRef.current = info;
-    setWarming(info);
-  }, []);
-
-  /**
-   * 索引模式的长尾预热。
-   *
-   * 主源预热完(或本来就新鲜)之后自动排一次:只预热前 20 个源时,浏览列表
-   * 永远只有这几个源,往下翻也翻不出别的交易所 —— 这正是「索引没把标的加载完」
-   * 的来源。每次打开只排一次;用户提前输入两个字符会先排全部源。
-   */
-  const warmLongTail = useCallback((): void => {
-    if (modeRef.current !== 'index' || longTailAsked.current) return;
-    if (longTailRef.current.length === 0) return;
-    longTailAsked.current = true;
-    void api.catalogWarm(longTailRef.current.map((source) => source.id)).then((result) => {
-      if (!alive.current) return;
-      if (!result.ok) { longTailAsked.current = false; return; }
-      applyWarming(result.warming);
-    }).catch(() => { longTailAsked.current = false; });
-  }, [applyWarming, api]);
-
   /** 取下一页目录行。偏移由 `pageRef` 记住,重复调用不会取到同一页。 */
   const loadNextPage = useCallback(async (): Promise<void> => {
     const q = queryRef.current.trim();
     const venues = queryVenuesRef.current;
     const key = datasetKeyOf(q);
     const page = pageRef.current;
-    if (modeRef.current !== 'index' || page.busy || page.exhausted || !page.started || page.key !== key) return;
-    const gen = generation.current;
+    if (mode !== 'index' || page.busy || page.exhausted || !page.started || page.key !== key) return;
     page.busy = true;
     setLoadingMore(true);
     setLoadMoreFailed(false);
     const offset = page.offset;
     try {
-      const result = await api.catalogSearch(q, PAGE_LIMIT, offset, venues, true);
-      if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
+      const result = await api.catalogSearch(q, PAGE_LIMIT, offset, venues, true, regionTab);
+      if (!alive.current || pageRef.current !== page) return;
       if (!result.ok) { setLoadMoreFailed(true); return; }
       const pageIds = result.rows.map((row) => `${row.venue}:${row.ticker}`);
       const repeated = offset > 0 && pageIds.length > 0
         && pageIds.length === lastPageIds.current.length
         && pageIds.every((id, position) => id === lastPageIds.current[position]);
-      applyWarming(result.warming);
+      if (result.warming !== undefined) setWarming(result.warming);
       appendEntries(rowsToEntries(result.rows));
       if (repeated) {
         // 旧宿主不认 offset:同一页反复回来。别再推进游标,当作到底。
@@ -1224,200 +1188,116 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       setExhausted(page.exhausted);
     } finally {
       page.busy = false;
-      if (alive.current) setLoadingMore(false);
-      if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
+      if (alive.current && pageRef.current === page) {
+        setLoadingMore(false);
+        if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
+      }
     }
-  }, [appendEntries, applyWarming, datasetKeyOf, api, rowsToEntries]);
-
-  /**
-   * 预热期间只重取表头一页。
-   *
-   * 索引边写边长,新行按 base 顺序插入,表头一页的变化足以让新行出现在列表里。
-   * 重取所有已加载页会把「一个 revision 事件」放大成「一页一个请求 + 每页整份
-   * 合并」;预热期事件按 slot 连续来,列表就会一直在重画。
-   *
-   * 翻页游标不动:合并按 key 去重,用户已经翻到的位置不受影响。
-   */
-  const refreshHead = useCallback(async (): Promise<void> => {
-    const q = queryRef.current.trim();
-    const venues = queryVenuesRef.current;
-    const key = datasetKeyOf(q);
-    const page = pageRef.current;
-    if (modeRef.current !== 'index' || page.key !== key) return;
-    if (page.busy) { refreshWanted.current = true; return; }
-    const gen = generation.current;
-    page.busy = true;
-    try {
-      const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues, true);
-      if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
-      if (!result.ok) return;
-      appendEntries(rowsToEntries(result.rows));
-      applyWarming(result.warming);
-    } finally {
-      page.busy = false;
-      if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
-    }
-  }, [appendEntries, applyWarming, datasetKeyOf, api, rowsToEntries]);
-
-  refreshRef.current = () => { void refreshHead(); };
+  }, [appendEntries, mode, datasetKeyOf, api, rowsToEntries, regionTab]);
 
   /** 重试预热失败的源(它们没成功过,不需要 force)。 */
   const retryFailedSources = useCallback((venues: readonly string[]): void => {
     if (venues.length === 0) return;
     void api.catalogWarm(venues).then((result) => {
       if (!alive.current) return;
-      if (result.ok) applyWarming(result.warming);
+      if (result.ok) setWarming(result.warming);
     }).catch(() => { /* 下一次预热还会再试 */ });
-  }, [applyWarming, api]);
+  }, [api]);
 
   /** 「加载更多」按钮与滚动到底共用的入口。 */
   const requestMore = useCallback((): void => {
     void loadNextPage();
   }, [loadNextPage]);
 
-  /**
-   * 新路径:一次服务端索引查询(第 0 页)。
-   *
-   * 索引不可用(旧宿主/数据库坏了)时退回逐源加载;索引还在预热时先显示已有行,
-   * 轮询到进度后自动刷新。翻页由 `loadNextPage` 负责,这里只重置/接管游标。
-   */
-  const runIndexSearch = useCallback(async (q: string): Promise<void> => {
-    const gen = generation.current;
-    const seq = ++searchSeq.current;
-    const venues = queryVenuesRef.current;
+  /** 首次查询和后台刷新共用第一页。已经翻过页时只追加，保留滚动位置和翻页深度。 */
+  const readHead = useCallback(async (refresh: boolean): Promise<void> => {
+    const q = queryRef.current.trim();
     const key = datasetKeyOf(q);
-    const cached = searchCacheFor(api).get(key);
-    const at = Date.now();
-    if (cached !== undefined && at - cached.at < SEARCH_CACHE_TTL_MS && alive.current && gen === generation.current) {
-      rememberEntries(rowsToEntries(cached.rows));
-      setCatalog(rowsToEntries(cached.rows));
-      setCatalogFailed(false);
+    const page = pageRef.current;
+    if (page.key !== key || mode !== 'index' || tab === WATCHLIST_TAB) return;
+    if (page.busy) { refreshWanted.current = true; return; }
+    page.busy = true;
+    const cache = searchCacheFor(api);
+    const cached = cache.get(key);
+    const showCache = !refresh && cached !== undefined && cached.rows.length > 0
+      && Date.now() - cached.at < SEARCH_CACHE_TTL_MS;
+    if (showCache) {
+      const entries = rowsToEntries(cached.rows);
+      rememberEntries(entries);
+      setCatalog(entries);
       setCatalogLoading(false);
     }
-    const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues, true);
-    if (!alive.current || gen !== generation.current || seq !== searchSeq.current) return;
-    if (!result.ok) {
-      setCatalogFailed(true);
-      setCatalogLoading(false);
-      return;
-    }
-    const entries = rowsToEntries(result.rows);
-    rememberEntries(entries);
-    setCatalog(entries);
-    lastPageIds.current = result.rows.map((row) => `${row.venue}:${row.ticker}`);
-    {
-      const page = pageRef.current;
-      page.offset = result.rows.length;
+    try {
+      const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, queryVenuesRef.current, true, regionTab);
+      if (!alive.current || pageRef.current !== page) return;
+      if (!result.ok) {
+        if (!refresh && !showCache) setCatalogFailed(true);
+        return;
+      }
+      const entries = rowsToEntries(result.rows);
+      if (refresh && page.offset > FIRST_PAGE_LIMIT) {
+        appendEntries(entries);
+      } else {
+        rememberEntries(entries);
+        setCatalog(entries);
+        lastPageIds.current = result.rows.map((row) => `${row.venue}:${row.ticker}`);
+        page.offset = result.rows.length;
+      }
       page.started = true;
       page.exhausted = result.rows.length === 0 || page.offset >= result.total;
       setExhausted(page.exhausted);
-    }
-    {
-      const cache = searchCacheFor(api);
       cache.set(key, { at: Date.now(), rows: result.rows, total: result.total });
       while (cache.size > SEARCH_CACHE_MAX) {
         const oldest = cache.keys().next().value;
         if (oldest === undefined) break;
         cache.delete(oldest);
       }
+      if (result.warming !== undefined) setWarming(result.warming);
+      setCatalogFailed(false);
+    } catch {
+      if (alive.current && pageRef.current === page && !refresh && !showCache) setCatalogFailed(true);
+    } finally {
+      page.busy = false;
+      if (alive.current && pageRef.current === page) {
+        setCatalogLoading(false);
+        if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
+      }
     }
-    applyWarming(result.warming);
-    const stillWarming = result.warming?.running === true;
-    setCatalogFailed(entries.length === 0 && !stillWarming && (result.warming?.failed ?? 0) > 0);
-    // 索引还在补且一条都没有:继续显示 loading,别先闪一下「无结果」。
-    setCatalogLoading(entries.length === 0 && stillWarming);
-    if (!stillWarming) warmLongTail();
-  }, [applyWarming, datasetKeyOf, api, rememberEntries, rowsToEntries, warmLongTail]);
+  }, [api, appendEntries, datasetKeyOf, mode, rememberEntries, rowsToEntries, tab, regionTab]);
 
-  /*
-   * 打开弹窗时探测宿主目录索引,并按需预热主源。
-   *
-   * 索引不可用 → 退回旧路径;可用 → 只发一条 `/catalog/warm` + 后续搜索请求,
-   * 浏览器不再对 90 多个源逐个发 `/symbols`。
-   */
+  refreshRef.current = () => { void readHead(true); };
+
+  // 先读本地目录。只有连续输入才去抖，打开、清空、切市场和重试都直接查。
   useEffect(() => {
-    if (sources === undefined) { setCatalogLoading(true); return undefined; }
-    let cancelled = false;
-    const gen = ++generation.current;
-    const catalogSources = sources
-      .filter((source) => source.venue?.capabilities?.enumerate === true)
-      .filter((source) => venueFilter === 'all' || source.id === venueFilter)
-      .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER)
-        || a.id.localeCompare(b.id));
-    primaryRef.current = catalogSources.slice(0, PRIMARY_SOURCE_LIMIT);
-    longTailRef.current = catalogSources.slice(PRIMARY_SOURCE_LIMIT);
-    allIdsRef.current = venueFilter === 'all' ? catalogSources.map((source) => source.id) : [venueFilter];
-    longTailAsked.current = false;
-    fingerprintRef.current = '';
-    pageRef.current = { key: '', offset: 0, started: false, exhausted: false, busy: false };
+    const q = query.trim();
+    const typing = q !== '' && previousQuery.current !== q;
+    previousQuery.current = q;
+    refreshWanted.current = false;
+    pageRef.current = { key: datasetKeyOf(q), offset: 0, started: false, exhausted: false, busy: false };
     lastPageIds.current = [];
-    modeRef.current = 'checking';
-    setMode('checking');
     setCatalog([]);
     setCatalogFailed(false);
-    setCatalogLoading(catalogSources.length > 0);
-    applyWarming(undefined);
+    setCatalogLoading(mode !== 'unavailable');
     setExhausted(false);
     setLoadingMore(false);
     setLoadMoreFailed(false);
-    if (catalogSources.length === 0) {
-      modeRef.current = 'unavailable';
-      setMode('unavailable');
-      setCatalogLoading(false);
-      return () => { cancelled = true; };
-    }
-    void (async () => {
-      const status = await api.catalogStatus();
-      if (cancelled || generation.current !== gen) return;
-      if (status.ok && status.index.available) {
-        // 记住此刻的行数:同一个数字的 revision 事件不必再重取表头。
-        lastRefreshRows.current = status.index.rows ?? -1;
-        const warm = await api.catalogWarm(primaryRef.current.map((source) => source.id));
-        if (cancelled || generation.current !== gen) return;
-        modeRef.current = 'index';
-        setMode('index');
-        applyWarming(warm.ok ? warm.warming : undefined);
-        // 主源本来就新鲜(或已经排完):直接补长尾,浏览列表才可能完整。
-        if (!warm.ok || warm.warming.running !== true) warmLongTail();
-        return;
-      }
-      // 索引打不开(库坏了/权限):给可重试的失败态,不再逐源枚举。
-      modeRef.current = 'unavailable';
-      setMode('unavailable');
-      setCatalogFailed(true);
-      setCatalogLoading(false);
-    })();
-    return () => { cancelled = true; };
-  }, [applyWarming, api, props.locale, retryToken, sources, venueFilter, warmLongTail]);
-
-  /* 索引模式:查询词或市场 tab 变化后从第 0 行重来,再去抖 200ms 发一次搜索。 */
-  useEffect(() => {
-    if (mode !== 'index' || tab === WATCHLIST_TAB) return undefined;
-    const q = query.trim();
-    const key = datasetKeyOf(q);
-    if (pageRef.current.key !== key) {
-      pageRef.current = { key, offset: 0, started: false, exhausted: false, busy: false };
-      lastPageIds.current = [];
-      setExhausted(false);
-      setLoadMoreFailed(false);
-      // 查询交给服务端；旧查询的行不能继续显示。
-      setCatalog([]);
-      setCatalogLoading(true);
-    }
-    const timer = setTimeout(() => { void runIndexSearch(q); }, 200);
+    if (mode !== 'index' || tab === WATCHLIST_TAB) return;
+    if (!typing) { void readHead(false); return; }
+    const timer = setTimeout(() => { void readHead(false); }, 200);
     return () => { clearTimeout(timer); };
-  }, [datasetKeyOf, mode, query, queryVenues, runIndexSearch, tab]);
+  }, [datasetKeyOf, mode, query, queryVenues, readHead, retryToken, tab]);
 
-  /* 索引模式:输入两个字符就把全部源排进预热队列;首屏不等它们。 */
+  // 协调器在 provider 注册时安排刷新。状态只用于诊断，不能挡住首屏。
   useEffect(() => {
-    if (mode !== 'index' || tab === WATCHLIST_TAB || query.trim().length < 2 || longTailAsked.current) return;
-    longTailAsked.current = true;
-    void api.catalogWarm(allIdsRef.current).then((result) => {
-      if (!alive.current) return;
-      if (result.ok) applyWarming(result.warming);
-      else longTailAsked.current = false;
-    });
-  }, [applyWarming, mode, api, query, tab]);
+    if (mode !== 'index') return;
+    let cancelled = false;
+    setWarming(undefined);
+    void api.catalogStatus().then((status) => {
+      if (cancelled || !status.ok) return;
+      if (status.warming !== undefined) setWarming((current) => current ?? status.warming);
+    }).catch(() => { /* 搜索结果仍可用 */ });
+    return () => { cancelled = true; };
+  }, [api, mode, retryToken]);
 
   /*
    * 索引模式:监听核心的 catalog DOM 事件。
@@ -1425,16 +1305,20 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    * 预热期 revision 事件按 slot 连续来,所以这里不是「一个事件一次刷新」:
    *  · 有排队中的就不再排,一批提交合成一次;
    *  · 两次之间至少隔 REFRESH_MIN_INTERVAL_MS;
-   *  · 状态里的索引行数与上次一样就只更新进度,不重取;
+   *  · 按版本去重，行数不变时组权重和来源也可能变化;
    *  · 页面不可见时不排(回来之后的下一个事件自然会补上)。
    */
   useEffect(() => {
     if (mode !== 'index') return undefined;
+    let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let revision: number | undefined;
     const onEvent = (raw: Event): void => {
-      const event = (raw as CustomEvent).detail as { type?: string } | undefined;
+      const event = (raw as CustomEvent).detail as { type?: string; revision?: number } | undefined;
       if (event?.type !== 'revision') return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (event.revision !== undefined && event.revision === revision) return;
+      revision = event.revision;
       if (timer !== undefined) return;
       const wait = Math.max(
         REVISION_DEBOUNCE_MS,
@@ -1442,27 +1326,20 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       );
       timer = setTimeout(() => {
         timer = undefined;
-        void (async () => {
-          const status = await api.catalogStatus();
-          if (!alive.current || modeRef.current !== 'index') return;
-          lastRefreshAt.current = Date.now();
-          if (!status.ok) return;
-          applyWarming(status.warming);
-          // 行数没变 = 索引没长;旧宿主不报行数(-1)时按「可能长了」处理。
-          const rows = status.index.rows ?? -1;
-          const unchanged = rows >= 0 && rows === lastRefreshRows.current;
-          lastRefreshRows.current = rows;
-          if (unchanged) return;
-          void refreshHead();
-        })();
+        lastRefreshAt.current = Date.now();
+        refreshRef.current();
+        void api.catalogStatus().then((status) => {
+          if (!cancelled && status.ok) setWarming(status.warming);
+        }).catch(() => { /* 搜索结果仍可用 */ });
       }, wait);
     };
     window.addEventListener('dsh-invest:catalog', onEvent);
     return () => {
+      cancelled = true;
       window.removeEventListener('dsh-invest:catalog', onEvent);
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [applyWarming, mode, api, refreshHead]);
+  }, [mode, api]);
 
   /**
    * 自选 tab 的候选:直接来自自选文档,不再从目录索引里翻页筛。
@@ -1531,16 +1408,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const filtered = useMemo(() => {
     const needle = foldSearchText(query);
     const tabVenueSet = new Set(tabVenues ?? []);
-    /*
-     * 跨市场/跨品种源（长桥的港股+美股、新浪期货的商品+股指）同时出现在
-     * 两个 tab 的源子集里，下推之后还要按行自己的 region 筛一次，否则港股
-     * tab 会混进美股行、期货 tab 会混进商品行。`hkUs` / `equity` 是拆不出
-     * 地区的兜底席，不能按地区筛（那会把混合源整段筛掉）。
-     */
-    const regionTab = tab !== 'all' && tab !== WATCHLIST_TAB && tab !== 'hkUs' && tab !== 'equity' && ROW_SPLIT_TABS.has(tab)
-      ? tab
-      : undefined;
     const list = symbols.filter((symbol) => {
+      // 目录返回的组已在 SQLite 内筛选。自选文档和外部选标器的散行仍需按 tab 展示。
+      if (tab !== WATCHLIST_TAB && symbol.entries[0]?.groupKey !== undefined) return true;
       if (tab !== 'all' && tab !== WATCHLIST_TAB && !symbol.entries.some((entry) =>
         tabVenueSet.has(entry.venue) && (regionTab === undefined || entry.region === regionTab))) return false;
       // 索引模式的服务端结果已经按 q 过滤；前端不再二次过滤，否则会丢掉
@@ -1557,7 +1427,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     });
     // 目录结果的顺序由宿主给（已按跨源标的排好）；自选 tab 保持文档顺序。
     return list;
-  }, [mode, symbols, query, tab, tabVenues]);
+  }, [mode, symbols, query, tab, tabVenues, regionTab]);
 
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
   const eventRows = focusedSymbol === undefined || focusedSymbol.eventId === undefined
@@ -1937,10 +1807,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const retry = (): void => {
     void reloadSources();
     searchCacheFor(api).clear();
-    longTailAsked.current = false;
-    fingerprintRef.current = '';
-    pageRef.current = { key: '', offset: 0, started: false, exhausted: false, busy: false };
-    applyWarming(undefined);
     setRetryToken((value) => value + 1);
   };
   const submit = async (): Promise<void> => {
@@ -2022,12 +1888,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   const sourcesReady = sources !== undefined;
   const noSources = sourcesReady && sources!.length === 0;
-  // 还没跑完的 slot 也算「在准备」:首轮刷新是后台排期,`running` 只说明此刻有没有
-  // 任务在跑,不能拿它当「索引已经齐了」。
-  const indexing = warming !== undefined && (warming.running === true || warming.done < warming.total);
-  const indexingText = indexing
-    ? t('add.indexing', { done: warming.done, total: warming.total })
-    : '';
+  // 后台有失败或其它市场在更新，不代表当前查询还在加载。
+  const indexing = query.trim() === '' && warming !== undefined && (warming.running || warming.pending > 0);
   /** 预热失败的源(宿主新字段;旧宿主没有就是空)。 */
   const allFailures = warming?.failures ?? [];
   // 缺凭据/无权限的源已暂停自动刷新；重试不会变好，单独说。
@@ -2191,7 +2053,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
           />
           <span className="dsh-invest-watchlist-add-results">
             {t('add.results', { n: watchlistView || exhausted ? filtered.length : `${filtered.length}+` })}
-            {watchlistView || indexingText === '' ? null : <small className="dsh-invest-watchlist-add-indexing">{indexingText}</small>}
           </span>
           {pick && !panel ? (
             <button
@@ -2343,7 +2204,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
             ) : !sourcesReady || catalogLoading || (loadingMore && filtered.length === 0) ? (
               <p className="dsh-invest-watchlist-add-empty">
                 {t('symbolSearch.loading')}
-                {indexingText === '' ? null : <small className="dsh-invest-watchlist-add-indexing">{indexingText}</small>}
               </p>
             ) : noSources ? (
               <p className="dsh-invest-watchlist-add-empty" data-testid="add-no-sources">
@@ -2357,10 +2217,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                 {' '}
                 <button type="button" className="dsh-invest-watchlist-add-more" onClick={retry}>{t('symbolSearch.retry')}</button>
               </p>
-            ) : filtered.length === 0 && catalog.length === 0 && indexingText !== '' ? (
+            ) : filtered.length === 0 && catalog.length === 0 && indexing ? (
               <p className="dsh-invest-watchlist-add-empty" data-testid="add-indexing">
                 {t('symbolSearch.loading')}
-                <small className="dsh-invest-watchlist-add-indexing">{indexingText}</small>
+                <small className="dsh-invest-watchlist-add-indexing">{t('add.indexing', { done: warming.done, total: warming.total })}</small>
               </p>
             ) : filtered.length === 0 ? (
               <p className="dsh-invest-watchlist-add-empty" data-testid="add-empty">{t('add.empty')}</p>

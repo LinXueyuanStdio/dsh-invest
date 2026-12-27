@@ -127,6 +127,7 @@ export interface MarketTabProps {
   readonly selectTab: (id: MarketCategoryId) => void;
   /** 本页最新一帧的时间；页头用它显示「更新于」。 */
   readonly onDataTime?: (asOf: number | undefined) => void;
+  readonly onHeat?: (mode: 'world' | 'stocks' | 'boards', title: string, industry?: string) => void;
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
   readonly onRestartGuide?: () => void;
   readonly now?: () => number;

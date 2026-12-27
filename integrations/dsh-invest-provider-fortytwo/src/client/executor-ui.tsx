@@ -15,6 +15,7 @@ export function registerFortyTwoExecutorUi(ctx: { readonly effect?: (fn: () => (
     mark: '42',
     accent: '#8b5cf6',
     name: "42.space",
+    prediction: 'mark',
     symbolIdentity: predictionIdentity,
   });
 }

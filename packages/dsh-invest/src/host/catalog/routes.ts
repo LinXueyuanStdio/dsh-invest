@@ -343,6 +343,11 @@ export async function handleCatalogRoute(
       sendJson(res, 400, { code: 'bad-args', message: 'market 不合法。' });
       return true;
     }
+    const region = (url.searchParams.get('region') ?? '').trim();
+    if (region && !MARKET_KEY.test(region)) {
+      sendJson(res, 400, { code: 'bad-args', message: 'region 不合法。' });
+      return true;
+    }
     const limit = intOf(url, 'limit');
     const offset = intOf(url, 'offset');
     const query = {
@@ -356,7 +361,7 @@ export async function handleCatalogRoute(
     };
     // 标的搜索面板按跨源标的聚合；其它调用方（执行会话选标的等）仍要行级结果。
     const page = url.searchParams.get('group') === '1'
-      ? service.searchSymbols(query)
+      ? service.searchSymbols(region ? { ...query, region } : query)
       : service.search(query);
     sendJson(res, 200, { ok: true, ...page });
     return true;

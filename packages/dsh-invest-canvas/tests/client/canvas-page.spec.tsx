@@ -12,7 +12,7 @@ import { BUILTIN_CARD_TYPES } from '../../src/client/cards/builtin.tsx';
 import { CANVAS_TYPES_SLOT } from '../../src/client/constants.ts';
 import { createLocaleSource } from '../../src/client/i18n.ts';
 import { fakeFetch, fakeInvestData, fakeLocale, fakeSlots } from './fake.ts';
-import { mount, settle } from './kit.ts';
+import { flush, mount, settle } from './kit.ts';
 
 const document: CanvasDocument = {
   version: 1,
@@ -48,12 +48,13 @@ function slots() {
 }
 
 function page(options: {
+  readonly face?: ReturnType<typeof fakeLocale>;
   readonly workspace?: string;
   readonly canvases?: readonly unknown[];
   readonly navGeometry?: CanvasPageProps['navGeometry'];
 } = {}) {
   const localeSource = createLocaleSource();
-  localeSource.set(fakeLocale('zh'));
+  localeSource.set(options.face ?? fakeLocale('zh'));
   return createElement(CanvasPage, {
     slots: slots(),
     localeSource,
@@ -105,12 +106,18 @@ describe('画布页面', () => {
       return { body: { ok: true, data: { document } } };
     });
     vi.stubGlobal('fetch', fetcher);
-    const view = mount(page({ workspace: '/tmp/workspace' }));
+    const face = fakeLocale('zh');
+    const view = mount(page({ workspace: '/tmp/workspace', face }));
     await settle();
     await settle();
     await settle();
     expect(view.text()).toContain('我的画布');
     expect(view.text()).toContain('加卡');
+    const cardTitle = () => view.query('.dsh-invest-canvas-card-title')?.textContent;
+    expect(cardTitle()).toBe('笔记');
+    await flush(() => face.setLocale('en'));
+    expect(cardTitle()).toBe('Note');
+    expect(view.text()).toContain('Add card');
     const textarea = view.query('textarea');
     expect(textarea).not.toBeNull();
     expect((textarea as HTMLTextAreaElement).value).toBe('看财报');

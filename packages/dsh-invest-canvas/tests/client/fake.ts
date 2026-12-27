@@ -61,14 +61,27 @@ export function fakeSlots(): SlotsLike & {
   };
 }
 
-/** 语言面:注册即成功,bind 返回 key 本身(界面文案由 fallback 字典兜底)。 */
-export function fakeLocale(locale = 'zh'): LocaleFace {
-  const dictionary: Record<string, string> = locale === 'zh' ? DICT_ZH : DICT_EN;
+/** 模拟宿主在同一语言服务实例上切换语言。 */
+export function fakeLocale(active = 'zh'): LocaleFace & { setLocale(next: string): void } {
+  const listeners = new Set<() => void>();
+  let snapshot = { active };
   return {
     register() { return () => undefined; },
-    bind() { return (key: string) => dictionary[key] ?? key; },
-    getSnapshot() { return { locale }; },
-    subscribe() { return () => undefined; },
+    bind() {
+      return (key: string) => {
+        const dictionary: Record<string, string> = snapshot.active === 'zh' ? DICT_ZH : DICT_EN;
+        return dictionary[key] ?? key;
+      };
+    },
+    getSnapshot() { return snapshot; },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    setLocale(next) {
+      snapshot = { active: next };
+      for (const listener of listeners) listener();
+    },
   };
 }
 

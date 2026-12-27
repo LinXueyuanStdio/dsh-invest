@@ -8,13 +8,13 @@
  * @module dsh-invest/client/chart/order-chart
  */
 
-import type { Vela } from '@luxalgo/vela';
+import type { Vela, VelaTheme } from '@luxalgo/vela';
 import type { OrderChartAnnotations } from './order-chart-model.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
+import { subscribeColorScheme, upDownColorsOf } from '../color-scheme.ts';
 import { withHistory } from '../history/provider.ts';
 import { observePanelVisibility } from '../panel-visibility.ts';
 import { bindVisibilitySuspend, createLiveGate, gateProvider, type LiveGate } from './live-gate.ts';
-import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
 
 /** 初始深度；与图表 tab 的 INITIAL_BARS 一致。 */
 export const ORDER_CHART_INITIAL_BARS = 1_000;
@@ -25,8 +25,13 @@ const DEEPEN_MARGIN_BARS = 30;
 /** 深度翻倍的兜底时间。 */
 const DEEPEN_TIMEOUT_MS = 20_000;
 
-/** 线/标记的颜色。买绿卖红，参考线灰/绿。 */
-const COLORS = { buy: '#0ecb81', sell: '#f6465d', entry: '#8b949e', breakeven: '#2da44e' } as const;
+// 成交和挂单跟随宿主涨跌色。均价、回本价是无方向的参考线，与图例同色。
+const REFERENCE_COLORS = { entry: '#8b949e', breakeven: '#5687d9' } as const;
+
+function orderTheme(base: VelaTheme): VelaTheme {
+  const { up, down } = upDownColorsOf();
+  return { ...base, upColor: up, downColor: down };
+}
 
 /** 图上文案；由核心组件按当前语言构造。 */
 export interface OrderChartDescribe {
@@ -95,6 +100,7 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
   let annotations = options.annotations;
   let destroyed = false;
   let chart: Vela | undefined;
+  let baseTheme: VelaTheme;
   let liveGate: LiveGate | undefined;
   let offs: (() => void)[] = [];
   let depth = ORDER_CHART_INITIAL_BARS;
@@ -148,11 +154,12 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
     const gate = createLiveGate(observePanelVisibility(() => container));
     liveGate = gate;
     localeModule.ensureVelaLocales();
+    baseTheme = options.theme === 'dark' ? velaModule.DARK_THEME : velaModule.LIGHT_THEME;
     chart = new VelaClass(container, {
       symbol,
       timeframe,
       locale: localeModule.velaLocaleOf(locale),
-      theme: options.theme,
+      theme: orderTheme(baseTheme),
       live: true,
       volume: false,
       drawings: false,
@@ -182,6 +189,7 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
   };
 
   const applyMarks = (): void => {
+    const { up, down } = upDownColorsOf();
     try {
       /* 不给 group：同一时间附近的多笔成交在窄图上会挤成一个簇，簇的 tooltip
          只有「成交 N」；不分组时每笔保留自己的 tooltip。 */
@@ -192,7 +200,7 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
         tooltip: describe.fillTooltip(fill.side, fill.qty, fill.price, fill.fee, fill.time),
         glyph: {
           shape: 'circle',
-          color: fill.side === 'buy' ? COLORS.buy : COLORS.sell,
+          color: fill.side === 'buy' ? up : down,
           letter: fill.side === 'buy' ? 'B' : 'S',
         },
       })) as never[]);
@@ -202,6 +210,7 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
   const applyAnnotations = (): void => {
     if (destroyed || chart === undefined) return;
     clearDrawings();
+    const { up, down } = upDownColorsOf();
     /* hline 的文本挂在锚点那一侧；用已加载的最老一根，标签才落在大图左侧，
        不会贴着右轴被裁掉。 */
     const resolved = chart.data.resolve(symbol);
@@ -209,8 +218,8 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
     const anchorTime = loaded?.[0]?.time ?? visibleFrom;
     for (const line of annotations.lines) {
       const color = line.kind === 'order'
-        ? (line.side === 'sell' ? COLORS.sell : COLORS.buy)
-        : line.kind === 'breakeven' ? COLORS.breakeven : COLORS.entry;
+        ? (line.side === 'sell' ? down : up)
+        : REFERENCE_COLORS[line.kind];
       try {
         const drawing = instance.drawings.add('hline', {
           anchors: [{ time: anchorTime, price: line.price }],
@@ -222,10 +231,11 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
       } catch { /* 画线不可用时不影响 K 线 */ }
     }
     for (const fill of annotations.fills) {
-      const color = fill.side === 'buy' ? COLORS.buy : COLORS.sell;
+      const color = fill.side === 'buy' ? up : down;
       try {
         const drawing = instance.drawings.add(fill.side === 'buy' ? 'arrowmarkup' : 'arrowmarkdown', {
           anchors: [{ time: fill.time, price: fill.price }],
+          style: { lineColor: color },
           text: { value: describe.fillArrow(fill.side, fill.qty, fill.price), size: 'small', hAlign: fill.side === 'buy' ? 'left' : 'right', vAlign: 'bottom', place: 'start', color },
         });
         if (drawing !== null) drawingIds.push(drawing.id);
@@ -235,6 +245,10 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
   };
 
   const off = (handle: { (): void }): void => { offs.push(handle); };
+  off(subscribeColorScheme(() => {
+    instance.setTheme(orderTheme(baseTheme));
+    applyAnnotations();
+  }));
   off(instance.on('load:start', () => status({ kind: 'loading' })));
   off(instance.on('load:end', ({ bars }) => status(bars > 0 ? { kind: 'ready' } : { kind: 'empty' })));
   off(instance.on('data:unresolved', () => status({ kind: 'unresolved' })));

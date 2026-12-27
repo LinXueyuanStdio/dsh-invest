@@ -15,6 +15,7 @@ export function registerPolymarketExecutorUi(ctx: { readonly effect?: (fn: () =>
     mark: 'P',
     accent: '#4c6ef5',
     name: "Polymarket",
+    prediction: 'outcome',
     symbolIdentity: predictionIdentity,
   });
 }

@@ -215,7 +215,7 @@ it('目录更新同时替换行业、产品、别名和 ISIN 的索引，保留�
   expect(store.search({ q: '', tickers: [] }).total).toBe(0);
   await put(store, slot(), [row('1234', { ...profile, products: 'probe cards' })]);
   expect(store.search({ q: 'CMP' }).total).toBe(0);
-  expect(store.searchAll({ q: 'probe' }).rows[0]?.products).toBe('probe cards');
+  expect(store.searchSymbols({ q: 'probe' }).rows[0]?.products).toBe('probe cards');
   store.close();
 });
 

@@ -69,13 +69,23 @@ it('colors PnL by the host up/down palette', () => {
   expect(render({ position: { ...position, unrealizedPnl: '-0.13' } })).toContain('var(--dsh-invest-down');
 });
 
+it.each([
+  ['stock', '100', 'down'],
+  ['perp', '2', 'down'],
+  ['perp', '-2', 'up'],
+] as const)('colors the closing order by its side for %s qty %s', (kind, qty, tone) => {
+  const html = render({ executor: { ...executor, kind }, position: { ...position, qty }, onAction: vi.fn() });
+  const close = html.match(/<button[^>]*data-pos-action="close"[^>]*>/)?.[0];
+  expect(close).toContain(`var(--dsh-invest-${tone}`);
+});
+
 it('only draws actions when the caller can submit them', () => {
   const onAction = vi.fn();
-  const html = render({ onAction });
+  const html = render({ onAction, canProtect: true });
   expect(html).toContain('data-pos-action="close"');
   expect(html).toContain('data-pos-action="protect"');
   expect(render({ onAction, readOnly: true })).not.toContain('data-pos-action');
-  const noProtect = render({ onAction, canProtect: false });
+  const noProtect = render({ onAction });
   expect(noProtect).toContain('data-pos-action="close"');
   expect(noProtect).not.toContain('data-pos-action="protect"');
 });
@@ -204,4 +214,14 @@ it('持仓卡的名称与代码：预测市场显示问题与 outcome，不露�
   expect(html).toContain('Will the market close higher?');
   expect(html).toContain('Yes');
   expect(html).not.toContain('token-123');
+});
+
+it('keeps the short side visible for a negative prediction position', () => {
+  const html = render({
+    executor: { ...executor, kind: 'prediction' }, variant: 'dock', symbolIdentity: predictionIdentity,
+    position: { ...position, qty: '-5', instrument: { venue: 'prediction', ticker: 'event', name: 'Will it rain?' } },
+    onAction: vi.fn(), canProtect: false,
+  });
+  expect(html).toContain('data-pos-side="short"');
+  expect(html).toContain('>平仓<');
 });

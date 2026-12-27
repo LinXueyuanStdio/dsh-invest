@@ -10,6 +10,7 @@
  */
 import { chooseSetting } from './settings-menu.ts';
 import { expect, test } from '@playwright/test';
+import { investPluginEntry } from '../../../support/plugin-navigation.ts';
 import { appUrl, clickThroughGates, ensureRailNav, passModalGates, suppressOnboarding } from '../../../support/trading.ts';
 
 /** 打开 Plugins 页并进入工作台详情页（桌面端装的就是这一页）。 */
@@ -21,8 +22,8 @@ async function openInvestPluginPage(page: import('@playwright/test').Page): Prom
    * 一行），开发机/CI 的 e2e profile 装的是内核本身。偏好卡片现在两边都在，所以
    * 哪一个卡片在场就打开哪一个 —— 断言的是「插件详情页上有这张卡片」。
    */
-  const workbenchCard = page.getByRole('button', { name: /^(View|查看) (DSH Invest Workbench|大烧货投资)/ }).first();
-  const coreCard = page.getByRole('button', { name: /^(View|查看) (投资|Invest)$/ }).first();
+  const workbenchCard = investPluginEntry(page, 'workbench');
+  const coreCard = investPluginEntry(page);
   await expect(coreCard.or(workbenchCard)).toBeVisible({ timeout: 20_000 });
   const workbench = (await workbenchCard.count()) > 0;
   await clickThroughGates(page, workbench ? workbenchCard : coreCard, { timeout: 10_000 });

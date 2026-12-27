@@ -15,6 +15,7 @@ function Shell({ view, onSubmit }: { readonly view: ExecutorSessionView; readonl
       view={view}
       ui={ui}
       loadOrderForm={ticketFormFor}
+      subscribeTicker={(_venue, _instrument, _market, push) => { push({ last: 43819.51 }); return () => {}; }}
       onUi={(action) => setUi((current) => reduceSessionUi(current, action))}
       onSubmitTicket={onSubmit ?? (() => {})}
     />
@@ -33,7 +34,7 @@ function viewWithPosition(): ExecutorSessionView {
   };
 }
 
-it('opens a reduce-only market ticket from 平仓 and a TP/SL ticket from 保护单', async () => {
+it('opens a reduce-only market ticket without offering an unsupported protection order', async () => {
   const view = viewWithPosition();
   const shell = mount(<Shell view={view} />);
 
@@ -46,12 +47,13 @@ it('opens a reduce-only market ticket from 平仓 and a TP/SL ticket from 保护
   expect(shell.query('[data-ticket-price]')).toBeNull();
   expect(shell.query('[data-ticket-reduce-only]')?.getAttribute('aria-checked')).toBe('true');
   expect(shell.query('[data-ticket-position]')?.textContent).toBe('0.05 · 多头');
-  expect(shell.query('[data-ticket-submit]')?.textContent).toBe('卖出 / 做空 BTCUSDT');
+  expect(shell.query('[data-ticket-submit]')?.textContent).toBe('卖出平多');
+  await flush(() => { (shell.query('[data-ticket-reduce-only]') as HTMLButtonElement).click(); });
+  expect(shell.query('[data-ticket-submit]')?.textContent).toBe('卖出 / 做空');
 
   await flush(() => { (shell.query('[data-dock-tab="positions"]') as HTMLButtonElement).click(); });
-  await flush(() => { (shell.query('[data-pos-action="protect"]') as HTMLButtonElement).click(); });
-
-  expect((shell.query('[data-ticket-price]') as HTMLInputElement).value).toBe('68420.5');
+  expect(shell.query('[data-pos-action="protect"]')).toBeNull();
+  shell.unmount();
 });
 
 it('持仓带结构化标的时，票据用裸 ticker 而不是人读标签', async () => {
@@ -60,6 +62,7 @@ it('持仓带结构化标的时，票据用裸 ticker 而不是人读标签', as
     ...base,
     approvals: [],
     orders: [],
+    executors: base.executors.map(row => row.executorId === HM ? { ...row, marketType: 'linear-usdt' } : row),
     positions: [{
       executorId: HM, accountId: 'a1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' },
       mode: 'paper', qty: '0.001', avg: '43819.51', mark: '43819.51', unrealizedPnl: '0', notional: '43.82',
@@ -69,15 +72,17 @@ it('持仓带结构化标的时，票据用裸 ticker 而不是人读标签', as
       : action),
   };
   const calls: ActionCall[] = [];
-  const shell = mount(<Shell view={view} onSubmit={(call) => calls.push(call)} />);
+  const shell = mount(<Shell view={view} onSubmit={call => calls.push(call)} />);
 
   await flush(() => { (shell.query('[data-dock-tab="positions"]') as HTMLButtonElement).click(); });
-  await flush(() => { (shell.query('[data-pos-action="protect"]') as HTMLButtonElement).click(); });
+  await flush(() => { (shell.query('[data-pos-action="close"]') as HTMLButtonElement).click(); });
 
   const picker = shell.query('[data-ticket-instrument]') as HTMLSelectElement;
   expect(picker.value).toBe('BTC/USDT');
+  expect(shell.query('[data-ticket-reduce-only]')?.getAttribute('aria-checked')).toBe('true');
   await flush(() => { (shell.query('[data-ticket-submit]') as HTMLButtonElement).click(); });
-  expect(calls[0]?.args).toMatchObject({ instrument: { venue: 'binance', ticker: 'BTC/USDT' } });
+  expect(calls[0]?.args).toMatchObject({ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, reduceOnly: true });
+  shell.unmount();
 });
 
 it('平仓 seed 的标的即使不在能力清单那一页，也保留为持仓标的', async () => {

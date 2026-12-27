@@ -43,7 +43,7 @@ on:
         type: boolean
         default: false
       dsh_version:
-        description: 'DSH 宿主版本（例如 0.3.0-rc.5）；留空 = 默认钉住已验证的版本'
+        description: 'DSH 宿主版本（例如 0.3.0-rc.4）；留空 = 默认钉住已验证的版本'
         required: false
         type: string
         default: ''
@@ -52,9 +52,8 @@ permissions:
   contents: read
 
 env:
-  # @next 0.3.0-rc.5 发布不完整（依赖里的若干 rc.5 包还不存在），先钉住最近能装的版本。
   # 手动跑别的版本时用 workflow_dispatch 的 dsh_version 覆盖。
-  DSH_VERSION: ${{ inputs.dsh_version || '0.3.0-rc.4' }}
+  DSH_VERSION: ${{ inputs.dsh_version || '0.4.0-rc.1' }}
 
 # Windows 上的步骤也走 Git Bash：路径拼接、`tar`、`tee` 与日志文件在三个平台上是同一套写法。
 defaults:
@@ -116,6 +115,8 @@ jobs:
               // 行情页:消费 sina/tencent/eastmoney 的 dataset;不要求九个分区全绿。
               { path: "e2e/packages/market" },
               { path: "e2e/packages/valuation" },
+              { path: "e2e/packages/app-industry-chain" },
+              { path: "e2e/packages/calendar" },
               { path: "e2e/packages/app-world" },
               { path: "e2e/packages/chart" },
               // 交易故事里的 agent 那条走**脚本化模型**：只替换模型那一层，
@@ -150,6 +151,8 @@ jobs:
               { path: "e2e/integrations/dsh-invest-provider-infoway" },
               { path: "e2e/integrations/dsh-invest-provider-kalshi" },
               { path: "e2e/integrations/dsh-invest-provider-longbridge" },
+              { path: "e2e/integrations/dsh-invest-provider-massive" },
+              { path: "e2e/integrations/dsh-invest-provider-ths" },
               { path: "e2e/integrations/dsh-invest-provider-polygon", needs: ["POLYGON_API_KEY"] },
               { path: "e2e/integrations/dsh-invest-provider-polymarket" },
               { path: "e2e/integrations/dsh-invest-provider-sse" },

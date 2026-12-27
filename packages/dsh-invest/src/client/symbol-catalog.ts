@@ -10,7 +10,7 @@
 
 import { instrumentRefKey } from '../shared/invest/identity.ts';
 import { withSessionHeader } from './session.ts';
-import { loadSources } from './sources-store.ts';
+import { loadSources, peekSources } from './sources-store.ts';
 import type { WatchlistQuote } from '../shared/watchlist.ts';
 import type {
   SymbolCatalogPort,
@@ -107,37 +107,6 @@ function rowOf(value: unknown): SymbolCatalogRow | undefined {
   };
 }
 
-/** 数据源投影。 */
-function sourceOf(value: unknown): SymbolSourceInfo | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const row = value as Record<string, unknown>;
-  const id = typeof row['id'] === 'string' ? row['id'] : '';
-  if (id === '') return undefined;
-  const label = typeof row['label'] === 'object' && row['label'] !== null
-    ? row['label'] as Record<string, unknown>
-    : undefined;
-  const zh = typeof label?.['zh'] === 'string' && label['zh'] !== '' ? label['zh'] : id;
-  const en = typeof label?.['en'] === 'string' && label['en'] !== '' ? label['en'] : id;
-  const aliases = Array.isArray(row['aliases'])
-    ? row['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
-    : [];
-  const venue = typeof row['venue'] === 'object' && row['venue'] !== null
-    ? row['venue'] as Record<string, unknown>
-    : undefined;
-  const capabilities = typeof venue?.['capabilities'] === 'object' && venue['capabilities'] !== null
-    ? venue['capabilities'] as Record<string, unknown>
-    : undefined;
-  return {
-    id,
-    label: { zh, en },
-    ...(typeof row['assetClass'] === 'string' ? { assetClass: row['assetClass'] } : {}),
-    ...(typeof row['marketType'] === 'string' ? { marketType: row['marketType'] } : {}),
-    ...(typeof row['order'] === 'number' ? { order: row['order'] } : {}),
-    ...(aliases.length === 0 ? {} : { aliases }),
-    ...(venue === undefined ? {} : { venue: { capabilities: { enumerate: capabilities?.['enumerate'] === true } } }),
-  };
-}
-
 /**
  * 造全市场目录端口。
  * @param options - fetch 覆盖。
@@ -161,18 +130,20 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
   };
 
   return {
+    peekSources,
     async sources(): Promise<readonly SymbolSourceInfo[]> {
       // 全站共用一份(带 localStorage 与并发合并);这一层只把失败折成异常。
       const loaded = await loadSources();
       if (loaded === undefined) throw new Error('读取数据源失败');
       return loaded.sources;
     },
-    async catalogSearch(q, limit, offset, venues, grouped): Promise<SymbolSearchResult> {
+    async catalogSearch(q, limit, offset, venues, grouped, region): Promise<SymbolSearchResult> {
       const params = new URLSearchParams({ q });
       if (limit !== undefined) params.set('limit', String(limit));
       if (offset !== undefined && offset > 0) params.set('offset', String(offset));
       if (venues !== undefined) params.set('venues', venues.join(','));
       if (grouped === true) params.set('group', '1');
+      if (grouped && region) params.set('region', region);
       const response = await send(`/dsh-invest/catalog/search?${params.toString()}`, {
         headers: withSessionHeader({ accept: 'application/json' }),
       });

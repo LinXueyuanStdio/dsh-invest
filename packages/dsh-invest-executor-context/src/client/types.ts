@@ -6,11 +6,11 @@
  * @module dsh-invest-executor-context/client/types
  */
 
-/** 语言面:只声明本包读到的三件事。 */
+/** 语言面:只声明本包使用的宿主能力。 */
 export interface LocaleFace {
   register(namespace: string, dicts: Record<string, Record<string, string>>): () => void;
   bind(namespace: string): (key: string, params?: Record<string, string | number>) => string;
-  getSnapshot(): unknown;
+  getSnapshot(): { readonly active: string };
   subscribe(listener: () => void): () => void;
 }
 

@@ -140,9 +140,16 @@ function matchesCommon(value: RecordCommon, filters: RecordFilters, accounts?: r
   return true;
 }
 
+function recordInstrument(row: OrderView | FillView): string {
+  const ticker = instrumentTickerOf(row.instrument) ?? '';
+  const name = row.instrument?.name?.trim();
+  return name && name !== ticker ? `${name} (${ticker})` : ticker;
+}
+
 function matchesQuery(row: OrderView | FillView, query: string | undefined): boolean {
   const needle = query?.trim().toLowerCase() ?? '';
   if (needle === '') return true;
+  if (row.instrument?.name?.toLowerCase().includes(needle)) return true;
   const instrument = instrumentTickerOf(row.instrument);
   const values = 'status' in row
     ? [row.clientOrderId, row.venueOrderId, instrument]
@@ -258,7 +265,7 @@ function accountLabelOf(view: ExecutorSessionView, accountId: string): string {
 }
 
 function compactTitleOf(t: Translate, row: OrderView | FillView): string {
-  const instrument = instrumentTickerOf(row.instrument) || ('status' in row ? t('executor.records.orderFallback') : row.orderId ?? row.fillId);
+  const instrument = recordInstrument(row) || ('status' in row ? t('executor.records.orderFallback') : row.orderId ?? row.fillId);
   const side = sideLabel(t, row.side);
   return side === '' ? instrument : `${instrument} · ${side}`;
 }
@@ -288,7 +295,7 @@ function detailEntriesOf(t: Translate, view: ExecutorSessionView, row: OrderView
   const side = sideLabel(t, row.side);
   const notional = tradeAmountText(row, executor?.marketType, account?.currency, dateLocale(t));
   const entries: RecordDetailEntry[] = [
-    { key: 'symbol', label: t('executor.records.detail.symbol'), value: instrumentTickerOf(row.instrument) || t('executor.dash') },
+    { key: 'symbol', label: t('executor.records.detail.symbol'), value: recordInstrument(row) || t('executor.dash') },
     { key: 'side', label: t('executor.records.detail.side'), value: side === '' ? t('executor.dash') : side },
     { key: 'account', label: t('executor.records.detail.account'), value: accountValue === '' ? t('executor.dash') : accountValue },
     { key: 'executor', label: t('executor.records.detail.executor'), value: executor === undefined ? row.executorId : executorLabel(t, executor) },
@@ -419,6 +426,7 @@ const RecordRow = memo(function RecordRow({ t, view, kind, row, expanded, copied
       <FillCardFrame
         t={t}
         account={account}
+        executor={executor}
         fill={row}
         marketType={executor.marketType}
         provider={executor.pluginId}

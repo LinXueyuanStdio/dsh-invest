@@ -181,6 +181,8 @@ export function createExecutorRouteHandler(
         const session = row?.['session'];
         const takeProfitPrice = row?.['takeProfitPrice'];
         const stopLossPrice = row?.['stopLossPrice'];
+        const trailingPercent = row?.['trailingPercent'];
+        const protection = row?.['protection'];
         const stopLossLimitPrice = row?.['stopLossLimitPrice'];
         if (row === undefined || typeof accountId !== 'string' || accountId === ''
           || typeof ticker !== 'string' || ticker === ''
@@ -198,6 +200,8 @@ export function createExecutorRouteHandler(
           || (session !== undefined && (typeof session !== 'string' || session === ''))
           || (takeProfitPrice !== undefined && typeof takeProfitPrice !== 'string')
           || (stopLossPrice !== undefined && typeof stopLossPrice !== 'string')
+          || (trailingPercent !== undefined && (typeof trailingPercent !== 'number' || !(trailingPercent > 0 && trailingPercent <= 20)))
+          || (protection !== undefined && (typeof protection !== 'object' || protection === null || Array.isArray(protection)))
           || (stopLossLimitPrice !== undefined && typeof stopLossLimitPrice !== 'string')) {
           response.statusCode = 400;
           response.setHeader('content-type', 'application/json; charset=utf-8');
@@ -206,6 +210,8 @@ export function createExecutorRouteHandler(
         }
         const requestPreview: OrderFormPreviewRequest = {
           accountId, ticker, side, type,
+          ...(trailingPercent === undefined ? {} : { trailingPercent }),
+          ...(protection === undefined ? {} : { protection: protection as OrderFormPreviewRequest['protection'] }),
           ...(qty === undefined ? {} : { qty }),
           ...(notional === undefined ? {} : { notional }),
           ...(price === undefined ? {} : { price }),

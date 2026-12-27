@@ -14,7 +14,7 @@
  */
 
 import type { EgressFetch, TradingAccount } from 'dsh-invest';
-import { createBinanceRest, fieldNumber, symbolFiltersOf, type SymbolFilters } from './binance-rest.ts';
+import { createBinanceRest, quoteRecord, fieldNumber, symbolFiltersOf, type SymbolFilters } from './binance-rest.ts';
 
 /** paper 的三种市场。 */
 export type BinancePaperPublicKind = 'spot' | 'usdm' | 'coinm';
@@ -115,7 +115,7 @@ export function createBinancePaperPublic(options: BinancePaperPublicOptions): Bi
     async markPrice(symbol) {
       try {
         const body = await rest.request(PUBLIC_ACCOUNT, 'GET', TICKER[options.kind].path, { symbol });
-        const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+        const record = quoteRecord(body, symbol) ?? {};
         const price = fieldNumber(record, TICKER[options.kind].field);
         return price !== undefined && price > 0 ? price : undefined;
       } catch (error) {

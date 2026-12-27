@@ -14,6 +14,14 @@ const ROWS = [
   { ticker: 'BTC/USDT:USDT', market: 'linear-usdt', quote: 'USDT', status: 'trading' },
 ];
 
+it('目录占位代码不覆盖标的名称，冷启动时保留账户提供的名称', () => {
+  const ref = { venue: 'tencent', market: 'stock', ticker: '600022', name: '山东钢铁' };
+  expect(ticketInstrumentsOf({ venue: ref.venue, rows: [], preferred: [ref] })[0]?.label).toBe(ref.name);
+  for (const description of ['', ref.ticker]) {
+    expect(ticketInstrumentsOf({ venue: ref.venue, rows: [{ ...ref, description }] })[0]?.label).toBe(ref.name);
+  }
+});
+
 it('只保留执行器本市场的标的，主流币排在字母序前面', () => {
   expect(symbolsOf({ venue: 'binance', rows: ROWS, marketType: 'linear-usdt' })).toEqual(['BTC/USDT:USDT', '0G/USDT:USDT']);
 });

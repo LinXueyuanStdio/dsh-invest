@@ -1,13 +1,13 @@
 /**
- * Binance USDⓈ-M 永续的专属票据。
+ * Binance USDⓈ-M 与 COIN-M 永续共用的下单票据。
  *
  * 通用 Ticket 的形状是「标的/方向/类型/数量/价格」；币安合约下单页还多出
- * 开仓/平仓、杠杆/保证金/持仓模式、可用、最优价、仓位比例、两侧各自的可开/保证金
+ * 开仓/平仓、杠杆/保证金/持仓模式、可用、盘口选价、仓位比例、可开/保证金
  * 与「开多/开空」两个提交口。这些差异属于 provider（见
  * docs/architecture/25-executor-ui-plugin-contract.md §1），所以表单由这里拥有，
  * 只把 `TicketIntent` 交回 session-ui。
  *
- * 币本位反向合约仍走通用 Ticket：它的数量单位是「张」，价格口径也不同。
+ * 币本位按张提交，面值和保证金分别以报价币和结算币显示。
  *
  * @module dsh-invest-provider-binance/client/perp-ticket
  */
@@ -15,13 +15,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   createOrderFormDraft,
+  LOCAL_TRANSLATE,
   numberLocale,
   orderFormCall,
   orderFormEntries,
   orderFormEntryOf,
   orderFormValidation,
-  resolveSymbolIdentity,
-  symbolIdentityOptionLabel,
+  quantityAtStep,
+  unitNotional,
+  TicketHeader,
+  ticketLayoutProps,
   useOrderFormPreview,
   type OrderFormDraft,
   type OrderType as TicketOrderType,
@@ -33,17 +36,18 @@ import {
   type TicketTicker,
   type TicketUiProps,
 } from 'dsh-invest-executor-ui';
+import { EMPTY_PROTECTION, protectedDraft, ProtectionEditor } from './perp-protection.tsx';
 import { BinancePerpBook } from './perp-book.tsx';
 import { ensureBinancePerpStyles } from './perp-ticket-styles.ts';
+import { binanceCoinmSymbol } from '../shared/market.ts';
 import { PREMIUM_SCENE, premiumData, premiumFactsOf, premiumTickerOf, subscribePremiumData, type PremiumFacts } from './premium-data.ts';
 
 type OrderType = Extract<TicketOrderType,
   'limit' | 'market' | 'stop-limit' | 'stop-market' | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop'>;
 
-
 type Side = 'buy' | 'sell';
 
-/** 币安 USDT 永续的杠杆档位；1–125，与 order.place 的 leverage 校验一致。 */
+/** 币安永续的杠杆档位；1–125，与 order.place 的 leverage 校验一致。 */
 const LEVERAGES = [1, 2, 3, 5, 10, 20, 25, 50, 75, 100, 125] as const;
 
 interface Copy {
@@ -53,37 +57,47 @@ interface Copy {
   readonly openShort: string;
   readonly closeLong: string;
   readonly closeShort: string;
-  readonly bullish: string;
-  readonly bearish: string;
-  readonly sell: string;
-  readonly buy: string;
-  readonly best: string;
-  readonly price: string;
-  readonly referencePrice: string;
+  readonly amount: string;
+  readonly unit: string;
+  readonly size: string;
+  readonly decrease: string;
+  readonly increase: string;
+  readonly dismiss: string;
+  readonly positionMode: string;
+  readonly marginMode: string;
+  readonly modeOptions: Readonly<Record<'cross' | 'isolated' | 'oneWay' | 'hedge', string>>;
+  readonly mid: string;
+  readonly opposite: string;
+  readonly min: string;
+  readonly step: string;
+  readonly orderQty: string;
+  readonly cashInfo: string;
+  readonly liveInfo: string;
+  readonly estimate: string;
+  readonly inverseEstimate: string;
+  readonly missingFaceValue: string;
+  readonly makerHint: string;
+  readonly sizeHint: string;
+  readonly rate: string;
+  readonly countdown: string;
   readonly qty: string;
   readonly available: string;
   readonly equity: string;
   readonly unread: string;
-  readonly tpsl: string;
-  readonly tif: string;
   readonly postOnly: string;
   readonly margin: string;
   readonly maxOpen: string;
   readonly maxClose: string;
-  readonly last: string;
-  readonly mark: string;
   readonly perpBadge: string;
   readonly cross: string;
   readonly isolated: string;
   readonly oneWay: string;
   readonly hedge: string;
   readonly change24h: string;
-  readonly transfer: string;
   readonly orderTypeInfo: string;
   readonly transferNotice: string;
   readonly typeHelp: Readonly<Record<OrderType, string>>;
   readonly emptyPosition: string;
-  readonly waitingBook: string;
   readonly exceedsPosition: string;
   readonly types: Readonly<Record<OrderType, string>>;
 }
@@ -95,45 +109,55 @@ const ZH: Copy = {
   openShort: '开空',
   closeLong: '平多',
   closeShort: '平空',
-  bullish: '看涨',
-  bearish: '看跌',
-  sell: '卖出',
-  buy: '买入',
-  best: '最优价',
-  price: '价格',
-  referencePrice: '参考价',
+  amount: '订单金额',
+  unit: '数量单位',
+  size: '仓位比例',
+  decrease: '减少',
+  increase: '增加',
+  dismiss: '关闭',
+  positionMode: '持仓模式',
+  marginMode: '保证金模式',
+  modeOptions: { cross: '全仓保证金', isolated: '逐仓保证金', oneWay: '单向持仓', hedge: '双向持仓' },
+  mid: '中间价',
+  opposite: '对手价',
+  min: '最少',
+  step: '步长',
+  orderQty: '委托数量',
+  cashInfo: '资金说明',
+  liveInfo: '余额由交易账户同步。请在交易所管理资金。',
+  inverseEstimate: '按整张向下取整。预估保证金为张数 × 每张面值 ÷ 参考价 ÷ 杠杆，未计手续费。',
+  missingFaceValue: '暂时无法获取合约面值，请刷新后重试。',
+  estimate: '可开金额按余额和杠杆估算，未计手续费。',
+  makerHint: '仅挂单，若会立即成交则取消。',
+  sizeHint: '按数量步长向下取整',
+  rate: '资金费率',
+  countdown: '倒计时',
   qty: '数量',
   available: '可用',
   equity: '权益',
   unread: '尚未读到',
-  tpsl: '止盈/止损',
-  tif: 'GTC',
-  postOnly: '只做 maker',
-  margin: '保证金',
-  maxOpen: '可开',
+  postOnly: '只挂单',
+  margin: '预估保证金',
+  maxOpen: '预估可开',
   maxClose: '可平',
-  last: '最新价',
-  mark: '标记价',
   perpBadge: '永续',
   cross: '全仓',
   isolated: '逐仓',
-  oneWay: '单',
+  oneWay: '单向',
   hedge: '双向',
   change24h: '24h',
-  transfer: '转入保证金',
   orderTypeInfo: '订单类型说明',
-  transferNotice: '可用资金在会话创建时设定；模拟盘请新建会话调整初始资金。',
+  transferNotice: '模拟账户的初始资金在创建会话时设置。',
   typeHelp: {
-    limit: '限价单：指定价格挂单，成交前不占用对手价。',
-    market: '市价单：立即按对手价成交。',
-    'stop-limit': '止损限价：价格触及触发价后，按限价挂单。',
-    'stop-market': '止损市价：价格触及触发价后，按市价成交。',
-    'take-profit-limit': '止盈限价：价格触及触发价后，按限价挂单。',
-    'take-profit-market': '止盈市价：价格触及触发价后，按市价成交。',
-    'trailing-stop': '追踪止损：从最高/最低价回撤指定比例后触发。',
+    limit: '指定委托价格，可点选盘口填价。限价单可能立即成交，也可能等待成交。',
+    market: '按市场可用价格成交，最终价格可能与最新价不同。',
+    'stop-limit': '涨至触发价时提交买入限价单，跌至触发价时提交卖出限价单。',
+    'stop-market': '涨至触发价时提交买入市价单，跌至触发价时提交卖出市价单。',
+    'take-profit-limit': '跌至触发价时提交买入限价单，涨至触发价时提交卖出限价单。',
+    'take-profit-market': '跌至触发价时提交买入市价单，涨至触发价时提交卖出市价单。',
+    'trailing-stop': '买入跟踪低点反弹，卖出跟踪高点回撤。填写百分比，如 1 代表 1%。',
   },
   emptyPosition: '当前没有可平的仓位',
-  waitingBook: '正在读取盘口',
   exceedsPosition: '数量超过当前仓位',
   types: {
     limit: '限价单',
@@ -153,45 +177,55 @@ const EN: Copy = {
   openShort: 'Short',
   closeLong: 'Close long',
   closeShort: 'Close short',
-  bullish: 'Bullish',
-  bearish: 'Bearish',
-  sell: 'Sell',
-  buy: 'Buy',
-  best: 'Best',
-  price: 'Price',
-  referencePrice: 'Reference',
+  amount: 'Order value',
+  unit: 'Quantity unit',
+  size: 'Order size',
+  decrease: 'Decrease by',
+  increase: 'Increase by',
+  dismiss: 'Dismiss',
+  positionMode: 'Position mode',
+  marginMode: 'Margin mode',
+  modeOptions: { cross: 'Cross margin', isolated: 'Isolated margin', oneWay: 'One-way mode', hedge: 'Hedge mode' },
+  mid: 'Mid',
+  opposite: 'Opposite',
+  min: 'Min',
+  step: 'Step',
+  orderQty: 'Order qty',
+  cashInfo: 'Balance details',
+  liveInfo: 'Balance is synced from your trading account. Manage funds at the exchange.',
+  inverseEstimate: 'Rounded down to whole contracts. Estimated margin = contracts × face value ÷ reference price ÷ leverage, before fees.',
+  missingFaceValue: 'Contract size unavailable. Refresh and try again.',
+  estimate: 'The estimate uses balance and leverage before fees.',
+  makerHint: 'Only add liquidity. Cancel if the order would fill immediately.',
+  sizeHint: 'Rounded down to the quantity step',
+  rate: 'Funding rate',
+  countdown: 'Timer',
   qty: 'Quantity',
   available: 'Available',
   equity: 'Equity',
   unread: 'Not loaded',
-  tpsl: 'TP / SL',
-  tif: 'TIF',
   postOnly: 'Post only',
-  margin: 'Margin',
-  maxOpen: 'Max open',
+  margin: 'Est. margin',
+  maxOpen: 'Est. max',
   maxClose: 'Max close',
-  last: 'Last',
-  mark: 'Mark',
   perpBadge: 'Perp',
   cross: 'Cross',
   isolated: 'Isolated',
   oneWay: 'One-way',
   hedge: 'Hedge',
   change24h: '24h',
-  transfer: 'Transfer margin',
   orderTypeInfo: 'Order type help',
   transferNotice: 'Available funds are set when the session is created. For paper, create a new session to change the initial cash.',
   typeHelp: {
-    limit: 'Limit: rest at your price; it does not take liquidity until filled.',
-    market: 'Market: fill immediately at the best available price.',
-    'stop-limit': 'Stop-limit: once the trigger is hit, rest a limit order at your price.',
-    'stop-market': 'Stop-market: once the trigger is hit, fill at market.',
-    'take-profit-limit': 'TP limit: once the trigger is hit, rest a limit order at your price.',
-    'take-profit-market': 'TP market: once the trigger is hit, fill at market.',
+    limit: 'Set your limit or pick a book price. The order may fill immediately or rest in the book.',
+    market: 'Fills at available prices. The final price can differ from the last trade.',
+    'stop-limit': 'Buy at or above the trigger, sell at or below it. Sends a limit order.',
+    'stop-market': 'Buy at or above the trigger, sell at or below it. Sends a market order.',
+    'take-profit-limit': 'Buy at or below the trigger, sell at or above it. Sends a limit order.',
+    'take-profit-market': 'Buy at or below the trigger, sell at or above it. Sends a market order.',
     'trailing-stop': 'Trailing stop: trigger after the price retraces the given percentage.',
   },
   emptyPosition: 'No position to close',
-  waitingBook: 'Waiting for the order book',
   exceedsPosition: 'Quantity exceeds the position',
   types: {
     limit: 'Limit',
@@ -204,14 +238,13 @@ const EN: Copy = {
   },
 };
 
-const LIMIT_LIKE: ReadonlySet<OrderType> = new Set(['limit', 'stop-limit', 'take-profit-limit']);
-const CONDITIONAL: ReadonlySet<OrderType> = new Set(['stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market']);
-const MARKET_LIKE: ReadonlySet<OrderType> = new Set(['market', 'stop-market', 'take-profit-market', 'trailing-stop']);
-
 const ERROR_KEY: Readonly<Record<string, string>> = {
   'missing-instrument': 'executor.ticket.error.missingInstrument',
   'unsupported-type': 'executor.ticket.error.unsupportedType',
   'bad-qty': 'executor.ticket.error.badQty',
+  'qty-invalid': 'executor.ticket.error.badQty',
+  'price-invalid': 'executor.ticket.error.badPrice',
+  'insufficient-funds': 'executor.ticket.issue.insufficientFunds',
   'order-lot-size': 'executor.ticket.error.lotSize',
   'order-too-small': 'executor.ticket.error.tooSmall',
   'min-notional': 'executor.ticket.error.minNotional',
@@ -312,30 +345,9 @@ function positiveQty(props: TicketUiProps, instrument: string): number | undefin
   return qty === undefined ? undefined : qty;
 }
 
-function OpenDetailButton({ t, instrument, onOpen }: { readonly t: TicketUiProps['t']; readonly instrument: string; readonly onOpen?: (instrument: string) => void }): ReactElement | null {
-  if (onOpen === undefined) return null;
-  const label = t?.('executor.ticket.openDetail') ?? '打开标的详情';
-  return (
-    <button
-      className="dsh-invest-binance-perp-open"
-      type="button"
-      data-ticket-open-instrument
-      disabled={instrument === ''}
-      aria-label={label}
-      title={label}
-      onClick={() => { onOpen(instrument); }}
-    >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M14 4h6v6M20 4l-9 9" />
-        <path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
-      </svg>
-    </button>
-  );
-}
-
 export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   if (typeof document !== 'undefined') ensureBinancePerpStyles(document);
-  const t = props.t;
+  const t = props.t ?? LOCAL_TRANSLATE;
   const copy = copyOf(t);
   const form = props.form;
   const entries = orderFormEntries(form).filter(entry => Object.hasOwn(copy.types, entry.type));
@@ -344,31 +356,34 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     const seed = props.seed;
     if (seed === undefined) return { ...base, instrument: props.instruments[0]?.symbol ?? '' };
     const available = entries.map((entry) => entry.type);
-    const type = available.includes(seed.type) ? seed.type : base.type;
+    const type = seed.tpSlOpen ? 'stop-market' : available.includes(seed.type) ? seed.type : base.type;
     const entry = orderFormEntryOf(form, type);
     const tifs = entry?.timeInForces ?? ['GTC'];
     return {
       ...base,
-      // 目录还没到时也要认持仓种子。
-      instrument: seed.instrument === '' || props.instruments.length === 0 || props.instruments.some((entry) => entry.symbol === seed.instrument)
-        ? seed.instrument
-        : base.instrument,
+      // 搜索结果可以在目录首屏之外，保持与会话刚刚读取的表单一致。
+      instrument: seed.instrument,
       side: seed.side,
       type,
       qty: seed.qty,
       price: seed.price ?? base.price,
       timeInForce: tifs.includes('GTC') ? 'GTC' : tifs[0]!,
-      reduceOnly: seed.reduceOnly === true,
+      reduceOnly: seed.tpSlOpen === true || seed.reduceOnly === true,
     };
   });
   const activeEntry = orderFormEntryOf(form, draft.type);
   const orderType = draft.type as OrderType;
+  const fields = new Set(activeEntry?.fields ?? []);
+  const hasPrice = fields.has('price');
   const timeInForces = activeEntry?.timeInForces ?? ['GTC'];
-  // 合约页默认按 USDT 报数量；持仓种子里的数量是规范单位（币），不能按显示单位解释。
-  const [unit, setUnit] = useState<'coin' | 'quote'>(props.seed !== undefined ? 'coin' : 'quote');
-  const [picking, setPicking] = useState(false);
+  const inverse = form.quantity.inverse === true;
+  const [unit, setUnit] = useState<'coin' | 'quote'>(inverse || props.seed !== undefined ? 'coin' : 'quote');
   const [touched, setTouched] = useState(false);
-  const [closeMode, setCloseMode] = useState(props.seed?.reduceOnly === true);
+  const [closeMode, setCloseMode] = useState(draft.reduceOnly);
+  const defaults = useMemo(() => props.executor.mode === 'paper'
+    ? EMPTY_PROTECTION : { ...EMPTY_PROTECTION, triggerSource: 'mark' as const }, [props.executor.mode]);
+  const [options, setOptions] = useState(defaults);
+  const protectionEnabled = fields.has('protection') && props.amend === undefined;
   const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
   const [mark, setMark] = useState<number | undefined>(undefined);
   const [funding, setFunding] = useState<TicketFundingRate | undefined>(undefined);
@@ -379,22 +394,18 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
 
   const venue = props.action.pluginId;
   const market = props.executor.marketType ?? '';
-  const reportedInstrument = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (reportedInstrument.current === draft.instrument) return;
-    reportedInstrument.current = draft.instrument;
-    props.onInstrumentChange?.(draft.instrument);
-  }, [draft.instrument, props.onInstrumentChange]);
-
   const lastInstrument = useRef(draft.instrument);
   useEffect(() => {
     if (lastInstrument.current === draft.instrument) return;
     lastInstrument.current = draft.instrument;
+    setOptions(defaults);
+    priceEdited.current = false;
+    setTouched(false);
     setDraft((current) => ({
       ...current,
       qty: '', price: '', triggerPrice: '', trailingPercent: '',
     }));
-  }, [draft.instrument]);
+  }, [draft.instrument, defaults]);
 
   const tickerSub = useRef(props.subscribeTicker);
   const markSub = useRef(props.subscribeMarkPrice);
@@ -439,7 +450,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   useEffect(() => {
     setPremium(undefined);
     const scene = premiumApi;
-    const ticker = premiumTickerOf(draft.instrument);
+    const ticker = inverse ? binanceCoinmSymbol(draft.instrument) : premiumTickerOf(draft.instrument);
     if (scene === undefined || ticker === '') return undefined;
     try {
       return scene.subscribe(PREMIUM_SCENE, { ticker }, (event) => {
@@ -449,7 +460,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     } catch {
       return undefined;
     }
-  }, [draft.instrument, premiumApi]);
+  }, [draft.instrument, premiumApi, inverse]);
   const previousPremiumLast = useRef<number | undefined>(undefined);
   useEffect(() => {
     const last = premium?.last;
@@ -482,25 +493,34 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     return { bid, ask, mid: bid !== undefined && ask !== undefined ? (bid + ask) / 2 : ask ?? bid };
   }, [book.levels]);
 
-  const typedPrice = numeric(draft.price);
-  const explicitPrice = limitLike(orderType) || (marketLike(orderType) && orderType !== 'market') ? typedPrice : undefined;
-  const referencePrice = explicitPrice ?? premium?.last ?? ticker?.last ?? best.mid;
+  const referencePrice = hasPrice ? numeric(draft.price) : premium?.last ?? ticker?.last ?? best.mid;
   const baseUnit = baseOf(draft.instrument, '');
-  const coinUnit = baseUnit === '' ? (unit === 'quote' ? '' : form.currency) : baseUnit;
+  const settlement = form.settlement?.currency ?? form.currency;
+  const nativeUnit = inverse ? (t.locale === 'en' ? 'Cont.' : t('executor.ticket.unit.contract')) : baseUnit === '' ? (unit === 'quote' ? '' : form.currency) : baseUnit;
   const quoteUnit = form.currency;
+  // 本位数量是币或张。币本位每张的 USD 面值固定，不能再乘行情价。
+  const multiplier = unitNotional(form.quantity, referencePrice);
   const displayQty = numeric(draft.qty);
-  const coinQty = displayQty === undefined
+  const { minQty, step } = form.quantity;
+  const nativeQty = displayQty === undefined
     ? undefined
     : unit === 'quote'
-      ? (referencePrice === undefined || referencePrice <= 0 ? undefined : displayQty / referencePrice)
+      ? (multiplier === undefined || multiplier <= 0 ? undefined : quantityAtStep(displayQty / multiplier, form.quantity))
       : displayQty;
-  const orderValue = coinQty !== undefined && referencePrice !== undefined ? coinQty * referencePrice : undefined;
+  const orderValue = nativeQty !== undefined && multiplier !== undefined ? nativeQty * multiplier : undefined;
 
-  const equity = numeric(props.account.equity);
-  const accountLeverage = props.account.leverage ?? (props.account.mode === 'paper' ? 1 : undefined);
+  const available = numeric(props.account.availableCash);
+  const balance = inverse && props.account.currency && props.account.currency !== settlement
+    ? undefined : available ?? numeric(props.account.equity);
+  const accountLeverage = props.account.leverage ?? (props.account.mode === 'paper' ? form.leverage?.min ?? 1 : undefined);
   const [leverage, setLeverage] = useState<number | undefined>(accountLeverage);
-  const [notice, setNotice] = useState<string | undefined>(undefined);
-  const [typeHelp, setTypeHelp] = useState(false);
+  const [showBalance, setShowBalance] = useState(false);
+  const typeDialog = useRef<HTMLDialogElement>(null);
+  const range = form.leverage;
+  const leverageOptions = range === undefined ? [] : Array.from(new Set<number>([
+    range.min, ...LEVERAGES, range.max, ...(leverage === undefined ? [] : [leverage]),
+  ])).filter(value => value >= range.min && value <= range.max
+    && (range.step <= 0 || Number.isInteger((value - range.min) / range.step))).sort((a, b) => a - b);
   useEffect(() => { setLeverage(accountLeverage); }, [accountLeverage]);
   const marginMode = props.account.marginMode ?? 'cross';
   const positionMode = props.account.positionMode ?? 'one-way';
@@ -509,33 +529,49 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const positionShort = positionQty !== undefined && positionQty < 0;
   const hasClosePosition = positionLong || positionShort;
   const closeQty = positionQty !== undefined && hasClosePosition ? Math.abs(positionQty) : undefined;
-  const maxNotional = leverage !== undefined && equity !== undefined && equity > 0 ? equity * leverage : undefined;
-  const maxCoin = closeMode
-    ? closeQty
-    : maxNotional !== undefined && referencePrice !== undefined && referencePrice > 0
-      ? maxNotional / referencePrice
+  const settlementPrice = inverse ? referencePrice : 1;
+  const maxNotional = leverage !== undefined && balance !== undefined && balance >= 0 && settlementPrice
+    ? balance * leverage * settlementPrice : undefined;
+  const maxQty = closeMode ? closeQty
+    : maxNotional !== undefined && multiplier && multiplier > 0
+      ? (inverse ? Math.floor(maxNotional / multiplier) : maxNotional / multiplier)
       : undefined;
-  const margin = leverage !== undefined && leverage > 0 && orderValue !== undefined ? orderValue / leverage : undefined;
+  const margin = leverage !== undefined && leverage > 0 && orderValue !== undefined && settlementPrice
+    ? orderValue / leverage / settlementPrice : undefined;
 
   /*
    * 首帧盘口/报价到达时把限价填成中间价：币安下单页也是带默认价的。用户一改
    * 价格（包括清空）就不再自动覆盖，校验错误仍然看得见。
    */
   useEffect(() => {
-    if (priceEdited.current || draft.price !== '' || !LIMIT_LIKE.has(orderType)) return;
+    if (priceEdited.current || draft.price !== '' || !hasPrice) return;
     const price = best.mid ?? premium?.last ?? ticker?.last;
     if (price === undefined || price <= 0) return;
     setDraft((current) => current.price === ''
       ? { ...current, price: decimalText(price, priceDigits(best.ask, best.bid, book.levels)) }
       : current);
-  }, [best.mid, best.ask, best.bid, ticker?.last, draft.price, draft.type, book.levels]);
+  }, [best.mid, best.ask, best.bid, premium?.last, ticker?.last, draft.price, hasPrice, book.levels]);
 
-  const validationDraft = useMemo<OrderFormDraft>(() => ({
-    ...draft,
-    qty: coinQty === undefined ? '' : decimalText(coinQty),
-    reduceOnly: closeMode,
-    leverage: leverage === undefined ? '' : String(leverage),
-  }), [draft, coinQty, closeMode, leverage]);
+  const effectiveMark = premium?.markPrice ?? mark;
+  const needsBook = options.tolerance && orderType === 'market';
+  const ask = needsBook ? best.ask : undefined;
+  const bid = needsBook ? best.bid : undefined;
+  const exitReference = options.exits ? referencePrice : undefined;
+  const sides = useMemo(() => {
+    function build(side: Side): ReturnType<typeof protectedDraft> {
+      const base = {
+        ...draft, side, qty: nativeQty === undefined ? '' : decimalText(nativeQty),
+        reduceOnly: closeMode, leverage: leverage === undefined ? '' : String(leverage),
+      };
+      if (!protectionEnabled) return { draft: base };
+      return protectedDraft(base, options, exitReference, side === 'buy' ? ask : bid,
+        form.price.tick, form.price.maxSlippageRate, props.executor.mode === 'live', effectiveMark);
+    }
+    return { buy: build('buy'), sell: build('sell') };
+  }, [draft, closeMode, nativeQty, leverage, options, protectionEnabled, exitReference, ask, bid, effectiveMark, form.price, props.executor.mode]);
+  const primarySide: Side = closeMode ? (positionShort ? 'buy' : 'sell')
+    : sides.buy.issue ? 'sell' : sides.sell.issue ? 'buy' : draft.side;
+  const validationDraft = sides[primarySide].draft;
   const validation = orderFormValidation(form, validationDraft, referencePrice !== undefined && referencePrice > 0 ? { referencePrice } : {});
   const preview = useOrderFormPreview({
     form,
@@ -545,27 +581,47 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     ...(props.loadOrderPreview === undefined ? {} : { load: props.loadOrderPreview }),
   });
   const localError = (() => {
-    if (draft.qty === '') return undefined;
+    if (inverse && !multiplier) return 'missing-face-value';
     if (closeMode && !hasClosePosition) return 'no-close-position';
-    if (closeMode && closeQty !== undefined && coinQty !== undefined && coinQty > closeQty + 1e-12) return 'exceeds-position';
-    if (unit === 'quote' && coinQty === undefined) return 'quote-needs-price';
+    if (draft.qty === '') return undefined;
+    if (hasPrice && draft.price.trim() === '') return 'missing-price';
+    if (hasPrice && !(referencePrice !== undefined && referencePrice > 0)) return 'bad-price';
+    if (closeMode && closeQty !== undefined && nativeQty !== undefined && nativeQty > closeQty + 1e-12) return 'exceeds-position';
+    if (unit === 'quote' && nativeQty === undefined) return 'quote-needs-price';
     return undefined;
   })();
   const canSubmit = localError === undefined && validation.ok && preview?.ok !== false && (preview?.issues?.length ?? 0) === 0;
   const submitDisabled = props.disabled === true || !canSubmit;
-  const errorCode = localError ?? (validation.ok ? undefined : validation.code);
-  /* 只点了「最优价」而没填数量时不要弹「数量无效」；有数量才进入校验提示。 */
-  const hasAnyInput = draft.qty !== '';
-
-  const primarySide: Side = closeMode
-    ? (positionShort ? 'buy' : 'sell')
-    : draft.side;
-  const closeBuyDisabled = closeMode && !positionShort;
-  const closeSellDisabled = closeMode && !positionLong;
-  const sliderPercent = maxCoin === undefined || maxCoin <= 0 || coinQty === undefined
+  const errorCode = localError ?? (validation.ok ? preview?.issues?.[0] ?? (preview?.ok === false ? 'fallback' : undefined) : validation.code);
+  const error = errorCode === 'no-close-position' ? copy.emptyPosition
+    : errorCode === 'missing-face-value' ? copy.missingFaceValue
+    : errorCode === 'exceeds-position' ? copy.exceedsPosition
+    : errorCode === 'quote-needs-price' ? t('executor.ticket.error.missingReference')
+    : errorCode !== undefined && touched && draft.qty !== '' ? errorText(t, errorCode.split(':')[0]!) : undefined;
+  const closeBuyDisabled = !!sides.buy.issue || (closeMode && !positionShort);
+  const closeSellDisabled = !!sides.sell.issue || (closeMode && !positionLong);
+  const sliderPercent = maxQty === undefined || maxQty <= 0 || nativeQty === undefined
     ? 0
-    : Math.max(0, Math.min(100, Math.round((coinQty / maxCoin) * 100)));
-  const selectedStop = Math.round(sliderPercent / 25) * 25;
+    : Math.max(0, Math.min(100, Math.round((nativeQty / maxQty) * 100)));
+  function chooseType(type: string): void {
+    const next = orderFormEntryOf(form, type);
+    if (!next) return;
+    if (type !== draft.type) {
+      setOptions(current => ({
+        ...current, tolerance: false, value: '',
+        ...(type === 'market' || type === 'limit' ? {} : { exits: false, takeProfit: '', stopLoss: '' }),
+      }));
+    }
+    const allowed = next.timeInForces ?? ['GTC'];
+    setTouched(false);
+    setDraft(current => ({
+      ...current, type,
+      timeInForce: allowed.includes(current.timeInForce) ? current.timeInForce : allowed[0]!,
+      postOnly: next.fields.includes('postOnly') && current.postOnly,
+      triggerPrice: next.fields.includes('triggerPrice') ? current.triggerPrice : '',
+      trailingPercent: next.fields.includes('trailingPercent') ? current.trailingPercent : '',
+    }));
+  }
 
   function update(patch: Partial<OrderFormDraft>): void {
     setTouched(true);
@@ -579,78 +635,83 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       setUnit(next);
       return;
     }
-    if (referencePrice === undefined || referencePrice <= 0) {
-      setUnit(next);
-      setDraft((entry) => ({ ...entry, qty: '' }));
-      return;
-    }
-    const converted = next === 'coin' ? current / referencePrice : current * referencePrice;
+    if (multiplier === undefined || multiplier <= 0) return;
+    const converted = next === 'coin' ? quantityAtStep(current / multiplier, form.quantity) : current * multiplier;
     setUnit(next);
     setDraft((entry) => ({ ...entry, qty: decimalText(converted) }));
   }
 
-  function applyBest(): void {
-    // 开仓用中间价：两个按钮同时在场，按买一/卖一填都会把另一边放到会成交的价格。
-    // 平仓按要平的方向取对手价。
-    const price = closeMode ? (positionShort ? best.ask : best.bid) : best.mid;
-    if (price === undefined) return;
+  function editPrice(price: string): void {
     priceEdited.current = true;
-    update({ price: decimalText(price, priceDigits(best.ask, best.bid, book.levels)) });
+    update({ price });
+  }
+
+  function applyBest(): void {
+    if (bestPrice === undefined) return;
+    editPrice(decimalText(bestPrice, priceDigits(best.ask, best.bid, book.levels)));
+  }
+
+  // 加减和滑杆先按原生数量步长计算，再转换成输入框的单位。
+  const hasReference = multiplier !== undefined && multiplier > 0;
+  const showStepper = step > 0 || unit === 'quote';
+  const canStep = unit === 'coin' || hasReference;
+  const stepLabel = step > 0 ? `${decimalText(step)} ${nativeUnit}` : `1 ${quoteUnit}`;
+  function setNativeQuantity(qty: number): void {
+    const factor = unit === 'coin' ? 1 : multiplier;
+    if (factor === undefined || factor <= 0) return;
+    update({ qty: decimalText(qty * factor) });
+  }
+
+  function stepQuantity(direction: 1 | -1): void {
+    if (!canStep) return;
+    // 未知合约步长时只允许直接增减结算金额，不推断币的精度。
+    if (!(step > 0)) {
+      if (unit === 'quote') update({ qty: decimalText((displayQty ?? 0) + direction) });
+      return;
+    }
+    const first = minQty > 0 ? minQty : step;
+    const current = quantityAtStep(nativeQty ?? 0, form.quantity);
+    const next = current < first ? (direction > 0 ? first : 0) : current + direction * step;
+    setNativeQuantity(next < first - step * 1e-8 ? 0 : next);
   }
 
   function applyPercent(percent: number): void {
-    if (maxCoin === undefined || referencePrice === undefined || referencePrice <= 0) return;
-    const coin = (maxCoin * percent) / 100;
-    update({ qty: decimalText(unit === 'coin' ? coin : coin * referencePrice) });
-  }
-
-  async function pickSymbol(): Promise<void> {
-    if (props.onPickSymbol === undefined || picking) return;
-    setPicking(true);
-    try {
-      const next = await props.onPickSymbol(draft.instrument);
-      if (next !== undefined && next !== '') update({ instrument: next });
-    } finally {
-      setPicking(false);
-    }
+    if (maxQty === undefined || (unit === 'quote' && !hasReference)) return;
+    const target = (maxQty * percent) / 100;
+    setNativeQuantity(quantityAtStep(inverse ? Math.floor(target) : target, form.quantity));
   }
 
   function submit(side: Side): void {
     setTouched(true);
     setDraft((current) => ({ ...current, side }));
-    if (submitDisabled) return;
+    if (submitDisabled || (side === 'buy' ? closeBuyDisabled : closeSellDisabled)) return;
     const result = orderFormCall(
       form,
-      { ...validationDraft, side },
+      sides[side].draft,
       referencePrice !== undefined && referencePrice > 0 ? { referencePrice } : {},
     );
     if (!result.ok) return;
-    props.submit(result.call);
+    // 交易所客户单号最多 36 字符；会话前缀加 actionId 会超长。
+    const clientOrderId = globalThis.crypto?.randomUUID?.() ?? (globalThis.crypto?.getRandomValues
+      ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+      : undefined);
+    props.submit(clientOrderId ? { ...result.call, args: { ...result.call.args, clientOrderId } } : result.call);
   }
 
   const effectiveLast = premium?.last ?? ticker?.last;
-  const effectiveMark = premium?.markPrice ?? mark;
   const effectiveFunding = premium?.fundingRate === undefined
     ? funding
     : { fundingRate: premium.fundingRate, ...(premium.nextFundingTime === undefined ? {} : { nextFundingTime: premium.nextFundingTime }) };
   const changePct = ticker?.changePct;
-  const selectedInstrument = props.instruments.find((entry) => entry.symbol === draft.instrument
-    && entry.label !== undefined && entry.label.trim() !== '')
-    ?? props.instruments.find((entry) => entry.symbol === draft.instrument);
-  const symbol = resolveSymbolIdentity(props.symbolIdentity, {
-    ticker: draft.instrument,
-    ...(selectedInstrument?.label === undefined || selectedInstrument.label.trim() === '' ? {} : { name: selectedInstrument.label }),
-    executor: props.executor,
-  });
-  const tifVisible = LIMIT_LIKE.has(orderType);
-  const errorVisible = touched && hasAnyInput && errorCode !== undefined;
+  const tifVisible = fields.has('timeInForce') && timeInForces.length > 1;
+  const bestPrice = closeMode ? (positionShort ? best.ask : best.bid) : best.mid;
+  const bestLabel = closeMode ? copy.opposite : copy.mid;
   const maxLabel = closeMode ? copy.maxClose : copy.maxOpen;
-  const maxValue = closeMode
-    ? (closeQty === undefined ? '—' : `${formatNumber(closeQty, t, 8)} ${coinUnit}`)
+  const maxValue = closeMode || inverse
+    ? (maxQty === undefined ? '—' : `${formatNumber(maxQty, t, 8)} ${nativeUnit}`)
     : (maxNotional === undefined ? '—' : `${formatNumber(maxNotional, t, 2)} ${quoteUnit}`);
-  const marginValue = orderValue === undefined
-    ? `0.00 ${quoteUnit}`
-    : margin === undefined ? '—' : `${margin.toFixed(2)} ${quoteUnit}`;
+  const amountHint = orderValue !== undefined && orderValue > 0 ? `≈ ${formatNumber(orderValue, t, 4)} ${quoteUnit}` : undefined;
+  const marginValue = margin === undefined ? '—' : `${formatNumber(margin, t, inverse ? 8 : 4)} ${settlement}`;
 
   return (
     <div
@@ -663,79 +724,26 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       data-executor-ui-slot="ticket"
       data-binance-perp-ticket
     >
-      <div className="dsh-invest-binance-perp-head">
-        <div className="dsh-invest-binance-perp-symbol">
-          {props.onPickSymbol === undefined ? (
-            props.instruments.length === 0 ? (
-              <label className="dsh-invest-binance-perp-symbol-main">
-                <span className="dsh-invest-binance-perp-mark" aria-hidden="true">B</span>
-                <input
-                  className="dsh-invest-binance-perp-symbol-input"
-                  data-ticket-instrument
-                  aria-label={t?.('executor.ticket.symbol') ?? '标的'}
-                  value={draft.instrument}
-                  placeholder="BTCUSDT"
-                  onChange={(event) => update({ instrument: event.target.value })}
-                />
-                <span className="dsh-invest-binance-perp-badge">{copy.perpBadge}</span>
-              </label>
-            ) : (
-              <label className="dsh-invest-binance-perp-symbol-main">
-                <span className="dsh-invest-binance-perp-mark" aria-hidden="true">B</span>
-                <select
-                  className="dsh-invest-binance-perp-symbol-input"
-                  data-ticket-instrument
-                  aria-label={t?.('executor.ticket.symbol') ?? '标的'}
-                  value={draft.instrument}
-                  onChange={(event) => update({ instrument: event.target.value })}
-                >
-                  {props.instruments.map((entry) => (
-                    <option key={entry.symbol} value={entry.symbol}>
-                      {symbolIdentityOptionLabel(resolveSymbolIdentity(props.symbolIdentity, {
-                        ticker: entry.symbol,
-                        ...(entry.label === undefined || entry.label.trim() === '' ? {} : { name: entry.label }),
-                        executor: props.executor,
-                      }))}
-                    </option>
-                  ))}
-                </select>
-                <span className="dsh-invest-binance-perp-badge">{copy.perpBadge}</span>
-                <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-              </label>
-            )
-          ) : (
-            <button
-              className="dsh-invest-binance-perp-symbol-main"
-              type="button"
-              data-ticket-instrument-picker
-              aria-haspopup="dialog"
-              aria-busy={picking}
-              aria-label={draft.instrument === '' ? '选择标的' : `选择标的：${symbol.title}`}
-              disabled={picking}
-              onClick={() => { void pickSymbol(); }}
-            >
-              <span className="dsh-invest-binance-perp-mark" aria-hidden="true">B</span>
-              <span className="dsh-invest-binance-perp-symbol-name" title={symbol.title}>{draft.instrument === '' ? '选择标的' : symbol.name}</span>
-              {draft.instrument === '' || symbol.code === undefined ? null : <span className="dsh-invest-binance-perp-symbol-code">{symbol.code}</span>}
-              <span className="dsh-invest-binance-perp-badge">{copy.perpBadge}</span>
-              <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-            </button>
-          )}
-          <OpenDetailButton t={t} instrument={draft.instrument} {...(props.onOpenInstrument === undefined ? {} : { onOpen: props.onOpenInstrument })} />
-        </div>
-        <div className="dsh-invest-binance-perp-sub">
+      <TicketHeader t={t} source={props} instrument={draft.instrument} onInstrument={props.onInstrumentChange ?? (instrument => update({ instrument }))}>
+        <div className="dsh-invest-ticket-ticker" data-ticket-ticker>
           {changePct === undefined ? null : (
-            <span className="dsh-invest-binance-perp-change" data-tone={changePct >= 0 ? 'up' : 'down'}>
-              {`${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%`} <i>{copy.change24h}</i>
-            </span>
+            <div className="dsh-invest-ticket-ticker-head">
+              <b data-ticket-ticker-change data-tone={changePct === 0 ? 'flat' : changePct > 0 ? 'up' : 'down'}>
+                {changePct > 0 ? '+' : ''}{changePct.toFixed(2)}%
+              </b>
+              <span>{copy.change24h}</span>
+            </div>
           )}
-          <span>{t?.('executor.ticket.settlement', { mode: modeLabel(props.executor.mode, t), unit: quoteUnit }) ?? `${modeLabel(props.executor.mode, t)} · ${quoteUnit} 结算`}</span>
+          <div className="dsh-invest-ticket-product" data-ticket-product>
+            <span className="dsh-invest-ticket-product-badge">{copy.perpBadge}</span>
+            <span>{t('executor.ticket.settlement', { mode: modeLabel(props.executor.mode, t), unit: settlement })}</span>
+          </div>
         </div>
-      </div>
+      </TicketHeader>
 
-      <div className="dsh-invest-binance-perp-layout">
+      <div className="dsh-invest-binance-perp-layout" {...ticketLayoutProps(props.pendingInstrument)}>
         <form className="dsh-invest-binance-perp-form" onSubmit={(event) => { event.preventDefault(); }}>
-          <div className="dsh-invest-binance-perp-tabs" role="group" aria-label="开仓或平仓">
+          <div className="dsh-invest-binance-perp-tabs" role="group" aria-label={`${copy.open} / ${copy.close}`}>
             <button
               className="dsh-invest-binance-perp-tab"
               type="button"
@@ -751,67 +759,70 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               data-ticket-mode="close"
               data-ticket-reduce-only
               aria-pressed={closeMode}
-              aria-checked={closeMode}
-              onClick={() => { setTouched(true); setCloseMode(true); }}
+              onClick={() => { setTouched(true); setCloseMode(true); setOptions(current => ({ ...current, exits: false, takeProfit: '', stopLoss: '' })); }}
             >
               {copy.close}
             </button>
           </div>
 
           <div className="dsh-invest-binance-perp-chips" role="group">
-            <div className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.marginMode') ?? '保证金模式'}>
+            <div className="dsh-invest-binance-perp-chip" title={copy.marginMode}>
               <span>{marginMode === 'isolated' ? copy.isolated : copy.cross}</span>
               <select
                 className="dsh-invest-binance-perp-leverage-select"
+                disabled={props.disabled}
                 data-ticket-margin-select
-                aria-label={t?.('executor.ticket.marginMode') ?? '保证金模式'}
+                aria-label={copy.marginMode}
                 value={marginMode ?? 'cross'}
                 onChange={(event) => {
                   const next = event.target.value === 'isolated' ? 'isolated' as const : 'cross' as const;
                   props.submit({ actionName: 'account.setMarginMode', args: { marginMode: next, instrument: draft.instrument } });
                 }}
               >
-                <option value="cross">{copy.cross}</option>
-                <option value="isolated">{copy.isolated}</option>
+                <option value="cross">{copy.modeOptions.cross}</option>
+                <option value="isolated">{copy.modeOptions.isolated}</option>
               </select>
             </div>
-            <div className="dsh-invest-binance-perp-chip dsh-invest-binance-perp-chip-leverage" title={t?.('executor.ticket.leverage') ?? '杠杆'}>
-              <span>{leverage === undefined ? '—' : `${leverage}x`}</span>
-              <select
-                className="dsh-invest-binance-perp-leverage-select"
-                data-ticket-leverage-select
-                aria-label={t?.('executor.ticket.leverage') ?? '杠杆'}
-                value={leverage === undefined ? '' : String(leverage)}
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  if (Number.isFinite(next) && next > 0) {
-                    setLeverage(next);
-                    setTouched(true);
-                  }
-                }}
-              >
-                {leverage === undefined ? <option value="">—</option> : null}
-                {LEVERAGES.map((value) => <option key={value} value={value}>{value}x</option>)}
-              </select>
-            </div>
-            <div className="dsh-invest-binance-perp-chip" title={t?.('executor.ticket.positionMode') ?? '持仓模式'}>
+            {fields.has('leverage') && range !== undefined ? (
+              <div className="dsh-invest-binance-perp-chip dsh-invest-binance-perp-chip-leverage" title={t?.('executor.ticket.leverage') ?? '杠杆'}>
+                <span>{leverage === undefined ? '—' : `${leverage}x`}</span>
+                <select
+                  className="dsh-invest-binance-perp-leverage-select"
+                  disabled={props.disabled}
+                  data-ticket-leverage-select
+                  aria-label={t?.('executor.ticket.leverage') ?? '杠杆'}
+                  value={leverage === undefined ? '' : String(leverage)}
+                  onChange={(event) => {
+                    const next = Number(event.target.value);
+                    if (Number.isFinite(next) && next > 0) {
+                      setLeverage(next);
+                      setTouched(true);
+                    }
+                  }}
+                >
+                  {leverage === undefined ? <option value="">—</option> : null}
+                  {leverageOptions.map((value) => <option key={value} value={value}>{value}x</option>)}
+                </select>
+              </div>
+            ) : null}
+            <div className="dsh-invest-binance-perp-chip" title={copy.positionMode}>
               <span>{positionMode === 'hedge' ? copy.hedge : copy.oneWay}</span>
               <select
                 className="dsh-invest-binance-perp-leverage-select"
+                disabled={props.disabled}
                 data-ticket-position-select
-                aria-label={t?.('executor.ticket.positionMode') ?? '持仓模式'}
+                aria-label={copy.positionMode}
                 value={positionMode ?? 'one-way'}
                 onChange={(event) => {
                   const next = event.target.value === 'hedge' ? 'hedge' as const : 'one-way' as const;
                   props.submit({ actionName: 'account.setPositionMode', args: { positionMode: next, instrument: draft.instrument } });
                 }}
               >
-                <option value="one-way">{copy.oneWay}</option>
-                <option value="hedge">{copy.hedge}</option>
+                <option value="one-way">{copy.modeOptions.oneWay}</option>
+                <option value="hedge">{copy.modeOptions.hedge}</option>
               </select>
             </div>
           </div>
-          {notice === undefined ? null : <p className="dsh-invest-binance-perp-notice" role="status">{notice}</p>}
 
           <div className="dsh-invest-binance-perp-select" data-ticket-type={draft.type}>
             <span className="dsh-invest-binance-perp-type-value" aria-hidden="true">{copy.types[orderType] ?? draft.type}</span>
@@ -820,7 +831,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               data-ticket-type-select
               aria-label={t?.('executor.ticket.orderType') ?? '订单类型'}
               value={draft.type}
-              onChange={(event) => update({ type: event.target.value })}
+              onChange={(event) => chooseType(event.target.value)}
             >
               {entries.map(({ type }) => (
                 <option key={type} value={type} data-ticket-type-option={type}>{copy.types[type as OrderType] ?? type}</option>
@@ -830,148 +841,175 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               type="button"
               className="dsh-invest-binance-perp-type-info"
               aria-label={copy.orderTypeInfo}
-              aria-expanded={typeHelp}
-              onClick={() => setTypeHelp((value) => !value)}
+              aria-haspopup="dialog"
+              onClick={() => typeDialog.current?.showModal()}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" />
                 <path d="M12 11v5M12 8h.01" strokeLinecap="round" />
               </svg>
             </button>
-            {typeHelp ? <div className="dsh-invest-binance-perp-type-help" role="tooltip">{copy.typeHelp[orderType] ?? copy.orderTypeInfo}</div> : null}
-            <i className="dsh-invest-binance-perp-type-divider" aria-hidden="true" />
             <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </div>
-
-          {LIMIT_LIKE.has(orderType) || (MARKET_LIKE.has(orderType) && orderType !== 'market') ? (
-            <div className="dsh-invest-binance-perp-price-row">
-              <label className="dsh-invest-binance-perp-price-card">
-                <span className="dsh-invest-binance-perp-field-label">
-                  {LIMIT_LIKE.has(orderType) ? `${copy.price} (${quoteUnit})` : `${copy.referencePrice} (${quoteUnit})`}
-                </span>
-                <input
-                  className="dsh-invest-binance-perp-price-input"
-                  data-ticket-price
-                  inputMode="decimal"
-                  value={draft.price}
-                  aria-label={copy.price}
-                  onChange={(event) => { priceEdited.current = true; update({ price: event.target.value }); }}
-                />
-              </label>
-              {LIMIT_LIKE.has(orderType) ? (
-                <button
-                  className="dsh-invest-binance-perp-best"
-                  type="button"
-                  data-ticket-best-price
-                  disabled={best.mid === undefined}
-                  onClick={applyBest}
-                >
-                  {copy.best}
+          <dialog ref={typeDialog} className="dsh-invest-binance-perp-sheet" aria-label={copy.orderTypeInfo}
+            onKeyDown={event => {
+              if (event.key !== 'Escape') return;
+              // 页面栈也监听 Escape，只关最上层的订单说明。
+              event.preventDefault();
+              event.currentTarget.close();
+            }}
+            onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+            <div>
+              <header>
+                <strong>{copy.orderTypeInfo}</strong>
+                <button type="button" aria-label={copy.dismiss} onClick={() => typeDialog.current?.close()}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
                 </button>
-              ) : null}
+              </header>
+              {entries.map(({ type }) => (
+                <button type="button" key={type} data-ticket-type-choice={type} aria-pressed={type === orderType}
+                  onClick={() => { if (type !== orderType) chooseType(type); typeDialog.current?.close(); }}>
+                  <b>{copy.types[type as OrderType]}</b>
+                  <span>{copy.typeHelp[type as OrderType]}</span>
+                </button>
+              ))}
+            </div>
+          </dialog>
+
+          {protectionEnabled && orderType !== 'market' && orderType !== 'limit' ? (
+            <ProtectionEditor value={options} change={patch => setOptions(current => ({ ...current, ...patch }))}
+              english={t.locale === 'en'} currency={quoteUnit} conditional market={false} close={closeMode} />
+          ) : null}
+          {fields.has('triggerPrice') ? (
+            <label className="dsh-invest-binance-perp-field">
+              <span>{t('executor.ticket.triggerPrice')}</span>
+              <input data-ticket-trigger inputMode="decimal" value={draft.triggerPrice} placeholder="0.00"
+                aria-label={t('executor.ticket.triggerPrice')} onChange={(event) => update({ triggerPrice: event.target.value })} />
+              <small>{quoteUnit}</small>
+            </label>
+          ) : null}
+          {fields.has('trailingPercent') ? (
+            <label className="dsh-invest-binance-perp-field">
+              <span>{t('executor.ticket.trailingPercent')}</span>
+              <input data-ticket-trailing inputMode="decimal" value={draft.trailingPercent} placeholder="0.00"
+                aria-label={t('executor.ticket.trailingPercent')} onChange={(event) => update({ trailingPercent: event.target.value })} />
+              <small>%</small>
+            </label>
+          ) : null}
+          {hasPrice ? (
+            <div className="dsh-invest-binance-perp-field">
+              <span>{t('executor.ticket.limitPrice')}</span>
+              <button type="button" className="dsh-invest-binance-perp-best" data-ticket-best-price
+                disabled={bestPrice === undefined} onClick={applyBest}>{bestLabel}</button>
+              <input data-ticket-price inputMode="decimal" value={draft.price} placeholder="0.00"
+                aria-label={t('executor.ticket.limitPrice')} onChange={(event) => editPrice(event.target.value)} />
+              <small>{quoteUnit}</small>
             </div>
           ) : null}
 
-          {CONDITIONAL.has(orderType) ? (
-            <label className="dsh-invest-binance-perp-field">
-              <span className="dsh-invest-binance-perp-field-label">{t?.('executor.ticket.triggerPrice') ?? '触发价'} ({quoteUnit})</span>
-              <input
-                className="dsh-invest-binance-perp-input"
-                data-ticket-trigger
-                inputMode="decimal"
-                value={draft.triggerPrice}
-                aria-label={t?.('executor.ticket.triggerPrice') ?? '触发价'}
-                onChange={(event) => update({ triggerPrice: event.target.value })}
-              />
+          <div className="dsh-invest-binance-perp-quantity" data-long={draft.qty.length > 6}>
+            {showStepper ? (
+              <button type="button" data-ticket-decrease aria-label={`${copy.decrease} ${stepLabel}`}
+                disabled={!canStep || (displayQty ?? 0) <= 0} onClick={() => stepQuantity(-1)}>−</button>
+            ) : null}
+            <label>
+              {draft.qty !== '' ? <span>{unit === 'quote' ? copy.amount : copy.qty}</span> : null}
+              <input data-ticket-qty inputMode={inverse && unit === 'coin' ? 'numeric' : 'decimal'} value={draft.qty} placeholder={unit === 'quote' ? copy.amount : copy.qty}
+                aria-label={unit === 'quote' ? copy.amount : copy.qty} onChange={(event) => update({ qty: event.target.value })} />
             </label>
-          ) : null}
-
-          {orderType === 'trailing-stop' ? (
-            <label className="dsh-invest-binance-perp-field">
-              <span className="dsh-invest-binance-perp-field-label">{t?.('executor.ticket.trailingPercent') ?? '追踪比例'}</span>
-              <input
-                className="dsh-invest-binance-perp-input"
-                data-ticket-trailing
-                inputMode="decimal"
-                value={draft.trailingPercent}
-                aria-label={t?.('executor.ticket.trailingPercent') ?? '追踪比例'}
-                onChange={(event) => update({ trailingPercent: event.target.value })}
-              />
-            </label>
-          ) : null}
-
-          <label className="dsh-invest-binance-perp-qty-card">
-            <input
-              className="dsh-invest-binance-perp-qty-input"
-              data-ticket-qty
-              inputMode="decimal"
-              value={draft.qty}
-              aria-label={copy.qty}
-              placeholder={copy.qty}
-              onChange={(event) => update({ qty: event.target.value })}
-            />
-            <select
-              className="dsh-invest-binance-perp-unit"
-              data-ticket-unit
-              aria-label="数量单位"
-              value={unit}
-              onChange={(event) => changeUnit(event.target.value === 'quote' ? 'quote' : 'coin')}
-            >
+            {showStepper ? (
+              <button type="button" data-ticket-increase aria-label={`${copy.increase} ${stepLabel}`}
+                disabled={!canStep} onClick={() => stepQuantity(1)}>+</button>
+            ) : null}
+            <select className="dsh-invest-binance-perp-unit" data-ticket-unit aria-label={copy.unit} value={unit}
+              disabled={displayQty !== undefined && !hasReference}
+              onChange={(event) => changeUnit(event.target.value === 'quote' ? 'quote' : 'coin')}>
               <option value="quote">{quoteUnit}</option>
-              <option value="coin">{coinUnit}</option>
+              <option value="coin">{nativeUnit}</option>
             </select>
-          </label>
-
-          <div className="dsh-invest-binance-perp-percent" role="group" aria-label="仓位比例">
-            <i className="dsh-invest-binance-perp-percent-line" aria-hidden="true" />
-            {[0, 25, 50, 75, 100].map((percent) => (
-              <button
-                key={percent}
-                className="dsh-invest-binance-perp-percent-stop"
-                type="button"
-                data-ticket-percent-stop={percent}
-                aria-label={`${String(percent)}%`}
-                aria-pressed={selectedStop === percent}
-                onClick={() => { applyPercent(percent); }}
-              />
-            ))}
           </div>
+          <SizeSlider label={copy.size} value={sliderPercent} onChange={applyPercent}
+            disabled={maxQty === undefined || maxQty <= 0 || (unit === 'quote' && !hasReference)} />
+          {minQty > 0 || step > 0 ? (
+            <small className="dsh-invest-binance-perp-rules">
+              {minQty > 0 ? <span>{copy.min} {decimalText(minQty)} {nativeUnit}</span> : null}
+              {inverse && multiplier ? <span data-ticket-face-value>1 {nativeUnit} = {multiplier} {quoteUnit}</span>
+                : step > 0 ? <span>{copy.step} {decimalText(step)}</span> : null}
+            </small>
+          ) : null}
 
-          <div className="dsh-invest-binance-perp-available">
-            <span>{props.executor.mode === 'paper' ? copy.available : copy.equity}</span>
-            <b data-empty={props.account.equity === null ? '' : undefined}>
-              {props.account.equity === null ? copy.unread : `${props.account.equity} ${props.account.currency ?? quoteUnit}`}
-            </b>
-            <button type="button" className="dsh-invest-binance-perp-plus" title={copy.transfer} aria-label={copy.transfer} onClick={() => setNotice(copy.transferNotice)}>+</button>
-          </div>
+          {tifVisible || fields.has('postOnly') ? (
+            <div className="dsh-invest-binance-perp-tif-row">
+              {tifVisible ? (
+                <label className="dsh-invest-binance-perp-tif" title={t(`executor.ticket.tif.${draft.timeInForce}`)}>
+                  <span aria-hidden="true">{draft.timeInForce}</span>
+                  <select data-ticket-tif aria-label={t('executor.ticket.timeInForce')}
+                    value={draft.timeInForce} disabled={draft.postOnly}
+                    onChange={(event) => update({ timeInForce: event.target.value as OrderFormDraft['timeInForce'] })}>
+                    {timeInForces.map(value => <option key={value} value={value}>{value} · {t(`executor.ticket.tif.${value}`)}</option>)}
+                  </select>
+                </label>
+              ) : null}
+              {fields.has('postOnly') ? (
+                <label className="dsh-invest-binance-perp-post">
+                  <input type="checkbox" data-ticket-post-only checked={draft.postOnly}
+                    onChange={(event) => update({ postOnly: event.target.checked,
+                      ...(event.target.checked && timeInForces.includes('GTC') ? { timeInForce: 'GTC' } : {}) })} />
+                  <span>{copy.postOnly}</span>
+                </label>
+              ) : null}
+            </div>
+          ) : null}
+          {draft.postOnly ? <p className="dsh-invest-binance-perp-type-help">{copy.makerHint}</p> : null}
 
-          <div className="dsh-invest-binance-perp-tif-row">
-            {tifVisible ? (
-              <label className="dsh-invest-binance-perp-tif">
-                <select
-                  data-ticket-tif
-                  aria-label={t?.('executor.ticket.timeInForce') ?? '生效时间'}
-                  value={draft.timeInForce}
-                  onChange={(event) => update({ timeInForce: event.target.value as OrderFormDraft['timeInForce'] })}
-                >
-                  {timeInForces.map((value) => (
-                    <option key={value} value={value}>{value}</option>
-                  ))}
-                </select>
-              </label>
+          <div className="dsh-invest-binance-perp-actions-panel" data-ticket-footer>
+            <div className="dsh-invest-binance-perp-available">
+              <button type="button" className="dsh-invest-binance-perp-plus" title={copy.cashInfo}
+                aria-label={copy.cashInfo} aria-expanded={showBalance} onClick={() => setShowBalance(value => !value)}>
+                {available === undefined ? copy.equity : copy.available}
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6" /><path d="M8 7v4M8 5v1" strokeWidth="1.5" />
+                </svg>
+              </button>
+              <b>{balance === undefined ? copy.unread : `${formatNumber(balance, t, inverse ? 8 : 2)} ${props.account.currency ?? settlement}`}</b>
+            </div>
+            {showBalance ? <p className="dsh-invest-binance-perp-notice" role="status">
+              {props.executor.mode === 'paper' ? copy.transferNotice : copy.liveInfo} {inverse ? copy.inverseEstimate : copy.estimate}
+            </p> : null}
+            {protectionEnabled && (orderType === 'limit' || orderType === 'market') ? (
+              <ProtectionEditor value={options} change={patch => setOptions(current => ({ ...current, ...patch }))}
+                english={t.locale === 'en'} currency={quoteUnit} market={orderType === 'market'} conditional={false}
+                close={closeMode} cap={form.price.maxSlippageRate} issue={sides[primarySide].issue}
+                buyLimit={!closeBuyDisabled && sides.buy.draft.protection?.slippage ? sides.buy.draft.price : undefined}
+                sellLimit={!closeSellDisabled && sides.sell.draft.protection?.slippage ? sides.sell.draft.price : undefined}
+                only={options.exits && !closeMode && closeBuyDisabled !== closeSellDisabled ? (closeBuyDisabled ? 'short' : 'long') : undefined} />
             ) : null}
-            {orderType === 'limit' && activeEntry?.fields.includes('postOnly') === true ? (
-              <label className="dsh-invest-binance-perp-post">
-                <input type="checkbox" data-ticket-post-only checked={draft.postOnly} onChange={(event) => update({ postOnly: event.target.checked })} />
-                <span>{copy.postOnly}</span>
-              </label>
+            <div className="dsh-invest-binance-perp-stats">
+              <span>{maxLabel}</span><b>{maxValue}</b>
+              <span title={copy.sizeHint}>{copy.orderQty}</span>
+              <b data-ticket-order-qty>{nativeQty === undefined ? '—' : `${formatNumber(nativeQty, t, 8)} ${nativeUnit}`}</b>
+              {closeMode ? null : <><span>{copy.margin}</span><b data-ticket-margin-value>{marginValue}</b></>}
+            </div>
+            {error === undefined ? null : <p className="dsh-invest-binance-perp-error" data-ticket-error role="status">{error}</p>}
+            {props.submitIssue ? (
+              <p className="dsh-invest-binance-perp-error" data-ticket-submit-issue role="alert">{props.submitIssue}</p>
             ) : null}
-          </div>
-
-          <div className="dsh-invest-binance-perp-actions-panel">
-            <div className="dsh-invest-binance-perp-stats">              <span className="dsh-invest-binance-perp-stat-label" title={maxLabel}>{maxLabel}</span>              <b>{maxValue}</b>              <span className="dsh-invest-binance-perp-stat-label" title={copy.margin}>{copy.margin}</span>              <b>{marginValue}</b>            </div>            <button              className="dsh-invest-binance-perp-action dsh-invest-binance-perp-action-long"              type="button"              data-ticket-side-buy              data-ticket-submit-long              {...(primarySide === 'buy' ? { 'data-ticket-submit': '' } : {})}              aria-label={closeMode ? copy.closeShort : copy.openLong}              disabled={submitDisabled || closeBuyDisabled}              onClick={() => { submit('buy'); }}            >              {closeMode ? copy.closeShort : copy.openLong}              <small>{closeMode ? copy.buy : copy.bullish}</small>            </button>
-            <div className="dsh-invest-binance-perp-stats">              <span className="dsh-invest-binance-perp-stat-label" title={maxLabel}>{maxLabel}</span>              <b>{maxValue}</b>              <span className="dsh-invest-binance-perp-stat-label" title={copy.margin}>{copy.margin}</span>              <b>{marginValue}</b>            </div>            <button              className="dsh-invest-binance-perp-action dsh-invest-binance-perp-action-short"              type="button"              data-ticket-side-sell              data-ticket-submit-short              {...(primarySide === 'sell' ? { 'data-ticket-submit': '' } : {})}              aria-label={closeMode ? copy.closeLong : copy.openShort}              disabled={submitDisabled || closeSellDisabled}              onClick={() => { submit('sell'); }}            >              {closeMode ? copy.closeLong : copy.openShort}              <small>{closeMode ? copy.sell : copy.bearish}</small>            </button>
-            {errorVisible ? (              <p className="dsh-invest-binance-perp-error" data-ticket-error role="status">{errorText(t, errorCode!)}</p>            ) : null}
+            <div className="dsh-invest-binance-perp-actions">
+              <button className="dsh-invest-binance-perp-action dsh-invest-binance-perp-action-long"
+                type="button" data-ticket-side-buy data-ticket-submit-long
+                {...(primarySide === 'buy' ? { 'data-ticket-submit': '' } : {})}
+                disabled={submitDisabled || closeBuyDisabled} onClick={() => submit('buy')}>
+                {closeMode ? copy.closeShort : copy.openLong}
+                {amountHint ? <small>{amountHint}</small> : null}
+              </button>
+              <button className="dsh-invest-binance-perp-action dsh-invest-binance-perp-action-short"
+                type="button" data-ticket-side-sell data-ticket-submit-short
+                {...(primarySide === 'sell' ? { 'data-ticket-submit': '' } : {})}
+                disabled={submitDisabled || closeSellDisabled} onClick={() => submit('sell')}>
+                {closeMode ? copy.closeLong : copy.openShort}
+                {amountHint ? <small>{amountHint}</small> : null}
+              </button>
+            </div>
           </div>
         </form>
 
@@ -979,9 +1017,12 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
           <BinancePerpBook
             t={t}
             levels={book.levels}
+            rateLabel={copy.rate}
+            countdownLabel={copy.countdown}
             priceUnit={quoteUnit}
             instrument={draft.instrument}
             loading={book.loading}
+            {...(draft.instrument !== '' && hasPrice ? { onPickPrice: editPrice } : {})}
             {...(effectiveLast === undefined ? {} : { last: effectiveLast })}
             lastTone={lastTone}
             {...(effectiveMark === undefined ? {} : { mark: effectiveMark })}
@@ -993,12 +1034,39 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   );
 }
 
-function limitLike(type: OrderType): boolean {
-  return LIMIT_LIKE.has(type);
-}
-
-function marketLike(type: OrderType): boolean {
-  return MARKET_LIKE.has(type);
+function SizeSlider({ label, value, disabled, onChange }: {
+  readonly label: string;
+  readonly value: number;
+  readonly disabled: boolean;
+  readonly onChange: (percent: number) => void;
+}): ReactElement {
+  // 拖动时跟手，松手后按实际委托量显示比例。
+  const [drag, setDrag] = useState<number>();
+  const percent = drag ?? value;
+  return (
+    <div className="dsh-invest-binance-perp-percent" role="group" aria-label={label}>
+      <div className="dsh-invest-binance-perp-track" aria-hidden="true">
+        <i style={{ width: `${percent}%` }} />
+        {[0, 25, 50, 75, 100].map(stop => <i key={stop} data-filled={stop <= percent} />)}
+        <b style={{ left: `${percent}%` }} />
+        <span style={{ left: `clamp(12px, ${percent}%, 100% - 12px)` }}>{percent}%</span>
+      </div>
+      <input type="range" min="0" max="100" step="1" value={percent} aria-label={label} aria-valuetext={`${percent}%`}
+        disabled={disabled} data-ticket-size-slider
+        onPointerDown={() => setDrag(value)} onPointerUp={() => setDrag(undefined)}
+        onPointerCancel={() => setDrag(undefined)} onBlur={() => setDrag(undefined)}
+        onChange={event => {
+          const next = event.currentTarget.valueAsNumber;
+          if (drag !== undefined) setDrag(next);
+          onChange(next);
+        }} />
+      <button type="button" disabled={disabled} onClick={() => onChange(0)}>0%</button>
+      {[25, 50, 75, 100].map(stop => (
+        <button key={stop} type="button" data-ticket-percent-stop={stop} disabled={disabled}
+          aria-pressed={percent === stop} onClick={() => onChange(stop)}>{stop}%</button>
+      ))}
+    </div>
+  );
 }
 
 function priceDigits(ask: number | undefined, bid: number | undefined, levels: readonly { readonly price: string }[]): number {

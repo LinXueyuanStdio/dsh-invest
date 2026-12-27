@@ -1,4 +1,5 @@
 /** A 股分段共用行情页的布局偏好，只订阅当前分段需要的数据。 */
+import { More, StockHeat } from '../pages/heat.tsx';
 import { useState, type ReactNode } from 'react';
 import {
   BOARD_FLOW_PARAMS,
@@ -342,6 +343,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleTile>
 
+          <ModuleTile prefs={marketPrefs} id="a-share.heat" wide>
+            <StockHeat {...props} />
+          </ModuleTile>
           {hiddenByConfiguration(distribution) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.distribution">
           <Section
@@ -488,6 +492,27 @@ export function AShareTab(props: MarketTabProps): ReactNode {
       {segment === 'sectors' ? (
         <>
           <ModuleGrid>
+          {hiddenByConfiguration(boardFlow) ? null : (
+          <ModuleTile prefs={sectorPrefs} id="a-share.sector-heat" wide={boardFlow.status === 'ready'}>
+          <Section
+            kind="sector-heat"
+            more={<More {...props} mode="boards" />}
+            title={t('section.sectorHeat')}
+            chips={chipsFor(boardFlow)}
+            retry={retryActionOf(t, boardFlow)}
+          >
+            <SectionBody state={boardFlow} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
+              {(value) => (
+                <>
+                  <small>{t('heat.sample', { n: value.rows.length })}</small>
+                  <SectorHeatmap preview={!!props.onHeat} value={value} t={t} locale={locale} closed={quiet} {...openStock} />
+                </>
+              )}
+            </SectionBody>
+          </Section>
+          </ModuleTile>
+          )}
+
           <ModuleTile prefs={sectorPrefs} id="a-share.hotspots" wide>
           <Section
             kind="hotspots"
@@ -515,23 +540,6 @@ export function AShareTab(props: MarketTabProps): ReactNode {
             </SectionBody>
           </Section>
           </ModuleTile>
-          {hiddenByConfiguration(boardFlow) ? null : (
-          <ModuleTile prefs={sectorPrefs} id="a-share.sector-heat" wide={boardFlow.status === 'ready'}>
-          <Section
-            kind="sector-heat"
-            title={t('section.sectorHeat')}
-            chips={chipsFor(boardFlow)}
-            retry={retryActionOf(t, boardFlow)}
-          >
-            <SectionBody state={boardFlow} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
-              {(value) => (
-                <SectorHeatmap value={value} t={t} locale={locale} closed={quiet} {...openStock} />
-              )}
-            </SectionBody>
-          </Section>
-          </ModuleTile>
-          )}
-
           </ModuleGrid>
           <SectorDirectory ctx={props} />
         </>

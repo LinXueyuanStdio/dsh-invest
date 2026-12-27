@@ -1,4 +1,7 @@
+import { HistorySymbol } from './history-symbol.tsx';
 import { memo, type CSSProperties, type ReactElement } from 'react';
+import { predictionIdentity } from 'dsh-invest-executor-ticket';
+import { DockRowFooter } from './dock-row.tsx';
 import { instrumentTickerOf, sameInstrument } from './instrument-text.ts';
 import type { OrderCardUiProps } from './types.ts';
 import { ensureOrderCardStyles } from './order-card-frame-styles.ts';
@@ -38,6 +41,7 @@ interface OrderCardCopy {
   readonly amended: string;
   readonly reduceOnly: string;
   readonly leverage: string;
+  readonly clientOrderId: string;
   readonly venueOrderId: string;
   readonly types: Readonly<Record<string, string>>;
   readonly sources: Readonly<Record<string, string>>;
@@ -47,7 +51,7 @@ interface OrderCardCopy {
 const ZH: OrderCardCopy = {
   fallback: '委托', buy: '买入', sell: '卖出', sideUnknown: '方向未知', limit: '限价', market: '市价',
   qty: '数量', shares: '股', price: '价格', notional: '约合', filled: '成交', remaining: '剩余', cancel: '撤单', sync: '同步', amend: '改价', amended: '已改单', reduceOnly: '只减仓', leverage: '杠杆',
-  venueOrderId: '交易所委托号',
+  clientOrderId: '委托号', venueOrderId: '交易所委托号',
   types: {
     limit: '限价', market: '市价', 'stop-limit': '止损限价', 'stop-market': '止损市价',
     'take-profit-limit': '止盈限价', 'take-profit-market': '止盈市价', 'trailing-stop': '追踪止损', notional: '金额市价', bracket: '括号单', oco: '二选一止盈止损', oto: '一触发一',
@@ -62,7 +66,7 @@ const ZH: OrderCardCopy = {
 const EN: OrderCardCopy = {
   fallback: 'Order', buy: 'Buy', sell: 'Sell', sideUnknown: 'Side n/a', limit: 'Limit', market: 'Market',
   qty: 'Qty', shares: 'shares', price: 'Price', notional: 'Notional', filled: 'Filled', remaining: 'Left', cancel: 'Cancel', sync: 'Sync', amend: 'Amend', amended: 'Amended', reduceOnly: 'Reduce only', leverage: 'Leverage',
-  venueOrderId: 'Venue order id',
+  clientOrderId: 'Client order ID', venueOrderId: 'Venue order id',
   types: {
     limit: 'Limit', market: 'Market', 'stop-limit': 'Stop limit', 'stop-market': 'Stop market',
     'take-profit-limit': 'TP limit', 'take-profit-market': 'TP market', 'trailing-stop': 'Trailing stop', notional: 'Notional', bracket: 'Bracket', oco: 'OCO', oto: 'OTO',
@@ -137,7 +141,7 @@ interface CompactCardInput {
   readonly provider: string;
   readonly side: 'buy' | 'sell' | 'unknown';
   readonly time: string | undefined;
-  readonly venue: OrderCardVenue;
+  readonly executor: OrderCardUiProps['executor'];
 }
 
 /**
@@ -151,7 +155,7 @@ interface CompactCardInput {
  * 实盘是需要一眼看到的例外。纸面模式仍在展开详情里。
  */
 function compactCard(input: CompactCardInput): ReactElement {
-  const { account, copy, fill, locale, notional, order, provider, side, time, venue } = input;
+  const { account, copy, fill, locale, notional, order, provider, side, time, executor } = input;
   const qty = formatNumberText(order.qty, locale);
   const price = priceTextOf(order, copy, locale);
   const accountLabel = account.label === '' ? account.accountId : account.label;
@@ -168,11 +172,9 @@ function compactCard(input: CompactCardInput): ReactElement {
       data-executor-ui={provider}
       data-executor-ui-slot="order"
       data-order-side={side}
-      style={{ '--dsh-order-venue': venue.accent } as CSSProperties}
     >
       <header className="dsh-invest-executor-order-head dsh-invest-executor-order-compact-head">
-        <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
-        <b className="dsh-invest-executor-order-ticker" title={instrumentTickerOf(order.instrument) ?? copy.fallback}>{instrumentTickerOf(order.instrument) ?? copy.fallback}</b>
+        <HistorySymbol executor={executor} instrument={order.instrument} fallback={copy.fallback} />
         <span className="dsh-invest-executor-order-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
         {order.mode === 'live' || order.mode === 'testnet' ? <ModeTag order={order} copy={copy} /> : null}
         <SourceTag order={order} copy={copy} />
@@ -224,7 +226,7 @@ function OrderCardFrameComponent({ t, executor, account, order, onAction, availa
   const priceDisplay = order.orderType === 'market' || order.price === '' ? priceValue : `@ ${priceValue}`;
   if (variant === 'history') {
     return compactCard({
-      account, copy, fill, locale, notional, order, provider, side, time, venue,
+      account, copy, fill, locale, notional, order, provider, side, time, executor,
     });
   }
   const qtyText = formatNumberText(order.qty, locale);
@@ -242,6 +244,88 @@ function OrderCardFrameComponent({ t, executor, account, order, onAction, availa
   };
   const priceChanged = numericallyDifferent(order.previousPrice, order.price);
   const qtyChanged = numericallyDifferent(order.previousQty, order.qty);
+  const actions = onAction === undefined ? null : (
+    <span className="dsh-invest-executor-order-actions">
+      {availableActions?.includes('amend') === false ? null : <button className="dsh-invest-executor-order-amend" type="button" data-order-action="amend" onClick={() => { onAction({ kind: 'amend', order }); }}>{copy.amend}</button>}
+      {availableActions?.includes('sync') === false ? null : <button className="dsh-invest-executor-order-sync" type="button" data-order-action="sync" onClick={() => { onAction({ kind: 'sync', order }); }}>{copy.sync}</button>}
+      {availableActions?.includes('cancel') === false ? null : <button className="dsh-invest-executor-order-cancel" type="button" data-order-action="cancel" onClick={() => { onAction({ kind: 'cancel', order }); }}>{copy.cancel}</button>}
+    </span>
+  );
+  const changes = amended ? (
+    <div className="dsh-invest-executor-order-amend" data-order-amended>
+      <span className="dsh-invest-executor-order-amend-tag">{copy.amended}</span>
+      {priceChanged ? (
+        <span data-order-previous-price>
+          {copy.price} {formatNumberText(order.previousPrice!, locale)} → {formatNumberText(order.price, locale)}
+        </span>
+      ) : null}
+      {qtyChanged ? (
+        <span data-order-previous-qty>
+          {copy.qty} {formatNumberText(order.previousQty!, locale)} → {qtyText}
+        </span>
+      ) : null}
+    </div>
+  ) : null;
+  const progress = fill === undefined || filledText === undefined ? null : (
+    <div className="dsh-invest-executor-order-fill" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fill.pct)} aria-label={copy.filled}>
+      <span className="dsh-invest-executor-order-track"><i style={{ width: `${fill.pct}%` }} /></span>
+      <span className="dsh-invest-executor-order-fill-text">{filledText} · {Math.round(fill.pct)}%</span>
+      {fill.remaining === undefined ? null : (
+        <span className="dsh-invest-executor-order-fill-rest" title={copy.remaining}>{copy.remaining} {formatNumberText(fill.remaining, locale)}</span>
+      )}
+    </div>
+  );
+  const status = (
+    <span className="dsh-invest-executor-order-status" data-order-status={order.status} data-tone={toneOf(order.status)}>
+      {copy.status[order.status] ?? order.status}
+    </span>
+  );
+  const tags = (
+    <div className="dsh-invest-executor-order-sub">
+      <span className="dsh-invest-executor-order-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
+      {typeLabel === undefined ? null : <span className="dsh-invest-executor-order-type">{typeLabel}</span>}
+      {order.reduceOnly === true ? <span className="dsh-invest-executor-order-tag">{copy.reduceOnly}</span> : null}
+      {order.leverage === undefined ? null : <span className="dsh-invest-executor-order-tag">{copy.leverage} {order.leverage}x</span>}
+      <SourceTag order={order} copy={copy} />
+    </div>
+  );
+  if (variant === 'dock') {
+    const ticker = instrumentTickerOf(order.instrument) ?? copy.fallback;
+    const name = order.instrument?.name?.trim();
+    const prediction = executor.kind === 'prediction'
+      ? predictionIdentity({ ticker, ...(name ? { name } : {}) }) : undefined;
+    return (
+      <article className="dsh-invest-executor-dock-row" data-mode={order.mode} data-prediction={prediction ? '' : undefined} data-dock-order-row
+        data-executor-ui={provider} data-executor-ui-slot="order" data-order-side={side}>
+        <header>
+          <div className="dsh-invest-executor-row-symbol">
+            <div className="dsh-invest-executor-row-title" title={prediction?.title ?? (name && name !== ticker ? `${name} (${ticker})` : ticker)}>
+              <b>{prediction?.name ?? (name || ticker)}</b>
+              {prediction ? (prediction.code ? <small>{prediction.code}</small> : null)
+                : name && name !== ticker ? <small>{ticker}</small> : null}
+            </div>
+            {tags}
+          </div>
+          <div className="dsh-invest-executor-row-status">
+            {status}
+            <div>{venue.name} <ModeTag order={order} copy={copy} /></div>
+          </div>
+        </header>
+        <div className="dsh-invest-executor-row-grid">
+          <div><small>{qtyLabel}</small><b>{qtyText}</b></div>
+          <div><small>{priceLabel}</small><b>{priceValue}</b></div>
+          <div><small>{copy.notional}</small><b>{notional ?? '—'}</b></div>
+        </div>
+        {changes}
+        {progress}
+        <DockRowFooter locale={locale} actions={actions} summary={time}>
+          <div>{account.label || order.accountId}</div>
+          <div>{copy.clientOrderId} {order.clientOrderId}</div>
+          {order.venueOrderId ? <div>{copy.venueOrderId} #{order.venueOrderId}</div> : null}
+        </DockRowFooter>
+      </article>
+    );
+  }
   return (
     <article
       className="dsh-invest-executor-order-card"
@@ -256,17 +340,9 @@ function OrderCardFrameComponent({ t, executor, account, order, onAction, availa
         <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
         <b className="dsh-invest-executor-order-ticker" title={instrumentTickerOf(order.instrument) ?? copy.fallback}>{instrumentTickerOf(order.instrument) ?? copy.fallback}</b>
         <ModeTag order={order} copy={copy} />
-        <span className="dsh-invest-executor-order-status" data-order-status={order.status} data-tone={toneOf(order.status)}>
-          {copy.status[order.status] ?? order.status}
-        </span>
+        {status}
       </header>
-      <div className="dsh-invest-executor-order-sub">
-        <span className="dsh-invest-executor-order-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
-        {typeLabel === undefined ? null : <span className="dsh-invest-executor-order-type">{typeLabel}</span>}
-        {order.reduceOnly === true ? <span className="dsh-invest-executor-order-tag">{copy.reduceOnly}</span> : null}
-        {order.leverage === undefined ? null : <span className="dsh-invest-executor-order-tag">{copy.leverage} {order.leverage}x</span>}
-        <SourceTag order={order} copy={copy} />
-      </div>
+      {tags}
       <div className="dsh-invest-executor-order-quote">
         <div>
           <span className="dsh-invest-executor-order-label">{qtyLabel}</span>
@@ -283,43 +359,15 @@ function OrderCardFrameComponent({ t, executor, account, order, onAction, availa
           </div>
         )}
       </div>
-      {amended ? (
-        <div className="dsh-invest-executor-order-amend" data-order-amended>
-          <span className="dsh-invest-executor-order-amend-tag">{copy.amended}</span>
-          {priceChanged ? (
-            <span data-order-previous-price>
-              {copy.price} {formatNumberText(order.previousPrice!, locale)} → {formatNumberText(order.price, locale)}
-            </span>
-          ) : null}
-          {qtyChanged ? (
-            <span data-order-previous-qty>
-              {copy.qty} {formatNumberText(order.previousQty!, locale)} → {qtyText}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-      {fill === undefined || filledText === undefined ? null : (
-        <div className="dsh-invest-executor-order-fill" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fill.pct)} aria-label={copy.filled}>
-          <span className="dsh-invest-executor-order-track"><i style={{ width: `${fill.pct}%` }} /></span>
-          <span className="dsh-invest-executor-order-fill-text">{filledText} · {Math.round(fill.pct)}%</span>
-          {fill.remaining === undefined ? null : (
-            <span className="dsh-invest-executor-order-fill-rest" title={copy.remaining}>{copy.remaining} {formatNumberText(fill.remaining, locale)}</span>
-          )}
-        </div>
-      )}
+      {changes}
+      {progress}
       <footer className="dsh-invest-executor-order-foot">
         <span className="dsh-invest-executor-order-id" title={order.clientOrderId}>{order.clientOrderId}</span>
         {order.venueOrderId === undefined || order.venueOrderId === '' ? null : (
           <span className="dsh-invest-executor-order-venue-id" title={copy.venueOrderId}>#{order.venueOrderId}</span>
         )}
         <span className="dsh-invest-executor-order-venue">{venue.name}{time === undefined ? '' : ` · ${time}`}</span>
-        {onAction === undefined ? null : (
-          <span className="dsh-invest-executor-order-actions">
-            {availableActions?.includes('amend') === false ? null : <button className="dsh-invest-executor-order-amend" type="button" data-order-action="amend" onClick={() => { onAction({ kind: 'amend', order }); }}>{copy.amend}</button>}
-            {availableActions?.includes('sync') === false ? null : <button className="dsh-invest-executor-order-sync" type="button" data-order-action="sync" onClick={() => { onAction({ kind: 'sync', order }); }}>{copy.sync}</button>}
-            {availableActions?.includes('cancel') === false ? null : <button className="dsh-invest-executor-order-cancel" type="button" data-order-action="cancel" onClick={() => { onAction({ kind: 'cancel', order }); }}>{copy.cancel}</button>}
-          </span>
-        )}
+        {actions}
       </footer>
     </article>
   );
@@ -355,12 +403,13 @@ function sameFrame(prev: OrderCardFrameProps, next: OrderCardFrameProps): boolea
   return (prev.t?.locale === 'en') === (next.t?.locale === 'en')
     && prev.account.accountId === next.account.accountId
     && prev.account.label === next.account.label
+    && prev.executor.kind === next.executor.kind
     && prev.executor.marketType === next.executor.marketType
     && prev.account.currency === next.account.currency
     && sameOrder(prev.order, next.order)
     && prev.onAction === next.onAction
     && prev.availableActions === next.availableActions
-    && (prev.variant ?? 'dock') === (next.variant ?? 'dock')
+    && prev.variant === next.variant
     && prev.provider === next.provider
     && prev.quantityUnit === next.quantityUnit
     && prev.venue.mark === next.venue.mark

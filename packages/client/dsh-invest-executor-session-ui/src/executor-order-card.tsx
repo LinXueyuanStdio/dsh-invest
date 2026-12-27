@@ -9,7 +9,7 @@ export interface ExecutorOrderCardInput {
   readonly t?: Translate;
   readonly view: ExecutorSessionView;
   readonly order: OrderView;
-  /** 订单历史用 `history` 的紧凑卡；缺省是 dock / 审批的完整委托回单。 */
+  /** 订单历史用 `history` 的紧凑卡；挂单用 `dock`，审批缺省为完整回单。 */
   readonly variant?: 'dock' | 'history';
   readonly availableActions?: OrderCardUiProps['availableActions'];
   onAction?(intent: OrderIntent): void;

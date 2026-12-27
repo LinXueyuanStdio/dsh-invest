@@ -8,6 +8,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { marketPalettes, setMarketColors } from '../../../support/market-colors.ts';
 import {
   closeSettings, enterTrading, createExecutorSession, openExchangeTab, openManualOrder, openSeededExecutorSession, openStrategyList,
   readCliToken, unique,
@@ -131,6 +132,15 @@ test.describe('Alpaca Paper 原生交易与改单', () => {
 
     await openManualOrder(page);
     await expect(page.locator('[data-ticket-qty]')).toBeVisible({ timeout: 20_000 });
+    await page.locator('[data-ticket-type-select]').selectOption('bracket');
+    for (const [scheme, up, down] of marketPalettes) {
+      await setMarketColors(page, up, down);
+      for (const [leg, color] of [['takeProfitPrice', up], ['stopLossPrice', down], ['stopLossLimitPrice', down]] as const) {
+        await expect(page.locator(`[data-leg="${leg}"] .dsh-invest-ticket-price-label`)).toHaveCSS('color', color);
+      }
+      await page.locator('[data-ticket-legs]').screenshot({ path: testInfo.outputPath(`alpaca-legs-${scheme}.png`) });
+    }
+    await page.locator('[data-ticket-type-option="limit"]').click();
     await page.locator('[data-ticket-qty]').fill('2');
     await page.locator('[data-ticket-price]').fill('100');
     const submit = page.locator('[data-ticket-submit]');

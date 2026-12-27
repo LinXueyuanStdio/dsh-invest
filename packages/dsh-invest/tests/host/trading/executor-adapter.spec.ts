@@ -936,7 +936,11 @@ test('反向合约改单同步新增成交价、面值、手续费，重复同�
   const sink = collector();
   const instrument = { venue: 'binance', ticker: 'BTC/USD:BTC', market: 'inverse-btc' };
   const order = { clientOrderId: 'cm', instrument, qty: 3, price: 60000, filledQty: 1, filledNotional: 100, feeNotional: 0.2 };
-  const view = { status: 'partial' as const, filledQty: 2, filledNotional: 200, incrementalPrice: 59100, feeNotional: 0.5 };
+  const view = {
+    status: 'partial' as const, filledQty: 2, filledNotional: 200, incrementalPrice: 59100, feeNotional: 0.5,
+    legs: [{ resting: true as const, clientOrderId: 'cm-sl', instrument, accountId: account.id, side: 'sell' as const,
+      type: 'market' as const, entryType: 'stop-market' as const, price: 58000, qty: 1, filledQty: 0, createdAt: 1 }],
+  };
   const executor = adapt(legacy({
     async openOrders() { return [{ ...order, side: 'buy', type: 'limit' }]; },
     async modify() { return view; },
@@ -944,7 +948,10 @@ test('反向合约改单同步新增成交价、面值、手续费，重复同�
   }), { append: sink.append, marketType: 'inverse-btc' });
   await executor.submit(call('order.modify', { clientOrderId: 'cm', price: 59900 }));
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'accepted' });
+  const legs = () => sink.events.filter(event => event.type === 'order/ack' && (event.data as { clientOrderId?: string })?.clientOrderId === 'cm-sl');
+  expect(legs()).toHaveLength(1);
   await executor.syncOrders?.({ orders: [order] });
+  expect(legs()).toHaveLength(1);
   const fills = sink.events.filter(event => event.type === 'fill/fill');
   expect(fills).toHaveLength(1);
   expect(fills[0]?.data).toMatchObject({ price: 59100, qty: 1, fee: 0.3, notional: 100 });
@@ -973,4 +980,33 @@ test('预览与下单使用相同的时效和触发价，拒绝未声明的时�
   expect(seen[0]).toMatchObject({ type: 'limit', limitPrice: 10, stopPrice: 9, timeInForce: 'DAY' });
   await expect(executor.previewOrder!({ ...request, timeInForce: 'IOC' })).resolves.toMatchObject({ ok: false });
   expect(seen).toHaveLength(1);
+});
+
+test('保护单异常保留主单成交，登记已成功的保护单，未声明能力时不能静默忽略', async () => {
+  const instrument = { venue: 'binance', ticker: 'BTCUSDT' };
+  const protection = { stopLoss: { price: 95, source: 'mark' }, takeProfit: { price: 110, source: 'last' } };
+  const action = call('order.place', { instrument, side: 'buy', type: 'limit', qty: '1', price: '100', protection });
+  const { append, events } = collector();
+  const seen: OrderIntent[] = [];
+  const executor = adapt(legacy({
+    supportsOrderProtection: true,
+    async place(intent) {
+      seen.push(intent);
+      return { qty: 1, price: 100, notional: 100, protectionIssue: 'unconfirmed',
+        legs: [{ resting: true, clientOrderId: 'sl-1', side: 'sell', price: 95, qty: 1, reduceOnly: true, entryType: 'stop-market' }] };
+    },
+  }), { append });
+  await executor.submit(action);
+  expect(await executor.pumpOne()).toMatchObject({ status: 'filled' });
+  expect(seen[0]?.protection).toEqual(protection);
+  expect(events.find(event => event.type === 'error/raised')?.data).toMatchObject({ code: 'order-protection-failed' });
+  expect(events.find(event => event.type === 'fill/fill')?.data).toMatchObject({ qty: 1, price: 100 });
+  expect(events.filter(event => event.type === 'order/ack').at(-1)?.data).toMatchObject({
+    clientOrderId: 'sl-1', kind: 'protective', reduceOnly: true, orderType: 'stop-market',
+  });
+  const place = vi.fn(async () => ({}));
+  const unsupported = adapt(legacy({ supportsTpSl: true, place }));
+  await unsupported.submit(action);
+  expect(await unsupported.pumpOne()).toMatchObject({ status: 'rejected' });
+  expect(place).not.toHaveBeenCalled();
 });

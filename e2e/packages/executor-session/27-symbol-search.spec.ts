@@ -130,10 +130,10 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
     await shell.locator('[data-dock-tab="order"]').click();
     const ticket = shell.locator('[data-ticket]');
     await expect(ticket).toBeVisible({ timeout: 20_000 });
-    // 仓位比例的五档与价格都以限价为准；先把表单填成参考图里的样子。
+    // 切换前填入限价和数量，验证新标的独立初始化。
     await ticket.locator('[data-ticket-price]').fill('68420.5');
     await ticket.locator('[data-ticket-qty]').fill('0.05');
-    await expect(ticket.locator('[data-ticket-percent-stop]')).toHaveCount(5);
+    await expect(ticket.locator('[data-ticket-percent-stop]')).toHaveText(['25%', '50%', '75%', '100%']);
     // 点标的行打开核心的 symbol search（按 executor 的 market 作用域），选中后回到票面。
     await ticket.locator('[data-ticket-instrument-picker]').click();
     // 票据的 symbol search 现在也走统一面板：role=dialog「搜索标的」，单选点两下（列表行 → 场馆行）。
@@ -145,8 +145,31 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
     const ethVenue = picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'ETH/USDT' });
     await expect(ethVenue).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: testInfo.outputPath('symbol-search-query.png'), fullPage: true });
-    await ethVenue.click();
-    await expect(picker).toBeHidden({ timeout: 10_000 });
+    // 延迟新标的的表单响应，确认等待时不会把 dock 收缩为单行提示。
+    const dock = shell.locator('[data-dock]');
+    const before = await dock.evaluate(node => node.getBoundingClientRect().height);
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/dsh-invest/executor-sessions/*/order-form**', async route => {
+      await pending;
+      await route.fallback();
+    }, { times: 1 });
+    try {
+      await ethVenue.click();
+      await expect(picker).toBeHidden({ timeout: 10_000 });
+      await expect(ticket.locator('[data-ticket-header][data-waiting]')).toBeVisible();
+      await expect(ticket.locator('[inert] [data-ticket-qty]')).toHaveCount(1, { timeout: 2500 });
+      await expect(ticket.locator('[data-ticket-price]')).toBeHidden({ timeout: 2500 });
+      await expect(ticket.locator('[data-ob-price]:visible')).toHaveCount(0);
+      await expect(ticket.locator('[data-ticket-submit]')).toBeDisabled();
+      expect(await dock.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(before - 4);
+      await dock.screenshot({ path: testInfo.outputPath('symbol-switch-pending.png') });
+    } finally {
+      release();
+    }
+    await expect(ticket.locator('[data-ticket-header]')).toHaveAttribute('aria-busy', 'false');
+    await expect(ticket.locator('[data-ticket-price]')).toBeVisible();
+    await expect(ticket.locator('[data-ticket-qty]')).not.toHaveValue('0.05');
     await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('ETH/USDT');
     await ticket.locator('[data-ticket-instrument-picker]').click();
     await expect(picker).toBeVisible();

@@ -48,6 +48,7 @@ it('mounts the composer over the scroll stage and keeps the footer after it', ()
   const shell = mount(<SessionShell view={view} ui={ui} onUi={() => {}} />);
   const stage = shell.query('[data-session-stage]');
   expect(stage).not.toBeNull();
+  expect(stage!.contains(shell.query('[data-session-header]'))).toBe(true);
   expect(stage!.contains(shell.query('[data-session-body]'))).toBe(true);
   expect(stage!.contains(shell.query('[data-composer-seat]'))).toBe(true);
   expect(stage!.nextElementSibling?.hasAttribute('data-session-foot')).toBe(true);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createOrderFormDraft, orderFormCall, orderFormIssueField, orderFormPreviewRequest, orderFormValidation,
+  createOrderFormDraft, orderFormCall, orderFormIssueField, orderFormPreviewRequest, orderFormValidation, quantityAtStep,
 } from '../src/order-form.ts';
 import type { OrderForm } from 'dsh-invest-executor-api';
 
@@ -14,6 +14,13 @@ const FORM: OrderForm = {
   price: { tick: 0.01, bandBps: 1_000, prevClose: 10 },
   settlement: { days: 1 },
 };
+
+it('快捷数量按最小量和步长向下取整，不抬高不足最小量的预算', () => {
+  const lot = { ...FORM.quantity, minQty: 0.001, step: 0.002 };
+  expect(quantityAtStep(0.0069, lot)).toBe(0.005);
+  expect(quantityAtStep(0.0005, lot)).toBe(0.0005);
+  expect(quantityAtStep(0.3, { ...lot, minQty: 0.1, step: 0.1 })).toBe(0.3);
+});
 
 describe('order form validation', () => {
   it('requires an instrument, valid qty and lot grid', () => {

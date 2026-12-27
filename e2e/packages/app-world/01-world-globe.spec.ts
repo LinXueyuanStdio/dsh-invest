@@ -5,6 +5,7 @@
 import { routeDataset } from '../../support/dataset-fixture.ts';
 import { worldPayload } from '../../../apps/dsh-invest-app-world/tests/client/helpers/world-payloads.ts';
 import { expect, test } from '@playwright/test';
+import { investPluginEntry } from '../../support/plugin-navigation.ts';
 import { appUrl, clickThroughGates, passModalGates, suppressOnboarding } from '../../support/trading.ts';
 import {
   canvasChecksum,
@@ -343,7 +344,7 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     const settings = async () => {
       await clickThroughGates(page, page.getByRole('button', { name: /^(Plugins|插件)$/ }).first());
       if (!await trigger.isVisible()) {
-        await clickThroughGates(page, page.getByRole('button', { name: /^(View|查看) (投资|Invest)$/ }).first());
+        await clickThroughGates(page, investPluginEntry(page));
       }
       await expect(trigger).toBeEnabled({ timeout: 15_000 });
     };

@@ -53,7 +53,7 @@ describe('binance paper public data', () => {
     await expect(usdmData.markPrice('BTCUSDT')).resolves.toBe(61_234.5);
     expect(usdm.urls[0]).toContain('/fapi/v1/premiumIndex');
 
-    const coinm = egressOf({ symbol: 'BTCUSD_PERP', markPrice: '50000' });
+    const coinm = egressOf([{ symbol: 'ETHUSD_PERP', markPrice: '2500' }, { symbol: 'BTCUSD_PERP', markPrice: '50000' }]);
     const coinmData = createBinancePaperPublic({ egress: coinm.egress, kind: 'coinm' });
     await expect(coinmData.markPrice('BTCUSD_PERP')).resolves.toBe(50_000);
     expect(coinm.urls[0]).toContain('/dapi/v1/premiumIndex');

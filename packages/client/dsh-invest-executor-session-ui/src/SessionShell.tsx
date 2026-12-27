@@ -1,5 +1,5 @@
 import type { ActionCall, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest, PositionView } from 'dsh-invest-executor-api';
-import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
+import { decimalText, type OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { TicketFundingRate, TicketMarkPrice, TicketTicker } from 'dsh-invest-executor-ui';
 import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
@@ -115,7 +115,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     const orderAction = view.actions.find((entry) => entry.name === 'order.place'
       && entry.available
       && entry.target.kind === 'executor'
-      && entry.target.executorId === position.executorId);
+      && entry.target.executorId === position.executorId && entry.target.accountId === position.accountId);
     const reduceOnly = orderAction?.capabilities?.supportsReduceOnly ?? executor?.kind === 'perp';
     onUi({ type: 'select-executor', id: position.executorId });
     onUi({ type: 'select-tab', tab: 'order' });
@@ -124,8 +124,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       instrument: position.instrument.ticker,
       side: Number(position.qty) > 0 ? 'sell' : 'buy',
       type: action === 'close' ? 'market' : 'limit',
-      qty: String(qty),
-      ...(action === 'protect' && position.mark !== undefined ? { price: position.mark } : {}),
+      qty: decimalText(qty),
       ...(reduceOnly ? { reduceOnly: true } : {}),
       ...(action === 'protect' ? { tpSlOpen: true } : {}),
       nonce: Date.now(),
@@ -368,7 +367,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
             onPointerCancel={endChartResize}
             onKeyDown={keyChartResize}
           />
-          <div className="dsh-invest-executor-session-order-main" data-order-main>{dock.order}</div>
+          <div className="dsh-invest-executor-session-ticket-main" data-order-main>{dock.order}</div>
         </div>
       )
     : ui.dockTab === 'positions' ? dock.positions : dock.orders;
@@ -383,53 +382,53 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   }, [orderChart !== undefined]);
   return (
     <section className="dsh-invest-executor-session" data-session-shell>
-      <SessionHeader
-        t={t}
-        view={view}
-        {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
-        {...(props.agentSessions === undefined ? {} : { agentSessions: props.agentSessions })}
-        {...(props.currentSessionId === undefined ? {} : { currentSessionId: props.currentSessionId })}
-        {...(props.onOpenAgentSession === undefined ? {} : { onOpenAgentSession: props.onOpenAgentSession })}
-        {...(props.onJoinAgentSession === undefined ? {} : { onJoinAgentSession: props.onJoinAgentSession })}
-        joining={props.joining === true}
-      >
-        <div className="dsh-invest-executor-session-tabs-row">
-          <ViewTabs
-            t={t}
-            tabs={tabs}
-            active={activeView}
-            chatMode={ui.chatMode}
-            collapseTiming={props.collapseTiming ?? ui.collapseTiming}
-            onView={(next) => onUi({ type: 'select-view', view: next })}
-            onChatMode={(mode) => onUi({ type: 'set-chat-mode', mode })}
-            onCollapseTiming={(timing) => onUi({ type: 'set-collapse-timing', timing })}
-            {...(props.onBrowsePlugins === undefined ? {} : { onBrowsePlugins: props.onBrowsePlugins })}
-            {...(props.onCreatePlugin === undefined ? {} : { onCreatePlugin: props.onCreatePlugin })}
-          />
-          {/*
-            * 终止是 running 才能做的命令：终态会话没有可点的 Stop，created 也不是
-            * running → stopped 的合法迁移。没有命令时整颗按钮都不画 —— 留一颗永远
-            * 灰着的红按钮，看起来像是停止功能坏了。
-            */}
-          {props.onStop === undefined ? null : (
-            <div className="dsh-invest-executor-session-tabs-actions">
-              <button
-                className="dsh-invest-executor-session-action-button dsh-invest-executor-session-action-danger"
-                type="button"
-                data-session-stop
-                title={t('executor.shell.stopTitle')}
-                aria-label={t('executor.shell.stopTitle')}
-                onClick={props.onStop}
-                disabled={props.busy === true}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
-                <span>{t('executor.shell.stop')}</span>
-              </button>
-            </div>
-          )}
-        </div>
-      </SessionHeader>
       <div className="dsh-invest-executor-session-stage" data-session-stage ref={stageRef}>
+        <SessionHeader
+          t={t}
+          view={view}
+          {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
+          {...(props.agentSessions === undefined ? {} : { agentSessions: props.agentSessions })}
+          {...(props.currentSessionId === undefined ? {} : { currentSessionId: props.currentSessionId })}
+          {...(props.onOpenAgentSession === undefined ? {} : { onOpenAgentSession: props.onOpenAgentSession })}
+          {...(props.onJoinAgentSession === undefined ? {} : { onJoinAgentSession: props.onJoinAgentSession })}
+          joining={props.joining === true}
+        >
+          <div className="dsh-invest-executor-session-tabs-row">
+            <ViewTabs
+              t={t}
+              tabs={tabs}
+              active={activeView}
+              chatMode={ui.chatMode}
+              collapseTiming={props.collapseTiming ?? ui.collapseTiming}
+              onView={(next) => onUi({ type: 'select-view', view: next })}
+              onChatMode={(mode) => onUi({ type: 'set-chat-mode', mode })}
+              onCollapseTiming={(timing) => onUi({ type: 'set-collapse-timing', timing })}
+              {...(props.onBrowsePlugins === undefined ? {} : { onBrowsePlugins: props.onBrowsePlugins })}
+              {...(props.onCreatePlugin === undefined ? {} : { onCreatePlugin: props.onCreatePlugin })}
+            />
+            {/*
+              * 终止是 running 才能做的命令：终态会话没有可点的 Stop，created 也不是
+              * running → stopped 的合法迁移。没有命令时整颗按钮都不画 —— 留一颗永远
+              * 灰着的红按钮，看起来像是停止功能坏了。
+              */}
+            {props.onStop === undefined ? null : (
+              <div className="dsh-invest-executor-session-tabs-actions">
+                <button
+                  className="dsh-invest-executor-session-action-button dsh-invest-executor-session-action-danger"
+                  type="button"
+                  data-session-stop
+                  title={t('executor.shell.stopTitle')}
+                  aria-label={t('executor.shell.stopTitle')}
+                  onClick={props.onStop}
+                  disabled={props.busy === true}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+                  <span>{t('executor.shell.stop')}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </SessionHeader>
         <main
           id={SESSION_VIEW_PANEL_ID}
           role="tabpanel"

@@ -1,5 +1,6 @@
+import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { OrderFormTicket } from '../src/OrderFormTicket.tsx';
 import { nameAndCodeIdentity, predictionIdentity } from '../src/symbol-identity.ts';
 import { formTicketProps, mount, TEST_FORM } from './helpers.ts';
@@ -54,8 +55,29 @@ it('整手不足时禁用提交；T+1 与涨跌停价画在票面', () => {
   expect(html).toContain('data-ticket-submit');
   expect(html).toMatch(/data-ticket-submit[^>]*disabled/);
   expect(html).toContain('T+1');
-  expect(html).toContain('涨停 11.00');
-  expect(html).toContain('跌停 9.00');
+  expect(html).toContain('data-ticket-limit="up"');
+  expect(html).toContain('data-ticket-limit="down"');
+});
+
+it('点击涨跌停只更新限价，保留方向和数量', () => {
+  const onChange = vi.fn();
+  const submit = vi.fn();
+  const props = formTicketProps({ draft: { qty: '200', side: 'sell', price: '10' }, onChange, submit });
+  const view = mount(<OrderFormTicket {...props} />);
+  for (const [side, price] of [['up', '11.00'], ['down', '9.00']] as const) {
+    act(() => { (view.query(`[data-ticket-limit="${side}"]`) as HTMLButtonElement).click(); });
+    expect(onChange).toHaveBeenLastCalledWith({ ...props.draft, price });
+  }
+  expect(submit).not.toHaveBeenCalled();
+  view.unmount();
+});
+
+it('没有昨收价时仅展示涨跌幅限制', () => {
+  const form = { ...TEST_FORM, price: { tick: 0.01, bandBps: 1_000 } };
+  const view = mount(<OrderFormTicket {...formTicketProps({ form })} />);
+  expect(view.query('[data-limit-field]')?.textContent).toContain('涨跌停 ±10%');
+  expect(view.query('[data-ticket-limit]')).toBeNull();
+  view.unmount();
 });
 
 it('费用与规整后的数量来自预览', () => {
@@ -100,6 +122,7 @@ it('字段按 entry.fields 渲染；市场单没有价格输入', () => {
     draft: { type: 'market', qty: '100' },
   })} />);
   expect(market).not.toContain('data-ticket-price');
+  expect(market).not.toContain('data-ticket-limit');
   expect(market).not.toContain('data-ticket-tif');
   expect(market).not.toContain('data-ticket-post-only');
 });
@@ -112,11 +135,14 @@ it('提交时产出 order.place 意图；点击按钮调用 submit', () => {
     submit: (intent) => { sent = intent.args; },
     onChange: (next) => { draft = next; },
   })} />);
+  expect(view.query('[data-ticket-submit]')?.textContent).toBe('买入');
   (view.query('[data-ticket-submit]') as HTMLButtonElement).click();
   expect(sent).toEqual({
     instrument: '600519', side: 'buy', type: 'limit', qty: '100', price: '10',
   });
   expect(draft.qty).toBe('100');
+  view.rerender(<OrderFormTicket {...formTicketProps({ draft: { side: 'sell' } })} />);
+  expect(view.query('[data-ticket-submit]')?.textContent).toBe('卖出');
   view.unmount();
 });
 
@@ -263,4 +289,57 @@ it('标的搜索入口同样显示名称和代码', () => {
   const picker = /data-ticket-instrument-picker[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? '';
   expect(picker).toContain('富春股份');
   expect(picker).toContain('603667');
+});
+
+it('多类型时保留限价和市价，切换条件单时重置不支持的有效期和只挂单', () => {
+  const form = {
+    ...TEST_FORM,
+    entries: [
+      { type: 'limit', fields: ['price', 'postOnly', 'timeInForce'] as const, timeInForces: ['GTC', 'IOC'] as const },
+      { type: 'market', fields: [] as const },
+      { type: 'stop-limit', fields: ['triggerPrice', 'price'] as const },
+      { type: 'stop-market', fields: ['triggerPrice'] as const },
+    ],
+  };
+  const changes: unknown[] = [];
+  const props = formTicketProps({
+    form, draft: { qty: '100', price: '10', timeInForce: 'IOC', postOnly: true },
+    onChange: next => changes.push(next),
+  });
+  const view = mount(<OrderFormTicket {...props} />);
+  expect(view.query('button[data-ticket-type-option="market"]')).not.toBeNull();
+  expect(view.query('button[data-ticket-type-option="limit"]')).not.toBeNull();
+  const menu = view.query('[data-ticket-type-select]') as HTMLSelectElement;
+  expect(menu.options).toHaveLength(3);
+  act(() => {
+    menu.value = 'stop-limit';
+    menu.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(changes).toEqual([{ ...props.draft, type: 'stop-limit', timeInForce: 'GTC', postOnly: false }]);
+  view.unmount();
+});
+
+it('无搜索弹窗时下拉框显示标的名称和代码，切换后详情入口跟随新标的', () => {
+  const changes: string[] = [];
+  const opened: string[] = [];
+  const props = formTicketProps({
+    instruments: [{ symbol: '600519', label: '贵州茅台' }, { symbol: '603667', label: '五洲新春' }],
+    draft: { qty: '100', price: '10' },
+    onChange: next => changes.push(next.instrument),
+    onOpenInstrument: (ticker: string) => opened.push(ticker),
+  });
+  const view = mount(<OrderFormTicket {...props} />);
+  const select = view.query('[data-ticket-header] select') as HTMLSelectElement;
+  expect(select.options[1]?.textContent).toBe('五洲新春 (603667)');
+  act(() => {
+    select.value = '603667';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(changes).toEqual(['603667']);
+  view.rerender(<OrderFormTicket {...props} draft={{ ...props.draft, instrument: '603667' }} />);
+  expect(view.query('.dsh-invest-ticket-symbol-name')?.textContent).toBe('五洲新春');
+  expect(view.query('.dsh-invest-ticket-symbol-code')?.textContent).toBe('603667');
+  act(() => { (view.query('[data-ticket-open-instrument]') as HTMLButtonElement).click(); });
+  expect(opened).toEqual(['603667']);
+  view.unmount();
 });

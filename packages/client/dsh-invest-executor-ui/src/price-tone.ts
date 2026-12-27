@@ -7,8 +7,8 @@
  * @module dsh-invest-executor-ui/price-tone
  */
 
-export const PRICE_UP_COLOR = 'var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d))';
-export const PRICE_DOWN_COLOR = 'var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81))';
+export const PRICE_UP_COLOR = 'var(--dsh-invest-up, #f6465d)';
+export const PRICE_DOWN_COLOR = 'var(--dsh-invest-down, #0ecb81)';
 
 /**
  * 按盈亏方向取涨跌色。

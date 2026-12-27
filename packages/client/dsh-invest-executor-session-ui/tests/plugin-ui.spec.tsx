@@ -171,6 +171,11 @@ it('routes generic order controls to the order account and hides unavailable act
   const dock = buildDockViews({ loadOrderForm: ticketFormFor, view, ui, onSubmitTicket });
   const rendered = mount(<>{dock.orders}</>);
   try {
+    const toggle = rendered.query('[data-dock-details]') as HTMLButtonElement;
+    await flush(() => { toggle.click(); });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(rendered.query('.dsh-invest-executor-row-extra')?.textContent).toContain('c1');
+    expect(onSubmitTicket).not.toHaveBeenCalled();
     expect(rendered.query('[data-order-action="sync"]')).toBeNull();
     expect(rendered.query('[data-order-action="amend"]')).toBeNull();
     await flush(() => { (rendered.query('[data-order-action="cancel"]') as HTMLButtonElement).click(); });

@@ -109,16 +109,6 @@ function rangeOf(points: readonly EquityPoint[], range: EquityRange): readonly E
   return points.filter((point) => point.at >= latest - span);
 }
 
-function timeText(at: number, t: Translate): string {
-  try {
-    return new Date(at).toLocaleTimeString(t.locale === 'zh' ? 'zh-CN' : 'en-US', {
-      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-    });
-  } catch {
-    return new Date(at).toISOString().slice(11, 19);
-  }
-}
-
 function sumOf(values: readonly (number | undefined)[]): number | undefined {
   if (values.length === 0 || values.some((value) => value === undefined)) return undefined;
   return values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
@@ -131,6 +121,7 @@ function sumOf(values: readonly (number | undefined)[]): number | undefined {
  */
 export function ExecutorSessionEquityChart({ t, points: sourcePoints, accounts, account, onAccountChange, loading, backfilling, hasOlder, onLoadOlder, error, onRetry, startingEquity, fees, status }: ExecutorSessionEquityChartProps): ReactElement {
   const [range, setRange] = useState<EquityRange>('all');
+  const [rangeOpen, setRangeOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   /** 「实时 / 待更新」要有自己的节拍：没有新事件时订阅不会推帧，卡片就不重渲染。 */
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -384,15 +375,25 @@ export function ExecutorSessionEquityChart({ t, points: sourcePoints, accounts, 
     setHoverIndex(undefined);
   };
 
+  const selectRange = (next: EquityRange): void => {
+    setRangeOpen(false);
+    setRange(next);
+    fitToAll();
+  };
+  const rangeLabel = t(RANGES.find(entry => entry.id === range)!.label);
+
   return (
     <section className="dsh-invest-session-card dsh-invest-session-equity" data-testid="session-equity">
-      <header className="dsh-invest-session-equity-head">
+      <header className="dsh-invest-session-equity-head" data-multiple={(accounts?.length ?? 0) > 1}>
         <div className="dsh-invest-session-equity-heading">
-          <h3>{t('trading.session.equity.title')}</h3>
+          <h3 aria-label={t('trading.session.equity.title')}>
+            <span>{t('trading.session.equity.title')}</span>
+            {locale === 'en' ? <span className="dsh-invest-session-equity-short">{t('trading.account.equity')}</span> : null}
+          </h3>
           {statusKey === undefined ? null : (
-            <span className="dsh-invest-session-equity-status" data-state={liveState} data-testid="session-equity-status">
+            <span className="dsh-invest-session-equity-status" data-state={liveState} data-testid="session-equity-status" role="img" title={t(statusKey)} aria-label={t(statusKey)}>
               <i aria-hidden="true" />
-              {t(statusKey)}
+              <span>{t(statusKey)}</span>
             </span>
           )}
           {backfilling === true ? (
@@ -401,6 +402,7 @@ export function ExecutorSessionEquityChart({ t, points: sourcePoints, accounts, 
         </div>
         {accounts === undefined || accounts.length <= 1 ? null : (
           <Menu
+            className="dsh-invest-session-equity-account-menu"
             open={accountOpen}
             portal
             align="end"
@@ -420,6 +422,7 @@ export function ExecutorSessionEquityChart({ t, points: sourcePoints, accounts, 
                 type="button"
                 className="dsh-invest-session-equity-account"
                 data-testid="session-equity-account"
+                title={accountLabel}
                 aria-haspopup="menu"
                 aria-expanded={accountOpen}
                 onClick={() => { setAccountOpen((value) => !value); }}
@@ -439,11 +442,40 @@ export function ExecutorSessionEquityChart({ t, points: sourcePoints, accounts, 
                 data-active={range === entry.id ? 'true' : undefined}
                 data-testid={`session-equity-range-${entry.id}`}
                 aria-pressed={range === entry.id}
-                onClick={() => { setRange(entry.id); setViewport(undefined); setHoverIndex(undefined); }}
+                onClick={() => selectRange(entry.id)}
               >
                 {t(entry.label)}
               </button>
             ))}
+          </div>
+          <div className="dsh-invest-session-equity-range-menu">
+            <Menu
+              open={rangeOpen}
+              portal
+              align="end"
+              selection="fill"
+              selectedId={range}
+              items={RANGES.map(entry => ({ id: entry.id, label: t(entry.label) }))}
+              onSelect={id => {
+                const next = RANGES.find(entry => entry.id === id);
+                if (next) selectRange(next.id);
+              }}
+              onClose={() => setRangeOpen(false)}
+              anchor={(
+                <button
+                  type="button"
+                  className="dsh-invest-session-equity-account"
+                  data-testid="session-equity-range-menu"
+                  aria-label={`${t('trading.session.equity.range.label')} · ${rangeLabel}`}
+                  aria-haspopup="menu"
+                  aria-expanded={rangeOpen}
+                  onClick={() => setRangeOpen(value => !value)}
+                >
+                  <span>{rangeLabel}</span>
+                  <ChevronDown size={12} aria-hidden="true" />
+                </button>
+              )}
+            />
           </div>
           <button
             type="button"
@@ -470,9 +502,6 @@ export function ExecutorSessionEquityChart({ t, points: sourcePoints, accounts, 
               <small>{formatPct(deltaPct)}</small>
             </span>
           )}
-          {latest === undefined ? null : (
-            <span className="dsh-invest-session-equity-updated">{t('trading.session.equity.updatedAt', { time: timeText(latest.at, t) })}</span>
-          )}
         </div>
       )}
 
@@ -489,7 +518,7 @@ export function ExecutorSessionEquityChart({ t, points: sourcePoints, accounts, 
         <div className="dsh-invest-session-equity-notice">
           <span>{range === 'all' || points.length < 2 ? t('trading.session.equity.empty') : t('trading.session.equity.emptyRange')}</span>
           {range === 'all' || points.length < 2 ? null : (
-            <button type="button" onClick={() => { setRange('all'); setViewport(undefined); }}>{t('trading.session.equity.range.all')}</button>
+            <button type="button" onClick={() => selectRange('all')}>{t('trading.session.equity.range.all')}</button>
           )}
         </div>
       ) : (

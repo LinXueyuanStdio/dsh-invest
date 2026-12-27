@@ -7,6 +7,7 @@
  */
 import { chooseSetting } from './settings-menu.ts';
 import { expect, test } from '@playwright/test';
+import { investPluginEntry } from '../../../support/plugin-navigation.ts';
 import { appUrl, clickThroughGates, passModalGates } from '../../../support/trading.ts';
 
 test('投资插件详情页里的通用、回放、代理分组', async ({ page }, testInfo) => {
@@ -17,7 +18,7 @@ test('投资插件详情页里的通用、回放、代理分组', async ({ page 
 
   const plugins = page.getByRole('button', { name: /^Plugins$|^插件$/ }).first();
   await clickThroughGates(page, plugins);
-  const card = page.getByRole('button', { name: /^(View|查看) (投资|Invest)$/ }).first();
+  const card = investPluginEntry(page);
   await expect(card).toBeVisible({ timeout: 20_000 });
   await clickThroughGates(page, card, { timeout: 10_000 });
 

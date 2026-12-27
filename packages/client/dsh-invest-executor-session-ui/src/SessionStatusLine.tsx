@@ -361,7 +361,8 @@ export function SessionStatusLine({ t = LOCAL_TRANSLATE, view, tradeStats, now, 
         )}
       >
         {icons === undefined ? null : <icons.gauge size={13} />}
-        <span>{t('executor.foot.counts', { turns: turns.length, steps })}</span>
+        <span className="dsh-invest-executor-session-foot-counts">{t('executor.foot.counts', { turns: turns.length, steps })}</span>
+        <span className="dsh-invest-executor-session-foot-compact">{t('executor.foot.countsCompact', { turns: turns.length, steps })}</span>
       </FootStat>
       {attentionCount === 0 ? null : (
         <span

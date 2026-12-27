@@ -1,7 +1,26 @@
 import { describe, expect, it } from 'vitest';
+import type { DatasetReadContext } from 'dsh-invest';
+import { createPremiumIndexDataset } from '../src/host/premium-index.ts';
 import { premiumDataOf, premiumFactsOf, premiumTickerOf } from '../src/client/premium-data.ts';
 
 describe('premium dataset seam', () => {
+  it('币本位的标记价与最新成交价从各自的 DAPI 数组按合约代码匹配', async () => {
+    const urls: string[] = [];
+    const ctx = {
+      params: { ticker: 'BTCUSD_PERP' },
+      port: { async fetchJson(url: string) {
+        urls.push(url);
+        return { status: 200, body: [
+          { symbol: 'BTCUSD_261225', markPrice: '51000', price: '51005' },
+          { symbol: 'BTCUSD_PERP', ...(url.includes('premiumIndex') ? { markPrice: '50000' } : { price: '50010' }) },
+        ] };
+      } },
+    } as unknown as DatasetReadContext;
+    expect(premiumFactsOf(await createPremiumIndexDataset().read(ctx))).toEqual({ markPrice: 50000, last: 50010 });
+    expect(urls.map(url => new URL(url).pathname)).toEqual(['/dapi/v1/premiumIndex', '/dapi/v1/ticker/price']);
+  });
+
+
   it('maps the ticker to the upstream symbol', () => {
     expect(premiumTickerOf('linear-usdt:BTC/USDT')).toBe('BTCUSDT');
     expect(premiumTickerOf('BTCUSDT')).toBe('BTCUSDT');

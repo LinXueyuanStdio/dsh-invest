@@ -215,6 +215,28 @@ export function apply(ctx: ClientCtx): void {
         }
       };
 
+      type HeatParams = { mode: 'world' | 'stocks' | 'boards'; industry?: string };
+      const heatKind = 'market:heatmap';
+      const openHeat = (mode: HeatParams['mode'], title: string, industry?: string): void => {
+        pages?.open({ kind: heatKind, title, params: { mode, ...(industry && { industry }) } });
+      };
+      let heatReady = false;
+      if (pages) {
+        try {
+          detailDisposers.push(pages.register({
+            kind: heatKind,
+            component: ({ params, back }: import('dsh-invest/client/service').PageRenderProps<HeatParams>) =>
+              createElement(LazyMarketSurface, {
+                data: invest.data, localeSource, heatPage: { ...params, back },
+                onOpenInstrument: openInstrument, onHeat: openHeat,
+              }),
+          }));
+          heatReady = true;
+        } catch (error) {
+          log.warn?.(`热力图注册失败：${String(error)}`);
+        }
+      }
+
       try {
         navDispose = invest.nav.register({
           id: MARKET_NAV_ID,
@@ -229,6 +251,7 @@ export function apply(ctx: ClientCtx): void {
               data: invest.data,
               localeSource,
               symbolT: navProps.t,
+              ...(heatReady && (navProps.seat !== 'main' || pagesCarryMainSeat) && { onHeat: openHeat }),
               account: Account && createElement(Account, {
                 ...(navProps.locale === undefined ? {} : { locale: navProps.locale }),
                 ...(navProps.sessionId === undefined ? {} : { sessionId: navProps.sessionId }),
