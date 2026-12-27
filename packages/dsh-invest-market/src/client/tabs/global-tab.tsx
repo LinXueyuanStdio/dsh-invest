@@ -1,5 +1,6 @@
 /** 全球指数、股指期货与外盘异动。 */
 
+import { More, WorldHeat } from '../pages/heat.tsx';
 import type { ReactNode } from 'react';
 import {
   HK_MOVERS_PARAMS,
@@ -52,7 +53,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('global');
 
-  const world = useDataset<OverseasPayload>(data, SCENE_WORLD_INDICES, undefined, nonce, { enabled: prefs.enabled('global.indices') });
+  const world = useDataset<OverseasPayload>(data, SCENE_WORLD_INDICES, undefined, nonce, { enabled: prefs.enabled('global.indices') || prefs.enabled('global.heat') });
   const futures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: prefs.enabled('global.futures') });
 
   const states = [world, futures] as const;
@@ -76,6 +77,15 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
       <Section kind="cross-asset" title={t('section.crossAsset')}>
         <CrossAssetStrip data={data} nonce={nonce} localeSource={localeSource} />
       </Section>
+      </ModuleSlot>
+
+      <ModuleSlot prefs={prefs} id="global.heat">
+        <Section kind="world-heat" title={t('heat.world')} more={<More {...props} mode="world" />}
+          chips={maybeChip(dataChip(t, world, locale))} retry={retryActionOf(t, world)}>
+          <SectionBody state={world} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
+            {value => <WorldHeat {...props} value={value} />}
+          </SectionBody>
+        </Section>
       </ModuleSlot>
 
       <ModuleSlot prefs={prefs} id="global.indices">

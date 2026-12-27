@@ -7,4 +7,10 @@
  * @module dsh-invest-market/client/chunks/market-surface
  */
 
-export { MarketSurface } from '../components/market-surface.tsx';
+import { createElement } from 'react';
+import { MarketSurface as Tabs, type MarketSurfaceProps } from '../components/market-surface.tsx';
+import { HeatPage } from '../pages/heat.tsx';
+
+export function MarketSurface(props: MarketSurfaceProps) {
+  return props.heatPage ? createElement(HeatPage, { ...props, ...props.heatPage }) : createElement(Tabs, props);
+}

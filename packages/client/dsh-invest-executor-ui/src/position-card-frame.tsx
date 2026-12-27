@@ -4,7 +4,7 @@ import { DockRowFooter } from './dock-row.tsx';
 import { sameInstrument } from './instrument-text.ts';
 import type { PositionCardUiProps } from './types.ts';
 import { ensurePositionCardStyles } from './position-card-frame-styles.ts';
-import { pnlColorOf } from './price-tone.ts';
+import { pnlColorOf, PRICE_DOWN_COLOR, PRICE_UP_COLOR } from './price-tone.ts';
 import { formatNumberText } from './number-format.ts';
 
 export interface PositionCardVenue {
@@ -167,6 +167,8 @@ function PositionCardFrameComponent({
     executor,
   });
   const qty = numberOf(position.qty);
+  // 平仓按实际委托方向着色。现货的方向标签是“持有”，也要读取数量判断买卖。
+  const closeColor = !qty ? undefined : qty < 0 ? PRICE_UP_COLOR : PRICE_DOWN_COLOR;
   const qtyText = qty === undefined ? position.qty : formatNumberText(Math.abs(qty), locale);
   const sellable = numberOf(position.sellable);
   const today = numberOf(position.todayQty);
@@ -259,7 +261,7 @@ function PositionCardFrameComponent({
   );
   const actions = readOnly === true || onAction === undefined ? null : (
     <span className="dsh-invest-executor-pos-actions">
-      <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="close" onClick={() => { onAction({ kind: 'close', position }); }}>{isPerp || side === 'short' ? copy.close : copy.sell}</button>
+      <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="close" style={{ color: closeColor }} onClick={() => { onAction({ kind: 'close', position }); }}>{isPerp || (qty !== undefined && qty < 0) ? copy.close : copy.sell}</button>
       {canProtect !== true ? null : (
         <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="protect" onClick={() => { onAction({ kind: 'protect', position }); }}>{copy.protect}</button>
       )}

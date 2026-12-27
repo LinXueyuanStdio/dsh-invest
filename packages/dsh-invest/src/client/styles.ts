@@ -3499,14 +3499,13 @@ const CSS = `
 /*
  * Vela 侧栏的下单面板。形态对照 docs/trading/place_order_panel:顶部账户胶囊、
  * 开仓/平仓分段、带下划线的订单类型、可用余额、大号价格/数量卡、菱形刻度滑杆、
- * 绿红双动作按钮和两列页脚统计。颜色仍从 Vela 主题取，深色下就是 Binance 的
+ * 买卖双动作按钮和两列页脚统计。颜色仍从 Vela 主题取，深色下就是 Binance 的
  * 深灰面板；浅色下同一套层次不重画一份。
  */
 
 /*
  * 主题链:DSH 主题 → Vela chart theme → panel。变量全部来自 Vela 的 --vela-*;
- * 只有 Vela 没给时才回落到 DSH 的 alias。买卖绿红是语义色，固定成 Binance 的
- * 两个值 —— 图表的 up/down 是蜡烛配色，拿来做按钮会偏青/偏粉。
+ * 只有 Vela 没给时才回落到 DSH 的 alias。买卖方向跟随投资工作台的涨跌配色。
  */
 .dsh-invest-order-panel {
   --dsh-order-bg: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
@@ -4537,16 +4536,16 @@ const CSS = `
 }
 
 .dsh-invest-order-status[data-kind="error"] {
-  color: var(--dsh-order-down);
+  color: var(--dsw-alias-state-error-primary, #f6465d);
 }
 
 .dsh-invest-order-status[data-kind="success"] {
-  color: var(--dsh-order-up);
+  color: var(--dsw-alias-state-success-primary, #0ecb81);
 }
 
 .dsh-invest-order-warning {
   margin: 0;
-  color: var(--dsh-order-down);
+  color: var(--dsw-alias-state-error-primary, #f6465d);
   font-size: 10.5px;
   line-height: 1.4;
 }
@@ -4673,7 +4672,7 @@ const CSS = `
   height: 40px;
   border: 0;
   border-radius: 6px;
-  color: #fff;
+  color: #10151b;
   font: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -5013,7 +5012,7 @@ const CSS = `
 
 .dsh-invest-order-leverage-error {
   margin: 0;
-  color: var(--dsh-order-down);
+  color: var(--dsw-alias-state-error-primary, #f6465d);
   font-size: 10.5px;
   line-height: 1.4;
 }
@@ -7777,13 +7776,13 @@ const CSS = `
 }
 
 .dsh-invest-decision-side[data-side='buy'] {
-  border-color: var(--dsw-alias-state-success-secondary, currentColor);
-  color: var(--dsw-alias-state-success-primary, #067647);
+  border-color: currentColor;
+  color: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-decision-side[data-side='sell'] {
-  border-color: var(--dsw-alias-state-error-secondary, currentColor);
-  color: var(--dsw-alias-state-error-primary, #b42318);
+  border-color: currentColor;
+  color: var(--dsh-invest-down, #0ecb81);
 }
 
 .dsh-invest-decision-symbol {
@@ -11871,13 +11870,13 @@ const CSS = `
 }
 
 .dsh-invest-order-drawer-side button[data-side='buy'][aria-pressed='true'] {
-  border-color: var(--dsw-alias-state-success-primary, #067647);
-  color: var(--dsw-alias-state-success-primary, #067647);
+  border-color: currentColor;
+  color: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-order-drawer-side button[data-side='sell'][aria-pressed='true'] {
-  border-color: var(--dsw-alias-state-error-primary, #b42318);
-  color: var(--dsw-alias-state-error-primary, #b42318);
+  border-color: currentColor;
+  color: var(--dsh-invest-down, #0ecb81);
 }
 
 .dsh-invest-order-drawer-hint {
@@ -11922,14 +11921,14 @@ const CSS = `
 
 .dsh-invest-order-drawer-actions button[data-side='buy'] {
   border: 0;
-  background: var(--dsw-alias-state-success-primary, #067647);
-  color: var(--dsw-alias-label-primary-foreground, #fff);
+  background: var(--dsh-invest-up, #f6465d);
+  color: #10151b;
 }
 
 .dsh-invest-order-drawer-actions button[data-side='sell'] {
   border: 0;
-  background: var(--dsw-alias-state-error-primary, #b42318);
-  color: var(--dsw-alias-label-primary-foreground, #fff);
+  background: var(--dsh-invest-down, #0ecb81);
+  color: #10151b;
 }
 
 /* 首次手动下单的风险模态:独立于抽屉,盖住整页。 */
@@ -19794,7 +19793,7 @@ const CSS = `
 .dsh-invest-chart-executor-accounts { min-width: 0; }
 .dsh-invest-chart-executor-ticket { min-width: 0; }
 .dsh-invest-chart-executor-ticket-status { margin: 0; padding: 12px; color: var(--dsw-alias-label-secondary, #9aa8ba); font-size: 12px; }
-.dsh-invest-chart-executor-ticket-error { margin: 0 0 8px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--dsh-order-down, #f6465d) 12%, transparent); color: var(--dsh-order-down, #f6465d); font-size: 12px; }
+.dsh-invest-chart-executor-ticket-error { margin: 0 0 8px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #f6465d) 12%, transparent); color: var(--dsw-alias-state-error-primary, #f6465d); font-size: 12px; }
 
 .dsh-invest-executor-session-list { margin: 0 0 12px; border: 1px solid var(--dsw-alias-border-l2, #232c38); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, #131922); }
 .dsh-invest-executor-session-list-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--dsw-alias-border-l2, #232c38); }
@@ -19803,14 +19802,14 @@ const CSS = `
 .dsh-invest-executor-session-list-head small { color: var(--dsw-alias-label-secondary, #9aa8ba); font-size: 11px; }
 .dsh-invest-executor-session-list-refresh { margin-left: auto; border: 1px solid var(--dsw-alias-border-l2, #232c38); background: transparent; color: var(--dsw-alias-label-secondary, #9aa8ba); border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
 .dsh-invest-executor-session-list-empty { margin: 0; padding: 12px; color: var(--dsw-alias-label-secondary, #9aa8ba); font-size: 12px; }
-.dsh-invest-executor-session-list-error { margin: 0; padding: 12px; color: var(--dsh-order-down, #f6465d); font-size: 12px; }
+.dsh-invest-executor-session-list-error { margin: 0; padding: 12px; color: var(--dsw-alias-state-error-primary, #f6465d); font-size: 12px; }
 .dsh-invest-executor-session-list-rows { list-style: none; margin: 0; padding: 4px 0; }
 .dsh-invest-executor-session-list-row { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
 .dsh-invest-executor-session-row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; padding: 0; }
 .dsh-invest-executor-session-row-title { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-invest-executor-session-row-meta { display: flex; gap: 8px; color: var(--dsw-alias-label-secondary, #9aa8ba); font-size: 11px; }
-.dsh-invest-executor-session-row-status[data-status="running"] { color: var(--dsh-order-up, #17c98b); }
-.dsh-invest-executor-session-row-status[data-status="failed"], .dsh-invest-executor-session-row-status[data-status="interrupted"] { color: var(--dsh-order-down, #f6465d); }
+.dsh-invest-executor-session-row-status[data-status="running"] { color: var(--dsw-alias-state-success-primary, #17c98b); }
+.dsh-invest-executor-session-row-status[data-status="failed"], .dsh-invest-executor-session-row-status[data-status="interrupted"] { color: var(--dsw-alias-state-error-primary, #f6465d); }
 .dsh-invest-executor-session-row-open { border: 1px solid var(--dsw-alias-border-l2, #232c38); background: transparent; color: var(--dsw-alias-label-primary, #e8eef7); border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
 .dsh-invest-executor-session-row-main:hover .dsh-invest-executor-session-row-title { text-decoration: underline; }
 
@@ -19898,9 +19897,11 @@ const CSS = `
   border-radius: 999px;
   background: var(--dsw-alias-label-tertiary, #687587);
 }
-.dsh-invest-order-chart-legend i[data-tone='buy'],
-.dsh-invest-order-chart-legend i[data-tone='breakeven'] { background: var(--dsw-alias-state-success-primary, #0ecb81); }
-.dsh-invest-order-chart-legend i[data-tone='sell'] { background: var(--dsw-alias-state-error-primary, #f6465d); }
+.dsh-invest-order-chart-legend i[data-tone='buy'] { background: var(--dsh-invest-up, #f6465d); }
+.dsh-invest-order-chart-legend i[data-tone='sell'] { background: var(--dsh-invest-down, #0ecb81); }
+.dsh-invest-order-chart-legend i[data-tone='entry'] { background: #8b949e; }
+.dsh-invest-order-chart-legend i[data-tone='breakeven'] { background: #5687d9; }
+
 .dsh-invest-order-chart-body {
   position: relative;
   flex: 1 1 auto;

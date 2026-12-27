@@ -9,8 +9,6 @@
 
 import type { OrderForm, OrderFormEntry, OrderFormField, OrderIntent, OrderPreview } from 'dsh-invest';
 import { formatStep, type SymbolFilters } from './binance-rest.ts';
-
-import { LINEAR_MARKET } from '../shared/market.ts';
 import { executionError } from './execution-error.ts';
 
 export function coinmNotional(contracts: number, size: number | undefined): number {
@@ -125,11 +123,12 @@ export function binancePreviewOf(input: BinancePreviewInput): OrderPreview {
  */
 export function binanceOrderFormOf(input: BinanceOrderFormInput): OrderForm {
   const entries: OrderFormEntry[] = [];
+  const perp = input.marketType !== 'spot';
   for (const type of input.entryTypes) {
     if (!KNOWN_TYPES.has(type)) continue;
     entries.push({
       type,
-      fields: [...fieldsFor(type, input), ...(input.marketType === LINEAR_MARKET ? ['protection' as const] : [])],
+      fields: [...fieldsFor(type, input), ...(perp ? ['protection' as const] : [])],
       ...(MARKET_LIKE.has(type) ? { reference: 'last' as const } : {}),
       ...(LIMIT_LIKE.has(type) && input.timeInForces.length > 1 ? { timeInForces: input.timeInForces } : {}),
     });
@@ -137,7 +136,6 @@ export function binanceOrderFormOf(input: BinanceOrderFormInput): OrderForm {
   const tickSize = numberText(input.filters.tickSize);
   const stepSize = numberText(input.filters.stepSize) ?? numberText(input.filters.marketStepSize);
   const minQty = input.filters.minQty ?? input.filters.marketMinQty ?? 0;
-  const perp = input.marketType !== 'spot';
   const inverse = input.marketType.startsWith('inverse-');
   return {
     currency: inverse ? 'USD' : input.settleCurrency,
@@ -152,7 +150,7 @@ export function binanceOrderFormOf(input: BinanceOrderFormInput): OrderForm {
     },
     price: {
       ...(tickSize === undefined ? {} : { tick: tickSize }),
-      ...(input.marketType === LINEAR_MARKET && input.filters.marketTakeBound
+      ...(perp && input.filters.marketTakeBound
         ? { maxSlippageRate: input.filters.marketTakeBound } : {}),
     },
     ...(perp && input.leverageMax !== undefined ? {

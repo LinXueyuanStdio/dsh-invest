@@ -330,3 +330,64 @@ describe('Binance COIN-M paper 执行器', () => {
     expect(snapshot.positions[0]?.notional).toBe(CONTRACT_SIZE);
   });
 });
+
+describe('币本位永续的保护单', () => {
+  it('市价滑点转成 IOC 限价，未成交不挂保护，越限和非整张均拒绝', async () => {
+    const ex = executor({ data: { bars: { BTCUSD_PERP: bar(51000) } } });
+    const order = intent({ type: 'limit', qty: 2, timeInForce: 'IOC', limitPrice: 50250, protection: {
+      slippage: { unit: 'percent', value: 0.5, reference: 50000 },
+      stopLoss: { price: 49000, source: 'mark' },
+    } });
+    await expect(ex.previewOrder!(order, account())).resolves.toMatchObject({ qty: 2, notional: 200 });
+    await expect(ex.place(order, account())).rejects.toThrow(/ioc-not-filled/);
+    await expect(ex.place(intent({ ...order, limitPrice: 51000, type: 'limit' }), account())).rejects.toThrow(/invalid-slippage/);
+    await expect(ex.place(intent({ ...order, qty: 1.5 }), account())).rejects.toThrow(/precision/);
+    expect(await ex.openOrders(account())).toHaveLength(0);
+  });
+
+  it('开仓后附止盈止损，重启后按标记价触发，成交按市场价，张数按面值计价', async () => {
+    const bars = { BTCUSD_PERP: bar(50000) };
+    let mark: number | undefined = 50000;
+    const make = () => createBinanceCoinmPaperExecutor({
+      id: 'paper:binance:inverse-btc', venue: 'binance', scope: scope({ bars }), now: () => T0,
+      publicData: { filters: async () => ({ contractSize: 100, tickSize: '0.1', stepSize: '1' }),
+        markPrice: async symbol => symbol === 'BTCUSD_PERP' ? mark : undefined },
+    });
+    const ex = make();
+    const result = await ex.place(intent({ qty: 2, protection: {
+      stopLoss: { price: 49000, source: 'mark' }, takeProfit: { price: 51000, source: 'last' },
+    } }), account());
+    expect(result.legs).toHaveLength(2);
+    const [sl, tp] = result.legs!;
+    expect(sl).toMatchObject({ qty: 2, side: 'sell', reduceOnly: true, triggerPrice: 49000 });
+    const restored = make();
+    restored.restoreState('r1', ex.readState('r1'));
+    bars.BTCUSD_PERP = { ...bar(48000), at: T0 + 1 };
+    mark = undefined;
+    expect((await restored.orderStatus(account(), sl!)).status).toBe('open');
+    mark = 50000;
+    expect((await restored.orderStatus(account(), sl!)).status).toBe('open');
+    mark = 48999;
+    await expect(restored.orderStatus(account(), sl!)).resolves.toMatchObject({
+      status: 'filled', filledQty: 2, filledNotional: 200, incrementalPrice: 48000,
+    });
+    expect((await restored.orderStatus(account(), tp!)).status).toBe('canceled');
+    expect((await restored.snapshot(account())).positions).toHaveLength(0);
+  });
+
+  it('限价开空成交才挂止盈，按最新价触发买入减仓', async () => {
+    const bars = { BTCUSD_PERP: bar(50000) };
+    const ex = executor({ data: { bars } });
+    const parent = await ex.place(intent({ side: 'sell', type: 'limit', limitPrice: 51000, protection: {
+      takeProfit: { price: 48000, source: 'last' },
+    } }), account());
+    expect(parent.legs).toBeUndefined();
+    if (!('resting' in parent)) throw new Error('expected pending limit');
+    bars.BTCUSD_PERP = { ...bar(52000), at: T0 + 1 };
+    const fill = await ex.orderStatus(account(), parent);
+    expect(fill.legs?.[0]).toMatchObject({ side: 'buy', qty: 1, triggerPrice: 48000 });
+    bars.BTCUSD_PERP = { ...bar(47000), at: T0 + 2 };
+    expect((await ex.orderStatus(account(), fill.legs![0]!)).status).toBe('filled');
+    expect((await ex.snapshot(account())).positions).toHaveLength(0);
+  });
+});

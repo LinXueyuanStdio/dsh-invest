@@ -158,9 +158,150 @@ describe('Binance COIN-M 永续执行器', () => {
     });
   });
 
-  it('明确拒绝条件单,不把 stopPrice 丢掉当普通限价单发', async () => {
-    const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch: async () => reply({}) });
-    await expectExecutionFailure(executor.place({ ...intent, stopPrice: 59_000 }, account('testnet')), 'not-covered', 'binance-coinm-conditional-unsupported');
+  it('条件单走 DAPI 的独立账本，支持最新价、标记价、查询和撤单', async () => {
+    const { fetch, calls } = exchange({
+      '/dapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/dapi/v1/openOrders': () => reply([]),
+      '/dapi/v1/openAlgoOrders': () => reply([{
+        symbol: 'BTCUSD_PERP', clientAlgoId: 'cm-limit', algoId: 7, orderType: 'STOP', quantity: '2',
+        triggerPrice: '59000', price: '60000', side: 'BUY', workingType: 'MARK_PRICE',
+      }]),
+      '/dapi/v1/algoOrder': () => reply({ algoId: 7, algoStatus: 'NEW' }),
+    });
+    const ex = createBinanceCoinmExecutor({ env: testnetCreds, fetch });
+    for (const source of ['last', 'mark'] as const) {
+      await expect(ex.place({ ...intent, stopPrice: 59000, protection: { triggerSource: source } }, account()))
+        .resolves.toMatchObject({ resting: true, triggerPrice: 59000, venueOrderId: '7', entryType: 'stop-limit' });
+    }
+    const posted = calls.filter(c => c.init?.method === 'POST').map(c => new URL(c.url));
+    expect(posted.map(url => url.pathname)).toEqual(['/dapi/v1/algoOrder', '/dapi/v1/algoOrder']);
+    expect(posted.map(url => url.searchParams.get('workingType'))).toEqual(['CONTRACT_PRICE', 'MARK_PRICE']);
+    expect(Object.fromEntries(posted[0]!.searchParams)).toMatchObject({ triggerPrice: '59000.0', quantity: '2', type: 'STOP' });
+    await expect(ex.openOrders!(account())).resolves.toMatchObject([{ clientOrderId: 'cm-limit', qty: 2, price: 60000, triggerSource: 'mark' }]);
+    await expect(ex.cancel!(account(), 'cm-limit')).resolves.toBe(true);
+    expect(calls.at(-1)?.url).toContain('/dapi/v1/algoOrder?clientAlgoId=cm-limit');
+  });
+
+  it('实盘 IOC 部分成交只保护已成交张数，按实际订单号查成交并撤另一腿', async () => {
+    const { fetch, calls } = exchange({
+      '/dapi/v1/exchangeInfo': () => reply({ symbols: [{ ...EXCHANGE_INFO.symbols[0], marketTakeBound: '0.05' }] }),
+      '/dapi/v1/premiumIndex': () => reply([{ symbol: 'ETHUSD_PERP', markPrice: '2000' }, { symbol: 'BTCUSD_PERP', markPrice: '60000' }]),
+      '/dapi/v1/account': () => reply({ positions: [] }),
+      '/dapi/v1/order': (url, init) => init?.method === 'POST'
+        ? reply({ orderId: 18, status: 'EXPIRED', executedQty: '1', avgPrice: '60000' })
+        : new URL(url).searchParams.has('orderId')
+          ? reply({ orderId: 23, status: 'FILLED', executedQty: '1', avgPrice: '58990' })
+          : reply({ code: -2013 }, 400),
+      '/dapi/v1/algoOrder': (url, init) => init?.method === 'GET'
+        ? reply({ algoStatus: 'FINISHED', actualOrderId: '23' })
+        : reply({ algoId: new URL(url).searchParams.get('type') === 'STOP_MARKET' ? 12 : 13, algoStatus: 'NEW' }),
+    });
+    const env = { BINANCE_COINM_API_KEY: 'key', BINANCE_COINM_API_SECRET: 'secret' };
+    const ex = createBinanceCoinmExecutor({ env, fetch });
+    const acct = account('live');
+    const order = { ...intent, timeInForce: 'IOC', limitPrice: 60300, protection: {
+      slippage: { unit: 'amount', value: 300, reference: 60000 },
+      stopLoss: { price: 59000, source: 'mark' }, takeProfit: { price: 62000, source: 'last' },
+    } } as const;
+    await expect(ex.previewOrder!(order, acct)).resolves.toMatchObject({ qty: 2, notional: 200 });
+    const fill = await ex.place(order, acct) as import('dsh-invest').OrderFill;
+    expect(fill).toMatchObject({ qty: 1, price: 60000, notional: 100 });
+    expect(fill.legs).toHaveLength(2);
+    const posts = calls.filter(c => c.init?.method === 'POST').map(c => new URL(c.url));
+    expect(posts.map(c => c.pathname)).toEqual(['/dapi/v1/order', '/dapi/v1/algoOrder', '/dapi/v1/algoOrder']);
+    expect(posts.every(c => c.host === 'dapi.binance.com')).toBe(true);
+    expect(Object.fromEntries(posts[0]!.searchParams)).toMatchObject({ type: 'LIMIT', timeInForce: 'IOC', price: '60300.0' });
+    expect(posts.slice(1).map(c => Object.fromEntries(c.searchParams))).toMatchObject([
+      { type: 'STOP_MARKET', side: 'SELL', quantity: '1', triggerPrice: '59000', workingType: 'MARK_PRICE', reduceOnly: 'true' },
+      { type: 'TAKE_PROFIT_MARKET', side: 'SELL', quantity: '1', triggerPrice: '62000', workingType: 'CONTRACT_PRICE', reduceOnly: 'true' },
+    ]);
+    const restored = createBinanceCoinmExecutor({ env, fetch });
+    restored.restoreState!('r1', ex.readState!('r1'));
+    await expect(restored.orderStatus!(acct, fill.legs![0]!)).resolves.toMatchObject({
+      status: 'filled', filledQty: 1, filledNotional: 100, incrementalPrice: 58990,
+    });
+    const canceled = new URL(calls.find(c => c.init?.method === 'DELETE')!.url);
+    expect(canceled.pathname).toBe('/dapi/v1/algoOrder');
+    expect(canceled.searchParams.get('clientAlgoId')).toBe(fill.legs![1]!.clientOrderId);
+  });
+
+  it('入场已成交但止损请求被拒时保留成交与止盈回执，并报告缺失的保护', async () => {
+    const { fetch, calls } = exchange({
+      '/dapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/dapi/v1/account': () => reply({ positions: [] }),
+      '/dapi/v1/order': () => reply({ orderId: 23, status: 'FILLED', executedQty: 2, avgPrice: 60000 }),
+      '/dapi/v1/algoOrder': url => new URL(url).searchParams.get('type') === 'STOP_MARKET'
+        ? reply({ code: -2021 }, 400) : reply({ algoId: 24, algoStatus: 'NEW' }),
+    });
+    const ex = createBinanceCoinmExecutor({ env: testnetCreds, fetch });
+    await expect(ex.place({ ...intent, protection: {
+      stopLoss: { price: 59000, source: 'mark' }, takeProfit: { price: 61000, source: 'last' },
+    } }, account())).resolves.toMatchObject({
+      qty: 2, price: 60000, legs: [{ venueOrderId: '24', qty: 2 }], protectionIssue: expect.stringContaining('止损'),
+    });
+    expect(calls.filter(c => new URL(c.url).pathname === '/dapi/v1/order')).toHaveLength(1);
+  });
+
+  it('附带止盈的改单先校验新价格，立即成交时按修改后的张数挂保护', async () => {
+    const { fetch, calls } = exchange({
+      '/dapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/dapi/v1/account': () => reply({ positions: [] }),
+      '/dapi/v1/order': (_url, init) => reply(init?.method === 'PUT'
+        ? { orderId: 45, status: 'FILLED', executedQty: 3, avgPrice: 60100 }
+        : { orderId: 45, status: 'NEW', executedQty: 0 }),
+      '/dapi/v1/algoOrder': () => reply({ algoId: 90, algoStatus: 'NEW' }),
+    });
+    const ex = createBinanceCoinmExecutor({ env: testnetCreds, fetch });
+    const acct = account();
+    const order = await ex.place({ ...intent, protection: {
+      takeProfit: { price: 61000, source: 'last' },
+    } }, acct) as import('dsh-invest').RestingOrder;
+    await expect(ex.modify!(acct, order, { price: 62000 })).rejects.toThrow(/invalid-take-profit/);
+    expect(calls.some(c => c.init?.method === 'PUT')).toBe(false);
+    await expect(ex.modify!(acct, order, { price: 60100, qty: 3 })).resolves.toMatchObject({
+      filledQty: 3, legs: [{ qty: 3, triggerPrice: 61000 }],
+    });
+  });
+
+  it('双向开空挂单重启后按增量补止损，重复同步不重复发单', async () => {
+    let qty = 0;
+    let tradesReady = false;
+    const { fetch, calls } = exchange({
+      '/dapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/dapi/v1/userTrades': () => reply(tradesReady ? [
+        { id: 1, orderId: 12, qty: 1, price: 60000 }, { id: 2, orderId: 12, qty: 1, price: 60100 },
+      ] : []),
+      '/dapi/v1/positionSide/dual': () => reply({ code: 200 }),
+      '/dapi/v1/order': () => reply({ orderId: 12, status: qty === 2 ? 'FILLED' : qty ? 'PARTIALLY_FILLED' : 'NEW', executedQty: qty, avgPrice: 60000 }),
+      '/dapi/v1/algoOrder': () => reply({ algoId: 1, algoStatus: 'NEW' }),
+    });
+    const acct = { ...account(), positionMode: 'hedge' } as const;
+    const ex = createBinanceCoinmExecutor({ env: testnetCreds, fetch });
+    const parent = await ex.place({ ...intent, side: 'sell', protection: {
+      stopLoss: { price: 61000, source: 'last' },
+    } }, acct) as import('dsh-invest').RestingOrder;
+    expect(calls.some(c => c.url.includes('/algoOrder'))).toBe(false);
+    const next = createBinanceCoinmExecutor({ env: testnetCreds, fetch });
+    next.restoreState!('r1', ex.readState!('r1'));
+    qty = 1;
+    await next.orderStatus!(acct, parent);
+    await next.orderStatus!(acct, parent);
+    const posts = calls.filter(c => c.url.includes('/algoOrder'));
+    expect(posts).toHaveLength(1);
+    const params = new URL(posts[0]!.url).searchParams;
+    expect(Object.fromEntries(params)).toMatchObject({ positionSide: 'SHORT', quantity: '1', side: 'BUY' });
+    expect(params.has('reduceOnly')).toBe(false);
+
+    qty = 2;
+    const partial = { ...parent, filledQty: 1, filledNotional: 100 };
+    const waiting = await next.orderStatus!(acct, partial);
+    expect(waiting).toMatchObject({ status: 'unknown', legs: [{ qty: 1 }] });
+    expect(waiting.incrementalPrice).toBeUndefined();
+    tradesReady = true;
+    const confirmed = await next.orderStatus!(acct, partial);
+    expect(confirmed.status).toBe('filled');
+    expect(confirmed.incrementalPrice).toBeCloseTo(60100);
+    expect(calls.filter(c => c.url.includes('/algoOrder'))).toHaveLength(2);
   });
 
   it('账户快照读 /dapi/v1/account 的 assets[] 与 positions[],并结合 positionRisk', async () => {
@@ -229,6 +370,7 @@ describe('Binance COIN-M 永续执行器', () => {
 
   it('挂单/撤单/探活都走 DAPI 的裸数组与私有账户端点', async () => {
     const { fetch, calls } = exchange({
+      '/dapi/v1/openAlgoOrders': () => reply([]),
       '/dapi/v1/openOrders': () => reply([
         { clientOrderId: 'c1', symbol: 'BTCUSD_PERP' },
         null,

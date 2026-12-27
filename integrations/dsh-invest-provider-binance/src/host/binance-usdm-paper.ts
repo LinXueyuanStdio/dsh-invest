@@ -31,13 +31,12 @@ import type {
   TradingEffect,
   TradingExecutor,
 } from 'dsh-invest';
-import { checkOrderProtection } from '../shared/protection.ts';
-import { protectiveOrders } from './protective-orders.ts';
 import { canonicalSymbolOf, canonicalTradingTicker, LINEAR_MARKET, upstreamTickerOf } from '../shared/market.ts';
 import {
   paperCanFillWithoutBar, paperInstrumentOfFilters, paperMarginOf, paperPriceOf, paperRoundPrice, paperSizeOrder,
   type PaperMargin,
 } from './binance-paper-shared.ts';
+import { paperProtection } from './paper-protection.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
   accumulateFill,
@@ -291,22 +290,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     options.scope.warn?.(`[binance-paper] ${symbol} 有持仓但${reason}，跳过这次资金费结算（检查资金费下载或线上数据源）`);
   }
 
-  async function protectionIssue(intent: OrderIntent, instrument: PaperInstrument | undefined, ticker: string) {
-    const boundMark = intent.protection?.slippage?.unit === 'amount' && instrument?.maxSlippageRate
-      ? await options.publicData?.markPrice(ticker).catch(() => undefined) : undefined;
-    return checkOrderProtection(intent, instrument?.tickSize, instrument?.maxSlippageRate, boundMark);
-  }
-
-  async function triggerMark(order: PaperOrderState) {
-    if (order.protection?.triggerSource !== 'mark' || order.triggeredAt !== undefined) return undefined;
-    // 无标记价样本时保持等待，不用最新成交价冒充标记价。
-    return options.publicData?.markPrice(order.symbol).catch(() => undefined);
-  }
-
-  function attached(book: PerpExecutorSessionBook, order: PaperOrderState) {
-    if (!order.protection?.stopLoss && !order.protection?.takeProfit) return {};
-    return { legs: paperOpenOrders(book).filter(leg => leg.parentId === order.clientOrderId).map(paperRestingOrder) };
-  }
+  const { protectionIssue, triggerMark, attached, protectFill } = paperProtection(options.publicData);
 
   function matchOnline(book: PerpExecutorSessionBook, order: PaperOrderState, account: TradingAccount,
     bar: PaperBar | undefined, immediate: boolean, mark?: number) {
@@ -578,26 +562,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     // 没有公开数据面时才沿用旧口径（最后一根 bar 收盘/成交价）。
     if (options.publicData === undefined) marks.set(symbol, { at, price });
     accumulateFill(book, order, qty, price, notional, fee, at, false);
-    if (order.siblingId) {
-      const sibling = book.orders[order.siblingId];
-      if (sibling && sibling.siblingId === order.clientOrderId) paperCloseOrder(book, sibling, 'canceled');
-    }
-    if (held && (!book.positions[symbol] || Math.sign(book.positions[symbol]!.qty) !== Math.sign(held))) {
-      for (const leg of paperOpenOrders(book)) {
-        if (leg.parentId && leg.symbol === symbol) paperCloseOrder(book, leg, 'canceled');
-      }
-    }
-    if (order.protection?.stopLoss || order.protection?.takeProfit) {
-      for (const { order: child, source, sibling } of protectiveOrders(order, order.protection, order.filledQty, qty, at)) {
-        const leg = paperOrderOf({
-          ...child, stopPrice: child.price, stopKind: child.entryType === 'stop-market' ? 'stop' : 'take-profit',
-          executorSessionId: order.executorSessionId, referencePrice: price, basis: 'protective',
-          protection: { triggerSource: source },
-        }, { price: child.price, triggerPrice: child.price, qty, at, barAt: order.barAt });
-        book.orders[child.clientOrderId] = { ...leg, parentId: order.clientOrderId, siblingId: sibling };
-      }
-    }
-    return { ...fillOf(book, order), ...attached(book, order) };
+    return { ...fillOf(book, order), ...protectFill(book, order, qty, price, at, held, book.positions[symbol]?.qty ?? 0) };
   }
 
   async function snapshotOfBook(book: PerpExecutorSessionBook, account: TradingAccount): Promise<UsdmSnapshot> {

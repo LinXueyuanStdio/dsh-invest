@@ -87,6 +87,7 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     groups: [{
       modules: [
         { id: 'global.cross-asset', titleKey: 'section.crossAsset' },
+        { id: 'global.heat', titleKey: 'heat.world' },
         { id: 'global.indices', titleKey: 'section.globalIndices' },
         { id: 'global.futures', titleKey: 'section.indexFutures' },
         { id: 'global.movers', titleKey: 'section.globalMovers' },
@@ -99,6 +100,7 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
       modules: [
         { id: 'a-share.indices', titleKey: 'section.indices' },
         { id: 'a-share.pulse', titleKey: 'section.pulse' },
+        { id: 'a-share.heat', titleKey: 'heat.stocks' },
         { id: 'a-share.distribution', titleKey: 'section.distribution' },
         { id: 'a-share.size-style', titleKey: 'section.sizeStyle' },
         { id: 'a-share.sentiment', titleKey: 'section.sentiment' },
@@ -114,9 +116,9 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'aShare.segment.sectors',
     groups: [{
       modules: [
+        { id: 'a-share.sector-heat', titleKey: 'section.sectorHeat' },
         { id: 'a-share.hotspots', titleKey: 'section.hotspots' },
         { id: 'a-share.hot-sectors', titleKey: 'section.hotSectors' },
-        { id: 'a-share.sector-heat', titleKey: 'section.sectorHeat' },
       ],
     }],
   },

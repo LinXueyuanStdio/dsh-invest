@@ -417,6 +417,7 @@ export function apply(ctx: HostCtx): void {
           }));
           // 行情页新增的两个横截面槽位：全市场涨跌分布与大小盘对比。
           const crossSectionDispose = [
+            { scene: 'market:a-share-heat', source: 'eastmoney:a-share-heat' },
             { scene: 'market:a-share-distribution', source: 'eastmoney:distribution' },
             { scene: 'market:a-share-size', source: 'eastmoney:size-style' },
             { scene: 'market:a-share-lockup', source: 'eastmoney:lockup' },

@@ -3211,6 +3211,70 @@ ${ETF_FLOW_CSS}
 
 /* ── 板块热力 ─────────────────────────────────────────────────────────── */
 
+
+.dsh-invest-market-heat-page { padding: 12px; }
+.dsh-invest-market-heat-world {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-block: 4px;
+}
+.dsh-invest-market-tree {
+  position: relative;
+  margin-block: 8px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.dsh-invest-market-tree button {
+  position: absolute;
+  container-type: size;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--market-card);
+  border-radius: 3px;
+  padding: 0;
+  white-space: nowrap;
+}
+.dsh-invest-market-tree button > * {
+  max-width: 96%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(11px, 15cqw, 17px);
+}
+@container (width < 53px) or (height < 34px) {
+  .dsh-invest-market-tree button > strong { display: none; }
+}
+@container (width < 30px) or (height < 16px) {
+  .dsh-invest-market-tree button > span { display: none; }
+}
+.dsh-invest-market-heat-line {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1fr auto 6em;
+  text-align: right;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 9px 0;
+}
+.dsh-invest-market-heat-line span:first-child { text-align: left; }
+.dsh-invest-market-heat-filters { display: flex; gap: 4px; flex-wrap: wrap; margin-block: 8px; }
+.dsh-invest-market-heat-filters button {
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 9px;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  background: var(--market-card);
+}
+.dsh-invest-market-heat-filters button[aria-pressed="true"],
+.dsh-invest-market-heat-line:hover { background: var(--market-hover); color: var(--market-accent); }
+
 .dsh-invest-market-heat {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));

@@ -45,7 +45,7 @@ import {
   type SymbolFilters,
 } from './binance-rest.ts';
 import { liveProtection } from './protective-orders.ts';
-import { checkOrderProtection } from '../shared/protection.ts';
+import { algoOrderRow, algoStatusOf, conditionalOrder, placeConditionalOrder } from './futures-algo.ts';
 import { executionError } from './execution-error.ts';
 import { binanceOrderFormOf, binancePreviewOf } from './order-form.ts';
 import {
@@ -59,22 +59,6 @@ export type { BinanceSocket };
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
 const orderPrice = (intent: OrderIntent): number =>
   intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-
-/** 有触发条件（含追踪）。 */
-const conditionalOrder = (intent: OrderIntent): boolean =>
-  (Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0) || intent.trailingStop !== undefined;
-
-/** 人读类型；与核心的 orderEntryTypeOf 同义。 */
-function entryTypeOf(intent: OrderIntent): string {
-  if (intent.trailingStop !== undefined) return 'trailing-stop';
-  const trigger = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
-  if (intent.type === 'market') {
-    if (!trigger) return 'market';
-    return intent.stopKind === 'take-profit' ? 'take-profit-market' : 'stop-market';
-  }
-  if (!trigger) return 'limit';
-  return intent.stopKind === 'take-profit' ? 'take-profit-limit' : 'stop-limit';
-}
 
 /** 构造参数。 */
 export interface BinanceFuturesExecutorOptions {
@@ -174,51 +158,6 @@ export function parseFuturesUserFrame(
 }
 
 /**
- * 条件单（`algoStatus`）折成核心认的状态。
- *
- * `TRIGGERED` 不等于成交：触发之后真正撮合的是它派生出的那张普通单
- * （`actualOrderId`）。所以这里只把「还没触发」和「已失去」两类说清楚，
- * `TRIGGERED` 交给调用方按 `actualOrderId` 去查真实成交 —— 猜一个 `filled`
- * 会在触发但没成交时把账本提前关掉。
- */
-function algoStatusOf(raw: unknown): OrderStatusView['status'] {
-  switch (raw) {
-    case 'NEW':
-      return 'open';
-    case 'CANCELED':
-      return 'canceled';
-    case 'EXPIRED':
-      return 'expired';
-    case 'REJECTED':
-      return 'rejected';
-    default:
-      return 'unknown';
-  }
-}
-
-/**
- * 把一条条件单映射成「交易所挂单行」的形状。
- *
- * 核心的 `venueOrderViewOf` 只认 `clientOrderId` / `side` / `origQty` / `price` /
- * `executedQty` / `orderId`，而条件单用的是 `clientAlgoId` / `quantity` /
- * `triggerPrice` / `algoId`。不归一化的话，**交易所侧真实存在的止损单在界面上
- * 是隐形的**，而账本会把它当成从未存在过的鬼单。
- */
-function algoOrderRow(row: Record<string, unknown>): Record<string, unknown> {
-  return {
-    ...row,
-    clientOrderId: row['clientAlgoId'],
-    orderId: row['algoId'],
-    status: 'NEW',
-    type: row['orderType'],
-    origQty: row['quantity'],
-    price: row['price'],
-    stopPrice: row['triggerPrice'],
-    executedQty: '0',
-  };
-}
-
-/**
  * 造一个 Binance 永续执行器。
  * @param options - 注入点;生产环境用默认值。
  * @returns 执行器。
@@ -241,7 +180,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
    * 杠杆/保证金/持仓模式只需在**变化时**对齐一次：每单都发三条 POST 会把延迟翻倍，
    * 而交易所对「已经是这个设置」的请求会回 -4046 / -4059，那不是错误。
    */
-  const protection = liveProtection(rest, now);
+  const protection = liveProtection(rest, now, '/fapi/v1');
   const applied = new Map<string, string>();
   /*
    * 每个标的允许的最高杠杆。账户上只存一个数，而交易所是按标的给档位的：
@@ -324,16 +263,6 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       }, credentials);
     }
     applied.set(key, signature);
-  }
-
-  async function protectionIssue(intent: OrderIntent, account: TradingAccount, filters: SymbolFilters) {
-    let mark: number | undefined;
-    if (intent.protection?.slippage?.unit === 'amount' && filters.marketTakeBound) {
-      const premium = await rest.request(account, 'GET', '/fapi/v1/premiumIndex', { symbol: upstreamTickerOf(intent.instrument) })
-        .catch(() => undefined);
-      if (premium && typeof premium === 'object') mark = rest.numberField(premium as Record<string, unknown>, 'markPrice');
-    }
-    return checkOrderProtection(intent, Number(filters.tickSize), filters.marketTakeBound, mark);
   }
 
   async function tickerPrice(account: TradingAccount, symbol: string): Promise<number | undefined> {
@@ -442,7 +371,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     async previewOrder(intent: OrderIntent, account: TradingAccount) {
       const filters = await rest.filtersFor(account, upstreamTickerOf(intent.instrument), '/fapi/v1/exchangeInfo');
       const preview = binancePreviewOf({ intent, filters, perp: true });
-      const issue = await protectionIssue(intent, account, filters);
+      const issue = await protection.issue(intent, account, filters);
       return issue ? { ...preview, issues: [...(preview.issues ?? []), issue] } : preview;
     },
 
@@ -452,7 +381,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = upstreamTickerOf(intent.instrument);
       const filters = await rest.filtersFor(account, symbol, '/fapi/v1/exchangeInfo');
-      const issue = await protectionIssue(intent, account, filters);
+      const issue = await protection.issue(intent, account, filters);
       if (issue) throw executionError('rejected', issue);
       const stepSize = intent.type === 'market' ? filters.marketStepSize ?? filters.stepSize : filters.stepSize;
       const minQty = intent.type === 'market' ? filters.marketMinQty ?? filters.minQty : filters.minQty;
@@ -462,20 +391,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (Number(quantity) <= 0) throw executionError('rejected', 'binance-order-too-small');
       if (minQty !== undefined && Number(quantity) < minQty) throw executionError('rejected', 'binance-order-too-small');
       if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw executionError('rejected', 'binance-order-too-small');
-      if ((intent.protection?.takeProfit || intent.protection?.stopLoss) && account.positionMode !== 'hedge') {
-        // 单向模式的反向委托会先平旧仓，不能按全部成交量附加新仓保护。
-        const state = await rest.request(account, 'GET', '/fapi/v2/account', {}, credentials);
-        if (!state || typeof state !== 'object' || !('positions' in state) || !Array.isArray(state.positions)) {
-          throw executionError('rejected', 'protection-position-unavailable');
-        }
-        for (const row of rest.rowsOf(state, 'positions')) {
-          if (row['symbol'] !== symbol) continue;
-          const held = rest.numberField(row, 'positionAmt');
-          if (held === undefined || (intent.side === 'buy' ? held < 0 : held > 0)) {
-            throw executionError('rejected', 'protection-requires-open');
-          }
-        }
-      }
+      await protection.checkPosition(intent, account, credentials, symbol);
       // 杠杆：这张单自己带的（策略逐标的设置）优先，账户上的是建议值。
       await alignAccount(account, credentials, symbol, intent.leverage ?? account.leverage);
       if (intent.type === 'market') {
@@ -516,65 +432,9 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
        * `newClientOrderId` 换成 `clientAlgoId` —— 但两边串的是**同一个 id**，
        * 所以账本那头仍然按 `clientOrderId` 对得上。
        */
-      const conditional = conditionalOrder(intent);
-      const triggerPrice = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0
-        ? formatStep(intent.stopPrice!, filters.tickSize)
-        : undefined;
-      const algoType = intent.trailingStop !== undefined
-        ? 'TRAILING_STOP_MARKET'
-        : intent.type === 'limit'
-          ? (intent.stopKind === 'take-profit' ? 'TAKE_PROFIT' : 'STOP')
-          : (intent.stopKind === 'take-profit' ? 'TAKE_PROFIT_MARKET' : 'STOP_MARKET');
-      if (conditional) {
-        if (intent.trailingStop === undefined && triggerPrice === undefined) {
-          throw executionError('rejected', 'binance-trigger-price-required');
-        }
-        if (intent.trailingStop !== undefined && (intent.trailingStop.percent <= 0 || intent.trailingStop.percent > 20)) {
-          throw executionError('rejected', 'binance-trailing-percent-invalid');
-        }
-        const timeInForce = intent.postOnly === true ? 'GTX' : (intent.timeInForce ?? 'GTC');
-        const accepted = await rest.request(account, 'POST', '/fapi/v1/algoOrder', {
-          algoType: 'CONDITIONAL',
-          symbol,
-          side: intent.side.toUpperCase(),
-          type: algoType,
-          quantity,
-          ...(intent.trailingStop === undefined ? {} : {
-            callbackRate: String(intent.trailingStop.percent),
-            ...(intent.trailingStop.activationPrice === undefined
-              ? {}
-              : { activatePrice: formatStep(intent.trailingStop.activationPrice, filters.tickSize) }),
-          }),
-          ...(intent.type === 'limit'
-            ? { timeInForce, price }
-            : { priceProtect: 'TRUE' }),
-          ...(triggerPrice === undefined ? {} : { triggerPrice }),
-          workingType: intent.protection?.triggerSource === 'last' ? 'CONTRACT_PRICE' : 'MARK_PRICE',
-          clientAlgoId: intent.clientOrderId,
-          newOrderRespType: 'ACK',
-          ...(positionSide === undefined ? {} : { positionSide }),
-          ...(intent.reduceOnly === true && positionSide === undefined ? { reduceOnly: 'true' } : {}),
-        }, credentials);
-        const algo = typeof accepted === 'object' && accepted !== null ? accepted as Record<string, unknown> : {};
-        const algoId = typeof algo['algoId'] === 'number' ? String(algo['algoId']) : undefined;
-        return {
-          resting: true,
-          clientOrderId: intent.clientOrderId,
-          accountId: account.id,
-          instrument: intent.instrument,
-          side: intent.side,
-          type: intent.type,
-          entryType: entryTypeOf(intent),
-          qty: intent.qty,
-          price: intent.type === 'limit' ? referencePrice : (triggerPrice === undefined ? referencePrice : Number(triggerPrice)),
-          ...(triggerPrice === undefined ? {} : { triggerPrice: Number(triggerPrice) }),
-          ...(intent.timeInForce === undefined ? {} : { timeInForce: intent.timeInForce }),
-          ...(intent.postOnly === true ? { postOnly: true } : {}),
-          ...(intent.trailingStop === undefined ? {} : { trailingStop: intent.trailingStop }),
-          filledQty: 0,
-          ...(algoId === undefined ? {} : { venueOrderId: algoId }),
-          createdAt: now(),
-        };
+      if (conditionalOrder(intent)) {
+        return placeConditionalOrder({ api: '/fapi/v1', rest, account, credentials, intent, filters,
+          symbol, quantity, price, positionSide, now });
       }
       const timeInForce = intent.postOnly === true ? 'GTX' : (intent.timeInForce ?? 'GTC');
       protection.watch(intent, account);
@@ -851,6 +711,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       const price = formatStep(change.price ?? order.price, filters.tickSize);
       if (!(Number(quantity) > 0)) throw executionError('rejected', 'binance-futures-modify-qty-invalid');
       if (!(Number(price) > 0)) throw executionError('rejected', 'binance-futures-modify-price-invalid');
+      const amended = protection.prepareAmendment(account, order.clientOrderId, Number(price), Number(quantity));
       const body = await rest.request(account, 'PUT', '/fapi/v1/order', {
         symbol,
         side: order.side === 'sell' ? 'SELL' : 'BUY',
@@ -859,13 +720,16 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         origClientOrderId: order.clientOrderId,
       }, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const status = orderStatusOf(record['status']);
+      if (status !== 'unknown' && status !== 'rejected') amended?.();
       const executed = rest.numberField(record, 'executedQty') ?? (order.filledQty ?? 0);
       const average = rest.numberField(record, 'avgPrice');
       const filledNotional = rest.numberField(record, 'cumQuote')
         ?? (average === undefined ? executed * Number(price) : average * executed);
       const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
       return {
-        status: orderStatusOf(record['status']),
+        ...await protection.sync(account, credentials, order.clientOrderId, executed, status, symbol, record),
+        status,
         filledQty: executed,
         filledNotional,
         ...(venueOrderId === undefined ? {} : { venueOrderId }),

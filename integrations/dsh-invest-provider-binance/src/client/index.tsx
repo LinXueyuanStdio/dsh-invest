@@ -76,27 +76,27 @@ function BinanceGenericTicket(props: TicketUiProps): ReactElement {
 }
 
 /**
- * 按市场分派：USDT 本位永续走专属表单；现货与币本位反向永续沿用通用 Ticket。
+ * 两类永续共用合约票据，现货沿用通用票据。
  *
  * 条件渲染只发生在这一层：两个子组件各自持自己的 hooks，不会出现
  * 「marketType 变了，hook 数量跟着变」。
  */
-function isLinearPerp(executor: TicketUiProps['executor']): boolean {
-  return executor.kind === 'perp' && !executor.marketType?.startsWith('inverse');
+function isPerp(executor: TicketUiProps['executor']): boolean {
+  return executor.kind === 'perp';
 }
 
 function BinanceTicket(props: TicketUiProps): ReactElement {
   if (props.seed?.tpSlOpen) {
     const stop = orderFormEntryOf(props.form, 'stop-market');
-    if (!isLinearPerp(props.executor) || !stop?.fields.includes('triggerPrice') || !stop.fields.includes('reduceOnly')) {
+    if (!isPerp(props.executor) || !stop?.fields.includes('triggerPrice') || !stop.fields.includes('reduceOnly')) {
       return <p role="status">{(props.t ?? LOCAL_TRANSLATE)('executor.ticket.error.tpSlNotSupported')}</p>;
     }
   }
-  return isLinearPerp(props.executor) ? <BinancePerpTicket {...props} /> : <BinanceGenericTicket {...props} />;
+  return isPerp(props.executor) ? <BinancePerpTicket {...props} /> : <BinanceGenericTicket {...props} />;
 }
 
 function BinancePositionCard(props: PositionCardUiProps): ReactElement {
-  return <PositionCardFrame {...props} canProtect={isLinearPerp(props.executor)} provider="binance" venue={{ mark: 'B', accent: '#f0b90b', name: 'Binance' }} symbolIdentity={nameAndCodeIdentity} />;
+  return <PositionCardFrame {...props} canProtect={isPerp(props.executor)} provider="binance" venue={{ mark: 'B', accent: '#f0b90b', name: 'Binance' }} symbolIdentity={nameAndCodeIdentity} />;
 }
 
 function BinanceOrderCard(props: OrderCardUiProps): ReactElement {

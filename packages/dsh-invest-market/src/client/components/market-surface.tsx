@@ -60,6 +60,7 @@ import { useLocale } from './modules/shared.tsx';
 /** 页面 props。 */
 export interface MarketSurfaceProps {
   /** 首页插件提供的账号入口。 */
+  readonly heatPage?: { mode: 'world' | 'stocks' | 'boards'; back: () => void; industry?: string };
   readonly account?: ReactNode;
   /** 浏览器数据面（只有推送）。 */
   readonly data: InvestDataApi;
@@ -73,6 +74,7 @@ export interface MarketSurfaceProps {
   /** 时钟（测试注入）；缺省 `Date.now`。 */
   readonly now?: () => number;
   /** 打开标的详情；缺省时卡片/行不可点（没有详情能力的旧宿主）。 */
+  readonly onHeat?: (mode: 'world' | 'stocks' | 'boards', title: string, industry?: string) => void;
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }
 
@@ -121,6 +123,7 @@ function samePanel(prev: PanelProps, next: PanelProps): boolean {
     && a.activeId === b.activeId
     && a.selectTab === b.selectTab
     && a.categories === b.categories
+    && a.onHeat === b.onHeat
     && a.onOpenInstrument === b.onOpenInstrument
     && a.onRestartGuide === b.onRestartGuide
     && a.now === b.now;
@@ -276,6 +279,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
         {categories.map((category, index) => {
           const current = category.id === activeId;
           const pageProps: MarketTabProps = {
+            ...(props.onHeat && { onHeat: props.onHeat }),
             data,
             localeSource,
             nonce,

@@ -28,6 +28,8 @@ function tintOf(changePct: number, peak: number): number {
 
 /** 板块热力网格。 */
 export function SectorHeatmap(props: {
+  readonly flow?: boolean;
+  readonly preview?: boolean;
   readonly value: BoardFlowPayload;
   readonly t: Translate;
   readonly locale: string;
@@ -35,7 +37,7 @@ export function SectorHeatmap(props: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
   const { t, locale, closed } = props;
-  const rows = listOf(props.value.rows).filter(
+  const rows = listOf(props.value.rows).map(row => props.flow ? { ...row, changePct: row.mainPct } : row).filter(
     (row): row is BoardFlowRow & { changePct: number } => typeof row?.changePct === 'number',
   );
   const peak = rows.reduce((max, row) => Math.max(max, Math.abs(row.changePct)), 0);
@@ -44,14 +46,14 @@ export function SectorHeatmap(props: {
   if (rows.length === 0) return <EmptyState t={t} closed={closed} />;
   return (
     <>
-      {plot}
+      {!props.flow && !props.preview && plot}
       <div
         className="dsh-invest-market-heat"
         role="group"
-        aria-label={t('sectorHeat.aria', { count: String(sorted.length) })}
+        aria-label={t('sectorHeat.aria', { count: String(props.preview ? Math.min(12, sorted.length) : sorted.length) })}
       >
-        {sorted.map((row, index) => {
-          if (!visible(index)) return null;
+        {sorted.slice(0, props.preview ? 12 : undefined).map((row, index) => {
+          if (!props.flow && !props.preview && !visible(index)) return null;
           const tone: Tone = toneOf(row.changePct);
           const cellClass = tone === 'flat'
             ? 'dsh-invest-market-heat-cell is-flat'
@@ -65,7 +67,8 @@ export function SectorHeatmap(props: {
               )}
             </>
           );
-          const target = boardTargetOf(row);
+          const target = boardTargetOf(props.flow || props.value.period !== 'today'
+            ? { code: row.code, name: row.name } : row);
           if (props.onOpenInstrument === undefined || target === undefined) {
             return <div key={row.code} className={cellClass} data-board={row.code}>{content}</div>;
           }

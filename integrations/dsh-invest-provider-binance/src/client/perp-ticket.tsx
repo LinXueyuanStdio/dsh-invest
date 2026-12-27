@@ -1,5 +1,5 @@
 /**
- * Binance USDⓈ-M 永续的专属票据。
+ * Binance USDⓈ-M 与 COIN-M 永续共用的下单票据。
  *
  * 通用 Ticket 的形状是「标的/方向/类型/数量/价格」；币安合约下单页还多出
  * 开仓/平仓、杠杆/保证金/持仓模式、可用、盘口选价、仓位比例、可开/保证金
@@ -7,7 +7,7 @@
  * docs/architecture/25-executor-ui-plugin-contract.md §1），所以表单由这里拥有，
  * 只把 `TicketIntent` 交回 session-ui。
  *
- * 币本位反向合约仍走通用 Ticket：它的数量单位是「张」，价格口径也不同。
+ * 币本位按张提交，面值和保证金分别以报价币和结算币显示。
  *
  * @module dsh-invest-provider-binance/client/perp-ticket
  */
@@ -22,6 +22,7 @@ import {
   orderFormEntryOf,
   orderFormValidation,
   quantityAtStep,
+  unitNotional,
   TicketHeader,
   ticketLayoutProps,
   useOrderFormPreview,
@@ -38,6 +39,7 @@ import {
 import { EMPTY_PROTECTION, protectedDraft, ProtectionEditor } from './perp-protection.tsx';
 import { BinancePerpBook } from './perp-book.tsx';
 import { ensureBinancePerpStyles } from './perp-ticket-styles.ts';
+import { binanceCoinmSymbol } from '../shared/market.ts';
 import { PREMIUM_SCENE, premiumData, premiumFactsOf, premiumTickerOf, subscribePremiumData, type PremiumFacts } from './premium-data.ts';
 
 type OrderType = Extract<TicketOrderType,
@@ -45,7 +47,7 @@ type OrderType = Extract<TicketOrderType,
 
 type Side = 'buy' | 'sell';
 
-/** 币安 USDT 永续的杠杆档位；1–125，与 order.place 的 leverage 校验一致。 */
+/** 币安永续的杠杆档位；1–125，与 order.place 的 leverage 校验一致。 */
 const LEVERAGES = [1, 2, 3, 5, 10, 20, 25, 50, 75, 100, 125] as const;
 
 interface Copy {
@@ -72,6 +74,8 @@ interface Copy {
   readonly cashInfo: string;
   readonly liveInfo: string;
   readonly estimate: string;
+  readonly inverseEstimate: string;
+  readonly missingFaceValue: string;
   readonly makerHint: string;
   readonly sizeHint: string;
   readonly rate: string;
@@ -121,6 +125,8 @@ const ZH: Copy = {
   orderQty: '委托数量',
   cashInfo: '资金说明',
   liveInfo: '余额由交易账户同步。请在交易所管理资金。',
+  inverseEstimate: '按整张向下取整。预估保证金为张数 × 每张面值 ÷ 参考价 ÷ 杠杆，未计手续费。',
+  missingFaceValue: '暂时无法获取合约面值，请刷新后重试。',
   estimate: '可开金额按余额和杠杆估算，未计手续费。',
   makerHint: '仅挂单，若会立即成交则取消。',
   sizeHint: '按数量步长向下取整',
@@ -187,6 +193,8 @@ const EN: Copy = {
   orderQty: 'Order qty',
   cashInfo: 'Balance details',
   liveInfo: 'Balance is synced from your trading account. Manage funds at the exchange.',
+  inverseEstimate: 'Rounded down to whole contracts. Estimated margin = contracts × face value ÷ reference price ÷ leverage, before fees.',
+  missingFaceValue: 'Contract size unavailable. Refresh and try again.',
   estimate: 'The estimate uses balance and leverage before fees.',
   makerHint: 'Only add liquidity. Cancel if the order would fill immediately.',
   sizeHint: 'Rounded down to the quantity step',
@@ -368,8 +376,8 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const fields = new Set(activeEntry?.fields ?? []);
   const hasPrice = fields.has('price');
   const timeInForces = activeEntry?.timeInForces ?? ['GTC'];
-  // 合约页默认按 USDT 报数量；持仓种子里的数量是规范单位（币），不能按显示单位解释。
-  const [unit, setUnit] = useState<'coin' | 'quote'>(props.seed !== undefined ? 'coin' : 'quote');
+  const inverse = form.quantity.inverse === true;
+  const [unit, setUnit] = useState<'coin' | 'quote'>(inverse || props.seed !== undefined ? 'coin' : 'quote');
   const [touched, setTouched] = useState(false);
   const [closeMode, setCloseMode] = useState(draft.reduceOnly);
   const defaults = useMemo(() => props.executor.mode === 'paper'
@@ -442,7 +450,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   useEffect(() => {
     setPremium(undefined);
     const scene = premiumApi;
-    const ticker = premiumTickerOf(draft.instrument);
+    const ticker = inverse ? binanceCoinmSymbol(draft.instrument) : premiumTickerOf(draft.instrument);
     if (scene === undefined || ticker === '') return undefined;
     try {
       return scene.subscribe(PREMIUM_SCENE, { ticker }, (event) => {
@@ -452,7 +460,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     } catch {
       return undefined;
     }
-  }, [draft.instrument, premiumApi]);
+  }, [draft.instrument, premiumApi, inverse]);
   const previousPremiumLast = useRef<number | undefined>(undefined);
   useEffect(() => {
     const last = premium?.last;
@@ -487,19 +495,23 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
 
   const referencePrice = hasPrice ? numeric(draft.price) : premium?.last ?? ticker?.last ?? best.mid;
   const baseUnit = baseOf(draft.instrument, '');
-  const coinUnit = baseUnit === '' ? (unit === 'quote' ? '' : form.currency) : baseUnit;
+  const settlement = form.settlement?.currency ?? form.currency;
+  const nativeUnit = inverse ? (t.locale === 'en' ? 'Cont.' : t('executor.ticket.unit.contract')) : baseUnit === '' ? (unit === 'quote' ? '' : form.currency) : baseUnit;
   const quoteUnit = form.currency;
+  // 本位数量是币或张。币本位每张的 USD 面值固定，不能再乘行情价。
+  const multiplier = unitNotional(form.quantity, referencePrice);
   const displayQty = numeric(draft.qty);
   const { minQty, step } = form.quantity;
-  const coinQty = displayQty === undefined
+  const nativeQty = displayQty === undefined
     ? undefined
     : unit === 'quote'
-      ? (referencePrice === undefined || referencePrice <= 0 ? undefined : quantityAtStep(displayQty / referencePrice, form.quantity))
+      ? (multiplier === undefined || multiplier <= 0 ? undefined : quantityAtStep(displayQty / multiplier, form.quantity))
       : displayQty;
-  const orderValue = coinQty !== undefined && referencePrice !== undefined ? coinQty * referencePrice : undefined;
+  const orderValue = nativeQty !== undefined && multiplier !== undefined ? nativeQty * multiplier : undefined;
 
   const available = numeric(props.account.availableCash);
-  const balance = available ?? numeric(props.account.equity);
+  const balance = inverse && props.account.currency && props.account.currency !== settlement
+    ? undefined : available ?? numeric(props.account.equity);
   const accountLeverage = props.account.leverage ?? (props.account.mode === 'paper' ? form.leverage?.min ?? 1 : undefined);
   const [leverage, setLeverage] = useState<number | undefined>(accountLeverage);
   const [showBalance, setShowBalance] = useState(false);
@@ -517,13 +529,15 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const positionShort = positionQty !== undefined && positionQty < 0;
   const hasClosePosition = positionLong || positionShort;
   const closeQty = positionQty !== undefined && hasClosePosition ? Math.abs(positionQty) : undefined;
-  const maxNotional = leverage !== undefined && balance !== undefined && balance >= 0 ? balance * leverage : undefined;
-  const maxCoin = closeMode
-    ? closeQty
-    : maxNotional !== undefined && referencePrice !== undefined && referencePrice > 0
-      ? maxNotional / referencePrice
+  const settlementPrice = inverse ? referencePrice : 1;
+  const maxNotional = leverage !== undefined && balance !== undefined && balance >= 0 && settlementPrice
+    ? balance * leverage * settlementPrice : undefined;
+  const maxQty = closeMode ? closeQty
+    : maxNotional !== undefined && multiplier && multiplier > 0
+      ? (inverse ? Math.floor(maxNotional / multiplier) : maxNotional / multiplier)
       : undefined;
-  const margin = leverage !== undefined && leverage > 0 && orderValue !== undefined ? orderValue / leverage : undefined;
+  const margin = leverage !== undefined && leverage > 0 && orderValue !== undefined && settlementPrice
+    ? orderValue / leverage / settlementPrice : undefined;
 
   /*
    * 首帧盘口/报价到达时把限价填成中间价：币安下单页也是带默认价的。用户一改
@@ -546,7 +560,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const sides = useMemo(() => {
     function build(side: Side): ReturnType<typeof protectedDraft> {
       const base = {
-        ...draft, side, qty: coinQty === undefined ? '' : decimalText(coinQty),
+        ...draft, side, qty: nativeQty === undefined ? '' : decimalText(nativeQty),
         reduceOnly: closeMode, leverage: leverage === undefined ? '' : String(leverage),
       };
       if (!protectionEnabled) return { draft: base };
@@ -554,7 +568,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
         form.price.tick, form.price.maxSlippageRate, props.executor.mode === 'live', effectiveMark);
     }
     return { buy: build('buy'), sell: build('sell') };
-  }, [draft, closeMode, coinQty, leverage, options, protectionEnabled, exitReference, ask, bid, effectiveMark, form.price, props.executor.mode]);
+  }, [draft, closeMode, nativeQty, leverage, options, protectionEnabled, exitReference, ask, bid, effectiveMark, form.price, props.executor.mode]);
   const primarySide: Side = closeMode ? (positionShort ? 'buy' : 'sell')
     : sides.buy.issue ? 'sell' : sides.sell.issue ? 'buy' : draft.side;
   const validationDraft = sides[primarySide].draft;
@@ -567,26 +581,28 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     ...(props.loadOrderPreview === undefined ? {} : { load: props.loadOrderPreview }),
   });
   const localError = (() => {
+    if (inverse && !multiplier) return 'missing-face-value';
     if (closeMode && !hasClosePosition) return 'no-close-position';
     if (draft.qty === '') return undefined;
     if (hasPrice && draft.price.trim() === '') return 'missing-price';
     if (hasPrice && !(referencePrice !== undefined && referencePrice > 0)) return 'bad-price';
-    if (closeMode && closeQty !== undefined && coinQty !== undefined && coinQty > closeQty + 1e-12) return 'exceeds-position';
-    if (unit === 'quote' && coinQty === undefined) return 'quote-needs-price';
+    if (closeMode && closeQty !== undefined && nativeQty !== undefined && nativeQty > closeQty + 1e-12) return 'exceeds-position';
+    if (unit === 'quote' && nativeQty === undefined) return 'quote-needs-price';
     return undefined;
   })();
   const canSubmit = localError === undefined && validation.ok && preview?.ok !== false && (preview?.issues?.length ?? 0) === 0;
   const submitDisabled = props.disabled === true || !canSubmit;
   const errorCode = localError ?? (validation.ok ? preview?.issues?.[0] ?? (preview?.ok === false ? 'fallback' : undefined) : validation.code);
   const error = errorCode === 'no-close-position' ? copy.emptyPosition
+    : errorCode === 'missing-face-value' ? copy.missingFaceValue
     : errorCode === 'exceeds-position' ? copy.exceedsPosition
     : errorCode === 'quote-needs-price' ? t('executor.ticket.error.missingReference')
     : errorCode !== undefined && touched && draft.qty !== '' ? errorText(t, errorCode.split(':')[0]!) : undefined;
   const closeBuyDisabled = !!sides.buy.issue || (closeMode && !positionShort);
   const closeSellDisabled = !!sides.sell.issue || (closeMode && !positionLong);
-  const sliderPercent = maxCoin === undefined || maxCoin <= 0 || coinQty === undefined
+  const sliderPercent = maxQty === undefined || maxQty <= 0 || nativeQty === undefined
     ? 0
-    : Math.max(0, Math.min(100, Math.round((coinQty / maxCoin) * 100)));
+    : Math.max(0, Math.min(100, Math.round((nativeQty / maxQty) * 100)));
   function chooseType(type: string): void {
     const next = orderFormEntryOf(form, type);
     if (!next) return;
@@ -619,10 +635,8 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       setUnit(next);
       return;
     }
-    if (referencePrice === undefined || referencePrice <= 0) {
-      return;
-    }
-    const converted = next === 'coin' ? quantityAtStep(current / referencePrice, form.quantity) : current * referencePrice;
+    if (multiplier === undefined || multiplier <= 0) return;
+    const converted = next === 'coin' ? quantityAtStep(current / multiplier, form.quantity) : current * multiplier;
     setUnit(next);
     setDraft((entry) => ({ ...entry, qty: decimalText(converted) }));
   }
@@ -637,15 +651,15 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     editPrice(decimalText(bestPrice, priceDigits(best.ask, best.bid, book.levels)));
   }
 
-  // 加减和滑杆统一按币的步长计算，最后才转换成输入框的单位。
-  const hasReference = referencePrice !== undefined && referencePrice > 0;
+  // 加减和滑杆先按原生数量步长计算，再转换成输入框的单位。
+  const hasReference = multiplier !== undefined && multiplier > 0;
   const showStepper = step > 0 || unit === 'quote';
   const canStep = unit === 'coin' || hasReference;
-  const stepLabel = step > 0 ? `${decimalText(step)} ${coinUnit}` : `1 ${quoteUnit}`;
-  function setCoinQuantity(coin: number): void {
-    const multiplier = unit === 'coin' ? 1 : referencePrice;
-    if (multiplier === undefined || multiplier <= 0) return;
-    update({ qty: decimalText(coin * multiplier) });
+  const stepLabel = step > 0 ? `${decimalText(step)} ${nativeUnit}` : `1 ${quoteUnit}`;
+  function setNativeQuantity(qty: number): void {
+    const factor = unit === 'coin' ? 1 : multiplier;
+    if (factor === undefined || factor <= 0) return;
+    update({ qty: decimalText(qty * factor) });
   }
 
   function stepQuantity(direction: 1 | -1): void {
@@ -656,15 +670,15 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       return;
     }
     const first = minQty > 0 ? minQty : step;
-    const current = quantityAtStep(coinQty ?? 0, form.quantity);
+    const current = quantityAtStep(nativeQty ?? 0, form.quantity);
     const next = current < first ? (direction > 0 ? first : 0) : current + direction * step;
-    setCoinQuantity(next < first - step * 1e-8 ? 0 : next);
+    setNativeQuantity(next < first - step * 1e-8 ? 0 : next);
   }
 
   function applyPercent(percent: number): void {
-    if (maxCoin === undefined || (unit === 'quote' && !hasReference)) return;
-    const coin = quantityAtStep((maxCoin * percent) / 100, form.quantity);
-    setCoinQuantity(coin);
+    if (maxQty === undefined || (unit === 'quote' && !hasReference)) return;
+    const target = (maxQty * percent) / 100;
+    setNativeQuantity(quantityAtStep(inverse ? Math.floor(target) : target, form.quantity));
   }
 
   function submit(side: Side): void {
@@ -693,11 +707,11 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const bestPrice = closeMode ? (positionShort ? best.ask : best.bid) : best.mid;
   const bestLabel = closeMode ? copy.opposite : copy.mid;
   const maxLabel = closeMode ? copy.maxClose : copy.maxOpen;
-  const maxValue = closeMode
-    ? (closeQty === undefined ? '—' : `${formatNumber(closeQty, t, 8)} ${coinUnit}`)
+  const maxValue = closeMode || inverse
+    ? (maxQty === undefined ? '—' : `${formatNumber(maxQty, t, 8)} ${nativeUnit}`)
     : (maxNotional === undefined ? '—' : `${formatNumber(maxNotional, t, 2)} ${quoteUnit}`);
   const amountHint = orderValue !== undefined && orderValue > 0 ? `≈ ${formatNumber(orderValue, t, 4)} ${quoteUnit}` : undefined;
-  const marginValue = margin === undefined ? '—' : `${formatNumber(margin, t, 4)} ${quoteUnit}`;
+  const marginValue = margin === undefined ? '—' : `${formatNumber(margin, t, inverse ? 8 : 4)} ${settlement}`;
 
   return (
     <div
@@ -722,7 +736,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
           )}
           <div className="dsh-invest-ticket-product" data-ticket-product>
             <span className="dsh-invest-ticket-product-badge">{copy.perpBadge}</span>
-            <span>{t('executor.ticket.settlement', { mode: modeLabel(props.executor.mode, t), unit: quoteUnit })}</span>
+            <span>{t('executor.ticket.settlement', { mode: modeLabel(props.executor.mode, t), unit: settlement })}</span>
           </div>
         </div>
       </TicketHeader>
@@ -900,7 +914,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             ) : null}
             <label>
               {draft.qty !== '' ? <span>{unit === 'quote' ? copy.amount : copy.qty}</span> : null}
-              <input data-ticket-qty inputMode="decimal" value={draft.qty} placeholder={unit === 'quote' ? copy.amount : copy.qty}
+              <input data-ticket-qty inputMode={inverse && unit === 'coin' ? 'numeric' : 'decimal'} value={draft.qty} placeholder={unit === 'quote' ? copy.amount : copy.qty}
                 aria-label={unit === 'quote' ? copy.amount : copy.qty} onChange={(event) => update({ qty: event.target.value })} />
             </label>
             {showStepper ? (
@@ -911,15 +925,16 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               disabled={displayQty !== undefined && !hasReference}
               onChange={(event) => changeUnit(event.target.value === 'quote' ? 'quote' : 'coin')}>
               <option value="quote">{quoteUnit}</option>
-              <option value="coin">{coinUnit}</option>
+              <option value="coin">{nativeUnit}</option>
             </select>
           </div>
           <SizeSlider label={copy.size} value={sliderPercent} onChange={applyPercent}
-            disabled={maxCoin === undefined || maxCoin <= 0 || (unit === 'quote' && !hasReference)} />
+            disabled={maxQty === undefined || maxQty <= 0 || (unit === 'quote' && !hasReference)} />
           {minQty > 0 || step > 0 ? (
             <small className="dsh-invest-binance-perp-rules">
-              {minQty > 0 ? <span>{copy.min} {decimalText(minQty)} {coinUnit}</span> : null}
-              {step > 0 ? <span>{copy.step} {decimalText(step)}</span> : null}
+              {minQty > 0 ? <span>{copy.min} {decimalText(minQty)} {nativeUnit}</span> : null}
+              {inverse && multiplier ? <span data-ticket-face-value>1 {nativeUnit} = {multiplier} {quoteUnit}</span>
+                : step > 0 ? <span>{copy.step} {decimalText(step)}</span> : null}
             </small>
           ) : null}
 
@@ -956,10 +971,10 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                   <circle cx="8" cy="8" r="6" /><path d="M8 7v4M8 5v1" strokeWidth="1.5" />
                 </svg>
               </button>
-              <b>{balance === undefined ? copy.unread : `${formatNumber(balance, t)} ${props.account.currency ?? quoteUnit}`}</b>
+              <b>{balance === undefined ? copy.unread : `${formatNumber(balance, t, inverse ? 8 : 2)} ${props.account.currency ?? settlement}`}</b>
             </div>
             {showBalance ? <p className="dsh-invest-binance-perp-notice" role="status">
-              {props.executor.mode === 'paper' ? copy.transferNotice : copy.liveInfo} {copy.estimate}
+              {props.executor.mode === 'paper' ? copy.transferNotice : copy.liveInfo} {inverse ? copy.inverseEstimate : copy.estimate}
             </p> : null}
             {protectionEnabled && (orderType === 'limit' || orderType === 'market') ? (
               <ProtectionEditor value={options} change={patch => setOptions(current => ({ ...current, ...patch }))}
@@ -972,8 +987,8 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             <div className="dsh-invest-binance-perp-stats">
               <span>{maxLabel}</span><b>{maxValue}</b>
               <span title={copy.sizeHint}>{copy.orderQty}</span>
-              <b data-ticket-order-qty>{coinQty === undefined ? '—' : `${formatNumber(coinQty, t, 8)} ${coinUnit}`}</b>
-              {closeMode ? null : <><span>{copy.margin}</span><b>{marginValue}</b></>}
+              <b data-ticket-order-qty>{nativeQty === undefined ? '—' : `${formatNumber(nativeQty, t, 8)} ${nativeUnit}`}</b>
+              {closeMode ? null : <><span>{copy.margin}</span><b data-ticket-margin-value>{marginValue}</b></>}
             </div>
             {error === undefined ? null : <p className="dsh-invest-binance-perp-error" data-ticket-error role="status">{error}</p>}
             {props.submitIssue ? (

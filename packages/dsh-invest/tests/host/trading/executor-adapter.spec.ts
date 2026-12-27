@@ -936,7 +936,11 @@ test('反向合约改单同步新增成交价、面值、手续费，重复同�
   const sink = collector();
   const instrument = { venue: 'binance', ticker: 'BTC/USD:BTC', market: 'inverse-btc' };
   const order = { clientOrderId: 'cm', instrument, qty: 3, price: 60000, filledQty: 1, filledNotional: 100, feeNotional: 0.2 };
-  const view = { status: 'partial' as const, filledQty: 2, filledNotional: 200, incrementalPrice: 59100, feeNotional: 0.5 };
+  const view = {
+    status: 'partial' as const, filledQty: 2, filledNotional: 200, incrementalPrice: 59100, feeNotional: 0.5,
+    legs: [{ resting: true as const, clientOrderId: 'cm-sl', instrument, accountId: account.id, side: 'sell' as const,
+      type: 'market' as const, entryType: 'stop-market' as const, price: 58000, qty: 1, filledQty: 0, createdAt: 1 }],
+  };
   const executor = adapt(legacy({
     async openOrders() { return [{ ...order, side: 'buy', type: 'limit' }]; },
     async modify() { return view; },
@@ -944,7 +948,10 @@ test('反向合约改单同步新增成交价、面值、手续费，重复同�
   }), { append: sink.append, marketType: 'inverse-btc' });
   await executor.submit(call('order.modify', { clientOrderId: 'cm', price: 59900 }));
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'accepted' });
+  const legs = () => sink.events.filter(event => event.type === 'order/ack' && (event.data as { clientOrderId?: string })?.clientOrderId === 'cm-sl');
+  expect(legs()).toHaveLength(1);
   await executor.syncOrders?.({ orders: [order] });
+  expect(legs()).toHaveLength(1);
   const fills = sink.events.filter(event => event.type === 'fill/fill');
   expect(fills).toHaveLength(1);
   expect(fills[0]?.data).toMatchObject({ price: 59100, qty: 1, fee: 0.3, notional: 100 });

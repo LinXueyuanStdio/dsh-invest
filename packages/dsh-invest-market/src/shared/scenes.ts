@@ -20,6 +20,7 @@ import { RESEARCH_SCENES } from './research-scenes.ts';
 import { ETF_SCENES } from './etf-scenes.ts';
 import { BOARD_SCENES } from './board-scenes.ts';
 import { CROSS_ASSET_SCENES } from './cross-asset-scenes.ts';
+import { heatScene } from './heat.ts';
 import { DISTRIBUTION_SCENES } from './distribution-scene.ts';
 import { INSTRUMENT_SCENES } from './instrument-scenes.ts';
 import { LHB_SCENES } from './lhb-scene.ts';
@@ -258,6 +259,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...LIMIT_UP_REVIEW_SCENES,
   ...MOVERS_SCENES,
   ...SIZE_STYLE_SCENES,
+  heatScene,
   ...DISTRIBUTION_SCENES,
   ...CROSS_ASSET_SCENES,
   ...LIVE_SCENES,

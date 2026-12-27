@@ -2,7 +2,7 @@
   "name": "dsh-invest-calendar",
   "description": "按日查看新股申购、中签、上市、限售解禁和全球财经事件。 | Browse upcoming IPOs, lock-up expiries and economic events by day.",
   "icon": "icon.svg",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",

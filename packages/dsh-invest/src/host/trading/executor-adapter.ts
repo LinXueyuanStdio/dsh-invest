@@ -1314,6 +1314,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ...(timeInForce === undefined ? {} : { timeInForce }),
         ...(postOnly ? { postOnly: true } : {}),
       });
+      // 改价可能立即撮合，增量成交的保护单也必须进入后续同步。
+      if (view) await recordProtection(view, instrument);
       if (view === undefined || view.status === 'unknown') {
         await writeError('venue-error', false, 'order modify returned an unknown status');
         return { requestId: call.actionId, status: 'unknown', data: { code: 'venue-error' } };

@@ -369,13 +369,17 @@ describe('apply', () => {
     apply(host.ctx as never);
     host.runAll();
 
-    expect(host.pagesRegister).toHaveBeenCalledTimes(1);
+    expect(host.pagesRegister).toHaveBeenCalledWith(expect.objectContaining({ kind: 'market:heatmap' }));
     const page = host.pagesRegister.mock.calls[0]?.[0] as { kind: string };
     expect(page.kind).toBe('market:instrument');
 
     const entry = host.navEntries[0]!;
     const view = mount(createElement(entry.component as never, { t: (key: string) => key, locale: 'en' }));
     await flush();
+    const more = view.query('[data-section="world-heat"] .is-action') as HTMLElement;
+    more.click();
+    expect(host.pagesOpen).toHaveBeenCalledWith(expect.objectContaining({ kind: 'market:heatmap', params: { mode: 'world' } }));
+    host.pagesOpen.mockClear();
     const card = view.query('[data-quote-id="hsi"].dsh-invest-market-quote-item.is-clickable') as HTMLElement | null;
     expect(card).not.toBeNull();
     await flush(() => { card?.click(); });
