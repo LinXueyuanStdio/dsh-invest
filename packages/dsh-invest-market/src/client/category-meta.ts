@@ -55,7 +55,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     datasets: [
       'market:auction-benchmark', 'market:limit-statistics', 'market:opened-limits',
       'market:limit-down', 'market:sector-directory', 'market:ipo-calendar',
-      'market:a-share-indices', 'market:index-closes', 'market:intraday-trends', 'market:breadth',
+      'market:a-share-heat', 'market:a-share-indices', 'market:index-closes', 'market:intraday-trends', 'market:breadth',
       'market:turnover', 'market:capital-flow', 'market:a-share-limit-up',
       'market:a-share-movers', 'market:hotspots', 'market:hot-sectors',
       'market:limit-pools', 'market:sector-flow', 'market:skyrocket',

@@ -254,6 +254,7 @@ export function SectionBody<T>(props: {
  * 代替原来每节一张带边框的卡片 —— 分区之间的分隔靠留白与细线，不靠叠盒子。
  */
 export function Section(props: {
+  readonly more?: ReactNode;
   readonly kind: string;
   readonly title: string;
   readonly chips?: readonly ChipSpec[];
@@ -280,6 +281,7 @@ export function Section(props: {
             )}
           </span>
         )}
+        {props.more}
       </div>
       {props.children}
     </section>

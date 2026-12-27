@@ -170,7 +170,7 @@ describe('dataset 声明', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
-      BREADTH_DATASET, DISTRIBUTION_DATASET, SIZE_STYLE_DATASET,
+      BREADTH_DATASET, 'eastmoney:a-share-heat', DISTRIBUTION_DATASET, SIZE_STYLE_DATASET,
       INDEX_QUOTES_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
       MARGIN_TRADING_DATASET, CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
       SYMBOL_TRENDS_DATASET,
@@ -2714,6 +2714,7 @@ describe('eastmoney:board-flow', () => {
     };
     expect(urls[0]).toContain('fs=m:90+t:3');
     expect(urls[0]).toContain('fid=f174');
+    expect(urls[0]).toContain('fields=f160,');
     expect(urls[0]).not.toContain('f66');
     expect(ten.rows[0]).toMatchObject({ mainNet: -1.1e9 });
     expect(ten.rows[0]?.leader).toBeUndefined();
@@ -3025,4 +3026,18 @@ it('ETF 历史无文字的反向折算使用可比涨幅，排除初始化净值
     { date: '2022-09-02', netValue: 2.7109, splitFactor: 0.9823 * 1.0088 / 2.7109 },
     { date: '2022-09-01', netValue: 0.9823 },
   ] });
+});
+
+it('市场热力图保留上游总数，过滤停牌和重复行，保留未分类个股', async () => {
+  const [first, second] = HOT_STOCKS_FIXTURE.data.diff;
+  const { port } = fakePort(() => ({ body: { rc: 0, data: { total: 5000, diff: [
+    { ...first, f100: '食品' }, first, second, { ...second, f12: '600001', f6: 0 },
+  ] } } }));
+  expect(await read(providerOf('eastmoney:a-share-heat'), {}, port)).toEqual({
+    total: 5000,
+    rows: [
+      { ticker: '600519', price: 1500, name: '贵州茅台', amount: 1e9, changePct: 1.2, industry: '食品' },
+      { ticker: '000001', price: 12.34, name: '平安银行', amount: 2.5e8, changePct: -0.5, industry: '' },
+    ],
+  });
 });

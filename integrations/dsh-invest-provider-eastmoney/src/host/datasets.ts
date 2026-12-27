@@ -3259,6 +3259,34 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const heat: DatasetProvider = {
+    ...baseOf('eastmoney:a-share-heat',
+      { zh: 'A 股市场热力图', en: 'A-share heatmap' },
+      { zh: '按成交额排序的沪深京个股与所属行业', en: 'A shares by turnover with industry' }),
+    maxBytes: 2 * 1024 * 1024,
+    minIntervalMs: 60_000,
+    cacheTtlMs: 60_000,
+    async read(ctx) {
+      const query = `pn=1&pz=${DISTRIBUTION_MARKET_SIZE}&po=1&np=1&fltt=2&invt=2&fid=f6`
+        + `&fs=${FS_A_SHARES}&fields=f12,f14,f2,f3,f6,f100`;
+      const data = dataOf(await getClist(ctx.port, query, '东财市场热力图'), '东财市场热力图');
+      const seen = new Set<string>();
+      const rows = rankRowsOf(data, 'diff', '东财市场热力图').flatMap(row => {
+        const ticker = textOf(row['f12']);
+        const name = textOf(row['f14']);
+        const price = numberOf(row['f2']);
+        const changePct = numberOf(row['f3']);
+        const amount = numberOf(row['f6']);
+        const industry = textOf(row['f100']);
+        if (!ticker || !/^\d{6}$/.test(ticker) || seen.has(ticker) || !name || price === undefined
+          || price <= 0 || changePct === undefined || amount === undefined || amount <= 0) return [];
+        seen.add(ticker);
+        return [{ ticker, name, price, changePct, amount, industry: industry && industry !== '-' ? industry : '' }];
+      });
+      return { rows, total: numberOf(data?.['total']) ?? null };
+    },
+  };
+
   const distribution: DatasetProvider = {
     ...baseOf(
       DISTRIBUTION_DATASET,
@@ -4376,7 +4404,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
       const spec = BOARD_FLOW_FIELDS[period];
       // 四档只在今日这一档请求：5 日/10 日上游没有分单口径。
       const tierFields = period === 'today' ? ',f66,f72,f78,f84' : '';
-      const fields = `f3,f12,f14,${spec.main},${spec.pct}${spec.leader === undefined ? '' : `,${spec.leader}`}${tierFields}`;
+      const fields = `${spec.change},f12,f14,${spec.main},${spec.pct}${spec.leader === undefined ? '' : `,${spec.leader}`}${tierFields}`;
       const query = `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=${spec.sort}`
         + `&fs=${BOARD_FLOW_FS[boardType]}&fields=${fields}`;
       const body = await getClist(ctx.port, query, '东财板块资金流');
@@ -4845,7 +4873,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
   };
 
   return [
-    hotStocks, hotSectors, limitUp, breadth, distribution, sizeStyle, indexQuotes, movers, hotspots,
+    hotStocks, hotSectors, limitUp, breadth, heat, distribution, sizeStyle, indexQuotes, movers, hotspots,
     capitalFlow, marginTradingProvider(), calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, convertibleQuotes, worldIndices, turnoverProvider(), hkMovers, usMovers, stRisk, lockup, lhb,

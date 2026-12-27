@@ -206,7 +206,7 @@ function mountAShare(options: {
 }
 
 describe('AShareTab', () => {
-  it('默认「大盘」：指数 / 脉搏 / 涨跌分布 / 大小盘 / 涨跌停 / 昨日涨停 / 两融 / 资金 / 估值九段', async () => {
+  it('默认「大盘」：指数 / 脉搏 / 市场热力图 / 涨跌分布 / 大小盘 / 涨跌停 / 昨日涨停 / 两融 / 资金 / 估值等模块', async () => {
     mounted = mountAShare();
     await flush();
     const segments = mounted.queryAll('.dsh-invest-market-segment');
@@ -214,7 +214,7 @@ describe('AShareTab', () => {
     expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
-      'indices', 'pulse', 'distribution', 'size-style', 'sentiment', 'limit-review',
+      'indices', 'pulse', 'market-heat', 'distribution', 'size-style', 'sentiment', 'limit-review',
       'margin', 'lockup', 'valuation', 'capital-flow',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
@@ -390,7 +390,7 @@ describe('AShareTab', () => {
     await flush(() => { button.click(); });
     expect(mounted.query('[data-segment="sectors"]')?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
-    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['hotspots', 'hot-sectors', 'sector-heat', 'sectors']);
+    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['sector-heat', 'hotspots', 'hot-sectors', 'sectors']);
     expect(mounted.queryAll('.dsh-invest-market-heat-cell')).toHaveLength(2);
     expect(mounted.query('section[data-section="sector-heat"]')?.textContent).toContain('银行');
     expect(mounted.text()).toContain('其他数字媒体');
