@@ -35,6 +35,7 @@ import {
   type TicketTicker,
   type TicketUiProps,
 } from 'dsh-invest-executor-ui';
+import { EMPTY_PROTECTION, protectedDraft, ProtectionEditor } from './perp-protection.tsx';
 import { BinancePerpBook } from './perp-book.tsx';
 import { ensureBinancePerpStyles } from './perp-ticket-styles.ts';
 import { PREMIUM_SCENE, premiumData, premiumFactsOf, premiumTickerOf, subscribePremiumData, type PremiumFacts } from './premium-data.ts';
@@ -371,6 +372,10 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const [unit, setUnit] = useState<'coin' | 'quote'>(props.seed !== undefined ? 'coin' : 'quote');
   const [touched, setTouched] = useState(false);
   const [closeMode, setCloseMode] = useState(draft.reduceOnly);
+  const defaults = useMemo(() => props.executor.mode === 'paper'
+    ? EMPTY_PROTECTION : { ...EMPTY_PROTECTION, triggerSource: 'mark' as const }, [props.executor.mode]);
+  const [options, setOptions] = useState(defaults);
+  const protectionEnabled = fields.has('protection') && props.amend === undefined;
   const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
   const [mark, setMark] = useState<number | undefined>(undefined);
   const [funding, setFunding] = useState<TicketFundingRate | undefined>(undefined);
@@ -385,13 +390,14 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   useEffect(() => {
     if (lastInstrument.current === draft.instrument) return;
     lastInstrument.current = draft.instrument;
+    setOptions(defaults);
     priceEdited.current = false;
     setTouched(false);
     setDraft((current) => ({
       ...current,
       qty: '', price: '', triggerPrice: '', trailingPercent: '',
     }));
-  }, [draft.instrument]);
+  }, [draft.instrument, defaults]);
 
   const tickerSub = useRef(props.subscribeTicker);
   const markSub = useRef(props.subscribeMarkPrice);
@@ -532,14 +538,26 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       : current);
   }, [best.mid, best.ask, best.bid, premium?.last, ticker?.last, draft.price, hasPrice, book.levels]);
 
-  const primarySide: Side = closeMode ? (positionShort ? 'buy' : 'sell') : draft.side;
-  const validationDraft = useMemo<OrderFormDraft>(() => ({
-    ...draft,
-    side: primarySide,
-    qty: coinQty === undefined ? '' : decimalText(coinQty),
-    reduceOnly: closeMode,
-    leverage: leverage === undefined ? '' : String(leverage),
-  }), [draft, coinQty, closeMode, leverage, primarySide]);
+  const effectiveMark = premium?.markPrice ?? mark;
+  const needsBook = options.tolerance && orderType === 'market';
+  const ask = needsBook ? best.ask : undefined;
+  const bid = needsBook ? best.bid : undefined;
+  const exitReference = options.exits ? referencePrice : undefined;
+  const sides = useMemo(() => {
+    function build(side: Side): ReturnType<typeof protectedDraft> {
+      const base = {
+        ...draft, side, qty: coinQty === undefined ? '' : decimalText(coinQty),
+        reduceOnly: closeMode, leverage: leverage === undefined ? '' : String(leverage),
+      };
+      if (!protectionEnabled) return { draft: base };
+      return protectedDraft(base, options, exitReference, side === 'buy' ? ask : bid,
+        form.price.tick, form.price.maxSlippageRate, props.executor.mode === 'live', effectiveMark);
+    }
+    return { buy: build('buy'), sell: build('sell') };
+  }, [draft, closeMode, coinQty, leverage, options, protectionEnabled, exitReference, ask, bid, effectiveMark, form.price, props.executor.mode]);
+  const primarySide: Side = closeMode ? (positionShort ? 'buy' : 'sell')
+    : sides.buy.issue ? 'sell' : sides.sell.issue ? 'buy' : draft.side;
+  const validationDraft = sides[primarySide].draft;
   const validation = orderFormValidation(form, validationDraft, referencePrice !== undefined && referencePrice > 0 ? { referencePrice } : {});
   const preview = useOrderFormPreview({
     form,
@@ -564,14 +582,20 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     : errorCode === 'exceeds-position' ? copy.exceedsPosition
     : errorCode === 'quote-needs-price' ? t('executor.ticket.error.missingReference')
     : errorCode !== undefined && touched && draft.qty !== '' ? errorText(t, errorCode.split(':')[0]!) : undefined;
-  const closeBuyDisabled = closeMode && !positionShort;
-  const closeSellDisabled = closeMode && !positionLong;
+  const closeBuyDisabled = !!sides.buy.issue || (closeMode && !positionShort);
+  const closeSellDisabled = !!sides.sell.issue || (closeMode && !positionLong);
   const sliderPercent = maxCoin === undefined || maxCoin <= 0 || coinQty === undefined
     ? 0
     : Math.max(0, Math.min(100, Math.round((coinQty / maxCoin) * 100)));
   function chooseType(type: string): void {
     const next = orderFormEntryOf(form, type);
     if (!next) return;
+    if (type !== draft.type) {
+      setOptions(current => ({
+        ...current, tolerance: false, value: '',
+        ...(type === 'market' || type === 'limit' ? {} : { exits: false, takeProfit: '', stopLoss: '' }),
+      }));
+    }
     const allowed = next.timeInForces ?? ['GTC'];
     setTouched(false);
     setDraft(current => ({
@@ -646,18 +670,21 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   function submit(side: Side): void {
     setTouched(true);
     setDraft((current) => ({ ...current, side }));
-    if (submitDisabled) return;
+    if (submitDisabled || (side === 'buy' ? closeBuyDisabled : closeSellDisabled)) return;
     const result = orderFormCall(
       form,
-      { ...validationDraft, side },
+      sides[side].draft,
       referencePrice !== undefined && referencePrice > 0 ? { referencePrice } : {},
     );
     if (!result.ok) return;
-    props.submit(result.call);
+    // 交易所客户单号最多 36 字符；会话前缀加 actionId 会超长。
+    const clientOrderId = globalThis.crypto?.randomUUID?.() ?? (globalThis.crypto?.getRandomValues
+      ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+      : undefined);
+    props.submit(clientOrderId ? { ...result.call, args: { ...result.call.args, clientOrderId } } : result.call);
   }
 
   const effectiveLast = premium?.last ?? ticker?.last;
-  const effectiveMark = premium?.markPrice ?? mark;
   const effectiveFunding = premium?.fundingRate === undefined
     ? funding
     : { fundingRate: premium.fundingRate, ...(premium.nextFundingTime === undefined ? {} : { nextFundingTime: premium.nextFundingTime }) };
@@ -718,7 +745,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               data-ticket-mode="close"
               data-ticket-reduce-only
               aria-pressed={closeMode}
-              onClick={() => { setTouched(true); setCloseMode(true); }}
+              onClick={() => { setTouched(true); setCloseMode(true); setOptions(current => ({ ...current, exits: false, takeProfit: '', stopLoss: '' })); }}
             >
               {copy.close}
             </button>
@@ -835,6 +862,10 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             </div>
           </dialog>
 
+          {protectionEnabled && orderType !== 'market' && orderType !== 'limit' ? (
+            <ProtectionEditor value={options} change={patch => setOptions(current => ({ ...current, ...patch }))}
+              english={t.locale === 'en'} currency={quoteUnit} conditional market={false} close={closeMode} />
+          ) : null}
           {fields.has('triggerPrice') ? (
             <label className="dsh-invest-binance-perp-field">
               <span>{t('executor.ticket.triggerPrice')}</span>
@@ -930,6 +961,14 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             {showBalance ? <p className="dsh-invest-binance-perp-notice" role="status">
               {props.executor.mode === 'paper' ? copy.transferNotice : copy.liveInfo} {copy.estimate}
             </p> : null}
+            {protectionEnabled && (orderType === 'limit' || orderType === 'market') ? (
+              <ProtectionEditor value={options} change={patch => setOptions(current => ({ ...current, ...patch }))}
+                english={t.locale === 'en'} currency={quoteUnit} market={orderType === 'market'} conditional={false}
+                close={closeMode} cap={form.price.maxSlippageRate} issue={sides[primarySide].issue}
+                buyLimit={!closeBuyDisabled && sides.buy.draft.protection?.slippage ? sides.buy.draft.price : undefined}
+                sellLimit={!closeSellDisabled && sides.sell.draft.protection?.slippage ? sides.sell.draft.price : undefined}
+                only={options.exits && !closeMode && closeBuyDisabled !== closeSellDisabled ? (closeBuyDisabled ? 'short' : 'long') : undefined} />
+            ) : null}
             <div className="dsh-invest-binance-perp-stats">
               <span>{maxLabel}</span><b>{maxValue}</b>
               <span title={copy.sizeHint}>{copy.orderQty}</span>
@@ -937,6 +976,9 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               {closeMode ? null : <><span>{copy.margin}</span><b>{marginValue}</b></>}
             </div>
             {error === undefined ? null : <p className="dsh-invest-binance-perp-error" data-ticket-error role="status">{error}</p>}
+            {props.submitIssue ? (
+              <p className="dsh-invest-binance-perp-error" data-ticket-submit-issue role="alert">{props.submitIssue}</p>
+            ) : null}
             <div className="dsh-invest-binance-perp-actions">
               <button className="dsh-invest-binance-perp-action dsh-invest-binance-perp-action-long"
                 type="button" data-ticket-side-buy data-ticket-submit-long

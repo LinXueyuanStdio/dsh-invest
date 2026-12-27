@@ -26,6 +26,7 @@ import type {
   RestingOrder,
 } from 'dsh-invest';
 
+import { validProtection } from '../shared/protection.ts';
 import { advanceQueue, joinQueue, parseQueue, sweepDepth, type QueuePosition } from 'dsh-invest-executor-paper';
 import { executionError, paperExecutionError } from './execution-error.ts';
 import { upstreamTickerOf } from '../shared/market.ts';
@@ -62,6 +63,9 @@ interface TrailingStop {
 
 /** 一条挂单/历史单在模拟盘账本里的状态。 */
 export interface PaperOrderState {
+  readonly protection?: OrderIntent['protection'];
+  readonly parentId?: string;
+  readonly siblingId?: string;
   readonly clientOrderId: string;
   readonly executorSessionId: string;
   readonly accountId: string;
@@ -176,6 +180,7 @@ export function paperOrderOf(
     side: intent.side,
     type: intent.type,
     entryType: paperEntryTypeOf(intent),
+    ...(intent.protection ? { protection: intent.protection } : {}),
     qty: input.qty,
     price: input.price,
     ...(stopPrice === undefined ? {} : { stopPrice }),
@@ -210,6 +215,8 @@ export function paperRestingOrder(order: PaperOrderState): RestingOrder {
     qty: order.qty,
     price: order.price,
     ...(order.stopPrice === undefined ? {} : { triggerPrice: order.stopPrice }),
+    ...(order.protection?.triggerSource ? { triggerSource: order.protection.triggerSource } : {}),
+    ...(order.reduceOnly ? { reduceOnly: true } : {}),
     timeInForce: order.timeInForce,
     ...(order.postOnly ? { postOnly: true } : {}),
     ...(order.trailingStop === undefined ? {} : { trailingStop: order.trailingStop }),
@@ -251,6 +258,8 @@ export function paperOpenOrderRow(order: PaperOrderState): Record<string, unknow
     filledNotional: order.filledNotional,
     feeNotional: order.feeNotional,
     ...(order.stopPrice === undefined ? {} : { triggerPrice: order.stopPrice }),
+    ...(order.protection?.triggerSource ? { triggerSource: order.protection.triggerSource } : {}),
+    ...(order.reduceOnly ? { reduceOnly: true } : {}),
     timeInForce: order.timeInForce,
     ...(order.postOnly ? { postOnly: true } : {}),
     ...(order.trailingStop === undefined ? {} : { trailingStop: order.trailingStop }),
@@ -336,21 +345,25 @@ function triggerMarketPrice(order: PaperOrderState, bar: PaperBar, trigger: numb
  * @param immediate - 是否下单当刻。
  * @returns 成交价 / 继续挂 / 拒单理由。
  */
-export function matchPaperOrder(order: PaperOrderState, bar: PaperBar, immediate: boolean): PaperMatch {
+export function matchPaperOrder(order: PaperOrderState, bar: PaperBar, immediate: boolean, mark?: number): PaperMatch {
   if (order.status !== 'open') return { kind: 'rest' };
   if (!Number.isFinite(bar.close) || bar.close <= 0) return { kind: 'rest' };
-  if (!immediate && bar.at <= order.barAt) return { kind: 'rest' };
+  const byMark = order.protection?.triggerSource === 'mark' && order.triggeredAt === undefined;
+  if (!immediate && !byMark && bar.at <= order.barAt) return { kind: 'rest' };
   if (!immediate) order.barAt = bar.at;
 
   if (paperConditional(order)) {
     if (order.triggeredAt === undefined) {
+      // 标记价只决定是否触发。不能把标记价当作真实成交价，也不回看触发前的整根 K 线。
+      if (byMark && !(mark !== undefined && Number.isFinite(mark) && mark > 0)) return { kind: 'rest' };
+      const signal = byMark && mark !== undefined ? { ...bar, high: mark, low: mark, close: mark } : bar;
       const trigger = order.trailingStop !== undefined
-        ? trailingTrigger(order, bar, immediate)
-        : stopTrigger(order, bar, immediate);
+        ? trailingTrigger(order, signal, immediate)
+        : stopTrigger(order, signal, immediate);
       if (trigger === undefined) return { kind: 'rest' };
       order.triggeredAt = bar.at;
       if (marketLeg(order)) {
-        return { kind: 'fill', price: triggerMarketPrice(order, bar, trigger), maker: false };
+        return { kind: 'fill', price: byMark ? bar.close : triggerMarketPrice(order, bar, trigger), maker: false };
       }
     } else if (marketLeg(order)) {
       // 条件市价单不会在触发后继续挂着；走到这里说明状态被外部改坏了。
@@ -363,7 +376,7 @@ export function matchPaperOrder(order: PaperOrderState, bar: PaperBar, immediate
   // 到这里只剩「限价腿」（普通限价或已触发的止损限价/止盈限价）。
   const limit = order.price;
   if (!Number.isFinite(limit) || limit <= 0) return { kind: 'reject', reason: 'paper-limit-price-required' };
-  if (immediate) {
+  if (immediate || byMark) {
     const marketable = order.side === 'buy' ? bar.close <= limit : bar.close >= limit;
     if (!marketable) {
       if (order.postOnly) return { kind: 'rest' };
@@ -475,7 +488,15 @@ function parseOrder(raw: unknown): PaperOrderState | undefined {
   const symbol = textField(row, 'symbol');
   const instrument = paperInstrumentRefOf(row['instrument']);
   if (symbol === undefined || instrument === undefined) return undefined;
+  const protection = row['protection'] as OrderIntent['protection'];
+  if (protection !== undefined && !validProtection(protection)) return undefined;
+  const parentId = textField(row, 'parentId');
+  const siblingId = textField(row, 'siblingId');
+  if (parentId && (!needsTrigger || row['reduceOnly'] !== true)) return undefined;
   return {
+    ...(protection ? { protection } : {}),
+    ...(parentId ? { parentId } : {}),
+    ...(siblingId ? { siblingId } : {}),
     clientOrderId,
     executorSessionId: textField(row, 'executorSessionId') ?? '',
     accountId: textField(row, 'accountId') ?? '',
@@ -613,6 +634,7 @@ export async function matchOnlineOrder(
   now: () => number,
   options: {
     bar?: PaperBar;
+    mark?: number;
     immediate: boolean;
     contractSize?: number;
     prepare?: () => Promise<void>;
@@ -626,7 +648,7 @@ export async function matchOnlineOrder(
   if (flow) advanceBinanceQueue(book, order.symbol, flow, fill);
   if (!immediate && (order.queue || order.status !== 'open')) return paperRestingOrder(order);
   if (paperConditional(order) && order.triggeredAt === undefined) {
-    if (bar) matchPaperOrder(order, bar, immediate);
+    if (bar) matchPaperOrder(order, bar, immediate, options.mark);
     if (order.triggeredAt === undefined) {
       book.orders[order.clientOrderId] = order;
       return paperRestingOrder(order);

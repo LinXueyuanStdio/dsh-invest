@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { OrderForm } from 'dsh-invest';
 
+import { createOrderFormDraft, orderFormCall, orderFormPreviewRequest } from 'dsh-invest-executor-ticket';
+import { protectedDraft, EMPTY_PROTECTION } from '../src/client/perp-protection.tsx';
 import { resolveExecutorUi } from 'dsh-invest-executor-ui';
 import { apply } from '../src/client/index.tsx';
 
@@ -96,6 +98,7 @@ it('renders the Binance perp ticket with open/close, leverage, price/qty and two
         account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT', leverage: 20 }}
         action={action as never}
         form={PERP_FORM}
+        submitIssue="Unconfirmed stop loss"
         instruments={[{ symbol: 'BTCUSDT', label: 'BTCUSDT Perpetual' }]}
         symbolIdentity={resolveExecutorUi('binance', 'perp').symbolIdentity}
         submit={() => {}}
@@ -105,6 +108,7 @@ it('renders the Binance perp ticket with open/close, leverage, price/qty and two
     for (const marker of ['data-binance-perp-ticket', 'data-ticket-mode="open"', 'data-ticket-mode="close"', 'data-ticket-type-select', 'data-ticket-price', 'data-ticket-qty', 'data-ticket-side-buy', 'data-ticket-side-sell', 'data-ticket-submit']) {
       expect(html).toContain(marker);
     }
+    expect(html).toContain('Unconfirmed stop loss');
     expect(html).toContain('开多');
     expect(html).toContain('开空');
     expect(html).toContain('20x');
@@ -202,4 +206,28 @@ it('持仓保护单打开只减仓的止损市价单，缺触发价或不支持�
   } finally {
     cleanup?.();
   }
+});
+
+it('滑点市价单以对手报价锁定 IOC，预览与提交一致且不跨过用户指定界限', () => {
+  const form: OrderForm = { ...PERP_FORM, entries: PERP_FORM.entries.map(entry => ({
+    ...entry, fields: [...entry.fields, 'protection'],
+  })) };
+  const base = { ...createOrderFormDraft(form), instrument: 'BTCUSDT', type: 'market', qty: '1', leverage: '2' };
+  const options = { ...EMPTY_PROTECTION, tolerance: true, value: '0.5' };
+  for (const [side, quote, price] of [['buy', 101, '101.5'], ['sell', 99, '98.6']] as const) {
+    const result = protectedDraft({ ...base, side }, options, 100, quote, 0.1, 0.05, true);
+    expect(result.issue).toBeUndefined();
+    const expected = { type: 'limit', side, price, timeInForce: 'IOC',
+      protection: { slippage: { unit: 'percent', reference: quote, value: 0.5 } } };
+    expect(orderFormCall(form, result.draft)).toMatchObject({ ok: true, call: { args: expected } });
+    expect(orderFormPreviewRequest(form, result.draft, 'acc')).toMatchObject(expected);
+    expect(orderFormCall(PERP_FORM, result.draft).ok).toBe(false);
+  }
+  const large = protectedDraft({ ...base, side: 'buy' }, options, 49234.2, 49234.2, 0.01, 0.05, true);
+  expect(large.draft.price).toBe('49480.37');
+  const amount = { ...options, unit: 'amount' as const, value: '5' };
+  expect(protectedDraft(base, amount, 100, 101, 0.1, 0.05, true, 99).issue).toBe('invalid-slippage');
+  expect(protectedDraft(base, amount, 100, 101, 0.1, 0.05, true, 100).issue).toBeUndefined();
+  expect(protectedDraft(base, options, 100, undefined, 0.1, 0.05, true).issue).toBe('missing-book');
+  expect(protectedDraft(base, EMPTY_PROTECTION, 100, 101, 0.1, 0.05, true).issue).toBe('live-market');
 });

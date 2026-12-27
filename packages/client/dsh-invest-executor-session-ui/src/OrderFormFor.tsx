@@ -301,7 +301,7 @@ function ReadyTicket(props: OrderFormForProps & {
   const submitIssue = (() => {
     if (lastActionId === undefined) return undefined;
     const receipt = props.view.inbox.find((entry) => entry.actionId === lastActionId);
-    if (receipt === undefined || receipt.result !== 'rejected') return undefined;
+    if (receipt === undefined || (receipt.result !== 'rejected' && receipt.reason !== 'order-protection-failed')) return undefined;
     return receipt.message ?? receipt.reason;
   })();
 
@@ -387,6 +387,7 @@ function ReadyTicket(props: OrderFormForProps & {
         {...(mappedPosition === undefined ? {} : { position: mappedPosition })}
         {...(props.pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => props.pickSymbol!(executor.pluginId, current, action.kind) })}
         submit={submitIntent}
+        {...(submitIssue === undefined ? {} : { submitIssue })}
         onInstrumentChange={applyTicker}
         {...(switching ? { pendingInstrument: requested, disabled: true } : {})}
         {...(props.loadOrderPreview === undefined ? {} : { loadOrderPreview: props.loadOrderPreview })}

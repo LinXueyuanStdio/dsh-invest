@@ -80,8 +80,16 @@ test('perp ticket controls react', async ({ page }) => {
   await ticket.locator('[data-ticket-qty]').fill('0.01');
   await expect(ticket.locator('[data-ticket-submit]')).toBeEnabled({ timeout: 15_000 });
 
-  // TPSL 控件已移除（策略里没有这个订单类型）；这里只继续验证一次完整提交。
-  await expect(ticket.locator('[data-ticket-tpsl-toggle]')).toHaveCount(0);
+  await ticket.locator('[data-ticket-tpsl-toggle]').check();
+  const limit = Number(await ticket.locator('[data-ticket-price]').inputValue());
+  const tp = String(Math.ceil(limit * 1.1));
+  const sl = String(Math.floor(limit * 0.9));
+  await ticket.locator('[data-ticket-exit="takeProfit"]').fill(tp);
+  await ticket.locator('[data-ticket-exit="stopLoss"]').fill(sl);
+  await ticket.locator('[data-ticket-source="stopLossSource"]').click();
+  await ticket.locator('[data-ticket-source-choice="mark"]').click();
+  await expect(ticket.locator('[data-ticket-submit-short]')).toBeDisabled();
+  await expect(ticket.locator('[data-ticket-submit-long]')).toBeEnabled();
 
   await ticket.locator('.dsh-invest-binance-perp-plus').click();
   await ticket.screenshot({ path: '.tmp/controls.png' });
@@ -89,4 +97,8 @@ test('perp ticket controls react', async ({ page }) => {
   await ticket.locator('[data-ticket-submit]').click();
   const body = (await action).postDataJSON() as { args?: Record<string, unknown> };
   expect(body.args?.['leverage']).toBe(50);
+  expect(body.args?.['protection']).toEqual({
+    takeProfit: { price: Number(tp), source: 'last' },
+    stopLoss: { price: Number(sl), source: 'mark' },
+  });
 });

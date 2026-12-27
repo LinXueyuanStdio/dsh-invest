@@ -327,6 +327,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           price: { type: ['string', 'number'], description: '限价；条件单的触发价另用 stopPrice。' },
           referencePrice: { type: ['string', 'number'], description: '市价单的参考价。' },
           stopPrice: { type: ['string', 'number'] },
+          ...(input.trading.supportsOrderProtection ? { protection: {
+            type: 'object',
+            description: '条件单 triggerSource 为 mark 或 last。开仓可附 takeProfit / stopLoss（price、source）。滑点 slippage（unit、value、reference）配合 IOC 限价。',
+          } } : {}),
           reduceOnly: { type: 'boolean' },
           ...(allowedTifs.length ? { timeInForce: { type: 'string', enum: allowedTifs } } : {}),
           postOnly: { type: 'boolean' },
@@ -541,7 +545,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
    * 不写 `at`：它是**交易所**的快照时刻，而我们只有本地时钟；信封的 `at` 已经记了写入时间，
    * 拿本地时间冒充 venue 时间是伪造事实。
    */
-  async function writeSnapshot(): Promise<void> {
+  async function writeSnapshot(stateSaved = false): Promise<void> {
     /*
      * paper 的账本按 Executor Session 存：`snapshot(account)` 只答账户级状态
      * （现货实现里是起始现金 + 空持仓），把它写进会话的 book/snapshot 会让 UI
@@ -568,7 +572,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         balances: book.balances,
       },
     });
-    await writeState();
+    if (!stateSaved) await writeState();
   }
 
   const inverse = (instrument?: OrderInstrumentRef) =>
@@ -641,6 +645,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         filledQty: baseline,
         createdAt: 0,
       });
+      await recordProtection(status, instrumentRef);
       synced += 1;
       const delta = status.filledQty - baseline;
       if (delta > 0 && status.filledNotional > 0) {
@@ -701,13 +706,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
    * 原生条件单组的附属腿单是独立订单（各有 clientOrderId）；给它们各写一条 ack，
    * 后续 orderStatus 同步才能收敛它们的成交/撤销。
    */
-  async function writeLegOrders(legs: unknown, intent: OrderIntent): Promise<void> {
+  async function writeLegOrders(legs: unknown, intent: Pick<OrderIntent, 'qty' | 'instrument'>): Promise<void> {
     if (!Array.isArray(legs)) return;
     for (const raw of legs) {
       const leg = record(raw);
       if (leg === undefined || leg['resting'] !== true) continue;
       const legId = payloadText(leg['clientOrderId']);
-      if (legId === undefined) continue;
+      if (legId === undefined || orderShapes.has(legId)) continue;
       const legQty = positive(leg['qty']) ?? intent.qty;
       const legPrice = positive(leg['price']) ?? 0;
       const legSide = leg['side'] === 'sell' ? 'sell' as const : 'buy' as const;
@@ -729,8 +734,16 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ...(legEntryType === undefined ? {} : { orderType: legEntryType }),
         filledQty,
         kind: 'protective',
+        ...(leg['reduceOnly'] === true ? { reduceOnly: true } : {}),
       });
     }
+  }
+
+  async function recordProtection(view: OrderStatusView, instrument: OrderInstrumentRef) {
+    if (view.protectionIssue) await writeError('order-protection-failed', false, view.protectionIssue);
+    const fresh = view.legs?.filter(leg => !orderShapes.has(leg.clientOrderId));
+    if (fresh?.length) await writeLegOrders(fresh, { instrument, qty: view.filledQty });
+    if (fresh?.length || view.protectionIssue) await writeState();
   }
 
   async function place(call: ActionCall): Promise<ExecutorReceipt> {
@@ -871,6 +884,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             ? {}
             : { stopLoss: { stopPrice: stopLossPrice, ...(stopLossLimitPrice === undefined ? {} : { limitPrice: stopLossLimitPrice }) } }),
         }),
+      ...(args['protection'] === undefined ? {} : { protection: args['protection'] as OrderIntent['protection'] }),
       basis: typeof args['basis'] === 'string' ? args['basis'] : (call.rationale ?? 'executor session action'),
       ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
       ...(leverage === undefined ? {} : { leverage }),
@@ -881,6 +895,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ...(typeof args['session'] === 'string' && args['session'] !== '' ? { session: args['session'] } : {}),
       ...(type === 'trailing-stop' ? { trailingStop: { percent: trailingPercent as number, ...(positive(trailing?.['activationPrice']) === undefined ? {} : { activationPrice: positive(trailing?.['activationPrice']) as number }) } } : {}),
     };
+    if (args['protection'] !== undefined && (!input.trading.supportsOrderProtection || !record(args['protection']))) {
+      return badArgs('invalid or unsupported order protection', call.actionId);
+    }
     const intent: OrderIntent = limitLike
       ? { ...base, type: 'limit', limitPrice: price! }
       : { ...base, type: 'market', referencePrice: positive(args['referencePrice']) ?? price ?? 0 };
@@ -949,6 +966,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           return { requestId: call.actionId, status: 'unknown' };
         }
       }
+      const issue = payloadText(row?.['protectionIssue']);
+      if (issue) await writeError('order-protection-failed', false, issue);
+      const warning = issue ? { data: { code: 'order-protection-failed', message: issue } } : {};
       if (row?.['resting'] === true) {
         if (inverse(instrumentRef) && positive(row['filledQty']) && (!positive(row['filledPrice']) || !positive(row['filledNotional']))) {
           await writeOrder(clientOrderId, 'unknown', { ...orderMeta, ...(venueOrderId ? { venueOrderId } : {}) });
@@ -990,7 +1010,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           await writeSnapshot();
         }
         await writeLegOrders(row?.['legs'], intent);
-        return { requestId: call.actionId, status: 'accepted' };
+        return { requestId: call.actionId, status: 'accepted', ...warning };
       }
       const fill = fillOf(result, inverse(instrumentRef))
         ?? (mode !== 'paper' || orderPrice === undefined
@@ -1014,12 +1034,14 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ...orderMeta,
         filledQty: fill?.qty ?? qty,
       });
+      await writeLegOrders(row?.['legs'], intent);
       if (fill !== undefined) {
         await writeFill(clientOrderId, { ...fill, side, ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }) });
-        await writeSnapshot();
+        const attached = !!(intent.protection?.takeProfit || intent.protection?.stopLoss);
+        if (attached) await writeState();
+        await writeSnapshot(attached);
       }
-      await writeLegOrders(row?.['legs'], intent);
-      return { requestId: call.actionId, status: 'filled' };
+      return { requestId: call.actionId, status: 'filled', ...warning };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const row = record(error);
@@ -1031,6 +1053,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       const rejected = row?.['status'] === 'rejected' || row?.['code'] === 'rejected'
         || row?.['code'] === 'not-covered';
       await writeOrder(clientOrderId, rejected ? 'rejected' : 'unknown', orderMeta);
+      if (!rejected && intent.protection) await writeState();
       await writeError(rejected ? 'venue-rejected' : 'venue-error', false, message);
       return {
         requestId: call.actionId,
@@ -1066,6 +1089,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       view = undefined;
     }
     if (view === undefined || view.status === 'unknown') return;
+    await recordProtection(view, instrument);
     const already = shape.filledQty ?? 0;
     const deltaQty = view.filledQty - already;
     if (deltaQty < 0) return;
@@ -1362,6 +1386,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         await writeOrder(id, 'unknown');
         continue;
       }
+      await recordProtection(view, order.instrument);
       const filledQty = view.filledQty;
       if (filledQty < (order.filledQty ?? 0)) continue;
       const fee = view.feeNotional;
@@ -1436,6 +1461,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         if (manual) throw new Error('order-sync-unconfirmed');
         continue;
       }
+      await recordProtection(view, order.instrument);
       synced += 1;
       const recent = orderShapes.get(id);
       const prior = recent && (recent.filledQty ?? 0) > (order.filledQty ?? 0) ? recent : order;
@@ -1648,6 +1674,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   }
 
   async function previewOrderOf(request: OrderFormPreviewRequest): Promise<OrderFormPreview | null> {
+    if (request.protection !== undefined && !input.trading.supportsOrderProtection) return { ok: false, issues: ['unsupported-order-protection'] };
     const preview = input.trading.previewOrder;
     if (preview === undefined) return null;
     const notional = typeof request.notional === 'number' && Number.isFinite(request.notional) && request.notional > 0
@@ -1725,6 +1752,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             ? {}
             : { stopLoss: { stopPrice: stopLossPrice, ...(stopLossLimitPrice === undefined ? {} : { limitPrice: stopLossLimitPrice }) } }),
         }),
+      ...(request.type === 'trailing-stop' && request.trailingPercent !== undefined ? { trailingStop: { percent: request.trailingPercent } } : {}),
+      ...(request.protection === undefined ? {} : { protection: request.protection }),
       basis: 'order-preview',
       ...(stopPrice === undefined ? {} : { stopPrice }),
       ...(request.timeInForce === undefined ? {} : { timeInForce: request.timeInForce }),

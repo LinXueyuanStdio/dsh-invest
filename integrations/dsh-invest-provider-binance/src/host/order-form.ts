@@ -10,6 +10,7 @@
 import type { OrderForm, OrderFormEntry, OrderFormField, OrderIntent, OrderPreview } from 'dsh-invest';
 import { formatStep, type SymbolFilters } from './binance-rest.ts';
 
+import { LINEAR_MARKET } from '../shared/market.ts';
 import { executionError } from './execution-error.ts';
 
 export function coinmNotional(contracts: number, size: number | undefined): number {
@@ -128,7 +129,7 @@ export function binanceOrderFormOf(input: BinanceOrderFormInput): OrderForm {
     if (!KNOWN_TYPES.has(type)) continue;
     entries.push({
       type,
-      fields: fieldsFor(type, input),
+      fields: [...fieldsFor(type, input), ...(input.marketType === LINEAR_MARKET ? ['protection' as const] : [])],
       ...(MARKET_LIKE.has(type) ? { reference: 'last' as const } : {}),
       ...(LIMIT_LIKE.has(type) && input.timeInForces.length > 1 ? { timeInForces: input.timeInForces } : {}),
     });
@@ -151,6 +152,8 @@ export function binanceOrderFormOf(input: BinanceOrderFormInput): OrderForm {
     },
     price: {
       ...(tickSize === undefined ? {} : { tick: tickSize }),
+      ...(input.marketType === LINEAR_MARKET && input.filters.marketTakeBound
+        ? { maxSlippageRate: input.filters.marketTakeBound } : {}),
     },
     ...(perp && input.leverageMax !== undefined ? {
       leverage: { min: 1, max: input.leverageMax, step: 1 },

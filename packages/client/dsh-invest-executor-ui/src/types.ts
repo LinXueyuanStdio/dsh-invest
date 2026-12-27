@@ -118,6 +118,8 @@ export interface TicketUiProps {
   /** 资金费率/下次结算推送；衍生品票据用来画资金费率与倒计时。 */
   readonly subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: TicketFundingRate) => void) => () => void;
   readonly disabled?: boolean;
+  /** 最近一笔提交的拒绝原因或成交后的保护单告警。 */
+  readonly submitIssue?: string;
   readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
   /** 新标的的表单到达前仅更新选择器，旧表单不可操作。 */
   readonly pendingInstrument?: string;

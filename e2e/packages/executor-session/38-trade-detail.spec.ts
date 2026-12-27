@@ -643,6 +643,28 @@ test.describe('执行会话触屏布局', () => {
     await sheet.locator('[data-ticket-type-choice="market"]').tap();
     await expect(sheet).toBeHidden();
     await expect(limit).toHaveCount(0);
+    await ticket.locator('[data-ticket-slippage-toggle]').check();
+    await ticket.locator('[data-ticket-slippage]').fill('0.5');
+    await expect(ticket.locator('[data-ticket-slippage-bounds]')).toContainText('买入 ≤');
+    await expect(ticket.locator('[data-ticket-slippage-bounds]')).toContainText('卖出 ≥');
+    await ticket.locator('[data-ticket-tpsl-toggle]').check();
+    await ticket.locator('[data-ticket-source="stopLossSource"]').click();
+    await captureTicket('perp-source.png');
+    await sheet.locator('[data-ticket-source-choice="mark"]').tap();
+    await expect(ticket.locator('[data-ticket-source="stopLossSource"]')).toContainText('标记');
+    await expect(ticket.locator('[data-ticket-source="takeProfitSource"]')).toContainText('最新');
+    const entry = Number((await ticket.locator('[data-ob-bids] [data-ob-price]').first().innerText()).replaceAll(',', ''));
+    await ticket.locator('[data-ticket-exit="takeProfit"]').fill(String(Math.ceil(entry * 1.1)));
+    await ticket.locator('[data-ticket-exit="stopLoss"]').fill(String(Math.floor(entry * 0.9)));
+    await ticket.locator('[data-ticket-size-slider]').fill('14');
+    await expect(ticket.locator('[data-ticket-submit-long]')).toBeEnabled();
+    await expect(ticket.locator('[data-ticket-submit-short]')).toBeDisabled();
+    await captureTicket('perp-protection.png');
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(ticket.locator('[data-ticket-submit-long]')).toBeInViewport();
+    await shell.screenshot({ animations: 'disabled', path: testInfo.outputPath('perp-protection-review.png') });
+    await ticket.locator('[data-ticket-size-slider]').fill('0');
+    await ticket.locator('[data-ticket-tpsl-toggle]').uncheck();
     await type.selectOption('limit');
     const slider = ticket.locator('[data-ticket-size-slider]');
     await ticket.locator('[data-ticket-increase]').tap();
@@ -679,6 +701,7 @@ test.describe('执行会话触屏布局', () => {
       await expect(limit).toHaveCount(price);
       await expect(ticket.locator('[data-ticket-trigger]')).toHaveCount(trigger);
       await expect(ticket.locator('[data-ticket-trailing]')).toHaveCount(trailing);
+      await expect(ticket.locator('[data-ticket-source="triggerSource"]')).toHaveCount(trigger || trailing);
       await expect(ticket.locator('[data-ticket-post-only]')).toHaveCount(name === 'limit' ? 1 : 0);
       if (name === 'stop-limit' || name === 'trailing-stop') {
         await captureTicket(`perp-${name}.png`);

@@ -44,6 +44,8 @@ import {
   type CredentialPrefixDefaults,
   type SymbolFilters,
 } from './binance-rest.ts';
+import { liveProtection } from './protective-orders.ts';
+import { checkOrderProtection } from '../shared/protection.ts';
 import { executionError } from './execution-error.ts';
 import { binanceOrderFormOf, binancePreviewOf } from './order-form.ts';
 import {
@@ -239,6 +241,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
    * 杠杆/保证金/持仓模式只需在**变化时**对齐一次：每单都发三条 POST 会把延迟翻倍，
    * 而交易所对「已经是这个设置」的请求会回 -4046 / -4059，那不是错误。
    */
+  const protection = liveProtection(rest, now);
   const applied = new Map<string, string>();
   /*
    * 每个标的允许的最高杠杆。账户上只存一个数，而交易所是按标的给档位的：
@@ -323,6 +326,16 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     applied.set(key, signature);
   }
 
+  async function protectionIssue(intent: OrderIntent, account: TradingAccount, filters: SymbolFilters) {
+    let mark: number | undefined;
+    if (intent.protection?.slippage?.unit === 'amount' && filters.marketTakeBound) {
+      const premium = await rest.request(account, 'GET', '/fapi/v1/premiumIndex', { symbol: upstreamTickerOf(intent.instrument) })
+        .catch(() => undefined);
+      if (premium && typeof premium === 'object') mark = rest.numberField(premium as Record<string, unknown>, 'markPrice');
+    }
+    return checkOrderProtection(intent, Number(filters.tickSize), filters.marketTakeBound, mark);
+  }
+
   async function tickerPrice(account: TradingAccount, symbol: string): Promise<number | undefined> {
     try {
       const body = await rest.request(account, 'GET', '/fapi/v1/ticker/price', { symbol });
@@ -375,6 +388,10 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     orderTypes: ['limit', 'market'],
     orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
     timeInForces: ['GTC', 'IOC', 'FOK'],
+    supportsTpSl: true,
+    supportsOrderProtection: true,
+    readState: protection.readState,
+    restoreState: protection.restoreState,
     postOnly: true,
     credentialFields: [
       { key: 'apiKey', label: 'API Key', required: true },
@@ -423,7 +440,9 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
 
     async previewOrder(intent: OrderIntent, account: TradingAccount) {
       const filters = await rest.filtersFor(account, upstreamTickerOf(intent.instrument), '/fapi/v1/exchangeInfo');
-      return binancePreviewOf({ intent, filters, perp: true });
+      const preview = binancePreviewOf({ intent, filters, perp: true });
+      const issue = await protectionIssue(intent, account, filters);
+      return issue ? { ...preview, issues: [...(preview.issues ?? []), issue] } : preview;
     },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
@@ -432,6 +451,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = upstreamTickerOf(intent.instrument);
       const filters = await rest.filtersFor(account, symbol, '/fapi/v1/exchangeInfo');
+      const issue = await protectionIssue(intent, account, filters);
+      if (issue) throw executionError('rejected', issue);
       const stepSize = intent.type === 'market' ? filters.marketStepSize ?? filters.stepSize : filters.stepSize;
       const minQty = intent.type === 'market' ? filters.marketMinQty ?? filters.minQty : filters.minQty;
       const quantity = formatStep(intent.qty, stepSize);
@@ -440,6 +461,20 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (Number(quantity) <= 0) throw executionError('rejected', 'binance-order-too-small');
       if (minQty !== undefined && Number(quantity) < minQty) throw executionError('rejected', 'binance-order-too-small');
       if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw executionError('rejected', 'binance-order-too-small');
+      if ((intent.protection?.takeProfit || intent.protection?.stopLoss) && account.positionMode !== 'hedge') {
+        // 单向模式的反向委托会先平旧仓，不能按全部成交量附加新仓保护。
+        const state = await rest.request(account, 'GET', '/fapi/v2/account', {}, credentials);
+        if (!state || typeof state !== 'object' || !('positions' in state) || !Array.isArray(state.positions)) {
+          throw executionError('rejected', 'protection-position-unavailable');
+        }
+        for (const row of rest.rowsOf(state, 'positions')) {
+          if (row['symbol'] !== symbol) continue;
+          const held = rest.numberField(row, 'positionAmt');
+          if (held === undefined || (intent.side === 'buy' ? held < 0 : held > 0)) {
+            throw executionError('rejected', 'protection-requires-open');
+          }
+        }
+      }
       // 杠杆：这张单自己带的（策略逐标的设置）优先，账户上的是建议值。
       await alignAccount(account, credentials, symbol, intent.leverage ?? account.leverage);
       if (intent.type === 'market') {
@@ -513,7 +548,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
             ? { timeInForce, price }
             : { priceProtect: 'TRUE' }),
           ...(triggerPrice === undefined ? {} : { triggerPrice }),
-          workingType: 'MARK_PRICE',
+          workingType: intent.protection?.triggerSource === 'last' ? 'CONTRACT_PRICE' : 'MARK_PRICE',
           clientAlgoId: intent.clientOrderId,
           newOrderRespType: 'ACK',
           ...(positionSide === undefined ? {} : { positionSide }),
@@ -541,10 +576,14 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         };
       }
       const timeInForce = intent.postOnly === true ? 'GTX' : (intent.timeInForce ?? 'GTC');
+      protection.watch(intent, account);
       const body = await rest.request(account, 'POST', '/fapi/v1/order', intent.type === 'market'
         ? { ...common, type: 'MARKET' }
         : { ...common, type: 'LIMIT', timeInForce, price },
-        credentials);
+        credentials).catch(error => {
+          if (['rejected', 'not-covered', 'unauthorized'].includes(error?.code)) protection.forget(account, intent.clientOrderId);
+          throw error;
+        });
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = rest.numberField(record, 'executedQty') ?? 0;
       const averagePrice = rest.numberField(record, 'avgPrice');
@@ -563,9 +602,14 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         quoteAsset,
       );
       const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : undefined;
-      const complete = qty > 0 && (orderStatusOf(record['status']) === 'filled' || qty >= intent.qty);
+      const status = orderStatusOf(record['status']);
+      const terminal = status === 'expired' || status === 'canceled' || status === 'rejected';
+      const complete = qty > 0 && (status === 'filled' || qty >= Number(quantity) || terminal);
+      const exits = await protection.sync(account, credentials, intent.clientOrderId, qty, complete ? 'filled' : status, symbol, record);
+      if (terminal && qty <= 0) throw executionError('rejected', 'binance-order-not-filled');
       if (!complete && intent.type === 'limit') {
         return {
+          ...exits,
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
@@ -583,6 +627,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       }
       if (qty <= 0) throw executionError('rejected', 'binance-order-not-filled');
       return {
+        ...exits,
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
         instrument: intent.instrument,
@@ -621,10 +666,12 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
          * 必须拿 `actualOrderId` 回头查一次才能报出真实成交量；查不到就如实
          * 报 open —— 猜 `filled` 会让账本在还没成交时就把这条腿关掉。
          */
-        if (algo['algoStatus'] !== 'TRIGGERED') {
-          return { status: algoStatusOf(algo['algoStatus']), filledQty: 0, filledNotional: 0 };
+        if (algo['algoStatus'] !== 'TRIGGERED' && algo['algoStatus'] !== 'FINISHED') {
+          const status = algoStatusOf(algo['algoStatus']);
+          await protection.sync(account, credentials, order.clientOrderId, 0, status, symbol, algo);
+          return { status, filledQty: 0, filledNotional: 0 };
         }
-        const actualOrderId = typeof algo['actualOrderId'] === 'string' ? algo['actualOrderId'] : '';
+        const actualOrderId = String(algo['actualOrderId'] ?? '');
         if (actualOrderId === '') return { status: 'open', filledQty: 0, filledNotional: 0 };
         const actual = await rest.request(account, 'GET', '/fapi/v1/order', { symbol, orderId: actualOrderId }, credentials);
         record = typeof actual === 'object' && actual !== null ? actual as Record<string, unknown> : {};
@@ -634,6 +681,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       const filledNotional = rest.numberField(record, 'cumQuote')
         ?? (averagePrice === undefined ? filledQty * order.price : averagePrice * filledQty);
       const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
+      const status = orderStatusOf(record['status']);
+      const exits = await protection.sync(account, credentials, order.clientOrderId, filledQty, status, symbol, record);
       let feeNotional: number | undefined;
       if (filledQty > 0 && venueOrderId !== undefined) {
         try {
@@ -649,7 +698,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         }
       }
       return {
-        status: orderStatusOf(record['status']),
+        ...exits,
+        status,
         filledQty,
         filledNotional,
         ...(feeNotional === undefined ? {} : { feeNotional }),

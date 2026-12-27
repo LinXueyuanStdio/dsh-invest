@@ -47,6 +47,7 @@ export function orderFormEntryOf(form: OrderForm, type: string): OrderFormEntry 
 
 /** 表单草稿；数量与价格是字符串，与 `order.place` 的参数同名。 */
 export interface OrderFormDraft {
+  readonly protection?: OrderFormPreviewRequest['protection'];
   readonly instrument: string;
   readonly side: OrderFormSide;
   readonly type: string;
@@ -165,6 +166,7 @@ export function orderFormValidation(
   const entry = orderFormEntryOf(form, draft.type);
   if (entry === undefined) return { ok: false, code: 'unsupported-type' };
   const fields = new Set<OrderFormField>(entry.fields);
+  if (draft.protection && !fields.has('protection')) return { ok: false, code: 'unsupported-type' };
   const qty = decimalOf(draft.qty);
   if (qty === null) return { ok: false, code: 'bad-qty' };
   const unit = entry.quantityUnit ?? form.quantity.unit;
@@ -283,6 +285,7 @@ export function orderFormCall(
   };
   if ((entry.quantityUnit ?? form.quantity.unit) === 'quote') args['notional'] = draft.qty;
   else args['qty'] = draft.qty;
+  if (draft.protection !== undefined && fields.has('protection')) args['protection'] = draft.protection;
   if (fields.has('price')) args['price'] = draft.price;
   if (fields.has('triggerPrice')) args['stopPrice'] = draft.triggerPrice;
   if (fields.has('takeProfitPrice') && draft.takeProfitPrice.trim() !== '') args['takeProfitPrice'] = draft.takeProfitPrice;
@@ -326,8 +329,10 @@ export function orderFormPreviewRequest(
     type: draft.type,
     qty: draft.qty,
     ...(unit === 'quote' ? { notional: Number(draft.qty) } : {}),
+    ...(draft.protection !== undefined && fields.has('protection') ? { protection: draft.protection } : {}),
     ...(fields.has('price') ? { price: draft.price } : {}),
     ...(fields.has('triggerPrice') ? { stopPrice: draft.triggerPrice } : {}),
+    ...(fields.has('trailingPercent') ? { trailingPercent: Number(draft.trailingPercent) } : {}),
     ...(fields.has('timeInForce') ? { timeInForce: draft.timeInForce } : {}),
     ...(fields.has('takeProfitPrice') && draft.takeProfitPrice.trim() !== '' ? { takeProfitPrice: draft.takeProfitPrice } : {}),
     ...(fields.has('stopLossPrice') && draft.stopLossPrice.trim() !== '' ? { stopLossPrice: draft.stopLossPrice } : {}),

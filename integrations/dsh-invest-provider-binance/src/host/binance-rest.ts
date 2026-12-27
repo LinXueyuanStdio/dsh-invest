@@ -150,6 +150,7 @@ export interface SymbolFilters {
   readonly tickSize?: string;
   readonly minQty?: number;
   readonly marketMinQty?: number;
+  readonly marketTakeBound?: number;
   readonly minNotional?: number;
   /**
    * COIN-M 的每张合约价值(USD)。数量按「张」计,所以名义价值必须乘它;
@@ -217,6 +218,8 @@ export function symbolFiltersOf(body: unknown, symbol: string): SymbolFilters {
     : undefined);
   if (first === undefined) return {};
   let filters: SymbolFilters = {};
+  const bound = fieldNumber(first, 'marketTakeBound');
+  if (bound !== undefined && bound > 0) filters = { ...filters, marketTakeBound: bound };
   const contractSize = fieldNumber(first, 'contractSize');
   if (contractSize !== undefined && contractSize > 0) filters = { ...filters, contractSize };
   const rows = Array.isArray(first['filters']) ? first['filters'] : [];

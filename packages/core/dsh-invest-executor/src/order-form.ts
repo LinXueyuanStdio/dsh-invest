@@ -14,7 +14,7 @@ export interface ExecutorText {
 }
 
 export type OrderFormField =
-  | 'price' | 'triggerPrice' | 'trailingPercent'
+  | 'protection' | 'price' | 'triggerPrice' | 'trailingPercent'
   | 'timeInForce' | 'postOnly' | 'reduceOnly' | 'leverage' | 'session'
   | 'takeProfitPrice' | 'stopLossPrice' | 'stopLossLimitPrice';
 
@@ -65,6 +65,7 @@ export interface OrderFormPrice {
   readonly tick?: number;
   /** 涨跌停幅度（基点）。没有涨跌停时省略。 */
   readonly bandBps?: number;
+  readonly maxSlippageRate?: number;
   /** 昨收；给了才算得出涨跌停的绝对价。 */
   readonly prevClose?: number;
 }
@@ -95,6 +96,13 @@ export interface OrderForm {
 
 /** 预览请求；与 `order.place` 的参数字段同名，数量与价格是字符串。 */
 export interface OrderFormPreviewRequest {
+  /** 按成交量附加平仓条件，或为独立条件单指定触发价来源。滑点保护随显式 IOC 限价一起传递。 */
+  readonly protection?: {
+    readonly triggerSource?: 'last' | 'mark';
+    readonly takeProfit?: { readonly price: number; readonly source: 'last' | 'mark' };
+    readonly stopLoss?: { readonly price: number; readonly source: 'last' | 'mark' };
+    readonly slippage?: { readonly unit: 'percent' | 'amount'; readonly value: number; readonly reference: number };
+  };
   readonly accountId: string;
   readonly ticker: string;
   readonly side: 'buy' | 'sell';
@@ -103,6 +111,7 @@ export interface OrderFormPreviewRequest {
   readonly price?: string;
   readonly referencePrice?: string;
   readonly stopPrice?: string;
+  readonly trailingPercent?: number;
   readonly timeInForce?: NonNullable<OrderFormEntry['timeInForces']>[number];
   readonly leverage?: number;
   readonly reduceOnly?: boolean;
@@ -125,7 +134,7 @@ export interface OrderFormPreview {
   readonly issues?: readonly string[];
 }
 
-const FIELDS: readonly string[] = ['price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'session', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'];
+const FIELDS: readonly string[] = ['protection', 'price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'session', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'];
 const FEEDS: readonly string[] = ['book', 'ticker', 'markPrice', 'fundingRate'];
 const TIME_IN_FORCES: readonly string[] = ['GTC', 'IOC', 'FOK', 'DAY'];
 
@@ -241,6 +250,8 @@ function priceOf(value: unknown): OrderFormPrice | undefined {
   const row = plainRecord(value);
   if (row === undefined) return undefined;
   const tick = row['tick'];
+  const maxSlippageRate = row['maxSlippageRate'];
+  if (maxSlippageRate !== undefined && !positive(maxSlippageRate)) return undefined;
   const bandBps = row['bandBps'];
   const prevClose = row['prevClose'];
   if (tick !== undefined && !positive(tick)) return undefined;
@@ -248,6 +259,7 @@ function priceOf(value: unknown): OrderFormPrice | undefined {
   if (prevClose !== undefined && !positive(prevClose)) return undefined;
   return {
     ...(tick === undefined ? {} : { tick }),
+    ...(maxSlippageRate === undefined ? {} : { maxSlippageRate }),
     ...(bandBps === undefined ? {} : { bandBps }),
     ...(prevClose === undefined ? {} : { prevClose }),
   };
