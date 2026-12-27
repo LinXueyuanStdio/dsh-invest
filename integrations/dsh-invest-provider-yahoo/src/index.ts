@@ -1,3 +1,4 @@
+import { marketBindings, marketDatasets } from './host/market.ts';
 import { env } from 'node:process';
 import { adjustedCloses, corporateActions, extendedHours, marketInfo } from './host/chart-datasets.ts';
 import { financeNews } from './host/rss.ts';
@@ -18,10 +19,15 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   if (typeof ctx.invest.provideDatasets === 'function') {
-    const datasets = [globalQuotes, corporateActions, adjustedCloses, marketInfo, extendedHours, financials, trending];
+    const datasets = [globalQuotes, corporateActions, adjustedCloses, marketInfo, extendedHours, financials, trending, ...marketDatasets];
     // 官方 RSS 只允许私人非商业阅读，部署者选择启用后才进入目录。
     if (env.DSH_INVEST_YAHOO_PRIVATE_RSS === '1') datasets.push(financeNews);
     ctx.effect(() => ctx.invest.provideDatasets!(datasets), 'yahoo:datasets');
+    if (ctx.invest.provideSceneBinding) {
+      for (const binding of marketBindings) {
+        ctx.effect(() => ctx.invest.provideSceneBinding!(binding), binding.scene);
+      }
+    }
   }
   ctx.effect(
     () => ctx.invest.provideVenues(yahooManifests().map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME }))),

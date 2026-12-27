@@ -34,6 +34,7 @@ function mountBoard(options: {
   readonly onOpen?: (id: string, quote: OverseasQuote) => void;
 } = {}): Mounted {
   return mount(createElement(QuoteBoard, {
+    scene: 'market:hk-quotes',
     value: options.value ?? VALUE,
     ...(options.layout === undefined ? {} : { layout: options.layout }),
     groups: [

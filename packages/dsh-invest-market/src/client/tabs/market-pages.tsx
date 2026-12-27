@@ -1,13 +1,14 @@
 /**
  * 港股 / 美股页：报价板 + 指数估值（配了理杏仁 Token 才有）。
  *
- * 报价板（`QuoteTab`）与估值（`IndexValuationPanel`）各自订阅、各自收数据态：
+ * 报价板（`QuoteSection`）与估值（`IndexValuationPanel`）各自订阅、各自收数据态：
  * 估值日频、报价十秒级，不该被同一条错误拖垮；没配 Token 时估值面板整段隐藏，
  * 报价页看起来与之前一致。涨跌榜的行同样点开有 K 线（东财港美股 venue）。
  *
  * @module dsh-invest-market/client/tabs/market-pages
  */
 
+import type { CardId } from '../card-scenes.ts';
 import type { ReactNode } from 'react';
 import type { MarketTabProps } from '../types.ts';
 import type { ValuationSpec } from '../components/modules/valuation.tsx';
@@ -17,9 +18,9 @@ import type { DictKey } from '../i18n.ts';
 import { HK_MOVERS_PARAMS, US_MOVERS_PARAMS } from '../dataset-params.ts';
 import { SCENE_HK_MOVERS, SCENE_US_MOVERS } from '../../shared/surface-scenes.ts';
 import type { OverseasMoverRow } from '../market-data.ts';
-import { QuoteTab, HK_QUOTE_CONFIG, US_QUOTE_CONFIG, type QuotePageConfig } from './quote-tab.tsx';
+import { QuoteSection, HK_QUOTE_CONFIG, US_QUOTE_CONFIG, type QuotePageConfig } from './quote-tab.tsx';
 import { useModulePrefs, type ModulePrefsView } from '../module-prefs.ts';
-import { ModuleSlot } from '../components/module-slot.tsx';
+import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 
 /** 港股页要展示的估值指数。 */
@@ -53,41 +54,43 @@ function QuoteWithValuations(props: {
   readonly valuations: readonly ValuationSpec[];
   readonly movers: MoversPageConfig;
   readonly prefs: ModulePrefsView;
-  readonly quotesId: string;
-  readonly moversId: string;
-  readonly valuationId: string;
+  readonly quotesId: CardId;
+  readonly moversId: CardId;
+  readonly valuationId: CardId;
 }): ReactNode {
   const { page, pageKey, config, valuations, movers, prefs, quotesId, moversId, valuationId } = props;
   return (
     <div className="dsh-invest-market-page dsh-invest-market-overseas">
-      <ModuleSlot prefs={prefs} id={quotesId}>
-        <QuoteTab {...page} config={config} enabled={prefs.enabled(quotesId)} />
-      </ModuleSlot>
-      <ModuleSlot prefs={prefs} id={moversId}>
-      <OverseasMoversBoard
-        sceneId={movers.sceneId}
-        params={movers.params}
-        titleKey={movers.titleKey}
-        kind={movers.kind}
-        emptyHintKey={movers.emptyHintKey}
-        data={page.data}
-        nonce={page.nonce}
-        localeSource={page.localeSource}
-        {...(page.onOpenInstrument === undefined ? {} : { onOpenInstrument: page.onOpenInstrument })}
-        targetOf={movers.targetOf}
-        template="market:index"
-      />
-      </ModuleSlot>
-      <ModuleSlot prefs={prefs} id={valuationId}>
-      {valuations.length === 2 ? (
-        <IndexValuationPair
-          specs={valuations as unknown as [ValuationSpec, ValuationSpec]}
-          data={page.data}
-          nonce={page.nonce}
-          localeSource={page.localeSource}
-        />
-      ) : null}
-      </ModuleSlot>
+      <ModuleGrid columns={3}>
+        <ModuleTile prefs={prefs} id={quotesId} full>
+          <QuoteSection {...page} config={config} />
+        </ModuleTile>
+        <ModuleTile prefs={prefs} id={moversId} wide>
+          <OverseasMoversBoard
+            sceneId={movers.sceneId}
+            params={movers.params}
+            titleKey={movers.titleKey}
+            kind={movers.kind}
+            emptyHintKey={movers.emptyHintKey}
+            data={page.data}
+            nonce={page.nonce}
+            localeSource={page.localeSource}
+            {...(page.onOpenInstrument === undefined ? {} : { onOpenInstrument: page.onOpenInstrument })}
+            targetOf={movers.targetOf}
+            template="market:index"
+          />
+        </ModuleTile>
+        <ModuleTile prefs={prefs} id={valuationId}>
+          {valuations.length === 2 ? (
+            <IndexValuationPair
+              specs={valuations as unknown as [ValuationSpec, ValuationSpec]}
+              data={page.data}
+              nonce={page.nonce}
+              localeSource={page.localeSource}
+            />
+          ) : null}
+        </ModuleTile>
+      </ModuleGrid>
       <LayoutFooter pageKey={pageKey} localeSource={page.localeSource} />
     </div>
   );

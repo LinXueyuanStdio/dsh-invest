@@ -475,12 +475,14 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
     id: SCENE_FUND_PROFILE,
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('etf', { zh: '基金资料', en: 'Fund profile' }),
+    order: ['lixinger:fund-profile', 'eastmoney:fund-profile'],
     validate: validateFundProfile,
   },
   {
     id: SCENE_FUND_NET_VALUE,
     version: INSTRUMENT_SCENE_VERSION,
     title: scenePath('etf', { zh: '基金净值', en: 'Fund net value' }),
+    order: ['lixinger:fund-net-value', 'eastmoney:fund-net-value'],
     validate: validateFundNetValue,
   },
   {

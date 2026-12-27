@@ -1,8 +1,44 @@
 import type { DatasetProvider } from 'dsh-invest';
 import { classifyFeedError, FeedError } from './errors.ts';
 import { getJson, UA } from './http.ts';
-import { numberOf } from './parse.ts';
+import { numberOf, recordOf, textOf } from './parse.ts';
 import { classifyPacing, pacedFetchJson } from './pacing.ts';
+
+const FUND_API = 'https://fundmobapi.eastmoney.com/FundMApi';
+export function fundUrl(kind: 'FundDetailInformation' | 'FundBaseTypeInformation', code: string): string {
+  return `${FUND_API}/${kind}.ashx?FCODE=${code}&deviceid=Wap&plat=Wap&product=EFund&version=2.0.0`;
+}
+
+const fundParams = {
+  ticker: { type: 'string', description: '六位基金代码' },
+  fund: { type: 'string', description: '场外基金代码，六位数字加 .OF，与 ticker 二选一' },
+} as const;
+
+function fundTicker({ ticker, fund }: Record<string, unknown>): string {
+  if (fund === undefined && typeof ticker === 'string' && /^\d{6}$/.test(ticker)) return ticker;
+  if (ticker === undefined && typeof fund === 'string' && /^\d{6}\.OF$/.test(fund)) return fund.slice(0, 6);
+  throw new FeedError('bad-args', '请提供六位基金代码或场外基金代码。');
+}
+
+export const fundProfile: DatasetProvider = {
+  id: 'eastmoney:fund-profile',
+  title: { zh: '基金资料', en: 'Fund profile' },
+  minIntervalMs: 60 * 60_000,
+  cacheTtlMs: 6 * 60 * 60_000,
+  classifyError: (error) => classifyPacing(error) ?? classifyFeedError(error),
+  params: fundParams,
+  async read({ port, params }) {
+    const ticker = fundTicker(params);
+    const body = await getJson(port, fundUrl('FundDetailInformation', ticker), '基金资料', 'https://fundf10.eastmoney.com/');
+    const fund = recordOf(body.Datas);
+    const name = textOf(fund?.FULLNAME) ?? textOf(fund?.SHORTNAME);
+    if (!fund || !name || textOf(fund.FCODE) !== ticker) throw new FeedError('not-covered', '没有该基金的资料。');
+    return {
+      ticker, name, shortName: textOf(fund.SHORTNAME), fundType: textOf(fund.FTYPE),
+      inceptionDate: textOf(fund.ESTABDATE)?.slice(0, 10), company: textOf(fund.JJGS), manager: textOf(fund.JJJL),
+    };
+  },
+};
 
 /** 只解析单位净值一项的 JSON 数组，不执行脚本。时间戳为北京时间零点。 */
 export function navSeries(body: unknown) {
@@ -41,13 +77,13 @@ export const fundNav: DatasetProvider = {
   cacheTtlMs: 15 * 60_000,
   classifyError: (error) => classifyPacing(error) ?? classifyFeedError(error),
   params: {
-    ticker: { type: 'string', description: '六位基金代码' },
+    ...fundParams,
     days: { type: 'integer', minimum: 1, maximum: 2000, description: '披露日数，默认 120' },
   },
   async read({ port, params }) {
-    const { ticker, days = 120 } = params;
-    if (typeof ticker !== 'string' || !/^\d{6}$/.test(ticker)
-      || typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 2000) {
+    const ticker = fundTicker(params);
+    const { days = params.fund === undefined ? 120 : 1 } = params;
+    if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 2000) {
       throw new FeedError('bad-args', '基金代码须为六位数字，days 为 1–2000。');
     }
     let rows;

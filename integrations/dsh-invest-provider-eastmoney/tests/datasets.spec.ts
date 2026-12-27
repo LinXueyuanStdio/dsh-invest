@@ -1,3 +1,4 @@
+import { fundHistory, fundSummary, latestFundNav, limitRows, limitStatistics } from '../src/host/scene-adapt.ts';
 /**
  * 东财发现页与行情侧栏 dataset 的载荷契约。
  *
@@ -184,7 +185,8 @@ describe('dataset 声明', () => {
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
       BOARD_FLOW_DATASET, INDUSTRY_RESEARCH_DATASET, CONVERTIBLE_BONDS_DATASET, LPR_DATASET,
       EARNINGS_FORECAST_DATASET, INSTITUTION_SURVEY_DATASET, HOLDER_TRADES_DATASET, BUYBACK_DATASET,
-      CHIP_DISTRIBUTION_DATASET, PLEDGE_DATASET, 'eastmoney:fund-net-value', 'eastmoney:fund-units',
+      CHIP_DISTRIBUTION_DATASET, PLEDGE_DATASET, 'eastmoney:fund-profile', 'eastmoney:fund-net-value', 'eastmoney:fund-units',
+      'eastmoney:index-closes', 'eastmoney:etf-closes',
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -3039,5 +3041,60 @@ it('市场热力图保留上游总数，过滤停牌和重复行，保留未分�
       { ticker: '600519', price: 1500, name: '贵州茅台', amount: 1e9, changePct: 1.2, industry: '食品' },
       { ticker: '000001', price: 12.34, name: '平安银行', amount: 2.5e8, changePct: -0.5, industry: '' },
     ],
+  });
+});
+
+describe('行情卡片候选', () => {
+  it('共用基金资料接口，核对返回代码并投影场外资料', async () => {
+    const fake = fakePort(() => ({ body: { Datas: { FCODE: '000001', FULLNAME: 'A', FTYPE: 'B',
+      ESTABDATE: '2021-02-01 00:00', JJGS: 'C', JJJL: 'D' } } }));
+    const provider = providerOf('eastmoney:fund-profile');
+    const profile = await read(provider, { fund: '000001.OF' }, fake.port);
+    expect(profile).toMatchObject({ ticker: '000001', name: 'A', fundType: 'B', inceptionDate: '2021-02-01' });
+    expect(fundSummary(profile).rows[0]).toMatchObject({ code: '000001.OF', manager: 'D', company: 'C' });
+    await expect(read(provider, { ticker: '510300' }, fake.port)).rejects.toThrow();
+    await expect(read(provider, { fund: '000001.SZ' }, fake.port)).rejects.toThrow();
+    expect(fake.urls).toHaveLength(2);
+  });
+  it('场外快照只取最新披露日，历史按升序展示且保留原始帧', async () => {
+    const fake = fakePort(() => ({ body: { Data: { LSJZList: [
+      { FSRQ: '2026-01-05', DWJZ: '1.25' }, { FSRQ: '2026-01-02', DWJZ: '1.2' },
+    ] } } }));
+    const provider = providerOf('eastmoney:fund-net-value');
+    const snapshot = await read(provider, { fund: '000001.OF' }, fake.port);
+    expect(new URL(fake.urls[0]!).searchParams.get('pageSize')).toBe('1');
+    expect(latestFundNav(snapshot).rows[0]).toMatchObject({ date: '2026-01-05', facts: [{ value: 1.25 }] });
+    const frame = await read(provider, { ticker: '000001', days: 2 }, fake.port);
+    expect(fundHistory(frame).rows.map(row => row.netValue)).toEqual([1.2, 1.25]);
+    expect(latestFundNav(frame)).toEqual(latestFundNav(snapshot));
+  });
+  it('分开指数不复权与基金前复权，按证券去重，缺一只仍返回其它证券', async () => {
+    const fake = fakePort(url => ({ body: { data: url.includes('159001') ? null : {
+      klines: ['2026-01-02,1,3,4,1,100', '2026-01-01,1,2,4,1,100'],
+    } } }));
+    const fund = providerOf('eastmoney:etf-closes');
+    const index = providerOf('eastmoney:index-closes');
+    expect(await read(fund, { tickers: ['510300', '510300', '159001'] }, fake.port)).toEqual({
+      series: [{ ticker: '510300', points: [{ date: '2026-01-01', close: 2 }, { date: '2026-01-02', close: 3 }] }],
+    });
+    await read(index, { tickers: ['399001'] }, fake.port);
+    expect(fake.urls.map(url => {
+      const p = new URL(url).searchParams;
+      return [p.get('secid'), p.get('fqt')];
+    })).toEqual([['1.510300', '1'], ['0.159001', '1'], ['0.399001', '0']]);
+    await expect(read(fund, { tickers: ['399001'] }, fake.port)).rejects.toThrow();
+    await expect(read(fund, { tickers: ['159001'] }, fake.port)).rejects.toThrow();
+  });
+  it('复盘统计按全池合计，炸板和跌停分别映射开板次数', () => {
+    const base = { ticker: '600000', name: 'Test', price: 1, changePct: 0 };
+    const pools = {
+      date: '2026-01-02', limitUp: { count: 6 }, sentiment: { ladder: { 1: 3, 5: 2, 7: 1 } },
+      broken: { count: 2, rows: [{ ...base, limitPrice: 2, breakTimes: 0 }] },
+      limitDown: { count: 1, rows: [{ ...base, openTimes: 3 }] },
+    };
+    expect(limitStatistics(pools)).toMatchObject({ sealed: 6, touched: 8, opened: 2, sealPct: 75,
+      rows: [{ name: 'one', count: 3 }, { name: 'five_plus', count: 3 }] });
+    expect(limitRows('broken')(pools).rows[0]).toMatchObject({ code: '600000', count: 0 });
+    expect(limitRows('limitDown')(pools).rows[0]).toMatchObject({ code: '600000', count: 3 });
   });
 });

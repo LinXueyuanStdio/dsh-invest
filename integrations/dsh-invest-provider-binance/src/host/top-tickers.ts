@@ -1,8 +1,8 @@
 /**
- * 首页加密「涨幅 / 成交额」两榜：一次 `ticker/24hr` 全量快照，过滤 USDT 现货对。
+ * 首页加密「涨跌幅 / 成交额」榜单：一次 `ticker/24hr` 全量快照，过滤 USDT 现货对。
  *
  * 上游给的是交易对（`BTCUSDT`），首页的榜按币种排（`BTC`）；同一个币种只留一行。
- * 这里没有市值，所以只供涨幅与成交额两榜，不供市值榜。
+ * 这里没有市值，所以只供涨幅与成交额榜单，不供市值榜。
  *
  * @module dsh-invest-provider-binance/host/top-tickers
  */
@@ -30,7 +30,13 @@ export interface TopTickersPayload {
 }
 
 /** 排序口径。 */
-type TopSort = 'gainers' | 'volume';
+const sorts = ['gainers', 'losers', 'volume'] as const;
+type TopSort = typeof sorts[number];
+
+export function supportsRanking(params: unknown): boolean {
+  return !!params && typeof params === 'object' && 'sort' in params
+    && sorts.some(key => params.sort === key);
+}
 
 /** 行数上限。 */
 const MAX_LIMIT = 100;
@@ -83,7 +89,7 @@ export function topTickersOf(payload: readonly unknown[]): TopTickerRow[] {
 }
 
 /**
- * 造首页加密两榜的 dataset。
+ * 造首页加密榜单的 dataset。
  * @param options - 源站（测试注入）。
  * @returns dataset。
  */
@@ -95,8 +101,8 @@ export function createTopTickersDataset(
     id: BINANCE_TOP_TICKERS_DATASET,
     title: { zh: 'Binance 24h 榜', en: 'Binance 24h movers' },
     description: {
-      zh: 'USDT 现货对的 24h 涨幅 / 成交额排行（按币种去重，没有市值）',
-      en: '24h gainers and turnover for USDT spot pairs, deduped by coin (no market cap)',
+      zh: 'USDT 现货对的 24h 涨跌幅 / 成交额排行（按币种去重，没有市值）',
+      en: '24h movers and turnover for USDT spot pairs, deduped by coin (no market cap)',
     },
     minIntervalMs: 30_000,
     cacheTtlMs: 30_000,
@@ -105,7 +111,7 @@ export function createTopTickersDataset(
     },
     params: {
       limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT, description: `行数，缺省 ${String(DEFAULT_LIMIT)}` },
-      sort: { type: 'string', enum: ['gainers', 'volume'], description: 'gainers / volume，缺省 gainers' },
+      sort: { type: 'string', enum: [...sorts], description: 'gainers / losers / volume，缺省 gainers' },
     },
     async read(ctx: DatasetReadContext): Promise<TopTickersPayload> {
       const rawLimit = ctx.params['limit'];
@@ -113,10 +119,10 @@ export function createTopTickersDataset(
         ? rawLimit
         : DEFAULT_LIMIT;
       const rawSort = ctx.params['sort'];
-      if (rawSort !== undefined && rawSort !== 'gainers' && rawSort !== 'volume') {
-        throw failure('bad-args', 'sort 只能是 gainers / volume');
+      if (rawSort !== undefined && rawSort !== 'gainers' && rawSort !== 'volume' && rawSort !== 'losers') {
+        throw failure('bad-args', 'sort 只能是 gainers / losers / volume');
       }
-      const sort: TopSort = rawSort === 'volume' ? 'volume' : 'gainers';
+      const sort: TopSort = rawSort ?? 'gainers';
       let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
       try {
         response = await ctx.port.fetchJson(`${origin}/api/v3/ticker/24hr`);
@@ -133,7 +139,7 @@ export function createTopTickersDataset(
       const sorted = topTickersOf(response.body)
         .sort((left, right) => (sort === 'volume'
           ? (right.volume24h ?? 0) - (left.volume24h ?? 0)
-          : right.changePct24h - left.changePct24h))
+          : (sort === 'losers' ? 1 : -1) * (left.changePct24h - right.changePct24h)))
         .slice(0, limit)
         .map((row, index) => ({ ...row, rank: index + 1 }));
       return { rows: sorted };

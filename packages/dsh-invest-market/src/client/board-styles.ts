@@ -134,34 +134,15 @@ ${INSIGHT_CSS}
   grid-column: 1 / -1;
 }
 
-.dsh-invest-market-rankings > [data-current='false'] { display: none; }
 .dsh-invest-market-rankings .dsh-invest-market-card { flex: 1; }
-
-@container (min-width: 590px) {
-  .dsh-invest-market-rankings[data-count='2'],
-  .dsh-invest-market-rankings[data-count='4'] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .dsh-invest-market-rankings:not([data-count='3']) > .dsh-invest-market-segments { display: none; }
-  .dsh-invest-market-rankings:not([data-count='3']) > .dsh-invest-market-module { display: flex; }
+.dsh-invest-market-quote-board > .dsh-invest-market-module-grid { grid-column: 1 / -1; }
+@container (width < 660px) {
+  .dsh-invest-market-rankings .dsh-invest-market-module[data-current='false'],
+  .dsh-invest-market-etf-lanes .dsh-invest-market-module[data-current='false'] { display: none; }
 }
-
-@container (min-width: 880px) {
-  .dsh-invest-market-rankings[data-count='3'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .dsh-invest-market-rankings[data-count='3'] > .dsh-invest-market-segments { display: none; }
-  .dsh-invest-market-rankings[data-count='3'] > .dsh-invest-market-module { display: flex; }
-}
-
-@container (min-width: 1160px) {
-  .dsh-invest-market-rankings[data-count='4'],
-  .dsh-invest-market-section[data-section='crypto-derivatives'] .dsh-invest-market-lists {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .dsh-invest-market-module[data-module-slot='global.movers'] {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+@container (min-width: 660px) {
+  .dsh-invest-market-rankings > .dsh-invest-market-segments,
+  .dsh-invest-market-etf-switch { display: none; }
 }
 
 /* 两格或三格的组铺满一行，八格按 2 / 4 / 8 列展开。 */
@@ -182,20 +163,6 @@ ${INSIGHT_CSS}
   }
 }
 
-/* 期货四组按 8:4 配对，每格留出日内区间与价格的宽度。 */
-@container (min-width: 930px) {
-  .dsh-invest-market-quote-board[data-layout='grid']:has(> [data-group='bonds']) {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  }
-  .dsh-invest-market-quote-board[data-layout='grid']:has(> [data-group='bonds']) .dsh-invest-market-quote-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .dsh-invest-market-quote-board[data-layout='grid'] [data-group='bonds'] .dsh-invest-market-quote-grid,
-  .dsh-invest-market-quote-board[data-layout='grid'] [data-group='overseas'] .dsh-invest-market-quote-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 /* 港美股三大指数的名称、点位与涨幅可在同一行读完。 */
 @container (min-width: 1060px) {
   .dsh-invest-market-overseas [data-group='indices'] .dsh-invest-market-quote-item {
@@ -206,13 +173,6 @@ ${INSIGHT_CSS}
     column-gap: 10px;
   }
   .dsh-invest-market-overseas [data-group='indices'] .dsh-invest-market-quote-meta { justify-content: end; }
-}
-
-/* 贵金属 2 + 4 + 2，现货、期货和 ETF 同屏。 */
-@container (min-width: 1160px) {
-  .dsh-invest-market-quote-board[data-layout='grid']:has(> [data-group='spot']) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
-  }
 }
 
 @container (max-width: 589px) {

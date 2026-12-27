@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DatasetReadContext } from 'dsh-invest';
 import { createTushareClient } from '../src/host/http.ts';
-import { createBreadthDataset } from '../src/host/breadth.ts';
+import { createBreadthDataset, createHeatDataset } from '../src/host/breadth.ts';
 import { okEnvelope, routedPort } from './helpers.ts';
 
 /** 读一次。 */
@@ -32,6 +32,25 @@ describe('tushare:market-breadth', () => {
         ['601398.SH', null],
       ]),
     });
-    expect(await read({}, port)).toEqual({ rising: 2, falling: 1, flat: 1 });
+    expect(await read({}, port)).toMatchObject({ rising: 2, falling: 1, flat: 1, total: 4 });
+  });
+});
+
+it('分档保留边界、零值和总数', async () => {
+  const pct = [-10, -9, -7, -5, -3, -1, -0.5, 0, 0.5, 1, 3, 5, 7, 9, 10];
+  const result = await read({}, routedPort({ daily: okEnvelope(['pct_chg'], pct.map(v => [v])) })) as {
+    buckets: { count: number }[];
+  };
+  expect(result.buckets.map(b => b.count)).toEqual([2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1]);
+});
+
+it('热力图按代码匹配行业，成交额转元，保留平盘', async () => {
+  const port = routedPort({
+    daily: okEnvelope(['ts_code', 'close', 'amount', 'pct_chg'], [['600000.SH', 12, 70, 0], ['000001.SZ', 2, 8, 3]]),
+    stock_basic: okEnvelope(['ts_code', 'name', 'industry'], [['600000.SH', 'A', 'Bank']]),
+  });
+  const dataset = createHeatDataset({ environment: () => ({ TUSHARE_TOKEN: 'test' }) });
+  expect(await dataset.read({ params: {}, port, signal: new AbortController().signal })).toEqual({
+    total: 2, rows: [{ ticker: '600000', name: 'A', industry: 'Bank', amount: 70000, changePct: 0, price: 12 }],
   });
 });

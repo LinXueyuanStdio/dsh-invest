@@ -8,13 +8,15 @@
  * 这里的形状是**一张行情板**：
  *  · 顶部是这张板的读数（前 10 合计成交额 / 涨跌分布 / 领涨领跌）；
  *  · 窄栏只画当前榜单，用分段控件切换，一次只看 10 行；
- *  · 宽栏（≥940px）自动铺成三列，恢复「三张榜并排比较」的读法；
+ *  · 宽栏按可用空间自动铺成两列或三列，恢复「三张榜并排比较」的读法；
  *  · 每行是同一套四列网格（名次 / 基金 / 涨跌 / 成交额），表头与数字列共用列宽，
  *    所以数字是对齐的，不是各自右浮动。
  *
  * @module dsh-invest-market/client/components/etf-board
  */
 
+import { ModuleGrid, ModuleTile } from './module-slot.tsx';
+import { CARD_SCENES } from '../card-scenes.ts';
 import { PriceBars } from './rank-bars.tsx';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { DayRange } from './day-range.tsx';
@@ -298,16 +300,19 @@ export function EtfBoard(props: {
         </div>
       )}
       <div className="dsh-invest-market-etf-lanes" data-lanes={String(lanes.length)}>
-        {lanes.map((lane) => (
-          <Lane
-            key={lane.id}
-            lane={lane}
-            active={lane.id === active.id}
-            locale={locale}
-            t={t}
-            {...(onOpen === undefined ? {} : { onOpen })}
-          />
-        ))}
+        <ModuleGrid columns={lanes.length}>
+          {lanes.map((lane) => (
+            <ModuleTile key={lane.id} id={`etf.${lane.id}`} scenes={CARD_SCENES[`etf.${lane.id}`]} current={lane.id === active.id}>
+              <Lane
+                lane={lane}
+                active={lane.id === active.id}
+                locale={locale}
+                t={t}
+                {...(onOpen === undefined ? {} : { onOpen })}
+              />
+            </ModuleTile>
+          ))}
+        </ModuleGrid>
       </div>
     </div>
   );

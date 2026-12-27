@@ -1788,9 +1788,6 @@ ${ETF_FLOW_CSS}
   --etf-tone: var(--market-down);
 }
 
-.dsh-invest-market-etf-lane[data-active='false'] {
-  display: none;
-}
 
 .dsh-invest-market-etf-lane-head {
   display: flex;
@@ -3793,26 +3790,6 @@ ${ETF_FLOW_CSS}
   }
 
   .dsh-invest-market-etf-summary-cell + .dsh-invest-market-etf-summary-cell {
-    border-left: 1px solid var(--market-border);
-  }
-}
-
-@container (min-width: 940px) {
-  .dsh-invest-market-etf-switch {
-    display: none;
-  }
-
-  .dsh-invest-market-etf-lanes {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  }
-
-  .dsh-invest-market-etf-lane,
-  .dsh-invest-market-etf-lane[data-active='false'] {
-    display: flex;
-  }
-
-  .dsh-invest-market-etf-lane + .dsh-invest-market-etf-lane {
     border-left: 1px solid var(--market-border);
   }
 }

@@ -1,0 +1,105 @@
+import { SCENE_A_SHARE_INDICES, SCENE_CRYPTO_TOP, SCENE_BREADTH, SCENE_INDEX_VALUATION } from '../shared/scenes.ts';
+import { SCENE_LHB } from '../shared/lhb-scene.ts';
+import { SCENE_LIMIT_UP } from '../shared/limit-up-scene.ts';
+import { SCENE_MARGIN } from '../shared/margin-scene.ts';
+import { SCENE_LOCKUP } from '../shared/lockup-scene.ts';
+import {
+  SCENE_MARKET_CAPITAL_FLOW,
+  SCENE_MARKET_HOT_SECTORS,
+  SCENE_MARKET_HOTSPOTS,
+  SCENE_MARKET_TURNOVER,
+} from '../shared/live-scenes.ts';
+import { SCENE_A_SHARE_MOVERS } from '../shared/movers-scene.ts';
+import {
+  SCENE_FUTURES,
+  SCENE_CRYPTO_GLOBAL,
+  SCENE_HK_MOVERS,
+  SCENE_US_MOVERS,
+  SCENE_INTRADAY_TRENDS,
+  SCENE_LIMIT_POOLS,
+  SCENE_SECTOR_FLOW,
+} from '../shared/surface-scenes.ts';
+import { SCENE_DISTRIBUTION } from '../shared/distribution-scene.ts';
+import { SCENE_SIZE_STYLE } from '../shared/size-scene.ts';
+import { SCENE_LIMIT_UP_REVIEW } from '../shared/limit-up-review-scene.ts';
+import { CLOSES } from '../shared/closing-prices.ts';
+import { heatScene } from '../shared/heat.ts';
+import { predictionScene } from '../shared/prediction-scenes.ts';
+import {
+  SCENE_WORLD_INDICES,
+  SCENE_HK_QUOTES,
+  SCENE_US_QUOTES,
+  SCENE_ETF_RANKING,
+  SCENE_CONVERTIBLE_RANKING,
+} from '../shared/board-scenes.ts';
+import { SCENE_FUND_PROFILE, SCENE_FUND_NET_VALUE } from '../shared/instrument-scenes.ts';
+import {
+  SCENE_CRYPTO_LIQUIDATION_RANK,
+  SCENE_CRYPTO_EXCHANGE_RANK,
+  SCENE_CRYPTO_PERP_PAIRS,
+  SCENE_CRYPTO_LONG_SHORT,
+  SCENE_CRYPTO_ETF_FLOWS,
+  SCENE_CRYPTO_MAX_PAIN,
+  SCENE_CRYPTO_EXCHANGE_BALANCE,
+  SCENE_CRYPTO_BASIS,
+} from '../shared/crypto-derivative-scenes.ts';
+import { FLOW_SCENE } from '../shared/etf-flow.ts';
+import { CROSS_ASSET_IDS, crossAssetSceneId } from '../shared/cross-asset-scenes.ts';
+
+/** 每张可配置卡的主场景和附加场景。多张卡可共享同一帧，按参数区分榜单。 */
+export const CARD_SCENES = {
+  'global.cross-asset': CROSS_ASSET_IDS.map(crossAssetSceneId),
+  'global.heat': [SCENE_WORLD_INDICES],
+  'global.indices': [SCENE_WORLD_INDICES],
+  'global.futures': [SCENE_FUTURES],
+  'global.movers': [SCENE_US_MOVERS, SCENE_HK_MOVERS],
+  'a-share.indices': [SCENE_A_SHARE_INDICES, SCENE_INTRADAY_TRENDS, CLOSES.index],
+  'a-share.pulse': [SCENE_BREADTH, SCENE_MARKET_TURNOVER],
+  'a-share.heat': [heatScene.id],
+  'a-share.distribution': [SCENE_DISTRIBUTION],
+  'a-share.size-style': [SCENE_SIZE_STYLE],
+  'a-share.sentiment': [SCENE_LIMIT_POOLS],
+  'a-share.limit-review': [SCENE_LIMIT_UP_REVIEW],
+  'a-share.valuation': [SCENE_INDEX_VALUATION],
+  'a-share.capital': [SCENE_MARKET_CAPITAL_FLOW],
+  'a-share.margin': [SCENE_MARGIN],
+  'a-share.lockup': [SCENE_LOCKUP],
+  'a-share.sector-heat': [SCENE_SECTOR_FLOW],
+  'a-share.hotspots': [SCENE_MARKET_HOTSPOTS],
+  'a-share.hot-sectors': [SCENE_MARKET_HOT_SECTORS],
+  'a-share.limit-up': [SCENE_LIMIT_UP],
+  'a-share.billboard': [SCENE_LHB],
+  'a-share.movers': [SCENE_A_SHARE_MOVERS],
+  'hk.quotes': [SCENE_HK_QUOTES],
+  'hk.movers': [SCENE_HK_MOVERS],
+  'hk.valuation': [SCENE_INDEX_VALUATION],
+  'us.quotes': [SCENE_US_QUOTES],
+  'us.movers': [SCENE_US_MOVERS],
+  'us.valuation': [SCENE_INDEX_VALUATION],
+  'etf.flow': [FLOW_SCENE, SCENE_ETF_RANKING],
+  'etf.amount': [SCENE_ETF_RANKING, CLOSES.etf],
+  'etf.gainers': [SCENE_ETF_RANKING],
+  'etf.losers': [SCENE_ETF_RANKING],
+  'etf.profiles': [SCENE_FUND_PROFILE, SCENE_FUND_NET_VALUE],
+  'convertible.amount': [SCENE_CONVERTIBLE_RANKING],
+  'convertible.gainers': [SCENE_CONVERTIBLE_RANKING],
+  'convertible.losers': [SCENE_CONVERTIBLE_RANKING],
+  'prediction.polymarket': [predictionScene('polymarket')],
+  'prediction.kalshi': [predictionScene('kalshi')],
+  'prediction.fortytwo': [predictionScene('fortytwo')],
+  'crypto.stats': [SCENE_CRYPTO_GLOBAL],
+  'crypto.market-cap': [SCENE_CRYPTO_TOP],
+  'crypto.volume': [SCENE_CRYPTO_TOP],
+  'crypto.gainers': [SCENE_CRYPTO_TOP],
+  'crypto.losers': [SCENE_CRYPTO_TOP],
+  'crypto.liquidation-rank': [SCENE_CRYPTO_LIQUIDATION_RANK],
+  'crypto.exchange-rank': [SCENE_CRYPTO_EXCHANGE_RANK],
+  'crypto.perp-pairs': [SCENE_CRYPTO_PERP_PAIRS],
+  'crypto.long-short': [SCENE_CRYPTO_LONG_SHORT],
+  'crypto.etf-flows': [SCENE_CRYPTO_ETF_FLOWS],
+  'crypto.max-pain': [SCENE_CRYPTO_MAX_PAIN],
+  'crypto.exchange-balance': [SCENE_CRYPTO_EXCHANGE_BALANCE],
+  'crypto.basis': [SCENE_CRYPTO_BASIS],
+} as const;
+
+export type CardId = keyof typeof CARD_SCENES;

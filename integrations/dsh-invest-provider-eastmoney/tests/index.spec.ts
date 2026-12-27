@@ -81,6 +81,8 @@ describe('apply', () => {
     expect(host.bindings.map((one) => one.scene)).toEqual(expect.arrayContaining([
       'calendar:ipo', 'calendar:lockup', 'calendar:macro',
       'market:breadth',
+      'market:index-closes', 'market:etf-closes', 'market:limit-statistics', 'market:opened-limits', 'market:limit-down',
+      'instrument:fund-profile', 'instrument:fund-net-value', 'market:fund-profile', 'market:fund-nav-snapshot',
       'market:a-share-indices',
       'market:world-indices',
       'instrument:etf-holdings',
@@ -155,7 +157,8 @@ describe('apply', () => {
       'eastmoney:limit-pools', 'eastmoney:board-flow', 'eastmoney:industry-research',
       'eastmoney:convertible-bonds', 'eastmoney:lpr',
       'eastmoney:earnings-forecast', 'eastmoney:institution-survey', 'eastmoney:holder-trades',
-      'eastmoney:buyback', 'eastmoney:chip-distribution', 'eastmoney:pledge', 'eastmoney:fund-net-value', 'eastmoney:fund-units',
+      'eastmoney:buyback', 'eastmoney:chip-distribution', 'eastmoney:pledge', 'eastmoney:fund-profile', 'eastmoney:fund-net-value', 'eastmoney:fund-units',
+      'eastmoney:index-closes', 'eastmoney:etf-closes',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
       'dsh-invest-provider-eastmoney:ma',

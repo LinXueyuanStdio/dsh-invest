@@ -7,6 +7,7 @@
  * @module dsh-invest-market/client/tabs/quote-tab
  */
 
+import { ScenePanel } from '../components/module-slot.tsx';
 import type { ReactNode } from 'react';
 import { useDataset } from '../use-dataset.ts';
 import { SCENE_HK_QUOTES, SCENE_US_QUOTES } from '../../shared/board-scenes.ts';
@@ -122,52 +123,48 @@ export const GOLD_QUOTE_CONFIG: QuotePageConfig = {
   },
 };
 
-/**
- * 一个海外分类页。
- * @param props - 页面 props + 配置。
- * @returns 页面内容。
- */
-export function QuoteTab(props: MarketTabProps & {
-  readonly config: QuotePageConfig;
-  /** 模块被设置隐藏时置 false：不订阅。 */
-  readonly enabled?: boolean;
-}): ReactNode {
-  const { data, nonce, localeSource, config, enabled = true } = props;
+type QuoteProps = MarketTabProps & { readonly config: QuotePageConfig };
+
+export function QuoteTab(props: QuoteProps): ReactNode {
+  return <ScenePanel scene={props.config.sceneId}><QuoteSection {...props} /></ScenePanel>;
+}
+
+export function QuoteSection(props: QuoteProps): ReactNode {
+  const { data, nonce, localeSource, config } = props;
   const { t, locale } = useLocale(localeSource);
-  const state = useDataset<OverseasPayload>(data, config.sceneId, undefined, nonce, { enabled });
+  const state = useDataset<OverseasPayload>(data, config.sceneId, undefined, nonce, {});
   useReportDataTime([state], props.onDataTime);
 
   return (
-    <div className="dsh-invest-market-page">
-      <Section
-        kind="quotes"
-        title={t('section.quotes')}
-        chips={maybeChip(dataChip(t, state, locale))}
-        retry={retryActionOf(t, state)}
-      >
-        <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
-          {(value) => (
-            <QuoteBoard
-              value={value}
-              groups={config.groups}
-              t={t}
-              locale={locale}
-              {...(props.onOpenInstrument === undefined
-                ? {}
-                : {
-                  onOpen: (id, quote) => {
-                    props.onOpenInstrument?.({
-                      ...config.targetOf(id),
-                      name: t(`quote.${id}` as DictKey),
-                      price: quote.price,
-                      changePct: quote.changePct,
-                    });
-                  },
-                })}
-            />
-          )}
-        </SectionBody>
-      </Section>
-    </div>
+    <Section
+      kind="quotes"
+      title={t('section.quotes')}
+      chips={maybeChip(dataChip(t, state, locale))}
+      retry={retryActionOf(t, state)}
+    >
+      <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
+        {(value) => (
+          <QuoteBoard
+            scene={config.sceneId}
+            value={value}
+            groups={config.groups}
+            t={t}
+            locale={locale}
+            {...(props.onOpenInstrument === undefined
+              ? {}
+              : {
+                onOpen: (id, quote) => {
+                  props.onOpenInstrument?.({
+                    ...config.targetOf(id),
+                    name: t(`quote.${id}` as DictKey),
+                    price: quote.price,
+                    changePct: quote.changePct,
+                  });
+                },
+              })}
+          />
+        )}
+      </SectionBody>
+    </Section>
   );
 }

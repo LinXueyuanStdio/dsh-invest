@@ -141,6 +141,7 @@ function seedOf<T>(
       return frameState<T>({
         data: event.data,
         asOf: event.asOf,
+        source: event.source,
         ...(event.stale === true ? { stale: true as const } : {}),
       }, true);
     }

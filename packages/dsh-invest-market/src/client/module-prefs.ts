@@ -1,3 +1,4 @@
+import type { CardId } from './card-scenes.ts';
 /**
  * 行情设置：每个分类页的模块开关与顺序，存在浏览器本地。
  *
@@ -16,7 +17,7 @@ import type { DictKey } from './i18n.ts';
 
 /** 一个可配置模块。 */
 export interface ModuleSpec {
-  readonly id: string;
+  readonly id: CardId;
   readonly titleKey: DictKey;
 }
 

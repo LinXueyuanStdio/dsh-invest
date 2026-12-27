@@ -20,7 +20,7 @@ it('区间不完整、价格越界或无振幅时不计算位置', () => {
 });
 
 it('报价组复用同一刻度，切换日内位置时解除筛选并跳过缺值', async () => {
-  ui = mount(createElement(QuoteBoard, { t, locale: 'zh',
+  ui = mount(createElement(QuoteBoard, { scene: 'market:hk-quotes', t, locale: 'zh',
     groups: [{ id: 'indices', ids: ['hsi', 'hscei'] }, { id: 'tech', ids: ['00700'] }],
     value: { quotes: [quote, { ...quote, id: 'hscei', low: null }, { ...quote, id: '00700', price: 14 }], unavailable: [] },
   }));

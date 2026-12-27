@@ -29,6 +29,7 @@
      */
     "paths": {
       "dsh-invest": ["../dsh-invest/src/index.ts"],
+      "dsh-invest/client": ["../dsh-invest/src/client/index.ts"],
       "dsh-invest/client/service": ["../dsh-invest/src/client/service.ts"]
     }
   },

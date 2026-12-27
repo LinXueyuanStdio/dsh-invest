@@ -188,9 +188,9 @@ export interface IndexFundamentalPayload {
   readonly dividendYieldCalculationPercent?: number;
 }
 
-// ── lixinger:fund-profile / fund-net-value ───────────────────────────────
+// ── instrument:fund-profile / fund-net-value ───────────────────────────────
 
-/** 公募基金/ETF 的基础资料（理杏仁；需要 Token）。 */
+/** 公募基金/ETF 的基础资料。 */
 export interface FundProfilePayload {
   readonly ticker: string;
   readonly name?: string;
@@ -207,7 +207,7 @@ export interface FundNetValuePoint {
   readonly netValue: number;
 }
 
-/** `lixinger:fund-net-value` 的载荷。 */
+/** `instrument:fund-net-value` 的载荷。 */
 export interface FundNetValuePayload {
   readonly ticker: string;
   readonly rows: readonly FundNetValuePoint[];

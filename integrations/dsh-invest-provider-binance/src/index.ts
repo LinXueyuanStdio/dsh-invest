@@ -47,7 +47,8 @@ import {
 } from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
 import { createBinancePrivateStream } from './host/private-stream.ts';
-import { BINANCE_TOP_TICKERS_DATASET, createTopTickersDataset } from './host/top-tickers.ts';
+import { longShort, supportsRatio } from './host/long-short.ts';
+import { BINANCE_TOP_TICKERS_DATASET, createTopTickersDataset, supportsRanking } from './host/top-tickers.ts';
 import { BINANCE_PREMIUM_DATASET, createPremiumIndexDataset } from './host/premium-index.ts';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
@@ -474,6 +475,7 @@ export function apply(ctx: InvestHostCtx): void {
     if (typeof ctx.invest.provideDatasets !== 'function') return undefined;
     return ctx.invest.provideDatasets([
       { ...createTopTickersDataset(), plugin: PLUGIN_NAME },
+      { ...longShort, plugin: PLUGIN_NAME },
       { ...createPremiumIndexDataset(), plugin: PLUGIN_NAME },
     ]);
   }, 'binance:datasets');
@@ -490,6 +492,15 @@ export function apply(ctx: InvestHostCtx): void {
     }), 'binance:premium-binding');
   }
   if (typeof ctx.invest.provideSceneBinding === 'function') {
+    for (const [scene, source, supports] of [
+      ['market:crypto-top', BINANCE_TOP_TICKERS_DATASET, supportsRanking],
+      ['market:crypto-long-short', longShort.id, supportsRatio],
+    ] as const) {
+      ctx.effect(() => ctx.invest.provideSceneBinding!({
+        scene, source, plugin: PLUGIN_NAME, sceneVersion: 1,
+        supports: ({ params }) => supports(params),
+      }), 'binance:' + scene);
+    }
     ctx.effect(() => {
       // 成交额与涨幅两榜。涨幅榜的市值列 Binance 没有，消费端按实际数据隐藏该列。
       const disposers = [

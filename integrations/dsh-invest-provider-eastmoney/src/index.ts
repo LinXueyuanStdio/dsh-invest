@@ -22,7 +22,7 @@ import {
   eastmoneyDatasetProviders,
 } from './host/datasets.ts';
 import { popularityItemsOf } from './host/rankings.ts';
-import { toHolderCountScene, toLimitUpReviewScene } from './host/scene-adapt.ts';
+import { fundHistory, fundSummary, latestFundNav, limitStatistics, limitRows, toHolderCountScene, toLimitUpReviewScene } from './host/scene-adapt.ts';
 import { eastmoneyManifests } from './shared/manifest.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -401,6 +401,15 @@ export function apply(ctx: HostCtx): void {
             { scene: 'calendar:lockup', source: 'eastmoney:lockup' },
             { scene: 'calendar:macro', source: 'eastmoney:calendar' },
             { scene: 'market:intraday-trends', source: 'eastmoney:trends' },
+            { scene: 'instrument:fund-profile', source: 'eastmoney:fund-profile' },
+            { scene: 'instrument:fund-net-value', source: 'eastmoney:fund-net-value', adapt: fundHistory },
+            { scene: 'market:fund-profile', source: 'eastmoney:fund-profile', adapt: fundSummary },
+            { scene: 'market:fund-nav-snapshot', source: 'eastmoney:fund-net-value', adapt: latestFundNav },
+            { scene: 'market:index-closes', source: 'eastmoney:index-closes' },
+            { scene: 'market:etf-closes', source: 'eastmoney:etf-closes' },
+            { scene: 'market:limit-statistics', source: 'eastmoney:limit-pools', adapt: limitStatistics },
+            { scene: 'market:opened-limits', source: 'eastmoney:limit-pools', adapt: limitRows('broken') },
+            { scene: 'market:limit-down', source: 'eastmoney:limit-pools', adapt: limitRows('limitDown') },
             { scene: 'market:limit-pools', source: 'eastmoney:limit-pools' },
             { scene: 'market:sector-flow', source: 'eastmoney:board-flow' },
             { scene: 'market:hk-movers', source: 'eastmoney:hk-movers' },

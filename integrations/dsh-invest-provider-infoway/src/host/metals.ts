@@ -20,6 +20,11 @@ export const INFOWAY_METALS_DATASET = 'infoway:metals';
 export interface MetalQuote {
   readonly id: 'xau' | 'xag';
   readonly price: number;
+  readonly previousClose: number;
+  readonly change: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
   readonly changePct: number;
 }
 
@@ -89,7 +94,10 @@ export function createMetalsDataset(options: HistoryOptions = {}): DatasetProvid
         }
         quotes.push({
           id: one.id,
-          price: rounded(last.close),
+          price: last.close,
+          previousClose: prev.close,
+          change: rounded(last.close - prev.close),
+          open: last.open, high: last.high, low: last.low,
           changePct: rounded((last.close / prev.close - 1) * 100),
         });
       });

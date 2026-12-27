@@ -61,7 +61,7 @@ export const LIMIT_UP_REVIEW_SCENES: readonly SceneDeclaration[] = [
     version: LIMIT_UP_REVIEW_SCENE_VERSION,
     title: scenePath('a-share', { zh: '昨日涨停表现', en: 'Yesterday limit-up performance' }),
     validate: validateLimitUpReview,
-    order: ['eastmoney:limit-pools'],
+    order: ['eastmoney:limit-pools', 'tushare:limit-pools'],
     minIntervalMs: 60_000,
     // 涨停四池一次取回，按最慢的池子算预算。
     budgetMs: 8_000,

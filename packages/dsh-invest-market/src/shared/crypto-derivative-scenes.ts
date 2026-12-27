@@ -349,6 +349,7 @@ export const CRYPTO_DERIVATIVE_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_CRYPTO_LONG_SHORT,
+    order: ['coinglass:long-short-ratio', 'binance:long-short'],
     version: CRYPTO_DERIVATIVE_SCENE_VERSION,
     title: scenePath('crypto', { zh: '多空比', en: 'Long/short ratio' }),
     validate: validateCryptoLongShort,

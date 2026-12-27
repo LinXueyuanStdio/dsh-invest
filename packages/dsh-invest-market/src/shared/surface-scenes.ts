@@ -169,6 +169,7 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_LIMIT_POOLS,
+    order: ['eastmoney:limit-pools', 'tushare:limit-pools'],
     version: SURFACE_SCENE_VERSION,
     title: scenePath('a-share', { zh: '涨停四池', en: 'Limit pools' }),
     validate: validateLimitPools,
@@ -184,6 +185,7 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_FUTURES,
+    order: ['sina:futures', 'yahoo:futures'],
     version: SURFACE_SCENE_VERSION,
     title: scenePath('global', { zh: '期货快照', en: 'Futures snapshot' }),
     validate: validateOverseasPayload,
@@ -191,6 +193,7 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_METALS,
+    order: ['sina:metals', 'yahoo:metals', 'infoway:metals'],
     version: SURFACE_SCENE_VERSION,
     title: scenePath('gold', { zh: '黄金快照', en: 'Metals snapshot' }),
     validate: validateOverseasPayload,

@@ -1,3 +1,4 @@
+import { ModuleGrid, ModuleTile, ScenePanel } from '../components/module-slot.tsx';
 import { Figures } from '../components/figures.tsx';
 import { Drawdowns, IndustryWeights, onlyDrawdowns } from '../components/fund-periods.tsx';
 import { useState, type ReactNode } from 'react';
@@ -339,7 +340,7 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
   </>;
   const missing = hiddenByConfiguration(state);
   const titleKey: DictKey = managers && view === 'profile' ? 'research.managers' : `research.${view}`;
-  return <Section kind={view} title={t(titleKey)} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
+  return <ScenePanel scene={sources[view]}><Section kind={view} title={t(titleKey)} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
     {missing ? <p className="dsh-invest-market-research-hint">{t('research.configure')}</p> :
       <SectionBody state={state} t={t} closed={false}>{page => {
         const needle = query.trim().toLowerCase();
@@ -388,7 +389,7 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
           </div>}
         </div>;
       }}</SectionBody>}
-  </Section>;
+  </Section></ScenePanel>;
 }
 
 // Shanghai business dates. The date picker remains available on exchange holidays.
@@ -478,14 +479,16 @@ export function Views({ ctx, choices, params = {} }: {
 export function Review({ ctx }: { ctx: MarketTabProps }) {
   const { t } = useLocale(ctx.localeSource);
   const [view, choose] = useState<View>('auction');
-  return <>
-    <ResearchPanel view="strength" ctx={ctx} />
-    <Switches t={t} label="research.review" choices={[['auction', 'research.auction'], ['breaks', 'research.breaks'], ['down', 'research.down'],
-      ['ladder', 'research.ladder'], ['skyrocket', 'research.skyrocket'], ['monitor', 'research.monitor'], ['signals', 'research.signals'],
-      ['hotReason', 'research.hotReason'], ['hotPast', 'research.hotPast'], ['tradingDays', 'research.tradingDays']]} selected={view} choose={choose} />
-    <Selected key={view} ctx={ctx} view={view} params={view === 'auction' ? { latest: true }
-      : view === 'breaks' || view === 'down' ? { limit: 30 } : {}} />
-  </>;
+  return <ModuleGrid columns={3}>
+    <ModuleTile id="review.strength" scenes={[sources.strength]}><ResearchPanel view="strength" ctx={ctx} /></ModuleTile>
+    <ModuleTile id="review.selected" scenes={[sources[view]]} wide>
+      <Switches t={t} label="research.review" choices={[['auction', 'research.auction'], ['breaks', 'research.breaks'], ['down', 'research.down'],
+        ['ladder', 'research.ladder'], ['skyrocket', 'research.skyrocket'], ['monitor', 'research.monitor'], ['signals', 'research.signals'],
+        ['hotReason', 'research.hotReason'], ['hotPast', 'research.hotPast'], ['tradingDays', 'research.tradingDays']]} selected={view} choose={choose} />
+      <Selected key={view} ctx={ctx} view={view} params={view === 'auction' ? { latest: true }
+        : view === 'breaks' || view === 'down' ? { limit: 30 } : {}} />
+    </ModuleTile>
+  </ModuleGrid>;
 }
 
 export function IpoCalendar({ ctx }: { ctx: MarketTabProps }) {

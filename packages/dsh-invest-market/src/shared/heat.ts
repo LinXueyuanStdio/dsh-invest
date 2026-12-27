@@ -20,7 +20,7 @@ export const heatScene: SceneDeclaration = {
   id: 'market:a-share-heat',
   title: scenePath('a-share', { zh: '市场热力图', en: 'Market heatmap' }),
   version: 1,
-  order: ['eastmoney:a-share-heat'],
+  order: ['eastmoney:a-share-heat', 'tushare:a-share-heat'],
   minIntervalMs: 60_000,
   budgetMs: 8000,
   validate(data) {

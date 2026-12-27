@@ -18,27 +18,10 @@ import {
 import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
 import { A_SHARE_PAGE_KEYS, useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
-import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
-import { SCENE_A_SHARE_INDICES, SCENE_BREADTH, SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
-import { SCENE_LHB } from '../../shared/lhb-scene.ts';
-import { SCENE_LIMIT_UP } from '../../shared/limit-up-scene.ts';
-import { SCENE_MARGIN, type MarginPayload } from '../../shared/margin-scene.ts';
-import { SCENE_LOCKUP, type LockupPayload } from '../../shared/lockup-scene.ts';
-import {
-  SCENE_MARKET_CAPITAL_FLOW,
-  SCENE_MARKET_HOT_SECTORS,
-  SCENE_MARKET_HOTSPOTS,
-  SCENE_MARKET_TURNOVER,
-} from '../../shared/live-scenes.ts';
-import { SCENE_A_SHARE_MOVERS } from '../../shared/movers-scene.ts';
-import {
-  SCENE_INTRADAY_TRENDS,
-  SCENE_LIMIT_POOLS,
-  SCENE_SECTOR_FLOW,
-} from '../../shared/surface-scenes.ts';
-import { SCENE_DISTRIBUTION } from '../../shared/distribution-scene.ts';
-import { SCENE_SIZE_STYLE } from '../../shared/size-scene.ts';
-import { SCENE_LIMIT_UP_REVIEW } from '../../shared/limit-up-review-scene.ts';
+import { ModuleGrid, ModuleTile, ScenePanel } from '../components/module-slot.tsx';
+import { CARD_SCENES } from '../card-scenes.ts';
+import type { MarginPayload } from '../../shared/margin-scene.ts';
+import type { LockupPayload } from '../../shared/lockup-scene.ts';
 import { INDEX_TICKERS } from '../instrument-link.ts';
 import { isMarketStatus, isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
 import type { DictKey } from '../i18n.ts';
@@ -138,51 +121,51 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const overview = segment === 'market';
   const stocks = segment === 'stocks';
   const sectors = segment === 'sectors';
-  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.indices') });
-  const trends = useDataset<TrendsPayload>(data, SCENE_INTRADAY_TRENDS, undefined, nonce, {
+  const indices = useDataset<IndexQuotesPayload>(data, CARD_SCENES['a-share.indices'][0], undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.indices') });
+  const trends = useDataset<TrendsPayload>(data, CARD_SCENES['a-share.indices'][1], undefined, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.indices'),
     history: TRENDS_HISTORY,
   });
-  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
-  const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
-  const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.capital') });
-  const sentiment = useDataset<LimitPoolsPayload>(data, SCENE_LIMIT_POOLS, LIMIT_POOLS_PARAMS, nonce, {
+  const breadth = useDataset<MarketBreadth>(data, CARD_SCENES['a-share.pulse'][0], undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
+  const turnover = useDataset<TurnoverPayload>(data, CARD_SCENES['a-share.pulse'][1], TURNOVER_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
+  const capital = useDataset<CapitalFlowPayload>(data, CARD_SCENES['a-share.capital'][0], CAPITAL_FLOW_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.capital') });
+  const sentiment = useDataset<LimitPoolsPayload>(data, CARD_SCENES['a-share.sentiment'][0], LIMIT_POOLS_PARAMS, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.sentiment'),
   });
-  const distribution = useDataset<DistributionPayload>(data, SCENE_DISTRIBUTION, undefined, nonce, {
+  const distribution = useDataset<DistributionPayload>(data, CARD_SCENES['a-share.distribution'][0], undefined, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.distribution'),
   });
-  const sizeStyle = useDataset<SizeStylePayload>(data, SCENE_SIZE_STYLE, undefined, nonce, {
+  const sizeStyle = useDataset<SizeStylePayload>(data, CARD_SCENES['a-share.size-style'][0], undefined, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.size-style'),
   });
   // 与「涨跌停情绪」共用同一次涨停四池读取（同 dataset + 同参数由宿主去重）。
-  const limitReview = useDataset<LimitUpReviewPayload>(data, SCENE_LIMIT_UP_REVIEW, LIMIT_POOLS_PARAMS, nonce, {
+  const limitReview = useDataset<LimitUpReviewPayload>(data, CARD_SCENES['a-share.limit-review'][0], LIMIT_POOLS_PARAMS, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.limit-review'),
   });
-  const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.margin') });
-  const lockup = useDataset<LockupPayload>(data, SCENE_LOCKUP, LOCKUP_PARAMS_BY_DAYS[lockupDays], nonce, { enabled: overview && marketPrefs.enabled('a-share.lockup') });
-  const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.limit-up') });
-  const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: segment === 'lhb' || (stocks && stockPrefs.enabled('a-share.billboard')) });
-  const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.movers') });
-  const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hotspots') });
+  const margin = useDataset<MarginPayload>(data, CARD_SCENES['a-share.margin'][0], MARGIN_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.margin') });
+  const lockup = useDataset<LockupPayload>(data, CARD_SCENES['a-share.lockup'][0], LOCKUP_PARAMS_BY_DAYS[lockupDays], nonce, { enabled: overview && marketPrefs.enabled('a-share.lockup') });
+  const limitUp = useDataset<LimitUpPayload>(data, CARD_SCENES['a-share.limit-up'][0], LIMIT_UP_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.limit-up') });
+  const lhb = useDataset<LhbPayload>(data, CARD_SCENES['a-share.billboard'][0], LHB_PARAMS, nonce, { enabled: segment === 'lhb' || (stocks && stockPrefs.enabled('a-share.billboard')) });
+  const movers = useDataset<MoversPayload>(data, CARD_SCENES['a-share.movers'][0], MOVERS_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.movers') });
+  const hotspots = useDataset<HotspotsPayload>(data, CARD_SCENES['a-share.hotspots'][0], HOTSPOTS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hotspots') });
   /*
    * 板块热力是 48 行的横截面，只在「板块」段真的被打开时才订阅：它是 push2 上最重
    * 的一条，和指数 / 脉搏 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
    * 8 秒的排队上限之外。切段时先出骨架，比首屏少一块数据更划算。
    */
-  const boardFlow = useDataset<BoardFlowPayload>(data, SCENE_SECTOR_FLOW, BOARD_FLOW_PARAMS, nonce, {
+  const boardFlow = useDataset<BoardFlowPayload>(data, CARD_SCENES['a-share.sector-heat'][0], BOARD_FLOW_PARAMS, nonce, {
     enabled: sectors && sectorPrefs.enabled('a-share.sector-heat'),
   });
-  const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hot-sectors') });
+  const hotSectors = useDataset<HotSectorsPayload>(data, CARD_SCENES['a-share.hot-sectors'][0], HOT_SECTORS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hot-sectors') });
   const valuationEnabled = overview && marketPrefs.enabled('a-share.valuation');
   const valuation300 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000300' }, nonce, { enabled: valuationEnabled },
+    data, CARD_SCENES['a-share.valuation'][0], { market: 'cn', index: '000300' }, nonce, { enabled: valuationEnabled },
   );
   const valuation50 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000016' }, nonce, { enabled: valuationEnabled },
+    data, CARD_SCENES['a-share.valuation'][0], { market: 'cn', index: '000016' }, nonce, { enabled: valuationEnabled },
   );
   const valuation500 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000905' }, nonce, { enabled: valuationEnabled },
+    data, CARD_SCENES['a-share.valuation'][0], { market: 'cn', index: '000905' }, nonce, { enabled: valuationEnabled },
   );
 
   const states: readonly DatasetState<unknown>[] = overview
@@ -206,7 +189,17 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   // 估值是可选增强：只在至少一条 ready 时画，未配置/空/失败都不先摆骨架。
 
   /** 一个分区的数据态条。 */
-  const chipsFor = <T,>(state: DatasetState<T>): readonly ChipSpec[] => maybeChip(dataChip(t, state, locale));
+  const chipsFor = <T,>(state: DatasetState<T>): readonly ChipSpec[] => {
+    const chips = maybeChip(dataChip(t, state, locale));
+    if (state.status !== 'ready') return chips;
+    if (state.source === 'tushare:limit-pools') {
+      return [...chips, { tone: 'closed', label: t('state.dailyLimits') }];
+    }
+    if (state.source === 'tushare:market-breadth') {
+      return [...chips, { tone: 'closed', label: t('state.dailySnapshot') }];
+    }
+    return chips;
+  };
 
   /** 分时失败时指数区仍要能重试它自己那一条：两条 dataset 各自独立。 */
   const trendRetry = trends.status === 'error'
@@ -263,7 +256,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
 
       {segment === 'review' && <Review ctx={props} />}
       {segment === 'ipo' && <IpoCalendar ctx={props} />}
-      {segment === 'lhb' && billboard}
+      {segment === 'lhb' && <ScenePanel scene={CARD_SCENES['a-share.billboard'][0]}>{billboard}</ScenePanel>}
       {segment === 'market' ? (
         <ModuleGrid>
           <ModuleTile prefs={marketPrefs} id="a-share.indices" wide>
@@ -321,7 +314,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
                 module="breadth"
                 title={t('breadth.label')}
                 t={t}
-                chips={maybeChip(dataChip(t, breadth, locale))}
+                chips={chipsFor(breadth)}
                 retry={breadth.status === 'ready' && (breadth.cached || breadth.stale) ? breadth.retry : undefined}
               >
                 <SectionBody state={breadth} t={t} closed={quiet}>

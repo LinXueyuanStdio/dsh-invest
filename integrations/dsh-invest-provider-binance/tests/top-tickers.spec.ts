@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 import type { DatasetReadContext, EgressPort } from 'dsh-invest';
-import { createTopTickersDataset } from '../src/host/top-tickers.ts';
+import { longShort, supportsRatio } from '../src/host/long-short.ts';
+import { createTopTickersDataset, supportsRanking } from '../src/host/top-tickers.ts';
 
 /** 24h ticker 的一行。 */
 function ticker(symbol: string, lastPrice: string, changePct: string, quoteVolume: string): Record<string, string> {
@@ -62,4 +63,23 @@ describe('binance:top-tickers', () => {
     const payload = await read({}, fake.port) as { rows: Array<Record<string, unknown>> };
     expect(payload.rows.map((one) => one['symbol'])).toEqual(['CCC']);
   });
+});
+
+it('币安提供跌幅榜，不能接管默认市值榜', async () => {
+  expect(supportsRanking({})).toBe(false);
+  expect(supportsRanking({ sort: 'market_cap' })).toBe(false);
+  expect(supportsRanking({ sort: 'losers' })).toBe(true);
+  expect(await read({ sort: 'losers', limit: 1 }, portOf(FIXTURE).port)).toMatchObject({ rows: [{ symbol: 'BBB', rank: 1 }] });
+});
+
+it('合约账户多空比只覆盖本交易所，时间升序，百分数只换算一次', async () => {
+  const params = { exchange: 'Binance', symbol: 'BTCUSDT', kind: 'global-account', interval: '1d', limit: 30 };
+  expect(supportsRatio(params)).toBe(true);
+  expect(supportsRatio({ ...params, exchange: 'OKX' })).toBe(false);
+  const row = { symbol: params.symbol, longAccount: '0.6', shortAccount: '0.4', longShortRatio: '1.5' };
+  const fake = portOf([{ ...row, timestamp: 2 }, { ...row, timestamp: 1 }, { ...row, timestamp: 3, symbol: 'ETHUSDT' }]);
+  expect(await longShort.read({ params, port: fake.port, signal: new AbortController().signal })).toMatchObject({
+    points: [{ time: 1 }, { time: 2, longPercent: 60, shortPercent: 40, ratio: 1.5 }],
+  });
+  expect(fake.calls[0]).toContain('globalLongShortAccountRatio?symbol=BTCUSDT&period=1d&limit=30');
 });

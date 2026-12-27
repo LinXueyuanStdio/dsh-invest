@@ -12,7 +12,7 @@ import { SCENE_FUTURES, SCENE_HK_MOVERS, SCENE_US_MOVERS } from '../../shared/su
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { futuresInstrumentOf, worldIndexTargetOf } from '../instrument-link.ts';
-import { ModuleSlot } from '../components/module-slot.tsx';
+import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
 import type { DictKey } from '../i18n.ts';
 import type { OverseasPayload } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
@@ -66,116 +66,125 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
         />
       ) : null}
 
-      <ModuleSlot prefs={prefs} id="global.cross-asset">
-      <Section kind="cross-asset" title={t('section.crossAsset')}>
-        <CrossAssetStrip data={data} nonce={nonce} localeSource={localeSource} />
-      </Section>
-      </ModuleSlot>
+      <ModuleGrid columns={5}>
+        <ModuleTile prefs={prefs} id="global.cross-asset" full>
+          <Section kind="cross-asset" title={t('section.crossAsset')}>
+            <CrossAssetStrip data={data} nonce={nonce} localeSource={localeSource} />
+          </Section>
+        </ModuleTile>
 
-      <ModuleSlot prefs={prefs} id="global.heat">
-        <Section kind="world-heat" title={t('heat.world')} more={<More {...props} mode="world" />}
-          chips={maybeChip(dataChip(t, world, locale))} retry={retryActionOf(t, world)}>
-          <SectionBody state={world} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
-            {value => <WorldHeat {...props} value={value} />}
-          </SectionBody>
-        </Section>
-      </ModuleSlot>
+        <ModuleTile prefs={prefs} id="global.heat" wide>
+          <Section kind="world-heat" title={t('heat.world')} more={<More {...props} mode="world" />}
+            chips={maybeChip(dataChip(t, world, locale))} retry={retryActionOf(t, world)}>
+            <SectionBody state={world} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
+              {value => <WorldHeat {...props} value={value} />}
+            </SectionBody>
+          </Section>
+        </ModuleTile>
 
-      <ModuleSlot prefs={prefs} id="global.indices">
-      <Section
-        kind="global-indices"
-        title={t('section.globalIndices')}
-        chips={maybeChip(dataChip(t, world, locale))}
-        retry={retryActionOf(t, world)}
-      >
-        <SectionBody state={world} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
-          {(value) => (
-            <QuoteBoard
-              value={value}
-              groups={WORLD_GROUPS}
-              layout="regions"
-              t={t}
-              locale={locale}
-              {...(open === undefined
-                ? {}
-                : {
-                  onOpen: (id, quote) => {
-                    open({
-                      ...worldIndexTargetOf(id),
-                      name: t(`quote.${id}` as DictKey),
-                      price: quote.price,
-                      changePct: quote.changePct,
-                    });
-                  },
-                })}
-            />
-          )}
-        </SectionBody>
-      </Section>
-      </ModuleSlot>
+        <ModuleTile prefs={prefs} id="global.indices" wide>
+          <Section
+            kind="global-indices"
+            title={t('section.globalIndices')}
+            chips={maybeChip(dataChip(t, world, locale))}
+            retry={retryActionOf(t, world)}
+          >
+            <SectionBody state={world} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
+              {(value) => (
+                <QuoteBoard
+                  scene={SCENE_WORLD_INDICES}
+                  value={value}
+                  groups={WORLD_GROUPS}
+                  layout="regions"
+                  t={t}
+                  locale={locale}
+                  {...(open === undefined
+                    ? {}
+                    : {
+                      onOpen: (id, quote) => {
+                        open({
+                          ...worldIndexTargetOf(id),
+                          name: t(`quote.${id}` as DictKey),
+                          price: quote.price,
+                          changePct: quote.changePct,
+                        });
+                      },
+                    })}
+                />
+              )}
+            </SectionBody>
+          </Section>
+        </ModuleTile>
 
-      <ModuleSlot prefs={prefs} id="global.futures">
-      <Section
-        kind="index-futures"
-        title={t('section.indexFutures')}
-        chips={maybeChip(dataChip(t, futures, locale))}
-        retry={retryActionOf(t, futures)}
-      >
-        <SectionBody state={futures} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
-          {(value) => (
-            <QuoteBoard
-              value={value}
-              groups={INDEX_FUTURES_GROUP}
-              t={t}
-              locale={locale}
-              {...(open === undefined
-                ? {}
-                : {
-                  onOpen: (id, quote) => {
-                    open({
-                      ...futuresInstrumentOf(id),
-                      template: 'market:index',
-                      name: t(`quote.${id}` as DictKey),
-                      price: quote.price,
-                      changePct: quote.changePct,
-                    });
-                  },
-                })}
-            />
-          )}
-        </SectionBody>
-      </Section>
-      </ModuleSlot>
+        <ModuleTile prefs={prefs} id="global.futures">
+          <Section
+            kind="index-futures"
+            title={t('section.indexFutures')}
+            chips={maybeChip(dataChip(t, futures, locale))}
+            retry={retryActionOf(t, futures)}
+          >
+            <SectionBody state={futures} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
+              {(value) => (
+                <QuoteBoard
+                  scene={SCENE_FUTURES}
+                  value={value}
+                  groups={INDEX_FUTURES_GROUP}
+                  t={t}
+                  locale={locale}
+                  {...(open === undefined
+                    ? {}
+                    : {
+                      onOpen: (id, quote) => {
+                        open({
+                          ...futuresInstrumentOf(id),
+                          template: 'market:index',
+                          name: t(`quote.${id}` as DictKey),
+                          price: quote.price,
+                          changePct: quote.changePct,
+                        });
+                      },
+                    })}
+                />
+              )}
+            </SectionBody>
+          </Section>
+        </ModuleTile>
 
-      <ModuleSlot prefs={prefs} id="global.movers">
-        <OverseasMoversBoard
-          sceneId={SCENE_US_MOVERS}
-          params={US_MOVERS_PARAMS}
-          titleKey="section.usMovers"
-          kind="us-movers"
-          emptyHintKey="movers.usEmpty"
-          data={data}
-          nonce={nonce}
-          localeSource={localeSource}
-          {...(open === undefined ? {} : { onOpenInstrument: open })}
-          targetOf={(row) => ({ venue: 'eastmoney.us.stock', ticker: row.code.toUpperCase() })}
-          template="market:index"
-        />
-        <OverseasMoversBoard
-          sceneId={SCENE_HK_MOVERS}
-          params={HK_MOVERS_PARAMS}
-          titleKey="section.hkMovers"
-          kind="hk-movers"
-          emptyHintKey="movers.hkEmpty"
-          data={data}
-          nonce={nonce}
-          localeSource={localeSource}
-          {...(open === undefined ? {} : { onOpenInstrument: open })}
-          targetOf={(row) => ({ venue: 'eastmoney.hk.stock', ticker: row.code })}
-          template="market:index"
-        />
-      </ModuleSlot>
-
+        <ModuleTile prefs={prefs} id="global.movers" full>
+          <ModuleGrid columns={2}>
+            <ModuleTile id="global.us-movers" scenes={[SCENE_US_MOVERS]}>
+              <OverseasMoversBoard
+                sceneId={SCENE_US_MOVERS}
+                params={US_MOVERS_PARAMS}
+                titleKey="section.usMovers"
+                kind="us-movers"
+                emptyHintKey="movers.usEmpty"
+                data={data}
+                nonce={nonce}
+                localeSource={localeSource}
+                {...(open === undefined ? {} : { onOpenInstrument: open })}
+                targetOf={(row) => ({ venue: 'eastmoney.us.stock', ticker: row.code.toUpperCase() })}
+                template="market:index"
+              />
+            </ModuleTile>
+            <ModuleTile id="global.hk-movers" scenes={[SCENE_HK_MOVERS]}>
+              <OverseasMoversBoard
+                sceneId={SCENE_HK_MOVERS}
+                params={HK_MOVERS_PARAMS}
+                titleKey="section.hkMovers"
+                kind="hk-movers"
+                emptyHintKey="movers.hkEmpty"
+                data={data}
+                nonce={nonce}
+                localeSource={localeSource}
+                {...(open === undefined ? {} : { onOpenInstrument: open })}
+                targetOf={(row) => ({ venue: 'eastmoney.hk.stock', ticker: row.code })}
+                template="market:index"
+              />
+            </ModuleTile>
+          </ModuleGrid>
+        </ModuleTile>
+      </ModuleGrid>
       <LayoutFooter pageKey="global" localeSource={localeSource} />
     </div>
   );

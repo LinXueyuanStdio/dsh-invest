@@ -9,43 +9,57 @@ export const CARD_CSS = `
   column-gap: 12px;
 }
 
-.dsh-invest-market-module-grid[data-measured='true'] {
-  grid-auto-rows: ${MASONRY_ROW_HEIGHT}px;
-}
-
 .dsh-invest-market-module-grid > .dsh-invest-market-module {
   min-width: 0;
   padding-bottom: 10px;
+  container-type: inline-size;
 }
 
-.dsh-invest-market-module:empty { display: none; }
+.dsh-invest-market-module:empty,
+.dsh-invest-market-module-grid:empty { display: none; }
+.dsh-invest-market-module-grid > [data-full='true'] { grid-column: 1 / -1; }
+.dsh-invest-market-module-grid > .dsh-invest-market-module > .dsh-invest-market-card {
+  background: var(--market-card);
+  border: 1px solid var(--market-border);
+  border-radius: 10px;
+  padding: 10px;
+}
 
+/* 单列保留自然行高。窄屏加载多层榜单时不需要等待逐层测量。 */
 @container (min-width: 660px) {
+  .dsh-invest-market-module-grid[data-measured='true'] {
+    grid-auto-rows: ${MASONRY_ROW_HEIGHT}px;
+  }
+  .dsh-invest-market-module-grid[data-measured='true'] > .dsh-invest-market-module {
+    grid-row-end: span var(--market-rows);
+  }
   .dsh-invest-market-module-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(min(2, var(--market-columns)), minmax(0, 1fr));
     grid-auto-flow: dense;
   }
   .dsh-invest-market-module-grid > [data-wide='true'] { grid-column: span 2; }
 }
 
 @container (min-width: 980px) {
-  .dsh-invest-market-module-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dsh-invest-market-module-grid { grid-template-columns: repeat(min(3, var(--market-columns)), minmax(0, 1fr)); }
 }
 
 @container (min-width: 1300px) {
-  .dsh-invest-market-module-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dsh-invest-market-module-grid { grid-template-columns: repeat(min(4, var(--market-columns)), minmax(0, 1fr)); }
 }
 
 @container (min-width: 1620px) {
+  .dsh-invest-market-module-grid:has(> [data-module-slot='etf.rankings']) > [data-module-slot='etf.flow'] { grid-column: span 2; }
+  .dsh-invest-market-module-grid:has(> [data-module-slot='etf.flow']:not(:empty)) > [data-module-slot='etf.rankings'] { grid-column: span 3; }
   .dsh-invest-market-module-grid > [data-module-slot='a-share.hotspots'] {
     grid-column: span 2;
   }
-  .dsh-invest-market-module-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .dsh-invest-market-module-grid { grid-template-columns: repeat(min(5, var(--market-columns)), minmax(0, 1fr)); }
   .dsh-invest-market-module-grid > [data-module-slot='a-share.movers'] { grid-column: span 3; }
 }
 
 @container (min-width: 1940px) {
-  .dsh-invest-market-module-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .dsh-invest-market-module-grid { grid-template-columns: repeat(min(6, var(--market-columns)), minmax(0, 1fr)); }
   .dsh-invest-market-module-grid > [data-module-slot='a-share.sector-heat'] { grid-column: span 3; }
   .dsh-invest-market-module-grid > [data-module-slot='a-share.movers'] { grid-column: span 4; }
 }
@@ -152,41 +166,15 @@ export const CARD_CSS = `
 }
 .dsh-invest-market-module-grid .dsh-invest-market-valuation-asof { grid-column: 1 / -1; text-align: end; }
 
-/* 大屏分组看预测市场，搜索后的单条分类也维持正常卡宽。 */
+/* 分类目录不启动行情订阅。 */
 .dsh-invest-market-panel .dsh-invest-market-categories {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
 }
-@container (min-width: 1300px) {
-  .dsh-invest-market-page:has(> [data-module-slot^='prediction.']) {
-    flex-flow: row wrap;
-    align-items: flex-start;
-  }
-  .dsh-invest-market-module[data-module-slot^='prediction.'] {
-    flex: 1 1 400px;
-    container-type: inline-size;
-  }
-  .dsh-invest-market-page:has(> [data-module-slot^='prediction.']) > .dsh-invest-market-layout-footer {
-    flex-basis: 100%;
-  }
+.dsh-invest-market-overseas .dsh-invest-market-valuations {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
 }
-
-/* 双榜与估值并排。关掉估值或未配置时，榜单仍能用满两列。 */
-@container (min-width: 1000px) {
-  .dsh-invest-market-overseas {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: start;
-  }
-  .dsh-invest-market-overseas > * { grid-column: 1 / -1; }
-  .dsh-invest-market-overseas:has(> [data-module-slot$='.valuation']:not(:empty)) > [data-module-slot$='.movers'] {
-    grid-column: span 2;
-  }
-  .dsh-invest-market-overseas:has(> [data-module-slot$='.movers']) > [data-module-slot$='.valuation'] {
-    grid-column: span 1;
-  }
-  .dsh-invest-market-overseas .dsh-invest-market-valuations {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  }
+.dsh-invest-market-overseas .dsh-invest-market-module-grid:not(:has(> [data-module-slot$='.valuation']:not(:empty))) > [data-module-slot$='.movers'] {
+  grid-column: 1 / -1;
 }
 
 /* 单列榜单超过两张卡宽时拆列；窄卡仍保留原来的逐行排名。 */
@@ -205,7 +193,7 @@ export const CARD_CSS = `
 
 /* 独立龙虎榜、基金档案与研究目录。保留自然的 DOM/键盘顺序。 */
 @container (min-width: 660px) {
-  .dsh-invest-market-page > .dsh-invest-market-section[data-section='lhb'] .dsh-invest-market-rows,
+  .dsh-invest-market-module[data-scene='market:a-share-lhb'] .dsh-invest-market-section[data-section='lhb'] .dsh-invest-market-rows,
   .dsh-invest-market-panel .dsh-invest-market-etf-profiles,
   .dsh-invest-market-panel .dsh-invest-market-research {
     display: grid;
@@ -218,7 +206,7 @@ export const CARD_CSS = `
     background: transparent;
     overflow: visible;
   }
-  .dsh-invest-market-page > .dsh-invest-market-section[data-section='lhb'] .dsh-invest-market-limit-up-row,
+  .dsh-invest-market-module[data-scene='market:a-share-lhb'] .dsh-invest-market-section[data-section='lhb'] .dsh-invest-market-limit-up-row,
   .dsh-invest-market-panel .dsh-invest-market-etf-profiles .dsh-invest-market-profile,
   .dsh-invest-market-panel .dsh-invest-market-research > .dsh-invest-market-research-line,
   .dsh-invest-market-panel .dsh-invest-market-research > .dsh-invest-market-reading-item,
@@ -255,7 +243,7 @@ export const CARD_CSS = `
 
 @media (hover: hover) {
   .dsh-invest-market-panel .dsh-invest-market-research > button.dsh-invest-market-research-line:hover,
-  .dsh-invest-market-page > .dsh-invest-market-section[data-section='lhb'] .dsh-invest-market-limit-up-row.is-clickable:hover {
+  .dsh-invest-market-module[data-scene='market:a-share-lhb'] .dsh-invest-market-section[data-section='lhb'] .dsh-invest-market-limit-up-row.is-clickable:hover {
     background: var(--market-card-hover);
   }
 }

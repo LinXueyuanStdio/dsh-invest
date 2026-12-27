@@ -4,9 +4,6 @@
  * 场景是**应用拥有**的契约：id、载荷版本与校验都在这里；provider 只自荐“我能以
  * 版本 1 供这个场景”。核心不认识“全球行情/涨跌家数”的含义，只按 id join。
  *
- * 第一版迁五个场景（A 股指数、涨跌家数、加密市值榜、全球快照、指数估值）。其余 dataset 仍按
- * 旧 id 直连，页面行为不变；等第二个源出现再迁，避免为了迁移而迁移。
- *
  * ⚠️ provider 侧的绑定（`integrations/dsh-invest-provider-*`）把
  * `sceneVersion: 1` 写死在自己的源码里。改载荷形状必须同时升这里的 `version`
  * 与 provider 的绑定版本，否则旧绑定自动退出候选（页面会显示 not-covered）。
@@ -207,7 +204,7 @@ export function validateBreadth(data: unknown): Verdict {
   return true;
 }
 
-/** 行情页第一版接的场景。 */
+/** 行情卡片与详情页的场景。 */
 export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...CLOSE_SCENES,
   ...RESEARCH_SCENES,
@@ -244,6 +241,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_CRYPTO_TOP,
+    order: ['coingecko:top-coins', 'binance:top-tickers'],
     version: MARKET_SCENE_VERSION,
     title: scenePath('crypto', { zh: '加密市值榜', en: 'Crypto market-cap ranking' }),
     validate: validateTopCoins,

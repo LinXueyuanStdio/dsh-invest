@@ -1,3 +1,5 @@
+import { ModuleGrid, ModuleTile } from './module-slot.tsx';
+import type { CardId } from '../card-scenes.ts';
 import { useState, type ReactNode } from 'react';
 import type { Translate } from '../i18n.ts';
 import type { ModulePrefsView } from '../module-prefs.ts';
@@ -6,7 +8,7 @@ import type { ModulePrefsView } from '../module-prefs.ts';
 export function RankingLanes({ prefs, t, lanes }: {
   prefs: ModulePrefsView;
   t: Translate;
-  lanes: readonly { id: string; title: string; content: ReactNode }[];
+  lanes: readonly { id: CardId; title: string; content: ReactNode }[];
 }): ReactNode {
   const [selection, select] = useState<string>();
   const visible = lanes.filter(lane => prefs.enabled(lane.id))
@@ -23,10 +25,12 @@ export function RankingLanes({ prefs, t, lanes }: {
           ))}
         </div>
       )}
-      {visible.map(({ id, content }) => (
-        <div key={id} data-module-slot={id} data-current={active.id === id} className="dsh-invest-market-module"
-          onFocus={() => select(id)}>{content}</div>
-      ))}
+      <ModuleGrid columns={visible.length}>
+        {visible.map(({ id, content }) => (
+          <ModuleTile key={id} id={id} prefs={prefs} current={active.id === id}
+            onFocus={() => select(id)}>{content}</ModuleTile>
+        ))}
+      </ModuleGrid>
     </div>
   );
 }

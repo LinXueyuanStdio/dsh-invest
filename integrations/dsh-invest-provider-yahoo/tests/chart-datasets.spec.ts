@@ -113,7 +113,8 @@ it('入口默认只注册行情与研究数据，显式开启才有私人 RSS', 
     return providers.map((p) => p.id);
   }
   try {
-    const ids = ['yahoo:global-quotes', 'yahoo:corporate-actions', 'yahoo:adjusted-closes', 'yahoo:market-info', 'yahoo:extended-hours', 'yahoo:financials', 'yahoo:trending'];
+    const ids = ['yahoo:global-quotes', 'yahoo:corporate-actions', 'yahoo:adjusted-closes', 'yahoo:market-info', 'yahoo:extended-hours', 'yahoo:financials', 'yahoo:trending',
+      'yahoo:futures', 'yahoo:metals', ...['vix', 'dxy', 'us10y', 'wti', 'brent', 'gold'].map(id => 'yahoo:cross-asset-' + id)];
     expect(datasets()).toEqual(ids);
     expect(datasets('1')).toEqual([...ids, 'yahoo:finance-news']);
   } finally {

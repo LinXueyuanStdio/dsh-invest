@@ -9,11 +9,13 @@
  * @module dsh-invest-market/client/tabs/convertible-tab
  */
 
+import { ScenePanel } from '../components/module-slot.tsx';
+import { YIELD_SCENE } from '../../shared/yields.ts';
+import { CARD_SCENES, type CardId } from '../card-scenes.ts';
 import { useState, type ReactNode } from 'react';
 import { PriceBars } from '../components/rank-bars.tsx';
 import { BondCurves } from '../components/yield-curves.tsx';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
-import { SCENE_CONVERTIBLE_RANKING } from '../../shared/board-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { RankingLanes } from '../components/ranking-lanes.tsx';
@@ -101,7 +103,7 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
         data-segment={value ? 'curve' : 'convertibles'} key={String(value)} aria-pressed={value === curve}
         onClick={() => choose(value)}>{t(value ? 'depth.curve' : 'section.convertibles')}</button>)}
     </div>
-    {curve ? <BondCurves page={props} /> : <Convertibles {...props} />}
+    {curve ? <ScenePanel scene={YIELD_SCENE.id}><BondCurves page={props} /></ScenePanel> : <Convertibles {...props} />}
   </div>;
 }
 
@@ -109,14 +111,14 @@ function Convertibles(props: MarketTabProps) {
   const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('convertible');
-  const amount = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('convertible.amount') });
-  const gainers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('convertible.gainers') });
-  const losers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('convertible.losers') });
+  const amount = useDataset<ConvertiblesPayload>(data, CARD_SCENES['convertible.amount'][0], CONVERTIBLE_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('convertible.amount') });
+  const gainers = useDataset<ConvertiblesPayload>(data, CARD_SCENES['convertible.gainers'][0], CONVERTIBLE_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('convertible.gainers') });
+  const losers = useDataset<ConvertiblesPayload>(data, CARD_SCENES['convertible.losers'][0], CONVERTIBLE_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('convertible.losers') });
   const states = [amount, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
   const open = props.onOpenInstrument;
-  const board = (id: string, title: string, module: string, state: DatasetState<ConvertiblesPayload>) => ({
+  const board = (id: CardId, title: string, module: string, state: DatasetState<ConvertiblesPayload>) => ({
     id, title, content: (
       <Card
         module={module}

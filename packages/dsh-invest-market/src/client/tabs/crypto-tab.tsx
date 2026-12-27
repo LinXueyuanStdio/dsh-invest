@@ -8,6 +8,7 @@
  * @module dsh-invest-market/client/tabs/crypto-tab
  */
 
+import { CARD_SCENES, type CardId } from '../card-scenes.ts';
 import { useState, type ReactNode } from 'react';
 import { CoinBars } from '../components/rank-bars.tsx';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
@@ -15,9 +16,7 @@ import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { CryptoDerivatives } from '../components/modules/crypto-derivatives.tsx';
 import { RankingLanes } from '../components/ranking-lanes.tsx';
-import { ModuleSlot } from '../components/module-slot.tsx';
-import { SCENE_CRYPTO_TOP } from '../../shared/scenes.ts';
-import { SCENE_CRYPTO_GLOBAL } from '../../shared/surface-scenes.ts';
+import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
 import {
   COIN_GAINERS_PARAMS,
   COIN_LOSERS_PARAMS,
@@ -162,18 +161,18 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
   const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('crypto');
-  const stats = useDataset<GlobalStatsPayload>(data, SCENE_CRYPTO_GLOBAL, undefined, nonce, {
+  const stats = useDataset<GlobalStatsPayload>(data, CARD_SCENES['crypto.stats'][0], undefined, nonce, {
     enabled: prefs.enabled('crypto.stats'),
   });
-  const cap = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_MARKET_CAP_PARAMS, nonce, { enabled: prefs.enabled('crypto.market-cap') });
-  const volume = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_VOLUME_PARAMS, nonce, { enabled: prefs.enabled('crypto.volume') });
-  const gainers = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('crypto.gainers') });
-  const losers = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('crypto.losers') });
+  const cap = useDataset<TopCoinsPayload>(data, CARD_SCENES['crypto.market-cap'][0], COIN_MARKET_CAP_PARAMS, nonce, { enabled: prefs.enabled('crypto.market-cap') });
+  const volume = useDataset<TopCoinsPayload>(data, CARD_SCENES['crypto.volume'][0], COIN_VOLUME_PARAMS, nonce, { enabled: prefs.enabled('crypto.volume') });
+  const gainers = useDataset<TopCoinsPayload>(data, CARD_SCENES['crypto.gainers'][0], COIN_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('crypto.gainers') });
+  const losers = useDataset<TopCoinsPayload>(data, CARD_SCENES['crypto.losers'][0], COIN_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('crypto.losers') });
   const states = [stats, cap, volume, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
   const open = props.onOpenInstrument;
-  const board = (id: string, title: string, module: string, state: DatasetState<TopCoinsPayload>) => ({
+  const board = (id: CardId, title: string, module: string, state: DatasetState<TopCoinsPayload>) => ({
     id, title, content: (
       <Card
         module={module}
@@ -182,6 +181,7 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
         chips={maybeChip(dataChip(t, state, locale))}
         retry={retryActionOf(t, state)?.onClick}
       >
+        {state.status === 'ready' && state.source === 'binance:top-tickers' && <small>{t('crypto.binanceRanking')}</small>}
         <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={5} />}>
           {(value) => (
             <CoinRows benchmark={stats.status === 'ready' ? stats.value.marketCapChangePct24h : undefined} ranking={module} rows={listOf(value.rows)} t={t} locale={locale} {...(open === undefined ? {} : { onOpenInstrument: open })} />
@@ -193,24 +193,26 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
 
   return (
     <div className="dsh-invest-market-page">
-      <Section
-        kind="crypto"
-        title={t('section.crypto')}
-        chips={maybeChip(dataChip(t, stats, locale))}
-        retry={retryActionOf(t, stats)}
-      >
-        <ModuleSlot prefs={prefs} id="crypto.stats">
-          <SectionBody state={stats} t={t} closed={false} skeleton={<SkeletonRows rows={1} />}>
-            {(value) => <StatsStrip value={value} t={t} locale={locale} />}
-          </SectionBody>
-        </ModuleSlot>
-        <RankingLanes prefs={prefs} t={t} lanes={[
-          board('crypto.market-cap', t('crypto.byMarketCap'), 'coin-cap', cap),
-          board('crypto.volume', t('crypto.byVolume'), 'coin-volume', volume),
-          board('crypto.gainers', t('crypto.gainers'), 'coin-gainers', gainers),
-          board('crypto.losers', t('crypto.losers'), 'coin-losers', losers),
-        ]} />
-      </Section>
+      <ModuleGrid columns={1}>
+        <ModuleTile prefs={prefs} id="crypto.stats" full>
+          <Section
+            kind="crypto"
+            title={t('section.crypto')}
+            chips={maybeChip(dataChip(t, stats, locale))}
+            retry={retryActionOf(t, stats)}
+          >
+            <SectionBody state={stats} t={t} closed={false} skeleton={<SkeletonRows rows={1} />}>
+              {(value) => <StatsStrip value={value} t={t} locale={locale} />}
+            </SectionBody>
+          </Section>
+        </ModuleTile>
+      </ModuleGrid>
+      <RankingLanes prefs={prefs} t={t} lanes={[
+        board('crypto.market-cap', t('crypto.byMarketCap'), 'coin-cap', cap),
+        board('crypto.volume', t('crypto.byVolume'), 'coin-volume', volume),
+        board('crypto.gainers', t('crypto.gainers'), 'coin-gainers', gainers),
+        board('crypto.losers', t('crypto.losers'), 'coin-losers', losers),
+      ]} />
       <CryptoDerivatives
         data={data}
         localeSource={localeSource}

@@ -1,3 +1,4 @@
+import { ScenePanel } from './module-slot.tsx';
 import { useState, type ReactNode } from 'react';
 import { SCENE_OPTION_CHAIN } from '../../shared/instrument-scenes.ts';
 import { formatCount, formatPct, toneOf } from '../format.ts';
@@ -96,7 +97,7 @@ export function OptionChain({ ctx }: { ctx: MarketTabProps }): ReactNode {
   const state = useDataset<OptionChainPayload>(ctx.data, SCENE_OPTION_CHAIN, params, ctx.nonce,
     { enabled: ctx.active });
   return (
-    <Section kind="option-chain" title={t(month === undefined ? 'options.near' : 'options.chain')} chips={maybeChip(dataChip(t, state, locale))}
+    <ScenePanel scene={SCENE_OPTION_CHAIN}><Section kind="option-chain" title={t(month === undefined ? 'options.near' : 'options.chain')} chips={maybeChip(dataChip(t, state, locale))}
       retry={retryActionOf(t, state)}>
       <div className="dsh-invest-market-segments" role="group" aria-label={t('options.underlying')}>
         {OPTION_UNDERLYINGS.map(code => (
@@ -141,6 +142,6 @@ export function OptionChain({ ctx }: { ctx: MarketTabProps }): ReactNode {
           </>;
         }}
       </SectionBody>
-    </Section>
+    </Section></ScenePanel>
   );
 }

@@ -11,8 +11,13 @@
  * @module dsh-invest-market/client/category-meta
  */
 
-import { PREDICTION_VENUES, predictionScene } from '../shared/prediction-scenes.ts';
+import { CARD_SCENES } from './card-scenes.ts';
 import type { CategoryMeta, MarketCategoryId } from './types.ts';
+
+/** 静态目录只列场景，组件按需订阅。 */
+function cardScenes(category: MarketCategoryId): string[] {
+  return [...new Set(Object.entries(CARD_SCENES).filter(([id]) => id.startsWith(category + '.')).flatMap(([, ids]) => [...ids]))];
+}
 
 /** 行情分类的 id，顺序就是 tablist 与全部分类页的顺序。 */
 export const MARKET_CATEGORY_IDS: readonly MarketCategoryId[] = [
@@ -40,12 +45,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.global',
     summaryKey: 'category.global.summary',
     coverage: 'full',
-    datasets: [
-      'market:world-indices',
-      'market:futures',
-      'market:us-movers',
-      'market:hk-movers',
-    ],
+    datasets: cardScenes('global'),
   },
   {
     id: 'a-share',
@@ -55,10 +55,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     datasets: [
       'market:auction-benchmark', 'market:limit-statistics', 'market:opened-limits',
       'market:limit-down', 'market:sector-directory', 'market:ipo-calendar',
-      'market:a-share-heat', 'market:a-share-indices', 'market:index-closes', 'market:intraday-trends', 'market:breadth',
-      'market:turnover', 'market:capital-flow', 'market:a-share-limit-up',
-      'market:a-share-movers', 'market:hotspots', 'market:hot-sectors',
-      'market:limit-pools', 'market:sector-flow', 'market:skyrocket',
+      ...cardScenes('a-share'), 'market:skyrocket',
       'market:abnormal-stocks', 'market:ladder', 'market:anomalies',
       'market:hot-reason', 'market:hot-history', 'market:trading-days',
     ],
@@ -69,7 +66,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     summaryKey: 'category.hk.summary',
     coverage: 'partial',
     datasets: [
-      'market:hk-quotes', 'market:hk-applications', 'market:hk-ipo',
+      ...cardScenes('hk'), 'market:hk-applications', 'market:hk-ipo',
       'market:hk-issue',
     ],
   },
@@ -78,32 +75,21 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.us',
     summaryKey: 'category.us.summary',
     coverage: 'partial',
-    datasets: ['market:us-quotes'],
+    datasets: cardScenes('us'),
   },
   {
     id: 'crypto',
     titleKey: 'category.crypto',
     summaryKey: 'category.crypto.summary',
     coverage: 'full',
-    datasets: [
-      'market:crypto-top',
-      'market:crypto-global',
-      'market:crypto-liquidation-rank',
-      'market:crypto-exchange-rank',
-      'market:crypto-perp-pairs',
-      'market:crypto-long-short',
-      'market:crypto-etf-flows',
-      'market:crypto-max-pain',
-      'market:crypto-exchange-balance',
-      'market:crypto-basis',
-    ],
+    datasets: cardScenes('crypto'),
   },
   {
     id: 'prediction',
     titleKey: 'category.prediction',
     summaryKey: 'category.prediction.summary',
     coverage: 'partial',
-    datasets: PREDICTION_VENUES.map(predictionScene),
+    datasets: cardScenes('prediction'),
   },
   {
     id: 'etf',
@@ -111,7 +97,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     summaryKey: 'category.etf.summary',
     coverage: 'partial',
     datasets: [
-      'market:etf-ranking', 'market:etf-closes', 'market:etf-flow', 'market:fund-profile',
+      ...cardScenes('etf'), 'market:fund-profile',
       'market:fund-portfolio', 'market:fund-nav', 'market:fund-nav-snapshot',
       'market:fund-volatility', 'market:fund-returns', 'market:fund-drawdowns',
       'market:fund-indicators', 'market:fund-allocation', 'market:fund-industries',
@@ -162,7 +148,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.convertible',
     summaryKey: 'category.convertible.summary',
     coverage: 'partial',
-    datasets: ['market:convertible-ranking', 'market:yield-curves'],
+    datasets: [...cardScenes('convertible'), 'market:yield-curves'],
   },
   {
     id: 'all',

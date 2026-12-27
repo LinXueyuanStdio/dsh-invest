@@ -10,10 +10,11 @@
 
 import type { ReactNode } from 'react';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
+import { CARD_SCENES } from '../card-scenes.ts';
 import { SCENE_ETF_RANKING } from '../../shared/board-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
-import { ModuleSlot } from '../components/module-slot.tsx';
+import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
 import {
   ETF_AMOUNT_PARAMS,
   ETF_GAINERS_PARAMS,
@@ -61,9 +62,9 @@ export function EtfTab(props: MarketTabProps): ReactNode {
   const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('etf');
-  const amount = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('etf.amount') });
-  const gainers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('etf.gainers') });
-  const losers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('etf.losers') });
+  const amount = useDataset<EtfQuotesPayload>(data, CARD_SCENES['etf.amount'][0], ETF_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('etf.amount') });
+  const gainers = useDataset<EtfQuotesPayload>(data, CARD_SCENES['etf.gainers'][0], ETF_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('etf.gainers') });
+  const losers = useDataset<EtfQuotesPayload>(data, CARD_SCENES['etf.losers'][0], ETF_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('etf.losers') });
   const states = [amount, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
@@ -95,29 +96,32 @@ export function EtfTab(props: MarketTabProps): ReactNode {
 
   return (
     <div className="dsh-invest-market-page">
-      <ModuleSlot prefs={prefs} id="etf.flow">
-        <EtfDashboard page={props} amount={amount} />
-      </ModuleSlot>
-      {lanes.length === 0 ? null : (
-        <div style={{ order: Math.min(...lanes.map((lane) => prefs.order('etf.' + lane.id))) }}>
-          <Section kind="etf" title={t('section.etf')}>
-            {prefs.enabled('etf.amount') && amount.status === 'ready' && (
-              <PeriodReturns page={props} kind="etf" t={t} instruments={listOf(amount.value.rows)
-                .slice(0, 10).map(row => ({ ticker: row.code, name: row.name }))} />
-            )}
-            <EtfBoard
-              lanes={lanes}
-              locale={locale}
-              t={t}
-              {...(openRow === undefined ? {} : { onOpen: openRow })}
-            />
-          </Section>
-        </div>
-      )}
+      <ModuleGrid columns={5}>
+        <ModuleTile prefs={prefs} id="etf.flow" full>
+          <EtfDashboard page={props} amount={amount} />
+        </ModuleTile>
+        {lanes.length === 0 ? null : (
+          <ModuleTile id="etf.rankings" scenes={[SCENE_ETF_RANKING]} full
+            order={Math.min(...lanes.map((lane) => prefs.order('etf.' + lane.id)))}>
+            <Section kind="etf" title={t('section.etf')}>
+              {prefs.enabled('etf.amount') && amount.status === 'ready' && (
+                <PeriodReturns page={props} kind="etf" t={t} instruments={listOf(amount.value.rows)
+                  .slice(0, 10).map(row => ({ ticker: row.code, name: row.name }))} />
+              )}
+              <EtfBoard
+                lanes={lanes}
+                locale={locale}
+                t={t}
+                {...(openRow === undefined ? {} : { onOpen: openRow })}
+              />
+            </Section>
+          </ModuleTile>
+        )}
 
-      <ModuleSlot prefs={prefs} id="etf.profiles">
-        <EtfProfiles data={data} nonce={nonce} localeSource={localeSource} />
-      </ModuleSlot>
+        <ModuleTile prefs={prefs} id="etf.profiles" full>
+          <EtfProfiles data={data} nonce={nonce} localeSource={localeSource} />
+        </ModuleTile>
+      </ModuleGrid>
       <LayoutFooter pageKey="etf" localeSource={localeSource} />
     </div>
   );

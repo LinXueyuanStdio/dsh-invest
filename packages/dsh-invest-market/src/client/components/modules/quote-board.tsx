@@ -9,6 +9,7 @@
  * @module dsh-invest-market/client/components/modules/quote-board
  */
 
+import { ModuleGrid, ModuleTile } from '../module-slot.tsx';
 import { MetalComparison } from '../metal-comparison.tsx';
 import { QuoteComparison } from '../quote-comparison.tsx';
 import { useState, type ReactNode } from 'react';
@@ -117,6 +118,7 @@ export function QuoteBoard(props: {
   readonly t: Translate;
   readonly locale: string;
   readonly layout?: QuoteBoardLayout;
+  readonly scene: string;
   readonly onOpen?: (id: string, quote: OverseasQuote) => void;
 }): ReactNode {
   const { value, groups, t, locale } = props;
@@ -157,34 +159,38 @@ export function QuoteBoard(props: {
       </div>
       {groups[0]?.id === 'spot' && <MetalComparison quotes={byId} t={t} />}
       {compare && <QuoteComparison groups={groups} byId={byId} t={t} active={active} choose={choose} />}
-      {displayed.map((group) => (
-        <section key={group.id} className="dsh-invest-market-quote-region" data-group={group.id}>
-          {group.titleKey === undefined ? null : (
-            <h4 className="dsh-invest-market-quote-region-title">{t(group.titleKey)}</h4>
-          )}
-          <div className="dsh-invest-market-quote-grid">
-            {group.ids.map((id) => {
-              const quote = byId.get(id);
-              return (
-                <QuoteCell
-                  key={id}
-                  id={id}
-                  quote={quote}
-                  expanded={expanded}
-                  fund={group.id === 'etf'}
-                  t={t}
-                  locale={locale}
-                  {...(quote === undefined || props.onOpen === undefined
-                    ? {}
-                    : {
-                      onOpen: () => { props.onOpen?.(id, quote); },
-                    })}
-                />
-              );
-            })}
-          </div>
-        </section>
-      ))}
+      <ModuleGrid columns={displayed.length}>
+        {displayed.map((group) => (
+          <ModuleTile key={group.id} id={group.id} scenes={[props.scene]}>
+            <section className="dsh-invest-market-quote-region" data-group={group.id}>
+              {group.titleKey === undefined ? null : (
+                <h4 className="dsh-invest-market-quote-region-title">{t(group.titleKey)}</h4>
+              )}
+              <div className="dsh-invest-market-quote-grid">
+                {group.ids.map((id) => {
+                  const quote = byId.get(id);
+                  return (
+                    <QuoteCell
+                      key={id}
+                      id={id}
+                      quote={quote}
+                      expanded={expanded}
+                      fund={group.id === 'etf'}
+                      t={t}
+                      locale={locale}
+                      {...(quote === undefined || props.onOpen === undefined
+                        ? {}
+                        : {
+                          onOpen: () => { props.onOpen?.(id, quote); },
+                        })}
+                    />
+                  );
+                })}
+              </div>
+            </section>
+          </ModuleTile>
+        ))}
+      </ModuleGrid>
     </div>
   );
 }

@@ -68,7 +68,8 @@ describe('apply', () => {
     const fake = fakeCtx();
     apply(fake.ctx as never);
     expect(fake.datasets.map((one) => one.id)).toEqual(['infoway:metals']);
-    expect(fake.bindings).toHaveLength(1);
+    expect(fake.bindings).toHaveLength(2);
+    expect(fake.bindings[1]).toMatchObject({ scene: 'market:metals', source: 'infoway:metals' });
     expect(fake.bindings[0]).toMatchObject({
       scene: 'home:ranking:sina.metals',
       source: 'infoway:metals',

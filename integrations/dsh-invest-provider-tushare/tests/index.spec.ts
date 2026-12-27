@@ -112,7 +112,7 @@ describe('apply', () => {
     expect(inject).toEqual(['invest']);
   });
 
-  it('注册一份 venue、二十个 dataset 与一张配置卡片', () => {
+  it('注册一份 venue、二十一个 dataset 与一张配置卡片', () => {
     const { ctx, venues, datasets, backends } = fakeCtx();
     apply(ctx as never);
 
@@ -143,6 +143,8 @@ describe('apply', () => {
       'tushare:cyq',
       'tushare:index-valuation',
       'tushare:market-breadth',
+      'tushare:a-share-heat',
+      'tushare:limit-pools',
     ]);
     // 归属：provider 状态表据此把这些 dataset 归到本包。
     expect(datasets.every((one) => one.plugin === 'dsh-invest-provider-tushare')).toBe(true);
@@ -193,7 +195,7 @@ describe('场景自荐', () => {
     vi.stubEnv('TUSHARE_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(10);
+    expect(missing.bindings).toHaveLength(14);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,

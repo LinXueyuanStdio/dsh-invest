@@ -92,8 +92,9 @@ function validate(data: unknown): true | string {
   return true;
 }
 
-function entry(id: string, category: SceneCategoryId, zh: string, en: string): SceneDeclaration {
-  return { id, version: 1, title: scenePath(category, { zh, en }), validate };
+function entry(id: string, category: SceneCategoryId, zh: string, en: string, order?: string[]): SceneDeclaration {
+  return { id, version: 1, title: scenePath(category, { zh, en }), validate,
+    ...(order ? { order, budgetMs: 8_000 } : {}) };
 }
 
 export const MEMBER_REPORTS = {
@@ -127,7 +128,7 @@ export const RESEARCH_SCENES = [
   entry('instrument:cash-flow', 'a-share', '现金流量表', 'Cash flows'),
   entry('instrument:financial-indicators', 'a-share', '财务指标', 'Financial ratios'),
   entry('market:fund-nav', 'etf', '历史净值', 'NAV history'),
-  entry('market:fund-nav-snapshot', 'etf', '最新净值', 'Latest NAV'),
+  entry('market:fund-nav-snapshot', 'etf', '最新净值', 'Latest NAV', ['ths:api-fund-nav-snapshot', 'eastmoney:fund-net-value']),
   entry('market:fund-volatility', 'etf', '净值波动', 'NAV volatility'),
   entry('market:fund-returns', 'etf', '区间收益', 'Returns'),
   entry('market:fund-drawdowns', 'etf', '最大回撤', 'Max drawdown'),
@@ -177,12 +178,12 @@ export const RESEARCH_SCENES = [
   entry('instrument:notices', 'a-share', '公告列表', 'Announcements'),
   entry('instrument:notice', 'a-share', '公告解读', 'Announcement notes'),
   entry('market:auction-benchmark', 'a-share', '竞价风向标', 'Opening auction'),
-  entry('market:limit-statistics', 'a-share', '涨停强度', 'Limit-up strength'),
-  entry('market:opened-limits', 'a-share', '炸板池', 'Reopened limits'),
-  entry('market:limit-down', 'a-share', '跌停池', 'Limit-down pool'),
+  entry('market:limit-statistics', 'a-share', '涨停强度', 'Limit-up strength', ['ths:api-limit-statistics', 'eastmoney:limit-pools']),
+  entry('market:opened-limits', 'a-share', '炸板池', 'Reopened limits', ['ths:api-limit-break', 'eastmoney:limit-pools']),
+  entry('market:limit-down', 'a-share', '跌停池', 'Limit-down pool', ['ths:api-limit-down', 'eastmoney:limit-pools']),
   entry('market:sector-directory', 'a-share', '板块目录', 'Sector directory'),
   entry('market:ipo-calendar', 'a-share', '新股日历', 'IPO calendar'),
-  entry('market:fund-profile', 'etf', '场外公募', 'Mutual funds'),
+  entry('market:fund-profile', 'etf', '场外公募', 'Mutual funds', ['ths:api-fund-profile', 'eastmoney:fund-profile']),
   entry('market:fund-portfolio', 'etf', '披露持仓', 'Disclosed holdings'),
   entry('market:futures-basis', 'futures', '主连基差', 'Continuous futures basis'),
   entry('market:futures-main', 'futures', '主力合约', 'Active contracts'),

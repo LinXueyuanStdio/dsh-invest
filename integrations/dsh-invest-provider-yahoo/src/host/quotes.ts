@@ -8,7 +8,7 @@ const BATCH = 16;
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 // chartPreviousClose is the day BEFORE the entire spark window, not yesterday.
-function readRow(item: unknown, requested: Set<string>) {
+function readRow(item: unknown, requested: Set<string>, session = false) {
   if (!record(item) || !Array.isArray(item.response)) return;
   const r = item.response[0];
   if (!record(r) || !record(r.meta)) return;
@@ -17,12 +17,13 @@ function readRow(item: unknown, requested: Set<string>) {
     currency,
     regularMarketTime,
     regularMarketPrice: price,
-    regularMarketChangePercent, previousClose,
+    regularMarketChangePercent,
     regularMarketDayHigh,
     regularMarketDayLow,
     regularMarketVolume,
     gmtoffset,
   } = r.meta;
+  const previousClose = r.meta.previousClose ?? (session ? r.meta.chartPreviousClose : undefined);
   const changePct = numberOf(regularMarketChangePercent) ?? (positive(previousClose) && positive(price)
     ? (price / previousClose - 1) * 100 : undefined);
   if (
@@ -59,15 +60,16 @@ function readRow(item: unknown, requested: Set<string>) {
 
 type SparkRow = NonNullable<ReturnType<typeof readRow>>;
 
-async function spark(port: EgressPort, symbols: readonly string[]) {
+export async function spark(port: EgressPort, symbols: readonly string[], session = false) {
   const requested = new Set(symbols);
-  const url = CHART_BASE + '/v7/finance/spark?range=1mo&interval=1d&symbols='
+  const window = session ? 'range=1d&interval=5m' : 'range=1mo&interval=1d';
+  const url = CHART_BASE + '/v7/finance/spark?' + window + '&symbols='
     + [...requested].map(encodeURIComponent).join(',');
   const data = await readYahoo(port, url, { 'User-Agent': 'dsh-invest-provider-yahoo/1.0', Accept: 'application/json' });
   if (!record(data) || !record(data.spark) || !Array.isArray(data.spark.result)) throw new YahooError('Invalid Yahoo spark', 'upstream-error');
   const rows = new Map<string, SparkRow>();
   for (const item of data.spark.result) {
-    const row = readRow(item, requested);
+    const row = readRow(item, requested, session);
     if (row) rows.set(row.symbol, row);
   }
   return rows;

@@ -130,17 +130,19 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
   }, 'infoway:datasets');
 
   if (typeof ctx.invest.provideSceneBinding === 'function') {
-    ctx.effect(() => ctx.invest.provideSceneBinding!({
-      scene: 'home:ranking:sina.metals',
-      sceneVersion: 1,
-      source: INFOWAY_METALS_DATASET,
-      plugin: PLUGIN_NAME,
-      available: async () => (await resolveKey({
-        credentials: () => ctx.invest.credentials,
-        environment: () => process.env,
-        credentialRef: () => settings().credentialRef,
-      })) !== undefined,
-    }), 'infoway:scene');
+    for (const scene of ['home:ranking:sina.metals', 'market:metals']) {
+      ctx.effect(() => ctx.invest.provideSceneBinding!({
+        scene,
+        sceneVersion: 1,
+        source: INFOWAY_METALS_DATASET,
+        plugin: PLUGIN_NAME,
+        available: async () => (await resolveKey({
+          credentials: () => ctx.invest.credentials,
+          environment: () => process.env,
+          credentialRef: () => settings().credentialRef,
+        })) !== undefined,
+      }), 'infoway:' + scene);
+    }
   }
 
   registerProviderConfig(ctx, (message) => log.warn(message), settings);

@@ -13,6 +13,7 @@
  * @module dsh-invest-provider-eastmoney/host/detail
  */
 
+import { fundUrl } from './fund-nav.ts';
 import type {
   DepthLevel,
   DepthSnapshot,
@@ -148,7 +149,6 @@ const F10_HEADERS = { 'user-agent': UA, referer: 'https://emweb.securities.eastm
  * 天天基金的 `fundf10` 页面是服务端渲染的 HTML，`fetchJson` 只能拿到 JSON，
  * 所以不能拿那两张页面；这两个 `.ashx` 是同一份数据在移动端的 JSON 面。
  */
-const FUND_API = 'https://fundmobapi.eastmoney.com/FundMApi';
 const FUND_HEADERS = { 'user-agent': UA, referer: 'https://fundf10.eastmoney.com/' };
 
 /**
@@ -180,11 +180,6 @@ const BID_PAIRS = [['f19', 'f20'], ['f17', 'f18'], ['f15', 'f16'], ['f13', 'f14'
 
 /** 卖一→卖五的字段对。 */
 const ASK_PAIRS = [['f39', 'f40'], ['f37', 'f38'], ['f35', 'f36'], ['f33', 'f34'], ['f31', 'f32']] as const;
-
-/** 基金资料 URL。 */
-function fundUrl(kind: 'FundDetailInformation' | 'FundBaseTypeInformation', code: string): string {
-  return `${FUND_API}/${kind}.ashx?FCODE=${code}&deviceid=Wap&plat=Wap&product=EFund&version=2.0.0`;
-}
 
 /**
  * 行情快照 URL。

@@ -38,6 +38,7 @@
       "dsh-invest/identity": ["../../packages/dsh-invest/src/identity.ts"],
       "dsh-invest/testing": ["../../packages/dsh-invest/src/testing.ts"],
       "dsh-invest-home": ["../../packages/dsh-invest-home/src/index.ts"],
+      "dsh-invest-home/card-id": ["../../packages/dsh-invest-home/src/card-id.ts"],
       "dsh-invest-home/client/service": ["../../packages/dsh-invest-home/src/client/service.ts"],
       "dsh-invest-market/scenes": ["../../packages/dsh-invest-market/src/shared/scenes.ts"]
     }

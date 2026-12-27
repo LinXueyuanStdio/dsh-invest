@@ -57,8 +57,8 @@ describe('infoway:metals', () => {
     const payload = await read(portFor(rowsOf(2000, 2100), rowsOf(25, 24))) as {
       quotes: unknown[]; unavailable: string[];
     };
-    expect(payload.quotes).toEqual([
-      { id: 'xau', price: 2100, changePct: 5 },
+    expect(payload.quotes).toMatchObject([
+      { id: 'xau', price: 2100, previousClose: 2000, change: 100, changePct: 5 },
       { id: 'xag', price: 24, changePct: -4 },
     ]);
     expect(payload.unavailable).toEqual([]);

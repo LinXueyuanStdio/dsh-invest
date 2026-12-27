@@ -38,6 +38,7 @@ export function AllCategoriesTab(props: MarketTabProps): ReactNode {
               type="button"
               className="dsh-invest-market-category-row"
               data-category={category.id}
+              data-scenes={category.datasets.join(' ')}
               data-coverage={category.coverage}
               aria-current={category.id === props.activeId ? 'page' : undefined}
               onClick={() => { props.selectTab(category.id); }}

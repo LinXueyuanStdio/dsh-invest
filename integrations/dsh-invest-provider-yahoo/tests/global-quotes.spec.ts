@@ -1,3 +1,4 @@
+import { marketBindings, marketDatasets } from '../src/host/market.ts';
 import { expect, it, vi } from 'vitest';
 import type { DatasetReadContext } from 'dsh-invest';
 import { globalQuotes } from '../src/host/quotes.ts';
@@ -126,4 +127,21 @@ it('单批 HTTP 失败不丢掉后续批次', async () => {
     params: { symbols: [...unavailable, 'AAPL'].join(',') }, port: { fetchJson }, signal: new AbortController().signal,
   });
   expect(result).toMatchObject({ unavailable, quotes: [{ symbol: 'AAPL' }] });
+});
+
+it('八个行情场景按各自标的读取，当日窗口才允许使用窗口前收，缺格不补零', async () => {
+  expect(marketBindings.map(b => b.scene)).toEqual(['market:futures', 'market:metals',
+    ...['vix', 'dxy', 'us10y', 'wti', 'brent', 'gold'].map(id => 'market:cross-asset:' + id)]);
+  const read = (id: string, symbol: string) => marketDatasets.find(d => d.id === id)!.read({
+    params: {}, signal: new AbortController().signal, port: { async fetchJson(url) {
+      expect(url).toContain('range=1d&interval=5m');
+      const meta = { symbol, currency: 'USD', gmtoffset: 0, regularMarketTime: 1704067200,
+        regularMarketPrice: 11, chartPreviousClose: 10 };
+      return { status: 200, body: { spark: { result: [{ symbol, response: [{ meta }] }] } } };
+    } },
+  });
+  expect(await read('yahoo:cross-asset-gold', 'GC=F')).toMatchObject({ id: 'gold', change: 1, changePct: 10 });
+  expect(await read('yahoo:metals', 'GC=F')).toMatchObject({ quotes: [{ id: 'gc' }],
+    unavailable: expect.arrayContaining(['xau', 'si']) });
+  await expect(read('yahoo:futures', 'ABC')).rejects.toThrow();
 });

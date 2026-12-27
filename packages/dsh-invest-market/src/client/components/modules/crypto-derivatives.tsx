@@ -7,23 +7,16 @@
  * @module dsh-invest-market/client/components/modules/crypto-derivatives
  */
 
+import { CARD_SCENES, type CardId } from '../../card-scenes.ts';
 import type { ReactNode } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { LocaleSource, Translate } from '../../i18n.ts';
 import { formatAmount, formatPct, formatSigned, toneOf, type Tone } from '../../format.ts';
 import { hiddenByConfiguration, useDataset, type DatasetState } from '../../use-dataset.ts';
 import { useModulePrefs } from '../../module-prefs.ts';
-import { ModuleSlot } from '../module-slot.tsx';
+import { ModuleGrid, ModuleTile } from '../module-slot.tsx';
 import { Sparkline } from '../sparkline.tsx';
 import {
-  SCENE_CRYPTO_BASIS,
-  SCENE_CRYPTO_ETF_FLOWS,
-  SCENE_CRYPTO_EXCHANGE_BALANCE,
-  SCENE_CRYPTO_EXCHANGE_RANK,
-  SCENE_CRYPTO_LIQUIDATION_RANK,
-  SCENE_CRYPTO_LONG_SHORT,
-  SCENE_CRYPTO_MAX_PAIN,
-  SCENE_CRYPTO_PERP_PAIRS,
   type CryptoBasisPayload,
   type CryptoEtfFlowsPayload,
   type CryptoExchangeBalancePayload,
@@ -376,10 +369,10 @@ function BasisBody(props: {
   );
 }
 
-/** 卡片外壳：ModuleSlot + Card + 数据态。 */
+/** 卡片外壳：ModuleTile + Card + 数据态。 */
 function Board<T>(props: {
   readonly prefs: ReturnType<typeof useModulePrefs>;
-  readonly id: string;
+  readonly id: CardId;
   readonly module: string;
   readonly title: string;
   readonly state: DatasetState<T>;
@@ -390,7 +383,7 @@ function Board<T>(props: {
 }): ReactNode {
   const { state, t } = props;
   return (
-    <ModuleSlot prefs={props.prefs} id={props.id}>
+    <ModuleTile prefs={props.prefs} id={props.id}>
       <Card
         module={props.module}
         title={props.title}
@@ -402,7 +395,7 @@ function Board<T>(props: {
           {props.children}
         </SectionBody>
       </Card>
-    </ModuleSlot>
+    </ModuleTile>
   );
 }
 
@@ -417,37 +410,37 @@ export function CryptoDerivatives(props: CryptoDerivativesProps): ReactNode {
   const prefs = useModulePrefs('crypto');
 
   const liquidation = useDataset<CryptoLiquidationPayload>(
-    data, SCENE_CRYPTO_LIQUIDATION_RANK, { limit: 12 }, nonce,
+    data, CARD_SCENES['crypto.liquidation-rank'][0], { limit: 12 }, nonce,
     { enabled: prefs.enabled('crypto.liquidation-rank') },
   );
   const exchangeRank = useDataset<CryptoExchangeRankPayload>(
-    data, SCENE_CRYPTO_EXCHANGE_RANK, { limit: 8 }, nonce,
+    data, CARD_SCENES['crypto.exchange-rank'][0], { limit: 8 }, nonce,
     { enabled: prefs.enabled('crypto.exchange-rank') },
   );
   const perpPairs = useDataset<CryptoPerpPairsPayload>(
-    data, SCENE_CRYPTO_PERP_PAIRS, { coin: 'BTC', limit: 8 }, nonce,
+    data, CARD_SCENES['crypto.perp-pairs'][0], { coin: 'BTC', limit: 8 }, nonce,
     { enabled: prefs.enabled('crypto.perp-pairs') },
   );
   const longShort = useDataset<CryptoLongShortPayload>(
-    data, SCENE_CRYPTO_LONG_SHORT,
+    data, CARD_SCENES['crypto.long-short'][0],
     { kind: 'global-account', exchange: 'Binance', symbol: 'BTCUSDT', interval: '1d', limit: 30 },
     nonce,
     { enabled: prefs.enabled('crypto.long-short') },
   );
   const etfFlows = useDataset<CryptoEtfFlowsPayload>(
-    data, SCENE_CRYPTO_ETF_FLOWS, { asset: 'bitcoin', days: 30 }, nonce,
+    data, CARD_SCENES['crypto.etf-flows'][0], { asset: 'bitcoin', days: 30 }, nonce,
     { enabled: prefs.enabled('crypto.etf-flows') },
   );
   const maxPain = useDataset<CryptoMaxPainPayload>(
-    data, SCENE_CRYPTO_MAX_PAIN, { coin: 'BTC', exchange: 'Deribit' }, nonce,
+    data, CARD_SCENES['crypto.max-pain'][0], { coin: 'BTC', exchange: 'Deribit' }, nonce,
     { enabled: prefs.enabled('crypto.max-pain') },
   );
   const balance = useDataset<CryptoExchangeBalancePayload>(
-    data, SCENE_CRYPTO_EXCHANGE_BALANCE, { coin: 'BTC', limit: 10 }, nonce,
+    data, CARD_SCENES['crypto.exchange-balance'][0], { coin: 'BTC', limit: 10 }, nonce,
     { enabled: prefs.enabled('crypto.exchange-balance') },
   );
   const basis = useDataset<CryptoBasisPayload>(
-    data, SCENE_CRYPTO_BASIS,
+    data, CARD_SCENES['crypto.basis'][0],
     { exchange: 'Binance', symbol: 'BTCUSDT', interval: '1d', limit: 30 },
     nonce,
     { enabled: prefs.enabled('crypto.basis') },
@@ -460,8 +453,11 @@ export function CryptoDerivatives(props: CryptoDerivativesProps): ReactNode {
 
   return (
     <Section kind="crypto-derivatives" title={t('section.cryptoDerivatives')}>
-      <p className="dsh-invest-market-section-note">{t('crypto.coinglassNote')}</p>
-      <div className="dsh-invest-market-lists">
+      <p className="dsh-invest-market-section-note">
+        {states.some(s => s.status === 'ready' && s.source !== 'binance:long-short') && t('crypto.coinglassNote')}
+        {longShort.status === 'ready' && longShort.source === 'binance:long-short' && ' ' + t('crypto.binanceRatio')}
+      </p>
+      <ModuleGrid columns={states.filter(s => !hiddenByConfiguration(s)).length}>
         {hiddenByConfiguration(liquidation) ? null : (
           <Board prefs={prefs} id="crypto.liquidation-rank" module="crypto-liquidation-rank"
             title={t('crypto.liquidationRank')} state={liquidation} t={t} locale={locale} rows={4}>
@@ -510,7 +506,7 @@ export function CryptoDerivatives(props: CryptoDerivativesProps): ReactNode {
             {(value) => <BasisBody value={value} t={t} locale={locale} />}
           </Board>
         )}
-      </div>
+      </ModuleGrid>
     </Section>
   );
 }

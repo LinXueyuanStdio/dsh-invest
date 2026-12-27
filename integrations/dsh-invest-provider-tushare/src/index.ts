@@ -43,7 +43,8 @@ import {
   toLimitUpScene,
   toMarginScene,
 } from './host/scene-adapt.ts';
-import { createBreadthDataset, MARKET_BREADTH_DATASET } from './host/breadth.ts';
+import { createLimitPools, LIMIT_POOLS, yesterdayReview } from './host/limit-pools.ts';
+import { createBreadthDataset, createHeatDataset, MARKET_BREADTH_DATASET } from './host/breadth.ts';
 import { INDEX_VALUATION_TS_CODES, LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { tushareManifests } from './shared/manifest.ts';
 
@@ -126,7 +127,7 @@ export function apply(ctx: InvestHostCtx): void {
     }
     try {
       return ctx.invest.provideDatasets(
-        [...tushareDatasets(options()), createBreadthDataset(options())]
+        [...tushareDatasets(options()), createBreadthDataset(options()), createHeatDataset(options()), createLimitPools(options())]
           .map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
       );
     } catch (error) {
@@ -186,24 +187,25 @@ export function apply(ctx: InvestHostCtx): void {
       }
     }, 'tushare:scene-lhb');
 
-    // 行情页涨跌家数的第二源；原源是东财。
-    ctx.effect(() => {
-      try {
-        return ctx.invest.provideSceneBinding!({
-          scene: 'market:breadth',
-          sceneVersion: 1,
-          source: MARKET_BREADTH_DATASET,
-          plugin: PLUGIN_NAME,
-          available: async () => (await resolveToken({
-            credentials: () => ctx.invest.credentials,
-            environment: () => process.env,
-          })) !== undefined,
-        });
-      } catch (error) {
-        log.warn(`注册涨跌家数场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
-        return undefined;
-      }
-    }, 'tushare:scene-breadth');
+    for (const [scene, source, adapt] of [
+      ['market:limit-pools', LIMIT_POOLS],
+      ['market:a-share-limit-up-review', LIMIT_POOLS, yesterdayReview],
+      ['market:breadth', MARKET_BREADTH_DATASET],
+      ['market:a-share-distribution', MARKET_BREADTH_DATASET],
+      ['market:a-share-heat', 'tushare:a-share-heat'],
+    ] as const) {
+      ctx.effect(() => {
+        try {
+          return ctx.invest.provideSceneBinding!({
+            scene, source, sceneVersion: 1, plugin: PLUGIN_NAME, ...(adapt ? { adapt } : {}),
+            available: async () => (await resolveToken(options())) !== undefined,
+          });
+        } catch (error) {
+          log.warn(`注册 ${scene} 场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+          return undefined;
+        }
+      }, 'tushare:' + scene);
+    }
 
     // 行情页 A 股「龙虎榜」的兜底：TuShare 的列名与主源不同，走 adapt。
     ctx.effect(() => {
@@ -293,5 +295,5 @@ export function apply(ctx: InvestHostCtx): void {
 
   registerProviderConfig(ctx, (message) => log.warn(message));
 
-  log.info('数据源 tushare 已注册（沪/深/北三份 venue：目录 + 日/周/月 K 线，前复权/后复权；二十个 dataset）');
+  log.info('数据源 tushare 已注册（沪/深/北三份 venue：目录 + 日/周/月 K 线，前复权/后复权）');
 }

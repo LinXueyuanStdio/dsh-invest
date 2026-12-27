@@ -198,7 +198,7 @@ import {
 } from '../shared/datasets.ts';
 import { CATALOG_HOSTS, CATALOG_UT, instrumentTargetOf, KLINE_BASE, KLINE_UT, venueOfCode } from '../shared/descriptor.ts';
 import { SYMBOL_TRENDS_DATASET, type SymbolTrendPayload } from '../shared/trends.ts';
-import { fundNav } from './fund-nav.ts';
+import { fundNav, fundProfile } from './fund-nav.ts';
 import { classifyFeedError, FeedError } from './errors.ts';
 import { EASTMONEY_REFERER, getJson, UA, WSCN_REFERER } from './http.ts';
 import { classifyPacing, pacedFetchJson } from './pacing.ts';
@@ -1921,20 +1921,21 @@ function shanghaiDateOf(ms: number): string {
   return new Date(ms + 8 * 3_600_000).toISOString().slice(0, 10);
 }
 
-/** 一个指数的日成交额序列；日期升序。 */
-async function readTurnoverSeries(
+/** 指数不复权，ETF 阶段收益取前复权日线。 */
+async function dailyBars(
   port: DatasetReadContext['port'],
   secid: string,
   count: number,
   label: string,
-): Promise<readonly TurnoverPoint[]> {
+  adjusted = false,
+) {
   const params = new URLSearchParams({
     secid,
     ut: KLINE_UT,
     fields1: 'f1,f2,f3,f4,f5,f6',
     fields2: 'f51,f52,f53,f54,f55,f56,f57',
     klt: '101',
-    fqt: '0',
+    fqt: adjusted ? '1' : '0',
     beg: '0',
     end: '20500101',
     lmt: String(count),
@@ -1943,8 +1944,46 @@ async function readTurnoverSeries(
   if (response.status < 200 || response.status >= 300) {
     throw new FeedError('upstream-error', `东财${label}日线返回 HTTP ${response.status}。`);
   }
+  return parseEastmoneyKline(response.body);
+}
+
+function closingPrices(kind: 'index' | 'etf'): DatasetProvider {
+  const fund = kind === 'etf';
+  const title = fund ? { zh: 'ETF 前复权收盘价', en: 'Forward-adjusted ETF closes' }
+    : { zh: '指数收盘价', en: 'Index closes' };
+  return {
+    ...baseOf('eastmoney:' + kind + '-closes', title, title),
+    minIntervalMs: 60_000,
+    cacheTtlMs: 60_000,
+    readTimeoutMs: 12_000,
+    params: { tickers: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 } },
+    async read({ port, params }) {
+      const tickers = params.tickers;
+      const pattern = fund ? /^(?:5|1)\d{5}$/u : /^(?:000|399)\d{3}$/u;
+      if (!Array.isArray(tickers) || !tickers.length || tickers.length > 10
+        || tickers.some(t => typeof t !== 'string' || !pattern.test(t))) {
+        throw new FeedError('bad-args', 'Expected 1–10 Shanghai/Shenzhen codes');
+      }
+      const lines = await Promise.allSettled([...new Set<string>(tickers)].map(async ticker => {
+        const sh = ticker.startsWith(fund ? '5' : '000');
+        const bars = await dailyBars(port, (sh ? '1.' : '0.') + ticker, 61, title.zh, fund);
+        const prices = new Map(bars.filter(bar => bar.close > 0).map(bar => [shanghaiDateOf(bar.time), bar.close]));
+        const points = [...prices].slice(-61).map(([date, close]) => ({ date, close }));
+        if (!points.length) throw new FeedError('upstream-error', 'No closing prices');
+        return { ticker, points };
+      }));
+      const series = lines.flatMap(line => line.status === 'fulfilled' ? [line.value] : []);
+      if (!series.length) throw lines.find(line => line.status === 'rejected')!.reason;
+      return { series };
+    },
+  };
+}
+
+async function readTurnoverSeries(
+  port: DatasetReadContext['port'], secid: string, count: number, label: string,
+): Promise<readonly TurnoverPoint[]> {
   const points: TurnoverPoint[] = [];
-  for (const bar of parseEastmoneyKline(response.body)) {
+  for (const bar of await dailyBars(port, secid, count, label)) {
     if (bar.quoteVolume === undefined) continue;
     points.push({ date: shanghaiDateOf(bar.time), amount: Math.round(bar.quoteVolume) });
   }
@@ -4878,7 +4917,8 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, convertibleQuotes, worldIndices, turnoverProvider(), hkMovers, usMovers, stRisk, lockup, lhb,
     monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds, lpr,
-    earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution, pledge, fundNav, fundUnits,
+    earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution, pledge, fundProfile, fundNav, fundUnits,
+    closingPrices('index'), closingPrices('etf'),
   ];
 }
 

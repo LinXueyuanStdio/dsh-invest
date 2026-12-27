@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-eastmoney/host/scene-adapt
  */
 
+import type { LimitPoolsPayload } from '../shared/datasets.ts';
 /** 一行股东户数。 */
 export interface HolderCountSceneRow {
   readonly date: string;
@@ -102,4 +103,53 @@ export function toLimitUpReviewScene(data: unknown): {
     down,
     flat,
   };
+}
+
+/** 汇总用截断前的总数和梯队，不能用榜单行数代替。 */
+export function limitStatistics(data: unknown) {
+  const { date, limitUp, broken, sentiment } = data as LimitPoolsPayload;
+  const sealed = limitUp.count;
+  const opened = broken.count;
+  const touched = sealed + opened;
+  const counts = new Map<string, number>();
+  for (const [key, count] of Object.entries(sentiment.ladder)) {
+    const level = ['one', 'two', 'three', 'four'][Number(key) - 1] ?? 'five_plus';
+    counts.set(level, (counts.get(level) ?? 0) + count);
+  }
+  return { date, sealed, opened, touched, sealPct: touched ? sealed / touched * 100 : undefined,
+    rows: [...counts].map(([name, count]) => ({ name, count })) };
+}
+
+export function limitRows(kind: 'broken' | 'limitDown') {
+  return (data: unknown) => {
+    const pools = data as LimitPoolsPayload;
+    const { rows, count } = pools[kind];
+    return { date: pools.date, total: count, rows: rows.map(row => ({
+      code: row.ticker, name: row.name, price: row.price, changePct: row.changePct, note: row.industry,
+      time: 'limitPrice' in row ? row.firstSeal : row.lastSeal,
+      count: 'limitPrice' in row ? row.breakTimes : row.openTimes,
+    })) };
+  };
+}
+
+export function fundSummary(data: unknown) {
+  const { ticker, name, company, manager, inceptionDate } = data as {
+    ticker: string; name: string; company?: string; manager?: string; inceptionDate?: string;
+  };
+  return { rows: [{ code: ticker + '.OF', name, company, manager, inception: inceptionDate }] };
+}
+
+type FundNav = { ticker: string; rows: { date: string; netValue: number }[] };
+
+/** 原始数据按新到旧供资金流计算。行情图按日期升序，不能就地翻转共享帧。 */
+export function fundHistory(data: unknown) {
+  const { ticker, rows } = data as FundNav;
+  return { ticker, rows: rows.slice().reverse() };
+}
+
+export function latestFundNav(data: unknown) {
+  const { ticker, rows } = data as FundNav;
+  const latest = rows[0]!;
+  return { rows: [{ name: ticker + '.OF', date: latest.date,
+    facts: [{ zh: '单位净值', en: 'NAV', value: latest.netValue }] }] };
 }

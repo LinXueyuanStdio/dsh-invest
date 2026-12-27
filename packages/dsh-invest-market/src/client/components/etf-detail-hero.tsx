@@ -8,7 +8,7 @@
  *
  * 这里补的是**已经有数据源的那部分**：ETF 榜单里同一行的今开 / 昨收 / 成交额
  * （东财 `eastmoney:etf-quotes`，页面上已经订阅过，按 dataset key 去重），以及
- * 理杏仁的基金资料与最新净值（有 Token 才有；没有就整段不画，不摆失败提示）。
+ * 基金资料与最新净值（理杏仁或东财，均不可用时隐藏）。
  *
  * @module dsh-invest-market/client/components/etf-detail-hero
  */

@@ -8,7 +8,7 @@ import { groupTopics, topicOf } from '../components/prediction-topics.ts';
 import { PredictionBins, bucket, type Axis } from '../components/prediction-bins.tsx';
 import { ListFilter } from '../components/list-filter.tsx';
 import { LayoutFooter } from '../components/layout-footer.tsx';
-import { ModuleSlot } from '../components/module-slot.tsx';
+import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
 import {
   dataChip, EmptyCard, maybeChip, retryActionOf, Section, SectionBody, SkeletonRows, useLocale, useReportDataTime,
 } from '../components/modules/shared.tsx';
@@ -199,23 +199,26 @@ export function PredictionTab(page: MarketTabProps): ReactNode {
     if (state.status === 'ready') samples.set(venue, state.value.rows);
   }
   const { present, active, filter } = groupTopics(samples, now, selected);
+  const hidden = (venue: PredictionVenue) => filter !== 'all' && active.get(venue)?.length === 0;
   return (
     <div className="dsh-invest-market-page">
       <TopicShelf present={present} active={filter} rows={[...active.values()].flat()} now={now} choose={choose} t={t} />
-      {visible.map((venue) => {
-        const state = boards[venue];
-        return (
-          <ModuleSlot key={venue} id={`prediction.${venue}`} prefs={prefs}
-            hidden={filter !== 'all' && active.get(venue)?.length === 0}>
-            <Section kind={`prediction-${venue}`} title={t(`prediction.${venue}`)}
-              chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
-              <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
-                {() => <Board venue={venue} topic={filter} rows={active.get(venue) ?? []} now={now} t={t} locale={locale} onOpen={page.onOpenInstrument} />}
-              </SectionBody>
-            </Section>
-          </ModuleSlot>
-        );
-      })}
+      <ModuleGrid columns={visible.filter(venue => !hidden(venue)).length}>
+        {visible.map((venue) => {
+          const state = boards[venue];
+          return (
+            <ModuleTile key={venue} id={`prediction.${venue}` as const} prefs={prefs}
+              hidden={hidden(venue)}>
+              <Section kind={`prediction-${venue}`} title={t(`prediction.${venue}`)}
+                chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
+                <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
+                  {() => <Board venue={venue} topic={filter} rows={active.get(venue) ?? []} now={now} t={t} locale={locale} onOpen={page.onOpenInstrument} />}
+                </SectionBody>
+              </Section>
+            </ModuleTile>
+          );
+        })}
+      </ModuleGrid>
       {enabled.length > 0 && !visible.length && <EmptyCard title={t('state.empty')} body={t('prediction.missing')} />}
       <LayoutFooter pageKey="prediction" localeSource={page.localeSource} />
     </div>
