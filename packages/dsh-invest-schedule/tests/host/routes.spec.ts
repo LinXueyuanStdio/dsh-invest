@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { InsightService } from '../../src/host/insights.ts';
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
 import type { ScheduleDomain } from '../../src/host/domain.ts';
 import { handleScheduleRoute, type ScheduleRouteRequest, type ScheduleRouteResponse } from '../../src/host/routes.ts';
@@ -71,6 +72,28 @@ function makeService(clock: FakeClock): { service: ScheduleService; domain: Fake
 const base = '/dsh-invest-schedule';
 
 describe('HTTP 路由', () => {
+  it('简报仅从会话获取工作区，拒绝自报路径和未解析会话', async () => {
+    const run = vi.fn(async () => ({ history: [] }));
+    const deps = {
+      service: () => undefined, subscribeChanged: () => () => {},
+      insights: () => ({ request: run }) as unknown as InsightService,
+      workspace: (id: string) => id === 'session' ? '/resolved' : undefined,
+    };
+    const input = { action: 'read', scope: 'workspace', locale: 'zh' };
+    const url = base + '/insights/brief';
+    for (const body of [input, { ...input, workspace: '/untrusted' }]) {
+      const res = response();
+      await handleScheduleRoute(request('POST', url, body), res, deps);
+      expect(res.status).toBe(400);
+    }
+    expect(run).not.toHaveBeenCalled();
+    const res = response();
+    await handleScheduleRoute({ ...request('POST', url, input),
+      headers: { 'x-dsh-invest-session': 'session', 'content-type': 'application/json' } }, res, deps);
+    expect(res.status).toBe(200);
+    expect(run).toHaveBeenCalledWith('brief', { kind: 'workspace', workspace: '/resolved' }, input);
+  });
+
   it('没有服务时 /tasks 只返回内置投影，写路由 503', async () => {
     const res = response();
     await handleScheduleRoute(request('GET', `${base}/tasks`), res, { service: () => undefined, subscribeChanged: () => () => {} });

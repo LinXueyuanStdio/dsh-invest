@@ -9,6 +9,7 @@ import { PINE_PANEL_SYNC_EVENT, type PinePanelSyncDetail } from './events.ts';
 import type { Report, Study } from '../../../shared/document.ts';
 import { createPineEditor, DEFAULT_PINE } from './editor.ts';
 import { PINE_PANEL_CSS } from './styles.ts';
+import { StrategyComparison } from './comparison.ts';
 import {
   bestWorstOf,
   drawdownSeries,
@@ -157,6 +158,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let logs: LogEntry[] = [];
   let reports: Report[] = [];
   let historyScope: 'current' | 'all' = 'current';
+  let comparison: StrategyComparison | undefined;
+  let preparedTab: PineTab | undefined;
   let indicatorRuns: PineIndicatorRun[] = [];
   let indicatorResult: PineIndicatorRun | undefined;
   let runPhase: RunPhase = 'idle';
@@ -240,11 +243,15 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       renderStatus();
       return;
     }
+    const wasComparing = comparison !== undefined;
+    comparison = undefined;
+    prepareVersion++;
     tab.source = source;
     tab.updatedAt = Date.now();
     if (runPhase === 'idle' || runPhase === 'done' || runPhase === 'error') runPhase = 'preparing';
     renderTabs();
     renderStatus();
+    if (wasComparing) renderDrawer();
     schedulePrepare();
     scheduleSave();
   });
@@ -333,6 +340,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function loadSource(tab: PineTab): void {
+    comparison = undefined;
+    preparedTab = undefined;
+    prepareVersion++;
     suppress = true;
     editor.dispatch({
       changes: { from: 0, to: editor.state.doc.length, insert: tab.source },
@@ -359,6 +369,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     try {
       const result = await host.prepare(tab.source);
       if (version !== prepareVersion || disposed) return;
+      preparedTab = tab;
       schema = result.inputs;
       diagnostics = [];
       warnings = [];
@@ -551,6 +562,30 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   function renderRun(): HTMLElement {
     const currentTab = activeTab();
+    const strategy = (tab: PineTab) => /(^|\n)[ \t]*strategy\s*\(/.test(tab.source);
+    const opened = comparison;
+    if (opened && currentTab) {
+      return opened.render({
+        tab: currentTab, host, copy,
+        peers: tabs.filter((tab) => tab !== currentTab && strategy(tab)),
+        fields: schema.filter((field) => ['int', 'float', 'price'].includes(field.type)
+          && inputVisible(field, currentTab.inputs)),
+        rangeEditor: renderRange(currentTab),
+        range: rangeOfTab(currentTab),
+        valid: () => !disposed && opened === comparison && activeTab() === currentTab,
+        redraw: renderDrawer,
+        back(inputs) {
+          comparison = undefined;
+          if (inputs) {
+            currentTab.inputs = { ...inputs };
+            currentTab.updatedAt = Date.now();
+            renderTabs();
+            scheduleSave();
+          }
+          renderDrawer();
+        },
+      });
+    }
     const wrap = el('div', 'dsh-invest-pine-runview');
     const form = el('div', 'dsh-invest-pine-form');
     form.append(renderRange(currentTab));
@@ -602,6 +637,18 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const state = runButtonState();
     paintRunButton(button, state);
     action.append(button);
+    if (currentTab && strategy(currentTab)) {
+      const compare = el('button', 'dsh-invest-pine-compare-open', copy('参数优化与比较', 'Optimize & compare'));
+      compare.dataset.testid = 'pine-compare-open';
+      compare.type = 'button';
+      compare.disabled = state.running || preparedTab !== currentTab;
+      compare.addEventListener('click', () => {
+        if (runButtonState().running) return;
+        comparison = new StrategyComparison();
+        renderDrawer();
+      });
+      action.append(compare);
+    }
     const history = renderHistory();
     wrap.append(form, action, history);
     return wrap;
@@ -617,12 +664,12 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       { id: '3m', label: copy('3 月', '3M'), days: 90 },
       { id: '6m', label: copy('6 月', '6M'), days: 180 },
       { id: '1y', label: copy('1 年', '1Y'), days: 365 },
-      { id: 'all', label: copy('全部', 'All') },
+      { id: 'all', label: copy('最近 1000 根', 'Last 1,000') },
     ];
     const chips = el('div', 'dsh-invest-pine-range-presets');
     const current = rangeOfTab(tab);
     for (const preset of presets) {
-      const button = el('button', preset.days === undefined ? 'is-active' : '', preset.label);
+      const button = el('button', '', preset.label);
       button.type = 'button';
       if (preset.days !== undefined && tab?.fromDay === dayOf(Date.now() - preset.days * 86_400_000) && tab?.toDay === today) {
         button.classList.add('is-active');
@@ -1320,7 +1367,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (tab === undefined || runPhase === 'running' || runPhase === 'applying' || runPhase === 'committing' || runPhase === 'preparing') return;
     const source = tab.source.trim();
     if (source === '') return;
-    if (!rangeOfTab(tab).valid) return;
+    if (!rangeOfTab(tab).valid || comparison?.busy) return;
+    comparison = undefined;
     panelState.drawer.open = true;
     panelState.drawer.tab = 'run';
     renderDrawer();

@@ -962,7 +962,7 @@ describe('空详情', () => {
 });
 
 describe('更多菜单', () => {
-  it('只剩列/行模式/筛选/导出', async () => {
+  it('提供列、多条件选股、行模式、筛选和导出', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -971,6 +971,7 @@ describe('更多菜单', () => {
       .map((one) => one.textContent);
     expect(actions).toEqual([
       DICT_EN['chrome.columns'],
+      DICT_EN['screen.title'],
       DICT_EN['rowMode.rowMode'],
       DICT_EN['filter.title'],
       DICT_EN['chrome.export'],
@@ -2226,6 +2227,7 @@ describe('窄表面的列与横向滚动', () => {
     const actions = [...more.querySelectorAll('[role="menuitem"]')].map((one) => one.textContent);
     expect(actions).toEqual([
       DICT_EN['chrome.columns'],
+      DICT_EN['screen.title'],
       DICT_EN['rowMode.rowMode'],
       DICT_EN['filter.title'],
       DICT_EN['chrome.export'],
@@ -4050,6 +4052,63 @@ describe('行模式菜单', () => {
 });
 
 describe('动态分组', () => {
+  it('更多 → 多条件选股：添加条件、预览并保存相同的过滤定义', async () => {
+    const mock = makeFetch();
+    const requests: { url: string; body: string }[] = [];
+    const response = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+      if (!url.includes('/dynamic/')) return mock.fetch(url, init);
+      requests.push({ url, body: init?.body ?? '{}' });
+      if (url.includes('/markets')) return response({ slots: [
+        { id: 'demo:stock', venue: 'demo', market: 'stock', rows: 20, title: { zh: '示例', en: 'Example' } },
+      ] });
+      if (url.includes('/screen')) return response({ matches: [{ ticker: 'ABC', price: 12, changePct: 1.2 }] });
+      return response({ groupId: 'g1' });
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openMore(view);
+    await click(menuItemByText(view, 'more-menu', DICT_EN['screen.title']));
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const button = (label: string) => [...dialog.querySelectorAll('button')].find((b) => b.textContent === label);
+    await click(button(DICT_EN['screen.add']));
+    expect(dialog.querySelectorAll('[data-testid="screen-condition"]')).toHaveLength(2);
+    await click(button(DICT_EN['screen.preview']));
+    expect(dialog.textContent).toContain('ABC');
+    const preview = JSON.parse(requests[1]!.body);
+    expect(preview).toMatchObject({ slot: 'demo:stock', rules: [{ field: 'change_pct' }, { field: 'price' }] });
+    await click(button(DICT_EN['screen.save']));
+    expect(JSON.parse(requests[2]!.body)).toMatchObject({ model: 'screen_instrument', prompt: JSON.stringify(preview) });
+    expect(requests.some((req) => req.url.includes('/models'))).toBe(false);
+    view.unmount();
+  });
+
+  it('更多 → AI 判断验证：无模型也可以查看历史和切换周期', async () => {
+    const mock = makeFetch();
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.includes('/dynamic/models')) return { ok: true, status: 200, json: async () => ({ models: [] }) };
+      if (!url.includes('/ai/review')) return mock.fetch(url, init);
+      requests.push(url);
+      return { ok: true, status: 200, json: async () => ({ rows: [{
+        id: 1, at: 10, ticker: 'ABC', direction: 'up', status: 'checked', column: 'Trend', version: 'abc',
+        outcome: { start: 100, end: 100, open: 100, close: 101, changePct: 1, hit: true },
+      }] }) };
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await chooseGroup(view, 'g1');
+    await openMore(view);
+    await click(menuItemByText(view, 'more-menu', DICT_EN['judge.title']));
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('100.0%');
+    expect(dialog.textContent).toContain('ABC');
+    expect(requests[0]).toContain('groupId=g1&window=5');
+    await click([...dialog.querySelectorAll('button')].find((b) => b.textContent === '20D'));
+    expect(requests[1]).toContain('window=20');
+    view.unmount();
+  });
+
   it('分组菜单有「新建动态分组」;动态组显示更新时间条并隐藏手动添加', async () => {
     const base = baseDocument();
     const doc = {
@@ -4218,6 +4277,49 @@ describe('动态分组', () => {
     await chooseGroup(view, 'g1');
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(runCalls()).toBe(1);
+    view.unmount();
+  });
+
+  it('跟踪与提醒展示入选、移出与收益，按分组保存工作日排期', async () => {
+    const base = baseDocument();
+    const doc = { ...base, groups: [{
+      ...base.groups[0]!,
+      dynamic: { prompt: 'Top', provider: 'p', model: 'm', refreshMode: 'prompt' as const },
+    }, ...base.groups.slice(1)] };
+    const mock = makeFetch(doc);
+    const calls: unknown[] = [];
+    const period = { id: 'a', ticker: 'AAA', venue: 'demo', enteredAt: 1, days: 3,
+      entryPrice: 100, price: 110, changePct: 10 };
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+      if (!url.includes('/dynamic/tracking')) return mock.fetch(url, init);
+      const body = JSON.parse(init?.body ?? '{}');
+      calls.push(body);
+      return { ok: true, status: 200, json: async () => ({
+        settings: body.settings ?? { frequency: 'off', notify: false, time: '15:10' },
+        current: [period], history: [{ ...period, id: 'b', ticker: 'BBB', exitedAt: 2, changePct: -1 }], more: false,
+      }) };
+    });
+    const { view } = render({ scope: { kind: 'workspace', workspace: '/w', sessionId: 's' } });
+    await flush(async () => { await Promise.resolve(); });
+    await chooseGroup(view, 'g1');
+    await click(part(view, 'dynamic-tracking'));
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('AAA');
+    expect(dialog.textContent).toContain('+10.00%');
+    expect(dialog.textContent).toContain('3 days');
+    const button = (label: string) => [...dialog.querySelectorAll('button')]
+      .find((b) => b.textContent === label || b.getAttribute('aria-label') === label);
+    await click(button(DICT_EN['tracking.history']));
+    expect(dialog.textContent).toContain('BBB');
+    expect(dialog.textContent).toContain('-1.00%');
+    await click(button(DICT_EN['tracking.schedule']));
+    await click(button(DICT_EN['tracking.weekdays']));
+    await click(button(DICT_EN['tracking.notify']));
+    await click(button(DICT_EN['tracking.save']));
+    expect(calls).toEqual([{ groupId: 'g1', offset: 0 }, {
+      groupId: 'g1', offset: 0, settings: { frequency: 'weekdays', notify: true, time: '15:10' },
+    }]);
+    expect(dialog.textContent).toContain(DICT_EN['tracking.saved']);
     view.unmount();
   });
 

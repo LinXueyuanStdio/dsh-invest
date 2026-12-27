@@ -8,6 +8,9 @@
  */
 
 import { instrumentRefKey } from 'dsh-invest/identity';
+import type { InvestMarketWatch } from 'dsh-invest';
+import type { CheckedJudgment, EvaluationWindow } from '../../shared/judgments.ts';
+import { captureJudgments, reviewJudgments } from './judgments.ts';
 import type {
   WatchlistAiColumn,
   WatchlistAiMetric,
@@ -52,6 +55,7 @@ export interface AiRefreshResult {
 /** 服务依赖。 */
 export interface AiServiceDeps {
   readonly service: WatchlistHostService;
+  readonly marketWatch?: () => InvestMarketWatch | undefined;
   readonly homeDir: string;
   /** 模型服务可能晚到;每次刷新现取。 */
   readonly llm?: () => LlmLike | undefined;
@@ -61,6 +65,7 @@ export interface AiServiceDeps {
 
 /** 服务面。 */
 export interface AiService {
+  review(scope: WatchlistScope, groupId: string, window: EvaluationWindow): Promise<{ ok: true; rows: CheckedJudgment[] } | AiServiceFailure>;
   values(scope: WatchlistScope, groupId: string): Promise<{ ok: true; snapshot: AiGroupSnapshot } | AiServiceFailure>;
   refresh(
     scope: WatchlistScope,
@@ -361,7 +366,7 @@ export function createAiService(deps: AiServiceDeps): AiService {
           });
         }
         const store = storeFor(scope);
-        store.write(groupId, stored, runs);
+        store.write(groupId, stored, runs, captureJudgments(column, computeItems, stored));
         store.appendRuns(groupId, runs);
         // 超过行数上限的成员不属于这次计算,旧值也不能留着 —— 否则定义一改,
         // 这些行永远带着旧 hash,整列被标成 stale。
@@ -388,6 +393,18 @@ export function createAiService(deps: AiServiceDeps): AiService {
         clearTimeout(timer);
         flights.delete(token);
         if (flights.size === 0) refreshing.delete(flightKey);
+      }
+    },
+
+    async review(scope, groupId, window) {
+      const read = await deps.service.get(scope);
+      if (!read.ok) return { ok: false, code: read.code, message: read.message };
+      if (!groupOf(read.document, groupId)) return { ok: false, code: 'ai-group-missing', message: '分组不存在' };
+      try {
+        const rows = await reviewJudgments(storeFor(scope), deps.marketWatch?.(), scope, groupId, window);
+        return { ok: true, rows };
+      } catch {
+        return { ok: false, code: 'unavailable', message: '无法读取 AI 验证记录' };
       }
     },
 

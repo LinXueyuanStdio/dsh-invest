@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { WatchlistScope } from 'dsh-invest/client/service';
 import type { AiRun, AiUsage, AiValueCell } from '../../shared/ai.ts';
+import { SAMPLE_LIMIT, type CheckedJudgment, type EvaluationWindow, type Judgment, type Outcome } from '../../shared/judgments.ts';
 
 /** 数据库文件名。 */
 const DB_FILE = 'watchlist-ai.sqlite';
@@ -48,7 +49,9 @@ export function aiDbPath(scope: WatchlistScope, homeDir: string): string {
 /** 落盘面。 */
 export interface AiDiskStore {
   read(groupId: string): AiStoredSnapshot;
-  write(groupId: string, values: readonly AiStoredValue[], runs: readonly AiRun[]): void;
+  write(groupId: string, values: readonly AiStoredValue[], runs: readonly AiRun[], samples?: readonly Judgment[]): void;
+  judgments(groupId: string, window: EvaluationWindow): CheckedJudgment[];
+  settle(id: number, window: EvaluationWindow, outcome: Outcome): void;
   /** 删掉不再属于该分组的列/成员对应的行。 */
   prune(groupId: string, columnIds: readonly string[], membershipIds: readonly string[]): void;
   /** 删掉一列里不在本次计算范围内的成员(超过行数上限的那部分)。 */
@@ -167,6 +170,18 @@ export function createAiStore(options: {
           error         TEXT,
           degraded      TEXT
         );
+        CREATE TABLE IF NOT EXISTS ai_judgments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          group_id TEXT NOT NULL,
+          snapshot TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ai_judgments_group ON ai_judgments(group_id, id DESC);
+        CREATE TABLE IF NOT EXISTS ai_settlements (
+          sample INTEGER NOT NULL,
+          horizon INTEGER NOT NULL,
+          outcome TEXT NOT NULL,
+          PRIMARY KEY(sample, horizon)
+        );
         CREATE INDEX IF NOT EXISTS ai_values_group ON ai_values (group_id);
         CREATE INDEX IF NOT EXISTS ai_runs_group ON ai_runs (group_id);
         CREATE INDEX IF NOT EXISTS ai_run_log_column ON ai_run_log (column_id, finished_at DESC);
@@ -228,7 +243,7 @@ export function createAiStore(options: {
     }
   };
 
-  const write = (groupId: string, values: readonly AiStoredValue[], runs: readonly AiRun[]): void => {
+  const write = (groupId: string, values: readonly AiStoredValue[], runs: readonly AiRun[], samples: readonly Judgment[] = []): void => {
     const db = open();
     if (db === undefined) return;
     const upsert = db.prepare(`
@@ -271,6 +286,10 @@ export function createAiStore(options: {
           cell.computedAt,
           cell.definitionHash,
         );
+      }
+      if (samples.length) {
+        const insert = db.prepare('INSERT INTO ai_judgments (group_id, snapshot) VALUES (?,?)');
+        for (const sample of samples) insert.run(groupId, JSON.stringify(sample));
       }
       for (const run of runs) {
         upsertRun.run(
@@ -410,10 +429,17 @@ export function createAiStore(options: {
       const valueGroups = db.prepare('SELECT DISTINCT group_id FROM ai_values').all() as Row[];
       const runGroups = db.prepare('SELECT DISTINCT group_id FROM ai_runs').all() as Row[];
       const logGroups = db.prepare('SELECT DISTINCT group_id FROM ai_run_log').all() as Row[];
+      const sampleGroups = db.prepare('SELECT DISTINCT group_id FROM ai_judgments').all() as Row[];
+      const removeSettled = db.prepare('DELETE FROM ai_settlements WHERE sample IN (SELECT id FROM ai_judgments WHERE group_id = ?)');
+      const removeSamples = db.prepare('DELETE FROM ai_judgments WHERE group_id = ?');
       const removeValues = db.prepare('DELETE FROM ai_values WHERE group_id = ?');
       const removeRuns = db.prepare('DELETE FROM ai_runs WHERE group_id = ?');
       const removeLogs = db.prepare('DELETE FROM ai_run_log WHERE group_id = ?');
       db.exec('BEGIN');
+      for (const row of sampleGroups) {
+        const groupId = String(row['group_id']);
+        if (!keep.has(groupId)) { removeSettled.run(groupId); removeSamples.run(groupId); }
+      }
       for (const rows of [valueGroups, runGroups, logGroups]) {
         for (const row of rows) {
           const groupId = String(row['group_id']);
@@ -433,6 +459,21 @@ export function createAiStore(options: {
   return {
     read,
     write,
+    judgments(groupId, window) {
+      const db = open();
+      if (!db) throw new Error('无法读取 AI 验证记录');
+      return db.prepare(`SELECT j.id, j.snapshot, s.outcome FROM ai_judgments j
+        LEFT JOIN ai_settlements s ON s.sample=j.id AND s.horizon=?
+        WHERE j.group_id=? ORDER BY j.id DESC LIMIT ?`).all(window, groupId, SAMPLE_LIMIT).map((row) => {
+        const sample = JSON.parse(String(row.snapshot)) as Judgment;
+        const outcome = row.outcome ? JSON.parse(String(row.outcome)) as Outcome : undefined;
+        return { ...sample, id: Number(row.id), outcome, status: outcome ? 'checked' : sample.direction === 'wait' ? 'wait' : 'pending' };
+      });
+    },
+    settle(id, window, outcome) {
+      open()?.prepare('INSERT OR IGNORE INTO ai_settlements (sample,horizon,outcome) SELECT id,?,? FROM ai_judgments WHERE id=?')
+        .run(window, JSON.stringify(outcome), id);
+    },
     prune,
     dropMembers,
     dropGroups,

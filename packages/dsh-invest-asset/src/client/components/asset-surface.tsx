@@ -21,7 +21,9 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { Play, RefreshCw, Wallet } from 'lucide-react';
+import { BookOpen, ChartNoAxesCombined, Play, RefreshCw, Wallet } from 'lucide-react';
+import { createReviewApi, type ReviewApi } from '../review-api.ts';
+import { ReviewPanel } from './review-panel.tsx';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import type { LiveSessionApi, LiveSessionOwner, LiveSessionTakeoverReason } from '../live-session-api.ts';
 import type { AssetInstrumentTarget } from '../types.ts';
@@ -306,6 +308,7 @@ function usePortfolios(
   unavailableText: { readonly current: string },
   timeoutText: { readonly current: string },
   notify: () => void,
+  review: ReviewApi,
 ): { state: SurfaceState; refresh: () => void } {
   const [state, setState] = useState<SurfaceState>(() => initialStateFor(workspace));
   const [attempt, setAttempt] = useState(0);
@@ -366,6 +369,7 @@ function usePortfolios(
           updatedAt,
           origin: 'live',
         });
+        review.capture(frame.portfolios);
         writePortfolioCache(workspace, {
           portfolios: frame.portfolios,
           failures: frame.failures,
@@ -408,7 +412,7 @@ function usePortfolios(
       sub.stop();
       if (subRef.current === sub) subRef.current = undefined;
     };
-  }, [api, workspace, visible, attempt, unavailableText, timeoutText]);
+  }, [api, workspace, visible, attempt, unavailableText, timeoutText, review]);
 
   const refresh = (): void => {
     const sub = subRef.current;
@@ -465,6 +469,8 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   unavailableText.current = t('asset.subscriptionUnavailable');
   const timeoutText = useRef(t('asset.timeout'));
   timeoutText.current = t('asset.timeout');
+  const review = useMemo(() => createReviewApi(props.workspace, props.sessionId), [props.workspace, props.sessionId]);
+  const [panel, setPanel] = useState<'history' | 'journal'>();
   const { state, refresh } = usePortfolios(
     props.portfolios,
     props.workspace,
@@ -472,6 +478,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     unavailableText,
     timeoutText,
     notify,
+    review,
   );
 
   const baseId = useId().replace(/:/g, '');
@@ -830,10 +837,23 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         </div>
       </header>
 
-      <div className="dsh-invest-asset-tabs" role="tablist" aria-label={t('asset.slices.label')}>
-        {tab('account')}
-        {tab('strategy')}
+      <div className="dsh-invest-asset-navigation">
+        <div className="dsh-invest-asset-tabs" role="tablist" aria-label={t('asset.slices.label')}>
+          {tab('account')}
+          {tab('strategy')}
+        </div>
+        <div className="dsh-invest-asset-reports">
+          <button type="button" onClick={() => setPanel('history')}>
+            <ChartNoAxesCombined size={14} aria-hidden="true" />{t('review.history')}
+          </button>
+          <button type="button" onClick={() => setPanel('journal')}>
+            <BookOpen size={14} aria-hidden="true" />{t('review.journal')}
+          </button>
+        </div>
       </div>
+      {panel && <ReviewPanel key={JSON.stringify([props.workspace, props.sessionId])} mode={panel}
+        api={review} workspace={props.workspace} sessionId={props.sessionId} t={t} locale={locale}
+        onClose={() => setPanel(undefined)} />}
 
       {live.error === undefined || live.errorFrom === 'open' ? null : (
         <div className="dsh-invest-asset-note" role="status" data-testid="asset-live-error">{live.error}</div>

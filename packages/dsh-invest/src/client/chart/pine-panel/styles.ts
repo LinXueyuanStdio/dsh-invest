@@ -441,7 +441,38 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-range-dates .dsh-invest-pine-input { flex: 1 1 0; min-width: 0; }
 .dsh-invest-pine-range-dates .sep { flex: none; color: var(--dsh-pine-muted); font-size: 9px; }
 .dsh-invest-pine-range-error { margin-top: 3px; color: var(--dsh-pine-down); font-size: 9px; }
-.dsh-invest-pine-run-action { flex: none; padding: 6px 10px 7px; border-top: 1px solid var(--dsh-pine-line); display: flex; justify-content: center; }
+.dsh-invest-pine-run-action { flex: none; padding: 6px 10px 7px; border-top: 1px solid var(--dsh-pine-line); display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.dsh-invest-pine-compare { padding: 10px; color: var(--dsh-pine-ink); font: 12px/1.5 system-ui, sans-serif; }
+.dsh-invest-pine-compare fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+.dsh-invest-pine-compare fieldset > strong { display: block; margin-top: 8px; }
+.dsh-invest-pine-compare label { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 4px 0; }
+.dsh-invest-pine-compare label input { width: 50%; min-width: 85px; }
+.dsh-invest-pine-compare p { margin: 6px 0; color: var(--dsh-pine-ink-2); overflow-wrap: anywhere; }
+.dsh-invest-pine-compare p[role="alert"] { color: var(--dsh-pine-down); }
+.dsh-invest-pine-compare-open, .dsh-invest-pine-compare button {
+  font: 600 11px/1.4 system-ui, sans-serif;
+  color: var(--dsh-pine-ink-2);
+  padding: 5px 8px;
+  background: var(--dsh-pine-bg);
+  border: 1px solid var(--dsh-pine-line-2);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dsh-invest-pine-compare button { margin: 3px 5px 4px 0; }
+.dsh-invest-pine-compare button[aria-pressed="true"], .dsh-invest-pine-compare-open:hover {
+  color: var(--dsh-pine-accent);
+  border-color: var(--dsh-pine-accent);
+  background: color-mix(in srgb, var(--dsh-pine-accent) 8%, var(--dsh-pine-bg));
+}
+.dsh-invest-pine-compare .dsh-invest-pine-compare-run { background: var(--dsh-pine-accent); color: white; border: none; padding: 8px 16px; }
+.dsh-invest-pine-compare button:disabled, .dsh-invest-pine-compare-open:disabled { cursor: default; opacity: .5; }
+.dsh-invest-pine-compare table { width: 100%; font-size: 11px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.dsh-invest-pine-compare th, .dsh-invest-pine-compare td { padding: 4px; text-align: end; white-space: nowrap; }
+.dsh-invest-pine-compare th { background: var(--dsh-pine-bg-2); color: var(--dsh-pine-ink-2); }
+.dsh-invest-pine-compare th:first-child, .dsh-invest-pine-compare td:first-child { text-align: start; }
+.dsh-invest-pine-compare td[colspan] { border-top: 1px solid var(--dsh-pine-line); white-space: normal; overflow-wrap: anywhere; }
+.dsh-invest-pine-compare td button { margin-left: 6px; color: var(--dsh-pine-accent); }
+.dsh-invest-pine-compare tbody tr:nth-child(3) { color: var(--dsh-pine-ink-2); }
 .dsh-invest-pine-runbtn {
   display: inline-flex;
   align-items: center;

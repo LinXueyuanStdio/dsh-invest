@@ -203,12 +203,163 @@ export const ASSET_CSS = `
   to { transform: rotate(360deg); }
 }
 
+.dsh-invest-asset-navigation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--asset-rule);
+}
+
+.dsh-invest-asset-reports {
+  display: flex;
+  gap: 4px;
+  padding: 2px var(--asset-inset);
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-asset-reports button,
+.dsh-invest-asset-review-picker,
+.dsh-invest-asset-review-period {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border: 0;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.dsh-invest-asset-reports button:hover,
+.dsh-invest-asset-review-picker:hover,
+.dsh-invest-asset-review-period:hover,
+.dsh-invest-asset-review-period[aria-pressed="true"] {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.1));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-asset-review-modal { width: min(680px, 96vw); }
+
+.dsh-invest-asset-review {
+  --review-rule: var(--dsw-alias-border-l1, rgba(128,128,128,.22));
+  --review-soft: var(--dsw-alias-label-secondary, #8a8f98);
+  color: var(--dsw-alias-label-primary, inherit);
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  max-height: 68vh;
+  overflow: auto;
+  padding: 3px;
+}
+
+.dsh-invest-asset-review p,
+.dsh-invest-asset-review time,
+.dsh-invest-asset-review dt {
+  color: var(--review-soft);
+  font-size: 12px;
+  margin: 0;
+}
+
+.dsh-invest-asset-review [role="alert"] { color: var(--dsw-alias-state-error-primary, #f6465d); }
+
+.dsh-invest-asset-review-tools,
+.dsh-invest-asset-review-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dsh-invest-asset-review-line { justify-content: space-between; }
+
+.dsh-invest-asset-review-picker {
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 100%;
+  justify-content: space-between;
+  border: 1px solid var(--review-rule);
+}
+
+.dsh-invest-asset-review-picker span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-asset-review-curve {
+  width: 100%;
+  height: 96px;
+  color: #4d8dff;
+  background: linear-gradient(transparent, rgba(77,141,255,.06));
+}
+
+.dsh-invest-asset-review-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(118px,100%),1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border-radius: 8px;
+}
+
+.dsh-invest-asset-review dd {
+  font-weight: 600;
+  margin: 4px 0 0;
+}
+
+.dsh-invest-asset-review summary { cursor: pointer; }
+
+.dsh-invest-asset-review input,
+.dsh-invest-asset-review textarea {
+  background: transparent;
+  color: inherit;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--review-rule);
+  font: inherit;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.dsh-invest-asset-review input[type="search"] { flex: 1 1 200px; }
+.dsh-invest-asset-review textarea { resize: vertical; }
+
+.dsh-invest-asset-review-note { white-space: pre-wrap; }
+
+.dsh-invest-asset-review-fill,
+.dsh-invest-asset-review-form {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 8px;
+}
+
+.dsh-invest-asset-review-fill {
+  padding-top: 12px;
+  border-top: 1px solid var(--review-rule);
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-asset-review input,
+  .dsh-invest-asset-review textarea { font-size: 16px; }
+  .dsh-invest-asset-review button,
+  .dsh-invest-asset-reports button { min-height: 40px; }
+}
+
 .dsh-invest-asset-tabs {
   display: flex;
   align-items: stretch;
   gap: 2px;
   padding: 0 var(--asset-inset);
-  border-bottom: 1px solid var(--asset-rule);
 }
 
 .dsh-invest-asset-tab {

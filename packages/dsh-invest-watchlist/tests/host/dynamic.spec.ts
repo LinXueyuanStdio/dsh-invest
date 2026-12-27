@@ -1,7 +1,16 @@
 /**
  * 动态分组 host 半：问句 → SQL → 自选。
  */
-import { readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
+import { instrumentRefKey } from 'dsh-invest/identity';
+import { DynamicTracker, nextRun } from '../../src/host/tracking.ts';
+import { apply } from '../../src/index.ts';
+import { SCREEN_ENGINE } from '../../src/shared/screener.ts';
+import { executeScreen } from '../../src/host/screener.ts';
+import type { InvestOutboxService } from 'dsh-invest';
 import { describe, expect, it, vi } from 'vitest';
 import {
   dynamicGroupId,
@@ -109,6 +118,64 @@ function fakeCatalog(rows: readonly CatalogScreenRowLike[] = ROWS): CatalogLike 
     })),
   };
 }
+
+describe('多条件选股', () => {
+  const definition = {
+    slot: 'binance:spot', rules: [
+      { field: 'change_pct', operator: '>=', value: -2.5 },
+      { field: 'price', operator: '<', value: 120 },
+    ],
+    sort: 'volume', order: 'desc', limit: 1,
+  };
+  it('不配置模型也能保存、刷新，目录缺失时保留之前的成员与定义', async () => {
+    const { service, current } = fakeService();
+    const catalog = fakeCatalog();
+    const scope = { kind: 'global' } as const;
+    const request = { ...SCREEN_ENGINE, prompt: JSON.stringify(definition), name: '筛选' };
+    const { groupId } = await runDynamic({ service, catalog: () => catalog }, scope, request);
+    expect(catalog.screen).toHaveBeenCalledWith(expect.stringContaining(
+      'change_pct >= -2.5 AND price < 120 AND volume IS NOT NULL ORDER BY volume DESC, ticker ASC LIMIT 1'), 1);
+    expect(current().items.map((item) => item.ticker)).toEqual(['BTCUSDT']);
+    await dynamicRoute.refreshDynamic({ service, catalog: () => fakeCatalog([ROWS[1]!]) }, scope, { groupId });
+    expect(current().items.map((item) => item.ticker)).toEqual(['ETHUSDT']);
+    await expect(runDynamic({ service, catalog: () => catalog }, scope, {
+      ...request, prompt: JSON.stringify({ ...definition, slot: 'absent' }),
+    }, groupId)).rejects.toThrow();
+    expect(current().items.map((item) => item.ticker)).toEqual(['ETHUSDT']);
+    expect(current().groups.find((g) => g.id === groupId)?.dynamic?.prompt).toBe(request.prompt);
+  });
+  it('真实 SQLite 过滤条件取交集，排除缺值、其他市场和退市项，同分按代码稳定排序', () => {
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec(`CREATE TABLE screen_instrument (venue, market, ticker, status, price, change_pct, volume);
+        INSERT INTO screen_instrument VALUES
+          ('binance','spot','A',NULL,100,1,50),
+          ('binance','spot','B',NULL,100,-2.5,100),
+          ('binance','spot','C',NULL,100,1,100),
+          ('binance','spot','D','delisted',100,1,120),
+          ('binance','spot','E',NULL,120,1,130),
+          ('binance','spot','F',NULL,100,-3,140),
+          ('binance','spot','G',NULL,NULL,1,150),
+          ('binance','other','H',NULL,100,1,160),
+          ('binance','spot','I',NULL,100,1,NULL)`);
+      const result = executeScreen({
+        slots: fakeCatalog().slots,
+        screen: (sql) => ({ rows: db.prepare(sql).all() as unknown as CatalogScreenRowLike[], truncated: false }),
+      }, { ...definition, limit: 10 });
+      expect(result.rows.map((r) => r.ticker)).toEqual(['B', 'C', 'A']);
+    } finally { db.close(); }
+  });
+
+  it('字段、运算符、数值及上限校验均在执行之前完成', () => {
+    const catalog = fakeCatalog();
+    for (const patch of [
+      { rules: [] }, { rules: [{ ...definition.rules[0], field: 'foo' }] },
+      { rules: [{ ...definition.rules[0], operator: 'OR' }] },
+      { rules: [{ ...definition.rules[0], value: Infinity }] }, { limit: 61 }, { sort: 'bogus' }, { order: 'anything' },
+    ]) expect(() => executeScreen(catalog, { ...definition, ...patch })).toThrow();
+    expect(catalog.screen).not.toHaveBeenCalled();
+  });
+});
 
 describe('text2sql 选股', () => {
   it('模型生成 SQL，执行结果落成分组 items', async () => {
@@ -420,6 +487,165 @@ function bodyRequest(body: unknown, path = '/dsh-invest-watchlist/dynamic/create
     },
   };
 }
+
+describe('动态跟踪', () => {
+  const scope = { kind: 'global' } as const;
+  const prefs = { frequency: 'weekdays', time: '15:10', notify: true } as const;
+  const at = (date: number, hour = 12) => new Date(2026, 0, date, hour).getTime();
+
+  it('持续入选保留首次时间、备注、标签和置顶，同毫秒跨组新成员不撞 id', () => {
+    const items = replaceGroupItems(DOC, 'g', ROWS, 10);
+    const document = { ...DOC, items: items.map((item) => ({ ...item, pinned: true, tags: ['tag'], note: 'note' })) };
+    const next = replaceGroupItems(document, 'g', [...ROWS].reverse(), 20);
+    expect(next[0]).toMatchObject({ ...document.items[1], order: 0 });
+    expect(replaceGroupItems(document, 'other', ROWS, 10)[2]?.id).not.toBe(items[0]?.id);
+  });
+
+  it('只记录成功提交，价格按入选时锁定，离组封存，重入重算，变化通知不受排序影响', async () => {
+    const { service } = fakeService();
+    const push = vi.fn();
+    let price = 110;
+    service.getQuotes = vi.fn(async () => ({
+      ok: true, quotes: ROWS.map((row) => ({ key: instrumentRefKey(row), price })),
+    })) as unknown as WatchlistHostService['getQuotes'];
+    const tracker = new DynamicTracker({ file: ':memory:', service, warn: vi.fn(),
+      outbox: () => ({ push } as unknown as InvestOutboxService) });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(at(1));
+    try {
+      const deps = { service, tracker, llm: fakeLlm([reply()]).llm,
+        catalog: () => fakeCatalog(ROWS.map((row) => ({ ...row, price: 100 }))) };
+      const { groupId } = await runDynamic(deps, scope, input);
+      const refresh = (rows: readonly CatalogScreenRowLike[]) => dynamicRoute.refreshDynamic(
+        { ...deps, catalog: () => fakeCatalog(rows) }, scope, { groupId });
+      const start = await tracker.snapshot(scope, groupId, 0, prefs);
+      expect(start.current[0]?.changePct).toBeCloseTo(10);
+      expect(start.current[0]?.days).toBe(1);
+      await refresh([...ROWS].reverse());
+      now.mockReturnValue(at(2));
+      await refresh(ROWS);
+      await refresh(ROWS);
+      expect(push).not.toHaveBeenCalled();
+      expect((await tracker.snapshot(scope, groupId)).current[0]?.days).toBe(2);
+      const failed = vi.spyOn(service, 'commit').mockResolvedValueOnce({ ok: false, code: 'invalid', message: 'fail' });
+      await expect(refresh([])).rejects.toThrow('fail');
+      expect((await tracker.snapshot(scope, groupId)).history).toHaveLength(0);
+      expect(failed).toHaveBeenCalled();
+      expect(push).not.toHaveBeenCalled();
+      now.mockReturnValue(at(3));
+      await refresh([ROWS[1]!]);
+      expect(push).toHaveBeenCalledTimes(1);
+      expect(push.mock.calls[0]?.[0].body).toContain('Bitcoin');
+      price = 120;
+      await refresh(ROWS);
+      const result = await tracker.snapshot(scope, groupId);
+      expect(result.history).toHaveLength(1);
+      expect(result.history[0]).toMatchObject({ days: 2, enteredAt: at(1), exitedAt: at(3), entryPrice: 100, price: 110 });
+      expect(result.current[0]).toMatchObject({ days: 1, entryPrice: 120, changePct: 0 });
+      expect(result.current[1]?.changePct).toBeCloseTo(20);
+      expect(push).toHaveBeenCalledTimes(2);
+      await tracker.snapshot(scope, groupId, 0, { ...prefs, notify: false });
+      await refresh([]);
+      expect(push).toHaveBeenCalledTimes(2);
+      expect((await tracker.snapshot(scope, groupId)).history).toHaveLength(3);
+    } finally {
+      now.mockRestore();
+      tracker.close();
+    }
+  });
+
+  it('报价不可用不补造收益，跟踪路由校验排期并隔离作用域', async () => {
+    const { service } = fakeService();
+    const tracker = new DynamicTracker({ file: ':memory:', service, outbox: () => undefined, warn: vi.fn() });
+    const deps = { tracker, service, catalog: () => fakeCatalog(), llm: fakeLlm([reply()]).llm };
+    try {
+      const { groupId } = await runDynamic(deps, scope, input);
+      const request = async (settings: unknown) => {
+        const res = response();
+        await dynamicRoute.handleDynamicRoute(bodyRequest({ groupId, settings },
+          '/dsh-invest-watchlist/dynamic/tracking?scope=global'), res.res, deps);
+        return res.captured;
+      };
+      expect((await request({ ...prefs, time: '25:00' })).status).toBe(400);
+      const result = await request(prefs);
+      expect(result).toMatchObject({ status: 200, body: { settings: prefs } });
+      const other = await tracker.snapshot({ kind: 'workspace', workspace: '/elsewhere' }, groupId);
+      expect(other.settings.frequency).toBe('off');
+      expect((await tracker.snapshot(scope, groupId)).current[0]?.changePct).toBeUndefined();
+    } finally { tracker.close(); }
+  });
+
+  it('宿主按保存时间独立刷新并送到消息中心，卸载后停止', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'watchlist-timer-'));
+    const { service, current } = fakeService();
+    const { groupId } = await runDynamic({ service, catalog: () => fakeCatalog(), llm: fakeLlm([reply()]).llm }, scope, input);
+    const push = vi.fn();
+    const catalog = fakeCatalog([ROWS[0]!]);
+    const routes: Array<{ handler: (req: dynamicRoute.DynamicRequestLike, res: dynamicRoute.DynamicResponseLike) => Promise<boolean> }> = [];
+    const services: Record<string, unknown> = {
+      webServer: { register: (route: typeof routes[number]) => { routes.push(route); } },
+      investWatchlists: service, invest: { homeDir: dir }, investOutbox: { push },
+      investMarket: { catalog: () => catalog }, llm: fakeLlm([reply()]).llm, agentDefaultModel: {}, sessions: {},
+    };
+    const disposers: Array<() => void> = [];
+    const collect = (off: void | (() => void)) => { if (off) disposers.push(off); };
+    const dispose = () => { for (const off of disposers.splice(0).reverse()) off(); };
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date(2026, 0, 2, 15, 9, 30));
+    try {
+      apply({
+        effect(fn) { collect(fn()); },
+        inject(deps, fn) {
+          if (deps.every((key) => services[key])) collect(fn({ get: (name) => services[name] }));
+        },
+      });
+      const result = response();
+      await routes[0]!.handler(bodyRequest({ groupId, settings: prefs },
+        '/dsh-invest-watchlist/dynamic/tracking?scope=global'), result.res);
+      expect(result.captured.status).toBe(200);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(current().items.map((item) => item.ticker)).toEqual(['BTCUSDT']);
+      expect(push).toHaveBeenCalledOnce();
+      dispose();
+      await vi.advanceTimersByTimeAsync(4 * 86_400_000);
+      expect(catalog.screen).toHaveBeenCalledOnce();
+    } finally {
+      dispose();
+      vi.useRealTimers();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('工作日跳过周末，重启补跑一次，不重复领取，关停或删除后不再跑', async () => {
+    const friday = at(2, 17);
+    expect(nextRun(prefs, friday)).toBe(new Date(2026, 0, 5, 15, 10).getTime());
+    const dir = await mkdtemp(join(tmpdir(), 'watchlist-tracking-'));
+    const { service, current } = fakeService();
+    const { groupId } = await runDynamic({ service, catalog: () => fakeCatalog(), llm: fakeLlm([reply()]).llm }, scope, input);
+    const options = { file: join(dir, 'schedule.sqlite'), service, warn: vi.fn(), outbox: () => undefined };
+    let tracker = new DynamicTracker(options);
+    const refresh = vi.fn(async () => {});
+    try {
+      const scheduled = await tracker.snapshot(scope, groupId, 0, prefs);
+      tracker.close();
+      tracker = new DynamicTracker(options);
+      const due = scheduled.nextAt! + 7 * 86_400_000;
+      await tracker.tick(refresh, scheduled.nextAt! - 1);
+      expect(refresh).not.toHaveBeenCalled();
+      await Promise.all([tracker.tick(refresh, due), tracker.tick(refresh, due)]);
+      await tracker.tick(refresh, due);
+      expect(refresh).toHaveBeenCalledExactlyOnceWith(scope, groupId);
+      await tracker.snapshot(scope, groupId, 0, { ...prefs, frequency: 'off' });
+      await tracker.tick(refresh, due + 86_400_000);
+      await tracker.snapshot(scope, groupId, 0, prefs);
+      await service.commit(scope, [{ kind: 'patch', patch: { groups: [] } }], current().revision);
+      await tracker.tick(refresh, due);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      tracker.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('动态路由', () => {
   it('非本机拒绝;未知路径不处理', async () => {

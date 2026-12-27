@@ -15,6 +15,24 @@ function response(status: number, body: unknown): { ok: boolean; status: number;
 }
 
 describe('createBacktestApi', () => {
+  test('策略比较使用同一请求传入候选列表，拒绝不完整的结果', async () => {
+    const metrics = { finalEquity: 100, totalReturnPct: 0, sharpe: 0, sortino: 0, maxDrawdownPct: 0, trades: 0 };
+    const valid = { instrument: 'A', timeframe: 'D', count: 7, from: 1, to: 7,
+      rows: [{ metrics, warnings: [] }, { error: 'invalid script' }] };
+    const fetchImpl = vi.fn(async () => response(200, valid));
+    const api = createBacktestApi({ fetchImpl });
+    const input = { slug: 'main', study: 's1', stage: true, source: 'strategy("A")' };
+    const comparison = { variants: [{ size: 2 }], peers: [], holdout: false };
+    await expect(api.compare(input, comparison)).resolves.toEqual(valid);
+    const [path, init] = fetchImpl.mock.calls[0] as unknown as [string, { body: string }];
+    expect(path).toBe('/dsh-invest/charts/main/backtests');
+    expect(JSON.parse(init.body)).toEqual({ study: 's1', stage: true, source: input.source, comparison });
+    fetchImpl.mockResolvedValueOnce(response(200, { ...valid, rows: [{ metrics: {}, warnings: [] }, valid.rows[1]] }));
+    await expect(api.compare(input, comparison)).rejects.toThrow('结果无效');
+    await expect(createBacktestApi({ fetchImpl, isReadonly: () => true }).compare(input, comparison)).rejects.toThrow();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   test('运行:POST 到图的回测路径,带 study 与区间', async () => {
     const fetchImpl = vi.fn(async () => response(200, {
       name: 'main-20261212-000000',

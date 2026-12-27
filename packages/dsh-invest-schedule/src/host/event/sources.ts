@@ -83,7 +83,7 @@ function shanghaiInstant(day: string, time?: string): string | undefined {
 }
 
 /** detail 的 feed 载荷 → 候选。 */
-function feedCandidates(
+export function feedCandidates(
   data: unknown,
   subject: { venue: string; ticker: string; market?: string },
   sinceMs: number,

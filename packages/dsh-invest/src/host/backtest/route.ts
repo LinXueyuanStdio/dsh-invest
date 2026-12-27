@@ -13,6 +13,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChartDocument } from '../../shared/document.ts';
+import { isComparisonRequest } from '../../shared/backtest/comparison.ts';
 import type { ChartsStore } from '../charts/index.ts';
 import type { DocumentStore } from '../document/index.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -48,6 +49,7 @@ export interface ChartBacktestInput {
   readonly stage?: unknown;
   readonly source?: unknown;
   readonly inputs?: unknown;
+  readonly comparison?: unknown;
   readonly from?: unknown;
   readonly to?: unknown;
 }
@@ -131,6 +133,10 @@ export async function runChartBacktest(
 ): Promise<ChartBacktestReply> {
   if (!RUN_NAME_RE.test(slug) || slug === '.' || slug === '..') {
     return fail(400, 'bad-args', `图 slug 不是安全路径:${JSON.stringify(slug)}`);
+  }
+  const comparison = input.comparison;
+  if (comparison !== undefined && !isComparisonRequest(comparison)) {
+    return fail(400, 'bad-args', '策略比较需要 2 至 24 组有效的策略参数');
   }
   const studyId = input.study;
   if (typeof studyId !== 'string' || studyId === '') {
@@ -218,6 +224,23 @@ export async function runChartBacktest(
   }
 
   const root = await deps.workspace();
+  if (comparison !== undefined) {
+    try {
+      const result = await deps.backtest(root).compare(bars, [
+        { source, inputs: inputs ?? study?.inputs ?? {} },
+        ...comparison.variants.map((values) => ({ source, inputs: values })),
+        ...comparison.peers,
+      ], comparison.holdout, from, to);
+      const instrument = [doc.instrument.venue, doc.instrument.market, doc.instrument.ticker].filter(Boolean).join(' · ');
+      return { status: 200, body: { ...result, instrument, timeframe: doc.timeframe } };
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code === 'bad-args' || code === 'engine-missing') {
+        return fail(code === 'bad-args' ? 400 : 503, code, describeError(error));
+      }
+      return fail(500, 'internal-error', describeError(error));
+    }
+  }
   const name = `${slug}-${stampOf((deps.now ?? Date.now)())}`;
   const directory = join(investDir(root), 'backtest', name);
   try {

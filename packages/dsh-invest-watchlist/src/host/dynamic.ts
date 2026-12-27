@@ -16,6 +16,11 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { instrumentRefKey } from 'dsh-invest/identity';
+import { validSettings } from '../shared/tracking.ts';
+import type { DynamicTracker } from './tracking.ts';
+import { executeScreen } from './screener.ts';
+import { isScreen, parseScreen, SCREEN_MAX_ITEMS, screenDefinition } from '../shared/screener.ts';
 import { WEB_PROMPT, WEB_TOOL_SCHEMAS, runWebTool, type WebLike } from './web-tools.ts';
 import type {
   WatchlistDocument,
@@ -33,7 +38,7 @@ export const DYNAMIC_PREFIX = '/dsh-invest-watchlist';
 export const DYNAMIC_BODY_LIMIT = 1024 * 1024;
 
 /** 一条 SQL 最多落多少条自选。 */
-export const DYNAMIC_SELECTION_LIMIT = 60;
+export const DYNAMIC_SELECTION_LIMIT = SCREEN_MAX_ITEMS;
 /** 宿主执行 SQL 的行数上限（与 catalog 的护栏一致）。 */
 export const SCREEN_MAX_ROWS = 2_000;
 /** 回给模型的运行结果最多取多少行（全量行数仍由 rowCount 说明）。 */
@@ -55,7 +60,7 @@ export interface DynamicModelInfo {
   readonly name: string;
 }
 
-/** catalog 的一个 slot；只用于给模型的市场清单，不参与选源。 */
+/** catalog 的一个 slot；用于模型的市场清单与结构化筛选的市场选择。 */
 export interface CatalogSlotLike {
   readonly id: string;
   readonly venue: string;
@@ -119,6 +124,7 @@ export interface DynamicRunOptions {
 
 /** host 半依赖。 */
 export interface DynamicHostDeps {
+  readonly tracker?: DynamicTracker;
   readonly service: WatchlistHostService;
   readonly llm?: LlmLike;
   readonly sessions?: SessionsLike;
@@ -298,17 +304,23 @@ export function replaceGroupItems(
   now: number,
 ): WatchlistItem[] {
   const kept = document.items.filter((item) => item.groupId !== groupId);
-  const added: WatchlistItem[] = selections.map((selection, index) => ({
-    id: `m-dyn-${now.toString(36)}-${index}`,
-    venue: selection.venue,
-    ticker: selection.ticker,
-    ...(selection.market === undefined || selection.market === '' ? {} : { market: selection.market }),
-    ...(selection.name === undefined || selection.name.trim() === '' ? {} : { name: selection.name.trim() }),
-    groupId,
-    order: index,
-    addedAt: now,
-    origin: 'dynamic',
-  }));
+  // AI 值按 membership id 存储。持续入选只更新排序与显示名；重新入选才开启新记录。
+  const previous = new Map(document.items.filter((item) => item.groupId === groupId)
+    .map((item) => [instrumentRefKey(item), item]));
+  const added: WatchlistItem[] = selections.map((selection, index) => {
+    const old = previous.get(instrumentRefKey(selection));
+    const name = selection.name?.trim() || old?.name;
+    return {
+      ...(old ?? { id: `m-dyn-${randomUUID()}`, addedAt: now }),
+      venue: selection.venue,
+      ticker: selection.ticker,
+      ...(selection.market ? { market: selection.market } : {}),
+      ...(name ? { name } : {}),
+      groupId,
+      order: index,
+      origin: 'dynamic',
+    };
+  });
   return [...kept, ...added];
 }
 
@@ -833,7 +845,7 @@ function selectionsOf(rows: readonly CatalogScreenRowLike[]): DynamicSelection[]
     const ticker = row.ticker.trim();
     if (venue === '' || ticker === '') continue;
     const market = row.market.trim();
-    const key = `${venue}\u0000${market}\u0000${ticker}`;
+    const key = instrumentRefKey({ venue, market, ticker });
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
@@ -857,11 +869,22 @@ export async function runDynamic(
 ): Promise<{ document: WatchlistDocument; groupId: string; outcome?: DynamicOutcome }> {
   const read = await deps.service.get(scope);
   if (!read.ok) throw new Error(read.message ?? read.code);
-  const document = read.document;
+  return runOnDocument(deps, scope, read.document, input, existingGroupId, options);
+}
+
+/** 用同一版文档解析选股参数和提交版本，避免后台刷新覆盖刚编辑的问句。 */
+async function runOnDocument(
+  deps: DynamicHostDeps,
+  scope: WatchlistScope,
+  document: WatchlistDocument,
+  input: DynamicRunInput,
+  existingGroupId: string | undefined,
+  options: DynamicRunOptions,
+): Promise<{ document: WatchlistDocument; groupId: string; outcome?: DynamicOutcome }> {
   const now = Date.now();
   const groupId = existingGroupId ?? input.groupId ?? dynamicGroupId(now);
   const existing = document.groups.find((group) => group.id === groupId);
-  if (existingGroupId !== undefined && existing === undefined) throw new Error('动态分组不存在');
+  if (existingGroupId !== undefined && existing?.dynamic === undefined) throw new Error('动态分组不存在');
   const catalog = deps.catalog?.();
   if (catalog === undefined) throw new Error('标的目录还没就绪');
   const named = input.name?.trim();
@@ -902,7 +925,13 @@ export async function runDynamic(
     /** 创建/重写 SQL 时模型一并给出的刷新路径；缺省按只重跑 SQL。 */
     let refreshMode: 'sql' | 'prompt' | undefined = previous?.refreshMode;
     const persistResult = options.persistResult === true;
-    if (mode === 'refresh' && previous !== undefined
+    if (isScreen(input)) {
+      const result = executeScreen(catalog, parseScreen(input.prompt));
+      sql = result.sql;
+      rows = result.rows;
+      refreshMode = 'sql';
+      outcome = { rowCount: rows.length, truncated: result.truncated };
+    } else if (mode === 'refresh' && previous !== undefined
       && refreshMode !== 'prompt' && previous.sql !== undefined) {
       try {
         const result = catalog.screen(previous.sql, SCREEN_MAX_ROWS);
@@ -955,15 +984,30 @@ export async function runDynamic(
     let baseRevision = document.revision;
     for (let attempt = 0; ; attempt += 1) {
       // 每次重试都基于**最新文档**重建：只替换目标分组，不覆盖其它分组的新增。
+      const latest = baseDocument.groups.find((group) => group.id === groupId);
+      if (attempt > 0 && (latest?.id !== existing?.id
+        || JSON.stringify(latest?.dynamic) !== JSON.stringify(previous))) {
+        throw new Error('动态分组已变更，请重新刷新');
+      }
+      // 后台执行期间可能有人改过列定义、分组名或置顶，不用旧对象覆盖。
+      const updated = latest === undefined ? completed : {
+        ...latest, name: named || latest.name, dynamic: completed.dynamic,
+      };
       const groups = existing === undefined
-        ? [...baseDocument.groups, completed]
-        : baseDocument.groups.map((group) => group.id === groupId ? completed : group);
+        ? [...baseDocument.groups, updated]
+        : baseDocument.groups.map((group) => group.id === groupId ? updated : group);
       const items = replaceGroupItems(baseDocument, groupId, selections, now);
       const commit = await deps.service.commit(scope, [{
         kind: 'patch',
         patch: { groups, items },
       }], baseRevision);
       if (commit.ok) {
+        // 只跟踪真正落盘的结果；附属记录失败不能把已提交的选股改写成失败。
+        try {
+          await deps.tracker?.record(scope, updated, baseDocument.items, commit.document.items, rows, now);
+        } catch {
+          deps.warn?.('动态分组跟踪写入失败');
+        }
         return { document: commit.document, groupId, ...(outcome === undefined ? {} : { outcome }) };
       }
       if (commit.code !== 'stale-revision' || attempt >= 2) throw new Error(commit.message ?? commit.code);
@@ -975,9 +1019,9 @@ export async function runDynamic(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const failed: WatchlistGroup = {
-      ...running,
+      ...(existing ?? running),
       dynamic: {
-        ...running.dynamic!,
+        ...(previous ?? running.dynamic!),
         lastStatus: 'error',
         lastRunAt: Date.now(),
         lastError: message.slice(0, 1_000),
@@ -1006,7 +1050,7 @@ export async function refreshDynamic(
   if (group === undefined) throw new Error('动态分组不存在');
   const dynamic = group.dynamic;
   if (dynamic === undefined) throw new Error(`分组不是动态分组：${group.name}`);
-  return runDynamic(deps, scope, {
+  return runOnDocument(deps, scope, read.document, {
     ...(input.name === undefined ? {} : { name: input.name }),
     prompt: input.prompt ?? dynamic.prompt,
     provider: input.provider ?? dynamic.provider,
@@ -1042,7 +1086,12 @@ export async function handleDynamicRoute(
     });
     return true;
   }
-  if (route !== 'create' && route !== 'run') {
+  if (route === 'markets') {
+    if (method !== 'GET') { send(res, 405, { code: 'method-not-allowed' }); return true; }
+    send(res, 200, { slots: deps.catalog?.()?.slots() ?? [] });
+    return true;
+  }
+  if (route !== 'create' && route !== 'run' && route !== 'tracking' && route !== 'screen') {
     send(res, 404, { code: 'not-found' });
     return true;
   }
@@ -1058,7 +1107,37 @@ export async function handleDynamicRoute(
     send(res, 400, { code: 'bad-scope', message: error instanceof Error ? error.message : String(error) });
     return true;
   }
-  const persistResult = (raw as { persistResult?: unknown }).persistResult === true;
+  if (route === 'screen') {
+    const definition = screenDefinition(raw);
+    const catalog = deps.catalog?.();
+    if (!definition) send(res, 400, { code: 'bad-args', message: '筛选条件无效' });
+    else if (!catalog) send(res, 503, { code: 'unavailable', message: '标的目录还没就绪' });
+    else {
+      try {
+        send(res, 200, { matches: executeScreen(catalog, definition).rows });
+      } catch (error) {
+        send(res, 502, { code: 'screen-failed', message: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return true;
+  }
+  if (route === 'tracking') {
+    const { groupId, settings, offset = 0 } = (raw ?? {}) as Record<string, unknown>;
+    if (typeof groupId !== 'string' || !groupId.trim() || typeof offset !== 'number'
+      || !Number.isSafeInteger(offset) || offset < 0 || (settings !== undefined && !validSettings(settings))) {
+      send(res, 400, { code: 'bad-args', message: '跟踪参数无效' });
+    } else if (deps.tracker === undefined) {
+      send(res, 503, { code: 'unavailable', message: '动态跟踪服务未就绪' });
+    } else {
+      try {
+        send(res, 200, await deps.tracker.snapshot(scope, groupId, offset, settings));
+      } catch {
+        send(res, 502, { code: 'tracking-failed', message: '无法读写动态跟踪，请确认分组仍然存在' });
+      }
+    }
+    return true;
+  }
+  const persistResult = (raw as { persistResult?: unknown } | null)?.persistResult === true;
   if (route === 'create') {
     const parsed = normalizeInput(raw);
     if ('error' in parsed) { send(res, 400, { code: 'bad-args', message: parsed.error }); return true; }

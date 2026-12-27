@@ -90,6 +90,8 @@ describe('client apply', () => {
       'invest:price-alerts',
       'invest:price-alert-editor',
       'invest:price-alert-detail',
+      'invest:watch-brief',
+      'invest:watch-moves',
     ]);
     const entry = host.registrations.find((one) => one.spec['name'] === 'dsh-invest-me.items');
     expect(entry).toBeDefined();
@@ -103,6 +105,10 @@ describe('client apply', () => {
     const priceEntry = host.registrations.find((one) => one.spec['name'] === 'dsh-invest-me.items' && one.spec['id'] === 'price-alerts');
     expect(priceEntry).toBeDefined();
     expect(meEntryOf(priceEntry?.component)?.target).toMatchObject({ kind: 'page', pageKind: 'invest:price-alerts' });
+    for (const id of ['watch-brief', 'watch-moves']) {
+      const row = host.registrations.find((one) => one.spec['id'] === id);
+      expect(meEntryOf(row?.component)?.target).toMatchObject({ kind: 'page', pageKind: `invest:${id}` });
+    }
 
     for (const dispose of host.effects.splice(0).reverse()) dispose();
   });

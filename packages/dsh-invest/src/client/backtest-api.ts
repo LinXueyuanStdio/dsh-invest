@@ -8,6 +8,7 @@
  */
 
 import type { ReportMode } from '../shared/document.ts';
+import type { ComparisonRequest, ComparisonResult } from '../shared/backtest/comparison.ts';
 import { withSessionHeader } from './session.ts';
 import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
 
@@ -97,6 +98,7 @@ export interface ChartBacktestCommit {
 
 /** 回测客户端。 */
 export interface BacktestClient {
+  compare(input: RunChartBacktestInput, comparison: ComparisonRequest): Promise<ComparisonResult>;
   run(input: RunChartBacktestInput): Promise<ChartBacktestRun>;
   read(slug: string, run: string): Promise<ChartBacktestDetail>;
   commit(slug: string, run: string, studyId?: string): Promise<ChartBacktestCommit>;
@@ -150,6 +152,19 @@ function metricsOf(value: unknown): ChartBacktestMetrics {
     if (typeof entry === 'number' && Number.isFinite(entry)) out[key] = entry;
   }
   return out;
+}
+
+function validRow(row: unknown, holdout: boolean): boolean {
+  if (typeof row !== 'object' || row === null) return false;
+  if ('error' in row) return typeof row.error === 'string';
+  const complete = (value: unknown) => {
+    const metrics = metricsOf(value);
+    return ['finalEquity', 'totalReturnPct', 'sharpe', 'sortino', 'maxDrawdownPct', 'trades']
+      .every((key) => Number.isFinite(metrics[key]));
+  };
+  return 'metrics' in row && complete(row.metrics)
+    && ('validation' in row ? holdout && complete(row.validation) : !holdout)
+    && 'warnings' in row && Array.isArray(row.warnings) && row.warnings.every((item) => typeof item === 'string');
 }
 
 /** 净值点。 */
@@ -226,6 +241,24 @@ export function createBacktestApi(options: BacktestApiOptions = {}): BacktestCli
   const isReadonly = options.isReadonly ?? (() => false);
 
   return {
+    async compare(input, comparison) {
+      if (isReadonly()) throw new Error(READONLY);
+      const { slug, ...args } = input;
+      const body = await call(doFetch, `/dsh-invest/charts/${encodeURIComponent(slug)}/backtests`, {
+        method: 'POST',
+        body: JSON.stringify({ ...args, comparison }),
+      }, timeoutMs);
+      const { rows, from, to, count, instrument, timeframe, validationFrom } = body;
+      if (!Array.isArray(rows) || rows.length !== 1 + comparison.variants.length + comparison.peers.length
+        || !rows.every((row) => validRow(row, comparison.holdout))
+        || typeof instrument !== 'string' || typeof timeframe !== 'string'
+        || typeof from !== 'number' || typeof to !== 'number' || typeof count !== 'number'
+        || (comparison.holdout && typeof validationFrom !== 'number')) throw new Error('策略比较结果无效');
+      return {
+        rows, from, to, count, instrument, timeframe,
+        ...(typeof validationFrom === 'number' ? { validationFrom } : {}),
+      };
+    },
     async run(input) {
       if (isReadonly()) throw new Error(READONLY);
       const body = await call(

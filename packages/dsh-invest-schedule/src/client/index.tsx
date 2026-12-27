@@ -8,7 +8,8 @@
  */
 
 import { createElement, type ComponentType, type ReactNode } from 'react';
-import { Bell, BellRing, CalendarClock } from 'lucide-react';
+import { Bell, BellRing, CalendarClock, Newspaper, Radar } from 'lucide-react';
+import { InsightPage } from './components/insight-page.tsx';
 import type { InvestAlertsApi, PageRenderProps } from 'dsh-invest/client/service';
 import type { DeclaredScheduleSummary } from '../shared/declared.ts';
 import type { ScheduleTaskView } from '../shared/schedule.ts';
@@ -466,6 +467,26 @@ export function apply(ctx: ClientCtx): void {
     const entryDispose = registerEntry();
     const eventEntryDispose = registerEventEntry();
     const priceEntryDispose = registerPriceEntry();
+    for (const kind of ['brief', 'moves'] as const) {
+      const id = `watch-${kind}`;
+      const pageKind = `invest:${id}`;
+      const title = () => translateWith(localeSource, `insight.${kind}`);
+      register<unknown>(pageKind, (props) => createElement(InsightPage, {
+        ...props, key: props.sessionId, kind, localeSource,
+      }), title);
+      try {
+        disposers.push(slots.inject(ME_ITEMS_SLOT, () => {
+          if (entrySeated(slots, id)) return;
+          return slots.register({
+            name: ME_ITEMS_SLOT, id, order: kind === 'brief' ? 28 : 29, label: title,
+          }, entryComponent({
+            title,
+            icon: (size: number) => createElement(kind === 'brief' ? Newspaper : Radar, { size, strokeWidth: 1.75, 'aria-hidden': 'true' }),
+            target: { kind: 'page', pageKind, params: {}, title },
+          }));
+        }));
+      } catch { /* 我的条目尚不可用，独立的页面注册仍可使用。 */ }
+    }
     return () => {
       try {
         entryDispose?.();

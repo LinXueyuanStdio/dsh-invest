@@ -7,6 +7,7 @@
  */
 
 import type { AiGroupSnapshot, AiRun, AiUsage } from '../shared/ai.ts';
+import type { CheckedJudgment, EvaluationWindow } from '../shared/judgments.ts';
 import { normalizeAiRuns, normalizeAiSnapshot } from '../shared/ai.ts';
 import { workspaceHeader, type FetchInitLike, type FetchLike } from './api.ts';
 
@@ -28,6 +29,10 @@ export interface AiFailure {
 }
 
 /** API。 */
+export interface JudgmentApi {
+  review(groupId: string, window: EvaluationWindow): Promise<{ ok: true; rows: CheckedJudgment[] } | AiFailure>;
+}
+
 export interface AiApi {
   values(groupId: string): Promise<{ ok: true; snapshot: AiGroupSnapshot } | AiFailure>;
   refresh(
@@ -77,7 +82,7 @@ function failureOf(payload: unknown): AiFailure | undefined {
  * @param options - fetch、会话、工作区与作用域。
  * @returns API。
  */
-export function createAiApi(options: Options): AiApi {
+export function createAiApi(options: Options): AiApi & JudgmentApi {
   const base = options.basePath ?? '/dsh-invest-watchlist/ai';
   const headers = (extra: Record<string, string> = {}): Record<string, string> => {
     const sessionId = options.sessionId?.();
@@ -114,6 +119,16 @@ export function createAiApi(options: Options): AiApi {
     }
   };
   return {
+    async review(groupId, window) {
+      const params = new URLSearchParams({ groupId, window: String(window) });
+      if (options.scope === 'global') params.set('scope', 'global');
+      const result = await send('/review?' + params, {
+        method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: '{}',
+      });
+      if (!result.ok) return result;
+      const rows = (result.payload as { rows?: CheckedJudgment[] })?.rows;
+      return Array.isArray(rows) ? { ok: true, rows } : { ok: false, code: 'bad-shape', message: '验证记录格式无效' };
+    },
     async values(groupId) {
       const scopeQuery = options.scope === 'global' ? '&scope=global' : '';
       const result = await send(`/values?groupId=${encodeURIComponent(groupId)}${scopeQuery}`, { method: 'GET', headers: headers() });
