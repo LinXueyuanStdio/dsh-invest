@@ -4,7 +4,7 @@ import type { ActionCall, PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ComposedAccount, ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import {
   automationSide, initialAutomationState, isAutomationMarket, isAutomationTicker, parseAutomationBudget,
-  parseAutomationContract, parseAutomationPlan, parseAutomationState, stepAutomation,
+  parseAutomationContract, parseAutomationPlan, parseAutomationState, pendingAutomationOrder, stepAutomation,
   type AutomationOrder, type AutomationPlacement, type AutomationPlan, type AutomationStart, type AutomationState, type AutomationView,
 } from '../../shared/trading/automation.ts';
 import type { AutomationPreview } from '../../shared/trading/automation-preview.ts';
@@ -17,9 +17,16 @@ type Checkpoint = AutomationView & { readonly state: AutomationState };
 type Price = { readonly instrument: Instrument; readonly close: number; readonly at: number };
 type Row = Record<string, unknown>;
 
+export type AutomationDispatchOrder = Omit<AutomationPlacement, 'slot'> & {
+  readonly instrument: Instrument;
+  readonly accountId: string;
+  readonly clientOrderId: string;
+};
+
 interface AutomationPorts {
   inspect(id: string): Promise<{ readonly state: string; readonly header: ExecutorSessionHeader } | undefined>;
   marketOf(executorId: string): string | undefined;
+  canonicalTicker?(executorId: string, ticker: string): string;
   read(id: string): Promise<readonly ExecutorEvent[]>;
   append(id: string, event: PendingExecutorEvent): Promise<void>;
   submit(id: string, call: ActionCall): Promise<{ readonly ok: boolean }>;
@@ -29,8 +36,9 @@ interface AutomationPorts {
 }
 
 export interface AutomationRuntime {
+  dispatch<T>(session: string, actionId: string, order: AutomationDispatchOrder, send: () => Promise<T>): Promise<T>;
   preview(id: string, input: unknown): Promise<AutomationPreview>;
-  start(id: string, input: unknown): Promise<AutomationView>;
+  start(id: string, input: unknown, signal?: AbortSignal): Promise<AutomationView>;
   stop(id: string, automationId: string): Promise<AutomationView>;
   list(id: string): Promise<readonly AutomationView[]>;
   tick(id: string, price?: Price): Promise<readonly AutomationView[]>;
@@ -164,6 +172,7 @@ function orderKey(session: string, id: string, slot: string) {
 
 function facts(events: readonly ExecutorEvent[]) {
   const orders = new Map<string, Row>();
+  const placed = new Map<string, number>();
   const failed = new Set<string>();
   const settled = new Set<string>();
   const approvals = new Map<string, string>();
@@ -172,7 +181,12 @@ function facts(events: readonly ExecutorEvent[]) {
     const data = row(event.data);
     const { actionId, approvalId, clientOrderId } = data;
     if (event.type === 'risk/kill-switch') latched = data.latched === true;
-    if (event.type.startsWith('order/') && typeof clientOrderId === 'string') orders.set(clientOrderId, data);
+    if (event.type.startsWith('order/') && typeof clientOrderId === 'string') {
+      orders.set(clientOrderId, data);
+      // 首次受理才开始计时。等待人工批准不消耗拆单间隔，恢复补查的 ack 也不能重置间隔。
+      if (!placed.has(clientOrderId) && (event.type === 'order/ack' || event.type === 'order/partial'
+        || event.type === 'order/filled')) placed.set(clientOrderId, event.at);
+    }
     if (typeof actionId === 'string') {
       if (event.type === 'action/result') settled.add(actionId);
       if (event.type === 'action/rejected' || (event.type === 'action/result' && data.status !== 'accepted')) {
@@ -186,7 +200,7 @@ function facts(events: readonly ExecutorEvent[]) {
       if (action) failed.add(action);
     }
   }
-  return { orders, failed, latched, settled };
+  return { orders, placed, failed, latched, settled };
 }
 
 type Book = ReturnType<typeof facts>;
@@ -267,7 +281,11 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
     const book = facts(events);
     if (book.latched) fail('kill-switch');
     const active = peers(session, spec, entries, book);
-    if (active.some((other) => instrumentKeyOf(other.instrument) === instrumentKeyOf(spec.instrument))) {
+    const keyOf = (ref: Instrument) => instrumentKeyOf({
+      ...ref, ticker: ports.canonicalTicker?.(account.executorId, ref.ticker) ?? ref.ticker,
+    });
+    const key = keyOf(spec.instrument);
+    if (active.some((other) => keyOf(other.instrument) === key)) {
       fail('automation-conflict');
     }
     const reviewed = row(input).reviewed;
@@ -296,38 +314,43 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
     header: ExecutorSessionHeader, entry: Checkpoint, book: Book, entries: Map<string, Checkpoint>, price?: Price,
   ): Promise<Checkpoint> {
     const session = header.sessionId;
-    const block = (reason: string) => save(session, { ...entry, status: 'blocked', reason });
-    if (book.latched) return block('kill-switch');
+    let blocked = book.latched ? 'kill-switch' : undefined;
     if ((requiresReview(entry) || entry.budget !== undefined) && (!ports.prepare || !ports.checkOrder)) {
-      return block('preview-unavailable');
+      blocked ??= 'preview-unavailable';
     }
     let account: ComposedAccount;
     try {
       account = accountOf(ports, header, entry);
     } catch {
-      return block('account-mismatch');
+      return save(session, { ...entry, status: 'blocked', reason: 'account-mismatch' });
     }
     const orders: AutomationOrder[] = [];
     for (const slot of entry.state.pending) {
       const { actionId, clientOrderId } = orderKey(session, entry.id, slot);
-      if (book.failed.has(actionId)) return block('order-rejected');
+      if (book.failed.has(actionId)) blocked ??= 'order-rejected';
       const order = book.orders.get(clientOrderId);
       if (!order || order.status === 'intent') {
-        if (!queued.has(clientOrderId) || book.settled.has(actionId)) return block('order-unresolved');
+        if (!queued.has(clientOrderId) || book.settled.has(actionId)) blocked ??= 'order-unresolved';
         continue;
       }
       queued.delete(clientOrderId);
       if (order.executorId !== account.executorId || order.accountId !== entry.accountId
         || (order.instrument !== undefined && !isDeepStrictEqual(order.instrument, entry.instrument))
-        || typeof order.status !== 'string') return block('order-mismatch');
-      orders.push({ slot, status: order.status, ...(typeof order.filledQty === 'number' ? { filledQty: order.filledQty } : {}) });
+        || typeof order.status !== 'string') {
+        blocked ??= 'order-mismatch';
+        continue;
+      }
+      orders.push({
+        slot, status: order.status, placedAt: book.placed.get(clientOrderId),
+        ...(typeof order.filledQty === 'number' ? { filledQty: order.filledQty } : {}),
+      });
     }
     const at = now();
     const sample = price && isDeepStrictEqual(entry.instrument, price.instrument)
       && Number.isSafeInteger(price.at) && price.at <= at && at - price.at <= 60_000
       && Number.isFinite(price.close) && price.close > 0 ? price : undefined;
-    const { order, ...decision } = stepAutomation(entry.plan, entry.state, {
-      now: at, orders, contract: entry.contract, ...(sample ? { price: sample.close, priceAt: sample.at } : {}),
+    const { order, beforeOrder, ...decision } = stepAutomation(entry.plan, entry.state, {
+      now: at, orders, blocked, contract: entry.contract, ...(sample ? { price: sample.close, priceAt: sample.at } : {}),
     });
     const next = { ...entry, ...decision };
     if (order) {
@@ -336,7 +359,8 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
         await ports.checkOrder?.(session, view(entry), order, peers(session, entry, entries, book));
       } catch (error) {
         const code = row(error).code;
-        return block(typeof code === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(code) ? code : 'order-check-failed');
+        const reason = typeof code === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(code) ? code : 'order-check-failed';
+        return save(session, { ...entry, state: beforeOrder ?? entry.state, status: 'blocked', reason });
       }
     }
     if (!isDeepStrictEqual(next, entry)) await save(session, next);
@@ -365,15 +389,48 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
   }
 
   return {
+    dispatch(session, actionId, order, send) {
+      return serialize(session, async () => {
+        const header = await running(session);
+        if (!ports.checkOrder) fail('preview-unavailable');
+        const events = await ports.read(session);
+        const entries = checkpoints(events);
+        const [, id, slot] = actionId.split(':');
+        const entry = id && entries.get(id);
+        if (!entry || entry.status !== 'running' || !slot) fail('automation-inactive');
+        const key = orderKey(session, entry.id, slot);
+        const expected = pendingAutomationOrder(entry.plan, entry.state, slot, entry.contract);
+        if (!expected || actionId !== key.actionId) fail('automation-inactive');
+        accountOf(ports, header, entry);
+        if (order.accountId !== entry.accountId || !isDeepStrictEqual(order.instrument, entry.instrument)
+          || order.clientOrderId !== key.clientOrderId || order.side !== expected.side
+          || order.qty !== expected.qty || order.price !== expected.price || order.leverage !== expected.leverage
+          || (order.reduceOnly === true) !== (expected.reduceOnly === true)) fail('order-mismatch');
+        const assertUnsent = (book: Book) => {
+          if (book.latched) fail('kill-switch');
+          if (book.failed.has(actionId) || book.settled.has(actionId) || book.orders.has(order.clientOrderId)
+            || !queued.has(order.clientOrderId)) fail('automation-inactive');
+        };
+        const book = facts(events);
+        assertUnsent(book);
+        await ports.checkOrder(session, view(entry), expected, peers(session, entry, entries, book));
+        // 同会话启停已串行，但外部熔断和订单回报仍可能在资金复核期间到达。
+        assertUnsent(facts(await ports.read(session)));
+        queued.delete(order.clientOrderId);
+        return send();
+      });
+    },
     preview(session, input) {
       return serialize(session, async () => {
         const result = await prepare(session, input, false);
         return result.preview ?? fail('preview-unavailable');
       });
     },
-    start(session, input) {
+    start(session, input, signal) {
       return serialize(session, async () => {
+        signal?.throwIfAborted();
         const { existing, spec } = await prepare(session, input, true);
+        signal?.throwIfAborted();
         if (existing) return view(existing);
         return view(await save(session, {
           ...spec, status: 'running', state: initialAutomationState(spec.plan, spec.contract),

@@ -4,7 +4,7 @@ import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-per
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import type { FeedBar } from '../feed/index.ts';
 import { describeError } from '../../shared/errors.ts';
-import { createAutomationRuntime, type AutomationView } from './automation-runtime.ts';
+import { createAutomationRuntime, type AutomationDispatchOrder, type AutomationView } from './automation-runtime.ts';
 import type { ExecutorSessionHost } from './executor-session-host.ts';
 import type { AutomationCapital } from './automation-capital.ts';
 
@@ -14,6 +14,7 @@ interface Options {
   host: Pick<ExecutorSessionHost, 'inspect' | 'composeOf' | 'wake' | 'activeIds'>;
   persistence: Pick<ExecutorSessionPersistence, 'read'>;
   capital?: AutomationCapital;
+  canonicalTicker?(executorId: string, ticker: string): string;
   marketOf(executorId: string): string | undefined;
   live(): Pick<LiveBars, 'subscribe'>;
   warn(message: string): void;
@@ -52,6 +53,7 @@ export function createAutomationHost(options: Options) {
 
   function bind(id: string) {
     const compose = options.host.composeOf(id);
+    const stopping = new Set<string>();
     const feeds = new Map<string, LiveSubscription>();
     let timer: ReturnType<typeof setInterval> | undefined;
     let polling = false;
@@ -68,6 +70,7 @@ export function createAutomationHost(options: Options) {
     const runtime = createAutomationRuntime({
       ...options.capital,
       marketOf: options.marketOf,
+      canonicalTicker: options.canonicalTicker,
       inspect: (session) => options.host.inspect(session),
       async read() {
         const delta = await options.persistence.read(id, { fromSeq: cursor + 1 });
@@ -146,17 +149,32 @@ export function createAutomationHost(options: Options) {
         check();
         return runtime.preview(id, input);
       },
-      async start(input: unknown) {
+      async start(input: unknown, signal?: AbortSignal) {
         check();
-        const item = await runtime.start(id, input);
+        const item = await runtime.start(id, input, signal);
         update(await runtime.list(id));
         return item;
       },
       async stop(automationId: string) {
         check();
-        const item = await runtime.stop(id, automationId);
-        update(await runtime.list(id));
-        return item;
+        const key = automationId.toLowerCase();
+        stopping.add(key);
+        try {
+          const item = await runtime.stop(id, automationId);
+          update(await runtime.list(id));
+          return item;
+        } finally {
+          stopping.delete(key);
+        }
+      },
+      // 与启停共用串行队列。等待资金复核时收到的停用请求也要生效。
+      dispatch<T>(actionId: string, order: AutomationDispatchOrder, send: () => Promise<T>) {
+        check();
+        return runtime.dispatch(id, actionId, order, () => {
+          check();
+          if (stopping.has(actionId.split(':')[1]!)) inactive();
+          return send();
+        });
       },
       close() {
         closed = true;
@@ -182,9 +200,12 @@ export function createAutomationHost(options: Options) {
     },
     detach,
     dispose() { for (const id of attached.keys()) detach(id); },
+    dispatch<T>(id: string, actionId: string, order: AutomationDispatchOrder, send: () => Promise<T>) {
+      return (attached.get(id) ?? inactive()).dispatch(actionId, order, send);
+    },
     list: (id: string) => (attached.get(id) ?? bind(id)).list(),
     preview: async (id: string, input: unknown) => (attached.get(id) ?? inactive()).preview(input),
-    start: async (id: string, input: unknown) => (attached.get(id) ?? inactive()).start(input),
+    start: async (id: string, input: unknown, signal?: AbortSignal) => (attached.get(id) ?? inactive()).start(input, signal),
     stop: async (id: string, automationId: string) => (attached.get(id) ?? inactive()).stop(automationId),
-  } satisfies AutomationControl & { attach(id: string): void; detach(id: string): void; dispose(): void };
+  } satisfies AutomationControl & Pick<Runtime, 'dispatch'> & { attach(id: string): void; detach(id: string): void; dispose(): void };
 }

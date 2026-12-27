@@ -4595,6 +4595,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const amount = trading.riskNotional;
           return {
             state,
+            canonicalTicker: trading.canonicalTicker?.bind(trading),
             snapshot: () => automationSnapshot({ trading, tradingAccount }, handle.id),
             equity: async () => (await trading.snapshot?.(tradingAccount))?.equity,
             ...(trading.marketType === undefined ? {} : { market: trading.marketType }),
@@ -4707,6 +4708,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           },
           tradingAccount: opened.tradingAccount,
           trading: opened.trading,
+          dispatchAutomation: (id, order, send) => automations.dispatch(header.sessionId, id, order, send),
           append,
           marketType: opened.trading.marketType,
           now: () => Date.now(),
@@ -4929,6 +4931,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const automations = createAutomationHost({
       host, persistence, live: () => liveSourceFor(root), warn: (message) => log.warn(message),
       marketOf: (executorId) => executorsForRoot(root).get(executorId)?.marketType,
+      canonicalTicker: (executorId, ticker) => executorsForRoot(root).get(executorId)?.canonicalTicker?.(ticker) ?? ticker,
       capital: createAutomationCapital({
         async open(session, accountId) {
           const header = await persistence.readHeader(session);

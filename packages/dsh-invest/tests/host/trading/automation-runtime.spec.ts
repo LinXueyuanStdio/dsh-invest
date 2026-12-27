@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ActionCall, PendingExecutorEvent } from 'dsh-invest-executor';
 import { assertExecutorEvent, type ExecutorEvent, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
-import { automationOrderAllowed, createAutomationRuntime } from '../../../src/host/trading/automation-runtime.ts';
+import {
+  automationOrderAllowed, createAutomationRuntime, type AutomationDispatchOrder,
+} from '../../../src/host/trading/automation-runtime.ts';
 import type { AutomationStart, AutomationView } from '../../../src/shared/trading/automation.ts';
 import type { AutomationPreview } from '../../../src/shared/trading/automation-preview.ts';
 
@@ -53,6 +55,37 @@ function fixture(mode: 'live' | 'paper' = 'paper', market = 'spot') {
 }
 
 describe('会话内自动策略', () => {
+  it('执行器返回的别名归为同一标的，不能启用第二条策略', async () => {
+    const { ports } = fixture();
+    const runtime = createAutomationRuntime({
+      ...ports, canonicalTicker: (executorId, ticker) => executorId === 'e1' && ticker === 'XYZ' ? 'ABCUSD' : ticker,
+    });
+    await runtime.start(session, grid);
+    await expect(runtime.start(session, { ...grid, id: 'b' + grid.id.slice(1), instrument: { ...instrument, ticker: 'XYZ' } }))
+      .rejects.toMatchObject({ code: 'automation-conflict' });
+  });
+
+  it('按首个受理回报计算 TWAP 间隔，补查和重启均不提前发单或重新计时', async () => {
+    const { ports, runtime, calls, clock, order } = fixture('live');
+    await runtime.start(session, { ...grid, confirmLive: true,
+      plan: { kind: 'twap', side: 'buy', price: 10, qty: 2, count: 2, intervalMs: 60_000 } });
+    await runtime.tick(session);
+    clock.now += 65_000;
+    order('ack');
+    clock.now += 500;
+    order('ack');
+    order('filled', 2);
+    await createAutomationRuntime(ports).tick(session);
+    expect(calls).toHaveLength(1);
+    clock.now += 59_499;
+    const resumed = createAutomationRuntime(ports);
+    await resumed.tick(session);
+    expect(calls).toHaveLength(1);
+    clock.now += 1;
+    await resumed.tick(session);
+    expect(calls).toHaveLength(2);
+  });
+
   it('实盘必须显式确认，核对账户、市场与标的后才启动', async () => {
     const { runtime, events, clock } = fixture('live');
     await expect(runtime.start(session, grid)).rejects.toMatchObject({ code: 'live-confirm-required' });
@@ -227,6 +260,76 @@ describe('合约与成交量拆单', () => {
     };
     return { ...base, input, options, ports, checked, peers, runtime: createAutomationRuntime(ports) };
   }
+
+  it('取消最终资金复核时不写入运行状态', async () => {
+    const { ports, runtime, input, events } = prepared('linear-usdt');
+    const reviewed = await runtime.preview(session, input);
+    const abort = new AbortController();
+    const starting = createAutomationRuntime({
+      ...ports,
+      async prepare(...args) {
+        const result = await ports.prepare(...args);
+        abort.abort();
+        return result;
+      },
+    });
+    await expect(starting.start(session, { ...input, reviewed, confirmLive: true }, abort.signal))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(events).toHaveLength(0);
+  });
+
+  it('新委托复核失败仍保留上笔已成交进度，不把未送出的新单记为挂单', async () => {
+    const { runtime, input, options, ports, order, calls, events } = prepared('linear-usdt');
+    const reviewed = await runtime.preview(session, input);
+    await runtime.start(session, { ...input, reviewed, confirmLive: true });
+    await runtime.tick(session);
+    order('filled', 2);
+    options.reject = true;
+    await runtime.tick(session);
+    expect(calls).toHaveLength(1);
+    expect(events.at(-1)?.data).toMatchObject({ state: { pending: [], completed: [1] } });
+    expect(await createAutomationRuntime(ports).list(session)).toMatchObject([
+      { status: 'blocked', reason: 'budget-exceeded', progress: { filled: 1 } },
+    ]);
+  });
+
+  it('发单前逐项核对网格方向、合约、价量和归属，重新审查预算，只接受一次发送', async () => {
+    const { runtime, input, calls, options } = prepared('linear-usdt');
+    const reviewed = await runtime.preview(session, input);
+    await runtime.start(session, { ...input, reviewed, confirmLive: true });
+    await runtime.tick(session);
+    const { actionId, args } = calls[0]!;
+    const actual = { ...(args as AutomationDispatchOrder), accountId: input.accountId, reduceOnly: undefined };
+    let sent = 0;
+    const send = async () => ++sent;
+    for (const change of [
+      { accountId: 'other' }, { clientOrderId: 'forged' }, { qty: 3 }, { price: 20 }, { side: 'buy' as const },
+      { instrument }, { leverage: 4 }, { reduceOnly: true },
+    ]) {
+      await expect(runtime.dispatch(session, actionId, { ...actual, ...change }, send)).rejects.toThrow('order-mismatch');
+    }
+    options.reject = true;
+    await expect(runtime.dispatch(session, actionId, actual, send)).rejects.toMatchObject({ code: 'budget-exceeded' });
+    expect(sent).toBe(0);
+    options.reject = false;
+    await expect(runtime.dispatch(session, actionId, actual, send)).resolves.toBe(1);
+    await expect(runtime.dispatch(session, actionId, actual, send)).rejects.toThrow('automation-inactive');
+    expect(sent).toBe(1);
+  });
+
+  it.each(['stopped', 'duplicate', 'kill-switch'])('发单前复验 %s', async (state) => {
+    const { runtime, input, calls, write, order } = prepared('linear-usdt');
+    const reviewed = await runtime.preview(session, input);
+    await runtime.start(session, { ...input, reviewed, confirmLive: true });
+    await runtime.tick(session);
+    if (state === 'stopped') await runtime.stop(session, input.id);
+    if (state === 'duplicate') order('ack');
+    if (state === 'kill-switch') write({ v: 2, type: 'risk/kill-switch', data: { latched: true, reason: 'stop' } });
+    const { actionId, args } = calls[0]!;
+    const actual = { ...(args as AutomationDispatchOrder), accountId: input.accountId };
+    await expect(runtime.dispatch(session, actionId, actual, async () => true))
+      .rejects.toThrow(state === 'kill-switch' ? 'kill-switch' : 'automation-inactive');
+  });
 
   it.each(['linear-usdt', 'inverse-btc', 'perp'])('%s 空网格先卖再只减仓买入，重启后沿用已核对的资金口径', async (market) => {
     const { runtime, input, options, ports, calls, checked, order } = prepared(market);

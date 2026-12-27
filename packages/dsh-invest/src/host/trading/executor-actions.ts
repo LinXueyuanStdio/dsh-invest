@@ -384,7 +384,7 @@ function addAutomationActions(
       if (!account) throw new Error('account-mismatch');
       const control = await controlFor(context, session);
       context.signal?.throwIfAborted();
-      if (account.mode !== 'live') return control.start(session, { ...input, ...(reviewed === undefined ? {} : { reviewed }) });
+      if (account.mode !== 'live') return control.start(session, { ...input, ...(reviewed === undefined ? {} : { reviewed }) }, context.signal);
       if (view.policy?.mode !== 'human-approval') throw new Error('human-approval-required');
       if (!options.confirmLiveAutomation) throw new Error('live-confirm-required');
       // 用户看到的必须是本次会话重新预演得到的事实。确认后再次检查操作者和风险模式，
@@ -399,7 +399,7 @@ function addAutomationActions(
       if (current.policy?.mode !== 'human-approval') throw new Error('human-approval-required');
       if (!current.accounts.some((item) => item.accountId === input.accountId && item.mode === 'live'
         && item.executorId === account.executorId)) throw new Error('account-mismatch');
-      return control.start(session, { ...input, reviewed: preview, confirmLive: true });
+      return control.start(session, { ...input, reviewed: preview, confirmLive: true }, context.signal);
     },
   });
   add({

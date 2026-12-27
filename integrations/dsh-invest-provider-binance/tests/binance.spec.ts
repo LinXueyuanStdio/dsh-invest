@@ -350,7 +350,7 @@ describe('Binance Spot executor', () => {
       env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
       fetch: async (url) => {
         if (url.includes('/api/v3/account')) {
-          return reply({ balances: [{ asset: 'USDT', free: '100', locked: '0' }, { asset: 'BTC', free: '2', locked: '0' }] });
+          return reply({ balances: [{ asset: 'USDT', free: '100', locked: '0' }, { asset: 'BTC', free: '0.5', locked: '1.5' }] });
         }
         return reply({ symbol: 'BTCUSDT', price: '50' });
       },
@@ -361,7 +361,7 @@ describe('Binance Spot executor', () => {
       frozenCash: 0,
       positions: [{
         instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
-        qty: 2, avgPrice: 50, markPrice: 50, notional: 100,
+        qty: 2, sellableQty: 0.5, frozenQty: 1.5, avgPrice: 50, markPrice: 50, notional: 100,
       }],
     });
   });

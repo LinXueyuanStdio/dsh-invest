@@ -51,13 +51,20 @@ it('按当前会话和工作区路由预演、启动、列出和停用，模拟�
   expect(await action('preview').run(args, context)).toBe(preview);
   expect(control.preview).toHaveBeenCalledWith('es', request);
   expect(await action('start').run({ ...args, reviewed: preview, confirmLive: true, actor: 'human' }, context)).toBe(item);
-  expect(control.start).toHaveBeenCalledWith('es', { ...request, reviewed: preview });
+  expect(control.start).toHaveBeenCalledWith('es', { ...request, reviewed: preview }, undefined);
   expect(await action('list').run({ executorSessionId: 'es' }, context)).toEqual([item]);
   expect(await action('stop').run({ executorSessionId: 'es', id: args.id }, context)).toMatchObject({ status: 'stopped' });
   expect(control.stop).toHaveBeenCalledWith('es', args.id);
   expect(automationsFor).toHaveBeenCalledWith(context, 'es');
   dispose();
   for (const name of ['preview', 'start', 'stop', 'list']) expect(action(name)).toBeUndefined();
+});
+
+it.each(['paper', 'live'] as const)('forwards only the trusted cancellation signal to %s start', async (mode) => {
+  const { action, control } = fixture(mode, async () => true);
+  const signal = new AbortController().signal;
+  await action('start').run({ ...args, reviewed: preview, signal: 'forged' }, { ...context, signal });
+  expect(control.start.mock.calls[0]?.[2]).toBe(signal);
 });
 
 it.each(['start', 'stop'])('参数里的 agentSessionId 不能代替 %s 的实际绑定', async (name) => {
@@ -80,7 +87,7 @@ it('实盘仅用服务端预演询问用户，批准后携带同一份预演交�
   const supplied = structuredClone(preview);
   await action('start').run({ ...args, reviewed: supplied }, context);
   expect(confirm).toHaveBeenCalledWith(context, { executorSessionId: 'es', preview });
-  expect(control.start).toHaveBeenCalledWith('es', { ...request, reviewed: preview, confirmLive: true });
+  expect(control.start).toHaveBeenCalledWith('es', { ...request, reviewed: preview, confirmLive: true }, undefined);
   expect((control.start.mock.calls[0]![1] as { reviewed: unknown }).reviewed).toBe(preview);
 });
 

@@ -1,12 +1,12 @@
 import type { ExecutorView } from 'dsh-invest-executor-api';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionAutomations } from '../../src/client/components/session-automations.tsx';
-import { translatorFor } from '../../src/client/i18n.ts';
+import { fallbackTranslate, translatorFor } from '../../src/client/i18n.ts';
 import type { AutomationStart, AutomationView } from '../../src/shared/trading/automation.ts';
 import type { AutomationPreview } from '../../src/shared/trading/automation-preview.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
-function render(mode: 'paper' | 'live', marketType = 'spot', locale: 'en' | 'zh' = 'en', tickers: string[] = [], stopped = false) {
+function render(mode: 'paper' | 'live', marketType = 'spot', locale: 'en' | 'zh' | 'fallback' = 'en', tickers: string[] = [], stopped = false) {
   const executor: ExecutorView = {
     mode, executorId: mode + ':example:' + marketType, accountId: 'acct-A', venue: 'example',
     marketType, pluginId: 'example', kind: 'spot', health: 'ok',
@@ -15,13 +15,14 @@ function render(mode: 'paper' | 'live', marketType = 'spot', locale: 'en' | 'zh'
     ...executor, label: 'Example', equity: null, currency: null,
     instruments: tickers.map((ticker) => ({ venue: 'example', ticker, market: marketType })),
   };
-  return <SessionAutomations t={translatorFor(locale)} selectedAccountIds={[]}
+  return <SessionAutomations t={locale === 'fallback' ? fallbackTranslate : translatorFor(locale)} selectedAccountIds={[]}
     view={{ executorSessionId: mode, status: stopped ? 'stopped' : 'running', executors: [executor], accounts: [account] }} />;
 }
 
 let page: Mounted;
 afterEach(() => {
   page?.unmount();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -64,6 +65,67 @@ async function setup(mode: 'paper' | 'live', failOnce = false, market = 'spot', 
   await click('New strategy');
   return writes;
 }
+
+it.each([true, false])('creates a stable UUID for retries without randomUUID (getRandomValues %s)', async (available) => {
+  const writes = await setup('paper', true);
+  vi.stubGlobal('crypto', available ? { getRandomValues: (bytes: Uint8Array) => bytes.fill(0x23) } : {});
+  fill({ ticker: 'BTC/USDT', lower: '100', upper: '120', levels: '2', cycles: '5', qty: '0.1' });
+  await click('Review strategy');
+  await click('Confirm start');
+  await click('Confirm start');
+  expect(writes[0]?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  if (available) expect(writes[0]?.id).toBe('23232323-2323-4323-a323-232323232323');
+  expect(writes[1]?.id).toBe(writes[0]?.id);
+});
+
+it('follows external starts after empty and completed lists, recovers after an error and stops polling on exit', async () => {
+  vi.useFakeTimers();
+  const row = {
+    id: 'external', accountId: 'acct-A', instrument: { venue: 'example', market: 'spot', ticker: 'AAA' },
+    status: 'running', plan: { kind: 'dca', qty: 1, price: 20, count: 2, intervalMs: 1000 },
+  };
+  const fetchList = vi.fn()
+    .mockResolvedValueOnce(Response.json({ items: [] }))
+    .mockResolvedValueOnce(Response.json({ items: [row] }))
+    .mockResolvedValueOnce(Response.json({ items: [{ ...row, status: 'completed' }] }))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ items: [{ ...row, id: 'next' }] }));
+  vi.stubGlobal('fetch', fetchList);
+  const advance = (ms: number) => flush(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  page = mount(render('live'));
+  await advance(0);
+  expect(page.text()).toContain('No automated strategies');
+  await advance(5000);
+  expect(page.query('[data-auto-item=running]')?.textContent).toContain('AAA');
+  await advance(5000);
+  expect(page.query('[data-auto-item=completed]')).toBeTruthy();
+  await advance(5000);
+  expect(page.query('[role=alert]')?.textContent).toContain('offline');
+  await advance(5000);
+  expect(page.query('[role=alert]')).toBeNull();
+  expect(page.query('[data-auto-item=running]')).toBeTruthy();
+  page.rerender(render('live', 'spot', 'en', [], true));
+  await advance(15_000);
+  expect(fetchList).toHaveBeenCalledTimes(5);
+});
+
+it('shows localized position, available funds and leverage errors from a restored session', async () => {
+  const items = ['insufficient-position', 'balance-unavailable', 'leverage-unavailable'].map((reason) => ({
+    id: reason, reason, accountId: 'acct-A', status: 'blocked',
+    instrument: { venue: 'example', market: 'spot', ticker: 'AAA' },
+    plan: { kind: 'twap', side: 'sell', qty: 1, price: 20, count: 2, intervalMs: 1000 },
+  }));
+  vi.stubGlobal('fetch', async () => Response.json({ items }));
+  page = mount(render('paper', 'spot', 'zh'));
+  await flush(() => {});
+  expect(page.text()).toContain('可卖持仓不足');
+  expect(page.text()).toContain('可用资金信息不完整');
+  expect(page.text()).toContain('与已有仓位不符');
+  page.rerender(render('paper'));
+  expect(page.text()).toContain('Not enough holdings available to sell');
+  expect(page.text()).toContain('available funds data is incomplete');
+  expect(page.text()).toContain('differs from an existing position');
+});
 
 it('requires a separate live confirmation, preserves the retry id and stops only the chosen strategy', async () => {
   const writes = await setup('live', true);
@@ -230,6 +292,10 @@ it('reads restored activity, restricts the ticket to the account instruments and
   expect(page.text()).toContain('已成交 1 笔');
   expect(page.text()).toContain('请查看审批和订单记录');
   expect(page.queryAll('[data-auto-item]')).toHaveLength(3);
+  page.rerender(render('live', 'spot', 'fallback', ['AAA', 'BBB']));
+  await flush(() => {});
+  expect(page.text()).toContain(new Date(60_000).toLocaleString('en'));
+  page.rerender(render('live', 'spot', 'zh', ['AAA', 'BBB']));
   await click('新建策略');
   await click('选择标的');
   await click('BBB');

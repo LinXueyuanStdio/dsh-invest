@@ -95,6 +95,8 @@ export interface AutomationOrder {
   readonly slot: string;
   readonly status: string;
   readonly filledQty?: number;
+  /** 此单第一次收到受理/成交回报的会话时间，后续部分成交或重启补查不重置。 */
+  readonly placedAt?: number;
 }
 
 export interface AutomationInput {
@@ -103,6 +105,8 @@ export interface AutomationInput {
   readonly price?: number;
   readonly priceAt?: number;
   readonly orders: readonly AutomationOrder[];
+  /** 只允许消化已到达的回报，禁止再提出委托。 */
+  readonly blocked?: string;
 }
 
 export interface AutomationPlacement {
@@ -119,6 +123,8 @@ export interface AutomationStep {
   readonly status: Exclude<AutomationView['status'], 'stopped'>;
   readonly reason?: string;
   readonly order?: AutomationPlacement;
+  /** 已消费回报、尚未占用新委托档位。预演拒绝时保留这份进度。 */
+  readonly beforeOrder?: AutomationState;
 }
 
 function invalid(field: string): never {
@@ -321,7 +327,7 @@ export function parseAutomationState(plan: AutomationPlan, raw: unknown, contrac
   return state;
 }
 
-function gridOrder(plan: Grid, index: number, leg: number, contract?: AutomationContract): AutomationPlacement {
+export function gridOrder(plan: Grid, index: number, leg: number, contract?: AutomationContract): AutomationPlacement {
   const closing = leg % 2 === 1;
   const selling = closing !== (contract?.direction === 'short');
   return {
@@ -356,6 +362,26 @@ function orderQty(plan: AutomationPlan, leg: number): number {
   return plan.kind === 'vwap' ? plan.slices![leg]! : plan.qty;
 }
 
+function singleOrder(plan: Exclude<AutomationPlan, Grid>, leg: number, contract?: AutomationContract): AutomationPlacement {
+  return {
+    slot: slotOf(0, leg), qty: orderQty(plan, leg), price: plan.price,
+    side: contract ? automationSide(contract) : plan.kind === 'dca' ? 'buy' : plan.side,
+    ...(contract ? { leverage: contract.leverage, reduceOnly: contract.reduceOnly } : {}),
+  };
+}
+
+/** 实际发送前，按持久化进度和冻结计划独立还原这一个在途档位的委托。 */
+export function pendingAutomationOrder(
+  plan: AutomationPlan, state: AutomationState, slot: string, contract?: AutomationContract,
+): AutomationPlacement | undefined {
+  if (state.blocked || !state.pending.includes(slot)) return undefined;
+  for (const [index, leg] of state.completed.entries()) {
+    if (slotOf(index, leg) !== slot || leg >= legCount(plan)) continue;
+    return plan.kind === 'grid' ? gridOrder(plan, index, leg, contract) : singleOrder(plan, leg, contract);
+  }
+  return undefined;
+}
+
 function blocked(state: AutomationState, reason: string): AutomationStep {
   return { state: { ...state, blocked: reason }, status: 'blocked', reason };
 }
@@ -377,6 +403,8 @@ export function stepAutomation(plan: AutomationPlan, prior: AutomationState | un
   const completed = [...current.completed];
   const pending = new Set(current.pending);
   let waiting = false;
+  let failure = input.blocked;
+  let lastPlacedAt = current.lastPlacedAt;
   for (const [index, leg] of completed.entries()) {
     const slot = slotOf(index, leg);
     if (!pending.has(slot)) continue;
@@ -385,19 +413,36 @@ export function stepAutomation(plan: AutomationPlan, prior: AutomationState | un
       waiting = true;
       continue;
     }
+    if (report.placedAt !== undefined) {
+      if (!timestamp(report.placedAt)) {
+        failure ??= 'invalid-time';
+        continue;
+      }
+      lastPlacedAt = Math.max(lastPlacedAt ?? 0, report.placedAt);
+    }
     const filled = report.filledQty;
     const expected = orderQty(plan, leg);
     const tolerance = Number.EPSILON * expected * 8;
     if (filled !== undefined && (!Number.isFinite(filled) || filled < 0 || filled > expected + tolerance)) {
-      return blocked(current, 'invalid-fill');
+      failure ??= 'invalid-fill';
+      continue;
     }
     if (report.status === 'ack' || report.status === 'open' || report.status === 'partial') continue;
-    if (report.status !== 'filled') return blocked(current, `order-${report.status}`);
-    if (filled === undefined || Math.abs(filled - expected) > tolerance) return blocked(current, 'invalid-fill');
+    if (report.status !== 'filled') {
+      failure ??= `order-${report.status}`;
+      continue;
+    }
+    if (filled === undefined || Math.abs(filled - expected) > tolerance) {
+      failure ??= 'invalid-fill';
+      continue;
+    }
     completed[index] = leg + 1;
     pending.delete(slot);
   }
-  let state: AutomationState = { ...current, completed, pending: [...pending] };
+  let state: AutomationState = {
+    ...current, completed, pending: [...pending], ...(lastPlacedAt === undefined ? {} : { lastPlacedAt }),
+  };
+  if (failure) return blocked(state, failure);
   if (completed.every((n) => n === legCount(plan))) return { status: 'completed', state };
   if (waiting || (state.lastPlacedAt !== undefined && input.now < state.lastPlacedAt)) return { status: 'running', state };
   let order: AutomationPlacement | undefined;
@@ -419,17 +464,12 @@ export function stepAutomation(plan: AutomationPlan, prior: AutomationState | un
     } else if (state.lastPlacedAt !== undefined && input.now - state.lastPlacedAt < plan.intervalMs) {
       return { status: 'running', state };
     }
-    const leg = completed[0]!;
-    order = {
-      slot: slotOf(0, leg), qty: orderQty(plan, leg), price: plan.price,
-      side: contract ? automationSide(contract) : plan.kind === 'dca' ? 'buy' : plan.side,
-      ...(contract ? { leverage: contract.leverage, reduceOnly: contract.reduceOnly } : {}),
-    };
+    order = singleOrder(plan, completed[0]!, contract);
   }
   if (!order) return { status: 'running', state };
   if (reports.has(order.slot)) return blocked(state, 'duplicate-slot');
   return {
-    status: 'running', order,
+    status: 'running', order, beforeOrder: state,
     state: { ...state, pending: [...pending, order.slot], lastPlacedAt: input.now },
   };
 }

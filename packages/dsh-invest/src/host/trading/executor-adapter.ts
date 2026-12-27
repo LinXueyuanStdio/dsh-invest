@@ -10,6 +10,7 @@ import type { RestoredInboxItem } from 'dsh-invest-executor';
 import { ORDER_ENTRY_TYPES } from '../../shared/trading/index.ts';
 import type { OrderClass, OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
+import type { AutomationDispatchOrder } from './automation-runtime.ts';
 
 /**
  * 执行器适配层：把交易执行器折成会话日志事件。
@@ -38,6 +39,9 @@ export interface AdaptTradingExecutorInput {
   readonly marketType?: string;
   readonly now?: () => number;
   readonly onClose?: () => void;
+  readonly dispatchAutomation?: (
+    actionId: string, order: AutomationDispatchOrder, send: () => Promise<ExecutorReceipt>,
+  ) => Promise<ExecutorReceipt>;
 }
 
 const SECRET = /(token|api[_-]?key|secret|password|authorization|cookie)\s*[:=]\s*\S+/gi;
@@ -730,6 +734,38 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         filledQty,
         kind: 'protective',
       });
+    }
+  }
+
+  // 自动委托审批后重新核对当前策略、实际参数和资金，再进入写意图与发单的临界区。
+  async function dispatchPlace(call: ActionCall): Promise<ExecutorReceipt> {
+    if (!call.actionId.startsWith('automation:')) return place(call);
+    const args = record(call.args);
+    const instrument = orderInstrumentRefOf(args?.['instrument'], input.marketType);
+    if (!input.dispatchAutomation || !instrument?.market || args?.['type'] !== 'limit'
+      || typeof args['qty'] !== 'number' || typeof args['price'] !== 'number'
+      || typeof args['clientOrderId'] !== 'string' || (args['side'] !== 'sell' && args['side'] !== 'buy')
+      || (args['leverage'] !== undefined && typeof args['leverage'] !== 'number')
+      || (args['reduceOnly'] !== undefined && typeof args['reduceOnly'] !== 'boolean')) {
+      return badArgs('invalid automation order', call.actionId);
+    }
+    let entered = false;
+    try {
+      return await input.dispatchAutomation(call.actionId, {
+        accountId: input.account.accountId, clientOrderId: args['clientOrderId'],
+        instrument: { ...instrument, market: instrument.market }, side: args['side'], qty: args['qty'], price: args['price'],
+        ...(args['leverage'] === undefined ? {} : { leverage: args['leverage'] }),
+        ...(args['reduceOnly'] === undefined ? {} : { reduceOnly: args['reduceOnly'] }),
+      }, () => {
+        entered = true;
+        return place(call);
+      });
+    } catch (error) {
+      // 已进入委托路径的错误可能发生在交易所受理之后，不能改写成拒单。
+      if (entered) throw error;
+      const reason = record(error)?.['code'];
+      const code = typeof reason === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(reason) ? reason : 'order-check-failed';
+      return { requestId: call.actionId, status: 'rejected', data: { code, message: code } };
     }
   }
 
@@ -1766,7 +1802,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         : call.name === 'order.modify' ? modify(call)
           : call.name === 'account.setMarginMode' ? configureAccount(call, 'marginMode')
             : call.name === 'account.setPositionMode' ? configureAccount(call, 'positionMode')
-              : place(call),
+              : dispatchPlace(call),
   });
   let closePromise: Promise<void> | undefined;
   return {

@@ -17,7 +17,7 @@ import type { InboxItem } from 'dsh-invest-executor';
 import type { RiskGate } from 'dsh-invest-executor-loop';
 import { checkRiskLimits, type RiskInput } from './risk.ts';
 import { automationOrderAllowed } from './automation-runtime.ts';
-import { contractPositionIssue } from './automation-capital.ts';
+import { canonicalInstrument, contractPositionIssue } from './automation-capital.ts';
 import { isAutomationContractMarket } from '../../shared/trading/automation.ts';
 import type { TradingAccountSnapshot } from './executors.ts';
 import { orderInstrumentRefOf } from './executor-adapter.ts';
@@ -41,6 +41,7 @@ interface SessionBook {
 }
 
 interface Pricing {
+  canonicalTicker?(ticker: string): string;
   snapshot?(): Promise<TradingAccountSnapshot>;
   readonly state?: RiskInput['account']['state'];
   equity?(): Promise<number | undefined>;
@@ -171,7 +172,8 @@ async function foldBook(events: readonly ExecutorEvent[], at: number, account: C
   const outcomes = new Map<string, number>();
   for (const { data, time, id } of fills) {
     const order = orders.get(id);
-    const instrument = orderInstrumentRefOf(data['instrument'] ?? order?.['instrument'], pricing.market);
+    const ref = orderInstrumentRefOf(data['instrument'] ?? order?.['instrument'], pricing.market);
+    const instrument = ref && canonicalInstrument(ref, pricing.canonicalTicker);
     const side = data['side'] ?? order?.['side'];
     const qty = positive(data['qty']);
     const price = positive(data['price']);
@@ -318,7 +320,8 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
         if (!['partial', 'ack', 'adopted'].includes(String(order['status']))) continue;
         const filled = Math.max(positive(order['filledQty']) ?? 0, totals.get(id) ?? 0);
         const side = order['side'];
-        const instrument = orderInstrumentRefOf(order['instrument'], pricing.market);
+        const ref = orderInstrumentRefOf(order['instrument'], pricing.market);
+        const instrument = ref && canonicalInstrument(ref, pricing.canonicalTicker);
         const qty = positive(id === changeId && args['qty'] !== undefined ? args['qty'] : order['qty']);
         const price = positive(id === changeId && args['price'] !== undefined ? args['price'] : order['price']);
         if (!instrument || !qty || !price || (side !== 'buy' && side !== 'sell') || qty <= filled) {
@@ -338,7 +341,8 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
       if (account.mode === 'live' && (request['type'] === 'market' || request['type'] === 'notional')) {
         return { verdict: 'deny', reason: 'market-not-allowed-live' };
       }
-      const instrument = orderInstrumentRefOf(request['instrument'], pricing.market);
+      const ref = orderInstrumentRefOf(request['instrument'], pricing.market);
+      const instrument = ref && canonicalInstrument(ref, pricing.canonicalTicker);
       const intent = intentOf({ ...request, instrument }, item, executorSessionId, accountId,
         (ref) => lastPriceOf(book, ref));
       if (!intent) return { verdict: 'deny', reason: 'bad-args' };
@@ -348,7 +352,7 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
       const snapshot = contractOrder ? await pricing.snapshot?.() : undefined;
       if (contractOrder) {
         if (!snapshot || intent.notional !== undefined) return { verdict: 'deny', reason: 'balance-unavailable' };
-        const issue = contractPositionIssue(snapshot, account.positionMode === 'hedge', intent);
+        const issue = contractPositionIssue(snapshot, account.positionMode === 'hedge', intent, pricing.canonicalTicker);
         if (issue) return { verdict: 'deny', reason: issue };
       } else if (intent.reduceOnly && held && (held.qty * (intent.side === 'buy' ? 1 : -1) >= 0
         || intent.qty > Math.abs(held.qty) || intent.notional !== undefined)) {
@@ -366,7 +370,7 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
       }
       const inverse = (pricing.market ?? intent.instrument.market)?.startsWith('inverse-');
       const positions = snapshot?.positions.filter((p) => p.qty !== 0).map((p) => ({
-        instrument: p.instrument, notional: Math.abs(p.notional),
+        instrument: canonicalInstrument(p.instrument, pricing.canonicalTicker), notional: Math.abs(p.notional),
       })) ?? [];
       for (const entry of snapshot ? [] : book.positions.values()) {
         if (!entry.qty) continue;
@@ -394,7 +398,13 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
         market: { sourceState: 'ready', slippageBps: 0 },
         killSwitch: book.killSwitch,
       };
-      const verdict = checkRiskLimits(input, policy.limits);
+      const limits = policy.limits;
+      const verdict = checkRiskLimits(input, !pricing.canonicalTicker ? limits : {
+        ...limits,
+        symbolAllowlist: limits.symbolAllowlist.map((ref) =>
+          ref.venue === intent.instrument.venue && (!ref.market || ref.market === intent.instrument.market)
+            ? canonicalInstrument(ref, pricing.canonicalTicker) : ref),
+      });
       if (verdict.decision === 'deny') {
         return { verdict: 'deny', reason: `${verdict.code}: ${verdict.detail}` };
       }

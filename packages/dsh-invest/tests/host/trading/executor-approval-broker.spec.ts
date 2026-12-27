@@ -21,6 +21,20 @@ it('turns an expired wait into an automatic rejection by default', async () => {
   expect(broker.pending('es_1')).toEqual([]);
 });
 
+it('never substitutes a timeout decision for the operator on a strategy order', async () => {
+  const broker = createExecutorApprovalBroker({ onTimeout: () => 'approved' });
+  const actionId = 'automation:plan:1';
+  const gate = broker.gateFor('es_1');
+  const signal = new AbortController().signal;
+  const waiting = gate({ ...request, deadline: Date.now() }, { actionId } as never, signal);
+  expect(broker.setPolicy('es_1', actionId, 'auto-accept')).toBe(false);
+  expect(broker.setPolicy('es_1', actionId, 'agent')).toBe(false);
+  await expect(waiting).resolves.toMatchObject({ outcome: 'rejected', decisionSource: 'policy', decidedBy: 'policy' });
+  const next = gate(request, { actionId } as never, signal);
+  expect(broker.decide('es_1', actionId, 'approved')).toBe(true);
+  await expect(next).resolves.toMatchObject({ outcome: 'approved', decisionSource: 'human' });
+});
+
 it('honours an auto-accept timeout policy', async () => {
   const broker = createExecutorApprovalBroker();
   const waiting = broker.gateFor('es_1')({ policy: 'human', deadline: Date.now() + 5, summary: 'late' }, item, new AbortController().signal);

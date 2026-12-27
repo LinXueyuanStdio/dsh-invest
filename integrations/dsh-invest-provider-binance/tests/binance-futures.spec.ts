@@ -460,7 +460,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     });
   });
 
-  it('最多读 maxPositions 个仓位,认不出的符号原样保留', async () => {
+  it('显式 maxPositions 超限时整份快照失败，认不出的符号原样保留', async () => {
     const responses: Record<string, unknown> = {
       totalWalletBalance: '1',
       totalMarginBalance: '1',
@@ -474,15 +474,24 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       ...(maxPositions === undefined ? {} : { maxPositions }),
       fetch: async () => reply(responses),
     });
-    await expect(make(1).snapshot?.(account('testnet'))).resolves.toMatchObject({
-      positions: [{ instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' } }],
-    });
+    await expectExecutionFailure(make(1).snapshot?.(account('testnet')), 'venue-error', 'binance-futures-snapshot-truncated');
     await expect(make().snapshot?.(account('testnet'))).resolves.toMatchObject({
       positions: [
         { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' } },
         { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'WEIRD' }, qty: 2, notional: 12 },
       ],
     });
+  });
+
+  it('默认快照保留第 21 笔非空仓位，风控仍能找到目标标的', async () => {
+    const positions = Array.from({ length: 21 }, (_, index) => ({
+      symbol: index === 20 ? 'BTCUSDT' : `TEST${index}USDT`,
+      positionAmt: '1', entryPrice: '5', markPrice: '6',
+    }));
+    const ex = createBinanceFuturesExecutor({ env: creds, fetch: async () => reply({ positions }) });
+    const snapshot = await ex.snapshot!(account('testnet'));
+    expect(snapshot.positions).toHaveLength(21);
+    expect(snapshot.positions[20]?.instrument.ticker).toBe(ex.canonicalTicker!('BTCUSDT'));
   });
 
   it('快照、挂单与撤单都要求凭据', async () => {

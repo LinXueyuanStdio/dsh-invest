@@ -230,6 +230,17 @@ describe('按成交推进的现货网格', () => {
     }
     expect(tick(grid, undefined, [report(first)]).reason).toBe('duplicate-slot');
   });
+
+  it('同批回报中一档被拒也记入另一档的完整成交，保留部分成交的挂单', () => {
+    const first = tick(grid);
+    const second = tick(grid, first, [report(first, 'ack')]);
+    const third = tick(grid, second, [report(first, 'ack'), report(second, 'ack')]);
+    const result = tick(grid, third, [report(third, 'rejected'), report(second, 'partial', 1), report(first)]);
+    expect(result.status).toBe('blocked');
+    expect(result.state.completed).toEqual([0, 0, 1]);
+    expect(result.state.pending).toContain(second.order!.slot);
+    expect(result.state.pending).not.toContain(first.order!.slot);
+  });
 });
 
 describe('一次性穿越条件', () => {
@@ -260,6 +271,17 @@ describe('一次性穿越条件', () => {
 });
 
 describe('定投和等量限价拆单', () => {
+  it.each([dca, twap, { ...vwap, slices: [0.2, 0.5, 0.3] }])('$kind 等待审批不计入委托间隔', (plan) => {
+    const first = tick(plan);
+    const placedAt = 65_000;
+    const accepted = tick(plan, first, [{ ...report(first, 'ack'), placedAt }], placedAt);
+    const done = tick(plan, accepted, [report(first)], placedAt + 1);
+    expect(done.state.lastPlacedAt).toBe(placedAt);
+    expect(done.order).toBeUndefined();
+    expect(tick(plan, done, [], placedAt + plan.intervalMs - 1).order).toBeUndefined();
+    expect(tick(plan, done, [], placedAt + plan.intervalMs).order).toBeDefined();
+  });
+
   it.each([dca, twap])('$kind 要求上笔成交和足够间隔，重启后不突发追单', (plan) => {
     const first = tick(plan);
     expect(first.order).toMatchObject({ side: plan.kind === 'twap' ? 'sell' : 'buy', qty: 2, price: 3.5 });

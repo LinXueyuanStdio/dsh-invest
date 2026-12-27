@@ -1,6 +1,6 @@
 import type { OrderForm } from 'dsh-invest-executor';
 import {
-  automationBudget, automationQuantity, automationSide, gridPrice, vwapSlices,
+  automationBudget, automationQuantity, automationSide, gridOrder, gridPrice, vwapSlices,
   type AutomationPlacement, type AutomationStart, type AutomationView, type VwapPlan,
 } from '../../shared/trading/automation.ts';
 import type { AutomationPreview } from '../../shared/trading/automation-preview.ts';
@@ -62,13 +62,33 @@ async function weightedPlan(options: Options, instrument: Instrument, plan: Vwap
   }
 }
 
+/** 只有执行器知道原生代码和展示代码是否指向同一合约。 */
+export function canonicalInstrument<T extends OrderInstrumentRef>(instrument: T, canonical?: (ticker: string) => string): T {
+  return canonical ? { ...instrument, ticker: canonical(instrument.ticker) } : instrument;
+}
+
+function checkSellable(snapshot: TradingAccountSnapshot, instrument: Instrument, qty: number,
+  canonical?: (ticker: string) => string) {
+  const key = instrumentKeyOf(canonicalInstrument(instrument, canonical));
+  let available = 0;
+  for (const position of snapshot.positions) {
+    if (instrumentKeyOf(canonicalInstrument(position.instrument, canonical)) !== key || !positive(position.qty)) continue;
+    // sellableQty 已扣除冻结与 T+1 部分，不能再扣一次。
+    const free = position.sellableQty ?? (position.qty - (position.frozenQty ?? 0));
+    if (positive(free)) available += Math.min(position.qty, free);
+  }
+  if (available < qty && !same(available, qty)) reject('insufficient-position');
+}
+
 /** 合约的方向必须与持仓一致。双向账户按有符号的腿分别计量。 */
 export function contractPositionIssue(snapshot: TradingAccountSnapshot, hedge: boolean,
-  order: { instrument: OrderInstrumentRef; side: 'buy' | 'sell'; qty: number; leverage?: number; reduceOnly?: boolean }) {
+  order: { instrument: OrderInstrumentRef; side: 'buy' | 'sell'; qty: number; leverage?: number; reduceOnly?: boolean },
+  canonical?: (ticker: string) => string) {
+  const key = instrumentKeyOf(canonicalInstrument(order.instrument, canonical));
   const sign = order.side === 'buy' ? -1 : 1;
   let opposite = 0;
   for (const position of snapshot.positions) {
-    if (instrumentKeyOf(position.instrument) !== instrumentKeyOf(order.instrument) || position.qty === 0) continue;
+    if (instrumentKeyOf(canonicalInstrument(position.instrument, canonical)) !== key || position.qty === 0) continue;
     // 执行器可能在下单时对整个标的设置杠杆，不能顺带修改已有仓位。
     if (position.leverage !== undefined && position.leverage !== order.leverage) return 'leverage-unavailable';
     if (Math.sign(position.qty) === sign) opposite += Math.abs(position.qty);
@@ -126,9 +146,14 @@ async function estimate(opened: OpenedExecution, session: string, spec: Automati
     type: 'limit', instrument, side, qty, limitPrice: price,
     ...(contract ? { leverage: contract.leverage, reduceOnly: reducing } : {}),
   };
-  const preview = await readProvider('preview-unavailable', () => trading.previewOrder?.(intent, tradingAccount));
-  if ((contract || plan.kind === 'vwap') && !preview) reject('preview-unavailable');
-  if (preview && (preview.issues?.length || !same(preview.qty, qty) || !same(preview.price, price))) reject('order-spec-invalid');
+  const checkPreview = async (request: OrderIntent & { type: 'limit' }) => {
+    const preview = await readProvider('preview-unavailable', () => trading.previewOrder?.(request, tradingAccount));
+    if ((contract || plan.kind === 'vwap') && !preview) reject('preview-unavailable');
+    if (preview && (preview.issues?.length || !same(preview.qty, request.qty)
+      || !same(preview.price, request.limitPrice))) reject('order-spec-invalid');
+    return preview;
+  };
+  const preview = await checkPreview(intent);
   const amount = await readProvider('contract-size-unavailable',
     () => trading.riskNotional?.(instrument.ticker, side, qty, price, tradingAccount));
   if (!positive(amount) && (inverse || (form?.quantity.contractSize ?? 1) !== 1
@@ -142,6 +167,22 @@ async function estimate(opened: OpenedExecution, session: string, spec: Automati
   const value = multiplier * qty * (inverse ? 1 : price);
   if (!positive(value) || (amount !== undefined && !same(amount, value))
     || (preview && !same(preview.notional, value))) reject('contract-size-unavailable');
+  if (!order && plan.kind === 'grid') {
+    // 开仓满足限制不代表反向腿也满足。每档只查一轮，后续轮次的交易参数相同。
+    for (let index = 0; index < plan.levels; index++) {
+      for (const leg of [0, 1]) {
+        const next = gridOrder(plan, index, leg, contract);
+        if (next.price === price && next.side === side) continue;
+        const checked = await checkPreview({
+          ...intent, side: next.side, limitPrice: next.price,
+          ...(contract ? { reduceOnly: next.reduceOnly } : {}),
+        });
+        if (checked && !same(checked.notional, multiplier * next.qty * (inverse ? 1 : next.price))) {
+          reject('contract-size-unavailable');
+        }
+      }
+    }
+  }
   const notional = Number(((inverse ? automationQuantity(plan) : automationBudget(plan, contract)) * multiplier).toPrecision(15));
   const budget = spec.budget ?? notional;
   if (!positive(notional) || !positive(budget) || (budget < notional && !same(budget, notional))) reject('budget-exceeded');
@@ -180,11 +221,14 @@ export function createAutomationCapital(options: Options): AutomationCapital {
     validateRules(form, spec);
     const { result, needed, reducing, side } = await estimate(opened, session, spec, form, order);
     const snapshot = await automationSnapshot(opened, session);
+    const canonical = trading.canonicalTicker?.bind(trading);
     if (contract) {
       const issue = contractPositionIssue(snapshot, tradingAccount.positionMode === 'hedge', {
         instrument, side, qty: order?.qty ?? automationQuantity(plan), leverage: contract.leverage, reduceOnly: reducing,
-      });
+      }, canonical);
       if (issue) reject(issue);
+    } else if (side === 'sell') {
+      checkSellable(snapshot, instrument, order?.qty ?? automationQuantity(plan), canonical);
     }
     if (needed > 0) {
       let total = result.reserved;
@@ -194,7 +238,13 @@ export function createAutomationCapital(options: Options): AutomationCapital {
         total += other.reserved;
       }
       const equity = snapshot.equity ?? snapshot.cash;
-      const available = snapshot.availableCash ?? snapshot.cash - (snapshot.margin ?? 0) - (snapshot.frozenCash ?? 0);
+      // 合约钱包余额含其他仓位和挂单占用。未报告可用额时，只接受可完整还原的保证金数据。
+      let available = snapshot.availableCash;
+      if (available === undefined) {
+        if (contract && (snapshot.margin === undefined || snapshot.frozenCash === undefined
+          || snapshot.margin < 0 || snapshot.frozenCash < 0 || snapshot.equity === undefined)) reject('balance-unavailable');
+        available = (contract ? equity : snapshot.cash) - (snapshot.margin ?? 0) - (snapshot.frozenCash ?? 0);
+      }
       if (!positive(equity) || !positive(available) || (total > equity && !same(equity, total))
         || (needed > available && !same(needed, available))) reject('insufficient-capital');
     }

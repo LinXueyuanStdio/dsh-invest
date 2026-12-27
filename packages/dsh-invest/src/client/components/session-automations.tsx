@@ -7,12 +7,26 @@ import {
   type AutomationContract, type AutomationPlan, type AutomationStart, type AutomationView,
 } from '../../shared/trading/automation.ts';
 import type { AutomationPreview } from '../../shared/trading/automation-preview.ts';
+import { DEFAULT_LOCALE } from '../../shared/locale.ts';
 import { describeError } from '../../shared/errors.ts';
 import { previewSessionAutomation, readSessionAutomations, updateSessionAutomation, type ReviewedAutomation } from '../executor-session-api.ts';
 import type { Translate } from '../i18n.ts';
 
 type MarketExecutor = ExecutorView & { marketType: string; tickers: string[] };
 type Kind = AutomationPlan['kind'];
+
+/** 标识一次已核对的启动请求。旧浏览器和非安全上下文可能没有 randomUUID。 */
+function newAutomationId(): string {
+  const source = globalThis.crypto;
+  if (typeof source?.randomUUID === 'function') return source.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof source?.getRandomValues === 'function') source.getRandomValues(bytes);
+  else for (let index = 0; index < bytes.length; index++) bytes[index] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
 
 function Choice<T extends string>({ label, value, options, onChange }: {
   label: string;
@@ -90,6 +104,7 @@ function automationProblem(t: Translate, reason: string): string | undefined {
   if (reason === 'preview-changed') return t('executor.automation.changed');
   if (reason === 'preview-unavailable') return t('executor.automation.unavailable');
   if (reason === 'insufficient-capital') return t('executor.automation.error.insufficient-capital');
+  if (reason === 'insufficient-position') return t('executor.automation.error.insufficient-position');
   if (reason === 'balance-unavailable') return t('executor.automation.error.balance-unavailable');
   if (reason === 'volume-unavailable') return t('executor.automation.error.volume-unavailable');
   if (reason === 'vwap-size-invalid') return t('executor.automation.error.vwap-size-invalid');
@@ -125,7 +140,7 @@ function progressText(t: Translate, item: AutomationView): string {
     if (progress?.lastPrice !== undefined && progress.lastPriceAt !== undefined) {
       parts.push(t('executor.automation.lastPrice', {
         price: progress.lastPrice,
-        time: new Date(progress.lastPriceAt).toLocaleString(t.locale === 'en' ? 'en' : 'zh-CN'),
+        time: new Date(progress.lastPriceAt).toLocaleString((t.locale ?? DEFAULT_LOCALE) === 'en' ? 'en' : 'zh-CN'),
       }));
     } else if (item.status === 'running') parts.push(t('executor.automation.waiting'));
   }
@@ -231,7 +246,7 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
       setError('');
       // The reviewed request keeps its id for retries, including a dropped POST response.
       draft = {
-        id: crypto.randomUUID(), accountId, instrument: { venue: executor.venue, market: executor.marketType, ticker }, plan,
+        id: newAutomationId(), accountId, instrument: { venue: executor.venue, market: executor.marketType, ticker }, plan,
         ...(contract ? { contract } : {}), ...(budget !== undefined ? { budget } : {}),
       };
     } catch {
@@ -336,7 +351,7 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setReview(undefined)}>
             {t('executor.automation.edit')}
           </Button>
-          <Button type="button" size="sm" variant="primary" disabled={busy}
+          <Button type="button" size="sm" variant="primary" data-auto-start disabled={busy}
             onClick={() => start(live ? { ...review, confirmLive: true } : review)}>
             {t(live ? 'executor.automation.startLive' : 'executor.automation.start')}
           </Button>
@@ -392,10 +407,12 @@ function StrategyList({ t, executors, sessionId }: {
         if (!closed) {
           setItems(result.items);
           setReadError('');
-          if (result.items.some((item) => item.status === 'running')) timer = setTimeout(() => void read(), 5000);
         }
       } catch (error) {
         if (!closed) setReadError(describeError(error));
+      } finally {
+        // 聊天和其他页面也能启动策略。空表、终态和暂时断线都不能中断刷新。
+        if (!closed) timer = setTimeout(() => void read(), 5000);
       }
     };
     void read();

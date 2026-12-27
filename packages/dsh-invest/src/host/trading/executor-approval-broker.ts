@@ -65,7 +65,7 @@ export function createExecutorApprovalBroker(options: ExecutorApprovalBrokerOpti
           pending.delete(key);
         }
         const stampOf = (outcome: ApprovalStamp['outcome'], source: ApprovalStamp['decisionSource']): ApprovalStamp => ({
-          outcome, decidedBy: outcome === 'timeout' ? 'policy' : 'human', decidedAt: now(),
+          outcome, decidedBy: 'policy', decidedAt: now(),
           decisionSource: source, policy: request.policy, deadline: request.deadline,
         });
         const onAbort = (): void => {
@@ -76,7 +76,8 @@ export function createExecutorApprovalBroker(options: ExecutorApprovalBrokerOpti
         const timer = setTimeout(() => {
           const current = pending.get(key);
           const effective = current?.policy ?? policy;
-          const outcome = options.onTimeout?.(request)
+          // 逐单审批的策略委托只能由人确认，超时回调也不能代批。
+          const outcome = actionId.startsWith('automation:') ? 'rejected' : options.onTimeout?.(request)
             ?? (effective === 'auto-accept' ? 'approved' : effective === 'auto-reject' ? 'rejected' : 'timeout');
           settle(sessionId, actionId, stampOf(outcome, effective === 'agent' ? 'timeout' : 'policy'));
         }, Math.max(0, request.deadline - now()));
@@ -94,7 +95,7 @@ export function createExecutorApprovalBroker(options: ExecutorApprovalBrokerOpti
     },
     setPolicy(sessionId, actionId, policy) {
       const entry = pending.get(keyOf(sessionId, actionId));
-      if (entry === undefined) return false;
+      if (entry === undefined || (actionId.startsWith('automation:') && policy !== 'auto-reject')) return false;
       entry.policy = policy;
       return true;
     },

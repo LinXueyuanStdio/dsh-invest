@@ -31,8 +31,11 @@ import type {
   TradingEffect,
   TradingExecutor,
 } from 'dsh-invest';
-import { canonicalSymbolOf, LINEAR_MARKET, upstreamTickerOf } from '../shared/market.ts';
-import { paperCanFillWithoutBar, paperInstrumentOfFilters, paperPriceOf, paperRoundPrice, paperSizeOrder } from './binance-paper-shared.ts';
+import { canonicalSymbolOf, canonicalTradingTicker, LINEAR_MARKET, upstreamTickerOf } from '../shared/market.ts';
+import {
+  paperCanFillWithoutBar, paperInstrumentOfFilters, paperMarginOf, paperPriceOf, paperRoundPrice, paperSizeOrder,
+  type PaperMargin,
+} from './binance-paper-shared.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
   accumulateFill,
@@ -247,7 +250,7 @@ export interface BinanceUsdmPaperExecutor extends TradingExecutor {
 }
 
 /** 一次账户快照。 */
-export interface UsdmSnapshot {
+export interface UsdmSnapshot extends PaperMargin {
   readonly cash: number;
   readonly positions: readonly HoldingView[];
   readonly equity: number;
@@ -556,7 +559,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     return fillOf(book, order);
   }
 
-  async function snapshotOfBook(book: PerpExecutorSessionBook): Promise<UsdmSnapshot> {
+  async function snapshotOfBook(book: PerpExecutorSessionBook, account: TradingAccount): Promise<UsdmSnapshot> {
     await settleFunding(book, now());
     let unrealized = 0;
     const positions: HoldingView[] = [];
@@ -593,10 +596,12 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         positions[0] = { ...only, liquidationPrice: price };
       }
     }
+    const equity = book.cash + unrealized;
     return {
       cash: book.cash,
       positions,
-      equity: book.cash + unrealized,
+      equity,
+      ...paperMarginOf(book, equity, account.leverage, symbol => brackets.get(symbol)?.maxLeverage ?? MAX_LEVERAGE),
       realizedPnl: book.realizedPnl,
       fees: book.fees,
       funding: book.funding,
@@ -617,6 +622,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     venue: options.venue,
     marketType: LINEAR_MARKET,
     market: 'perp',
+    canonicalTicker: (ticker: string) => canonicalTradingTicker(LINEAR_MARKET, ticker),
     settleCurrency: 'USDT',
     accountKind: 'derivative',
     supportsLeverage: true,
@@ -942,15 +948,15 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
 
     async snapshot(account) {
       const book = latestBookOf(account);
-      if (book !== undefined) return await snapshotOfBook(book);
+      if (book !== undefined) return await snapshotOfBook(book, account);
       const cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
         ? account.balance
         : 10_000;
-      return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0, funding: 0 };
+      return { cash, positions: [], equity: cash, availableCash: cash, margin: 0, frozenCash: 0, realizedPnl: 0, fees: 0, funding: 0 };
     },
 
     async snapshotExecutorSession(account, executorSessionId) {
-      return await snapshotOfBook(bookOf(account, executorSessionId));
+      return await snapshotOfBook(bookOf(account, executorSessionId), account);
     },
 
     readState(executorSessionId) {

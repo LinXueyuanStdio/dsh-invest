@@ -43,14 +43,18 @@ async function setup(mode: 'live' | 'paper' = 'paper', market = 'spot') {
   const orders: OrderIntent[] = [];
   const inverse = market.startsWith('inverse');
   const kind = market === 'spot' ? 'spot' : 'perp';
-  const wallet = { qty: 0, leverage: 2, cash: 1000, volumes: [1, 3, 2] };
+  const wallet = {
+    qty: 0, leverage: 2, cash: 1000, volumes: [1, 3, 2],
+    sellable: undefined as number | undefined, beforeRiskSnapshot: undefined as (() => Promise<void>) | undefined,
+  };
   const tradingAccount = { id: 'acc', label: 'Demo', executorId, mode, defaultRiskRuleId: riskMode, createdAt: 0, updatedAt: 0 };
   const valuation = (qty: number, price: number) => inverse ? qty * 20 : qty * price;
   const snapshot = async () => ({
-    cash: wallet.cash, equity: wallet.cash,
+    cash: wallet.cash, equity: wallet.cash, availableCash: wallet.cash,
     positions: wallet.qty ? [{
       instrument: { ...instrument, market }, qty: wallet.qty, avgPrice: 10, markPrice: 10,
       notional: valuation(Math.abs(wallet.qty), 10), leverage: wallet.leverage,
+      ...(wallet.sellable === undefined ? {} : { sellableQty: wallet.sellable }),
     }] : [],
   });
   const trading: TradingExecutor = {
@@ -82,11 +86,16 @@ async function setup(mode: 'live' | 'paper' = 'paper', market = 'spot') {
     buildExecutors: (_, append) => [adaptTradingExecutor({
       executorId, executorSessionId: session, mode, pluginId: 'demo', kind, account, append,
       tradingAccount, trading, marketType: market,
+      dispatchAutomation: (id, order, send) => control.dispatch(session, id, order, send),
     })],
     gatesOf: (handle) => ({
       risk: createExecutorRiskGate({
         sessionOfTarget: () => session, headerOf: () => handle.header, eventsOf: () => persistence.read(session),
-        pricingOf: async () => ({ state: 'connected', market, snapshot, amount: (_, _side, qty, price) => valuation(qty, price) }),
+        pricingOf: async () => ({
+          state: 'connected', market, canonicalTicker: trading.canonicalTicker,
+          snapshot: async () => { await wallet.beforeRiskSnapshot?.(); return snapshot(); },
+          amount: (_, _side, qty, price) => valuation(qty, price),
+        }),
       }),
       approval: broker.gateFor(session),
     }),
@@ -96,6 +105,7 @@ async function setup(mode: 'live' | 'paper' = 'paper', market = 'spot') {
   let receive: ((event: LiveBarEvent) => void) | undefined;
   const control = createAutomationHost({
     host, persistence, warn: () => {}, marketOf: () => market,
+    canonicalTicker: (_, ticker) => trading.canonicalTicker?.(ticker) ?? ticker,
     capital: createAutomationCapital({
       open: async () => ({ trading, tradingAccount }),
       bars: async (_, intervalMs) => [...wallet.volumes, 999].map((volume, i) => ({
@@ -377,4 +387,143 @@ it('submits once on a fresh closed-minute crossing, ignoring old and still-formi
   await vi.advanceTimersByTimeAsync(2500);
   expect(orders).toMatchObject([{ side: 'buy', limitPrice: 10 }]);
   expect(listening()).toBe(false);
+});
+
+async function awaitingApproval(plan?: Record<string, unknown>) {
+  const env = await setup('live', 'linear-usdt');
+  const input = { ...derivative('linear-usdt', 'long'), ...(plan ? { plan } : {}) };
+  const { preview } = await env.request({ action: 'preview', ...input });
+  expect(await env.request({ action: 'start', ...input, reviewed: preview, confirmLive: true })).toMatchObject({ status: 200 });
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(env.broker.pending(env.session)).toHaveLength(1);
+  const approve = () => expect(env.broker.decide(env.session, env.broker.pending(env.session)[0]!, 'approved')).toBe(true);
+  return { ...env, approve };
+}
+
+it('does not send an approved order if stop completes while the risk snapshot is pending', async () => {
+  const { request, wallet, orders, approve } = await awaitingApproval();
+  let stopped = false;
+  wallet.beforeRiskSnapshot = async () => {
+    wallet.beforeRiskSnapshot = undefined;
+    const { item } = await request({ action: 'stop', id: grid.id });
+    stopped = item.status === 'stopped' && orders.length === 0;
+  };
+  approve();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(stopped).toBe(true);
+  expect(orders).toHaveLength(0);
+});
+
+it('honors stop requested while the final capital check is in flight', async () => {
+  const { request, wallet, orders, trading, approve } = await awaitingApproval();
+  let stop: Promise<{ item: { status: string } }> | undefined;
+  vi.spyOn(trading, 'snapshot').mockImplementationOnce(async () => {
+    stop = request({ action: 'stop', id: grid.id });
+    // Allow the asynchronous route to reach the stop handler before this read returns.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return { cash: wallet.cash, availableCash: wallet.cash, positions: [] };
+  });
+  approve();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(await stop).toMatchObject({ item: { status: 'stopped' } });
+  expect(orders).toHaveLength(0);
+});
+
+it.each([0, 15])('rechecks the entire reservation when equity drops to %s before approval', async (equity) => {
+  const { wallet, orders, approve, request } = await awaitingApproval();
+  // A single order needs 10 but the plan reserves 20.
+  wallet.cash = equity;
+  approve();
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(orders).toHaveLength(0);
+  expect(await request()).toMatchObject({ items: [{ status: 'blocked' }] });
+});
+
+it('waits the full TWAP interval after delayed approval and placement', async () => {
+  const { broker, session, orders, approve } = await awaitingApproval({
+    kind: 'twap', side: 'buy', qty: 1, price: 10, count: 2, intervalMs: 10_000,
+  });
+  await vi.advanceTimersByTimeAsync(12_000);
+  approve();
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(orders).toHaveLength(1);
+  expect(broker.pending(session)).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(8500);
+  approve();
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(orders).toHaveLength(2);
+});
+
+it('retains the filled entry when the grid exit is blocked', async () => {
+  const { request, wallet, host, session } = await setup('paper', 'linear-usdt');
+  const command = derivative('linear-usdt', 'long');
+  const { preview } = await request({ action: 'preview', ...command });
+  await request({ action: 'start', ...command, reviewed: preview });
+  await vi.advanceTimersByTimeAsync(1100);
+  expect((await host.read(session)).some((event) => event.type === 'order/filled')).toBe(true);
+  wallet.leverage = 3;
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(await request()).toMatchObject({ items: [{ status: 'blocked', progress: { filled: 1 } }] });
+});
+
+it('matches the native ticker to the position and prevents a second grid on the same contract', async () => {
+  const { request, trading, orders, wallet } = await setup('paper', 'linear-usdt');
+  trading.canonicalTicker = (ticker) => ticker === 'NATIVE' ? 'ABC' : ticker;
+  const command = derivative('linear-usdt', 'long');
+  const alias = { ...command, instrument: { ...command.instrument, ticker: 'NATIVE' } };
+  wallet.qty = -1;
+  expect(await request({ action: 'preview', ...alias })).toMatchObject({ code: 'opposite-position' });
+  wallet.qty = 0;
+  const { preview } = await request({ action: 'preview', ...alias });
+  expect(await request({ action: 'start', ...alias, reviewed: preview })).toMatchObject({ status: 200 });
+  expect(await request({ action: 'preview', ...command, id: 'c' + grid.id.slice(1) })).toMatchObject({ code: 'automation-conflict' });
+  await vi.advanceTimersByTimeAsync(3500);
+  expect(orders).toMatchObject([{ side: 'buy' }, { side: 'sell', reduceOnly: true }]);
+});
+
+it('checks the lowest reduce-only buy before opening a short grid', async () => {
+  const { request, trading, orders } = await setup('paper', 'linear-usdt');
+  const command = derivative('linear-usdt', 'short');
+  const preview = vi.spyOn(trading, 'previewOrder').mockImplementation(async (order) => {
+    if (order.type !== 'limit') throw new Error('expected limit');
+    const notional = order.qty * order.limitPrice;
+    return { price: order.limitPrice, qty: order.qty, notional, issues: notional < 21 ? ['order-too-small'] : [] };
+  });
+  expect(await request({ action: 'preview', ...command })).toMatchObject({ code: 'order-spec-invalid' });
+  expect(preview.mock.calls.map(([order]) => order)).toMatchObject([
+    { side: 'sell', limitPrice: 12, reduceOnly: false }, { side: 'buy', limitPrice: 10, reduceOnly: true },
+  ]);
+  expect(orders).toHaveLength(0);
+});
+
+it('refuses to infer free margin from the entire futures wallet', async () => {
+  const { request, trading } = await setup('paper', 'inverse-btc');
+  const command = { ...derivative('inverse-btc', 'short'), action: 'preview' };
+  const snapshot = vi.spyOn(trading, 'snapshot');
+  const balance = { cash: 10, equity: 10, positions: [] };
+  snapshot.mockResolvedValueOnce(balance);
+  expect(await request(command)).toMatchObject({ code: 'balance-unavailable' });
+  snapshot.mockResolvedValueOnce({ ...balance, availableCash: 0.1 });
+  expect(await request(command)).toMatchObject({ code: 'insufficient-capital' });
+  snapshot.mockResolvedValueOnce({ ...balance, margin: 7, frozenCash: 2 });
+  expect(await request(command)).toMatchObject({ code: 'insufficient-capital' });
+  snapshot.mockResolvedValueOnce({ ...balance, margin: 7, frozenCash: 1 });
+  expect(await request(command)).toMatchObject({ status: 200 });
+});
+
+it('requires sellable holdings for the plan and rechecks each cash sale after approval', async () => {
+  const { request, wallet, orders, broker, session } = await setup('live');
+  const command = { ...grid, action: 'start', confirmLive: true,
+    plan: { kind: 'twap', side: 'sell', qty: 1, price: 10, count: 2, intervalMs: 1000 } };
+  expect(await request(command)).toMatchObject({ code: 'insufficient-position' });
+  wallet.qty = 3;
+  wallet.sellable = 1;
+  expect(await request(command)).toMatchObject({ code: 'insufficient-position' });
+  wallet.sellable = 2;
+  expect(await request(command)).toMatchObject({ status: 200 });
+  await vi.advanceTimersByTimeAsync(1500);
+  wallet.sellable = 0;
+  expect(broker.decide(session, broker.pending(session)[0]!, 'approved')).toBe(true);
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(orders).toHaveLength(0);
 });

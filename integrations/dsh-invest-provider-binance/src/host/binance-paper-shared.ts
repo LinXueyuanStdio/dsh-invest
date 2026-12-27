@@ -11,6 +11,41 @@
 
 import type { OrderIntent, PaperInstrument } from 'dsh-invest';
 import type { SymbolFilters } from './binance-rest.ts';
+import type { PaperOrderBook } from './binance-paper-orders.ts';
+
+export interface PaperMargin {
+  readonly margin: number;
+  readonly frozenCash: number;
+  readonly availableCash: number;
+}
+
+/**
+ * 与两个模拟执行器的 applyFill 共用开仓成本口径，反向合约按张数 × 面值 / 价格折币。
+ * 权益含未实现盈亏。持仓和未成交开仓单各扣一次；只减仓的挂单不新增保证金占用。
+ */
+export function paperMarginOf(
+  book: Pick<PaperOrderBook, 'orders'> & {
+    readonly positions: Record<string, { qty: number; avgPrice: number; leverage: number }>;
+    readonly contractSize?: number;
+  },
+  equity: number,
+  accountLeverage: number | undefined,
+  leverageCap: (symbol: string) => number,
+): PaperMargin {
+  const cost = (qty: number, price: number, leverage: number) =>
+    qty * (book.contractSize === undefined ? price : book.contractSize / price) / leverage;
+  let margin = 0;
+  let frozenCash = 0;
+  for (const position of Object.values(book.positions)) {
+    if (position.qty !== 0) margin += cost(Math.abs(position.qty), position.avgPrice, position.leverage);
+  }
+  for (const order of Object.values(book.orders)) {
+    if (order.status !== 'open' || order.reduceOnly || order.filledQty >= order.qty) continue;
+    const leverage = Math.min(leverageCap(order.symbol), Math.max(1, order.leverage ?? accountLeverage ?? 1));
+    frozenCash += cost(order.qty - order.filledQty, order.price, leverage);
+  }
+  return { margin, frozenCash, availableCash: Math.max(0, equity - margin - frozenCash) };
+}
 
 /** 内部 `BTCUSDT` → 界面/台账的 `BTC/USDT`；与线上快照同一写法。 */
 export function paperInstrumentIdOf(symbol: string): string {

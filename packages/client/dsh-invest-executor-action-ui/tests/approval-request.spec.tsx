@@ -22,6 +22,18 @@ it('accepts exactly one decision per request and disables both actions while bus
   rejectView.unmount();
 });
 
+it.each(['inline', 'composer'] as const)('requires a manual decision for strategy orders in %s', (variant) => {
+  const onDecide = vi.fn();
+  const view = mount(<ApprovalRequest variant={variant} view={approval({ actionId: 'automation:plan:1' })}
+    policy="auto-accept" onDecide={onDecide} onPolicyChange={vi.fn()} />);
+  expect(view.query('[data-approval-policy="accept"]')).toBeNull();
+  expect(view.query('[data-approval-policy="agent"]')).toBeNull();
+  expect(view.query('[data-approval-policy="reject"]')?.getAttribute('aria-pressed')).toBe('true');
+  (view.query('[data-approval-action="allow"]') as HTMLButtonElement).click();
+  expect(onDecide).toHaveBeenCalledWith('approved');
+  view.unmount();
+});
+
 it('removes the buttons once a decision exists and keeps the result visible', () => {
   const html = mount(<ApprovalRequest view={approval({ outcome: 'rejected', decidedBy: 'u-1', decisionSource: 'timeout' })} onDecide={() => {}} />);
   expect(html.query('[data-approval-action]')).toBeNull();

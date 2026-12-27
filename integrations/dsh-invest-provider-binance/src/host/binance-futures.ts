@@ -32,7 +32,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { intentTickerOf } from './intent-instrument.ts';
-import { baseQuoteOf, LINEAR_MARKET, upstreamTickerOf } from '../shared/market.ts';
+import { baseQuoteOf, canonicalTradingTicker, LINEAR_MARKET, upstreamTickerOf } from '../shared/market.ts';
 import {
   createBinanceRest,
   credentialPrefixOf,
@@ -85,7 +85,7 @@ export interface BinanceFuturesExecutorOptions {
   readonly credentials?: ProviderCredentials;
   readonly liveBaseUrl?: string;
   readonly testnetBaseUrl?: string;
-  /** 只读快照里最多取多少个仓位。 */
+  /** 默认返回全部持仓。显式上限被突破时拒绝整个快照，不能把缺失仓位当成空仓。 */
   readonly maxPositions?: number;
   /**
    * 建 WebSocket（宿主已按设置应用代理）。用户数据流用它；
@@ -225,7 +225,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
   const now = options.now ?? (() => Date.now());
   const liveBase = options.liveBaseUrl ?? LIVE_BASE;
   const testnetBase = options.testnetBaseUrl ?? TESTNET_BASE;
-  const maxPositions = options.maxPositions ?? 20;
+  const maxPositions = options.maxPositions ?? Infinity;
   const rest = createBinanceRest({
     env: options.env,
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
@@ -372,6 +372,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     id: 'binance',
     modes: ['testnet', 'live'],
     market: 'perp',
+    canonicalTicker: (ticker: string) => canonicalTradingTicker(LINEAR_MARKET, ticker),
     orderTypes: ['limit', 'market'],
     orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
     timeInForces: ['GTC', 'IOC', 'FOK'],
@@ -673,13 +674,13 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       const rows = Array.isArray(record['positions']) ? record['positions'] : [];
       const positions: HoldingView[] = [];
       for (const row of rows) {
-        if (positions.length >= maxPositions) break;
         if (typeof row !== 'object' || row === null) continue;
         const position = row as Record<string, unknown>;
         const symbol = typeof position['symbol'] === 'string' ? position['symbol'] : '';
         const qty = rest.numberField(position, 'positionAmt') ?? 0;
         // 空仓的 positionAmt 是 0;它们不是「持仓」,画出来只会是噪声。
         if (symbol === '' || qty === 0) continue;
+        if (positions.length >= maxPositions) throw executionError('venue-error', 'binance-futures-snapshot-truncated');
         const avgPrice = rest.numberField(position, 'entryPrice') ?? 0;
         /*
          * `/fapi/v2/account` 的 position 行不带 `markPrice`：只读它会让现价永远等于

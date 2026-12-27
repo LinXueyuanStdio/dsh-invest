@@ -34,8 +34,11 @@ import type {
   TradingEffect,
   TradingExecutor,
 } from 'dsh-invest';
-import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
-import { paperCanFillWithoutBar, paperInstrumentOfFilters, paperPriceOf, paperRoundPrice, paperSizeOrder } from './binance-paper-shared.ts';
+import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol, canonicalTradingTicker } from '../shared/market.ts';
+import {
+  paperCanFillWithoutBar, paperInstrumentOfFilters, paperMarginOf, paperPriceOf, paperRoundPrice, paperSizeOrder,
+  type PaperMargin,
+} from './binance-paper-shared.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
   accumulateFill,
@@ -259,7 +262,7 @@ export interface BinanceCoinmPaperExecutor extends TradingExecutor {
 }
 
 /** 一次账户快照；金额单位是**币**。 */
-export interface CoinmSnapshot {
+export interface CoinmSnapshot extends PaperMargin {
   readonly cash: number;
   readonly positions: readonly HoldingView[];
   readonly equity: number;
@@ -592,7 +595,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     return fillOf(book, order);
   }
 
-  async function snapshotOfBook(book: CoinmExecutorSessionBook): Promise<CoinmSnapshot> {
+  async function snapshotOfBook(book: CoinmExecutorSessionBook, account: TradingAccount): Promise<CoinmSnapshot> {
     await settleFunding(book, now());
     let unrealized = 0;
     const positions: HoldingView[] = [];
@@ -630,10 +633,12 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         positions[0] = { ...only, liquidationPrice: price };
       }
     }
+    const equity = book.cash + unrealized;
     return {
       cash: book.cash,
       positions,
-      equity: book.cash + unrealized,
+      equity,
+      ...paperMarginOf(book, equity, account.leverage, symbol => brackets.get(symbol)?.maxLeverage ?? MAX_LEVERAGE),
       realizedPnl: book.realizedPnl,
       fees: book.fees,
       funding: book.funding,
@@ -654,6 +659,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     venue: options.venue,
     marketType: INVERSE_MARKET,
     market: 'perp',
+    canonicalTicker: (ticker: string) => canonicalTradingTicker(INVERSE_MARKET, ticker),
     settleCurrency: 'BTC',
     accountKind: 'derivative',
     supportsLeverage: true,
@@ -965,15 +971,15 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
 
     async snapshot(account) {
       const book = latestBookOf(account);
-      if (book !== undefined) return await snapshotOfBook(book);
+      if (book !== undefined) return await snapshotOfBook(book, account);
       const cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
         ? account.balance
         : 1;
-      return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0, funding: 0 };
+      return { cash, positions: [], equity: cash, availableCash: cash, margin: 0, frozenCash: 0, realizedPnl: 0, fees: 0, funding: 0 };
     },
 
     async snapshotExecutorSession(account, executorSessionId) {
-      return await snapshotOfBook(bookOf(account, executorSessionId));
+      return await snapshotOfBook(bookOf(account, executorSessionId), account);
     },
 
     readState(executorSessionId) {

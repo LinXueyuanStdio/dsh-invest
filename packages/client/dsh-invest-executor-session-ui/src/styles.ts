@@ -1189,6 +1189,7 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-automation b { color: var(--ex-text); font-weight: 600; }
 .dsh-invest-executor-session-automation p { margin: 0; }
+.dsh-invest-executor-session-automation button[data-auto-start] { color: var(--dsw-alias-label-primary-foreground, var(--ex-bg)); }
 .dsh-invest-executor-session-automation summary { cursor: pointer; }
 .dsh-invest-executor-session-automation fieldset { display: grid; gap: 8px; min-width: 0; border: 0; padding: 0; margin: 0; }
 .dsh-invest-executor-session-automation [data-auto-slices] { max-height: 10em; overflow-y: auto; font-family: var(--ex-mono); }
