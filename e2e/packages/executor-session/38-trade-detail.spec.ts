@@ -460,6 +460,8 @@ test.describe('执行会话触屏布局', () => {
       await dock.locator(`[data-dock-tab="${tab}"]`).tap();
       const rows = dock.locator(tab === 'positions' ? '[data-pos-row]' : '[data-dock-order-row]');
       await expect(rows).toHaveCount(2);
+      await expect(dock.locator('[data-dock-account] [data-dock-account-equity]:first-child')).toHaveCount(2);
+      await expect(dock.locator('[data-dock-account-name] + [data-dock-account-mode]')).toHaveCount(2);
       await expect(dock.locator('.dsh-invest-executor-session-venue')).toHaveCount(0);
       if (tab === 'orders') await expect(rows.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
       await dock.screenshot({ animations: 'disabled', path: testInfo.outputPath(`dock-${tab}-390.png`) });
@@ -499,6 +501,7 @@ test.describe('执行会话触屏布局', () => {
     await expect(dock.locator('[data-executor-ui-header]')).toBeHidden();
     await expect(ticket.locator('[data-ticket-account-meta]:visible')).toHaveCount(0);
     await expect(dock.locator('[data-dock-accounts="single"]')).toBeVisible();
+    await expect(dock.locator('[data-dock-accounts="single"]')).not.toContainText('下单账户');
     await expect(dock.locator('.dsh-invest-executor-session-venue')).toHaveCount(0);
     await expect(dock.locator('[data-dock-account] [data-dock-account-equity]:first-child')).toContainText('CNY');
     await expect(dock.locator('[data-dock-account-mode="paper"]')).toHaveText('模拟');
@@ -534,6 +537,21 @@ test.describe('执行会话触屏布局', () => {
     await expect(ticket.locator('[data-ticket-header] .dsh-invest-ticket-symbol')).toBeVisible();
     await expect(ticket.locator('[data-ticket-header] [data-ticket-ticker]')).toBeVisible();
     const limit = ticket.locator('[data-ticket-price]');
+    await page.setViewportSize({ width: 320, height: 760 });
+    const shortcuts = ticket.locator('[data-ticket-limit]');
+    await expect(shortcuts).toHaveCount(2);
+    await expect.poll(() => shortcuts.evaluateAll(nodes => {
+      const [up, down] = nodes.map(node => node.getBoundingClientRect());
+      return Math.max(Math.abs(up.y - down.y), Math.abs(up.width - down.width), Math.abs(up.height - down.height));
+    })).toBeLessThan(1);
+    for (const shortcut of await shortcuts.all()) {
+      await shortcut.tap();
+      await expect(limit).toHaveValue(await shortcut.locator('b').innerText());
+      await expect(qty).toHaveValue('100');
+      await expect(ticket.locator('[data-ticket-side-buy]')).toHaveAttribute('aria-pressed', 'true');
+    }
+    await ticket.locator('[data-limit-field]').screenshot({ path: testInfo.outputPath('limit-320.png') });
+    await page.setViewportSize({ width: 390, height: 850 });
     await limit.fill('');
     await ticket.locator('[data-ob-asks] [data-ob-price]').last().tap();
     await expect(limit).toHaveValue(/^\d+(?:\.\d+)?$/);

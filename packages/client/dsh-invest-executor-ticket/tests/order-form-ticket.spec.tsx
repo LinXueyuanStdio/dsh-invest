@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { OrderFormTicket } from '../src/OrderFormTicket.tsx';
 import { nameAndCodeIdentity, predictionIdentity } from '../src/symbol-identity.ts';
 import { formTicketProps, mount, TEST_FORM } from './helpers.ts';
@@ -55,8 +55,29 @@ it('整手不足时禁用提交；T+1 与涨跌停价画在票面', () => {
   expect(html).toContain('data-ticket-submit');
   expect(html).toMatch(/data-ticket-submit[^>]*disabled/);
   expect(html).toContain('T+1');
-  expect(html).toContain('涨停 11.00');
-  expect(html).toContain('跌停 9.00');
+  expect(html).toContain('data-ticket-limit="up"');
+  expect(html).toContain('data-ticket-limit="down"');
+});
+
+it('点击涨跌停只更新限价，保留方向和数量', () => {
+  const onChange = vi.fn();
+  const submit = vi.fn();
+  const props = formTicketProps({ draft: { qty: '200', side: 'sell', price: '10' }, onChange, submit });
+  const view = mount(<OrderFormTicket {...props} />);
+  for (const [side, price] of [['up', '11.00'], ['down', '9.00']] as const) {
+    act(() => { (view.query(`[data-ticket-limit="${side}"]`) as HTMLButtonElement).click(); });
+    expect(onChange).toHaveBeenLastCalledWith({ ...props.draft, price });
+  }
+  expect(submit).not.toHaveBeenCalled();
+  view.unmount();
+});
+
+it('没有昨收价时仅展示涨跌幅限制', () => {
+  const form = { ...TEST_FORM, price: { tick: 0.01, bandBps: 1_000 } };
+  const view = mount(<OrderFormTicket {...formTicketProps({ form })} />);
+  expect(view.query('[data-limit-field]')?.textContent).toContain('涨跌停 ±10%');
+  expect(view.query('[data-ticket-limit]')).toBeNull();
+  view.unmount();
 });
 
 it('费用与规整后的数量来自预览', () => {
@@ -101,6 +122,7 @@ it('字段按 entry.fields 渲染；市场单没有价格输入', () => {
     draft: { type: 'market', qty: '100' },
   })} />);
   expect(market).not.toContain('data-ticket-price');
+  expect(market).not.toContain('data-ticket-limit');
   expect(market).not.toContain('data-ticket-tif');
   expect(market).not.toContain('data-ticket-post-only');
 });

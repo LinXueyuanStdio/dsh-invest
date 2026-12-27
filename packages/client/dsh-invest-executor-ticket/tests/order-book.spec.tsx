@@ -208,7 +208,8 @@ it('groups the symbol and quote above the order form and book', () => {
   const quote = view.query('[data-ticket-ticker]')!.textContent!;
   for (const text of ['参考价', '10.13', '股票', '模拟', 'CNY', 'T+1']) expect(quote).toContain(text);
   expect(quote).not.toMatch(/买一|卖一|涨停|跌停|quote-test/);
-  expect(view.query('[data-limit-field]')?.textContent).toContain('涨停 11.00 · 跌停 9.00');
+  expect(view.query('[data-limit-field] [data-ticket-limit="up"]')?.textContent).toBe('涨停 11.00');
+  expect(view.query('[data-limit-field] [data-ticket-limit="down"]')?.textContent).toBe('跌停 9.00');
   expect(view.query('[data-ob-mid]')?.textContent).toContain('参考价10.13');
   view.unmount();
 });

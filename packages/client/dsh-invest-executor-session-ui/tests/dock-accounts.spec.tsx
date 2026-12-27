@@ -4,7 +4,7 @@ import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
 import { account, executor, flush, mount, sessionView } from './helpers.ts';
 
 const executors = [executor('paper:binance:spot', 'binance', 'spot', 'a1'), executor('live:longbridge:stock', 'longbridge', 'hk', 'a2', 'live')];
-const accounts = [account('a1', 'paper:binance:spot', 'USDT', '1000'), account('a2', 'live:longbridge:stock', 'HKD', '42500')];
+const accounts = [account('a1', 'paper:binance:spot', 'USDT', '1000'), { ...account('a2', 'live:longbridge:stock', 'HKD', '42500'), mode: 'live' as const }];
 
 function dock(ui: ReturnType<typeof createSessionUiState>, props: Partial<Parameters<typeof ComposerDock>[0]> = {}) {
   return mount(
@@ -30,11 +30,12 @@ it('puts a single-select account strip in the order tab and selects its executor
   const view = dock({ ...base, dockTab: 'order' }, { onSelectOrderAccount });
   const strip = view.query('[data-dock-accounts]') as HTMLElement;
   expect(strip.getAttribute('data-dock-accounts')).toBe('single');
-  expect(strip.textContent).toContain('下单账户');
+  expect(strip.textContent).not.toContain('下单账户');
+  expect(strip.querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe('下单账户');
   expect(strip.querySelector('.dsh-invest-executor-session-venue')).toBeNull();
   const first = strip.querySelector('[data-dock-account="a1"]')!;
   expect(first.querySelector('[data-dock-account-equity]:first-child')?.textContent).toBe('1,000.00 USDT');
-  expect(first.querySelector('[data-dock-account-equity] + span')?.textContent).toContain(accounts[0]!.label);
+  expect(first.querySelector('[data-dock-account-name]')?.textContent).toContain(accounts[0]!.label);
   expect(first.querySelector('[data-dock-account-mode="paper"]')?.textContent).toBe('模拟');
   const selected = [...strip.querySelectorAll('[data-dock-account][aria-checked="true"]')].map((entry) => entry.getAttribute('data-dock-account'));
   expect(selected).toEqual(['a1']);
@@ -59,7 +60,9 @@ it('puts a multi-select account strip with select-all in the positions and order
   const positionsUi = reduceSessionUi({ ...base, dockTab: 'positions' }, { type: 'set-position-accounts', ids: ['a1'] });
   const view = dock(positionsUi, { onSetPositionAccounts, onSetOrderAccounts });
   expect(view.query('[data-dock-accounts]')!.getAttribute('data-dock-accounts')).toBe('multiple');
-  expect(view.text()).toContain('持仓账户');
+  expect(view.query('[data-dock-accounts] [role="group"]')?.getAttribute('aria-label')).toBe('持仓账户');
+  expect(view.query('[data-dock-account="a2"] > [data-dock-account-equity]:first-child')?.textContent).toBe('42,500.00 HKD');
+  expect(view.query('[data-dock-account-name] + [data-dock-account-mode="live"]')?.textContent).toBe('实盘');
   await flush(() => { (view.query('[data-dock-account="a2"]') as HTMLButtonElement).click(); });
   expect(onSetPositionAccounts).toHaveBeenLastCalledWith(['a1', 'a2']);
   await flush(() => { (view.query('[data-dock-accounts-all]') as HTMLButtonElement).click(); });
@@ -68,7 +71,9 @@ it('puts a multi-select account strip with select-all in the positions and order
 
   const ordersUi = reduceSessionUi({ ...base, dockTab: 'orders' }, { type: 'set-order-accounts', ids: ['a2'] });
   const orderView = dock(ordersUi, { onSetPositionAccounts, onSetOrderAccounts });
-  expect(orderView.text()).toContain('挂单账户');
+  expect(orderView.query('[data-dock-accounts] [role="group"]')?.getAttribute('aria-label')).toBe('挂单账户');
+  expect(orderView.query('[data-dock-account="a2"] > [data-dock-account-equity]:first-child')?.textContent).toBe('42,500.00 HKD');
+  expect(orderView.query('[data-dock-account-name] + [data-dock-account-mode="live"]')?.textContent).toBe('实盘');
   await flush(() => { (orderView.query('[data-dock-account="a1"]') as HTMLButtonElement).click(); });
   expect(onSetOrderAccounts).toHaveBeenLastCalledWith(['a2', 'a1']);
   orderView.unmount();

@@ -1,6 +1,6 @@
 import type { AccountView, ActionView, ExecutorView, OrderForm, OrderFormPreview } from 'dsh-invest-executor-api';
 import { symbolIdentityOptionLabel, type SymbolIdentityOf } from './symbol-identity.ts';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
   executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
@@ -225,6 +225,7 @@ function positionWord(t: Translate, kind: string, qty: string): string {
  */
 export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const { t = LOCAL_TRANSLATE, form, draft, preview, submitIssue, disabled, onChange, submit } = props;
+  const priceInputId = useId();
   const amend = props.amend;
   const kind = props.action.kind;
   const pluginId = props.executor.pluginId;
@@ -446,16 +447,12 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     if (result.ok) submit(result.call);
   }
 
-  const bandBps = form.price.bandBps;
-  const prevClose = form.price.prevClose;
-  const limitLabel = bandBps === undefined
-    ? undefined
-    : prevClose !== undefined && prevClose > 0
-      ? t('executor.ticket.priceLimit', {
-        up: displayPrice(prevClose * (1 + bandBps / 10_000), form.price.tick),
-        down: displayPrice(prevClose * (1 - bandBps / 10_000), form.price.tick),
-      })
-      : t('executor.ticket.priceLimitPct', { pct: String(bandBps / 100) });
+  const { bandBps, prevClose, tick } = form.price;
+  const limits = bandBps !== undefined && prevClose !== undefined && Number.isFinite(prevClose) && prevClose > 0
+    ? [
+      { side: 'up', label: t('executor.ticket.limitUp'), price: displayPrice(prevClose * (1 + bandBps / 10_000), tick) },
+      { side: 'down', label: t('executor.ticket.limitDown'), price: displayPrice(prevClose * (1 - bandBps / 10_000), tick) },
+    ] : undefined;
   const settlementDays = form.settlement?.days;
   const canPickPrice = draft.instrument !== '' && fields.has('price') && isLimitLikeOrderType(draft.type);
   const settlement = t('executor.ticket.settlement', { mode: modeWord(t, props.executor.mode), unit: settle });
@@ -555,17 +552,29 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
           {displayFields.map((field) => {
             if (field === 'price') {
               return (
-                <label key={field} className="dsh-invest-ticket-price" data-limit-field>
-                  <span className="dsh-invest-ticket-price-label">
+                <div key={field} className="dsh-invest-ticket-price" data-limit-field>
+                  <label className="dsh-invest-ticket-price-label" htmlFor={priceInputId}>
                     {isLimitLikeOrderType(draft.type) ? t('executor.ticket.limitPrice') : t('executor.ticket.price')}
                     {amend === undefined || amend.originalPrice === undefined ? null : (
                       <span className="dsh-invest-ticket-amend-was" data-ticket-amend-price-was> · {t('executor.ticket.amend.wasPrice', { price: amend.originalPrice })}</span>
                     )}
-                  </span>
-                  <input data-ticket-price inputMode="decimal" value={draft.price} aria-label={t('executor.ticket.price')} onChange={(event) => editPrice(event.target.value)} />
+                  </label>
+                  <input id={priceInputId} data-ticket-price inputMode="decimal" value={draft.price} aria-label={t('executor.ticket.price')} onChange={(event) => editPrice(event.target.value)} />
                   <span className="dsh-invest-ticket-price-unit">{form.currency}</span>
-                  {limitLabel === undefined ? null : <span className="dsh-invest-ticket-product-band">{limitLabel}</span>}
-                </label>
+                  {bandBps === undefined ? null : limits === undefined ? (
+                    <span className="dsh-invest-ticket-product-band">{t('executor.ticket.priceLimitPct', { pct: String(bandBps / 100) })}</span>
+                  ) : (
+                    <div className="dsh-invest-ticket-price-limits">
+                      {limits.map(({ side, label, price }) => (
+                        <button key={side} type="button" data-ticket-limit={side}
+                          disabled={!canPickPrice || !Number.isFinite(Number(price)) || Number(price) <= 0}
+                          onClick={() => editPrice(price)}>
+                          <span>{label}</span> <b>{price}</b>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               );
             }
             if (field === 'triggerPrice') {

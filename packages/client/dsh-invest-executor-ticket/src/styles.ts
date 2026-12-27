@@ -138,6 +138,37 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-product { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; color: var(--tk-muted); font-size: 9.5px; line-height: 1.4; }
 .dsh-invest-ticket-price[data-limit-field] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 2px; }
 .dsh-invest-ticket-product-band { grid-column: 1 / -1; color: var(--tk-muted); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1.4; }
+.dsh-invest-ticket-price-limits {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 2px;
+}
+.dsh-invest-ticket-price-limits button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: center;
+  justify-content: space-evenly;
+  gap: 0 3px;
+  padding: 3px;
+  min-width: 0;
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-size: 10px;
+  line-height: 1.25;
+}
+.dsh-invest-ticket-price-limits [data-ticket-limit="up"] { color: var(--tk-up); }
+.dsh-invest-ticket-price-limits [data-ticket-limit="down"] { color: var(--tk-down); }
+.dsh-invest-ticket-price-limits button span { white-space: nowrap; color: var(--tk-muted); }
+.dsh-invest-ticket-price-limits button b { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dsh-invest-ticket-price-limits button:enabled:hover,
+.dsh-invest-ticket-price-limits button:enabled:active { border-color: currentColor; }
+.dsh-invest-ticket-price-limits button:focus-visible { outline: 2px solid var(--tk-blue); }
+.dsh-invest-ticket-price-limits button:disabled { cursor: not-allowed; opacity: .5; }
 .dsh-invest-ticket-product-badge {
   padding: 1px 5px;
   border: 1px solid var(--tk-line);

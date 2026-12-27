@@ -16,38 +16,29 @@ export interface AccountStripProps {
 }
 
 /**
- * 下单时先展示账户权益，持仓和挂单多选时先展示账户名。账户过多时横向滚动。
+ * 账户权益在上，名称与交易模式在下。账户过多时横向滚动。
  */
 export function AccountStrip({ t = LOCAL_TRANSLATE, accounts, label, mode, selected, onSelect, onToggle, onAll }: AccountStripProps): ReactElement {
   const single = mode === 'single';
   const allSelected = accounts.length > 0 && accounts.every((account) => selected.includes(account.accountId));
   return (
     <div className="dsh-invest-executor-session-dock-accounts" data-dock-accounts={mode}>
-      <div className="dsh-invest-executor-session-dock-accounts-head">
-        <span>{label}</span>
-        {single ? null : (
-          <button
-            className="dsh-invest-executor-session-dock-accounts-all"
-            type="button"
-            data-dock-accounts-all
-            aria-pressed={allSelected}
-            onClick={onAll}
-          >
-            {t('executor.dock.selectAll')}
-          </button>
-        )}
-      </div>
+      {single ? null : (
+        <button
+          className="dsh-invest-executor-session-dock-accounts-all"
+          type="button"
+          data-dock-accounts-all
+          aria-pressed={allSelected}
+          onClick={onAll}
+        >
+          {t('executor.dock.selectAll')}
+        </button>
+      )}
       <div className="dsh-invest-executor-session-dock-account-strip" role={single ? 'radiogroup' : 'group'} aria-label={label}>
         {accounts.length === 0 ? (
           <span className="dsh-invest-executor-session-dock-account-empty">{t('executor.account.empty')}</span>
         ) : accounts.map((account) => {
           const active = selected.includes(account.accountId);
-          const name = <span data-dock-account-name title={account.label}>{account.label}</span>;
-          const equity = (
-            <span data-dock-account-equity>
-              {account.equity === null ? t('executor.account.unreadEquity') : `${money(t, numeric(account.equity))} ${account.currency ?? ''}`.trim()}
-            </span>
-          );
           return (
             <button
               key={account.accountId}
@@ -62,14 +53,14 @@ export function AccountStrip({ t = LOCAL_TRANSLATE, accounts, label, mode, selec
                 else onToggle?.(account.accountId);
               }}
             >
-              <span className="dsh-invest-executor-session-dock-account-copy">
-                {single ? equity : name}
-                <span className="dsh-invest-executor-session-dock-account-meta">
-                  {single ? name : equity}
-                  <span data-dock-account-mode={account.mode}>{modeLabel(t, account.mode)}</span>
-                </span>
+              <span data-dock-account-equity>
+                {account.equity === null ? t('executor.account.unreadEquity') : `${money(t, numeric(account.equity))} ${account.currency ?? ''}`.trim()}
               </span>
               <span className="dsh-invest-executor-session-dock-account-check" aria-hidden="true">{active ? '✓' : ''}</span>
+              <span className="dsh-invest-executor-session-dock-account-meta">
+                <span data-dock-account-name title={account.label}>{account.label}</span>
+                <span data-dock-account-mode={account.mode}>{modeLabel(t, account.mode)}</span>
+              </span>
             </button>
           );
         })}
