@@ -70,9 +70,18 @@ function inline(value) {
 }
 
 function writePage(file, frontmatter, body) {
-  fs.mkdirSync(CONTENT, { recursive: true });
   const text = `---\n${frontmatter}\n---\n\n${NOTICE}\n\n${body.trim()}\n`;
-  fs.writeFileSync(path.join(CONTENT, file), text, "utf8");
+  const target = path.join(CONTENT, file);
+  // pre-push 使用 git archive，目录里没有 .git。直接比较也能发现缺失的页面。
+  if (process.argv.includes("--check")) {
+    if (!fs.existsSync(target) || fs.readFileSync(target, "utf8") !== text) {
+      console.error(`content/${file} 缺失或过期，请运行 pnpm --filter dsh-invest-docs gen:reference 并提交更新。`);
+      process.exitCode = 1;
+    }
+    return;
+  }
+  fs.mkdirSync(CONTENT, { recursive: true });
+  fs.writeFileSync(target, text, "utf8");
 }
 
 // ---------------------------------------------------------------------------

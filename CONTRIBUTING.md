@@ -26,6 +26,18 @@ pnpm run dev:web      # 重启 dsh web（先杀旧实例），打印带 token �
 **host 半改了必须重启 dsh**（Node 模块不参与页面刷新）；只有浏览器半改了，刷新页面即可。
 `dev:watch` 每次重建都会把这句话再说一遍，因为这是唯一会触发重建的地方。
 
+## Git 钩子
+
+新克隆在仓库根目录首次运行 `pnpm install` 时，`prepare` 会为当前仓库启用随代码分发的 `.githooks`。
+已启用的克隆拉取后直接使用新版。用 `git config --local --get core.hooksPath` 查看设置。
+如果没有输出或安装时跳过了脚本，运行一次 `node scripts/install-git-hooks.mjs`。这会把当前仓库的钩子路径设为 `.githooks`。
+
+- 提交核心、provider 源码或文档参考页相关改动时，`pre-commit` 用暂存区内容重新生成参考页，只把有变化的生成页加入提交。如果生成页有冲突的未暂存改动，钩子会停止并保留文件。
+- 推送分支时，`pre-push` 在待推提交的干净副本中运行本地 CI。涉及文档、核心源码、provider 源码或截图用例时，还会执行与 Docs 工作流相同的参考页、截图、链接、构建和产物检查。首次推送分支或无法比较远端提交时也会检查。发布仍由 GitHub Actions 完成。
+
+如果待推提交的参考页已过期，在本地运行 `pnpm run build:all` 和
+`pnpm --filter dsh-invest-docs gen:reference`，检查并提交生成页后重新推送。
+
 ## ✅ 改完跑什么
 
 五条闸门回答五个不同的问题，**不要把它们合成一条**：

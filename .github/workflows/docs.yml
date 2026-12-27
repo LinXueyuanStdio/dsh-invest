@@ -7,6 +7,9 @@ on:
       - "apps/docs/**"
       - "packages/dsh-invest/src/**"
       - "integrations/*/src/**"
+      - "packages/dsh-invest/scripts/http-routes.mjs"
+      - "packages/dsh-invest/scripts/generate-route-index.mjs"
+      - "e2e/docs/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -33,26 +36,10 @@ jobs:
       # （例如 dsh-invest-shared）从各包的 lib/ 解析，干净 checkout 上没有 lib/。
       - name: 构建 workspace 包
         run: pnpm run build:all
-      - name: 生成 reference 并检查是否过期
-        run: pnpm --filter dsh-invest-docs check:reference
-      - name: 配图与页面对齐
-        run: pnpm --filter dsh-invest-docs check:screenshots
-      - name: 站内链接、锚点与资源
-        run: pnpm --filter dsh-invest-docs validate
-      - name: 构建
-        run: pnpm --filter dsh-invest-docs build
-        env:
-          DOCS_SITE: https://docs.dsh-invest.com
-          DOCS_BASE: /
+      - name: 检查参考页、配图与链接，构建并校验站点
+        run: sh apps/docs/scripts/check-site.sh
       - name: 写入 CNAME
         run: echo "docs.dsh-invest.com" > apps/docs/dist/CNAME
-      - name: 校验产物
-        run: |
-          test -f apps/docs/dist/index.html
-          test -f apps/docs/dist/llms.txt
-          test -d apps/docs/dist/data-sources
-          test -d apps/docs/dist/provider-manifest
-          test -d apps/docs/dist/venues
       # e2e 收尾 job 会把静态报告写进 docs 分支的 e2e/；重发布文档时一起带上。
       - name: 保留 e2e 静态报告
         run: |

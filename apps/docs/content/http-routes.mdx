@@ -59,6 +59,8 @@ description: 宿主注册的只读与写入路由清单。
 | POST | `/dsh-invest/executor-sessions/:id/actions` |
 | POST | `/dsh-invest/executor-sessions/:id/approvals/:actionId` |
 | POST | `/dsh-invest/executor-sessions/:id/approvals/:actionId/policy` |
+| GET | `/dsh-invest/executor-sessions/:id/automations` |
+| POST | `/dsh-invest/executor-sessions/:id/automations` |
 | GET | `/dsh-invest/executor-sessions/:id/equity` |
 | GET | `/dsh-invest/executor-sessions/:id/history` |
 | POST | `/dsh-invest/executor-sessions/:id/link` |
@@ -90,6 +92,7 @@ description: 宿主注册的只读与写入路由清单。
 | POST | `/dsh-invest/lake/intents/:id/retry` |
 | GET | `/dsh-invest/lake/markets` |
 | GET | `/dsh-invest/lake/markets/:venue/:marketType/coverage` |
+| POST | `/dsh-invest/lake/markets/:venue/:marketType/coverage` |
 | GET | `/dsh-invest/lake/markets/:venue/:marketType/symbols` |
 | GET | `/dsh-invest/lake/missing-checks` |
 | POST | `/dsh-invest/lake/missing-checks` |

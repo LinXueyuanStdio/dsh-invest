@@ -5,18 +5,33 @@ while read -r local_ref sha remote_ref remote_sha; do
   case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
   [ "$local_ref" != "(delete)" ] || continue
   (
+    # 新分支或本地缺少远端提交时保守地跑 Docs。协作者的分支也在合并前检查。
+    docs=true
+    if git cat-file -e "$remote_sha^{commit}" 2>/dev/null &&
+       git diff --quiet --no-renames "$remote_sha" "$sha" -- \
+         apps/docs packages/dsh-invest/src 'integrations/*/src/*' \
+         packages/dsh-invest/scripts/http-routes.mjs packages/dsh-invest/scripts/generate-route-index.mjs \
+         e2e/docs .github/workflows/docs.yml; then
+      docs=false
+    fi
     root=$(mktemp -d)
     trap 'rm -rf "$root"' EXIT
     git archive --format=tar -o "$root/source.tar" "$sha"
     tar -xf "$root/source.tar" -C "$root"
     rm "$root/source.tar"
-    unset $(git rev-parse --local-env-vars)
+    for name in $(git rev-parse --local-env-vars); do unset "$name"; done
     cd "$root"
     export CI=true
     echo "本地 CI $remote_ref $sha"
     pnpm install --frozen-lockfile --prefer-offline
-    pnpm --filter dsh-invest-pine run build
-    pnpm run build
+    if [ "$docs" = true ]; then
+      # build:all 已包含 pine 和核心。先检查文档，失败时不用等测试分片。
+      pnpm run build:all
+      sh apps/docs/scripts/check-site.sh
+    else
+      pnpm --filter dsh-invest-pine run build
+      pnpm run build
+    fi
     pnpm run check
     pnpm run typecheck
     pnpm run verify

@@ -10,7 +10,8 @@ pnpm --filter dsh-invest-docs build        # 构建到 apps/docs/dist
 pnpm --filter dsh-invest-docs validate     # 站内链接、锚点、资源检查
 pnpm --filter dsh-invest-docs audit        # 构建产物的 SEO / 健康检查
 pnpm --filter dsh-invest-docs gen:reference
-pnpm --filter dsh-invest-docs check:reference
+pnpm --filter dsh-invest-docs check:reference  # 只比对生成内容，缺页或过期时失败
+sh apps/docs/scripts/check-site.sh             # 在仓库根目录完成 build:all 后运行，与 Docs 工作流和 pre-push 一致
 ```
 
 `blume` 是唯一直接依赖，版本精确锁在 `2.2.7`。不要在这里建第二份 lockfile；workspace 根目录的 `pnpm-lock.yaml` 是唯一锁文件。
@@ -87,7 +88,7 @@ DSH_E2E_PATH=e2e/docs pnpm run e2e:run            # 已构建过，只重跑截�
 | `DOCS_SITE` | `https://LinXueyuanStdio.github.io/dsh-invest` | canonical / sitemap / OG 的 origin；带 base 时会自动剥掉 |
 | `DOCS_BASE` | `/dsh-invest` | 站点挂载路径；GitHub Pages 项目站需要它 |
 
-仓库使用自定义域名 `docs.dsh-invest.com`，所以 `.github/workflows/docs.yml` 在构建步骤显式设了 `DOCS_SITE: https://docs.dsh-invest.com` 与 `DOCS_BASE: /`；本地不设这两个变量时仍用上面的默认值。
+仓库使用自定义域名 `docs.dsh-invest.com`。Docs 工作流和 `pre-push` 共用的 `scripts/check-site.sh` 在构建时设置 `DOCS_SITE=https://docs.dsh-invest.com` 与 `DOCS_BASE=/`。单独运行 `build` 时仍用上面的默认值。
 
 换自定义域名时设 `DOCS_BASE=/`，并在 `apps/docs/public/CNAME` 写域名。
 

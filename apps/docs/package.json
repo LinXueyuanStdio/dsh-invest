@@ -10,7 +10,7 @@
     "validate": "blume validate",
     "audit": "blume audit",
     "gen:reference": "node scripts/gen-reference.mjs",
-    "check:reference": "node scripts/gen-reference.mjs && git diff --exit-code -- content/venues.mdx content/provider-manifest-fields.mdx content/actions.mdx content/http-routes.mdx content/config.mdx",
+    "check:reference": "node scripts/gen-reference.mjs --check",
     "check:screenshots": "node scripts/check-screenshots.mjs"
   },
   "dependencies": {

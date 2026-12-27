@@ -1,13 +1,16 @@
 #!/usr/bin/env sh
-# 清单或锁文件进了暂存区时，验证 pnpm-lock.yaml 仍与清单一致。
 set -eu
+cd "$(git rev-parse --show-toplevel)"
 
-ROOT=$(git rev-parse --show-toplevel)
-cd "$ROOT"
-
-changed=$(git diff --cached --name-only --diff-filter=ACMR)
-if ! printf '%s\n' "$changed" | grep -qE '^(.*/)?(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'; then
-  exit 0
+# 按暂存区判断。重命名也要检查旧路径，移除动作或 provider 会改变参考页。
+if ! git diff --cached --quiet --no-renames -- \
+    ':(glob)**/package.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/pnpm-workspace.yaml'; then
+  node scripts/gates/lockfile.mjs
 fi
 
-exec node scripts/gates/lockfile.mjs
+if ! git diff --cached --quiet --no-renames -- \
+    packages/dsh-invest/src 'integrations/*/src/*' \
+    packages/dsh-invest/scripts/http-routes.mjs packages/dsh-invest/scripts/generate-route-index.mjs \
+    apps/docs/scripts/gen-reference.mjs 'apps/docs/content/*.mdx'; then
+  node scripts/gates/stage-docs.mjs
+fi

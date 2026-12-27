@@ -57,7 +57,7 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `detail.close` | client | render | mutable | 关闭标的详情浮层（实例常驻，不销毁） |
 | `detail.open` | client | render | mutable | 打开标的详情（全局浮层）；无参时恢复最后一只标的 |
 | `detail.providers` | host | headless | pure | 列出详情数据源;给 venue+ticker 时按 accepts 过滤并按优先级排序(回答「为什么没有资讯/简况/盘口」) |
-| `detail.read` | host | headless | — | 读一个标的的详情(资讯 / 公告 / 简况 / 盘口);简况先给段落目录,传 sectionIds 读正文 |
+| `detail.read` | host | headless | — | 读一个标的的详情(资讯 / 公告 / 简况);简况先给段落目录,传 sectionIds 读正文 |
 | `detail.set_tab` | client | render | mutable | 切换当前/聚焦详情实例的活动 tab |
 | `detail.state` | client | render | pure | 读当前/聚焦详情实例的快照与图表状态 |
 | `download.compact` | host | display | mutable | 压实 tail/合并 part（一轮） |
@@ -77,6 +77,10 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `download.symbols` | host | display | pure | 搜索/翻页一个市场的标的 |
 | `download.wait` | host | headless | pure | 短轮询直到 Intent 达到目标状态（超时返回 reached:false） |
 | `executor.actions` | host | headless | pure | 列出执行会话里的 action（默认摘要） |
+| `executor.automation.list` | host | display | pure | 列出执行会话的自动策略和进度 |
+| `executor.automation.preview` | host | display | pure | 预演策略的限价、数量、名义本金和资金占用 |
+| `executor.automation.start` | host | display | mutable | 启动已核对的自动策略，实盘另需用户确认和逐单审批 |
+| `executor.automation.stop` | host | display | mutable | 停用自动策略，保留交易所已有挂单 |
 | `executor.create` | host | display | mutable | 创建一个新的执行会话 |
 | `executor.events` | host | headless | pure | 读执行会话的原始事件（已脱敏） |
 | `executor.inbox` | host | headless | pure | 列出执行会话的 action 回执(默认 pending,tail 20) |

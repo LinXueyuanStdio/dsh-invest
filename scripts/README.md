@@ -30,6 +30,8 @@
 | `pnpm run check:skill` | `gates/check-skill-refs.mjs` |
 | `pnpm run e2e:packed-install` | `gates/check-packed-install.mjs` |
 | `pnpm run check:lockfile` | `gates/lockfile.mjs`；`.githooks/pre-commit` 在清单或锁文件被暂存时自动调用 |
+| `node scripts/gates/stage-docs.mjs` | `pre-commit` 根据暂存区生成并暂存有变化的参考页 |
+| `sh apps/docs/scripts/check-site.sh` | `build:all` 后运行，供 `pre-push` 和 Docs 工作流共用 |
 | `node scripts/tools/measure-egress.mjs …` | 出站流量采样（参数见文件头） |
 | `node --experimental-strip-types scripts/tools/audit-lake-content.mjs --log …` | 按端到端日志审计湖内容 |
 | `node scripts/release.mjs …` | 发布五步与晋升，见 `CONTRIBUTING.md` |
