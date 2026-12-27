@@ -5,7 +5,6 @@ import { numeric } from './account-ledger.ts';
 import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorName, kindLabel, modeLabel } from './labels.ts';
 import { createSessionUiState, executorPickerState } from './state.ts';
-import { venueColor } from './venue.ts';
 
 export interface ExecutorPickerProps {
   readonly t?: Translate;
@@ -17,11 +16,6 @@ export interface ExecutorPickerProps {
   onToggle(id: string): void;
   onAll(): void;
   onClear(): void;
-}
-
-/** 与 ui.html 同一种“执行器标记”：单字母色块，颜色只用来区分 venue。 */
-function venueTone(pluginId: string): { readonly color: string } {
-  return { color: venueColor(pluginId) };
 }
 
 export function ExecutorPicker({ t = LOCAL_TRANSLATE, executors, accounts = [], selected, selectionCleared = false, onToggle, onAll, onClear }: ExecutorPickerProps): ReactElement {
@@ -89,7 +83,6 @@ export function ExecutorPicker({ t = LOCAL_TRANSLATE, executors, accounts = [], 
           <div className="dsh-invest-executor-session-menu-sep" aria-hidden="true" />
           {executors.map((executor) => {
             const checked = selected.includes(executor.executorId);
-            const tone = venueTone(executor.pluginId);
             const account = accounts.find((entry) => entry.accountId === executor.accountId);
             return (
               <label key={executor.executorId} className="dsh-invest-executor-session-executor-row" data-executor-row>
@@ -100,9 +93,6 @@ export function ExecutorPicker({ t = LOCAL_TRANSLATE, executors, accounts = [], 
                   disabled={checked && selected.length === 1}
                   onChange={() => onToggle(executor.executorId)}
                 />
-                <span className="dsh-invest-executor-session-venue" style={tone} aria-hidden="true">
-                  {executorName(executor.pluginId).slice(0, 1).toUpperCase()}
-                </span>
                 <span className="dsh-invest-executor-session-executor-main">
                   <span className="dsh-invest-executor-session-executor-row-name">
                     {executorName(executor.pluginId)}

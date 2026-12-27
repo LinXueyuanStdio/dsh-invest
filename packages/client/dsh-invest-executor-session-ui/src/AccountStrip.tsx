@@ -3,7 +3,6 @@ import type { ReactElement } from 'react';
 import { numeric } from './account-ledger.ts';
 import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { modeLabel } from './labels.ts';
-import { venueColor } from './venue.ts';
 
 export interface AccountStripProps {
   readonly t?: Translate;
@@ -17,10 +16,7 @@ export interface AccountStripProps {
 }
 
 /**
- * dock 顶部的一条账户卡片。
- *
- * 下单页是单选（一张卡就是票据的账户）；持仓/挂单页是多选（过滤列表），右上角有全选。
- * 卡片横向滚动，不换行，避免账户多时把 dock 顶高。
+ * 下单时先展示账户权益，持仓和挂单多选时先展示账户名。账户过多时横向滚动。
  */
 export function AccountStrip({ t = LOCAL_TRANSLATE, accounts, label, mode, selected, onSelect, onToggle, onAll }: AccountStripProps): ReactElement {
   const single = mode === 'single';
@@ -46,6 +42,12 @@ export function AccountStrip({ t = LOCAL_TRANSLATE, accounts, label, mode, selec
           <span className="dsh-invest-executor-session-dock-account-empty">{t('executor.account.empty')}</span>
         ) : accounts.map((account) => {
           const active = selected.includes(account.accountId);
+          const name = <span data-dock-account-name title={account.label}>{account.label}</span>;
+          const equity = (
+            <span data-dock-account-equity>
+              {account.equity === null ? t('executor.account.unreadEquity') : `${money(t, numeric(account.equity))} ${account.currency ?? ''}`.trim()}
+            </span>
+          );
           return (
             <button
               key={account.accountId}
@@ -60,16 +62,12 @@ export function AccountStrip({ t = LOCAL_TRANSLATE, accounts, label, mode, selec
                 else onToggle?.(account.accountId);
               }}
             >
-              <span
-                className="dsh-invest-executor-session-venue"
-                style={{ color: venueColor(account.venue) }}
-                aria-hidden="true"
-              >
-                {(account.venue?.[0] ?? '?').toUpperCase()}
-              </span>
               <span className="dsh-invest-executor-session-dock-account-copy">
-                <b>{account.label}</b>
-                <small>{modeLabel(t, account.mode)} · {account.equity === null ? t('executor.account.unreadEquity') : `${money(t, numeric(account.equity))} ${account.currency ?? ''}`}</small>
+                {single ? equity : name}
+                <span className="dsh-invest-executor-session-dock-account-meta">
+                  {single ? name : equity}
+                  <span data-dock-account-mode={account.mode}>{modeLabel(t, account.mode)}</span>
+                </span>
               </span>
               <span className="dsh-invest-executor-session-dock-account-check" aria-hidden="true">{active ? '✓' : ''}</span>
             </button>

@@ -48,9 +48,7 @@ export const TICKET_CSS = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 7px;
   margin-bottom: 6px;
-  border-bottom: 1px solid var(--tk-line);
 }
 .dsh-invest-ticket-symbol {
   display: flex;
@@ -583,7 +581,6 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-header .dsh-invest-ticket-ticker-head [data-ticket-ticker-last] { font-size: 14px; font-weight: 500; }
 @container (max-width: 520px) {
   .dsh-invest-ticket-symbol-picked { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
-  .dsh-invest-ticket-header { gap: 8px; padding-bottom: 5px; }
   .dsh-invest-ticket-symbol-code { font-size: 10px; }
   .dsh-invest-ticket-header .dsh-invest-ticket-ticker { flex: 1 1 0; }
   .dsh-invest-ticket-header .dsh-invest-ticket-product { font-size: 9.5px; }

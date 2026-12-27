@@ -31,6 +31,11 @@ it('puts a single-select account strip in the order tab and selects its executor
   const strip = view.query('[data-dock-accounts]') as HTMLElement;
   expect(strip.getAttribute('data-dock-accounts')).toBe('single');
   expect(strip.textContent).toContain('下单账户');
+  expect(strip.querySelector('.dsh-invest-executor-session-venue')).toBeNull();
+  const first = strip.querySelector('[data-dock-account="a1"]')!;
+  expect(first.querySelector('[data-dock-account-equity]:first-child')?.textContent).toBe('1,000.00 USDT');
+  expect(first.querySelector('[data-dock-account-equity] + span')?.textContent).toContain(accounts[0]!.label);
+  expect(first.querySelector('[data-dock-account-mode="paper"]')?.textContent).toBe('模拟');
   const selected = [...strip.querySelectorAll('[data-dock-account][aria-checked="true"]')].map((entry) => entry.getAttribute('data-dock-account'));
   expect(selected).toEqual(['a1']);
   await flush(() => { (view.query('[data-dock-account="a2"]') as HTMLButtonElement).click(); });

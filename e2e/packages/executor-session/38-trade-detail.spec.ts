@@ -460,6 +460,7 @@ test.describe('执行会话触屏布局', () => {
       await dock.locator(`[data-dock-tab="${tab}"]`).tap();
       const rows = dock.locator(tab === 'positions' ? '[data-pos-row]' : '[data-dock-order-row]');
       await expect(rows).toHaveCount(2);
+      await expect(dock.locator('.dsh-invest-executor-session-venue')).toHaveCount(0);
       if (tab === 'orders') await expect(rows.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
       await dock.screenshot({ animations: 'disabled', path: testInfo.outputPath(`dock-${tab}-390.png`) });
       const toggle = rows.first().locator('[data-dock-details]');
@@ -471,6 +472,8 @@ test.describe('执行会话触屏布局', () => {
         .every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
       await expect.poll(() => rows.locator('.dsh-invest-executor-row-grid b:visible').evaluateAll(nodes =>
         nodes.every(node => node.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(node).lineHeight)))).toBe(true);
+      await expect.poll(() => dock.locator('[data-dock-account-name], [data-dock-account-equity]').evaluateAll(nodes =>
+        nodes.every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
       await dock.screenshot({ animations: 'disabled', path: testInfo.outputPath(`dock-${tab}-320.png`) });
       await toggle.tap();
       await page.setViewportSize({ width: 390, height: 850 });
@@ -496,6 +499,11 @@ test.describe('执行会话触屏布局', () => {
     await expect(dock.locator('[data-executor-ui-header]')).toBeHidden();
     await expect(ticket.locator('[data-ticket-account-meta]:visible')).toHaveCount(0);
     await expect(dock.locator('[data-dock-accounts="single"]')).toBeVisible();
+    await expect(dock.locator('.dsh-invest-executor-session-venue')).toHaveCount(0);
+    await expect(dock.locator('[data-dock-account] [data-dock-account-equity]:first-child')).toContainText('CNY');
+    await expect(dock.locator('[data-dock-account-mode="paper"]')).toHaveText('模拟');
+    await expect(ticket.locator('[data-ticket-header]')).toHaveCSS('border-bottom-width', '0px');
+    await expect(ticket.locator('[data-ticket-submit]')).toHaveText('买入');
     await page.setViewportSize({ width: 390, height: 850 });
     const qty = ticket.locator('[data-ticket-qty]');
     await qty.fill('100');

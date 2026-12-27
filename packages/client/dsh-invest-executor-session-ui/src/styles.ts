@@ -2189,7 +2189,7 @@ export const SESSION_UI_CSS = `
   flex: 0 0 auto;
   display: grid;
   gap: 5px;
-  padding: 8px 10px 8px;
+  padding: 8px 10px;
   background: var(--ex-panel);
 }
 .dsh-invest-executor-session-dock[data-collapsed="true"] .dsh-invest-executor-session-dock-accounts { display: none; }
@@ -2234,8 +2234,7 @@ export const SESSION_UI_CSS = `
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
-  max-width: 210px;
+  min-width: max-content;
   height: 38px;
   padding: 0 8px;
   border: 1px solid var(--ex-line);
@@ -2255,17 +2254,37 @@ export const SESSION_UI_CSS = `
   border-color: color-mix(in srgb, var(--ex-green) 42%, var(--ex-line));
   background: color-mix(in srgb, var(--ex-green) 7%, var(--ex-panel-2));
 }
-.dsh-invest-executor-session-dock-account .dsh-invest-executor-session-venue { width: 20px; height: 20px; }
-.dsh-invest-executor-session-dock-account-copy { display: grid; gap: 1px; min-width: 0; }
-.dsh-invest-executor-session-dock-account-copy b {
-  overflow: hidden;
-  color: var(--ex-text);
-  font-size: 10.5px;
-  font-weight: 500;
-  text-overflow: ellipsis;
+.dsh-invest-executor-session-dock-account-copy {
+  display: grid;
+  gap: 2px;
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--ex-muted);
+}
+.dsh-invest-executor-session-dock-account-copy [data-dock-account-equity] {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-executor-session-dock-account-meta { display: flex; gap: 5px; align-items: center; min-width: 0; }
+.dsh-invest-executor-session-dock-account-copy [data-dock-account-name] { max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dsh-invest-executor-session-dock-account-meta [data-dock-account-mode] {
+  flex: none;
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  color: var(--ex-muted);
+  font-size: 9px;
+  line-height: 1.3;
   white-space: nowrap;
 }
-.dsh-invest-executor-session-dock-account-copy small { overflow: hidden; color: var(--ex-dim); font-size: 8.5px; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-dock-account-meta [data-dock-account-mode="live"] { color: var(--ex-amber); }
+.dsh-invest-executor-session-dock-accounts[data-dock-accounts="single"] .dsh-invest-executor-session-dock-account {
+  height: 44px;
+  padding-inline: 10px;
+  gap: 10px;
+}
+.dsh-invest-executor-session-dock-accounts[data-dock-accounts="single"] [data-dock-account-equity] { color: var(--ex-text); font-size: 13px; font-weight: 600; }
+.dsh-invest-executor-session-dock-accounts[data-dock-accounts="multiple"] [data-dock-account-name] { color: var(--ex-text); font-size: 11px; font-weight: 500; }
 .dsh-invest-executor-session-dock-account-check { flex: 0 0 auto; width: 10px; color: var(--ex-green); font-size: 10px; text-align: center; }
 .dsh-invest-executor-session-dock-account-empty { color: var(--ex-dim); font-size: 9.5px; }
 /* composer 下方的一行统计:轮/步、下次 tick、总盈亏、仓位占比圆环。 */
@@ -2808,11 +2827,9 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-pos-total { flex-direction: column; align-items: end; gap: 0; }
   .dsh-invest-executor-session-pos-account summary { min-height: 40px; }
   .dsh-invest-executor-session-dock-accounts[data-dock-accounts="multiple"] .dsh-invest-executor-session-dock-account {
-    max-width: calc((100% - 6px) / 2);
     padding: 0 5px;
     gap: 3px;
   }
-  .dsh-invest-executor-session-dock-accounts[data-dock-accounts="multiple"] .dsh-invest-executor-session-venue { display: none; }
 }
 .dsh-invest-executor-session-order-list { display: flex; flex-direction: column; }
 .dsh-invest-executor-session-order-list-head { display: flex; align-items: baseline; gap: 8px; padding-bottom: 7px; border-bottom: 1px solid var(--ex-line); }

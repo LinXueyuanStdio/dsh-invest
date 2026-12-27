@@ -807,14 +807,10 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               <p className="dsh-invest-ticket-error" data-ticket-error role="status">{issueText(t, bannerIssue)}</p>
             )}
             <button className="dsh-invest-ticket-submit" data-ticket-submit type="submit" disabled={submitDisabled}>
-              {amend === undefined ? (
-                <>
-                  {kind === 'perp'
-                    ? (draft.side === 'buy' ? t('executor.ticket.submit.perpBuy') : t('executor.ticket.submit.perpSell'))
-                    : sideWord(t, kind, draft.side)}
-                  {draft.instrument === '' ? '' : ` ${displayInstrument(draft.instrument)}`}
-                </>
-              ) : t('executor.ticket.amend.save')}
+              {amend !== undefined ? t('executor.ticket.amend.save')
+                : kind === 'perp'
+                  ? (draft.side === 'buy' ? t('executor.ticket.submit.perpBuy') : t('executor.ticket.submit.perpSell'))
+                  : sideWord(t, kind, draft.side)}
             </button>
           </div>
         </form>

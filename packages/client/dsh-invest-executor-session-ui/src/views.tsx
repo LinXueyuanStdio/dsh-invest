@@ -193,7 +193,6 @@ function positionRows(
           <section key={executor.accountId} className="dsh-invest-executor-session-pos-group" data-pos-group data-executor={executorId}>
             <details className="dsh-invest-executor-session-pos-account">
               <summary>
-                <span className="dsh-invest-executor-session-venue" style={{ color: venueColor(executor.pluginId) }} aria-hidden="true">{venueGlyph(executor.pluginId)}</span>
                 <b>{executorLabel(t, executor)}</b>
                 <span>{modeLabel(t, executor.mode)}</span>
                 <span className="dsh-invest-executor-session-pos-total">
@@ -362,7 +361,6 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
         if (card) return card;
         return (
           <div key={order.clientOrderId} className="dsh-invest-executor-session-order-row" data-dock-order-row>
-            <span className="dsh-invest-executor-session-venue" aria-hidden="true">{venueGlyph(executor?.pluginId ?? order.executorId)}</span>
             <span className="dsh-invest-executor-session-order-main">
               <b>{order.instrument?.ticker ?? t('executor.orders.fallback')} · {order.qty} @ {order.price}</b>
               <span>{order.clientOrderId} · {executor === undefined ? order.executorId : executorLabel(t, executor)} · {modeLabel(t, order.mode)}</span>

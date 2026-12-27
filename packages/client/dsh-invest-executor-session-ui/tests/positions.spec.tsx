@@ -106,7 +106,7 @@ it('turns a position action into a seeded order ticket', async () => {
   await flush(() => {});
   const html = tree.container.innerHTML;
   expect(html).toContain('data-side="sell"');
-  expect(html).toContain('卖出 / 做空 BTCUSDT');
+  expect(html).toContain('卖出 / 做空');
   expect(html).toContain('data-ticket-position');
   tree.unmount();
 })

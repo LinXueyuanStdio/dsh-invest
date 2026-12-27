@@ -113,11 +113,14 @@ it('提交时产出 order.place 意图；点击按钮调用 submit', () => {
     submit: (intent) => { sent = intent.args; },
     onChange: (next) => { draft = next; },
   })} />);
+  expect(view.query('[data-ticket-submit]')?.textContent).toBe('买入');
   (view.query('[data-ticket-submit]') as HTMLButtonElement).click();
   expect(sent).toEqual({
     instrument: '600519', side: 'buy', type: 'limit', qty: '100', price: '10',
   });
   expect(draft.qty).toBe('100');
+  view.rerender(<OrderFormTicket {...formTicketProps({ draft: { side: 'sell' } })} />);
+  expect(view.query('[data-ticket-submit]')?.textContent).toBe('卖出');
   view.unmount();
 });
 
