@@ -1,8 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
+import { createExecutorSessionApi, type ExecutorSessionApi } from 'dsh-invest-executor-api';
+import { createExecutorBridge } from 'dsh-invest-executor-bridge';
+import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
+import { createBroker } from '../../../src/host/actions/broker.ts';
+import { registerInvestActionTool, type InvestActionToolDefinition } from '../../../src/host/actions/tool.ts';
+import { registerExecutorBridgeActions } from '../../../src/host/trading/executor-actions.ts';
+import { createReadOnlySessionSource } from '../../../src/host/trading/executor-session-source.ts';
 import { parseExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { createMemoryExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
 import { createAutomationHost } from '../../../src/host/trading/automation-host.ts';
+import { createAutomationCapital } from '../../../src/host/trading/automation-capital.ts';
+import { confirmLiveAutomation } from '../../../src/host/trading/automation-approval.ts';
+import type { TradingExecutor } from '../../../src/host/trading/executors.ts';
 import { createExecutorSessionHost } from '../../../src/host/trading/executor-session-host.ts';
 import { createExecutorRouteHandler } from '../../../src/host/trading/executor-api-host.ts';
 import { createExecutorApprovalBroker } from '../../../src/host/trading/executor-approval-broker.ts';
@@ -23,34 +32,61 @@ afterEach(async () => {
 });
 
 // 保留会话、调度、风控、审批与适配器，只替换行情、交易所和存储。
-async function setup(mode: 'live' | 'paper' = 'paper') {
+async function setup(mode: 'live' | 'paper' = 'paper', market = 'spot') {
   vi.useFakeTimers({ now: 1_800_000_000_000 });
   const session = mode === 'live' ? 'live' : 'exs_auto';
   const persistence = createMemoryExecutorSessionPersistence();
   const broker = createExecutorApprovalBroker();
-  const executorId = mode + ':demo:spot';
+  const executorId = mode + ':demo:' + market;
   const account = { accountId: 'acc', accountRef: 'ref', venue: 'demo', mode };
   const riskMode = mode === 'live' ? 'human-approval' : 'full-access';
   const orders: OrderIntent[] = [];
+  const inverse = market.startsWith('inverse');
+  const kind = market === 'spot' ? 'spot' : 'perp';
+  const wallet = { qty: 0, leverage: 2, cash: 1000, volumes: [1, 3, 2] };
+  const tradingAccount = { id: 'acc', label: 'Demo', executorId, mode, defaultRiskRuleId: riskMode, createdAt: 0, updatedAt: 0 };
+  const valuation = (qty: number, price: number) => inverse ? qty * 20 : qty * price;
+  const snapshot = async () => ({
+    cash: wallet.cash, equity: wallet.cash,
+    positions: wallet.qty ? [{
+      instrument: { ...instrument, market }, qty: wallet.qty, avgPrice: 10, markPrice: 10,
+      notional: valuation(Math.abs(wallet.qty), 10), leverage: wallet.leverage,
+    }] : [],
+  });
+  const trading: TradingExecutor = {
+    id: executorId, modes: [mode], marketType: market, venue: 'demo', snapshot,
+    settleCurrency: inverse ? 'BTC' : 'USD',
+    riskNotional: (_, _side, qty, price) => valuation(qty, price),
+    async orderForm() {
+      return {
+        currency: 'USD', settlement: { days: 0, currency: inverse ? 'BTC' : 'USD' },
+        entries: [{ type: 'limit', fields: ['price', 'leverage', 'reduceOnly'] }],
+        quantity: { unit: inverse ? 'contract' : 'coin', step: 1, minQty: 1, inverse, contractSize: inverse ? 20 : 1 },
+        price: { tick: 0.5 }, leverage: { min: 1, max: 10, step: 1 },
+      };
+    },
+    async previewOrder(order) {
+      if (order.type !== 'limit') throw new Error('expected limit');
+      return { qty: order.qty, price: order.limitPrice, notional: valuation(order.qty, order.limitPrice) };
+    },
+    async place(order) {
+      orders.push(order);
+      if (order.type !== 'limit') throw new Error('expected limit');
+      wallet.qty += (order.side === 'buy' ? 1 : -1) * order.qty;
+      return { qty: order.qty, price: order.limitPrice, notional: valuation(order.qty, order.limitPrice) };
+    },
+  };
   const host = createExecutorSessionHost({
     persistence,
     scheduleOf: () => ({ kind: 'every', everyMs: 300_000 }),
     buildExecutors: (_, append) => [adaptTradingExecutor({
-      executorId, executorSessionId: session, mode, pluginId: 'demo', kind: 'spot', account, append,
-      tradingAccount: { id: 'acc', label: 'Demo', executorId, mode, defaultRiskRuleId: riskMode, createdAt: 0, updatedAt: 0 },
-      trading: {
-        id: executorId, modes: [mode], marketType: 'spot', venue: 'demo',
-        async place(order) {
-          orders.push(order);
-          if (order.type !== 'limit') throw new Error('expected limit');
-          return { qty: order.qty, price: order.limitPrice, notional: order.qty * order.limitPrice };
-        },
-      },
+      executorId, executorSessionId: session, mode, pluginId: 'demo', kind, account, append,
+      tradingAccount, trading, marketType: market,
     })],
     gatesOf: (handle) => ({
       risk: createExecutorRiskGate({
         sessionOfTarget: () => session, headerOf: () => handle.header, eventsOf: () => persistence.read(session),
-        pricingOf: async () => ({ state: 'connected', market: 'spot' }),
+        pricingOf: async () => ({ state: 'connected', market, snapshot, amount: (_, _side, qty, price) => valuation(qty, price) }),
       }),
       approval: broker.gateFor(session),
     }),
@@ -59,7 +95,13 @@ async function setup(mode: 'live' | 'paper' = 'paper') {
   });
   let receive: ((event: LiveBarEvent) => void) | undefined;
   const control = createAutomationHost({
-    host, persistence, warn: () => {}, marketOf: () => 'spot',
+    host, persistence, warn: () => {}, marketOf: () => market,
+    capital: createAutomationCapital({
+      open: async () => ({ trading, tradingAccount }),
+      bars: async (_, intervalMs) => [...wallet.volumes, 999].map((volume, i) => ({
+        time: Date.now() - (wallet.volumes.length - i) * intervalMs, open: 1, high: 1, low: 1, close: 1, volume,
+      })),
+    }),
     live: () => ({
       subscribe(query, callback) {
         receive = callback;
@@ -71,7 +113,7 @@ async function setup(mode: 'live' | 'paper' = 'paper') {
   await host.create(parseExecutorSessionHeader({
     v: 4, kind: 'header', sessionId: session, seq: 0, createdAt: Date.now(), by: 'human', timezone: 'UTC',
     restore: 'auto', generation: 1, agents: [], ...(mode === 'live' ? { purpose: 'live' } : {}),
-    accounts: [{ ...account, executorId, pluginId: 'demo', kind: 'spot', instruments: [] }],
+    accounts: [{ ...account, executorId, pluginId: 'demo', kind, instruments: [] }],
     policies: { risk: { version: 1, value: { mode: riskMode } } },
   }), 'human');
   async function request(input?: unknown) {
@@ -84,7 +126,7 @@ async function setup(mode: 'live' | 'paper' = 'paper') {
     return { status: response.statusCode, ...JSON.parse(reply) };
   }
   return {
-    session, host, control, broker, orders, request,
+    session, host, control, broker, orders, request, wallet, persistence, trading,
     listening: () => receive !== undefined,
     bar(time: number, close: number, closed = false) {
       receive?.({ bar: { time, close, open: close, high: close, low: close }, closed, transport: 'polling' });
@@ -153,6 +195,170 @@ it('blocks an oversized slice before the venue receives the order', async () => 
   await vi.advanceTimersByTimeAsync(4100);
   expect(orders).toHaveLength(0);
   expect(await request()).toMatchObject({ items: [{ status: 'blocked' }] });
+});
+
+function derivative(market: string, direction: 'long' | 'short') {
+  return { ...grid, instrument: { ...instrument, market },
+    contract: { direction, leverage: 2, reduceOnly: false }, budget: 40 };
+}
+
+it.each(['linear-usdt', 'inverse-btc'])('opens and closes both directions with the correct margin basis for %s', async (market) => {
+  const { request, orders, wallet } = await setup('paper', market);
+  const inverse = market === 'inverse-btc';
+  for (const direction of ['long', 'short'] as const) {
+    const short = direction === 'short';
+    const command = { ...derivative(market, direction), id: (short ? 'b' : 'a') + grid.id.slice(1) };
+    const { preview } = await request({ action: 'preview', ...command });
+    expect(preview).toMatchObject({ notional: inverse ? 40 : short ? 24 : 20, reserved: inverse ? 2 : 20,
+      currency: 'USD', reserveCurrency: inverse ? 'BTC' : 'USD', unit: inverse ? 'contract' : 'coin' });
+    expect(await request({ action: 'start', ...command, reviewed: preview })).toMatchObject({ status: 200 });
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(orders.slice(-2)).toMatchObject([
+      { side: short ? 'sell' : 'buy', leverage: 2, limitPrice: short ? 12 : 10 },
+      { side: short ? 'buy' : 'sell', leverage: 2, limitPrice: short ? 10 : 12, reduceOnly: true },
+    ]);
+    expect(wallet.qty).toBe(0);
+  }
+  expect(orders).toHaveLength(4);
+});
+
+it('enforces shared capital across different symbols and releases the budget on stop', async () => {
+  const { request, orders, wallet } = await setup('paper', 'linear-usdt');
+  wallet.cash = 30;
+  const command = derivative('linear-usdt', 'long');
+  const { preview } = await request({ action: 'preview', ...command });
+  expect(await request({ action: 'start', ...command, reviewed: preview })).toMatchObject({ status: 200 });
+  const other = { ...command, action: 'preview', id: 'c' + grid.id.slice(1), instrument: { ...command.instrument, ticker: 'DEF' } };
+  expect(await request(other)).toMatchObject({ code: 'insufficient-capital' });
+  await request({ action: 'stop', id: grid.id });
+  expect(await request(other)).toMatchObject({ status: 200 });
+  expect(await request({ ...other, budget: 5 })).toMatchObject({ code: 'budget-exceeded' });
+  expect(await request({ ...other, contract: { ...command.contract, leverage: 11 } })).toMatchObject({ code: 'leverage-unavailable' });
+  expect(await request({ ...other, plan: { ...grid.plan, lower: 9.99 } })).toMatchObject({ code: 'price-not-on-step' });
+  expect(orders).toHaveLength(0);
+});
+
+it('keeps upstream request details out of failed previews', async () => {
+  const { request, trading, orders } = await setup('live', 'linear-usdt');
+  vi.spyOn(trading, 'previewOrder').mockRejectedValue(new Error('private request metadata'));
+  const response = await request({ action: 'preview', ...derivative('linear-usdt', 'long') });
+  expect(response).toMatchObject({ status: 400, code: 'preview-unavailable' });
+  expect(JSON.stringify(response)).not.toContain('private request metadata');
+  expect(orders).toHaveLength(0);
+});
+
+it('freezes VWAP lots from closed volumes and rejects a changed profile before starting', async () => {
+  const { request, wallet, orders } = await setup('paper', 'linear-usdt');
+  const command = { ...derivative('linear-usdt', 'short'), budget: 100,
+    plan: { kind: 'vwap', qty: 6, count: 3, intervalMs: 60000, price: 10, side: 'sell' } };
+  const { preview } = await request({ action: 'preview', ...command });
+  expect(preview.plan.slices).toEqual([1, 3, 2]);
+  wallet.volumes = [3, 2, 1];
+  expect(await request({ action: 'start', ...command, reviewed: preview })).toMatchObject({ code: 'preview-changed' });
+  wallet.volumes = [1, 3, 2];
+  expect(await request({ action: 'start', ...command, reviewed: preview })).toMatchObject({ status: 200 });
+  wallet.volumes = [];
+  await vi.advanceTimersByTimeAsync(124000);
+  expect(orders.map((order) => order.qty)).toEqual([1, 3, 2]);
+  expect(orders.every((order) => order.side === 'sell' && order.leverage === 2)).toBe(true);
+});
+
+it.each([
+  { qty: -1, leverage: 2, reason: 'opposite-position' },
+  { qty: 1, leverage: 4, reason: 'leverage-unavailable' },
+])('blocks $reason both before and after a live approval', async ({ qty, leverage, reason }) => {
+  const { request, session, broker, wallet, orders, host } = await setup('live', 'linear-usdt');
+  const command = derivative('linear-usdt', 'long');
+  Object.assign(wallet, { qty, leverage });
+  expect(await request({ action: 'preview', ...command })).toMatchObject({ code: reason });
+  wallet.qty = 0;
+  const { preview } = await request({ action: 'preview', ...command });
+  expect(await request({ action: 'start', ...command, reviewed: preview, confirmLive: true })).toMatchObject({ status: 200 });
+  await vi.advanceTimersByTimeAsync(1500);
+  wallet.qty = qty;
+  expect(broker.decide(session, broker.pending(session)[0]!, 'approved')).toBe(true);
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(orders).toHaveLength(0);
+  expect(await host.read(session)).toContainEqual(expect.objectContaining({
+    type: 'risk/assess', data: expect.objectContaining({ reason }),
+  }));
+});
+
+it('rechecks external short holdings after approval and never turns a reduce-only buy into a long', async () => {
+  const { request, session, broker, wallet, orders } = await setup('live', 'linear-usdt');
+  const command = { ...derivative('linear-usdt', 'short'),
+    contract: { direction: 'short', leverage: 2, reduceOnly: true },
+    plan: { kind: 'twap', side: 'buy', price: 10, qty: 1, count: 2, intervalMs: 1000 } };
+  expect(await request({ action: 'preview', ...command })).toMatchObject({ code: 'invalid-reduce-only' });
+  wallet.qty = -2;
+  const { preview } = await request({ action: 'preview', ...command });
+  expect(preview.reserved).toBe(0);
+  await request({ action: 'start', ...command, reviewed: preview, confirmLive: true });
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(broker.decide(session, broker.pending(session)[0]!, 'approved')).toBe(true);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(orders).toMatchObject([{ side: 'buy', reduceOnly: true, qty: 1 }]);
+  wallet.qty = 0;
+  expect(broker.decide(session, broker.pending(session)[0]!, 'approved')).toBe(true);
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(orders).toHaveLength(1);
+  expect(await request()).toMatchObject({ items: [{ status: 'blocked' }] });
+});
+
+it('routes a chat preview through invest_action, then requires live confirmation and a separate order decision', async () => {
+  const { session, host, persistence, control, orders, broker } = await setup('live', 'linear-usdt');
+  await host.link(session, 'chat');
+  const api = createExecutorSessionApi({
+    sessions: createReadOnlySessionSource({ host, persistence }),
+    bridge: createExecutorBridge(host.composeOf(session)!), now: Date.now,
+  });
+  const hostActions = createActionRegistry();
+  const ask = vi.fn(async ({ questions: [question] }: { questions: [{ id: string; options: [{ label: string }] }] }) =>
+    ({ answers: [{ id: question.id, selected: [question.options[0].label] }] }));
+  const dispose = registerExecutorBridgeActions(hostActions, async () => api, {
+    automationsFor: async () => control,
+    confirmLiveAutomation: (context, input) => confirmLiveAutomation({ get: () => ({}) }, { ask }, context, input),
+  });
+  const tools: InvestActionToolDefinition[] = [];
+  const unregister = registerInvestActionTool({
+    register(tool) { tools.push(tool); return () => {}; },
+  }, createBroker({ hostActions, clientActions: () => [] }));
+  cleanup.push(async () => { unregister(); dispose(); });
+  const tool = tools.find((item) => item.name === 'invest_action')!;
+  const call = (name: string, args: unknown) => tool.execute({ name: 'executor.automation.' + name, args },
+    { agent: { session: { id: 'chat' } } });
+  const args = { executorSessionId: session, ...derivative('linear-usdt', 'short') };
+  const preview = await call('preview', args);
+  expect(preview).toMatchObject({ ok: true, result: { reserved: 20 } });
+  expect(ask).not.toHaveBeenCalled();
+  expect(orders).toHaveLength(0);
+  const reviewed = JSON.parse(JSON.stringify(preview.ok && preview.result));
+  expect(await call('start', { ...args, reviewed })).toMatchObject({ ok: true, result: { status: 'running' } });
+  expect(ask).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(orders).toHaveLength(0);
+  expect(broker.decide(session, broker.pending(session)[0]!, 'approved')).toBe(true);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(orders).toMatchObject([{ side: 'sell', qty: 2, leverage: 2 }]);
+  expect(await call('stop', { executorSessionId: session, id: args.id })).toMatchObject({ ok: true, result: { status: 'stopped' } });
+});
+
+it('accepts only an explicit human response to the live strategy review', async () => {
+  const { request, orders } = await setup('live', 'inverse-btc');
+  const { preview } = await request({ action: 'preview', ...derivative('inverse-btc', 'short') });
+  const context = { sessionId: 'chat' };
+  const input = { executorSessionId: 'live', preview };
+  const agents = { get: () => ({}) };
+  expect(await confirmLiveAutomation(agents, undefined, context, input)).toBe(false);
+  expect(await confirmLiveAutomation(agents, { ask: async () => ({ answers: [{ id: 'trade-approval', custom: 'yes' }] }) }, context, input)).toBe(false);
+  const questions = { ask: async ({ questions: [question] }: { questions: [{ detail: string; id: string; options: [{ label: string }] }] }) => {
+    expect(question.detail).toContain('40 USD');
+    expect(question.detail).toContain('2 BTC');
+    expect(question.detail).toContain('inverse-btc');
+    return { answers: [{ id: question.id, selected: [question.options[0].label] }] };
+  } };
+  expect(await confirmLiveAutomation(agents, questions, context, input)).toBe(true);
+  expect(orders).toHaveLength(0);
 });
 
 it('submits once on a fresh closed-minute crossing, ignoring old and still-forming bars', async () => {

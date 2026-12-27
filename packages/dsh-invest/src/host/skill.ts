@@ -354,9 +354,18 @@ invest_action { "name": "executor.create", "args": {
 - \`executorId\` 用 \`executor.list\` 查；\`mode: paper\` 时不需要全局账户，\`initialCash\` 随会话走。
 - \`testnet\` 用账户的 \`executorId\`、\`venue\` 与 \`accountId\`（以及 \`accountRef\`）。
 - 实盘从资产页连接并使用已有的 \`live\` 会话。\`executor.create\` 不接收实盘账户。
-- 现货、股票和 ETF 的有限网格、价格穿越、定期定量买入和 TWAP 等量限价拆单在运行中会话的
-  「交易详情 → 自动交易」配置。实盘由用户核对并确认，每笔仍过风控与审批。不要重复手动补单。
-  价格穿越依赖宿主在线和连续 1 分钟收盘价。停用策略后已有挂单需单独处理。
+- 对话自动交易或「交易详情 → 自动交易」支持现货、股票、ETF 和具备预演能力的合约。先读
+  \`executor.snapshot\`，确认会话模式、账户、标的、单位和持仓。缺参数时先问用户，不猜杠杆、预算或数量。
+  调用 \`executor.automation.preview\`，参数为 executorSessionId、id（新 UUID）、accountId、
+  instrument（venue、market、ticker）与 plan。合约另传 budget（计价币名义上限）和
+  contract（direction 为 long 或 short、leverage、reduceOnly）。减仓时 side 与开仓相反。
+  plan.kind 支持 grid、condition、dca、twap、vwap。网格和定期定量自动确定开仓方向。
+  VWAP 的 qty 是总量，intervalMs 为整分钟，切片由宿主按历史成交量生成。其余 qty 为每笔数量。
+  展示预演的限价、数量、名义金额和预计占用。用户只要求预演时到此为止。
+  用户明确要求启动且当前对话已关联时，用原参数加 reviewed（原样传回预演结果）调用
+  \`executor.automation.start\`。实盘需逐单审批模式及用户本人确认启动。预演变化时重新核对。
+  用 \`executor.automation.list\` 查看进度，\`executor.automation.stop\` 传 executorSessionId 和 id。
+  价格穿越依赖宿主在线和连续 1 分钟收盘价。不要重复手动补单。停用后已有挂单需单独处理。
 - 建完已经连到当前会话；要接管别人建的会话用 \`executor.link { executorSessionId }\`。
 - 读事实：\`executor.sessions\` 列会话，\`executor.snapshot { executorSessionId }\` 读完整视图。
   返回里的 \`portfolio\` 是权益/敞口，\`positions\`/\`orders\`/\`fills\` 是权威成交事实，

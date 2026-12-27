@@ -112,13 +112,15 @@ export function createExecutorRouteHandler(
             const input = await options.body?.();
             const row = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
             const { action, ...args } = row;
-            if (action === 'start') {
+            if (action === 'preview') {
+              response.end(JSON.stringify({ preview: await control.preview(id, args) }));
+            } else if (action === 'start') {
               response.end(JSON.stringify({ item: await control.start(id, args) }));
             } else if (action === 'stop' && typeof args['id'] === 'string' && args['id']) {
               response.end(JSON.stringify({ item: await control.stop(id, args['id']) }));
             } else {
               response.statusCode = 400;
-              response.end(JSON.stringify({ code: 'bad-args', message: 'Expected start or stop and an automation id' }));
+              response.end(JSON.stringify({ code: 'bad-args', message: 'Expected preview, start or stop and an automation id' }));
             }
           }
         } catch (error) {

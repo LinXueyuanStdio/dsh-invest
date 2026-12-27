@@ -95,16 +95,29 @@ dsh plugin --profile web add dsh-invest-provider-tencent-finance
 ### Automated trading
 
 In a running executor session, open **Trading → Automated trading** and choose an account and instrument.
-Spot, stock and ETF executors are eligible, subject to account permissions and venue rules.
-For live trading, connect the account from Assets and open the live session. Review the side, quantity,
-limit and estimated notional before confirming. Only one plan can run per account and instrument.
-Plans share funds and session risk limits. The estimate excludes fees and reserves no funds.
+Eligible instruments include spot, stocks, ETFs and contracts whose executors support order sizing,
+previews and position snapshots. Connect a live account from Assets and open the live session.
+For contracts, select long or short, leverage and a notional budget. Check the quantity unit, limit,
+notional and estimated margin before starting. Inverse contracts use face value per contract and show
+the reserve in settlement currency. A known leverage mismatch with an existing position blocks the order.
 
-- **Finite grid** places buy limits from the highest bid down. Each full buy leads to a sell one level higher.
-  A full sell completes that level's cycle.
+In a DSH investment chat, try “Preview a paper short grid on BTC/USDT perpetuals. Ask for missing
+parameters and wait before starting.” Use `invest_action` with `executor.automation.preview` and the
+related `start`, `list` and `stop` actions. Link the chat to the session before starting or stopping.
+Live starts from chat require human approval mode and explicit confirmation in the host. Each order
+still requires approval. For single orders via `executor.submit`, check the order and fill records.
+
+Within a session only one plan can run per account and instrument. The host tracks budgets per account,
+including stopped plans with resting orders, and checks available funds. Estimates exclude fees.
+This local accounting does not segregate or lock funds on the exchange.
+
+- **Finite grid** buys first for spot and longs, and sells first for shorts. A full entry leads to an
+  exit one level away. Contract exits are reduce-only. The next cycle waits for the full exit.
 - **Price crossing** submits one limit order when consecutive one-minute closes cross the threshold.
   The first close after startup or a gap sets a baseline. This local trigger requires a minute feed.
-- **Scheduled buys and TWAP** use a fixed quantity and limit per slice. Each slice waits for the previous
+- **Recurring orders and TWAP** use a fixed quantity per slice. **VWAP** uses a total quantity split
+  in whole lots by recent closed-bar volumes at the selected interval. The split is fixed at start.
+- Each scheduled limit order waits for the previous
   fill and the minimum interval. Approvals and resting orders can extend the schedule. Missed intervals
   do not cause a burst of catch-up orders.
 

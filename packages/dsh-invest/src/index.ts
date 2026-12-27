@@ -267,6 +267,8 @@ import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from '.
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
 import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
 import { createAutomationHost, type AutomationControl } from './host/trading/automation-host.ts';
+import { automationSnapshot, createAutomationCapital } from './host/trading/automation-capital.ts';
+import { confirmLiveAutomation } from './host/trading/automation-approval.ts';
 import { createReadOnlySessionSource } from './host/trading/executor-session-source.ts';
 import type { TriggerFireResult } from './host/trading/executor-session-triggers.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
@@ -3974,6 +3976,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   let wakeupSink: WakeupSink | undefined;
   /** `ctx.agents` 的惰性持有；inject 投递晚到时仍能接上。 */
   let agentsService: unknown;
+  let questionsService: unknown;
+  try {
+    const fiber = ctx.inject(['userQuestions'], (injected) => {
+      questionsService = injected.get('userQuestions');
+      return () => { questionsService = undefined; };
+    });
+    if (fiber && typeof fiber === 'object') disposers.push(() => fiber.dispose?.());
+  } catch (error) {
+    log.warn(`实盘策略对话确认不可用：${describeError(error)}`);
+  }
   /** mux broker 在 WS 服务就位后才建；executor 订阅按调用时点解析。 */
   let muxBrokerRef: Pick<MuxBroker, 'subscribe'> | undefined;
   try {
@@ -4583,6 +4595,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const amount = trading.riskNotional;
           return {
             state,
+            snapshot: () => automationSnapshot({ trading, tradingAccount }, handle.id),
             equity: async () => (await trading.snapshot?.(tradingAccount))?.equity,
             ...(trading.marketType === undefined ? {} : { market: trading.marketType }),
             ...(amount === undefined ? {} : {
@@ -4916,6 +4929,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const automations = createAutomationHost({
       host, persistence, live: () => liveSourceFor(root), warn: (message) => log.warn(message),
       marketOf: (executorId) => executorsForRoot(root).get(executorId)?.marketType,
+      capital: createAutomationCapital({
+        async open(session, accountId) {
+          const header = await persistence.readHeader(session);
+          const account = header?.accounts.find((entry) => entry.accountId === accountId);
+          if (!account) throw new Error('account-not-found');
+          return openTradingExecution(account);
+        },
+        async bars(instrument, intervalMs, limit) {
+          const feed = await routerFeedFor({ cwd: root });
+          const timeframe = velaTimeframe(`${intervalMs / 60_000}m`);
+          if (!timeframe) return [];
+          return (await feed.bars({ ...instrument, timeframe, limit })).bars;
+        },
+      }),
     });
     market = createExecutorSessionMarket({
       // 与浏览器推送、旧盯盘共用同一条上游；每根新 bar 直接请求一次 immediate tick。
@@ -5191,6 +5218,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
 
   const executorHostFor = (root: string): ExecutorSessionHost => executorStackFor(root).host;
+  async function automationsFor(hints: WorkspaceHints, id: string): Promise<AutomationControl> {
+    const root = await resolveWorkspace.resolve(hints);
+    return (isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root)).automations;
+  }
   /**
    * 一条会话的读取面。
    *
@@ -6134,7 +6165,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   ctx.effect(() => registerExecutorBridgeActions(hostActions, (context) => executorSessionsFor({
     ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
     ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-  })), 'dsh-invest: executor actions');
+  }), {
+    automationsFor: (context, id) => automationsFor(context ?? {}, id),
+    confirmLiveAutomation: (context, input) => confirmLiveAutomation(agentsService, questionsService, context, input),
+  }), 'dsh-invest: executor actions');
   /*
    * 自选:数据 + 文件存储由核心拥有。按**路径**缓存 store —— 同一个文件上的内存
    * 文档、队列与 CAS 必须在同一个实例上;不同工作区/全局各一个文件,互不相通。
@@ -7046,11 +7080,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           liveSession: (hints, input) => liveSessionFor(hints, input.agentSessionId, input.force === true),
           liveSessionStatus: liveSessionStatusFor,
           executorSessions: executorSessionsFor,
-          executorAutomations: async (hints, id) => {
-            const root = await resolveWorkspace.resolve(hints);
-            const stack = isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root);
-            return stack.automations;
-          },
+          executorAutomations: automationsFor,
           executorEquity: executorEquityFor,
           executorOrderForm: async (hints, id, input) => {
             const root = await resolveWorkspace.resolve(hints);

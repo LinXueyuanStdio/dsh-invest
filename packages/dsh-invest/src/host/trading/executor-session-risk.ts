@@ -17,6 +17,9 @@ import type { InboxItem } from 'dsh-invest-executor';
 import type { RiskGate } from 'dsh-invest-executor-loop';
 import { checkRiskLimits, type RiskInput } from './risk.ts';
 import { automationOrderAllowed } from './automation-runtime.ts';
+import { contractPositionIssue } from './automation-capital.ts';
+import { isAutomationContractMarket } from '../../shared/trading/automation.ts';
+import type { TradingAccountSnapshot } from './executors.ts';
 import { orderInstrumentRefOf } from './executor-adapter.ts';
 import { normalizeRiskLimits } from '../../shared/trading/schema.ts';
 import type { OrderIntent, RiskLimits, OrderInstrumentRef } from '../../shared/trading/types.ts';
@@ -38,6 +41,7 @@ interface SessionBook {
 }
 
 interface Pricing {
+  snapshot?(): Promise<TradingAccountSnapshot>;
   readonly state?: RiskInput['account']['state'];
   equity?(): Promise<number | undefined>;
   readonly market?: string;
@@ -338,8 +342,15 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
       const intent = intentOf({ ...request, instrument }, item, executorSessionId, accountId,
         (ref) => lastPriceOf(book, ref));
       if (!intent) return { verdict: 'deny', reason: 'bad-args' };
+      // 手工持仓可能早于本会话，双向持仓也不能由净额推断。审批后再读一次对应方向的真实持仓。
+      const contractOrder = item.actionId.startsWith('automation:') && isAutomationContractMarket(intent.instrument.market ?? '');
       const held = book.positions.get(instrumentKey(intent.instrument));
-      if (intent.reduceOnly && held && (held.qty * (intent.side === 'buy' ? 1 : -1) >= 0
+      const snapshot = contractOrder ? await pricing.snapshot?.() : undefined;
+      if (contractOrder) {
+        if (!snapshot || intent.notional !== undefined) return { verdict: 'deny', reason: 'balance-unavailable' };
+        const issue = contractPositionIssue(snapshot, account.positionMode === 'hedge', intent);
+        if (issue) return { verdict: 'deny', reason: issue };
+      } else if (intent.reduceOnly && held && (held.qty * (intent.side === 'buy' ? 1 : -1) >= 0
         || intent.qty > Math.abs(held.qty) || intent.notional !== undefined)) {
         return { verdict: 'deny', reason: 'invalid-reduce-only' };
       }
@@ -354,8 +365,10 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
         if ((intent.leverage ?? account.leverage ?? 1) > cap) return { verdict: 'deny', reason: 'max-leverage' };
       }
       const inverse = (pricing.market ?? intent.instrument.market)?.startsWith('inverse-');
-      const positions = [];
-      for (const entry of book.positions.values()) {
+      const positions = snapshot?.positions.filter((p) => p.qty !== 0).map((p) => ({
+        instrument: p.instrument, notional: Math.abs(p.notional),
+      })) ?? [];
+      for (const entry of snapshot ? [] : book.positions.values()) {
         if (!entry.qty) continue;
         const notional = await amountOf(pricing, entry.instrument, entry.qty > 0 ? 'buy' : 'sell',
           Math.abs(entry.qty), inverse ? entry.qty / entry.cost : entry.cost / entry.qty);

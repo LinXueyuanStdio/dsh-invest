@@ -6,12 +6,14 @@ import type { FeedBar } from '../feed/index.ts';
 import { describeError } from '../../shared/errors.ts';
 import { createAutomationRuntime, type AutomationView } from './automation-runtime.ts';
 import type { ExecutorSessionHost } from './executor-session-host.ts';
+import type { AutomationCapital } from './automation-capital.ts';
 
 type Runtime = ReturnType<typeof createAutomationRuntime>;
-export type AutomationControl = Pick<Runtime, 'list' | 'start' | 'stop'>;
+export type AutomationControl = Pick<Runtime, 'preview' | 'list' | 'start' | 'stop'>;
 interface Options {
   host: Pick<ExecutorSessionHost, 'inspect' | 'composeOf' | 'wake' | 'activeIds'>;
   persistence: Pick<ExecutorSessionPersistence, 'read'>;
+  capital?: AutomationCapital;
   marketOf(executorId: string): string | undefined;
   live(): Pick<LiveBars, 'subscribe'>;
   warn(message: string): void;
@@ -64,6 +66,7 @@ export function createAutomationHost(options: Options) {
     const events: ExecutorEvent[] = [];
     const checkpoints = new Map<string, number>();
     const runtime = createAutomationRuntime({
+      ...options.capital,
       marketOf: options.marketOf,
       inspect: (session) => options.host.inspect(session),
       async read() {
@@ -139,6 +142,10 @@ export function createAutomationHost(options: Options) {
     return {
       restore() { void runtime.list(id).then(update).catch(fail); },
       list: () => runtime.list(id),
+      preview(input: unknown) {
+        check();
+        return runtime.preview(id, input);
+      },
       async start(input: unknown) {
         check();
         const item = await runtime.start(id, input);
@@ -176,6 +183,7 @@ export function createAutomationHost(options: Options) {
     detach,
     dispose() { for (const id of attached.keys()) detach(id); },
     list: (id: string) => (attached.get(id) ?? bind(id)).list(),
+    preview: async (id: string, input: unknown) => (attached.get(id) ?? inactive()).preview(input),
     start: async (id: string, input: unknown) => (attached.get(id) ?? inactive()).start(input),
     stop: async (id: string, automationId: string) => (attached.get(id) ?? inactive()).stop(automationId),
   } satisfies AutomationControl & { attach(id: string): void; detach(id: string): void; dispose(): void };
