@@ -144,7 +144,7 @@ async function settle(ms: number): Promise<void> {
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
 }
 
-/** 等目录探测(源 → 状态 → 预热)+ 200ms 去抖 + 报价 150ms 合并窗口。 */
+/** 等目录与报价的异步渲染。 */
 async function settleOpen(): Promise<void> {
   await settle(900);
   await settle(500);
@@ -229,6 +229,73 @@ describe('SymbolSearchPanel 的报价请求', () => {
 });
 
 describe('SymbolSearchPanel 的索引刷新', () => {
+  it('状态和源列表刷新未返回时，已有的目录行立即可见', async () => {
+    const state = harness('instant', 2);
+    const sources = await state.api.sources();
+    state.api.peekSources = () => sources;
+    state.api.sources = () => new Promise(() => {});
+    state.api.catalogStatus = () => new Promise(() => {});
+    const warm = vi.spyOn(state.api, 'catalogWarm');
+    const view = render(state, quoteLoader([]));
+    try {
+      await act(async () => {});
+      expect(warm).not.toHaveBeenCalled();
+      expect(view.queryAll('.dsh-invest-watchlist-add-row')).toHaveLength(2);
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it('空索引收到首批 revision 后立即显示结果，预热可以继续', async () => {
+    const state = harness('firstrevision', 2);
+    state.indexRows = 0;
+    const warming = { running: true, done: 1, total: 20, failed: 0, pending: 18, active: 1 };
+    const search = state.api.catalogSearch;
+    state.api.catalogSearch = async (...args) => {
+      const result = await search(...args);
+      return state.indexRows === 0
+        ? { ok: true, q: '', rows: [], total: 0, limit: 120, warming }
+        : { ...result, warming };
+    };
+    const view = render(state, quoteLoader([]));
+    try {
+      await settle(0);
+      expect(view.query('[data-testid="add-indexing"]')).not.toBeNull();
+      expect(state.searches).toHaveLength(1);
+      state.indexRows = 2;
+      dispatchRevision();
+      await settle(600);
+      expect(state.searches).toHaveLength(2);
+      expect(view.text()).not.toContain('add.indexing');
+      expect(view.queryAll('.dsh-invest-watchlist-add-row')).toHaveLength(2);
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it('首屏请求晚于新查询完成时，不能覆盖新结果', async () => {
+    const state = harness('latefirst', 1);
+    const search = state.api.catalogSearch;
+    let finish!: (result: Awaited<ReturnType<typeof search>>) => void;
+    const first = new Promise<Awaited<ReturnType<typeof search>>>((resolve) => { finish = resolve; });
+    state.api.catalogSearch = async (q) => q === '' ? first : search(q);
+    const view = render(state, quoteLoader([]));
+    try {
+      await settle(0);
+      const input = view.query('[data-testid="batch-input"]') as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'late');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await settle(300);
+      expect(view.queryAll('.dsh-invest-watchlist-add-row')).toHaveLength(1);
+      await act(async () => { finish({ ok: true, q: '', rows: [], total: 0, limit: 120 }); });
+      expect(view.queryAll('.dsh-invest-watchlist-add-row')).toHaveLength(1);
+    } finally {
+      view.unmount();
+    }
+  });
+
   it('预热期的一串 revision 事件只换一次表头,索引没长就不重取', async () => {
     const state = harness('refreshone', 60);
     const calls: SymbolQuoteTarget[][] = [];

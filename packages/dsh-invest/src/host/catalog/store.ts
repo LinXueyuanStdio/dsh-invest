@@ -42,6 +42,7 @@ import {
   isCatalogStatus,
 } from '../../shared/invest/catalog.ts';
 import { constants } from 'node:sqlite';
+import { canonicalCode } from '../../shared/invest/symbol-search.ts';
 import type { SceneSample } from '../../shared/invest/scene.ts';
 import { CatalogScreenError, screenRowOf } from './screen.ts';
 import { SCREEN_MAX_ROWS, SCREEN_TABLE, validateAndPrepare } from './sqlsafe.ts';
@@ -158,6 +159,8 @@ export interface CatalogStore {
   search(query: CatalogSearchQuery): CatalogPage;
   /** 一次取回全部匹配行（不分页、不排序）；跨源分组与排序在它上面做。 */
   searchAll(query: CatalogSearchQuery): CatalogPage;
+  /** 市值领先的候选及同代码的行。floor 是未读行市值的上界。 */
+  browseCandidates(count: number): { page: CatalogPage; floor: number } | undefined;
   get(key: CatalogLookup): CatalogHit | undefined;
   /** text2sql：只读 `screen_instrument`，最多返回 `limit` 行。 */
   screen(sql: string, limit: number): CatalogScreenResult;
@@ -498,6 +501,20 @@ function missingOf(raw: string | null): readonly CatalogField[] {
 }
 
 /**
+ * 跨源查找的粗键。去掉前后缀和前导零，覆盖所有地区的规范写法；
+ * 事件用 venue + eventId。宁可多取（最终仍由 identityOf 分组），不能漏掉无市值的同组行。
+ * 这里只保存与 base_upper 不同的别名。
+ */
+function browseAlias(base: string, ticker: string, venue: string, event: string | null): string | null {
+  const key = event === null
+    ? canonicalCode(base.trim() || ticker, 'hk')
+    : `event:${venue}:${event}`;
+  return key === base ? null : key;
+}
+
+const BROWSE_KEY = 'coalesce(browse_alias, base_upper)';
+
+/**
  * 造一个目录 Store。
  * @param options - 热库/冷库路径与诊断。
  * @returns Store 面。
@@ -650,9 +667,32 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
                ('unconfigured', 'unauthorized', 'forbidden', 'not-covered', 'bad-args')
       `);
     }
-    // 只索引有行业编码的目录，其他资产不承担索引行开销。旧库加列完成后才能建。
+    // 索引必须在旧库加列完成后建立。
     if (database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='active_instrument'").get()) {
+      // 只在写入时计算粗键，索引本身只用内建函数，外部 SQLite 也能打开。
+      database.function('browse_alias_of', (base, ticker, venue, event) =>
+        browseAlias(String(base), String(ticker), String(venue), event === null ? null : String(event)));
+      const hasAlias = () => database.prepare(
+        "SELECT 1 FROM pragma_table_info('active_instrument') WHERE name = 'browse_alias'",
+      ).get() !== undefined;
+      if (!hasAlias()) {
+        database.exec('BEGIN IMMEDIATE');
+        try {
+          // 多宿主共用一个文件，取得写锁时另一进程可能已经补完。
+          if (!hasAlias()) database.exec(`
+            ALTER TABLE active_instrument ADD COLUMN browse_alias TEXT;
+            UPDATE active_instrument SET browse_alias = browse_alias_of(base_upper, ticker, venue, event_id)
+              WHERE browse_alias_of(base_upper, ticker, venue, event_id) IS NOT NULL;
+          `);
+          database.exec('COMMIT');
+        } catch (error) {
+          database.exec('ROLLBACK');
+          throw error;
+        }
+      }
       database.exec(`
+        CREATE INDEX IF NOT EXISTS active_browse_key ON active_instrument(${BROWSE_KEY});
+        CREATE INDEX IF NOT EXISTS active_cap ON active_instrument(market_cap DESC) WHERE market_cap IS NOT NULL;
         CREATE INDEX IF NOT EXISTS active_venue_ticker ON active_instrument(venue, ticker);
         CREATE INDEX IF NOT EXISTS active_industry_code ON active_instrument(industry_code, venue, market)
           WHERE industry_code IS NOT NULL;
@@ -849,6 +889,23 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       return false;
     }
   };
+
+  function groupedPage(database: DatabaseSync, q: string, rawRows: Row[], total: number, revision: number): CatalogPage {
+    const staleSlots = (database.prepare(
+      "SELECT id FROM slot WHERE state = 'stale' OR (hard_deadline_at IS NOT NULL AND hard_deadline_at < ?)",
+    ).all(now()) as Row[]).map((row) => String(row['id']));
+    const asOfRow = database.prepare('SELECT MAX(as_of) AS at FROM slot').get() as Row | undefined;
+    const rows = rawRows.map(rowOf);
+    return {
+      q,
+      rows,
+      total,
+      limit: rows.length,
+      revision,
+      staleSlots,
+      ...(typeof asOfRow?.['at'] === 'number' ? { asOf: asOfRow['at'] } : {}),
+    };
+  }
 
   /**
    * 搜索的过滤面：FTS/LIKE 条件、分页过滤与它们的参数。
@@ -1113,11 +1170,12 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
             (slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
              type, name, description, industry, industry_code, products, aliases, exchange, isin, status, mintick, price,
              market_cap, float_market_cap, turnover, volume, change_pct,
-             event_id, event_title, outcome_index, source, generation, as_of, seq)
+             event_id, event_title, outcome_index, source, generation, as_of, seq, browse_alias)
            SELECT slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
                   type, name, description, industry, industry_code, products, aliases, exchange, isin, status, mintick, price,
                   market_cap, float_market_cap, turnover, volume, change_pct,
-                  event_id, event_title, outcome_index, source, generation, as_of, seq
+                  event_id, event_title, outcome_index, source, generation, as_of, seq,
+                  browse_alias_of(base_upper, ticker, venue, event_id)
            FROM staging_instrument WHERE slot = ? AND generation = ?`,
         ).run(input.slot.id, generation);
         // 搜索索引跟着这一代走:先清掉这个 slot 的旧行,再从刚落地的 active 行重建。
@@ -1323,6 +1381,30 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         ...(typeof asOfRow?.['at'] === 'number' ? { asOf: asOfRow['at'] } : {}),
       };
     },
+    browseCandidates(count) {
+      const database = hotDb();
+      if (database === undefined) return undefined;
+      // 两次读取必须看到同一代，不能在另一进程换代时用旧的边界截断新页。
+      database.exec('BEGIN');
+      try {
+        const top = database.prepare(
+          `SELECT ${BROWSE_KEY} AS code, market_cap FROM active_instrument
+           WHERE market_cap IS NOT NULL ORDER BY market_cap DESC LIMIT ?`,
+        ).all(count + 1) as Row[];
+        if (top.length === 0) return undefined;
+        const floor = top.length > count ? Number(top.pop()!['market_cap']) : -1;
+        const keys = [...new Set(top.map((row) => String(row['code'])))];
+        const rows = database.prepare(
+          `SELECT * FROM active_instrument INDEXED BY active_browse_key
+           WHERE ${BROWSE_KEY} IN (${keys.map(() => '?').join(',')})
+           ORDER BY venue, ticker`,
+        ).all(...keys) as Row[];
+        const total = Number(database.prepare('SELECT COUNT(*) AS n FROM active_instrument').get()!['n']);
+        return { page: groupedPage(database, '', rows, total, this.revision()), floor };
+      } finally {
+        database.exec('COMMIT');
+      }
+    },
     searchAll(query) {
       const database = hotDb();
       const scope = searchScopeOf(query);
@@ -1330,7 +1412,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       if (database === undefined) {
         return { q, rows: [], total: 0, limit: 0, revision: 0, staleSlots: [] };
       }
-      const revision = Number((database.prepare("SELECT value FROM meta WHERE key='revision'").get() as Row | undefined)?.['value'] ?? 0);
+      const revision = this.revision();
       const rawRows = database.prepare(
         `SELECT a.venue, a.market, a.ticker, a.base, a.quote, a.asset_class, a.type, a.name,
                 a.description, a.industry, a.industry_code, a.products, a.aliases, a.exchange, a.isin, a.status, a.mintick, a.price, a.market_cap, a.float_market_cap,
@@ -1339,20 +1421,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
            ${where}
           ORDER BY a.venue, a.ticker`,
       ).all(...matchArgs, ...filterArgs) as Row[];
-      const staleSlots = (database.prepare(
-        "SELECT id FROM slot WHERE state = 'stale' OR (hard_deadline_at IS NOT NULL AND hard_deadline_at < ?)",
-      ).all(now()) as Row[]).map((row) => String(row['id']));
-      const asOfRow = database.prepare('SELECT MAX(as_of) AS at FROM slot').get() as Row | undefined;
-      const rows = rawRows.map(rowOf);
-      return {
-        q,
-        rows,
-        total: rows.length,
-        limit: rows.length,
-        revision,
-        staleSlots,
-        ...(typeof asOfRow?.['at'] === 'number' ? { asOf: asOfRow['at'] } : {}),
-      };
+      return groupedPage(database, q, rawRows, rawRows.length, revision);
     },
     screen(sql, limit) {
       const database = hotDb();

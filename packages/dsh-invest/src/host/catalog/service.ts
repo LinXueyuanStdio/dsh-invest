@@ -167,26 +167,35 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
     },
     search: (query) => store.search(query),
     searchSymbols(query) {
+      const limit = Math.min(2_000, Math.max(1, Math.trunc(query.limit ?? 500)));
+      const offset = Math.min(1_000_000, Math.max(0, Math.trunc(query.offset ?? 0)));
       const revision = store.revision();
       const cacheKey = JSON.stringify([
         revision, query.q.trim(), query.venues ?? null, query.classes ?? null, query.market ?? null,
         query.alternatives ?? null, query.tickers ?? null, query.industryCode ?? null,
       ]);
       let page = symbolOrderCache?.key === cacheKey ? symbolOrderCache.page : undefined;
+      const sourceOf = (venue: string) => registry.symbolSource(venue);
+      const end = offset + limit;
+      // 全市场浏览只读市值领先的候选和它们的全部同组行。并列、ST、加密等
+      // 可能使可确定的前缀变短，不足一页时回到完整排序，绝不以行级排名代替组排名。
+      if (page === undefined && end <= 2_000 && query.q.trim() === ''
+        && query.venues === undefined && query.classes === undefined && query.market === undefined
+        && query.alternatives === undefined && query.tickers === undefined && query.industryCode === undefined) {
+        const candidates = store.browseCandidates(end + 64);
+        if (candidates !== undefined) {
+          const rows = orderSymbolSearchRows(candidates.page.rows, '', sourceOf, candidates.floor);
+          if (rows.length >= end) page = { ...candidates.page, rows };
+        }
+      }
       if (page === undefined) {
         const all = store.searchAll(query);
-        const ordered = orderSymbolSearchRows(
-          all.rows,
-          all.q,
-          (venue) => registry.symbolSource(venue),
-        );
+        const ordered = orderSymbolSearchRows(all.rows, all.q, sourceOf);
         page = { ...all, rows: ordered, limit: ordered.length };
         symbolOrderCache = ordered.length <= SYMBOL_ORDER_CACHE_MAX_ROWS
           ? { key: cacheKey, page }
           : undefined;
       }
-      const limit = Math.min(2_000, Math.max(1, Math.trunc(query.limit ?? 500)));
-      const offset = Math.min(1_000_000, Math.max(0, Math.trunc(query.offset ?? 0)));
       return {
         q: page.q,
         rows: page.rows.slice(offset, offset + limit),

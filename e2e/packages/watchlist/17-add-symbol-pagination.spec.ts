@@ -162,8 +162,8 @@ test.describe('US-17 加标的弹窗的分页与索引刷新', () => {
     expect(catalog.searches[0]).toContain('limit=120');
     expect(catalog.searches[0]).not.toContain('offset=');
 
-    // 索引还在建时有一句可断言的进度。
-    await expect(dialog).toContainText(/索引中|Indexing/);
+    // 后台仍在更新，已有结果可直接浏览。
+    await expect(dialog).not.toContainText(/索引中|Indexing/);
 
     // 滚到底:窗口跟着滚动换一段,行数仍保持在视口附近的量级。
     const scrollToEnd = async (): Promise<void> => {

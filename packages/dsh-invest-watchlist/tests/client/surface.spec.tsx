@@ -2538,7 +2538,7 @@ describe('批量加入', () => {
     view.unmount();
   });
 
-  it('detail-only / 无目录源不进预热队列，也不再逐源枚举', async () => {
+  it('混合可枚举和只读详情的源时，打开面板只查目录', async () => {
     const fake = makeFetch(baseDocument(), {
       sources: [
         { id: 'coindesk', label: { zh: 'CoinDesk', en: 'CoinDesk' }, assetClass: 'crypto' },
@@ -2552,14 +2552,13 @@ describe('批量加入', () => {
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 800); }); });
     const urls = fake.calls.map((call) => call.url);
-    // 只有声明可枚举的源进预热；detail-only 的源既不预热也不逐源枚举。
-    const warm = fake.calls.find((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
-    expect(warm?.url).toBe('/dsh-invest/catalog/warm?venues=binance');
+    expect(urls.some((url) => url.includes('/catalog/search'))).toBe(true);
+    expect(urls.some((url) => url.includes('/catalog/warm'))).toBe(false);
     expect(urls.some((url) => /\/data\/[^/]+\/symbols/.test(url))).toBe(false);
     view.unmount();
   });
 
-  it('有目录索引时:一条 search 出结果,不再逐源 /symbols;warm 先只排主源', async () => {
+  it('有目录索引时一条 search 出结果并可直接添加', async () => {
     const fake = makeFetch(baseDocument(), {
       sources: [
         { id: 'coinbase', label: { zh: 'Coinbase', en: 'Coinbase' }, assetClass: 'crypto', marketType: 'spot', order: 1, venue: ENUMERABLE },
@@ -2584,9 +2583,7 @@ describe('批量加入', () => {
     const urls = fake.calls.map((call) => call.url);
     expect(urls.some((url) => url.includes('/dsh-invest/data/binance/symbols'))).toBe(false);
     expect(urls.some((url) => url.includes('/dsh-invest/data/coinbase/symbols'))).toBe(false);
-    expect(urls.some((url) => url.includes('/dsh-invest/catalog/search'))).toBe(true);
-    const warm = fake.calls.find((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
-    expect(warm?.url).toBe('/dsh-invest/catalog/warm?venues=binance%2Ccoinbase%2Ctencent');
+    expect(urls.filter((url) => url.includes('/dsh-invest/catalog/search'))).toHaveLength(1);
     const rows = [...document.querySelectorAll('.dsh-invest-watchlist-add-row')];
     expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain('Binance');
@@ -2600,7 +2597,7 @@ describe('批量加入', () => {
     view.unmount();
   });
 
-  it('索引模式:首屏只预热主源,主源排完自动补长尾源(不必等用户搜索)', async () => {
+  it('超过 20 个源时打开和输入都不触发预热请求', async () => {
     const sources = Array.from({ length: 21 }, (_, index) => ({
       id: `s${String(index).padStart(2, '0')}`,
       label: { zh: `源${index}`, en: `Source ${index}` },
@@ -2624,17 +2621,11 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
-    const calls = fake.calls.filter((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
-    // 第一次只排主源;主源这一轮已排完(running:false),长尾随即自动补上。
-    expect(calls).toHaveLength(2);
-    expect(calls[0]?.url).not.toContain('s20');
-    expect(calls[0]?.url.split('venues=')[1]?.split('%2C')).toHaveLength(20);
-    expect(calls[1]?.url.split('venues=')[1]?.split('%2C')).toEqual(['s20']);
-
-    // 已经在补了,输入不再重复排一次。
+    expect(document.querySelector('.dsh-invest-watchlist-add-row')?.textContent).toContain('BTC');
     await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'BTCUSDT');
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
-    expect(fake.calls.filter((call) => call.method === 'POST' && call.url.includes('/catalog/warm'))).toHaveLength(2);
+    expect(fake.calls.some((call) => call.url.includes('/catalog/search?q=BTCUSDT'))).toBe(true);
+    expect(fake.calls.filter((call) => call.url.includes('/catalog/warm'))).toHaveLength(0);
     view.unmount();
   });
 

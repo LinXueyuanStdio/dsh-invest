@@ -3,6 +3,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createCatalogService } from '../../../src/host/catalog/service.ts';
+import { orderSymbolSearchRows } from '../../../src/host/catalog/symbols.ts';
 import { createCatalogStore, type CatalogStore } from '../../../src/host/catalog/store.ts';
 import type { CatalogRow, CatalogSlotDecl } from '../../../src/shared/invest/catalog.ts';
 
@@ -61,6 +63,60 @@ describe('catalog search', () => {
     expect(second.nextCursor).toBeDefined();
     const third = store.search({ q: 'BTC', limit: 1, cursor: second.nextCursor });
     expect(third.rows).toHaveLength(0);
+  });
+
+  it('浏览候选只取领先代码及其全部变体，旧库升级和后续换代都能命中', async () => {
+    const store = makeStore();
+    await put(store, slot(), [
+      row('hk00700', { marketCap: 99 }), row('0700.HK', { base: '' }),
+      row('700'), row('00001', { marketCap: 50 }), row('OTHER'),
+    ]);
+    const first = store.browseCandidates(1)!;
+    expect(first.floor).toBe(50);
+    expect(first.page.total).toBe(5);
+    expect(first.page.rows.map((hit) => hit.ticker)).toEqual(['0700.HK', '700', 'hk00700']);
+    store.close();
+
+    const file = join(dirs.at(-1)!, 'catalog.sqlite');
+    const db = new DatabaseSync(file);
+    db.exec('DROP INDEX active_browse_key; DROP INDEX active_cap; ALTER TABLE active_instrument DROP COLUMN browse_alias');
+    db.close();
+    const reopened = createCatalogStore({ file, archiveFile: join(dirs.at(-1)!, 'catalog-archive.sqlite'), now: () => clock });
+    expect(reopened.browseCandidates(1)).toEqual(first);
+    await put(reopened, slot(), [
+      row('YES', { eventId: 'x', marketCap: 10 }), row('NO', { eventId: 'x' }), row('OTHER'),
+    ]);
+    expect(reopened.browseCandidates(1)?.page.rows.map((hit) => hit.ticker)).toEqual(['NO', 'YES']);
+    reopened.close();
+  });
+
+  it('全市场分组分页与完整排序一致，跨页同组、低优先级和边界并列都不漏行', async () => {
+    const store = makeStore();
+    await put(store, slot(), [
+      row('hk00700', { marketCap: 1000 }), row('0700.HK'),
+      row('SH600001', { marketCap: 2000, name: 'ST测试' }),
+      row('BTC', { marketCap: 3000, type: 'crypto' }),
+      ...Array.from({ length: 150 }, (_, i) => row(`X${i}`, { marketCap: 10, turnover: i })),
+      row('LAST'),
+    ]);
+    const expected = orderSymbolSearchRows(store.searchAll({ q: '' }).rows, '', () => undefined);
+    store.close();
+    const service = createCatalogService({
+      file: join(dirs.at(-1)!, 'catalog.sqlite'),
+      archiveFile: join(dirs.at(-1)!, 'catalog-archive.sqlite'),
+      fetchJsonFor: async () => { throw new Error('浏览不应访问上游'); },
+    });
+    try {
+      expect(expected.slice(0, 2).map((hit) => hit.groupKey)).toEqual(['hk:700', 'hk:700']);
+      for (const offset of [0, 1, 2, 40, 150]) {
+        const page = service.searchSymbols({ q: '', offset, limit: 1 });
+        expect(page.total).toBe(expected.length);
+        expect(page.rows).toEqual(expected.slice(offset, offset + 1));
+      }
+      expect(service.searchSymbols({ q: '', venues: [], limit: 1 }).rows).toEqual([]);
+    } finally {
+      service.close();
+    }
   });
 
   it('空查询按市值降级链排序：市值 → 成交额 → 价格 → 代码', async () => {

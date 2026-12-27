@@ -12,6 +12,7 @@ import type { CatalogHitRow } from '../../shared/invest/catalog.ts';
 import {
   compareSymbolSearchRows,
   identityOf,
+  leadsBrowseFloor,
   quoteRankOf,
   regionOfEntry,
   type SymbolOrderEntry,
@@ -38,12 +39,14 @@ interface Group extends SymbolOrderRow {
  * @param rows - 一次查询的全部匹配行。
  * @param query - 搜索词；空串是浏览顺序。
  * @param sourceOf - venue → 源元数据（认地区与源顺序）。
+ * @param floor - 限定浏览候选时，只返回能确定顺序的前缀。
  * @returns 按组排序后的行，每行带 {@link CatalogHitRow.groupKey}。
  */
 export function orderSymbolSearchRows(
   rows: readonly CatalogHitRow[],
   query: string,
   sourceOf: (venue: string) => SymbolSearchSource | undefined,
+  floor?: number,
 ): readonly CatalogHitRow[] {
   const groups = new Map<string, GroupEntry[]>();
   for (const row of rows) {
@@ -103,6 +106,7 @@ export function orderSymbolSearchRows(
 
   const out: CatalogHitRow[] = [];
   for (const group of ordered) {
+    if (floor !== undefined && !leadsBrowseFloor(group, floor)) break;
     for (const entry of group.entries) {
       (entry.row as { groupKey?: string }).groupKey = group.key;
       out.push(entry.row);

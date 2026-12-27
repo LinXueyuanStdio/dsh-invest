@@ -149,6 +149,12 @@ function bestOf(row: SymbolOrderRow, field: BrowseField): number | undefined {
   return best;
 }
 
+/** 未读行市值都不高于 floor 时，这些组必定排在未读组之前（同市值还要比较其它字段）。 */
+export function leadsBrowseFloor(row: SymbolOrderRow, floor: number): boolean {
+  return specialTreatmentRankOf(row) === 0 && !isCrypto(primaryOf(row))
+    && (bestOf(row, 'marketCap') ?? -Infinity) > floor;
+}
+
 /** 缺值排在有值之后；其余按数值倒序。 */
 function compareDesc(left: number | undefined, right: number | undefined): number {
   if (left === undefined || right === undefined) {
@@ -180,6 +186,10 @@ export function matchTierOf(query: string, row: SymbolOrderRow): number {
   return 5;
 }
 
+// 排序时会比较几十万次，避免每次 localeCompare 都重建带选项的 Collator。
+const codeCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const nameCollator = new Intl.Collator(undefined, { numeric: true });
+
 /**
  * 两行候选的展示顺序。
  * @param query - 用户输入；空串时按浏览顺序。
@@ -206,14 +216,14 @@ export function compareSymbolSearchRows(query: string, left: SymbolOrderRow, rig
     if (order !== 0) return order;
   }
   // 股票/ETF/指数与后端一致：先按代码，再按名称，最后才是源顺序。
-  const byCode = left.base.localeCompare(right.base, undefined, { numeric: true, sensitivity: 'base' });
+  const byCode = codeCollator.compare(left.base, right.base);
   if (byCode !== 0) return byCode;
   return compareByNameThenSource(left, right);
 }
 
 /** 名称 → 源顺序；同名同代码的稳定兜底。 */
 function compareByNameThenSource(left: SymbolOrderRow, right: SymbolOrderRow): number {
-  const byName = displayNameOf(left).localeCompare(displayNameOf(right), undefined, { numeric: true });
+  const byName = nameCollator.compare(displayNameOf(left), displayNameOf(right));
   if (byName !== 0) return byName;
   return sourceRankOf(left) - sourceRankOf(right);
 }
