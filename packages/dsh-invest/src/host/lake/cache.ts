@@ -11,7 +11,7 @@ import { mkdirSync } from 'node:fs';
 import { renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { InstrumentFile, InstrumentListing, InstrumentMarketCount } from './instrument.ts';
+import { TRADABLE_STATUSES, type InstrumentFile, type InstrumentListing, type InstrumentMarketCount } from './instrument.ts';
 import { marketTypeMatches } from './market-type.ts';
 import { parseSeriesId } from './paths.ts';
 import type { Segment } from './segments.ts';
@@ -529,8 +529,11 @@ export function openLakeCache(options: Options): LakeCache {
       return count;
     },
     instrumentMarkets(): InstrumentMarketCount[] {
+      // 覆盖率分母只含补齐任务能选中的标的，停牌、退市记录留在名录里供历史查询。
+      const marks = TRADABLE_STATUSES.map(() => '?').join(',');
       const rows = db.prepare(`SELECT venue, market_type, COUNT(*) AS n FROM instrument
-        GROUP BY venue, market_type ORDER BY venue, market_type`).all() as Row[];
+        WHERE lower(trim(status)) IN (${marks})
+        GROUP BY venue, market_type ORDER BY venue, market_type`).all(...TRADABLE_STATUSES) as Row[];
       return rows.map((row) => ({
         venue: String(row['venue']),
         marketType: String(row['market_type']),

@@ -236,6 +236,39 @@ function dailyBars(from: number, to: number, step: number): Bar[] {
 }
 
 describe('下载链路（静态端到端）', () => {
+  it('空湖首次补齐全部标的只取当前品种，随后能读到标的数和覆盖率', async () => {
+    const calls: BarRequest[] = [];
+    const driver = fakeDriver({
+      marketType: 'spot', timeframes: ['1m'], symbols: ['AAA'],
+      bars: dailyBars(T0, T0 + 5 * MINUTE, MINUTE), calls,
+    });
+    const [spot] = await driver.bars.listInstruments();
+    const marketTypes = ['spot', 'linear-usdt'];
+    const lake = await boot(() => T0 + 30 * MINUTE, {
+      ...driver, marketTypes,
+      bars: {
+        ...driver.bars, marketTypes,
+        listInstruments: async () => [
+          spot!, { ...spot!, symbol: 'BBB', marketType: 'linear-usdt' }, { ...spot!, symbol: 'CCC', status: 'BREAK' },
+        ],
+      },
+    });
+    const created = await call(lake, 'POST', '/lake/downloads/static?view=brief', {
+      venue: 'fake', marketType: 'spot', from: T0, to: T0 + 5 * MINUTE,
+      kinds: ['trade'], tfs: ['1m'], selector: { kind: 'all' },
+    });
+    expect(created.status).toBe(202);
+    const id = (jsonOf(created)['intent'] as { id: string }).id;
+    await waitForSettled(lake, id);
+    expect(calls.map((request) => request.symbol)).toEqual(['AAA']);
+    const progress = jsonOf(await call(lake, 'GET', `/lake/intents/${id}/progress`));
+    expect(progress['progress']).toMatchObject({ state: 'done', seriesTotal: 1, coveragePct: 100 });
+    const result = jsonOf(await call(lake, 'POST', '/lake/markets/fake/spot/coverage'));
+    expect(result).toMatchObject({ symbols: 1, overall: { total: 1, done: 1, pct: 100 } });
+    const symbols = jsonOf(await call(lake, 'GET', '/lake/markets/fake/spot/symbols'));
+    expect(symbols['symbols']).toEqual(['AAA']);
+  });
+
   it('静态任务的 to 带毫秒：只取一次，tail 不重复，任务结算 done', async () => {
     const calls: BarRequest[] = [];
     const bars = dailyBars(T0, T0 + 6 * MINUTE, MINUTE);

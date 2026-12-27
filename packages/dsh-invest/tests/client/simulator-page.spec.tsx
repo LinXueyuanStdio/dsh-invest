@@ -33,8 +33,13 @@ const NEEDS = row({
 function fakeApi(installations: readonly InstallationView[]): DownloadsApi {
   return {
     listInstallations: async () => ({ readOnly: false, revision: 1, installations }),
-    // 管理页从市场名录取标的规模/kinds/timeframes；测试里给一个空名录，标的显示「—」。
-    listMarkets: async () => ({ readOnly: false, revision: 1, markets: [] }),
+    listMarkets: async () => ({
+      readOnly: false, revision: 1,
+      markets: ['linear-usdt', 'spot', 'coinm'].map((marketType) => ({
+        venue: 'binance', marketType, enabled: true, kinds: ['trade'], timeframes: ['1d'],
+        symbols: marketType === 'coinm' ? 0 : 10, symbolsIndexed: marketType !== 'coinm',
+      })),
+    }),
     listSymbols: async () => ({ readOnly: false, revision: 1, symbols: [], total: 0, nextCursor: null }),
   } as unknown as DownloadsApi;
 }
@@ -68,6 +73,38 @@ async function mountPage(installations: readonly InstallationView[], onOpenData 
 }
 
 describe('SimulatorPage', () => {
+  it('空湖仍列出执行器，仅有下载能力的市场提供补齐，未建索引可进入', async () => {
+    const executors: readonly ExecutorInfo[] = ['stock', 'spot', 'coinm'].map((marketType) => ({
+      id: `paper:binance:${marketType}`, modes: ['paper'], venue: 'binance', marketType,
+    }));
+    const { container, onOpenData } = await mountPage([], vi.fn(), executors);
+    const online = container.querySelector('[data-installation="binance:stock"]')!;
+    expect(online.textContent).toContain('不支持本地下载');
+    expect(online.querySelector('button')).toBeNull();
+    expect(online.textContent).not.toContain('0%');
+    expect(container.querySelectorAll('[data-action="open-data"]')).toHaveLength(2);
+    await flush(() => { container.querySelector<HTMLButtonElement>('[data-installation="binance:coinm"] button')!.click(); });
+    expect(onOpenData).toHaveBeenCalledWith(expect.objectContaining({ marketType: 'coinm', state: 'new' }));
+    for (const value of ['downloadable', 'needs', 'never']) {
+      await flush(() => { setSelectValue(container.querySelector('select')!, value); });
+      expect(container.querySelectorAll('[data-installation]')).toHaveLength(2);
+      expect(container.textContent).not.toContain('paper:binance:stock');
+    }
+  });
+
+  it('读取能力失败时可以重试，成功后恢复操作', async () => {
+    const api = fakeApi([NEEDS]);
+    vi.spyOn(api, 'listMarkets').mockRejectedValueOnce(new Error('lake busy'));
+    const view = mount(<SimulatorPage t={t} api={api} sources={SOURCES} onBack={vi.fn()} onOpenData={vi.fn()} />);
+    await flush(() => {});
+    expect(view.text()).toContain('lake busy');
+    expect(view.text()).not.toContain('不支持本地下载');
+    expect(view.query('[data-action="open-data"]')).toBeNull();
+    await flush(() => { (view.query('[data-action="retry-markets"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-action="open-data"]')?.textContent).toBe('补齐数据');
+    view.unmount();
+  });
+
   it('renders summary, plugin/market groups and product rows', async () => {
     const { container } = await mountPage([READY, NEEDS]);
     const text = container.textContent ?? '';
@@ -150,8 +187,7 @@ describe('SimulatorPage', () => {
     expect(text).toContain('从未下载');
     // 筛选「从未下载」只剩这一行。
     const select = container.querySelector('select.dsh-invest-simulator-filter') as HTMLSelectElement;
-    setSelectValue(select, 'never');
-    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { setSelectValue(select, 'never'); });
     expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
     expect(container.querySelector('[data-installation]')?.getAttribute('data-state')).toBe('new');
   });

@@ -48,6 +48,7 @@ import {
 import type { Translate } from '../../i18n.ts';
 import type { ExecutorInfo } from '../../trading-api.ts';
 import { addDays, endOfDay, formatDay, parseDay, startOfDay } from './date.ts';
+import { usableMarket } from './use-download-markets.ts';
 import { SymbolSearchPanel } from '../symbol-search-panel.tsx';
 import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle } from '../../symbol-search/surface.tsx';
 
@@ -130,13 +131,6 @@ function defaultTfs(market: MarketView): readonly Timeframe[] {
   return market.timeframes.length === 0 ? [] : [market.timeframes[0]!];
 }
 
-/** 一个市场可下载(能解析出标的)吗。 */
-function usableMarket(market: MarketView): boolean {
-  // 0 且 symbolsIndexed=false 是「索引还没建」，不是「这个市场没有标的」：
-  // 仍允许进入表单，标的弹窗会实时取目录。
-  return market.enabled && (market.symbols > 0 || market.symbolsIndexed === false);
-}
-
 /**
  * 新建下载表单。
  * @param props - 见 {@link NewDownloadDialogProps}。
@@ -156,7 +150,7 @@ export function NewDownloadDialog({
       const marketType = executor.marketType;
       if (venue === undefined || marketType === undefined) continue;
       const market = markets.find((one) => one.venue === venue && one.marketType === marketType);
-      if (market === undefined || !usableMarket(market)) continue;
+      if (!usableMarket(market)) continue;
       list.push({ executor, market });
     }
     return list;

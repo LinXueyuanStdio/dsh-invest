@@ -18,7 +18,7 @@ import { partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lak
 import { listSeries } from '../../../src/host/lake/reconcile.ts';
 import { readSettlements, settleOnce, settlementsPath } from '../../../src/host/lake/settlements.ts';
 import { recordBars } from '../../../src/host/lake/record.ts';
-import { stateDbFor } from '../../../src/host/lake/state.ts';
+import { closeStateDbs, stateDbFor } from '../../../src/host/lake/state.ts';
 import { sweepCompaction } from '../../../src/host/lake/sweep.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { seriesForIntent, symbolsOfIntent, type SeriesResolverDeps } from '../../../src/host/lake/series.ts';
@@ -67,6 +67,7 @@ let tmpRoot = '';
 const openCaches: LakeCache[] = [];
 afterEach(async () => {
   for (const cache of openCaches.splice(0)) cache.close();
+  closeStateDbs();
   if (tmpRoot !== '') await rm(tmpRoot, { recursive: true, force: true });
   tmpRoot = '';
 });
@@ -1177,6 +1178,29 @@ describe('lake 事实读接口', () => {
     const partial = fakeRes();
     await handleLakeRoute(req('GET', '/lake/coverage?venue=binance&marketType=usdm'), partial, '/lake/coverage', deps);
     expect(partial.status).toBe(400);
+  });
+
+  it('市场补索引后保留近期下载的覆盖率，不要求从纪元开始有数据', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const deps = lakeDeps(root, cache);
+    const market = { venue: 'binance', marketType: 'usdm' };
+    cache.replaceInstruments([{
+      ...market, schemaVersion: 1, symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: NOW - DAY }],
+    }], NOW);
+    await recordBars({ root, cache, warn: () => {}, now: () => NOW },
+      { ...market, symbol: 'AAA', kind: 'trade', tf: '1h' },
+      [bar(NOW - HOUR, 1, 1, 1, 1)]);
+    const route = '/lake/markets/binance/usdm/coverage';
+    for (const method of ['POST', 'GET']) {
+      const res = fakeRes();
+      await handleLakeRoute(req(method, route), res, route, deps);
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body).overall).toEqual({ done: 1, total: 2, pct: 50 });
+    }
+    const locked = fakeRes();
+    await handleLakeRoute(req('POST', route), locked, route, { ...deps, readOnly: () => true });
+    expect(locked.status).toBe(409);
   });
 
   it('markets 带标的数/能力/日历/健康；symbols 支持搜索与分页', async () => {

@@ -396,7 +396,7 @@ export interface MarketCoverageGap {
 }
 
 
-/** `/coverage` / `/index` 共用的返回映射。 */
+/** 市场覆盖率 GET 与 POST 共用的返回映射。 */
 function marketCoverageViewOf(body: unknown, venue: string, marketType: string): MarketCoverageView {
   const record = body as Record<string, unknown>;
   const overall = typeof record['overall'] === 'object' && record['overall'] !== null ? record['overall'] as Record<string, unknown> : {};
@@ -1095,7 +1095,7 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
       return marketCoverageViewOf(body, venue, marketType);
     },
     async indexMarketCoverage(venue, marketType) {
-      const body = await request(`/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/index`, { method: 'POST' });
+      const body = await request(`/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/coverage`, { method: 'POST' }, Math.max(timeoutMs, 60_000));
       return marketCoverageViewOf(body, venue, marketType);
     },
     async listMarkets() {

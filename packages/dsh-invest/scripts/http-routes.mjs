@@ -98,7 +98,7 @@ export const HTTP_ROUTES = [
   { methods: ['GET'], path: '/lake/series', group: 'lake' },
   { methods: ['GET'], path: '/lake/coverage', group: 'lake' },
   { methods: ['GET'], path: '/lake/markets', group: 'lake' },
-  { methods: ['GET'], path: '/lake/markets/:venue/:marketType/coverage', group: 'lake' },
+  { methods: ['GET', 'POST'], path: '/lake/markets/:venue/:marketType/coverage', group: 'lake' },
   { methods: ['GET'], path: '/lake/markets/:venue/:marketType/symbols', group: 'lake' },
   { methods: ['GET'], path: '/lake/missing-checks', group: 'lake' },
   { methods: ['POST'], path: '/lake/missing-checks', group: 'lake' },

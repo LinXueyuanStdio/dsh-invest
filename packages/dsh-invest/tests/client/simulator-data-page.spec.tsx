@@ -103,7 +103,7 @@ function fakeApi(options: FakeOptions = {}): { api: DownloadsApi; indexed: Retur
   const api = {
     listInstallations: async () => ({ readOnly: false, revision: 1, installations: [ROW] }),
     listSeries: async () => ({ readOnly: false, revision: 1, series: SERIES, nextCursor: null }),
-    listMarkets: async () => ({ readOnly: false, revision: 1, markets: options.markets ?? [] }),
+    listMarkets: async () => ({ readOnly: false, revision: 1, markets: options.markets ?? [MARKET] }),
     listSymbols: async () => ({ readOnly: false, revision: 1, symbols: [], total: 0, nextCursor: null }),
     getLakeRoot: options.getLakeRoot ?? (async () => '/tmp/lake'),
     getIntentProgress: options.getIntentProgress ?? (async () => intent({ state: 'done', seriesDone: 4, seriesTotal: 4, coveragePct: 100 })),
@@ -159,6 +159,35 @@ afterEach(() => {
 });
 
 describe('SimulatorDataPage', () => {
+  it('市场已撤回或被禁用时不能打开空下载表单', async () => {
+    for (const markets of [[], [{ ...MARKET, enabled: false }]]) {
+      const { api } = fakeApi({ markets });
+      const view = await mountPage(api);
+      expect(view.text()).toContain('不支持本地下载');
+      expect(view.query('[data-action="install"]')).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('市场列表可重试，索引失败时重新读取覆盖率，保留下载成功状态', async () => {
+    sessionStorage.clear();
+    const { api, indexed } = fakeApi({ markets: [{ ...MARKET, symbols: 0, symbolsIndexed: false }] });
+    vi.spyOn(api, 'listMarkets').mockRejectedValueOnce(new Error('lake busy'));
+    indexed.mockRejectedValueOnce(new Error('timeout'));
+    vi.spyOn(api, 'getMarketCoverage').mockResolvedValueOnce(COVERAGE)
+      .mockResolvedValue({ ...COVERAGE, overall: { done: 8, total: 8, pct: 100 } });
+    const view = await mountPage(api);
+    expect(view.text()).toContain('lake busy');
+    expect((view.query('[data-action="install"]') as HTMLButtonElement).disabled).toBe(true);
+    await flush(() => { (view.query('[data-action="retry-markets"]') as HTMLButtonElement).click(); });
+    await submitDownload(view);
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.text()).toContain('下载完成');
+    expect(view.text()).toContain('8 / 8 · 100%');
+    view.unmount();
+    sessionStorage.clear();
+  });
+
   it('renders the real kind×tf matrix and gap ledger', async () => {
     const { api } = fakeApi();
     const view = await mountPage(api);
