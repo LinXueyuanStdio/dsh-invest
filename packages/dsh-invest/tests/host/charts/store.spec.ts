@@ -512,6 +512,31 @@ describe('remove', () => {
     expect(await store.remove(slug)).toBe(false);
   });
 
+  test('删除排在已提交的保存之后，旧句柄不能复活图表或覆盖同名新图', async () => {
+    const store = seededCharts(dir);
+    const { slug } = await store.create({ name: 'friend chart' });
+    const old = (await store.open(slug))!;
+    const loaded = await old.load();
+    if (!loaded.ok) throw new Error(loaded.message);
+    const [saved, removed] = await Promise.all([
+      old.commit({ name: 'last edit' }, loaded.doc.revision),
+      store.remove(slug),
+    ]);
+    if (!saved.ok) throw new Error(saved.code);
+    expect(removed).toBe(true);
+    const trash = join(chartsRoot(dir), '.trash');
+    const [entry] = await readdir(trash);
+    expect(JSON.parse(await readFile(join(trash, entry!, 'chart.json'), 'utf8')).name).toBe('last edit');
+    expect((await old.commit({ name: 'late' }, saved.revision)).ok).toBe(false);
+    expect(await store.open(slug)).toBeUndefined();
+
+    expect((await store.create({ name: 'friend chart' })).slug).toBe(slug);
+    expect((await old.replace(loaded.doc, loaded.doc.revision)).ok).toBe(false);
+    const fresh = (await store.open(slug))!;
+    expect(fresh).not.toBe(old);
+    expect(await fresh.load()).toMatchObject({ ok: true, doc: { name: 'friend chart', revision: 1 } });
+  });
+
   test('删掉 active → active 落回 null，而不是替用户挑一张', async () => {
     const store = seededCharts(dir);
     const { slug } = await store.create({ name: 'active-one' });

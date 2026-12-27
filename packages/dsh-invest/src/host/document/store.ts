@@ -266,7 +266,10 @@ function mergeDocument(current: ChartDocument, patch: Partial<ChartDocument>): C
  * @param options - `{ file }`,即 `chart.json` 的完整路径。
  * @returns 存储。
  */
-export function createDocumentStore(options: DocumentStoreOptions): DocumentStore {
+export function createDocumentStore(options: DocumentStoreOptions): DocumentStore & {
+  /** 图库搬走目录也要排在在途提交之后。搬移成功才让旧句柄失效。 */
+  retire(move: () => Promise<void>): Promise<boolean>;
+} {
   const { file } = options;
   const backup = `${file}.bak`;
   /** 上一次成功读/写后的文档。 */
@@ -286,6 +289,7 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
    * 但它的顺序位置必须保留。
    */
   let queue: Promise<unknown> = Promise.resolve();
+  let retired = false;
 
   /** 把一个操作挂到链尾。 */
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
@@ -361,11 +365,20 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
 
   return {
     file,
+    retire(move) {
+      return enqueue(async () => {
+        if (retired) return false;
+        await move();
+        retired = true;
+        return true;
+      });
+    },
     load() {
       return enqueue(loadInternal);
     },
     commit(patch, baseRevision) {
       return enqueue(async () => {
+        if (retired) return { ok: false, code: 'stale-revision', revision: 0 };
         // 锁优先:上一次读到过不认识的版本,说明我们还没读懂文件 —— 不许写。
         if (blocked !== undefined) {
           return { ok: false, code: 'not-implemented', message: blocked.message };
@@ -407,6 +420,7 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
     },
     replace(doc, baseRevision) {
       return enqueue(async () => {
+        if (retired) return { ok: false, code: 'stale-revision', revision: 0 };
         if (blocked !== undefined) {
           return { ok: false, code: 'not-implemented', message: blocked.message };
         }

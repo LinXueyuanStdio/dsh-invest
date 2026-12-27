@@ -221,7 +221,7 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
   const root = chartsRoot(options.root);
   const indexFile = join(root, 'index.json');
   /** 按 `chart.json` 的绝对路径缓存：同一份文件的 CAS 不分裂。 */
-  const documents = new Map<string, DocumentStore>();
+  const documents = new Map<string, ReturnType<typeof createDocumentStore>>();
   /**
    * 列表摘要缓存，按 slug。
    *
@@ -272,7 +272,7 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
   };
 
   /** 一个 slug 的文档存储（调用方保证 slug 合法）。 */
-  const storeFor = (slug: string): DocumentStore => {
+  const storeFor = (slug: string): ReturnType<typeof createDocumentStore> => {
     const dir = chartDir(root, slug);
     if (dir === undefined) throw new ChartsError('bad-args', `非法 slug：${slug}`);
     const file = join(dir, 'chart.json');
@@ -631,8 +631,13 @@ export function createChartsStore(options: CreateChartsStoreOptions): ChartsStor
       const dir = chartDir(root, slug);
       if (dir === undefined || !(await exists(dir))) return false;
       const trash = join(root, '.trash', `${slug}-${stamp()}`);
-      await mkdir(join(root, '.trash'), { recursive: true });
-      await rename(dir, trash);
+      const store = storeFor(slug);
+      const moved = await store.retire(async () => {
+        await mkdir(join(root, '.trash'), { recursive: true });
+        await rename(dir, trash);
+        documents.delete(store.file);
+      });
+      if (!moved) return false;
       forgetSummary(slug);
       /*
        * 图没了是**整个工作区**的事实：从所有会话的桶里都摘掉，不能只摘调用方的。
