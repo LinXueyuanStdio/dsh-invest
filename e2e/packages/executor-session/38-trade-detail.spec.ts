@@ -615,6 +615,76 @@ test.describe('执行会话触屏布局', () => {
     await expect(shell.locator('[data-view-tab="chat"]')).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('币本位永续按张换算，并提交独立触发来源的保护单', async ({ page }, testInfo) => {
+    test.setTimeout(140_000);
+    // 固定币本位深度，按行情契约用币表示成交量。其余订阅仍走宿主。
+    await page.routeWebSocket(/\/dsh-invest\/mux(?:\?|$)/u, ws => {
+      const server = ws.connectToServer();
+      const levels = (start: number, step: number) => Array.from({ length: 12 }, (_, index) => {
+        const price = start + step * index;
+        return { price, volume: ((index + 1) * 100) / price };
+      });
+      ws.onMessage(message => {
+        const frame = JSON.parse(message.toString());
+        if (frame.ch === 'sub' && frame.kind === 'orderbook' && frame.key.symbol === 'BTC/USD:BTC') {
+          const id = frame.id;
+          const asOf = Date.now();
+          const payload = { bids: levels(49999, -1), asks: levels(50000, 1), asOf };
+          ws.send(JSON.stringify({ ch: 'ack', id, mode: 'stream' }));
+          ws.send(JSON.stringify({ ch: 'frame', id, seq: 1, payload, asOf }));
+        } else server.send(message);
+      });
+    });
+    await openTrading(page);
+    const strategy = await createStrategy(page, unique('e2e-coinm-layout'), 'Coin paper', 'BTC/USD:BTC');
+    await createExecutorSession(page, 'Coin paper', 'human-approval', { executorId: 'paper:binance:inverse-btc', cash: '1' }, strategy);
+    await startExecutorSession(page);
+    const ticket = await openDockTicket(page);
+    await page.setViewportSize({ width: 390, height: 850 });
+    await expect(ticket.locator('[data-ticket-product]')).toContainText('BTC');
+    await expect(ticket.locator('[data-ob-price]').first()).toBeVisible();
+    await expect(ticket.locator('[data-ticket-face-value]')).toContainText('100 USD');
+    const qty = ticket.locator('[data-ticket-qty]');
+    const units = ticket.locator('[data-ticket-unit]');
+    await ticket.locator('[data-ticket-price]').fill('50000');
+    await ticket.locator('[data-ticket-leverage-select]').selectOption('5');
+    await qty.fill('2');
+    await expect(ticket.locator('[data-ticket-margin-value]')).toHaveText('0.0008 BTC');
+    await units.selectOption('quote');
+    await expect(qty).toHaveValue('200');
+    await units.selectOption('coin');
+    await expect(qty).toHaveValue('2');
+    await ticket.locator('[data-ticket-type-select]').selectOption('market');
+    await ticket.locator('[data-ticket-slippage-toggle]').check();
+    await ticket.locator('[data-ticket-slippage]').fill('0.5');
+    await expect(ticket.locator('[data-ticket-slippage-bounds]')).toContainText('买入');
+    const entry = Number((await ticket.locator('[data-ob-bids] [data-ob-price]').first().innerText()).replaceAll(',', ''));
+    await ticket.locator('[data-ticket-tpsl-toggle]').check();
+    const tp = Math.ceil(entry * 1.1);
+    const sl = Math.floor(entry * 0.9);
+    await ticket.locator('[data-ticket-exit="takeProfit"]').fill(String(tp));
+    await ticket.locator('[data-ticket-exit="stopLoss"]').fill(String(sl));
+    await ticket.locator('[data-ticket-source="stopLossSource"]').click();
+    await ticket.locator('[data-ticket-source-choice="mark"]').click();
+    await expect(ticket.locator('[data-ticket-submit-short]')).toBeDisabled();
+    const submit = ticket.locator('[data-ticket-submit-long]');
+    await expect(submit).toBeEnabled();
+    const body = page.locator('[data-dock-body]');
+    await body.evaluate(el => { el.scrollTop = 0; });
+    await page.locator('[data-session-shell]').screenshot({ path: testInfo.outputPath('coinm-ticket.png') });
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await page.locator('[data-session-shell]').screenshot({ path: testInfo.outputPath('coinm-protection.png') });
+    const action = page.waitForRequest(req => req.method() === 'POST' && req.url().includes('/actions'));
+    await submit.click();
+    expect((await action).postDataJSON().args).toMatchObject({
+      qty: '2', side: 'buy', type: 'limit', price: '50250', timeInForce: 'IOC',
+      protection: {
+        slippage: { unit: 'percent', value: 0.5, reference: 50000 },
+        takeProfit: { price: tp, source: 'last' }, stopLoss: { price: sl, source: 'mark' },
+      },
+    });
+  });
+
   test('横屏下永续票据的双向下单区随表单滚动', async ({ page }, testInfo) => {
     test.setTimeout(160_000);
     await openTrading(page);

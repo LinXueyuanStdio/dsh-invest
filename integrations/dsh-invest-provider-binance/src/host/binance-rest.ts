@@ -251,6 +251,14 @@ export function symbolFiltersOf(body: unknown, symbol: string): SymbolFilters {
   return filters;
 }
 
+// COIN-M 的 premiumIndex 和 ticker/price 即使传入 symbol 也返回数组。
+export function quoteRecord(body: unknown, symbol: string): Record<string, unknown> | undefined {
+  const row = Array.isArray(body) ? body.find(item => item?.symbol === symbol) : body;
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return undefined;
+  const quote = row as Record<string, unknown>;
+  return quote['symbol'] === undefined || quote['symbol'] === symbol ? quote : undefined;
+}
+
 /** 共享的 REST 面。 */
 export interface BinanceRest {
   credentialsOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): BinanceCredentials | undefined;

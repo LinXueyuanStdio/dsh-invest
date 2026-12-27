@@ -11,10 +11,7 @@
  *     的 `contractSize`(每张多少 USD),不是 `qty * markPrice`;
  *   · 仓位没有 markPrice/强平价,这些在 `/dapi/v1/positionRisk` 里。
  *
- * 刻意**不支持**条件单/止损单:COIN-M 把它们放在 `/dapi/v1/algoOrder`(CM 迁移后
- * `/dapi/v1/order` 也不再接受 `STOP*`)。核心今天没有 COIN-M 条件单的账本语义,
- * 所以带 `stopPrice` 的单会明确拒绝(`binance-coinm-conditional-unsupported`),
- * 不假装发出去,也不把条件单混进普通挂单列表。
+ * 条件单经 /dapi/v1/algoOrder 单独挂撤，触发后按实际订单号核对成交。
  *
  * 凭据用独立的 `BINANCE_COINM*` 前缀,不与 USDT-M 的 `BINANCE_FUTURES*` 混用。
  *
@@ -44,9 +41,11 @@ import {
   type CredentialPrefixDefaults,
   type SymbolFilters,
 } from './binance-rest.ts';
+import { algoOrderRow, algoStatusOf, conditionalOrder, placeConditionalOrder } from './futures-algo.ts';
 import { executionError } from './execution-error.ts';
 import { binanceOrderFormOf, binancePreviewOf, coinmNotional } from './order-form.ts';
 import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
+import { liveProtection } from './protective-orders.ts';
 import { parseFuturesUserFrame } from './binance-futures.ts';
 import {
   watchBinanceUserStream,
@@ -155,7 +154,8 @@ export function normalizeCoinmOpenOrder(row: Record<string, unknown>, size?: num
     return undefined;
   };
   const qty = number('origQty');
-  const price = number('price');
+  const limit = number('price');
+  const price = limit && limit > 0 ? limit : number('triggerPrice') ?? limit;
   const filledQty = number('executedQty');
   const average = number('avgPrice');
   const filledNotional = filledQty !== undefined && size !== undefined ? coinmNotional(filledQty, size) : undefined;
@@ -191,6 +191,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
    * 杠杆/保证金/持仓模式只需在变化时对齐一次:每单都发三条 POST 会把延迟翻倍,
    * 而交易所对「已经是这个设置」的请求会回 -4046 / -4059,那不是错误。
    */
+  const protection = liveProtection(rest, now, '/dapi/v1');
   const applied = new Map<string, string>();
   const leverageCaps = new Map<string, number | undefined>();
 
@@ -272,6 +273,12 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     }
   }
 
+  async function openAlgos(account: TradingAccount, credentials: BinanceCredentials) {
+    const rows = await rest.request(account, 'GET', '/dapi/v1/openAlgoOrders', { algoType: 'CONDITIONAL' }, credentials);
+    if (!Array.isArray(rows)) throw executionError('venue-error', 'binance-coinm-orders-invalid');
+    return rest.arrayOf(rows);
+  }
+
   /** 执行器自己读凭据：核心不再把密钥传来传去。 */
   async function readCredentials(account: TradingAccount): Promise<Readonly<Record<string, string>> | undefined> {
     if (options.credentials === undefined) return undefined;
@@ -288,13 +295,16 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     symbol: string, order: RestingOrder,
   ): Promise<OrderStatusView> {
     const filledQty = rest.numberField(record, 'executedQty');
-    if (filledQty === undefined || filledQty < order.filledQty || !Number.isSafeInteger(filledQty)) {
+    if ((record['symbol'] !== undefined && record['symbol'] !== symbol) ||
+      filledQty === undefined || filledQty < order.filledQty || !Number.isSafeInteger(filledQty)) {
       throw executionError('unknown', 'binance-coinm-execution-unconfirmed');
     }
     const filledNotional = filledQty === 0 ? 0
       : coinmNotional(filledQty, (await rest.filtersFor(account, symbol, '/dapi/v1/exchangeInfo')).contractSize);
     const venueOrderId = typeof record['orderId'] === 'number' || typeof record['orderId'] === 'string'
       ? String(record['orderId']) : order.venueOrderId;
+    const status = orderStatusOf(record['status']);
+    const exits = await protection.sync(account, credentials, order.clientOrderId, filledQty, status, symbol, record);
     let incrementalPrice = order.filledQty === 0 ? rest.numberField(record, 'avgPrice') : undefined;
     let feeNotional: number | undefined;
     if (filledQty > 0 && venueOrderId !== undefined) {
@@ -309,10 +319,15 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       }
     }
     if (filledQty > order.filledQty && !(incrementalPrice !== undefined && incrementalPrice > 0)) {
+      // 成交张数已确认就先挂保护。成交明细可能滞后，将保护单回执交给会话落盘，
+      // 缺少增量价格时会话会保留原成交进度，下一轮再对账。
+      if (exits.legs?.length || exits.protectionIssue) {
+        return { ...exits, status: 'unknown', filledQty, filledNotional };
+      }
       throw executionError('unknown', 'binance-coinm-fill-price-unconfirmed');
     }
     return {
-      status: orderStatusOf(record['status']), filledQty, filledNotional,
+      ...exits, status, filledQty, filledNotional,
       ...(incrementalPrice === undefined || incrementalPrice <= 0 ? {} : { incrementalPrice }),
       ...(feeNotional === undefined ? {} : { feeNotional }),
       ...(venueOrderId === undefined ? {} : { venueOrderId }),
@@ -326,12 +341,29 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     modes: ['testnet', 'live'],
     market: 'perp',
     orderTypes: ['limit', 'market'],
+    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
+    timeInForces: ['GTC', 'IOC', 'FOK'],
+    supportsTpSl: true,
+    supportsOrderProtection: true,
+    readState: protection.readState,
+    restoreState: protection.restoreState,
     venue: 'binance',
     credentialFields: [
       { key: 'apiKey', label: 'API Key', required: true },
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
     ],
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+
+    async configureAccount(account, settings) {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
+      if (!credentials) throw executionError('unauthorized', 'binance-credentials-missing');
+      const target = {
+        ...account,
+        ...(settings.marginMode ? { marginMode: settings.marginMode } : {}),
+        ...(settings.positionMode ? { positionMode: settings.positionMode } : {}),
+      };
+      await alignAccount(target, credentials, binanceCoinmSymbol(settings.instrument ?? 'BTCUSD_PERP'), account.leverage);
+    },
 
     async orderForm(input) {
       const symbol = binanceCoinmSymbol(input.ticker);
@@ -350,7 +382,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         marketType: INVERSE_MARKET,
         settleCurrency: coinmAssetsOf(input.ticker).settle,
         filters,
-        entryTypes: ['limit', 'market'],
+        entryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
         timeInForces: ['GTC', 'IOC', 'FOK'],
         postOnly: false,
         reduceOnly: true,
@@ -365,20 +397,19 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
 
     async previewOrder(intent: OrderIntent, account: TradingAccount) {
       const filters = await rest.filtersFor(account, binanceCoinmSymbol(intentTickerOf(intent)), '/dapi/v1/exchangeInfo');
-      return binancePreviewOf({ intent, filters, perp: true, contracts: true });
+      const preview = binancePreviewOf({ intent, filters, perp: true, contracts: true });
+      const issue = await protection.issue(intent, account, filters);
+      return issue ? { ...preview, issues: [...(preview.issues ?? []), issue] } : preview;
     },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      /*
-       * COIN-M 的条件单在另一本账上(CM 迁移后 `/dapi/v1/order` 也拒 `STOP*`)。
-       * 核心没有 COIN-M 条件单的账本模型,所以这里明确拒绝,而不是把 `stopPrice`
-       * 丢掉后发一张普通限价单 —— 那会让用户以为止损已经挂上了。
-       */
-      if (intent.stopPrice !== undefined || intent.stopKind !== undefined || intent.trailingStop !== undefined
-        || intent.orderClass !== undefined || intent.takeProfit !== undefined || intent.stopLoss !== undefined) {
-        throw executionError('not-covered', 'binance-coinm-conditional-unsupported');
+      if (intent.orderClass !== undefined || intent.takeProfit !== undefined || intent.stopLoss !== undefined) {
+        throw executionError('not-covered', 'binance-coinm-order-class-unsupported');
+      }
+      if ((intent.stopKind || intent.stopPrice !== undefined || intent.trailingStop) && !conditionalOrder(intent)) {
+        throw executionError('rejected', 'binance-trigger-price-required');
       }
       if (intent.postOnly || intent.session !== undefined || intent.notional !== undefined
         || (intent.timeInForce !== undefined && (intent.type !== 'limit' || !['GTC', 'FOK', 'IOC'].includes(intent.timeInForce)))) {
@@ -387,6 +418,8 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       const symbol = binanceCoinmSymbol(intentTickerOf(intent));
       if (symbol === '') throw executionError('not-covered', 'binance-coinm-symbol-missing');
       const filters = await rest.filtersFor(account, symbol, '/dapi/v1/exchangeInfo');
+      const issue = await protection.issue(intent, account, filters);
+      if (issue) throw executionError('rejected', issue);
       const stepSize = intent.type === 'market' ? filters.marketStepSize ?? filters.stepSize : filters.stepSize;
       const minQty = intent.type === 'market' ? filters.marketMinQty ?? filters.minQty : filters.minQty;
       const quantity = formatStep(intent.qty, stepSize);
@@ -401,12 +434,18 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       if (filters.minNotional !== undefined && notional < filters.minNotional) {
         throw executionError('rejected', 'binance-order-too-small');
       }
+      await protection.checkPosition(intent, account, credentials, symbol);
       await alignAccount(account, credentials, symbol, intent.leverage ?? account.leverage);
       const positionSide = account.positionMode === 'hedge'
         ? (intent.reduceOnly === true
           ? (intent.side === 'sell' ? 'LONG' : 'SHORT')
           : (intent.side === 'buy' ? 'LONG' : 'SHORT'))
         : undefined;
+      if (conditionalOrder(intent)) {
+        return placeConditionalOrder({ api: '/dapi/v1', rest, account, credentials, intent, filters,
+          symbol, quantity, price, positionSide, now });
+      }
+      protection.watch(intent, account);
       const body = await rest.request(account, 'POST', '/dapi/v1/order', intent.type === 'market'
         ? {
           symbol,
@@ -430,7 +469,10 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
           newOrderRespType: 'RESULT',
           ...(positionSide === undefined ? {} : { positionSide }),
           ...(intent.reduceOnly === true && positionSide === undefined ? { reduceOnly: 'true' } : {}),
-        }, credentials);
+        }, credentials).catch(error => {
+          if (['rejected', 'not-covered', 'unauthorized'].includes(error?.code)) protection.forget(account, intent.clientOrderId);
+          throw error;
+        });
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = rest.numberField(record, 'executedQty') ?? 0;
       const averagePrice = rest.numberField(record, 'avgPrice');
@@ -439,7 +481,10 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         || (qty > 0 && (averagePrice === undefined || averagePrice <= 0)) || (status === 'filled' && qty !== intent.qty)) {
         throw executionError('unknown', 'binance-coinm-execution-unconfirmed');
       }
-      if (qty === 0 && ['rejected', 'expired', 'canceled'].includes(status)) {
+      const terminal = ['rejected', 'expired', 'canceled'].includes(status);
+      const complete = qty > 0 && (status === 'filled' || qty >= intent.qty || terminal);
+      const exits = await protection.sync(account, credentials, intent.clientOrderId, qty, complete ? 'filled' : status, symbol, record);
+      if (qty === 0 && terminal) {
         throw executionError('rejected', 'binance-order-not-filled');
       }
       const quote = coinmNotional(qty, filters.contractSize);
@@ -451,9 +496,9 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         quoteAsset,
       );
       const venueOrderId = typeof record['orderId'] === 'number' || typeof record['orderId'] === 'string' ? String(record['orderId']) : undefined;
-      const complete = qty > 0 && (orderStatusOf(record['status']) === 'filled' || qty >= intent.qty);
       if (!complete && intent.type === 'limit') {
         return {
+          ...exits,
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
@@ -471,6 +516,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       }
       if (!complete) throw executionError('unknown', 'binance-coinm-execution-unconfirmed');
       return {
+        ...exits,
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
         instrument: intent.instrument,
@@ -489,10 +535,28 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
       const symbol = binanceCoinmSymbol(order.instrument.ticker);
-      const body = await rest.request(account, 'GET', '/dapi/v1/order', {
-        symbol,
-        origClientOrderId: order.clientOrderId,
-      }, credentials);
+      let body: unknown;
+      try {
+        body = await rest.request(account, 'GET', '/dapi/v1/order', { symbol, origClientOrderId: order.clientOrderId }, credentials);
+      } catch (error) {
+        if (!String(error).includes('binance-error--2013')) throw error;
+        const result = await rest.request(account, 'GET', '/dapi/v1/algoOrder', { clientAlgoId: order.clientOrderId }, credentials);
+        const algo = result as Record<string, unknown>;
+        if (!algo || algo['clientAlgoId'] && algo['clientAlgoId'] !== order.clientOrderId ||
+          algo['symbol'] && algo['symbol'] !== symbol) throw executionError('unknown', 'binance-algo-order-unconfirmed');
+        if (!['TRIGGERED', 'FINISHED'].includes(String(algo['algoStatus']))) {
+          const status = algoStatusOf(algo['algoStatus']);
+          const exits = await protection.sync(account, credentials, order.clientOrderId, 0, status, symbol, algo);
+          return { ...exits, status, filledQty: 0, filledNotional: 0 };
+        }
+        // 触发只创建了衍生订单，必须查到这张单的实际成交，才可撤另一腿。
+        const orderId = String(algo['actualOrderId'] ?? '');
+        if (!orderId || orderId === '0') return { status: 'open', filledQty: 0, filledNotional: 0 };
+        body = await rest.request(account, 'GET', '/dapi/v1/order', { symbol, orderId }, credentials);
+        if (!body || typeof body !== 'object' || !('orderId' in body) || String(body.orderId) !== orderId) {
+          throw executionError('unknown', 'binance-algo-order-unconfirmed');
+        }
+      }
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       return statusOf(record, account, credentials, symbol, order);
     },
@@ -568,7 +632,6 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      // COIN-M 的 openOrders 也是裸数组;条件单不在这个账上(本执行器不支持)。
       const raw = await rest.request(account, 'GET', '/dapi/v1/openOrders', {}, credentials);
       if (!Array.isArray(raw)) throw executionError('venue-error', 'binance-coinm-orders-invalid');
       const orders = [];
@@ -576,6 +639,9 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         const size = (rest.numberField(row, 'executedQty') ?? 0) > 0
           ? (await rest.filtersFor(account, String(row['symbol']), '/dapi/v1/exchangeInfo')).contractSize : undefined;
         orders.push(normalizeCoinmOpenOrder(row, size));
+      }
+      for (const row of await openAlgos(account, credentials)) {
+        orders.push(normalizeCoinmOpenOrder(algoOrderRow(row)));
       }
       return orders;
     },
@@ -585,7 +651,13 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const open = rest.arrayOf(await rest.request(account, 'GET', '/dapi/v1/openOrders', {}, credentials));
       const order = open.find((row) => row['clientOrderId'] === clientOrderId);
-      if (order === undefined || typeof order['symbol'] !== 'string') return false;
+      if (!order) {
+        const algo = (await openAlgos(account, credentials)).find(row => row['clientAlgoId'] === clientOrderId);
+        if (!algo) return false;
+        await rest.request(account, 'DELETE', '/dapi/v1/algoOrder', { clientAlgoId: clientOrderId }, credentials);
+        return true;
+      }
+      if (typeof order['symbol'] !== 'string') return false;
       await rest.request(account, 'DELETE', '/dapi/v1/order', {
         symbol: order['symbol'],
         origClientOrderId: clientOrderId,
@@ -621,6 +693,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       if (!Number.isSafeInteger(Number(quantity)) || Number(quantity) !== (change.qty ?? order.qty)
         || Number(price) !== (change.price ?? order.price) || !(Number(filters.stepSize) > 0)
         || !(Number(filters.tickSize) > 0)) throw executionError('rejected', 'binance-coinm-precision');
+      const amended = protection.prepareAmendment(account, order.clientOrderId, Number(price), Number(quantity));
       const body = await rest.request(account, 'PUT', '/dapi/v1/order', {
         symbol,
         side: order.side === 'sell' ? 'SELL' : 'BUY',
@@ -629,6 +702,8 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         origClientOrderId: order.clientOrderId,
       }, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const status = orderStatusOf(record['status']);
+      if (status !== 'unknown' && status !== 'rejected') amended?.();
       return statusOf(record, account, credentials, symbol, order);
     },
 

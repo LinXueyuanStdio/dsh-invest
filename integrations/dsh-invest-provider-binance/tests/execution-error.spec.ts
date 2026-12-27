@@ -25,7 +25,7 @@ const TABLE: readonly (readonly [string, ExecutionErrorCode])[] = [
   ['binance-paper-price-required', 'rejected'],
   ['binance-paper-state-corrupt', 'venue-error'],
   ['binance-coinm-symbol-missing', 'not-covered'],
-  ['binance-coinm-conditional-unsupported', 'not-covered'],
+  ['binance-coinm-order-class-unsupported', 'not-covered'],
   ['paper-limit-price-required', 'rejected'],
   ['paper-limit-not-crossed', 'rejected'],
   ['order-too-small', 'rejected'],

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { OrderIntent, OrderStatusView, RestingOrder, TradingAccount } from 'dsh-invest';
-import { validProtection, type Protection } from '../shared/protection.ts';
-import { upstreamTickerOf } from '../shared/market.ts';
+import { checkOrderProtection, protectionError, validProtection, type Protection } from '../shared/protection.ts';
+import { binanceCoinmSymbol, upstreamTickerOf } from '../shared/market.ts';
 import { executionError } from './execution-error.ts';
-import type { BinanceCredentials, BinanceRest } from './binance-rest.ts';
+import { quoteRecord, type BinanceCredentials, type BinanceRest, type SymbolFilters } from './binance-rest.ts';
 
 // 大价格不能直接 toFixed(12)，否则二进制尾差会让触发价偏离交易所 tick。
 function orderDecimal(value: number) {
@@ -52,11 +52,40 @@ interface Peer {
 const keyOf = (account: string, id: string) => JSON.stringify([account, id]);
 
 /** 条件单由交易所托管。仅对已确认成交的增量挂保护，不能把子单失败当成入场失败重发。 */
-export function liveProtection(rest: BinanceRest, now: () => number) {
+export function liveProtection(rest: BinanceRest, now: () => number, api: '/fapi/v1' | '/dapi/v1') {
+  const algoPath = api + '/algoOrder';
+  const stateKind = api === '/dapi/v1' ? 'coinm-protection' : 'usdm-protection';
+  const symbolOf = (instrument: Parent['instrument']) =>
+    api === '/dapi/v1' ? binanceCoinmSymbol(instrument.ticker) : upstreamTickerOf(instrument);
   const plans = new Map<string, Plan>();
   const peers = new Map<string, Peer>();
   const pending = new Map<string, Promise<void>>();
   return {
+    async issue(intent: OrderIntent, account: TradingAccount, filters: SymbolFilters) {
+      let mark: number | undefined;
+      if (intent.protection?.slippage?.unit === 'amount' && filters.marketTakeBound) {
+        const premium = await rest.request(account, 'GET', api + '/premiumIndex', { symbol: symbolOf(intent.instrument) })
+          .catch(() => undefined);
+        mark = rest.numberField(quoteRecord(premium, symbolOf(intent.instrument)) ?? {}, 'markPrice');
+      }
+      return checkOrderProtection(intent, Number(filters.tickSize), filters.marketTakeBound, mark);
+    },
+    async checkPosition(intent: OrderIntent, account: TradingAccount, credentials: BinanceCredentials, symbol: string) {
+      if ((intent.protection?.takeProfit || intent.protection?.stopLoss) && account.positionMode !== 'hedge') {
+        // 单向模式的反向委托会先平旧仓，不能按全部成交量附加新仓保护。
+        const state = await rest.request(account, 'GET', api === '/dapi/v1' ? '/dapi/v1/account' : '/fapi/v2/account', {}, credentials);
+        if (!state || typeof state !== 'object' || !('positions' in state) || !Array.isArray(state.positions)) {
+          throw executionError('rejected', 'protection-position-unavailable');
+        }
+        for (const row of rest.rowsOf(state, 'positions')) {
+          if (row['symbol'] !== symbol) continue;
+          const held = rest.numberField(row, 'positionAmt');
+          if (held === undefined || (intent.side === 'buy' ? held < 0 : held > 0)) {
+            throw executionError('rejected', 'protection-requires-open');
+          }
+        }
+      }
+    },
     watch(intent: OrderIntent, account: TradingAccount) {
       const settings = intent.protection;
       if (!settings?.takeProfit && !settings?.stopLoss) return;
@@ -67,6 +96,15 @@ export function liveProtection(rest: BinanceRest, now: () => number) {
         accountId: account.id, clientOrderId, executorSessionId, instrument, side,
         settings, qty: intent.qty, hedge: account.positionMode === 'hedge', covered: 0,
       });
+    },
+    prepareAmendment(account: TradingAccount, id: string, price: number, qty: number) {
+      const plan = plans.get(keyOf(account.id, id));
+      if (!plan) return;
+      const issue = protectionError(plan.settings, plan.side, price);
+      if (issue) throw executionError('rejected', issue);
+      if (qty < plan.covered) throw executionError('rejected', 'binance-modify-qty-below-filled');
+      // 仅在交易所确认改单后调整允许保护的总量，已保护的累计成交量保持不变。
+      return () => { plan.qty = qty; };
     },
     forget(account: TradingAccount, id: string) {
       plans.delete(keyOf(account.id, id));
@@ -80,7 +118,7 @@ export function liveProtection(rest: BinanceRest, now: () => number) {
       const terminal = ['filled', 'canceled', 'rejected', 'expired'].includes(status);
       if (peer && peer.symbol !== symbol) return {};
       if (plan) {
-        if (upstreamTickerOf(plan.instrument) !== symbol) return {};
+        if (symbolOf(plan.instrument) !== symbol) return {};
         const venueId = report['orderId'] == null ? undefined : String(report['orderId']);
         if ((report['symbol'] && report['symbol'] !== symbol) ||
           (report['clientOrderId'] && report['clientOrderId'] !== id) ||
@@ -96,7 +134,7 @@ export function liveProtection(rest: BinanceRest, now: () => number) {
         peers.delete(keyOf(account.id, peer.sibling));
         if (cumulative > 0) {
           try {
-            await rest.request(account, 'DELETE', '/fapi/v1/algoOrder', { clientAlgoId: peer.sibling }, credentials);
+            await rest.request(account, 'DELETE', algoPath, { clientAlgoId: peer.sibling }, credentials);
           } catch {
             return { protectionIssue: '保护单已成交，另一张保护单撤销未确认，请立即核对挂单。' };
           }
@@ -113,8 +151,8 @@ export function liveProtection(rest: BinanceRest, now: () => number) {
         for (const { order, source } of protectiveOrders(plan, plan.settings, cumulative, delta, now())) {
           const stop = order.entryType === 'stop-market';
           try {
-            const accepted = await rest.request(account, 'POST', '/fapi/v1/algoOrder', {
-              algoType: 'CONDITIONAL', symbol: upstreamTickerOf(order.instrument),
+            const accepted = await rest.request(account, 'POST', algoPath, {
+              algoType: 'CONDITIONAL', symbol,
               type: stop ? 'STOP_MARKET' : 'TAKE_PROFIT_MARKET', side: order.side.toUpperCase(),
               quantity: orderDecimal(delta), triggerPrice: orderDecimal(order.price), clientAlgoId: order.clientOrderId,
               workingType: source === 'mark' ? 'MARK_PRICE' : 'CONTRACT_PRICE',
@@ -141,21 +179,21 @@ export function liveProtection(rest: BinanceRest, now: () => number) {
     },
     readState(session: string) {
       return {
-        kind: 'usdm-protection',
+        kind: stateKind,
         plans: [...plans.values()].filter(p => p.executorSessionId === session).map(p => ({ ...p })),
         peers: [...peers.values()].filter(p => p.executorSessionId === session),
       };
     },
     restoreState(session: string, raw: unknown) {
       const data = raw as { kind: string; plans: Plan[]; peers: Peer[] };
-      if (data?.kind !== 'usdm-protection' || !Array.isArray(data.plans) || !Array.isArray(data.peers)
+      if (data?.kind !== stateKind || !Array.isArray(data.plans) || !Array.isArray(data.peers)
         || data.plans.some(p => !p || p.executorSessionId !== session || !p.accountId || !p.clientOrderId ||
           !p.instrument?.ticker || !Number.isFinite(p.qty) || p.qty <= 0 || p.covered > p.qty ||
           !['buy', 'sell'].includes(p.side) || !Number.isFinite(p.covered) || p.covered < 0 ||
           typeof p.hedge !== 'boolean' || !validProtection(p.settings))
         || data.peers.some(p => !p || p.executorSessionId !== session || !p.accountId || !p.symbol || !/^(sl|tp)_[a-f0-9]{28}$/.test(p.id)
           || p.sibling !== (p.id.startsWith('sl_') ? 'tp_' : 'sl_') + p.id.slice(3))) {
-        throw new Error('invalid-usdm-protection-state');
+        throw new Error('invalid-' + stateKind + '-state');
       }
       for (const p of data.plans) plans.set(keyOf(p.accountId, p.clientOrderId), { ...p });
       for (const p of data.peers) peers.set(keyOf(p.accountId, p.id), p);
