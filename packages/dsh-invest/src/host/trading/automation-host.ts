@@ -4,7 +4,7 @@ import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-per
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import type { FeedBar } from '../feed/index.ts';
 import { describeError } from '../../shared/errors.ts';
-import { createAutomationRuntime, type AutomationDispatchOrder, type AutomationView } from './automation-runtime.ts';
+import { createAutomationRuntime, type AutomationDispatchOrder, type AutomationSend, type AutomationView } from './automation-runtime.ts';
 import type { ExecutorSessionHost } from './executor-session-host.ts';
 import type { AutomationCapital } from './automation-capital.ts';
 
@@ -168,12 +168,18 @@ export function createAutomationHost(options: Options) {
         }
       },
       // 与启停共用串行队列。等待资金复核时收到的停用请求也要生效。
-      dispatch<T>(actionId: string, order: AutomationDispatchOrder, send: () => Promise<T>) {
+      dispatch<T>(actionId: string, order: AutomationDispatchOrder, send: AutomationSend<T>) {
         check();
-        return runtime.dispatch(id, actionId, order, () => {
+        const checkActive = () => {
           check();
           if (stopping.has(actionId.split(':')[1]!)) inactive();
-          return send();
+        };
+        return runtime.dispatch(id, actionId, order, (checkBeforePlace) => {
+          checkActive();
+          return send(async () => {
+            await checkBeforePlace();
+            checkActive();
+          });
         });
       },
       close() {
@@ -200,7 +206,7 @@ export function createAutomationHost(options: Options) {
     },
     detach,
     dispose() { for (const id of attached.keys()) detach(id); },
-    dispatch<T>(id: string, actionId: string, order: AutomationDispatchOrder, send: () => Promise<T>) {
+    dispatch<T>(id: string, actionId: string, order: AutomationDispatchOrder, send: AutomationSend<T>) {
       return (attached.get(id) ?? inactive()).dispatch(actionId, order, send);
     },
     list: (id: string) => (attached.get(id) ?? bind(id)).list(),

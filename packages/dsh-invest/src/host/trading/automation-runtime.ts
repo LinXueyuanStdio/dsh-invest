@@ -35,8 +35,10 @@ interface AutomationPorts {
   now?(): number;
 }
 
+export type AutomationSend<T> = (checkBeforePlace: () => Promise<void>) => Promise<T>;
+
 export interface AutomationRuntime {
-  dispatch<T>(session: string, actionId: string, order: AutomationDispatchOrder, send: () => Promise<T>): Promise<T>;
+  dispatch<T>(session: string, actionId: string, order: AutomationDispatchOrder, send: AutomationSend<T>): Promise<T>;
   preview(id: string, input: unknown): Promise<AutomationPreview>;
   start(id: string, input: unknown, signal?: AbortSignal): Promise<AutomationView>;
   stop(id: string, automationId: string): Promise<AutomationView>;
@@ -417,7 +419,10 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
         // 同会话启停已串行，但外部熔断和订单回报仍可能在资金复核期间到达。
         assertUnsent(facts(await ports.read(session)));
         queued.delete(order.clientOrderId);
-        return send();
+        // 适配器写入 intent 期间外部仍能熔断。此时已有自己的意图，不能再用 assertUnsent。
+        return send(async () => {
+          if (facts(await ports.read(session)).latched) fail('kill-switch');
+        });
       });
     },
     preview(session, input) {

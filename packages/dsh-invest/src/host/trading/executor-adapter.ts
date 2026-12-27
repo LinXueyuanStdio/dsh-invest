@@ -10,7 +10,7 @@ import type { RestoredInboxItem } from 'dsh-invest-executor';
 import { ORDER_ENTRY_TYPES } from '../../shared/trading/index.ts';
 import type { OrderClass, OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
-import type { AutomationDispatchOrder } from './automation-runtime.ts';
+import type { AutomationDispatchOrder, AutomationSend } from './automation-runtime.ts';
 
 /**
  * 执行器适配层：把交易执行器折成会话日志事件。
@@ -40,7 +40,7 @@ export interface AdaptTradingExecutorInput {
   readonly now?: () => number;
   readonly onClose?: () => void;
   readonly dispatchAutomation?: (
-    actionId: string, order: AutomationDispatchOrder, send: () => Promise<ExecutorReceipt>,
+    actionId: string, order: AutomationDispatchOrder, send: AutomationSend<ExecutorReceipt>,
   ) => Promise<ExecutorReceipt>;
 }
 
@@ -756,9 +756,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         instrument: { ...instrument, market: instrument.market }, side: args['side'], qty: args['qty'], price: args['price'],
         ...(args['leverage'] === undefined ? {} : { leverage: args['leverage'] }),
         ...(args['reduceOnly'] === undefined ? {} : { reduceOnly: args['reduceOnly'] }),
-      }, () => {
+      }, (checkBeforePlace) => {
         entered = true;
-        return place(call);
+        return place(call, checkBeforePlace);
       });
     } catch (error) {
       // 已进入委托路径的错误可能发生在交易所受理之后，不能改写成拒单。
@@ -769,7 +769,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     }
   }
 
-  async function place(call: ActionCall): Promise<ExecutorReceipt> {
+  async function place(call: ActionCall, checkBeforePlace?: () => Promise<void>): Promise<ExecutorReceipt> {
     const args = record(call.args);
     if (args === undefined) return badArgs('args must be an object', call.actionId);
     const instrument = orderInstrumentRefOf(args['instrument'], input.marketType);
@@ -955,6 +955,16 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     await writeOrder(clientOrderId, 'intent', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
     // 只有本地撮合由本进程受理。远端响应到达前只持久化意图，断电后按客户单号查证。
     if (mode === 'paper') await writeOrder(clientOrderId, 'ack', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
+    if (checkBeforePlace) {
+      try {
+        await checkBeforePlace();
+      } catch (error) {
+        // 尚未调用交易端口，已有意图必须明确终结，重启时不能当作待查委托。
+        const code = record(error)?.['code'] === 'kill-switch' ? 'kill-switch' : 'order-check-failed';
+        await writeOrder(clientOrderId, 'rejected', orderMeta);
+        return { requestId: call.actionId, status: 'rejected', data: { code, message: code } };
+      }
+    }
     try {
       const result = await input.trading.place(intent, tradingAccount);
       if (result === null || result === undefined) {

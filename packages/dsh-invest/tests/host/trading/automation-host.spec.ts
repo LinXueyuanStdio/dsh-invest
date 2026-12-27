@@ -44,6 +44,7 @@ async function setup(mode: 'live' | 'paper' = 'paper', market = 'spot') {
   const inverse = market.startsWith('inverse');
   const kind = market === 'spot' ? 'spot' : 'perp';
   const wallet = {
+    afterIntent: undefined as (() => Promise<void>) | undefined,
     qty: 0, leverage: 2, cash: 1000, volumes: [1, 3, 2],
     sellable: undefined as number | undefined, beforeRiskSnapshot: undefined as (() => Promise<void>) | undefined,
   };
@@ -84,7 +85,11 @@ async function setup(mode: 'live' | 'paper' = 'paper', market = 'spot') {
     persistence,
     scheduleOf: () => ({ kind: 'every', everyMs: 300_000 }),
     buildExecutors: (_, append) => [adaptTradingExecutor({
-      executorId, executorSessionId: session, mode, pluginId: 'demo', kind, account, append,
+      executorId, executorSessionId: session, mode, pluginId: 'demo', kind, account,
+      async append(event) {
+        await append(event);
+        if (event.type === 'order/intent') await wallet.afterIntent?.();
+      },
       tradingAccount, trading, marketType: market,
       dispatchAutomation: (id, order, send) => control.dispatch(session, id, order, send),
     })],
@@ -399,6 +404,35 @@ async function awaitingApproval(plan?: Record<string, unknown>) {
   const approve = () => expect(env.broker.decide(env.session, env.broker.pending(env.session)[0]!, 'approved')).toBe(true);
   return { ...env, approve };
 }
+
+it('rejects a latched order after intent persistence and never resends it on restart', async () => {
+  const { wallet, approve, host, session, persistence, orders, broker } = await awaitingApproval();
+  let resume!: () => void;
+  const paused = new Promise<void>((resolve) => { resume = resolve; });
+  wallet.afterIntent = () => paused;
+  approve();
+  await vi.advanceTimersByTimeAsync(500);
+  const events = () => persistence.read(session);
+  try {
+    expect((await events()).filter((event) => event.type === 'order/intent')).toHaveLength(1);
+    await host.composeOf(session)!.append({ v: 2, type: 'risk/kill-switch', data: { latched: true, reason: 'stop' } });
+  } finally {
+    resume();
+  }
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(orders).toHaveLength(0);
+  const orderEvents = async () => (await events()).filter((event) => event.type.startsWith('order/'));
+  const [intent, rejected] = await orderEvents();
+  const { clientOrderId } = intent!.data as { clientOrderId: string };
+  expect(rejected).toMatchObject({ type: 'order/rejected', data: { clientOrderId } });
+  await host.composeOf(session)!.append({ v: 2, type: 'risk/kill-switch', data: { latched: false, reason: 'reset' } });
+  await host.close(session);
+  await host.open(session);
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(orders).toHaveLength(0);
+  expect(broker.pending(session)).toHaveLength(0);
+  expect(await orderEvents()).toHaveLength(2);
+});
 
 it('does not send an approved order if stop completes while the risk snapshot is pending', async () => {
   const { request, wallet, orders, approve } = await awaitingApproval();
