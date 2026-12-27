@@ -27,6 +27,9 @@ test('安装 dsh-invest-app-industry-chain 后能打开产业链并保留世界'
 
   try {
     await mkdir(workspace, { recursive: true });
+    // 与仓库一致，明确拒绝可选脚本，避免 pnpm 11 在安装工作台时因未审批而退出。
+    await mkdir(profile, { recursive: true });
+    await writeFile(join(profile, 'pnpm-workspace.yaml'), 'allowBuilds:\n  bufferutil: false\n  ccxt: false\n');
     add('dsh-invest-workbench@1.0.10');
     add(world + '@0.1.5');
     expect(await version(world)).toBe('0.1.5');
