@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-usmart",
   "description": "盈立证券新加坡 · 美股 · 新加坡交易会话。仅实盘账户，支持限价委托。 | uSMART Singapore · US equities · Singapore session. Live accounts only with limit orders.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

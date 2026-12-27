@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-yahoo",
   "description": "全球股票、指数、外汇与加密货币的分钟至月线、批量报价、最新价推送、公司行动、复权收盘价、财报与热门榜。行情接口非官方，无需 API Key。 | Global equities, indices, FX and crypto. Candles, quotes, streaming tickers, corporate actions, adjusted closes, financials and trending symbols. Unofficial endpoints, no API key required.",
-  "version": "0.6.11",
+  "version": "0.6.12",
   "type": "module",
   "license": "MIT",
   "author": {
