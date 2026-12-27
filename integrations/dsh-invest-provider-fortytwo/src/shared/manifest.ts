@@ -1,5 +1,5 @@
 /**
- * `fortytwo` venue 的 manifest：一个身份 + 五个切面。
+ * `fortytwo` venue 的 manifest：一个身份 + 六个切面。
  *
  * 仅本地模拟盘（不调用链上合约）；不声明 `stream`
  * （没有公开 WS）；支持日线下载；不声明 `snapshot`（价格走
