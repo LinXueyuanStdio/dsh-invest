@@ -32,7 +32,15 @@ export const TICKET_CSS = `
   min-width: 0;
 }
 .dsh-invest-ticket[data-book="none"] .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr); }
-.dsh-invest-ticket-form { display: grid; gap: 6px; min-width: 0; }
+.dsh-invest-ticket-form {
+  /* 盘口高于表单时，剩余高度留在末尾，不能均摊给各行。 */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
 .dsh-invest-ticket-form > * { min-width: 0; }
 .dsh-invest-ticket-symbol { display: grid; gap: 5px; min-width: 0; }
 .dsh-invest-ticket-symbol-row { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
@@ -141,43 +149,63 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-type {
   display: flex;
   gap: 2px;
-  margin: 0 0 1px;
+  margin: 0;
   border-bottom: 1px solid var(--tk-line);
   flex-wrap: nowrap;
   height: 30px;
+  box-sizing: border-box;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
 .dsh-invest-ticket-type::-webkit-scrollbar { display: none; }
-.dsh-invest-ticket-type-option {
+.dsh-invest-ticket-type .dsh-invest-ticket-type-option {
+  min-height: 0;
+  min-width: 0;
   flex: 0 0 auto;
   white-space: nowrap;
-  height: 28px;
-  padding: 0 10px;
+  height: 100%;
+  padding: 0 9px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--tk-dim);
   font-size: 11.5px;
 }
-.dsh-invest-ticket-type-option:hover { color: var(--tk-text); }
-.dsh-invest-ticket-type-option[aria-pressed="true"] { color: var(--tk-text); border-bottom-color: var(--tk-text); }
+.dsh-invest-ticket-type .dsh-invest-ticket-type-option:hover { color: var(--tk-text); }
+.dsh-invest-ticket-type .dsh-invest-ticket-type-option[aria-pressed="true"] { color: var(--tk-text); border-bottom-color: var(--tk-text); }
+.dsh-invest-ticket-type[data-many] { display: grid; grid-template-columns: auto auto minmax(0, 1fr); }
+.dsh-invest-ticket-type[data-many] .dsh-invest-ticket-type-option { padding: 0 5px; }
+.dsh-invest-ticket-type .dsh-invest-ticket-more {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--tk-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.dsh-invest-ticket-more[data-active="true"] { color: var(--tk-text); border-bottom-color: currentColor; }
+.dsh-invest-ticket-more option { color: var(--tk-text); background: var(--tk-bg); }
 .dsh-invest-ticket-side {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border: 1px solid var(--tk-line);
   border-radius: 9px;
   background: var(--tk-bg-2);
 }
-.dsh-invest-ticket-side button { height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--tk-dim); font-size: 11.5px; font-weight: 650; }
+.dsh-invest-ticket-side button { display: grid; place-items: center; min-width: 0; min-height: 0; height: 30px; margin: 0; padding: 0; line-height: 1; border: 0; border-radius: 7px; background: transparent; color: var(--tk-dim); font-size: 11.5px; font-weight: 650; }
 .dsh-invest-ticket-side-buy[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-up) 16%, var(--tk-bg-3)); color: var(--tk-up); }
 .dsh-invest-ticket-side-sell[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-down) 16%, var(--tk-bg-3)); color: var(--tk-down); }
 .dsh-invest-ticket-size {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   padding: 6px 10px 5px;
   border: 1px solid var(--tk-line);
@@ -186,7 +214,7 @@ export const TICKET_CSS = `
 }
 .dsh-invest-ticket-size-top { display: flex; align-items: center; gap: 7px; }
 .dsh-invest-ticket-size-label { color: var(--tk-dim); font-size: 10px; }
-.dsh-invest-ticket-size-input { display: flex; align-items: center; gap: 6px; }
+.dsh-invest-ticket-size-input { min-width: 0; display: flex; align-items: center; gap: 6px; }
 .dsh-invest-ticket-size-input input {
   flex: 1 1 auto;
   width: auto;
@@ -202,7 +230,7 @@ export const TICKET_CSS = `
   letter-spacing: -.03em;
 }
 .dsh-invest-ticket-size-input input::placeholder { color: var(--tk-dim); }
-.dsh-invest-ticket-size-input > span { flex: 0 0 auto; color: var(--tk-dim); font-size: 10px; white-space: nowrap; }
+.dsh-invest-ticket-size-top [data-ticket-unit] { margin-left: auto; color: var(--tk-dim); font-size: 10px; white-space: nowrap; }
 .dsh-invest-ticket .dsh-invest-ticket-size-step {
   min-width: 0;
   min-height: 0;
@@ -221,10 +249,13 @@ export const TICKET_CSS = `
 }
 .dsh-invest-ticket-size-step:hover:not(:disabled) { border-color: var(--tk-line-2); color: var(--tk-text); }
 .dsh-invest-ticket-size-step:disabled { opacity: .4; cursor: not-allowed; }
-.dsh-invest-ticket-size-sub { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--tk-dim); font-family: var(--tk-mono); font-size: 9px; }
+.dsh-invest-ticket-size-sub { min-width: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--tk-dim); font-family: var(--tk-mono); font-size: 9px; }
 .dsh-invest-ticket-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
+.dsh-invest-ticket-quick > span { grid-column: 1 / -1; color: var(--tk-dim); font-size: 10px; }
 .dsh-invest-ticket-quick button {
-  height: 22px;
+  min-width: 0;
+  min-height: 0;
+  height: 26px;
   padding: 0 2px;
   border: 1px solid var(--tk-line);
   border-radius: 6px;
@@ -234,7 +265,10 @@ export const TICKET_CSS = `
   font-size: 9.5px;
   white-space: nowrap;
 }
-.dsh-invest-ticket-quick button:hover { border-color: var(--tk-line-2); color: var(--tk-text); }
+.dsh-invest-ticket-quick button:disabled { opacity: .45; cursor: default; }
+.dsh-invest-ticket-quick button:enabled:hover { border-color: var(--tk-line-2); color: var(--tk-text); }
+.dsh-invest-ticket-hint { margin: 0; color: var(--tk-muted); font-size: 10.5px; line-height: 1.4; }
+.dsh-invest-ticket-price select.dsh-invest-ticket-symbol-input { appearance: auto; }
 .dsh-invest-ticket-price {
   display: flex;
   align-items: center;
@@ -341,7 +375,7 @@ export const TICKET_CSS = `
 }
 .dsh-invest-ticket-option:hover { border-color: var(--tk-line-2); }
 .dsh-invest-ticket-option-title { color: var(--tk-muted); font-size: 10.5px; }
-.dsh-invest-ticket-option-key { margin-left: auto; color: var(--tk-dim); font-family: var(--tk-mono); font-size: 9.5px; }
+.dsh-invest-ticket-option .dsh-invest-ticket-switch { margin-left: auto; }
 .dsh-invest-ticket-option[aria-checked="true"] .dsh-invest-ticket-switch { background: color-mix(in srgb, var(--tk-green) 50%, var(--tk-line-2)); }
 .dsh-invest-ticket-option[aria-checked="true"] .dsh-invest-ticket-switch i { left: 14px; background: var(--tk-green); }
 .dsh-invest-ticket-footer {
@@ -545,21 +579,33 @@ export const TICKET_CSS = `
     line-height: 1.2;
   }
   .dsh-invest-ticket-symbol-code { overflow: hidden; text-overflow: ellipsis; }
-  .dsh-invest-ticket-type .dsh-invest-ticket-type-option,
-  .dsh-invest-ticket-side button { min-height: 0; height: 30px; }
+  .dsh-invest-ticket-form { gap: 5px; }
   .dsh-invest-ticket-footer {
     /* 窄屏摘要跟随表单滚动，避免遮住数量输入。 */
     position: static;
   }
   .dsh-invest-ticket-size { padding: 6px; }
   .dsh-invest-ticket-size-input { gap: 4px; }
-  .dsh-invest-ticket-size-input input { font-size: 17px; text-align: center; line-height: 1.3; }
+  .dsh-invest-ticket-size-input input { width: 0; font-size: 16px; text-align: center; line-height: 1.3; }
   .dsh-invest-ticket .dsh-invest-ticket-size-step { position: relative; width: 30px; height: 30px; font-size: 19px; }
   .dsh-invest-ticket-size-step::after { content: ""; position: absolute; inset: -5px -3px; }
+  .dsh-invest-ticket[data-ticket-kind="perp"] .dsh-invest-ticket-price,
+  .dsh-invest-ticket[data-ticket-kind="spot"] .dsh-invest-ticket-price {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 4px;
+  }
+  .dsh-invest-ticket-price-label { overflow-wrap: anywhere; }
+  .dsh-invest-ticket-price .dsh-invest-ticket-symbol-input { width: 100%; grid-column: 1 / -1; }
+  .dsh-invest-ticket[data-ticket-kind="perp"] .dsh-invest-ticket-price-label,
+  .dsh-invest-ticket[data-ticket-kind="spot"] .dsh-invest-ticket-price-label { grid-column: 1 / -1; }
+  .dsh-invest-ticket-price input { width: 100%; padding: 0; }
   .dsh-invest-ticket-price { min-height: 36px; box-sizing: border-box; padding: 4px 6px; gap: 4px; }
 }
 @container (max-width: 380px) {
   .dsh-invest-ticket-tpsl-fields { grid-template-columns: 1fr; }
+  .dsh-invest-ticket-book-head b { white-space: nowrap; }
+  .dsh-invest-ticket-book-head span { font-size: 8px; }
 }
 @container (max-width: 320px) {
   .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr); }

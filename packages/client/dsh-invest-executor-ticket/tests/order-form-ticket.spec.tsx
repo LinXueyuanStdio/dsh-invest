@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { OrderFormTicket } from '../src/OrderFormTicket.tsx';
@@ -263,4 +264,32 @@ it('标的搜索入口同样显示名称和代码', () => {
   const picker = /data-ticket-instrument-picker[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? '';
   expect(picker).toContain('富春股份');
   expect(picker).toContain('603667');
+});
+
+it('多类型时保留限价和市价，切换条件单时重置不支持的有效期和只挂单', () => {
+  const form = {
+    ...TEST_FORM,
+    entries: [
+      { type: 'limit', fields: ['price', 'postOnly', 'timeInForce'] as const, timeInForces: ['GTC', 'IOC'] as const },
+      { type: 'market', fields: [] as const },
+      { type: 'stop-limit', fields: ['triggerPrice', 'price'] as const },
+      { type: 'stop-market', fields: ['triggerPrice'] as const },
+    ],
+  };
+  const changes: unknown[] = [];
+  const props = formTicketProps({
+    form, draft: { qty: '100', price: '10', timeInForce: 'IOC', postOnly: true },
+    onChange: next => changes.push(next),
+  });
+  const view = mount(<OrderFormTicket {...props} />);
+  expect(view.query('button[data-ticket-type-option="market"]')).not.toBeNull();
+  expect(view.query('button[data-ticket-type-option="limit"]')).not.toBeNull();
+  const menu = view.query('[data-ticket-type-select]') as HTMLSelectElement;
+  expect(menu.options).toHaveLength(3);
+  act(() => {
+    menu.value = 'stop-limit';
+    menu.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(changes).toEqual([{ ...props.draft, type: 'stop-limit', timeInForce: 'GTC', postOnly: false }]);
+  view.unmount();
 });

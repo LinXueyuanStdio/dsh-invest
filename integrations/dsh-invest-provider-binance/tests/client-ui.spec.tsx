@@ -108,7 +108,9 @@ it('renders the Binance perp ticket with open/close, leverage, price/qty and two
     expect(html).toContain('开多');
     expect(html).toContain('开空');
     expect(html).toContain('20x');
-    expect(html).toContain('可用');
+    expect(html).toContain('权益');
+    expect(html.match(/dsh-invest-binance-perp-stats/g)).toHaveLength(1);
+    expect(html).toContain('25%');
     expect(html).toContain('BTCUSDT Perpetual (BTCUSDT)');
   } finally {
     cleanup?.();

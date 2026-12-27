@@ -5,7 +5,7 @@ import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
   executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
   orderFormEntryOf, orderFormIssueField, orderFormReferencePriceOf, orderFormValidation,
-  unitNotional, type OrderFormDraft, type OrderFormErrorCode,
+  quantityAtStep, unitNotional, type OrderFormDraft, type OrderFormErrorCode,
 } from './order-form.ts';
 import type { OrderBookLevel } from './OrderBook.tsx';
 import { MarketRail, type TicketTicker } from './MarketRail.tsx';
@@ -196,13 +196,6 @@ function displayPrice(value: number, tick: number | undefined): string {
   return String(Number(value.toFixed(8)));
 }
 
-function currencyMark(unit: string): string {
-  if (unit === 'USDT' || unit === 'USDC' || unit === 'USD') return '$';
-  if (unit === 'HKD') return 'HK$';
-  if (unit === 'CNY') return '¥';
-  return unit;
-}
-
 function unitOf(t: Translate, form: OrderForm, kind: string, instrument: string, quantityUnit: OrderForm['quantity']['unit'] = form.quantity.unit): string {
   if (kind === 'prediction' || quantityUnit === 'contract') return t('executor.ticket.unit.contract');
   if (kind === 'fx') {
@@ -376,6 +369,9 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const bookMid = marketReference ?? tickerMid;
 
   const visibleEntries = orderFormEntries(form);
+  const groupTypes = visibleEntries.length > 3 && visibleEntries.some(option => option.type === 'limit')
+    && visibleEntries.some(option => option.type === 'market');
+  const isBasic = (type: string) => type === 'limit' || type === 'market';
   const entry = orderFormEntryOf(form, draft.type);
   const fields = new Set(entry?.fields ?? []);
   const timeInForces = entry?.timeInForces ?? ['GTC'];
@@ -457,19 +453,14 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     const next = orderFormEntryOf(form, type);
     const allowed = next?.timeInForces ?? ['GTC'];
     const sessions = next?.sessions ?? [];
-    update({
-      type,
-      ...(fields.has('timeInForce') && !allowed.includes(draft.timeInForce) ? { timeInForce: allowed[0]! } : {}),
+    setTouched(false);
+    onChange({
+      ...draft, type,
+      postOnly: next?.fields.includes('postOnly') === true && draft.postOnly,
+      ...(!allowed.includes(draft.timeInForce) ? { timeInForce: allowed[0]! } : {}),
       ...(fields.has('session') && sessions.length > 0 && !sessions.some((option) => option.value === draft.session)
         ? { session: sessions[0]!.value } : {}),
     });
-  }
-
-  function applyQuick(amount: number): void {
-    if (quickPrice === undefined || quickPrice <= 0) return;
-    const raw = quantityUnit === 'quote' ? amount : amount / quickPrice;
-    const rounded = Math.floor(raw * 1_000_000) / 1_000_000;
-    editQty(String(rounded));
   }
 
   function stepQuantity(direction: 1 | -1): void {
@@ -480,7 +471,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     const raw = current + direction * step;
     const base = min > 0 ? min : 0;
     const snapped = base + Math.round((raw - base) / step) * step;
-    editQty(String(Math.max(min, snapped)));
+    editQty(String(Number(Math.max(min, snapped).toPrecision(14))));
   }
 
   async function pickSymbol(): Promise<void> {
@@ -523,6 +514,11 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
       {limitLabel === undefined ? null : <span className="dsh-invest-ticket-product-band">{limitLabel}</span>}
     </div>
   );
+  const displayFields = (entry?.fields ?? []).filter(field => amend === undefined || field === 'price');
+  if (displayFields.includes('triggerPrice') && displayFields.includes('price')) {
+    displayFields.splice(displayFields.indexOf('triggerPrice'), 1);
+    displayFields.unshift('triggerPrice');
+  }
   const draftTypeLabel = visibleEntries.find((option) => option.type === draft.type) ?? { type: draft.type };
 
   return (
@@ -608,8 +604,8 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
           </div>
           ) : null}
           {amend === undefined ? (
-          <div className="dsh-invest-ticket-type" role="group" aria-label={t('executor.ticket.orderType')} data-ticket-type={draft.type}>
-            {visibleEntries.map((option) => (
+          <div className="dsh-invest-ticket-type" role="group" aria-label={t('executor.ticket.orderType')} data-ticket-type={draft.type} data-many={groupTypes ? '' : undefined}>
+            {visibleEntries.filter(option => !groupTypes || isBasic(option.type)).map((option) => (
               <button
                 key={option.type}
                 className="dsh-invest-ticket-type-option"
@@ -621,6 +617,21 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                 {typeWord(t, option)}
               </button>
             ))}
+            {groupTypes ? (
+              <select
+                className="dsh-invest-ticket-more"
+                aria-label={t('executor.ticket.moreTypes')}
+                data-ticket-type-select
+                data-active={!isBasic(draft.type)}
+                value={isBasic(draft.type) ? '' : draft.type}
+                onChange={(event) => chooseType(event.target.value)}
+              >
+                <option value="" disabled>{t('executor.ticket.moreTypes')}</option>
+                {visibleEntries.filter(option => !isBasic(option.type)).map(option => (
+                  <option key={option.type} value={option.type} data-ticket-type-option={option.type}>{typeWord(t, option)}</option>
+                ))}
+              </select>
+            ) : null}
           </div>
           ) : null}
           {hasMarketRail ? (
@@ -643,7 +654,13 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             </button>
           </div>
           ) : null}
-          {(amend === undefined ? entry?.fields ?? [] : (entry?.fields ?? []).filter((field) => field === 'price')).map((field) => {
+          {amend === undefined && (fields.has('triggerPrice') || fields.has('trailingPercent')) ? (
+            <p className="dsh-invest-ticket-hint" role="note">
+              {fields.has('trailingPercent') ? t('executor.ticket.hint.trailing')
+                : fields.has('price') ? t('executor.ticket.hint.triggerLimit') : t('executor.ticket.hint.triggerMarket')}
+            </p>
+          ) : null}
+          {displayFields.map((field) => {
             if (field === 'price') {
               return (
                 <label key={field} className="dsh-invest-ticket-price">
@@ -710,7 +727,6 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                   onClick={() => update({ postOnly: !draft.postOnly })}
                 >
                   <span className="dsh-invest-ticket-option-title">{t('executor.ticket.postOnly')}</span>
-                  <span className="dsh-invest-ticket-option-key">postOnly</span>
                   <span className="dsh-invest-ticket-switch" aria-hidden="true"><i /></span>
                 </button>
               );
@@ -727,7 +743,6 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                   onClick={() => update({ reduceOnly: !draft.reduceOnly })}
                 >
                   <span className="dsh-invest-ticket-option-title">{t('executor.ticket.reduceOnly')}</span>
-                  <span className="dsh-invest-ticket-option-key">reduceOnly</span>
                   <span className="dsh-invest-ticket-switch" aria-hidden="true"><i /></span>
                 </button>
               );
@@ -768,6 +783,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
           <label className="dsh-invest-ticket-size">
             <span className="dsh-invest-ticket-size-top">
               <span className="dsh-invest-ticket-size-label">{qtyLabel}</span>
+              <span data-ticket-unit>{unit}</span>
               {amend === undefined ? null : (
                 <span className="dsh-invest-ticket-amend-was" data-ticket-amend-qty-was> · {t('executor.ticket.amend.wasQty', { qty: amend.originalQty })}</span>
               )}
@@ -793,7 +809,6 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                   onClick={() => { stepQuantity(1); }}
                 >+</button>
               ) : null}
-              <span data-ticket-unit>{unit}</span>
             </span>
             <span className="dsh-invest-ticket-size-sub">
               {displayNotional === undefined ? null : (
@@ -809,9 +824,14 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             </span>
             {quickEnabled && amend === undefined ? (
               <span className="dsh-invest-ticket-quick" data-ticket-quick>
-                {quickAmounts.map((amount) => (
-                  <button key={amount} type="button" onClick={() => applyQuick(amount)}>{currencyMark(form.currency)}{amount}</button>
-                ))}
+                <span>{t('executor.ticket.amount')} · {form.currency}</span>
+                {quickAmounts.map((amount) => {
+                  const qty = quantityUnit === 'quote' ? amount : quantityAtStep(amount / quickPrice, form.quantity);
+                  return (
+                    <button key={amount} type="button" disabled={quantityUnit !== 'quote' && (qty <= 0 || qty < form.quantity.minQty)}
+                      onClick={() => editQty(String(qty))}>{amount}</button>
+                  );
+                })}
               </span>
             ) : null}
             {qtyIssue === undefined ? null : (

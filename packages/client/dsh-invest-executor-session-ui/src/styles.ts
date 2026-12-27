@@ -2111,7 +2111,7 @@ export const SESSION_UI_CSS = `
   min-width: 0;
 }
 .dsh-invest-executor-session-order-chart { display: none; min-width: 0; }
-.dsh-invest-executor-session-order-main { min-width: 0; }
+.dsh-invest-executor-session-ticket-main { min-width: 0; }
 .dsh-invest-executor-session-order-split { display: none; }
 /*
  * 下单页宽屏三栏：图 | 表单 | 盘口（表单和盘口仍在 ticket 自己的两列里）。
@@ -2164,7 +2164,7 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-dock[data-dock-active="order"] .dsh-invest-executor-session-dock-body {
   /* 下单票据比持仓/挂单长：两列的下单页在窄 dock 里需要更多可视高度。 */
-  max-height: clamp(320px, 50vh, 460px);
+  max-height: clamp(320px, 68dvh, 640px);
 }
 .dsh-invest-executor-session-dock-body::-webkit-scrollbar { width: 9px; }
 .dsh-invest-executor-session-dock-body::-webkit-scrollbar-thumb { background: var(--ex-line-2); border: 3px solid var(--ex-panel); border-radius: 999px; }

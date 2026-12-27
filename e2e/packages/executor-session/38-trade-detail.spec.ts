@@ -441,6 +441,16 @@ test.describe('执行会话触屏布局', () => {
     await ticket.locator('[data-ob-asks] [data-ob-price]').last().tap();
     await expect(limit).toHaveValue(/^\d+(?:\.\d+)?$/);
     await expect(ticket.locator('[data-ticket-side-buy]')).toHaveAttribute('aria-pressed', 'true');
+    const gaps = await ticket.evaluate(root => {
+      const box = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+      const tabs = box('[data-ticket-type]');
+      const side = box('.dsh-invest-ticket-side');
+      const buy = box('[data-ticket-side-buy]');
+      return [tabs.top - box('.dsh-invest-ticket-symbol').bottom, side.top - tabs.bottom,
+        buy.top - side.top, side.bottom - buy.bottom, buy.left - side.left];
+    });
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(6);
     await shell.screenshot({ path: testInfo.outputPath('session-ticket-390.png') });
 
     // 低高度下覆盖标题和页签，首尾可滚动到，状态栏始终在面板外。
@@ -479,9 +489,41 @@ test.describe('执行会话触屏布局', () => {
     await limit.fill('');
     await ticket.locator('[data-ob-bids] [data-ob-price]').first().tap();
     await expect(limit).toHaveValue(/^\d+(?:\.\d+)?$/);
-    await page.locator('[data-dock-body]').evaluate(el => { el.scrollTop = 0; });
-    await page.setViewportSize({ width: 760, height: 360 });
+    const type = ticket.locator('[data-ticket-type-select]');
+    const shell = page.locator('[data-session-shell]');
     const body = page.locator('[data-dock-body]');
+    async function captureTicket(name: string) {
+      await body.evaluate(el => { el.scrollTop = 0; });
+      await shell.screenshot({ animations: 'disabled', path: testInfo.outputPath(name) });
+    }
+    await captureTicket('perp-wide.png');
+    await page.setViewportSize({ width: 390, height: 850 });
+    await ticket.locator('[data-ticket-percent-stop="25"]').tap();
+    await expect(ticket.locator('[data-ticket-order-qty]')).toHaveText(/[0-9]/);
+    const symbolSize = await ticket.locator('.dsh-invest-binance-perp-symbol-name').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    expect(symbolSize).toBeGreaterThanOrEqual(14);
+    await captureTicket('perp-mobile.png');
+    await expect(ticket.locator('[data-ticket-submit-short]')).toBeInViewport({ ratio: 0.99 });
+    await ticket.locator('[data-ticket-post-only]').check();
+    await expect(ticket.locator('[data-ticket-tif]')).toBeDisabled();
+    for (const [name, price, trigger, trailing] of [
+      ['stop-limit', 1, 1, 0], ['stop-market', 0, 1, 0],
+      ['take-profit-limit', 1, 1, 0], ['take-profit-market', 0, 1, 0],
+      ['trailing-stop', 0, 0, 1], ['market', 0, 0, 0], ['limit', 1, 0, 0],
+    ] as const) {
+      await type.selectOption(name);
+      await expect(limit).toHaveCount(price);
+      await expect(ticket.locator('[data-ticket-trigger]')).toHaveCount(trigger);
+      await expect(ticket.locator('[data-ticket-trailing]')).toHaveCount(trailing);
+      await expect(ticket.locator('[data-ticket-post-only]')).toHaveCount(name === 'limit' ? 1 : 0);
+      if (name === 'stop-limit' || name === 'trailing-stop') {
+        await captureTicket(`perp-${name}.png`);
+      }
+    }
+    await expect(ticket.locator('[data-ticket-post-only]')).not.toBeChecked();
+    await expect(ticket.locator('[data-ticket-tif]')).toBeEnabled();
+    await body.evaluate(el => { el.scrollTop = 0; });
+    await page.setViewportSize({ width: 760, height: 360 });
     const submit = ticket.locator('[data-ticket-submit-short]');
     await expect(submit).not.toBeInViewport();
     await body.evaluate(el => { el.scrollTop = el.scrollHeight; });

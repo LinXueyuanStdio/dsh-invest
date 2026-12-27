@@ -368,7 +368,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
             onPointerCancel={endChartResize}
             onKeyDown={keyChartResize}
           />
-          <div className="dsh-invest-executor-session-order-main" data-order-main>{dock.order}</div>
+          <div className="dsh-invest-executor-session-ticket-main" data-order-main>{dock.order}</div>
         </div>
       )
     : ui.dockTab === 'positions' ? dock.positions : dock.orders;

@@ -125,6 +125,13 @@ function decimalOf(text: string): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
+/** 快捷金额、比例换算向下取整，不足最小量时保留原值供提示，避免自动加仓。 */
+export function quantityAtStep(qty: number, { minQty, step }: OrderForm['quantity']): number {
+  if (!(step > 0) || qty < minQty) return qty;
+  const units = Math.floor(Number(((qty - minQty) / step).toPrecision(14)));
+  return Number((minQty + units * step).toPrecision(14));
+}
+
 function onStep(value: number, minQty: number, step: number): boolean {
   const base = minQty > 0 ? minQty : 0;
   const units = (value - base) / step;
