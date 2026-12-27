@@ -173,7 +173,11 @@ function ReviewAmounts({ t, draft }: { t: Translate; draft: ReviewedAutomation }
   const { plan, budget, notional, reserved, currency, reserveCurrency, step, priceStep, leverageMax } = preview;
   const unit = t(`executor.ticket.unit.${preview.unit}`);
   return <>
-    <p>{t('executor.automation.amounts', { notional, budget, currency, reserved, reserveCurrency })}</p>
+    <dl data-auto-amounts>
+      <div><dt>{t('executor.automation.notional')}</dt><dd>{notional} {currency}</dd></div>
+      <div><dt>{t('executor.automation.limit')}</dt><dd>{budget} {currency}</dd></div>
+      <div><dt>{t('executor.automation.funds')}</dt><dd>{reserved} {reserveCurrency}</dd></div>
+    </dl>
     <p>{[
       t('executor.automation.unit', { unit }),
       step !== undefined && t('executor.automation.step', { value: step }),
@@ -202,6 +206,7 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
   const [reduceOnly, setReduceOnly] = useState(false);
   const [direction, setDirection] = useState<'above' | 'below'>('above');
   const [review, setReview] = useState<ReviewedAutomation>();
+  const [units, setUnits] = useState<Pick<AutomationPreview, 'unit' | 'currency'>>();
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const executor = executors.find((entry) => entry.accountId === accountId)!;
@@ -220,6 +225,21 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
     const values = new FormData(form);
     const n = (field: string): number => Number(values.get(field));
     const ticker = executor.tickers.length ? selectedTicker : String(values.get('ticker') ?? '').trim();
+    const invalid = (name: string, message: string) => {
+      const input = form.elements.namedItem(name);
+      if (input instanceof HTMLInputElement) {
+        input.focus();
+        input.setCustomValidity(message);
+        input.reportValidity();
+        input.setCustomValidity('');
+      } else form.querySelector<HTMLButtonElement>('[data-auto-ticker] button')?.focus();
+      setError(message);
+    };
+    if (!isAutomationTicker(ticker)) return invalid('ticker', t('executor.automation.invalid'));
+    if (kind === 'grid' && n('upper') <= n('lower')) return invalid('upper', t('executor.automation.upperError'));
+    for (const name of ['qty', 'lower', 'threshold', 'price', 'budget']) {
+      if (values.get(name) && n(name) <= 0) return invalid(name, t('executor.automation.invalid'));
+    }
     const qty = n('qty');
     const price = n('price');
     const contract: AutomationContract | undefined = derivative
@@ -237,10 +257,9 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
       const plan = parseAutomationPlan(input);
       parseAutomationContract(executor.marketType, plan, contract);
       const budget = parseAutomationBudget(values.get('budget') === '' ? undefined : n('budget'));
-      if (!isAutomationTicker(ticker)) { setError(t('executor.automation.invalid')); return; }
       if (derivative && budget === undefined) { setError(t('executor.automation.requiredBudget')); return; }
       if (!derivative && budget !== undefined && budget * (1 + 8 * Number.EPSILON) < automationBudget(plan)) {
-        setError(t('executor.automation.lowBudget'));
+        invalid('budget', t('executor.automation.lowBudget'));
         return;
       }
       setError('');
@@ -261,6 +280,7 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
         setError(t('executor.automation.previewFailed'));
         return;
       }
+      setUnits(preview);
       setReview({ ...draft, reviewed: preview });
     } catch (reason) {
       setError(t('executor.automation.failed', { error: automationFailure(t, reason) }));
@@ -272,27 +292,29 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
         event.preventDefault();
         if (!review && !checking) void prepare(event.currentTarget);
       }}>
-        <fieldset disabled={checking}>
-          <Choice label={t('executor.automation.account')} value={accountId}
-            options={executors.map((entry) => ({ id: entry.accountId, label: accountText(t, entry) }))}
-            onChange={(id) => {
-              setAccountId(id); setSelectedTicker(''); setPosition('long'); setReduceOnly(false); setCashSide('buy'); setError('');
-            }} />
-          <div data-auto-fields key={accountId}>
-            <Choice<Kind> label={t('executor.automation.kind')} value={kind}
-              onChange={(value) => { setKind(value); setReduceOnly(false); setError(''); }}
-              options={(['grid', 'condition', 'dca', 'twap', 'vwap'] as const).map((id) => ({
-                id, label: id === 'dca' && derivative ? t('executor.automation.dcaContract') : t(`executor.automation.${id}`),
-              }))} />
-            {executor.tickers.length ? <Choice label={t('executor.automation.ticker')}
-              value={selectedTicker || t('executor.automation.pick')} onChange={setSelectedTicker}
-              options={executor.tickers.map((id) => ({ id, label: id }))} /> : <label data-auto-field>
-              <span>{t('executor.automation.ticker')}</span>
-              <Input name="ticker" required maxLength={100} autoComplete="off" spellCheck={false} />
-            </label>}
+        <fieldset disabled={checking} onInput={() => setError('')}>
+          <div data-auto-fields>
+            <Choice label={t('executor.automation.account')} value={accountId}
+              options={executors.map((entry) => ({ id: entry.accountId, label: accountText(t, entry) }))}
+              onChange={(id) => {
+                setUnits(undefined); setAccountId(id); setSelectedTicker(''); setPosition('long'); setReduceOnly(false); setCashSide('buy'); setError('');
+              }} />
+            <div data-auto-ticker key={accountId}>
+              {executor.tickers.length ? <Choice label={t('executor.automation.ticker')}
+                value={selectedTicker || t('executor.automation.pick')} onChange={(value) => { setUnits(undefined); setSelectedTicker(value); }}
+                options={executor.tickers.map((id) => ({ id, label: id }))} /> : <label data-auto-field>
+                <span>{t('executor.automation.ticker')}</span>
+                <Input name="ticker" onChange={() => setUnits(undefined)} required maxLength={100} autoComplete="off" spellCheck={false} />
+              </label>}
+            </div>
           </div>
-          <div data-auto-fields key={kind + ':' + accountId}>
-            {derivative && <>
+          <Choice<Kind> label={t('executor.automation.kind')} value={kind}
+            onChange={(value) => { setKind(value); setReduceOnly(false); setError(''); }}
+            options={(['grid', 'condition', 'dca', 'twap', 'vwap'] as const).map((id) => ({
+              id, label: id === 'dca' && derivative ? t('executor.automation.dcaContract') : t(`executor.automation.${id}`),
+            }))} />
+          <div data-auto-group key={kind + ':' + accountId}>
+            {derivative && <div data-auto-fields>
               <Choice<'long' | 'short'> label={t('executor.automation.position')} value={position} onChange={setPosition}
                 options={(['long', 'short'] as const).map((id) => ({ id, label: t(`executor.ticket.position.${id}`) }))} />
               {field('leverage', 1, 125, t('executor.ticket.leverage'))}
@@ -300,8 +322,11 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
                 <span>{t('executor.automation.reduceOnly')}</span>
                 <div><Switch label={t('executor.automation.reduceOnly')} checked={reduceOnly} onChange={setReduceOnly} /></div>
               </div>}
+            </div>}
+            {kind === 'grid' && <>
+              <div data-auto-fields>{field('lower')}{field('upper')}</div>
+              <div data-auto-fields>{field('levels', 1, 100)}{field('cycles', 1, 1000)}</div>
             </>}
-            {kind === 'grid' && <>{field('lower')}{field('upper')}{field('levels', 1, 100)}{field('cycles', 1, 1000)}</>}
             {kind === 'condition' && <>
               <Choice<'above' | 'below'> label={t('executor.automation.direction')} value={direction} onChange={setDirection}
                 options={(['above', 'below'] as const).map((id) => ({ id, label: t(`executor.automation.${id}`) }))} />
@@ -310,9 +335,8 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
             {!derivative && canReduce &&
               <Choice<'buy' | 'sell'> label={t('executor.ticket.side')} value={cashSide} onChange={setCashSide}
                 options={(['buy', 'sell'] as const).map((id) => ({ id, label: t(`executor.ticket.side.${id}`) }))} />}
-            {field('qty', 0, undefined, t(vwap ? 'executor.automation.totalQty' : 'executor.automation.qty'))}
             {kind !== 'grid' && field('price')}
-            {scheduled && <>{field('count', 1, 1000)}{field('interval', 1, 31_536_000)}</>}
+            {scheduled && <div data-auto-fields>{field('count', 1, 1000)}{field('interval', 1, 31_536_000)}</div>}
             {vwap && <>
               <label data-auto-field>
                 <span>{t('executor.automation.vwapCount')}</span>
@@ -323,10 +347,14 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
                 <Input name="interval" type="number" min={1} step={1} defaultValue={1} required />
               </label>
             </>}
-            <label data-auto-field>
-              <span>{t(derivative ? 'executor.automation.requiredBudget' : 'executor.automation.optionalBudget')}</span>
-              <Input name="budget" type="number" min={0} step="any" required={derivative} />
-            </label>
+            <div data-auto-fields>
+              {field('qty', 0, undefined, t(vwap ? 'executor.automation.totalQty' : 'executor.automation.qty') + (units ? ' · ' + t(`executor.ticket.unit.${units.unit}`) : ''))}
+              <label data-auto-field>
+                <span>{t(derivative ? 'executor.automation.requiredBudget' : 'executor.automation.optionalBudget')}{units && ' · ' + units.currency}</span>
+                <Input name="budget" type="number" min={0} step="any" required={derivative} />
+              </label>
+            </div>
+            {!units && <small>{t('executor.automation.checkUnit')}</small>}
           </div>
           <p>{kind === 'grid' && derivative ? t('executor.automation.grid.contract') :
             t(`executor.automation.${scheduled ? 'schedule' : kind}.help`)}</p>
@@ -339,22 +367,24 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
         </fieldset>
       </form>
       {review && <div data-auto-review>
-        <b>{strategyLabel(t, review)} · {review.instrument.ticker}</b>
-        <div>{accountText(t, executor)}</div>
+        <b data-auto-mode={executor.mode}>{accountText(t, executor)}</b>
+        <b>{review.instrument.ticker} · {strategyLabel(t, review)}</b>
         <PlanFacts t={t} item={review} />
         <ReviewAmounts t={t} draft={review} />
-        {derivative && <p data-auto-warning>{t('executor.automation.contractRisk')}</p>}
-        {live && <p data-auto-warning>{t('executor.automation.liveRisk')}</p>}
         <p>{t('executor.automation.scope')}</p>
         <p>{t('executor.automation.stopHint')}</p>
-        <div data-auto-row>
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setReview(undefined)}>
-            {t('executor.automation.edit')}
-          </Button>
-          <Button type="button" size="sm" variant="primary" data-auto-start disabled={busy}
-            onClick={() => start(live ? { ...review, confirmLive: true } : review)}>
-            {t(live ? 'executor.automation.startLive' : 'executor.automation.start')}
-          </Button>
+        <div data-auto-confirm>
+          {derivative && <p data-auto-warning>{t('executor.automation.contractRisk')}</p>}
+          {live && <p data-auto-warning>{t('executor.automation.liveRisk')}</p>}
+          <div data-auto-row>
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setReview(undefined)}>
+              {t('executor.automation.edit')}
+            </Button>
+            <Button type="button" size="sm" variant="primary" data-auto-start disabled={busy}
+              onClick={() => start(live ? { ...review, confirmLive: true } : review)}>
+              {t(live ? 'executor.automation.startLive' : 'executor.automation.start')}
+            </Button>
+          </div>
         </div>
       </div>}
     </>
@@ -449,11 +479,13 @@ function StrategyList({ t, executors, sessionId }: {
           <Button type="button" variant="outline" size="sm" disabled={busy}
             onClick={() => void submit({ action: 'stop', id: item.id })}>{t('executor.automation.stop')}</Button>}
       </div>
-      <div>{accountText(t, executors.find((executor) => executor.accountId === item.accountId)!)}</div>
-      <PlanFacts t={t} item={item} />
       <div>{progressText(t, item)}</div>
+      <details><summary>{t('executor.automation.details')}</summary>
+        <div>{accountText(t, executors.find((executor) => executor.accountId === item.accountId)!)}</div>
+        <PlanFacts t={t} item={item} />
+      </details>
       {item.reason && <div data-auto-warning>{automationProblem(t, item.reason) ??
-        t('executor.automation.checkOrders', { reason: item.reason })}</div>}
+        t('executor.automation.checkOrders', { reason: item.reason })} {t('executor.automation.next')}</div>}
     </div>
   );
 
