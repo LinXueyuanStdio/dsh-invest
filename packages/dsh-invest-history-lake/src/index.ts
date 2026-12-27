@@ -13,6 +13,8 @@ interface DailyLakeOptions {
   readonly weightPerMinute: number;
   /** 仅当上游能明确区分空窗口与请求失败时启用。 */
   readonly emptyIsVerified?: boolean;
+  /** 落盘价格必须跨下载窗口保持同一基准。 */
+  readonly adjust?: 'none' | 'hfq';
 }
 
 /** 单市场插件显式接入。协议、鉴权、复权和交易日期的解析留在原 history 切面。 */
@@ -29,7 +31,8 @@ export function withDailyLake(manifest: VenueManifest, options: DailyLakeOptions
     ? { timezone: clock.timezone, sessions: clock.sessions, holidays: clock.holidays ?? [], weekdaysOnly: true }
     : { timezone: 'UTC', sessions: [{ open: '00:00', close: '24:00' }], holidays: [] };
   const common = { id, marketTypes: [marketType], kinds: ['trade'] as const, calendar, timeframes: ['1d'] as const };
-  const adjust = history.caps.adjust.includes('none') ? 'none' : history.caps.adjust[0];
+  const adjust = options.adjust ?? (history.caps.adjust.includes('none') ? 'none' : history.caps.adjust[0]);
+  if (!adjust || !history.caps.adjust.includes(adjust)) throw new TypeError(`${id}: unsupported adjustment basis`);
   const pageSize = Math.min(90, history.caps.pageSize);
   const lake: LakeFacet = {
     caps: {

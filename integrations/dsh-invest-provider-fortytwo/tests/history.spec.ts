@@ -17,9 +17,11 @@ describe('fortytwo history', () => {
       from: 1_780_876_800_000, to: 1_780_963_200_000, limit: 2,
     } as const;
     expect((await driver.bars.fetchBars(request)).records.map((bar) => bar.close)).toEqual([0.02, 0.025]);
-    const failed = fortytwoManifests()[0]!.facets.lake!.create(fakePort(() => ({ status: 200, body: {} })));
-    if (!('bars' in failed)) throw new Error('expected one driver');
-    await expect(failed.bars.fetchBars(request)).rejects.toMatchObject({ code: 'upstream-error' });
+    for (const body of [{}, { data: [{ t: 1780876800, o: 0.019, h: 0.021, l: 0.017 }] }]) {
+      const failed = fortytwoManifests()[0]!.facets.lake!.create(fakePort(() => ({ status: 200, body })));
+      if (!('bars' in failed)) throw new Error('expected one driver');
+      await expect(failed.bars.fetchBars(request)).rejects.toMatchObject({ code: 'upstream-error' });
+    }
   });
 
   it('秒转毫秒、升序返回，并带上成交量', async () => {

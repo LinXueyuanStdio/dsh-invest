@@ -355,8 +355,13 @@ export function openLakeCache(options: Options): LakeCache {
       const row = db.prepare('SELECT * FROM series_state WHERE series_id=?').get(seriesId) as Row | undefined;
       return row === undefined ? undefined : rowToState(row);
     },
-    allSeries(): SeriesState[] {
-      const rows = db.prepare('SELECT * FROM series_state ORDER BY series_id').all() as Row[];
+    allSeries(options?: { tradableOnly?: boolean }): SeriesState[] {
+      const marks = TRADABLE_STATUSES.map(() => '?').join(',');
+      const rows = options?.tradableOnly
+        ? db.prepare(`SELECT s.* FROM series_state s JOIN instrument i
+            ON i.venue=s.venue AND i.market_type=s.market_type AND i.symbol=s.symbol
+            WHERE lower(trim(i.status)) IN (${marks}) ORDER BY s.series_id`).all(...TRADABLE_STATUSES) as Row[]
+        : db.prepare('SELECT * FROM series_state ORDER BY series_id').all() as Row[];
       return rows.map(rowToState);
     },
     setFacts(seriesId: string, facts: SeriesFacts, key?: SeriesKey): void {

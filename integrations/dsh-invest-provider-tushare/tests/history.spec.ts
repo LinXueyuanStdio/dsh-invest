@@ -119,7 +119,7 @@ function fixtures(overrides: FixtureOverrides = {}): RecordedPort {
 }
 
 describe('tushare history：日线与时间戳', () => {
-  it('沪市下载走原凭据和前复权，使用交易所对应的代码', async () => {
+  it('沪市下载走原凭据和后复权，使用交易所对应的代码', async () => {
     const venue = tushareManifests({
       now: () => NOW, environment: () => ({ TUSHARE_TOKEN: 'test-token-not-real' }),
     }).find((entry) => entry.id === SH_VENUE.venue)!;
@@ -130,8 +130,9 @@ describe('tushare history：日线与时间戳', () => {
       from: D.mon, to: D.fri, limit: 5,
     });
     expect(page.records.map((bar) => bar.eventTime)).toEqual([D.mon, D.tue, D.wed, D.thu, D.fri]);
-    expect(page.records[0]!.close).toBeCloseTo(8);
-    expect(page.records.at(-1)!.close).toBeCloseTo(10);
+    expect(driver.bars.emptyIsVerified).toBe(false);
+    expect(page.records[0]!.close).toBeCloseTo(10);
+    expect(page.records.at(-1)!.close).toBeCloseTo(12.5);
   });
 
   it('日线时间戳是交易日 00:00 UTC，且升序', async () => {

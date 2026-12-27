@@ -104,7 +104,7 @@ export function nseHistoryFacet(options: HistoryOptions = {}): HistoryFacet {
           const row = rows?.get(code);
           if (row === undefined) continue;
           const bar = barOf(row, batch[offset]!);
-          if (bar === undefined) continue;
+          if (bar === undefined) throw new NseError('upstream-error', 'NSE 日线价格列不完整');
           if (bar.eventTime < from || bar.eventTime > to) continue;
           collected.set(bar.eventTime, bar);
         }

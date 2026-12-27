@@ -110,7 +110,8 @@ export function krxHistoryFacet(options: HistoryOptions = {}): HistoryFacet {
         }
         const parsed = pricePageOf(response.body);
         // 正常是 `00`;密钥错误/配额用尽会带自己的码,直接抛出来比空图有用。
-        if (parsed.code !== '' && parsed.code !== '00') {
+        if (parsed.code === '') throw new KrxError('upstream-error', '公共数据门户日线响应结构不完整');
+        if (parsed.code !== '00') {
           throw new KrxError('upstream-error', `公共数据门户回应 ${parsed.code}:${parsed.message}`);
         }
         total = parsed.total;

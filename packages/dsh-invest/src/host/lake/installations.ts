@@ -87,7 +87,7 @@ export function listInstallations(
   for (const row of deps.cache.instrumentMarkets()) catalog.set(marketKeyOf(row.venue, row.marketType), row.count);
   const markets = new Map<string, MarketAgg>();
   const recentFloor = now - 2 * 24 * 60 * 60 * 1_000;
-  for (const state of deps.cache.allSeries()) {
+  for (const state of deps.cache.allSeries({ tradableOnly: true })) {
     const key = seriesKeyOf(state);
     if (key === undefined) continue;
     const id = marketKeyOf(key.venue, key.marketType);

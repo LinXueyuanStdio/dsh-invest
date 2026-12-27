@@ -20,6 +20,7 @@
  */
 
 import { stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { sendError, sendJson, readBody, type HttpRequestLike, type HttpResponseLike } from './http.ts';
 import { attemptStats, blockedWindows, isTransientFailureCode, pruneAttempts, type AttemptEvent } from './attempts.ts';
 import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
@@ -1513,27 +1514,34 @@ export async function handleLakeRoute(
       .find((row) => row.venue === venue && row.marketType === marketType)?.count ?? 0;
     const now = deps.now();
     const recentFloor = now - 2 * 86_400_000;
-    const dailyFloor = dailyReadyFloor(market, now);
-    /*
-     * 聚合结果放 `_cache/lake.sqlite` 的 meta（可删可重建），key 带水位签名。
-     * 水位 = series 数 + 最大 lastTs + 名录刷新时刻：任何一个变了都重算，
-     * 没变就直接回缓存的那份，避免每次打开台账都扫一遍 series_state。
-     */
-    const allSeries = deps.cache.allSeries();
-    let maxLastTs = 0;
-    for (const state of allSeries) if (state.lastTs > maxLastTs) maxLastTs = state.lastTs;
-    const watermark = `${allSeries.length}:${maxLastTs}:${deps.cache.instrumentFetchedAt()}:${symbols}:${market.kinds.length}:${market.timeframes.length}:${Math.floor(dailyFloor / 86_400_000)}`;
+    const calendar = await readCalendar(deps.root, market, market.calendar);
+    const dailyFloor = dailyReadyFloor({ ...market, calendar }, now);
+    const allSeries = deps.cache.allSeries({ tradableOnly: true })
+      .filter((state) => state.venue === venue && state.marketType === marketType);
+    // 收盘水位随时间移动，已核查的内部缺段只随本市场的数据、名录和日历失效。
+    const digest = createHash('sha256').update(JSON.stringify([calendar, symbols, market.kinds, market.timeframes]));
+    for (const row of allSeries) digest.update(JSON.stringify(row));
+    const watermark = digest.digest('hex');
+    const floor = Math.floor(dailyFloor / 86_400_000);
     const cacheKey = `coverage:${marketKeyOf(venue, marketType)}`;
     const cached = reindex ? undefined : deps.cache.meta(cacheKey);
+    const missingBySeries = new Map<string, number>();
+    let historyChecked = reindex;
     if (cached !== undefined) {
       try {
-        const parsed = JSON.parse(cached) as { watermark?: string; payload?: Record<string, unknown> };
-        if (parsed.watermark === watermark && parsed.payload !== undefined) {
-          sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...parsed.payload });
-          return true;
+        const parsed = JSON.parse(cached) as {
+          watermark: string; floor: number; missing: [string, number][]; payload: { historyChecked: boolean };
+        };
+        if (parsed.watermark === watermark && parsed.payload) {
+          if (parsed.floor === floor) {
+            sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...parsed.payload });
+            return true;
+          }
+          for (const [id, count] of parsed.missing) missingBySeries.set(id, count);
+          historyChecked = parsed.payload.historyChecked;
         }
       } catch {
-        // 坏缓存当没有；下面重算并覆盖。
+        missingBySeries.clear();
       }
     }
     const ready = new Map<string, number>();
@@ -1543,7 +1551,7 @@ export async function handleLakeRoute(
     const resolver = {
       ...resolverDepsOf(deps),
       ...(reindex ? {
-        calendar: await readCalendar(deps.root, market, market.calendar),
+        calendar,
         checks: await readChecks(deps.root, market),
       } : {}),
     };
@@ -1552,7 +1560,7 @@ export async function handleLakeRoute(
       if (key === undefined || key.venue !== venue || key.marketType !== marketType) continue;
       const cellId = `${key.kind}:${key.tf}`;
       let { lastTs, bytes } = state;
-      let missing = 0;
+      let missing = missingBySeries.get(state.seriesId) ?? 0;
       if (reindex) {
         // 只核对已有数据跨度内的缺段。上市前、下载窗口外的历史不算缺口。
         // 就绪与 GET、安装列表一样看最近两天的水位，不能要求从 1970 年连续至今。
@@ -1562,8 +1570,14 @@ export async function handleLakeRoute(
         lastTs = summary?.lastTs ?? 0;
         bytes = summary?.bytes ?? 0;
         missing = segments.filter((segment) => segment.status === 'missing').length;
-        segmentsByCell.set(cellId, (segmentsByCell.get(cellId) ?? 0) + missing);
+        if (segments.some((segment) => segment.status === 'unknown')) {
+          deps.cache.setMeta(cacheKey, '');
+          sendError(res, 503, 'coverage-incomplete', '部分历史数据无法读取，请检查数据目录后重试。');
+          return true;
+        }
+        if (missing > 0) missingBySeries.set(state.seriesId, missing);
       }
+      segmentsByCell.set(cellId, (segmentsByCell.get(cellId) ?? 0) + missing);
       if (lastTs >= (key.tf === '1d' ? dailyFloor : recentFloor)) {
         ready.set(cellId, (ready.get(cellId) ?? 0) + 1);
         // 未就绪的标的已计入 total - done，只补计水位达标但历史有缺段的标的。
@@ -1589,11 +1603,12 @@ export async function handleLakeRoute(
       symbols,
       kinds: market.kinds,
       timeframes: market.timeframes,
+      historyChecked,
       overall: { done: overallDone, total: overallTotal, pct: overallTotal === 0 ? 0 : Math.round((overallDone / overallTotal) * 100) },
       cells,
       gaps,
     };
-    deps.cache.setMeta(cacheKey, JSON.stringify({ watermark, payload }));
+    deps.cache.setMeta(cacheKey, JSON.stringify({ watermark, floor, missing: [...missingBySeries], payload }));
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...payload });
     return true;
   }
@@ -2131,7 +2146,19 @@ export async function handleLakeRoute(
       }
     }
     const implementations = new Map(deps.registry.list().map((driver) => [driver.id, driver.implementation] as const));
-    const installations = listInstallations(deps, file, settled, now, (venue) => implementations.get(venue), deps.paperExecutorOf);
+    const effective = new Map<string, Market>();
+    for (const intent of file.intents) {
+      const id = marketKeyOf(intent.venue, intent.marketType);
+      if (effective.has(id)) continue;
+      const market = deps.market(intent.venue, intent.marketType);
+      if (market?.timeframes.includes('1d')) {
+        effective.set(id, { ...market, calendar: await readCalendar(deps.root, market, market.calendar) });
+      }
+    }
+    const installations = listInstallations({
+      cache: deps.cache,
+      market: (venue, type) => effective.get(marketKeyOf(venue, type)) ?? deps.market(venue, type),
+    }, file, settled, now, (venue) => implementations.get(venue), deps.paperExecutorOf);
     deps.cache.setMeta('installations:v1', JSON.stringify({ at: now, rows: installations }));
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), installations });
     return true;

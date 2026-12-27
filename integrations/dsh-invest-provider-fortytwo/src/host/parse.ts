@@ -171,13 +171,13 @@ export function parseOhlc(body: unknown): OhlcPoint[] | undefined {
   const points: OhlcPoint[] = [];
   for (const raw of record['data']) {
     const point = recordOf(raw);
-    if (point === undefined) continue;
+    if (point === undefined) return undefined;
     const t = numberOf(point['t']);
     const o = numberOf(point['o']);
     const h = numberOf(point['h']);
     const l = numberOf(point['l']);
     const c = numberOf(point['c']);
-    if (t === undefined || o === undefined || h === undefined || l === undefined || c === undefined) continue;
+    if (t === undefined || o === undefined || h === undefined || l === undefined || c === undefined || !Number.isSafeInteger(t * 1_000)) return undefined;
     const v = numberOf(point['v']);
     points.push({ t, o, h, l, c, ...(v === undefined ? {} : { v }) });
   }

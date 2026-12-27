@@ -46,6 +46,14 @@ describe('sina.cn stock history', () => {
     expect(Number(new URL(fake.urls[0]!).searchParams.get('datalen'))).toBeGreaterThanOrEqual(501);
   });
 
+  it('超过上游回溯上限的历史窗口不可下载', async () => {
+    const fake = fakePort(Array.from({ length: 1500 }, () => DAILY[0]));
+    const facet = sinaStockHistoryFacet();
+    const request = query('sh600519', '1d', Date.UTC(2010, 0, 4), Date.UTC(2010, 0, 8));
+    const result = await facet.fetch(request, fake.port).catch((error: unknown) => error);
+    expect(facet.classifyError?.(result)).toBe('not-covered');
+  });
+
   it('可按 venue 覆盖 markets 与平面', () => {
     const facet = sinaStockHistoryFacet({ markets: ['etf'], planes: { etf: 'etf:cn' } });
     expect(facet.caps.markets).toEqual(['etf']);

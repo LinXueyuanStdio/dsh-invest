@@ -6,6 +6,17 @@ import { yahooManifests } from '../src/shared/manifest.ts';
 
 const NOW = Date.UTC(2026, 10, 25, 12);
 
+it.each([
+  ['hk', '2026-02-17'], ['jp', '2026-01-01'], ['kr', '2026-07-17'],
+  ['tw', '2026-02-12'], ['in', '2026-01-26'],
+])('日线下载沿用 %s 市场的休市日', (market, date) => {
+  const venue = yahooManifests().find((entry) => entry.id === 'yahoo.' + market)!;
+  const holidays = venue.facets.lake!.caps.calendars?.['stock']?.holidays;
+  expect(holidays).toContain(date);
+  expect(holidays).not.toContain('2026-12-24');
+  expect(holidays?.some((day) => day.startsWith('2027-'))).toBe(true);
+});
+
 it('美股日线可按目录下载单日，保留收盘数据，限流不记为空页', async () => {
   const port = fakePort(() => ({ status: 200, body: bodyFrom([{ t: NOW, close: 101 }]) }));
   const lake = yahooManifests().find((venue) => venue.id === 'yahoo.us')!.facets.lake!;

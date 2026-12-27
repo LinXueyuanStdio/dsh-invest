@@ -413,6 +413,7 @@ function marketCoverageViewOf(body: unknown, venue: string, marketType: string):
       total: typeof overall['total'] === 'number' ? overall['total'] : 0,
       pct: typeof overall['pct'] === 'number' ? overall['pct'] : 0,
     },
+    historyChecked: record['historyChecked'] === true,
     cells: cells.map((cell) => ({
       kind: cell['kind'] as DataKind,
       tf: cell['tf'] as Timeframe,
@@ -432,6 +433,7 @@ function marketCoverageViewOf(body: unknown, venue: string, marketType: string):
 
 /** `getMarketCoverage` 的返回。 */
 export interface MarketCoverageView {
+  readonly historyChecked?: boolean;
   readonly venue: string;
   readonly marketType: string;
   readonly symbols: number;

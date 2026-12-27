@@ -129,7 +129,7 @@ function fakeApi(options: FakeOptions = {}): { api: DownloadsApi; indexed: Retur
   return { api, indexed };
 }
 
-async function mountPage(api: DownloadsApi, extra: { revealPath?: (path: string) => Promise<boolean> } = {}) {
+async function mountPage(api: DownloadsApi, extra: Partial<import('../../src/client/components/simulator-data-page.tsx').SimulatorDataPageProps> = {}) {
   const view = mount(
     <SimulatorDataPage
       t={t}
@@ -154,11 +154,27 @@ async function submitDownload(view: ReturnType<typeof mount>): Promise<void> {
 }
 
 afterEach(() => {
+  sessionStorage.clear();
   vi.restoreAllMocks();
   Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
 });
 
 describe('SimulatorDataPage', () => {
+  it('执行器未加载或请求失败时不把可用市场标为不支持下载', async () => {
+    const { api } = fakeApi({ markets: [MARKET] });
+    const pager = { loading: true, error: undefined, hasNext: false, refresh: vi.fn(), loadMore: vi.fn() };
+    const pending = await mountPage(api, { executors: [], executorPager: pager });
+    expect(pending.text()).toContain(DICT_ZH['simulator.loading']);
+    expect(pending.text()).not.toContain(DICT_ZH['simulator.noDownload']);
+    pending.unmount();
+    const failed = await mountPage(api, { executors: [], executorPager: { ...pager, loading: false, error: 'offline' } });
+    expect(failed.text()).toContain('offline');
+    expect(failed.text()).not.toContain(DICT_ZH['simulator.noDownload']);
+    await flush(() => { (failed.query('[data-action="retry-executors"]') as HTMLButtonElement).click(); });
+    expect(pager.refresh).toHaveBeenCalledOnce();
+    failed.unmount();
+  });
+
   it('市场已撤回或被禁用时不能打开空下载表单', async () => {
     for (const markets of [[], [{ ...MARKET, enabled: false }]]) {
       const { api } = fakeApi({ markets });
@@ -315,16 +331,37 @@ describe('SimulatorDataPage', () => {
     view.unmount();
   });
 
+  it('水位达标时仍区分未核查、历史缺段和核查通过', async () => {
+    const full = { ...COVERAGE, overall: { done: 8, total: 8, pct: 100 }, gaps: [] };
+    const { api, indexed } = fakeApi({ getMarketCoverage: async () => full });
+    indexed.mockResolvedValueOnce({ ...full, historyChecked: true, gaps: [{ ...COVERAGE.gaps[0]!, segments: 2 }] })
+      .mockResolvedValueOnce({ ...full, historyChecked: true });
+    const view = await mountPage(api);
+    const check = () => flush(() => (view.query('[data-action="check-history"]') as HTMLButtonElement).click());
+    expect(view.text()).toContain('历史缺段未核查');
+    await check();
+    expect(view.query('.dsh-invest-data-verdict')?.textContent).toContain('已发现 2 个历史缺段');
+    expect(view.query('.dsh-invest-data-ring')?.getAttribute('data-tone')).toBe('warn');
+    await check();
+    expect(view.text()).toContain('已有数据区间内无缺段');
+    view.unmount();
+  });
+
   it('建任务失败时把错误留在页面上，而不是静默恢复', async () => {
     const { api } = fakeApi({
       markets: [MARKET],
-      createStatic: async () => { throw new Error('HTTP 500'); },
+      createStatic: vi.fn().mockRejectedValueOnce(new Error('HTTP 500')).mockResolvedValue({ intentId: 'in_retry' }),
     });
     const view = await mountPage(api);
     await submitDownload(view);
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(view.query('[data-testid="download-progress"]')?.getAttribute('data-state')).toBe('failed');
     expect(view.query('[data-testid="download-progress-error"]')?.textContent).toContain('HTTP 500');
+    const retry = document.querySelector<HTMLButtonElement>('[data-testid="downloads-new-submit"]')!;
+    expect(retry.textContent).toContain('重试');
+    await flush(() => { retry.click(); retry.click(); });
+    expect(api.createStatic).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[data-testid="downloads-new-dialog"]')).toBeNull();
     view.unmount();
   });
 

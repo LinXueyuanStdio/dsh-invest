@@ -50,5 +50,5 @@ export function nseManifests(): VenueManifest[] {
       }),
       snapshot: nseSnapshotFacet(),
     },
-  }, { weightPerMinute: 20, emptyIsVerified: true })];
+  }, { weightPerMinute: 20 })];
 }

@@ -21,6 +21,8 @@ const KLINE_BASE = 'https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataServi
 /** 上游一次最多认多少根；5 日 1m 要 1200 根，留出回看余量。 */
 const MAX_ROWS = 1500;
 
+class HistoryOutOfRange extends Error {}
+
 /** 上游一行。 */
 interface RawRow {
   readonly day?: unknown;
@@ -107,6 +109,7 @@ export function sinaStockHistoryFacet(options: {
       adjust: ['none'],
       planes: options.planes ?? { stock: 'stock:cn' },
     },
+    classifyError: (error) => error instanceof HistoryOutOfRange ? 'not-covered' : undefined,
     async fetch(q: HistoryQuery, port: EgressPort) {
       const symbol = q.series.symbol.trim().toLowerCase();
       if (!sinaStockAccepts(symbol)) throw new Error(`${symbol} 不是新浪代码（sh/sz + 6 位）。`);
@@ -134,6 +137,9 @@ export function sinaStockHistoryFacet(options: {
         .sort((left, right) => left.eventTime - right.eventTime);
       const from = q.from ?? 0;
       const to = q.to ?? Date.now();
+      if (timeframe === '1d' && rows.length >= MAX_ROWS && bars[0] && to < bars[0].eventTime) {
+        throw new HistoryOutOfRange('新浪日线仅支持最近 1500 根，请缩短回溯范围。');
+      }
       const inside = bars.filter((bar) => bar.eventTime >= from && bar.eventTime <= to);
       return { bars: inside.length > limit ? inside.slice(inside.length - limit) : inside };
     },

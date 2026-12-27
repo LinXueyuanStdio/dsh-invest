@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Search } from 'lucide-react';
-import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Menu, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { DownloadsApi, InstallationView, MarketView } from '../downloads-api.ts';
 import { usableMarket, useDownloadMarkets } from './downloads/use-download-markets.ts';
 import type { ExecutorInfo } from '../trading-api.ts';
@@ -30,6 +30,7 @@ export interface SimulatorPageProps {
   /** 数据源目录读面；缺省时走 `getShell()?.sources`，再缺省退回 venue id。 */
   readonly sources?: SourcesClient;
   readonly onBack: () => void;
+  readonly filters?: { current: SimulatorFilters | undefined };
   /** 进入单个品种的数据台账。 */
   readonly onOpenData: (row: InstallationView) => void;
   /**
@@ -50,7 +51,9 @@ export interface SimulatorPageProps {
 }
 
 /** 状态筛选。 */
-type StatusFilter = 'all' | 'downloadable' | 'ready' | 'needs' | 'never';
+const FILTERS = ['all', 'downloadable', 'ready', 'needs', 'never', 'online'] as const;
+type StatusFilter = typeof FILTERS[number];
+export interface SimulatorFilters { query: string; filter: StatusFilter }
 
 /** 一个安装行的一句话状态。 */
 function statusOf(t: Translate, row: InstallationView): {
@@ -107,14 +110,15 @@ function marketKeyOf(row: Pick<MarketView, 'venue' | 'marketType'>): string {
  * @param props - 见 {@link SimulatorPageProps}。
  * @returns 页面。
  */
-export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData, executors, executorsHasNext, executorsLoading, executorsError, onLoadMoreExecutors }: SimulatorPageProps): ReactElement {
+export function SimulatorPage({ t, api, filters, sources: sourcesFace, onBack, onOpenData, executors, executorsHasNext, executorsLoading, executorsError, onLoadMoreExecutors }: SimulatorPageProps): ReactElement {
   const [rows, setRows] = useState<readonly InstallationView[]>([]);
   const [readOnly, setReadOnly] = useState(false);
   const [sources, setSources] = useState<readonly PluginSourceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<StatusFilter>('all');
+  const [query, setQuery] = useState(filters?.current?.query ?? '');
+  const [filter, setFilter] = useState<StatusFilter>(filters?.current?.filter ?? 'all');
+  const [filterOpen, setFilterOpen] = useState(false);
   // 市场名录（标的规模 / kinds / timeframes 的唯一来源）与未建索引时的实时标的数。
   const { list, error: marketError, retry } = useDownloadMarkets(api);
   const marketInfo = useMemo(() => new Map(list?.markets.map((market) => [marketKeyOf(market), market])), [list]);
@@ -273,7 +277,8 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return allRows.filter((row) => {
-      if (filter !== 'all' && filter !== 'ready' && !canDownload(row)) return false;
+      if (filter === 'online' && (!list || canDownload(row))) return false;
+      if (filter !== 'all' && filter !== 'online' && !canDownload(row)) return false;
       if (filter === 'ready' && row.state !== 'installed') return false;
       if (filter === 'needs' && row.state === 'installed') return false;
       if (filter === 'never' && row.state !== 'new') return false;
@@ -281,7 +286,7 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
       return [pluginLabel(row), marketLabel(row), marketTypeLabel(t, row.marketType), row.paperExecutorId]
         .some((value) => value.toLowerCase().includes(needle));
     });
-  }, [allRows, query, filter, pluginLabel, marketLabel, t, canDownload]);
+  }, [allRows, query, filter, pluginLabel, marketLabel, t, canDownload, list]);
 
   const groups = useMemo<readonly PluginGroup[]>(() => {
     const byPlugin = new Map<string, InstallationView[]>();
@@ -335,13 +340,13 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
           <Search size={12} aria-hidden="true" />
           <input type="search" value={query} placeholder={t('simulator.search')} aria-label={t('simulator.search')} onChange={(event) => { setQuery(event.target.value); }} />
         </label>
-        <select className="dsh-invest-simulator-filter" aria-label={t('simulator.filter.all')} value={filter} onChange={(event) => { setFilter(event.target.value as StatusFilter); }}>
-          <option value="all">{t('simulator.filter.all')}</option>
-          <option value="downloadable">{t('simulator.filter.downloadable')}</option>
-          <option value="ready">{t('simulator.filter.ready')}</option>
-          <option value="needs">{t('simulator.filter.needs')}</option>
-          <option value="never">{t('simulator.filter.never')}</option>
-        </select>
+        <Menu portal open={filterOpen} selectedId={filter} onClose={() => setFilterOpen(false)}
+          items={FILTERS.map((id) => ({ id, label: t(`simulator.filter.${id}`) }))}
+          onSelect={(id) => { setFilter(id as StatusFilter); setFilterOpen(false); }}
+          anchor={<Button className="dsh-invest-simulator-filter" size="sm" variant="outline"
+            aria-haspopup="menu" aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)}>
+            {t(`simulator.filter.${filter}`)}<ChevronDown size={12} aria-hidden />
+          </Button>} />
       </div>
 
       {error === undefined ? null : <div className="dsh-invest-downloads-error" role="alert"><p>{error}</p></div>}
@@ -419,13 +424,14 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
                             </td>
                             <td><Tag tone={status.tone}>{status.label}</Tag></td>
                             <td>
-                              <Button size="sm" variant={status.primary && !isReadOnly ? 'primary' : 'outline'} data-action="open-data" onClick={() => { onOpenData(row); }}>{isReadOnly ? t('simulator.action.view') : status.action}</Button>
+                              <Button size="sm" variant={status.primary && !isReadOnly ? 'primary' : 'outline'} data-action="open-data" onClick={() => { if (filters) filters.current = { query, filter }; onOpenData(row); }}>{isReadOnly ? t('simulator.action.view') : status.action}</Button>
                             </td>
                           </>
                         ) : (
                           <>
-                            <td>—</td>
-                            <td colSpan={2}>{list === undefined ? (marketError === undefined ? '…' : '—') : <Tag tone="neutral">{t('simulator.noDownload')}</Tag>}</td>
+                            <td colSpan={3}>{list === undefined
+                              ? t(marketError === undefined ? 'simulator.wait' : 'simulator.unavailable')
+                              : <><Tag tone="neutral">{t('simulator.online')}</Tag> {t('simulator.noDownload')}</>}</td>
                           </>
                         )}
                       </tr>

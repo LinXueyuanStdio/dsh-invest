@@ -89,7 +89,10 @@ export function createDayFiles(options: DayFilesOptions = {}): DayFiles {
         throw new NseError('upstream-error', 'NSE 全市场文件不是 CSV 文本');
       }
       const rows = bhavRowsOf(response.body);
-      if (rows.size === 0) return undefined;
+      if (!Array.from(rows.values()).some((row) => row.open !== undefined && row.high !== undefined
+        && row.low !== undefined && row.close !== undefined)) {
+        throw new NseError('upstream-error', 'NSE 全市场文件缺少有效的日线记录');
+      }
       cache.set(key, rows);
       while (cache.size > capacity) {
         const oldest = cache.keys().next().value;

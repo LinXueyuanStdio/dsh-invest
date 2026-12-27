@@ -92,6 +92,8 @@ export interface NewDownloadDialogProps {
   readonly api: DownloadsApi;
   /** 只读实例:提交按钮禁用。 */
   readonly readOnly?: boolean;
+  readonly submitting?: boolean;
+  readonly submitError?: string | undefined;
   /** 预填(空态模板 = 近 90 天)。 */
   readonly initial?: NewDownloadPrefill;
   readonly onCancel: () => void;
@@ -137,7 +139,7 @@ function defaultTfs(market: MarketView): readonly Timeframe[] {
  * @returns 弹窗。
  */
 export function NewDownloadDialog({
-  t, markets, executors, api, readOnly = false, initial, onCancel, onSubmit, now = Date.now,
+  t, markets, executors, api, readOnly = false, submitting, submitError, initial, onCancel, onSubmit, now = Date.now,
 }: NewDownloadDialogProps): ReactElement {
   // 同一个表单可能被挂两次(比如两次打开),固定 id 会让 label 指向另一个实例的 select。
   const marketFieldId = useId();
@@ -576,6 +578,7 @@ export function NewDownloadDialog({
                 <span className="dsh-invest-downloads-dialog-summary-value">{summaryParts.join(' · ')}</span>
               </div>
             )}
+            {submitError && <p className="dsh-invest-downloads-dialog-error" role="alert">{submitError}</p>}
             <div className="dsh-invest-downloads-dialog-foot">
               <Button size="sm" variant="outline" data-action="cancel-new" onClick={onCancel}>
                 {t('downloads.new.cancel')}
@@ -588,7 +591,7 @@ export function NewDownloadDialog({
                 disabled={readOnly}
                 onClick={submit}
               >
-                {t('downloads.new.submit')}
+                {t(submitting ? 'data.download.creating' : submitError ? 'data.retry' : 'downloads.new.submit')}
               </Button>
             </div>
           </div>

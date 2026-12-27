@@ -126,7 +126,7 @@ export function tushareManifests(options: TushareManifestOptions = {}): readonly
           ...(options.now === undefined ? {} : { now: options.now }),
         }),
       },
-    }, { weightPerMinute: 20, emptyIsVerified: true });
+    }, { weightPerMinute: 20, adjust: 'hfq' });
   });
 }
 

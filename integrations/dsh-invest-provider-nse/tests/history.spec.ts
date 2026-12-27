@@ -17,6 +17,13 @@ function portOf(holidays: readonly string[] = [], closeOf: (day: string) => numb
 }
 
 describe('日线', () => {
+  it('HTTP 200 的错误页不能当作休市日', async () => {
+    const port = fakePort(() => ({ status: 200, body: '<html>unavailable</html>' }));
+    await expect(nseHistoryFacet({ days: createDayFiles({ intervalMs: 0 }) })
+      .fetch(queryOf('INFY', { from: monday, to: monday + 1, limit: 1 }), port))
+      .rejects.toMatchObject({ kind: 'upstream-error' });
+  });
+
   it('按交易日拼一页：eventTime 是 00:00 UTC，跳过周末', async () => {
     const port = portOf();
     const result = await nseHistoryFacet({

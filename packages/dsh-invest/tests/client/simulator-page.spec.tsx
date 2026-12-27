@@ -58,10 +58,12 @@ function setInputValue(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function setSelectValue(select: HTMLSelectElement, value: string): void {
-  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
-  setter?.call(select, value);
-  select.dispatchEvent(new Event('change', { bubbles: true }));
+async function chooseFilter(container: HTMLElement, value: string) {
+  await flush(() => { container.querySelector<HTMLButtonElement>('.dsh-invest-simulator-filter')!.click(); });
+  const label = t('simulator.filter.' + value);
+  const option = [...document.querySelectorAll<HTMLElement>('[role^=menuitem]')].find((item) => item.textContent?.includes(label));
+  expect(option).toBeTruthy();
+  await flush(() => { option!.click(); });
 }
 
 async function mountPage(installations: readonly InstallationView[], onOpenData = vi.fn(), executors?: readonly ExecutorInfo[]): Promise<{ container: HTMLElement; onOpenData: typeof onOpenData }> {
@@ -86,7 +88,7 @@ describe('SimulatorPage', () => {
     await flush(() => { container.querySelector<HTMLButtonElement>('[data-installation="binance:coinm"] button')!.click(); });
     expect(onOpenData).toHaveBeenCalledWith(expect.objectContaining({ marketType: 'coinm', state: 'new' }));
     for (const value of ['downloadable', 'needs', 'never']) {
-      await flush(() => { setSelectValue(container.querySelector('select')!, value); });
+      await chooseFilter(container, value);
       expect(container.querySelectorAll('[data-installation]')).toHaveLength(2);
       expect(container.textContent).not.toContain('paper:binance:stock');
     }
@@ -139,11 +141,10 @@ describe('SimulatorPage', () => {
     expect(container.textContent).toContain('paper:binance:spot');
     await flush(() => { setInputValue(search, ''); });
 
-    const filter = container.querySelector('select') as HTMLSelectElement;
-    await flush(() => { setSelectValue(filter, 'ready'); });
+    await chooseFilter(container, 'ready');
     expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
     expect(container.textContent).toContain('paper:binance:linear-usdt');
-    await flush(() => { setSelectValue(filter, 'needs'); });
+    await chooseFilter(container, 'needs');
     expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
     expect(container.textContent).toContain('paper:binance:spot');
   });
@@ -186,8 +187,7 @@ describe('SimulatorPage', () => {
     expect(container.querySelectorAll('[data-state="new"]')).toHaveLength(1);
     expect(text).toContain('从未下载');
     // 筛选「从未下载」只剩这一行。
-    const select = container.querySelector('select.dsh-invest-simulator-filter') as HTMLSelectElement;
-    await flush(() => { setSelectValue(select, 'never'); });
+    await chooseFilter(container, 'never');
     expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
     expect(container.querySelector('[data-installation]')?.getAttribute('data-state')).toBe('new');
   });
