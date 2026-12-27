@@ -69,6 +69,16 @@ it('colors PnL by the host up/down palette', () => {
   expect(render({ position: { ...position, unrealizedPnl: '-0.13' } })).toContain('var(--dsh-invest-down');
 });
 
+it.each([
+  ['stock', '100', 'down'],
+  ['perp', '2', 'down'],
+  ['perp', '-2', 'up'],
+] as const)('colors the closing order by its side for %s qty %s', (kind, qty, tone) => {
+  const html = render({ executor: { ...executor, kind }, position: { ...position, qty }, onAction: vi.fn() });
+  const close = html.match(/<button[^>]*data-pos-action="close"[^>]*>/)?.[0];
+  expect(close).toContain(`var(--dsh-invest-${tone}`);
+});
+
 it('only draws actions when the caller can submit them', () => {
   const onAction = vi.fn();
   const html = render({ onAction, canProtect: true });

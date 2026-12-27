@@ -16,8 +16,8 @@ export const SESSION_UI_CSS = `
   --ex-green: var(--dsw-alias-state-success-primary, #0ecb81);
   --ex-red: var(--dsw-alias-state-error-primary, #f6465d);
   /* 涨跌语义色：跟随宿主的红涨绿跌/绿涨红跌设置；状态色仍用 --ex-green / --ex-red。 */
-  --ex-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
-  --ex-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
+  --ex-up: var(--dsh-invest-up, #f6465d);
+  --ex-down: var(--dsh-invest-down, #0ecb81);
   --ex-amber: var(--dsw-alias-state-warn-primary, #f0b90b);
   --ex-blue: var(--dsw-alias-state-business-primary, #5b9cff);
   --ex-violet: #a78bfa;
@@ -1421,27 +1421,27 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-record-top:focus-visible { outline: 2px solid var(--ex-blue); outline-offset: 2px; }
 .dsh-invest-executor-session-record-card-slot { container-type: inline-size; display: flex; flex: 1 1 auto; min-width: 0; }
-.dsh-invest-history-symbol {
+.dsh-invest-executor-session .dsh-invest-history-symbol {
   display: flex;
   align-items: baseline;
   gap: 5px;
   flex: 1 1 90px;
   min-width: 0;
 }
-.dsh-invest-history-symbol b, .dsh-invest-history-symbol small {
+.dsh-invest-executor-session .dsh-invest-history-symbol b, .dsh-invest-executor-session .dsh-invest-history-symbol small {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.dsh-invest-history-symbol b { font-size: 13px; font-weight: 600; }
-.dsh-invest-history-symbol small { flex-shrink: 0; max-width: 48%; color: var(--ex-muted); font: 10px var(--ex-mono, monospace); }
+.dsh-invest-executor-session .dsh-invest-history-symbol b { font-size: 13px; font-weight: 600; }
+.dsh-invest-executor-session .dsh-invest-history-symbol small { flex-shrink: 0; max-width: 48%; color: var(--ex-muted); font: 10px var(--ex-mono, monospace); }
 @container (max-width: 360px) {
-  .dsh-invest-history-symbol { flex-direction: column; gap: 1px; }
-  .dsh-invest-history-symbol b, .dsh-invest-history-symbol small { max-width: 100%; }
+  .dsh-invest-executor-session .dsh-invest-history-symbol { flex-direction: column; gap: 1px; }
+  .dsh-invest-executor-session .dsh-invest-history-symbol b, .dsh-invest-executor-session .dsh-invest-history-symbol small { max-width: 100%; }
 }
 @container (max-width: 280px) {
-  .dsh-invest-history-symbol { flex-direction: row; flex-basis: 100%; gap: 5px; }
-  .dsh-invest-history-symbol small { max-width: 45%; }
+  .dsh-invest-executor-session .dsh-invest-history-symbol { flex-direction: row; flex-basis: 100%; gap: 5px; }
+  .dsh-invest-executor-session .dsh-invest-history-symbol small { max-width: 45%; }
 }
 .dsh-invest-executor-session-record-card-slot > * { flex: 1 1 auto; min-width: 0; }
 .dsh-invest-executor-session-record-compact {
@@ -2220,9 +2220,9 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-dock-accounts-all:hover { border-color: var(--ex-line-2); background: var(--ex-panel-2); color: var(--ex-text); }
 .dsh-invest-executor-session-dock-accounts .dsh-invest-executor-session-dock-accounts-all[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--ex-green) 32%, var(--ex-line));
-  background: color-mix(in srgb, var(--ex-green) 8%, transparent);
-  color: var(--ex-green);
+  border-color: color-mix(in srgb, var(--ex-blue) 32%, var(--ex-line));
+  background: color-mix(in srgb, var(--ex-blue) 8%, transparent);
+  color: var(--ex-blue);
 }
 .dsh-invest-executor-session-dock-account-strip {
   display: flex;
@@ -2253,13 +2253,13 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-dock-account:hover { border-color: var(--ex-line-2); color: var(--ex-text); }
 .dsh-invest-executor-session-dock-account:focus-visible,
 .dsh-invest-executor-session-dock-accounts-all:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ex-green) 55%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--ex-blue) 55%, transparent);
   outline-offset: 1px;
 }
 .dsh-invest-executor-session-dock-account[aria-checked="true"],
 .dsh-invest-executor-session-dock-account[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--ex-green) 42%, var(--ex-line));
-  background: color-mix(in srgb, var(--ex-green) 7%, var(--ex-panel-2));
+  border-color: color-mix(in srgb, var(--ex-blue) 42%, var(--ex-line));
+  background: color-mix(in srgb, var(--ex-blue) 7%, var(--ex-panel-2));
 }
 .dsh-invest-executor-session-dock-account [data-dock-account-equity] {
   color: var(--ex-text);
@@ -2290,7 +2290,7 @@ export const SESSION_UI_CSS = `
   white-space: nowrap;
 }
 .dsh-invest-executor-session-dock-account-meta [data-dock-account-mode="live"] { color: var(--ex-amber); }
-.dsh-invest-executor-session-dock-account-check { width: 10px; color: var(--ex-green); font-size: 10px; text-align: center; }
+.dsh-invest-executor-session-dock-account-check { width: 10px; color: var(--ex-blue); font-size: 10px; text-align: center; }
 .dsh-invest-executor-session-dock-account-empty { color: var(--ex-dim); font-size: 9.5px; }
 /* composer 下方的一行统计:轮/步、下次 tick、总盈亏、仓位占比圆环。 */
 .dsh-invest-executor-session-foot {
@@ -2547,7 +2547,7 @@ export const SESSION_UI_CSS = `
   --ex-text: var(--dsw-alias-label-primary, #e9eef7);
   --ex-muted: var(--dsw-alias-label-secondary, #9aa7b8);
   --ex-dim: var(--dsw-alias-label-tertiary, #687587);
-  --ex-green: var(--dsw-alias-state-success-primary, #0ecb81);
+  --ex-blue: var(--dsw-alias-state-business-primary, #5b9cff);
   --ex-amber: var(--dsw-alias-state-warn-primary, #f0b90b);
   --ex-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   width: 248px;
@@ -2586,7 +2586,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-executor-all:hover { background: var(--ex-panel-2); color: var(--ex-text); }
 .dsh-invest-executor-session-account-row input,
 .dsh-invest-executor-session-executor-row input,
-.dsh-invest-executor-session-executor-all input { width: 14px; height: 14px; margin: 0; flex: 0 0 auto; accent-color: var(--ex-green); }
+.dsh-invest-executor-session-executor-all input { width: 14px; height: 14px; margin: 0; flex: 0 0 auto; accent-color: var(--ex-blue); }
 .dsh-invest-executor-session-executor-all { background: var(--ex-panel-2); margin-bottom: 2px; }
 .dsh-invest-executor-session-account-main,
 .dsh-invest-executor-session-executor-main { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
@@ -2626,7 +2626,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-mode-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .dsh-invest-executor-session-mode-copy b { color: var(--ex-muted); font-size: 11px; font-weight: 600; }
 .dsh-invest-executor-session-mode-copy small { color: var(--ex-dim); font-size: 9px; }
-.dsh-invest-executor-session-mode-check { margin-left: auto; color: var(--ex-green); font-size: 11px; opacity: 0; }
+.dsh-invest-executor-session-mode-check { margin-left: auto; color: var(--ex-blue); font-size: 11px; opacity: 0; }
 .dsh-invest-executor-session-mode-option[aria-checked="true"] .dsh-invest-executor-session-mode-check { opacity: 1; }
 .dsh-invest-executor-session-mode-option[aria-checked="true"] .dsh-invest-executor-session-mode-copy b { color: var(--ex-text); }
 .dsh-invest-executor-session-more-row { display: flex; align-items: center; gap: 8px; width: 100%; }
@@ -2644,7 +2644,7 @@ export const SESSION_UI_CSS = `
   text-align: left;
 }
 .dsh-invest-executor-session-filter-option:hover { background: var(--ex-panel-2); color: var(--ex-text); }
-.dsh-invest-executor-session-filter-option[data-selected="true"] { background: color-mix(in srgb, var(--ex-green) 9%, var(--ex-panel-2)); color: var(--ex-text); }
+.dsh-invest-executor-session-filter-option[data-selected="true"] { background: color-mix(in srgb, var(--ex-blue) 9%, var(--ex-panel-2)); color: var(--ex-text); }
 .dsh-invest-executor-session-dock-order { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .dsh-invest-executor-session-dock-order-head { display: flex; align-items: center; gap: 7px; }
 .dsh-invest-executor-session-dock-order-head b { color: var(--ex-text); font-size: 11.5px; font-weight: 600; }
@@ -2816,10 +2816,10 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session .dsh-invest-executor-row-foot button[data-pos-action="close"],
 .dsh-invest-executor-session .dsh-invest-executor-row-foot button[data-order-action="cancel"] {
-  color: var(--ex-red);
   border-color: color-mix(in srgb, currentColor 20%, transparent);
   background: color-mix(in srgb, currentColor 6%, transparent);
 }
+.dsh-invest-executor-session .dsh-invest-executor-row-foot button[data-order-action="cancel"] { color: var(--dsh-order-side); }
 .dsh-invest-executor-session .dsh-invest-executor-row-foot button:hover { border-color: currentColor; }
 .dsh-invest-executor-session .dsh-invest-executor-row-foot button:active { background: var(--ex-panel-3); }
 .dsh-invest-executor-session .dsh-invest-executor-row-foot button[data-dock-details] {

@@ -4,16 +4,14 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-header {
   --tk-bg: var(--dsw-alias-bg-layer-1, #141922);
   --tk-bg-2: var(--dsw-alias-bg-layer-2, #191f29);
-  --tk-bg-3: var(--dsw-alias-bg-layer-3, #1f2632);
   --tk-line: var(--dsw-alias-border-l2, #242c37);
   --tk-line-2: var(--dsw-alias-border-l3, #303947);
   --tk-text: var(--dsw-alias-label-primary, #e9eef7);
   --tk-muted: var(--dsw-alias-label-secondary, #9aa7b8);
   --tk-dim: var(--dsw-alias-label-tertiary, #687587);
-  --tk-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
-  --tk-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
-  --tk-green: var(--dsw-alias-state-success-primary, #0ecb81);
-  --tk-red: var(--dsw-alias-state-error-primary, #f6465d);
+  --tk-up: var(--dsh-invest-up, #f6465d);
+  --tk-down: var(--dsh-invest-down, #0ecb81);
+  --tk-error: var(--dsw-alias-state-error-primary, #f6465d);
   --tk-amber: var(--dsw-alias-state-warn-primary, #f0b90b);
   --tk-blue: var(--dsw-alias-state-business-primary, #5b9cff);
   --tk-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -277,8 +275,8 @@ export const TICKET_CSS = `
   background: var(--tk-bg-2);
 }
 .dsh-invest-ticket-side button { display: grid; place-items: center; min-width: 0; min-height: 0; height: 30px; margin: 0; padding: 0; line-height: 1; border: 0; border-radius: 7px; background: transparent; color: var(--tk-dim); font-size: 11.5px; font-weight: 650; }
-.dsh-invest-ticket-side-buy[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-up) 16%, var(--tk-bg-3)); color: var(--tk-up); }
-.dsh-invest-ticket-side-sell[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-down) 16%, var(--tk-bg-3)); color: var(--tk-down); }
+.dsh-invest-ticket-side-buy[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-up) 13%, transparent); color: var(--tk-up); }
+.dsh-invest-ticket-side-sell[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-down) 13%, transparent); color: var(--tk-down); }
 .dsh-invest-ticket-size {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -409,8 +407,8 @@ export const TICKET_CSS = `
   background: var(--tk-bg);
   transition: left .15s ease, background .15s ease;
 }
-.dsh-invest-ticket-tpsl-head[aria-checked="true"] .dsh-invest-ticket-switch { background: color-mix(in srgb, var(--tk-green) 50%, var(--tk-line-2)); }
-.dsh-invest-ticket-tpsl-head[aria-checked="true"] .dsh-invest-ticket-switch i { left: 14px; background: var(--tk-green); }
+.dsh-invest-ticket-tpsl-head[aria-checked="true"] .dsh-invest-ticket-switch { background: color-mix(in srgb, var(--tk-blue) 50%, var(--tk-line-2)); }
+.dsh-invest-ticket-tpsl-head[aria-checked="true"] .dsh-invest-ticket-switch i { left: 14px; background: var(--tk-blue); }
 .dsh-invest-ticket-tpsl-panel { padding: 7px 9px 8px; border-top: 1px solid var(--tk-line); }
 .dsh-invest-ticket-tpsl-note { color: var(--tk-dim); font-size: 8.5px; }
 .dsh-invest-ticket-tpsl-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 5px; }
@@ -452,10 +450,10 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-option-title { color: var(--tk-muted); font-size: 10.5px; }
 .dsh-invest-ticket-option-title small { display: block; text-align: start; font-size: 10px; }
 .dsh-invest-ticket-switches .dsh-invest-ticket-option:disabled { opacity: .6; cursor: not-allowed; }
-.dsh-invest-ticket-switches .dsh-invest-ticket-option[aria-invalid="true"] .dsh-invest-ticket-option-title { color: var(--tk-red); }
+.dsh-invest-ticket-switches .dsh-invest-ticket-option[aria-invalid="true"] .dsh-invest-ticket-option-title { color: var(--tk-error); }
 .dsh-invest-ticket-option .dsh-invest-ticket-switch { margin-left: auto; }
-.dsh-invest-ticket-option[aria-checked="true"] .dsh-invest-ticket-switch { background: color-mix(in srgb, var(--tk-green) 50%, var(--tk-line-2)); }
-.dsh-invest-ticket-option[aria-checked="true"] .dsh-invest-ticket-switch i { left: 14px; background: var(--tk-green); }
+.dsh-invest-ticket-option[aria-checked="true"] .dsh-invest-ticket-switch { background: color-mix(in srgb, var(--tk-blue) 50%, var(--tk-line-2)); }
+.dsh-invest-ticket-option[aria-checked="true"] .dsh-invest-ticket-switch i { left: 14px; background: var(--tk-blue); }
 .dsh-invest-ticket-footer {
   display: grid;
   gap: 5px;
@@ -482,24 +480,24 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-error {
   margin: 0;
   padding: 4px 7px;
-  border: 1px solid color-mix(in srgb, var(--tk-red) 30%, var(--tk-line));
+  border: 1px solid color-mix(in srgb, var(--tk-error) 30%, var(--tk-line));
   border-radius: 6px;
-  background: color-mix(in srgb, var(--tk-red) 7%, transparent);
-  color: var(--tk-red);
+  background: color-mix(in srgb, var(--tk-error) 7%, transparent);
+  color: var(--tk-error);
   font-size: 10.5px;
 }
-.dsh-invest-ticket-submit {
+.dsh-invest-ticket .dsh-invest-ticket-submit {
   height: 40px;
   margin-top: 0;
   border: 0;
   border-radius: 9px;
   background: var(--tk-up);
-  color: #fff;
+  color: #10151b;
   font-size: 13.5px;
   font-weight: 650;
   letter-spacing: .01em;
 }
-.dsh-invest-ticket[data-side="sell"] .dsh-invest-ticket-submit { background: var(--tk-down); color: #fff; }
+.dsh-invest-ticket[data-side="sell"] .dsh-invest-ticket-submit { background: var(--tk-down); }
 .dsh-invest-ticket-submit:hover { filter: brightness(1.05); }
 .dsh-invest-ticket-submit:disabled { opacity: .45; cursor: not-allowed; filter: none; }
 .dsh-invest-ticket-book {
@@ -733,7 +731,7 @@ export const TICKET_CSS = `
   padding: 4px 6px;
   min-height: 32px;
 }
-.dsh-invest-ticket-switches .dsh-invest-ticket-option[aria-checked="true"] { border-color: color-mix(in srgb, var(--tk-green) 45%, var(--tk-line)); }
+.dsh-invest-ticket-switches .dsh-invest-ticket-option[aria-checked="true"] { border-color: color-mix(in srgb, var(--tk-blue) 45%, var(--tk-line)); }
 .dsh-invest-ticket-legs {
   display: grid;
   gap: 5px;
@@ -741,8 +739,8 @@ export const TICKET_CSS = `
   border-inline-start: 2px solid var(--tk-line-2);
 }
 .dsh-invest-ticket-legs strong { font-size: 11px; font-weight: 500; color: var(--tk-muted); }
-.dsh-invest-ticket-legs [data-leg="takeProfitPrice"] .dsh-invest-ticket-price-label { color: var(--tk-green); }
-.dsh-invest-ticket-legs [data-leg="stopLossPrice"] .dsh-invest-ticket-price-label { color: var(--tk-red); }
+.dsh-invest-ticket-legs [data-leg="takeProfitPrice"] .dsh-invest-ticket-price-label { color: var(--tk-up); }
+.dsh-invest-ticket-legs :is([data-leg="stopLossPrice"], [data-leg="stopLossLimitPrice"]) .dsh-invest-ticket-price-label { color: var(--tk-down); }
 .dsh-invest-ticket-legs input::placeholder { font: 11px system-ui; color: var(--tk-dim); }
 .dsh-invest-ticket-notes { color: var(--tk-muted); font-size: 11px; }
 .dsh-invest-ticket-notes summary { cursor: pointer; line-height: 30px; }

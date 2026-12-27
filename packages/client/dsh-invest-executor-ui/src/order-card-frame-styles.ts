@@ -269,9 +269,9 @@ const ORDER_CARD_CSS = `
   cursor: pointer;
 }
 .dsh-invest-executor-order-cancel:hover {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d92d4a) 35%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d92d4a) 7%, transparent);
-  color: var(--dsw-alias-state-error-primary, #d92d4a);
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: var(--dsh-order-side);
 }
 .dsh-invest-executor-order-cancel:focus-visible,
 .dsh-invest-executor-order-sync:focus-visible,

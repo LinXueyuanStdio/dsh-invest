@@ -242,8 +242,7 @@ const POSITION_CARD_CSS = `
 }
 .dsh-invest-executor-pos-action:hover { border-color: var(--dsw-alias-border-l3, #c8d0db); color: var(--dsw-alias-label-primary, #101827); }
 .dsh-invest-executor-pos-action[data-pos-action="close"] {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b47500) 24%, transparent);
-  color: var(--dsw-alias-state-warn-primary, #b47500);
+  border-color: color-mix(in srgb, currentColor 24%, transparent);
 }
 .dsh-invest-executor-pos-action:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary, #2f6fed);

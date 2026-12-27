@@ -19,20 +19,23 @@ const h = vi.hoisted(() => {
     suspends: 0,
     resumes: 0,
   };
-  return { state };
+  return { state, theme: vi.fn(), add: vi.fn(() => null), marks: vi.fn() };
 });
 
 vi.mock('@luxalgo/vela', () => ({
+  DARK_THEME: { background: 'dark' }, LIGHT_THEME: { background: 'light' },
   sharedBarStore: { get: () => undefined },
   Vela: class {
     readonly data: {
       registerProvider(venue: string, provider: unknown): void;
       resolve(): null;
     };
-    readonly drawings = { add: () => null, remove: () => {}, lock: () => {} };
-    readonly marks = { set: () => {} };
+    readonly drawings = { add: h.add, remove: () => {}, lock: () => {} };
+    readonly marks = { set: h.marks };
+    readonly setTheme = h.theme;
     readonly market = { bars: 1_000 };
-    constructor() {
+    constructor(_container: HTMLElement, options: { theme: unknown }) {
+      h.theme(options.theme);
       this.data = {
         registerProvider: (_venue, provider) => { h.state.provider = provider; },
         resolve: () => null,
@@ -68,6 +71,7 @@ vi.mock('../../../src/client/chart/vela-locale.ts', () => ({
   velaLocaleOf: () => 'en',
 }));
 
+import { applyColorScheme, clearColorScheme, upDownColorsOf } from '../../../src/client/color-scheme.ts';
 import { mountOrderChart } from '../../../src/client/chart/order-chart.ts';
 import type { OrderChartDescribe } from '../../../src/client/chart/order-chart.ts';
 
@@ -116,7 +120,41 @@ describe('下单 dock 迷你图的订阅', () => {
   });
 
   afterEach(() => {
+    clearColorScheme();
     vi.unstubAllGlobals();
+  });
+
+  it('同一张图的蜡烛、挂单线、成交箭头和标记一起换色，销毁后停止更新', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    applyColorScheme('cn');
+    const handle = await mountOrderChart({
+      container, symbol: 'binance:BTCUSDT', venue: 'binance', timeframe: '60', locale: 'zh', theme: 'dark',
+      annotations: {
+        lines: [{ kind: 'order', id: 'limit', side: 'sell', price: 102 }],
+        fills: [{ id: 'trade', time: 1, side: 'buy', qty: '1', price: 100 }],
+        signature: 'sample',
+      },
+      describe: describeText, onStatus: () => {},
+    });
+    try {
+      for (const scheme of ['cn', 'intl'] as const) {
+        applyColorScheme(scheme);
+        const { up, down } = upDownColorsOf(scheme);
+        expect(h.theme).toHaveBeenLastCalledWith(expect.objectContaining({ background: 'dark', upColor: up, downColor: down }));
+        expect(h.add.mock.calls.slice(-2)).toMatchObject([
+          ['hline', { style: { lineColor: down } }],
+          ['arrowmarkup', { style: { lineColor: up }, text: { color: up } }],
+        ]);
+        expect(h.marks.mock.calls.at(-1)?.[0]).toMatchObject([{ glyph: { letter: 'B', color: up } }]);
+      }
+    } finally {
+      handle.destroy();
+      container.remove();
+    }
+    const count = h.theme.mock.calls.length;
+    applyColorScheme('cn');
+    expect(h.theme.mock.calls).toHaveLength(count);
   });
 
   it('面板不显示时不订阅，隐藏时退订，恢复后重订', async () => {
