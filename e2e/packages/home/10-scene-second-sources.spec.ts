@@ -144,6 +144,7 @@ interface FrameMessage {
   readonly id?: string;
   readonly key?: { readonly dataset?: string; readonly scene?: boolean };
   readonly source?: string;
+  readonly payload?: { readonly rows?: unknown };
 }
 
 /** 解一帧 mux 文本；Playwright 给的 payload 可能是跨 realm 的二进制视图。 */
@@ -165,6 +166,7 @@ function frameOf(payload: unknown): FrameMessage | undefined {
 function watchSceneSource(page: Page, scene: string) {
   const errors = new Map<string, string>();
   const sources = new Set<string>();
+  let emptySource: string | undefined;
   page.on('websocket', (socket) => {
     const sceneById = new Map<string, string>();
     socket.on('framesent', ({ payload }) => {
@@ -183,10 +185,13 @@ function watchSceneSource(page: Page, scene: string) {
       if (frame?.ch === 'frame' && frame.id !== undefined && frame.source !== undefined
         && sceneById.get(frame.id) === scene) {
         sources.add(frame.source);
+        const rows = frame.payload?.rows;
+        emptySource = Array.isArray(rows) && rows.length === 0 ? frame.source : undefined;
       }
     });
   });
   return {
+    receivedEmpty: (source: string) => emptySource === source,
     saw: (source: string) => sources.has(source),
     errorCode: (message: string) => errors.get(message),
     evidenceFor(source: string) {
@@ -322,7 +327,20 @@ for (const one of HOME_CASES) {
         await chip.click();
       }
       const rows = panel.locator('.dsh-invest-home-ranking-row');
-      await expect(rows.first().or(panel.getByRole('alert')).first()).toBeVisible({ timeout: 90_000 });
+      const content = rows.first().or(panel.getByRole('alert')).first();
+      if (one.scene === 'home:ranking:eastmoney.a-share-limit-up') {
+        // 盘前可以没有涨停股。必须是目标订阅的明确空数组，且当前榜单也展示空态。
+        const empty = panel.locator('.dsh-invest-home-ranking-state').filter({ hasText: /^(暂无数据|No data)$/ });
+        await expect.poll(async () => await content.isVisible()
+          || (watched.receivedEmpty(one.source) && await empty.isVisible()), { timeout: 90_000 }).toBe(true);
+        if (watched.receivedEmpty(one.source) && await empty.isVisible()) {
+          await expect(rows).toHaveCount(0);
+          await page.screenshot({ path: testInfo.outputPath(one.slug + '-empty.png'), fullPage: true });
+          return;
+        }
+      } else {
+        await expect(content).toBeVisible({ timeout: 90_000 });
+      }
       if (!await rows.first().isVisible()) {
         const failure = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt, watched);
         if (failure !== undefined) test.skip(true, failure);

@@ -357,7 +357,7 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     };
     const change = async (scheme: 'cn' | 'intl') => {
       if (await html.getAttribute('data-dsh-invest-color-scheme') === scheme) return;
-      await trigger.click();
+      await clickThroughGates(page, trigger);
       const name = scheme === 'cn' ? /^(Red up|红涨绿跌)/ : /^(Green up|绿涨红跌)/;
       await page.getByRole('menuitem', { name }).click();
       await expect(html).toHaveAttribute('data-dsh-invest-color-scheme', scheme);
@@ -387,7 +387,7 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
         if (scheme === 'intl') await settings();
       }
     } finally {
-      if (await html.getAttribute('data-dsh-invest-color-scheme') !== original) {
+      if (!page.isClosed() && await html.getAttribute('data-dsh-invest-color-scheme') !== original) {
         if (!await trigger.isVisible()) await settings();
         await change(original === 'intl' ? 'intl' : 'cn');
       }

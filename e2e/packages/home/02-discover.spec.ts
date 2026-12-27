@@ -432,23 +432,27 @@ test.describe('US-2 首页发现卡片', () => {
     await shot(page, testInfo, 'us2-discover');
 
     // ── 详情:点标题进栈,同一内容区换成详情,Esc/返回回到网格 ─────────
-    /*
-     * 用「涨停聚焦」进详情:它的上游在本环境可用,详情会**立刻**拿到与卡片同一帧
-     * 数据(验证「卡片有数据、详情空白」不会发生);两个 clist 榜单在部分网络里
-     * 还在 loading,拿它们截图证明不了详情的数据面。
-     */
-    await expect(slot(page, 'limit-up'))
-      .toHaveAttribute('data-card-state', 'ready', { timeout: 60_000 });
+    // 盘前涨停池可以合法为空。先核对卡片内容，再要求详情与卡片一致。
+    const limitUp = slot(page, 'limit-up');
+    await expect(limitUp).toHaveAttribute('data-card-state', 'ready', { timeout: 60_000 });
+    const emptyPool = /^(暂无数据|No data)$/;
+    const cardEmpty = limitUp.locator('[data-home-card="limit-up"]').getByRole('status').filter({ hasText: emptyPool });
+    const cardRow = limitUp.locator('[data-limit-up-ticker]').first();
+    await expect(cardRow.or(cardEmpty)).toBeVisible();
+    const hasLimitUps = await cardRow.isVisible();
     const title = slot(page, 'limit-up').locator('.dsh-invest-home-card-title');
     await title.click();
     const detail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('limit-up')}"]`);
     await expect(detail).toBeVisible({ timeout: 15_000 });
-    await expect(detail).toBeVisible();
     await expect(page.locator('[data-dsh-invest-page-stack]')).toBeVisible();
     await expect(detail.locator('[data-home-card-detail="limit-up"]')).toBeVisible();
-    // 详情页会用自己的订阅再取一份数据(与卡片同一 dataset);上游慢时首帧晚到，
-    // 这里等的是「详情画出表头」,不是某一刻的涨停名单。
-    await expect(detail).toContainText(/首封|First seal/, { timeout: 30_000 });
+    if (hasLimitUps) {
+      await expect(detail).toContainText(/首封|First seal/, { timeout: 30_000 });
+      await expect(detail.locator('[data-limit-up-ticker]').first()).toBeVisible();
+    } else {
+      await expect(detail.locator('[data-home-card-detail="limit-up"]').getByRole('status')).toHaveText(emptyPool);
+      await expect(detail.locator('[data-limit-up-ticker]')).toHaveCount(0);
+    }
     await shot(page, testInfo, 'us2-detail');
 
     await page.keyboard.press('Escape');
