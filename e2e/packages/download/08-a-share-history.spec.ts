@@ -7,7 +7,7 @@
  * @module e2e/packages/download/08-a-share-history
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   dayAgo,
   expectIntentDone,
@@ -17,16 +17,31 @@ import {
   openLedger,
   openManager,
   submitCase,
+  symbolsMatching,
   waitForMarket,
   waitIntentsSettled,
 } from './helpers.ts';
 
-test('000001 从 2016-12-06 到最近的日线全部下完', async ({ page }, testInfo) => {
-  test.setTimeout(900_000);
+async function openStockLedger(page: Page, ticker: string) {
   await page.route('**/dsh-invest/catalog/**', (route) => route.abort());
   const manager = await openManager(page);
   const market = await waitForMarket(page, 'tencent:stock');
+  // 注册市场早于目录就绪。精确等到目标代码可搜，避免通用选标器回退到第一行。
+  const matches = () => symbolsMatching(page, 'tencent', 'stock', ticker);
+  if (!(await matches()).includes(ticker)) {
+    const refresh = await page.request.post(new URL('/dsh-invest/catalog/refresh', page.url()).href, {
+      data: { targets: [{ venue: 'tencent' }] },
+    });
+    expect(refresh.ok()).toBe(true);
+    await expect.poll(matches, { timeout: 120_000, intervals: [1_000, 2_000] }).toContain(ticker);
+  }
   await openLedger(page, manager, 'tencent:stock');
+  return market;
+}
+
+test('000001 从 2016-12-06 到最近的日线全部下完', async ({ page }, testInfo) => {
+  test.setTimeout(900_000);
+  const market = await openStockLedger(page, '000001');
 
   const id = await submitCase(page, 'tencent::stock', {
     id: 'ten-year',
@@ -39,6 +54,7 @@ test('000001 从 2016-12-06 到最近的日线全部下完', async ({ page }, te
   const settled = await waitIntentsSettled(page, [id], 600_000);
   const done = settled.get(id)!;
   expectIntentDone(done);
+  expect(done.selector.symbols).toEqual(['000001']);
 
   const rows = await intentSeries(page, id);
   expectSeriesComplete(rows, done.selector.symbols.length, done.tfs.length);
@@ -58,10 +74,7 @@ test('000001 从 2016-12-06 到最近的日线全部下完', async ({ page }, te
 
 test('2016 年后上市的 300750：上市前窗口收敛成 verified-empty，下载仍 done', async ({ page }) => {
   test.setTimeout(900_000);
-  await page.route('**/dsh-invest/catalog/**', (route) => route.abort());
-  const manager = await openManager(page);
-  const market = await waitForMarket(page, 'tencent:stock');
-  await openLedger(page, manager, 'tencent:stock');
+  const market = await openStockLedger(page, '300750');
 
   const id = await submitCase(page, 'tencent::stock', {
     id: 'ten-year-late-listing',
@@ -74,6 +87,7 @@ test('2016 年后上市的 300750：上市前窗口收敛成 verified-empty，�
   const settled = await waitIntentsSettled(page, [id], 600_000);
   const done = settled.get(id)!;
   expectIntentDone(done);
+  expect(done.selector.symbols).toEqual(['300750']);
 
   const rows = await intentSeries(page, id);
   expectSeriesComplete(rows, done.selector.symbols.length, done.tfs.length);

@@ -167,13 +167,13 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panel.getByTestId('pine-drawer-head').locator('.dsh-invest-pine-dtab svg')).toHaveCount(3);
     for (const tab of await panel.locator('.dsh-invest-pine-dtab').all()) {
       await expect(tab.locator('svg')).toHaveCount(1);
-      const iconBox = await tab.locator('.icon').boundingBox();
-      const labelBox = await tab.locator('.label').boundingBox();
-      expect(iconBox).not.toBeNull();
-      expect(labelBox).not.toBeNull();
-      const iconCenter = iconBox!.y + iconBox!.height / 2;
-      const labelCenter = labelBox!.y + labelBox!.height / 2;
-      expect(Math.abs(iconCenter - labelCenter)).toBeLessThan(1);
+      // 返回编辑器时抽屉会重绘，在同一帧量图标和文字，避免跨两次渲染比较。
+      await expect.poll(() => tab.evaluate((node) => {
+        const icon = node.querySelector('.icon')?.getBoundingClientRect();
+        const label = node.querySelector('.label')?.getBoundingClientRect();
+        if (!icon?.height || !label?.height) return Infinity;
+        return Math.abs((icon.y + icon.height / 2) - (label.y + label.height / 2));
+      })).toBeLessThan(1);
     }
     const topRunLabel = await panel.getByTestId('pine-run-top').innerText();
     const bottomRunLabel = await panel.getByTestId('pine-run').innerText();
@@ -274,9 +274,7 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panel.locator('.dsh-invest-pine-tab')).toHaveCount(2);
     const closeButton = panel.locator('.dsh-invest-pine-tab .close').last();
     await expect(closeButton).toBeVisible();
-    const closeBox = await closeButton.boundingBox();
-    expect(closeBox).not.toBeNull();
-    expect(closeBox!.width).toBeGreaterThanOrEqual(18);
+    await expect.poll(async () => (await closeButton.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(18);
     await panel.locator('.cm-content').click();
     await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.type('\n// dirty');

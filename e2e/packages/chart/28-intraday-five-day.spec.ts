@@ -114,7 +114,11 @@ test.describe('US-32 Vela 分时 · 5 日与副图指标', () => {
     await expect(tf).toHaveText(/^1(m|分)/);
     await expect(style).toHaveAttribute('aria-label', /K线|Candles/);
     await expect(root.locator('[data-dsh-intraday]')).toHaveCount(0);
-    await expect(root.locator('.vela-sl-ohlc').first()).toBeVisible();
+    // 从样式菜单移回绘图区，核对退出分时后十字线能读到真实的 K 线数值。
+    await root.hover();
+    const readout = root.locator('.vela-sl-ohlc').first();
+    await expect(readout).toBeVisible();
+    await expect(readout).toContainText(/\d/);
     const file = join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'charts', slug, 'chart.json');
     await expect.poll(async () => {
       const saved = JSON.parse(await readFile(file, 'utf8'));
