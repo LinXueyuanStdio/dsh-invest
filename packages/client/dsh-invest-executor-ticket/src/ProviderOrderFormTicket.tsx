@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import type { Translate } from './i18n.ts';
 import type { OrderBookLevel } from './OrderBook.tsx';
 import type { TicketTicker } from './MarketRail.tsx';
-import { OrderFormTicket, type OrderFormAmend } from './OrderFormTicket.tsx';
+import { OrderFormTicket, type OrderFormAmend, type OrderFormTicketProps } from './OrderFormTicket.tsx';
 import type { SymbolIdentityOf } from './symbol-identity.ts';
 import {
   createOrderFormDraft, orderFormEntries, orderFormEntryOf, orderFormReferencePriceOf, type OrderFormDraft,
@@ -22,7 +22,7 @@ export interface ProviderOrderFormTicketSeed {
   readonly nonce: number;
 }
 
-export interface ProviderOrderFormTicketProps {
+export interface ProviderOrderFormTicketProps extends Pick<OrderFormTicketProps, 'prediction' | 'subscribeFundingRate' | 'subscribeMarkPrice'> {
   readonly t?: Translate;
   readonly form: OrderForm;
   readonly executor: ExecutorView;
@@ -148,7 +148,7 @@ export function ProviderOrderFormTicket(props: ProviderOrderFormTicketProps): Re
     });
   }, [form]);
 
-  const levels = useBookFeed(props, draft.instrument);
+  const levels = useBookFeed(props, form.feeds?.includes('book') === false ? '' : draft.instrument);
   const ticker = useTickerFeed(props, draft.instrument);
   const entry = orderFormEntryOf(form, draft.type);
   const bid = ticker?.bid !== undefined && Number.isFinite(ticker.bid) ? ticker.bid : undefined;
@@ -178,6 +178,9 @@ export function ProviderOrderFormTicket(props: ProviderOrderFormTicketProps): Re
       action={props.action}
       instruments={props.instruments}
       book={props.book}
+      prediction={props.prediction}
+      subscribeFundingRate={props.subscribeFundingRate}
+      subscribeMarkPrice={props.subscribeMarkPrice}
       {...(props.symbolIdentity === undefined ? {} : { symbolIdentity: props.symbolIdentity })}
       disabled={props.disabled === true}
       onChange={(next) => { setDraft(next); }}

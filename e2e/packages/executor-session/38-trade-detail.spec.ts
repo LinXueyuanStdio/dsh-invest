@@ -551,7 +551,18 @@ test.describe('执行会话触屏布局', () => {
       await expect(ticket.locator('[data-ticket-side-buy]')).toHaveAttribute('aria-pressed', 'true');
     }
     await ticket.locator('[data-limit-field]').screenshot({ path: testInfo.outputPath('limit-320.png') });
+    const depthToggle = ticket.getByRole('button', { name: /查看盘口|收起盘口/ });
+    await depthToggle.tap();
+    const ask = ticket.locator('[data-ob-asks] [data-ob-price]').last();
+    await expect(ask).toBeVisible();
+    const price = (await ask.innerText()).replaceAll(',', '');
+    await ask.tap();
+    await expect(depthToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(ask).toBeHidden();
+    await expect(limit).toHaveValue(price);
+    await expect(qty).toHaveValue('100');
     await page.setViewportSize({ width: 390, height: 850 });
+    await expect(depthToggle).toBeHidden();
     await limit.fill('');
     await ticket.locator('[data-ob-asks] [data-ob-price]').last().tap();
     await expect(limit).toHaveValue(/^\d+(?:\.\d+)?$/);

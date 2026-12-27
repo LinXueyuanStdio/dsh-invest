@@ -23,11 +23,10 @@ export function useOrderFormPreview(input: OrderFormPreviewInput): OrderFormPrev
   const loadRef = useRef(input.load);
   useEffect(() => { loadRef.current = input.load; }, [input.load]);
   useEffect(() => {
+    // 股数与金额等口径切换时，不要在防抖期间沿用旧预览。
+    setPreview(null);
     const load = loadRef.current;
-    if (load === undefined) {
-      setPreview(null);
-      return undefined;
-    }
+    if (load === undefined) return undefined;
     const reference = referenceRef.current;
     const request = orderFormPreviewRequest(
       form,
@@ -35,10 +34,7 @@ export function useOrderFormPreview(input: OrderFormPreviewInput): OrderFormPrev
       accountId,
       reference === undefined ? {} : { referencePrice: reference },
     );
-    if (request === undefined) {
-      setPreview(null);
-      return undefined;
-    }
+    if (request === undefined) return undefined;
     let alive = true;
     const timer = setTimeout(() => {
       void load(request)

@@ -276,14 +276,14 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
 
   const bookFeed = useOrderBookFeed({
     venue: executor.pluginId,
-    instrument: ticker,
+    instrument: !form || executorUi.Ticket || form.feeds?.includes('book') === false ? '' : ticker,
     ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
     ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
     ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
   });
   const tickerFeed = useTickerFeed({
     venue: executor.pluginId,
-    instrument: ticker,
+    instrument: !form || executorUi.Ticket ? '' : ticker,
     ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
     ...(props.subscribeTicker === undefined ? {} : { subscribeTicker: props.subscribeTicker }),
   });
@@ -497,7 +497,6 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
       action={action}
       instruments={instruments}
       {...(executorUi.symbolIdentity === undefined ? {} : { symbolIdentity: executorUi.symbolIdentity })}
-      book={[]}
       {...(amend === undefined ? {} : { amend })}
       onChange={handleDraftChange}
       submit={submitIntent}

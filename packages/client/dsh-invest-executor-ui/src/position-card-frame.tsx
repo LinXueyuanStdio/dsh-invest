@@ -93,7 +93,7 @@ function numberOf(value: string | undefined): number | undefined {
  * 方向和数量分开画：投影里的负数量是空头记号，不该以「-1.5」出现在界面上。
  */
 function sideOf(position: PositionCardUiProps['position'], kind: string): SideTone {
-  if (kind !== 'perp') return 'flat';
+  if (kind !== 'perp' && kind !== 'prediction') return 'flat';
   const qty = numberOf(position.qty);
   if (qty === undefined || qty === 0) return 'flat';
   return qty < 0 ? 'short' : 'long';
@@ -262,7 +262,7 @@ function PositionCardFrameComponent({
   );
   const actions = readOnly === true || onAction === undefined ? null : (
     <span className="dsh-invest-executor-pos-actions">
-      <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="close" onClick={() => { onAction({ kind: 'close', position }); }}>{isPerp ? copy.close : copy.sell}</button>
+      <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="close" onClick={() => { onAction({ kind: 'close', position }); }}>{isPerp || side === 'short' ? copy.close : copy.sell}</button>
       {canProtect === false ? null : (
         <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="protect" onClick={() => { onAction({ kind: 'protect', position }); }}>{copy.protect}</button>
       )}
@@ -270,7 +270,7 @@ function PositionCardFrameComponent({
   );
   if (variant === 'dock') {
     return (
-      <article className="dsh-invest-executor-dock-row" data-pos-row data-pos-side={side}
+      <article className="dsh-invest-executor-dock-row" data-pos-row data-pos-side={side} data-prediction={executor.kind === 'prediction' ? '' : undefined}
         data-pos-clickable={onOpenInstrument ? 'true' : undefined}
         data-executor-ui={provider} data-executor-ui-slot="position">
         <header onClick={onCardClick}>

@@ -46,6 +46,8 @@ it('opens a reduce-only market ticket from 平仓 and a TP/SL ticket from 保护
   expect(shell.query('[data-ticket-price]')).toBeNull();
   expect(shell.query('[data-ticket-reduce-only]')?.getAttribute('aria-checked')).toBe('true');
   expect(shell.query('[data-ticket-position]')?.textContent).toBe('0.05 · 多头');
+  expect(shell.query('[data-ticket-submit]')?.textContent).toBe('卖出平多');
+  await flush(() => { (shell.query('[data-ticket-reduce-only]') as HTMLButtonElement).click(); });
   expect(shell.query('[data-ticket-submit]')?.textContent).toBe('卖出 / 做空');
 
   await flush(() => { (shell.query('[data-dock-tab="positions"]') as HTMLButtonElement).click(); });

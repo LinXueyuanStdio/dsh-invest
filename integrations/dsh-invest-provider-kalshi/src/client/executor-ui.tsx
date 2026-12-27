@@ -15,6 +15,7 @@ export function registerKalshiExecutorUi(ctx: { readonly effect?: (fn: () => () 
     mark: 'K',
     accent: '#2f855a',
     name: "Kalshi",
+    prediction: 'yes',
     symbolIdentity: predictionIdentity,
   });
 }

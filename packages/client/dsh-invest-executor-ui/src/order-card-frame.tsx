@@ -1,4 +1,5 @@
 import { memo, type CSSProperties, type ReactElement } from 'react';
+import { predictionIdentity } from 'dsh-invest-executor-ticket';
 import { DockRowFooter } from './dock-row.tsx';
 import { instrumentTickerOf, sameInstrument } from './instrument-text.ts';
 import type { OrderCardUiProps } from './types.ts';
@@ -290,16 +291,19 @@ function OrderCardFrameComponent({ t, executor, account, order, onAction, availa
     </div>
   );
   if (variant === 'dock') {
-    const code = instrumentTickerOf(order.instrument) ?? copy.fallback;
+    const ticker = instrumentTickerOf(order.instrument) ?? copy.fallback;
     const name = order.instrument?.name?.trim();
+    const prediction = executor.kind === 'prediction'
+      ? predictionIdentity({ ticker, ...(name ? { name } : {}) }) : undefined;
     return (
-      <article className="dsh-invest-executor-dock-row" data-mode={order.mode} data-dock-order-row
+      <article className="dsh-invest-executor-dock-row" data-mode={order.mode} data-prediction={prediction ? '' : undefined} data-dock-order-row
         data-executor-ui={provider} data-executor-ui-slot="order" data-order-side={side}>
         <header>
           <div className="dsh-invest-executor-row-symbol">
-            <div className="dsh-invest-executor-row-title" title={name && name !== code ? `${name} (${code})` : code}>
-              <b>{name || code}</b>
-              {name && name !== code ? <small>{code}</small> : null}
+            <div className="dsh-invest-executor-row-title" title={prediction?.title ?? (name && name !== ticker ? `${name} (${ticker})` : ticker)}>
+              <b>{prediction?.name ?? (name || ticker)}</b>
+              {prediction ? (prediction.code ? <small>{prediction.code}</small> : null)
+                : name && name !== ticker ? <small>{ticker}</small> : null}
             </div>
             {tags}
           </div>
@@ -400,6 +404,7 @@ function sameFrame(prev: OrderCardFrameProps, next: OrderCardFrameProps): boolea
   return (prev.t?.locale === 'en') === (next.t?.locale === 'en')
     && prev.account.accountId === next.account.accountId
     && prev.account.label === next.account.label
+    && prev.executor.kind === next.executor.kind
     && prev.executor.marketType === next.executor.marketType
     && prev.account.currency === next.account.currency
     && sameOrder(prev.order, next.order)

@@ -32,6 +32,7 @@ export const TICKET_CSS = `
   gap: 12px;
   min-width: 0;
 }
+.dsh-invest-ticket[data-book="empty"] .dsh-invest-ticket-layout,
 .dsh-invest-ticket[data-book="none"] .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr); }
 .dsh-invest-ticket-form {
   /* 盘口高于表单时，剩余高度留在末尾，不能均摊给各行。 */
@@ -207,6 +208,7 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-type .dsh-invest-ticket-type-option:hover { color: var(--tk-text); }
 .dsh-invest-ticket-type .dsh-invest-ticket-type-option[aria-pressed="true"] { color: var(--tk-text); border-bottom-color: var(--tk-text); }
 .dsh-invest-ticket-type[data-many] { display: grid; grid-template-columns: auto auto minmax(0, 1fr); }
+.dsh-invest-ticket-type[data-many] .dsh-invest-ticket-more:last-child:nth-child(2) { grid-column: 2 / -1; }
 .dsh-invest-ticket-type[data-many] .dsh-invest-ticket-type-option { padding: 0 5px; }
 .dsh-invest-ticket-type .dsh-invest-ticket-more {
   min-width: 0;
@@ -299,7 +301,6 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-quick button:disabled { opacity: .45; cursor: default; }
 .dsh-invest-ticket-quick button:enabled:hover { border-color: var(--tk-line-2); color: var(--tk-text); }
 .dsh-invest-ticket-hint { margin: 0; color: var(--tk-muted); font-size: 10.5px; line-height: 1.4; }
-.dsh-invest-ticket-price select.dsh-invest-ticket-symbol-input { appearance: auto; }
 .dsh-invest-ticket-price {
   display: flex;
   align-items: center;
@@ -410,9 +411,6 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-option[aria-checked="true"] .dsh-invest-ticket-switch { background: color-mix(in srgb, var(--tk-green) 50%, var(--tk-line-2)); }
 .dsh-invest-ticket-option[aria-checked="true"] .dsh-invest-ticket-switch i { left: 14px; background: var(--tk-green); }
 .dsh-invest-ticket-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
   display: grid;
   gap: 5px;
   padding: 6px 0 1px;
@@ -610,6 +608,134 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-header .dsh-invest-ticket-product-badge { font-size: 9px; padding: 0 4px; }
 .dsh-invest-ticket-header .dsh-invest-ticket-ticker-head [data-tone] { margin-left: 0; font-size: 12px; font-weight: 500; }
 .dsh-invest-ticket-header .dsh-invest-ticket-ticker-head [data-ticket-ticker-last] { font-size: 14px; font-weight: 500; }
+.dsh-invest-ticket-choice,
+.dsh-invest-ticket-contract,
+.dsh-invest-ticket-outcome {
+  display: grid;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px solid var(--tk-line);
+  border-radius: 8px;
+  background: var(--tk-bg-2);
+  font-size: 11px;
+  color: var(--tk-muted);
+}
+.dsh-invest-ticket-choice { display: flex; align-items: center; flex-wrap: wrap; padding-block: 2px; gap: 0 5px; }
+.dsh-invest-ticket-choice select {
+  flex: 1 1 max-content;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  padding: 0;
+  background: var(--tk-bg-2);
+  color: var(--tk-text);
+  text-align: end;
+  cursor: pointer;
+}
+.dsh-invest-ticket-contract > label,
+.dsh-invest-ticket-contract > div:not(.dsh-invest-ticket-segments),
+.dsh-invest-ticket-outcome > div:first-child {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-ticket-contract > label { flex-wrap: nowrap; }
+.dsh-invest-ticket-contract small { color: var(--tk-dim); white-space: nowrap; }
+.dsh-invest-ticket-contract input {
+  width: 0;
+  flex: 1;
+  min-width: 28px;
+  padding: 2px 0;
+  border: none;
+  color: var(--tk-text);
+  background: transparent;
+  text-align: right;
+  font: 600 15px var(--tk-mono);
+}
+.dsh-invest-ticket-contract b { color: var(--tk-text); font-weight: 500; }
+.dsh-invest-ticket-segments {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.dsh-invest-ticket-segments button {
+  min-width: 0;
+  padding: 0;
+  min-height: 28px;
+  background: var(--tk-bg);
+  color: var(--tk-muted);
+  border: 1px solid var(--tk-line);
+  border-radius: 5px;
+  font-size: 11px;
+}
+.dsh-invest-ticket-segments[data-ticket-session] button { min-height: 32px; padding: 3px; overflow-wrap: anywhere; }
+.dsh-invest-ticket-segments button[aria-pressed="true"] {
+  color: var(--tk-blue);
+  border-color: color-mix(in srgb, var(--tk-blue) 45%, transparent);
+  background: color-mix(in srgb, var(--tk-blue) 10%, transparent);
+}
+.dsh-invest-ticket-switches { display: flex; flex-wrap: wrap; gap: 4px; }
+.dsh-invest-ticket-switches .dsh-invest-ticket-option {
+  flex: 1 1 auto;
+  gap: 4px;
+  padding: 4px 6px;
+  min-height: 32px;
+}
+.dsh-invest-ticket-switches .dsh-invest-ticket-option[aria-checked="true"] { border-color: color-mix(in srgb, var(--tk-green) 45%, var(--tk-line)); }
+.dsh-invest-ticket-legs {
+  display: grid;
+  gap: 5px;
+  padding: 3px 0 3px 8px;
+  border-inline-start: 2px solid var(--tk-line-2);
+}
+.dsh-invest-ticket-legs strong { font-size: 11px; font-weight: 500; color: var(--tk-muted); }
+.dsh-invest-ticket-legs [data-leg="takeProfitPrice"] .dsh-invest-ticket-price-label { color: var(--tk-green); }
+.dsh-invest-ticket-legs [data-leg="stopLossPrice"] .dsh-invest-ticket-price-label { color: var(--tk-red); }
+.dsh-invest-ticket-legs input::placeholder { font: 11px system-ui; color: var(--tk-dim); }
+.dsh-invest-ticket-notes { color: var(--tk-muted); font-size: 11px; }
+.dsh-invest-ticket-notes summary { cursor: pointer; line-height: 30px; }
+.dsh-invest-ticket-notes p { margin: 0 0 5px; overflow-wrap: anywhere; }
+.dsh-invest-ticket-outcome b { color: var(--tk-text); font-size: 14px; }
+.dsh-invest-ticket-outcome small { line-height: 1.45; font-size: 10.5px; }
+.dsh-invest-ticket-probability { height: 4px; border-radius: 3px; background: var(--tk-line-2); overflow: hidden; }
+.dsh-invest-ticket-probability i { display: block; height: 100%; background: var(--tk-blue); }
+.dsh-invest-ticket[data-prediction] .dsh-invest-ticket-symbol-trigger { height: auto; min-height: 36px; padding-block: 5px; }
+.dsh-invest-ticket[data-prediction] .dsh-invest-ticket-symbol-picked { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; }
+.dsh-invest-ticket[data-prediction] .dsh-invest-ticket-symbol-name { white-space: normal; overflow-wrap: anywhere; font-size: 12px; text-align: start; }
+.dsh-invest-ticket[data-prediction] .dsh-invest-ticket-symbol-code { text-align: start; color: var(--tk-blue); }
+.dsh-invest-ticket-form { container-type: inline-size; }
+.dsh-invest-ticket[data-ticket-kind="perp"] .dsh-invest-ticket-symbol-name {
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.dsh-invest-ticket[data-ticket-kind="perp"] .dsh-invest-ticket-symbol-trigger { height: auto; min-height: 36px; padding-block: 4px; }
+.dsh-invest-ticket-size .dsh-invest-ticket-segments { margin-bottom: 4px; }
+.dsh-invest-ticket-type[data-many] .dsh-invest-ticket-more { text-align: end; }
+.dsh-invest-ticket-type .dsh-invest-ticket-more[data-active="true"] { text-align: center; }
+
+@container (max-width: 230px) {
+  .dsh-invest-ticket-legs .dsh-invest-ticket-price,
+  .dsh-invest-ticket-price[data-conditional] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px;
+  }
+  .dsh-invest-ticket-legs .dsh-invest-ticket-price-label,
+  .dsh-invest-ticket-price[data-conditional] .dsh-invest-ticket-price-label { grid-column: 1 / -1; }
+  .dsh-invest-ticket-switches .dsh-invest-ticket-option { padding-inline: 4px; gap: 3px; }
+  .dsh-invest-ticket-choice { flex-direction: column; align-items: stretch; padding-top: 5px; }
+  .dsh-invest-ticket-choice select { text-align: start; width: 100%; flex: none; }
+  .dsh-invest-ticket-summary { grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 3px 5px; }
+  .dsh-invest-ticket-summary-value { white-space: normal; overflow-wrap: anywhere; }
+}
 @container (max-width: 520px) {
   .dsh-invest-ticket-symbol-picked { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .dsh-invest-ticket-symbol-code { font-size: 10px; }
@@ -622,10 +748,6 @@ export const TICKET_CSS = `
   .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .dsh-invest-ticket-book { min-height: 0; }
   .dsh-invest-ticket-form { gap: 5px; }
-  .dsh-invest-ticket-footer {
-    /* 窄屏摘要跟随表单滚动，避免遮住数量输入。 */
-    position: static;
-  }
   .dsh-invest-ticket-size { padding: 6px; }
   .dsh-invest-ticket-size-input { gap: 4px; }
   .dsh-invest-ticket-size-input input { width: 0; font-size: 16px; text-align: center; line-height: 1.3; }
@@ -638,13 +760,18 @@ export const TICKET_CSS = `
     gap: 2px 4px;
   }
   .dsh-invest-ticket-price-label { overflow-wrap: anywhere; }
-  .dsh-invest-ticket-price .dsh-invest-ticket-symbol-input { width: 100%; grid-column: 1 / -1; }
   .dsh-invest-ticket[data-ticket-kind="perp"] .dsh-invest-ticket-price-label,
   .dsh-invest-ticket[data-ticket-kind="spot"] .dsh-invest-ticket-price-label { grid-column: 1 / -1; }
   .dsh-invest-ticket-price input { width: 100%; padding: 0; }
   .dsh-invest-ticket-price { min-height: 36px; box-sizing: border-box; padding: 4px 6px; gap: 4px; }
 }
 @container (max-width: 380px) {
+  .dsh-invest-ticket[data-prediction] .dsh-invest-ticket-header { flex-wrap: wrap; gap: 4px; }
+  .dsh-invest-ticket[data-prediction] .dsh-invest-ticket-symbol { flex-basis: 100%; max-width: none; }
+  .dsh-invest-ticket[data-prediction] .dsh-invest-ticket-header .dsh-invest-ticket-ticker {
+    display: flex; flex-basis: 100%; max-width: none; flex-direction: row; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; padding-block: 3px;
+  }
   .dsh-invest-ticket-header .dsh-invest-ticket-ticker-head [data-ticket-ticker-last] { font-size: 13px; }
   .dsh-invest-ticket-header .dsh-invest-ticket-ticker-head [data-tone] { font-size: 11px; }
   .dsh-invest-ticket-header .dsh-invest-ticket-ticker-head span { overflow: hidden; text-overflow: ellipsis; }
@@ -655,9 +782,24 @@ export const TICKET_CSS = `
   .dsh-invest-ticket-book-head b { white-space: nowrap; }
   .dsh-invest-ticket-book-head span { font-size: 8px; }
 }
+.dsh-invest-ticket-depth-toggle { display: none; }
 @container (max-width: 320px) {
   .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr); }
-  .dsh-invest-ticket-market-rail { display: none; }
+  .dsh-invest-ticket-layout .dsh-invest-ticket-depth-toggle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-radius: 6px;
+    padding: 0 8px;
+    height: 32px;
+    font-size: 11px;
+    border: 1px solid var(--tk-line);
+    background: var(--tk-bg-2);
+    color: var(--tk-muted);
+  }
+  .dsh-invest-ticket-depth-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .dsh-invest-ticket-depth-toggle[aria-expanded="false"] ~ .dsh-invest-ticket-market-rail { display: none; }
+  .dsh-invest-ticket-market-rail { grid-row: 2; }
 }
 @keyframes dsh-invest-ticket-ob-tick {
   from { background-color: color-mix(in srgb, var(--tk-text) 12%, transparent); }

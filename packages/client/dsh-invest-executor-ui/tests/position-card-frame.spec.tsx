@@ -205,3 +205,13 @@ it('持仓卡的名称与代码：预测市场显示问题与 outcome，不露�
   expect(html).toContain('Yes');
   expect(html).not.toContain('token-123');
 });
+
+it('keeps the short side visible for a negative prediction position', () => {
+  const html = render({
+    executor: { ...executor, kind: 'prediction' }, variant: 'dock', symbolIdentity: predictionIdentity,
+    position: { ...position, qty: '-5', instrument: { venue: 'prediction', ticker: 'event', name: 'Will it rain?' } },
+    onAction: vi.fn(), canProtect: false,
+  });
+  expect(html).toContain('data-pos-side="short"');
+  expect(html).toContain('>平仓<');
+});

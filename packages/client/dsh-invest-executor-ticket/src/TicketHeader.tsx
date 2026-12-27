@@ -56,10 +56,14 @@ export function TicketHeader({ t, source, instrument, onInstrument, children }: 
     }
   }
 
+  const split = symbol.name.indexOf(':');
+  const displayName = split > 0 && source.form?.leverage
+    ? <>{symbol.name.slice(0, split + 1)}<wbr />{symbol.name.slice(split + 1)}</>
+    : symbol.name;
   const identity = (
     <>
       <span className="dsh-invest-ticket-symbol-picked" title={symbol.title}>
-        <b className="dsh-invest-ticket-symbol-name">{instrument === '' ? t('executor.ticket.pickSymbol') : symbol.name}</b>
+        <b className="dsh-invest-ticket-symbol-name">{instrument === '' ? t('executor.ticket.pickSymbol') : displayName}</b>
         {instrument !== '' && symbol.code ? <span className="dsh-invest-ticket-symbol-code">{symbol.code}</span> : null}
       </span>
       <svg className="dsh-invest-ticket-symbol-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>

@@ -106,7 +106,7 @@ it('turns a position action into a seeded order ticket', async () => {
   await flush(() => {});
   const html = tree.container.innerHTML;
   expect(html).toContain('data-side="sell"');
-  expect(html).toContain('卖出 / 做空');
+  expect(tree.query('[data-ticket-submit]')?.textContent).toBe('卖出平多');
   expect(html).toContain('data-ticket-position');
   tree.unmount();
 })
