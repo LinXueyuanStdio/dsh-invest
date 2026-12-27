@@ -1522,7 +1522,6 @@ export async function handleLakeRoute(
     const digest = createHash('sha256').update(JSON.stringify([calendar, symbols, market.kinds, market.timeframes]));
     for (const row of allSeries) digest.update(JSON.stringify(row));
     const watermark = digest.digest('hex');
-    const floor = Math.floor(dailyFloor / 86_400_000);
     const cacheKey = `coverage:${marketKeyOf(venue, marketType)}`;
     const cached = reindex ? undefined : deps.cache.meta(cacheKey);
     const missingBySeries = new Map<string, number>();
@@ -1530,15 +1529,11 @@ export async function handleLakeRoute(
     if (cached !== undefined) {
       try {
         const parsed = JSON.parse(cached) as {
-          watermark: string; floor: number; missing: [string, number][]; payload: { historyChecked: boolean };
+          watermark: string; missing: [string, number][]; historyChecked: boolean;
         };
-        if (parsed.watermark === watermark && parsed.payload) {
-          if (parsed.floor === floor) {
-            sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...parsed.payload });
-            return true;
-          }
+        if (parsed.watermark === watermark && parsed.historyChecked === true) {
           for (const [id, count] of parsed.missing) missingBySeries.set(id, count);
-          historyChecked = parsed.payload.historyChecked;
+          historyChecked = true;
         }
       } catch {
         missingBySeries.clear();
@@ -1608,7 +1603,8 @@ export async function handleLakeRoute(
       cells,
       gaps,
     };
-    deps.cache.setMeta(cacheKey, JSON.stringify({ watermark, floor, missing: [...missingBySeries], payload }));
+    // 非日线按滚动 48 小时判定，每次都重新计算就绪数，只缓存主动核查的缺段。
+    if (reindex) deps.cache.setMeta(cacheKey, JSON.stringify({ watermark, missing: [...missingBySeries], historyChecked }));
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...payload });
     return true;
   }

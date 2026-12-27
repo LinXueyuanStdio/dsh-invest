@@ -1204,6 +1204,35 @@ describe('lake 事实读接口', () => {
     expect(locked.status).toBe(409);
   });
 
+  it.each([false, true])('同日跨过 48 小时水位后重算就绪数，保留历史核查结果（含缺段 %s）', async (withGap) => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const market = { venue: 'binance', marketType: 'usdm' };
+    const deps = lakeDeps(root, cache, {
+      market: () => createMarket({ ...market, kinds: ['trade'], timeframes: ['1h'], calendar: ALWAYS_OPEN_CALENDAR }),
+    });
+    cache.replaceInstruments([{
+      ...market, schemaVersion: 1, symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: NOW - 3 * DAY }],
+    }], NOW);
+    const last = NOW - 47 * HOUR;
+    const times = withGap ? [last - 2 * HOUR, last] : [last];
+    await recordBars({ root, cache, warn: () => {}, now: () => NOW },
+      { ...market, symbol: 'AAA', kind: 'trade', tf: '1h' },
+      times.map((at) => bar(at, 1, 1, 1, 1)));
+    const route = '/lake/markets/binance/usdm/coverage';
+    for (const hours of [0, 1, 2]) {
+      const res = fakeRes();
+      const ready = hours <= 1;
+      await handleLakeRoute(req(hours === 0 ? 'POST' : 'GET', route), res, route, { ...deps, now: () => NOW + hours * HOUR });
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toMatchObject({
+        historyChecked: true,
+        overall: { done: ready ? 1 : 0, total: 1, pct: ready ? 100 : 0 },
+        gaps: ready && !withGap ? [] : [{ tf: '1h', symbols: 1, segments: withGap ? 1 : 0 }],
+      });
+    }
+  });
+
   it('日线末端已就绪仍报告内部缺段，补索引和缓存读取的标的数一致', async () => {
     const root = await freshRoot();
     const cache = openCache(root);
