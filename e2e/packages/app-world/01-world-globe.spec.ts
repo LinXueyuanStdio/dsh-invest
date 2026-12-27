@@ -56,11 +56,18 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     const tour = root.getByTestId('world-tour');
     await expect(tour).toBeVisible({ timeout: 20_000 });
     await expect(root).toHaveAttribute('data-tour-active', 'true');
+    // 慢机器在宿主启动门消失前可能已经播过第一幕。悬停暂停，沿真实历史回到起点。
+    await expect(tour).toHaveAttribute('data-playing', 'true');
+    await tour.hover();
+    const prev = root.getByTestId('world-tour-prev');
+    while (await prev.isEnabled()) await prev.click();
     await expect(tour).toHaveAttribute('data-scene', 'world-gdp');
     await waitForWorldTour(page);
     await expect(tour).toContainText(/全球|World/);
 
-    await expect(tour).not.toHaveAttribute('data-scene', 'world-gdp', { timeout: 25_000 });
+    await page.mouse.move(4, 4);
+    await expect(tour).not.toHaveAttribute('data-scene', 'world-gdp', { timeout: 60_000 });
+    await tour.hover();
     await expect(root).toHaveAttribute('data-selected-country', /^[A-Z]{3}$/, { timeout: 20_000 });
     await expect(root).not.toHaveAttribute('data-indicator', 'NY.GDP.PCAP.CD');
     await expect(tour).toHaveAttribute('data-loading', 'false', { timeout: 90_000 });
