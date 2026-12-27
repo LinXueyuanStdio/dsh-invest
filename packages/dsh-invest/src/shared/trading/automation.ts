@@ -30,6 +30,12 @@ export interface AutomationView {
   readonly instrument: { readonly venue: string; readonly market: string; readonly ticker: string };
   readonly plan: AutomationPlan;
   readonly status: 'running' | 'completed' | 'blocked' | 'stopped';
+  readonly progress?: {
+    readonly filled: number;
+    readonly pending: number;
+    readonly lastPrice?: number;
+    readonly lastPriceAt?: number;
+  };
   readonly reason?: string;
 }
 
@@ -41,6 +47,10 @@ export type AutomationStart = Pick<AutomationView, 'id' | 'accountId' | 'instrum
 /** 仅支持现货和现金证券，不能按这里的名义金额估算合约。 */
 export function isAutomationMarket(market: string): boolean {
   return market === 'spot' || market === 'stock' || market === 'us-stock' || market === 'etf';
+}
+
+export function isAutomationTicker(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-zA-Z0-9._/:-]{1,100}$/.test(value) && /[a-zA-Z0-9]/.test(value);
 }
 
 /** 每个格子独立记已完成的腿数，偶数下次买，奇数下次卖。其余策略只有第 0 格。 */

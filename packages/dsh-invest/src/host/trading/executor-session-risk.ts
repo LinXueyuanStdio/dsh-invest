@@ -16,6 +16,7 @@ import type {
 import type { InboxItem } from 'dsh-invest-executor';
 import type { RiskGate } from 'dsh-invest-executor-loop';
 import { checkRiskLimits, type RiskInput } from './risk.ts';
+import { automationOrderAllowed } from './automation-runtime.ts';
 import { orderInstrumentRefOf } from './executor-adapter.ts';
 import { normalizeRiskLimits } from '../../shared/trading/schema.ts';
 import type { OrderIntent, RiskLimits, OrderInstrumentRef } from '../../shared/trading/types.ts';
@@ -289,6 +290,8 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
       const state = account.mode === 'paper' ? 'connected' : pricing.state;
       if (state !== 'connected') return { verdict: 'deny', reason: 'account-unavailable' };
       const events = await options.eventsOf(executorSessionId);
+      // 审批通过后仍会重过风险门。等待期间策略可能已经停用。
+      if (!automationOrderAllowed(events, item.actionId)) return { verdict: 'deny', reason: 'automation-inactive' };
       if (setting) {
         const latched = events.reduce((prior, event) => event.type === 'risk/kill-switch'
           ? record(event.data)?.['latched'] === true : prior, false);

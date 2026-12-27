@@ -125,6 +125,7 @@ it('reads restored activity, restricts the ticket to the account instruments and
   items = [
     { ...row, progress: { pending: 1, filled: 0, lastPrice: 98.5, lastPriceAt: 60_000 } },
     { ...row, id: 'previous', status: 'completed', progress: { pending: 9, filled: 1 } },
+    { ...row, id: 'rejected', status: 'blocked', reason: 'order-rejected' },
     { ...row, id: 'other', accountId: 'acct-B' },
   ];
   await click('刷新策略');
@@ -132,7 +133,8 @@ it('reads restored activity, restricts the ticket to the account instruments and
   expect(page.text()).toContain('待处理 1 笔');
   expect(page.text()).not.toContain('待处理 9 笔');
   expect(page.text()).toContain('已成交 1 笔');
-  expect(page.queryAll('[data-auto-item]')).toHaveLength(2);
+  expect(page.text()).toContain('请查看审批和订单记录');
+  expect(page.queryAll('[data-auto-item]')).toHaveLength(3);
   await click('新建策略');
   await click('选择标的');
   await click('BBB');

@@ -3,9 +3,10 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ActionCall, PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ComposedAccount, ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import {
-  initialAutomationState, isAutomationMarket, parseAutomationPlan, parseAutomationState, stepAutomation,
+  initialAutomationState, isAutomationMarket, isAutomationTicker, parseAutomationPlan, parseAutomationState, stepAutomation,
   type AutomationOrder, type AutomationStart, type AutomationState, type AutomationView,
 } from '../../shared/trading/automation.ts';
+import { instrumentKeyOf } from '../../shared/trading/types.ts';
 
 export type { AutomationStart, AutomationView };
 
@@ -47,7 +48,7 @@ function definition(input: unknown): Omit<AutomationStart, 'confirmLive'> {
   const { venue, market, ticker } = row(instrument);
   if (typeof id !== 'string' || !UUID.test(id) || typeof accountId !== 'string' || !accountId
     || typeof venue !== 'string' || !venue || typeof market !== 'string' || !isAutomationMarket(market)
-    || typeof ticker !== 'string' || !/^[a-zA-Z0-9._/:-]{1,100}$/.test(ticker)) fail('bad-args');
+    || !isAutomationTicker(ticker)) fail('bad-args');
   try {
     return { id: id.toLowerCase(), accountId, instrument: { venue, market, ticker }, plan: parseAutomationPlan(plan) };
   } catch {
@@ -258,7 +259,7 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
         const book = facts(events);
         if (book.latched) fail('kill-switch');
         for (const other of entries.values()) {
-          if (other.accountId !== spec.accountId || !isDeepStrictEqual(other.instrument, spec.instrument)) continue;
+          if (other.accountId !== spec.accountId || instrumentKeyOf(other.instrument) !== instrumentKeyOf(spec.instrument)) continue;
           if (other.status === 'running') fail('automation-conflict');
           // 停止只停止补单，尚在交易所的挂单仍然会成交。等撤单/成交确认后才允许新计划接手。
           for (const slot of other.state.pending) {

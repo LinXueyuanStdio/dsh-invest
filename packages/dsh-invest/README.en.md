@@ -92,6 +92,26 @@ dsh plugin --profile web add dsh-invest-provider-tencent-finance
 > metadata. The host reports `profile bundle "dsh-invest" declares no dsh.bundle in its
 > package.json` and skips the whole bundle.
 
+### Automated trading
+
+In a running executor session, open **Trading → Automated trading** and choose an account and instrument.
+Spot, stock and ETF executors are eligible, subject to account permissions and venue rules.
+For live trading, connect the account from Assets and open the live session. Review the side, quantity,
+limit and estimated notional before confirming. Only one plan can run per account and instrument.
+Plans share funds and session risk limits. The estimate excludes fees and reserves no funds.
+
+- **Finite grid** places buy limits from the highest bid down. Each full buy leads to a sell one level higher.
+  A full sell completes that level's cycle.
+- **Price crossing** submits one limit order when consecutive one-minute closes cross the threshold.
+  The first close after startup or a gap sets a baseline. This local trigger requires a minute feed.
+- **Scheduled buys and TWAP** use a fixed quantity and limit per slice. Each slice waits for the previous
+  fill and the minimum interval. Approvals and resting orders can extend the schedule. Missed intervals
+  do not cause a burst of catch-up orders.
+
+Keep the host online. After a restart, execution resumes when the host reattaches and reconciles the session.
+Every order goes through the session's risk and approval checks. Review orders and fills if an order is rejected,
+canceled or unresolved. **Stopping a plan leaves existing exchange orders open. Cancel them separately.**
+
 ## Host version requirement
 
 **DSH ≥ 0.2.2-rc.1** (the floor of the host UI peers).

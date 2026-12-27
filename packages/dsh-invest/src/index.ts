@@ -266,6 +266,7 @@ import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './hos
 import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
 import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
+import { createAutomationHost, type AutomationControl } from './host/trading/automation-host.ts';
 import { createReadOnlySessionSource } from './host/trading/executor-session-source.ts';
 import type { TriggerFireResult } from './host/trading/executor-session-triggers.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
@@ -1265,6 +1266,7 @@ export interface InvestHandlerExtras {
   liveSessionStatus?: (hints: WorkspaceHints) => Promise<{ readonly running: boolean }>;
   /** 新的执行会话 HTTP 面；缺席时 `/executor-sessions*` 回 503。 */
   executorSessions?: (hints: WorkspaceHints) => Promise<ExecutorSessionApi | undefined>;
+  executorAutomations?: (hints: WorkspaceHints, id: string) => Promise<AutomationControl>;
   /** 执行会话的权益曲线；按账户采样，`agent`/`account` 是读取过滤。 */
   executorEquity?: (
     hints: WorkspaceHints,
@@ -2646,6 +2648,9 @@ export function createInvestHandler(
         ...(body === undefined ? {} : { body: () => Promise.resolve(body) }),
         newActionId: () => randomUUID(),
         onError: (error) => { log.warn(`executor session route failed:${describeError(error)}`); },
+        ...(extras?.executorAutomations === undefined ? {} : {
+          automations: (id: string) => extras.executorAutomations!(sessionHintOf(req), id),
+        }),
         decideApproval: async (id, actionId, outcome: 'approved' | 'rejected') => extras?.decideExecutorApproval === undefined
           ? false
           : extras.decideExecutorApproval(sessionHintOf(req), id, actionId, outcome),
@@ -4514,6 +4519,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     readonly host: ExecutorSessionHost;
     readonly persistence: ExecutorSessionPersistence;
     readonly market: ExecutorSessionMarket;
+    readonly automations: AutomationControl;
     reconcile(executorSessionId: string): Promise<ReconcileReport>;
     /** 用 provider 自己的 previewOrder 算一个标的的下单约束（不占额度、不落日志）。 */
     previewConstraints(account: ComposedAccount, instrument: { readonly venue: string; readonly ticker: string; readonly market?: string }): Promise<{
@@ -4803,7 +4809,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       if (compose === undefined) return empty;
       return reconcileSession({ handle, append: (event) => compose.append(event), openTrading: openTradingExecution, now: () => Date.now() });
     }
-    const host = createExecutorSessionHost({
+    const host: ExecutorSessionHost = createExecutorSessionHost({
       persistence,
       buildExecutors,
       scheduleOf: scheduleOfHeader,
@@ -4877,8 +4883,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       onAttach: (handle) => {
         market?.attach(handle);
         pine?.attach(handle);
+        automations.attach(handle.id);
       },
       onDetach: (executorSessionId) => {
+        automations.detach(executorSessionId);
         market?.detach(executorSessionId);
         pine?.detach(executorSessionId);
         void closeSessionSubscriptions(executorSessionId);
@@ -4905,6 +4913,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       warn: (message) => log.warn(message),
     });
     hostForSubscriptions = host;
+    const automations = createAutomationHost({
+      host, persistence, live: () => liveSourceFor(root), warn: (message) => log.warn(message),
+      marketOf: (executorId) => executorsForRoot(root).get(executorId)?.marketType,
+    });
     market = createExecutorSessionMarket({
       // 与浏览器推送、旧盯盘共用同一条上游；每根新 bar 直接请求一次 immediate tick。
       live: () => liveSourceFor(root),
@@ -4967,6 +4979,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       host,
       persistence,
       market,
+      automations,
       reconcile: reconcileOf,
       async previewConstraints(account, instrument) {
         const opened = await openTradingExecution(account);
@@ -5076,6 +5089,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       closeAgentSubscriptions,
       dispose() {
         clearInterval(reconcileTimer);
+        automations.dispose();
         pine.dispose();
         market.dispose();
         void subscriptions.dispose();
@@ -7032,6 +7046,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           liveSession: (hints, input) => liveSessionFor(hints, input.agentSessionId, input.force === true),
           liveSessionStatus: liveSessionStatusFor,
           executorSessions: executorSessionsFor,
+          executorAutomations: async (hints, id) => {
+            const root = await resolveWorkspace.resolve(hints);
+            const stack = isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root);
+            return stack.automations;
+          },
           executorEquity: executorEquityFor,
           executorOrderForm: async (hints, id, input) => {
             const root = await resolveWorkspace.resolve(hints);

@@ -6,6 +6,7 @@ import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import { SessionLifecycleError } from 'dsh-invest-executor-session';
 import type { TriggerFireResult } from './executor-session-triggers.ts';
 import type { EquityPage, EquityQuery } from './executor-session-equity.ts';
+import type { AutomationControl } from './automation-host.ts';
 
 
 export interface HostRequestLike {
@@ -26,6 +27,7 @@ export interface HostResponseLike {
 
 export interface ExecutorApiHostOptions {
   readonly api: ExecutorSessionApi;
+  readonly automations?: (sessionId: string) => Promise<AutomationControl>;
   readonly prefix?: string;
   readonly body?: () => Promise<unknown>;
   readonly newActionId?: () => string;
@@ -90,6 +92,40 @@ export function createExecutorRouteHandler(
   return async (request, response, route) => {
     if (route !== prefix && !route.startsWith(`${prefix}/`)) return false;
     try {
+      const plans = /^\/executor-sessions\/([^/]+)\/automations$/.exec(route);
+      if (plans !== null && options.automations !== undefined) {
+        const method = (request.method ?? 'GET').toUpperCase();
+        const id = decodeURIComponent(plans[1]!);
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.setHeader('cache-control', 'no-store');
+        if (method !== 'GET' && method !== 'POST') {
+          response.statusCode = 405;
+          response.end(JSON.stringify({ code: 'method-not-allowed' }));
+          return true;
+        }
+        try {
+          const control = await options.automations(id);
+          response.statusCode = 200;
+          if (method === 'GET') {
+            response.end(JSON.stringify({ items: await control.list(id) }));
+          } else {
+            const input = await options.body?.();
+            const row = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
+            const { action, ...args } = row;
+            if (action === 'start') {
+              response.end(JSON.stringify({ item: await control.start(id, args) }));
+            } else if (action === 'stop' && typeof args['id'] === 'string' && args['id']) {
+              response.end(JSON.stringify({ item: await control.stop(id, args['id']) }));
+            } else {
+              response.statusCode = 400;
+              response.end(JSON.stringify({ code: 'bad-args', message: 'Expected start or stop and an automation id' }));
+            }
+          }
+        } catch (error) {
+          if (!replyRouteFailure(error, response)) throw error;
+        }
+        return true;
+      }
       const approval = /^\/executor-sessions\/([^/]+)\/approvals\/([^/]+)$/.exec(route);
       if (approval !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.decideApproval !== undefined) {
         const body = await options.body?.();

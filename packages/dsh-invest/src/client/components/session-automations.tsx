@@ -2,7 +2,7 @@ import { Button, IconChevronDownOutlineRegular, Input, Menu } from '@deepseek-ai
 import type { ExecutorSessionView, ExecutorView } from 'dsh-invest-executor-api';
 import { createElement, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
-  automationBudget, isAutomationMarket, parseAutomationPlan,
+  automationBudget, isAutomationMarket, isAutomationTicker, parseAutomationPlan,
   type AutomationPlan, type AutomationStart, type AutomationView,
 } from '../../shared/trading/automation.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -48,6 +48,13 @@ function planSummary(t: Translate, plan: AutomationPlan): string {
 
 function accountText(t: Translate, executor: MarketExecutor): string {
   return [t(`executor.ticket.mode.${executor.mode}`), executor.venue, executor.marketType, executor.accountId].join(' · ');
+}
+
+function blockedReason(t: Translate, reason: string): string {
+  if (reason === 'order-rejected') return t('executor.automation.rejected');
+  if (reason === 'order-canceled') return t('executor.automation.canceled');
+  if (reason === 'kill-switch') return t('executor.automation.halted');
+  return t('executor.automation.checkOrders', { reason });
 }
 
 function progressText(t: Translate, item: AutomationView): string {
@@ -104,7 +111,7 @@ function AutomationEditor({ t, executors, busy, start }: {
         : { kind, qty, price, ...slices, ...(kind === 'twap' ? { side } : {}) };
     try {
       const plan = parseAutomationPlan(input);
-      if (!/^[a-zA-Z0-9._/:-]{1,100}$/.test(ticker)) { setInvalid(true); return; }
+      if (!isAutomationTicker(ticker)) { setInvalid(true); return; }
       setInvalid(false);
       // The reviewed request keeps its id for retries, including a dropped POST response.
       setReview({ id: crypto.randomUUID(), accountId, instrument: { venue: executor.venue, market: executor.marketType, ticker }, plan });
@@ -262,7 +269,7 @@ function StrategyList({ t, executors, sessionId }: {
       <div>{accountText(t, executors.find((executor) => executor.accountId === item.accountId)!)}</div>
       <div>{planSummary(t, item.plan)}</div>
       <div>{progressText(t, item)}</div>
-      {item.reason && <div data-auto-warning>{item.reason}</div>}
+      {item.reason && <div data-auto-warning>{blockedReason(t, item.reason)}</div>}
     </div>
   );
 

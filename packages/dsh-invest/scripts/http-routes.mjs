@@ -135,6 +135,7 @@ export const HTTP_ROUTES = [
   { methods: ['POST'], path: '/executor-sessions/backtest', group: 'executor' },
   { methods: ['GET'], path: '/executor-sessions/:id', group: 'executor' },
   { methods: ['POST'], path: '/executor-sessions/:id/actions', group: 'executor' },
+  { methods: ['GET', 'POST'], path: '/executor-sessions/:id/automations', group: 'executor' },
   { methods: ['GET'], path: '/executor-sessions/:id/history', group: 'executor' },
   { methods: ['POST'], path: '/executor-sessions/:id/approvals/:actionId', group: 'executor' },
   { methods: ['POST'], path: '/executor-sessions/:id/approvals/:actionId/policy', group: 'executor' },
