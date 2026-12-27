@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-nse/shared/manifest
  */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { PLUGIN_NAME, VENUE_ID, nseAccepts, nseSymbolOf } from './descriptor.ts';
@@ -19,7 +20,7 @@ import { nseSnapshotFacet } from '../host/snapshot.ts';
  * @returns 单元素数组。
  */
 export function nseManifests(): VenueManifest[] {
-  return [{
+  return [withDailyLake({
     id: VENUE_ID,
     plugin: PLUGIN_NAME,
     display: { zh: '印度国家证券交易所', en: 'National Stock Exchange of India' },
@@ -49,5 +50,5 @@ export function nseManifests(): VenueManifest[] {
       }),
       snapshot: nseSnapshotFacet(),
     },
-  }];
+  }, { weightPerMinute: 20, emptyIsVerified: true })];
 }

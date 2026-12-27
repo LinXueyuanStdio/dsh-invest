@@ -1,11 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { createFortytwoHistory } from '../src/host/history.ts';
+import { fortytwoManifests } from '../src/shared/manifest.ts';
 import { OHLC_RESPONSE, TICKER, fakePort, queryOf } from './helpers.ts';
 
 const BASE = 'https://example.test/';
 const NOW = 1_780_963_200_999;
 
 describe('fortytwo history', () => {
+  it('预测市场可下载周末日线，错误响应不会被确认成无成交', async () => {
+    const port = fakePort(() => ({ status: 200, body: OHLC_RESPONSE }));
+    const driver = fortytwoManifests()[0]!.facets.lake!.create(port);
+    if (!('bars' in driver)) throw new Error('expected one driver');
+    expect(driver.bars.calendar.weekdaysOnly).toBeFalsy();
+    const request = {
+      venue: 'fortytwo', marketType: 'prediction', symbol: TICKER, kind: 'trade', tf: '1d',
+      from: 1_780_876_800_000, to: 1_780_963_200_000, limit: 2,
+    } as const;
+    expect((await driver.bars.fetchBars(request)).records.map((bar) => bar.close)).toEqual([0.02, 0.025]);
+    const failed = fortytwoManifests()[0]!.facets.lake!.create(fakePort(() => ({ status: 200, body: {} })));
+    if (!('bars' in failed)) throw new Error('expected one driver');
+    await expect(failed.bars.fetchBars(request)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('秒转毫秒、升序返回，并带上成交量', async () => {
     const port = fakePort(() => ({ status: 200, body: OHLC_RESPONSE }));
     const facet = createFortytwoHistory({ base: BASE, now: () => NOW });

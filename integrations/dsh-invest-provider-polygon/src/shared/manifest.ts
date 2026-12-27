@@ -1,5 +1,6 @@
 /** Polygon 的 venue：只做美股 history。 */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import type { PolygonAuth } from '../host/auth.ts';
@@ -23,7 +24,7 @@ export function polygonManifests(options: {
   readonly auth: PolygonAuth;
   readonly gate: TokenGate;
 }): VenueManifest[] {
-  return [{
+  return [withDailyLake({
     id: SOURCE_ID,
     display: SOURCE_LABEL,
     description: SOURCE_DESCRIPTION,
@@ -46,5 +47,5 @@ export function polygonManifests(options: {
       history: polygonHistoryFacet(options),
       execution: cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: polygonSymbolOf }),
     },
-  }];
+  }, { weightPerMinute: 5 })];
 }

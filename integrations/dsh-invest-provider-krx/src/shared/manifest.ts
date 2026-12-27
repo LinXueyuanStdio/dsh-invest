@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-krx/shared/manifest
  */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { CredentialSeam, VenueManifest } from 'dsh-invest';
 import { PLUGIN_NAME, VENUE_ID, krxAccepts, krxCodeOf } from './descriptor.ts';
@@ -23,7 +24,7 @@ export interface KrxManifestOptions {
 }
 
 export function krxManifests(options: KrxManifestOptions = {}): VenueManifest[] {
-  return [{
+  return [withDailyLake({
     id: VENUE_ID,
     plugin: PLUGIN_NAME,
     display: { zh: '韩国交易所', en: 'Korea Exchange' },
@@ -54,5 +55,5 @@ export function krxManifests(options: KrxManifestOptions = {}): VenueManifest[] 
         market: 'stock', currency: 'KRW', tickerOf: krxCodeOf, daily: true,
       }),
     },
-  }];
+  }, { weightPerMinute: 20, emptyIsVerified: true })];
 }

@@ -236,6 +236,36 @@ function dailyBars(from: number, to: number, step: number): Bar[] {
 }
 
 describe('下载链路（静态端到端）', () => {
+  it('日线按交易日零点补齐到周一，跳过周末并保留末日', async () => {
+    const calls: BarRequest[] = [];
+    const friday = T0 + DAY;
+    const monday = friday + 3 * DAY;
+    const lake = await boot(() => monday + 2 * DAY + HOUR, fakeDriver({
+      marketType: 'stock', timeframes: ['1d'], symbols: ['AAA'], calls,
+      calendar: {
+        timezone: 'America/New_York', sessions: [{ open: '09:30', close: '16:00' }],
+        holidays: ['2026-11-10'], weekdaysOnly: true,
+      },
+      bars: dailyBars(friday, monday, 3 * DAY),
+    }));
+    const created = await call(lake, 'POST', '/lake/downloads/static?view=brief', {
+      venue: 'fake', marketType: 'stock', from: friday, to: monday,
+      kinds: ['trade'], tfs: ['1d'], selector: { kind: 'all' },
+    });
+    expect(created.status).toBe(202);
+    const id = (jsonOf(created)['intent'] as { id: string }).id;
+    await waitForSettled(lake, id);
+    expect(calls.map(({ from, to }) => [from, to])).toEqual([[friday, monday]]);
+    const key: SeriesKey = { venue: 'fake', marketType: 'stock', symbol: 'AAA', kind: 'trade', tf: '1d' };
+    expect(await tailTimes(key)).toEqual([friday, monday]);
+    const progress = jsonOf(await call(lake, 'GET', `/lake/intents/${id}/progress`));
+    expect(progress['progress']).toMatchObject({ state: 'done', coveragePct: 100 });
+    const coverage = jsonOf(await call(lake, 'POST', '/lake/markets/fake/stock/coverage'));
+    expect(coverage).toMatchObject({ overall: { total: 1, done: 1, pct: 100 } });
+    const rows = jsonOf(await call(lake, 'GET', '/lake/installations'));
+    expect(rows['installations']).toMatchObject([{ seriesDone: 1, coveragePct: 100 }]);
+  });
+
   it('空湖首次补齐全部标的只取当前品种，随后能读到标的数和覆盖率', async () => {
     const calls: BarRequest[] = [];
     const driver = fakeDriver({

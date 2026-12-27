@@ -1,5 +1,6 @@
 /** Twelve Data 的两个 venue：美股与外汇。 */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import type { TwelveAuth } from '../host/auth.ts';
@@ -31,7 +32,7 @@ export function twelveManifests(options: {
   readonly auth: TwelveAuth;
   readonly gate: TokenGate;
 }): VenueManifest[] {
-  return [{
+  return [withDailyLake({
     id: SOURCE_ID,
     display: SOURCE_LABEL,
     description: SOURCE_DESCRIPTION,
@@ -54,7 +55,7 @@ export function twelveManifests(options: {
       history: twelveHistoryFacet(options),
       execution: cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: twelveSymbolOf }),
     },
-  }, {
+  }, { weightPerMinute: 8 }), withDailyLake({
     id: FX_VENUE_ID,
     display: FX_LABEL,
     description: FX_DESCRIPTION,
@@ -89,5 +90,5 @@ export function twelveManifests(options: {
         planes: { fx: 'fx:twelvedata' },
       }),
     },
-  }];
+  }, { weightPerMinute: 8 })];
 }

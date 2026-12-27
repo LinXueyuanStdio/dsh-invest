@@ -11,6 +11,7 @@
  */
 
 import { impossibleForMarket } from './health.ts';
+import { lastClosedBar, type Market } from './market.ts';
 import { marketKeyOf, seriesKeyOf } from './paths.ts';
 import type { IntentsFile } from './intents.ts';
 
@@ -35,6 +36,7 @@ export interface InstallationView {
 }
 
 interface MarketAgg {
+  readonly dailyFloor: number;
   readonly venue: string;
   readonly marketType: string;
   readonly symbols: Set<string>;
@@ -45,6 +47,17 @@ interface MarketAgg {
   latestAt: number | undefined;
 }
 
+/** 周末和长假期间，最近一个交易日的日线仍然有效。 */
+export function dailyReadyFloor(market: Market | undefined, now: number): number {
+  const recent = now - 2 * 86_400_000;
+  if (!market?.timeframes.includes('1d')) return recent;
+  try {
+    return Math.min(recent, lastClosedBar(market, '1d', now));
+  } catch {
+    // 尚未开市或日历没有可用交易日，保留原有的时间窗口。
+    return recent;
+  }
+}
 
 /**
  * 从缓存水位聚合市场安装状态。
@@ -55,7 +68,7 @@ interface MarketAgg {
  * 口径：
  * - **标的规模** = 市场名录（`cache.instrumentMarkets`）的标的数，不是已经下过盘的标的数；
  * - **应下载序列** = 标的 × kinds × timeframes（市场能力），覆盖率的分母；
- * - **已就绪序列** = 最近 2 天内有落盘水位的序列，覆盖率的分子。
+ * - **已就绪序列** = 最近 2 天内有落盘水位，或日线已覆盖最近收盘日。
  *
  * @param deps - 湖读取依赖（cache / market / intents）。
  * @param intents - 当前 Intent 集合。
@@ -80,14 +93,19 @@ export function listInstallations(
     const id = marketKeyOf(key.venue, key.marketType);
     let agg = markets.get(id);
     if (agg === undefined) {
-      agg = { venue: key.venue, marketType: key.marketType, symbols: new Set(), doneSymbols: new Set(), series: new Set(), doneSeries: new Set(), bytes: 0, latestAt: undefined };
+      agg = {
+        venue: key.venue, marketType: key.marketType,
+        dailyFloor: dailyReadyFloor(deps.market(key.venue, key.marketType), now),
+        symbols: new Set(), doneSymbols: new Set(), series: new Set(), doneSeries: new Set(),
+        bytes: 0, latestAt: undefined,
+      };
       markets.set(id, agg);
     }
     agg.symbols.add(key.symbol);
     agg.series.add(state.seriesId);
     agg.bytes += Number.isFinite(state.bytes) ? state.bytes : 0;
     if (state.lastTs > 0) agg.latestAt = Math.max(agg.latestAt ?? 0, state.lastTs);
-    if (state.lastTs >= recentFloor) {
+    if (state.lastTs >= (key.tf === '1d' ? agg.dailyFloor : recentFloor)) {
       agg.doneSymbols.add(key.symbol);
       agg.doneSeries.add(state.seriesId);
     }

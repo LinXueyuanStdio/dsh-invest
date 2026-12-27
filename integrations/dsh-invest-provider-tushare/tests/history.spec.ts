@@ -4,6 +4,7 @@ import { EXCHANGE_VENUES, type ExchangeVenue } from '../src/shared/descriptor.ts
 import { classifyTushareError, TushareError } from '../src/host/errors.ts';
 import { createTushareHistory } from '../src/host/history.ts';
 import { createTushareClient } from '../src/host/http.ts';
+import { tushareManifests } from '../src/shared/manifest.ts';
 import {
   apiErrorEnvelope,
   dailyRow,
@@ -118,6 +119,21 @@ function fixtures(overrides: FixtureOverrides = {}): RecordedPort {
 }
 
 describe('tushare history：日线与时间戳', () => {
+  it('沪市下载走原凭据和前复权，使用交易所对应的代码', async () => {
+    const venue = tushareManifests({
+      now: () => NOW, environment: () => ({ TUSHARE_TOKEN: 'test-token-not-real' }),
+    }).find((entry) => entry.id === SH_VENUE.venue)!;
+    const driver = venue.facets.lake!.create(fixtures());
+    if (!('bars' in driver)) throw new Error('expected one driver');
+    const page = await driver.bars.fetchBars({
+      venue: venue.id, marketType: 'stock', symbol: '600519', kind: 'trade', tf: '1d',
+      from: D.mon, to: D.fri, limit: 5,
+    });
+    expect(page.records.map((bar) => bar.eventTime)).toEqual([D.mon, D.tue, D.wed, D.thu, D.fri]);
+    expect(page.records[0]!.close).toBeCloseTo(8);
+    expect(page.records.at(-1)!.close).toBeCloseTo(10);
+  });
+
   it('日线时间戳是交易日 00:00 UTC，且升序', async () => {
     const port = fixtures();
     const { bars } = await facetOf(port).fetch(query(), port);

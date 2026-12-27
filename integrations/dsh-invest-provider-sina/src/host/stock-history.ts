@@ -114,7 +114,10 @@ export function sinaStockHistoryFacet(options: {
       const scale = SINA_STOCK_SCALE[timeframe];
       if (scale === undefined) throw new Error(`sina.cn 不支持周期 ${String(timeframe)}。`);
       const limit = Math.max(1, Math.min(MAX_ROWS, Math.floor(q.limit ?? 300)));
-      const datalen = Math.min(MAX_ROWS, Math.max(limit + 30, 300));
+      // 上游只能从最新一根向前取。补历史窗口时还要跨过窗口之后的日线。
+      const lookback = timeframe === '1d' && q.from !== undefined
+        ? Math.ceil((Date.now() - q.from) / 86_400_000) + 1 : 0;
+      const datalen = Math.min(MAX_ROWS, Math.max(limit + 30, 300, lookback));
       const url = `${base}?symbol=${encodeURIComponent(symbol)}&scale=${scale}&ma=no&datalen=${datalen}`;
       const response = await port.fetchJson(url, {
         headers: { referer: SINA_REFERER, 'user-agent': USER_AGENT },

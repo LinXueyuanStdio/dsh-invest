@@ -56,7 +56,7 @@ import {
 } from './series.ts';
 import { sweepCompaction } from './sweep.ts';
 import { readSettlements, removeSettlement } from './settlements.ts';
-import { listInstallations } from './installations.ts';
+import { dailyReadyFloor, listInstallations } from './installations.ts';
 import { indexSeries } from './indexer.ts';
 import { isTradableStatus, loadMarketSymbols } from './instrument.ts';
 import { dedupeIntent } from './dedupe.ts';
@@ -1511,7 +1511,9 @@ export async function handleLakeRoute(
     const file = await deps.intents.read();
     const symbols = deps.cache.instrumentMarkets()
       .find((row) => row.venue === venue && row.marketType === marketType)?.count ?? 0;
-    const recentFloor = deps.now() - 2 * 24 * 60 * 60 * 1_000;
+    const now = deps.now();
+    const recentFloor = now - 2 * 86_400_000;
+    const dailyFloor = dailyReadyFloor(market, now);
     /*
      * 聚合结果放 `_cache/lake.sqlite` 的 meta（可删可重建），key 带水位签名。
      * 水位 = series 数 + 最大 lastTs + 名录刷新时刻：任何一个变了都重算，
@@ -1520,7 +1522,7 @@ export async function handleLakeRoute(
     const allSeries = deps.cache.allSeries();
     let maxLastTs = 0;
     for (const state of allSeries) if (state.lastTs > maxLastTs) maxLastTs = state.lastTs;
-    const watermark = `${allSeries.length}:${maxLastTs}:${deps.cache.instrumentFetchedAt()}:${symbols}:${market.kinds.length}:${market.timeframes.length}`;
+    const watermark = `${allSeries.length}:${maxLastTs}:${deps.cache.instrumentFetchedAt()}:${symbols}:${market.kinds.length}:${market.timeframes.length}:${Math.floor(dailyFloor / 86_400_000)}`;
     const cacheKey = `coverage:${marketKeyOf(venue, marketType)}`;
     const cached = reindex ? undefined : deps.cache.meta(cacheKey);
     if (cached !== undefined) {
@@ -1537,7 +1539,13 @@ export async function handleLakeRoute(
     const ready = new Map<string, number>();
     const segmentsByCell = new Map<string, number>();
     const bytesByCell = new Map<string, number>();
-    const resolver = resolverDepsOf(deps);
+    const resolver = {
+      ...resolverDepsOf(deps),
+      ...(reindex ? {
+        calendar: await readCalendar(deps.root, market, market.calendar),
+        checks: await readChecks(deps.root, market),
+      } : {}),
+    };
     for (const state of allSeries) {
       const key = seriesKeyOf(state);
       if (key === undefined || key.venue !== venue || key.marketType !== marketType) continue;
@@ -1554,7 +1562,7 @@ export async function handleLakeRoute(
         const missing = segments.filter((segment) => segment.status === 'missing').length;
         segmentsByCell.set(cellId, (segmentsByCell.get(cellId) ?? 0) + missing);
       }
-      if (lastTs >= recentFloor) ready.set(cellId, (ready.get(cellId) ?? 0) + 1);
+      if (lastTs >= (key.tf === '1d' ? dailyFloor : recentFloor)) ready.set(cellId, (ready.get(cellId) ?? 0) + 1);
       bytesByCell.set(cellId, (bytesByCell.get(cellId) ?? 0) + (Number.isFinite(bytes) ? bytes : 0));
     }
     const cells = market.kinds.flatMap((kind) => market.timeframes.map((tf) => {

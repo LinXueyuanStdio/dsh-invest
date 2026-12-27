@@ -11,7 +11,7 @@ import { seriesDir, seriesIdOf } from '../../../src/host/lake/paths.ts';
 import { recordBars } from '../../../src/host/lake/record.ts';
 import { createScheduler, type SchedulerOptions } from '../../../src/host/lake/scheduler.ts';
 import { readSettlements, settleMany, settlementsPath } from '../../../src/host/lake/settlements.ts';
-import { stateDbFor } from '../../../src/host/lake/state.ts';
+import { closeStateDbs, stateDbFor } from '../../../src/host/lake/state.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
 import { bar, lakeTimeframeMs, type Bar, type LakeCache, type SeriesKey, type Timeframe } from '../../../src/host/lake/types.ts';
 import { createVenueRegistry, type VenueRegistry } from '../../../src/host/lake/venues/registry.ts';
@@ -46,6 +46,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   cache?.close();
+  closeStateDbs();
   cache = undefined;
   if (root !== '') await rm(root, { recursive: true, force: true });
   root = '';

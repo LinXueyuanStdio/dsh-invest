@@ -8,6 +8,7 @@
  * @module dsh-invest-provider-twse/shared/manifest
  */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { PLUGIN_NAME, VENUE_ID, twseAccepts, twseCodeOf } from './descriptor.ts';
@@ -23,7 +24,7 @@ export const SESSIONS = [{ open: '09:00', close: '13:30' }] as const;
  * @returns 单元素数组。
  */
 export function twseManifests(): VenueManifest[] {
-  return [{
+  return [withDailyLake({
     id: VENUE_ID,
     plugin: PLUGIN_NAME,
     display: { zh: '台湾证交所', en: 'Taiwan Stock Exchange' },
@@ -52,5 +53,5 @@ export function twseManifests(): VenueManifest[] {
       }),
       snapshot: twseSnapshotFacet(),
     },
-  }];
+  }, { weightPerMinute: 20, emptyIsVerified: true })];
 }

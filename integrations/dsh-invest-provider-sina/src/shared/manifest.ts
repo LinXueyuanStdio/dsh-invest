@@ -13,6 +13,7 @@
  * @module dsh-invest-provider-sina/shared/manifest
  */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { sinaFuturesCatalogFacet } from '../host/futures-catalog.ts';
@@ -44,11 +45,8 @@ export const SINA_FUTURES_VENUE = 'sina.futures';
 
 /** 新浪期货的注册项。 */
 export function sinaManifests(): readonly VenueManifest[] {
-  return [{
-    /*
-     * A 股：只做 history（1m/5m/…/1d/1w）。没有目录/快照/推送，所以不抢
-     * 东财/腾讯的目录位；图表可以用 `sina.cn:sh600519` 直接画，分时的 1m 带 amount。
-     */
+  return [withDailyLake({
+    // A 股和 ETF 共用历史接口，各自按目录下载日线。
     id: SINA_STOCK_VENUE,
     display: { zh: '新浪 A 股', en: 'Sina A-shares' },
     description: {
@@ -80,7 +78,7 @@ export function sinaManifests(): readonly VenueManifest[] {
       stream: createSinaStockStream(),
       detail: sinaDetailFacet(),
     },
-  }, {
+  }, { weightPerMinute: 20 }), withDailyLake({
     id: SINA_ETF_VENUE,
     display: { zh: '新浪 ETF', en: 'Sina ETFs' },
     description: {
@@ -107,7 +105,7 @@ export function sinaManifests(): readonly VenueManifest[] {
       quote: sinaStockQuoteFacet(),
       stream: createSinaStockStream({ venue: SINA_ETF_VENUE, markets: ['etf'] }),
     },
-  }, {
+  }, { weightPerMinute: 20 }), {
     id: SINA_INDEX_VENUE,
     display: { zh: '新浪指数', en: 'Sina indices' },
     description: {

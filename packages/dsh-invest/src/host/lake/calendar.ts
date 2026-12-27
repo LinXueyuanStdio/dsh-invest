@@ -213,7 +213,10 @@ export async function readCalendar(
     .filter((date) => !openDates.has(date))
     .sort();
 
-  return { ...base, timezone, sessions, holidays };
+  return {
+    ...base, timezone, sessions, holidays,
+    ...(base?.weekdaysOnly ? { openDates: [...(base.openDates ?? []), ...openDates] } : {}),
+  };
 }
 
 /**

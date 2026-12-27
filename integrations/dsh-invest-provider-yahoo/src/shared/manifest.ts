@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-yahoo/shared/manifest
  */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { CN_MARKET_HOLIDAYS, US_MARKET_HOLIDAYS } from './calendar.ts';
@@ -236,5 +237,5 @@ export function yahooManifests(): VenueManifest[] {
       history: chartHistory('eu', europeanSymbol, { planes: { stock: 'stock:eu' } }),
     },
   };
-  return [...stocks, index, indexWorld, europe, ...additionalMarkets()];
+  return [...stocks.map((venue) => withDailyLake(venue, { weightPerMinute: 20 })), index, indexWorld, europe, ...additionalMarkets()];
 }
