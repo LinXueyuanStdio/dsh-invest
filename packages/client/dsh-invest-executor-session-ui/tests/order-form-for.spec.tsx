@@ -114,8 +114,14 @@ it('草稿变化 300 毫秒后触发预览，费用摘要读预览结果', async
   const view = mount(<>{dock(async () => FORM, preview, true).order}</>);
   await flush(() => {});
   await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
-  expect(preview).toHaveBeenCalled();
+  expect(preview).toHaveBeenCalledTimes(1);
   expect(view.text()).toContain('executor.ticket.commission');
+  await flush(() => {
+    const qty = view.query('[data-ticket-qty]') as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(qty, '200');
+    qty.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(view.query('[data-ticket-fee]')).toBeNull();
   view.unmount();
 });
 

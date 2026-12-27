@@ -18,10 +18,7 @@ export interface PositionCardFrameProps extends PositionCardUiProps {
   readonly venue: PositionCardVenue;
   /** 当前 executor 对旗下标的的标识实现。 */
   readonly symbolIdentity?: SymbolIdentityOf;
-  /**
-   * `false` = 执行器不支持保护单（TP/SL）；缺省画。
-   * 这是能力差异，不是视觉开关，所以仍然画「平仓」。
-   */
+  /** 仅在对应票据能打开止损或止盈表单时显式开启。 */
   readonly canProtect?: boolean;
   /** 股票类持仓以「股」计；缺省只写数量，不猜单位。 */
   readonly quantityUnit?: 'shares';
@@ -263,7 +260,7 @@ function PositionCardFrameComponent({
   const actions = readOnly === true || onAction === undefined ? null : (
     <span className="dsh-invest-executor-pos-actions">
       <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="close" onClick={() => { onAction({ kind: 'close', position }); }}>{isPerp || side === 'short' ? copy.close : copy.sell}</button>
-      {canProtect === false ? null : (
+      {canProtect !== true ? null : (
         <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="protect" onClick={() => { onAction({ kind: 'protect', position }); }}>{copy.protect}</button>
       )}
     </span>

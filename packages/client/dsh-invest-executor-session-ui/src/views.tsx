@@ -259,7 +259,6 @@ function positionRows(
                   {...(onPositionAction === undefined || orderAction === undefined
                     ? {}
                     : { onAction: (intent: { readonly kind: 'close' | 'protect' }) => onPositionAction(position, intent.kind) })}
-                  {...(orderAction?.capabilities?.supportsTpSl === false ? { canProtect: false } : {})}
                 />
               );
             })}

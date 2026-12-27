@@ -41,7 +41,7 @@ function bestOf(levels: readonly OrderBookLevel[], side: 'bid' | 'ask'): number 
 
 function priceText(value: number | undefined, locale: string): string {
   if (value === undefined) return '—';
-  return value.toLocaleString(locale, { maximumFractionDigits: 8 });
+  return value.toLocaleString(locale, Math.abs(value) < 1e-6 ? { maximumSignificantDigits: 8 } : { maximumFractionDigits: 8 });
 }
 
 /** 行情卡只保留价格、涨跌幅与交易规则。没有最新成交时明确标为参考价。 */

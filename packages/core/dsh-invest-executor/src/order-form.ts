@@ -37,6 +37,8 @@ export interface OrderFormEntry {
   readonly reference?: 'last' | 'book-mid';
   /** 这一型允许的生效方式；缺省只有 GTC。 */
   readonly timeInForces?: readonly ('GTC' | 'IOC' | 'FOK' | 'DAY')[];
+  /** 对应开关打开时必须选择的生效方式。 */
+  readonly requiredTimeInForce?: Readonly<Partial<Record<'postOnly' | 'reduceOnly', NonNullable<OrderFormEntry['timeInForces']>[number]>>>;
   /** 这一型可选的交易时段（`fields` 含 `session` 时才出现选择器）；第一项是默认。 */
   readonly sessions?: readonly OrderFormSessionOption[];
   /** 这一型的数量单位；缺省用 `OrderForm.quantity.unit`。`quote` 表示输入的是计价币金额。 */
@@ -167,6 +169,14 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
     if (!Array.isArray(timeInForces) || timeInForces.length === 0) return undefined;
     if (timeInForces.some((item) => typeof item !== 'string' || !TIME_IN_FORCES.includes(item))) return undefined;
   }
+  const required = row['requiredTimeInForce'];
+  if (required !== undefined) {
+    const rules = plainRecord(required);
+    if (!rules || !fields.includes('timeInForce') || !Array.isArray(timeInForces)) return undefined;
+    for (const [field, tif] of Object.entries(rules)) {
+      if ((field !== 'postOnly' && field !== 'reduceOnly') || !fields.includes(field) || !timeInForces.includes(tif)) return undefined;
+    }
+  }
   const label = row['label'];
   const normalizedLabel = label === undefined ? undefined : executorTextOf(label);
   if (label !== undefined && normalizedLabel === undefined) return undefined;
@@ -194,6 +204,7 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
     fields: fields as readonly OrderFormField[],
     ...(reference === undefined ? {} : { reference: reference as 'last' | 'book-mid' }),
     ...(timeInForces === undefined ? {} : { timeInForces: timeInForces as readonly ('GTC' | 'IOC' | 'FOK' | 'DAY')[] }),
+    ...(required === undefined ? {} : { requiredTimeInForce: required as NonNullable<OrderFormEntry['requiredTimeInForce']> }),
     ...(sessions === undefined ? {} : { sessions }),
     ...(quantityUnit === undefined ? {} : { quantityUnit }),
   };

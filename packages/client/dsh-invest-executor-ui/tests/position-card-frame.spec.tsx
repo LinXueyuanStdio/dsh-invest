@@ -71,11 +71,11 @@ it('colors PnL by the host up/down palette', () => {
 
 it('only draws actions when the caller can submit them', () => {
   const onAction = vi.fn();
-  const html = render({ onAction });
+  const html = render({ onAction, canProtect: true });
   expect(html).toContain('data-pos-action="close"');
   expect(html).toContain('data-pos-action="protect"');
   expect(render({ onAction, readOnly: true })).not.toContain('data-pos-action');
-  const noProtect = render({ onAction, canProtect: false });
+  const noProtect = render({ onAction });
   expect(noProtect).toContain('data-pos-action="close"');
   expect(noProtect).not.toContain('data-pos-action="protect"');
 });

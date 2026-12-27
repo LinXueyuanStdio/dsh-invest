@@ -1,3 +1,4 @@
+import { decimalText } from './order-form.ts';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 
@@ -55,7 +56,7 @@ export function OrderBookPrice({ t = LOCAL_TRANSLATE, value, price, onPickPrice,
   const label = t('executor.book.usePrice', { price: value });
   return (
     <button type="button" className="dsh-invest-ticket-ob-pick" data-ob-pick={raw}
-      title={label} aria-label={label} onClick={() => onPickPrice(raw)}>
+      title={label} aria-label={label} onClick={() => onPickPrice(/[eE]/.test(raw) ? decimalText(amount) : raw)}>
       {children}
     </button>
   );
@@ -128,8 +129,9 @@ export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit
   const bidTotal = bids.reduce((sum, level) => sum + (numeric(level.qty) ?? 0), 0);
   const sideTotal = askTotal + bidTotal;
   const bidShare = sideTotal > 0 ? Math.round((bidTotal / sideTotal) * 100) : undefined;
-  const decimals = Math.min(8, levels.reduce((max, level) => {
-    const fraction = level.price.split('.')[1];
+  const decimals = Math.min(20, levels.reduce((max, level) => {
+    const text = /[eE]/.test(level.price) ? decimalText(Number(level.price)) : level.price;
+    const fraction = text.split('.')[1];
     return Math.max(max, fraction === undefined ? 0 : fraction.length);
   }, 0));
   const spread = bestAsk !== undefined && bestBid !== undefined ? (bestAsk - bestBid).toFixed(decimals) : undefined;
@@ -141,7 +143,7 @@ export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit
     ? `${((Number(spread) / mid) * 100).toFixed(3)}%`
     : undefined;
   // 价格用统一的小数位与千分位；整数深度也补一位小数，避免盘口像一串序号。
-  const priceDigits = Math.max(1, Math.min(8, decimals));
+  const priceDigits = Math.max(1, decimals);
   const formatNumber = (value: string): string => {
     const parsed = numeric(value);
     return parsed === undefined
@@ -159,7 +161,7 @@ export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit
       <div className="dsh-invest-ticket-ob-mid" data-ob-mid>
         <span className="dsh-invest-ticket-ob-current" data-tone={change > 0 ? 'up' : change < 0 ? 'down' : 'flat'}>
           <small>{last === undefined ? t('executor.ticket.referencePrice') : t('executor.ticket.ticker.last')}</small>
-          <TickedText className="dsh-invest-ticket-ob-mid-price" value={current === undefined ? '—' : current.toLocaleString(numberLocale(t), { minimumFractionDigits: priceDigits, maximumFractionDigits: 8 })} />
+          <TickedText className="dsh-invest-ticket-ob-mid-price" value={current === undefined ? '—' : current.toLocaleString(numberLocale(t), { minimumFractionDigits: priceDigits, maximumFractionDigits: Math.max(priceDigits, 8) })} />
         </span>
         <TickedText className="dsh-invest-ticket-ob-mid-spread" value={spread === undefined ? t('executor.book.spreadNone') : spreadPct === undefined ? t('executor.book.spread', { spread: formatNumber(spread) }) : t('executor.book.spreadPct', { spread: formatNumber(spread), pct: spreadPct })} />
       </div>

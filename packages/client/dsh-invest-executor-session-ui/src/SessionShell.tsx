@@ -1,5 +1,5 @@
 import type { ActionCall, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest, PositionView } from 'dsh-invest-executor-api';
-import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
+import { decimalText, type OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { TicketFundingRate, TicketMarkPrice, TicketTicker } from 'dsh-invest-executor-ui';
 import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
@@ -115,7 +115,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     const orderAction = view.actions.find((entry) => entry.name === 'order.place'
       && entry.available
       && entry.target.kind === 'executor'
-      && entry.target.executorId === position.executorId);
+      && entry.target.executorId === position.executorId && entry.target.accountId === position.accountId);
     const reduceOnly = orderAction?.capabilities?.supportsReduceOnly ?? executor?.kind === 'perp';
     onUi({ type: 'select-executor', id: position.executorId });
     onUi({ type: 'select-tab', tab: 'order' });
@@ -124,8 +124,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       instrument: position.instrument.ticker,
       side: Number(position.qty) > 0 ? 'sell' : 'buy',
       type: action === 'close' ? 'market' : 'limit',
-      qty: String(qty),
-      ...(action === 'protect' && position.mark !== undefined ? { price: position.mark } : {}),
+      qty: decimalText(qty),
       ...(reduceOnly ? { reduceOnly: true } : {}),
       ...(action === 'protect' ? { tpSlOpen: true } : {}),
       nonce: Date.now(),

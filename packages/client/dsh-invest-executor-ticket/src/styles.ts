@@ -407,6 +407,9 @@ export const TICKET_CSS = `
 }
 .dsh-invest-ticket-option:hover { border-color: var(--tk-line-2); }
 .dsh-invest-ticket-option-title { color: var(--tk-muted); font-size: 10.5px; }
+.dsh-invest-ticket-option-title small { display: block; text-align: start; font-size: 10px; }
+.dsh-invest-ticket-switches .dsh-invest-ticket-option:disabled { opacity: .6; cursor: not-allowed; }
+.dsh-invest-ticket-switches .dsh-invest-ticket-option[aria-invalid="true"] .dsh-invest-ticket-option-title { color: var(--tk-red); }
 .dsh-invest-ticket-option .dsh-invest-ticket-switch { margin-left: auto; }
 .dsh-invest-ticket-option[aria-checked="true"] .dsh-invest-ticket-switch { background: color-mix(in srgb, var(--tk-green) 50%, var(--tk-line-2)); }
 .dsh-invest-ticket-option[aria-checked="true"] .dsh-invest-ticket-switch i { left: 14px; background: var(--tk-green); }

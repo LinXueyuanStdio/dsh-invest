@@ -3,28 +3,19 @@ import { symbolIdentityOptionLabel, type SymbolIdentityOf } from './symbol-ident
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
-  executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
+  decimalText, executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
   orderFormEntryOf, orderFormIssueField, orderFormReferencePriceOf, orderFormValidation,
   quantityAtStep, unitNotional, type OrderFormDraft, type OrderFormErrorCode,
 } from './order-form.ts';
+import { useOrderFormPreview, type OrderFormPreviewInput } from './useOrderFormPreview.ts';
 import { ContractFacts, ExecutionOptions, LinkedOrders, PredictionSummary, type TicketFeatures } from './TicketControls.tsx';
 import type { OrderBookLevel } from './OrderBook.tsx';
 import { TicketHeader, selectedTicketSymbol } from './TicketHeader.tsx';
 import { MarketRail, TicketQuote, type TicketTicker } from './MarketRail.tsx';
 
-/** 盘口按 plugin + instrument 缓存:重挂/切回时先显示旧快照,再由刷新结果替换,避免空白一帧。 */
-const BOOK_CACHE_LIMIT = 32;
-const BOOK_CACHE = new Map<string, readonly OrderBookLevel[]>();
-let LAST_BOOK: { readonly key: string; readonly instrument: string; readonly levels: readonly OrderBookLevel[] } | undefined;
-
-function rememberBook(key: string, instrument: string, levels: readonly OrderBookLevel[]): void {
-  if (levels.length > 0) LAST_BOOK = { key, instrument, levels };
-  if (levels.length === 0) return;
-  BOOK_CACHE.delete(key);
-  BOOK_CACHE.set(key, levels);
-  if (BOOK_CACHE.size <= BOOK_CACHE_LIMIT) return;
-  const oldest = BOOK_CACHE.keys().next().value;
-  if (oldest !== undefined) BOOK_CACHE.delete(oldest);
+function amountText(value: number, t: Translate): string {
+  return value.toLocaleString(numberLocale(t), value !== 0 && Math.abs(value) < 0.01
+    ? { maximumSignificantDigits: 4 } : { maximumFractionDigits: 2 });
 }
 
 export interface OrderFormTicketIntent {
@@ -45,6 +36,7 @@ export interface OrderFormTicketProps extends TicketFeatures {
   readonly form: OrderForm;
   readonly draft: OrderFormDraft;
   readonly preview?: OrderFormPreview | null;
+  readonly loadOrderPreview?: OrderFormPreviewInput['load'];
   /** 最近一次提交被拒的原因（`data.message`）。 */
   readonly submitIssue?: string;
   readonly executor: ExecutorView;
@@ -168,21 +160,21 @@ function finiteNumber(value: number | undefined): number | undefined {
 
 function decimalsOf(tick: number): number {
   if (!Number.isFinite(tick) || tick <= 0) return 2;
-  const text = String(tick);
+  const text = decimalText(tick);
   const dot = text.indexOf('.');
-  return dot < 0 ? 0 : Math.min(8, text.length - dot - 1);
+  return dot < 0 ? 0 : Math.min(20, text.length - dot - 1);
 }
 
 /** 行情价按最小价格变动对齐；没有 tick 时不取整（由执行器在提交时规整）。 */
 function priceAtTick(value: number, tick: number | undefined): string {
-  if (tick === undefined || !(tick > 0)) return String(value);
+  if (tick === undefined || !(tick > 0)) return decimalText(value);
   const decimals = decimalsOf(tick);
   return (Math.round(value / tick) * tick).toFixed(decimals);
 }
 
 function displayPrice(value: number, tick: number | undefined): string {
   if (tick !== undefined && tick > 0) return priceAtTick(value, tick);
-  return String(Number(value.toFixed(8)));
+  return decimalText(Number(value.toPrecision(14)));
 }
 
 function unitOf(t: Translate, form: OrderForm, kind: string, instrument: string, quantityUnit: OrderForm['quantity']['unit'] = form.quantity.unit): string {
@@ -214,7 +206,7 @@ function sideWord(t: Translate, kind: string, side: 'buy' | 'sell'): string {
 }
 
 function positionWord(t: Translate, kind: string, qty: string): string {
-  if (kind !== 'perp') return t('executor.ticket.position.hold');
+  if (kind !== 'perp' && Number(qty) >= 0) return t('executor.ticket.position.hold');
   return Number(qty) < 0 ? t('executor.ticket.position.short') : t('executor.ticket.position.long');
 }
 
@@ -225,7 +217,7 @@ function positionWord(t: Translate, kind: string, qty: string): string {
  * provider 的自定义票据是同一份表单的另一种排版。
  */
 export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
-  const { t = LOCAL_TRANSLATE, form, draft, preview, submitIssue, disabled, onChange, submit } = props;
+  const { t = LOCAL_TRANSLATE, form, draft, submitIssue, disabled, onChange, submit } = props;
   const priceInputId = useId();
   const amend = props.amend;
   const kind = form.quantity.unit === 'contract' && form.leverage ? 'perp' : props.action.kind;
@@ -267,7 +259,6 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     void loader(pluginId, draft.instrument, bookMarket)
       .then((levels) => {
         if (!alive || liveBook.current) return;
-        rememberBook(bookKey, draft.instrument, levels);
         setLoadedBook({ key: bookKey, levels });
       })
       .catch(() => { if (alive && !liveBook.current) setLoadedBook({ key: bookKey, levels: [] }); });
@@ -280,7 +271,6 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     const off = subscribe(pluginId, draft.instrument, bookMarket, (levels) => {
       if (!alive) return;
       liveBook.current = true;
-      rememberBook(bookKey, draft.instrument, levels);
       setLoadedBook({ key: bookKey, levels });
     });
     return () => {
@@ -310,14 +300,10 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     };
   }, [bookKey, pluginId, draft.instrument, bookMarket, hasTickerSubscriber]);
 
-  const suppliedBook = props.book !== undefined && props.book.length > 0 ? props.book : undefined;
-  const fallback = draft.instrument === '' && LAST_BOOK !== undefined && LAST_BOOK.key.startsWith(marketKey)
-    ? LAST_BOOK
-    : undefined;
-  const book = hasLoader || hasSubscriber
-    ? (loadedBook?.key === bookKey ? loadedBook.levels : undefined) ?? suppliedBook ?? BOOK_CACHE.get(bookKey) ?? fallback?.levels
-    : suppliedBook;
-  const bookInstrument = fallback !== undefined && book === fallback.levels ? fallback.instrument : draft.instrument;
+  // 重挂时只用本次票据的快照和订阅，旧盘口不能给新订单自动填价。
+  const suppliedBook = props.book?.length ? props.book : undefined;
+  const book = !allowBook || !draft.instrument ? undefined
+    : loadedBook?.key === bookKey && (hasLoader || hasSubscriber) ? loadedBook.levels : suppliedBook;
   const waitingForBook = book === undefined && bookMarket !== undefined && draft.instrument !== ''
     && hasLoader && form.feeds?.includes('book') === true;
   const hasMarketRail = Boolean(book?.length) || waitingForBook;
@@ -355,12 +341,19 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     ...(livePrice === undefined ? {} : { last: livePrice }),
     ...(bookMid === undefined ? {} : { bookMid }),
   });
+  // 预览与提交共用当前票据的行情和标的，避免重复订阅和快照竞态。
+  const loadedPreview = useOrderFormPreview({
+    form, draft, accountId: props.account.accountId,
+    ...(referencePrice === undefined ? {} : { referencePrice }),
+    ...(props.loadOrderPreview === undefined ? {} : { load: props.loadOrderPreview }),
+  });
+  const preview = props.loadOrderPreview === undefined ? props.preview : loadedPreview;
   const autoPrice = livePrice === undefined ? '' : priceAtTick(livePrice, form.price.tick);
 
   useEffect(() => {
     const patch: { price?: string; qty?: string } = {};
     if (fields.has('price') && !edited.current.price && draft.price === '' && autoPrice !== '') patch.price = autoPrice;
-    if ((entry?.quantityUnit ?? form.quantity.unit) !== 'quote' && form.quantity.minQty > 0 && !edited.current.qty && draft.qty === '') patch.qty = String(form.quantity.minQty);
+    if ((entry?.quantityUnit ?? form.quantity.unit) !== 'quote' && form.quantity.minQty > 0 && !edited.current.qty && draft.qty === '') patch.qty = decimalText(form.quantity.minQty);
     if (patch.price === undefined && patch.qty === undefined) return;
     onChange({ ...draft, ...patch });
   }, [draft, autoPrice, fields.has('price'), entry?.quantityUnit, form.quantity.minQty, onChange]);
@@ -408,9 +401,9 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     return sideWord(t, kind, side) + (yesBook ? ' YES' : '');
   };
   const availableCash = props.account.availableCash ?? props.account.cash;
-  const sellableQty = kind !== 'perp' && props.position !== undefined && props.position.instrument === draft.instrument
-    ? props.position.sellable ?? props.position.qty
-    : undefined;
+  const position = props.position?.instrument === draft.instrument ? props.position : undefined;
+  const isShort = position !== undefined && Number(position.qty) < 0;
+  const sellableQty = kind === 'perp' || isShort ? undefined : position?.sellable ?? position?.qty;
   const quickPrice = unitValue;
   const quickEnabled = (kind === 'perp' || kind === 'spot') && isLimitLikeOrderType(draft.type)
     && quickPrice !== undefined && quickPrice > 0;
@@ -457,7 +450,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     const raw = current + direction * step;
     const base = min > 0 ? min : 0;
     const snapped = base + Math.round((raw - base) / step) * step;
-    editQty(String(Number(Math.max(min, snapped).toPrecision(14))));
+    editQty(decimalText(Number(Math.max(min, snapped).toPrecision(14))));
   }
 
   function send(): void {
@@ -666,18 +659,18 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             </span>
             <span className="dsh-invest-ticket-size-sub">
               {displayNotional === undefined || prediction || quantityUnit === 'quote' ? null : (
-                <span data-ticket-value>{t('executor.ticket.orderValue', { value: displayNotional.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 }), unit: form.currency })}</span>
+                <span data-ticket-value>{t('executor.ticket.orderValue', { value: amountText(displayNotional, t), unit: form.currency })}</span>
               )}
               {quantityUnit !== 'quote' && (form.quantity.minQty > 0 || form.quantity.step > 0) ? (
                 <span data-ticket-quantity-rule>
                   {form.quantity.step <= 0
-                    ? t('executor.ticket.quantityMin', { min: String(form.quantity.minQty), unit })
+                    ? t('executor.ticket.quantityMin', { min: decimalText(form.quantity.minQty), unit })
                     : form.quantity.minQty === 0 || form.quantity.minQty === form.quantity.step
-                      ? t('executor.ticket.quantityMultiple', { step: String(form.quantity.step), unit })
-                      : t('executor.ticket.quantityRule', { unit, min: String(form.quantity.minQty), step: String(form.quantity.step) })}
+                      ? t('executor.ticket.quantityMultiple', { step: decimalText(form.quantity.step), unit })
+                      : t('executor.ticket.quantityRule', { unit, min: decimalText(form.quantity.minQty), step: decimalText(form.quantity.step) })}
                 </span>
               ) : !fields.has('price') || form.price.tick === undefined ? null : (
-                <span>{t('executor.ticket.tickSize', { tick: String(form.price.tick), unit: form.currency })}</span>
+                <span>{t('executor.ticket.tickSize', { tick: decimalText(form.price.tick), unit: form.currency })}</span>
               )}
             </span>
             {quickEnabled && amend === undefined ? (
@@ -687,7 +680,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                   const qty = quantityUnit === 'quote' ? amount : quantityAtStep(amount / quickPrice, form.quantity);
                   return (
                     <button key={amount} type="button" disabled={quantityUnit !== 'quote' && (qty <= 0 || qty < form.quantity.minQty)}
-                      onClick={() => editQty(String(qty))}>{amount}</button>
+                      onClick={() => editQty(decimalText(qty))}>{amount}</button>
                   );
                 })}
               </span>
@@ -697,7 +690,8 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             )}
           </div>
           {prediction ? <PredictionSummary t={t} mode={prediction} outcome={symbol.code} price={estimatePrice}
-            qty={qtyNumber} side={draft.side} paper={props.executor.mode === 'paper'} currency={form.currency} /> : null}
+            qty={isShort || (fields.has('reduceOnly') && draft.reduceOnly) ? undefined : qtyNumber}
+            side={draft.side} paper={props.executor.mode === 'paper'} currency={form.currency} /> : null}
           {amend === undefined && entry ? <ExecutionOptions t={t} draft={draft} entry={entry} update={update} /> : null}
           {priceIssue === undefined ? null : (
             <p className="dsh-invest-ticket-error" data-ticket-issue="price" role="status">
@@ -732,22 +726,22 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               <span className="dsh-invest-ticket-summary-value">
                 {displayNotional === undefined
                   ? (fields.has('price') ? '—' : t('executor.ticket.marketValue'))
-                  : `${displayNotional.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 })} ${form.currency}`}
+                  : `${amountText(displayNotional, t)} ${form.currency}`}
               </span>
               {preview !== null && preview !== undefined && (preview.qty !== undefined || preview.price !== undefined) ? (
                 <>
                   <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.normalized')}</span>
                   <span className="dsh-invest-ticket-summary-value" data-ticket-normalized>
-                    {preview.qty === undefined ? '—' : String(preview.qty)}
-                    {preview.price === undefined ? '' : ` @ ${String(preview.price)}`}
+                    {preview.qty === undefined ? '—' : decimalText(preview.qty)}
+                    {preview.price === undefined ? '' : ` @ ${decimalText(preview.price)}`}
                   </span>
                 </>
               ) : null}
               <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.currentPosition')}</span>
               <span className="dsh-invest-ticket-summary-value" data-ticket-position>
-                {props.position === undefined || props.position.instrument !== draft.instrument
+                {position === undefined
                   ? '—'
-                  : `${kind === 'perp' && Number.isFinite(Number(props.position.qty)) ? String(Math.abs(Number(props.position.qty))) : props.position.qty} · ${positionWord(t, kind, props.position.qty)}`}
+                  : `${isShort ? decimalText(Math.abs(Number(position.qty))) : position.qty} · ${positionWord(t, kind, position.qty)}`}
               </span>
               {sellableQty === undefined ? null : (
                 <>
@@ -767,7 +761,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                 <>
                   <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.commission')}</span>
                   <span className="dsh-invest-ticket-summary-value" data-ticket-fee>
-                    {preview.fee.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 })} {form.currency}
+                    {amountText(preview.fee, t)} {form.currency}
                   </span>
                 </>
               )}
@@ -793,7 +787,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
         {hasMarketRail ? (
           <MarketRail
             t={t} levels={book ?? []} priceUnit={form.currency} quantityUnit={unit}
-            instrument={prediction || kind === 'perp' ? undefined : bookInstrument} loading={waitingForBook} product={product} quoteInHeader={amend === undefined}
+            instrument={prediction || kind === 'perp' ? undefined : draft.instrument} loading={waitingForBook} product={product} quoteInHeader={amend === undefined}
             {...(ticker === undefined ? {} : { ticker })}
             {...(canPickPrice ? { onPickPrice: (price: string) => { editPrice(price); setDepthOpen(false); } } : {})}
           />

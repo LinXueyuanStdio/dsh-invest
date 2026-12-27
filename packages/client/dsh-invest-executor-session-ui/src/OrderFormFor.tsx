@@ -3,12 +3,11 @@ import type {
   OrderFormPreview, OrderFormPreviewRequest, PositionView,
 } from 'dsh-invest-executor-api';
 import {
-  OrderFormTicket, createOrderFormDraft, orderFormEntries, orderFormEntryOf, orderFormPreviewRequest,
-  orderFormReferencePriceOf, TicketHeader,
+  OrderFormTicket, createOrderFormDraft, orderFormEntries, orderFormEntryOf, TicketHeader,
   type OrderFormDraft, type SymbolIdentityOf,
 } from 'dsh-invest-executor-ticket';
 import {
-  resolveExecutorUi, useOrderBookFeed, useTickerFeed,
+  resolveExecutorUi,
   type OrderBookLevel, type TicketFundingRate, type TicketMarkPrice, type TicketTicker,
 } from 'dsh-invest-executor-ui';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
@@ -70,34 +69,6 @@ function amendIntentOf(
     if (typeof value === 'string' || typeof value === 'number') next[key] = value;
   }
   return { actionName: 'order.modify', args: next };
-}
-
-function numericOf(value: string): number | undefined {
-  if (value.trim() === '') return undefined;
-  const parsed = Number(value.replaceAll(',', ''));
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-function finiteNumber(value: number | undefined): number | undefined {
-  return value !== undefined && Number.isFinite(value) ? value : undefined;
-}
-
-function bestMid(levels: readonly OrderBookLevel[]): number | undefined {
-  let bid: number | undefined;
-  let ask: number | undefined;
-  for (const level of levels) {
-    const price = numericOf(level.price);
-    if (price === undefined) continue;
-    if (level.side === 'bid') bid = bid === undefined ? price : Math.max(bid, price);
-    else ask = ask === undefined ? price : Math.min(ask, price);
-  }
-  return bid !== undefined && ask !== undefined ? (bid + ask) / 2 : bid ?? ask;
-}
-
-function tickerMidOf(ticker: TicketTicker | undefined): number | undefined {
-  const bid = finiteNumber(ticker?.bid);
-  const ask = finiteNumber(ticker?.ask);
-  return bid !== undefined && ask !== undefined ? (bid + ask) / 2 : bid ?? ask;
 }
 
 /** 把字符串标的补成结构化身份：venue / market 来自会话账户与执行器，不从 ticker 拆。 */
@@ -201,7 +172,6 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
   });
   const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState<OrderFormDraft | undefined>(undefined);
-  const [preview, setPreview] = useState<OrderFormPreview | null>(null);
   const [lastActionId, setLastActionId] = useState<string | undefined>(undefined);
   const loadOrderFormRef = useRef(props.loadOrderForm);
   useEffect(() => { loadOrderFormRef.current = props.loadOrderForm; }, [props.loadOrderForm]);
@@ -274,64 +244,6 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
     });
   }, [form, ticker, props.seed]);
 
-  const bookFeed = useOrderBookFeed({
-    venue: executor.pluginId,
-    instrument: !form || executorUi.Ticket || form.feeds?.includes('book') === false ? '' : ticker,
-    ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
-    ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
-    ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
-  });
-  const tickerFeed = useTickerFeed({
-    venue: executor.pluginId,
-    instrument: !form || executorUi.Ticket ? '' : ticker,
-    ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
-    ...(props.subscribeTicker === undefined ? {} : { subscribeTicker: props.subscribeTicker }),
-  });
-  const bookMid = bestMid(bookFeed.levels) ?? tickerMidOf(tickerFeed);
-  const lastPrice = finiteNumber(tickerFeed?.last) ?? tickerMidOf(tickerFeed) ?? bookMid;
-  const entry = form === undefined || draft === undefined ? undefined : orderFormEntryOf(form, draft.type);
-  const referencePrice = orderFormReferencePriceOf(entry, {
-    ...(lastPrice === undefined ? {} : { last: lastPrice }),
-    ...(bookMid === undefined ? {} : { bookMid }),
-  });
-  const referenceRef = useRef(referencePrice);
-  referenceRef.current = referencePrice;
-
-  const loadPreviewRef = useRef(props.loadOrderPreview);
-  useEffect(() => { loadPreviewRef.current = props.loadOrderPreview; }, [props.loadOrderPreview]);
-  useEffect(() => {
-    if (form === undefined || draft === undefined) {
-      setPreview(null);
-      return undefined;
-    }
-    const loader = loadPreviewRef.current;
-    if (loader === undefined) {
-      setPreview(null);
-      return undefined;
-    }
-    const reference = referenceRef.current;
-    const request = orderFormPreviewRequest(
-      form,
-      draft,
-      account.accountId,
-      reference === undefined ? {} : { referencePrice: reference },
-    );
-    if (request === undefined) {
-      setPreview(null);
-      return undefined;
-    }
-    let alive = true;
-    const timer = setTimeout(() => {
-      void loader(request)
-        .then((next) => { if (alive) setPreview(next); })
-        .catch(() => { if (alive) setPreview(null); });
-    }, 300);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [form, draft, account.accountId]);
-
   const submitIssue = (() => {
     if (lastActionId === undefined) return undefined;
     const receipt = props.view.inbox.find((entry) => entry.actionId === lastActionId);
@@ -362,7 +274,6 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
     setTicker(next);
     setFormState({ status: 'loading' });
     setDraft(undefined);
-    setPreview(null);
     setLastActionId(undefined);
     setAttempt(0);
   }
@@ -429,14 +340,6 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
       ...(amendingOrder?.price === undefined || amendingOrder.price === '' ? {} : { originalPrice: amendingOrder.price }),
       ...(props.onCancelAmend === undefined ? {} : { onCancel: props.onCancelAmend }),
     };
-  const shownPreview = draft !== undefined && orderFormPreviewRequest(
-    form,
-    draft,
-    account.accountId,
-    referencePrice === undefined ? {} : { referencePrice },
-  ) !== undefined
-    ? preview
-    : null;
   if (Component !== undefined) {
     const position = props.positions.find((row) => row.executorId === executor.executorId && row.accountId === account.accountId
       && row.instrument.ticker === ticker);
@@ -490,7 +393,9 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
       t={t}
       form={form}
       draft={draft}
-      preview={shownPreview}
+      {...(props.loadOrderPreview === undefined ? {} : { loadOrderPreview: props.loadOrderPreview })}
+      {...(props.subscribeMarkPrice === undefined ? {} : { subscribeMarkPrice: props.subscribeMarkPrice })}
+      {...(props.subscribeFundingRate === undefined ? {} : { subscribeFundingRate: props.subscribeFundingRate })}
       {...(submitIssue === undefined ? {} : { submitIssue })}
       executor={executor}
       account={account}

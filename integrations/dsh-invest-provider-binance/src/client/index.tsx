@@ -12,7 +12,7 @@
  */
 
 import type { CSSProperties, ReactElement } from 'react';
-import { ProviderOrderFormTicket } from 'dsh-invest-executor-ticket';
+import { LOCAL_TRANSLATE, orderFormEntryOf, ProviderOrderFormTicket } from 'dsh-invest-executor-ticket';
 import { BinancePerpTicket } from './perp-ticket.tsx';
 import { installPremiumData, premiumDataOf } from './premium-data.ts';
 import {
@@ -81,15 +81,22 @@ function BinanceGenericTicket(props: TicketUiProps): ReactElement {
  * 条件渲染只发生在这一层：两个子组件各自持自己的 hooks，不会出现
  * 「marketType 变了，hook 数量跟着变」。
  */
+function isLinearPerp(executor: TicketUiProps['executor']): boolean {
+  return executor.kind === 'perp' && !executor.marketType?.startsWith('inverse');
+}
+
 function BinanceTicket(props: TicketUiProps): ReactElement {
-  const inverse = (props.executor.marketType ?? '').startsWith('inverse');
-  return props.executor.kind === 'perp' && !inverse
-    ? <BinancePerpTicket {...props} />
-    : <BinanceGenericTicket {...props} />;
+  if (props.seed?.tpSlOpen) {
+    const stop = orderFormEntryOf(props.form, 'stop-market');
+    if (!isLinearPerp(props.executor) || !stop?.fields.includes('triggerPrice') || !stop.fields.includes('reduceOnly')) {
+      return <p role="status">{(props.t ?? LOCAL_TRANSLATE)('executor.ticket.error.tpSlNotSupported')}</p>;
+    }
+  }
+  return isLinearPerp(props.executor) ? <BinancePerpTicket {...props} /> : <BinanceGenericTicket {...props} />;
 }
 
 function BinancePositionCard(props: PositionCardUiProps): ReactElement {
-  return <PositionCardFrame {...props} provider="binance" venue={{ mark: 'B', accent: '#f0b90b', name: 'Binance' }} symbolIdentity={nameAndCodeIdentity} />;
+  return <PositionCardFrame {...props} canProtect={isLinearPerp(props.executor)} provider="binance" venue={{ mark: 'B', accent: '#f0b90b', name: 'Binance' }} symbolIdentity={nameAndCodeIdentity} />;
 }
 
 function BinanceOrderCard(props: OrderCardUiProps): ReactElement {

@@ -45,21 +45,32 @@ export function ExecutionOptions({ t, draft, entry, update }: Controls & { entry
           <span>{t('executor.ticket.timeInForce')}</span>
           <select data-ticket-tif value={draft.timeInForce}
             onChange={event => update({ timeInForce: event.target.value as OrderFormDraft['timeInForce'] })}>
-            {tifs.map(value => <option key={value} value={value}>{t(`executor.ticket.tif.${value}`)}</option>)}
+            {tifs.map(value => {
+              const label = t(`executor.ticket.tif.${value}`);
+              const prefix = entry.requiredTimeInForce && label !== value ? value + ' · ' : '';
+              return <option key={value} value={value}>{prefix}{label}</option>;
+            })}
           </select>
         </label>
       ) : null}
       {switches.length ? (
         <div className="dsh-invest-ticket-switches">
-          {switches.map(field => (
-            <button key={field} className="dsh-invest-ticket-option" type="button" role="switch"
-              data-ticket-post-only={field === 'postOnly' ? '' : undefined}
-              data-ticket-reduce-only={field === 'reduceOnly' ? '' : undefined}
-              aria-checked={draft[field]} onClick={() => update({ [field]: !draft[field] })}>
-              <span className="dsh-invest-ticket-option-title">{t(field === 'postOnly' ? 'executor.ticket.postOnly' : 'executor.ticket.reduceOnly')}</span>
-              <span className="dsh-invest-ticket-switch" aria-hidden="true"><i /></span>
-            </button>
-          ))}
+          {switches.map(field => {
+            const required = entry.requiredTimeInForce?.[field];
+            const mismatch = required !== undefined && draft.timeInForce !== required;
+            return (
+              <button key={field} className="dsh-invest-ticket-option" type="button" role="switch"
+                disabled={mismatch && !draft[field]} aria-invalid={mismatch && draft[field] ? true : undefined}
+                data-ticket-post-only={field === 'postOnly' ? '' : undefined}
+                data-ticket-reduce-only={field === 'reduceOnly' ? '' : undefined}
+                aria-checked={draft[field]} onClick={() => update({ [field]: !draft[field] })}>
+                <span className="dsh-invest-ticket-option-title">{t(field === 'postOnly' ? 'executor.ticket.postOnly' : 'executor.ticket.reduceOnly')}
+                  {required ? <small>{required}</small> : null}
+                </span>
+                <span className="dsh-invest-ticket-switch" aria-hidden="true"><i /></span>
+              </button>
+            );
+          })}
         </div>
       ) : null}
     </>

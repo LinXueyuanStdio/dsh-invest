@@ -18,6 +18,8 @@ export interface OrderFormPreviewInput {
 export function useOrderFormPreview(input: OrderFormPreviewInput): OrderFormPreview | null {
   const { form, draft, accountId } = input;
   const [preview, setPreview] = useState<OrderFormPreview | null>(null);
+  const hasReference = input.referencePrice !== undefined && input.referencePrice > 0;
+  const canLoad = input.load !== undefined;
   const referenceRef = useRef(input.referencePrice);
   referenceRef.current = input.referencePrice;
   const loadRef = useRef(input.load);
@@ -27,16 +29,16 @@ export function useOrderFormPreview(input: OrderFormPreviewInput): OrderFormPrev
     setPreview(null);
     const load = loadRef.current;
     if (load === undefined) return undefined;
-    const reference = referenceRef.current;
-    const request = orderFormPreviewRequest(
-      form,
-      draft,
-      accountId,
-      reference === undefined ? {} : { referencePrice: reference },
-    );
-    if (request === undefined) return undefined;
     let alive = true;
     const timer = setTimeout(() => {
+      const reference = referenceRef.current;
+      const request = orderFormPreviewRequest(
+        form,
+        draft,
+        accountId,
+        reference === undefined ? {} : { referencePrice: reference },
+      );
+      if (request === undefined) return;
       void load(request)
         .then((next) => { if (alive) setPreview(next); })
         .catch(() => { if (alive) setPreview(null); });
@@ -45,6 +47,6 @@ export function useOrderFormPreview(input: OrderFormPreviewInput): OrderFormPrev
       alive = false;
       clearTimeout(timer);
     };
-  }, [form, draft, accountId]);
+  }, [form, draft, accountId, hasReference, canLoad]);
   return preview;
 }

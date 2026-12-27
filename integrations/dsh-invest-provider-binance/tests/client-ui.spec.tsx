@@ -177,3 +177,29 @@ it('订单 kind=liquidation 时画强平徽标', () => {
     cleanup?.();
   }
 });
+
+it('持仓保护单打开只减仓的止损市价单，缺触发价或不支持时不能提交', () => {
+  let cleanup: (() => void) | undefined;
+  apply({ effect: (fn) => { cleanup = fn(); } });
+  try {
+    const Ticket = resolveExecutorUi('binance', 'perp').Ticket!;
+    const render = (form: OrderForm) => renderToStaticMarkup(
+      <Ticket
+        executor={{ executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok', marketType: 'linear-usdt' }}
+        account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }}
+        action={{ name: 'order.place', pluginId: 'binance', kind: 'perp' } as never}
+        form={form} instruments={[{ symbol: 'BTCUSDT' }]} position={{ instrument: 'BTCUSDT', qty: '1' }}
+        seed={{ instrument: 'BTCUSDT', type: 'limit', side: 'sell', qty: '1', tpSlOpen: true, nonce: 1 }}
+        submit={() => {}}
+      />,
+    );
+    const html = render({ ...PERP_FORM, entries: [...PERP_FORM.entries, { type: 'stop-market', fields: ['triggerPrice', 'reduceOnly', 'leverage'] }] });
+    expect(html).toContain('data-ticket-type="stop-market"');
+    expect(html).toContain('data-ticket-trigger');
+    expect(html).toMatch(/data-ticket-mode="close"[^>]*aria-pressed="true"/);
+    expect(html).toMatch(/data-ticket-submit-short[^>]*disabled/);
+    expect(render(PERP_FORM)).not.toContain('data-ticket-submit');
+  } finally {
+    cleanup?.();
+  }
+});

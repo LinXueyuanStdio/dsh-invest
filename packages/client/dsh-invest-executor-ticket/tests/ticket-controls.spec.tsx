@@ -161,3 +161,95 @@ it('offers only the sessions declared by the active entry', () => {
   expect(view.query('[data-ticket-session]')).toBeNull();
   view.unmount();
 });
+
+it('fills decimal steps and tiny book prices without exponent syntax or rounding to zero', () => {
+  const view = render({
+    form: { ...TEST_FORM, price: { tick: 1e-8 }, quantity: { unit: 'coin', minQty: 1e-9, step: 1e-9 } },
+    book: [{ side: 'ask', price: '3e-8', qty: '10' }, { side: 'bid', price: '1e-8', qty: '20' }],
+  });
+  expect((view.query('[data-ticket-price]') as HTMLInputElement).value).toBe('0.00000002');
+  expect((view.query('[data-ticket-qty]') as HTMLInputElement).value).toBe('0.000000001');
+  expect(view.query('[data-ob-pick="3e-8"]')?.textContent).toBe('0.00000003');
+  expect(view.query('[data-ticket-value]')?.textContent).toContain('0.00000000000000002');
+  view.click('[data-ob-pick="3e-8"]');
+  view.click('[data-ticket-qty-inc]');
+  view.click('[data-ticket-submit]');
+  expect(view.submit.mock.calls[0]?.[0].args).toMatchObject({ price: '0.00000003', qty: '0.000000002' });
+  view.unmount();
+});
+
+it('omits negative sellable quantities and hypothetical new profits when covering YES shorts', () => {
+  const view = render({
+    prediction: 'yes', executor: { mode: 'testnet' },
+    draft: { price: '0.62', qty: '100' }, position: { instrument: '600519', qty: '-100' },
+  });
+  expect(view.query('[data-ticket-sellable]')).toBeNull();
+  expect(view.query('[data-ticket-position]')?.textContent).toBe('100 · 空头');
+  expect(view.query('[data-ticket-outcome]')?.textContent).not.toContain('费前收益');
+  view.unmount();
+});
+
+it('previews market orders when the first quote arrives without restarting on every tick', async () => {
+  vi.useFakeTimers();
+  let publish!: (value: { last: number }) => void;
+  const load = vi.fn(async () => ({ ok: true, fee: 3 }));
+  const view = render({
+    draft: { type: 'market', qty: '100' }, loadOrderPreview: load,
+    subscribeTicker: (_venue: string, _ticker: string, _market: string, push: typeof publish) => {
+      publish = push;
+      return () => {};
+    },
+  });
+  try {
+    act(() => publish({ last: 10 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    act(() => publish({ last: 11 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(110); });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith(expect.objectContaining({ referencePrice: '11' }));
+    expect(view.query('[data-ticket-fee]')?.textContent).toContain('3 CNY');
+  } finally {
+    view.unmount();
+    vi.useRealTimers();
+  }
+});
+
+it('shows required time in force and never silently removes reduce-only on a conflict', () => {
+  const view = render({
+    form: { ...TEST_FORM, entries: [{
+      type: 'limit', fields: ['price', 'timeInForce', 'postOnly', 'reduceOnly'],
+      timeInForces: ['GTC', 'IOC', 'FOK'], requiredTimeInForce: { postOnly: 'GTC', reduceOnly: 'IOC' },
+    }] },
+    draft: { price: '10', qty: '100' },
+  });
+  const reduce = view.query('[data-ticket-reduce-only]') as HTMLButtonElement;
+  expect(reduce.disabled).toBe(true);
+  expect(reduce.textContent).toContain('IOC');
+  view.edit('[data-ticket-tif]', 'IOC');
+  view.click('[data-ticket-reduce-only]');
+  view.edit('[data-ticket-tif]', 'FOK');
+  expect(reduce.getAttribute('aria-checked')).toBe('true');
+  expect(reduce.getAttribute('aria-invalid')).toBe('true');
+  expect((view.query('[data-ticket-submit]') as HTMLButtonElement).disabled).toBe(true);
+  view.edit('[data-ticket-tif]', 'IOC');
+  view.click('[data-ticket-submit]');
+  expect(view.submit.mock.calls[0]?.[0].args).toMatchObject({ reduceOnly: true, timeInForce: 'IOC' });
+  view.unmount();
+});
+
+it('does not fill a fresh ticket with a previous subscription’s price', () => {
+  const options = {
+    draft: { instrument: 'reopen' },
+    subscribeBook: (...args: Parameters<NonNullable<OrderFormTicketProps['subscribeBook']>>) => {
+      args[3]([{ side: 'bid', price: '10.50', qty: '100' }]);
+      return () => {};
+    },
+  };
+  const first = render(options);
+  expect((first.query('[data-ticket-price]') as HTMLInputElement).value).toBe('10.50');
+  first.unmount();
+  const next = render({ ...options, subscribeBook: () => () => {} });
+  expect((next.query('[data-ticket-price]') as HTMLInputElement).value).toBe('');
+  expect(next.query('[data-ob-pick]')).toBeNull();
+  next.unmount();
+});

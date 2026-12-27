@@ -337,7 +337,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     const seed = props.seed;
     if (seed === undefined) return { ...base, instrument: props.instruments[0]?.symbol ?? '' };
     const available = entries.map((entry) => entry.type);
-    const type = available.includes(seed.type) ? seed.type : base.type;
+    const type = seed.tpSlOpen ? 'stop-market' : available.includes(seed.type) ? seed.type : base.type;
     const entry = orderFormEntryOf(form, type);
     const tifs = entry?.timeInForces ?? ['GTC'];
     return {
@@ -351,7 +351,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       qty: seed.qty,
       price: seed.price ?? base.price,
       timeInForce: tifs.includes('GTC') ? 'GTC' : tifs[0]!,
-      reduceOnly: seed.reduceOnly === true,
+      reduceOnly: seed.tpSlOpen === true || seed.reduceOnly === true,
     };
   });
   const activeEntry = orderFormEntryOf(form, draft.type);
@@ -362,7 +362,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   // 合约页默认按 USDT 报数量；持仓种子里的数量是规范单位（币），不能按显示单位解释。
   const [unit, setUnit] = useState<'coin' | 'quote'>(props.seed !== undefined ? 'coin' : 'quote');
   const [touched, setTouched] = useState(false);
-  const [closeMode, setCloseMode] = useState(props.seed?.reduceOnly === true);
+  const [closeMode, setCloseMode] = useState(draft.reduceOnly);
   const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
   const [mark, setMark] = useState<number | undefined>(undefined);
   const [funding, setFunding] = useState<TicketFundingRate | undefined>(undefined);

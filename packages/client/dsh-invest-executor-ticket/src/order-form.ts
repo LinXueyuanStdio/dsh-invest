@@ -119,6 +119,19 @@ export interface OrderFormValidationContext {
   readonly referencePrice?: number;
 }
 
+/** 自动填值和盘口回填都要满足输入框的十进制语法，保留原始有效位。 */
+export function decimalText(value: number): string {
+  const text = String(value);
+  if (!text.includes('e')) return text;
+  const [mantissa = '', exponent] = String(Math.abs(value)).split('e');
+  const digits = mantissa.replace('.', '');
+  const point = 1 + Number(exponent);
+  const unsigned = point <= 0 ? '0.' + '0'.repeat(-point) + digits
+    : point >= digits.length ? digits.padEnd(point, '0')
+    : digits.slice(0, point) + '.' + digits.slice(point);
+  return value < 0 ? '-' + unsigned : unsigned;
+}
+
 function decimalOf(text: string): number | null {
   if (!/^\d+(\.\d+)?$/.test(text.trim())) return null;
   const value = Number(text);
@@ -211,6 +224,10 @@ export function orderFormValidation(
   if (fields.has('timeInForce')) {
     const allowed = entry.timeInForces ?? ['GTC'];
     if (!allowed.includes(draft.timeInForce)) return { ok: false, code: 'unsupported-tif' };
+    for (const field of ['postOnly', 'reduceOnly'] as const) {
+      const required = entry.requiredTimeInForce?.[field];
+      if (draft[field] && required && draft.timeInForce !== required) return { ok: false, code: 'unsupported-tif' };
+    }
   }
   if (fields.has('session')) {
     const allowed = entry.sessions ?? [];
@@ -278,7 +295,7 @@ export function orderFormCall(
   if (fields.has('session') && draft.session !== '') args['session'] = draft.session;
   if (fields.has('leverage')) args['leverage'] = Number(draft.leverage);
   const referencePrice = referencePriceOfEntry(entry, context.referencePrice);
-  if (referencePrice !== undefined) args['referencePrice'] = String(referencePrice);
+  if (referencePrice !== undefined) args['referencePrice'] = decimalText(referencePrice);
   return { ok: true, call: { actionName: 'order.place', args } };
 }
 
@@ -315,7 +332,7 @@ export function orderFormPreviewRequest(
     ...(fields.has('takeProfitPrice') && draft.takeProfitPrice.trim() !== '' ? { takeProfitPrice: draft.takeProfitPrice } : {}),
     ...(fields.has('stopLossPrice') && draft.stopLossPrice.trim() !== '' ? { stopLossPrice: draft.stopLossPrice } : {}),
     ...(fields.has('stopLossLimitPrice') && draft.stopLossLimitPrice.trim() !== '' ? { stopLossLimitPrice: draft.stopLossLimitPrice } : {}),
-    ...(referencePrice === undefined ? {} : { referencePrice: String(referencePrice) }),
+    ...(referencePrice === undefined ? {} : { referencePrice: decimalText(referencePrice) }),
     ...(fields.has('leverage') ? { leverage: Number(draft.leverage) } : {}),
     ...(fields.has('reduceOnly') ? { reduceOnly: draft.reduceOnly } : {}),
     ...(fields.has('session') && draft.session !== '' ? { session: draft.session } : {}),
