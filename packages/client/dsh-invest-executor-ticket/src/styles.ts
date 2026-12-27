@@ -516,6 +516,14 @@ export const TICKET_CSS = `
   .dsh-invest-ticket-symbol-row .dsh-invest-ticket-symbol-open,
   .dsh-invest-ticket-symbol-row .dsh-invest-ticket-symbol-trigger { min-width: 0; min-height: 0; }
   .dsh-invest-ticket-symbol-open svg { width: 16px; height: 16px; }
+  .dsh-invest-ticket-symbol-venue { display: none; }
+  .dsh-invest-ticket-symbol-picked {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    line-height: 1.2;
+  }
+  .dsh-invest-ticket-symbol-code { overflow: hidden; text-overflow: ellipsis; }
   .dsh-invest-ticket-type .dsh-invest-ticket-type-option,
   .dsh-invest-ticket-side button { min-height: 0; height: 30px; }
   /* 窄屏上摘要可能高过半张票，跟随表单滚动，避免遮住数量输入。 */

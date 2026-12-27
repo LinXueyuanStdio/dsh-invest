@@ -57,7 +57,7 @@ function copyOf(locale: string | undefined): BinanceCopy {
 
 function BinanceHeader({ label, kind, equity, currency, copy }: { label: string; kind: string; equity: string | null; currency: string | null; copy: BinanceCopy }): ReactElement {
   return (
-    <div style={row} data-binance-account>
+    <div style={row} data-executor-ui-header data-binance-account>
       <span style={{ width: 18, height: 18, display: 'grid', placeItems: 'center', borderRadius: 5, background: 'color-mix(in srgb, #f0b90b 14%, transparent)', color: '#b17d00', fontSize: 9, fontWeight: 700 }} aria-hidden="true">B</span>
       <strong style={strong}>{label}</strong>
       <span style={sub}>{kind === 'perp' ? copy.perp : copy.spot}</span>

@@ -828,7 +828,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               )}
             </div>
           )}
-          <div className="dsh-invest-ticket-footer">
+          <div className="dsh-invest-ticket-footer" data-ticket-footer>
             <div className="dsh-invest-ticket-summary" data-ticket-summary>
               <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.orderValueLabel')}</span>
               <span className="dsh-invest-ticket-summary-value">
@@ -873,10 +873,10 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                   </span>
                 </>
               )}
-              <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.executor')}</span>
-              <span className="dsh-invest-ticket-summary-value">{pluginId} · {kindLabel(t, kind)}</span>
-              <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.mode')}</span>
-              <span className="dsh-invest-ticket-summary-value">{modeWord(t, props.executor.mode)}</span>
+              <span data-ticket-account-meta className="dsh-invest-ticket-summary-key">{t('executor.ticket.executor')}</span>
+              <span data-ticket-account-meta className="dsh-invest-ticket-summary-value">{pluginId} · {kindLabel(t, kind)}</span>
+              <span data-ticket-account-meta className="dsh-invest-ticket-summary-key">{t('executor.ticket.mode')}</span>
+              <span data-ticket-account-meta className="dsh-invest-ticket-summary-value">{modeWord(t, props.executor.mode)}</span>
             </div>
             {!validation.ok && touched ? (
               <p className="dsh-invest-ticket-error" data-ticket-error role="status">{t(ERROR_KEY[validation.code])}</p>

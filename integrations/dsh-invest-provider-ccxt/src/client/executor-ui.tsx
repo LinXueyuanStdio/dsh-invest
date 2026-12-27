@@ -41,7 +41,7 @@ function marketLabelOf(market: string | undefined): string {
 function CcxtHeader({ props, market }: { props: TicketUiProps; market: string | undefined }): ReactElement {
   const exchange = exchangeOf(props.executor.pluginId);
   return (
-    <div style={row}>
+    <div style={row} data-executor-ui-header>
       <span style={{ width: 18, height: 18, display: 'grid', placeItems: 'center', borderRadius: 5, background: 'color-mix(in srgb, #5b9dff 15%, transparent)', color: '#2f6fce', fontSize: 9, fontWeight: 700 }} aria-hidden="true">C</span>
       <strong style={strong}>{exchange}</strong>
       <span style={sub}>{[marketLabelOf(market), props.executor.mode === 'live' ? '实盘' : '模拟'].filter((part) => part !== '').join(' · ')}</span>

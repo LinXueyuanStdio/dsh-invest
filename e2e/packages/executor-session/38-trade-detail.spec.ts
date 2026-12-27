@@ -408,6 +408,12 @@ test.describe('执行会话触屏布局', () => {
     await createExecutorSession(page, 'A-share paper', 'human-approval', { executorId: 'paper:tencent:stock', cash: '320000' }, strategy);
     await startExecutorSession(page);
     const ticket = await openDockTicket(page);
+    const shell = page.locator('[data-session-shell]');
+    const dock = shell.locator('[data-dock]');
+    await expect(ticket.locator('[data-ticket-footer]')).toHaveCSS('position', 'static');
+    await expect(dock.locator('[data-executor-ui-header]')).toBeHidden();
+    await expect(ticket.locator('[data-ticket-account-meta]:visible')).toHaveCount(0);
+    await expect(dock.locator('[data-dock-accounts="single"]')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 850 });
     const qty = ticket.locator('[data-ticket-qty]');
     await qty.fill('100');
@@ -425,6 +431,51 @@ test.describe('执行会话触屏布局', () => {
     }
     const summary = await ticket.locator('[data-ticket-summary]').boundingBox();
     expect(input!.y + input!.height).toBeLessThanOrEqual(summary!.y);
-    await page.locator('[data-session-shell]').screenshot({ path: testInfo.outputPath('session-ticket-390.png') });
+    await shell.screenshot({ path: testInfo.outputPath('session-ticket-390.png') });
+
+    // 低高度下覆盖标题和页签，首尾可滚动到，状态栏始终在面板外。
+    await page.setViewportSize({ width: 390, height: 370 });
+    const body = dock.locator('[data-dock-body]');
+    await body.evaluate(el => { el.scrollTop = 0; });
+    await expect.poll(() => shell.evaluate(root => {
+      const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+      const panel = rect('[data-dock]');
+      const title = rect('[data-session-title]');
+      const hit = document.elementFromPoint(panel.left + panel.width / 2, title.bottom - 2);
+      return panel.top >= root.getBoundingClientRect().top && panel.bottom <= rect('[data-session-foot]').top
+        && hit !== null && hit.closest('[data-dock]') !== null && panel.top < title.bottom - 2;
+    })).toBe(true);
+    await expect(ticket.locator('[data-ticket-instrument-picker]')).toBeInViewport();
+    await shell.screenshot({ path: testInfo.outputPath('session-ticket-short.png') });
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(ticket.locator('[data-ticket-submit]')).toBeInViewport({ ratio: 0.99 });
+    await expect(qty).toHaveValue('100');
+    await shell.screenshot({ path: testInfo.outputPath('session-ticket-short-summary.png') });
+    await dock.locator('[data-dock-fold]').tap();
+    await expect(dock).toHaveAttribute('data-collapsed', 'true');
+    await shell.locator('[data-view-tab="chat"]').tap();
+    await expect(shell.locator('[data-view-tab="chat"]')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('横屏下永续票据的双向下单区随表单滚动', async ({ page }, testInfo) => {
+    test.setTimeout(160_000);
+    await openTrading(page);
+    const strategy = await createStrategy(page, unique('e2e-perp-layout'), 'Perp paper');
+    await createExecutorSession(page, 'Perp paper', 'human-approval', { executorId: 'paper:binance:linear-usdt', cash: '10000' }, strategy);
+    await startExecutorSession(page);
+    const ticket = await openDockTicket(page);
+    await expect(ticket.locator('[data-ticket-footer]')).toHaveCSS('position', 'static');
+    await page.setViewportSize({ width: 760, height: 360 });
+    const body = page.locator('[data-dock-body]');
+    const submit = ticket.locator('[data-ticket-submit-short]');
+    await expect(submit).not.toBeInViewport();
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(submit).toBeInViewport({ ratio: 0.99 });
+    // 等宿主侧栏收起，确认左侧操作区可点击。
+    await expect.poll(() => page.locator('[data-dock-fold]').evaluate(button => {
+      const { left, top, width, height } = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    })).toBe(true);
+    await page.locator('[data-session-shell]').screenshot({ animations: 'disabled', path: testInfo.outputPath('session-ticket-perp.png') });
   });
 });

@@ -28,7 +28,7 @@ const sub: CSSProperties = { color: 'var(--dsw-alias-label-tertiary, #8794a6)', 
 
 function LongbridgeHeader({ account }: { account: TicketUiProps['account'] }): ReactElement {
   return (
-    <div style={row}>
+    <div style={row} data-executor-ui-header>
       <span style={{ width: 18, height: 18, display: 'grid', placeItems: 'center', borderRadius: 5, background: 'color-mix(in srgb, #e08a3c 14%, transparent)', color: '#a45f1f', fontSize: 9, fontWeight: 700 }} aria-hidden="true">L</span>
       <strong style={strong}>{account.label}</strong>
       <span style={sub}>港股 · T+0</span>

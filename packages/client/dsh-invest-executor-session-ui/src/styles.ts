@@ -2039,6 +2039,7 @@ export const SESSION_UI_CSS = `
   position: relative;
   display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
@@ -2070,9 +2071,16 @@ export const SESSION_UI_CSS = `
   max-width: 760px;
   margin: 8px auto 0;
 }
+/* 短屏时整张 dock 可覆盖会话标题和页签，收缩的高度由内部滚动区承担。 */
+.dsh-invest-executor-session-composer-dock {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+}
 .dsh-invest-executor-session-composer-dock[hidden] { display: none; }
 .dsh-invest-executor-session-dock {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -2093,6 +2101,10 @@ export const SESSION_UI_CSS = `
   box-shadow: var(--dsw-elevation-soft, 0 0 0 0.5px var(--ex-line), 0 4px 16px rgba(0, 0, 0, .06), 0 0 24px rgba(0, 0, 0, .04));
   overflow: hidden;
 }
+/* 各家票据的摘要和提交按钮随表单滚动。账户条已展示账户、模式与权益。 */
+.dsh-invest-executor-session-dock [data-ticket-footer] { position: static; z-index: auto; }
+.dsh-invest-executor-session-dock [data-executor-ui-header] { display: none !important; } /* 覆盖 provider 内联的 flex */
+.dsh-invest-executor-session-dock [data-ticket-account-meta] { display: none; }
 .dsh-invest-executor-session-order-wide {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2141,7 +2153,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-dock-body {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: min(58vh, 520px);
+  max-height: clamp(320px, 58vh, 520px);
   overflow: auto;
   opacity: 1;
   border-bottom: 1px solid var(--ex-line);
@@ -2152,7 +2164,7 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-dock[data-dock-active="order"] .dsh-invest-executor-session-dock-body {
   /* 下单票据比持仓/挂单长：两列的下单页在窄 dock 里需要更多可视高度。 */
-  max-height: min(50vh, 460px);
+  max-height: clamp(320px, 50vh, 460px);
 }
 .dsh-invest-executor-session-dock-body::-webkit-scrollbar { width: 9px; }
 .dsh-invest-executor-session-dock-body::-webkit-scrollbar-thumb { background: var(--ex-line-2); border: 3px solid var(--ex-panel); border-radius: 999px; }
@@ -2769,7 +2781,7 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-chat-row[data-align="end"] .dsh-invest-executor-session-chat-bubble { max-width: 74%; }
   .dsh-invest-executor-session-chat-aside { flex-basis: 24%; max-width: 30%; }
   .dsh-invest-executor-session-dock { margin: 8px auto 0; border-radius: var(--ex-radius-panel); }
-  .dsh-invest-executor-session-dock-body { max-height: min(62vh, 520px); }
+  .dsh-invest-executor-session-dock-body { max-height: clamp(320px, 62vh, 520px); }
   .dsh-invest-executor-session-executor-trigger { padding-left: 4px; font-size: 12px; }
   .dsh-invest-executor-session-executor-name,
   .dsh-invest-executor-session-executor-kind { font-size: 12px; }
