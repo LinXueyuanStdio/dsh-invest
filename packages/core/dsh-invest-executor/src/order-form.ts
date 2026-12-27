@@ -74,6 +74,8 @@ export interface OrderFormSettlement {
 }
 
 export interface OrderForm {
+  /** 当前标的的展示名。目录尚未就绪时，票据可直接使用执行器已读取的元数据。 */
+  readonly instrumentName?: string;
   /** 记账币：CNY / HKD / USDT … */
   readonly currency: string;
   /** 可用的下单类型，顺序即按钮顺序；第一个默认选中。 */

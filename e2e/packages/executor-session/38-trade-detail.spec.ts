@@ -36,7 +36,7 @@ function sessionFile(id: string): string {
 }
 
 /** 两个账户的快照不是同一毫秒到的：spot 先报 10，perp 下一秒才报 31.61。 */
-function writeSession(id: string): void {
+function writeSession(id: string, withOrders = false): void {
   const file = sessionFile(id);
   const header = JSON.parse(readFileSync(file, 'utf8').split('\n')[0]!) as Record<string, unknown>;
   const now = Date.now() - 150_000;
@@ -84,6 +84,21 @@ function writeSession(id: string): void {
     if (step === 6) {
       lines.push(snapshot(seq++, at, SPOT, 10, 10, 'book/snapshot'));
       lines.push(snapshot(seq++, at, PERP, equity, 30.46236305, 'book/snapshot'));
+    }
+  }
+  if (withOrders) {
+    for (const [index, position] of perpPositions.entries()) {
+      const clientOrderId = `dock-limit-order-${index}`;
+      const at = now + 125_000 + index * 100;
+      lines.push(JSON.stringify({ v: 2, seq: seq++, at, type: 'order/intent', data: {
+        clientOrderId, status: 'intent', executorId: PERP.executorId, accountId: PERP.accountId,
+        mode: 'live', instrument: position.instrument, side: index ? 'sell' : 'buy', orderType: 'limit',
+        qty: index ? 0.35 : 1.5, price: index ? 124.92 : 127.01,
+      } }));
+      lines.push(JSON.stringify({ v: 2, seq: seq++, at: at + 1, type: 'order/ack',
+        data: { clientOrderId, status: 'ack', venueOrderId: `1234567890${index}` } }));
+      if (!index) lines.push(JSON.stringify({ v: 2, seq: seq++, at: at + 2, type: 'order/partial',
+        data: { clientOrderId, status: 'partial', filledQty: 0.6 } }));
     }
   }
   writeFileSync(file, `${lines.join('\n')}\n`);
@@ -427,9 +442,50 @@ test.describe('US-38 交易详情', () => {
 test.describe('执行会话触屏布局', () => {
   test.use({ hasTouch: true, locale: 'zh-CN' });
 
+  test('窄屏持仓与挂单的操作和明细', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    await openTrading(page);
+    const seeded = await seedJsonlSession(page, 'US-38 Dock', 'us38-dock', { synthetic: true });
+    writeSession(seeded.executorSessionId, true);
+    await persistWorkspaceView(page, seeded);
+    await page.reload();
+    await openTrading(page);
+    const shell = page.locator('[data-session-shell]');
+    await expect(shell).toBeVisible({ timeout: 30_000 });
+    await shell.locator('[data-view-tab="trade"]').dispatchEvent('click');
+    await page.setViewportSize({ width: 390, height: 850 });
+    const dock = shell.locator('[data-dock]');
+    if (await dock.getAttribute('data-collapsed') === 'true') await dock.locator('[data-dock-fold]').tap();
+    for (const tab of ['positions', 'orders']) {
+      await dock.locator(`[data-dock-tab="${tab}"]`).tap();
+      const rows = dock.locator(tab === 'positions' ? '[data-pos-row]' : '[data-dock-order-row]');
+      await expect(rows).toHaveCount(2);
+      if (tab === 'orders') await expect(rows.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
+      await dock.screenshot({ animations: 'disabled', path: testInfo.outputPath(`dock-${tab}-390.png`) });
+      const toggle = rows.first().locator('[data-dock-details]');
+      await toggle.tap();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await page.setViewportSize({ width: 320, height: 760 });
+      await expect(rows.first().locator('.dsh-invest-executor-row-extra')).toBeVisible();
+      await expect.poll(() => dock.evaluate(el => [...el.querySelectorAll('[data-dock-body], [data-pos-row], [data-dock-order-row]')]
+        .every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+      await expect.poll(() => rows.locator('.dsh-invest-executor-row-grid b:visible').evaluateAll(nodes =>
+        nodes.every(node => node.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(node).lineHeight)))).toBe(true);
+      await dock.screenshot({ animations: 'disabled', path: testInfo.outputPath(`dock-${tab}-320.png`) });
+      await toggle.tap();
+      await page.setViewportSize({ width: 390, height: 850 });
+    }
+  });
+
   test('窄屏下数量加减键居中，摘要不遮住输入框', async ({ page }, testInfo) => {
     test.setTimeout(160_000);
     await openTrading(page);
+    // 冷工作区没有预热证券目录，只补这个标的的名称，盘口与表单仍由原有数据源提供。
+    await page.route('**/catalog/symbol?*', async route => {
+      const query = new URL(route.request().url()).searchParams;
+      if (query.get('venue') !== 'tencent' || query.get('ticker') !== '600022') return route.continue();
+      await route.fulfill({ json: { ok: true, venue: 'tencent', market: 'stock', ticker: '600022', name: '山东钢铁' } });
+    });
     const strategy = await createStrategy(page, unique('e2e-mobile'), 'A-share paper', '600022', '10000', 'tencent');
     await createExecutorSession(page, 'A-share paper', 'human-approval', { executorId: 'paper:tencent:stock', cash: '320000' }, strategy);
     await startExecutorSession(page);
@@ -460,6 +516,12 @@ test.describe('执行会话触屏布局', () => {
     const card = ticket.locator('[data-ticket-ticker]');
     await expect(card.locator('[data-ticket-product]')).toContainText('CNY');
     await expect(card).toContainText('T+1');
+    await expect(card).not.toContainText(/涨停|跌停/);
+    await expect(ticket.locator('[data-limit-field]')).toContainText(/涨停.*跌停/);
+    await expect(ticket.locator('.dsh-invest-ticket-symbol-name')).toHaveText('山东钢铁');
+    await expect(ticket.locator('.dsh-invest-ticket-symbol-code')).toHaveText('600022');
+    await expect.poll(() => card.evaluate(node => node.getBoundingClientRect().height)).toBeLessThanOrEqual(40);
+    await expect(ticket.locator('[data-ob-mid]')).toHaveCSS('display', 'grid');
     await expect(card).not.toContainText(/买一|卖一/);
     await expect(ticket.locator('[data-ticket-header] .dsh-invest-ticket-symbol')).toBeVisible();
     await expect(ticket.locator('[data-ticket-header] [data-ticket-ticker]')).toBeVisible();

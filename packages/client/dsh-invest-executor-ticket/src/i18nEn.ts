@@ -103,7 +103,7 @@ export const DICT_EN = {
   'executor.ticket.commission': 'Commission',
   'executor.ticket.orderType': 'Order type',
   'executor.ticket.side': 'Side',
-  'executor.ticket.referencePrice': 'Reference price',
+  'executor.ticket.referencePrice': 'Ref.',
   'executor.ticket.hint.triggerLimit': 'A limit order is placed when triggered.',
   'executor.ticket.hint.triggerMarket': 'A market order is placed when triggered.',
   'executor.ticket.hint.trailing': 'Enter a trailing percentage, e.g. 1 for 1%.',

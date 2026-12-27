@@ -3,10 +3,11 @@ import type { Translate } from './i18n.ts';
 import type { OrderFormTicketProps } from './OrderFormTicket.tsx';
 import { resolveSymbolIdentity, symbolIdentityOptionLabel } from './symbol-identity.ts';
 
-type SymbolSource = Pick<OrderFormTicketProps, 'instruments' | 'executor' | 'symbolIdentity' | 'onPickSymbol' | 'onOpenInstrument'>;
+type SymbolSource = Pick<OrderFormTicketProps, 'instruments' | 'executor' | 'symbolIdentity' | 'onPickSymbol' | 'onOpenInstrument'> & Partial<Pick<OrderFormTicketProps, 'form'>>;
 
 export function selectedTicketSymbol(source: SymbolSource, ticker: string) {
-  const name = source.instruments.find(row => row.symbol === ticker && row.label?.trim())?.label;
+  const name = source.instruments.find(row => row.symbol === ticker && row.label?.trim() && row.label.trim() !== ticker)?.label
+    ?? source.form?.instrumentName;
   return resolveSymbolIdentity(source.symbolIdentity, {
     executor: source.executor, ticker, ...(name === undefined ? {} : { name }),
   });

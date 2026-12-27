@@ -129,6 +129,8 @@ export interface TicketUiProps {
 }
 
 export interface PositionCardUiProps {
+  /** 下单面板中的可展开持仓行。 */
+  readonly variant?: 'dock';
   /** 当前语言的翻译函数；缺席时 provider 用自己的缺省文案。 */
   readonly t?: Translate;
   readonly executor: ExecutorView;
@@ -151,7 +153,7 @@ export interface OrderCardUiProps {
   readonly account: AccountView;
   readonly order: OrderView;
   /**
-   * `history` = 订单历史里的紧凑两行卡；缺省是 dock / 审批线程的完整委托回单。
+   * `history` = 订单历史里的紧凑两行卡；`dock` = 挂单行；缺省为完整委托回单。
    *
    * 只影响展示密度，不改变 `OrderView`；历史页是只读面，紧凑卡不画撤单。
    */

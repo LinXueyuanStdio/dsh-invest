@@ -206,8 +206,43 @@ it('groups the symbol and quote above the order form and book', () => {
   expect(view.query('[data-ticket-market-rail] [data-ticket-book]')).not.toBeNull();
   expect(view.container.querySelectorAll('[data-ticket-ticker]')).toHaveLength(1);
   const quote = view.query('[data-ticket-ticker]')!.textContent!;
-  for (const text of ['参考价', '10.13', '股票', '模拟', 'CNY', '涨停 11.00', '跌停 9.00', 'T+1']) expect(quote).toContain(text);
-  expect(quote).not.toMatch(/买一|卖一|quote-test/);
+  for (const text of ['参考价', '10.13', '股票', '模拟', 'CNY', 'T+1']) expect(quote).toContain(text);
+  expect(quote).not.toMatch(/买一|卖一|涨停|跌停|quote-test/);
+  expect(view.query('[data-limit-field]')?.textContent).toContain('涨停 11.00 · 跌停 9.00');
+  expect(view.query('[data-ob-mid]')?.textContent).toContain('参考价10.13');
+  view.unmount();
+});
+
+it('shows the form name on a cold catalog and the latest trade above a one-sided spread', () => {
+  const props = formTicketProps({
+    draft: { instrument: '600022', qty: '100', price: '10' },
+    book: [{ price: '10.12', qty: '100', side: 'bid' }],
+    subscribeTicker: (_venue: string, _symbol: string, _market: string, push: (tick: { last: number; changePct: number }) => void) => {
+      push({ last: 10.23, changePct: 2.3 });
+      return () => {};
+    },
+  });
+  const view = mount(<OrderFormTicket {...props} form={{ ...props.form, instrumentName: '山东钢铁' }} />);
+  expect(view.query('.dsh-invest-ticket-symbol-name')?.textContent).toBe('山东钢铁');
+  expect(view.query('.dsh-invest-ticket-symbol-code')?.textContent).toBe('600022');
+  expect(view.query('[data-ob-mid]')?.textContent).toContain('最新10.23价差 —');
+  view.unmount();
+});
+
+it('clears the latest trade when switching symbols before the next feed responds', () => {
+  const props = formTicketProps({
+    draft: { instrument: 'first-symbol' },
+    book: [{ price: '11.00', qty: '50', side: 'bid' }, { price: '11.02', qty: '100', side: 'ask' }],
+    subscribeTicker: (_venue: string, symbol: string, _market: string, push: (tick: { last: number }) => void) => {
+      if (symbol === 'first-symbol') push({ last: 10.23 });
+      return () => {};
+    },
+  });
+  const view = mount(<OrderFormTicket {...props} />);
+  expect(view.query('[data-ob-mid]')?.textContent).toContain('最新10.23');
+  view.rerender(<OrderFormTicket {...props} draft={{ ...props.draft, instrument: 'second-symbol' }} />);
+  expect(view.query('[data-ob-mid]')?.textContent).toContain('参考价11.01');
+  expect(view.query('[data-ticket-ticker-last]')?.textContent).toBe('11.01');
   view.unmount();
 });
 

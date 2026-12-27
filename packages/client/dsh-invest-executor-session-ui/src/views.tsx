@@ -5,7 +5,7 @@ import { OrderFormFor } from './OrderFormFor.tsx';
 import type { ReactNode } from 'react';
 import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorOrderCard, isShareMarket } from './executor-order-card.tsx';
-import { executorLabel, executorName, kindLabel, modeLabel, orderStatusLabel } from './labels.ts';
+import { executorLabel, executorName, modeLabel, orderStatusLabel } from './labels.ts';
 import { venueColor, venueGlyph } from './venue.ts';
 import type { SessionUiState } from './state.ts';
 
@@ -123,14 +123,6 @@ function nextActionId(): string {
   return uuid ?? `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** 账户条的名字：合约/现货带品种后缀（Binance Perp），股票类只用 venue 名。 */
-function accountNameOf(t: Translate, executor: { readonly pluginId: string; readonly kind: string } | undefined, fallback: string): string {
-  if (executor === undefined) return fallback;
-  return executor.kind === 'perp' || executor.kind === 'spot'
-    ? `${executorName(executor.pluginId)} ${kindLabel(t, executor.kind)}`
-    : executorName(executor.pluginId);
-}
-
 /**
  * 这个账户报过 book 快照没有。
  *
@@ -148,7 +140,7 @@ function positionRows(
   onPositionAction?: (position: PositionView, action: 'close' | 'protect') => void,
   onOpenInstrument?: (position: PositionView) => void,
 ): ReactNode {
-  /* 持仓页的账户过滤在 dock 顶部的卡片行里；缺省（undefined）表示不过滤。 */
+  /* 账户筛选缺省（undefined）表示不过滤。 */
   const visibleAccounts = ui.positionAccountIds ?? view.accounts.map((account) => account.accountId);
   if (visibleAccounts.length === 0) {
     return (
@@ -172,11 +164,7 @@ function positionRows(
     );
   }
   return (
-    <div className="dsh-invest-executor-session-pos-ledger">
-      <div className="dsh-invest-executor-session-pos-ledger-head">
-        <b>{t('executor.positions.ledger')}</b>
-        <span>{t('executor.positions.ledgerSub')}</span>
-      </div>
+    <div className="dsh-invest-executor-session-pos-ledger" role="group" aria-label={t('executor.positions.ledger')}>
       {view.executors.filter((entry) => visibleAccounts.includes(entry.accountId)).map((executor) => {
         const executorId = executor.executorId;
         const account = view.accounts.find((entry) => entry.accountId === executor?.accountId);
@@ -197,36 +185,30 @@ function positionRows(
         const ratio = exposure !== undefined && equity !== undefined && equity > 0
           ? Math.min(100, (exposure / equity) * 100)
           : undefined;
+        const hasPositions = rows.length > 0;
+        const total = hasPositions && pnl !== undefined && pnl > 0 ? `+${money(t, pnl)}` : money(t, hasPositions ? pnl : equity);
+        const tone = pnl === undefined || pnl === 0 ? undefined
+          : pnl < 0 ? 'dsh-invest-executor-session-pos-down' : 'dsh-invest-executor-session-pos-up';
         return (
           <section key={executor.accountId} className="dsh-invest-executor-session-pos-group" data-pos-group data-executor={executorId}>
-            <header className="dsh-invest-executor-session-pos-account">
-              <span className="dsh-invest-executor-session-venue" style={{ color: venueColor(executor?.pluginId ?? '') }} aria-hidden="true">{venueGlyph(executor?.pluginId ?? executorId)}</span>
-              <span className="dsh-invest-executor-session-pos-account-main">
-                <span className="dsh-invest-executor-session-pos-account-name">
-                  <b>{accountNameOf(t, executor, executorId)}</b>
-                  <span className="dsh-invest-executor-session-pos-account-id">{account?.accountId ?? t('executor.dash')}</span>
+            <details className="dsh-invest-executor-session-pos-account">
+              <summary>
+                <span className="dsh-invest-executor-session-venue" style={{ color: venueColor(executor.pluginId) }} aria-hidden="true">{venueGlyph(executor.pluginId)}</span>
+                <b>{executorLabel(t, executor)}</b>
+                <span>{modeLabel(t, executor.mode)}</span>
+                <span className="dsh-invest-executor-session-pos-total">
+                  {hasPositions ? t('executor.positions.unrealizedPnl') : t('executor.positions.equity')}
+                  <b className={tone}>{total} {account?.currency}</b>
                 </span>
-                <span className="dsh-invest-executor-session-pos-account-sub">
-                  {kindLabel(t, executor?.kind ?? '')} · {modeLabel(t, executor?.mode)} · {account?.currency ?? t('executor.currency.unknown')}
-                </span>
-              </span>
-              <span className="dsh-invest-executor-session-pos-account-balances">
-                <span className="dsh-invest-executor-session-pos-account-balance"><small>{t('executor.positions.equity')}</small><b>{equity === undefined ? t('executor.unread') : money(t, equity)}</b></span>
-                <span className="dsh-invest-executor-session-pos-account-balance"><small>{t('executor.positions.notional')}</small><b>{money(t, notional)}</b></span>
-              </span>
-            </header>
-            <div className="dsh-invest-executor-session-pos-ribbon">
-              <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.totalNotional')}</span><b>{money(t, notional)}</b></div>
-              <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.unrealizedPnl')}</span><b className={pnl === undefined || pnl === 0 ? '' : pnl < 0 ? 'dsh-invest-executor-session-pos-down' : 'dsh-invest-executor-session-pos-up'}>{pnl === undefined ? t('executor.dash') : `${pnl > 0 ? '+' : ''}${money(t, pnl)}`}</b></div>
-              <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.exposure')}</span><b>{money(t, exposure)}</b></div>
-              <div className="dsh-invest-executor-session-pos-metric">
-                <span>{t('executor.positions.share')}</span>
-                <b>{ratio === undefined ? t('executor.dash') : `${ratio.toFixed(1)}%`}</b>
-                <div className="dsh-invest-executor-session-pos-ratio" aria-hidden="true">
-                  <i style={{ width: `${ratio === undefined ? 0 : ratio}%` }} />
-                </div>
+              </summary>
+              <div className="dsh-invest-executor-session-pos-account-id">{account?.accountId} · {t('executor.positions.ledgerSub')}</div>
+              <div className="dsh-invest-executor-row-grid">
+                <div><small>{t('executor.positions.equity')}</small><b>{equity === undefined ? t('executor.unread') : money(t, equity)}</b></div>
+                <div><small>{t('executor.positions.totalNotional')}</small><b>{money(t, notional)} {inverse ? 'USD' : ''}</b></div>
+                {inverse ? <div><small>{t('executor.positions.exposure')}</small><b>{money(t, exposure)}</b></div> : null}
+                <div><small>{t('executor.positions.share')}</small><b>{ratio === undefined ? t('executor.dash') : `${ratio.toFixed(1)}%`}</b></div>
               </div>
-            </div>
+            </details>
             {rows.length === 0 ? (
               <p className="dsh-invest-executor-session-pos-empty" data-pos-group-empty>
                 {bookReported(account) ? t('executor.positions.emptyForExecutor') : t('executor.positions.emptyAccountNoSnapshot')}
@@ -241,6 +223,7 @@ function positionRows(
                 const PositionCard = plugin;
                 return (
                   <PositionCard
+                    variant="dock"
                     key={`${position.executorId}-${position.instrument.venue}-${position.instrument.market ?? ''}-${position.instrument.ticker}`}
                     t={t}
                     executor={executor}
@@ -256,6 +239,7 @@ function positionRows(
               const cashEquity = isShareMarket(executor.kind);
               return (
                 <PositionCardFrame
+                  variant="dock"
                   key={`${position.executorId}-${position.instrument.venue}-${position.instrument.market ?? ''}-${position.instrument.ticker}`}
                   t={t}
                   executor={executor}
@@ -294,7 +278,7 @@ function positionRows(
 const TERMINAL_ORDER_STATUSES: ReadonlySet<string> = new Set(['filled', 'canceled', 'cancelled', 'rejected', 'expired']);
 
 function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onSubmitTicket?: (call: ActionCall) => void, onAmendOrder?: (order: import('dsh-invest-executor-api').OrderView) => void): ReactNode {
-  /* 挂单页的账户过滤同样在 dock 顶部；缺省（undefined）表示不过滤。 */
+  /* 账户筛选缺省（undefined）表示不过滤。 */
   const visibleAccounts = ui.orderAccountIds ?? view.accounts.map((account) => account.accountId);
   const rows = view.orders.filter((order) => visibleAccounts.includes(order.accountId)
     && !TERMINAL_ORDER_STATUSES.has(order.status));
@@ -369,7 +353,7 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
           ...(cancelAction ? ['cancel' as const] : []),
         ];
         const card = executorOrderCard({
-          t, view, order, availableActions,
+          t, view, order, variant: 'dock', availableActions,
           onAction: availableActions.length === 0 ? undefined : (intent) => {
             if (intent.kind === 'amend') onAmendOrder?.(order);
             else submitOrderAction(intent.kind === 'sync' ? syncAction : cancelAction, intent);
@@ -525,7 +509,7 @@ export function buildDockViews(input: {
           const current = instruments[index]!;
           const patched = {
             ...current,
-            ...(current.label === undefined && row.label !== undefined ? { label: row.label } : {}),
+            ...((!current.label?.trim() || current.label.trim() === current.symbol) && row.label !== undefined ? { label: row.label } : {}),
             ...(current.instrumentRef === undefined && row.instrumentRef !== undefined ? { instrumentRef: row.instrumentRef } : {}),
           };
           if (patched !== current) instruments[index] = patched;

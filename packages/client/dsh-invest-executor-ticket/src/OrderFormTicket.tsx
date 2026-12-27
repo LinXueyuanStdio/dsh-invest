@@ -231,9 +231,11 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const market = props.executor.marketType;
   const symbol = amend === undefined ? undefined : selectedTicketSymbol(props, draft.instrument);
   const [loadedBook, setLoadedBook] = useState<{ readonly key: string; readonly levels: readonly OrderBookLevel[] } | undefined>(undefined);
-  const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
+  const [quote, setQuote] = useState<{ readonly key: string; readonly ticker: TicketTicker }>();
   const [touched, setTouched] = useState(false);
-  const bookKey = `${pluginId}:${draft.instrument}`;
+  const marketKey = `${pluginId}:${market ?? ''}:`;
+  const bookKey = marketKey + draft.instrument;
+  const ticker = quote?.key === bookKey ? quote.ticker : undefined;
   const loadBookRef = useRef(props.loadBook);
   const subscribeBookRef = useRef(props.subscribeBook);
   const subscribeTickerRef = useRef(props.subscribeTicker);
@@ -283,17 +285,17 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   useEffect(() => {
     const subscribe = subscribeTickerRef.current;
     if (subscribe === undefined || bookMarket === undefined || draft.instrument === '') {
-      setTicker(undefined);
+      setQuote(undefined);
       return undefined;
     }
     let alive = true;
     let off: (() => void) | undefined;
     try {
       off = subscribe(pluginId, draft.instrument, bookMarket, (next) => {
-        if (alive) setTicker(next);
+        if (alive) setQuote({ key: bookKey, ticker: next });
       });
     } catch {
-      setTicker(undefined);
+      setQuote(undefined);
       return undefined;
     }
     return () => {
@@ -303,7 +305,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   }, [bookKey, pluginId, draft.instrument, bookMarket, hasTickerSubscriber]);
 
   const suppliedBook = props.book !== undefined && props.book.length > 0 ? props.book : undefined;
-  const fallback = draft.instrument === '' && LAST_BOOK !== undefined && LAST_BOOK.key.startsWith(`${pluginId}:`)
+  const fallback = draft.instrument === '' && LAST_BOOK !== undefined && LAST_BOOK.key.startsWith(marketKey)
     ? LAST_BOOK
     : undefined;
   const book = (loadedBook?.key === bookKey ? loadedBook.levels : undefined) ?? BOOK_CACHE.get(bookKey) ?? suppliedBook ?? fallback?.levels;
@@ -462,9 +464,8 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const product = (
     <div className="dsh-invest-ticket-product" data-ticket-product>
       <span className="dsh-invest-ticket-product-badge">{kindLabel(t, kind)}</span>
-      <span>{settlement}</span>
+      <span title={settlement}>{modeWord(t, props.executor.mode)} · {settle}</span>
       {cycle === undefined ? null : <span data-ticket-t1>{cycle}</span>}
-      {limitLabel === undefined ? null : <span className="dsh-invest-ticket-product-band">{limitLabel}</span>}
     </div>
   );
   const displayFields = (entry?.fields ?? []).filter(field => amend === undefined || field === 'price');
@@ -554,7 +555,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
           {displayFields.map((field) => {
             if (field === 'price') {
               return (
-                <label key={field} className="dsh-invest-ticket-price">
+                <label key={field} className="dsh-invest-ticket-price" data-limit-field>
                   <span className="dsh-invest-ticket-price-label">
                     {isLimitLikeOrderType(draft.type) ? t('executor.ticket.limitPrice') : t('executor.ticket.price')}
                     {amend === undefined || amend.originalPrice === undefined ? null : (
@@ -563,6 +564,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                   </span>
                   <input data-ticket-price inputMode="decimal" value={draft.price} aria-label={t('executor.ticket.price')} onChange={(event) => editPrice(event.target.value)} />
                   <span className="dsh-invest-ticket-price-unit">{form.currency}</span>
+                  {limitLabel === undefined ? null : <span className="dsh-invest-ticket-product-band">{limitLabel}</span>}
                 </label>
               );
             }

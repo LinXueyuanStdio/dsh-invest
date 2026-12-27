@@ -70,13 +70,14 @@ function paper(bars: Record<string, PaperBar | number> = {}, instrument?: PaperI
 
 describe('cash-paper 下单表单', () => {
   it('A 股票单：限价与市价，100 股整手，T+1，10% 涨跌停', async () => {
-    const ex = paper({ sh600519: { at: T0, open: 10, high: 10, low: 10, close: 10, prevClose: 10 } }, { tickSize: 0.01 });
+    const ex = paper({ sh600519: { at: T0, open: 10, high: 10, low: 10, close: 10, prevClose: 10 } }, { tickSize: 0.01, name: '贵州茅台' });
     const form = await ex.orderForm!({ account: account(), ticker: 'sh600519' });
     expect(form?.entries.map((entry) => entry.type)).toEqual(['limit', 'market']);
     expect(form?.quantity).toMatchObject({ unit: 'share', minQty: 100, step: 100 });
     expect(form?.settlement).toEqual({ days: 1 });
     expect(form?.price).toMatchObject({ tick: 0.01, bandBps: 1_000, prevClose: 10 });
     expect(form?.currency).toBe('CNY');
+    expect(form?.instrumentName).toBe('贵州茅台');
   });
 
   it('科创板 200 股起、1 股递增；北交所 100 股起、1 股递增', async () => {

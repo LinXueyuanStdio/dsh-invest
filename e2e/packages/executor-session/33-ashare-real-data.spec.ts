@@ -126,8 +126,9 @@ test.describe('A 股 paper 真实数据', () => {
     // A 股现金账户：三列对齐、可卖/今日买入、动作是卖出且没有保护单。
     const facts = row.locator('[data-cols="3"]');
     await expect(facts).toBeVisible();
-    await expect(facts).toContainText(/可卖|Sellable/);
-    await expect(facts).toContainText(/今日买入|Bought today/);
+    await expect(row).toContainText(/可卖|Sellable/);
+    await row.locator('[data-dock-details]').click();
+    await expect(row.getByText(/今日买入|Bought today/)).toBeVisible();
     await expect(row.getByRole('button', { name: /卖出|Sell/ })).toBeVisible();
     await expect(row.locator('[data-pos-action="protect"]')).toHaveCount(0);
 

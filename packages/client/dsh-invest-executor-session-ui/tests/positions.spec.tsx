@@ -14,9 +14,11 @@ function positionsHtml(view = sessionView(), executorIds = view.executors.map((e
 it('draws the account strip and the per-position facts grid', () => {
   const html = positionsHtml();
   expect(html).toContain('持仓账本');
-  expect(html).toContain('永续 · 模拟 · USDT');
+  expect(html).toContain('Binance 永续');
+  expect(html).toContain('模拟');
+  expect(html).toContain('USDT');
   expect(html).toContain('a1');
-  for (const label of ['权益', '持仓市值', '总市值', '未实现盈亏', '敞口', '持仓占比', '开仓价格', '标记价格', '市值', '盈亏', '持仓数量', '成本']) {
+  for (const label of ['权益', '总市值', '未实现盈亏', '持仓占比', '开仓价格', '标记价格', '市值', '盈亏', '持仓数量', '成本']) {
     expect(html).toContain(label);
   }
   expect(html).toContain('data-pos-row');
@@ -82,6 +84,11 @@ it('turns a position action into a seeded order ticket', async () => {
     onOpenInstrument,
   });
   const shell = mount(<>{views.positions}</>);
+  const details = shell.query('[data-dock-details]') as HTMLButtonElement;
+  expect(details.getAttribute('aria-expanded')).toBe('false');
+  await flush(() => { details.click(); });
+  expect(details.getAttribute('aria-expanded')).toBe('true');
+  expect(actions).toHaveLength(0);
   await flush(() => { (shell.query('[data-pos-action="close"]') as HTMLButtonElement).click(); });
   expect(actions).toEqual(['BTCUSDT:close']);
   expect(onOpenInstrument).not.toHaveBeenCalled();
@@ -142,6 +149,7 @@ it('does not divide an inverse position USD notional by BTC equity', () => {
   expect(html).toContain('保证金 (BTC)');
   expect(html).toContain('强平价格 (USD)');
   expect(html).toContain('+0.0005');
+  expect(html).toContain('敞口');
   expect(html).toContain('0.7%');
   // 名义 USD ÷ 权益 BTC 无意义；不画 100% 的假持仓占比。
   expect(html).not.toContain('100.0%');

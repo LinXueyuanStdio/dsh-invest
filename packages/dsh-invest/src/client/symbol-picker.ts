@@ -38,6 +38,7 @@ export interface SymbolPickerOptions {
 export interface SymbolSearchPick {
   readonly venue: string;
   readonly ticker: string;
+  readonly name?: string;
   readonly market?: string;
   readonly assetClass?: string;
 }
@@ -46,6 +47,7 @@ function pickOf(entry: SymbolSearchEntry): SymbolSearchPick {
   return {
     venue: entry.venue,
     ticker: entry.ticker,
+    ...(entry.name?.trim() ? { name: entry.name.trim() } : {}),
     ...(entry.market === undefined ? {} : { market: entry.market }),
     ...(entry.sourceAssetClass === undefined || entry.sourceAssetClass === '' ? {} : { assetClass: entry.sourceAssetClass }),
   };

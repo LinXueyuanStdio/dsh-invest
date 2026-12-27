@@ -43,6 +43,7 @@ export function cashOrderFormOf(input: CashOrderFormInput): OrderForm {
   ];
   return {
     currency,
+    ...(instrument?.name?.trim() ? { instrumentName: instrument.name.trim() } : {}),
     entries,
     quantity: {
       unit: marketType === 'stock' || marketType === 'etf' || marketType === 'prediction' ? 'share' : 'coin',

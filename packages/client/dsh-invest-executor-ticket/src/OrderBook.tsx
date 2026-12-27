@@ -13,6 +13,7 @@ export interface OrderBookProps {
   readonly priceUnit: string;
   readonly quantityUnit?: string;
   readonly instrument?: string;
+  readonly ticker?: { readonly last?: number; readonly changePct?: number };
   readonly maxLevels?: number;
   readonly onPickPrice?: (price: string) => void;
   /**
@@ -61,6 +62,7 @@ export function OrderBookPrice({ t = LOCAL_TRANSLATE, value, price, onPickPrice,
 }
 
 function numeric(value: string): number | undefined {
+  if (!value.trim()) return undefined;
   const parsed = Number(value.replaceAll(',', ''));
   return Number.isFinite(parsed) ? parsed : undefined;
 }
@@ -75,7 +77,7 @@ function bookTitle(priceUnit: string, instrument: string | undefined): string {
   return symbol === '' ? priceUnit : `${symbol} · ${priceUnit}`;
 }
 
-export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit, instrument, maxLevels = 5, loading = false, onPickPrice }: OrderBookProps): ReactElement {
+export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit, instrument, ticker, maxLevels = 5, loading = false, onPickPrice }: OrderBookProps): ReactElement {
   if (levels.length === 0) {
     return (
       <div className="dsh-invest-ticket-book" data-ticket-book role="group" aria-label={t('executor.book.title')}>
@@ -132,6 +134,9 @@ export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit
   }, 0));
   const spread = bestAsk !== undefined && bestBid !== undefined ? (bestAsk - bestBid).toFixed(decimals) : undefined;
   const mid = bestAsk !== undefined && bestBid !== undefined ? (bestAsk + bestBid) / 2 : undefined;
+  const last = ticker?.last !== undefined && Number.isFinite(ticker.last) && ticker.last > 0 ? ticker.last : undefined;
+  const change = last === undefined ? 0 : ticker?.changePct ?? 0;
+  const current = last ?? mid ?? bestAsk ?? bestBid;
   const spreadPct = spread !== undefined && mid !== undefined && mid > 0
     ? `${((Number(spread) / mid) * 100).toFixed(3)}%`
     : undefined;
@@ -152,7 +157,10 @@ export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit
       <div className="dsh-invest-ticket-ob-cols"><span>{t('executor.book.price')}</span><span>{t('executor.book.qty')}{quantityUnit === undefined ? '' : ` (${quantityUnit})`}</span></div>
       <div className="dsh-invest-ticket-ob-asks" data-ob-asks>{asks.map((level, index) => row(level, index, askMax))}</div>
       <div className="dsh-invest-ticket-ob-mid" data-ob-mid>
-        <TickedText className="dsh-invest-ticket-ob-mid-price" value={mid === undefined ? '—' : formatNumber(String(mid))} />
+        <span className="dsh-invest-ticket-ob-current" data-tone={change > 0 ? 'up' : change < 0 ? 'down' : 'flat'}>
+          <small>{last === undefined ? t('executor.ticket.referencePrice') : t('executor.ticket.ticker.last')}</small>
+          <TickedText className="dsh-invest-ticket-ob-mid-price" value={current === undefined ? '—' : current.toLocaleString(numberLocale(t), { minimumFractionDigits: priceDigits, maximumFractionDigits: 8 })} />
+        </span>
         <TickedText className="dsh-invest-ticket-ob-mid-spread" value={spread === undefined ? t('executor.book.spreadNone') : spreadPct === undefined ? t('executor.book.spread', { spread: formatNumber(spread) }) : t('executor.book.spreadPct', { spread: formatNumber(spread), pct: spreadPct })} />
       </div>
       <div className="dsh-invest-ticket-ob-bids" data-ob-bids>{bids.map((level, index) => row(level, index, bidMax))}</div>

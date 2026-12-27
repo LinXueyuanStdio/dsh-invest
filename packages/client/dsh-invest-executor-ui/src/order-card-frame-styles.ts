@@ -257,7 +257,7 @@ const ORDER_CARD_CSS = `
 .dsh-invest-executor-order-actions { display: inline-flex; gap: 4px; flex: none; margin-left: auto; }
 .dsh-invest-executor-order-cancel,
 .dsh-invest-executor-order-sync,
-.dsh-invest-executor-order-amend {
+.dsh-invest-executor-order-actions .dsh-invest-executor-order-amend {
   flex: none;
   height: 22px;
   padding: 0 8px;
@@ -268,7 +268,7 @@ const ORDER_CARD_CSS = `
   font-size: 9.5px;
   cursor: pointer;
 }
-.dsh-invest-executor-order-cancel:hover,
+.dsh-invest-executor-order-cancel:hover {
   border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d92d4a) 35%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d92d4a) 7%, transparent);
   color: var(--dsw-alias-state-error-primary, #d92d4a);
@@ -368,7 +368,7 @@ const ORDER_CARD_CSS = `
   .dsh-invest-executor-order-actions { display: inline-flex; gap: 4px; flex: none; margin-left: auto; }
 .dsh-invest-executor-order-cancel,
 .dsh-invest-executor-order-sync,
-.dsh-invest-executor-order-amend { margin-left: auto; }
+.dsh-invest-executor-order-actions .dsh-invest-executor-order-amend { margin-left: auto; }
 }
 @container (max-width: 420px) {
   .dsh-invest-executor-order-compact-body { flex-wrap: wrap; }

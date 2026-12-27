@@ -32,7 +32,7 @@ function bestOf(levels: readonly OrderBookLevel[], side: 'bid' | 'ask'): number 
   for (const level of levels) {
     if (level.side !== side) continue;
     const price = finite(Number(level.price.replaceAll(',', '')));
-    if (price === undefined) continue;
+    if (price === undefined || price <= 0) continue;
     if (side === 'bid') best = best === undefined ? price : Math.max(best, price);
     else best = best === undefined ? price : Math.min(best, price);
   }
@@ -52,7 +52,7 @@ export function TicketQuote({
   const bid = finite(ticker?.bid) ?? bestOf(levels, 'bid');
   const ask = finite(ticker?.ask) ?? bestOf(levels, 'ask');
   const mid = bid !== undefined && ask !== undefined ? (bid + ask) / 2 : ask ?? bid;
-  const last = finite(ticker?.last);
+  const last = ticker?.last && ticker.last > 0 ? finite(ticker.last) : undefined;
   const change = finite(ticker?.changePct);
   const tone = change === undefined || change === 0 ? 'flat' : change > 0 ? 'up' : 'down';
   return (
@@ -78,6 +78,7 @@ export function MarketRail(props: MarketRailProps): ReactElement {
       {props.quoteInHeader ? null : <TicketQuote {...props} />}
       <OrderBook
         t={t} levels={levels} priceUnit={priceUnit} loading={loading}
+        {...(props.ticker === undefined ? {} : { ticker: props.ticker })}
         {...(quantityUnit === undefined ? {} : { quantityUnit })}
         {...(instrument === undefined ? {} : { instrument })}
         {...(onPickPrice === undefined ? {} : { onPickPrice })}
