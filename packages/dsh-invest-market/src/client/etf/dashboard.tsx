@@ -8,6 +8,7 @@ import { display, FundTable } from './funds.tsx';
 import { fundsOf, groupsOf, totals, type Metric } from './model.ts';
 import { FLOW_SCENE, periods, type FlowPanel, type Period } from '../../shared/etf-flow.ts';
 import { Balance, splitFunds, type Slice } from './balance.tsx';
+import { FlowHeat } from '../components/heat-map.tsx';
 import { FlowTrend } from './trend.tsx';
 
 export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: DatasetState<EtfQuotesPayload> }) {
@@ -135,22 +136,14 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
               </div>}
               {group && <button type="button" className="etf-link" onClick={() => setGroup('')}>{group} ×</button>}
             </div>
-            <div className="etf-heat" data-count={groups.length}>
-              {groups.map(({ name, sum, count, size: total }) => {
-                const weight = Math.abs(sum ?? 0) / largest;
-                return (
-                  <button type="button" key={name} aria-pressed={group === name}
-                    aria-label={`${name} ${display(sum, signed)} ${unit} · ${t('etf.flow.coverage', { n: count, total })}`}
-                    data-tone={signed ? tone(sum) : 'accent'} onClick={() => setGroup(group === name ? '' : name)}>
-                    <i style={{ opacity: sum === undefined ? 0 : 0.05 + Math.sqrt(weight) * 0.22 }} />
-                    <span>{name}</span>
-                    <b>{display(sum, signed)}</b>
-                    <small>{count}/{total}</small>
-                    <i style={{ transform: `scaleX(${weight})` }} />
-                  </button>
-                );
-              })}
-            </div>
+            {groups.length > 0 && <FlowHeat className="etf-heat"
+              label={t(industry ? 'etf.flow.industry' : 'etf.flow.heat')}
+              cells={groups.map(({ name, sum, count, size: total }) => ({
+                id: name, name, value: display(sum, signed), detail: `${count}/${total}`,
+                change: sum, peak: largest, unsigned: !signed, net: sum, pressed: group === name,
+                title: `${name} ${display(sum, signed)} ${unit} · ${t('etf.flow.coverage', { n: count, total })}`,
+                onClick: () => setGroup(group === name ? '' : name),
+              }))} />}
             {industry && !groups.length && <span className="etf-sub">{t('etf.flow.noIndustry')}</span>}
             <details className="etf-sub">
               <summary>{t('etf.flow.method')}</summary>

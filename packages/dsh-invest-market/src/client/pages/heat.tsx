@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import type { HeatSnapshot } from '../../shared/heat.ts';
 import { SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
 import { SCENE_SECTOR_FLOW } from '../../shared/surface-scenes.ts';
-import { layout, tilesOf, type Tile } from '../heat-layout.ts';
-import { formatAmount, formatPct, toneOf } from '../format.ts';
+import { HeatCanvas, HeatCell, HeatLegend, position } from '../components/heat-map.tsx';
+import { layout, stockTiles, tilesOf, type Rect, type Tile } from '../heat-layout.ts';
+import { formatAmount, formatPct, formatPrice, toneOf } from '../format.ts';
 import { worldIndexTargetOf } from '../instrument-link.ts';
 import { aShareStockTargetOf } from '../instrument-target.ts';
 import type { BoardFlowPayload, OverseasPayload } from '../market-data.ts';
@@ -24,20 +25,6 @@ function Stamp({ state, ...props }: Props & { state: { status: string; source?: 
   })}</small>;
 }
 
-function Legend() {
-  return <div className="dsh-invest-market-heat-world" aria-hidden="true">
-    {[-3, 0, 3].map(pct => <small key={pct} className={tint(pct, false)}>
-      {pct > 0 ? '+' : ''}{pct}%
-    </small>)}
-  </div>;
-}
-
-function tint(pct: number, clickable = true) {
-  const tone = toneOf(pct);
-  return 'dsh-invest-market-heat-cell ' + (clickable ? 'is-clickable ' : '') + 'is-' +
-    (tone === 'flat' ? tone : tone + '-' + Math.min(4, Math.ceil(Math.abs(pct))));
-}
-
 export function More(props: MarketSurfaceProps & { mode: 'world' | 'stocks' | 'boards' }) {
   const { t } = useLocale(props.localeSource);
   const title = t(props.mode === 'boards' ? 'section.sectorHeat' : `heat.${props.mode}`);
@@ -45,58 +32,84 @@ export function More(props: MarketSurfaceProps & { mode: 'world' | 'stocks' | 'b
     onClick={() => props.onHeat?.(props.mode, title)}>{t('heat.more')} ›</button> : null;
 }
 
-const regions = [
-  ['asiaPacific', ['hsi', 'hscei', 'nikkei']],
-  ['europe', ['ftse', 'dax', 'cac']],
-  ['americas', ['dji', 'nasdaq', 'sp500']],
+export const WORLD_GROUPS = [
+  { id: 'asiaPacific', titleKey: 'region.asiaPacific', ids: ['hsi', 'hscei', 'nikkei'] },
+  { id: 'europe', titleKey: 'region.europe', ids: ['ftse', 'dax', 'cac'] },
+  { id: 'americas', titleKey: 'region.americas', ids: ['dji', 'nasdaq', 'sp500'] },
 ] as const;
 
 export function WorldHeat(props: Props & { value: OverseasPayload }) {
-  const { t } = useLocale(props.localeSource);
-  return <>{regions.map(([region, ids]) => <div key={region}>
-    {props.full && <h4>{t(`region.${region}`)}</h4>}
-    <div className="dsh-invest-market-heat-world">{ids.map(id => {
-      const q = props.value.quotes.find(row => row.id === id);
-      const name = t(`quote.${id}`);
-      return <button type="button" key={id} disabled={!q || !props.onOpenInstrument}
-        className={tint(q?.changePct ?? 0)}
-        onClick={() => q && props.onOpenInstrument?.({ ...worldIndexTargetOf(id), name, price: q.price, changePct: q.changePct })}>
-        <span className="dsh-invest-market-heat-name">{name}</span>
-        <strong className={`is-${toneOf(q?.changePct)}`}>{q ? formatPct(q.changePct) : '—'}</strong>
-        {props.full && q?.price}
-      </button>;
-    })}</div>
-  </div>)}</>;
+  const { t, locale } = useLocale(props.localeSource);
+  return <>
+    <div className="dsh-invest-market-heat-world" data-full={!!props.full}>
+      {WORLD_GROUPS.map(region => <div key={region.id}>
+        <div className="dsh-invest-market-heat-heading">{t(region.titleKey)}</div>
+        {region.ids.map(id => {
+          const q = props.value.quotes.find(row => row.id === id);
+          const name = t(`quote.${id}`);
+          return <HeatCell key={id} name={name} value={q ? formatPct(q.changePct) : '—'} change={q?.changePct}
+            detail={props.full && q ? formatPrice(q.price, locale) : undefined}
+            onClick={q && props.onOpenInstrument ? () => props.onOpenInstrument?.({
+              ...worldIndexTargetOf(id), name, price: q.price, changePct: q.changePct,
+            }) : undefined} />;
+        })}
+      </div>)}
+    </div>
+    <HeatLegend />
+  </>;
 }
 
 function Tree(props: Props & { value: HeatSnapshot }) {
   const { t, locale } = useLocale(props.localeSource);
   const { rows, total } = props.value;
-  const tiles = useMemo(() => tilesOf(rows, props.industry), [rows, props.industry]);
+  const { industry, onHeat, onOpenInstrument } = props;
+  const tiles = useMemo(() => tilesOf(rows, industry), [rows, industry]);
   const nameOf = (tile: Tile) => tile.name || t('heat.unknown');
-  const open = (tile: Tile) => {
-    if (!tile.stock) return props.onHeat?.('stocks', nameOf(tile), tile.name);
+  const pct = (tile: Tile) => Math.abs(tile.changePct) < 0.005 ? 0 : tile.changePct;
+  const titleOf = (tile: Tile) =>
+    `${nameOf(tile)}${tile.stock ? ` ${tile.stock.ticker}` : ''} ${formatPct(pct(tile))} · ${formatAmount(tile.amount, locale)}`;
+  const action = (tile: Tile) => {
+    if (!tile.stock) return onHeat && (() => onHeat('stocks', nameOf(tile), tile.name));
     const target = aShareStockTargetOf(tile.stock);
-    if (target) props.onOpenInstrument?.(target);
+    return target && onOpenInstrument ? () => onOpenInstrument(target) : undefined;
   };
+  const cell = (tile: Tile, rect: Rect, parent?: Tile) =>
+    <HeatCell key={tile.stock?.ticker ?? tile.name} rect={rect} name={nameOf(tile)}
+      value={formatPct(pct(tile))} change={pct(tile)} title={parent ? `${nameOf(parent)} · ${titleOf(tile)}` : titleOf(tile)}
+      onClick={action(tile.stock ? tile : parent ?? tile)} />;
   if (!tiles.length) return <p>{t('state.empty')}</p>;
+  const coverage = industry === undefined
+    ? t('heat.coverage', { n: rows.length, total: total ?? '—' })
+    : t('heat.members', { n: tiles.length, total: rows.length });
   return <>
-    <small>{t('heat.coverage', { n: String(rows.length), total: String(total ?? '—') })} · {t(props.industry === undefined ? 'heat.weight' : 'heat.rank')}</small>
-    <div className="dsh-invest-market-tree" style={{ height: props.full ? 'min(65vh, 680px)' : 244 }}>
-      {layout(tiles, props.full ? 1 : 1.6).map(({ tile, x, y, w, h }) =>
-        <button type="button" disabled={tile.stock ? !props.onOpenInstrument : !props.onHeat}
-          key={tile.stock?.ticker ?? tile.name} className={tint(tile.changePct)}
-          title={`${nameOf(tile)} ${formatPct(tile.changePct)} · ${formatAmount(tile.amount, locale)}`}
-          style={{ left: x + '%', top: y + '%', width: w + '%', height: h + '%' }}
-          onClick={() => open(tile)}>
-          <span>{nameOf(tile)}</span><strong>{formatPct(tile.changePct)}</strong>
-        </button>)}
-    </div>
-    {props.full && <Legend />}
+    <small>{coverage} · {t(industry === undefined ? 'heat.weight' : 'heat.rank')}</small>
+    <HeatCanvas full={props.full} label={industry === undefined ? t('heat.stocks') : industry || t('heat.unknown')}>
+      {(width, height) => layout(tiles, width / height).map(rect => {
+        const { tile } = rect;
+        const w = width * rect.w / 100;
+        const h = height * rect.h / 100;
+        // In small regions the aggregate is more legible than a header and subpixel stocks.
+        if (tile.stock || w < 112 || h < 78 || w * h < (props.full ? 11_500 : 16_500)) return cell(tile, rect);
+        const innerHeight = h - 22; // .dsh-invest-market-heat-heading
+        const stocks = stockTiles(tile, w * innerHeight, n => t('heat.other', { n }));
+        if (!stocks.some(item => item.stock)) return cell(tile, rect);
+        return <div key={tile.name} className="dsh-invest-market-heat-group" style={position(rect)}>
+          <button type="button" className="dsh-invest-market-heat-heading" disabled={!onHeat}
+            title={titleOf(tile)} onClick={action(tile)}>
+            <span>{nameOf(tile)}</span>
+            <b className={`is-${toneOf(pct(tile))}`}>{formatPct(pct(tile))}</b>
+          </button>
+          <div className="dsh-invest-market-heat-members">
+            {layout(stocks, w / innerHeight).map(box => cell(box.tile, box, tile))}
+          </div>
+        </div>;
+      })}
+    </HeatCanvas>
+    <HeatLegend />
     {props.full && tiles.map(tile => <button type="button" key={tile.stock?.ticker ?? tile.name}
-      className="dsh-invest-market-heat-line" onClick={() => open(tile)}>
+      className="dsh-invest-market-heat-line" disabled={tile.stock ? !onOpenInstrument : !onHeat} onClick={action(tile)}>
       <span>{nameOf(tile)} {tile.stock?.ticker}</span><span>{formatAmount(tile.amount, locale)}</span>
-      <strong className={`is-${toneOf(tile.changePct)}`}>{formatPct(tile.changePct)}</strong>
+      <strong className={`is-${toneOf(pct(tile))}`}>{formatPct(pct(tile))}</strong>
     </button>)}
   </>;
 }
@@ -129,9 +142,8 @@ function BoardPage(props: Props) {
       <button type="button" aria-pressed={flow} onClick={() => setFlow(!flow)}>{t(flow ? 'heat.flow' : 'heat.change')} ⇄</button>
     </div>
     <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={4} />}>
-      {value => <><small>{t('heat.top', { n: String(value.rows.length) })}</small>
-        <SectorHeatmap key={boardType + period + flow} value={value} flow={flow} closed={false} t={t} locale={locale}
-          {...(props.onOpenInstrument && { onOpenInstrument: props.onOpenInstrument })} /></>}
+      {value => <SectorHeatmap key={boardType + period + flow} value={value} flow={flow} closed={false} t={t} locale={locale}
+        onOpenInstrument={props.onOpenInstrument} />}
     </SectionBody>
   </Section>;
 }
@@ -143,7 +155,7 @@ function WorldPage(props: Props) {
     <Section kind="world-heat" title={t('heat.world')} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
       <Stamp {...props} state={state} />
       <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
-        {value => <><WorldHeat {...props} value={value} /><Legend /></>}
+        {value => <WorldHeat {...props} value={value} />}
       </SectionBody>
     </Section>
     <Section kind="cross-asset" title={t('section.crossAsset')}><CrossAssetStrip {...props} /></Section>

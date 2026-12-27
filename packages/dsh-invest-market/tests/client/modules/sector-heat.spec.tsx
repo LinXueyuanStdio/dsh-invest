@@ -1,5 +1,5 @@
 /**
- * 板块热力：按涨跌幅排序、四档着色、点击开板块。
+ * 板块热力：按涨跌幅排序、连续着色、点击开板块。
  *
  * @module dsh-invest-market/tests/client/modules/sector-heat
  */
@@ -58,13 +58,28 @@ describe('SectorHeatmap', () => {
     expect(cells[3]?.textContent).toContain('-1.60%');
   });
 
-  it('颜色按组内最大幅度分四档，方向各自一边', () => {
+  it('颜色和固定图例使用同一量程，涨跌幅越大颜色越深', () => {
     mounted = mountHeat();
-    const cells = mounted.queryAll('.dsh-invest-market-heat-cell');
-    expect(cells[0]?.className).toContain('is-up-4');
-    expect(cells[1]?.className).toContain('is-up-2');
-    expect(cells[2]?.className).toContain('is-flat');
-    expect(cells[3]?.className).toContain('is-down-3');
+    const cells = mounted.queryAll('.dsh-invest-market-heat-cell') as HTMLElement[];
+    expect(cells.map(cell => cell.matches('.is-up'))).toEqual([true, true, false, false]);
+    expect(cells[2]?.classList.contains('is-flat')).toBe(true);
+    expect(cells[3]?.classList.contains('is-down')).toBe(true);
+    const strength = (el: HTMLElement) => parseFloat(el.style.getPropertyValue('--heat-strength'));
+    expect(strength(cells[0]!)).toEqual(strength(mounted.query('.dsh-invest-market-heat-legend span:last-child') as HTMLElement));
+    expect(strength(cells[3]!)).toBeGreaterThan(strength(cells[1]!));
+    expect(strength(cells[1]!)).toBeGreaterThan(strength(cells[2]!));
+  });
+
+  it('预览包含涨跌两侧和净额为零的板块', () => {
+    const rows = Array.from({ length: 16 }, (_, i) => ({
+      code: 'BK' + (1000 + i), name: String(i), changePct: 12 - i, mainNet: i - 3,
+    }));
+    mounted = mount(createElement(SectorHeatmap, {
+      value: { ...VALUE, rows }, t: key => key, locale: 'en', preview: true, closed: false,
+    }));
+    expect(mounted.queryAll('[data-board]')).toHaveLength(rows.length);
+    expect(mounted.query('[data-board="BK1015"]')?.textContent).toContain('-3.00%');
+    expect(parseFloat((mounted.query('[data-board="BK1003"]') as HTMLElement).style.width)).toBeGreaterThan(0);
   });
 
   it('点一格按结构化目标打开板块详情', async () => {

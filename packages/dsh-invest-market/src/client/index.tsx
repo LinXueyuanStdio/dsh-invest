@@ -218,7 +218,7 @@ export function apply(ctx: ClientCtx): void {
       type HeatParams = { mode: 'world' | 'stocks' | 'boards'; industry?: string };
       const heatKind = 'market:heatmap';
       const openHeat = (mode: HeatParams['mode'], title: string, industry?: string): void => {
-        pages?.open({ kind: heatKind, title, params: { mode, ...(industry && { industry }) } });
+        pages?.open({ kind: heatKind, title, params: { mode, ...(industry !== undefined && { industry }) } });
       };
       let heatReady = false;
       if (pages) {

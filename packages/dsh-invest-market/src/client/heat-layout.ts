@@ -5,47 +5,88 @@ export interface Tile {
   amount: number;
   changePct: number;
   stock?: Stock;
+  members?: Stock[];
 }
 
-/** Weighted mean uses only the same traded rows as the area denominator. */
+function byIndustry(rows: Stock[]) {
+  const groups = new Map<string, Stock[]>();
+  for (const stock of rows) {
+    const group = groups.get(stock.industry);
+    if (group) group.push(stock);
+    else groups.set(stock.industry, [stock]);
+  }
+  return groups;
+}
+
+function summary(name: string, stocks: Stock[]): Tile {
+  let amount = 0, weighted = 0;
+  for (const stock of stocks) {
+    amount += stock.amount;
+    weighted += stock.amount * stock.changePct;
+  }
+  return { name, amount, changePct: weighted / amount };
+}
+
 export function tilesOf(rows: Stock[], industry?: string): Tile[] {
   if (industry !== undefined) {
     return rows.filter(row => row.industry === industry).map(stock => ({ ...stock, stock }))
       .sort((a, b) => b.amount - a.amount);
   }
-  const groups = new Map<string, Tile>();
-  for (const row of rows) {
-    const name = row.industry;
-    const group = groups.get(name) ?? { name, amount: 0, changePct: 0 };
-    group.amount += row.amount;
-    group.changePct += row.amount * row.changePct;
-    groups.set(name, group);
-  }
-  return Array.from(groups.values(), group => ({ ...group, changePct: group.changePct / group.amount }))
+  return Array.from(byIndustry(rows), ([name, members]) => ({ ...summary(name, members), members }))
     .sort((a, b) => b.amount - a.amount);
 }
 
-/** Binary treemap. Split near half the turnover along the longer side. */
-export function layout(tiles: Tile[], aspect = 1) {
-  const boxes: { tile: Tile; x: number; y: number; w: number; h: number }[] = [];
-  function split(items: Tile[], x: number, y: number, w: number, h: number): void {
-    if (items.length === 0) return;
-    if (items.length === 1) {
-      boxes.push({ tile: items[0]!, x, y, w, h });
-      return;
-    }
-    const total = items.reduce((sum, item) => sum + item.amount, 0);
-    let left = items[0]!.amount;
-    let i = 1;
-    while (i < items.length - 1 && 2 * left + items[i]!.amount < total) {
-      left += items[i++]!.amount;
-    }
-    const horizontal = w * aspect >= h;
-    const dx = horizontal ? w * left / total : 0;
-    const dy = horizontal ? 0 : h * left / total;
-    split(items.slice(0, i), x, y, horizontal ? dx : w, horizontal ? h : dy);
-    split(items.slice(i), x + dx, y + dy, w - dx, h - dy);
+/** Keep the long tail in the turnover denominator without mounting thousands of subpixel buttons. */
+export function stockTiles(group: Tile, area: number, other: (count: number) => string): Tile[] {
+  const tiles: Tile[] = [];
+  const tail: Stock[] = [];
+  for (const stock of group.members ?? []) {
+    if (stock.amount / group.amount * area < 240) tail.push(stock);
+    else tiles.push({ ...stock, stock });
   }
-  split(tiles, 0, 0, 100, 100);
+  if (tail.length === 1) tiles.push({ ...tail[0]!, stock: tail[0]! });
+  else if (tail.length) tiles.push(summary(other(tail.length), tail));
+  return tiles;
+}
+
+export interface Rect { x: number; y: number; w: number; h: number }
+
+/** Squarify against the physical short edge, returning percentages in input (keyboard) order. */
+export function layout<T extends { amount: number }>(tiles: T[], aspect = 1) {
+  const total = tiles.reduce((sum, tile) => sum + tile.amount, 0);
+  const sorted = tiles.map((tile, index) => ({ tile, index, area: tile.amount / total * aspect }))
+    .sort((a, b) => b.area - a.area);
+  const boxes: (Rect & { tile: T })[] = [];
+  let x = 0, y = 0, w = aspect, h = 1;
+  for (let start = 0; start < sorted.length;) {
+    const column = w >= h;
+    const edge = column ? h : w;
+    const largest = sorted[start]!.area;
+    let end = start, sum = 0, worst = Infinity;
+    // Extend the strip only while its most elongated rectangle improves.
+    while (end < sorted.length) {
+      const smallest = sorted[end]!.area;
+      const next = sum + smallest;
+      const thickness = next / edge;
+      const score = Math.max(largest / thickness ** 2, thickness ** 2 / smallest);
+      if (score > worst) break;
+      worst = score;
+      sum = next;
+      end++;
+    }
+    const depth = end === sorted.length ? (column ? w : h) : sum / edge;
+    let offset = 0;
+    for (; start < end; start++) {
+      const { tile, index, area } = sorted[start]!;
+      const length = start === end - 1 ? edge - offset : edge * area / sum;
+      boxes[index] = {
+        tile, x: (x + (column ? 0 : offset)) * 100 / aspect, y: (y + (column ? offset : 0)) * 100,
+        w: (column ? depth : length) * 100 / aspect, h: (column ? length : depth) * 100,
+      };
+      offset += length;
+    }
+    if (column) { x += depth; w -= depth; }
+    else { y += depth; h -= depth; }
+  }
   return boxes;
 }

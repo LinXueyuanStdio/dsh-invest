@@ -3209,50 +3209,153 @@ ${ETF_FLOW_CSS}
   font-variant-numeric: tabular-nums;
 }
 
-/* ── 板块热力 ─────────────────────────────────────────────────────────── */
-
+/* ── 行情热力图 ─────────────────────────────────────────────────────── */
 
 .dsh-invest-market-heat-page { padding: 12px; }
+.dsh-invest-market-heat-page > .dsh-invest-market-chip { margin-bottom: 12px; }
+.dsh-invest-market-heat-page > section + section { margin-top: 20px; }
+.dsh-invest-market-heat-page .dsh-invest-market-section > small {
+  font-size: 12px;
+  color: var(--market-text-soft);
+}
+
+.dsh-invest-market-tree,
 .dsh-invest-market-heat-world {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  margin-block: 4px;
+  background: #0e1116;
+  overflow: hidden;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
 }
 .dsh-invest-market-tree {
   position: relative;
-  margin-block: 8px;
-  border-radius: 10px;
-  overflow: hidden;
+  height: clamp(280px, 55cqi, 420px);
 }
-.dsh-invest-market-tree button {
+.dsh-invest-market-tree[data-full=true] { height: clamp(440px, 69vh, 880px); }
+.dsh-invest-market-heat-group,
+.dsh-invest-market-tree .dsh-invest-market-heat-cell {
   position: absolute;
-  container-type: size;
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border: 1px solid var(--market-card);
-  border-radius: 3px;
-  padding: 0;
-  white-space: nowrap;
 }
-.dsh-invest-market-tree button > * {
-  max-width: 96%;
+.dsh-invest-market-heat-group {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.dsh-invest-market-heat-members { position: relative; flex: 1; }
+.dsh-invest-market-heat-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 5px;
+  border: none;
+  background: transparent;
+  color: #e4e7ec;
+  font-family: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 1;
+}
+.dsh-invest-market-heat-heading span { overflow: hidden; text-overflow: ellipsis; }
+.dsh-invest-market-heat-heading b.is-up { color: var(--dsh-invest-up, #f6465d); }
+.dsh-invest-market-heat-heading b.is-down { color: var(--dsh-invest-down, #0ecb81); }
+.dsh-invest-market-heat-heading b.is-flat { color: #b8bfc9; }
+.dsh-invest-market-heat-heading:enabled { cursor: pointer; }
+.dsh-invest-market-heat-heading:enabled:hover { background: #292d35; }
+.dsh-invest-market-heat-world > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.dsh-invest-market-heat-world .dsh-invest-market-heat-heading { grid-column: 1 / -1; }
+.dsh-invest-market-heat-world .dsh-invest-market-heat-cell { height: clamp(58px, 12cqi, 90px); }
+.dsh-invest-market-heat-world[data-full=true] .dsh-invest-market-heat-cell { height: clamp(82px, 15cqi, 148px); }
+
+.dsh-invest-market-heat-legend {
+  display: flex;
+  justify-content: center;
+  gap: 1px;
+  font-size: 11px;
+  text-align: center;
+}
+.dsh-invest-market-heat-legend > span {
+  flex: 0 1 50px;
+  padding-block: 2px;
+}
+.dsh-invest-market-heat-legend > span:first-child { border-radius: 3px 0 0 3px; }
+.dsh-invest-market-heat-legend > span:last-child { border-radius: 0 3px 3px 0; }
+.dsh-invest-market-tree .dsh-invest-market-heat-cell,
+.dsh-invest-market-heat-world .dsh-invest-market-heat-cell,
+.dsh-invest-market-root .dsh-invest-market-heat-legend > span {
+  background: color-mix(in srgb, var(--heat-color, #252933) var(--heat-strength), #181b22);
+  color: #fff;
+}
+.dsh-invest-market-heat-cell.is-up, .dsh-invest-market-heat-legend .is-up { --heat-color: var(--dsh-invest-up, #f6465d); }
+.dsh-invest-market-heat-cell.is-down, .dsh-invest-market-heat-legend .is-down { --heat-color: var(--dsh-invest-down, #0ecb81); }
+.dsh-invest-market-heat-cell.is-accent { --heat-color: var(--market-accent); }
+
+.dsh-invest-market-root .dsh-invest-market-heat-cell {
+  container: market-cell / size;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 1px 1px rgb(5 10 15 / 55%);
+  font: inherit;
+  text-align: center;
+  white-space: nowrap;
+  opacity: 1;
+}
+.dsh-invest-market-heat-cell.is-clickable { cursor: pointer; }
+.dsh-invest-market-heat-cell.is-clickable:hover { box-shadow: inset 0 0 0 1px #fff; }
+.dsh-invest-market-heat-cell[aria-pressed=true] { outline: 2px solid #fff; outline-offset: -3px; }
+.dsh-invest-market-heat-cell > span,
+.dsh-invest-market-heat-cell > strong,
+.dsh-invest-market-heat-cell > small {
+  max-width: calc(100% - 4px);
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: clamp(11px, 15cqw, 17px);
+  font-size: clamp(10px, min(17cqw, 29cqh), 18px);
+  font-weight: 600;
+  line-height: 1.35;
 }
-@container (width < 53px) or (height < 34px) {
-  .dsh-invest-market-tree button > strong { display: none; }
+.dsh-invest-market-heat-cell > strong {
+  font-size: clamp(10px, min(15cqw, 26cqh), 15px);
+  font-weight: 500;
 }
-@container (width < 30px) or (height < 16px) {
-  .dsh-invest-market-tree button > span { display: none; }
+.dsh-invest-market-heat-cell > small {
+  font-size: clamp(10px, 12cqw, 12px);
+  color: #e1e8ed;
+  font-weight: 400;
+}
+@container market-cell (width < 68px) or (height < 62px) {
+  .dsh-invest-market-heat-cell > small { display: none; }
+}
+@container market-cell (width < 47px) or (height < 32px) {
+  .dsh-invest-market-heat-cell > strong { display: none; }
+}
+@container market-cell ((width < 45px) and (height >= 30px)) or ((width < 55px) and (height >= 46px)) {
+  .dsh-invest-market-heat-cell > span {
+    white-space: normal;
+    text-wrap: balance;
+    line-height: 1.2;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}
+@container market-cell (width < 26px) or (height < 16px) or ((height < 30px) and (width < 45px)) {
+  .dsh-invest-market-heat-cell > span { display: none; }
 }
 .dsh-invest-market-heat-line {
   display: grid;
   width: 100%;
-  grid-template-columns: 1fr auto 6em;
+  grid-template-columns: minmax(0, 1fr) auto 6em;
   text-align: right;
   background: transparent;
   border: 0;
@@ -3261,7 +3364,7 @@ ${ETF_FLOW_CSS}
   cursor: pointer;
   padding: 9px 0;
 }
-.dsh-invest-market-heat-line span:first-child { text-align: left; }
+.dsh-invest-market-heat-line span:first-child { text-align: left; overflow-wrap: anywhere; }
 .dsh-invest-market-heat-filters { display: flex; gap: 4px; flex-wrap: wrap; margin-block: 8px; }
 .dsh-invest-market-heat-filters button {
   border: 0;
@@ -3274,85 +3377,6 @@ ${ETF_FLOW_CSS}
 }
 .dsh-invest-market-heat-filters button[aria-pressed="true"],
 .dsh-invest-market-heat-line:hover { background: var(--market-hover); color: var(--market-accent); }
-
-.dsh-invest-market-heat {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  gap: 4px;
-}
-
-.dsh-invest-market-heat-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--market-card);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-.dsh-invest-market-heat-cell.is-clickable {
-  cursor: pointer;
-}
-
-.dsh-invest-market-heat-cell.is-up-1 {
-  background: color-mix(in srgb, var(--market-up) 8%, var(--market-card));
-}
-
-.dsh-invest-market-heat-cell.is-up-2 {
-  background: color-mix(in srgb, var(--market-up) 15%, var(--market-card));
-}
-
-.dsh-invest-market-heat-cell.is-up-3 {
-  background: color-mix(in srgb, var(--market-up) 24%, var(--market-card));
-}
-
-.dsh-invest-market-heat-cell.is-up-4 {
-  background: color-mix(in srgb, var(--market-up) 36%, var(--market-card));
-}
-
-.dsh-invest-market-heat-cell.is-down-1 {
-  background: color-mix(in srgb, var(--market-down) 8%, var(--market-card));
-}
-
-.dsh-invest-market-heat-cell.is-down-2 {
-  background: color-mix(in srgb, var(--market-down) 15%, var(--market-card));
-}
-
-.dsh-invest-market-heat-cell.is-down-3 {
-  background: color-mix(in srgb, var(--market-down) 24%, var(--market-card));
-}
-
-.dsh-invest-market-heat-cell.is-down-4 {
-  background: color-mix(in srgb, var(--market-down) 36%, var(--market-card));
-}
-
-.dsh-invest-market-heat-name {
-  color: var(--market-text-soft);
-  font-size: 10px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dsh-invest-market-heat-pct {
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-market-heat-flow {
-  color: var(--market-muted);
-  font-size: 9.5px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 /* ── 涨跌分布 / 大小盘 / 昨日涨停表现 / 跨资产条 ─────────────────────── */
 
@@ -3841,10 +3865,6 @@ ${ETF_FLOW_CSS}
 
   .dsh-invest-market-sentiment-figures {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dsh-invest-market-heat {
-    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
   }
 
   .dsh-invest-market-distribution-count {

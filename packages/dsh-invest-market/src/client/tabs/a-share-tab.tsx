@@ -503,10 +503,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           >
             <SectionBody state={boardFlow} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
               {(value) => (
-                <>
-                  <small>{t('heat.sample', { n: value.rows.length })}</small>
-                  <SectorHeatmap preview={!!props.onHeat} value={value} t={t} locale={locale} closed={quiet} {...openStock} />
-                </>
+                <SectorHeatmap preview={!!props.onHeat} value={value} t={t} locale={locale} closed={quiet} {...openStock} />
               )}
             </SectionBody>
           </Section>

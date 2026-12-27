@@ -1,6 +1,6 @@
 /** 全球指数、股指期货与外盘异动。 */
 
-import { More, WorldHeat } from '../pages/heat.tsx';
+import { More, WorldHeat, WORLD_GROUPS } from '../pages/heat.tsx';
 import type { ReactNode } from 'react';
 import {
   HK_MOVERS_PARAMS,
@@ -30,13 +30,6 @@ import {
   useLocale,
   useReportDataTime,
 } from '../components/modules/shared.tsx';
-
-/** 三个交易时段的九格指数。 */
-const WORLD_GROUPS: readonly QuoteBoardGroup[] = [
-  { id: 'asiaPacific', titleKey: 'region.asiaPacific', ids: ['hsi', 'hscei', 'nikkei'] },
-  { id: 'europe', titleKey: 'region.europe', ids: ['ftse', 'dax', 'cac'] },
-  { id: 'americas', titleKey: 'region.americas', ids: ['dji', 'nasdaq', 'sp500'] },
-];
 
 /** 股指期货：中金所四个 + 外盘四个。 */
 const INDEX_FUTURES_GROUP: readonly QuoteBoardGroup[] = [
