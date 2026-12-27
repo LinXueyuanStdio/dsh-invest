@@ -107,7 +107,20 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
     ]));
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:hk-movers', source: 'sina:hk-movers' }));
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:hotspots', source: 'sina:hotspots' }));
-    expect(bindings).toHaveLength(46);
+    expect(bindings).toHaveLength(48);
+    const boards = bindings.filter(b => b.scene === 'market:sector-flow') as import('dsh-invest').SceneBinding[];
+    expect(boards.map(b => b.source)).toEqual(['sina:sector-boards', 'sina:concept-boards']);
+    for (const [i, boardType] of ['industry', 'concept'].entries()) {
+      const binding = boards[i]!;
+      const accepts = (type: string, period: string) => binding.supports!({ params: { boardType: type, period, limit: 100 } });
+      expect(accepts(boardType, 'today')).toBe(true);
+      expect(accepts('region', 'today')).toBe(false);
+      expect(accepts(boardType, '5d')).toBe(false);
+      const row = { name: 'A', code: 'new_a', amount: 500, changePct: 1 };
+      expect(binding.adapt!({ rows: [row, { name: 'B' }] })).toEqual({
+        boardType, period: 'today', weight: 'turnover', rows: [row],
+      });
+    }
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'calendar:lockup', source: 'sina:lockup' }));
     expect(bindings.some((one) => one.scene === 'market:a-share-lockup' && one.source === 'sina:lockup')).toBe(true);
     const gainers = bindings.find((one) => one.scene === 'home:ranking:eastmoney.a-share-gainers');

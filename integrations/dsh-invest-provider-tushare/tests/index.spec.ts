@@ -142,6 +142,7 @@ describe('apply', () => {
       'tushare:top-inst',
       'tushare:cyq',
       'tushare:index-valuation',
+      'tushare:board-flow',
       'tushare:market-breadth',
       'tushare:a-share-heat',
       'tushare:limit-pools',
@@ -195,7 +196,9 @@ describe('场景自荐', () => {
     vi.stubEnv('TUSHARE_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(14);
+    const board = missing.bindings.find(one => one.scene === 'market:sector-flow');
+    expect(board?.source).toBe('tushare:board-flow');
+    expect(await board!.available!()).toBe(false);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,

@@ -277,10 +277,11 @@ export interface LimitPoolsPayload {
   };
 }
 
-// ── eastmoney:board-flow ─────────────────────────────────────────────────
+// ── market:sector-flow ─────────────────────────────────────────────────
 
-/** 一个板块的主力资金流。 */
+/** 板块行情。成交额和主力净额分别传递，单位均为元。 */
 export interface BoardFlowRow {
+  readonly amount?: number;
   readonly code: string;
   readonly name: string;
   readonly changePct?: number;
@@ -289,8 +290,10 @@ export interface BoardFlowRow {
   readonly leader?: string;
 }
 
-/** `eastmoney:board-flow` 的载荷。 */
+/** `market:sector-flow` 的载荷。 */
 export interface BoardFlowPayload {
+  readonly tradeDate?: string;
+  readonly weight?: 'turnover';
   readonly boardType: 'industry' | 'concept' | 'region';
   readonly period: 'today' | '5d' | '10d';
   readonly rows: readonly BoardFlowRow[];

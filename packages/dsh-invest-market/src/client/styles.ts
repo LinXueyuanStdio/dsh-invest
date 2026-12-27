@@ -3209,7 +3209,6 @@ ${ETF_FLOW_CSS}
 /* ── 行情热力图 ─────────────────────────────────────────────────────── */
 
 .dsh-invest-market-heat-page { padding: 12px; }
-.dsh-invest-market-heat-page > .dsh-invest-market-chip { margin-bottom: 12px; }
 .dsh-invest-market-heat-page > section + section { margin-top: 20px; }
 .dsh-invest-market-heat-page .dsh-invest-market-section > small {
   font-size: 12px;

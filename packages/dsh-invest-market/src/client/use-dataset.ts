@@ -110,7 +110,7 @@ function errorState(error: unknown): FailureState {
     const message = typeof record['message'] === 'string' && record['message'] !== ''
       ? record['message']
       : code;
-    return { status: 'error', code, message };
+    return { status: 'error', code: record['pendingFirstFrame'] === true ? 'timeout' : code, message };
   }
   if (typeof error === 'string' && error !== '') return { status: 'error', code: 'unknown', message: error };
   return { status: 'error', code: 'unknown', message: String(error) };

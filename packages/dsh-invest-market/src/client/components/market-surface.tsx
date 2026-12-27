@@ -36,7 +36,7 @@ import {
 } from 'react';
 import { Bell, UserRound } from 'lucide-react';
 import { openOutbox, useOutboxUnread } from 'dsh-invest/client';
-import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { InvestDataApi, PageRenderProps } from 'dsh-invest/client/service';
 import { MARKET_CATEGORIES } from '../categories.tsx';
 import { DEFAULT_CATEGORY_ID } from '../category-meta.ts';
 import type { LocaleSource, Translate } from '../i18n.ts';
@@ -60,7 +60,7 @@ import { useLocale } from './modules/shared.tsx';
 /** 页面 props。 */
 export interface MarketSurfaceProps {
   /** 首页插件提供的账号入口。 */
-  readonly heatPage?: { mode: 'world' | 'stocks' | 'boards'; back: () => void; industry?: string };
+  readonly heatPage?: { mode: 'world' | 'stocks' | 'boards'; back: () => void; coreT: PageRenderProps['t']; industry?: string };
   readonly account?: ReactNode;
   /** 浏览器数据面（只有推送）。 */
   readonly data: InvestDataApi;

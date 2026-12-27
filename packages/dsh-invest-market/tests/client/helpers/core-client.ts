@@ -22,3 +22,4 @@ export type {
 export type {
   SymbolSearchSurfaceHandle,
 } from '../../../../dsh-invest/src/client/symbol-search/surface.tsx';
+export { PageHeader } from '../../../../dsh-invest/src/client/pages/page-header.tsx';

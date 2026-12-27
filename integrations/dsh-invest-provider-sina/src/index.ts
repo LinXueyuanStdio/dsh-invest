@@ -19,6 +19,7 @@ import {
   marketHotspotsIndustryOf,
 } from './host/home-sources.ts';
 import {
+  type SinaSectorPayload,
   SINA_A_SHARE_INFLOW_DATASET,
   SINA_A_SHARE_LOSERS_DATASET,
   SINA_A_SHARE_RANKINGS_DATASET,
@@ -76,6 +77,21 @@ export function apply(ctx: InvestHostCtx): void {
     if (typeof query.params !== 'object' || query.params === null) return false;
     return (query.params as { readonly asset?: unknown }).asset === asset;
   };
+  // 两类板块只有当日涨跌和成交额，不能充当多日或主力净流入数据。
+  const turnoverBoard = (boardType: 'industry' | 'concept', source: string) => ({
+    scene: 'market:sector-flow', source,
+    supports({ params }: { params: unknown }) {
+      const p = params as { boardType?: string; period?: string; limit?: number } | null;
+      return p?.boardType === boardType && p.period === 'today'
+        && (p.limit === undefined || (Number.isInteger(p.limit) && p.limit > 0 && p.limit <= 100));
+    },
+    adapt(data: unknown) {
+      const { rows } = data as SinaSectorPayload;
+      const priced = rows.filter(row => row.amount !== undefined && row.amount >= 0);
+      if (!priced.length) throw new Error('Missing board turnover');
+      return { boardType, period: 'today', weight: 'turnover', rows: priced };
+    },
+  });
   if (typeof ctx.invest.provideSceneBinding === 'function') {
     const bindings: ReadonlyArray<{
       scene: string;
@@ -119,6 +135,8 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'market:hotspots', source: SINA_HOTSPOTS_DATASET },
       { scene: 'market:hotspots', source: SINA_SECTOR_BOARDS_DATASET, adapt: marketHotspotsIndustryOf },
       { scene: 'market:hotspots', source: SINA_CONCEPT_BOARDS_DATASET, adapt: marketHotspotsConceptOf },
+      turnoverBoard('industry', SINA_SECTOR_BOARDS_DATASET),
+      turnoverBoard('concept', SINA_CONCEPT_BOARDS_DATASET),
       { scene: 'market:hot-sectors', source: SINA_SECTOR_BOARDS_DATASET },
       { scene: 'market:capital-flow', source: SINA_A_SHARE_INFLOW_DATASET, adapt: marketCapitalFlowOf },
       // 首页榜单：A 股跌幅与资金两榜（全单净额口径）、板块涨幅与行业热点。

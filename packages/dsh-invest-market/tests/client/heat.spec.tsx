@@ -22,11 +22,15 @@ it('按成交额加权行业涨幅，矩形面积与成交额成比例', () => {
 it('行业压页，个股打开详情', async () => {
   const props = {
     data: framesData({ 'market:a-share-heat': { rows, total: 80 } }).api,
-    localeSource: createLocaleSource(), mode: 'stocks' as const, back: vi.fn(),
+    localeSource: createLocaleSource(), mode: 'stocks' as const, back: vi.fn(), coreT: () => 'Go back',
     onHeat: vi.fn(), onOpenInstrument: vi.fn(),
   };
   const page = mount(createElement(HeatPage, props));
   await flush();
+  expect(page.query('.dsh-invest-page-header h2')?.textContent).toBeTruthy();
+  expect(page.query('.dsh-invest-market-section-head')).toBeNull();
+  (page.query('.dsh-invest-page-back[aria-label="Go back"]') as HTMLElement).click();
+  expect(props.back).toHaveBeenCalledOnce();
   (page.query('.dsh-invest-market-heat-group [title*="000001"]') as HTMLElement).click();
   expect(props.onOpenInstrument).toHaveBeenCalledWith(expect.objectContaining({ ticker: '000001', price: 9 }));
   props.onOpenInstrument.mockClear();
@@ -35,6 +39,7 @@ it('行业压页，个股打开详情', async () => {
   page.unmount();
   const detail = mount(createElement(HeatPage, { ...props, industry: 'Banks' }));
   await flush();
+  expect(detail.query('.dsh-invest-page-title')?.textContent).toBe('Banks');
   (detail.query('.dsh-invest-market-heat-line') as HTMLElement).click();
   expect(props.onOpenInstrument).toHaveBeenCalledWith(expect.objectContaining({ ticker: '000001', price: 9 }));
   detail.unmount();
@@ -47,7 +52,7 @@ it('板块页切换净占比，缺失占比时不复用涨跌幅', async () => {
       { code: 'BK0002', name: 'B', changePct: 2 },
     ],
   } }).api;
-  const page = mount(createElement(HeatPage, { data, mode: 'boards', localeSource: createLocaleSource(), back: vi.fn() }));
+  const page = mount(createElement(HeatPage, { data, mode: 'boards', localeSource: createLocaleSource(), back: vi.fn(), coreT: () => 'Go back' }));
   await flush();
   expect(page.query('[data-board="BK0001"]')?.textContent).toContain('+3.00%');
   await flush(() => { (page.query('.dsh-invest-market-heat-filters button:last-child') as HTMLElement).click(); });
@@ -89,7 +94,7 @@ it('全球热力按地区展示，缺报保留空位，点击有效报价传递�
     quotes: [{ id: 'hsi', price: 21300.54, changePct: 1.04 }], unavailable: ['hscei'],
   } }).api;
   const page = mount(createElement(HeatPage, {
-    data, mode: 'world', localeSource: createLocaleSource(), back: vi.fn(), onOpenInstrument,
+    data, mode: 'world', localeSource: createLocaleSource(), back: vi.fn(), coreT: () => 'Go back', onOpenInstrument,
   }));
   await flush();
   const cells = page.queryAll('.dsh-invest-market-heat-world button') as HTMLButtonElement[];
@@ -99,5 +104,36 @@ it('全球热力按地区展示，缺报保留空位，点击有效报价传递�
   expect(cells[1]?.textContent).toContain('—');
   cells[0]!.click();
   expect(onOpenInstrument).toHaveBeenCalledWith(expect.objectContaining({ price: 21300.54, changePct: 1.04 }));
+  page.unmount();
+});
+
+it('成交额板块展示实际权重和交易日，不提供主力净占比或东财跳转', async () => {
+  const data = framesData({ 'market:sector-flow': {
+    boardType: 'industry', period: 'today', weight: 'turnover', tradeDate: '2026-12-25',
+    rows: [{ code: 'new_a', name: 'A', amount: 123000000, changePct: -2 }],
+  } }).api;
+  const page = mount(createElement(HeatPage, {
+    data, mode: 'boards', localeSource: createLocaleSource(), coreT: () => 'Back', back: vi.fn(), onOpenInstrument: vi.fn(),
+  }));
+  await flush();
+  expect(page.query('.dsh-invest-market-section')?.textContent).toContain('2026-12-25');
+  expect(page.query('.dsh-invest-market-tree')?.textContent).toContain('-2.00%');
+  expect(page.query('[data-board="new_a"]')?.hasAttribute('disabled')).toBe(true);
+  expect(page.query('.dsh-invest-market-heat-filters button:last-child')?.hasAttribute('disabled')).toBe(true);
+  expect(page.query('.dsh-invest-market-plot')).toBeNull();
+  page.unmount();
+});
+
+it('本地首帧等待与上游失败分开显示，保留重试按钮', async () => {
+  const data = framesData({}, { errors: {
+    'market:a-share-heat': { code: 'upstream-error', message: 'pending', pendingFirstFrame: true },
+  } }).api;
+  const page = mount(createElement(HeatPage, {
+    data, mode: 'stocks', localeSource: createLocaleSource(), coreT: () => 'Back', back: vi.fn(),
+  }));
+  await flush();
+  expect(page.query('[role=status]')).not.toBeNull();
+  expect(page.query('[role=alert]')).toBeNull();
+  expect(page.query('.dsh-invest-page-actions button')).not.toBeNull();
   page.unmount();
 });

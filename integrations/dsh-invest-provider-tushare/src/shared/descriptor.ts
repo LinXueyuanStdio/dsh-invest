@@ -274,6 +274,7 @@ export const API_POINTS: Readonly<Record<string, number>> = Object.freeze({
   cashflow: 2000,
   fina_indicator: 2000,
   moneyflow: 2000,
+  moneyflow_ind_dc: 6000,
   top_list: 2000,
   stk_holdernumber: 2000,
   dividend: 2000,

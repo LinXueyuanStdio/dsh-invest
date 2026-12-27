@@ -36,9 +36,9 @@ it('核心注册表挂载沪深两市、湖、模拟盘、数据集和场景，�
     assertVenue(venue);
     expect(registry.get(venue.id, 'stock')).toHaveProperty('timeframes', ['1d']);
   }
-  expect(invest.datasets()).toHaveLength(25);
+  expect(invest.datasets()).toHaveLength(26);
   const sources = invest.scenes().flatMap(scene => scene.candidates);
-  expect(sources).toHaveLength(6);
+  expect(sources).toHaveLength(7);
   for (const source of sources) expect(invest.datasetOf(source)?.plugin).toBe(name);
   expect(invest.stats().detailProviders).toBe(2);
   cleanups.reverse().forEach(fn => fn());

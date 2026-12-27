@@ -130,7 +130,7 @@ export type SeriesErrorHandler = (code: string, message: string) => void;
 export type DatasetDataHandler = (event: DatasetEvent) => void;
 
 /** dataset 订阅失败时调用一次。 */
-export type DatasetErrorHandler = (error: DataError) => void;
+export type DatasetErrorHandler = (error: DataError & { readonly pendingFirstFrame?: boolean }) => void;
 
 /** 页面级推送面：一条 socket，两种订阅。 */
 export interface DataStream {

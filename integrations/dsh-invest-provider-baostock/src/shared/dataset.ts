@@ -1,5 +1,6 @@
 export const PLUGIN = 'dsh-invest-provider-baostock';
 export const CALENDAR = 'baostock:trade-dates';
+export const HEAT = 'baostock:a-share-heat';
 export const BREADTH = 'baostock:market-breadth';
 export const CONSTITUENTS = 'baostock:index-constituents';
 export const PROFIT = 'baostock:profit';

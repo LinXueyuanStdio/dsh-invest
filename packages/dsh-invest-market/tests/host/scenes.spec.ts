@@ -305,7 +305,7 @@ describe('个股四榜场景校验', () => {
 describe('行情页分类面场景（单源也走场景）', () => {
   const sceneOf = (id: string) => MARKET_SCENES.find((one) => one.id === id);
 
-  it('分时 / 涨停四池 / 板块资金流：先验顺序由 provider 自荐决定，校验挡住缺字段', () => {
+  it('分时 / 涨停四池 / 板块资金流：场景校验挡住缺字段和混用口径', () => {
     expect(sceneOf('market:intraday-trends')?.version).toBe(1);
     expect(sceneOf('market:limit-pools')?.version).toBe(1);
     expect(sceneOf('market:sector-flow')?.version).toBe(1);
@@ -335,6 +335,11 @@ describe('行情页分类面场景（单源也走场景）', () => {
       boardType: 'industry', period: 'today',
       rows: [{ code: 'BK1300', name: '院线', changePct: 4.58, mainNet: 108970000 }],
     })).toBe(true);
+    const board = { code: 'new_a', name: 'A', amount: 200, changePct: 1 };
+    const turnover = { boardType: 'industry', period: 'today', weight: 'turnover' };
+    expect(flow({ ...turnover, rows: [board] })).toBe(true);
+    expect(flow({ ...turnover, rows: [{ ...board, mainNet: 123 }] })).not.toBe(true);
+    expect(flow({ ...turnover, rows: [{ ...board, amount: -1 }] })).not.toBe(true);
     expect(flow({ boardType: 'industry', period: 'month', rows: [] })).toMatch(/period/u);
     expect(flow({ boardType: 'industry', period: 'today', rows: [{ code: 'BK1300' }] })).toMatch(/name/u);
   });

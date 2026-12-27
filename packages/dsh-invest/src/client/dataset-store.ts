@@ -409,6 +409,8 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       if (disposed || entry.consumers.size === 0) return;
       const error = {
         code: 'upstream-error' as const,
+        // 订阅仍在等首帧。消费方可区分本地等待提示与真正的上游失败。
+        pendingFirstFrame: true,
         message: `${entry.dataset} 还没有数据（首帧超过 ${String(FIRST_FRAME_TIMEOUT_MS / 1_000)}s）`,
         retryable: true,
       };

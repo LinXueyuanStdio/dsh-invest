@@ -1,5 +1,5 @@
 import type { SceneBinding } from 'dsh-invest';
-import { BREADTH, CALENDAR, CONSTITUENTS, DIVIDEND, INDEX_METHODS, PLUGIN, PROFIT, VALUATION } from '../shared/dataset.ts';
+import { BREADTH, CALENDAR, CONSTITUENTS, DIVIDEND, HEAT, INDEX_METHODS, PLUGIN, PROFIT, VALUATION } from '../shared/dataset.ts';
 import { BaoError, type Row } from './client.ts';
 import { stockCode } from './market.ts';
 import { numberOf } from './snapshot.ts';
@@ -25,6 +25,7 @@ export const baostockBindings: readonly SceneBinding[] = [
     ...common, scene: 'market:trading-calendar', source: CALENDAR,
     supports: ({ params }) => object(params).start === undefined && object(params).end === undefined,
   },
+  { ...common, scene: 'market:a-share-heat', source: HEAT },
   { ...common, scene: 'market:breadth', source: BREADTH },
   {
     ...common, scene: 'instrument:index-constituents', source: CONSTITUENTS,

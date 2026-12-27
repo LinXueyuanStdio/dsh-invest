@@ -104,3 +104,47 @@ it('六个绑定全部经过实际行情页场景校验，财务、估值和分�
     expect(binding.supports!({ params: { market: 'us', ticker, index: '000001' } })).toBe(false);
   }
 });
+
+it('热力图按交易日和交易所匹配行业，剔除停牌与零成交，保留平盘和未分类', async () => {
+  const { port } = fixture((method, _, args) => {
+    if (method === 'query_stock_industry') {
+      expect(args).toEqual(['', date]);
+      return [
+        [code, '', '', '', '', '', '浦发银行', 'J66货币金融服务'],
+        ['sz.000001', '', '', '', '', '', '平安银行', ''],
+      ];
+    }
+    return [
+      [code, date, '10', '10', '500', '1', '', ''],
+      ['sz.000001', date, '9', '10', '800', '1', '', ''],
+      ['sz.000002', date, '3', '2', '0', '1', '', ''],
+      ['sz.000003', date, '3', '2', '100', '0', '', ''],
+    ];
+  }, false, 'code,date,close,preclose,amount,tradestatus,code_name,industry');
+  const snapshot = await read('a-share-heat', { date }, port);
+  expect(snapshot).toMatchObject({ tradeDate: date, total: 3, rows: [
+    { ticker: '000001', amount: 800, changePct: -10, industry: '' },
+    { ticker: '600000', amount: 500, changePct: 0, industry: '货币金融服务' },
+  ] });
+  expect(MARKET_SCENES.find(scene => scene.id === 'market:a-share-heat')!.validate(snapshot)).toBe(true);
+});
+
+it('合并同一出站端口的涨跌家数和热力图最新截面请求', async () => {
+  let dailyReads = 0;
+  let day = '';
+  const { port } = fixture((method, _, args) => {
+    if (method === 'query_trade_dates') {
+      day = args[1]!;
+      return [[day, '1']];
+    }
+    if (method === 'query_stock_industry') return [[code, '', '', '', '', '浦发银行', 'J66货币金融服务']];
+    dailyReads++;
+    return [[code, day, '11', '10', '500', '', '']];
+  }, false, 'code,date,close,preclose,amount,code_name,industry');
+  const providers = baostockDatasets();
+  const [heat, breadth] = await Promise.all(['a-share-heat', 'market-breadth'].map(id =>
+    providers.find(p => p.id === 'baostock:' + id)!.read({ port, params: {}, signal: new AbortController().signal })));
+  expect(dailyReads).toBe(1);
+  expect(heat).toMatchObject({ tradeDate: day, total: 1 });
+  expect(breadth).toMatchObject({ date: day, rising: 1 });
+});

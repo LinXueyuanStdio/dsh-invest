@@ -117,10 +117,13 @@ export function validateSectorFlow(data: unknown): Verdict {
     return 'period 不是 today/5d/10d';
   }
   if (!Array.isArray(data['rows'])) return 'rows 不是数组';
+  if (data['weight'] !== undefined && data['weight'] !== 'turnover') return 'Unknown board weight';
   for (const row of data['rows']) {
     const verdict = checkLabelledRow(row);
     if (verdict !== true) return verdict;
     if (!isRecord(row)) continue;
+    if (data['weight'] === 'turnover' && (!isNumber(row['amount']) || row['amount'] < 0
+      || !isNumber(row['changePct']) || row['mainNet'] !== undefined || row['mainPct'] !== undefined)) return 'Invalid turnover';
     for (const key of ['changePct', 'mainNet', 'mainPct'] as const) {
       const problem = optionalNumber(row, key);
       if (problem !== true) return problem;
@@ -178,6 +181,7 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_SECTOR_FLOW,
+    order: ['eastmoney:board-flow', 'tushare:board-flow', 'sina:sector-boards', 'sina:concept-boards'],
     version: SURFACE_SCENE_VERSION,
     title: scenePath('a-share', { zh: '板块资金流', en: 'Sector fund flow' }),
     validate: validateSectorFlow,

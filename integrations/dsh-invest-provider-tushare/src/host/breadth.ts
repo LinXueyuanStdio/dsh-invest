@@ -115,7 +115,10 @@ export function createHeatDataset(options: DatasetOptions = {}): DatasetProvider
           industry: typeof stock.industry === 'string' ? stock.industry : '' }];
       }).sort((a, b) => b.amount - a.amount);
       if (!rows.length) throw new TushareError('upstream-error', 'No daily stock quotes');
-      return { rows, total: daily.rows.length };
+      const day = daily.rows[0]?.trade_date;
+      const tradeDate = typeof day === 'string' && /^\d{8}$/.test(day)
+        ? day.slice(0, 4) + '-' + day.slice(4, 6) + '-' + day.slice(6) : undefined;
+      return { rows, total: daily.rows.length, tradeDate };
     },
   };
 }

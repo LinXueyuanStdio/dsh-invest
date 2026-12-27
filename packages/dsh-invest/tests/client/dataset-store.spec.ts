@@ -363,13 +363,13 @@ describe('dataset store', () => {
     vi.useFakeTimers();
     const stream = fakeStream();
     const store = createDatasetStore({ stream, persistence: null });
-    const errors: string[] = [];
-    store.subscribe('x:y', {}, () => {}, (error) => { errors.push(error.message); });
+    const errors: unknown[] = [];
+    store.subscribe('x:y', {}, () => {}, (error) => { errors.push(error); });
 
     store.reconnect();
     await vi.advanceTimersByTimeAsync(12_000);
     // 旧计时器若没撤，会连着新句柄的一起报两次。
-    expect(errors).toHaveLength(1);
+    expect(errors).toEqual([expect.objectContaining({ pendingFirstFrame: true })]);
   });
 
   it('dispose 立刻停句柄、取消宽限，之后不再建订阅', async () => {

@@ -1,5 +1,5 @@
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
-import { BREADTH, CALENDAR, CONSTITUENTS, DIVIDEND, INDEX_METHODS, PLUGIN, PROFIT, VALUATION } from '../shared/dataset.ts';
+import { BREADTH, CALENDAR, CONSTITUENTS, DIVIDEND, HEAT, INDEX_METHODS, PLUGIN, PROFIT, VALUATION } from '../shared/dataset.ts';
 import { BaoClient, BaoError, type Method, type Row } from './client.ts';
 import { DAY, dateOf, dayOf, stockCode } from './market.ts';
 import { activeStocks, calendarRows, dailyStocks, today } from './snapshot.ts';
@@ -81,10 +81,11 @@ function byStock(code: string, rows: Row[]) {
 
 export function baostockDatasets(client = new BaoClient()): DatasetProvider[] {
   const data = (
-    id: string, zh: string, en: string, params: Params, read: DatasetProvider['read'], ttl = 3_600_000,
+    id: string, zh: string, en: string, params: Params, read: DatasetProvider['read'],
+    ttl = 3_600_000, readTimeoutMs = 30_000,
   ): DatasetProvider => ({
     id, plugin: PLUGIN, title: { zh, en }, params, read,
-    minIntervalMs: ttl, cacheTtlMs: ttl, readTimeoutMs: 30_000, maxBytes: 4 * 1024 * 1024,
+    minIntervalMs: ttl, cacheTtlMs: ttl, readTimeoutMs, maxBytes: 4 * 1024 * 1024,
   });
   const raw = (method: Method, args: (p: Params) => string[]): DatasetProvider['read'] =>
     async ({ port, params, signal }) => ({ rows: await client.read(port, method, args(params), signal) });
@@ -92,8 +93,10 @@ export function baostockDatasets(client = new BaoClient()): DatasetProvider[] {
     const code = codeOf(params);
     return byStock(code, await client.read(port, method, [code, ...dates(params)], signal));
   };
-  const daily = ({ port, signal, params }: DatasetReadContext) =>
-    dailyStocks(client, port, signal, params.date === undefined ? undefined : dateArg(params.date));
+  // 涨跌家数和热力图在同一屏同时订阅。最新截面走 BaoClient 的同出站端口合并，
+  // 不把单个订阅的取消信号传给共享请求。指定日期的独立查询仍可取消。
+  const daily = ({ port, signal, params }: DatasetReadContext) => params.date === undefined
+    ? dailyStocks(client, port) : dailyStocks(client, port, signal, dateArg(params.date));
   return [
     data('baostock:stock-basic', '沪深 A 股上市与退市信息', 'A-share listings and delistings',
       { ticker: text('沪深 A 股代码，省略时读取全部（含退市）') }, async ({ params, port, signal }) => {
@@ -125,6 +128,23 @@ export function baostockDatasets(client = new BaoClient()): DatasetProvider[] {
       raw('query_daily_history_k_ETF', p => [dateArg(p.date)])),
     data('baostock:daily-adjust-factor', '全市场当日复权因子', 'Daily adjustment factors', { date },
       raw('query_daily_adjust_factor', p => [dateArg(p.date)])),
+    data(HEAT, '沪深 A 股盘后行业热力图', 'Shanghai and Shenzhen industry heatmap', { date }, async ctx => {
+      const page = await daily(ctx);
+      ctx.signal.throwIfAborted();
+      const quotes = activeStocks(page.rows);
+      // 行业表也提供股票简称。以行情交易日取分类，避免把最新分类套到历史截面上。
+      const industries = await client.read(ctx.port, 'query_stock_industry', ['', page.date], ctx.signal);
+      const byCode = new Map(industries.map(row => [stockCode(row.code ?? ''), row]));
+      const rows = [...quotes].flatMap(([code, { price, quoteVolume: amount, changePct }]) => {
+        const info = byCode.get(code);
+        const name = info?.code_name?.trim();
+        if (!name || !amount || amount < 0 || changePct === undefined || !Number.isFinite(changePct)) return [];
+        const industry = (info?.industry ?? '').replace(/^[A-Z]\d{2}\s*/u, '');
+        return [{ ticker: code.slice(3), name, industry, price, amount, changePct }];
+      }).sort((a, b) => b.amount - a.amount);
+      if (!rows.length) throw new BaoError('not-covered', '没有可匹配的沪深盘后行情');
+      return { tradeDate: page.date, rows, total: quotes.size };
+    }, 300_000, 90_000),
     data(BREADTH, '沪深 A 股涨跌家数', 'Shanghai and Shenzhen market breadth', { date }, async ctx => {
       const { rows, date } = await daily(ctx);
       let rising = 0, falling = 0, flat = 0;

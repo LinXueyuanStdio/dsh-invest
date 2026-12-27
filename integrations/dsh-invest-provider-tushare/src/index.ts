@@ -44,6 +44,7 @@ import {
   toMarginScene,
 } from './host/scene-adapt.ts';
 import { createLimitPools, LIMIT_POOLS, yesterdayReview } from './host/limit-pools.ts';
+import { BOARD_FLOW, createBoardFlow, supportsBoardFlow } from './host/board-flow.ts';
 import { createBreadthDataset, createHeatDataset, MARKET_BREADTH_DATASET } from './host/breadth.ts';
 import { INDEX_VALUATION_TS_CODES, LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { tushareManifests } from './shared/manifest.ts';
@@ -127,7 +128,7 @@ export function apply(ctx: InvestHostCtx): void {
     }
     try {
       return ctx.invest.provideDatasets(
-        [...tushareDatasets(options()), createBreadthDataset(options()), createHeatDataset(options()), createLimitPools(options())]
+        [...tushareDatasets(options()), createBoardFlow(options()), createBreadthDataset(options()), createHeatDataset(options()), createLimitPools(options())]
           .map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
       );
     } catch (error) {
@@ -187,7 +188,8 @@ export function apply(ctx: InvestHostCtx): void {
       }
     }, 'tushare:scene-lhb');
 
-    for (const [scene, source, adapt] of [
+    for (const [scene, source, adapt, supports] of [
+      ['market:sector-flow', BOARD_FLOW, undefined, supportsBoardFlow],
       ['market:limit-pools', LIMIT_POOLS],
       ['market:a-share-limit-up-review', LIMIT_POOLS, yesterdayReview],
       ['market:breadth', MARKET_BREADTH_DATASET],
@@ -197,7 +199,9 @@ export function apply(ctx: InvestHostCtx): void {
       ctx.effect(() => {
         try {
           return ctx.invest.provideSceneBinding!({
-            scene, source, sceneVersion: 1, plugin: PLUGIN_NAME, ...(adapt ? { adapt } : {}),
+            scene, source, sceneVersion: 1, plugin: PLUGIN_NAME,
+            ...(adapt ? { adapt } : {}),
+            ...(supports ? { supports } : {}),
             available: async () => (await resolveToken(options())) !== undefined,
           });
         } catch (error) {

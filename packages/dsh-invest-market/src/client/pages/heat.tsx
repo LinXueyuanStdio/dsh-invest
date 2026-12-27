@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { HeatSnapshot } from '../../shared/heat.ts';
-import { SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
-import { SCENE_SECTOR_FLOW } from '../../shared/surface-scenes.ts';
+import { PageHeader } from 'dsh-invest/client';
+import { CARD_SCENES } from '../card-scenes.ts';
 import { HeatCanvas, HeatCell, HeatLegend, position } from '../components/heat-map.tsx';
 import { layout, stockTiles, tilesOf, type Rect, type Tile } from '../heat-layout.ts';
 import { formatAmount, formatPct, formatPrice, toneOf } from '../format.ts';
@@ -9,20 +9,47 @@ import { worldIndexTargetOf } from '../instrument-link.ts';
 import { aShareStockTargetOf } from '../instrument-target.ts';
 import type { BoardFlowPayload, OverseasPayload } from '../market-data.ts';
 import type { MarketSurfaceProps } from '../components/market-surface.tsx';
-import { Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from '../components/modules/shared.tsx';
+import { Chip, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from '../components/modules/shared.tsx';
 import { SectorHeatmap } from '../components/modules/sector-heat.tsx';
 import { CrossAssetStrip } from '../components/modules/cross-asset.tsx';
-import { useDataset } from '../use-dataset.ts';
+import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
 
 type Props = MarketSurfaceProps & { nonce: number; industry?: string; full?: boolean };
 
-function Stamp({ state, ...props }: Props & { state: { status: string; source?: string; asOf?: number } }) {
+type HeatRoute = NonNullable<MarketSurfaceProps['heatPage']>;
+
+function HeatSection({ kind, title, state, children, after, ...props }: Props & {
+  kind: string; title: string; state: DatasetState<unknown>; children: ReactNode; after?: ReactNode;
+}) {
   const { t, locale } = useLocale(props.localeSource);
-  if (!props.full || state.asOf === undefined) return null;
-  return <small>{t('heat.stamp', {
-    source: state.source?.split(':')[0] ?? '—',
-    time: new Date(state.asOf).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }),
-  })}</small>;
+  const pending = state.status === 'error' && state.code === 'timeout';
+  const chip = pending ? { tone: 'loading' as const, label: t('state.loading') } : dataChip(t, state, locale);
+  const retry = pending ? { label: t('state.retry'), onClick: state.retry } : retryActionOf(t, state);
+  const content = pending ? <p role="status">{t('heat.waiting')}</p> : children;
+  if (!props.heatPage) return <Section kind={kind} title={title} more={<More {...props} mode="stocks" />}
+    chips={maybeChip(chip)} retry={retry}>{content}</Section>;
+  const { back, coreT } = props.heatPage;
+  const value = state.status === 'ready' ? state.value : undefined;
+  const date = value && typeof value === 'object' && 'tradeDate' in value ? value.tradeDate : undefined;
+  return <div className="dsh-invest-market-root">
+    <PageHeader title={title} back={back} t={coreT} actions={chip || retry ? <>
+      {chip && <Chip spec={chip} />}
+      {retry && <button type="button" className="dsh-invest-market-chip is-action" onClick={retry.onClick}>{retry.label}</button>}
+    </> : undefined} />
+    <div className="dsh-invest-market-heat-page">
+      <section className="dsh-invest-market-section" data-section={kind} aria-label={title}>
+        {state.status === 'ready' && <small>
+          {state.source && state.source.split(':')[0] + ' · '}
+          {typeof date === 'string' ? t('heat.close', { date }) : t('heat.updated', {
+            time: new Date(state.asOf).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }),
+          })}
+        </small>}
+        {content}
+        {hiddenByConfiguration(state) && <p role="status">{t('error.not-covered')}</p>}
+      </section>
+      {after}
+    </div>
+  </div>;
 }
 
 export function More(props: MarketSurfaceProps & { mode: 'world' | 'stocks' | 'boards' }) {
@@ -115,16 +142,13 @@ function Tree(props: Props & { value: HeatSnapshot }) {
 }
 
 export function StockHeat(props: Props) {
-  const { t, locale } = useLocale(props.localeSource);
-  const state = useDataset<HeatSnapshot>(props.data, 'market:a-share-heat', undefined, props.nonce, {});
-  return <Section kind="market-heat" title={props.industry === undefined ? t('heat.stocks') : props.industry || t('heat.unknown')}
-    more={!props.full && <More {...props} mode="stocks" />}
-    chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
-    <Stamp {...props} state={state} />
+  const { t } = useLocale(props.localeSource);
+  const state = useDataset<HeatSnapshot>(props.data, CARD_SCENES['a-share.heat'][0], undefined, props.nonce, {});
+  return <HeatSection {...props} kind="market-heat" title={props.industry === undefined ? t('heat.stocks') : props.industry || t('heat.unknown')} state={state}>
     <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={4} />}>
       {value => <Tree {...props} value={value} />}
     </SectionBody>
-  </Section>;
+  </HeatSection>;
 }
 
 function BoardPage(props: Props) {
@@ -133,42 +157,34 @@ function BoardPage(props: Props) {
   const [period, setPeriod] = useState<BoardFlowPayload['period']>('today');
   const [flow, setFlow] = useState(false);
   const params = useMemo(() => ({ boardType, period, limit: 100 }), [boardType, period]);
-  const state = useDataset<BoardFlowPayload>(props.data, SCENE_SECTOR_FLOW, params, props.nonce, {});
-  return <Section kind="sector-heat" title={t('section.sectorHeat')} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
-    <Stamp {...props} state={state} />
+  const state = useDataset<BoardFlowPayload>(props.data, CARD_SCENES['a-share.sector-heat'][0], params, props.nonce, {});
+  const canFlow = state.status === 'ready' && state.value.rows.some(row => Number.isFinite(row.mainPct));
+  const showFlow = canFlow && flow;
+  return <HeatSection {...props} kind="sector-heat" title={t('section.sectorHeat')} state={state}>
     <div className="dsh-invest-market-heat-filters">
       {(['industry', 'concept', 'region'] as const).map(k => <button key={k} type="button" aria-pressed={boardType === k} onClick={() => setType(k)}>{t(`research.${k}`)}</button>)}
       {(['today', '5d', '10d'] as const).map(k => <button key={k} type="button" aria-pressed={period === k} onClick={() => setPeriod(k)}>{t(`heat.${k}`)}</button>)}
-      <button type="button" aria-pressed={flow} onClick={() => setFlow(!flow)}>{t(flow ? 'heat.flow' : 'heat.change')} ⇄</button>
+      <button type="button" disabled={!canFlow} aria-pressed={showFlow} onClick={() => setFlow(!showFlow)}>{t(showFlow ? 'heat.flow' : 'heat.change')} ⇄</button>
     </div>
     <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={4} />}>
-      {value => <SectorHeatmap key={boardType + period + flow} value={value} flow={flow} closed={false} t={t} locale={locale}
+      {value => <SectorHeatmap key={boardType + period + showFlow} value={value} flow={showFlow} closed={false} t={t} locale={locale}
         onOpenInstrument={props.onOpenInstrument} />}
     </SectionBody>
-  </Section>;
+  </HeatSection>;
 }
 
 function WorldPage(props: Props) {
-  const { t, locale } = useLocale(props.localeSource);
-  const state = useDataset<OverseasPayload>(props.data, SCENE_WORLD_INDICES, undefined, props.nonce, {});
-  return <>
-    <Section kind="world-heat" title={t('heat.world')} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
-      <Stamp {...props} state={state} />
-      <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
-        {value => <WorldHeat {...props} value={value} />}
-      </SectionBody>
-    </Section>
-    <Section kind="cross-asset" title={t('section.crossAsset')}><CrossAssetStrip {...props} /></Section>
-  </>;
+  const { t } = useLocale(props.localeSource);
+  const state = useDataset<OverseasPayload>(props.data, CARD_SCENES['global.heat'][0], undefined, props.nonce, {});
+  return <HeatSection {...props} kind="world-heat" title={t('heat.world')} state={state}
+    after={<Section kind="cross-asset" title={t('section.crossAsset')}><CrossAssetStrip {...props} /></Section>}>
+    <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
+      {value => <WorldHeat {...props} value={value} />}
+    </SectionBody>
+  </HeatSection>;
 }
 
-export function HeatPage(props: MarketSurfaceProps & NonNullable<MarketSurfaceProps['heatPage']>) {
-  const { t } = useLocale(props.localeSource);
-  const Page = props.mode === 'world' ? WorldPage : props.mode === 'boards' ? BoardPage : StockHeat;
-  return <div className="dsh-invest-market-root">
-    <div className="dsh-invest-market-heat-page">
-      <button type="button" className="dsh-invest-market-chip is-action" onClick={props.back}>‹ {t('heat.back')}</button>
-      <Page {...props} nonce={0} full />
-    </div>
-  </div>;
+export function HeatPage({ mode, back, coreT, industry, ...props }: MarketSurfaceProps & HeatRoute) {
+  const Page = mode === 'world' ? WorldPage : mode === 'boards' ? BoardPage : StockHeat;
+  return <Page {...props} heatPage={{ mode, back, coreT, industry }} industry={industry} nonce={0} full />;
 }

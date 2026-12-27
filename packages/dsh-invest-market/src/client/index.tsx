@@ -225,9 +225,9 @@ export function apply(ctx: ClientCtx): void {
         try {
           detailDisposers.push(pages.register({
             kind: heatKind,
-            component: ({ params, back }: import('dsh-invest/client/service').PageRenderProps<HeatParams>) =>
+            component: ({ params, back, t }: import('dsh-invest/client/service').PageRenderProps<HeatParams>) =>
               createElement(LazyMarketSurface, {
-                data: invest.data, localeSource, heatPage: { ...params, back },
+                data: invest.data, localeSource, heatPage: { ...params, back, coreT: t },
                 onOpenInstrument: openInstrument, onHeat: openHeat,
               }),
           }));
