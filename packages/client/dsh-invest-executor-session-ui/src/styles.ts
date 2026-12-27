@@ -1303,10 +1303,8 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-ledger-table tbody tr[data-account-slice]:hover > * { background: var(--ex-panel-2); }
 /* ── 订单 / 成交历史 ─────────────────────────────────────────── */
 .dsh-invest-executor-session-records { display: flex; flex-direction: column; gap: 6px; }
-/*
- * 吸顶筛选头：历史是长列表，滚到几百行仍要能改筛选。负 margin 把头部拉进
- * pane 的顶部内边距里，滚动内容不会从上方漏出来；560 档在容器查询里改成 12px。
- */
+/* sticky 的 top 从滚动区内边缘起算，顶部间距只由筛选头提供。 */
+.dsh-invest-executor-session-body .dsh-invest-executor-session-pane[data-records] { padding-top: 0; }
 .dsh-invest-executor-session-record-head {
   position: sticky;
   top: 0;
@@ -1314,20 +1312,11 @@ export const SESSION_UI_CSS = `
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: -14px -16px 0;
-  padding: 14px 16px 8px;
+  flex: none;
+  margin-inline: -16px;
+  padding: 8px 16px;
   background: var(--ex-bg);
   border-bottom: 1px solid var(--ex-line);
-}
-/* pane 的 14px 顶部内边距在吸顶头之上；补一块同色背景，滚动的行不会从上面漏出来。 */
-.dsh-invest-executor-session-record-head::before {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 100%;
-  left: 0;
-  height: 14px;
-  background: var(--ex-bg);
 }
 .dsh-invest-executor-session-record-head-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .dsh-invest-executor-session-record-head-main h2 { margin: 0; color: var(--ex-text); font-size: 14px; font-weight: 600; }
@@ -1338,9 +1327,7 @@ export const SESSION_UI_CSS = `
   gap: 5px;
   flex: 1 1 150px;
   min-width: 0;
-  max-width: 220px;
   height: 26px;
-  margin-left: auto;
   padding: 0 8px;
   border: 1px solid var(--ex-line);
   border-radius: 7px;
@@ -1362,8 +1349,11 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-record-search input::placeholder { color: var(--ex-dim); }
 .dsh-invest-executor-session-record-head-filters { display: flex; align-items: center; min-width: 0; }
-.dsh-invest-executor-session-filters { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: auto; }
+.dsh-invest-executor-session-filters { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; width: 100%; }
+.dsh-invest-executor-session-filters > :not(.dsh-invest-executor-session-filter-clear) { flex: 1 0 auto; }
+.dsh-invest-executor-session-filters > * > .dsh-invest-executor-session-filter { width: 100%; }
 .dsh-invest-executor-session-filter {
+  justify-content: center;
   height: 26px;
   display: inline-flex;
   align-items: center;
@@ -2961,14 +2951,11 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-account-slice-main { flex: 1 1 100%; }
   .dsh-invest-executor-session-account-slice-cell { flex: 1 1 0; min-width: 0; text-align: left; }
 
-  .dsh-invest-executor-session-record-head { margin: -12px -12px 0; padding: 12px 12px 8px; }
-  .dsh-invest-executor-session-record-head::before { height: 12px; }
+  .dsh-invest-executor-session-record-head { margin-inline: -12px; padding: 6px 12px; }
   .dsh-invest-executor-session-record-head-main { align-items: center; row-gap: 4px; }
   .dsh-invest-executor-session-record-search {
     flex: 1 1 125px;
-    max-width: none;
     height: 32px;
-    margin-left: 0;
     padding: 0 10px;
     border-radius: 9px;
     order: 10;
@@ -2976,8 +2963,6 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-record-search svg { width: 13px; height: 13px; }
   .dsh-invest-executor-session-record-search input { font-size: 11.5px; }
   .dsh-invest-executor-session-filters {
-    width: 100%;
-    margin-left: 0;
     gap: 5px;
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -2986,9 +2971,7 @@ export const SESSION_UI_CSS = `
   }
   .dsh-invest-executor-session-filters > * { flex-shrink: 0; }
   .dsh-invest-executor-session-filter {
-    flex: 1 0 auto;
     height: 32px;
-    justify-content: center;
     padding: 0 8px;
     border-radius: 9px;
     font-size: 11px;
