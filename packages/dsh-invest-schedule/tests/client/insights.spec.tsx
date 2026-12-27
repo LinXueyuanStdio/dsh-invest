@@ -5,15 +5,6 @@ import { createLocaleSource } from '../../src/client/i18n.ts';
 import { DEFAULT_INSIGHTS, type InsightKind } from '../../src/shared/insights.ts';
 import { mount, flush, settle } from './kit.ts';
 
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
-  Switch: ({ label, checked, onChange, disabled }: {
-    label: string; checked: boolean; onChange(value: boolean): void; disabled: boolean;
-  }) => createElement('button', {
-    type: 'button', role: 'switch', 'aria-label': label, 'aria-checked': checked, disabled,
-    onClick: () => onChange(!checked),
-  }),
-}));
-
 afterEach(() => vi.unstubAllGlobals());
 
 async function page(kind: InsightKind, sessionId?: string) {
