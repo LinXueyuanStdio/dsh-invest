@@ -49,3 +49,5 @@ DSH。前两个用例不装 workbench，不复用行情缓存，不加载仓库�
 
 GitHub Actions → E2E 手动运行时填 `suites=install`、`platforms=windows`、
 `grep=dsh-invest-app-industry-chain`。
+
+仅验证发布包时可直接手动运行 `Windows published apps install`，无需构建仓库插件。
