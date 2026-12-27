@@ -589,13 +589,17 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     setDraft((entry) => ({ ...entry, qty: decimalText(converted) }));
   }
 
+  function editPrice(price: string): void {
+    priceEdited.current = true;
+    update({ price });
+  }
+
   function applyBest(): void {
     // 开仓用中间价：两个按钮同时在场，按买一/卖一填都会把另一边放到会成交的价格。
     // 平仓按要平的方向取对手价。
     const price = closeMode ? (positionShort ? best.ask : best.bid) : best.mid;
     if (price === undefined) return;
-    priceEdited.current = true;
-    update({ price: decimalText(price, priceDigits(best.ask, best.bid, book.levels)) });
+    editPrice(decimalText(price, priceDigits(best.ask, best.bid, book.levels)));
   }
 
   function applyPercent(percent: number): void {
@@ -855,7 +859,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                   inputMode="decimal"
                   value={draft.price}
                   aria-label={copy.price}
-                  onChange={(event) => { priceEdited.current = true; update({ price: event.target.value }); }}
+                  onChange={(event) => editPrice(event.target.value)}
                 />
               </label>
               {LIMIT_LIKE.has(orderType) ? (
@@ -982,6 +986,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             priceUnit={quoteUnit}
             instrument={draft.instrument}
             loading={book.loading}
+            {...(draft.instrument !== '' && LIMIT_LIKE.has(orderType) ? { onPickPrice: editPrice } : {})}
             {...(effectiveLast === undefined ? {} : { last: effectiveLast })}
             lastTone={lastTone}
             {...(effectiveMark === undefined ? {} : { mark: effectiveMark })}

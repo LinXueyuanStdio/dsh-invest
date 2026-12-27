@@ -165,3 +165,59 @@ it('does not let a late HTTP first paint overwrite a live snapshot', async () =>
   expect(view.query('[data-ticket-book]')?.textContent).toContain('68,425.0');
   view.unmount();
 });
+
+it('fills only the limit price from either side and keeps grouped digits out of the draft', () => {
+  const onChange = vi.fn();
+  const submit = vi.fn();
+  const props = formTicketProps({
+    draft: { instrument: 'pick-test', qty: '200', price: '10', side: 'sell' },
+    book: [
+      { price: '1,250.30', qty: '80', side: 'ask' },
+      { price: '1249.98', qty: '20', side: 'bid' },
+      { price: '0', qty: '0', side: 'bid' },
+    ],
+    onChange, submit,
+  });
+  const view = mount(<OrderFormTicket {...props} />);
+  expect(view.container.querySelectorAll('[data-ob-pick]')).toHaveLength(2);
+  for (const [side, price] of [['asks', '1250.30'], ['bids', '1249.98']]) {
+    const button = view.query(`[data-ob-${side}] button`) as HTMLButtonElement;
+    expect(button.type).toBe('button');
+    act(() => button.click());
+    expect(onChange).toHaveBeenLastCalledWith({ ...props.draft, price });
+  }
+  expect(submit).not.toHaveBeenCalled();
+  view.rerender(<OrderFormTicket {...props} draft={{ ...props.draft, type: 'market' }} />);
+  expect(view.query('[data-ob-pick]')).toBeNull();
+  expect(view.query('[data-ob-price]')).not.toBeNull();
+  view.rerender(<OrderFormTicket {...props} draft={{ ...props.draft, instrument: '' }} />);
+  expect(view.query('[data-ob-pick]')).toBeNull();
+  view.unmount();
+});
+
+it('groups trading rules with the quote and keeps the type selector immediately after the symbol', () => {
+  const view = mount(<OrderFormTicket {...formTicketProps({
+    draft: { instrument: 'quote-test', qty: '100', price: '10' },
+    book: [{ price: '10.12', qty: '100', side: 'bid' }, { price: '10.14', qty: '200', side: 'ask' }],
+  })} />);
+  expect(view.query('.dsh-invest-ticket-symbol + [data-ticket-type]')).not.toBeNull();
+  const quote = view.query('[data-ticket-ticker]')!.textContent!;
+  for (const text of ['参考价', '10.13', '股票', '模拟', 'CNY', '涨停 11.00', '跌停 9.00', 'T+1']) expect(quote).toContain(text);
+  expect(quote).not.toMatch(/买一|卖一|quote-test/);
+  view.unmount();
+});
+
+it('keeps the quote card in the market column with a ticker feed alone', () => {
+  const view = mount(<OrderFormTicket {...formTicketProps({
+    draft: { instrument: 'ticker-only', qty: '100', price: '10' },
+    subscribeTicker: (_venue: string, _symbol: string, _market: string, push: (tick: { last: number; changePct: number }) => void) => {
+      push({ last: 10.23, changePct: 2.3 });
+      return () => {};
+    },
+  })} />);
+  expect(view.query('[data-ticket]')?.getAttribute('data-book')).toBe('empty');
+  expect(view.query('[data-ticket-ticker-last]')?.textContent).toBe('10.23');
+  expect(view.query('[data-ticket-ticker-change]')?.textContent).toBe('+2.30%');
+  expect(view.query('[data-ticket-ticker] [data-ticket-product]')).not.toBeNull();
+  view.unmount();
+});

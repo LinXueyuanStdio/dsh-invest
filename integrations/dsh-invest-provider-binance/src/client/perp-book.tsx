@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { OrderBookLevel, TicketFundingRate } from 'dsh-invest-executor-ui';
-import type { Translate } from 'dsh-invest-executor-ticket';
+import { OrderBookPrice, type Translate } from 'dsh-invest-executor-ticket';
 
 export interface BinancePerpBookProps {
   readonly t?: Translate;
@@ -18,6 +18,7 @@ export interface BinancePerpBookProps {
   readonly priceUnit: string;
   readonly instrument: string;
   readonly loading?: boolean;
+  readonly onPickPrice?: (price: string) => void;
   readonly last?: number;
   readonly lastTone?: 'up' | 'down' | 'flat';
   readonly mark?: number;
@@ -130,11 +131,18 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
   const tone = props.lastTone ?? 'flat';
 
   const row = (entry: Row, sideMax: number): ReactElement => {
+    const value = formatPrice(entry.price, stepDigits, locale);
     const width = sideMax > 0 ? Math.max(2, Math.min(100, (valueOf(entry) / sideMax) * 100)) : 0;
     return (
       <div key={`${entry.side}:${entry.price}`} className="dsh-invest-binance-perp-book-row" data-book-row data-side={entry.side}>
         {showDepth ? <i className="dsh-invest-binance-perp-book-depth" data-side={entry.side} style={{ width: `${width}%` }} aria-hidden="true" /> : null}
-        <span className="dsh-invest-binance-perp-book-price" data-side={entry.side}>{formatPrice(entry.price, stepDigits, locale)}</span>
+        <OrderBookPrice
+          value={value} price={entry.price.toFixed(stepDigits)}
+          {...(t === undefined ? {} : { t })}
+          {...(props.onPickPrice === undefined ? {} : { onPickPrice: props.onPickPrice })}
+        >
+          <span className="dsh-invest-binance-perp-book-price" data-ob-price data-side={entry.side}>{value}</span>
+        </OrderBookPrice>
         <span className="dsh-invest-binance-perp-book-qty">{formatQty(valueOf(entry))}</span>
       </div>
     );

@@ -431,6 +431,16 @@ test.describe('执行会话触屏布局', () => {
     }
     const summary = await ticket.locator('[data-ticket-summary]').boundingBox();
     expect(input!.y + input!.height).toBeLessThanOrEqual(summary!.y);
+    const card = ticket.locator('[data-ticket-ticker]');
+    await expect(card.locator('[data-ticket-product]')).toContainText('CNY');
+    await expect(card).toContainText('T+1');
+    await expect(card).not.toContainText(/买一|卖一/);
+    await expect(ticket.locator('.dsh-invest-ticket-symbol + [data-ticket-type]')).toBeVisible();
+    const limit = ticket.locator('[data-ticket-price]');
+    await limit.fill('');
+    await ticket.locator('[data-ob-asks] [data-ob-price]').last().tap();
+    await expect(limit).toHaveValue(/^\d+(?:\.\d+)?$/);
+    await expect(ticket.locator('[data-ticket-side-buy]')).toHaveAttribute('aria-pressed', 'true');
     await shell.screenshot({ path: testInfo.outputPath('session-ticket-390.png') });
 
     // 低高度下覆盖标题和页签，首尾可滚动到，状态栏始终在面板外。
@@ -465,6 +475,11 @@ test.describe('执行会话触屏布局', () => {
     await startExecutorSession(page);
     const ticket = await openDockTicket(page);
     await expect(ticket.locator('[data-ticket-footer]')).toHaveCSS('position', 'static');
+    const limit = ticket.locator('[data-ticket-price]');
+    await limit.fill('');
+    await ticket.locator('[data-ob-bids] [data-ob-price]').first().tap();
+    await expect(limit).toHaveValue(/^\d+(?:\.\d+)?$/);
+    await page.locator('[data-dock-body]').evaluate(el => { el.scrollTop = 0; });
     await page.setViewportSize({ width: 760, height: 360 });
     const body = page.locator('[data-dock-body]');
     const submit = ticket.locator('[data-ticket-submit-short]');

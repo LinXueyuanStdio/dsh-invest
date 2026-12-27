@@ -354,7 +354,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const hasBookSeam = hasLoader || hasSubscriber || props.book !== undefined;
   const hasMarketRail = hasBookSeam || hasTickerSubscriber;
   const waitingForBook = book === undefined && bookMarket !== undefined && draft.instrument !== '' && (hasLoader || hasSubscriber);
-  const bookState = book !== undefined ? 'ready' : waitingForBook ? 'loading' : hasBookSeam ? 'empty' : 'none';
+  const bookState = book !== undefined ? 'ready' : waitingForBook ? 'loading' : hasMarketRail ? 'empty' : 'none';
 
   const marketReference = (() => {
     if (book === undefined) return undefined;
@@ -511,6 +511,18 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
       })
       : t('executor.ticket.priceLimitPct', { pct: String(bandBps / 100) });
   const settlementDays = form.settlement?.days;
+  const canPickPrice = draft.instrument !== '' && fields.has('price') && isLimitLikeOrderType(draft.type);
+  const settlement = t('executor.ticket.settlement', { mode: modeWord(t, props.executor.mode), unit: settle });
+  const cycle = settlementDays === undefined ? undefined
+    : settlementDays === 1 ? t('executor.ticket.t1') : t('executor.ticket.settlementDays', { days: String(settlementDays) });
+  const product = (
+    <div className="dsh-invest-ticket-product" data-ticket-product>
+      <span className="dsh-invest-ticket-product-badge">{kindLabel(t, kind)}</span>
+      <span>{settlement}</span>
+      {cycle === undefined ? null : <span data-ticket-t1>{cycle}</span>}
+      {limitLabel === undefined ? null : <span className="dsh-invest-ticket-product-band">{limitLabel}</span>}
+    </div>
+  );
   const draftTypeLabel = visibleEntries.find((option) => option.type === draft.type) ?? { type: draft.type };
 
   return (
@@ -593,21 +605,8 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               )}
               <OpenInstrumentButton t={t} instrument={draft.instrument} {...(props.onOpenInstrument === undefined ? {} : { onOpen: props.onOpenInstrument })} />
             </div>
-            <div className="dsh-invest-ticket-product">
-              <span className="dsh-invest-ticket-product-badge">{kindLabel(t, kind)}</span>
-              <span>{t('executor.ticket.settlement', { mode: modeWord(t, props.executor.mode), unit: settle })}</span>
-              {limitLabel === undefined ? null : <span>{limitLabel}</span>}
-              {settlementDays === undefined ? null : (
-                <span data-ticket-t1>{settlementDays === 1 ? t('executor.ticket.t1') : t('executor.ticket.settlementDays', { days: String(settlementDays) })}</span>
-              )}
-            </div>
           </div>
           ) : null}
-          {amend !== undefined ? null : (form.hints ?? []).map((hint, index) => (
-            <p key={index} className="dsh-invest-ticket-hint" data-ticket-hint role="note">
-              {executorText(hint, t.locale ?? 'zh')}
-            </p>
-          ))}
           {amend === undefined ? (
           <div className="dsh-invest-ticket-type" role="group" aria-label={t('executor.ticket.orderType')} data-ticket-type={draft.type}>
             {visibleEntries.map((option) => (
@@ -624,6 +623,16 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             ))}
           </div>
           ) : null}
+          {hasMarketRail ? (
+            <div className="dsh-invest-ticket-product-compact">
+              {[kindLabel(t, kind), settlement, cycle, limitLabel].filter(Boolean).join(' · ')}
+            </div>
+          ) : product}
+          {amend !== undefined ? null : (form.hints ?? []).map((hint, index) => (
+            <p key={index} className="dsh-invest-ticket-hint" data-ticket-hint role="note">
+              {executorText(hint, t.locale ?? 'zh')}
+            </p>
+          ))}
           {amend === undefined ? (
           <div className="dsh-invest-ticket-side" role="group" aria-label={t('executor.ticket.side')}>
             <button className="dsh-invest-ticket-side-buy" type="button" data-ticket-side-buy aria-pressed={draft.side === 'buy'} onClick={() => update({ side: 'buy' })}>
@@ -897,7 +906,12 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
           </div>
         </form>
         {hasMarketRail ? (
-          <MarketRail t={t} levels={book ?? []} {...(ticker === undefined ? {} : { ticker })} priceUnit={form.currency} quantityUnit={unit} instrument={bookInstrument} loading={waitingForBook} />
+          <MarketRail
+            t={t} levels={book ?? []} priceUnit={form.currency} quantityUnit={unit}
+            instrument={bookInstrument} loading={waitingForBook} product={product}
+            {...(ticker === undefined ? {} : { ticker })}
+            {...(canPickPrice ? { onPickPrice: editPrice } : {})}
+          />
         ) : null}
       </div>
     </div>
