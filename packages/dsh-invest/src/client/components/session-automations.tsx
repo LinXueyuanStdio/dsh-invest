@@ -1,12 +1,14 @@
-import { Button, IconChevronDownOutlineRegular, Input, Menu } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, IconChevronDownOutlineRegular, Input, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionView, ExecutorView } from 'dsh-invest-executor-api';
 import { createElement, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
-  automationBudget, isAutomationMarket, isAutomationTicker, parseAutomationPlan,
-  type AutomationPlan, type AutomationStart, type AutomationView,
+  automationBudget, automationSide, isAutomationContractMarket, isAutomationMarket, isAutomationTicker,
+  parseAutomationBudget, parseAutomationContract, parseAutomationPlan,
+  type AutomationContract, type AutomationPlan, type AutomationStart, type AutomationView,
 } from '../../shared/trading/automation.ts';
+import type { AutomationPreview } from '../../shared/trading/automation-preview.ts';
 import { describeError } from '../../shared/errors.ts';
-import { readSessionAutomations, updateSessionAutomation } from '../executor-session-api.ts';
+import { previewSessionAutomation, readSessionAutomations, updateSessionAutomation, type ReviewedAutomation } from '../executor-session-api.ts';
 import type { Translate } from '../i18n.ts';
 
 type MarketExecutor = ExecutorView & { marketType: string; tickers: string[] };
@@ -37,24 +39,79 @@ function Choice<T extends string>({ label, value, options, onChange }: {
   );
 }
 
-function planSummary(t: Translate, plan: AutomationPlan): string {
+function planSummary(t: Translate, { plan, contract }: AutomationStart): string {
   if (plan.kind === 'grid') return t('executor.automation.grid.summary', { ...plan });
-  const side = t(`executor.ticket.side.${plan.kind === 'dca' ? 'buy' : plan.side}`);
+  const side = t(`executor.ticket.side.${contract ? automationSide(contract) : plan.kind === 'dca' ? 'buy' : plan.side}`);
   if (plan.kind === 'condition') {
     return t('executor.automation.condition.summary', { ...plan, side, direction: t(`executor.automation.${plan.direction}`) });
   }
+  if (plan.kind === 'vwap') {
+    return t('executor.automation.vwap.summary', {
+      side, qty: plan.qty, price: plan.price, count: plan.count, minutes: plan.intervalMs / 60_000,
+    });
+  }
   return t('executor.automation.schedule.summary', { ...plan, seconds: plan.intervalMs / 1000, side });
+}
+
+function contractText(t: Translate, contract: AutomationContract): string {
+  return [
+    t(`executor.ticket.position.${contract.direction}`), contract.leverage + '×',
+    t(contract.reduceOnly ? 'executor.automation.reduceOnly' : 'executor.automation.open'),
+    t(`executor.ticket.side.${automationSide(contract)}`),
+  ].join(' · ');
+}
+
+function strategyLabel(t: Translate, item: AutomationStart): string {
+  if (item.contract && item.plan.kind === 'dca') return t('executor.automation.dcaContract');
+  return t(`executor.automation.${item.plan.kind}`);
+}
+
+function PlanFacts({ t, item }: { t: Translate; item: AutomationView | ReviewedAutomation }): ReactElement {
+  return <>
+    {item.contract && <b>{contractText(t, item.contract)}</b>}
+    <div>{planSummary(t, item)}</div>
+    {item.contract && item.plan.kind === 'grid' && <div>{t('executor.automation.grid.close')}</div>}
+    {item.budget !== undefined && !('reviewed' in item) && <div>{t('executor.automation.cap', { value: item.budget })}</div>}
+    {'reserved' in item && item.reserved !== undefined && item.reserveCurrency &&
+      <div>{t('executor.automation.held', { value: item.reserved, currency: item.reserveCurrency })}</div>}
+  </>;
 }
 
 function accountText(t: Translate, executor: MarketExecutor): string {
   return [t(`executor.ticket.mode.${executor.mode}`), executor.venue, executor.marketType, executor.accountId].join(' · ');
 }
 
-function blockedReason(t: Translate, reason: string): string {
+function automationProblem(t: Translate, reason: string): string | undefined {
   if (reason === 'order-rejected') return t('executor.automation.rejected');
   if (reason === 'order-canceled') return t('executor.automation.canceled');
   if (reason === 'kill-switch') return t('executor.automation.halted');
-  return t('executor.automation.checkOrders', { reason });
+  if (reason === 'automation-conflict') return t('executor.automation.conflict');
+  if (reason === 'budget-exceeded') return t('executor.automation.lowBudget');
+  if (reason === 'preview-changed') return t('executor.automation.changed');
+  if (reason === 'preview-unavailable') return t('executor.automation.unavailable');
+  if (reason === 'insufficient-capital') return t('executor.automation.error.insufficient-capital');
+  if (reason === 'balance-unavailable') return t('executor.automation.error.balance-unavailable');
+  if (reason === 'volume-unavailable') return t('executor.automation.error.volume-unavailable');
+  if (reason === 'vwap-size-invalid') return t('executor.automation.error.vwap-size-invalid');
+  if (reason === 'qty-step-unavailable') return t('executor.automation.error.qty-step-unavailable');
+  if (reason === 'contract-size-unavailable') return t('executor.automation.error.contract-size-unavailable');
+  if (reason === 'settlement-mismatch') return t('executor.automation.error.settlement-mismatch');
+  if (reason === 'invalid-reduce-only') return t('executor.automation.error.invalid-reduce-only');
+  if (reason === 'opposite-position') return t('executor.automation.error.opposite-position');
+  if (reason === 'leverage-unavailable') return t('executor.automation.error.leverage-unavailable');
+  if (reason === 'reduce-only-unavailable') return t('executor.automation.error.reduce-only-unavailable');
+  if (reason === 'order-spec-invalid') return t('executor.automation.error.order-spec-invalid');
+  if (reason === 'price-not-on-step') return t('executor.automation.error.price-not-on-step');
+  if (reason === 'qty-not-on-step') return t('executor.automation.error.qty-not-on-step');
+  if (reason === 'limit-unavailable') return t('executor.automation.error.limit-unavailable');
+  return undefined;
+}
+
+function automationFailure(t: Translate, error: unknown): string {
+  if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
+    return automationProblem(t, error.code) ?? error.message;
+  }
+  return describeError(error);
 }
 
 function progressText(t: Translate, item: AutomationView): string {
@@ -75,93 +132,203 @@ function progressText(t: Translate, item: AutomationView): string {
   return parts.join(' · ');
 }
 
-function AutomationEditor({ t, executors, busy, start }: {
+function matchesDraft(draft: AutomationStart, preview: AutomationPreview): boolean {
+  const { instrument, contract, plan } = draft;
+  if (!preview || preview.accountId !== draft.accountId || preview.instrument?.venue !== instrument.venue
+    || preview.instrument.market !== instrument.market || preview.instrument.ticker !== instrument.ticker
+    || preview.contract?.direction !== contract?.direction || preview.contract?.leverage !== contract?.leverage
+    || preview.contract?.reduceOnly !== contract?.reduceOnly || (draft.budget !== undefined && preview.budget !== draft.budget)
+    || !['contract', 'coin', 'share'].includes(preview.unit) || !preview.currency || !preview.reserveCurrency
+    || !Number.isFinite(preview.budget) || !Number.isFinite(preview.notional) || !Number.isFinite(preview.reserved)
+    || preview.budget <= 0 || preview.notional > preview.budget * (1 + 8 * Number.EPSILON)
+    || preview.notional <= 0 || preview.reserved < 0) return false;
+  try {
+    const checked = parseAutomationPlan(preview.plan);
+    return Object.entries(plan).every(([field, value]) => Reflect.get(checked, field) === value)
+      && (checked.kind !== 'vwap' || checked.slices !== undefined);
+  } catch { return false; }
+}
+
+function ReviewAmounts({ t, draft }: { t: Translate; draft: ReviewedAutomation }): ReactElement {
+  const preview = draft.reviewed;
+  if (!preview) {
+    const estimated = Number(automationBudget(draft.plan).toPrecision(12));
+    return <p>{t('executor.automation.budget', { value: estimated })}</p>;
+  }
+  const { plan, budget, notional, reserved, currency, reserveCurrency, step, priceStep, leverageMax } = preview;
+  const unit = t(`executor.ticket.unit.${preview.unit}`);
+  return <>
+    <p>{t('executor.automation.amounts', { notional, budget, currency, reserved, reserveCurrency })}</p>
+    <p>{[
+      t('executor.automation.unit', { unit }),
+      step !== undefined && t('executor.automation.step', { value: step }),
+      priceStep !== undefined && t('executor.automation.priceStep', { value: priceStep }),
+      leverageMax !== undefined && t('executor.automation.leverageMax', { value: leverageMax }),
+    ].filter(Boolean).join(' · ')}</p>
+    {plan.kind === 'vwap' && plan.slices && <details>
+      <summary>{t('executor.automation.slices', { count: plan.slices.length, unit })}</summary>
+      <p data-auto-slices>{plan.slices.join(' · ')}</p>
+    </details>}
+  </>;
+}
+
+function AutomationEditor({ t, sessionId, executors, busy, start }: {
   t: Translate;
+  sessionId: string;
   executors: MarketExecutor[];
   busy: boolean;
-  start(command: AutomationStart): void;
+  start(command: ReviewedAutomation): void;
 }): ReactElement {
   const [accountId, setAccountId] = useState(executors[0]!.accountId);
   const [selectedTicker, setSelectedTicker] = useState('');
   const [kind, setKind] = useState<Kind>('grid');
-  const [side, setSide] = useState<'buy' | 'sell'>('buy');
+  const [cashSide, setCashSide] = useState<'buy' | 'sell'>('buy');
+  const [position, setPosition] = useState<'long' | 'short'>('long');
+  const [reduceOnly, setReduceOnly] = useState(false);
   const [direction, setDirection] = useState<'above' | 'below'>('above');
-  const [review, setReview] = useState<AutomationStart>();
-  const [invalid, setInvalid] = useState(false);
+  const [review, setReview] = useState<ReviewedAutomation>();
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState('');
   const executor = executors.find((entry) => entry.accountId === accountId)!;
   const live = executor.mode === 'live';
+  const derivative = isAutomationContractMarket(executor.marketType);
+  const canReduce = kind !== 'grid' && kind !== 'dca';
+  const vwap = kind === 'vwap';
   const scheduled = kind === 'dca' || kind === 'twap';
-  const field = (name: string, min = 0, max?: number) => (
+  const field = (name: string, min = 0, max?: number, label = t(`executor.automation.${name}`)) => (
     <label data-auto-field>
-      <span>{t(`executor.automation.${name}`)}</span>
+      <span>{label}</span>
       <Input name={name} type="number" min={min} max={max} step={min === 1 ? 1 : 'any'} required />
     </label>
   );
-  const prepare = (form: HTMLFormElement): void => {
+  const prepare = async (form: HTMLFormElement): Promise<void> => {
     const values = new FormData(form);
     const n = (field: string): number => Number(values.get(field));
     const ticker = executor.tickers.length ? selectedTicker : String(values.get('ticker') ?? '').trim();
     const qty = n('qty');
     const price = n('price');
-    const slices = { count: n('count'), intervalMs: n('interval') * 1000 };
+    const contract: AutomationContract | undefined = derivative
+      ? { direction: position, reduceOnly: canReduce && reduceOnly, leverage: n('leverage') }
+      : undefined;
+    const side = contract ? automationSide(contract) : cashSide;
+    const slices = { count: n('count'), intervalMs: n('interval') * (vwap ? 60_000 : 1000) };
     const input = kind === 'grid'
       ? { kind, qty, lower: n('lower'), upper: n('upper'), levels: n('levels'), cycles: n('cycles') }
       : kind === 'condition'
         ? { kind, qty, price, threshold: n('threshold'), direction, side }
-        : { kind, qty, price, ...slices, ...(kind === 'twap' ? { side } : {}) };
+        : { kind, qty, price, ...slices, ...(kind === 'dca' ? {} : { side }) };
+    let draft: AutomationStart;
     try {
       const plan = parseAutomationPlan(input);
-      if (!isAutomationTicker(ticker)) { setInvalid(true); return; }
-      setInvalid(false);
+      parseAutomationContract(executor.marketType, plan, contract);
+      const budget = parseAutomationBudget(values.get('budget') === '' ? undefined : n('budget'));
+      if (!isAutomationTicker(ticker)) { setError(t('executor.automation.invalid')); return; }
+      if (derivative && budget === undefined) { setError(t('executor.automation.requiredBudget')); return; }
+      if (!derivative && budget !== undefined && budget * (1 + 8 * Number.EPSILON) < automationBudget(plan)) {
+        setError(t('executor.automation.lowBudget'));
+        return;
+      }
+      setError('');
       // The reviewed request keeps its id for retries, including a dropped POST response.
-      setReview({ id: crypto.randomUUID(), accountId, instrument: { venue: executor.venue, market: executor.marketType, ticker }, plan });
+      draft = {
+        id: crypto.randomUUID(), accountId, instrument: { venue: executor.venue, market: executor.marketType, ticker }, plan,
+        ...(contract ? { contract } : {}), ...(budget !== undefined ? { budget } : {}),
+      };
     } catch {
-      setInvalid(true);
+      setError(t('executor.automation.invalid'));
+      return;
     }
+    if (!derivative && !vwap) { setReview(draft); return; }
+    setChecking(true);
+    try {
+      const { preview } = await previewSessionAutomation(sessionId, draft);
+      if (!matchesDraft(draft, preview)) {
+        setError(t('executor.automation.previewFailed'));
+        return;
+      }
+      setReview({ ...draft, reviewed: preview });
+    } catch (reason) {
+      setError(t('executor.automation.failed', { error: automationFailure(t, reason) }));
+    } finally { setChecking(false); }
   };
   return (
     <>
       <form hidden={review !== undefined} onSubmit={(event) => {
         event.preventDefault();
-        if (!review) prepare(event.currentTarget);
+        if (!review && !checking) void prepare(event.currentTarget);
       }}>
-        <Choice label={t('executor.automation.account')} value={accountId}
-          options={executors.map((entry) => ({ id: entry.accountId, label: accountText(t, entry) }))}
-          onChange={(id) => { setAccountId(id); setSelectedTicker(''); }} />
-        <div data-auto-fields key={accountId}>
-          <Choice<Kind> label={t('executor.automation.kind')} value={kind} onChange={setKind}
-            options={(['grid', 'condition', 'dca', 'twap'] as const).map((id) => ({ id, label: t(`executor.automation.${id}`) }))} />
-          {executor.tickers.length ? <Choice label={t('executor.automation.ticker')}
-            value={selectedTicker || t('executor.automation.pick')} onChange={setSelectedTicker}
-            options={executor.tickers.map((id) => ({ id, label: id }))} /> : <label data-auto-field>
-            <span>{t('executor.automation.ticker')}</span>
-            <Input name="ticker" required maxLength={100} autoComplete="off" spellCheck={false} />
-          </label>}
-        </div>
-        <div data-auto-fields key={kind + ':' + accountId}>
-          {kind === 'grid' && <>{field('lower')}{field('upper')}{field('levels', 1, 100)}{field('cycles', 1, 1000)}</>}
-          {kind === 'condition' && <>
-            <Choice<'above' | 'below'> label={t('executor.automation.direction')} value={direction} onChange={setDirection}
-              options={(['above', 'below'] as const).map((id) => ({ id, label: t(`executor.automation.${id}`) }))} />
-            {field('threshold')}
-          </>}
-          {(kind === 'condition' || kind === 'twap') &&
-            <Choice<'buy' | 'sell'> label={t('executor.ticket.side')} value={side} onChange={setSide}
-              options={(['buy', 'sell'] as const).map((id) => ({ id, label: t(`executor.ticket.side.${id}`) }))} />}
-          {field('qty')}
-          {kind !== 'grid' && field('price')}
-          {scheduled && <>{field('count', 1, 1000)}{field('interval', 1, 31_536_000)}</>}
-        </div>
-        <p>{t(`executor.automation.${scheduled ? 'schedule' : kind}.help`)}</p>
-        <p>{t('executor.automation.scope')}</p>
-        {invalid && <p role="alert">{t('executor.automation.invalid')}</p>}
-        <Button size="sm" type="submit" variant="outline" disabled={busy}>{t('executor.automation.review')}</Button>
+        <fieldset disabled={checking}>
+          <Choice label={t('executor.automation.account')} value={accountId}
+            options={executors.map((entry) => ({ id: entry.accountId, label: accountText(t, entry) }))}
+            onChange={(id) => {
+              setAccountId(id); setSelectedTicker(''); setPosition('long'); setReduceOnly(false); setCashSide('buy'); setError('');
+            }} />
+          <div data-auto-fields key={accountId}>
+            <Choice<Kind> label={t('executor.automation.kind')} value={kind}
+              onChange={(value) => { setKind(value); setReduceOnly(false); setError(''); }}
+              options={(['grid', 'condition', 'dca', 'twap', 'vwap'] as const).map((id) => ({
+                id, label: id === 'dca' && derivative ? t('executor.automation.dcaContract') : t(`executor.automation.${id}`),
+              }))} />
+            {executor.tickers.length ? <Choice label={t('executor.automation.ticker')}
+              value={selectedTicker || t('executor.automation.pick')} onChange={setSelectedTicker}
+              options={executor.tickers.map((id) => ({ id, label: id }))} /> : <label data-auto-field>
+              <span>{t('executor.automation.ticker')}</span>
+              <Input name="ticker" required maxLength={100} autoComplete="off" spellCheck={false} />
+            </label>}
+          </div>
+          <div data-auto-fields key={kind + ':' + accountId}>
+            {derivative && <>
+              <Choice<'long' | 'short'> label={t('executor.automation.position')} value={position} onChange={setPosition}
+                options={(['long', 'short'] as const).map((id) => ({ id, label: t(`executor.ticket.position.${id}`) }))} />
+              {field('leverage', 1, 125, t('executor.ticket.leverage'))}
+              {canReduce && <div data-auto-field>
+                <span>{t('executor.automation.reduceOnly')}</span>
+                <div><Switch label={t('executor.automation.reduceOnly')} checked={reduceOnly} onChange={setReduceOnly} /></div>
+              </div>}
+            </>}
+            {kind === 'grid' && <>{field('lower')}{field('upper')}{field('levels', 1, 100)}{field('cycles', 1, 1000)}</>}
+            {kind === 'condition' && <>
+              <Choice<'above' | 'below'> label={t('executor.automation.direction')} value={direction} onChange={setDirection}
+                options={(['above', 'below'] as const).map((id) => ({ id, label: t(`executor.automation.${id}`) }))} />
+              {field('threshold')}
+            </>}
+            {!derivative && canReduce &&
+              <Choice<'buy' | 'sell'> label={t('executor.ticket.side')} value={cashSide} onChange={setCashSide}
+                options={(['buy', 'sell'] as const).map((id) => ({ id, label: t(`executor.ticket.side.${id}`) }))} />}
+            {field('qty', 0, undefined, t(vwap ? 'executor.automation.totalQty' : 'executor.automation.qty'))}
+            {kind !== 'grid' && field('price')}
+            {scheduled && <>{field('count', 1, 1000)}{field('interval', 1, 31_536_000)}</>}
+            {vwap && <>
+              <label data-auto-field>
+                <span>{t('executor.automation.vwapCount')}</span>
+                <Input name="count" type="number" min={2} max={1000} step={1} required />
+              </label>
+              <label data-auto-field>
+                <span>{t('executor.automation.minutes')}</span>
+                <Input name="interval" type="number" min={1} step={1} defaultValue={1} required />
+              </label>
+            </>}
+            <label data-auto-field>
+              <span>{t(derivative ? 'executor.automation.requiredBudget' : 'executor.automation.optionalBudget')}</span>
+              <Input name="budget" type="number" min={0} step="any" required={derivative} />
+            </label>
+          </div>
+          <p>{kind === 'grid' && derivative ? t('executor.automation.grid.contract') :
+            t(`executor.automation.${scheduled ? 'schedule' : kind}.help`)}</p>
+          <p>{t(derivative ? 'executor.automation.contractBudget' : 'executor.automation.cashBudget')}</p>
+          <p>{t('executor.automation.scope')}</p>
+          {error && <p role="alert">{error}</p>}
+          <Button size="sm" type="submit" variant="outline" disabled={busy || checking}>
+            {t(checking ? 'executor.automation.checking' : 'executor.automation.review')}
+          </Button>
+        </fieldset>
       </form>
       {review && <div data-auto-review>
-        <b>{t(`executor.automation.${review.plan.kind}`)} · {review.instrument.ticker}</b>
+        <b>{strategyLabel(t, review)} · {review.instrument.ticker}</b>
         <div>{accountText(t, executor)}</div>
-        <p>{planSummary(t, review.plan)}</p>
-        <p>{t('executor.automation.budget', { value: Number(automationBudget(review.plan).toPrecision(12)) })}</p>
+        <PlanFacts t={t} item={review} />
+        <ReviewAmounts t={t} draft={review} />
+        {derivative && <p data-auto-warning>{t('executor.automation.contractRisk')}</p>}
         {live && <p data-auto-warning>{t('executor.automation.liveRisk')}</p>}
         <p>{t('executor.automation.scope')}</p>
         <p>{t('executor.automation.stopHint')}</p>
@@ -245,8 +412,7 @@ function StrategyList({ t, executors, sessionId }: {
       setItems((old) => [item, ...(old ?? []).filter((row) => row.id !== item.id)]);
       if (command.action === 'start') setEditing(false);
     } catch (error) {
-      const detail = describeError(error);
-      setWriteError(detail.includes('automation-conflict') ? t('executor.automation.conflict') : detail);
+      setWriteError(automationFailure(t, error));
     } finally {
       writing.current = false;
       setBusy(false);
@@ -260,16 +426,17 @@ function StrategyList({ t, executors, sessionId }: {
   const row = (item: AutomationView) => (
     <div key={item.id} data-auto-item={item.status}>
       <div data-auto-row>
-        <b>{item.instrument.ticker} · {t(`executor.automation.${item.plan.kind}`)}</b>
+        <b>{item.instrument.ticker} · {strategyLabel(t, item)}</b>
         <span>{t(`executor.automation.${item.status}`)}</span>
         {item.status === 'running' &&
           <Button type="button" variant="outline" size="sm" disabled={busy}
             onClick={() => void submit({ action: 'stop', id: item.id })}>{t('executor.automation.stop')}</Button>}
       </div>
       <div>{accountText(t, executors.find((executor) => executor.accountId === item.accountId)!)}</div>
-      <div>{planSummary(t, item.plan)}</div>
+      <PlanFacts t={t} item={item} />
       <div>{progressText(t, item)}</div>
-      {item.reason && <div data-auto-warning>{blockedReason(t, item.reason)}</div>}
+      {item.reason && <div data-auto-warning>{automationProblem(t, item.reason) ??
+        t('executor.automation.checkOrders', { reason: item.reason })}</div>}
     </div>
   );
 
@@ -283,7 +450,7 @@ function StrategyList({ t, executors, sessionId }: {
           {editing ? t('close') : t('executor.automation.new')}
         </Button>
       </div>
-      {editing && <AutomationEditor t={t} executors={executors} busy={busy}
+      {editing && <AutomationEditor t={t} sessionId={sessionId} executors={executors} busy={busy}
         start={(command) => void submit({ action: 'start', ...command })} />}
       {(writeError || readError) && <p role="alert">{t('executor.automation.failed', { error: writeError || readError })}</p>}
       {active.length > 0 && <div data-auto-warning>{t('executor.automation.stopHint')}</div>}

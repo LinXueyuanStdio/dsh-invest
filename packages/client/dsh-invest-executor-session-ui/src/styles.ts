@@ -1190,6 +1190,8 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-automation b { color: var(--ex-text); font-weight: 600; }
 .dsh-invest-executor-session-automation p { margin: 0; }
 .dsh-invest-executor-session-automation summary { cursor: pointer; }
+.dsh-invest-executor-session-automation fieldset { display: grid; gap: 8px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.dsh-invest-executor-session-automation [data-auto-slices] { max-height: 10em; overflow-y: auto; font-family: var(--ex-mono); }
 .dsh-invest-executor-session-automation [data-auto-row] { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .dsh-invest-executor-session-automation [data-auto-row] b { margin-right: auto; }
 .dsh-invest-executor-session-automation form:not([hidden]),
@@ -1207,8 +1209,8 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-automation [data-auto-field] { display: grid; min-width: 0; gap: 3px; align-content: start; }
 .dsh-invest-executor-session-automation [data-auto-field] > * { min-width: 0; }
-.dsh-invest-executor-session-automation [data-auto-field] button { width: 100%; justify-content: space-between; }
-.dsh-invest-executor-session-automation [data-auto-field] button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-automation [data-auto-field] button[aria-haspopup] { width: 100%; justify-content: space-between; }
+.dsh-invest-executor-session-automation [data-auto-field] button[aria-haspopup] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-invest-executor-session-automation [data-auto-warning],
 .dsh-invest-executor-session-automation [data-auto-item="blocked"] [data-auto-row] span { color: var(--ex-amber); }
 .dsh-invest-executor-session-automation [data-auto-item="running"] [data-auto-row] span { color: var(--ex-green); }

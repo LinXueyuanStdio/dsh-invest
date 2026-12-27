@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SessionAutomations } from '../../src/client/components/session-automations.tsx';
 import { translatorFor } from '../../src/client/i18n.ts';
 import type { AutomationStart, AutomationView } from '../../src/shared/trading/automation.ts';
+import type { AutomationPreview } from '../../src/shared/trading/automation-preview.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
 function render(mode: 'paper' | 'live', marketType = 'spot', locale: 'en' | 'zh' = 'en', tickers: string[] = [], stopped = false) {
@@ -36,20 +37,29 @@ function fill(fields: Record<string, string>) {
   }
 }
 
-async function setup(mode: 'paper' | 'live', failOnce = false) {
-  const writes: Array<{ action: string } & Partial<AutomationStart>> = [];
+async function setup(mode: 'paper' | 'live', failOnce = false, market = 'spot', mismatched = false) {
+  const writes: Array<{ action: string; reviewed?: AutomationPreview } & Partial<AutomationStart>> = [];
   let items: AutomationView[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url !== '/dsh-invest/executor-sessions/' + mode + '/automations') throw new Error('unexpected-url');
     if (init.method !== 'POST') return Response.json({ items });
     const body = JSON.parse(String(init.body));
     writes.push(body);
+    if (body.action === 'preview') {
+      const { accountId, contract, instrument, plan, budget } = body;
+      return Response.json({ preview: {
+        accountId: mismatched ? 'other' : accountId, contract, instrument,
+        plan: plan.kind === 'vwap' ? { ...plan, slices: [1, 2] } : plan,
+        budget: budget ?? 300, notional: 300, reserved: contract?.reduceOnly ? 0 : 0.003, currency: 'USD',
+        reserveCurrency: 'BTC', unit: 'contract', step: 1, priceStep: 0.5, leverageMax: 25,
+      } });
+    }
     if (failOnce && writes.length === 1) throw new Error('timeout');
     const item = body.action === 'stop' ? { ...items[0], status: 'stopped' } : { ...body, status: 'running' };
     items = [item];
     return Response.json({ item });
   });
-  page = mount(render(mode));
+  page = mount(render(mode, market));
   await flush(() => {});
   await click('New strategy');
   return writes;
@@ -106,8 +116,93 @@ it('keeps invalid grid ranges local and hides unsupported accounts', async () =>
   expect(page.query('[role=alert]')).toBeTruthy();
   expect(page.query('[data-auto-review]')).toBeNull();
   expect(writes).toEqual([]);
-  page.rerender(render('paper', 'linear-usdt'));
+  page.rerender(render('paper', 'prediction'));
   expect(page.query('[data-automation]')).toBeNull();
+});
+
+it.each([
+  ['inverse-btc', 'Grid', { lower: '100', upper: '120', levels: '3', cycles: '2' }, 'grid', false],
+  ['linear-usdt', 'Recurring entry', { price: '100', count: '3', interval: '60' }, 'dca', false],
+  ['perp', 'Price trigger', { price: '100', threshold: '101' }, 'condition', true],
+  ['linear-usdc', 'TWAP slices', { price: '100', count: '3', interval: '60' }, 'twap', true],
+  ['inverse-btc', 'VWAP slices', { price: '100', count: '2', interval: '5' }, 'vwap', true],
+] as const)('reviews %s %s using the correct short position intent before live start', async (market, label, values, kind, reduceOnly) => {
+  const writes = await setup('live', false, market);
+  if (label !== 'Grid') {
+    await click('Grid');
+    await click(label);
+  }
+  await click('Long');
+  await click('Short');
+  const toggle = page.query('[role=switch]') as HTMLElement | null;
+  if (reduceOnly) await flush(() => { toggle!.click(); });
+  else expect(toggle).toBeNull();
+  fill({ ticker: 'BTC/USD', qty: kind === 'vwap' ? '3' : '1', leverage: '5', budget: '400', ...values });
+  await click('Review strategy');
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    action: 'preview', budget: 400, contract: { direction: 'short', reduceOnly, leverage: 5 },
+    plan: { kind, ...(reduceOnly ? { side: 'buy' } : {}) },
+  });
+  expect(writes[0]?.confirmLive).toBeUndefined();
+  const review = page.query('[data-auto-review]')?.textContent;
+  expect(review).toContain('300 USD');
+  expect(review).toContain(reduceOnly ? '0 BTC' : '0.003 BTC');
+  expect(review).toContain('Qty unit contracts');
+  expect(review).toContain(reduceOnly ? 'Short · 5× · Reduce only · Buy' : 'Short · 5× · Open · Sell');
+  if (kind === 'vwap') {
+    expect(writes[0]?.plan).toMatchObject({ intervalMs: 300000 });
+    expect(page.query('[data-auto-slices]')?.textContent).toBe('1 · 2');
+  }
+  await click('Start live trading');
+  expect(writes[1]).toMatchObject({ action: 'start', confirmLive: true, id: writes[0]?.id, reviewed: {
+    accountId: 'acct-A', budget: 400, plan: { kind, ...(kind === 'vwap' ? { slices: [1, 2] } : {}) },
+  } });
+  expect(writes[1]?.plan).not.toHaveProperty('slices');
+});
+
+it('requires an explicit contract budget and refuses a preview from a different account', async () => {
+  const writes = await setup('live', false, 'linear-usdt', true);
+  fill({ ticker: 'BTC/USDT', lower: '50', upper: '55', levels: '1', cycles: '1', qty: '1', leverage: '3' });
+  await click('Review strategy');
+  expect(writes).toHaveLength(0);
+  fill({ budget: '350' });
+  await click('Review strategy');
+  expect(writes).toHaveLength(1);
+  expect(page.query('[role=alert]')?.textContent).toContain('Preview mismatch');
+  expect(page.query('[data-auto-review]')).toBeNull();
+});
+
+it('checks spot VWAP budget and keeps host-calculated slices out of the request plan', async () => {
+  const writes = await setup('paper');
+  await click('Grid');
+  await click('VWAP slices');
+  fill({ ticker: 'AAPL', price: '100', qty: '3', count: '2', budget: '200' });
+  await click('Review strategy');
+  expect(writes).toHaveLength(0);
+  expect(page.query('[role=alert]')?.textContent).toContain('exceeds the budget');
+  fill({ budget: '300' });
+  await click('Review strategy');
+  await click('Confirm start');
+  expect(writes[1]).toMatchObject({
+    action: 'start', budget: 300,
+    plan: { kind: 'vwap', qty: 3, count: 2, price: 100, side: 'buy', intervalMs: 60_000 },
+    reviewed: { plan: { slices: [1, 2] } },
+  });
+  expect(writes[1]).not.toHaveProperty('contract');
+});
+
+it('keeps the draft editable when a required volume preview is unavailable', async () => {
+  const writes = await setup('paper');
+  await click('Grid');
+  await click('VWAP slices');
+  fill({ ticker: 'AAPL', price: '100', qty: '3', count: '2' });
+  vi.stubGlobal('fetch', async () => Response.json({ code: 'volume-unavailable' }, { status: 400 }));
+  await click('Review strategy');
+  expect(page.query('[role=alert]')?.textContent).toContain('Not enough closed bars');
+  expect(page.query('[data-auto-review]')).toBeNull();
+  expect((page.query('input[name=ticker]') as HTMLInputElement).value).toBe('AAPL');
+  expect(writes).toHaveLength(0);
 });
 
 it('reads restored activity, restricts the ticket to the account instruments and clears it on stop', async () => {
