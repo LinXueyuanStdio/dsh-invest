@@ -1203,6 +1203,31 @@ describe('lake 事实读接口', () => {
     expect(locked.status).toBe(409);
   });
 
+  it('日线末端已就绪仍报告内部缺段，补索引和缓存读取的标的数一致', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const market = { venue: 'binance', marketType: 'usdm' };
+    const deps = lakeDeps(root, cache, {
+      market: () => createMarket({ ...market, kinds: ['trade'], timeframes: ['1d'], calendar: ALWAYS_OPEN_CALENDAR }),
+    });
+    const last = Math.floor(NOW / DAY) * DAY - DAY;
+    cache.replaceInstruments([{
+      ...market, schemaVersion: 1, symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: last - 4 * DAY }],
+    }], NOW);
+    await recordBars({ root, cache, warn: () => {}, now: () => NOW },
+      { ...market, symbol: 'AAA', kind: 'trade', tf: '1d' },
+      [bar(last - 2 * DAY, 1, 1, 1, 1), bar(last, 1, 1, 1, 1)]);
+    const route = '/lake/markets/binance/usdm/coverage';
+    for (const method of ['POST', 'GET']) {
+      const res = fakeRes();
+      await handleLakeRoute(req(method, route), res, route, deps);
+      expect(res.status).toBe(200);
+      const { overall, gaps } = JSON.parse(res.body);
+      expect(overall).toEqual({ done: 1, total: 1, pct: 100 });
+      expect(gaps).toMatchObject([{ kind: 'trade', tf: '1d', symbols: 1, segments: 1 }]);
+    }
+  });
+
   it('markets 带标的数/能力/日历/健康；symbols 支持搜索与分页', async () => {
     const root = await freshRoot();
     const cache = openCache(root);

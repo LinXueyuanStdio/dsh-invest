@@ -1538,6 +1538,7 @@ export async function handleLakeRoute(
     }
     const ready = new Map<string, number>();
     const segmentsByCell = new Map<string, number>();
+    const readyWithGaps = new Map<string, number>();
     const bytesByCell = new Map<string, number>();
     const resolver = {
       ...resolverDepsOf(deps),
@@ -1551,6 +1552,7 @@ export async function handleLakeRoute(
       if (key === undefined || key.venue !== venue || key.marketType !== marketType) continue;
       const cellId = `${key.kind}:${key.tf}`;
       let { lastTs, bytes } = state;
+      let missing = 0;
       if (reindex) {
         // 只核对已有数据跨度内的缺段。上市前、下载窗口外的历史不算缺口。
         // 就绪与 GET、安装列表一样看最近两天的水位，不能要求从 1970 年连续至今。
@@ -1559,10 +1561,14 @@ export async function handleLakeRoute(
         });
         lastTs = summary?.lastTs ?? 0;
         bytes = summary?.bytes ?? 0;
-        const missing = segments.filter((segment) => segment.status === 'missing').length;
+        missing = segments.filter((segment) => segment.status === 'missing').length;
         segmentsByCell.set(cellId, (segmentsByCell.get(cellId) ?? 0) + missing);
       }
-      if (lastTs >= (key.tf === '1d' ? dailyFloor : recentFloor)) ready.set(cellId, (ready.get(cellId) ?? 0) + 1);
+      if (lastTs >= (key.tf === '1d' ? dailyFloor : recentFloor)) {
+        ready.set(cellId, (ready.get(cellId) ?? 0) + 1);
+        // 未就绪的标的已计入 total - done，只补计水位达标但历史有缺段的标的。
+        if (missing > 0) readyWithGaps.set(cellId, (readyWithGaps.get(cellId) ?? 0) + 1);
+      }
       bytesByCell.set(cellId, (bytesByCell.get(cellId) ?? 0) + (Number.isFinite(bytes) ? bytes : 0));
     }
     const cells = market.kinds.flatMap((kind) => market.timeframes.map((tf) => {
@@ -1571,12 +1577,12 @@ export async function handleLakeRoute(
     }));
     const overallDone = cells.reduce((sum, cell) => sum + cell.done, 0);
     const overallTotal = symbols * market.kinds.length * market.timeframes.length;
-    const gaps = cells
-      .filter((cell) => cell.done < cell.total)
-      .map((cell) => ({
-        kind: cell.kind, tf: cell.tf, symbols: cell.total - cell.done,
-        segments: segmentsByCell.get(`${cell.kind}:${cell.tf}`) ?? 0, bytes: cell.bytes,
-      }));
+    const gaps = cells.flatMap(({ kind, tf, total, done, bytes }) => {
+      const cellId = `${kind}:${tf}`;
+      const affected = Math.max(0, total - done) + (readyWithGaps.get(cellId) ?? 0);
+      const segments = segmentsByCell.get(cellId) ?? 0;
+      return affected || segments ? [{ kind, tf, symbols: affected, segments, bytes }] : [];
+    });
     const payload = {
       venue,
       marketType,
