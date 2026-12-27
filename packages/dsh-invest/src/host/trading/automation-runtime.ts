@@ -3,9 +3,11 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ActionCall, PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ComposedAccount, ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import {
-  initialAutomationState, isAutomationMarket, isAutomationTicker, parseAutomationPlan, parseAutomationState, stepAutomation,
-  type AutomationOrder, type AutomationStart, type AutomationState, type AutomationView,
+  automationSide, initialAutomationState, isAutomationMarket, isAutomationTicker, parseAutomationBudget,
+  parseAutomationContract, parseAutomationPlan, parseAutomationState, stepAutomation,
+  type AutomationOrder, type AutomationPlacement, type AutomationPlan, type AutomationStart, type AutomationState, type AutomationView,
 } from '../../shared/trading/automation.ts';
+import type { AutomationPreview } from '../../shared/trading/automation-preview.ts';
 import { instrumentKeyOf } from '../../shared/trading/types.ts';
 
 export type { AutomationStart, AutomationView };
@@ -21,10 +23,13 @@ interface AutomationPorts {
   read(id: string): Promise<readonly ExecutorEvent[]>;
   append(id: string, event: PendingExecutorEvent): Promise<void>;
   submit(id: string, call: ActionCall): Promise<{ readonly ok: boolean }>;
+  prepare?(id: string, input: AutomationStart, active: readonly AutomationView[]): Promise<AutomationPreview>;
+  checkOrder?(id: string, entry: AutomationView, order: AutomationPlacement, active: readonly AutomationView[]): Promise<void>;
   now?(): number;
 }
 
 export interface AutomationRuntime {
+  preview(id: string, input: unknown): Promise<AutomationPreview>;
   start(id: string, input: unknown): Promise<AutomationView>;
   stop(id: string, automationId: string): Promise<AutomationView>;
   list(id: string): Promise<readonly AutomationView[]>;
@@ -43,17 +48,46 @@ function row(value: unknown): Row {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 }
 
-function definition(input: unknown): Omit<AutomationStart, 'confirmLive'> {
-  const { id, accountId, instrument, plan } = row(input);
+function definition(input: unknown): AutomationStart {
+  const data = row(input);
+  const { id, accountId, instrument } = data;
   const { venue, market, ticker } = row(instrument);
   if (typeof id !== 'string' || !UUID.test(id) || typeof accountId !== 'string' || !accountId
     || typeof venue !== 'string' || !venue || typeof market !== 'string' || !isAutomationMarket(market)
     || !isAutomationTicker(ticker)) fail('bad-args');
   try {
-    return { id: id.toLowerCase(), accountId, instrument: { venue, market, ticker }, plan: parseAutomationPlan(plan) };
+    const plan = parseAutomationPlan(data.plan);
+    const contract = parseAutomationContract(market, plan, data.contract);
+    const budget = parseAutomationBudget(data.budget);
+    if (contract && budget === undefined) fail('bad-args');
+    return {
+      id: id.toLowerCase(), accountId, instrument: { venue, market, ticker }, plan,
+      ...(contract ? { contract } : {}), ...(budget === undefined ? {} : { budget }),
+    };
   } catch {
     fail('bad-args');
   }
+}
+
+/** 历史量拆出的份额由宿主冻结到检查点，重试不能要求客户端再算一遍。 */
+function requestedPlan(plan: AutomationPlan): AutomationPlan {
+  if (plan.kind !== 'vwap') return plan;
+  const { slices: _slices, ...request } = plan;
+  return request;
+}
+
+function requiresReview(spec: AutomationStart): boolean {
+  return spec.contract !== undefined || spec.plan.kind === 'vwap';
+}
+
+function reservation(spec: AutomationStart, reserved: unknown, reserveCurrency: unknown, notional: unknown) {
+  if (!requiresReview(spec) && spec.budget === undefined && reserved === undefined
+    && reserveCurrency === undefined && notional === undefined) return {};
+  if (spec.budget === undefined || typeof reserved !== 'number' || !Number.isFinite(reserved) || reserved < 0
+    || typeof reserveCurrency !== 'string' || !reserveCurrency.trim()
+    || typeof notional !== 'number' || !Number.isFinite(notional) || notional <= 0) fail('preview-unavailable');
+  if (notional > spec.budget * (1 + 8 * Number.EPSILON)) fail('budget-exceeded');
+  return { reserved, reserveCurrency, notional };
 }
 
 function accountOf(ports: AutomationPorts, header: ExecutorSessionHeader, { accountId, instrument }: AutomationStart): ComposedAccount {
@@ -97,7 +131,8 @@ function checkpoints(events: readonly ExecutorEvent[]): Map<string, Checkpoint> 
         fail('automation-invalid-state');
       }
       result.set(id, {
-        ...spec, status, state: parseAutomationState(spec.plan, data.state),
+        ...spec, status, state: parseAutomationState(spec.plan, data.state, spec.contract),
+        ...reservation(spec, data.reserved, data.reserveCurrency, data.notional),
         ...(typeof reason === 'string' ? { reason } : {}),
       });
     } catch {
@@ -154,6 +189,35 @@ function facts(events: readonly ExecutorEvent[]) {
   return { orders, failed, latched, settled };
 }
 
+type Book = ReturnType<typeof facts>;
+
+/** 已停用/阻断的策略在交易所仍有挂单时继续占用预算，直到撤单或成交回报到达。 */
+function peers(
+  session: string, spec: AutomationStart, entries: Map<string, Checkpoint>, book: Book,
+): AutomationView[] {
+  const active: AutomationView[] = [];
+  for (const other of entries.values()) {
+    if (other.id === spec.id || other.accountId !== spec.accountId) continue;
+    if (other.status === 'running' || other.state.pending.some((slot) => {
+      const order = book.orders.get(orderKey(session, other.id, slot).clientOrderId);
+      return order && !['filled', 'canceled', 'rejected'].includes(String(order.status));
+    })) active.push(view(other));
+  }
+  return active;
+}
+
+function verifyLeg(entry: Checkpoint, order: AutomationPlacement) {
+  const { contract } = entry;
+  if (!contract) {
+    if (order.leverage !== undefined || order.reduceOnly !== undefined) fail('bad-args');
+    return;
+  }
+  // 合约的开平方向要从策略与订单两边校验，网格只有平仓腿允许反向。
+  const reduceOnly = entry.plan.kind === 'grid' ? order.side !== automationSide(contract) : contract.reduceOnly;
+  if (order.leverage !== contract.leverage || order.reduceOnly !== reduceOnly
+    || order.side !== automationSide({ ...contract, reduceOnly })) fail('bad-args');
+}
+
 /** 一个会话的启停和行情/时钟共用一条串行链；跨会话的写锁仍由会话宿主管理。 */
 export function createAutomationRuntime(ports: AutomationPorts): AutomationRuntime {
   const tails = new Map<string, Promise<unknown>>();
@@ -184,12 +248,59 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
     return entry;
   }
 
+  async function prepare(session: string, input: unknown, start: boolean) {
+    const spec = definition(input);
+    if (spec.plan.kind === 'vwap' && spec.plan.slices !== undefined) fail('bad-args');
+    const account = accountOf(ports, await running(session), spec);
+    if (start && account.mode === 'live' && row(input).confirmLive !== true) fail('live-confirm-required');
+    const events = await ports.read(session);
+    const entries = checkpoints(events);
+    const existing = entries.get(spec.id);
+    if (existing) {
+      const prior = definition(existing);
+      if (!start || !isDeepStrictEqual({ ...prior, plan: requestedPlan(prior.plan) },
+        { ...spec, ...(spec.budget === undefined && prior.budget !== undefined ? { budget: prior.budget } : {}) })) {
+        fail('automation-conflict');
+      }
+      return { existing } as const;
+    }
+    const book = facts(events);
+    if (book.latched) fail('kill-switch');
+    const active = peers(session, spec, entries, book);
+    if (active.some((other) => instrumentKeyOf(other.instrument) === instrumentKeyOf(spec.instrument))) {
+      fail('automation-conflict');
+    }
+    const reviewed = row(input).reviewed;
+    if (!ports.prepare || !ports.checkOrder) {
+      if (!start || requiresReview(spec) || spec.budget !== undefined || reviewed !== undefined) fail('preview-unavailable');
+      return { spec } as const;
+    }
+    const preview = await ports.prepare(session, spec, active);
+    const plan = parseAutomationPlan(preview.plan);
+    const budget = parseAutomationBudget(preview.budget);
+    if (budget === undefined || (spec.budget !== undefined && budget !== spec.budget)
+      || !isDeepStrictEqual(spec.plan, requestedPlan(plan)) || (plan.kind === 'vwap' && !plan.slices)
+      || preview.accountId !== spec.accountId || !isDeepStrictEqual(preview.instrument, spec.instrument)
+      || !isDeepStrictEqual(preview.contract, spec.contract)) fail('preview-changed');
+    const prepared = { ...spec, plan, budget };
+    const held = reservation(prepared, preview.reserved, preview.reserveCurrency, preview.notional);
+    // 通过 HTTP 往返时未提供的可选字段会被 JSON 省略，比较相同的 wire 表示。
+    if (start && (requiresReview(spec) || reviewed !== undefined)
+      && !isDeepStrictEqual(reviewed, preview) && !isDeepStrictEqual(reviewed, JSON.parse(JSON.stringify(preview)))) {
+      fail('preview-changed');
+    }
+    return { spec: { ...prepared, ...held }, preview } as const;
+  }
+
   async function advance(
-    header: ExecutorSessionHeader, entry: Checkpoint, book: ReturnType<typeof facts>, price?: Price,
+    header: ExecutorSessionHeader, entry: Checkpoint, book: Book, entries: Map<string, Checkpoint>, price?: Price,
   ): Promise<Checkpoint> {
     const session = header.sessionId;
     const block = (reason: string) => save(session, { ...entry, status: 'blocked', reason });
     if (book.latched) return block('kill-switch');
+    if ((requiresReview(entry) || entry.budget !== undefined) && (!ports.prepare || !ports.checkOrder)) {
+      return block('preview-unavailable');
+    }
     let account: ComposedAccount;
     try {
       account = accountOf(ports, header, entry);
@@ -216,9 +327,18 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
       && Number.isSafeInteger(price.at) && price.at <= at && at - price.at <= 60_000
       && Number.isFinite(price.close) && price.close > 0 ? price : undefined;
     const { order, ...decision } = stepAutomation(entry.plan, entry.state, {
-      now: at, orders, ...(sample ? { price: sample.close, priceAt: sample.at } : {}),
+      now: at, orders, contract: entry.contract, ...(sample ? { price: sample.close, priceAt: sample.at } : {}),
     });
     const next = { ...entry, ...decision };
+    if (order) {
+      try {
+        verifyLeg(entry, order);
+        await ports.checkOrder?.(session, view(entry), order, peers(session, entry, entries, book));
+      } catch (error) {
+        const code = row(error).code;
+        return block(typeof code === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(code) ? code : 'order-check-failed');
+      }
+    }
     if (!isDeepStrictEqual(next, entry)) await save(session, next);
     if (!order) return next;
     // 先记在途档位再提交。两个写入之间崩溃时恢复为待复核，绝不猜测委托未送达而补发。
@@ -230,6 +350,7 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
         args: {
           type: 'limit', instrument: entry.instrument, clientOrderId,
           side: order.side, qty: order.qty, price: order.price,
+          ...(entry.contract ? { leverage: order.leverage, reduceOnly: order.reduceOnly } : {}),
         },
         rationale: entry.plan.kind + ' ' + entry.id + ' / ' + order.slot,
       });
@@ -244,30 +365,19 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
   }
 
   return {
+    preview(session, input) {
+      return serialize(session, async () => {
+        const result = await prepare(session, input, false);
+        return result.preview ?? fail('preview-unavailable');
+      });
+    },
     start(session, input) {
       return serialize(session, async () => {
-        const spec = definition(input);
-        const account = accountOf(ports, await running(session), spec);
-        if (account.mode === 'live' && row(input).confirmLive !== true) fail('live-confirm-required');
-        const events = await ports.read(session);
-        const entries = checkpoints(events);
-        const existing = entries.get(spec.id);
-        if (existing) {
-          if (!isDeepStrictEqual(definition(existing), spec)) fail('automation-conflict');
-          return view(existing);
-        }
-        const book = facts(events);
-        if (book.latched) fail('kill-switch');
-        for (const other of entries.values()) {
-          if (other.accountId !== spec.accountId || instrumentKeyOf(other.instrument) !== instrumentKeyOf(spec.instrument)) continue;
-          if (other.status === 'running') fail('automation-conflict');
-          // 停止只停止补单，尚在交易所的挂单仍然会成交。等撤单/成交确认后才允许新计划接手。
-          for (const slot of other.state.pending) {
-            const order = book.orders.get(orderKey(session, other.id, slot).clientOrderId);
-            if (order && !['filled', 'canceled', 'rejected'].includes(String(order.status))) fail('automation-conflict');
-          }
-        }
-        return view(await save(session, { ...spec, status: 'running', state: initialAutomationState(spec.plan) }));
+        const { existing, spec } = await prepare(session, input, true);
+        if (existing) return view(existing);
+        return view(await save(session, {
+          ...spec, status: 'running', state: initialAutomationState(spec.plan, spec.contract),
+        }));
       });
     },
     stop(session, id) {
@@ -295,8 +405,11 @@ export function createAutomationRuntime(ports: AutomationPorts): AutomationRunti
         const events = await ports.read(session);
         const book = facts(events);
         const result: AutomationView[] = [];
-        for (const entry of checkpoints(events).values()) {
-          result.push(view(entry.status === 'running' ? await advance(header, entry, book, price) : entry));
+        const entries = checkpoints(events);
+        for (const entry of entries.values()) {
+          const next = entry.status === 'running' ? await advance(header, entry, book, entries, price) : entry;
+          entries.set(entry.id, next);
+          result.push(view(next));
         }
         return result;
       });

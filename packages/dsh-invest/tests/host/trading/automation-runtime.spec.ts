@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ActionCall, PendingExecutorEvent } from 'dsh-invest-executor';
 import { assertExecutorEvent, type ExecutorEvent, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { automationOrderAllowed, createAutomationRuntime } from '../../../src/host/trading/automation-runtime.ts';
+import type { AutomationStart, AutomationView } from '../../../src/shared/trading/automation.ts';
+import type { AutomationPreview } from '../../../src/shared/trading/automation-preview.ts';
 
 const session = 'session1';
 const instrument = { venue: 'venue', market: 'spot', ticker: 'ABC/USD' };
@@ -10,17 +12,18 @@ const grid = {
   plan: { kind: 'grid', lower: 9, upper: 10, levels: 1, qty: 2, cycles: 1 },
 };
 
-function fixture(mode: 'live' | 'paper' = 'paper') {
+function fixture(mode: 'live' | 'paper' = 'paper', market = 'spot') {
+  const ref = { ...instrument, market };
   const header: ExecutorSessionHeader = {
     v: 4, kind: 'header', sessionId: session, seq: 0, createdAt: 0, by: 'human', timezone: 'UTC', restore: 'auto',
     agents: [], generation: 1, policies: {}, accounts: [{
       venue: instrument.venue, executorId: 'e1', pluginId: 'venue', kind: 'spot', mode, accountId: grid.accountId,
-      accountRef: 'ref', instruments: [instrument],
+      accountRef: 'ref', instruments: [ref, { ...ref, ticker: 'XYZ' }],
     }],
   };
   const events: ExecutorEvent[] = [];
   const calls: ActionCall[] = [];
-  const clock = { now: 120_000, state: 'running', market: 'spot', accept: true };
+  const clock = { now: 120_000, state: 'running', market, accept: true };
   function write(event: PendingExecutorEvent) {
     const value = { ...event, seq: events.length + 1, at: clock.now };
     assertExecutorEvent(value);
@@ -29,7 +32,7 @@ function fixture(mode: 'live' | 'paper' = 'paper') {
   function order(status: 'ack' | 'partial' | 'filled' | 'unknown' | 'canceled', filledQty = 0, accountId = grid.accountId) {
     const { clientOrderId } = calls.at(-1)!.args as { clientOrderId: string };
     write({ v: 2, type: `order/${status}`, data: {
-      clientOrderId, status, accountId, executorId: 'e1', mode, instrument, filledQty, source: 'session',
+      clientOrderId, status, accountId, executorId: 'e1', mode, instrument: ref, filledQty, source: 'session',
     } });
   }
   const ports = {
@@ -190,5 +193,131 @@ describe('会话内自动策略', () => {
     await expect(runtime.tick(session)).rejects.toMatchObject({ code: 'session-not-running' });
     expect(calls).toHaveLength(0);
     expect(events).toHaveLength(1);
+  });
+});
+
+describe('合约与成交量拆单', () => {
+  const contract = { direction: 'short', leverage: 5, reduceOnly: false } as const;
+
+  function prepared(market: string) {
+    const base = fixture('live', market);
+    const input = { ...grid, instrument: { ...instrument, market }, contract, budget: 200 };
+    const options = { notional: 20, reject: false, slices: [1, 3] };
+    const peers: (readonly AutomationView[])[] = [];
+    const checked: AutomationView[] = [];
+    const ports = {
+      ...base.ports,
+      async prepare(_id: string, spec: AutomationStart, active: readonly AutomationView[]): Promise<AutomationPreview> {
+        peers.push(active);
+        const { accountId, instrument, plan, contract } = spec;
+        return {
+          accountId, instrument, ...(contract ? { contract } : {}),
+          plan: plan.kind === 'vwap' ? { ...plan, slices: options.slices } : plan,
+          budget: spec.budget ?? options.notional, notional: options.notional,
+          reserveCurrency: market === 'inverse-btc' ? 'BTC' : 'USD',
+          reserved: market === 'inverse-btc' ? 0.01 : options.notional / (contract?.leverage ?? 1),
+          currency: 'USD', unit: 'contract',
+        };
+      },
+      async checkOrder(_id: string, entry: AutomationView, _order: unknown, active: readonly AutomationView[]) {
+        checked.push(entry);
+        peers.push(active);
+        if (options.reject) throw Object.assign(new Error('changed'), { code: 'budget-exceeded' });
+      },
+    };
+    return { ...base, input, options, ports, checked, peers, runtime: createAutomationRuntime(ports) };
+  }
+
+  it.each(['linear-usdt', 'inverse-btc', 'perp'])('%s 空网格先卖再只减仓买入，重启后沿用已核对的资金口径', async (market) => {
+    const { runtime, input, options, ports, calls, checked, order } = prepared(market);
+    if (market === 'inverse-btc') options.notional = 200;
+    const reviewed = await runtime.preview(session, input);
+    expect(calls).toHaveLength(0);
+    await expect(runtime.start(session, { ...input, reviewed })).rejects.toMatchObject({ code: 'live-confirm-required' });
+    await runtime.start(session, { ...input, reviewed, confirmLive: true });
+    await runtime.tick(session);
+    expect(calls[0]).toMatchObject({ args: { side: 'sell', leverage: 5, reduceOnly: false, price: 10 } });
+    order('filled', 2);
+    await createAutomationRuntime(ports).tick(session);
+    expect(calls[1]).toMatchObject({ args: { side: 'buy', leverage: 5, reduceOnly: true, price: 9 } });
+    expect(checked).toHaveLength(2);
+    expect(checked[1]).toMatchObject({
+      contract, budget: 200, reserved: reviewed.reserved, reserveCurrency: reviewed.reserveCurrency, notional: options.notional,
+    });
+  });
+
+  it('合约的方向、开平、预算及复核不可缺失，现货禁止合约参数', async () => {
+    const { runtime, input, events } = prepared('linear-usdt');
+    const plan = { kind: 'twap', qty: 1, count: 2, side: 'buy', intervalMs: 1_000, price: 10 };
+    for (const invalid of [
+      { ...grid, contract }, { ...input, budget: undefined }, { ...input, contract: undefined }, { ...input, plan },
+    ]) await expect(runtime.preview(session, invalid)).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(runtime.start(session, { ...input, confirmLive: true })).rejects.toMatchObject({ code: 'preview-changed' });
+    const reducing = { ...input, plan, contract: { ...contract, reduceOnly: true } };
+    const reviewed = await runtime.preview(session, reducing);
+    await expect(runtime.start(session, { ...input, reviewed, confirmLive: true }))
+      .rejects.toMatchObject({ code: 'preview-changed' });
+    expect(events).toHaveLength(0);
+  });
+
+  it('缺少执行器预演端口不能启动合约，运行中丢失复核能力也不提交', async () => {
+    const { runtime, input, ports, calls } = prepared('perp');
+    const incomplete = createAutomationRuntime({ ...ports, checkOrder: undefined });
+    const reviewed = await runtime.preview(session, input);
+    const spec = { ...input, reviewed, confirmLive: true };
+    await expect(incomplete.start(session, spec)).rejects.toMatchObject({ code: 'preview-unavailable' });
+    await runtime.start(session, spec);
+    expect(await incomplete.tick(session)).toMatchObject([{ status: 'blocked', reason: 'preview-unavailable' }]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('启动和每一单复核名义本金上限，拒绝后不能继续入队', async () => {
+    const { runtime, input, options, calls } = prepared('inverse-btc');
+    options.notional = 201;
+    await expect(runtime.preview(session, input)).rejects.toMatchObject({ code: 'budget-exceeded' });
+    options.notional = 200;
+    const reviewed = await runtime.preview(session, input);
+    await runtime.start(session, { ...input, reviewed, confirmLive: true });
+    options.reject = true;
+    expect(await runtime.tick(session)).toMatchObject([{ status: 'blocked', reason: 'budget-exceeded' }]);
+    await runtime.tick(session);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('VWAP 禁止手填切片，复核后冻结历史量分配，默认预算的请求重试仍幂等', async () => {
+    const { runtime, ports, options, calls, order, clock } = prepared('spot');
+    const plan = { kind: 'vwap', side: 'buy', count: 2, qty: 4, intervalMs: 60_000, price: 5 };
+    const input = { ...grid, plan, confirmLive: true };
+    await expect(runtime.preview(session, { ...input, plan: { ...plan, slices: [2, 2] } }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    const reviewed = await runtime.preview(session, input);
+    const spec = { ...input, reviewed };
+    options.slices = [2, 2];
+    await expect(runtime.start(session, spec)).rejects.toMatchObject({ code: 'preview-changed' });
+    options.slices = [1, 3];
+    const first = await runtime.start(session, spec);
+    options.slices = [3, 1];
+    expect(await runtime.start(session, spec)).toEqual(first);
+    await runtime.tick(session);
+    expect(calls[0]).toMatchObject({ args: { qty: 1 } });
+    order('filled', 1);
+    clock.now += 60_000;
+    await createAutomationRuntime(ports).tick(session);
+    expect(calls[1]).toMatchObject({ args: { qty: 3 } });
+  });
+
+  it('已停用但仍有挂单的计划继续占用账户预算，撤单后才释放', async () => {
+    const { runtime, input, peers, order } = prepared('perp');
+    const reviewed = await runtime.preview(session, input);
+    await runtime.start(session, { ...input, reviewed, confirmLive: true });
+    await runtime.tick(session);
+    order('ack');
+    await runtime.stop(session, input.id);
+    const second = { ...input, id: 'b' + input.id.slice(1), instrument: { ...input.instrument, ticker: 'XYZ' } };
+    await runtime.preview(session, second);
+    expect(peers.at(-1)).toMatchObject([{ id: input.id, reserved: 4 }]);
+    order('canceled');
+    await runtime.preview(session, second);
+    expect(peers.at(-1)).toEqual([]);
   });
 });
