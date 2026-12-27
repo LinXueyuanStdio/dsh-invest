@@ -72,3 +72,10 @@ describe('infoway:metals', () => {
     expect(payload.unavailable).toEqual(['xag']);
   });
 });
+
+it('缺 Key 不计入上游故障', async () => {
+  const dataset = createMetalsDataset(keyOptions(null));
+  const result = await dataset.read({ params: {}, port: portFor([], []), signal: new AbortController().signal })
+    .catch(error => dataset.classifyError?.(error));
+  expect(result).toBe('unconfigured');
+});

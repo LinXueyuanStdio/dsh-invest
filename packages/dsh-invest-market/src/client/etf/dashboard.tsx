@@ -13,7 +13,7 @@ import { FlowTrend } from './trend.tsx';
 
 export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: DatasetState<EtfQuotesPayload> }) {
   const { t } = useLocale(page.localeSource);
-  const flow = useDataset<FlowPanel>(page.data, FLOW_SCENE, {}, page.nonce);
+  const flow = useDataset<FlowPanel>(page.data, FLOW_SCENE, {}, page.nonce, { firstFrameTimeoutMs: 45_000 });
   const panel = flow.status === 'ready' ? flow.value : undefined;
   const [period, setPeriod] = useState<Period>('f1');
   const [selected, setSelected] = useState<Metric>();

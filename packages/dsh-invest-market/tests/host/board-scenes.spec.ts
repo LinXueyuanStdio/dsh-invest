@@ -30,12 +30,12 @@ describe('单源板场景', () => {
     expect(new Set(MARKET_SCENES.map((scene) => scene.id)).size).toBe(MARKET_SCENES.length);
   });
 
-  it('先验顺序里原主源在前、第二家在后', () => {
+  it('行情板的候选顺序，ETF 和可转债优先新浪', () => {
     const orders = new Map(BOARD_SCENES.map((scene) => [scene.id, scene.order]));
     expect(orders.get(SCENE_WORLD_INDICES)).toEqual(['sina:world-indices', 'eastmoney:world-indices']);
     expect(orders.get(SCENE_HK_QUOTES)).toEqual(['sina:hk', 'tencent:hk-snapshot']);
     expect(orders.get(SCENE_US_QUOTES)).toEqual(['sina:us', 'tencent:us-snapshot']);
-    expect(orders.get(SCENE_ETF_RANKING)).toEqual(['eastmoney:etf-quotes', 'sina:etf-quotes']);
+    expect(orders.get(SCENE_ETF_RANKING)).toEqual(['sina:etf-quotes', 'eastmoney:etf-quotes']);
     expect(orders.get(SCENE_CONVERTIBLE_RANKING)).toEqual(['sina:convertibles', 'eastmoney:convertible-quotes']);
   });
 });

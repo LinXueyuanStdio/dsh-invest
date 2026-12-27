@@ -651,6 +651,7 @@ export const DICT_ZH = {
   'section.indices': 'A 股指数',
   'section.pulse': '市场脉搏',
   'state.dailyLimits': 'TuShare 盘后 · 不含 ST',
+  'state.shSzSnapshot': '沪深盘后',
   'state.dailySnapshot': 'TuShare 盘后',
   'section.sentiment': '涨跌停',
   'section.distribution': '涨跌分布',

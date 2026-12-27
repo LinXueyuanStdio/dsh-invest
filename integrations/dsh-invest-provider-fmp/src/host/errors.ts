@@ -44,6 +44,8 @@ export function statusOf(error: unknown): number | undefined {
   return error.status;
 }
 
+export class MissingFmpKey extends FmpError {}
+
 /**
  * 缺凭据。
  *
@@ -53,7 +55,7 @@ export function statusOf(error: unknown): number | undefined {
  * @returns 分类错误。
  */
 export function credentialMissingError(ref: string): FmpError {
-  return fmpError(
+  return new MissingFmpKey(
     'upstream-error',
     `FMP 缺少 API Key:在插件设置里填 apiKey,或把 ${ref} 放进启动环境/凭据服务。`,
   );

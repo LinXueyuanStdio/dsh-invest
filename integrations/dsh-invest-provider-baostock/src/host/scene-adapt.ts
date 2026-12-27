@@ -27,6 +27,7 @@ export const baostockBindings: readonly SceneBinding[] = [
   },
   { ...common, scene: 'market:a-share-heat', source: HEAT },
   { ...common, scene: 'market:breadth', source: BREADTH },
+  { ...common, scene: 'market:a-share-distribution', source: BREADTH },
   {
     ...common, scene: 'instrument:index-constituents', source: CONSTITUENTS,
     supports({ params }) {

@@ -118,7 +118,7 @@ export function validateRankingPayload(data: unknown): Verdict {
 /**
  * 五张板的场景声明。
  *
- * `order` 是「先验顺序」：原主源在前，第二家只在失败时接。ETF / 可转债的参数是
+ * `order` 是「先验顺序」：优先源在前，第二家只在失败时接。ETF / 可转债的参数是
  * `{ limit, sort }`，两家 dataset 必须接受同一套参数。
  */
 export const BOARD_SCENES: readonly SceneDeclaration[] = [
@@ -148,7 +148,8 @@ export const BOARD_SCENES: readonly SceneDeclaration[] = [
     version: BOARD_SCENE_VERSION,
     title: scenePath('etf', { zh: 'ETF 榜单', en: 'ETF ranking' }),
     validate: validateRankingPayload,
-    order: ['eastmoney:etf-quotes', 'sina:etf-quotes'],
+    budgetMs: 12_000,
+    order: ['sina:etf-quotes', 'eastmoney:etf-quotes'],
   },
   {
     id: SCENE_CONVERTIBLE_RANKING,

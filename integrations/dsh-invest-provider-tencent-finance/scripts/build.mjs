@@ -6,6 +6,7 @@
  * 核心与首页都只有类型 import，运行期必须留在 external 之外 —— 产物里出现它们的
  * 运行期 import 就是两份状态；自检见 `scripts/verify.mjs`。
  */
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import {
@@ -22,7 +23,7 @@ await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
   bundle: true,
@@ -36,7 +37,7 @@ await build({
 });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/client/index.tsx'],
   outfile: 'lib/client.js',
   bundle: true,

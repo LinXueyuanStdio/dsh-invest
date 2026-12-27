@@ -174,6 +174,9 @@ export function apply(ctx: HostCtx): void {
     const bindings: ReadonlyArray<{ scene: string; source: string }> = [
       { scene: 'market:a-share-indices', source: 'tencent:index-quotes' },
       // 大小盘对比的主源：四个规模指数一次报价。
+      { scene: 'market:intraday-trends', source: 'tencent:trends' },
+      { scene: 'market:index-closes', source: 'tencent:index-closes' },
+      { scene: 'market:etf-closes', source: 'tencent:etf-closes' },
       { scene: 'market:a-share-size', source: SIZE_STYLE_DATASET },
       // 首页「成交趋势」卡的主源：场景声明里必须由自己自荐，不能只写在 order 里。
       { scene: 'home:turnover', source: TURNOVER_DATASET },

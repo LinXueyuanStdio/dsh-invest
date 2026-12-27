@@ -103,9 +103,9 @@ export const DISTRIBUTION_SCENES: readonly SceneDeclaration[] = [
     version: DISTRIBUTION_SCENE_VERSION,
     title: scenePath('a-share', { zh: '全市场涨跌分布', en: 'Market advance/decline distribution' }),
     validate: validateDistribution,
-    order: ['eastmoney:distribution', 'tushare:market-breadth'],
+    order: ['eastmoney:distribution', 'tushare:market-breadth', 'baostock:market-breadth'],
     minIntervalMs: 60_000,
     // 一次 clist 取全市场（约 5900 行），2s 的默认预算不够。
-    budgetMs: 8_000,
+    budgetMs: 12_000,
   },
 ];

@@ -304,10 +304,11 @@ export interface BoardFlowPayload {
 export interface IndexTrendPoint {
   readonly time: string;
   readonly price: number;
-  readonly averagePrice: number;
+  readonly averagePrice?: number;
 }
 
 export interface IndexTrend {
+  readonly venue?: string;
   readonly id: string;
   readonly previousClose: number;
   readonly points: readonly IndexTrendPoint[];

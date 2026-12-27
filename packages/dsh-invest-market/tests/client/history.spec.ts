@@ -80,3 +80,15 @@ describe('trends 历史接缝', () => {
     expect(stripTrends(DATA)).toBe(DATA);
   });
 });
+
+it('腾讯分时单独落库，重开后仍无均价', async () => {
+  const port = fakePort();
+  setMarketHistory({ ...port, async readLine(query) {
+    expect(query.venue).toBe('tencent');
+    return [{ time: 571 * MINUTE, value: 3001 }];
+  } });
+  const data = { series: [{ id: 'sse', venue: 'tencent', previousClose: 3000, points: [{ time: '09:31', price: 3001 }] }] };
+  rememberTrends(data);
+  expect(port.written[0]?.query).toMatchObject({ venue: 'tencent' });
+  expect(await hydrateTrends(stripTrends(data))).toEqual(data);
+});

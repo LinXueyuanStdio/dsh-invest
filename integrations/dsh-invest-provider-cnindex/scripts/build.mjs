@@ -4,6 +4,7 @@
  * 本包没有浏览器半；产物只有 `lib/index.js`。SheetJS 解析器由运行期依赖
  * `dsh-invest-shared` 提供(它把 `xlsx` 编译在自己的产物里),本包不重复打。
  */
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 
@@ -13,7 +14,7 @@ await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
   bundle: true,

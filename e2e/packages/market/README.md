@@ -37,3 +37,19 @@
 | US-17e | 打开行情页后读 `/dsh-invest/scenes`；排除 A 股指数主源再读 | 场景包含 `market:global` / `market:a-share-indices` / `detail:news:stock:cn` / `detail:news:crypto:spot` / `bars:history*`；`mode=auto`；排除后该候选 `excluded=true` 且 `next` 换人；结束时还原 | — |
 | US-17f | 没有估值 Token（Lixinger/TuShare）时打开 A 股「大盘」 | 估值 scene 的候选都未配置，整段不渲染；指数/脉搏/资金照常 | — |
 | US-17g | 先在无 Token 下打开 A 股「大盘」，再通过 provider 配置只写 TuShare Token（本地替身） | 写前估值段不出现；写后不刷新页面，估值段出现并显示替身 PE | `market-valuation-tushare.png` |
+
+## 真实上游逐源联调
+
+先构建核心、首页、行情页和 `scripts/e2e/run.mjs` 的 `marketLive` 分支列出的 Provider。在仓库根目录运行以下 PowerShell 命令。
+
+```powershell
+$env:DSH_E2E_MARKET_LIVE = '1'
+try { node scripts/e2e/run.mjs } finally { Remove-Item Env:DSH_E2E_MARKET_LIVE }
+```
+
+启动器只运行 `12-live-supply.spec.ts`。临时 DSH 使用本地插件，不挂跨次缓存，不启动行情替身。需要代理时可在运行前设置 `HTTP_PROXY`。供应商凭据使用各自支持的环境变量。不要把凭据写进测试或报告。
+
+- `artifacts/market-live/direct.json` 或 `proxied.json` 记录本次运行。进入分类和二级视图，展开阶段涨跌并搜索基金，旁听实际订阅。按 `visits` 查看入口和报错，按 `cards` 查看卡片、场景、参数及返回帧。相同订阅可供多张卡片使用。
+- `datasets` 对首次选源前登记的候选分别请求原始数据，复用页面参数，按供应商串行。共享 dataset 命中宿主本次运行的缓存时不再强制回源。只有浏览器实际选中的来源经过场景适配与校验。`inputs` 另查 ETF 资金流用到的交易所份额和日历。`failures` 保留宿主记录的候选失败分类。
+- `ok` 表示拿到有效非空响应，`missing` 表示该源报告的缺项数。`unconfigured` 需要补凭据。`not-opened` 表示未从界面取得详情参数，例如父列表缺凭据时没有可选合约。限流、超时、空表和旧帧分别保留。
+- 默认检查注册、页面卡片与订阅、参数及传输异常。联调通过仍需查看逐源结果。设置 `DSH_E2E_MARKET_STRICT=1` 可令非 `ok` 结果也使测试失败。

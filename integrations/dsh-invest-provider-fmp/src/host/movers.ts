@@ -10,7 +10,7 @@
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
 import type { FmpAuth } from './auth.ts';
 import { readArray } from './datasets.ts';
-import { classifyFmpError } from './errors.ts';
+import { classifyFmpError, MissingFmpKey } from './errors.ts';
 
 /** 首页美股涨跌两榜的 dataset。 */
 export const FMP_MOVERS_DATASET = 'fmp:movers';
@@ -100,7 +100,7 @@ export function createMoversDataset(options: { readonly auth: FmpAuth }): Datase
     // 免费档 250 请求/天、一次读取打两个端点：15 分钟一拍才不会被一巴掌拍死。
     minIntervalMs: 900_000,
     cacheTtlMs: 900_000,
-    classifyError: classifyFmpError,
+    classifyError: error => error instanceof MissingFmpKey ? 'unconfigured' : classifyFmpError(error),
     params: {
       limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT, description: `每个榜的行数，缺省 ${String(MAX_LIMIT)}` },
     },

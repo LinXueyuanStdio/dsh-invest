@@ -234,6 +234,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_BREADTH,
+    budgetMs: 12_000,
     version: MARKET_SCENE_VERSION,
     title: scenePath('a-share', { zh: '涨跌家数', en: 'Market breadth' }),
     validate: validateBreadth,
@@ -241,6 +242,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_CRYPTO_TOP,
+    budgetMs: 12_000,
     order: ['coingecko:top-coins', 'binance:top-tickers'],
     version: MARKET_SCENE_VERSION,
     title: scenePath('crypto', { zh: '加密市值榜', en: 'Crypto market-cap ranking' }),

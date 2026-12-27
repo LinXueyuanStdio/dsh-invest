@@ -25,6 +25,6 @@ function validate(value: unknown) {
 
 export const CLOSES = { index: 'market:index-closes', etf: 'market:etf-closes' } as const;
 export const CLOSE_SCENES: SceneDeclaration[] = [
-  { id: CLOSES.index, budgetMs: 12_000, order: ['ths:api-index-history-batch', 'eastmoney:index-closes'], version: 1, validate, title: scenePath('a-share', { zh: '指数阶段涨跌', en: 'Index returns' }) },
-  { id: CLOSES.etf, budgetMs: 12_000, order: ['ths:api-fund-history-batch', 'eastmoney:etf-closes'], version: 1, validate, title: scenePath('etf', { zh: 'ETF 阶段涨跌（前复权）', en: 'ETF returns (forward-adjusted)' }) },
+  { id: CLOSES.index, budgetMs: 12_000, order: ['ths:api-index-history-batch', 'tencent:index-closes', 'eastmoney:index-closes'], version: 1, validate, title: scenePath('a-share', { zh: '指数阶段涨跌', en: 'Index returns' }) },
+  { id: CLOSES.etf, budgetMs: 12_000, order: ['ths:api-fund-history-batch', 'tencent:etf-closes', 'eastmoney:etf-closes'], version: 1, validate, title: scenePath('etf', { zh: 'ETF 阶段涨跌（前复权）', en: 'ETF returns (forward-adjusted)' }) },
 ];

@@ -337,14 +337,18 @@ function tickerParamOf(params: DatasetReadContext['params']): string | undefined
 }
 
 /**
- * 读涨停池的 `date`；缺省是北京时间今天。
+ * 涨停池 09:25 集合竞价出结果前，默认沿用上一工作日。
  * @param params - 调用方参数。
  * @param now - 当前时刻（测试注入）。
  * @returns `YYYY-MM-DD`。
  */
 function dateOf(params: DatasetReadContext['params'], now: number): string {
   const raw = params['date'];
-  if (raw === undefined) return shanghaiToday(now);
+  if (raw === undefined) {
+    const day = new Date(shanghaiToday(now - (9 * 60 + 25) * 60_000));
+    while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() - 1);
+    return day.toISOString().slice(0, 10);
+  }
   if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     throw new FeedError('bad-args', 'date 必须是 YYYY-MM-DD。');
   }
@@ -3270,7 +3274,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     ),
     params: {
       limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIMIT_UP_LIMIT}` },
-      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省北京时间今天' },
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，默认取北京时间 09:25 已到的最近工作日' },
     },
     async read(ctx) {
       const limit = limitOf(ctx.params, DEFAULT_LIMIT_UP_LIMIT);
@@ -3278,7 +3282,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       const url = `${ZT_BASE}/getTopicZTPool?ut=${ZT_UT}&dpt=wz.ztzt&Pageindex=0`
         + `&pagesize=${limit}&sort=fbt:asc&date=${date.replaceAll('-', '')}`;
       const body = await getJson(ctx.port, url, '东财涨停池');
-      return parseLimitUp(body);
+      return { ...parseLimitUp(body), date };
     },
   };
 
@@ -4376,7 +4380,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     cacheTtlMs: 60_000,
     params: {
       limit: { type: 'number', description: `每池行数 1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_POOL_LIMIT}` },
-      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省北京时间今天' },
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，默认取北京时间 09:25 已到的最近工作日' },
     },
     async read(ctx) {
       const limit = limitOf(ctx.params, DEFAULT_POOL_LIMIT);

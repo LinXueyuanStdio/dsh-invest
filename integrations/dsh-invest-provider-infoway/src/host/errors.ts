@@ -52,6 +52,8 @@ export function classifyInfowayError(
   return error.code;
 }
 
+export class MissingInfowayKey extends InfowayError {}
+
 /**
  * 缺 API Key。
  *
@@ -59,7 +61,7 @@ export function classifyInfowayError(
  * `.env`/启动环境之后,下一次请求就会成功。
  */
 export function missingKeyError(): InfowayError {
-  return new InfowayError(
+  return new MissingInfowayKey(
     'upstream-error',
     'Infoway 缺少 API Key:在「投资设置 → 数据源 → Infoway」里填写，' +
     '或写进 .env（INFOWAY_API_KEY=…），或导出同名环境变量。',

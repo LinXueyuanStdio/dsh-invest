@@ -162,7 +162,7 @@ export const LIVE_SCENES: readonly SceneDeclaration[] = [
     version: LIVE_SCENE_VERSION,
     title: scenePath('a-share', { zh: '板块热点', en: 'Sector hotspots' }),
     validate: validateMarketHotspots,
-    budgetMs: 8000,
+    budgetMs: 12_000,
     order: ['eastmoney:hotspots', 'sina:hotspots', 'sina:sector-boards', 'sina:concept-boards'],
   },
   {
@@ -170,6 +170,7 @@ export const LIVE_SCENES: readonly SceneDeclaration[] = [
     version: LIVE_SCENE_VERSION,
     title: scenePath('a-share', { zh: '热门板块', en: 'Hot sectors' }),
     validate: validateMarketHotSectors,
+    budgetMs: 12_000,
     order: ['eastmoney:hot-sectors', 'sina:sector-boards'],
   },
   {
@@ -184,6 +185,7 @@ export const LIVE_SCENES: readonly SceneDeclaration[] = [
     version: LIVE_SCENE_VERSION,
     title: scenePath('a-share', { zh: '资金流', en: 'Fund flow' }),
     validate: validateMarketCapitalFlow,
+    budgetMs: 12_000,
     order: ['eastmoney:capital-flow', 'sina:a-share-inflow'],
   },
 ];

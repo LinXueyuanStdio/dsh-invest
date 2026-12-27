@@ -129,8 +129,8 @@ it('单批 HTTP 失败不丢掉后续批次', async () => {
   expect(result).toMatchObject({ unavailable, quotes: [{ symbol: 'AAPL' }] });
 });
 
-it('八个行情场景按各自标的读取，当日窗口才允许使用窗口前收，缺格不补零', async () => {
-  expect(marketBindings.map(b => b.scene)).toEqual(['market:futures', 'market:metals',
+it('行情场景按各自标的读取，当日窗口才允许使用窗口前收，缺格不补零', async () => {
+  expect(marketBindings.map(b => b.scene)).toEqual(['market:us-movers', 'market:futures', 'market:metals',
     ...['vix', 'dxy', 'us10y', 'wti', 'brent', 'gold'].map(id => 'market:cross-asset:' + id)]);
   const read = (id: string, symbol: string) => marketDatasets.find(d => d.id === id)!.read({
     params: {}, signal: new AbortController().signal, port: { async fetchJson(url) {
@@ -144,4 +144,17 @@ it('八个行情场景按各自标的读取，当日窗口才允许使用窗口�
   expect(await read('yahoo:metals', 'GC=F')).toMatchObject({ quotes: [{ id: 'gc' }],
     unavailable: expect.arrayContaining(['xau', 'si']) });
   await expect(read('yahoo:futures', 'ABC')).rejects.toThrow();
+});
+
+it('美股涨跌榜过滤缺价行，保留单边结果', async () => {
+  const dataset = marketDatasets.find(d => d.id === 'yahoo:us-movers')!;
+  const result = await dataset.read({
+    params: { limit: 10 }, signal: new AbortController().signal, port: { async fetchJson(url) {
+      if (url.includes('day_losers')) return { status: 429, body: {} };
+      const quote = { region: 'US', symbol: 'ABC', shortName: 'ABC Corp', regularMarketPrice: 12, regularMarketChangePercent: 2 };
+      return { status: 200, body: { finance: { result: [{ quotes: [quote, { ...quote, regularMarketPrice: null }] }] } } };
+    } },
+  });
+  expect(result).toEqual({ gainers: [{ code: 'ABC', name: 'ABC Corp', price: 12, changePct: 2 }],
+    losers: [], unavailable: ['losers'] });
 });

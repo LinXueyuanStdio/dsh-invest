@@ -126,14 +126,16 @@ export function AShareTab(props: MarketTabProps): ReactNode {
     enabled: overview && marketPrefs.enabled('a-share.indices'),
     history: TRENDS_HISTORY,
   });
-  const breadth = useDataset<MarketBreadth>(data, CARD_SCENES['a-share.pulse'][0], undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
+  const breadth = useDataset<MarketBreadth>(data, CARD_SCENES['a-share.pulse'][0], undefined, nonce, {
+    enabled: overview && marketPrefs.enabled('a-share.pulse'), firstFrameTimeoutMs: 40_000,
+  });
   const turnover = useDataset<TurnoverPayload>(data, CARD_SCENES['a-share.pulse'][1], TURNOVER_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
   const capital = useDataset<CapitalFlowPayload>(data, CARD_SCENES['a-share.capital'][0], CAPITAL_FLOW_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.capital') });
   const sentiment = useDataset<LimitPoolsPayload>(data, CARD_SCENES['a-share.sentiment'][0], LIMIT_POOLS_PARAMS, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.sentiment'),
   });
   const distribution = useDataset<DistributionPayload>(data, CARD_SCENES['a-share.distribution'][0], undefined, nonce, {
-    enabled: overview && marketPrefs.enabled('a-share.distribution'),
+    enabled: overview && marketPrefs.enabled('a-share.distribution'), firstFrameTimeoutMs: 40_000,
   });
   const sizeStyle = useDataset<SizeStylePayload>(data, CARD_SCENES['a-share.size-style'][0], undefined, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.size-style'),
@@ -194,6 +196,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
     if (state.status !== 'ready') return chips;
     if (state.source === 'tushare:limit-pools') {
       return [...chips, { tone: 'closed', label: t('state.dailyLimits') }];
+    }
+    if (state.source === 'baostock:market-breadth') {
+      return [...chips, { tone: 'closed', label: t('state.shSzSnapshot') }];
     }
     if (state.source === 'tushare:market-breadth') {
       return [...chips, { tone: 'closed', label: t('state.dailySnapshot') }];
@@ -541,7 +546,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           <Section
             kind="limit-up"
             title={t('section.limitUp')}
-            chips={chipsFor(limitUp)}
+            chips={limitUp.status === 'ready' && limitUp.value.date
+              ? [...chipsFor(limitUp), { tone: 'closed', label: limitUp.value.date }]
+              : chipsFor(limitUp)}
             retry={retryActionOf(t, limitUp)}
           >
             <SectionBody state={limitUp} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>

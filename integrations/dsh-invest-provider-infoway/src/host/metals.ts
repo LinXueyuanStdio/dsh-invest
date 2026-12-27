@@ -8,8 +8,7 @@
  */
 
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
-import { resolveKey, type KeySourceOptions } from './auth.ts';
-import { InfowayError } from './errors.ts';
+import { InfowayError, MissingInfowayKey } from './errors.ts';
 import { createInfowayHistory, type HistoryOptions } from './history.ts';
 import { venueSpecOf } from '../shared/markets.ts';
 
@@ -63,6 +62,7 @@ export function createMetalsDataset(options: HistoryOptions = {}): DatasetProvid
     minIntervalMs: 60_000,
     cacheTtlMs: 60_000,
     classifyError(error) {
+      if (error instanceof MissingInfowayKey) return 'unconfigured';
       if (!(error instanceof InfowayError)) return undefined;
       if (error.code === 'rate-limited' || error.code === 'not-covered') {
         return error.code;

@@ -295,7 +295,7 @@ describe('eastmoney:limit-up', () => {
     const { port, urls } = fakePort(() => ({ body: LIMIT_UP_FIXTURE }));
     const payload = await read(providerOf(LIMIT_UP_DATASET), { limit: 2, date: '2026-11-17' }, port);
     expect(payload).toEqual({
-      count: 42,
+      date: '2026-11-17', count: 42,
       rows: [
         {
           ticker: '600519',
@@ -337,12 +337,12 @@ describe('eastmoney:limit-up', () => {
     expect(payload.rows[0]?.time).toBe('14:59:59');
   });
 
-  it('date 缺省是北京时间今天', async () => {
+  it('集合竞价前默认取上一工作日', async () => {
     // 2026-11-17T16:30:00Z = 北京时间 11-18 00:30。
     const now = Date.parse('2026-11-17T16:30:00Z');
     const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { tc: 0, pool: [] } } }));
     await read(providerOf(LIMIT_UP_DATASET, { now: () => now }), {}, port);
-    expect(new URL(urls[0]!).searchParams.get('date')).toBe('20261118');
+    expect(new URL(urls[0]!).searchParams.get('date')).toBe('20261117');
   });
 
   it('date 写法不对是 bad-args，不发请求', async () => {
@@ -358,7 +358,7 @@ describe('eastmoney:limit-up', () => {
       { rc: 0, data: null },
     ]) {
       const { port } = fakePort(() => ({ body }));
-      await expect(read(providerOf(LIMIT_UP_DATASET), {}, port)).resolves.toEqual({ count: 0, rows: [] });
+      await expect(read(providerOf(LIMIT_UP_DATASET), { date: '2026-12-25' }, port)).resolves.toEqual({ date: '2026-12-25', count: 0, rows: [] });
     }
   });
 });

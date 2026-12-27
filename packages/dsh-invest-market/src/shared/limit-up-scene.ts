@@ -37,7 +37,7 @@ export interface LimitUpRow {
 
 /** `market:a-share-limit-up` 的载荷。 */
 export interface LimitUpPayload {
-  /** 交易日；东财的 `eastmoney:limit-up` 不带日期。 */
+  /** 涨停池所属交易日。 */
   readonly date?: string;
   /** 当日涨停总只数（可能大于 `rows.length`）。 */
   readonly count?: number;
@@ -84,6 +84,7 @@ export const LIMIT_UP_SCENES: readonly SceneDeclaration[] = [
     version: LIMIT_UP_SCENE_VERSION,
     title: scenePath('a-share', { zh: '涨停池', en: 'Limit-up pool' }),
     validate: validateLimitUp,
+    budgetMs: 12_000,
     order: ['eastmoney:limit-up', 'ths:api-limit-up', 'ths:limit-up'],
   },
 ];

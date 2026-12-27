@@ -71,8 +71,8 @@ function fakeData(seed?: Frame) {
 }
 
 /** 探针：把 hook 的四态、缓存/旧值标记与重试按钮画出来。 */
-function Probe(props: { data: InvestDataApi; nonce?: number }) {
-  const state = useDataset<{ n: number }>(props.data, 'demo:one', undefined, props.nonce ?? 0);
+function Probe(props: { data: InvestDataApi; nonce?: number; firstFrameTimeoutMs?: number }) {
+  const state = useDataset<{ n: number }>(props.data, 'demo:one', undefined, props.nonce ?? 0, { firstFrameTimeoutMs: props.firstFrameTimeoutMs });
   return createElement('div', null,
     createElement('span', { 'data-testid': 'status' }, state.status),
     state.status === 'ready'
@@ -268,4 +268,21 @@ describe('useDataset unconfigured', () => {
   });
 
 
+});
+
+it('慢截面在首帧预算内忽略等待提示，真正的上游错误仍立即显示', async () => {
+  vi.useFakeTimers();
+  try {
+    const fake = fakeData();
+    mounted = mount(createElement(Probe, { data: fake.api, firstFrameTimeoutMs: 40_000 }));
+    await vi.advanceTimersByTimeAsync(12_000);
+    await flush(() => { fake.fail({ code: 'upstream-error', pendingFirstFrame: true }); });
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('loading');
+    await flush(() => { fake.fail({ code: 'upstream-error' }); });
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('error');
+    await flush(() => { fake.emit({ data: { n: 2 }, asOf: 2 }); });
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
+  } finally {
+    vi.useRealTimers();
+  }
 });

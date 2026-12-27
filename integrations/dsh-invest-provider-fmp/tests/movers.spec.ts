@@ -73,3 +73,12 @@ describe('fmp:movers', () => {
     expect(provider.cacheTtlMs).toBeGreaterThanOrEqual(600_000);
   });
 });
+
+it('缺 Key 不计入上游故障', async () => {
+  const dataset = createMoversDataset({ auth: { ...auth, resolve: async () => { throw new Error('missing'); } } });
+  const { port, calls } = fakePort(() => ({}));
+  const result = await dataset.read({ params: {}, port, signal: new AbortController().signal })
+    .catch(error => dataset.classifyError?.(error));
+  expect(result).toBe('unconfigured');
+  expect(calls).toEqual([]);
+});

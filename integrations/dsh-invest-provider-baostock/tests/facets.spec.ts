@@ -33,7 +33,10 @@ it('指定交易日只读一次，涨跌家数剔除停牌与重复行，拒绝�
   const { port, checksums } = fixture(() => [...daily, daily[0]!], false, fields);
   const ctx = { port, params: { date: '2025-01-02' }, signal: new AbortController().signal };
   const breadth = baostockDatasets().find(d => d.id === 'baostock:market-breadth')!;
-  expect(await breadth.read(ctx)).toEqual({ date: '2025-01-02', rising: 1, falling: 1, flat: 1 });
+  expect(await breadth.read(ctx)).toMatchObject({
+    date: '2025-01-02', rising: 1, falling: 1, flat: 1, total: 3,
+    buckets: expect.arrayContaining(['down9', 'flat', 'up9'].map(id => ({ id, count: 1 }))),
+  });
   expect(checksums[1]).toBe(1484994237);
   await expect(breadth.read({ ...ctx, params: { date: '2025-01-03' } })).rejects.toMatchObject({ code: 'upstream-error' });
 });

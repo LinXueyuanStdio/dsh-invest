@@ -24,7 +24,7 @@ export const INDEX_IDS: readonly IndexId[] = ['sse', 'szse', 'chinext', 'star50'
 export function IndexTile(props: {
   id: IndexId;
   quote: IndexQuote | undefined;
-  trend: { readonly points: readonly number[]; readonly averages: readonly number[]; readonly previousClose: number } | undefined;
+  trend: { readonly points: readonly number[]; readonly averages?: readonly number[]; readonly previousClose: number } | undefined;
   unavailable: boolean;
   /** 分时那条 dataset 还没有定论（加载中）：占位而不是断言「不可用」。 */
   trendPending: boolean;
@@ -140,7 +140,7 @@ export function IndexBoard(props: {
               ? undefined
               : {
                 points: points.map((one) => one.price),
-                averages: points.map((one) => one.averagePrice),
+                averages: points.every(p => p.averagePrice !== undefined) ? points.map(p => p.averagePrice!) : undefined,
                 previousClose: trend.previousClose,
               }}
             unavailable={unavailable.includes(id)}

@@ -88,13 +88,14 @@ export function validateLockup(data: unknown): true | string {
   return true;
 }
 
-/** 东财口径覆盖最全（类型、可流通股数、股东数）；同花顺、新浪依次兜底。 */
+/** 东财口径覆盖最全（类型、可流通股数、股东数）；新浪、同花顺依次兜底。 */
 export const LOCKUP_SCENES: readonly SceneDeclaration[] = [
   {
     id: SCENE_LOCKUP,
     version: LOCKUP_SCENE_VERSION,
     title: scenePath('a-share', { zh: '限售解禁日历', en: 'Lock-up expiry calendar' }),
     validate: validateLockup,
-    order: ['eastmoney:lockup', 'ths:lockup', 'sina:lockup'],
+    budgetMs: 12_000,
+    order: ['eastmoney:lockup', 'sina:lockup', 'ths:lockup'],
   },
 ];

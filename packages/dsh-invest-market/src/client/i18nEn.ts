@@ -651,6 +651,7 @@ export const DICT_EN = {
   'section.indices': 'A-share indices',
   'section.pulse': 'Market pulse',
   'state.dailyLimits': 'TuShare EOD · Excludes ST',
+  'state.shSzSnapshot': 'Shanghai & Shenzhen EOD',
   'state.dailySnapshot': 'TuShare EOD',
   'section.sentiment': 'Limit moves',
   'section.distribution': 'Advance/decline distribution',

@@ -8,7 +8,7 @@
  * 2. **先吃快照**：先看 store 里这一帧（同一会话里另一张卡刚收到的），再看核心
  *    缓存（IndexedDB）里的上一份数据 —— 重开页面时**第一次渲染**就要有数据，不能
  *    先闪骨架。缓存帧标 `cached + stale`，第一帧推送到了就覆盖。
- * 3. **没有帧要说出来**：12s 没收到第一帧就转 error 并给 `retry`；订阅**不**拆，
+ * 3. **没有帧要说出来**：默认 12s 没收到第一帧就转 error 并给 `retry`；订阅**不**拆，
  *    下一帧到达时自己恢复。
  * 4. **旧数据不抹掉**：已经有数据时断线/上游失败只把画面标旧（`stale`），
  *    不把「上次看到的值」换成一张错误卡；重试入口仍然在。
@@ -168,12 +168,15 @@ export function useDataset<T>(
   nonce = 0,
   options: {
     readonly enabled?: boolean;
+    /** 全市场截面与跨交易所聚合可能要等多次上游请求。 */
+    readonly firstFrameTimeoutMs?: number;
     readonly visible?: boolean;
     /** 历史被摘到 IndexedDB 的场景（trends）用它补读/补写。 */
     readonly history?: DatasetHistory;
   } = {},
 ): DatasetState<T> {
   const enabled = options.enabled !== false;
+  const firstFrameTimeout = options.firstFrameTimeoutMs ?? FIRST_FRAME_TIMEOUT_MS;
   const contextVisible = useContext(MarketVisibilityContext);
   // 壳把不可见的分类页留在树上：退订，否则隐藏页会一直跟着推帧重渲染。
   const live = options.visible !== false && contextVisible;
@@ -281,9 +284,9 @@ export function useDataset<T>(
         timer = undefined;
         // 订阅不拆：下一帧到达时 onData 会覆盖这个 error。
         if (stateRef.current.status !== 'loading') return;
-        const next = errorState({ code: 'timeout', message: '场景在 12s 内没有发出第一帧' });
+        const next = errorState({ code: 'timeout', message: `场景在 ${firstFrameTimeout / 1000}s 内没有发出第一帧` });
         settle(next);
-      }, FIRST_FRAME_TIMEOUT_MS);
+      }, firstFrameTimeout);
     }
 
     // IndexedDB 的整表读是异步的；只补还停在 loading/error 的分区，
@@ -315,6 +318,9 @@ export function useDataset<T>(
         if (closed) return;
         // 已经有数据：保留画面，只把这份值标旧（断线不该把「上次看到的值」换成错误卡）。
         const prev = stateRef.current;
+        // 核心的 12s 提示没有终止请求。只有仍在等首帧时才延长本地提示，真实错误立即显示。
+        if (timer !== undefined && firstFrameTimeout > FIRST_FRAME_TIMEOUT_MS
+          && typeof error === 'object' && error !== null && 'pendingFirstFrame' in error && error.pendingFirstFrame === true) return;
         const failure = errorState(error);
         // 配置缺失是「这张卡现在不该出现」，不是「上游暂时坏了」：即使有旧数据也
         // 直接切到 unconfigured，由卡片默认隐藏；补完 Key 后下一帧会恢复。
@@ -354,7 +360,7 @@ export function useDataset<T>(
       off();
     };
     // `key` 覆盖 params 的内容；params 对象本身不参与依赖，避免每次渲染重订阅。
-  }, [data, identity, nonce, generation, retry, enabled, live]);
+  }, [data, identity, nonce, generation, retry, enabled, live, firstFrameTimeout]);
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，error 态只是其中之一。

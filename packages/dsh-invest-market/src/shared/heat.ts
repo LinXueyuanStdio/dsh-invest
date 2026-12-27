@@ -23,7 +23,7 @@ export const heatScene: SceneDeclaration = {
   version: 1,
   order: ['eastmoney:a-share-heat', 'tushare:a-share-heat', 'baostock:a-share-heat'],
   minIntervalMs: 60_000,
-  budgetMs: 8000,
+  budgetMs: 12_000,
   validate(data) {
     if (!isRecord(data) || !Array.isArray(data['rows'])
       || !(data['total'] === null || isNumber(data['total']))) return 'Invalid heatmap';

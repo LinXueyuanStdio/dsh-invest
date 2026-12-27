@@ -473,6 +473,7 @@ describe('声明', () => {
     expect(all.map((one) => one.id)).toEqual([
       INDEX_QUOTES_DATASET, SIZE_STYLE_DATASET, TICKS_DATASET, TURNOVER_DATASET, 'tencent:global', QUOTES_DATASET,
       HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET, 'tencent:etf-shares', 'tencent:etf-history', 'tencent:intraday',
+      'tencent:trends', 'tencent:index-closes', 'tencent:etf-closes',
     ]);
     expect(all[2]?.minIntervalMs).toBe(30_000);
     expect(all[4]?.minIntervalMs).toBe(10_000);
@@ -743,4 +744,35 @@ describe('沪深个股分时', () => {
     expect(urls).toHaveLength(0);
     await expect(read(provider, { ticker: '300750' }, port)).rejects.toMatchObject({ code: 'upstream-error' });
   });
+});
+
+it('指数分时保留同日昨收，不拼接跨日快照，不伪造均价', async () => {
+  const { port } = fakePort(url => {
+    const code = new URL(url).searchParams.get('param')!.split(',')[0]!;
+    const qt = Array(31).fill('');
+    qt[4] = '100';
+    qt[30] = code === 'sh000001' ? '20261207150000' : '20261204150000';
+    return { body: { code: 0, data: { [code]: { qt: { [code]: qt },
+      m1: [['202612070931', 100, 101, 101, 100, 50]] } } } };
+  });
+  expect(await read(providerOf('tencent:trends'), {}, port)).toEqual({
+    series: [{ id: 'sse', venue: 'tencent', previousClose: 100, points: [{ time: '09:31', price: 101 }] }],
+    unavailable: ['szse', 'chinext', 'star50'],
+  });
+});
+
+it('阶段收益只读匹配的日线，ETF 请求前复权，缺失的标的不顶替', async () => {
+  const day = [['2026-12-18', 10, 11, 12, 9, 300]];
+  const { port, urls } = fakePort(url => ({ body: { code: 0, data: url.includes('sh510300')
+    ? { sh510300: { qfqday: day } } : { sz399006: { day } } } }));
+  for (const [kind, ticker, missing] of [['etf', '510300', '159915'], ['index', '399006', '000001']] as const) {
+    const provider = providerOf('tencent:' + kind + '-closes');
+    expect(await read(provider, { tickers: [ticker, missing, ticker] }, port)).toEqual({
+      series: [{ ticker, points: [{ date: '2026-12-18', close: 11 }] }],
+    });
+    await expect(read(provider, { tickers: ['600000'] }, port)).rejects.toMatchObject({ code: 'bad-args' });
+  }
+  expect(urls).toHaveLength(4);
+  expect(urls[0]).toContain('sh510300,day,,,61,qfq');
+  expect(urls[2]?.endsWith('sz399006,day,,,61,')).toBe(true);
 });

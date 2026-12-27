@@ -14,7 +14,7 @@
 
 import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText, QuoteBatch, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
 import { instrumentRefKey } from 'dsh-invest/identity';
-import { parseMinute } from './parse.ts';
+import { parseMinute, parseDaily, utcDateOfTime } from './parse.ts';
 import { DAILY_BASE_URL, DAILY_FALLBACK_URL, MINUTE_BASE_URL } from '../shared/descriptor.ts';
 import {
   HK_SNAPSHOT_DATASET,
@@ -577,11 +577,12 @@ export function combineTurnoverPoints(
  * @param what - 诊断用的动作名。
  * @returns 响应体。
  */
-async function readTurnoverBody(
+async function readDailyBody(
   port: EgressPort,
   code: string,
   count: number,
   what: string,
+  adjust: 'qfq' | '' = '',
 ): Promise<unknown> {
   const http: KlineHttp = async (url) => {
     const response = await port.fetchJson(url, {
@@ -595,7 +596,7 @@ async function readTurnoverBody(
       http,
       DAILY_BASE_URL,
       'turnover',
-      (host) => turnoverUrl(host, code, count),
+      (host) => turnoverUrl(host, code, count) + adjust,
     );
   } catch (error) {
     throw new DatasetError('upstream-error', `${what}请求失败：${error instanceof Error ? error.message : String(error)}`);
@@ -754,20 +755,83 @@ const intraday: DatasetProvider = {
     }
     const symbol = tencentTradableSymbolOf(ticker);
     if (!symbol) throw new DatasetError('bad-args', '无法识别的个股代码。');
-    const { status, body } = await minuteResponse(port.fetchJson, MINUTE_BASE_URL, symbol, 'm1', 250);
-    if (status === 429) throw new DatasetError('rate-limited', '腾讯分时被限流。');
-    if (status < 200 || status >= 300) throw new DatasetError('upstream-error', `腾讯分时 HTTP ${status}`);
-    const data = (body as { data?: object } | null)?.data;
-    if (!data || Object.keys(data)[0] !== symbol) throw new DatasetError('upstream-error', '腾讯分时代码不匹配。');
-    const bars = parseMinute(body, symbol, 'm1');
-    const chinaTime = (ms: number) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
-    const last = bars.at(-1);
-    const date = last && chinaTime(last.time).slice(0, 10);
-    const points = bars.map(bar => ({ time: chinaTime(bar.time), price: bar.close }))
-      .filter(point => point.price > 0 && date && point.time.startsWith(date));
+    const { points } = await latestMinutes(port, symbol);
     return { ticker, market: 'cn', points };
   },
 };
+
+/** 分钟线和昨收必须属于同一场交易。腾讯不提供分时均价。 */
+async function latestMinutes(port: EgressPort, symbol: string) {
+  const { status, body } = await minuteResponse(port.fetchJson, MINUTE_BASE_URL, symbol, 'm1', 250);
+  if (status === 429) throw new DatasetError('rate-limited', '腾讯分时被限流。');
+  if (status < 200 || status >= 300) throw new DatasetError('upstream-error', '腾讯分时 HTTP ' + status);
+  const data = recordOf(recordOf(body)?.['data']);
+  if (!data || Object.keys(data)[0] !== symbol) throw new DatasetError('upstream-error', '腾讯分时代码不匹配。');
+  const snapshot = recordOf(recordOf(data[symbol])?.['qt'])?.[symbol];
+  const bars = parseMinute(body, symbol, 'm1');
+  const chinaTime = (ms: number) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+  const last = bars.at(-1);
+  const date = last && chinaTime(last.time).slice(0, 10);
+  const points = bars.map(bar => ({ time: chinaTime(bar.time), price: bar.close }))
+    .filter(point => point.price > 0 && date && point.time.startsWith(date));
+  return { points, date, snapshot };
+}
+
+const indexTrends: DatasetProvider = {
+  id: 'tencent:trends',
+  title: { zh: '指数分时', en: 'Index intraday' },
+  description: { zh: '沪深四指数分钟收盘价与昨收', en: 'Minute closes and previous close for four mainland indices' },
+  minIntervalMs: 30_000, cacheTtlMs: 30_000,
+  classifyError: classifyDatasetError,
+  async read(ctx) {
+    noParams(ctx, 'tencent:trends');
+    const lines = await Promise.allSettled(INDEX_CODES.map(async ({ code, id }) => {
+      const { points, date, snapshot } = await latestMinutes(ctx.port, code);
+      const previousClose = Array.isArray(snapshot) ? numberOf(snapshot[4]) : undefined;
+      if (!points.length || !previousClose || previousClose < 0 || !Array.isArray(snapshot)
+        || String(snapshot[30]).slice(0, 8) !== date?.replaceAll('-', '')) {
+        throw new DatasetError('upstream-error', '指数分时与昨收快照不匹配。');
+      }
+      return { id, previousClose, venue: 'tencent', points: points.map(p => ({ ...p, time: p.time.slice(-5) })) };
+    }));
+    const series = lines.flatMap(line => line.status === 'fulfilled' ? [line.value] : []);
+    if (!series.length) throw lines.find(line => line.status === 'rejected')!.reason;
+    return { series, unavailable: INDEX_CODES.filter((_, i) => lines[i]?.status === 'rejected').map(row => row.id) };
+  },
+};
+
+function closingPrices(kind: 'index' | 'etf'): DatasetProvider {
+  const fund = kind === 'etf';
+  const title = fund ? { zh: 'ETF 前复权收盘价', en: 'Forward-adjusted ETF closes' }
+    : { zh: '指数收盘价', en: 'Index closes' };
+  return {
+    id: 'tencent:' + kind + '-closes', title, description: title,
+    minIntervalMs: 60_000, cacheTtlMs: 60_000, readTimeoutMs: 12_000,
+    params: { tickers: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 } },
+    classifyError: classifyDatasetError,
+    async read({ port, params }) {
+      const tickers = params['tickers'];
+      const pattern = fund ? /^[51]\d{5}$/u : /^(?:000|399)\d{3}$/u;
+      if (!Array.isArray(tickers) || !tickers.length || tickers.length > 10
+        || tickers.some(t => typeof t !== 'string' || !pattern.test(t))) {
+        throw new DatasetError('bad-args', '请提供 1–10 个沪深代码。');
+      }
+      const lines = await Promise.allSettled([...new Set<string>(tickers)].map(async ticker => {
+        const symbol = (ticker.startsWith(fund ? '5' : '000') ? 'sh' : 'sz') + ticker;
+        const body = await readDailyBody(port, symbol, 61, title.zh, fund ? 'qfq' : '');
+        const data = recordOf(recordOf(body)?.['data']);
+        if (!data || Object.keys(data)[0] !== symbol) throw new DatasetError('upstream-error', '日线代码不匹配。');
+        const points = parseDaily(body, symbol, 'day', fund ? 'qfq' : 'none').filter(bar => bar.close > 0)
+          .slice(-61).map(bar => ({ date: utcDateOfTime(bar.time), close: bar.close }));
+        if (!points.length) throw new DatasetError('upstream-error', '没有可用收盘价。');
+        return { ticker, points };
+      }));
+      const series = lines.flatMap(line => line.status === 'fulfilled' ? [line.value] : []);
+      if (!series.length) throw lines.find(line => line.status === 'rejected')!.reason;
+      return { series };
+    },
+  };
+}
 
 /** 造 `tencent:turnover`。 */
 function turnoverProvider(): DatasetProvider {
@@ -788,7 +852,7 @@ function turnoverProvider(): DatasetProvider {
       // 但 `limit` 上限 100，加 5 根后仍在 640 以内，所以不需要再夹一次。
       const count = limit + TURNOVER_FETCH_SLACK;
       const series = await Promise.all(TURNOVER_CODES.map(async (code) => (
-        parseTurnoverRows(await readTurnoverBody(ctx.port, code, count, '腾讯成交额历史'), code)
+        parseTurnoverRows(await readDailyBody(ctx.port, code, count, '腾讯成交额历史'), code)
       )));
       return { points: combineTurnoverPoints(series, limit) } satisfies TurnoverPayload;
     },
@@ -876,7 +940,7 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
       { zh: '美股指数与 12 只个股的固定快照（腾讯）', en: 'Fixed US index and stock snapshot (Tencent)' },
       TENCENT_US_ASSETS,
     ),
-    etfShares, etfHistory, intraday,
+    etfShares, etfHistory, intraday, indexTrends, closingPrices('index'), closingPrices('etf'),
   ];
 }
 
@@ -1031,7 +1095,7 @@ const etfHistory: DatasetProvider = {
     if (typeof symbol !== 'string' || !/^(sz15\d{4}|sh000001|sz399006)$/.test(symbol)) {
       throw new DatasetError('bad-args', '需要深市 ETF 或对照指数。');
     }
-    const body = await readTurnoverBody(port, symbol, 1500, 'ETF 历史成交');
+    const body = await readDailyBody(port, symbol, 1500, 'ETF 历史成交');
     const node = recordOf(recordOf(recordOf(body)?.data)?.[symbol]);
     if (!Array.isArray(node?.day)) throw new DatasetError('upstream-error', '缺少 ETF 日线。');
     const rows = [];

@@ -315,6 +315,10 @@ describe('行情页分类面场景（单源也走场景）', () => {
       series: [{ id: 'sse', previousClose: 3500, points: [{ time: '09:30', price: 3510, averagePrice: 3505 }] }],
       unavailable: [],
     })).toBe(true);
+    expect(trend({ series: [{ id: 'sse', previousClose: 3500, points: [{ time: '09:31', price: 3510 }] }], unavailable: [] }))
+      .toBe(true);
+    expect(trend({ series: [{ id: 'sse', previousClose: 3500, points: [{ time: '09:31', price: 3510, averagePrice: null }] }], unavailable: [] }))
+      .toMatch(/averagePrice/u);
     expect(trend({ series: [{ id: 'sse', previousClose: 3500, points: [{ time: '09:30', price: '3510' }] }], unavailable: [] }))
       .toMatch(/price/u);
 
@@ -448,7 +452,7 @@ describe('涨跌分布 / 大小盘 / 昨日涨停表现 / 跨资产条', () => {
   it('distribution：13 档按固定顺序，三面之和与总数要对上', () => {
     const scene = sceneOf('market:a-share-distribution');
     expect(scene?.version).toBe(1);
-    expect(scene?.order).toEqual(['eastmoney:distribution', 'tushare:market-breadth']);
+    expect(scene?.order).toEqual(['eastmoney:distribution', 'tushare:market-breadth', 'baostock:market-breadth']);
     const buckets = DISTRIBUTION_BUCKET_IDS.map((id) => ({ id, count: 0 }));
     buckets[6] = { id: 'flat', count: 2 };
     const payload = { total: 2, rising: 0, falling: 0, flat: 2, buckets };

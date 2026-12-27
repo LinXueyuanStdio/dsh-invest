@@ -20,11 +20,11 @@ const VALID = {
 };
 
 describe('market:a-share-lockup', () => {
-  it('场景已注册，三家候选按东财 / 同花顺 / 新浪排', () => {
+  it('场景已注册，三家候选按东财 / 新浪 / 同花顺排', () => {
     expect(MARKET_SCENES.some((one) => one.id === SCENE_LOCKUP)).toBe(true);
     const scene = LOCKUP_SCENES[0];
     expect(scene?.id).toBe('market:a-share-lockup');
-    expect(scene?.order).toEqual(['eastmoney:lockup', 'ths:lockup', 'sina:lockup']);
+    expect(scene?.order).toEqual(['eastmoney:lockup', 'sina:lockup', 'ths:lockup']);
     expect(scene?.title.zh).toBe('行情 > A 股 > 限售解禁日历');
   });
 

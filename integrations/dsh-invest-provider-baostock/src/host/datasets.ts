@@ -147,15 +147,20 @@ export function baostockDatasets(client = new BaoClient()): DatasetProvider[] {
     }, 300_000, 90_000),
     data(BREADTH, '沪深 A 股涨跌家数', 'Shanghai and Shenzhen market breadth', { date }, async ctx => {
       const { rows, date } = await daily(ctx);
+      const bounds = [-9, -7, -5, -3, -1, 0, 0, 1, 3, 5, 7, 9, Infinity];
+      const buckets = ['down9', 'down7', 'down5', 'down3', 'down1', 'down0', 'flat',
+        'up0', 'up1', 'up3', 'up5', 'up7', 'up9'].map(id => ({ id, count: 0 }));
       let rising = 0, falling = 0, flat = 0;
       for (const { changePct } of activeStocks(rows).values()) {
         if (changePct === undefined) continue;
+        const index = changePct === 0 ? 6 : bounds.findIndex(bound => changePct <= bound);
+        buckets[index]!.count++;
         if (changePct > 0) rising++;
         else if (changePct < 0) falling++;
         else flat++;
       }
       if (!rising && !falling && !flat) throw new BaoError('not-covered', '当日没有有效涨跌幅');
-      return { date, rising, falling, flat };
+      return { date, rising, falling, flat, total: rising + falling + flat, buckets };
     }, 300_000),
     data(VALUATION, '每日估值与换手', 'Daily valuation and turnover', { ticker, ...range }, async ({ params, port, signal }) => {
       const code = codeOf(params);

@@ -73,7 +73,7 @@ export function validateIntradayTrends(data: unknown): Verdict {
       if (!isRecord(point)) return 'point 不是对象';
       if (!isText(point['time'])) return 'point.time 不是字符串';
       if (!isNumber(point['price'])) return 'point.price 不是有限数';
-      if (!isNumber(point['averagePrice'])) return 'point.averagePrice 不是有限数';
+      if (point['averagePrice'] !== undefined && !isNumber(point['averagePrice'])) return 'point.averagePrice 不是有限数';
     }
   }
   return true;
@@ -168,7 +168,8 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
     title: scenePath('a-share', { zh: '指数分时', en: 'Index intraday' }),
     validate: validateIntradayTrends,
     // 四条分时是四个并行上游；2s 的默认预算在慢网/限流下会先判超时。
-    budgetMs: 8_000,
+    budgetMs: 12_000,
+    order: ['eastmoney:trends', 'tencent:trends'],
   },
   {
     id: SCENE_LIMIT_POOLS,
@@ -185,7 +186,7 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
     version: SURFACE_SCENE_VERSION,
     title: scenePath('a-share', { zh: '板块资金流', en: 'Sector fund flow' }),
     validate: validateSectorFlow,
-    budgetMs: 5_000,
+    budgetMs: 12_000,
   },
   {
     id: SCENE_FUTURES,
@@ -213,7 +214,7 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
     id: SCENE_HK_MOVERS,
     version: SURFACE_SCENE_VERSION,
     title: scenePath('hk', { zh: '港股涨跌榜', en: 'Hong Kong movers' }),
-    budgetMs: 8000,
+    budgetMs: 12_000,
     order: ['eastmoney:hk-movers', 'sina:hk-movers'],
     validate: validateOverseasMovers,
   },
@@ -221,8 +222,8 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
     id: SCENE_US_MOVERS,
     version: SURFACE_SCENE_VERSION,
     title: scenePath('us', { zh: '美股涨跌榜', en: 'US movers' }),
-    budgetMs: 8000,
-    order: ['eastmoney:us-movers', 'fmp:movers'],
+    budgetMs: 12_000,
+    order: ['eastmoney:us-movers', 'yahoo:us-movers', 'fmp:movers'],
     validate: validateOverseasMovers,
   },
 ];

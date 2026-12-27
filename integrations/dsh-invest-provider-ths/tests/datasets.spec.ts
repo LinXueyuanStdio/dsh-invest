@@ -343,8 +343,10 @@ describe('涨停揭秘', () => {
       await read({});
       vi.setSystemTime(new Date('2026-12-27T16:01:00Z')); // 北京时间周一
       await read({});
+      vi.setSystemTime(new Date('2026-12-28T01:25:00Z')); // 北京时间周一集合竞价结束
+      await read({});
       expect(calls.map((url) => new URL(url).searchParams.get('date')))
-        .toEqual(['20261225', '20261226', '20261225', '20261228']);
+        .toEqual(['20261225', '20261226', '20261225', '20261225', '20261228']);
     } finally {
       vi.useRealTimers();
     }

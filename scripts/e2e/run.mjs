@@ -78,6 +78,14 @@ const installPath = (process.env.DSH_E2E_PATH ?? '').replaceAll('\\', '/');
 if (!process.env.DSH_E2E_INSTALL && /^e2e\/install(?:\/[^,]*)?$/u.test(installPath)) {
   process.env.DSH_E2E_INSTALL = 'core';
 }
+const marketLive = process.env.DSH_E2E_MARKET_LIVE === '1';
+if (marketLive) {
+  if (process.env.DSH_E2E_INSTALL && process.env.DSH_E2E_INSTALL !== 'local') {
+    throw new Error('行情逐源联调只使用本地插件。');
+  }
+  process.env.DSH_E2E_PATH = 'e2e/packages/market/12-live-supply.spec.ts';
+  process.env.DSH_E2E_PROJECTS = 'main';
+}
 const coreOnly = process.env.DSH_E2E_INSTALL === 'core';
 if (coreOnly && !process.env.DSH_E2E_PATH) process.env.DSH_E2E_PATH = 'e2e/install';
 const loadedEnvKeys = coreOnly ? [] : await loadLocalEnv();
@@ -410,7 +418,7 @@ async function main() {
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
   const installMode = process.env.DSH_E2E_INSTALL || 'local';
   // 行情缓存跨次复用：只接 `invest/cache` 与 `invest/lake`，其余数据仍在临时 HOME。
-  const releaseMarketCache = coreOnly ? undefined : await attachMarketCache(dshHome, { root: ROOT, log: (line) => console.info(line) });
+  const releaseMarketCache = coreOnly || marketLive ? undefined : await attachMarketCache(dshHome, { root: ROOT, log: (line) => console.info(line) });
   /*
    * 脚本化模型：给「需要 agent」的故事一条不依赖真实凭据的路径。
    * 只替换模型那一层（`DEEPSEEK_BASE_URL` 指到本地），会话、agent loop、
@@ -449,7 +457,7 @@ async function main() {
   let futuMock;
   let exitCode = 1;
   try {
-    if (!coreOnly) mocks = await startPluginMocks();
+    if (!coreOnly && !marketLive) mocks = await startPluginMocks();
     await mkdir(join(workspace, '.dsh', 'invest'), { recursive: true });
     if (!coreOnly) await writeFile(
       join(workspace, '.dsh', 'invest', 'settings.json'),
@@ -457,7 +465,7 @@ async function main() {
         ...(process.env.HTTP_PROXY ?? process.env.http_proxy) === undefined
           ? {}
           : { proxy: { enabled: true, url: process.env.HTTP_PROXY ?? process.env.http_proxy } },
-        builtins: [
+        builtins: marketLive ? [] : [
           {
             id: 'binance',
             label: 'Binance',
@@ -544,7 +552,16 @@ async function main() {
       .split(',')
       .some((entry) => entry.trim().replace(/\\/gu, '/').replace(/\/+$/u, '') === 'e2e/integrations');
     const bundles = [];
-    if (coreOnly) {
+    if (marketLive) {
+      // 冷启动核对行情页的完整候选集，避免普通套件的替身、跨次缓存和无关交易插件。
+      const providers = [
+        'baostock', 'binance', 'cboe', 'chinabond', 'cnindex', 'coingecko', 'coinglass',
+        'eastmoney', 'federal-reserve', 'fmp', 'fortytwo', 'infoway', 'kalshi', 'lixinger',
+        'polymarket', 'sina', 'sse', 'szse', 'tencent-finance', 'ths', 'tushare', 'yahoo',
+      ];
+      bundles.push(CORE_DIR, HOME_DIR, MARKET_DIR,
+        ...providers.map(id => join(ROOT, 'integrations', 'dsh-invest-provider-' + id)));
+    } else if (coreOnly) {
       // 只装发布文件，避免从仓库目录解析到开发依赖或其它工作区包。
       bundles.push(await packPlugin(CORE_DIR, dshHome, env));
     } else if (installMode === 'mirror') {
@@ -625,7 +642,7 @@ async function main() {
     }
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     const patchRows = [workspacePatch(documentsDir)];
-    if (!coreOnly) patchRows.push(
+    if (!coreOnly && !marketLive) patchRows.push(
       ...(process.env.DSH_E2E_VIBEN_BASE_URL === undefined || process.env.DSH_E2E_VIBEN_BASE_URL === ''
         ? []
         : [`- id: dsh-invest-provider-viben\n  config:\n    baseUrl: ${JSON.stringify(process.env.DSH_E2E_VIBEN_BASE_URL)}\n    openBrowser: false`]),
@@ -637,7 +654,7 @@ async function main() {
       'utf8',
     );
 
-    if (!coreOnly) {
+    if (!coreOnly && !marketLive) {
       if (process.env.FUTU_E2E !== '1' && (providersSuite || !process.env.DSH_E2E_PATH || process.env.DSH_E2E_PATH.includes('provider-futu'))) {
         const { startMockFutu } = await import('../../e2e/fixtures/mock-futu.mjs');
         futuMock = await startMockFutu();
@@ -672,6 +689,7 @@ async function main() {
     // 只会让退出码与信号更难拿；`playwright.config.ts` 也从仓库根解析，行为一致。
     const playwrightCli = createRequire(join(ROOT, 'package.json')).resolve('@playwright/test/cli');
     const playwrightArgs = [playwrightCli, 'test', '--config', join(ROOT, 'playwright.config.ts')];
+    if (marketLive) playwrightArgs.push('--retries=0', '--trace=off', '--reporter=list');
     // 只跑某个目录（CI 的 watchlist workflow 用），不传则跑 e2e/ 下全部故事。
     if (process.env.DSH_E2E_PATH !== undefined && process.env.DSH_E2E_PATH !== '') {
       playwrightArgs.push(...process.env.DSH_E2E_PATH.split(',').map((entry) => entry.trim()).filter(Boolean));

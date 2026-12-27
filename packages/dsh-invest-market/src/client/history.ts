@@ -1,11 +1,11 @@
 /**
- * 指数分时（`eastmoney:trends`）与核心历史库的接缝。
+ * 指数分时与核心历史库的接缝。
  *
  * 原来 trends 的整段 `points` 跟着 dataset 快照写进 localStorage / 宿主 SQLite，
  * 历史（已收盘的分时）也被 7 天 TTL 一起过期。现在 points 的持久副本只留在核心
  * IndexedDB 历史库里：快照写入前摘掉 points，重开时再从历史库异步补回来。
  *
- * 键：`eastmoney|<index id>|1m|trends`。`IndexTrendPoint.time` 是 `HH:MM`，没有
+ * 键：`<venue>|<index id>|1m|trends`。`IndexTrendPoint.time` 是 `HH:MM`，没有
  * 日期；历史库用「当天零点 + 分钟」的毫秒存，读回来再格式化回 `HH:MM`。
  * 每次写覆盖整条窗口 —— 指数分时是「最近一场」，不是可追加的历史。
  *
@@ -70,7 +70,7 @@ function isTrends(value: unknown): value is TrendsPayload {
 
 /** 一条指数序列的历史库身份。 */
 function queryOf(trend: IndexTrend): { venue: string; ticker: string; timeframe: string; session: string } {
-  return { venue: VENUE, ticker: trend.id, timeframe: TIMEFRAME, session: SESSION };
+  return { venue: trend.venue ?? VENUE, ticker: trend.id, timeframe: TIMEFRAME, session: SESSION };
 }
 
 /** trends 载荷里能进历史库的点。 */
@@ -89,9 +89,10 @@ export function rememberTrends(data: unknown): void {
   const at = Date.now();
   for (const trend of data.series) {
     if (!Array.isArray(trend.points) || trend.points.length === 0) continue;
-    const last = lastWrite.get(trend.id) ?? 0;
+    const key = queryOf(trend).venue + ':' + trend.id;
+    const last = lastWrite.get(key) ?? 0;
     if (at - last < WRITE_MIN_MS) continue;
-    lastWrite.set(trend.id, at);
+    lastWrite.set(key, at);
     void target.writeLine(queryOf(trend), pointsOf(trend)).catch(() => { /* 写失败不影响行情 */ });
   }
 }
@@ -134,7 +135,7 @@ export async function hydrateTrends(data: unknown): Promise<unknown> {
     const restored: IndexTrendPoint[] = points.map((point) => ({
       time: clockOf(point.time),
       price: point.value,
-      averagePrice: point.average ?? point.value,
+      ...(point.average === undefined ? {} : { averagePrice: point.average }),
     }));
     series.push({ ...trend, points: restored });
   }

@@ -56,6 +56,7 @@ describe('apply', () => {
     expect(datasets.map((one) => one.id)).toEqual([
       'tencent:index-quotes', 'tencent:size-style', 'tencent:ticks', 'tencent:turnover', 'tencent:global', 'tencent:quotes',
       'tencent:hk-snapshot', 'tencent:us-snapshot', 'tencent:etf-shares', 'tencent:etf-history', 'tencent:intraday',
+      'tencent:trends', 'tencent:index-closes', 'tencent:etf-closes',
     ]);
     expect(manifests[0]!.id).toBe('tencent');
     // 客户端的前缀解析只认 /sources 的 id/aliases；`SSE:600519` 这类导入靠这段别名。
@@ -74,6 +75,7 @@ describe('apply', () => {
     apply(ctx);
     expect(bindings.map((one) => one.scene)).toEqual([
       'market:a-share-indices',
+      'market:intraday-trends', 'market:index-closes', 'market:etf-closes',
       'market:a-share-size',
       'home:turnover',
       'market:turnover',
