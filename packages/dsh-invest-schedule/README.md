@@ -139,7 +139,7 @@ ctx.investEventSources.register({
 })
 ```
 
-契约细节（cursor、判定、直接投递、内置三源）见 `docs/schedule/index.html`
+契约细节（cursor、判定、直接投递、内置三源）见本地设计稿 `docs/design/schedule.html`
 的「事件订阅契约」一节。
 
 ## 价格预警

@@ -61,12 +61,12 @@ pnpm-workspace.yaml        workspace 成员声明(唯一事实源;根 package.js
                            `workspaces` 字段)+ pnpm 的供应链策略(allowBuilds,
                            以及 minimumReleaseAge 为什么不设豁免)
 pnpm-lock.yaml             唯一的锁文件(npm 的 package-lock.json 已删)
+docs/README.md             本地文档导航。根目录 docs/ 整体由 Git 忽略，公开文档站在 apps/docs/。
 docs/architecture/         架构文档 —— **动手前先读 08-engineering 与对应主题篇**
                            (`D-xx` / `U-xx` 是跨篇锚点:裁定与待裁项就落在各自主题篇里)
-docs/home/                首页(发现页/卡片/布局)的设计规格 `arch.html` —— 卡片契约、
+docs/home/                 首页(发现页/卡片/布局)的设计规格 `arch.html` —— 卡片契约、
                            布局权威、降级路径与验收清单都在这里
-docs/agents/              issue tracker / triage 标签 / 领域文档的约定
-                           (`docs/` 全部只留在本机,不随仓库发布,`.gitignore` 已忽略)
+docs/agents/               issue tracker / triage 标签 / 领域文档的约定
 AGENTS.md / COMPATIBILITY.md / CONTRIBUTING.md
                            仓库级文档,不进 npm 包
 packages/dsh-invest/       ★ 核心包(微内核;npm 包名仍是 dsh-invest)

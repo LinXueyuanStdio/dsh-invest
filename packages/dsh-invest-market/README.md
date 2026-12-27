@@ -298,4 +298,4 @@ provider 只提供 dataset：
 **选源在后端**：同义源（如成分股的 5 家）由核心的场景运行时挑（打分、粘滞、熔断、
 降级），客户端只订阅一个场景 id。这里以前有一个 `use-detail-sources.ts` 在浏览器里排
 来源顺序 —— 那是错的位置，已删除。单源 tab 仍按 dataset 直连。
-目录见 `docs/instrument-detail/tabs.md`。
+目录见本地文档 `docs/design/instrument-detail/tabs.md`。
