@@ -1,13 +1,18 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import type { Translate } from './i18n.ts';
 import type { OrderFormTicketProps } from './OrderFormTicket.tsx';
 import { resolveSymbolIdentity, symbolIdentityOptionLabel } from './symbol-identity.ts';
 
-type SymbolSource = Pick<OrderFormTicketProps, 'instruments' | 'executor' | 'symbolIdentity' | 'onPickSymbol' | 'onOpenInstrument'> & Partial<Pick<OrderFormTicketProps, 'form'>>;
+type SymbolSource = Pick<OrderFormTicketProps, 'instruments' | 'executor' | 'symbolIdentity' | 'pendingInstrument' | 'onPickSymbol' | 'onOpenInstrument'> & Partial<Pick<OrderFormTicketProps, 'form'>>;
+
+// 宿主可能使用 React 18（布尔 inert 会被丢弃）或 React 19（空字符串会被移除）。
+export function ticketLayoutProps(pendingInstrument?: string): object {
+  return pendingInstrument === undefined ? {} : { inert: 'inert' };
+}
 
 export function selectedTicketSymbol(source: SymbolSource, ticker: string) {
   const name = source.instruments.find(row => row.symbol === ticker && row.label?.trim() && row.label.trim() !== ticker)?.label
-    ?? source.form?.instrumentName;
+    ?? (source.pendingInstrument === ticker ? undefined : source.form?.instrumentName);
   return resolveSymbolIdentity(source.symbolIdentity, {
     executor: source.executor, ticker, ...(name === undefined ? {} : { name }),
   });
@@ -35,7 +40,7 @@ function OpenInstrumentButton({ t, instrument, onOpen }: { readonly t: Translate
 }
 
 /** 表单加载、通用票据和自定义票据共用同一处标的入口，右侧由品种提供行情和交易规则。 */
-export function TicketHeader({ t, source, instrument, onInstrument, children }: {
+export function TicketHeader({ t, source, instrument: current, onInstrument, children }: {
   readonly t: Translate;
   readonly source: SymbolSource;
   readonly instrument: string;
@@ -43,13 +48,23 @@ export function TicketHeader({ t, source, instrument, onInstrument, children }: 
   readonly children?: ReactNode;
 }): ReactElement {
   const [picking, setPicking] = useState(false);
+  const selected = source.pendingInstrument ?? current;
+  const switching = source.pendingInstrument !== undefined;
+  // 快速返回时不闪现加载态。慢请求仍允许在选择器里改选其他标的。
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (!switching) { setWaiting(false); return; }
+    const timer = setTimeout(() => setWaiting(true), 110);
+    return () => clearTimeout(timer);
+  }, [switching]);
+  const instrument = waiting ? selected : current;
   const symbol = selectedTicketSymbol(source, instrument);
   const { instruments, onOpenInstrument } = source;
   async function pickSymbol(): Promise<void> {
     if (source.onPickSymbol === undefined || picking) return;
     setPicking(true);
     try {
-      const next = await source.onPickSymbol(instrument);
+      const next = await source.onPickSymbol(selected);
       if (next !== undefined && next !== '') onInstrument(next);
     } finally {
       setPicking(false);
@@ -70,7 +85,7 @@ export function TicketHeader({ t, source, instrument, onInstrument, children }: 
     </>
   );
   return (
-    <div className="dsh-invest-ticket-header" data-ticket-header>
+    <div className="dsh-invest-ticket-header" data-ticket-header aria-busy={switching} data-waiting={switching && waiting ? true : undefined}>
       <div className="dsh-invest-ticket-symbol">
         {source.onPickSymbol !== undefined ? (
           <button
@@ -93,7 +108,7 @@ export function TicketHeader({ t, source, instrument, onInstrument, children }: 
                 className="dsh-invest-ticket-symbol-input"
                 data-ticket-instrument
                 aria-label={t('executor.ticket.symbol')}
-                value={instrument}
+                value={selected}
                 placeholder={t('executor.ticket.symbolPlaceholder')}
                 onChange={event => onInstrument(event.target.value)}
               />
@@ -103,11 +118,11 @@ export function TicketHeader({ t, source, instrument, onInstrument, children }: 
                 <select
                   data-ticket-instrument
                   aria-label={t('executor.ticket.symbol')}
-                  value={instrument}
+                  value={selected}
                   onChange={event => onInstrument(event.target.value)}
                 >
-                  {instruments.some(row => row.symbol === instrument) ? null : (
-                    <option value={instrument}>{instrument ? symbolIdentityOptionLabel(symbol) : t('executor.ticket.pickSymbol')}</option>
+                  {instruments.some(row => row.symbol === selected) ? null : (
+                    <option value={selected}>{instrument ? symbolIdentityOptionLabel(symbol) : t('executor.ticket.pickSymbol')}</option>
                   )}
                   {instruments.map(row => (
                     <option key={row.symbol} value={row.symbol}>
@@ -121,9 +136,12 @@ export function TicketHeader({ t, source, instrument, onInstrument, children }: 
             )}
           </label>
         )}
-        {onOpenInstrument === undefined ? null : <OpenInstrumentButton t={t} instrument={instrument} onOpen={onOpenInstrument} />}
+        {onOpenInstrument === undefined ? null : <OpenInstrumentButton t={t} instrument={selected} onOpen={onOpenInstrument} />}
       </div>
       {children}
+      {switching && waiting ? (
+        <span className="dsh-invest-ticket-switching" role="status">{t('executor.ticket.switching')}</span>
+      ) : null}
     </div>
   );
 }

@@ -23,6 +23,7 @@ import {
   orderFormValidation,
   quantityAtStep,
   TicketHeader,
+  ticketLayoutProps,
   useOrderFormPreview,
   type OrderFormDraft,
   type OrderType as TicketOrderType,
@@ -342,10 +343,8 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     const tifs = entry?.timeInForces ?? ['GTC'];
     return {
       ...base,
-      // 目录还没到时也要认持仓种子。
-      instrument: seed.instrument === '' || props.instruments.length === 0 || props.instruments.some((entry) => entry.symbol === seed.instrument)
-        ? seed.instrument
-        : base.instrument,
+      // 搜索结果可以在目录首屏之外，保持与会话刚刚读取的表单一致。
+      instrument: seed.instrument,
       side: seed.side,
       type,
       qty: seed.qty,
@@ -373,13 +372,6 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
 
   const venue = props.action.pluginId;
   const market = props.executor.marketType ?? '';
-  const reportedInstrument = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (reportedInstrument.current === draft.instrument) return;
-    reportedInstrument.current = draft.instrument;
-    props.onInstrumentChange?.(draft.instrument);
-  }, [draft.instrument, props.onInstrumentChange]);
-
   const lastInstrument = useRef(draft.instrument);
   useEffect(() => {
     if (lastInstrument.current === draft.instrument) return;
@@ -658,7 +650,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       data-executor-ui-slot="ticket"
       data-binance-perp-ticket
     >
-      <TicketHeader t={t} source={props} instrument={draft.instrument} onInstrument={instrument => update({ instrument })}>
+      <TicketHeader t={t} source={props} instrument={draft.instrument} onInstrument={props.onInstrumentChange ?? (instrument => update({ instrument }))}>
         <div className="dsh-invest-ticket-ticker" data-ticket-ticker>
           {changePct === undefined ? null : (
             <div className="dsh-invest-ticket-ticker-head">
@@ -675,7 +667,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
         </div>
       </TicketHeader>
 
-      <div className="dsh-invest-binance-perp-layout">
+      <div className="dsh-invest-binance-perp-layout" {...ticketLayoutProps(props.pendingInstrument)}>
         <form className="dsh-invest-binance-perp-form" onSubmit={(event) => { event.preventDefault(); }}>
           <div className="dsh-invest-binance-perp-tabs" role="group" aria-label={`${copy.open} / ${copy.close}`}>
             <button

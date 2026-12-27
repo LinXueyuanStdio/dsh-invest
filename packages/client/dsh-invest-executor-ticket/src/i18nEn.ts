@@ -108,6 +108,7 @@ export const DICT_EN = {
 
   'executor.ticket.symbol': 'Symbol',
   'executor.ticket.symbolPlaceholder': 'Symbol, e.g. BTCUSDT',
+  'executor.ticket.switching': 'Switching',
   'executor.ticket.pickSymbol': 'Choose symbol',
   'executor.ticket.pickSymbolLabel': 'Choose symbol: {symbol}',
   'executor.ticket.notPicked': 'None',

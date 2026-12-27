@@ -21,7 +21,7 @@ export interface ProviderOrderFormTicketSeed {
   readonly nonce: number;
 }
 
-export interface ProviderOrderFormTicketProps extends Pick<OrderFormTicketProps, 'prediction' | 'subscribeFundingRate' | 'subscribeMarkPrice'> {
+export interface ProviderOrderFormTicketProps extends Pick<OrderFormTicketProps, 'pendingInstrument' | 'prediction' | 'subscribeFundingRate' | 'subscribeMarkPrice'> {
   readonly t?: Translate;
   readonly form: OrderForm;
   readonly executor: ExecutorView;
@@ -72,9 +72,6 @@ export function ProviderOrderFormTicket(props: ProviderOrderFormTicketProps): Re
     };
   });
   useEffect(() => {
-    props.onInstrumentChange?.(draft.instrument);
-  }, [draft.instrument]);
-  useEffect(() => {
     setDraft((current) => {
       if (orderFormEntryOf(form, current.type) !== undefined) return current;
       const base = createOrderFormDraft(form);
@@ -87,6 +84,8 @@ export function ProviderOrderFormTicket(props: ProviderOrderFormTicketProps): Re
       t={props.t}
       form={form}
       draft={draft}
+      {...(props.pendingInstrument === undefined ? {} : { pendingInstrument: props.pendingInstrument })}
+      {...(props.onInstrumentChange === undefined ? {} : { onInstrumentChange: props.onInstrumentChange })}
       {...(props.loadOrderPreview === undefined ? {} : { loadOrderPreview: props.loadOrderPreview })}
       executor={props.executor}
       account={props.account}

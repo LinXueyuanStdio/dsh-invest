@@ -177,3 +177,54 @@ it('provider 票据也要进入改单态', async () => {
     dispose();
   }
 });
+
+it.each([false, true])('切换标的保留布局，锁住旧单并忽略过期响应（provider=%s）', async provider => {
+  const dispose = provider ? registerExecutorUi({
+    pluginId: 'binance', kind: 'perp',
+    ...createProviderExecutorUi({ provider: 'binance', mark: 'B', accent: '#f0b90b', name: 'Binance' }),
+  }) : undefined;
+  const base = sessionView();
+  const instruments = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'].map(symbol => ({ symbol }));
+  const view = {
+    ...base, approvals: [],
+    actions: base.actions.map(action => ({ ...action, capabilities: { ...action.capabilities, instruments } })),
+  };
+  const submit = vi.fn();
+  const loads = new Map<string, (form: OrderForm) => void>();
+  const load = vi.fn((_account: string, ticker: string) => new Promise<OrderForm>(resolve => loads.set(ticker, resolve)));
+  const ui = { ...createSessionUiState({ executorIds: [HM], accountIds: ['a1'] }), collapsed: false };
+  const dom = buildDockViews({ view, ui, t: key => key, loadOrderForm: load, onSubmitTicket: submit,
+    ticketSeed: { executorId: HM, instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '100', price: '10', nonce: 1 },
+  });
+  const shell = mount(<>{dom.order}</>);
+  const select = (ticker: string) => flush(() => {
+    const picker = shell.query('[data-ticket-instrument]') as HTMLSelectElement;
+    picker.value = ticker;
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  try {
+    await flush(() => { loads.get('BTCUSDT')!(FORM); });
+    const original = shell.query('form')!;
+    expect((shell.query('[data-ticket-submit]') as HTMLButtonElement).disabled).toBe(false);
+    await select('ETHUSDT');
+    expect(shell.query('form')).toBe(original);
+    expect(shell.query('[data-ticket-form-message]')).toBeNull();
+    expect(original.closest('[inert]')).not.toBeNull();
+    expect((shell.query('[data-ticket-submit]') as HTMLButtonElement).disabled).toBe(true);
+    await flush(() => { original.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(submit).not.toHaveBeenCalled();
+    await select('SOLUSDT');
+    await flush(() => { loads.get('SOLUSDT')!({ ...FORM, currency: 'USDC' }); });
+    await flush(() => { loads.get('ETHUSDT')!(FORM); });
+    expect((shell.query('[data-ticket-instrument]') as HTMLSelectElement).value).toBe('SOLUSDT');
+    expect((shell.query('[data-ticket-price]') as HTMLInputElement).value).toBe('');
+    expect((shell.query('[data-ticket-qty]') as HTMLInputElement).value).toBe('');
+    expect(shell.query('form')?.closest('[inert]')).toBeNull();
+    await select('BTCUSDT');
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(shell.query('[data-ticket-header]')?.getAttribute('aria-busy')).toBe('false');
+  } finally {
+    shell.unmount();
+    dispose?.();
+  }
+});

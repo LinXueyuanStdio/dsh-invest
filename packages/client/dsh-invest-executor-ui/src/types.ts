@@ -119,7 +119,9 @@ export interface TicketUiProps {
   readonly subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: TicketFundingRate) => void) => () => void;
   readonly disabled?: boolean;
   readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
-  /** 当前标的变了；宿主用它同步左侧走势图。 */
+  /** 新标的的表单到达前仅更新选择器，旧表单不可操作。 */
+  readonly pendingInstrument?: string;
+  /** 请求宿主切换标的，交易规则与草稿一同更新。 */
   readonly onInstrumentChange?: (instrument: string) => void;
   /** 打开当前标的的详情页（宿主页面栈）；缺席时 provider ticket 不画按钮。 */
   readonly onOpenInstrument?: (instrument: string) => void;

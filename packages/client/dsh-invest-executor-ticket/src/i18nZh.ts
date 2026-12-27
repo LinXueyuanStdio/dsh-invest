@@ -108,6 +108,7 @@ export const DICT_ZH = {
 
   'executor.ticket.symbol': '标的',
   'executor.ticket.symbolPlaceholder': '标的代码，如 BTCUSDT',
+  'executor.ticket.switching': '切换中',
   'executor.ticket.pickSymbol': '选择标的',
   'executor.ticket.pickSymbolLabel': '选择标的：{symbol}',
   'executor.ticket.notPicked': '未选择',

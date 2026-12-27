@@ -45,11 +45,54 @@ export const TICKET_CSS = `
 }
 .dsh-invest-ticket-form > * { min-width: 0; }
 .dsh-invest-ticket-header {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
+}
+.dsh-invest-ticket-header[data-waiting] .dsh-invest-ticket-ticker { visibility: hidden; }
+.dsh-invest-ticket-switching {
+  position: absolute;
+  inset-inline-end: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--tk-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.dsh-invest-ticket-switching::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--tk-line-2);
+  border-top-color: var(--tk-blue);
+}
+.dsh-invest-ticket-header[data-waiting] + div > form > *,
+.dsh-invest-ticket-header[data-waiting] + div > :not(form) {
+  position: relative;
+  visibility: hidden;
+}
+.dsh-invest-ticket-header[data-waiting] + div > form > *::after,
+.dsh-invest-ticket-header[data-waiting] + div > :not(form)::after {
+  content: '';
+  position: absolute;
+  inset: 1px 0;
+  visibility: visible;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary, #687587) 11%, transparent);
+}
+.dsh-invest-ticket-header[data-waiting] + div > :not(form)::after {
+  background: repeating-linear-gradient(transparent 0 5px, color-mix(in srgb, var(--dsw-alias-label-tertiary, #687587) 11%, transparent) 5px 17px, transparent 17px 24px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dsh-invest-ticket-switching::before { animation: dsh-invest-ticket-spin .8s linear infinite; }
+}
+@keyframes dsh-invest-ticket-spin {
+  to { transform: rotate(360deg); }
 }
 .dsh-invest-ticket-symbol {
   display: flex;

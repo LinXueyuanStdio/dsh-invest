@@ -10,7 +10,7 @@ import {
 import { useOrderFormPreview, type OrderFormPreviewInput } from './useOrderFormPreview.ts';
 import { ContractFacts, ExecutionOptions, LinkedOrders, PredictionSummary, type TicketFeatures } from './TicketControls.tsx';
 import type { OrderBookLevel } from './OrderBook.tsx';
-import { TicketHeader, selectedTicketSymbol } from './TicketHeader.tsx';
+import { TicketHeader, selectedTicketSymbol, ticketLayoutProps } from './TicketHeader.tsx';
 import { MarketRail, TicketQuote, type TicketTicker } from './MarketRail.tsx';
 
 function amountText(value: number, t: Translate): string {
@@ -35,6 +35,8 @@ export interface OrderFormTicketProps extends TicketFeatures {
   readonly t?: Translate;
   readonly form: OrderForm;
   readonly draft: OrderFormDraft;
+  readonly pendingInstrument?: string;
+  readonly onInstrumentChange?: (instrument: string) => void;
   readonly preview?: OrderFormPreview | null;
   readonly loadOrderPreview?: OrderFormPreviewInput['load'];
   /** 最近一次提交被拒的原因（`data.message`）。 */
@@ -488,11 +490,11 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   return (
     <div className="dsh-invest-ticket" data-ticket data-ticket-kind={kind} data-book={bookState} data-prediction={prediction} data-side={draft.side} data-ticket-amend={amend === undefined ? undefined : 'true'}>
       {amend === undefined ? (
-        <TicketHeader t={t} source={props} instrument={draft.instrument} onInstrument={instrument => update({ instrument })}>
+        <TicketHeader t={t} source={props} instrument={draft.instrument} onInstrument={props.onInstrumentChange ?? (instrument => update({ instrument }))}>
           <TicketQuote t={t} levels={book ?? []} product={product} {...(ticker === undefined ? {} : { ticker })} />
         </TicketHeader>
       ) : null}
-      <div className="dsh-invest-ticket-layout">
+      <div className="dsh-invest-ticket-layout" {...ticketLayoutProps(props.pendingInstrument)}>
         {hasMarketRail ? (
           <button type="button" className="dsh-invest-ticket-depth-toggle" aria-expanded={depthOpen}
             onClick={() => setDepthOpen(open => !open)}>
