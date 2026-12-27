@@ -688,7 +688,9 @@ async function main() {
       cwd: ROOT,
       env: {
         ...process.env,
-        ...(coreOnly ? { PATH: env.PATH, DSH_E2E_CORE_TARBALL: bundles[0] } : {}),
+        // 版本安装用例还会在运行中的 profile 里执行 pnpm add，必须与 DSH 使用相同的 store。
+        ...(coreOnly || installMode === 'versioned' ? { PATH: env.PATH } : {}),
+        ...(coreOnly ? { DSH_E2E_CORE_TARBALL: bundles[0] } : {}),
         DSH_E2E_URL: appUrl,
         DSH_E2E_WORKSPACE: workspace,
         DSH_E2E_HOME: dshHome,

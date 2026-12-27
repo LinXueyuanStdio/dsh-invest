@@ -66,13 +66,16 @@ test.describe('US-118 工作台版本安装', () => {
 
     // 安装后的进程里再跑一次真实的 pnpm 包操作；bufferutil 没被加载时才能替换成功。
     const profile = join(home, 'profiles', 'web');
-    await promisify(execFile)(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['add', 'dsh-invest-workbench@1.0.3'], {
+    const downgrade = promisify(execFile)(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['add', 'dsh-invest-workbench@1.0.3'], {
       cwd: profile,
       timeout: 180_000,
       encoding: 'utf8',
       shell: process.platform === 'win32',
       maxBuffer: 32 * 1024 * 1024,
     });
+    // pnpm 走 corepack 时会持续读取 stdin；无人值守的换版操作不提供交互输入。
+    downgrade.child.stdin?.end();
+    await downgrade;
     expect(installedVersion(home, 'dsh-invest-workbench'), '运行中的宿主不应阻止后续 pnpm 包操作').toBe('1.0.3');
 
     await testInfo.attach('versioned-install.json', {

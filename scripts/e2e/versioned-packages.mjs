@@ -46,14 +46,14 @@ async function packOne(source, destination, manifest, versions) {
     recursive: true,
     filter: (path) => !path.split(sep).includes('node_modules'),
   });
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const options = { cwd: temp, stdio: ['ignore', 'ignore', 'pipe'], shell: process.platform === 'win32' };
+  // prepack 校验源码清单（例如 telemetry 要求核心 peer 仍用 workspace:）。
+  // 与 pnpm pack 一样，先校验，再生成安装用清单，打包时不重复执行。
+  if (manifest.scripts?.prepack) execFileSync(npm, ['run', 'prepack'], options);
   rewriteWorkspaceSpecs(manifest, versions);
   await writeFile(join(temp, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  execFileSync(npm, ['pack', '--pack-destination', destination], {
-    cwd: temp,
-    stdio: 'ignore',
-    shell: process.platform === 'win32',
-  });
+  execFileSync(npm, ['pack', '--ignore-scripts', '--pack-destination', destination], options);
   const filename = `${manifest.name.replace(/^@/u, '').replace('/', '-')}-${manifest.version}.tgz`;
   return join(destination, filename);
 }
@@ -73,17 +73,37 @@ export async function packVersionedWorkbench(root, destination) {
   }));
   const versions = new Map(listed.filter((item) => item.name !== undefined && item.version !== undefined)
     .map((item) => [item.name, item.version]));
-  const coreManifest = JSON.parse(await readFile(join(root, 'packages', 'dsh-invest', 'package.json'), 'utf8'));
-  const workbenchManifest = JSON.parse(await readFile(join(root, 'apps', 'dsh-invest-workbench', 'package.json'), 'utf8'));
-  coreManifest.version = nextPatch(coreManifest.version);
-  workbenchManifest.version = nextPatch(workbenchManifest.version);
-  versions.set('dsh-invest', coreManifest.version);
-  versions.set('dsh-invest-workbench', workbenchManifest.version);
+  const sources = new Map(listed.map((item) => [item.name, item.path]));
+  const coreVersion = nextPatch(versions.get('dsh-invest'));
+  const workbenchVersion = nextPatch(versions.get('dsh-invest-workbench'));
+  versions.set('dsh-invest', coreVersion);
+  versions.set('dsh-invest-workbench', workbenchVersion);
 
   await mkdir(out, { recursive: true });
-  const coreTarball = await packOne(join(root, 'packages', 'dsh-invest'), out, coreManifest, versions);
-  // 工作台 tarball 依赖同批打出的核心 tarball；Registry 上还没有这个补丁版本。
-  workbenchManifest.dependencies['dsh-invest'] = `file:${coreTarball.split(sep).join('/')}`;
-  const workbenchTarball = await packOne(join(root, 'apps', 'dsh-invest-workbench'), out, workbenchManifest, versions);
-  return { coreTarball, workbenchTarball, coreVersion: coreManifest.version, workbenchVersion: workbenchManifest.version };
+  // 发布前，provider 和它们依赖的共享包也可能尚未上架。只递归打运行期依赖，
+  // peer / dev 仍按 workspace 版本写范围，避免把核心的开发依赖装进 profile。
+  const tarballs = new Map();
+  const packing = new Set();
+  async function pack(name) {
+    if (tarballs.has(name)) return tarballs.get(name);
+    if (packing.has(name)) throw new Error(`工作台运行期依赖成环：${name}`);
+    packing.add(name);
+    const source = sources.get(name);
+    if (!source) throw new Error(`没有 workspace 包：${name}`);
+    const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'));
+    manifest.version = versions.get(name);
+    for (const deps of [manifest.dependencies, manifest.optionalDependencies]) {
+      for (const [dep, spec] of Object.entries(deps ?? {})) {
+        if (!spec.startsWith('workspace:')) continue;
+        const tarball = await pack(dep);
+        deps[dep] = `file:${tarball.split(sep).join('/')}`;
+      }
+    }
+    const tarball = await packOne(source, out, manifest, versions);
+    tarballs.set(name, tarball);
+    packing.delete(name);
+    return tarball;
+  }
+  const workbenchTarball = await pack('dsh-invest-workbench');
+  return { coreTarball: tarballs.get('dsh-invest'), workbenchTarball, coreVersion, workbenchVersion };
 }
