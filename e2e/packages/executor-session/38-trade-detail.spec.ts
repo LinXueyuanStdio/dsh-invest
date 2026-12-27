@@ -650,6 +650,22 @@ test.describe('执行会话触屏布局', () => {
     await ticket.locator('[data-ticket-leverage-select]').selectOption('5');
     await qty.fill('2');
     await expect(ticket.locator('[data-ticket-margin-value]')).toHaveText('0.0008 BTC');
+
+    // 在同一张已填好的票据上切换宿主涨跌色，盘口与开仓按钮应同步变化。
+    const red = 'rgb(246, 70, 93)';
+    const green = 'rgb(14, 203, 129)';
+    for (const [scheme, up, down] of [['intl', green, red], ['cn', red, green]] as const) {
+      await page.evaluate(({ up, down }) => {
+        document.documentElement.style.setProperty('--dsh-invest-up', up);
+        document.documentElement.style.setProperty('--dsh-invest-down', down);
+      }, { up, down });
+      await expect(ticket.locator('[data-ticket-submit-long]')).toHaveCSS('background-color', up);
+      await expect(ticket.locator('[data-ticket-submit-short]')).toHaveCSS('background-color', down);
+      await expect(ticket.locator('[data-ob-price][data-side="bid"]').first()).toHaveCSS('color', up);
+      await expect(ticket.locator('[data-ob-price][data-side="ask"]').first()).toHaveCSS('color', down);
+      await ticket.locator('[data-ticket-footer]').scrollIntoViewIfNeeded();
+      await page.locator('[data-session-shell]').screenshot({ path: testInfo.outputPath(`perp-colors-${scheme}.png`) });
+    }
     await units.selectOption('quote');
     await expect(qty).toHaveValue('200');
     await units.selectOption('coin');
