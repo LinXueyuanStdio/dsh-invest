@@ -1313,7 +1313,6 @@ export const DICT_ZH = {
   'trading.session.equity.startingLineLabel': '初始资金',
   'trading.session.equity.rangeStartLabel': '区间起点',
   'trading.session.equity.breakEven': '回本线（含手续费）{value}',
-  'trading.session.equity.updatedAt': '更新于 {time}',
   'trading.session.equity.cash': '现金',
   'trading.session.equity.positions': '持仓市值',
   'trading.session.equity.rangeExtremes': '区间高低',

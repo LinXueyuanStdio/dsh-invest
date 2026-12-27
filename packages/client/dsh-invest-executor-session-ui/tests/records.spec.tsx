@@ -351,3 +351,20 @@ it.each(['orders', 'fills'] as const)('反向合约 %s 缺少面值时不以张�
     shell.unmount();
   }
 });
+
+it.each(['orders', 'fills'] as const)('%s shows and searches the instrument name alongside its ticker', (kind) => {
+  const view = sessionView();
+  const instrument = { venue: 'longbridge', ticker: '0700.HK', name: 'Tencent' };
+  const named = {
+    ...view,
+    orders: [{ ...view.orders[2]!, instrument }],
+    fills: [{ ...view.fills[0]!, instrument }],
+  };
+  const render = (query: string) => mount(<RecordsView view={named} kind={kind} filters={{ query }} onFilters={() => {}} />);
+  const shell = render('tencent');
+  const row = shell.query('[data-record-row]');
+  expect(row?.textContent).toContain('Tencent');
+  expect(row?.textContent).toContain('0700.HK');
+  expect(row?.querySelector('[class$="-mark"]')).toBeNull();
+  expect(render('unknown').container.querySelector('[data-record-row]')).toBeNull();
+});

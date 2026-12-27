@@ -140,6 +140,7 @@ describe('Kalshi execution 切面与 manifest 接线', () => {
     expect(form?.entries.flatMap((entry) => entry.fields)).not.toContain('triggerPrice');
     expect(form?.entries.flatMap((entry) => entry.fields)).not.toContain('trailingPercent');
     expect(form?.entries.find((entry) => entry.type === 'limit')?.timeInForces).toEqual(['GTC', 'IOC', 'FOK']);
+    expect(form?.entries.find(entry => entry.type === 'limit')?.requiredTimeInForce).toEqual({ postOnly: 'GTC', reduceOnly: 'IOC' });
     await expect(live.orderForm!({ account, ticker: 'bad ticker' })).rejects.toMatchObject({ code: 'not-covered' });
   });
 });

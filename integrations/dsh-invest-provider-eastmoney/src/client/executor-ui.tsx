@@ -23,7 +23,7 @@ function marketOf(pluginId: string): string {
 
 function EastmoneyHeader({ props }: { props: TicketUiProps }): ReactElement {
   return (
-    <div style={row}>
+    <div style={row} data-executor-ui-header>
       <span style={{ width: 18, height: 18, display: 'grid', placeItems: 'center', borderRadius: 5, background: 'color-mix(in srgb, #d95c5c 14%, transparent)', color: '#b03d3d', fontSize: 9, fontWeight: 700 }} aria-hidden="true">东</span>
       <strong style={strong}>{props.account.label}</strong>
       <span style={sub}>{marketOf(props.executor.pluginId)} · {props.executor.kind === 'etf' ? 'ETF' : '股票'} · T+1</span>

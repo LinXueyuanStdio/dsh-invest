@@ -755,3 +755,57 @@ it('U 本位永续表单：杠杆与四条行情', async () => {
   expect(form?.quantity.minNotional).toBeGreaterThan(0);
   expect(form?.price.tick).toBe(0.1);
 });
+
+it('模拟开仓按成交量挂保护，标记触发、按市场价格成交并取消另一腿，重启后仍有效', async () => {
+  let mark: number | undefined = 60000;
+  const bars = { BTCUSDT: bar(60000) };
+  const make = () => createBinanceUsdmPaperExecutor({
+    id: 'paper:binance:linear-usdt', venue: 'binance', scope: scope({ bars }), now: () => T0,
+    publicData: { filters: async () => ({}), markPrice: async () => mark },
+  });
+  const ex = make();
+  const result = await ex.place(intent({ protection: {
+    stopLoss: { price: 59000, source: 'mark' }, takeProfit: { price: 62000, source: 'last' },
+  } }), account());
+  expect(result.legs).toHaveLength(2);
+  const [stop, tp] = result.legs!;
+  const restored = make();
+  restored.restoreState('r1', ex.readState('r1'));
+  bars.BTCUSDT = { ...bar(58000), at: T0 + 1 };
+  mark = undefined;
+  expect((await restored.orderStatus(account(), stop!)).status).toBe('open');
+  mark = 60000;
+  expect((await restored.orderStatus(account(), stop!)).status).toBe('open');
+  mark = 58999;
+  await expect(restored.orderStatus(account(), stop!)).resolves.toMatchObject({ status: 'filled', filledNotional: 580 });
+  expect((await restored.orderStatus(account(), tp!)).status).toBe('canceled');
+  expect(await restored.openOrders(account())).toHaveLength(0);
+  expect((await restored.snapshot(account())).positions).toHaveLength(0);
+});
+
+it('模拟限价单成交前不挂保护，恢复后成交才挂，最新价止盈只减仓', async () => {
+  const bars = { BTCUSDT: bar(60000) };
+  const ex = executor({ data: { bars } });
+  const order = await ex.place(intent({ type: 'limit', limitPrice: 58000,
+    protection: { takeProfit: { price: 61000, source: 'last' } } }), account());
+  expect(await ex.openOrders(account())).toHaveLength(1);
+  if (!('resting' in order)) throw new Error('expected resting order');
+  const next = executor({ data: { bars } });
+  next.restoreState('r1', ex.readState('r1'));
+  bars.BTCUSDT = { ...bar(58000), at: T0 + 1 };
+  const result = await next.orderStatus(account(), order);
+  expect(result.legs).toHaveLength(1);
+  expect(result.legs![0]).toMatchObject({ side: 'sell', qty: 0.01, triggerPrice: 61000, reduceOnly: true });
+  bars.BTCUSDT = { ...bar(61500), at: T0 + 2 };
+  expect((await next.orderStatus(account(), result.legs![0]!)).status).toBe('filled');
+  expect((await next.snapshot(account())).positions).toHaveLength(0);
+});
+
+it('模拟 IOC 买单不超过滑点上限，价格跳空不成交也不留保护单', async () => {
+  const ex = executor({ data: { bars: { BTCUSDT: bar(60500) } } });
+  await expect(ex.place(intent({ type: 'limit', limitPrice: 60300, timeInForce: 'IOC', protection: {
+    slippage: { reference: 60000, unit: 'amount', value: 300 },
+    stopLoss: { price: 59000, source: 'last' },
+  } }), account())).rejects.toMatchObject({ code: 'rejected' });
+  expect(await ex.openOrders(account())).toHaveLength(0);
+});

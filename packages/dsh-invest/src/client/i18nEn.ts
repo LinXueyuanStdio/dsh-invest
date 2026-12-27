@@ -779,7 +779,6 @@ export const DICT_EN = {
   'trading.session.equity.startingLineLabel': 'Initial capital',
   'trading.session.equity.rangeStartLabel': 'Range start',
   'trading.session.equity.breakEven': 'Break-even after fees {value}',
-  'trading.session.equity.updatedAt': 'Updated {time}',
   'trading.session.equity.cash': 'Cash',
   'trading.session.equity.positions': 'Positions value',
   'trading.session.equity.rangeExtremes': 'Range high / low',

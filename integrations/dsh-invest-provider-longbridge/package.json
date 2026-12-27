@@ -93,6 +93,6 @@
   },
   "icon": "icon.svg",
   "dependencies": {
-    "longbridge": "5.6.1"
+    "longbridge": "5.7.0"
   }
 }

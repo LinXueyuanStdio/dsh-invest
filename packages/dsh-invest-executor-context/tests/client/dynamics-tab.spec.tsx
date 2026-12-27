@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DynamicsTab } from '../../src/client/components/dynamics-tab.tsx';
 import { createLocaleHub, DICT_EN, DICT_ZH, NAMESPACE } from '../../src/client/i18n.ts';
-import { registerExecutorUi } from 'dsh-invest-executor-ui';
+import { PositionCardFrame, registerExecutorUi } from 'dsh-invest-executor-ui';
 import { flush, makeLocaleFace, mount, sessionView, singleCurrencyView } from './helpers.tsx';
 
 const STATS = {
@@ -141,6 +141,35 @@ describe('交易动态页签', () => {
     const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} hub={hub} />);
     expect(tree.text()).toContain('暂无持仓');
     tree.unmount();
+  });
+
+  it('交易详情中已展开的股票持仓卡随宿主语言切换', async () => {
+    const { face, setLocale } = makeLocaleFace();
+    face.register(NAMESPACE, { zh: DICT_ZH, en: DICT_EN });
+    const hub = createLocaleHub();
+    hub.attach(face);
+    const dispose = registerExecutorUi({
+      pluginId: 'longbridge',
+      kind: 'stock',
+      PositionCard: (props) => (
+        <PositionCardFrame {...props} provider="longbridge" quantityUnit="shares"
+          venue={{ mark: 'L', accent: '#e08a3c', name: 'Longbridge' }} />
+      ),
+    });
+    const tree = mount(<DynamicsTab view={sessionView()} selectedAccountIds={['a2']} hub={hub} embedded />);
+    try {
+      await flush(() => tree.query('[data-position-details]')!.click());
+      const cardText = () => tree.query('[data-pos-row]')?.textContent;
+      for (const label of ['持有', '未实现盈亏', '持仓数量', '股']) expect(cardText()).toContain(label);
+      await flush(() => setLocale('en'));
+      for (const label of ['Held', 'Unrealized PnL', 'Position size', 'shares']) expect(cardText()).toContain(label);
+      await flush(() => setLocale('zh'));
+      expect(cardText()).toContain('持仓数量');
+      expect(cardText()).not.toContain('shares');
+    } finally {
+      tree.unmount();
+      dispose();
+    }
   });
 
   it('语言面切换后标题与文案跟着变', async () => {

@@ -47,6 +47,7 @@ export function orderFormEntryOf(form: OrderForm, type: string): OrderFormEntry 
 
 /** 表单草稿；数量与价格是字符串，与 `order.place` 的参数同名。 */
 export interface OrderFormDraft {
+  readonly protection?: OrderFormPreviewRequest['protection'];
   readonly instrument: string;
   readonly side: OrderFormSide;
   readonly type: string;
@@ -119,10 +120,30 @@ export interface OrderFormValidationContext {
   readonly referencePrice?: number;
 }
 
+/** 自动填值和盘口回填都要满足输入框的十进制语法，保留原始有效位。 */
+export function decimalText(value: number): string {
+  const text = String(value);
+  if (!text.includes('e')) return text;
+  const [mantissa = '', exponent] = String(Math.abs(value)).split('e');
+  const digits = mantissa.replace('.', '');
+  const point = 1 + Number(exponent);
+  const unsigned = point <= 0 ? '0.' + '0'.repeat(-point) + digits
+    : point >= digits.length ? digits.padEnd(point, '0')
+    : digits.slice(0, point) + '.' + digits.slice(point);
+  return value < 0 ? '-' + unsigned : unsigned;
+}
+
 function decimalOf(text: string): number | null {
   if (!/^\d+(\.\d+)?$/.test(text.trim())) return null;
   const value = Number(text);
   return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** 快捷金额、比例换算向下取整，不足最小量时保留原值供提示，避免自动加仓。 */
+export function quantityAtStep(qty: number, { minQty, step }: OrderForm['quantity']): number {
+  if (!(step > 0) || qty < minQty) return qty;
+  const units = Math.floor(Number(((qty - minQty) / step).toPrecision(14)));
+  return Number((minQty + units * step).toPrecision(14));
 }
 
 function onStep(value: number, minQty: number, step: number): boolean {
@@ -145,6 +166,7 @@ export function orderFormValidation(
   const entry = orderFormEntryOf(form, draft.type);
   if (entry === undefined) return { ok: false, code: 'unsupported-type' };
   const fields = new Set<OrderFormField>(entry.fields);
+  if (draft.protection && !fields.has('protection')) return { ok: false, code: 'unsupported-type' };
   const qty = decimalOf(draft.qty);
   if (qty === null) return { ok: false, code: 'bad-qty' };
   const unit = entry.quantityUnit ?? form.quantity.unit;
@@ -204,6 +226,10 @@ export function orderFormValidation(
   if (fields.has('timeInForce')) {
     const allowed = entry.timeInForces ?? ['GTC'];
     if (!allowed.includes(draft.timeInForce)) return { ok: false, code: 'unsupported-tif' };
+    for (const field of ['postOnly', 'reduceOnly'] as const) {
+      const required = entry.requiredTimeInForce?.[field];
+      if (draft[field] && required && draft.timeInForce !== required) return { ok: false, code: 'unsupported-tif' };
+    }
   }
   if (fields.has('session')) {
     const allowed = entry.sessions ?? [];
@@ -259,6 +285,7 @@ export function orderFormCall(
   };
   if ((entry.quantityUnit ?? form.quantity.unit) === 'quote') args['notional'] = draft.qty;
   else args['qty'] = draft.qty;
+  if (draft.protection !== undefined && fields.has('protection')) args['protection'] = draft.protection;
   if (fields.has('price')) args['price'] = draft.price;
   if (fields.has('triggerPrice')) args['stopPrice'] = draft.triggerPrice;
   if (fields.has('takeProfitPrice') && draft.takeProfitPrice.trim() !== '') args['takeProfitPrice'] = draft.takeProfitPrice;
@@ -271,7 +298,7 @@ export function orderFormCall(
   if (fields.has('session') && draft.session !== '') args['session'] = draft.session;
   if (fields.has('leverage')) args['leverage'] = Number(draft.leverage);
   const referencePrice = referencePriceOfEntry(entry, context.referencePrice);
-  if (referencePrice !== undefined) args['referencePrice'] = String(referencePrice);
+  if (referencePrice !== undefined) args['referencePrice'] = decimalText(referencePrice);
   return { ok: true, call: { actionName: 'order.place', args } };
 }
 
@@ -302,13 +329,15 @@ export function orderFormPreviewRequest(
     type: draft.type,
     qty: draft.qty,
     ...(unit === 'quote' ? { notional: Number(draft.qty) } : {}),
+    ...(draft.protection !== undefined && fields.has('protection') ? { protection: draft.protection } : {}),
     ...(fields.has('price') ? { price: draft.price } : {}),
     ...(fields.has('triggerPrice') ? { stopPrice: draft.triggerPrice } : {}),
+    ...(fields.has('trailingPercent') ? { trailingPercent: Number(draft.trailingPercent) } : {}),
     ...(fields.has('timeInForce') ? { timeInForce: draft.timeInForce } : {}),
     ...(fields.has('takeProfitPrice') && draft.takeProfitPrice.trim() !== '' ? { takeProfitPrice: draft.takeProfitPrice } : {}),
     ...(fields.has('stopLossPrice') && draft.stopLossPrice.trim() !== '' ? { stopLossPrice: draft.stopLossPrice } : {}),
     ...(fields.has('stopLossLimitPrice') && draft.stopLossLimitPrice.trim() !== '' ? { stopLossLimitPrice: draft.stopLossLimitPrice } : {}),
-    ...(referencePrice === undefined ? {} : { referencePrice: String(referencePrice) }),
+    ...(referencePrice === undefined ? {} : { referencePrice: decimalText(referencePrice) }),
     ...(fields.has('leverage') ? { leverage: Number(draft.leverage) } : {}),
     ...(fields.has('reduceOnly') ? { reduceOnly: draft.reduceOnly } : {}),
     ...(fields.has('session') && draft.session !== '' ? { session: draft.session } : {}),

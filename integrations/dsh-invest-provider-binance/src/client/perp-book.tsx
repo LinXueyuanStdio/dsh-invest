@@ -2,7 +2,7 @@
  * Binance 永续票据右侧的盘口。
  *
  * 和通用 `OrderBook` 的差异是币安 App 的两块：资金费率/倒计时、最新价/标记价，
- * 以及 7 档、价格聚合和深度开关。数据仍由票据拿（book hook + ticker/mark/funding
+ * 以及 8 档、价格聚合和深度开关。数据仍由票据拿（book hook + ticker/mark/funding
  * 订阅），这里只画。
  *
  * @module dsh-invest-provider-binance/client/perp-book
@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { OrderBookLevel, TicketFundingRate } from 'dsh-invest-executor-ui';
-import type { Translate } from 'dsh-invest-executor-ticket';
+import { OrderBookPrice, type Translate } from 'dsh-invest-executor-ticket';
 
 export interface BinancePerpBookProps {
   readonly t?: Translate;
@@ -18,6 +18,9 @@ export interface BinancePerpBookProps {
   readonly priceUnit: string;
   readonly instrument: string;
   readonly loading?: boolean;
+  readonly rateLabel: string;
+  readonly countdownLabel: string;
+  readonly onPickPrice?: (price: string) => void;
   readonly last?: number;
   readonly lastTone?: 'up' | 'down' | 'flat';
   readonly mark?: number;
@@ -112,8 +115,8 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
   }, []);
 
   const rows = useMemo(() => aggregate(levels, step), [levels, step]);
-  const asks = rows.filter((row) => row.side === 'ask').sort((left, right) => right.price - left.price).slice(0, 7);
-  const bids = rows.filter((row) => row.side === 'bid').sort((left, right) => right.price - left.price).slice(0, 7);
+  const asks = rows.filter((row) => row.side === 'ask').sort((left, right) => left.price - right.price).slice(0, 8).reverse();
+  const bids = rows.filter((row) => row.side === 'bid').sort((left, right) => right.price - left.price).slice(0, 8);
   const valueOf = (row: Row): number => row.qty * row.price;
   const askMax = asks.reduce((max, row) => Math.max(max, valueOf(row)), 0);
   const bidMax = bids.reduce((max, row) => Math.max(max, valueOf(row)), 0);
@@ -130,11 +133,18 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
   const tone = props.lastTone ?? 'flat';
 
   const row = (entry: Row, sideMax: number): ReactElement => {
+    const value = formatPrice(entry.price, stepDigits, locale);
     const width = sideMax > 0 ? Math.max(2, Math.min(100, (valueOf(entry) / sideMax) * 100)) : 0;
     return (
       <div key={`${entry.side}:${entry.price}`} className="dsh-invest-binance-perp-book-row" data-book-row data-side={entry.side}>
         {showDepth ? <i className="dsh-invest-binance-perp-book-depth" data-side={entry.side} style={{ width: `${width}%` }} aria-hidden="true" /> : null}
-        <span className="dsh-invest-binance-perp-book-price" data-side={entry.side}>{formatPrice(entry.price, stepDigits, locale)}</span>
+        <OrderBookPrice
+          value={value} price={entry.price.toFixed(stepDigits)}
+          {...(t === undefined ? {} : { t })}
+          {...(props.onPickPrice === undefined ? {} : { onPickPrice: props.onPickPrice })}
+        >
+          <span className="dsh-invest-binance-perp-book-price" data-ob-price data-side={entry.side}>{value}</span>
+        </OrderBookPrice>
         <span className="dsh-invest-binance-perp-book-qty">{formatQty(valueOf(entry))}</span>
       </div>
     );
@@ -143,18 +153,12 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
   return (
     <div className="dsh-invest-binance-perp-book" data-binance-perp-book>
       <div className="dsh-invest-binance-perp-book-funding">
-        <span className="dsh-invest-binance-perp-book-funding-label">
-          {t?.('executor.funding.title') ?? '资金费率 (8时)/倒计时'}
-        </span>
-        <b>
-          {props.funding === undefined ? '—' : formatRate(props.funding.fundingRate)}
-          <span>/</span>
-          {props.funding?.nextFundingTime === undefined ? '--:--:--' : formatCountdown(props.funding.nextFundingTime - now)}
-        </b>
+        <span>{props.rateLabel} / {props.countdownLabel}</span>
+        <b>{props.funding === undefined ? '—' : formatRate(props.funding.fundingRate)} / {props.funding?.nextFundingTime === undefined ? '—' : formatCountdown(props.funding.nextFundingTime - now)}</b>
       </div>
       <div className="dsh-invest-binance-perp-book-head">
-        <span>{t?.('executor.book.orderPrice') ?? '委托价格'} ({priceUnit})</span>
-        <span>{t?.('executor.book.qty') ?? '数量'} ({priceUnit})</span>
+        <span>{t?.('executor.book.price') ?? '价格'}<small>({priceUnit})</small></span>
+        <span>{t?.('executor.ticket.amount') ?? '金额'}<small>({priceUnit})</small></span>
       </div>
       {loading && levels.length === 0 ? (
         <div className="dsh-invest-binance-perp-book-empty" data-ob-loading>
@@ -171,7 +175,7 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
             <b data-tone={last === undefined ? 'flat' : tone}>{last === undefined ? '—' : formatPrice(last, digits, locale)}</b>
             {props.mark === undefined ? null : (
               <span className="dsh-invest-binance-perp-book-mark" title={t?.('executor.book.mark') ?? '标记价'}>
-                {formatPrice(props.mark, digits, locale)}
+                {t?.('executor.book.mark') ?? '标记价'} {formatPrice(props.mark, digits, locale)}
               </span>
             )}
           </div>

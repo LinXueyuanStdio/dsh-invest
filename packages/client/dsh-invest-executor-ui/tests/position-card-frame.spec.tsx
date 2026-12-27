@@ -71,11 +71,11 @@ it('colors PnL by the host up/down palette', () => {
 
 it('only draws actions when the caller can submit them', () => {
   const onAction = vi.fn();
-  const html = render({ onAction });
+  const html = render({ onAction, canProtect: true });
   expect(html).toContain('data-pos-action="close"');
   expect(html).toContain('data-pos-action="protect"');
   expect(render({ onAction, readOnly: true })).not.toContain('data-pos-action');
-  const noProtect = render({ onAction, canProtect: false });
+  const noProtect = render({ onAction });
   expect(noProtect).toContain('data-pos-action="close"');
   expect(noProtect).not.toContain('data-pos-action="protect"');
 });
@@ -204,4 +204,14 @@ it('持仓卡的名称与代码：预测市场显示问题与 outcome，不露�
   expect(html).toContain('Will the market close higher?');
   expect(html).toContain('Yes');
   expect(html).not.toContain('token-123');
+});
+
+it('keeps the short side visible for a negative prediction position', () => {
+  const html = render({
+    executor: { ...executor, kind: 'prediction' }, variant: 'dock', symbolIdentity: predictionIdentity,
+    position: { ...position, qty: '-5', instrument: { venue: 'prediction', ticker: 'event', name: 'Will it rain?' } },
+    onAction: vi.fn(), canProtect: false,
+  });
+  expect(html).toContain('data-pos-side="short"');
+  expect(html).toContain('>平仓<');
 });

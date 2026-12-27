@@ -24,6 +24,7 @@ export interface CatalogInstrumentRow {
 
 /** 标的的结构化身份：目录行给的原样字段，不从串里反解。 */
 export interface TicketInstrumentRef {
+  readonly name?: string;
   readonly venue: string;
   readonly market?: string;
   readonly ticker: string;
@@ -141,7 +142,7 @@ export function ticketInstrumentsOf(input: TicketInstrumentsInput): readonly Tic
     const symbol = bareTickerOf(row);
     if (symbol === '' || seen.has(symbol)) continue;
     seen.add(symbol);
-    const label = row.description ?? row.name;
+    const label = [row.description?.trim(), row.name?.trim()].find(value => value && value !== symbol);
     out.push({
       symbol,
       ...(label === undefined || label === '' ? {} : { label }),
@@ -167,7 +168,8 @@ export function ticketInstrumentsOf(input: TicketInstrumentsInput): readonly Tic
         ticker,
       };
     if (index >= 0) out.splice(index, 1);
-    out.unshift(entry);
+    const name = preferred.name?.trim();
+    out.unshift(name && name !== ticker && !entry.label ? { ...entry, label: name } : entry);
   }
   const restore = input.restore;
   if (restore === undefined) return out;

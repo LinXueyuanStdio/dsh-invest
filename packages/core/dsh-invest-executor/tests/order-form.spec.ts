@@ -94,3 +94,13 @@ it('保留合约面值、方向和独立结算币，拒绝错误乘数', () => {
     expect(normalizeOrderForm({ ...form, quantity: { ...form.quantity, contractSize } })).toBeUndefined();
   }
 });
+
+it('只接受当前订单类型声明的开关与生效方式组合', () => {
+  const form = (requiredTimeInForce: unknown) => ({
+    ...valid, entries: [{ type: 'limit', fields: ['price', 'timeInForce', 'reduceOnly'], timeInForces: ['GTC', 'IOC'], requiredTimeInForce }],
+  });
+  const value = form({ reduceOnly: 'IOC' });
+  expect(normalizeOrderForm(value)).toEqual(value);
+  expect(normalizeOrderForm(form({ reduceOnly: 'DAY' }))).toBeUndefined();
+  expect(normalizeOrderForm(form({ postOnly: 'GTC' }))).toBeUndefined();
+});

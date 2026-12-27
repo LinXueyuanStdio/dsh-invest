@@ -810,6 +810,7 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Kalsh
           type: 'limit',
           fields: ['price', 'timeInForce', 'postOnly', 'reduceOnly'],
           timeInForces: ['GTC', 'IOC', 'FOK'],
+          requiredTimeInForce: { postOnly: 'GTC', reduceOnly: 'IOC' },
         },
         { type: 'market', reference: 'last', fields: ['reduceOnly'] },
       ];

@@ -1,28 +1,21 @@
 import type { AccountView, ActionView, ExecutorView, OrderForm, OrderFormPreview } from 'dsh-invest-executor-api';
-import { resolveSymbolIdentity, symbolIdentityOptionLabel, type SymbolIdentityOf } from './symbol-identity.ts';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { symbolIdentityOptionLabel, type SymbolIdentityOf } from './symbol-identity.ts';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
-  executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
+  decimalText, executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
   orderFormEntryOf, orderFormIssueField, orderFormReferencePriceOf, orderFormValidation,
-  unitNotional, type OrderFormDraft, type OrderFormErrorCode,
+  quantityAtStep, unitNotional, type OrderFormDraft, type OrderFormErrorCode,
 } from './order-form.ts';
+import { useOrderFormPreview, type OrderFormPreviewInput } from './useOrderFormPreview.ts';
+import { ContractFacts, ExecutionOptions, LinkedOrders, PredictionSummary, type TicketFeatures } from './TicketControls.tsx';
 import type { OrderBookLevel } from './OrderBook.tsx';
-import { MarketRail, type TicketTicker } from './MarketRail.tsx';
+import { TicketHeader, selectedTicketSymbol, ticketLayoutProps } from './TicketHeader.tsx';
+import { MarketRail, TicketQuote, type TicketTicker } from './MarketRail.tsx';
 
-/** 盘口按 plugin + instrument 缓存:重挂/切回时先显示旧快照,再由刷新结果替换,避免空白一帧。 */
-const BOOK_CACHE_LIMIT = 32;
-const BOOK_CACHE = new Map<string, readonly OrderBookLevel[]>();
-let LAST_BOOK: { readonly key: string; readonly instrument: string; readonly levels: readonly OrderBookLevel[] } | undefined;
-
-function rememberBook(key: string, instrument: string, levels: readonly OrderBookLevel[]): void {
-  if (levels.length > 0) LAST_BOOK = { key, instrument, levels };
-  if (levels.length === 0) return;
-  BOOK_CACHE.delete(key);
-  BOOK_CACHE.set(key, levels);
-  if (BOOK_CACHE.size <= BOOK_CACHE_LIMIT) return;
-  const oldest = BOOK_CACHE.keys().next().value;
-  if (oldest !== undefined) BOOK_CACHE.delete(oldest);
+function amountText(value: number, t: Translate): string {
+  return value.toLocaleString(numberLocale(t), value !== 0 && Math.abs(value) < 0.01
+    ? { maximumSignificantDigits: 4 } : { maximumFractionDigits: 2 });
 }
 
 export interface OrderFormTicketIntent {
@@ -38,11 +31,14 @@ export interface OrderFormAmend {
   readonly onCancel?: () => void;
 }
 
-export interface OrderFormTicketProps {
+export interface OrderFormTicketProps extends TicketFeatures {
   readonly t?: Translate;
   readonly form: OrderForm;
   readonly draft: OrderFormDraft;
+  readonly pendingInstrument?: string;
+  readonly onInstrumentChange?: (instrument: string) => void;
   readonly preview?: OrderFormPreview | null;
+  readonly loadOrderPreview?: OrderFormPreviewInput['load'];
   /** 最近一次提交被拒的原因（`data.message`）。 */
   readonly submitIssue?: string;
   readonly executor: ExecutorView;
@@ -154,19 +150,6 @@ function displayInstrument(symbol: string): string {
   return symbol.replace(/^(?:[a-z][a-z0-9-]*(?::|\.))+/, '');
 }
 
-function ticketSymbolIdentity(
-  symbolIdentity: SymbolIdentityOf | undefined,
-  executor: ExecutorView,
-  ticker: string,
-  name?: string,
-) {
-  return resolveSymbolIdentity(symbolIdentity, {
-    ticker,
-    ...(name === undefined || name.trim() === '' ? {} : { name }),
-    executor,
-  });
-}
-
 function numeric(value: string): number | undefined {
   if (value.trim() === '') return undefined;
   const parsed = Number(value.replaceAll(',', ''));
@@ -179,28 +162,21 @@ function finiteNumber(value: number | undefined): number | undefined {
 
 function decimalsOf(tick: number): number {
   if (!Number.isFinite(tick) || tick <= 0) return 2;
-  const text = String(tick);
+  const text = decimalText(tick);
   const dot = text.indexOf('.');
-  return dot < 0 ? 0 : Math.min(8, text.length - dot - 1);
+  return dot < 0 ? 0 : Math.min(20, text.length - dot - 1);
 }
 
 /** 行情价按最小价格变动对齐；没有 tick 时不取整（由执行器在提交时规整）。 */
 function priceAtTick(value: number, tick: number | undefined): string {
-  if (tick === undefined || !(tick > 0)) return String(value);
+  if (tick === undefined || !(tick > 0)) return decimalText(value);
   const decimals = decimalsOf(tick);
   return (Math.round(value / tick) * tick).toFixed(decimals);
 }
 
 function displayPrice(value: number, tick: number | undefined): string {
   if (tick !== undefined && tick > 0) return priceAtTick(value, tick);
-  return String(Number(value.toFixed(8)));
-}
-
-function currencyMark(unit: string): string {
-  if (unit === 'USDT' || unit === 'USDC' || unit === 'USD') return '$';
-  if (unit === 'HKD') return 'HK$';
-  if (unit === 'CNY') return '¥';
-  return unit;
+  return decimalText(Number(value.toPrecision(14)));
 }
 
 function unitOf(t: Translate, form: OrderForm, kind: string, instrument: string, quantityUnit: OrderForm['quantity']['unit'] = form.quantity.unit): string {
@@ -232,29 +208,8 @@ function sideWord(t: Translate, kind: string, side: 'buy' | 'sell'): string {
 }
 
 function positionWord(t: Translate, kind: string, qty: string): string {
-  if (kind !== 'perp') return t('executor.ticket.position.hold');
+  if (kind !== 'perp' && Number(qty) >= 0) return t('executor.ticket.position.hold');
   return Number(qty) < 0 ? t('executor.ticket.position.short') : t('executor.ticket.position.long');
-}
-
-function OpenInstrumentButton({ t, instrument, onOpen }: { readonly t: Translate; readonly instrument: string; readonly onOpen?: (instrument: string) => void }): ReactElement | null {
-  if (onOpen === undefined) return null;
-  const label = t('executor.ticket.openDetail');
-  return (
-    <button
-      className="dsh-invest-ticket-symbol-open"
-      type="button"
-      data-ticket-open-instrument
-      disabled={instrument === ''}
-      aria-label={label}
-      title={label}
-      onClick={() => { onOpen(instrument); }}
-    >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M14 4h6v6M20 4l-9 9" />
-        <path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
-      </svg>
-    </button>
-  );
 }
 
 /**
@@ -264,19 +219,22 @@ function OpenInstrumentButton({ t, instrument, onOpen }: { readonly t: Translate
  * provider 的自定义票据是同一份表单的另一种排版。
  */
 export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
-  const { t = LOCAL_TRANSLATE, form, draft, preview, submitIssue, disabled, onChange, submit } = props;
+  const { t = LOCAL_TRANSLATE, form, draft, submitIssue, disabled, onChange, submit } = props;
+  const priceInputId = useId();
   const amend = props.amend;
-  const kind = props.action.kind;
+  const kind = form.quantity.unit === 'contract' && form.leverage ? 'perp' : props.action.kind;
   const pluginId = props.executor.pluginId;
   const market = props.executor.marketType;
-  const selectedInstrument = props.instruments.find((entry) => entry.symbol === draft.instrument && entry.label !== undefined && entry.label.trim() !== '')
-    ?? props.instruments.find((entry) => entry.symbol === draft.instrument);
-  const symbol = ticketSymbolIdentity(props.symbolIdentity, props.executor, draft.instrument, selectedInstrument?.label);
+  const symbol = selectedTicketSymbol(props, draft.instrument);
+  const prediction = props.prediction ?? (kind === 'prediction' ? 'mark' : undefined);
+  const yesBook = prediction === 'yes';
   const [loadedBook, setLoadedBook] = useState<{ readonly key: string; readonly levels: readonly OrderBookLevel[] } | undefined>(undefined);
-  const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
+  const [quote, setQuote] = useState<{ readonly key: string; readonly ticker: TicketTicker }>();
+  const [depthOpen, setDepthOpen] = useState(false);
   const [touched, setTouched] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const bookKey = `${pluginId}:${draft.instrument}`;
+  const marketKey = `${pluginId}:${market ?? ''}:`;
+  const bookKey = marketKey + draft.instrument;
+  const ticker = quote?.key === bookKey ? quote.ticker : undefined;
   const loadBookRef = useRef(props.loadBook);
   const subscribeBookRef = useRef(props.subscribeBook);
   const subscribeTickerRef = useRef(props.subscribeTicker);
@@ -287,8 +245,9 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     lastInstrument.current = draft.instrument;
     edited.current = { price: false, qty: false };
   }
-  const hasLoader = props.loadBook !== undefined;
-  const hasSubscriber = props.subscribeBook !== undefined;
+  const allowBook = form.feeds?.includes('book') !== false;
+  const hasLoader = allowBook && props.loadBook !== undefined;
+  const hasSubscriber = allowBook && props.subscribeBook !== undefined;
   const hasTickerSubscriber = props.subscribeTicker !== undefined;
   const bookMarket = market === undefined || market === '' ? undefined : market;
   useEffect(() => { loadBookRef.current = props.loadBook; }, [props.loadBook]);
@@ -297,12 +256,11 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   useEffect(() => {
     const loader = loadBookRef.current;
     liveBook.current = false;
-    if (loader === undefined || bookMarket === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
+    if (!hasLoader || loader === undefined || bookMarket === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
     let alive = true;
     void loader(pluginId, draft.instrument, bookMarket)
       .then((levels) => {
         if (!alive || liveBook.current) return;
-        rememberBook(bookKey, draft.instrument, levels);
         setLoadedBook({ key: bookKey, levels });
       })
       .catch(() => { if (alive && !liveBook.current) setLoadedBook({ key: bookKey, levels: [] }); });
@@ -310,12 +268,11 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   }, [bookKey, pluginId, draft.instrument, bookMarket, hasLoader]);
   useEffect(() => {
     const subscribe = subscribeBookRef.current;
-    if (subscribe === undefined || bookMarket === undefined || draft.instrument === '') return undefined;
+    if (!hasSubscriber || subscribe === undefined || bookMarket === undefined || draft.instrument === '') return undefined;
     let alive = true;
     const off = subscribe(pluginId, draft.instrument, bookMarket, (levels) => {
       if (!alive) return;
       liveBook.current = true;
-      rememberBook(bookKey, draft.instrument, levels);
       setLoadedBook({ key: bookKey, levels });
     });
     return () => {
@@ -326,17 +283,17 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   useEffect(() => {
     const subscribe = subscribeTickerRef.current;
     if (subscribe === undefined || bookMarket === undefined || draft.instrument === '') {
-      setTicker(undefined);
+      setQuote(undefined);
       return undefined;
     }
     let alive = true;
     let off: (() => void) | undefined;
     try {
       off = subscribe(pluginId, draft.instrument, bookMarket, (next) => {
-        if (alive) setTicker(next);
+        if (alive) setQuote({ key: bookKey, ticker: next });
       });
     } catch {
-      setTicker(undefined);
+      setQuote(undefined);
       return undefined;
     }
     return () => {
@@ -345,16 +302,14 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     };
   }, [bookKey, pluginId, draft.instrument, bookMarket, hasTickerSubscriber]);
 
-  const suppliedBook = props.book !== undefined && props.book.length > 0 ? props.book : undefined;
-  const fallback = draft.instrument === '' && LAST_BOOK !== undefined && LAST_BOOK.key.startsWith(`${pluginId}:`)
-    ? LAST_BOOK
-    : undefined;
-  const book = (loadedBook?.key === bookKey ? loadedBook.levels : undefined) ?? BOOK_CACHE.get(bookKey) ?? suppliedBook ?? fallback?.levels;
-  const bookInstrument = fallback !== undefined && book === fallback.levels ? fallback.instrument : draft.instrument;
-  const hasBookSeam = hasLoader || hasSubscriber || props.book !== undefined;
-  const hasMarketRail = hasBookSeam || hasTickerSubscriber;
-  const waitingForBook = book === undefined && bookMarket !== undefined && draft.instrument !== '' && (hasLoader || hasSubscriber);
-  const bookState = book !== undefined ? 'ready' : waitingForBook ? 'loading' : hasBookSeam ? 'empty' : 'none';
+  // 重挂时只用本次票据的快照和订阅，旧盘口不能给新订单自动填价。
+  const suppliedBook = props.book?.length ? props.book : undefined;
+  const book = !allowBook || !draft.instrument ? undefined
+    : loadedBook?.key === bookKey && (hasLoader || hasSubscriber) ? loadedBook.levels : suppliedBook;
+  const waitingForBook = book === undefined && bookMarket !== undefined && draft.instrument !== ''
+    && hasLoader && form.feeds?.includes('book') === true;
+  const hasMarketRail = Boolean(book?.length) || waitingForBook;
+  const bookState = waitingForBook ? 'loading' : hasMarketRail ? 'ready' : hasTickerSubscriber ? 'empty' : 'none';
 
   const marketReference = (() => {
     if (book === undefined) return undefined;
@@ -375,23 +330,35 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const livePrice = finiteNumber(ticker?.last) ?? tickerMid ?? marketReference;
   const bookMid = marketReference ?? tickerMid;
 
-  const visibleEntries = orderFormEntries(form);
+  const entries = orderFormEntries(form);
+  const byAmount = entries.some(option => option.type === 'notional' && option.quantityUnit === 'quote')
+    && entries.some(option => option.type === 'market' && (option.quantityUnit ?? form.quantity.unit) === 'share');
+  const visibleEntries = byAmount ? entries.filter(option => option.type !== 'notional') : entries;
+  const activeTab = byAmount && draft.type === 'notional' ? 'market' : draft.type;
+  const groupTypes = visibleEntries.length > 3 && visibleEntries.some(option => option.type === 'limit');
+  const isBasic = (type: string) => type === 'limit' || type === 'market';
   const entry = orderFormEntryOf(form, draft.type);
   const fields = new Set(entry?.fields ?? []);
-  const timeInForces = entry?.timeInForces ?? ['GTC'];
   const referencePrice = orderFormReferencePriceOf(entry, {
     ...(livePrice === undefined ? {} : { last: livePrice }),
     ...(bookMid === undefined ? {} : { bookMid }),
   });
+  // 预览与提交共用当前票据的行情和标的，避免重复订阅和快照竞态。
+  const loadedPreview = useOrderFormPreview({
+    form, draft, accountId: props.account.accountId,
+    ...(referencePrice === undefined ? {} : { referencePrice }),
+    ...(props.loadOrderPreview === undefined ? {} : { load: props.loadOrderPreview }),
+  });
+  const preview = props.loadOrderPreview === undefined ? props.preview : loadedPreview;
   const autoPrice = livePrice === undefined ? '' : priceAtTick(livePrice, form.price.tick);
 
   useEffect(() => {
     const patch: { price?: string; qty?: string } = {};
     if (fields.has('price') && !edited.current.price && draft.price === '' && autoPrice !== '') patch.price = autoPrice;
-    if (form.quantity.minQty > 0 && !edited.current.qty && draft.qty === '') patch.qty = String(form.quantity.minQty);
+    if ((entry?.quantityUnit ?? form.quantity.unit) !== 'quote' && form.quantity.minQty > 0 && !edited.current.qty && draft.qty === '') patch.qty = decimalText(form.quantity.minQty);
     if (patch.price === undefined && patch.qty === undefined) return;
     onChange({ ...draft, ...patch });
-  }, [draft, autoPrice, fields.has('price'), form.quantity.minQty, onChange]);
+  }, [draft, autoPrice, fields.has('price'), entry?.quantityUnit, form.quantity.minQty, onChange]);
 
   const validation = orderFormValidation(form, draft, referencePrice === undefined ? {} : { referencePrice });
   const previewIssues = preview?.issues ?? [];
@@ -428,11 +395,17 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const localNotional = quantityUnit === 'quote'
     ? qtyNumber
     : (qtyNumber !== undefined && unitValue !== undefined ? qtyNumber * unitValue : undefined);
-  const displayNotional = preview?.notional ?? localNotional;
+  const displayNotional = preview?.notional ?? (yesBook && draft.side === 'sell' && props.executor.mode !== 'paper'
+    ? undefined : localNotional);
+  const reducing = fields.has('reduceOnly') && draft.reduceOnly && kind === 'perp';
+  const sideLabel = (side: OrderFormDraft['side']) => {
+    if (reducing) return t(side === 'buy' ? 'executor.ticket.closeShort' : 'executor.ticket.closeLong');
+    return sideWord(t, kind, side) + (yesBook ? ' YES' : '');
+  };
   const availableCash = props.account.availableCash ?? props.account.cash;
-  const sellableQty = props.position !== undefined && props.position.instrument === draft.instrument
-    ? props.position.sellable ?? props.position.qty
-    : undefined;
+  const position = props.position?.instrument === draft.instrument ? props.position : undefined;
+  const isShort = position !== undefined && Number(position.qty) < 0;
+  const sellableQty = kind === 'perp' || isShort ? undefined : position?.sellable ?? position?.qty;
   const quickPrice = unitValue;
   const quickEnabled = (kind === 'perp' || kind === 'spot') && isLimitLikeOrderType(draft.type)
     && quickPrice !== undefined && quickPrice > 0;
@@ -457,19 +430,18 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     const next = orderFormEntryOf(form, type);
     const allowed = next?.timeInForces ?? ['GTC'];
     const sessions = next?.sessions ?? [];
-    update({
-      type,
-      ...(fields.has('timeInForce') && !allowed.includes(draft.timeInForce) ? { timeInForce: allowed[0]! } : {}),
-      ...(fields.has('session') && sessions.length > 0 && !sessions.some((option) => option.value === draft.session)
+    const unitChanged = (next?.quantityUnit ?? form.quantity.unit) !== quantityUnit;
+    if (unitChanged) edited.current.qty = true;
+    setTouched(false);
+    onChange({
+      ...draft, type,
+      ...(unitChanged ? { qty: '' } : {}),
+      ...(type === 'oto' ? { takeProfitPrice: '', stopLossPrice: '', stopLossLimitPrice: '' } : {}),
+      postOnly: next?.fields.includes('postOnly') === true && draft.postOnly,
+      ...(!allowed.includes(draft.timeInForce) ? { timeInForce: allowed[0]! } : {}),
+      ...(sessions.length > 0 && !sessions.some((option) => option.value === draft.session)
         ? { session: sessions[0]!.value } : {}),
     });
-  }
-
-  function applyQuick(amount: number): void {
-    if (quickPrice === undefined || quickPrice <= 0) return;
-    const raw = quantityUnit === 'quote' ? amount : amount / quickPrice;
-    const rounded = Math.floor(raw * 1_000_000) / 1_000_000;
-    editQty(String(rounded));
   }
 
   function stepQuantity(direction: 1 | -1): void {
@@ -480,18 +452,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     const raw = current + direction * step;
     const base = min > 0 ? min : 0;
     const snapped = base + Math.round((raw - base) / step) * step;
-    editQty(String(Math.max(min, snapped)));
-  }
-
-  async function pickSymbol(): Promise<void> {
-    if (props.onPickSymbol === undefined || picking) return;
-    setPicking(true);
-    try {
-      const next = await props.onPickSymbol(draft.instrument);
-      if (next !== undefined && next !== '') update({ instrument: next });
-    } finally {
-      setPicking(false);
-    }
+    editQty(decimalText(Number(Math.max(min, snapped).toPrecision(14))));
   }
 
   function send(): void {
@@ -500,22 +461,49 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     if (result.ok) submit(result.call);
   }
 
-  const bandBps = form.price.bandBps;
-  const prevClose = form.price.prevClose;
-  const limitLabel = bandBps === undefined
-    ? undefined
-    : prevClose !== undefined && prevClose > 0
-      ? t('executor.ticket.priceLimit', {
-        up: displayPrice(prevClose * (1 + bandBps / 10_000), form.price.tick),
-        down: displayPrice(prevClose * (1 - bandBps / 10_000), form.price.tick),
-      })
-      : t('executor.ticket.priceLimitPct', { pct: String(bandBps / 100) });
+  const { bandBps, prevClose, tick } = form.price;
+  const limits = bandBps !== undefined && prevClose !== undefined && Number.isFinite(prevClose) && prevClose > 0
+    ? [
+      { side: 'up', label: t('executor.ticket.limitUp'), price: displayPrice(prevClose * (1 + bandBps / 10_000), tick) },
+      { side: 'down', label: t('executor.ticket.limitDown'), price: displayPrice(prevClose * (1 - bandBps / 10_000), tick) },
+    ] : undefined;
   const settlementDays = form.settlement?.days;
+  const canPickPrice = draft.instrument !== '' && fields.has('price') && isLimitLikeOrderType(draft.type);
+  const settlement = t('executor.ticket.settlement', { mode: modeWord(t, props.executor.mode), unit: settle });
+  const cycle = settlementDays === undefined ? undefined
+    : settlementDays === 1 ? t('executor.ticket.t1') : t('executor.ticket.settlementDays', { days: String(settlementDays) });
+  const product = (
+    <div className="dsh-invest-ticket-product" data-ticket-product>
+      <span className="dsh-invest-ticket-product-badge">{kindLabel(t, kind)}</span>
+      <span title={settlement}>{modeWord(t, props.executor.mode)} · {settle}</span>
+      {cycle === undefined ? null : <span data-ticket-t1>{cycle}</span>}
+    </div>
+  );
+  const displayFields = (entry?.fields ?? []).filter(field => amend === undefined || field === 'price');
+  if (displayFields.includes('triggerPrice') && displayFields.includes('price')) {
+    displayFields.splice(displayFields.indexOf('triggerPrice'), 1);
+    displayFields.unshift('triggerPrice');
+  }
+  const legs = displayFields.filter(field => field === 'takeProfitPrice' || field === 'stopLossPrice' || field === 'stopLossLimitPrice');
   const draftTypeLabel = visibleEntries.find((option) => option.type === draft.type) ?? { type: draft.type };
 
   return (
-    <div className="dsh-invest-ticket" data-ticket data-ticket-kind={kind} data-book={bookState} data-side={draft.side} data-ticket-amend={amend === undefined ? undefined : 'true'}>
-      <div className="dsh-invest-ticket-layout">
+    <div className="dsh-invest-ticket" data-ticket data-ticket-kind={kind} data-book={bookState} data-prediction={prediction} data-side={draft.side} data-ticket-amend={amend === undefined ? undefined : 'true'}>
+      {amend === undefined ? (
+        <TicketHeader t={t} source={props} instrument={draft.instrument} onInstrument={props.onInstrumentChange ?? (instrument => update({ instrument }))}>
+          <TicketQuote t={t} levels={book ?? []} product={product} {...(ticker === undefined ? {} : { ticker })} />
+        </TicketHeader>
+      ) : null}
+      <div className="dsh-invest-ticket-layout" {...ticketLayoutProps(props.pendingInstrument)}>
+        {hasMarketRail ? (
+          <button type="button" className="dsh-invest-ticket-depth-toggle" aria-expanded={depthOpen}
+            onClick={() => setDepthOpen(open => !open)}>
+            {t(depthOpen ? 'executor.book.collapse' : 'executor.book.expand')}
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+        ) : null}
         <form className="dsh-invest-ticket-form" onSubmit={(event) => { event.preventDefault(); send(); }}>
           {amend === undefined ? null : (
             <div className="dsh-invest-ticket-amend-head" data-ticket-amend-head>
@@ -533,232 +521,118 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             </div>
           )}
           {amend === undefined ? (
-          <div className="dsh-invest-ticket-symbol">
-            <div className="dsh-invest-ticket-symbol-row">
-              {props.onPickSymbol === undefined ? (
-                <label className="dsh-invest-ticket-symbol-trigger">
-                  <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{pluginId.slice(0, 1).toUpperCase()}</span>
-                  {props.instruments.length === 0 ? (
-                    <input
-                      className="dsh-invest-ticket-symbol-input"
-                      data-ticket-instrument
-                      aria-label={t('executor.ticket.symbol')}
-                      value={draft.instrument}
-                      placeholder={t('executor.ticket.symbolPlaceholder')}
-                      onChange={(event) => update({ instrument: event.target.value })}
-                    />
-                  ) : (
-                    <select
-                      className="dsh-invest-ticket-symbol-input"
-                      data-ticket-instrument
-                      aria-label={t('executor.ticket.symbol')}
-                      value={draft.instrument}
-                      onChange={(event) => update({ instrument: event.target.value })}
-                    >
-                      {props.instruments.map((instrument) => (
-                        <option key={instrument.symbol} value={instrument.symbol}>
-                          {symbolIdentityOptionLabel(ticketSymbolIdentity(props.symbolIdentity, props.executor, instrument.symbol, instrument.label))}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {props.instruments.length === 0 ? null : (
-                    <svg className="dsh-invest-ticket-symbol-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-                  )}
-                </label>
-              ) : (
-                <button
-                  className="dsh-invest-ticket-symbol-trigger dsh-invest-ticket-symbol-picker"
-                  type="button"
-                  data-ticket-instrument-picker
-                  aria-haspopup="dialog"
-                  aria-busy={picking}
-                  aria-label={t('executor.ticket.pickSymbolLabel', { symbol: draft.instrument === '' ? t('executor.ticket.notPicked') : symbol.title })}
-                  disabled={picking}
-                  onClick={() => { void pickSymbol(); }}
-                >
-                  <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{pluginId.slice(0, 1).toUpperCase()}</span>
-                  <span className="dsh-invest-ticket-symbol-picked" title={symbol.title}>
-                    {draft.instrument === ''
-                      ? t('executor.ticket.pickSymbol')
-                      : (
-                        <>
-                          <b className="dsh-invest-ticket-symbol-name">{symbol.name}</b>
-                          {symbol.code === undefined ? null : <span className="dsh-invest-ticket-symbol-code">{symbol.code}</span>}
-                        </>
-                      )}
-                  </span>
-                  <svg className="dsh-invest-ticket-symbol-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-                </button>
-              )}
-              <OpenInstrumentButton t={t} instrument={draft.instrument} {...(props.onOpenInstrument === undefined ? {} : { onOpen: props.onOpenInstrument })} />
-            </div>
-            <div className="dsh-invest-ticket-product">
-              <span className="dsh-invest-ticket-product-badge">{kindLabel(t, kind)}</span>
-              <span>{t('executor.ticket.settlement', { mode: modeWord(t, props.executor.mode), unit: settle })}</span>
-              {limitLabel === undefined ? null : <span>{limitLabel}</span>}
-              {settlementDays === undefined ? null : (
-                <span data-ticket-t1>{settlementDays === 1 ? t('executor.ticket.t1') : t('executor.ticket.settlementDays', { days: String(settlementDays) })}</span>
-              )}
-            </div>
-          </div>
-          ) : null}
-          {amend !== undefined ? null : (form.hints ?? []).map((hint, index) => (
-            <p key={index} className="dsh-invest-ticket-hint" data-ticket-hint role="note">
-              {executorText(hint, t.locale ?? 'zh')}
-            </p>
-          ))}
-          {amend === undefined ? (
-          <div className="dsh-invest-ticket-type" role="group" aria-label={t('executor.ticket.orderType')} data-ticket-type={draft.type}>
-            {visibleEntries.map((option) => (
+          <div className="dsh-invest-ticket-type" role="group" aria-label={t('executor.ticket.orderType')} data-ticket-type={draft.type} data-many={groupTypes ? '' : undefined}>
+            {visibleEntries.filter(option => !groupTypes || isBasic(option.type)).map((option) => (
               <button
                 key={option.type}
                 className="dsh-invest-ticket-type-option"
                 type="button"
                 data-ticket-type-option={option.type}
-                aria-pressed={draft.type === option.type}
-                onClick={() => chooseType(option.type)}
+                aria-pressed={activeTab === option.type}
+                onClick={() => { if (activeTab !== option.type) chooseType(option.type); }}
               >
                 {typeWord(t, option)}
               </button>
             ))}
+            {groupTypes ? (
+              <select
+                className="dsh-invest-ticket-more"
+                aria-label={t('executor.ticket.moreTypes')}
+                data-ticket-type-select
+                data-active={!isBasic(activeTab)}
+                value={isBasic(activeTab) ? '' : activeTab}
+                onChange={(event) => chooseType(event.target.value)}
+              >
+                <option value="" disabled>{t('executor.ticket.moreTypes')}</option>
+                {visibleEntries.filter(option => !isBasic(option.type)).map(option => (
+                  <option key={option.type} value={option.type} data-ticket-type-option={option.type}>{typeWord(t, option)}</option>
+                ))}
+              </select>
+            ) : null}
           </div>
           ) : null}
+          {amend !== undefined && !hasMarketRail ? product : null}
           {amend === undefined ? (
           <div className="dsh-invest-ticket-side" role="group" aria-label={t('executor.ticket.side')}>
             <button className="dsh-invest-ticket-side-buy" type="button" data-ticket-side-buy aria-pressed={draft.side === 'buy'} onClick={() => update({ side: 'buy' })}>
-              {sideWord(t, kind, 'buy')}
+              {sideLabel('buy')}
             </button>
             <button className="dsh-invest-ticket-side-sell" type="button" data-ticket-side-sell aria-pressed={draft.side === 'sell'} onClick={() => update({ side: 'sell' })}>
-              {sideWord(t, kind, 'sell')}
+              {sideLabel('sell')}
             </button>
           </div>
           ) : null}
-          {(amend === undefined ? entry?.fields ?? [] : (entry?.fields ?? []).filter((field) => field === 'price')).map((field) => {
+          {amend === undefined && fields.has('leverage') ? (
+            <ContractFacts key={bookKey} t={t} source={props} instrument={draft.instrument} update={update} />
+          ) : null}
+          {amend === undefined && (fields.has('triggerPrice') || fields.has('trailingPercent')) ? (
+            <p className="dsh-invest-ticket-hint" role="note">
+              {fields.has('trailingPercent') ? t('executor.ticket.hint.trailing')
+                : fields.has('price') ? t('executor.ticket.hint.triggerLimit') : t('executor.ticket.hint.triggerMarket')}
+            </p>
+          ) : null}
+          {displayFields.map((field) => {
             if (field === 'price') {
               return (
-                <label key={field} className="dsh-invest-ticket-price">
-                  <span className="dsh-invest-ticket-price-label">
-                    {isLimitLikeOrderType(draft.type) ? t('executor.ticket.limitPrice') : t('executor.ticket.price')}
+                <div key={field} className="dsh-invest-ticket-price" data-limit-field>
+                  <label className="dsh-invest-ticket-price-label" htmlFor={priceInputId}>
+                    {draft.type === 'oco' ? t('executor.ticket.takeProfitPrice') : yesBook ? t('executor.ticket.yesPrice')
+                      : isLimitLikeOrderType(draft.type) ? t('executor.ticket.limitPrice') : t('executor.ticket.price')}
                     {amend === undefined || amend.originalPrice === undefined ? null : (
                       <span className="dsh-invest-ticket-amend-was" data-ticket-amend-price-was> · {t('executor.ticket.amend.wasPrice', { price: amend.originalPrice })}</span>
                     )}
-                  </span>
-                  <input data-ticket-price inputMode="decimal" value={draft.price} aria-label={t('executor.ticket.price')} onChange={(event) => editPrice(event.target.value)} />
+                  </label>
+                  <input id={priceInputId} data-ticket-price inputMode="decimal" value={draft.price} aria-label={t('executor.ticket.price')} onChange={(event) => editPrice(event.target.value)} />
                   <span className="dsh-invest-ticket-price-unit">{form.currency}</span>
-                </label>
+                  {bandBps === undefined ? null : limits === undefined ? (
+                    <span className="dsh-invest-ticket-product-band">{t('executor.ticket.priceLimitPct', { pct: String(bandBps / 100) })}</span>
+                  ) : (
+                    <div className="dsh-invest-ticket-price-limits">
+                      {limits.map(({ side, label, price }) => (
+                        <button key={side} type="button" data-ticket-limit={side}
+                          disabled={!canPickPrice || !Number.isFinite(Number(price)) || Number(price) <= 0}
+                          onClick={() => editPrice(price)}>
+                          <span>{label}</span> <b>{price}</b>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               );
             }
             if (field === 'triggerPrice') {
               return (
-                <label key={field} className="dsh-invest-ticket-price">
+                <label key={field} data-conditional className="dsh-invest-ticket-price">
                   <span className="dsh-invest-ticket-price-label">{t('executor.ticket.triggerPrice')}</span>
                   <input data-ticket-trigger inputMode="decimal" value={draft.triggerPrice} aria-label={t('executor.ticket.triggerPrice')} onChange={(event) => update({ triggerPrice: event.target.value })} />
                   <span className="dsh-invest-ticket-price-unit">{form.currency}</span>
                 </label>
               );
             }
-            if (field === 'takeProfitPrice' || field === 'stopLossPrice' || field === 'stopLossLimitPrice') {
-              const labelKey = field === 'takeProfitPrice' ? 'executor.ticket.takeProfitPrice'
-                : field === 'stopLossPrice' ? 'executor.ticket.stopLossPrice' : 'executor.ticket.stopLossLimitPrice';
-              return (
-                <label key={field} className="dsh-invest-ticket-price">
-                  <span className="dsh-invest-ticket-price-label">{t(labelKey)}</span>
-                  <input data-ticket-leg-price={field} inputMode="decimal" value={draft[field]} aria-label={t(labelKey)} onChange={(event) => update({ [field]: event.target.value })} />
-                  <span className="dsh-invest-ticket-price-unit">{form.currency}</span>
-                </label>
-              );
-            }
             if (field === 'trailingPercent') {
               return (
-                <label key={field} className="dsh-invest-ticket-price">
+                <label key={field} data-conditional className="dsh-invest-ticket-price">
                   <span className="dsh-invest-ticket-price-label">{t('executor.ticket.trailingPercent')}</span>
                   <input data-ticket-trailing inputMode="decimal" value={draft.trailingPercent} aria-label={t('executor.ticket.trailingPercent')} onChange={(event) => update({ trailingPercent: event.target.value })} />
                   <span className="dsh-invest-ticket-price-unit">%</span>
                 </label>
               );
             }
-            if (field === 'timeInForce') {
-              if (timeInForces.length <= 1) return null;
-              return (
-                <label key={field} className="dsh-invest-ticket-price">
-                  <span className="dsh-invest-ticket-price-label">{t('executor.ticket.timeInForce')}</span>
-                  <select data-ticket-tif className="dsh-invest-ticket-symbol-input" value={draft.timeInForce} aria-label={t('executor.ticket.timeInForce')} onChange={(event) => update({ timeInForce: event.target.value as OrderFormDraft['timeInForce'] })}>
-                    {timeInForces.map((value) => <option key={value} value={value}>{t(`executor.ticket.tif.${value}`)}</option>)}
-                  </select>
-                </label>
-              );
-            }
-            if (field === 'postOnly') {
-              return (
-                <button
-                  key={field}
-                  className="dsh-invest-ticket-option"
-                  type="button"
-                  role="switch"
-                  data-ticket-post-only
-                  aria-checked={draft.postOnly}
-                  onClick={() => update({ postOnly: !draft.postOnly })}
-                >
-                  <span className="dsh-invest-ticket-option-title">{t('executor.ticket.postOnly')}</span>
-                  <span className="dsh-invest-ticket-option-key">postOnly</span>
-                  <span className="dsh-invest-ticket-switch" aria-hidden="true"><i /></span>
-                </button>
-              );
-            }
-            if (field === 'reduceOnly') {
-              return (
-                <button
-                  key={field}
-                  className="dsh-invest-ticket-option"
-                  type="button"
-                  role="switch"
-                  data-ticket-reduce-only
-                  aria-checked={draft.reduceOnly}
-                  onClick={() => update({ reduceOnly: !draft.reduceOnly })}
-                >
-                  <span className="dsh-invest-ticket-option-title">{t('executor.ticket.reduceOnly')}</span>
-                  <span className="dsh-invest-ticket-option-key">reduceOnly</span>
-                  <span className="dsh-invest-ticket-switch" aria-hidden="true"><i /></span>
-                </button>
-              );
-            }
-            if (field === 'session') {
-              const options = entry?.sessions ?? [];
-              if (options.length <= 1) return null;
-              return (
-                <label key={field} className="dsh-invest-ticket-price">
-                  <span className="dsh-invest-ticket-price-label">{t('executor.ticket.session')}</span>
-                  <select
-                    data-ticket-session
-                    className="dsh-invest-ticket-symbol-input"
-                    value={draft.session}
-                    aria-label={t('executor.ticket.session')}
-                    onChange={(event) => update({ session: event.target.value })}
-                  >
-                    {options.map((option) => (
-                      <option key={option.value} value={option.value}>{executorText(option.label, t.locale ?? 'zh')}</option>
-                    ))}
-                  </select>
-                </label>
-              );
-            }
-            if (field === 'leverage') {
-              return (
-                <label key={field} className="dsh-invest-ticket-price">
-                  <span className="dsh-invest-ticket-price-label">{t('executor.ticket.leverage')}</span>
-                  <input data-ticket-leverage inputMode="decimal" value={draft.leverage} aria-label={t('executor.ticket.leverage')} onChange={(event) => update({ leverage: event.target.value })} />
-                  <span className="dsh-invest-ticket-price-unit">
-                    {form.leverage === undefined ? '' : `${form.leverage.min}–${form.leverage.max}x`}
-                  </span>
-                </label>
-              );
-            }
             return null;
           })}
-          <label className="dsh-invest-ticket-size">
+          {legs.length === 0 ? null : <LinkedOrders key={draft.type} t={t} form={form} draft={draft} legs={legs} update={update} />}
+          <div className="dsh-invest-ticket-size">
+            {byAmount && activeTab === 'market' && !amend ? (
+              <div className="dsh-invest-ticket-segments" role="group" aria-label={t('executor.ticket.quantityMode')}>
+                <button type="button" aria-pressed={draft.type === 'market'} data-ticket-by="shares"
+                  onClick={() => chooseType('market')}>{t('executor.ticket.byShares')}</button>
+                <button type="button" aria-pressed={draft.type === 'notional'} data-ticket-by="amount"
+                  onClick={() => chooseType('notional')}>{t('executor.ticket.byAmount')}</button>
+              </div>
+            ) : null}
             <span className="dsh-invest-ticket-size-top">
               <span className="dsh-invest-ticket-size-label">{qtyLabel}</span>
+              <span data-ticket-unit>{unit}</span>
               {amend === undefined ? null : (
                 <span className="dsh-invest-ticket-amend-was" data-ticket-amend-qty-was> · {t('executor.ticket.amend.wasQty', { qty: amend.originalQty })}</span>
               )}
@@ -784,31 +658,43 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                   onClick={() => { stepQuantity(1); }}
                 >+</button>
               ) : null}
-              <span data-ticket-unit>{unit}</span>
             </span>
             <span className="dsh-invest-ticket-size-sub">
-              {displayNotional === undefined ? null : (
-                <span data-ticket-value>{t('executor.ticket.orderValue', { value: displayNotional.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 }), unit: form.currency })}</span>
+              {displayNotional === undefined || prediction || quantityUnit === 'quote' ? null : (
+                <span data-ticket-value>{t('executor.ticket.orderValue', { value: amountText(displayNotional, t), unit: form.currency })}</span>
               )}
               {quantityUnit !== 'quote' && (form.quantity.minQty > 0 || form.quantity.step > 0) ? (
                 <span data-ticket-quantity-rule>
-                  {t('executor.ticket.quantityRule', { unit, min: String(form.quantity.minQty), step: String(form.quantity.step) })}
+                  {form.quantity.step <= 0
+                    ? t('executor.ticket.quantityMin', { min: decimalText(form.quantity.minQty), unit })
+                    : form.quantity.minQty === 0 || form.quantity.minQty === form.quantity.step
+                      ? t('executor.ticket.quantityMultiple', { step: decimalText(form.quantity.step), unit })
+                      : t('executor.ticket.quantityRule', { unit, min: decimalText(form.quantity.minQty), step: decimalText(form.quantity.step) })}
                 </span>
-              ) : form.price.tick === undefined ? null : (
-                <span>{t('executor.ticket.tickSize', { tick: String(form.price.tick), unit: form.currency })}</span>
+              ) : !fields.has('price') || form.price.tick === undefined ? null : (
+                <span>{t('executor.ticket.tickSize', { tick: decimalText(form.price.tick), unit: form.currency })}</span>
               )}
             </span>
             {quickEnabled && amend === undefined ? (
               <span className="dsh-invest-ticket-quick" data-ticket-quick>
-                {quickAmounts.map((amount) => (
-                  <button key={amount} type="button" onClick={() => applyQuick(amount)}>{currencyMark(form.currency)}{amount}</button>
-                ))}
+                <span>{t('executor.ticket.amount')} · {form.currency}</span>
+                {quickAmounts.map((amount) => {
+                  const qty = quantityUnit === 'quote' ? amount : quantityAtStep(amount / quickPrice, form.quantity);
+                  return (
+                    <button key={amount} type="button" disabled={quantityUnit !== 'quote' && (qty <= 0 || qty < form.quantity.minQty)}
+                      onClick={() => editQty(decimalText(qty))}>{amount}</button>
+                  );
+                })}
               </span>
             ) : null}
             {qtyIssue === undefined ? null : (
               <p className="dsh-invest-ticket-error" data-ticket-issue="qty" role="status">{issueText(t, qtyIssue)}</p>
             )}
-          </label>
+          </div>
+          {prediction ? <PredictionSummary t={t} mode={prediction} outcome={symbol.code} price={estimatePrice}
+            qty={isShort || (fields.has('reduceOnly') && draft.reduceOnly) ? undefined : qtyNumber}
+            side={draft.side} paper={props.executor.mode === 'paper'} currency={form.currency} /> : null}
+          {amend === undefined && entry ? <ExecutionOptions t={t} draft={draft} entry={entry} update={update} /> : null}
           {priceIssue === undefined ? null : (
             <p className="dsh-invest-ticket-error" data-ticket-issue="price" role="status">
               {isLimitLikeOrderType(draft.type) ? '' : `${t('executor.ticket.price')} · `}{issueText(t, priceIssue)}
@@ -828,33 +714,41 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               )}
             </div>
           )}
-          <div className="dsh-invest-ticket-footer">
+          {amend === undefined && form.hints?.length ? (
+            <details className="dsh-invest-ticket-notes">
+              <summary>{t('executor.ticket.rules')}</summary>
+              {form.hints.map((hint, index) => (
+                <p key={index} className="dsh-invest-ticket-hint" role="note">{executorText(hint, t.locale ?? 'zh')}</p>
+              ))}
+            </details>
+          ) : null}
+          <div className="dsh-invest-ticket-footer" data-ticket-footer>
             <div className="dsh-invest-ticket-summary" data-ticket-summary>
-              <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.orderValueLabel')}</span>
+              <span className="dsh-invest-ticket-summary-key">{t(yesBook && props.executor.mode !== 'paper' ? 'executor.ticket.riskValue' : 'executor.ticket.orderValueLabel')}</span>
               <span className="dsh-invest-ticket-summary-value">
                 {displayNotional === undefined
-                  ? t('executor.ticket.marketValue')
-                  : `${displayNotional.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 })} ${form.currency}`}
+                  ? (fields.has('price') ? '—' : t('executor.ticket.marketValue'))
+                  : `${amountText(displayNotional, t)} ${form.currency}`}
               </span>
               {preview !== null && preview !== undefined && (preview.qty !== undefined || preview.price !== undefined) ? (
                 <>
                   <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.normalized')}</span>
                   <span className="dsh-invest-ticket-summary-value" data-ticket-normalized>
-                    {preview.qty === undefined ? '—' : String(preview.qty)}
-                    {preview.price === undefined ? '' : ` @ ${String(preview.price)}`}
+                    {preview.qty === undefined ? '—' : decimalText(preview.qty)}
+                    {preview.price === undefined ? '' : ` @ ${decimalText(preview.price)}`}
                   </span>
                 </>
               ) : null}
               <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.currentPosition')}</span>
               <span className="dsh-invest-ticket-summary-value" data-ticket-position>
-                {props.position === undefined || props.position.instrument !== draft.instrument
+                {position === undefined
                   ? '—'
-                  : `${Number.isFinite(Number(props.position.qty)) ? String(Math.abs(Number(props.position.qty))) : props.position.qty} · ${positionWord(t, kind, props.position.qty)}`}
+                  : `${isShort ? decimalText(Math.abs(Number(position.qty))) : position.qty} · ${positionWord(t, kind, position.qty)}`}
               </span>
               {sellableQty === undefined ? null : (
                 <>
                   <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.sellable')}</span>
-                  <span className="dsh-invest-ticket-summary-value" data-ticket-sellable>{sellableQty} {unit}</span>
+                  <span className="dsh-invest-ticket-summary-value" data-ticket-sellable>{sellableQty} {unitOf(t, form, kind, draft.instrument)}</span>
                 </>
               )}
               {availableCash === undefined ? null : (
@@ -869,14 +763,14 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                 <>
                   <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.commission')}</span>
                   <span className="dsh-invest-ticket-summary-value" data-ticket-fee>
-                    {preview.fee.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 })} {form.currency}
+                    {amountText(preview.fee, t)} {form.currency}
                   </span>
                 </>
               )}
-              <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.executor')}</span>
-              <span className="dsh-invest-ticket-summary-value">{pluginId} · {kindLabel(t, kind)}</span>
-              <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.mode')}</span>
-              <span className="dsh-invest-ticket-summary-value">{modeWord(t, props.executor.mode)}</span>
+              <span data-ticket-account-meta className="dsh-invest-ticket-summary-key">{t('executor.ticket.executor')}</span>
+              <span data-ticket-account-meta className="dsh-invest-ticket-summary-value">{pluginId} · {kindLabel(t, kind)}</span>
+              <span data-ticket-account-meta className="dsh-invest-ticket-summary-key">{t('executor.ticket.mode')}</span>
+              <span data-ticket-account-meta className="dsh-invest-ticket-summary-value">{modeWord(t, props.executor.mode)}</span>
             </div>
             {!validation.ok && touched ? (
               <p className="dsh-invest-ticket-error" data-ticket-error role="status">{t(ERROR_KEY[validation.code])}</p>
@@ -885,19 +779,20 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               <p className="dsh-invest-ticket-error" data-ticket-error role="status">{issueText(t, bannerIssue)}</p>
             )}
             <button className="dsh-invest-ticket-submit" data-ticket-submit type="submit" disabled={submitDisabled}>
-              {amend === undefined ? (
-                <>
-                  {kind === 'perp'
-                    ? (draft.side === 'buy' ? t('executor.ticket.submit.perpBuy') : t('executor.ticket.submit.perpSell'))
-                    : sideWord(t, kind, draft.side)}
-                  {draft.instrument === '' ? '' : ` ${displayInstrument(draft.instrument)}`}
-                </>
-              ) : t('executor.ticket.amend.save')}
+              {amend !== undefined ? t('executor.ticket.amend.save')
+                : kind === 'perp' && !reducing
+                  ? (draft.side === 'buy' ? t('executor.ticket.submit.perpBuy') : t('executor.ticket.submit.perpSell'))
+                  : sideLabel(draft.side)}
             </button>
           </div>
         </form>
         {hasMarketRail ? (
-          <MarketRail t={t} levels={book ?? []} {...(ticker === undefined ? {} : { ticker })} priceUnit={form.currency} quantityUnit={unit} instrument={bookInstrument} loading={waitingForBook} />
+          <MarketRail
+            t={t} levels={book ?? []} priceUnit={form.currency} quantityUnit={unit}
+            instrument={prediction || kind === 'perp' ? undefined : draft.instrument} loading={waitingForBook} product={product} quoteInHeader={amend === undefined}
+            {...(ticker === undefined ? {} : { ticker })}
+            {...(canPickPrice ? { onPickPrice: (price: string) => { editPrice(price); setDepthOpen(false); } } : {})}
+          />
         ) : null}
       </div>
     </div>

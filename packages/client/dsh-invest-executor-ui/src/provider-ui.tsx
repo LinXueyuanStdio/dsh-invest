@@ -28,6 +28,7 @@ export interface ProviderExecutorUiOptions {
   readonly name: string | ((pluginId: string) => string);
   /** 这个 executor 自己对标的标识的实现；缺席时用「名称 + 代码」兜底。 */
   readonly symbolIdentity?: SymbolIdentityOf;
+  readonly prediction?: 'yes' | 'outcome' | 'mark';
   readonly canProtect?: boolean;
   /** 缺省按市场种类判断：stock / etf / hk / ashare 以「股」计。 */
   readonly quantityUnit?: 'shares' | ((kind: string) => 'shares' | undefined);
@@ -86,7 +87,7 @@ function ProviderTicket(props: TicketRenderProps): ReactElement {
   return (
     <div data-executor-ui={props.options.provider} data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <ProviderHeader props={props} options={props.options} />
-      <ProviderOrderFormTicket {...props} symbolIdentity={props.symbolIdentity ?? props.options.symbolIdentity ?? nameAndCodeIdentity} />
+      <ProviderOrderFormTicket {...props} prediction={props.options.prediction} symbolIdentity={props.symbolIdentity ?? props.options.symbolIdentity ?? nameAndCodeIdentity} />
     </div>
   );
 }

@@ -166,6 +166,8 @@ export interface TradingExecutor {
   readonly supportsShort?: boolean;
   /** 是否支持止盈止损；现金股票/ETF 不声明保护单。 */
   readonly supportsTpSl?: boolean;
+  /** 接收结构化保护参数，并在入场成交后管理保护单。 */
+  readonly supportsOrderProtection?: boolean;
   /** 手续费（基点）；给界面估算与 agent 说明用，不参与撮合。 */
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
   /**
@@ -341,6 +343,7 @@ export interface PaperBar {
 
 /** 一个标的的交易精度/最小下单约束（湖的 `instrument.json`）。 */
 export interface PaperInstrument {
+  readonly maxSlippageRate?: number;
   /** 展示名（湖里的中文简称）；ST 判定等交易所规则会用到。 */
   readonly name?: string;
   readonly tickSize?: number;

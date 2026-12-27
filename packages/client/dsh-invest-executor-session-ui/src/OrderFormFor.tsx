@@ -3,15 +3,14 @@ import type {
   OrderFormPreview, OrderFormPreviewRequest, PositionView,
 } from 'dsh-invest-executor-api';
 import {
-  OrderFormTicket, createOrderFormDraft, orderFormEntries, orderFormEntryOf, orderFormPreviewRequest,
-  orderFormReferencePriceOf, resolveSymbolIdentity, symbolIdentityOptionLabel,
-  type OrderFormDraft, type SymbolIdentity, type SymbolIdentityOf,
+  OrderFormTicket, createOrderFormDraft, orderFormEntries, orderFormEntryOf, TicketHeader,
+  type OrderFormDraft, type SymbolIdentityOf,
 } from 'dsh-invest-executor-ticket';
 import {
-  resolveExecutorUi, useOrderBookFeed, useTickerFeed,
+  resolveExecutorUi,
   type OrderBookLevel, type TicketFundingRate, type TicketMarkPrice, type TicketTicker,
 } from 'dsh-invest-executor-ui';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import type { Translate } from './i18n.ts';
 
 export interface OrderFormInstrumentRow {
@@ -39,20 +38,7 @@ type FormLoadState =
   | { readonly status: 'failed' }
   | { readonly status: 'not-covered' }
   | { readonly status: 'none' }
-  | { readonly status: 'ready'; readonly form: OrderForm };
-
-function ticketSymbolIdentity(
-  symbolIdentity: SymbolIdentityOf | undefined,
-  executor: ExecutorView,
-  ticker: string,
-  name?: string,
-): SymbolIdentity {
-  return resolveSymbolIdentity(symbolIdentity, {
-    ticker,
-    ...(name === undefined || name.trim() === '' ? {} : { name }),
-    executor,
-  });
-}
+  | { readonly status: 'ready'; readonly ticker: string; readonly form: OrderForm };
 
 function cacheKeyOf(sessionId: string | undefined, accountId: string, ticker: string): string {
   return `${sessionId ?? ''}\u0000${accountId}\u0000${ticker}`;
@@ -83,34 +69,6 @@ function amendIntentOf(
     if (typeof value === 'string' || typeof value === 'number') next[key] = value;
   }
   return { actionName: 'order.modify', args: next };
-}
-
-function numericOf(value: string): number | undefined {
-  if (value.trim() === '') return undefined;
-  const parsed = Number(value.replaceAll(',', ''));
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-function finiteNumber(value: number | undefined): number | undefined {
-  return value !== undefined && Number.isFinite(value) ? value : undefined;
-}
-
-function bestMid(levels: readonly OrderBookLevel[]): number | undefined {
-  let bid: number | undefined;
-  let ask: number | undefined;
-  for (const level of levels) {
-    const price = numericOf(level.price);
-    if (price === undefined) continue;
-    if (level.side === 'bid') bid = bid === undefined ? price : Math.max(bid, price);
-    else ask = ask === undefined ? price : Math.min(ask, price);
-  }
-  return bid !== undefined && ask !== undefined ? (bid + ask) / 2 : bid ?? ask;
-}
-
-function tickerMidOf(ticker: TicketTicker | undefined): number | undefined {
-  const bid = finiteNumber(ticker?.bid);
-  const ask = finiteNumber(ticker?.ask);
-  return bid !== undefined && ask !== undefined ? (bid + ask) / 2 : bid ?? ask;
 }
 
 /** 把字符串标的补成结构化身份：venue / market 来自会话账户与执行器，不从 ticker 拆。 */
@@ -164,11 +122,7 @@ function OrderFormStatus(props: {
   readonly onRetry?: () => void;
   readonly onOpenInstrument?: (instrument: string) => void;
 }): ReactElement {
-  const { t, state, executor, instruments, ticker } = props;
-  const selectedInstrument = instruments.find((entry) => entry.symbol === ticker && entry.label !== undefined && entry.label.trim() !== '')
-    ?? instruments.find((entry) => entry.symbol === ticker);
-  const symbol = ticketSymbolIdentity(props.symbolIdentity, executor, ticker, selectedInstrument?.label);
-  const [picking, setPicking] = useState(false);
+  const { t, state, ticker } = props;
   const message = state === 'loading'
     ? t('executor.ticket.form.loading')
     : state === 'failed'
@@ -176,91 +130,10 @@ function OrderFormStatus(props: {
       : state === 'none'
         ? t('executor.ticket.form.noForm')
         : t('executor.ticket.form.notCovered');
-  async function pick(): Promise<void> {
-    if (props.onPickSymbol === undefined || picking) return;
-    setPicking(true);
-    try {
-      const next = await props.onPickSymbol(ticker);
-      if (next !== undefined && next !== '') props.onTickerChange(next);
-    } finally {
-      setPicking(false);
-    }
-  }
   return (
     <div className="dsh-invest-ticket" data-ticket data-ticket-form-state={state}>
+      <TicketHeader t={t} source={props} instrument={ticker} onInstrument={props.onTickerChange} />
       <form className="dsh-invest-ticket-form" onSubmit={(event) => { event.preventDefault(); }}>
-        <div className="dsh-invest-ticket-symbol">
-          <div className="dsh-invest-ticket-symbol-row">
-            {props.onPickSymbol === undefined ? (
-              <label className="dsh-invest-ticket-symbol-trigger">
-                <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{executor.pluginId.slice(0, 1).toUpperCase()}</span>
-                {instruments.length === 0 ? (
-                  <input
-                    className="dsh-invest-ticket-symbol-input"
-                    data-ticket-instrument
-                    aria-label={t('executor.ticket.symbol')}
-                    value={ticker}
-                    placeholder={t('executor.ticket.symbolPlaceholder')}
-                    onChange={(event) => props.onTickerChange(event.target.value)}
-                  />
-                ) : (
-                  <select
-                    className="dsh-invest-ticket-symbol-input"
-                    data-ticket-instrument
-                    aria-label={t('executor.ticket.symbol')}
-                    value={ticker}
-                    onChange={(event) => props.onTickerChange(event.target.value)}
-                  >
-                    {ticker !== '' && !instruments.some((instrument) => instrument.symbol === ticker)
-                      ? <option value={ticker}>{symbolIdentityOptionLabel(symbol)}</option>
-                      : null}
-                    {instruments.map((instrument) => (
-                      <option key={instrument.symbol} value={instrument.symbol}>
-                        {symbolIdentityOptionLabel(ticketSymbolIdentity(props.symbolIdentity, executor, instrument.symbol, instrument.label))}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </label>
-            ) : (
-              <>
-                <button
-                  className="dsh-invest-ticket-symbol-trigger dsh-invest-ticket-symbol-picker"
-                  type="button"
-                  data-ticket-instrument-picker
-                  aria-haspopup="dialog"
-                  aria-busy={picking}
-                  aria-label={t('executor.ticket.pickSymbolLabel', { symbol: ticker === '' ? t('executor.ticket.notPicked') : symbol.title })}
-                  disabled={picking}
-                  onClick={() => { void pick(); }}
-                >
-                  <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{executor.pluginId.slice(0, 1).toUpperCase()}</span>
-                  <span className="dsh-invest-ticket-symbol-picked" title={symbol.title}>
-                    {ticker === ''
-                      ? t('executor.ticket.pickSymbol')
-                      : (
-                        <>
-                          <b className="dsh-invest-ticket-symbol-name">{symbol.name}</b>
-                          {symbol.code === undefined ? null : <span className="dsh-invest-ticket-symbol-code">{symbol.code}</span>}
-                        </>
-                      )}
-                  </span>
-                </button>
-                <button
-                  className="dsh-invest-ticket-symbol-open"
-                  type="button"
-                  data-ticket-form-pick
-                  onClick={() => { void pick(); }}
-                >
-                  {t('executor.ticket.form.pickInstrument')}
-                </button>
-              </>
-            )}
-          </div>
-          <div className="dsh-invest-ticket-product">
-            <span className="dsh-invest-ticket-product-badge">{executor.pluginId}</span>
-          </div>
-        </div>
         <p className="dsh-invest-ticket-error" data-ticket-form-message role="status">{message}</p>
         {state === 'failed' && props.onRetry !== undefined ? (
           <button className="dsh-invest-ticket-submit" type="button" data-ticket-form-retry onClick={props.onRetry}>
@@ -273,7 +146,7 @@ function OrderFormStatus(props: {
 }
 
 /**
- * 读执行器表单、持有草稿与预览，再决定用 provider 组件还是默认票据。
+ * 读取执行器表单。标的切换完成后再挂载独立的新草稿。
  *
  * 表单按 `(sessionId, accountId, ticker)` 缓存在页面生命周期内；`not-covered`
  * 是终态，网络错误可重试。
@@ -288,19 +161,8 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
   const initialTicker = seededTicker ?? instruments[0]?.symbol ?? props.seed?.instrument ?? '';
   const formCacheRef = useRef<Map<string, OrderForm | null>>(new Map());
   const [ticker, setTicker] = useState(initialTicker);
-  const [formState, setFormState] = useState<FormLoadState>(() => {
-    if (initialTicker === '') return { status: 'loading' };
-    const key = cacheKeyOf(props.sessionId, account.accountId, initialTicker);
-    if (!formCacheRef.current.has(key)) return { status: 'loading' };
-    const cached = formCacheRef.current.get(key);
-    return cached === null || cached === undefined
-      ? { status: 'none' }
-      : { status: 'ready', form: cached };
-  });
+  const [formState, setFormState] = useState<FormLoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [draft, setDraft] = useState<OrderFormDraft | undefined>(undefined);
-  const [preview, setPreview] = useState<OrderFormPreview | null>(null);
-  const [lastActionId, setLastActionId] = useState<string | undefined>(undefined);
   const loadOrderFormRef = useRef(props.loadOrderForm);
   useEffect(() => { loadOrderFormRef.current = props.loadOrderForm; }, [props.loadOrderForm]);
 
@@ -320,23 +182,18 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
       return undefined;
     }
     const key = cacheKeyOf(props.sessionId, account.accountId, ticker);
-    if (attempt === 0 && formCacheRef.current.has(key)) {
-      const cached = formCacheRef.current.get(key);
-      setFormState(cached === null || cached === undefined ? { status: 'none' } : { status: 'ready', form: cached });
-      return undefined;
-    }
+    if (formCacheRef.current.has(key)) return;
     const loader = loadOrderFormRef.current;
     if (loader === undefined) {
       setFormState({ status: 'failed' });
       return undefined;
     }
     let alive = true;
-    setFormState({ status: 'loading' });
     void loader(account.accountId, ticker)
       .then((form) => {
         if (!alive) return;
-        formCacheRef.current.set(key, form);
-        setFormState(form === null ? { status: 'none' } : form === undefined ? { status: 'failed' } : { status: 'ready', form });
+        if (form !== undefined) formCacheRef.current.set(key, form);
+        setFormState(form === null ? { status: 'none' } : form === undefined ? { status: 'failed' } : { status: 'ready', ticker, form });
       })
       .catch((error: unknown) => {
         if (!alive) return;
@@ -345,99 +202,111 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
     return () => { alive = false; };
   }, [props.sessionId, account.accountId, ticker, attempt]);
 
-  const form = formState.status === 'ready' ? formState.form : undefined;
+  function applyTicker(next: string): void {
+    if (props.seed?.amendClientOrderId !== undefined || next === ticker) return;
+    const cached = formCacheRef.current.get(cacheKeyOf(props.sessionId, account.accountId, next));
+    setTicker(next);
+    setAttempt(0);
+    // 命中缓存直接换票。请求期间保留上一张票的排版，锁住操作，避免 dock 收起再展开。
+    if (cached !== undefined) setFormState(cached === null ? { status: 'none' } : { status: 'ready', ticker: next, form: cached });
+    else if (formState.status !== 'ready') setFormState({ status: 'loading' });
+  }
 
-  useEffect(() => {
-    if (form === undefined) {
-      setDraft(undefined);
-      return;
-    }
-    setDraft((current) => {
-      if (current !== undefined && current.instrument === ticker) return current;
-      const base = createOrderFormDraft(form);
-      const seeded = props.seed !== undefined && props.seed.instrument === ticker;
-      if (!seeded) return { ...base, instrument: ticker };
-      const available = orderFormEntries(form).map((entry) => entry.type);
-      const entry = orderFormEntryOf(form, props.seed.type);
-      return {
-        ...base,
-        instrument: ticker,
-        side: props.seed.side,
-        type: available.includes(props.seed.type) ? props.seed.type : base.type,
-        qty: props.seed.qty,
-        price: props.seed.price ?? base.price,
-        timeInForce: entry?.timeInForces?.includes('GTC') === false ? (entry.timeInForces?.[0] ?? base.timeInForce) : base.timeInForce,
-        reduceOnly: props.seed.reduceOnly === true,
-      };
-    });
-  }, [form, ticker, props.seed]);
-
-  const bookFeed = useOrderBookFeed({
-    venue: executor.pluginId,
-    instrument: ticker,
-    ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
-    ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
-    ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
-  });
-  const tickerFeed = useTickerFeed({
-    venue: executor.pluginId,
-    instrument: ticker,
-    ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
-    ...(props.subscribeTicker === undefined ? {} : { subscribeTicker: props.subscribeTicker }),
-  });
-  const bookMid = bestMid(bookFeed.levels) ?? tickerMidOf(tickerFeed);
-  const lastPrice = finiteNumber(tickerFeed?.last) ?? tickerMidOf(tickerFeed) ?? bookMid;
-  const entry = form === undefined || draft === undefined ? undefined : orderFormEntryOf(form, draft.type);
-  const referencePrice = orderFormReferencePriceOf(entry, {
-    ...(lastPrice === undefined ? {} : { last: lastPrice }),
-    ...(bookMid === undefined ? {} : { bookMid }),
-  });
-  const referenceRef = useRef(referencePrice);
-  referenceRef.current = referencePrice;
-
-  const loadPreviewRef = useRef(props.loadOrderPreview);
-  useEffect(() => { loadPreviewRef.current = props.loadOrderPreview; }, [props.loadOrderPreview]);
-  useEffect(() => {
-    if (form === undefined || draft === undefined) {
-      setPreview(null);
-      return undefined;
-    }
-    const loader = loadPreviewRef.current;
-    if (loader === undefined) {
-      setPreview(null);
-      return undefined;
-    }
-    const reference = referenceRef.current;
-    const request = orderFormPreviewRequest(
-      form,
-      draft,
-      account.accountId,
-      reference === undefined ? {} : { referencePrice: reference },
+  if (formState.status !== 'ready') {
+    const state = formState.status;
+    return (
+      <OrderFormStatus
+        t={t}
+        state={state}
+        executor={executor}
+        instruments={instruments}
+        {...(executorUi.symbolIdentity === undefined ? {} : { symbolIdentity: executorUi.symbolIdentity })}
+        ticker={ticker}
+        onTickerChange={applyTicker}
+        {...(props.pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => props.pickSymbol!(executor.pluginId, current, action.kind) })}
+        {...(state === 'failed' ? { onRetry: () => { setFormState({ status: 'loading' }); setAttempt((value) => value + 1); } } : {})}
+        {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
+      />
     );
-    if (request === undefined) {
-      setPreview(null);
-      return undefined;
-    }
-    let alive = true;
-    const timer = setTimeout(() => {
-      void loader(request)
-        .then((next) => { if (alive) setPreview(next); })
-        .catch(() => { if (alive) setPreview(null); });
-    }, 300);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
+  }
+
+  return (
+    <TicketStage instrument={formState.ticker}>
+      <ReadyTicket key={formState.ticker} {...props} ticker={formState.ticker} form={formState.form}
+        requested={ticker} applyTicker={applyTicker} />
+    </TicketStage>
+  );
+}
+
+// 盘口和首笔报价可能晚于交易规则到达。只在切换后的短窗口内平滑调整实际高度。
+function TicketStage({ instrument, children }: { instrument: string; children: ReactElement }): ReactElement {
+  const stage = useRef<HTMLDivElement>(null);
+  const previous = useRef(instrument);
+  const height = useRef(0);
+  useLayoutEffect(() => {
+    const node = stage.current;
+    const content = node?.firstElementChild;
+    if (!node || !content || typeof ResizeObserver === 'undefined') return;
+    const switching = previous.current !== instrument;
+    previous.current = instrument;
+    const until = switching ? performance.now() + 600 : 0;
+    let animation: Animation | undefined;
+    const resize = () => {
+      const next = content.getBoundingClientRect().height;
+      if (height.current === next) return;
+      const from = animation?.playState === 'running' ? node.getBoundingClientRect().height : height.current;
+      height.current = next;
+      animation?.cancel();
+      if (!from || !next || Math.abs(next - from) < 2 || performance.now() > until
+        || !node.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      animation = node.animate([{ height: from + 'px', overflow: 'clip' }, { height: next + 'px', overflow: 'clip' }],
+        { delay: 45, fill: 'backwards', duration: 160, easing: 'ease-out' });
     };
-  }, [form, draft, account.accountId]);
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(content);
+    return () => { observer.disconnect(); animation?.cancel(); };
+  }, [instrument]);
+  return <div ref={stage}><div>{children}</div></div>;
+}
+
+function ReadyTicket(props: OrderFormForProps & {
+  readonly ticker: string;
+  readonly form: OrderForm;
+  readonly requested: string;
+  applyTicker(next: string): void;
+}): ReactElement {
+  const { t, executor, action, account, instruments, form, ticker, requested, applyTicker } = props;
+  const executorUi = resolveExecutorUi(executor.pluginId, action.kind);
+  const switching = requested !== ticker;
+  const [lastActionId, setLastActionId] = useState<string | undefined>(undefined);
+  const [draft, setDraft] = useState<OrderFormDraft>(() => {
+    const base = createOrderFormDraft(form);
+    const seeded = props.seed !== undefined && props.seed.instrument === ticker;
+    if (!seeded) return { ...base, instrument: ticker };
+    const available = orderFormEntries(form).map((entry) => entry.type);
+    const entry = orderFormEntryOf(form, props.seed.type);
+    return {
+      ...base,
+      instrument: ticker,
+      side: props.seed.side,
+      type: available.includes(props.seed.type) ? props.seed.type : base.type,
+      qty: props.seed.qty,
+      price: props.seed.price ?? base.price,
+      timeInForce: entry?.timeInForces?.includes('GTC') === false ? (entry.timeInForces?.[0] ?? base.timeInForce) : base.timeInForce,
+      reduceOnly: props.seed.reduceOnly === true,
+    };
+  });
 
   const submitIssue = (() => {
     if (lastActionId === undefined) return undefined;
     const receipt = props.view.inbox.find((entry) => entry.actionId === lastActionId);
-    if (receipt === undefined || receipt.result !== 'rejected') return undefined;
+    if (receipt === undefined || (receipt.result !== 'rejected' && receipt.reason !== 'order-protection-failed')) return undefined;
     return receipt.message ?? receipt.reason;
   })();
 
   function submitIntent(intent: { readonly actionName: string; readonly args: Readonly<Record<string, unknown>> }): void {
+    if (switching) return;
     const actionId = nextActionId();
     setLastActionId(actionId);
     const amendId = props.seed?.amendClientOrderId;
@@ -454,19 +323,8 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
     });
   }
 
-  function applyTicker(next: string): void {
-    if (props.seed?.amendClientOrderId !== undefined) return;
-    if (next === ticker) return;
-    setTicker(next);
-    setFormState({ status: 'loading' });
-    setDraft(undefined);
-    setPreview(null);
-    setLastActionId(undefined);
-    setAttempt(0);
-  }
-
   function handleDraftChange(next: OrderFormDraft): void {
-    if (props.seed?.amendClientOrderId !== undefined && draft !== undefined) {
+    if (props.seed?.amendClientOrderId !== undefined) {
       // 改单只允许改价/改量；方向、类型与标的保持原订单的值。
       next = { ...next, instrument: draft.instrument, side: draft.side, type: draft.type };
     }
@@ -476,26 +334,6 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
     }
     setLastActionId(undefined);
     setDraft(next);
-  }
-
-  const handleInstrumentChange = (next: string): void => { applyTicker(next); };
-
-  if (formState.status !== 'ready' || form === undefined) {
-    const state = formState.status === 'ready' ? 'loading' : formState.status;
-    return (
-      <OrderFormStatus
-        t={t}
-        state={state}
-        executor={executor}
-        instruments={instruments}
-        {...(executorUi.symbolIdentity === undefined ? {} : { symbolIdentity: executorUi.symbolIdentity })}
-        ticker={ticker}
-        onTickerChange={applyTicker}
-        {...(props.pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => props.pickSymbol!(executor.pluginId, current, action.kind) })}
-        {...(state === 'failed' ? { onRetry: () => { formCacheRef.current.delete(cacheKeyOf(props.sessionId, account.accountId, ticker)); setAttempt((value) => value + 1); } } : {})}
-        {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
-      />
-    );
   }
 
   const defaultProviderType = orderFormEntries(form)[0]?.type ?? 'limit';
@@ -527,14 +365,6 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
       ...(amendingOrder?.price === undefined || amendingOrder.price === '' ? {} : { originalPrice: amendingOrder.price }),
       ...(props.onCancelAmend === undefined ? {} : { onCancel: props.onCancelAmend }),
     };
-  const shownPreview = draft !== undefined && orderFormPreviewRequest(
-    form,
-    draft,
-    account.accountId,
-    referencePrice === undefined ? {} : { referencePrice },
-  ) !== undefined
-    ? preview
-    : null;
   if (Component !== undefined) {
     const position = props.positions.find((row) => row.executorId === executor.executorId && row.accountId === account.accountId
       && row.instrument.ticker === ticker);
@@ -557,7 +387,9 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
         {...(mappedPosition === undefined ? {} : { position: mappedPosition })}
         {...(props.pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => props.pickSymbol!(executor.pluginId, current, action.kind) })}
         submit={submitIntent}
-        onInstrumentChange={handleInstrumentChange}
+        {...(submitIssue === undefined ? {} : { submitIssue })}
+        onInstrumentChange={applyTicker}
+        {...(switching ? { pendingInstrument: requested, disabled: true } : {})}
         {...(props.loadOrderPreview === undefined ? {} : { loadOrderPreview: props.loadOrderPreview })}
         {...(props.loadBook === undefined ? {} : { loadBook: props.loadBook })}
         {...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook })}
@@ -568,19 +400,6 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
       />
     );
   }
-  if (draft === undefined) {
-    return (
-      <OrderFormStatus
-        t={t}
-        state="loading"
-        executor={executor}
-        instruments={instruments}
-        {...(executorUi.symbolIdentity === undefined ? {} : { symbolIdentity: executorUi.symbolIdentity })}
-        ticker={ticker}
-        onTickerChange={applyTicker}
-      />
-    );
-  }
   const position = props.positions.find((row) => row.executorId === executor.executorId && row.accountId === account.accountId
     && row.instrument.ticker === ticker);
   return (
@@ -588,14 +407,17 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
       t={t}
       form={form}
       draft={draft}
-      preview={shownPreview}
+      onInstrumentChange={applyTicker}
+      {...(switching ? { pendingInstrument: requested, disabled: true } : {})}
+      {...(props.loadOrderPreview === undefined ? {} : { loadOrderPreview: props.loadOrderPreview })}
+      {...(props.subscribeMarkPrice === undefined ? {} : { subscribeMarkPrice: props.subscribeMarkPrice })}
+      {...(props.subscribeFundingRate === undefined ? {} : { subscribeFundingRate: props.subscribeFundingRate })}
       {...(submitIssue === undefined ? {} : { submitIssue })}
       executor={executor}
       account={account}
       action={action}
       instruments={instruments}
       {...(executorUi.symbolIdentity === undefined ? {} : { symbolIdentity: executorUi.symbolIdentity })}
-      book={[]}
       {...(amend === undefined ? {} : { amend })}
       onChange={handleDraftChange}
       submit={submitIntent}

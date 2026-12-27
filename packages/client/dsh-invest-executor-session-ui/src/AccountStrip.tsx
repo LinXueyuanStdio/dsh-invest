@@ -1,8 +1,8 @@
 import type { AccountView } from 'dsh-invest-executor-api';
 import type { ReactElement } from 'react';
-import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
+import { numeric } from './account-ledger.ts';
+import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { modeLabel } from './labels.ts';
-import { venueColor } from './venue.ts';
 
 export interface AccountStripProps {
   readonly t?: Translate;
@@ -16,30 +16,24 @@ export interface AccountStripProps {
 }
 
 /**
- * dock 顶部的一条账户卡片。
- *
- * 下单页是单选（一张卡就是票据的账户）；持仓/挂单页是多选（过滤列表），右上角有全选。
- * 卡片横向滚动，不换行，避免账户多时把 dock 顶高。
+ * 账户权益在上，名称与交易模式在下。账户过多时横向滚动。
  */
 export function AccountStrip({ t = LOCAL_TRANSLATE, accounts, label, mode, selected, onSelect, onToggle, onAll }: AccountStripProps): ReactElement {
   const single = mode === 'single';
   const allSelected = accounts.length > 0 && accounts.every((account) => selected.includes(account.accountId));
   return (
     <div className="dsh-invest-executor-session-dock-accounts" data-dock-accounts={mode}>
-      <div className="dsh-invest-executor-session-dock-accounts-head">
-        <span>{label}</span>
-        {single ? null : (
-          <button
-            className="dsh-invest-executor-session-dock-accounts-all"
-            type="button"
-            data-dock-accounts-all
-            aria-pressed={allSelected}
-            onClick={onAll}
-          >
-            {t('executor.dock.selectAll')}
-          </button>
-        )}
-      </div>
+      {single ? null : (
+        <button
+          className="dsh-invest-executor-session-dock-accounts-all"
+          type="button"
+          data-dock-accounts-all
+          aria-pressed={allSelected}
+          onClick={onAll}
+        >
+          {t('executor.dock.selectAll')}
+        </button>
+      )}
       <div className="dsh-invest-executor-session-dock-account-strip" role={single ? 'radiogroup' : 'group'} aria-label={label}>
         {accounts.length === 0 ? (
           <span className="dsh-invest-executor-session-dock-account-empty">{t('executor.account.empty')}</span>
@@ -59,18 +53,14 @@ export function AccountStrip({ t = LOCAL_TRANSLATE, accounts, label, mode, selec
                 else onToggle?.(account.accountId);
               }}
             >
-              <span
-                className="dsh-invest-executor-session-venue"
-                style={{ color: venueColor(account.venue) }}
-                aria-hidden="true"
-              >
-                {(account.venue?.[0] ?? '?').toUpperCase()}
-              </span>
-              <span className="dsh-invest-executor-session-dock-account-copy">
-                <b>{account.label}</b>
-                <small>{modeLabel(t, account.mode)} · {account.equity === null ? t('executor.account.unreadEquity') : `${account.equity} ${account.currency ?? ''}`}</small>
+              <span data-dock-account-equity>
+                {account.equity === null ? t('executor.account.unreadEquity') : `${money(t, numeric(account.equity))} ${account.currency ?? ''}`.trim()}
               </span>
               <span className="dsh-invest-executor-session-dock-account-check" aria-hidden="true">{active ? '✓' : ''}</span>
+              <span className="dsh-invest-executor-session-dock-account-meta">
+                <span data-dock-account-name title={account.label}>{account.label}</span>
+                <span data-dock-account-mode={account.mode}>{modeLabel(t, account.mode)}</span>
+              </span>
             </button>
           );
         })}

@@ -976,3 +976,119 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(query.get('stopPrice')).toBeNull();
   });
 });
+
+describe('USDⓈ-M 开仓保护', () => {
+  const protection = {
+    takeProfit: { price: 62000, source: 'last' },
+    stopLoss: { price: 59000, source: 'mark' },
+  } as const;
+  const liveEnv = { BINANCE_FUTURES_API_KEY: 'a', BINANCE_FUTURES_API_SECRET: 'b' };
+
+  it('实盘 IOC 的剩余部分过期，只对成交部分挂两张反向减仓单，止损成交后撤止盈', async () => {
+    const children: URLSearchParams[] = [];
+    const canceled: string[] = [];
+    const { fetch } = exchange({
+      '/fapi/v2/account': () => reply({ positions: [] }),
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/order': (url, init) => {
+        const query = new URL(url).searchParams;
+        if (init?.method === 'POST') {
+          expect(query.get('price')).toBe('60300.0');
+          expect(query.get('timeInForce')).toBe('IOC');
+          expect(query.get('type')).toBe('LIMIT');
+          return reply({ orderId: 15, status: 'EXPIRED', executedQty: '.006', avgPrice: '60000' });
+        }
+        return query.has('orderId') ? reply({ status: 'FILLED', executedQty: '.006', avgPrice: '58999' })
+          : reply({ code: -2013 }, 400);
+      },
+      '/fapi/v1/algoOrder': (url, init) => {
+        const query = new URL(url).searchParams;
+        if (init?.method === 'POST') {
+          children.push(query);
+          return reply({ algoId: children.length, algoStatus: 'NEW' });
+        }
+        if (init?.method === 'DELETE') {
+          canceled.push(query.get('clientAlgoId')!);
+          return reply({});
+        }
+        return reply({ algoStatus: 'FINISHED', actualOrderId: 27 });
+      },
+    });
+    const ex = createBinanceFuturesExecutor({ env: liveEnv, fetch });
+    const result = await ex.place({ ...intent, timeInForce: 'IOC', limitPrice: 60300, protection: {
+      ...protection, slippage: { unit: 'percent', value: 0.5, reference: 60000 },
+    } }, account('live')) as { legs: import('dsh-invest').RestingOrder[] };
+    expect(result).toMatchObject({ qty: .006, price: 60000 });
+    expect(result.legs).toHaveLength(2);
+    expect(children.map(query => [query.get('type'), query.get('workingType'), query.get('triggerPrice')])).toEqual([
+      ['STOP_MARKET', 'MARK_PRICE', '59000'], ['TAKE_PROFIT_MARKET', 'CONTRACT_PRICE', '62000'],
+    ]);
+    for (const child of children) {
+      expect(child.get('quantity')).toBe('0.006');
+      expect(child.get('side')).toBe('SELL');
+      expect(child.get('reduceOnly')).toBe('true');
+      expect(child.get('clientAlgoId')!.length).toBeLessThanOrEqual(36);
+    }
+    const restored = createBinanceFuturesExecutor({ env: liveEnv, fetch });
+    restored.restoreState!('r1', ex.readState!('r1'));
+    await expect(restored.orderStatus!(account('live'), result.legs[0]!)).resolves.toMatchObject({ status: 'filled' });
+    expect(canceled).toEqual([result.legs[1]!.clientOrderId]);
+  });
+
+  it('挂单恢复后按新增成交保护，双向空仓按 SHORT 买入平仓，不重复发单', async () => {
+    let qty = 0;
+    const { fetch, calls } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/positionSide/dual': () => reply({ code: 200 }),
+      '/fapi/v1/order': () => reply({ orderId: 1, status: qty ? 'PARTIALLY_FILLED' : 'NEW', executedQty: qty, avgPrice: '60000' }),
+      '/fapi/v1/algoOrder': () => reply({ algoId: 2 }),
+    });
+    const acct = { ...account(), positionMode: 'hedge' } as const;
+    const ex = createBinanceFuturesExecutor({ env: creds, fetch });
+    const parent = await ex.place({ ...intent, side: 'sell', protection: { stopLoss: { price: 61000, source: 'last' } } }, acct) as import('dsh-invest').RestingOrder;
+    const posts = () => calls.filter(c => c.url.includes('/algoOrder')).map(c => new URL(c.url).searchParams);
+    expect(posts()).toHaveLength(0);
+    const next = createBinanceFuturesExecutor({ env: creds, fetch });
+    next.restoreState!('r1', ex.readState!('r1'));
+    qty = 0.02;
+    await expect(next.orderStatus!(acct, parent)).resolves.toMatchObject({ protectionIssue: expect.any(String) });
+    expect(posts()).toHaveLength(0);
+    qty = 0.003;
+    const first = await next.orderStatus!(acct, parent);
+    expect(first.legs?.[0]).toMatchObject({ qty, side: 'buy' });
+    await next.orderStatus!(acct, parent);
+    qty = 0.008;
+    await next.orderStatus!(acct, parent);
+    expect(posts().map(p => [p.get('quantity'), p.get('side'), p.get('positionSide'), p.has('reduceOnly')])).toEqual([
+      ['0.003', 'BUY', 'SHORT', false], ['0.005', 'BUY', 'SHORT', false],
+    ]);
+  });
+
+  it('保护单未确认不把已成交的主单变成拒单，错误方向和越界滑点不发单', async () => {
+    const { fetch, calls } = exchange({
+      '/fapi/v2/account': () => reply({ positions: [] }),
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/order': () => reply({ status: 'FILLED', executedQty: '0.01', avgPrice: '60000' }),
+      '/fapi/v1/algoOrder': () => reply({ code: -2010 }, 400),
+    });
+    const ex = createBinanceFuturesExecutor({ env: creds, fetch });
+    await expect(ex.place({ ...intent, side: 'sell', protection }, account())).rejects.toMatchObject({ code: 'rejected' });
+    await expect(ex.place({ ...intent, timeInForce: 'IOC', protection: {
+      slippage: { reference: 50000, unit: 'percent', value: 1 },
+    } }, account())).rejects.toMatchObject({ code: 'rejected' });
+    expect(calls.filter(c => c.init?.method === 'POST')).toHaveLength(0);
+    await expect(ex.place({ ...intent, protection }, account())).resolves.toMatchObject({
+      qty: .01, notional: 600, protectionIssue: expect.any(String), legs: [],
+    });
+  });
+
+  it('独立条件单可切到最新成交价', async () => {
+    const { fetch, calls } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/algoOrder': () => reply({ algoId: 11 }),
+    });
+    const ex = createBinanceFuturesExecutor({ env: creds, fetch });
+    await ex.place({ ...intent, stopPrice: 59900, protection: { triggerSource: 'last' } }, account());
+    expect(new URL(calls.find(c => c.url.includes('/algoOrder'))!.url).searchParams.get('workingType')).toBe('CONTRACT_PRICE');
+  });
+});

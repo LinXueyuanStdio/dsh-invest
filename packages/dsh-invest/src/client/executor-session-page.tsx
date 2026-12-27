@@ -798,8 +798,28 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
       })
       .finally(() => setBusy(false));
   };
-  const pickSymbol = (venue: string, current: string, _kind: string): Promise<string | undefined> =>
-    openSymbolPicker({ venue, current, t: t ?? fallbackTranslate }).then((pick) => pick?.ticker);
+  const pickSymbol = async (venue: string, current: string, _kind: string): Promise<string | undefined> => {
+    const pick = await openSymbolPicker({ venue, current, t: t ?? fallbackTranslate });
+    // 搜索结果可能在目录首屏之外。保留当前市场的展示名，同时让缺名的行进入目录补查。
+    if (pick && selectedExecutor?.pluginId === venue && pick.venue === venue) {
+      const market = selectedExecutor.marketType;
+      const key = instrumentsKeyOf(currentSessionId, workspace, venue, market);
+      if (!market || !pick.market || pick.market === market) {
+        setInstruments(previous => {
+          const list = previous[key];
+          if (!list) return previous;
+          const row = list.find(item => item.symbol === pick.ticker);
+          if (row?.label || (row && !pick.name)) return previous;
+          const item = {
+            venue, symbol: pick.ticker, ticker: pick.ticker,
+            ...(market ? { market } : {}), ...(pick.name ? { label: pick.name } : {}),
+          };
+          return { ...previous, [key]: row ? list.map(entry => entry === row ? { ...entry, ...item } : entry) : [...list, item] };
+        });
+      }
+    }
+    return pick?.ticker;
+  };
   const onBrowsePlugins = (): void => { openPluginList(); };
   const onCreatePlugin = (): void => {
     const started = startCreatorSession('Create a DSH Invest plugin: first ask what data or page it should provide, then implement and test it following the repository conventions.');

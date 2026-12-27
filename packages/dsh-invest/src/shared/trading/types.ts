@@ -449,6 +449,7 @@ export type OrderClass = 'bracket' | 'oco' | 'oto';
 
 /** 订单意图的公共字段。 */
 export interface OrderIntentBase {
+  readonly protection?: import('dsh-invest-executor').OrderFormPreviewRequest['protection'];
   readonly clientOrderId: string;
   readonly executorSessionId: string;
   readonly accountId: string;
@@ -612,6 +613,9 @@ export function leverageFor(
  * `fillId` 才是；缺省时按数组位置区分。
  */
 export interface OrderFill {
+  /** 入场成交后已确认的保护单，未确认的部分另报异常。 */
+  readonly legs?: readonly RestingOrder[];
+  readonly protectionIssue?: string;
   readonly clientOrderId: string;
   readonly fillId?: string;
   readonly venueOrderId?: string;
@@ -658,7 +662,8 @@ export interface RestingOrder {
   readonly feeNotional?: number;
   readonly venueOrderId?: string;
   readonly createdAt: number;
-  /** 平台原生条件单组带出的附属腿单（各自有 clientOrderId）；入场单不填。 */
+  readonly protectionIssue?: string;
+  /** 原生条件单组或部分成交后带出的保护单（各自有 clientOrderId）。 */
   readonly legs?: readonly RestingOrder[];
 }
 
@@ -668,6 +673,9 @@ export interface RestingOrder {
  * `filledQty` / `filledNotional` 是**累计**值，不是增量 —— 同步只写差额。
  */
 export interface OrderStatusView {
+  /** 本次新增成交对应的保护单。保护失败不能覆盖入场成交事实。 */
+  readonly legs?: readonly RestingOrder[];
+  readonly protectionIssue?: string;
   /** 仅在本次新增成交有确定执行价时提供。排队的被动成交按挂单价记账。 */
   readonly incrementalPrice?: number;
   readonly status: 'open' | 'partial' | 'filled' | 'canceled' | 'expired' | 'rejected' | 'unknown';

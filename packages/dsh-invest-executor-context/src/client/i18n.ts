@@ -90,11 +90,8 @@ export function createLocaleHub(fallback: LocaleId = DEFAULT_LOCALE): LocaleHub 
   const locale = (): LocaleId => {
     if (face === undefined) return fallback;
     try {
-      const snapshot = face.getSnapshot();
-      if (snapshot !== null && typeof snapshot === 'object') {
-        const id = (snapshot as Record<string, unknown>)['locale'];
-        if (id === 'zh' || id === 'en') return id;
-      }
+      const { active } = face.getSnapshot();
+      if (active === 'zh' || active === 'en') return active;
     } catch {
       /* 语言面的快照坏了就按回退语言算 */
     }

@@ -75,7 +75,7 @@ import { boundTranslate, type LocaleSource } from '../i18n.ts';
 import { NARROW_BREAKPOINT, REFRESH_INTERVAL_MS, SAVE_DEBOUNCE_MS } from '../constants.ts';
 import { readAgentRenderers, readCardTypes, useSlotEntries } from '../slots.ts';
 import { CANVAS_AGENTS_SLOT, CANVAS_TYPES_SLOT } from '../constants.ts';
-import type { InvestDataFace, InvestNavPageProps, InvestOpenFace, InvestQuotesFace, SlotsLike } from '../types.ts';
+import { localeIdOf, type InvestDataFace, type InvestNavPageProps, type InvestOpenFace, type InvestQuotesFace, type SlotsLike } from '../types.ts';
 import { fitView, screenToCanvas, snapToGrid, zoomAroundCenter } from '../geometry.ts';
 import { Board, ZoomControls } from './surface.tsx';
 import { AddCardDialog, CardSettingsDialog, ConfirmDialog, localizedText, PromptDialog } from './dialogs.tsx';
@@ -172,7 +172,13 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
     props.localeSource.getSnapshot,
     props.localeSource.getSnapshot,
   );
-  const t = useMemo(() => boundTranslate(face), [face]);
+  const subscribeLocale = useCallback(
+    (notify: () => void) => face?.subscribe(notify) ?? (() => undefined),
+    [face],
+  );
+  const readLocale = () => localeIdOf(face) ?? props.locale;
+  const locale = useSyncExternalStore(subscribeLocale, readLocale, readLocale);
+  const t = useMemo(() => boundTranslate(face), [face, locale]);
   const tRef = useRef(t);
   tRef.current = t;
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -219,8 +225,8 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
 
   const labelOf = useCallback((type: string): string => {
     const entry = typeMap.get(type);
-    return entry === undefined ? type : localizedText(entry.descriptor.label, props.locale);
-  }, [typeMap, props.locale]);
+    return entry === undefined ? type : localizedText(entry.descriptor.label, locale);
+  }, [typeMap, locale]);
 
   const minSizeOf = useCallback((card: CanvasCard): { w: number; h: number } => {
     const shared = cardTypeMetaOf(card.type);
@@ -619,7 +625,7 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
     const resolvedValue = card.subscription === undefined ? undefined : resolved.get(key);
     const cardProps: CanvasCardProps = {
       card,
-      ...(props.locale === undefined ? {} : { locale: props.locale }),
+      ...(locale === undefined ? {} : { locale }),
       active: active && card.enabled,
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
@@ -632,7 +638,7 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
       openPage,
     };
     return <Component {...cardProps} />;
-  }, [typeMap, resolved, active, props.locale, props.sessionId, props.workspace, dataPort, t, editorFor, openInstrument, openPage]);
+  }, [typeMap, resolved, active, locale, props.sessionId, props.workspace, dataPort, t, editorFor, openInstrument, openPage]);
 
   const fit = useCallback((): void => {
     mutate((latest) => setView(latest, fitView(latest.cards, stage.width, stage.height)));
@@ -965,7 +971,7 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
       <AddCardDialog
         open={dialog?.kind === 'add'}
         types={typeEntries}
-        locale={props.locale}
+        locale={locale}
         t={t}
         onClose={() => setDialog(null)}
         onAdd={addType}
@@ -974,7 +980,7 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
         open={dialog?.kind === 'settings'}
         card={settingsCard}
         typeLabel={settingsCard === undefined ? '' : labelOf(settingsCard.type)}
-        locale={props.locale}
+        locale={locale}
         t={t}
         onClose={() => setDialog(null)}
         onApply={(patch) => {

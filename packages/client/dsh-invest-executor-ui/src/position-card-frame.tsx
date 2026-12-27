@@ -1,5 +1,6 @@
 import { memo, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react';
 import { resolveSymbolIdentity, type SymbolIdentityOf } from 'dsh-invest-executor-ticket';
+import { DockRowFooter } from './dock-row.tsx';
 import { sameInstrument } from './instrument-text.ts';
 import type { PositionCardUiProps } from './types.ts';
 import { ensurePositionCardStyles } from './position-card-frame-styles.ts';
@@ -17,10 +18,7 @@ export interface PositionCardFrameProps extends PositionCardUiProps {
   readonly venue: PositionCardVenue;
   /** 当前 executor 对旗下标的的标识实现。 */
   readonly symbolIdentity?: SymbolIdentityOf;
-  /**
-   * `false` = 执行器不支持保护单（TP/SL）；缺省画。
-   * 这是能力差异，不是视觉开关，所以仍然画「平仓」。
-   */
+  /** 仅在对应票据能打开止损或止盈表单时显式开启。 */
   readonly canProtect?: boolean;
   /** 股票类持仓以「股」计；缺省只写数量，不猜单位。 */
   readonly quantityUnit?: 'shares';
@@ -92,7 +90,7 @@ function numberOf(value: string | undefined): number | undefined {
  * 方向和数量分开画：投影里的负数量是空头记号，不该以「-1.5」出现在界面上。
  */
 function sideOf(position: PositionCardUiProps['position'], kind: string): SideTone {
-  if (kind !== 'perp') return 'flat';
+  if (kind !== 'perp' && kind !== 'prediction') return 'flat';
   const qty = numberOf(position.qty);
   if (qty === undefined || qty === 0) return 'flat';
   return qty < 0 ? 'short' : 'long';
@@ -157,7 +155,7 @@ function ModeTag({ mode, copy }: { readonly mode: string; readonly copy: Positio
  * 投影缺字段时一律画占位符，不用 0 或开仓价推算「看起来像真的」的数。
  */
 function PositionCardFrameComponent({
-  t, venue, provider, executor, position, account, onAction, onOpenInstrument, readOnly, canProtect, quantityUnit, symbolIdentity,
+  t, venue, provider, executor, variant, position, account, onAction, onOpenInstrument, readOnly, canProtect, quantityUnit, symbolIdentity,
 }: PositionCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensurePositionCardStyles(document);
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
@@ -243,6 +241,73 @@ function PositionCardFrameComponent({
       {symbol.code === undefined ? null : <span className="dsh-invest-executor-pos-code">{symbol.code}</span>}
     </>
   );
+  const instrument = onOpenInstrument === undefined ? (
+    <span className="dsh-invest-executor-pos-identity" title={symbol.title}>{identity}</span>
+  ) : (
+    <button
+      type="button"
+      className="dsh-invest-executor-pos-identity dsh-invest-executor-pos-identity-action"
+      title={symbol.title}
+      aria-label={`${copy.openDetail} ${symbol.title}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpenInstrument(position);
+      }}
+    >
+      {identity}
+    </button>
+  );
+  const actions = readOnly === true || onAction === undefined ? null : (
+    <span className="dsh-invest-executor-pos-actions">
+      <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="close" onClick={() => { onAction({ kind: 'close', position }); }}>{isPerp || side === 'short' ? copy.close : copy.sell}</button>
+      {canProtect !== true ? null : (
+        <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="protect" onClick={() => { onAction({ kind: 'protect', position }); }}>{copy.protect}</button>
+      )}
+    </span>
+  );
+  if (variant === 'dock') {
+    return (
+      <article className="dsh-invest-executor-dock-row" data-pos-row data-pos-side={side} data-prediction={executor.kind === 'prediction' ? '' : undefined}
+        data-pos-clickable={onOpenInstrument ? 'true' : undefined}
+        data-executor-ui={provider} data-executor-ui-slot="position">
+        <header onClick={onCardClick}>
+          <div className="dsh-invest-executor-row-symbol">
+            {instrument}
+            <div className="dsh-invest-executor-row-tags">
+              <span data-pos-side={side}>{sideLabel(copy, side)}</span>
+              {isPerp ? <MarginTag copy={copy} leverage={leverage} marginMode={marginMode} /> : null}
+              {cashEquity ? <span>{copy.sellable} {formatNumberText(sellable, locale)}{qtyUnit}</span> : null}
+            </div>
+          </div>
+          <div className="dsh-invest-executor-row-pnl" style={{ color: pnlTone }}>
+            <b>{pnl === undefined ? copy.dash : signed(formatNumberText(pnl, locale, 4, 2), pnl)}</b>
+            <div>
+              <small>{withUnit(copy.pnl, settleUnit)}</small>
+              {roi === undefined ? null : <span title={roiOnMargin ? copy.roiOnMargin : copy.roiOnCost}>{percentText(roi, locale)}</span>}
+            </div>
+          </div>
+        </header>
+        <div className="dsh-invest-executor-row-grid" data-cols="3" onClick={onCardClick}>
+          <div><small>{withUnit(copy.qty, qtyUnit)}</small><b>{qtyText}</b></div>
+          <div><small>{withUnit(copy.avg, priceUnit)}</small><b title={position.avg}>{avg === undefined ? position.avg || copy.dash : formatNumberText(avg, locale)}</b></div>
+          <div><small>{withUnit(copy.mark, priceUnit)}</small><b>{mark === undefined ? copy.dash : formatNumberText(mark, locale)}</b></div>
+        </div>
+        <DockRowFooter locale={locale} actions={actions} summary={<>{isPerp ? copy.notional : copy.value} <b>{notional === undefined ? copy.dash : formatNumberText(notional, locale, 2, 2)} {valueUnit}</b></>}>
+          <div className="dsh-invest-executor-row-grid">
+            {showCost ? <div><small>{withUnit(copy.cost, currency)}</small><b>{cost === undefined ? copy.dash : amountText(cost, locale)}</b></div> : null}
+            {cashEquity ? <div><small>{withUnit(copy.today, qtyUnit)}</small><b>{today === undefined ? copy.dash : formatNumberText(today, locale)}</b></div> : null}
+            {isPerp ? (
+              <>
+                <div><small>{withUnit(copy.margin, marginUnit)}</small><b title={inverse ? copy.marginHintInverse : copy.marginHint}>{margin === undefined ? copy.dash : amountText(margin, locale)}</b></div>
+                <div><small>{withUnit(copy.liquidation, priceUnit)}</small><b>{liquidation === undefined ? copy.dash : formatNumberText(liquidation, locale)}</b></div>
+              </>
+            ) : null}
+            {inverse ? null : <div><small>{copy.share}</small><b>{ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b></div>}
+          </div>
+        </DockRowFooter>
+      </article>
+    );
+  }
   return (
     <article
       className="dsh-invest-executor-pos-card"
@@ -256,22 +321,7 @@ function PositionCardFrameComponent({
     >
       <header className="dsh-invest-executor-pos-head">
         <span className="dsh-invest-executor-pos-mark" aria-hidden="true">{venue.mark}</span>
-        {onOpenInstrument === undefined ? (
-          <span className="dsh-invest-executor-pos-identity" title={symbol.title}>{identity}</span>
-        ) : (
-          <button
-            type="button"
-            className="dsh-invest-executor-pos-identity dsh-invest-executor-pos-identity-action"
-            title={symbol.title}
-            aria-label={`${copy.openDetail} ${symbol.title}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpenInstrument(position);
-            }}
-          >
-            {identity}
-          </button>
-        )}
+        {instrument}
         <span className="dsh-invest-executor-pos-side" data-pos-side={side}>{sideLabel(copy, side)}</span>
         <MarginTag copy={copy} leverage={isPerp ? leverage : undefined} marginMode={isPerp ? marginMode : undefined} />
         <ModeTag mode={position.mode} copy={copy} />
@@ -350,14 +400,7 @@ function PositionCardFrameComponent({
               {cost === undefined || currency === undefined ? null : ` ${currency}`}
             </span>
           ) : null}
-          {readOnly === true || onAction === undefined ? null : (
-            <span className="dsh-invest-executor-pos-actions">
-              <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="close" onClick={() => { onAction({ kind: 'close', position }); }}>{isPerp ? copy.close : copy.sell}</button>
-              {canProtect === false ? null : (
-                <button className="dsh-invest-executor-pos-action" type="button" data-pos-action="protect" onClick={() => { onAction({ kind: 'protect', position }); }}>{copy.protect}</button>
-              )}
-            </span>
-          )}
+          {actions}
         </footer>
       ) : null}
     </article>
@@ -395,6 +438,7 @@ function sameFrame(prev: PositionCardFrameProps, next: PositionCardFrameProps): 
     && prev.account.marginMode === next.account.marginMode
     && prev.executor.marketType === next.executor.marketType
     && prev.executor.kind === next.executor.kind
+    && prev.variant === next.variant
     && prev.readOnly === next.readOnly
     && prev.canProtect === next.canProtect
     && prev.quantityUnit === next.quantityUnit

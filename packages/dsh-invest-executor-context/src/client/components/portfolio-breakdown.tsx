@@ -63,8 +63,12 @@ function PositionLine({ row, view, t, locale, onOpenInstrument, color }: Portfol
         <div data-field="more">
           {Card === undefined || executor === undefined || account === undefined ? null : (
             <button type="button" data-position-details aria-expanded={expanded}
-              aria-label={t(expanded ? 'executor.dynamics.positions.hideFor' : 'executor.dynamics.positions.showFor', { name: symbol.name })} onClick={() => setExpanded(!expanded)}>
-              {t(expanded ? 'executor.dynamics.positions.less' : 'executor.dynamics.positions.more')}
+              aria-label={t(expanded ? 'executor.dynamics.positions.hideFor' : 'executor.dynamics.positions.showFor', { name: symbol.name })} onClick={() => setExpanded(!expanded)}
+              title={t(expanded ? 'executor.dynamics.positions.less' : 'executor.dynamics.positions.more')}>
+              <span>{t(expanded ? 'executor.dynamics.positions.less' : 'executor.dynamics.positions.more')}</span>
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <path d="m3 6 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </button>
           )}
         </div>

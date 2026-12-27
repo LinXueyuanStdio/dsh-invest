@@ -76,6 +76,7 @@ export function paperInstrumentOfFilters(filters: SymbolFilters): PaperInstrumen
   const stepSize = filterNumber(filters.stepSize) ?? filterNumber(filters.marketStepSize);
   const minQty = filters.minQty ?? filters.marketMinQty;
   const instrument: PaperInstrument = {
+    ...(filters.marketTakeBound ? { maxSlippageRate: filters.marketTakeBound } : {}),
     ...(tickSize === undefined ? {} : { tickSize }),
     ...(stepSize === undefined ? {} : { stepSize }),
     ...(minQty === undefined || !(minQty > 0) ? {} : { minQty }),

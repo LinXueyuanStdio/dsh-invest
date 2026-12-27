@@ -14,7 +14,7 @@ export interface ExecutorText {
 }
 
 export type OrderFormField =
-  | 'price' | 'triggerPrice' | 'trailingPercent'
+  | 'protection' | 'price' | 'triggerPrice' | 'trailingPercent'
   | 'timeInForce' | 'postOnly' | 'reduceOnly' | 'leverage' | 'session'
   | 'takeProfitPrice' | 'stopLossPrice' | 'stopLossLimitPrice';
 
@@ -37,6 +37,8 @@ export interface OrderFormEntry {
   readonly reference?: 'last' | 'book-mid';
   /** 这一型允许的生效方式；缺省只有 GTC。 */
   readonly timeInForces?: readonly ('GTC' | 'IOC' | 'FOK' | 'DAY')[];
+  /** 对应开关打开时必须选择的生效方式。 */
+  readonly requiredTimeInForce?: Readonly<Partial<Record<'postOnly' | 'reduceOnly', NonNullable<OrderFormEntry['timeInForces']>[number]>>>;
   /** 这一型可选的交易时段（`fields` 含 `session` 时才出现选择器）；第一项是默认。 */
   readonly sessions?: readonly OrderFormSessionOption[];
   /** 这一型的数量单位；缺省用 `OrderForm.quantity.unit`。`quote` 表示输入的是计价币金额。 */
@@ -63,6 +65,7 @@ export interface OrderFormPrice {
   readonly tick?: number;
   /** 涨跌停幅度（基点）。没有涨跌停时省略。 */
   readonly bandBps?: number;
+  readonly maxSlippageRate?: number;
   /** 昨收；给了才算得出涨跌停的绝对价。 */
   readonly prevClose?: number;
 }
@@ -74,6 +77,8 @@ export interface OrderFormSettlement {
 }
 
 export interface OrderForm {
+  /** 当前标的的展示名。目录尚未就绪时，票据可直接使用执行器已读取的元数据。 */
+  readonly instrumentName?: string;
   /** 记账币：CNY / HKD / USDT … */
   readonly currency: string;
   /** 可用的下单类型，顺序即按钮顺序；第一个默认选中。 */
@@ -91,6 +96,13 @@ export interface OrderForm {
 
 /** 预览请求；与 `order.place` 的参数字段同名，数量与价格是字符串。 */
 export interface OrderFormPreviewRequest {
+  /** 按成交量附加平仓条件，或为独立条件单指定触发价来源。滑点保护随显式 IOC 限价一起传递。 */
+  readonly protection?: {
+    readonly triggerSource?: 'last' | 'mark';
+    readonly takeProfit?: { readonly price: number; readonly source: 'last' | 'mark' };
+    readonly stopLoss?: { readonly price: number; readonly source: 'last' | 'mark' };
+    readonly slippage?: { readonly unit: 'percent' | 'amount'; readonly value: number; readonly reference: number };
+  };
   readonly accountId: string;
   readonly ticker: string;
   readonly side: 'buy' | 'sell';
@@ -99,6 +111,7 @@ export interface OrderFormPreviewRequest {
   readonly price?: string;
   readonly referencePrice?: string;
   readonly stopPrice?: string;
+  readonly trailingPercent?: number;
   readonly timeInForce?: NonNullable<OrderFormEntry['timeInForces']>[number];
   readonly leverage?: number;
   readonly reduceOnly?: boolean;
@@ -121,7 +134,7 @@ export interface OrderFormPreview {
   readonly issues?: readonly string[];
 }
 
-const FIELDS: readonly string[] = ['price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'session', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'];
+const FIELDS: readonly string[] = ['protection', 'price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'session', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'];
 const FEEDS: readonly string[] = ['book', 'ticker', 'markPrice', 'fundingRate'];
 const TIME_IN_FORCES: readonly string[] = ['GTC', 'IOC', 'FOK', 'DAY'];
 
@@ -165,6 +178,14 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
     if (!Array.isArray(timeInForces) || timeInForces.length === 0) return undefined;
     if (timeInForces.some((item) => typeof item !== 'string' || !TIME_IN_FORCES.includes(item))) return undefined;
   }
+  const required = row['requiredTimeInForce'];
+  if (required !== undefined) {
+    const rules = plainRecord(required);
+    if (!rules || !fields.includes('timeInForce') || !Array.isArray(timeInForces)) return undefined;
+    for (const [field, tif] of Object.entries(rules)) {
+      if ((field !== 'postOnly' && field !== 'reduceOnly') || !fields.includes(field) || !timeInForces.includes(tif)) return undefined;
+    }
+  }
   const label = row['label'];
   const normalizedLabel = label === undefined ? undefined : executorTextOf(label);
   if (label !== undefined && normalizedLabel === undefined) return undefined;
@@ -192,6 +213,7 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
     fields: fields as readonly OrderFormField[],
     ...(reference === undefined ? {} : { reference: reference as 'last' | 'book-mid' }),
     ...(timeInForces === undefined ? {} : { timeInForces: timeInForces as readonly ('GTC' | 'IOC' | 'FOK' | 'DAY')[] }),
+    ...(required === undefined ? {} : { requiredTimeInForce: required as NonNullable<OrderFormEntry['requiredTimeInForce']> }),
     ...(sessions === undefined ? {} : { sessions }),
     ...(quantityUnit === undefined ? {} : { quantityUnit }),
   };
@@ -228,6 +250,8 @@ function priceOf(value: unknown): OrderFormPrice | undefined {
   const row = plainRecord(value);
   if (row === undefined) return undefined;
   const tick = row['tick'];
+  const maxSlippageRate = row['maxSlippageRate'];
+  if (maxSlippageRate !== undefined && !positive(maxSlippageRate)) return undefined;
   const bandBps = row['bandBps'];
   const prevClose = row['prevClose'];
   if (tick !== undefined && !positive(tick)) return undefined;
@@ -235,6 +259,7 @@ function priceOf(value: unknown): OrderFormPrice | undefined {
   if (prevClose !== undefined && !positive(prevClose)) return undefined;
   return {
     ...(tick === undefined ? {} : { tick }),
+    ...(maxSlippageRate === undefined ? {} : { maxSlippageRate }),
     ...(bandBps === undefined ? {} : { bandBps }),
     ...(prevClose === undefined ? {} : { prevClose }),
   };

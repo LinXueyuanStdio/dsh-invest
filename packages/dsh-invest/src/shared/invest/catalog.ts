@@ -299,6 +299,8 @@ export interface CatalogSource {
 
 /** 搜索入参。 */
 export interface CatalogSearchQuery {
+  /** 分组查询的成员地区或品种分区，例如 hk / us / commodity。 */
+  readonly region?: string;
   /** FTS 联合检索。主词 q 与各备选短语均至少三个字符，按 q 的代码匹配优先排序。 */
   readonly alternatives?: readonly string[];
   /** 与全文检索取交集。按原始 ticker 批量解析，避免逐只搜索。 */

@@ -53,6 +53,7 @@ describe('openSymbolPicker', () => {
     await expect(pending).resolves.toEqual({
       venue: 'binance',
       ticker: 'BTC/USDT',
+      name: 'BTC / USDT',
       market: 'spot',
       assetClass: 'crypto',
     });

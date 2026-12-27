@@ -46,5 +46,6 @@ export function sameInstrument(left: InstrumentRef | undefined, right: Instrumen
   if (left === undefined || right === undefined) return false;
   return left.venue === right.venue
     && left.market === right.market
-    && left.ticker === right.ticker;
+    && left.ticker === right.ticker
+    && left.name === right.name;
 }

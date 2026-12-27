@@ -11,7 +11,7 @@ import type { CanvasOpenTarget, Translate } from './card-contract.ts';
 export interface LocaleFace {
   register(namespace: string, dictionaries: { zh: Record<string, string>; en: Record<string, string> }): () => void;
   bind(namespace: string): (key: string, params?: Record<string, string | number>) => string;
-  getSnapshot(): { readonly locale?: string };
+  getSnapshot(): { readonly active: string };
   subscribe(listener: () => void): () => void;
 }
 
@@ -126,7 +126,7 @@ export interface ClientCtx {
 export function localeIdOf(face: LocaleFace | undefined): string | undefined {
   try {
     const snapshot = face?.getSnapshot();
-    return typeof snapshot?.locale === 'string' ? snapshot.locale : undefined;
+    return typeof snapshot?.active === 'string' ? snapshot.active : undefined;
   } catch {
     return undefined;
   }

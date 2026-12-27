@@ -174,3 +174,13 @@ it('改过价的挂单留下「已改单」和原价到新价的摘要', () => {
   );
   expect(notAmended).not.toContain('data-order-amended');
 });
+
+it('shows the question and outcome in the dock without a raw prediction token', () => {
+  const html = renderToStaticMarkup(<OrderCardFrame
+    executor={{ ...executor, kind: 'prediction' }} account={account} venue={venue} provider="prediction" variant="dock"
+    order={{ ...order, instrument: { venue: 'prediction', ticker: 'token-42', name: 'Will it rain? · No' } }}
+  />);
+  expect(html).toContain('<b>Will it rain?</b>');
+  expect(html).toContain('<small>No</small>');
+  expect(html).not.toContain('token-42');
+});

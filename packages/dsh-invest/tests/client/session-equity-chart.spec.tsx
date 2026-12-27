@@ -125,7 +125,7 @@ describe('ExecutorSessionEquityChart', () => {
     const now = Date.now();
     const live = mount(<ExecutorSessionEquityChart t={t} status="running" points={[point(now - 1_000, 1000), point(now, 1010)]} />);
     expect(live.query('[data-testid="session-equity-status"]')?.getAttribute('data-state')).toBe('live');
-    expect(live.text()).toContain('trading.session.equity.updatedAt');
+    expect(live.text()).not.toContain('trading.session.equity.updatedAt');
     live.rerender(<ExecutorSessionEquityChart t={t} status="stopped" points={[point(now - 1_000, 1000), point(now, 1010)]} />);
     expect(live.query('[data-testid="session-equity-status"]')?.getAttribute('data-state')).toBe('stopped');
     live.rerender(<ExecutorSessionEquityChart t={t} status="running" points={[point(1, 1000), point(2, 1010)]} />);

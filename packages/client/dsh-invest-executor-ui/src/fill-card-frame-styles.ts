@@ -5,7 +5,7 @@ const FILL_CARD_CSS = `
   display: grid;
   gap: 0;
   min-width: 0;
-  padding: 7px 9px;
+  padding: 6px 9px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
   border-radius: 10px;
   background: var(--dsw-alias-bg-layer-2, #f6f8fb);
@@ -17,32 +17,7 @@ const FILL_CARD_CSS = `
 .dsh-invest-executor-fill-card[data-order-side="buy"] { --dsh-fill-side: var(--dsh-invest-up, #f6465d); }
 .dsh-invest-executor-fill-card[data-order-side="sell"] { --dsh-fill-side: var(--dsh-invest-down, #0ecb81); }
 .dsh-invest-executor-fill-card[data-order-side="unknown"] { --dsh-fill-side: var(--dsw-alias-border-l3, #c8d0db); }
-.dsh-invest-executor-fill-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.dsh-invest-executor-fill-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--dsh-fill-venue) 13%, transparent);
-  color: var(--dsh-fill-venue);
-  font-size: 9px;
-  font-weight: 750;
-  letter-spacing: 0.02em;
-}
-.dsh-invest-executor-fill-ticker {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--dsw-alias-label-primary, #101827);
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.dsh-invest-executor-fill-head { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
 .dsh-invest-executor-fill-side {
   flex: none;
   color: color-mix(in srgb, var(--dsh-fill-side) 84%, var(--dsw-alias-label-primary, #101827));
@@ -121,7 +96,7 @@ const FILL_CARD_CSS = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 8px;
+  gap: 3px 8px;
   flex-wrap: wrap;
   min-width: 0;
   margin-top: 4px;
@@ -129,7 +104,8 @@ const FILL_CARD_CSS = `
 .dsh-invest-executor-fill-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -194,6 +170,7 @@ const FILL_CARD_CSS = `
   flex: 0 1 auto;
   min-width: 0;
   max-width: 45%;
+  flex-basis: 12ch;
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary, #8794a6);
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -204,12 +181,8 @@ const FILL_CARD_CSS = `
 @container (max-width: 420px) {
   /* 窄栏先保住「数量 @ 价格」与手续费；名义金额在展开详情的「名义金额」一行。 */
   .dsh-invest-executor-fill-right { width: 100%; max-width: none; justify-content: flex-start; }
-  .dsh-invest-executor-fill-id { max-width: none; }
+  .dsh-invest-executor-fill-id, .dsh-invest-executor-fill-sep { display: none; }
   .dsh-invest-executor-fill-notional { display: none; }
-}
-@container (max-width: 310px) {
-  .dsh-invest-executor-fill-head { flex-wrap: wrap; }
-  .dsh-invest-executor-fill-stamp { margin-left: 0; }
 }
 `;
 const injected = new WeakSet<Document>();

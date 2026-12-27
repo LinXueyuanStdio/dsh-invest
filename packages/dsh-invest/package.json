@@ -174,14 +174,14 @@
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.43.14",
+    "@codemirror/view": "^6.44.3",
     "@deepseek-ai/dsh-util-time": "0.2.2-rc.5",
     "codemirror": "^6.0.2",
-    "hyparquet": "1.35.1",
-    "hyparquet-writer": "0.17.0",
-    "lucide": "^1.91.0",
-    "lucide-react": "^1.88.0",
-    "motion": "^12.43.0",
-    "zod": "4.6.6"
+    "hyparquet": "1.35.2",
+    "hyparquet-writer": "0.18.10",
+    "lucide": "^1.94.0",
+    "lucide-react": "^1.94.0",
+    "motion": "^15.0.3",
+    "zod": "4.6.7"
   }
 }
