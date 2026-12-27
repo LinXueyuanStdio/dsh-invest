@@ -54,7 +54,6 @@ import {
 } from './binance-paper-orders.ts';
 import { intentTickerOf, intentVenueOf } from './intent-instrument.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
-import type { SymbolFilters } from './binance-rest.ts';
 import { binanceOrderFormOf } from './order-form.ts';
 
 /** 一个永续持仓；`qty` 带符号（负=空）。 */
@@ -643,10 +642,8 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
 
     async orderForm(input) {
       const symbol = upstreamTickerOf({ ticker: input.ticker, market: LINEAR_MARKET });
-      let filters: SymbolFilters = {};
-      if (options.publicData !== undefined) {
-        filters = await options.publicData.filters(symbol).catch(() => ({} as SymbolFilters));
-      }
+      // 与预演和撮合共用规格来源。交易所过滤器缺席时，离线拆单也能按本地步长分配。
+      const instrument = await instrumentOf(symbol).catch(() => undefined);
       let leverageMax = MAX_LEVERAGE;
       try {
         const bracket = await options.accountData?.leverageBracket(symbol);
@@ -657,7 +654,12 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       return binanceOrderFormOf({
         marketType: LINEAR_MARKET,
         settleCurrency: 'USDT',
-        filters,
+        filters: {
+          ...(instrument?.tickSize === undefined ? {} : { tickSize: String(instrument.tickSize) }),
+          ...(instrument?.stepSize === undefined ? {} : { stepSize: String(instrument.stepSize) }),
+          minQty: instrument?.minQty,
+          minNotional: instrument?.minNotional,
+        },
         entryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
         timeInForces: ['GTC', 'IOC', 'FOK'],
         postOnly: true,
