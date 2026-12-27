@@ -346,8 +346,9 @@ describe('Binance COIN-M 永续执行器', () => {
     const { fetch } = exchange({
       '/dapi/v1/account': () => reply({
         assets: [
-          { asset: 'BTC', walletBalance: '0.1', marginBalance: '0.11' },
-          { asset: 'ETH', walletBalance: '0.2', marginBalance: '0.22' },
+          { asset: 'BTC', walletBalance: '0.1', marginBalance: '0.11', availableBalance: '0.0001',
+            positionInitialMargin: '0.09', openOrderInitialMargin: '0.0199' },
+          { asset: 'ETH', walletBalance: '0.2', marginBalance: '0.22', availableBalance: '0.2' },
         ],
         positions: [],
       }),
@@ -357,6 +358,9 @@ describe('Binance COIN-M 永续执行器', () => {
     await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({
       cash: expect.closeTo(0.1, 10),
       equity: expect.closeTo(0.11, 10),
+      availableCash: 0.0001,
+      margin: 0.09,
+      frozenCash: 0.0199,
       positions: [],
     });
 

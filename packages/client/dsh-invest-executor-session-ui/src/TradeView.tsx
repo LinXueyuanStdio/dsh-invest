@@ -14,6 +14,7 @@ export interface TradeViewProps {
   readonly tradeStats?: Readonly<Record<string, TradeAccountStat>>;
   /** 账户市值曲线卡；由宿主提供（曲线留在 core，本包只给它一个位置）。 */
   readonly equityCard?: ReactNode;
+  readonly automationCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
   /** 插件挂进「交易详情」的扩展区块，跟内置账本共用同一个滚动容器。 */
@@ -49,7 +50,7 @@ function sumOf(slices: readonly PortfolioSlice[], pick: (slice: PortfolioSlice) 
   return sum;
 }
 
-export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], tradeStats, equityCard, onDownloadTransactions, onDownloadPositions, sections }: TradeViewProps): ReactElement {
+export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], tradeStats, equityCard, automationCard, onDownloadTransactions, onDownloadPositions, sections }: TradeViewProps): ReactElement {
   const portfolio = view.portfolio;
   const slices = selectedAccountIds.length === 0 ? portfolio.byAccount : portfolio.byAccount.filter((slice) => selectedAccountIds.includes(slice.accountId));
   const comparable = comparableSlices(slices);
@@ -135,6 +136,7 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
           ))}
         </dl>
       </div>
+      {automationCard}
       {sections}
       <AccountLedger
         t={t}

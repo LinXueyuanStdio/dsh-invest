@@ -31,7 +31,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { upstreamTickerOf } from '../shared/market.ts';
+import { canonicalTradingTicker, SPOT_MARKET, upstreamTickerOf } from '../shared/market.ts';
 import {
   paperCanFillWithoutBar,
   paperInstrumentIdOf,
@@ -191,6 +191,8 @@ export interface BinanceSpotPaperExecutor extends TradingExecutor {
 /** 一次账户快照。 */
 export interface SpotSnapshot {
   readonly cash: number;
+  readonly availableCash: number;
+  readonly frozenCash: number;
   readonly positions: readonly HoldingView[];
   readonly equity: number;
   readonly realizedPnl: number;
@@ -364,15 +366,26 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
 
   async function snapshotOfBook(book: SpotExecutorSessionBook): Promise<SpotSnapshot> {
     let positionsValue = 0;
+    let frozenCash = 0;
+    const locked = new Map<string, number>();
+    for (const order of Object.values(book.orders)) {
+      const remaining = order.qty - order.filledQty;
+      if (order.status !== 'open' || remaining <= 0) continue;
+      if (order.side === 'buy') frozenCash += remaining * order.price;
+      else locked.set(order.symbol, (locked.get(order.symbol) ?? 0) + remaining);
+    }
     const positions: HoldingView[] = [];
     for (const [symbol, position] of Object.entries(book.positions)) {
       if (position.qty === 0) continue;
       const mark = await markOf(symbol, position.avgPrice);
       const notional = position.qty * mark;
       positionsValue += notional;
+      const frozenQty = Math.min(position.qty, locked.get(symbol) ?? 0);
       positions.push({
         instrument: { venue: options.venue, ticker: paperInstrumentIdOf(symbol), market: 'spot' },
         qty: position.qty,
+        frozenQty,
+        sellableQty: position.qty - frozenQty,
         avgPrice: position.avgPrice,
         markPrice: mark,
         notional,
@@ -380,6 +393,8 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     }
     return {
       cash: book.cash,
+      availableCash: Math.max(0, book.cash - frozenCash),
+      frozenCash,
       positions,
       equity: book.cash + positionsValue,
       realizedPnl: book.realizedPnl,
@@ -402,6 +417,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     venue: options.venue,
     marketType: 'spot',
     market: 'spot',
+    canonicalTicker: (ticker: string) => canonicalTradingTicker(SPOT_MARKET, ticker),
     settleCurrency: 'USDT',
     accountKind: 'cash',
     supportsLeverage: false,
@@ -589,7 +605,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       const cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
         ? account.balance
         : 10_000;
-      return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0 };
+      return { cash, positions: [], equity: cash, availableCash: cash, frozenCash: 0, realizedPnl: 0, fees: 0 };
     },
 
     async snapshotExecutorSession(account, executorSessionId) {

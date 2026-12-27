@@ -44,7 +44,7 @@ import {
 import { algoOrderRow, algoStatusOf, conditionalOrder, placeConditionalOrder } from './futures-algo.ts';
 import { executionError } from './execution-error.ts';
 import { binanceOrderFormOf, binancePreviewOf, coinmNotional } from './order-form.ts';
-import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
+import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol, canonicalTradingTicker } from '../shared/market.ts';
 import { liveProtection } from './protective-orders.ts';
 import { parseFuturesUserFrame } from './binance-futures.ts';
 import {
@@ -340,6 +340,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     id: 'binance',
     modes: ['testnet', 'live'],
     market: 'perp',
+    canonicalTicker: (ticker: string) => canonicalTradingTicker(INVERSE_MARKET, ticker),
     orderTypes: ['limit', 'market'],
     orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
     timeInForces: ['GTC', 'IOC', 'FOK'],
@@ -626,7 +627,16 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
               : marginType === 'cross' ? { marginMode: 'cross' as const } : {}),
         });
       }
-      return { cash, equity, positions };
+      // 只取 BTC 分账，不能将其他币种的可用额相加。总初始保证金已经包含挂单占用。
+      const availableCash = btc && rest.numberField(btc, 'availableBalance');
+      const margin = btc && rest.numberField(btc, 'positionInitialMargin');
+      const frozenCash = btc && rest.numberField(btc, 'openOrderInitialMargin');
+      return {
+        cash, equity, positions,
+        ...(availableCash === undefined ? {} : { availableCash }),
+        ...(margin === undefined ? {} : { margin }),
+        ...(frozenCash === undefined ? {} : { frozenCash }),
+      };
     },
 
     async openOrders(account: TradingAccount): Promise<readonly unknown[]> {

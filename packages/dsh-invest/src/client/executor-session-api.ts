@@ -2,6 +2,8 @@ import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, Exec
 import { encodeWorkspaceHeader, SESSION_HEADER, WORKSPACE_HEADER } from '../shared/session.ts';
 import { muxExecutorPort, type ExecutorPort } from './mux/port.ts';
 import { withSessionHeader } from './session.ts';
+import type { AutomationStart, AutomationView } from '../shared/trading/automation.ts';
+import type { AutomationPreview } from '../shared/trading/automation-preview.ts';
 
 const BASE = '/dsh-invest/executor-sessions';
 
@@ -36,7 +38,7 @@ async function call<T>(path: string, init: RequestInit = {}, timeoutMs = WRITE_T
       // 非 JSON 的错误页（代理/网关）只有状态码可用。
     }
     const detail = [code, message].filter((part): part is string => part !== undefined).join(': ');
-    throw new Error(`executor-session-http-${String(response.status)}${detail === '' ? '' : `: ${detail}`}`);
+    throw Object.assign(new Error(`executor-session-http-${String(response.status)}${detail === '' ? '' : `: ${detail}`}`), { code });
   }
   return await response.json() as T;
 }
@@ -275,6 +277,29 @@ export function previewExecutorOrder(
 
 export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {
   return call(`/${encodeURIComponent(executorSessionId)}`, {}, READ_TIMEOUT_MS);
+}
+
+export function readSessionAutomations(sessionId: string): Promise<{ items: AutomationView[] }> {
+  return call(`/${encodeURIComponent(sessionId)}/automations`, {}, READ_TIMEOUT_MS);
+}
+
+export function previewSessionAutomation(sessionId: string, draft: AutomationStart): Promise<{ preview: AutomationPreview }> {
+  return call(`/${encodeURIComponent(sessionId)}/automations`, {
+    method: 'POST',
+    body: JSON.stringify({ action: 'preview', ...draft }),
+  });
+}
+
+export type ReviewedAutomation = AutomationStart & { reviewed?: AutomationPreview };
+
+export function updateSessionAutomation(
+  sessionId: string,
+  command: ({ action: 'start' } & ReviewedAutomation) | { action: 'stop'; id: string },
+): Promise<{ item: AutomationView }> {
+  return call(`/${encodeURIComponent(sessionId)}/automations`, {
+    method: 'POST',
+    body: JSON.stringify(command),
+  });
 }
 
 export function readExecutorSessionHistory(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage> {

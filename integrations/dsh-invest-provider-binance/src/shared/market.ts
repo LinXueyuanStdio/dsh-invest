@@ -146,6 +146,13 @@ export function upstreamTickerOf(ref: { readonly ticker: string; readonly market
   });
 }
 
+/** 与下单使用同一交易所代码，再转回持仓快照的标准写法；反向合约保留交割日期。 */
+export function canonicalTradingTicker(market: MarketKey, ticker: string): string {
+  const symbol = upstreamTickerOf({ ticker, market });
+  if (market === INVERSE_MARKET) return binanceCoinmInstrument(symbol);
+  return canonicalSymbolOf(market, symbol) ?? symbol;
+}
+
 /**
  * 一次读的市场：只读结构化 `family`/`contract`。
  * @param series - 订阅/历史查询的结构化身份。

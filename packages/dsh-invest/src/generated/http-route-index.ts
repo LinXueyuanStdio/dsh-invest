@@ -121,6 +121,8 @@ export const HTTP_ROUTE_INDEX = [
   "POST /dsh-invest/executor-sessions/backtest",
   "GET /dsh-invest/executor-sessions/:id",
   "POST /dsh-invest/executor-sessions/:id/actions",
+  "GET /dsh-invest/executor-sessions/:id/automations",
+  "POST /dsh-invest/executor-sessions/:id/automations",
   "GET /dsh-invest/executor-sessions/:id/history",
   "POST /dsh-invest/executor-sessions/:id/approvals/:actionId",
   "POST /dsh-invest/executor-sessions/:id/approvals/:actionId/policy",

@@ -7,6 +7,7 @@ import { currentInvestService } from './invest/current.ts';
 import { orderChartRef } from './chart/order-chart-model.ts';
 import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
+import { SessionAutomations } from './components/session-automations.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import type { ExecutorEquityPointView } from './executor-session-api.ts';
 import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, equityStartOf, linkExecutorSession, previewExecutorOrder, readExecutorOrderForm, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
@@ -892,6 +893,11 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
       {...(equityError === undefined ? {} : { error: equityError })}
       status={view.status}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
+    />} automationCard={<SessionAutomations
+      key={JSON.stringify([workspace, currentSessionId, executorSessionId])}
+      t={translate}
+      view={view}
+      selectedAccountIds={ui.selectedAccountIds}
     />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} instrumentsLoading={instrumentsLoading} onOrderInstrumentChange={rememberInstrument} loadOrderForm={(accountId: string, ticker: string) => readExecutorOrderForm(executorSessionId, { accountId, ticker }).then((read) => read.form)} loadOrderPreview={(request) => previewExecutorOrder(executorSessionId, request).then((read) => read.preview)} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} subscribeTicker={factsFeed.subscribeTicker} subscribeMarkPrice={factsFeed.subscribeMarkPrice} subscribeFundingRate={factsFeed.subscribeFundingRate} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
       {actionError === undefined ? null : (
         <ExecutorSessionErrorDialog

@@ -26,7 +26,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { intentTickerOf } from './intent-instrument.ts';
-import { baseQuoteOf, canonicalSymbolOf, SPOT_MARKET, upstreamTickerOf } from '../shared/market.ts';
+import { baseQuoteOf, canonicalSymbolOf, canonicalTradingTicker, SPOT_MARKET, upstreamTickerOf } from '../shared/market.ts';
 import {
   createBinanceRest,
   credentialPrefixOf,
@@ -192,6 +192,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     id: 'binance',
     modes: ['testnet', 'live'],
     market: 'spot',
+    canonicalTicker: (ticker: string) => canonicalTradingTicker(SPOT_MARKET, ticker),
     orderTypes: ['limit', 'market'],
     orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market'],
     timeInForces: ['GTC', 'IOC', 'FOK'],
@@ -369,7 +370,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       let availableCash = 0;
       let frozenCash = 0;
       let sawUsdt = false;
-      const assets: string[] = [];
+      const assets: { asset: string; free: number; locked: number }[] = [];
       for (const balance of balances) {
         const asset = typeof balance['asset'] === 'string' ? balance['asset'] : '';
         if (asset === '') continue;
@@ -381,17 +382,18 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
           cash += total;
           availableCash += free;
           frozenCash += locked;
-        } else if (total > 0) assets.push(asset);
+        } else if (total > 0) assets.push({ asset, free, locked });
       }
       const positions: HoldingView[] = [];
-      for (const asset of assets.slice(0, maxPositions)) {
+      for (const { asset, free, locked } of assets.slice(0, maxPositions)) {
         const markPrice = await tickerPrice(account, asset);
         if (markPrice === undefined) continue;
-        const entry = balances.find((balance) => balance['asset'] === asset);
-        const qty = entry === undefined ? 0 : (rest.numberField(entry, 'free') ?? 0) + (rest.numberField(entry, 'locked') ?? 0);
+        const qty = free + locked;
         positions.push({
           instrument: { venue: 'binance', ticker: `${asset}/USDT`, market: SPOT_MARKET },
           qty,
+          sellableQty: free,
+          frozenQty: locked,
           avgPrice: markPrice,
           markPrice,
           notional: qty * markPrice,

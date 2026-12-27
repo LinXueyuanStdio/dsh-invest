@@ -255,7 +255,9 @@ if (cssBody === null || cssBody.trim() === '') {
 } else {
   await checkCssTemplate('src/client/styles.ts');
   await checkDuplicateSelectors('src/client/styles.ts');
-  await checkClassCoverage(cssBody);
+  // 核心的会话组件随 SessionShell 一起挂载，部分样式由 ensureSessionUiStyles 注入。
+  const sessionStyles = new URL('./styles.ts', import.meta.resolve('dsh-invest-executor-session-ui'));
+  await checkClassCoverage(cssBody + '\n' + await readFile(sessionStyles, 'utf8'));
 }
 await checkJsxIdentifiers();
 await checkThemeTokens();

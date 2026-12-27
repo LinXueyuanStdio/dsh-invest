@@ -107,6 +107,8 @@ export interface TradingAccountSnapshot {
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
+  /** 交易所原生代码和展示代码统一到同一标的，供仓位及策略冲突检查使用。 */
+  canonicalTicker?(ticker: string): string;
   /** 合约面值、互补结果等由执行场所定价。数量为交易单位，返回风控计价币金额。 */
   riskNotional?(ticker: string, side: 'buy' | 'sell', qty: number, price: number, account: TradingAccount): number | Promise<number>;
   readonly id: string;
