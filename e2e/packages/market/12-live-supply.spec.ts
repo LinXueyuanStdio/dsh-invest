@@ -236,7 +236,11 @@ test('行情每个分类、卡片订阅和候选数据集均走真实上游', as
   expect([...ids].filter(id => !sources.get(id)?.length)).toEqual([]);
   expect(reads.filter(r => r.source && !sources.get(r.scene)?.includes(r.source))).toEqual([]);
   const slots = visits.flatMap(v => v.cards);
-  expect(cards.filter(c => !slots.some(s => s.id === c.id && s.scenes.join() === c.scenes.join())).map(c => c.id)).toEqual([]);
+  // 缺凭据时组件会在收到 unconfigured 后主动卸载。仍核对下面的订阅，不要求隐藏的卡片留在 DOM 中。
+  expect(cards.filter(c => {
+    const slot = slots.find(s => s.id === c.id);
+    return slot ? slot.scenes.join() !== c.scenes.join() : c.reads.some(r => r.status !== 'unconfigured');
+  }).map(c => c.id)).toEqual([]);
   expect(cards.flatMap(c => c.scenes.filter(s => !c.reads.some(r => r.scene === s)).map(s => c.id + '/' + s))).toEqual([]);
   expect([...datasets, ...inputs].filter(d => ['transport-error', 'bad-request', 'unknown-error', 'pending'].includes(d.status))).toEqual([]);
   expect(reads.filter(r => r.status === 'pending')).toEqual([]);
