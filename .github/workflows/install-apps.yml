@@ -1,0 +1,30 @@
+name: Windows published apps install
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      DSH_VERSION: '0.3.0-rc.4'
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-dsh
+        with:
+          platform: windows
+      # 只装 npm 的发布包，不需要构建本地插件或预启动核心 profile。
+      - name: e2e/install
+        env:
+          DSH_E2E_HOME: ${{ runner.temp }}
+          DSH_E2E_PATH: e2e/install
+        run: pnpm exec playwright test e2e/install/03-industry-chain.spec.ts --reporter=list
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-install
+          path: artifacts/e2e/results/
+          retention-days: 7
