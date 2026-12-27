@@ -174,7 +174,7 @@ export function makeLocaleFace(): { readonly face: LocaleFace; setLocale(locale:
     bind(namespace) {
       return (key) => dicts.get(namespace)?.[locale]?.[key] ?? key;
     },
-    getSnapshot: () => ({ locale, version }),
+    getSnapshot: () => ({ active: locale, revision: version }),
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
