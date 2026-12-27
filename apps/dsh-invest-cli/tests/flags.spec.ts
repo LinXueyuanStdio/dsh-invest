@@ -291,3 +291,13 @@ it('--timeout 0 不是"不设上限"，而是"立刻超时" —— 直接拒绝'
   // start-timeout 0 仍然合法：它的语义是"不等宿主起来"。
   expect(parseGlobal(['--start-timeout', '0', 'list'])).not.toMatchObject({ error: expect.anything() });
 });
+
+it('--args 支持 @file，拒绝非对象、缺文件、重复输入和多余参数', () => {
+  const spec = action('x.y');
+  const file = tempFile('args.json', '{"nested":{"limit":5}}');
+  expect(buildActionArgs(spec, [`--args=@${file}`])).toEqual({ args: { nested: { limit: 5 } } });
+  expect(errorOf(buildActionArgs(spec, ['--args', `@${file}.missing`]))).toContain(file);
+  expect(errorOf(buildActionArgs(spec, ['--args', `@${tempFile('array.json', '[]')}`]))).toContain('对象');
+  expect(errorOf(buildActionArgs(spec, ['--args={}', '--args', '{}']))).toContain('只能给一次');
+  expect(errorOf(buildActionArgs(spec, ['--args={}', 'extra']))).toContain('多余');
+});

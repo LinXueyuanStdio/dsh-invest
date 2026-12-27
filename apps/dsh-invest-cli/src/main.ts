@@ -4,11 +4,11 @@ import { pathToFileURL } from 'node:url';
 import type { ActionResult, InvestActionInfo } from 'dsh-invest';
 
 import { attach, fail, reportError, workspaceOf, type Attached, type IO } from './attach.ts';
-import { effectiveActionTimeout, type HostClient } from './client.ts';
+import { effectiveActionTimeout } from './client.ts';
 import { runDoctor, runHelp, runList, runVersion, USAGE } from './commands.ts';
 import { EXIT, exitCodeOfOutcome, outcomeOf, type OUTCOME } from './exit.ts';
-import { buildActionArgs, parseGlobal, RESERVED_FLAGS, type GlobalFlags } from './flags.ts';
-import { findAction, flagSpecsOf } from './manifest.ts';
+import { buildActionArgs, parseGlobal, type GlobalFlags } from './flags.ts';
+import { findAction } from './manifest.ts';
 import { projectFields, renderJson, renderText } from './render.ts';
 import { sessionIdOf } from './session.ts';
 
@@ -39,8 +39,12 @@ export async function main(argv: readonly string[], io: IO): Promise<number> {
   const { globals, command, raw } = parsed;
   const name = command[0];
 
-  // `--help` / `-h` 在任意层级都有效。它永不连宿主：帮助的代价必须比起一个宿主小。
+  // 动作帮助只读清单，不派发，也不起宿主。
   if (globals.help) {
+    if (name === 'call' && command.length > 1) {
+      if (command.length !== 2) return fail(io, globals, EXIT.usage, '用法：call <name> --help');
+      return runHelp(command.slice(1), [], globals, io, true);
+    }
     if (name === undefined || BUILTINS.has(name)) {
       io.stdout(USAGE);
       return EXIT.ok;
@@ -199,34 +203,7 @@ async function runAction(
   attached: Attached,
   workspace: string,
 ): Promise<number> {
-  const escaped = hasEscapedArgs(raw);
-
-  /*
-   * 与全局开关同名的动作参数会被 parseGlobal 先吞掉 —— 用户敲 `--json` 永远到不了
-   * action 的参数里。所以必须在拿到动作后拒绝，并明确指向 `--args`，否则用户会
-   * 卡在一个"明明传了参数却说没传"的循环里。
-   *
-   * `args` / `session-id` 除外：它们各有专门的拒绝（前者是逃生门本身，后者由
-   * buildActionArgs 报错），不走撞车这条路。
-   */
-  if (!escaped) {
-    const collision = flagSpecsOf(action).find(
-      (spec) =>
-        spec.flag !== 'args' &&
-        spec.flag !== 'session-id' &&
-        RESERVED_FLAGS.includes(spec.flag),
-    );
-    if (collision !== undefined) {
-      return fail(
-        io,
-        globals,
-        EXIT.usage,
-        `动作 ${action.name} 的参数 --${collision.flag} 与全局开关同名，请用 --args 传`,
-      );
-    }
-  }
-
-  const built = buildActionArgs(action, raw);
+  const built = buildActionArgs(action, raw, globals.explicit);
   if ('error' in built) {
     return fail(io, globals, EXIT.usage, built.error);
   }
@@ -289,10 +266,6 @@ function emit(outcome: OUTCOME, globals: GlobalFlags, io: IO): number {
   // 嵌套的业务拒绝：wire 上是成功，语义上不是。--json 的原始对象已经在
   // runAction 里打印过了，这里只剩"失败要有一行可读的话"。
   return fail(io, globals, code, outcome.message);
-}
-
-function hasEscapedArgs(raw: readonly string[]): boolean {
-  return raw.some((token) => token === '--args' || token.startsWith('--args='));
 }
 
 /** 解析失败时猜 `--json` 只看字面开关；`--json=false` 不算。 */

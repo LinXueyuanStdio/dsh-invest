@@ -5,7 +5,7 @@ import type { InvestActionInfo } from 'dsh-invest';
 import { version } from '../package.json';
 
 import { attach, fail, reportError, workspaceOf, type IO } from './attach.ts';
-import type { HostClient, HostConnection } from './client.ts';
+import type { HostClient, HostConnection, HostManifest } from './client.ts';
 import { EXIT } from './exit.ts';
 import { renderFlag, type GlobalFlags } from './flags.ts';
 import { commandOf, findAction, flagSpecsOf } from './manifest.ts';
@@ -27,10 +27,12 @@ import { sessionIdOf } from './session.ts';
  */
 export const USAGE = `用法: dsh-invest <command> [options]
 
-  dsh-invest [list] [--group <组>]      按组列出可用动作（没有宿主就起一个）
+  dsh-invest [list] [--group <组>] [--search <关键词>]
+                                        按名称或标题查找动作（没有宿主就起一个）
   dsh-invest help [组 [子命令]]         单条动作的完整说明：参数、返回、示例、失败码、联动
+  dsh-invest help <完整动作名>          也可用 call <name> --help，查看帮助不会启动宿主
   dsh-invest <组> <子命令> [参数]       等价于 call <组>.<子命令>
-  dsh-invest call <name> --args <json>  逃生门：任何宿主动作
+  dsh-invest call <name> [--args <JSON 或 @文件>]  按完整动作名调用
   dsh-invest doctor                     连的是谁、哪个工作区、插件位、湖锁
   dsh-invest version                    打印 CLI 版本
   dsh-invest --help, -h                 打印这份帮助
@@ -61,20 +63,27 @@ export function runVersion(io: IO): number {
   return 0;
 }
 
-/**
- * `list [--group g]`：发现（允许 spawn）→ manifest → 按组文本或原始 JSON。
- *
- * 分组不是装饰：动作注册表已经有几十条，平铺出来没有人能一眼找到"下单在哪"。
- * 组名就是动作名第一个点号左边那一段（投影规则），所以 `list` 里看到的组名
- * 就是命令的第一段。
- */
+/** JSON 和 --fields 都使用结构化数据，默认文本才排版成分组、帮助或诊断。 */
+function printResult(io: IO, globals: GlobalFlags, data: unknown, text: () => string): number {
+  const value = globals.fields === undefined ? data : projectFields(data, globals.fields);
+  const result = globals.json
+    ? renderJson(value)
+    : globals.fields === undefined ? text() : renderText(value);
+  if (result !== '') io.stdout(`${result}\n`);
+  return EXIT.ok;
+}
+
+function printList(io: IO, globals: GlobalFlags, manifest: HostManifest, actions: readonly InvestActionInfo[]): number {
+  return printResult(io, globals, { ...manifest, actions }, () => groupedText(actions));
+}
+
 export async function runList(
   rest: readonly string[],
   raw: readonly string[],
   globals: GlobalFlags,
   io: IO,
 ): Promise<number> {
-  const option = groupOption(rest, raw);
+  const option = listOptions(rest, raw);
   if ('error' in option) return fail(io, globals, EXIT.usage, option.error);
 
   const workspace = workspaceOf(globals, io);
@@ -83,27 +92,16 @@ export async function runList(
 
   try {
     const manifest = await attached.client.listActions();
-    const selected = selectGroup(manifest.actions, option.value);
+    const selected = selectGroup(manifest.actions, option.group);
     if (!selected.ok) return fail(io, globals, EXIT.usage, selected.message);
 
-    if (globals.json) {
-      // 原始 manifest：不套信封（`| jq '.actions'` 要能直接工作），但 `--fields`
-      // 与文本模式同一套投影规则（spec §7：两种输出模式都生效）。
-      const payload = { ...manifest, actions: selected.actions };
-      const value = globals.fields === undefined ? payload : projectFields(payload, globals.fields);
-      io.stdout(`${renderJson(value)}\n`);
-      return EXIT.ok;
-    }
-
-    if (globals.fields !== undefined) {
-      // 文本模式同样受 `--fields` 约束：用户要的是投影后的字段，不是分组视图。
-      io.stdout(`${renderText(projectFields({ ...manifest, actions: selected.actions }, globals.fields))}\n`);
-      return EXIT.ok;
-    }
-
-    const text = groupedText(selected.actions);
-    if (text !== '') io.stdout(`${text}\n`);
-    return EXIT.ok;
+    const query = option.search?.toLowerCase();
+    const matches = query === undefined
+      ? selected.actions
+      : selected.actions.filter(({ name, title }) =>
+          name.toLowerCase().includes(query) || title.toLowerCase().includes(query),
+        );
+    return printList(io, globals, manifest, matches);
   } catch (error) {
     return reportError(error, io, globals);
   } finally {
@@ -115,13 +113,14 @@ export async function runList(
  * `help [组 [子命令]]`。
  *
  * **从不 spawn**：帮助的代价必须比"先起一个宿主"小，否则用户会为了一页参数
- * 顺手拿到一个握着湖写锁的第二宿主。没有宿主时只回一句"先跑 list"。
+ * 顺手拿到一个握着湖写锁的第二宿主。没有宿主时提示先启动宿主。
  */
 export async function runHelp(
   rest: readonly string[],
   raw: readonly string[],
   globals: GlobalFlags,
   io: IO,
+  exactName = false,
 ): Promise<number> {
   if (rest.length > 2) {
     return fail(io, globals, EXIT.usage, `help 最多接受「组 子命令」两段：${rest.join(' ')}`);
@@ -140,12 +139,12 @@ export async function runHelp(
     // 没有宿主是帮助最常见的处境，值得一句**指向下一步**的话，而不是 discover 的
     // 内部措辞。它仍然是 5：脚本该知道这不是"没有这个动作"。走 `fail()` 而不是
     // 直接写 stderr —— `--json` 的失败信封是文档化的机器契约，不能在这里破例。
-    if (attached.code === EXIT.unreachable) {
+    if (attached.code === EXIT.unreachable && !globals.endpoint) {
       return fail(
         io,
         globals,
         EXIT.unreachable,
-        '没有找到宿主：先运行 dsh-invest list 发现（没有就起）一个宿主，再看单个动作的帮助。',
+        '没有找到宿主。请先打开 DSH，或运行 dsh-invest list --keep 将宿主留在后台，再查看动作帮助。',
       );
     }
     return fail(io, globals, attached.code, attached.message);
@@ -154,27 +153,20 @@ export async function runHelp(
   try {
     const manifest = await attached.client.listActions();
     const group = rest[0] ?? '';
-
-    if (rest.length === 1) {
+    const verb = rest[1];
+    const action = verb === undefined
+      ? manifest.actions.find((item) => item.name === group)
+      : findAction(manifest.actions, group, verb);
+    // 原有的组名优先。无点号动作恰好和组同名时，call <name> --help 可明确指定动作。
+    if (verb === undefined && !exactName && !group.includes('.')) {
       const selected = selectGroup(manifest.actions, group);
-      if (!selected.ok) return fail(io, globals, EXIT.usage, selected.message);
-      const text = groupedText(selected.actions);
-      if (text !== '') io.stdout(`${text}\n`);
-      return EXIT.ok;
+      if (selected.ok) return printList(io, globals, manifest, selected.actions);
+      if (!action) return fail(io, globals, EXIT.usage, selected.message);
     }
-
-    const verb = rest[1] ?? '';
-    const action = findAction(manifest.actions, group, verb);
-    if (action === undefined) {
-      return fail(
-        io,
-        globals,
-        EXIT.notFound,
-        `没有这个动作：${group} ${verb}（用 dsh-invest list 看可用动作）`,
-      );
+    if (action !== undefined) {
+      return printResult(io, globals, action, () => actionHelp(action));
     }
-    io.stdout(`${actionHelp(action)}\n`);
-    return EXIT.ok;
+    return fail(io, globals, EXIT.notFound, `没有这个动作：${rest.join(' ')}（用 dsh-invest list 看可用动作）`);
   } catch (error) {
     return reportError(error, io, globals);
   } finally {
@@ -196,23 +188,57 @@ export async function runDoctor(globals: GlobalFlags, io: IO): Promise<number> {
   try {
     const manifest = await attached.client.listActions();
     const health = await healthOf(attached.client);
-    const plugins = {
-      sources: await countOf(attached.client, 'source.list', workspace, io),
-      executors: await countOf(attached.client, 'executor.list', workspace, io),
-    };
-
-    const lines = doctorLines({
-      connection: attached.connection,
-      pid: attached.pid,
-      manifest,
-      health,
-      plugins,
+    const { connection, client } = attached;
+    const record = connection.record;
+    // 只投影诊断要用的字段，不能把 connection.token、端点记录或 /health 原样输出。
+    const report = {
+      mode: modeOf(connection),
+      origin: new URL(connection.origin).origin,
+      pid: attached.pid ?? record?.pid ?? null,
+      host: {
+        version: manifest.host.version || record?.version || null,
+        build: manifest.host.build || record?.build || null,
+      },
+      apiVersion: manifest.apiVersion,
       workspace,
-      globals,
-      io,
+      hostWorkspace: record?.workspace || null,
+      lake: health.ok ? lakeOf(health.value['lake']) : null,
+      healthAvailable: health.ok,
+      actions: {
+        total: manifest.actions.length,
+        groups: countsBy(manifest.actions, groupOf),
+        classes: countsBy(manifest.actions, (action) => action.class ?? 'headless'),
+      },
+      plugins: {
+        sources: await countOf(client, 'source.list', workspace, io),
+        executors: await countOf(client, 'executor.list', workspace, io),
+      },
+      sessionId: sessionIdOf(io.env) ?? null,
+      tokenSource: tokenSource(connection),
+    };
+    return printResult(io, globals, report, () => {
+      const { pid, host, hostWorkspace, lake, plugins, sessionId, actions } = report;
+      const pidText = pid === null ? 'pid 未知' : `pid ${pid}`;
+      const versionText = !host.version && !host.build ? '版本未知' : `${host.version ?? '?'}/${host.build ?? '?'}`;
+      const lines = [
+        row('mode', report.mode),
+        row('origin', `${report.origin} (${pidText}, ${versionText}, apiVersion ${report.apiVersion})`),
+        row('workspace', workspace),
+      ];
+      if (hostWorkspace && resolve(hostWorkspace) !== resolve(workspace)) {
+        lines.push(row('workspace', `宿主记录: ${hostWorkspace}（与调用方不同：湖归宿主进程的工作区）`));
+      }
+      const groups = Object.entries(actions.groups);
+      const summary = groups.map(([group, count]) => `${group} ${count}`).join('、');
+      lines.push(
+        row('lake', health.ok ? lakeText(lake) : `（/health 读不到：${health.message}）`),
+        row('actions', `${actions.total} host (${groups.length} groups${summary ? ': ' + summary : ''})`),
+        row('plugins', `source ${plugins.sources ?? '(不可用)'}、executor ${plugins.executors ?? '(不可用)'}`),
+        row('session', sessionId ?? '（没有 DSH_SESSION_ID：Executor Session 没有属主，live 审批无法到位）'),
+        row('token', report.tokenSource),
+      );
+      return lines.join('\n');
     });
-    io.stdout(`${lines.join('\n')}\n`);
-    return EXIT.ok;
   } catch (error) {
     return reportError(error, io, globals);
   } finally {
@@ -220,61 +246,7 @@ export async function runDoctor(globals: GlobalFlags, io: IO): Promise<number> {
   }
 }
 
-/** 一行一项的标签宽度。11 让 `idempotency` 与 `workspace` 都能对齐。 */
 const LABEL_WIDTH = 11;
-
-interface DoctorInput {
-  connection: HostConnection;
-  pid: number | undefined;
-  manifest: { apiVersion: number; host: { version: string; build: string }; actions: readonly InvestActionInfo[] };
-  health: { ok: true; value: Record<string, unknown> } | { ok: false; message: string };
-  plugins: { sources: number | undefined; executors: number | undefined };
-  workspace: string;
-  globals: GlobalFlags;
-  io: IO;
-}
-
-function doctorLines(input: DoctorInput): string[] {
-  const { connection, manifest, plugins, workspace } = input;
-  const lines: string[] = [];
-
-  lines.push(row('mode', modeOf(connection)));
-
-  const pid = input.pid ?? connection.record?.pid;
-  const version = manifest.host.version === '' ? connection.record?.version ?? '' : manifest.host.version;
-  const build = manifest.host.build === '' ? connection.record?.build ?? '' : manifest.host.build;
-  const pidText = pid === undefined ? 'pid 未知' : `pid ${pid}`;
-  const versionText = version === '' && build === '' ? '版本未知' : `${version === '' ? '?' : version}/${build === '' ? '?' : build}`;
-  lines.push(row('origin', `${connection.origin} (${pidText}, ${versionText}, apiVersion ${manifest.apiVersion})`));
-
-  lines.push(row('workspace', workspace));
-  const recorded = connection.record?.workspace ?? '';
-  if (recorded !== '' && resolve(recorded) !== resolve(workspace)) {
-    // spec §11：湖是宿主全局的，不是按 cwd 的。两条路径都摆出来，用户才能判断
-    // `download.*` 动的到底是哪个湖。
-    lines.push(row('workspace', `宿主记录: ${recorded}（与调用方不同：湖归宿主进程的工作区）`));
-  }
-
-  lines.push(row('lake', lakeText(input.health)));
-  lines.push(row('actions', actionsText(manifest.actions)));
-  lines.push(
-    row(
-      'plugins',
-      `source ${plugins.sources ?? '(不可用)'}、executor ${plugins.executors ?? '(不可用)'}`,
-    ),
-  );
-
-  const sessionId = sessionIdOf(input.io.env);
-  lines.push(
-    row(
-      'session',
-      sessionId ?? '（没有 DSH_SESSION_ID：Executor Session 没有属主，live 审批无法到位）',
-    ),
-  );
-  lines.push(row('token', tokenSource(connection)));
-
-  return lines;
-}
 
 function row(label: string, value: string): string {
   return `${label.padEnd(LABEL_WIDTH)}${value}`;
@@ -293,36 +265,30 @@ function modeOf(connection: HostConnection): string {
   }
 }
 
-function lakeText(health: DoctorInput['health']): string {
-  if (!health.ok) return `（/health 读不到：${health.message}）`;
-  const lake = isRecord(health.value['lake']) ? health.value['lake'] : undefined;
-  if (lake === undefined) return '（宿主没有回报湖状态）';
-
-  const rootReported = typeof lake['root'] === 'string' && lake['root'] !== '';
-  const readOnlyReported = typeof lake['readOnly'] === 'boolean';
-  /*
-   * 只回了命中率、没回根与只读的宿主（旧版本）不该被读成 `readOnly: false` ——
-   * 那是把「没报」当成「能写」，正好是 doctor 最该避免的那种猜测。
-   */
-  if (!rootReported && !readOnlyReported) return '未回报（宿主没有回报 lake.root / lake.readOnly）';
-
-  const root = rootReported ? (lake['root'] as string) : '(根未知)';
-  const readOnly = lake['readOnly'] === true;
-  const writerPid = typeof lake['writerPid'] === 'number' ? lake['writerPid'] : undefined;
-  // writerPid 只在只读时有意义：它是握着别人的那把锁的进程。
-  const detail = `(readOnly: ${readOnly}${writerPid === undefined ? '' : `, writerPid: ${writerPid}`})`;
-  return `${root} ${detail}`;
+function lakeOf(lake: unknown) {
+  if (!isRecord(lake)) return null;
+  return {
+    root: typeof lake['root'] === 'string' && lake['root'] !== '' ? lake['root'] : null,
+    readOnly: typeof lake['readOnly'] === 'boolean' ? lake['readOnly'] : null,
+    writerPid: typeof lake['writerPid'] === 'number' ? lake['writerPid'] : null,
+  };
 }
 
-function actionsText(actions: readonly InvestActionInfo[]): string {
+function lakeText(lake: ReturnType<typeof lakeOf>): string {
+  if (!lake) return '（宿主没有回报湖状态）';
+  const { root, readOnly, writerPid } = lake;
+  if (root === null && readOnly === null) return '未回报（宿主没有回报 lake.root / lake.readOnly）';
+  const writer = writerPid === null ? '' : `, writerPid: ${writerPid}`;
+  return `${root ?? '(根未知)'} (readOnly: ${readOnly ?? '未知'}${writer})`;
+}
+
+function countsBy(actions: readonly InvestActionInfo[], keyOf: (action: InvestActionInfo) => string) {
   const counts = new Map<string, number>();
   for (const action of actions) {
-    const group = groupOf(action);
-    counts.set(group, (counts.get(group) ?? 0) + 1);
+    const key = keyOf(action);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const groups = [...counts.entries()].map(([group, count]) => `${group} ${count}`).join('、');
-  const groupsText = counts.size === 0 ? '0 groups' : `${counts.size} groups: ${groups}`;
-  return `${actions.length} host (${groupsText})`;
+  return Object.fromEntries(counts);
 }
 
 /** 令牌从哪来。它决定"换一个宿主之后为什么突然 403"该怎么解释。 */
@@ -331,7 +297,7 @@ function tokenSource(connection: HostConnection): string {
     case 'url':
       return connection.token === '' ? '无' : '--token';
     case 'env':
-      return '环境变量 DSH_INVEST_TOKEN';
+      return connection.token === '' ? '无' : '环境变量 DSH_INVEST_TOKEN';
     case 'file':
       return '端点记录';
     case 'spawned':
@@ -349,13 +315,13 @@ async function healthOf(
   }
 }
 
-/** 一条清单动作的条数。动作不存在 / 调用失败时返回 undefined → 显示「不可用」。 */
+/** 分页清单取总数，不能用第一页的长度冒充总数。 */
 async function countOf(
   client: HostClient,
   name: string,
   workspace: string,
   io: IO,
-): Promise<number | undefined> {
+): Promise<number | null> {
   const sessionId = sessionIdOf(io.env);
   try {
     const envelope = await client.dispatch(
@@ -363,22 +329,23 @@ async function countOf(
       {},
       sessionId === undefined ? { cwd: workspace } : { cwd: workspace, sessionId },
     );
-    if (!envelope.ok) return undefined;
-    return Array.isArray(envelope.result) ? envelope.result.length : undefined;
+    if (!envelope.ok) return null;
+    const { result } = envelope;
+    if (Array.isArray(result)) return result.length;
+    if (!isRecord(result) || result['ok'] === false) return null;
+    const total = result['total'];
+    return typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 ? total : null;
   } catch {
     // doctor 的职责是报告，不是因为一条枚举动作失败就整份诊断作废。
-    return undefined;
+    return null;
   }
 }
 
-/**
- * `--group` 只属于 `list`，所以不在全局开关里。它落在 `raw`：`parseGlobal` 遇到
- * 不认识的 `--x` 就停止收集命令路径。
- */
-function groupOption(
+/** 仅 list 使用的筛选开关，不占用普通动作的参数名。 */
+function listOptions(
   rest: readonly string[],
   raw: readonly string[],
-): { value?: string } | { error: string } {
+): { group?: string; search?: string } | { error: string } {
   if (rest.length > 0) {
     // 动作名恰好叫 `list.xxx` 时，命令面会与内置 `list` 撞名；这一句要能把它
     // 指向唯一可行的入口，否则用户只会看到「不接受位置参数」而不知道该怎么办。
@@ -389,32 +356,22 @@ function groupOption(
     };
   }
 
-  let value: string | undefined;
+  const options: { group?: string; search?: string } = {};
   for (let index = 0; index < raw.length; index += 1) {
-    const token = raw[index];
-    if (token === undefined) break;
-
-    if (token === '--group') {
-      const next = raw[index + 1];
-      if (next === undefined || next.startsWith('-')) return { error: '--group 缺少值' };
-      if (value !== undefined) return { error: '--group 只能给一次' };
-      value = next;
-      index += 1;
-      continue;
+    const token = raw[index] ?? '';
+    const eq = token.indexOf('=');
+    const flag = eq < 0 ? token : token.slice(0, eq);
+    if (flag !== '--group' && flag !== '--search') {
+      return { error: `list 不认识的参数：${token}（可用 --group <组> 或 --search <关键词>）` };
     }
-
-    if (token.startsWith('--group=')) {
-      const inline = token.slice('--group='.length);
-      if (inline === '') return { error: '--group 缺少值' };
-      if (value !== undefined) return { error: '--group 只能给一次' };
-      value = inline;
-      continue;
-    }
-
-    return { error: `list 不认识的参数：${token}（按组过滤用 --group <组>）` };
+    const key = flag === '--group' ? 'group' : 'search';
+    if (options[key] !== undefined) return { error: `${flag} 只能给一次` };
+    if (eq < 0) index += 1;
+    const value = (eq < 0 ? raw[index] : token.slice(eq + 1))?.trim();
+    if (!value || (eq < 0 && value.startsWith('-'))) return { error: `${flag} 缺少值` };
+    options[key] = value;
   }
-
-  return value === undefined ? {} : { value };
+  return options;
 }
 
 type GroupSelection =
@@ -475,6 +432,7 @@ const HELP_LABEL_WIDTH = 13;
 function actionHelp(action: InvestActionInfo): string {
   const specs = flagSpecsOf(action);
   const required = specs.filter((spec) => spec.required);
+  const properties = isRecord(action.args?.['properties']) ? action.args['properties'] : {};
 
   const lines = [
     `${action.name}  ${action.title}`,
@@ -493,9 +451,11 @@ function actionHelp(action: InvestActionInfo): string {
     for (const spec of specs) {
       // 保留名印成「请用 --args 传」：它在 parseGlobal 那层会被全局开关吞掉，
       // 印成可用参数只会让用户绕回同一句错误。
-      const type =
-        spec.values === undefined ? spec.type : `${spec.type}  enum: ${spec.values.join('、')}`;
-      lines.push(`  ${renderFlag(spec)}  ${type}${spec.required ? '  （必填）' : ''}`);
+      const raw = properties[spec.arg];
+      const property = isRecord(raw) ? raw : {};
+      const type = schemaTypeOf({ ...property, type: spec.type });
+      const note = typeof property['description'] === 'string' ? `  ${property['description']}` : '';
+      lines.push(`  ${renderFlag(spec)}  ${type}${spec.required ? '  （必填）' : ''}${note}`);
     }
   }
 

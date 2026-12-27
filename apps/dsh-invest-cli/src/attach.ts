@@ -193,7 +193,7 @@ export function fail(
   return exitCode;
 }
 
-/** `HostError` 的四类失败各自对应一个退出码；其它异常是 CLI 自己的 bug → 1。 */
+/** `HostError` 的各类失败各自对应一个退出码；其它异常是 CLI 自己的 bug → 1。 */
 export function reportError(error: unknown, io: IO, globals: GlobalFlags): number {
   if (error instanceof HostError) {
     return fail(io, globals, hostErrorExitCode(error.kind), error.message);
@@ -203,6 +203,8 @@ export function reportError(error: unknown, io: IO, globals: GlobalFlags): numbe
 
 function hostErrorExitCode(kind: HostError['kind']): number {
   switch (kind) {
+    case 'action-timeout':
+      return EXIT.unknown;
     case 'unreachable':
       return EXIT.unreachable;
     case 'auth':

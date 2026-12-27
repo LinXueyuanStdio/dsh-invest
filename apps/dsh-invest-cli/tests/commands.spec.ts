@@ -30,7 +30,8 @@ const ACTIONS: readonly InvestActionInfo[] = [
       type: 'object',
       required: ['strategyId'],
       properties: {
-        strategyId: { type: 'string' },
+        strategyId: { type: 'string', description: '策略编号' },
+        symbols: { type: 'array', items: { type: 'string' }, description: '标的列表' },
         mode: { type: 'string', enum: ['paper', 'live'] },
         // 与全局开关同名：help 里只能印成「请用 --args 传」。
         json: { type: 'boolean' },
@@ -245,6 +246,9 @@ it('list 按组输出时没有点号的动作不会被丢掉（只能走 call）
   expect(await main(['list'], io)).toBe(0);
   expect(out.join('')).toContain('ping');
   expect(out.join('')).toContain('探活');
+  out.length = 0;
+  expect(await main(['call', 'ping', '--help', '--json'], io)).toBe(0);
+  expect(JSON.parse(out.join(''))).toEqual(one[0]);
 });
 
 it('help 不带参数：静态用法，不连宿主、不 spawn', async () => {
@@ -288,7 +292,8 @@ it('help <组> <动作>：title、idempotency、timeoutMs、必填、每个参�
   expect(text).toContain('idempotency  mutable');
   expect(text).toContain('timeoutMs    30000');
   expect(text).toContain('required     --strategy-id');
-  expect(text).toContain('--strategy-id  string  （必填）');
+  expect(text).toContain('--strategy-id  string  （必填）  策略编号');
+  expect(text).toContain('--symbols  array<string>  标的列表');
   expect(text).toContain('--mode  string  enum: paper、live');
   expect(text).toContain('--json（请用 --args 传）  boolean');
   // 保留名绝不能印成可用开关：`--json` 后面必须紧跟那句说明。
@@ -347,7 +352,7 @@ it('help 没有宿主：一行提示先跑 list，退出 5，一个进程都不�
   expect(await main(['help', 'session', 'start'], io)).toBe(5);
 
   expect(out).toEqual([]);
-  expect(err.join('')).toContain('dsh-invest list');
+  expect(err.join('')).toContain('dsh-invest list --keep');
   expect(spawned).toBe(0);
 });
 
@@ -500,4 +505,97 @@ it('doctor：宿主只回了命中率、没回 root/readOnly 时说「未回报�
   expect(text).toContain('未回报');
   // 关键是不能把「没报」读成「能写」。
   expect(text).not.toContain('readOnly: false');
+});
+
+it('list --search 按名称或中文标题查找，可叠加组名，空结果保留 manifest', async () => {
+  const { io, out } = capture();
+  expect(await main(['list', '--search', '未知订单'], io)).toBe(0);
+  expect(out.pop()).toBe('session\n  unknown.resolve  解析未知订单\n');
+  expect(await main(['list', '--group=session', '--search=SESSION.ST', '--json'], io)).toBe(0);
+  expect(JSON.parse(out.join(''))).toMatchObject({ actions: [ACTIONS[1]] });
+  out.length = 0;
+  expect(await main(['list', '--search', 'start', '--group', 'trade', '--json'], io)).toBe(0);
+  expect(JSON.parse(out.join(''))).toMatchObject({ apiVersion: 1, actions: [] });
+});
+
+it.each([['--search'], ['--search= '], ['--search', 'a', '--search=b'], ['--group', '--search', 'a']])(
+  'list 拒绝错误的过滤参数 %s', async (...args) => {
+    const { io, out } = capture();
+    expect(await main(['list', ...args], io)).toBe(2);
+    expect(out).toEqual([]);
+  },
+);
+
+it('完整动作名和 call --help 返回原始动作元数据，不派发动作', async () => {
+  let posts = 0;
+  const { io, out } = capture({
+    fetchImpl: async (url, init) => {
+      if (init?.method === 'POST') posts += 1;
+      return fetchImpl(url, init);
+    },
+  });
+  for (const args of [['help', 'session.unknown.resolve'], ['call', 'session.unknown.resolve', '-h']]) {
+    expect(await main([...args, '--json'], io)).toBe(0);
+    expect(JSON.parse(out.join(''))).toEqual(ACTIONS[2]);
+    out.length = 0;
+  }
+  expect(await main(['help', 'canvas', 'get', '--json', '--fields', 'name,examples'], io)).toBe(0);
+  expect(JSON.parse(out.join(''))).toEqual({ name: 'canvas.get', examples: [{ canvas: 'main' }] });
+  expect(posts).toBe(0);
+});
+
+it('组帮助的 JSON 与 list --group 一致', async () => {
+  const { io, out } = capture();
+  expect(await main(['help', 'trade', '--json'], io)).toBe(0);
+  expect(JSON.parse(out.join(''))).toMatchObject({ apiVersion: 1, actions: [ACTIONS[3]] });
+});
+
+it('doctor 读分页总数，保留零值，JSON 不回显令牌和 health 的其他字段', async () => {
+  health = { lake: { root: '/tmp/lake', privateField: 'hidden' }, privateField: 'hidden' };
+  const { io, out } = capture({
+    fetchImpl: async (url, init) => {
+      if (init?.method !== 'POST') return fetchImpl(url, init);
+      const result = String(url).endsWith('source.list')
+        ? { sources: [{ id: 'a' }], total: 128 }
+        : { executors: [], total: 0 };
+      return json({ ok: true, result });
+    },
+  });
+  expect(await main(['doctor'], io)).toBe(0);
+  expect(out.join('')).toContain('source 128、executor 0');
+  expect(out.join('')).not.toContain('readOnly: false');
+  out.length = 0;
+  expect(await main(['doctor', '--json'], io)).toBe(0);
+  expect(JSON.parse(out.join(''))).toMatchObject({
+    mode: 'attached', workspace, pid: process.pid, sessionId: 'session-1',
+    plugins: { sources: 128, executors: 0 },
+    lake: { root: '/tmp/lake', readOnly: null },
+    actions: { total: 5, groups: { session: 2 }, classes: { display: 1, headless: 4 } },
+  });
+  expect(out.join('')).not.toContain('hidden');
+  expect(out.join('')).not.toContain('a'.repeat(32));
+  out.length = 0;
+  expect(await main(['doctor', '--json', '--fields', 'plugins'], io)).toBe(0);
+  expect(JSON.parse(out.join(''))).toEqual({ plugins: { sources: 128, executors: 0 } });
+});
+
+it('doctor --json 区分不可用和空清单，读不到 health 时仍返回诊断', async () => {
+  const { io, out } = capture({
+    fetchImpl: async (url, init) => {
+      if (String(url).endsWith('/health')) return new Response('', { status: 503 });
+      if (String(url).endsWith('/source.list')) return json({ ok: true, result: { sources: [] } });
+      if (String(url).endsWith('/executor.list')) return json({ ok: true, result: [] });
+      return fetchImpl(url, init);
+    },
+  });
+  expect(await main(['doctor', '--json'], io)).toBe(0);
+  expect(JSON.parse(out.join(''))).toMatchObject({
+    healthAvailable: false, lake: null, plugins: { sources: null, executors: 0 },
+  });
+});
+
+it('call <name> --help 只匹配完整动作名，不能把组当成动作', async () => {
+  const { io, out } = capture();
+  expect(await main(['call', 'trade', '--help'], io)).toBe(8);
+  expect(out).toEqual([]);
 });

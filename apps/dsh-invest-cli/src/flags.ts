@@ -32,6 +32,8 @@ export const RESERVED_FLAGS: readonly string[] = [
 
 /** 全局开关的解析结果。缺省值在这里定死，`main` 不再重复一遍。 */
 export interface GlobalFlags {
+  /** 区分用户显式写出的开关与默认值，只有前者可能与动作参数冲突。 */
+  readonly explicit: ReadonlySet<string>;
   readonly json: boolean;
   readonly help: boolean;
   /** `--fields a,b`；没给时缺席（而不是空数组），调用方据此判断要不要裁剪。 */
@@ -81,7 +83,9 @@ type MutableGlobalFlags = { -readonly [K in keyof GlobalFlags]: GlobalFlags[K] }
 export function parseGlobal(
   argv: readonly string[],
 ): { globals: GlobalFlags; command: readonly string[]; raw: readonly string[] } | { error: string } {
+  const explicit = new Set<string>();
   const globals: MutableGlobalFlags = {
+    explicit,
     json: false,
     help: false,
     profile: 'web',
@@ -111,6 +115,7 @@ export function parseGlobal(
     }
 
     if (token === '-h') {
+      explicit.add('help');
       globals.help = true;
       continue;
     }
@@ -129,6 +134,7 @@ export function parseGlobal(
     if (BOOLEAN_SWITCHES.has(name)) {
       const value = inline === undefined ? true : booleanOf(inline);
       if (value === undefined) return { error: `全局开关 --${name} 只接受 true/false` };
+      explicit.add(name);
       setBoolean(globals, name, value);
       continue;
     }
@@ -144,6 +150,7 @@ export function parseGlobal(
         value = next;
         index += 1;
       }
+      explicit.add(name);
       const error = setValue(globals, name, value);
       if (error !== undefined) return { error };
       continue;
@@ -166,23 +173,33 @@ export function parseGlobal(
 export function buildActionArgs(
   action: InvestActionInfo,
   raw: readonly string[],
+  explicitGlobals?: ReadonlySet<string>,
 ): { args: Record<string, unknown> } | { error: string } {
-  // 互斥先做一次词法判定：否则某个字段本身还有错时，会把「你同时给了两种写法」
-  // 这条更根本的用法错误盖掉。`--args` 的 JSON 值不会以 `--` 开头，所以这个
-  // 判定不需要先解析它。
-  if (raw.some((token) => token === '--args' || token.startsWith('--args='))) {
-    const hasFieldSwitch = raw.some(
-      (token) => token !== '--args' && !token.startsWith('--args=') && token.startsWith('--'),
-    );
-    if (hasFieldSwitch) {
+  const escaped = raw.filter((token) => token === '--args' || token.startsWith('--args='));
+  if (escaped.length > 1) return { error: '--args 只能给一次' };
+  const escapeToken = escaped[0];
+  if (escapeToken !== undefined) {
+    if (raw.some((item) => item !== escapeToken && item.startsWith('--'))) {
       return { error: '--args 与逐字段开关互斥，只能二选一' };
     }
+    const inline = escapeToken !== '--args';
+    if (raw[0] !== escapeToken || raw.length > (inline ? 1 : 2)) return { error: '--args 有多余的参数' };
+    const value = inline ? escapeToken.slice('--args='.length) : raw[1];
+    if (!value) return { error: '--args 缺少 JSON 值' };
+    const parsed = readJson(value);
+    if ('error' in parsed) return { error: `--args ${parsed.error}` };
+    if (!isRecord(parsed.value)) return { error: '--args 需要一个 JSON 对象' };
+    // --args 保留原始对象，字段校验交给宿主。
+    return { args: parsed.value };
   }
 
   const specs = flagSpecsOf(action);
+  const collision = specs.find((spec) => explicitGlobals?.has(spec.flag));
+  if (collision !== undefined) {
+    return { error: `动作 ${action.name} 的参数 --${collision.flag} 与全局开关同名，请用 --args 传` };
+  }
   const byFlag = new Map(specs.map((spec) => [spec.flag, spec]));
   const args: Record<string, unknown> = {};
-  let escapedArgs: string | undefined;
   let index = 0;
 
   while (index < raw.length) {
@@ -196,19 +213,6 @@ export function buildActionArgs(
     const eq = token.indexOf('=');
     const name = eq < 0 ? token.slice(2) : token.slice(2, eq);
     const inline = eq < 0 ? undefined : token.slice(eq + 1);
-
-    if (name === 'args') {
-      if (inline === undefined) {
-        const next = raw[index + 1];
-        if (next === undefined) return { error: '--args 缺少 JSON 值' };
-        escapedArgs = next;
-        index += 1;
-      } else {
-        escapedArgs = inline;
-      }
-      index += 1;
-      continue;
-    }
 
     const negation = name.startsWith('no-') ? name.slice(3) : undefined;
     let spec = byFlag.get(name);
@@ -289,19 +293,7 @@ export function buildActionArgs(
     }
   }
 
-  if (escapedArgs !== undefined) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(escapedArgs);
-    } catch (error) {
-      return { error: `--args 不是合法 JSON：${describeError(error)}` };
-    }
-    if (!isRecord(parsed)) return { error: '--args 需要一个 JSON 对象' };
-    // 逃生门不预校验 schema：它是给「投影不干净」的动作用的，校验在宿主侧。
-    return { args: parsed };
-  }
-
-  const missing = specs.filter((spec) => spec.required && !(spec.arg in args));
+  const missing = specs.filter((spec) => spec.required && !Object.hasOwn(args, spec.arg));
   if (missing.length > 0) {
     return { error: `缺少必填参数：${missing.map(renderFlag).join('、')}` };
   }

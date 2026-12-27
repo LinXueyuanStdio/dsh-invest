@@ -206,7 +206,7 @@ it('dispatch 把 args/cwd/sessionId 原样放进请求体，并回 ActionResult'
   expect(body).toEqual({ args: { strategyId: 'm' }, cwd: '/tmp/ws', sessionId: 's1' });
 });
 
-it('--timeout：fetch 永不落地时按 unreachable 收场，而不是把命令挂住', async () => {
+it('--timeout：动作请求永不落地时按状态未知收场，而不是把命令挂住', async () => {
   const client = connect(
     { origin: ORIGIN, token: TOKEN, mode: 'url' },
     {
@@ -217,7 +217,7 @@ it('--timeout：fetch 永不落地时按 unreachable 收场，而不是把命令
   );
   const started = Date.now();
   const error = await failureOf(() => client.dispatch('account.list', {}, { cwd: '/tmp/ws' }));
-  expect(error.kind).toBe('unreachable');
+  expect(error.kind).toBe('action-timeout');
   expect(error.message).toContain('超时');
   // 预算 + 调度宽限,远小于默认的 30s。
   expect(Date.now() - started).toBeLessThan(2000);
@@ -241,7 +241,27 @@ it('单次调用的 timeoutMs 覆盖连接级默认值', async () => {
   const error = await failureOf(() =>
     client.dispatch('download.compact', {}, { cwd: '/tmp/ws' }, { timeoutMs: 40 }),
   );
-  expect(error.kind).toBe('unreachable');
+  expect(error.kind).toBe('action-timeout');
   expect(error.message).toContain('40ms');
   expect(Date.now() - started).toBeLessThan(2000);
+});
+
+it('读清单时响应体停滞，超时归为不可达，未派发动作', async () => {
+  const client = connect(
+    { origin: ORIGIN, token: TOKEN, mode: 'url' },
+    { timeoutMs: 40, fetchImpl: async () => new Response(new ReadableStream()) },
+  );
+  expect((await failureOf(() => client.listActions())).kind).toBe('unreachable');
+});
+
+it('即使宿主混入了客户端动作，清单也只暴露宿主动作', async () => {
+  const actions = [
+    { name: 'chart.open', title: '打开图表', side: 'client' },
+    { name: 'chart.get', title: '读取图表', side: 'host' },
+  ];
+  const client = connect(
+    { origin: ORIGIN, token: TOKEN, mode: 'url' },
+    { fetchImpl: async () => json({ ...manifest(), actions }) },
+  );
+  expect((await client.listActions()).actions).toEqual([actions[1]]);
 });

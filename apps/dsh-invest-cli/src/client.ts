@@ -1,9 +1,11 @@
 import type { ActionResult, EndpointRecord, InvestActionInfo } from 'dsh-invest';
 
+import { hostActions } from './manifest.ts';
+
 /**
  * CLI 与会话宿主之间的 HTTP 客户端。
  *
- * 这一层只认识三件事：wire 路径、令牌头、`HostError` 的四种失败。业务失败是
+ * 这一层只认识三件事：wire 路径、令牌头、`HostError` 的失败分类。业务失败是
  * 返回值（`ActionResult`），**不是**异常 —— 只有"根本没走完这一次 HTTP"才抛。
  *
  * 契约版本在这里重述成 `CLI_API_MAJOR` 而不是 import 核心的值：值 import 会把
@@ -62,9 +64,9 @@ export interface HostClient {
   close(): Promise<void>;
 }
 
-export type HostErrorKind = 'unreachable' | 'auth' | 'incompatible' | 'http';
+export type HostErrorKind = 'action-timeout' | 'unreachable' | 'auth' | 'incompatible' | 'http';
 
-/** 一次 HTTP 没能走完的四种原因。业务失败不走这里。 */
+/** 一次 HTTP 没能走完的原因。业务失败不走这里。 */
 export class HostError extends Error {
   readonly kind: HostErrorKind;
   readonly status: number | undefined;
@@ -125,32 +127,43 @@ export function connect(connection: HostConnection, options: HostClientOptions =
   const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   let current = connection;
 
-  /**
-   * 给一次 fetch 加**硬上限**。
-   *
-   * 只挂 `AbortSignal` 不够:一个自定义的/行为不对的 fetch 可以完全无视 signal,
-   * 于是请求永远不落地。所以计时器那条腿必须自己 reject(超时是「没走完这次
-   * HTTP」,按 `unreachable` 报)。abort 是第二道保险,让真 fetch 尽早释放连接。
-   */
+  /** 响应头和 JSON 正文共用一次预算。POST 超时后动作可能已经执行，不能提示直接重试。 */
   async function fetchWithDeadline(
-    url: string,
+    path: string,
     init: RequestInit,
-    overrideMs?: number,
-  ): Promise<Response> {
-    const limitMs = overrideMs ?? timeoutMs;
+    limitMs: number,
+  ): Promise<{ status: number; payload?: unknown }> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expired = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
+        const action = init.method === 'POST';
+        reject(new HostError(
+          action ? 'action-timeout' : 'unreachable',
+          `请求宿主超时（${limitMs}ms）：${path}${action ? '，动作状态未知，请先核实执行结果' : ''}`,
+        ));
         controller.abort();
-        reject(new HostError('unreachable', `请求宿主超时（${limitMs}ms）：${url}`));
       }, limitMs);
     });
+    const request = async () => {
+      const response = await fetchImpl(hostUrl(current.origin, path), {
+        ...init,
+        headers: {
+          'x-dsh-invest-token': current.token,
+          'content-type': 'application/json',
+        },
+        signal: controller.signal,
+      });
+      const { status } = response;
+      if (!response.ok) {
+        controller.abort();
+        return { status };
+      }
+      return { status, payload: await jsonOf(response, `${init.method} ${path}`) };
+    };
     try {
-      return await Promise.race([
-        fetchImpl(url, { ...init, signal: controller.signal }),
-        expired,
-      ]);
+      // 即使注入的 fetch 不响应 abort，计时器也能结束这次请求。
+      return await Promise.race([request(), expired]);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
@@ -161,20 +174,10 @@ export function connect(connection: HostConnection, options: HostClientOptions =
     init: RequestInit,
     retried: boolean,
     overrideMs?: number,
-  ): Promise<Response> {
-    let response: Response;
+  ): Promise<unknown> {
+    let response;
     try {
-      response = await fetchWithDeadline(
-        hostUrl(current.origin, path),
-        {
-          ...init,
-          headers: {
-            'x-dsh-invest-token': current.token,
-            'content-type': 'application/json',
-          },
-        },
-        overrideMs,
-      );
+      response = await fetchWithDeadline(path, init, overrideMs ?? timeoutMs);
     } catch (error) {
       // 超时已经是 HostError:别再包一层「连不上宿主」把它自己的话盖掉。
       if (error instanceof HostError) throw error;
@@ -206,12 +209,12 @@ export function connect(connection: HostConnection, options: HostClientOptions =
         status: 404,
       });
     }
-    if (!response.ok) {
+    if (response.status < 200 || response.status >= 300) {
       throw new HostError('http', `宿主返回 HTTP ${response.status}`, {
         status: response.status,
       });
     }
-    return response;
+    return response.payload;
   }
 
   async function jsonOf(response: Response, what: string): Promise<unknown> {
@@ -227,8 +230,7 @@ export function connect(connection: HostConnection, options: HostClientOptions =
 
   return {
     async listActions(): Promise<HostManifest> {
-      const response = await send('/actions', { method: 'GET' }, false);
-      return manifestOf(await jsonOf(response, 'GET /actions'));
+      return manifestOf(await send('/actions', { method: 'GET' }, false));
     },
 
     async dispatch(name, args, ctx, callOptions): Promise<ActionResult> {
@@ -236,13 +238,12 @@ export function connect(connection: HostConnection, options: HostClientOptions =
       // 缺失时整个键不出现：宿主把"没有会话线索"与"会话是空串"当两件事。
       if (ctx.sessionId !== undefined) body['sessionId'] = ctx.sessionId;
       const path = `/actions/${encodeURIComponent(name)}`;
-      const response = await send(
+      const payload = await send(
         path,
         { method: 'POST', body: JSON.stringify(body) },
         false,
         callOptions?.timeoutMs,
       );
-      const payload = await jsonOf(response, `POST ${path}`);
       if (!isActionResult(payload)) {
         throw new HostError('incompatible', `POST ${path} 的响应不是 ActionResult 信封`);
       }
@@ -250,8 +251,7 @@ export function connect(connection: HostConnection, options: HostClientOptions =
     },
 
     async health(): Promise<Record<string, unknown>> {
-      const response = await send('/health', { method: 'GET' }, false);
-      const payload = await jsonOf(response, 'GET /health');
+      const payload = await send('/health', { method: 'GET' }, false);
       if (!isRecord(payload)) {
         throw new HostError('incompatible', 'GET /health 的响应不是 JSON 对象');
       }
@@ -290,7 +290,7 @@ function manifestOf(value: unknown): HostManifest {
       version: typeof host['version'] === 'string' ? host['version'] : '',
       build: typeof host['build'] === 'string' ? host['build'] : '',
     },
-    actions,
+    actions: hostActions(actions),
   };
 }
 

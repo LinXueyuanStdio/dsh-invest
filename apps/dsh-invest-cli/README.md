@@ -3,8 +3,8 @@
 **`dsh-invest` 命令行**：连上正在运行的 DSH 宿主（没有就自己起一个），把宿主的
 **动作注册表**投影成命令。
 
-它不是另一套能力面：装了什么子插件，`list` 里就多哪几条命令；CLI 只认
-`GET /actions` 与 `POST /actions/<name>` 这两条路由。
+安装子插件后，`list` 会列出它注册的宿主动作。CLI 通过 `GET /actions` 读清单，
+通过 `POST /actions/<name>` 调用动作，`doctor` 还会读取 `GET /health`。
 
 - 零运行期依赖（只用 Node 内置模块）；对核心 `dsh-invest` 只有**类型**依赖。
 - 一次调用一次结果，没有流式/订阅。
@@ -14,9 +14,31 @@
 
 | 谁 | 怎么用 |
 |---|---|
-| **人**在终端 | `dsh-invest list` / `dsh-invest bars BTCUSDT 1m --limit 120` / `dsh-invest doctor` |
+| **人**在终端 | `dsh-invest list` / `dsh-invest source list --limit 5` / `dsh-invest doctor` |
 | **Agent** 在会话里通过 shell | 环境里已有 `DSH_SESSION_ID`，Executor Session 归属与 live 审批跟着会话走 |
 | **没有 DSH 在跑的机器**上的定时脚本与 CI | 第一条命令自己起宿主（`--keep` 可留着），用完退出码分类 |
+
+## 从查找动作到读取行情
+
+安装 `dsh-invest-cli` 后，打开已启用 `dsh-invest` 的 DSH 宿主。也可以在已配置好
+插件的机器上运行 `dsh-invest list --keep`，让 CLI 启动的宿主继续为后续命令提供服务。
+
+```bash
+dsh-invest list --search 行情
+dsh-invest help quote.read
+dsh-invest source list --query tencent
+# 已安装对应数据源时
+dsh-invest quote read --targets '[{"venue":"tencent","ticker":"600519"}]' --json
+```
+
+`--search` 对动作全名和标题做不区分大小写的子串匹配，可与 `--group` 组合。
+没有匹配项时退出码为 0，JSON 清单里的 `actions` 是空数组。
+
+```bash
+dsh-invest list --group quote --search read --json
+dsh-invest call quote.read --help --json --fields args,examples
+dsh-invest doctor --json --fields workspace,lake,plugins
+```
 
 ## 发现顺序
 
@@ -40,10 +62,10 @@
 
 | 命令 | 连宿主 | 允许 spawn | 作用 |
 |---|---|---|---|
-| `dsh-invest` / `dsh-invest list [--group <组>]` | 是 | 是 | 按组列出可用动作；`--json` 打原始 manifest |
-| `dsh-invest help [组 [子命令]]` | 是 | **否** | 单个动作的完整说明：参数、返回形状、示例、失败码、联动 |
+| `dsh-invest` / `dsh-invest list [--group <组>] [--search <关键词>]` | 是 | 是 | 按组列出可用动作；`--json` 打原始 manifest |
+| `dsh-invest help <组> [子命令]` / `dsh-invest help <完整动作名>` | 是 | **否** | 单个动作的完整说明：参数、返回形状、示例、失败码、联动 |
 | `dsh-invest <组> <子命令> [--开关]` | 是 | 是 | 等价于 `call <组>.<子命令>` |
-| `dsh-invest call <name> --args '<json>'` | 是 | 是 | 逃生门：任何宿主动作，含没有干净投影的 |
+| `dsh-invest call <name> [--args <json>]` | 是 | 是 | 逃生门：任何宿主动作，含没有干净投影的 |
 | `dsh-invest doctor` | 是 | 是 | mode / origin / workspace / lake / actions / plugins / session / token |
 | `dsh-invest version` | **否** | 否 | 打印 CLI 版本 |
 | `dsh-invest --help` / `-h` | **否** | 否 | 静态用法 |
@@ -51,8 +73,10 @@
 命令面就是投影规则：动作名在**第一个** `.` 处切开，左边是组，右边原样是子命令。
 `me.schedule.event-alert.list` 的命令就是 `dsh-invest me schedule.event-alert.list`；没有 `.` 的动作只能走 `call`。
 
-`help` **从不 spawn**：打印帮助不该拿一把湖写锁。没有宿主时它只回一句「先跑 `list`」并退出 5。
-带 `--help` 的动作命令（`dsh-invest executor create --help`）走同一条「不 spawn」的路。
+`help` **从不 spawn**：打印帮助不该拿一把湖写锁。没有宿主时退出 5，提示先打开 DSH 或运行 `dsh-invest list --keep`。
+`dsh-invest quote read --help` 和 `dsh-invest call quote.read --help` 都只读清单，不执行动作。
+`help <组> --json` 和 `list --group <组> --json` 返回相同的清单，单个动作的帮助在
+`--json` 下直接返回该动作的元数据。
 
 帮助是动作自描述面的投影，不是手写文档：`class` / `displayAt` 只在动作声明时出现；
 `returns` 展开一层字段（名字、类型、枚举、说明）；`examples` 每条是一份可直接喂给
@@ -60,12 +84,19 @@
 
 参数来自动作的 `args` schema（`camelCase` → `--kebab-case`）；`required`、`enum`、
 `boolean`（`--flag` / `--no-flag` / `--flag=false`）、`array`、`object`（内联 JSON 或 `@file`）
-都在本地校验，缺了/错了就不发请求。**保留名**（`json` / `url` / `token` / `workspace` /
-`profile` / `timeout` / `endpoint` / `keep` / `no-spawn` / `quiet` / `verbose` / `help` /
-`args` / `session-id`）与 `sessionId` 只能走 `--args` 传 —— 帮助里也按这个形状印。
-`--args` 与逐字段开关互斥。
+都在本地校验。要传复杂对象，可以把整份动作参数写进 JSON 文件，用
+`dsh-invest call quote.read --args @targets.json` 调用。文件内容示例如下。
 
-`sessionId` **没有命令行开关**：会话身份只从 `DSH_SESSION_ID` 来（能被指定就等于能被冒充）。
+```json
+{"targets":[{"venue":"tencent","ticker":"600519"}],"fields":["amount","volume"]}
+```
+
+`--args` 只接受一个 JSON 对象，不能重复或与逐字段开关混用。对象的字段由宿主校验。
+动作参数与全局开关同名时，帮助会标记「请用 --args 传」。省略可选的同名字段时仍可逐字段传参。
+例如 `quote.read` 声明了 `fields`，调用时若要指定该字段或用全局 `--fields` 裁剪输出，需将动作参数整体放进 `--args`。
+
+`sessionId` 没有命令行开关。会话身份由 `DSH_SESSION_ID` 决定，`--args` 对象里的
+`sessionId` 必须与它一致。
 
 ## 输出与退出码
 
@@ -73,13 +104,20 @@ stdout 只放结果；进度、警告与 `--keep` 的提示一律 stderr。默�
 「结果本身」的 JSON（不套信封）；失败时 stdout 为空，stderr 一行人话，`--json` 时是
 `{ok:false, code, message, retryable}`。`--fields a,b,c` 只裁顶层字段。
 
+`doctor --json` 提供宿主版本、工作区、湖状态、按组和类别统计的动作数量、数据源和执行器总数。
+分页清单使用 `total`，无法取得的数量和未报告的只读状态为 `null`。只报告令牌来源，不输出令牌值。
+静态用法和 `version` 始终输出文本。
+
+`--timeout` 覆盖单次请求从发出到读完响应体的时间。读清单超时退出 5，动作请求超时退出 4，
+CLI 不会自动重发超时的动作。
+
 | 码 | 含义 |
 |---|---|
 | 0 | 成功 |
 | 1 | CLI 自己的未预期错误（不是动作失败） |
 | 2 | 用法/参数错 |
 | 3 | 被拒绝，或需要人 |
-| 4 | 超时，状态未知（**不是**失败：同一个幂等键可以重发） |
+| 4 | 动作状态未知，重试前先核实执行结果 |
 | 5 | 连不上宿主 / 起不来 / 上游暂时取不到 |
 | 6 | 令牌不对 |
 | 7 | 契约版本不兼容 / 宿主太旧 / 有认不出的宿主在写湖 |

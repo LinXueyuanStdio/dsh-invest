@@ -42,6 +42,17 @@ const ACTIONS: readonly InvestActionInfo[] = [
     idempotency: 'pure',
   },
   {
+    name: 'quote.read',
+    side: 'host',
+    title: '批量读行情',
+    args: {
+      type: 'object',
+      required: ['targets'],
+      properties: { targets: { type: 'array' }, fields: { type: 'array' } },
+    },
+    idempotency: 'pure',
+  },
+  {
     name: 'strategy.attach',
     side: 'host',
     title: '绑定会话',
@@ -179,10 +190,10 @@ it('Ruling 16：环境里没有 DSH_SESSION_ID 时，--args 也不许指定会�
   expect(posts).toEqual([]);
 });
 
-it('T8 缺口：动作参数与全局开关同名且没给 --args → 2，并点名那个开关', async () => {
+it('显式传了与动作同名的全局开关且没给 --args → 2，并点名那个开关', async () => {
   const { io, err, out } = capture();
 
-  const code = await main(['chart', 'run_script'], io);
+  const code = await main(['chart', 'run_script', '--json=false'], io);
 
   expect(code).toBe(2);
   expect(out).toEqual([]);
@@ -567,4 +578,41 @@ it('没有参数 = list（spec §5）', async () => {
   expect(code).toBe(0);
   expect(err).toEqual([]);
   expect(out.join('')).toContain('account');
+});
+
+it('quote.read 的可选 fields 不影响只传 targets，显式冲突时拒绝派发', async () => {
+  const { io, err } = capture();
+  const targets = [{ venue: 'tencent', ticker: '600519' }];
+  const argv = ['quote', 'read', '--targets', JSON.stringify(targets)];
+  expect(await main([...argv, '--json'], io)).toBe(0);
+  expect(posts[0]?.body.args).toEqual({ targets });
+  expect(await main([...argv, '--fields', 'amount'], io)).toBe(2);
+  expect(err.join('')).toContain('--args');
+  expect(posts).toHaveLength(1);
+});
+
+it('--args @file 同样检查会话身份', async () => {
+  const { io } = capture();
+  const file = join(workspace, 'args.json');
+  await writeFile(file, '{"sessionId":"someone-else"}');
+  expect(await main(['call', 'strategy.attach', '--args', `@${file}`], io)).toBe(2);
+  expect(posts).toEqual([]);
+  await writeFile(file, '{"strategyId":"s1"}');
+  expect(await main(['call', 'strategy.attach', '--args', `@${file}`], io)).toBe(0);
+  expect(posts[0]?.body.args).toEqual({ strategyId: 's1' });
+});
+
+it('动作响应体停滞时退出 4，状态未知，不自动重发', async () => {
+  let calls = 0;
+  const { io, out, err } = capture({
+    fetchImpl: async (url, init) => {
+      if (init?.method !== 'POST') return fetchImpl(url, init);
+      calls += 1;
+      return new Response(new ReadableStream());
+    },
+  });
+  expect(await main(['--json', '--timeout', '50', 'account', 'list'], io)).toBe(4);
+  expect(out).toEqual([]);
+  expect(JSON.parse(err.join(''))).toMatchObject({ code: 4, retryable: false });
+  expect(calls).toBe(1);
 });
