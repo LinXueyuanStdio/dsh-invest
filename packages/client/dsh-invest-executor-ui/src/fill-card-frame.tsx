@@ -1,8 +1,9 @@
-import type { AccountView, FillView } from 'dsh-invest-executor-api';
+import { HistorySymbol } from './history-symbol.tsx';
+import type { AccountView, ExecutorView, FillView } from 'dsh-invest-executor-api';
 import type { Translate } from 'dsh-invest-executor-ticket';
-import { memo, type CSSProperties, type ReactElement } from 'react';
+import { memo, type ReactElement } from 'react';
 import { formatDateText } from './date-format.ts';
-import { instrumentTickerOf, sameInstrument } from './instrument-text.ts';
+import { sameInstrument } from './instrument-text.ts';
 import { ensureFillCardStyles } from './fill-card-frame-styles.ts';
 import { formatNumberText, tradeAmountText } from './number-format.ts';
 
@@ -16,6 +17,7 @@ export interface FillCardFrameProps {
   readonly t?: Translate;
   readonly account: AccountView;
   readonly fill: FillView;
+  readonly executor?: ExecutorView;
   readonly marketType?: string | undefined;
   readonly provider: string;
   readonly venue: FillCardVenue;
@@ -78,7 +80,7 @@ function SourceTag({ fill, copy }: { readonly fill: FillCardFrameProps['fill']; 
  * 成交价量与手续费、账户时间与成交号。成交没有「进度」也没有「剩余」，
  * 所以不画订单卡那条成交进度条。
  */
-function FillCardFrameComponent({ t, marketType, account, fill, provider, venue }: FillCardFrameProps): ReactElement {
+function FillCardFrameComponent({ t, marketType, account, fill, provider, executor }: FillCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensureFillCardStyles(document);
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
   const copy = copyOf(t?.locale);
@@ -104,11 +106,9 @@ function FillCardFrameComponent({ t, marketType, account, fill, provider, venue 
       data-executor-ui-slot="fill"
       data-fill-source={fill.source}
       data-order-side={side}
-      style={{ '--dsh-fill-venue': venue.accent } as CSSProperties}
     >
       <header className="dsh-invest-executor-fill-head">
-        <span className="dsh-invest-executor-fill-mark" title={venue.name} aria-hidden="true">{venue.mark}</span>
-        <b className="dsh-invest-executor-fill-ticker" title={instrumentTickerOf(fill.instrument) ?? copy.fallback}>{instrumentTickerOf(fill.instrument) ?? copy.fallback}</b>
+        <HistorySymbol executor={executor} instrument={fill.instrument} fallback={copy.fallback} />
         <span className="dsh-invest-executor-fill-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{sideText}</span>
         {fill.mode === 'live' || fill.mode === 'testnet' ? <ModeTag fill={fill} copy={copy} /> : null}
         <SourceTag fill={fill} copy={copy} />
@@ -156,6 +156,8 @@ function sameFrame(prev: FillCardFrameProps, next: FillCardFrameProps): boolean 
   return (prev.t?.locale === 'en') === (next.t?.locale === 'en')
     && prev.account.accountId === next.account.accountId
     && prev.account.label === next.account.label
+    && prev.executor?.kind === next.executor?.kind
+    && prev.executor?.pluginId === next.executor?.pluginId
     && prev.marketType === next.marketType
     && prev.account.currency === next.account.currency
     && sameFill(prev.fill, next.fill)

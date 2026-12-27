@@ -136,7 +136,7 @@ const ORDER_CARD_CSS = `
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 3px 8px;
   margin-top: 6px;
   color: var(--dsw-alias-label-secondary, #556070);
   font-size: 10px;
@@ -280,20 +280,22 @@ const ORDER_CARD_CSS = `
   outline-offset: 1px;
 }
 /* 历史页的紧凑两行卡：head 只留身份与状态，body 用一条报价/成交/账户/单号带。 */
-.dsh-invest-executor-order-card[data-compact="true"] { padding: 7px 9px; }
+.dsh-invest-executor-order-card[data-compact="true"] { padding: 6px 9px; }
+.dsh-invest-executor-order-compact-head { flex-wrap: wrap; }
 .dsh-invest-executor-order-compact-body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-wrap: nowrap;
+  gap: 3px 8px;
+  flex-wrap: wrap;
   min-width: 0;
   margin-top: 4px;
 }
 .dsh-invest-executor-order-compact-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -305,7 +307,7 @@ const ORDER_CARD_CSS = `
   gap: 6px;
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 48%;
+  max-width: 100%;
   overflow: hidden;
 }
 .dsh-invest-executor-order-compact-amount {
@@ -350,6 +352,7 @@ const ORDER_CARD_CSS = `
   flex: 0 1 auto;
   min-width: 0;
   max-width: 45%;
+  flex-basis: 12ch;
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary, #8794a6);
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -371,9 +374,8 @@ const ORDER_CARD_CSS = `
 .dsh-invest-executor-order-actions .dsh-invest-executor-order-amend { margin-left: auto; }
 }
 @container (max-width: 420px) {
-  .dsh-invest-executor-order-compact-body { flex-wrap: wrap; }
   .dsh-invest-executor-order-compact-right { width: 100%; max-width: none; justify-content: flex-start; }
-  .dsh-invest-executor-order-compact-id { max-width: none; }
+  .dsh-invest-executor-order-compact-id { display: none; }
   /* 窄栏先保住「数量 @ 价格」；名义金额在展开详情的「名义金额」一行。 */
   .dsh-invest-executor-order-compact-notional { display: none; }
 }

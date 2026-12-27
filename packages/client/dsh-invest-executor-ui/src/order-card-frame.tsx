@@ -1,3 +1,4 @@
+import { HistorySymbol } from './history-symbol.tsx';
 import { memo, type CSSProperties, type ReactElement } from 'react';
 import { predictionIdentity } from 'dsh-invest-executor-ticket';
 import { DockRowFooter } from './dock-row.tsx';
@@ -140,7 +141,7 @@ interface CompactCardInput {
   readonly provider: string;
   readonly side: 'buy' | 'sell' | 'unknown';
   readonly time: string | undefined;
-  readonly venue: OrderCardVenue;
+  readonly executor: OrderCardUiProps['executor'];
 }
 
 /**
@@ -154,7 +155,7 @@ interface CompactCardInput {
  * 实盘是需要一眼看到的例外。纸面模式仍在展开详情里。
  */
 function compactCard(input: CompactCardInput): ReactElement {
-  const { account, copy, fill, locale, notional, order, provider, side, time, venue } = input;
+  const { account, copy, fill, locale, notional, order, provider, side, time, executor } = input;
   const qty = formatNumberText(order.qty, locale);
   const price = priceTextOf(order, copy, locale);
   const accountLabel = account.label === '' ? account.accountId : account.label;
@@ -171,11 +172,9 @@ function compactCard(input: CompactCardInput): ReactElement {
       data-executor-ui={provider}
       data-executor-ui-slot="order"
       data-order-side={side}
-      style={{ '--dsh-order-venue': venue.accent } as CSSProperties}
     >
       <header className="dsh-invest-executor-order-head dsh-invest-executor-order-compact-head">
-        <span className="dsh-invest-executor-order-mark" aria-hidden="true">{venue.mark}</span>
-        <b className="dsh-invest-executor-order-ticker" title={instrumentTickerOf(order.instrument) ?? copy.fallback}>{instrumentTickerOf(order.instrument) ?? copy.fallback}</b>
+        <HistorySymbol executor={executor} instrument={order.instrument} fallback={copy.fallback} />
         <span className="dsh-invest-executor-order-side" data-side={side} style={{ color: side === 'buy' ? 'var(--dsh-invest-up, #f6465d)' : side === 'sell' ? 'var(--dsh-invest-down, #0ecb81)' : undefined }}>{side === 'buy' ? copy.buy : side === 'sell' ? copy.sell : copy.sideUnknown}</span>
         {order.mode === 'live' || order.mode === 'testnet' ? <ModeTag order={order} copy={copy} /> : null}
         <SourceTag order={order} copy={copy} />
@@ -227,7 +226,7 @@ function OrderCardFrameComponent({ t, executor, account, order, onAction, availa
   const priceDisplay = order.orderType === 'market' || order.price === '' ? priceValue : `@ ${priceValue}`;
   if (variant === 'history') {
     return compactCard({
-      account, copy, fill, locale, notional, order, provider, side, time, venue,
+      account, copy, fill, locale, notional, order, provider, side, time, executor,
     });
   }
   const qtyText = formatNumberText(order.qty, locale);
