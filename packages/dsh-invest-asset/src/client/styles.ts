@@ -303,7 +303,10 @@ export const ASSET_CSS = `
 
 .dsh-invest-asset-review-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(118px,100%),1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: right;
   gap: 12px;
   margin: 0;
   padding: 12px;
@@ -311,6 +314,14 @@ export const ASSET_CSS = `
   border-radius: 8px;
 }
 
+.dsh-invest-asset-review-metrics:has([data-metric]) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.dsh-invest-asset-review-metrics [data-metric] { grid-column: span 2; }
+.dsh-invest-asset-review-metrics [data-metric]:nth-child(-n+2) { grid-column: span 3; border-bottom: 1px solid var(--review-rule); padding-bottom: 8px; font-size: 14px; }
+.dsh-invest-asset-review-line strong { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+@media (max-width: 500px) {
+  .dsh-invest-asset-review .dsh-invest-asset-review-metrics { grid-template-columns: 1fr; gap: 6px; }
+  .dsh-invest-asset-review-metrics > div:nth-child(n) { grid-column: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+}
 .dsh-invest-asset-review dd {
   font-weight: 600;
   margin: 4px 0 0;

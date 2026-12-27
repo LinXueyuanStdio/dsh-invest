@@ -442,7 +442,7 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-range-dates .sep { flex: none; color: var(--dsh-pine-muted); font-size: 9px; }
 .dsh-invest-pine-range-error { margin-top: 3px; color: var(--dsh-pine-down); font-size: 9px; }
 .dsh-invest-pine-run-action { flex: none; padding: 6px 10px 7px; border-top: 1px solid var(--dsh-pine-line); display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-.dsh-invest-pine-compare { padding: 10px; color: var(--dsh-pine-ink); font: 12px/1.5 system-ui, sans-serif; }
+.dsh-invest-pine-compare { container-type: inline-size; padding: 10px; color: var(--dsh-pine-ink); font: 12px/1.5 system-ui, sans-serif; }
 .dsh-invest-pine-compare fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
 .dsh-invest-pine-compare fieldset > strong { display: block; margin-top: 8px; }
 .dsh-invest-pine-compare label { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 4px 0; }
@@ -472,7 +472,12 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-compare th:first-child, .dsh-invest-pine-compare td:first-child { text-align: start; }
 .dsh-invest-pine-compare td[colspan] { border-top: 1px solid var(--dsh-pine-line); white-space: normal; overflow-wrap: anywhere; }
 .dsh-invest-pine-compare td button { margin-left: 6px; color: var(--dsh-pine-accent); }
-.dsh-invest-pine-compare tbody tr:nth-child(3) { color: var(--dsh-pine-ink-2); }
+.dsh-invest-pine-compare tbody tr:nth-child(3) { color: var(--dsh-pine-ink-2); background: var(--dsh-pine-bg-2); }
+@container (max-width: 440px) {
+  .dsh-invest-pine-compare table { table-layout: fixed; }
+  .dsh-invest-pine-compare table :is(th,td) { padding: 4px 1px; white-space: normal; overflow-wrap: anywhere; }
+  .dsh-invest-pine-compare td[colspan] strong { display: block; }
+}
 .dsh-invest-pine-runbtn {
   display: inline-flex;
   align-items: center;

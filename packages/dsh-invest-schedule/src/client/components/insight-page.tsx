@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import { PageHeader } from 'dsh-invest/client';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import { METRICS, type InsightKind, type InsightReport, type InsightSettings, type InsightView } from '../../shared/insights.ts';
@@ -24,9 +25,9 @@ export function InsightPage(props: Props): ReactElement {
       <div className="dsh-invest-schedule-body">
         <div className="dsh-invest-schedule-board">
           <div className="dsh-invest-schedule-filters">
-            {props.sessionId && <button type="button" className="dsh-invest-schedule-filter"
+            {props.sessionId && <button type="button" className="dsh-invest-schedule-chip"
               aria-pressed={!global} onClick={() => setGlobal(false)}>{t('insight.workspace')}</button>}
-            <button type="button" className="dsh-invest-schedule-filter"
+            <button type="button" className="dsh-invest-schedule-chip"
               aria-pressed={global} onClick={() => setGlobal(true)}>{t('insight.global')}</button>
           </div>
           <InsightPanel key={String(global)} kind={props.kind} sessionId={global ? undefined : props.sessionId} t={t} locale={locale} />
@@ -81,6 +82,12 @@ function InsightPanel({ kind, sessionId, t, locale }: {
     <button type="button" className="dsh-invest-schedule-chip" aria-pressed={pressed}
       key={key} onClick={click}>{t('insight.' + key)}</button>
   );
+  const toggle = (key: string, checked: boolean, change: () => void) => (
+    <div data-insight-switch>
+      <Switch label={t('insight.' + key)} checked={checked} disabled={busy} onChange={change} />
+      <span>{t('insight.' + key)}</span>
+    </div>
+  );
   const stamp = (at: number) => formatDateTime(new Date(at).toISOString(), locale);
   const report = (one: InsightReport) => (
     <div className="dsh-invest-schedule-insight-report">
@@ -96,10 +103,11 @@ function InsightPanel({ kind, sessionId, t, locale }: {
   const missing = settings?.groupId && !data?.groups.some((group) => group.id === settings.groupId);
   return (
     <>
+      {brief && settings?.ai && <div className="dsh-invest-schedule-muted">{t('insight.aiHelp')}</div>}
       <div className="dsh-invest-schedule-actions">
         <button type="button" className="dsh-invest-schedule-button" data-testid="insight-run" data-variant="primary"
           disabled={busy || !data || !!draft || !!missing} onClick={() => { void submit('run'); }}>
-          {t(brief ? 'insight.preview' : 'insight.scan')}
+          {t(message && !draft ? 'insight.retry' : brief ? 'insight.preview' : 'insight.scan')}
         </button>
         <button type="button" className="dsh-invest-schedule-button"
           disabled={busy} onClick={() => { void submit('read'); }}>{t('insight.reload')}</button>
@@ -125,16 +133,16 @@ function InsightPanel({ kind, sessionId, t, locale }: {
             {!data.groups.length && <span className="dsh-invest-schedule-muted">{t('insight.empty')}</span>}
             {brief ? <>
               <div className="dsh-invest-schedule-chips">
-                {chip('ai', settings.ai, () => patch({ ai: !settings.ai }))}
-                {chip('schedule', settings.enabled, () => patch({ enabled: !settings.enabled }))}
+                {toggle('ai', settings.ai, () => patch({ ai: !settings.ai }))}
+                {toggle('schedule', settings.enabled, () => patch({ enabled: !settings.enabled }))}
               </div>
               {settings.ai && <span className="dsh-invest-schedule-muted">
-                {data.model ? `${data.model} · ${t('insight.aiHelp')}` : t('insight.noModel')}
+                {data.model ? data.model : t('insight.noModel')}
               </span>}
               {settings.enabled && <div className="dsh-invest-schedule-chips">
                 <label>{t('insight.time')} <input className="dsh-invest-schedule-input" required type="time"
                   value={settings.time} onChange={(e) => patch({ time: e.currentTarget.value })} /></label>
-                {chip('weekdays', settings.weekdays, () => patch({ weekdays: !settings.weekdays }))}
+                {toggle('weekdays', settings.weekdays, () => patch({ weekdays: !settings.weekdays }))}
               </div>}
             </> : <>
               <span className="dsh-invest-schedule-muted">{t('insight.rules')}</span>
@@ -151,14 +159,14 @@ function InsightPanel({ kind, sessionId, t, locale }: {
                   patch({ limits });
                 };
                 return <div className="dsh-invest-schedule-insight-row" key={metric}>
-                  {chip(metric, threshold !== undefined, () => set(threshold === undefined ? (metric === 'volume' ? 2 : 5) : undefined))}
-                  {threshold !== undefined && <input type="number" className="dsh-invest-schedule-input"
+                  {toggle(metric, threshold !== undefined, () => set(threshold === undefined ? (metric === 'volume' ? 2 : 5) : undefined))}
+                  {threshold === undefined ? <small>{t('insight.off')}</small> : <input type="number" className="dsh-invest-schedule-input"
                     required min="0.01" max="100000" step="any" aria-label={t('insight.' + metric)}
                     value={Number.isFinite(threshold) ? threshold : ''} onChange={(e) => set(e.currentTarget.valueAsNumber)} />}
                 </div>;
               })}
               <div className="dsh-invest-schedule-chips">
-                {chip('watch', settings.enabled, () => patch({ enabled: !settings.enabled }))}
+                {toggle('watch', settings.enabled, () => patch({ enabled: !settings.enabled }))}
               </div>
               {(['every', 'cooldown'] as const).map((key) => (
                 <label className="dsh-invest-schedule-insight-row" key={key}>

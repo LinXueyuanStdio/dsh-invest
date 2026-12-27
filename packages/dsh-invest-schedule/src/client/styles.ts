@@ -156,11 +156,14 @@ export const SCHEDULE_CSS = `
   padding: 0 6px;
 }
 
+.dsh-invest-schedule-insight-form [data-insight-switch] { display: flex; gap: 8px; align-items: center; }
+.dsh-invest-schedule-insight-form .dsh-invest-schedule-chip { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .dsh-invest-schedule-insight-row {
-  display: flex;
-  flex-wrap: wrap;
+  max-width: 360px;
+  padding: 4px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
 }
 

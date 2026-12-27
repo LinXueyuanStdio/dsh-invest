@@ -2387,7 +2387,19 @@ const CSS = `
   gap: 6px;
   align-items: center;
 }
+.dsh-invest-watchlist-dynamic-body { container-type: inline-size; }
+@container (max-width: 385px) {
+  .dsh-invest-watchlist-condition:has([data-screen-number]) { grid-template-columns: minmax(0, 1fr) 74px 28px; }
+  .dsh-invest-watchlist-condition [data-screen-number] { grid-column: 1 / -1; grid-row: 2; }
+  .dsh-invest-watchlist-condition > button:last-child { grid-column: 3; grid-row: 1; }
+}
+.dsh-invest-watchlist-condition [data-screen-number] { position: relative; min-width: 0; font-variant-numeric: tabular-nums; }
+.dsh-invest-watchlist-condition [data-screen-number] small { position: absolute; right: 0; top: 100%; white-space: nowrap; font-size: 11px; }
+.dsh-invest-watchlist-condition:has([data-screen-number]) { margin-bottom: 12px; }
+.dsh-invest-watchlist-dynamic-body [data-track-settings] summary { padding: 8px; cursor: pointer; background: var(--dsw-alias-bg-layer-2); border-radius: 6px; }
+.dsh-invest-watchlist-track-row > div { min-width: 0; overflow-wrap: anywhere; }
 .dsh-invest-watchlist-condition.is-sort {
+  align-items: end;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
 }
 .dsh-invest-watchlist-condition input {

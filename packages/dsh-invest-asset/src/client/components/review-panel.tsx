@@ -153,14 +153,14 @@ function History({ api, t, locale }: ReviewProps) {
           </div>
           <div className="dsh-invest-asset-review-line">
             <span>{t('review.equity')} · {new Date(last.at).toLocaleString(locale)}</span>
-            <strong>{formatMoney(last.equity, '')}</strong>
+            <strong>{formatMoney(last.equity, selected.series.currency ? selected.series.currency + ' ' : '')}</strong>
           </div>
           {delta ? (
             <>
               <Trend points={points} locale={locale} t={t} />
               <dl className="dsh-invest-asset-review-metrics">
                 {(['change', 'pnl', 'realized', 'open', 'residual'] as const).map((key) => (
-                  <div key={key}><dt>{t('review.' + key)}</dt><dd>{formatMoney(delta[key], '')}</dd></div>
+                  <div key={key} data-metric={key}><dt>{t('review.' + key)}</dt><dd>{formatMoney(delta[key], '')}</dd></div>
                 ))}
               </dl>
               <p>{t('review.attribution')}</p>

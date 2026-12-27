@@ -126,6 +126,7 @@ export function ScreenerDialog({ api, group, t, locale, onSaved, onClose }: {
           </div>
         )}
         <small>{t('screen.note')}</small>
+        <small>{t('screen.units')}</small>
         {screen.rules.map((rule, i) => (
           <div key={i} className="dsh-invest-watchlist-condition" data-testid="screen-condition">
             <ResearchChoice label={t('screen.field')} value={rule.field} items={fields}
@@ -133,9 +134,11 @@ export function ScreenerDialog({ api, group, t, locale, onSaved, onClose }: {
             <ResearchChoice label={t('screen.operator')} value={rule.operator} disabled={busy}
               items={SCREEN_OPERATORS.map((id) => ({ id, label: id }))}
               onChange={(op) => changeRule(i, { operator: op as ScreenRule['operator'] })} />
-            <input type="number" aria-label={t('screen.value')} step="any" disabled={busy}
+            <div data-screen-number><input type="number" aria-label={t('screen.value')} step="any" disabled={busy}
               value={Number.isFinite(rule.value) ? rule.value : ''}
               onChange={(e) => changeRule(i, { value: e.target.valueAsNumber })} />
+              <small>{Number.isFinite(rule.value) && rule.value.toLocaleString(undefined, { maximumFractionDigits: 12 })}</small>
+            </div>
             <button type="button" className="dsh-invest-watchlist-icon-button" disabled={busy || screen.rules.length === 1}
               aria-label={t('screen.remove')} onClick={() => patch({ rules: screen.rules.filter((_, j) => j !== i) })}>
               <X size={15} />
@@ -165,7 +168,7 @@ export function ScreenerDialog({ api, group, t, locale, onSaved, onClose }: {
         {matches?.map((item) => (
           <div className="dsh-invest-watchlist-track-row" key={item.ticker}>
             <strong>{item.name} {item.ticker}</strong>
-            <div>{shown.map((field) => <small key={field}>{t('screen.' + field)} {item[keys[field]] ?? '—'}</small>)}</div>
+            <div>{shown.map((field) => <small key={field}>{t('screen.' + field)} {item[keys[field]]?.toLocaleString() ?? '—'}</small>)}</div>
           </div>
         ))}
       </div>

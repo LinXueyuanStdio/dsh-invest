@@ -89,19 +89,7 @@ export function JudgmentDialog({ api, dynamicApi, groupId, name, t, locale, onCl
         <small>{t('judge.note', { limit: SAMPLE_LIMIT })}</small>
         {busy || creating ? <span role="status">{t('tracking.loading')}</span> : null}
         {error && <span role="alert" className="dsh-invest-watchlist-dynamic-error">{error}</span>}
-        <section className="dsh-invest-watchlist-track-controls">
-          <small>{t('judge.capture', { n: horizon, limit: AI_LIMITS.rows })}</small>
-          {added ? <span role="status">{t('judge.added')}</span>
-            : full ? <span>{t('aiColumn.limit', { n: AI_LIMITS.columns })}</span> : <>
-            <ResearchChoice label={t('dynamic.model')} value={model} disabled={creating || busy}
-              items={models.map((m, i) => ({ id: String(i), label: m.provider + ' · ' + (m.name || m.id) }))}
-              onChange={setModel} />
-            <button type="button" disabled={creating || busy || !models.length}
-              className="dsh-invest-watchlist-button is-primary" onClick={() => void add()}>
-              {t(models.length ? 'judge.create' : 'dynamic.noModels')}
-            </button>
-          </>}
-        </section>
+
         {!busy && !error && (rows.length === 0 ? <span>{t('judge.empty')}</span> : <>
           <ResearchChoice label={t('judge.all')} value={version}
             items={[{ id: '', label: t('judge.all') }, ...versions.map((item) => ({
@@ -124,6 +112,19 @@ export function JudgmentDialog({ api, dynamicApi, groupId, name, t, locale, onCl
             </details>
           ))}
         </>)}
+        <section className="dsh-invest-watchlist-track-controls">
+          <small>{t('judge.capture', { n: horizon, limit: AI_LIMITS.rows })}</small>
+          {added ? <span role="status">{t('judge.added')}</span>
+            : full ? <span>{t('aiColumn.limit', { n: AI_LIMITS.columns })}</span> : <>
+            <ResearchChoice label={t('dynamic.model')} value={model} disabled={creating || busy}
+              items={models.map((m, i) => ({ id: String(i), label: m.provider + ' · ' + (m.name || m.id) }))}
+              onChange={setModel} />
+            <button type="button" disabled={creating || busy || !models.length}
+              className="dsh-invest-watchlist-button is-primary" onClick={() => void add()}>
+              {t(models.length ? 'judge.create' : 'dynamic.noModels')}
+            </button>
+          </>}
+        </section>
       </div>
     </Modal>
   );

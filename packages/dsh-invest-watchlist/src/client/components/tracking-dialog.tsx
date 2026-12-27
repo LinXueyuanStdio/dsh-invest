@@ -61,7 +61,9 @@ export function TrackingDialog({ api, groupId, groupName, t, locale, onClose }: 
     <Modal open title={t('tracking.title', { name: groupName })} closeLabel={t('surface.close')}
       className="dsh-invest-watchlist-dynamic" contentClassName="dsh-invest-watchlist-dynamic-content" onClose={onClose}>
       <div className="dsh-invest-watchlist-dynamic-body" aria-busy={busy}>
-        {data && <section className="dsh-invest-watchlist-track-controls">
+        {data && <details data-track-settings>
+          <summary>{t('tracking.schedule')} · {enabled ? draft.time : t('tracking.off')}</summary>
+          <section className="dsh-invest-watchlist-track-controls">
           {indicator('tracking.schedule', enabled, (on) => patch({ frequency: on ? 'daily' : 'off' }))}
           {enabled && <>
             <label className="dsh-invest-watchlist-track-toggle">{t('tracking.time')}
@@ -81,7 +83,8 @@ export function TrackingDialog({ api, groupId, groupName, t, locale, onClose }: 
             {saved && <span role="status">{t('tracking.saved')}</span>}
             {data.nextAt !== undefined && <small>{t('tracking.next', { time: date(data.nextAt) })}</small>}
           </div>
-        </section>}
+          </section>
+        </details>}
         {error && <span role="alert" className="dsh-invest-watchlist-dynamic-error">{error}</span>}
         <div className="dsh-invest-watchlist-track-actions">
           {data && <>

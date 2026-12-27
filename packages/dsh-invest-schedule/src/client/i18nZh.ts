@@ -29,6 +29,8 @@ export const DICT_ZH = {
   'insight.schedule': '每日定时生成',
   'insight.watch': '后台监控',
   'insight.next': '下次执行 {time}',
+  'insight.off': '未开启',
+  'insight.retry': '重试',
   'insight.rules': '勾选条件，达到或超过阈值时触发',
   'insight.any': '满足任一',
   'insight.everyRule': '同时满足',

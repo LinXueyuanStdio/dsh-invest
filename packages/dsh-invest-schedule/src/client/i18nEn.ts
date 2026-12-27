@@ -32,6 +32,8 @@ export const DICT_EN = {
   'insight.schedule': 'Daily delivery',
   'insight.watch': 'Background monitoring',
   'insight.next': 'Next run {time}',
+  'insight.off': 'Off',
+  'insight.retry': 'Retry',
   'insight.rules': 'Select conditions. Values at or above each threshold match.',
   'insight.any': 'Any condition',
   'insight.everyRule': 'All conditions',

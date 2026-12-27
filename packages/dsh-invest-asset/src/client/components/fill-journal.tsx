@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { AccountView, FillView } from 'dsh-invest-executor-api';
+import { formatMoney } from '../format.ts';
 import { tagsOf, type JournalNote } from '../../shared/review.ts';
 import type { Translate } from '../i18n.ts';
 import type { ReviewApi } from '../review-api.ts';
@@ -74,6 +75,9 @@ export function FillJournal({ api, session, account, fills, t, locale, onEditing
   const [day, selectDay] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const { accountId } = account;
+  const money = (value: string | null | undefined) => value?.trim() && Number.isFinite(Number(value))
+    ? formatMoney(Number(value), account.currency && account.currency !== 'mixed' ? account.currency + ' ' : '')
+    : '—';
   useEffect(() => () => { onEditing(false); }, [onEditing]);
   useEffect(() => {
     let active = true;
@@ -110,9 +114,9 @@ export function FillJournal({ api, session, account, fills, t, locale, onEditing
   return (
     <>
       <dl className="dsh-invest-asset-review-metrics">
-        <div><dt>{t('review.equity')}</dt><dd>{account.equity ?? '—'}</dd></div>
-        <div><dt>{t('review.booked')}</dt><dd>{account.realizedPnl ?? '—'}</dd></div>
-        <div><dt>{t('review.floating')}</dt><dd>{account.unrealizedPnl ?? '—'}</dd></div>
+        <div><dt>{t('review.equity')}</dt><dd>{money(account.equity)}</dd></div>
+        <div><dt>{t('review.booked')}</dt><dd>{money(account.realizedPnl)}</dd></div>
+        <div><dt>{t('review.floating')}</dt><dd>{money(account.unrealizedPnl)}</dd></div>
       </dl>
       <div className="dsh-invest-asset-review-tools">
         <input type="search" disabled={!!editing} aria-label={t('review.search')} placeholder={t('review.search')} value={text}
@@ -131,11 +135,12 @@ export function FillJournal({ api, session, account, fills, t, locale, onEditing
       {rows.filter((row, i) => i < limit || row.id === editing).map(({ fill, id, symbol, note }) => (
         <article key={id} className="dsh-invest-asset-review-fill">
           <div className="dsh-invest-asset-review-line">
-            <strong>{symbol || fill.fillId}</strong>
+            <strong title={symbol}>{fill.instrument?.ticker || fill.fillId}</strong>
+            <small>{[fill.instrument?.venue, fill.instrument?.market].filter(Boolean).join(' · ')}</small>
             <time>{fill.time ? new Date(fill.time).toLocaleString(locale) : '—'}</time>
           </div>
           <div className="dsh-invest-asset-review-line">
-            <span>{fill.side ? t('review.' + fill.side) : '—'} {fill.qty} × {fill.price}
+            <span><strong>{fill.side ? t('review.' + fill.side) : '—'} {fill.qty}</strong> × {fill.price}
               {fill.fee !== undefined && ' · ' + t('review.fee') + ' ' + fill.fee}</span>
             {notes && editing !== id &&
               <Button variant="outline" disabled={!!editing} onClick={() => edit(id)}>{t(note ? 'review.edit' : 'review.add')}</Button>}

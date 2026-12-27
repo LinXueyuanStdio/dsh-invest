@@ -93,6 +93,7 @@
     "zod": "4.6.6"
   },
   "peerDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.1",
     "@deepseek-ai/schemastery": "^3.18.2",
     "dsh-invest": "workspace:^",
     "dsh-invest-me": "workspace:^",
@@ -100,6 +101,7 @@
     "react-dom": "^19.3.1"
   },
   "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-client-ui-primitives": { "optional": true },
     "react": {
       "optional": true
     },
@@ -108,6 +110,7 @@
     }
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "^3.20.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
