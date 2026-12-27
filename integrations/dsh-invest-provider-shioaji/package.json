@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-shioaji",
   "description": "永丰金证券 · 台股 · Shioaji SDK。仅实盘账户，支持限价委托。 | SinoPac Shioaji · Taiwan equities · Shioaji SDK. Live accounts only with limit orders.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

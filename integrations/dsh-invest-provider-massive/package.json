@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-massive",
   "description": "Massive 美股、指数、外汇、加密、期货和期权的历史行情、批量报价与可选推送，另提供美股资讯、基本面和宏观数据。需要 MASSIVE_API_KEY。 | Massive historical data, quotes and optional streaming for US equities, indices, FX, crypto, futures and options, plus news, fundamentals and macro data. Requires MASSIVE_API_KEY.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "module",
   "license": "MIT",
   "author": {

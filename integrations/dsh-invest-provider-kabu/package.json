@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-kabu",
   "description": "三菱 UFJ eSmart · 日股 · 本机 kabu Station。测试与实盘账户，支持限价委托。 | kabu Station · Japanese equities · local kabu Station. Test and live accounts with limit orders.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
