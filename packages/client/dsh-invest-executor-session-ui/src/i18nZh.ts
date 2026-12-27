@@ -159,6 +159,7 @@ export const DICT_ZH = {
   'executor.attention.title': '{count} 项待处理',
   'executor.attention.count': '待处理 {count}',
   'executor.foot.aria': '会话状态',
+  'executor.foot.countsCompact': '{turns}轮·{steps}步',
   'executor.foot.counts': '{turns} 轮 · {steps} 步',
   'executor.foot.clockAria': '距下次调度 {time}',
   'executor.foot.pnlAria': '总盈利 {amount}，总收益率 {rate}',

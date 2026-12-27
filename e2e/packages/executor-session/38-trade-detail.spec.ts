@@ -10,7 +10,10 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { openSeededExecutorSession, openTrading, persistWorkspaceView, seedJsonlSession, unique } from '../../support/trading.ts';
+import {
+  createExecutorSession, createStrategy, openDockTicket, openSeededExecutorSession, openTrading,
+  persistWorkspaceView, seedJsonlSession, startExecutorSession, unique,
+} from '../../support/trading.ts';
 import { workspaceDir } from '../../support/env.ts';
 
 const SPOT = { executorId: 'live:binance:spot', accountId: 'binance-live-spot', kind: 'spot', label: 'binance/spot' };
@@ -323,11 +326,43 @@ test.describe('US-38 交易详情', () => {
     await page.setViewportSize({ width: 390, height: 900 });
     await page.waitForTimeout(300);
     await expectLayout(2);
+    // 标题、连接状态和工具在同一行。底栏四个入口也不能换行。
+    const compact = await shell.evaluate((root) => {
+      const rect = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+      const title = rect('[data-session-title] h1');
+      const buttons = Array.from(root.querySelectorAll('[data-header-action], [data-dock-fold], [data-testid="session-equity-fit"]'));
+      const foot = root.querySelector('[data-session-foot]')!;
+      const entries = [...foot.querySelectorAll('[data-foot]')].map((node) => node.getBoundingClientRect());
+      return {
+        oneTitleLine: ['[data-header-action]', '[data-link-status]'].every((selector) => {
+          const box = rect(selector);
+          return box.top < title.bottom && box.bottom > title.top;
+        }),
+        squareButtons: buttons.every((node) => {
+          const box = node.getBoundingClientRect();
+          const svg = node.querySelector('svg')!.getBoundingClientRect();
+          return Math.abs(box.width - box.height) < 1
+            && Math.abs(svg.left + svg.width / 2 - box.left - box.width / 2) < 1
+            && Math.abs(svg.top + svg.height / 2 - box.top - box.height / 2) < 1;
+        }),
+        oneFooterLine: entries.length >= 4 && entries.every((entry) => entry.top === entries[0]!.top),
+        footerFits: foot.scrollWidth <= foot.clientWidth + 1,
+      };
+    });
+    expect(compact).toEqual({ oneTitleLine: true, squareButtons: true, oneFooterLine: true, footerFits: true });
+    await shell.screenshot({ path: testInfo.outputPath('session-390.png') });
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-390.png') });
     await focusBreakdown();
     await trade.screenshot({ path: testInfo.outputPath('breakdown-390.png') });
     await expectLayout(2);
     await dynamics.locator('[data-holdings]').evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    const firstRow = rows.first();
+    const details = await firstRow.locator('[data-position-details]').boundingBox();
+    const qty = await firstRow.locator('[data-field="qty"]').boundingBox();
+    expect(details!.y + details!.height).toBeLessThanOrEqual(qty!.y);
+    await firstRow.locator('[data-position-details]').click();
+    await expect(firstRow.locator('[data-executor-ui-slot="position"]')).toBeVisible();
+    await firstRow.locator('[data-position-details]').click();
     await trade.screenshot({ path: testInfo.outputPath('holdings-390.png') });
     const ledgerScroll = trade.locator('[data-account-ledger-scroll]');
     await expect(ledgerScroll).toBeVisible();
@@ -360,5 +395,36 @@ test.describe('US-38 交易详情', () => {
     await trade.screenshot({ path: testInfo.outputPath('breakdown-dark.png') });
     await setTheme(page, false);
     await page.waitForTimeout(200);
+  });
+});
+
+test.describe('执行会话触屏布局', () => {
+  test.use({ hasTouch: true, locale: 'zh-CN' });
+
+  test('窄屏下数量加减键居中，摘要不遮住输入框', async ({ page }, testInfo) => {
+    test.setTimeout(160_000);
+    await openTrading(page);
+    const strategy = await createStrategy(page, unique('e2e-mobile'), 'A-share paper', '600022', '10000', 'tencent');
+    await createExecutorSession(page, 'A-share paper', 'human-approval', { executorId: 'paper:tencent:stock', cash: '320000' }, strategy);
+    await startExecutorSession(page);
+    const ticket = await openDockTicket(page);
+    await page.setViewportSize({ width: 390, height: 850 });
+    const qty = ticket.locator('[data-ticket-qty]');
+    await qty.fill('100');
+    const increase = ticket.locator('[data-ticket-qty-inc]');
+    const decrease = ticket.locator('[data-ticket-qty-dec]');
+    await increase.tap();
+    await expect(qty).toHaveValue('200');
+    await decrease.tap();
+    await expect(qty).toHaveValue('100');
+    const input = await qty.boundingBox();
+    for (const step of [decrease, increase]) {
+      const box = await step.boundingBox();
+      expect(box!.height).toBe(box!.width);
+      expect(Math.abs(box!.y + box!.height / 2 - input!.y - input!.height / 2)).toBeLessThan(1);
+    }
+    const summary = await ticket.locator('[data-ticket-summary]').boundingBox();
+    expect(input!.y + input!.height).toBeLessThanOrEqual(summary!.y);
+    await page.locator('[data-session-shell]').screenshot({ path: testInfo.outputPath('session-ticket-390.png') });
   });
 });

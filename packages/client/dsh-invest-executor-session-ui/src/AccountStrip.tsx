@@ -1,6 +1,7 @@
 import type { AccountView } from 'dsh-invest-executor-api';
 import type { ReactElement } from 'react';
-import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
+import { numeric } from './account-ledger.ts';
+import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { modeLabel } from './labels.ts';
 import { venueColor } from './venue.ts';
 
@@ -68,7 +69,7 @@ export function AccountStrip({ t = LOCAL_TRANSLATE, accounts, label, mode, selec
               </span>
               <span className="dsh-invest-executor-session-dock-account-copy">
                 <b>{account.label}</b>
-                <small>{modeLabel(t, account.mode)} · {account.equity === null ? t('executor.account.unreadEquity') : `${account.equity} ${account.currency ?? ''}`}</small>
+                <small>{modeLabel(t, account.mode)} · {account.equity === null ? t('executor.account.unreadEquity') : `${money(t, numeric(account.equity))} ${account.currency ?? ''}`}</small>
               </span>
               <span className="dsh-invest-executor-session-dock-account-check" aria-hidden="true">{active ? '✓' : ''}</span>
             </button>

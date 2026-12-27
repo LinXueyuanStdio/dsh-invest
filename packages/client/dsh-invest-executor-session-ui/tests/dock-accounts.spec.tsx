@@ -38,6 +38,15 @@ it('puts a single-select account strip in the order tab and selects its executor
   view.unmount();
 });
 
+it('formats fractional account equity before showing it in the dock', () => {
+  const ui = createSessionUiState({ executorIds: executors.map((entry) => entry.executorId) });
+  const view = dock({ ...ui, dockTab: 'order' }, {
+    accounts: [account('a1', executors[0]!.executorId, 'CNY', '120590.79999999999')],
+  });
+  expect(view.query('[data-dock-account]')?.textContent).toContain('120,590.80 CNY');
+  view.unmount();
+});
+
 it('puts a multi-select account strip with select-all in the positions and orders tabs', async () => {
   const onSetPositionAccounts = vi.fn();
   const onSetOrderAccounts = vi.fn();

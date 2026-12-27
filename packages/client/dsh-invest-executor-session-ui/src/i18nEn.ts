@@ -152,6 +152,7 @@ export const DICT_EN = {
   'executor.attention.title': '{count} items need attention',
   'executor.attention.count': 'Attention {count}',
   'executor.foot.aria': 'Session status',
+  'executor.foot.countsCompact': '{turns}T · {steps}S',
   'executor.foot.counts': '{turns} turns · {steps} steps',
   'executor.foot.clockAria': 'Next tick in {time}',
   'executor.foot.pnlAria': 'Total P&L {amount}, total return {rate}',

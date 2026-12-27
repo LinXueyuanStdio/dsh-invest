@@ -90,7 +90,7 @@ export function SessionHeader({
             </button>
           )}
           <div className="dsh-invest-executor-session-title-copy">
-            <h1>{view.title === '' ? t('executor.header.defaultTitle') : view.title}</h1>
+            <h1 title={view.title}>{view.title === '' ? t('executor.header.defaultTitle') : view.title}</h1>
           </div>
         </div>
         <AgentLinkBadge

@@ -105,7 +105,7 @@ export const SESSION_UI_CSS = `
   margin: 0;
   min-width: 0;
   max-width: 100%;
-  /* 设计稿允许标题换行：窄栏里不把组合名截成省略号。 */
+  /* 宽屏允许组合名自然换行。 */
   overflow-wrap: anywhere;
   color: var(--ex-text);
   font-size: 15px;
@@ -2059,8 +2059,7 @@ export const SESSION_UI_CSS = `
   box-sizing: border-box;
   min-height: 0;
   max-height: 100%;
-  /* 把 dock 与 footer 之间的 4px 留在 stage 内，避免窄屏 footer 换行时 dock 的
-     下边距被 stage 的 overflow 裁掉，看上去像贴住 clock 行。 */
+  /* 把 dock 与 footer 之间的间距留在 stage 内。 */
   padding-bottom: 4px;
   pointer-events: none;
 }
@@ -2254,10 +2253,12 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-foot {
   flex: 0 0 auto;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  justify-content: center;
-  gap: 3px 14px;
+  justify-content: safe center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 14px;
   margin-top: 0;
   padding: 0 12px 4px;
   color: var(--ex-dim);
@@ -2265,6 +2266,7 @@ export const SESSION_UI_CSS = `
   font-variant-numeric: tabular-nums;
 }
 .dsh-invest-executor-session-foot-item {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -2727,22 +2729,47 @@ export const SESSION_UI_CSS = `
 }
 @container (max-width: 560px) {
   .dsh-invest-executor-session-stage { --ex-composer-side-gap: 8px; }
-  .dsh-invest-executor-session-header { padding: 10px 12px 0; }
-  .dsh-invest-executor-session-title-line { flex-wrap: wrap; }
-  .dsh-invest-executor-session-title-main { flex: 1 1 100%; }
-  .dsh-invest-executor-session-title-copy { flex: 1 1 auto; }
-  .dsh-invest-executor-session-title-line h1 { max-width: 100%; font-size: 14.5px; }
-  .dsh-invest-executor-session-tabs-row { gap: 8px 12px; margin-top: 10px; }
-  .dsh-invest-executor-session-action-button { padding: 0 6px; }
+  .dsh-invest-executor-session-header { min-height: 0; padding: 5px 10px 0; }
+  .dsh-invest-executor-session-title-line { gap: 6px; min-height: 36px; }
+  .dsh-invest-executor-session-title-main { gap: 3px; }
+  .dsh-invest-executor-session-title-line h1 {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 14.5px;
+  }
+  .dsh-invest-executor-session-title-line .dsh-invest-executor-session-status { min-height: 0; min-width: 0; padding: 0 6px; }
+  .dsh-invest-executor-session-title-line button.dsh-invest-executor-session-status { height: 26px; }
+  .dsh-invest-executor-session-header-actions { gap: 6px; }
+  .dsh-invest-executor-session-header-action, .dsh-invest-executor-session-dock-fold { position: relative; }
+  .dsh-invest-executor-session-header-action::before,
+  .dsh-invest-executor-session-back::before,
+  .dsh-invest-executor-session-dock-fold::before { content: ""; position: absolute; inset: -3px; }
+  .dsh-invest-executor-session-header .dsh-invest-executor-session-back,
+  .dsh-invest-executor-session-header .dsh-invest-executor-session-header-action {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+  }
+  .dsh-invest-executor-session-header .dsh-invest-executor-session-back { left: 0; margin-left: -6px; }
+  .dsh-invest-executor-session-back svg, .dsh-invest-executor-session-header-action svg { width: 18px; height: 18px; }
+  .dsh-invest-executor-session-tabs-row { gap: 8px; margin-top: 2px; }
+  .dsh-invest-executor-session-tabs { gap: 16px; }
+  .dsh-invest-executor-session-tabs-scroll { mask-image: linear-gradient(to right, black calc(100% - 12px), transparent); }
+  .dsh-invest-executor-session-tabs-actions { height: 36px; }
+  .dsh-invest-executor-session-tabs-row .dsh-invest-executor-session-tab-button { min-height: 36px; min-width: 0; }
+  .dsh-invest-executor-session-tabs-row .dsh-invest-executor-session-tab-chevron-btn,
+  .dsh-invest-executor-session-tabs-row .dsh-invest-executor-session-tabs-more { min-width: 0; min-height: 0; width: 28px; height: 32px; }
+  .dsh-invest-executor-session-tabs-row .dsh-invest-executor-session-action-button { min-height: 0; height: 30px; padding: 0 7px; }
   .dsh-invest-executor-session-body .dsh-invest-executor-session-pane { padding: 12px 12px calc(var(--ex-composer-height, 0px) + var(--ex-pane-bottom-gap, 12px)); }
   .dsh-invest-executor-session-chat-bubble { max-width: 80%; }
   .dsh-invest-executor-session-chat-row[data-align="end"] .dsh-invest-executor-session-chat-bubble { max-width: 74%; }
   .dsh-invest-executor-session-chat-aside { flex-basis: 24%; max-width: 30%; }
   .dsh-invest-executor-session-dock { margin: 8px auto 0; border-radius: var(--ex-radius-panel); }
   .dsh-invest-executor-session-dock-body { max-height: min(62vh, 520px); }
-  .dsh-invest-executor-session-dock-bar { min-height: 40px; padding: 3px 6px; gap: 5px; }
-  .dsh-invest-executor-session-dock-tabs { gap: 10px; }
-  .dsh-invest-executor-session-dock-tabs button { font-size: 13px; }
   .dsh-invest-executor-session-executor-trigger { padding-left: 4px; font-size: 12px; }
   .dsh-invest-executor-session-executor-name,
   .dsh-invest-executor-session-executor-kind { font-size: 12px; }
@@ -2870,6 +2897,45 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-dock-tabs button:hover { background: transparent; color: var(--ex-text); }
 .dsh-invest-executor-session-dock-tabs button[aria-selected="true"] { background: transparent; color: var(--ex-text); font-weight: 600; }
 .dsh-invest-executor-session-dock-tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ex-blue); }
+
+.dsh-invest-executor-session-foot-compact { display: none; }
+@container (max-width: 560px) {
+  .dsh-invest-executor-session-composer-seat { padding-bottom: 2px; }
+  .dsh-invest-executor-session-dock-bar { min-height: 40px; gap: 6px; }
+  .dsh-invest-executor-session-dock-bar .dsh-invest-executor-session-dock-fold {
+    width: 34px;
+    height: 34px;
+    min-width: 0;
+    min-height: 0;
+    background: transparent;
+  }
+  .dsh-invest-executor-session-dock-chevron, .dsh-invest-executor-session-dock-chevron svg { width: 17px; height: 17px; }
+  .dsh-invest-executor-session-dock-tabs button { height: 40px; min-width: 0; }
+  .dsh-invest-executor-session-dock-executor { max-width: 43%; }
+  .dsh-invest-executor-session-executor-picker { max-width: 100%; }
+  .dsh-invest-executor-session-executor-name { overflow: hidden; text-overflow: ellipsis; }
+  .dsh-invest-executor-session-foot { gap: 4px; padding: 0 6px 2px; justify-content: space-between; }
+  .dsh-invest-executor-session-foot .dsh-invest-executor-session-foot-item {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    height: 34px;
+    gap: 3px;
+    padding: 0 3px;
+    font-size: 11px;
+  }
+}
+@container (max-width: 440px) {
+  .dsh-invest-executor-session-foot-counts { display: none; }
+  .dsh-invest-executor-session-foot-compact { display: inline; }
+  .dsh-invest-executor-session-foot [data-foot="pnl"] > svg { display: none; }
+}
+@container (max-width: 360px) {
+  .dsh-invest-executor-session-foot { gap: 2px; padding-inline: 4px; }
+  .dsh-invest-executor-session-foot .dsh-invest-executor-session-foot-item { padding-inline: 1px; }
+  .dsh-invest-executor-session-foot [data-foot="clock"] > svg,
+  .dsh-invest-executor-session-foot [data-foot="counts"] > svg { display: none; }
+}
 
 .dsh-invest-executor-session-chat-day { margin: 4px 0 4px 36px; color: var(--ex-dim); font-size: 10px; }
 .dsh-invest-executor-session-chat-turn-trigger { gap: 6px; }

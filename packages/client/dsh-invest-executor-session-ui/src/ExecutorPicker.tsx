@@ -1,7 +1,8 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { AccountView, ExecutorView } from 'dsh-invest-executor-api';
 import { useState, type ReactElement } from 'react';
-import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
+import { numeric } from './account-ledger.ts';
+import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorName, kindLabel, modeLabel } from './labels.ts';
 import { createSessionUiState, executorPickerState } from './state.ts';
 import { venueColor } from './venue.ts';
@@ -113,7 +114,7 @@ export function ExecutorPicker({ t = LOCAL_TRANSLATE, executors, accounts = [], 
                 </span>
                 {account === undefined ? null : (
                   <span className="dsh-invest-executor-session-executor-row-balance">
-                    {account.equity === null ? t('executor.picker.unread') : `${account.equity} ${account.currency ?? ''}`}
+                    {account.equity === null ? t('executor.picker.unread') : `${money(t, numeric(account.equity))} ${account.currency ?? ''}`}
                   </span>
                 )}
               </label>

@@ -201,7 +201,9 @@ export const TICKET_CSS = `
 }
 .dsh-invest-ticket-size-input input::placeholder { color: var(--tk-dim); }
 .dsh-invest-ticket-size-input > span { flex: 0 0 auto; color: var(--tk-dim); font-size: 10px; white-space: nowrap; }
-.dsh-invest-ticket-size-step {
+.dsh-invest-ticket .dsh-invest-ticket-size-step {
+  min-width: 0;
+  min-height: 0;
   flex: 0 0 auto;
   display: grid;
   place-items: center;
@@ -511,11 +513,22 @@ export const TICKET_CSS = `
 @container (max-width: 448px) {
   .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .dsh-invest-ticket-book { min-height: 0; }
+  .dsh-invest-ticket-symbol-row .dsh-invest-ticket-symbol-open,
+  .dsh-invest-ticket-symbol-row .dsh-invest-ticket-symbol-trigger { min-width: 0; min-height: 0; }
+  .dsh-invest-ticket-symbol-open svg { width: 16px; height: 16px; }
+  .dsh-invest-ticket-type .dsh-invest-ticket-type-option,
+  .dsh-invest-ticket-side button { min-height: 0; height: 30px; }
+  /* 窄屏上摘要可能高过半张票，跟随表单滚动，避免遮住数量输入。 */
+  .dsh-invest-ticket-footer { position: static; }
+  .dsh-invest-ticket-size { padding: 6px; }
+  .dsh-invest-ticket-size-input { gap: 4px; }
+  .dsh-invest-ticket-size-input input { font-size: 17px; text-align: center; line-height: 1.3; }
+  .dsh-invest-ticket .dsh-invest-ticket-size-step { position: relative; width: 30px; height: 30px; font-size: 19px; }
+  .dsh-invest-ticket-size-step::after { content: ""; position: absolute; inset: -5px -3px; }
+  .dsh-invest-ticket-price { min-height: 36px; box-sizing: border-box; padding: 4px 6px; gap: 4px; }
 }
 @container (max-width: 380px) {
   .dsh-invest-ticket-tpsl-fields { grid-template-columns: 1fr; }
-  .dsh-invest-ticket-size-input input { font-size: 22px; }
-  .dsh-invest-ticket-size-step { width: 22px; height: 22px; }
 }
 @container (max-width: 320px) {
   .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr); }

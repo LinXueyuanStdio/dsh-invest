@@ -7374,13 +7374,22 @@ const CSS = `
   font-weight: 500;
 }
 
+@media (pointer: coarse) {
+  .dsh-invest-session-equity .dsh-invest-session-equity-account { height: 40px; }
+  .dsh-invest-session-equity .dsh-invest-session-equity-fit { width: 40px; height: 40px; }
+  .dsh-invest-session-equity-range button { min-width: 40px; height: 40px; }
+}
+
 @container (max-width: 520px) {
-  .dsh-invest-session-equity-head { padding: 10px 12px 8px; }
+  .dsh-invest-session-equity-head { padding: 8px 12px 6px; gap: 5px; }
+  .dsh-invest-session-equity .dsh-invest-session-equity-account { min-height: 0; height: 32px; }
+  .dsh-invest-session-equity .dsh-invest-session-equity-fit { min-width: 0; min-height: 0; width: 34px; height: 34px; }
+  .dsh-invest-session-equity-fit svg { width: 17px; height: 17px; }
   .dsh-invest-session-equity-hero { gap: 4px 8px; padding: 0 12px 8px; }
   .dsh-invest-session-equity-latest { font-size: 25px; }
   .dsh-invest-session-equity-tools { flex: 1 1 100%; }
   .dsh-invest-session-equity-range { flex: 1; }
-  .dsh-invest-session-equity-range button { flex: 1; }
+  .dsh-invest-session-equity-range button { flex: 1; min-width: 0; min-height: 0; height: 30px; padding: 0 4px; }
   .dsh-invest-session-equity-plot { padding: 0 8px; }
   .dsh-invest-session-equity-canvas { height: 164px; }
 }
@@ -7392,12 +7401,6 @@ const CSS = `
   .dsh-invest-session-equity-stat:nth-child(n + 3) {
     border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.12));
   }
-}
-
-@media (pointer: coarse) {
-  .dsh-invest-session-equity .dsh-invest-session-equity-account { height: 40px; }
-  .dsh-invest-session-equity .dsh-invest-session-equity-fit { width: 40px; height: 40px; }
-  .dsh-invest-session-equity-range button { min-width: 40px; height: 40px; }
 }
 
 .dsh-invest-session-columns {

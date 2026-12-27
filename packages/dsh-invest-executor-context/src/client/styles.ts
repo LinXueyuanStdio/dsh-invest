@@ -363,6 +363,7 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-heading button[data-clear-position-filter] { color: var(--ctx-info); }
 .dsh-invest-executor-context[data-executor-dynamics] button[data-position-limit] { width: 100%; min-height: 36px; color: var(--ctx-muted); font-size: 12px; }
 .dsh-invest-executor-context-position button[data-position-details] { white-space: nowrap; }
+.dsh-invest-executor-context-position button[data-position-details] svg { display: none; }
 .dsh-invest-executor-context-holdings li > :nth-child(2) { margin-bottom: 12px; }
 .dsh-invest-executor-context-activity > section { min-width: 0; }
 .dsh-invest-executor-context-activity h3 { padding-bottom: 8px; }
@@ -391,23 +392,57 @@ export const DYNAMICS_CSS = `
   .dsh-invest-executor-context-composition { grid-template-columns: 1fr; gap: 4px; }
   .dsh-invest-executor-context-composition .dsh-invest-executor-context-act-donut { justify-self: center; }
   .dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-legend button { min-height: 40px; }
-  .dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-heading .dsh-invest-executor-context-switch button { min-height: 34px; }
+  .dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-heading .dsh-invest-executor-context-switch button { min-height: 30px; }
 }
 @container dsh-invest-act-root (max-width: 560px) {
   .dsh-invest-executor-context-position[data-position-head] { display: none; }
   .dsh-invest-executor-context-position {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    padding: 12px 0;
-    gap: 8px;
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.12fr) minmax(0, .94fr) auto;
+    padding: 9px 0;
+    gap: 6px 4px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
     border-top: 1px solid var(--ctx-line);
   }
   .dsh-invest-executor-context-holdings li { border-bottom: 0; }
-  .dsh-invest-executor-context-symbol { grid-column: span 2; }
-  .dsh-invest-executor-context-position [data-field="pnl"] { grid-column: 3; grid-row: 1; }
-  .dsh-invest-executor-context-position [data-field="qty"] { text-align: left; }
+  .dsh-invest-executor-context-symbol { grid-column: 1 / 3; gap: 6px; }
+  .dsh-invest-executor-context-symbol i { margin-top: 6px; }
+  .dsh-invest-executor-context-symbol > div { min-width: 0; }
+  .dsh-invest-executor-context-symbol :is(button, b) { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; }
+  .dsh-invest-executor-context-symbol :is(button, b) small { margin: 0; font-weight: 400; }
+  .dsh-invest-executor-context-position [data-field] { min-width: 0; align-self: start; }
   .dsh-invest-executor-context-position [data-field] > small:first-child { display: block; margin: 0 0 2px; }
-  .dsh-invest-executor-context-position [data-field="more"] { grid-column: 1 / -1; }
-  .dsh-invest-executor-context-position [data-field="more"]:empty { display: none; }
+  .dsh-invest-executor-context-position [data-field="pnl"] {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: center;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    column-gap: 4px;
+  }
+  .dsh-invest-executor-context-position [data-field="pnl"] > small:first-child { margin: 2px 0 0; }
+  .dsh-invest-executor-context-pos-pnl { order: -1; flex-basis: 100%; font-size: 14px; }
+  .dsh-invest-executor-context-position [data-field="qty"] { grid-row: 2; grid-column: 1; text-align: left; }
+  .dsh-invest-executor-context-position [data-field="mark"] { grid-row: 2; grid-column: 2; }
+  .dsh-invest-executor-context-position [data-field="value"] { grid-row: 2; grid-column: 3 / -1; }
+  .dsh-invest-executor-context-position [data-field="more"] { grid-column: 4; grid-row: 1; align-self: center; }
+  .dsh-invest-executor-context[data-executor-dynamics] .dsh-invest-executor-context-position button[data-position-details] {
+    display: grid;
+    position: relative;
+    place-items: center;
+    box-sizing: border-box;
+    width: 34px;
+    height: 34px;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+  }
+  .dsh-invest-executor-context-position button[data-position-details]::before { content: ""; position: absolute; inset: -3px; }
+  .dsh-invest-executor-context-position button[data-position-details] span { display: none; }
+  .dsh-invest-executor-context-position button[data-position-details] svg { display: block; }
+  .dsh-invest-executor-context-position button[data-position-details][aria-expanded="true"] svg { transform: rotate(180deg); }
   .dsh-invest-executor-context-attention > div { grid-template-columns: 1fr auto; }
   .dsh-invest-executor-context-attention > div > span:first-of-type { grid-column: 1 / -1; grid-row: 2; }
 }
