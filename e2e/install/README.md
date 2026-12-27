@@ -6,9 +6,9 @@ pnpm --filter dsh-invest-provider-tencent-finance --filter dsh-invest-provider-t
 DSH_E2E_PATH=e2e/install pnpm run e2e:run
 ```
 
-运行器自动使用 `DSH_E2E_INSTALL=core`。用例用 `pnpm pack` 打包当前代码，
+运行器自动使用 `DSH_E2E_INSTALL=core`。01、02 用例用 `pnpm pack` 打包当前代码，
 通过 `dsh plugin --profile web add` 逐个安装到临时 profile。每次加包后重新启动
-DSH。全程不装 workbench，不复用行情缓存，不加载仓库的 `.env`。
+DSH。前两个用例不装 workbench，不复用行情缓存，不加载仓库的 `.env`。
 
 ## 01 只安装核心包
 
@@ -40,3 +40,12 @@ DSH。全程不装 workbench，不复用行情缓存，不加载仓库的 `.env`
 
 截图在 `artifacts/e2e/results-*/install-*/`。纯核心桌面和窄屏对应 `core.png`、
 `core-narrow.png`，两组分步截图分别以 `none-` 和 `hk-` 开头，按表中顺序编号。
+
+## 03 在世界之后安装产业链
+
+独立 web profile 依次安装 npm 发布的 workbench 1.0.10、世界 0.1.5、产业链 0.1.1。
+检查两款应用的实际安装版本，再启动宿主，打开产业链并确认世界导航仍在。
+此用例需要访问 npm，走宿主 CLI，不覆盖插件市场的在线安装流程。
+
+GitHub Actions → E2E 手动运行时填 `suites=install`、`platforms=windows`、
+`grep=dsh-invest-app-industry-chain`。
