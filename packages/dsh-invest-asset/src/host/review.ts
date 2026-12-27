@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   REVIEW_PATH, type BalancePoint, type BalanceSample, type BalanceSeries, type JournalNote,
@@ -102,6 +102,19 @@ interface ReviewContext {
   get(name: string): unknown;
 }
 
+type ReviewSession = { header?: { cwd?: unknown } };
+
+async function sessionWorkspace(ctx: ReviewContext, id: string): Promise<unknown> {
+  const sessions = ctx.get('sessions') as { get?(id: string): ReviewSession | undefined } | undefined;
+  const cwd = sessions?.get?.(id)?.header?.cwd;
+  if (typeof cwd === 'string' && isAbsolute(cwd)) return cwd;
+  const query = ctx.get('sessionQuery') as {
+    filterSessions?(filters: { kind: 'id'; values: string[] }[]): Promise<readonly ReviewSession[]>;
+  } | undefined;
+  const rows = await query?.filterSessions?.([{ kind: 'id', values: [id] }]);
+  return rows?.[0]?.header?.cwd;
+}
+
 export function reviewRoute(store: Store, ctx: ReviewContext) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     if (req.url?.split('?')[0] !== REVIEW_PATH) return false;
@@ -131,12 +144,10 @@ export function reviewRoute(store: Store, ctx: ReviewContext) {
     try {
       const sid = req.headers['x-dsh-invest-session'];
       // 工作区只作 SQLite 中的分区键，文件位置永远由宿主确定。
-      let cwd = body.workspace;
-      if (cwd === undefined && typeof sid === 'string') {
-        const sessions = ctx.get('sessions') as { get?(id: string): { header?: { cwd?: string } } | undefined } | undefined;
-        cwd = sessions?.get?.(sid)?.header?.cwd;
-      }
-      if (typeof cwd !== 'string' || !cwd.trim() || cwd.length > 32_768 || cwd.includes('\0')) return reply(400);
+      // 会话已指定却无法解析时拒绝请求，不能用客户端残留的旧工作区读写。
+      if (sid !== undefined && !validId(sid)) return reply(400);
+      const cwd = sid === undefined ? body.workspace : await sessionWorkspace(ctx, sid);
+      if (typeof cwd !== 'string' || !isAbsolute(cwd) || cwd.length > 32_768 || cwd.includes('\0')) return reply(400);
       const scope = resolve(cwd);
       const { op, session, account, note, samples } = body;
       if (op === 'capture') {

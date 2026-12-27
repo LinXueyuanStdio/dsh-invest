@@ -65,6 +65,41 @@ describe('资产历史与交易笔记', () => {
     expect(active).toBeUndefined();
   });
 
+  it.each(['active', 'persisted'])('会话 %s 的净值与笔记读写不受旧工作区路径影响', async (sid) => {
+    const a = join(home, 'A');
+    const b = join(home, 'B');
+    const route = reviewRoute(store, { get: (name) => name === 'sessions'
+      ? { get: (id: string) => id === 'active' ? { header: { cwd: a } } : undefined }
+      : name === 'sessionQuery' ? {
+        filterSessions: async (filters: { values: string[] }[]) => {
+          if (filters[0]?.values[0] === 'unknown') return [];
+          expect(filters).toEqual([{ kind: 'id', values: ['persisted'] }]);
+          return [{ header: { cwd: a } }];
+        },
+      } : undefined });
+    const server = createServer((req, res) => { void route(req, res); }).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    try {
+      const client = (path: string, id?: string) => createReviewApi(path, id, (url, init) => fetch(base + url, init as RequestInit));
+      const api = client(b, sid);
+      const note = { id: 'fill', text: 'A', tags: [] };
+      await client(b).write('session', 'account', { ...note, text: 'B' });
+      await api.write('session', 'account', note);
+      expect(await api.notes('session', 'account')).toEqual([note]);
+      expect(await client(a).notes('session', 'account')).toEqual([note]);
+      expect(await client(b).notes('session', 'account')).toEqual([{ ...note, text: 'B' }]);
+      api.capture([ACCOUNT_WIRE]);
+      expect((await api.history()).series).toHaveLength(1);
+      expect((await client(a).history()).series).toHaveLength(1);
+      expect((await client(b).history()).series).toEqual([]);
+      await expect(client(b, 'unknown').history()).rejects.toThrow();
+    } finally {
+      server.close();
+      await once(server, 'close');
+    }
+  });
+
   it('本机 HTTP 接口可从会话解析工作区，拒绝损坏的请求，支持逐笔保存和删除', async () => {
     const route = reviewRoute(store, { get: () => ({ get: (id: string) => id === 'slot' ? { header: { cwd: home } } : undefined }) });
     const server = createServer((req, res) => { void route(req, res); }).listen(0, '127.0.0.1');
