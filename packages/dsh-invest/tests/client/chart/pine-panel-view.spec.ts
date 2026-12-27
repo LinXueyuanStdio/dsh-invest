@@ -3,6 +3,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountPinePanel } from '../../../src/client/chart/pine-panel/view.ts';
+import { gridOf } from '../../../src/client/chart/pine-panel/comparison.ts';
 import { PINE_PANEL_SYNC_EVENT } from '../../../src/client/chart/pine-panel/events.ts';
 import type { PinePanelHost, PinePanelState, PineRunDetail } from '../../../src/client/chart/pine-panel/types.ts';
 import type { Report, Study } from '../../../src/shared/document.ts';
@@ -79,6 +80,7 @@ function fakeHost(overrides: Partial<PinePanelHost> = {}, snapshotReports: Repor
     applyStudy: vi.fn(async () => { calls.push('apply'); }),
     setStudyInputs: vi.fn(async () => {}),
     flushStudies: vi.fn(async () => {}),
+    compare: vi.fn(async () => { throw new Error('unexpected comparison'); }),
     stageRun: vi.fn(async () => {
       calls.push('stage');
       return {
@@ -102,6 +104,56 @@ function fakeHost(overrides: Partial<PinePanelHost> = {}, snapshotReports: Repor
 beforeEach(() => { document.body.replaceChildren(); });
 
 describe('mountPinePanel', () => {
+  it('策略比较组合多维网格，保留未编辑项，去重并限制范围', () => {
+    const fields = [
+      { key: 'x', title: 'X', defval: 2, type: 'int', min: 1, max: 30 },
+      { key: 'y', title: 'Y', defval: 1, type: 'float' },
+    ];
+    const grid = (x: string) => gridOf(fields, new Map([['x', x], ['y', '1,2.5']]), { flag: true }, (zh) => zh);
+    expect(grid('2，3,3')).toEqual([
+      { flag: true, x: 2, y: 2.5 }, { flag: true, x: 3, y: 1 }, { flag: true, x: 3, y: 2.5 },
+    ]);
+    for (const x of ['0', '31', '1.3', '2,', 'abc', Array.from({ length: 13 }, (_, i) => i + 1).join(',')]) {
+      expect(() => grid(x)).toThrow();
+    }
+  });
+
+  it('策略比较按样本内排名，回填参数只修改草稿', async () => {
+    const metric = (totalReturnPct: number) => ({
+      totalReturnPct, sharpe: 1.2, sortino: 1.4, maxDrawdownPct: 2, trades: 5, finalEquity: 100000,
+    });
+    const host = fakeHost({
+      compare: vi.fn(async () => ({
+        instrument: 'ABC', timeframe: 'D', from: 10, to: 100, validationFrom: 80, count: 10,
+        rows: [2, 7, 3].map((v) => ({ metrics: metric(v), validation: metric(-v), warnings: [] })),
+      })),
+    });
+    const body = document.createElement('div');
+    const mounted = mountPinePanel({ ctx: { host: document.createElement('div') } as never, body, host, locale: 'zh' });
+    try {
+      const button = (id: string) => body.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
+      await vi.waitFor(() => expect(button('pine-run-top')?.disabled).toBe(false));
+      body.querySelector<HTMLButtonElement>('[data-pp="toggle-drawer"]')!.click();
+      await vi.waitFor(() => expect(button('pine-compare-open')?.disabled).toBe(false));
+      button('pine-compare-open')!.click();
+      expect(button('pine-compare-run')!.disabled).toBe(true);
+      const control = body.querySelector<HTMLInputElement>('[data-grid-key="length"]')!;
+      control.value = '10,20,30';
+      control.dispatchEvent(new Event('input'));
+      button('pine-compare-run')!.click();
+      await vi.waitFor(() => expect(body.querySelector('tbody')?.textContent).toContain('length=10'));
+      expect(host.compare).toHaveBeenCalledWith(expect.objectContaining({ inputs: { length: 20 } }),
+        { holdout: true, variants: [{ length: 10 }, { length: 30 }], peers: [] });
+      expect(body.querySelector('tbody')?.textContent).toContain('-7%');
+      body.querySelector<HTMLButtonElement>('tbody button')!.click();
+      expect(body.querySelector<HTMLInputElement>('[data-pp-input="length"]')?.value).toBe('10');
+      expect(host.stageRun).not.toHaveBeenCalled();
+      expect(host.applyStudy).not.toHaveBeenCalled();
+    } finally {
+      mounted.destroy();
+    }
+  });
+
   it('渲染标签、编辑器和状态行；运行按 stage → apply → commit 推进', async () => {
     const host = fakeHost() as PinePanelHost & { calls: string[] };
     const ctx = { host: document.createElement('div') };

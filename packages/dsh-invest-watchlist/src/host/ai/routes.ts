@@ -12,6 +12,7 @@
 import type { WatchlistScope } from 'dsh-invest/client/service';
 import { isLoopback, type DynamicRequestLike, type DynamicResponseLike, type SessionsLike } from '../dynamic.ts';
 import type { AiService } from './service.ts';
+import { WINDOWS } from '../../shared/judgments.ts';
 
 /** 路由前缀。 */
 export const AI_PREFIX = '/dsh-invest-watchlist/ai';
@@ -151,6 +152,16 @@ export async function handleAiRoute(
     scope = scopeOf(req, deps.sessions);
   } catch (error) {
     send(res, 400, { ok: false, code: 'bad-scope', message: error instanceof Error ? error.message : String(error) });
+    return true;
+  }
+  if (route === 'review') {
+    if (method !== 'POST') { send(res, 405, { ok: false, code: 'method-not-allowed' }); return true; }
+    const groupId = url.searchParams.get('groupId')?.trim();
+    const window = WINDOWS.find((n) => String(n) === url.searchParams.get('window'));
+    if (!groupId || !window) { send(res, 400, { ok: false, code: 'bad-args', message: 'groupId / window 无效' }); return true; }
+    const result = await deps.service.review(scope, groupId, window);
+    if (!result.ok) sendFailure(res, result);
+    else send(res, 200, result);
     return true;
   }
   if (route === 'values') {

@@ -2377,6 +2377,106 @@ const CSS = `
   border-color: color-mix(in srgb, var(--wl-accent) 45%, var(--wl-border));
 }
 
+.dsh-invest-watchlist-dynamic-inline-refresh + .dsh-invest-watchlist-dynamic-inline-refresh {
+  margin-left: 0;
+}
+
+.dsh-invest-watchlist-condition {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 70px minmax(0, 1fr) 28px;
+  gap: 6px;
+  align-items: center;
+}
+.dsh-invest-watchlist-dynamic-body { container-type: inline-size; }
+@container (max-width: 385px) {
+  .dsh-invest-watchlist-condition:has([data-screen-number]) { grid-template-columns: minmax(0, 1fr) 74px 28px; }
+  .dsh-invest-watchlist-condition [data-screen-number] { grid-column: 1 / -1; grid-row: 2; }
+  .dsh-invest-watchlist-condition > button:last-child { grid-column: 3; grid-row: 1; }
+}
+.dsh-invest-watchlist-condition [data-screen-number] { position: relative; min-width: 0; font-variant-numeric: tabular-nums; }
+.dsh-invest-watchlist-condition [data-screen-number] small { position: absolute; right: 0; top: 100%; white-space: nowrap; font-size: 11px; }
+.dsh-invest-watchlist-condition:has([data-screen-number]) { margin-bottom: 12px; }
+.dsh-invest-watchlist-dynamic-body [data-track-settings] summary { padding: 8px; cursor: pointer; background: var(--dsw-alias-bg-layer-2); border-radius: 6px; }
+.dsh-invest-watchlist-track-row > div { min-width: 0; overflow-wrap: anywhere; }
+.dsh-invest-watchlist-condition.is-sort {
+  align-items: end;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+.dsh-invest-watchlist-condition input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--wl-border);
+  padding: 6px;
+  background: transparent;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+}
+.dsh-invest-watchlist-judgment {
+  border-top: 1px solid var(--wl-border);
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-watchlist-judgment summary { cursor: pointer; }
+.dsh-invest-watchlist-judgment small { display: block; }
+.dsh-invest-watchlist-track-controls {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--wl-border);
+  background: var(--wl-bg-soft);
+  border-radius: 10px;
+}
+
+.dsh-invest-watchlist-track-toggle,
+.dsh-invest-watchlist-track-row,
+.dsh-invest-watchlist-track-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.dsh-invest-watchlist-track-toggle input {
+  background: var(--wl-bg);
+  border: 1px solid var(--wl-border);
+  border-radius: 6px;
+  padding: 4px;
+  color: inherit;
+  font: inherit;
+}
+
+.dsh-invest-watchlist-track-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-watchlist-track-actions button[aria-pressed="true"] {
+  border-color: var(--wl-accent);
+  color: var(--wl-accent);
+}
+
+.dsh-invest-watchlist-track-row {
+  padding: 0 2px 12px;
+  border-bottom: 1px solid var(--wl-border);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-watchlist-track-row > div:last-child {
+  text-align: end;
+  min-width: 30%;
+}
+
+.dsh-invest-watchlist-dynamic-body small {
+  display: block;
+  color: var(--wl-text-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
 .dsh-invest-watchlist-dynamic-inline-refresh:disabled {
   opacity: 0.6;
   cursor: default;

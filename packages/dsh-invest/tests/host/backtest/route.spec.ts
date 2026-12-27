@@ -10,7 +10,7 @@
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createBacktest, type Backtest } from '../../../src/host/backtest/index.ts';
 import { commitChartBacktest, readChartBacktest, runChartBacktest, type ChartBacktestDeps } from '../../../src/host/backtest/route.ts';
 import type { ChartsStore } from '../../../src/host/charts/index.ts';
@@ -141,6 +141,63 @@ async function readRun(name: string, file: string): Promise<string> {
 }
 
 describe('POST /charts/:slug/backtests', () => {
+  test('策略比较只取一次行情，所有参数共用相同分段，失败隔离且不生成回测文件', async () => {
+    const feed = fakeFeed(bars().reverse());
+    const read = vi.spyOn(feed, 'bars');
+    const original = strategyEngine();
+    const calls: number[][] = [];
+    const engine: IndicatorEngine = {
+      ...original,
+      async run(source, input, options) {
+        const len = Number(options?.inputs?.['len']);
+        if (len < 0) throw new Error('negative length');
+        calls.push([len, input[0]!.time, input.length]);
+        const output = await original.run(source, input);
+        return { ...output, strategy: {
+          ...output.strategy!,
+          equity: input.map((bar, i) => ({ time: bar.time, value: 100_000 + i * len })),
+        } };
+      },
+    };
+    const deps = await depsOf({ feed, engine });
+    const from = BASE + STEP;
+    const validationFrom = BASE + 8 * STEP;
+    const reply = await runChartBacktest(deps, 'main', {
+      study: 'draft', stage: true, source: STRATEGY_SOURCE, inputs: { len: 1 }, from, to: BASE + 10 * STEP,
+      comparison: { variants: [{ len: -1 }, { len: 2 }], holdout: true,
+        peers: [{ source: STRATEGY_SOURCE.replace('"S"', '"Peer"'), inputs: { len: 3 } }] },
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual([1, 2, 3].flatMap((len) => [[len, from, 7], [len, validationFrom, 3]]));
+    expect(reply).toMatchObject({ status: 200, body: {
+      from, validationFrom, count: 10, timeframe: '60', rows: [
+        { metrics: { finalEquity: 100006 }, validation: { finalEquity: 100002 } },
+        { error: expect.stringContaining('negative length') },
+        { metrics: { finalEquity: 100012 }, validation: { finalEquity: 100004 } },
+        { metrics: { finalEquity: 100018 }, validation: { finalEquity: 100006 } },
+      ],
+    } });
+    await expect(readdir(join(investDir(root), 'backtest'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  test('策略比较在读取行情前拦截无效或超限组合，样本不足时拒绝分段', async () => {
+    const feed = fakeFeed(bars(6));
+    const read = vi.spyOn(feed, 'bars');
+    const deps = await depsOf({ feed });
+    for (const variants of [[], Array(24).fill({}), [{ x: [1] }]]) {
+      const reply = await runChartBacktest(deps, 'main', {
+        study: 's1', comparison: { variants, peers: [], holdout: true },
+      });
+      expect(reply.status).toBe(400);
+    }
+    expect(read).not.toHaveBeenCalled();
+    const comparison = { variants: [{ x: 1 }], peers: [], holdout: true };
+    expect((await runChartBacktest(deps, 'main', { study: 's1', comparison })).status).toBe(400);
+    const full = await runChartBacktest(deps, 'main', { study: 's1', comparison: { ...comparison, holdout: false } });
+    expect(full).toMatchObject({ status: 200, body: { count: 6, rows: [{ metrics: {} }, { metrics: {} }] } });
+    expect(full.body).not.toHaveProperty('validationFrom');
+  });
+
   test('把图上策略写成可重放的运行目录,并返回策略账本的结果', async () => {
     const deps = await depsOf();
     const reply = await runChartBacktest(deps, 'main', { study: 's1' });

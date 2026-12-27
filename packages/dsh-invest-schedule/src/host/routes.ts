@@ -19,6 +19,7 @@
  */
 
 import type { ScheduleDetail, ScheduleView } from 'dsh-invest';
+import { insightRequestSchema, type InsightService } from './insights.ts';
 import type { ScheduleService, ScheduleErrorCode } from './service.ts';
 import type { DeclaredScheduleChild, DeclaredScheduleDetail, DeclaredScheduleSummary } from '../shared/declared.ts';
 import type { EventHit, EventSourceInfo } from '../shared/event-alert.ts';
@@ -27,7 +28,7 @@ import type { CreatePriceAlertInput, PriceAlertFilter, PriceAlertRule, UpdatePri
 import type { AgentSessionInfo } from '../shared/session-targets.ts';
 import { ruleInputOf } from './rule-input.ts';
 import { SCHEDULE_ROUTE_PREFIX } from '../shared/schedule.ts';
-import type { CreateScheduleInput, ScheduleFilter, ScheduleRuleInput, UpdateSchedulePatch } from '../shared/schedule.ts';
+import type { CreateScheduleInput, ScheduleFilter, UpdateSchedulePatch } from '../shared/schedule.ts';
 
 export { SCHEDULE_ROUTE_PREFIX };
 
@@ -96,6 +97,8 @@ function tasksValueOf(deps: ScheduleRouteDeps, filter: ScheduleFilter = 'all', s
 
 /** 路由依赖。 */
 export interface ScheduleRouteDeps {
+  readonly insights?: () => InsightService | undefined;
+  readonly workspace?: (sessionId: string) => string | undefined;
   /** 服务可能晚于路由就绪;每次请求现取,未就绪时回 503。 */
   readonly service: () => ScheduleService | undefined;
   /** 应用内置与 provider 的只读投影;缺席时按空表。 */
@@ -463,6 +466,34 @@ export async function handleScheduleRoute(
       write(req, res, 200, { ok: true, value: { sessions } });
     } catch (error) {
       fail(req, res, 500, 'sessions-unavailable', error instanceof Error ? error.message : String(error));
+    }
+    return true;
+  }
+
+  if (parts[0] === 'insights' && parts.length === 2 && (parts[1] === 'brief' || parts[1] === 'moves')) {
+    const insights = deps.insights?.();
+    if (method !== 'POST') { fail(req, res, 405, 'method', 'POST required'); return true; }
+    if (!insights) { fail(req, res, 503, 'not-ready', 'Watchlist service unavailable'); return true; }
+    const body = await readBody(req);
+    const parsed = insightRequestSchema.safeParse(body.status === 'ok' ? body.value : null);
+    if (!parsed.success) {
+      fail(req, res, body.status === 'too-large' ? 413 : 400, 'invalid-input', 'Invalid insight settings');
+      return true;
+    }
+    const session = req.headers?.['x-dsh-invest-session'];
+    const root = parsed.data.scope === 'workspace' && typeof session === 'string' ? deps.workspace?.(session) : undefined;
+    if (parsed.data.scope === 'workspace' && !root?.trim()) {
+      fail(req, res, 400, 'no-workspace', 'No active workspace');
+      return true;
+    }
+    try {
+      const value = await insights.request(parts[1], root ? { kind: 'workspace', workspace: root } : { kind: 'global' }, parsed.data);
+      write(req, res, 200, { ok: true, value });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (['busy', 'watchlist-unavailable', 'invalid-rule', 'group-missing'].includes(code)) {
+        fail(req, res, code === 'busy' ? 409 : 400, code, code);
+      } else fail(req, res, 500, 'insight-failed', 'Could not process watchlist insights');
     }
     return true;
   }

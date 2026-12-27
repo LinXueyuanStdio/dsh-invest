@@ -141,6 +141,60 @@ export const SCHEDULE_CSS = `
 }
 
 /* 单列发车板:全屏时也不铺满,行宽保持可扫。 */
+.dsh-invest-schedule-insight-form {
+  margin: 20px 0;
+  border: 1px solid var(--sch-line);
+  border-radius: 10px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+}
+
+.dsh-invest-schedule-insight-form legend {
+  color: var(--sch-ink-soft);
+  padding: 0 6px;
+}
+
+.dsh-invest-schedule-insight-form [data-insight-switch] { display: flex; gap: 8px; align-items: center; }
+.dsh-invest-schedule-insight-form .dsh-invest-schedule-chip { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.dsh-invest-schedule-insight-row {
+  max-width: 360px;
+  padding: 4px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.dsh-invest-schedule-insight-row .dsh-invest-schedule-input {
+  width: 88px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-schedule-insight-report {
+  background: var(--sch-surface);
+  padding: 14px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-schedule-insight-text {
+  margin-top: 8px;
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.dsh-invest-schedule-insight-history summary {
+  cursor: pointer;
+  border-bottom: 1px solid var(--sch-line);
+  padding: 10px 0;
+}
+
 .dsh-invest-schedule-board {
   min-width: 0;
   max-width: 900px;

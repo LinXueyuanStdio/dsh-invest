@@ -52,6 +52,14 @@ The stage model has one source of truth, `src/shared/stages.ts`, imported by bot
 What appears on screen depends on the installed sub-plugins and providers. Every empty or
 failed read has an assertable message instead of a blank panel or an endless spinner.
 
+## Pine optimization and strategy comparison
+
+Open a Pine script with `strategy()` in a chart, expand **Run**, and choose **Optimize & compare**. Enter comma-separated numeric values such as `5,10,20`. Each field adds a dimension to the grid. Blank fields retain their current values. You can also include strategies from other open tabs. Each batch accepts up to 24 candidates including the current inputs.
+
+All candidates use the same instrument, timeframe and bars. The default requests the last 1,000 bars. Date ranges request up to 5,000. Results show the actual coverage. By default, rankings use the first 70%. The remaining 30% runs independently with fresh capital, positions and indicator history. Check each script's capital and fees before comparing. Sort by return, Sharpe or drawdown. The JSON export includes scripts and parameters.
+
+**Use inputs** updates the active draft. Choose **Run** to apply it to the chart and record a report.
+
 ## Install
 
 ```bash

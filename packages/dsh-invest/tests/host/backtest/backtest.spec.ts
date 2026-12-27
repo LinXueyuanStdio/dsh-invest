@@ -41,12 +41,14 @@ import type {
 } from '../../../src/shared/indicator/engine.ts';
 
 let root: string;
+const hostCleanups: Array<() => void> = [];
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-backtest-'));
 });
 
 afterEach(async () => {
+  for (const dispose of hostCleanups.splice(0).reverse()) dispose();
   await rm(root, { recursive: true, force: true });
 });
 
@@ -1067,7 +1069,7 @@ interface CapturedApply {
  */
 function captureApply(): CapturedApply {
   const tools: CapturedApply['tools'] = [];
-  const cleanups: CapturedApply['cleanups'] = [];
+  const cleanups = hostCleanups;
   const captured: CapturedApply = {
     ctx: {
       effect(fn) {
@@ -1135,7 +1137,7 @@ describe('经 apply 注册的宿主动作', () => {
       expect((await readResult(NAME, base)).body.metrics.trades).toBe(2);
 
       // ctx.effect 注册:撤掉之后清单里就没有它了。
-      for (const dispose of [...captured.cleanups].reverse()) dispose();
+      for (const dispose of captured.cleanups.splice(0).reverse()) dispose();
       expect(await actionNames(tool)).not.toContain('backtest.run');
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;

@@ -31,7 +31,8 @@ export const HOST_BUILD = {
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest', '@deepseek-ai/*', 'zod'],
+  // 只把 dsh-invest/identity 的纯身份函数内联，宿主不参与子路径解析。
+  external: ['@deepseek-ai/*', 'zod'],
   charset: 'utf8',
 };
 

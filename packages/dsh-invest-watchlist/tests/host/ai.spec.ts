@@ -17,9 +17,12 @@ import type {
   WatchlistQuote,
 } from 'dsh-invest/client/service';
 import { normalizeAiColumns } from '../../src/shared/ai.ts';
+import { directionOf, judgmentStats } from '../../src/shared/judgments.ts';
+import { checkJudgment } from '../../src/host/ai/judgments.ts';
 import { createAiActions, registerAiActions } from '../../src/host/ai/actions.ts';
 import { registerWatchlistActions } from '../../src/host/actions.ts';
 import { createAiService } from '../../src/host/ai/service.ts';
+import { replaceGroupItems } from '../../src/host/dynamic.ts';
 import { computeMetric } from '../../src/host/ai/compute.ts';
 import type { LlmLike } from '../../src/host/dynamic.ts';
 
@@ -338,7 +341,88 @@ function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'dsh-watchlist-ai-'));
 }
 
+describe('AI 判断验证', () => {
+  const day = 86_400_000;
+  const bars = Array.from({ length: 6 }, (_, i) => ({ time: i * day, open: i ? 100 : 500, close: i === 5 ? 110 : 100, high: 500, low: 90 }));
+  it('仅识别明确的方向词，排除未结束的日线和覆盖不完整的起点', () => {
+    expect(directionOf('看涨')).toBe('up');
+    expect(directionOf('NEUTRAL')).toBe('wait');
+    expect(directionOf('看涨但可能下跌')).toBeUndefined();
+    const row = {
+      at: day / 2, id: 1, venue: 'm', ticker: 'a', column: 'c', provider: 'p', model: 'm',
+      instruction: 'q', version: 'v', direction: 'down', status: 'pending',
+    } as const;
+    expect(checkJudgment(row, bars, 5, 6 * day - 1).status).toBe('pending');
+    expect(checkJudgment(row, bars.slice(1), 5, 6 * day).status).toBe('unavailable');
+    expect(checkJudgment(row, [...bars].reverse(), 1, 6 * day).outcome).toMatchObject({ hit: false, changePct: 0 });
+    expect(checkJudgment(row, bars, 5, 6 * day).outcome).toMatchObject({ hit: false, open: 100, close: 110 });
+  });
+
+  it('刷新留样，按周期分别结算；重启并移出成员后仍可读取，观望不计命中率', async () => {
+    const dir = tempDir();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(day / 2);
+    const scope = { kind: 'global' } as const;
+    const column = { ...COLUMN, metrics: [{ ...METRIC, kind: 'text' as const, prompt: 'UP / DOWN / WAIT' }] };
+    const { service } = fakeService(docOf({ columns: [column] }));
+    const { llm } = fakeLlm((user) => user.includes('BTCUSDT') ? '{"value":"UP"}' : '{"value":"WAIT"}');
+    const read = vi.fn(async () => ({ bars, asOf: 6 * day }));
+    let ai = createAiService({ service, homeDir: dir, llm: () => llm,
+      marketWatch: () => ({ read, subscribe: vi.fn(), supports: vi.fn() }) });
+    try {
+      expect((await ai.refresh(scope, 'g', column.id)).ok).toBe(true);
+      const initial = await ai.review(scope, 'g', 5);
+      expect(initial.ok && judgmentStats(initial.rows)).toMatchObject({ pending: 1, wait: 1, n: 0 });
+      expect(read).not.toHaveBeenCalled();
+      clock.mockReturnValue(6 * day);
+      const reviewed = await ai.review(scope, 'g', 5);
+      expect(reviewed.ok && judgmentStats(reviewed.rows)).toMatchObject({ hits: 1, n: 1, rate: 100, wait: 1 });
+      expect(read).toHaveBeenCalledTimes(1);
+      ai.close();
+      service.get = async () => ({ ok: true, document: { ...docOf(), items: [] }, source: 'file' });
+      ai = createAiService({ service, homeDir: dir, llm: () => undefined });
+      await ai.values(scope, 'g');
+      const history = await ai.review(scope, 'g', 5);
+      expect(history.ok && history.rows.find((row) => row.direction === 'up')).toMatchObject({
+        ticker: 'BTCUSDT', at: day / 2, inputPrice: 100, outcome: { hit: true, start: day, end: 5 * day },
+      });
+      const unavailable = await ai.review(scope, 'g', 1);
+      expect(unavailable.ok && judgmentStats(unavailable.rows)).toMatchObject({ unavailable: 1, n: 0 });
+    } finally {
+      clock.mockRestore();
+      ai.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('AI 刷新与落盘', () => {
+  it('动态组换序保留 AI 值；移出后同代码不同市场不继承，重新入选也不复活', async () => {
+    const dir = tempDir();
+    const scope = { kind: 'global' } as const;
+    const original = docOf({ columns: [COLUMN] });
+    const [btc, eth] = original.items;
+    let document = original;
+    const { service } = fakeService(document);
+    service.get = async () => ({ ok: true, document, source: 'file' });
+    const { llm, calls } = fakeLlm((user) => user.includes('BTCUSDT') ? '{"value":72}' : '{"value":18}');
+    const ai = createAiService({ service, homeDir: dir, llm: () => llm });
+    try {
+      expect((await ai.refresh(scope, 'g', COLUMN.id)).ok).toBe(true);
+      document = { ...document, items: replaceGroupItems(document, 'g', [eth!, btc!], 20) };
+      const reordered = await ai.values(scope, 'g');
+      expect(reordered.ok && reordered.snapshot.values).toHaveLength(2);
+      document = { ...document, items: replaceGroupItems(document, 'g', [eth!, { ...btc!, market: 'swap' }], 30) };
+      document = { ...document, items: replaceGroupItems(document, 'g', [btc!, eth!], 40) };
+      const read = await ai.values(scope, 'g');
+      expect(read.ok && read.snapshot.values).toEqual([expect.objectContaining({ membershipId: eth!.id, num: 18 })]);
+      expect(document.items[0]?.id).not.toBe(btc!.id);
+      expect(calls()).toBe(2);
+    } finally {
+      ai.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('each:每个标的一次调用;值写库并带 computedAt', async () => {
     const dir = tempDir();
     try {

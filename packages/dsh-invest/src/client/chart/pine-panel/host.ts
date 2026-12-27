@@ -213,6 +213,9 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
         ms: Math.round(performance.now() - started),
       };
     },
+    async compare(request, comparison) {
+      return deps.backtest().compare({ ...request, slug: deps.slug, stage: true }, comparison);
+    },
     async stageRun(request: StagePineRunRequest): Promise<StagedPineRun> {
       return deps.backtest().run({
         slug: deps.slug,

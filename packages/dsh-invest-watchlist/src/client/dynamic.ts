@@ -8,6 +8,8 @@
  */
 
 import type { FetchLike } from './api.ts';
+import type { ScreenDefinition, ScreenMatch, ScreenSlot } from '../shared/screener.ts';
+import type { TrackingSettings, TrackingSnapshot } from '../shared/tracking.ts';
 
 export interface DynamicModelInfo {
   readonly provider: string;
@@ -41,6 +43,17 @@ export interface DynamicOutcome {
   readonly csvPath?: string;
 }
 
+export interface TrackingApi {
+  tracking(groupId: string, offset?: number, settings?: TrackingSettings): Promise<
+    { ok: true; data: TrackingSnapshot } | { ok: false; message: string }
+  >;
+}
+
+export interface ScreenApi {
+  markets(): Promise<{ ok: true; slots: ScreenSlot[] } | { ok: false; message: string }>;
+  preview(screen: ScreenDefinition): Promise<{ ok: true; matches: ScreenMatch[] } | { ok: false; message: string }>;
+}
+
 export interface DynamicApi {
   models(): Promise<{
     ok: true;
@@ -72,7 +85,7 @@ function messageOf(payload: unknown, fallback: string): string {
 }
 
 /** 造动态分组客户端。 */
-export function createDynamicApi(options: Options): DynamicApi {
+export function createDynamicApi(options: Options): DynamicApi & TrackingApi & ScreenApi {
   const base = options.basePath ?? '/dsh-invest-watchlist/dynamic';
   const headers = (extra: Record<string, string> = {}): Record<string, string> => {
     const sessionId = options.sessionId?.();
@@ -119,6 +132,27 @@ export function createDynamicApi(options: Options): DynamicApi {
     };
   };
   return {
+    async markets() {
+      const result = await send('/markets', { method: 'GET', headers: headers() });
+      if (!result.ok) return result;
+      const slots = (result.payload as { slots?: ScreenSlot[] })?.slots;
+      return Array.isArray(slots) ? { ok: true, slots } : { ok: false, message: '市场目录不可用' };
+    },
+    async preview(screen) {
+      const result = await post('/screen', screen);
+      if (!result.ok) return result;
+      const matches = (result.payload as { matches?: ScreenMatch[] })?.matches;
+      return Array.isArray(matches) ? { ok: true, matches } : { ok: false, message: '无法读取筛选结果' };
+    },
+    async tracking(groupId, offset = 0, settings) {
+      const result = await post('/tracking', { groupId, offset, settings });
+      if (!result.ok) return result;
+      const data = result.payload as TrackingSnapshot;
+      if (!Array.isArray(data?.current) || !Array.isArray(data?.history) || !data.settings) {
+        return { ok: false, message: '动态跟踪结果无效' };
+      }
+      return { ok: true, data };
+    },
     async models() {
       const result = await send('/models', { method: 'GET', headers: headers() });
       if (!result.ok) return result;

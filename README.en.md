@@ -119,15 +119,23 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 | [Chain](#chain) (add-on) | Explore production stages, find listed companies by product and assemble 3D models |
 | [World](#world) (add-on) | Compare development indicators, stock indices and exchange rates on a globe |
 | Charting | Indicators, drawings, overlays, many charts |
-| Watchlist | Screening in one line, dynamic groups, AI columns, large tables |
-| Assets | Account or strategy view, exposure and P&L |
+| Watchlist | Natural language and rule-based screening, dynamic groups, AI columns and forecast review |
+| Assets | Account or strategy view, exposure and P&L, equity history and trade journal |
 | Trading | Executor Session, approvals, trajectory, order panel |
-| Strategies and backtests | Strategy files, backtest / paper / live, reproducible results |
-| Automation | Event alerts, price alerts, triggers |
+| Strategies and backtests | Strategy files, Pine optimization and strategy comparison, backtest / paper / live, reproducible results |
+| Automation | AI daily brief, watchlist signals, event alerts, price alerts, triggers |
 | Me | Settings, Token Plan, alerts and diagnostics |
 | Multi-market | One workspace, many accounts and strategies |
 | Pluggable | Data sources, exchanges, indicators, backtests, pages |
 | Agent | The same actions, a CLI, bundled skills |
+
+### From screening to review
+
+1. In **Watchlist → More → Stock screener**, preview matches and save a dynamic group. **Tracking & alerts** shows entries, exits, consecutive days and price changes since entry. You can schedule refreshes and enable membership alerts.
+2. Open **AI daily brief** or **Watchlist signals** under **Me**, choose the group and try a manual run. Scheduling is off by default and requires a running host.
+3. Open **More → AI forecast review** in the group to record new directional forecasts. Revisit once 1, 5 or 20 daily bars have completed to check the results.
+4. In the [Pine editor](packages/dsh-invest/README.en.md), open **Run → Optimize & compare**. By default the first 70% of bars determines ranking and the last 30% runs independently. Apply the selected inputs to your draft.
+5. Under **Assets**, use **Equity history** to inspect changes in account equity and P&L, or **Trade journal** to tag fills and add notes. Snapshots require a portfolio update while Assets is visible. Missing days remain blank.
 
 ## 📦 Install
 

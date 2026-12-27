@@ -8,6 +8,7 @@
  */
 
 import { SCHEDULE_ROUTE_PREFIX } from '../shared/constants.ts';
+import type { InsightKind, InsightSettings, InsightView } from '../shared/insights.ts';
 import type {
   CreateScheduleInput,
   ScheduleFilter,
@@ -87,7 +88,7 @@ function failureOf(payload: unknown, status: number): ApiFailure {
 /** 发一个 JSON 请求。 */
 async function request<T>(
   path: string,
-  init?: { readonly method?: string; readonly body?: unknown },
+  init?: { readonly method?: string; readonly body?: unknown; readonly sessionId?: string },
 ): Promise<ApiResult<T>> {
   let response: Response;
   try {
@@ -96,6 +97,7 @@ async function request<T>(
       headers: init?.body === undefined ? { accept: 'application/json' } : {
         accept: 'application/json',
         'content-type': 'application/json',
+        ...(init.sessionId ? { 'x-dsh-invest-session': init.sessionId } : {}),
       },
       ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });
@@ -127,6 +129,14 @@ async function request<T>(
  */
 export function listAgentSessions(): Promise<ApiResult<{ readonly sessions: readonly AgentSessionInfo[] }>> {
   return request('/agent-sessions');
+}
+
+/** 作用域由宿主按当前会话解析，不在请求体传文件夹。 */
+export function watchInsights(kind: InsightKind, sessionId: string | undefined,
+  action: 'read' | 'run' | 'save', locale: 'zh' | 'en', settings?: InsightSettings): Promise<ApiResult<InsightView>> {
+  return request('/insights/' + kind, {
+    method: 'POST', sessionId, body: { scope: sessionId ? 'workspace' : 'global', action, locale, settings },
+  });
 }
 
 /** 造一个客户端。 */

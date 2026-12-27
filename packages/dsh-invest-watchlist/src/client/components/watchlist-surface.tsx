@@ -159,7 +159,7 @@ import {
   withAiColumnView,
   withoutAiColumnView,
 } from '../ai-columns.ts';
-import { aiContributionId, isAiColumnId, normalizeAiColumns } from '../../shared/ai.ts';
+import { AI_LIMITS, aiContributionId, isAiColumnId, normalizeAiColumns } from '../../shared/ai.ts';
 import { AiRefreshAllDialog } from './ai-refresh-all.tsx';
 import { AiRunPanel } from './ai-run-panel.tsx';
 
@@ -260,6 +260,10 @@ import {
 import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { createWatchlistResources } from '../resources.ts';
 import { DynamicGroupDialog, type DynamicGroupDialogProps, type DynamicGroupInitial } from './dynamic-group-dialog.tsx';
+import { TrackingDialog } from './tracking-dialog.tsx';
+import { isScreen } from '../../shared/screener.ts';
+import { ScreenerDialog } from './screener-dialog.tsx';
+import { JudgmentDialog } from './judgment-dialog.tsx';
 import { GroupDialog } from './group-dialog.tsx';
 import { GroupManager } from './group-manager.tsx';
 import { GroupTabStrip } from './group-tabs.tsx';
@@ -731,6 +735,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /** 批量刷新 AI 列的确认/进度弹窗。 */
   const [aiRefreshAllOpen, setAiRefreshAllOpen] = useState(false);
   const [dynamicOpen, setDynamicOpen] = useState(false);
+  const [screenOpen, setScreenOpen] = useState<DynamicGroupInitial | null | undefined>();
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [trackingId, setTrackingId] = useState<string>();
   /** 窄屏时表单在核心页面栈里；此时不画弹窗。 */
   const [dynamicPageOpen, setDynamicPageOpen] = useState(false);
   /** 压进页面栈的 entry id；用来在 Esc/系统返回已经退栈后恢复状态。 */
@@ -880,7 +887,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const detailFace = props.invest?.instrumentDetail;
   const detailUpColor = prefs.colorScheme === 'intl' ? '#0ecb81' : '#f6465d';
   const detailDownColor = prefs.colorScheme === 'intl' ? '#f6465d' : '#0ecb81';
-  const detailLocale: 'zh' | 'en' = locale === 'en' ? 'en' : 'zh';
+  const displayLocale: 'zh' | 'en' = locale === 'en' ? 'en' : 'zh';
   const detailHosted = detailFace !== undefined && props.showDetail !== false;
   const detailWide = detailHosted && (panelWidth === 0 || panelWidth >= SPLIT_MIN_WIDTH);
   const detailNarrow = detailHosted && panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH;
@@ -1221,7 +1228,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     scopeKey: cacheKey,
     groupId: aiGroupId,
     active: aiColumns.length > 0 && props.visible && panelVisible,
-    locale: locale === 'en' ? 'en' : 'zh',
+    locale: displayLocale,
   });
   const positionsMode = activeGroup === GROUP_POSITIONS;
   const positionRead = usePositions(positionsSource, positionsMode, {
@@ -1414,9 +1421,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
 
   /** 当前选中的动态分组定义（普通分组为 undefined）。 */
   const activeDynamic = useMemo(() => {
-    const group = (document?.groups ?? []).find((one) => one.id === groupId);
+    const group = (document?.groups ?? []).find((one) => one.id === activeGroup);
     return group?.dynamic;
-  }, [document, groupId]);
+  }, [document, activeGroup]);
   /** 编辑指定动态分组时,表单要预填的字段。 */
   const dynamicInitialOf = useCallback((groupId: string): DynamicGroupInitial | undefined => {
     const group = (document?.groups ?? []).find((one) => one.id === groupId);
@@ -1478,7 +1485,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
 
   /*
    * 每进一次动态分组就刷新一次：换到该组、或面板重新可见都算一次进入。模型选了
-   * prompt 刷新路径的分组除外 —— 它每次刷新都要调模型，只能手动点刷新按钮。
+   * prompt 刷新路径的分组除外 —— 它每次刷新都要调模型，只在手动或定时刷新时运行。
    * 用分组 id 做闸，文档刷新回来的新对象不会让这里空转；正在跑的时候不抢占，
    * 等这一轮结束再由依赖变化接上。
    */
@@ -1797,6 +1804,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const narrow = panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH;
     const targetId = editing ? groupId ?? activeGroup : undefined;
     const edit = targetId === undefined ? undefined : dynamicInitialOf(targetId);
+    if (edit && isScreen(edit)) { setScreenOpen(edit); return; }
     dynamicFocusTab.current = targetId ?? activeGroup;
     if (narrow && props.pages !== undefined) {
       const face = {
@@ -2457,6 +2465,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
           icon: icon(createElement(Activity, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
         },
         {
+          id: 'ai:review',
+          label: t('judge.title'),
+        },
+        {
           id: 'ai:edit',
           label: t('columnMenu.aiEdit'),
           icon: icon(createElement(Pencil, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
@@ -2493,6 +2505,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     if (itemId === 'move:right') { void store.setView(moveColumn(view, columns, id, 1)); return; }
     if (itemId === 'ai:refresh' && aiColumn !== undefined) { void refreshAiColumn(aiColumn.id); return; }
     if (itemId === 'ai:run' && aiColumn !== undefined) { setAiRunDetail({ columnId: aiColumn.id }); return; }
+    if (itemId === 'ai:review') { setReviewOpen(true); return; }
     if (itemId === 'ai:edit' && aiColumn !== undefined) {
       setSettingsAiColumnId(aiColumn.id);
       setSettingsOpen(true);
@@ -2821,6 +2834,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   const moreMenuEntries: MenuEntry[] = [
     { id: 'columns', label: t('chrome.columns') },
+    { id: 'screen', label: t('screen.title') },
+    ...(aiGroupId === undefined ? [] : [{ id: 'ai-review', label: t('judge.title') }]),
     ...(aiColumns.length === 0 ? [] : [{ id: 'ai-refresh-all', label: t('aiRefresh.menu') }]),
     { id: 'rowmode', label: t('rowMode.rowMode'), submenu: rowModeMenuEntries },
     { id: 'filter', label: t('filter.title'), submenu: filterMenuEntries },
@@ -2829,6 +2844,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const runMoreAction = (id: string): void => {
     setMoreOpen(false);
     if (id === 'columns') { openSettings(); return; }
+    if (id === 'screen') { setScreenOpen(null); return; }
+    if (id === 'ai-review') { setReviewOpen(true); return; }
     if (id === 'ai-refresh-all') { setAiRefreshAllOpen(true); return; }
     // 子菜单的行模式/筛选选项(数据菜单不持有回调,统一在这里分派)。
     if (id.startsWith('mode:')) { setRowView({ mode: id.slice('mode:'.length) as RowMode }); return; }
@@ -2939,6 +2956,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       className: 'dsh-invest-watchlist-dynamic-inline-error',
       title: dynamicProblem,
     }, `${t('dynamic.failed')}: ${dynamicProblem}`),
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-dynamic-inline-refresh',
+    'data-testid': 'dynamic-tracking',
+    onClick: () => setTrackingId(activeGroup),
+  }, t('tracking.open')),
   createElement('button', {
     type: 'button',
     className: 'dsh-invest-watchlist-dynamic-inline-refresh',
@@ -3124,7 +3147,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       'aria-label': t('batch.open'),
       title: t('batch.open'),
       onClick: () => { openAddDialogRef.current(); },
-    }, createElement(Plus, { className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true' }))
+    }, createElement(PlusGlyph))
     : createElement('button', {
       type: 'button',
       className: 'dsh-invest-watchlist-icon-button',
@@ -3210,6 +3233,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       items: [
         { id: 'new', label: t('group.new'), icon: createElement(Plus, { size: 14, 'aria-hidden': 'true' }) },
         { id: 'dynamic', label: t('group.createDynamic'), icon: createElement(Plus, { size: 14, 'aria-hidden': 'true' }) },
+        { id: 'screen', label: t('screen.title') },
         { id: 'import', label: t('group.import') },
       ],
       listClassName: 'dsh-invest-watchlist-grouptabsmenu',
@@ -3217,6 +3241,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         setCreateOpen(false);
         if (id === 'new') { setGroupCreateOpen(true); return; }
         if (id === 'dynamic') { openDynamic(false); return; }
+        if (id === 'screen') { setScreenOpen(null); return; }
         if (id === 'import') void importDocument();
       },
       onClose: () => setCreateOpen(false),
@@ -3670,6 +3695,23 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         setTimeout(() => focusGroupTab(id), 0);
       },
     }),
+  screenOpen !== undefined ? createElement(ScreenerDialog, {
+    key: JSON.stringify([cacheKey, props.sessionId, screenOpen?.id]), api: dynamicApi,
+    ...(screenOpen ? { group: screenOpen } : {}), t, locale: displayLocale,
+    onSaved: (id: string) => { setScreenOpen(undefined); finishDynamic(id, t(screenOpen ? 'dynamic.updated' : 'dynamic.created')); },
+    onClose: () => setScreenOpen(undefined),
+  }) : null,
+  reviewOpen && aiGroupId !== undefined ? createElement(JudgmentDialog, {
+    key: JSON.stringify([cacheKey, props.sessionId, aiGroupId]), groupId: aiGroupId, name: aiGroup?.name ?? '',
+    api: aiApi, dynamicApi, t, locale: displayLocale, full: aiColumns.length >= AI_LIMITS.columns,
+    save: saveAiColumn, onClose: () => setReviewOpen(false),
+  }) : null,
+  trackingId !== undefined && activeGroup === trackingId && activeDynamic !== undefined
+    ? createElement(TrackingDialog, {
+      key: JSON.stringify([cacheKey, props.sessionId, trackingId]), groupId: trackingId, api: dynamicApi, t, locale: displayLocale,
+      groupName: groups.find((group) => group.id === trackingId)?.name ?? '',
+      onClose: () => setTrackingId(undefined),
+    }) : null,
   dynamicOpen && !dynamicPageOpen
     ? createElement(DynamicGroupDialog, {
       t,

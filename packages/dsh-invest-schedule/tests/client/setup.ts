@@ -2,6 +2,19 @@
  * jsdom 与 React 的测试环境准备。
  */
 
+import { createElement } from 'react';
+import { vi } from 'vitest';
+
+// 入口也会间接加载异动页，避免在 Node 中加载宿主组件依赖的 CSS。
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
+  Switch: ({ label, checked, onChange, disabled }: {
+    label: string; checked: boolean; onChange(value: boolean): void; disabled: boolean;
+  }) => createElement('button', {
+    type: 'button', role: 'switch', 'aria-label': label, 'aria-checked': checked, disabled,
+    onClick: () => onChange(!checked),
+  }),
+}));
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 if (typeof Element !== 'undefined' && typeof Element.prototype.scrollIntoView !== 'function') {

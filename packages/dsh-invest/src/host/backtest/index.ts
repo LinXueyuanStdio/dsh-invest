@@ -28,6 +28,9 @@ import { createHash } from 'node:crypto';
 import { open, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { ActionErrorCode } from '../../shared/actions.ts';
+import type { BacktestMetrics, ComparisonResult, ComparisonRow, StrategyCandidate } from '../../shared/backtest/comparison.ts';
+import { MAX_COMPARISON_ROWS } from '../../shared/backtest/comparison.ts';
+import type { FeedBar } from '../feed/index.ts';
 import type { Report, ReportSource } from '../../shared/document.ts';
 import type {
   IndicatorEngine,
@@ -124,14 +127,7 @@ export interface BacktestArgs {
  * 用类型别名而不是接口:`Report.metrics` 是 `Record<string, number>`,而接口不会
  * 获得隐式索引签名 —— 别名会,于是这里既保住逐键的类型检查,又能直接进报告。
  */
-export type BacktestMetrics = {
-  readonly finalEquity: number;
-  readonly totalReturnPct: number;
-  readonly maxDrawdownPct: number;
-  readonly sharpe: number;
-  readonly sortino: number;
-  readonly trades: number;
-};
+export type { BacktestMetrics };
 
 /** 净值曲线上的一个点。 */
 export interface BacktestEquityPoint {
@@ -211,6 +207,9 @@ export interface BacktestDeps {
 
 /** 回测执行体。 */
 export interface Backtest {
+  /** 比较只读行情，不写运行目录、报告或图表状态。 */
+  compare(bars: readonly FeedBar[], candidates: readonly StrategyCandidate[], holdout: boolean,
+    from?: number, to?: number): Promise<Omit<ComparisonResult, 'instrument' | 'timeframe'>>;
   /**
    * 跑一次回测。
    * @param args - 未校验的参数(`{ name, from?, to? }`);失败抛带 `code` 的错误。
@@ -1203,6 +1202,43 @@ export function createBacktest(deps: BacktestDeps): Backtest {
   };
 
   return {
+    async compare(bars, candidates, holdout, from, to) {
+      if (candidates.length < 2 || candidates.length > MAX_COMPARISON_ROWS) throw badArgs('比较组合数超出范围');
+      const engine = deps.indicatorEngines.get('pine');
+      if (!engine) throw actionError('engine-missing', '没有注册 Pine 回测引擎');
+      const range = sliceRange(sortedUnique(bars.map((bar, i) => {
+        const record: Record<string, unknown> = { ...bar, volume: bar.volume ?? 0 };
+        return readBar((column) => record[column], 'chart', i + 1);
+      })), from, to);
+      const split = holdout ? Math.floor(range.length * 0.7) : range.length;
+      if (split < 3 || (holdout && range.length - split < 3)) throw badArgs('比较区间过短，每段至少需要 3 根 K 线');
+      const sample = range.slice(0, split);
+      const validation = range.slice(split);
+      const rows: ComparisonRow[] = [];
+      // 串行运行，验证区间独立启动，训练段没有机会读取验证段的数据。
+      for (const { source, inputs } of candidates) {
+        const warnings = new Set<string>();
+        const evaluate = async (segment: readonly Bar[]): Promise<BacktestMetrics> => {
+          const output = await runEngine(engine, source, segment.map((bar) => ({ ...bar })), { ...inputs });
+          if (!output.strategy) throw badArgs('策略没有返回回测账本');
+          const { metrics } = settleStrategy(output.strategy, segment, { source, cash: DEFAULT_CASH, cashExplicit: false });
+          if (!Object.values(metrics).every(Number.isFinite)) throw badArgs('回测指标不是有限数');
+          for (const warning of output.warnings ?? []) warnings.add(warning.message);
+          return metrics;
+        };
+        try {
+          const metrics = await evaluate(sample);
+          const test = holdout ? await evaluate(validation) : undefined;
+          rows.push({ metrics, ...(test ? { validation: test } : {}), warnings: [...warnings] });
+        } catch (error) {
+          rows.push({ error: describeError(error) });
+        }
+      }
+      return {
+        from: range[0]!.time, to: range.at(-1)!.time, count: range.length, rows,
+        ...(holdout ? { validationFrom: validation[0]!.time } : {}),
+      };
+    },
     async stage(raw) {
       return (await stageWithTarget(raw)).staged;
     },

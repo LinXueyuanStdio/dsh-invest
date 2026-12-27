@@ -15,7 +15,10 @@
  * @module dsh-invest-schedule
  */
 
+import { isAbsolute, join } from 'node:path';
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
+import type { WatchlistHostService } from 'dsh-invest/client/service';
+import { InsightService } from './host/insights.ts';
 import type { ActionRegistry, InvestAlertStream, InvestMarketWatch, InvestOutboxService, InvestReadsService, InvestScheduleService } from 'dsh-invest';
 import { scheduleDomain, type ScheduleDomain } from './host/domain.ts';
 import { registerScheduleActions } from './host/actions.ts';
@@ -240,6 +243,8 @@ export function apply(ctx: HostCtx): void {
   let investMarketWatch: InvestMarketWatch | undefined;
   let investAlertStream: InvestAlertStream | undefined;
   let investOutbox: InvestOutboxService | undefined;
+  let insights: InsightService | undefined;
+  let defaultModel: { currentSelection?(): { provider?: string; model?: string } | undefined } | undefined;
   let disposeActions: (() => void) | undefined;
   const pendingHandlers = new Map<string, { readonly handler: ScheduleHandler; readonly title?: string }>();
   const changeListeners = new Set<() => void>();
@@ -537,6 +542,7 @@ export function apply(ctx: HostCtx): void {
   ctx.inject(['investSchedule'], (injected) => {
     coreScheduler = injected.get('investSchedule') as InvestScheduleService | undefined;
     if (service !== undefined && coreScheduler !== undefined) service.attachScheduler(coreScheduler);
+    insights?.attach(coreScheduler);
     /*
      * 内置声明的 nextAt/lastRun 由各自的 owner 现算，没有变更事件。宿主每分钟比
      * 一次投影，变了才叫醒 SSE 订阅者 —— 节拍留在后端，浏览器不轮询。
@@ -559,8 +565,40 @@ export function apply(ctx: HostCtx): void {
       stopDeclared?.();
       clearInterval(timer);
       coreScheduler = undefined;
+      insights?.attach(undefined);
       service?.attachScheduler(undefined);
     };
+  });
+
+  ctx.inject(['agentDefaultModel'], (injected) => {
+    defaultModel = injected.get('agentDefaultModel') as typeof defaultModel;
+    return () => { defaultModel = undefined; };
+  });
+
+  ctx.inject(['invest', 'investWatchlists'], (injected) => {
+    const home = (injected.get('invest') as { homeDir?: string } | undefined)?.homeDir;
+    const lists = injected.get('investWatchlists') as WatchlistHostService | undefined;
+    if (!home || typeof lists?.get !== 'function' || typeof lists.getQuotes !== 'function') return;
+    try {
+      const runtime = new InsightService({
+        file: join(home, 'invest', 'watch-insights.sqlite'), lists,
+        reads: () => reads, outbox: () => investOutbox, llm: () => llm,
+        model: () => {
+          try {
+            const choice = defaultModel?.currentSelection?.();
+            return choice?.provider && choice.model ? { provider: choice.provider, model: choice.model } : undefined;
+          } catch { return undefined; }
+        },
+      });
+      insights = runtime;
+      runtime.attach(coreScheduler);
+      return () => { runtime.close(); insights = undefined; };
+    } catch {
+      insights?.close();
+      insights = undefined;
+      warn('自选简报与异动监控未就绪');
+      return;
+    }
   });
 
   ctx.inject(['storageDomain'], (injected) => {
@@ -650,6 +688,12 @@ export function apply(ctx: HostCtx): void {
         handler: async (req, res) => {
           const handled = await handleScheduleRoute(req, res, {
             service: () => service,
+            insights: () => insights,
+            workspace: (sessionId) => {
+              const sessions = sessionsService as { get?(id: string): { header?: { cwd?: unknown } } | undefined } | undefined;
+              const cwd = sessions?.get?.(sessionId)?.header?.cwd;
+              return typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined;
+            },
             declared: () => coreScheduler?.list() ?? [],
             declaredDetail: (id) => coreScheduler?.detail(id),
             hits: (id, limit) => service?.hitsOf(id, limit) ?? [],

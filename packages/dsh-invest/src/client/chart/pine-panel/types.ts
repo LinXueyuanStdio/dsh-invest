@@ -6,6 +6,7 @@
 
 import type { ChartBacktestDetail, ChartBacktestRun } from '../../../client/backtest-api.ts';
 import type { ChartDocument, Report, Study } from '../../../shared/document.ts';
+import type { ComparisonRequest, ComparisonResult } from '../../../shared/backtest/comparison.ts';
 
 /** 面板持久化的一个脚本标签。 */
 export interface PineTab {
@@ -105,6 +106,7 @@ export interface PinePanelHost {
   flushStudies(): Promise<void>;
   runIndicator(source: string, inputs: Readonly<Record<string, unknown>>): Promise<PineIndicatorRun>;
   stageRun(request: StagePineRunRequest): Promise<StagedPineRun>;
+  compare(request: StagePineRunRequest, comparison: ComparisonRequest): Promise<ComparisonResult>;
   commitRun(name: string): Promise<void>;
   readRun(name: string, signal?: AbortSignal): Promise<PineRunDetail>;
   savePanel(state: PinePanelState): Promise<void>;

@@ -8,7 +8,10 @@
  * @module dsh-invest-watchlist
  */
 
+import { join } from 'node:path';
+import type { InvestMarketWatch, InvestOutboxService } from 'dsh-invest';
 import type { WatchlistHostService } from 'dsh-invest/client/service';
+import { DynamicTracker } from './host/tracking.ts';
 import { resolvePrefs, type ConfigInput, type WatchlistPrefs } from './config.ts';
 import {
   actionRegistryOf,
@@ -23,6 +26,7 @@ import { createAiService, type AiService } from './host/ai/service.ts';
 import {
   DYNAMIC_PREFIX,
   handleDynamicRoute,
+  refreshDynamic,
   type CatalogLike,
   type DynamicHostDeps,
   type DynamicRequestLike,
@@ -83,6 +87,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const prefs: WatchlistPrefs = resolvePrefs(config);
   /** harness 的 web 服务；晚到/缺席都不影响动态分组本身，只少 web 工具。 */
   let webRef: WebLike | undefined;
+  let marketWatch: InvestMarketWatch | undefined;
+  let llmRef: LlmLike | undefined;
   // host 半目前只持有偏好;effect 先立住「卸载时清干净」的形状,后面往里加东西
   // 不必改生命周期。
   ctx.effect(() => () => {
@@ -97,6 +103,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return;
   }
 
+  ctx.inject(['investMarketWatch'], (injected) => {
+    marketWatch = injected.get('investMarketWatch') as InvestMarketWatch | undefined;
+    return () => { marketWatch = undefined; };
+  });
+  ctx.inject(['llm'], (injected) => {
+    llmRef = injected.get('llm') as LlmLike | undefined;
+    return () => { llmRef = undefined; };
+  });
   ctx.inject(['web'], (injected) => {
     webRef = injected.get('web') as WebLike | undefined;
     return () => { webRef = undefined; };
@@ -118,6 +132,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       homeDir,
       llm: () => ctx.get?.('llm') as LlmLike | undefined,
       web: () => webRef,
+      marketWatch: () => marketWatch,
       warn: (message) => { log.warn(message); },
     });
     return aiRef;
@@ -141,6 +156,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   };
 
+  let tracker: DynamicTracker | undefined;
+  let outbox: InvestOutboxService | undefined;
+  ctx.inject(['investOutbox'], (injected) => {
+    outbox = injected.get('investOutbox') as InvestOutboxService | undefined;
+    return () => { outbox = undefined; };
+  });
+
   /** 动态选股需要的宿主服务；路由与后台排期共用同一份收窄。 */
   const runDepsOf = (
     injected: { get(name: string): unknown },
@@ -149,12 +171,43 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const market = (): InvestSourcesFace | undefined => injected.get('investMarket') as InvestSourcesFace | undefined;
     return {
       service,
-      llm: injected.get('llm') as LlmLike | undefined,
+      get tracker() { return tracker; },
+      get llm() { return llmRef; },
       catalog: () => market()?.catalog?.(),
       get web() { return webRef; },
       warn: (message) => { log.warn(`${message}`); },
     };
   };
+
+  ctx.inject(['investWatchlists', 'invest'], (injected) => {
+    const service = watchlistServiceOf(injected.get('investWatchlists'));
+    const homeDir = (injected.get('invest') as { homeDir?: string } | undefined)?.homeDir;
+    if (!service || !homeDir) return;
+    try {
+      tracker = new DynamicTracker({
+        file: join(homeDir, 'invest', 'watchlist-tracking.sqlite'), service, outbox: () => outbox, warn: log.warn,
+      });
+    } catch {
+      log.warn('动态跟踪存储不可用，定时刷新暂停');
+      return;
+    }
+    return () => { tracker?.close(); tracker = undefined; };
+  });
+
+  ctx.inject(['investWatchlists', 'investMarket'], (injected) => {
+    const service = watchlistServiceOf(injected.get('investWatchlists'));
+    if (!service) return;
+    const deps = runDepsOf(injected, service);
+    const timer = setInterval(() => {
+      void tracker?.tick(
+        (scope, groupId) => refreshDynamic(deps, scope, { groupId }),
+        Date.now(),
+        () => deps.catalog?.()?.slots().some((slot) => slot.rows > 0) ?? false,
+      ).catch(() => log.warn('动态分组排期读取失败'));
+    }, 30_000);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  });
 
   /** 路由还要会话作用域与默认模型；后台排期已经带着分组自己的作用域。 */
   const routeDepsOf = (
@@ -164,22 +217,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const base = runDepsOf(injected, service);
     return {
       ...base,
+      get tracker() { return tracker; },
       sessions: injected.get('sessions') as SessionsLike | undefined,
-      defaultModel: (() => {
-        try {
-          const selection = (injected.get('agentDefaultModel') as {
-            currentSelection?: () => { provider?: unknown; model?: unknown };
-          } | undefined)?.currentSelection?.();
-          return typeof selection?.provider === 'string' && typeof selection.model === 'string'
-            ? { provider: selection.provider, model: selection.model }
-            : undefined;
-        } catch { return undefined; }
-      })(),
+      get llm() { return llmRef; },
+      get defaultModel() { return defaultModelOf(); },
       get web() { return base.web; },
     };
   };
 
-  ctx.inject(['webServer', 'investWatchlists', 'llm', 'sessions', 'investMarket', 'agentDefaultModel'], (injected) => {
+  ctx.inject(['webServer', 'investWatchlists', 'sessions', 'investMarket'], (injected) => {
     const webServer = injected.get('webServer') as {
       register?: (route: {
         kind: 'prefix';

@@ -2802,6 +2802,7 @@ export function createInvestHandler(
               stage: body['stage'],
               source: body['source'],
               inputs: body['inputs'],
+              comparison: body['comparison'],
               from: body['from'],
               to: body['to'],
             });

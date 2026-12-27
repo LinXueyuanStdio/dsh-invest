@@ -106,22 +106,16 @@ export function createBacktestStore(options: {
   readonly warn?: (message: string) => void;
 }): BacktestStore {
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
-  let db: DatabaseSync | undefined;
+  // 运行索引仅在提交和查历史时使用，按操作释放文件句柄，避免在 Windows 上锁住工作区。
   let failed = false;
   let backfilled = false;
 
   function open(): DatabaseSync | undefined {
-    if (db !== undefined) {
-      if (!backfilled) {
-        backfilled = true;
-        backfill(db);
-      }
-      return db;
-    }
     if (failed) return undefined;
+    let opened: DatabaseSync | undefined;
     try {
       mkdirSync(dirname(options.file), { recursive: true });
-      const opened = new DatabaseSync(options.file);
+      opened = new DatabaseSync(options.file);
       opened.exec('PRAGMA busy_timeout = 1000');
       opened.exec('PRAGMA journal_mode = WAL');
       opened.exec(`
@@ -142,11 +136,13 @@ export function createBacktestStore(options: {
         )
       `);
       opened.exec('CREATE INDEX IF NOT EXISTS backtest_run_chart ON backtest_run(chart, created_at DESC)');
-      db = opened;
-      backfilled = true;
-      backfill(opened);
-      return db;
+      if (!backfilled) {
+        backfill(opened);
+        backfilled = true;
+      }
+      return opened;
     } catch (error) {
+      opened?.close();
       failed = true;
       warn(`[dsh-invest] 回测索引数据库打不开(${options.file}):${error instanceof Error ? error.message : String(error)}`);
       return undefined;
@@ -240,6 +236,8 @@ export function createBacktestStore(options: {
         insert(opened, input);
       } catch (error) {
         warn(`[dsh-invest] 回测索引写入失败(${input.name}):${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        opened.close();
       }
     },
     markReportAppended(name, appended, at) {
@@ -251,6 +249,8 @@ export function createBacktestStore(options: {
         ).run(appended ? 1 : 0, at, name);
       } catch (error) {
         warn(`[dsh-invest] 回测索引更新失败(${name}):${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        opened.close();
       }
     },
     list(filter = {}) {
@@ -283,6 +283,8 @@ export function createBacktestStore(options: {
       } catch (error) {
         warn(`[dsh-invest] 回测索引读取失败:${error instanceof Error ? error.message : String(error)}`);
         return [];
+      } finally {
+        opened.close();
       }
     },
   };
