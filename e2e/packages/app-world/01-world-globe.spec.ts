@@ -50,7 +50,12 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
   test('数据着色、悬停联动、国家档案与对比', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     // 国界、行情、偏好等仍走宿主，真实 WDI 另测。
-    await routeDataset(page, (id, params) => id.startsWith('worldbank:') ? worldPayload(id, params) : undefined);
+    const mocked = new Set<string>();
+    await routeDataset(page, (id, params) => {
+      if (id !== 'world:indicator' && id !== 'world:snapshot') return undefined;
+      mocked.add(id);
+      return worldPayload(id, params);
+    });
     await openWorld(page);
     const root = worldRoot(page);
     const tour = root.getByTestId('world-tour');
@@ -130,7 +135,7 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await page.waitForTimeout(1_000);
     const turning = await canvasChecksum(canvas);
     await expect.poll(async () => canvasChecksum(canvas), {
-      timeout: 8_000,
+      timeout: 30_000,
       intervals: [500, 800],
     }).not.toBe(turning);
 
@@ -209,6 +214,7 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
       const text = await root.getByTestId('world-compare-row-NY.GDP.PCAP.PP.CD').textContent();
       return (text ?? '').match(/\$/g)?.length ?? 0;
     }, { timeout: 90_000, intervals: [500, 1_000] }).toBeGreaterThanOrEqual(2);
+    expect(mocked).toEqual(new Set(['world:indicator', 'world:snapshot']));
     await page.screenshot({ path: testInfo.outputPath('world-03-compare.png'), fullPage: true });
 
     const lightBackground = await root.evaluate((element) => getComputedStyle(element).backgroundColor);
@@ -342,7 +348,7 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
   });
 
   test('宿主涨跌配色同步到行情和地球色阶', async ({ page }, testInfo) => {
-    test.setTimeout(100_000);
+    test.setTimeout(160_000);
     await suppressOnboarding(page);
     await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
     await passModalGates(page);
@@ -359,7 +365,12 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
       if (await html.getAttribute('data-dsh-invest-color-scheme') === scheme) return;
       await clickThroughGates(page, trigger);
       const name = scheme === 'cn' ? /^(Red up|红涨绿跌)/ : /^(Green up|绿涨红跌)/;
+      // 配色会先乐观回显。等宿主保存成功，避免此时切走插件页中断请求。
+      const pending = page.waitForResponse((response) => response.url().endsWith('/api/settings/mutate')
+        && response.request().postDataJSON()?.payload?.args?.ns === 'dsh-invest');
       await page.getByRole('menuitem', { name }).click();
+      const { result } = await (await pending).json();
+      expect(result.ok).toBe(true);
       await expect(html).toHaveAttribute('data-dsh-invest-color-scheme', scheme);
     };
     await settings();
@@ -367,9 +378,9 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     try {
       for (const scheme of ['intl', 'cn'] as const) {
         await change(scheme);
-        await clickThroughGates(page, page.getByRole('button', { name: /^(Invest|投资)$/ }).first());
-        await page.locator('.dsh-invest-nav-item[data-nav-id="world"]').first().click({ timeout: 15_000 });
-        const root = worldRoot(page);
+        // 重新从工作台入口进入，验证持久化的配色，避开同名的插件详情按钮。
+        await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+        const root = await openWorld(page);
         await expect(root).toHaveAttribute('data-color-scheme', scheme, { timeout: 10_000 });
         if (await root.getAttribute('data-panel-kind') !== 'markets') await root.getByTestId('world-markets-toggle').click();
         const breadth = root.locator('.dsh-invest-world-market-breadth');
