@@ -14,14 +14,29 @@ interface TimedPlan {
   readonly count: number;
 }
 
-/** qty 均为每笔数量。等量定投只买，TWAP 可买可卖，两者都受限价与上一笔成交约束。 */
+/** VWAP 的 qty 为总量。启动前由宿主按历史量和交易单位生成 slices，之后始终复用。 */
+export interface VwapPlan extends TimedPlan {
+  readonly kind: 'vwap';
+  readonly side: OrderSide;
+  readonly slices?: readonly number[];
+}
+
+/** 合约方向描述持仓，减仓时委托方向与持仓相反。 */
+export interface AutomationContract {
+  readonly direction: 'long' | 'short';
+  readonly leverage: number;
+  readonly reduceOnly: boolean;
+}
+
+/** 除 VWAP 外 qty 均为每笔数量。定时订单都受限价与上一笔成交约束。 */
 export type AutomationPlan =
   | { readonly kind: 'grid'; readonly lower: number; readonly upper: number;
     readonly levels: number; readonly qty: number; readonly cycles: number }
   | { readonly kind: 'condition'; readonly direction: 'above' | 'below'; readonly threshold: number;
     readonly side: OrderSide; readonly qty: number; readonly price: number }
   | (TimedPlan & { readonly kind: 'dca' })
-  | (TimedPlan & { readonly kind: 'twap'; readonly side: OrderSide });
+  | (TimedPlan & { readonly kind: 'twap'; readonly side: OrderSide })
+  | VwapPlan;
 
 /** 策略的公开状态，账户凭据与执行日志只留在宿主。 */
 export interface AutomationView {
@@ -29,6 +44,13 @@ export interface AutomationView {
   readonly accountId: string;
   readonly instrument: { readonly venue: string; readonly market: string; readonly ticker: string };
   readonly plan: AutomationPlan;
+  readonly contract?: AutomationContract;
+  /** 计价币名义本金上限，未扣除杠杆影响。 */
+  readonly budget?: number;
+  /** 宿主预演给出的预计占用资金。 */
+  readonly reserved?: number;
+  readonly reserveCurrency?: string;
+  readonly notional?: number;
   readonly status: 'running' | 'completed' | 'blocked' | 'stopped';
   readonly progress?: {
     readonly filled: number;
@@ -40,20 +62,24 @@ export interface AutomationView {
 }
 
 /** 启动实盘时须单独确认。 */
-export type AutomationStart = Pick<AutomationView, 'id' | 'accountId' | 'instrument' | 'plan'> & {
+export type AutomationStart = Pick<AutomationView, 'id' | 'accountId' | 'instrument' | 'plan' | 'contract' | 'budget'> & {
   readonly confirmLive?: boolean;
 };
 
-/** 仅支持现货和现金证券，不能按这里的名义金额估算合约。 */
+export function isAutomationContractMarket(market: string): boolean {
+  return market === 'perp' || /^(linear|inverse)-[a-z0-9]+$/.test(market);
+}
+
 export function isAutomationMarket(market: string): boolean {
-  return market === 'spot' || market === 'stock' || market === 'us-stock' || market === 'etf';
+  return market === 'spot' || market === 'stock' || market === 'us-stock' || market === 'etf'
+    || isAutomationContractMarket(market);
 }
 
 export function isAutomationTicker(value: unknown): value is string {
   return typeof value === 'string' && /^[a-zA-Z0-9._/:-]{1,100}$/.test(value) && /[a-zA-Z0-9]/.test(value);
 }
 
-/** 每个格子独立记已完成的腿数，偶数下次买，奇数下次卖。其余策略只有第 0 格。 */
+/** 每个格子独立记已完成的腿数，偶数下次开仓，奇数下次平仓。其余策略只有第 0 格。 */
 export interface AutomationState {
   readonly planKey: string;
   readonly completed: readonly number[];
@@ -73,6 +99,7 @@ export interface AutomationOrder {
 
 export interface AutomationInput {
   readonly now: number;
+  readonly contract?: AutomationContract;
   readonly price?: number;
   readonly priceAt?: number;
   readonly orders: readonly AutomationOrder[];
@@ -81,6 +108,8 @@ export interface AutomationInput {
 export interface AutomationPlacement {
   readonly slot: string;
   readonly side: OrderSide;
+  readonly leverage?: number;
+  readonly reduceOnly?: boolean;
   readonly qty: number;
   readonly price: number;
 }
@@ -110,23 +139,105 @@ function timestamp(value: unknown): value is number {
 
 type Grid = Extract<AutomationPlan, { kind: 'grid' }>;
 
+/** 返回仓位方向和开平标记唯一确定的下单方向。 */
+export function automationSide(contract: AutomationContract): OrderSide {
+  return (contract.direction === 'long') !== contract.reduceOnly ? 'buy' : 'sell';
+}
+
+function checkedContract(plan: AutomationPlan, raw: unknown): AutomationContract {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid('contract');
+  const { direction, leverage, reduceOnly } = raw as Record<string, unknown>;
+  if ((direction !== 'long' && direction !== 'short') || typeof reduceOnly !== 'boolean'
+    || !integer(leverage, 1, 125) || Object.keys(raw).some((key) => !['direction', 'leverage', 'reduceOnly'].includes(key))) {
+    return invalid('contract');
+  }
+  const contract: AutomationContract = { direction, leverage, reduceOnly };
+  if ('side' in plan ? automationSide(contract) !== plan.side : reduceOnly) return invalid('side');
+  if (!positive(automationBudget(plan, contract))) return invalid('budget');
+  return contract;
+}
+
+/** 合约必须显式指定方向、开平和杠杆；现金品种禁止携带合约参数。 */
+export function parseAutomationContract(market: string, plan: AutomationPlan, raw: unknown): AutomationContract | undefined {
+  if (isAutomationContractMarket(market)) return checkedContract(plan, raw);
+  if (!isAutomationMarket(market) || raw !== undefined) return invalid('contract');
+  return undefined;
+}
+
+export function parseAutomationBudget(raw: unknown): number | undefined {
+  if (raw !== undefined && !positive(raw)) return invalid('budget');
+  return raw;
+}
+
 /** 相邻两格共用同一价格计算，端点原样保留；交易所的 tick size 仍由执行器校验。 */
-function gridPrice(plan: Grid, index: number): number {
+export function gridPrice(plan: Grid, index: number): number {
   if (index === 0) return plan.lower;
   if (index === plan.levels) return plan.upper;
   return Number((plan.lower + (plan.upper - plan.lower) * index / plan.levels).toPrecision(15));
 }
 
-/** 名义本金，网格按每格首笔买单求和，卖出后回补复用该格本金。不含费用。 */
-export function automationBudget(plan: AutomationPlan): number {
-  if (plan.kind !== 'grid') return plan.price * plan.qty * (plan.kind === 'condition' ? 1 : plan.count);
-  return (plan.lower + (plan.upper - plan.lower) * (plan.levels - 1) / (2 * plan.levels)) * plan.levels * plan.qty;
+/** 计划总量，网格同一格平仓后重新使用原本金。反向合约用总张数乘执行器提供的面值。 */
+export function automationQuantity(plan: AutomationPlan): number {
+  if (plan.kind === 'grid') return plan.qty * plan.levels;
+  return plan.kind === 'condition' || plan.kind === 'vwap' ? plan.qty : plan.qty * plan.count;
+}
+
+/** 现金和线性品种按委托价计算名义本金，不含费用。空网格在每格上沿开仓。 */
+export function automationBudget(plan: AutomationPlan, contract?: AutomationContract): number {
+  if (plan.kind !== 'grid') return plan.price * automationQuantity(plan);
+  const offset = contract?.direction === 'short' ? 1 : -1;
+  const average = plan.lower + (plan.upper - plan.lower) * (plan.levels + offset) / (2 * plan.levels);
+  return average * automationQuantity(plan);
+}
+
+function checkedSlices(qty: number, count: number, raw: unknown): readonly number[] {
+  if (!Array.isArray(raw) || raw.length !== count) return invalid('slices');
+  // 补偿求和，避免许多小片累计的浮点误差误判总量。
+  let sum = 0;
+  let correction = 0;
+  for (const part of raw) {
+    if (!positive(part)) return invalid('slices');
+    const adjusted = part - correction;
+    const next = sum + adjusted;
+    correction = next - sum - adjusted;
+    sum = next;
+  }
+  if (Math.abs(sum - qty) > Number.EPSILON * qty * 8) return invalid('slices');
+  return [...raw];
+}
+
+/**
+ * 每个时间片对应一份历史成交量。用最大余数法分配整数交易单位，同余时先给早片。
+ * 缺少历史量、总量不能整分为交易单位或某片不足一手时拒绝启动，避免隐式加量。
+ */
+export function vwapSlices(plan: VwapPlan, volumes: readonly number[], qtyStep: number): readonly number[] {
+  parseAutomationPlan(plan);
+  if (volumes.length !== plan.count || !positive(qtyStep)) return invalid('profile');
+  const lots = Math.round(plan.qty / qtyStep);
+  if (!integer(lots, plan.count, 1e14) || Math.abs(lots * qtyStep - plan.qty) > Number.EPSILON * plan.qty * 4) {
+    return invalid('qty-step');
+  }
+  let total = 0;
+  for (const volume of volumes) {
+    if (!Number.isFinite(volume) || volume <= 0) return invalid('profile');
+    total += volume;
+  }
+  if (!Number.isFinite(total)) return invalid('profile');
+  const weighted = volumes.map((volume) => volume / total * lots);
+  const units = weighted.map(Math.floor);
+  const remainder = lots - units.reduce((sum, n) => sum + n, 0);
+  if (remainder < 0 || remainder > plan.count) return invalid('precision');
+  const byRemainder = weighted.map((weight, index) => ({ index, fraction: weight - units[index]! }))
+    .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+  for (const { index } of byRemainder.slice(0, remainder)) units[index]!++;
+  const slices = units.map((n) => Number((n * qtyStep).toPrecision(15)));
+  return checkedSlices(plan.qty, plan.count, slices);
 }
 
 /** 对外部输入严格检查，拒收无关字段，避免把方向、价格或计数拼错后悄悄降级。 */
 export function parseAutomationPlan(raw: unknown): AutomationPlan {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid('plan');
-  const { kind, qty, lower, upper, levels, cycles, direction, threshold, side, price, intervalMs, count } =
+  const { kind, qty, lower, upper, levels, cycles, direction, threshold, side, price, intervalMs, count, slices } =
     raw as Record<string, unknown>;
   if (!positive(qty)) return invalid('qty');
   let plan: AutomationPlan;
@@ -147,19 +258,23 @@ export function parseAutomationPlan(raw: unknown): AutomationPlan {
       if (!positive(threshold)) return invalid('threshold');
       plan = { kind, qty, price, side, direction, threshold };
     } else {
-      if (kind !== 'dca' && kind !== 'twap') return invalid('kind');
-      if (!integer(count, 1, 1000)) return invalid('count');
+      if (kind !== 'dca' && kind !== 'twap' && kind !== 'vwap') return invalid('kind');
+      if (!integer(count, kind === 'vwap' ? 2 : 1, 1000)) return invalid('count');
       if (!integer(intervalMs, 1000, 365 * 86_400_000)) return invalid('intervalMs');
       if (kind === 'dca') plan = { kind, qty, price, count, intervalMs };
       else {
         if (side !== 'buy' && side !== 'sell') return invalid('side');
-        plan = { kind, qty, price, count, intervalMs, side };
+        if (kind === 'vwap') {
+          if (intervalMs % 60_000 !== 0) return invalid('intervalMs');
+          plan = { kind, qty, price, count, intervalMs, side,
+            ...(slices === undefined ? {} : { slices: checkedSlices(qty, count, slices) }) };
+        } else plan = { kind, qty, price, count, intervalMs, side };
       }
     }
     if (!positive(price * qty)) return invalid('notional');
   }
   if (Object.keys(raw).some((key) => !Object.hasOwn(plan, key))) return invalid('field');
-  if (!positive(automationBudget(plan))) return invalid('budget');
+  if (!positive(automationQuantity(plan)) || !positive(automationBudget(plan))) return invalid('budget');
   return plan;
 }
 
@@ -172,20 +287,22 @@ function slotOf(index: number, leg: number): string {
 }
 
 /** 初始状态不生成订单，允许先写入启动记录。 */
-export function initialAutomationState(plan: AutomationPlan): AutomationState {
+export function initialAutomationState(plan: AutomationPlan, contract?: AutomationContract): AutomationState {
+  const parsed = parseAutomationPlan(plan);
+  if (parsed.kind === 'vwap' && !parsed.slices) return invalid('slices');
   return {
-    planKey: JSON.stringify(parseAutomationPlan(plan)),
+    planKey: JSON.stringify(contract === undefined ? parsed : [parsed, checkedContract(parsed, contract)]),
     completed: Array.from({ length: plan.kind === 'grid' ? plan.levels : 1 }, () => 0),
     pending: [],
   };
 }
 
 /** 只允许恢复与原计划及进度相符的在途单。损坏的状态不可当作新策略重启。 */
-export function parseAutomationState(plan: AutomationPlan, raw: unknown): AutomationState {
+export function parseAutomationState(plan: AutomationPlan, raw: unknown, contract?: AutomationContract): AutomationState {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid('state');
   const state = raw as AutomationState;
   const { completed, pending, lastPlacedAt, lastPrice, lastPriceAt, blocked } = state;
-  const initial = initialAutomationState(plan);
+  const initial = initialAutomationState(plan, contract);
   if (state.planKey !== initial.planKey || !Array.isArray(completed) || completed.length !== initial.completed.length
     || !Array.isArray(pending) || pending.length > completed.length || new Set(pending).size !== pending.length
     || (blocked !== undefined && (typeof blocked !== 'string' || !blocked))) return invalid('state');
@@ -204,31 +321,39 @@ export function parseAutomationState(plan: AutomationPlan, raw: unknown): Automa
   return state;
 }
 
-function gridOrder(plan: Grid, index: number, leg: number): AutomationPlacement {
-  const selling = leg % 2 === 1;
+function gridOrder(plan: Grid, index: number, leg: number, contract?: AutomationContract): AutomationPlacement {
+  const closing = leg % 2 === 1;
+  const selling = closing !== (contract?.direction === 'short');
   return {
     slot: slotOf(index, leg),
     side: selling ? 'sell' : 'buy',
     qty: plan.qty,
     price: gridPrice(plan, selling ? index + 1 : index),
+    ...(contract ? { leverage: contract.leverage, reduceOnly: closing } : {}),
   };
 }
 
-/** 先平已买的格子；相邻格回报乱序时，不让新单和本策略的反向挂单自成交。 */
-function nextGridOrder(plan: Grid, state: AutomationState): AutomationPlacement | undefined {
+/** 先平仓；相邻格回报乱序时，不让新单和本策略的反向挂单自成交。 */
+function nextGridOrder(plan: Grid, state: AutomationState, contract?: AutomationContract): AutomationPlacement | undefined {
   const pending = new Set(state.pending);
   let highestBid = 0;
   let lowestAsk = Infinity;
   const available: AutomationPlacement[] = [];
   for (const [index, leg] of state.completed.entries()) {
     if (leg === legCount(plan)) continue;
-    const order = gridOrder(plan, index, leg);
+    const order = gridOrder(plan, index, leg, contract);
     if (!pending.has(order.slot)) available.push(order);
     else if (order.side === 'buy') highestBid = Math.max(highestBid, order.price);
     else lowestAsk = Math.min(lowestAsk, order.price);
   }
-  return available.find((order) => order.side === 'sell' && order.price > highestBid)
-    ?? available.reverse().find((order) => order.side === 'buy' && order.price < lowestAsk);
+  const ask = available.find((order) => order.side === 'sell' && order.price > highestBid);
+  const bid = available.reverse().find((order) => order.side === 'buy' && order.price < lowestAsk);
+  return contract?.direction === 'short' ? bid ?? ask : ask ?? bid;
+}
+
+/** VWAP 的拆分数量已经在初始状态核验；其余策略各次等量。 */
+function orderQty(plan: AutomationPlan, leg: number): number {
+  return plan.kind === 'vwap' ? plan.slices![leg]! : plan.qty;
 }
 
 function blocked(state: AutomationState, reason: string): AutomationStep {
@@ -241,7 +366,8 @@ function blocked(state: AutomationState, reason: string): AutomationStep {
  */
 export function stepAutomation(plan: AutomationPlan, prior: AutomationState | undefined, input: AutomationInput): AutomationStep {
   if (!timestamp(input.now)) return invalid('time');
-  const current = prior === undefined ? initialAutomationState(plan) : parseAutomationState(plan, prior);
+  const { contract } = input;
+  const current = prior === undefined ? initialAutomationState(plan, contract) : parseAutomationState(plan, prior, contract);
   if (current.blocked !== undefined) return blocked(current, current.blocked);
   const reports = new Map<string, AutomationOrder>();
   for (const report of input.orders) {
@@ -260,13 +386,14 @@ export function stepAutomation(plan: AutomationPlan, prior: AutomationState | un
       continue;
     }
     const filled = report.filledQty;
-    const tolerance = Number.EPSILON * plan.qty * 8;
-    if (filled !== undefined && (!Number.isFinite(filled) || filled < 0 || filled > plan.qty + tolerance)) {
+    const expected = orderQty(plan, leg);
+    const tolerance = Number.EPSILON * expected * 8;
+    if (filled !== undefined && (!Number.isFinite(filled) || filled < 0 || filled > expected + tolerance)) {
       return blocked(current, 'invalid-fill');
     }
     if (report.status === 'ack' || report.status === 'open' || report.status === 'partial') continue;
     if (report.status !== 'filled') return blocked(current, `order-${report.status}`);
-    if (filled === undefined || Math.abs(filled - plan.qty) > tolerance) return blocked(current, 'invalid-fill');
+    if (filled === undefined || Math.abs(filled - expected) > tolerance) return blocked(current, 'invalid-fill');
     completed[index] = leg + 1;
     pending.delete(slot);
   }
@@ -274,7 +401,7 @@ export function stepAutomation(plan: AutomationPlan, prior: AutomationState | un
   if (completed.every((n) => n === legCount(plan))) return { status: 'completed', state };
   if (waiting || (state.lastPlacedAt !== undefined && input.now < state.lastPlacedAt)) return { status: 'running', state };
   let order: AutomationPlacement | undefined;
-  if (plan.kind === 'grid') order = nextGridOrder(plan, state);
+  if (plan.kind === 'grid') order = nextGridOrder(plan, state, contract);
   else {
     if (pending.size > 0) return { status: 'running', state };
     if (plan.kind === 'condition') {
@@ -292,7 +419,12 @@ export function stepAutomation(plan: AutomationPlan, prior: AutomationState | un
     } else if (state.lastPlacedAt !== undefined && input.now - state.lastPlacedAt < plan.intervalMs) {
       return { status: 'running', state };
     }
-    order = { slot: slotOf(0, completed[0]!), qty: plan.qty, price: plan.price, side: plan.kind === 'dca' ? 'buy' : plan.side };
+    const leg = completed[0]!;
+    order = {
+      slot: slotOf(0, leg), qty: orderQty(plan, leg), price: plan.price,
+      side: contract ? automationSide(contract) : plan.kind === 'dca' ? 'buy' : plan.side,
+      ...(contract ? { leverage: contract.leverage, reduceOnly: contract.reduceOnly } : {}),
+    };
   }
   if (!order) return { status: 'running', state };
   if (reports.has(order.slot)) return blocked(state, 'duplicate-slot');

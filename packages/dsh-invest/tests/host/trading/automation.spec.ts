@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   automationBudget,
+  automationQuantity,
+  automationSide,
   initialAutomationState,
+  isAutomationContractMarket,
   isAutomationMarket,
+  parseAutomationBudget,
+  parseAutomationContract,
   parseAutomationPlan,
   parseAutomationState,
   stepAutomation,
+  vwapSlices,
   type AutomationOrder,
   type AutomationPlan,
   type AutomationStep,
@@ -15,6 +21,9 @@ const grid = { kind: 'grid', lower: 0.1, upper: 0.4, levels: 3, qty: 2, cycles: 
 const dca = { kind: 'dca', price: 3.5, qty: 2, count: 3, intervalMs: 1000 } as const;
 const twap = { ...dca, kind: 'twap', side: 'sell' } as const;
 const condition = { kind: 'condition', direction: 'above', threshold: 20, side: 'sell', qty: 2, price: 19 } as const;
+const short = { direction: 'short', leverage: 3, reduceOnly: false } as const;
+const long = { direction: 'long', leverage: 2, reduceOnly: false } as const;
+const vwap = { ...twap, kind: 'vwap', qty: 1, intervalMs: 60_000 } as const;
 
 function tick(plan: AutomationPlan, previous?: AutomationStep, orders: AutomationOrder[] = [], now = 100): AutomationStep {
   const state = previous === undefined ? undefined : JSON.parse(JSON.stringify(previous.state));
@@ -27,9 +36,9 @@ function report(step: AutomationStep, status = 'filled', filledQty?: number): Au
 }
 
 describe('有限策略配置和恢复', () => {
-  it('只接现金品种，按每笔数量计算名义预算，网格重复使用首轮本金', () => {
+  it('按每笔数量计算名义预算，网格重复使用首轮本金', () => {
     expect(['spot', 'stock', 'us-stock', 'etf'].every(isAutomationMarket)).toBe(true);
-    expect(isAutomationMarket('linear-usdt')).toBe(false);
+    expect(isAutomationMarket('prediction')).toBe(false);
     for (const plan of [condition, dca, twap, grid]) expect(parseAutomationPlan(plan)).toEqual(plan);
     expect(automationBudget(grid)).toBeCloseTo(1.2);
     expect(automationBudget(dca)).toBe(21);
@@ -59,6 +68,105 @@ describe('有限策略配置和恢复', () => {
       { ...state, completed: [] }, { ...state, completed: [-1, 0, 0] }, { ...state, completed: [5, 0, 0] },
       { ...state, lastPlacedAt: undefined }, { ...state, lastPrice: 5 },
     ]) expect(() => parseAutomationState(grid, broken)).toThrow('invalid-automation-state');
+  });
+});
+
+describe('合约方向和风险上限', () => {
+  it('合约市场必须显式确认方向、开平和杠杆，现金拒收合约配置', () => {
+    for (const market of ['linear-usdt', 'linear-usdc', 'inverse-btc', 'perp']) {
+      expect(isAutomationMarket(market)).toBe(true);
+      expect(isAutomationContractMarket(market)).toBe(true);
+      expect(parseAutomationContract(market, grid, short)).toEqual(short);
+      expect(() => parseAutomationContract(market, grid, undefined)).toThrow();
+    }
+    expect(isAutomationContractMarket('linear-')).toBe(false);
+    expect(parseAutomationContract('stock', grid, undefined)).toBeUndefined();
+    expect(() => parseAutomationContract('spot', twap, short)).toThrow();
+    for (const raw of [
+      null, { ...short, direction: 'sell' }, { ...short, reduceOnly: 'false' }, { ...short, leverage: 0 },
+      { ...short, leverage: 1.5 }, { ...short, leverage: 126 }, { ...short, reduceOnly: true }, { ...short, side: 'sell' },
+    ]) expect(() => parseAutomationContract('inverse-btc', grid, raw)).toThrow();
+    expect(parseAutomationBudget(50)).toBe(50);
+    expect(parseAutomationBudget(undefined)).toBeUndefined();
+    for (const raw of [null, NaN, -1, 0, '50', Infinity]) expect(() => parseAutomationBudget(raw)).toThrow();
+  });
+
+  it('空网格按上沿首卖，下沿买回只减仓，下一轮恢复开仓；恢复后不可改变方向或杠杆', () => {
+    expect(automationBudget(grid, short)).toBeCloseTo(1.8);
+    expect(automationBudget(grid, long)).toBeCloseTo(1.2);
+    expect(automationQuantity(grid)).toBe(6);
+    expect(automationQuantity(twap)).toBe(6);
+    const sell = stepAutomation(grid, undefined, { now: 1, orders: [], contract: short });
+    expect(sell.order).toMatchObject({ side: 'sell', price: 0.2, qty: 2, reduceOnly: false, leverage: 3 });
+    const cover = stepAutomation(grid, sell.state, { now: 2, orders: [report(sell)], contract: short });
+    expect(cover.order).toMatchObject({ side: 'buy', price: 0.1, qty: 2, reduceOnly: true, leverage: 3 });
+    const next = stepAutomation(grid, cover.state, { now: 3, orders: [report(cover)], contract: short });
+    expect(next.order).toMatchObject({ side: 'sell', price: 0.2, reduceOnly: false, leverage: 3 });
+    expect(() => parseAutomationState(grid, sell.state, long)).toThrow();
+    expect(() => parseAutomationState(grid, sell.state, { ...short, leverage: 4 })).toThrow();
+    expect(() => parseAutomationState(grid, sell.state)).toThrow();
+  });
+
+  it('多网格卖出腿只能减仓，定投支持分批开空', () => {
+    const buy = stepAutomation(grid, undefined, { now: 1, orders: [], contract: long });
+    expect(buy.order).toMatchObject({ side: 'buy', price: 0.3, reduceOnly: false });
+    const sell = stepAutomation(grid, buy.state, { now: 2, orders: [report(buy)], contract: long });
+    expect(sell.order).toMatchObject({ side: 'sell', price: 0.4, reduceOnly: true });
+    const open = stepAutomation(dca, undefined, { now: 1, orders: [], contract: short });
+    expect(open.order).toMatchObject({ side: 'sell', qty: 2, reduceOnly: false, leverage: 3 });
+    expect(() => parseAutomationContract('perp', dca, { ...short, reduceOnly: true })).toThrow();
+  });
+
+  it('条件和拆单按持仓方向及开平推导买卖，不能静默翻转委托方向', () => {
+    const trim = { ...long, reduceOnly: true };
+    expect(automationSide(trim)).toBe('sell');
+    expect(automationSide({ ...short, reduceOnly: true })).toBe('buy');
+    for (const plan of [condition, twap, vwap]) {
+      expect(parseAutomationContract('perp', plan, trim)).toEqual(trim);
+      expect(() => parseAutomationContract('perp', plan, long)).toThrow('invalid-automation-side');
+    }
+    expect(() => stepAutomation(twap, undefined, { now: 1, orders: [], contract: long })).toThrow();
+    const seed = stepAutomation(condition, undefined, { now: 1, orders: [], contract: trim, price: 19 });
+    const exit = stepAutomation(condition, seed.state, { now: 2, orders: [], contract: trim, price: 21 });
+    expect(exit.order).toMatchObject({ side: 'sell', reduceOnly: true, leverage: 2 });
+  });
+});
+
+describe('按历史成交量分配 VWAP 限价单', () => {
+  it('按总量计算名义金额和笔数，余数分配后仍按数量步长对齐', () => {
+    expect(automationQuantity(vwap)).toBe(1);
+    expect(automationBudget(vwap)).toBe(3.5);
+    expect(vwapSlices(vwap, [2, 5, 3], 0.1)).toEqual([0.2, 0.5, 0.3]);
+    expect(vwapSlices(vwap, [1, 1, 1], 0.1)).toEqual([0.4, 0.3, 0.3]);
+    const slices = vwapSlices({ ...vwap, qty: 1.05 }, [1, 2, 4], 0.05);
+    expect(slices).toEqual([0.15, 0.3, 0.6]);
+  });
+
+  it('历史量不可用、步长不齐、单片不足一步及伪造总量时拒绝执行', () => {
+    for (const volumes of [[1, 2], [1, 0, 1], [1, NaN, 1], [1, 90, 1]]) {
+      expect(() => vwapSlices(vwap, volumes, 0.1)).toThrow();
+    }
+    for (const qtyStep of [0, 0.3, 0.5, Infinity]) expect(() => vwapSlices(vwap, [1, 1, 1], qtyStep)).toThrow();
+    for (const slices of [[1, 1, 1], [0.4, 0.6], [1, 0, 0], [0.5, -0.5, 1]]) {
+      expect(() => parseAutomationPlan({ ...vwap, slices })).toThrow();
+    }
+    expect(() => parseAutomationPlan({ ...vwap, intervalMs: 61_000 })).toThrow();
+    expect(() => initialAutomationState(vwap)).toThrow('invalid-automation-slices');
+  });
+
+  it('启动时冻结分片，按本片真实成交数量推进，重启不换权重也不追单', () => {
+    const plan = { ...vwap, slices: vwapSlices(vwap, [2, 5, 3], 0.1) };
+    const first = tick(plan);
+    expect(first.order).toMatchObject({ side: 'sell', qty: 0.2 });
+    expect(tick(plan, first, [report(first, 'filled', 1)], 60_100).status).toBe('blocked');
+    expect(tick(plan, first, [report(first, 'partial', 0.1)], 60_100).order).toBeUndefined();
+    const next = tick(plan, first, [report(first)], 190_000);
+    expect(next.order?.qty).toBe(0.5);
+    expect(tick(plan, next, [report(next)], 190_001).order).toBeUndefined();
+    const last = tick(plan, next, [report(next)], 250_000);
+    expect(last.order?.qty).toBe(0.3);
+    expect(tick(plan, last, [report(last)], 310_000).status).toBe('completed');
+    expect(() => parseAutomationState({ ...plan, slices: [0.3, 0.3, 0.4] }, next.state)).toThrow();
   });
 });
 
