@@ -9,11 +9,14 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { ActionCall } from 'dsh-invest-executor';
 import type { ActionView, ExecutorSessionApi, ExecutorSessionView, InboxView, OrderForm } from 'dsh-invest-executor-api';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import type { ActionRunContext } from '../../shared/actions.ts';
 import type { SeedPositionInput, SeedPositionsInput } from '../../shared/trading/index.ts';
+import type { AutomationPreview } from '../../shared/trading/automation-preview.ts';
+import type { AutomationControl } from './automation-host.ts';
 import { executorSessionViewOf } from './reveal.ts';
 
 /**
@@ -33,6 +36,14 @@ export interface ExecutorSessionReads {
 }
 
 export type ExecutorApiFor = (context?: ActionRunContext) => Promise<ExecutorSessionApi & ExecutorSessionReads>;
+
+export interface ExecutorActionOptions {
+  readonly automationsFor?: (context: ActionRunContext | undefined, id: string) => Promise<AutomationControl>;
+  readonly confirmLiveAutomation?: (context: ActionRunContext, input: {
+    readonly executorSessionId: string;
+    readonly preview: AutomationPreview;
+  }) => Promise<boolean>;
+}
 
 /** `executor.seed_positions` 的一个账户快照。 */
 export interface SeedPositionsAccount extends SeedPositionsInput {
@@ -278,8 +289,137 @@ function seedPositionsOf(value: unknown): SeedPositionsRequest {
   return { accounts };
 }
 
+const AUTOMATION_ID = { type: 'string', description: '策略实例 UUID，预演、启动、重试都用同一个 id。' };
+const AUTOMATION_FIELDS = {
+  executorSessionId: { type: 'string' },
+  id: AUTOMATION_ID,
+  accountId: { type: 'string', description: '从 executor.snapshot 的 accounts 取会话内账户。' },
+  instrument: { ...SESSION_INSTRUMENT_SCHEMA, required: ['venue', 'market', 'ticker'] },
+  plan: {
+    type: 'object', required: ['kind', 'qty'],
+    description: 'grid 提供 lower、upper、levels、cycles。condition 提供 direction、threshold、side、price。定时策略提供 price、intervalMs、count，TWAP 和 VWAP 还需 side。不要自行计算 slices。',
+    properties: {
+      kind: { type: 'string', enum: ['grid', 'condition', 'dca', 'twap', 'vwap'] },
+      qty: { type: 'number', description: 'VWAP 是计划总量，其余是每一笔的数量。' },
+      side: { type: 'string', enum: ['buy', 'sell'] },
+      price: { type: 'number', description: '委托限价' },
+      direction: { type: 'string', enum: ['above', 'below'] },
+      threshold: { type: 'number', description: '一分钟收盘价穿越阈值' },
+      lower: { type: 'number' }, upper: { type: 'number' }, levels: { type: 'integer' }, cycles: { type: 'integer' },
+      count: { type: 'integer' }, intervalMs: { type: 'integer', description: '毫秒，VWAP 要求整分钟。' },
+    },
+  },
+  budget: { type: 'number', description: '计价币名义本金上限，合约必填。' },
+  contract: {
+    type: 'object', description: '仅合约必填，减仓时 side 与持仓方向相反。',
+    required: ['direction', 'leverage', 'reduceOnly'],
+    properties: {
+      direction: { type: 'string', enum: ['long', 'short'] },
+      leverage: { type: 'integer' }, reduceOnly: { type: 'boolean' },
+    },
+  },
+};
+
+/** 变更只能由当前绑定的对话发起，参数里的 actor / agentSessionId / confirmLive 不构成授权。 */
+async function operatorView(apiFor: ExecutorApiFor, context: ActionRunContext, id: string) {
+  context.signal?.throwIfAborted();
+  const view = await (await apiFor(context)).snapshot(id);
+  if (!context.sessionId || view.executorSessionId !== id || view.link.status !== 'linked'
+    || !view.link.sessionIds?.includes(context.sessionId)) throw new Error('not-operator');
+  if (view.status !== 'running') throw new Error('session-not-running');
+  context.signal?.throwIfAborted();
+  return view;
+}
+
+function addAutomationActions(
+  add: (action: Parameters<ActionRegistry['register']>[0]) => void,
+  apiFor: ExecutorApiFor, options: ExecutorActionOptions,
+) {
+  const controlFor = options.automationsFor;
+  if (!controlFor) return;
+  const required = ['executorSessionId', 'id', 'accountId', 'instrument', 'plan'];
+  const scope = { executorSessionId: AUTOMATION_FIELDS.executorSessionId };
+  const request = (args: unknown) => {
+    const { executorSessionId, id, accountId, instrument, plan, contract, budget, reviewed } = objectOf(args, 'args');
+    return {
+      session: text(executorSessionId, 'executorSessionId'), reviewed,
+      input: {
+        id: text(id, 'id'), accountId: text(accountId, 'accountId'), instrument, plan,
+        ...(contract === undefined ? {} : { contract }), ...(budget === undefined ? {} : { budget }),
+      },
+    };
+  };
+  add({
+    name: 'executor.automation.list', side: 'host', title: '列出执行会话的自动策略和进度', idempotency: 'pure',
+    args: { type: 'object', required: ['executorSessionId'], properties: scope },
+    run: async (args, context) => {
+      const session = text(objectOf(args, 'args').executorSessionId, 'executorSessionId');
+      return (await controlFor(context, session)).list(session);
+    },
+  });
+  add({
+    name: 'executor.automation.preview', side: 'host', title: '预演策略的限价、数量、名义本金和资金占用', idempotency: 'pure',
+    args: { type: 'object', required, properties: AUTOMATION_FIELDS },
+    links: ['executor.automation.start'],
+    run: async (args, context) => {
+      const { session, input } = request(args);
+      return (await controlFor(context, session)).preview(session, input);
+    },
+  });
+  add({
+    name: 'executor.automation.start', side: 'host', title: '启动已核对的自动策略，实盘另需用户确认和逐单审批',
+    idempotency: 'mutable', class: 'display', timeoutMs: 180_000,
+    args: {
+      type: 'object', required, properties: {
+        ...AUTOMATION_FIELDS,
+        reviewed: { type: 'object', description: '原样传回 executor.automation.preview 的结果。实盘由宿主再次预演并请求用户确认。' },
+      },
+    },
+    links: ['executor.link', 'executor.automation.preview', 'executor.automation.list', 'executor.automation.stop'],
+    run: async (args, context) => {
+      if (!context?.sessionId) throw new Error('not-operator');
+      const { session, input, reviewed } = request(args);
+      const view = await operatorView(apiFor, context, session);
+      const account = view.accounts.find((item) => item.accountId === input.accountId);
+      if (!account) throw new Error('account-mismatch');
+      const control = await controlFor(context, session);
+      context.signal?.throwIfAborted();
+      if (account.mode !== 'live') return control.start(session, { ...input, ...(reviewed === undefined ? {} : { reviewed }) });
+      if (view.policy?.mode !== 'human-approval') throw new Error('human-approval-required');
+      if (!options.confirmLiveAutomation) throw new Error('live-confirm-required');
+      // 用户看到的必须是本次会话重新预演得到的事实。确认后再次检查操作者和风险模式，
+      // 再由 runtime.start 对比新的预演，防止审批期间资金、切片或账户发生改变。
+      const preview = await control.preview(session, input);
+      if (reviewed !== undefined && !isDeepStrictEqual(reviewed, preview)) throw new Error('preview-changed');
+      context.signal?.throwIfAborted();
+      if (await options.confirmLiveAutomation(context, { executorSessionId: session, preview }) !== true) {
+        throw new Error('live-confirm-required');
+      }
+      const current = await operatorView(apiFor, context, session);
+      if (current.policy?.mode !== 'human-approval') throw new Error('human-approval-required');
+      if (!current.accounts.some((item) => item.accountId === input.accountId && item.mode === 'live'
+        && item.executorId === account.executorId)) throw new Error('account-mismatch');
+      return control.start(session, { ...input, reviewed: preview, confirmLive: true });
+    },
+  });
+  add({
+    name: 'executor.automation.stop', side: 'host', title: '停用自动策略，保留交易所已有挂单', idempotency: 'mutable', class: 'display',
+    args: { type: 'object', required: ['executorSessionId', 'id'], properties: { ...scope, id: AUTOMATION_ID } },
+    run: async (args, context) => {
+      if (!context?.sessionId) throw new Error('not-operator');
+      const argsRow = objectOf(args, 'args');
+      const session = text(argsRow.executorSessionId, 'executorSessionId');
+      const control = await controlFor(context, session);
+      await operatorView(apiFor, context, session);
+      return control.stop(session, text(argsRow.id, 'id'));
+    },
+  });
+}
+
 /** 注册 `executor.*` 动作；返回 disposer。 */
-export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: ExecutorApiFor): () => void {
+export function registerExecutorBridgeActions(
+  registry: ActionRegistry, apiFor: ExecutorApiFor, options: ExecutorActionOptions = {},
+): () => void {
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'executor',
@@ -288,6 +428,11 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
   };
+  if (options.automationsFor) {
+    disposers.push(registry.describe('executor.automation',
+      '网格、价格条件单、定投、TWAP 和 VWAP 用 executor.automation.preview 预演。绑定执行会话后用 start 启动、list 查进度、stop 停用。实盘启动要用户确认，每笔订单仍须审批。'));
+    addAutomationActions(add, apiFor, options);
+  }
 
   add({
     name: 'executor.sessions', side: 'host', title: '列出新的执行会话', idempotency: 'pure', args: { type: 'object' },
