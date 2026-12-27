@@ -1,5 +1,5 @@
 /**
- * TuShare 的 manifest：**按交易所三份 venue** + catalog / history / paper。
+ * TuShare 的 manifest：**按交易所三份 venue** + catalog / history / lake / paper。
  *
  * 每份只覆盖一个交易所（`tushare.sh.stock` / `tushare.sz.stock` / `tushare.bj.stock`），
  * 与东财的 `eastmoney.sh.stock` / `eastmoney.sz.stock` / `eastmoney.bj.stock` 同构。
@@ -9,17 +9,19 @@
  * 三份 manifest 共用同一个上游客户端，所以目录与 K 线排在同一条串行队列里 ——
  * TuShare 按「每分钟每接口多少次」限速，一次突发（三家目录 + 几页 K 线）更容易撞线。
  *
- * 没有 `snapshot` / `stream` / `detail` / `lake`：
+ * 没有 `snapshot` / `stream` / `detail`：
  *
  *  · 快照（24h 涨跌与成交额）TuShare 没有横截面快照接口，`daily` 是逐标的的；
  *  · 推送 TuShare 不提供，图表按 3 秒轮询拿最新一根（上游日线在收盘后入库，
  *    盘中看到的是上一交易日，这是上游的语义）；
- *  · 详情面板的四个 section 本包不认领（资讯/公告/简况/盘口各有专门的 provider）；
- *  · 湖驱动没有：日线一次能拿 6000 行（≈23 年），回填的收益不值一个新驱动。
+ *  · 详情面板的四个 section 本包不认领（资讯/公告/简况/盘口各有专门的 provider）。
+ *
+ * 日线下载与在线历史共用限速队列和复权处理。
  *
  * @module dsh-invest-provider-tushare/shared/manifest
  */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { MarketDecl, VenueManifest } from 'dsh-invest';
 import { createTushareCatalog } from '../host/catalog.ts';
@@ -96,7 +98,7 @@ export function tushareManifests(options: TushareManifestOptions = {}): readonly
       ...(options.environment === undefined ? {} : { environment: options.environment }),
       ...(options.warn === undefined ? {} : { warn: options.warn }),
     };
-    return {
+    return withDailyLake({
       id: venue.venue,
       display: venue.display,
       description: venue.description,
@@ -124,7 +126,7 @@ export function tushareManifests(options: TushareManifestOptions = {}): readonly
           ...(options.now === undefined ? {} : { now: options.now }),
         }),
       },
-    } satisfies VenueManifest;
+    }, { weightPerMinute: 20, adjust: 'hfq' });
   });
 }
 

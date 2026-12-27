@@ -714,6 +714,28 @@ describe('执行面封闭码', () => {
 
 type OrderIntent = import('dsh-invest').OrderIntent;
 
+it('U 本位离线下单表单、预演和开空平空都使用模拟盘标的的本地规格', async () => {
+  const local = scope({ bars: { BTCUSDT: bar(60_000) } });
+  const ex = createBinanceUsdmPaperExecutor({
+    scope: { ...local, paper: {
+      ...local.paper!,
+      instrument: async () => ({ tickSize: 0.1, stepSize: 0.001, minQty: 0.001, minNotional: 5 }),
+    } },
+    id: 'paper:binance:linear-usdt', venue: 'binance', now: () => T0, fundingCheckMs: 0,
+    publicData: { filters: async () => ({}), markPrice: async () => undefined },
+  });
+  const form = await ex.orderForm!({ account: account(), ticker: 'BTCUSDT' });
+  expect(form).toMatchObject({ quantity: { step: 0.001, minQty: 0.001, minNotional: 5 }, price: { tick: 0.1 } });
+  const sell = intent({ type: 'limit', limitPrice: 60_000, side: 'sell', leverage: 3 });
+  const expected = { qty: 0.01, price: 60_000, notional: 600 };
+  expect(await ex.previewOrder!(sell, account())).toMatchObject({ ...expected, stepSize: 0.001 });
+  expect(await ex.place(sell, account())).toMatchObject(expected);
+  expect((await ex.snapshotExecutorSession(account(), 'r1')).positions[0]).toMatchObject({ qty: -0.01, leverage: 3 });
+  const buy = intent({ clientOrderId: 'cover', type: 'limit', limitPrice: 60_000, side: 'buy', reduceOnly: true, leverage: 3 });
+  expect(await ex.place(buy, account())).toMatchObject(expected);
+  expect((await ex.snapshotExecutorSession(account(), 'r1')).positions).toEqual([]);
+});
+
 it('U 本位永续表单：杠杆与四条行情', async () => {
   const ex = createBinanceUsdmPaperExecutor({
     scope: scope(),

@@ -7,6 +7,7 @@
  */
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import {
   CLIENT_EXTERNAL,
   CLIENT_FOOTER,
@@ -15,12 +16,13 @@ import {
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const CLIENT_BANNER = clientBanner(pkg.name);
+const absWorkingDir = fileURLToPath(new URL('..', import.meta.url));
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir,
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
   bundle: true,
@@ -33,7 +35,7 @@ await build({
 });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir,
   entryPoints: ['src/client/index.tsx'],
   outfile: 'lib/client.js',
   bundle: true,

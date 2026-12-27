@@ -24,6 +24,16 @@ describe('日线解析', () => {
 });
 
 describe('日线', () => {
+  it('只接受显式成功并声明零条的空页', async () => {
+    const history = krxHistoryFacet({ environment: () => ({ DATA_GO_KR_KEY: 'test' }), intervalMs: 0 });
+    const read = (body: unknown) => history.fetch(queryOf('005930', window), fakePort(() => ({ status: 200, body })));
+    for (const body of [{}, { response: { header: { resultCode: '00' } } },
+      { response: { header: { resultCode: '00' }, body: { totalCount: 1, items: {} } } }]) {
+      await expect(read(body)).rejects.toMatchObject({ kind: 'upstream-error' });
+    }
+    await expect(read(priceBody([]))).resolves.toMatchObject({ bars: [] });
+  });
+
   it('带 serviceKey 与代码，按日期区间取', async () => {
     const port = fakePort(() => ({
       status: 200,

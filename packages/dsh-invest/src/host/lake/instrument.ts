@@ -14,9 +14,10 @@
 import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { seriesKeyOfParts } from './paths.ts';
+import { marketTypeMatches } from './market-type.ts';
 import type { LakeCache, SeriesKey } from './types.ts';
 
-import type { InstrumentFile, InstrumentListing } from '../../shared/lake/driver.ts';
+import type { BarSource, InstrumentFile, InstrumentListing } from '../../shared/lake/driver.ts';
 export type { InstrumentFile, InstrumentListing } from '../../shared/lake/driver.ts';
 
 /** 一个市场的标的数。 */
@@ -143,6 +144,9 @@ export async function writeInstrument(root: string, file: InstrumentFile): Promi
   await writeJsonAtomic(instrumentPath(root, { venue: file.venue, marketType: file.marketType, symbol: file.symbol, kind: 'trade', tf: '5m' }), file);
 }
 
+/** 可下载标的的状态，名录计数和下载选择器共用。 */
+export const TRADABLE_STATUSES: readonly string[] = ['trading', 'active'];
+
 /**
  * 名录状态是否「现在还能交易」。
  *
@@ -152,6 +156,26 @@ export async function writeInstrument(root: string, file: InstrumentFile): Promi
  * @returns 可交易为 true。
  */
 export function isTradableStatus(status: string): boolean {
-  const normalized = status.trim().toLowerCase();
-  return normalized === 'trading' || normalized === 'active';
+  return TRADABLE_STATUSES.includes(status.trim().toLowerCase());
+}
+
+/** 首次取目录时，驱动可以返回多个品种。写回名录供覆盖率统计，只返回当前市场的标的。 */
+export async function loadMarketSymbols(
+  venue: string,
+  marketType: string,
+  source: BarSource,
+  cache: LakeCache | undefined,
+  now: () => number,
+): Promise<string[]> {
+  const rows = (await source.listInstruments()).filter((row) => row.venue === venue);
+  if (rows.length > 0) {
+    try {
+      cache?.replaceInstruments(rows, now());
+    } catch {
+      // 缓存正在重建或只读时仍可用实时目录。
+    }
+  }
+  return [...new Set(rows
+    .filter((row) => marketTypeMatches(marketType, row.marketType) && isTradableStatus(row.status))
+    .map((row) => row.symbol))].sort();
 }

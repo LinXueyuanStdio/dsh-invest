@@ -197,6 +197,9 @@ export interface MarketCalendar {
   readonly holidays: readonly string[];
   /** 小时线默认从开盘起算；clock 表示按当地整点聚合，09:30 的首根标为 09:00。 */
   readonly hourlyAlignment?: 'session' | 'clock';
+  /** 常规周末休市；调休日历可显式指定周末开市。 */
+  readonly weekdaysOnly?: boolean;
+  readonly openDates?: readonly string[];
   /** 首个交易日（`YYYY-MM-DD`）；给了之后它之前的日期一律不算开市。 */
   readonly firstDay?: string;
 }

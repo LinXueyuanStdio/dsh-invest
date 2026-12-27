@@ -10,6 +10,7 @@ import type { RestoredInboxItem } from 'dsh-invest-executor';
 import { ORDER_ENTRY_TYPES } from '../../shared/trading/index.ts';
 import type { OrderClass, OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
+import type { AutomationDispatchOrder, AutomationSend } from './automation-runtime.ts';
 
 /**
  * 执行器适配层：把交易执行器折成会话日志事件。
@@ -38,6 +39,9 @@ export interface AdaptTradingExecutorInput {
   readonly marketType?: string;
   readonly now?: () => number;
   readonly onClose?: () => void;
+  readonly dispatchAutomation?: (
+    actionId: string, order: AutomationDispatchOrder, send: AutomationSend<ExecutorReceipt>,
+  ) => Promise<ExecutorReceipt>;
 }
 
 const SECRET = /(token|api[_-]?key|secret|password|authorization|cookie)\s*[:=]\s*\S+/gi;
@@ -746,7 +750,39 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (fresh?.length || view.protectionIssue) await writeState();
   }
 
-  async function place(call: ActionCall): Promise<ExecutorReceipt> {
+  // 自动委托审批后重新核对当前策略、实际参数和资金，再进入写意图与发单的临界区。
+  async function dispatchPlace(call: ActionCall): Promise<ExecutorReceipt> {
+    if (!call.actionId.startsWith('automation:')) return place(call);
+    const args = record(call.args);
+    const instrument = orderInstrumentRefOf(args?.['instrument'], input.marketType);
+    if (!input.dispatchAutomation || !instrument?.market || args?.['type'] !== 'limit'
+      || typeof args['qty'] !== 'number' || typeof args['price'] !== 'number'
+      || typeof args['clientOrderId'] !== 'string' || (args['side'] !== 'sell' && args['side'] !== 'buy')
+      || (args['leverage'] !== undefined && typeof args['leverage'] !== 'number')
+      || (args['reduceOnly'] !== undefined && typeof args['reduceOnly'] !== 'boolean')) {
+      return badArgs('invalid automation order', call.actionId);
+    }
+    let entered = false;
+    try {
+      return await input.dispatchAutomation(call.actionId, {
+        accountId: input.account.accountId, clientOrderId: args['clientOrderId'],
+        instrument: { ...instrument, market: instrument.market }, side: args['side'], qty: args['qty'], price: args['price'],
+        ...(args['leverage'] === undefined ? {} : { leverage: args['leverage'] }),
+        ...(args['reduceOnly'] === undefined ? {} : { reduceOnly: args['reduceOnly'] }),
+      }, (checkBeforePlace) => {
+        entered = true;
+        return place(call, checkBeforePlace);
+      });
+    } catch (error) {
+      // 已进入委托路径的错误可能发生在交易所受理之后，不能改写成拒单。
+      if (entered) throw error;
+      const reason = record(error)?.['code'];
+      const code = typeof reason === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(reason) ? reason : 'order-check-failed';
+      return { requestId: call.actionId, status: 'rejected', data: { code, message: code } };
+    }
+  }
+
+  async function place(call: ActionCall, checkBeforePlace?: () => Promise<void>): Promise<ExecutorReceipt> {
     const args = record(call.args);
     if (args === undefined) return badArgs('args must be an object', call.actionId);
     const instrument = orderInstrumentRefOf(args['instrument'], input.marketType);
@@ -936,6 +972,16 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     await writeOrder(clientOrderId, 'intent', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
     // 只有本地撮合由本进程受理。远端响应到达前只持久化意图，断电后按客户单号查证。
     if (mode === 'paper') await writeOrder(clientOrderId, 'ack', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
+    if (checkBeforePlace) {
+      try {
+        await checkBeforePlace();
+      } catch (error) {
+        // 尚未调用交易端口，已有意图必须明确终结，重启时不能当作待查委托。
+        const code = record(error)?.['code'] === 'kill-switch' ? 'kill-switch' : 'order-check-failed';
+        await writeOrder(clientOrderId, 'rejected', orderMeta);
+        return { requestId: call.actionId, status: 'rejected', data: { code, message: code } };
+      }
+    }
     try {
       const result = await input.trading.place(intent, tradingAccount);
       if (result === null || result === undefined) {
@@ -1797,7 +1843,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         : call.name === 'order.modify' ? modify(call)
           : call.name === 'account.setMarginMode' ? configureAccount(call, 'marginMode')
             : call.name === 'account.setPositionMode' ? configureAccount(call, 'positionMode')
-              : place(call),
+              : dispatchPlace(call),
   });
   let closePromise: Promise<void> | undefined;
   return {

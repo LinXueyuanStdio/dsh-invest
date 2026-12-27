@@ -527,20 +527,21 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
     JSON.stringify(appliedHealth?.storage));
-  cleanups[cleanups.length - 1]?.();
+  for (const dispose of cleanups.reverse()) await dispose?.();
   check(disposeCalls === 1, '清理时调用了路由 disposer', String(disposeCalls));
   check(toolDisposeCalls === 1, '清理时调用了工具 disposer', String(toolDisposeCalls));
 }
 
 // 只加载核心时，首次请求和插件加载都不应创建图表文件。
 {
+  const cleanups = [];
   const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-verify-'));
   const previous = process.env.DSH_INVEST_WORKSPACE;
   process.env.DSH_INVEST_WORKSPACE = workspace;
   try {
     const registered = [];
     host.apply({
-      effect(fn) { fn(); },
+      effect(fn) { cleanups.push(fn()); },
       provide() { /* 服务面不是这条断言的对象 */ },
       inject(deps, fn) {
         if (deps.includes('webServer')) {
@@ -582,6 +583,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   } finally {
     if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
     else process.env.DSH_INVEST_WORKSPACE = previous;
+    for (const dispose of cleanups.reverse()) await dispose?.();
     await rm(workspace, { recursive: true, force: true });
   }
 }
@@ -627,8 +629,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   // 按标签找存储那条:顺序会随 apply 里的接线变化,标签不会。
   check(typeof cleanups[effectLabels.indexOf('invest:paper-order-flow')] === 'function',
     '模拟盘订单流随工作区释放', String(cleanups.length));
-  const storageCleanup = cleanups[effectLabels.indexOf('dsh-invest: storage')];
-  storageCleanup?.();
+  for (const dispose of cleanups.reverse()) await dispose?.();
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   check(closed === 1, '清理时关闭了 storage domain', String(closed));
 }
@@ -639,8 +640,9 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   const webServer = {
     register(route) { registered.push(route); return () => {}; },
   };
+  const cleanups = [];
   host.apply({
-    effect() {},
+    effect(fn) { cleanups.push(fn()); },
     inject(deps, fn) {
       const services = { webServer };
       if (deps.every((dep) => services[dep] !== undefined)) fn({ get: (name) => services[name] });
@@ -653,21 +655,24 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     '过期/非法配置值降级为默认值(loose 生效)',
     JSON.stringify(badHealth?.prefs),
   );
+  for (const dispose of cleanups.reverse()) await dispose?.();
 }
 
 
 // webServer 缺席时不能抛错(缺服务只是少一条路由)
 {
   let threw = null;
+  const cleanups = [];
   try {
     host.apply({
-      effect() {},
+      effect(fn) { cleanups.push(fn()); },
       // 真缺席:依赖不齐,三个回调都不跑。这与 cordis 的语义一致。
       inject(_deps, _fn) { return { dispose() {} }; },
     });
   } catch (error) {
     threw = error;
   }
+  for (const dispose of cleanups.reverse()) await dispose?.();
   check(threw === null, 'webServer 缺席时 apply 不抛错', String(threw));
 }
 

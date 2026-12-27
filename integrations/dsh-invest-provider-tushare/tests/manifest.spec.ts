@@ -31,7 +31,7 @@ describe('tushare manifest', () => {
     expect(manifest!.facets.snapshot).toBeUndefined();
     expect(manifest!.facets.stream).toBeUndefined();
     expect(manifest!.facets.detail).toBeUndefined();
-    expect(manifest!.facets.lake).toBeUndefined();
+    expect(manifest!.facets.lake?.caps.kinds).toEqual(['trade']);
     expect(manifest!.facets.execution?.caps.modes).toEqual(['paper']);
   });
 

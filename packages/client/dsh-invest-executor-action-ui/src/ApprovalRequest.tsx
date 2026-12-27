@@ -50,7 +50,9 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
   const { t = LOCAL_TRANSLATE, view, onDecide, busy, policy, onPolicyChange, onSimulateTimeout, variant = 'inline', queue, error, autoFocus, orderCard } = props;
   const panelRef = useRef<HTMLElement | null>(null);
   const waiting = useRef(false);
-  const effective = policy ?? 'auto-reject';
+  const manualOnly = view.actionId.startsWith('automation:');
+  const policies: ApprovalPolicy[] = manualOnly ? ['auto-reject'] : Object.keys(POLICY_KEY) as ApprovalPolicy[];
+  const effective = manualOnly ? 'auto-reject' : policy ?? 'auto-reject';
   const decided = view.outcome !== undefined;
   const [answered, setAnswered] = useState(false);
   /*
@@ -162,7 +164,7 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
               <details className="dsh-invest-executor-action-approval-settings" data-approval-settings>
                 <summary>{t('executor.approval.settings')}</summary>
                 <div className="dsh-invest-executor-action-approval-policy" role="group" aria-label={t('executor.approval.policyGroup')}>
-                  {(Object.keys(POLICY_KEY) as ApprovalPolicy[]).map((item) => (
+                  {policies.map((item) => (
                     <button
                       key={item}
                       type="button"
@@ -184,7 +186,7 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
               </details>
             ) : (
               <div className="dsh-invest-executor-action-approval-policy" role="group" aria-label={t('executor.approval.policyGroup')}>
-                {(Object.keys(POLICY_KEY) as ApprovalPolicy[]).map((item) => (
+                {policies.map((item) => (
                   <button
                     key={item}
                     type="button"

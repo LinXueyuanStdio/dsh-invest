@@ -1,5 +1,6 @@
 /** Tiingo 的两个 venue：美股与外汇。 */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { CredentialSeam, VenueManifest } from 'dsh-invest';
 import type { TiingoAuth } from '../host/auth.ts';
@@ -26,7 +27,7 @@ export function tiingoManifests(options: {
   readonly gate: TokenGate;
   readonly credentials?: () => CredentialSeam | undefined;
 }): VenueManifest[] {
-  return [{
+  return [withDailyLake({
     id: SOURCE_ID,
     display: SOURCE_LABEL,
     description: SOURCE_DESCRIPTION,
@@ -49,7 +50,7 @@ export function tiingoManifests(options: {
       history: tiingoHistoryFacet(options),
       execution: cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: tiingoSymbolOf }),
     },
-  }, {
+  }, { weightPerMinute: 20 }), withDailyLake({
     id: FX_VENUE_ID,
     display: FX_LABEL,
     description: FX_DESCRIPTION,
@@ -78,5 +79,5 @@ export function tiingoManifests(options: {
       catalog: tiingoFxCatalogFacet(options),
       history: tiingoFxHistoryFacet(options),
     },
-  }];
+  }, { weightPerMinute: 20 })];
 }

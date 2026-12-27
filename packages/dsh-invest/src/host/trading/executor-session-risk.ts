@@ -16,6 +16,10 @@ import type {
 import type { InboxItem } from 'dsh-invest-executor';
 import type { RiskGate } from 'dsh-invest-executor-loop';
 import { checkRiskLimits, type RiskInput } from './risk.ts';
+import { automationOrderAllowed } from './automation-runtime.ts';
+import { canonicalInstrument, contractPositionIssue } from './automation-capital.ts';
+import { isAutomationContractMarket } from '../../shared/trading/automation.ts';
+import type { TradingAccountSnapshot } from './executors.ts';
 import { orderInstrumentRefOf } from './executor-adapter.ts';
 import { normalizeRiskLimits } from '../../shared/trading/schema.ts';
 import type { OrderIntent, RiskLimits, OrderInstrumentRef } from '../../shared/trading/types.ts';
@@ -37,6 +41,8 @@ interface SessionBook {
 }
 
 interface Pricing {
+  canonicalTicker?(ticker: string): string;
+  snapshot?(): Promise<TradingAccountSnapshot>;
   readonly state?: RiskInput['account']['state'];
   equity?(): Promise<number | undefined>;
   readonly market?: string;
@@ -166,7 +172,8 @@ async function foldBook(events: readonly ExecutorEvent[], at: number, account: C
   const outcomes = new Map<string, number>();
   for (const { data, time, id } of fills) {
     const order = orders.get(id);
-    const instrument = orderInstrumentRefOf(data['instrument'] ?? order?.['instrument'], pricing.market);
+    const ref = orderInstrumentRefOf(data['instrument'] ?? order?.['instrument'], pricing.market);
+    const instrument = ref && canonicalInstrument(ref, pricing.canonicalTicker);
     const side = data['side'] ?? order?.['side'];
     const qty = positive(data['qty']);
     const price = positive(data['price']);
@@ -289,6 +296,8 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
       const state = account.mode === 'paper' ? 'connected' : pricing.state;
       if (state !== 'connected') return { verdict: 'deny', reason: 'account-unavailable' };
       const events = await options.eventsOf(executorSessionId);
+      // 审批通过后仍会重过风险门。等待期间策略可能已经停用。
+      if (!automationOrderAllowed(events, item.actionId)) return { verdict: 'deny', reason: 'automation-inactive' };
       if (setting) {
         const latched = events.reduce((prior, event) => event.type === 'risk/kill-switch'
           ? record(event.data)?.['latched'] === true : prior, false);
@@ -311,7 +320,8 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
         if (!['partial', 'ack', 'adopted'].includes(String(order['status']))) continue;
         const filled = Math.max(positive(order['filledQty']) ?? 0, totals.get(id) ?? 0);
         const side = order['side'];
-        const instrument = orderInstrumentRefOf(order['instrument'], pricing.market);
+        const ref = orderInstrumentRefOf(order['instrument'], pricing.market);
+        const instrument = ref && canonicalInstrument(ref, pricing.canonicalTicker);
         const qty = positive(id === changeId && args['qty'] !== undefined ? args['qty'] : order['qty']);
         const price = positive(id === changeId && args['price'] !== undefined ? args['price'] : order['price']);
         if (!instrument || !qty || !price || (side !== 'buy' && side !== 'sell') || qty <= filled) {
@@ -331,12 +341,20 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
       if (account.mode === 'live' && (request['type'] === 'market' || request['type'] === 'notional')) {
         return { verdict: 'deny', reason: 'market-not-allowed-live' };
       }
-      const instrument = orderInstrumentRefOf(request['instrument'], pricing.market);
+      const ref = orderInstrumentRefOf(request['instrument'], pricing.market);
+      const instrument = ref && canonicalInstrument(ref, pricing.canonicalTicker);
       const intent = intentOf({ ...request, instrument }, item, executorSessionId, accountId,
         (ref) => lastPriceOf(book, ref));
       if (!intent) return { verdict: 'deny', reason: 'bad-args' };
+      // 手工持仓可能早于本会话，双向持仓也不能由净额推断。审批后再读一次对应方向的真实持仓。
+      const contractOrder = item.actionId.startsWith('automation:') && isAutomationContractMarket(intent.instrument.market ?? '');
       const held = book.positions.get(instrumentKey(intent.instrument));
-      if (intent.reduceOnly && held && (held.qty * (intent.side === 'buy' ? 1 : -1) >= 0
+      const snapshot = contractOrder ? await pricing.snapshot?.() : undefined;
+      if (contractOrder) {
+        if (!snapshot || intent.notional !== undefined) return { verdict: 'deny', reason: 'balance-unavailable' };
+        const issue = contractPositionIssue(snapshot, account.positionMode === 'hedge', intent, pricing.canonicalTicker);
+        if (issue) return { verdict: 'deny', reason: issue };
+      } else if (intent.reduceOnly && held && (held.qty * (intent.side === 'buy' ? 1 : -1) >= 0
         || intent.qty > Math.abs(held.qty) || intent.notional !== undefined)) {
         return { verdict: 'deny', reason: 'invalid-reduce-only' };
       }
@@ -351,8 +369,10 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
         if ((intent.leverage ?? account.leverage ?? 1) > cap) return { verdict: 'deny', reason: 'max-leverage' };
       }
       const inverse = (pricing.market ?? intent.instrument.market)?.startsWith('inverse-');
-      const positions = [];
-      for (const entry of book.positions.values()) {
+      const positions = snapshot?.positions.filter((p) => p.qty !== 0).map((p) => ({
+        instrument: canonicalInstrument(p.instrument, pricing.canonicalTicker), notional: Math.abs(p.notional),
+      })) ?? [];
+      for (const entry of snapshot ? [] : book.positions.values()) {
         if (!entry.qty) continue;
         const notional = await amountOf(pricing, entry.instrument, entry.qty > 0 ? 'buy' : 'sell',
           Math.abs(entry.qty), inverse ? entry.qty / entry.cost : entry.cost / entry.qty);
@@ -378,7 +398,13 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
         market: { sourceState: 'ready', slippageBps: 0 },
         killSwitch: book.killSwitch,
       };
-      const verdict = checkRiskLimits(input, policy.limits);
+      const limits = policy.limits;
+      const verdict = checkRiskLimits(input, !pricing.canonicalTicker ? limits : {
+        ...limits,
+        symbolAllowlist: limits.symbolAllowlist.map((ref) =>
+          ref.venue === intent.instrument.venue && (!ref.market || ref.market === intent.instrument.market)
+            ? canonicalInstrument(ref, pricing.canonicalTicker) : ref),
+      });
       if (verdict.decision === 'deny') {
         return { verdict: 'deny', reason: `${verdict.code}: ${verdict.detail}` };
       }

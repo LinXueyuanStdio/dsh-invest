@@ -286,7 +286,7 @@ export interface LakeCache {
   dbBytes(): number;
   seriesCount(): number;
   seriesState(seriesId: string): SeriesState | undefined;
-  allSeries(): SeriesState[];
+  allSeries(options?: { tradableOnly?: boolean }): SeriesState[];
   setFacts(seriesId: string, facts: SeriesFacts, key?: SeriesKey): void;
   recordBarsTx(seriesId: string, bars: readonly Bar[], facts: SeriesFacts, key?: SeriesKey): void;
   readBars(seriesId: string, range: { from?: number; to?: number; last?: number }): Bar[];

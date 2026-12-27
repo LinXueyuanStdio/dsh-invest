@@ -20,6 +20,7 @@
  */
 
 import { stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { sendError, sendJson, readBody, type HttpRequestLike, type HttpResponseLike } from './http.ts';
 import { attemptStats, blockedWindows, isTransientFailureCode, pruneAttempts, type AttemptEvent } from './attempts.ts';
 import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
@@ -41,7 +42,6 @@ import {
 } from './calendar.ts';
 import { type Intent, type IntentsFile, type Selector, type Target } from './intents.ts';
 import type { Market } from './market.ts';
-import { marketTypeMatches } from './market-type.ts';
 import { projectIntent, type AttemptSummary, type BlockedReason, type IntentState, type IntentView, type SeriesView } from './projections.ts';
 import { isPortableSegment, listParts, marketKeyOf, seriesDir, seriesIdOf, seriesKeyOfParts, listSeriesDirs, tailPath } from './paths.ts';
 import { lakeSymbolOf, wireSymbolOf } from './symbol-wire.ts';
@@ -57,9 +57,9 @@ import {
 } from './series.ts';
 import { sweepCompaction } from './sweep.ts';
 import { readSettlements, removeSettlement } from './settlements.ts';
-import { listInstallations } from './installations.ts';
+import { dailyReadyFloor, listInstallations } from './installations.ts';
 import { indexSeries } from './indexer.ts';
-import { isTradableStatus } from './instrument.ts';
+import { isTradableStatus, loadMarketSymbols } from './instrument.ts';
 import { dedupeIntent } from './dedupe.ts';
 import { storageSnapshot } from './storage.ts';
 import { targetEnd } from './work.ts';
@@ -720,22 +720,7 @@ async function symbolsOfMarket(
   if (cached.length > 0) return [...new Set(cached)].sort(compareText);
   const driver = deps.registry.get(venue, marketType);
   if (driver === undefined) return [];
-  const live = await driver.bars.listInstruments().catch(() => undefined);
-  if (live !== undefined && live.length > 0) {
-    /*
-     * 读路径的兜底也要**写回缓存**：标的搜索是多选弹窗里每次输入都发一次，若每次都
-     * 直连上游重取整份目录，像 szse 这种按请求限速的源会在用户打字时被连续打十几枪，
-     * 一旦某一次失败，弹窗就显示「没有匹配」，而湖里其实有目录。
-     */
-    try {
-      deps.cache.replaceInstruments(live, deps.now());
-    } catch {
-      // 缓存正在重建/只读：这一次仍用实时结果，下一次读再走缓存。
-    }
-  }
-  return [...new Set((live ?? [])
-    .filter((instrument) => isTradableStatus(instrument.status))
-    .map((instrument) => instrument.symbol))].sort(compareText);
+  return loadMarketSymbols(venue, marketType, driver.bars, deps.cache, deps.now).catch(() => []);
 }
 
 /**
@@ -873,10 +858,6 @@ async function viewsOf(
       : undefined;
     const own = buckets.byIntent.get(intent.id) ?? [];
     const lastAttempt = lastAttemptOf(own, intent.id);
-    const attemptsPerMinute = own.filter((event) =>
-      event.type === 'attempt'
-      && event.at > now - 60_000
-      && event.at <= now).length;
     const rows = await deps.seriesForIntent(intent, { completion });
     const rowsWithBlocked = withBlockedBy({
       rows,
@@ -1518,7 +1499,9 @@ export async function handleLakeRoute(
    * 分母 = 市场标的 × kinds × timeframes；分子 = 最近两天有落盘水位的序列。
    */
   const coverageMatch = /^\/lake\/markets\/([^/]+)\/([^/]+)\/coverage$/.exec(route);
-  if (coverageMatch !== null && (method === 'GET' || method === 'HEAD')) {
+  if (coverageMatch !== null && (method === 'GET' || method === 'HEAD' || method === 'POST')) {
+    const reindex = method === 'POST';
+    if (reindex && readOnlyGuard(deps, res)) return true;
     const venue = decodeURIComponent(coverageMatch[1]!);
     const marketType = decodeURIComponent(coverageMatch[2]!);
     const market = deps.market(venue, marketType);
@@ -1529,134 +1512,99 @@ export async function handleLakeRoute(
     const file = await deps.intents.read();
     const symbols = deps.cache.instrumentMarkets()
       .find((row) => row.venue === venue && row.marketType === marketType)?.count ?? 0;
-    const recentFloor = deps.now() - 2 * 24 * 60 * 60 * 1_000;
-    /*
-     * 聚合结果放 `_cache/lake.sqlite` 的 meta（可删可重建），key 带水位签名。
-     * 水位 = series 数 + 最大 lastTs + 名录刷新时刻：任何一个变了都重算，
-     * 没变就直接回缓存的那份，避免每次打开台账都扫一遍 series_state。
-     */
-    const allSeries = deps.cache.allSeries();
-    let maxLastTs = 0;
-    for (const state of allSeries) if (state.lastTs > maxLastTs) maxLastTs = state.lastTs;
-    const watermark = `${allSeries.length}:${maxLastTs}:${deps.cache.instrumentFetchedAt()}:${symbols}:${market.kinds.length}:${market.timeframes.length}`;
+    const now = deps.now();
+    const recentFloor = now - 2 * 86_400_000;
+    const calendar = await readCalendar(deps.root, market, market.calendar);
+    const dailyFloor = dailyReadyFloor({ ...market, calendar }, now);
+    const allSeries = deps.cache.allSeries({ tradableOnly: true })
+      .filter((state) => state.venue === venue && state.marketType === marketType);
+    // 收盘水位随时间移动，已核查的内部缺段只随本市场的数据、名录和日历失效。
+    const digest = createHash('sha256').update(JSON.stringify([calendar, symbols, market.kinds, market.timeframes]));
+    for (const row of allSeries) digest.update(JSON.stringify(row));
+    const watermark = digest.digest('hex');
     const cacheKey = `coverage:${marketKeyOf(venue, marketType)}`;
-    const cached = deps.cache.meta(cacheKey);
+    const cached = reindex ? undefined : deps.cache.meta(cacheKey);
+    const missingBySeries = new Map<string, number>();
+    let historyChecked = reindex;
     if (cached !== undefined) {
       try {
-        const parsed = JSON.parse(cached) as { watermark?: string; payload?: Record<string, unknown> };
-        if (parsed.watermark === watermark && parsed.payload !== undefined) {
-          sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...parsed.payload });
-          return true;
+        const parsed = JSON.parse(cached) as {
+          watermark: string; missing: [string, number][]; historyChecked: boolean;
+        };
+        if (parsed.watermark === watermark && parsed.historyChecked === true) {
+          for (const [id, count] of parsed.missing) missingBySeries.set(id, count);
+          historyChecked = true;
         }
       } catch {
-        // 坏缓存当没有；下面重算并覆盖。
+        missingBySeries.clear();
       }
     }
-    const ready = new Set<string>();
+    const ready = new Map<string, number>();
+    const segmentsByCell = new Map<string, number>();
+    const readyWithGaps = new Map<string, number>();
     const bytesByCell = new Map<string, number>();
+    const resolver = {
+      ...resolverDepsOf(deps),
+      ...(reindex ? {
+        calendar,
+        checks: await readChecks(deps.root, market),
+      } : {}),
+    };
     for (const state of allSeries) {
       const key = seriesKeyOf(state);
-      if (key === undefined) continue;
-      if (key.venue !== venue || key.marketType !== marketType) continue;
+      if (key === undefined || key.venue !== venue || key.marketType !== marketType) continue;
       const cellId = `${key.kind}:${key.tf}`;
-      if (state.lastTs >= recentFloor) ready.add(`${cellId}:${key.symbol}`);
-      bytesByCell.set(cellId, (bytesByCell.get(cellId) ?? 0) + (Number.isFinite(state.bytes) ? state.bytes : 0));
+      let { lastTs, bytes } = state;
+      let missing = missingBySeries.get(state.seriesId) ?? 0;
+      if (reindex) {
+        // 只核对已有数据跨度内的缺段。上市前、下载窗口外的历史不算缺口。
+        // 就绪与 GET、安装列表一样看最近两天的水位，不能要求从 1970 年连续至今。
+        const { summary, segments } = await resolveCoverageWithSummary(resolver, key, {
+          from: state.firstTs, to: state.lastTs,
+        });
+        lastTs = summary?.lastTs ?? 0;
+        bytes = summary?.bytes ?? 0;
+        missing = segments.filter((segment) => segment.status === 'missing').length;
+        if (segments.some((segment) => segment.status === 'unknown')) {
+          deps.cache.setMeta(cacheKey, '');
+          sendError(res, 503, 'coverage-incomplete', '部分历史数据无法读取，请检查数据目录后重试。');
+          return true;
+        }
+        if (missing > 0) missingBySeries.set(state.seriesId, missing);
+      }
+      segmentsByCell.set(cellId, (segmentsByCell.get(cellId) ?? 0) + missing);
+      if (lastTs >= (key.tf === '1d' ? dailyFloor : recentFloor)) {
+        ready.set(cellId, (ready.get(cellId) ?? 0) + 1);
+        // 未就绪的标的已计入 total - done，只补计水位达标但历史有缺段的标的。
+        if (missing > 0) readyWithGaps.set(cellId, (readyWithGaps.get(cellId) ?? 0) + 1);
+      }
+      bytesByCell.set(cellId, (bytesByCell.get(cellId) ?? 0) + (Number.isFinite(bytes) ? bytes : 0));
     }
     const cells = market.kinds.flatMap((kind) => market.timeframes.map((tf) => {
       const cellId = `${kind}:${tf}`;
-      let done = 0;
-      for (const id of ready) if (id.startsWith(`${cellId}:`)) done += 1;
-      return { kind, tf, done, total: symbols, bytes: bytesByCell.get(cellId) ?? 0 };
+      return { kind, tf, done: ready.get(cellId) ?? 0, total: symbols, bytes: bytesByCell.get(cellId) ?? 0 };
     }));
     const overallDone = cells.reduce((sum, cell) => sum + cell.done, 0);
     const overallTotal = symbols * market.kinds.length * market.timeframes.length;
-    const gaps = cells
-      .filter((cell) => cell.done < cell.total)
-      .map((cell) => ({ kind: cell.kind, tf: cell.tf, symbols: cell.total - cell.done, segments: 0, bytes: cell.bytes }));
+    const gaps = cells.flatMap(({ kind, tf, total, done, bytes }) => {
+      const cellId = `${kind}:${tf}`;
+      const affected = Math.max(0, total - done) + (readyWithGaps.get(cellId) ?? 0);
+      const segments = segmentsByCell.get(cellId) ?? 0;
+      return affected || segments ? [{ kind, tf, symbols: affected, segments, bytes }] : [];
+    });
     const payload = {
       venue,
       marketType,
       symbols,
       kinds: market.kinds,
       timeframes: market.timeframes,
+      historyChecked,
       overall: { done: overallDone, total: overallTotal, pct: overallTotal === 0 ? 0 : Math.round((overallDone / overallTotal) * 100) },
       cells,
       gaps,
     };
-    deps.cache.setMeta(cacheKey, JSON.stringify({ watermark, payload }));
-    sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...payload });
-    return true;
-  }
-
-  /*
-   * 补索引：用户在台账点「补齐数据」时按市场范围重扫索引，把逐段缺口算实。
-   * 之前 `/coverage` 只给「最近两天有没有水位」的初始值；这里才读 part/tail 索引。
-   */
-  if (coverageMatch !== null && method === 'POST') {
-    if (deps.readOnly()) {
-      sendError(res, 409, 'read-only', '只读实例不能补索引。');
-      return true;
-    }
-    const venue = decodeURIComponent(coverageMatch[1]!);
-    const marketType = decodeURIComponent(coverageMatch[2]!);
-    const market = deps.market(venue, marketType);
-    if (market === undefined) {
-      sendError(res, 404, 'not-found', `市场不存在：${venue}:${marketType}`);
-      return true;
-    }
-    const file = await deps.intents.read();
-    const symbols = deps.cache.instrumentMarkets()
-      .find((row) => row.venue === venue && row.marketType === marketType)?.count ?? 0;
-    const keys: SeriesKey[] = [];
-    for (const state of deps.cache.allSeries()) {
-      // 身份列由写入/回填给出；坏 id 的列是空串，与以前解析失败同样跳过。
-      const key = seriesKeyOf(state);
-      if (key !== undefined && key.venue === venue && key.marketType === marketType) keys.push(key);
-    }
-    const ready = new Set<string>();
-    const segmentsByCell = new Map<string, number>();
-    const bytesByCell = new Map<string, number>();
-    const resolver = resolverDepsOf(deps);
-    for (const key of keys) {
-      const resolution = await resolveCoverageWithSummary(resolver, key, { from: 0, to: deps.now() });
-      const cellId = `${key.kind}:${key.tf}`;
-      const complete = resolution.segments.length > 0
-        && resolution.segments.every((segment) => segment.status !== 'missing' && segment.status !== 'unknown');
-      if (complete) ready.add(`${cellId}:${key.symbol}`);
-      segmentsByCell.set(cellId, (segmentsByCell.get(cellId) ?? 0) + resolution.segments.filter((segment) => segment.status === 'missing').length);
-      if (resolution.summary !== undefined) bytesByCell.set(cellId, (bytesByCell.get(cellId) ?? 0) + resolution.summary.bytes);
-    }
-    const cells = market.kinds.flatMap((kind) => market.timeframes.map((tf) => {
-      const cellId = `${kind}:${tf}`;
-      let done = 0;
-      for (const id of ready) if (id.startsWith(`${cellId}:`)) done += 1;
-      return { kind, tf, done, total: symbols, bytes: bytesByCell.get(cellId) ?? 0 };
-    }));
-    const overallDone = cells.reduce((sum, cell) => sum + cell.done, 0);
-    const overallTotal = symbols * market.kinds.length * market.timeframes.length;
-    const gaps = cells
-      .filter((cell) => cell.done < cell.total)
-      .map((cell) => ({
-        kind: cell.kind,
-        tf: cell.tf,
-        symbols: cell.total - cell.done,
-        segments: segmentsByCell.get(`${cell.kind}:${cell.tf}`) ?? 0,
-        bytes: cell.bytes,
-      }));
-    const payload = {
-      venue,
-      marketType,
-      symbols,
-      kinds: market.kinds,
-      timeframes: market.timeframes,
-      overall: { done: overallDone, total: overallTotal, pct: overallTotal === 0 ? 0 : Math.round((overallDone / overallTotal) * 100) },
-      cells,
-      gaps,
-    };
-    let maxLastTs = 0;
-    for (const state of deps.cache.allSeries()) if (state.lastTs > maxLastTs) maxLastTs = state.lastTs;
-    const watermark = `${keys.length}:${maxLastTs}:${deps.cache.instrumentFetchedAt()}:${symbols}:${market.kinds.length}:${market.timeframes.length}`;
-    deps.cache.setMeta(`coverage:${marketKeyOf(venue, marketType)}`, JSON.stringify({ watermark, payload }));
+    // 非日线按滚动 48 小时判定，每次都重新计算就绪数，只缓存主动核查的缺段。
+    if (reindex) deps.cache.setMeta(cacheKey, JSON.stringify({ watermark, missing: [...missingBySeries], historyChecked }));
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...payload });
     return true;
   }
@@ -1674,11 +1622,6 @@ export async function handleLakeRoute(
         if (market === undefined) continue;
         const status = await deps.health(driver.id, marketType);
         const indexed = counts.get(`${driver.id}:${marketType}`) ?? 0;
-        /*
-         * 索引里一个都没有时改问上游一次（只读，不写盘）：名录刷新失败/还没跑的新湖上，
-         * 这里如实报 0 会让「新建下载」把整个市场当成不可选。`listInstruments` 本来就是
-         * 目录的权威，读一次比编一个数便宜。
-         */
         // 不要在这里逐市场问上游：ccxt 有 200+ 市场，串行 listInstruments 会让
         // `/markets` 变成分钟级，前端永远停在「正在读取下载任务」。索引没建就如实报
         // 0 + symbolsIndexed:false，由后台名录刷新补；符号选择器仍走实时接口。
@@ -2199,7 +2142,19 @@ export async function handleLakeRoute(
       }
     }
     const implementations = new Map(deps.registry.list().map((driver) => [driver.id, driver.implementation] as const));
-    const installations = listInstallations(deps, file, settled, now, (venue) => implementations.get(venue), deps.paperExecutorOf);
+    const effective = new Map<string, Market>();
+    for (const intent of file.intents) {
+      const id = marketKeyOf(intent.venue, intent.marketType);
+      if (effective.has(id)) continue;
+      const market = deps.market(intent.venue, intent.marketType);
+      if (market?.timeframes.includes('1d')) {
+        effective.set(id, { ...market, calendar: await readCalendar(deps.root, market, market.calendar) });
+      }
+    }
+    const installations = listInstallations({
+      cache: deps.cache,
+      market: (venue, type) => effective.get(marketKeyOf(venue, type)) ?? deps.market(venue, type),
+    }, file, settled, now, (venue) => implementations.get(venue), deps.paperExecutorOf);
     deps.cache.setMeta('installations:v1', JSON.stringify({ at: now, rows: installations }));
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), installations });
     return true;

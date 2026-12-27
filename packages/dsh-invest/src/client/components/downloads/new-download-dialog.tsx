@@ -48,6 +48,7 @@ import {
 import type { Translate } from '../../i18n.ts';
 import type { ExecutorInfo } from '../../trading-api.ts';
 import { addDays, endOfDay, formatDay, parseDay, startOfDay } from './date.ts';
+import { usableMarket } from './use-download-markets.ts';
 import { SymbolSearchPanel } from '../symbol-search-panel.tsx';
 import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle } from '../../symbol-search/surface.tsx';
 
@@ -91,6 +92,8 @@ export interface NewDownloadDialogProps {
   readonly api: DownloadsApi;
   /** 只读实例:提交按钮禁用。 */
   readonly readOnly?: boolean;
+  readonly submitting?: boolean;
+  readonly submitError?: string | undefined;
   /** 预填(空态模板 = 近 90 天)。 */
   readonly initial?: NewDownloadPrefill;
   readonly onCancel: () => void;
@@ -130,20 +133,13 @@ function defaultTfs(market: MarketView): readonly Timeframe[] {
   return market.timeframes.length === 0 ? [] : [market.timeframes[0]!];
 }
 
-/** 一个市场可下载(能解析出标的)吗。 */
-function usableMarket(market: MarketView): boolean {
-  // 0 且 symbolsIndexed=false 是「索引还没建」，不是「这个市场没有标的」：
-  // 仍允许进入表单，标的弹窗会实时取目录。
-  return market.enabled && (market.symbols > 0 || market.symbolsIndexed === false);
-}
-
 /**
  * 新建下载表单。
  * @param props - 见 {@link NewDownloadDialogProps}。
  * @returns 弹窗。
  */
 export function NewDownloadDialog({
-  t, markets, executors, api, readOnly = false, initial, onCancel, onSubmit, now = Date.now,
+  t, markets, executors, api, readOnly = false, submitting, submitError, initial, onCancel, onSubmit, now = Date.now,
 }: NewDownloadDialogProps): ReactElement {
   // 同一个表单可能被挂两次(比如两次打开),固定 id 会让 label 指向另一个实例的 select。
   const marketFieldId = useId();
@@ -156,7 +152,7 @@ export function NewDownloadDialog({
       const marketType = executor.marketType;
       if (venue === undefined || marketType === undefined) continue;
       const market = markets.find((one) => one.venue === venue && one.marketType === marketType);
-      if (market === undefined || !usableMarket(market)) continue;
+      if (!usableMarket(market)) continue;
       list.push({ executor, market });
     }
     return list;
@@ -582,6 +578,7 @@ export function NewDownloadDialog({
                 <span className="dsh-invest-downloads-dialog-summary-value">{summaryParts.join(' · ')}</span>
               </div>
             )}
+            {submitError && <p className="dsh-invest-downloads-dialog-error" role="alert">{submitError}</p>}
             <div className="dsh-invest-downloads-dialog-foot">
               <Button size="sm" variant="outline" data-action="cancel-new" onClick={onCancel}>
                 {t('downloads.new.cancel')}
@@ -594,7 +591,7 @@ export function NewDownloadDialog({
                 disabled={readOnly}
                 onClick={submit}
               >
-                {t('downloads.new.submit')}
+                {t(submitting ? 'data.download.creating' : submitError ? 'data.retry' : 'downloads.new.submit')}
               </Button>
             </div>
           </div>

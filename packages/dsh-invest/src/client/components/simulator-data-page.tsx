@@ -32,14 +32,14 @@ import type {
   InstallationView,
   IntentState,
   IntentProgressView,
-  IntentView,
   MarketCoverageView,
-  MarketView,
   SelectorInput,
 } from '../downloads-api.ts';
+import type { ExecutorPager } from '../executor-pager.ts';
 import type { ExecutorInfo } from '../trading-api.ts';
 import type { Translate } from '../i18n.ts';
 import { NewDownloadDialog } from './downloads/new-download-dialog.tsx';
+import { usableMarket, useDownloadMarkets } from './downloads/use-download-markets.ts';
 
 /** 数据台账入参。 */
 export interface SimulatorDataPageProps {
@@ -48,6 +48,7 @@ export interface SimulatorDataPageProps {
   readonly row: InstallationView;
   /** 与模拟交易页同一个 `/executors` 结果；补齐弹窗的执行器下拉只列它。 */
   readonly executors?: readonly ExecutorInfo[];
+  readonly executorPager?: Omit<ExecutorPager, 'executors'>;
   readonly onBack: () => void;
   /** 只读实例：禁用补齐。 */
   readonly readOnly?: boolean;
@@ -98,30 +99,6 @@ interface DownloadRun {
   readonly error?: string;
   /** 终态后正在补市场索引；进度条先停在 100% 并说明。 */
   readonly indexing?: boolean;
-}
-
-/**
- * 从落盘的 Intent 还原文案要的入参。
- *
- * 进度卡片在页面卸载后就没了；回来时靠这条把「下载了什么」重新画出来 ——
- * 文案必须来自 Intent 的快照，而不是某个已经丢掉的内存对象。
- */
-function requestOfIntent(view: IntentView): CreateDownloadInput {
-  const selector: SelectorInput = view.selector.kind === 'list'
-    ? { kind: 'list', symbols: view.selector.symbols }
-    : view.selector.kind === 'rank'
-      ? { kind: 'rank', rank: view.selector.rank ?? view.selector.symbols.length, order: 'volume' }
-      : { kind: 'all' };
-  return {
-    action: view.target.kind === 'range' ? 'static' : view.target.kind,
-    venue: view.venue,
-    marketType: view.marketType,
-    selector,
-    kinds: view.kinds,
-    tfs: view.tfs,
-    from: view.target.from,
-    ...(view.target.kind === 'range' ? { to: view.target.to } : {}),
-  };
 }
 
 /**
@@ -290,13 +267,14 @@ function targetPathOf(root: string | undefined, venue: string, marketType: strin
  * @returns 页面。
  */
 export function SimulatorDataPage({
-  t, api, row, onBack, readOnly = false, executors, revealPath, pollMs = 3_000,
+  t, api, row, onBack, readOnly = false, executors, executorPager, revealPath, pollMs = 3_000,
 }: SimulatorDataPageProps): ReactElement {
   const [current, setCurrent] = useState<InstallationView>(row);
   const [coverage, setCoverage] = useState<MarketCoverageView | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [markets, setMarkets] = useState<readonly MarketView[]>([]);
+  const { list, error: marketError, retry } = useDownloadMarkets(api);
+  const isReadOnly = readOnly || list?.readOnly === true;
   const [dialog, setDialog] = useState(false);
   const [active, setActive] = useState<DownloadRun | null>(null);
   const [root, setRoot] = useState<string | undefined>(undefined);
@@ -337,14 +315,6 @@ export function SimulatorDataPage({
 
   useEffect(() => {
     let cancelled = false;
-    void api.listMarkets().then((list) => {
-      if (!cancelled) setMarkets(list.markets);
-    }).catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [api]);
-
-  useEffect(() => {
-    let cancelled = false;
     void api.getLakeRoot().then((value) => {
       if (!cancelled) setRoot(value);
     }).catch(() => undefined);
@@ -366,12 +336,14 @@ export function SimulatorDataPage({
   const refreshRow = useCallback(async (): Promise<void> => {
     try {
       const list = await api.listInstallations();
-      const next = list.installations.find((item) => item.id === current.id);
-      if (next !== undefined && mounted.current) setCurrent(next);
+      const next = list.installations.find((item) => item.venue === current.venue && item.marketType === current.marketType);
+      if (next !== undefined && mounted.current) {
+        setCurrent((prev) => ({ ...next, id: prev.id, paperExecutorId: prev.paperExecutorId }));
+      }
     } catch {
       // 刷新失败不覆盖当前快照；用户仍可看到上一份事实。
     }
-  }, [api, current.id]);
+  }, [api, current.venue, current.marketType]);
 
   /*
    * 进度轮询：只读这一条 Intent。
@@ -398,9 +370,14 @@ export function SimulatorDataPage({
           timer = setTimeout(() => { void tick(); }, pollMs);
           return;
         }
-        setActive((prev) => (prev?.intentId === activeIntentId ? { ...prev, intent, indexing: true } : prev));
-        const indexed = await api.indexMarketCoverage(current.venue, current.marketType).catch(() => undefined);
-        if (indexed !== undefined && mounted.current) setCoverage(indexed);
+        const indexing = !isReadOnly && (intent.state === 'done' || intent.state === 'live');
+        setActive((prev) => (prev?.intentId === activeIntentId ? { ...prev, intent, indexing } : prev));
+        const indexed = indexing
+          ? await api.indexMarketCoverage(current.venue, current.marketType).catch(() => undefined)
+          : undefined;
+        if (cancelled) return;
+        if (indexed !== undefined) setCoverage(indexed);
+        else setCoverageNonce((count) => count + 1);
         await refreshRow();
         if (cancelled || !mounted.current) return;
         setActive((prev) => (prev?.intentId === activeIntentId
@@ -424,11 +401,12 @@ export function SimulatorDataPage({
       cancelled = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [activeIntentId, activePhase, api, current.marketType, current.venue, pollMs, refreshRow]);
+  }, [activeIntentId, activePhase, api, current.marketType, current.venue, pollMs, refreshRow, isReadOnly]);
 
+  const submitting = useRef(false);
   const submit = (input: CreateDownloadInput): void => {
-    // 弹窗先关：旧 host 的创建回执仍可能投影一遍才返回，不该让弹窗停在「确定」。
-    setDialog(false);
+    if (submitting.current || isReadOnly) return;
+    submitting.current = true;
     setError(undefined);
     setActive({ request: input, phase: 'creating' });
     void (async () => {
@@ -439,6 +417,7 @@ export function SimulatorDataPage({
             ? api.subscribe(input)
             : api.createStatic(input));
         if (!mounted.current) return;
+        setDialog(false);
         writeStoredRun(current, { intentId: created.intentId, request: input });
         setActive((prev) => (prev?.request === input
           ? {
@@ -452,6 +431,8 @@ export function SimulatorDataPage({
         setActive((prev) => (prev?.request === input
           ? { ...prev, phase: 'settled', error: caught instanceof Error ? caught.message : String(caught) }
           : prev));
+      } finally {
+        submitting.current = false;
       }
     })();
   };
@@ -492,14 +473,13 @@ export function SimulatorDataPage({
    * 这个页面只补当前市场的缺口：弹窗虽然能列全部可模拟执行器，但在这里切到别的
    * 市场后，进度、路径和完成后刷新的覆盖率都属于当前页，用户会以为下载没生效。
    */
-  const scopedMarkets = useMemo(
-    () => markets.filter((market) => market.venue === current.venue && market.marketType === current.marketType),
-    [current.marketType, current.venue, markets],
-  );
+  const market = list?.markets.find((item) => item.venue === current.venue && item.marketType === current.marketType);
   const scopedExecutors = useMemo(
-    () => executors?.filter((executor) => executor.venue === current.venue && executor.marketType === current.marketType),
-    [current.marketType, current.venue, executors],
+    () => executors?.filter((executor) => executor.id === current.paperExecutorId
+      && executor.venue === current.venue && executor.marketType === current.marketType),
+    [current.paperExecutorId, current.marketType, current.venue, executors],
   );
+  const downloadable = usableMarket(market) && (scopedExecutors?.length ?? 0) > 0;
 
   const status = statusOf(t, current);
   const coveragePct = coverage?.overall.pct ?? current.coveragePct;
@@ -507,7 +487,7 @@ export function SimulatorDataPage({
   const symbols = coverage?.symbols ?? current.symbolsTotal;
   const expected = coverage?.overall.total ?? current.seriesTotal;
   const ready = coverage?.overall.done ?? current.seriesDone;
-  const readyState = current.state === 'installed' && pct >= 100;
+  const readyState = ready >= expected && !coverage?.gaps.length && expected > 0;
 
   const kinds = coverage?.kinds ?? [];
   const tfs = coverage?.timeframes ?? [];
@@ -528,6 +508,18 @@ export function SimulatorDataPage({
   ]), [current, expected, ready, t]);
 
   const creating = active?.phase === 'creating';
+  const [checking, setChecking] = useState(false);
+  const checkHistory = async () => {
+    setChecking(true);
+    setError(undefined);
+    try {
+      setCoverage(await api.indexMarketCoverage(current.venue, current.marketType));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally { setChecking(false); }
+  };
+  const historyStatus = gapSegments > 0 ? t('data.internal', { count: gapSegments })
+    : t(coverage?.historyChecked && cells.some((cell) => cell.bytes > 0) ? 'data.checked' : 'data.unchecked');
   const activePct = Math.max(0, Math.min(100, Math.round(active?.intent?.coveragePct ?? 0)));
   const activeError = active === null ? undefined : runErrorText(t, active);
   const activeState = active === null
@@ -561,7 +553,13 @@ export function SimulatorDataPage({
         <Tag tone={status.tone}>{status.label}</Tag>
       </header>
 
-      {readOnly ? <p className="dsh-invest-simulator-readonly" role="status">{t('simulator.readOnly')}</p> : null}
+      {isReadOnly ? <p className="dsh-invest-simulator-readonly" role="status">{t('simulator.readOnly')}</p> : null}
+      {marketError === undefined ? null : (
+        <div className="dsh-invest-downloads-error" role="alert">
+          <p>{t('simulator.marketError', { message: marketError })}</p>
+          <Button size="sm" variant="outline" data-action="retry-markets" onClick={retry}>{t('data.retry')}</Button>
+        </div>
+      )}
       {error === undefined ? null : (
         <div className="dsh-invest-downloads-error" role="alert">
           <p>{error}</p>
@@ -577,7 +575,7 @@ export function SimulatorDataPage({
           <div className="dsh-invest-data-progress-head">
             <h3>{activeTitle}</h3>
             <span className="dsh-invest-data-progress-pct">{active.intent === undefined ? '…' : `${activePct}%`}</span>
-            <Button size="sm" variant="outline" data-action="dismiss-progress" onClick={() => { clearStoredRun(current); setActive(null); }}>{t('data.download.dismiss')}</Button>
+            <Button size="sm" variant="outline" data-action="dismiss-progress" disabled={creating} onClick={() => { clearStoredRun(current); setActive(null); }}>{t('data.download.dismiss')}</Button>
           </div>
           <p className="dsh-invest-data-progress-request">
             <span className="dsh-invest-data-progress-label">{t('data.download.request')}</span>
@@ -618,17 +616,42 @@ export function SimulatorDataPage({
       )}
 
       <div className="dsh-invest-data-verdict">
-        <div className="dsh-invest-data-ring" data-tone={readyState ? 'ok' : 'warn'} style={{ '--pct': pct } as CSSProperties}>
+        <div className="dsh-invest-data-ring" data-tone={readyState && coverage?.historyChecked ? 'ok' : 'warn'} style={{ '--pct': pct } as CSSProperties}>
           <strong>{pct}%</strong>
           <span>{t('data.coverage')}</span>
         </div>
         <div className="dsh-invest-data-verdict-copy">
-          <h3>{readyState ? t('data.status.ready') : t('data.remaining', { pp: (100 - coveragePct).toFixed(1) })}</h3>
+          <h3>{gapSegments > 0 ? historyStatus : readyState ? t('data.status.ready') : t('data.remaining', { pp: (100 - coveragePct).toFixed(1) })}</h3>
+          {gapSegments === 0 && <p>{historyStatus}</p>}
+          <p>{t('data.latest')} · {current.latestAt ? dayText(current.latestAt) : t('data.noSeries')}</p>
           <p>{current.symbolsDone.toLocaleString()} / {symbols > 0 ? symbols.toLocaleString() : '—'} {t('data.stat.symbols')} · {ready.toLocaleString()} / {expected > 0 ? expected.toLocaleString() : '—'} {t('data.stat.series')}</p>
         </div>
-        <Button size="sm" variant="primary" data-action="install" disabled={readOnly || creating} onClick={() => { setDialog(true); }}>{creating ? t('data.installing') : t('data.install')}</Button>
+        {!isReadOnly && downloadable && <Button size="sm" variant="outline" data-action="check-history"
+          disabled={checking || loading || creating || activePhase === 'running'} onClick={() => void checkHistory()}>
+          {t(checking ? 'data.loading' : 'data.check')}</Button>}
+        {usableMarket(market) && !downloadable && executorPager ? (
+          executorPager.loading ? <span role="status">{t('simulator.loading')}</span> : (
+            <div>
+              {executorPager.error !== undefined && <span role="alert">{executorPager.error}</span>}
+              {!executorPager.hasNext && !executorPager.error && <span>{t('simulator.executorMissing')}</span>}
+              <Button size="sm" variant="outline" data-action="retry-executors"
+                onClick={executorPager.hasNext ? executorPager.loadMore : executorPager.refresh}>
+                {t(executorPager.hasNext && !executorPager.error ? 'downloads.symbol.more' : 'data.retry')}
+              </Button>
+            </div>
+          )
+        ) : list !== undefined && !downloadable ? <Tag tone="neutral">{t('simulator.noDownload')}</Tag> : (
+          <Button size="sm" variant="primary" data-action="install" disabled={!downloadable || isReadOnly || creating || checking || activePhase === 'running'} onClick={() => { setDialog(true); }}>{creating ? t('data.installing') : t('data.install')}</Button>
+        )}
       </div>
 
+      {gaps.length > 0 && <div data-gap-summary>
+        {gaps.map((gap) => <div key={gap.kind + gap.tf}>
+          <b>{kindLabel(t, gap.kind)} · {gap.tf}</b>
+          <span>{t('data.affected', { count: gap.symbols })}</span>
+          {gap.segments > 0 && <span>{t('data.internal', { count: gap.segments })}</span>}
+        </div>)}
+      </div>}
       <div className="dsh-invest-data-path" data-testid="data-path">
         <span className="dsh-invest-data-path-label">{t('data.download.path')}</span>
         <code title={targetPath}>{targetPath ?? '—'}</code>
@@ -651,6 +674,8 @@ export function SimulatorDataPage({
         <div><span>{t('data.stat.updated')}</span><b>{dayText(current.latestAt ?? current.updatedAt)}</b></div>
       </div>
 
+      <details data-coverage-detail>
+      <summary>{t('data.matrix.title')} · {t('data.gap.title')}</summary>
       <div className="dsh-invest-data-grid">
         <div className="dsh-invest-data-panel">
           <div className="dsh-invest-data-panel-head"><h3>{t('data.matrix.title')}</h3><span>{expected > 0 ? `${ready} / ${expected} · ${pct}%` : '—'}</span></div>
@@ -741,20 +766,23 @@ export function SimulatorDataPage({
         </section>
       )}
 
-      {dialog ? (
+      </details>
+      {dialog && downloadable ? (
         <NewDownloadDialog
           t={t}
           api={api}
-          markets={scopedMarkets}
+          markets={[market]}
           executors={scopedExecutors}
-          readOnly={readOnly || creating}
+          readOnly={isReadOnly || creating}
+          submitting={creating}
+          submitError={active?.intentId === undefined ? active?.error : undefined}
           initial={{
             venue: current.venue,
             marketType: current.marketType,
             // 缺口在哪些周期就预选哪些周期；一个都没有时交给弹窗按市场默认。
             ...(gaps.length === 0 ? {} : { tfs: [...new Set(gaps.map((gap) => gap.tf))] }),
           }}
-          onCancel={() => { setDialog(false); }}
+          onCancel={() => { if (!submitting.current) setDialog(false); }}
           onSubmit={submit}
         />
       ) : null}

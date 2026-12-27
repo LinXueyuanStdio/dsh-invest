@@ -19105,8 +19105,12 @@ const CSS = `
   .dsh-invest-data-path code{flex:1;min-width:0;overflow:hidden;color:var(--dsw-alias-label-secondary);font-family:var(--dsh-invest-mono);font-size:9.5px;text-overflow:ellipsis;white-space:nowrap}
   .dsh-invest-data-path button{flex:none}
   .dsh-invest-data-path-error{flex:none;color:var(--dsw-alias-state-error-primary);font-size:9px}
-  .dsh-invest-data-verdict{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:11px;background:var(--dsw-alias-bg-layer-1)}
-  .dsh-invest-data-ring{--pct:0;position:relative;display:grid;place-items:center;flex:none;width:64px;height:64px;border-radius:50%;background:conic-gradient(var(--dsw-alias-state-business-primary) calc(var(--pct)*1%),var(--dsw-alias-bg-layer-2) 0)}
+  .dsh-invest-data-page [data-gap-summary]{display:grid;gap:5px}
+  .dsh-invest-data-page [data-gap-summary]>div{display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:space-between;padding:8px 10px;border-left:3px solid var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);font-size:12px}
+  .dsh-invest-data-page [data-coverage-detail]>summary{cursor:pointer;padding:8px 0;font-weight:600}
+  .dsh-invest-data-verdict{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:11px;background:var(--dsw-alias-bg-layer-1)}
+  .dsh-invest-data-ring{--pct:0;align-content:center;position:relative;display:grid;place-items:center;flex:none;width:64px;height:64px;border-radius:50%;background:conic-gradient(var(--dsw-alias-state-business-primary) calc(var(--pct)*1%),var(--dsw-alias-bg-layer-2) 0)}
+  .dsh-invest-data-ring[data-tone="warn"]{background:conic-gradient(var(--dsw-alias-state-warn-primary) calc(var(--pct)*1%),var(--dsw-alias-bg-layer-2) 0)}
   .dsh-invest-data-ring::before{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--dsw-alias-bg-layer-1)}
   .dsh-invest-data-ring strong{position:relative;font-size:14px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums}
   .dsh-invest-data-ring span{position:relative;margin-top:1px;color:var(--dsw-alias-label-tertiary);font-size:8.5px;line-height:1}
@@ -19124,10 +19128,21 @@ const CSS = `
   .dsh-invest-data-plan dd{margin:0;overflow:hidden;font-family:var(--dsh-invest-mono);font-size:9.5px;text-align:right;text-overflow:ellipsis;white-space:nowrap}
   @container dsh-invest (max-width: 600px){
     .dsh-invest-simulator-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .dsh-invest-simulator-table{min-width:0}
+    .dsh-invest-simulator-table{display:block;min-width:0}
+    .dsh-invest-simulator-table thead{display:none}
+    .dsh-invest-simulator-table tbody,.dsh-invest-simulator-table .dsh-invest-simulator-group,.dsh-invest-simulator-table .dsh-invest-simulator-group td{display:block}
+    .dsh-invest-simulator-table .dsh-invest-simulator-row{display:grid;grid-template-columns:1fr 1fr auto;align-items:center;border-top:1px solid var(--dsw-alias-border-l2);padding:6px}
+    .dsh-invest-simulator-table .dsh-invest-simulator-row td{display:block;white-space:normal;overflow-wrap:anywhere;border:0;min-width:0;padding:4px}
+    .dsh-invest-simulator-table .dsh-invest-simulator-row td:first-child{grid-column:span 2}
+    .dsh-invest-simulator-table .dsh-invest-simulator-row td[colspan]{grid-column:1/-1}
+    .dsh-invest-simulator-table .dsh-invest-simulator-product small{white-space:normal;max-width:none}
+    .dsh-invest-simulator-table .dsh-invest-simulator-group-toggle{flex-wrap:wrap;white-space:normal;overflow-wrap:anywhere}
+    .dsh-invest-data-page .dsh-invest-data-meta{flex-wrap:wrap;overflow-wrap:anywhere}
     .dsh-invest-data-verdict{grid-template-columns:auto minmax(0,1fr)}
     .dsh-invest-data-verdict>button{grid-column:1/-1;justify-self:start}
-    .dsh-invest-data-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .dsh-invest-data-page .dsh-invest-data-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .dsh-invest-data-page .dsh-invest-data-stats>div:last-child{grid-column:1/-1}
+    .dsh-invest-data-page .dsh-invest-data-verdict>button{width:100%}
     .dsh-invest-data-progress-request{flex-direction:column;gap:1px}
     .dsh-invest-data-progress-request>span:last-child{white-space:normal}
     .dsh-invest-data-path{flex-wrap:wrap}

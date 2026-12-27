@@ -352,7 +352,20 @@ invest_action { "name": "executor.create", "args": {
 \`\`\`
 
 - \`executorId\` 用 \`executor.list\` 查；\`mode: paper\` 时不需要全局账户，\`initialCash\` 随会话走。
-- \`testnet\` / \`live\` 用真实账户的 \`executorId\`、\`venue\` 与 \`accountId\`（以及 \`accountRef\`）。
+- \`testnet\` 用账户的 \`executorId\`、\`venue\` 与 \`accountId\`（以及 \`accountRef\`）。
+- 实盘从资产页连接并使用已有的 \`live\` 会话。\`executor.create\` 不接收实盘账户。
+- 对话自动交易或「交易详情 → 自动交易」支持现货、股票、ETF 和具备预演能力的合约。先读
+  \`executor.snapshot\`，确认会话模式、账户、标的、单位和持仓。缺参数时先问用户，不猜杠杆、预算或数量。
+  调用 \`executor.automation.preview\`，参数为 executorSessionId、id（新 UUID）、accountId、
+  instrument（venue、market、ticker）与 plan。合约另传 budget（计价币名义上限）和
+  contract（direction 为 long 或 short、leverage、reduceOnly）。减仓时 side 与开仓相反。
+  plan.kind 支持 grid、condition、dca、twap、vwap。网格和定期定量自动确定开仓方向。
+  VWAP 的 qty 是总量，intervalMs 为整分钟，切片由宿主按历史成交量生成。其余 qty 为每笔数量。
+  展示预演的限价、数量、名义金额和预计占用。用户只要求预演时到此为止。
+  用户明确要求启动且当前对话已关联时，用原参数加 reviewed（原样传回预演结果）调用
+  \`executor.automation.start\`。实盘需逐单审批模式及用户本人确认启动。预演变化时重新核对。
+  用 \`executor.automation.list\` 查看进度，\`executor.automation.stop\` 传 executorSessionId 和 id。
+  价格穿越依赖宿主在线和连续 1 分钟收盘价。不要重复手动补单。停用后已有挂单需单独处理。
 - 建完已经连到当前会话；要接管别人建的会话用 \`executor.link { executorSessionId }\`。
 - 读事实：\`executor.sessions\` 列会话，\`executor.snapshot { executorSessionId }\` 读完整视图。
   返回里的 \`portfolio\` 是权益/敞口，\`positions\`/\`orders\`/\`fills\` 是权威成交事实，
@@ -607,8 +620,7 @@ invest_action { "name": "executor.submit", "args": {
   成交看 \`executor.snapshot\` 的 \`orders\`（filled / partial）与 \`fills\`/\`positions\`，
   被拒看 \`executor.inbox\` 的 \`result:"rejected"\` + \`reason\`（如 \`order-too-small\` /
   \`max-order-notional\` / \`symbol-not-allowed\`）。
-- 撤单：\`executor.submit\` 的 \`order.cancel\`，\`clientOrderId\` 从 snapshot 的 orders 取
-  （形状是 \`<executorSessionId>-<actionId>\`）。
+- 撤单：\`executor.submit\` 的 \`order.cancel\`，\`clientOrderId\` 从 snapshot 的 orders 原样取，自动交易有自己的单号。
 - 条件单落地后是 \`status:"ack"\` 的挂单，出现在 snapshot.orders 与 \`openOrders\` 计数里；
   触发/成交后再变 filled。别把 ack 当已成交。
 - \`human-approval\` 的订单会停在 \`executor.inbox\`（\`status:"pending"\`）里等人；
@@ -642,7 +654,7 @@ invest_action { "name": "executor.submit", "args": {
 | \`binance-order-too-small\`，可数量与名义都够 | 永续 \`exchangeInfo\` **不认** \`?symbol=\`，回整张表且首行是 BTCUSDT；执行器若取首行，所有标的都按 BTC 的 tick/步长/最小名义校验（DOGE 的 0.0775 会被 tick 0.1 取整成 0） | 检查执行器的过滤器是否**按 symbol 匹配那一行**。已修；诊断时先打 \`exchangeInfo\` 看返回是几行 |
 | \`binance-error--4061\` position side 不匹配 | 账户是**双向持仓**，订单必须带 \`positionSide\`，而 \`reduceOnly\` 在双向模式下会被交易所拒 | \`account.update { positionMode: "hedge" }\`；平仓用「反向 + 同一条腿」，不要发 reduceOnly |
 | \`binance-error--4028\` Leverage is not valid | 账户杠杆高于**该标的**的档位上限（BTC 125、DOGE 75） | 执行器会按 \`leverageBracket\` 自动收敛；逐标的期望值写 \`strategy.symbolLeverage\`，账户上的只是建议值 |
-| \`market-not-allowed-live\` | live 账户**只接受限价单** | 改 \`type: "limit"\` + \`limitPrice\` |
+| \`market-not-allowed-live\` | live 禁止普通市价单和按金额市价单 | 限价单用 \`type: "limit"\` + \`price\`，交易所条件单看执行器能力 |
 | \`order-lot-size\` | A 股/ETF 下单数量不是整手；科创板是 200 股起、1 股递增（\`qty\` 是股数，不是手数） | 改成整手；清仓不足一手才允许零股 |
 | \`t1-not-sellable\` | 当日买入的持仓 T+1 才能卖 | 读 snapshot 的 \`sellableQty\`；今天买的那部分今天不能卖 |
 | \`market-closed\` | 当前不在 09:30–11:30 / 13:00–15:00 或碰上节假日 | 等 \`executor.market\` 的 \`session.nextOpenAt\`；限价单可以挂到下一场 |
