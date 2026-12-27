@@ -1,109 +1,66 @@
 # dsh-invest
 
-**简体中文** | [English](./README.en.md)
+**简体中文** | [English](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/README.en.md)
 
 [![CI](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg)](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/dsh-invest?label=npm&color=4d6bfe)](https://www.npmjs.com/package/dsh-invest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](./LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/LICENSE)
 
-> `dsh-invest` 可独立安装。核心提供投资面板、图表和策略页面，以及取数、回测与执行服务。
-> 行情由数据源插件提供，首页、自选和资产等页面由应用插件提供。
+**`dsh-invest` 是 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 投资工作台的核心包。**
+单独安装即可使用「图表」和「策略」。你可以先写一份策略，再接入所需市场的行情，画图、回测和模拟交易。
 
-[DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 的双半插件：
-node 半在 host 进程注册 `dsh-invest/*` 路由（loopback，读写都有），浏览器半在官方右侧栏注册一个 `invest` tab。
+> **想一次装好首页、行情、自选、资产和内置数据源？** 请安装[整合包 `dsh-invest-workbench`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-workbench)。它已包含本包，同一份配置只需选择一种安装方式。
 
-## 这是什么
+![接入行情数据源后，在图表中并排对照不同市场的 K 线](https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/chart-multiples.png)
 
-一笔投资从线索到交易要走完三个阶段。本插件把这三个阶段做成右侧栏里的一页：
+[使用文档](https://docs.dsh-invest.com) · [按市场选择数据源](https://github.com/LinXueyuanStdio/dsh-invest#整合包预装的数据源交易所应用) · [更新日志](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/CHANGELOG.md) · [反馈问题](https://github.com/LinXueyuanStdio/dsh-invest/issues)
 
-| # | 阶段 | 要回答的问题 | 产出物 |
-|---|---|---|---|
-| 1 | 发现 `discover` | 哪些标的值得进入观察范围？ | 观察池、线索来源、初筛规则 |
-| 2 | 研究 `research` | 它的生意是什么，值多少钱？ | 基本面笔记、行业对比、估值区间 |
-| 3 | 交易 `trade` | 买不买、买多少、什么价格买，买入之后什么时候认错？ | 买入理由与失效条件、目标仓位、分批计划、成交记录与持仓成本、跟踪清单、再平衡记录 |
+## 📦 安装
 
-**没有「复盘」这一段，是刻意的**（[11 §1](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/docs/architecture/11-layering.md)、[D-14](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/docs/architecture/11-layering.md#d-14)）：
-复盘是用户自己的一类任务，不需要「进入」一个阶段 —— 要复盘时用的仍是这三段的
-动作与产出物。回测 / 模拟盘 / 实盘也都只是**交易环节的执行方式**，不是并列的阶段。
-（0.1.0 预览版曾把 `review` 作为第四段发出去，现已收回。）
-
-每个阶段同时列出**产出物**与**常见错误**：缺了产出，流程会退化成仪式；忘了错误，
-同类亏损会重复发生。阶段模型的单一真源是 [`src/shared/stages.ts`](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/src/shared/stages.ts)，
-host 半与浏览器半 import 同一份，所以两侧不可能漂移。
-
-「交易」一段刻意比其余三段厚：**决策、建仓、持有是同一个动作的三个时点**——
-下判断、把判断变成仓位、看着仓位走。拆成三段会让人以为换了一个阶段就可以重新决定一次，
-而「计划外的追高」正是从这种错觉里来的。合并后的 `trade` 必须在一段之内同时交代
-买入理由、失效条件与跟踪清单，被合并两段的内容一条都没丢。
-
-## 核心与扩展能力
-
-| 能力 | 状态 |
-|---|---|
-| 右侧栏 tab + 工作台界面 | ✅ |
-| 阶段模型（host 路由 + 界面共享） | ✅ |
-| 中文 / 英文界面（跟随 DSH 语言设置） | ✅ |
-| Plugins 页里的偏好设置（后台会话要面板时怎么处理、是否固定到左侧栏） | ✅ |
-| 行情 / 图表 / 自选 / 标的详情 | 核心提供图表与标的详情框架，数据源提供行情，自选页面由应用插件提供 |
-| 回测 / 模拟盘 / 交易执行 | 核心内置回测与通用模拟执行器，实盘需要交易所插件 |
-| dataset 数据面（注册 / WS 推送 / 控制面 / 诊断） | ✅ |
-| 场景化选源（声明、绑定、打分、回退、诊断） | ✅ |
-| 自选 AI 列 / 动态分组 | ✅ 0.7 起 |
-| 消息中心 / 价格预警 / 事件提醒 | ✅ 0.7 起 |
-| 动作面 `quote.read` / `catalog.*` | ✅ 0.8 起 |
-| 持仓 / 交易记录 | 由 provider 落文件；核心不持有用户数据 |
-| 凭据 | 写入全局凭据域；读取顺序为工作区 `.env` > 环境变量 > 全局凭据 |
-
-核心是**微内核**：它定义契约、装载插件、合并 WS 与路由，不认识任何交易所的协议
-知识。所以「界面上有什么」取决于装了什么子插件与数据源；没装时每一处都有可断言的
-空态/失败文案，而不是白屏或永恒的转圈（见 AGENTS.md 的「数据态约定」）。
-
-**0.8.x 的公开面变化**：`ctx.invest` 新增 `provideScene` / `provideSceneBinding` /
-`scenes`、`datasets` / `homeDir`；浏览器半新增 `ctx.invest.data`（`subscribe /
-refresh / peek / status`，**没有 `read`**）；动作面新增 `quote.read` 与 7 个
-`catalog.*` 动作。旧的 provider 与子插件不受影响 —— 新面全部是增量的。
-
-## 安装
+**Web 版**先安装核心。以下命令使用 `web` 配置，后续添加的插件也要装在同一份配置里。
 
 ```bash
-# 从 npm 安装（npm 包名就是无 scope 的 dsh-invest）
-dsh plugin --profile <profile> add dsh-invest
-
-# 从本地目录安装（开发态；desktop profile 请用应用内的插件管理器，见下）
-# 注意是**包目录**，不是仓库根：
-dsh plugin --profile <profile> add /path/to/dsh-invest/packages/dsh-invest
+dsh plugin --profile web add dsh-invest
 ```
 
-安装后重启 DSH 并硬刷新页面（host 半是 Node 模块，不随页面刷新重新加载）。
-右侧栏会出现名为 `invest` 的 tab；未自动打开时从右侧栏的 tab 胶囊里选它。
+**DSH Desktop** 请在应用内打开「插件 → 添加插件」，输入 `dsh-invest`，安装并启用。桌面配置由应用管理。
 
-### 只安装核心包
+重启 DSH 并刷新页面，从右侧栏打开「投资」。默认也可以从左侧栏打开全页工作台。只装核心时，一级导航显示「图表」和「策略」。
 
-打开「投资」后，一级导航只有「图表」和「策略」。没有数据源时，可以直接在「策略」
-新建策略，在数据源步骤选择下一步，保存策略文档。查看 K 线需要安装行情数据源。
+### 第一次使用
 
-从「图表」选择「打开插件页」→「添加插件」，输入数据源包名，例如 A 股行情可用
-`dsh-invest-provider-tencent-finance`。安装并启用后按宿主提示重启或刷新，再回到「图表」。
-空图库会用可用数据源声明的默认标的创建首图。没有可用的默认标的时，图库保持为空。
-也可以用同一 profile 的命令行安装。
+1. **保存策略**。在「策略」中新建策略。还没有行情时，可以在数据源步骤选「下一步」，先把策略文档保存下来。
+2. **接入行情**。在「图表 → 打开插件页 → 添加插件」输入数据源包名。以 A 股为例，安装并启用 `dsh-invest-provider-tencent-finance`。Web 版也可运行下方命令。
+3. **打开首张图**。按提示重启或刷新后回到「图表」。如果图库为空，工作台会用可用数据源声明的默认标的创建首图。没有默认标的时，可自行搜索标的建图。
 
 ```bash
 dsh plugin --profile web add dsh-invest-provider-tencent-finance
 ```
 
-> **DSH Desktop 用户注意**：`desktop` profile 由 Electron 应用独占管理，
-> `dsh plugin --profile desktop …` 会被拒绝（`profile "desktop" is managed
-> exclusively by the Electron application`）。请改用应用内的 **插件** 页：
-> **添加插件** → 填包名 `dsh-invest` 或本**包目录**的绝对路径 →
-> **安装** → **立即启用**。
+本地开发时，请指向包含 DSH 清单的包目录。仓库根目录是私有的 pnpm 工作区，宿主会跳过它。
 
-> **本地安装不要填仓库根。** 本仓库是 pnpm workspace，可发布的包在
-> `packages/dsh-invest`；仓库根只有一份 private 的聚合清单，**没有 `dsh` 元数据**。
-> 宿主按依赖名读到的若是仓库根，会报
-> `profile bundle "dsh-invest" declares no dsh.bundle in its package.json` 并
-> **跳过整个 bundle**：路由不注册、右侧栏不出现，看起来就像「装了但没生效」。
-> 已经装错的，把 profile 的依赖改指 `packages/dsh-invest` 后重启（或在应用内移除后
-> 用上面的包目录重装）。
+```bash
+dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
+dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provider-tencent-finance
+```
+
+## 🧩 核心与扩展能力
+
+| 你想做什么 | 核心提供 | 按需添加 |
+| --- | --- | --- |
+| 看图、研究标的 | 图库、画线、多图、标的详情和行情选源 | [数据源插件](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations)提供行情、目录与详情数据 |
+| 使用指标 | 图表的指标扩展接口 | `dsh-invest-indicator` 提供指标库，`dsh-invest-pine` 执行 Pine 脚本 |
+| 跟踪市场和自选 | 自选文件、报价服务、数据订阅 | `dsh-invest-home`、`dsh-invest-market`、`dsh-invest-watchlist` 提供对应页面 |
+| 验证与执行策略 | 策略文档、回测、模拟执行器、执行会话和风控 | 实盘需要支持交易的券商或交易所插件，`dsh-invest-asset` 提供资产页 |
+| 接入 DSH 对话 | `invest_action` 工具以及 `quote.read`、`catalog.*` 等动作 | 需要定时执行任务时添加 `dsh-invest-schedule` |
+
+宿主端注册 `/dsh-invest/*` 路由，浏览器端提供工作台和窗口管理。插件通过 `ctx.invest` 注册数据源、交易执行器和界面组件。宿主端负责选择数据源，界面订阅所需数据。详见[插件源码](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest/src)与[命令行工具](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-cli)。
+
+## 📈 从发现到交易
+
+[阶段模型](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/src/shared/stages.ts)由宿主端和浏览器端共享。发现阶段记录候选标的与筛选条件，研究阶段整理基本面、同行对比和估值，交易阶段记录买入理由、失效条件、仓位与成交。回测、模拟盘和实盘都是交易阶段的执行方式。
+
+> **风险提示**　行情可能延迟或缺失。AI 分析、策略与回测结果仅供参考，不构成投资建议或收益承诺。实盘委托会发送至券商或交易所，可能造成资金损失。请在提交前核对账户、交易环境与订单。
 
 ### 自动交易
 
@@ -129,14 +86,7 @@ dsh plugin --profile web add dsh-invest-provider-tencent-finance
 
 ## 宿主版本要求
 
-**本插件要求 DSH ≥ 0.2.2-rc.1**（宿主 UI peer 的范围下界）。
-
-**更低版本的宿主上本插件会静默不加载**：本插件以 bundle 形式发布，peer 不满足时宿主
-把它整个跳过（`skippedBundles`）—— patch 层永不加载，本插件的代码一次都不运行，
-界面上也不会出现任何提示。这是**宿主 bundle 路径的行为，不是本插件能补救的降级**。
-两个范围都写成**无上界的 `>=`**（不是 `^`）：caret 会被下一个 minor 挡住，表现为
-宿主升一版插件就静默消失。理由、证据与残余风险见
-[COMPATIBILITY.md](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/COMPATIBILITY.md)。
+核心声明的三个宿主 UI 依赖均要求 **DSH ≥ 0.2.2-rc.1**。安装后看不到「投资」时，请检查宿主版本与 `skippedBundles`，宿主可能因依赖版本不满足而跳过整个插件。已验证的宿主版本及对应 Node.js 要求见[兼容性说明](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/COMPATIBILITY.md)。
 
 ## 语言与设置
 
@@ -156,49 +106,36 @@ dsh plugin --profile web add dsh-invest-provider-tencent-finance
 **降级行为**：没有装语言插件时界面走英文；没有设置面板时用默认偏好。
 两者都不会让 tab 消失。
 
-## HTTP 接缝（可选能力）
+## 🗂️ 本地数据与备份
 
-host 半在共享 webServer 上注册 `dsh-invest/*` 路由（读与写都有），**只允许 loopback**（非本机一律 403）：
+| 位置 | 保存的内容 |
+| --- | --- |
+| 工作区 `.dsh/invest/` | 图库、策略、工作区自选、回测结果、执行会话，以及 `settings.json` 中的代理设置 |
+| 全局 `$DSH_HOME/invest/`（默认 `~/.dsh/invest/`） | 数据源和交易所连接设置、账户配置、全局自选、实盘会话与行情湖 |
 
-```bash
-curl http://127.0.0.1:<port>/dsh-invest/health   # 存活 + 构建时间戳 + 阶段数
-curl http://127.0.0.1:<port>/dsh-invest/stages   # 完整阶段模型 JSON
-curl http://127.0.0.1:<port>/dsh-invest/chart    # 图表文档（GET 读 / POST 提交）
-curl 'http://127.0.0.1:<port>/dsh-invest/data/binance/bars?ticker=BTCUSDT&timeframe=60'
-curl 'http://127.0.0.1:<port>/dsh-invest/catalog/search?q=BTCUSDT&limit=5'  # 跨源目录搜索
-curl http://127.0.0.1:<port>/dsh-invest/catalog/status                     # 索引行数 / 预热进度
-curl -X POST 'http://127.0.0.1:<port>/dsh-invest/catalog/warm?venues=binance,coinbase'
-curl http://127.0.0.1:<port>/dsh-invest/settings # 数据源与代理设置（GET / PUT）
-curl http://127.0.0.1:<port>/dsh-invest/datasets # dataset 目录（投影，不含实现）
-curl 'http://127.0.0.1:<port>/dsh-invest/datasets/eastmoney:hot-stocks?params=%7B%7D' # 读一份
-curl http://127.0.0.1:<port>/dsh-invest/update-check
-curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200'  # 最近日志/事件 + 计数
-```
+迁移前停止相关会话，备份这两个目录。通过 DSH 保存的密钥由宿主凭据服务管理，迁移后需另行配置。订单、审批和风控事件保存在执行会话的 `session.sqlite`，排查交易结果时请查看会话记录。
 
-`/update-check` 按「设置 → 关于」里选的发布通道挑版本：`latest` 只看同名 tag，
-`next` 只看同名 tag；24h 缓存按通道分开，切换后立刻重查一次。
+## HTTP 接口
 
-界面**不依赖**这些路由：路由没注册时右侧栏照常渲染（设置读不到时图表用文档里的
-标的继续画，对话框给出可重试的说明）。设置按工作区存在
-`<workspace>/.dsh/invest/settings.json`；代理只作用于 host 侧的行情与更新检查，
-且只支持 HTTP 代理（SOCKS 不在范围内）。
+核心在宿主的 Web 服务上注册 `/dsh-invest/*` 路由。请通过已认证的本机会话访问。下表列出常用接口，完整列表见[路由清单](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/scripts/http-routes.mjs)。
+
+| 方法与路径（省略 `/dsh-invest`） | 用途 |
+| --- | --- |
+| `GET /health`、`GET /stages` | 查看运行状态与阶段模型 |
+| `GET /charts`、`GET /charts/:slug` | 列出图库、读取单张图表文档 |
+| `GET /catalog/search?q=BTCUSDT&limit=5`、`GET /catalog/status` | 跨源搜索标的、查看目录索引状态 |
+| `GET /data/:venue/bars`、`GET /datasets` | 从已注册的数据源读取 K 线、列出数据集 |
+| `GET /settings`、`PUT /settings` | 读取或更新设置 |
+| `GET /telemetry?limit=200` | 查看最近的诊断日志、事件与计数 |
+| `GET /update-check` | 按「设置 → 关于」选择的 `latest` 或 `next` 通道检查更新，各通道分别缓存 24 小时 |
 
 ### 日志与遥测
 
-核心不再裸调 `console.*`：日志走宿主的 `ctx.logger`，服务缺席时退回 console。
-host 日志与结构化事件落在 `$DSH_HOME/invest/logs/host-<pid>.jsonl` 与
-`telemetry-<pid>.jsonl`（各 8 MiB + 一份 `.1`，0600），浏览器 `warn/error` 经
-`/client-log` 落 `<workspace>/.dsh/invest/client.log`（5 MiB + `.1`）。
-`GET /telemetry?limit=N`（默认 200、上限 500）返回内存环里的最近记录与计数；
-`/health.observability` 只回答开关与路径。
+日志通过宿主的 `ctx.logger` 输出，服务缺席时回退到 console。宿主日志与结构化事件保存在 `$DSH_HOME/invest/logs/host-<pid>.jsonl` 和 `telemetry-<pid>.jsonl`（各 8 MiB，轮转保留一份）。浏览器的警告和错误经 `/client-log` 写入工作区 `.dsh/invest/client.log`（5 MiB，轮转保留一份）。`GET /health` 返回的 `observability` 字段可查看开关与路径。
 
-子插件通过 `ctx.investTelemetry`（`logger/event/subscribe/snapshot/flush` 的冻结窄面）记事件，
-日志本身直接用环境里的 `ctx.logger`——**不 value-import 核心的实现**。
-浏览器侧交互用 `ctx.invest.report(event, fields)`（经 `/client-log` 落到 `client.*`，
-只收低基数标量）；云上报的端点与开关属于 provider，核心不读。
-部署方开关 `logLevel` / `telemetry` / `otlpEndpoint` 是非 volatile 的 `Config`
-字段（不出现 Plugins 表单）；OTLP 默认关，没有 `ctx.otel` 时自动降级为本地。
-脱敏、保留与失败纪律见 [20-observability.md](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/docs/architecture/20-observability.md)。
+子插件通过 `ctx.investTelemetry` 记录事件，浏览器端使用 `ctx.invest.report(event, fields)`。核心的 `logLevel`、`telemetry` 和 `otlpEndpoint` 由部署方配置，核心的 OTLP 导出默认关闭。
+
+整合包另含 [`dsh-invest-telemetry`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest-telemetry)，默认开启「加入体验改善计划」。在插件详情页关闭该选项后，事件和数据源请求链路停止上报，本地日志保留。详见[隐私说明](https://docs.dsh-invest.com/privacy)。
 
 ## 自选（watchlist，核心能力面）
 
@@ -221,13 +158,14 @@ host 日志与结构化事件落在 `$DSH_HOME/invest/logs/host-<pid>.jsonl` 与
   本次进程内拒绝提交，直到用户修好/删除文件后重试。
 - 安全上限：`items` 50,000、`groups` 1,000、文件 8 MB —— 远大于 1,000，不是分页上限。
 
-### 路由（loopback）
+### 自选接口
 
-```bash
-curl http://127.0.0.1:<port>/dsh-invest/watchlist
-curl 'http://127.0.0.1:<port>/dsh-invest/watchlist?scope=global'
-curl http://127.0.0.1:<port>/dsh-invest/watchlist/quotes?ids=cn:600519,cn:000001
-# PUT { baseRevision, ops } | { baseRevision, patch } | { baseRevision, document }
+- `GET /dsh-invest/watchlist` 读取工作区自选，加 `?scope=global` 读取全局自选。
+- `PUT /dsh-invest/watchlist` 提交 `baseRevision` 和 `ops`、`patch` 或 `document` 其中一项。
+- `POST /dsh-invest/watchlist/quotes` 按标的批量查询报价。例如，已安装 Binance 数据源时可提交以下 JSON。
+
+```json
+{ "targets": [{ "venue": "binance", "ticker": "BTCUSDT" }] }
 ```
 
 文档变更不走 HTTP 轮询：mux 的 `watchlist` kind 推送整份文档，服务内写入与
@@ -396,7 +334,7 @@ ctx.invest.provideSceneBinding({
 - **失败开**：场景未注册按 dataset id 解析；零候选回 `not-covered`；候选被排除光了
   忽略排除；全熔断仍选最不坏的；有 last-good 时不现场回退。
 - **诊断**：`GET /dsh-invest/scenes` 给出权重、样本数、成功率、p50、熔断与理由；
-  `PUT /dsh-invest/scenes/:scene/exclude`（按工作区）设置/取消排除。插件页的
+  `PUT /dsh-invest/scenes/:id/exclude` 设置或取消排除。插件页的
   「场景选择」段用的就是这两条。
 - **部署保险丝**：`sceneSelection: 'auto' | 'declared'`（默认 `auto`）。`declared`
   只按 `order`/自荐顺序取第一个，不探测、不熔断、不回退。
@@ -443,22 +381,9 @@ lake ⊆ history、execution/adapter 闭集、图标 sanitize、caps 纯数据�
 `assertVenue(manifest)` 一次跑完并把所有失败列在一条消息里。套件不建连接、不打网络、
 不造定时器。
 
-## 会话绑定（P0a 的边界）
+## 会话绑定
 
-`invest_action` 的动作按 **agent 会话**路由：host 从工具上下文取
-`session.id` / `session.header.cwd`，浏览器页在 `ready` 帧里报自己的
-`sessionId` / `workspace`（来自 `useSession`）。`list_actions` 里的客户端能力、
-客户端的截图动作（`chart.screenshot`）、`/chart` 的 epoch 门都按会话隔离 ——
-A 会话的页面不会收到 B 会话的动作。宿主侧动作反过来**不需要**任何页面在场（见下一节）。
-
-**仍然只有一个页面级壳**：一个浏览器页面 = 一条**动作通道** WebSocket = 一份 `ready`（行情是另一条 `/stream`，见上一节；详情与行情不共用这条连接）。所以
-
-- **两个浏览器页面**（两个标签页/窗口）各有一个壳，分别绑定各自的会话，互不干扰；
-- **同一个页面里**切换会话时是**后绑定者胜出**：壳会重新自报，前一个会话在这个
-  页面里不再有执行体。按会话拆壳不在 P0a 里做。
-
-`/chart` 的 epoch 门按会话比较：A 会话的新页面只推进 A 的高水位，不会把 B 会话
-的写请求判成过期。
+宿主按 DSH 会话分发 `invest_action` 动作。浏览器通过 `/dsh-invest/mux` 报告当前会话和工作区，行情、自选和页面动作共用这条连接。两个标签页可以分别绑定不同会话。在同一页面切换会话时，浏览器会更新绑定，截图等需要页面的动作只发给对应会话。
 
 <a id="d-20"></a>
 ## 动作的三类（哪些真的需要前端）
@@ -515,13 +440,13 @@ pnpm run dev:register   # 把本包目录（packages/dsh-invest）注册到 prof
 `verify` 那层的替身**刻意不装 React 渲染器**（只提供 `createElement`/`Component`），
 所以渲染断言只在 `test` 那层 —— 在替身环境里写渲染断言只会得到恒真的假绿灯。
 
-`pnpm run build` 里带着四条**预构建自检**，拦下的都是「esbuild 能打包、运行时才炸或
-静默破相」的错误：
+`pnpm run build` 包含五项**预构建自检**，可提前发现以下问题。
 
 1. CSS 模板里有游离反引号（会让 esbuild 把 CSS 当 TS 解析并报出指不到病根的语法错）；
 2. 重复的顶层选择器（后写的静默覆盖前者）；
 3. 引用了宿主**不存在**的主题令牌（`var()` 求值失败，整条声明被丢掉，界面悄悄退化）；
 4. TSX 里用了但样式表里没有的类名（结构在、样式缺）。
+5. JSX 使用了当前文件未定义或未导入的组件。
 
 `pnpm run verify` 把两半产物当纯产物、用替身契约真的调用一次：host 的路由与访问门、
 `apply` 的注册与清理、`Config` schema 的设置元数据（默认值 / volatile / loose）、
@@ -549,7 +474,7 @@ src/client/settings.ts       偏好 store（同步、乐观回显、回滚）
 src/client/styles.ts         作用域化样式表（容器查询）
 src/client/types.ts          宿主契约的最小结构重述
 locale/{zh,en}.json          插件展示元数据（插件管理页读它）
-scripts/build.mjs            双入口构建 + 四条预构建自检 + 产物自检
+scripts/build.mjs            构建 + 五项预构建自检 + 产物自检
 scripts/esbuild-config.mjs   两半的 esbuild 配置（build 与 watch 共用）
 scripts/verify.mjs           两半产物的接线验证
 scripts/verify-plugin.mjs    包可用性验证
@@ -558,16 +483,12 @@ tests/                       vitest（host / client 两个项目）
 cordis.patch.yml             在 profile 里插入插件行的 bundle patch
 ```
 
-## 诊断：我怎么知道它在烧流量
+## 诊断行情流量
 
-行情出站是这个插件唯一会持续花流量的地方。两条自查路径：
+在已认证的本机会话中查看 `GET /dsh-invest/health` 返回的 `traffic` 字段，按主机和路由检查最近一分钟的请求数和响应字节数。要从代理一侧估算下载量，可在仓库根目录运行下方命令。持续时间短于 0.4 秒的连接可能漏计。
 
 ```bash
-# 1) 从**代理**那一侧看:按 host 汇总最近 60 秒的下载量(下限,0.4s 内的短连接会漏计)
 node scripts/tools/measure-egress.mjs --host fapi.binance.com --seconds 60
-
-# 2) 从**插件自己**那一侧看:最近一分钟经过我们出站面的请求数与响应字节,按 host/route 分组
-curl -s http://127.0.0.1:<port>/dsh-invest/health | jq .traffic
 ```
 
 **这两个数字量的不是同一样东西,别拿它们对账**:`/health` 的 `traffic` 记的是
@@ -618,13 +539,12 @@ curl -s http://127.0.0.1:<port>/dsh-invest/health | jq .traffic
 - **`ctx.inject` 不会为一个可选能力停下。** `sidebarRightTabs`、`locale`、`configForms`
   全是延迟注入，用之前再证形状；缺了只是降级（没有 tab / 界面走英文 / 用默认偏好），
   而不是让 fiber 一直 pending。
-- **界面不发请求。** 后端还没就绪的阶段不给自己造 loading/error 分支，
-  也不会因为路由没挂而白屏。错误边界已经就位，所以接数据时不需要补这一层。
+- **按需订阅行情。** 浏览器通过 `ctx.invest.data` 订阅场景，宿主负责选源与回退。
 - **两侧共享一份阶段模型，且它是双语的。** 各写一份的代价落在漂移上：漂移只在界面上看得见、在代码里看不见。领域文案留在模型里（不进界面字典），
   因为那份模型同时是 HTTP 契约 —— 见 [COMPATIBILITY.md](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/COMPATIBILITY.md) 的 locale 协议。
 - **静态 inject 之外的每个服务都要能在缺席时工作。** 新增能力时先问「没有它界面还能用吗」；
   能，就走动态注入 + 降级 + 一条测降级路径的用例。
 
-## License
+## ⚖️ 许可证
 
-[MIT](./LICENSE)
+核心采用 [MIT](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/LICENSE)，第三方依赖见[声明清单](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/THIRD-PARTY-NOTICES.md)。Pine 引擎由 [`dsh-invest-pine`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest-pine) 独立发布，采用 AGPL-3.0-only。

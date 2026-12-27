@@ -1,83 +1,95 @@
 # dsh-invest-workbench
 
-**大烧货投资** · `DSH Invest Workbench`
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/hero.png" width="100%" alt="大烧货 · 投资工作台，在 DeepSeek Harness 中看行情、做研究和管理交易">
+</p>
 
-**开箱装**:一次装好投资内核、自选、Pine 指标引擎与全部内置数据源。
+[![CI](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg)](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/dsh-invest-workbench?label=npm&color=4d6bfe)](https://www.npmjs.com/package/dsh-invest-workbench)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/apps/dsh-invest-workbench/LICENSE)
 
-```
-dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / 图表 / 工作台)
-├─ dsh-invest-home                        首页(头像/搜索/消息 + 可注入 tablist)
-├─ dsh-invest-calendar                    投资日历（首页标签与独立页面）
-├─ dsh-invest-ai                          Token Plan(首页账号 + 模型/余额/充值)
-├─ dsh-invest-me                          「我的」收口页(插件注入条目 + 二级页)
-├─ dsh-invest-schedule                    自动化任务(宿主存储上的定时处理器)
-├─ dsh-invest-telemetry                   云 trace(核心事件 + provider 链路送到 OTLP)
-├─ dsh-invest-market                      行情页(全球/指数/脉搏/分时/排行/热点/资讯)
-├─ dsh-invest-watchlist                   自选主表(右栏 tab + 工作台窗口)
-├─ dsh-invest-asset                       资产页(账户/策略组合的持仓、敞口与盈亏)
-├─ dsh-invest-pine                        Pine 指标引擎(PineTS / Vela,AGPL-3.0-only)
-├─ dsh-invest-provider-tencent-finance   A 股与指数 K 线
-├─ dsh-invest-provider-eastmoney         场内 ETF(目录 + 前复权 K 线)
-├─ dsh-invest-provider-sse               上交所 ETF(目录 + 日线)
-├─ dsh-invest-provider-szse              深交所 ETF(目录 + 日线)
-├─ dsh-invest-provider-fmp               美股 EOD(需 FMP_API_KEY)
-├─ dsh-invest-provider-binance           加密现货/永续 + 执行器 + 行情湖
-├─ dsh-invest-provider-ccxt              CCXT 全交易所
-├─ dsh-invest-provider-polymarket        Polymarket 预测市场(只读)
-├─ dsh-invest-provider-kalshi            Kalshi 预测市场(只读,免 Key)
-├─ dsh-invest-provider-fortytwo          42.space 事件结果代币(只读,USDT 价格)
-├─ dsh-invest-provider-federal-reserve   美联储利率(H.15 / SOFR / EFFR,dataset)
-├─ dsh-invest-provider-ecb               欧洲央行(收益率曲线 / 关键利率 / HICP,dataset)
-├─ dsh-invest-provider-bis               国际清算银行(政策利率 / 信贷缺口 / 房价 / REER,dataset)
-├─ dsh-invest-provider-cboe              Cboe 指数日线(VIX 等,venue)与最新截面(dataset)
-├─ dsh-invest-provider-defillama         DeFiLlama(链 TVL / 稳定币,dataset)
-├─ dsh-invest-provider-dexscreener       DexScreener(DEX 交易对,dataset)
-├─ dsh-invest-provider-alternative-me    加密恐慌贪婪指数(dataset)
-├─ dsh-invest-provider-blockchain-com    Blockchain.com BTC 链上统计(dataset)
-├─ dsh-invest-provider-forex-factory     Forex Factory 财经日历(dataset)
-├─ dsh-invest-provider-openfigi          OpenFIGI 标识映射(dataset)
-├─ dsh-invest-provider-sec               SEC EDGAR 美股公告 + XBRL 单指标(detail + dataset)
-├─ dsh-invest-provider-worldbank         World Bank 商品月度价(dataset)
-├─ dsh-invest-provider-natural-earth     Natural Earth 全球国界(dataset)
-├─ dsh-invest-provider-cftc              CFTC 期货持仓报告(dataset)
-├─ dsh-invest-provider-ths               同花顺人气热榜(发现页 dataset)
-├─ dsh-invest-provider-sina              新浪全球行情快照 + 指数成分回退 + 期权链(dataset) + 期货/贵金属 K 线(venue)
-├─ dsh-invest-provider-cnindex           中证/国证官方指数成分与估值(dataset)
-├─ dsh-invest-provider-lixinger          理杏仁指数/个股/基金(cn·hk·us)多面 dataset:估值/成分/K 线、财务/分红/股本/质押/公告、净值(需 Token)
-├─ dsh-invest-provider-baostock         BaoStock 沪深 A 股盘后报价、历史 K 线、财务分红、指数成分、日历与宏观数据(免 Key)
-├─ dsh-invest-provider-tushare          TuShare 沪深京三份 venue:目录 + 日/周/月 K 线(前/后复权) + 估值/财务/资金面 dataset(需 Token)
-├─ dsh-invest-provider-infoway          Infoway 全球九市场:美股/港股/A 股/日股/印股/韩股/台股/加密/外汇(目录 + K 线 + 盘口,需 API Key)
-├─ dsh-invest-provider-cninfo            巨潮资讯公告(详情面板)
-├─ dsh-invest-provider-coindesk          CoinDesk 通用加密资讯
-├─ dsh-invest-provider-theblock          The Block 加密资讯
-├─ dsh-invest-provider-coingecko         CoinGecko 币种资料
-├─ dsh-invest-provider-coinglass         CoinGlass 加密衍生品指标(需 API Key)
-└─ dsh-invest-provider-longbridge        长桥(行情 + 交易执行器)
-```
+**大烧货 · 投资工作台**是 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 的投资整合包。
+一次安装即可用首页发现线索，在自选里跟踪标的，用图表和回测检验策略，再到模拟盘查看每笔委托的执行过程。
 
-装它**等价于**把上面列出的这些包逐个装上 —— 不是另写一套实现,也不是把它们编译进一个文件。
-每个源仍然是它自己那个包:可以单独安装、单独卸载、单独发版。
+[用户文档](https://docs.dsh-invest.com) · [数据源与交易所](https://github.com/LinXueyuanStdio/dsh-invest#整合包预装的数据源交易所应用) · [更新日志](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/apps/dsh-invest-workbench/CHANGELOG.md) · [English](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/README.en.md)
 
-只发 `next` 的独立插件(`dsh-invest-canvas`、`dsh-invest-provider-viben`)不在这个组合里,
-需要单独安装。「产业链」和「世界」也独立发布。装好工作台后，可在同一配置中按需添加 `dsh-invest-app-industry-chain` 或 `dsh-invest-app-world`。
+## 📦 安装
 
-Pine 是 AGPL-3.0-only,与 MIT 的其余包**分开分发**;装 workbench 等于把它一并带进 profile。
-不想要它的用户应当改成单装,而不是装 workbench 后再关掉(开关只卸载条目,包仍在依赖里)。
-
-## 安装
-
-插件页搜 `dsh-invest-workbench`,或:
+**Web 版**在终端运行以下命令。
 
 ```bash
 dsh plugin --profile web add dsh-invest-workbench
 ```
 
-> 刚发布的版本可能解析不到:pnpm 11 默认 `minimumReleaseAge` 是 24 小时,`pnpm add` 会
-> 落到上一个旧版本。要立刻试新版本,在 profile 的 `pnpm-workspace.yaml` 里写
-> `minimumReleaseAge: 0`,或把 `dsh-invest*` 加进 `minimumReleaseAgeExclude`。
+**DSH Desktop** 在应用内打开「插件 → 添加插件」，输入 `dsh-invest-workbench`，安装并启用。桌面配置由应用管理。
 
-本地开发时把 `install_bundle` 的 `target` 指向**本目录**(`apps/dsh-invest-workbench`),
-不是仓库根。
+重启 DSH 并刷新页面，打开右侧栏的「投资」。默认也可以从左侧栏进入全页工作台。数据源、代理和账户可在投资设置里配置。
+
+> **想按需安装？** 如果只需要图表、策略和某个市场的行情，可以从[核心包 `dsh-invest`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest) 开始。整合包已包含核心和内置组件，在同一份配置里重复安装可能导致组件开关变为只读。
+
+本地开发时，在插件页填写 `apps/dsh-invest-workbench` 的绝对路径。仓库根目录没有 DSH 插件清单。
+
+## 🏠 从首页到自选
+
+<table align="center">
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/home-discover.png" width="270" alt="首页发现卡片与热门板块"></td>
+    <td><img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/market-global.png" width="270" alt="全球市场指数和行情"></td>
+    <td><img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/market-Ashare-instrument.png" width="270" alt="A 股个股行情"></td>
+  </tr>
+</table>
+
+从**首页**的发现卡片、热榜和投资日历找线索，在**行情**里查看全球指数、板块和个股。点开标的，就能对照分时、盘口、资讯与公告。
+
+把想跟踪的标的放进**自选**。动态分组会在刷新时重新筛选，AI 列可以逐行分析。配置模型后，可以在 DSH 对话中试试这句话。
+
+> 帮我建一个自选分组，跟踪今天涨幅超过 3% 的沪深 300 成分股，按成交额从高到低排列。
+
+![自选表中的动态分组和 AI 列](https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/watchlist.png)
+
+## 📈 从图表到交易
+
+![在同一张画布上对照多个市场的 K 线](https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/chart-multiples.png)
+
+- **图表**支持画线、叠加其他标的和并排看图。可从指标库选择原生指标，也可以加载 Pine 脚本。
+- **策略**可以先用历史数据回测，再用虚拟资金模拟执行。打开执行会话，查看订单、成交、审批和风控记录。
+- **资产**按账户或策略查看持仓、敞口和盈亏。**我的**汇集设置、自动化任务和诊断入口。
+
+<table align="center">
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/executor-session-status.png" width="270" alt="执行会话中的权益和持仓"></td>
+    <td><img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/executor-session-trade.png" width="270" alt="下单面板"></td>
+    <td><img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/executor-session-trajectory.png" width="270" alt="执行轨迹与风控记录"></td>
+  </tr>
+</table>
+
+> **风险提示**　第三方行情可能延迟或缺失。AI 分析和回测结果仅供参考，不构成投资建议或收益承诺。实盘委托会发送到券商或交易所，可能造成资金损失。提交前请核对账户、交易环境、方向、价格与数量。
+
+## 🌍 数据源与独立应用
+
+| 想查看的内容 | 随包安装的组件举例 |
+| --- | --- |
+| A 股、ETF 与指数 | 腾讯财经、东方财富、上交所、深交所、BaoStock、TuShare |
+| 港股、美股与全球市场 | 港交所、长桥、Yahoo Finance、FMP、Infoway |
+| 期货与宏观数据 | 中金所、上期所、广期所、中国人民银行、国家统计局、美联储、世界银行 |
+| 加密资产与预测市场 | Binance、CCXT、CoinGecko、Polymarket、Kalshi |
+| 公告与财务数据 | 巨潮资讯、SEC EDGAR、理杏仁 |
+
+各数据源提供的行情、历史深度和交易权限不同，部分需要单独申请 API Key 或订阅。
+按市场查阅[数据源与交易所说明](https://github.com/LinXueyuanStdio/dsh-invest#整合包预装的数据源交易所应用)，或查看[完整组件清单](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/apps/dsh-invest-workbench/cordis.patch.yml)。
+
+[产业链](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-app-industry-chain)和[世界](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-app-world)独立发布。想沿产品追踪上下游公司，或在三维地球上比较各国指标，可在同一配置中按需添加。
+
+```bash
+dsh plugin --profile web add dsh-invest-app-industry-chain
+dsh plugin --profile web add dsh-invest-app-world
+```
+
+## 🗂️ 本地数据与诊断
+
+图表、策略、工作区自选和回测结果保存在项目的 `.dsh/invest/`。全局自选、账户配置、数据源设置和行情湖在 `$DSH_HOME/invest/`（默认 `~/.dsh/invest/`）。迁移前请停止相关会话并备份这两处，另行配置凭据。
+
+遇到问题可先打开「我的 → 诊断」。整合包包含 [`dsh-invest-telemetry`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest-telemetry)，默认开启「加入体验改善计划」。在插件详情页关闭后，事件和数据源请求链路停止上报，本地诊断日志保留。详见[隐私说明](https://docs.dsh-invest.com/privacy)和[数据源与合规](https://docs.dsh-invest.com/compliance)。
 
 ## 券商账户
 
@@ -89,14 +101,11 @@ dsh plugin --profile web add dsh-invest-workbench
 4. 账户与环境在建连时绑定。更换资金账号、终端实例或交易环境时请新建连接。除以终端令牌识别会话的 kabu Station 外，原账户更新授权令牌后可在账户页点「测试」核对状态。
 5. 遇到超时、撤单待确认或成交不一致，先到券商端核对，避免重复下单。持仓缺少实时估值时使用成本价，部分终端只返回可用金额，请以券商账单为准。
 
-## 组件开关:一个组件一个 switch
+## 管理组件
 
-插件页打开 workbench 的卡片,详情里有「包含的组件」——**这份 patch 的每一行就是一行一个
-开关**(每个组件一行,超过十行还会多出「筛选组件」框)。开关的标题读的是**该行那个包自己**的
-`locale/*.json` 的 `meta.title`,所以每个组件都带了中英文名,不会退化成裸包名。
+打开「插件 → dsh-invest-workbench → 包含的组件」，按名称搜索并启用或停用组件。例如，关闭 FMP 后，工作台不再加载这个数据源。请保留核心 `dsh-invest`，其他组件需要它提供的 `ctx.invest` 服务。
 
-关掉一行 = 这个 provider 不挂载、不 import,核心的注册表里就没有这个源。DSH 把开关写成
-**profile 里的一条覆盖**,不写进本包:
+DSH 将开关状态写入当前配置的 `cordis.patch.yml`。升级整合包会保留这些选择。停用组件后，包文件仍会随依赖安装。
 
 ```yaml
 # ~/.dsh/profiles/<profile>/cordis.patch.yml
@@ -104,75 +113,29 @@ dsh plugin --profile web add dsh-invest-workbench
   disabled: true
 ```
 
-由此有三个后果:
+- **开关只读**时，检查同一个组件是否同时由整合包和单独安装的插件提供。两条同名记录会让 DSH 无法确定该修改哪一条。保留一种安装方式即可。
+- **卸载整合包**后，若出现 `entry not found`，检查当前配置中是否还留有已移除组件的覆盖行。
+- **仅在 `next` 通道发布**的 `dsh-invest-canvas` 和 `dsh-invest-provider-viben` 需要单独安装。
 
-- **升级 workbench 不会丢开关**:写的是 profile,不是这个包;
-- **关掉 ≠ 卸载**:包还在 `dependencies` 里,pnpm 照样装。想少装,得卸载 workbench 或改成单装;
-- **卸载 workbench 后要顺手删掉这些覆盖行**,否则启动时会有「entry not found」告警。
+## 开发与验证
 
-内核那一行(`dsh-invest`)也在列表里。关掉它,各 provider 的动态注入等不到 `ctx.invest`,
-会停在「等待依赖」,什么也不注册 —— 等于把整个投资面关掉,而不是逐个报错。
+整合包只声明依赖与加载顺序。DSH 从 `package.json` 的 `dsh.bundle.patch` 找到 `cordis.patch.yml`，按 `insert` 中的包名加载组件。应用和核心的实现放在 `packages/`，数据源和交易所的实现放在 `integrations/`。
 
-## 和"已经单独装了某个组件"的关系
-
-**别混装。** 挂载层面是安全的:Loader 的 entry tree 按 `id` 建表,同 id 后写赢,两层写的是
-同一个包名,不会双挂。但**组件开关会失效**:DSH 要求一行能被 profile patch 唯一定位;
-同一个 id 被两层 bundle 各 `insert` 一次时,组合里就有两条同 id 的条目,插件页把这一行的
-开关锁成只读,悬停提示是「当前 profile 的 patch 无法唯一定位这一项」(依据:
-`plugin-manager` 的 `listPlugins` 在 `candidates.length > 1` 时返回 `unaddressable`,
-而 `vendor/include` 的 `applyPatches` 对 `insert` 只 `push`、不去重)。
-
-所以:
-
-- 想要**一个详情页、每个组件一个开关** → profile 里只选 workbench;
-- 已经单装了某个组件 → 那个卡片里各自有一个开关,不要为了开关再装 workbench。
-
-## 为什么这里没有 `src/`
-
-DSH 的 bundle 形态允许一个包**只由清单和 patch 组成**:
-
-- `dsh.bundle.patch` 指向 `cordis.patch.yml`,里面每条 `insert` 行的 `name` 是**另一个包名**;
-- 那些包写在 `dependencies` 里 —— 装 bundle 时一并装上;
-- profile 解析会把**被选中 bundle 的依赖闭包**交给 Loader(不是只看 `node_modules` 顶层),
-  所以这些行名在 pnpm 的 isolated linker 下也解析得到;
-- 插件页把这份 patch 的每一行显示成该 bundle 的组件(每行一个开关,见上)。
-
-DSH 0.2.2-rc.3 的 `bundle/web-app`(依赖上百个包、零行胶水)
-与 `packages/experimental/plugin-market-bundle`(依赖两个包)。**一个插件包含多个组件**
-在 DSH 里就是这么表达的,不需要打包成一个 JS 文件 —— 真那么做反而会丢两样东西:
-每个组件自己的 `dsh.client` 半,以及"单独卸载一个源"的能力。
-
-## 改这个包时的四条约束
-
-1. **这里不放任何实现。** provider 永远在 `integrations/dsh-invest-provider-*`,内核 / 自选 / Pine 永远在
-   `packages/*`;这里只声明依赖与行。
-   这个包一旦出现 `src/`,组件就不再能单独发布,而"加一个源 = 加一个包"那条约定也就作废了。
-2. **增删一行必须同步 `dependencies`,反之亦然。** 两处不一致的现象是静默的:
-   少一行 = 装了但没有这个市场;少一条依赖 = 行名解析不到,该行不挂载,同样不报错。
-   `scripts/verify.mjs` 拿两边的集合做双向比对,并把「磁盘上有、这里没有」的插件包(声明了
-   `dsh.bundle` 的那些,而不是只看名字前缀)判成失败。
-3. **发布顺序:先组件,后 workbench。** `workspace:^` 在 `pnpm publish` 时会被改写成
-   `^0.1.0` 这样的真实范围;如果 registry 上还没有对应版本的 provider,用户装 workbench
-   会直接装不上。顺序不用记 —— 根目录的 `pnpm run release:order` 从安装边算出来,
-   workbench 必然排在其余全部组件之后(它同时跑在 `check:all` 里)。组件各自独立发版,
-   workbench 的 `workspace:^` 会改写成它们当时的真实版本。
-4. **每个组件要带自己的 `locale/en.json` 与 `locale/zh.json`。** 组件开关的标题读的
-   是行自己那个包的元数据,workbench 的 locale 顶不上;缺了不报错,只是开关标题退回成
-   裸包名。`scripts/verify.mjs` 会逐个组件检查这两份文件与 `exports["./locale/*.json"]`。
-
-## 验证
+1. 增删组件时同步修改 `dependencies` 和 `cordis.patch.yml`。每行的 `id` 和 `name` 都使用包名，核心排在第一行。
+2. 每个组件通过 `exports["./locale/*.json"]` 导出 `locale/zh.json` 和 `locale/en.json`，供插件页显示名称与说明。
+3. 在仓库根目录验证清单、组件元数据与打包内容。发布时按依赖顺序先发组件，再发整合包，pnpm 会把 `workspace:^` 转换成对应的版本范围。
 
 ```bash
-pnpm --filter dsh-invest-workbench run verify     # 清单 / 行 ↔ 依赖 / 打包内容 / 展示元数据
+pnpm --filter dsh-invest-workbench run verify
+pnpm run release:order
 ```
 
-这个包没有 `tests/`,也没有 E2E:它没有行为可测,能错的只有清单。端到端验收是
-装进一个 profile 后看合成结果 —— 每一行都在、且没有重复:
+本地安装后，可以查看 Web 配置中实际加载的组件，核对是否有缺失或重复。
 
 ```bash
 dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'
 ```
 
-## License
+## 许可证
 
-MIT。
+整合包与核心采用 [MIT](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/apps/dsh-invest-workbench/LICENSE)。整合包会安装独立发布的 [`dsh-invest-pine`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest-pine)（AGPL-3.0-only）。如果希望完全不安装 Pine，请单独安装核心及所需插件。

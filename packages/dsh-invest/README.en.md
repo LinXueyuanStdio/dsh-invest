@@ -1,96 +1,66 @@
 # dsh-invest
 
-[简体中文](./README.md) | **English**
+[简体中文](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/README.md) | **English**
 
 [![CI](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg)](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/dsh-invest?label=npm&color=4d6bfe)](https://www.npmjs.com/package/dsh-invest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](./LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/LICENSE)
 
-> Install `dsh-invest` on its own for the Invest panel, Chart and Strategy pages,
-> data services, backtesting and execution. Providers supply market data.
-> Optional apps add pages such as Home, Watchlist and Assets.
+**`dsh-invest` is the core of the investment workbench for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness).**
+Install it on its own to open Chart and Strategy. You can write a strategy first, then add a market data provider to chart instruments, run backtests and try paper trading.
 
-A dual-half plugin for [DSH (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness):
-the node half registers `dsh-invest/*` routes (loopback, read and write) on the shared
-webServer; the browser half registers an `invest` tab in the official right sidebar.
+> **Want Home, Markets, Watchlist, Assets and the bundled providers?** Install [`dsh-invest-workbench`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-workbench) instead. It includes the core. Choose one installation method per profile to keep component switches editable.
 
-## What it is
+![Charts comparing candles across markets after connecting data providers](https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/chart-multiples.png)
 
-An investment runs through three stages. The plugin puts them on one page:
+[Documentation](https://docs.dsh-invest.com) · [Providers](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations) · [Changelog](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/CHANGELOG.md) · [Issues](https://github.com/LinXueyuanStdio/dsh-invest/issues)
 
-| # | Stage | The question it answers | Artifacts |
-|---|---|---|---|
-| 1 | Discover `discover` | Which names deserve a place in the watchlist? | watchlist, lead sources, screening rules |
-| 2 | Research `research` | What is the business, and what is it worth? | fundamentals notes, peer comparison, valuation range |
-| 3 | Trade `trade` | Buy or not, how much, at what price, and when do you admit you were wrong? | thesis and invalidation, target weight, tranche plan, fills and cost basis, tracking list, rebalancing log |
+## 📦 Install
 
-**There is deliberately no `review` stage** ([11 §1](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/docs/architecture/11-layering.md),
-[D-14](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/docs/architecture/11-layering.md#d-14)):
-review is a kind of task the user does, using the actions and artifacts of the three stages.
-Backtesting, paper trading and live trading are **execution modes inside the trade stage**.
-
-The stage model has one source of truth, `src/shared/stages.ts`, imported by both halves.
-
-## Core and optional features
-
-| Capability | Status |
-|---|---|
-| Right-sidebar tab + workbench | ✅ |
-| Stage model shared by host routes and the UI | ✅ |
-| Chinese / English UI (follows the DSH language setting) | ✅ |
-| Preferences on the Plugins page | ✅ |
-| Quotes / charts / watchlist / instrument detail | The core provides charts and instrument detail views. Providers supply quotes and an app adds Watchlist. |
-| Backtest / paper trading / live execution | The core includes backtesting and paper trading. Live trading requires an exchange plugin. |
-| Dataset plane (registration, WS push, control plane, diagnostics) | ✅ |
-| Scene-based source selection (declare, bind, score, fall back, diagnose) | ✅ |
-| Watchlist AI columns / dynamic groups | ✅ since 0.7 |
-| Message center / price alerts / event reminders | ✅ since 0.7 |
-| Actions `quote.read` / `catalog.*` | ✅ since 0.8 |
-| Positions / trade history | written to files by providers; the core holds no user data |
-| Credentials | DSH credential domain; lookup order is workspace `.env`, environment, global credentials |
-
-What appears on screen depends on the installed sub-plugins and providers. Every empty or
-failed read has an assertable message instead of a blank panel or an endless spinner.
-
-## Install
+**DSH Web** users can install the core with the following command. Use the same profile for any plugins you add later.
 
 ```bash
-# From npm (the package name is the unscoped dsh-invest)
-dsh plugin --profile <profile> add dsh-invest
-
-# From a local directory (development). This is the package directory,
-# not the repository root:
-dsh plugin --profile <profile> add /path/to/dsh-invest/packages/dsh-invest
+dsh plugin --profile web add dsh-invest
 ```
 
-Restart DSH and hard-refresh the page afterwards (the host half is a Node module and does
-not reload with the page). A tab named `invest` appears in the right sidebar.
+**DSH Desktop** manages its own profile. In the app, open **Plugins → Add plugin**, enter `dsh-invest`, install it and enable it.
 
-### Using the core on its own
+Restart DSH and refresh the page. Open **Invest** in the right sidebar or use the left sidebar to open the full-page workbench. With the core alone, the navigation shows **Chart** and **Strategy**.
 
-Open **Invest** to find **Chart** and **Strategy**. To write a strategy without market data,
-create one in **Strategy** and select **Next** at the data source step. You can save the document
-before connecting a provider.
+### First steps
 
-To see candles, choose **Open Plugins** in **Chart**, then **Add plugin**. Enter a provider package
-name such as `dsh-invest-provider-tencent-finance` for Chinese A-shares. Install and enable it,
-restart or reload as prompted, then return to **Chart**. An empty library gets its first chart
-from the default symbol declared by an available provider. Without one, the library stays empty.
-You can also install the provider from the CLI using the same profile.
+1. **Save a strategy.** Create a document in **Strategy**. If you have no market data yet, select **Next** at the data source step and save the document.
+2. **Add market data.** In **Chart → Open Plugins → Add plugin**, enter a provider name. For Chinese A-shares, install and enable `dsh-invest-provider-tencent-finance`. On Web, you can also use the command below.
+3. **Open a chart.** Restart or refresh as prompted and return to **Chart**. An empty library gets its first chart from an available provider’s default symbol. If no provider declares one, search for an instrument to create a chart.
 
 ```bash
 dsh plugin --profile web add dsh-invest-provider-tencent-finance
 ```
 
-> **DSH Desktop users**: the `desktop` profile is owned by the Electron app, so
-> `dsh plugin --profile desktop …` is refused. Use the in-app **Plugins** page:
-> **Add plugin** → the package name `dsh-invest` or the absolute path of the **package
-> directory** → **Install** → **Enable now**.
+For local development, point DSH at each package directory. The repository root is a private pnpm workspace without a DSH bundle manifest.
 
-> **Never install the repository root locally.** The publishable package lives in
-> `packages/dsh-invest`; the root only holds a private aggregate manifest without `dsh`
-> metadata. The host reports `profile bundle "dsh-invest" declares no dsh.bundle in its
-> package.json` and skips the whole bundle.
+```bash
+dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
+dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provider-tencent-finance
+```
+
+## 🧩 Core and optional features
+
+| Task | Included in the core | Add as needed |
+| --- | --- | --- |
+| Chart instruments | Chart library, drawings, multi-chart layouts, instrument views and source selection | [Providers](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations) supply prices, catalogs and instrument data |
+| Use indicators | Chart extension APIs | `dsh-invest-indicator` for the library and `dsh-invest-pine` for Pine scripts |
+| Follow markets | Watchlist files, quote services and data subscriptions | `dsh-invest-home`, `dsh-invest-market` and `dsh-invest-watchlist` for their respective pages |
+| Test and run strategies | Strategy documents, backtests, paper trading, executor sessions and risk checks | A trading-enabled broker or exchange plugin for live orders and `dsh-invest-asset` for Assets |
+| Work in DSH chat | The `invest_action` tool and actions such as `quote.read` and `catalog.*` | `dsh-invest-schedule` for scheduled tasks |
+
+The host registers `/dsh-invest/*` routes. The browser provides the workbench and manages its windows. Plugins register providers, executors and UI components through `ctx.invest`. The host selects data sources for subscriptions from the UI. See the [core source](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest/src) and the [CLI](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-cli).
+
+## 📈 From discovery to trading
+
+The host and browser share a [three-stage model](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/src/shared/stages.ts). Discovery records candidates and filters. Research collects fundamentals, peer comparisons and valuations. Trading tracks the thesis, exit conditions, position sizes and fills. Backtesting, paper trading and live trading are execution modes within this stage.
+
+> **Risk notice** — Quotes may be delayed or incomplete. AI analysis and backtests are for information only and offer no investment advice or guarantee of returns. Live orders reach a broker or exchange and can cause financial loss. Verify the account, environment and order before submitting.
 
 ### Automated trading
 
@@ -127,12 +97,7 @@ canceled or unresolved. **Stopping a plan leaves existing exchange orders open. 
 
 ## Host version requirement
 
-**DSH ≥ 0.2.2-rc.1** (the floor of the host UI peers).
-
-On an older host the plugin does not load, silently: it ships as a bundle, and an
-unsatisfied peer makes the host skip the whole thing (`skippedBundles`). The ranges are
-open-ended `>=`; a caret would be blocked by the next minor. Rationale and evidence are in
-[COMPATIBILITY.md](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/COMPATIBILITY.md).
+The three host UI dependencies require **DSH ≥ 0.2.2-rc.1**. If Invest is missing after installation, check the host version and `skippedBundles`. The host may skip the bundle when dependencies are incompatible. See the [compatibility notes](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/COMPATIBILITY.md) for tested versions and Node.js requirements.
 
 ## Language and settings
 
@@ -150,36 +115,36 @@ Preferences are host-persisted. On a read-only connection the controls are disab
 explanation. Without the locale or settings services the panel falls back to English and
 the default preferences; the tab still appears.
 
-## HTTP seams
+## 🗂️ Local data and backups
 
-The host half registers loopback-only `dsh-invest/*` routes (anything else gets 403), for
-reads and writes:
+| Location | Contents |
+| --- | --- |
+| Workspace `.dsh/invest/` | Charts, strategies, workspace watchlist, backtests, executor sessions and proxy settings in `settings.json` |
+| Global `$DSH_HOME/invest/` (default `~/.dsh/invest/`) | Provider and exchange settings, account configuration, global watchlist, live session and shared market data |
 
-```bash
-curl http://127.0.0.1:<port>/dsh-invest/health
-curl http://127.0.0.1:<port>/dsh-invest/stages
-curl http://127.0.0.1:<port>/dsh-invest/chart          # GET reads, POST submits
-curl 'http://127.0.0.1:<port>/dsh-invest/data/binance/bars?ticker=BTCUSDT&timeframe=60'
-curl 'http://127.0.0.1:<port>/dsh-invest/catalog/search?q=BTCUSDT&limit=5'
-curl http://127.0.0.1:<port>/dsh-invest/datasets
-curl http://127.0.0.1:<port>/dsh-invest/watchlist
-curl http://127.0.0.1:<port>/dsh-invest/settings       # GET / PUT
-curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200'
-```
+Stop affected sessions and back up both directories before migrating. Configure credentials stored by DSH separately. Order, approval and risk events live in the executor session’s `session.sqlite` file.
 
-The UI does not depend on these routes. Settings live in
-`<workspace>/.dsh/invest/settings.json`; the proxy applies to host-side market data and
-update checks and supports HTTP proxies only.
+## HTTP API
+
+Use an authenticated local session to access the host’s `/dsh-invest/*` routes. See the [route manifest](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/scripts/http-routes.mjs) for the complete list.
+
+| Method and path after `/dsh-invest` | Purpose |
+| --- | --- |
+| `GET /health`, `GET /stages` | Check runtime status and inspect the stage model |
+| `GET /charts`, `GET /charts/:slug` | List charts or read a chart document |
+| `GET /catalog/search?q=BTCUSDT&limit=5`, `GET /catalog/status` | Search instruments across providers and check indexing |
+| `GET /data/:venue/bars`, `GET /datasets` | Fetch candles from a registered provider or list datasets |
+| `GET /settings`, `PUT /settings` | Read or update settings |
+| `GET /telemetry?limit=200` | Inspect recent logs, events and counters |
+| `GET /update-check` | Check the selected `latest` or `next` release channel. Results are cached for 24 hours per channel. |
 
 ### Logs and telemetry
 
-Logs go through the host's `ctx.logger`, falling back to `console`. Host logs and events
-land in `$DSH_HOME/invest/logs/host-<pid>.jsonl` and `telemetry-<pid>.jsonl` (8 MiB plus
-one rotation, mode 0600); browser `warn`/`error` records reach
-`<workspace>/.dsh/invest/client.log` via `/client-log`. `GET /telemetry?limit=N` returns
-recent in-memory records and counters. Sub-plugins record events through
-`ctx.investTelemetry`; deployment switches `logLevel` / `telemetry` / `otlpEndpoint` are
-non-volatile config fields. OTLP is off by default.
+Logs use the host’s `ctx.logger` with a console fallback. Host logs and events go to `$DSH_HOME/invest/logs/host-<pid>.jsonl` and `telemetry-<pid>.jsonl` (8 MiB each, one rotation). Browser warnings and errors go to `<workspace>/.dsh/invest/client.log` (5 MiB, one rotation). Check the `observability` field of `GET /health` for paths and settings.
+
+Plugins record events through `ctx.investTelemetry` and browser code uses `ctx.invest.report(event, fields)`. The host configuration controls `logLevel`, `telemetry` and `otlpEndpoint`. The core’s OTLP exporter is off by default.
+
+The workbench bundle also installs [`dsh-invest-telemetry`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest-telemetry). The experience improvement program is enabled by default. Turn off **Join the experience improvement program** in plugin details to stop reporting events and provider request traces. Local logs remain available. See the [privacy guide](https://docs.dsh-invest.com/privacy).
 
 ## Watchlist
 
@@ -244,6 +209,6 @@ and [AGENTS.md](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/AGENTS.m
 Chinese). The full reference is in the Chinese README and at
 [docs.dsh-invest.com](https://docs.dsh-invest.com/).
 
-## License
+## ⚖️ License
 
-[MIT](./LICENSE)
+The core uses the [MIT license](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/LICENSE). See the [third-party notices](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/THIRD-PARTY-NOTICES.md). The optional [`dsh-invest-pine`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest-pine) engine ships separately under AGPL-3.0-only.
