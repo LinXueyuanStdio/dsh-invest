@@ -57,6 +57,9 @@ interface Copy {
   readonly amount: string;
   readonly unit: string;
   readonly size: string;
+  readonly decrease: string;
+  readonly increase: string;
+  readonly dismiss: string;
   readonly positionMode: string;
   readonly marginMode: string;
   readonly modeOptions: Readonly<Record<'cross' | 'isolated' | 'oneWay' | 'hedge', string>>;
@@ -104,6 +107,9 @@ const ZH: Copy = {
   amount: '订单金额',
   unit: '数量单位',
   size: '仓位比例',
+  decrease: '减少',
+  increase: '增加',
+  dismiss: '关闭',
   positionMode: '持仓模式',
   marginMode: '保证金模式',
   modeOptions: { cross: '全仓保证金', isolated: '逐仓保证金', oneWay: '单向持仓', hedge: '双向持仓' },
@@ -118,7 +124,7 @@ const ZH: Copy = {
   makerHint: '仅挂单，若会立即成交则取消。',
   sizeHint: '按数量步长向下取整',
   rate: '资金费率',
-  countdown: '下次结算',
+  countdown: '倒计时',
   qty: '数量',
   available: '可用',
   equity: '权益',
@@ -167,6 +173,9 @@ const EN: Copy = {
   amount: 'Order value',
   unit: 'Quantity unit',
   size: 'Order size',
+  decrease: 'Decrease by',
+  increase: 'Increase by',
+  dismiss: 'Dismiss',
   positionMode: 'Position mode',
   marginMode: 'Margin mode',
   modeOptions: { cross: 'Cross margin', isolated: 'Isolated margin', oneWay: 'One-way mode', hedge: 'Hedge mode' },
@@ -181,7 +190,7 @@ const EN: Copy = {
   makerHint: 'Only add liquidity. Cancel if the order would fill immediately.',
   sizeHint: 'Rounded down to the quantity step',
   rate: 'Funding rate',
-  countdown: 'Next funding',
+  countdown: 'Timer',
   qty: 'Quantity',
   available: 'Available',
   equity: 'Equity',
@@ -488,7 +497,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const accountLeverage = props.account.leverage ?? (props.account.mode === 'paper' ? form.leverage?.min ?? 1 : undefined);
   const [leverage, setLeverage] = useState<number | undefined>(accountLeverage);
   const [showBalance, setShowBalance] = useState(false);
-  const [typeHelp, setTypeHelp] = useState(fields.has('triggerPrice') || fields.has('trailingPercent'));
+  const typeDialog = useRef<HTMLDialogElement>(null);
   const range = form.leverage;
   const leverageOptions = range === undefined ? [] : Array.from(new Set<number>([
     range.min, ...LEVERAGES, range.max, ...(leverage === undefined ? [] : [leverage]),
@@ -564,7 +573,6 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     const next = orderFormEntryOf(form, type);
     if (!next) return;
     const allowed = next.timeInForces ?? ['GTC'];
-    setTypeHelp(next.fields.includes('triggerPrice') || next.fields.includes('trailingPercent'));
     setTouched(false);
     setDraft(current => ({
       ...current, type,
@@ -605,10 +613,34 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     editPrice(decimalText(bestPrice, priceDigits(best.ask, best.bid, book.levels)));
   }
 
+  // 加减和滑杆统一按币的步长计算，最后才转换成输入框的单位。
+  const hasReference = referencePrice !== undefined && referencePrice > 0;
+  const showStepper = step > 0 || unit === 'quote';
+  const canStep = unit === 'coin' || hasReference;
+  const stepLabel = step > 0 ? `${decimalText(step)} ${coinUnit}` : `1 ${quoteUnit}`;
+  function setCoinQuantity(coin: number): void {
+    const multiplier = unit === 'coin' ? 1 : referencePrice;
+    if (multiplier === undefined || multiplier <= 0) return;
+    update({ qty: decimalText(coin * multiplier) });
+  }
+
+  function stepQuantity(direction: 1 | -1): void {
+    if (!canStep) return;
+    // 未知合约步长时只允许直接增减结算金额，不推断币的精度。
+    if (!(step > 0)) {
+      if (unit === 'quote') update({ qty: decimalText((displayQty ?? 0) + direction) });
+      return;
+    }
+    const first = minQty > 0 ? minQty : step;
+    const current = quantityAtStep(coinQty ?? 0, form.quantity);
+    const next = current < first ? (direction > 0 ? first : 0) : current + direction * step;
+    setCoinQuantity(next < first - step * 1e-8 ? 0 : next);
+  }
+
   function applyPercent(percent: number): void {
-    if (maxCoin === undefined || referencePrice === undefined || referencePrice <= 0) return;
+    if (maxCoin === undefined || (unit === 'quote' && !hasReference)) return;
     const coin = quantityAtStep((maxCoin * percent) / 100, form.quantity);
-    update({ qty: decimalText(unit === 'coin' ? coin : coin * referencePrice) });
+    setCoinQuantity(coin);
   }
 
   function submit(side: Side): void {
@@ -637,6 +669,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const maxValue = closeMode
     ? (closeQty === undefined ? '—' : `${formatNumber(closeQty, t, 8)} ${coinUnit}`)
     : (maxNotional === undefined ? '—' : `${formatNumber(maxNotional, t, 2)} ${quoteUnit}`);
+  const amountHint = orderValue !== undefined && orderValue > 0 ? `≈ ${formatNumber(orderValue, t, 4)} ${quoteUnit}` : undefined;
   const marginValue = margin === undefined ? '—' : `${formatNumber(margin, t, 4)} ${quoteUnit}`;
 
   return (
@@ -767,8 +800,8 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               type="button"
               className="dsh-invest-binance-perp-type-info"
               aria-label={copy.orderTypeInfo}
-              aria-expanded={typeHelp}
-              onClick={() => setTypeHelp((value) => !value)}
+              aria-haspopup="dialog"
+              onClick={() => typeDialog.current?.showModal()}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" />
@@ -777,7 +810,30 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             </button>
             <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </div>
-          {typeHelp ? <p className="dsh-invest-binance-perp-type-help">{copy.typeHelp[orderType]}</p> : null}
+          <dialog ref={typeDialog} className="dsh-invest-binance-perp-sheet" aria-label={copy.orderTypeInfo}
+            onKeyDown={event => {
+              if (event.key !== 'Escape') return;
+              // 页面栈也监听 Escape，只关最上层的订单说明。
+              event.preventDefault();
+              event.currentTarget.close();
+            }}
+            onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+            <div>
+              <header>
+                <strong>{copy.orderTypeInfo}</strong>
+                <button type="button" aria-label={copy.dismiss} onClick={() => typeDialog.current?.close()}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
+                </button>
+              </header>
+              {entries.map(({ type }) => (
+                <button type="button" key={type} data-ticket-type-choice={type} aria-pressed={type === orderType}
+                  onClick={() => { if (type !== orderType) chooseType(type); typeDialog.current?.close(); }}>
+                  <b>{copy.types[type as OrderType]}</b>
+                  <span>{copy.typeHelp[type as OrderType]}</span>
+                </button>
+              ))}
+            </div>
+          </dialog>
 
           {fields.has('triggerPrice') ? (
             <label className="dsh-invest-binance-perp-field">
@@ -806,26 +862,29 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             </div>
           ) : null}
 
-          <div className="dsh-invest-binance-perp-field">
-            <span>{unit === 'quote' ? copy.amount : copy.qty}</span>
-            <input data-ticket-qty inputMode="decimal" value={draft.qty} placeholder="0.00"
-              aria-label={unit === 'quote' ? copy.amount : copy.qty} onChange={(event) => update({ qty: event.target.value })} />
+          <div className="dsh-invest-binance-perp-quantity" data-long={draft.qty.length > 6}>
+            {showStepper ? (
+              <button type="button" data-ticket-decrease aria-label={`${copy.decrease} ${stepLabel}`}
+                disabled={!canStep || (displayQty ?? 0) <= 0} onClick={() => stepQuantity(-1)}>−</button>
+            ) : null}
+            <label>
+              {draft.qty !== '' ? <span>{unit === 'quote' ? copy.amount : copy.qty}</span> : null}
+              <input data-ticket-qty inputMode="decimal" value={draft.qty} placeholder={unit === 'quote' ? copy.amount : copy.qty}
+                aria-label={unit === 'quote' ? copy.amount : copy.qty} onChange={(event) => update({ qty: event.target.value })} />
+            </label>
+            {showStepper ? (
+              <button type="button" data-ticket-increase aria-label={`${copy.increase} ${stepLabel}`}
+                disabled={!canStep} onClick={() => stepQuantity(1)}>+</button>
+            ) : null}
             <select className="dsh-invest-binance-perp-unit" data-ticket-unit aria-label={copy.unit} value={unit}
-              disabled={displayQty !== undefined && !(referencePrice !== undefined && referencePrice > 0)}
+              disabled={displayQty !== undefined && !hasReference}
               onChange={(event) => changeUnit(event.target.value === 'quote' ? 'quote' : 'coin')}>
               <option value="quote">{quoteUnit}</option>
               <option value="coin">{coinUnit}</option>
             </select>
           </div>
-          <div className="dsh-invest-binance-perp-percent" role="group" aria-label={copy.size}>
-            {[25, 50, 75, 100].map(percent => (
-              <button key={percent} type="button" data-ticket-percent-stop={percent}
-                disabled={maxCoin === undefined || maxCoin <= 0 || referencePrice === undefined || referencePrice <= 0}
-                aria-pressed={sliderPercent === percent} onClick={() => applyPercent(percent)}>
-                {percent}%
-              </button>
-            ))}
-          </div>
+          <SizeSlider label={copy.size} value={sliderPercent} onChange={applyPercent}
+            disabled={maxCoin === undefined || maxCoin <= 0 || (unit === 'quote' && !hasReference)} />
           {minQty > 0 || step > 0 ? (
             <small className="dsh-invest-binance-perp-rules">
               {minQty > 0 ? <span>{copy.min} {decimalText(minQty)} {coinUnit}</span> : null}
@@ -873,17 +932,8 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             </p> : null}
             <div className="dsh-invest-binance-perp-stats">
               <span>{maxLabel}</span><b>{maxValue}</b>
-              {unit === 'quote' ? (
-                <>
-                  <span title={copy.sizeHint}>{copy.orderQty}</span>
-                  <b data-ticket-order-qty>{coinQty === undefined ? '—' : `${formatNumber(coinQty, t, 8)} ${coinUnit}`}</b>
-                </>
-              ) : (
-                <>
-                  <span>{copy.amount}</span>
-                  <b>{orderValue === undefined ? '—' : `${formatNumber(orderValue, t, 4)} ${quoteUnit}`}</b>
-                </>
-              )}
+              <span title={copy.sizeHint}>{copy.orderQty}</span>
+              <b data-ticket-order-qty>{coinQty === undefined ? '—' : `${formatNumber(coinQty, t, 8)} ${coinUnit}`}</b>
               {closeMode ? null : <><span>{copy.margin}</span><b>{marginValue}</b></>}
             </div>
             {error === undefined ? null : <p className="dsh-invest-binance-perp-error" data-ticket-error role="status">{error}</p>}
@@ -893,12 +943,14 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                 {...(primarySide === 'buy' ? { 'data-ticket-submit': '' } : {})}
                 disabled={submitDisabled || closeBuyDisabled} onClick={() => submit('buy')}>
                 {closeMode ? copy.closeShort : copy.openLong}
+                {amountHint ? <small>{amountHint}</small> : null}
               </button>
               <button className="dsh-invest-binance-perp-action dsh-invest-binance-perp-action-short"
                 type="button" data-ticket-side-sell data-ticket-submit-short
                 {...(primarySide === 'sell' ? { 'data-ticket-submit': '' } : {})}
                 disabled={submitDisabled || closeSellDisabled} onClick={() => submit('sell')}>
                 {closeMode ? copy.closeLong : copy.openShort}
+                {amountHint ? <small>{amountHint}</small> : null}
               </button>
             </div>
           </div>
@@ -921,6 +973,41 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+function SizeSlider({ label, value, disabled, onChange }: {
+  readonly label: string;
+  readonly value: number;
+  readonly disabled: boolean;
+  readonly onChange: (percent: number) => void;
+}): ReactElement {
+  // 拖动时跟手，松手后按实际委托量显示比例。
+  const [drag, setDrag] = useState<number>();
+  const percent = drag ?? value;
+  return (
+    <div className="dsh-invest-binance-perp-percent" role="group" aria-label={label}>
+      <div className="dsh-invest-binance-perp-track" aria-hidden="true">
+        <i style={{ width: `${percent}%` }} />
+        {[0, 25, 50, 75, 100].map(stop => <i key={stop} data-filled={stop <= percent} />)}
+        <b style={{ left: `${percent}%` }} />
+        <span style={{ left: `clamp(12px, ${percent}%, 100% - 12px)` }}>{percent}%</span>
+      </div>
+      <input type="range" min="0" max="100" step="1" value={percent} aria-label={label} aria-valuetext={`${percent}%`}
+        disabled={disabled} data-ticket-size-slider
+        onPointerDown={() => setDrag(value)} onPointerUp={() => setDrag(undefined)}
+        onPointerCancel={() => setDrag(undefined)} onBlur={() => setDrag(undefined)}
+        onChange={event => {
+          const next = event.currentTarget.valueAsNumber;
+          if (drag !== undefined) setDrag(next);
+          onChange(next);
+        }} />
+      <button type="button" disabled={disabled} onClick={() => onChange(0)}>0%</button>
+      {[25, 50, 75, 100].map(stop => (
+        <button key={stop} type="button" data-ticket-percent-stop={stop} disabled={disabled}
+          aria-pressed={percent === stop} onClick={() => onChange(stop)}>{stop}%</button>
+      ))}
     </div>
   );
 }

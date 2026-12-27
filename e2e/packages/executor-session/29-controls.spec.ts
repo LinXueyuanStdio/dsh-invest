@@ -30,8 +30,8 @@ test('perp ticket controls react', async ({ page }) => {
     await picker.click();
     const dialog = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
     await expect(dialog).toBeVisible({ timeout: 15_000 });
-    // 先点列表行聚焦到该标的，右侧场馆行才会出现。
-    await dialog.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTCUSDT' }).click();
+    await dialog.getByTestId('batch-input').fill('BTC');
+    await dialog.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: /BTC\/?USDT/ }).first().click({ timeout: 10_000 });
     await expect(dialog).toBeHidden({ timeout: 10_000 });
   }
   await page.waitForTimeout(2500);
@@ -39,17 +39,19 @@ test('perp ticket controls react', async ({ page }) => {
   const chips = ticket.locator('.dsh-invest-binance-perp-chip');
   const notice = ticket.locator('.dsh-invest-binance-perp-notice');
   await ticket.locator('[data-ticket-margin-select]').selectOption('isolated', { force: true });
-  await expect(chips.nth(0)).toContainText('Isolated');
+  await expect(chips.nth(0)).toContainText(/Isolated|逐仓/);
   await ticket.locator('[data-ticket-position-select]').selectOption('hedge', { force: true });
-  await expect(chips.nth(2)).toContainText('Hedge');
+  await expect(chips.nth(2)).toContainText(/Hedge|双向/);
   await ticket.locator('.dsh-invest-binance-perp-plus').click();
   await expect(notice).toBeVisible();
 
   const info = ticket.locator('.dsh-invest-binance-perp-type-info');
   await info.click();
-  await expect(ticket.locator('.dsh-invest-binance-perp-type-help')).toBeVisible();
-  await info.click();
-  await expect(ticket.locator('.dsh-invest-binance-perp-type-help')).toBeHidden();
+  const choices = ticket.getByRole('dialog');
+  await expect(choices.locator('[data-ticket-type-choice="limit"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(choices).toBeHidden();
+  await expect(info).toBeFocused();
 
   const typeSelect = ticket.locator('[data-ticket-type-select]');
   await typeSelect.selectOption('market');
@@ -74,6 +76,7 @@ test('perp ticket controls react', async ({ page }) => {
   await expect(ticket.locator('[data-ticket-qty]')).not.toHaveValue('');
   // 50% 按钮按当前价格算出的 BTC 数量未必落在合约 lot size 的整数倍上；
   // 这条故事验证的是控件联动与提交参数，提交前改成合法的最小数量。
+  await ticket.locator('[data-ticket-unit]').selectOption('coin');
   await ticket.locator('[data-ticket-qty]').fill('0.01');
   await expect(ticket.locator('[data-ticket-submit]')).toBeEnabled({ timeout: 15_000 });
 

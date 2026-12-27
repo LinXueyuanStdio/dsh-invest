@@ -2,7 +2,7 @@
  * Binance 永续票据右侧的盘口。
  *
  * 和通用 `OrderBook` 的差异是币安 App 的两块：资金费率/倒计时、最新价/标记价，
- * 以及 7 档、价格聚合和深度开关。数据仍由票据拿（book hook + ticker/mark/funding
+ * 以及 8 档、价格聚合和深度开关。数据仍由票据拿（book hook + ticker/mark/funding
  * 订阅），这里只画。
  *
  * @module dsh-invest-provider-binance/client/perp-book
@@ -115,8 +115,8 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
   }, []);
 
   const rows = useMemo(() => aggregate(levels, step), [levels, step]);
-  const asks = rows.filter((row) => row.side === 'ask').sort((left, right) => left.price - right.price).slice(0, 7).reverse();
-  const bids = rows.filter((row) => row.side === 'bid').sort((left, right) => right.price - left.price).slice(0, 7);
+  const asks = rows.filter((row) => row.side === 'ask').sort((left, right) => left.price - right.price).slice(0, 8).reverse();
+  const bids = rows.filter((row) => row.side === 'bid').sort((left, right) => right.price - left.price).slice(0, 8);
   const valueOf = (row: Row): number => row.qty * row.price;
   const askMax = asks.reduce((max, row) => Math.max(max, valueOf(row)), 0);
   const bidMax = bids.reduce((max, row) => Math.max(max, valueOf(row)), 0);
@@ -153,12 +153,12 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
   return (
     <div className="dsh-invest-binance-perp-book" data-binance-perp-book>
       <div className="dsh-invest-binance-perp-book-funding">
-        <span>{props.rateLabel}<b>{props.funding === undefined ? '—' : formatRate(props.funding.fundingRate)}</b></span>
-        <span>{props.countdownLabel}<b>{props.funding?.nextFundingTime === undefined ? '—' : formatCountdown(props.funding.nextFundingTime - now)}</b></span>
+        <span>{props.rateLabel} / {props.countdownLabel}</span>
+        <b>{props.funding === undefined ? '—' : formatRate(props.funding.fundingRate)} / {props.funding?.nextFundingTime === undefined ? '—' : formatCountdown(props.funding.nextFundingTime - now)}</b>
       </div>
       <div className="dsh-invest-binance-perp-book-head">
-        <span>{t?.('executor.book.price') ?? '价格'}</span>
-        <span>{t?.('executor.ticket.amount') ?? '金额'} ({priceUnit})</span>
+        <span>{t?.('executor.book.price') ?? '价格'}<small>({priceUnit})</small></span>
+        <span>{t?.('executor.ticket.amount') ?? '金额'}<small>({priceUnit})</small></span>
       </div>
       {loading && levels.length === 0 ? (
         <div className="dsh-invest-binance-perp-book-empty" data-ob-loading>

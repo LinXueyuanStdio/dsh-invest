@@ -636,14 +636,36 @@ test.describe('执行会话触屏布局', () => {
     }
     await captureTicket('perp-wide.png');
     await page.setViewportSize({ width: 390, height: 850 });
-    await ticket.locator('[data-ticket-percent-stop="25"]').tap();
-    await expect(ticket.locator('[data-ticket-order-qty]')).toHaveText(/[0-9]/);
+    await ticket.locator('.dsh-invest-binance-perp-type-info').tap();
+    const sheet = ticket.getByRole('dialog');
+    await expect(sheet.locator('[data-ticket-type-choice]')).toHaveCount(7);
+    await captureTicket('perp-order-types.png');
+    await sheet.locator('[data-ticket-type-choice="market"]').tap();
+    await expect(sheet).toBeHidden();
+    await expect(limit).toHaveCount(0);
+    await type.selectOption('limit');
+    const slider = ticket.locator('[data-ticket-size-slider]');
+    await ticket.locator('[data-ticket-increase]').tap();
+    await expect(ticket.locator('[data-ticket-qty]')).not.toHaveValue('');
+    await ticket.locator('[data-ticket-decrease]').tap();
+    await expect(ticket.locator('[data-ticket-qty]')).toHaveValue('');
+    await slider.fill('14');
+    const qty = ticket.locator('[data-ticket-qty]');
+    await expect(qty).not.toHaveValue('');
+    // 交易所按币的步长向下取整，实际占用比例可能略小于拖动值。
+    expect(Number(await slider.inputValue())).toBeGreaterThan(0);
+    expect(Number(await slider.inputValue())).toBeLessThanOrEqual(14);
+    await captureTicket('perp-slider.png');
+    await slider.fill('0');
+    await expect(qty).toHaveValue('');
     const symbolSize = await ticket.locator('[data-ticket-header] .dsh-invest-ticket-symbol-name').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
     expect(symbolSize).toBeGreaterThanOrEqual(14);
     await expect(ticket.locator('[data-ticket-header] [data-ticket-product]')).toContainText('USDT');
     const leverage = ticket.locator('[data-ticket-leverage-select]');
     await leverage.selectOption('10');
     await expect(ticket.locator('.dsh-invest-binance-perp-chip-leverage span')).toHaveText('10x');
+    await ticket.locator('[data-ticket-percent-stop="25"]').tap();
+    await expect(ticket.locator('[data-ticket-order-qty]')).toHaveText(/[0-9]/);
     await captureTicket('perp-mobile.png');
     await expect(ticket.locator('[data-ticket-submit-short]')).toBeInViewport({ ratio: 0.99 });
     await ticket.locator('[data-ticket-post-only]').check();
