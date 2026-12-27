@@ -24,7 +24,6 @@ import { createCatalogCoordinator, type CatalogCoordinator, type CatalogCoordina
 import { createCatalogEventHub, type CatalogEvent } from './events.ts';
 import { createCatalogSourceRegistry, type CatalogLakeIndex, type CatalogVenueRegistration } from './sources.ts';
 import { createCatalogStore, type CatalogStore } from './store.ts';
-import { orderSymbolSearchRows } from './symbols.ts';
 
 /** 目录行描述里的 question:最后一个 ` · ` 之前的部分。 */
 function questionOf(text: string): string {
@@ -44,9 +43,6 @@ export interface CatalogServiceOptions {
   /** 启动/挂载时检查一个 venue 现在有没有可用凭据；只用于恢复 unconfigured 的 slot。 */
   readonly credentialsReady?: (venue: string) => boolean | Promise<boolean>;
 }
-
-/** 跨源分组后的整表最多留多少行在内存里给翻页复用；再大就每次重算。 */
-const SYMBOL_ORDER_CACHE_MAX_ROWS = 50_000;
 
 /** 服务面。 */
 export interface CatalogService {
@@ -102,22 +98,19 @@ export interface CatalogService {
  */
 export function createCatalogService(options: CatalogServiceOptions): CatalogService {
   const now = options.now ?? (() => Date.now());
-  const store: CatalogStore = createCatalogStore({
-    file: options.file,
-    archiveFile: options.archiveFile,
-    ...(options.now === undefined ? {} : { now: options.now }),
-    ...(options.warn === undefined ? {} : { warn: options.warn }),
-  });
   const registry = createCatalogSourceRegistry({
     ...(options.lakeIndex === undefined ? {} : { lakeIndex: options.lakeIndex }),
     ...(options.warn === undefined ? {} : { warn: options.warn }),
   });
   const events = createCatalogEventHub(options.warn === undefined ? {} : { warn: options.warn });
-  /**
-   * 上一份跨源分组结果的整表：同一查询的 `loadNextPage` 只改 offset，
-   * 不该每次把几十万行重新聚一遍、排一遍。超出预算的结果不常驻。
-   */
-  let symbolOrderCache: { readonly key: string; readonly page: CatalogPage } | undefined;
+  const store: CatalogStore = createCatalogStore({
+    symbolSource: registry.symbolSource,
+    onSymbolRevision: (revision) => events.publish({ type: 'revision', revision }),
+    file: options.file,
+    archiveFile: options.archiveFile,
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.warn === undefined ? {} : { warn: options.warn }),
+  });
   const arbiter = createCatalogArbiter({
     ledger: {
       samples: (slot, source) => store.samples(slot, source),
@@ -166,46 +159,7 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       store.close();
     },
     search: (query) => store.search(query),
-    searchSymbols(query) {
-      const limit = Math.min(2_000, Math.max(1, Math.trunc(query.limit ?? 500)));
-      const offset = Math.min(1_000_000, Math.max(0, Math.trunc(query.offset ?? 0)));
-      const revision = store.revision();
-      const cacheKey = JSON.stringify([
-        revision, query.q.trim(), query.venues ?? null, query.classes ?? null, query.market ?? null,
-        query.alternatives ?? null, query.tickers ?? null, query.industryCode ?? null,
-      ]);
-      let page = symbolOrderCache?.key === cacheKey ? symbolOrderCache.page : undefined;
-      const sourceOf = (venue: string) => registry.symbolSource(venue);
-      const end = offset + limit;
-      // 全市场浏览只读市值领先的候选和它们的全部同组行。并列、ST、加密等
-      // 可能使可确定的前缀变短，不足一页时回到完整排序，绝不以行级排名代替组排名。
-      if (page === undefined && end <= 2_000 && query.q.trim() === ''
-        && query.venues === undefined && query.classes === undefined && query.market === undefined
-        && query.alternatives === undefined && query.tickers === undefined && query.industryCode === undefined) {
-        const candidates = store.browseCandidates(end + 64);
-        if (candidates !== undefined) {
-          const rows = orderSymbolSearchRows(candidates.page.rows, '', sourceOf, candidates.floor);
-          if (rows.length >= end) page = { ...candidates.page, rows };
-        }
-      }
-      if (page === undefined) {
-        const all = store.searchAll(query);
-        const ordered = orderSymbolSearchRows(all.rows, all.q, sourceOf);
-        page = { ...all, rows: ordered, limit: ordered.length };
-        symbolOrderCache = ordered.length <= SYMBOL_ORDER_CACHE_MAX_ROWS
-          ? { key: cacheKey, page }
-          : undefined;
-      }
-      return {
-        q: page.q,
-        rows: page.rows.slice(offset, offset + limit),
-        total: page.total,
-        limit,
-        revision: page.revision,
-        staleSlots: page.staleSlots,
-        ...(page.asOf === undefined ? {} : { asOf: page.asOf }),
-      };
-    },
+    searchSymbols: (query) => store.searchSymbols(query),
     get: (key) => store.get(key),
     eventRows(venue, ticker, market) {
       const hit = store.get({ venue, ticker, ...(market === undefined ? {} : { market }) });
@@ -284,6 +238,7 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
     subscribe: (listener) => events.subscribe(listener),
     registerVenue(registration) {
       const dispose = registry.register(registration);
+      store.indexVenue(registration.manifest.id);
       /*
        * 协调器只在 `start()` 时看了一眼当时的 slot；provider 晚注册时那次已经过去。
        * 这里按持久状态补排：从没拉过的进 warm 车道，旧行没有排期的排一次。
@@ -327,7 +282,10 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       if (fresh.length > 0) coordinator.warm(fresh);
       if (due.length > 0) coordinator.refresh(due);
       if (blocked.length > 0) rearm(blocked);
-      return dispose;
+      return () => {
+        dispose();
+        store.indexVenue(registration.manifest.id);
+      };
     },
     slotForVenue: (venue, market) => registry.slotFor(venue, market)?.id,
     resume(venue) {

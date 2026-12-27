@@ -42,7 +42,8 @@ import {
   isCatalogStatus,
 } from '../../shared/invest/catalog.ts';
 import { constants } from 'node:sqlite';
-import { canonicalCode } from '../../shared/invest/symbol-search.ts';
+import type { SymbolSearchSource } from '../../shared/invest/symbol-search.ts';
+import { createSymbolIndex, deltaSql, symbolPage } from './symbols.ts';
 import type { SceneSample } from '../../shared/invest/scene.ts';
 import { CatalogScreenError, screenRowOf } from './screen.ts';
 import { SCREEN_MAX_ROWS, SCREEN_TABLE, validateAndPrepare } from './sqlsafe.ts';
@@ -53,6 +54,9 @@ const SCHEMA_VERSION = 7;
 const PROFILE_COLUMNS = ['industry', 'industry_code', 'products', 'aliases', 'exchange', 'isin'] as const;
 // 扩展索引的文本投影，原始 description 保留。旧库未刷新时新列均为空，无需重建全库 FTS。
 const SEARCH_TEXT = "concat_ws(char(10), description, industry, industry_code, products, aliases, exchange, isin)";
+const FTS_DELTA = deltaSql('fts_delta', [
+  'ticker_upper', 'base_upper', 'name', 'description', 'event_title', 'venue', 'asset_class', ...PROFILE_COLUMNS,
+]);
 const SEARCH_LIMIT_MAX = 2_000;
 const SEARCH_LIMIT_DEFAULT = 500;
 const SEARCH_ESCAPE = '\\';
@@ -100,6 +104,8 @@ export interface CatalogStoreOptions {
   readonly archiveFile: string;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
+  readonly symbolSource?: (venue: string) => SymbolSearchSource | undefined;
+  readonly onSymbolRevision?: (revision: number) => void;
   /** 测试注入：staging 写完后、换指针前触发（用来模拟进程崩溃）。 */
   readonly onStaging?: () => void;
 }
@@ -157,10 +163,9 @@ export interface CatalogStore {
   /** 当前提交版本；客户端只靠它判断内容变没变。 */
   revision(): number;
   search(query: CatalogSearchQuery): CatalogPage;
-  /** 一次取回全部匹配行（不分页、不排序）；跨源分组与排序在它上面做。 */
-  searchAll(query: CatalogSearchQuery): CatalogPage;
-  /** 市值领先的候选及同代码的行。floor 是未读行市值的上界。 */
-  browseCandidates(count: number): { page: CatalogPage; floor: number } | undefined;
+  searchSymbols(query: CatalogSearchQuery): CatalogPage;
+  /** 源声明变化时排入后台增量索引。 */
+  indexVenue(venue: string): void;
   get(key: CatalogLookup): CatalogHit | undefined;
   /** text2sql：只读 `screen_instrument`，最多返回 `limit` 行。 */
   screen(sql: string, limit: number): CatalogScreenResult;
@@ -501,20 +506,6 @@ function missingOf(raw: string | null): readonly CatalogField[] {
 }
 
 /**
- * 跨源查找的粗键。去掉前后缀和前导零，覆盖所有地区的规范写法；
- * 事件用 venue + eventId。宁可多取（最终仍由 identityOf 分组），不能漏掉无市值的同组行。
- * 这里只保存与 base_upper 不同的别名。
- */
-function browseAlias(base: string, ticker: string, venue: string, event: string | null): string | null {
-  const key = event === null
-    ? canonicalCode(base.trim() || ticker, 'hk')
-    : `event:${venue}:${event}`;
-  return key === base ? null : key;
-}
-
-const BROWSE_KEY = 'coalesce(browse_alias, base_upper)';
-
-/**
  * 造一个目录 Store。
  * @param options - 热库/冷库路径与诊断。
  * @returns Store 面。
@@ -526,6 +517,47 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
   let cold: DatabaseSync | undefined;
   let failed = false;
   let closed = false;
+  let symbols: ReturnType<typeof createSymbolIndex> | undefined;
+  const pending = new Map<string, string>();
+  let work: ReturnType<typeof setImmediate> | undefined;
+  let notify: ReturnType<typeof setTimeout> | undefined;
+
+  function scheduleIndex(): void {
+    if (closed || work || !pending.size) return;
+    work = setImmediate(() => {
+      work = undefined;
+      const next = pending.entries().next().value;
+      if (!next || closed || !symbols) return;
+      const [slot, venue] = next;
+      pending.delete(slot);
+      try {
+        if (symbols.backfill(slot, venue)) pending.set(slot, venue);
+        if (!notify && options.onSymbolRevision) {
+          notify = setTimeout(() => {
+            notify = undefined;
+            if (hot) options.onSymbolRevision?.(Number(hot.prepare("SELECT value FROM meta WHERE key='revision'").get()?.['value'] ?? 0));
+          }, 250);
+          notify.unref();
+        }
+      } catch (error) {
+        warn(`[catalog] 分组索引更新失败(${slot}):${String(error)}`);
+      }
+      scheduleIndex();
+    });
+  }
+
+  function enqueue(db: DatabaseSync, venue?: string): void {
+    const rows = venue === undefined
+      ? db.prepare('SELECT id,venue,generation FROM slot WHERE generation > 0').all()
+      : db.prepare('SELECT id,venue,generation FROM slot WHERE generation > 0 AND venue = ?').all(venue);
+    for (const row of rows) {
+      const id = String(row['id']);
+      const source = String(row['venue']);
+      if (symbols?.complete(id, source, Number(row['generation']))) pending.delete(id);
+      else pending.set(id, source);
+    }
+    scheduleIndex();
+  }
 
   const moveAside = (suffix: 'stale' | 'corrupt'): void => {
     try {
@@ -669,34 +701,30 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     }
     // 索引必须在旧库加列完成后建立。
     if (database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='active_instrument'").get()) {
-      // 只在写入时计算粗键，索引本身只用内建函数，外部 SQLite 也能打开。
-      database.function('browse_alias_of', (base, ticker, venue, event) =>
-        browseAlias(String(base), String(ticker), String(venue), event === null ? null : String(event)));
+      database.exec(`
+        CREATE TEMP TABLE fts_delta(ticker TEXT PRIMARY KEY) WITHOUT ROWID;
+        DROP INDEX IF EXISTS active_browse_key;
+        DROP INDEX IF EXISTS active_cap;
+        CREATE INDEX IF NOT EXISTS active_venue_ticker ON active_instrument(venue, ticker);
+        CREATE INDEX IF NOT EXISTS active_industry_code ON active_instrument(industry_code, venue, market)
+          WHERE industry_code IS NOT NULL;
+      `);
       const hasAlias = () => database.prepare(
-        "SELECT 1 FROM pragma_table_info('active_instrument') WHERE name = 'browse_alias'",
+        "SELECT 1 FROM pragma_table_info('active_instrument') WHERE name='browse_alias'",
       ).get() !== undefined;
-      if (!hasAlias()) {
+      if (hasAlias()) {
         database.exec('BEGIN IMMEDIATE');
         try {
-          // 多宿主共用一个文件，取得写锁时另一进程可能已经补完。
-          if (!hasAlias()) database.exec(`
-            ALTER TABLE active_instrument ADD COLUMN browse_alias TEXT;
-            UPDATE active_instrument SET browse_alias = browse_alias_of(base_upper, ticker, venue, event_id)
-              WHERE browse_alias_of(base_upper, ticker, venue, event_id) IS NOT NULL;
-          `);
+          // 多宿主共用目录，等到写锁时另一进程可能已迁移。
+          if (hasAlias()) database.exec('ALTER TABLE active_instrument DROP COLUMN browse_alias');
           database.exec('COMMIT');
         } catch (error) {
           database.exec('ROLLBACK');
           throw error;
         }
       }
-      database.exec(`
-        CREATE INDEX IF NOT EXISTS active_browse_key ON active_instrument(${BROWSE_KEY});
-        CREATE INDEX IF NOT EXISTS active_cap ON active_instrument(market_cap DESC) WHERE market_cap IS NOT NULL;
-        CREATE INDEX IF NOT EXISTS active_venue_ticker ON active_instrument(venue, ticker);
-        CREATE INDEX IF NOT EXISTS active_industry_code ON active_instrument(industry_code, venue, market)
-          WHERE industry_code IS NOT NULL;
-      `);
+      symbols = createSymbolIndex(database, options.symbolSource ?? (() => undefined));
+      enqueue(database);
     }
     /*
      * text2sql 的唯一可读面：把内部列名换成对模型友好的字段。每次打开重建一次
@@ -721,6 +749,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         return openHot();
       }
     }
+
     return database;
   };
 
@@ -890,17 +919,17 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     }
   };
 
-  function groupedPage(database: DatabaseSync, q: string, rawRows: Row[], total: number, revision: number): CatalogPage {
+  function groupedPage(database: DatabaseSync, q: string, limit: number, rawRows: Row[], total: number, revision: number): CatalogPage {
     const staleSlots = (database.prepare(
       "SELECT id FROM slot WHERE state = 'stale' OR (hard_deadline_at IS NOT NULL AND hard_deadline_at < ?)",
     ).all(now()) as Row[]).map((row) => String(row['id']));
     const asOfRow = database.prepare('SELECT MAX(as_of) AS at FROM slot').get() as Row | undefined;
-    const rows = rawRows.map(rowOf);
+    const rows = rawRows.map((row) => ({ ...rowOf(row), groupKey: String(row['group_key']) }));
     return {
       q,
       rows,
       total,
-      limit: rows.length,
+      limit,
       revision,
       staleSlots,
       ...(typeof asOfRow?.['at'] === 'number' ? { asOf: asOfRow['at'] } : {}),
@@ -910,7 +939,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
   /**
    * 搜索的过滤面：FTS/LIKE 条件、分页过滤与它们的参数。
    *
-   * `search`（单行分页）与 `searchAll`（全量给跨源分组）共用它，否则两边
+   * 单行分页和分组分页共用它，否则两边
    * 的命中集合会各说一套。
    */
   function searchScopeOf(query: CatalogSearchQuery) {
@@ -1126,6 +1155,9 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         }
         if (end < rows.length) await new Promise<void>((resolve) => { setImmediate(resolve); });
       }
+      database.exec('DELETE FROM fts_delta');
+      const ftsChanges = database.prepare(FTS_DELTA).run({ ':slot': input.slot.id, ':gen': generation }).changes;
+      const sourceSpec = await symbols!.prepare(input.slot.id, input.slot.venue, previousGeneration, generation);
       options.onStaging?.();
 
       try {
@@ -1170,23 +1202,28 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
             (slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
              type, name, description, industry, industry_code, products, aliases, exchange, isin, status, mintick, price,
              market_cap, float_market_cap, turnover, volume, change_pct,
-             event_id, event_title, outcome_index, source, generation, as_of, seq, browse_alias)
+             event_id, event_title, outcome_index, source, generation, as_of, seq)
            SELECT slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
                   type, name, description, industry, industry_code, products, aliases, exchange, isin, status, mintick, price,
                   market_cap, float_market_cap, turnover, volume, change_pct,
-                  event_id, event_title, outcome_index, source, generation, as_of, seq,
-                  browse_alias_of(base_upper, ticker, venue, event_id)
+                  event_id, event_title, outcome_index, source, generation, as_of, seq
            FROM staging_instrument WHERE slot = ? AND generation = ?`,
         ).run(input.slot.id, generation);
-        // 搜索索引跟着这一代走:先清掉这个 slot 的旧行,再从刚落地的 active 行重建。
-        database.prepare('DELETE FROM instrument_fts WHERE slot = ?').run(input.slot.id);
-        database.prepare(
-          `INSERT INTO instrument_fts
-             (ticker_upper, base_upper, name, description, event_title, slot, ticker, venue, asset_class)
-           SELECT ticker_upper, base_upper, coalesce(name, ''), ${SEARCH_TEXT},
-                  coalesce(event_title, ''), slot, ticker, venue, asset_class
-             FROM active_instrument WHERE slot = ?`,
-        ).run(input.slot.id);
+        symbols!.commit(input.slot.id, input.slot.venue, generation, sourceSpec);
+        // 仅行情变化时不触碰 FTS。改名、资料更新和删行与分组在同一事务发布。
+        if (ftsChanges) {
+          if (previousGeneration > 0) {
+            database.prepare('DELETE FROM instrument_fts WHERE slot = ? AND ticker IN fts_delta').run(input.slot.id);
+          }
+          database.prepare(
+            `INSERT INTO instrument_fts
+               (ticker_upper, base_upper, name, description, event_title, slot, ticker, venue, asset_class)
+             SELECT ticker_upper, base_upper, coalesce(name, ''), ${SEARCH_TEXT},
+                    coalesce(event_title, ''), slot, a.ticker, venue, asset_class
+               FROM fts_delta d CROSS JOIN active_instrument a ON a.slot = ? AND a.ticker = d.ticker`,
+          ).run(input.slot.id);
+          database.exec('DELETE FROM fts_delta');
+        }
         /*
          * 协调器会传「如果内容没变」的下一次时点；内容真变了时它随后会用
          * schedule 覆盖一次。没有传值时先写一个保守的复查点。
@@ -1226,6 +1263,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         database.exec('COMMIT');
         database.prepare('DELETE FROM staging_instrument WHERE slot = ? AND generation = ?')
           .run(input.slot.id, generation);
+        if (!symbols!.complete(input.slot.id, input.slot.venue, generation)) enqueue(database, input.slot.venue);
         return { generation, rows: rows.length, digest, bytes, unchanged: false };
       } catch (error) {
         try { database.exec('ROLLBACK'); } catch { /* 已回滚 */ }
@@ -1381,47 +1419,24 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         ...(typeof asOfRow?.['at'] === 'number' ? { asOf: asOfRow['at'] } : {}),
       };
     },
-    browseCandidates(count) {
+    indexVenue(venue) {
       const database = hotDb();
-      if (database === undefined) return undefined;
-      // 两次读取必须看到同一代，不能在另一进程换代时用旧的边界截断新页。
+      if (database) enqueue(database, venue);
+    },
+    searchSymbols(query) {
+      const database = hotDb();
+      const scope = searchScopeOf(query);
+      const limit = clamp(query.limit, SEARCH_LIMIT_DEFAULT, 1, SEARCH_LIMIT_MAX);
+      const offset = clamp(query.offset, 0, 0, 1_000_000);
+      if (!database) return { q: scope.q, rows: [], total: 0, limit, revision: 0, staleSlots: [] };
       database.exec('BEGIN');
       try {
-        const top = database.prepare(
-          `SELECT ${BROWSE_KEY} AS code, market_cap FROM active_instrument
-           WHERE market_cap IS NOT NULL ORDER BY market_cap DESC LIMIT ?`,
-        ).all(count + 1) as Row[];
-        if (top.length === 0) return undefined;
-        const floor = top.length > count ? Number(top.pop()!['market_cap']) : -1;
-        const keys = [...new Set(top.map((row) => String(row['code'])))];
-        const rows = database.prepare(
-          `SELECT * FROM active_instrument INDEXED BY active_browse_key
-           WHERE ${BROWSE_KEY} IN (${keys.map(() => '?').join(',')})
-           ORDER BY venue, ticker`,
-        ).all(...keys) as Row[];
-        const total = Number(database.prepare('SELECT COUNT(*) AS n FROM active_instrument').get()!['n']);
-        return { page: groupedPage(database, '', rows, total, this.revision()), floor };
+        const revision = this.revision();
+        const { rows, total } = symbolPage(database, scope, limit, offset, query.region);
+        return groupedPage(database, scope.q, limit, rows, total, revision);
       } finally {
         database.exec('COMMIT');
       }
-    },
-    searchAll(query) {
-      const database = hotDb();
-      const scope = searchScopeOf(query);
-      const { q, from, where, matchArgs, filterArgs } = scope;
-      if (database === undefined) {
-        return { q, rows: [], total: 0, limit: 0, revision: 0, staleSlots: [] };
-      }
-      const revision = this.revision();
-      const rawRows = database.prepare(
-        `SELECT a.venue, a.market, a.ticker, a.base, a.quote, a.asset_class, a.type, a.name,
-                a.description, a.industry, a.industry_code, a.products, a.aliases, a.exchange, a.isin, a.status, a.mintick, a.price, a.market_cap, a.float_market_cap,
-                a.turnover, a.volume, a.change_pct, a.event_id, a.event_title, a.outcome_index
-           FROM ${from}
-           ${where}
-          ORDER BY a.venue, a.ticker`,
-      ).all(...matchArgs, ...filterArgs) as Row[];
-      return groupedPage(database, q, rawRows, rawRows.length, revision);
     },
     screen(sql, limit) {
       const database = hotDb();
@@ -1734,6 +1749,10 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     close() {
       if (closed) return;
       closed = true;
+      if (work) clearImmediate(work);
+      if (notify) clearTimeout(notify);
+      pending.clear();
+      symbols = undefined;
       try { cold?.close(); } catch { /* 已关闭 */ }
       try { hot?.close(); } catch { /* 已关闭 */ }
       cold = undefined;

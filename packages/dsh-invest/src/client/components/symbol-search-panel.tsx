@@ -297,6 +297,7 @@ export interface SymbolCatalogPort {
     venues?: readonly string[],
     /** 宿主按跨源标的聚合排序（同一只标的的多个场所行相邻并按组分页）。 */
     grouped?: boolean,
+    region?: string,
   ): Promise<SymbolSearchResult>;
   catalogStatus(): Promise<SymbolStatusResult>;
   catalogWarm(venues: readonly string[], force?: boolean): Promise<SymbolWarmResult>;
@@ -914,9 +915,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const quoteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loadQuotesRef = useRef(props.loadQuotes);
   loadQuotesRef.current = props.loadQuotes;
-  /** 索引刷新的最后时点与最后一次看到的行数(见 revision 监听)。 */
+  /** 索引刷新的最后时点(见 revision 监听)。 */
   const lastRefreshAt = useRef(0);
-  const lastRefreshRows = useRef(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const mode = sources === undefined ? 'checking'
     : sources.some((source) => source.venue?.capabilities?.enumerate === true) ? 'index' : 'unavailable';
@@ -1038,6 +1038,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const selectedMarket = marketTabs.find((one) => one.id === tab) ?? marketTabs[0]!;
   const tabVenues = selectedMarket.id === 'all' ? undefined : selectedMarket.venues;
 
+  // 港美股和期货/商品共用同一批来源，按成员地区筛选后再分页。
+  const regionTab = tab !== 'all' && tab !== WATCHLIST_TAB && tab !== 'hkUs' && ROW_SPLIT_TABS.has(tab)
+    ? tab : undefined;
+
   // 源重载后当前市场 tab 消失了,或这个入口没有自选面:回到 All。
   useEffect(() => {
     if (tab === WATCHLIST_TAB) {
@@ -1096,7 +1100,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   /** 一次目录查询的数据集键:查询词 + 语言 + tab 的源子集。 */
   const datasetKeyOf = useCallback((q: string): string =>
-    `${q}\u0000${props.locale ?? ''}\u0000${venueKeyOf(queryVenuesRef.current)}`, [props.locale]);
+    `${q}\u0000${props.locale ?? ''}\u0000${regionTab ?? ''}\u0000${venueKeyOf(queryVenuesRef.current)}`, [props.locale, regionTab]);
 
   /** 服务端索引行 → 候选;源已从 `/sources` 消失时跳过。 */
   const rowsToEntries = useCallback((rows: readonly SymbolCatalogRow[]): SymbolSearchEntry[] => {
@@ -1163,7 +1167,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     setLoadMoreFailed(false);
     const offset = page.offset;
     try {
-      const result = await api.catalogSearch(q, PAGE_LIMIT, offset, venues, true);
+      const result = await api.catalogSearch(q, PAGE_LIMIT, offset, venues, true, regionTab);
       if (!alive.current || pageRef.current !== page) return;
       if (!result.ok) { setLoadMoreFailed(true); return; }
       const pageIds = result.rows.map((row) => `${row.venue}:${row.ticker}`);
@@ -1189,7 +1193,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
       }
     }
-  }, [appendEntries, mode, datasetKeyOf, api, rowsToEntries]);
+  }, [appendEntries, mode, datasetKeyOf, api, rowsToEntries, regionTab]);
 
   /** 重试预热失败的源(它们没成功过,不需要 force)。 */
   const retryFailedSources = useCallback((venues: readonly string[]): void => {
@@ -1224,7 +1228,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       setCatalogLoading(false);
     }
     try {
-      const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, queryVenuesRef.current, true);
+      const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, queryVenuesRef.current, true, regionTab);
       if (!alive.current || pageRef.current !== page) return;
       if (!result.ok) {
         if (!refresh && !showCache) setCatalogFailed(true);
@@ -1259,7 +1263,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
       }
     }
-  }, [api, appendEntries, datasetKeyOf, mode, rememberEntries, rowsToEntries, tab]);
+  }, [api, appendEntries, datasetKeyOf, mode, rememberEntries, rowsToEntries, tab, regionTab]);
 
   refreshRef.current = () => { void readHead(true); };
 
@@ -1283,15 +1287,13 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     return () => { clearTimeout(timer); };
   }, [datasetKeyOf, mode, query, queryVenues, readHead, retryToken, tab]);
 
-  // 协调器在 provider 注册时安排刷新。状态只用于诊断和合并 revision，不能挡住首屏。
+  // 协调器在 provider 注册时安排刷新。状态只用于诊断，不能挡住首屏。
   useEffect(() => {
     if (mode !== 'index') return;
     let cancelled = false;
-    lastRefreshRows.current = -1;
     setWarming(undefined);
     void api.catalogStatus().then((status) => {
-      if (cancelled || !status.ok || lastRefreshRows.current !== -1) return;
-      lastRefreshRows.current = status.index.rows ?? -1;
+      if (cancelled || !status.ok) return;
       if (status.warming !== undefined) setWarming((current) => current ?? status.warming);
     }).catch(() => { /* 搜索结果仍可用 */ });
     return () => { cancelled = true; };
@@ -1303,17 +1305,20 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    * 预热期 revision 事件按 slot 连续来,所以这里不是「一个事件一次刷新」:
    *  · 有排队中的就不再排,一批提交合成一次;
    *  · 两次之间至少隔 REFRESH_MIN_INTERVAL_MS;
-   *  · 状态里的索引行数与上次一样就只更新进度,不重取;
+   *  · 按版本去重，行数不变时组权重和来源也可能变化;
    *  · 页面不可见时不排(回来之后的下一个事件自然会补上)。
    */
   useEffect(() => {
     if (mode !== 'index') return undefined;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let revision: number | undefined;
     const onEvent = (raw: Event): void => {
-      const event = (raw as CustomEvent).detail as { type?: string } | undefined;
+      const event = (raw as CustomEvent).detail as { type?: string; revision?: number } | undefined;
       if (event?.type !== 'revision') return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (event.revision !== undefined && event.revision === revision) return;
+      revision = event.revision;
       if (timer !== undefined) return;
       const wait = Math.max(
         REVISION_DEBOUNCE_MS,
@@ -1321,21 +1326,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       );
       timer = setTimeout(() => {
         timer = undefined;
-        void (async () => {
-          lastRefreshAt.current = Date.now();
-          const empty = pageRef.current.offset === 0;
-          if (empty) refreshRef.current();
-          const status = await api.catalogStatus().catch(() => undefined);
-          if (cancelled || status === undefined) return;
-          if (!status.ok) return;
-          setWarming(status.warming);
-          // 行数没变 = 索引没长;旧宿主不报行数(-1)时按「可能长了」处理。
-          const rows = status.index.rows ?? -1;
-          const unchanged = rows >= 0 && rows === lastRefreshRows.current;
-          lastRefreshRows.current = rows;
-          if (empty || unchanged) return;
-          refreshRef.current();
-        })();
+        lastRefreshAt.current = Date.now();
+        refreshRef.current();
+        void api.catalogStatus().then((status) => {
+          if (!cancelled && status.ok) setWarming(status.warming);
+        }).catch(() => { /* 搜索结果仍可用 */ });
       }, wait);
     };
     window.addEventListener('dsh-invest:catalog', onEvent);
@@ -1413,16 +1408,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const filtered = useMemo(() => {
     const needle = foldSearchText(query);
     const tabVenueSet = new Set(tabVenues ?? []);
-    /*
-     * 跨市场/跨品种源（长桥的港股+美股、新浪期货的商品+股指）同时出现在
-     * 两个 tab 的源子集里，下推之后还要按行自己的 region 筛一次，否则港股
-     * tab 会混进美股行、期货 tab 会混进商品行。`hkUs` / `equity` 是拆不出
-     * 地区的兜底席，不能按地区筛（那会把混合源整段筛掉）。
-     */
-    const regionTab = tab !== 'all' && tab !== WATCHLIST_TAB && tab !== 'hkUs' && tab !== 'equity' && ROW_SPLIT_TABS.has(tab)
-      ? tab
-      : undefined;
     const list = symbols.filter((symbol) => {
+      // 目录返回的组已在 SQLite 内筛选。自选文档和外部选标器的散行仍需按 tab 展示。
+      if (tab !== WATCHLIST_TAB && symbol.entries[0]?.groupKey !== undefined) return true;
       if (tab !== 'all' && tab !== WATCHLIST_TAB && !symbol.entries.some((entry) =>
         tabVenueSet.has(entry.venue) && (regionTab === undefined || entry.region === regionTab))) return false;
       // 索引模式的服务端结果已经按 q 过滤；前端不再二次过滤，否则会丢掉
@@ -1439,7 +1427,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     });
     // 目录结果的顺序由宿主给（已按跨源标的排好）；自选 tab 保持文档顺序。
     return list;
-  }, [mode, symbols, query, tab, tabVenues]);
+  }, [mode, symbols, query, tab, tabVenues, regionTab]);
 
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
   const eventRows = focusedSymbol === undefined || focusedSymbol.eventId === undefined

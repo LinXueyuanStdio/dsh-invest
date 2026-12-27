@@ -1,8 +1,7 @@
 /**
- * 标的搜索的跨源身份、市场归类与展示排序。
+ * 标的搜索的跨源身份、市场归类与优先级。
  *
- * 宿主的分页搜索与客户端的自选列表共用同一份判据：分组键、排序档位只应该
- * 有一处算法。放在 shared 里，host 才能先分组排序再分页。
+ * SQLite 索引和客户端自选列表使用相同的身份规则。
  *
  * @module dsh-invest/shared/invest/symbol-search
  */
@@ -54,48 +53,10 @@ export function foldSearchText(value: string): string {
   return value.trim().toUpperCase().replace(/[\s/\-_.:]+/gu, '');
 }
 
-export interface SymbolOrderEntry {
-  readonly ticker: string;
-  readonly base: string;
-  readonly venueLabel: string;
-  readonly quote?: string;
-  readonly name?: string;
-  readonly type?: string;
-  readonly sourceAssetClass?: string;
-  readonly region?: string;
-  readonly sourceOrder?: number;
-  readonly eventId?: string;
-  /** 上游行情标量：排序降级链用。 */
-  readonly marketCap?: number;
-  readonly floatMarketCap?: number;
-  readonly turnover?: number;
-  readonly volume?: number;
-  readonly price?: number;
-}
-
-/** 按代码聚合后的一行；`entries` 的顺序即代表条目顺序。 */
-export interface SymbolOrderRow {
-  readonly base: string;
-  readonly name?: string;
-  readonly eventTitle?: string;
-  readonly entries: readonly SymbolOrderEntry[];
-}
-
 /** 计价币优先级；不在表里的排在已知币后面。 */
 export function quoteRankOf(quote: string | undefined): number {
   const index = QUOTE_PRIORITY.indexOf((quote ?? '').trim().toUpperCase());
   return index === -1 ? QUOTE_PRIORITY.length : index;
-}
-
-function primaryOf(row: SymbolOrderRow): SymbolOrderEntry | undefined {
-  return row.entries[0];
-}
-
-function isCrypto(entry: SymbolOrderEntry | undefined): boolean {
-  if (entry === undefined) return false;
-  const asset = (entry.sourceAssetClass ?? '').trim().toLowerCase();
-  const type = (entry.type ?? '').trim().toLowerCase();
-  return asset === 'crypto' || type === 'crypto';
 }
 
 /** 加密里交易者最先看这几只。 */
@@ -109,123 +70,6 @@ export const MAJOR_BASES: readonly string[] = [
 export function majorRankOfBase(base: string): number {
   const index = MAJOR_BASES.indexOf(base.trim().toUpperCase());
   return index === -1 ? MAJOR_BASES.length : index;
-}
-
-function majorRankOf(row: SymbolOrderRow): number {
-  return isCrypto(primaryOf(row)) ? majorRankOfBase(row.base) : Number.MAX_SAFE_INTEGER;
-}
-
-function sourceRankOf(row: SymbolOrderRow): number {
-  return primaryOf(row)?.sourceOrder ?? Number.MAX_SAFE_INTEGER;
-}
-
-/** 行主文案：预测市场用事件标题，股票用名称，都没有才退回代码。 */
-function displayNameOf(row: SymbolOrderRow): string {
-  return row.eventTitle ?? row.name ?? row.base;
-}
-
-/** A 股的特别处理/退市整理前缀；港股与美股的同名公司前缀（如 STMicroelectronics）不在此列。 */
-const SPECIAL_TREATMENT = /^(?:\*?ST|S\*?ST|PT|退市|退)/u;
-
-/** 特别处理名次：只对 A 股生效，0 在前、1 垫底。 */
-function specialTreatmentRankOf(row: SymbolOrderRow): number {
-  if ((primaryOf(row)?.region ?? '').trim() !== 'cn') return 0;
-  return SPECIAL_TREATMENT.test((row.name ?? '').trim()) ? 1 : 0;
-}
-
-/** 浏览排序的降级链：前一项为空（或不是有限数）就看下一项。 */
-const BROWSE_FIELDS = ['marketCap', 'floatMarketCap', 'turnover', 'volume', 'price'] as const;
-
-type BrowseField = (typeof BROWSE_FIELDS)[number];
-
-/** 同一代码在多个源里出现时，取最有利的那个值；缺失=undefined。 */
-function bestOf(row: SymbolOrderRow, field: BrowseField): number | undefined {
-  let best: number | undefined;
-  for (const entry of row.entries) {
-    const value = entry[field];
-    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    if (best === undefined || value > best) best = value;
-  }
-  return best;
-}
-
-/** 未读行市值都不高于 floor 时，这些组必定排在未读组之前（同市值还要比较其它字段）。 */
-export function leadsBrowseFloor(row: SymbolOrderRow, floor: number): boolean {
-  return specialTreatmentRankOf(row) === 0 && !isCrypto(primaryOf(row))
-    && (bestOf(row, 'marketCap') ?? -Infinity) > floor;
-}
-
-/** 缺值排在有值之后；其余按数值倒序。 */
-function compareDesc(left: number | undefined, right: number | undefined): number {
-  if (left === undefined || right === undefined) {
-    return left === right ? 0 : left === undefined ? 1 : -1;
-  }
-  return right - left;
-}
-
-/**
- * 查询相关度档位。
- *
- * 与过滤用同一套归一（分隔符折叠），保证「命中」的行不会因为写法差异掉到低档。
- * @param query - 用户输入。
- * @param row - 一行候选。
- * @returns 0 exact / 1 prefix / 2 contains / 3 name / 4 venue / 5 无命中。
- */
-export function matchTierOf(query: string, row: SymbolOrderRow): number {
-  const needle = foldSearchText(query);
-  if (needle === '') return 0;
-  const base = foldSearchText(row.base);
-  const primary = primaryOf(row);
-  const ticker = primary === undefined ? '' : foldSearchText(primary.ticker);
-  if (ticker === needle || base === needle) return 0;
-  if (ticker.startsWith(needle) || base.startsWith(needle)) return 1;
-  if (ticker.includes(needle) || base.includes(needle)) return 2;
-  if (foldSearchText(primary?.name ?? row.name ?? '').includes(needle)) return 3;
-  if (foldSearchText(row.eventTitle ?? '').includes(needle)) return 3;
-  if (row.entries.some((entry) => foldSearchText(entry.venueLabel).includes(needle))) return 4;
-  return 5;
-}
-
-// 排序时会比较几十万次，避免每次 localeCompare 都重建带选项的 Collator。
-const codeCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const nameCollator = new Intl.Collator(undefined, { numeric: true });
-
-/**
- * 两行候选的展示顺序。
- * @param query - 用户输入；空串时按浏览顺序。
- * @param left - 候选行。
- * @param right - 候选行。
- * @returns 排序比较值。
- */
-export function compareSymbolSearchRows(query: string, left: SymbolOrderRow, right: SymbolOrderRow): number {
-  const tier = matchTierOf(query, left) - matchTierOf(query, right);
-  if (tier !== 0) return tier;
-  const special = specialTreatmentRankOf(left) - specialTreatmentRankOf(right);
-  if (special !== 0) return special;
-  // 股票/ETF/指数用市值降级链；加密没有市值口径，继续按主流币名次。
-  const leftCrypto = isCrypto(primaryOf(left));
-  const rightCrypto = isCrypto(primaryOf(right));
-  if (leftCrypto !== rightCrypto) return leftCrypto ? 1 : -1;
-  if (leftCrypto) {
-    const major = majorRankOf(left) - majorRankOf(right);
-    if (major !== 0) return major;
-    return compareByNameThenSource(left, right);
-  }
-  for (const field of BROWSE_FIELDS) {
-    const order = compareDesc(bestOf(left, field), bestOf(right, field));
-    if (order !== 0) return order;
-  }
-  // 股票/ETF/指数与后端一致：先按代码，再按名称，最后才是源顺序。
-  const byCode = codeCollator.compare(left.base, right.base);
-  if (byCode !== 0) return byCode;
-  return compareByNameThenSource(left, right);
-}
-
-/** 名称 → 源顺序；同名同代码的稳定兜底。 */
-function compareByNameThenSource(left: SymbolOrderRow, right: SymbolOrderRow): number {
-  const byName = nameCollator.compare(displayNameOf(left), displayNameOf(right));
-  if (byName !== 0) return byName;
-  return sourceRankOf(left) - sourceRankOf(right);
 }
 
 /** 一个源/一段文本里出现的股票地区；`港美股` 就是一种同时包含港股与美股的写法。 */

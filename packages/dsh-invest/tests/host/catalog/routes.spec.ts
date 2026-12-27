@@ -125,14 +125,14 @@ describe('catalog routes', () => {
     };
     const res = response();
     await handleCatalogRoute(
-      { url: 'http://localhost/catalog/search?group=1&q=腾讯', method: 'GET' } as never,
+      { url: 'http://localhost/catalog/search?group=1&q=腾讯&region=hk', method: 'GET' } as never,
       res,
       '/catalog/search',
       { service: fake },
     );
     expect(res.status).toBe(200);
     expect(grouped).toHaveLength(1);
-    expect(grouped[0]?.q).toBe('腾讯');
+    expect(grouped[0]).toMatchObject({ q: '腾讯', region: 'hk' });
     expect((res.body as { rows: Array<{ groupKey?: string }> }).rows.map((row) => row.groupKey))
       .toEqual(['hk:700', 'hk:700']);
   });

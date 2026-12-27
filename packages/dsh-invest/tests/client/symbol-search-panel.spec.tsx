@@ -153,8 +153,8 @@ async function settleOpen(): Promise<void> {
   await settle(400);
 }
 
-function dispatchRevision(): void {
-  window.dispatchEvent(new CustomEvent('dsh-invest:catalog', { detail: { type: 'revision' } }));
+function dispatchRevision(revision = 1): void {
+  window.dispatchEvent(new CustomEvent('dsh-invest:catalog', { detail: { type: 'revision', revision } }));
 }
 
 describe('categoryMarkOf', () => {
@@ -296,7 +296,7 @@ describe('SymbolSearchPanel 的索引刷新', () => {
     }
   });
 
-  it('预热期的一串 revision 事件只换一次表头,索引没长就不重取', async () => {
+  it('相同版本只刷新一次，行数不变但版本变化也重取表头', async () => {
     const state = harness('refreshone', 60);
     const calls: SymbolQuoteTarget[][] = [];
     const view = render(state, quoteLoader(calls));
@@ -321,12 +321,15 @@ describe('SymbolSearchPanel 的索引刷新', () => {
     expect(state.statusCalls).toBe(initialStatus + 1);
     expect(state.searches).toHaveLength(initialSearches + 1);
 
-    // 过了最小间隔、但索引行数没变:只更新进度,不重取表头。
+    // 过了最小间隔，重复版本不重取，新版本即使行数相同也刷新。
     await settle(2_600);
     for (let step = 0; step < 3; step += 1) dispatchRevision();
     await settle(600);
+    expect(state.statusCalls).toBe(initialStatus + 1);
+    dispatchRevision(2);
+    await settle(600);
     expect(state.statusCalls).toBe(initialStatus + 2);
-    expect(state.searches).toHaveLength(initialSearches + 1);
+    expect(state.searches).toHaveLength(initialSearches + 2);
 
     view.unmount();
   }, 20_000);
@@ -470,6 +473,7 @@ describe('SymbolSearchPanel 的市场分类', () => {
       { venue: 'longbridge', market: 'stock', ticker: 'AAPL.US', name: 'Apple', base: 'AAPL.US' },
       { venue: 'binance', market: 'spot', ticker: 'BTC/USDT', name: 'Bitcoin', base: 'BTC', quote: 'USDT' },
     ];
+    const regions: Array<string | undefined> = [];
     const searches: (readonly string[] | undefined)[] = [];
     const sources: readonly SymbolSourceInfo[] = [
       source('tencent', '腾讯行情', 'Tencent Finance'),
@@ -492,7 +496,8 @@ describe('SymbolSearchPanel 的市场分类', () => {
     const api: SymbolCatalogPort = {
       async sources() { return sources; },
       async catalogStatus() { return { ok: true, index: { available: true, rows: rows.length } }; },
-      async catalogSearch(q, limit, offset, venues) {
+      async catalogSearch(q, limit, offset, venues, _grouped, region) {
+        regions.push(region);
         searches.push(venues);
         const scoped = venues === undefined ? rows : rows.filter((row) => venues.includes(row.venue));
         const start = offset ?? 0;
@@ -543,10 +548,12 @@ describe('SymbolSearchPanel 的市场分类', () => {
     await clickTab('add.market.hk');
     // 港股 tab 下推长桥（它同时有港/美行），但只画港股那几行。
     expect(lastVenues()).toContain('longbridge');
+    expect(regions.at(-1)).toBe('hk');
     expect(lastVenues()).not.toContain('tdx');
     expect(names()).toEqual(['腾讯控股']);
 
     await clickTab('add.market.us');
+    expect(regions.at(-1)).toBe('us');
     expect(names()).toEqual(['Apple']);
 
     await clickTab('add.market.cn');

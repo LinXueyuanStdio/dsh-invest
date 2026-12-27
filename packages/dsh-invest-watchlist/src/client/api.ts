@@ -195,6 +195,7 @@ export interface WatchlistApi {
     offset?: number,
     venues?: readonly string[],
     grouped?: boolean,
+    region?: string,
   ): Promise<CatalogSearchResult>;
   /** 目录索引状态与预热进度。 */
   catalogStatus(): Promise<CatalogStatusResult>;
@@ -293,13 +294,14 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
   };
 
   return {
-    async catalogSearch(q, limit, offset, venues, grouped) {
+    async catalogSearch(q, limit, offset, venues, grouped, region) {
       const params = new URLSearchParams({ q });
       if (limit !== undefined) params.set('limit', String(limit));
       if (offset !== undefined && offset > 0) params.set('offset', String(offset));
       // 显式空列表要发 `venues=`(空集),不能因为 join 成空串就当成「不传」。
       if (venues !== undefined) params.set('venues', venues.join(','));
       if (grouped === true) params.set('group', '1');
+      if (grouped && region) params.set('region', region);
       const response = await send(`/dsh-invest/catalog/search?${params.toString()}`, {
         headers: headersOf({ accept: 'application/json' }),
       });
