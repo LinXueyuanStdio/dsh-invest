@@ -195,19 +195,23 @@ it('fills only the limit price from either side and keeps grouped digits out of 
   view.unmount();
 });
 
-it('groups trading rules with the quote and keeps the type selector immediately after the symbol', () => {
+it('groups the symbol and quote above the order form and book', () => {
   const view = mount(<OrderFormTicket {...formTicketProps({
     draft: { instrument: 'quote-test', qty: '100', price: '10' },
     book: [{ price: '10.12', qty: '100', side: 'bid' }, { price: '10.14', qty: '200', side: 'ask' }],
   })} />);
-  expect(view.query('.dsh-invest-ticket-symbol + [data-ticket-type]')).not.toBeNull();
+  expect(view.query('[data-ticket-header] .dsh-invest-ticket-symbol')).not.toBeNull();
+  expect(view.query('[data-ticket-header] [data-ticket-ticker]')).not.toBeNull();
+  expect(view.query('[data-ticket-header] + .dsh-invest-ticket-layout [data-ticket-type]:first-child')).not.toBeNull();
+  expect(view.query('[data-ticket-market-rail] [data-ticket-book]')).not.toBeNull();
+  expect(view.container.querySelectorAll('[data-ticket-ticker]')).toHaveLength(1);
   const quote = view.query('[data-ticket-ticker]')!.textContent!;
   for (const text of ['参考价', '10.13', '股票', '模拟', 'CNY', '涨停 11.00', '跌停 9.00', 'T+1']) expect(quote).toContain(text);
   expect(quote).not.toMatch(/买一|卖一|quote-test/);
   view.unmount();
 });
 
-it('keeps the quote card in the market column with a ticker feed alone', () => {
+it('keeps the quote in the header with a ticker feed alone', () => {
   const view = mount(<OrderFormTicket {...formTicketProps({
     draft: { instrument: 'ticker-only', qty: '100', price: '10' },
     subscribeTicker: (_venue: string, _symbol: string, _market: string, push: (tick: { last: number; changePct: number }) => void) => {

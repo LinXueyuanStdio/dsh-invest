@@ -4,8 +4,8 @@ import type {
 } from 'dsh-invest-executor-api';
 import {
   OrderFormTicket, createOrderFormDraft, orderFormEntries, orderFormEntryOf, orderFormPreviewRequest,
-  orderFormReferencePriceOf, resolveSymbolIdentity, symbolIdentityOptionLabel,
-  type OrderFormDraft, type SymbolIdentity, type SymbolIdentityOf,
+  orderFormReferencePriceOf, TicketHeader,
+  type OrderFormDraft, type SymbolIdentityOf,
 } from 'dsh-invest-executor-ticket';
 import {
   resolveExecutorUi, useOrderBookFeed, useTickerFeed,
@@ -40,19 +40,6 @@ type FormLoadState =
   | { readonly status: 'not-covered' }
   | { readonly status: 'none' }
   | { readonly status: 'ready'; readonly form: OrderForm };
-
-function ticketSymbolIdentity(
-  symbolIdentity: SymbolIdentityOf | undefined,
-  executor: ExecutorView,
-  ticker: string,
-  name?: string,
-): SymbolIdentity {
-  return resolveSymbolIdentity(symbolIdentity, {
-    ticker,
-    ...(name === undefined || name.trim() === '' ? {} : { name }),
-    executor,
-  });
-}
 
 function cacheKeyOf(sessionId: string | undefined, accountId: string, ticker: string): string {
   return `${sessionId ?? ''}\u0000${accountId}\u0000${ticker}`;
@@ -164,11 +151,7 @@ function OrderFormStatus(props: {
   readonly onRetry?: () => void;
   readonly onOpenInstrument?: (instrument: string) => void;
 }): ReactElement {
-  const { t, state, executor, instruments, ticker } = props;
-  const selectedInstrument = instruments.find((entry) => entry.symbol === ticker && entry.label !== undefined && entry.label.trim() !== '')
-    ?? instruments.find((entry) => entry.symbol === ticker);
-  const symbol = ticketSymbolIdentity(props.symbolIdentity, executor, ticker, selectedInstrument?.label);
-  const [picking, setPicking] = useState(false);
+  const { t, state, ticker } = props;
   const message = state === 'loading'
     ? t('executor.ticket.form.loading')
     : state === 'failed'
@@ -176,91 +159,10 @@ function OrderFormStatus(props: {
       : state === 'none'
         ? t('executor.ticket.form.noForm')
         : t('executor.ticket.form.notCovered');
-  async function pick(): Promise<void> {
-    if (props.onPickSymbol === undefined || picking) return;
-    setPicking(true);
-    try {
-      const next = await props.onPickSymbol(ticker);
-      if (next !== undefined && next !== '') props.onTickerChange(next);
-    } finally {
-      setPicking(false);
-    }
-  }
   return (
     <div className="dsh-invest-ticket" data-ticket data-ticket-form-state={state}>
+      <TicketHeader t={t} source={props} instrument={ticker} onInstrument={props.onTickerChange} />
       <form className="dsh-invest-ticket-form" onSubmit={(event) => { event.preventDefault(); }}>
-        <div className="dsh-invest-ticket-symbol">
-          <div className="dsh-invest-ticket-symbol-row">
-            {props.onPickSymbol === undefined ? (
-              <label className="dsh-invest-ticket-symbol-trigger">
-                <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{executor.pluginId.slice(0, 1).toUpperCase()}</span>
-                {instruments.length === 0 ? (
-                  <input
-                    className="dsh-invest-ticket-symbol-input"
-                    data-ticket-instrument
-                    aria-label={t('executor.ticket.symbol')}
-                    value={ticker}
-                    placeholder={t('executor.ticket.symbolPlaceholder')}
-                    onChange={(event) => props.onTickerChange(event.target.value)}
-                  />
-                ) : (
-                  <select
-                    className="dsh-invest-ticket-symbol-input"
-                    data-ticket-instrument
-                    aria-label={t('executor.ticket.symbol')}
-                    value={ticker}
-                    onChange={(event) => props.onTickerChange(event.target.value)}
-                  >
-                    {ticker !== '' && !instruments.some((instrument) => instrument.symbol === ticker)
-                      ? <option value={ticker}>{symbolIdentityOptionLabel(symbol)}</option>
-                      : null}
-                    {instruments.map((instrument) => (
-                      <option key={instrument.symbol} value={instrument.symbol}>
-                        {symbolIdentityOptionLabel(ticketSymbolIdentity(props.symbolIdentity, executor, instrument.symbol, instrument.label))}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </label>
-            ) : (
-              <>
-                <button
-                  className="dsh-invest-ticket-symbol-trigger dsh-invest-ticket-symbol-picker"
-                  type="button"
-                  data-ticket-instrument-picker
-                  aria-haspopup="dialog"
-                  aria-busy={picking}
-                  aria-label={t('executor.ticket.pickSymbolLabel', { symbol: ticker === '' ? t('executor.ticket.notPicked') : symbol.title })}
-                  disabled={picking}
-                  onClick={() => { void pick(); }}
-                >
-                  <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{executor.pluginId.slice(0, 1).toUpperCase()}</span>
-                  <span className="dsh-invest-ticket-symbol-picked" title={symbol.title}>
-                    {ticker === ''
-                      ? t('executor.ticket.pickSymbol')
-                      : (
-                        <>
-                          <b className="dsh-invest-ticket-symbol-name">{symbol.name}</b>
-                          {symbol.code === undefined ? null : <span className="dsh-invest-ticket-symbol-code">{symbol.code}</span>}
-                        </>
-                      )}
-                  </span>
-                </button>
-                <button
-                  className="dsh-invest-ticket-symbol-open"
-                  type="button"
-                  data-ticket-form-pick
-                  onClick={() => { void pick(); }}
-                >
-                  {t('executor.ticket.form.pickInstrument')}
-                </button>
-              </>
-            )}
-          </div>
-          <div className="dsh-invest-ticket-product">
-            <span className="dsh-invest-ticket-product-badge">{executor.pluginId}</span>
-          </div>
-        </div>
         <p className="dsh-invest-ticket-error" data-ticket-form-message role="status">{message}</p>
         {state === 'failed' && props.onRetry !== undefined ? (
           <button className="dsh-invest-ticket-submit" type="button" data-ticket-form-retry onClick={props.onRetry}>

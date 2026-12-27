@@ -22,8 +22,7 @@ import {
   orderFormEntryOf,
   orderFormValidation,
   quantityAtStep,
-  resolveSymbolIdentity,
-  symbolIdentityOptionLabel,
+  TicketHeader,
   useOrderFormPreview,
   type OrderFormDraft,
   type OrderType as TicketOrderType,
@@ -59,6 +58,7 @@ interface Copy {
   readonly size: string;
   readonly positionMode: string;
   readonly marginMode: string;
+  readonly modeOptions: Readonly<Record<'cross' | 'isolated' | 'oneWay' | 'hedge', string>>;
   readonly mid: string;
   readonly opposite: string;
   readonly min: string;
@@ -105,6 +105,7 @@ const ZH: Copy = {
   size: '仓位比例',
   positionMode: '持仓模式',
   marginMode: '保证金模式',
+  modeOptions: { cross: '全仓保证金', isolated: '逐仓保证金', oneWay: '单向持仓', hedge: '双向持仓' },
   mid: '中间价',
   opposite: '对手价',
   min: '最少',
@@ -167,6 +168,7 @@ const EN: Copy = {
   size: 'Order size',
   positionMode: 'Position mode',
   marginMode: 'Margin mode',
+  modeOptions: { cross: 'Cross margin', isolated: 'Isolated margin', oneWay: 'One-way mode', hedge: 'Hedge mode' },
   mid: 'Mid',
   opposite: 'Opposite',
   min: 'Min',
@@ -324,27 +326,6 @@ function positiveQty(props: TicketUiProps, instrument: string): number | undefin
   return qty === undefined ? undefined : qty;
 }
 
-function OpenDetailButton({ t, instrument, onOpen }: { readonly t: TicketUiProps['t']; readonly instrument: string; readonly onOpen?: (instrument: string) => void }): ReactElement | null {
-  if (onOpen === undefined) return null;
-  const label = t?.('executor.ticket.openDetail') ?? '打开标的详情';
-  return (
-    <button
-      className="dsh-invest-binance-perp-open"
-      type="button"
-      data-ticket-open-instrument
-      disabled={instrument === ''}
-      aria-label={label}
-      title={label}
-      onClick={() => { onOpen(instrument); }}
-    >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M14 4h6v6M20 4l-9 9" />
-        <path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
-      </svg>
-    </button>
-  );
-}
-
 export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   if (typeof document !== 'undefined') ensureBinancePerpStyles(document);
   const t = props.t ?? LOCAL_TRANSLATE;
@@ -380,7 +361,6 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const timeInForces = activeEntry?.timeInForces ?? ['GTC'];
   // 合约页默认按 USDT 报数量；持仓种子里的数量是规范单位（币），不能按显示单位解释。
   const [unit, setUnit] = useState<'coin' | 'quote'>(props.seed !== undefined ? 'coin' : 'quote');
-  const [picking, setPicking] = useState(false);
   const [touched, setTouched] = useState(false);
   const [closeMode, setCloseMode] = useState(props.seed?.reduceOnly === true);
   const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
@@ -639,17 +619,6 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     update({ qty: decimalText(unit === 'coin' ? coin : coin * referencePrice) });
   }
 
-  async function pickSymbol(): Promise<void> {
-    if (props.onPickSymbol === undefined || picking) return;
-    setPicking(true);
-    try {
-      const next = await props.onPickSymbol(draft.instrument);
-      if (next !== undefined && next !== '') update({ instrument: next });
-    } finally {
-      setPicking(false);
-    }
-  }
-
   function submit(side: Side): void {
     setTouched(true);
     setDraft((current) => ({ ...current, side }));
@@ -669,15 +638,6 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     ? funding
     : { fundingRate: premium.fundingRate, ...(premium.nextFundingTime === undefined ? {} : { nextFundingTime: premium.nextFundingTime }) };
   const changePct = ticker?.changePct;
-  const selectedInstrument = props.instruments.find((entry) => entry.symbol === draft.instrument
-    && entry.label !== undefined && entry.label.trim() !== '')
-    ?? props.instruments.find((entry) => entry.symbol === draft.instrument);
-  const symbol = resolveSymbolIdentity(props.symbolIdentity, {
-    ticker: draft.instrument,
-    ...(selectedInstrument?.label === undefined || selectedInstrument.label.trim() === '' ? {} : { name: selectedInstrument.label }),
-    executor: props.executor,
-  });
-  const showCode = symbol.code !== undefined && symbol.name.replaceAll(' ', '') !== symbol.code.replaceAll(' ', '');
   const tifVisible = fields.has('timeInForce') && timeInForces.length > 1;
   const bestPrice = closeMode ? (positionShort ? best.ask : best.bid) : best.mid;
   const bestLabel = closeMode ? copy.opposite : copy.mid;
@@ -698,72 +658,22 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       data-executor-ui-slot="ticket"
       data-binance-perp-ticket
     >
-      <div className="dsh-invest-binance-perp-head">
-        <div className="dsh-invest-binance-perp-symbol">
-          {props.onPickSymbol === undefined ? (
-            props.instruments.length === 0 ? (
-              <label className="dsh-invest-binance-perp-symbol-main">
-                <input
-                  className="dsh-invest-binance-perp-symbol-input"
-                  data-ticket-instrument
-                  aria-label={t?.('executor.ticket.symbol') ?? '标的'}
-                  value={draft.instrument}
-                  placeholder="BTCUSDT"
-                  onChange={(event) => update({ instrument: event.target.value })}
-                />
-                <span className="dsh-invest-binance-perp-badge">{copy.perpBadge}</span>
-              </label>
-            ) : (
-              <label className="dsh-invest-binance-perp-symbol-main">
-                <select
-                  className="dsh-invest-binance-perp-symbol-input"
-                  data-ticket-instrument
-                  aria-label={t?.('executor.ticket.symbol') ?? '标的'}
-                  value={draft.instrument}
-                  onChange={(event) => update({ instrument: event.target.value })}
-                >
-                  {props.instruments.map((entry) => (
-                    <option key={entry.symbol} value={entry.symbol}>
-                      {symbolIdentityOptionLabel(resolveSymbolIdentity(props.symbolIdentity, {
-                        ticker: entry.symbol,
-                        ...(entry.label === undefined || entry.label.trim() === '' ? {} : { name: entry.label }),
-                        executor: props.executor,
-                      }))}
-                    </option>
-                  ))}
-                </select>
-                <span className="dsh-invest-binance-perp-badge">{copy.perpBadge}</span>
-                <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-              </label>
-            )
-          ) : (
-            <button
-              className="dsh-invest-binance-perp-symbol-main"
-              type="button"
-              data-ticket-instrument-picker
-              aria-haspopup="dialog"
-              aria-busy={picking}
-              aria-label={t('executor.ticket.pickSymbolLabel', { symbol: draft.instrument === '' ? t('executor.ticket.notPicked') : symbol.title })}
-              disabled={picking}
-              onClick={() => { void pickSymbol(); }}
-            >
-              <span className="dsh-invest-binance-perp-symbol-name" title={symbol.title}>{draft.instrument === '' ? t('executor.ticket.pickSymbol') : symbol.name}</span>
-              {draft.instrument === '' || !showCode ? null : <span className="dsh-invest-binance-perp-symbol-code">{symbol.code}</span>}
-              <span className="dsh-invest-binance-perp-badge">{copy.perpBadge}</span>
-              <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-            </button>
-          )}
-          <OpenDetailButton t={t} instrument={draft.instrument} {...(props.onOpenInstrument === undefined ? {} : { onOpen: props.onOpenInstrument })} />
-        </div>
-        <div className="dsh-invest-binance-perp-sub">
+      <TicketHeader t={t} source={props} instrument={draft.instrument} onInstrument={instrument => update({ instrument })}>
+        <div className="dsh-invest-ticket-ticker" data-ticket-ticker>
           {changePct === undefined ? null : (
-            <span className="dsh-invest-binance-perp-change" data-tone={changePct >= 0 ? 'up' : 'down'}>
-              {`${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%`} <i>{copy.change24h}</i>
-            </span>
+            <div className="dsh-invest-ticket-ticker-head">
+              <b data-ticket-ticker-change data-tone={changePct === 0 ? 'flat' : changePct > 0 ? 'up' : 'down'}>
+                {changePct > 0 ? '+' : ''}{changePct.toFixed(2)}%
+              </b>
+              <span>{copy.change24h}</span>
+            </div>
           )}
-          <span>{t?.('executor.ticket.settlement', { mode: modeLabel(props.executor.mode, t), unit: quoteUnit }) ?? `${modeLabel(props.executor.mode, t)} · ${quoteUnit} 结算`}</span>
+          <div className="dsh-invest-ticket-product" data-ticket-product>
+            <span className="dsh-invest-ticket-product-badge">{copy.perpBadge}</span>
+            <span>{t('executor.ticket.settlement', { mode: modeLabel(props.executor.mode, t), unit: quoteUnit })}</span>
+          </div>
         </div>
-      </div>
+      </TicketHeader>
 
       <div className="dsh-invest-binance-perp-layout">
         <form className="dsh-invest-binance-perp-form" onSubmit={(event) => { event.preventDefault(); }}>
@@ -803,8 +713,8 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                   props.submit({ actionName: 'account.setMarginMode', args: { marginMode: next, instrument: draft.instrument } });
                 }}
               >
-                <option value="cross">{copy.cross}</option>
-                <option value="isolated">{copy.isolated}</option>
+                <option value="cross">{copy.modeOptions.cross}</option>
+                <option value="isolated">{copy.modeOptions.isolated}</option>
               </select>
             </div>
             {fields.has('leverage') && range !== undefined ? (
@@ -812,6 +722,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                 <span>{leverage === undefined ? '—' : `${leverage}x`}</span>
                 <select
                   className="dsh-invest-binance-perp-leverage-select"
+                  disabled={props.disabled}
                   data-ticket-leverage-select
                   aria-label={t?.('executor.ticket.leverage') ?? '杠杆'}
                   value={leverage === undefined ? '' : String(leverage)}
@@ -841,8 +752,8 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                   props.submit({ actionName: 'account.setPositionMode', args: { positionMode: next, instrument: draft.instrument } });
                 }}
               >
-                <option value="one-way">{copy.oneWay}</option>
-                <option value="hedge">{copy.hedge}</option>
+                <option value="one-way">{copy.modeOptions.oneWay}</option>
+                <option value="hedge">{copy.modeOptions.hedge}</option>
               </select>
             </div>
           </div>

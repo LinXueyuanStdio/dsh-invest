@@ -1,5 +1,5 @@
 import type { AccountView, ActionView, ExecutorView, OrderForm, OrderFormPreview } from 'dsh-invest-executor-api';
-import { resolveSymbolIdentity, symbolIdentityOptionLabel, type SymbolIdentityOf } from './symbol-identity.ts';
+import { symbolIdentityOptionLabel, type SymbolIdentityOf } from './symbol-identity.ts';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
@@ -8,7 +8,8 @@ import {
   quantityAtStep, unitNotional, type OrderFormDraft, type OrderFormErrorCode,
 } from './order-form.ts';
 import type { OrderBookLevel } from './OrderBook.tsx';
-import { MarketRail, type TicketTicker } from './MarketRail.tsx';
+import { TicketHeader, selectedTicketSymbol } from './TicketHeader.tsx';
+import { MarketRail, TicketQuote, type TicketTicker } from './MarketRail.tsx';
 
 /** 盘口按 plugin + instrument 缓存:重挂/切回时先显示旧快照,再由刷新结果替换,避免空白一帧。 */
 const BOOK_CACHE_LIMIT = 32;
@@ -154,19 +155,6 @@ function displayInstrument(symbol: string): string {
   return symbol.replace(/^(?:[a-z][a-z0-9-]*(?::|\.))+/, '');
 }
 
-function ticketSymbolIdentity(
-  symbolIdentity: SymbolIdentityOf | undefined,
-  executor: ExecutorView,
-  ticker: string,
-  name?: string,
-) {
-  return resolveSymbolIdentity(symbolIdentity, {
-    ticker,
-    ...(name === undefined || name.trim() === '' ? {} : { name }),
-    executor,
-  });
-}
-
 function numeric(value: string): number | undefined {
   if (value.trim() === '') return undefined;
   const parsed = Number(value.replaceAll(',', ''));
@@ -229,27 +217,6 @@ function positionWord(t: Translate, kind: string, qty: string): string {
   return Number(qty) < 0 ? t('executor.ticket.position.short') : t('executor.ticket.position.long');
 }
 
-function OpenInstrumentButton({ t, instrument, onOpen }: { readonly t: Translate; readonly instrument: string; readonly onOpen?: (instrument: string) => void }): ReactElement | null {
-  if (onOpen === undefined) return null;
-  const label = t('executor.ticket.openDetail');
-  return (
-    <button
-      className="dsh-invest-ticket-symbol-open"
-      type="button"
-      data-ticket-open-instrument
-      disabled={instrument === ''}
-      aria-label={label}
-      title={label}
-      onClick={() => { onOpen(instrument); }}
-    >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M14 4h6v6M20 4l-9 9" />
-        <path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
-      </svg>
-    </button>
-  );
-}
-
 /**
  * 表单驱动的默认下单票据。
  *
@@ -262,13 +229,10 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const kind = props.action.kind;
   const pluginId = props.executor.pluginId;
   const market = props.executor.marketType;
-  const selectedInstrument = props.instruments.find((entry) => entry.symbol === draft.instrument && entry.label !== undefined && entry.label.trim() !== '')
-    ?? props.instruments.find((entry) => entry.symbol === draft.instrument);
-  const symbol = ticketSymbolIdentity(props.symbolIdentity, props.executor, draft.instrument, selectedInstrument?.label);
+  const symbol = amend === undefined ? undefined : selectedTicketSymbol(props, draft.instrument);
   const [loadedBook, setLoadedBook] = useState<{ readonly key: string; readonly levels: readonly OrderBookLevel[] } | undefined>(undefined);
   const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
   const [touched, setTouched] = useState(false);
-  const [picking, setPicking] = useState(false);
   const bookKey = `${pluginId}:${draft.instrument}`;
   const loadBookRef = useRef(props.loadBook);
   const subscribeBookRef = useRef(props.subscribeBook);
@@ -474,17 +438,6 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     editQty(String(Number(Math.max(min, snapped).toPrecision(14))));
   }
 
-  async function pickSymbol(): Promise<void> {
-    if (props.onPickSymbol === undefined || picking) return;
-    setPicking(true);
-    try {
-      const next = await props.onPickSymbol(draft.instrument);
-      if (next !== undefined && next !== '') update({ instrument: next });
-    } finally {
-      setPicking(false);
-    }
-  }
-
   function send(): void {
     if (submitDisabled) return;
     const result = orderFormCall(form, draft, referencePrice === undefined ? {} : { referencePrice });
@@ -523,9 +476,14 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
 
   return (
     <div className="dsh-invest-ticket" data-ticket data-ticket-kind={kind} data-book={bookState} data-side={draft.side} data-ticket-amend={amend === undefined ? undefined : 'true'}>
+      {amend === undefined ? (
+        <TicketHeader t={t} source={props} instrument={draft.instrument} onInstrument={instrument => update({ instrument })}>
+          <TicketQuote t={t} levels={book ?? []} product={product} {...(ticker === undefined ? {} : { ticker })} />
+        </TicketHeader>
+      ) : null}
       <div className="dsh-invest-ticket-layout">
         <form className="dsh-invest-ticket-form" onSubmit={(event) => { event.preventDefault(); send(); }}>
-          {amend === undefined ? null : (
+          {amend === undefined || !symbol ? null : (
             <div className="dsh-invest-ticket-amend-head" data-ticket-amend-head>
               <div className="dsh-invest-ticket-amend-title">
                 <span className="dsh-invest-ticket-amend-kicker">{t('executor.ticket.amend.title')}</span>
@@ -540,69 +498,6 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               )}
             </div>
           )}
-          {amend === undefined ? (
-          <div className="dsh-invest-ticket-symbol">
-            <div className="dsh-invest-ticket-symbol-row">
-              {props.onPickSymbol === undefined ? (
-                <label className="dsh-invest-ticket-symbol-trigger">
-                  <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{pluginId.slice(0, 1).toUpperCase()}</span>
-                  {props.instruments.length === 0 ? (
-                    <input
-                      className="dsh-invest-ticket-symbol-input"
-                      data-ticket-instrument
-                      aria-label={t('executor.ticket.symbol')}
-                      value={draft.instrument}
-                      placeholder={t('executor.ticket.symbolPlaceholder')}
-                      onChange={(event) => update({ instrument: event.target.value })}
-                    />
-                  ) : (
-                    <select
-                      className="dsh-invest-ticket-symbol-input"
-                      data-ticket-instrument
-                      aria-label={t('executor.ticket.symbol')}
-                      value={draft.instrument}
-                      onChange={(event) => update({ instrument: event.target.value })}
-                    >
-                      {props.instruments.map((instrument) => (
-                        <option key={instrument.symbol} value={instrument.symbol}>
-                          {symbolIdentityOptionLabel(ticketSymbolIdentity(props.symbolIdentity, props.executor, instrument.symbol, instrument.label))}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {props.instruments.length === 0 ? null : (
-                    <svg className="dsh-invest-ticket-symbol-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-                  )}
-                </label>
-              ) : (
-                <button
-                  className="dsh-invest-ticket-symbol-trigger dsh-invest-ticket-symbol-picker"
-                  type="button"
-                  data-ticket-instrument-picker
-                  aria-haspopup="dialog"
-                  aria-busy={picking}
-                  aria-label={t('executor.ticket.pickSymbolLabel', { symbol: draft.instrument === '' ? t('executor.ticket.notPicked') : symbol.title })}
-                  disabled={picking}
-                  onClick={() => { void pickSymbol(); }}
-                >
-                  <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{pluginId.slice(0, 1).toUpperCase()}</span>
-                  <span className="dsh-invest-ticket-symbol-picked" title={symbol.title}>
-                    {draft.instrument === ''
-                      ? t('executor.ticket.pickSymbol')
-                      : (
-                        <>
-                          <b className="dsh-invest-ticket-symbol-name">{symbol.name}</b>
-                          {symbol.code === undefined ? null : <span className="dsh-invest-ticket-symbol-code">{symbol.code}</span>}
-                        </>
-                      )}
-                  </span>
-                  <svg className="dsh-invest-ticket-symbol-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-                </button>
-              )}
-              <OpenInstrumentButton t={t} instrument={draft.instrument} {...(props.onOpenInstrument === undefined ? {} : { onOpen: props.onOpenInstrument })} />
-            </div>
-          </div>
-          ) : null}
           {amend === undefined ? (
           <div className="dsh-invest-ticket-type" role="group" aria-label={t('executor.ticket.orderType')} data-ticket-type={draft.type} data-many={groupTypes ? '' : undefined}>
             {visibleEntries.filter(option => !groupTypes || isBasic(option.type)).map((option) => (
@@ -634,11 +529,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             ) : null}
           </div>
           ) : null}
-          {hasMarketRail ? (
-            <div className="dsh-invest-ticket-product-compact">
-              {[kindLabel(t, kind), settlement, cycle, limitLabel].filter(Boolean).join(' · ')}
-            </div>
-          ) : product}
+          {amend !== undefined && !hasMarketRail ? product : null}
           {amend !== undefined ? null : (form.hints ?? []).map((hint, index) => (
             <p key={index} className="dsh-invest-ticket-hint" data-ticket-hint role="note">
               {executorText(hint, t.locale ?? 'zh')}
@@ -928,7 +819,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
         {hasMarketRail ? (
           <MarketRail
             t={t} levels={book ?? []} priceUnit={form.currency} quantityUnit={unit}
-            instrument={bookInstrument} loading={waitingForBook} product={product}
+            instrument={bookInstrument} loading={waitingForBook} product={product} quoteInHeader={amend === undefined}
             {...(ticker === undefined ? {} : { ticker })}
             {...(canPickPrice ? { onPickPrice: editPrice } : {})}
           />

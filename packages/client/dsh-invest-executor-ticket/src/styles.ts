@@ -1,6 +1,7 @@
 export const TICKET_CSS = `
-.dsh-invest-ticket {
-  container-type: inline-size;
+.dsh-invest-ticket { container-type: inline-size; }
+.dsh-invest-ticket,
+.dsh-invest-ticket-header {
   --tk-bg: var(--dsw-alias-bg-layer-1, #141922);
   --tk-bg-2: var(--dsw-alias-bg-layer-2, #191f29);
   --tk-bg-3: var(--dsw-alias-bg-layer-3, #1f2632);
@@ -42,82 +43,81 @@ export const TICKET_CSS = `
   margin: 0;
 }
 .dsh-invest-ticket-form > * { min-width: 0; }
-.dsh-invest-ticket-symbol { display: grid; gap: 5px; min-width: 0; }
-.dsh-invest-ticket-symbol-row { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
-.dsh-invest-ticket-symbol-row > .dsh-invest-ticket-symbol-trigger { flex: 1 1 auto; width: auto; min-width: 0; }
-.dsh-invest-ticket-symbol-open {
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid var(--tk-line);
-  border-radius: 8px;
-  background: var(--tk-bg-2);
-  color: var(--tk-dim);
-  cursor: pointer;
-}
-.dsh-invest-ticket-symbol-open:hover:not(:disabled) { border-color: var(--tk-line-2); color: var(--tk-text); }
-.dsh-invest-ticket-symbol-open:disabled { opacity: .5; cursor: default; }
-.dsh-invest-ticket-symbol-open svg { width: 13px; height: 13px; }
-.dsh-invest-ticket-symbol-trigger {
-  width: 100%;
-  box-sizing: border-box;
+.dsh-invest-ticket-header {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-width: 0;
-  height: 34px;
-  color: inherit;
-  text-align: left;
-  padding: 0 9px;
-  border: 1px solid var(--tk-line);
-  border-radius: 8px;
-  background: var(--tk-bg-2);
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--tk-line);
 }
-.dsh-invest-ticket-symbol-trigger:hover { border-color: var(--tk-line-2); }
+.dsh-invest-ticket-symbol {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+.dsh-invest-ticket-header .dsh-invest-ticket-symbol-open,
+.dsh-invest-ticket-header .dsh-invest-ticket-symbol-trigger {
+  box-sizing: border-box;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  height: 36px;
+  align-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--tk-text);
+  cursor: pointer;
+}
+.dsh-invest-ticket-header .dsh-invest-ticket-symbol-open {
+  width: 36px;
+  flex: none;
+  justify-content: center;
+  background: var(--tk-bg-2);
+  color: var(--tk-muted);
+}
+.dsh-invest-ticket-symbol-open svg { width: 16px; height: 16px; }
+.dsh-invest-ticket-symbol-open:disabled { opacity: .5; cursor: default; }
+.dsh-invest-ticket-symbol-trigger {
+  position: relative;
+  gap: 5px;
+  text-align: left;
+}
+.dsh-invest-ticket-symbol-trigger select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
 .dsh-invest-ticket-symbol-trigger:focus-within,
-.dsh-invest-ticket-symbol-trigger:focus-visible { outline: 2px solid color-mix(in srgb, var(--tk-blue) 45%, transparent); outline-offset: 1px; }
-.dsh-invest-ticket-symbol-trigger:disabled { opacity: .65; cursor: progress; }
+.dsh-invest-ticket-symbol-open:focus-visible { outline: 2px solid var(--tk-blue); outline-offset: 1px; }
+.dsh-invest-ticket-header .dsh-invest-ticket-symbol-trigger:disabled { opacity: .65; cursor: progress; }
+.dsh-invest-ticket-symbol-trigger:hover .dsh-invest-ticket-symbol-chevron,
+.dsh-invest-ticket-header .dsh-invest-ticket-symbol-open:hover:not(:disabled) { color: var(--tk-blue); }
 .dsh-invest-ticket-symbol-picked {
   display: flex;
-  flex: 1;
   align-items: baseline;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
-  overflow: hidden;
-  color: var(--tk-text);
-  font-family: var(--tk-mono);
-  font-size: 12.5px;
-  font-weight: 650;
-  white-space: nowrap;
+  line-height: 1.2;
 }
-.dsh-invest-ticket-symbol-name {
+.dsh-invest-ticket-symbol-name,
+.dsh-invest-ticket-symbol-code {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dsh-invest-ticket-symbol-code {
-  flex: none;
-  color: var(--tk-dim);
-  font-size: 10px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.dsh-invest-ticket-symbol-venue {
-  width: 20px;
-  height: 20px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--tk-amber) 12%, var(--tk-bg-3));
-  color: var(--tk-amber);
-  font-size: 9px;
-  font-weight: 750;
-}
+.dsh-invest-ticket-symbol-name { font-size: 15px; font-weight: 500; }
+.dsh-invest-ticket-symbol-code { font: 11px/1.2 var(--tk-mono); color: var(--tk-muted); }
 .dsh-invest-ticket-symbol-input {
   flex: 1;
   min-width: 0;
@@ -137,7 +137,6 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-symbol-chevron { flex: 0 0 auto; width: 11px; height: 11px; color: var(--tk-dim); }
 .dsh-invest-ticket-product { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; color: var(--tk-muted); font-size: 9.5px; line-height: 1.4; }
 .dsh-invest-ticket-product-band { flex-basis: 100%; font-variant-numeric: tabular-nums; }
-.dsh-invest-ticket-product-compact { display: none; }
 .dsh-invest-ticket-product-badge {
   padding: 1px 5px;
   border: 1px solid var(--tk-line);
@@ -563,22 +562,33 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-ticker-head [data-tone="up"] { color: var(--tk-up); }
 .dsh-invest-ticket-ticker-head [data-tone="down"] { color: var(--tk-down); }
 .dsh-invest-ticket-ticker-head [data-tone="flat"] { color: var(--tk-dim); }
+.dsh-invest-ticket-header .dsh-invest-ticket-ticker {
+  flex: none;
+  max-width: 55%;
+  gap: 2px;
+  padding: 0;
+  text-align: right;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.dsh-invest-ticket-header .dsh-invest-ticket-ticker-head,
+.dsh-invest-ticket-header .dsh-invest-ticket-product { justify-content: flex-end; gap: 2px 5px; }
+.dsh-invest-ticket-header .dsh-invest-ticket-product { font-size: 10px; }
+.dsh-invest-ticket-header .dsh-invest-ticket-product-badge { font-size: 9px; padding: 0 4px; }
+.dsh-invest-ticket-header .dsh-invest-ticket-ticker-head [data-tone] { margin-left: 0; font-size: 12px; font-weight: 500; }
+.dsh-invest-ticket-header .dsh-invest-ticket-ticker-head [data-ticket-ticker-last] { font-size: 14px; font-weight: 500; }
+@container (max-width: 520px) {
+  .dsh-invest-ticket-symbol-picked { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .dsh-invest-ticket-header { gap: 6px; padding-bottom: 5px; }
+  .dsh-invest-ticket-header .dsh-invest-ticket-ticker { max-width: 51%; }
+  .dsh-invest-ticket-header .dsh-invest-ticket-product { font-size: 9.5px; }
+}
 .dsh-invest-ticket [data-ob-empty] { color: var(--tk-dim); }
 .dsh-invest-ticket [data-ob-loading] { color: var(--tk-dim); }
 @container (max-width: 448px) {
   .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .dsh-invest-ticket-book { min-height: 0; }
-  .dsh-invest-ticket-symbol-row .dsh-invest-ticket-symbol-open,
-  .dsh-invest-ticket-symbol-row .dsh-invest-ticket-symbol-trigger { min-width: 0; min-height: 0; }
-  .dsh-invest-ticket-symbol-open svg { width: 16px; height: 16px; }
-  .dsh-invest-ticket-symbol-venue { display: none; }
-  .dsh-invest-ticket-symbol-picked {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    line-height: 1.2;
-  }
-  .dsh-invest-ticket-symbol-code { overflow: hidden; text-overflow: ellipsis; }
   .dsh-invest-ticket-form { gap: 5px; }
   .dsh-invest-ticket-footer {
     /* 窄屏摘要跟随表单滚动，避免遮住数量输入。 */
@@ -610,7 +620,6 @@ export const TICKET_CSS = `
 @container (max-width: 320px) {
   .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr); }
   .dsh-invest-ticket-market-rail { display: none; }
-  .dsh-invest-ticket-product-compact { display: block; color: var(--tk-muted); font-size: 10px; }
 }
 @keyframes dsh-invest-ticket-ob-tick {
   from { background-color: color-mix(in srgb, var(--tk-text) 12%, transparent); }

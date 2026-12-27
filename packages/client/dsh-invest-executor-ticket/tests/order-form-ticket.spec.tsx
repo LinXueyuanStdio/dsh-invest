@@ -293,3 +293,28 @@ it('多类型时保留限价和市价，切换条件单时重置不支持的有�
   expect(changes).toEqual([{ ...props.draft, type: 'stop-limit', timeInForce: 'GTC', postOnly: false }]);
   view.unmount();
 });
+
+it('无搜索弹窗时下拉框显示标的名称和代码，切换后详情入口跟随新标的', () => {
+  const changes: string[] = [];
+  const opened: string[] = [];
+  const props = formTicketProps({
+    instruments: [{ symbol: '600519', label: '贵州茅台' }, { symbol: '603667', label: '五洲新春' }],
+    draft: { qty: '100', price: '10' },
+    onChange: next => changes.push(next.instrument),
+    onOpenInstrument: (ticker: string) => opened.push(ticker),
+  });
+  const view = mount(<OrderFormTicket {...props} />);
+  const select = view.query('[data-ticket-header] select') as HTMLSelectElement;
+  expect(select.options[1]?.textContent).toBe('五洲新春 (603667)');
+  act(() => {
+    select.value = '603667';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(changes).toEqual(['603667']);
+  view.rerender(<OrderFormTicket {...props} draft={{ ...props.draft, instrument: '603667' }} />);
+  expect(view.query('.dsh-invest-ticket-symbol-name')?.textContent).toBe('五洲新春');
+  expect(view.query('.dsh-invest-ticket-symbol-code')?.textContent).toBe('603667');
+  act(() => { (view.query('[data-ticket-open-instrument]') as HTMLButtonElement).click(); });
+  expect(opened).toEqual(['603667']);
+  view.unmount();
+});

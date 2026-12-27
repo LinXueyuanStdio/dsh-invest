@@ -153,10 +153,15 @@ test.describe('US-38 交易详情', () => {
     await expect(card).toContainText(/Range high \/ low|区间高低/);
     // 区间高点来自历史价格回算，会随行情变动；起点才是这条快照序列的定值。
     await expect(card).toContainText(/\d[\d,.]* \/ 41\.61/);
-    // 时间轴跟着浏览器时区（不再是 Vela 默认的 UTC）。
-    const localHour = await page.evaluate(() => new Date().toLocaleTimeString('en-US', { hour: '2-digit', hour12: false }).slice(0, 2));
-    await expect(card).toContainText(new RegExp(`Updated (${String(Number(localHour))}|${localHour}):`));
-    await expect(card.locator('[data-testid="session-equity-canvas"]')).toBeVisible();
+    await expect(card.getByTestId('session-equity-hero')).not.toContainText(/Updated|更新于/);
+    // 时间轴按浏览器本地时间显示最后一个采样点。
+    const equityCanvas = card.getByTestId('session-equity-canvas');
+    await expect(equityCanvas).toBeVisible();
+    await expect.poll(() => equityCanvas.evaluate(el => {
+      const end = new Date(Number(el.getAttribute('data-domain-to')));
+      const localTime = end.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+      return el.querySelector('[data-testid="session-equity-time-axis"]')?.textContent?.includes(localTime);
+    })).toBe(true);
     // 曲线沿用会话面板 hover SVG 的双轴：左值轴、右相对区间起点的百分比轴，当前值贴着左轴。
     await expect(card.locator('[data-testid="session-equity-svg"]')).toHaveAttribute('data-tone', 'up');
     await expect(card.locator('[data-testid="session-equity-percent-axis"]')).toContainText('%');
@@ -350,6 +355,17 @@ test.describe('US-38 交易详情', () => {
       };
     });
     expect(compact).toEqual({ oneTitleLine: true, squareButtons: true, oneFooterLine: true, footerFits: true });
+    const expectCompactEquity = async () => {
+      await expect.poll(() => card.evaluate(root => {
+        const header = root.querySelector('header')!;
+        const hero = root.querySelector('[data-testid="session-equity-hero"]')!;
+        const fit = root.querySelector('[data-testid="session-equity-fit"]')!.getBoundingClientRect();
+        return fit.right <= root.getBoundingClientRect().right && header.clientHeight <= 44
+          && hero.clientHeight <= 40 && hero.scrollWidth <= hero.clientWidth + 1;
+      })).toBe(true);
+    };
+    await expectCompactEquity();
+    await card.screenshot({ path: testInfo.outputPath('equity-multiple-390.png') });
     await shell.screenshot({ path: testInfo.outputPath('session-390.png') });
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-390.png') });
     await focusBreakdown();
@@ -380,7 +396,17 @@ test.describe('US-38 交易详情', () => {
     expect(pinnedBox!.x - scrollBox!.x).toBeGreaterThanOrEqual(-1);
     expect(pinnedBox!.x - scrollBox!.x).toBeLessThan(4);
     await ledger.screenshot({ path: testInfo.outputPath('us38-trade-detail-ledger-390.png') });
+    await page.setViewportSize({ width: 320, height: 780 });
+    await card.scrollIntoViewIfNeeded();
+    const compactRange = card.getByTestId('session-equity-range-menu');
+    await expect(compactRange).toBeVisible();
+    await expectCompactEquity();
+    await card.screenshot({ path: testInfo.outputPath('equity-multiple-320.png') });
+    await compactRange.click();
+    await page.getByRole('menuitem', { name: /1W|1 周/i }).click();
+    await expect(compactRange).toContainText(/1W|1 周/i);
     await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(card.getByTestId('session-equity-range-1w')).toHaveAttribute('aria-pressed', 'true');
 
     /*
      * 深色：页面启动时会按保存的偏好写一次 body 属性，所以在首屏之后切；
@@ -435,7 +461,8 @@ test.describe('执行会话触屏布局', () => {
     await expect(card.locator('[data-ticket-product]')).toContainText('CNY');
     await expect(card).toContainText('T+1');
     await expect(card).not.toContainText(/买一|卖一/);
-    await expect(ticket.locator('.dsh-invest-ticket-symbol + [data-ticket-type]')).toBeVisible();
+    await expect(ticket.locator('[data-ticket-header] .dsh-invest-ticket-symbol')).toBeVisible();
+    await expect(ticket.locator('[data-ticket-header] [data-ticket-ticker]')).toBeVisible();
     const limit = ticket.locator('[data-ticket-price]');
     await limit.fill('');
     await ticket.locator('[data-ob-asks] [data-ob-price]').last().tap();
@@ -446,7 +473,7 @@ test.describe('执行会话触屏布局', () => {
       const tabs = box('[data-ticket-type]');
       const side = box('.dsh-invest-ticket-side');
       const buy = box('[data-ticket-side-buy]');
-      return [tabs.top - box('.dsh-invest-ticket-symbol').bottom, side.top - tabs.bottom,
+      return [tabs.top - box('[data-ticket-header]').bottom, side.top - tabs.bottom,
         buy.top - side.top, side.bottom - buy.bottom, buy.left - side.left];
     });
     for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(3);
@@ -473,6 +500,18 @@ test.describe('执行会话触屏布局', () => {
     await shell.screenshot({ path: testInfo.outputPath('session-ticket-short-summary.png') });
     await dock.locator('[data-dock-fold]').tap();
     await expect(dock).toHaveAttribute('data-collapsed', 'true');
+    await page.setViewportSize({ width: 390, height: 850 });
+    const equity = shell.getByTestId('session-equity');
+    await expect(equity.getByTestId('session-equity-range-1d')).toBeVisible();
+    await expect(equity.getByTestId('session-equity-hero')).toContainText('320,000.00');
+    const heights = await equity.evaluate(root => ['header', '[data-testid="session-equity-hero"]'].map(selector => {
+      const row = root.querySelector(selector)!;
+      return [row.clientHeight, row.scrollWidth - row.clientWidth];
+    }));
+    expect(heights[0]![0]).toBeLessThanOrEqual(44);
+    expect(heights[1]![0]).toBeLessThanOrEqual(40);
+    for (const [, overflow] of heights) expect(overflow).toBeLessThanOrEqual(1);
+    await equity.screenshot({ path: testInfo.outputPath('equity-390.png') });
     await shell.locator('[data-view-tab="chat"]').tap();
     await expect(shell.locator('[data-view-tab="chat"]')).toHaveAttribute('aria-selected', 'true');
   });
@@ -500,8 +539,12 @@ test.describe('执行会话触屏布局', () => {
     await page.setViewportSize({ width: 390, height: 850 });
     await ticket.locator('[data-ticket-percent-stop="25"]').tap();
     await expect(ticket.locator('[data-ticket-order-qty]')).toHaveText(/[0-9]/);
-    const symbolSize = await ticket.locator('.dsh-invest-binance-perp-symbol-name').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    const symbolSize = await ticket.locator('[data-ticket-header] .dsh-invest-ticket-symbol-name').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
     expect(symbolSize).toBeGreaterThanOrEqual(14);
+    await expect(ticket.locator('[data-ticket-header] [data-ticket-product]')).toContainText('USDT');
+    const leverage = ticket.locator('[data-ticket-leverage-select]');
+    await leverage.selectOption('10');
+    await expect(ticket.locator('.dsh-invest-binance-perp-chip-leverage span')).toHaveText('10x');
     await captureTicket('perp-mobile.png');
     await expect(ticket.locator('[data-ticket-submit-short]')).toBeInViewport({ ratio: 0.99 });
     await ticket.locator('[data-ticket-post-only]').check();
