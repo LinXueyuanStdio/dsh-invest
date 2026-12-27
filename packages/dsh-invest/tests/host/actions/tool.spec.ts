@@ -1020,6 +1020,27 @@ describe('apply 的接线', () => {
     expect(host.toolDisposals()).toBe(1);
   });
 
+  test('宿主动作帮助中的示例符合当前参数声明，不执行写操作', async () => {
+    const host = fakeHost();
+    apply(host.ctx as never);
+    for (const name of [
+      'account.create', 'strategy.create', 'allocation.replace', 'source.configure',
+      'download.create', 'backtest.run', 'detail.read',
+    ]) {
+      const manifest = manifestOf(await host.tools[0]!.execute({
+        name: 'list_actions', args: { query: name },
+      }));
+      const action = manifest.actions.find((item) => item.name === name)!;
+      expect(action.examples?.length, name).toBeGreaterThan(0);
+      for (const example of action.examples ?? []) {
+        expect(validateArgs(action.args, example), name).toBeUndefined();
+        for (const field of Object.keys(example as object)) {
+          expect(Object.hasOwn(action.args['properties'] as object, field), `${name}.${field}`).toBe(true);
+        }
+      }
+    }
+  });
+
   test('tools 服务到场时注册 invest_action,并接上清单', async () => {
     const host = fakeHost();
 

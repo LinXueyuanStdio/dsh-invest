@@ -211,6 +211,11 @@ setInterval(() => {}, 1000);
   try {
     const logPath = join(dir, 'invest', 'logs', `${host.pid}.log`);
     expect(host.logPath).toBe(logPath);
+    expect(host.record).toMatchObject({ pid: host.pid, workspace: '/tmp/ws' });
+    if (process.platform !== 'win32') {
+      // 向负 pid 发 0 号信号只探测独立进程组，不投递信号。
+      expect(() => process.kill(-host.pid, 0)).not.toThrow();
+    }
 
     // 两行都写进同一个追加文件；stdio 是文件而不是管道，CLI 退出后宿主再写也不会 EPIPE。
     const text = await waitForText(logPath, 'stderr-line');

@@ -3,6 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { EndpointRecord } from 'dsh-invest';
+
 import { dshHome, readEndpoint } from './endpoint.ts';
 
 /**
@@ -60,6 +62,7 @@ export interface SpawnHostOptions {
 }
 
 export interface SpawnedHost {
+  record: EndpointRecord;
   pid: number;
   origin: string;
   token: string;
@@ -93,6 +96,8 @@ export async function spawnHost(options: SpawnHostOptions): Promise<SpawnedHost>
 
   const child = spawn(bin, [options.profile, '--no-open', '--port', '0'], {
     env,
+    // unref 只让 CLI 能退出。保留宿主还要离开启动终端的进程组，否则关终端会一起收到 SIGHUP。
+    detached: keep,
     stdio: keptStdio(keep, log),
   });
 
@@ -143,10 +148,11 @@ export async function spawnHost(options: SpawnHostOptions): Promise<SpawnedHost>
 
     for (;;) {
       const record = await readEndpoint(endpointFile);
-      if (record !== undefined) {
+      if (record?.pid === pid) {
         detach(child);
         return {
           pid,
+          record,
           origin: record.origin,
           token: record.token,
           ...(logPath === undefined ? {} : { logPath }),

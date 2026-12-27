@@ -325,6 +325,17 @@ function readJson(value: string): { value: unknown } | { error: string } {
 
 function coerce(spec: FlagSpec, value: string): { value: unknown } | { error: string } {
   switch (spec.type) {
+    case 'integer | string':
+    case 'number | string': {
+      const text = value.trim();
+      const numeric = spec.type === 'integer | string' ? /^-?\d+$/ : /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
+      if (!numeric.test(text)) return { value };
+      const number = Number(text);
+      if (!Number.isFinite(number) || (Number.isInteger(number) && !Number.isSafeInteger(number))) {
+        return { error: `参数 --${spec.flag} 超出安全数值范围` };
+      }
+      return { value: number };
+    }
     case 'number': {
       const number = Number(value);
       if (value.trim() === '' || !Number.isFinite(number)) {

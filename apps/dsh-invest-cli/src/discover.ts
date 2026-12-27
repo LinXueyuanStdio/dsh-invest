@@ -40,6 +40,7 @@ export type SpawnHost = (options: {
   origin: string;
   token: string;
   pid: number;
+  record?: EndpointRecord;
   logPath?: string;
   stop(): Promise<void>;
 }>;
@@ -160,7 +161,10 @@ export async function discover(options: DiscoveryOptions): Promise<DiscoveryResu
       });
       return {
         ok: true,
-        connection: { origin: spawned.origin, token: spawned.token, mode: 'spawned' },
+        connection: {
+          origin: spawned.origin, token: spawned.token, mode: 'spawned',
+          ...(spawned.record === undefined ? {} : { record: spawned.record }),
+        },
         pid: spawned.pid,
         ...(spawned.logPath === undefined ? {} : { logPath: spawned.logPath }),
         stop: spawned.stop,

@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-tencent-finance/shared/manifest
  */
 
-import type { DataKind, ExecutionFacet, HistoryFacet, LakeFacet, MarketKey, Timeframe, VenueManifest } from 'dsh-invest';
+import type { CatalogFacet, DataKind, ExecutionFacet, HistoryFacet, LakeFacet, MarketKey, Timeframe, VenueManifest } from 'dsh-invest';
 import { executorIdOf } from 'dsh-invest/identity';
 import {
   tencentCnIndexSymbolOf,
@@ -151,7 +151,7 @@ function subVenue(
   display: { zh: string; en: string },
   aliases: readonly string[],
   matches: (ticker: string) => boolean,
-  catalog = tencentCatalogFacet(),
+  catalog: CatalogFacet,
   history: HistoryFacet = tencentHistoryFacet(),
 ): VenueManifest {
   return {
@@ -241,9 +241,9 @@ export function tencentManifests(): readonly VenueManifest[] {
         quote: createTencentQuoteFacet(),
       },
     },
-    subVenue('tencent.sh', { zh: '沪市 A 股', en: 'Shanghai A-shares' }, ['SSE'], tencentAshareAccepts),
-    subVenue('tencent.sz', { zh: '深市 A 股', en: 'Shenzhen A-shares' }, ['SZSE'], tencentAshareAccepts),
-    subVenue('tencent.bj', { zh: '北交所', en: 'Beijing Stock Exchange' }, ['BSE'], tencentAshareAccepts),
+    subVenue('tencent.sh', { zh: '沪市 A 股', en: 'Shanghai A-shares' }, ['SSE'], tencentAshareAccepts, tencentCatalogFacet(undefined, 'sh')),
+    subVenue('tencent.sz', { zh: '深市 A 股', en: 'Shenzhen A-shares' }, ['SZSE'], tencentAshareAccepts, tencentCatalogFacet(undefined, 'sz')),
+    subVenue('tencent.bj', { zh: '北交所', en: 'Beijing Stock Exchange' }, ['BSE'], tencentAshareAccepts, tencentCatalogFacet(undefined, 'bj')),
     subVenue(
       'tencent.hk',
       { zh: '港股', en: 'Hong Kong stocks' },

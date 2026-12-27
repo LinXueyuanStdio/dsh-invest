@@ -7,7 +7,7 @@
 
 const NO_VALUE = '(无)';
 const EMPTY = '(空)';
-/** 表格单格上限。39 个字符 + `…` 正好 40，截断后仍能放进同一列。 */
+/** 表格单格最多占 40 个终端列，包括截断时的省略号。 */
 const MAX_CELL_LENGTH = 40;
 
 /**
@@ -76,9 +76,12 @@ function renderTable(rows: readonly Row[], columns: readonly string[]): string {
     columns.map((column) => truncate(Object.hasOwn(row, column) ? cellText(row[column]) : '')),
   );
   const numeric = rows.map((row) => columns.map((column) => typeof row[column] === 'number'));
-  const widths = columns.map((_, index) =>
-    Math.max(header[index]?.length ?? 0, ...body.map((cells) => cells[index]?.length ?? 0)),
-  );
+  const widths = header.map(displayWidth);
+  for (const cells of body) {
+    cells.forEach((cell, index) => {
+      widths[index] = Math.max(widths[index] ?? 0, displayWidth(cell));
+    });
+  }
 
   const lines = [
     renderRow(
@@ -105,7 +108,8 @@ function renderRow(
   return cells
     .map((cell, index) => {
       const width = widths[index] ?? 0;
-      const padded = cell.numeric ? cell.text.padStart(width) : cell.text.padEnd(width);
+      const spaces = ' '.repeat(width - displayWidth(cell.text));
+      const padded = cell.numeric ? spaces + cell.text : cell.text + spaces;
       // 最后一列不补空格：右对齐的数字靠前导空格，左对齐的文本不该留尾随空白。
       return index === cells.length - 1 ? (cell.numeric ? padded : cell.text) : `${padded}  `;
     })
@@ -117,7 +121,7 @@ function renderRecord(record: Row, indent: number): string {
   if (entries.length === 0) return `${' '.repeat(indent)}${EMPTY}`;
 
   const prefix = ' '.repeat(indent);
-  const width = Math.max(...entries.map(([key]) => key.length));
+  const width = Math.max(...entries.map(([key]) => displayWidth(key)));
   const lines: string[] = [];
   for (const [key, value] of entries) {
     if (isRecord(value) && Object.keys(value).length > 0) {
@@ -125,8 +129,14 @@ function renderRecord(record: Row, indent: number): string {
       lines.push(renderRecord(value, indent + 2));
       continue;
     }
+    // 行情、目录和 K 线均把行放在结果对象里，沿用顶层表格的列顺序与对齐。
+    if (Array.isArray(value) && value.length > 0 && value.every(isRecord)) {
+      lines.push(`${prefix}${key}:`);
+      for (const line of renderText(value).split('\n')) lines.push(`${prefix}  ${line}`);
+      continue;
+    }
     // `key:` 后补到最长键宽，值才对齐；形状仍是 `key: value`，而不是 `key : value`。
-    lines.push(`${prefix}${key}:${' '.repeat(width - key.length + 1)}${cellText(value)}`);
+    lines.push(`${prefix}${key}:${' '.repeat(width - displayWidth(key) + 1)}${cellText(value)}`);
   }
   return lines.join('\n');
 }
@@ -145,10 +155,25 @@ function cellText(value: unknown): string {
   return JSON.stringify(value) ?? String(value);
 }
 
-/** 按字符（码点）而不是 UTF-16 码元计数，`…` 与其它格子一样只占一格。 */
+/** 中日韩文字、全角符号与常用表情占两列，组合附标不单独占列。 */
+function charWidth(char: string): number {
+  if (/\p{Mark}/u.test(char)) return 0;
+  return /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Emoji_Presentation}\u3000-\u303f\uff01-\uff60\uffe0-\uffe6]/u.test(char) ? 2 : 1;
+}
+
+function displayWidth(text: string): number {
+  let width = 0;
+  for (const char of text) width += charWidth(char);
+  return width;
+}
+
 function truncate(text: string): string {
-  const chars = Array.from(text);
-  return chars.length > MAX_CELL_LENGTH
-    ? `${chars.slice(0, MAX_CELL_LENGTH - 1).join('')}…`
-    : text;
+  let width = 0;
+  let end = 0;
+  for (const char of text) {
+    width += charWidth(char);
+    if (width > MAX_CELL_LENGTH) return text.slice(0, end) + '…';
+    if (width < MAX_CELL_LENGTH) end += char.length;
+  }
+  return text;
 }

@@ -27,12 +27,17 @@
 dsh-invest list --search 行情
 dsh-invest help quote.read
 dsh-invest source list --query tencent
+dsh-invest catalog search --q 茅台 --limit 3
 # 已安装对应数据源时
 dsh-invest quote read --targets '[{"venue":"tencent","ticker":"600519"}]' --json
 ```
 
 `--search` 对动作全名和标题做不区分大小写的子串匹配，可与 `--group` 组合。
 没有匹配项时退出码为 0，JSON 清单里的 `actions` 是空数组。
+
+行情查询使用目录返回的 `venue`、`ticker` 和 `market`。同一标的在不同源的代码可能不同，
+例如腾讯 A 股使用 `600519`，新浪 A 股使用 `sh600519`。刚启动宿主时目录在后台更新，
+可以运行 `dsh-invest catalog slots` 查看覆盖情况和上游错误。
 
 ```bash
 dsh-invest list --group quote --search read --json
@@ -107,6 +112,10 @@ stdout 只放结果；进度、警告与 `--keep` 的提示一律 stderr。默�
 `doctor --json` 提供宿主版本、工作区、湖状态、按组和类别统计的动作数量、数据源和执行器总数。
 分页清单使用 `total`，无法取得的数量和未报告的只读状态为 `null`。只报告令牌来源，不输出令牌值。
 静态用法和 `version` 始终输出文本。
+
+文本模式下，报价、K 线和目录结果中的对象数组按表格输出。单元格超过 40 列会显示省略号，
+完整数据用 `--json` 读取。对于同时支持数值和日期字符串的时间参数，毫秒时间戳按数字发送，
+ISO 日期按字符串发送。
 
 `--timeout` 覆盖单次请求从发出到读完响应体的时间。读清单超时退出 5，动作请求超时退出 4，
 CLI 不会自动重发超时的动作。

@@ -301,3 +301,16 @@ it('--args 支持 @file，拒绝非对象、缺文件、重复输入和多余参
   expect(errorOf(buildActionArgs(spec, ['--args={}', '--args', '{}']))).toContain('只能给一次');
   expect(errorOf(buildActionArgs(spec, ['--args={}', 'extra']))).toContain('多余');
 });
+
+it('毫秒与 ISO 时间联合类型按输入转换，兼容两种 schema 顺序', () => {
+  const spec = action('download.create', {
+    properties: { from: { type: ['integer', 'string'] }, to: { type: ['string', 'number'] } },
+  });
+  expect(buildActionArgs(spec, ['--from', '1767225600000', '--to', '1767312000000'])).toEqual({
+    args: { from: 1767225600000, to: 1767312000000 },
+  });
+  expect(buildActionArgs(spec, ['--from', '2026-01-01', '--to', '2026-01-02T00:00:00Z'])).toEqual({
+    args: { from: '2026-01-01', to: '2026-01-02T00:00:00Z' },
+  });
+  expect(errorOf(buildActionArgs(spec, ['--from', '9007199254740993']))).toContain('--from');
+});

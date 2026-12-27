@@ -148,12 +148,12 @@ export function createQuoteActions(
           type: 'array',
           minItems: 1,
           maxItems: TARGETS_MAX,
-          description: `要读的标的,一次最多 ${TARGETS_MAX} 项`,
+          description: `标的数组，元素含 venue、ticker 和可选的 market，可从 catalog.search 取得。一次最多 ${TARGETS_MAX} 项`,
           items: {
             type: 'object',
             required: ['venue', 'ticker'],
             properties: {
-              venue: { type: 'string', description: '场所 id(小写),如 tencent / eastmoney / binance' },
+              venue: { type: 'string', description: '场所 id(小写),如 tencent / eastmoney.sh.stock / binance' },
               ticker: { type: 'string', description: '源侧代码原文,如 600519 / BTCUSDT / 700.HK' },
               market: { type: 'string', description: '规范市场键;同一 venue 多市场时给它,如 spot / linear-usdt / etf' },
             },
@@ -235,7 +235,7 @@ export function createQuoteActions(
       },
     ],
     errors: ['bad-args', 'data-unavailable'],
-    links: ['chart.bars', 'detail.read', 'watchlist.add'],
+    links: ['source.list', 'catalog.search', 'chart.bars', 'detail.read', 'watchlist.add'],
     async run(args, context) {
       const targets = targetsOf(args);
       const fields = fieldsOf(args);
@@ -244,7 +244,7 @@ export function createQuoteActions(
       if (venues.size > 0) {
         for (const target of targets) {
           if (!venues.has(target.venue)) {
-            throw codedError('bad-args', `没有 venue ${target.venue};用 catalog.slots 看可用的场所`);
+            throw codedError('bad-args', `没有 venue ${target.venue}，用 source.list 查询完整 id，或用 catalog.search 查标的`);
           }
         }
       }
@@ -273,7 +273,7 @@ export function createQuoteActions(
         missing,
         ...(missing.length === 0
           ? {}
-          : { hint: '缺席的标的没有取到报价:先确认 venue/market 拼对了,再用 catalog.slots 看这个场所覆盖了什么。' }),
+          : { hint: '未取到部分报价。用 catalog.search 核对 venue、ticker 和 market，再用 catalog.slots 查看目录状态。' }),
       };
     },
   };

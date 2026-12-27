@@ -70,12 +70,22 @@ export function flagSpecsOf(action: InvestActionInfo): readonly FlagSpec[] {
       arg,
       flag: kebabCase(arg),
       required: required.has(arg),
-      type: typeof property['type'] === 'string' ? property['type'] : 'string',
+      type: flagType(property['type']),
     };
     const values = Array.isArray(property['enum']) ? property['enum'] : undefined;
     specs.push(values === undefined ? spec : { ...spec, values });
   }
   return specs;
+}
+
+// 下载和回测都接受毫秒数与 ISO 日期。保留联合类型，避免把毫秒数传给宿主的日期解析器。
+function flagType(type: unknown): string {
+  if (typeof type === 'string') return type;
+  if (Array.isArray(type) && type.length === 2 && type.includes('string')) {
+    if (type.includes('integer')) return 'integer | string';
+    if (type.includes('number')) return 'number | string';
+  }
+  return 'string';
 }
 
 /**

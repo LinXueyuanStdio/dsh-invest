@@ -113,3 +113,21 @@ describe('K 线平面按区域/品种声明', () => {
       .toEqual({ stock: 'index:world' });
   });
 });
+
+it('腾讯沪深北子目录只列对应交易所的标的，主目录保留全市场', async () => {
+  const rank_list = ['sh600519', 'sz000001', 'bj920982'].map((code) => ({ code, name: code, stock_type: 'GP-A' }));
+  const port = {
+    fetchJson: async () => ({ status: 200, body: { code: 0, data: { total: rank_list.length, rank_list } } }),
+  };
+  const venues = tencentManifests();
+  for (const [id, expected] of Object.entries({
+    tencent: ['600519', '000001', '920982'],
+    'tencent.sh': ['600519'],
+    'tencent.sz': ['000001'],
+    'tencent.bj': ['920982'],
+  })) {
+    const catalog = venues.find((item) => item.id === id)!.facets.catalog!;
+    const rows = await catalog.list('stock', port);
+    expect(rows.map((row) => row.ticker), id).toEqual(expected);
+  }
+});

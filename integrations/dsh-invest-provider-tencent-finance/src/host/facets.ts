@@ -112,9 +112,13 @@ export function tencentMarkets(): readonly MarketDecl[] {
  * 市场决定读哪个榜:`stock` 是 A 股排行,`etf` 是场内基金排行。两个榜的行都带
  * `stock_type`,但**不能互相顶替** —— 用 A 股榜填 ETF 槽位会把五千多只股票写进去。
  * @param catalogBase - 目录端点 origin（测试可换）。
+ * @param exchange - 沪深北子目录按上游代码前缀筛选，主目录保留全市场。
  * @returns 对应市场的列表，折成 `SymbolRow`。
  */
-export function tencentCatalogFacet(catalogBase: string = CATALOG_BASE): CatalogFacet {
+export function tencentCatalogFacet(
+  catalogBase: string = CATALOG_BASE,
+  exchange?: 'sh' | 'sz' | 'bj',
+): CatalogFacet {
   return {
     // 排行榜的每一行都有中文简称;湖里只有代码,声明它才能让选标列表显示名字。
     caps: { names: true },
@@ -122,7 +126,9 @@ export function tencentCatalogFacet(catalogBase: string = CATALOG_BASE): Catalog
       const instruments = market === 'etf'
         ? await fetchEtfCatalog(port.fetchJson, { base: catalogBase })
         : await fetchCatalog(port.fetchJson, { base: catalogBase });
-      return instruments.map((instrument) => {
+      // 裸 ticker 已经去掉了交易所，必须用上游完整 symbol 判定归属。
+      const listed = exchange === undefined ? instruments : instruments.filter((item) => item.symbol.startsWith(exchange));
+      return listed.map((instrument) => {
         const row = venueSymbolOf(instrument);
         return {
           ticker: row.ticker,

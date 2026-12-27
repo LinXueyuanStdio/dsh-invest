@@ -163,7 +163,7 @@ function searchResultOf(body: Record<string, unknown>): Record<string, unknown> 
 
 const VENUE = {
   type: 'string',
-  description: '数据源 / 交易所的 venue id（如 tencent / eastmoney / binance / ccxt.okx）',
+  description: '数据源 / 交易所的 venue id（如 tencent / eastmoney.sh.stock / binance / ccxt.okx）',
 } as const;
 const TICKER = {
   type: 'string',

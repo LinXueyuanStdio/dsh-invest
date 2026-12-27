@@ -170,3 +170,19 @@ it('输出里没有 ANSI 转义', () => {
     expect(output).not.toMatch(/\u001b\[/);
   }
 });
+
+it('行情和 K 线响应里的对象数组排成缩进表格，缺失列表保留空标记', () => {
+  const result = { quotes: [{ ticker: '600519', price: 12 }, { ticker: '000001', price: 9 }], missing: [] };
+  expect(renderText(result)).toBe(
+    'quotes:\n  ticker  price\n  600519     12\n  000001      9\nmissing: (空)',
+  );
+  expect(renderText({ data: { bars: [{ close: 1 }] } })).toBe('data:\n  bars:\n    close\n        1');
+  expect(JSON.parse(renderJson(result))).toEqual(result);
+});
+
+it('目录里的中文名按双宽对齐，长文本按终端列宽截断', () => {
+  expect(renderText([{ name: '茅台', id: 1 }, { name: 'A', id: 2 }])).toBe(
+    'name  id\n茅台   1\nA      2',
+  );
+  expect(renderText([{ name: '股'.repeat(21) }])).toBe(`name\n${'股'.repeat(19)}…`);
+});

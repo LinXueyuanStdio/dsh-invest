@@ -289,6 +289,10 @@ function startedAsProcessEntry(): boolean {
 }
 
 if (startedAsProcessEntry()) {
+  // head 等下游读够就关管道。保留命令本身的退出码，并让 finally 收掉临时宿主。
+  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
   void main(process.argv.slice(2), {
     stdout: (s) => {
       process.stdout.write(s);

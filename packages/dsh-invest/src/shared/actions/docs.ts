@@ -44,8 +44,8 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
   'account.create': {
     examples: [{
-      venue: 'binance', mode: 'paper', kind: 'perp',
-      accountId: 'paper:paper-binance-linear-usdt-20261208a', initialCash: 10000, leverage: 3,
+      label: '测试网账户', mode: 'testnet', executorId: 'testnet:binance:spot',
+      credentials: { apiKey: '…', apiSecret: '…' },
     }],
     returns: { type: 'object', description: '新建账户；随后用 account.test 验证连通' },
     links: ['account.test', 'executor.create'],
@@ -73,7 +73,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
   'strategy.status': { returns: { type: 'object', description: '策略定义、版本与挂载状态' }, links: ['strategy.update', 'strategy.attach'] },
   'strategy.create': {
-    examples: [{ name: '美股永续 1h 突破动量', universe: ['NVDAUSDT'], riskRuleId: 'full-access' }],
+    examples: [{ name: '小时线突破', tags: ['动量'] }],
     returns: { type: 'object', description: '新策略；带 strategyId 与 revision' },
     links: ['strategy.update', 'strategy.attach', 'executor.create'],
     errors: ['bad-args', 'strategy-in-use'],
@@ -99,7 +99,13 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'portfolio.status': { returns: { type: 'object', description: '组合快照与盈亏' }, links: ['allocation.list'] },
   'allocation.list': { returns: { type: 'object', description: '分配项与 revision' }, links: ['allocation.replace'] },
   'allocation.replace': {
-    examples: [{ allocations: [{ assetClass: 'equity', weight: 0.4 }] }],
+    examples: [{
+      baseRevision: 1,
+      allocations: [{
+        strategyId: 'strat_xxx', accountId: 'acct_xxx', share: 0.4,
+        instrument: { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
+      }],
+    }],
     returns: { type: 'object', description: '替换后的分配项与 revision' },
     links: ['allocation.list'],
     errors: ['bad-args', 'stale-revision'],
@@ -193,7 +199,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'download.markets': { returns: LIST, links: ['download.symbols'] },
   'download.symbols': { returns: LIST, links: ['download.create'] },
   'download.create': {
-    examples: [{ venue: 'binance', marketType: 'linear-usdt', symbols: ['NVDAUSDT'], timeframe: '1h', from: '2026-01-01', to: '2026-12-07' }],
+    examples: [{ venue: 'binance', marketType: 'linear-usdt', mode: 'static', symbols: ['BTCUSDT'], tfs: ['1h'], from: '2026-01-01', to: '2026-01-02' }],
     returns: { type: 'object', description: 'intent 摘要（id、状态、进度）' },
     links: ['download.wait', 'download.status', 'download.series'],
     errors: ['bad-args', 'read-only'],
@@ -248,7 +254,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'chart.screenshot': { returns: { type: 'object', description: '截图文件路径' }, links: ['chart.bars'], errors: ['client-unavailable', 'ui-not-ready'] },
   'detail.providers': { returns: LIST, links: ['detail.read'] },
   'detail.read': {
-    examples: [{ venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt', section: 'quote' }],
+    examples: [{ venue: 'tencent', ticker: '600519', section: 'profile' }],
     returns: { type: 'object', description: '按 section 的详情数据;资讯/公告默认 10 条且不带摘要(include:["summary"])' },
     links: ['detail.providers', 'chart.bars'],
     errors: ['bad-args', 'data-unavailable'],
@@ -261,8 +267,8 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   /* ---- 设置 / 数据源 ---- */
   'source.list': { returns: { type: 'object', description: '一页数据源 + total/counts;query/assetClass/marketType 收窄' }, links: ['source.configure'] },
   'source.configure': {
-    examples: [{ id: 'binance', values: { apiKey: '…' } }],
-    returns: { type: 'object', description: '配置后的源（凭据只回掩码）' },
+    examples: [{ id: 'custom_source_id', enabled: true }],
+    returns: { type: 'object', description: '更新后的设置与数据源' },
     links: ['source.list', 'provider.configure', 'account.test'],
     errors: ['bad-args'],
   },
@@ -315,7 +321,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'backtest.engines': { returns: LIST, links: ['backtest.estimate'] },
   'backtest.estimate': { returns: { type: 'object', description: '数据量与耗时估算' }, links: ['backtest.run'], errors: ['data-unavailable'] },
   'backtest.run': {
-    examples: [{ strategyId: 'strat_xxx', from: '2026-01-01', to: '2026-12-01', timeframe: '1h' }],
+    examples: [{ name: 'smoke' }],
     returns: { type: 'object', description: '回测结果与统计' },
     links: ['strategy.nav'],
     errors: ['bad-args', 'data-unavailable'],

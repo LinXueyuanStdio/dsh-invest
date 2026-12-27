@@ -47,9 +47,6 @@ import {
 import type { ActionRegistry } from '../actions/registry.ts';
 import type { DetailService } from './service.ts';
 
-/** 动作会主动抛的失败码(封闭集合里的子集)。 */
-type CodedFailure = 'bad-args' | 'data-unavailable';
-
 /** 业务拒绝:调用成立、这个部署/这只标的没有数据。 */
 interface BusinessFailure {
   readonly ok: false;
@@ -207,12 +204,12 @@ export function createDetailActions(
   const read: InvestAction = {
     name: 'detail.read',
     side: 'host',
-    title: '读一个标的的详情(资讯 / 公告 / 简况 / 盘口);简况先给段落目录,传 sectionIds 读正文',
+    title: '读一个标的的详情(资讯 / 公告 / 简况);简况先给段落目录,传 sectionIds 读正文',
     args: {
       type: 'object',
       required: ['venue', 'ticker', 'section'],
       properties: {
-        venue: { type: 'string', description: '图表侧 venue(小写),如 tencent / eastmoney / binance / longbridge' },
+        venue: { type: 'string', description: '图表侧 venue(小写),如 tencent / eastmoney.sh.stock / binance / longbridge' },
         ticker: { type: 'string', description: '冒号后的代码原文,如 600519 / BTCUSDT / 700.HK' },
         section: { type: 'string', enum: ['news', 'announcements', 'profile'], description: 'news 资讯 / announcements 公告 / profile 简况' },
         locale: { type: 'string', enum: ['zh', 'en'], description: '标题与错误语言,缺省 zh' },
