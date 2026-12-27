@@ -43,6 +43,7 @@ export interface SessionShellProps {
   readonly foldIcon?: import('react').ComponentType<{ readonly size?: number }>;
   /** 交易详情里的账户市值曲线卡；宿主渲染（曲线在 core，本包只给它一个位置）。 */
   readonly equityCard?: ReactNode;
+  readonly automationCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
   /** 仍连着的 agent session 的补充信息（标题/运行状态/最近活动）。 */
@@ -259,6 +260,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       selectedAccountIds={ui.selectedAccountIds}
       {...(props.tradeStats === undefined ? {} : { tradeStats: props.tradeStats })}
       {...(props.equityCard === undefined ? {} : { equityCard: props.equityCard })}
+      automationCard={props.automationCard}
       {...(props.onDownloadTransactions === undefined ? {} : { onDownloadTransactions: props.onDownloadTransactions })}
       {...(props.onDownloadPositions === undefined ? {} : { onDownloadPositions: props.onDownloadPositions })}
       {...(tradeSections.length === 0 ? {} : {

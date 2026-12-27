@@ -61,6 +61,26 @@ it('loads the migrated session and renders the new five-tab surface', async () =
   vi.unstubAllGlobals();
 });
 
+it('exposes automation controls in the trade view of a running live cash session', async () => {
+  const executorId = 'live:example:spot';
+  const live = {
+    ...view, executorSessionId: 'live',
+    executors: [{ ...view.executors[0], executorId, venue: 'example', mode: 'live', kind: 'spot', marketType: 'spot' }],
+    accounts: [{ ...view.accounts[0], executorId, venue: 'example', mode: 'live', label: 'Example' }],
+  };
+  const api = vi.fn(async (url: string) => Response.json(url.endsWith('/automations') ? { items: [] } : live));
+  vi.stubGlobal('fetch', api);
+  const page = mount(<ExecutorSessionPage executorSessionId="live" t={coreTranslatorFor('zh')} />);
+  try {
+    await flush(() => {});
+    expect(api).toHaveBeenCalledWith('/dsh-invest/executor-sessions/live/automations', expect.anything());
+    expect(page.query('[data-trade] [data-automation]')?.textContent).toContain('新建策略');
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('derives account facts from the view instead of reading each account summary', async () => {
   const factView = {
     ...view,

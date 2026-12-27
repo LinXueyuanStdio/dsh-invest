@@ -1175,6 +1175,44 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-trade-up { color: var(--ex-up) !important; }
 .dsh-invest-executor-session-trade-down { color: var(--ex-down) !important; }
+.dsh-invest-executor-session-automation {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--ex-line);
+  border-radius: 10px;
+  background: var(--ex-panel);
+  color: var(--ex-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-executor-session-automation b { color: var(--ex-text); font-weight: 600; }
+.dsh-invest-executor-session-automation p { margin: 0; }
+.dsh-invest-executor-session-automation summary { cursor: pointer; }
+.dsh-invest-executor-session-automation [data-auto-row] { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.dsh-invest-executor-session-automation [data-auto-row] b { margin-right: auto; }
+.dsh-invest-executor-session-automation form:not([hidden]),
+.dsh-invest-executor-session-automation [data-auto-review],
+.dsh-invest-executor-session-automation [data-auto-item] {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--ex-line);
+  padding-top: 8px;
+}
+.dsh-invest-executor-session-automation [data-auto-fields] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(136px, 100%), 1fr));
+  gap: 8px;
+}
+.dsh-invest-executor-session-automation [data-auto-field] { display: grid; min-width: 0; gap: 3px; align-content: start; }
+.dsh-invest-executor-session-automation [data-auto-field] > * { min-width: 0; }
+.dsh-invest-executor-session-automation [data-auto-field] button { width: 100%; justify-content: space-between; }
+.dsh-invest-executor-session-automation [data-auto-field] button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-automation [data-auto-warning],
+.dsh-invest-executor-session-automation [data-auto-item="blocked"] [data-auto-row] span { color: var(--ex-amber); }
+.dsh-invest-executor-session-automation [data-auto-item="running"] [data-auto-row] span { color: var(--ex-green); }
+.dsh-invest-executor-session-automation [role="alert"] { color: var(--ex-red); }
 .dsh-invest-executor-session-equity { display: flex; flex-direction: column; border: 1px solid var(--ex-line); border-radius: 12px; background: var(--ex-panel); }
 .dsh-invest-executor-session-equity header { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; padding: 12px 14px; border-bottom: 1px solid var(--ex-line); }
 .dsh-invest-executor-session-equity header h3 { margin: 0; color: var(--ex-text); font-size: 13px; font-weight: 500; }

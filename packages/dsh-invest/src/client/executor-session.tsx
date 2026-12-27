@@ -35,6 +35,7 @@ export interface ExecutorSessionSurfaceProps {
   readonly foldIcon?: import('react').ComponentType<{ readonly size?: number }>;
   /** 交易详情里的账户市值曲线卡；曲线留在 core，会话 UI 只提供位置。 */
   readonly equityCard?: ReactNode;
+  readonly automationCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
   /** 仍连着的 agent session 的补充信息（标题/运行状态/最近活动）。 */
