@@ -57,7 +57,10 @@ function makeHost(): Host {
     logger: { warn: vi.fn(), info: vi.fn() },
     get(name) {
       if (name === 'storageDomain') return storageFace;
-      if (name === 'workspaceRegistry') return { list: () => [{ id: 'w1', path: '/tmp/ws' }] };
+      if (name === 'workspaceRegistry') return {
+        list: () => [{ id: 'w1', defaultEnvironmentId: 'env-1' }],
+        environments: { mainDirectory: (id: string) => id === 'env-1' ? '/tmp/ws' : undefined },
+      };
       return undefined;
     },
     inject(deps, fn) {

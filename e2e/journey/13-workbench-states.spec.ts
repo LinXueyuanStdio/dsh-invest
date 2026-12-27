@@ -192,7 +192,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       for (const type of TICKET_TYPES) {
         await typeSelect.selectOption(type);
         await expect(ticket.locator('[data-ticket-type]')).toHaveAttribute('data-ticket-type', type);
-        const hasPrice = type !== 'market';
+        const hasPrice = type === 'limit' || type === 'stop-limit' || type === 'take-profit-limit';
         const hasTrigger = type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market';
         const hasTrailing = type === 'trailing-stop';
         await expect(ticket.locator('[data-ticket-price]')).toHaveCount(hasPrice ? 1 : 0);
@@ -223,11 +223,11 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       const closeTab = ticket.locator('[data-ticket-mode="close"]');
       const reduce = ticket.locator('[data-ticket-reduce-only]');
       await closeTab.click();
-      await expect(reduce).toHaveAttribute('aria-checked', 'true');
+      await expect(reduce).toHaveAttribute('aria-pressed', 'true');
       await expect(ticket.locator('[data-ticket-submit-long]')).toContainText(/Close short|平空/);
       await expect(ticket.locator('[data-ticket-submit-short]')).toContainText(/Close long|平多/);
       await ticket.locator('[data-ticket-mode="open"]').click();
-      await expect(reduce).toHaveAttribute('aria-checked', 'false');
+      await expect(reduce).toHaveAttribute('aria-pressed', 'false');
     });
 
     await test.step('待审批：批准后成交', async () => {

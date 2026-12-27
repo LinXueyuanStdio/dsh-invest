@@ -3,7 +3,8 @@
  *
  * 轨迹：插件页：组件状态
  */
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { passModalGates } from '../support/gates.ts';
 import { docShot, prepareSurface, scrollTo } from './helpers.ts';
 
 test.describe('US-DOCS 16-testing 测试', () => {
@@ -11,11 +12,14 @@ test.describe('US-DOCS 16-testing 测试', () => {
     await prepareSurface(page, 'plugin');
     const components = page.getByRole('heading', { name: /^Components$|^组件$/ });
     await scrollTo(page, components);
-    // 上方是 Replay / Proxy，下方 Source 会带出本机路径；只裁组件这一段。
+    await passModalGates(page);
+    await expect(page.getByRole('dialog')).not.toBeVisible();
+    await components.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    // 宿主不再提供 Source 标题，取组件标题和前几行，避免截到本机路径。
     await docShot(page, testInfo, '16-testing', {
       target: 'viewport',
       clipFrom: components,
-      clipTo: page.getByRole('heading', { name: /^Source$|^来源$/ }),
+      clipHeight: 360,
     });
   });
 });

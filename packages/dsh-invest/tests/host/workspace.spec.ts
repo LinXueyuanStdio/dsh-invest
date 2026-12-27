@@ -58,6 +58,17 @@ afterEach(() => {
 });
 
 describe('优先级', () => {
+  test('默认环境主目录统一会话和动作请求的路径别名', async () => {
+    const { resolve } = make({
+      workspaces: () => ({
+        resolveByPath: async () => ({ defaultEnvironmentId: 'env-1' }),
+        environments: { mainDirectory: (id) => id === 'env-1' ? CANONICAL_CWD : FALLBACK },
+      }),
+    });
+    expect(await resolve({ cwd: EXEC_CWD })).toBe(CANONICAL_CWD);
+    expect(await resolve({ sessionId: 's1' })).toBe(CANONICAL_CWD);
+  });
+
   test('工具 exec 的 cwd 压过会话、env 与进程 cwd', async () => {
     const { resolve, warnings } = make();
     expect(await resolve({ cwd: EXEC_CWD, sessionId: 's1' })).toBe(EXEC_CWD);

@@ -50,12 +50,14 @@ export interface SessionsLike {
 
 /** 工作区实体的最小切面。 */
 export interface WorkspaceLike {
+  readonly defaultEnvironmentId?: string;
   /** 规范化后的目录路径。 */
   readonly path?: unknown;
 }
 
 /** 宿主 `ctx.workspaceRegistry` 的最小切面(只用到路径规范化)。 */
 export interface WorkspaceRegistryLike {
+  readonly environments?: { mainDirectory(id: string): string };
   resolveByPath(path: string): Promise<WorkspaceLike | undefined>;
 }
 
@@ -195,7 +197,10 @@ export function createWorkspaceResolver(deps: WorkspaceResolverDeps = {}): Works
     if (registry === undefined) return path;
     try {
       const workspace = await registry.resolveByPath(path);
-      return absolutePath(workspace?.path, 'workspaceRegistry.resolveByPath', warn) ?? path;
+      // DSH 0.4 的实体用默认环境表示主目录。HTTP 和动作面必须使用同一条规范路径。
+      const id = workspace?.defaultEnvironmentId;
+      const directory = id === undefined ? workspace?.path : registry.environments?.mainDirectory(id) ?? workspace?.path;
+      return absolutePath(directory, 'workspaceRegistry.resolveByPath', warn) ?? path;
     } catch {
       // 目录不存在 / realpath 失败:候选根仍然是对的,registry 只是不认识它。
       return path;

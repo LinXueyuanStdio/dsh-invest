@@ -135,17 +135,28 @@ test.describe('US-15 Pine 面板', () => {
     expect(storedPanel).toHaveLength(1);
 
     // 默认策略脚本:点右上角 Run 自动展平底部运行抽屉并写入回测历史。
-    await panel.getByTestId('pine-run-top').click();
-    await expect(drawer).not.toHaveClass(/is-closed/);
-    const runSpinner = panel.getByTestId('pine-run-top').locator('.dsh-invest-pine-spin');
-    await expect(runSpinner).toBeVisible({ timeout: 20_000 });
-    await runSpinner.evaluate((node) => { (node as HTMLElement).dataset.stable = '1'; });
-    const bottomSpinner = panel.getByTestId('pine-run').locator('.dsh-invest-pine-spin');
-    await expect(bottomSpinner).toBeVisible({ timeout: 20_000 });
-    await bottomSpinner.evaluate((node) => { (node as HTMLElement).dataset.stable = '1'; });
-    await panel.locator('.cm-content').click();
-    await expect(runSpinner).toHaveAttribute('data-stable', '1', { timeout: 1000 });
-    await expect(bottomSpinner).toHaveAttribute('data-stable', '1', { timeout: 1000 });
+    // 在真实回测请求发出后暂缓放行，确保焦点切换时仍处于运行中。
+    let release!: () => void;
+    const running = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/dsh-invest/charts/*/backtests', async (route) => {
+      await running;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      await panel.getByTestId('pine-run-top').click();
+      await expect(drawer).not.toHaveClass(/is-closed/);
+      const runSpinner = panel.getByTestId('pine-run-top').locator('.dsh-invest-pine-spin');
+      await expect(runSpinner).toBeVisible({ timeout: 20_000 });
+      await runSpinner.evaluate((node) => { (node as HTMLElement).dataset.stable = '1'; });
+      const bottomSpinner = panel.getByTestId('pine-run').locator('.dsh-invest-pine-spin');
+      await expect(bottomSpinner).toBeVisible({ timeout: 20_000 });
+      await bottomSpinner.evaluate((node) => { (node as HTMLElement).dataset.stable = '1'; });
+      await panel.locator('.cm-content').click();
+      await expect(runSpinner).toHaveAttribute('data-stable', '1', { timeout: 1000 });
+      await expect(bottomSpinner).toHaveAttribute('data-stable', '1', { timeout: 1000 });
+    } finally {
+      release();
+    }
     await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 120_000 });
     await expect(panel.getByTestId('pine-history-row').first()).toContainText(/%/);
     await panel.getByTestId('pine-history-row').first().evaluate((node) => (node as HTMLElement).click());
@@ -262,6 +273,7 @@ test.describe('US-15 Pine 面板', () => {
     await panel.locator('[data-pp="new"]').click();
     await expect(panel.locator('.dsh-invest-pine-tab')).toHaveCount(2);
     const closeButton = panel.locator('.dsh-invest-pine-tab .close').last();
+    await expect(closeButton).toBeVisible();
     const closeBox = await closeButton.boundingBox();
     expect(closeBox).not.toBeNull();
     expect(closeBox!.width).toBeGreaterThanOrEqual(18);

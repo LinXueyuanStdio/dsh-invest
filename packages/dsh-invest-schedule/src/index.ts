@@ -209,7 +209,8 @@ interface WebServerLike {
 
 /** 工作区注册表里本插件用到的只读面。 */
 interface WorkspaceRegistryLike {
-  list?(): readonly { readonly id?: string; readonly path?: string }[];
+  list?(): readonly { readonly id?: string; readonly path?: string; readonly defaultEnvironmentId?: string }[];
+  readonly environments?: { mainDirectory(id: string): string };
 }
 
 /**
@@ -286,7 +287,9 @@ export function apply(ctx: HostCtx): void {
     try {
       const list = registry.list();
       if (!Array.isArray(list)) return undefined;
-      return list.some((entry) => entry.path === workspace || entry.id === workspace);
+      return list.some((entry) => entry.path === workspace || entry.id === workspace
+        || (entry.defaultEnvironmentId !== undefined
+          && registry.environments?.mainDirectory(entry.defaultEnvironmentId) === workspace));
     } catch {
       return undefined;
     }

@@ -328,10 +328,15 @@ export async function importWatchlistJson(page: Page, document: string, name = '
 export async function resetWatchlist(page: Page): Promise<void> {
   // 直接写一份只含默认分组的空文档:点「重置」走的是同一条写路径,但会受
   // 当前分组/确认框/乐观回显的时序影响,故事不该先赌这些。
-  await seedWatchlist(page, {
-    groups: [{ id: 'g-default', name: '自选', parentId: null, order: 0 }],
-    items: [],
-  });
+  // 新工作区已经是空表。重复写入会抬高 revision，但 UI 仍显示相同空态，
+  // 下一次添加可能在订阅收到新 revision 前以旧版本提交。
+  const current = await watchlistDocument(page);
+  if (current.revision !== 0 || !Array.isArray(current.items) || current.items.length !== 0) {
+    await seedWatchlist(page, {
+      groups: [{ id: 'g-default', name: '自选', parentId: null, order: 0 }],
+      items: [],
+    });
+  }
   const panel = surface(page);
   // 重置后搜索词还留着会显示「没有匹配」而不是空态；先清搜索。
   const search = panel.locator('input[aria-label*="搜索代码"], input[aria-label*="Search"]').first();

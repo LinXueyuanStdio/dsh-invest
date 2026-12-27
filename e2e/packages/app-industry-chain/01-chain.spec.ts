@@ -8,6 +8,18 @@ test('产业链：工艺图联动公司、原料与展开面板', async ({ page 
   test.setTimeout(200_000);
   await openChart(page);
   await dismissStartupGates(page);
+  // 目录按需构建。先预热各地区的真实目录，再让产业链读取第一份缓存快照。
+  const venues = ['tencent', 'yahoo.us', 'yahoo.hk', 'yahoo.eu', 'yahoo.jp', 'yahoo.tw', 'yahoo.kr'];
+  const refresh = await page.request.post(new URL('/dsh-invest/catalog/refresh', page.url()).href, {
+    data: { targets: venues.map((venue) => ({ venue })), force: true },
+  });
+  expect(refresh.ok()).toBe(true);
+  await expect.poll(async () => {
+    const response = await page.request.get(new URL('/dsh-invest/catalog/status', page.url()).href);
+    const { slots } = await response.json();
+    return venues.filter((venue) => !slots.some((slot: { venue: string; rows: number }) =>
+      slot.venue === venue && slot.rows > 0));
+  }, { timeout: 60_000 }).toEqual([]);
   await page.locator('.dsh-invest-nav-item[data-nav-id="chain"]').click();
   const root = page.locator('.dsh-invest-chain').last();
   await expect(root.locator('.ic-anchor')).toHaveCount(19);

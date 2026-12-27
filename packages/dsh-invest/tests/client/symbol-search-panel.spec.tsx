@@ -648,7 +648,7 @@ describe('SymbolSearchPanel 的市场分类', () => {
       },
     });
     const api: SymbolCatalogPort = {
-      async sources() { return [jpx]; },
+      async sources() { return [jpx, source('global', '全球证券', 'Global securities')]; },
       async catalogStatus() { return { ok: true, index: { available: true, rows: rows.length } }; },
       async catalogSearch(q, limit, offset) {
         const start = offset ?? 0;

@@ -84,8 +84,9 @@ test.describe('US-32 Vela 分时 · 5 日与副图指标', () => {
 
   test('折线 → 分时 → 五日 → 15 分钟 → 分时 → K 线样式，周期与交互锁跟随最后选择', async ({ page }) => {
     await mockHistory(page);
-    await seed();
-    await openChartSlug(page, SLUG);
+    const slug = SLUG + '-switch-style';
+    await seed('kline', slug);
+    await openChartSlug(page, slug);
     const root = page.locator('.dsh-invest-chart-root');
     const style = root.locator('.vela-widget-style').first();
     const tf = root.locator('.vela-widget-tf[aria-current="true"]').first();
@@ -96,8 +97,10 @@ test.describe('US-32 Vela 分时 · 5 日与副图指标', () => {
       await page.locator('.vela-menu:visible').last().locator('.vela-menu-item').filter({ hasText: label }).click();
     };
     await expect(one).toBeVisible({ timeout: 60_000 });
+    await expect(root.locator('.vela-sl-ohlc').first()).toBeVisible();
     await select(/^(折线|Line)$/);
     await one.click();
+    await expect(root.locator('[data-dsh-intraday]').first()).toBeVisible();
     await five.click();
     await expect(tf).toHaveText(/^5(m|分)/);
     await root.locator('.vela-widget-tf').filter({ hasText: /^15(m|分)/ }).click();
@@ -105,13 +108,14 @@ test.describe('US-32 Vela 分时 · 5 日与副图指标', () => {
     await expect(style).toHaveAttribute('aria-label', /折线|Line/);
     await expect(root.locator('[data-dsh-intraday]')).toHaveCount(0);
     await one.click();
+    await expect(root.locator('[data-dsh-intraday]').first()).toBeVisible();
     await select(/^(K线|Candles)$/);
     await expect(root).toHaveAttribute('data-chart-state', 'ready');
     await expect(tf).toHaveText(/^1(m|分)/);
     await expect(style).toHaveAttribute('aria-label', /K线|Candles/);
     await expect(root.locator('[data-dsh-intraday]')).toHaveCount(0);
     await expect(root.locator('.vela-sl-ohlc').first()).toBeVisible();
-    const file = join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'charts', SLUG, 'chart.json');
+    const file = join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'charts', slug, 'chart.json');
     await expect.poll(async () => {
       const saved = JSON.parse(await readFile(file, 'utf8'));
       return [saved.priceStyle, saved.timeframe, saved.intradayPrevious];

@@ -24,9 +24,8 @@ test.describe('US-2 paper Executor Session 下单闭环', () => {
 
     // Executor Session 整页在页面栈里（不是策略页 .dsh-invest-trade-root 的内部区域）。
     const root = page.locator('[data-executor-session-page]');
-    // 成交数指标在 Task 6 的六宫格 KPI 里已经不存在;这里钉的是「订单真的落到了 Executor Session
-    // 的事实里」:提交提示或 journal 里的 filled 记录。
-    await expect(root).toContainText(/订单已提交|Order submitted|filled/i);
+    // 提交提示会消失，直接核对会话中的成交。
+    await expect(root).toContainText(/Recent fills|最近成交/i);
     // 成交明细在「成交历史」页签里。
     await page.locator('[data-view-tab="fills"]').click();
     await expect(root).toContainText(/BTC\/USDT/);

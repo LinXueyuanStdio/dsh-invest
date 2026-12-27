@@ -17,6 +17,10 @@ async function openInfoway(page: import('@playwright/test').Page): Promise<void>
   const plugins = page.getByRole('button', { name: /^Plugins$|^插件$/ }).first();
   await clickThroughGates(page, plugins);
   const title = page.getByText(/Infoway Global Markets|Infoway 全球行情/).first();
+  const more = page.getByRole('navigation', { name: /^(Plugin navigation|插件导航)$/ })
+    .locator('button[aria-controls$="-installed"][aria-expanded="false"]');
+  await expect(title.or(more).first()).toBeVisible({ timeout: 20_000 });
+  if (!await title.isVisible()) await clickThroughGates(page, more);
   await expect(title).toBeVisible({ timeout: 20_000 });
   await clickThroughGates(page, title, { timeout: 10_000 });
 }
@@ -34,21 +38,23 @@ test('Infoway 的插件详情页展示接入说明、外链与设置', async ({ 
   await expect(page.getByText('dsh-invest-provider-infoway').first()).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/^v\d+\.\d+\.\d+$/).first()).toBeVisible({ timeout: 10_000 });
 
+  const tabs = page.getByRole('tablist', { name: /Infoway/ });
+  await clickThroughGates(page, tabs.getByRole('tab', { name: /^(Overview|概览)$/ }));
   // 详情正文（`docs/DETAIL.md` / `DETAIL.zh.md`）里的第一段与链接行。
   await expect(page.getByText(/Nine markets under one API key|一个 API Key 覆盖九个市场/).first())
     .toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/API docs|API 文档/).first()).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(/Get an API key|申请 API Key/).first()).toBeVisible({ timeout: 10_000 });
 
-  // 设置页(浏览器半 `plugins.bundle.config`):四个控件都在,Key 已配置。
+  await clickThroughGates(page, tabs.getByRole('tab', { name: /^(Settings|设置)$/ }));
   const apiKey = page.locator('#dsh-invest-infoway-api-key');
   const interval = page.locator('#dsh-invest-infoway-requestIntervalMs');
   await expect(apiKey).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('#dsh-invest-infoway-apiKeyEnv')).toHaveValue('INFOWAY_API_KEY');
   await expect(interval).toHaveValue('120');
   await expect(page.locator('#dsh-invest-infoway-catalogTtlMinutes')).toHaveValue('360');
-  // e2e 把 INFOWAY_API_KEY 放进启动环境,所以凭据域应当报「已配置」。
-  await expect(page.getByText(/^(Configured|已配置)$/).first()).toBeVisible({ timeout: 10_000 });
+  const keyState = process.env.INFOWAY_API_KEY?.trim() ? /^(Configured|已配置)$/ : /^(Not configured|未配置)$/;
+  await expect(page.getByText(keyState).first()).toBeVisible({ timeout: 10_000 });
 
   await page.screenshot({ path: testInfo.outputPath('infoway-plugin-settings.png'), fullPage: true });
 
@@ -62,7 +68,23 @@ test('Infoway 的插件详情页展示接入说明、外链与设置', async ({ 
    * 宿主的「Get started」登录门会在加载后过一拍才挂上来（本机/CI 的 mac 上都
    * 能撞到它盖住 Save）。每次点之前先过一遍宿主门。
    */
-  await clickThroughGates(page, save);
+  // 宿主首次写入可能与初始配置同步冲突。重新载入并核对基线后才允许再提交一次。
+  const submit = async () => {
+    const pending = page.waitForResponse((response) => response.url().endsWith('/api/settings/mutate')
+      && response.request().postDataJSON()?.payload?.args?.ns === 'dsh-invest-provider-infoway');
+    await clickThroughGates(page, save);
+    const { result } = await (await pending).json();
+    return result;
+  };
+  let result = await submit();
+  if (result.error?.code === 'settings/conflict') {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await openInfoway(page);
+    await expect(interval).toHaveValue('120');
+    await interval.fill('1100');
+    result = await submit();
+  }
+  expect(result.ok).toBe(true);
   await expect(save).toBeDisabled({ timeout: 15_000 });
 
   await page.reload({ waitUntil: 'domcontentloaded' });

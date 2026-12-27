@@ -56,6 +56,13 @@ export function traceSockets(page: Page): {
   mux(): SocketTrace[];
 } {
   const all: SocketTrace[] = [];
+  // DSH 启动时可能整页重载。旧文档被销毁时 Chromium 不保证派发 socket close。
+  // 只在主文档真正换页时划分记录，保留单页路由切换期间打开的所有连接。
+  page.on('response', (response) => {
+    const request = response.request();
+    if (request.isNavigationRequest() && request.resourceType() === 'document'
+      && response.ok() && response.frame() === page.mainFrame()) all.length = 0;
+  });
   page.on('websocket', (socket) => {
     const trace: SocketTrace = { url: socket.url(), frames: 0, texts: [], sentTexts: [], req: 0, res: 0, closed: false };
     all.push(trace);

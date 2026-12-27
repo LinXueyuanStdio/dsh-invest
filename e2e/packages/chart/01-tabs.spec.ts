@@ -99,6 +99,15 @@ test.describe('US 图表标签页', () => {
     await layoutRowAction(page, dialog, renamedSlug!, /打开|Open/);
     await expect(tabs(page)).toHaveCount(before + 1, { timeout: 15_000 });
 
+    // 等宿主保存当前布局再导入，避免两个切换请求交错落盘。
+    const activeLayout = () => page.evaluate(async () => {
+      const prefix = 'dsh-invest:session-workspace:';
+      const session = Object.keys(localStorage).find((key) => key.startsWith(prefix))?.slice(prefix.length);
+      const headers = session ? { 'x-dsh-invest-session': session } : undefined;
+      return (await (await fetch('/dsh-invest/charts', { headers })).json()).active;
+    });
+    await expect.poll(activeLayout).toBe(renamedSlug);
+
     // 导入朋友的 chart.json：确认页必须先说清会跑几个脚本。
     const menu2 = await openMenu(page);
     await menu2.locator('[data-role="import"]').click();
@@ -113,6 +122,8 @@ test.describe('US 图表标签页', () => {
     await page.screenshot({ path: testInfo.outputPath('charts-import-confirm.png'), fullPage: true });
     await importDialog.locator('.dsh-invest-charts-import-confirm').click();
     await expect(tabs(page)).toHaveCount(before + 2, { timeout: 20_000 });
+    await expect.poll(activeLayout).toBe('friend-chart');
+    await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toBeVisible();
     expect(await chartSlugs()).toContain('friend-chart');
 
     // 删除导入的那张：进回收站，标签条上消失。
@@ -124,6 +135,7 @@ test.describe('US 图表标签页', () => {
     const trash = await readdir(join(workspace(), '.dsh', 'invest', 'charts', '.trash'));
     expect(trash.some((name) => name.startsWith('friend-chart-'))).toBe(true);
 
+    await expect.poll(activeLayout).toBe(renamedSlug);
     // 刷新：上次看的那张（改名后重新打开的那张）仍是 active。
     await page.reload({ waitUntil: 'domcontentloaded' });
     await dismissStartupGates(page);

@@ -1027,7 +1027,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       }
     }
     const tabs = MARKET_ORDER
-      .filter((key) => byMarket.has(key))
+      // 未声明地区的股票仍可从「全部」搜索，不能把它们当成独立的市场。
+      .filter((key) => key !== 'equity' && byMarket.has(key))
       .map((key) => ({
         id: key,
         venues: [...new Set(byMarket.get(key)!)].sort(),

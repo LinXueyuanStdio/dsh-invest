@@ -29,7 +29,7 @@ interface DetailMuxMock {
 const detailMuxMocks = new WeakMap<Page, DetailMuxMock[]>();
 const detailMuxRoutes = new WeakSet<Page>();
 const DETAIL_SECTION_BY_DATASET: Readonly<Record<string, MockedSection>> = {
-  'dsh-invest:detail-news': 'news',
+  [DETAIL_SCENES.news]: 'news',
   [DETAIL_SCENES.profile]: 'profile',
 };
 

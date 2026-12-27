@@ -37,6 +37,7 @@ interface SceneView {
   readonly next: string | null;
   readonly candidates: readonly {
     readonly source: string;
+    readonly blocked: boolean;
     readonly lastSampleAt: number | null;
     readonly lastError: { readonly code: string; readonly at: number; readonly evidence?: string } | null;
   }[];
@@ -185,7 +186,18 @@ function watchSceneSource(page: Page, scene: string) {
       }
     });
   });
-  return { saw: (source: string) => sources.has(source), errorCode: (message: string) => errors.get(message) };
+  return {
+    saw: (source: string) => sources.has(source),
+    errorCode: (message: string) => errors.get(message),
+    evidenceFor(source: string) {
+      for (const message of errors.keys()) {
+        if (!message.startsWith(source + ':')) continue;
+        const evidence = upstreamEvidence(message);
+        if (evidence) return evidence;
+      }
+      return undefined;
+    },
+  };
 }
 
 /** 钉住一个源（`source: null` 回到自动）。 */
@@ -274,7 +286,9 @@ async function pinnedUpstreamFailure(
   } else {
     await expectPrimaryValues(panel);
   }
-  const evidence = candidate.lastError.evidence ?? upstreamEvidence(reason);
+  // 熔断后最新错误可能只剩冷却提示。只接受本次页面订阅中同场景、同源的上游证据。
+  const evidence = candidate.lastError.evidence ?? upstreamEvidence(reason)
+    ?? (candidate.blocked ? watched.evidenceFor(one.source) : undefined);
   if (!evidence || !['rate-limited', 'upstream-error'].includes(code)) return undefined;
   return `${one.source} 本轮采样 ${code}，${reason ? '可重试' : '保留已验证的旧数据'}，${evidence}`;
 }

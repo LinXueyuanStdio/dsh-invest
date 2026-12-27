@@ -100,14 +100,18 @@ test.describe('US-MUX-1 一个页面只维护一条 mux socket', () => {
     const liveMux = (): number => sockets.mux().filter((one) => !one.closed).length;
     await expect.poll(liveMux, { timeout: 15_000 }).toBe(1);
 
+    const original = sockets.mux().find((one) => !one.closed);
     // 切到别的宿主 tab 再回来：面板会先隐藏再可见。
     const nav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
     await nav.click();
     await expect(page.locator('.dsh-invest-nav-item[data-nav-id="watchlist"]')).toBeVisible();
     await page.locator('.dsh-invest-nav-item[data-nav-id="watchlist"]').click();
     await expect(page.getByTestId('watchlist-surface').last()).toBeVisible({ timeout: 20_000 });
-    await page.waitForTimeout(1_500);
-
+    await expect.poll(async () => page.evaluate(async () => {
+      const health = await (await fetch('/dsh-invest/health')).json();
+      return health.mux.sockets;
+    })).toBe(1);
     expect(liveMux()).toBe(1);
+    expect(sockets.mux().find((one) => !one.closed)).toBe(original);
   });
 });

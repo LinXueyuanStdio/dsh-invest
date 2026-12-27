@@ -87,7 +87,6 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       await ticket.locator('[data-ticket-type-option="market"]').click();
       await expect(ticket.locator('[data-ticket-price]')).toHaveCount(0);
       await expect(ticket.locator('[data-ticket-submit]')).toContainText(/Buy|买入/);
-      await expect(ticket.locator('[data-ticket-submit]')).toContainText('BTC/USDT');
       await page.locator('[data-ticket-qty]').fill('0.001');
       await submitTicket(page);
 

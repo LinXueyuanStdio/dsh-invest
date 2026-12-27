@@ -196,7 +196,7 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
     expect(seededScript.data?.['revision']).toBe(1);
 
     const submit = async (name: string, args: Record<string, unknown>): Promise<void> => {
-      const result = await action(page, token, workspace, sessionId, 'executor.submit', {
+      const result = await action<ActionReceipt>(page, token, workspace, sessionId, 'executor.submit', {
         executorSessionId,
         name,
         target: { kind: 'compose' },
@@ -205,7 +205,8 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
         admission: 'next-step',
         args,
       });
-      if (!result.ok) throw new Error(`executor.submit ${name} ${result.code ?? ''}: ${result.message ?? ''}`);
+      const receipt = result.ok ? result.result : result;
+      if (!receipt.ok) throw new Error(`executor.submit ${name} ${receipt.code ?? ''}: ${receipt.message ?? ''}`);
     };
 
     await submit('script.write', {
