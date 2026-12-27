@@ -58,6 +58,9 @@ runs:
     - name: 用户故事（${{ inputs.suite }}）
       shell: bash
       run: |
+        # 缓存来自另一台 runner，旧写锁的 PID 可能恰好在本机存活。
+        # 只清理当前 job 恢复的副本，此时尚未启动 DSH。
+        rm -f .e2e-cache/lake/.writer.lock
         mkdir -p artifacts/e2e
         set -o pipefail
         pnpm run e2e:run 2>&1 | tee artifacts/e2e/e2e.log
