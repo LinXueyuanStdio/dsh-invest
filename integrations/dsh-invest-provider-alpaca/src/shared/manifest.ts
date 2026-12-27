@@ -1,5 +1,6 @@
 /** Alpaca 的 venue：美股 history。 */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { ExecutionFacet, VenueManifest } from 'dsh-invest';
 import type { AlpacaAuth } from '../host/auth.ts';
@@ -22,7 +23,7 @@ export function alpacaManifests(options: {
   /** 传入合并后的 paper/testnet/live 执行切面；不传时与历史行为一样只注册本地 paper。 */
   readonly execution?: ExecutionFacet;
 }): VenueManifest[] {
-  return [{
+  return [withDailyLake({
     id: SOURCE_ID,
     display: SOURCE_LABEL,
     description: SOURCE_DESCRIPTION,
@@ -46,5 +47,5 @@ export function alpacaManifests(options: {
       execution: options.execution
         ?? cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: alpacaSymbolOf }),
     },
-  }];
+  }, { weightPerMinute: 20 })];
 }

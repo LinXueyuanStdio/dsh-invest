@@ -17,14 +17,13 @@ import { acquireWriterLock, readWriterPid, type WriterLock } from './lock.ts';
 import { lakeRoot, marketKeyOf } from './paths.ts';
 import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reconcile.ts';
 import { createScheduler, type Scheduler } from './scheduler.ts';
-import { isTradableStatus } from './instrument.ts';
+import { isTradableStatus, loadMarketSymbols } from './instrument.ts';
 import type { CatalogSnapshot } from '../../shared/invest/catalog.ts';
 import { closeStateDbs } from './state.ts';
 import { healthMap, impossibleForMarket, type MarketHealth } from './health.ts';
 import { projectIntent } from './projections.ts';
 import {
   createIntent,
-  type Intent,
   readIntents,
   removeIntent,
 } from './intents.ts';
@@ -183,11 +182,12 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
      */
     const cache = ensureCache();
     const cached = cache === undefined ? [] : cache.instrumentsOf(venue, marketType);
-    const rows = cached.length > 0 ? cached : await driver.bars.listInstruments();
-    const symbols = rows
+    const symbols = cached
       .filter((instrument) => isTradableStatus(instrument.status))
       .map((instrument) => instrument.symbol);
     if (symbols.length > 0) return [...new Set(symbols)].sort();
+    const live = await loadMarketSymbols(venue, marketType, driver.bars, cache, now);
+    if (live.length > 0) return live;
     const snapshot = options.catalog?.()?.snapshotFor(venue, marketType);
     if (snapshot === undefined) return [];
     const fallback: string[] = [];

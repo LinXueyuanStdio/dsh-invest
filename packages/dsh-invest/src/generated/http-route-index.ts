@@ -86,6 +86,7 @@ export const HTTP_ROUTE_INDEX = [
   "GET /dsh-invest/lake/coverage",
   "GET /dsh-invest/lake/markets",
   "GET /dsh-invest/lake/markets/:venue/:marketType/coverage",
+  "POST /dsh-invest/lake/markets/:venue/:marketType/coverage",
   "GET /dsh-invest/lake/markets/:venue/:marketType/symbols",
   "GET /dsh-invest/lake/missing-checks",
   "POST /dsh-invest/lake/missing-checks",

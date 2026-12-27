@@ -1,5 +1,6 @@
 /** Finnhub 的 venue：美股目录 / K 线 / 报价 / 详情。 */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import type { FinnhubAuthOptions } from '../host/auth.ts';
@@ -33,7 +34,7 @@ export interface FinnhubManifestOptions {
  * @returns 美股 venue。
  */
 export function stockManifest(options: FinnhubManifestOptions): VenueManifest {
-  return {
+  return withDailyLake({
     id: SOURCE_ID,
     display: SOURCE_LABEL,
     description: SOURCE_DESCRIPTION,
@@ -59,7 +60,7 @@ export function stockManifest(options: FinnhubManifestOptions): VenueManifest {
       detail: finnhubDetailFacet(options),
       stream: finnhubTradesFacet({ auth: options.auth, markets: ['stock'] }),
     },
-  };
+  }, { weightPerMinute: 20 });
 }
 
 /**

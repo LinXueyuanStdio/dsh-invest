@@ -115,6 +115,15 @@ const REQUEST: CreateDownloadInput = {
 describe('downloads api', () => {
   afterEach(() => { setSessionId(undefined); });
 
+  it('在同一市场覆盖率路由读取和补索引', async () => {
+    const { api, calls } = apiWith(200, { ...ENVELOPE, overall: { done: 1, total: 2, pct: 50 } });
+    await api.getMarketCoverage('a b', 'spot');
+    await expect(api.indexMarketCoverage('a b', 'spot')).resolves.toMatchObject({ overall: { pct: 50 } });
+    expect(calls[0]?.url).toBe('/dsh-invest/lake/markets/a%20b/spot/coverage');
+    expect(calls[1]?.url).toBe(calls[0]?.url);
+    expect(calls[1]?.init?.method).toBe('POST');
+  });
+
   it('POST /downloads/static 带 session header，202 返回 intentId', async () => {
     setSessionId('session-a');
     const { api, calls } = apiWith(202, { ...ENVELOPE, intent: INTENT });

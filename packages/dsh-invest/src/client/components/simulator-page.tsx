@@ -13,8 +13,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Search } from 'lucide-react';
-import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Menu, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { DownloadsApi, InstallationView, MarketView } from '../downloads-api.ts';
+import { usableMarket, useDownloadMarkets } from './downloads/use-download-markets.ts';
 import type { ExecutorInfo } from '../trading-api.ts';
 import { getShell } from '../shell.ts';
 import type { SourcesClient } from '../sources-store.ts';
@@ -29,6 +30,7 @@ export interface SimulatorPageProps {
   /** 数据源目录读面；缺省时走 `getShell()?.sources`，再缺省退回 venue id。 */
   readonly sources?: SourcesClient;
   readonly onBack: () => void;
+  readonly filters?: { current: SimulatorFilters | undefined };
   /** 进入单个品种的数据台账。 */
   readonly onOpenData: (row: InstallationView) => void;
   /**
@@ -49,7 +51,9 @@ export interface SimulatorPageProps {
 }
 
 /** 状态筛选。 */
-type StatusFilter = 'all' | 'ready' | 'needs' | 'never';
+const FILTERS = ['all', 'downloadable', 'ready', 'needs', 'never', 'online'] as const;
+type StatusFilter = typeof FILTERS[number];
+export interface SimulatorFilters { query: string; filter: StatusFilter }
 
 /** 一个安装行的一句话状态。 */
 function statusOf(t: Translate, row: InstallationView): {
@@ -97,7 +101,7 @@ interface PluginGroup {
 }
 
 /** 一个市场的稳定键；venue 与 marketType 的 id 不含 `::`。 */
-function marketKeyOf(row: InstallationView): string {
+function marketKeyOf(row: Pick<MarketView, 'venue' | 'marketType'>): string {
   return `${row.venue}::${row.marketType}`;
 }
 
@@ -106,16 +110,20 @@ function marketKeyOf(row: InstallationView): string {
  * @param props - 见 {@link SimulatorPageProps}。
  * @returns 页面。
  */
-export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData, executors, executorsHasNext, executorsLoading, executorsError, onLoadMoreExecutors }: SimulatorPageProps): ReactElement {
+export function SimulatorPage({ t, api, filters, sources: sourcesFace, onBack, onOpenData, executors, executorsHasNext, executorsLoading, executorsError, onLoadMoreExecutors }: SimulatorPageProps): ReactElement {
   const [rows, setRows] = useState<readonly InstallationView[]>([]);
   const [readOnly, setReadOnly] = useState(false);
   const [sources, setSources] = useState<readonly PluginSourceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<StatusFilter>('all');
+  const [query, setQuery] = useState(filters?.current?.query ?? '');
+  const [filter, setFilter] = useState<StatusFilter>(filters?.current?.filter ?? 'all');
+  const [filterOpen, setFilterOpen] = useState(false);
   // 市场名录（标的规模 / kinds / timeframes 的唯一来源）与未建索引时的实时标的数。
-  const [marketInfo, setMarketInfo] = useState<ReadonlyMap<string, MarketView>>(new Map());
+  const { list, error: marketError, retry } = useDownloadMarkets(api);
+  const marketInfo = useMemo(() => new Map(list?.markets.map((market) => [marketKeyOf(market), market])), [list]);
+  const canDownload = useCallback((row: InstallationView) => usableMarket(marketInfo.get(marketKeyOf(row))), [marketInfo]);
+  const isReadOnly = readOnly || list?.readOnly === true;
   const [liveSymbols, setLiveSymbols] = useState<ReadonlyMap<string, number>>(new Map());
   /** 列表底部的「加载更多」哨兵：进入视口就取下一页。 */
   const moreRef = useRef<HTMLButtonElement | null>(null);
@@ -132,14 +140,8 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
   }, [executorsHasNext, executorsLoading, onLoadMoreExecutors]);
 
   /*
-   * 合并「从未下载过的执行器」：/executors 里声明为 paper、但安装行里还没有执行器 id 的，
-   * 补成 state='new' 的空行（0 标的、0 覆盖），让用户能看到并点进补齐。
-   */
-  /*
-   * 执行器完整列表（/executors 的 paper 部分）是主表；安装行只是其中「有湖数据」的
-   * 那部分的状态。没有安装行的执行器补成 state='new' 空行；反过来，有安装行但
-   * /executors 里没有对应执行器的市场（如 Binance COIN-M）不在这里出现 —— 它没有
-   * 下载能力，不该冒充一个可模拟执行器。
+   * /executors 的 paper 部分决定列出哪些执行器。安装行补状态，/lake/markets 决定
+   * 能否下载。仅支持在线行情的执行器也能模拟，不能按下载能力过滤整张表。
    */
   const allRows = useMemo<readonly InstallationView[]>(() => {
     const complete = (executors ?? []).filter((executor) => executor.id.startsWith('paper:'));
@@ -215,31 +217,30 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
   }, [sourcesFace]);
 
   useEffect(() => {
+    const keys = new Set(allRows.map(marketKeyOf));
+    const missing = [...marketInfo.values()].filter((market) => keys.has(marketKeyOf(market))
+      && market.symbolsIndexed === false && usableMarket(market));
     let cancelled = false;
-    void api.listMarkets().then((list) => {
-      if (!cancelled) setMarketInfo(new Map(list.markets.map((market) => [`${market.venue}:${market.marketType}`, market])));
-    }).catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [api]);
-
-  useEffect(() => {
-    const missing = allRows
-      .map((row) => ({ key: `${row.venue}:${row.marketType}`, venue: row.venue, marketType: row.marketType }))
-      .filter(({ key }) => {
-        const market = marketInfo.get(key);
-        return market !== undefined && market.symbolsIndexed !== true;
-      });
-    if (missing.length === 0) return undefined;
-    let cancelled = false;
-    for (const target of missing) {
-      void api.listSymbols({ venue: target.venue, marketType: target.marketType, limit: 1 }).then((page) => {
-        if (!cancelled && page.total > 0) {
-          setLiveSymbols((prev) => new Map(prev).set(target.key, page.total));
+    // 新湖可能有上百个市场待查，给用户点击后的覆盖率和下载请求留出连接。
+    const pending = missing.values();
+    const load = async (): Promise<void> => {
+      for (const market of pending) {
+        if (cancelled) return;
+        const { venue, marketType } = market;
+        const page = await api.listSymbols({ venue, marketType, limit: 1 }).catch(() => undefined);
+        if (!cancelled && page !== undefined && page.total > 0) {
+          setLiveSymbols((prev) => new Map(prev).set(marketKeyOf(market), page.total));
         }
-      }).catch(() => undefined);
-    }
+      }
+    };
+    for (let i = 0; i < Math.min(4, missing.length); i += 1) void load();
     return () => { cancelled = true; };
   }, [allRows, marketInfo, api]);
+
+  const symbolsOf = useCallback((row: InstallationView) => {
+    const key = marketKeyOf(row);
+    return marketInfo.get(key)?.symbols || liveSymbols.get(key) || row.symbolsTotal;
+  }, [marketInfo, liveSymbols]);
 
   const locale: LocaleId = t.locale ?? DEFAULT_LOCALE;
   const sourceOf = useCallback((row: InstallationView): PluginSourceInfo | undefined =>
@@ -263,17 +264,21 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
     return {
       total: allRows.length,
       ready,
-      needs: allRows.length - ready,
+      needs: allRows.filter((row) => canDownload(row) && row.state !== 'installed').length,
       plugins: new Set(allRows.map((row) => pluginLabel(row))).size,
       markets: new Set(allRows.map((row) => `${pluginLabel(row)}::${marketLabel(row)}`)).size,
       products: allRows.length,
-      symbols: allRows.reduce((sum, row) => sum + row.symbolsTotal, 0),
+      // 同一市场的多个执行器共用一份名录。
+      symbols: [...new Map(allRows.map((row) => [marketKeyOf(row), symbolsOf(row)])).values()]
+        .reduce((sum, count) => sum + count, 0),
     };
-  }, [allRows, pluginLabel, marketLabel]);
+  }, [allRows, pluginLabel, marketLabel, canDownload, symbolsOf]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return allRows.filter((row) => {
+      if (filter === 'online' && (!list || canDownload(row))) return false;
+      if (filter !== 'all' && filter !== 'online' && !canDownload(row)) return false;
       if (filter === 'ready' && row.state !== 'installed') return false;
       if (filter === 'needs' && row.state === 'installed') return false;
       if (filter === 'never' && row.state !== 'new') return false;
@@ -281,7 +286,7 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
       return [pluginLabel(row), marketLabel(row), marketTypeLabel(t, row.marketType), row.paperExecutorId]
         .some((value) => value.toLowerCase().includes(needle));
     });
-  }, [allRows, query, filter, pluginLabel, marketLabel, t]);
+  }, [allRows, query, filter, pluginLabel, marketLabel, t, canDownload, list]);
 
   const groups = useMemo<readonly PluginGroup[]>(() => {
     const byPlugin = new Map<string, InstallationView[]>();
@@ -291,8 +296,10 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
       list.push(row);
       byPlugin.set(plugin, list);
     }
-    return [...byPlugin.entries()].map(([plugin, rows]) => ({ plugin, rows }));
-  }, [visible, pluginLabel]);
+    // 可补齐的插件排在前面，组内仍按执行器清单顺序展示。
+    return [...byPlugin.entries()].map(([plugin, rows]) => ({ plugin, rows }))
+      .sort((a, b) => Number(b.rows.some(canDownload)) - Number(a.rows.some(canDownload)));
+  }, [visible, pluginLabel, canDownload]);
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const toggle = (plugin: string): void => {
@@ -311,7 +318,7 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
         <Button size="sm" variant="outline" data-action="back" icon={<ArrowLeft size={12} aria-hidden="true" />} onClick={onBack}>{t('simulator.back')}</Button>
         <h2>{t('simulator.title')}</h2>
       </header>
-      {readOnly ? <p className="dsh-invest-simulator-readonly" role="status">{t('simulator.readOnly')}</p> : null}
+      {isReadOnly ? <p className="dsh-invest-simulator-readonly" role="status">{t('simulator.readOnly')}</p> : null}
 
       <div className="dsh-invest-simulator-summary">
         <div className="dsh-invest-simulator-summary-main">
@@ -333,25 +340,32 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
           <Search size={12} aria-hidden="true" />
           <input type="search" value={query} placeholder={t('simulator.search')} aria-label={t('simulator.search')} onChange={(event) => { setQuery(event.target.value); }} />
         </label>
-        <select className="dsh-invest-simulator-filter" aria-label={t('simulator.filter.all')} value={filter} onChange={(event) => { setFilter(event.target.value as StatusFilter); }}>
-          <option value="all">{t('simulator.filter.all')}</option>
-          <option value="ready">{t('simulator.filter.ready')}</option>
-          <option value="needs">{t('simulator.filter.needs')}</option>
-          <option value="never">{t('simulator.filter.never')}</option>
-        </select>
+        <Menu portal open={filterOpen} selectedId={filter} onClose={() => setFilterOpen(false)}
+          items={FILTERS.map((id) => ({ id, label: t(`simulator.filter.${id}`) }))}
+          onSelect={(id) => { setFilter(id as StatusFilter); setFilterOpen(false); }}
+          anchor={<Button className="dsh-invest-simulator-filter" size="sm" variant="outline"
+            aria-haspopup="menu" aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)}>
+            {t(`simulator.filter.${filter}`)}<ChevronDown size={12} aria-hidden />
+          </Button>} />
       </div>
 
       {error === undefined ? null : <div className="dsh-invest-downloads-error" role="alert"><p>{error}</p></div>}
+      {marketError === undefined ? null : (
+        <div className="dsh-invest-downloads-error" role="alert">
+          <p>{t('simulator.marketError', { message: marketError })}</p>
+          <Button size="sm" variant="outline" data-action="retry-markets" onClick={retry}>{t('data.retry')}</Button>
+        </div>
+      )}
       {executorsError === undefined ? null : <div className="dsh-invest-downloads-error" role="alert"><p>{executorsError}</p></div>}
       {loading ? <p className="dsh-invest-downloads-placeholder">{t('simulator.loading')}</p> : null}
 
-      {!loading && rows.length === 0 && error === undefined ? (
+      {!loading && allRows.length === 0 && !executorsLoading && error === undefined ? (
         <div className="dsh-invest-downloads-empty">
           <p className="dsh-invest-downloads-empty-title">{t('simulator.empty')}</p>
         </div>
       ) : null}
 
-      {!loading && rows.length > 0 ? (
+      {!loading && allRows.length > 0 ? (
         <div className="dsh-invest-simulator-table-wrap">
           <table className="dsh-invest-simulator-table">
             <thead>
@@ -386,6 +400,11 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
                   </tr>,
                   ...(expanded ? group.rows.map((row) => {
                     const status = statusOf(t, row);
+                    const market = marketInfo.get(marketKeyOf(row));
+                    const downloadable = usableMarket(market);
+                    const symbols = symbolsOf(row);
+                    const expected = downloadable ? symbols * market.kinds.length * market.timeframes.length : 0;
+                    const coverage = expected > 0 ? Math.min(100, Math.round((row.seriesDone / expected) * 100)) : row.coveragePct;
                     return (
                       <tr key={row.id} className="dsh-invest-simulator-row" data-installation={row.id} data-state={row.state} data-executor={row.paperExecutorId}>
                         <td>
@@ -394,29 +413,27 @@ export function SimulatorPage({ t, api, sources: sourcesFace, onBack, onOpenData
                             <small>{marketLabel(row)} · {row.paperExecutorId}</small>
                           </div>
                         </td>
-                        {(() => {
-                          const key = `${row.venue}:${row.marketType}`;
-                          const market = marketInfo.get(key);
-                          const live = liveSymbols.get(key);
-                          const symbols = market === undefined ? undefined : (market.symbols > 0 ? market.symbols : (live !== undefined && live > 0 ? live : undefined));
-                          const kinds = market?.kinds.length ?? 0;
-                          const tfs = market?.timeframes.length ?? 0;
-                          const expected = symbols === undefined ? 0 : symbols * kinds * tfs;
-                          const coverage = expected > 0 ? Math.round((row.seriesDone / expected) * 100) : row.coveragePct;
-                          return [
-                            <td key="symbols" className="dsh-invest-simulator-symbols">{symbols === undefined ? '—' : `${symbols.toLocaleString()} ${t('simulator.summary.symbols')}`}</td>,
-                            <td key="coverage">
+                        <td className="dsh-invest-simulator-symbols">{symbols > 0 ? t('simulator.symbols', { count: symbols.toLocaleString() }) : '—'}</td>
+                        {downloadable ? (
+                          <>
+                            <td>
                               <div className="dsh-invest-simulator-coverage">
                                 <span><i style={{ width: `${coverage}%` }} /></span>
                                 <b>{coverage}%</b>
                               </div>
-                            </td>,
-                          ];
-                        })()}
-                        <td><Tag tone={status.tone}>{status.label}</Tag></td>
-                        <td>
-                          <Button size="sm" variant={status.primary ? 'primary' : 'outline'} data-action="open-data" onClick={() => { onOpenData(row); }}>{status.action}</Button>
-                        </td>
+                            </td>
+                            <td><Tag tone={status.tone}>{status.label}</Tag></td>
+                            <td>
+                              <Button size="sm" variant={status.primary && !isReadOnly ? 'primary' : 'outline'} data-action="open-data" onClick={() => { if (filters) filters.current = { query, filter }; onOpenData(row); }}>{isReadOnly ? t('simulator.action.view') : status.action}</Button>
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td colSpan={3}>{list === undefined
+                              ? t(marketError === undefined ? 'simulator.wait' : 'simulator.unavailable')
+                              : <><Tag tone="neutral">{t('simulator.online')}</Tag> {t('simulator.noDownload')}</>}</td>
+                          </>
+                        )}
                       </tr>
                     );
                   }) : []),

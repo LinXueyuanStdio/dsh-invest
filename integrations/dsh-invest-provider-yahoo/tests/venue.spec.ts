@@ -2,8 +2,41 @@ import { describe, expect, it } from 'vitest';
 import type { EgressPort, HistoryQuery } from 'dsh-invest';
 import { YahooError } from '../src/host/parse.ts';
 import { yahooHistoryFacet } from '../src/host/venue.ts';
+import { yahooManifests } from '../src/shared/manifest.ts';
 
 const NOW = Date.UTC(2026, 10, 25, 12);
+
+it.each([
+  ['hk', '2026-02-17'], ['jp', '2026-01-01'], ['kr', '2026-07-17'],
+  ['tw', '2026-02-12'], ['in', '2026-01-26'],
+])('日线下载沿用 %s 市场的休市日', (market, date) => {
+  const venue = yahooManifests().find((entry) => entry.id === 'yahoo.' + market)!;
+  const holidays = venue.facets.lake!.caps.calendars?.['stock']?.holidays;
+  expect(holidays).toContain(date);
+  expect(holidays).not.toContain('2026-12-24');
+  expect(holidays?.some((day) => day.startsWith('2027-'))).toBe(true);
+});
+
+it('美股日线可按目录下载单日，保留收盘数据，限流不记为空页', async () => {
+  const port = fakePort(() => ({ status: 200, body: bodyFrom([{ t: NOW, close: 101 }]) }));
+  const lake = yahooManifests().find((venue) => venue.id === 'yahoo.us')!.facets.lake!;
+  const reserved = lake.map!.ticker!('CON');
+  expect(reserved).not.toBe('CON');
+  expect(lake.map!.canonical!(reserved)).toBe('CON');
+  const driver = lake.create(port);
+  if (!('bars' in driver)) throw new Error('expected one driver');
+  expect(driver).toMatchObject({ timeframes: ['1d'], calendar: { timezone: 'America/New_York' } });
+  expect(await driver.bars.listInstruments()).toContainEqual(expect.objectContaining({ symbol: 'AAPL' }));
+  const date = Date.UTC(2026, 10, 25);
+  const request = {
+    venue: 'yahoo.us', marketType: 'stock', kind: 'trade', tf: '1d',
+    symbol: 'AAPL', from: date, to: date, limit: 1,
+  } as const;
+  expect((await driver.bars.fetchBars(request)).records).toMatchObject([{ eventTime: date, close: 101 }]);
+  await expect(driver.bars.fetchBars({ ...request, tf: '1m' })).rejects.toThrow();
+  expect(driver.bars.classifyError(new Error('HTTP 429'))).toEqual({ kind: 'rate-limit' });
+  expect(port.calls).toHaveLength(1);
+});
 
 /** 造一个带 `count` 根、每根 `stepMs` 的响应。 */
 /** 用显式的行造响应（去重/裁剪用）。 */

@@ -119,7 +119,7 @@ export function createFortytwoHistory(options: HistoryOptions = {}): HistoryFace
       }
       const points = parseOhlc(response.body);
       if (points === undefined) {
-        throw new FortyTwoError('upstream-error', '42 OHLC 的形状不认识（缺 data 数组）');
+        throw new FortyTwoError('upstream-error', '42 OHLC 的形状不认识（缺 data 数组或价格点无效）');
       }
       const byTime = new Map<number, Bar>();
       for (const point of points) {

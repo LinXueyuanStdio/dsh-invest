@@ -2,12 +2,13 @@
  * `fortytwo` venue 的 manifest：一个身份 + 五个切面。
  *
  * 仅本地模拟盘（不调用链上合约）；不声明 `stream`
- * （没有公开 WS）；不声明 `lake`（还没验证回填价值）；不声明 `snapshot`（价格走
+ * （没有公开 WS）；支持日线下载；不声明 `snapshot`（价格走
  * 批量 `quote`）。
  *
  * @module dsh-invest-provider-fortytwo/shared/manifest
  */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { createFortytwoCatalog } from '../host/catalog.ts';
@@ -45,7 +46,7 @@ export function fortytwoManifests(options: FortytwoManifestOptions = {}): readon
   const base = options.base;
   const pages = options.pages;
   const now = options.now;
-  return [{
+  return [withDailyLake({
     id: VENUE_ID,
     plugin: PLUGIN_NAME,
     display: VENUE_LABEL,
@@ -87,5 +88,5 @@ export function fortytwoManifests(options: FortytwoManifestOptions = {}): readon
         ...(now === undefined ? {} : { now }),
       }),
     },
-  }];
+  }, { weightPerMinute: 20, emptyIsVerified: true })];
 }

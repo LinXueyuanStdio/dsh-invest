@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-ecb/shared/manifest
  */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { ecbFxCatalogFacet } from '../host/fx-catalog.ts';
@@ -21,7 +22,7 @@ const FX_CLOCK = Object.freeze({
 
 /** `ecb.fx` 的注册项。 */
 export function ecbManifests(): readonly VenueManifest[] {
-  return [{
+  return [withDailyLake({
     id: ECB_FX_VENUE,
     display: { zh: 'ECB 外汇参考汇率', en: 'ECB FX reference rates' },
     description: {
@@ -49,5 +50,5 @@ export function ecbManifests(): readonly VenueManifest[] {
         },
       }),
     },
-  }];
+  }, { weightPerMinute: 20, emptyIsVerified: true })];
 }

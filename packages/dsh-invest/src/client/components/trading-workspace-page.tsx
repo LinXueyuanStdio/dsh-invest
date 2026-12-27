@@ -34,7 +34,7 @@ import { SettingsDialog, type SettingsDialogTab } from './settings-dialog.tsx';
 import { StrategyList } from './strategy-list.tsx';
 import { StrategyWizard } from './strategy-wizard.tsx';
 import type { SourceMeta } from './strategy-wizard-source-picker.tsx';
-import { SimulatorPage } from './simulator-page.tsx';
+import { SimulatorPage, type SimulatorFilters } from './simulator-page.tsx';
 import { SimulatorDataPage } from './simulator-data-page.tsx';
 import { TradingHeader, type TradingHeaderAction } from './trading-header.tsx';
 
@@ -217,6 +217,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    * 切路由就没有「回到策略」的入口。manager 与单执行器台账共用这一层开关。
    */
   const [simulatorOpen, setSimulatorOpen] = useState(false);
+  const simulatorFilters = useRef<SimulatorFilters | undefined>(undefined);
   const [simulatorRow, setSimulatorRow] = useState<InstallationView | undefined>(undefined);
   const [availableInstallations, setAvailableInstallations] = useState<readonly InstallationView[] | undefined>(undefined);
   /** 插件声明的全部本地模拟执行器；管理页用它补「从未下载过」的空行。 */
@@ -888,6 +889,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         {/* 管理页/台账有自己的返回与标题；不要再套策略面包屑。 */}
         {simulatorRow === undefined ? (
           <SimulatorPage
+            filters={simulatorFilters}
             t={t}
             api={simulatorApi}
             executors={executorPager.executors}
@@ -903,6 +905,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           />
         ) : (
           <SimulatorDataPage
+            executorPager={executorPager}
             t={t}
             executors={executorPager.executors}
             api={simulatorApi}

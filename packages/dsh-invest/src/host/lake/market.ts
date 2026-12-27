@@ -162,14 +162,14 @@ export function lastClosedBar(market: Market, tf: Timeframe, now: number): numbe
   if (isAlwaysOpen(calendar)) return Math.floor(now / tfMs) * tfMs - tfMs;
 
   const timezone = calendar.timezone;
-  const holidays = new Set(calendar.holidays);
+  const isClosed = closedDays(calendar);
   const sessions = sortedSessions(calendar, tf);
   const today = localDayAt(timezone, now);
 
   if (tf === '1d') {
     for (let offset = 0; offset <= MAX_LOOKBACK_DAYS; offset += 1) {
       const day = addLocalDays(today, -offset);
-      if (holidays.has(dayKey(day))) continue;
+      if (isClosed(day)) continue;
       const lastClose = sessions.at(-1);
       if (lastClose === undefined) break;
       if (epochOfLocal(timezone, day, lastClose.close) <= now) {
@@ -188,7 +188,7 @@ export function lastClosedBar(market: Market, tf: Timeframe, now: number): numbe
 
   for (let offset = 0; offset <= MAX_LOOKBACK_DAYS; offset += 1) {
     const day = addLocalDays(today, -offset);
-    if (holidays.has(dayKey(day))) continue;
+    if (isClosed(day)) continue;
     for (let index = sessions.length - 1; index >= 0; index -= 1) {
       const session = sessions[index]!;
       const open = epochOfLocal(timezone, day, session.open);
@@ -222,12 +222,12 @@ export function barOpenAtOrBefore(market: Market, tf: Timeframe, at: number): nu
   if (isAlwaysOpen(calendar)) return Math.floor(at / tfMs) * tfMs;
 
   const timezone = calendar.timezone;
-  const holidays = new Set(calendar.holidays);
+  const isClosed = closedDays(calendar);
   const sessions = sortedSessions(calendar, tf);
   const today = localDayAt(timezone, at);
   for (let offset = 0; offset <= MAX_LOOKBACK_DAYS; offset += 1) {
     const day = addLocalDays(today, -offset);
-    if (holidays.has(dayKey(day))) continue;
+    if (isClosed(day)) continue;
     for (let index = sessions.length - 1; index >= 0; index -= 1) {
       const session = sessions[index]!;
       const open = epochOfLocal(timezone, day, session.open);
@@ -300,12 +300,12 @@ export function openRanges(market: Pick<Market, 'calendar'>, range: TimeRange, t
   if (isAlwaysOpen(calendar)) return [{ from: start, to: range.to }];
 
   const timezone = calendar.timezone;
-  const holidays = new Set(calendar.holidays);
+  const isClosed = closedDays(calendar);
   const sessions = sortedSessions(calendar, tf);
   const lastDay = localDayAt(timezone, range.to);
   const out: { from: number; to: number }[] = [];
   for (let day = localDayAt(timezone, start); compareLocalDays(day, lastDay) <= 0; day = addLocalDays(day, 1)) {
-    if (holidays.has(dayKey(day))) continue;
+    if (isClosed(day)) continue;
     for (const session of sessions) {
       const from = Math.max(start, epochOfLocal(timezone, day, session.open));
       // 收盘那一毫秒已经不归这段 session（闭整数区间的精确右端），与 `barCoverEnd` 同口径。
@@ -347,6 +347,7 @@ function normalizeCalendar(input: MarketCalendar): MarketCalendar {
     sessions,
     holidays,
     ...(input.hourlyAlignment === undefined ? {} : { hourlyAlignment: input.hourlyAlignment }),
+    ...(input.weekdaysOnly ? { weekdaysOnly: true, openDates: input.openDates ?? [] } : {}),
     ...(input.firstDay === undefined ? {} : { firstDay: input.firstDay }),
   };
 }
@@ -382,8 +383,20 @@ function sortedSessions(calendar: MarketCalendar, tf?: Timeframe): SessionBounds
     .sort((left, right) => left.open - right.open);
 }
 
+function closedDays(calendar: MarketCalendar): (day: LocalDay) => boolean {
+  const holidays = new Set(calendar.holidays);
+  const exceptions = new Set(calendar.openDates);
+  return (day) => {
+    const key = dayKey(day);
+    if (holidays.has(key)) return true;
+    if (!calendar.weekdaysOnly || exceptions.has(key)) return false;
+    const weekday = new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay();
+    return weekday === 0 || weekday === 6;
+  };
+}
+
 function isAlwaysOpen(calendar: MarketCalendar): boolean {
-  if (calendar.holidays.length > 0) return false;
+  if (calendar.weekdaysOnly || calendar.holidays.length > 0) return false;
   if (calendar.sessions.length !== 1) return false;
   const session = calendar.sessions[0]!;
   return session.open === '00:00' && session.close === '24:00';

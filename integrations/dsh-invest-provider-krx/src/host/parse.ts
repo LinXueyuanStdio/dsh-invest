@@ -8,6 +8,7 @@
  */
 
 import type { Bar } from 'dsh-invest';
+import { KrxError } from './errors.ts';
 import { STOCK_MARKETS } from '../shared/descriptor.ts';
 
 const DAY = 86_400_000;
@@ -128,14 +129,19 @@ export function pricePageOf(body: unknown): PricePage {
   const code = typeof header['resultCode'] === 'string' ? header['resultCode'] : '';
   const message = typeof header['resultMsg'] === 'string' ? header['resultMsg'] : '';
   const payload = (record['body'] ?? {}) as Record<string, unknown>;
-  const total = numberOf(payload['totalCount']) ?? 0;
+  const totalRaw = payload['totalCount'];
+  const total = typeof totalRaw === 'number' || (typeof totalRaw === 'string' && /^\d+$/.test(totalRaw))
+    ? Number(totalRaw) : NaN;
   const items = (payload['items'] ?? {}) as Record<string, unknown>;
   const raw = items['item'];
   const rows = Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw];
 
+  if (code === '00' && (!Number.isSafeInteger(total) || total < rows.length || (total > 0 && rows.length === 0))) {
+    throw new KrxError('upstream-error', '公共数据门户日线记录数无效');
+  }
   const byTime = new Map<number, Bar>();
   for (const entry of rows) {
-    if (typeof entry !== 'object' || entry === null) continue;
+    if (typeof entry !== 'object' || entry === null) throw new KrxError('upstream-error', '公共数据门户日线记录无效');
     const row = entry as Record<string, unknown>;
     const time = dayMsOf(row['basDt']);
     const open = numberOf(row['mkp']);
@@ -143,7 +149,7 @@ export function pricePageOf(body: unknown): PricePage {
     const low = numberOf(row['lopr']);
     const close = numberOf(row['clpr']);
     if (time === undefined || open === undefined || high === undefined
-      || low === undefined || close === undefined) continue;
+      || low === undefined || close === undefined) throw new KrxError('upstream-error', '公共数据门户日线字段不完整');
     const volume = numberOf(row['trqu']);
     byTime.set(time, {
       eventTime: time as unknown as Bar['eventTime'],

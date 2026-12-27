@@ -14,11 +14,12 @@ import { readChecks } from '../../../src/host/lake/checks.ts';
 import type { InstrumentFile } from '../../../src/host/lake/instrument.ts';
 import { createIntent, readIntents, removeIntent } from '../../../src/host/lake/intents.ts';
 import { createMarket } from '../../../src/host/lake/market.ts';
+import { writeCalendar } from '../../../src/host/lake/calendar.ts';
 import { partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { listSeries } from '../../../src/host/lake/reconcile.ts';
 import { readSettlements, settleOnce, settlementsPath } from '../../../src/host/lake/settlements.ts';
 import { recordBars } from '../../../src/host/lake/record.ts';
-import { stateDbFor } from '../../../src/host/lake/state.ts';
+import { closeStateDbs, stateDbFor } from '../../../src/host/lake/state.ts';
 import { sweepCompaction } from '../../../src/host/lake/sweep.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { seriesForIntent, symbolsOfIntent, type SeriesResolverDeps } from '../../../src/host/lake/series.ts';
@@ -67,6 +68,7 @@ let tmpRoot = '';
 const openCaches: LakeCache[] = [];
 afterEach(async () => {
   for (const cache of openCaches.splice(0)) cache.close();
+  closeStateDbs();
   if (tmpRoot !== '') await rm(tmpRoot, { recursive: true, force: true });
   tmpRoot = '';
 });
@@ -1177,6 +1179,128 @@ describe('lake 事实读接口', () => {
     const partial = fakeRes();
     await handleLakeRoute(req('GET', '/lake/coverage?venue=binance&marketType=usdm'), partial, '/lake/coverage', deps);
     expect(partial.status).toBe(400);
+  });
+
+  it('市场补索引后保留近期下载的覆盖率，不要求从纪元开始有数据', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const deps = lakeDeps(root, cache);
+    const market = { venue: 'binance', marketType: 'usdm' };
+    cache.replaceInstruments([{
+      ...market, schemaVersion: 1, symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: NOW - DAY }],
+    }], NOW);
+    await recordBars({ root, cache, warn: () => {}, now: () => NOW },
+      { ...market, symbol: 'AAA', kind: 'trade', tf: '1h' },
+      [bar(NOW - HOUR, 1, 1, 1, 1)]);
+    const route = '/lake/markets/binance/usdm/coverage';
+    for (const method of ['POST', 'GET']) {
+      const res = fakeRes();
+      await handleLakeRoute(req(method, route), res, route, deps);
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body).overall).toEqual({ done: 1, total: 2, pct: 50 });
+    }
+    const locked = fakeRes();
+    await handleLakeRoute(req('POST', route), locked, route, { ...deps, readOnly: () => true });
+    expect(locked.status).toBe(409);
+  });
+
+  it.each([false, true])('同日跨过 48 小时水位后重算就绪数，保留历史核查结果（含缺段 %s）', async (withGap) => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const market = { venue: 'binance', marketType: 'usdm' };
+    const deps = lakeDeps(root, cache, {
+      market: () => createMarket({ ...market, kinds: ['trade'], timeframes: ['1h'], calendar: ALWAYS_OPEN_CALENDAR }),
+    });
+    cache.replaceInstruments([{
+      ...market, schemaVersion: 1, symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: NOW - 3 * DAY }],
+    }], NOW);
+    const last = NOW - 47 * HOUR;
+    const times = withGap ? [last - 2 * HOUR, last] : [last];
+    await recordBars({ root, cache, warn: () => {}, now: () => NOW },
+      { ...market, symbol: 'AAA', kind: 'trade', tf: '1h' },
+      times.map((at) => bar(at, 1, 1, 1, 1)));
+    const route = '/lake/markets/binance/usdm/coverage';
+    for (const hours of [0, 1, 2]) {
+      const res = fakeRes();
+      const ready = hours <= 1;
+      await handleLakeRoute(req(hours === 0 ? 'POST' : 'GET', route), res, route, { ...deps, now: () => NOW + hours * HOUR });
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toMatchObject({
+        historyChecked: true,
+        overall: { done: ready ? 1 : 0, total: 1, pct: ready ? 100 : 0 },
+        gaps: ready && !withGap ? [] : [{ tf: '1h', symbols: 1, segments: withGap ? 1 : 0 }],
+      });
+    }
+  });
+
+  it('日线末端已就绪仍报告内部缺段，补索引和缓存读取的标的数一致', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const market = { venue: 'binance', marketType: 'usdm' };
+    const deps = lakeDeps(root, cache, {
+      market: () => createMarket({ ...market, kinds: ['trade'], timeframes: ['1d'], calendar: ALWAYS_OPEN_CALENDAR }),
+    });
+    const last = Math.floor(NOW / DAY) * DAY - DAY;
+    cache.replaceInstruments([{
+      ...market, schemaVersion: 1, symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: last - 4 * DAY }],
+    }], NOW);
+    await recordBars({ root, cache, warn: () => {}, now: () => NOW },
+      { ...market, symbol: 'AAA', kind: 'trade', tf: '1d' },
+      [bar(last - 2 * DAY, 1, 1, 1, 1), bar(last, 1, 1, 1, 1)]);
+    const route = '/lake/markets/binance/usdm/coverage';
+    for (const method of ['POST', 'GET']) {
+      const res = fakeRes();
+      await handleLakeRoute(req(method, route), res, route, deps);
+      expect(res.status).toBe(200);
+      const { overall, gaps } = JSON.parse(res.body);
+      expect(overall).toEqual({ done: 1, total: 1, pct: 100 });
+      expect(gaps).toMatchObject([{ kind: 'trade', tf: '1d', symbols: 1, segments: 1 }]);
+    }
+    const later = fakeRes();
+    await handleLakeRoute(req('GET', route), later, route, { ...deps, now: () => NOW + 2 * DAY });
+    expect(JSON.parse(later.body)).toMatchObject({
+      historyChecked: true, overall: { done: 0 }, gaps: [{ symbols: 1, segments: 1 }],
+    });
+    const dir = seriesDir(root, { ...market, symbol: 'AAA', kind: 'trade', tf: '1d' });
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, partName(last - DAY, last - DAY)), 'corrupt');
+    const unreadable = fakeRes();
+    await handleLakeRoute(req('POST', route), unreadable, route, deps);
+    expect(unreadable.status).toBe(503);
+    const retry = fakeRes();
+    await handleLakeRoute(req('GET', route), retry, route, deps);
+    expect(JSON.parse(retry.body).historyChecked).toBe(false);
+  });
+
+  it.each(['inactive', 'openSaturday'])('安装列表和市场覆盖率使用相同的在市标的与生效日历 %s', async (scenario) => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const market = { venue: 'binance', marketType: 'usdm' };
+    const now = Date.UTC(2026, 0, 5, 8);
+    const calendar = { timezone: 'UTC', sessions: [{ open: '09:00', close: '17:00' }], holidays: [], weekdaysOnly: true };
+    const deps = lakeDeps(root, cache, {
+      now: () => now,
+      market: () => createMarket({ ...market, kinds: ['trade'], timeframes: ['1d'], calendar }),
+    });
+    await createIntent(root, { ...market, target: { kind: 'range', from: now - 7 * DAY, to: now - DAY },
+      selector: { kind: 'list', symbols: ['AAA'], frozen: true }, kinds: ['trade'], tfs: ['1d'] }, now);
+    cache.replaceInstruments(['AAA', 'BBB'].map((symbol) => ({
+      ...market, schemaVersion: 1 as const, symbol, status: symbol === 'AAA' ? 'TRADING' : 'INACTIVE',
+      listings: [{ validFrom: now - 10 * DAY }],
+    })), now);
+    if (scenario === 'openSaturday') {
+      await writeCalendar(root, market, [{ ...market, date: '2026-01-03', isOpen: true }]);
+    }
+    await recordBars({ root, cache, warn: () => {}, now: () => now },
+      { ...market, symbol: scenario === 'inactive' ? 'BBB' : 'AAA', kind: 'trade', tf: '1d' },
+      [bar(Date.UTC(2026, 0, 2), 1, 1, 1, 1)]);
+    const route = '/lake/markets/binance/usdm/coverage';
+    const coverage = fakeRes();
+    await handleLakeRoute(req('GET', route), coverage, route, deps);
+    expect(JSON.parse(coverage.body).overall).toEqual({ done: 0, total: 1, pct: 0 });
+    const rows = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/installations'), rows, '/lake/installations', deps);
+    expect(JSON.parse(rows.body).installations).toMatchObject([{ symbolsTotal: 1, symbolsDone: 0, seriesDone: 0 }]);
   });
 
   it('markets 带标的数/能力/日历/健康；symbols 支持搜索与分页', async () => {

@@ -11,6 +11,7 @@ import {
   type CalendarRow,
 } from '../../../src/host/lake/calendar.ts';
 import type { MarketCalendar } from '../../../src/host/lake/venues/types.ts';
+import { openRanges } from '../../../src/host/lake/market.ts';
 
 const market = { venue: 'binance', marketType: 'usdm' };
 const HEADER = CALENDAR_COLUMNS.join(',');
@@ -31,6 +32,22 @@ function row(over: Partial<CalendarRow> = {}): CalendarRow {
 }
 
 describe('lake calendar（交易日历 CSV）', () => {
+  it('周末单日日线默认休市，日历文件可指定临时开市', async () => {
+    await makeRoot();
+    const base: MarketCalendar = {
+      timezone: 'Asia/Shanghai', sessions: [{ open: '09:30', close: '15:00' }],
+      weekdaysOnly: true, holidays: [],
+    };
+    const saturday = Date.UTC(2026, 0, 3);
+    const range = { from: saturday, to: saturday };
+    expect(openRanges({ calendar: base }, range, '1d')).toEqual([]);
+    await writeCalendar(root, market, [row({ date: '2026-01-03', isOpen: true })]);
+    const calendar = await readCalendar(root, market, base);
+    expect(openRanges({ calendar }, range, '1d')).toEqual([range]);
+    const sunday = saturday + 86_400_000;
+    expect(openRanges({ calendar }, { from: sunday, to: sunday }, '1d')).toEqual([]);
+  });
+
   it('没有文件时沿用注册日历；连注册日历都没有就是 7×24', async () => {
     await makeRoot();
     const base: MarketCalendar = {

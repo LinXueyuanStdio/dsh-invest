@@ -3,6 +3,7 @@ import type { EgressPort, HistoryQuery } from 'dsh-invest';
 import { ecbFxCatalogFacet } from '../src/host/fx-catalog.ts';
 import { aggregateRateBars, ecbFxHistoryFacet } from '../src/host/fx-history.ts';
 import { ecbFxAccepts, ECB_FX_PAIRS } from '../src/shared/fx.ts';
+import { ecbManifests } from '../src/shared/manifest.ts';
 
 const CSV_HEADER = 'KEY,TIME_PERIOD,OBS_VALUE';
 
@@ -66,6 +67,24 @@ describe('ecb.fx 目录', () => {
 });
 
 describe('ecb.fx 日线', () => {
+  it('湖驱动通过同一份目录和两条汇率序列下载交叉盘', async () => {
+    const { port, urls } = fakePort({ USD: USD_CSV, JPY: JPY_CSV });
+    const driver = ecbManifests()[0]!.facets.lake!.create(port);
+    if (!('bars' in driver)) throw new Error('expected one driver');
+    expect(await driver.bars.listInstruments()).toContainEqual(expect.objectContaining({
+      venue: 'ecb.fx', marketType: 'fx', symbol: 'USDJPY',
+    }));
+    const date = Date.UTC(2026, 10, 19);
+    const page = await driver.bars.fetchBars({
+      venue: 'ecb.fx', marketType: 'fx', symbol: 'USDJPY', kind: 'trade', tf: '1d',
+      from: date, to: date + 86_400_000, limit: 2,
+    });
+    expect(urls).toHaveLength(2);
+    expect(page.records).toHaveLength(1);
+    expect(page.records[0]!.close).toBeCloseTo(150);
+    expect(page.records[0]!.eventTime).toBe(date);
+  });
+
   it('history 平面按源拆开，不和盘中外汇混组', () => {
     expect(ecbFxHistoryFacet().caps.planes).toEqual({ fx: 'fx:ecb' });
   });

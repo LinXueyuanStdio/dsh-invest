@@ -7,9 +7,10 @@
  * @module dsh-invest-provider-yahoo/shared/manifest
  */
 
+import { withDailyLake } from 'dsh-invest-history-lake';
 import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
-import { CN_MARKET_HOLIDAYS, US_MARKET_HOLIDAYS } from './calendar.ts';
+import { ASIA_MARKET_HOLIDAYS, CN_MARKET_HOLIDAYS, US_MARKET_HOLIDAYS } from './calendar.ts';
 import {
   SOURCE_DESCRIPTION,
   type YahooMarket,
@@ -52,6 +53,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
   hk: {
     id: 'yahoo.hk',
+    holidays: ASIA_MARKET_HOLIDAYS.hk,
     label: { zh: 'Yahoo 港股', en: 'Yahoo HK' },
     display: { zh: '港股', en: 'Hong Kong stocks' },
     timezone: 'Asia/Hong_Kong',
@@ -67,6 +69,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
   jp: {
     id: 'yahoo.jp',
+    holidays: ASIA_MARKET_HOLIDAYS.jp,
     label: { zh: 'Yahoo 日股', en: 'Yahoo Japan' },
     display: { zh: '日股', en: 'Japan equities' },
     timezone: 'Asia/Tokyo',
@@ -74,6 +77,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
   kr: {
     id: 'yahoo.kr',
+    holidays: ASIA_MARKET_HOLIDAYS.kr,
     label: { zh: 'Yahoo 韩股', en: 'Yahoo Korea' },
     display: { zh: '韩股', en: 'Korea equities' },
     timezone: 'Asia/Seoul',
@@ -81,6 +85,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
   tw: {
     id: 'yahoo.tw',
+    holidays: ASIA_MARKET_HOLIDAYS.tw,
     label: { zh: 'Yahoo 台股', en: 'Yahoo Taiwan' },
     display: { zh: '台股', en: 'Taiwan equities' },
     timezone: 'Asia/Taipei',
@@ -88,6 +93,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
   in: {
     id: 'yahoo.in',
+    holidays: ASIA_MARKET_HOLIDAYS.in,
     label: { zh: 'Yahoo 印度股', en: 'Yahoo India' },
     display: { zh: '印度股', en: 'India equities' },
     timezone: 'Asia/Kolkata',
@@ -236,5 +242,5 @@ export function yahooManifests(): VenueManifest[] {
       history: chartHistory('eu', europeanSymbol, { planes: { stock: 'stock:eu' } }),
     },
   };
-  return [...stocks, index, indexWorld, europe, ...additionalMarkets()];
+  return [...stocks.map((venue) => withDailyLake(venue, { weightPerMinute: 20 })), index, indexWorld, europe, ...additionalMarkets()];
 }
