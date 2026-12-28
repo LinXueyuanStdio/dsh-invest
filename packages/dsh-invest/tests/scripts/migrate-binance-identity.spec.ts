@@ -43,7 +43,7 @@ describe('一次性 Binance 身份迁移', () => {
     const { collectFiles } = await import('../../scripts/migrate-binance-identity.mjs');
     expect((await collectFiles(root)).length).toBe(1);
     execFileSync(process.execPath, ['scripts/migrate-binance-identity.mjs', root, '--write'], {
-      cwd: new URL('../..', import.meta.url).pathname,
+      cwd: new URL('../..', import.meta.url),
       stdio: 'ignore',
     });
     const migrated = JSON.parse(await readFile(file, 'utf8'));

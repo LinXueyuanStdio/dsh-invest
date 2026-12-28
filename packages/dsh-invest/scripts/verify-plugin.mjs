@@ -23,7 +23,9 @@ import { execFileSync } from 'node:child_process';
 import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pnpmCommand } from '../../../scripts/release/process.mjs';
 
+const [pnpm, ...pnpmArgs] = pnpmCommand();
 const failures = [];
 
 /**
@@ -240,7 +242,7 @@ console.log('打包内容:');
 function packTarball() {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-invest-pack-'));
   try {
-    execFileSync('pnpm', ['pack', '--pack-destination', dir], { stdio: 'ignore' });
+    execFileSync(pnpm, [...pnpmArgs, 'pack', '--pack-destination', dir], { stdio: 'ignore' });
     const name = readdirSync(dir).find((one) => one.endsWith('.tgz'));
     if (name === undefined) return null;
     return { path: join(dir, name), size: statSync(join(dir, name)).size };
@@ -259,7 +261,7 @@ try {
    * 这也顺手去掉了 npm 时代那行 `--registry=https://registry.npmjs.org/`:
    * 它是为了绕开"本机 npm 配置指向镜像时 pack 会做多余注册表探测"。
    */
-  const raw = execFileSync('pnpm', ['pack', '--dry-run', '--json'], {
+  const raw = execFileSync(pnpm, [...pnpmArgs, 'pack', '--dry-run', '--json'], {
     encoding: 'utf8', maxBuffer: 16 << 20,
   });
   const parsed = JSON.parse(raw);

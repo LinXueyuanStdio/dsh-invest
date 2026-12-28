@@ -10,6 +10,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { pnpmCommand } from '../../../scripts/release/process.mjs';
 
 const failures = [];
 
@@ -37,7 +38,8 @@ console.log('打包内容:');
 
 let files = null;
 try {
-  const raw = execFileSync('pnpm', ['pack', '--dry-run', '--json'], {
+  const [pnpm, ...pnpmArgs] = pnpmCommand();
+  const raw = execFileSync(pnpm, [...pnpmArgs, 'pack', '--dry-run', '--json'], {
     encoding: 'utf8', maxBuffer: 16 << 20,
   });
   const parsed = JSON.parse(raw);

@@ -15,6 +15,7 @@
 
 import { access, readdir, readFile, rename, copyFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /** 报价资产；长的在前（`FDUSD` 先于 `USD`）。 */
 const QUOTES = [
@@ -159,6 +160,6 @@ async function main() {
   console.log(`${write ? '已改写' : '需要改写'} ${changed} 个文件。${write ? '' : ' 加 --write 落盘。'}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await main();
 }
