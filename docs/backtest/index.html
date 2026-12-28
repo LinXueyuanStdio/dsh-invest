@@ -262,7 +262,11 @@ td,th{min-width:0;padding:4px}
 #actionFilter :is(input,select){padding:8px 10px;background:white;border:1px solid #b6cac1;border-radius:5px;min-width:0;font:inherit;font-size:14px;color:var(--ink)}
 #actionFilter input{flex:1 1 215px}
 #actionFilter output{font:14px var(--mono);color:var(--teal)}
-#actionRows small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
+#jointquant-audit th:first-child{width:23%}
+#jointquant-audit td:nth-child(2){width:36%}
+#executor-additions th:first-child{width:22%}
+@media(max-width:760px){#jointquant-audit th:first-child,#jointquant-audit td:nth-child(2),#executor-additions th:first-child{width:auto}}
+#jointquant-audit small,#actionRows small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
 #actionRows th:first-child{width:31%}
 #actionRows td:nth-child(2){width:25%}
 #actionRows code{padding:0;background:none;font-size:14px}
@@ -572,6 +576,7 @@ interface ExecutorSessionView {
 <tr><th scope="row">订阅或取消</th><td data-label="使用的动作">executor.subscribe、executor.unsubscribe</td><td data-label="与 ExecutorSessionApi 的关系">现有快捷动作代 Agent 提交 compose 动作。扩展订阅归属到策略实例，也可直接 submit 同名会话动作。</td></tr>
 <tr><th scope="row">交易或发消息</th><td data-label="使用的动作">executor.submit</td><td data-label="与 ExecutorSessionApi 的关系">沿用 submit 和 actionId。下单、撤单来自目标动作清单。拟增加 compose 动作 message.send，支持定向发送、回复和显式广播。</td></tr>
 <tr><th scope="row">补查与对账</th><td data-label="使用的动作">executor.events、executor.reconcile</td><td data-label="与 ExecutorSessionApi 的关系">按需调用现有可选方法 events、reconcile。有疑问时主动请求对账，再读快照。</td></tr>
+<tr><th scope="row">按单查证与账务核对</th><td data-label="使用的动作">拟新增 executor.orders、executor.fills、executor.ledger</td><td data-label="与 ExecutorSessionApi 的关系">在同一执行会话内补查订单、逐笔成交与资金流水。各目标按能力开放，详见<a href="#executor-gaps">执行器补充清单</a>。</td></tr>
 <tr><th scope="row">解除关联</th><td data-label="使用的动作">executor.unlink</td><td data-label="与 ExecutorSessionApi 的关系">扩展 unlink，显式指定 strategy 对象。策略可解除自身，用户或关联 Agent 可解除指定实例。省略对象的原有 Agent 语义不扩展到策略。</td></tr>
 </tbody></table></div>
 <p>会话密钥只开放上述与目标相关的能力。创建或停止执行会话、关联其他 Agent、审批实盘订单和管理密钥仍由宿主控制。策略身份调用 link 或 unlink 缺少策略对象时直接拒绝。</p>
@@ -665,19 +670,40 @@ dsh-invest call executor.reconcile --json --args '{"executorSessionId":"es_demo"
 <ol>
 <li><strong>启动。</strong> 副本读取服务地址、executorSessionId 和会话 EXECUTOR_SESSION_API_KEY，按<a href="#transport">第一步协议</a>调用 <code>executor.link</code>，声明策略实例并指定 <code>expectedMode: "paper"</code>。查询账户和动作清单，校验目标。连接失败或环境不符时停止交易。</li>
 <li><strong>生成意图。</strong> 保留策略加载、预热、自有行情、<code>generate_signals</code> 和 <code>build_order_intents</code>。用执行会话的实际持仓填充 <code>paper_positions</code>，避免按本地模拟仓位做下一轮判断。</li>
-<li><strong>提交与回报。</strong> 将初始轮和后续行情循环中的 <code>execute_intent</code> 统一改为调用 <code>executor.submit</code>。移除本地 <code>PaperExecutor</code> 撮合和直连交易所的写入分支。保存意图与 actionId 的对应关系，收到实际成交后再更新持仓计划。</li>
+<li><strong>提交与回报。</strong> 将初始轮和后续行情循环中的 <code>execute_intent</code> 统一改为调用 <code>executor.submit</code>。移除本地 <code>PaperExecutor</code> 撮合和直连交易所的写入分支。提交前保存意图、actionId 和 clientOrderId 的对应关系，收到实际成交后再更新持仓计划。</li>
 <li><strong>重连。</strong> 沿用实例 ID，主动查询未决动作、订单和成交。不要沿用原脚本在查单失败时自动补发订单的分支。确认失败后由策略决定是否重提。</li>
 </ol>
-<p>下面按原客户端的调用点核对副本需要的能力。涉及账户或合约规则时，以所选执行器实际提供的字段为准。</p>
-<div class="scroll"><table class="stack"><thead><tr><th scope="col">原调用</th><th scope="col">适配到执行会话</th><th scope="col">必须验证</th></tr></thead><tbody>
-<tr><th scope="row">get_account、get_position_risk、get_position_mode</th><td data-label="适配到执行会话">snapshot 的账户、保证金、持仓和持仓模式</td><td data-label="必须验证">核对币种、可用与冻结余额、多空方向和单位。缺字段显式报能力缺口。</td></tr>
-<tr><th scope="row">get_exchange_info、get_leverage_bracket</th><td data-label="适配到执行会话">executor.market、executor.order_form 与目标动作约束</td><td data-label="必须验证">核对价格精度、数量步长、最小金额和杠杆限制。缺少必要的分档规则时报告缺项。</td></tr>
-<tr><th scope="row">get_open_orders、get_income_history</th><td data-label="适配到执行会话">从快照筛选未结订单，按执行事件核对费用、资金费和已实现盈亏</td><td data-label="必须验证">核对时间范围与记录完整性。缺失账务明细时不能按零收入或零费用处理。</td></tr>
-<tr><th scope="row">post_order、query_order</th><td data-label="适配到执行会话">executor.submit 提交 order.place，随后查 inbox、订单状态和事件</td><td data-label="必须验证">保存原客户单号与宿主动作、委托的映射。超时先查，不能让原重试分支再次 post_order。</td></tr>
-<tr><th scope="row">get_account_trades</th><td data-label="适配到执行会话">按委托关联成交明细，按成交 ID 去重</td><td data-label="必须验证">验证部分成交、费用、分页和事件序号。只读最新 20 条会漏单。</td></tr>
-<tr><th scope="row">cancel_all_open_orders</th><td data-label="适配到执行会话">枚举该账户标的下的未结订单，逐笔提交 order.cancel 并核销</td><td data-label="必须验证">批量撤单会影响共享账户的其他参与者。逐笔结果可能不同，不能声称原子成功。</td></tr>
-<tr><th scope="row">change_leverage</th><td data-label="适配到执行会话">先查动作能力和真实杠杆</td><td data-label="必须验证">创建时填写 leverage 无法证明支持运行中改杠杆。如无对应能力，显式拒绝或让策略停下等待配置。</td></tr>
+<h4 id="executor-gaps">Executor 需要补什么</h4>
+<p>先区分两个验收目标。<strong>跑通 Paper</strong> 要能按目标模拟账户的余额、持仓和交易规则生成订单，查明每笔委托的结果，断线后继续下一轮。<strong>保留原脚本的全部交易功能</strong> 还要支持杠杆准备、双向持仓、全账户挂单检查和资金流水。原脚本的部分调用只发生在 <code>dry_run</code> 或 <code>live</code> 分支。基础 Paper 验收通过后，仍需逐项验证这些可选功能。</p>
+<p>下面是接口提案。读取沿用 <code>ExecutorSessionApi</code> 和宿主已有的读取扩展，写入统一走 <code>executor.submit</code> 和会话队列。WS、REST、CLI 共用相同的参数与错误语义。<a href="#actionRows">已注册动作清单</a>只列当前实现。</p>
+<div class="scroll"><table class="stack" id="executor-additions"><thead><tr><th scope="col">交付项</th><th scope="col">执行器侧改动</th><th scope="col">何时需要</th></tr></thead><tbody>
+<tr><th scope="row">账户与持仓<br><code>executor.snapshot</code></th><td data-label="执行器侧改动">扩展账户与持仓视图。区分配置值与当前生效值，返回观测时间、余额和持仓的完整性、实际持仓模式。按标的返回当前杠杆，空仓也可查。双向模式分别返回多空两条仓位。</td><td data-label="何时需要">Paper 首轮和重连要能确认账户状态。固定单向模式可由 Paper 明确声明。双向和动态杠杆按策略要求启用。</td></tr>
+<tr><th scope="row">交易规则<br><code>executor.order_form</code></th><td data-label="执行器侧改动">扩展现有表单，按订单类型给出数量单位、步长、最小量、最小名义金额及价格约束。按需返回账户适用的杠杆档位，每档包含最大杠杆和名义金额上限，标明计价币种。</td><td data-label="何时需要">Paper 校验实际使用的单型。策略可自带公开规则，执行器仍须按自己的规则校验订单。按档限仓时必须能查档位。</td></tr>
+<tr><th scope="row">查单与挂单<br><code>executor.orders</code></th><td data-label="执行器侧改动">拟新增读取。按账户、标的、<code>clientOrderId</code> 查单，包含已终结委托。也可按账户列出未结单，可选标的过滤。区分会话记录与账户全量，返回来源、更新时间和覆盖范围。</td><td data-label="何时需要">Paper 要能在丢失响应和重启后查单。全账户检查及按标的撤单还需要完整挂单列表。</td></tr>
+<tr><th scope="row">成交明细<br><code>executor.fills</code></th><td data-label="执行器侧改动">拟新增读取。按账户、标的和订单标识分页查成交，返回稳定成交 ID、关联单号、时间、量、价、手续费与币种，区分逐笔明细与累计值。</td><td data-label="何时需要">Paper 能从本会话账本补齐成交。需要精确费用时，执行器须提供费用明细或明确报告缺项。</td></tr>
+<tr><th scope="row">资金流水<br><code>executor.ledger</code></th><td data-label="执行器侧改动">拟新增读取。按账户和时间范围分页，返回流水 ID、时间、类型、币种、有符号金额及可选标的。覆盖已实现盈亏、交易费用、资金费和外部转入转出。</td><td data-label="何时需要">启用原脚本的账户流水核验、剔除外部资金变动的收益与风控时必需。</td></tr>
+<tr><th scope="row">单独调杠杆<br><code>account.setLeverage</code></th><td data-label="执行器侧改动">拟新增可选目标动作。输入标的、目标倍数，按账户排队，返回生效结果。策略随后读回该标的的实际杠杆。沿用现有风险控制与实盘审批。</td><td data-label="何时需要">需要下单前单独调整并核验杠杆时。固定杠杆 Paper 只需声明并验证实际值。</td></tr>
 </tbody></table></div>
+<p><strong>发现与失败。</strong> 拟在 <code>executor.snapshot</code> 按账户列出支持的读取范围和可选字段。写动作仍按 <code>executor.actions</code> 的完整目标和输入约束判断。三项新增查询都带 <code>executorSessionId</code> 和 <code>accountId</code>，按需指定 <code>instrument</code>。分页结果给出下一页游标、覆盖区间和完整性。区分不支持、暂时查不到、结果不完整和确认无记录。必需能力缺失时，副本列出账户、标的和缺项，停止依赖该数据的操作。不得把缺页当作空仓、查单超时当作未下单或缺失费用当作零。</p>
+<p><strong>实现边界。</strong> Paper 读本会话的撮合与账务记录，Testnet 和 Live 由对应 Provider 查询和归一化。优先复用现有投影、<code>orderStatus</code>、<code>openOrders</code> 和账户摘要。核心只承载通用字段。交易所的签名、原始字段和分页规则留在 Provider，Python 副本负责转换为框架对象。</p>
+
+<h4 id="jointquant-calls">原客户端的调用点逐项核对</h4>
+<p>核对的是本机 <code>scripts/paper_trading.py</code>（文件 Git 对象前缀 <code>478f38f3</code>）与 dsh-invest 已提交版本 <code>0c1da3cda</code>。<code>BinanceFuturesClient</code> 定义了 12 个公开方法，脚本直接调用其中 11 个。下表的“已有”指宿主或执行器内部已有相应能力，外部进程仍需<a href="#transport">策略身份和传输接入</a>。</p>
+<div class="scroll"><table class="stack" id="jointquant-audit"><thead><tr><th scope="col">原调用与用途</th><th scope="col">当前能复用什么</th><th scope="col">还差什么</th></tr></thead><tbody>
+<tr><th scope="row"><code>get_account</code><small>账户风控 · 6294</small></th><td data-label="当前能复用什么">Binance 合约快照已映射权益、钱包余额、可用余额、初始保证金和维持保证金到 <code>equity、cash、availableCash、margin、maintenanceMargin</code>。</td><td data-label="还差什么"><strong>补完整性。</strong> 后三项在通用视图中可缺省。标明币种、观测时间与字段是否有效，保留原风控对五项必填数值的检查。</td></tr>
+<tr><th scope="row"><code>get_position_risk</code><small>仓位与杠杆 · 5199、7429</small></th><td data-label="当前能复用什么"><code>PositionView</code> 有数量、均价，可带标记价、未实现盈亏、杠杆和保证金。Binance 合约快照过滤零仓。</td><td data-label="还差什么"><strong>补仓位方向与空仓设置。</strong> 保留同标的不同持仓方向及保证金口径。无仓位时也要能核验该标的杠杆，不能用账户上限代替。</td></tr>
+<tr><th scope="row"><code>get_position_mode</code><small>启动检查 · 10022</small></th><td data-label="当前能复用什么"><code>AccountView.positionMode</code> 来自会话创建配置。部分目标支持写入 <code>account.setPositionMode</code>。</td><td data-label="还差什么"><strong>补实际模式读取。</strong> 区分单向、双向、未知。禁止为了探测模式而发起写操作。</td></tr>
+<tr><th scope="row"><code>get_exchange_info</code><small>实际入口 · 9985</small></th><td data-label="当前能复用什么">此方法没有直接调用点。启动时走独立的 <code>fetch_exchange_info()</code>，筛选可交易永续合约。<code>order_form</code> 已给出单标的部分约束。</td><td data-label="还差什么"><strong>保留自有行情路径。</strong> 不必照搬整张交易所目录。若改由执行器提供，还需可交易状态、合约类型、市价与限价各自的数量规则和价格上下界。</td></tr>
+<tr><th scope="row"><code>get_leverage_bracket</code><small>限仓 · 6823、6970</small></th><td data-label="当前能复用什么">Binance Paper 内部可读取档位，表单可给出杠杆上下限。<code>executor.market</code> 提供行情。</td><td data-label="还差什么"><strong>补分档读取。</strong> 原算法按每个标的的最高杠杆修正目标倍数，再从符合条件的档位计算名义金额上限。单个最大倍数无法还原。</td></tr>
+<tr><th scope="row"><code>change_leverage</code><small>下单前调整 · 7428</small></th><td data-label="当前能复用什么"><code>order.place</code> 可携带杠杆，Binance 合约 Provider 能在下单时调整。</td><td data-label="还差什么"><strong>补独立写入和回读。</strong> 原调用要求先改、再查、匹配后才下单。若目标不支持独立调整且实际倍数不符，停止该笔交易。</td></tr>
+<tr><th scope="row"><code>post_order</code><small>构造与提交 · 6675、6716、7650</small></th><td data-label="当前能复用什么"><code>executor.submit → order.place</code> 已接受客户单号、方向、数量、价格、<code>reduceOnly</code> 和受支持的有效期。Binance 可按账户模式推导持仓方向。</td><td data-label="还差什么"><strong>复用写动作。</strong> 检查市价单和 IOC 限价退出能否执行。验证双向平仓对应正确仓位。排队、受理、成交分别记录，禁止擅自改为普通挂单。</td></tr>
+<tr><th scope="row"><code>query_order</code><small>超时与恢复 · 7707、8685</small></th><td data-label="当前能复用什么">快照有客户单号、场所单号、状态与累计量。<code>order.sync</code> 同步跟踪中的委托，参数里没有单号。</td><td data-label="还差什么"><strong>补按客户单号查单。</strong> 返回原量、累计成交量、成交均价、状态、方向、减仓语义与更新时间。委托限价不能充当成交均价。结果未知时先查证。</td></tr>
+<tr><th scope="row"><code>get_open_orders</code><small>挂单核验 · 6206</small></th><td data-label="当前能复用什么">可筛选快照中已知委托。Provider 内部有 <code>openOrders</code>，普通单与条件单可能来自不同查询。</td><td data-label="还差什么"><strong>补账户范围和完整性。</strong> 支持跨标的或指定标的，说明是否含其他参与者的订单和条件单。某类订单查询失败时明确标记不完整。</td></tr>
+<tr><th scope="row"><code>cancel_all_open_orders</code><small>按标的清理 · 6984、8329</small></th><td data-label="当前能复用什么">已有 <code>order.cancel</code>，可按客户单号逐笔提交。</td><td data-label="还差什么"><strong>由副本组合。</strong> 先列出目标范围，再逐笔撤单、核销、复查剩余订单。共享账户启动时不自动照搬清仓逻辑。逐笔操作不保证原子性。</td></tr>
+<tr><th scope="row"><code>get_account_trades</code><small>手续费 · 7762</small></th><td data-label="当前能复用什么"><code>FillView</code> 有成交 ID、量价和可选费用。Binance 合约 <code>orderStatus</code> 内部查询成交后汇总费用。</td><td data-label="还差什么"><strong>补按单分页。</strong> 暴露实际成交与费用币种。部分成交跨页时按稳定 ID 去重。一次累计状态更新可能包含多笔成交。</td></tr>
+<tr><th scope="row"><code>get_income_history</code><small>资金流水 · 6116</small></th><td data-label="当前能复用什么"><code>history</code> 返回会话活动，<code>executor.events</code> 是诊断事件，<code>reconcile</code> 返回对账统计。</td><td data-label="还差什么"><strong>新增账务读取。</strong> 以流水 ID 和类型去重，按时间窗口补页。需能辨别外部资金变动，不能用权益差额反推流水。</td></tr>
+</tbody></table></div>
+<p>源码核对入口 · <a href="../../packages/api/dsh-invest-executor-api/src/api.ts">ExecutorSessionApi</a>、<a href="../../packages/api/dsh-invest-executor-api/src/view.ts">账户、持仓、订单与成交视图</a>、<a href="../../packages/dsh-invest/src/host/trading/executor-actions.ts">宿主动作与读取扩展</a>、<a href="../../packages/dsh-invest/src/host/trading/executor-adapter.ts">目标动作和订单同步</a>、<a href="../../integrations/dsh-invest-provider-binance/src/host/binance-futures.ts">Binance 合约</a>、<a href="../../integrations/dsh-invest-provider-binance/src/host/binance-usdm-paper.ts">永续 Paper</a>、<a href="../../integrations/dsh-invest-provider-binance/src/host/order-form.ts">订单表单</a>。行号指向上面标注的 Python 文件。</p>
 
 <h4>NautilusTrader</h4>
 <p>按本机 <code>references/nautilus_trader/docs/developer_guide/python_adapters.md</code>，使用该版本 <code>nautilus_trader.live.clients.ExecutionClient</code>。在 <code>_connect</code> 调用 executor.link，<code>_submit_order</code> 与撤单方法转换目标和数量。把委托及成交回执转换为框架事件，使用 <code>_generate_order_status_reports</code>、<code>_generate_fill_reports</code>、<code>_generate_position_status_reports</code> 对账。按需另接 DataClient。回测继续使用框架自己的引擎。</p>
@@ -717,6 +743,9 @@ if local.ready(book):
 <tr><th scope="row">故障恢复</th><td data-label="操作和可复核结果">提交后丢响应，断线期间产生超过一页的事件，重启宿主。进程用原 ID 重连仍只有一条关联，主动查快照、收件箱、事件及必要的对账结果。核对无重复下单、无漏读或重复入账。</td></tr>
 <tr><th scope="row">行情与消息</th><td data-label="操作和可复核结果">一进程订阅执行器已有行情，另一进程只用自有行情。两者都能交易。A1 询问 s1，回复只到 A1。s1 指定 A2 时仅 A2 收到，多 Agent 时省略收件人被拒，显式广播时 A1、A2 各收到一次。验证单 Agent 默认投递、无关联、跨会话拒绝、回复前发件人解绑和重连去重。</td></tr>
 <tr><th scope="row">框架独立</th><td data-label="操作和可复核结果">用无 SDK 单文件客户端和 NautilusTrader 执行适配验证同一协议。另从 JointQuantStrategyEvolution 启动 <a href="#jointquant">scripts/dsh_invest_trading.py</a>，核对初始轮和后续轮的动作、成交及持仓均来自目标 Paper 会话。断连时不得回退到本地撮合或直连交易所下单。</td></tr>
+<tr><th scope="row">账户与规则缺项</th><td data-label="操作和可复核结果">按<a href="#executor-gaps">能力清单</a>检查所选账户。用空仓、实际杠杆与配置不符、缺保证金字段、单型不支持等用例，确认副本能指出具体缺项并停止相关操作。未启用的可选能力不阻断基础 Paper 流程。</td></tr>
+<tr><th scope="row">查单与成交补读</th><td data-label="操作和可复核结果">提交后丢失响应，订单在重连前终结。用预存的客户单号找回订单，核对原量、已成交量、均价与费用。跨页重复读取不重复入账。让另一参与者在撤单期间改变挂单，复查结果须反映实际剩余订单。</td></tr>
+<tr><th scope="row">原脚本的可选功能</th><td data-label="操作和可复核结果">对照<a href="#jointquant-calls">原调用</a>逐项记录支持情况。声明支持时，核验双向平仓、跨杠杆档位的限仓、调杠杆后空仓回读、同一时间多笔流水跨页及外部转账。缺少能力时验证显式拒绝，不能记为该功能已通过。</td></tr>
 <tr><th scope="row">其他环境</th><td data-label="操作和可复核结果">检查 Testnet 与 Live 的能力发现、环境不符拒绝和审批保留。第一步只以 Paper 交易验收，不发实盘单。Managed 只评审接口与启动接线。</td></tr>
 </tbody></table></div>
 <p>验收产物应包括脱敏的协议请求与响应、绑定状态变化、执行事件序列、订单与成交关联表、前后账户快照。每个断言能从这些证据复核。本次仅整理设计，尚未运行这组验收。</p></section>
