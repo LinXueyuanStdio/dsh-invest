@@ -13,32 +13,24 @@ export default defineConfig({
   },
   navigation: {
     sidebar: [
-      { label: "开始", items: ["/", "/data-sources"] },
+      { label: "开始使用", items: ["/", "/workspace", "/faq"] },
+      { label: "看盘与研究", items: ["/data-sources", "/venues", "/watchlist", "/charts"] },
+      { label: "提醒与交易", items: ["/automation", "/trading"] },
+      { label: "数据与隐私", items: ["/privacy", "/compliance"] },
+      { label: "开发插件", items: ["/extend", "/page-tabs", "/chart-provider", "/data-flow"] },
       {
-        label: "工作台",
-        items: ["/workspace", "/charts", "/watchlist", "/trading", "/automation"],
-      },
-      { label: "数据", items: ["/data-flow", "/venues", "/compliance"] },
-      {
-        label: "扩展",
+        label: "接入数据源",
         items: [
-          "/extend",
           "/provider-manifest",
           "/provider-catalog-history",
           "/provider-snapshot-detail",
           "/provider-streams",
-          "/provider-execution",
           "/provider-lake",
-          "/chart-provider",
-          "/page-tabs",
+          "/provider-execution",
         ],
       },
-      { label: "工程", items: ["/testing", "/publishing"] },
-      {
-        label: "参考",
-        items: ["/provider-manifest-fields", "/actions", "/http-routes", "/config"],
-      },
-      { label: "关于", items: ["/faq", "/privacy"] },
+      { label: "测试与发布", items: ["/testing", "/publishing"] },
+      { label: "接口参考", items: ["/provider-manifest-fields", "/actions", "/http-routes", "/config"] },
     ],
   },
   deployment: {

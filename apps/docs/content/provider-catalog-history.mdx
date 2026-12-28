@@ -1,113 +1,63 @@
 ---
-title: 目录与 K 线
-description: 实现 catalog 与 history 切面：列标的、取 K 线、把错误折成契约码。
+title: 标的目录与历史 K 线
+description: 让搜索结果与历史行情使用一致的标的代码，声明真实可用的周期和复权方式，处理请求窗口、成交量缺失、上市前的空数据和上游限流。
 ---
-
-<Frame caption="图表标的搜索：按源筛选目录。">
-  ![图表标的搜索：按源筛选目录。](./_screenshots/09-provider-catalog-history.png)
-</Frame>
 
 ## 目标
 
-`GET /dsh-invest/data/:venue/symbols` 能列出标的，`GET /dsh-invest/data/:venue/bars` 能返回 K 线，图表与自选不需要知道上游长什么样。
+搜索 `600519` 选中腾讯行情后，应能用同一代码读取日线。目录负责列出标的，历史接口负责按市场、周期和时间范围返回 K 线。排查空图时需要分别验证这两步。
 
 ## 要改哪些文件
 
-```text
-src/shared/manifest.ts   给 markets 与 facets.catalog / facets.history 填上 caps
-src/host/catalog.ts      list(market, port) → SymbolRow[]
-src/host/history.ts      fetch(query, port) → { bars }
-src/host/descriptor.ts   周期表、origin、页面大小等常量
-tests/conformance.spec.ts 跑 describeVenue；再补目录/历史的行为用例
-```
-
-取数与解析放在 `src/host/`；`shared/manifest.ts` 只做形状转换，不碰网络。
+以 `integrations/dsh-invest-provider-tencent-finance/` 为例，先读 `src/shared/manifest.ts` 的市场声明，再看 `src/host/facets.ts` 的请求构造、`symbol.ts` 的代码转换和 `parse.ts` 的响应解析。
 
 ## 契约
 
+### 从目录返回可重用的代码
+
+`catalog.list(market, port)` 返回 `SymbolRow[]`。`ticker` 使用来源内部的代码，如 `600519`。只在构造上游请求时补上交易所前缀。提供名称时填 `description`，并在 `catalog.caps` 声明 `names: true`。目录中每个代码都应能被对应的 `markets[].symbols` 接受。
+
+### 声明真实可用的周期
+
+`history.caps` 中的 `timeframes`、`pageSize` 和 `adjust` 都需要填写。下面的声明适用于只提供不复权日线、每页最多 100 根的来源。
+
 ```ts
-const manifest: VenueManifest = {
-  id: 'demo',
-  display: { zh: '演示源', en: 'Demo feed' },
-  markets: [{
-    family: 'stock',
-    display: { zh: 'A 股', en: 'A-shares' },
-    symbols: { matches: (ticker) => /^\d{6}$/.test(ticker) },
-    clock: { timezone: 'Asia/Shanghai', sessions: [{ open: '09:30', close: '15:00' }] },
-  }],
-  facets: {
-    catalog: {
-      caps: { names: true },
-      async list(market, port) {
-        const { body } = await port.fetchJson('https://example.invalid/catalog');
-        return (body as Row[]).map((row) => ({ ticker: row.code, description: row.name }));
-      },
-    },
-    history: {
-      caps: {
-        timeframes: ['1d'],
-        pageSize: 500,
-        adjust: ['none', 'qfq'],
-        notCoveredStatus: [404],
-      },
-      async fetch(query, port) {
-        const { body } = await port.fetchJson(`https://example.invalid/bars?code=${query.series.symbol}`);
-        return { bars: (body as Row[]).map(toBar) };
-      },
-      classifyError: (error) => (isRateLimit(error) ? 'rate-limited' : undefined),
-    },
-  },
+import type { HistoryFacet } from 'dsh-invest';
+
+const caps: HistoryFacet['caps'] = {
+  timeframes: ['1d'],
+  pageSize: 100,
+  adjust: ['none'],
 };
 ```
 
-`Bar` 必填 `eventTime` / `open` / `high` / `low` / `close`；`volume` 缺省表示源不提供，`0` 表示真的没有成交。价格是不复权的，复权在渲染期做。
+只覆盖部分市场时加上 `markets`。多个供应商确实能回答同一批请求时，才把它们归到同一个 `planes` 分组。即使市场类型都是 `stock`，A 股与美股也需要区分。
 
-`history.caps` 的关键字段：
+### 实现历史读取
 
-| 字段 | 作用 |
-| --- | --- |
-| `timeframes` | 这个源真能拿到的周期（`1m` / `1h` / `1d` / `1y` 或 `60` / `D` 等，注册时归一为 N+单位） |
-| `pageSize` | 上游单页上限，不是路由的 5000 上限 |
-| `adjust` | 支持的复权方式 |
-| `planes` | 可互换的 K 线分组；按区域 × 品种拆，不要把 A 股和美股放一组 |
-| `synthetic` | 测试网/模拟环境；会退出自动选源 |
+`history.fetch(query, port)` 接收 `query.series` 和可选的 `from`、`to`、`limit`。按 `series.symbol`、`timeframe` 和 `adjust` 构造请求，经 `port.fetchJson` 读取并检查响应，再返回 `{ bars }`。
 
-`catalog.caps.names` 表示目录行带展示名。有湖的源默认先读湖，湖里只有代码；声明 `names` 后，湖没有名字时会回退到目录切面。
-
-一次 K 线读取在 Router 里的去向：
-
-```mermaid
-flowchart TB
-  REQ["GET /data/:venue/bars"] --> R["Router<br/>身份解析"]
-  R --> C{"候选：accepts · caps"}
-  C -->|"覆盖"| S["bars:history 场景排序"]
-  C -->|"不覆盖"| N["not-covered"]
-  S --> SF["共享行情面 → HostFeed"]
-  SF -->|"上游"| F["history.fetch(query, port)"]
-  SF -->|"缓存 / 湖命中"| B["BarPage"]
-  F --> B
-```
+每根 K 线的 `eventTime` 是起始时刻的 Unix 毫秒值。`open`、`high`、`low`、`close` 都必须是有效数字。缺少成交量时省略 `volume`，只有确定没有成交时才填零。检查跨日时区和午休，避免把收盘时间当作开盘时间。
 
 ## 失败与重试
 
-- 上游明确没有这个标的：抛/返回 `not-covered`，不要用空数组伪装成「有数据但为 0」。
-- 限流：`classifyError` 返回 `rate-limited`，宿主负责退避；不要在 facet 里自己重试。
-- 其它上游错误：返回 `undefined` 或抛，宿主归为 `upstream-error`。
-- `history.caps.pageSize` 必须是正整数；周期必须能归一为契约周期（N+单位或 Vela 写法），否则注册期就失败。
+| 上游结果 | 如何返回 |
+| --- | --- |
+| 标的存在，查询窗口早于上市日 | 成功返回 `{ bars: [] }` |
+| 明确表示标的不存在 | 用 `classifyError` 归为 `not-covered`，或声明对应的 `notCoveredStatus` |
+| 触发配额限制 | 归为 `rate-limited`，让宿主安排退避 |
+| 响应结构变化或数值无法解析 | 返回可诊断的上游错误，避免把异常变成空历史 |
 
 ## 验证
 
 ```bash
-curl -s 'http://127.0.0.1:<port>/dsh-invest/data/demo/symbols' | jq '.symbols | length'
-curl -s 'http://127.0.0.1:<port>/dsh-invest/data/demo/bars?ticker=600519&timeframe=D&limit=3' | jq '.bars | length'
+pnpm --filter dsh-invest-provider-tencent-finance exec vitest run tests/facets.spec.ts tests/parse.spec.ts
 ```
 
-预期：第一条大于 0；第二条 ≤ 3 且每根都有 `eventTime` / `close`。
+检查用例覆盖日线和分钟线的请求参数、复权选择、返回窗口及无数据情况。接入自己的源时，增加同一代码的目录和历史联测。安装后在图表中选择搜索结果，切换到声明的周期，并按[数据读取与订阅](./data-flow)核对实际来源。
 
-一致性测试：
-
-```bash
-pnpm --filter dsh-invest-provider-demo exec vitest run tests/conformance.spec.ts
-```
-
-`describeVenue` 会检查周期可翻 Vela、`pageSize` 为正、`caps.markets ⊆ markets` 等纯数据约束。
+<Expandable title="查看界面示例 · 在标的搜索中筛选来源">
+  <Frame>
+    ![在标的搜索中筛选来源](./_screenshots/09-provider-catalog-history.png)
+  </Frame>
+</Expandable>

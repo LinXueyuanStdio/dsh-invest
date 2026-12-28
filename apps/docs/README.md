@@ -1,135 +1,74 @@
-# dsh-invest-docs
+# dsh-invest 文档站
 
-`dsh-invest` 的公开文档站，Blume + Astro 静态构建，产物推到 `docs` 分支由 GitHub Pages 发布。
+`apps/docs` 是公开中文文档站的源码。Blume 读取 `content/` 下的 MDX 和 `blume.config.ts`，生成静态站点。线上地址为 [docs.dsh-invest.com](https://docs.dsh-invest.com)。
 
-## 本地命令
+## 本地预览
 
-```bash
-pnpm --filter dsh-invest-docs dev          # 热更新
-pnpm --filter dsh-invest-docs build        # 构建到 apps/docs/dist
-pnpm --filter dsh-invest-docs validate     # 站内链接、锚点、资源检查
-pnpm --filter dsh-invest-docs audit        # 构建产物的 SEO / 健康检查
-pnpm --filter dsh-invest-docs gen:reference
-pnpm --filter dsh-invest-docs check:reference  # 只比对生成内容，缺页或过期时失败
-sh apps/docs/scripts/check-site.sh             # 在仓库根目录完成 build:all 后运行，与 Docs 工作流和 pre-push 一致
-```
-
-`blume` 是唯一直接依赖，版本精确锁在 `2.2.7`。不要在这里建第二份 lockfile；workspace 根目录的 `pnpm-lock.yaml` 是唯一锁文件。
-
-`gen:reference` 会导入 provider 的 manifest；manifest 的运行期依赖（如 `dsh-invest-shared`）从各包的 `lib/` 解析。干净 checkout 先跑 `pnpm run build:all`；`docs` workflow 也是先构建再检查 reference。
-
-## 目录
-
-```text
-apps/docs/
-  blume.config.ts        标题、content、deployment
-  content/
-    index.mdx            快速开始；站点首页就是这一页
-    workspace.mdx        用户向：工作台总览（首页、行情、资产、策略、我的）
-    data-sources.mdx     用户向：数据源
-    data-flow.mdx        开发者向：数据链路（读一次、持续订阅、缓存与失败归属）
-    charts.mdx           用户向：图表
-    watchlist.mdx        用户向：自选
-    trading.mdx          用户向：交易
-    automation.mdx       用户向：触发器、事件提醒、价格预警与定时任务
-    faq.mdx              用户向：常见问题
-    extend.mdx           开发者向：扩展点
-    provider-*.mdx       开发者向：各切面
-    chart-provider.mdx   开发者向：图表接缝
-    page-tabs.mdx        开发者向：页面 / tab
-    testing.mdx          开发者向：测试
-    publishing.mdx       开发者向：发布
-    venues.mdx           生成：Venue 清单
-    provider-manifest-fields.mdx 生成：VenueManifest 字段
-    actions.mdx          生成：动作清单
-    http-routes.mdx      生成：HTTP 路由
-    config.mdx           生成：配置字段
-  scripts/gen-reference.mjs
-  dist/                  构建产物（gitignore）
-```
-
-站点是**一层**：没有 `guide` / `develop` / `reference` 文件夹，没有 tab，没有二级路由，也没有 redirects。首页 `/` 直接渲染 `content/index.mdx`（快速开始）。左侧栏是手写的七组：开始 / 工作台 / 数据 / 扩展 / 工程 / 参考 / 关于，配置在 `blume.config.ts` 的 `navigation.sidebar`。
-
-下方五个 `.mdx` 在 `content/` 根目录，由 `gen-reference.mjs` 生成，页首带生成标记，**不要手改**：
-
-```text
-venues.mdx
-provider-manifest-fields.mdx
-actions.mdx
-http-routes.mdx
-config.mdx
-```
-
-## 截图
-
-`e2e/docs/` 每篇 md 一个 spec，文件编号与 `content/_screenshots/` 下的图一致。图同时写进本次 e2e 产物和内容目录，正文用相对路径引用：
-
-```mdx
-<Frame caption="...">
-  ![...](./content/_screenshots/03-charts.png)
-</Frame>
-```
-
-重新生成：
+在仓库根目录使用 Node.js 24 和根 `package.json` 指定的 pnpm 版本。依赖由工作区的 `pnpm-lock.yaml` 管理。
 
 ```bash
-pnpm run e2e                                      # 先构建，再跑
-DSH_E2E_PATH=e2e/docs pnpm run e2e:run            # 已构建过，只重跑截图
+pnpm install --frozen-lockfile
+pnpm --filter dsh-invest-docs dev
 ```
 
-需要 `dsh` 在 PATH、本机 Chrome、公网行情。截图是文档资产，会提交进仓库；普通 e2e 证据仍只落在 `artifacts/`。
+只编辑正文时可以直接预览。生成参考页需要导入各提供商的声明及其运行时依赖。干净检出第一次生成前，按 Docs 工作流执行 `pnpm run build:all`。
 
-宽屏用基名，响应式页面另有两档 `--medium.png`（1024px）/ `--narrow.png`（390px），正文用 `<Columns cols={2}>` 并排展示。`check:screenshots` 核对 spec / 页面 / 图片三方对齐，CI 在构建前跑它和 `validate`。
+## 选择要修改的文件
 
-## 部署参数
+| 改动 | 入口 |
+| --- | --- |
+| 页面标题、摘要、正文 | `content/<slug>.mdx`，首页用 `index.mdx` |
+| 分组名称、页面顺序、站点地址 | `blume.config.ts` |
+| 参考表内容或格式 | `scripts/gen-reference.mjs` 及对应的源码 |
+| 操作截图 | `e2e/docs/NN-*.spec.ts` 和 `content/_screenshots/` |
+| 文档验证与部署 | `scripts/check-site.sh`、`.github/workflows/docs.yml` |
 
-| 变量 | 默认 | 作用 |
-| --- | --- | --- |
-| `DOCS_SITE` | `https://LinXueyuanStdio.github.io/dsh-invest` | canonical / sitemap / OG 的 origin；带 base 时会自动剥掉 |
-| `DOCS_BASE` | `/dsh-invest` | 站点挂载路径；GitHub Pages 项目站需要它 |
+侧栏前半段面向工作台使用者，后半段面向插件作者和维护者。新增页面直接放在 `content/`，在侧栏登记一次。移动分组无需修改 URL。写作与接入约定见 [AGENTS.md](./AGENTS.md)。
 
-仓库使用自定义域名 `docs.dsh-invest.com`。Docs 工作流和 `pre-push` 共用的 `scripts/check-site.sh` 在构建时设置 `DOCS_SITE=https://docs.dsh-invest.com` 与 `DOCS_BASE=/`。单独运行 `build` 时仍用上面的默认值。
+## 更新生成页
 
-换自定义域名时设 `DOCS_BASE=/`，并在 `apps/docs/public/CNAME` 写域名。
-
-## GitHub Pages
-
-首次需要在仓库 **Settings → Pages** 做一次：
-
-- Source: **Deploy from a branch**
-- Branch: **`docs`** / **`(root)`**
-
-`.github/workflows/docs.yml` 在 `main` 上构建，把 `apps/docs/dist` 推到 `docs` 分支。`enable_jekyll: false` 会写 `.nojekyll`，否则 `_astro/` 会被 Pages 忽略；`force_orphan: true` 让 `docs` 分支每次只有一个构建提交。
-
-## 生成表与过期检查
+| 页面 | 数据来源 |
+| --- | --- |
+| `venues.mdx` | `integrations/` 下的 manifest 工厂，展示静态可识别的来源和数据能力 |
+| `provider-manifest-fields.mdx` | `VenueManifest` 的字段、类型和可选性 |
+| `actions.mdx` | 核心和提供商源码里能静态解析的动作声明 |
+| `http-routes.mdx` | 核心的 `src/generated/http-route-index.ts`，由 `scripts/http-routes.mjs` 生成 |
+| `config.mdx` | `Config` 的字段、在线修改标识、取值和默认值 |
 
 ```bash
 pnpm --filter dsh-invest-docs gen:reference
 pnpm --filter dsh-invest-docs check:reference
 ```
 
-`check:reference` 先重新生成，再对五个生成文件跑 `git diff --exit-code`；有一行差异就失败。CI 在构建前跑它，所以源改了但没重新生成会被拦下。
+第一条写入页面，第二条在内存中生成后与磁盘逐项比较，不修改文件。输出不含时间戳或提交号。提交钩子还会按暂存的源码生成参考页，避免夹带工作区里其他未提交功能。
 
-生成器从这些真源读：
+## 更新截图
 
-| 页面 | 真源 |
-| --- | --- |
-| `venues.mdx` | `integrations/*/src/**/manifest.ts` 的 manifest 工厂 + `provideVenue(s)` 调用 |
-| `provider-manifest-fields.mdx` | `VenueManifest` 接口 |
-| `actions.mdx` | `InvestAction` 对象字面量（含模板注册） |
-| `http-routes.mdx` | `src/generated/http-route-index.ts` |
-| `config.mdx` | `config.ts` 的 `Config` + `prefs.ts` 等常量 |
+在正文中使用相对于当前页面的路径。编号对应 `e2e/docs/` 下的截图用例。
 
-输出必须确定性：不写时间戳、不写 commit。源解析失败时非零退出并打印文件与原因。
+```mdx
+<Frame caption="在图表顶部切换标的和周期。">
+  ![图表工具栏](./_screenshots/03-charts.png)
+</Frame>
+```
 
-## 加一页
+图表、自选和策略还提供 `--medium.png`、`--narrow.png`。重拍需要已构建的插件、PATH 中的 `dsh`、Chrome 和可访问的上游数据。以下 Bash 命令只运行文档截图套件。
 
-1. 直接在 `content/` 下新建 `.mdx`，frontmatter 写 `title` / `description`，正文不要再写 H1。
-2. 把路由加进 `blume.config.ts` 的 `navigation.sidebar` 对应组（顺序即侧栏顺序）。
-3. 跑 `pnpm --filter dsh-invest-docs validate` 和 `build`。
+```bash
+DSH_E2E_PATH=e2e/docs pnpm run e2e:run
+```
 
-新增生成表要改 `gen-reference.mjs`，不要手写生成文件。
+检查截图中的账户、密钥和本机路径后再提交。`check:screenshots` 会对照截图用例、图片文件和页面引用，检查孤立图片、重复引用和缺失的基图。
 
-## 待办
+## 验证与部署
 
-- 站点是单语中文，界面 chrome（搜索、翻页、复制按钮等）当前跟随 Blume 默认英文。Blume 的中文 UI 包挂在 `i18n` 配置下，而本站刻意不配 i18n 路由；等官方提供单语 UI 语言开关再接入。
+```bash
+pnpm --filter dsh-invest-docs check:reference
+pnpm --filter dsh-invest-docs check:screenshots
+pnpm --filter dsh-invest-docs validate
+pnpm --filter dsh-invest-docs build
+```
+
+`validate` 检查站内链接，`build` 编译 MDX 并将产物写到 `apps/docs/dist/`。构建后可用 `pnpm --filter dsh-invest-docs run audit` 检查页面元数据。需要复现部署检查时，从仓库根目录执行 `sh apps/docs/scripts/check-site.sh`。
+
+单独构建默认使用项目路径 `/dsh-invest`。部署脚本设置 `DOCS_SITE=https://docs.dsh-invest.com` 和 `DOCS_BASE=/`。Docs 工作流在 `main` 上构建，写入 `CNAME`，保留已有的 `e2e/` 报告，再发布到 `docs` 分支。GitHub Pages 的发布来源为该分支的根目录。

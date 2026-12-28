@@ -58,7 +58,7 @@ function collapse(text) {
 
 
 function imageBlock(number, caption) {
-  return `<Frame caption="${caption}">\n  ![${caption}](./_screenshots/${number}.png)\n</Frame>\n`;
+  return `<Expandable title="${caption}">\n  <Frame>\n    ![${caption}](./_screenshots/${number}.png)\n  </Frame>\n</Expandable>\n`;
 }
 
 function cell(text) {
@@ -95,10 +95,22 @@ if (process.argv.includes("--collect-manifests")) {
 
 async function collectManifests() {
   const identity = pathToFileURL(path.join(CORE_SRC, "identity.ts")).href;
+  const integrationsUrl = pathToFileURL(INTEGRATIONS + path.sep).href;
   registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier === "dsh-invest/identity") {
         return { url: identity, shortCircuit: true };
+      }
+      // Windows 暂存区副本的 node_modules 是 junction。pnpm 的相对链接要从
+      // 真实包目录解析，只有包依赖走这里，源码相对导入仍然读取暂存区副本。
+      if (process.platform === "win32" && context.parentURL?.startsWith(integrationsUrl)
+        && /^[@a-z]/u.test(specifier) && !specifier.includes(":")) {
+        const provider = context.parentURL.slice(integrationsUrl.length).split("/")[0];
+        const modules = path.join(INTEGRATIONS, provider, "node_modules");
+        if (fs.existsSync(modules) && fs.lstatSync(modules).isSymbolicLink()) {
+          const base = path.dirname(fs.realpathSync.native(modules));
+          return nextResolve(specifier, { ...context, parentURL: pathToFileURL(path.join(base, "package.json")).href });
+        }
       }
       return nextResolve(specifier, context);
     },
@@ -172,6 +184,7 @@ async function collectManifests() {
             label: manifest.display?.zh ?? "",
             markets: [...new Set((manifest.markets ?? []).map((market) => market.family))],
             package: directory,
+            facets: Object.keys(manifest.facets).filter((key) => manifest.facets[key] !== undefined).sort(),
           };
           const known = seen.get(row.id);
           if (known !== undefined) {
@@ -291,26 +304,17 @@ function parseVenueManifestFields() {
   );
 }
 
-function interfaceDocs(relative, interfaceName) {
-  return new Map(parseInterfaceFields(relative, interfaceName).map((field) => [field.name, field.description]));
-}
-
-function parseConstDocs() {
-  const files = walkFiles(CORE_SRC, (name) => /\.ts$/u.test(name));
-  const docs = new Map();
-  for (const file of files) {
-    const text = fs.readFileSync(file, "utf8");
-    const pattern = /\/\*\*(?:(?!\*\/)[\s\S])*\*\/\s*export const (\w+)\s*=/gu;
-    for (const match of text.matchAll(pattern)) {
-      docs.set(match[1], commentText(match[0].split(/\r?\n/u)));
-    }
-  }
-  return docs;
-}
-
 // ---------------------------------------------------------------------------
 // 动作
 // ---------------------------------------------------------------------------
+
+// 不跨过下一个动作读取 class 或 idempotency。部分参数 schema 比 1200 字符长。
+function actionHeader(text, match) {
+  const start = match.index + match[0].length;
+  const rest = text.slice(start);
+  const end = rest.search(/\brun\s*(?:\(|:(?!\s*\{))|[{,]\s*name:\s*['`]/u);
+  return rest.slice(0, end < 0 ? undefined : end);
+}
 
 function parseActions() {
   const files = [
@@ -347,13 +351,12 @@ function parseActions() {
     const text = fs.readFileSync(file, "utf8");
     const relative = path.relative(ROOT, file);
 
-    const plain = /(?:^|[{,]\s*)name:\s*'([a-zA-Z][\w.]*)'/gmu;
+    // 只收完整字面量。字符串拼接的前缀不是可调用动作名。
+    const plain = /(?:^|[{,]\s*)name:\s*'([a-zA-Z][\w.]*)'(?=\s*[,}])/gmu;
     for (const match of text.matchAll(plain)) {
-      const window = text.slice(match.index, match.index + 1200);
+      const window = actionHeader(text, match);
       const side = /side:\s*'(host|client)'/u.exec(window);
       if (side === null) continue;
-      const afterName = match.index + match[0].length;
-      if (/name:\s*'/u.test(text.slice(afterName, match.index + side.index))) continue;
       const title = /title:\s*(?:'([^']*)'|`([^`]*)`)/u.exec(window);
       if (title === null) {
         errors.push(`${relative}: 动作 ${match[1]} 找不到 title`);
@@ -373,7 +376,7 @@ function parseActions() {
 
     const template = /(?:^|[{,]\s*)name:\s*`([^`]+)`/gmu;
     for (const match of text.matchAll(template)) {
-      const window = text.slice(match.index, match.index + 1200);
+      const window = actionHeader(text, match);
       const side = /side:\s*'(host|client)'/u.exec(window);
       if (side === null) continue;
       const variable = /\$\{(\w+)\}/u.exec(match[1])?.[1];
@@ -498,18 +501,19 @@ function parseConfigFields() {
   const agents = parseObjectConst("DEFAULT_AGENT_FIELDS");
   const observability = parseObjectConst("DEFAULT_OBSERVABILITY");
   const sceneDefault = parseSimpleConst("DEFAULT_SCENE_SELECTION");
-  const prefsDocs = interfaceDocs("packages/dsh-invest/src/shared/prefs.ts", "InvestPrefs");
-  const observabilityDocs = interfaceDocs("packages/dsh-invest/src/shared/observability.ts", "ObservabilityConfig");
-  const constDocs = parseConstDocs();
-  const fieldDocs = {
-    panelSwitch: constDocs.get("PANEL_SWITCH"),
-    colorScheme: prefsDocs.get("colorScheme") ?? constDocs.get("COLOR_SCHEMES"),
-    externalLinkOpening: prefsDocs.get("externalLinkOpening") ?? constDocs.get("EXTERNAL_LINK_OPENING"),
-    updateChannel: prefsDocs.get("updateChannel") ?? constDocs.get("UPDATE_CHANNELS"),
-    pinToSidebar: prefsDocs.get("pinToSidebar"),
-    logLevel: observabilityDocs.get("logLevel"),
-    telemetry: observabilityDocs.get("telemetry"),
-    otlpEndpoint: observabilityDocs.get("otlpEndpoint"),
+  const descriptions = {
+    colorScheme: "cn 为红涨绿跌，intl 为绿涨红跌。",
+    panelSwitch: "后台会话请求打开面板时，直接切换或先询问。",
+    pinToSidebar: "在左侧栏显示投资工作台入口。",
+    externalLinkOpening: "使用系统浏览器或应用内浏览器打开外部链接。",
+    updateChannel: "检查正式版（latest）或候选版（next）更新。",
+    experienceImprovement: "参加体验改善计划。关闭后仍保留本机诊断日志。",
+    injectInvestAction: "为助手注册 invest_action 工具。关闭后仍可手动操作界面。",
+    logLevel: "宿主日志的最低记录级别。off 关闭日志。",
+    telemetry: "核心诊断事件的记录方式。云端跟踪插件另有端点配置。",
+    otlpEndpoint: "OTLP 日志接收地址。留空表示未配置。",
+    sceneSelection: "auto 根据可用性选源，declared 按声明顺序取首个候选。",
+    restoreOnBoot: "宿主启动时自动接管仍在运行的执行会话。关闭时在打开页面后恢复。",
   };
 
   const resolveDefault = (expression) => {
@@ -526,30 +530,14 @@ function parseConfigFields() {
       if (value.startsWith(prefix)) return table[value.slice(prefix.length)];
     }
     if (value === "DEFAULT_SCENE_SELECTION") return sceneDefault;
-    if (value === "DEFAULT_UPDATE_CHANNEL") return updateDefault;
+    if (value === "DEFAULT_UPDATE_CHANNEL") return parseSimpleConst(value);
     return undefined;
   };
 
   const fields = [];
-  let comment = [];
   let index = 0;
   while (index < body.length) {
     const line = body[index];
-    if (/^\s*\/\*\*/u.test(line)) {
-      const block = [];
-      while (index < body.length) {
-        block.push(body[index]);
-        if (/\*\/\s*$/u.test(body[index])) break;
-        index += 1;
-      }
-      comment = block;
-      index += 1;
-      continue;
-    }
-    if (/^\s*\/\//u.test(line)) {
-      index += 1;
-      continue;
-    }
     const match = /^  (\w+):\s*(.*)$/u.exec(line);
     if (match === null) {
       index += 1;
@@ -578,25 +566,16 @@ function parseConfigFields() {
 
     const defaultExpression = /\.default\(([^)]+)\)/u.exec(text)?.[1];
     const defaulted = defaultExpression === undefined ? undefined : resolveDefault(defaultExpression);
-    const explicit = /\.description\('([^']*)'\)/u.exec(text)?.[1];
-    const description = explicit ?? fieldDocs[match[1]] ?? commentText(comment) ?? "";
-    const defaultText = defaultExpression === undefined
-      ? "无默认值"
-      : defaulted === ""
-        ? "默认空字符串"
-        : `默认 \`${String(defaulted)}\``;
-    const withDefault = description === ""
-      ? defaultText
-      : /默认/u.test(description)
-        ? description
-        : `${defaultText}。${description}`;
+    if (defaultExpression !== undefined && defaulted === undefined) {
+      fail("packages/dsh-invest/src/config.ts", `无法解析 ${match[1]} 的默认值 ${defaultExpression}`);
+    }
+    const description = descriptions[match[1]] ?? /\.description\('([^']*)'\)/u.exec(text)?.[1];
+    if (!description) fail("packages/dsh-invest/src/config.ts", `请补充 ${match[1]} 的配置说明`);
     fields.push({
-      name: match[1],
-      type,
-      required: defaultExpression === undefined,
-      description: withDefault,
+      name: match[1], type, description,
+      editable: text.startsWith("volatileField("),
+      defaultText: defaultExpression === undefined ? "无" : defaulted === "" ? "空字符串" : inline(defaulted),
     });
-    comment = [];
   }
 
   if (fields.length === 0) fail("packages/dsh-invest/src/config.ts", "没有解析出配置字段");
@@ -609,85 +588,133 @@ function parseConfigFields() {
 // ---------------------------------------------------------------------------
 
 const venues = collectVenueRows();
-const manifestFields = parseVenueManifestFields().sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+const manifestFields = parseVenueManifestFields();
 const actions = parseActions();
 const routes = parseRoutes();
 const configFields = parseConfigFields();
 
-const venueBody = [
-  imageBlock("18-venues", "提供商配置：已配置与全部 provider。"),
-  "所有通过 `ctx.invest.provideVenue(s)` 注册的 venue，按 id 排序。`市场` 为空表示这是一个 detail-only 源（RSS / 资料），没有行情轴。",
-  "",
-  "| id | 名称 | 市场 | 提供包 |",
-  "| --- | --- | --- | --- |",
-  ...venues.map((row) => `| ${inline(row.id)} | ${cell(row.label)} | ${row.markets.length === 0 ? "—" : row.markets.map(cell).join("、")} | ${inline(row.package)} |`),
-  "",
-  "CCXT 的长尾交易所在运行时由 `ccxtLongTailManifests()` 按上游发现结果注册，不在本表。",
-].join("\n");
-writePage(
-  "venues.mdx",
-  "title: Venue 清单\ndescription: 通过 provideVenue(s) 注册的 venue、显示名与市场。",
-  venueBody,
-);
+const facetLabels = {
+  catalog: "目录", history: "K 线", snapshot: "快照", quote: "报价",
+  detail: "详情", stream: "订阅", lake: "回填",
+};
 
-const manifestBody = [
-  imageBlock("19-provider-manifest-fields", "插件页：provider 配置字段。"),
-  "`VenueManifest` 是 provider 注册的唯一形状：一个身份加可选切面。字段定义来自 `packages/dsh-invest/src/shared/invest/manifest.ts`。",
+function capabilities(row) {
+  return row.facets.filter((key) => key !== "execution").map((key) => facetLabels[key] ?? key).join("、") || "—";
+}
+
+function sections(rows, group, header, render) {
+  return [...Map.groupBy(rows, group)].flatMap(([heading, items]) => [
+    `## ${heading}`, "", header, ...items.map(render), "",
+  ]);
+}
+
+const venueBody = [
+  "先找来源名称，再看它能否提供所需数据。例如要绘制历史图，就找带「K 线」的来源。标的代码里用来源 ID，插件页里按提供包查找组件。设置方法见[配置数据源](./data-sources)。",
   "",
-  "| 字段 | 类型 | 必填 | 说明 |",
-  "| --- | --- | --- | --- |",
-  ...manifestFields.map((field) => `| ${inline(field.name)} | ${inline(field.type)} | ${field.required ? "是" : "否"} | ${cell(field.description) || "—"} |`),
+  "这份表按仓库里的数据源声明生成。订阅可能通过轮询实现，部分能力只适用于特定市场。交易执行器可在启动时单独接入，实际可用的交易模式请在[新建执行会话](./trading)时核对。运行时发现的 CCXT 交易所和只发布数据集的插件不在表中。",
   "",
-  "切面集合见 `Facets`：`catalog` / `history` / `snapshot` / `stream` / `detail` / `quote` / `lake` / `execution`。注册期校验规则见 `packages/dsh-invest/src/shared/invest/validation.ts`。",
+  ...sections(venues, (row) => row.markets.length ? "市场行情" : "资讯与资料",
+    "| 来源与 ID | 市场类型 | 能力 | 提供包 |\n| --- | --- | --- | --- |",
+    (row) => `| ${cell(row.label)} ${inline(row.id)} | ${row.markets.map(cell).join("、") || "—"} | ${cell(capabilities(row))} | ${inline(row.package)} |`),
+  "## 在工作台里查找",
+  "",
+  imageBlock("18-venues", "有配置表单的来源可以在提供商配置中搜索。"),
 ].join("\n");
-writePage(
-  "provider-manifest-fields.mdx",
-  "title: VenueManifest 字段\ndescription: 一份 venue manifest 的全部字段、类型与必填性。",
-  manifestBody,
-);
+writePage("venues.mdx", "title: 数据源清单\ndescription: 按名称或来源 ID 查找数据源和对应插件，查看各市场是否提供目录、历史 K 线、报价、快照、实时订阅、历史回填或标的详情。", venueBody);
+
+const fieldHelp = {
+  id: "来源的唯一标识，用于标的解析与路由。",
+  display: "界面显示名称，zh 和 en 均须非空。",
+  facets: "该来源实现的能力及其处理函数。",
+  markets: "市场键不能重复。仅提供 detail 时允许空数组。",
+  plugin: "提供该来源的 npm 包名，用于插件页和 provider-status 的归属统计。",
+  description: "中英文来源简介。",
+  icon: "来源图标。",
+  links: "与来源相关的链接，如官网和文档。",
+  marketType: "展示用的市场类型，具体可用市场由 markets 声明。",
+  order: "来源排序值。",
+  dynamicScreen: "标识该来源是否支持动态选股。",
+  defaultInstrument: "该来源的默认标的。",
+  aliases: "该来源可识别的其他名称。",
+  assetClass: "用于展示和筛选的资产类别，与 markets 中的市场分类分开。",
+};
+const manifestBody = [
+  "在提供商的注册入口构造 `VenueManifest`。最小实例见[注册数据源](./provider-manifest)，各来源已实现的能力见[数据源清单](./venues)。",
+  "",
+  "下表按 TypeScript 接口区分必填和可选字段。仓库的 `describeVenue` 测试还要求提供商显式声明 `assetClass` 和 `marketType`。",
+  "",
+  ...sections(manifestFields, (field) => field.required ? "必填字段" : "可选字段",
+    "| 字段 | 类型 | 用途 |\n| --- | --- | --- |",
+    (field) => `| ${inline(field.name)} | ${inline(field.type)} | ${cell(fieldHelp[field.name] ?? field.description) || "—"} |`),
+  "## 选择能力",
+  "",
+  "`facets` 的键决定宿主能调用哪些方法。按需实现[目录和历史](./provider-catalog-history)、[快照、报价与详情](./provider-snapshot-detail)、[实时订阅](./provider-streams)、[历史回填](./provider-lake)或[交易执行](./provider-execution)。",
+  "",
+  imageBlock("19-provider-manifest-fields", "插件页可以核对提供包和组件。"),
+].join("\n");
+writePage("provider-manifest-fields.mdx", "title: VenueManifest 字段\ndescription: 查阅 VenueManifest 的必填项和可选字段，核对来源标识、市场键、默认标的、资产类别和能力声明，了解仓库契约测试的额外要求。", manifestBody);
+
+function actionSection({ name }) {
+  switch (name.split(".")[0]) {
+    case "account": case "allocation": case "portfolio": case "reconcile": case "risk": return "账户、组合与风控";
+    case "catalog": case "detail": case "quote": case "research": case "finnhub": return "目录、行情与研究";
+    case "chart": case "backtest": return "图表与回测";
+    case "download": return "数据下载";
+    case "executor": case "live": case "strategy": return "策略与执行会话";
+    default: return "设置与服务";
+  }
+}
 
 const actionBody = [
-  imageBlock("20-actions", "策略页：执行会话与动作入口。"),
-  "`invest_action` 能调用的动作，按动作名排序。`执行侧` 为 `host` 的动作在宿主执行；`client` 的动作需要画着本会话的页面。`类别` 缺省时宿主动作按 `headless`、客户端动作按 `render` 归类。",
+  "下表列出从核心和数据源插件源码中可静态识别的动作。要查当前安装的插件、动态动作和参数，读取 `GET /dsh-invest/action-catalog`。不带 `sessionId` 时只列宿主动作，指定会话后可查看该会话已连接的客户端动作。",
   "",
-  "| 动作 | 执行侧 | 类别 | 幂等 | 说明 |",
-  "| --- | --- | --- | --- | --- |",
-  ...actions.map((row) => `| ${inline(row.name)} | ${row.side} | ${row.kind} | ${row.idempotency} | ${cell(row.title)} |`),
+  "- `host` 在宿主执行，`client` 需要对应页面在线。`display` 表示结果适合在界面查看。",
+  "- `pure` 可重复读取，`mutable` 会改变状态。写入超时先核对结果，尤其不要重复提交订单。`—` 表示静态分析未能确定。",
   "",
-  "失败码是封闭集合，见 `packages/dsh-invest/src/shared/actions.ts` 的 `ActionErrorCode`。",
+  ...sections(actions, actionSection,
+    "| 动作 | 执行侧 | 类别 | 幂等性 | 说明 |\n| --- | --- | --- | --- | --- |",
+    (row) => `| ${inline(row.name)} | ${row.side} | ${row.kind} | ${row.idempotency} | ${cell(row.title)} |`),
+  "## 核对执行结果",
+  "",
+  imageBlock("20-actions", "在策略页找到对应的执行会话，再核对委托和成交。"),
 ].join("\n");
-writePage(
-  "actions.mdx",
-  "title: 动作清单\ndescription: invest_action 的动作名、执行侧、类别与幂等性。",
-  actionBody,
-);
+writePage("actions.mdx", "title: 动作索引\ndescription: 按功能查找 invest_action 的动作名称、执行位置和幂等性，判断调用是否会改变状态，并通过宿主目录查询当前会话可用的动作与参数。", actionBody);
+
+function routeSection({ path }) {
+  switch (path.split("/")[2]) {
+    case "action-catalog": case "action-traces": case "actions": return "动作目录与调用";
+    case "catalog": case "data": case "datasets": case "detail": case "router": case "scenes": return "行情、目录与数据集";
+    case "charts": case "detail-chart": case "watchlist": return "图表与自选";
+    case "executor-sessions": case "trading": return "执行会话与交易";
+    case "lake": return "行情湖";
+    case "provider-config": case "provider-status": case "sources": return "数据源与凭据配置";
+    default: return "宿主、偏好与诊断";
+  }
+}
 
 const routeBody = [
-  imageBlock("21-http-routes", "插件页：版本与入口。"),
-  "宿主注册的 `/dsh-invest/*` 路由，来自构建期生成的 `packages/dsh-invest/src/generated/http-route-index.ts`。路径按字典序排列；同一路径下按方法排列。",
+  "路径以 DSH 服务地址为基准。将 `:venue`、`:ticker` 等占位符换成实际值。例如 `GET /dsh-invest/data/tencent/bars?ticker=600519&timeframe=D&limit=3` 请求最近三根日线。排查步骤见[数据读取与订阅](./data-flow)。",
   "",
-  "| 方法 | 路径 |",
-  "| --- | --- |",
-  ...routes.map((row) => `| ${row.method} | ${inline(row.path)} |`),
+  "路由存在不代表当前环境具备访问权限。`/dsh-invest/actions` 和 `/dsh-invest/actions/:name` 需要 CLI 令牌。只查动作定义请使用[动作目录](./actions)。",
+  "",
+  ...sections(routes, routeSection, "| 方法 | 路径 |\n| --- | --- |",
+    (row) => `| ${row.method} | ${inline(row.path)} |`),
+  "## 核对版本",
+  "",
+  imageBlock("21-http-routes", "接口与预期不一致时，先在插件页核对安装版本。"),
 ].join("\n");
-writePage(
-  "http-routes.mdx",
-  "title: HTTP 路由\ndescription: 宿主注册的只读与写入路由清单。",
-  routeBody,
-);
+writePage("http-routes.mdx", "title: HTTP 路由\ndescription: 按功能查阅 DSH 宿主的 HTTP 方法和路由路径，了解如何替换参数、查询历史行情、读取动作目录，以及哪些动作调用需要 CLI 令牌。", routeBody);
 
 const configBody = [
-  imageBlock("22-config", "设置 → 通用：外观、回放与更新通道。"),
-  "`packages/dsh-invest/src/config.ts` 的 `Config` schema 字段。用户偏好字段的运行时真源是 `packages/dsh-invest/src/shared/prefs.ts` 的 `PREF_FIELDS`。",
+  "以下字段属于核心插件 `dsh-invest`。数据提供商的密钥和网络代理另见[配置数据源](./data-sources)。",
   "",
-  "| 字段 | 类型 | 必填 | 说明 |",
-  "| --- | --- | --- | --- |",
-  ...configFields.map((field) => `| ${inline(field.name)} | ${field.type} | ${field.required ? "是" : "否"} | ${cell(field.description)} |`),
+  ...sections(configFields, (field) => field.editable ? "可在线修改的偏好" : "部署配置（cordis.yml）",
+    "| 字段 | 取值 | 默认值 | 说明 |\n| --- | --- | --- | --- |",
+    (field) => `| ${inline(field.name)} | ${field.type} | ${field.defaultText} | ${cell(field.description)} |`),
+  "部署配置不在插件偏好表单中显示，修改后需要重新加载插件。诊断数据的去向和退出方式见[数据存储与隐私](./privacy)。",
+  "",
+  imageBlock("22-config", "工作台设置还包括回放等页面选项。"),
 ].join("\n");
-writePage(
-  "config.mdx",
-  "title: 配置字段\ndescription: Config schema 的字段、取值、默认值与说明。",
-  configBody,
-);
+writePage("config.mdx", "title: 核心配置字段\ndescription: 查找核心插件的配置字段、取值和默认值，区分可在线修改的用户偏好与仅在 cordis.yml 中设置的日志、场景选源和执行会话恢复参数。", configBody);
 
 console.log(`gen-reference: ${venues.length} venues / ${manifestFields.length} manifest 字段 / ${actions.length} 动作 / ${routes.length} 路由 / ${configFields.length} 配置字段`);

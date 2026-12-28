@@ -1,72 +1,63 @@
 ---
-title: 图表接缝
-description: 注册图表 provider 与周期表；行情走宿主路由，不在浏览器直连上游。
+title: 图表周期与扩展
+description: 区分行情接口、图表周期表与图表工具的注册方式。参考长桥插件在浏览器登记周期，核对分钟和月份的写法，排查菜单与实际行情不一致的问题。
 ---
 
-<Frame caption="图表顶栏：周期、指标与图表设置。">
-  ![图表顶栏：周期、指标与图表设置。](./_screenshots/14-chart-provider.png)
-</Frame>
+## 选择注册接口
 
-## 目标
+| 需求 | 接口 |
+| --- | --- |
+| 增加可搜索的标的或历史 K 线 | 宿主端 [catalog 和 history](./provider-catalog-history) |
+| 在浏览器端为已有来源登记周期表 | `invest.charts.register` |
+| 添加面板、图例动作、指标或绘图工具 | `invest.chart` 下相应的注册方法 |
 
-让自己的源出现在图表的周期表与标的搜索里，并知道哪些图表扩展面是公开的、哪些不开放。
+先确认宿主提供的周期元数据是否已经满足需求。只接入宿主数据的插件可以不带浏览器入口。登记周期表不会让上游多支持一种周期，也不会自动创建标的目录。
 
-## 要改哪些文件
+## 注册周期表
 
-```text
-src/client/index.ts      浏览器半入口：ctx.inject(['invest']) → ctx.invest.charts.register(...)
-src/client/descriptor.ts  provider id 与周期表（与 host 半共用一份常量）
-package.json              dsh.client：{ platform: "web", inject: ["dsh-invest"] }
-```
+参考 `integrations/dsh-invest-provider-longbridge/src/client/index.ts`。长桥插件从 `src/shared/descriptor.ts` 读取来源 ID 和周期表，通过宿主取行情，签名和账户凭据留在宿主端。
 
-没有浏览器半时不需要这一步；只接 host 数据面就够了。
-
-## 契约
+下面的代码演示为一个已经支持分钟和日线的示例源登记周期。把 `demo` 换成自己的来源 ID。
 
 ```ts
-export function apply(ctx: CtxLike): void {
-  ctx.inject(['invest'], (injected) => {
-    const charts = (injected.get('invest') as { charts?: ChartRegistry } | undefined)?.charts;
-    if (charts === undefined || typeof charts.register !== 'function') return; // 老核心：少一个能力
-    return charts.register({
-      id: 'demo',
-      timeframes: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
-    });
+import type { ClientCtx, InvestWorkbenchServiceLike } from 'dsh-invest/client/service';
+
+export function apply(ctx: ClientCtx): void {
+  ctx.inject?.(['invest'], injected => {
+    const invest = injected.get('invest') as InvestWorkbenchServiceLike | undefined;
+    const charts = invest?.charts;
+    if (typeof charts?.register !== 'function') return;
+    return charts.register({ id: 'demo', timeframes: ['1', '5', '60', 'D'] });
   });
 }
 ```
 
-`register` 返回 disposer，同 id 重复注册会抛错。`id` 必须与 host 半的 venue id 一致（大小写不敏感），否则 `/sources` 的周期元数据与图表表对不上。
+宿主的 `history.caps.timeframes` 会归一到数字加单位的格式，图表菜单使用 Vela 格式。特别注意分钟的小写 `m` 和月份的大写 `M`。
 
-周期用 **Vela 写法**，不是契约层写法：例如 `1` / `5` / `60` / `240` / `D` / `W` / `M`，秒与 tick 用 `10s` / `3t`。host 半的 `history.caps.timeframes` 接受契约 N+单位（`1m` / `1h` / `1d` / `1w` / `1M` / `1y`）与 Vela 写法（`1` / `60` / `D` / `Y`），注册时归一为 N+单位；两边通过 `velaTimeframe()` 翻译。
+| 含义 | 行情契约 | 图表 |
+| --- | --- | --- |
+| 1 分钟 | `1m` | `1` |
+| 1 小时 | `1h` | `60` |
+| 日 | `1d` | `D` |
+| 周 | `1w` | `W` |
+| 月 | `1M` | `M` |
 
-两个半必须在同一个 venue id 上对齐：
+只登记周期时省略 `create`。需要添加图表工具时，通过 `invest.chart` 注册，使用带插件前缀的唯一 ID，从回调提供的 API 读取当前图表状态。请勿在页面组件中另建一份核心注册表。
 
-```mermaid
-flowchart LR
-  MANIFEST["host 半<br/>history.caps.timeframes"] --> SOURCES["/sources<br/>周期元数据"]
-  CLIENT["client 半<br/>charts.register({ id, timeframes })"] --> MENU["图表周期表"]
-  SOURCES -.->|"同一个 venue id"| MENU
-```
-
-`create` 可选，返回一个 Vela `DataProvider`。**本仓库的规矩是前端不取数**：数据一律走宿主 `/data/:venue/*`（代理、缓存、湖、计量都在宿主），`create` 只留给真正需要浏览器直连的场景。CCXT 的 Coinbase / Hyperliquid 直连已经退役，只保留周期表。
-
-图表侧另有 `ctx.invest.chart.*` 的接缝：面板、顶栏/右键动作、图标、标的排序、图状态、图表类型、原生指标、渲染层、布局、图例动作/气泡、默认脚本引擎、附件、键盘绑定。id 一律 `<plugin>:<local>`；回调只拿 `ChartApi` / `PanelApi` / `EngineApi`，行情只经 `api.market`。
-
-## 失败与重试
-
-- `ctx.invest.charts` 缺席：记一条 warn 并跳过，不要让整个插件失败。
-- 重复 id：注册抛错；先查是不是 host 半已经注册过同名。
-- `create` 里的上游失败：图表会显示 `暂时没有数据`，由宿主路由与图表页自己退避重试；不要在 provider 里自己轮询。
-- 注册要挂在 `ctx.effect` 或 `inject` 回调的 disposer 上，HMR 后不能重复注册。
-
-## 验证
+## 验证和排查
 
 ```bash
-pnpm --filter dsh-invest-provider-demo run build
-curl -s http://127.0.0.1:<port>/dsh-invest/sources | jq '.sources[] | select(.id == "demo") | .venue.timeframes'
+pnpm --filter dsh-invest-provider-longbridge exec vitest run tests/client.spec.ts
 ```
 
-预期输出与注册的 `timeframes` 一致（`["1","5",...]`）。打开图表 → 周期菜单，应能看到这几档；没有的档位不要硬写，图表会显示为不可用。
+用例验证周期注册、注销及服务缺席时的行为。接入自己的来源后，完成以下检查。
 
-客户端半改动只需要刷新页面；host 半改动必须重启 DSH。
+1. 通过 `GET /dsh-invest/sources` 核对宿主的来源 ID 和周期，在图表选择同一来源。
+2. 切换分钟、日线，观察请求里的周期与时间轴。菜单有选项但图表为空时，检查数据权限与 `history.fetch`。
+3. 卸载再启用，确认周期表只注册一次。重复 ID 通常需要检查浏览器端是否漏掉清理函数。
+
+<Expandable title="查看界面示例 · 图表顶栏的周期与指标入口">
+  <Frame>
+    ![图表顶栏的周期与指标入口](./_screenshots/14-chart-provider.png)
+  </Frame>
+</Expandable>

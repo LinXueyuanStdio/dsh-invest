@@ -1,111 +1,63 @@
 ---
-title: 数据源
-description: 配置行情源、填凭据、设置代理，以及读不到数据时的排查顺序。
+title: 配置数据源
+description: 选择适合当前市场的行情源，区分公开行情、密钥配置与交易账户连接。按提示排查标的无法解析、历史图表空白、实时推送中断和代理故障。
 ---
 
-<Frame caption="图表页右上角设置 → 提供商配置：选择 provider 并填写 API Key。">
-  ![图表页右上角设置 → 提供商配置：选择 provider 并填写 API Key。](./_screenshots/02-data-sources.png)
+先用公开行情确认图表可用。比如在 **图表** 搜索 `TENCENT:600519`，选择日线。能看到 K 线就可以开始看盘，只有换用需要授权的服务时才要填密钥。
+
+## 选对来源
+
+完整标的代码里的冒号左边是来源，右边是该来源使用的代码。例如 `TENCENT:510300` 和 `BINANCE:BTCUSDT`。搜索时可以只输入名称或代码，从结果里选定来源和市场。手动填写完整标的时要带上前缀。
+
+| 想看什么 | 可以先试 | 还要核对什么 |
+| --- | --- | --- |
+| A 股和 ETF | 腾讯行情 | 代码、证券类别和周期 |
+| 港股或美股 | Yahoo 港股、Yahoo 美股 | 上市市场和交易时段 |
+| 加密资产 | Binance | 现货、永续等合约类型 |
+| 公司公告 | 巨潮资讯 | 从相应股票的详情页查看 |
+
+[数据源清单](./venues)列出各来源由哪个插件提供、能提供哪些数据。要确认是否安装，到 **DSH → 插件** 查看组件。**提供商配置只列出有配置表单的服务**，公开源没有出现在这里也可以正常工作。
+
+## 填写行情凭据
+
+打开 **图表 → 右上角设置 → 提供商配置**，搜索提供商，按表单填写并保存。重新打开，核对配置状态和掩码，再回到图表或详情页请求一次实际数据。
+
+<Frame caption="在提供商配置中搜索服务，选中后填写它要求的字段。">
+  ![提供商选择器和密钥输入框](./_screenshots/02-data-sources.png)
 </Frame>
 
-## 先分清两类源
+常用的申请入口有 [理杏仁](https://www.lixinger.com/open/api/token)、[TuShare](https://tushare.pro/user/token)、[长桥](https://open.longbridge.com/)、[Infoway](https://docs.infoway.io/getting-started/api-key-application)、[FMP](https://site.financialmodelingprep.com/developer/docs)、[Finnhub](https://finnhub.io/register) 和 [Alpaca](https://app.alpaca.markets/signup)。同一服务可能按市场、接口或时间范围分别授权。
 
-| 类型 | 怎么来 | 要不要配 |
+要接入交易所账户，去 **设置 → 交易账户** 管理连接。连接探测成功后，支持的行情能力也可能出现在数据源列表里。只看公开行情时无需开通交易权限。
+
+### 没有表单但提示缺少密钥
+
+按下表把变量提供给启动 DSH 的进程，修改后重启该进程。在另一台机器或另一个终端设置变量，不会改变正在运行的服务。
+
+| 服务 | 变量名 | 用途 |
 | --- | --- | --- |
-| 插件源 | 装了 `dsh-invest-provider-*` 就自动可用 | 公开源不用配；要 Key 的见下一节 |
-| Key 派生的源 | 在「交易账户」连交易所后，探针通过的能力生成数据源卡 | 去「交易账户」连交易所（图表页右上角设置 → 交易账户） |
+| [Polygon](https://polygon.io/dashboard/api-keys) | `POLYGON_API_KEY` | 美股行情 |
+| [Twelve Data](https://twelvedata.com/account/api-keys) | `TWELVEDATA_API_KEY` | 美股和外汇 |
+| [Tiingo](https://www.tiingo.com/account/api/token) | `TIINGO_API_KEY` | 美股和外汇 |
+| [J-Quants](https://jpx.gitbook.io/j-quants-ja) | `JQUANTS_API_KEY` | 日股日线，JPX 目录可单独使用 |
+| [data.go.kr](https://www.data.go.kr) | `DATA_GO_KR_KEY` | 韩股日线，使用 Decoding 格式的服务密钥 |
 
-插件源装了就注册，没有单独的开关。关掉一个源的正确做法是在插件页关掉对应 provider 组件，或卸载它。
+通过工作区凭据读取的字段会先查工作区 `.env`，再查启动环境，最后查全局凭据。更新表单后仍提示密钥失效，可以检查前两处有没有旧值。按交易账户单独保存的凭据另有记录。不要把密钥发到对话、日志或代码仓库。
 
-Key 派生的源跟着交易所连接走；要改它的 Key 或代理，改对应连接。
+## 测试代理
 
-## 配凭据
+在 **图表 → 右上角设置 → 代理** 填写 `http://` 开头的地址，启用后点 **测试代理**。宿主会实际请求测试端点。测试成功后还要重试目标数据源，两个站点的连通性可能不同。
 
-凭据有两个入口：有配置表单的 provider 在「提供商配置」里填；只认环境变量的 provider 写在启动环境或工作区 `.env` 里。
+代理作用于 DSH 宿主发出的请求，浏览器本身的网络设置独立。远程部署时，`127.0.0.1` 指向运行 DSH 的机器。不要填 SOCKS 地址，宿主可能回退到直连。
 
-### 在「提供商配置」里填
+## 按现象排查行情
 
-打开 `图表页右上角设置 → 提供商配置`。顶部的选择器能搜到所有有配置表单的 provider（包括 CCXT 的长尾交易所）；下面列已配置的项。保存过的 secret 只显示掩码，留空保存不会覆盖原值。
-
-- 值写入 DSH 官方凭据域（默认 `~/.dsh/.credentials.yaml`，权限 `0600`），接口永远不返回它。
-- 界面上只看得到「已配置 / 未配置」和掩码；看不到明文。
-
-读取按下面的顺序取第一个有值的，保存只写全局凭据域：
-
-```mermaid
-flowchart TB
-  R["读取一个字段"] --> A["工作区 .env"]
-  A -->|"有值"| V["采用这个值"]
-  A -->|"没有"| B["启动环境变量"]
-  B -->|"有值"| V
-  B -->|"没有"| C["全局凭据域<br/>~/.dsh/.credentials.yaml"]
-  C -->|"有值"| V
-  C -->|"没有"| N["未配置"]
-  S["提供商配置表单"] -->|"保存"| C
-```
-
-需要 Key、并且有配置表单的源：
-
-| 源 | 申请入口 | 备注 |
+| 现象 | 先检查 | 接着做 |
 | --- | --- | --- |
-| 理杏仁 | [申请 API KEY](https://www.lixinger.com/open/api/token) | 指数与个股估值、财务、公告等 15 张数据表 |
-| TuShare | [申请 API KEY](https://tushare.pro/user/token) | 行情与财务数据表，需 2000 积分 |
-| 长桥 | [申请 API KEY](https://open.longbridge.com/) | 港股与美股行情、盘口、账户与交易 |
-| Infoway | [申请 API KEY](https://docs.infoway.io/getting-started/api-key-application) | 九个市场的行情、盘口与模拟盘 |
-| FMP | [申请 API KEY](https://site.financialmodelingprep.com/developer/docs) | 美股日线、目录、简况、资讯、ETF 持仓、指数成分与涨跌榜 |
-| Finnhub | [申请 API KEY](https://finnhub.io/register) | 美股、外汇与加密行情，107 张数据表，免费档不含 K 线 |
-| Alpaca | [申请 API KEY](https://app.alpaca.markets/signup) | 分钟～日线，免费档走 IEX、最近 15 分钟受限 |
-| [KlineShare](https://klineshare.cn) | 申请 API KEY | A 股与 ETF 的目录、K 线、报价与个股 Tick |
-| [TickDB](https://tickdb.ai) | 申请 API KEY | A 股目录、K 线、报价与 Tick |
+| 找不到标的或无法解析 | 来源、市场和代码是否匹配 | 从搜索结果重新选择，检查对应组件是否启用 |
+| 能搜到却没有 K 线 | 该源是否提供历史和当前周期 | 换日线，核对历史数据权限 |
+| 提示暂时没有数据 | 日期范围、凭据和代理 | 等待自动重试，遇到限流时减少刷新，必要时换源 |
+| 有历史图，实时不可用 | 交易时段、最后更新时间和推送连接 | 等待恢复，检查数据源是否提供实时行情 |
+| 只有公告或简况为空 | 该来源是否覆盖这个市场和栏目 | 换一只同市场标的对照，再检查相应资料源 |
 
-Alpaca 的实盘与 Paper 各有一张表单；CoinGecko 的公共端点免 Key，申请 Demo Key 后可在「提供商配置」里填 `coingecko`，用来缓解限流。
-
-### 没有配置表单的源
-
-下面几个源没有配置表单，Key 写在启动环境或工作区 `.env`：
-
-| 源 | 环境变量 | 申请入口 | 备注 |
-| --- | --- | --- | --- |
-| Polygon | `POLYGON_API_KEY` | [申请 API KEY](https://polygon.io/dashboard/api-keys) | 美股分钟～日线，免费档 5 次/分、2 年历史 |
-| Twelve Data | `TWELVEDATA_API_KEY` | [申请 API KEY](https://twelvedata.com/account/api-keys) | 美股与外汇分钟～日线，免费档 8 次/分 |
-| Tiingo | `TIINGO_API_KEY` | [申请 API KEY](https://www.tiingo.com/account/api/token) | 美股与外汇，免费档 500 标的/月 |
-| J-Quants | `JQUANTS_API_KEY` | [申请 API KEY](https://jpx.gitbook.io/j-quants-ja) | 日股日线；JPX 名录免 Key |
-| data.go.kr（KRX 日线） | `DATA_GO_KR_KEY` | [申请服务密钥](https://www.data.go.kr) | 韩股日线；KRX 名录免 Key，密钥用「일반 인증키(Decoding)」 |
-
-其余公开源不需要 Key：腾讯财经、东方财富、同花顺、Yahoo Finance、上交所、深交所、中证 / 国证、Cboe、商品期货交易所、宏观、资讯与加密数据等。Futu 不需要 Key，但要求本机运行并登录 FutuOpenD；原生交易还要求先在 OpenD 里解锁交易。CCXT 接入的多数交易所公开行情不需要 Key，只有账户与交易才需要交易所签发的 Key。
-
-完整清单与每个源的覆盖范围见 [Venue 清单](./venues)；上游条款见 [数据源与合规](./compliance)。
-
-## 配代理
-
-`图表页右上角设置 → 代理` 只作用于宿主侧出站请求：行情、目录、详情、数据集、湖的下载、交易所探针与下单、出口 IP 探测都走它。浏览器自身流量不受影响。
-
-只支持 `http://` 代理；SOCKS 会回退直连并告警。点「测试代理」会真的走一遍 CONNECT → TLS → HTTP，端口开着不等于代理可用。
-
-## 读不到数据时
-
-按这个顺序排查：
-
-1. **标的写法**：必须写成 `VENUE:TICKER`，例如 `BINANCE:BTCUSDT`、`TENCENT:600519`；多市场规模下可以再带市场段。裸 ticker 不会被解析，手动输入在客户端就会报格式错误。
-2. **源有没有注册**：`图表页右上角设置 → 提供商配置` 里能看到它；插件页里对应组件是开着的。
-3. **凭据**：需要 Key 的源显示「未配置」就先填；填过仍失败时确认工作区 `.env` 里没有一条过期值覆盖它。
-4. **代理**：关掉全局代理再试一次。
-5. **上游**：`/dsh-invest/health` 与图表卡片会给出最近一次失败；限流会过一会儿恢复，`not-covered` 表示这个源确实没有这个标的。
-
-图表状态的四种结论：
-
-| 状态 | 含义 | 下一步 |
-| --- | --- | --- |
-| `就绪` | 最近一次读取成功 | 无 |
-| `加载中` | 请求还没回来 | 等；重复失败看卡片详情 |
-| `暂时没有数据` | 上游、代理或闭市导致这一段窗口为空 | 页面会自己退避重试；持续失败再换源 |
-| `找不到 {symbol}` | venue 或 ticker 不认识 | 换写法，或换一个已安装的源 |
-
-## 数据落在哪
-
-工作区里的投资数据都在 `<workspace>/.dsh/invest/`：图表、策略、工作区自选、回测结果、客户端诊断 `client.log`，以及只放代理的 `settings.json`。
-
-跨工作区共用的在 `~/.dsh/invest/`：设置（代理除外）、账户、全局自选、行情湖 `lake/`、派生缓存 `cache/` 与诊断日志 `logs/`。行情湖只有全机一份，不随工作区切换。
-
-备份和迁移就是拷这两个目录，再加上 DSH 官方凭据域；交易所密钥不在工作区里。
-
-读路径、订阅与各层缓存的分工见[数据链路](./data-flow)。
+如果每个来源都无法加载，先回到[常见问题](./faq)检查插件状态。使用数据前请了解[数据来源与使用限制](./compliance)。

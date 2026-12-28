@@ -1,78 +1,58 @@
 ---
-title: 页面与 tab
-description: 往投资工作台注入一级页面，或往已有的详情/首页注入一个 tab。
+title: 工作台页面与页签
+description: 在投资工作台注册一级导航页面，为首页或标的详情添加页签。参考世界应用处理页面返回、语言切换、工作区参数和插件卸载时的订阅清理。
 ---
 
-<Frame caption="投资导航：首页、图表、行情、自选、资产、策略。">
-  ![投资导航：首页、图表、行情、自选、资产、策略。](./_screenshots/15-page-tabs.png)
-</Frame>
+## 选择入口
 
-## 目标
+| 用户从哪里进入 | 使用的接口 |
+| --- | --- |
+| 与图表、自选并列的常用页面 | `invest.nav.register` |
+| 从列表进入详情，返回时保留原页面 | `invest.pages.register` |
+| 首页的页签或发现卡片 | `dsh-invest-home.tabs` 或 `dsh-invest-home.cards` 插槽 |
+| 自选标的详情里的页签 | `invest.watchlist.registerDetailTab` |
 
-让自己的功能有一个稳定入口：要么是投资 tab 里的一个一级页面，要么是已有页面里的一个页签。不要为边缘功能再开一个右侧栏 tab。
+可以从 `apps/dsh-invest-app-world/src/client/index.tsx` 开始读。它把世界地图放进一级导航，把某个国家的详情放进页面栈。两处都使用工作台传入的工作区和语言。
 
-## 要改哪些文件
+## 注册一个最小页面
 
-```text
-src/client/index.ts        浏览器半 apply：ctx.inject(['invest']) → register
-src/client/page.tsx        页面组件；只依赖 props，不读全局会话
-src/client/nav.ts          标题 / 描述 / 图标（跟随语言用 thunk）
-tests/client/nav.spec.tsx  用 jsdom 断言注册、切换与清理
-```
-
-## 契约
+下面的浏览器入口用当前工作区路径演示页面参数。`invest` 服务可能稍后才可用，因此在注入回调中注册。将类型引用指向 `dsh-invest/client/service`，仓库内的解析方式见世界应用的 `tsconfig.json`。
 
 ```ts
-ctx.inject(['invest'], (injected) => {
-  const invest = injected.get('invest') as InvestService | undefined;
-  if (invest === undefined || !invest.features.includes('nav')) return;
-  return invest.nav.register({
-    id: 'demo',                         // 同时是 ui.ensure 的 path
-    order: 50,
-    title: () => t('nav.title'),
-    description: () => t('nav.description'),
-    icon: (size) => createElement(Box, { size }),
-    component: ({ t, locale, sessionId, workspace }) => createElement(DemoPage, {
-      t, locale, sessionId, workspace,
-    }),
+import type { ClientCtx, InvestWorkbenchServiceLike } from 'dsh-invest/client/service';
+
+export function apply(ctx: ClientCtx): void {
+  ctx.inject?.(['invest'], injected => {
+    const invest = injected.get('invest') as InvestWorkbenchServiceLike | undefined;
+    if (!invest?.features?.includes('nav') || !invest.nav?.register) return;
+    return invest.nav.register({
+      id: 'workspaceinfo',
+      order: 50,
+      title: 'Workspace',
+      component: ({ workspace }) => workspace ?? '—',
+    });
   });
-});
+}
 ```
 
-约定：
+`id` 同时用于页面导航和恢复，保持小写、稳定且唯一。`order` 只决定初始排序。实际插件的 `title` 和 `description` 可以用函数返回当前语言的文案。页面要读取会话或工作区时，使用传入的 `sessionId` 和 `workspace`，两者都可能缺省。
 
-- `id` 就是路径；`shell.navigate(id)`、`ui.ensure({ path: id })`、恢复页面都用它。不要再维护第二套映射。
-- 页面只有一个宿主 tab。图、自选、策略都住在「投资」里；你的页面也一样。
-- `title` / `description` 写成 thunk 才会跟随语言。
-- `order` 只是用户没改过时的默认顺序；用户可以在自定义导航里改。
-- 会话/工作区由宿主传入 `InvestNavPageProps`；页面不要自己读 `useSession`。
-- 位置与显隐是用户偏好，存在浏览器 `localStorage`（键 `dsh-invest:nav:v1`）。
+## 处理返回和卸载
 
-其他注入面：
+二级页面用稳定的 `kind` 注册，在组件里读取 `pageProps.params`，返回时调用 `pageProps.back`。如果同时注册导航、二级页和数据订阅，收集每一步返回的清理函数，在卸载时依次调用。中途注册失败也要清理已经成功的部分。
 
-| 面 | 用途 |
-| --- | --- |
-| `ctx.invest.watchlist.registerDetailTab` | 自选详情里的页签 |
-| `ctx.invest.instrumentDetail` | 标的详情的模板 / 插槽 / 全局实例 |
-| `dsh-invest-home.tabs` 席位 | 首页 tablist |
-| `dsh-invest-home.cards` 席位 | 发现页卡片 body |
-
-席位注册用 `ctx.slots.inject(...)`，同样返回 disposer。
-
-## 失败与重试
-
-- 服务没到（`ctx.inject` 回调还没跑）时不要抢先注册；用动态注入，不要静态 `inject(['invest'])`。
-- `features` 里没有 `nav`：记一条 warn 并少一个页面，不要让整个插件失败。
-- 重复 id：宿主会拒绝后来者；注册前先用稳定 id，不要按会话拼。
-- 页面组件抛错会被宿主的错误边界接住并给重试；不要自己吞异常。
-- 注册必须挂 disposer，HMR 后第二次激活不能抛 `already registered`。
+默认切走页面会卸载组件。开启 `keepAlive` 后，隐藏时要主动暂停计时器和数据订阅。需要连续行情时，参见[数据读取与订阅](./data-flow)。
 
 ## 验证
 
 ```bash
-pnpm --filter dsh-invest-provider-demo exec vitest run tests/client/nav.spec.tsx
+pnpm --filter dsh-invest exec vitest run tests/client/invest-nav.spec.tsx
 ```
 
-预期注册返回 disposer；卸载后再注册不抛错；`nav.list()` 里只有一项。
+这组用例检查核心导航的注册、偏好合并和布局。自己的插件还需验证服务晚到、切换工作区、卸载和再次启用。刷新后没有入口时，先看页面是否被隐藏，再检查注册是否因 ID 冲突被拒绝。
 
-装进 profile 后刷新页面，投资 tab 的导航组里应出现你的页面；长按导航按钮可以在自定义弹窗里隐藏或排序。
+<Expandable title="查看界面示例 · 工作台的一级导航">
+  <Frame>
+    ![工作台的一级导航](./_screenshots/15-page-tabs.png)
+  </Frame>
+</Expandable>

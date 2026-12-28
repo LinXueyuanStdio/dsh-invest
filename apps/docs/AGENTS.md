@@ -4,7 +4,7 @@
 
 ## 内容是一层
 
-所有页面直接在 `content/` 下，**不建子目录、不建 tab、不建二级路由**。左侧栏是手写的七组（开始 / 工作台 / 数据 / 扩展 / 工程 / 参考 / 关于），顺序在 `blume.config.ts` 的 `navigation.sidebar`；`index.mdx` 是首页，也是快速开始。
+所有页面直接在 `content/` 下，**不建子目录、不建 tab、不建二级路由**。左侧栏按读者任务分组，分组和顺序在 `blume.config.ts` 的 `navigation.sidebar`；`index.mdx` 是首页，也是快速开始。
 
 内容只按读者分两类，不按目录分：
 
@@ -15,7 +15,7 @@
 
 ## 截图
 
-`e2e/docs/` 每篇 md 一个截图 spec，编号与 `content/_screenshots/NN-slug.png` 对应；正文用 `./_screenshots/NN-slug.png` 引用。宽屏用基名，另外两档是 `--medium.png` / `--narrow.png`（首页、图表、自选、策略、一级导航），正文用 `<Columns cols={2}>` 并排展示。改页面文案时不要重命名编号；重拍跑：
+`e2e/docs/` 每篇 md 一个截图 spec，编号与 `content/_screenshots/NN-slug.png` 对应；正文用 `./_screenshots/NN-slug.png` 引用。宽屏用基名，另外两档是 `--medium.png` / `--narrow.png`（图表、自选、策略），正文用 `<Columns cols={2}>` 并排展示。改页面文案时不要重命名编号；重拍跑：
 
 ```bash
 DSH_E2E_PATH=e2e/docs pnpm run e2e:run

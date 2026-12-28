@@ -1,124 +1,112 @@
 ---
-title: 接入一个 provider
-description: 用 provideVenue(s) 注册一份 venue manifest，并跑通第一条数据面。
+title: 注册数据源
+description: 用一个不依赖网络的股票目录示例，定义数据源标识、市场和可搜索的标的。通过宿主服务注册插件，运行契约检查并验证卸载后能清理注册。
 ---
-
-<Frame caption="提供商配置：provider 的 manifest 字段。">
-  ![提供商配置：provider 的 manifest 字段。](./_screenshots/08-provider-manifest.png)
-</Frame>
 
 ## 目标
 
-让核心认识一个新 venue：它有 id、双语显示名、市场，以及至少一个切面。跑通后 `/dsh-invest/health` 的 `invest.venues` 会多 1。
+让宿主识别一个来源和一条可搜索的目录记录。一个提供商插件（provider）可以注册多个来源（venue），每个来源用自己的 `id` 区分。比如一个包可以同时提供股票和指数目录。
+
+下面的 `demo` 只用于本地测试，返回固定的虚构标的。它没有历史行情，也不需要外部接口。接入真实数据前，请确认发布方、授权和接口用途。仓库新增来源采用数据发布方自己的官方渠道。
 
 ## 要改哪些文件
 
-新建一个 `integrations/dsh-invest-provider-<name>/` 包：
+以 `integrations/dsh-invest-provider-cninfo/` 为宿主插件的结构示例。新插件使用独立的包名、构建配置和测试。
 
-```text
-src/index.ts              apply：ctx.effect(() => ctx.invest.provideVenues([...]))
-src/shared/manifest.ts    一份或多份 VenueManifest
-src/shared/descriptor.ts  id / label / origin 等字面量只留一份
-package.json              main 指向 lib/index.js，dsh.bundle.patch 指向 cordis.patch.yml
-cordis.patch.yml          insert 一行，id/name 都是包名
-tsconfig.json             paths 把 dsh-invest 指到核心源码，供 typecheck
-tests/conformance.spec.ts describeVenue(manifest) 的一致性用例
-```
-
-provider 只 `import type` 核心；唯一的 value 例外是 `dsh-invest/identity`（`marketKey` / `executorIdOf`）。
+| 文件 | 内容 |
+| --- | --- |
+| `package.json` | `name`、指向 `./lib/index.js` 的入口和 `dsh.bundle.patch` |
+| `cordis.patch.yml` | `insert` 项的 `id` 和 `name` 与包名一致 |
+| `src/shared/manifest.ts` | 导出构造来源声明的函数 |
+| `src/index.ts` | 注入宿主服务，注册来源，交回清理函数 |
+| `tests/conformance.spec.ts` | 执行核心提供的契约检查 |
 
 ## 契约
 
-```ts
-import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
+在 `src/shared/manifest.ts` 中定义可独立测试的工厂。`markets` 描述能识别哪些标的，`facets` 列出实际实现的能力。这里的 `catalog` 用于搜索。仓库的契约检查还要求显式填写 `assetClass` 和 `marketType`。
 
-const demo: VenueManifest = {
-  id: 'demo',
-  display: { zh: '演示源', en: 'Demo feed' },
-  markets: [],
-  facets: {
-    detail: {
-      caps: { sections: ['profile'] },
-      accepts: ({ venue, symbol }) => venue === 'demo' && symbol !== '',
-      async profile(_query, ports) {
-        return {
-          ok: true,
-          data: { title: '演示标的', sections: [
-            { id: 'basic', title: '基本', kind: 'facts', facts: [{ label: '来源', value: 'demo' }] },
-          ] },
-          asOf: ports.now(),
-        };
+```ts
+import type { VenueManifest } from 'dsh-invest';
+
+export function demoManifest(): VenueManifest {
+  return {
+    id: 'demo',
+    assetClass: 'equity',
+    marketType: 'stock',
+    display: { zh: '示例目录', en: 'Demo catalog' },
+    markets: [{
+      family: 'stock',
+      display: { zh: '示例股票', en: 'Demo stocks' },
+      symbols: ['SAMPLE'],
+    }],
+    facets: {
+      catalog: {
+        caps: { names: true },
+        async list() {
+          return [{ ticker: 'SAMPLE', description: '示例股票' }];
+        },
       },
     },
-  },
-};
-
-export function apply(ctx: InvestHostCtx): void {
-  ctx.effect(() => ctx.invest.provideVenues([{ ...demo, plugin: 'dsh-invest-provider-demo' }]), 'demo:venues');
+  };
 }
 ```
 
-要点：
+在 `src/index.ts` 将来源归到提供包。此处的 `invest` 是宿主端必需服务。
 
-- `provideVenues` 整批成功或整批失败，返回 disposer。单条用 `provideVenue`，它返回的句柄还能 `replace()`。
-- `markets` 为空只允许 detail-only 源；带市场轴的切面必须声明 `markets`。
-- `marketKey` 不得重复；`display` 必须双语非空；未知切面名会被拒绝。
-- 注册期校验在 `packages/dsh-invest/src/shared/invest/validation.ts`，错误码是 `invalid-manifest` / `capability-conflict` / `unsupported-feature`。
-- 字段表见 [VenueManifest 字段](./provider-manifest-fields)。
+```ts
+import type { InvestHostCtx } from 'dsh-invest';
+import { demoManifest } from './shared/manifest.ts';
 
-注册是一次事务：
+export const name = 'dsh-invest-provider-demo';
+export const inject = ['invest'];
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant P as provider 插件
-  participant C as ctx.invest
-  participant R as 投影 / 注册表
-  P->>C: provideVenues([manifest])
-  C->>C: 校验 id · markets · caps
-  alt 校验或挂载失败
-    C-->>P: 抛错，本批回滚
-  else 成功
-    C->>R: 投影 venue / detail / lake / executors
-    C-->>P: disposer
-    P->>C: dispose()
-    C->>R: 撤销注册
-  end
+export function apply(ctx: InvestHostCtx): void {
+  ctx.effect(() => ctx.invest.provideVenues([
+    { ...demoManifest(), plugin: name },
+  ]), 'demo:venues');
+}
 ```
+
+`provideVenues` 一次注册一批来源，返回的清理函数由 `ctx.effect` 管理。单独注册并需要运行时替换时可用 `provideVenue` 返回的句柄。其他选项见 [VenueManifest 字段](./provider-manifest-fields)。
 
 ## 失败与重试
 
-注册失败是**作者错误**，不要静默吞掉。可选做法是包一层 try/catch，记一条可检索的日志并让这个源缺席，避免炸掉宿主启动链：
+- `invalid-manifest`　检查 ID、双语名称和市场。只有仅提供 `detail` 的来源可以写 `markets: []`。
+- `capability-conflict`　核对同一来源里的市场键是否重复，以及能力声明是否超出了市场范围。
+- `unsupported-feature`　检查能力名称和已安装核心版本。
 
-```ts
-const logger = (ctx as { logger?: (name: string) => { warn?: (message: string) => void } })
-  .logger?.('dsh-invest-provider-demo');
-
-ctx.effect(() => {
-  try {
-    return ctx.invest.provideVenues(manifests());
-  } catch (error) {
-    logger?.warn?.(`注册失败，源缺席：${String(error)}`);
-    return undefined;
-  }
-}, 'demo:venues');
-```
-
-`provideVenues` 内部已经做了回滚：任何一条挂载失败，本批已挂的湖/执行器/适配器都会撤掉，不会留下半注册。不要自己再补一次注册。
+某个成员注册失败时，宿主回滚这一批已经挂载的成员。修正声明后重新加载插件，无需对同一批声明循环重试。
 
 ## 验证
 
-```bash
-pnpm --filter dsh-invest-provider-demo run build
-pnpm --filter dsh-invest-provider-demo exec vitest run tests/conformance.spec.ts
+在示例包的 `tests/conformance.spec.ts` 添加以下用例。`describeVenue` 检查声明，最后一个用例确认目录实际返回了预期代码。
+
+```ts
+import { expect, it } from 'vitest';
+import { describeVenue } from 'dsh-invest/testing';
+import { demoManifest } from '../src/shared/manifest.ts';
+
+const manifest = demoManifest();
+for (const check of describeVenue(manifest)) it(check.name, check.run);
+
+it('lists SAMPLE without network access', async () => {
+  const rows = await manifest.facets.catalog!.list('stock', {
+    fetchJson: async () => { throw new Error('unexpected request'); },
+  });
+  expect(rows.map(row => row.ticker)).toEqual(['SAMPLE']);
+});
 ```
 
-预期：`lib/index.js` 生成；vitest 输出 `Test Files 1 passed`，用例为 `describeVenue` 逐条检查的名字。
-
-装进 profile 后重启，读健康检查：
+如果还没有创建自己的包，先用仓库现有的详情源验证同一套检查。
 
 ```bash
-curl -s http://127.0.0.1:<port>/dsh-invest/health | jq '.invest.venues'
+pnpm --filter dsh-invest-provider-cninfo exec vitest run tests/conformance.spec.ts tests/index.spec.ts
 ```
 
-预期比安装前多 1；`jq '.invest.facets.detail'` 也应增加。
+在自己的包目录里运行 `pnpm exec vitest run tests/conformance.spec.ts`。安装后，通过 `GET /dsh-invest/provider-status` 检查来源归属，再从标的搜索查找 `SAMPLE`。目录能搜到代码后，再接[历史 K 线](./provider-catalog-history)。
+
+<Expandable title="查看界面示例 · 提供商配置表单，只有提供配置功能的插件才会出现">
+  <Frame>
+    ![提供商配置表单，只有提供配置功能的插件才会出现](./_screenshots/08-provider-manifest.png)
+  </Frame>
+</Expandable>
