@@ -119,8 +119,8 @@ function dataOf(event: ExecutorEvent): Record<string, unknown> | undefined {
  * 按 link 事件折叠仍然打开的 agent。同名 agent 可以 closed 之后再 opened，
  * 所以 opened 只在缺席时追加、closed 只删第一个匹配。
  */
-function foldAgents(events: readonly ExecutorEvent[]): readonly string[] {
-  const open: string[] = [];
+function foldAgents(initial: readonly string[], events: readonly ExecutorEvent[]): readonly string[] {
+  const open = [...initial];
   for (const event of events) {
     if (event.type !== 'link/agent-opened' && event.type !== 'link/agent-closed') continue;
     const value = dataOf(event)?.['agentSessionId'];
@@ -379,19 +379,7 @@ export function createExecutorSessionService(
     }
     const header = cached?.header ?? await options.persistence.readHeader?.(sessionId);
     // header.agents 是出生名单；link 事件之后覆盖它（opened 追加 / closed 删除）。
-    const agents = [...(header?.agents ?? [])];
-    for (const event of events) {
-      if (event.type !== 'link/agent-opened' && event.type !== 'link/agent-closed') continue;
-      const value = dataOf(event)?.['agentSessionId'];
-      if (typeof value !== 'string' || value === '') continue;
-      const index = agents.indexOf(value);
-      if (event.type === 'link/agent-opened') {
-        if (index < 0) agents.push(value);
-      } else if (index >= 0) {
-        agents.splice(index, 1);
-      }
-    }
-    return { state: reduceExecutorSessionState(events), agents };
+    return { state: reduceExecutorSessionState(events), agents: foldAgents(header?.agents ?? [], events) };
   };
 
   const serialized = <T>(sessionId: string, work: () => Promise<T>): Promise<T> => {
