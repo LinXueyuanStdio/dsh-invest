@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startDsh, stopChild } from '../../scripts/e2e/dsh-process.mjs';
 
-export async function paperHost() {
+export async function paperHost(tls) {
   const root = resolve(import.meta.dirname, '../..');
   const scratch = join(root, '.tmp/backtest');
   await mkdir(scratch, { recursive: true });
@@ -38,7 +38,7 @@ export async function paperHost() {
   let instance, origin, token;
   const close = () => stopChild(instance.child);
   async function launch() {
-    instance = startDsh({ dshHome, workspace, env, root });
+    instance = startDsh({ dshHome, workspace, env, root, tls });
     const previous = origin;
     await instance.url;
     const endpoints = join(dshHome, 'invest/hosts');

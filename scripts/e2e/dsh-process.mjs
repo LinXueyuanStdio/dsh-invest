@@ -84,8 +84,9 @@ export async function packPlugin(cwd, destination, env) {
 }
 
 /** 启动 dsh web 并解析带 token 的 URL。 */
-export function startDsh({ dshHome, workspace, pnpmDir, env = process.env, root = process.cwd() }) {
-  const launch = launchCommand(resolveDshBin(env), ['web', '--no-open', '--port', '0']);
+export function startDsh({ dshHome, workspace, pnpmDir, env = process.env, root = process.cwd(), tls }) {
+  const launch = launchCommand(resolveDshBin(env), ['web', '--no-open', '--port', '0',
+    ...(tls ? ['--tls-cert', tls.cert, '--tls-key', tls.key] : [])]);
   const child = spawn(launch.command, launch.args, {
     cwd: workspace,
     env: {
@@ -116,7 +117,7 @@ export function startDsh({ dshHome, workspace, pnpmDir, env = process.env, root 
     }, DSH_URL_TIMEOUT_MS);
     const onData = (chunk) => {
       logText += chunk.toString();
-      const urlMatch = /http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+/.exec(logText);
+      const urlMatch = /https?:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+/.exec(logText);
       if (urlMatch !== null && !urlSettled) {
         urlSettled = true;
         clearTimeout(timeout);

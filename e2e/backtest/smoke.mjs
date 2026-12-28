@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { get as secureGet } from 'node:https';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -9,7 +10,8 @@ import { promisify } from 'node:util';
 import { paperHost } from './host.mjs';
 
 const WebSocket = createRequire(new URL('../../packages/dsh-invest/package.json', import.meta.url))('ws');
-const host = await paperHost();
+const tls = process.argv[2] && process.argv[3] ? { cert: process.argv[2], key: process.argv[3] } : undefined;
+const host = await paperHost(tls);
 const executorSessionId = 'es_protocol';
 const other = 'es_other';
 const strategy = strategySessionId => ({ kind: 'strategy', strategySessionId, strategyId: 'simple', version: 'dev', expectedMode: 'paper' });
@@ -23,6 +25,19 @@ async function until(check, stage) {
   throw Error('timeout: ' + stage);
 }
 try {
+  if (tls) {
+    assert(host.origin.startsWith('https://'));
+    const handshake = options => new Promise((resolve, reject) => {
+      secureGet(host.origin, { agent: false, ...options }, response => {
+        response.resume();
+        resolve();
+      }).on('error', reject);
+    });
+    await assert.rejects(handshake({ ca: [] }), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+    await assert.rejects(handshake({ servername: 'invalid.example' }), { code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
+    const untrusted = new WebSocket(host.origin.replace(/^http/, 'ws') + '/dsh-invest/mux', { ca: [] });
+    await assert.rejects(once(untrusted, 'open'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+  }
   await host.create(executorSessionId);
   await host.create(other);
   const key = await host.provision(executorSessionId);
@@ -63,7 +78,7 @@ try {
   assert((await cli('link', { strategy: strategy('s2') })).ok);
   assert.equal((await cli('snapshot', { detail: 'full' })).strategies.length, 2);
   const frames = [];
-  socket = new WebSocket(host.origin.replace('http:', 'ws:') + '/dsh-invest/mux', { headers: { authorization: 'Bearer ' + key } });
+  socket = new WebSocket(host.origin.replace(/^http/, 'ws') + '/dsh-invest/mux', { headers: { authorization: 'Bearer ' + key } });
   socket.on('message', raw => frames.push(JSON.parse(String(raw))));
   await once(socket, 'open');
   const send = frame => socket.send(JSON.stringify(frame));
@@ -126,7 +141,7 @@ try {
   await request('', undefined, { expected: 403 });
   assert.equal((await cli('snapshot', { detail: 'full' })).strategies.length, 1);
   await until(() => socket.readyState === WebSocket.CLOSED, 'unlink');
-  socket = new WebSocket(host.origin.replace('http:', 'ws:') + '/dsh-invest/mux', { headers: { authorization: 'Bearer ' + key } });
+  socket = new WebSocket(host.origin.replace(/^http/, 'ws') + '/dsh-invest/mux', { headers: { authorization: 'Bearer ' + key } });
   frames.length = 0;
   socket.on('message', raw => frames.push(JSON.parse(String(raw))));
   await once(socket, 'open');
@@ -143,7 +158,7 @@ try {
     fills: final.fills, inbox: final.inbox, events: eventLog }, null, 2);
   for (const secret of [key, rotated, otherKey]) assert(!evidence.includes(secret));
   await writeFile(report, evidence);
-  console.log('Paper protocol OK', { report });
+  console.log('Paper protocol OK', { tls: !!tls, report });
 } finally {
   socket?.terminate();
   await host.close();

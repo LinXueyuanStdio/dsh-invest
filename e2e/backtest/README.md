@@ -7,10 +7,13 @@ pnpm --filter dsh-invest build
 pnpm --filter dsh-invest-provider-binance build
 pnpm --filter dsh-invest-cli build
 node e2e/backtest/smoke.mjs
+node e2e/backtest/tls.mjs
 node e2e/backtest/jointquant.mjs
 ```
 
 `smoke.mjs` 在隔离的 DSH_HOME 中加载核心和 Binance Provider。REST、WebSocket 和 CLI 共用一个 Paper 账户。用例核对接入权限、两策略绑定、交易、风控拒绝、分页补读、消息、成交订阅、撤销和密钥轮换。Agent 发件人由测试通过已认证的宿主动作指定。回复、广播和离线分支另由 `executor-participants.spec.ts` 的投递端口测试覆盖。
+
+`tls.mjs` 需要 OpenSSL 命令行。它生成一张临时证书，以 DSH 自带的 `--tls-cert` 和 `--tls-key` 启动 HTTPS，在回环地址上复用同一套 HTTP、WS 和 CLI 验收，并验证不可信证书与主机名不匹配均被拒绝。只有测试子进程信任临时证书。
 
 `jointquant.mjs` 默认从相邻的 JointQuantStrategyEvolution 运行 `scripts/dsh_invest_trading.py`。可以用 `JOINTQUANT_ROOT` 指向其他检出位置。需要该项目的 Python 环境和本地数据，包含 347 所需的 2026-01-01 窗口及前一个月预热数据。脚本按 15 分钟推进七轮，使用策略项目自己的历史面板计算信号。最后一次成交后丢弃客户端回执，重启宿主，再按客户单号找回成交。客户端保留未确认订单，遇到未知结果会停止，绝不自行补单。
 
