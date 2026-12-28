@@ -1,4 +1,16 @@
-# 永豐金證券 Shioaji
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-shioaji/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-shioaji</h1>
+
+<p align="center"><strong>永豐金證券 Shioaji</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-shioaji"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-shioaji?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-shioaji/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 只接入台股证券实盘账户，四位非零开头的上市、上柜股票，新台币整张交易。按股输入，1,000 股一张，网关提交普通现股 ROD 限价单。按[官方要求](https://sinotrade.github.io/zh/tutor/prepare/terms/)完成签署和模拟测试报告，另行安装支持 `sj.StockOrder`、`api.contracts.get` 的 Shioaji Python SDK（1.7.6 起的接口）。[模拟环境](https://sinotrade.github.io/zh/tutor/simulation/)未列出银行余额接口，插件不展示模拟交易账户。
 

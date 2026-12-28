@@ -1,4 +1,16 @@
-# 世界 · dsh-invest-app-world
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/apps/dsh-invest-app-world/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-app-world</h1>
+
+<p align="center"><strong>世界</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-app-world"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-app-world?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 请先安装 dsh-invest-workbench。
 

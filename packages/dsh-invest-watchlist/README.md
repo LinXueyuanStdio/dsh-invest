@@ -1,4 +1,14 @@
-# dsh-invest-watchlist
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-watchlist/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-watchlist</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-watchlist"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-watchlist?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-watchlist/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 **自选股主表**：DSH 右侧栏「自选」tab + 投资工作台 `watchlist:table` 窗口。
 数据与扩展点由核心 `dsh-invest` 拥有；本包是**主表的唯一实现**。

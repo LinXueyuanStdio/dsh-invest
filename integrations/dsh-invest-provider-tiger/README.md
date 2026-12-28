@@ -1,4 +1,16 @@
-# 老虎证券 Tiger Brokers
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-tiger/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-tiger</h1>
+
+<p align="center"><strong>老虎证券 Tiger Brokers</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-tiger"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-tiger?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-tiger/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 面向已获 OpenAPI 权限的个人账户。按[账户说明](https://docs.itigerup.com/docs/accounts)配置 Tiger ID、资金账号和签名 RSA 私钥（完整 PEM），按账户要求补充 Authorization 令牌。模拟账户使用 17 位数字账号，实盘使用 5 到 10 位综合账号，仅现金账户可显式启用 LIVE 写入。两个环境使用同一官方网关。未支持环球账户、机构密钥或 OAuth 登录。
 

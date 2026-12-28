@@ -1,12 +1,18 @@
-# dsh-invest-workbench
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/apps/dsh-invest-workbench/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-workbench</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-workbench"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-workbench?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/apps/dsh-invest-workbench/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/assets/readme/hero.png" width="100%" alt="大烧货 · 投资工作台，在 DeepSeek Harness 中看行情、做研究和管理交易">
 </p>
-
-[![CI](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg)](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/dsh-invest-workbench?label=npm&color=4d6bfe)](https://www.npmjs.com/package/dsh-invest-workbench)
-[![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/apps/dsh-invest-workbench/LICENSE)
 
 **大烧货 · 投资工作台**是 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 的投资整合包。
 一次安装即可用首页发现线索，在自选里跟踪标的，用图表和回测检验策略，再到模拟盘查看每笔委托的执行过程。

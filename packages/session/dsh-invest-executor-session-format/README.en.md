@@ -1,6 +1,16 @@
-# dsh-invest-executor-session-format
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
 
-[中文](README.md) | English
+<h1 align="center">dsh-invest-executor-session-format</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><a href="./README.md">简体中文</a> · <strong>English</strong></p>
 
 The format layer of executor sessions: the immutable header, the event envelope, the closed catalog of 16 groups / 53 first-class events, and a strict guard for every payload. Writers (executor, clock, loop) and readers (persistence, projection, api) share this one schema. It has zero dependencies (no `dependencies` in `package.json`), is not published, is not a Cordis plugin, and has no profile mount row; it is a workspace-inline library exported straight from `src/index.ts`.
 

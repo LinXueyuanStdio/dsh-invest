@@ -1,6 +1,16 @@
-# dsh-invest-executor
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
 
-[English](README.en.md) | 中文
+<h1 align="center">dsh-invest-executor</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><strong>简体中文</strong> · <a href="./README.en.md">English</a></p>
 
 一个执行会话的组合根：`ComposeExecutor` 把多个 provider 提供的 Executor 收进同一个 session，
 聚合它们各自的 `actions()`，按 `target` 把提交路由到对应 owner 的 inbox，并让每次执行只经

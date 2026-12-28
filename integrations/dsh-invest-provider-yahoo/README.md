@@ -1,4 +1,14 @@
-# dsh-invest-provider-yahoo
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-yahoo/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-yahoo</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-yahoo"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-yahoo?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-yahoo/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 Yahoo Finance 的多市场 K 线、批量报价和公司行动数据。18 个行情入口均提供静态搜索目录、自选报价和 ticker 推送。支持财报主要科目及地区热门榜，无需配置 API Key。
 

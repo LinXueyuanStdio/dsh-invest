@@ -1,4 +1,16 @@
-# dsh-invest-executor-session-projection
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-executor-session-projection</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><strong>简体中文</strong> · <a href="./README.en.md">English</a></p>
 
 执行会话日志 → `ExecutorSessionSnapshot` 的纯 fold 层。日志是唯一权威；本包不持有状态、不写文件、不做 IO。
 

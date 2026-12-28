@@ -1,4 +1,16 @@
-# Korea Investment & Securities
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-kis/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-kis</h1>
+
+<p align="center"><strong>Korea Investment &amp; Securities</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-kis"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-kis?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-kis/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 支持 KIS 个人综合账户（八位 CANO 加 `-01`），仅限韩元、KRX 六位数字代码和当日普通限价。按[官方示例](https://github.com/koreainvestment/open-trading-api/blob/main/kis_devlp.yaml)分开配置模拟和实盘的账户、App Key、App Secret 和对应的有效 Access Token（不含 Bearer）。令牌由用户自行更新。实盘交易还需显式启用 LIVE。
 

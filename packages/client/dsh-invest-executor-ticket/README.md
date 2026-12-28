@@ -1,6 +1,16 @@
-# dsh-invest-executor-ticket
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
 
-[English](README.en.md) | 中文
+<h1 align="center">dsh-invest-executor-ticket</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><strong>简体中文</strong> · <a href="./README.en.md">English</a></p>
 
 **执行会话里的下单票**：一个品种一张票，从 `compose.actions()` 选中的那个 variant 派生 `TicketModel`，
 把草稿校验成一条锁死 executor/account 的 `ActionCall`，并在右侧画五档盘口。

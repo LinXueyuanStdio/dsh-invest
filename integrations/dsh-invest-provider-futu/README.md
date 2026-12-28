@@ -1,4 +1,14 @@
-# dsh-invest-provider-futu
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-futu/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-futu</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-futu"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-futu?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-futu/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 通过本机 **FutuOpenD**（WebSocket 33333）取港股 / 美股 / A 股 K 线，并通过同一个本地网关做原生交易（Futu 模拟账户 / 真实账户）。
 

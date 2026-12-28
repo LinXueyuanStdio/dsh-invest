@@ -1,4 +1,14 @@
-# dsh-invest-provider-eastmoney
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-eastmoney/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-eastmoney</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-eastmoney"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-eastmoney?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-eastmoney/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 把**东方财富的场内 ETF 目录与前复权 K 线**注册进核心 `dsh-invest` 的微内核。
 

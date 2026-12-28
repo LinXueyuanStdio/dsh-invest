@@ -1,4 +1,14 @@
-# dsh-invest-executor-context
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-executor-context/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-executor-context</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-executor-context"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-executor-context?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-executor-context/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 **上下文**：执行会话（executor session）里的一个页签。内容是一组**能力卡片**：
 调用概览 / Compose / invest_action 目录 / 数据统计 / 耗时统计 / 动作事件；

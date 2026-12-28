@@ -1,4 +1,16 @@
-# BaoStock 沪深 A 股
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-baostock/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-baostock</h1>
+
+<p align="center"><strong>BaoStock 沪深 A 股</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-baostock"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-baostock?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-baostock/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 工作台内置，也可单独安装 `dsh-invest-provider-baostock`。需要带 TCP 出站能力的
 `dsh-invest` 核心，无需 Python、API Key 或本机网关。

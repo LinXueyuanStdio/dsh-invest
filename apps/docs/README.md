@@ -1,4 +1,16 @@
-# dsh-invest 文档站
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-docs</h1>
+
+<p align="center"><strong>dsh-invest 文档站</strong></p>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 `apps/docs` 是公开中文文档站的源码。Blume 读取 `content/` 下的 MDX 和 `blume.config.ts`，生成静态站点。线上地址为 [docs.dsh-invest.com](https://docs.dsh-invest.com)。
 

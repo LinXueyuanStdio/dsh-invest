@@ -1,4 +1,14 @@
-# dsh-invest-canvas
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-canvas/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-canvas</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-canvas"><img alt="npm next" src="https://img.shields.io/npm/v/dsh-invest-canvas/next?label=npm%20next&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-canvas/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 > 本地设计稿 `docs/design/canvas.html` 记录模型、卡片契约、动作表、选型与交互细节。
 

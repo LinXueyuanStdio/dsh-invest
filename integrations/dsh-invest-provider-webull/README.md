@@ -1,4 +1,16 @@
-# Webull US
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-webull/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-webull</h1>
+
+<p align="center"><strong>Webull US</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-webull"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-webull?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-webull/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 接个人 Trading API v3 和获批的 Connect 应用，仅美国单币种现金账户普通股票，整股常规时段 DAY 或 GTC 限价。每个连接填写同一环境的账户 ID，选择下列一种授权。测试与生产使用不同主机。实盘留空确认字段只读，填写 LIVE 才可提交和撤销。订单按账户、环境和本地编号派生的 client_order_id 跟踪。无法核实回执时到券商核对，不自动重试。未做线上验收。
 

@@ -1,4 +1,14 @@
-# dsh-invest-provider-twse
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-twse/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-twse</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-twse"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-twse?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-twse/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 台湾证券交易所（TWSE）的上市公司目录、日线与收盘快照。数据全部来自交易所自己的公开渠道，不需要 API Key。
 

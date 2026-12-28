@@ -1,4 +1,16 @@
-# Saxo OpenAPI
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-saxo/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-saxo</h1>
+
+<p align="center"><strong>Saxo OpenAPI</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-saxo"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-saxo?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-saxo/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 选择 [SIM 或 LIVE](https://www.developer.saxo/openapi/learn/environments)，提供此环境的 OAuth access token 和 [AccountKey](https://www.developer.saxo/openapi/referencedocs/port/v1/accounts/get__port__me)。需要账户、持仓、标的和委托活动读取权限，交易需额外授权。LIVE 和[第三方应用](https://www.developer.saxo/openapi/learn/request-app-access) 需分别确认资格。令牌过期需自行更新。
 

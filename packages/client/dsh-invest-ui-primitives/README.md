@@ -1,4 +1,14 @@
-# dsh-invest-ui-primitives
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-ui-primitives</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 dsh-invest 插件族共用的**高阶 UI 组件**。只放跨插件、标准化后不该各写一份的交互件；不碰数据、不发请求、不读宿主服务。
 

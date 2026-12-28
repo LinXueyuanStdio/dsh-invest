@@ -1,4 +1,16 @@
-# 东方财富掘金
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-emquant/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-emquant</h1>
+
+<p align="center"><strong>东方财富掘金</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-emquant"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-emquant?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-emquant/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 使用东方财富量化终端的 Python 策略 SDK，委托以 `cl_ord_id` 关联，按账户及策略 ID 复核。参见[策略与定时器](https://emt.18.cn/api/quant-help/python/python_basic.html)、[资金持仓查询](https://emt.18.cn/api/quant-help/python/trade_data.html)、[交易数据结构](https://emt.18.cn/api/quant-help/python/python_object_trade.html)和[Python 交易接口](https://emt.18.cn/api/quant-help/python/book.pdf#page=290)。
 

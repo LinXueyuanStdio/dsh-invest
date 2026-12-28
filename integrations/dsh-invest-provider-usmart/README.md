@@ -1,4 +1,16 @@
-# uSMART Singapore
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-usmart/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-usmart</h1>
+
+<p align="center"><strong>uSMART Singapore</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-usmart"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-usmart?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-usmart/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 仅接入新加坡站的美股现金账户，美元计价，实盘模式。按[官方开通说明和示例](https://api-doc.usmart.sg/zh-cn/demo.html)获取渠道号、签名私钥（PEM）及登录返回的 UUID 和授权令牌。令牌需先在官方流程解锁交易，失效后自行更新。插件不接收登录或交易密码。启用 LIVE 前请先核对账户。未开放 UAT 环境。
 

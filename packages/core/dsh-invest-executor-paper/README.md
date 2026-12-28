@@ -1,4 +1,14 @@
-# dsh-invest-executor-paper
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-executor-paper</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 `createCashPaperExecutor` 提供现金账户的撮合和账本。Provider 用 `CashPaperRules`
 声明交易规则，用 `instrumentOf`、`barOf`、`metaOf` 和 `flowOf` 提供行情与标的规格。

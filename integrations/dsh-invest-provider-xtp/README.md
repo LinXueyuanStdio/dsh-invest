@@ -1,4 +1,16 @@
-# 中泰证券 XTP
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-xtp/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-xtp</h1>
+
+<p align="center"><strong>中泰证券 XTP</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-xtp"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-xtp?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-xtp/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 仅面向取得现货 API 授权的用户部署。接口依据为[中泰交易接入指南](https://xtp.zts.com.cn/docs/xtp-api/交易Trader-API使用指南QuickStart.html)及[常见问题 3.2.48、4.1.2](https://xtp.zts.com.cn/docs/xtp-api/常见问题/API常见问题.html)。只将持仓查询结束时的空记录码 11000350 视作空仓。
 

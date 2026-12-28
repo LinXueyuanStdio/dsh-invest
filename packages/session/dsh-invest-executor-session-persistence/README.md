@@ -1,6 +1,16 @@
-# dsh-invest-executor-session-persistence
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
 
-[English](README.en.md) | 中文
+<h1 align="center">dsh-invest-executor-session-persistence</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><strong>简体中文</strong> · <a href="./README.en.md">English</a></p>
 
 executor session 的持久化**接缝**：它定义 store 与单写者句柄的接口、一组封闭错误码，并附一个纯内存实现和一套每个后端都必须通过的契约测试。用它的有两类代码——`dsh-invest` host 侧的交易服务（只取类型、测试用内存实现），以及真正落盘的后端 [`dsh-invest-executor-session-persistence-jsonl`](../dsh-invest-executor-session-persistence-jsonl)。
 

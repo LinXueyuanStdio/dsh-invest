@@ -1,4 +1,14 @@
-# dsh-invest-provider-ccxt
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-ccxt/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-ccxt</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-ccxt"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-ccxt?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-ccxt/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 DSH 应用插件:用 [CCXT](https://github.com/ccxt/ccxt) 把多个加密交易所的公开 K 线
 注册进 [`dsh-invest`](../../packages/dsh-invest) 的微内核。

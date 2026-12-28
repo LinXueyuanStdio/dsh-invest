@@ -1,10 +1,16 @@
-# dsh-invest
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest/icon.svg" width="80" height="80" alt="">
+</p>
 
-**简体中文** | [English](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/README.en.md)
+<h1 align="center">dsh-invest</h1>
 
-[![CI](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg)](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/dsh-invest?label=npm&color=4d6bfe)](https://www.npmjs.com/package/dsh-invest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/LICENSE)
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><strong>简体中文</strong> · <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/README.en.md">English</a></p>
 
 **`dsh-invest` 是 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 投资工作台的核心包。**
 单独安装即可使用「图表」和「策略」。你可以先写一份策略，再接入所需市场的行情，画图、回测和模拟交易。

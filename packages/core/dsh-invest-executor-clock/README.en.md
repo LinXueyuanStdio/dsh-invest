@@ -1,6 +1,16 @@
-# dsh-invest-executor-clock
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
 
-[中文](README.md) | English
+<h1 align="center">dsh-invest-executor-clock</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><a href="./README.md">简体中文</a> · <strong>English</strong></p>
 
 One in-memory clock per executor session: it turns a `ClockSchedule` (`every` / five-field cron / rrule) plus explicit bar and manual requests into ordered ticks and hands them to a callback. It only answers "is it time to open a turn?" — it writes no events, reads no session, and never looks at market data.
 

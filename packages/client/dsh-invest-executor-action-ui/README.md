@@ -1,6 +1,16 @@
-# dsh-invest-executor-action-ui
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
 
-[English](README.en.md) | 中文
+<h1 align="center">dsh-invest-executor-action-ui</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><strong>简体中文</strong> · <a href="./README.en.md">English</a></p>
 
 executor 会话的只读展示层：把 API 投影出的 `InboxView` / `ApprovalView` / `ReconcileView` 画成动作卡、合并审批线程、审批决定面与对账线程。用它的是 [`dsh-invest-executor-session-ui`](../dsh-invest-executor-session-ui)（对话与下单两个 tab）和 [`dsh-invest`](../../dsh-invest) 的装配层（负责注入样式）。
 

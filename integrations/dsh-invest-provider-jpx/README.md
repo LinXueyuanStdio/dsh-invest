@@ -1,4 +1,14 @@
-# dsh-invest-provider-jpx
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-jpx/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-jpx</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-jpx"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-jpx?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-jpx/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 东京证券交易所（JPX）的上市名录与日线。名录来自交易所自己发布的「上場銘柄一覧」，免 Key；日线来自 JPX 的 J-Quants 服务，需要 API Key。
 

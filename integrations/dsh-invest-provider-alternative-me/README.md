@@ -1,4 +1,14 @@
-# dsh-invest-provider-alternative-me
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-alternative-me/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-alternative-me</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-alternative-me"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-alternative-me?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-alternative-me/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 把 **Alternative.me 的加密恐慌贪婪指数**（Crypto Fear & Greed Index）注册进核心
 `dsh-invest` 的数据面。

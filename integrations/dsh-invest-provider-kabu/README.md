@@ -1,4 +1,16 @@
-# 三菱 UFJ eSmart · kabu Station
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-kabu/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-kabu</h1>
+
+<p align="center"><strong>三菱 UFJ eSmart · kabu Station</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-kabu"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-kabu?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-kabu/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 按[官方 REST 1.5 规范](https://github.com/kabucom/kabusapi/blob/master/reference/kabu_STATION_API.yaml)接本机终端，只支持日本股票特定口座、日元、100 股整手、东证+ 限价。授权后在对应环境输入 /token 取得的令牌。测试用本机 18081，生产用 18080。终端验证环境仅用于协议核验，不以其结果推断实盘撮合。实盘默认只读，写入另填 LIVE。
 

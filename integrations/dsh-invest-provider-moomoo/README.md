@@ -1,4 +1,16 @@
-# moomoo US
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-moomoo/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-moomoo</h1>
+
+<p align="center"><strong>moomoo US</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-moomoo"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-moomoo?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-moomoo/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 [OpenD](https://openapi.moomoo.com/moomoo-api-doc/en/intro/intro.html) + [Python SDK](https://openapi.moomoo.com/moomoo-api-doc/en/quick/env.html) 10.14.7408。仅支持美国 CASH 股票账户和美股 STOCK 模拟账户，整股当日限价。仅做过离线测试。
 

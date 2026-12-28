@@ -1,4 +1,14 @@
-# dsh-invest-provider-massive
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-massive/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-massive</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-massive"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-massive?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-massive/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 Massive（原 Polygon）的六类市场行情与 58 个数据集。接口范围见[官方索引](https://massive.com/docs/llms.txt)。
 

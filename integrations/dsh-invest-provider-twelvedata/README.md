@@ -1,4 +1,14 @@
-# dsh-invest-provider-twelvedata
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-twelvedata/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-twelvedata</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-twelvedata"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-twelvedata?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-twelvedata/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 Twelve Data 的美股与外汇分钟 / 日线 K 线。
 

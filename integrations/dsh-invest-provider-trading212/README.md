@@ -1,4 +1,16 @@
-# Trading 212
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-trading212/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-trading212</h1>
+
+<p align="center"><strong>Trading 212</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-trading212"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-trading212?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-trading212/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 使用 [Trading 212 Public API](https://docs.trading212.com/api) 的 Demo 或 Live 授权。配置账户 ID 和该环境的 API key、API secret。需要账户摘要、持仓、委托、历史订单读取权限，交易另需下单和撤单权限。API 处于 Beta，仅限获准的 Invest 或 Stocks ISA。使用前核对 [API 条款](https://www.trading212.com/legal-documentation/API-Terms_EN.pdf)。
 

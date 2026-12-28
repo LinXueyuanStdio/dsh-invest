@@ -1,4 +1,14 @@
-# dsh-invest-provider-ths
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-ths/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-ths</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-ths"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-ths?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-ths/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 在 `dsh-invest` 的首页、行情、标的详情和数据集里使用同花顺数据。原有五项公开数据免 Key。
 配置同花顺官方 API Key 后，可使用 6 个行情源、109 个官方数据集和 3 个聚合日历数据集。具体权限及额度取决于账号。

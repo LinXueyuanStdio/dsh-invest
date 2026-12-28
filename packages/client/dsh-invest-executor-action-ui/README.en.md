@@ -1,6 +1,16 @@
-# dsh-invest-executor-action-ui
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
 
-[中文](README.md) | English
+<h1 align="center">dsh-invest-executor-action-ui</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><a href="./README.md">简体中文</a> · <strong>English</strong></p>
 
 The read-only presentation layer for executor sessions: it turns the `InboxView` / `ApprovalView` / `ReconcileView` projections from the API into action cards, a single merged approval thread, the approval decision surface, and a reconcile thread. It is used by [`dsh-invest-executor-session-ui`](../dsh-invest-executor-session-ui) (chat and trade tabs) and by the assembly layer in [`dsh-invest`](../../dsh-invest), which injects the stylesheet.
 

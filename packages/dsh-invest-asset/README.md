@@ -1,4 +1,14 @@
-# dsh-invest-asset
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-asset/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-asset</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-asset"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-asset?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-asset/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 **资产页**：DSH 投资 tab 里的一个一级页面（`assets`）与 `asset:overview` 工作台窗口。
 它把核心的**组合派生视图**画成「账户 / 策略」两种切片：权益、现金、敞口、持仓、

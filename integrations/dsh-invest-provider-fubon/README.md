@@ -1,4 +1,16 @@
-# 富邦證券 Fubon Neo
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-fubon/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-fubon</h1>
+
+<p align="center"><strong>富邦證券 Fubon Neo</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-fubon"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-fubon?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-fubon/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 仅限台股现股、四位非零开头代码、新台币。按股输入数量，每 1,000 股一张。限价、整张、当日有效。报价仍须符合交易所档位。只使用[官方 Python SDK](https://www.fbs.com.tw/TradeAPI/docs/trading/quickstart/) 和本机认证网关，SDK 和凭证不随包分发。
 

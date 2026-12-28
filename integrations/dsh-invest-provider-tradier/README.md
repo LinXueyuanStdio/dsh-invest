@@ -1,4 +1,16 @@
-# Tradier
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-tradier/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-tradier</h1>
+
+<p align="center"><strong>Tradier</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-tradier"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-tradier?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-tradier/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 在券商连接中选择 Tradier，填写同一环境的 Account ID 和 Access token。仅接入已授权的本人美元现金账户，限普通美股、字母代码和整股。账户含期权、空头或不支持的代码时拒绝快照。代其他用户接入前须按 [授权说明](https://docs.tradier.com/brokerage-api/overview/faq) 确认 Partner 资格。
 

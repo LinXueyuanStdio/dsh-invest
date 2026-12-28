@@ -1,6 +1,16 @@
-# dsh-invest-executor-session-ui
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
 
-[English](README.en.md) | 中文
+<h1 align="center">dsh-invest-executor-session-ui</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><strong>简体中文</strong> · <a href="./README.en.md">English</a></p>
 
 执行会话的右侧栏工作台：五个 tab（交易详情 / 对话 / 轨迹 / 订单历史 / 成交历史）、标题后的账户多选、三档对话模式，以及底部可折叠的「下单 / 持仓 / 挂单」dock 与执行器多选。它把 [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) 的按品种 ticket 装进底部 dock；待审批时由 composer 席位的 `SessionApprovalComposer` 接管 [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) 的审批卡，dock 不卸载、只隐藏。
 

@@ -1,4 +1,14 @@
-# dsh-invest-schedule
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-schedule/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-schedule</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-schedule"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-schedule?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-schedule/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器；内置处理器只有
 **事件提醒（event-alert）**，另有**价格预警（price-alert）**这条独立长驻运行时。

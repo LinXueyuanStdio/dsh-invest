@@ -1,4 +1,14 @@
-# dsh-invest-home
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-home/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-home</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-home"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-home?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-home/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 **首页**：DSH 投资 tab 里的第一个一级页面（`home`，`order: 0`）。
 

@@ -1,4 +1,16 @@
-# 东方财富证券 EMT
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-emt/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-emt</h1>
+
+<p align="center"><strong>东方财富证券 EMT</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-emt"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-emt?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-emt/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 仅面向取得现货 API 授权的用户部署。接口依据为东方财富证券 [TraderApi](https://emt.18.cn/api/help/classEMT_1_1API_1_1TraderApi.html) 和 [TraderSpi](https://emt.18.cn/api/help/classEMT_1_1API_1_1TraderSpi.html) 的接口文档。任何非零持仓查询错误均使账户探测失败。
 

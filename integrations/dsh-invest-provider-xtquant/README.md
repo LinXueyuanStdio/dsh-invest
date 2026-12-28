@@ -1,4 +1,16 @@
-# MiniQMT / XtQuant
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-xtquant/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-xtquant</h1>
+
+<p align="center"><strong>MiniQMT / XtQuant</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-xtquant"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-xtquant?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-xtquant/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 供获批 MiniQMT 外部 Python 交易权限的普通证券资金账户在本人终端使用。国联民生、国盛、国金和湘财等券商需分别确认开户主体、终端版本和外部权限。普通 QMT 内置策略权限无法代替外部报单授权。详见[迅投运行要求](https://dict.thinktrader.net/nativeApi/start_now.html)、[XtTrader 交易接口](https://dict.thinktrader.net/nativeApi/xttrader.html)和[权限排查](https://dict.thinktrader.net/nativeApi/question_function.html)。
 

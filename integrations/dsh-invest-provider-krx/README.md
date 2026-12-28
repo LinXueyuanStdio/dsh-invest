@@ -1,4 +1,14 @@
-# dsh-invest-provider-krx
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-krx/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-krx</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-krx"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-krx?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-krx/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 韩国交易所（KRX）的上市名录与日线。名录来自交易所自己的「상장법인목록」下载，免 Key；日线来自公共数据门户的「주식시세정보」，需要服务密钥。
 

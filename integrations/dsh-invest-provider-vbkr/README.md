@@ -1,4 +1,16 @@
-# 华盛证券 OpenAPI Gateway
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-vbkr/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-vbkr</h1>
+
+<p align="center"><strong>华盛证券 OpenAPI Gateway</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-vbkr"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-vbkr?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-vbkr/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 仅支持实盘港股网关的只读查询。按[官方说明](https://quant-open.hstong.com/api-docs/quick-start/command-line-download.html)配置单独的正式环境网关，仅监听 127.0.0.1:11111，启用证书校验，并在官方程序完成交易登录。将市场填为 HK。请仅在可信单用户主机上使用，同一时间只运行一个固定账户的网关，切换登录前先断开连接。
 

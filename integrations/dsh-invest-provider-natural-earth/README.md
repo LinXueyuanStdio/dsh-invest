@@ -1,4 +1,14 @@
-# dsh-invest-provider-natural-earth
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-natural-earth/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-natural-earth</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-natural-earth"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-natural-earth?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-natural-earth/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 Natural Earth 的全球国界简化面：一条 dataset `natural-earth:countries`，供地球与国家地图按
 World Bank 的 ISO3 国家代码着色。发布方是 Natural Earth，数据为 public domain；本包不下载

@@ -1,6 +1,16 @@
-# dsh-invest-executor-clock
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
 
-[English](README.en.md) | 中文
+<h1 align="center">dsh-invest-executor-clock</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><strong>简体中文</strong> · <a href="./README.en.md">English</a></p>
 
 每个 executor session 一个的内存时钟：把 `ClockSchedule`（`every` / 五字段 cron / rrule）与显式的 bar、manual 请求变成有序的 tick，经回调交给调用方。它只回答「现在该开一个 turn 了吗」，不写事件、不读 session、不碰行情。
 

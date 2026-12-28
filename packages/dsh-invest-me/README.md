@@ -1,4 +1,14 @@
-# dsh-invest-me
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-me/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-me</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-me"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-me?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-me/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 **「我的」收口页**：投资工作台里的一个一级页面（左侧/底部导航组的一项），
 把**边缘性、支持性、低频**功能收在一处，不再为每个功能各开一个 nav tab。

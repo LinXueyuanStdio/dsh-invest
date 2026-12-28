@@ -1,4 +1,14 @@
-# dsh-invest-shared
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-shared/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-shared</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-shared"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-shared?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-shared/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 `dsh-invest` 的 provider 共用的 SheetJS 解析器。
 

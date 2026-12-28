@@ -1,4 +1,16 @@
-# E*TRADE
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-etrade/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-etrade</h1>
+
+<p align="center"><strong>E*TRADE</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-etrade"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-etrade?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-etrade/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 配置账户的普通 Account ID，以及对应环境的 Consumer key、Consumer secret、[OAuth 1.0 access token 和 token secret](https://apisb.etrade.com/docs/api/authorization/get_access_token.html)。令牌由获准应用自行取得并更新。testnet 使用 apisb，live 使用 api，密钥分开。Individual Key 仅限本人，向多个用户提供应用前需按 [E*TRADE 要求](https://developer.etrade.com/getting-started) 取得 Vendor Key。
 

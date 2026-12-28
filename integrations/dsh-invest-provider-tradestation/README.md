@@ -1,4 +1,16 @@
-# TradeStation
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-tradestation/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-tradestation</h1>
+
+<p align="center"><strong>TradeStation</strong></p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-tradestation"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-tradestation?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-tradestation/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 在 [SIM 或 LIVE](https://api.tradestation.com/docs/fundamentals/sim-vs-live/) 使用对应的 Account ID 和已取得的 [OAuth 访问令牌](https://api.tradestation.com/docs/fundamentals/authentication/auth-overview/)。需有账户读取及交易权限，过期后须自行更新。个人授权限获准账户，公开应用须先取得合作授权。
 

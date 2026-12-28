@@ -1,4 +1,14 @@
-# dsh-invest-telemetry
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-telemetry/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-telemetry</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-telemetry"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-telemetry?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-telemetry/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 把 invest 的**遥测事件**与 provider 的**请求链路**送到 OTLP/HTTP 端点。
 

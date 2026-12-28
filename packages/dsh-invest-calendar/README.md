@@ -1,4 +1,14 @@
-# dsh-invest-calendar
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-calendar/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-calendar</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-calendar"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-calendar?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-calendar/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 投资日历默认显示北京时间今天起的七天。用两侧箭头前后翻周，点日期范围展开月历。月历中可以切换月份，用方向键移动焦点，选择日期后回到对应周并显示单日日程。「整周」取消单日筛选，「今天」回到默认周。翻页会保留分类和搜索词。点击 A 股行打开标的详情。
 

@@ -1,6 +1,16 @@
-# dsh-invest-executor-session-ui
+<p align="center">
+  <img src="./icon.svg" width="80" height="80" alt="">
+</p>
 
-[中文](README.md) | English
+<h1 align="center">dsh-invest-executor-session-ui</h1>
+
+<p align="center">
+  <img alt="Private workspace package" src="https://img.shields.io/badge/workspace-private-64748b">
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://spdx.org/licenses/MIT.html"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
+
+<p align="center"><a href="./README.md">简体中文</a> · <strong>English</strong></p>
 
 The right-side workbench for an executor session: five tabs (trade details / chat / trajectory / order history / fill history), an account multi-select next to the title, three chat modes, and a collapsible bottom dock holding order / positions / orders plus the executor multi-select. It mounts the per-product ticket from [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) in the bottom dock; while an approval is pending, a composer-seat `SessionApprovalComposer` takes over the [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) card and the dock stays mounted but hidden.
 

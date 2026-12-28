@@ -1,4 +1,14 @@
-# dsh-invest-provider-pbc
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-pbc/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-pbc</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-pbc"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-pbc?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-pbc/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 把**中国人民银行的社会融资规模增量与货币供应量**注册进核心 `dsh-invest` 的数据面。
 

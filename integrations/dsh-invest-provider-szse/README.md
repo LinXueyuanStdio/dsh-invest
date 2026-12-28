@@ -1,4 +1,14 @@
-# dsh-invest-provider-szse
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-szse/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-szse</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-szse"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-szse?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-szse/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 把**深交所的 ETF 目录与日线**注册进核心 `dsh-invest` 的微内核。
 

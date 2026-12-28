@@ -1,4 +1,14 @@
-# dsh-invest-provider-cboe
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/integrations/dsh-invest-provider-cboe/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-provider-cboe</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-provider-cboe"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-provider-cboe?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-cboe/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 把 **Cboe Global Markets（芝加哥期权交易所）的波动率指数日线**注册进核心 `dsh-invest`。
 

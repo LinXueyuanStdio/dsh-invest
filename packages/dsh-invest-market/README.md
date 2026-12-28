@@ -1,4 +1,14 @@
-# dsh-invest-market
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-market/icon.svg" width="80" height="80" alt="">
+</p>
+
+<h1 align="center">dsh-invest-market</h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-invest-market"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest-market?label=npm&amp;color=4d6bfe"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-market/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
+</p>
 
 把**行情页**挂进核心 `dsh-invest` 的导航组（一级页面）：页头 + 粘滞分类条 + 十二个分类
 页（全球 / A 股 / 港股 / 美股 / 加密货币 / 预测 / 基金 / 期货 / 期权 / 黄金 / 可转债 / 全部分类），
