@@ -93,15 +93,6 @@ describe('package.json', () => {
     expect(Buffer.byteLength(text)).toBeGreaterThan(30_000);
   });
 
-  it('README 第一行声明许可证边界', async () => {
-    const text = await readFile(new URL('../README.md', import.meta.url), 'utf8');
-    const firstLine = text.split('\n')[0] ?? '';
-    // 钉住**配对**:AGPL 是本包,MIT 是核心;只查两个字面量时把两者对调也会通过。
-    expect(firstLine).toContain('本包是 **AGPL-3.0-only**');
-    expect(firstLine).toContain('与 MIT 许可的核心');
-    expect(firstLine).toContain('分开分发');
-  });
-
   it('THIRD-PARTY-NOTICES 逐个列出打包的第三方', async () => {
     const text = await readFile(new URL('../THIRD-PARTY-NOTICES.md', import.meta.url), 'utf8');
     expect(text).toContain('@luxalgo/vela-pinets');

@@ -1,5 +1,3 @@
-本包是 **AGPL-3.0-only**,与 MIT 许可的核心 `dsh-invest` **分开分发**。装它等于把 Pine 引擎带进你的 profile;不装它,核心照常工作,只是清单里没有 `pine`。
-
 <p align="center">
   <img src="https://raw.githubusercontent.com/LinXueyuanStdio/dsh-invest/main/packages/dsh-invest-pine/icon.svg" width="80" height="80" alt="">
 </p>
@@ -11,6 +9,8 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-pine/LICENSE"><img alt="AGPL-3.0-only license" src="https://img.shields.io/badge/license-AGPL--3.0--only-2f6f4f.svg"></a>
 </p>
+
+本包是 **AGPL-3.0-only**,与 MIT 许可的核心 `dsh-invest` **分开分发**。装它等于把 Pine 引擎带进你的 profile;不装它,核心照常工作,只是清单里没有 `pine`。
 
 把 Pine Script 指标引擎注册进核心的 `investIndicatorEngines` 服务:
 
