@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>包图标设计 · dsh-invest</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--surface:#f6f7f9;--ink:#191e29;--sub:#637083;--line:#e6e9ef;--blue:#2756d9;--tint:#eaf0ff;--hover:#e7ecf7;--size:64px;--bar:68px;--rail:232px;--pad:clamp(24px,3.3vw,60px)}
+:root.dark{color-scheme:dark;--bg:#14161b;--surface:#1e2129;--ink:#eff1fa;--sub:#a1abbd;--line:#2c313c;--blue:#93b4ff;--tint:#222f50;--hover:#343a48}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.5 "Segoe UI Variable","PingFang SC","Microsoft YaHei UI",sans-serif}
+input,button{font:inherit;color:inherit;background:none;border:0;min-width:0}
+button{cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:8px;transition:background .16s,color .16s}
+button:hover{background:var(--surface)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+h1,h2,h3,p{margin:0}
+code,kbd,.num{font:12px/1.5 "Cascadia Mono",Consolas,monospace}
+header,.row,.tools,.modes,.search,.ctrl,.brand,.sizes{display:flex;align-items:center}
+header{height:var(--bar);padding:0 28px;position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:3;gap:12px}
+.brand{font-size:19px;font-weight:700;letter-spacing:-.5px;gap:10px}
+.brand img{width:32px}
+.crumb{color:var(--sub);font-size:15px;display:flex;gap:16px;align-items:center}
+.crumb:before{content:'';height:17px;border-left:1px solid var(--line);transform:skew(-17deg);margin-left:6px}
+.spacer{flex:1}
+.square{width:34px;height:34px;flex:none}
+.subtle{color:var(--sub);padding:7px 10px;font-size:13px;font-weight:500}
+aside{position:fixed;top:var(--bar);bottom:0;left:0;width:var(--rail);border-right:1px solid var(--line);padding:28px 17px 18px;overflow:auto;display:flex;flex-direction:column;background:var(--bg);z-index:2}
+nav button{width:100%;height:39px;font-weight:500;padding:0 13px;justify-content:flex-start;gap:11px;margin:1px 0}
+nav svg{color:var(--sub)}
+.num{color:var(--sub);margin-left:auto;font-size:13px}
+nav [aria-pressed=true],.active{background:var(--tint);color:var(--blue);font-weight:600}
+nav [aria-pressed=true] *{color:inherit}
+.legend{font-weight:500;color:var(--sub);font-size:12px;margin:24px 13px 8px}
+.locked{border-top:1px solid var(--line);border-radius:0;padding:20px 8px 4px;justify-content:flex-start;gap:11px;text-align:left;line-height:1.35}
+.locked img{width:36px}
+.locked small{color:var(--sub);display:block;margin-top:4px}
+.locked svg{margin-left:auto;color:var(--sub)}
+aside .spacer{min-height:28px}
+main{margin-left:var(--rail);padding:32px var(--pad) 72px;max-width:1900px}
+h1{font-size:30px;line-height:1.3;letter-spacing:-1px}
+h1 span{color:var(--sub);font-size:16px;font-weight:450;letter-spacing:0;margin-left:12px}
+.tools{gap:18px;flex-wrap:wrap;margin-top:10px;position:sticky;top:var(--bar);z-index:1;background:var(--bg);padding:13px 0}
+.search{color:var(--sub);border:1px solid var(--line);height:39px;border-radius:9px;padding:0 11px;gap:8px;width:min(42%,390px)}
+.search:focus-within{border-color:var(--blue)}
+.search input{outline:0;flex:1;color:var(--ink)}
+.search input::placeholder{color:var(--sub);opacity:.85}
+kbd{border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--sub)}
+.ctrl{gap:16px;margin-left:auto}
+.modes{background:var(--surface);border:1px solid var(--line);padding:3px;border-radius:9px;gap:2px}
+.modes button{height:29px;min-width:57px;font-size:13px;border-radius:6px;color:var(--sub);font-variant-numeric:tabular-nums}
+.modes [aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 4px #15244720;font-weight:600}
+#compare{height:32px;font-size:13px;gap:9px}
+#compare:hover{background:none;color:var(--blue)}
+#compare:before{content:'';width:31px;height:18px;border-radius:12px;background:radial-gradient(circle at 9px,white 6px,transparent 7px),#afb7c5}
+#compare[aria-pressed=true]:before{background:radial-gradient(circle at 22px,white 6px,transparent 7px),#3164e8}
+section{margin-top:32px}
+section:first-child{margin-top:19px}
+h2{font-size:16px;display:flex;align-items:center;gap:10px;margin-bottom:15px}
+h2 .num{margin:0;font-weight:400}
+h2:after{content:'';height:1px;flex:1;background:var(--line);margin-left:5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:14px}
+.card{position:relative;flex-direction:column;background:var(--surface);border-radius:14px;padding:22px 6px 16px;gap:0;border:1px solid transparent;container-type:inline-size}
+.card:hover{background:var(--surface);border-color:var(--blue)}
+.art{display:flex;gap:10px;align-items:center;justify-content:center;height:calc(var(--size) + 8px);margin-bottom:13px}
+.art img,.art .missing{width:var(--size);height:var(--size);transition:transform .2s}
+.card:hover .art img:last-child{transform:translateY(-3px)}
+.card b{font-size:14px;font-weight:600;line-height:1.6;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card code{color:var(--sub);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:95%}
+.compare .grid{grid-template-columns:repeat(auto-fill,minmax(205px,1fr))}
+.compare .art img,.compare .art .missing{width:min(var(--size),38cqw);height:min(var(--size),38cqw)}
+.art svg{color:var(--sub)}
+.missing{display:grid;place-items:center;border:1px dashed var(--sub);border-radius:22%;color:var(--sub);font-size:12px}
+.empty{text-align:center;color:var(--sub);margin-top:80px}
+.empty button{color:var(--blue);padding:8px}
+dialog{width:min(510px,94vw);border:1px solid var(--line);padding:25px;background:var(--bg);border-radius:20px;color:var(--ink);box-shadow:0 20px 100px #070e2329}
+dialog::backdrop{background:#111a325c;backdrop-filter:blur(3px)}
+body:has(dialog[open]){overflow:hidden}
+dialog h3{font-size:21px}
+dialog p{line-height:1.8;color:var(--sub);margin:16px 0}
+dialog code{color:var(--sub);overflow-wrap:anywhere}
+.pair{display:flex;gap:12px;margin-top:20px}
+figure{margin:0;flex:1;text-align:center}
+.pair figure{background:var(--surface);padding:25px 0 15px;border-radius:14px}
+.pair img,.pair .missing{width:96px;height:96px;margin:auto;display:grid}
+figcaption{margin-top:12px;color:var(--sub);font-size:12px}
+.sizes{align-items:end;justify-content:space-evenly;padding:17px 0;border:1px solid var(--line);border-radius:12px}
+.sizes img{display:block;margin:auto}
+dialog footer{display:flex;gap:7px;align-items:center;margin-top:22px}
+.primary{padding:9px 15px;color:white;background:#295be4}
+.primary:hover{background:#1946c5}
+#menu,#shade{display:none}
+@media(max-width:1050px){:root{--rail:204px;--pad:24px}aside{padding-inline:10px}.grid{gap:10px;grid-template-columns:repeat(auto-fill,minmax(134px,1fr))}}
+@media(max-width:860px){
+ :root{--rail:0px;--bar:58px;--pad:18px}
+ header{padding:0 12px;gap:7px}#menu{display:flex}
+ aside{display:none;width:232px;padding:16px}
+ .open aside{display:flex}.open #shade{display:block;position:fixed;inset:var(--bar) 0 0;background:#141b3544;z-index:1}.open .tools{z-index:0}
+ main{padding-top:24px}h1{font-size:25px}.brand{font-size:17px;gap:7px}.brand img{width:28px}
+}
+@media(max-width:630px){
+ .crumb,kbd{display:none}.search{width:100%}.ctrl{width:100%;justify-content:space-between;gap:8px}
+ .tools{gap:12px;margin-top:4px}.grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+ .compare .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.compare .art{gap:3px}
+ .card{padding:16px 5px 13px}.card b{font-size:13px}.card code{font-size:11px}.art{margin-bottom:10px}
+ section{margin-top:24px}dialog{padding:17px}.modes button{min-width:50px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <button id="menu" class="square" aria-label="打开分类" aria-expanded="false"></button>
+  <div class="brand"><img id="logo" alt="">dsh-invest</div><span class="crumb">图标设计稿</span>
+  <div class="spacer"></div><button id="guide" class="subtle">设计规范</button>
+  <button id="theme" class="square"></button>
+</header>
+<div id="shade"></div>
+<aside>
+  <nav aria-label="筛选图标"></nav>
+  <div class="spacer"></div>
+  <button class="locked" id="ref"><img alt=""><span>Workbench<small>保留原图标</small></span></button>
+</aside>
+<main>
+  <h1 aria-live="polite"></h1>
+  <div class="tools">
+    <label class="search"><input type="search" placeholder="搜索图标、包名或用途" aria-label="搜索图标、包名或用途"><kbd>/</kbd></label>
+    <div class="ctrl">
+      <div class="modes" role="group" aria-label="预览尺寸">
+        <button data-size="22" title="宿主插件列表尺寸">22 px</button><button data-size="40">40 px</button><button data-size="64" aria-pressed="true">64 px</button>
+      </div>
+      <button id="compare" aria-pressed="false" title="左侧为原图，右侧为设计稿">新旧对比</button>
+    </div>
+  </div>
+  <div id="gallery"></div>
+</main>
+<dialog aria-labelledby="detail"><div class="row"><h3 id="detail"></h3><div class="spacer"></div><button class="square" id="close" aria-label="关闭"></button></div><div id="content"></div></dialog>
+<script>
+'use strict'
+// 审阅快照。原稿用独立图片显示，与宿主加载 icon.svg 的方式一致。
+const originals = {
+  "dsh-invest-provider-viben": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#BE185D\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <circle cx=\"13\" cy=\"13\" r=\"3\"/><path d=\"M8.5 22c0-3 2-4.6 4.5-4.6s4.5 1.6 4.5 4.6\"/><circle cx=\"21\" cy=\"12\" r=\"2.2\"/><path d=\"M19 17.5c2.2 0 3.5 1.5 3.5 3.5\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-tushare": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 7h16\"/><path d=\"M4 12h16\"/><path d=\"M4 17h10\"/><path d=\"M18 15v4\"/><path d=\"M16 17h4\"/></svg>",
+  "dsh-invest-provider-ths": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#0F766E\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M16 7c3 4 2 6 5 8 2 2 2.5 5 0 7.2-2 1.8-5 1.8-7 0-2.5-2.2-2-5.2 0-7.2 3-2 2-4 2-8Z\"/><path d=\"M16 16c1.2 1.5.8 2.5 2 3.2\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-theblock": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#6D28D9\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <rect x=\"9\" y=\"9\" width=\"6\" height=\"6\" rx=\"1.2\"/><rect x=\"17\" y=\"13\" width=\"6\" height=\"6\" rx=\"1.2\"/><path d=\"M15 15h2v-2M12 21h8\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-tencent-finance": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#B45309\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M12 8v16\"/><rect x=\"9.3\" y=\"11\" width=\"5.4\" height=\"8\" rx=\"1.1\"/><path d=\"M21 10v13\"/><rect x=\"18.6\" y=\"14\" width=\"4.8\" height=\"5\" rx=\"1\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-szse": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#B45309\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M8 23h16M11 23V12l4-3v14M19 23V9l4 3v11M11 16h4M19 16h4\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-sse": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#B45309\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M8 23h16M9 23V13h14v10M12.5 13v10M16 13v10M19.5 13v10M8 13l8-4 8 4\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-sina": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#0F766E\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <circle cx=\"16\" cy=\"16\" r=\"7\"/><path d=\"M9 16h14M16 9c2.6 2.6 2.6 11.4 0 14M16 9c-2.6 2.6-2.6 11.4 0 14\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-sec": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#6D28D9\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M11 8h7l4 4v12H11z\"/><path d=\"M18 8v4h4M14 16h7M14 19h7M14 13h3\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-polymarket": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#1D4ED8\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M9 21l4-5 3 2 6-7\"/><circle cx=\"9\" cy=\"21\" r=\"1.3\"/><circle cx=\"13\" cy=\"16\" r=\"1.3\"/><circle cx=\"16\" cy=\"18\" r=\"1.3\"/><circle cx=\"22\" cy=\"11\" r=\"1.3\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-longbridge": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#1D4ED8\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M8 21h16M9.5 21v-5a6.5 6.5 0 0 1 13 0v5M12.5 16h7M12 9h8\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-lixinger": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 19V5\"/><path d=\"M4 19h16\"/><path d=\"M7 15l4-4 3 2 5-6\"/></svg>",
+  "dsh-invest-provider-infoway": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18\"/><path d=\"M12 3c2.5 2.6 4 5.7 4 9s-1.5 6.4-4 9c-2.5-2.6-4-5.7-4-9s1.5-6.4 4-9z\"/><path d=\"M6.2 7.5c1.7.7 3.7 1.1 5.8 1.1s4.1-.4 5.8-1.1\"/><path d=\"M6.2 16.5c1.7-.7 3.7-1.1 5.8-1.1s4.1.4 5.8 1.1\"/></svg>",
+  "dsh-invest-provider-fmp": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#0F766E\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M9 23V9M9 23h14\"/><path d=\"M11.5 19.5 15 15l3 2.2 4.5-6\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-eastmoney": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#B45309\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <circle cx=\"16\" cy=\"16\" r=\"7\"/><path d=\"M18.8 13.2 14.4 15l-1.6 4.4 4.4-1.6 1.6-4.6Z\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-coingecko": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#0F766E\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <circle cx=\"16\" cy=\"16\" r=\"7\"/><path d=\"M12.8 19.2c4 1 6.2-2 6.2-6-4 0-7.2 2-6.2 6Z\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-coindesk": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#6D28D9\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M9 11h12v10H11a2 2 0 0 1-2-2v-8Z\"/><path d=\"M21 13h2v6a2 2 0 0 1-2 2M12 14h6M12 17h6\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-cninfo": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#6D28D9\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M11 8h7l4 4v12H11z\"/><path d=\"M18 8v4h4M14 16h7M14 19h7M14 13h3\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-cnindex": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 19V5\"/><path d=\"M4 19h16\"/><path d=\"M7 15l4-4 3 2 5-6\"/></svg>",
+  "dsh-invest-provider-ccxt": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#1D4ED8\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M9 13h11l-3-3M23 19H12l3 3\"/>\n  </g>\n</svg>",
+  "dsh-invest-provider-binance": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#1D4ED8\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <circle cx=\"13\" cy=\"16\" r=\"6\"/><circle cx=\"20\" cy=\"16\" r=\"5\"/>\n  </g>\n</svg>",
+  "dsh-invest-workbench": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\" width=\"128\" height=\"128\" role=\"img\" aria-label=\"dsh-invest-workbench\">\n  <defs>\n    <linearGradient id=\"tile\" x1=\"0\" y1=\"0\" x2=\"128\" y2=\"128\" gradientUnits=\"userSpaceOnUse\">\n      <stop stop-color=\"#f8fbff\"/>\n      <stop offset=\"0.55\" stop-color=\"#e2ebff\"/>\n      <stop offset=\"1\" stop-color=\"#e6e1ff\"/>\n    </linearGradient>\n  </defs>\n  <!-- 直接复用 lucide 的 TrendingUp:与左栏入口同形,放在亮色底上。 -->\n  <rect width=\"128\" height=\"128\" rx=\"28\" fill=\"url(#tile)\"/>\n  <rect x=\"1\" y=\"1\" width=\"126\" height=\"126\" rx=\"27\" fill=\"none\" stroke=\"#ffffff\" stroke-opacity=\"0.6\" stroke-width=\"2\"/>\n  <g transform=\"translate(6.4 6.4) scale(4.8)\" fill=\"none\" stroke=\"#1d4ed8\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <polyline points=\"22 7 13.5 15.5 8.5 10.5 2 17\"/>\n    <polyline points=\"16 7 22 7 22 13\"/>\n  </g>\n</svg>",
+  "dsh-invest-app-world": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\">\n  <circle cx=\"12\" cy=\"12\" r=\"8.3\" stroke=\"currentColor\" stroke-width=\"1.3\"/>\n  <path d=\"M3.8 12h16.4M12 3.7c2.4 2.2 3.6 5 3.6 8.3s-1.2 6.1-3.6 8.3c-2.4-2.2-3.6-5-3.6-8.3S9.6 5.9 12 3.7Z\" stroke=\"currentColor\" stroke-width=\"1.2\"/>\n  <path d=\"M5.5 7.4c1.8.8 3.7 1.2 6.5 1.2s4.7-.4 6.5-1.2M5.5 16.6c1.8-.8 3.7-1.2 6.5-1.2s4.7.4 6.5 1.2\" stroke=\"currentColor\" stroke-width=\"1.1\" stroke-linecap=\"round\"/>\n  <circle cx=\"17.9\" cy=\"6.3\" r=\"1.25\" fill=\"currentColor\"/>\n</svg>",
+  "dsh-invest-app-industry-chain": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\" fill=\"none\" stroke-linejoin=\"round\" stroke-width=\"3\">\n<rect width=\"48\" height=\"48\" rx=\"12\" fill=\"#142b51\"/>\n<path d=\"M12 32 24 11l12 21H12Z\" stroke=\"#75d5ff\"/>\n<g fill=\"#142b51\" stroke=\"#b8f3ff\"><circle cx=\"24\" cy=\"12\" r=\"5\"/><circle cx=\"12\" cy=\"33\" r=\"5\"/><circle cx=\"36\" cy=\"33\" r=\"5\"/></g>\n</svg>",
+  "dsh-invest-watchlist": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\">\n  <path d=\"M8 1.8 9.9 5.6l4.2.6-3 3 .7 4.2L8 11.4 4.2 13.4l.7-4.2-3-3 4.2-.6L8 1.8Z\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/>\n</svg>",
+  "dsh-invest-telemetry": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <rect x=\"1\" y=\"1\" width=\"30\" height=\"30\" rx=\"8\" fill=\"#1D4ED8\"/>\n  <g stroke=\"#FFFFFF\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M7 20.5h4.2l2.6-7 3.1 11 2.7-8.4 1.6 4.4H25\"/>\n  </g>\n</svg>",
+  "dsh-invest-schedule": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\">\n  <circle cx=\"8\" cy=\"8\" r=\"6\" stroke=\"currentColor\" stroke-width=\"1.2\"/>\n  <path d=\"M8 4.4V8l2.5 1.6\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n  <path d=\"M3.2 2.6 4.4 1.8M12.8 2.6 11.6 1.8\" stroke=\"currentColor\" stroke-width=\"1.1\" stroke-linecap=\"round\"/>\n</svg>",
+  "dsh-invest-me": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\">\n  <circle cx=\"8\" cy=\"8\" r=\"5.6\" stroke=\"currentColor\" stroke-width=\"1.2\"/>\n  <circle cx=\"8\" cy=\"6.4\" r=\"1.9\" stroke=\"currentColor\" stroke-width=\"1.2\"/>\n  <path d=\"M4.7 12.2c.6-1.6 1.8-2.5 3.3-2.5s2.7.9 3.3 2.5\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\"/>\n</svg>",
+  "dsh-invest-market": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\">\n  <path d=\"M2 13.2V2.8M2 13.2h12\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\"/>\n  <path d=\"M4.2 10.2 6.8 7.4l2.2 1.8 3.2-4.4\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n  <circle cx=\"12.2\" cy=\"4.8\" r=\"1\" fill=\"currentColor\"/>\n</svg>",
+  "dsh-invest-indicator": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"><path d=\"M3 17l4-5 3 2 5-7 6 4\"/></svg>",
+  "dsh-invest-home": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\">\n  <path d=\"M2.4 7.1 8 2.6l5.6 4.5V13a.6.6 0 0 1-.6.6H9.4V9.7H6.6v3.9H3a.6.6 0 0 1-.6-.6V7.1Z\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/>\n</svg>",
+  "dsh-invest-executor-context": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\">\n  <path d=\"M1.5 9.2h2.4l1.6-4.6 2.4 7.2 1.7-4.2h4.9\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n  <circle cx=\"13.1\" cy=\"7.6\" r=\"1.3\" fill=\"currentColor\"/>\n</svg>",
+  "dsh-invest-canvas": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\">\n  <rect x=\"1.8\" y=\"2.2\" width=\"12.4\" height=\"11.6\" rx=\"1.4\" stroke=\"currentColor\" stroke-width=\"1.2\"/>\n  <circle cx=\"5.1\" cy=\"5.9\" r=\"1.05\" fill=\"currentColor\"/>\n  <circle cx=\"10.9\" cy=\"10.1\" r=\"1.05\" fill=\"currentColor\"/>\n  <path d=\"M5.9 6.8 10 9.4\" stroke=\"currentColor\" stroke-width=\"1.1\" stroke-linecap=\"round\"/>\n</svg>",
+  "dsh-invest-calendar": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.25\" stroke-linecap=\"round\">\n  <rect x=\"1.75\" y=\"3\" width=\"12.5\" height=\"11.25\" rx=\"2\"/>\n  <path d=\"M5 1.5v3m6-3v3M2 6.75h12M5 10.75l1.75 1.5L10 9\"/>\n</svg>",
+  "dsh-invest-asset": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\">\n  <path d=\"M13.4 8A5.4 5.4 0 1 1 8 2.6v5.4h5.4Z\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/>\n  <path d=\"M9.6 2.8A5.4 5.4 0 0 1 13.2 6.4H9.6V2.8Z\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/>\n</svg>",
+  "dsh-invest-ai": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\">\n  <rect x=\"1.8\" y=\"3.2\" width=\"12.4\" height=\"9.6\" rx=\"2\" stroke=\"currentColor\" stroke-width=\"1.2\"/>\n  <path d=\"M5.4 3.2v9.6\" stroke=\"currentColor\" stroke-width=\"1.1\" stroke-dasharray=\"1.4 1.6\" stroke-linecap=\"round\"/>\n  <circle cx=\"10.4\" cy=\"7.6\" r=\"1.6\" stroke=\"currentColor\" stroke-width=\"1.2\"/>\n  <path d=\"M10.4 9.2v1.6\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linecap=\"round\"/>\n</svg>",
+  "dsh-invest": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\" width=\"128\" height=\"128\" role=\"img\" aria-label=\"dsh-invest\">\n  <rect width=\"128\" height=\"128\" rx=\"26\" fill=\"#0f172a\"/>\n  <g fill=\"none\" stroke=\"#4d6bfe\" stroke-width=\"9\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M24 96 52 62l22 22 30-44\"/>\n  </g>\n  <g fill=\"none\" stroke=\"#7dd3a0\" stroke-width=\"9\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M88 40h16v16\"/>\n  </g>\n  <g fill=\"#4d6bfe\" opacity=\"0.55\">\n    <circle cx=\"24\" cy=\"96\" r=\"7\"/>\n    <circle cx=\"52\" cy=\"62\" r=\"7\"/>\n    <circle cx=\"74\" cy=\"84\" r=\"7\"/>\n  </g>\n</svg>"
+}
+const $ = selector => document.querySelector(selector)
+const imageUrl = svg => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+const pict = (d,size=18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`
+
+// 每种色票按底色、底色终点、深色、主色、亮色排列。所有形状在 32 格画布上绘制。
+const palettes = {
+ blue:   'f1f8ff dce7ff 193ac2 316afa 60b2ff',
+ teal:   'effffb c8f5ec 006a68 009e89 32d4ae',
+ purple: 'f9f5ff e9ddff 5025bb 8045ee b78aff',
+ red:    'fff5f5 ffdce2 b41846 f3395c ff8290',
+ gold:   'fffae8 ffedba b75504 f59100 ffc52e',
+ orange: 'fff7ee ffe1cb c83e0a f8651f ffa347',
+ cyan:   'effcff cbefff 00599d 008ed9 42c8f5',
+ green:  'f4ffec daf5c9 277027 46a431 92d748',
+ pink:   'fff5fd ffdcf3 ad166a e73898 fc86c8',
+ slate:  'f3f7ff dfe7f4 26375c 4b648d 86a8d8',
+}
+const paint = c => c === 'g' ? 'url(#ink)' : '@'+c
+const fill = (d,c='g') => `<path fill="${paint(c)}" fill-rule="evenodd" d="${d}"/>`
+const line = (d,c='g',w=2.6) => `<path stroke="${paint(c)}" stroke-width="${w}" d="${d}"/>`
+const dot = (x,y,r,c='g') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${paint(c)}"/>`
+const box = (x,y,w,h,r=1.4,c='g') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${paint(c)}"/>`
+const ring = (x,y,r,c='g',w=2.6) => `<circle cx="${x}" cy="${y}" r="${r}" stroke="${paint(c)}" stroke-width="${w}"/>`
+function draw(name,color,body){
+  const [a,b,d,m,l]=palettes[color].split(' ').map(hex=>'#'+hex)
+  const glyph=body.replace(/@(\d)/g,(_,i)=>[a,b,d,m,l,'#ffffff'][i])
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="${name}">
+<defs>
+  <linearGradient id="tile" x2=".75" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>
+  <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="11" y1="6" x2="21" y2="26"><stop stop-color="${m}"/><stop offset="1" stop-color="${d}"/></linearGradient>
+</defs>
+<rect width="32" height="32" rx="7" fill="url(#tile)"/>
+<rect x=".25" y=".25" width="31.5" height="31.5" rx="6.75" fill="none" stroke="${d}" stroke-opacity=".065" stroke-width=".5"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">${glyph}</g>
+</svg>`
+}
+
+const groups=[],items=[]
+function group(label,symbol,prefix=''){
+  groups.push({label,symbol,prefix})
+}
+function icon(id,label,color,idea,body){
+  const category=groups.at(-1)
+  const suffix=[category.prefix,id].filter(Boolean).join('-')
+  const name=suffix ? 'dsh-invest-'+suffix : 'dsh-invest'
+  const old=originals[name]
+  const svg=draw(name,color,body)
+  const short=id.replace(/^session-persistence-/,'persistence-')||suffix||name
+  items.push({category,name,label,idea,svg,src:imageUrl(svg),old:old&&imageUrl(old),short})
+}
+
+group('核心与应用','M3 4h7v7H3zM14 4h7v5h-7zM3 15h7v5H3zM14 13h7v7h-7z')
+icon('','投资核心','blue','三层菱形共用一条中轴，代表发现、研究与交易。顶层留出一个菱形窗口。',line('M6 20.5 16 26 26 20.5',4)+line('M6 16 16 21.5 26 16',3)+fill('M5 11.5 16 5.5 27 11.5 16 17.5Z M12 11.5 16 9.3 20 11.5 16 13.7Z'))
+icon('home','首页','blue','折线屋顶收拢到入口，白色门洞在小尺寸下也能看清。',fill('M7 14 16 6 25 14V23Q25 26 22 26H10Q7 26 7 23Z')+box(13,17,6,9,2,5)+line('M5.5 14.5 16 5.5 26.5 14.5',4,3.2))
+icon('market','行情','teal','三根高低错落的蜡烛线，中间一根用亮色区分。',line('M8 13V25M24 5V17',2,2)+line('M16 7V23',3,2)+box(5.3,15,5.4,7)+box(13.3,10,5.4,10,1.5,4)+box(21.3,7,5.4,8))
+icon('watchlist','自选','gold','五角星沿中心折出明暗两面，保留收藏的识别习惯。',fill('M16 4.4 19.7 11.4 27.6 12.6 21.9 18.3 23.3 26 16 22.3 8.7 26 10.1 18.3 4.4 12.6 12.3 11.4Z')+fill('M16 4.4V16L4.4 12.6 12.3 11.4ZM16 16 23.3 26 21.9 18.3 27.6 12.6Z',4))
+icon('asset','资产','purple','分离的扇区表示组合中一份持仓，留白让比例一眼可见。',fill('M14.5 6A10 10 0 1 0 26 17.5H14.5Z')+fill('M17 4.8V15H27.2A10.2 10.2 0 0 0 17 4.8',4))
+icon('me','我的','cyan','圆形头像与半圆肩线构成个人入口。',dot(16,10.8,5.5)+fill('M16 17.8Q6.5 17.8 5.5 24Q5 26 8 26H16Z')+fill('M16 17.8Q25.5 17.8 26.5 24Q27 26 24 26H16Z',4))
+icon('ai','AI 助手','purple','一大一小两枚星芒，主星折面强调模型能力。',fill('M14 5Q15.5 14.5 24 17Q15.5 18.5 14 27Q12 18.5 4 17Q12 14.5 14 5')+fill('M23 4Q24 8 28 9Q24 10 23 14Q22 10 18 9Q22 8 23 4M14 5V17H4Q12 14.5 14 5',4))
+icon('calendar','财经日历','red','两枚装订环和一个高亮日期，聚焦具体交易日。',box(6,8,20,18,3)+box(8.5,14,15,9.5,1,5)+line('M11 6V10M21 6V10',2)+box(16.5,16,5,5,1.2,3))
+icon('canvas','逻辑画布','pink','三张卡片沿折线串联，表达投资逻辑中的因果关系。',line('M9 11V21H23V11',3)+box(5,6,8.5,8.5,2.2)+box(18,17,9,9,2.2)+box(20,6,6.5,6.5,2,4))
+icon('indicator','指标库','orange','两条平滑错位的曲线表示叠加在行情上的技术指标。',line('M5.5 23Q10 15 16 19T26.5 13',4,3.2)+line('M5.5 16Q10 8 16 12T26.5 6', 'g',3.2))
+icon('schedule','自动化任务','teal','时钟外圈留出回转箭头，表示按计划重复执行。',line('M24 10A10 10 0 1 0 26 17')+fill('M25.5 4.5V13H17Z',3)+line('M16 11V16L20 19',3))
+icon('executor-context','交易动态','blue','会话气泡中嵌入脉冲线，表示当前会话的交易动态。',fill('M9 6H23Q27 6 27 10V19Q27 23 23 23H14L8 27V23Q5 23 5 19V10Q5 6 9 6')+line('M8.5 15H12L15 10 18 19 20 15H23.5',5,2.1))
+icon('telemetry','遥测','slate','圆心发出两道信号波，表示事件向外发送。',dot(16,16,3)+line('M11.5 11Q7 16 11.5 21M20.5 11Q25 16 20.5 21',3)+line('M8 7.5Q0.5 16 8 24.5M24 7.5Q31.5 16 24 24.5',4,2.3))
+icon('app-world','世界','cyan','经纬线围出球体，右上角的亮点标记当前探索的位置。',ring(16,16,10)+line('M6 16H26M16 6Q7 16 16 26Q25 16 16 6',3,2)+dot(23.5,9,4,0)+dot(23.5,9,3,4))
+icon('app-industry-chain','产业链','orange','三个立方体拼成上下游结构，亮面朝上，暗面朝右。',[ [16,5],[10,15],[22,15] ].map(([x,y])=>`<g transform="translate(${x} ${y})">`+fill('M0 0 5 3 5 9 0 12 -5 9 -5 3Z')+fill('M0 0 5 3 0 6 -5 3Z',4)+fill('M-5 3 0 6V12L-5 9Z',3)+'</g>').join(''))
+icon('pine','Pine 引擎','green','两段松枝叠成松树，呼应 Pine 脚本引擎。',box(14.5,21,3,6,1,2)+fill('M16 9 27 23H5Z')+fill('M16 4 25 16H7Z',3)+fill('M16 4V16H7Z',4))
+
+const provider='provider'
+group('行情与资讯','M3 18 9 12 13 16 21 6M15 6H21V12',provider)
+icon('tencent-finance','腾讯财经','blue','对话框内的三档报价柱，代表行情和盘口。',fill('M16 5C1 5 1 20 9 23L8 27 15 24C31 24 31 5 16 5')+line('M11 15V18M16 11V18M21 13V18',5,2.4))
+icon('eastmoney','东方财富','orange','太阳从两条水平行情线间升起，呼应东方。',fill('M6 18A10 10 0 0 1 26 18Z',4)+line('M5 18H27M9 23H23')+fill('M15 18 23 10 21 18Z',3))
+icon('sina','新浪财经','red','视线中心加一枚报价点，用眼睛表现市场观察。',line('M5 16Q16 1 27 16Q16 31 5 16Z')+dot(16,16,4.5,3)+dot(18,14,1.5,5))
+icon('ths','同花顺','red','三张斜叠的牌，前牌用菱形留白呼应同花顺。',line('M8 9 5 10 9 24M13 7 10 8 13 23',4,2.5)+box(14,6,12.5,20,2)+fill('M20 11 24 16 20 21 16 16Z',5))
+icon('tushare','Tushare','teal','表头横线与两行数据组成字母 T，突出金融数据表。',box(5,6,22,5,1.5)+box(13.5,13,5,13)+line('M7 15H9M23 15H25M7 21H9M23 21H25',4,2.8))
+icon('lixinger','理杏仁','orange','杏核形外轮廓与内侧弧线，取自名称中的杏仁。',fill('M24 5Q27 27 13 26C1 24 6 8 24 5')+line('M12 21Q18 19 20 11',1,2.3))
+icon('cnindex','中证与国证','blue','不同长度的横条表现指数的成分权重。',box(6,6,20,5)+box(6,13.5,14,5,1.4,3)+box(6,21,8,5,1.4,4))
+icon('cninfo','巨潮资讯','teal','折角公告页配一颗新消息圆点，强调公告检索。',fill('M7 5H19L25 11V27H7Z')+fill('M18 5V12H25Z',4)+line('M11 15H19M11 20H15',5,2)+dot(23,23,5,1)+dot(23,23,3.5,4))
+icon('infoway','Infoway','purple','透视延伸的双向道路，表示跨市场行情通道。',fill('M5 26 13 6H16L12 26Z')+fill('M20 26 16 6H19L27 26Z',3)+line('M16 20V24M16 13V15',4,2))
+icon('fmp','FMP','cyan','用三层财报横条画出 F，底部落在同一基线。',fill('M7 6H25V11H12V26H7Z')+box(14,14,9,4,1,4)+box(14,21,6,4,1,3))
+icon('viben','Viben','pink','两个方向相对的消息气泡表示关注与推荐。',fill('M11 12H27V23H24V27L18 23H11Z',4)+fill('M5 6H22V18H13L7 22V18H5Z')+line('M10 11 13.5 14 18 10',5,2))
+icon('baostock','BaoStock','gold','盘后行情装入带提手的档案箱。',line('M12 10V7H20V10')+box(5,10,22,15,2.5)+box(5,10,22,6,2,4)+box(13,14,6,5,1,5))
+icon('tdx','通达信','red','向下箭头落入托盘，表示每日盘后数据包。',line('M6 20V25H26V20',3)+fill('M13.5 5H18.5V13H25L16 22 7 13H13.5Z'))
+icon('sws','申万行业','purple','根节点分出三个子类，表示行业分类树。',line('M16 10V16M7 21V16H25V21M16 16V21',3,2.3)+box(11.5,5,9,7,2)+[7,16,25].map(x=>box(x-3,20,6,6,1.5,4)).join(''))
+icon('klineshare','KlineShare','green','一根 K 线向两个节点分发。',line('M10 6V26M12 16 22 10M12 16 22 22',3)+box(6.5,10,7,12)+dot(23,9,3.5,4)+dot(23,23,3.5,3))
+icon('tickdb','TickDB','blue','分层数据库的正面保留一条逐笔跳动线。',box(6,7,20,19,5)+fill('M6 10C6 3 26 3 26 10S6 17 6 10',4)+line('M9 20H12L15 16 18 23 20 20H23',5,1.9))
+icon('alpaca','Alpaca','gold','羊驼双耳和突出的小口鼻构成正面剪影。',fill('M7 5Q13 5 14 10H18Q19 5 25 5L23 16Q26 26 16 26T9 16Z')+box(11,17,10,7,3.5,1)+dot(12,14,1.5,5)+dot(20,14,1.5,5)+line('M15 20H17',2,2))
+icon('finnhub','Finnhub','green','四条行情分支汇入中央数据节点。',line('M8 8 24 24M8 24 24 8',3)+[8,24].map(x=>dot(x,8,3,4)+dot(x,24,3,3)).join('')+dot(16,16,5)+dot(16,16,2,5))
+icon('massive','Massive','slate','两座交叠山峰形成 M，表现多资产覆盖。',fill('M10 25 21 6 28 25Z',4)+fill('M4 25 12 6 23 25Z')+fill('M10 25 16.5 13.8 23 25Z',3))
+icon('polygon','Polygon','purple','六边形内旋出三角，取多边形的几何特征。',line('M16 5 26 10.5V21.5L16 27 6 21.5V10.5Z')+fill('M13 10 22 16 13 22Z',4))
+icon('tiingo','Tiingo','teal','倾斜的 T 配合独立行情点。',fill('M7 6H27L25 11H18L13 26H7L12 11H5Z')+dot(22,21,4,4))
+icon('twelvedata','Twelve Data','cyan','钟面指向十二点，表达多周期行情。',ring(16,16,10)+line('M16 10V16L21 19',3)+dot(16,6,2.5,4)+dot(16,16,2,2))
+icon('yahoo','Yahoo Finance','purple','分叉的 Y 搭配一枚斜向感叹号。',fill('M4 7H10L14 14 19 7H24L16 19 14 25H9L11 18Z')+line('M26 12 23.5 19',4,3.4)+dot(22,24,2,3))
+icon('openfigi','OpenFIGI','slate','一枚带孔标签和两道编码条，代表证券标识映射。',fill('M5 7H18L28 17 17 28 5 16ZM9 11V14H12V11Z')+line('M13 19 19 13M17 22 22 17',5,2))
+
+group('交易所','M3 9 12 4 21 9H3M6 12V17M12 12V17M18 12V17M3 20H21',provider)
+icon('sse','上交所','blue','用高低两个球体与中轴勾勒浦东塔形，标识上海市场。',line('M16 5V23M10 26 16 18 22 26')+dot(16,11,4,4)+dot(16,19,5))
+icon('szse','深交所','teal','错层楼体和悬挑平台表现深圳市场。',box(11,5,10,21,1)+box(5,12,22,6,1,4)+line('M16 21V26',1,2))
+icon('hkex','港交所','red','两股北向箭头代表沪股通与深股通。',fill('M4 15 10 6 16 15H12V26H8V15Z')+fill('M16 15 22 6 28 15H24V26H20V15Z',4))
+icon('twse','台湾证交所','green','层层收窄的塔楼指向台北。',line('M16 5V10')+fill('M10 9H22L20 14H12Z',4)+fill('M9 15H23L21 20H11Z',3)+fill('M8 21H24L22 26H10Z'))
+icon('jpx','日本交易所','red','圆日从横向报价线上方升起。',dot(16,13,8)+line('M6 23.5H26',4,3.5))
+icon('krx','韩国交易所','cyan','相向弧线交汇成连续交易的圆环。',fill('M5 16A11 11 0 0 1 27 16Q21 7 16 16T5 16')+fill('M5 18Q11 26 17 18Q22 10 27 18A11 11 0 0 1 5 18',4))
+icon('nse','印度国家证交所','orange','折角行情带穿过两根立柱，写出 N。',box(6,6,5,20)+box(21,6,5,20)+fill('M6 6H11L26 26H21Z',4))
+icon('cffex','中金所','blue','两张合约从不同方向交割，在中央交叉。',line('M6 9H10Q13 9 16 16T22 23H25',4,3)+line('M6 23H10Q13 23 16 16T22 9H25','g',3)+fill('M21 4 28 9 21 14Z')+fill('M21 18 28 23 21 28Z',4))
+icon('czce','郑商所','gold','三对麦粒构成一束麦穗，指向农产品期货。',line('M16 12V26',2,2)+[10,17].map(y=>fill(`M6 ${y}q9 0 9 7q-8 0-9-7`)+fill(`M26 ${y}q-9 0-9 7q8 0 9-7`,3)).join('')+fill('M16 4Q9 10 16 13Q23 10 16 4',4))
+icon('gfex','广期所','green','叶片中的闪电突出绿色能源期货。',fill('M25 5Q1 5 7 23Q26 32 25 5')+fill('M20 8 10 18H15L12 25 22 14H17Z',5))
+icon('ine','上海国际能源','cyan','油滴内留出一道反光，指向原油与燃料油。',fill('M16 4Q25 13 25 18A9 9 0 0 1 7 18Q7 13 16 4')+line('M11 18Q11 22 15 23',4))
+icon('sge','上海黄金交易所','gold','两层金锭以梯形堆放，亮面与暗面分开。',fill('M11 7H21L23 15H9Z',3)+fill('M7 17H14L15 25H5ZM18 17H25L27 25H17Z')+fill('M11 7H21L19 10H10Z',4))
+icon('shfe','上期所','slate','工字钢截面突出工业品合约。',fill('M6 6H26V11H19V21H26V26H6V21H13V11H6Z')+fill('M13 11H19V21H13Z',4))
+icon('cboe','Cboe','purple','尖锐的高低振幅表示波动率指数。',line('M5 18H9L13 6 18 26 22 14H27','g',3)+dot(26,14,2.5,4))
+
+group('数字资产与预测','M12 2 21 7V17L12 22 3 17V7ZM3 7 12 12 21 7M12 12V22',provider)
+icon('binance','Binance','gold','四个报价点围绕菱形交易中心，表现撮合。',fill('M16 8 24 16 16 24 8 16ZM16 12.5 12.5 16 16 19.5 19.5 16Z')+dot(16,5.5,2.1,4)+dot(16,26.5,2.1,3)+dot(5.5,16,2.1,3)+dot(26.5,16,2.1,4))
+icon('ccxt','CCXT','blue','两个同心开口环连接不同交易所。',line('M23 8.5A10 10 0 1 0 23 23.5','g',3.2)+line('M20 12.5A4.8 4.8 0 1 0 20 19.5',4,3.2))
+icon('coindesk','CoinDesk','orange','一枚圆币压在两行新闻标题上。',box(6,7,20,18,2)+line('M10 15H15M10 20H22',5,2.2)+dot(22,10,6,0)+dot(22,10,4.5,4))
+icon('coingecko','CoinGecko','green','圆形代币内露出一只壁虎的侧脸。',dot(16,16,11)+fill('M7 20Q8 7 17 9Q21 9 25 16L17 19 14 25Z',4)+dot(16,13,3,5)+dot(16,13,1.6,2))
+icon('theblock','The Block','slate','一块立体新闻方块，左侧留出两行文字。',fill('M16 4 26 10V22L16 28 6 22V10Z')+fill('M16 4 26 10 16 16 6 10Z',4)+line('M9 15 13 17.5M9 19 13 21.5',5,1.8))
+icon('polymarket','Polymarket','blue','两种结果分列概率扇面的上下两侧。',fill('M6 10 26 5V15H6Z')+fill('M6 17H26V27L6 22Z',4))
+icon('kalshi','Kalshi','teal','K 的两臂向相反方向展开，表示事件的两种结果。',box(6,6,5,20)+line('M12 16 23 25',4,4.5)+line('M10 18 23 7','g',4.5))
+icon('fortytwo','42.space','purple','一条倾斜轨道穿过星球，呼应平台名称。',dot(16,16,8.5)+line('M8 13Q-2 27 16 19T24 9',4,2.4)+dot(24,8,2.5,3))
+icon('alternative-me','Alternative.me','red','半圆仪表与偏转指针表示恐慌贪婪指数。',line('M6 20A10 10 0 0 1 26 20',4,3.8)+line('M6 20A10 10 0 0 1 13 10.5','g',3.8)+line('M16 20 21 14',2)+dot(16,20,3))
+icon('blockchain-com','Blockchain.com','cyan','两个互扣链节代表链上统计。',line('M13 14 19 8A4.3 4.3 0 0 1 25 14L19 20',4,3.2)+line('M19 18 13 24A4.3 4.3 0 0 1 7 18L13 12','g',3.2))
+icon('coinglass','CoinGlass','blue','透明杯形容器中的分层水位表示合约持仓量。',fill('M6 6H26L23 26H9Z',4)+fill('M7.4 15Q12 11 16 15T24.6 15L23 26H9Z')+line('M7 6H25',2))
+icon('defillama','DeFiLlama','purple','侧身长颈羊驼与背部的折线表示链上锁仓。',fill('M5 15H16L17 5 21 9H26V14H22V23H20V27H16V23H11V27H7V23H5Z')+dot(20,11,1.2,5)+fill('M7 15H16L12 21Z',4))
+icon('dexscreener','DEX Screener','teal','放大镜中放入一组交易对。',ring(14,14,8.5)+line('M20 20 26 26',2,3.5)+dot(11.5,14,2.6,4)+dot(16.5,14,2.6,3))
+
+group('宏观与披露','M4 20V10M12 20V4M20 20V14',provider)
+icon('sec','美国 SEC','blue','监管盾牌中嵌入披露文件的校验勾。',fill('M16 4 26 8V15Q26 23 16 28Q6 23 6 15V8Z')+line('M11 16 15 20 22 12',5,2.7))
+icon('worldbank','世界银行','cyan','把发展指标柱放入地球轮廓。',ring(16,16,10.5)+line('M11 20V17M16 20V13M21 20V10',3,2.9))
+icon('bis','国际清算银行','slate','两道方向相反的半环表示跨境清算。',line('M6 15Q9 3 21 8M26 17Q23 29 11 24','g',3)+fill('M20 4 26 11 17 12ZM12 28 6 21 15 20Z',4))
+icon('cftc','美国 CFTC','orange','多空柱围绕中央零轴相向排列。',line('M16 5V27',2,2)+box(5,8,9,6,1,3)+box(18,8,5,6,1,4)+box(9,18,5,6,1,3)+box(18,18,9,6,1,4))
+icon('chinabond','中债','teal','曲线上三个期限点对应债券收益率。',line('M6 24Q11 10 26 8')+dot(6,24,3,2)+dot(14,13,3,3)+dot(26,8,3,4))
+icon('chinamoney','中国货币网','red','方孔圆钱与上下两条短线代表货币与定盘。',ring(16,16,8,3,5)+box(12.5,12.5,7,7,1,2)+box(14.5,14.5,3,3,.5,5))
+icon('ecb','欧洲央行','blue','欧元的双横线和圆弧突出欧元区。',line('M23 8C7 0 7 32 23 24','g',3.3)+line('M6 13.5H19M6 18.5H19',4))
+icon('federal-reserve','美联储','green','三根立柱与山墙构成央行建筑。',fill('M4 12 16 5 28 12Z')+line('M9 15V21M16 15V21M23 15V21',3,3.5)+line('M6 25H26',2,3))
+icon('forex-factory','Forex Factory','gold','日历中嵌入闪电，标识影响汇市的事件。',box(6,8,20,18,2.5)+line('M11 6V10M21 6V10',2)+fill('M17 11 10 19H15L14 25 22 16H17Z',5))
+icon('natural-earth','Natural Earth','green','折叠的地图用三块颜色区别相邻区域。',fill('M5 9 12 6V23L5 26ZM19 9 26 6V23L19 26Z')+fill('M12 6 19 9V26L12 23Z',4))
+icon('nbs','国家统计局','blue','三个档位的统计柱与统一基线，代表分类统计。',box(6,13,5,9,1,4)+box(13.5,6,5,16,1)+box(21,10,5,12,1,3)+line('M6 25H26',2,2.3))
+icon('pbc','中国人民银行','red','人民币符号和两道横线表示社会融资数据。',line('M8 6 16 15 24 6M16 15V26','g',3.5)+line('M8 15H24M9 21H23',3,2.5))
+
+group('券商与交易接口','M4 7H20V20H4ZM9 7V4H15V7M4 12Q12 16 20 12M12 13V16',provider)
+icon('longbridge','长桥证券','teal','两端桥塔与中间的弧形悬索，取长桥的字面形象。',line('M8 24V8M24 24V8','g',3)+line('M5 20H27',2)+line('M8 9Q16 24 24 9',4))
+icon('futu','富途','orange','牛角夹着上行的报价箭头。',fill('M4 7Q16 22 28 7Q26 20 19 20L16 27 13 20Q6 20 4 7')+fill('M10 11 16 5 22 11Z',4))
+icon('moomoo','moomoo','gold','双拱形成小写 m，两端以牛角收笔。',line('M7 23V15A4.5 5 0 0 1 16 15V22M16 15A4.5 5 0 0 1 25 15V23','g',3.7)+fill('M4 6 10 10 6 15ZM28 6 22 10 26 15Z',4))
+icon('tiger','老虎证券','gold','三道虎纹朝中心收拢，形成正面虎额。',fill('M5 9 12 12 14 18 6 14ZM27 9 20 12 18 18 26 14ZM13 5H19L16 15Z')+fill('M7 18 14 22 16 27 9 23ZM25 18 18 22 16 27 23 23Z',3))
+icon('webull','微牛','blue','牛角外弧与 W 形折线共用一个开口。',line('M5 9Q6 21 12 24L16 15 20 24Q26 21 27 9','g',3.2)+dot(16,9,3,4))
+icon('ibkr','盈透证券','red','倾斜的人形和独立圆点构成交易员剪影。',dot(18,8,3.4)+fill('M5 12H27L19 17 12 27H6L13 16Z')+fill('M18 19 25 26H19L15 23Z',4))
+icon('robinhood','Robinhood','green','斜向羽毛分出笔尖，呼应品牌名称。',fill('M8 23Q5 6 26 5Q26 21 17 21L19 17Z')+line('M6 26 20 12',2))
+icon('saxo','Saxo','slate','两段弯折色带对接为 S。',line('M23 9Q11 4 9 11Q8 16 16 16','g',4.8)+line('M16 16Q24 16 23 21Q21 28 9 23',4,4.8))
+icon('tradestation','TradeStation','red','交易终端的显示器与白色分时线。',box(5,6,22,16,2.5)+line('M9 16 13 12 17 16 23 11',5,2.1)+line('M12 26H20M16 22V25',3))
+icon('trading212','Trading 212','cyan','长短相间的五笔形成二、一、二分组。',line('M6 10V16M10 16V22M22 10V16M26 16V22',3,2.8)+box(14,5,4,22,2))
+icon('tradier','Tradier','teal','两个相向的委托箭头呈阶梯排列。',fill('M5 8H18V4L26 11 18 17V13H5Z')+fill('M27 24H14V28L6 21 14 15V19H27Z',4))
+icon('etrade','E*TRADE','purple','三横组成 E，右上星号呼应名称。',line('M14 8H8V24H22M8 16H16','g',3.7)+line('M22 5V15M18 7 26 13M18 13 26 7',3,2.3))
+icon('xtp','中泰 XTP','blue','交叉的两条指令通路构成 X，右上端加亮。',line('M8 7 24 25',4,4.8)+line('M8 25 24 7','g',4.8)+dot(24,7,3.5,3))
+icon('xtquant','迅投','purple','双折角连成快速指令，指向交易终端。',line('M7 8 15 16 7 24',4,4)+line('M17 8 25 16 17 24','g',4))
+icon('emquant','东方财富掘金','orange','一柄斜放的矿镐表示掘金终端。',line('M7 25 22 10',2,4)+fill('M6 7Q26 4 26 25Q19 13 6 7',3))
+icon('emt','东方财富 EMT','orange','带有双向引脚的 E 形接口，区分同源的掘金终端。',box(7,7,18,18,2)+line('M19 11H13V21H19M13 16H18',5,2)+line('M5 12H7M5 20H7M25 12H27M25 20H27',4))
+icon('chief','致富证券','red','三尖冠形呼应 Chief，底部单独收边。',fill('M5 9 11 15 16 6 21 15 27 9 24 21H8Z')+line('M10 25H22',4,3))
+icon('usmart','盈立证券','blue','U 形账户轮廓托住亮色闪电。',line('M7 8V17A9 9 0 0 0 25 17V8','g',3.8)+fill('M18 5 11 14H15L14 20 21 11H17Z',4))
+icon('vbkr','华盛证券','orange','双层 V 形，内层表示持仓查询。',line('M6 8 16 25 26 8','g',3.8)+fill('M11 6H21L16 15Z',4))
+icon('fubon','富邦证券','teal','双帆在同一条水线上展开。',fill('M14 5V21H5Z')+fill('M17 9 27 21H17Z',4)+line('M7 25H25',3))
+icon('shioaji','永丰金证券','cyan','两条浪线分别向左、向右展开。',line('M5 14Q12 4 18 11T27 11','g',3.5)+line('M5 21Q11 15 16 20T27 19',4,3.5))
+icon('kabu','kabu Station','red','方框端口中嵌入小写 k。',box(6,6,20,20,4)+line('M12 10V22M20 13 13 17 20 22',5,2.6))
+icon('kis','韩国投资证券','blue','左侧两笔合成 K，右侧为独立的接口竖线。',line('M7 7V25M18 7 8 16 18 25','g',3.6)+box(22,6,4,20,2,4))
+
+group('策略与工具','M4 6H20V18H4ZM8 10 10 12 8 14M13 14H16')
+icon('cli','命令行','slate','终端提示符和等待输入的光标。',box(5,6,22,20,3)+line('M10 12 14 16 10 20',5)+line('M17 20H22',4))
+icon('docs','文档站','blue','书脊分开两页，表示公开文档。',fill('M5 7Q10 6 15 9V26Q10 23 5 24Z')+fill('M17 9Q22 6 27 7V24Q22 23 17 26Z',4))
+icon('strategy-sdk','策略 SDK','purple','左右代码括号包围一条策略斜线。',line('M10 10 5 16 10 22M22 10 27 16 22 22')+line('M18 6 14 26',4,3))
+icon('strategy-example','策略示例','green','从地面长出的两枚叶片，代表第一份示例策略。',fill('M16 16Q15 6 27 6Q27 16 16 16')+fill('M16 20Q5 20 5 10Q15 10 16 20',4)+line('M16 15V25M9 25H23',2))
+icon('backtest','回测','teal','回转的时间箭头包住历史价格折线。',line('M7 11A10 10 0 1 1 6 19')+fill('M5 5V14H14Z',3)+line('M11 19 15 15 18 18 22 13',3,2.2))
+icon('broker','券商接口','blue','双脚插头表示券商适配接口。',line('M12 6V12M20 6V12M16 21V26')+fill('M7 11H25V14Q25 22 16 22T7 14Z')+line('M7 12H25',4,3))
+icon('history-lake','历史数据湖','cyan','时钟从水面升起，代表历史行情沉淀。',line('M7 16A9 9 0 0 1 25 16M16 10V15L20 17')+line('M5 20Q10 17 16 20T27 20',4)+line('M6 25Q11 22 16 25T26 25',3))
+icon('shared','共享表格库','green','行列分隔线和深色表头表示工作簿解析。',box(6,6,20,20,2)+box(8.5,12,15,11.5,1,0)+line('M14 12V24M8 18H24',3,2))
+icon('ui-primitives','界面组件','pink','按钮、开关和滑块组成基础控件集。',box(5,6,10,8,2)+box(17,6,10,8,4,4)+dot(23,10,2.6,5)+line('M6 21H26',3)+dot(13,21,4.5)+dot(13,21,2,5))
+
+group('执行与会话','M5 4H19V20H5ZM10 9 15 12 10 15Z','executor')
+icon('','执行器','blue','运行三角嵌在六边形内，表示执行内核。',fill('M16 4 26 10V22L16 28 6 22V10Z M13 10V22L22 16Z'))
+icon('clock','执行时钟','cyan','独立表冠和表针构成秒表。',ring(16,18,8.5)+line('M13 5H19M16 5V9M23 11 25 9')+line('M16 18 20 14',3)+dot(16,18,2.2,4))
+icon('loop','执行循环','teal','两段回环箭头首尾衔接。',line('M6 16V14Q6 9 12 9H22')+fill('M20 4 27 9 20 14Z')+line('M26 16V18Q26 23 20 23H10',3)+fill('M12 18 5 23 12 28Z',3))
+icon('paper','模拟交易','orange','纸飞机的折面表示模拟委托。',fill('M4 14 28 5 20 27 14 19Z')+fill('M4 14 28 5 14 19Z',4)+fill('M14 19 28 5 11 17 12 25Z',3))
+icon('api','执行 API','purple','两端括号围住可读取的数据点。',line('M11 6H7V26H11M21 6H25V26H21')+dot(16,16,4,4))
+icon('bridge','执行桥接','slate','两个方形端点由短链路相连。',box(5,9,8,14,2)+box(19,9,8,14,2,4)+line('M11 16H21',3,3))
+icon('ui','执行界面','blue','窗口内放置运行标记，表示执行器界面。',box(5,6,22,20,3)+box(7.5,12,17,11.5,1,0)+fill('M13 13.5V22L21 18Z',3))
+icon('action-ui','动作面板','gold','列表上的闪电表示可调用动作。',line('M6 9H16M6 16H11M6 23H10',3,3)+fill('M23 5 13 19H18L16 27 27 13H21Z'))
+icon('ticket','委托单','teal','带双侧缺口的票据和一条虚线。',fill('M5 8H27V13A3 3 0 0 0 27 19V24H5V19A3 3 0 0 0 5 13Z')+line('M19 11V13M19 18V21M10 16H14',5,2))
+icon('session','执行会话','purple','前后叠放的两枚对话框表示会话。',fill('M11 12H27V24H24V28L18 24H11Z',4)+fill('M5 5H23V18H13L8 22V18H5Z')+dot(11,11.5,1.6,5)+dot(17,11.5,1.6,5))
+icon('session-ui','会话界面','cyan','窗口侧栏和两行会话内容。',box(5,6,22,20,3)+box(12,8.5,12.5,15,1,0)+line('M15 13H21M15 18H19',3,2))
+icon('session-format','会话格式','slate','齐头排列的长短行体现文本排版。',line('M7 7H25M7 19H25','g',3.4)+line('M7 13H18M7 25H14',4,3.4))
+icon('session-title','会话标题','blue','标题字母 T 配合一条短下划线。',line('M7 11V7H25V11M16 8V21','g',3.5)+line('M10 25H22',4,3))
+icon('session-projection','会话投影','purple','一个事件点展开为投影平面。',fill('M9 16 23 6V26Z',4)+box(22,5,4,22,2)+dot(8,16,4))
+icon('session-persistence','会话存储','slate','归档盒与抽屉拉手代表持久化。',box(7,9,18,17,2)+box(5,6,22,6,2,4)+line('M13 17H19',5))
+icon('session-persistence-jsonl','JSONL 存储','gold','一对花括号围住逐行事件点。',line('M11 6Q8 6 8 9V13L5 16 8 19V23Q8 26 11 26M21 6Q24 6 24 9V13L27 16 24 19V23Q24 26 21 26')+dot(16,12,2,3)+dot(16,20,2,3))
+icon('session-persistence-sqlite','SQLite 存储','blue','三层圆柱和分层留白表示本地数据库。',fill('M6 11V22C6 28 26 28 26 22V11Z')+fill('M6 10C6 3 26 3 26 10S6 17 6 10',4)+line('M6 17Q16 23 26 17',1,2))
+
+const workbench = imageUrl(originals['dsh-invest-workbench'])
+$('#logo').src=$('#ref img').src=workbench
+$('#ref').insertAdjacentHTML('beforeend',pict('M5 10H19V21H5ZM8 10V7A4 4 0 0 1 16 7V10M12 14V17',16))
+$('#menu').innerHTML=pict('M3 6H21M3 12H21M3 18H21',20)
+$('#guide').insertAdjacentHTML('afterbegin',pict('M3 15 15 3 21 9 9 21ZM7 11 10 14M11 7 13 9M15 3 18 6',17))
+$('.search').insertAdjacentHTML('afterbegin',pict('M17 10A7 7 0 1 1 3 10 7 7 0 0 1 17 10M15 15 21 21'))
+$('#close').innerHTML=pict('M6 6 18 18M18 6 6 18')
+const dialog=$('dialog'), search=$('input')
+const filters=[
+  {label:'全部图标',symbol:'M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z',match:()=>true},
+  ...groups.map(group=>({...group,match:item=>item.category===group})),
+  {label:'已有图标',symbol:'M4 4H20V20H4ZM4 17 10 11 14 15 17 12 20 15M15 8H16',match:item=>item.old},
+  {label:'待补图标',symbol:'M12 3A9 9 0 1 0 12 21 9 9 0 0 0 12 3M8 12H16M12 8V16',match:item=>!item.old}
+]
+let filter=0, compare=false, visible=[], current=null
+$('nav').innerHTML=filters.map(({label,symbol,match},i)=>
+  (i===1?'<div class="legend">按用途</div>':i===groups.length+1?'<div class="legend">按现状</div>':'')+
+  `<button data-index="${i}">${pict(symbol,17)}${label}<span class="num">${items.filter(match).length}</span></button>`).join('')
+function oldArt(item){
+  return item.old ? `<img src="${item.old}" alt="原图">` : '<span class="missing" title="暂无原图" aria-label="暂无原图">–</span>'
+}
+function card(item,index){
+  const before=compare ? oldArt(item)+pict('M4 12H20M14 6 20 12 14 18',15) : ''
+  return `<button class="card" data-id="${index}" title="${item.name} · ${item.old?'已有图标':'待补图标'}" aria-label="${item.label}，${item.name}">
+    <span class="art">${before}<img src="${item.src}" alt="提案"></span>
+    <b>${item.label}</b><code>${item.short}</code>
+  </button>`
+}
+function render(){
+  const selected=filters[filter]
+  const q=search.value.toLowerCase().trim()
+  visible=items.filter(item=>selected.match(item) &&
+    [item.label,item.idea,item.name,item.category.label].some(s=>s.toLowerCase().includes(q)))
+  document.querySelectorAll('nav button').forEach((el,i)=>el.setAttribute('aria-pressed',i===filter))
+  $('h1').innerHTML=selected.label+'<span>'+visible.length+'</span>'
+  $('#gallery').classList.toggle('compare',compare)
+  let offset=0
+  $('#gallery').innerHTML=groups.map(group=>{
+    const rows=visible.filter(item=>item.category===group)
+    if(!rows.length) return ''
+    return `<section><h2>${group.label}<span class="num">${rows.length}</span></h2>
+      <div class="grid">${rows.map(item=>card(item,offset++)).join('')}</div></section>`
+  }).join('') || '<div class="empty">没有匹配的图标<br><button id="reset">显示全部图标</button></div>'
+}
+function toggleMenu(open){
+  document.body.classList.toggle('open',open)
+  $('#menu').setAttribute('aria-expanded',open)
+}
+function select(index){
+  filter=index
+  search.value=''
+  toggleMenu(false)
+  render()
+  window.scrollTo(0,0)
+}
+$('#menu').onclick=()=>toggleMenu(!document.body.classList.contains('open'))
+$('#shade').onclick=()=>toggleMenu(false)
+$('nav').onclick=e=>{
+  const btn=e.target.closest('button')
+  if(btn)select(+btn.dataset.index)
+}
+search.oninput=()=>{render();window.scrollTo(0,0)}
+// 切换尺寸或对比时，尽量把正在审阅的第一行留在原位。
+function keepRow(update){
+  const edge=$('.tools').getBoundingClientRect().bottom
+  const first=[...document.querySelectorAll('.card')].find(el=>el.getBoundingClientRect().bottom>edge+30)
+  const top=first?.getBoundingClientRect().top
+  update()
+  if(first && top<=edge+20){
+    const card=document.querySelector('[data-id="'+first.dataset.id+'"]')
+    window.scrollBy(0,card.getBoundingClientRect().top-top)
+  }
+}
+$('.modes').onclick=e=>{
+  const size=e.target.dataset.size
+  if(!size)return
+  keepRow(()=>document.documentElement.style.setProperty('--size',size+'px'))
+  document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b===e.target))
+}
+$('#compare').onclick=()=>{
+  compare=!compare
+  $('#compare').setAttribute('aria-pressed',compare)
+  keepRow(render)
+}
+function theme(dark){
+  document.documentElement.classList.toggle('dark',dark)
+  const button=$('#theme')
+  button.innerHTML=pict(dark?'M17 12A5 5 0 1 1 7 12 5 5 0 1 1 17 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5 6 6M18 18 19 19M5 19 6 18M18 6 19 5':'M21 14A9 9 0 0 1 10 3 9 9 0 1 0 21 14',19)
+  button.title=dark?'切换浅色背景':'切换深色背景'
+  button.setAttribute('aria-label',button.title)
+}
+theme(false)
+$('#theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'))
+$('#gallery').onclick=e=>{
+  if(e.target.id==='reset')select(0)
+  const btn=e.target.closest('.card')
+  if(btn)detail(+btn.dataset.id)
+}
+function show(title,html,index=null){
+  current=index
+  $('#detail').textContent=title
+  $('#content').innerHTML=html
+  if(!dialog.open)dialog.showModal()
+}
+function sizes(src){
+  return '<div class="sizes">'+[16,22,32,48,64].map(n=>
+    `<figure><img width="${n}" height="${n}" alt="" src="${src}"><figcaption>${n} px</figcaption></figure>`).join('')+'</div>'
+}
+$('#ref').onclick=()=>show('工作台 · 保留原图标',`
+  <code>dsh-invest-workbench</code>
+  <div class="pair"><figure><img src="${workbench}" alt="工作台"><figcaption>原图 · 仅作参照</figcaption></figure></div>
+  <p>沿用现有的蓝色上升箭头与渐变底板。此包不计入候选方案。</p>${sizes(workbench)}`)
+$('#guide').onclick=()=>show('设计规范',`
+  <p><b>以 Workbench 为参照</b><br>沿用浅色渐变底板和圆角比例。用高对比的主体轮廓区分功能，亮色仅用于次要结构。数据源采用自绘意象，均为本项目的图标提案。</p>
+  ${sizes(items[0].src)}
+  <p><b>尺寸与留白</b><br>32 × 32 画布，圆角半径 7。主体多在中间 22 格内，主线宽约 2.6 格。重点检查宿主插件列表的 22 px 效果。</p>
+  <p><b>审阅方式</b><br>开启新旧对比后，左侧为原图，右侧为提案。虚线框表示该包尚无 icon.svg。点击图标可查看设计说明和完整包名，用方向键切换。内部库图标仅作设计储备。</p>`)
+function detail(index){
+  const item=visible[index]
+  if(!item)return
+  show(item.label,`<code>${item.name}</code>
+  <div class="pair"><figure>${oldArt(item)}<figcaption>${item.old?'原图':'暂无原图'}</figcaption></figure>
+    <figure><img src="${item.src}" alt="设计稿"><figcaption>${item.old?'优化提案':'新增提案'}</figcaption></figure></div>
+  <p>${item.idea}</p>${sizes(item.src)}
+  <footer><button class="square" id="prev" aria-label="上一个" ${index===0?'disabled':''}>${pict('M15 5 8 12 15 19')}</button>
+  <code>${index+1} / ${visible.length}</code>
+  <button class="square" id="next" aria-label="下一个" ${index===visible.length-1?'disabled':''}>${pict('M9 5 16 12 9 19')}</button>
+  <div class="spacer"></div><button class="primary" id="copy">${pict('M9 9H20V20H9ZM5 15H4V4H15V5',16)}复制 SVG</button></footer>`,index)
+  $('#prev').onclick=()=>detail(index-1)
+  $('#next').onclick=()=>detail(index+1)
+  $('#copy').onclick=async e=>{
+    const button=e.currentTarget
+    try{
+      await navigator.clipboard.writeText(item.svg)
+      button.textContent='已复制'
+    }catch{
+      const area=document.createElement('textarea')
+      area.style.width='100%'
+      area.value=item.svg
+      button.replaceWith(area)
+      area.select()
+    }
+  }
+}
+$('#close').onclick=()=>dialog.close()
+dialog.onclick=e=>{
+  const r=dialog.getBoundingClientRect()
+  if(e.target===dialog && (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom))dialog.close()
+}
+document.addEventListener('keydown',e=>{
+  if(dialog.open){
+    if(current!==null && e.key==='ArrowLeft')detail(current-1)
+    if(current!==null && e.key==='ArrowRight')detail(current+1)
+  }else if(e.key==='Escape')toggleMenu(false)
+  else if(e.key==='/' && e.target!==search && !e.ctrlKey && !e.metaKey){
+    e.preventDefault()
+    toggleMenu(false)
+    search.focus()
+  }
+})
+render()
+</script>
+</body>
+</html>
