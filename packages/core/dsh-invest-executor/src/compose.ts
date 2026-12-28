@@ -77,7 +77,9 @@ function asComposeError(error: ActionSetError): ComposeError {
 }
 
 /** `actor:'agent'` 的调用必须能归属到一个 agent session。 */
-function hasAgentSession(call: Pick<ActionCall, 'actor' | 'agentSessionId'>): boolean {
+function hasAgentSession(call: Pick<ActionCall, 'actor' | 'agentSessionId' | 'strategySessionId'>): boolean {
+  if (call.actor === 'strategy') return !!call.strategySessionId?.trim() && call.agentSessionId === undefined;
+  if (call.strategySessionId !== undefined) return false;
   return call.actor !== 'agent'
     || (typeof call.agentSessionId === 'string' && call.agentSessionId.trim() !== '');
 }
@@ -218,6 +220,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
             ...(rationale === undefined ? {} : { rationale }),
             ...(requestId === undefined ? {} : { requestId }),
             ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
+            ...(call.strategySessionId === undefined ? {} : { strategySessionId: call.strategySessionId }),
           },
         });
         admissionSeq += 1;
@@ -226,6 +229,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
           admission: call.admission, args: call.args,
           ...(rationale === undefined ? {} : { rationale }),
           ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
+          ...(call.strategySessionId === undefined ? {} : { strategySessionId: call.strategySessionId }),
           status: 'pending', seq: admissionSeq, time: options.now?.() ?? Date.now(), owner: 'compose',
         }));
       } else {
@@ -248,6 +252,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
             ...(rationale === undefined ? {} : { rationale }),
             ...(requestId === undefined ? {} : { requestId }),
             ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
+            ...(call.strategySessionId === undefined ? {} : { strategySessionId: call.strategySessionId }),
           },
         });
         await executor.submit(call);
@@ -325,5 +330,6 @@ export function actionCallOf(item: InboxItem): ActionCall {
     args: item.args,
     ...(item.rationale === undefined ? {} : { rationale: item.rationale }),
     ...(item.agentSessionId === undefined ? {} : { agentSessionId: item.agentSessionId }),
+    ...(item.strategySessionId === undefined ? {} : { strategySessionId: item.strategySessionId }),
   };
 }

@@ -10,7 +10,7 @@ it('serializes exactly the documented wire keys and no removed status', () => {
     'accounts', 'actions', 'activity', 'approvals', 'asOfSeq', 'attention', 'clock',
     'connectivity', 'executorSessionId', 'executors', 'fills', 'history', 'inbox', 'injects',
     'link', 'orders', 'portfolio', 'positions', 'reconcile', 'status',
-    'subscriptions', 'title', 'turns',
+    'strategies', 'subscriptions', 'title', 'turns',
   ]);
   expect(JSON.parse(JSON.stringify(view))).toEqual(view);
   expect(view.status).toBe('running');

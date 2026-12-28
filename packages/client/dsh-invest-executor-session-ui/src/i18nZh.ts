@@ -374,6 +374,7 @@ export const DICT_ZH = {
 
   'executor.chat.actor.human': '人工',
   'executor.chat.actor.agent': 'Agent',
+  'executor.chat.actor.strategy': '策略',
   'executor.chat.actor.loop': '循环',
   'executor.chat.actor.automation': '自动',
   'executor.chat.actor.system': '系统',

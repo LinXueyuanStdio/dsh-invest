@@ -11,7 +11,7 @@ export interface ExecutorRouteRequest {
 
 export type ExecutorRouteReply =
   | { readonly ok: true; readonly status: 200; readonly body: unknown }
-  | { readonly ok: false; readonly status: 400 | 404 | 405; readonly code: string; readonly message: string };
+  | { readonly ok: false; readonly status: 400 | 403 | 404 | 405; readonly code: string; readonly message: string };
 
 export const EXECUTOR_SESSION_ROUTES = {
   collection: '/dsh-invest/executor-sessions',
@@ -23,7 +23,7 @@ export const EXECUTOR_SESSION_ROUTES = {
 
 const PREFIX = '/dsh-invest/executor-sessions/';
 
-function fail(status: 400 | 404 | 405, code: string, message: string): ExecutorRouteReply {
+function fail(status: 400 | 403 | 404 | 405, code: string, message: string): ExecutorRouteReply {
   return { ok: false, status, code, message };
 }
 
@@ -146,6 +146,9 @@ export function createExecutorSessionRoutes(
     if (!plain(body) || !('target' in body)) return fail(400, 'missing-target', 'target is required');
     if (typeof body['name'] !== 'string' || body['name'] === '' || !plain(body['target'])) {
       return fail(400, 'bad-body', 'name and target are required');
+    }
+    if (body['actor'] === 'strategy' || body['strategySessionId'] !== undefined || body['name'] === 'message.send') {
+      return fail(403, 'invalid-identity', 'authenticated participant required');
     }
     const actionId = typeof body['actionId'] === 'string' && body['actionId'] !== ''
       ? body['actionId']

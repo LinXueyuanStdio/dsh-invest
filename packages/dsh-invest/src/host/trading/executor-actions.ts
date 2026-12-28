@@ -8,10 +8,11 @@
  * @module dsh-invest/host/trading/executor-actions
  */
 
+import { strategyRef } from 'dsh-invest-executor-api';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ActionCall } from 'dsh-invest-executor';
-import type { ActionView, ExecutorSessionApi, ExecutorSessionView, InboxView, OrderForm } from 'dsh-invest-executor-api';
+import type { ActionView, ExecutorSessionApi, ExecutorSessionView, InboxView, AccountQuery } from 'dsh-invest-executor-api';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import type { ActionRunContext } from '../../shared/actions.ts';
 import type { SeedPositionInput, SeedPositionsInput } from '../../shared/trading/index.ts';
@@ -24,14 +25,7 @@ import { executorSessionViewOf } from './reveal.ts';
  * agent 动作用它拿市场快照、诊断事件与会话文件路径。
  */
 export interface ExecutorSessionReads {
-  inspectMarket?: (executorSessionId: string, input: {
-    readonly instrument: { readonly venue: string; readonly ticker: string; readonly market?: string };
-  }) => Promise<unknown>;
   paths?: (executorSessionId: string) => Promise<unknown>;
-  orderForm?: (
-    executorSessionId: string,
-    input: { readonly accountId: string; readonly ticker: string },
-  ) => Promise<{ readonly form: OrderForm | null }>;
   seedPositions?: (executorSessionId: string, input: SeedPositionsRequest) => Promise<ExecutorSessionView>;
 }
 
@@ -439,6 +433,29 @@ export function registerExecutorBridgeActions(
     run: async (_args, context) => (await apiFor(context)).list?.() ?? [],
   });
 
+  for (const key of ['orders', 'fills', 'ledger'] as const) {
+    add({
+      name: 'executor.' + key, side: 'host', idempotency: 'pure',
+      title: { orders: '按账户查询委托与挂单', fills: '按委托分页查询成交', ledger: '按账户与时间查询资金流水' }[key],
+      args: {
+        type: 'object', required: ['executorSessionId', 'accountId'],
+        properties: {
+          executorSessionId: { type: 'string' }, accountId: { type: 'string' },
+          instrument: { type: 'object' }, scope: { type: 'string', enum: ['session', 'account'] },
+          clientOrderId: { type: 'string' }, orderId: { type: 'string' }, openOnly: { type: 'boolean' },
+          from: { type: 'number' }, to: { type: 'number' }, cursor: { type: 'string' }, limit: { type: 'integer' },
+        },
+      },
+      run: async (args, context) => {
+        const value = objectOf(args, 'args');
+        const executorSessionId = text(value['executorSessionId'], 'executorSessionId');
+        const api = await apiFor(context);
+        if (!api[key]) throw new Error('unsupported: ' + key);
+        return api[key](executorSessionId, value as unknown as AccountQuery);
+      },
+    });
+  }
+
   add({
     name: 'executor.snapshot', side: 'host', title: '读执行会话视图（默认精简）', idempotency: 'pure',
     args: {
@@ -743,6 +760,8 @@ export function registerExecutorBridgeActions(
        * 调用方就是当前会话，所以默认取 context.sessionId；显式给的值优先。
        */
       const explicitAgent = value['agentSessionId'];
+      if (value['name'] === 'message.send' && (actor !== 'agent' || !context?.sessionId ||
+        (explicitAgent !== undefined && explicitAgent !== context.sessionId))) throw new Error('invalid message sender');
       const agentSessionId = typeof explicitAgent === 'string' && explicitAgent !== ''
         ? explicitAgent
         : context?.sessionId;
@@ -778,6 +797,7 @@ export function registerExecutorBridgeActions(
       const value = objectOf(args, 'args');
       const id = text(value['executorSessionId'], 'executorSessionId');
       const kind = text(value['kind'], 'kind');
+      if (value['strategy'] !== undefined) throw new Error('strategy-key-required');
       const explicit = value['agentSessionId'];
       const agentSessionId = typeof explicit === 'string' && explicit !== '' ? explicit : context?.sessionId;
       if (agentSessionId === undefined || agentSessionId === '') {
@@ -848,7 +868,7 @@ export function registerExecutorBridgeActions(
       if (agentSessionId === undefined || agentSessionId === '') {
         throw new Error('agentSessionId is required: this caller has no session id');
       }
-      if (await api.link(executorSessionId, agentSessionId)) return { ok: true, executorSessionId };
+      if (await api.link(executorSessionId, { kind: 'agent', agentSessionId })) return { ok: true, executorSessionId };
       /*
        * 「已经连着」和「连不上」共用 API 的 false（link 不重复写 opened）。对 agent 来说
        * 前者不是失败 —— create 之后顺手再 link 一次是常见路径，回 false 会让它以为没连上
@@ -864,16 +884,20 @@ export function registerExecutorBridgeActions(
   });
 
   add({
-    name: 'executor.unlink', side: 'host', title: '解除执行会话的 agent link', idempotency: 'mutable', class: 'display',
-    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' }, agentSessionId: { type: 'string' } } },
+    name: 'executor.unlink', side: 'host', title: '解除 Agent 或策略实例关联', idempotency: 'mutable', class: 'display',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' }, agentSessionId: { type: 'string' }, strategy: { type: 'object' } } },
     run: async (args, context) => {
       const value = objectOf(args, 'args');
       const api = await apiFor(context);
       if (api.unlink === undefined) throw new Error('this deployment cannot unlink executor sessions');
-      const id = text(value['executorSessionId'], 'executorSessionId');
+      const executorSessionId = text(value['executorSessionId'], 'executorSessionId');
+      if (value['strategy'] !== undefined) {
+        if (value['agentSessionId'] !== undefined) throw new Error('ambiguous participant');
+        return { ok: await api.unlink(executorSessionId, strategyRef(value['strategy'])) };
+      }
       // 不给 agentSessionId = 解除全部，与旧动作一致。
       const agentSessionId = typeof value['agentSessionId'] === 'string' && value['agentSessionId'] !== '' ? value['agentSessionId'] : undefined;
-      return { ok: agentSessionId === undefined ? await api.unlink(id) : await api.unlink(id, agentSessionId) };
+      return { ok: agentSessionId === undefined ? await api.unlink(executorSessionId) : await api.unlink(executorSessionId, { kind: 'agent', agentSessionId }) };
     },
   });
 

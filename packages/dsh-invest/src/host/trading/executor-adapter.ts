@@ -104,6 +104,7 @@ function finiteOf(value: unknown): number | undefined {
 /** 与 adapter 共用的 book 归一；reconcile 也用它，避免两个位置各写一套形状。 */
 export function bookSnapshotOf(
   snapshot: {
+    readonly effectivePositionMode?: 'one-way' | 'hedge';
     readonly cash: number;
     readonly positions: readonly {
       readonly instrument?: OrderInstrumentRef;
@@ -143,6 +144,8 @@ export function bookSnapshotOf(
     marginMode?: 'cross' | 'isolated';
   }>;
   readonly balances: {
+    effectivePositionMode?: 'one-way' | 'hedge';
+    ledger?: true;
     currency?: string;
     cash?: number;
     equity?: number;
@@ -213,6 +216,7 @@ export function bookSnapshotOf(
   return {
     positions,
     balances: {
+      ...(snapshot.effectivePositionMode ? { effectivePositionMode: snapshot.effectivePositionMode } : {}),
       ...(settleCurrency === undefined ? {} : { currency: settleCurrency }),
       ...(cash === undefined ? {} : { cash }),
       ...(equity === undefined ? {} : { equity }),
@@ -536,12 +540,14 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (typeof input.trading.readState !== 'function') return;
     const state = input.trading.readState(input.executorSessionId);
     if (state === undefined) return;
+    const ledger = input.trading.pendingLedger?.(input.executorSessionId);
     await write({
       v: 2,
       type: 'plugin:executor-state',
       ignorable: true,
-      data: { executorId: input.executorId, state },
+      data: { executorId: input.executorId, state, ...(ledger && { accountId: tradingAccount.id, ledger: ledger.entries }) },
     });
+    ledger?.acknowledge();
   }
 
   /**
@@ -565,6 +571,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     try { snapshot = await read(); } catch { return; }
     if (!snapshot || !Array.isArray(snapshot.positions) || !Number.isFinite(snapshot.cash)) return;
     const book = bookSnapshotOf(snapshot, payloadText((input.trading as { readonly settleCurrency?: string }).settleCurrency), input.marketType ?? input.trading.marketType);
+    if (input.trading.pendingLedger) book.balances.ledger = true;
     await write({
       v: 2,
       type: 'book/snapshot',

@@ -9,6 +9,8 @@ import {
   projectExecutorSession,
   type ExecutorSessionSnapshot,
 } from 'dsh-invest-executor-session-projection';
+import { foldParticipant } from './participants.ts';
+import type { StrategyLink } from './account-reads.ts';
 import { foldActionFact, type ActionFact } from './action-facts.ts';
 import { EMPTY_SCHEDULER, foldScheduler, type SchedulerState } from './scheduler-facts.ts';
 import type { ExecutorTurnView } from './view.ts';
@@ -33,6 +35,7 @@ const LIVE_RECONCILE_KEEP = 300;
 const OPEN_ORDER = new Set(['intent', 'ack', 'partial', 'unknown']);
 
 export interface ProjectionCheckpointState {
+  readonly strategies?: readonly StrategyLink[];
   readonly version: number;
   readonly snapshot: ExecutorSessionSnapshot;
   readonly turns: readonly ExecutorTurnView[];
@@ -196,6 +199,8 @@ function referencedTimes(
   eventTimes: Readonly<Record<number, number>>,
 ): Record<number, number> {
   const referenced = new Set<number>();
+  for (const book of Object.values(snapshot.books ?? {})) referenced.add(book.asOfSeq);
+  if (snapshot.book) referenced.add(snapshot.book.asOfSeq);
   for (const order of Object.values(snapshot.orders)) referenced.add(order.asOfSeq);
   for (const fill of Object.values(snapshot.fills)) referenced.add(fill.asOfSeq);
   const kept: Record<number, number> = {};
@@ -265,14 +270,18 @@ export function foldCheckpoint(
   const snapshot = projectExecutorSession(events, { initial: state.snapshot });
   const turns = foldTurns(state, events);
   const actions = foldActions(state, events);
+  const participants = new Map<string, StrategyLink | null>((state.strategies ?? []).map(s => [s.strategySessionId, s]));
+  for (const event of events) foldParticipant(participants, event);
+  const strategies = Array.from(participants.values()).filter((s): s is StrategyLink => s !== null);
   const scheduler = events.reduce((current, event) => foldScheduler(current, event), state.scheduler);
   const eventTimes: Record<number, number> = { ...state.eventTimes };
   for (const event of events) {
-    if (event.type.startsWith('order/') || event.type === 'fill/fill') eventTimes[event.seq] = event.at;
+    if (event.type.startsWith('order/') || event.type === 'fill/fill' || event.type === 'book/snapshot') eventTimes[event.seq] = event.at;
   }
   if (options.purpose !== 'live') {
     return {
       ...state,
+      strategies,
       version: PROJECTION_STATE_VERSION,
       snapshot,
       ...turns,
@@ -289,6 +298,7 @@ export function foldCheckpoint(
   for (const action of [...openActions, ...recentActions]) actionMap.set(action.actionId, action);
   return {
     ...state,
+    strategies,
     version: PROJECTION_STATE_VERSION,
     snapshot: pruned,
     ...turns,

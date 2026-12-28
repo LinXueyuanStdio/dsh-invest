@@ -308,6 +308,11 @@ export function createExecutorRouteHandler(
       const link = /^\/executor-sessions\/([^/]+)\/link$/.exec(route);
       if (link !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.api.link !== undefined) {
         const body = await options.body?.();
+        if (body && typeof body === 'object' && 'strategy' in body) {
+          response.statusCode = 403;
+          response.end(JSON.stringify({ code: 'strategy-key-required' }));
+          return true;
+        }
         const agentSessionId = typeof body === 'object' && body !== null ? (body as { agentSessionId?: unknown }).agentSessionId : undefined;
         if (typeof agentSessionId !== 'string' || agentSessionId === '') {
           response.statusCode = 400;
@@ -315,7 +320,7 @@ export function createExecutorRouteHandler(
           response.end(JSON.stringify({ code: 'bad-agent-session', message: 'agentSessionId 必须是非空字符串' }));
           return true;
         }
-        const linked = await options.api.link(decodeURIComponent(link[1]!), agentSessionId);
+        const linked = await options.api.link(decodeURIComponent(link[1]!), { kind: 'agent', agentSessionId });
         response.statusCode = linked ? 200 : 404;
         response.setHeader('content-type', 'application/json; charset=utf-8');
         response.end(JSON.stringify(linked ? { ok: true } : { code: 'link-failed', message: '没有这条执行会话，或会话已终止/这个 agent 已经连上' }));
@@ -324,6 +329,11 @@ export function createExecutorRouteHandler(
       const unlink = /^\/executor-sessions\/([^/]+)\/unlink$/.exec(route);
       if (unlink !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.api.unlink !== undefined) {
         const body = await options.body?.();
+        if (body && typeof body === 'object' && 'strategy' in body) {
+          response.statusCode = 403;
+          response.end(JSON.stringify({ code: 'strategy-key-required' }));
+          return true;
+        }
         const bodyId = typeof body === 'object' && body !== null ? (body as { agentSessionId?: unknown }).agentSessionId : undefined;
         const queryId = new URL(request.url ?? '/', 'http://localhost').searchParams.get('agentSessionId') ?? undefined;
         const candidate = bodyId ?? queryId;
@@ -335,8 +345,8 @@ export function createExecutorRouteHandler(
         }
         // 不给 agentSessionId = 解除全部（旧路由行为）。
         const agentSessionId = typeof candidate === 'string' ? candidate : undefined;
-        const id = decodeURIComponent(unlink[1]!);
-        const unlinked = agentSessionId === undefined ? await options.api.unlink(id) : await options.api.unlink(id, agentSessionId);
+        const executorSessionId = decodeURIComponent(unlink[1]!);
+        const unlinked = agentSessionId === undefined ? await options.api.unlink(executorSessionId) : await options.api.unlink(executorSessionId, { kind: 'agent', agentSessionId });
         response.statusCode = unlinked ? 200 : 409;
         response.setHeader('content-type', 'application/json; charset=utf-8');
         response.end(JSON.stringify(unlinked ? { ok: true } : { code: 'invalid-state', message: '没有可解除的 agent link（会话不存在、已终止，或该 agent 未连接）' }));

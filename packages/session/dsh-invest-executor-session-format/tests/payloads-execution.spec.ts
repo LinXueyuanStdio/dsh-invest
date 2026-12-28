@@ -437,3 +437,11 @@ test('payload errors are invalid-event with the field in the detail', () => {
   });
   expect(String((agent as Error).message)).toContain('invalid-event: action call.agentSessionId');
 });
+
+test('strategy actions carry only the bound strategy identity', () => {
+  const call = { actionId: 'a1', actor: 'strategy', name: 'order.place', args: {} };
+  ok('action/call', { ...call, strategySessionId: 's1' });
+  bad('action/call', call, 'strategySessionId');
+  bad('action/call', { ...call, strategySessionId: 's1', agentSessionId: 'a1' }, 'strategySessionId');
+  bad('action/call', { ...call, actor: 'human', strategySessionId: 's1' }, 'strategySessionId');
+});

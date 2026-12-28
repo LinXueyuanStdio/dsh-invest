@@ -20,6 +20,7 @@ export const DICT_EN = {
   'executor.action.name.fallback': 'Trade action',
   'executor.action.actor.human': 'Human',
   'executor.action.actor.agent': 'Agent',
+  'executor.action.actor.strategy': 'Strategy',
   'executor.action.actor.loop': 'Loop',
   'executor.action.actor.automation': 'Automation',
   'executor.action.compose': 'Composite session',

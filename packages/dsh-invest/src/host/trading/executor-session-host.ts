@@ -1,4 +1,5 @@
-import { ComposeError } from 'dsh-invest-executor';
+import type { ExecutorParticipant, ExecutorParticipantRef } from 'dsh-invest-executor-api';
+import { type OwnAction, ComposeError } from 'dsh-invest-executor';
 import type {
   ComposeExecutor, Executor, PendingExecutorEvent, PumpAuthorize, RecoveryOrder,
   ComposeErrorCode, OrderForm, OrderFormPreview, OrderFormPreviewRequest, ScriptPort, SubscriptionPort,
@@ -20,6 +21,7 @@ import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { randomUUID } from 'node:crypto';
 import { describeError } from '../../shared/errors.ts';
 import { canonicalTimeframe } from '../../shared/market/time.ts';
+import { createMessageAction } from './executor-messages.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import {
   decideFire, foldTriggers, marketWatchFires, normalizePineParams,
@@ -98,6 +100,8 @@ export interface ExecutorSessionHostOptions {
    * 按会话构造订阅端口；缺席 = 没有订阅能力（fail closed）。
    * 用工厂而不是一份共享端口：投递要回写到发起订阅的那条日志。
    */
+  readonly strategyMarket?: (executorSessionId: string) => OwnAction['execute'];
+  readonly agents?: () => unknown;
   readonly subscriptions?: (executorSessionId: string) => SubscriptionPort;
   /** 一个会话的时钟周期；返回 undefined 时 attach 会以硬错误拒绝。 */
   readonly scheduleOf: (header: ExecutorSessionHeader) => ClockSchedule | undefined;
@@ -271,8 +275,8 @@ export interface ExecutorSessionHost {
   resume(executorSessionId: string): void;
   /** 先停循环再写终态，让 scheduler/stopped 排在 session/stopped 之前。 */
   stop(executorSessionId: string, reason?: string): Promise<boolean>;
-  link(executorSessionId: string, agentSessionId: string): Promise<boolean>;
-  unlink(executorSessionId: string, agentSessionId?: string): Promise<boolean>;
+  link(executorSessionId: string, participant: ExecutorParticipant): Promise<boolean>;
+  unlink(executorSessionId: string, participant?: ExecutorParticipantRef): Promise<boolean>;
   listAgents(executorSessionId: string): Promise<readonly string[]>;
   /** 读整份 日志（只读，不占写者）；会话不存在时把 not-found 原样抛给调用方。 */
   read(executorSessionId: string): Promise<readonly ExecutorEvent[]>;
@@ -612,6 +616,15 @@ export function createExecutorSessionHost(
       }
       const compose = createSessionCompose({
         executors,
+        strategyMarket: options.strategyMarket?.(handle.id),
+        messages: createMessageAction({
+          executorSessionId: handle.id,
+          agents: () => options.agents?.(),
+          listAgents: () => service.listAgents(handle.id),
+          hasStrategy: strategySessionId => service.hasStrategy(handle.id, strategySessionId),
+          history: () => options.persistence.read(handle.id),
+          append,
+        }),
         ...(options.subscriptions === undefined
           ? {}
           : { subscriptions: options.subscriptions(handle.id) }),
@@ -1364,8 +1377,8 @@ export function createExecutorSessionHost(
     activeIds: () => [...active],
     schedulerStatuses: () => runtime.schedulerStatuses(),
 
-    link: (executorSessionId, agentSessionId) => service.link(executorSessionId, agentSessionId),
-    unlink: (executorSessionId, agentSessionId) => service.unlink(executorSessionId, agentSessionId),
+    link: (executorSessionId, participant) => service.link(executorSessionId, participant),
+    unlink: (executorSessionId, participant) => service.unlink(executorSessionId, participant),
     listAgents: (executorSessionId) => service.listAgents(executorSessionId),
 
     read: (executorSessionId) => options.persistence.read(executorSessionId),

@@ -33,7 +33,9 @@ export function ownerOf(target: ActionTarget): ActionOwner {
   return target.kind === 'compose' ? 'compose' : 'executor';
 }
 
-function hasAgentSession(call: Pick<ActionCall, 'actor' | 'agentSessionId'>): boolean {
+function hasAgentSession(call: Pick<ActionCall, 'actor' | 'agentSessionId' | 'strategySessionId'>): boolean {
+  if (call.actor === 'strategy') return !!call.strategySessionId?.trim() && call.agentSessionId === undefined;
+  if (call.strategySessionId !== undefined) return false;
   return call.actor !== 'agent'
     || (typeof call.agentSessionId === 'string' && call.agentSessionId.trim() !== '');
 }
@@ -113,6 +115,7 @@ export function createExecutorInbox(options: {
         args: call.args,
         ...(rationale === undefined ? {} : { rationale }),
         ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
+        ...(call.strategySessionId === undefined ? {} : { strategySessionId: call.strategySessionId }),
         status: 'pending',
         seq,
         time: now(),
@@ -265,6 +268,7 @@ export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
           target: item.target, args: item.args,
           ...(item.rationale === undefined ? {} : { rationale: item.rationale }),
           ...(item.agentSessionId === undefined ? {} : { agentSessionId: item.agentSessionId }),
+          ...(item.strategySessionId === undefined ? {} : { strategySessionId: item.strategySessionId }),
         });
         await options.append?.({
           v: 2,

@@ -4,7 +4,7 @@ import type { OrderForm, OrderFormPreview, OrderFormPreviewRequest } from './ord
 export type { ActionTarget };
 
 export type ExecutorMode = 'paper' | 'live' | 'testnet' | 'backtest';
-export type ActionActor = 'human' | 'agent' | 'loop' | 'automation';
+export type ActionActor = 'human' | 'agent' | 'strategy' | 'loop' | 'automation';
 /**
  * 准入档位决定两件事：什么时候被 claim，以及要不要唤醒 loop。
  *
@@ -81,6 +81,7 @@ export interface ActionCall {
   readonly rationale?: string;
   /** agent 动作的归属；`actor:'agent'` 时由 compose 与 inbox 强制非空。 */
   readonly agentSessionId?: string;
+  readonly strategySessionId?: string;
   /** 人的幂等键。 */
   readonly requestId?: string;
   /** 信封上的因果引用。 */
@@ -123,6 +124,7 @@ export interface InboxItem {
   readonly args: unknown;
   readonly rationale?: string;
   readonly agentSessionId?: string;
+  readonly strategySessionId?: string;
   readonly status: InboxStatus;
   readonly result?: unknown;
   readonly seq: number;

@@ -19,6 +19,8 @@ import type { RestoredInboxItem } from 'dsh-invest-executor';
 export interface SessionComposeOptions {
   readonly executors: readonly Executor[];
   /** 缺席 = 没有订阅能力（fail closed），不是「用默认端口」。 */
+  readonly strategyMarket?: OwnAction['execute'];
+  readonly messages?: OwnAction;
   readonly subscriptions?: SubscriptionPort;
   /** 缺席 = 没有触发器动作（只读回放/测试）。 */
   readonly triggers?: TriggerPort;
@@ -33,7 +35,12 @@ export function createSessionCompose(options: SessionComposeOptions): ComposeExe
   // 动作面只列 agent 真能订的通道：被准入拒掉的 kind 不该出现在 subscribe 的参数说明里。
   const keyDocs = subscriptionKeyDocs().filter((doc) => !isKindId(doc.kind) || agentKindAllowed(doc.kind));
   const ownActions: readonly OwnAction[] = [
-    ...(options.subscriptions === undefined ? [] : createSubscriptionActions(options.subscriptions, keyDocs)),
+    ...(options.messages ? [options.messages] : []),
+    ...(options.subscriptions === undefined ? [] : createSubscriptionActions(options.subscriptions, keyDocs).map(action => ({
+      ...action,
+      execute: (call: Parameters<OwnAction['execute']>[0]) => call.actor === 'strategy' && options.strategyMarket
+        ? options.strategyMarket(call) : action.execute(call),
+    }))),
     ...(options.triggers === undefined ? [] : createTriggerActions(options.triggers)),
     ...(options.scripts === undefined ? [] : createScriptActions(options.scripts)),
   ];

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import type { ActionCall } from 'dsh-invest-executor';
-import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
+import type { ExecutorParticipant, ExecutorSessionApi } from 'dsh-invest-executor-api';
 import { registerExecutorBridgeActions } from '../../../src/host/trading/executor-actions.ts';
 
 
@@ -41,7 +41,7 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   const registry = createActionRegistry();
   const dispose = registerExecutorBridgeActions(registry, async () => api);
   expect(registry.list().map((action) => action.name)).toEqual([
-    'executor.sessions', 'executor.snapshot', 'executor.actions', 'executor.inbox',
+    'executor.sessions', 'executor.orders', 'executor.fills', 'executor.ledger', 'executor.snapshot', 'executor.actions', 'executor.inbox',
     'executor.events', 'executor.paths', 'executor.market', 'executor.order_form', 'executor.create', 'executor.seed_positions', 'executor.submit',
     'executor.subscribe', 'executor.unsubscribe', 'executor.link', 'executor.unlink', 'executor.reconcile', 'executor.stop',
   ]);
@@ -132,22 +132,22 @@ it('subscribes / unsubscribes through the compose action in one call', async () 
 });
 
 it('links the calling session by default and brings its page to the front', async () => {
-  const linked: Array<[string, string]> = [];
+  const linked: Array<[string, ExecutorParticipant]> = [];
   const { api } = apiOf();
   const registry = createActionRegistry();
   registerExecutorBridgeActions(registry, async () => ({
     ...api,
-    async link(id: string, agentSessionId: string) { linked.push([id, agentSessionId]); return true; },
+    async link(executorSessionId: string, participant: ExecutorParticipant) { linked.push([executorSessionId, participant]); return true; },
   }));
   const action = registry.get('executor.link')!;
   const reply = await action.run({ executorSessionId: 'es_1' }, { sessionId: 'agent-9' });
-  expect(linked).toEqual([['es_1', 'agent-9']]);
+  expect(linked).toEqual([['es_1', { kind: 'agent', agentSessionId: 'agent-9' }]]);
   // 结果里带 id：reveal 才能把这一页压进页面栈，用户才看得到标题末尾的连接状态。
   expect(reply).toEqual({ ok: true, executorSessionId: 'es_1' });
   expect(action.reveal?.(reply)).toEqual({ kind: 'executor-session', params: { executorSessionId: 'es_1' } });
   // 显式给的会话优先（人在替另一个会话连接）。
   await action.run({ executorSessionId: 'es_1', agentSessionId: 'agent-other' }, { sessionId: 'agent-9' });
-  expect(linked[1]).toEqual(['es_1', 'agent-other']);
+  expect(linked[1]).toEqual(['es_1', { kind: 'agent', agentSessionId: 'agent-other' }]);
   // 既没给、调用方也没有会话：如实报错，不去猜。
   await expect(action.run({ executorSessionId: 'es_1' }, {}))
     .rejects.toThrow('agentSessionId is required');

@@ -1,3 +1,4 @@
+import { callExecutor } from './executor-call.ts';
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -39,6 +40,15 @@ export async function main(argv: readonly string[], io: IO): Promise<number> {
   const { globals, command, raw } = parsed;
   const name = command[0];
 
+  if (io.env.EXECUTOR_SESSION_API_KEY !== undefined || io.env.DSH_STRATEGY_SESSION_ID !== undefined) {
+    if (name !== 'call' || command.length !== 2) return fail(io, globals, EXIT.usage, '策略身份只支持 call executor.<动作>');
+    try {
+      const result = await callExecutor(command[1]!, raw, globals, io);
+      return emit(outcomeOf({ ok: true, result }), globals, io);
+    } catch (error) {
+      return fail(io, globals, EXIT.denied, error instanceof Error ? error.message : '执行会话请求失败');
+    }
+  }
   // 动作帮助只读清单，不派发，也不起宿主。
   if (globals.help) {
     if (name === 'call' && command.length > 1) {

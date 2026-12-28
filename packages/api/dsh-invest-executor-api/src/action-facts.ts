@@ -9,6 +9,8 @@ export interface ActionFact {
   readonly seq: number;
   readonly name: string;
   readonly actor: ActionActor;
+  readonly strategySessionId?: string;
+  readonly agentSessionId?: string;
   readonly admission: ActionAdmission;
   readonly target: ActionTarget;
   readonly args: unknown;
@@ -45,7 +47,7 @@ export function foldActionFact(
     const admission = data?.['admission'];
     const target = plain(data?.['target']);
     if (name === undefined || target === undefined) return undefined;
-    if (actor !== 'human' && actor !== 'agent' && actor !== 'loop' && actor !== 'automation') return undefined;
+    if (actor !== 'strategy' && actor !== 'human' && actor !== 'agent' && actor !== 'loop' && actor !== 'automation') return undefined;
     if (admission !== 'immediate' && admission !== 'next-step' && admission !== 'next-turn' && admission !== 'inject') return undefined;
     const targetValue: ActionTarget = target['kind'] === 'executor'
       && typeof target['executorId'] === 'string' && typeof target['accountId'] === 'string'
@@ -57,6 +59,8 @@ export function foldActionFact(
       seq: event.seq,
       name,
       actor,
+      ...(actor === 'strategy' ? { strategySessionId: textOf(data?.['strategySessionId']) } : {}),
+      ...(actor === 'agent' ? { agentSessionId: textOf(data?.['agentSessionId']) } : {}),
       admission,
       target: targetValue,
       args: data?.['args'],

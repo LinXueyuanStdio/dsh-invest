@@ -22,6 +22,7 @@ export function actionLabel(t: Translate, name: string): string {
 const ACTOR_KEY: Readonly<Record<InboxView['actor'], string>> = {
   human: 'executor.action.actor.human',
   agent: 'executor.action.actor.agent',
+  strategy: 'executor.action.actor.strategy',
   loop: 'executor.action.actor.loop',
   automation: 'executor.action.actor.automation',
 };

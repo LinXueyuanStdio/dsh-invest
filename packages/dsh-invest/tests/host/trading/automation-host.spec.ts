@@ -322,7 +322,7 @@ it('rechecks external short holdings after approval and never turns a reduce-onl
 
 it('routes a chat preview through invest_action, then requires live confirmation and a separate order decision', async () => {
   const { session, host, persistence, control, orders, broker } = await setup('live', 'linear-usdt');
-  await host.link(session, 'chat');
+  await host.link(session, { kind: 'agent', agentSessionId: 'chat' });
   const api = createExecutorSessionApi({
     sessions: createReadOnlySessionSource({ host, persistence }),
     bridge: createExecutorBridge(host.composeOf(session)!), now: Date.now,

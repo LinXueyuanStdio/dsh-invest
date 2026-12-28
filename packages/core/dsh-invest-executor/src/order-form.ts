@@ -77,6 +77,9 @@ export interface OrderFormSettlement {
 }
 
 export interface OrderForm {
+  /** Effective position leverage, or the flat-account default when orders can override it. */
+  readonly effectiveLeverage?: number;
+  readonly leverageSource?: 'position' | 'order-default' | 'fixed';
   /** 当前标的的展示名。目录尚未就绪时，票据可直接使用执行器已读取的元数据。 */
   readonly instrumentName?: string;
   /** 记账币：CNY / HKD / USDT … */
@@ -304,6 +307,10 @@ export function normalizeOrderForm(value: unknown): OrderForm | undefined {
     if (settle !== undefined && (typeof settle !== 'string' || settle.trim() === '')) return undefined;
     settlement = { days, ...(settle === undefined ? {} : { currency: settle }) };
   }
+  const effectiveLeverage = row['effectiveLeverage'];
+  const leverageSource = row['leverageSource'];
+  if (effectiveLeverage !== undefined && (typeof effectiveLeverage !== 'number' || !Number.isFinite(effectiveLeverage)
+    || effectiveLeverage <= 0 || !['position', 'order-default', 'fixed'].includes(String(leverageSource)))) return undefined;
   const leverageRaw = row['leverage'];
   const leverage = leverageRaw === undefined ? undefined : leverageOf(leverageRaw);
   if (leverageRaw !== undefined && leverage === undefined) return undefined;
@@ -330,6 +337,7 @@ export function normalizeOrderForm(value: unknown): OrderForm | undefined {
     price,
     ...(settlement === undefined ? {} : { settlement }),
     ...(leverage === undefined ? {} : { leverage }),
+    ...(effectiveLeverage === undefined ? {} : { effectiveLeverage, leverageSource: leverageSource as OrderForm['leverageSource'] }),
     ...(feedsRaw === undefined ? {} : { feeds: feedsRaw as readonly OrderFormFeed[] }),
     ...(hints === undefined ? {} : { hints }),
   };

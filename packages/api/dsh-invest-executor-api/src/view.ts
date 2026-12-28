@@ -1,3 +1,4 @@
+import type { StrategyLink } from './account-reads.ts';
 import type { ActionCall, ActionListing, ActionTarget, ExecutorMode } from 'dsh-invest-executor';
 import { positionValuationOf } from 'dsh-invest-executor';
 export type { ActionCall } from 'dsh-invest-executor';
@@ -42,6 +43,10 @@ export interface ExecutorView {
 }
 
 export interface AccountView {
+  readonly reads?: { orders: 'session' | 'account'; fills: 'session' | 'account'; ledger: boolean };
+  readonly observedAt?: number;
+  readonly effectivePositionMode?: 'one-way' | 'hedge';
+  readonly positionsComplete?: boolean;
   readonly accountId: string;
   readonly executorId: string;
   readonly label: string;
@@ -102,6 +107,8 @@ export interface ActionView extends ActionListingWithCapabilities {
 }
 
 export interface InboxView {
+  readonly agentSessionId?: string;
+  readonly strategySessionId?: string;
   readonly actionId: string;
   readonly name: string;
   readonly target: ActionTarget;
@@ -167,6 +174,7 @@ export interface FillView {
 }
 
 export interface PositionView {
+  readonly positionSide?: 'long' | 'short';
   readonly executorId: string;
   readonly accountId: string;
   readonly instrument: InstrumentRef;
@@ -486,6 +494,7 @@ export interface ExecutorSessionPolicyView {
 }
 
 export interface ExecutorSessionView {
+  readonly strategies?: readonly StrategyLink[];
   readonly executorSessionId: string;
   readonly asOfSeq: number;
   readonly status: ExecutorSessionStatus;
@@ -653,6 +662,8 @@ function scheduleFromHeader(header: ExecutorSessionHeader): ClockSchedule | unde
 }
 
 interface BookBalance {
+  readonly ledger?: boolean;
+  readonly effectivePositionMode?: 'one-way' | 'hedge';
   currency: string | null;
   cash: string | null;
   equity: string | null;
@@ -735,6 +746,7 @@ function bookOf(
         instrument: market === undefined ? instrument : { ...instrument, market },
         mode: account.mode,
         qty: decimalOf(position['qty']),
+        ...(Number(position['qty']) ? { positionSide: Number(position['qty']) < 0 ? 'short' : 'long' } : {}),
         avg: decimalOf(position['avg']),
         ...(mark === undefined ? {} : { mark: String(mark) }),
         ...(notional === undefined ? {} : { notional: String(notional) }),
@@ -753,6 +765,8 @@ function bookOf(
     if (raw !== undefined) {
       const money = (key: string): string | null => decimalOf(numberField(raw[key])) || null;
       balances.set(book.accountId, {
+        ledger: raw['ledger'] === true,
+        ...(raw['effectivePositionMode'] === 'one-way' || raw['effectivePositionMode'] === 'hedge' ? { effectivePositionMode: raw['effectivePositionMode'] } : {}),
         currency: textOf(raw['currency'])?.trim() || null,
         cash: money('cash'),
         equity: money('equity'),
@@ -806,6 +820,7 @@ export interface ExecutorSessionViewInput {
   readonly snapshot: ExecutorSessionSnapshot;
   /** 完整日志；与 eventTimes/actionFacts/scheduler 互斥，后三者给了就不再折它。 */
   readonly events?: readonly ExecutorEvent[];
+  readonly strategies?: readonly StrategyLink[];
   readonly eventTimes?: ReadonlyMap<number, number>;
   readonly actionFacts?: ReadonlyMap<string, ActionFact>;
   readonly scheduler?: SchedulerState;
@@ -867,6 +882,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     const positionMode = config?.positionMode ?? entry.positionMode;
     const balance = book.balances.get(entry.accountId);
     const initial = entry.mode === 'paper' && !book.positionCounts.has(entry.accountId);
+    const accountBook = snapshot.books?.[entry.accountId] ?? (snapshot.book?.accountId === entry.accountId ? snapshot.book : undefined);
+    const observedAt = accountBook && eventTimes.get(accountBook.asOfSeq);
     return {
       accountId: entry.accountId,
       executorId: entry.executorId,
@@ -874,6 +891,10 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       mode: entry.mode,
       venue: entry.venue,
       ...(entry.instruments.length === 0 ? {} : { instruments: [...entry.instruments] }),
+      reads: { orders: entry.mode === 'paper' ? 'account' : 'session', fills: entry.mode === 'paper' ? 'account' : 'session', ledger: balance?.ledger === true },
+      ...(observedAt === undefined ? {} : { observedAt }),
+      ...(balance?.effectivePositionMode ? { effectivePositionMode: balance.effectivePositionMode } : {}),
+      positionsComplete: initial || book.positionCounts.get(entry.accountId) === book.positions.filter(p => p.accountId === entry.accountId).length,
       equity: balance?.equity ?? (initial && entry.initialCash !== undefined ? decimalOf(entry.initialCash) : null),
       currency: balance?.currency ?? (input.executorSettleCurrencyOf?.(entry.executorId)?.trim() || null),
       ...(balance?.cash === undefined || balance.cash === null ? {} : { cash: balance.cash }),
@@ -920,6 +941,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       ...(action.reason === undefined ? {} : { reason: action.reason }),
       ...(action.message === undefined ? {} : { message: action.message }),
       actor: action.actor,
+      ...(action.agentSessionId ? { agentSessionId: action.agentSessionId } : {}),
+      ...(action.strategySessionId ? { strategySessionId: action.strategySessionId } : {}),
       admission: action.admission,
       mode,
       kind: ref?.kind ?? 'compose',
@@ -1152,6 +1175,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
 
   return {
     executorSessionId: input.executorSessionId,
+    strategies: input.strategies ?? [],
     asOfSeq: snapshot.asOfSeq,
     status: snapshot.state,
     title: snapshot.title ?? '',

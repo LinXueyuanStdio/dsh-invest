@@ -243,7 +243,7 @@ async function openMarket(
     ...(key.depth === undefined ? {} : { depth: key.depth }),
     ...(key.limit === undefined ? {} : { limit: key.limit }),
   };
-  const topic = kind === 'liquidations'
+  const topic = kind === 'liquidations' || kind === 'trades'
     ? { delivery: 'journal' as const, maxQueue: 64, overflow: 'reset' as const }
     : undefined;
   const subscription = await hub.subscribe(key.venue, request, {

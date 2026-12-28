@@ -20,6 +20,7 @@ export const DICT_ZH = {
   'executor.action.name.fallback': '交易动作',
   'executor.action.actor.human': '人',
   'executor.action.actor.agent': 'Agent',
+  'executor.action.actor.strategy': '策略',
   'executor.action.actor.loop': '循环',
   'executor.action.actor.automation': '自动',
   'executor.action.compose': '组合会话',

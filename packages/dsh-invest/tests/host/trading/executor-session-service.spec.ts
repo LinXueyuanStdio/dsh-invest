@@ -139,16 +139,16 @@ test('create, start, link, unlink, stop produce one guard-valid log with stopped
   await service.append(handle, pending('session/started', { by: 'host' }));
   expect(handle.state).toBe('running');
 
-  expect(await service.link('exs_life', 'agent-1')).toBe(true);
-  expect(await service.link('exs_life', 'agent-2')).toBe(true);
+  expect(await service.link('exs_life', { kind: 'agent', agentSessionId: 'agent-1' })).toBe(true);
+  expect(await service.link('exs_life', { kind: 'agent', agentSessionId: 'agent-2' })).toBe(true);
   expect(await service.listAgents('exs_life')).toEqual(['agent-1', 'agent-2']);
   // 已打开的 agent 不重复打开。
-  expect(await service.link('exs_life', 'agent-1')).toBe(false);
+  expect(await service.link('exs_life', { kind: 'agent', agentSessionId: 'agent-1' })).toBe(false);
 
-  expect(await service.unlink('exs_life', 'agent-1')).toBe(true);
+  expect(await service.unlink('exs_life', { kind: 'agent', agentSessionId: 'agent-1' })).toBe(true);
   expect(await service.listAgents('exs_life')).toEqual(['agent-2']);
   // 没打开的 agent 没有可关的。
-  expect(await service.unlink('exs_life', 'agent-1')).toBe(false);
+  expect(await service.unlink('exs_life', { kind: 'agent', agentSessionId: 'agent-1' })).toBe(false);
 
   expect(await service.stop('exs_life')).toBe(true);
   expect(handle.state).toBe('stopped');
@@ -176,8 +176,8 @@ test('create, start, link, unlink, stop produce one guard-valid log with stopped
 
   // 终态之后：listAgents 空，link/unlink/第二次 stop 全 false。
   expect(await service.listAgents('exs_life')).toEqual([]);
-  expect(await service.link('exs_life', 'agent-3')).toBe(false);
-  expect(await service.unlink('exs_life', 'agent-2')).toBe(false);
+  expect(await service.link('exs_life', { kind: 'agent', agentSessionId: 'agent-3' })).toBe(false);
+  expect(await service.unlink('exs_life', { kind: 'agent', agentSessionId: 'agent-2' })).toBe(false);
   expect(await service.unlink('exs_life')).toBe(false);
   expect(await service.stop('exs_life')).toBe(false);
   expect((await persistence.read('exs_life')).map((event) => event.type)).toEqual(events.map((event) => event.type));
@@ -195,8 +195,8 @@ test('unlink without an agent closes every open link as separate guard-valid eve
   const handle = await service.create(header('exs_all'));
   await service.append(handle, pending('session/created', { by: 'host' }));
   await service.append(handle, pending('session/started', { by: 'host' }));
-  await service.link('exs_all', 'agent-1');
-  await service.link('exs_all', 'agent-2');
+  await service.link('exs_all', { kind: 'agent', agentSessionId: 'agent-1' });
+  await service.link('exs_all', { kind: 'agent', agentSessionId: 'agent-2' });
 
   expect(await service.unlink('exs_all')).toBe(true);
   expect(await service.listAgents('exs_all')).toEqual([]);
@@ -209,7 +209,7 @@ test('unlink without an agent closes every open link as separate guard-valid eve
     { agentSessionId: 'agent-2', reason: 'user' },
   ]);
   // 全部关掉之后仍可重新打开，fold 不把 closed 当成永久黑名单。
-  expect(await service.link('exs_all', 'agent-1')).toBe(true);
+  expect(await service.link('exs_all', { kind: 'agent', agentSessionId: 'agent-1' })).toBe(true);
   expect(await service.listAgents('exs_all')).toEqual(['agent-1']);
   await handle.close();
 });
@@ -217,7 +217,7 @@ test('unlink without an agent closes every open link as separate guard-valid eve
 test('link works on a created session whose log is not materialized yet', async () => {
   const { persistence, service } = await setup();
   const handle = await service.create(header('exs_fresh'));
-  expect(await service.link('exs_fresh', 'agent-1')).toBe(true);
+  expect(await service.link('exs_fresh', { kind: 'agent', agentSessionId: 'agent-1' })).toBe(true);
   expect(await service.listAgents('exs_fresh')).toEqual(['agent-1']);
   const events = await persistence.read('exs_fresh');
   expectValid(events);
@@ -229,7 +229,7 @@ test('unknown sessions are undefined/false/empty rather than an error', async ()
   const { service } = await setup();
   expect(await service.open('missing')).toBeUndefined();
   expect(await service.listAgents('missing')).toEqual([]);
-  expect(await service.link('missing', 'agent-1')).toBe(false);
+  expect(await service.link('missing', { kind: 'agent', agentSessionId: 'agent-1' })).toBe(false);
   expect(await service.unlink('missing')).toBe(false);
   expect(await service.stop('missing')).toBe(false);
 });
@@ -241,7 +241,7 @@ test('stop waits for an in-flight link before writing the terminal event', async
   await service.append(handle, pending('session/created', { by: 'host' }));
   await service.append(handle, pending('session/started', { by: 'host' }));
 
-  const linking = service.link('exs_race', 'agent-1');
+  const linking = service.link('exs_race', { kind: 'agent', agentSessionId: 'agent-1' });
   await gate.entered; // link 已停在 append 上
   const stopping = service.stop('exs_race');
   gate.release();
@@ -502,4 +502,30 @@ test('watchAppend 只在 append 成功后通知，listener 抛错不影响写链
   dispose();
   await service.append(handle, pending('title/title', { title: 'x' }));
   expect(seen).toHaveLength(2);
+});
+
+test('shared strategy and agent membership is exclusive across sessions, revocation is durable', async () => {
+  const { persistence, service } = await setup();
+  const strategy = { kind: 'strategy', strategySessionId: 's1', strategyId: 'sample', version: 'abc', expectedMode: 'paper' } as const;
+  const agent = { kind: 'agent', agentSessionId: 'a1' } as const;
+  for (const executorSessionId of ['exs_a', 'exs_b']) {
+    const handle = await service.create(header(executorSessionId));
+    await service.append(handle, pending('session/created', { by: 'host' }));
+    await service.append(handle, pending('session/started', { by: 'host' }));
+  }
+  const results = await Promise.allSettled(['exs_a', 'exs_b'].map(executorSessionId => service.link(executorSessionId, agent)));
+  expect(results.filter(r => r.status === 'fulfilled' && r.value)).toHaveLength(1);
+  await expect(service.create({ ...header('exs_c'), agents: ['a1'] })).rejects.toThrow('agent-already-linked');
+  await expect(service.link('exs_a', { ...strategy, expectedMode: 'live' })).rejects.toThrow('mode-mismatch');
+  expect(await service.link('exs_a', strategy)).toBe(true);
+  expect(await service.link('exs_a', strategy)).toBe(true);
+  await expect(service.link('exs_a', { ...strategy, version: 'v3' })).rejects.toThrow('version-conflict');
+  await expect(service.link('exs_b', strategy)).rejects.toThrow('already-linked');
+  expect(await service.unlink('exs_a')).toBe(true);
+  expect(await service.link('exs_b', agent)).toBe(true);
+  expect(await service.unlink('exs_a', strategy)).toBe(true);
+  await service.dispose();
+  const reopened = createExecutorSessionService({ persistence });
+  await expect(reopened.link('exs_a', strategy)).rejects.toThrow('strategy-revoked');
+  await reopened.dispose();
 });

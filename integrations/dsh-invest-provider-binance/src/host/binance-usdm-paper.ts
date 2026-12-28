@@ -70,7 +70,17 @@ interface PerpPositionState {
 }
 
 /** 一条 Executor Session 的永续模拟账。 */
+interface CashMovement {
+  ledgerEntryId: string;
+  type: string;
+  time: number;
+  amount: string;
+  currency: string;
+  instrument: PaperInstrumentRef;
+}
+
 interface PerpExecutorSessionBook extends PaperOrderBook {
+  ledger: CashMovement[];
   cash: number;
   realizedPnl: number;
   fees: number;
@@ -226,6 +236,7 @@ function parseState(raw: unknown): { book: PerpExecutorSessionBook; marks: Map<s
       touchedAt: finite(value['touchedAt']) ? value['touchedAt'] : 0,
       liquidated: value['liquidated'] === true,
       badDebt: finite(value['badDebt']) ? value['badDebt'] : 0,
+      ledger: [],
       pendingEffects: [...pendingEffects],
       ...orders,
     },
@@ -246,12 +257,14 @@ export interface BinanceUsdmPaperExecutor extends TradingExecutor {
   cancel(account: TradingAccount, clientOrderId: string): Promise<boolean>;
   snapshot(account: TradingAccount): Promise<UsdmSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<UsdmSnapshot>;
+  pendingLedger(executorSessionId: string): { entries: readonly CashMovement[]; acknowledge(): void };
   readState(executorSessionId: string): unknown;
   restoreState(executorSessionId: string, state: unknown): void;
 }
 
 /** 一次账户快照。 */
 export interface UsdmSnapshot extends PaperMargin {
+  readonly effectivePositionMode: 'one-way';
   readonly cash: number;
   readonly positions: readonly HoldingView[];
   readonly equity: number;
@@ -369,6 +382,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       touchedAt: now(),
       liquidated: false,
       badDebt: 0,
+      ledger: [],
       pendingEffects: [],
       orders: {},
       history: {},
@@ -451,6 +465,9 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
           // 正费率多头付、空头收：qty 的符号已经包含方向。
           book.cash -= amount;
           book.funding += amount;
+          book.ledger.push({ ledgerEntryId: 'funding:' + symbol + ':' + record.at, type: 'funding', time: record.at,
+            amount: String(-amount), currency: 'USDT', instrument: { venue: options.venue,
+              ticker: canonicalSymbolOf(LINEAR_MARKET, symbol) ?? symbol, market: LINEAR_MARKET } });
         }
         lastSettled = record.at;
       }
@@ -538,6 +555,8 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       }
       book.realizedPnl += realized;
       book.cash += realized - fee;
+      book.ledger.push({ ledgerEntryId: 'realized:' + (book.seq + 1), type: 'realized-pnl', time: at,
+        amount: String(realized), currency: 'USDT', instrument: order.instrument });
       if (nextQty === 0) {
         delete book.positions[symbol];
         delete book.fundingAt[symbol];
@@ -557,6 +576,8 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     }
     book.fees += fee;
     book.seq += 1;
+    if (fee) book.ledger.push({ ledgerEntryId: 'commission:' + book.seq, type: 'commission', time: at,
+      amount: String(-fee), currency: 'USDT', instrument: order.instrument });
     book.touchedAt = at;
     // 成交价不是标记价：配了公开数据面时由 markOf 去取 premiumIndex/ticker；
     // 没有公开数据面时才沿用旧口径（最后一根 bar 收盘/成交价）。
@@ -604,6 +625,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     }
     const equity = book.cash + unrealized;
     return {
+      effectivePositionMode: 'one-way',
       cash: book.cash,
       positions,
       equity,
@@ -665,7 +687,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       } catch {
         // 杠杆档位读不到：表单给执行器的上限，具体上限由下单时的交易所校验兜底。
       }
-      return binanceOrderFormOf({
+      const form = binanceOrderFormOf({
         marketType: LINEAR_MARKET,
         settleCurrency: 'USDT',
         filters: {
@@ -680,6 +702,9 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         reduceOnly: true,
         leverageMax,
       });
+      const position = latestBookOf(input.account)?.positions[symbol];
+      return { ...form, effectiveLeverage: position?.leverage ?? Math.min(input.account.leverage ?? 1, leverageMax),
+        leverageSource: position ? 'position' as const : 'order-default' as const };
     },
 
     /**
@@ -913,7 +938,15 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         };
         const qty = Math.abs(position.qty);
         const notional = qty * mark;
-        realized += position.qty * (mark - position.avgPrice);
+        const profit = position.qty * (mark - position.avgPrice);
+        realized += profit;
+        const liquidationId = 'liquidation:' + position.openedSeq + ':' + symbol;
+        book.ledger.push(
+          { ledgerEntryId: liquidationId + ':pnl', type: 'realized-pnl', time: at, amount: String(profit), currency: 'USDT', instrument },
+          { ledgerEntryId: liquidationId + ':fee', type: 'commission', time: at, amount: String(-notional * feeRate), currency: 'USDT', instrument },
+        );
+        if (index === 0 && badDebt) book.ledger.push({ ledgerEntryId: liquidationId + ':debt', type: 'bad-debt',
+          time: at, amount: String(badDebt), currency: 'USDT', instrument });
         const liquidationPrice = liquidationPriceOf(position);
         return {
           kind: 'liquidation',
@@ -967,11 +1000,19 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       const cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
         ? account.balance
         : 10_000;
-      return { cash, positions: [], equity: cash, availableCash: cash, margin: 0, frozenCash: 0, realizedPnl: 0, fees: 0, funding: 0 };
+      return { effectivePositionMode: 'one-way', cash, positions: [], equity: cash, availableCash: cash, margin: 0, frozenCash: 0, realizedPnl: 0, fees: 0, funding: 0 };
     },
 
     async snapshotExecutorSession(account, executorSessionId) {
       return await snapshotOfBook(bookOf(account, executorSessionId), account);
+    },
+
+    pendingLedger(executorSessionId) {
+      const book = books.get(executorSessionId);
+      const entries = book?.ledger.slice() ?? [];
+      return { entries, acknowledge() {
+        if (book && entries.length && book.ledger[0] === entries[0]) book.ledger.splice(0, entries.length);
+      } };
     },
 
     readState(executorSessionId) {

@@ -33,6 +33,9 @@
  * @module dsh-invest
  */
 
+import type { VenueInfo } from './shared/invest/index.ts';
+import type { HostGateSnapshot } from './host/feed/host-gate.ts';
+import type { OnboardingState, InvestmentProfile, OnboardingAnswers, OnboardingTemplate } from './shared/onboarding.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
@@ -77,7 +80,7 @@ import { hostsDir, removeOwnEndpoint, waitForOrigin, writeEndpoint } from './hos
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
 import { commitChartBacktest, readChartBacktest, runChartBacktest } from './host/backtest/route.ts';
 import { registerChartBacktestActions } from './host/backtest/actions.ts';
-import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from './host/backtest/engines.ts';
+import { type BacktestEngineRegistry, createBacktestEngineRegistry, createBuiltinBacktestEngine } from './host/backtest/engines.ts';
 import { acquireSharedChannel } from './host/channel/shared.ts';
 import {
   createUpgradeHandler,
@@ -86,7 +89,7 @@ import {
 } from './host/channel/server.ts';
 import type { CommitResult, DocumentStore, LoadResult } from './host/document/index.ts';
 import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
-import type { FeedErrorCode, HostFeed } from './host/feed/index.ts';
+import type { FetchJson, FeedErrorCode, HostFeed } from './host/feed/index.ts';
 import { HTTP_ROUTE_INDEX } from './generated/http-route-index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createCatalogService, type CatalogService } from './host/catalog/service.ts';
@@ -151,7 +154,7 @@ import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerChartDocumentActions } from './host/charts/actions.ts';
 import { registerInvestSkills } from './host/skill.ts';
 import { registerOnboardingActions } from './host/onboarding/actions.ts';
-import { createOnboardingStore } from './host/onboarding/store.ts';
+import { type OnboardingStore, createOnboardingStore } from './host/onboarding/store.ts';
 import { dshHome, globalCacheDir, globalInvestDir, investDir } from './host/paths.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
@@ -163,7 +166,7 @@ import { createProviderConfigRegistry, type ProviderConfigRegistry } from './hos
 import { handleProviderConfigRoute, projectProviderConfig } from './host/invest/provider-config-routes.ts';
 import type { ProviderSecretDescribe } from './shared/provider-config.ts';
 import { handleProviderStatusRoute } from './host/invest/provider-status-routes.ts';
-import { createVenueHealth } from './host/invest/venue-health.ts';
+import { type VenueHealthRecord, createVenueHealth } from './host/invest/venue-health.ts';
 import type { ProviderUsageCounts } from './shared/provider-status.ts';
 import { executorSchedulesDeclaration } from './host/trading/executor-schedule.ts';
 import { lakeScheduleDeclaration } from './host/lake/schedule.ts';
@@ -265,6 +268,9 @@ import { deliverTriggerFire } from './host/trading/executor-session-trigger-deli
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
 import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
+import { accessFailure, executorAccessFor, executorHttp } from './host/trading/executor-access.ts';
+import { createStrategyMarket } from './host/trading/executor-strategy-market.ts';
+import { attachExecutorSocket } from './host/trading/executor-socket.ts';
 import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
 import { createAutomationHost, type AutomationControl } from './host/trading/automation-host.ts';
 import { automationSnapshot, createAutomationCapital } from './host/trading/automation-capital.ts';
@@ -1072,7 +1078,7 @@ export interface InvestHandlerExtras {
   /** 行情湖（可缺席；缺席时 `/lake/*` 回 503）。 */
   lake?: (hints: WorkspaceHints) => LakeRouteDeps | undefined | Promise<LakeRouteDeps | undefined>;
   /** 回测引擎注册表;缺席时回测路由回 503。 */
-  backtestEngines?: import('./host/backtest/engines.ts').BacktestEngineRegistry;
+  backtestEngines?: BacktestEngineRegistry;
   /** 按工作区根取回测执行体（图表页回测入口用它）；缺席时那条路由回 503。 */
   backtestFor?: (root: string) => Backtest;
   /** 按请求的工作区线索解析工作区根；缺席时图表页回测入口回 503。 */
@@ -1120,7 +1126,7 @@ export interface InvestHandlerExtras {
    * 全局引导/画像存储。缺席时 `/onboarding` 与 `profile.*` 回 503/not-implemented。
    * 惰性函数是刻意与 settings 同一条纪律：apply 期间不碰磁盘。
    */
-  onboarding?: () => import('./host/onboarding/store.ts').OnboardingStore | undefined;
+  onboarding?: () => OnboardingStore | undefined;
   /** 运行时 skill 是否注册成功（`/onboarding` 用它回答 `skill` 字段）。 */
   skillAvailable?: () => boolean;
   /** 后台已写落盘：通知该会话的活动图表页刷新（与 display 类动作同一个信号）。 */
@@ -1148,11 +1154,11 @@ export interface InvestHandlerExtras {
    * 当前注册的 venue 投影（带 `plugin` 归属）；`/provider-status` 与
    * `/provider-config` 一起决定这张表能不能答。缺席时回 503。
    */
-  venueInfos?: () => readonly import('./shared/invest/index.ts').VenueInfo[];
+  venueInfos?: () => readonly VenueInfo[];
   /** 图库/自选按 venue 的引用计数；`/provider-status` 的 `inUse` 读它。 */
   providerUsage?: (hints: WorkspaceHints) => Promise<ProviderUsageCounts>;
   /** 按 venue 的最近成败；`/provider-status` 的 `health` 读它。 */
-  venueHealth?: () => Readonly<Record<string, import('./host/invest/venue-health.ts').VenueHealthRecord>>;
+  venueHealth?: () => Readonly<Record<string, VenueHealthRecord>>;
   /** M2 Router 的合并读模型;缺席时 `/router/*` 回 502 而不是落进旧分派。 */
   investDirectory?: InvestDirectory;
   /** Hub 的统计（`/router/hub`，给 health/诊断用）。 */
@@ -1178,7 +1184,7 @@ export interface InvestHandlerExtras {
    *
    * 与工作区无关：出口 IP 是整台机器的。缺席时这一段不出现（旧装配/测试替身）。
    */
-  pacing?: () => import('./host/feed/host-gate.ts').HostGateSnapshot;
+  pacing?: () => HostGateSnapshot;
   /** 注册面的统计（venues / facets / detailProviders）。 */
   investStats?: () => InvestStats;
   /**
@@ -1232,7 +1238,7 @@ export interface InvestHandlerExtras {
    *
    * 缺席 = 这个部署没有 mux（测试替身 / 没有 upgrade 接缝）。
    */
-  muxStats?: () => import('./host/mux/health.ts').MuxHealth | undefined;
+  muxStats?: () => MuxHealth | undefined;
   /** `/health.channel`：动作通道此刻的账本（哪一页自报了哪个会话、带多少动作）。 */
   channelStats?: () => {
     readonly clients: number;
@@ -1267,6 +1273,7 @@ export interface InvestHandlerExtras {
   >;
   liveSessionStatus?: (hints: WorkspaceHints) => Promise<{ readonly running: boolean }>;
   /** 新的执行会话 HTTP 面；缺席时 `/executor-sessions*` 回 503。 */
+  executorAccess?: ReturnType<typeof executorAccessFor>;
   executorSessions?: (hints: WorkspaceHints) => Promise<ExecutorSessionApi | undefined>;
   executorAutomations?: (hints: WorkspaceHints, id: string) => Promise<AutomationControl>;
   /** 执行会话的权益曲线；按账户采样，`agent`/`account` 是读取过滤。 */
@@ -1943,7 +1950,7 @@ async function setActiveChart(
  * @returns 响应体。
  */
 async function onboardingBody(
-  state: import('./shared/onboarding.ts').OnboardingState,
+  state: OnboardingState,
   extras: InvestHandlerExtras | undefined,
 ): Promise<Record<string, unknown>> {
   let profile: unknown;
@@ -1993,7 +2000,7 @@ async function writeProfileRoute(
     ? parsed.payload as Record<string, unknown>
     : {};
   try {
-    const profile = await store.writeProfile(input['profile'] as import('./shared/onboarding.ts').InvestmentProfile);
+    const profile = await store.writeProfile(input['profile'] as InvestmentProfile);
     await adoptDefaultChartInstrument(sessionHintOf(req), extras, log);
     sendJson(res, 200, { profile });
   } catch (error) {
@@ -2059,13 +2066,13 @@ async function writeOnboarding(
     sendJson(res, 400, { code: 'bad-args', message: 'status 只能是 started 或 dismissed。' });
     return;
   }
-  const answers = input['answers'] as import('./shared/onboarding.ts').OnboardingAnswers | undefined;
+  const answers = input['answers'] as OnboardingAnswers | undefined;
   const rawTemplates = input['templates'];
   if (rawTemplates !== undefined && !Array.isArray(rawTemplates)) {
     sendJson(res, 400, { code: 'bad-args', message: 'templates 必须是数组。' });
     return;
   }
-  const templates = rawTemplates as import('./shared/onboarding.ts').OnboardingTemplate[] | undefined;
+  const templates = rawTemplates as OnboardingTemplate[] | undefined;
   try {
     const state = await store.writeOnboarding({
       status,
@@ -2310,6 +2317,25 @@ export function createInvestHandler(
     const relative = raw.startsWith(ROUTE_PREFIX) ? raw.slice(ROUTE_PREFIX.length) : raw;
     const path = relative.split('?')[0] ?? '';
     const route = path === '' ? '/' : path;
+    // Bearer requests never fall through into the browser / CLI management routes.
+    if (req.headers?.['x-strategy-session-id'] !== undefined ||
+      (extras?.executorAccess && req.headers?.['authorization'] !== undefined)) {
+      if (!extras?.executorAccess) return sendJson(res, 403, { code: 'executor-access-disabled' });
+      try {
+        const body = method === 'POST' ? readBody(req) : undefined;
+        const access = await extras.executorAccess(req);
+        const content = await body;
+        if (content && content.status !== 'ok') return sendJson(res, 400, { code: 'invalid-body' });
+        const input: unknown = content?.text ? JSON.parse(content.text) : {};
+        const result = await executorHttp(access, method, relative,
+          firstHeader(req.headers?.['x-strategy-session-id']), input);
+        res.setHeader('cache-control', 'no-store');
+        return sendJson(res, 200, result);
+      } catch (error) {
+        const { status, code } = accessFailure(error);
+        return sendJson(res, status, { ok: false, code });
+      }
+    }
     // 门在最前面:连"这个方法支不支持"都不该告诉非本机调用方。
     if (!isLoopback(req)) {
       sendError(res, route, 403, 'forbidden', 'dsh-invest 路由只允许本机访问。');
@@ -3967,7 +3993,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 在湖运行时下一次取数时就生效(registry 是活引用,不是快照)。
    */
   const lakeVenueRegistry = createVenueRegistry();
-  let lakeHttp: import('./host/feed/index.ts').FetchJson | undefined;
+  let lakeHttp: FetchJson | undefined;
   const lakeVenues: InvestLakeVenues = createLakeVenueService(lakeVenueRegistry, () => lakeHttp);
   lakeVenuesForManifests = (factory) => {
     if (lakeVenues.registerMany === undefined) throw new Error('lake 注册面不支持多驱动工厂');
@@ -4542,11 +4568,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     /** 给一条空的纸面执行会话录入持仓与现金快照（复刻持仓）。 */
     seedPositions(executorSessionId: string, input: SeedPositionsRequest): Promise<ExecutorSessionView>;
     /** 关掉某个 agent 的全部订阅（unlink 用）；返回关闭条数。 */
+    closeStrategySubscriptions(executorSessionId: string, strategySessionId: string): void;
     closeAgentSubscriptions(agentSessionId: string): Promise<number>;
     dispose(): void;
   };
   const executorStacks = new Map<string, ExecutorStack>();
-  const executorApis = new Map<string, ExecutorSessionApi>();
+  const executorApis = new Map<string, ReturnType<typeof createExecutorSessionApi>>();
   const executorApprovals = new Map<string, ExecutorApprovalBroker>();
   /**
    * 一个持久化根上的执行会话栈：host（编排 + 执行器装配）与 market（行情订阅）
@@ -4781,6 +4808,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       warn: (message) => log.warn(message),
     });
     /** 每个会话一个包装端口：记录下来源，投递才知道该往哪条日志写。 */
+    const strategyMarket = createStrategyMarket(root, async request => {
+      if (!muxBrokerRef) throw new Error('mux is not ready');
+      return muxBrokerRef.subscribe(request);
+    }, async (executorSessionId, event) => {
+      const compose = hostForSubscriptions?.composeOf(executorSessionId);
+      if (!compose) throw new Error('session is not attached');
+      await compose.append(event);
+    });
     const subscriptionPortOf = (executorSessionId: string) => ({
       async open(input: {
         agentSessionId: string; kind: string; key: unknown; subscriptionId?: string;
@@ -4846,6 +4881,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       market: createMarketObservationPort({ marks: (series) => barsCacheFor(root).marks({ source: series.venue, symbol: series.instrument }) }),
       subscriptions: subscriptionPortOf,
+      strategyMarket: strategyMarket.forSession,
+      agents: () => agentsService,
       series: (handle) => market?.seriesOf(handle.id) ?? [],
       gatesOf,
       finalReconcile: (handle, append) => reconcileSession({
@@ -4904,6 +4941,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         automations.detach(executorSessionId);
         market?.detach(executorSessionId);
         pine?.detach(executorSessionId);
+        strategyMarket.close(executorSessionId);
         void closeSessionSubscriptions(executorSessionId);
       },
       /*
@@ -5116,12 +5154,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         }
         return await api.snapshot(executorSessionId);
       },
+      closeStrategySubscriptions: strategyMarket.close,
       closeAgentSubscriptions,
       dispose() {
         clearInterval(reconcileTimer);
         automations.dispose();
         pine.dispose();
         market.dispose();
+        strategyMarket.close();
         void subscriptions.dispose();
         void host.dispose();
       },
@@ -5232,9 +5272,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 把它塞进 GET 会让首屏停在骨架上几十秒（实测一次 Binance 对账 27s）。页面照旧
    * 「打开即恢复」，但恢复走 {@link ExecutorSessionHost.resume} 的后台路径，快照只读日志。
    */
-  const executorApiFor = async (root: string, id: string): Promise<ExecutorSessionApi> => {
-    const stack = isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root);
-    const cached = executorApis.get(`${stack.key}\u0000${id}`);
+  const executorApiFor = async (root: string, executorSessionId: string): Promise<ReturnType<typeof createExecutorSessionApi>> => {
+    const stack = isLiveExecutorSession(executorSessionId) ? await liveStackFor(root) : executorStackFor(root);
+    const cached = executorApis.get(`${stack.key}\u0000${executorSessionId}`);
     if (cached !== undefined) return cached;
     const { host, persistence } = stack;
     /*
@@ -5245,7 +5285,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * API 时还是空的 stub，恢复完成后下单会一直报 missing-target。
      */
     const attachedBridge = (): ExecutorBridge => {
-      const compose = host.composeOf(id);
+      const compose = host.composeOf(executorSessionId);
       return compose === undefined
         ? { listActions: () => [], inbox: () => [], submit: async () => ({ ok: false as const, code: 'missing-target' as const, message: 'session is not attached' }) }
         : createExecutorBridge(compose);
@@ -5300,7 +5340,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       executorVenueOf: (executorId) => executorsForRoot(stack.workspaceRoot).get(executorId)?.venue,
       executorSettleCurrencyOf: (executorId) => executorsForRoot(stack.workspaceRoot).get(executorId)?.settleCurrency,
     });
-    executorApis.set(`${stack.key}\u0000${id}`, api);
+    executorApis.set(`${stack.key}\u0000${executorSessionId}`, api);
     return api;
   };
   // 会话账户通道的视图流从这个读取面来；订阅只在 apply 返回之后才打开。
@@ -5481,8 +5521,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         return link;
       }
     };
-    const stackOf = async (id: string): Promise<ExecutorStack> =>
-      (isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root));
+    const stackOf = async (executorSessionId: string): Promise<ExecutorStack> =>
+      (isLiveExecutorSession(executorSessionId) ? await liveStackFor(root) : executorStackFor(root));
     return {
       async list() {
         const host = executorHostFor(root);
@@ -5502,23 +5542,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         }
         return rows;
       },
-      async stop(id) {
-        if (isLiveExecutorSession(id)) return false;
-        const stack = await stackOf(id);
-        const changed = await stack.host.stop(id);
-        if (changed) executorApis.delete(`${stack.key}\u0000${id}`);
+      async stop(executorSessionId) {
+        if (isLiveExecutorSession(executorSessionId)) return false;
+        const stack = await stackOf(executorSessionId);
+        const changed = await stack.host.stop(executorSessionId);
+        if (changed) executorApis.delete(`${stack.key}\u0000${executorSessionId}`);
         return changed;
       },
-      async reconcile(id) { return (await stackOf(id)).reconcile(id); },
-      async seedPositions(id, input) { return await (await stackOf(id)).seedPositions(id, input); },
-      async link(id, agentSessionId) { return (await stackOf(id)).host.link(id, agentSessionId); },
-      async unlink(id, agentSessionId) {
-        const stack = await stackOf(id);
-        const unlinked = await stack.host.unlink(id, agentSessionId);
-        if (unlinked) {
-          const agents = agentSessionId === undefined ? await stack.host.listAgents(id).catch(() => []) : [agentSessionId];
-          for (const agent of agents) await stack.closeAgentSubscriptions(agent);
-        }
+      async reconcile(executorSessionId) { return (await stackOf(executorSessionId)).reconcile(executorSessionId); },
+      async seedPositions(executorSessionId, input) { return await (await stackOf(executorSessionId)).seedPositions(executorSessionId, input); },
+      async link(executorSessionId, participant) { return (await stackOf(executorSessionId)).host.link(executorSessionId, participant); },
+      async unlink(executorSessionId, participant) {
+        const stack = await stackOf(executorSessionId);
+        const agents = participant === undefined ? await stack.host.listAgents(executorSessionId)
+          : participant.kind === 'agent' ? [participant.agentSessionId] : [];
+        const unlinked = await stack.host.unlink(executorSessionId, participant);
+        if (unlinked && participant?.kind === 'strategy') stack.closeStrategySubscriptions(executorSessionId, participant.strategySessionId);
+        if (unlinked) for (const agent of agents) await stack.closeAgentSubscriptions(agent);
         return unlinked;
       },
       async createBacktest(input) {
@@ -5728,15 +5768,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           throw new ExecutorApiError('bad-body', error instanceof Error ? error.message : String(error));
         }
       },
-      async snapshot(id, request) {
-        const view = await (await executorApiFor(root, id)).snapshot(id, request);
+      async snapshot(executorSessionId, request) {
+        const view = await (await executorApiFor(root, executorSessionId)).snapshot(executorSessionId, request);
         return { ...view, link: pruneLinkOf(view.link) };
       },
-      async history(id, request): Promise<ExecutorHistoryPage> {
-        return (await executorApiFor(root, id)).history(id, request);
+      async orders(executorSessionId, input) {
+        return (await executorApiFor(root, executorSessionId)).orders(executorSessionId, input);
       },
-      async submit(id, call) {
-        const result = await (await executorApiFor(root, id)).submit(id, call);
+      async fills(executorSessionId, input) {
+        return (await executorApiFor(root, executorSessionId)).fills(executorSessionId, input);
+      },
+      async ledger(executorSessionId, input) {
+        return (await executorApiFor(root, executorSessionId)).ledger(executorSessionId, input);
+      },
+      async history(executorSessionId, request): Promise<ExecutorHistoryPage> {
+        return (await executorApiFor(root, executorSessionId)).history(executorSessionId, request);
+      },
+      async submit(executorSessionId, call) {
+        const result = await (await executorApiFor(root, executorSessionId)).submit(executorSessionId, call);
         /*
          * 写操作不该等到下一次定时 tick（默认 5 分钟）才执行；inject 按定义不唤醒 loop。
          *
@@ -5745,11 +5794,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
          * wake 是 no-op，agent 的 submit 会一直排队，直到页面 resume 或下一次
          * 自然 tick。
          */
-        if (result.ok && shouldWakeOnSubmit(call.admission)) (await stackOf(id)).host.wake(id);
+        if (result.ok && shouldWakeOnSubmit(call.admission)) (await stackOf(executorSessionId)).host.wake(executorSessionId);
         return result;
       },
-      async *eventStream(id, fromSeq) {
-        for await (const frame of (await executorApiFor(root, id)).eventStream(id, fromSeq)) {
+      async *eventStream(executorSessionId, fromSeq) {
+        for await (const frame of (await executorApiFor(root, executorSessionId)).eventStream(executorSessionId, fromSeq)) {
           if (frame.type === 'view/replace') {
             yield { ...frame, view: { ...frame.view, link: pruneLinkOf(frame.view.link) } };
           } else if (frame.patch.link !== undefined) {
@@ -5759,30 +5808,30 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           }
         }
       },
-      async *journal(id, fromSeq) {
-        for await (const frame of (await executorApiFor(root, id)).journal(id, fromSeq)) {
+      async *journal(executorSessionId, fromSeq) {
+        for await (const frame of (await executorApiFor(root, executorSessionId)).journal(executorSessionId, fromSeq)) {
           yield frame.type === 'opened'
             ? { ...frame, projections: { ...frame.projections, link: pruneLinkOf(frame.projections.link) } }
             : frame;
         }
       },
-      async events(id, request) {
-        const api = await executorApiFor(root, id);
+      async events(executorSessionId, request) {
+        const api = await executorApiFor(root, executorSessionId);
         if (api.events === undefined) throw new ExecutorApiError('bad-body', 'events reader unavailable');
-        return api.events(id, request);
+        return api.events(executorSessionId, request);
       },
-      async paths(id) {
-        const directory = isLiveExecutorSession(id)
+      async paths(executorSessionId) {
+        const directory = isLiveExecutorSession(executorSessionId)
           ? sessionDirectory(liveDataDir(), LIVE_EXECUTOR_SESSION_ID)
-          : sessionDirectory(join(investDir(root), 'executor-sessions'), id);
+          : sessionDirectory(join(investDir(root), 'executor-sessions'), executorSessionId);
         const existing = (name: string): string | undefined => {
           const path = join(directory, name);
           return existsSync(path) ? path : undefined;
         };
         const files = await readdir(directory).catch(() => [] as string[]);
-        if (files.length === 0) throw new ExecutorApiError('not-found', id);
+        if (files.length === 0) throw new ExecutorApiError('not-found', executorSessionId);
         return {
-          executorSessionId: id,
+          executorSessionId,
           workspace: root,
           directory,
           sqlite: existing('session.sqlite'),
@@ -5797,14 +5846,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           },
         };
       },
-      async orderForm(id, input) {
-        const stack = await stackOf(id);
-        return { form: await stack.host.orderForm(id, input) };
+      async orderForm(executorSessionId, input) {
+        const stack = await stackOf(executorSessionId);
+        return { form: await stack.host.orderForm(executorSessionId, input) };
       },
-      async inspectMarket(id, input) {
-        const stack = await stackOf(id);
-        const inspection = await stack.host.inspect(id).catch(() => undefined);
-        if (inspection === undefined) throw new ExecutorApiError('not-found', id);
+      async inspectMarket(executorSessionId, input) {
+        const stack = await stackOf(executorSessionId);
+        const inspection = await stack.host.inspect(executorSessionId).catch(() => undefined);
+        if (inspection === undefined) throw new ExecutorApiError('not-found', executorSessionId);
         const { venue, ticker } = input.instrument;
         const wanted = input.instrument.market;
         const account = inspection.header.accounts.find((entry) => {
@@ -5859,7 +5908,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             ? undefined
             : { last: mark.price, at: mark.at, source: 'bars-cache' };
         return {
-          executorSessionId: id,
+          executorSessionId,
           instrument: { venue, ticker, ...(wanted === undefined || wanted === '' ? {} : { market: wanted }) },
           ...(session === undefined ? {} : { session }),
           executor: {
@@ -5975,7 +6024,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       let tookOver = false;
       if (agentSessionId !== undefined && agentSessionId !== '') {
         try {
-          await stack.host.link(LIVE_EXECUTOR_SESSION_ID, agentSessionId);
+          await stack.host.link(LIVE_EXECUTOR_SESSION_ID, { kind: 'agent', agentSessionId });
         } catch (error) {
           if (!isSessionLockedByOther(error)) {
             // 关联 agent 是附带的一笔写：不是锁冲突的失败不该把「打开实盘」打掉。
@@ -6023,7 +6072,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             // 锁已释放：这一笔 link 同时把 writer 锁拿到本进程。对方若在几毫秒内
             // 又自己接回去（它还开着那个页面），这里会撞锁——如实说没接到，让用户重试。
             try {
-              await stack.host.link(LIVE_EXECUTOR_SESSION_ID, agentSessionId);
+              await stack.host.link(LIVE_EXECUTOR_SESSION_ID, { kind: 'agent', agentSessionId });
             } catch (error) {
               return {
                 ok: false,
@@ -6999,12 +7048,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * 而记录要等 webServer 给出 origin 之后才写得出来。记录路径先留空,等异步
        * 写成功再填 —— dispose 时按它删。
        */
+      const keyConfig = process.env['DSH_INVEST_EXECUTOR_KEYS_FILE'];
+      const executorAccess = keyConfig ? executorAccessFor(keyConfig, hostActions, async workspace => {
+        const resolved = await resolveWorkspace.resolve({ cwd: workspace });
+        if (resolved !== workspace) throw new Error('workspace mismatch');
+        return executorSessionsFor({ cwd: workspace });
+      }) : undefined;
+      const executorAuth = (request: WebAuthRequestLike): RouteAuth =>
+        executorAccess && authHeaderOf(request, 'authorization')?.startsWith('Bearer ')
+          && /^\/dsh-invest\/(?:mux$|executor-sessions\/[a-zA-Z0-9_-]+(?:\/[a-z-]+)?$)/.test(request.url.pathname)
+          ? 'anonymous' : 'required';
       const token = randomBytes(16).toString('hex');
       let endpointFile: string | undefined;
       const dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
-        auth: (request) => (isCliTokenRequest(request, token) ? 'anonymous' : 'required'),
+        auth: (request) => (isCliTokenRequest(request, token) ? 'anonymous' : executorAuth(request)),
         // 只对白名单里的写操作发 `user.action`:GET 与自动保存/下单刻意不埋。
         handler: trackHttpActions(createInvestHandler(prefs, () => store.status, {
           outbox,
@@ -7082,6 +7141,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           trading: tradingFor,
           liveSession: (hints, input) => liveSessionFor(hints, input.agentSessionId, input.force === true),
           liveSessionStatus: liveSessionStatusFor,
+          executorAccess,
           executorSessions: executorSessionsFor,
           executorAutomations: automationsFor,
           executorEquity: executorEquityFor,
@@ -7510,10 +7570,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            * 一个坏客户端就能让宿主分配一份同尺寸的字符串。和出站的 `maxFrameBytes` 同一个值。
            */
           const muxWs = new WebSocketServer({ noServer: true, maxPayload: MUX_MAX_FRAME_BYTES }) as unknown as UpgradeServerLike;
-          const disposeMux = registerUpgrade?.call(webServer, {
-            path: MUX_PATH,
-            auth: 'required',
-            handler: createUpgradeHandler({
+          const browserUpgrade = createUpgradeHandler({
               channel: {
                 attach: (socket) => {
                   const handle = muxServer.attach(socket as unknown as MuxSocket);
@@ -7524,7 +7581,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               server: muxWs,
               isLoopback,
               warn: (message) => log.warn(`${message}`),
-            }),
+          });
+          const externalSockets = new Set<() => void>();
+          const disposeMux = registerUpgrade?.call(webServer, {
+            path: MUX_PATH,
+            auth: executorAccess ? executorAuth : 'required',
+            handler(req, socket, head) {
+              if (!executorAccess || req.headers?.['authorization'] === undefined) {
+                return browserUpgrade(req, socket, head);
+              }
+              void executorAccess(req).then(access => {
+                muxWs.handleUpgrade(req, socket, head, client => {
+                  const close = attachExecutorSocket(client as MuxSocket, access, request => muxBroker.subscribe(request));
+                  externalSockets.add(close);
+                  client.on('close', () => externalSockets.delete(close));
+                });
+              }).catch(() => socket.destroy());
+            },
           });
           const health = (): MuxHealth => {
             const stats = muxServer.stats();
@@ -7546,6 +7619,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             health,
             close: () => {
               if (typeof disposeMux === 'function') disposeMux();
+              for (const close of externalSockets) close();
               muxServer.close();
               void muxBroker.dispose();
               muxWs.close();

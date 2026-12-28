@@ -8,6 +8,7 @@
  * @module dsh-invest/host/trading/executors
  */
 
+import type { LedgerEntry } from 'dsh-invest-executor-api';
 import type { DepthSnapshot } from '../../shared/detail.ts';
 import type { StreamTrade } from '../../shared/invest/stream.ts';
 import type { LocalizedText } from '../../shared/locale.ts';
@@ -83,6 +84,7 @@ export interface OrderModification {
  * 是购买力（可能含融资额度），两者不是一回事。
  */
 export interface TradingAccountSnapshot {
+  readonly effectivePositionMode?: 'one-way' | 'hedge';
   readonly cash: number;
   readonly positions: readonly HoldingView[];
   readonly equity?: number;
@@ -283,6 +285,11 @@ export interface TradingExecutor {
    * @returns 可序列化状态；还没有账本时 `undefined`。
    */
   readState?(executorSessionId: string): unknown;
+  /** Pending cash movements. Clear only after the matching state append succeeds. */
+  pendingLedger?(executorSessionId: string): {
+    readonly entries: readonly LedgerEntry[];
+    acknowledge(): void;
+  };
   /**
    * 可选：恢复 {@link readState} 写下的状态。
    *

@@ -136,6 +136,7 @@ function scalar(value: unknown): string {
 const ACTOR_LABEL: Readonly<Record<string, string>> = {
   human: 'executor.chat.actor.human',
   agent: 'executor.chat.actor.agent',
+  strategy: 'executor.chat.actor.strategy',
   loop: 'executor.chat.actor.loop',
   automation: 'executor.chat.actor.automation',
 };

@@ -363,6 +363,7 @@ export const DICT_EN = {
 
   'executor.chat.actor.human': 'Human',
   'executor.chat.actor.agent': 'Agent',
+  'executor.chat.actor.strategy': 'Strategy',
   'executor.chat.actor.loop': 'Loop',
   'executor.chat.actor.automation': 'Automation',
   'executor.chat.actor.system': 'System',

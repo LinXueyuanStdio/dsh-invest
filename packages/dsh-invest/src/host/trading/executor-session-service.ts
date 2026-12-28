@@ -1,3 +1,4 @@
+import { type ExecutorParticipant, type ExecutorParticipantRef, foldParticipant, strategyLink, strategyRef, type StrategyLink } from 'dsh-invest-executor-api';
 import { createHash } from 'node:crypto';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import {
@@ -65,10 +66,9 @@ export interface ExecutorSessionService {
   /** 终态返回 false；`created` 不可停（状态机只允许 created -> running）。 */
   stop(sessionId: string, reason?: string): Promise<boolean>;
   /** 已打开的 agent、终态或 session 不存在都返回 false。 */
-  link(sessionId: string, agentSessionId: string): Promise<boolean>;
-  /** 省略 agentSessionId = 关掉全部打开的 link；没有可关的返回 false。 */
-  unlink(sessionId: string, agentSessionId?: string): Promise<boolean>;
-  /** 仍然打开的 agent，按打开顺序；终态或未知 session 返回空数组。 */
+  link(executorSessionId: string, participant: ExecutorParticipant): Promise<boolean>;
+  unlink(executorSessionId: string, participant?: ExecutorParticipantRef): Promise<boolean>;
+  hasStrategy(executorSessionId: string, strategySessionId: string): Promise<boolean>;
   listAgents(sessionId: string): Promise<readonly string[]>;
   /**
    * 释放句柄与 session.lock，不写任何生命周期事件（日志保持原样）。
@@ -86,6 +86,7 @@ interface LinkState {
 
 /** append 闸门的增量状态：id 索引、已接受的订阅、actionId → name（判断退订）。 */
 interface SessionGate {
+  readonly strategies: Map<string, StrategyLink | null>;
   readonly index: EventIndex;
   readonly subscriptions: Set<string>;
   readonly actionNames: Map<string, string>;
@@ -139,12 +140,13 @@ export function createExecutorSessionService(
   const appendAnyWatchers = new Set<(sessionId: string, event: ExecutorEvent) => void>();
 
   function gateOfHeader(header: ExecutorSessionHeader): SessionGate {
-    return { index: createEventIndex([], header), subscriptions: new Set(), actionNames: new Map() };
+    return { strategies: new Map(), index: createEventIndex([], header), subscriptions: new Set(), actionNames: new Map() };
   }
 
   /** 把一条已写入的事件并进闸门；订阅的 open/close 只看 accepted 的 result。 */
   function rememberGate(gate: SessionGate, event: PendingExecutorEvent | ExecutorEvent): void {
     rememberEventIndex(gate.index, event);
+    foldParticipant(gate.strategies, event);
     const data = dataOf(event as ExecutorEvent);
     if (data === undefined) return;
     if (event.type === 'action/call') {
@@ -213,6 +215,9 @@ export function createExecutorSessionService(
       if (actionId !== '' && gate.index.ids.has(actionId)) {
         await appendAll(handle, [rejectionOf(actionId, 'duplicate-action')]);
         throw new SessionLifecycleError('duplicate-action', actionId);
+      }
+      if (data?.['actor'] === 'strategy' && !gate.strategies.get(String(data['strategySessionId']))) {
+        throw new Error('strategy-unbound');
       }
       if (data?.['actor'] === 'agent') {
         const agentSessionId = typeof data['agentSessionId'] === 'string' ? data['agentSessionId'] : '';
@@ -383,6 +388,31 @@ export function createExecutorSessionService(
     return run;
   };
 
+  // A registration can conflict with another session. Serialize only changes to membership.
+  let membership = Promise.resolve();
+  function registering<T>(work: () => Promise<T>): Promise<T> {
+    const result = membership.then(work);
+    membership = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  async function checkAgents(executorSessionId: string, agents: readonly string[]) {
+    if (!agents.length) return;
+    for (const row of await options.persistence.list()) {
+      if (row.sessionId === executorSessionId || isTerminalSessionState(row.state)) continue;
+      const current = await linkStateOf(row.sessionId);
+      if (current?.agents.some(agent => agents.includes(agent))) throw new Error('agent-already-linked');
+    }
+  }
+
+  async function participantsOf(executorSessionId: string) {
+    const cached = gates.get(executorSessionId);
+    if (cached) return cached.strategies;
+    const participants = new Map<string, StrategyLink | null>();
+    for (const event of await options.persistence.read(executorSessionId)) foldParticipant(participants, event);
+    return participants;
+  }
+
   /** 释放一个会话的句柄与锁；不写事件、不补 flush，幂等。 */
   const closeOnce = async (sessionId: string): Promise<void> => {
     await (opening.get(sessionId) ?? Promise.resolve()).catch(() => undefined);
@@ -413,10 +443,13 @@ export function createExecutorSessionService(
 
   return {
     async create(header) {
-      const handle = await createExecutorSession({ header, persistence: options.persistence });
-      handles.set(handle.id, handle);
-      gates.set(handle.id, gateOfHeader(header));
-      return handle;
+      return registering(async () => {
+        await checkAgents(header.sessionId, header.agents);
+        const handle = await createExecutorSession({ header, persistence: options.persistence });
+        handles.set(handle.id, handle);
+        gates.set(handle.id, gateOfHeader(header));
+        return handle;
+      });
     },
 
     open: openOnce,
@@ -525,49 +558,101 @@ export function createExecutorSessionService(
       }
     },
 
-    async link(sessionId, agentSessionId) {
+    async link(executorSessionId, participant) {
+      if (participant.kind === 'strategy') {
+        const strategy = strategyLink(participant);
+        const strategySessionId = strategy.strategySessionId;
+        return registering(async () => {
+          for (const row of await options.persistence.list()) {
+            if (row.sessionId !== executorSessionId && (await participantsOf(row.sessionId)).has(strategySessionId)) {
+              throw new Error('strategy-already-linked');
+            }
+          }
+          return serialized(executorSessionId, async () => {
+            const handle = await openOnce(executorSessionId);
+            if (!handle || stoppingIds.has(executorSessionId) || isTerminalSessionState(handle.state)) return false;
+            if (!handle.header.accounts.length || handle.header.accounts.some(a => a.mode !== strategy.expectedMode)) {
+              throw new Error('executor-mode-mismatch');
+            }
+            const gate = await gateOf(executorSessionId, handle.header);
+            const existing = gate.strategies.get(strategySessionId);
+            if (existing === null) throw new Error('strategy-revoked');
+            if (existing) {
+              if (existing.strategyId !== strategy.strategyId || existing.version !== strategy.version) {
+                throw new Error('strategy-version-conflict');
+              }
+              return true;
+            }
+            const event = { v: 2, type: 'plugin:strategy-link', ignorable: true, data: { ...strategy } } as const;
+            await appendAll(handle, [event]);
+            rememberGate(gate, event);
+            return true;
+          });
+        });
+      }
+      const { agentSessionId } = participant;
       // 空 id 会被 payload guard 拒绝，提前退；stop 已开始时也不写。
-      if (agentSessionId === '' || stoppingIds.has(sessionId)) return false;
-      return serialized(sessionId, async () => {
-        if (stoppingIds.has(sessionId)) return false;
-        const current = await linkStateOf(sessionId);
+      if (!agentSessionId || stoppingIds.has(executorSessionId)) return false;
+      return registering(() => serialized(executorSessionId, async () => {
+        if (stoppingIds.has(executorSessionId)) return false;
+        await checkAgents(executorSessionId, [agentSessionId]);
+        const current = await linkStateOf(executorSessionId);
         if (current === undefined || isTerminalSessionState(current.state)) return false;
         // 已打开的 agent 不再重复写 opened：fold 是追加语义，重复会变成两条 opened 一条 closed。
         if (current.agents.includes(agentSessionId)) return false;
-        const handle = await openOnce(sessionId);
+        const handle = await openOnce(executorSessionId);
         if (handle === undefined) return false;
         // open 期间可能刚好开始一次 stop：让路，不写终态之后的 link。
-        if (stoppingIds.has(sessionId) || isTerminalSessionState(handle.state)) return false;
+        if (stoppingIds.has(executorSessionId) || isTerminalSessionState(handle.state)) return false;
         await appendAll(handle, [{
           v: 2,
           type: 'link/agent-opened',
           data: { agentSessionId, by: 'host' },
         }]);
         return true;
-      });
+      }));
     },
 
-    async unlink(sessionId, agentSessionId) {
-      if (agentSessionId === '' || stoppingIds.has(sessionId)) return false;
-      return serialized(sessionId, async () => {
-        if (stoppingIds.has(sessionId)) return false;
-        const current = await linkStateOf(sessionId);
+    async unlink(executorSessionId, participant) {
+      if (participant?.kind === 'strategy') {
+        const strategy = strategyRef(participant);
+        return serialized(executorSessionId, async () => {
+          const handle = await openOnce(executorSessionId);
+          if (!handle || stoppingIds.has(executorSessionId) || isTerminalSessionState(handle.state)) return false;
+          const gate = await gateOf(executorSessionId, handle.header);
+          if (!gate.strategies.get(strategy.strategySessionId)) return false;
+          const event = { v: 2, type: 'plugin:strategy-link', ignorable: true, data: { ...strategy, closed: true } } as const;
+          await appendAll(handle, [event]);
+          rememberGate(gate, event);
+          return true;
+        });
+      }
+      if (participant !== undefined && (participant.kind !== 'agent' || !participant.agentSessionId)) throw new Error('invalid agent');
+      const agentSessionId = participant?.agentSessionId;
+      if (agentSessionId === '' || stoppingIds.has(executorSessionId)) return false;
+      return serialized(executorSessionId, async () => {
+        if (stoppingIds.has(executorSessionId)) return false;
+        const current = await linkStateOf(executorSessionId);
         if (current === undefined || isTerminalSessionState(current.state)) return false;
         const targets = agentSessionId === undefined
           ? current.agents
-          : current.agents.filter((id) => id === agentSessionId);
+          : current.agents.filter((linkedAgentId) => linkedAgentId === agentSessionId);
         if (targets.length === 0) return false;
-        const handle = await openOnce(sessionId);
+        const handle = await openOnce(executorSessionId);
         if (handle === undefined) return false;
-        if (stoppingIds.has(sessionId) || isTerminalSessionState(handle.state)) return false;
+        if (stoppingIds.has(executorSessionId) || isTerminalSessionState(handle.state)) return false;
         // `link/agent-closed` 的 agentSessionId 是必填字段：省略参数时一个 agent 一条。
-        await appendAll(handle, targets.map((id): PendingExecutorEvent => ({
+        await appendAll(handle, targets.map((linkedAgentId): PendingExecutorEvent => ({
           v: 2,
           type: 'link/agent-closed',
-          data: { agentSessionId: id, reason: 'user' },
+          data: { agentSessionId: linkedAgentId, reason: 'user' },
         })));
         return true;
       });
+    },
+
+    async hasStrategy(executorSessionId, strategySessionId) {
+      return !!(await participantsOf(executorSessionId)).get(strategySessionId);
     },
 
     async listAgents(sessionId) {

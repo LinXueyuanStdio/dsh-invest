@@ -1,8 +1,10 @@
+import type { TriggerFire } from '../../../src/host/trading/executor-session-triggers.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import {
+  type ComposeExecutor,
   createExecutorWorker, type ExecutorAccount, type Executor, type PendingExecutorEvent, type SubscriptionPort,
 } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
@@ -158,11 +160,11 @@ async function rig(options: {
   ) => Promise<void> | void;
   beforeArm?: (
     handle: ExecutorSessionHandle,
-    compose: import('dsh-invest-executor').ComposeExecutor,
+    compose: ComposeExecutor,
   ) => Promise<void> | void;
   onTriggerFired?: (
     handle: ExecutorSessionHandle,
-    fire: import('../../../src/host/trading/executor-session-triggers.ts').TriggerFire,
+    fire: TriggerFire,
   ) => Promise<'injected' | 'held' | 'no-agent' | 'expired'> | 'injected' | 'held' | 'no-agent' | 'expired';
   injections?: (executorSessionId: string) => {
     recover(input: {
@@ -380,14 +382,14 @@ test('link, listAgents and unlink delegate to the shared session log', async () 
   await host.create(header(), 'human:lxy');
   await logOf(persistence, SESSION, 3);
 
-  expect(await host.link(SESSION, 'agent-1')).toBe(true);
-  expect(await host.link(SESSION, 'agent-2')).toBe(true);
+  expect(await host.link(SESSION, { kind: 'agent', agentSessionId: 'agent-1' })).toBe(true);
+  expect(await host.link(SESSION, { kind: 'agent', agentSessionId: 'agent-2' })).toBe(true);
   // 同一个 agent 不重复开。
-  expect(await host.link(SESSION, 'agent-1')).toBe(false);
+  expect(await host.link(SESSION, { kind: 'agent', agentSessionId: 'agent-1' })).toBe(false);
   expect(await host.listAgents(SESSION)).toEqual(['agent-1', 'agent-2']);
-  expect(await host.unlink(SESSION, 'agent-1')).toBe(true);
+  expect(await host.unlink(SESSION, { kind: 'agent', agentSessionId: 'agent-1' })).toBe(true);
   expect(await host.listAgents(SESSION)).toEqual(['agent-2']);
-  expect(await host.unlink(SESSION, 'agent-1')).toBe(false);
+  expect(await host.unlink(SESSION, { kind: 'agent', agentSessionId: 'agent-1' })).toBe(false);
 
   const events = await persistence.read(SESSION);
   expectGuardValid(events);
@@ -455,7 +457,7 @@ test('inspect counts the header birth roster as connected until a link event clo
   const { host } = await rig();
   await host.create({ ...header(SESSION), agents: ['agent-1'] }, 'agent');
   expect((await host.inspect(SESSION))?.agents).toEqual(['agent-1']);
-  await host.unlink(SESSION, 'agent-1');
+  await host.unlink(SESSION, { kind: 'agent', agentSessionId: 'agent-1' });
   expect((await host.inspect(SESSION))?.agents).toEqual([]);
 });
 
@@ -928,7 +930,7 @@ test('exposes trigger actions and persists define/arm through the session log', 
   await host.create(header('exs_trig'), 'human:lxy');
   const compose = host.composeOf('exs_trig')!;
   expect(compose.ownActions().map((action) => action.name))
-    .toEqual(['trigger.define', 'trigger.arm', 'trigger.disarm', 'script.write', 'script.list', 'script.get', 'script.remove']);
+    .toEqual(['message.send', 'trigger.define', 'trigger.arm', 'trigger.disarm', 'script.write', 'script.list', 'script.get', 'script.remove']);
 
   const target = { kind: 'compose' as const };
   const define = {
@@ -1024,7 +1026,7 @@ test('records an agent turn only for an open agent', async () => {
   await expect(host.recordAgentTurn('exs_agent_turn', {
     agentSessionId: 'agent-1', seqFrom: 1, seqTo: 9, decision: 'act', toolCalls: ['a1'],
   })).resolves.toBe(false);
-  await host.link('exs_agent_turn', 'agent-1');
+  await host.link('exs_agent_turn', { kind: 'agent', agentSessionId: 'agent-1' });
   await expect(host.recordAgentTurn('exs_agent_turn', {
     agentSessionId: 'agent-1', seqFrom: 1, seqTo: 9, decision: 'act', toolCalls: ['a1'],
   })).resolves.toBe(true);

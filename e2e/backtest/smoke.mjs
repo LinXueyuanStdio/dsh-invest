@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { paperHost } from './host.mjs';
+
+const WebSocket = createRequire(new URL('../../packages/dsh-invest/package.json', import.meta.url))('ws');
+const host = await paperHost();
+const executorSessionId = 'es_protocol';
+const other = 'es_other';
+const strategy = strategySessionId => ({ kind: 'strategy', strategySessionId, strategyId: 'simple', version: 'dev', expectedMode: 'paper' });
+let socket;
+async function until(check, stage) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const value = await check();
+    if (value) return value;
+    await delay(100);
+  }
+  throw Error('timeout: ' + stage);
+}
+try {
+  await host.create(executorSessionId);
+  await host.create(other);
+  const key = await host.provision(executorSessionId);
+  const otherKey = await host.provision(other);
+  const exchanges = [];
+  async function request(path, body, { token = key, expected = 200, instance = 's1', session = executorSessionId } = {}) {
+    const response = await fetch(host.origin + '/dsh-invest/executor-sessions/' + session + path, {
+      headers: { ...(token && { authorization: 'Bearer ' + token }), 'x-strategy-session-id': instance, 'content-type': 'application/json' },
+      method: body ? 'POST' : 'GET', body: JSON.stringify(body),
+    });
+    const data = await response.text();
+    assert(!data.includes(key));
+    assert.equal(response.status, expected, path + ' ' + data.slice(0, 120));
+    if (response.ok) {
+      const result = JSON.parse(data);
+      if (path !== '?detail=full') exchanges.push({ session, instance, path, body, result });
+      return result;
+    }
+    exchanges.push({ path, status: response.status });
+  }
+  async function cli(name, args = {}) {
+    const { stdout, stderr } = await promisify(execFile)(process.execPath,
+      ['apps/dsh-invest-cli/bin/dsh-invest.js', 'call', 'executor.' + name, '--json', '--args', JSON.stringify({ executorSessionId, ...args })],
+      { env: { ...process.env, DSH_INVEST_URL: host.origin, DSH_STRATEGY_SESSION_ID: 's2', EXECUTOR_SESSION_API_KEY: key } });
+    assert(!(stdout + stderr).includes(key));
+    return JSON.parse(stdout);
+  }
+  const declaration = { strategy: strategy('s1') };
+  await request('/link', declaration, { token: '', expected: 401 });
+  await request('/link', declaration, { token: key + 'bad', expected: 401 });
+  await request('/link', declaration, { token: otherKey, expected: 403 });
+  await request('/actions', {}, { expected: 403 });
+  await request('/link', { strategy: { ...strategy('s1'), expectedMode: 'live' } }, { expected: 409 });
+  await request('/link', declaration);
+  await request('/link', declaration, { session: other, token: otherKey, expected: 409 });
+  await request('/actions', { actor: 'agent' }, { expected: 403 });
+  await request('/actions', { cwd: host.workspace }, { expected: 403 });
+  assert((await cli('link', { strategy: strategy('s2') })).ok);
+  assert.equal((await cli('snapshot', { detail: 'full' })).strategies.length, 2);
+  const frames = [];
+  socket = new WebSocket(host.origin.replace('http:', 'ws:') + '/dsh-invest/mux', { headers: { authorization: 'Bearer ' + key } });
+  socket.on('message', raw => frames.push(JSON.parse(String(raw))));
+  await once(socket, 'open');
+  const send = frame => socket.send(JSON.stringify(frame));
+  send({ ch: 'hello', protocol: 2, revision: 'external' });
+  await until(() => frames.some(frame => frame.ch === 'ready'), 'ready');
+  let sequence = 0;
+  async function call(name, args = {}) {
+    const requestId = String(++sequence);
+    send({ ch: 'call', id: requestId, name: 'executor.' + name, args: { executorSessionId, ...args } });
+    return until(() => frames.find(frame => frame.ch === 'result' && frame.id === requestId)?.result, name);
+  }
+  assert((await call('link', declaration)).ok);
+  send({ ch: 'sub', id: 'exec-view:1', kind: 'exec-view', key: { sessionId: executorSessionId } });
+  const view = await call('snapshot', { detail: 'full' });
+  assert.equal(view.strategies.length, 2);
+  const { target } = view.actions.find(action => action.name === 'order.place');
+  const instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BEAT/USDT:USDT' };
+  const place = (clientOrderId, qty = '20') => ({ actionId: clientOrderId, target, name: 'order.place',
+    args: { instrument, clientOrderId, side: 'buy', type: 'market', qty, referencePrice: '1.25', leverage: 20 } });
+  await call('submit', place('ws-1'));
+  await cli('submit', place('cli-1'));
+  await request('/actions', place('rest-1'));
+  await request('/actions', place('too-large', '1000000'));
+  const final = await until(async () => {
+    const snapshot = await request('?detail=full');
+    return snapshot.fills.length === 3 && snapshot.inbox.some(row => row.actionId === 'too-large' && row.result === 'rejected') && snapshot;
+  }, 'three fills and rejection');
+  assert.equal(final.inbox.find(row => row.actionId === 'cli-1').strategySessionId, 's2');
+  assert.equal((await call('orders', { accountId: 'paper-a', clientOrderId: 'ws-1' })).items.length, 1);
+  assert.equal((await cli('fills', { accountId: 'paper-a' })).items.length, 3);
+  assert(frames.some(frame => frame.ch === 'frame'), JSON.stringify(frames.map(frame => frame.ch)));
+  const agentSessionId = 'agent-one';
+  await host.action('executor.link', { executorSessionId, agentSessionId });
+  await host.action('executor.link', { executorSessionId, agentSessionId: 'agent-two' });
+  await host.action('executor.submit', { executorSessionId, actionId: 'ask-7', name: 'message.send',
+    target: { kind: 'compose' }, args: { to: { kind: 'strategy', strategySessionId: 's1' }, text: 'why?' } }, agentSessionId);
+  const messages = '/events?includeData=true&types=' + encodeURIComponent(JSON.stringify(['plugin:executor-message']));
+  await until(async () => (await request(messages)).events.some(event => event.data?.text === 'why?'), 'strategy message');
+  assert(!(await request(messages, undefined, { instance: 's2' })).events.some(event => event.data?.text));
+  await request('/actions', { target: { kind: 'compose' }, actionId: 'ambiguous', name: 'message.send', args: { text: 'no default' } });
+  await until(async () => (await request('?detail=full')).inbox.some(row => row.actionId === 'ambiguous' && row.result === 'rejected'), 'ambiguous');
+  await host.action('executor.unlink', { executorSessionId });
+  await request('/subscribe', { actionId: 'prices', kind: 'trades', key: { venue: 'binance', symbol: 'BEATUSDT', family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, timeframe: '1m' } });
+  const market = '/events?includeData=true&types=' + encodeURIComponent(JSON.stringify(['plugin:strategy-market']));
+  const observation = await until(async () => (await request(market)).events.find(event => event.data?.payload), 'market data');
+  await request('/unsubscribe', { actionId: 'stop-prices', subscriptionId: observation.data.subscriptionId });
+  const eventLog = [];
+  for (let fromSeq = 1; fromSeq <= final.asOfSeq;) {
+    const page = await request('/events?fromSeq=' + fromSeq + '&toSeq=' + final.asOfSeq + '&limit=8&includeData=true');
+    assert.equal(page.firstSeq, fromSeq);
+    assert(page.lastSeq >= fromSeq);
+    eventLog.push(...page.events);
+    fromSeq = page.lastSeq + 1;
+  }
+  assert.equal(eventLog.length, final.asOfSeq);
+  assert.deepEqual(eventLog.filter(event => event.type === 'action/call').map(event => event.data.actionId),
+    ['ws-1', 'cli-1', 'rest-1', 'too-large']);
+  await request('/unlink', declaration);
+  await request('/link', declaration, { expected: 409 });
+  await request('', undefined, { expected: 403 });
+  assert.equal((await cli('snapshot', { detail: 'full' })).strategies.length, 1);
+  await until(() => socket.readyState === WebSocket.CLOSED, 'unlink');
+  socket = new WebSocket(host.origin.replace('http:', 'ws:') + '/dsh-invest/mux', { headers: { authorization: 'Bearer ' + key } });
+  frames.length = 0;
+  socket.on('message', raw => frames.push(JSON.parse(String(raw))));
+  await once(socket, 'open');
+  send({ ch: 'hello', protocol: 2, revision: 'rotation' });
+  assert((await call('link', { strategy: strategy('s2') })).ok);
+  const rotated = await host.provision(executorSessionId);
+  await until(() => socket.readyState === WebSocket.CLOSED, 'key rotation');
+  await request('/link', declaration, { expected: 401 });
+  await request('/link', { strategy: strategy('s2') }, { instance: 's2', token: rotated });
+  await request('/link', { strategy: strategy('s3') }, { instance: 's3', token: otherKey, session: other });
+  await request('/link', declaration, { token: rotated, expected: 409 });
+  const report = join(host.dshHome, 'protocol-report.json');
+  const evidence = JSON.stringify({ exchanges, initial: view.accounts, final: final.accounts, orders: final.orders,
+    fills: final.fills, inbox: final.inbox, events: eventLog }, null, 2);
+  for (const secret of [key, rotated, otherKey]) assert(!evidence.includes(secret));
+  await writeFile(report, evidence);
+  console.log('Paper protocol OK', { report });
+} finally {
+  socket?.terminate();
+  await host.close();
+}

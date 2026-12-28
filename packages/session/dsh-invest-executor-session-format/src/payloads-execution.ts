@@ -13,7 +13,7 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 const MAX_BODY = 16_384;
 
 const TURN_DECISIONS = ['act', 'hold', 'ask'] as const;
-const ACTORS = ['human', 'agent', 'loop', 'automation'] as const;
+const ACTORS = ['human', 'agent', 'strategy', 'loop', 'automation'] as const;
 const ADMISSIONS = ['immediate', 'next-step', 'next-turn', 'inject'] as const;
 const ACTION_STATUSES = ['accepted', 'rejected', 'unknown'] as const;
 const RISK_VERDICTS = ['allow', 'deny', 'ask'] as const;
@@ -233,10 +233,10 @@ const SHAPES: Readonly<Record<string, Shape>> = {
 
   'action/call': shape(
     ['actionId', 'name', 'actor', 'args'],
-    ['agentSessionId', 'requestId', 'admission', 'target', 'rationale'],
+    ['agentSessionId', 'strategySessionId', 'requestId', 'admission', 'target', 'rationale'],
     {
       actionId: 'text', name: 'text', actor: 'actor', args: 'json-object',
-      agentSessionId: 'text', requestId: 'text', admission: 'admission', target: 'target',
+      agentSessionId: 'text', strategySessionId: 'text', requestId: 'text', admission: 'admission', target: 'target',
       rationale: 'text',
     },
   ),
@@ -348,6 +348,11 @@ function field(group: string, name: string, kind: FieldKind, value: unknown, lab
 function dependent(group: string, type: string, payload: ExecutionPayload, label: string): void {
   if (type === 'inject/prepared' && payload.messageId !== `msg_${String(payload.injectionId)}`) {
     invalid(group, `${label}.messageId must be msg_<injectionId>`);
+  }
+  if (type === 'action/call' && (payload.actor === 'strategy'
+    ? payload.strategySessionId === undefined || payload.agentSessionId !== undefined
+    : payload.strategySessionId !== undefined)) {
+    invalid(group, `${label}.strategySessionId must match actor`);
   }
   if (type === 'action/call' && payload.actor === 'agent' && payload.agentSessionId === undefined) {
     invalid(group, `${label}.agentSessionId is required when actor is agent`);

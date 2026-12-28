@@ -4,10 +4,12 @@
  * 本包只读 header 与事件，不 append、不落盘；`submit` 也只经 Bridge。
  * 进程内按 `id + lastSeq` 缓存重放结果，日志一变就重读。
  */
+import type { ActionFact } from './action-facts.ts';
 import type { ActionCall } from 'dsh-invest-executor';
 import type { BridgeResult, ExecutorBridge } from 'dsh-invest-executor-bridge';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import {
+  type ExecutorBacktestCreateInput,
   ExecutorApiError,
   createExecutorSessionView,
   type ActionListingWithCapabilities,
@@ -45,7 +47,9 @@ export type ExecutorViewEvent =
   | { readonly seq: number; readonly type: 'view/replace'; readonly view: ExecutorSessionView }
   | { readonly seq: number; readonly type: 'view/patch'; readonly baseSeq: number; readonly patch: Partial<ExecutorSessionView> };
 
-export interface ExecutorSessionApi {
+import { accountQuery, sessionOrders, sessionFills, sessionLedger, type ExecutorAccountReads, type ExecutorParticipant, type ExecutorParticipantRef } from './account-reads.ts';
+
+export interface ExecutorSessionApi extends ExecutorAccountReads {
   snapshot(executorSessionId: string, request?: ExecutorHistoryRequest): Promise<ExecutorSessionView>;
   history(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage>;
   /** 诊断面：读原始事件（已脱敏），按 type 与 seq 收窄。 */
@@ -56,12 +60,12 @@ export interface ExecutorSessionApi {
   /** 集合面；缺省表示这个部署不提供列表/创建。 */
   list?(): Promise<readonly ExecutorSessionSummaryView[]>;
   create?(input: ExecutorSessionCreateInput): Promise<ExecutorSessionView>;
-  createBacktest?(input: import('./view.ts').ExecutorBacktestCreateInput): Promise<ExecutorSessionView>;
+  createBacktest?(input: ExecutorBacktestCreateInput): Promise<ExecutorSessionView>;
   stop?(executorSessionId: string): Promise<boolean>;
   reconcile?(executorSessionId: string): Promise<ExecutorReconcileReport>;
-  link?(executorSessionId: string, agentSessionId: string): Promise<boolean>;
-  /** 省略 agentSessionId = 解除全部；给一个不存在的 id 返回 false。 */
-  unlink?(executorSessionId: string, agentSessionId?: string): Promise<boolean>;
+  link?(executorSessionId: string, participant: ExecutorParticipant): Promise<boolean>;
+  /** Omitting the participant removes only agent links. */
+  unlink?(executorSessionId: string, participant?: ExecutorParticipantRef): Promise<boolean>;
 }
 
 export interface ExecutorApiOptions {
@@ -94,7 +98,7 @@ const ACTIVITY_KEYS = [
   'executorId', 'accountId', 'mode', 'instrument', 'qty', 'price', 'notional', 'fee', 'avg', 'filledQty',
   'clientOrderId', 'orderId', 'venueOrderId', 'fillId', 'source', 'requestId', 'latencyMs',
   'code', 'retryable', 'text', 'message', 'title', 'cause', 'decision',
-  'agentSessionId', 'agentSeq', 'cycleId', 'triggerId', 'fireId', 'watchId', 'driftId',
+  'strategySessionId', 'strategyId', 'agentSessionId', 'agentSeq', 'cycleId', 'triggerId', 'fireId', 'watchId', 'driftId',
   'injectionId', 'subscriptionId', 'approvalId', 'reconcileId', 'messageId', 'occurrenceKey',
   'kind', 'severity', 'scope', 'outcome', 'by', 'latched', 'ok', 'side', 'orderType', 'reduceOnly',
   'version', 'revision', 'round', 'method', 'error', 'digest', 'previousOwner',
@@ -205,6 +209,10 @@ function activityData(data: unknown): unknown {
 }
 
 function activityOf(event: ExecutorEvent): ActivityEventView {
+  // The shared stream is a wakeup only. Retrieve directed content with scoped executor.events.
+  if (event.type === 'plugin:executor-message' || event.type === 'plugin:strategy-market') {
+    return { seq: event.seq, time: event.at, type: event.type, data: {} };
+  }
   return { seq: event.seq, time: event.at, type: event.type, data: activityData(event.data) };
 }
 
@@ -326,6 +334,7 @@ function redactEventValue(value: unknown, depth = 0): unknown {
  * 其余字段按文件里的同一套秘密键脱敏；`action/result.data` 里的 error 会保留。
  */
 function eventDataViewOf(event: ExecutorEvent): unknown {
+  if (event.type === 'plugin:executor-state') return undefined;
   if (!isRecord(event.data)) return redactEventValue(event.data);
   if (event.type === 'action/call') {
     const { args: _args, ...rest } = event.data;
@@ -351,13 +360,13 @@ function eventLimit(value: unknown): number {
   return Math.min(Math.max(parsed, 1), 200);
 }
 
-export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorSessionApi {
+export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorSessionApi & Required<Pick<ExecutorAccountReads, 'orders' | 'fills' | 'ledger'>> {
   const now = options.now ?? Date.now;
   const replays = new Map<string, SessionReplay>();
 
   const baselineStateOf = (state: ProjectionCheckpointState): {
     turns: ProjectionCheckpointState['turns'];
-    actions: ReadonlyMap<string, import('./action-facts.ts').ActionFact>;
+    actions: ReadonlyMap<string, ActionFact>;
     orders: ProjectionCheckpointState['snapshot']['orders'];
     approvals: ProjectionCheckpointState['snapshot']['approvals'];
     eventTimes: ProjectionCheckpointState['eventTimes'];
@@ -457,6 +466,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         executorSessionId: record.id,
         header: record.header,
         snapshot: replay.state.snapshot,
+        strategies: replay.state.strategies,
         eventTimes: new Map(Object.entries(replay.state.eventTimes).map(([seq, at]) => [Number(seq), at])),
         actionFacts: new Map(replay.state.actions.map((action) => [action.actionId, action])),
         scheduler: replay.state.scheduler,
@@ -526,7 +536,43 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
     return chatBaselineOf(baselineStateOf(checkpointStateOf(prefix, { purpose: record.header.purpose, agents: record.header.agents })), asOfSeq);
   };
 
+  async function accountView(executorSessionId: string) {
+    const record = await options.sessions.get(executorSessionId);
+    if (!record) throw new ExecutorApiError('not-found', executorSessionId);
+    const replay = await replayOf(record);
+    if (record.header.purpose !== 'live') return baseViewOf(record, replay);
+    // Live UI checkpoints trim terminal orders. Explicit account queries require the full session prefix.
+    const events = await readRange(record, 0, replay.lastSeq);
+    const state = checkpointStateOf(events, { agents: record.header.agents });
+    return baseViewOf(record, { state, events, lastSeq: replay.lastSeq, checkpointedAt: 0 });
+  }
+
   return {
+    async orders(executorSessionId, query) {
+      accountQuery(query);
+      return sessionOrders(await accountView(executorSessionId), query);
+    },
+    async fills(executorSessionId, query) {
+      accountQuery(query);
+      return sessionFills(await accountView(executorSessionId), query);
+    },
+    async ledger(executorSessionId, query) {
+      accountQuery(query);
+      const record = await options.sessions.get(executorSessionId);
+      if (!record) throw new ExecutorApiError('not-found', executorSessionId);
+      const view = baseViewOf(record, await replayOf(record));
+      const rows = [];
+      if (view.accounts.some(account => account.accountId === query.accountId && account.reads?.ledger)) {
+        for await (const event of record.events({ fromSeq: 0, toSeq: view.asOfSeq })) {
+          if (event.type !== 'plugin:executor-state' || !isRecord(event.data)) continue;
+          const { executorId, accountId, ledger } = event.data;
+          if (Array.isArray(ledger) && ledger.length && accountId === query.accountId) {
+            rows.push({ type: event.type, seq: event.seq, data: { executorId, accountId, ledger } });
+          }
+        }
+      }
+      return sessionLedger(view, query, rows);
+    },
     async snapshot(executorSessionId, request) {
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
@@ -585,6 +631,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
           if (toSeq !== undefined && event.seq > toSeq) continue;
           if (!matches(event)) continue;
           collected.push(viewOf(event));
+          if (collected.length >= limit) break;
         }
       } else {
         let cursor = toSeq;
