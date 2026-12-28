@@ -307,8 +307,8 @@ td,th{min-width:0;padding:4px}
 <div class="layout">
 <nav id="contents" aria-label="章节目录"><div class="caption">接入手册</div>
 <div class="navgroup"><a class="chapter" href="#connect"><b>01</b>接入路线</a></div>
-<div class="navgroup"><a class="chapter" href="#audit"><b>02</b>执行会话现状</a><div class="subs"><a href="#discovery">两层动作发现</a><a href="#inventory">宿主动作清单</a><a href="#configuration">创建与配置</a><a href="#targets">会话内动作</a><a href="#prototype">Paper 原型差距</a></div></div>
-<div class="navgroup"><a class="chapter" href="#contract"><b>03</b>会话模型</a><div class="subs"><a href="#objects">身份与绑定</a><a href="#authorization">签发与注册</a><a href="#recovery">断线恢复</a><a href="#packages">包与接口</a></div></div>
+<div class="navgroup"><a class="chapter" href="#audit"><b>02</b>执行会话现状</a><div class="subs"><a href="#discovery">两层动作发现</a><a href="#inventory">宿主动作清单</a><a href="#configuration">创建与配置</a><a href="#targets">会话内动作</a><a href="#integration">接入架构与接口边界</a></div></div>
+<div class="navgroup"><a class="chapter" href="#contract"><b>03</b>会话模型</a><div class="subs"><a href="#objects">身份与绑定</a><a href="#authorization">API_KEY 直连</a><a href="#recovery">断线恢复</a><a href="#packages">包与接口</a></div></div>
 <div class="navgroup"><a class="chapter" href="#protocol"><b>04</b>接入协议</a><div class="subs"><a href="#operations">接口清单</a><a href="#transport">WS / REST / CLI</a><a href="#outcomes">交易与协同</a></div></div>
 <div class="navgroup"><a class="chapter" href="#validation"><b>05</b>接入验收</a><div class="subs"><a href="#clients">三类客户端</a><a href="#paper-gate">Paper 验收矩阵</a></div></div>
 <div class="navgroup"><a class="chapter" href="#later"><b>06</b>第二步 · 自研回测</a></div>
@@ -329,11 +329,11 @@ td,th{min-width:0;padding:4px}
 <article class="current" id="connect" aria-label="接入路线">
 <div class="mastnote"><span>01</span> 接入路线 <i></i> STRATEGY SESSION</div>
 <h1>把第三方策略接入执行会话</h1>
-<p class="intro">我在自己的框架里写策略、跑回测、选版本。部署时，只需让策略进程带凭证连接一个 Executor Session，声明自己的身份，就能使用共享账户交易，并和 Agent 交换消息。</p>
+<p class="intro">我在自己的框架里写策略、跑回测、选版本。部署时，只需让策略进程带目标 Executor Session 的 <code>API_KEY</code> 主动连接，声明自己的身份，就能使用共享账户交易，并和 Agent 交换消息。</p>
 <figure class="system">
 <figcaption><strong>一个执行会话，多方共同操作</strong><span>第一步 · 目标关系</span></figcaption>
 <div class="flow">
-<div class="actor"><small>研究 · 部署 · 监控</small><strong>Agent Session</strong><span>发现动作 · 签发凭证</span></div>
+<div class="actor"><small>研究 · 部署 · 监控</small><strong>Agent Session</strong><span>发现动作 · 定向协同</span></div>
 <div class="wire">1 ∶ 1<i></i>关联</div>
 <div class="actor hub"><small>共享账户 · 风控审批</small><strong>Executor Session</strong><span>排队 · 执行 · 记录事实</span></div>
 <div class="wire">1 ∶ N<i></i>绑定</div>
@@ -343,7 +343,7 @@ td,th{min-width:0;padding:4px}
 <p>Agent 与执行会话一对一。一个执行会话可绑定多个策略实例，每个实例只连一个执行会话。</p></figure>
 <div class="route"><a href="#audit"><b>先调研</b>核对现有动作和配置</a><a href="#contract"><b>第一步</b>用外部进程接入 Paper</a><a href="#later"><b>第二步</b>设计自研回测框架</a></div>
 <p>从 <code>.dsh/invest/strategies/&lt;slug&gt;/strategy.md</code> 出发，Agent 可以在旁边写一个 <code>strategy.py</code> 或 <code>strategy.ts</code>，也可以直接部署已有服务。目录、SDK、内置因子和历史数据集都不是注册条件。研究、源码进化和复盘由 Agent 自己组织，平台不定义 <code>strategy.research.*</code>。</p>
-<p class="sourceLine">本文前六章定义当前方向。“现有”按源码核对，“提案”用于评审，第一步验收尚待实施。<a href="#archive">原设计与代码样例</a>保留用于查阅，如有冲突，以当前接入手册为准。</p>
+<p class="sourceLine">本文前六章定义当前方向。“现有”以 main 已提交的源码为准，“提案”用于评审。可直接查看<a href="#integration">接入架构与接口边界</a>。第一步验收尚待实施。<a href="#archive">原设计与代码样例</a>保留用于查阅，如有冲突，以当前接入手册为准。</p>
 </article>
 <article class="current" id="audit" aria-label="执行会话现状">
 <div class="mastnote"><span>02</span> 执行会话现状 <i></i> INVEST_ACTION</div>
@@ -375,7 +375,7 @@ td,th{min-width:0;padding:4px}
 <tr><th scope="row"><code>executor.actions</code><small>发现</small></th><td data-label="主要参数">name 或 detail = full</td><td data-label="作用与限制">列该会话可用的目标和动作。按 name 只取首个匹配，跨账户要读 full。</td></tr>
 <tr><th scope="row"><code>executor.market</code><small>行情</small></th><td data-label="主要参数">instrument {venue, ticker, market?}</td><td data-label="作用与限制">查询现价、合约规格。多市场显式指定 market。按执行器支持情况返回。</td></tr>
 <tr><th scope="row"><code>executor.order_form</code><small>读取</small></th><td data-label="主要参数">accountId、ticker</td><td data-label="作用与限制">读取账户对该标的的下单表单。结合动作定义、可用余额和合约规则校验参数。</td></tr>
-<tr><th scope="row"><code>executor.submit</code><small>交易</small></th><td data-label="主要参数">name、target、args，可附 actionId、rationale、actor、agentSessionId、admission</td><td data-label="作用与限制">提交具体动作，缺省 agent 和 next-step。queued / accepted / rejected 描述受理结果，实际成交另查。</td></tr>
+<tr><th scope="row"><code>executor.submit</code><small>交易</small></th><td data-label="主要参数">name、target、args，可附 actionId、rationale、actor、agentSessionId、admission</td><td data-label="作用与限制">提交具体动作，缺省 agent 和 next-step。执行桥成功返回 queued 和 actionId，失败返回错误。后续执行与成交另查。</td></tr>
 <tr><th scope="row"><code>executor.inbox</code><small>读取</small></th><td data-label="主要参数">status、detail、limit</td><td data-label="作用与限制">默认 pending，另有 claimed / settled。尾页默认 20，最多 200。full 包含 admission 和 target。</td></tr>
 <tr><th scope="row"><code>executor.events</code><small>读取</small></th><td data-label="主要参数">fromSeq、toSeq、types、includeData、limit</td><td data-label="作用与限制">脱敏日志。起止均含，默认尾页 20，最多 200。类型支持精确值或 order/*。默认不带正文。</td></tr>
 <tr><th scope="row"><code>executor.subscribe</code><small>行情</small></th><td data-label="主要参数">kind、key、agentSessionId</td><td data-label="作用与限制">代 Agent 排队提交 compose 的 subscribe。按部署选择 alerts、bars、quotes 等。缺省取当前 Agent。</td></tr>
@@ -413,21 +413,44 @@ td,th{min-width:0;padding:4px}
 <p>宿主桥接接受 actor 为 agent、human、loop 或 automation，admission 为 next-step、immediate、next-turn 或 inject。默认 agent 需要关联会话身份。第三方进程的身份要从授权绑定取得，不能通过给这个入口多传一个 actor 获得。</p>
 <p class="sourceLine">源码　<a href="../../packages/dsh-invest/src/host/trading/executor-adapter.ts">账户动作</a> · <a href="../../packages/core/dsh-invest-executor/src/subscriptions.ts">订阅</a> · <a href="../../packages/dsh-invest/src/host/trading/executor-session-triggers.ts">触发器</a> · <a href="../../packages/core/dsh-invest-executor/src/scripts.ts">脚本</a> · <a href="../../apps/dsh-invest-cli/src/main.ts">CLI 派发</a></p></section>
 
-<section class="unit" id="prototype"><h3><a class="number" href="#prototype">02.5</a>当前工作区的 Paper 原型还缺什么</h3>
-<p>以下是本地未提交源码的观察，检出上述基线时不会得到这些接口。它们用于评估复用成本，不作为第一步已交付的证明。</p>
-<div class="scroll"><table class="stack"><thead><tr><th scope="col">本地入口</th><th scope="col">已能做的事</th><th scope="col">第一步的改动</th></tr></thead><tbody>
-<tr><th scope="row">strategy.paper.connect</th><td data-label="已能做的事">关联 Agent 为纯 Paper 创建本机邀请文件。paper-external.ts 通过 dsh-invest-backtest 的 channel.ts 启动回环 WS。</td><td data-label="第一步的改动">保留邀请思路，拆出独立会话协议。增加 REST、CLI 和远程安全入口。注册与回测解耦。</td></tr>
-<tr><th scope="row">paper-bindings.ts</th><td data-label="已能做的事">验证 owner、活动会话和账户，接入执行桥，支持消息与动作归属。原型允许同一实例新增绑定。</td><td data-label="第一步的改动">持久化单实例单会话约束。策略身份、授权、连接分别建模。断线 60 秒后自动停止的行为退出正式协议。</td></tr>
-<tr><th scope="row">WS 请求</th><td data-label="已能做的事">已有 describe、actions、snapshot、submit、replay、publish。context、history、portfolio、place 还依赖特定行情订阅。</td><td data-label="第一步的改动">下单无需先订阅固定周期。把行情作为可选能力，按需发现。统一事件恢复和客户端请求去重。</td></tr>
-<tr><th scope="row">strategy.paper.*</th><td data-label="已能做的事">list、status、send、stop 用于管理和消息。pause、resume 对外部进程报错。strategy.managed.list 可查插件。</td><td data-label="第一步的改动">外部进程自行掌握运行状态。区分策略实际暂停、宿主撤权与连接离线。</td></tr>
+<section class="unit" id="integration"><h3><a class="number" href="#integration">02.5</a>策略从哪一层接入执行会话？</h3>
+<p><strong>接入点选在 ExecutorSessionApi。</strong> Agent 继续通过 <code>invest_action</code> 使用执行会话。第三方进程用目标会话的 <code>API_KEY</code> 访问拟新增的 <code>StrategySessions</code> 服务。宿主根据绑定选定执行会话，两个入口在这里共用账户视图、动作清单与提交队列。</p>
+<figure class="diagram" id="fig-integration"><figcaption><span>架构提案</span>两种调用身份，共用一个执行会话<button type="button" class="zoom">放大查看 ↗</button></figcaption>
+<div class="art"><svg viewBox="0 0 816 438" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="integration-title">
+<title id="integration-title">Agent 沿用宿主动作，策略经绑定调用相同的执行接口</title>
+<defs><marker id="integration-arrow" orient="auto" markerWidth="7" markerHeight="7" refX="6" refY="3"><path d="M0 0 6 3 0 6Z" fill="#26715f"/></marker></defs>
+<g text-anchor="middle" font-family="Microsoft YaHei, sans-serif" fill="#153c34" font-size="15">
+<g fill="#fffefa" stroke="#7da497"><rect x="22" y="18" width="310" height="64" rx="6"/><rect x="22" y="126" width="310" height="70" rx="6"/><rect x="22" y="278" width="772" height="66" rx="6"/><rect x="22" y="376" width="772" height="47" rx="6"/></g>
+<g fill="#dcf1e8" stroke="#378269"><rect x="484" y="18" width="310" height="64" rx="6"/><rect x="484" y="126" width="310" height="70" rx="6"/></g>
+<g font-size="17" font-weight="700">
+<text x="177" y="44">用户 / Agent Session</text><text x="639" y="44">Strategy Session</text>
+<text x="177" y="153">宿主动作注册表</text><text x="639" y="153">StrategySessions</text>
+<text x="408" y="304">ExecutorSessionApi · 执行会话读写接口</text>
+<text x="408" y="406">Executor Session · 共享账户 / 风控审批 / 执行器插件 / 事件日志</text></g>
+<text x="177" y="67">选择执行会话 · 管理授权 · 直接交易</text><text x="639" y="67">External 进程 / Managed 子进程</text>
+<text x="177" y="178">invest_action · 宿主 CLI</text><text x="639" y="178">身份 · 绑定 · 同步 · 请求归属</text>
+<text x="408" y="328">读取 snapshot / history　　写入 submit → ExecutorBridge → FIFO</text>
+<g stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#integration-arrow)">
+<path d="M177 82V125"/><path d="M639 82V125"/><path d="M332 161H483"/><path d="M177 196V277"/><path d="M639 196V277"/><path d="M408 344V375"/></g>
+<g font-size="14" fill="#275f50"><text x="240" y="109">操作者身份</text><text x="718" y="109">WS / REST / CLI</text>
+<text x="408" y="147">查询 · 消息 · 撤销</text><text x="408" y="183">strategy.session.*</text>
+<text x="243" y="239">executor.*</text><text x="713" y="231">ExecutorPort</text><text x="713" y="251">限定单个会话</text></g></g></svg></div>
+<p>箭头表示调用方向。左侧沿用宿主身份，右侧绿色区域是拟新增的策略接入路径。CLI 的 <code>call</code> 使用左侧入口，<code>strategy</code> 子命令使用右侧协议。Paper、Testnet、Live 由目标会话决定。</p></figure>
+<h4>从现有接口推导第一步的职责</h4>
+<div class="scroll"><table class="stack"><thead><tr><th scope="col">边界</th><th scope="col">现有能力</th><th scope="col">接入设计提案</th></tr></thead><tbody>
+<tr><th scope="row">授权与选路</th><td data-label="现有能力">宿主提供会话选择和 Agent 关联。<code>executor.link</code> 处理对话关系。</td><td data-label="接入设计提案">每个执行会话有一把可由多个策略共用的 API_KEY。进程主动注册，各自获得独立 Binding。宿主从绑定解析唯一目标，无需转交宿主动作令牌，也不占用 Agent 的关联位置。</td></tr>
+<tr><th scope="row">账户与行情</th><td data-label="现有能力"><code>snapshot</code> 提供账户和动作视图。宿主扩展 <code>inspectMarket</code>、<code>orderForm</code> 按需提供行情与下单约束。</td><td data-label="接入设计提案">按目标暴露动作、参数和支持的行情。策略可自带数据源。无论行情来自哪里，提交时都校验账户和动作目标。</td></tr>
+<tr><th scope="row">交易与回执</th><td data-label="现有能力"><code>submit</code> 进入执行桥。<code>history</code>、<code>eventStream</code> 和可选的 <code>events</code> 提供不同粒度的会话记录。</td><td data-label="接入设计提案">补充策略发起者、请求去重和回执查询。用执行日志构造可补读的事件页，分别报告排队、审批、动作结果与实际成交。失败后由发起方决定是否重提。</td></tr>
+<tr><th scope="row">双向消息</th><td data-label="现有能力">宿主已有 Agent 关联、订阅投递和按 messageId 恢复投递的机制。</td><td data-label="接入设计提案">策略用 <code>publish</code> 联系唯一关联的 Agent。Agent 用 <code>send</code> 指定同一会话下的策略实例。消息按收件人投递，交易事实仍由所有参与者共享。</td></tr>
 </tbody></table></div>
-<p>已有 <code>/dsh-invest/actions/:name</code> 面向宿主动作调用。将宿主令牌交给第三方会连带开放无关操作。第一步给策略单独签发仅用于某个绑定的凭证，服务端复用底层执行接口。</p></section>
+<p>例如，策略提交 <code>order.place</code> 时只传动作、目标、参数和请求标识。宿主核对绑定和同步状态，补齐发起者，再将动作送入 Agent 也在使用的队列。即使此时策略离线，执行会话仍继续处理已受理的动作。策略重连后凭原请求标识<a href="#outcomes">查结果并对账</a>。</p>
+<p class="sourceLine">已提交的接口　<a href="../../packages/api/dsh-invest-executor-api/src/api.ts">ExecutorSessionApi</a> · <a href="../../packages/api/dsh-invest-executor-bridge/src/bridge.ts">ExecutorBridge</a> · <a href="../../packages/dsh-invest/src/host/trading/executor-actions.ts">ExecutorSessionReads</a> · <a href="../../packages/dsh-invest/src/host/trading/inject-delivery.ts">Agent 投递</a>。提案见<a href="#packages">包与接口</a>、<a href="#operations">协议方法</a>。</p></section>
 
 </article>
 <article class="current" id="contract" aria-label="第一步 · 会话模型">
 <div class="mastnote"><span>03</span>第一步 · 会话模型 <i></i> STRATEGY SESSION</div><h2>进程如何成为 Strategy Session？</h2>
 
-<p class="lead">进程声明策略和版本，宿主验证预签凭证，为这次运行建立身份。只要实现公开协议，就能用原来的语言、框架、行情和决策循环。</p>
+<p class="lead">进程向目标执行会话发起连接，携带该会话的 <code>API_KEY</code> 并声明策略和版本。宿主验证通过就建立绑定，Agent 可以稍后再加入协同。只要实现公开协议，就能用原来的语言、框架、行情和决策循环。</p>
 <section class="unit" id="objects"><h3><a class="number" href="#objects">03.1</a>对象、基数和控制权</h3>
 <figure class="diagram" id="fig-instances"><figcaption><span>I</span>同一份策略代码可以启动多个实例<button type="button" class="zoom">放大查看 ↗</button></figcaption>
 <div class="art"><svg viewBox="0 0 816 355" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="instances-title"><title id="instances-title">同一份策略代码可以启动多个实例</title>
@@ -436,8 +459,8 @@ td,th{min-width:0;padding:4px}
 <g transform="translate(250 20)"><rect width="213" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="106.5" y="26" fill="#143f37" font-weight="700" font-size="17">实例 S1 · Python</text><text x="106.5" y="49" font-size="14" fill="#4a665c">绑定 B1 → E1</text></g>
 <g transform="translate(250 137)"><rect width="213" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="106.5" y="26" fill="#143f37" font-weight="700" font-size="17">实例 S2 · Node</text><text x="106.5" y="49" font-size="14" fill="#4a665c">绑定 B2 → E1</text></g>
 <g transform="translate(250 254)"><rect width="213" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="106.5" y="26" fill="#143f37" font-weight="700" font-size="17">实例 S3 · Python</text><text x="106.5" y="49" font-size="14" fill="#4a665c">绑定 B3 → E2</text></g>
-<g transform="translate(559 80)"><rect width="232" height="68" fill="#134a40" rx="5" stroke="#7da497"/><text x="116" y="26" fill="#fff" font-weight="700" font-size="17">执行会话 E1</text><text x="116" y="49" font-size="14" fill="#d0f1e1">共享账户 A、B · FIFO</text></g>
-<g transform="translate(559 254)"><rect width="232" height="68" fill="#134a40" rx="5" stroke="#7da497"/><text x="116" y="26" fill="#fff" font-weight="700" font-size="17">执行会话 E2</text><text x="116" y="49" font-size="14" fill="#d0f1e1">独立账户与独立日志</text></g>
+<g transform="translate(559 80)"><rect width="232" height="68" fill="#134a40" rx="5" stroke="#7da497"/><text x="116" y="26" fill="#fff" font-weight="700" font-size="17">执行会话 E1</text><text x="116" y="49" font-size="14" fill="#d0f1e1">密钥 K1 · 共享账户 A、B</text></g>
+<g transform="translate(559 254)"><rect width="232" height="68" fill="#134a40" rx="5" stroke="#7da497"/><text x="116" y="26" fill="#fff" font-weight="700" font-size="17">执行会话 E2</text><text x="116" y="49" font-size="14" fill="#d0f1e1">密钥 K2 · 独立账户与日志</text></g>
 <path d="M181 171H211V54H249" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#instances-arrow)"/>
 <path d="M181 171H249" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#instances-arrow)"/>
 <path d="M211 171V288H249" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#instances-arrow)"/>
@@ -445,56 +468,60 @@ td,th{min-width:0;padding:4px}
 <path d="M463 171H506V128H558" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#instances-arrow)"/>
 <path d="M463 288H558" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#instances-arrow)"/>
 <text x="673" y="186">S1 与 S2 共用余额和持仓</text><text x="673" y="210">各自保留决策与事件游标</text></g></svg></div>
-<p>S1 要交易 E2 时单独启动 S3，另领凭证。切换 WS、REST 或 CLI 不改变实例身份。</p></figure><div class="scroll"><table class="stack"><thead><tr><th scope="col">对象</th><th scope="col">谁负责</th><th scope="col">生命周期和约束</th></tr></thead><tbody>
+<p>S1 和 S2 共用 E1 的 API_KEY。要交易 E2，另启 S3 并使用 E2 的 API_KEY。切换 WS、REST 或 CLI 不改变实例身份。</p></figure><div class="scroll"><table class="stack"><thead><tr><th scope="col">对象</th><th scope="col">谁负责</th><th scope="col">生命周期和约束</th></tr></thead><tbody>
 <tr><th scope="row">策略定义</th><td data-label="谁负责">用户或 Agent</td><td data-label="生命周期和约束">strategyId 与 version 描述一份程序。可选附源码摘要和档案引用。声明版本仅供归属与审计，不证明远程进程实际执行了哪份源码。</td></tr>
 <tr><th scope="row">Strategy Session</th><td data-label="谁负责">外部进程或托管运行时</td><td data-label="生命周期和约束">宿主分配 strategySessionId。实例自管时钟、工具、资源、数据源、状态、决策和重试。更换策略版本另建实例。</td></tr>
-<tr><th scope="row">Binding</th><td data-label="谁负责">宿主</td><td data-label="生命周期和约束">bindingId 持久关联一个策略实例和一个执行会话。对 strategySessionId 设唯一约束。签发者、工作区、目标环境、版本和撤销记录可审计。</td></tr>
+<tr><th scope="row">Binding</th><td data-label="谁负责">宿主</td><td data-label="生命周期和约束">bindingId 持久关联一个策略实例和一个执行会话。对 strategySessionId 设唯一约束。记录工作区、目标环境、接入密钥版本、实例版本与撤销事实。</td></tr>
 <tr><th scope="row">Executor Session</th><td data-label="谁负责">宿主与执行器插件</td><td data-label="生命周期和约束">executorSessionId 下至多关联一个 Agent，可绑定多个策略实例。共享账户直接操作，按会话受理顺序排队。执行日志记录 actor、账户、动作、订单和成交。</td></tr>
 <tr><th scope="row">Agent Link</th><td data-label="谁负责">宿主与 Agent</td><td data-label="生命周期和约束">Agent Session ↔ Executor Session 一对一。双方可暂未关联。策略消息沿唯一关联送达，解除对话不自动撤销策略。</td></tr>
-<tr><th scope="row">连接与凭证</th><td data-label="谁负责">接入服务</td><td data-label="生命周期和约束">连接是传输资源。临时访问凭证、恢复凭证和事件游标都归属绑定。CLI 命令退出不等于策略终止。</td></tr>
+<tr><th scope="row">连接与凭证</th><td data-label="谁负责">接入服务</td><td data-label="生命周期和约束">连接是传输资源。API_KEY 归执行会话，恢复材料和事件游标归各自绑定。CLI 命令退出不等于策略终止。</td></tr>
 </tbody></table></div>
-<p><strong>一对一的实现核查。</strong> <a href="../../packages/dsh-invest/src/host/trading/executor-session-service.ts">会话服务的 link()</a> 在单个执行会话内对相同 Agent 去重，投影仍使用数组。接入前应覆盖 create、link、恢复和并发关联路径，核验两端唯一。发现多条活动关联时报告冲突，禁止任选一条或广播。</p><aside class="note boundary"><strong>签发绑定就是授予整个执行会话的交易控制权</strong><p>用户和 Agent 在签发前看清环境和全部账户。每个已绑定策略与 Agent 都能操作共享余额、持仓和挂单，受相同执行器能力、风险规则与实盘审批约束。没有策略分账、额度切片或仓位锁。信号模式由策略自行选择。策略凭证不授予签发新凭证、修改宿主或读取交易所密钥的权力。</p></aside></section>
+<p><strong>一对一的实现核查。</strong> <a href="../../packages/dsh-invest/src/host/trading/executor-session-service.ts">会话服务的 link()</a> 在单个执行会话内对相同 Agent 去重，投影仍使用数组。接入前应覆盖 create、link、恢复和并发关联路径，核验两端唯一。发现多条活动关联时报告冲突，禁止任选一条或广播。</p><aside class="note boundary"><strong>同一个执行会话共用一把 API_KEY</strong><p>持有这把密钥的进程可以直接注册，操作该会话下所有账户的余额、持仓和挂单。各实例与 Agent 都遵守同一套执行器能力、风险规则和实盘审批。没有策略分账、额度切片或仓位锁。策略可自行选择只发信号。</p><p>API_KEY 只授予目标执行会话的策略接入权。它与交易所密钥、宿主 CLI 令牌分开，不能调用宿主管理动作、读取交易所凭据或访问其他会话。共享密钥只能证明有权接入该会话，策略名称与版本属于进程自报信息。</p></aside></section>
 
-<section class="unit" id="authorization"><h3><a class="number" href="#authorization">03.2</a>用户或 Agent 预签，进程直接注册</h3>
-<figure class="diagram" id="fig-handshake"><figcaption><span>II</span>从邀请到第一笔成交的时序<button type="button" class="zoom">放大查看 ↗</button></figcaption>
-<div class="art"><svg viewBox="0 0 816 534" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="handshake-title"><title id="handshake-title">从邀请到第一笔成交的时序</title>
+<section class="unit" id="authorization"><h3><a class="number" href="#authorization">03.2</a>外部策略用 API_KEY 直连执行会话</h3>
+<p>策略进程配置服务地址、<code>executorSessionId</code> 和对应的 <code>API_KEY</code> 后即可发起 <code>register</code>。即使执行会话没有关联 Agent，策略也能独立完成接入、对账和交易。只有向 Agent 发消息时才需要检查关联。</p>
+<figure class="diagram" id="fig-handshake"><figcaption><span>II</span>从进程主动连接到第一笔成交<button type="button" class="zoom">放大查看 ↗</button></figcaption>
+<div class="art"><svg viewBox="0 0 816 564" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="handshake-title"><title id="handshake-title">外部策略用执行会话的 API_KEY 主动连接</title>
 <defs><marker id="handshake-arrow" orient="auto" markerWidth="7" markerHeight="7" refX="6" refY="3"><path d="M0 0 6 3 0 6Z" fill="#26715f"/></marker></defs>
-<g text-anchor="middle" fill="#153c34" font-size="15" font-family="Microsoft YaHei, sans-serif"><rect x="10" y="105" height="166" width="796" fill="#e2efe7"/>
-<text x="90" y="34" font-weight="700" font-size="16">用户 / Agent</text><path d="M90 48V516" stroke="#90afa5" stroke-dasharray="4 4"/>
-<text x="297" y="34" font-weight="700" font-size="16">外部策略进程</text><path d="M297 48V516" stroke="#90afa5" stroke-dasharray="4 4"/>
-<text x="523" y="34" font-weight="700" font-size="16">策略接入服务</text><path d="M523 48V516" stroke="#90afa5" stroke-dasharray="4 4"/>
-<text x="725" y="34" font-weight="700" font-size="16">执行会话</text><path d="M725 48V516" stroke="#90afa5" stroke-dasharray="4 4"/><text x="306.5" y="75" font-size="14">① 对已选执行会话签发一次性邀请</text><path d="M90 83H523" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
-<text x="193.5" y="117" font-size="14">② 安全交付邀请</text><path d="M90 125H297" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
-<text x="410" y="159" font-size="14">③ register · 身份与版本</text><path d="M297 167H523" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
-<text x="624" y="201" font-size="14">④ 检查授权与环境</text><path d="M523 209H725" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
-<text x="410" y="243" font-size="14">⑤ 绑定身份与可用能力</text><path d="M523 251H297" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
-<text x="511" y="285" font-size="14">⑥ 经接入服务取快照、补读事件并对账</text><path d="M297 293H725" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
-<text x="410" y="327" font-size="14">⑦ submit · 请求号与目标</text><path d="M297 335H523" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
-<text x="624" y="369" font-size="14">⑧ 归属校验 · 排队</text><path d="M523 377H725" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
-<text x="511" y="411" font-size="14">⑨ 经原通道返回 actionId，继续等待结果</text><path d="M725 419H297" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
-<text x="511" y="453" font-size="14">⑩ 订单与成交事件，可按游标补读</text><path d="M725 461H297" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
-<text x="193.5" y="495" font-size="14">⑪ 经绑定汇报执行结果</text><path d="M297 503H90" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/></g></svg></div>
-<p>绿色区间只在首次接入时发生。重连核验持久绑定后从第⑥步开始。动作被拒或仍待审批时，策略必须按实际事件分支处理。</p></figure>
+<g text-anchor="middle" fill="#153c34" font-size="15" font-family="Microsoft YaHei, sans-serif"><rect x="10" y="49" height="130" width="796" fill="#e2efe7"/>
+<text x="110" y="32" font-weight="700" font-size="16">外部策略进程</text><path d="M110 48V552" stroke="#90afa5" stroke-dasharray="4 4"/>
+<text x="410" y="32" font-weight="700" font-size="16">策略接入服务</text><path d="M410 48V552" stroke="#90afa5" stroke-dasharray="4 4"/>
+<text x="705" y="32" font-weight="700" font-size="16">Executor Session</text><path d="M705 48V552" stroke="#90afa5" stroke-dasharray="4 4"/>
+<text x="260" y="74" font-size="14">① register · API_KEY 与目标会话</text><path d="M110 82H410" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="557.5" y="116" font-size="14">② 校验密钥、环境与会话状态</text><path d="M410 124H705" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="260" y="158" font-size="14">③ 返回实例 ID、绑定与恢复材料</text><path d="M410 166H110" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="260" y="200" font-size="14">④ snapshot / events · 读取与补读</text><path d="M110 208H410" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="557.5" y="242" font-size="14">⑤ 查询账户、挂单和执行记录</text><path d="M410 250H705" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="260" y="284" font-size="14">⑥ 返回快照与事件水位</text><path d="M410 292H110" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="260" y="326" font-size="14">⑦ sync · 对账完成后开放写入</text><path d="M110 334H410" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="260" y="368" font-size="14">⑧ submit · 目标、参数与请求号</text><path d="M110 376H410" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="557.5" y="410" font-size="14">⑨ 校验归属后进入共享队列</text><path d="M410 418H705" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="260" y="452" font-size="14">⑩ 返回 actionId 与排队回执</text><path d="M410 460H110" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="557.5" y="494" font-size="14">⑪ 风控、审批、委托和成交事件</text><path d="M705 502H410" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/>
+<text x="260" y="536" font-size="14">⑫ 推送或按游标补读执行结果</text><path d="M410 544H110" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#handshake-arrow)"/></g></svg></div>
+<p>绿色区间为建立连接的过程。恢复时将 register 换成 resume，核验原绑定后继续第④步。图中只展示成功路径，风控拒绝、审批等待和部分成交均按真实事件处理。</p></figure>
 <ol>
-<li><strong>选择会话。</strong> 用户从宿主选择目标，Agent 用现有动作发现并关联。宿主核验签发权、活动状态、真实环境和账户范围。准备给外部进程的邀请绑定到工作区、目标会话、策略 ID、版本和服务地址。</li>
-<li><strong>交付一次性邀请。</strong> 提案使用短有效期、单次核销的随机凭证。只向 Agent 返回邀请引用、目标、环境和失效时间。本机写入仅进程账号可读的文件，远程通过部署系统的秘密存储交付。凭证内容不进对话、日志、URL 或命令行参数。</li>
-<li><strong>注册。</strong> 服务端校验协议版本、邀请、策略声明与会话状态，原子核销邀请并创建唯一绑定。成功返回身份、能力、有效期和恢复材料。并发重复注册最多成功一次。应答丢失由签发者检查绑定，重新发放恢复材料，避免重复建实例。</li>
-<li><strong>同步后开放交易。</strong> 先读取账户、挂单、成交、合约规格与待处理动作，再按事件水位补读。核对无误后确认游标。未同步、版本不符、已撤销或会话不可用均拒绝新写入。</li>
+<li><strong>进程发起注册。</strong> 通过认证头携带 API_KEY，请求体声明协议版本、目标会话、预期环境、策略 ID 和版本。服务端按目标会话验证密钥和实际环境，校验失败不创建绑定。</li>
+<li><strong>每次运行获得独立身份。</strong> 客户端为新实例生成随机 <code>registrationId</code> 并持久保存。同一会话内，使用同一注册号和相同参数重试时返回原绑定，参数冲突则拒绝。策略同名、同版本或共用密钥都不合并实例。注册响应丢失时沿用原注册号，禁止据此重开已撤销的绑定。</li>
+<li><strong>保存返回值。</strong> 宿主分配 <code>strategySessionId</code>、<code>bindingId</code> 和连接代次。提案由服务端同时返回仅本实例持有的随机 <code>bindingToken</code>。客户端自动保存，用于后续请求与恢复，避免仅凭共享密钥和公开 ID 接管另一个实例。在首次同步完成前，相同注册请求可取回原实例令牌。同步完成后只返回绑定标识，恢复连接使用 resume。</li>
+<li><strong>同步后开放交易。</strong> 读取账户、挂单、成交与待处理动作，补读事件并核对水位。未同步、版本不符、已撤销或会话不可用均拒绝新交易。</li>
 </ol>
+<h4>会话密钥由谁管理</h4>
+<p>提案由宿主为每个执行会话独立管理密钥，运行配置引用秘密存储中的密钥。部署方将目标会话的密钥配置到策略进程。新增策略无需修改执行会话配置。宿主只把密钥版本和状态写入会话记录，<code>executor.snapshot</code>、动作发现和策略列表均不返回密钥。</p>
 <h4>同机与跨机器共用授权判断</h4>
 <p>同机默认只监听回环地址。远程显式配置接入域名和 TLS 终止点，使用 HTTPS / WSS，校验服务证书与预先配置的服务地址。远程 CLI 也走同一 HTTPS 入口。拒绝明文降级、带凭证跨域重定向和不受信任的转发头。只发布策略路由，保留宿主管理面原有访问限制。</p>
-<p>REST 使用 Authorization 请求头，WS 在握手或首个受限认证帧交付凭证，认证完成前禁止其他请求。提案将短期访问令牌和可轮换恢复凭证分开，服务端只保留校验材料。凭证失窃可撤销或轮换，丢失后由原授权方核验再签发。限制连接频率、请求大小和未确认事件积压。</p></section>
+<p>REST 请求和 WS 握手使用 <code>Authorization: Bearer &lt;API_KEY&gt;</code>。客户端从部署环境或秘密存储读取密钥。API_KEY、bindingToken 和注册号都不进对话、日志、URL 或命令行参数。限制连接频率、请求大小和未确认事件积压。</p></section>
 
 <section class="unit" id="recovery"><h3><a class="number" href="#recovery">03.3</a>断线、恢复和主动撤销</h3>
 <figure class="diagram" id="fig-linkstate"><figcaption><span>III</span>连接可以中断，绑定由授权方撤销<button type="button" class="zoom">放大查看 ↗</button></figcaption>
 <div class="art"><svg viewBox="0 0 816 365" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="linkstate-title"><title id="linkstate-title">连接可以中断，绑定由授权方撤销</title>
 <defs><marker id="linkstate-arrow" orient="auto" markerWidth="7" markerHeight="7" refX="6" refY="3"><path d="M0 0 6 3 0 6Z" fill="#26715f"/></marker></defs>
-<g text-anchor="middle" fill="#153c34" font-size="15" font-family="Microsoft YaHei, sans-serif"><g transform="translate(16 26)"><rect width="162" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="81" y="26" fill="#143f37" font-weight="700" font-size="17">待注册</text><text x="81" y="49" font-size="14" fill="#4a665c">一次性邀请</text></g>
+<g text-anchor="middle" fill="#153c34" font-size="15" font-family="Microsoft YaHei, sans-serif"><g transform="translate(16 26)"><rect width="162" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="81" y="26" fill="#143f37" font-weight="700" font-size="17">请求接入</text><text x="81" y="49" font-size="14" fill="#4a665c">API_KEY + 目标</text></g>
 <g transform="translate(317 26)"><rect width="176" height="68" fill="#134a40" rx="5" stroke="#7da497"/><text x="88" y="26" fill="#fff" font-weight="700" font-size="17">同步中</text><text x="88" y="49" font-size="14" fill="#d0f1e1">核验 · 补读 · 对账</text></g>
 <g transform="translate(636 26)"><rect width="163" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="81.5" y="26" fill="#143f37" font-weight="700" font-size="17">在线</text><text x="81.5" y="49" font-size="14" fill="#4a665c">可读写</text></g>
 <g transform="translate(317 170)"><rect width="176" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="88" y="26" fill="#143f37" font-weight="700" font-size="17">离线</text><text x="88" y="49" font-size="14" fill="#4a665c">绑定保留</text></g>
-<g transform="translate(16 170)"><rect width="162" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="81" y="26" fill="#143f37" font-weight="700" font-size="17">邀请失效</text><text x="81" y="49" font-size="14" fill="#4a665c">未建立绑定</text></g>
-<g transform="translate(636 170)"><rect width="163" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="81.5" y="26" fill="#143f37" font-weight="700" font-size="17">已撤销</text><text x="81.5" y="49" font-size="14" fill="#4a665c">拒绝旧凭证</text></g>
+<g transform="translate(16 170)"><rect width="162" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="81" y="26" fill="#143f37" font-weight="700" font-size="17">接入被拒</text><text x="81" y="49" font-size="14" fill="#4a665c">未建立绑定</text></g>
+<g transform="translate(636 170)"><rect width="163" height="68" fill="#fffefa" rx="5" stroke="#7da497"/><text x="81.5" y="26" fill="#143f37" font-weight="700" font-size="17">已撤销</text><text x="81.5" y="49" font-size="14" fill="#4a665c">原绑定不可用</text></g>
 <path d="M178 60H316" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#linkstate-arrow)"/>
 <path d="M493 60H635" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#linkstate-arrow)"/>
 <path d="M94 94V169" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#linkstate-arrow)"/>
@@ -503,11 +530,12 @@ td,th{min-width:0;padding:4px}
 <path d="M718 94V169" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#linkstate-arrow)"/>
 <path d="M493 204H635" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#linkstate-arrow)"/>
 <path d="M493 81H563V161H665V169" stroke="#26715f" stroke-width="1.6" fill="none" marker-end="url(#linkstate-arrow)"/>
-<text x="245" y="49">核销凭证</text><text x="565" y="49">完成对账</text><text x="131" y="136">过期</text><text x="319" y="135">重连</text><text x="518" y="122">断线</text><text x="752" y="134">撤销</text><text x="564" y="192">撤销</text><text x="601" y="153" font-size="13">撤销</text>
-<path d="M18 270H798" stroke="#b8cec4"/><text x="408" y="301" font-weight="700">绑定有效期与连接、访问令牌的有效期分别管理</text><text x="408" y="332">同步失败时暂停新写入，重新获取事实。已撤销的绑定不可恢复。</text></g></svg></div>
+<text x="245" y="49">密钥匹配</text><text x="565" y="49">完成对账</text><text x="131" y="136">不匹配</text><text x="319" y="135">重连</text><text x="518" y="122">断线</text><text x="752" y="134">撤销</text><text x="564" y="192">撤销</text><text x="601" y="153" font-size="13">撤销</text>
+<path d="M18 270H798" stroke="#b8cec4"/><text x="408" y="301" font-weight="700">断线保留绑定，恢复须验证会话密钥与实例身份</text><text x="408" y="332">同步失败时暂停新写入，重新获取事实。已撤销的绑定不可恢复。</text></g></svg></div>
 <p>离线也可以撤销授权。执行会话停机时不可操作，重启同一会话需重新核验。会话永久终止后保留历史记录，禁止把原绑定迁移给另一个会话。</p></figure>
-<p>心跳超时只更新在线状态。REST 和 CLI 依据最近请求或显式心跳显示活跃时间。宿主重启后从持久记录恢复绑定。访问令牌过期时重新认证，只有主动撤销才结束绑定。断开连接、暂停进程和撤销授权都不自动撤单或平仓。</p>
-<p>恢复时核验实例、版本、凭证和目标。一次成功的 resume 递增连接代次，旧代次的迟到写请求失效。一个代次可有多个 REST 请求，CLI 复用同一受保护的会话文件。普通命令不抢占代次。撤销后关闭推送并在执行前再次检查授权，标记尚未执行的请求为拒绝。已交给交易场所的操作继续对账。</p>
+<p>心跳超时只更新在线状态。REST 和 CLI 依据最近请求或显式心跳显示活跃时间。宿主重启后从持久记录恢复绑定。只有主动撤销才结束绑定。断开连接、暂停进程和撤销授权都不自动撤单或平仓。</p>
+<p>恢复时核验当前 API_KEY、bindingToken、实例版本和目标。一次成功的 resume 递增连接代次，旧代次的迟到写请求失效。一个代次可有多个 REST 请求，CLI 复用同一受保护的会话文件。普通命令不抢占代次。撤销后关闭推送并在执行前再次检查授权，标记尚未执行的请求为拒绝。已交给交易场所的操作继续对账。</p>
+<p><strong>撤销一个绑定与轮换会话密钥。</strong> <code>revoke</code> 只终止指定绑定，其他实例继续运行。仍持有有效 API_KEY 的进程可以用新注册号创建新实例。如需阻止旧密钥接入，轮换该执行会话的 API_KEY，拒绝旧密钥并断开旧连接。保留未撤销的绑定，其他策略更新密钥后用原绑定恢复和对账。</p>
 <p><strong>恢复顺序</strong>　读取本地已确认游标 → 获取带 throughSeq 的一致快照 → 找回未决 actionId 与缺失事件 → 核对订单、成交、余额与仓位 → 确认同步 → 根据当前状态重新决策。快照已包含的事件只用于核销未决请求，禁止二次入账。离线期间错过的时钟不会自动转成补单。</p></section>
 
 <section class="unit" id="packages"><h3><a class="number" href="#packages">03.4</a>接口归属与包依赖</h3>
@@ -520,30 +548,40 @@ td,th{min-width:0;padding:4px}
 <tr><th scope="row">integrations/*</th><td data-label="职责与依赖方向">执行器与行情提供方负责市场协议、合约规则和可用动作。策略接入层只传递标准目标和能力。</td></tr>
 <tr><th scope="row">packages/strategy/<br>dsh-invest-strategy-sdk</th><td data-label="职责与依赖方向">可选 TypeScript 客户端。按协议封装注册、恢复、提交、事件和消息。外部语言直接读 JSON 示例。策略算法和研究循环留在进程中。</td></tr>
 <tr><th scope="row">apps/dsh-invest-cli</th><td data-label="职责与依赖方向">新增策略身份子命令，使用相同的通信协议与凭证存储。现有 call 命令仍服务宿主操作者。</td></tr>
-<tr><th scope="row">Cordis 托管插件</th><td data-label="职责与依赖方向">插件注册策略描述和启动入口。宿主按授权启动独立 Node 子进程，通过受控通道交付邀请。子进程走相同注册和恢复协议。第一步只评审接线。</td></tr>
+<tr><th scope="row">Cordis 托管插件</th><td data-label="职责与依赖方向">插件注册策略描述和启动入口。宿主启动独立 Node 子进程，通过受控通道注入目标会话的 API_KEY。子进程走相同注册和恢复协议。第一步只评审接线。</td></tr>
 </tbody></table></div>
 
-<figure class="code"><figcaption><span>TS · 设计草图</span>拟议的宿主接口。每次调用先解析主体，再选择目标。</figcaption><pre><code>interface StrategySessions {
-  issue(operator: Operator, spec: InvitationSpec): Promise&lt;InvitationRef>
-  register(invitation: Secret, hello: Hello): Promise&lt;Registration>
-  resume(proof: ResumeProof): Promise&lt;Registration>
-  request&lt;K extends keyof Methods>(
+<figure class="code"><figcaption><span>TS · 设计草图</span>宿主按调用身份分派。操作者管理绑定，进程凭绑定访问执行会话。</figcaption><pre><code>interface StrategySessions {
+  list(operator: Operator, executorSessionId: string): Promise&lt;SessionSummary[]>
+  status(operator: Operator, strategySessionId: string): Promise&lt;SessionStatus>
+  send(operator: Operator, strategySessionId: string, message: Message): Promise&lt;Delivery>
+  revoke(operator: Operator, bindingId: string): Promise&lt;void>
+
+  register(session: AuthenticatedExecutor, hello: Hello): Promise&lt;Registration>
+  resume(session: AuthenticatedExecutor, proof: ResumeProof): Promise&lt;Registration>
+  request&lt;K extends keyof BoundMethods>(
     principal: BindingPrincipal, call: RequestOf&lt;K>
   ): Promise&lt;ReplyOf&lt;K>>
   events(principal: BindingPrincipal, afterSeq: number): AsyncIterable&lt;EventPage>
-  revoke(operator: Operator, bindingId: string): Promise&lt;void>
 }
 
 interface ExecutorPort {
   describe(): Promise&lt;Capabilities>
+  actions(): Promise&lt;ActionListing[]>
   snapshot(): Promise&lt;AccountSnapshot>
+  reconcile(): Promise&lt;ReconcileReport>
   market(instrument: Instrument): Promise&lt;MarketView>
+  orderForm(accountId: string, ticker: string): Promise&lt;OrderForm>
+  subscribe(input: BoundSubscription): Promise&lt;Subscription>
+  unsubscribe(subscriptionId: string): Promise&lt;void>
   submit(call: AttributedAction): Promise&lt;Receipt>
+  receipt(actionId: string): Promise&lt;Receipt>
   replay(range: SequenceRange): Promise&lt;EventPage>
   publish(message: RoutedMessage): Promise&lt;Delivery>
 }</code></pre></figure>
 
-<p>绑定解析后注入指向唯一执行会话的 ExecutorPort。身份字段和真实账户目标由宿主核对。策略 SDK 只暴露客户端能力，签发、撤销和操作者身份留在管理面。</p></section>
+<p><code>BoundMethods</code> 仅包含<a href="#operations">注册后策略可调用的方法</a>。WS、REST 和 CLI 共用这份定义。宿主按目标会话验证 API_KEY 后构造 <code>AuthenticatedExecutor</code>。后续再核验绑定、实例令牌和代次，构造 <code>BindingPrincipal</code>，按绑定注入唯一的 <code>ExecutorPort</code>。客户端不能传入主体，也不能指定另一个执行会话。</p>
+<p>会话服务管理心跳、代次、同步水位和 <code>requestId → actionId</code> 映射。执行适配器从执行会话读取回执和事件，按实际能力提供行情与订阅。<code>publish</code> 由宿主结合 Agent 关联和投递服务实现。SDK 只封装进程一侧的协议，密钥管理与绑定撤销留在管理端。</p></section>
 
 </article>
 <article class="current" id="protocol" aria-label="第一步 · 接入协议">
@@ -551,16 +589,15 @@ interface ExecutorPort {
 
 <p class="lead">任选一种入口就能完成注册、读取、提交、收取回执、发消息和恢复。以下路径、命令、字段和错误码都是提案，供接口评审与后续编写契约测试。</p>
 <section class="unit" id="operations"><h3><a class="number" href="#operations">04.1</a>管理者与策略分别能调用什么</h3>
-<p>操作者沿用用户界面、<code>invest_action</code> 和宿主 CLI。拟新增 <code>strategy.session.issue</code>、<code>list</code>、<code>status</code>、<code>send</code>、<code>revoke</code>（后四项同前缀）。issue 只创建邀请，注册成功才产生运行实例。list 按执行会话查，status 展示版本、连接状态、最近心跳、已处理游标、最近动作与错误。</p>
-<figure class="code"><figcaption><span>JSON</span>拟议的签发请求与可展示的返回值</figcaption><pre><code>{"name":"strategy.session.issue","args":{"executorSessionId":"es_demo",
- "strategyId":"sample","version":"git-abc","expectedMode":"paper"}}
-
-{"invitationRef":"inv_8","executorSessionId":"es_demo","mode":"paper",
- "expiresAt":"2026-12-28T10:01:00Z"}</code></pre></figure>
-
-<p>外部客户端只使用下列方法。请求带 <code>id / method / params</code>，回复回显 id 并返回 result 或 error。方法名、字段和业务结果在三种传输中一致。服务端从绑定取得执行会话和主体，拒绝正文覆盖身份。</p>
+<p>用户和 Agent 沿用界面、<code>invest_action</code> 和宿主 CLI。拟新增 <code>strategy.session.list</code>、<code>strategy.session.status</code>、<code>strategy.session.send</code>、<code>strategy.session.revoke</code>。进程自行连接后，操作者可按会话列出实例，查看版本、最近心跳、同步水位、动作与错误，向指定实例发送消息或撤销绑定。</p>
+<figure class="code"><figcaption><span>JSON</span>Agent 查看已接入的策略实例并发送消息</figcaption><pre><code>{"name":"strategy.session.list","args":{"executorSessionId":"es_demo"}}
+{"name":"strategy.session.status","args":{"strategySessionId":"s1"}}
+{"name":"strategy.session.send","args":{"strategySessionId":"s1",
+ "message":{"messageId":"m1","topic":"position","text":"为何仍持仓？",
+ "expiresAt":"2026-12-28T10:01:00Z"}}}</code></pre></figure>
+<p>外部客户端只使用下列方法。请求带 <code>id / method / params</code>，回复回显 id 并返回 result 或 error。方法名、字段和业务结果在三种传输中一致。注册时客户端指定目标，服务端核对密钥。绑定建立后，服务端从绑定取得执行会话和主体，拒绝正文覆盖身份。</p>
 <div class="scroll"><table class="stack"><thead><tr><th scope="col">策略方法</th><th scope="col">输入和结果</th><th scope="col">复用与新增</th></tr></thead><tbody>
-<tr><th scope="row">register / resume</th><td data-label="输入和结果">首次声明 protocol、strategyId、version，恢复带 bindingId 和已确认游标。返回 strategySessionId、executorSessionId、bindingId、generation、环境及凭证。</td><td data-label="复用与新增">新增注册与恢复。认证材料通过安全通道交付，调试输出只显示凭证引用。</td></tr>
+<tr><th scope="row">register / resume</th><td data-label="输入和结果">以 API_KEY 认证。首次声明 protocol、executorSessionId、expectedMode、registrationId、strategyId、version。恢复时提交原绑定、实例令牌和游标。</td><td data-label="复用与新增">返回 strategySessionId、executorSessionId、bindingId、generation 和环境。首次注册还返回 bindingToken。恢复沿用原绑定。</td></tr>
 <tr><th scope="row">describe / actions</th><td data-label="输入和结果">查支持的协议、方法、账户模式、行情类型、动作名、完整 target、inputSchema、capabilities 和限制。</td><td data-label="复用与新增">复用会话投影与插件能力。托管与外部同一清单。</td></tr>
 <tr><th scope="row">snapshot / reconcile</th><td data-label="输入和结果">读带 throughSeq 的账户、余额、仓位、未结订单、成交和待决动作，按需请求对账。</td><td data-label="复用与新增">复用执行 API。补齐分页、稳定水位和按 ID 查单，不能仅依赖精简快照。</td></tr>
 <tr><th scope="row">market / order_form</th><td data-label="输入和结果">传 instrument，或 accountId 与 ticker，取行情、规格和下单约束。</td><td data-label="复用与新增">复用执行器已有的查询。自带行情的进程可以跳过行情订阅。</td></tr>
@@ -570,9 +607,9 @@ interface ExecutorPort {
 <tr><th scope="row">publish / heartbeat</th><td data-label="输入和结果">发送带期限的消息，或报告运行状态和最后处理时间。</td><td data-label="复用与新增">沿唯一 Agent 关联送达。心跳只反映活跃度。</td></tr>
 </tbody></table></div>
 
-<p>能力不全时返回可识别错误。<code>unsupported</code> 表示当前目标不支持，<code>invalid-target</code> 需要重查账户，<code>approval-pending</code> 需要等待，<code>stale-generation</code> 或 <code>revoked</code> 禁止继续写入。业务拒绝保留原始原因和关联标识。</p>
+<p>密钥缺失或无效、密钥与目标不匹配统一返回 <code>unauthorized</code>，不泄露其他会话的信息。<code>unsupported</code> 表示当前目标不支持，<code>invalid-target</code> 需要重查账户，<code>approval-pending</code> 需要等待，<code>stale-generation</code> 或 <code>revoked</code> 禁止继续写入。业务拒绝保留原始原因和关联标识。</p>
 <h4>绑定与运行各自展示状态</h4>
-<p>例如 Agent 为当前 Paper 会话签发邀请，部署系统把邀请交给 Python 进程。进程注册后，Agent 通过 list 找到实例，再用 status 核对目标、版本与同步水位。用户想暂时暂停策略时，Agent 可发 pause 消息，等进程回报是否执行。想立即阻止新动作时，操作者直接 revoke。外部进程的启动、升级和终止由部署方负责。</p>
+<p>例如 Python 进程使用 Paper 会话的 API_KEY 直接注册。Agent 通过 list 找到实例，再用 status 核对目标、版本与同步水位。用户想暂时暂停策略时，Agent 可发 pause 消息，等进程回报是否执行。要立即阻止该绑定的新动作时，操作者调用 revoke。外部进程的启动、升级和终止由部署方负责。</p>
 <p>消息未得到响应时，监控界面分别显示最近一次进程自报状态、连接活跃时间与绑定是否有效。断线无法证明策略已经退出，收到消息也无法证明策略已经暂停。撤销后检查尚未终结的订单，是否撤单或平仓由操作者另外决定。</p></section>
 
 <section class="unit" id="transport"><h3><a class="number" href="#transport">04.2</a>同一个请求，选择一种传输</h3>
@@ -588,11 +625,15 @@ interface ExecutorPort {
 <div id="transportDemo">
 <div id="wireChoices" hidden><button type="button" aria-controls="viaWs">WebSocket</button><button type="button" aria-controls="viaRest">REST API</button><button type="button" aria-controls="viaCli">dsh-invest-cli</button></div>
 <div id="viaWs"><h4>WebSocket · 双向推送</h4>
-<figure class="code"><figcaption><span>帧序列</span>连接后首帧认证。尖括号是示意值。</figcaption><pre><code>WSS /dsh-invest/strategy/ws
+<figure class="code"><figcaption><span>帧序列</span>握手携带密钥，首帧声明目标与策略。尖括号是占位符。</figcaption><pre><code>WSS /dsh-invest/strategy/ws
+Authorization: Bearer &lt;API_KEY&gt;
+
 → {"id":"r1","method":"register","params":{"protocol":1,
-   "strategyId":"sample","version":"git-abc","invitation":"&lt;secret>"}}
+   "executorSessionId":"es_demo","expectedMode":"paper",
+   "registrationId":"&lt;random-id&gt;","strategyId":"sample","version":"git-abc"}}
 ← {"id":"r1","result":{"strategySessionId":"s1","bindingId":"b1",
-   "executorSessionId":"es_demo","generation":1,"mode":"paper","credentials":"&lt;redacted>"}}
+   "executorSessionId":"es_demo","generation":1,"mode":"paper",
+   "bindingToken":"&lt;private&gt;"}}
 → {"id":"r2","method":"snapshot","params":{}}
 ← {"id":"r2","result":{"throughSeq":41,"accounts":["&lt;account view>"]}}
 → {"id":"r3","method":"sync","params":{"throughSeq":41}}
@@ -602,24 +643,30 @@ interface ExecutorPort {
 ← {"event":"action/result","seq":42,"data":{"actionId":"a9","status":"accepted"}}
 ← {"event":"fill","seq":47,"data":{"actionId":"a9","fillId":"f1","qty":"0.01"}}</code></pre></figure>
 
-<p>一条连接并行接收请求响应与主动推送。此处的 fill 是协议示意事件，执行器的原始事件由适配层映射。响应按 id 配对，事件按 seq 去重。拥塞时停止积压，提示从已确认游标补读。</p></div>
+<p>服务端在首帧校验密钥与目标的对应关系，成功后把绑定和代次关联到该连接。重连仍带当前 API_KEY，首帧改用 resume，并提供原绑定和实例令牌。一条连接并行接收请求响应与主动推送。此处的 fill 是协议示意事件，执行器的原始事件由适配层映射。响应按 id 配对，事件按 seq 去重。拥塞时停止积压，提示从已确认游标补读。</p></div>
 <div id="viaRest"><h4>REST API · 独立 HTTP 请求</h4>
 <figure class="code"><figcaption><span>HTTPS</span>同一请求体放入 POST，事件允许长轮询。</figcaption><pre><code>POST /dsh-invest/strategy/register
-Authorization: Bearer &lt;invitation>
+Authorization: Bearer &lt;API_KEY&gt;
 Content-Type: application/json
 
 {"id":"r1","method":"register","params":{"protocol":1,
- "strategyId":"sample","version":"git-abc"}}
+ "executorSessionId":"es_demo","expectedMode":"paper",
+ "registrationId":"&lt;random-id&gt;","strategyId":"sample","version":"git-abc"}}
 
-GET  /dsh-invest/strategy/snapshot
+GET /dsh-invest/strategy/snapshot
+Authorization: Bearer &lt;API_KEY&gt;
+X-Strategy-Binding: b1
+X-Strategy-Token: &lt;bindingToken&gt;
+X-Strategy-Generation: 1
+
 POST /dsh-invest/strategy/sync
 POST /dsh-invest/strategy/submit
 GET  /dsh-invest/strategy/events?afterSeq=41&amp;limit=100&amp;waitMs=15000
 POST /dsh-invest/strategy/ack</code></pre></figure>
 
-<p>注册后的请求带绑定的 Bearer 访问令牌。只读 GET 用查询参数，POST 路径与 method 必须一致。sync 提交快照水位，submit 正文使用上方 r17。其他方法按相同后缀访问。认证失败与已受理的业务拒单分开返回。</p></div>
+<p>注册后的业务请求沿用 snapshot 示例的四个请求头。恢复时 POST /dsh-invest/strategy/resume，使用当前 API_KEY、原绑定和实例令牌，正文提供目标、版本与已确认游标。成功后改用返回的新代次。只读 GET 用查询参数，POST 路径与 method 必须一致。sync 提交快照水位，submit 正文使用上方 r17。其他方法按相同后缀访问。认证失败与已受理的业务拒单分开返回。</p></div>
 <div id="viaCli"><h4>CLI · 无需常驻 WebSocket</h4>
-<figure class="code"><figcaption><span>CLI 提案</span>进程通过标准输入和 JSON 输出调用。状态文件由 CLI 管理。</figcaption><pre><code>dsh-invest strategy register --invitation-file ./invite --state ./binding
+<figure class="code"><figcaption><span>CLI 提案</span>进程通过标准输入和 JSON 输出调用。状态文件由 CLI 管理。</figcaption><pre><code>dsh-invest strategy register --executor-session-id es_demo --expected-mode paper --strategy-id sample --version git-abc --state ./binding
 dsh-invest strategy snapshot --state ./binding --json
 dsh-invest strategy sync --state ./binding --through-seq 41
 dsh-invest strategy submit --state ./binding --stdin --json
@@ -627,7 +674,7 @@ dsh-invest strategy events --state ./binding --after-seq 41 --follow --json
 dsh-invest strategy ack --state ./binding --through-seq 42
 dsh-invest strategy resume --state ./binding</code></pre></figure>
 
-<p>将上方 r17 作为 submit 的标准输入。--follow 每行输出一个 JSON 事件。状态文件受本机权限保护，原子保存凭证和游标。CLI 直接连接指定服务，远程时使用 HTTPS，不依赖 DSH_SESSION_ID 或宿主动作令牌。</p></div></div></section>
+<p>CLI 从运行环境读取 <code>API_KEY</code>，自动生成注册号。将上方 r17 作为 submit 的标准输入。--follow 每行输出一个 JSON 事件。状态文件受本机权限保护，原子保存注册号、绑定、实例令牌、代次和游标，不复制 API_KEY。CLI 直接连接指定服务，远程时使用 HTTPS，不依赖 DSH_SESSION_ID 或宿主动作令牌。</p></div></div></section>
 
 <section class="unit" id="outcomes"><h3><a class="number" href="#outcomes">04.3</a>排队、成交与未知结果</h3>
 <p><strong>只有执行会话决定先后。</strong> 假设策略 S1、Agent、策略 S2 依次提交，余额只够第一笔。三者都能下单，排到后两笔时可能因余额变化失败。策略根据回执刷新状态，自行决定是否再次提交。受理前不做策略间的资金预留。</p>
@@ -646,7 +693,7 @@ dsh-invest strategy resume --state ./binding</code></pre></figure>
 <article class="current" id="validation" aria-label="第一步 · 接入验收">
 <div class="mastnote"><span>05</span>第一步 · 接入验收 <i></i> STRATEGY SESSION</div><h2>怎样证明它能接不同的策略？</h2>
 
-<p class="lead">在 <code>e2e/backtest</code> 启动真实宿主、Paper Executor Session 和独立客户端进程，验证从签发到撤销的全程。以执行日志和账户投影为准，不以回测收益或特定标的数量判定通过。</p>
+<p class="lead">在 <code>e2e/backtest</code> 启动真实宿主、Paper Executor Session 和独立客户端进程，验证从 API_KEY 直连到绑定撤销的全程。以执行日志和账户投影为准，不以回测收益或特定标的数量判定通过。</p>
 <section class="unit" id="clients"><h3><a class="number" href="#clients">05.1</a>先替换交易客户端，保留原框架</h3>
 <h4>JointQuantStrategyEvolution</h4>
 <p>本机参照 <code>scripts/paper_trading.py</code> 中的 <code>BinanceFuturesClient</code> 和交易调用点。先让原有 Python 进程使用一个实现相同调用面的适配器。保留策略逻辑、研究数据和自有行情。只接入 Paper 时，禁用原来直连交易所的写入和自动补发路径。</p>
@@ -661,7 +708,13 @@ dsh-invest strategy resume --state ./binding</code></pre></figure>
 <h4>NautilusTrader</h4>
 <p>按本机 <code>references/nautilus_trader/docs/developer_guide/python_adapters.md</code>，使用该版本 <code>nautilus_trader.live.clients.ExecutionClient</code>。在 <code>_connect</code> 注册或恢复，<code>_submit_order</code> 与撤单方法转换目标和数量。把委托及成交回执转换为框架事件，使用 <code>_generate_order_status_reports</code>、<code>_generate_fill_reports</code>、<code>_generate_position_status_reports</code> 对账。按需另接 DataClient。回测继续使用框架自己的引擎。</p>
 <h4>Agent 手写单文件</h4>
-<figure class="code"><figcaption><span>Python · 伪代码</span>只依赖 HTTP 的进程轮廓。辅助函数表示上文协议操作。</figcaption><pre><code>session = register_or_resume(secret_store)
+<figure class="code"><figcaption><span>Python · 伪代码</span>只依赖 HTTP 的进程轮廓。辅助函数表示上文协议操作。</figcaption><pre><code>import os
+
+session = register_or_resume(
+    api_key=os.environ["API_KEY"], executor_session_id="es_demo",
+    expected_mode="paper", strategy_id="sample", version="git-abc",
+    state_path="./binding",
+)
 caps = session.actions()
 book = session.snapshot()
 resolve_pending_orders(book, session)
@@ -681,9 +734,10 @@ for page in session.events(afterSeq=book.throughSeq):
 <div class="scroll"><table class="stack"><thead><tr><th scope="col">待验收路径</th><th scope="col">操作和可复核结果</th></tr></thead><tbody>
 <tr><th scope="row">现有入口</th><td data-label="操作和可复核结果">经 invest_action 查定义、创建 Paper、关联 Agent、列账户和动作。重复关联同一对幂等，两端任选一方再关联另一对象均失败。</td></tr>
 <tr><th scope="row">同机与跨机</th><td data-label="操作和可复核结果">分别用 WS、REST、CLI 独立走完注册、发现、同步、下单、回执、消息与恢复。跨机在隔离环境使用 WSS / HTTPS，验证不可信证书、地址不符和明文连接均失败。</td></tr>
-<tr><th scope="row">授权边界</th><td data-label="操作和可复核结果">重放邀请、版本不符、跨工作区、伪造 actor、串用会话和旧代次请求均被拒。一个实例不能添加第二个目标。日志、对话和 CLI 输出不含密钥。</td></tr>
-<tr><th scope="row">共享账户</th><td data-label="操作和可复核结果">一个 Agent 和两个外部进程操作相同账户。检查排队顺序、余额不足、撤单与成交竞态。每笔结果能追溯发起者。撤销其中一个绑定不影响另一个。</td></tr>
-<tr><th scope="row">故障恢复</th><td data-label="操作和可复核结果">提交后丢响应、重复请求、断线超过原型超时、宿主重启、补读跨页和过期游标。绑定一直有效，恢复后先核销未决订单，无重复下单或重复入账。</td></tr>
+<tr><th scope="row">授权边界</th><td data-label="操作和可复核结果">未关联 Agent 时也能用正确的 API_KEY 直接注册。缺少密钥、密钥错误、跨会话用钥、实例令牌不符、跨工作区、伪造 actor 和旧代次请求均被拒。一个实例不能添加第二个目标。日志、对话和 CLI 输出不含密钥。</td></tr>
+<tr><th scope="row">共享账户</th><td data-label="操作和可复核结果">两个外部进程共用一把 API_KEY，得到不同的绑定和游标，与一个 Agent 操作相同账户。检查排队顺序、余额不足、撤单与成交竞态。每笔结果能追溯发起者。撤销其中一个绑定不影响另一个。</td></tr>
+<tr><th scope="row">密钥轮换</th><td data-label="操作和可复核结果">轮换后旧连接停止，旧 API_KEY 不能注册或恢复。未撤销的实例换用新密钥后恢复原绑定，已撤销的绑定不能复活。其他执行会话不受影响。</td></tr>
+<tr><th scope="row">故障恢复</th><td data-label="操作和可复核结果">注册应答丢失后以同一注册号重试，只产生一个绑定。覆盖提交后丢响应、重复请求、长时间离线、宿主重启、补读跨页和过期游标。原绑定保留。重新认证并完成对账前拒绝新交易，恢复后无重复下单或重复入账。</td></tr>
 <tr><th scope="row">行情与消息</th><td data-label="操作和可复核结果">一进程订阅执行器已有行情，另一进程只用自有行情。两者都能交易。消息定向、过期、无关联、重连去重可复核。</td></tr>
 <tr><th scope="row">框架独立</th><td data-label="操作和可复核结果">用无 SDK 单文件客户端完成全流程，另以 JointQuant 客户端适配和 NautilusTrader 执行适配验证同一协议。记录能力缺项，禁止退回直连交易所。</td></tr>
 <tr><th scope="row">其他环境</th><td data-label="操作和可复核结果">检查 Testnet 与 Live 的能力发现、环境不符拒绝和审批保留。第一步只以 Paper 交易验收，不发实盘单。Managed 只评审接口与启动接线。</td></tr>
