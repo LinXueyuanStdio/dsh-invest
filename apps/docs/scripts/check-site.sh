@@ -6,6 +6,7 @@ pnpm --filter dsh-invest-docs check:reference
 pnpm --filter dsh-invest-docs check:screenshots
 pnpm --filter dsh-invest-docs validate
 DOCS_SITE=https://docs.dsh-invest.com DOCS_BASE=/ pnpm --filter dsh-invest-docs build
+node apps/docs/scripts/check-built.mjs
 
 for file in index.html llms.txt; do
   test -f "apps/docs/dist/$file" || { echo "文档构建缺少 $file" >&2; exit 1; }

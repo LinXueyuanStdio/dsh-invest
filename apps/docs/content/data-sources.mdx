@@ -1,6 +1,9 @@
 ---
 title: 配置数据源
 description: 选择适合当前市场的行情源，区分公开行情、密钥配置与交易账户连接。按提示排查标的无法解析、历史图表空白、实时推送中断和代理故障。
+search:
+  keywords: [数据源, 行情源, 代理, API Key, 行情缺失, 空白图表]
+  boost: 2
 ---
 
 先用公开行情确认图表可用。比如在 **图表** 搜索 `TENCENT:600519`，选择日线。能看到 K 线就可以开始看盘，只有换用需要授权的服务时才要填密钥。
@@ -20,6 +23,10 @@ description: 选择适合当前市场的行情源，区分公开行情、密钥�
 
 ## 填写行情凭据
 
+<Callout type="warning" title="只看行情时无需开通交易权限">
+  不要把密钥发到对话、日志或代码仓库。分享截图前请确认密钥已遮住。
+</Callout>
+
 打开 **图表 → 右上角设置 → 提供商配置**，搜索提供商，按表单填写并保存。重新打开，核对配置状态和掩码，再回到图表或详情页请求一次实际数据。
 
 <Frame caption="在提供商配置中搜索服务，选中后填写它要求的字段。">
@@ -28,7 +35,7 @@ description: 选择适合当前市场的行情源，区分公开行情、密钥�
 
 常用的申请入口有 [理杏仁](https://www.lixinger.com/open/api/token)、[TuShare](https://tushare.pro/user/token)、[长桥](https://open.longbridge.com/)、[Infoway](https://docs.infoway.io/getting-started/api-key-application)、[FMP](https://site.financialmodelingprep.com/developer/docs)、[Finnhub](https://finnhub.io/register) 和 [Alpaca](https://app.alpaca.markets/signup)。同一服务可能按市场、接口或时间范围分别授权。
 
-要接入交易所账户，去 **设置 → 交易账户** 管理连接。连接探测成功后，支持的行情能力也可能出现在数据源列表里。只看公开行情时无需开通交易权限。
+要接入交易所账户，去 **设置 → 交易账户** 管理连接。连接探测成功后，支持的行情能力也可能出现在数据源列表里。
 
 ### 没有表单但提示缺少密钥
 
@@ -42,7 +49,7 @@ description: 选择适合当前市场的行情源，区分公开行情、密钥�
 | [J-Quants](https://jpx.gitbook.io/j-quants-ja) | `JQUANTS_API_KEY` | 日股日线，JPX 目录可单独使用 |
 | [data.go.kr](https://www.data.go.kr) | `DATA_GO_KR_KEY` | 韩股日线，使用 Decoding 格式的服务密钥 |
 
-通过工作区凭据读取的字段会先查工作区 `.env`，再查启动环境，最后查全局凭据。更新表单后仍提示密钥失效，可以检查前两处有没有旧值。按交易账户单独保存的凭据另有记录。不要把密钥发到对话、日志或代码仓库。
+通过工作区凭据读取的字段会先查工作区 `.env`，再查启动环境，最后查全局凭据。更新表单后仍提示密钥失效，可以检查前两处有没有旧值。按交易账户单独保存的凭据另有记录。
 
 ## 测试代理
 
@@ -50,7 +57,7 @@ description: 选择适合当前市场的行情源，区分公开行情、密钥�
 
 代理作用于 DSH 宿主发出的请求，浏览器本身的网络设置独立。远程部署时，`127.0.0.1` 指向运行 DSH 的机器。不要填 SOCKS 地址，宿主可能回退到直连。
 
-## 按现象排查行情
+## 按现象排查行情 [#troubleshoot]
 
 | 现象 | 先检查 | 接着做 |
 | --- | --- | --- |

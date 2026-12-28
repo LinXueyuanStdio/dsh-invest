@@ -26,12 +26,24 @@ import type { HistoryFacet } from 'dsh-invest';
 
 const caps: HistoryFacet['caps'] = {
   timeframes: ['1d'],
-  pageSize: 100,
+  pageSize: 100, // [!code highlight]
   adjust: ['none'],
 };
 ```
 
 只覆盖部分市场时加上 `markets`。多个供应商确实能回答同一批请求时，才把它们归到同一个 `planes` 分组。即使市场类型都是 `stock`，A 股与美股也需要区分。
+
+<Visibility for="web">
+  <Expandable title="查阅 HistoryCaps 的完整字段">
+    <AutoTypeTable path="../../packages/dsh-invest/src/shared/invest/manifest.ts" name="HistoryCaps" />
+  </Expandable>
+</Visibility>
+
+<Visibility for="agents">
+
+核对 `HistoryCaps` 时还应检查 `notCoveredStatus`（上游表示标的不在覆盖范围的 HTTP 状态码）和 `synthetic`（测试或模拟数据，排除在自动选源之外）。完整声明见 [manifest.ts](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/src/shared/invest/manifest.ts)。
+
+</Visibility>
 
 ### 实现历史读取
 

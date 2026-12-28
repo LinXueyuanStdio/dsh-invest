@@ -1,0 +1,58 @@
+// 在构建产物上检查读者实际使用的搜索索引、网页和 Markdown 镜像。
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks, stripTypeScriptTypes } from "node:module";
+
+const dist = new URL("../dist/", import.meta.url);
+const read = (file) => readFileSync(new URL(file, dist), "utf8");
+const pages = JSON.parse(read("blume-search.json"));
+const routes = new Set(pages.map((page) => page.route));
+assert.ok(routes.has("/"), "搜索索引缺少首页");
+for (const { route, locale } of pages) {
+  assert.equal(locale, "zh", route + " 未启用中文分词");
+  const slug = route.slice(1) || "index";
+  const html = read(route === "/" ? "index.html" : slug + "/index.html");
+  assert.match(html, /<html\b[^>]*\blang="zh"/, route + " 缺少中文语言标记");
+  assert.ok(!html.includes("Could not generate a type table"), route + " 类型表生成失败");
+  assert.ok(!read(slug + ".md").includes("<AutoTypeTable"), route + " 的 Markdown 含未解析的类型表");
+}
+assert.ok(read("provider-catalog-history/index.html").includes("notCoveredStatus"), "HistoryCaps 字段未渲染");
+assert.ok(read("charts.md").includes("chart.run_script"), "图表页缺少供 Agent 阅读的动作说明");
+assert.ok(!read("charts/index.html").includes("chart.run_script"), "图表动作说明不应出现在操作指南中");
+
+// Blume 以 TypeScript 源码导出搜索实现。Node 不自动剥离 node_modules
+// 下的类型，加载时只处理 blume/search 下的模块，不引入另一套搜索逻辑。
+const searchDir = new URL(".", import.meta.resolve("blume/search/orama-index.ts")).href;
+const hook = registerHooks({
+  load(url, context, nextLoad) {
+    if (!url.startsWith(searchDir) || !url.endsWith(".ts")) return nextLoad(url, context);
+    const source = stripTypeScriptTypes(readFileSync(new URL(url), "utf8"));
+    return { format: "module", source, shortCircuit: true };
+  },
+});
+const { buildOramaIndex, queryOramaIndex } = await import("blume/search/orama-index.ts");
+hook.deregister();
+
+const db = await buildOramaIndex(pages, "zh");
+const queries = [
+  ["安装", "/"],
+  ["行情", "/workspace"],
+  ["数据源", "/data-sources"],
+  ["K 线", "/charts"],
+  ["K线图", "/charts"],
+  ["图表", "/charts"],
+  ["自选", "/watchlist"],
+  ["选股", "/watchlist"],
+  ["价格预警", "/automation"],
+  ["回测", "/trading"],
+  ["模拟盘", "/trading"],
+  ["执行会话", "/trading"],
+  ["备份", "/privacy"],
+  ["VenueManifest", "/provider-manifest-fields"],
+  ["pinToSidebar", "/config"],
+];
+for (const [term, route] of queries) {
+  const [first] = await queryOramaIndex(db, term, 100, { locale: "zh" });
+  assert.equal(first?.route, route, "搜索首条结果不符，查询词为「" + term + "」");
+}
+console.log("check-built: %d 页、%d 个搜索词验证通过", routes.size, queries.length);

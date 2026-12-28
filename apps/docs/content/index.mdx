@@ -1,20 +1,24 @@
 ---
 title: 安装与快速开始
-description: 在 DeepSeek Harness 桌面端或 Web 版安装投资工作台。用腾讯行情打开贵州茅台日线图，核对最近交易日的价格，再把同一标的加入自选。
+description: 在 DeepSeek Harness（DSH）安装投资工作台，打开贵州茅台的日线图，再把它加入自选。这个例子不用模型、API Key 或交易账户。
+search:
+  keywords: [安装, 插件, workbench, 快速开始]
 ---
-
-dsh-invest 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的投资插件。第一次用，建议装组合包 `dsh-invest-workbench`。它包含工作台、图表、自选、策略和常用数据源。下面用腾讯行情看一张 A 股日线图，全程不需要模型、API Key 或交易账户。
 
 ## 安装工作台
 
-按你平时打开 DSH 的方式选一种安装方法。
+第一次使用，建议安装组合包 `dsh-invest-workbench`。它包含工作台、图表、自选、策略和常用数据源。按你打开 [DSH](https://github.com/deepseek-ai/deepseek-harness) 的方式选择安装步骤。
 
-### 桌面应用
+<Tabs>
+<Tab title="桌面应用" id="desktop">
 
 1. 打开 DSH 的 **插件 → 添加插件**，输入 `dsh-invest-workbench`。
-2. 安装并启用插件，重启桌面应用。桌面端的插件由应用管理，下面的 Web 命令只会修改 Web 环境。
+2. 安装并启用插件，重启桌面应用。
 
-### Web 版
+桌面应用单独管理插件。在终端里给 Web 版安装插件，不会改变桌面应用的配置。
+
+</Tab>
+<Tab title="Web 版" id="web">
 
 在运行 DSH 的机器上执行以下命令。如果使用自定义配置，把 `web` 换成启动服务时的配置名。
 
@@ -24,28 +28,51 @@ dsh plugin --profile web add dsh-invest-workbench
 
 重启 DSH 服务，再刷新浏览器。
 
-## 打开第一张图
+</Tab>
+</Tabs>
 
-1. 在右侧栏打开 **投资**。默认也可以从左侧栏进入全页工作台。
-2. 打开 **图表**，点击顶部的标的名称，搜索 `600519`，选择腾讯行情下的贵州茅台。手动输入完整代码时用 `TENCENT:600519`。
-3. 选择日线，把光标移到一根 K 线上，核对日期、开盘价和收盘价。休市时请看最近一个交易日。
+## 从看图到加入自选
 
-<Frame caption="投资工作台首页。通过导航栏切换到图表、自选或策略。">
+<Steps>
+<Step title="进入投资工作台">
+
+在右侧栏打开 **投资**。默认也可以从左侧栏进入全页工作台。没有这个入口时，先[检查插件是否启用](./faq#install)。
+
+<Frame caption="通过导航栏切换到图表、自选或策略。">
   ![工作台首页和导航栏](./_screenshots/01-quickstart.png)
 </Frame>
 
-看不到「投资」时，先查[安装与常见问题](./faq)。能打开图表却没有 K 线，按[行情排查步骤](./data-sources)检查数据源和周期。
+</Step>
+<Step title="打开贵州茅台的日线图">
 
-## 把它加入自选
+进入 **图表**，点击顶部的标的名称，搜索 `600519`，选择腾讯行情下的贵州茅台。也可以直接输入 `TENCENT:600519`。
 
-打开 **自选 → 添加标的**，再次搜索 `600519`，选择同一来源的结果并加入分组。回到列表，点击这一行就能看详情。下次打开同一工作区，可以从这里继续。
+</Step>
+<Step title="核对最近一个交易日">
+
+切到日线，把光标移到最近一根 K 线上，核对日期、开盘价和收盘价。休市时请看最近一个交易日。没有 K 线时，按[行情排查步骤](./data-sources#troubleshoot)检查来源和周期。
+
+</Step>
+<Step title="加入自选">
+
+打开 **自选 → 添加标的**，再次搜索 `600519`，选择同一来源的结果并加入分组。回到列表，点击这一行查看详情。下次打开同一工作区，可以从这里继续。
+
+</Step>
+</Steps>
 
 ## 接下来想做什么？
 
-| 任务 | 从这里开始 |
-| --- | --- |
-| 看市场涨跌，找到公告和资讯 | [工作台与行情](./workspace) |
-| 叠加指数、添加指标、回放历史 | [图表分析](./charts) |
-| 按条件选股，跟踪价格和公告 | [自选与筛选](./watchlist) · [预警与提醒](./automation) |
-| 试跑策略，核对模拟委托和成交 | [回测与交易](./trading) |
-| 接入数据源或开发新页面 | [插件开发入口](./extend) |
+<CardGroup cols={2}>
+  <Card title="看市场行情" href="./workspace" icon="globe">查看涨跌分布，找到个股公告和资讯。</Card>
+  <Card title="分析图表" href="./charts" icon="chart-candlestick">叠加指数、添加指标，逐根回放历史。</Card>
+  <Card title="按条件选股" href="./watchlist" icon="list-filter">用一句话创建随行情更新的自选分组。</Card>
+  <Card title="设置提醒" href="./automation" icon="bell">跟踪价格突破和公司公告，核对消息投递。</Card>
+  <Card title="试跑策略" href="./trading" icon="history">先做历史回测，再核对模拟委托和成交。</Card>
+  <Card title="开发插件" href="./extend" icon="blocks">给工作台添加页面，或接入新的数据源。</Card>
+</CardGroup>
+
+<Visibility for="agents">
+
+解答安装问题时先确认是桌面应用还是 Web 版。查找操作名称和参数请看[动作索引](./actions)，核对某个来源的能力请看[数据源清单](./venues)。公开行情示例无需交易账户，请勿索取凭据。
+
+</Visibility>

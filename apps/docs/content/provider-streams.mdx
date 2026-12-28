@@ -31,6 +31,10 @@ const caps: StreamFacet['caps'] = {
 
 `connKey` 用于选择物理连接，`spec.key` 用于标识这条连接上的具体订阅。两个标的可以共用前者，但每帧必须带回对应的后者。若协议要求每个标的独立建连，就把标的纳入 `connKey`。私有通道还要隔离凭据，使用 `credentialRef`，不要把密钥拼入连接名。
 
+例如，把只能订阅一个标的的连接改成支持多标的的公共连接时，可以去掉连接键中的标的部分。只在同一市场、同一鉴权范围内复用。
+
+<Diff lang="ts" old="connKey: (spec) => 'spot-public:' + spec.key," new="connKey: () => 'spot-public'," />
+
 ### 实现 connect
 
 1. 在 `connect(init)` 中读取 `init.specs` 的初始订阅，通过 `init.openSocket` 建连，并监听 `init.signal`。该端口可选，依赖它的驱动需要处理缺席情况。

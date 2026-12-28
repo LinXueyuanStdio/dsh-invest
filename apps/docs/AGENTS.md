@@ -4,7 +4,7 @@
 
 ## 内容是一层
 
-所有页面直接在 `content/` 下，**不建子目录、不建 tab、不建二级路由**。左侧栏按读者任务分组，分组和顺序在 `blume.config.ts` 的 `navigation.sidebar`；`index.mdx` 是首页，也是快速开始。
+所有页面直接放在 `content/` 下。左侧栏按读者任务分组，顺序在 `blume.config.ts` 的 `navigation.sidebar`。`index.mdx` 是首页，也是快速开始。保留现有单层网址，页面内可用 `Tabs` 切换桌面端与 Web 版等互斥路径。
 
 内容只按读者分两类，不按目录分：
 
@@ -51,8 +51,16 @@ config.mdx
 - 不写营销话术，不写「本文档将介绍……」这类前言，不写实现说明式注释。
 - frontmatter 必须有 `title` / `description`；正文不要再用 H1 重复标题。
 - 站内链接用相对路径（`./data-sources`、`./provider-manifest`），不要写绝对 URL。
-- 不配 i18n，不做英文路由。
+- 保留单语言 `zh` 和 `hideDefaultLocalePrefix: true`。Blume 依赖这个设置选择中文分词、界面文案和分享卡片字体。页面直接发布在原路径，不加语言前缀。
 - 不配 redirects；旧 URL 不做兼容跳转。
+
+## Blume 组件和搜索
+
+- 多步操作用 `Steps`，不同任务的入口用 `CardGroup`。对比字段与参数保留表格。只折叠可选细节，涉及实盘、凭据或数据丢失的风险在操作前用 `Callout` 明示。
+- `Prompt` 正文默认隐藏。让读者在复制前看清用途和范围，操作示例设置 `actions={["copy"]}`。不要在提示词里放凭据、自动发单或未经确认的写操作。
+- 多文件示例用 `CodeGroup` 并写清路径。自动类型表读取仓库内真实类型。Blume 2.3.2 的 Markdown 镜像会把 `AutoTypeTable` 原样输出，请用 `Visibility` 在网页展示表格，在 Agent 版本提供必要字段说明和源码链接。
+- 读者常用的同义词放在页面的 `search.keywords`。调整 `search.boost` 后检查相关页面的排名。搜索框的推荐入口在 `search.popular`，配置内用根路径，由 Blume 加部署前缀。
+- 改动涉及常见问题时，维护 `evals.yaml` 的问题、预期事实和来源页。模型评测按需运行，常规检查保持离线。详见 [README](./README.md)。
 
 ## 改完必须跑
 
@@ -61,6 +69,7 @@ pnpm --filter dsh-invest-docs gen:reference
 pnpm --filter dsh-invest-docs check:screenshots
 pnpm --filter dsh-invest-docs validate
 pnpm --filter dsh-invest-docs build
+node apps/docs/scripts/check-built.mjs
 ```
 
 改了生成逻辑或源码依赖时，再跑：
@@ -69,7 +78,7 @@ pnpm --filter dsh-invest-docs build
 pnpm --filter dsh-invest-docs check:reference
 ```
 
-`validate` 会抓坏链；`build` 会抓 MDX 语法。`check:screenshots` 核对 spec / 页面 / 图片三方对齐（每张基图恰好被一篇页面引用，不能有孤儿图或变体缺基图）。
+`validate` 检查坏链，`build` 编译 MDX。`check-built.mjs` 在产物上检查中文搜索、类型表和 Agent 文档。`check:screenshots` 核对 spec / 页面 / 图片三方对齐（每张基图恰好被一篇页面引用，不能有孤儿图或变体缺基图）。
 
 `gen:reference` 会导入 provider 的 manifest；manifest 的运行期依赖（如 `dsh-invest-shared`）从各包的 `lib/` 解析。干净 checkout 先跑 `pnpm run build:all`。
 

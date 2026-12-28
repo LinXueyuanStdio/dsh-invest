@@ -1,6 +1,8 @@
 ---
 title: 测试与验收
 description: 从仓库现有的定向测试入手，验证数据源声明、上游响应解析、页面注册和插件卸载。使用固定输入重现异常，并在发布前检查构建产物与安装包。
+search:
+  keywords: [验收, 测试, describeVenue, vitest]
 ---
 
 先按改动选择测试。以下命令在仓库根目录运行，使用各包自己的 Vitest 和配置。环境准备见[插件开发入口](./extend)。
@@ -11,7 +13,7 @@ description: 从仓库现有的定向测试入手，验证数据源声明、上�
 
 以下代码使用腾讯行情包内的工厂，放在该包的 `tests/` 下即可解析相对路径。
 
-```ts
+```ts tests/conformance.spec.ts lineNumbers
 import { it } from 'vitest';
 import { describeVenue, type ExistingVenue } from 'dsh-invest/testing';
 import { tencentManifests } from '../src/shared/manifest.ts';

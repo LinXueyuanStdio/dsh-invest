@@ -1,11 +1,13 @@
 ---
 title: 注册数据源
 description: 用一个不依赖网络的股票目录示例，定义数据源标识、市场和可搜索的标的。通过宿主服务注册插件，运行契约检查并验证卸载后能清理注册。
+search:
+  keywords: [注册数据源, 开发 provider, provideVenues]
 ---
 
 ## 目标
 
-让宿主识别一个来源和一条可搜索的目录记录。一个提供商插件（provider）可以注册多个来源（venue），每个来源用自己的 `id` 区分。比如一个包可以同时提供股票和指数目录。
+让宿主识别一个来源和一条可搜索的目录记录。一个提供商插件（provider）可以注册多个<Tooltip tip="可独立寻址的数据来源。宿主按来源 ID 和市场选择处理请求的接口。">来源（venue）</Tooltip>，每个来源用自己的 `id` 区分。比如一个包可以同时提供股票和指数目录。
 
 下面的 `demo` 只用于本地测试，返回固定的虚构标的。它没有历史行情，也不需要外部接口。接入真实数据前，请确认发布方、授权和接口用途。仓库新增来源采用数据发布方自己的官方渠道。
 
@@ -13,19 +15,31 @@ description: 用一个不依赖网络的股票目录示例，定义数据源标�
 
 以 `integrations/dsh-invest-provider-cninfo/` 为宿主插件的结构示例。新插件使用独立的包名、构建配置和测试。
 
-| 文件 | 内容 |
-| --- | --- |
-| `package.json` | `name`、指向 `./lib/index.js` 的入口和 `dsh.bundle.patch` |
-| `cordis.patch.yml` | `insert` 项的 `id` 和 `name` 与包名一致 |
-| `src/shared/manifest.ts` | 导出构造来源声明的函数 |
-| `src/index.ts` | 注入宿主服务，注册来源，交回清理函数 |
-| `tests/conformance.spec.ts` | 执行核心提供的契约检查 |
+<FileTree>
+
+- dsh-invest-provider-demo/
+  - package.json
+  - cordis.patch.yml
+  - src/
+    - shared/
+      - manifest.ts
+    - index.ts
+  - tests/
+    - conformance.spec.ts
+
+</FileTree>
+
+在 `package.json` 中将包名设为 `dsh-invest-provider-demo`，入口指向 `./lib/index.js`，通过 `dsh.bundle.patch` 指定 `cordis.patch.yml`。补丁中 `insert` 项的 `id` 和 `name` 都要与包名一致。
 
 ## 契约
 
 在 `src/shared/manifest.ts` 中定义可独立测试的工厂。`markets` 描述能识别哪些标的，`facets` 列出实际实现的能力。这里的 `catalog` 用于搜索。仓库的契约检查还要求显式填写 `assetClass` 和 `marketType`。
 
-```ts
+先复制来源声明，再切换到注册入口。这个示例需要两个文件。
+
+<CodeGroup>
+
+```ts src/shared/manifest.ts lineNumbers
 import type { VenueManifest } from 'dsh-invest';
 
 export function demoManifest(): VenueManifest {
@@ -51,9 +65,7 @@ export function demoManifest(): VenueManifest {
 }
 ```
 
-在 `src/index.ts` 将来源归到提供包。此处的 `invest` 是宿主端必需服务。
-
-```ts
+```ts src/index.ts lineNumbers
 import type { InvestHostCtx } from 'dsh-invest';
 import { demoManifest } from './shared/manifest.ts';
 
@@ -61,13 +73,15 @@ export const name = 'dsh-invest-provider-demo';
 export const inject = ['invest'];
 
 export function apply(ctx: InvestHostCtx): void {
-  ctx.effect(() => ctx.invest.provideVenues([
+  ctx.effect(() => ctx.invest.provideVenues([ // [!code highlight]
     { ...demoManifest(), plugin: name },
   ]), 'demo:venues');
 }
 ```
 
-`provideVenues` 一次注册一批来源，返回的清理函数由 `ctx.effect` 管理。单独注册并需要运行时替换时可用 `provideVenue` 返回的句柄。其他选项见 [VenueManifest 字段](./provider-manifest-fields)。
+</CodeGroup>
+
+宿主入口必须注入 `invest`。`provideVenues` 一次注册一批来源，返回的清理函数由 `ctx.effect` 管理。单独注册并需要运行时替换时可用 `provideVenue` 返回的句柄。其他选项见 [VenueManifest 字段](./provider-manifest-fields)。
 
 ## 失败与重试
 
@@ -81,7 +95,7 @@ export function apply(ctx: InvestHostCtx): void {
 
 在示例包的 `tests/conformance.spec.ts` 添加以下用例。`describeVenue` 检查声明，最后一个用例确认目录实际返回了预期代码。
 
-```ts
+```ts tests/conformance.spec.ts
 import { expect, it } from 'vitest';
 import { describeVenue } from 'dsh-invest/testing';
 import { demoManifest } from '../src/shared/manifest.ts';

@@ -1,0 +1,69 @@
+questions:
+  - id: first-chart
+    question: 我用 DSH 桌面应用，没有模型和交易账户，怎么安装工作台并看贵州茅台的日线？
+    routes: /
+    expected:
+      - 在桌面应用的插件页安装并启用 dsh-invest-workbench，重启应用
+      - 打开投资工作台的图表，选择腾讯行情下的 600519 并切到日线
+      - 这个示例无需模型、API Key 或交易账户
+
+  - id: missing-bars
+    question: 自选有报价，为什么图表一根 K 线也没有？先排查什么？
+    routes: [/faq, /data-sources]
+    expected:
+      - 有报价不代表来源提供所选周期的历史 K 线
+      - 核对来源、市场和代码是否一致
+      - 切到日线，检查历史数据覆盖范围和权限
+
+  - id: keep-screened-symbol
+    question: 动态分组里有几只股票我想一直跟踪，刷新后会消失吗？怎么保留？
+    routes: /watchlist
+    expected:
+      - 刷新会替换动态分组的成员
+      - 把需要持续跟踪的标的另加到手动分组
+
+  - id: alert-close
+    question: 5 分钟向上突破 100 的预警，上一根收在 99，这根盘中到 101、收在 99.5，应该触发吗？没收到消息去哪里查？
+    routes: /automation
+    expected:
+      - 不应触发，预警比较已收盘 K 线的收盘价
+      - 打开预警详情检查最近收盘、最近命中和投递
+      - 未选择投递会话时只记录命中
+
+  - id: paper-account
+    question: 我只想走一遍模拟委托，怎样避免选到实盘，在哪里确认是否成交？
+    routes: /trading
+    expected:
+      - 在实时或模拟盘入口明确选择本地模拟盘执行器
+      - 模拟账户随执行会话创建，无需连接真实账户
+      - 订单历史看委托，成交历史核对成交数量和价格
+
+  - id: unknown-order
+    question: 实盘委托结果为 unknown，可以直接重发吗？需要先核对哪些记录？
+    routes: [/trading, /provider-execution]
+    expected:
+      - 订单可能已到达交易所，未确认前不要重发
+      - 用订单编号核对交易所记录、成交、持仓以及会话对账结果
+
+  - id: opt-out
+    question: 在哪里关闭体验改善计划？关闭后本机诊断日志和我主动发出的行情请求会停止吗？
+    routes: /privacy
+    expected:
+      - 在 DSH 插件页的投资插件详情里关闭加入体验改善计划
+      - 相关事件和提供商跟踪上报停止，本机诊断日志仍记录
+      - 主动发起的行情请求不受影响
+
+  - id: register-venue
+    question: 如何让一个只返回 SAMPLE 的离线目录在宿主注册，卸载时又自动清理？
+    routes: /provider-manifest
+    expected:
+      - 在来源声明的 markets 中接受 SAMPLE，并由 catalog.list 返回同一代码
+      - 宿主入口注入 invest 服务，调用 ctx.invest.provideVenues
+      - 将注册返回的清理函数交给 ctx.effect 管理
+
+  - id: provider-tests
+    question: 我改了腾讯行情的历史请求和解析，如何只运行对应的行为测试？声明检查能代替它们吗？
+    routes: [/provider-catalog-history, /testing]
+    expected:
+      - 在仓库根目录执行 pnpm --filter dsh-invest-provider-tencent-finance exec vitest run tests/facets.spec.ts tests/parse.spec.ts
+      - 契约测试检查声明，仍需单独验证请求参数和响应解析

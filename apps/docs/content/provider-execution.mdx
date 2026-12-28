@@ -5,7 +5,9 @@ description: 从单市场模拟盘开始实现交易执行器，声明订单和�
 
 ## 目标
 
-先接一套只用模拟资金的执行器，验证订单校验、撮合和账本。要支持测试网或实盘时，再接交易所适配器和账户连接。提供 K 线的来源不一定支持下单。
+<Badge variant="success">本地模拟</Badge> 先用模拟资金验证订单校验、撮合和账本。提供 K 线的来源不一定支持下单。
+
+<Badge variant="warning">需要账户连接</Badge> 支持测试网或实盘时，再实现交易所适配器和账户连接。
 
 ## 要改哪些文件
 
@@ -60,7 +62,7 @@ export function paperExecution(
 pnpm --filter dsh-invest-provider-tencent-finance exec vitest run tests/tencent-paper.spec.ts
 ```
 
-示例覆盖整手数量、费用和当日买入限制。为自己的市场替换对应规则，并让模拟端口在误读实盘凭据或访问交易所时立即报错。最后在[本地模拟盘](./trading)核对订单、成交和余额，无需实盘试单。
+示例覆盖整手数量、费用和当日买入限制。为自己的市场替换对应规则，并让模拟端口在误读实盘凭据或访问交易所时立即报错。最后在[本地模拟盘](./trading#paper)核对订单、成交和余额，无需实盘试单。
 
 <Expandable title="查看界面示例 · 交易账户中的连接管理">
   <Frame>

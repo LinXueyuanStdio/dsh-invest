@@ -18,7 +18,9 @@ pnpm --filter dsh-invest-docs dev
 | 改动 | 入口 |
 | --- | --- |
 | 页面标题、摘要、正文 | `content/<slug>.mdx`，首页用 `index.mdx` |
-| 分组名称、页面顺序、站点地址 | `blume.config.ts` |
+| 分组、热门搜索、站点地址、明暗主题和分享卡片 | `blume.config.ts` |
+| 页眉、浏览器标签和分享卡片图标 | `public/icon.svg`，与 `packages/dsh-invest/icon.svg` 同步 |
+| 中文检索与文档问答 | `scripts/check-built.mjs`、`evals.yaml` |
 | 参考表内容或格式 | `scripts/gen-reference.mjs` 及对应的源码 |
 | 操作截图 | `e2e/docs/NN-*.spec.ts` 和 `content/_screenshots/` |
 | 文档验证与部署 | `scripts/check-site.sh`、`.github/workflows/docs.yml` |
@@ -60,6 +62,24 @@ DSH_E2E_PATH=e2e/docs pnpm run e2e:run
 
 检查截图中的账户、密钥和本机路径后再提交。`check:screenshots` 会对照截图用例、图片文件和页面引用，检查孤立图片、重复引用和缺失的基图。
 
+## 检查读者能否找到答案
+
+在预览页按 `/` 打开搜索。未输入文字时列出推荐任务，输入后使用本地 Orama 索引。站点只声明中文，默认语言不加路径前缀。改标题、关键词或权重后，构建并运行下方的产物检查。它会用 Blume 自带的搜索实现核对常用查询的首条结果。
+
+Blume 同时生成每页的 Markdown、`llms.txt`、`llms-full.txt` 和 `skill.md`。例如检查图表教程时，对照 `dist/charts/index.html` 与 `dist/charts.md`，后者还应有给 Agent 的试算动作说明。
+
+### 可选的模型问答评测
+
+`evals.yaml` 用读者的问题和应答要点检查教程是否足以完成操作。`routes` 指向负责回答问题的页面。预期答案只写可核对的事实，不要求逐字复述。新增问题时先确认相关页面确实给出了这些信息。
+
+在已配置 Codex CLI 的环境中，从仓库根目录运行以下命令。
+
+```bash
+pnpm --filter dsh-invest-docs exec blume eval
+```
+
+每题分别启动阅读和评分会话，会把问题和相关文档内容交给模型并消耗模型用量。该命令不在提交钩子或部署流程中。失败时先检查搜索结果和页面是否缺少步骤，再复测。
+
 ## 验证与部署
 
 ```bash
@@ -67,6 +87,7 @@ pnpm --filter dsh-invest-docs check:reference
 pnpm --filter dsh-invest-docs check:screenshots
 pnpm --filter dsh-invest-docs validate
 pnpm --filter dsh-invest-docs build
+node apps/docs/scripts/check-built.mjs
 ```
 
 `validate` 检查站内链接，`build` 编译 MDX 并将产物写到 `apps/docs/dist/`。构建后可用 `pnpm --filter dsh-invest-docs run audit` 检查页面元数据。需要复现部署检查时，从仓库根目录执行 `sh apps/docs/scripts/check-site.sh`。

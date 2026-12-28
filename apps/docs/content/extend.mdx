@@ -1,18 +1,28 @@
 ---
 title: 选择插件扩展点
 description: 为工作台页面、图表工具、数据集和交易执行器选择注册接口。用仓库里的真实插件运行离线测试，了解宿主端和浏览器端分别需要实现什么。
+search:
+  keywords: [扩展点, 插件开发, 子插件]
 ---
 
 先确定谁使用你的功能。展示已有数据可以直接开发页面。需要提供一种新数据时，再选择宿主端的注册接口。一个插件可以同时包含宿主和浏览器入口。
 
-| 要做的事 | 接口 | 仓库示例 |
-| --- | --- | --- |
-| 增加工作台页面或二级页 | [导航与页面栈](./page-tabs) | `apps/dsh-invest-app-world` |
-| 给已有行情源加图表周期 | [图表注册](./chart-provider) | `integrations/dsh-invest-provider-longbridge` |
-| 提供可搜索标的和 K 线 | [注册数据源](./provider-manifest) → [目录与历史](./provider-catalog-history) | `integrations/dsh-invest-provider-tencent-finance` |
-| 给已有标的补公告或简况 | [详情接口](./provider-snapshot-detail) | `integrations/dsh-invest-provider-cninfo` |
-| 让首页卡片在多个来源间选取数据 | [数据集与场景](./data-flow) | `packages/dsh-invest-home` |
-| 支持推送、历史下载或下单 | [实时订阅](./provider-streams) · [历史回填](./provider-lake) · [交易执行](./provider-execution) | `integrations/dsh-invest-provider-binance` |
+<CardGroup cols={2}>
+  <Card title="新增工作台页面" icon="panels-top-left" href="./page-tabs">从「世界」应用学习导航注册、页面栈和清理。</Card>
+  <Card title="扩展图表" icon="chart-candlestick" href="./chart-provider">参考长桥插件，为已有行情源添加周期。</Card>
+  <Card title="注册数据源" icon="plug" href="./provider-manifest">从一条离线目录记录开始，实现标的搜索。</Card>
+  <Card title="给卡片提供数据" icon="layers" href="./data-flow">让同一张卡片从多个供应商中选择可用数据。</Card>
+</CardGroup>
+
+## 已经有数据源，要加哪种能力？
+
+| 需求 | 接口与示例 |
+| --- | --- |
+| 搜索后加载图表 | [目录与历史 K 线](./provider-catalog-history) · 腾讯行情 |
+| 给股票补充公告或简况 | [快照、报价与详情](./provider-snapshot-detail) · 巨潮资讯 |
+| 持续接收报价，断线后恢复 | [实时订阅](./provider-streams) · Binance |
+| 将历史行情下载到本地 | [历史回填](./provider-lake) · 腾讯行情 |
+| 在本地验证订单撮合和资金变化 | [交易执行器](./provider-execution) · 腾讯模拟盘 |
 
 ## 先跑一个现成示例
 
