@@ -656,10 +656,23 @@ dsh-invest call executor.reconcile --json --args '{"executorSessionId":"es_demo"
 
 <p class="lead">在 <code>e2e/backtest</code> 启动真实宿主、Paper Executor Session 和独立客户端进程，验证从 API_KEY 直连到绑定撤销的全程。以执行日志和账户投影为准，不以回测收益或特定标的数量判定通过。</p>
 <section class="unit" id="clients"><h3><a class="number" href="#clients">05.1</a>先替换交易客户端，保留原框架</h3>
-<h4>JointQuantStrategyEvolution</h4>
-<p>本机参照 <code>scripts/paper_trading.py</code> 中的 <code>BinanceFuturesClient</code> 和交易调用点。先让原有 Python 进程使用一个实现相同调用面的适配器。保留策略逻辑、研究数据和自有行情。只接入 Paper 时，禁用原来直连交易所的写入和自动补发路径。</p>
+<h4 id="jointquant">JointQuantStrategyEvolution · 独立的 Python 入口</h4>
+<p>在 <code>JointQuantStrategyEvolution</code> 仓库中把 <code>scripts/paper_trading.py</code> 复制为 <code>scripts/dsh_invest_trading.py</code>。只改副本，保留原脚本作对照。适配代码留在策略项目里，dsh-invest 无需安装 JointQuant 或加载它的策略源码。</p>
+<figure class="code"><figcaption>PowerShell · 在 JointQuantStrategyEvolution 根目录首次创建副本</figcaption><pre><code>if (-not (Test-Path -LiteralPath ./scripts/dsh_invest_trading.py)) {
+    Copy-Item -LiteralPath ./scripts/paper_trading.py -Destination ./scripts/dsh_invest_trading.py
+}</code></pre></figure>
+<p>复制后先改完以下调用点再启动。原脚本既能本地撮合，也能通过 <code>BinanceFuturesClient</code> 交易。接入 Paper 时，副本只向目标 Executor Session 提交动作，由该会话的 Paper 执行器撮合和记账。</p>
+<ol>
+<li><strong>启动。</strong> 副本读取服务地址、executorSessionId 和会话 API_KEY，按<a href="#transport">第一步协议</a>调用 <code>executor.link</code>，声明策略实例并指定 <code>expectedMode: "paper"</code>。查询账户和动作清单，校验目标。连接失败或环境不符时停止交易。</li>
+<li><strong>生成意图。</strong> 保留策略加载、预热、自有行情、<code>generate_signals</code> 和 <code>build_order_intents</code>。用执行会话的实际持仓填充 <code>paper_positions</code>，避免按本地模拟仓位做下一轮判断。</li>
+<li><strong>提交与回报。</strong> 将初始轮和后续行情循环中的 <code>execute_intent</code> 统一改为调用 <code>executor.submit</code>。移除本地 <code>PaperExecutor</code> 撮合和直连交易所的写入分支。保存意图与 actionId 的对应关系，收到实际成交后再更新持仓计划。</li>
+<li><strong>重连。</strong> 沿用实例 ID，主动查询未决动作、订单和成交。不要沿用原脚本在查单失败时自动补发订单的分支。确认失败后由策略决定是否重提。</li>
+</ol>
+<p>下面按原客户端的调用点核对副本需要的能力。涉及账户或合约规则时，以所选执行器实际提供的字段为准。</p>
 <div class="scroll"><table class="stack"><thead><tr><th scope="col">原调用</th><th scope="col">适配到执行会话</th><th scope="col">必须验证</th></tr></thead><tbody>
 <tr><th scope="row">get_account、get_position_risk、get_position_mode</th><td data-label="适配到执行会话">snapshot 的账户、保证金、持仓和持仓模式</td><td data-label="必须验证">核对币种、可用与冻结余额、多空方向和单位。缺字段显式报能力缺口。</td></tr>
+<tr><th scope="row">get_exchange_info、get_leverage_bracket</th><td data-label="适配到执行会话">executor.market、executor.order_form 与目标动作约束</td><td data-label="必须验证">核对价格精度、数量步长、最小金额和杠杆限制。缺少必要的分档规则时报告缺项。</td></tr>
+<tr><th scope="row">get_open_orders、get_income_history</th><td data-label="适配到执行会话">从快照筛选未结订单，按执行事件核对费用、资金费和已实现盈亏</td><td data-label="必须验证">核对时间范围与记录完整性。缺失账务明细时不能按零收入或零费用处理。</td></tr>
 <tr><th scope="row">post_order、query_order</th><td data-label="适配到执行会话">executor.submit 提交 order.place，随后查 inbox、订单状态和事件</td><td data-label="必须验证">保存原客户单号与宿主动作、委托的映射。超时先查，不能让原重试分支再次 post_order。</td></tr>
 <tr><th scope="row">get_account_trades</th><td data-label="适配到执行会话">按委托关联成交明细，按成交 ID 去重</td><td data-label="必须验证">验证部分成交、费用、分页和事件序号。只读最新 20 条会漏单。</td></tr>
 <tr><th scope="row">cancel_all_open_orders</th><td data-label="适配到执行会话">枚举该账户标的下的未结订单，逐笔提交 order.cancel 并核销</td><td data-label="必须验证">批量撤单会影响共享账户的其他参与者。逐笔结果可能不同，不能声称原子成功。</td></tr>
@@ -703,7 +716,7 @@ if local.ready(book):
 <tr><th scope="row">密钥轮换</th><td data-label="操作和可复核结果">轮换后旧连接停止，旧 API_KEY 不能注册或恢复。未撤销的实例换用新密钥后恢复原绑定，已撤销的绑定不能复活。其他执行会话不受影响。</td></tr>
 <tr><th scope="row">故障恢复</th><td data-label="操作和可复核结果">提交后丢响应，断线期间产生超过一页的事件，重启宿主。进程用原 ID 重连仍只有一条关联，主动查快照、收件箱、事件及必要的对账结果。核对无重复下单、无漏读或重复入账。</td></tr>
 <tr><th scope="row">行情与消息</th><td data-label="操作和可复核结果">一进程订阅执行器已有行情，另一进程只用自有行情。两者都能交易。A1 询问 s1，回复只到 A1。s1 指定 A2 时仅 A2 收到，多 Agent 时省略收件人被拒，显式广播时 A1、A2 各收到一次。验证单 Agent 默认投递、无关联、跨会话拒绝、回复前发件人解绑和重连去重。</td></tr>
-<tr><th scope="row">框架独立</th><td data-label="操作和可复核结果">用无 SDK 单文件客户端完成全流程，另以 JointQuant 客户端适配和 NautilusTrader 执行适配验证同一协议。记录能力缺项，禁止退回直连交易所。</td></tr>
+<tr><th scope="row">框架独立</th><td data-label="操作和可复核结果">用无 SDK 单文件客户端和 NautilusTrader 执行适配验证同一协议。另从 JointQuantStrategyEvolution 启动 <a href="#jointquant">scripts/dsh_invest_trading.py</a>，核对初始轮和后续轮的动作、成交及持仓均来自目标 Paper 会话。断连时不得回退到本地撮合或直连交易所下单。</td></tr>
 <tr><th scope="row">其他环境</th><td data-label="操作和可复核结果">检查 Testnet 与 Live 的能力发现、环境不符拒绝和审批保留。第一步只以 Paper 交易验收，不发实盘单。Managed 只评审接口与启动接线。</td></tr>
 </tbody></table></div>
 <p>验收产物应包括脱敏的协议请求与响应、绑定状态变化、执行事件序列、订单与成交关联表、前后账户快照。每个断言能从这些证据复核。本次仅整理设计，尚未运行这组验收。</p></section>
