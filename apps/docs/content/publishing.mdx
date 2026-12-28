@@ -9,7 +9,7 @@ description: 选择正式版或候选版通道，按依赖顺序打包并验证�
 
 `latest` 是正式版，`next` 是候选版。检查包的 `version`、`publishConfig.access` 和 `dsh.releaseChannels`。未声明通道的包默认参加两个通道，仅发布候选版的包填 `["next"]`。
 
-每个运行时依赖都必须覆盖当前包的发布通道。例如只有 `next` 的组件不能成为正式版组合包的安装依赖。要把插件加入工作台，还要同步修改 `apps/dsh-invest-workbench/package.json` 和 `cordis.patch.yml`。
+每个运行时依赖都必须覆盖当前包的发布通道。例如只有 `next` 的组件不能成为正式版组合包的安装依赖。要把插件加入工作台，还要同步修改 [<img class="package-icon" src="../../../apps/dsh-invest-workbench/icon.svg" alt="" width="20" height="20" />工作台组合包](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-workbench)的 [`package.json`](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/apps/dsh-invest-workbench/package.json) 和 `cordis.patch.yml`。
 
 ## 先检查计划
 

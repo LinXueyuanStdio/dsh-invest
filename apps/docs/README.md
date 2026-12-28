@@ -32,6 +32,7 @@ pnpm --filter dsh-invest-docs dev
 | 页面标题、摘要、正文 | `content/<slug>.mdx`，首页用 `index.mdx` |
 | 分组、热门搜索、站点地址、明暗主题和分享卡片 | `blume.config.ts` |
 | 页眉、浏览器标签和分享卡片图标 | `public/icon.svg`，与 `packages/dsh-invest/icon.svg` 同步 |
+| 包图标与窄屏列表 | 各包根目录的 `icon.svg` 和本站的 `theme.css` |
 | 中文检索与文档问答 | `scripts/check-built.mjs`、`evals.yaml` |
 | 参考表内容或格式 | `scripts/gen-reference.mjs` 及对应的源码 |
 | 操作截图 | `e2e/docs/NN-*.spec.ts` 和 `content/_screenshots/` |
@@ -43,6 +44,7 @@ pnpm --filter dsh-invest-docs dev
 
 | 页面 | 数据来源 |
 | --- | --- |
+| `packages.mdx` | `pnpm-workspace.yaml` 中各包的清单和 `locale/zh.json`，内部包链接到仓库里的包清单 |
 | `venues.mdx` | `integrations/` 下的 manifest 工厂，展示静态可识别的来源和数据能力 |
 | `provider-manifest-fields.mdx` | `VenueManifest` 的字段、类型和可选性 |
 | `actions.mdx` | 核心和提供商源码里能静态解析的动作声明 |

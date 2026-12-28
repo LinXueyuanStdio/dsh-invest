@@ -41,8 +41,12 @@ const snapshot = mkdtempSync(join(root, '.tmp/docs-index-'));
 try {
   const input = git(['ls-files', '-z', '--',
     'apps/docs/scripts/gen-reference.mjs',
+    'scripts/release/workspace.mjs', 'pnpm-workspace.yaml',
+    ...['apps', 'packages', 'strategies', 'integrations'].flatMap(dir => [
+      ':(glob)' + dir + '/**/package.json', ':(glob)' + dir + '/**/locale/zh.json',
+    ]),
     'packages/dsh-invest/src', 'packages/dsh-invest/scripts',
-    'integrations/*/src/*', 'integrations/*/package.json',
+    'integrations/*/src/*',
   ]);
   git(['checkout-index', '--prefix=' + snapshot + '/', '-z', '--stdin'], { input });
 

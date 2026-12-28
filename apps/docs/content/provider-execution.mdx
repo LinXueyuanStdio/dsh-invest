@@ -12,7 +12,7 @@ description: 从单市场模拟盘开始实现交易执行器，声明订单和�
 ## 要改哪些文件
 
 - `src/shared/manifest.ts`　声明 `facets.execution`，定义模式、市场和执行器工厂。
-- `src/host/`　实现 `TradingExecutor`、交易规则和错误转换。模拟盘可参考 `integrations/dsh-invest-provider-tencent-finance/src/host/tencent-paper.ts`。
+- `src/host/`　实现 `TradingExecutor`、交易规则和错误转换。模拟盘可参考 [<img class="package-icon" src="../../../integrations/dsh-invest-provider-tencent-finance/icon.svg" alt="" width="20" height="20" />腾讯行情](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-tencent-finance)的 [`src/host/tencent-paper.ts`](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-tencent-finance/src/host/tencent-paper.ts)。
 - `tests/`　使用固定行情和时钟测试委托、余额、持仓与撤单。联网执行器还需要模拟上游的拒单、超时和重复回报。
 
 ## 契约

@@ -12,6 +12,7 @@ import fs from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { readWorkspacePatterns } from "../../../scripts/release/workspace.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../../..");
@@ -588,6 +589,15 @@ function parseConfigFields() {
 // ---------------------------------------------------------------------------
 
 const venues = collectVenueRows();
+// 目录还要展示 packages/*/* 下的内部包，按工作区的完整 glob 展开。
+const patterns = await readWorkspacePatterns(ROOT);
+const packages = new Map();
+for (const file of fs.globSync(patterns.map((pattern) => `${pattern}/package.json`), { cwd: ROOT })) {
+  const manifest = JSON.parse(read(file));
+  const directory = path.dirname(file).split(path.sep).join("/");
+  if (packages.has(manifest.name)) fail(file, `包名重复 ${manifest.name}`);
+  packages.set(manifest.name, { directory, name: manifest.name, private: !!manifest.private, manifest });
+}
 const manifestFields = parseVenueManifestFields();
 const actions = parseActions();
 const routes = parseRoutes();
@@ -608,14 +618,67 @@ function sections(rows, group, header, render) {
   ]);
 }
 
-const venueBody = [
-  "先找来源名称，再看它能否提供所需数据。例如要绘制历史图，就找带「K 线」的来源。标的代码里用来源 ID，插件页里按提供包查找组件。设置方法见[配置数据源](./data-sources)。",
+const repo = "https://github.com/LinXueyuanStdio/dsh-invest";
+
+// 图标和文字共用一个链接。Blume 会把相对路径指向的 SVG 发布到本站的静态资源目录。
+function packageLink(name, label, size = 20) {
+  const pkg = packages.get(name);
+  if (!pkg) fail("包目录", `未找到工作区成员 ${name}`);
+  const icon = `<img class="package-icon package-entry" src="../../../${pkg.directory}/icon.svg" alt="" width="${size}" height="${size}" loading="lazy" />`;
+  return `[${icon}${label}](${repo}/tree/main/${pkg.directory})`;
+}
+
+function packageName(pkg) {
+  if (pkg.private) return `[${inline(pkg.name)}](${repo}/blob/main/${pkg.directory}/package.json)`;
+  const tag = pkg.manifest.dsh?.releaseChannels?.join() === "next" ? " (next)" : "";
+  return `[${inline(pkg.name)}](https://www.npmjs.com/package/${pkg.name})${tag}`;
+}
+
+function packageTitle(pkg) {
+  const locale = `${pkg.directory}/locale/zh.json`;
+  const title = fs.existsSync(path.join(ROOT, locale)) && JSON.parse(read(locale)).meta?.title;
+  return cell(title || ({
+    "dsh-invest-cli": "命令行",
+    "dsh-invest-docs": "文档站",
+    "dsh-invest-shared": "表格解析",
+    "dsh-invest-broker": "券商接入",
+    "dsh-invest-history-lake": "日线行情湖",
+    "dsh-invest-executor-session-persistence-sqlite": "执行会话 SQLite 存储",
+    "dsh-invest-executor-ui": "交易组件注册",
+    "dsh-invest-executor-paper": "模拟交易",
+    "dsh-invest-ui-primitives": "通用界面组件",
+    "dsh-invest-backtest": "策略回测",
+    "dsh-invest-strategy-sdk": "策略 SDK",
+    "dsh-invest-strategy-example": "示例策略",
+  })[pkg.name] || pkg.name);
+}
+
+function packageGroup(pkg) {
+  if (pkg.private) return "工作区内部包";
+  if (pkg.directory.startsWith("integrations/")) return "数据源与交易接入";
+  if (pkg.directory.startsWith("apps/") || pkg.name === "dsh-invest") return "工作台与应用";
+  return "功能插件与共享库";
+}
+
+const packageBody = [
+  "点击图标或名称查看说明和源码。公开包的包名链接到 npm，标有 `next` 的包仅发布候选版。内部包的包名链接到仓库里的 `package.json`。",
   "",
-  "这份表按仓库里的数据源声明生成。订阅可能通过轮询实现，部分能力只适用于特定市场。交易执行器可在启动时单独接入，实际可用的交易模式请在[新建执行会话](./trading)时核对。运行时发现的 CCXT 交易所和只发布数据集的插件不在表中。",
+  "首次安装请看[快速开始](./)。按市场、来源 ID 或行情能力查找插件，请看[数据源清单](./venues)。",
+  "",
+  ...sections([...packages.values()].sort((a, b) => Number(a.private) - Number(b.private) || a.name.localeCompare(b.name, "en")),
+    packageGroup, "| 名称与说明 | 包名 |\n| --- | --- |",
+    (pkg) => `| ${packageLink(pkg.name, packageTitle(pkg), 28)} | ${packageName(pkg)} |`),
+].join("\n");
+writePage("packages.mdx", "title: 包目录\ndescription: 按功能查找工作台应用、插件、数据源和内部包的说明、源码及 npm 发布版本。\nsearch:\n  keywords: [包名, 插件列表, npm, 源码]", packageBody);
+
+const venueBody = [
+  "按来源和能力查找数据。例如要绘制历史图，就找带「K 线」的来源。点击来源查看插件说明，点击提供包查看 npm 版本。标的代码里用来源 ID，设置方法见[配置数据源](./data-sources)。",
+  "",
+  "这份表按仓库里的数据源声明生成。订阅可能通过轮询实现，部分能力只适用于特定市场。交易执行器可在启动时单独接入，实际可用的交易模式请在[新建执行会话](./trading)时核对。表中不含运行时发现的 CCXT 交易所。只发布数据集的插件请到[包目录](./packages)查找。",
   "",
   ...sections(venues, (row) => row.markets.length ? "市场行情" : "资讯与资料",
     "| 来源与 ID | 市场类型 | 能力 | 提供包 |\n| --- | --- | --- | --- |",
-    (row) => `| ${cell(row.label)} ${inline(row.id)} | ${row.markets.map(cell).join("、") || "—"} | ${cell(capabilities(row))} | ${inline(row.package)} |`),
+    (row) => `| ${packageLink(row.package, cell(row.label), 24)}<br />${inline(row.id)} | ${row.markets.map(cell).join("、") || "—"} | ${cell(capabilities(row))} | ${packageName(packages.get(row.package))} |`),
   "## 在工作台里查找",
   "",
   imageBlock("18-venues", "有配置表单的来源可以在提供商配置中搜索。"),
@@ -706,7 +769,7 @@ const routeBody = [
 writePage("http-routes.mdx", "title: HTTP 路由\ndescription: 按功能查阅 DSH 宿主的 HTTP 方法和路由路径，了解如何替换参数、查询历史行情、读取动作目录，以及哪些动作调用需要 CLI 令牌。", routeBody);
 
 const configBody = [
-  "以下字段属于核心插件 `dsh-invest`。数据提供商的密钥和网络代理另见[配置数据源](./data-sources)。",
+  `以下字段属于核心插件 ${packageLink("dsh-invest", inline("dsh-invest"))}。数据提供商的密钥和网络代理另见[配置数据源](./data-sources)。`,
   "",
   ...sections(configFields, (field) => field.editable ? "可在线修改的偏好" : "部署配置（cordis.yml）",
     "| 字段 | 取值 | 默认值 | 说明 |\n| --- | --- | --- | --- |",
@@ -717,4 +780,4 @@ const configBody = [
 ].join("\n");
 writePage("config.mdx", "title: 核心配置字段\ndescription: 查找核心插件的配置字段、取值和默认值，区分可在线修改的用户偏好与仅在 cordis.yml 中设置的日志、场景选源和执行会话恢复参数。", configBody);
 
-console.log(`gen-reference: ${venues.length} venues / ${manifestFields.length} manifest 字段 / ${actions.length} 动作 / ${routes.length} 路由 / ${configFields.length} 配置字段`);
+console.log(`gen-reference: ${packages.size} 包 / ${venues.length} venues / ${manifestFields.length} manifest 字段 / ${actions.length} 动作 / ${routes.length} 路由 / ${configFields.length} 配置字段`);

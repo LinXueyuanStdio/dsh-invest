@@ -15,7 +15,7 @@ description: 区分行情接口、图表周期表与图表工具的注册方式�
 
 ## 注册周期表
 
-参考 `integrations/dsh-invest-provider-longbridge/src/client/index.ts`。长桥插件从 `src/shared/descriptor.ts` 读取来源 ID 和周期表，通过宿主取行情，签名和账户凭据留在宿主端。
+参考 [<img class="package-icon" src="../../../integrations/dsh-invest-provider-longbridge/icon.svg" alt="" width="20" height="20" />长桥](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-longbridge)的 [`src/client/index.ts`](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-longbridge/src/client/index.ts)。长桥插件从 `src/shared/descriptor.ts` 读取来源 ID 和周期表，通过宿主取行情，签名和账户凭据留在宿主端。
 
 下面的代码演示为一个已经支持分钟和日线的示例源登记周期。把 `demo` 换成自己的来源 ID。
 

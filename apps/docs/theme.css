@@ -1,0 +1,58 @@
+/* 图标和名称共用焦点，长名称换行时仍与首行文字对齐。 */
+a:has(> img.package-icon) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  vertical-align: middle;
+  max-width: 100%;
+}
+
+a > img.package-icon {
+  flex: none;
+  margin: 0;
+  border-radius: 0;
+}
+
+/* 两张生成的目录表在窄屏上按记录阅读，保留表头给屏幕阅读器。 */
+@media (max-width: 680px) {
+  table:has(.package-entry) {
+    display: block;
+
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    tbody {
+      display: block;
+    }
+
+    tbody tr {
+      display: grid;
+      grid-template-columns: fit-content(35%) minmax(0, 1fr);
+      gap: 0.3rem 0.75rem;
+      padding: 0.75rem;
+    }
+
+    tbody td {
+      padding: 0;
+      border: 0;
+      overflow-wrap: anywhere;
+    }
+
+    td:first-child, td:last-child {
+      grid-column: 1 / -1;
+    }
+
+    td:first-child > br {
+      display: none;
+    }
+
+    td:first-child > code {
+      margin-inline-start: 0.55em;
+    }
+  }
+}

@@ -5,7 +5,7 @@ search:
   keywords: [扩展点, 插件开发, 子插件]
 ---
 
-先确定谁使用你的功能。展示已有数据可以直接开发页面。需要提供一种新数据时，再选择宿主端的注册接口。一个插件可以同时包含宿主和浏览器入口。
+在[包目录](./packages)查找现有实现，再确定谁使用你的功能。展示已有数据可以直接开发页面。需要提供一种新数据时，再选择宿主端的注册接口。一个插件可以同时包含宿主和浏览器入口。
 
 <CardGroup cols={2}>
   <Card title="新增工作台页面" icon="panels-top-left" href="./page-tabs">从「世界」应用学习导航注册、页面栈和清理。</Card>
@@ -18,11 +18,11 @@ search:
 
 | 需求 | 接口与示例 |
 | --- | --- |
-| 搜索后加载图表 | [目录与历史 K 线](./provider-catalog-history) · 腾讯行情 |
-| 给股票补充公告或简况 | [快照、报价与详情](./provider-snapshot-detail) · 巨潮资讯 |
-| 持续接收报价，断线后恢复 | [实时订阅](./provider-streams) · Binance |
-| 将历史行情下载到本地 | [历史回填](./provider-lake) · 腾讯行情 |
-| 在本地验证订单撮合和资金变化 | [交易执行器](./provider-execution) · 腾讯模拟盘 |
+| 搜索后加载图表 | [目录与历史 K 线](./provider-catalog-history) · [<img class="package-icon" src="../../../integrations/dsh-invest-provider-tencent-finance/icon.svg" alt="" width="20" height="20" />腾讯行情](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-tencent-finance) |
+| 给股票补充公告或简况 | [快照、报价与详情](./provider-snapshot-detail) · [<img class="package-icon" src="../../../integrations/dsh-invest-provider-cninfo/icon.svg" alt="" width="20" height="20" />巨潮资讯](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-cninfo) |
+| 持续接收报价，断线后恢复 | [实时订阅](./provider-streams) · [<img class="package-icon" src="../../../integrations/dsh-invest-provider-binance/icon.svg" alt="" width="20" height="20" />Binance](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-binance) |
+| 将历史行情下载到本地 | [历史回填](./provider-lake) · [<img class="package-icon" src="../../../integrations/dsh-invest-provider-tencent-finance/icon.svg" alt="" width="20" height="20" />腾讯行情](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-tencent-finance) |
+| 在本地验证订单撮合和资金变化 | [交易执行器](./provider-execution) · [<img class="package-icon" src="../../../integrations/dsh-invest-provider-tencent-finance/icon.svg" alt="" width="20" height="20" />腾讯模拟盘](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-tencent-finance) |
 
 ## 先跑一个现成示例
 
@@ -33,7 +33,7 @@ pnpm install --frozen-lockfile
 pnpm --filter dsh-invest-provider-cninfo exec vitest run tests/index.spec.ts
 ```
 
-打开 `integrations/dsh-invest-provider-cninfo/src/index.ts`，对照 `tests/index.spec.ts` 看注册结果。插件启用后应有一个 `cninfo` 来源，撤销注册后列表恢复原状。这种只补充资料的来源无需维护自己的行情目录。
+打开 [<img class="package-icon" src="../../../integrations/dsh-invest-provider-cninfo/icon.svg" alt="" width="20" height="20" />巨潮资讯](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-cninfo)的 [`src/index.ts`](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-cninfo/src/index.ts)，对照 `tests/index.spec.ts` 看注册结果。插件启用后应有一个 `cninfo` 来源，撤销注册后列表恢复原状。这种只补充资料的来源无需维护自己的行情目录。
 
 ## 确定代码运行的位置
 
@@ -43,7 +43,7 @@ pnpm --filter dsh-invest-provider-cninfo exec vitest run tests/index.spec.ts
 
 ## 接入工作台
 
-用包自己的构建脚本生成产物，再在测试环境的插件页添加**具体包目录**。确认已启用 `dsh-invest`。宿主端改动需要重启 DSH，浏览器端改动构建后刷新页面。若组合包已启用同名组件，请避免重复加载。
+用包自己的构建脚本生成产物，再在测试环境的插件页添加**具体包目录**。确认已启用 [<img class="package-icon" src="../../../packages/dsh-invest/icon.svg" alt="" width="20" height="20" />`dsh-invest`](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest)。宿主端改动需要重启 DSH，浏览器端改动构建后刷新页面。若组合包已启用同名组件，请避免重复加载。
 
 <Expandable title="查看界面示例 · 组合包中的插件组件">
   <Frame>

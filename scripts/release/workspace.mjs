@@ -8,12 +8,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-/**
- * 读一个 workspace 的成员。
- * @param root - 仓库根(绝对路径)。
- * @returns 按目录名排序的成员:目录(相对)、名字、版本、是否 private、完整清单。
- */
-export async function readWorkspace(root) {
+export async function readWorkspacePatterns(root) {
   const text = await readFile(join(root, 'pnpm-workspace.yaml'), 'utf8');
   const patterns = [];
   let inPackages = false;
@@ -30,7 +25,16 @@ export async function readWorkspace(root) {
     patterns.push(match[1]);
   }
   if (patterns.length === 0) throw new Error('pnpm-workspace.yaml: 没读到 packages 成员');
+  return patterns;
+}
 
+/**
+ * 读一个 workspace 的成员。
+ * @param root - 仓库根(绝对路径)。
+ * @returns 按目录名排序的成员:目录(相对)、名字、版本、是否 private、完整清单。
+ */
+export async function readWorkspace(root) {
+  const patterns = await readWorkspacePatterns(root);
   const directories = [];
   for (const pattern of patterns) {
     if (pattern.endsWith('/*')) {

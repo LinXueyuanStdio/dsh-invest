@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - "apps/docs/**"
+      - "apps/*/icon.svg"
+      - "packages/**/icon.svg"
+      - "strategies/*/icon.svg"
+      - "integrations/*/icon.svg"
       - "packages/dsh-invest/src/**"
       - "integrations/*/src/**"
       - "packages/dsh-invest/scripts/http-routes.mjs"

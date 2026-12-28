@@ -9,7 +9,7 @@ description: 为行情源实现实时订阅驱动，按连接键复用上游连�
 
 ## 要改哪些文件
 
-在 `src/shared/manifest.ts` 声明 `facets.stream`，在 `src/host/` 实现建连、消息解析和退订。对照核心的 `packages/dsh-invest/src/shared/invest/stream.ts`，用 `integrations/dsh-invest-provider-binance/tests/stream-driver.spec.ts` 里的模拟连接验证时序。
+在 `src/shared/manifest.ts` 声明 `facets.stream`，在 `src/host/` 实现建连、消息解析和退订。对照 [<img class="package-icon" src="../../../packages/dsh-invest/icon.svg" alt="" width="20" height="20" />核心插件](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/packages/dsh-invest)的 [`src/shared/invest/stream.ts`](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/src/shared/invest/stream.ts)，用 [<img class="package-icon" src="../../../integrations/dsh-invest-provider-binance/icon.svg" alt="" width="20" height="20" />Binance](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-binance)的 [`tests/stream-driver.spec.ts`](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-binance/tests/stream-driver.spec.ts) 里的模拟连接验证时序。
 
 ## 契约
 

@@ -20,6 +20,26 @@ assert.ok(read("provider-catalog-history/index.html").includes("notCoveredStatus
 assert.ok(read("charts.md").includes("chart.run_script"), "图表页缺少供 Agent 阅读的动作说明");
 assert.ok(!read("charts/index.html").includes("chart.run_script"), "图表动作说明不应出现在操作指南中");
 
+// 同一个包可提供多条来源。逐行核对链接及实际发布的 SVG，兼容根路径和项目子路径部署。
+const repo = "https://github.com/LinXueyuanStdio/dsh-invest";
+for (const slug of ["packages", "venues"]) {
+  const html = read(slug + "/index.html");
+  const markdown = read(slug + ".md");
+  const rows = [...html.matchAll(/<tr>\s*<td>([\s\S]*?)<\/tr>/gu)];
+  assert.ok(rows.length > 0, slug + " 缺少包列表");
+  for (const [, row] of rows) {
+    const directory = row.match(/href="[^"]+\/tree\/main\/([^"]+)"/u)?.[1];
+    assert.ok(directory && row.includes(`href="${repo}/tree/main/${directory}"`), slug + " 缺少源码链接");
+    const root = new URL("../../../" + directory + "/", import.meta.url);
+    const pkg = JSON.parse(readFileSync(new URL("package.json", root), "utf8"));
+    const link = pkg.private ? `${repo}/blob/main/${directory}/package.json` : `https://www.npmjs.com/package/${pkg.name}`;
+    assert.ok(row.includes(`href="${link}"`) && markdown.includes(link), pkg.name + " 包链接不匹配");
+    const icon = row.match(/<img\b[^>]*src="[^"]*?\/(blume-assets\/content\/[^"]+\.svg)"/u)?.[1];
+    assert.ok(icon && markdown.includes(icon), pkg.name + " 缺少本地图标");
+    assert.equal(read(icon), readFileSync(new URL("icon.svg", root), "utf8"), pkg.name + " 图标不匹配");
+  }
+}
+
 // Blume 以 TypeScript 源码导出搜索实现。Node 不自动剥离 node_modules
 // 下的类型，加载时只处理 blume/search 下的模块，不引入另一套搜索逻辑。
 const searchDir = new URL(".", import.meta.resolve("blume/search/orama-index.ts")).href;
@@ -36,6 +56,7 @@ hook.deregister();
 const db = await buildOramaIndex(pages, "zh");
 const queries = [
   ["安装", "/"],
+  ["包目录", "/packages"],
   ["行情", "/workspace"],
   ["数据源", "/data-sources"],
   ["K 线", "/charts"],

@@ -14,10 +14,10 @@ search:
 
 | 想看什么 | 可以先试 | 还要核对什么 |
 | --- | --- | --- |
-| A 股和 ETF | 腾讯行情 | 代码、证券类别和周期 |
-| 港股或美股 | Yahoo 港股、Yahoo 美股 | 上市市场和交易时段 |
-| 加密资产 | Binance | 现货、永续等合约类型 |
-| 公司公告 | 巨潮资讯 | 从相应股票的详情页查看 |
+| A 股和 ETF | [<img class="package-icon" src="../../../integrations/dsh-invest-provider-tencent-finance/icon.svg" alt="" width="20" height="20" />腾讯行情](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-tencent-finance) | 代码、证券类别和周期 |
+| 港股或美股 | [<img class="package-icon" src="../../../integrations/dsh-invest-provider-yahoo/icon.svg" alt="" width="20" height="20" />Yahoo 港股与美股](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-yahoo) | 上市市场和交易时段 |
+| 加密资产 | [<img class="package-icon" src="../../../integrations/dsh-invest-provider-binance/icon.svg" alt="" width="20" height="20" />Binance](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-binance) | 现货、永续等合约类型 |
+| 公司公告 | [<img class="package-icon" src="../../../integrations/dsh-invest-provider-cninfo/icon.svg" alt="" width="20" height="20" />巨潮资讯](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-cninfo) | 从相应股票的详情页查看 |
 
 [数据源清单](./venues)列出各来源由哪个插件提供、能提供哪些数据。要确认是否安装，到 **DSH → 插件** 查看组件。**提供商配置只列出有配置表单的服务**，公开源没有出现在这里也可以正常工作。
 
@@ -33,7 +33,7 @@ search:
   ![提供商选择器和密钥输入框](./_screenshots/02-data-sources.png)
 </Frame>
 
-常用的申请入口有 [理杏仁](https://www.lixinger.com/open/api/token)、[TuShare](https://tushare.pro/user/token)、[长桥](https://open.longbridge.com/)、[Infoway](https://docs.infoway.io/getting-started/api-key-application)、[FMP](https://site.financialmodelingprep.com/developer/docs)、[Finnhub](https://finnhub.io/register) 和 [Alpaca](https://app.alpaca.markets/signup)。同一服务可能按市场、接口或时间范围分别授权。
+常用的申请入口有 [<img class="package-icon" src="../../../integrations/dsh-invest-provider-lixinger/icon.svg" alt="" width="20" height="20" />理杏仁](https://www.lixinger.com/open/api/token)、[<img class="package-icon" src="../../../integrations/dsh-invest-provider-tushare/icon.svg" alt="" width="20" height="20" />TuShare](https://tushare.pro/user/token)、[<img class="package-icon" src="../../../integrations/dsh-invest-provider-longbridge/icon.svg" alt="" width="20" height="20" />长桥](https://open.longbridge.com/)、[<img class="package-icon" src="../../../integrations/dsh-invest-provider-infoway/icon.svg" alt="" width="20" height="20" />Infoway](https://docs.infoway.io/getting-started/api-key-application)、[<img class="package-icon" src="../../../integrations/dsh-invest-provider-fmp/icon.svg" alt="" width="20" height="20" />FMP](https://site.financialmodelingprep.com/developer/docs)、[<img class="package-icon" src="../../../integrations/dsh-invest-provider-finnhub/icon.svg" alt="" width="20" height="20" />Finnhub](https://finnhub.io/register) 和 [<img class="package-icon" src="../../../integrations/dsh-invest-provider-alpaca/icon.svg" alt="" width="20" height="20" />Alpaca](https://app.alpaca.markets/signup)。同一服务可能按市场、接口或时间范围分别授权。
 
 要接入交易所账户，去 **设置 → 交易账户** 管理连接。连接探测成功后，支持的行情能力也可能出现在数据源列表里。
 
@@ -43,11 +43,11 @@ search:
 
 | 服务 | 变量名 | 用途 |
 | --- | --- | --- |
-| [Polygon](https://polygon.io/dashboard/api-keys) | `POLYGON_API_KEY` | 美股行情 |
-| [Twelve Data](https://twelvedata.com/account/api-keys) | `TWELVEDATA_API_KEY` | 美股和外汇 |
-| [Tiingo](https://www.tiingo.com/account/api/token) | `TIINGO_API_KEY` | 美股和外汇 |
-| [J-Quants](https://jpx.gitbook.io/j-quants-ja) | `JQUANTS_API_KEY` | 日股日线，JPX 目录可单独使用 |
-| [data.go.kr](https://www.data.go.kr) | `DATA_GO_KR_KEY` | 韩股日线，使用 Decoding 格式的服务密钥 |
+| [<img class="package-icon" src="../../../integrations/dsh-invest-provider-polygon/icon.svg" alt="" width="20" height="20" />Polygon](https://polygon.io/dashboard/api-keys) | `POLYGON_API_KEY` | 美股行情 |
+| [<img class="package-icon" src="../../../integrations/dsh-invest-provider-twelvedata/icon.svg" alt="" width="20" height="20" />Twelve Data](https://twelvedata.com/account/api-keys) | `TWELVEDATA_API_KEY` | 美股和外汇 |
+| [<img class="package-icon" src="../../../integrations/dsh-invest-provider-tiingo/icon.svg" alt="" width="20" height="20" />Tiingo](https://www.tiingo.com/account/api/token) | `TIINGO_API_KEY` | 美股和外汇 |
+| [<img class="package-icon" src="../../../integrations/dsh-invest-provider-jpx/icon.svg" alt="" width="20" height="20" />J-Quants](https://jpx.gitbook.io/j-quants-ja) | `JQUANTS_API_KEY` | 日股日线，JPX 目录可单独使用 |
+| [<img class="package-icon" src="../../../integrations/dsh-invest-provider-krx/icon.svg" alt="" width="20" height="20" />data.go.kr](https://www.data.go.kr) | `DATA_GO_KR_KEY` | 韩股日线，使用 Decoding 格式的服务密钥 |
 
 通过工作区凭据读取的字段会先查工作区 `.env`，再查启动环境，最后查全局凭据。更新表单后仍提示密钥失效，可以检查前两处有没有旧值。按交易账户单独保存的凭据另有记录。
 

@@ -53,7 +53,7 @@ export default defineConfig({
   },
   navigation: {
     sidebar: [
-      { label: "开始使用", icon: "rocket", items: ["/", "/workspace", "/faq"] },
+      { label: "开始使用", icon: "rocket", items: ["/", "/workspace", "/packages", "/faq"] },
       { label: "看盘与研究", icon: "chart-candlestick", items: ["/data-sources", "/venues", "/watchlist", "/charts"] },
       { label: "提醒与交易", icon: "bell", items: ["/automation", "/trading"] },
       { label: "数据与隐私", icon: "shield-check", items: ["/privacy", "/compliance"] },

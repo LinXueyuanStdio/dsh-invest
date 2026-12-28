@@ -20,8 +20,8 @@ const SPECS = path.join(ROOT, 'e2e/docs');
 const problems = [];
 const fail = (message) => problems.push(message);
 
-/** 法务、合规与数据链路页没有可截的界面，不适用「每页一张图」。 */
-const NO_SCREENSHOT = new Set(['compliance.mdx', 'privacy.mdx', 'data-flow.mdx']);
+/** 纯参考页没有可截的界面，包目录直接展示各包的 SVG。 */
+const NO_SCREENSHOT = new Set(['compliance.mdx', 'privacy.mdx', 'data-flow.mdx', 'packages.mdx']);
 
 const pages = fs.readdirSync(CONTENT).filter((name) => name.endsWith('.mdx')).sort();
 const specs = fs.readdirSync(SPECS).filter((name) => /^\d+-[a-z0-9-]+\.spec\.ts$/u.test(name)).sort();

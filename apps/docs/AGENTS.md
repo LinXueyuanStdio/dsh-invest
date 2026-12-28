@@ -27,9 +27,10 @@ DSH_E2E_PATH=e2e/docs pnpm run e2e:run
 
 ## 生成文件不要手改
 
-`content/` 根目录的这五个文件由 `scripts/gen-reference.mjs` 生成：
+`content/` 根目录的以下文件由 `scripts/gen-reference.mjs` 生成：
 
 ```text
+packages.mdx
 venues.mdx
 provider-manifest-fields.mdx
 actions.mdx
@@ -86,5 +87,5 @@ pnpm --filter dsh-invest-docs check:reference
 
 - 不要动 `docs/`。
 - 不要在 `apps/docs` 建第二份 lockfile；依赖只加 `blume`，版本精确。
-- 不要手改五个生成文件。
+- 不要手改生成文件。
 - 不要为了站点改根 `package.json`、`pnpm-workspace.yaml` 或 `check:all`。
