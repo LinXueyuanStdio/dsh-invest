@@ -125,6 +125,7 @@ describe('Binance paper 执行器', () => {
     });
     const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(999.7, 10);
+    expect(snapshot.maintenanceMargin).toBeCloseTo(3, 10);
     expect(snapshot.equity).toBeCloseTo(999.7, 10);
     expect(snapshot.positions).toEqual([{
       instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },

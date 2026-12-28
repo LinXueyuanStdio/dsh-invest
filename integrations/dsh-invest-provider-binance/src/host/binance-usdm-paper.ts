@@ -264,6 +264,7 @@ export interface BinanceUsdmPaperExecutor extends TradingExecutor {
 
 /** 一次账户快照。 */
 export interface UsdmSnapshot extends PaperMargin {
+  readonly maintenanceMargin: number;
   readonly effectivePositionMode: 'one-way';
   readonly cash: number;
   readonly positions: readonly HoldingView[];
@@ -292,6 +293,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
   /** 账户级只读数据按 symbol 缓存；没有 accountData 时使用上面的 preset。 */
   const feeRates = new Map<string, PaperAccountFees>();
   const brackets = new Map<string, PaperLeverageBracket>();
+  const maintenanceRate = (symbol: string) => (brackets.get(symbol)?.maintenanceMarginBps ?? maintenanceMarginBps) / 10_000;
   const books = new Map<string, PerpExecutorSessionBook>();
   const marks = new Map<string, { readonly at: number; readonly price: number }>();
   /** 每个标的只提醒一次：有持仓、跨过结算点，却拿不到任何资金费记录。 */
@@ -586,15 +588,28 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     return { ...fillOf(book, order), ...protectFill(book, order, qty, price, at, held, book.positions[symbol]?.qty ?? 0) };
   }
 
+  // The reported price and liquidation check must use the same maintenance rate.
+  function singlePositionLiquidationPrice(qty: number, avgPrice: number, cash: number, rate: number) {
+    const denominator = qty - Math.abs(qty) * rate;
+    if (!denominator) return undefined;
+    const price = (qty * avgPrice - cash) / denominator;
+    return Number.isFinite(price) && price > 0 ? price : undefined;
+  }
+
   async function snapshotOfBook(book: PerpExecutorSessionBook, account: TradingAccount): Promise<UsdmSnapshot> {
     await settleFunding(book, now());
     let unrealized = 0;
+    let maintenanceMargin = 0;
+    let singlePositionRate = 0;
     const positions: HoldingView[] = [];
     for (const [symbol, position] of Object.entries(book.positions)) {
       if (position.qty === 0) continue;
       const mark = await markOf(symbol, position.avgPrice);
       const notional = Math.abs(position.qty) * mark;
       unrealized += position.qty * (mark - position.avgPrice);
+      const rate = maintenanceRate(symbol);
+      if (!positions.length) singlePositionRate = rate;
+      maintenanceMargin += notional * rate;
       positions.push({
         instrument: {
           venue: options.venue,
@@ -616,12 +631,8 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
      */
     const only = positions.length === 1 ? positions[0] : undefined;
     if (only !== undefined) {
-      const qty = only.qty;
-      const denominator = qty - Math.abs(qty) * (maintenanceMarginBps / 10_000);
-      const price = denominator === 0 ? undefined : (qty * only.avgPrice - book.cash) / denominator;
-      if (price !== undefined && Number.isFinite(price) && price > 0) {
-        positions[0] = { ...only, liquidationPrice: price };
-      }
+      const price = singlePositionLiquidationPrice(only.qty, only.avgPrice, book.cash, singlePositionRate);
+      if (price !== undefined) positions[0] = { ...only, liquidationPrice: price };
     }
     const equity = book.cash + unrealized;
     return {
@@ -629,6 +640,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       cash: book.cash,
       positions,
       equity,
+      maintenanceMargin,
       ...paperMarginOf(book, equity, account.leverage, symbol => brackets.get(symbol)?.maxLeverage ?? MAX_LEVERAGE),
       realizedPnl: book.realizedPnl,
       fees: book.fees,
@@ -905,7 +917,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       for (const [symbol, position] of Object.entries(book.positions)) {
         if (position.qty === 0) continue;
         const mark = await markOf(symbol, position.avgPrice);
-        const rate = (brackets.get(symbol)?.maintenanceMarginBps ?? maintenanceMarginBps) / 10_000;
+        const rate = maintenanceRate(symbol);
         equity += position.qty * (mark - position.avgPrice);
         maintenance += Math.abs(position.qty) * mark * rate;
         entries.push({ symbol, position, mark });
@@ -919,14 +931,6 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         0,
       );
       const badDebt = Math.max(0, fees - equity);
-      const liquidationPriceOf = (position: PerpPositionState): number | undefined => {
-        if (entries.length !== 1) return undefined;
-        const rate = (brackets.get(entries[0]!.symbol)?.maintenanceMarginBps ?? maintenanceMarginBps) / 10_000;
-        const denominator = position.qty - Math.abs(position.qty) * rate;
-        if (denominator === 0) return undefined;
-        const price = (position.qty * position.avgPrice - book.cash) / denominator;
-        return Number.isFinite(price) && price > 0 ? price : undefined;
-      };
       let realized = 0;
       const effects: TradingEffect[] = entries.map((entry, index) => {
         const { position, mark, symbol } = entry;
@@ -946,7 +950,8 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         );
         if (index === 0 && badDebt) book.ledger.push({ ledgerEntryId: liquidationId + ':debt', type: 'bad-debt',
           time: at, amount: String(badDebt), currency: 'USDT', instrument });
-        const liquidationPrice = liquidationPriceOf(position);
+        const liquidationPrice = entries.length === 1
+          ? singlePositionLiquidationPrice(position.qty, position.avgPrice, book.cash, maintenanceRate(symbol)) : undefined;
         return {
           kind: 'liquidation',
           effectId: `liq:${options.id}:${executorSessionId}:${instrument.ticker}:${position.openedSeq}`,
@@ -999,7 +1004,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       const cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
         ? account.balance
         : 10_000;
-      return { effectivePositionMode: 'one-way', cash, positions: [], equity: cash, availableCash: cash, margin: 0, frozenCash: 0, realizedPnl: 0, fees: 0, funding: 0 };
+      return { effectivePositionMode: 'one-way', cash, positions: [], equity: cash, availableCash: cash, margin: 0, maintenanceMargin: 0, frozenCash: 0, realizedPnl: 0, fees: 0, funding: 0 };
     },
 
     async snapshotExecutorSession(account, executorSessionId) {
