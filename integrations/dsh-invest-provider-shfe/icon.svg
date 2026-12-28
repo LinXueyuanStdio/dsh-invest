@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="dsh-invest-provider-shfe" viewBox="0 0 100 100" width="128" height="128">
+<rect width="100" height="100" rx="22" fill="#fff"/>
+<g fill="none"><g transform="rotate(0 50 50)"><path fill="#4873ff" fill-rule="evenodd" d="M20 46 40 11H63L69 21H46L26 56Z"/></g><g transform="rotate(60 50 50)"><path fill="#006296" fill-rule="evenodd" d="M20 46 40 11H63L69 21H46L26 56Z"/></g><g transform="rotate(120 50 50)"><path fill="#4873ff" fill-rule="evenodd" d="M20 46 40 11H63L69 21H46L26 56Z"/></g><g transform="rotate(180 50 50)"><path fill="#006296" fill-rule="evenodd" d="M20 46 40 11H63L69 21H46L26 56Z"/></g><g transform="rotate(240 50 50)"><path fill="#4873ff" fill-rule="evenodd" d="M20 46 40 11H63L69 21H46L26 56Z"/></g><g transform="rotate(300 50 50)"><path fill="#006296" fill-rule="evenodd" d="M20 46 40 11H63L69 21H46L26 56Z"/></g></g>
+<rect x=".5" y=".5" width="99" height="99" rx="21.5" fill="none" stroke="#152349" stroke-opacity=".08"/>
+</svg>

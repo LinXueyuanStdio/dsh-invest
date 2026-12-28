@@ -1,5 +1,6 @@
 {
   "name": "dsh-invest-provider-sge",
+  "icon": "icon.svg",
   "description": "上海黄金交易所金 / 银现货的日线（开高低收，元/克 或 元/千克）；无需 API Key，免费；可选。 | SGE gold and silver spot daily OHLC in CNY per gram or per kilogram; no API key needed, free; optional.",
   "version": "0.5.13",
   "type": "module",
@@ -16,6 +17,7 @@
     }
   },
   "files": [
+    "icon.svg",
     "lib/index.js",
     "cordis.patch.yml",
     "locale/*.json",

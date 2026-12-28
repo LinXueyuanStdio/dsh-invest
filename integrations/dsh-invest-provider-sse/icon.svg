@@ -1,6 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
-  <rect x="1" y="1" width="30" height="30" rx="8" fill="#B45309"/>
-  <g stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M8 23h16M9 23V13h14v10M12.5 13v10M16 13v10M19.5 13v10M8 13l8-4 8 4"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="dsh-invest-provider-sse" viewBox="0 0 100 100" width="128" height="128">
+<rect width="100" height="100" rx="22" fill="#fff"/>
+<g fill="none"><defs><linearGradient id="g" x2="1" y2="0"><stop stop-color="#750000"/><stop offset="1" stop-color="#cf0000"/></linearGradient></defs><circle cx="50" cy="50" r="44" fill="url(#g)"/><path fill="#fff" fill-rule="evenodd" d="M5 56H25C33 56 40 30 52 30H91L94 36H59C47 36 40 62 29 62H5ZM5 66H36C46 66 54 40 65 40H95V46H71C61 46 53 72 42 72H5ZM59 72 75 50H95V55H81L78 59H94V63H75L72 67H93V72Z"/></g>
+<rect x=".5" y=".5" width="99" height="99" rx="21.5" fill="none" stroke="#152349" stroke-opacity=".08"/>
 </svg>

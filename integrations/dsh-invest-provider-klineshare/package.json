@@ -1,5 +1,6 @@
 {
   "name": "dsh-invest-provider-klineshare",
+  "icon": "icon.svg",
   "description": "KlineShare A 股 / ETF 行情",
   "version": "0.3.13",
   "type": "module",
@@ -35,6 +36,7 @@
     }
   },
   "files": [
+    "icon.svg",
     "lib/index.js",
     "lib/client.js",
     "cordis.patch.yml",

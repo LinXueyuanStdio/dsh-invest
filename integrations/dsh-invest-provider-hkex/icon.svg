@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="dsh-invest-provider-hkex" viewBox="0 0 100 100" width="128" height="128">
+<rect width="100" height="100" rx="22" fill="#fff"/>
+<g fill="none"><path fill="#f4364b" fill-rule="evenodd" d="M15 11A39 39 0 0 1 15 89V73A23 23 0 0 0 15 27Z"/><path fill="#13426b" fill-rule="evenodd" d="M85 11A39 39 0 0 0 85 89V73A23 23 0 0 1 85 27Z"/></g>
+<rect x=".5" y=".5" width="99" height="99" rx="21.5" fill="none" stroke="#152349" stroke-opacity=".08"/>
+</svg>

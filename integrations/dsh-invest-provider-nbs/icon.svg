@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="dsh-invest-provider-nbs" viewBox="0 0 100 100" width="128" height="128">
+<rect width="100" height="100" rx="22" fill="#fff"/>
+<g fill="none"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#004da5"/><stop offset="1" stop-color="#7b92bd"/></linearGradient></defs><path fill="url(#g)" fill-rule="evenodd" d="M48 8Q8 23 10 68Q14 85 42 85Q10 72 46 39ZM52 92Q92 77 90 32Q86 15 58 15Q90 28 54 61Z"/></g>
+<rect x=".5" y=".5" width="99" height="99" rx="21.5" fill="none" stroke="#152349" stroke-opacity=".08"/>
+</svg>

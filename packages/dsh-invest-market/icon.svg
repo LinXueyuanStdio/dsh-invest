@@ -1,5 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
-  <path d="M2 13.2V2.8M2 13.2h12" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
-  <path d="M4.2 10.2 6.8 7.4l2.2 1.8 3.2-4.4" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="12.2" cy="4.8" r="1" fill="currentColor"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="dsh-invest-market">
+<defs>
+  <linearGradient id="tile" x2=".75" y2="1"><stop stop-color="#effffb"/><stop offset="1" stop-color="#c8f5ec"/></linearGradient>
+  <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="11" y1="6" x2="21" y2="26"><stop stop-color="#009e89"/><stop offset="1" stop-color="#006a68"/></linearGradient>
+</defs>
+<rect width="32" height="32" rx="7" fill="url(#tile)"/>
+<rect x=".25" y=".25" width="31.5" height="31.5" rx="6.75" fill="none" stroke="#006a68" stroke-opacity=".065" stroke-width=".5"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="#006a68" stroke-width="2" d="M8 13V25M24 5V17"/><path stroke="#009e89" stroke-width="2" d="M16 7V23"/><rect x="5.3" y="15" width="5.4" height="7" rx="1.4" fill="url(#ink)"/><rect x="13.3" y="10" width="5.4" height="10" rx="1.5" fill="#32d4ae"/><rect x="21.3" y="7" width="5.4" height="8" rx="1.4" fill="url(#ink)"/></g>
 </svg>

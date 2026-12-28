@@ -1,5 +1,6 @@
 {
   "name": "dsh-invest-provider-saxo",
+  "icon": "icon.svg",
   "description": "盛宝 · 美元股票 · 使用 UIC。测试与实盘账户，支持限价委托。 | Saxo · USD stocks · UIC. Test and live accounts with limit orders.",
   "version": "0.1.3",
   "type": "module",
@@ -16,6 +17,7 @@
     }
   },
   "files": [
+    "icon.svg",
     "lib/index.js",
     "cordis.patch.yml",
     "locale/*.json",

@@ -1,4 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">
-  <rect x="1.75" y="3" width="12.5" height="11.25" rx="2"/>
-  <path d="M5 1.5v3m6-3v3M2 6.75h12M5 10.75l1.75 1.5L10 9"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="dsh-invest-calendar">
+<defs>
+  <linearGradient id="tile" x2=".75" y2="1"><stop stop-color="#fff5f5"/><stop offset="1" stop-color="#ffdce2"/></linearGradient>
+  <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="11" y1="6" x2="21" y2="26"><stop stop-color="#f3395c"/><stop offset="1" stop-color="#b41846"/></linearGradient>
+</defs>
+<rect width="32" height="32" rx="7" fill="url(#tile)"/>
+<rect x=".25" y=".25" width="31.5" height="31.5" rx="6.75" fill="none" stroke="#b41846" stroke-opacity=".065" stroke-width=".5"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="8" width="20" height="18" rx="3" fill="url(#ink)"/><rect x="8.5" y="14" width="15" height="9.5" rx="1" fill="#ffffff"/><path stroke="#b41846" stroke-width="2.6" d="M11 6V10M21 6V10"/><rect x="16.5" y="16" width="5" height="5" rx="1.2" fill="#f3395c"/></g>
 </svg>

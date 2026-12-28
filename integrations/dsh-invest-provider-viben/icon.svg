@@ -1,6 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
-  <rect x="1" y="1" width="30" height="30" rx="8" fill="#BE185D"/>
-  <g stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="13" cy="13" r="3"/><path d="M8.5 22c0-3 2-4.6 4.5-4.6s4.5 1.6 4.5 4.6"/><circle cx="21" cy="12" r="2.2"/><path d="M19 17.5c2.2 0 3.5 1.5 3.5 3.5"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="dsh-invest-provider-viben" viewBox="0 0 100 100" width="128" height="128">
+<rect width="100" height="100" rx="22" fill="url(#g)"/>
+<g fill="none"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#f9b911"/><stop offset="1" stop-color="#1ab5a7"/></linearGradient></defs><path stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" d="M28 31 15 50 28 69M39 31 50 64 61 31M72 31 85 50 72 69"/></g>
+<rect x=".5" y=".5" width="99" height="99" rx="21.5" fill="none" stroke="#152349" stroke-opacity=".08"/>
 </svg>

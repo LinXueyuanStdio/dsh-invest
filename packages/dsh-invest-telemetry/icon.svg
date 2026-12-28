@@ -1,6 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
-  <rect x="1" y="1" width="30" height="30" rx="8" fill="#1D4ED8"/>
-  <g stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M7 20.5h4.2l2.6-7 3.1 11 2.7-8.4 1.6 4.4H25"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="dsh-invest-telemetry">
+<defs>
+  <linearGradient id="tile" x2=".75" y2="1"><stop stop-color="#f3f7ff"/><stop offset="1" stop-color="#dfe7f4"/></linearGradient>
+  <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="11" y1="6" x2="21" y2="26"><stop stop-color="#4b648d"/><stop offset="1" stop-color="#26375c"/></linearGradient>
+</defs>
+<rect width="32" height="32" rx="7" fill="url(#tile)"/>
+<rect x=".25" y=".25" width="31.5" height="31.5" rx="6.75" fill="none" stroke="#26375c" stroke-opacity=".065" stroke-width=".5"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="3" fill="url(#ink)"/><path stroke="#4b648d" stroke-width="2.6" d="M11.5 11Q7 16 11.5 21M20.5 11Q25 16 20.5 21"/><path stroke="#86a8d8" stroke-width="2.3" d="M8 7.5Q0.5 16 8 24.5M24 7.5Q31.5 16 24 24.5"/></g>
 </svg>

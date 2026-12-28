@@ -1,5 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
-  <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.2"/>
-  <path d="M8 4.4V8l2.5 1.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M3.2 2.6 4.4 1.8M12.8 2.6 11.6 1.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="dsh-invest-schedule">
+<defs>
+  <linearGradient id="tile" x2=".75" y2="1"><stop stop-color="#effffb"/><stop offset="1" stop-color="#c8f5ec"/></linearGradient>
+  <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="11" y1="6" x2="21" y2="26"><stop stop-color="#009e89"/><stop offset="1" stop-color="#006a68"/></linearGradient>
+</defs>
+<rect width="32" height="32" rx="7" fill="url(#tile)"/>
+<rect x=".25" y=".25" width="31.5" height="31.5" rx="6.75" fill="none" stroke="#006a68" stroke-opacity=".065" stroke-width=".5"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="url(#ink)" stroke-width="2.6" d="M24 10A10 10 0 1 0 26 17"/><path fill="#009e89" fill-rule="evenodd" d="M25.5 4.5V13H17Z"/><path stroke="#009e89" stroke-width="2.6" d="M16 11V16L20 19"/></g>
 </svg>

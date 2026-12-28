@@ -1,5 +1,6 @@
 {
   "name": "dsh-invest-provider-forex-factory",
+  "icon": "icon.svg",
   "description": "本周全球经济日历，含时间、国家、影响级别、预期与前值；无需 API Key，免费；可选。 | This week's global economic calendar with time, country, impact level, forecast and previous values; no API key needed, free; optional.",
   "version": "0.6.13",
   "type": "module",
@@ -16,6 +17,7 @@
     }
   },
   "files": [
+    "icon.svg",
     "lib/index.js",
     "cordis.patch.yml",
     "locale/*.json",

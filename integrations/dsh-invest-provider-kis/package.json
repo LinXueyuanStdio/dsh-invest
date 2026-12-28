@@ -1,5 +1,6 @@
 {
   "name": "dsh-invest-provider-kis",
+  "icon": "icon.svg",
   "description": "韩国投资证券 · 韩股 · KIS Open API。测试与实盘账户，支持限价委托。 | Korea Investment · Korean equities · KIS Open API. Test and live accounts with limit orders.",
   "version": "0.1.3",
   "type": "module",
@@ -16,6 +17,7 @@
     }
   },
   "files": [
+    "icon.svg",
     "lib/index.js",
     "cordis.patch.yml",
     "locale/*.json",

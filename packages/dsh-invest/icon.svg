@@ -1,14 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="dsh-invest">
-  <rect width="128" height="128" rx="26" fill="#0f172a"/>
-  <g fill="none" stroke="#4d6bfe" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M24 96 52 62l22 22 30-44"/>
-  </g>
-  <g fill="none" stroke="#7dd3a0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M88 40h16v16"/>
-  </g>
-  <g fill="#4d6bfe" opacity="0.55">
-    <circle cx="24" cy="96" r="7"/>
-    <circle cx="52" cy="62" r="7"/>
-    <circle cx="74" cy="84" r="7"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="dsh-invest">
+<defs>
+  <linearGradient id="tile" x2=".75" y2="1"><stop stop-color="#f1f8ff"/><stop offset="1" stop-color="#dce7ff"/></linearGradient>
+  <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="11" y1="6" x2="21" y2="26"><stop stop-color="#316afa"/><stop offset="1" stop-color="#193ac2"/></linearGradient>
+</defs>
+<rect width="32" height="32" rx="7" fill="url(#tile)"/>
+<rect x=".25" y=".25" width="31.5" height="31.5" rx="6.75" fill="none" stroke="#193ac2" stroke-opacity=".065" stroke-width=".5"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="#60b2ff" stroke-width="2.6" d="M6 20.5 16 26 26 20.5"/><path stroke="#316afa" stroke-width="2.6" d="M6 16 16 21.5 26 16"/><path fill="url(#ink)" fill-rule="evenodd" d="M5 11.5 16 5.5 27 11.5 16 17.5Z M12 11.5 16 9.3 20 11.5 16 13.7Z"/></g>
 </svg>

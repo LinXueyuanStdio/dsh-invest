@@ -1,5 +1,6 @@
 {
   "name": "dsh-invest-provider-pbc",
+  "icon": "icon.svg",
   "description": "中国人民银行社会融资规模增量（月度，亿元）；无需 API Key，免费；可选。 | PBC monthly aggregate financing to the real economy (100 million CNY); no API key needed, free; optional.",
   "version": "0.5.14",
   "type": "module",
@@ -16,6 +17,7 @@
     }
   },
   "files": [
+    "icon.svg",
     "lib/index.js",
     "cordis.patch.yml",
     "locale/*.json",

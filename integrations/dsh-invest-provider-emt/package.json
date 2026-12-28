@@ -1,5 +1,6 @@
 {
   "name": "dsh-invest-provider-emt",
+  "icon": "icon.svg",
   "description": "东方财富证券 EMT · A 股 · C++ SDK。测试与实盘账户，支持限价委托。 | East Money EMT · A shares · C++ SDK. Test and live accounts with limit orders.",
   "version": "0.1.3",
   "type": "module",
@@ -16,6 +17,7 @@
     }
   },
   "files": [
+    "icon.svg",
     "lib/index.js",
     "cordis.patch.yml",
     "locale/*.json",

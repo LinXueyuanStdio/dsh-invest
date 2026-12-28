@@ -1,6 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
-  <rect x="1.8" y="2.2" width="12.4" height="11.6" rx="1.4" stroke="currentColor" stroke-width="1.2"/>
-  <circle cx="5.1" cy="5.9" r="1.05" fill="currentColor"/>
-  <circle cx="10.9" cy="10.1" r="1.05" fill="currentColor"/>
-  <path d="M5.9 6.8 10 9.4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="dsh-invest-canvas">
+<defs>
+  <linearGradient id="tile" x2=".75" y2="1"><stop stop-color="#fff5fd"/><stop offset="1" stop-color="#ffdcf3"/></linearGradient>
+  <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="11" y1="6" x2="21" y2="26"><stop stop-color="#e73898"/><stop offset="1" stop-color="#ad166a"/></linearGradient>
+</defs>
+<rect width="32" height="32" rx="7" fill="url(#tile)"/>
+<rect x=".25" y=".25" width="31.5" height="31.5" rx="6.75" fill="none" stroke="#ad166a" stroke-opacity=".065" stroke-width=".5"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="#e73898" stroke-width="2.6" d="M9 11V21H23V11"/><rect x="5" y="6" width="8.5" height="8.5" rx="2.2" fill="url(#ink)"/><rect x="18" y="17" width="9" height="9" rx="2.2" fill="url(#ink)"/><rect x="20" y="6" width="6.5" height="6.5" rx="2" fill="#fc86c8"/></g>
 </svg>

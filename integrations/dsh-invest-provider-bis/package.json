@@ -1,5 +1,6 @@
 {
   "name": "dsh-invest-provider-bis",
+  "icon": "icon.svg",
   "description": "国际清算银行的政策利率、信贷/GDP 缺口、住宅价格指数与实际有效汇率；无需 API Key，免费；可选。 | BIS policy rates, credit-to-GDP gaps, residential property prices and real effective exchange rates; no API key needed, free; optional.",
   "version": "0.6.13",
   "type": "module",
@@ -16,6 +17,7 @@
     }
   },
   "files": [
+    "icon.svg",
     "lib/index.js",
     "cordis.patch.yml",
     "locale/*.json",
