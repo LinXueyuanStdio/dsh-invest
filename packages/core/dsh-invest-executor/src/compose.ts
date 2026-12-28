@@ -37,6 +37,7 @@ export interface ComposeExecutor {
   executors(): readonly ExecutorSummary[];
   executorOf(target: ActionTarget): Executor | undefined;
   inbox(): readonly InboxItem[];
+  admissionOrderOf?(actionId: string): number | undefined;
   claim(admission: ClaimableAdmission): readonly InboxItem[];
   submit(call: ActionCall): Promise<{ actionId: string; status: 'queued' }>;
   runOwn(call: ActionCall): Promise<OwnActionResult>;
@@ -109,17 +110,19 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
   const byId = new Map(options.executors.map((executor) => [executor.executorId, executor]));
   const ownHandlers = new Map(options.ownActions.map((action) => [action.descriptor.name, action]));
   const composeItems: InboxItem[] = [...restoreInboxItems(options.restore ?? [], { kind: 'compose' })];
-  const known = new Set<string>();
-  const ids = new Set<string>();
+  const admissionOrder = new Map<string, number>();
   const results = new Set<string>();
-  for (const item of options.restore ?? []) { known.add(item.actionId); ids.add(item.actionId); }
-  let admissionSeq = composeItems.at(-1)?.seq ?? 0;
+  let admissionSeq = 0;
+  for (const item of options.restore ?? []) {
+    admissionOrder.set(item.actionId, item.seq);
+    admissionSeq = Math.max(admissionSeq, item.seq);
+  }
+  let admissionTail = Promise.resolve();
   let closed = false;
   /** 未准入的调用也留一条 action/rejected，别让「被拒绝」只活在 HTTP 500 里。 */
   async function reject(call: ActionCall, reason: string): Promise<void> {
     // 被拒绝的 actionId 也要记住：否则同一个 id 重试时会再写一条 action/call。
-    known.add(call.actionId);
-    ids.add(call.actionId);
+    if (!admissionOrder.has(call.actionId)) admissionOrder.set(call.actionId, ++admissionSeq);
     if (call.target === undefined || call.target === null) return;
     if (call.target.kind !== 'compose' && call.target.kind !== 'executor') return;
     try {
@@ -134,6 +137,88 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
       // 日志写不进去时仍以原错误为准，不把 reject 的失败盖到调用方身上。
     }
   }
+  async function admit(call: ActionCall): Promise<{ actionId: string; status: 'queued' }> {
+    if (closed) throw new ComposeError('closed', 'compose');
+    try {
+      assertActionCallTarget(call);
+    } catch (error) {
+      if (error instanceof ActionSetError) {
+        await reject(call, error.code);
+        throw asComposeError(error);
+      }
+      throw error;
+    }
+    if (call.admission !== 'immediate' && call.admission !== 'next-step' && call.admission !== 'next-turn' && call.admission !== 'inject') {
+      await reject(call, 'bad-admission');
+      throw new ComposeError('bad-admission', String(call.admission));
+    }
+    if (!hasAgentSession(call)) {
+      await reject(call, 'missing-agent-session');
+      throw new ComposeError('missing-agent-session', call.name);
+    }
+    if (admissionOrder.has(call.actionId)) {
+      await reject(call, 'duplicate-action');
+      throw new ComposeError('duplicate', call.actionId);
+    }
+    // rationale / requestId 是来自外部的短文本，先折叠与截断再过格式层的 text 校验。
+    const rationale = optionalEventText(call.rationale);
+    const requestId = optionalEventText(call.requestId);
+    if (call.target.kind === 'compose') {
+      if (!ownHandlers.has(call.name)) {
+        await reject(call, 'unknown-action');
+        throw new ComposeError('unknown-action', call.name);
+      }
+      await options.append({
+        v: 2,
+        type: 'action/call',
+        ...(call.refs === undefined ? {} : { refs: call.refs }),
+        data: {
+          actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
+          target: eventTargetOf(call.target), args: call.args,
+          ...(rationale === undefined ? {} : { rationale }),
+          ...(requestId === undefined ? {} : { requestId }),
+          ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
+          ...(call.strategySessionId === undefined ? {} : { strategySessionId: call.strategySessionId }),
+        },
+      });
+      admissionOrder.set(call.actionId, ++admissionSeq);
+      composeItems.push(Object.freeze({
+        actionId: call.actionId, name: call.name, target: call.target, actor: call.actor,
+        admission: call.admission, args: call.args,
+        ...(rationale === undefined ? {} : { rationale }),
+        ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
+        ...(call.strategySessionId === undefined ? {} : { strategySessionId: call.strategySessionId }),
+        status: 'pending', seq: admissionSeq, time: options.now?.() ?? Date.now(), owner: 'compose',
+      }));
+    } else {
+      const executor = byId.get(call.target.executorId);
+      if (executor === undefined || executor.account.accountId !== call.target.accountId) {
+        await reject(call, 'foreign-target');
+        throw new ComposeError('foreign-target', call.target.executorId);
+      }
+      if (!executor.actions().some((descriptor) => descriptor.name === call.name)) {
+        await reject(call, 'unknown-action');
+        throw new ComposeError('unknown-action', call.name);
+      }
+      await options.append({
+        v: 2,
+        type: 'action/call',
+        ...(call.refs === undefined ? {} : { refs: call.refs }),
+        data: {
+          actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
+          target: eventTargetOf(call.target), args: call.args,
+          ...(rationale === undefined ? {} : { rationale }),
+          ...(requestId === undefined ? {} : { requestId }),
+          ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
+          ...(call.strategySessionId === undefined ? {} : { strategySessionId: call.strategySessionId }),
+        },
+      });
+      admissionOrder.set(call.actionId, ++admissionSeq);
+      await executor.submit(call);
+    }
+    return { actionId: call.actionId, status: 'queued' };
+  }
+
   let closePromise: Promise<void> | undefined;
 
   return {
@@ -159,6 +244,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
       const executor = byId.get(target.executorId);
       return executor?.account.accountId === target.accountId ? executor : undefined;
     },
+    admissionOrderOf: actionId => admissionOrder.get(actionId),
     inbox() {
       const items = [
         ...composeItems,
@@ -179,87 +265,11 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
       }
       return Object.freeze(selected.map((item) => freezeItem({ ...item, status: 'claimed' })));
     },
-    async submit(call) {
-      if (closed) throw new ComposeError('closed', 'compose');
-      try {
-        assertActionCallTarget(call);
-      } catch (error) {
-        if (error instanceof ActionSetError) {
-          await reject(call, error.code);
-          throw asComposeError(error);
-        }
-        throw error;
-      }
-      if (call.admission !== 'immediate' && call.admission !== 'next-step' && call.admission !== 'next-turn' && call.admission !== 'inject') {
-        await reject(call, 'bad-admission');
-        throw new ComposeError('bad-admission', String(call.admission));
-      }
-      if (!hasAgentSession(call)) {
-        await reject(call, 'missing-agent-session');
-        throw new ComposeError('missing-agent-session', call.name);
-      }
-      if (ids.has(call.actionId)) {
-        await reject(call, 'duplicate-action');
-        throw new ComposeError('duplicate', call.actionId);
-      }
-      // rationale / requestId 是来自外部的短文本，先折叠与截断再过格式层的 text 校验。
-      const rationale = optionalEventText(call.rationale);
-      const requestId = optionalEventText(call.requestId);
-      if (call.target.kind === 'compose') {
-        if (!ownHandlers.has(call.name)) {
-          await reject(call, 'unknown-action');
-          throw new ComposeError('unknown-action', call.name);
-        }
-        await options.append({
-          v: 2,
-          type: 'action/call',
-          ...(call.refs === undefined ? {} : { refs: call.refs }),
-          data: {
-            actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
-            target: eventTargetOf(call.target), args: call.args,
-            ...(rationale === undefined ? {} : { rationale }),
-            ...(requestId === undefined ? {} : { requestId }),
-            ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
-            ...(call.strategySessionId === undefined ? {} : { strategySessionId: call.strategySessionId }),
-          },
-        });
-        admissionSeq += 1;
-        composeItems.push(Object.freeze({
-          actionId: call.actionId, name: call.name, target: call.target, actor: call.actor,
-          admission: call.admission, args: call.args,
-          ...(rationale === undefined ? {} : { rationale }),
-          ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
-          ...(call.strategySessionId === undefined ? {} : { strategySessionId: call.strategySessionId }),
-          status: 'pending', seq: admissionSeq, time: options.now?.() ?? Date.now(), owner: 'compose',
-        }));
-      } else {
-        const executor = byId.get(call.target.executorId);
-        if (executor === undefined || executor.account.accountId !== call.target.accountId) {
-          await reject(call, 'foreign-target');
-          throw new ComposeError('foreign-target', call.target.executorId);
-        }
-        if (!executor.actions().some((descriptor) => descriptor.name === call.name)) {
-          await reject(call, 'unknown-action');
-          throw new ComposeError('unknown-action', call.name);
-        }
-        await options.append({
-          v: 2,
-          type: 'action/call',
-          ...(call.refs === undefined ? {} : { refs: call.refs }),
-          data: {
-            actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
-            target: eventTargetOf(call.target), args: call.args,
-            ...(rationale === undefined ? {} : { rationale }),
-            ...(requestId === undefined ? {} : { requestId }),
-            ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
-            ...(call.strategySessionId === undefined ? {} : { strategySessionId: call.strategySessionId }),
-          },
-        });
-        await executor.submit(call);
-      }
-      known.add(call.actionId);
-      ids.add(call.actionId);
-      return { actionId: call.actionId, status: 'queued' };
+    submit(call) {
+      // Serialize the append and handoff together, including duplicate checks across owners.
+      const accepted = admissionTail.then(() => admit(call));
+      admissionTail = accepted.then(() => undefined, () => undefined);
+      return accepted;
     },
     async runOwn(call) {
       if (closed) throw new ComposeError('closed', 'compose');
@@ -287,7 +297,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
     },
     async recordResult(actionId, receipt, refs) {
       if (closed) throw new ComposeError('closed', 'compose');
-      if (!known.has(actionId)) throw new ComposeError('unknown-action', actionId);
+      if (!admissionOrder.has(actionId)) throw new ComposeError('unknown-action', actionId);
       if (receipt.status === 'queued' || receipt.status === 'pending') throw new ComposeError('bad-admission', receipt.status);
       if (results.has(actionId)) throw new ComposeError('unknown-action', actionId);
       const status = receipt.status === 'accepted' || receipt.status === 'filled'
@@ -314,7 +324,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
     async close() {
       if (closePromise !== undefined) return closePromise;
       closed = true;
-      closePromise = Promise.all(options.executors.map((executor) => executor.close())).then(() => undefined);
+      closePromise = admissionTail.then(() => Promise.all(options.executors.map(executor => executor.close()))).then(() => undefined);
       return closePromise;
     },
   };

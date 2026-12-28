@@ -300,7 +300,7 @@ it('claims an executor next-turn item at cycle start and pumps it before pending
   expectValid(appended);
 });
 
-it('runs the compose own action first, then executors in header order', async () => {
+it('pumps interleaved executor and compose submissions in session admission order', async () => {
   const ran: string[] = [];
   const { compose, appended, executors } = loopCompose({
     ownActions: [{
@@ -313,12 +313,15 @@ it('runs the compose own action first, then executors in header order', async ()
   const loop = createExecutorLoop({ compose, clock, now: () => 1_000 });
   loop.start(SCHEDULE);
 
-  await compose.submit(call('order.place', E1, { actionId: 'a' }));
-  await compose.submit(call('order.place', E2, { actionId: 'b' }));
-  await compose.submit(call('compose.pause', { kind: 'compose' }, { actionId: 'p' }));
+  await Promise.all([
+    compose.submit(call('order.place', E2, { actionId: 'b' })),
+    compose.submit(call('compose.pause', { kind: 'compose' }, { actionId: 'p' })),
+    compose.submit(call('order.place', E1, { actionId: 'a' })),
+  ]);
   await clock.emit({ cause: 'schedule' });
 
   expect(ran).toEqual(['pause']);
+  expect(dataOf(appended, 'action/result')).toMatchObject([{ actionId: 'b' }, { actionId: 'p' }, { actionId: 'a' }]);
   expect(executors[EXEC1]!.calls.map((entry) => entry.actionId)).toEqual(['a']);
   expect(executors[EXEC2]!.calls.map((entry) => entry.actionId)).toEqual(['b']);
   expect(dataOf(appended, 'scheduler/tick').at(-1)).toMatchObject({ fired: 3 });

@@ -419,8 +419,7 @@ class ExecutorLoopImpl implements ExecutorLoop {
       });
       try {
         await this.claimNextTurn();
-        await this.runOwnSteps(outcome);
-        await this.pumpExecutors(outcome);
+        await this.pumpActions(outcome);
       } finally {
         await this.write({
           v: 2,
@@ -634,48 +633,56 @@ class ExecutorLoopImpl implements ExecutorLoop {
     }
   }
 
-  private async runOwnSteps(outcome: CycleOutcome): Promise<void> {
-    const items = [
-      ...this.ownNextTurn,
-      ...this.deps.compose.claim('immediate'),
-      ...this.deps.compose.claim('next-step'),
-    ];
-    this.ownNextTurn = [];
-    for (const item of items) {
-      outcome.steps += 1;
-      outcome.fired += 1;
-      try {
-        await this.deps.compose.runOwn(actionCallOf(item));
-      } catch (error) {
-        outcome.error = true;
-        await this.raise('own-action-error', 'action', false, messageOf(error));
-      }
-    }
-  }
-
-  private async pumpExecutors(outcome: CycleOutcome): Promise<void> {
-    for (const summary of this.deps.compose.executors()) {
-      const executor = this.deps.compose.executorOf({
+  /** Select among eligible owner heads by session admission, never by executor registration order. */
+  private async pumpActions(outcome: CycleOutcome): Promise<void> {
+    const { compose } = this.deps;
+    const executors = compose.executors().flatMap(summary => {
+      const executor = compose.executorOf({
         kind: 'executor', executorId: summary.executorId, accountId: summary.accountId,
       });
-      if (executor === undefined) continue;
-      for (;;) {
-        const item = nextInboxItem(executor.inbox());
-        if (item === undefined) break;
-        outcome.steps += 1;
-        outcome.fired += 1;
-        let receipt: ExecutorReceipt | undefined;
+      return executor ? [executor] : [];
+    });
+    const own = [...this.ownNextTurn, ...compose.claim('immediate'), ...compose.claim('next-step')];
+    this.ownNextTurn = [];
+    const orderOf = (item: InboxItem) => compose.admissionOrderOf?.(item.actionId) ?? item.seq;
+    own.sort((a, b) => orderOf(a) - orderOf(b));
+    let cursor = 0;
+    for (;;) {
+      if (cursor === own.length) {
+        const arrived = [...compose.claim('immediate'), ...compose.claim('next-step')];
+        own.push(...arrived.sort((a, b) => orderOf(a) - orderOf(b)));
+      }
+      let item = own[cursor];
+      let selected: typeof executors[number] | undefined;
+      for (const executor of executors) {
+        const head = nextInboxItem(executor.inbox());
+        if (head && (!item || orderOf(head) < orderOf(item))) {
+          item = head;
+          selected = executor;
+        }
+      }
+      if (!item) break;
+      outcome.steps += 1;
+      outcome.fired += 1;
+      if (!selected) {
+        cursor++;
         try {
-          receipt = await executor.pumpOne(this.authorize);
+          await compose.runOwn(actionCallOf(item));
         } catch (error) {
           outcome.error = true;
-          await this.raise('executor-pump-error', 'executor', true, messageOf(error));
-          break;
+          await this.raise('own-action-error', 'action', false, messageOf(error));
         }
-        if (receipt === undefined) break;
-        const status = await this.handleReceipt(item, receipt, outcome);
-        if (status === 'pending') break;
+        continue;
       }
+      let receipt: ExecutorReceipt | undefined;
+      try {
+        receipt = await selected.pumpOne(this.authorize);
+      } catch (error) {
+        outcome.error = true;
+        await this.raise('executor-pump-error', 'executor', true, messageOf(error));
+        break;
+      }
+      if (receipt === undefined || await this.handleReceipt(item, receipt, outcome) === 'pending') break;
     }
   }
 
