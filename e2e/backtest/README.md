@@ -1,23 +1,32 @@
 # 外部策略接入 Paper
 
-在仓库根目录构建插件和 CLI。需要 Node.js、pnpm、安装好的 DSH 以及可用的工作区依赖。
+## 复跑第一步验收
 
-```sh
+在仓库根目录运行。需要 Node.js、pnpm、已安装的 DSH 和工作区依赖、OpenSSL 命令行、JointQuant 项目的 Python 环境及其本机数据。NautilusTrader 使用独立解释器，避免改变策略项目原来的依赖。下面是 Windows PowerShell 的示例。本机验收使用 Python 3.13 和 NautilusTrader 2.0.0rc12。
+
+```powershell
 pnpm --filter dsh-invest build
 pnpm --filter dsh-invest-provider-binance build
 pnpm --filter dsh-invest-cli build
-node e2e/backtest/smoke.mjs
-node e2e/backtest/tls.mjs
-node e2e/backtest/jointquant.mjs
+
+uv venv --python 3.13 .tmp/backtest/nautilus-env
+uv pip install --python .tmp/backtest/nautilus-env/Scripts/python.exe nautilus-trader==2.0.0rc12
+node e2e/backtest/acceptance.mjs
 ```
 
-`smoke.mjs` 在隔离的 DSH_HOME 中加载核心和 Binance Provider。REST、WebSocket 和 CLI 共用一个 Paper 账户。用例核对接入权限、两策略绑定、交易、风控拒绝、分页补读、消息、成交订阅、撤销和密钥轮换。Agent 发件人由测试通过已认证的宿主动作指定。回复、广播和离线分支另由 `executor-participants.spec.ts` 的投递端口测试覆盖。
+已有环境可直接指定 `NAUTILUS_PYTHON` 和 `JOINTQUANT_PYTHON`。后者默认用 `python`。JointQuant 默认取相邻的 `../JointQuantStrategyEvolution`，可用 `JOINTQUANT_ROOT` 覆盖。需要该仓库中的 `scripts/dsh_invest_trading.py`、`version/347_deep_ext_gate` 和 2026-01-01 之前一个月到当日 10:00 的策略面板。任一依赖缺失会导致对应验收失败。
 
-`tls.mjs` 需要 OpenSSL 命令行。它生成一张临时证书，以 DSH 自带的 `--tls-cert` 和 `--tls-key` 启动 HTTPS，在回环地址上复用同一套 HTTP、WS 和 CLI 验收，并验证不可信证书与主机名不匹配均被拒绝。只有测试子进程信任临时证书。
+各场景可用 `node e2e/backtest/<文件名>` 单独运行。它们启动独立 DSH 宿主并安装构建产物。公开行情 HTTP 与 WS 在宿主测试进程内使用固定样本。真实插件执行风控、撮合、账务、消息和重启恢复。所有交易只进 Paper。
 
-`jointquant.mjs` 默认从相邻的 JointQuantStrategyEvolution 运行 `scripts/dsh_invest_trading.py`。可以用 `JOINTQUANT_ROOT` 指向其他检出位置。需要该项目的 Python 环境和本地数据，包含 347 所需的 2026-01-01 窗口及前一个月预热数据。脚本按 15 分钟推进七轮，使用策略项目自己的历史面板计算信号。最后一次成交后丢弃客户端回执，重启宿主，再按客户单号找回成交。客户端保留未确认订单，遇到未知结果会停止，绝不自行补单。
+| 入口 | 如何验收 | 可复核产物 |
+| --- | --- | --- |
+| `smoke.mjs` | 无 Agent 直连、越权拒绝、行情、交易、撤销、轮换。另一个会话内让读端离线、写端成交，重启宿主后逐页核对事件、回执、成交、持仓和对账，再检查 IOC 减仓 | `protocol-report.json` |
+| `collaboration.mjs` | 真实 DSH 会话和 `invest_action`，仅模型推理使用本地脚本。两名 Agent 与独立的 WS、REST、CLI 进程共用账户。核对发件人、收件人、队列、撤单竞态、解除绑定和另一个低余额账户的拒单 | `collaboration-report.json` |
+| `tls.mjs` | 生成临时证书，以 DSH 自带 HTTPS/WSS 重跑以上两组。验证不受信、地址不符和非本机允许地址的明文拒绝。跨地址用回环网段第二源地址 127.0.0.2，无需对公网监听 | 每组独立报告 |
+| `nautilus.mjs` | 启动独立 Python 进程运行 NautilusTrader 的 `LiveNode` 和 `ExecutionClient`。框架风控使用自行提供的报价。单标的示例验证限价挂单、撤单、市价买入、手续费及三类状态报告。外部卖一价 1.26，Paper 成交价 1.25 | `nautilus-report.json` |
+| `jointquant.mjs` | 使用 347 自有行情与策略代码，每 15 分钟推进一轮。第一单已入队时在客户端读取响应正文前中断。等 Paper 订单终结后重启并补查。最后一轮再丢弃本地确认，验证只恢复未决项。按页复核资金流水与现金变化 | `paper-report.json` |
 
-两套测试只在 DSH 子进程内以本地公开行情样本代替交易所 HTTP 和行情流。订单、风控、撮合、持仓、手续费、流水和落盘恢复均由插件实际执行。这里验证策略执行接入，不衡量历史收益或交易所行情一致性。报告在控制台打印的 `.tmp/backtest/external-*/` 下。只分享 `protocol-report.json` 或 `paper-report.json`，不要分享包含临时凭据和宿主端点的整个目录。
+控制台打印各报告所在的 `.tmp/backtest/external-*/` 路径。报告保存经过筛选的业务字段，不含认证头。测试检查宿主日志、对话和命令输出，结束时清理会话密钥文件。工作目录仍有宿主端点和会话记录，请只分享经过检查的报告。回环地址测试不覆盖物理网络、防火墙、反向代理或公网证书部署。
 
 ## 连接已有执行会话
 
@@ -44,3 +53,38 @@ dsh-invest call executor.snapshot --json --args '{"executorSessionId":"es_demo",
 HTTP 请求使用 `Authorization: Bearer <EXECUTOR_SESSION_API_KEY>` 和 `X-Strategy-Session-Id: s1`。WS 在 `/dsh-invest/mux` 升级时带 Bearer，发送协议 2 的 hello 和 executor.link 请求，随后连接沿用实例身份。具体请求见 `smoke.mjs`。断线不解除绑定。重连后用相同声明注册，主动读取快照、收件箱、订单和成交。事件按 `lastSeq + 1` 继续补读。共享 WS 通知只提示新事件，定向消息和行情在 `executor.events` 中指定 `includeData: true` 获取。宿主重启后重新订阅公开行情。明确解除的实例 ID 不能重新注册。
 
 账户能力以快照的 reads、订单表单和动作列表为准。Binance USDⓈ-M Paper 采用单向净仓和下单时选择杠杆。空仓时表单的 order-default 表示默认倍数。流水由提供该能力的执行器随状态写入，可分页读取。未提供的双向仓位、单独改杠杆、交易所外部转账等能力不能据此推断。
+
+## 运行、断线和协同
+
+1. 用户或 Agent 创建执行会话。部署者在宿主上配置密钥映射。外部进程不需要邀请，直接用自己的实例 ID 注册。一个执行会话可以关联多个 Agent 和多个策略。切换 Agent 前先定向解除原关联。相同策略跨会话运行时应另开实例。
+2. 先读取 `executor.snapshot` 的完整结果。按账户检查环境、`reads`、`positionsComplete`、`observedAt`、可用动作及完整目标。精简快照截断的持仓不能用来推断空仓。当前宿主的工作区与全局执行栈共享关联检查，独立宿主之间没有分布式锁。
+3. 在提交前保存动作 ID 和客户单号。收到 `queued` 后用 `executor.inbox` 指定 `actionId`，可跨状态精确查回执。成交依据是 `executor.orders` 和 `executor.fills`。任何参与者都可能改变余额或撤销挂单。失败后重新获取账户事实，再由策略决定是否发新动作。
+4. 为每个实例保存独立的事件进度。请求 `fromSeq=lastSeq+1`、`toSeq=min(lastSeq+limit,asOfSeq)`，区间两端都包含在内。返回的是范围内的尾页，补读时每段不能超过 limit。逐段确认序号连续，再持久化进度。成交按 fillId 去重，流水按 ledgerEntryId 去重。委托查询遇到订单簿变化时重新开始分页。
+5. Agent 和策略通过 `executor.submit` 提交 `message.send`，目标为 `{ "kind": "compose" }`。单 Agent 可默认投递，多 Agent 必须指定收件人或显式广播。用 `replyTo` 指向收到的动作 ID。发件人已解绑时回复会被拒绝。消息送达与模型执行结果分开核验。
+
+## JointQuant 调用核对
+
+以下只描述此处选用的 Binance USDⓈ-M Paper。其他执行器按完整目标的实际能力判断。示例的 347 交易分支只生成市价意图，IOC 和按单撤销在独立协议场景验收。缺失能力、字段和断连的验证见 `jointquant_contracts.py`，它逐项改变真实快照或表单，也注入成交缺项与重复记录。
+
+| 原客户端 | 对应读取或写入 | 验收边界 |
+| --- | --- | --- |
+| get_account | executor.snapshot | 检查 USDT、观测时间、权益、现金、可用余额、初始与维持保证金 |
+| get_position_risk | snapshot.positions、executor.order_form | 单向仓使用有符号数量，空仓的 order-default 是下单默认值，持仓时读 position |
+| get_position_mode | effectivePositionMode | 只接受确认的单向模式，拒绝双向仓。Paper 不宣告切换仓位或保证金模式的动作 |
+| fetch_exchange_info / get_exchange_info | 策略自己的标的池、executor.order_form | 校验所用单型、数量单位、步长、最小量和最小名义金额。保留策略的行情来源 |
+| get_leverage_bracket | 表单的 leverage 范围 | 没有分档限仓表，不支持依赖档位的算法。最大倍数不能替代名义金额分档 |
+| change_leverage | order.place 的 leverage | 支持按单选择。不提供单独调杠杆动作。确认的固定值不匹配时停止 |
+| post_order | executor.submit → order.place | 市价、单向 reduceOnly 和 IOC 限价退出。未成交 IOC 不遗留挂单 |
+| query_order | executor.orders | 有客户单号时可找回终结单，确认原量、累计量、均价和回执 |
+| get_open_orders | executor.orders，openOnly=true | Paper 的账户范围覆盖此执行账户，包含其他参与者的挂单 |
+| cancel_all_open_orders | order.cancel，逐单复查 | 无批量原子保证，启动时不擅自清空共享账户 |
+| get_account_trades | executor.fills | 逐笔核对客户单号、成交 ID、数量、价格、费用和币种 |
+| get_income_history | executor.ledger | 按时间分页，核对佣金与已实现盈亏。资金费由 Provider 定向测试覆盖。未实现外部转账 |
+
+## 其他环境与 Managed 接线评审
+
+Testnet 和 Live 使用构造的账户与执行清单验证模式、读取范围和关联拒绝。风险门在连接可写且启用人工审批时对策略限价单要求审批，Live 市价单按既有规则直接拒绝。对应测试是读取包的 `api.spec.ts`、宿主的 `executor-session-service.spec.ts` 与 `executor-session-risk.spec.ts`。不接交易所私有接口，也不把会话范围的历史宣称为交易所账户全量记录。
+
+Cordis 托管插件只需维护策略描述、版本、入口、运行参数和凭据引用。插件启动一个独立 Node.js 子进程，按白名单传入执行会话地址、会话 ID、实例 ID 和该会话密钥。禁止把宿主令牌、模型凭据、交易所密钥或整个父进程环境转交给策略。密钥不进入参数、插件描述和日志。子进程与外部进程遵循相同的关联、能力发现、排队、审批、消息和补读规则。
+
+插件卸载时停止本插件启动的子进程并清理监听。进程退出保留绑定，使用同一版本和实例 ID 恢复。换版本时使用新实例，明确退役时才解除旧实例。多个策略共享密钥，密钥轮换由部署方协调，单个插件不应自行轮换。第一步到此完成接口评审，未引入托管调度器或策略研究动作。

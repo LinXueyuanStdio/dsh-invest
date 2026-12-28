@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { get as plainGet } from 'node:http';
 import { get as secureGet } from 'node:https';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { recovery } from './recovery.mjs';
 import { paperHost } from './host.mjs';
 
 const WebSocket = createRequire(new URL('../../packages/dsh-invest/package.json', import.meta.url))('ws');
@@ -42,6 +44,17 @@ try {
   await host.create(other);
   const key = await host.provision(executorSessionId);
   const otherKey = await host.provision(other);
+  // Use a separate source address without opening any public listener. Only the
+  // canonical loopback address is eligible for plaintext executor access.
+  const remoteStatus = await new Promise((resolve, reject) => {
+    (tls ? secureGet : plainGet)(host.origin + '/dsh-invest/executor-sessions/' + executorSessionId, {
+      localAddress: '127.0.0.2', agent: false, headers: { authorization: 'Bearer ' + key },
+    }, response => {
+      response.resume();
+      resolve(response.statusCode);
+    }).on('error', reject);
+  });
+  assert.equal(remoteStatus, tls ? 403 : 401);
   const exchanges = [];
   async function request(path, body, { token = key, expected = 200, instance = 's1', session = executorSessionId } = {}) {
     const response = await fetch(host.origin + '/dsh-invest/executor-sessions/' + session + path, {
@@ -78,7 +91,7 @@ try {
   assert((await cli('link', { strategy: strategy('s2') })).ok);
   assert.equal((await cli('snapshot', { detail: 'full' })).strategies.length, 2);
   const frames = [];
-  socket = new WebSocket(host.origin.replace(/^http/, 'ws') + '/dsh-invest/mux', { headers: { authorization: 'Bearer ' + key } });
+  socket = new WebSocket(host.origin.replace(/^http/, 'ws') + '/dsh-invest/mux', { ...(tls && { localAddress: '127.0.0.2' }), headers: { authorization: 'Bearer ' + key } });
   socket.on('message', raw => frames.push(JSON.parse(String(raw))));
   await once(socket, 'open');
   const send = frame => socket.send(JSON.stringify(frame));
@@ -94,10 +107,17 @@ try {
   send({ ch: 'sub', id: 'exec-view:1', kind: 'exec-view', key: { sessionId: executorSessionId } });
   const view = await call('snapshot', { detail: 'full' });
   assert.equal(view.strategies.length, 2);
+  assert(!view.actions.some(row => row.target.kind === 'compose' &&
+    !['message.send', 'subscribe', 'unsubscribe'].includes(row.name)));
   const { target } = view.actions.find(action => action.name === 'order.place');
   const instrument = { venue: 'binance', market: 'linear-usdt', ticker: 'BEAT/USDT:USDT' };
   const place = (clientOrderId, qty = '20') => ({ actionId: clientOrderId, target, name: 'order.place',
     args: { instrument, clientOrderId, side: 'buy', type: 'market', qty, referencePrice: '1.25', leverage: 20 } });
+  await request('/actions', { ...place('invalid-mode'), target: { ...target, mode: '' } }, { expected: 403 });
+  for (const name of ['account.setPositionMode', 'account.setMarginMode', 'account.setLeverage', 'account.transfer']) {
+    assert(!view.actions.some(row => row.name === name));
+    await request('/actions', { name, target, args: {} }, { expected: 403 });
+  }
   await call('submit', place('ws-1'));
   await cli('submit', place('cli-1'));
   await request('/actions', place('rest-1'));
@@ -127,7 +147,7 @@ try {
   await request('/unsubscribe', { actionId: 'stop-prices', subscriptionId: observation.data.subscriptionId });
   const eventLog = [];
   for (let fromSeq = 1; fromSeq <= final.asOfSeq;) {
-    const page = await request('/events?fromSeq=' + fromSeq + '&toSeq=' + final.asOfSeq + '&limit=8&includeData=true');
+    const page = await request('/events?fromSeq=' + fromSeq + '&toSeq=' + Math.min(fromSeq + 7, final.asOfSeq) + '&limit=8&includeData=true');
     assert.equal(page.firstSeq, fromSeq);
     assert(page.lastSeq >= fromSeq);
     eventLog.push(...page.events);
@@ -136,12 +156,16 @@ try {
   assert.equal(eventLog.length, final.asOfSeq);
   assert.deepEqual(eventLog.filter(event => event.type === 'action/call').map(event => event.data.actionId),
     ['ws-1', 'cli-1', 'rest-1', 'too-large']);
+  const receipt = await request('/inbox?actionId=ws-1');
+  assert.equal(receipt.items[0].strategySessionId, 's1');
+  assert.equal(receipt.items[0].result, 'accepted');
+  await until(async () => (await request('/inbox?status=settled&limit=1')).items[0]?.actionId === 'stop-prices', 'latest receipt');
   await request('/unlink', declaration);
   await request('/link', declaration, { expected: 409 });
   await request('', undefined, { expected: 403 });
   assert.equal((await cli('snapshot', { detail: 'full' })).strategies.length, 1);
   await until(() => socket.readyState === WebSocket.CLOSED, 'unlink');
-  socket = new WebSocket(host.origin.replace(/^http/, 'ws') + '/dsh-invest/mux', { headers: { authorization: 'Bearer ' + key } });
+  socket = new WebSocket(host.origin.replace(/^http/, 'ws') + '/dsh-invest/mux', { ...(tls && { localAddress: '127.0.0.2' }), headers: { authorization: 'Bearer ' + key } });
   frames.length = 0;
   socket.on('message', raw => frames.push(JSON.parse(String(raw))));
   await once(socket, 'open');
@@ -153,8 +177,9 @@ try {
   await request('/link', { strategy: strategy('s2') }, { instance: 's2', token: rotated });
   await request('/link', { strategy: strategy('s3') }, { instance: 's3', token: otherKey, session: other });
   await request('/link', declaration, { token: rotated, expected: 409 });
+  const restart = await recovery(host, other, otherKey, place);
   const report = join(host.dshHome, 'protocol-report.json');
-  const evidence = JSON.stringify({ exchanges, initial: view.accounts, final: final.accounts, orders: final.orders,
+  const evidence = JSON.stringify({ remoteStatus, restart, exchanges, initial: view.accounts, final: final.accounts, orders: final.orders,
     fills: final.fills, inbox: final.inbox, events: eventLog }, null, 2);
   for (const secret of [key, rotated, otherKey]) assert(!evidence.includes(secret));
   await writeFile(report, evidence);

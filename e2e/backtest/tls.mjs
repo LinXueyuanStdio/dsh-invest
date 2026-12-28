@@ -17,10 +17,12 @@ try {
   ].join('\n'));
   await promisify(execFile)('openssl', ['req', '-config', config, '-x509', '-newkey', 'rsa:2048',
     '-nodes', '-days', '1', '-keyout', key, '-out', cert]);
-  const { stdout } = await promisify(execFile)(process.execPath, [join(import.meta.dirname, 'smoke.mjs'), cert, key], {
-    env: { ...process.env, NODE_EXTRA_CA_CERTS: cert }, timeout: 120000,
-  });
-  process.stdout.write(stdout);
+  for (const suite of ['smoke.mjs', 'collaboration.mjs']) {
+    const { stdout } = await promisify(execFile)(process.execPath, [join(import.meta.dirname, suite), cert, key], {
+      env: { ...process.env, NODE_EXTRA_CA_CERTS: cert }, timeout: 180000,
+    });
+    process.stdout.write(stdout);
+  }
 } finally {
   await rm(directory, { force: true, recursive: true });
 }

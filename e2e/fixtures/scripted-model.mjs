@@ -431,7 +431,7 @@ function streamFor(call, ids, finalText) {
 
 /**
  * 起一个脚本化模型服务。
- * @param {{log?: (line: string) => void}} [options] - 可选日志出口。
+ * @param {{log?: (line: string) => void, respond?: (messages: object[], tools: object[]) => {action: string, args: object} | undefined}} [options] - 可选日志出口。
  * @returns {Promise<{url: string, close: () => Promise<void>, requests: () => number}>} 服务句柄。
  */
 export async function startScriptedModel(options = {}) {
@@ -458,14 +458,14 @@ export async function startScriptedModel(options = {}) {
       count += 1;
       const calls = issuedCalls(body.messages);
       const exhausted = templateOf(body.messages) === 'paper' && failedCalls(body.messages).size >= 3;
-      const call = exhausted ? undefined : callFor(body.messages);
+      const call = options.respond ? options.respond(body.messages, body.tools) : exhausted ? undefined : callFor(body.messages);
       log(`[scripted-model] #${String(count)} calls=${String(calls.length)} → ${call?.action ?? '(final text)'}`);
       response.writeHead(200, {
         'content-type': 'text/event-stream',
         'cache-control': 'no-cache',
         connection: 'keep-alive',
       });
-      response.end(streamFor(call, { toolUseId: `call_${String(calls.length + 1)}` }, exhausted ? '纸面盘脚本连续失败，已停止重试。' : finalTextOf(body.messages)));
+      response.end(streamFor(call, { toolUseId: `call_${String(calls.length + 1)}` }, options.respond ? 'Done' : exhausted ? '纸面盘脚本连续失败，已停止重试。' : finalTextOf(body.messages)));
     });
   });
   await new Promise((resolve, reject) => {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { join, resolve } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -13,24 +14,51 @@ try {
   const initial = await host.create(executorSessionId);
   const apiKey = await host.provision(executorSessionId);
   const state = join(host.workspace, 'client.json');
-  const run = async () => {
-    const { stdout } = await promisify(execFile)('python', [
-      join(jointQuant, 'scripts/dsh_invest_trading.py'), '-s', join(jointQuant, 'version/347_deep_ext_gate'),
+  const client = join(jointQuant, 'scripts/dsh_invest_trading.py');
+  const probe = join(import.meta.dirname, 'jointquant_contracts.py');
+  const run = async (mode = 'normal') => {
+    const command = mode === 'normal' ? [client] : [probe, client, mode];
+    const { stdout, stderr } = await promisify(execFile)(process.env.JOINTQUANT_PYTHON ?? 'python', [
+      ...command, '-s', join(jointQuant, 'version/347_deep_ext_gate'),
       '--executor-session', executorSessionId, '--account', 'paper-a', '--state', state,
       '--start', '2026-01-01 08:30', '--end', '2026-01-01 10:00',
     ], {
-      env: { ...process.env, PYTHONUTF8: '1', DSH_INVEST_URL: host.origin,
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1', DSH_INVEST_URL: host.origin,
         EXECUTOR_SESSION_API_KEY: apiKey, DSH_STRATEGY_SESSION_ID: strategySessionId },
       cwd: resolve(import.meta.dirname, '../../.tmp/backtest'), timeout: 180_000, maxBuffer: 8_000_000,
     });
-    assert(!stdout.includes(apiKey));
+    assert(!(stdout + stderr).includes(apiKey));
     return stdout.split(/\r?\n/).filter(line => line.startsWith('{')).map(line => JSON.parse(line));
   };
+  const [capabilities] = await run('probe');
+  assert.equal(Object.keys(capabilities.checked).length, 18);
+  assert.equal(Number(capabilities.account.maintenanceMargin), 0);
+  await assert.rejects(run('drop'), { code: 73 });
+  const interrupted = JSON.parse(await readFile(state, 'utf8'));
+  const [pending] = Object.values(interrupted.orders);
+  assert(pending && !pending.order);
+  const query = { executorSessionId, accountId: 'paper-a', clientOrderId: pending.clientOrderId };
+  let terminal;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    [terminal] = (await host.action('executor.orders', query)).items;
+    if (terminal?.status === 'filled') break;
+    await delay(100);
+  }
+  assert.equal(terminal?.status, 'filled');
+  assert.equal(terminal.qty, terminal.filledQty);
+  assert(Number(terminal.avgPrice) > 0);
+  await host.restart();
   const result = await run();
   const rounds = result.filter(row => row.bar);
   const orders = result.filter(row => row.intentId);
   assert.equal(rounds.length, 7);
+  assert.equal(orders[0].clientOrderId, pending.clientOrderId);
+  assert.equal(orders[0].order.avgPrice, terminal.avgPrice);
   assert(rounds[0].positions.length > 0);
+  for (const round of rounds) {
+    assert(Number(round.account.maintenanceMargin) >= 0);
+    if (round.positions.length) assert(Number(round.account.maintenanceMargin) > 0);
+  }
   assert(orders.length >= 2);
   assert(orders.some(row => row.order.reduceOnly));
   const snapshot = () => host.action('executor.snapshot', { executorSessionId, detail: 'full' });
@@ -74,7 +102,7 @@ try {
   assert.equal(recovered.strategies.length, 1);
   assert.deepEqual(recovered.fills, final.fills);
   const report = join(host.dshHome, 'paper-report.json');
-  const evidence = JSON.stringify({ initial: initial.accounts, ledger, orders, rounds, inbox: final.inbox,
+  const evidence = JSON.stringify({ capabilities, interrupted, terminal, initial: initial.accounts, ledger, orders, rounds, inbox: final.inbox,
     positions: final.positions, accounts: final.accounts, fills: final.fills }, null, 2);
   assert(!evidence.includes(apiKey));
   await writeFile(report, evidence);
