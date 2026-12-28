@@ -118,6 +118,8 @@ function parseStudy(raw: unknown, path: string): Checked<Study> {
   if (!nativeType.ok) return nativeType;
   const visible = booleanOf(value.visible, `${path}.visible`);
   if (!visible.ok) return visible;
+  const props = value.props === undefined ? undefined : objectOf(value.props, path + '.props');
+  if (props && !props.ok) return props;
   let inputs: Record<string, unknown> | undefined;
   if (value.inputs !== undefined) {
     const checked = objectOf(value.inputs, `${path}.inputs`);
@@ -135,6 +137,7 @@ function parseStudy(raw: unknown, path: string): Checked<Study> {
       ...(source.value === '' ? {} : { source: source.value }),
       ...(nativeType.value === '' ? {} : { nativeType: nativeType.value }),
       ...(inputs === undefined ? {} : { inputs }),
+      ...(props ? { props: props.value } : {}),
     },
   };
 }

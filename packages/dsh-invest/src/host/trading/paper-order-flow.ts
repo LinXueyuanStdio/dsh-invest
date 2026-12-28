@@ -178,11 +178,11 @@ export function createPaperOrderFlow(
 ) {
   const tapes = new Map<string, ReturnType<typeof subscribe>>();
   return {
-    async read(root: string, query: PaperMarketRef): Promise<PaperOrderFlow | undefined | null> {
+    async read(root: string, query: PaperMarketRef, only?: 'trades'): Promise<PaperOrderFlow | undefined | null> {
       const channels = channelsOf(query.venue);
-      const tier = paperFlowTierOf(channels);
+      const tier = paperFlowTierOf(only ? channels?.filter(c => c === only) : channels);
       if (tier === undefined || !marketOfKey(query.marketType)) return undefined;
-      const key = JSON.stringify([root, query.venue, query.marketType, query.exchange, query.ticker]);
+      const key = JSON.stringify([root, query.venue, query.marketType, query.exchange, query.ticker, tier]);
       let tape = tapes.get(key);
       if (!tape) {
         tape = subscribe(hub, root, query, () => tapes.delete(key), tier);

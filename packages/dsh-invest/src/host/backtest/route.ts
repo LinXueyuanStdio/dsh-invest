@@ -24,9 +24,6 @@ import type { Backtest } from './index.ts';
 const DEFAULT_BARS = 1_000;
 /** 运行目录名:`<slug>-<UTC 年月日-时分秒>`。 */
 const RUN_NAME_RE = /^[A-Za-z0-9._-]+$/;
-/** 顶格的 `strategy(` 声明,与 Pine 引擎适配器的判定一致。 */
-const STRATEGY_DECLARATION = /(^|\n)[ \t]*strategy\s*\(/;
-
 /** 一次请求的依赖面。全部是闭包:工作区、行情与图表存储都按请求解析。 */
 export interface ChartBacktestDeps {
   readonly charts: () => Promise<ChartsStore | undefined>;
@@ -48,6 +45,7 @@ export interface ChartBacktestInput {
   readonly stage?: unknown;
   readonly source?: unknown;
   readonly inputs?: unknown;
+  readonly props?: unknown;
   readonly from?: unknown;
   readonly to?: unknown;
 }
@@ -182,9 +180,19 @@ export async function runChartBacktest(
       return fail(400, 'bad-args', '回测只接受 Pine 脚本指标');
     }
   }
-  if (!STRATEGY_DECLARATION.test(source)) {
-    return fail(400, 'bad-args', '这个脚本没有 strategy() 声明:回测入口只接受策略脚本');
+  if (input.props !== undefined && (typeof input.props !== 'object' || !input.props || Array.isArray(input.props))) {
+    return fail(400, 'bad-args', 'props 必须是对象');
   }
+  const root = await deps.workspace();
+  const backtest = deps.backtest(root);
+  try {
+    if (await backtest.kindOf(source) !== 'strategy') return fail(400, 'bad-args', '回测入口需要 strategy() 声明');
+  } catch (error) {
+    return (error as { code?: string }).code === 'engine-missing'
+      ? fail(503, 'engine-missing', describeError(error)) : fail(400, 'script-error', describeError(error));
+  }
+  inputs ??= study?.inputs;
+  const props = input.props ?? study?.props;
 
   let feed: HostFeed | undefined;
   try {
@@ -205,6 +213,7 @@ export async function runChartBacktest(
       timeframe: doc.timeframe,
       ...range,
     });
+    if (result.stale) return fail(502, 'data-unavailable', '回测行情已过期');
     bars = result.bars;
   } catch (error) {
     if (error instanceof FeedError && error.code === 'rate-limited') {
@@ -217,7 +226,6 @@ export async function runChartBacktest(
     return fail(400, 'bad-args', '这段区间没有 K 线:换一个区间或周期');
   }
 
-  const root = await deps.workspace();
   const name = `${slug}-${stampOf((deps.now ?? Date.now)())}`;
   const directory = join(investDir(root), 'backtest', name);
   try {
@@ -227,6 +235,8 @@ export async function runChartBacktest(
       `${JSON.stringify({
         source,
         studyId,
+        series: { ...doc.instrument, timeframe: doc.timeframe, chartStyle: doc.priceStyle },
+        ...(props === undefined ? {} : { props }),
         ...(inputs === undefined ? {} : { inputs }),
         ...(from === undefined ? {} : { from }),
         ...(to === undefined ? {} : { to }),
@@ -268,7 +278,6 @@ export async function runChartBacktest(
   }
 
   try {
-    const backtest = deps.backtest(root);
     if (staged) {
       const result = await backtest.stage({ name, chart: slug, requireStrategy: true });
       return { status: 200, body: { ...result, staged: true } };
@@ -280,6 +289,7 @@ export async function runChartBacktest(
     const message = describeError(error);
     if (code === 'bad-args') return fail(400, 'bad-args', message);
     if (code === 'engine-missing') return fail(503, 'engine-missing', message);
+    if (code === 'data-unavailable') return fail(502, code, message);
     if (code === 'script-error') return fail(400, 'script-error', message);
     return fail(500, 'internal-error', message);
   }

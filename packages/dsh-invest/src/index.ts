@@ -88,7 +88,7 @@ import {
   type UpgradeSocketLike,
 } from './host/channel/server.ts';
 import type { CommitResult, DocumentStore, LoadResult } from './host/document/index.ts';
-import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
+import { createScriptEngineRegistry } from './shared/indicator/registry.ts';
 import type { FetchJson, FeedErrorCode, HostFeed } from './host/feed/index.ts';
 import { HTTP_ROUTE_INDEX } from './generated/http-route-index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
@@ -240,11 +240,10 @@ import { defaultPaperRiskLimits, strategySessionDefaults } from './host/trading/
 import { recordStrategySession } from './host/trading/strategy-sessions.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
 import { createPineSignalWatch, type PineSignalWatch } from './host/trading/executor-session-pine.ts';
-import { selectSignalPlot } from './host/trading/signal-script.ts';
+import { scriptMarket, type TradeReader } from './host/script-market.ts';
 import {
   DEFAULT_SESSION_SCRIPT_TIMEFRAME,
   SESSION_SCRIPT_MAX_CHARS,
-  scriptValidationBars,
   type SeedSessionScript,
 } from './host/trading/executor-session-scripts.ts';
 import { canonicalTimeframe } from './shared/market/time.ts';
@@ -343,22 +342,15 @@ export { HTTP_ROUTE_INDEX as ROUTE_INDEX };
 export { Config } from './config.ts';
 
 /**
- * 引擎契约的类型面,给子插件(`import type { IndicatorEngine } from 'dsh-invest'`)。
+ * 引擎契约的类型面,给子插件(`import type { ScriptEngine } from 'dsh-invest'`)。
  *
  * 只导出类型,不导出任何实现:核心不 import 引擎。这也是许可证边界在类型层面的
  * 投影 —— AGPL 的运行时留在子插件里,核心只认识这份形状。
  */
 export type {
-  IndicatorBar,
-  IndicatorEngineCapabilities,
-  IndicatorEngineInfo,
-  IndicatorMarker,
-  IndicatorOutput,
-  IndicatorPlot,
-  IndicatorStrategyResult,
-  IndicatorStrategyTrade,
-  IndicatorWarning,
-  IndicatorEngine,
+  ScriptBar, ScriptEngineInfo, ChartScriptEngine, ScriptKind, ScriptEngine,
+  ScriptSnapshot, ScriptPlot, ScriptStrategyResult, ScriptStrategyTrade, ScriptWarning,
+  ScriptTrade, SubscribeTrades, ScriptMarket, ScriptAlert, ScriptParameters, PreparedProgram, ScriptRequest, ScriptSelection, ScriptSession,
 } from './shared/indicator/engine.ts';
 
 /**
@@ -3414,23 +3406,23 @@ function provideBacktestEngines(ctx: HostCtx, engines: ReturnType<typeof createB
 }
 
 /**
- * 把指标引擎注册表作为 `investIndicatorEngines` 服务提供出去。
+ * 把指标引擎注册表作为 `investScriptEngines` 服务提供出去。
  *
  * **不 import 任何引擎实现**:没有 Pine 包时清单里就没有 `pine`,而注册表本身照常
  * 可用。已有人提供同名服务时 cordis 的 `provide` 会抛 —— 那是正常路径(重装、多实例
  * 共用 scope),跳过并告警,绝不让它冒出去挡住整个插件。
  * @param ctx - 宿主插件上下文。
- * @param indicatorEngines - 刚建好的注册表。
+ * @param scriptEngines - 刚建好的注册表。
  */
-function provideIndicatorEngines(ctx: HostCtx, indicatorEngines: ReturnType<typeof createIndicatorEngineRegistry>, log: InvestLogger): void {
+function provideScriptEngines(ctx: HostCtx, scriptEngines: ReturnType<typeof createScriptEngineRegistry>, log: InvestLogger): void {
   if (typeof ctx.provide !== 'function') {
-    log.warn('ctx.provide 不可用,investIndicatorEngines 未提供(子插件无法发现引擎)。');
+    log.warn('ctx.provide 不可用,investScriptEngines 未提供(子插件无法发现引擎)。');
     return;
   }
   try {
-    ctx.provide('investIndicatorEngines', indicatorEngines);
+    ctx.provide('investScriptEngines', scriptEngines);
   } catch (error) {
-    log.warn(`investIndicatorEngines 未提供(可能已被提供):${describeError(error)}`);
+    log.warn(`investScriptEngines 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 
@@ -3439,7 +3431,7 @@ function provideIndicatorEngines(ctx: HostCtx, indicatorEngines: ReturnType<type
 /**
  * 把自选 host 服务提供出去。
  *
- * 与 `investIndicatorEngines` / `ctx.invest` 同一条纪律:已被提供时 cordis 会抛,
+ * 与 `investScriptEngines` / `ctx.invest` 同一条纪律:已被提供时 cordis 会抛,
  * 那是重装/多实例共用的正常路径 —— 告警并跳过,绝不让它挡住界面。
  * @param ctx - 宿主上下文。
  * @param service - 自选服务。
@@ -3525,8 +3517,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 指标引擎注册表先建、先提供:它不依赖 webServer/tools,所以即使注入面整个不可用,
    * 子插件也能发现「宿主有哪些指标引擎」。执行体永远在子插件里,核心不 import 它。
    */
-  const hostIndicatorEngines = createIndicatorEngineRegistry((message) => log.warn(`${message}`));
-  provideIndicatorEngines(ctx, hostIndicatorEngines, log);
+  const hostScriptEngines = createScriptEngineRegistry((message) => log.warn(`${message}`));
+  provideScriptEngines(ctx, hostScriptEngines, log);
   const backtestEngines = createBacktestEngineRegistry((message) => log.warn(`${message}`));
   // 覆盖表跟着注册面走：插件晚注册的 venue 也能回测，不再写死任何交易所。
   backtestEngines.register(createBuiltinBacktestEngine({
@@ -4229,6 +4221,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     });
 
   const paperFlow = createPaperOrderFlow(investHub, (venue) => investRuntime.streamOf(venue)?.caps.channels);
+  const scriptTrades = (root: string): TradeReader => async ({ venue, ticker, market }) => {
+    const flow = await paperFlow.read(root, { venue, ticker, marketType: market ?? 'spot', exchange: venue }, 'trades');
+    return flow?.trades ?? [];
+  };
   ctx.effect(() => () => paperFlow.dispose(), 'invest:paper-order-flow');
 
   const executorsForRoot = (root: string): ExecutorRegistry => {
@@ -4863,20 +4859,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       persistence,
       buildExecutors,
       scheduleOf: scheduleOfHeader,
-      validateScript: async ({ body, plot }) => {
-        const engine = hostIndicatorEngines.get('pine');
-        if (engine === undefined) return { ok: true };
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5_000);
+      validateScript: async ({ body }) => {
+        const engine = hostScriptEngines.get('pine');
+        if (!engine) return { ok: true };
         try {
-          const output = await engine.run(body, scriptValidationBars(), { signal: controller.signal });
-          return selectSignalPlot(output, plot) === undefined
-            ? { ok: false, code: 'script-no-output', message: '脚本没有可读的数值 plot' }
-            : { ok: true };
+          await engine.prepare(body);
+          return { ok: true };
         } catch (error) {
           return { ok: false, code: 'script-error', message: describeError(error) };
-        } finally {
-          clearTimeout(timer);
         }
       },
       market: createMarketObservationPort({ marks: (series) => barsCacheFor(root).marks({ source: series.venue, symbol: series.instrument }) }),
@@ -5009,25 +4999,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             limit,
             ...(query.session === undefined ? {} : { session: query.session }),
           });
+          if (result.stale) throw new Error('预热行情已过期');
           return result.bars;
         } catch (error) {
           pineBars = undefined;
           throw error;
         }
       },
-      runScript: async (script, plot, bars, signal) => {
-        const engine = hostIndicatorEngines.get('pine');
-        if (engine === undefined) return { ok: false, code: 'engine-missing' };
-        try {
-          const output = await engine.run(script.body, bars, { signal });
-          const selected = selectSignalPlot(output, plot);
-          return selected === undefined
-            ? { ok: false, code: 'script-no-output' }
-            : { ok: true, values: selected.values, plot: selected.title };
-        } catch (error) {
-          return { ok: false, code: 'script-error', message: describeError(error) };
-        }
-      },
+      engine: () => hostScriptEngines.get('pine'),
+      market: async (query) => scriptMarket(query, await routerFeedFor({ cwd: root }), scriptTrades(root)),
       fire: (executorSessionId, input) => host.fireTrigger(executorSessionId, input),
       journal: (executorSessionId, event) => hostForSubscriptions?.composeOf(executorSessionId)?.append(event),
       watchAppend: (executorSessionId, listener) => host.watchAppend(executorSessionId, listener),
@@ -6833,7 +6813,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }),
     // 分时的支持判据与顶栏同一个源：venue 的时钟 + 周期表(1 分钟)。
     venue: (id) => investRuntime.source(id)?.venue,
-    indicatorEngines: hostIndicatorEngines,
+    scriptEngines: hostScriptEngines,
+    trades: (context) => async (query) => scriptTrades(await resolveWorkspace.resolve({
+      cwd: context.cwd, sessionId: context.sessionId,
+    }))(query),
   }), 'dsh-invest: chart document actions');
   /*
    * 自选的行情来自宿主真实数据面:与图表共用 settings(代理 / 启用的 venue)
@@ -6846,12 +6829,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 按根缓存执行体与图库:同一工作区共享一份 charts 目录,不同工作区互不可见。
    */
   const backtests = new Map<string, Backtest>();
+  ctx.effect(() => () => {
+    for (const backtest of backtests.values()) backtest.close();
+    backtests.clear();
+  }, 'invest:script-backtests');
   const backtestFor = (root: string): Backtest => {
     let backtest = backtests.get(root);
     if (backtest === undefined) {
       backtest = createBacktest({
         root: investDir(root),
-        indicatorEngines: hostIndicatorEngines,
+        scriptEngines: hostScriptEngines,
+        feed: () => routerFeedFor({ cwd: root }),
+        trades: scriptTrades(root),
         warn: (message) => { log.warn(message); },
         documents: async (slug) => {
           const store = chartsStoreFor(root);
@@ -7255,7 +7244,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               ...(sessionId === undefined ? {} : { sessionId }),
               ...(channel.readyPath(sessionId) === undefined ? {} : { path: channel.readyPath(sessionId) }),
               actions: channel.actions(sessionId).length,
-              engines: channel.indicatorEngines(sessionId).length,
+              engines: channel.scriptEngines(sessionId).length,
             })),
           }),
           hub: investHub,
@@ -7716,9 +7705,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         hostActions,
         client: channel,
         clientActions: (sessionId) => channel.actions(sessionId),
-        // 宿主指标引擎来自本插件提供的 `investIndicatorEngines` 注册表;客户端上报的在 broker 里
+        // 宿主指标引擎来自本插件提供的 `investScriptEngines` 注册表;客户端上报的在 broker 里
         // 追加在右侧,同一语言两边都有时两条都在(由调用方按 side 选)。
-        indicatorEngines: () => hostIndicatorEngines.list(),
+        scriptEngines: () => hostScriptEngines.list(),
       });
       /*
        * 截图目录不再在 apply 时定死:它跟着**每次工具调用**的会话 cwd 走

@@ -17,7 +17,7 @@
 
 import type { LocaleId } from '../../shared/locale.ts';
 import type { ChartInstrument, Drawing, Study } from '../../shared/document.ts';
-import type { IndicatorBar, IndicatorOutput } from '../../shared/indicator/engine.ts';
+import type { ScriptBar, ScriptSnapshot } from '../../shared/indicator/engine.ts';
 import type { ChartApi, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import type { ChartSymbolSearchPick } from './symbol-search/panel.ts';
 
@@ -28,7 +28,7 @@ export interface ChartState {
   /** 周期,例如 `60`。 */
   timeframe: string;
   /** 当前已上屏的 K 线;空数组表示「还没有数据」。 */
-  bars: IndicatorBar[];
+  bars: ScriptBar[];
   /** 图上的画线(整块替换的持久形态)。 */
   drawings: Drawing[];
   /** 已挂到图上的脚本指标。 */
@@ -147,8 +147,8 @@ export interface ChartController {
    * 跟到文档，走与用户点顶栏同一个入口。
    */
   setPriceStyle?(style: string): void;
-  /** 在当前 bars 上跑脚本;`signal` 用于活动 cell 变了以后取消在途校验。 */
-  runScript(source: string, opts?: { last?: number; signal?: AbortSignal; inputs?: Record<string, unknown> }): Promise<IndicatorOutput>;
+  /** 在 Vela 中应用脚本并读取同一次执行的结果。 */
+  applyScript(study: Study): Promise<ScriptSnapshot>;
   /** 把脚本指标挂到图上(带 inputs)。 */
   addStudy(study: Study): Promise<void>;
   /** 改一条已挂脚本的输入;由面板在应用与恢复时调用。 */

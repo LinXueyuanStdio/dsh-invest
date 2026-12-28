@@ -206,3 +206,20 @@ it('仅有逐笔时保留无方向成交，重复帧只记一次', async () => {
     tape.dispose();
   }
 });
+
+it('Pine requests the trades channel without waiting for depth', async () => {
+  const channels: string[] = [];
+  const stop = vi.fn();
+  const trade = { id: 'a', timestamp: Date.now(), price: 10, amount: 2, side: 'sell' };
+  const tape = createPaperOrderFlow({
+    async subscribe(_, request, sink) {
+      channels.push(request.channel);
+      sink.push({ payload: trade });
+      return { key: request.channel, stop };
+    },
+  }, () => ['orderbook', 'trades']);
+  expect(await tape.read('w', query, 'trades')).toMatchObject({ trades: [trade] });
+  expect(channels).toEqual(['trades']);
+  tape.dispose();
+  expect(stop).toHaveBeenCalledOnce();
+});

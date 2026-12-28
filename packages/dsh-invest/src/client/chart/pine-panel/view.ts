@@ -173,6 +173,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let runDrawerHeight = panelState.drawer.height;
   let prepareTimer: ReturnType<typeof setTimeout> | undefined;
   let prepareVersion = 0;
+  let prepared: { source: string; kind: 'strategy' | 'indicator' } | undefined;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let runTimer: ReturnType<typeof setInterval> | undefined;
   let pendingCloseId: string | undefined;
@@ -357,25 +358,21 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     }
     renderStatus();
     try {
-      const result = await host.prepare(tab.source);
+      const source = tab.source;
+      const result = await host.prepare(source);
+      if (tab !== activeTab() || tab.source !== source) return;
       if (version !== prepareVersion || disposed) return;
       schema = result.inputs;
       diagnostics = [];
       warnings = [];
       tab.inputs = reconcileInputs(tab.inputs, result.inputs);
       tab.title = result.meta.title ?? declaredName(tab.source) ?? tab.title;
-      const check = await host.validate(tab.source);
-      if (version !== prepareVersion || disposed) return;
-      if (!check.ok) {
-        diagnostics = [{ message: check.message }];
-        if (runPhase === 'preparing') runPhase = 'idle';
-        renderAll();
-        return;
-      }
+      prepared = { source: source.trim(), kind: result.kind };
       if (runPhase === 'preparing') runPhase = 'idle';
       renderAll();
     } catch (error) {
       if (version !== prepareVersion || disposed) return;
+      prepared = undefined;
       schema = [];
       diagnostics = [{ message: error instanceof Error ? error.message : String(error) }];
       warnings = [];
@@ -763,7 +760,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const section = el('section', 'dsh-invest-pine-history');
     const head = el('div', 'dsh-invest-pine-history-head');
     const tab = activeTab();
-    const strategy = /(^|\n)[ \t]*strategy\s*\(/.test(tab?.source ?? '');
+    const strategy = prepared?.kind === 'strategy';
     const all = historyScope === 'all';
     const reportRows = (all
       ? reports.filter((report) => report.studyId !== undefined)
@@ -1324,14 +1321,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     panelState.drawer.open = true;
     panelState.drawer.tab = 'run';
     renderDrawer();
-    if (diagnostics.length > 0) {
-      panelState.drawer.tab = 'error';
-      panelState.drawer.open = true;
-      renderDrawer();
-      return;
-    }
-    if (schema.length === 0) {
+    if (prepared?.source !== source) {
       await prepareActive();
+      if (tab !== activeTab() || source !== tab.source.trim()) return;
     }
     if (diagnostics.length > 0) {
       runPhase = 'error';
@@ -1341,6 +1333,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       renderAll();
       return;
     }
+    if (prepared?.source !== source) return;
     const studyId = tab.studyId ?? `s_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`;
     runError = undefined;
     resultRunId = undefined;
@@ -1357,24 +1350,17 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       renderStatus();
     }, 120);
     try {
-      const isStrategy = /(^|\n)[ \t]*strategy\s*\(/.test(source);
+      const isStrategy = prepared?.kind === 'strategy';
       if (!isStrategy) {
-        const analysis = await host.runIndicator(source, tab.inputs);
+        const analysis = await host.runIndicator({
+          id: studyId, language: 'pine', visible: true, source, inputs: tab.inputs,
+          title: tab.title ?? declaredName(source) ?? 'Pine',
+        });
         warnings = analysis.warnings.map((warning) => ({
           message: warning.message,
           ...(warning.line === undefined ? {} : { line: warning.line }),
         }));
         for (const warning of analysis.warnings) appendLog('warn', copy('脚本', 'Script'), warning.message);
-        runPhase = 'applying';
-        renderStatus();
-        await host.applyStudy({
-          id: studyId,
-          language: 'pine',
-          visible: true,
-          title: tab.title ?? declaredName(source) ?? 'Pine',
-          source,
-          inputs: tab.inputs,
-        });
         tab.studyId = studyId;
         tab.updatedAt = Date.now();
         indicatorRuns.unshift({

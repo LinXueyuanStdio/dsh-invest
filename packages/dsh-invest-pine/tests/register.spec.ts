@@ -1,5 +1,5 @@
 /**
- * 注册/卸载:两半都只通过 `ctx.inject(['investIndicatorEngines'])` 接入。
+ * 注册/卸载:两半都只通过 `ctx.inject(['investScriptEngines'])` 接入。
  *
  * 这里用结构替身而不是真 cordis:要证明的是「服务缺席/形状不符时不抛错、只告警」
  * 这些装配期的失败形态 —— 它们坏掉时界面不会报错,只会静默地没有 pine 引擎。
@@ -9,12 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as host from '../src/index.ts';
 import * as client from '../src/client/index.ts';
 import { registerEngine } from '../src/shared/register.ts';
-import type { IndicatorEngineInfo, IndicatorEngine } from 'dsh-invest';
+import type { ScriptEngineInfo, ScriptEngine } from 'dsh-invest';
 
 interface FakeRegistry {
-  register(engine: IndicatorEngine): () => void;
-  get(language: string): IndicatorEngine | undefined;
-  list(): readonly IndicatorEngineInfo[];
+  register(engine: ScriptEngine): () => void;
+  get(language: string): ScriptEngine | undefined;
+  list(): readonly ScriptEngineInfo[];
 }
 
 interface InjectedLike {
@@ -37,7 +37,7 @@ interface CtxOptions {
 }
 
 function createRegistry(): FakeRegistry {
-  const engines = new Map<string, IndicatorEngine>();
+  const engines = new Map<string, ScriptEngine>();
   return {
     register(engine) {
       engines.set(engine.language, engine);
@@ -47,7 +47,7 @@ function createRegistry(): FakeRegistry {
     list: () => [...engines.values()].map(({ language, side, capabilities }) => ({
       language,
       side,
-      incremental: capabilities.incremental,
+      incremental: capabilities.streaming,
     })),
   };
 }
@@ -88,7 +88,7 @@ function setup(options: CtxOptions = {}) {
 
   const ctx: Record<string, unknown> = {};
   if (options.withGet !== false) {
-    ctx.get = (name: string): unknown => (name === 'investIndicatorEngines' ? serviceAtApply : undefined);
+    ctx.get = (name: string): unknown => (name === 'investScriptEngines' ? serviceAtApply : undefined);
   }
   if (options.withInject !== false) {
     ctx.inject = (deps: readonly string[], fn: (injectedFace: InjectedLike) => void): void => {
@@ -96,7 +96,7 @@ function setup(options: CtxOptions = {}) {
         fn(injected(investService));
         return;
       }
-      expect(deps).toEqual(['investIndicatorEngines']);
+      expect(deps).toEqual(['investScriptEngines']);
       if (options.defer === true) pending = fn;
       else fn(injected(serviceAtInject));
     };
@@ -135,14 +135,12 @@ describe.each([
     expect(registry.get('pine')).toMatchObject({
       language: 'pine',
       side,
-      capabilities: side === 'client'
-        ? { incremental: true, visibleRange: true, inputs: true }
-        : { incremental: false, visibleRange: false, inputs: true },
+      capabilities: { streaming: true, visibleRange: true, inputs: true, props: true },
     });
     expect(registry.list()).toEqual([{
       language: 'pine',
       side,
-      incremental: side === 'client',
+      incremental: true,
     }]);
     const engineEffect = effects.find((one) => one.label === `pine:${side}`);
     expect(engineEffect).toBeDefined();
@@ -155,7 +153,7 @@ describe.each([
     const { ctx, registry, effects, injectedEffects } = setup({ injectedEffect: true });
     half.apply(ctx as never);
 
-    expect(effects).toHaveLength(0);
+    expect(effects.filter(e => e.label === 'pine:' + side)).toHaveLength(0);
     const engineEffect = injectedEffects.find((one) => one.label === `pine:${side}`);
     expect(engineEffect).toBeDefined();
     expect(registry.get('pine')).toBeDefined();
@@ -268,7 +266,7 @@ describe('值层面的依赖边界', () => {
     'src/client/engine.ts',
     'src/host/engine.ts',
     'src/shared/register.ts',
-    'src/shared/run.ts',
+    'src/shared/footprint.ts', 'src/host/errors.ts', 'src/host/provider.ts', 'src/host/snapshot.ts',
   ];
 
   it('核心只以 `import type` 出现,没有值 import / 值 re-export / 副作用 import', async () => {

@@ -77,7 +77,7 @@ async function pageOn(
     path: 'chart',
     paths: ['chart'],
     actions: [{ name: 'chart.screenshot', side: 'client', class: 'render', title: 'shot', args: { type: 'object' } }],
-    indicatorEngines: [],
+    scriptEngines: [],
     epoch: 1,
     sessionId,
   });

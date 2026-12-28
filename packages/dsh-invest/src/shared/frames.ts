@@ -15,7 +15,7 @@
 
 import type { ActionErrorCode, InvestActionInfo } from './actions.ts';
 import { isActionErrorCode } from './actions.ts';
-import type { IndicatorEngineInfo } from './indicator/engine.ts';
+import type { ScriptEngineInfo } from './indicator/engine.ts';
 
 /**
  * 宿主发给客户端的帧。与设计 §18.5 逐字一致。
@@ -62,7 +62,7 @@ export type ClientFrame =
       path: string;
       paths: string[];
       actions: InvestActionInfo[];
-      indicatorEngines: IndicatorEngineInfo[];
+      scriptEngines: ScriptEngineInfo[];
       epoch: number;
       /** 本页所属的会话;旧客户端缺席。 */
       sessionId?: string;
@@ -112,7 +112,7 @@ function parseReady(value: Record<string, unknown>): ClientFrame | undefined {
   if (typeof value.path !== 'string' || value.path === '') return undefined;
   const paths = value.paths;
   if (!Array.isArray(paths) || !paths.every((path) => typeof path === 'string')) return undefined;
-  if (!Array.isArray(value.actions) || !Array.isArray(value.indicatorEngines)) return undefined;
+  if (!Array.isArray(value.actions) || !Array.isArray(value.scriptEngines)) return undefined;
   if (typeof value.epoch !== 'number' || !Number.isFinite(value.epoch)) return undefined;
   const sessionId = optionalText(value.sessionId);
   const workspace = optionalText(value.workspace);
@@ -123,7 +123,7 @@ function parseReady(value: Record<string, unknown>): ClientFrame | undefined {
     path: value.path,
     paths: [...(paths as string[])],
     actions: value.actions as InvestActionInfo[],
-    indicatorEngines: value.indicatorEngines as IndicatorEngineInfo[],
+    scriptEngines: value.scriptEngines as ScriptEngineInfo[],
     epoch: value.epoch,
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(workspace === undefined ? {} : { workspace }),

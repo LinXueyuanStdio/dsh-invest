@@ -496,7 +496,7 @@ describe('订阅生命周期', () => {
     });
     const { socket } = await connected(server);
     socket.receive(JSON.stringify({
-      ch: 'page', path: '/invest', paths: ['/invest'], actions: [], indicatorEngines: [], epoch: 1, workspace: ' /ws/a ',
+      ch: 'page', path: '/invest', paths: ['/invest'], actions: [], scriptEngines: [], epoch: 1, workspace: ' /ws/a ',
     }));
     await flush();
     socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:x', kind: 'bars', key: {} }));
@@ -517,11 +517,11 @@ describe('订阅生命周期', () => {
     });
     const { socket } = await connected(server);
     socket.receive(JSON.stringify({
-      ch: 'page', path: '/a', paths: ['/a'], actions: [], indicatorEngines: [], epoch: 1, workspace: '/ws/a',
+      ch: 'page', path: '/a', paths: ['/a'], actions: [], scriptEngines: [], epoch: 1, workspace: '/ws/a',
     }));
     await flush();
     socket.receive(JSON.stringify({
-      ch: 'page', path: '/b', paths: ['/b'], actions: [], indicatorEngines: [], epoch: 2, workspace: '  ',
+      ch: 'page', path: '/b', paths: ['/b'], actions: [], scriptEngines: [], epoch: 2, workspace: '  ',
     }));
     await flush();
     socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:x', kind: 'bars', key: {} }));
@@ -540,7 +540,7 @@ describe('订阅生命周期', () => {
     });
     const { socket } = await connected(server);
     socket.receive(JSON.stringify({
-      ch: 'page', path: '/chart', paths: ['/chart'], actions: [], indicatorEngines: [], epoch: 1, workspace: '/ws/page',
+      ch: 'page', path: '/chart', paths: ['/chart'], actions: [], scriptEngines: [], epoch: 1, workspace: '/ws/page',
     }));
     await flush();
     socket.receive(JSON.stringify({
@@ -570,7 +570,7 @@ describe('订阅生命周期', () => {
     expect(requests[0]?.workspace).toBeUndefined();
 
     socket.receive(JSON.stringify({
-      ch: 'page', path: '/chart', paths: ['/chart'], actions: [], indicatorEngines: [], epoch: 1, sessionId: 's1', workspace: '/ws/a',
+      ch: 'page', path: '/chart', paths: ['/chart'], actions: [], scriptEngines: [], epoch: 1, sessionId: 's1', workspace: '/ws/a',
     }));
     await flush();
     expect(requests).toHaveLength(2);
@@ -579,7 +579,7 @@ describe('订阅生命周期', () => {
 
     // 同一工作区再报一次：不重建。
     socket.receive(JSON.stringify({
-      ch: 'page', path: '/chart', paths: ['/chart'], actions: [], indicatorEngines: [], epoch: 2, sessionId: 's1', workspace: '/ws/a',
+      ch: 'page', path: '/chart', paths: ['/chart'], actions: [], scriptEngines: [], epoch: 2, sessionId: 's1', workspace: '/ws/a',
     }));
     await flush();
     expect(requests).toHaveLength(2);
@@ -731,13 +731,13 @@ describe('动作 lane（T6 并轨）', () => {
     await flush();
     socket.receive(JSON.stringify({
       ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_symbol' }],
-      indicatorEngines: [], epoch: 4,
+      scriptEngines: [], epoch: 4,
     }));
     await flush();
 
     expect(rec.frames).toEqual([{
       ch: 'evt', topic: 'ready', path: '/chart', paths: ['/chart'],
-      actions: [{ name: 'chart.set_symbol' }], indicatorEngines: [], epoch: 4, sessionId: 's1',
+      actions: [{ name: 'chart.set_symbol' }], scriptEngines: [], epoch: 4, sessionId: 's1',
     }]);
     server.close();
   });
@@ -750,7 +750,7 @@ describe('动作 lane（T6 并轨）', () => {
     socket.receive(JSON.stringify({ ch: 'hello', protocol: 1, revision: 'test', sessionId: 's1' }));
     await flush();
     socket.receive(JSON.stringify({
-      ch: 'page', path: '/chart', paths: [], actions: [], indicatorEngines: [], epoch: 1,
+      ch: 'page', path: '/chart', paths: [], actions: [], scriptEngines: [], epoch: 1,
       sessionId: 's2', workspace: '/ws',
     }));
     await flush();
@@ -763,7 +763,7 @@ describe('动作 lane（T6 并轨）', () => {
     const server = createMuxServer({ heartbeatIntervalMs: 0, lane: rec.factory });
     const socket = new FakeSocket();
     server.attach(socket);
-    socket.receive(JSON.stringify({ ch: 'page', path: '/asset', paths: [], actions: [], indicatorEngines: [], epoch: 1 }));
+    socket.receive(JSON.stringify({ ch: 'page', path: '/asset', paths: [], actions: [], scriptEngines: [], epoch: 1 }));
     await flush();
     expect(rec.frames).toEqual([]);
 
@@ -778,7 +778,7 @@ describe('动作 lane（T6 并轨）', () => {
     const server = createMuxServer({ heartbeatIntervalMs: 0, lane: rec.factory });
     const { socket } = await connected(server);
     socket.receive(JSON.stringify({
-      ch: 'page', path: '/chart', paths: [], actions: [], indicatorEngines: [], epoch: 2, ready: false,
+      ch: 'page', path: '/chart', paths: [], actions: [], scriptEngines: [], epoch: 2, ready: false,
     }));
     await flush();
     expect(rec.frames).toEqual([{ ch: 'evt', topic: 'not-ready' }]);

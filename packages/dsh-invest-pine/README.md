@@ -12,21 +12,12 @@
 
 本包是 **AGPL-3.0-only**,与 MIT 许可的核心 `dsh-invest` **分开分发**。装它等于把 Pine 引擎带进你的 profile;不装它,核心照常工作,只是清单里没有 `pine`。
 
-把 Pine Script 指标引擎注册进核心的 `investIndicatorEngines` 服务:
+插件在核心的 `investScriptEngines` 服务上注册 Pine 语言。核心和插件共享类型，核心不打包 PineTS。
 
-| 半 | 引擎 | 执行方式 |
-|---|---|---|
-| host(`.`) | `createHostPineEngine()` | 用 [`pinets`](https://www.npmjs.com/package/pinets) 在 Node 里批量跑,`side: 'host'` |
-| client(`./client`) | `createPineEngine()` | 批量 `run` 走同一套 `PineTS`;`velaEngine()` 给图表一条 [Vela](https://www.npmjs.com/package/@luxalgo/vela) `ScriptingEngine`(优先 Worker,不可用时退回主线程) |
-
-核心**不认识** Pine,也不 import 本包。注册走宿主提供的 `ctx.investIndicatorEngines` 服务:
-
-```ts
-ctx.inject(['investIndicatorEngines'], (injected) => {
-  const registry = injected.get('investIndicatorEngines');
-  ctx.effect(() => registry.register(engine), 'pine:host');
-});
-```
+| 入口 | 执行方式 |
+|---|---|
+| host | PineTS 负责声明、编译、计算和策略账本。宿主为每个执行会话提供行情与参数 |
+| client | 直接实现 Vela 的 `ScriptingEngine`。优先使用 Worker，环境不支持时使用主线程。编辑器从已上图的句柄读取结果 |
 
 ## 安装
 
@@ -47,25 +38,26 @@ DSH 的 profile 不自动安装 peer,所以它不能写成 peer dependency。
 浏览器半把 `pinets` 打进 `lib/client.js` —— DSH 的浏览器模块表解析不到它(见
 `THIRD-PARTY-NOTICES.md`)。
 
-## 契约
+## 运行脚本
+
+提交带 `indicator()` 或 `strategy()` 声明的完整源码。宿主复用 PineTS 的编译结果，每个会话独立持有历史、变量和策略账本。脚本引用的外部库需要能解析的源代码，当前部署没有自动下载入口。
 
 ```ts
-interface IndicatorEngine {
-  language: 'pine';
-  side: 'host' | 'client';
-  capabilities: { incremental: boolean; visibleRange: boolean; inputs: boolean };
-  run(script, bars, opts?): Promise<IndicatorOutput>;
-  velaEngine?(): unknown; // 只有 client 半有
+const prepared = await engine.prepare(source, { inputs, props });
+const session = await engine.execute({ prepared, market, bars, mode: 'live' });
+try {
+  await session.notifyBars([bar]);
+  const result = session.snapshot({ fields: ['plots', 'alerts'], last: 2 });
+} finally {
+  session.stop();
 }
 ```
 
-当前实现：host 半三项全 `false`（批量执行，没有增量/可视区间，inputs 未转发）；
-client 半 `incremental/visibleRange` 为 `true`、`inputs` 仍为 `false`。这三项是
-**能力声明**，不是「计划要支持」，所以先诚实报 false。
-
-`bars` 是 `IndicatorBar[]`(`time` 为 epoch 毫秒)。本包把它映射成 pinets 需要的
-`openTime` / `closeTime` / OHLCV。`plots` 的 `values` 与输入 bars 等长,缺失点是
-`null` 而不是 `NaN`。脚本错误带 `line N:` 前缀(拿得到行号时)。
+- `market` 提供标的、周期、最小价格变动、时区和交易时段。K 线时间为 epoch 毫秒。回测目录的 `spec.series` 可指定 `venue`、`ticker`、`market`、`timeframe` 和 `session`。
+- `chart.run_script` 默认返回输出摘要和警告。用 `names` 选择输出，用 `last` 指定尾部长度，用 `include` 请求 `variables`、`drawings`、`alerts`、`broker` 或 `strategy`。布尔值保留原值，缺失点表示为 `null`。
+- `market.pine` 必须显式绑定输出。例如 `{"kind":"shape","name":"Buy","event":"buy"}` 或 `{"kind":"plot","name":"signal","interpretation":"position"}`。命名告警绑定 `alertcondition` 的标题，无名绑定订阅整个告警流。策略可绑定入场、离场或仓位变化。缺少有效绑定时须重新绑定。
+- 盯盘从最近 300 根 K 线预热，之后按收盘推进。脚本换版或重启会重新预热。PineTS 0.13 的二级行情增量计算可能错位，实际请求二级行情的会话按累计历史回放。缺少二级行情会阻止回测和信号。
+- `request.footprint()` 从 provider 的有方向逐笔成交按价位累加买卖量，POC、价值区和不平衡由 PineTS 计算。实时缓存有长度限制，不能保证提供历史成交。图表对缺失区间显示 `na`，宿主在所需区间缺少逐笔时报告 `data-unavailable`，不会用盘口或 OHLCV 推算。
 
 ## 开发
 

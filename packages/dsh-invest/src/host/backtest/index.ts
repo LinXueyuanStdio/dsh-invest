@@ -3,7 +3,7 @@
  *
  * 这一场要证明的是「**浏览器可以关着**」:回测只读工作区文件、只写工作区文件,
  * 走的是 `side: 'host'` 的动作,不碰通道、不碰客户端。所以这里没有 HTTP、没有 WS,
- * 依赖面只有三样:`{ root, indicatorEngines, documents }`。
+ * 依赖面只有三样:`{ root, scriptEngines, documents }`。
  *
  * ## 三个决定,每一个都对应一类真实损坏
  *
@@ -30,15 +30,18 @@ import { basename, dirname, join } from 'node:path';
 import type { ActionErrorCode } from '../../shared/actions.ts';
 import type { Report, ReportSource } from '../../shared/document.ts';
 import type {
-  IndicatorEngine,
-  IndicatorOutput,
-  IndicatorPlot,
-  IndicatorStrategyResult,
-  IndicatorWarning,
+  ScriptEngine,
+  ScriptSnapshot,
+  ScriptPlot,
+  ScriptStrategyResult,
+  ScriptWarning,
 } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { CommitResult, DocumentStore, LoadResult } from '../document/index.ts';
-import type { IndicatorEngineRegistry } from '../../shared/indicator/registry.ts';
+import { scriptMarket, type ScriptSeries, type TradeReader } from '../script-market.ts';
+import { velaTimeframe } from '../../shared/invest/timeframe.ts';
+import type { HostFeed } from '../feed/index.ts';
+import type { ScriptEngineRegistry } from '../../shared/indicator/registry.ts';
 import {
   createBacktestStore,
   type BacktestRunFilter,
@@ -97,6 +100,8 @@ interface Spec {
   readonly cashExplicit: boolean;
   readonly studyId?: string;
   readonly inputs?: Record<string, unknown>;
+  readonly props?: Record<string, unknown>;
+  readonly series?: ScriptSeries;
   readonly from?: number;
   readonly to?: number;
   readonly signalPlot?: string;
@@ -163,7 +168,7 @@ export interface StagedBacktest {
   readonly studyId?: string;
   /** 目标图;没有可写图时缺席。 */
   readonly chart?: string;
-  readonly warnings: readonly IndicatorWarning[];
+  readonly warnings: readonly ScriptWarning[];
 }
 
 /** 一次回测的结果(给动作调用方;`result.json` 里还多 `equity` / `trades`)。 */
@@ -193,7 +198,9 @@ export interface BacktestDeps {
   /** 工作区根(回测输入与输出都在它下面)。 */
   readonly root: string;
   /** 宿主指标引擎注册表;`pine` 缺席就是 `engine-missing`。 */
-  readonly indicatorEngines: IndicatorEngineRegistry;
+  readonly scriptEngines: ScriptEngineRegistry;
+  readonly feed?: () => Promise<HostFeed>;
+  readonly trades?: TradeReader;
   /**
    * 解析「报告写进哪张图」。
    *
@@ -211,6 +218,8 @@ export interface BacktestDeps {
 
 /** 回测执行体。 */
 export interface Backtest {
+  kindOf(source: string): Promise<'strategy' | 'indicator'>;
+  close(): void;
   /**
    * 跑一次回测。
    * @param args - 未校验的参数(`{ name, from?, to? }`);失败抛带 `code` 的错误。
@@ -321,6 +330,14 @@ async function readSpec(path: string): Promise<Spec> {
     if (!isRecord(raw.inputs)) throw badArgs('spec.inputs 必须是对象');
     inputs = raw.inputs;
   }
+  if (raw.props !== undefined && !isRecord(raw.props)) throw badArgs('spec.props 必须是对象');
+  if (raw.series !== undefined && (!isRecord(raw.series) || typeof raw.series.venue !== 'string'
+    || !raw.series.venue.trim() || typeof raw.series.ticker !== 'string' || !raw.series.ticker.trim()
+    || (raw.series.market !== undefined && typeof raw.series.market !== 'string')
+    || (raw.series.session !== undefined && raw.series.session !== 'regular' && raw.series.session !== 'extended')
+    || typeof raw.series.timeframe !== 'string' || !velaTimeframe(raw.series.timeframe))) {
+    throw badArgs('spec.series 需要 venue、ticker、timeframe');
+  }
   let signalPlot: string | undefined;
   if (raw.signalPlot !== undefined) {
     if (typeof raw.signalPlot !== 'string' || raw.signalPlot === '') {
@@ -334,6 +351,8 @@ async function readSpec(path: string): Promise<Spec> {
     source,
     cash,
     cashExplicit,
+    ...(raw.series ? { series: raw.series as unknown as ScriptSeries } : {}),
+    ...(raw.props ? { props: raw.props } : {}),
     ...(studyId === undefined ? {} : { studyId }),
     ...(inputs === undefined ? {} : { inputs }),
     ...(from === undefined ? {} : { from }),
@@ -585,16 +604,28 @@ function sliceRange(bars: readonly Bar[], from: number | undefined, to: number |
 }
 
 /** 调引擎;抛错折成 `script-error`,消息原样带出去(行号在里面)。 */
-async function runEngine(
-  engine: IndicatorEngine,
-  source: string,
-  bars: readonly Bar[],
-  inputs?: Record<string, unknown>,
-): Promise<IndicatorOutput> {
+async function runEngine(engine: ScriptEngine, spec: Spec, bars: readonly Bar[], deps: BacktestDeps, requireStrategy: boolean): Promise<ScriptSnapshot> {
+  let series = spec.series;
+  if (!series) {
+    const step = bars[1] && bars[1].time - bars[0]!.time;
+    if (!step || step % 1000 !== 0) throw badArgs('请在 spec.series 指定标的和周期');
+    const timeframe = step % 86400000 === 0 ? String(step / 86400000) + 'd'
+      : step % 60000 === 0 ? String(step / 60000) : String(step / 1000) + 's';
+    series = { venue: 'local', ticker: 'LOCAL', timeframe };
+  }
+  const feed = spec.series && deps.feed ? await deps.feed() : undefined;
+  const market = await scriptMarket(series, feed, deps.trades);
   try {
-    return await engine.run(source, bars, inputs === undefined ? undefined : { inputs });
+    const prepared = await engine.prepare(spec.source, { inputs: spec.inputs, props: spec.props });
+    if (requireStrategy && prepared.kind !== 'strategy') throw badArgs('回测入口需要 strategy() 声明');
+    const session = await engine.execute({ prepared, bars, market, mode: 'replay' });
+    try {
+      return session.snapshot({ fields: ['plots', 'strategy', 'warnings'] });
+    } finally { session.stop(); }
   } catch (error) {
-    throw actionError('script-error', `回测脚本执行失败:${describeError(error)}`);
+    if ((error as { code?: string })?.code === 'bad-args') throw error;
+    if ((error as { code?: string })?.code === 'data-unavailable') throw error;
+    throw actionError('script-error', '回测脚本执行失败 ' + describeError(error));
   }
 }
 
@@ -604,7 +635,7 @@ async function runEngine(
  * 没有 plot 是脚本的产出问题(`script-error`);指名了一条不存在的线是参数问题
  * (`bad-args`)—— 前者要改脚本,后者要改 spec,重试都不解决问题但修的地方不同。
  */
-function selectPlot(plots: readonly IndicatorPlot[], wanted: string | undefined): IndicatorPlot {
+function selectPlot(plots: readonly ScriptPlot[], wanted: string | undefined): ScriptPlot {
   const first = plots[0];
   if (first === undefined) throw actionError('script-error', '脚本没有产出任何 plot,取不到信号');
   if (wanted === undefined) return first;
@@ -618,11 +649,11 @@ function selectPlot(plots: readonly IndicatorPlot[], wanted: string | undefined)
   return found;
 }
 
-/** 把 plot 对齐到 bar 数:`value > 0` 做多,缺失/非数一律空仓。 */
-function signalOf(plot: IndicatorPlot, length: number): boolean[] {
+/** 把 plot 对齐到 bar 数。真值或正数做多，缺失点空仓。 */
+function signalOf(plot: ScriptPlot, length: number): boolean[] {
   return Array.from({ length }, (_, index) => {
     const value = plot.values[index];
-    return typeof value === 'number' && value > 0;
+    return value === true || (typeof value === 'number' && value > 0);
   });
 }
 
@@ -783,7 +814,7 @@ interface Settlement {
 
 /** 信号线路径:全仓进、全仓出,手续费 0。 */
 function settleSignal(
-  output: IndicatorOutput,
+  output: ScriptSnapshot,
   range: readonly Bar[],
   spec: Spec,
 ): Settlement {
@@ -810,7 +841,7 @@ function settleSignal(
  * @returns 与信号线路径同形状的结算结果。
  */
 function settleStrategy(
-  strategy: IndicatorStrategyResult,
+  strategy: ScriptStrategyResult,
   range: readonly Bar[],
   spec: Spec,
 ): Settlement {
@@ -1044,7 +1075,7 @@ async function appendReport(store: DocumentStore, report: Report): Promise<Appen
 
 /**
  * 造一个回测执行体。
- * @param deps - `{ root, indicatorEngines, documents }`。
+ * @param deps - `{ root, scriptEngines, documents }`。
  * @returns 回测。
  */
 export function createBacktest(deps: BacktestDeps): Backtest {
@@ -1081,11 +1112,11 @@ export function createBacktest(deps: BacktestDeps): Backtest {
     if (range.length === 0) {
       throw badArgs(`数据范围为空:过滤后没有 bar(from=${from ?? '起点'}, to=${to ?? '终点'})`);
     }
-    const engine = deps.indicatorEngines.get('pine');
+    const engine = deps.scriptEngines.get('pine');
     if (engine === undefined) {
       throw actionError('engine-missing', '没有注册 pine 引擎(安装 pine 引擎插件后重试)。');
     }
-    const output = await runEngine(engine, spec.source, range, spec.inputs);
+    const output = await runEngine(engine, spec, range, deps, args.requireStrategy === true);
     if (output.strategy === undefined && args.requireStrategy === true) {
       throw badArgs('这个脚本没有 strategy() 声明:回测入口只接受策略脚本');
     }
@@ -1203,6 +1234,13 @@ export function createBacktest(deps: BacktestDeps): Backtest {
   };
 
   return {
+    async kindOf(source) {
+      const engine = deps.scriptEngines.get('pine');
+      if (!engine) throw actionError('engine-missing', '没有注册 Pine 引擎');
+      try { return (await engine.prepare(source)).kind; }
+      catch (error) { throw actionError('script-error', describeError(error)); }
+    },
+    close() { store.close(); },
     async stage(raw) {
       return (await stageWithTarget(raw)).staged;
     },

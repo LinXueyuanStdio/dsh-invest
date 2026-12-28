@@ -32,7 +32,7 @@ beforeEach(async () => {
   runtime = createInvestRuntime({ resolveRoot: async () => root });
   registry = createActionRegistry();
   providerConfigs = createProviderConfigRegistry();
-  broker = createBroker({ hostActions: registry, clientActions: () => [], indicatorEngines: () => [] });
+  broker = createBroker({ hostActions: registry, clientActions: () => [], scriptEngines: () => [] });
   store = new Map<string, string>();
   const seam = createCredentialSeam(
     () => ({

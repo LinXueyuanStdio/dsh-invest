@@ -87,18 +87,18 @@ describe('客户端帧', () => {
     ['res 失败缺 code', { ch: 'res', id: 'r1', ok: false, message: 'nope' }, undefined],
     [
       'page 完整',
-      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'a' }], indicatorEngines: [], epoch: 3 },
-      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'a' }], indicatorEngines: [], epoch: 3 },
+      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'a' }], scriptEngines: [], epoch: 3 },
+      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'a' }], scriptEngines: [], epoch: 3 },
     ],
     [
       'page 最简（只有 path 与 epoch）',
       { ch: 'page', path: '/chart', epoch: 3 },
-      { ch: 'page', path: '/chart', paths: [], actions: [], indicatorEngines: [], epoch: 3 },
+      { ch: 'page', path: '/chart', paths: [], actions: [], scriptEngines: [], epoch: 3 },
     ],
     [
       'page not-ready',
       { ch: 'page', path: '/chart', epoch: 3, ready: false },
-      { ch: 'page', path: '/chart', paths: [], actions: [], indicatorEngines: [], epoch: 3, ready: false },
+      { ch: 'page', path: '/chart', paths: [], actions: [], scriptEngines: [], epoch: 3, ready: false },
     ],
     ['page 缺 path', { ch: 'page', epoch: 3 }, undefined],
     ['page epoch 不是数字', { ch: 'page', path: '/chart', epoch: '3' }, undefined],

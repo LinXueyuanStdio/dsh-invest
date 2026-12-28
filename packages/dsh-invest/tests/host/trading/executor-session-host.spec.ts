@@ -1238,7 +1238,7 @@ test('script actions persist through the session log and bump revisions', async 
   expect(missing).toMatchObject({ status: 'rejected', data: { code: 'script-missing' } });
 });
 
-test('market.pine binds a session script, pins timeframe/plot, and refuses removal while armed', async () => {
+test('market.pine binds a session script, pins timeframe/binding, and refuses removal while armed', async () => {
   const { host, persistence } = await rig();
   await host.create(header('exs_pine'), 'human:lxy');
   await own(host, 'exs_pine', 'script.write', {
@@ -1247,7 +1247,7 @@ test('market.pine binds a session script, pins timeframe/plot, and refuses remov
 
   const defined = await own(host, 'exs_pine', 'trigger.define', {
     kind: 'market.pine',
-    params: { scriptId: 'btc-breakout', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+    params: { scriptId: 'btc-breakout', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt', binding: { kind: 'plot', name: 'signal', interpretation: 'position' } },
   });
   expect(defined).toMatchObject({ status: 'accepted' });
   const triggerId = (defined.data as { triggerId: string }).triggerId;
@@ -1257,7 +1257,7 @@ test('market.pine binds a session script, pins timeframe/plot, and refuses remov
   };
   expect(definition.definition?.params).toMatchObject({
     scriptId: 'btc-breakout', title: '突破', venue: 'binance', ticker: 'BTC/USDT',
-    market: 'linear-usdt', timeframe: '1h', plot: 'signal',
+    market: 'linear-usdt', timeframe: '1h', binding: { kind: 'plot', name: 'signal', interpretation: 'position' },
   });
 
   const armed = await own(host, 'exs_pine', 'trigger.arm', { triggerId });

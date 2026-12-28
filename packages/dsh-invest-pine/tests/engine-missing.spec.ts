@@ -5,17 +5,15 @@
  * 这里把 `pinets` 的模块工厂换成抛错,模拟依赖损坏或安装不完整。
  */
 import { describe, expect, it, vi } from 'vitest';
-import { runPine } from '../src/shared/run.ts';
+import { createHostPineEngine } from '../src/host/engine.ts';
 
 vi.mock('pinets', () => {
   throw new Error('Cannot find package "pinets"');
 });
 
-const BARS = [{ time: 1, open: 1, high: 1, low: 1, close: 1 }];
-
 describe('pinets 缺失', () => {
   it('默认 runner 抛 code=engine-missing,保留 cause 与安装提示', async () => {
-    const error = await runPine('//@version=6\nindicator("t")\nplot(close)', BARS)
+    const error = await createHostPineEngine().prepare('//@version=6\nindicator("t")\nplot(close)')
       .then(
         () => { throw new Error('缺少 pinets 时不应成功'); },
         (reason: unknown) => reason,

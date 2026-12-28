@@ -331,7 +331,7 @@ import { chartContributionRegistry } from '../../../src/client/chart/contributio
 import { sidePanels, widgetActions } from '@luxalgo/vela/plugin';
 import { registerClientChartProvider } from '../../../src/client/chart/provider-registry.ts';
 import type { Drawing } from '../../../src/shared/document.ts';
-import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../../src/shared/indicator/engine.ts';
+import type { ScriptBar } from '../../../src/shared/indicator/engine.ts';
 import type { SerializedDrawing } from '@luxalgo/vela';
 
 /** workspace 替身的可断言面(与上面的工厂逐字段对应)。 */
@@ -426,7 +426,7 @@ function mounted(options: Parameters<typeof createVelaController>[1] = {
 }
 
 /** 三根 bar。 */
-const BARS: IndicatorBar[] = [
+const BARS: ScriptBar[] = [
   { time: 1000, open: 1, high: 2, low: 1, close: 2 },
   { time: 2000, open: 2, high: 3, low: 2, close: 3 },
   { time: 3000, open: 3, high: 4, low: 3, close: 4 },
@@ -458,6 +458,67 @@ afterEach(() => {
 });
 
 describe('挂载', () => {
+  it('编辑器等待 Vela 句柄就绪，读取布尔输出并在成功后发布指标', async () => {
+    const report = vi.fn();
+    const { controller } = mounted({
+      theme: 'light', providers: createVelaProviders(), engines: {},
+      symbol: 'BINANCE:BTCUSDT', timeframe: '60', onStudiesChange: report,
+    });
+    const chart = workspace().cellObject.chart;
+    const context = vi.fn(async () => ({ plots: { Buy: [{ value: true }, { value: false }] }, warnings: [] }));
+    const source = 'indicator("signals")\nplotshape(close>open,title="Buy")';
+    const handle = {
+      id: 'test', source, visible: true, title: 'signals',
+      inputValues: () => ({}), propValues: () => ({}), context,
+      on(event: string, fn: () => void) {
+        if (event === 'ready') queueMicrotask(fn);
+        return () => {};
+      },
+    };
+    const addIndicator = vi.fn(() => {
+      chart.indicators().push(handle);
+      chart.emit('indicator:added');
+      return handle;
+    });
+    Object.assign(chart, { addIndicator });
+    report.mockClear();
+    const result = controller.applyScript({ id: 'test', source, language: 'pine', visible: true, title: 'signals' });
+    expect(report).not.toHaveBeenCalled();
+    expect((await result).plots).toEqual([{ title: 'Buy', values: [true, false] }]);
+    expect(addIndicator).toHaveBeenCalledTimes(1);
+    expect(context).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledTimes(1);
+    controller.destroy();
+  });
+
+  it('运行失败撤掉新句柄，草稿不写入图表文档', async () => {
+    const report = vi.fn();
+    const { controller } = mounted({
+      theme: 'light', providers: createVelaProviders(), engines: {},
+      symbol: 'BINANCE:BTCUSDT', timeframe: '60', onStudiesChange: report,
+    });
+    const chart = workspace().cellObject.chart;
+    const remove = vi.fn(() => chart.emit('indicator:removed'));
+    Object.assign(chart, {
+      addIndicator() {
+        chart.emit('indicator:added');
+        return {
+          id: 'test', visible: true, inputValues: () => ({}), propValues: () => ({}), remove,
+          on(event: string, fn: (data: { error: Error }) => void) {
+            if (event === 'error') queueMicrotask(() => fn({ error: new Error('line 2') }));
+            return () => {};
+          },
+        };
+      },
+    });
+    report.mockClear();
+    await expect(controller.applyScript({ id: 'test', source: 'bad', language: 'pine', visible: true, title: 'signals' }))
+      .rejects.toThrow('line 2');
+    expect(remove).toHaveBeenCalledOnce();
+    expect(report).not.toHaveBeenCalled();
+    controller.destroy();
+  });
+
   it('挂载时恰好造一个 VelaWorkspace,并把布局/市场/主题交给它', () => {
     const el = container();
     const controller = createVelaController(el, {
@@ -1071,110 +1132,6 @@ describe('实时与历史深度', () => {
     controller.mount(el);
     workspace().cellObject.chart.emit('viewport:changed', { from: 1_500, to: 3_000 });
     expect(report).toHaveBeenCalledWith(1_500, 3_000);
-    controller.destroy();
-  });
-});
-
-describe('runScript', () => {
-  /** 一个固定产出的引擎。 */
-  function engine(output: IndicatorOutput): IndicatorEngine {
-    return {
-      language: 'pine',
-      side: 'client',
-      capabilities: { incremental: false, visibleRange: false, inputs: false },
-      run: async () => output,
-    };
-  }
-
-  it('把当前 bars 交给批引擎并原样返回产出', async () => {
-    vela.storeGet.mockReturnValue(BARS);
-    const output: IndicatorOutput = { plots: [{ title: 'EMA', values: [1, 2, 3] }] };
-    const run = vi.fn(async () => output);
-    const { controller } = mounted({
-      theme: 'light',
-      providers: createVelaProviders(),
-      engines: {},
-      symbol: 'BINANCE:BTCUSDT',
-      timeframe: '60',
-      engine: { ...engine(output), run },
-    });
-
-    await expect(controller.runScript('plot(close)')).resolves.toBe(output);
-    expect(run).toHaveBeenCalledWith('plot(close)', BARS);
-    controller.destroy();
-  });
-
-  it('裸标的:runScript 也从默认 provider 的规范化键读 bars', async () => {
-    vela.storeGet.mockReturnValue(BARS);
-    const { controller } = mounted({
-      theme: 'light',
-      providers: createVelaProviders(),
-      engines: {},
-      symbol: 'ETHUSDT',
-      timeframe: '60',
-      engine: engine({ plots: [] }),
-    });
-
-    await expect(controller.runScript('plot(close)')).resolves.toEqual({ plots: [] });
-    expect(vela.storeGet).toHaveBeenCalledWith('binance|ETHUSDT|60');
-    controller.destroy();
-  });
-
-  it('没有引擎是 engine-missing(装子插件能解决,重试不能)', async () => {
-    const { controller } = mounted();
-    const error = await controller.runScript('plot(close)').catch((one: unknown) => one);
-    expect(isActionErrorCode((error as { code?: unknown }).code)).toBe(true);
-    expect((error as { code: string }).code).toBe('engine-missing');
-    controller.destroy();
-  });
-
-  it('空 bars 是 ui-not-ready(等数据,不是等脚本)', async () => {
-    vela.storeGet.mockReturnValue([]);
-    const { controller } = mounted({
-      theme: 'light',
-      providers: createVelaProviders(),
-      engines: {},
-      symbol: 'BINANCE:BTCUSDT',
-      timeframe: '60',
-      engine: engine({ plots: [] }),
-    });
-    const error = await controller.runScript('plot(close)').catch((one: unknown) => one);
-    expect((error as { code: string }).code).toBe('ui-not-ready');
-    controller.destroy();
-  });
-
-  it('标的解析不出来时同样按"没有数据"处理(不去猜一个缓存键)', async () => {
-    vela.resolve = () => null;
-    const { controller } = mounted({
-      theme: 'light',
-      providers: createVelaProviders(),
-      engines: {},
-      symbol: 'FOO:bar',
-      timeframe: '60',
-      engine: engine({ plots: [] }),
-    });
-    const error = await controller.runScript('plot(close)').catch((one: unknown) => one);
-    expect((error as { code: string }).code).toBe('ui-not-ready');
-    expect(vela.storeGet).not.toHaveBeenCalled();
-    controller.destroy();
-  });
-
-  it('引擎抛错是 script-error(说明里保留引擎给的原因)', async () => {
-    vela.storeGet.mockReturnValue(BARS);
-    const { controller } = mounted({
-      theme: 'light',
-      providers: createVelaProviders(),
-      engines: {},
-      symbol: 'BINANCE:BTCUSDT',
-      timeframe: '60',
-      engine: {
-        ...engine({ plots: [] }),
-        run: async () => { throw new Error('第 3 行:未声明的变量'); },
-      },
-    });
-    const error = await controller.runScript('bad()').catch((one: unknown) => one);
-    expect((error as { code: string }).code).toBe('script-error');
-    expect((error as Error).message).toContain('第 3 行');
     controller.destroy();
   });
 });

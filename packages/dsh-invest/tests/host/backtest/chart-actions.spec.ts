@@ -1,3 +1,4 @@
+import { fixtureEngine } from '../script-fixture.ts';
 /**
  * `chart.backtest.*` 宿主动作：同步结果、后台完成提示词与策略迭代读取。
  *
@@ -19,9 +20,9 @@ import type { ChartsStore } from '../../../src/host/charts/index.ts';
 import { createDocumentStore } from '../../../src/host/document/store.ts';
 import { investDir } from '../../../src/host/paths.ts';
 import type { FeedBar, HostFeed } from '../../../src/host/feed/index.ts';
-import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
+import { createScriptEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../../src/shared/document.ts';
-import type { IndicatorEngine } from '../../../src/shared/indicator/engine.ts';
+import type { ScriptEngine } from '../../../src/shared/indicator/engine.ts';
 
 const BASE = 1_700_000_000_000;
 const STEP = 3_600_000;
@@ -33,7 +34,10 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-chart-actions-'));
 });
 
+const activeBacktests = new Set<Backtest>();
 afterEach(async () => {
+  for (const backtest of activeBacktests) backtest.close();
+  activeBacktests.clear();
   await rm(root, { recursive: true, force: true });
 });
 
@@ -54,12 +58,8 @@ function documentWith(source: string, studyId = 's1'): ChartDocument {
   };
 }
 
-function strategyEngine(): IndicatorEngine {
-  return {
-    language: 'pine',
-    side: 'host',
-    capabilities: { incremental: false, visibleRange: false, inputs: false },
-    run: async (_script, input) => ({
+function strategyEngine(): ScriptEngine {
+  return fixtureEngine(async (_script, input) => ({
       plots: [],
       strategy: {
         initialCapital: 100_000,
@@ -73,8 +73,7 @@ function strategyEngine(): IndicatorEngine {
         }],
         equity: input.map((bar, index) => ({ time: bar.time, value: 100_000 + index })),
       },
-    }),
-  };
+    }));
 }
 
 function fakeCharts(store: ReturnType<typeof createDocumentStore>, slug = 'main'): ChartsStore {
@@ -85,7 +84,7 @@ function fakeCharts(store: ReturnType<typeof createDocumentStore>, slug = 'main'
 }
 
 async function depsOf(options: {
-  readonly engine?: IndicatorEngine;
+  readonly engine?: ScriptEngine;
   readonly prompt?: (sessionId: string, prompt: BacktestPrompt) => boolean;
 } = {}): Promise<{
   readonly registry: ReturnType<typeof createActionRegistry>;
@@ -98,17 +97,18 @@ async function depsOf(options: {
   const seeded = createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') });
   const written = await seeded.commit(documentWith(SOURCE), 0);
   expect(written.ok).toBe(true);
-  const indicatorEngines = createIndicatorEngineRegistry();
-  indicatorEngines.register(options.engine ?? strategyEngine());
+  const scriptEngines = createScriptEngineRegistry();
+  scriptEngines.register(options.engine ?? strategyEngine());
   const backtest: Backtest = createBacktest({
     root: investDir(root),
-    indicatorEngines,
+    scriptEngines,
     now: () => BASE + 10 * STEP,
     documents: async (slug) => {
       const store = createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') });
       return slug === 'main' ? { slug, store } : undefined;
     },
   });
+  activeBacktests.add(backtest);
   const feed: HostFeed = { bars: async () => ({ bars: bars(), asOf: BASE }) } as unknown as HostFeed;
   const registry = createActionRegistry();
   const dispose = registerChartBacktestActions({
@@ -173,11 +173,11 @@ describe('chart.backtest 动作', () => {
   test('后台运行完成后把摘要投回发起会话', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const slow: IndicatorEngine = {
+    const slow: ScriptEngine = {
       ...strategyEngine(),
-      run: async (script, input) => {
+      execute: async (request) => {
         await gate;
-        return strategyEngine().run(script, input);
+        return strategyEngine().execute(request);
       },
     };
     let resolvePrompt!: (value: BacktestPrompt) => void;

@@ -1,3 +1,4 @@
+import { fixtureEngine } from '../script-fixture.ts';
 /**
  * 宿主侧回测(设计 §16)。
  *
@@ -8,7 +9,7 @@
  *  3. **报告追加的 CAS** —— 撞车重读重试一次,仍撞车就成功返回 `reportAppended:false`
  *     (`result.json` 已经写出,不该因为文档没追上就让整个回测失败)。
  *
- * 引擎是替身:回测的契约是 `IndicatorEngine`,pine 包有自己的测试。
+ * 引擎是替身:回测的契约是 `ScriptEngine`,pine 包有自己的测试。
  * @module tests/host/backtest/backtest
  */
 
@@ -29,15 +30,15 @@ import {
   type DocumentStore,
   type LoadResult,
 } from '../../../src/host/document/store.ts';
-import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
+import { createScriptEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { investDir } from '../../../src/host/paths.ts';
 import { isActionErrorCode, type ActionResult } from '../../../src/shared/actions.ts';
 import { seededCharts } from '../helpers/charts.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
 import type {
-  IndicatorEngine,
-  IndicatorPlot,
-  IndicatorStrategyResult,
+  ScriptEngine,
+  ScriptPlot,
+  ScriptStrategyResult,
 } from '../../../src/shared/indicator/engine.ts';
 
 let root: string;
@@ -46,7 +47,12 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-backtest-'));
 });
 
+const applyCleanups: Array<() => void> = [];
+const activeBacktests = new Set<Backtest>();
 afterEach(async () => {
+  for (const dispose of applyCleanups.splice(0).reverse()) dispose();
+  for (const backtest of activeBacktests) backtest.close();
+  activeBacktests.clear();
   await rm(root, { recursive: true, force: true });
 });
 
@@ -139,7 +145,7 @@ async function writeRun(options: {
 }
 
 /** 信号 plot;值按 `SIGNAL`(不足补 0)。 */
-function signalPlot(count: number): IndicatorPlot {
+function signalPlot(count: number): ScriptPlot {
   return {
     title: 'Signal',
     values: Array.from({ length: count }, (_, index) => SIGNAL[index] ?? 0),
@@ -148,35 +154,32 @@ function signalPlot(count: number): IndicatorPlot {
 
 /** 一个替身引擎:`plots` 或整个 `run` 都可以覆写。 */
 function fakeEngine(options: {
-  readonly plots?: (barCount: number) => IndicatorPlot[];
-  readonly run?: IndicatorEngine['run'];
-} = {}): IndicatorEngine {
+  readonly plots?: (barCount: number) => ScriptPlot[];
+  readonly run?: import('../script-fixture.ts').BuildSnapshot;
+} = {}): ScriptEngine {
   const buildPlots = options.plots ?? ((count: number) => [signalPlot(count)]);
-  return {
-    language: 'pine',
-    side: 'host',
-    capabilities: { incremental: false, visibleRange: false, inputs: false },
-    run: options.run ?? (async (_script, input) => ({ plots: buildPlots(input.length) })),
-  };
+  return fixtureEngine(options.run ?? (async (_script, input) => ({ plots: buildPlots(input.length) })));
 }
 
 /** 造一个回测;引擎默认是「一个 Signal plot」。 */
 function makeBacktest(options: {
-  readonly engine?: IndicatorEngine | false;
+  readonly engine?: ScriptEngine | false;
   readonly documents?: (slug?: string) => Promise<{ slug: string; store: DocumentStore } | undefined>;
 } = {}): Backtest {
-  const indicatorEngines = createIndicatorEngineRegistry();
+  const scriptEngines = createScriptEngineRegistry();
   if (options.engine !== false) {
-    indicatorEngines.register(options.engine ?? fakeEngine());
+    scriptEngines.register(options.engine ?? fakeEngine());
   }
-  return createBacktest({
+  const instance = createBacktest({
     root,
-    indicatorEngines,
+    scriptEngines,
     documents: options.documents ?? (async () => ({
       slug: 'main',
       store: createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') }),
     })),
   });
+  activeBacktests.add(instance);
+  return instance;
 }
 
 /** `result.json` 的位置。 */
@@ -458,6 +461,7 @@ describe('确定性输出', () => {
 
   test('少于三根 bar 时夏普为 0(样本不足,不是 NaN)', async () => {
     await writeRun();
+    await writeSpec({ source: SOURCE, series: { venue: 'local', ticker: 'S', timeframe: '1h' } });
     const backtest = makeBacktest();
 
     const single = await backtest.run({ name: NAME, from: BASE, to: BASE });
@@ -1058,7 +1062,7 @@ interface CapturedApply {
   readonly ctx: Parameters<typeof apply>[0];
   readonly tools: Array<{ execute(args: unknown, exec?: unknown): Promise<unknown> }>;
   readonly cleanups: Array<() => void>;
-  indicatorEngines?: ReturnType<typeof createIndicatorEngineRegistry>;
+  scriptEngines?: ReturnType<typeof createScriptEngineRegistry>;
 }
 
 /**
@@ -1067,7 +1071,7 @@ interface CapturedApply {
  */
 function captureApply(): CapturedApply {
   const tools: CapturedApply['tools'] = [];
-  const cleanups: CapturedApply['cleanups'] = [];
+  const cleanups = applyCleanups;
   const captured: CapturedApply = {
     ctx: {
       effect(fn) {
@@ -1089,8 +1093,8 @@ function captureApply(): CapturedApply {
         return { dispose() { /* 单条撤销 */ } };
       },
       provide(name, value) {
-        if (name === 'investIndicatorEngines') {
-          captured.indicatorEngines = value as ReturnType<typeof createIndicatorEngineRegistry>;
+        if (name === 'investScriptEngines') {
+          captured.scriptEngines = value as ReturnType<typeof createScriptEngineRegistry>;
         }
       },
     },
@@ -1121,7 +1125,7 @@ describe('经 apply 注册的宿主动作', () => {
       const captured = captureApply();
       apply(captured.ctx);
       // 引擎在执行前注册进 apply 提供的那个注册表(回测只按引用取)。
-      captured.indicatorEngines?.register(fakeEngine());
+      captured.scriptEngines?.register(fakeEngine());
 
       const tool = captured.tools[0];
       if (tool === undefined) throw new Error('invest_action 没有注册');
@@ -1135,7 +1139,7 @@ describe('经 apply 注册的宿主动作', () => {
       expect((await readResult(NAME, base)).body.metrics.trades).toBe(2);
 
       // ctx.effect 注册:撤掉之后清单里就没有它了。
-      for (const dispose of [...captured.cleanups].reverse()) dispose();
+      for (const dispose of captured.cleanups.splice(0).reverse()) dispose();
       expect(await actionNames(tool)).not.toContain('backtest.run');
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
@@ -1152,7 +1156,7 @@ describe('经 apply 注册的宿主动作', () => {
     try {
       const captured = captureApply();
       apply(captured.ctx);
-      captured.indicatorEngines?.register(fakeEngine());
+      captured.scriptEngines?.register(fakeEngine());
       const tool = captured.tools[0];
       if (tool === undefined) throw new Error('invest_action 没有注册');
 
@@ -1280,7 +1284,7 @@ describe('一张图都没有时', () => {
 });
 
 /** 策略结算:净值每根 +50,一笔多头 101 → 103。 */
-function strategyOf(input: readonly { time: number }[]): IndicatorStrategyResult {
+function strategyOf(input: readonly { time: number }[]): ScriptStrategyResult {
   return {
     initialCapital: 100_000,
     trades: [{
@@ -1297,14 +1301,9 @@ function strategyOf(input: readonly { time: number }[]): IndicatorStrategyResult
 
 /** 一个只产出策略结算的引擎(plots 留空,信号线路径会因为「没有 plot」失败)。 */
 function strategyEngine(
-  build: (input: readonly { time: number }[]) => IndicatorStrategyResult = strategyOf,
-): IndicatorEngine {
-  return {
-    language: 'pine',
-    side: 'host',
-    capabilities: { incremental: false, visibleRange: false, inputs: false },
-    run: async (_script, input) => ({ plots: [], strategy: build(input) }),
-  };
+  build: (input: readonly { time: number }[]) => ScriptStrategyResult = strategyOf,
+): ScriptEngine {
+  return fixtureEngine(async (_script, input) => ({ plots: [], strategy: build(input) }));
 }
 
 /** 策略脚本的源码;替身引擎不看它,只用来让 spec 读起来是真的。 */
@@ -1474,15 +1473,10 @@ describe('stage / commit', () => {
       spec: { source: SOURCE, cash: 100_000, signalPlot: 'Signal', inputs: { Len: 5 } },
     });
     let seen: Record<string, unknown> | undefined;
-    const engine: IndicatorEngine = {
-      language: 'pine',
-      side: 'host',
-      capabilities: { incremental: false, visibleRange: false, inputs: true },
-      run: async (_script, input, opts) => {
+    const engine: ScriptEngine = fixtureEngine(async (_script, input, opts) => {
         seen = opts?.inputs;
         return { plots: [signalPlot(input.length)] };
-      },
-    };
+      });
     await makeBacktest({ engine }).stage({ name: NAME });
     expect(seen).toEqual({ Len: 5 });
   });

@@ -1,5 +1,6 @@
 import type { ActionCall, ActionDescriptor, OwnAction, PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import { bindingOf, type SignalBinding } from './script-binding.ts';
 import { canonicalTimeframe } from '../../shared/market/time.ts';
 
 /** 规格里的四种世界源；未知 kind 在 action 层拒绝，不写 defined。 */
@@ -12,7 +13,7 @@ export interface TriggerDefinition {
   readonly params: Readonly<Record<string, unknown>>;
 }
 
-/** `market.pine` 规整后的参数；timeframe/plot 已在 define 时固定。 */
+/** `market.pine` 规整后的参数；timeframe/binding 已在 define 时固定。 */
 export interface PineTriggerParams {
   readonly scriptId: string;
   readonly title?: string;
@@ -20,7 +21,9 @@ export interface PineTriggerParams {
   readonly ticker: string;
   readonly market?: string;
   readonly timeframe: string;
-  readonly plot: string;
+  readonly binding: SignalBinding;
+  readonly inputs?: Record<string, unknown>;
+  readonly props?: Record<string, unknown>;
   readonly session?: 'regular' | 'extended';
   readonly subscriptionKind?: string;
   readonly subscriptionKey?: unknown;
@@ -30,7 +33,7 @@ export interface PineTriggerParams {
 
 export type PineParamsResult =
   | { readonly ok: true; readonly params: PineTriggerParams }
-  | { readonly ok: false; readonly code: 'bad-args' | 'bad-timeframe' | 'bad-plot'; readonly message: string };
+  | { readonly ok: false; readonly code: 'bad-args' | 'bad-timeframe'; readonly message: string };
 
 function nonEmpty(value: unknown, max = 200): string | undefined {
   return typeof value === 'string' && value !== '' && value.length <= max ? value : undefined;
@@ -45,16 +48,16 @@ function optionalNumber(value: unknown, name: string): { ok: true; value?: numbe
 }
 
 /**
- * 规整 market.pine 的 params：必填身份、周期/plot 默认值、冷却/预算。
+ * 规整 market.pine 的 params：必填身份、周期、输出绑定、冷却/预算。
  *
  * 脚本存在性由 host 先查；这里只处理形状与默认值，不碰日志。
  * @param raw - action 给的 params。
- * @param script - 被引用的脚本（取 timeframe/plot 默认值）。
+ * @param script - 被引用的脚本（取 timeframe 默认值）。
  * @returns 规整后的参数或可读的失败码。
  */
 export function normalizePineParams(
   raw: Readonly<Record<string, unknown>>,
-  script: { readonly timeframe: string; readonly plot: string; readonly title?: string },
+  script: { readonly timeframe: string; readonly title?: string },
 ): PineParamsResult {
   const scriptId = nonEmpty(raw['scriptId'], 64);
   const venue = nonEmpty(raw['venue']);
@@ -72,8 +75,13 @@ export function normalizePineParams(
   if (normalizedTimeframe === undefined) {
     return { ok: false, code: 'bad-timeframe', message: 'timeframe 不是合法的契约周期（例如 1m / 5m / 1h / 1d / 1y）' };
   }
-  const plot = raw['plot'] === undefined ? script.plot : nonEmpty(raw['plot'], 64);
-  if (plot === undefined) return { ok: false, code: 'bad-plot', message: 'plot must be a non-empty string of at most 64 characters' };
+  const binding = bindingOf(raw.binding);
+  if (!binding) return { ok: false, code: 'bad-args', message: 'market.pine 需要明确的 binding，请重新绑定输出' };
+  const inputs = plain(raw.inputs);
+  const props = plain(raw.props);
+  if ((raw.inputs !== undefined && !inputs) || (raw.props !== undefined && !props)) {
+    return { ok: false, code: 'bad-args', message: 'inputs/props 必须是对象' };
+  }
   const sessionRaw = raw['session'];
   if (sessionRaw !== undefined && sessionRaw !== 'regular' && sessionRaw !== 'extended') {
     return { ok: false, code: 'bad-args', message: 'session 只能是 regular 或 extended' };
@@ -96,7 +104,9 @@ export function normalizePineParams(
       ticker,
       ...(market === undefined ? {} : { market }),
       timeframe: normalizedTimeframe,
-      plot,
+      binding,
+      ...(inputs ? { inputs } : {}),
+      ...(props ? { props } : {}),
       ...(sessionRaw === undefined ? {} : { session: sessionRaw as 'regular' | 'extended' }),
       ...(subscriptionKind === undefined ? {} : { subscriptionKind }),
       ...(raw['subscriptionKey'] === undefined ? {} : { subscriptionKey: raw['subscriptionKey'] }),
@@ -294,14 +304,23 @@ const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
         {
           type: 'object',
           description: 'market.pine：在收盘 bar 上跑会话脚本，状态切换时 fire',
-          required: ['scriptId', 'venue', 'ticker'],
+          required: ['scriptId', 'venue', 'ticker', 'binding'],
           properties: {
             scriptId: { type: 'string', description: '会话内脚本 id；先用 script.list 查' },
             venue: { type: 'string', description: '数据源 id，例如 binance' },
             ticker: { type: 'string', description: '行情面的 ticker，例如 BTC/USDT；不是交易所代码' },
             market: { type: 'string', description: '多市场 venue 必填，例如 linear-usdt' },
             timeframe: { type: 'string', description: '周期，接受 N+单位（例如 1h / 1d）与 Vela 写法（例如 60 / D）；缺省用脚本的默认周期' },
-            plot: { type: 'string', description: '取哪条 plot；缺省用脚本的默认 plot' },
+            binding: {
+              type: 'object', required: ['kind'],
+              description: 'plot 需 name 和 interpretation（position / boolean / cross 零轴）；shape 需 name 和 event（buy / sell）；alert 可按 name 过滤；strategy 需 event（entry / exit / position-change）',
+              properties: {
+                kind: { enum: ['plot', 'shape', 'alert', 'strategy'] }, name: { type: 'string' },
+                event: { type: 'string' }, interpretation: { type: 'string' },
+              },
+            },
+            inputs: { type: 'object' },
+            props: { type: 'object' },
             session: { type: 'string', enum: ['regular', 'extended'] },
             subscriptionKind: { type: 'string', description: '投递到哪条通道；缺省用会话信号通道' },
             subscriptionKey: { description: '与 subscriptionKind 配套的 key' },
@@ -310,7 +329,7 @@ const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
           },
           examples: [{
             scriptId: 'btc-breakout', venue: 'binance', ticker: 'BTC/USDT',
-            market: 'linear-usdt', timeframe: '1h', plot: 'signal',
+            market: 'linear-usdt', timeframe: '1h', binding: { kind: 'plot', name: 'signal', interpretation: 'position' },
           }],
         },
         { type: 'object', description: 'financial.event / external.webhook：参数由对应世界源自己定义' },
@@ -342,11 +361,11 @@ export function createTriggerActions(port: TriggerPort): OwnAction[] {
           kind: 'market.pine',
           params: {
             scriptId: 'btc-breakout', venue: 'binance', ticker: 'BTC/USDT',
-            market: 'linear-usdt', timeframe: '1h', plot: 'signal',
+            market: 'linear-usdt', timeframe: '1h', binding: { kind: 'plot', name: 'signal', interpretation: 'position' },
           },
         }],
         returns: { type: 'object', properties: { triggerId: { type: 'string' } } },
-        errors: ['bad-args', 'bad-kind', 'duplicate-trigger', 'script-missing', 'bad-timeframe', 'bad-plot'],
+        errors: ['bad-args', 'bad-kind', 'duplicate-trigger', 'script-missing', 'bad-timeframe'],
       },
       async execute(call) {
         const args = argsOf(call);

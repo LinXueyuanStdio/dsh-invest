@@ -13,11 +13,11 @@ import type {
   ChartStatus,
 } from '../../../src/client/chart/controller.ts';
 import type { Drawing, Study } from '../../../src/shared/document.ts';
-import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
+import type { ScriptBar } from '../../../src/shared/indicator/engine.ts';
 import { createFakeController } from './fake.ts';
 
 /** 一根 bar。 */
-const BAR: IndicatorBar = { time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5 };
+const BAR: ScriptBar = { time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5 };
 
 /** 一段画线。 */
 const DRAWING: Drawing = {
@@ -136,28 +136,6 @@ describe('ChartController 假实现', () => {
     expect(controller.calls.setTimeframe).toEqual(['15']);
     expect(controller.getState().symbol).toBe('BINANCE:SOLUSDT');
     expect(controller.getState().timeframe).toBe('15');
-  });
-
-  it('runScript 记录 source 与 opts,返回配置的产出', async () => {
-    const output: IndicatorOutput = { plots: [{ title: 'close', values: [1, 2] }] };
-    const controller = createFakeController({ output });
-    const produced = await controller.runScript('plot(close)', { last: 5 });
-    expect(produced).toBe(output);
-    expect(controller.calls.runScript).toEqual([{ source: 'plot(close)', opts: { last: 5 } }]);
-  });
-
-  it('runScript 缺省产出空 plots;无 opts 时不记录 opts 字段', async () => {
-    const controller = createFakeController();
-    await expect(controller.runScript('plot(close)')).resolves.toEqual({ plots: [] });
-    expect(controller.calls.runScript).toEqual([{ source: 'plot(close)' }]);
-  });
-
-  it('runScript 可以按脚本内容改变产出(onRun)', async () => {
-    const controller = createFakeController({
-      onRun: async (source) => ({ plots: [{ title: source, values: [] }] }),
-    });
-    const output = await controller.runScript('ema(20)');
-    expect(output.plots[0]?.title).toBe('ema(20)');
   });
 
   it('addStudy 追加到 studies 并记录', async () => {

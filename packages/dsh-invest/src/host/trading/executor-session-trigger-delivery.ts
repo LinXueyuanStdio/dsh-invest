@@ -49,7 +49,7 @@ function pineTextOf(input: TriggerDeliveryInput): string {
   const evidence = input.fire.evidence ?? {};
   const script = textOf(params['scriptId']) ?? 'pine';
   const revision = typeof evidence['scriptRevision'] === 'number' ? ` rev ${String(evidence['scriptRevision'])}` : '';
-  const state = evidence['state'] === 'long' ? '多' : evidence['state'] === 'short' ? '空' : '平';
+  const state = textOf(evidence['event']) ?? (evidence['state'] === 'long' ? '多' : evidence['state'] === 'short' ? '空' : '平');
   const value = typeof evidence['value'] === 'number' ? `值 ${String(evidence['value'])}` : undefined;
   const close = typeof evidence['close'] === 'number' ? `收盘 ${String(evidence['close'])}` : undefined;
   const barTime = typeof evidence['barTime'] === 'number' ? `bar ${new Date(evidence['barTime']).toISOString()}` : undefined;
@@ -112,7 +112,10 @@ export async function deliverTriggerFire(input: TriggerDeliveryInput): Promise<T
         scriptId: params['scriptId'],
         scriptRevision: evidence['scriptRevision'],
         title: params['title'],
-        plot: evidence['plot'] ?? params['plot'],
+        binding: params['binding'],
+          event: evidence['event'],
+          alerts: evidence['alerts'],
+          plot: evidence['plot'],
         state: evidence['state'],
         value: evidence['value'],
         barTime: evidence['barTime'],

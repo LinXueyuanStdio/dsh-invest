@@ -13,14 +13,14 @@
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
-import type { IndicatorBar } from '../../shared/indicator/engine.ts';
+import type { ScriptEngine, ScriptMarket, ScriptSession, ScriptSnapshot } from '../../shared/indicator/engine.ts';
 import { canonicalTimeframe } from '../../shared/market/time.ts';
 import { velaTimeframe } from '../../shared/invest/timeframe.ts';
 import type { FeedBar } from '../feed/index.ts';
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { foldTriggers, type TriggerState } from './executor-session-triggers.ts';
 import { foldScripts, type SessionScript } from './executor-session-scripts.ts';
-import { stateTransitions } from './signal-script.ts';
+import { bindingOf, readBinding, type BindingState } from './script-binding.ts';
 
 /** 一条 feed 的行情身份；全部是结构化字段。 */
 export interface PineFeedQuery {
@@ -31,27 +31,13 @@ export interface PineFeedQuery {
   readonly session?: 'regular' | 'extended';
 }
 
-/** 一次脚本运行的结果；失败码直接进 `market/watch-degraded`。 */
-export type PineRunResult =
-  | { readonly ok: true; readonly values: readonly (number | null)[]; readonly plot: string }
-  | {
-    readonly ok: false;
-    readonly code: 'engine-missing' | 'script-error' | 'script-no-output';
-    readonly message?: string;
-  };
-
 export interface PineSignalWatchDeps {
   /** 共享实时源；与浏览器/会话行情走同一条 `liveRegistry`。 */
   readonly live: () => Pick<LiveBars, 'subscribe'>;
   /** 补历史；走宿主行情缓存。 */
   readonly readBars: (query: PineFeedQuery, limit: number) => Promise<readonly FeedBar[]>;
-  /** 跑脚本并选出 plot；引擎实现留在组装处，核心不认识 Pine。 */
-  readonly runScript: (
-    script: SessionScript,
-    plot: string,
-    bars: readonly IndicatorBar[],
-    signal: AbortSignal,
-  ) => Promise<PineRunResult>;
+  readonly engine: () => ScriptEngine | undefined;
+  readonly market: (query: PineFeedQuery) => Promise<ScriptMarket>;
   /** 一次触发；宿主负责准入、落盘与投递。 */
   readonly fire: (
     executorSessionId: string,
@@ -74,9 +60,16 @@ export interface PineSignalWatch {
 
 const HISTORY_BARS = 300;
 const MAX_FEEDS = 64;
-const MAX_RUN_CACHE = 8;
 const RUN_TIMEOUT_MS = 5_000;
-const MAX_TRANSITIONS = 50;
+
+interface Running {
+  session: ScriptSession;
+  through: number;
+  tail: FeedBar;
+  output: ScriptSnapshot;
+  engine: ScriptEngine;
+  abort: AbortController;
+}
 
 interface Feed {
   readonly key: string;
@@ -85,11 +78,14 @@ interface Feed {
   readonly buffer: Map<number, FeedBar>;
   latest: number;
   seeded: boolean;
-  priming: boolean;
+  loadingHistory: boolean;
   readonly triggers: Set<string>;
   queue: Promise<void>;
-  readonly runs: Map<string, PineRunResult>;
-  readonly warned: Set<string>;
+  readonly runs: Map<string, Running>;
+  readonly starts: Map<string, number>;
+  readonly states: Map<string, BindingState>;
+  readonly disabled: Set<string>;
+  generation: number;
 }
 
 interface Attached {
@@ -126,19 +122,15 @@ function labelOf(query: PineFeedQuery): string {
   return `pine:${query.venue}:${query.ticker}:${query.timeframe}`;
 }
 
-function indicatorBarOf(bar: FeedBar): IndicatorBar {
-  return {
-    time: bar.time,
-    open: bar.open,
-    high: bar.high,
-    low: bar.low,
-    close: bar.close,
-    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
-  };
+function runKey(script: SessionScript, params: Readonly<Record<string, unknown>>) {
+  return JSON.stringify([script.scriptId, script.revision, params.inputs, params.props]);
 }
 
-function stateLabel(state: -1 | 0 | 1): 'long' | 'short' | 'flat' {
-  return state > 0 ? 'long' : state < 0 ? 'short' : 'flat';
+function stopRun(feed: Feed, key: string) {
+  const running = feed.runs.get(key);
+  running?.abort.abort();
+  running?.session.stop();
+  feed.runs.delete(key);
 }
 
 /**
@@ -177,157 +169,161 @@ export function createPineSignalWatch(deps: PineSignalWatchDeps): PineSignalWatc
     if (!Number.isFinite(bar.time)) return;
     feed.buffer.set(bar.time, bar);
     if (bar.time > feed.latest) feed.latest = bar.time;
-    if (feed.buffer.size <= HISTORY_BARS * 2) return;
-    for (const time of [...feed.buffer.keys()].sort((left, right) => left - right).slice(0, feed.buffer.size - HISTORY_BARS)) {
-      feed.buffer.delete(time);
-    }
   }
 
-  function sortedBars(feed: Feed, through?: number): FeedBar[] {
-    const bars = [...feed.buffer.values()]
-      .filter((bar) => through === undefined || bar.time <= through)
-      .sort((left, right) => left.time - right.time);
-    return bars.length > HISTORY_BARS ? bars.slice(-HISTORY_BARS) : bars;
+  function history(feed: Feed, through: number, key: string): FeedBar[] {
+    const start = feed.starts.get(key);
+    const rows = [...feed.buffer.values()]
+      .filter(b => b.time <= through && (start === undefined || b.time >= start))
+      .sort((a, b) => a.time - b.time);
+    if (start !== undefined || !rows.length) return rows;
+    return rows.slice(-HISTORY_BARS);
   }
 
-  async function runWithTimeout(
-    script: SessionScript,
-    plot: string,
-    bars: readonly IndicatorBar[],
-  ): Promise<PineRunResult> {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<PineRunResult>((resolve) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        resolve({ ok: false, code: 'script-error', message: 'timeout' });
-      }, RUN_TIMEOUT_MS);
-      (timer as { unref?: () => void }).unref?.();
-    });
-    try {
-      return await Promise.race([deps.runScript(script, plot, bars, controller.signal), timeout]);
-    } catch (error) {
-      return { ok: false, code: 'script-error', message: error instanceof Error ? error.message : String(error) };
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
-  }
-
-  async function evaluate(attached: Attached, feed: Feed, triggerId: string, through: number): Promise<void> {
-    if (attached.closed) return;
+  async function evaluate(attached: Attached, feed: Feed, triggerId: string, through: number, prime: boolean): Promise<void> {
     const state = attached.triggers.get(triggerId);
-    if (state === undefined || state.closed || !state.armed || state.definition?.kind !== 'market.pine') return;
+    if (attached.closed || !feed.triggers.has(triggerId) || feed.disabled.has(triggerId)
+      || !state?.armed || state.closed || state.definition?.kind !== 'market.pine') return;
     const params = state.definition.params;
-    const scriptId = text(params['scriptId']);
-    if (scriptId === undefined) return;
-    const script = attached.scripts.get(scriptId);
-    if (script === undefined) {
-      degrade(attached, 'script-missing', `pine:${triggerId}`, 'script-missing');
-      attached.baselines.set(triggerId, through);
-      return;
-    }
-    const plot = text(params['plot']) ?? script.plot;
+    const binding = bindingOf(params.binding);
+    const script = attached.scripts.get(String(params.scriptId));
+    if (!script || !binding) return;
     const last = attached.baselines.get(triggerId) ?? feed.latest;
-    if (through <= last) return;
-    const bars = sortedBars(feed, through);
-    if (bars.length === 0) {
+    if (prime ? through !== last : through <= last) return;
+    const key = runKey(script, params);
+    const generation = feed.generation;
+    const valid = () => !attached.closed && generation === feed.generation && feed.triggers.has(triggerId);
+    const engine = deps.engine();
+    if (!engine) {
+      degrade(attached, 'engine-missing', 'pine:' + triggerId, 'engine-missing');
       attached.baselines.set(triggerId, through);
       return;
     }
-    const cacheKey = [script.scriptId, String(script.revision), plot, String(through)].join('\u0000');
-    let run = feed.runs.get(cacheKey);
-    if (run === undefined) {
-      run = await runWithTimeout(script, plot, bars.map(indicatorBarOf));
-      feed.runs.set(cacheKey, run);
-      if (feed.runs.size > MAX_RUN_CACHE) {
-        const oldest = feed.runs.keys().next().value;
-        if (oldest !== undefined) feed.runs.delete(oldest);
-      }
-    }
-    if (attached.closed) return;
-    if (!run.ok) {
-      const detail = run.message === undefined ? run.code : `${run.code}: ${run.message}`;
-      degrade(attached, `${run.code}:${String(script.revision)}`, `pine:${triggerId}`, detail);
-      attached.baselines.set(triggerId, through);
-      return;
-    }
-    if (run.plot.toLowerCase() !== plot.toLowerCase()) {
-      degrade(attached, `plot-fallback:${String(script.revision)}`, `pine:${triggerId}`,
-        `plot ${plot} not found; using ${run.plot}`);
-    }
-    const points = stateTransitions({
-      bars: bars.map(indicatorBarOf),
-      values: run.values,
-      after: last,
-      through,
-    }).slice(-MAX_TRANSITIONS);
-    for (const point of points) {
-      const at = point.bar.time;
-      try {
-        await deps.fire(attached.handle.id, {
-          triggerId,
-          occurrenceKey: String(at),
-          evidence: {
-            scriptId: script.scriptId,
-            scriptRevision: script.revision,
-            plot: run.plot,
-            state: stateLabel(point.state),
-            value: point.value,
-            close: point.bar.close,
-            barTime: at,
-            timeframe: feed.query.timeframe,
-            venue: feed.query.venue,
-            ticker: feed.query.ticker,
-            ...(feed.query.market === undefined ? {} : { market: feed.query.market }),
-          },
+    let run = feed.runs.get(key);
+    if (run && run.engine !== engine) { stopRun(feed, key); run = undefined; }
+    const bar = feed.buffer.get(through);
+    if (!bar) return;
+    const controller = run?.abort ?? new AbortController();
+    const timer = setTimeout(() => controller.abort(), RUN_TIMEOUT_MS);
+    const signal = controller.signal;
+    try {
+      const advance = async (): Promise<Running> => {
+        const selection = { fields: ['plots', 'alerts', 'broker'] as const, last: 2 };
+        if (run) {
+          if (bar.time > run.through) {
+            // 补历史的最后一根可能尚未收盘，先把它同步到最终版本。
+            const tail = feed.buffer.get(run.through);
+            await run.session.notifyBars(tail && tail !== run.tail ? [tail, bar] : [bar], signal);
+            signal.throwIfAborted();
+            run.output = run.session.snapshot(selection);
+            run.through = bar.time;
+            run.tail = bar;
+          }
+          return run;
+        }
+        const prepared = await engine.prepare(script.body, {
+          inputs: record(params.inputs), props: record(params.props),
         });
-      } catch (error) {
-        warn(`[pine] fire failed(${attached.handle.id}/${triggerId}):${error instanceof Error ? error.message : String(error)}`);
+        const market = await deps.market(feed.query);
+        signal.throwIfAborted();
+        const bars = history(feed, bar.time, key);
+        const session = await engine.execute({ prepared, market, bars, signal, mode: 'live' });
+        if (signal.aborted || !valid()) { session.stop(); throw new Error('脚本订阅已变更'); }
+        try {
+          const output = session.snapshot({ fields: selection.fields });
+          const running = { session, through: bar.time, tail: bar, output, engine, abort: controller };
+          feed.starts.set(key, bars[0]!.time);
+          feed.runs.set(key, running);
+          return running;
+        } catch (error) { session.stop(); throw error; }
+      };
+      let rejectTimeout!: () => void;
+      const timeout = new Promise<never>((_, reject) => { rejectTimeout = () => reject(new Error('timeout')); });
+      signal.addEventListener('abort', rejectTimeout, { once: true });
+      try { run = await Promise.race([advance(), timeout]); }
+      finally { signal.removeEventListener('abort', rejectTimeout); }
+    } catch (error) {
+      controller.abort();
+      stopRun(feed, key);
+      if (valid()) {
+        degrade(attached, 'script:' + script.revision, 'pine:' + triggerId, String(error));
+        attached.baselines.set(triggerId, through);
+        feed.states.delete(triggerId);
       }
+      return;
+    } finally { clearTimeout(timer); }
+    if (!valid()) return;
+    const output = run.output;
+    const previous = feed.states.get(triggerId) ?? {};
+    if (binding.kind === 'plot') {
+      const plot = output.plots.find(p => p.title === binding.name || p.key === binding.name);
+      const prior = plot?.values.slice(0, -1).reverse().find((v): v is number => typeof v === 'number');
+      if (prior !== undefined) previous.previous = prior;
     }
+    feed.states.set(triggerId, previous);
     attached.baselines.set(triggerId, through);
+    let evidence;
+    try {
+      evidence = readBinding(binding, output, bar.time, previous);
+    } catch (error) {
+      feed.disabled.add(triggerId);
+      degrade(attached, 'binding:' + script.revision, 'pine:' + triggerId, String(error) + '，请重新绑定输出');
+      return;
+    }
+    if (prime || !evidence || !valid()) return;
+    await deps.fire(attached.handle.id, {
+      triggerId, occurrenceKey: String(bar.time),
+      evidence: {
+        ...evidence, scriptId: script.scriptId, scriptRevision: script.revision, binding,
+        close: bar.close, barTime: bar.time, timeframe: feed.query.timeframe,
+        venue: feed.query.venue, ticker: feed.query.ticker,
+        ...(feed.query.market === undefined ? {} : { market: feed.query.market }),
+      },
+    });
   }
 
-  function enqueue(attached: Attached, feed: Feed, triggerId: string, through: number): void {
+  function enqueue(attached: Attached, feed: Feed, triggerId: string, through: number, prime = false): void {
     feed.queue = feed.queue
-      .then(() => evaluate(attached, feed, triggerId, through))
+      .then(() => evaluate(attached, feed, triggerId, through, prime))
       .catch((error: unknown) => {
         warn(`[pine] evaluate failed(${attached.handle.id}/${triggerId}):${error instanceof Error ? error.message : String(error)}`);
       });
   }
 
+  function primeFeed(attached: Attached, feed: Feed): void {
+    if (attached.closed || attached.feeds.get(feed.key) !== feed) return;
+    feed.seeded = true;
+    for (const id of feed.triggers) {
+      attached.baselines.set(id, feed.latest);
+      enqueue(attached, feed, id, feed.latest, true);
+    }
+  }
+
   function onBar(attached: Attached, feed: Feed, event: { readonly bar: FeedBar; readonly closed: boolean }): void {
     if (attached.closed) return;
     const bar = event.bar;
-    const newer = bar.time > feed.latest;
+    const prior = feed.latest;
+    const newer = bar.time > prior;
     upsert(feed, bar);
     if (!feed.seeded) {
-      if (feed.priming) return;
-      // 第一轮 live 批次（轮询首拉/流式补发）只播种：不拿历史开 turn。
-      feed.priming = true;
-      queueMicrotask(() => {
-        feed.priming = false;
-        if (feed.seeded) return;
-        feed.seeded = true;
-        for (const triggerId of feed.triggers) attached.baselines.set(triggerId, feed.latest);
-      });
+      if (!feed.loadingHistory) queueMicrotask(() => { if (!feed.seeded) primeFeed(attached, feed); });
       return;
     }
     if (!event.closed && !newer) return;
-    const through = event.closed ? bar.time : bar.time - 1;
+    const through = event.closed ? bar.time : prior;
     for (const triggerId of [...feed.triggers]) enqueue(attached, feed, triggerId, through);
   }
 
   async function seed(attached: Attached, feed: Feed): Promise<void> {
     try {
       const rows = await deps.readBars(feed.query, HISTORY_BARS);
-      if (rows.length === 0) return;
-      for (const bar of rows) upsert(feed, bar);
-      feed.seeded = true;
-      for (const triggerId of feed.triggers) attached.baselines.set(triggerId, feed.latest);
+      for (const bar of rows) if (!feed.buffer.has(bar.time)) upsert(feed, bar);
     } catch (error) {
       degrade(attached, 'history', labelOf(feed.query),
         `history-unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      feed.loadingHistory = false;
+      if (!feed.seeded && feed.buffer.size) primeFeed(attached, feed);
     }
   }
 
@@ -359,11 +355,10 @@ export function createPineSignalWatch(deps: PineSignalWatchDeps): PineSignalWatc
       buffer: new Map(),
       latest: 0,
       seeded: false,
-      priming: false,
+      loadingHistory: true,
       triggers: new Set(),
       queue: Promise.resolve(),
-      runs: new Map(),
-      warned: new Set(),
+      runs: new Map(), starts: new Map(), states: new Map(), disabled: new Set(), generation: 0,
     };
     attached.feeds.set(key, created);
     journal(attached.handle.id, {
@@ -379,6 +374,8 @@ export function createPineSignalWatch(deps: PineSignalWatchDeps): PineSignalWatc
     } catch (error) {
       warn(`[pine] stop feed failed(${feed.key}):${error instanceof Error ? error.message : String(error)}`);
     }
+    feed.generation++;
+    for (const key of feed.runs.keys()) stopRun(feed, key);
     attached.feeds.delete(feed.key);
     journal(attached.handle.id, {
       v: 2, type: 'market/watch-closed', data: { watchId: labelOf(feed.query).slice(0, 200), reason },
@@ -399,6 +396,10 @@ export function createPineSignalWatch(deps: PineSignalWatchDeps): PineSignalWatc
       if (scriptId === undefined || venue === undefined || ticker === undefined || timeframe === undefined) continue;
       if (!attached.scripts.has(scriptId)) {
         degrade(attached, 'script-missing', `pine:${state.triggerId}`, 'script-missing');
+        continue;
+      }
+      if (!bindingOf(params.binding)) {
+        degrade(attached, 'binding', 'pine:' + state.triggerId, '缺少有效 binding，请重新绑定输出');
         continue;
       }
       const market = text(params['market']);
@@ -422,12 +423,26 @@ export function createPineSignalWatch(deps: PineSignalWatchDeps): PineSignalWatc
       const feed = attached.feeds.get(key) ?? openFeed(attached, key, entry.query);
       if (feed === undefined) continue;
       const wanted = new Set(entry.triggerIds);
+      const activeKeys = new Set<string>();
+      for (const id of wanted) {
+        const params = attached.triggers.get(id)!.definition!.params;
+        activeKeys.add(runKey(attached.scripts.get(String(params.scriptId))!, params));
+      }
+      for (const key of feed.runs.keys()) if (!activeKeys.has(key)) stopRun(feed, key);
+      for (const key of feed.starts.keys()) if (!activeKeys.has(key)) feed.starts.delete(key);
       for (const triggerId of [...feed.triggers]) {
-        if (!wanted.has(triggerId)) feed.triggers.delete(triggerId);
+        if (!wanted.has(triggerId) || !attached.baselines.has(triggerId)) {
+          feed.triggers.delete(triggerId);
+          feed.states.delete(triggerId);
+          feed.disabled.delete(triggerId);
+        }
       }
       for (const triggerId of wanted) {
         feed.triggers.add(triggerId);
-        if (!attached.baselines.has(triggerId)) attached.baselines.set(triggerId, feed.latest);
+        if (!attached.baselines.has(triggerId)) {
+          attached.baselines.set(triggerId, feed.latest);
+          if (feed.seeded) enqueue(attached, feed, triggerId, feed.latest, true);
+        }
       }
     }
   }
@@ -478,8 +493,9 @@ export function createPineSignalWatch(deps: PineSignalWatchDeps): PineSignalWatc
     if (event.type !== 'trigger/defined' && event.type !== 'trigger/armed'
       && event.type !== 'trigger/disarmed' && event.type !== 'trigger/rebased'
       && event.type !== 'script/written' && event.type !== 'script/removed') return;
+    for (const feed of attached.feeds.values()) feed.generation++;
     const data = record(event.data);
-    if (event.type === 'trigger/rebased' || event.type === 'trigger/disarmed') {
+    if (event.type === 'trigger/rebased' || event.type === 'trigger/disarmed' || event.type === 'trigger/defined') {
       const triggerId = data === undefined ? undefined : text(data['triggerId']);
       if (triggerId !== undefined) attached.baselines.delete(triggerId);
     }

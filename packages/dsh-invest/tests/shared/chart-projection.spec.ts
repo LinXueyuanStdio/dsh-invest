@@ -9,10 +9,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { projectOutput } from '../../src/shared/chart-projection.ts';
-import type { IndicatorBar } from '../../src/shared/indicator/engine.ts';
+import type { ScriptBar } from '../../src/shared/indicator/engine.ts';
 
 /** 三根 bar,时间递增。 */
-const BARS: IndicatorBar[] = [
+const BARS: ScriptBar[] = [
   { time: 1000, open: 1, high: 2, low: 1, close: 2, volume: 10 },
   { time: 2000, open: 2, high: 3, low: 2, close: 3, volume: 10 },
   { time: 3000, open: 3, high: 4, low: 3, close: 4, volume: 10 },
@@ -92,7 +92,7 @@ describe('projectOutput', () => {
           { title: 'b', values: [2, 0, 3, 2] },
         ],
       },
-      [BARS[0] as IndicatorBar],
+      [BARS[0] as ScriptBar],
     );
     // 第 0 根相等、第 1 根缺 a 的值、第 2/3 根没有对应 bar 可打时间。
     expect(projection.crossings).toEqual([]);

@@ -16,7 +16,7 @@
  */
 
 import type { ActionResult, InvestActionInfo, ViewRequest } from '../../shared/actions.ts';
-import type { IndicatorEngineInfo } from '../../shared/indicator/engine.ts';
+import type { ScriptEngineInfo } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import { reportToHost } from '../diagnostics.ts';
@@ -39,7 +39,7 @@ export interface ReadyOptions {
   /** 这个页面能渲染的路径集合。 */
   paths?: readonly string[];
   /** 本页注册的引擎。 */
-  indicatorEngines?: readonly IndicatorEngineInfo[];
+  scriptEngines?: readonly ScriptEngineInfo[];
   /** 本页的 epoch;省略时用通道自己的。 */
   epoch?: number;
   /**
@@ -302,7 +302,7 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
         path,
         paths: [...(readyOptions?.paths ?? [])],
         actions: [...actions],
-        indicatorEngines: [...(readyOptions?.indicatorEngines ?? [])],
+        scriptEngines: [...(readyOptions?.scriptEngines ?? [])],
         epoch: readyOptions?.epoch ?? epoch,
         // 省略时不写这两个键:旧客户端/没有会话的页面发出去的帧必须与第一版逐字一致。
         ...(readyOptions?.sessionId === undefined ? {} : { sessionId: readyOptions.sessionId }),

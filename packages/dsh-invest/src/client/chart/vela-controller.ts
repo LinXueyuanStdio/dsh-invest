@@ -49,10 +49,9 @@ import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
 import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
 import type { ChartInstrument, Drawing, IntradayPrevious, Study } from '../../shared/document.ts';
 import { velaProviderOfSymbol, velaSymbolOf } from '../../shared/invest/identity.ts';
-import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
+import type { ScriptBar, ScriptSnapshot } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import { reportToHost } from '../diagnostics.ts';
-import { actionError } from './actions.ts';
 import {
   clientChartProviderOf,
   clientChartProviders,
@@ -377,7 +376,7 @@ function barsFromHistory(
   timeframe: string,
   resolve: (symbol: string) => { provider: string; ticker: string } | null,
   instrumentOf: (symbol: string) => ChartInstrument | undefined,
-): readonly IndicatorBar[] | undefined {
+): readonly ScriptBar[] | undefined {
   const store = barsHistory();
   for (const key of historyKeysFor(symbol, timeframe, resolve, instrumentOf)) {
     const bars = store.get(key);
@@ -391,9 +390,9 @@ function barsFromHistory(
  * 所以按 Vela 当前的深度截尾，避免「屏幕 1000 根、脚本跑 2 万根」。
  */
 function depthBars(
-  bars: readonly IndicatorBar[],
+  bars: readonly ScriptBar[],
   depth: number | undefined,
-): readonly IndicatorBar[] {
+): readonly ScriptBar[] {
   const count = depth ?? INITIAL_BARS;
   return bars.length > count ? bars.slice(-count) : bars;
 }
@@ -542,8 +541,6 @@ export interface VelaControllerOptions {
     get(key: string): string | null | Promise<string | null>;
     set(key: string, value: string): void | Promise<void>;
   };
-  /** 批引擎(`run_script` 用);缺席时 `runScript` 报 `engine-missing`。 */
-  readonly engine?: IndicatorEngine;
   /** active cell 切换时上报(只更新 host header)。 */
   readonly onActiveCellChange?: (symbol: string, timeframe: string, instrument?: ChartInstrument, cellId?: string) => void;
 
@@ -1126,6 +1123,7 @@ export function createVelaController(
       language: study.language,
       id: study.id,
       ...(study.inputs === undefined ? {} : { inputs: study.inputs as never }),
+      ...(study.props === undefined ? {} : { props: study.props as never }),
     });
   }
 
@@ -1145,6 +1143,7 @@ export function createVelaController(
         source,
         ...(nativeType === undefined ? {} : { nativeType }),
         inputs: handle.inputValues() as Record<string, unknown>,
+        ...(handle.propValues && Object.keys(handle.propValues()).length ? { props: handle.propValues() } : {}),
       };
     });
   }
@@ -1166,6 +1165,25 @@ export function createVelaController(
 
   let currentAgentApi: (() => ChartApi) | undefined;
 
+  const models = new EventTarget();
+  let applyingScript = false;
+  const engines = Object.fromEntries(Object.entries(options.engines).map(([language, factory]) => [
+    language, (): ScriptingEngine => {
+      const engine = factory();
+      return {
+        language, capabilities: engine.capabilities,
+        prepare: (source, id) => engine.prepare(source, id),
+        execute: (req, handlers) => engine.execute(req, {
+          ...handlers,
+          onModel(model) {
+            handlers.onModel(model);
+            models.dispatchEvent(new Event(model.id));
+          },
+        }),
+      };
+    },
+  ]));
+
   const controller: ChartController = {
     mount(element) {
       // 先判已销毁:destroy 会把 mounted 复位,只判 mounted 会让"销毁后再挂载"静默
@@ -1175,7 +1193,7 @@ export function createVelaController(
         // 两棵画布的清理会互相拆台:第二次 mount 的 destroy 会把第一次的订阅也拆掉。
         throw new Error('ChartController 已挂载:重复 mount 会丢前一次的订阅。');
       }
-      installVelaExtensions({ scripts: options.engine !== undefined });
+      installVelaExtensions({ scripts: options.engines.pine !== undefined });
       // installVelaExtensions 只在首次调用时注册语言包;这里再调一次是幂等的,防的是
       // 「先建详情图、语言包还没注册」那条路径。
       ensureVelaLocales();
@@ -1292,7 +1310,7 @@ export function createVelaController(
           ? PREDICTION_INITIAL_BARS
           : INITIAL_BARS,
         providers: providersForCache,
-        engines: options.engines,
+        engines,
         ...(options.priceStyle === undefined ? {} : { priceStyle: options.priceStyle }),
         ...(options.visibleRange === undefined
           ? {}
@@ -1860,12 +1878,14 @@ export function createVelaController(
       options.onActiveCellChange?.(cell.symbol, cell.timeframe, undefined, cell.id);
       options.onWorkspaceChange?.(controller.workspaceInfo());
       if (options.onStudiesChange !== undefined) {
-        const report = options.onStudiesChange;
+        const report = () => {
+          if (!applyingScript) options.onStudiesChange?.(studiesOf());
+        };
         const offs = [
-          cell.chart.on('indicator:added', () => { report(studiesOf()); }),
-          cell.chart.on('indicator:removed', () => { report(studiesOf()); }),
-          cell.chart.on('indicator:inputs', () => { report(studiesOf()); }),
-          cell.chart.on('indicator:visibility', () => { report(studiesOf()); }),
+          cell.chart.on('indicator:added', report),
+          cell.chart.on('indicator:removed', report),
+          cell.chart.on('indicator:inputs', report),
+          cell.chart.on('indicator:visibility', report),
         ];
         unsubscribeStudies = () => { for (const off of offs) off(); };
       }
@@ -2000,7 +2020,7 @@ export function createVelaController(
         }
       }
       // 拷贝一层:快照交出去之后调用方改一根 bar,不该改到缓存里的下一次运行。
-      const bars: IndicatorBar[] = cached === undefined
+      const bars: ScriptBar[] = cached === undefined
         ? []
         : depthBars(cached, active.chart.market.bars).map((bar) => ({ ...bar }));
       return {
@@ -2064,59 +2084,85 @@ export function createVelaController(
       refreshContributions?.();
     },
 
-    async runScript(source, opts): Promise<IndicatorOutput> {
-      const active = currentCell();
-      // 空 bars 上跑脚本得到的是"所有线都是 null":那会把「数据还没到」伪装成一次
-      // 成功的运行,而正确响应是等数据(ui-not-ready 可重试)。
-      const resolve = (symbol: string): { provider: string; ticker: string } | null => active.chart.data.resolve(symbol);
-      let cached = barsFromHistory(active.symbol, active.timeframe, resolve, instrumentOfText);
-      if (cached === undefined) {
-        for (const key of historyKeysFor(active.symbol, active.timeframe, resolve, instrumentOfText)) {
-          const record = await barsHistory().read(key);
-          if (record !== undefined) {
-            cached = record.bars;
-            break;
-          }
-        }
-      }
-      if (cached === undefined) {
-        for (const key of barKeysFor(active.symbol, active.timeframe, resolve)) {
-          cached = sharedBarStore.get(key);
-          if (cached !== undefined) break;
-        }
-      }
-      if (cached === undefined) {
-        // Vela 的 store 可能是另一个模块实例(带市场段的标的尤其容易读空);
-        // 直接问一次 provider,结果顺手进本地缓存。
-        const resolved = active.chart.data.resolve(active.symbol);
-        const factory = resolved === null
-          ? undefined
-          : (providersForCache[resolved.provider] ?? providersForCache[resolved.provider.toLowerCase()]);
-        if (factory !== undefined && resolved !== null) {
-          try {
-            cached = await factory().getBars(resolved.ticker, active.timeframe, { limit: 500 });
-          } catch {
-            cached = undefined;
-          }
-        }
-      }
-      const bars: IndicatorBar[] = cached === undefined
-        ? []
-        : depthBars(cached, active.chart.market.bars).map((bar) => ({ ...bar }));
-      if (options.engine === undefined) {
-        throw actionError('engine-missing', '没有可用的指标引擎(安装 pine 引擎插件后重试)。');
-      }
-      if (bars.length === 0) throw actionError('ui-not-ready', '图上还没有数据(bars 为空)。');
+    async applyScript(study): Promise<ScriptSnapshot> {
+      const chart = currentCell().chart;
+      const source = study.source;
+      if (!source) throw new Error('缺少脚本源码');
+      if (applyingScript) throw new Error('正在应用脚本');
+      applyingScript = true;
+      let applied = false;
       try {
-        if (opts?.signal === undefined && opts?.inputs === undefined) {
-          return await options.engine.run(source, bars);
-        }
-        return await options.engine.run(source, bars, {
-          ...(opts?.inputs === undefined ? {} : { inputs: opts.inputs }),
-          ...(opts?.signal === undefined ? {} : { signal: opts.signal }),
+        const existing = chart.indicators().find(h => h.id === study.id);
+        const handle = existing ?? chart.addIndicator(source, {
+          language: study.language, id: study.id, inputs: study.inputs as never, props: study.props as never,
         });
-      } catch (error) {
-        throw actionError('script-error', describeError(error));
+        const previous = handle.inputValues();
+        const previousProps = handle.propValues();
+        const previousSource = handle.source;
+        const hidden = !handle.visible;
+        let changed = false;
+        let propsChanged = false;
+        async function waitModel(update?: () => void) {
+          await new Promise<void>((resolve, reject) => {
+            const done = (error?: Error) => {
+              clearTimeout(timer);
+              offError();
+              offReady();
+              if (error) reject(error);
+              else resolve();
+            };
+            const ready = () => done();
+            const offError = handle.on('error', ({ error }) => done(error));
+            const offReady = update
+              ? () => models.removeEventListener(handle.id, ready)
+              : handle.on('ready', ready);
+            const timer = setTimeout(() => done(new Error('等待脚本结果超时')), 30000);
+            if (update) {
+              models.addEventListener(handle.id, ready);
+              try { update(); } catch (error) { done(error as Error); }
+            }
+          });
+        }
+        try {
+          if (!existing) await waitModel();
+          else {
+            if (!handle.visible) await waitModel(() => handle.setVisible(true));
+            if (handle.source !== source) {
+              const result = await handle.updateCode(source);
+              if (!result.ok) throw result.error ?? new Error('脚本更新失败');
+            }
+            const current = handle.inputValues();
+            if (study.inputs && Object.entries(study.inputs).some(([key, value]) => current[key] !== value)) {
+              changed = true;
+              await waitModel(() => handle.setInputs(study.inputs as never));
+            }
+            const props = handle.propValues();
+            if (study.props && Object.entries(study.props).some(([key, value]) => props[key] !== value)) {
+              propsChanged = true;
+              await waitModel(() => handle.setProps(study.props as never));
+            }
+          }
+          const context = await handle.context(['plots', 'warnings', 'barIndex', 'variables']);
+          if (!context || currentCell().chart !== chart) throw new Error('图表执行上下文不可用');
+          const plots = Object.entries(context.plots).map(([title, points]) => ({
+            title, values: points.map(({ value }) => typeof value === 'boolean' || typeof value === 'string'
+              || (typeof value === 'number' && Number.isFinite(value)) ? value : null),
+          }));
+          applied = true;
+          return { plots, warnings: context.warnings, variables: context.variables };
+        } catch (error) {
+          if (!existing) handle.remove();
+          else {
+            if (previousSource && previousSource !== handle.source) await handle.updateCode(previousSource);
+            if (changed) handle.setInputs(previous);
+            if (propsChanged) handle.setProps(previousProps);
+            if (hidden) handle.setVisible(false);
+          }
+          throw error;
+        }
+      } finally {
+        applyingScript = false;
+        if (applied && !destroyed && cell?.chart === chart) options.onStudiesChange?.(studiesOf());
       }
     },
 
@@ -2143,7 +2189,8 @@ export function createVelaController(
     async updateStudySource(id, source) {
       const handle = currentCell().chart.indicators().find((one) => one.id === id);
       if (handle === undefined) return;
-      await handle.updateCode(source);
+      const result = await handle.updateCode(source);
+      if (!result.ok) throw result.error ?? new Error('脚本更新失败');
     },
 
     async removeStudy(id) {

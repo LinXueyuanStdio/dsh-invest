@@ -484,7 +484,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
       path: frame.path,
       paths: [...frame.paths],
       actions: [...frame.actions],
-      indicatorEngines: [...frame.indicatorEngines],
+      scriptEngines: [...frame.scriptEngines],
       epoch: frame.epoch,
       ...(sessionId === undefined ? {} : { sessionId }),
       ...(frame.workspace === undefined ? {} : { workspace: frame.workspace }),

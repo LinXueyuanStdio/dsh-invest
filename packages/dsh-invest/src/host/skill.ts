@@ -75,7 +75,7 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "strategy" }
 
 \`list_actions\` 只有在**显式给了 \`auto_open_path\`** 时才动窗口：先展开右侧栏，再打开/切到
 目标 tab（\`strategy\` = 「投资策略」tab），然后才返回 \`groups\` / \`client.paths\` /
-\`indicatorEngines\`。**不带它只读清单，不会打开面板**。**每次开始新的交易任务都先带
+\`scriptEngines\`。**不带它只读清单，不会打开面板**。**每次开始新的交易任务都先带
 \`auto_open_path\` 调它**：清单是运行期事实，用户可能刚装/禁了子插件。
 
 - 返回里**带 \`reminder\`** = 这一次没开成（页面还在加载、用户关了那一页、或部署里
@@ -264,7 +264,7 @@ invest_action { "name": "executor.submit", "args": {
   "target": { "kind": "compose" },
   "args": {
     "scriptId": "btc-breakout",
-    "source": "plot(close > ta.sma(close, 20) ? 1 : -1, title=\"signal\")",
+    "source": "//@version=6\\nindicator('Breakout')\\nplot(close > ta.sma(close, 20) ? 1 : -1, title='signal')",
     "timeframe": "1h", "plot": "signal"
   } } }
 \`\`\`
@@ -281,14 +281,18 @@ invest_action { "name": "executor.submit", "args": {
   "target": { "kind": "compose" },
   "args": { "kind": "market.pine", "params": {
     "scriptId": "btc-breakout", "venue": "binance", "ticker": "BTC/USDT",
-    "market": "linear-usdt", "timeframe": "1h", "plot": "signal"
+    "market": "linear-usdt", "timeframe": "1h",
+    "binding": { "kind": "plot", "name": "signal", "interpretation": "position" }
   } } } }
 \`\`\`
 
 再 \`trigger.arm { triggerId }\`。
 
-- 每根**收盘** bar 跑一次；只认数值 \`plot\`：\`>0\` 多、\`<0\` 空、\`0\` 平；只在状态切换时 fire。
-  \`plotshape\` / \`alert\` 读不到。
+- 每根收盘 bar 更新一次。binding 必填，输出名必须唯一，缺少绑定或输出就停止求值并报告原因。
+  plot 的 interpretation 可选 position（正多负空零平，只在切换时触发）、boolean（真值触发）或 cross（穿越零轴）。
+  也能绑定 {kind:"shape", name:"Buy", event:"buy"}（event 也可 sell）、{kind:"alert", name:"Up"}（省略 name 取所有告警），
+  或 {kind:"strategy", event:"entry"}（也可 exit、position-change）。触发器只投递事件，不自动下单。
+  支持 inputs 和 props 覆盖。启动预热最近 300 根，运行中持续累计。跨周期行情缺失时不产生信号。
 - \`timeframe\` 接受契约周期（N+单位，如 1m / 5m / 1h / 1d / 1w / 1M / 1y）；必须由所选 venue 覆盖；多市场 venue
   必须给 \`market\`。
 - 同一 \`(venue,ticker,market,timeframe)\` 的多个脚本共用一条 feed；一个触发器只绑一个脚本与一个标的。

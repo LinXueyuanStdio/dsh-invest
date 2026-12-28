@@ -12,7 +12,7 @@
  *
  * 文档来自图库(`ChartsStore`,与 HTTP 路由同一个实例,所以 CAS/revision 是同一份);
  * bars 来自宿主行情面(`HostFeed`,与图表状态行同一条流水线);指标引擎来自
- * `investIndicatorEngines`,与策略信号脚本、回测用的是同一个 `pine` 实现。
+ * `investScriptEngines`,与策略信号脚本、回测用的是同一个 `pine` 实现。
  *
  * ⚠️ 因此 `chart.run_script` 的 bars 是**宿主行情**,不保证与用户屏幕上那一段
  * 逐根相同(页面可能用直连 provider,可视区间也由用户决定)。摘要里的 `bars` 字段
@@ -44,8 +44,10 @@ import type {
   IntradayPrevious,
   Study,
 } from '../../shared/document.ts';
-import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
-import type { IndicatorEngineRegistry } from '../../shared/indicator/registry.ts';
+import { scriptMarket, type TradeReader } from '../script-market.ts';
+import { evaluateScript } from '../../shared/indicator/engine.ts';
+import type { ScriptBar, ScriptSnapshot, ScriptEngine, ScriptSelection } from '../../shared/indicator/engine.ts';
+import type { ScriptEngineRegistry } from '../../shared/indicator/registry.ts';
 import { INTRADAY_PRICE_STYLE, isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import type { ProviderVenueInfo } from '../../shared/sources.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -118,7 +120,8 @@ export interface ChartActionDeps {
   /** 按 venue id 取源元数据;分时的支持判据与顶栏按钮同一份。 */
   readonly venue: (id: string) => ProviderVenueInfo | undefined;
   /** 宿主侧指标引擎注册表。 */
-  readonly indicatorEngines: IndicatorEngineRegistry;
+  readonly scriptEngines: ScriptEngineRegistry;
+  readonly trades?: (context: ActionRunContext) => TradeReader;
 }
 
 /** 一次解析出来的目标图。 */
@@ -453,7 +456,7 @@ async function loadBars(
   context: ActionRunContext,
   doc: ChartDocument,
   limit: number = SCRIPT_BARS,
-): Promise<{ bars: IndicatorBar[]; venue: string; ticker: string }> {
+): Promise<{ bars: ScriptBar[]; venue: string; ticker: string }> {
   const instrument = doc.instrument;
   let feed: HostFeed;
   try {
@@ -503,29 +506,42 @@ async function loadBars(
 }
 
 /** 取 pine 引擎;没有就是 `engine-missing`(装子插件能解决,不是重试能解决的)。 */
-function requireEngine(deps: ChartActionDeps): IndicatorEngine {
-  const engine = deps.indicatorEngines.get('pine');
+function requireEngine(deps: ChartActionDeps): ScriptEngine {
+  const engine = deps.scriptEngines.get('pine');
   if (engine === undefined) {
     throw codedError('engine-missing', '没有注册 pine 引擎(安装 dsh-invest-pine 后重试)');
   }
   return engine;
 }
 
+const SCRIPT_DETAILS = ['alerts', 'variables', 'drawings', 'broker', 'strategy'] as const;
+
 /** 跑脚本;编译/运行失败统一是 `script-error`(说明里保留引擎给的行号)。 */
 async function runEngine(
-  engine: IndicatorEngine,
-  source: string,
-  bars: readonly IndicatorBar[],
-): Promise<IndicatorOutput> {
+  engine: ScriptEngine, source: string, bars: ScriptBar[], deps: ChartActionDeps,
+  context: ActionRunContext, doc: ChartDocument, args: unknown,
+  select: ScriptSelection = { fields: ['plots', 'warnings'] },
+): Promise<{ output: ScriptSnapshot; inputs: Record<string, unknown>; props: Record<string, unknown> }> {
+  const { inputs = {}, props = {} } = args as Record<string, Record<string, unknown>>;
+  for (const value of [inputs, props]) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw codedError('bad-args', 'inputs/props 必须是对象');
+  }
+  const market = await scriptMarket({ ...doc.instrument, timeframe: doc.timeframe, chartStyle: doc.priceStyle },
+    await deps.feed(context), deps.trades?.(context));
   try {
-    return await engine.run(source, bars);
+    const output = await evaluateScript(engine, source, {
+      bars, market, mode: 'static',
+      ...(doc.view.to > doc.view.from ? { visibleRange: { left: doc.view.from, right: doc.view.to } } : {}),
+    }, { inputs, props }, select);
+    return { output, inputs, props };
   } catch (error) {
+    if ((error as { code?: string })?.code === 'data-unavailable') throw error;
     throw codedError('script-error', describeError(error));
   }
 }
 
 /** 一条指标在文档里的标题:显式且非空 > 第一个 plot 的标题 > `Pine`。 */
-function studyTitle(title: string | undefined, output: IndicatorOutput): string {
+function studyTitle(title: string | undefined, output: ScriptSnapshot): string {
   if (title !== undefined && title.length > 0) return title;
   return output.plots[0]?.title ?? 'Pine';
 }
@@ -1024,7 +1040,11 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         properties: {
           chart: CHART_ARG,
           source: { type: 'string' },
+          inputs: { type: 'object' },
+          props: { type: 'object' },
           last: { type: 'integer', minimum: 1, maximum: 500 },
+          include: { type: 'array', items: { type: 'string', enum: [...SCRIPT_DETAILS] } },
+          names: { type: 'array', items: { type: 'string' }, description: '按输出名筛选' },
         },
       },
       idempotency: 'pure',
@@ -1041,7 +1061,14 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           // 一次成功的运行;重试(等数据)才是正确响应。
           throw codedError('data-unavailable', `行情源 ${venue} 没有返回 ${ticker} 的 bars`);
         }
-        const output = await runEngine(requireEngine(deps), source, bars);
+        const include = includeOf(args, SCRIPT_DETAILS);
+        const { names } = args as { names?: string[] };
+        if (names !== undefined && (!Array.isArray(names) || names.some(n => typeof n !== 'string'))) {
+          throw codedError('bad-args', 'names 必须是字符串数组');
+        }
+        const { output } = await runEngine(requireEngine(deps), source, bars, deps, context ?? {}, loaded.doc, args, {
+          names, fields: ['plots', 'warnings', ...SCRIPT_DETAILS.filter(field => include.has(field))],
+        });
         const projection = projectOutput(output, bars, last === undefined ? {} : { last });
         // 穿越序列随 bar 数线性增长:只留最近几条,总数单独报。
         const crossings = projection.crossings.slice(-CROSSINGS_MAX);
@@ -1051,6 +1078,12 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           timeframe: contractTimeframeOf(loaded.doc.timeframe),
           bars: bars.length,
           ...projection,
+          variables: output.variables,
+          alertConditions: output.alertConditions,
+          alerts: output.alerts?.slice(-(last ?? 3)),
+          drawings: output.drawings,
+          broker: output.broker,
+          strategy: output.strategy,
           crossings,
           crossingCount: projection.crossings.length,
         };
@@ -1068,6 +1101,8 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         properties: {
           chart: CHART_ARG,
           source: { type: 'string' },
+          inputs: { type: 'object' },
+          props: { type: 'object' },
           title: { type: 'string' },
         },
       },
@@ -1087,7 +1122,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
          * 先跑一遍再提交:编译失败时文档必须**一个字节都不动**,否则用户的
          * chart.json 里会留下一条永远画不出来的指标。
          */
-        const output = await runEngine(requireEngine(deps), source, bars);
+        const { output, inputs, props } = await runEngine(requireEngine(deps), source, bars, deps, context ?? {}, loaded.doc, args);
         const projection: ChartProjection = projectOutput(output, bars);
         const studies = loaded.doc.studies;
         const study: Study = {
@@ -1096,7 +1131,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           visible: true,
           title: studyTitle(title, output),
           source,
-          inputs: {},
+          inputs, props,
         };
         /*
          * 这一条 patch 依赖刚才读到的那一份 `studies`,所以**不能**重读重提:

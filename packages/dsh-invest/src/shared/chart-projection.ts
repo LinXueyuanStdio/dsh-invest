@@ -9,7 +9,7 @@
  * @module dsh-invest/shared/chart-projection
  */
 
-import type { IndicatorBar, IndicatorOutput, IndicatorPlot, IndicatorWarning } from './indicator/engine.ts';
+import type { ScriptBar, ScriptSnapshot, ScriptPlot, ScriptWarning } from './indicator/engine.ts';
 
 /** 一条投影出来的指标线。 */
 export interface ChartProjectionSeries {
@@ -23,7 +23,8 @@ export interface ChartProjectionSeries {
   /** 这条线的点数(通常等于 bar 数;脚本多给/少给时以值为准)。 */
   bars: number;
   /** 最后 N 个原始值(含 null:对齐比填补更重要)。 */
-  tail: (number | null)[];
+  tail: ScriptPlot['values'];
+  style?: string;
 }
 
 /** 相邻两条线在某一根 bar 上的穿越。 */
@@ -38,7 +39,7 @@ export interface ChartProjectionCrossing {
 export interface ChartProjection {
   series: ChartProjectionSeries[];
   crossings: ChartProjectionCrossing[];
-  warnings: IndicatorWarning[];
+  warnings: ScriptWarning[];
 }
 
 /** 默认取最后 3 个值;上限 500 与参数 schema 的上限一致。 */
@@ -47,7 +48,7 @@ const DEFAULT_TAIL = 3;
 const MAX_TAIL = 500;
 
 /** 只认有限的数:null、NaN、±Infinity 都不参与统计。 */
-function isFiniteNumber(value: number | null | undefined): value is number {
+function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
@@ -89,11 +90,11 @@ function summarize(finite: readonly number[]): Pick<ChartProjectionSeries, 'last
 
 /** 相邻两条线在每根 bar 上的符号翻转。 */
 function projectCrossings(
-  plots: readonly IndicatorPlot[],
-  bars: readonly IndicatorBar[],
+  plots: readonly ScriptPlot[],
+  bars: readonly ScriptBar[],
 ): ChartProjectionCrossing[] {
   const crossings: ChartProjectionCrossing[] = [];
-  let previous: IndicatorPlot | undefined;
+  let previous: ScriptPlot | undefined;
   for (const plot of plots) {
     if (previous !== undefined) {
       const length = Math.min(previous.values.length, plot.values.length);
@@ -129,19 +130,20 @@ function projectCrossings(
  * @returns 投影。
  */
 export function projectOutput(
-  output: IndicatorOutput,
-  bars: readonly IndicatorBar[],
+  output: ScriptSnapshot,
+  bars: readonly ScriptBar[],
   opts: { last?: number } = {},
 ): ChartProjection {
   const tailLength = tailCount(opts.last);
   return {
     series: output.plots.map((plot) => ({
       title: plot.title,
+      ...(plot.style === undefined ? {} : { style: plot.style }),
       ...summarize(plot.values.filter(isFiniteNumber)),
       bars: plot.values.length,
       tail: plot.values.slice(-tailLength),
     })),
-    crossings: projectCrossings(output.plots, bars),
+    crossings: projectCrossings(output.plots.filter((plot) => plot.values.some(isFiniteNumber)), bars),
     warnings: output.warnings ?? [],
   };
 }

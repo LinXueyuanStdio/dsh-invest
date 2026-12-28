@@ -178,7 +178,7 @@ export type ClientFrame =
       readonly paths: readonly string[];
       readonly actions: readonly unknown[];
       /** 本页注册的图表引擎；旧客户端没有这一项。 */
-      readonly indicatorEngines: readonly unknown[];
+      readonly scriptEngines: readonly unknown[];
       /** 本页的接管代号；同会话里大的接管小的。 */
       readonly epoch: number;
       /** `false` = 页面卸载（原 W1 的 `not-ready`）；缺省即就绪。 */
@@ -356,10 +356,10 @@ function parsePage(value: Record<string, unknown>): ClientFrame | undefined {
   if (typeof value.epoch !== 'number' || !Number.isFinite(value.epoch)) return undefined;
   const paths = value.paths;
   const actions = value.actions;
-  const indicatorEngines = value.indicatorEngines;
+  const scriptEngines = value.scriptEngines;
   if (paths !== undefined && (!Array.isArray(paths) || !paths.every(isText))) return undefined;
   if (actions !== undefined && !Array.isArray(actions)) return undefined;
-  if (indicatorEngines !== undefined && !Array.isArray(indicatorEngines)) return undefined;
+  if (scriptEngines !== undefined && !Array.isArray(scriptEngines)) return undefined;
   if (value.ready !== undefined && typeof value.ready !== 'boolean') return undefined;
   const sessionId = optionalText(value.sessionId);
   const workspace = optionalText(value.workspace);
@@ -369,7 +369,7 @@ function parsePage(value: Record<string, unknown>): ClientFrame | undefined {
     path: value.path,
     paths: (paths ?? []) as string[],
     actions: (actions ?? []) as unknown[],
-    indicatorEngines: (indicatorEngines ?? []) as unknown[],
+    scriptEngines: (scriptEngines ?? []) as unknown[],
     epoch: value.epoch,
     ...(value.ready === false ? { ready: false as const } : {}),
     ...(sessionId === undefined ? {} : { sessionId }),

@@ -7,7 +7,7 @@
 import type { BacktestClient } from '../../../client/backtest-api.ts';
 import type { ChartController } from '../controller.ts';
 import type { ChartDocument } from '../../../shared/document.ts';
-import type { IndicatorEngine } from '../../../shared/indicator/engine.ts';
+import type { ChartScriptEngine } from '../../../shared/indicator/engine.ts';
 import type {
   PinePanelHost,
   PinePanelState,
@@ -24,21 +24,10 @@ export interface PinePanelHostDeps {
   slug: string;
   readDocument(): Promise<ChartDocument>;
   updatePanel(mutator: (current: PinePanelState | undefined) => PinePanelState): Promise<void>;
-  engine(): IndicatorEngine | undefined;
+  engine(): ChartScriptEngine | undefined;
   chart(): ChartController | undefined;
   flushStudies(): Promise<void>;
   backtest(): BacktestClient;
-}
-
-/** Vela prepare 返回值的最小切面。 */
-interface VelaPrepared {
-  inputs?: unknown;
-  meta?: unknown;
-}
-
-/** Vela 引擎最小切面。 */
-interface VelaPreparable {
-  prepare?(source: string, instanceId: string): Promise<unknown>;
 }
 
 /** 把 Vela 的 InputSchema 收窄成面板类型;不认识的条目丢掉。 */
@@ -140,14 +129,13 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
       if (signal?.aborted === true) throw new Error('已取消');
       const engine = deps.engine();
       if (engine === undefined) throw new Error('没有 Pine 引擎(安装 dsh-invest-pine 后重试)');
-      const vela = engine.velaEngine?.() as VelaPreparable | undefined;
-      if (vela?.prepare === undefined) throw new Error('Pine 引擎没有 prepare');
-      const prepared = await vela.prepare(source, `pine-panel-${Date.now().toString(36)}`) as VelaPrepared;
-      const meta = typeof prepared.meta === 'object' && prepared.meta !== null
-        ? prepared.meta as { title?: unknown; shorttitle?: unknown; overlay?: unknown }
-        : {};
+      const prepared = await engine.prepare(source, 'pine-panel');
+      signal?.throwIfAborted();
+      const meta = prepared.meta;
       return {
+        kind: prepared.kind,
         inputs: inputsOf(prepared.inputs),
+        props: inputsOf(prepared.props),
         meta: {
           ...(typeof meta.title === 'string' ? { title: meta.title } : {}),
           ...(typeof meta.shorttitle === 'string' ? { shorttitle: meta.shorttitle } : {}),
@@ -155,26 +143,10 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
         },
       };
     },
-    async validate(source) {
-      const chart = deps.chart();
-      if (chart === undefined) return { ok: false, message: '图表还没就绪' };
-      try {
-        await chart.runScript(source);
-        return { ok: true };
-      } catch (error) {
-        return { ok: false, message: error instanceof Error ? error.message : String(error) };
-      }
-    },
     async applyStudy(study) {
       const chart = deps.chart();
-      if (chart === undefined) throw new Error('图表还没就绪');
-      const exists = chart.getState().studies?.some((one) => one.id === study.id) === true;
-      if (exists) {
-        await chart.updateStudySource(study.id, study.source ?? '');
-        await chart.setStudyInputs?.(study.id, study.inputs ?? {});
-      } else {
-        await chart.addStudy(study);
-      }
+      if (!chart) throw new Error('图表还没就绪');
+      await chart.applyScript(study);
       await deps.flushStudies();
     },
     async setStudyInputs(studyId, inputs) {
@@ -186,11 +158,13 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
     async flushStudies() {
       await deps.flushStudies();
     },
-    async runIndicator(source, inputs): Promise<PineIndicatorRun> {
+    async runIndicator(study): Promise<PineIndicatorRun> {
       const chart = deps.chart();
       if (chart === undefined) throw new Error('图表还没就绪');
       const started = performance.now();
-      const output = await chart.runScript(source, { inputs: inputs as Record<string, unknown> });
+      const output = await chart.applyScript(study);
+      await deps.flushStudies();
+      const inputs = study.inputs ?? {};
       const timeframe = chart.getState().timeframe ?? '—';
       return {
         id: `indicator_${Date.now().toString(36)}`,
@@ -203,7 +177,7 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
           ...(plot.color === undefined ? {} : { color: plot.color }),
           values: plot.values,
         })),
-        markers: output.markers?.length ?? 0,
+        markers: output.plots.reduce((count, plot) => count + plot.values.filter(v => v === true).length, 0),
         bars: output.plots[0]?.values.length ?? 0,
         timeframe,
         warnings: (output.warnings ?? []).map((warning) => ({

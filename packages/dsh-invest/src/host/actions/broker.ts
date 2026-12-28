@@ -23,7 +23,7 @@ import {
   type InvestActionInfo,
   type ViewRequest,
 } from '../../shared/actions.ts';
-import type { IndicatorEngineInfo } from '../../shared/indicator/engine.ts';
+import type { ScriptEngineInfo } from '../../shared/indicator/engine.ts';
 import { validateArgs } from './args.ts';
 import type { ActionRegistry } from './registry.ts';
 
@@ -51,7 +51,7 @@ export interface ClientFace {
   /** 该会话活动页面 self-report 的动作清单。 */
   actions(sessionId?: string): readonly InvestActionInfo[];
   /** 该会话活动页面 self-report 的指标引擎清单。 */
-  indicatorEngines(sessionId?: string): readonly IndicatorEngineInfo[];
+  scriptEngines(sessionId?: string): readonly ScriptEngineInfo[];
   /** 该会话活动页面自报的会话/工作区;旧客户端或没 ready 时 undefined。 */
   binding?(sessionId?: string): ClientBinding | undefined;
   /**
@@ -117,7 +117,7 @@ export interface ActionManifest {
     /** 活动页面声明的会话工作区;旧客户端/没 ready 时缺席。 */
     readonly workspace?: string;
   };
-  readonly indicatorEngines: readonly IndicatorEngineInfo[];
+  readonly scriptEngines: readonly ScriptEngineInfo[];
 }
 
 /** 代理。 */
@@ -213,7 +213,7 @@ export interface BrokerDeps {
   /** 客户端连接面。省略 = 永远没有客户端。 */
   readonly client?: ClientFace;
   /** 已注册的指标引擎。 */
-  readonly indicatorEngines?: () => readonly IndicatorEngineInfo[];
+  readonly scriptEngines?: () => readonly ScriptEngineInfo[];
   /**
    * 发现调用里等页面就绪的上限（毫秒）。省略时用 {@link OPEN_NOTICE_MS}。
    *
@@ -292,7 +292,7 @@ export function createBroker(deps: BrokerDeps): Broker {
         },
         // 宿主指标引擎在左、客户端上报在右:同一语言两边都注册时,清单里两条都在,
         // 由调用方按 side 选,而不是在这里偷偷去重。
-        indicatorEngines: [...(deps.indicatorEngines?.() ?? []), ...(client?.indicatorEngines(sessionId) ?? [])],
+        scriptEngines: [...(deps.scriptEngines?.() ?? []), ...(client?.scriptEngines(sessionId) ?? [])],
         actions: [...host, ...remote],
       };
     },

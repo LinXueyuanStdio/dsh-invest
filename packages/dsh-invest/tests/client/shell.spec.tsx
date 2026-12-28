@@ -32,7 +32,7 @@ import { apply } from '../../src/client/index.ts';
 import type { FetchResponseLike, FetchLike } from '../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../src/shared/document.ts';
 import { actionInfo, ENSURE_UI_ACTION, type InvestAction, type InvestActionInfo } from '../../src/shared/actions.ts';
-import type { IndicatorEngine } from '../../src/shared/indicator/engine.ts';
+import type { ChartScriptEngine } from '../../src/shared/indicator/engine.ts';
 import { TestCtx } from './helpers/harness.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -52,11 +52,11 @@ const ACTION = { ...ACTION_INFO, run: async () => null };
 const ACTION_READY = actionInfo(ACTION);
 
 /** 一个最小可注册的引擎。 */
-const ENGINE: IndicatorEngine = {
+const ENGINE: ChartScriptEngine = {
   language: 'pine',
   side: 'client',
-  capabilities: { incremental: true, visibleRange: false, inputs: false },
-  run: async () => ({ plots: [] }),
+  capabilities: { streaming: true, visibleRange: false, inputs: false },
+  prepare: vi.fn(), execute: vi.fn(),
 };
 
 /** 一条可编程的假 socket。 */
@@ -211,7 +211,7 @@ describe('mountShell', () => {
 
     const shell = mountTestShell(ctx);
     expect(provided.get('investActions')).toBe(shell.actions);
-    expect(provided.get('investIndicatorEngines')).toBe(shell.indicatorEngines);
+    expect(provided.get('investScriptEngines')).toBe(shell.scriptEngines);
     expect(getShell()).toBe(shell);
     expect(FakeSocket.instances).toHaveLength(1);
   });
@@ -375,7 +375,7 @@ describe('ready 握手', () => {
     const socket = lastSocket();
     socket.open();
     shell.actions.register(ACTION);
-    shell.indicatorEngines.register(ENGINE);
+    shell.scriptEngines.register(ENGINE);
     shell.setPage('chart', () => createElement('div', null, 'ready'));
 
     const view = renderTab();
@@ -386,7 +386,7 @@ describe('ready 握手', () => {
       path: 'chart',
       paths: ['chart'],
       actions: [ACTION_READY],
-      indicatorEngines: [{ language: 'pine', side: 'client', incremental: true }],
+      scriptEngines: [{ language: 'pine', side: 'client', incremental: true }],
       epoch: 42,
     });
     expect(shell.getSnapshot()).toEqual({ path: 'chart', ready: true, readonly: false });
@@ -465,9 +465,9 @@ describe('ready 握手', () => {
     expect(readies()).toHaveLength(2);
     expect(readies()[1]?.actions).toEqual([ACTION_READY]);
 
-    shell.indicatorEngines.register(ENGINE);
+    shell.scriptEngines.register(ENGINE);
     expect(readies()).toHaveLength(3);
-    expect(readies()[2]?.indicatorEngines).toEqual([{ language: 'pine', side: 'client', incremental: true }]);
+    expect(readies()[2]?.scriptEngines).toEqual([{ language: 'pine', side: 'client', incremental: true }]);
     view.unmount();
   });
 
@@ -1999,7 +1999,7 @@ describe('apply 的接线', () => {
     view.unmount();
   });
 
-  test('apply 提供的 investActions/investIndicatorEngines 就是 shell 的注册表', () => {
+  test('apply 提供的 investActions/investScriptEngines 就是 shell 的注册表', () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     const provided = new Map<string, unknown>();
     const ctx = new TestCtx();
@@ -2010,7 +2010,7 @@ describe('apply 的接线', () => {
     };
     apply(ctx);
     expect(provided.get('investActions')).toBe(getShell()?.actions);
-    expect(provided.get('investIndicatorEngines')).toBe(getShell()?.indicatorEngines);
+    expect(provided.get('investScriptEngines')).toBe(getShell()?.scriptEngines);
     ctx.disposeAll();
   });
 });

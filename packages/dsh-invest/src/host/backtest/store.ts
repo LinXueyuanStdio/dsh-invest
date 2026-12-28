@@ -54,6 +54,7 @@ export interface BacktestRunFilter {
 
 /** 回测运行索引面。 */
 export interface BacktestStore {
+  close(): void;
   /** 暂存结果写出后记一行；同名重跑会覆盖。 */
   record(input: BacktestRunInput): void;
   /** 报告追加结果更新到同一行。 */
@@ -233,6 +234,10 @@ export function createBacktestStore(options: {
   }
 
   return {
+    close() {
+      db?.close();
+      db = undefined;
+    },
     record(input) {
       const opened = open();
       if (opened === undefined) return;

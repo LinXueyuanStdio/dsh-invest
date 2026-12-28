@@ -504,30 +504,22 @@ describe('首帧:框架先出来', () => {
     view.unmount();
   });
 
-  it('把注册表里的 vela 引擎交给控制器(没有 velaEngine 的引擎不进去)', async () => {
+  it('控制器直接使用注册的 Vela 脚本引擎', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const shell = getShell()!;
-    const velaEngine = (): unknown => ({ language: 'pine' });
-    shell.indicatorEngines.register({
-      language: 'pine',
-      side: 'client',
-      capabilities: { incremental: false, visibleRange: false, inputs: false },
-      run: async () => ({ plots: [] }),
-      velaEngine,
-    });
-    shell.indicatorEngines.register({
-      language: 'batchonly',
-      side: 'host',
-      capabilities: { incremental: false, visibleRange: false, inputs: false },
-      run: async () => ({ plots: [] }),
-    });
+    const engine = {
+      language: 'pine', side: 'client' as const,
+      capabilities: { streaming: true, visibleRange: true, inputs: true },
+      prepare: vi.fn(), execute: vi.fn(),
+    };
+    shell.scriptEngines.register(engine);
 
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     const engines = controller().options['engines'] as Record<string, () => unknown>;
     expect(Object.keys(engines)).toEqual(['pine']);
-    expect(engines['pine']?.()).toEqual({ language: 'pine' });
+    expect(engines['pine']?.()).toBe(engine);
     view.unmount();
   });
 

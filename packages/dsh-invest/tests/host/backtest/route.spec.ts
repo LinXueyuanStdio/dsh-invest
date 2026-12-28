@@ -1,3 +1,4 @@
+import { fixtureEngine } from '../script-fixture.ts';
 /**
  * 图表页回测的两条路由。
  *
@@ -17,9 +18,9 @@ import type { ChartsStore } from '../../../src/host/charts/index.ts';
 import { createDocumentStore } from '../../../src/host/document/store.ts';
 import { investDir } from '../../../src/host/paths.ts';
 import type { FeedBar, HostFeed } from '../../../src/host/feed/index.ts';
-import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
+import { createScriptEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../../src/shared/document.ts';
-import type { IndicatorEngine } from '../../../src/shared/indicator/engine.ts';
+import type { ScriptEngine } from '../../../src/shared/indicator/engine.ts';
 
 const BASE = 1_700_000_000_000;
 const STEP = 3_600_000;
@@ -30,7 +31,10 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-chart-backtest-'));
 });
 
+const activeBacktests = new Set<Backtest>();
 afterEach(async () => {
+  for (const backtest of activeBacktests) backtest.close();
+  activeBacktests.clear();
   await rm(root, { recursive: true, force: true });
 });
 
@@ -82,12 +86,8 @@ function fakeFeed(rows: FeedBar[]): HostFeed {
 }
 
 /** 策略引擎替身:成交与净值都按输入 K 线造。 */
-function strategyEngine(): IndicatorEngine {
-  return {
-    language: 'pine',
-    side: 'host',
-    capabilities: { incremental: false, visibleRange: false, inputs: false },
-    run: async (_script, input) => ({
+function strategyEngine(): ScriptEngine {
+  return fixtureEngine(async (_script, input) => ({
       plots: [],
       strategy: {
         initialCapital: 100_000,
@@ -101,31 +101,31 @@ function strategyEngine(): IndicatorEngine {
         }],
         equity: input.map((bar, index) => ({ time: bar.time, value: 100_000 + index })),
       },
-    }),
-  };
+    }));
 }
 
 /** 组装请求级依赖;图文档先写进文件,路由读的是文件里的那份。 */
 async function depsOf(options: {
   readonly document?: ChartDocument;
   readonly feed?: HostFeed;
-  readonly engine?: IndicatorEngine | false;
+  readonly engine?: ScriptEngine | false;
 } = {}): Promise<ChartBacktestDeps> {
   const document = options.document ?? documentWith(STRATEGY_SOURCE);
   const seeded = createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') });
   const written = await seeded.commit(document, 0);
   expect(written.ok).toBe(true);
-  const indicatorEngines = createIndicatorEngineRegistry();
-  if (options.engine !== false) indicatorEngines.register(options.engine ?? strategyEngine());
+  const scriptEngines = createScriptEngineRegistry();
+  if (options.engine !== false) scriptEngines.register(options.engine ?? strategyEngine());
   const backtest: Backtest = createBacktest({
     root: investDir(root),
-    indicatorEngines,
+    scriptEngines,
     now: () => BASE + 10 * STEP,
     documents: async (slug) => {
       const store = createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') });
       return slug === 'main' ? { slug, store } : undefined;
     },
   });
+  activeBacktests.add(backtest);
   return {
     charts: async () => fakeCharts(seeded),
     feed: async () => options.feed ?? fakeFeed(bars()),
@@ -204,12 +204,7 @@ describe('POST /charts/:slug/backtests', () => {
   });
 
   test('引擎没有返回策略状态时是 bad-args', async () => {
-    const indicatorEngine: IndicatorEngine = {
-      language: 'pine',
-      side: 'host',
-      capabilities: { incremental: false, visibleRange: false, inputs: false },
-      run: async () => ({ plots: [{ title: 'x', values: [1] }] }),
-    };
+    const indicatorEngine: ScriptEngine = fixtureEngine(async () => ({ plots: [{ title: 'x', values: [1] }] }));
     const deps = await depsOf({ engine: indicatorEngine });
     const reply = await runChartBacktest(deps, 'main', { study: 's1' });
     expect(reply.status).toBe(400);

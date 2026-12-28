@@ -33,7 +33,7 @@ function hostAction(name: string): InvestAction {
 }
 
 function manifestOf(actions: ActionManifest['actions']): ActionManifest {
-  return { actions, client: { connected: true, paths: ['chart'], path: 'chart', sessionId: 's1' }, indicatorEngines: [] };
+  return { actions, client: { connected: true, paths: ['chart'], path: 'chart', sessionId: 's1' }, scriptEngines: [] };
 }
 
 function trace(action: string, sessionId?: string): ActionTrace {

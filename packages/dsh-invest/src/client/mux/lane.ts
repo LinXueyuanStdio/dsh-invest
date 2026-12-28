@@ -59,7 +59,7 @@ export function createMuxChannelLane(transport: MuxTransport): new (url: string)
         path: frame.path,
         paths: [...frame.paths],
         actions: [...frame.actions],
-        indicatorEngines: [...frame.indicatorEngines],
+        scriptEngines: [...frame.scriptEngines],
         epoch: frame.epoch,
         // 「这一页画的是哪个会话」必须逐字带过去：路由用它，不能用 hello 的会话顶替。
         ...(frame.sessionId === undefined ? {} : { sessionId: frame.sessionId }),

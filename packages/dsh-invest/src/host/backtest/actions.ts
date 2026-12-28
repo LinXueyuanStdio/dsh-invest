@@ -33,9 +33,6 @@ import {
   type ChartBacktestReply,
 } from './route.ts';
 
-/** 顶格的 `strategy(` 声明，与回测入口的判定一致。 */
-const STRATEGY_DECLARATION = /(^|\n)[ \t]*strategy\s*\(/;
-
 /** 同步等待上限；超过就转后台并把结果投回会话。 */
 const DEFAULT_WAIT_MS = 20_000;
 const MAX_WAIT_MS = 120_000;
@@ -121,12 +118,16 @@ function routeError(reply: ChartBacktestReply): never {
 }
 
 /** 从文档里找一条策略指标。 */
-function strategyOf(doc: ChartDocument, studyId?: string): Study | undefined {
-  const strategies = doc.studies.filter((study) => study.language === 'pine'
-    && STRATEGY_DECLARATION.test(study.source ?? ''));
-  return studyId === undefined
-    ? strategies[strategies.length - 1]
-    : strategies.find((study) => study.id === studyId);
+async function strategyOf(backtest: Backtest, doc: ChartDocument, studyId?: string): Promise<Study | undefined> {
+  for (const study of [...doc.studies].reverse()) {
+    if (study.language !== 'pine' || !study.source || (studyId && study.id !== studyId)) continue;
+    try {
+      if (await backtest.kindOf(study.source) === 'strategy') return study;
+    } catch (error) {
+      if (studyId || (error as { code?: string }).code !== 'script-error') throw error;
+    }
+  }
+  return undefined;
 }
 
 /** 数字指标的安全格式。 */
@@ -307,6 +308,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
     readonly studyId: string;
     readonly source?: string;
     readonly inputs?: Record<string, unknown>;
+    readonly props?: Record<string, unknown>;
     readonly from?: number;
     readonly to?: number;
     readonly staged: boolean;
@@ -327,6 +329,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
         const reply = await runChartBacktest(routeDepsOf(input.context), input.chart, {
           ...(input.staged ? { stage: true, source: input.source } : {}),
           study: input.studyId,
+          ...(input.props === undefined ? {} : { props: input.props }),
           ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
           ...(input.from === undefined ? {} : { from: input.from }),
           ...(input.to === undefined ? {} : { to: input.to }),
@@ -383,6 +386,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
           chart: { type: 'string', description: '图 slug；省略 = 当前图' },
           source: { type: 'string', description: '策略源码；给出时走暂存运行，不修改图' },
           study: { type: 'string', description: '图上已应用的策略指标 id；省略且没有 source 时取最后一条策略' },
+          props: { type: 'object', description: '策略声明属性覆盖' },
           inputs: { type: 'object', description: '输入参数覆盖；省略时用指标的当前输入' },
           from: { type: ['number', 'string'], description: '开始时间，epoch 毫秒或 ISO 8601' },
           to: { type: ['number', 'string'], description: '结束时间，epoch 毫秒或 ISO 8601' },
@@ -402,17 +406,19 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
         const wait = optionalBoolean(args, 'wait') ?? true;
         const waitMs = optionalInteger(args, 'waitMs', 0, MAX_WAIT_MS) ?? DEFAULT_WAIT_MS;
         const target = await targetOf(context, requestedChart);
-        const applied = source === undefined ? strategyOf(target.doc, requestedStudy) : undefined;
+        const applied = source === undefined ? await strategyOf(deps.backtest(await deps.workspace(context)), target.doc, requestedStudy) : undefined;
         if (source === undefined && applied === undefined) {
           throw codedError('bad-args', '图上没有带 strategy() 声明的策略指标；给出 source 或先在图上应用策略。');
         }
         const studyId = requestedStudy ?? applied?.id ?? `probe_${now().toString(36)}`;
         const effectiveInputs = inputs ?? applied?.inputs;
+        const props = objectOf(args, 'props') ?? applied?.props;
         const job = startJob({
           context,
           chart: target.slug,
           studyId,
           ...(source === undefined ? {} : { source }),
+          ...(props ? { props } : {}),
           ...(effectiveInputs === undefined ? {} : { inputs: effectiveInputs }),
           ...(from === undefined ? {} : { from }),
           ...(to === undefined ? {} : { to }),

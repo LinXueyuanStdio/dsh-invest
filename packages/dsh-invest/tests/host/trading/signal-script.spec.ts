@@ -10,14 +10,11 @@ import {
   parseSignalConfig,
   readSignalScript,
   removeSignalScript,
-  selectSignalPlot,
   signalConfigPath,
   signalScriptPath,
-  signalTransitions,
   writeSignalScript,
 } from '../../../src/host/trading/signal-script.ts';
-import type { IndicatorBar } from '../../../src/shared/indicator/engine.ts';
-import { instrumentKeyOf, type Strategy } from '../../../src/shared/trading/index.ts';
+import type { Strategy } from '../../../src/shared/trading/index.ts';
 
 let root = '';
 let store: FileStore;
@@ -32,11 +29,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
-
-/** 一根 bar。 */
-function bar(time: number, close = 100): IndicatorBar {
-  return { time, open: close, high: close, low: close, close };
-}
 
 describe('路径', () => {
   it('脚本与配置都在策略目录下', () => {
@@ -122,82 +114,6 @@ describe('parseSignalConfig', () => {
     expect(parseSignalConfig({ timeframe: '1q', plot: 'x'.repeat(65) }))
       .toEqual({ timeframe: DEFAULT_SIGNAL_TIMEFRAME, plot: DEFAULT_SIGNAL_PLOT });
     expect(parseSignalConfig(null)).toEqual({ timeframe: DEFAULT_SIGNAL_TIMEFRAME, plot: DEFAULT_SIGNAL_PLOT });
-  });
-});
-
-describe('selectSignalPlot', () => {
-  const output = {
-    plots: [
-      { title: 'fast', values: [1] },
-      { title: 'My Signal', values: [2] },
-      { title: 'slow', values: [3] },
-    ],
-  };
-
-  it('精确匹配优先，其次是含 signal 的标题，最后退回第一条', () => {
-    expect(selectSignalPlot(output, 'slow')?.title).toBe('slow');
-    expect(selectSignalPlot(output, 'missing')?.title).toBe('My Signal');
-    expect(selectSignalPlot({ plots: [{ title: 'a', values: [] }, { title: 'b', values: [] }] }, 'x')?.title).toBe('a');
-  });
-
-  it('没有线时返回 undefined', () => {
-    expect(selectSignalPlot({ plots: [] }, 'signal')).toBeUndefined();
-  });
-});
-
-describe('signalTransitions', () => {
-  const bars = [bar(1000, 10), bar(2000, 11), bar(3000, 12), bar(4000, 13), bar(5000, 14)];
-
-  it('只在 >0 / <0 / 0 之间切换时产生信号', () => {
-    const signals = signalTransitions({
-      executorSessionId: 'r1',
-      strategyId: 's1',
-      instrument: { venue: 'binance', ticker: 'BTC/USDT' },
-      timeframe: '1m',
-      plot: 'signal',
-      bars,
-      values: [0, 1, 1, -1, 0],
-    });
-    expect(signals.map((signal) => signal.digest.split('转为 ')[1]?.split(',')[0]))
-      .toEqual(['long', 'short', 'flat']);
-    expect(signals[0]).toMatchObject({
-      executorSessionId: 'r1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, kind: 'bar.close', at: 2000,
-      dedupeKey: `pine:s1:${instrumentKeyOf({ venue: 'binance', ticker: 'BTC/USDT' })}:2000`, severity: 'attention',
-    });
-  });
-
-  it('null 保持上一状态，不产生假平仓', () => {
-    const signals = signalTransitions({
-      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1m', plot: 'signal',
-      bars, values: [1, null, null, 1, -1],
-    });
-    expect(signals).toHaveLength(2);
-    expect(signals.map((signal) => signal.at)).toEqual([1000, 5000]);
-  });
-
-  it('after / through 限定窗口，但状态仍从整个序列推出来', () => {
-    const signals = signalTransitions({
-      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1m', plot: 'signal',
-      bars, values: [1, 1, -1, 0, 1], after: 2000, through: 4000,
-    });
-    expect(signals.map((signal) => signal.at)).toEqual([3000, 4000]);
-  });
-
-  it('值从头到尾不变时只在第一根报一次「转为多」', () => {
-    const signals = signalTransitions({
-      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1m', plot: 'signal',
-      bars, values: [1, 1, 1, 1, 1],
-    });
-    expect(signals.map((signal) => signal.at)).toEqual([1000]);
-  });
-
-  it('数组比 bars 短时只算到短的那一头', () => {
-    const signals = signalTransitions({
-      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1m', plot: 'signal',
-      bars, values: [0, 1],
-    });
-    expect(signals).toHaveLength(1);
-    expect(signals[0]?.at).toBe(2000);
   });
 });
 

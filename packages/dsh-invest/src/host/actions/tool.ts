@@ -428,7 +428,7 @@ function indexManifest(manifest: ActionManifest): Record<string, unknown> {
   }));
   return {
     client: manifest.client,
-    indicatorEngines: manifest.indicatorEngines,
+    scriptEngines: manifest.scriptEngines,
     actionCount: manifest.actions.length,
     hint: INDEX_HINT,
     groups: rows,

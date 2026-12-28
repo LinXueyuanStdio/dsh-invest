@@ -51,6 +51,8 @@ export interface PineInputField {
 
 /** prepare 的结果;token 不跨出宿主。 */
 export interface PreparedPineScript {
+  kind: 'indicator' | 'strategy';
+  props?: readonly PineInputField[];
   inputs: readonly PineInputField[];
   meta: { title?: string; shorttitle?: string; overlay?: boolean };
 }
@@ -77,7 +79,7 @@ export interface PineIndicatorRun {
   studyId: string;
   title: string;
   inputs: Readonly<Record<string, unknown>>;
-  plots: readonly { title: string; color?: string; values: readonly (number | null)[] }[];
+  plots: readonly { title: string; color?: string; values: readonly (number | string | boolean | null)[] }[];
   markers: number;
   bars: number;
   timeframe: string;
@@ -99,11 +101,10 @@ export interface PinePanelHost {
   readonly slug: string;
   snapshot(): Promise<PineChartSnapshot>;
   prepare(source: string, signal?: AbortSignal): Promise<PreparedPineScript>;
-  validate(source: string): Promise<{ ok: true } | { ok: false; message: string }>;
   applyStudy(study: Study): Promise<void>;
   setStudyInputs(studyId: string, inputs: Readonly<Record<string, unknown>>): Promise<void>;
   flushStudies(): Promise<void>;
-  runIndicator(source: string, inputs: Readonly<Record<string, unknown>>): Promise<PineIndicatorRun>;
+  runIndicator(study: Study): Promise<PineIndicatorRun>;
   stageRun(request: StagePineRunRequest): Promise<StagedPineRun>;
   commitRun(name: string): Promise<void>;
   readRun(name: string, signal?: AbortSignal): Promise<PineRunDetail>;

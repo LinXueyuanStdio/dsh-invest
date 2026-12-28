@@ -62,7 +62,7 @@ const READY = {
   path: '/chart',
   paths: ['/chart'],
   actions: [{ name: 'chart.set_symbol' }],
-  indicatorEngines: [],
+  scriptEngines: [],
   epoch: 7,
 } as const;
 
@@ -77,8 +77,8 @@ describe('出站：通道帧 → mux 帧', () => {
     socket.send(JSON.stringify({ ch: 'evt', topic: 'not-ready' }));
 
     expect(transport.sent).toEqual([
-      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_symbol' }], indicatorEngines: [], epoch: 7 },
-      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_symbol' }], indicatorEngines: [], epoch: 7, ready: false },
+      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_symbol' }], scriptEngines: [], epoch: 7 },
+      { ch: 'page', path: '/chart', paths: ['/chart'], actions: [{ name: 'chart.set_symbol' }], scriptEngines: [], epoch: 7, ready: false },
     ]);
   });
 

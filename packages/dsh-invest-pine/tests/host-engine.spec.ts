@@ -1,212 +1,156 @@
-/**
- * 宿主批量引擎 —— 这里**不替身 pinets**:真引擎跑真脚本,才证明「装了本包,
- * `plot(close)` 就有一条与输入等长的线」不是靠 mock 编出来的。
- */
-import { describe, expect, it } from 'vitest';
+import { expect, test } from 'vitest';
 import { createHostPineEngine } from '../src/host/engine.ts';
-import { runPine } from '../src/shared/run.ts';
-import type { IndicatorBar } from 'dsh-invest';
+import type { ScriptMarket } from 'dsh-invest';
 
-const BARS: IndicatorBar[] = Array.from({ length: 10 }, (_, index) => ({
-  time: 1_700_000_000_000 + index * 60_000,
-  open: 100 + index,
-  high: 101 + index,
-  low: 99 + index,
-  close: 100.5 + index,
-  volume: 10 + index,
+const bars = Array.from({ length: 400 }, (_, i) => ({
+  time: 1704067200000 + i * 60000,
+  open: 100, high: 105, low: 98, close: 100 + i % 5, volume: 10,
 }));
+const market: ScriptMarket = {
+  symbol: 'X:TEST', timeframe: '1',
+  symbolInfo: { ticker: 'TEST', tickerid: 'X:TEST', timezone: 'Etc/UTC', mintick: 0.05, session: '24x7' },
+};
+const header = '//@version=6\nindicator("test")\n';
+const engine = createHostPineEngine();
 
-const PLOT_CLOSE = '//@version=6\nindicator("t")\nplot(close)';
+test('prepared metadata, scalar variables, boolean events, drawings and alert snapshots', async () => {
+  const source = header + 'n=input.int(3,"Len")\nx=close*n\nplot(x,"v")\nplotshape(close>100,title="Buy")\nalertcondition(close>100,"Up","rise")\nif barstate.islast\n    label.new(bar_index,close,"hi")';
+  const prepared = await engine.prepare(source, { inputs: { n: 2 } });
+  expect(prepared.kind).toBe('indicator');
+  expect(prepared.inputs[0]).toMatchObject({ name: 'Len', defval: 3 });
+  const session = await engine.execute({ prepared, market, bars: bars.slice(0, 3), mode: 'static' });
+  const output = session.snapshot();
+  expect(output.plots[0]?.values).toEqual([200, 202, 204]);
+  expect(output.plots[1]).toMatchObject({ title: 'Buy', style: 'shape', values: [false, true, true] });
+  expect(output.alerts).toHaveLength(2);
+  expect(output.alertConditions).toEqual(['Up']);
+  expect(output.variables?.x).toBe(204);
+  expect(output.drawings?.__labels__).toHaveLength(1);
+  await session.update({ inputs: { n: 4 } });
+  expect(session.snapshot({ last: 1, names: ['v'] }).plots[0]?.values).toEqual([408]);
+  session.stop();
+  expect(() => session.snapshot()).toThrow();
+});
 
-describe('createHostPineEngine', () => {
-  it('声明 pine / host / 能力(批量执行没有增量/可视区间,支持 inputs)', () => {
-    const engine = createHostPineEngine();
-    expect(engine.language).toBe('pine');
-    expect(engine.side).toBe('host');
-    expect(engine.capabilities).toEqual({
-      incremental: false,
-      visibleRange: false,
-      inputs: true,
-    });
-    // 批处理适配器不提供图表工厂。
-    expect(engine.velaEngine).toBeUndefined();
+test('period, tick size, viewport and secondary series obey replay cutoff', async () => {
+  const prepared = await engine.prepare(header + 'plot(timeframe.in_seconds(),"tf")\nplot(syminfo.mintick,"tick")\nplot(request.security(syminfo.tickerid, "5", close), "htf")\nplot(chart.left_visible_bar_time, "left")');
+  const session = await engine.execute({
+    prepared, mode: 'replay', bars: bars.slice(0, 30), visibleRange: { left: bars[2]!.time, right: bars[20]!.time },
+    market: { ...market, async fetchSeries(_, tf, range) {
+      expect(tf).toBe('5');
+      expect(range.to).toBeLessThanOrEqual(bars[30]!.time);
+      return bars.filter((_, i) => i % 5 === 0).map(b => ({ ...b, close: b.time >= bars[30]!.time ? 999 : 222 }));
+    } },
   });
+  expect(session.snapshot({ last: 1 }).plots.map(p => p.values[0])).toEqual([60, 0.05, 222, bars[2]!.time]);
+  await session.setVisibleRange({ left: bars[4]!.time, right: bars[20]!.time });
+  expect(session.snapshot().plots.at(-1)?.values.at(-1)).toBe(bars[4]!.time);
+  session.stop();
+  await expect(engine.execute({ market, prepared, bars: bars.slice(0, 30), mode: 'live' }))
+    .rejects.toMatchObject({ code: 'data-unavailable' });
+});
 
-  it('input.int 的命名输入覆盖脚本默认值', async () => {
-    const source = '//@version=6\nindicator("t")\nlen = input.int(20, "Len")\nplot(len)';
-    const output = await createHostPineEngine().run(source, BARS, { inputs: { Len: 5 } });
-    expect(output.plots[0]?.values.at(-1)).toBe(5);
-    const defaults = await createHostPineEngine().run(source, BARS);
-    expect(defaults.plots[0]?.values.at(-1)).toBe(20);
+test('continuous var and EMA across 300 bars, tail replacement, independent sessions', async () => {
+  const source = header + 'var int n=0\nn+=1\nplot(n,"n")\nplot(ta.ema(close,20),"EMA")';
+  const prepared = await engine.prepare(source);
+  const session = await engine.execute({ prepared, market, bars: bars.slice(0,300), mode: 'live' });
+  for (const bar of bars.slice(300)) await session.notifyBars([bar]);
+  await session.notifyBars([{ ...bars[399]!, close: 130 }]);
+  const two = await engine.execute({ prepared, market, bars: [...bars.slice(0,399), { ...bars[399]!, close: 130 }], mode: 'static' });
+  const output = session.snapshot({ last: 1 });
+  expect(output.plots[0]?.values).toEqual([400]);
+  expect(output.plots).toEqual(two.snapshot({ last: 1 }).plots);
+  session.stop();
+  two.stop();
+});
+
+test('strategy keeps native ledger, properties and per-bar equity', async () => {
+  const prepared = await engine.prepare('//@version=6\nstrategy("S", initial_capital=10000)\nstrategy.entry("L",strategy.long)', { props: { initial_capital: 20000 } });
+  expect(prepared.kind).toBe('strategy');
+  const session = await engine.execute({ prepared, market, bars: bars.slice(0, 10), mode: 'replay' });
+  const output = session.snapshot();
+  expect(output.strategy?.initialCapital).toBe(20000);
+  expect(output.strategy?.equity).toHaveLength(10);
+  expect(output.broker?.position_size).toBe(1);
+  expect(output.plots).toEqual([]);
+  session.stop();
+});
+
+test('real compilation diagnostics and abort', async () => {
+  await expect(engine.prepare(header + 'plot(')).rejects.toThrow(/line 3/);
+  const prepared = await engine.prepare(header + 'plot(close)');
+  await expect(engine.execute({ prepared, market, bars, mode: 'live', signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+test('request.footprint reuses directed trades, replaces the tail, refuses incomplete replay', async () => {
+  const prepared = await engine.prepare(header + 'fp=request.footprint(1)\nplot(na(fp) ? na : fp.delta(),"delta")');
+  const tape = bars.flatMap((b, i) => [
+    { timestamp: b.time, price: 100, side: 'buy' as const, amount: 8, id: 'buy' + i },
+    { timestamp: b.time + 1, price: 101, side: 'sell' as const, amount: 2, id: 'sell' + i },
+  ]);
+  const session = await engine.execute({
+    prepared, bars: bars.slice(0, 3), mode: 'live',
+    market: { ...market, trades: async () => [...tape, tape[0]!] },
   });
+  await session.notifyBars([bars[3]!]);
+  expect(session.snapshot().plots[0]?.values).toEqual([6, 6, 6, 6]);
+  session.stop();
+  for (const trades of [async () => tape.slice(2), async () => { throw new Error('offline'); }]) {
+    await expect(engine.execute({ prepared, bars: bars.slice(0, 3), market: { ...market, trades }, mode: 'replay' }))
+      .rejects.toMatchObject({ code: 'data-unavailable' });
+  }
+});
 
-  it('10 根 bar + plot(close):一条线、长度 10、最后一点等于最后一根收盘价', async () => {
-    const output = await createHostPineEngine().run(PLOT_CLOSE, BARS);
-
-    expect(output.plots).toHaveLength(1);
-    const plot = output.plots[0]!;
-    expect(plot.title).toBe('#0');
-    expect(plot.values).toHaveLength(BARS.length);
-    expect(plot.values.at(-1)).toBeCloseTo(BARS[9]!.close, 10);
-    expect(output.warnings).toEqual([]);
+test('live security sees the last closed secondary bar at each primary close', async () => {
+  const prepared = await engine.prepare(header + 'plot(request.security("Y:OTHER","5",close),"price")');
+  const session = await engine.execute({
+    prepared, bars: bars.slice(0, 10), mode: 'live',
+    market: { ...market, async fetchSeries(symbol, tf) {
+      expect(symbol).toBe('Y:OTHER');
+      expect(tf).toBe('5');
+      return bars.filter((_, i) => i % 5 === 0).map((b, i) => ({ ...b, close: i + 1 }));
+    } },
   });
+  for (const b of bars.slice(10, 16)) await session.notifyBars([b]);
+  expect(session.snapshot({ last: 7 }).plots[0]?.values).toEqual([2, 2, 2, 2, 2, 3, 3]);
+  session.stop();
+});
 
-  it('策略输出带盘中路径最大回撤', async () => {
-    const source = '//@version=6\nstrategy("t", initial_capital=100000)\nstrategy.entry("L", strategy.long)';
-    const output = await createHostPineEngine().run(source, BARS);
-    expect(output.strategy?.maxDrawdownPct).toBeTypeOf('number');
-    expect(output.strategy!.maxDrawdownPct).toBeGreaterThanOrEqual(0);
+test('live strategy preserves user plots and one equity point per timestamp', async () => {
+  const prepared = await engine.prepare('//@version=6\nstrategy("S",initial_capital=10000)\nif bar_index==2\n    strategy.entry("L",strategy.long)\nplot(close,"__dsh_strategy_equity__")');
+  const session = await engine.execute({ prepared, bars: bars.slice(0, 3), market, mode: 'live' });
+  await session.notifyBars([bars[3]!]);
+  const output = session.snapshot();
+  expect(output.strategy?.equity.map(p => p.time)).toEqual(bars.slice(0, 4).map(b => b.time));
+  expect(output.plots[0]?.values).toEqual([100, 101, 102, 103]);
+  expect(output.broker?.position_size).toBe(1);
+  session.stop();
+});
+
+test('same ticker on different venues keeps its full identity', async () => {
+  const prepared = await engine.prepare(header + 'plot(request.security("Y:spot:TEST","1",close),"other")');
+  const session = await engine.execute({
+    prepared, bars: bars.slice(0, 10), mode: 'static',
+    market: { ...market, async fetchSeries(id) {
+      expect(id).toBe('Y:spot:TEST');
+      return bars.map(b => ({ ...b, close: 201 }));
+    } },
   });
+  expect(session.snapshot({ last: 1 }).plots[0]?.values).toEqual([201]);
+  session.stop();
+});
 
-  it('两条 plot 保留标题与颜色(颜色是 pinets 解析后的十六进制)', async () => {
-    const output = await createHostPineEngine().run(
-      '//@version=6\nindicator("t")\nplot(close, "Close", color.red)\nplot(open, "Open", color.green)',
-      BARS,
-    );
+test('host chart style drives chart.is_heikinashi and derived candles', async () => {
+  const prepared = await engine.prepare(header + 'plot(chart.is_heikinashi ? close : na,"HA")');
+  const session = await engine.execute({ prepared, market: { ...market, chartStyle: 'heikinashi' }, bars: bars.slice(0, 2), mode: 'live' });
+  await session.notifyBars([bars[2]!]);
+  expect(session.snapshot().plots[0]?.values).toEqual([100.75, 101, 101.25]);
+  session.stop();
+});
 
-    expect(output.plots.map((plot) => plot.title)).toEqual(['Close', 'Open']);
-    for (const plot of output.plots) {
-      expect(plot.color).toMatch(/^#[0-9A-F]{6}$/i);
-      expect(plot.values).toHaveLength(BARS.length);
-    }
-  });
-
-  it('语法错误归一化成 `line 3:` 前缀(pinets 只给 `at 3:6`)', async () => {
-    await expect(createHostPineEngine().run('//@version=6\nindicator("t")\nplot(', BARS))
-      .rejects.toThrow(/^line 3:/);
-  });
-
-  it('signal 已中止时拒绝,且 name 是 AbortError', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    await expect(createHostPineEngine().run(PLOT_CLOSE, BARS, { signal: controller.signal }))
-      .rejects.toMatchObject({ name: 'AbortError' });
-  });
-
-  it('把 IndicatorBar 映射成 pinets 的 Kline(time → openTime,closeTime = time + 中位周期)', async () => {
-    const seen: unknown[] = [];
-    await runPine(
-      'x',
-      [
-        { time: 123, open: 1, high: 2, low: 0.5, close: 1.5 },
-        { time: 123 + 60_000, open: 1, high: 2, low: 0.5, close: 1.5 },
-        { time: 123 + 120_000, open: 1, high: 2, low: 0.5, close: 1.5 },
-      ],
-      {
-        createPine: (bars) => {
-          seen.push(...bars);
-          return { run: async () => ({ plots: {}, warnings: [] }) };
-        },
-      },
-    );
-
-    // 两个间隔都是 60s:每根 K 线的收盘时刻都按本序列的周期算。
-    expect(seen).toEqual([
-      {
-        openTime: 123,
-        closeTime: 123 + 60_000,
-        open: 1,
-        high: 2,
-        low: 0.5,
-        close: 1.5,
-        volume: 0,
-        quoteAssetVolume: 0,
-        numberOfTrades: 0,
-        takerBuyBaseAssetVolume: 0,
-        takerBuyQuoteAssetVolume: 0,
-        ignore: 0,
-      },
-      {
-        openTime: 123 + 60_000,
-        closeTime: 123 + 120_000,
-        open: 1,
-        high: 2,
-        low: 0.5,
-        close: 1.5,
-        volume: 0,
-        quoteAssetVolume: 0,
-        numberOfTrades: 0,
-        takerBuyBaseAssetVolume: 0,
-        takerBuyQuoteAssetVolume: 0,
-        ignore: 0,
-      },
-      {
-        openTime: 123 + 120_000,
-        closeTime: 123 + 180_000,
-        open: 1,
-        high: 2,
-        low: 0.5,
-        close: 1.5,
-        volume: 0,
-        quoteAssetVolume: 0,
-        numberOfTrades: 0,
-        takerBuyBaseAssetVolume: 0,
-        takerBuyQuoteAssetVolume: 0,
-        ignore: 0,
-      },
-    ]);
-  });
-
-  it('单根 K 线按日线给收盘时间(没有间隔可算)', async () => {
-    const seen: { closeTime: number }[] = [];
-    await runPine('x', [{ time: 123, open: 1, high: 2, low: 0.5, close: 1.5 }], {
-      createPine: (bars) => {
-        seen.push(...(bars as unknown as { closeTime: number }[]));
-        return { run: async () => ({ plots: {}, warnings: [] }) };
-      },
-    });
-    expect(seen[0]?.closeTime).toBe(123 + 86_400_000);
-  });
-
-  it('带 strategy() 的脚本:成交与逐 K 线净值都投影出来,注入的净值线不混进 plots', async () => {
-    const output = await createHostPineEngine().run(
-      `//@version=5
-strategy("t", overlay=true, initial_capital=100000, default_qty_type=strategy.fixed, default_qty_value=1)
-if bar_index == 1
-    strategy.entry("L", strategy.long)
-if bar_index == 3
-    strategy.close("L")
-plot(close, "Close")`,
-      BARS,
-    );
-
-    expect(output.plots.map((plot) => plot.title)).toEqual(['Close']);
-    const strategy = output.strategy;
-    expect(strategy).toBeDefined();
-    expect(strategy?.initialCapital).toBe(100_000);
-    expect(strategy?.trades).toHaveLength(1);
-    expect(strategy?.trades[0]).toMatchObject({
-      entryTime: BARS[2]!.time,
-      entryPrice: 102,
-      exitTime: BARS[4]!.time,
-      exitPrice: 104,
-      size: 1,
-      profit: 2,
-    });
-    expect(strategy?.equity).toHaveLength(BARS.length);
-    expect(strategy?.equity.map((point) => point.time)).toEqual(BARS.map((bar) => bar.time));
-    expect(strategy?.equity.at(-1)?.value).toBe(100_002);
-  });
-
-  it('只有指标线的脚本不带 strategy', async () => {
-    const output = await createHostPineEngine().run(PLOT_CLOSE, BARS);
-    expect(output.strategy).toBeUndefined();
-  });
-
-  it('策略脚本没有成交时也有净值曲线(全空仓 = 初始资金)', async () => {
-    const output = await createHostPineEngine().run(
-      '//@version=5\nstrategy("t", overlay=true, initial_capital=50000)',
-      BARS,
-    );
-    expect(output.strategy?.trades).toEqual([]);
-    expect(output.strategy?.equity.every((point) => point.value === 50_000)).toBe(true);
-  });
-
-  it('createPine 抛 engine-missing 时原样传播,不被归一化吞掉 code', async () => {
-    const coded = Object.assign(new Error('缺少 pinets'), { code: 'engine-missing' });
-
-    await expect(runPine('x', BARS, {
-      createPine: () => { throw coded; },
-    })).rejects.toBe(coded);
-  });
+test('missing interior bars on a continuous secondary market block replay', async () => {
+  const prepared = await engine.prepare(header + 'plot(request.security(syminfo.tickerid,"5",close),"htf")');
+  await expect(engine.execute({ prepared, market: {
+    ...market, fetchSeries: async () => [bars[0]!, bars[10]!],
+  }, bars: bars.slice(0, 15), mode: 'replay' })).rejects.toMatchObject({ code: 'data-unavailable' });
 });

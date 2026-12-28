@@ -465,7 +465,7 @@ test('C1c market.pine 的投递带脚本、状态与触发价', async () => {
 
   const define = call('trigger.define', {
     kind: 'market.pine',
-    params: { scriptId: 'btc', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt', timeframe: '60', plot: 'signal' },
+    params: { scriptId: 'btc', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt', timeframe: '60', binding: { kind: 'plot', name: 'signal', interpretation: 'position' } },
   }, COMPOSE);
   await h.submit(define);
   await h.tick();

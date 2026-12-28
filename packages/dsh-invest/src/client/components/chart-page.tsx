@@ -26,6 +26,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
+import { parseInstrumentRef, marketOfKey } from '../../shared/invest/identity.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import { isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { hostVenueTimeframes } from '../chart/host-provider.ts';
@@ -449,26 +450,21 @@ function defaultInstrumentChoice(
   return defaultInstrumentOf(sources) ?? instrument;
 }
 
-/**
- * 把注册表里带 Vela 适配器的引擎收成工厂表。
- *
- * 只收有 `velaEngine` 的那些:一个纯批处理引擎(只有 `run`)塞进 `engines` 会让
- * 图表在加指标时拿到一个形状不符的对象,而失败点会离原因很远。
- * @param indicatorEngines - 客户端指标引擎注册表。
- * @returns 语言 → Vela 引擎工厂。
- */
-function engineFactories(indicatorEngines: {
-  list(): readonly { readonly language: string }[];
-  get(language: string): { velaEngine?(): unknown } | undefined;
-}): Record<string, () => ScriptingEngine> {
+function engineFactories(engines: import('../../shared/indicator/registry.ts').ScriptEngineRegistry<
+  import('../../shared/indicator/engine.ts').ChartScriptEngine
+>): Record<string, () => ScriptingEngine> {
   const factories: Record<string, () => ScriptingEngine> = {};
-  for (const info of indicatorEngines.list()) {
-    // list() 就是从同一张表投影出来的,所以 get 一定命中(命中不了说明注册表坏了)。
-    const engine = indicatorEngines.get(info.language)!;
-    if (engine.velaEngine !== undefined) {
-      const factory = engine.velaEngine.bind(engine);
-      factories[info.language] = () => factory() as ScriptingEngine;
-    }
+  for (const { language } of engines.list()) {
+    const engine = engines.get(language)!;
+    engine.connectTrades?.((symbol, push) => {
+      const ref = parseInstrumentRef(symbol);
+      if (!ref) throw new Error('逐笔成交需要明确的行情源和标的');
+      return sharedMarketStream().subscribeTrades({
+        venue: ref.venue, ticker: ref.ticker,
+        ...(ref.market ? marketOfKey(ref.market) : {}),
+      }, push);
+    });
+    factories[language] = () => engine;
   }
   return factories;
 }
@@ -850,7 +846,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
      * `shell !== undefined` 的窄化,而这三个 const 在声明处就已经是确定形状。
      */
     const actions = shell.actions;
-    const indicatorEngines = shell.indicatorEngines;
+    const scriptEngines = shell.scriptEngines;
     const documents = shell.documentsFor(props.slug);
     /*
      * 这一页读写的那份 chart.json 属于**挂载时**的请求身份(会话 + 工作区)。
@@ -1443,7 +1439,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             [symbol, ...workspaceSymbolList],
           )),
           // 仅服务搜索的源:挂载时不登记，等这次 load 的 bar 落地后再进场。
-          engines: engineFactories(indicatorEngines),
+          engines: engineFactories(scriptEngines),
           initialLayout: '1',
           ...(savedCustomLayout === undefined ? {} : { registerLayouts: [savedCustomLayout] }),
           workspaceStorage,
@@ -1507,7 +1503,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              */
             displayWrites = displayWrites.then(() => persistPriceStyle(style, previous));
           },
-          engine: indicatorEngines.get('pine'),
           onWorkspaceChange: (info) => { setWorkspaceInfo(info); },
           onActiveCellChange: (symbol, timeframe, activeInstrument, cellId) => {
             const identity = activeInstrument ?? instrumentOfVelaSymbol(symbol) ?? documentStateRef.current.instrument;
@@ -1606,7 +1601,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
                 throw new Error('message' in result ? result.message : result.code);
               }
             },
-            engine: () => indicatorEngines.get('pine'),
+            engine: () => scriptEngines.get('pine'),
             chart: () => controllerRef.current,
             flushStudies: async () => {
               const target = controllerRef.current;
@@ -1639,7 +1634,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             const target = controllerRef.current;
             if (target === undefined) return { ok: false, message: '图表还没就绪。' };
             try {
-              await target.runScript(source, signal === undefined ? undefined : { signal });
+              signal?.throwIfAborted();
+              const engine = scriptEngines.get('pine');
+              if (!engine) throw new Error('Pine 引擎不可用');
+              await engine.prepare(source, 'editor');
+              signal?.throwIfAborted();
               return { ok: true };
             } catch (error) {
               return { ok: false, message: describeError(error) };

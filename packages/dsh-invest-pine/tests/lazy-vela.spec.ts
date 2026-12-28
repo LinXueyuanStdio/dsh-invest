@@ -46,56 +46,12 @@ describe('惰性 Vela 引擎', () => {
   it('构造时不加载;第一次 prepare 才建主线程引擎,execute 随后委托', async () => {
     ledger.created.length = 0;
     ledger.prepared.length = 0;
-    const engine = createPineEngine({ worker: false, runtime: { run: vi.fn() } });
-    const vela = engine.velaEngine?.() as {
-      language: string;
-      capabilities: Record<string, boolean>;
-      prepare(source: string, id: string): Promise<unknown>;
-      execute(req: unknown): unknown;
-    };
-
-    expect(vela.language).toBe('pine');
-    expect(vela.capabilities).toEqual({
-      streaming: true,
-      visibleRange: true,
-      inputs: true,
-      props: true,
-    });
+    const engine = createPineEngine({ worker: false });
     expect(ledger.created).toEqual([]);
-    expect(() => vela.execute({})).toThrow('prepare');
-    await expect(vela.prepare('plot(close)', 'i1')).resolves.toMatchObject({ props: {} });
+    const source = '//@version=6\nindicator("test")\nplot(close)';
+    await engine.prepare(source, 'i1');
+    await engine.prepare(source, 'i2');
     expect(ledger.created).toEqual(['main']);
-    expect(ledger.prepared).toEqual([{ source: 'plot(close)', id: 'i1' }]);
-    expect(vela.execute({ market: {} })).toEqual({ req: { market: {} } });
-    // 第二次 prepare 复用同一个实例。
-    await vela.prepare('plot(open)', 'i2');
-    expect(ledger.created).toEqual(['main']);
-  });
-
-  it('worker 版本走 PineWorkerEngine;load 注入优先于默认动态 import', async () => {
-    ledger.created.length = 0;
-    const load = vi.fn(async () => ({
-      prepare: async () => ({}),
-      execute: () => ({}),
-    }));
-    const engine = createPineEngine({
-      worker: true,
-      workerAvailable: () => true,
-      load,
-      runtime: { run: vi.fn() },
-    });
-    const vela = engine.velaEngine?.() as { prepare(s: string, id: string): Promise<unknown> };
-    await vela.prepare('x', 'i');
-    expect(load).toHaveBeenCalledWith(true);
-    expect(ledger.created).toEqual([]);
-
-    const workerEngine = createPineEngine({
-      worker: true,
-      workerAvailable: () => true,
-      runtime: { run: vi.fn() },
-    });
-    const workerVela = workerEngine.velaEngine?.() as { prepare(s: string, id: string): Promise<unknown> };
-    await workerVela.prepare('x', 'i');
-    expect(ledger.created).toEqual(['worker']);
+    expect(ledger.prepared).toEqual([{ source, id: 'i1' }, { source, id: 'i2' }]);
   });
 });

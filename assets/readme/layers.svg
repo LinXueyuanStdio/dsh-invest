@@ -106,6 +106,6 @@
     <text x="756" y="558" fill="#1f2a44" font-size="18"
           font-family="ui-monospace, 'SF Mono', Menlo, monospace">dsh-invest-provider-tencent</text>
     <text x="64" y="614" fill="#78879e" font-size="18">回测已是核心的宿主动作；canvas / board / dashboard / ai-trader 计划中，都建在服务面上。</text>
-    <text x="64" y="642" fill="#78879e" font-size="18">许可证边界：MIT 核心从不打包 AGPL 的 pine；两者只通过 investIndicatorEngines 服务面连接。</text>
+    <text x="64" y="642" fill="#78879e" font-size="18">许可证边界：MIT 核心从不打包 AGPL 的 pine；两者只通过 investScriptEngines 服务面连接。</text>
   </g>
 </svg>

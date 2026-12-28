@@ -21,7 +21,7 @@ import type {
 } from '../../../src/client/chart/controller.ts';
 import type { ChartInstrument, Drawing, Study } from '../../../src/shared/document.ts';
 import type { SerializedDrawing } from '@luxalgo/vela';
-import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
+import type { ScriptBar, ScriptSnapshot } from '../../../src/shared/indicator/engine.ts';
 
 /** 替身记下来的调用。 */
 export interface FakeVelaCalls {
@@ -76,7 +76,7 @@ export const fake = {
   /** 状态行读到的「宿主缓存 · asOf」（由用例决定有没有）。 */
   asOf: undefined as number | undefined,
   /** `getState().bars` 的返回值;`run_script`/`apply_script` 需要非空。 */
-  bars: [] as IndicatorBar[],
+  bars: [] as ScriptBar[],
   /** 让 `addStudy` 拒绝:验证"图上的内容没恢复"不会把整页弄挂。 */
   failAddStudy: false,
   /** `activeCellId()` 的返回值;多 cell 用例自己设。 */
@@ -188,7 +188,8 @@ function makeController(
       calls.ensureProviders.push([...providerIds]);
     },
 
-    async runScript(): Promise<IndicatorOutput> {
+    async applyScript(study): Promise<ScriptSnapshot> {
+      await this.addStudy(study);
       return { plots: [] };
     },
 

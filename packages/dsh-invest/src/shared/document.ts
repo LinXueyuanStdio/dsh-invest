@@ -38,6 +38,7 @@ export interface Study {
   nativeType?: string;
   /** 脚本声明的参数覆盖;形状由引擎解释,核心只要求它是对象。 */
   inputs?: Record<string, unknown>;
+  props?: Record<string, unknown>;
 }
 
 /** 图形的一个锚点。 */

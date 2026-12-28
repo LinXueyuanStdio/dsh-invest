@@ -6,7 +6,7 @@
  * @module tests/host/channel/server
  */
 
-import { afterEach, describe, expect, test, vi, type Mock } from 'vitest';
+import { afterEach, onTestFinished, describe, expect, test, vi, type Mock } from 'vitest';
 import {
   createChannel,
   createUpgradeHandler,
@@ -22,7 +22,7 @@ import {
 } from '../../../src/host/channel/frames.ts';
 import { apply, isLoopback } from '../../../src/index.ts';
 import type { InvestActionInfo } from '../../../src/shared/actions.ts';
-import type { IndicatorEngineInfo } from '../../../src/shared/indicator/engine.ts';
+import type { ScriptEngineInfo } from '../../../src/shared/indicator/engine.ts';
 
 /** 一条 ready 帧的默认值;用例只覆写关心的字段。 */
 const ACTION: InvestActionInfo = {
@@ -34,7 +34,7 @@ const ACTION: InvestActionInfo = {
   idempotency: 'pure',
 };
 
-const ENGINE: IndicatorEngineInfo = { language: 'pine', side: 'client', incremental: true };
+const ENGINE: ScriptEngineInfo = { language: 'pine', side: 'client', incremental: true };
 
 /** 旧页面半在通道里的会话键:ready 不带 sessionId 时用它。 */
 const LEGACY_PAGE = '';
@@ -110,7 +110,7 @@ function ready(overrides: Partial<Extract<ClientFrame, { topic: 'ready' }>> = {}
     path: 'chart',
     paths: ['chart'],
     actions: [ACTION],
-    indicatorEngines: [ENGINE],
+    scriptEngines: [ENGINE],
     epoch: 1,
     ...overrides,
   };
@@ -258,7 +258,7 @@ describe('shellRequest(页面壳的请求)', () => {
 });
 
 describe('ready 与活动客户端', () => {
-  test('记录 path/paths/actions/indicatorEngines', () => {
+  test('记录 path/paths/actions/scriptEngines', () => {
     const channel = createChannel();
     const socket = new FakeSocket();
     channel.attach(socket);
@@ -269,15 +269,15 @@ describe('ready 与活动客户端', () => {
     expect(channel.readyPath()).toBe('chart');
     expect(channel.paths()).toEqual(['chart', 'backtest/1']);
     expect(channel.actions()).toEqual([ACTION]);
-    expect(channel.indicatorEngines()).toEqual([ENGINE]);
+    expect(channel.scriptEngines()).toEqual([ENGINE]);
     channel.dispose();
   });
 
-  test('没有 ready 时 paths/actions/indicatorEngines 都为空', () => {
+  test('没有 ready 时 paths/actions/scriptEngines 都为空', () => {
     const channel = createChannel();
     expect(channel.paths()).toEqual([]);
     expect(channel.actions()).toEqual([]);
-    expect(channel.indicatorEngines()).toEqual([]);
+    expect(channel.scriptEngines()).toEqual([]);
     expect(channel.readyPath()).toBeUndefined();
   });
 });
@@ -650,7 +650,7 @@ describe('not-ready(页面卸载但连接还在)', () => {
     expect(channel.readyPath()).toBeUndefined();
     expect(channel.paths()).toEqual([]);
     expect(channel.actions()).toEqual([]);
-    expect(channel.indicatorEngines()).toEqual([]);
+    expect(channel.scriptEngines()).toEqual([]);
     // 有 socket 但页面没就绪:这是 ui-not-ready,不是 client-unavailable。
     expect(await channel.request('chart.get_state', {})).toMatchObject({
       ok: false,
@@ -935,13 +935,13 @@ describe('frames 解析', () => {
       { ch: 'res', id: 'a', ok: false, code: 'timeout' },
       { ch: 'res', id: 'a', ok: false, code: 'timeout', message: 1 },
       { ch: 'evt', topic: 'ready' },
-      { ch: 'evt', topic: 'ready', path: '', paths: [], actions: [], indicatorEngines: [], epoch: 1 },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: 'chart', actions: [], indicatorEngines: [], epoch: 1 },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: ['chart', 1], actions: [], indicatorEngines: [], epoch: 1 },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: {}, indicatorEngines: [], epoch: 1 },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], indicatorEngines: 'x', epoch: 1 },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], indicatorEngines: [], epoch: '1' },
-      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], indicatorEngines: [], epoch: 1.0 / 0 },
+      { ch: 'evt', topic: 'ready', path: '', paths: [], actions: [], scriptEngines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: 'chart', actions: [], scriptEngines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: ['chart', 1], actions: [], scriptEngines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: {}, scriptEngines: [], epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], scriptEngines: 'x', epoch: 1 },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], scriptEngines: [], epoch: '1' },
+      { ch: 'evt', topic: 'ready', path: 'chart', paths: [], actions: [], scriptEngines: [], epoch: 1.0 / 0 },
     ];
     for (const value of broken) {
       expect(parseClientFrame(JSON.stringify(value) ?? 'null')).toBeUndefined();
@@ -1336,6 +1336,9 @@ describe('apply 的 upgrade 接线', () => {
     const routes: Array<{ kind: string; path: string }> = [];
     const upgrades: Array<{ path: string; handler: (req: unknown, socket: unknown, head: unknown) => void }> = [];
     const cleanups: Array<() => void> = [];
+    onTestFinished(() => {
+      for (const dispose of cleanups.splice(0).reverse()) dispose();
+    });
     let disposed = 0;
     const webServer = {
       register(route: { kind: string; path: string }) {
@@ -1389,7 +1392,7 @@ describe('apply 的 upgrade 接线', () => {
     expect(host.upgrades.map((route) => route.path)).toEqual(['/dsh-invest/mux']);
     for (const route of host.upgrades) expect(typeof route.handler).toBe('function');
 
-    host.cleanups.at(-1)?.();
+    host.cleanups.pop()?.();
     // HTTP 前缀 + 一条升级路由。
     expect(host.disposed()).toBe(2);
   });
@@ -1402,7 +1405,7 @@ describe('apply 的 upgrade 接线', () => {
     expect(() => apply(host.ctx)).not.toThrow();
     expect(host.routes.map((route) => route.path)).toEqual(['/dsh-invest']);
     expect(host.upgrades).toHaveLength(0);
-    host.cleanups[0]?.();
+    host.cleanups.shift()?.();
   });
 
   test('注册的 handler 拒绝非 loopback,并容忍握手失败的 loopback 请求', () => {
@@ -1432,7 +1435,7 @@ describe('apply 的 upgrade 接线', () => {
       skipped,
       Buffer.alloc(0),
     )).not.toThrow();
-    host.cleanups[0]?.();
+    host.cleanups.shift()?.();
   });
 });
 

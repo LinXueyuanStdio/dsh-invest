@@ -13,7 +13,7 @@ import {
   type WebSocketLike,
 } from '../../src/client/channel/client.ts';
 import { failure, type ActionResult } from '../../src/shared/actions.ts';
-import type { IndicatorEngineInfo } from '../../src/shared/indicator/engine.ts';
+import type { ScriptEngineInfo } from '../../src/shared/indicator/engine.ts';
 import type { InvestActionInfo } from '../../src/shared/actions.ts';
 import { parseHostFrame, serializeClientFrame } from '../../src/shared/frames.ts';
 
@@ -26,7 +26,7 @@ const ACTION: InvestActionInfo = {
   idempotency: 'pure',
 };
 
-const ENGINE: IndicatorEngineInfo = { language: 'pine', side: 'client', incremental: true };
+const ENGINE: ScriptEngineInfo = { language: 'pine', side: 'client', incremental: true };
 
 /** 一条可编程的假 socket。 */
 class FakeSocket implements WebSocketLike {
@@ -138,14 +138,14 @@ afterEach(() => {
 });
 
 describe('连接与 ready', () => {
-  test('ready 在连接前被记住,open 后发出(含 paths/indicatorEngines/epoch)', () => {
+  test('ready 在连接前被记住,open 后发出(含 paths/scriptEngines/epoch)', () => {
     const channel = createClientChannel({
       url: 'ws://localhost:3000/dsh-invest/mux',
       WebSocketImpl: FakeSocket,
       onRequest: async () => ({ ok: true, result: null }),
       onNavigate: () => {},
     });
-    channel.ready('chart', [ACTION], { paths: ['chart', 'backtest/1'], indicatorEngines: [ENGINE] });
+    channel.ready('chart', [ACTION], { paths: ['chart', 'backtest/1'], scriptEngines: [ENGINE] });
     expect(FakeSocket.instances).toHaveLength(0);
     expect(channel.connected).toBe(false);
 
@@ -162,7 +162,7 @@ describe('连接与 ready', () => {
       path: 'chart',
       paths: ['chart', 'backtest/1'],
       actions: [ACTION],
-      indicatorEngines: [ENGINE],
+      scriptEngines: [ENGINE],
       epoch: channel.epoch,
     }]);
     channel.dispose();
@@ -412,7 +412,7 @@ describe('重连', () => {
       path: 'chart',
       paths: ['chart'],
       actions: [ACTION],
-      indicatorEngines: [],
+      scriptEngines: [],
       epoch: channel.epoch,
     }]);
     // 重连不改变 epoch(否则一次网络抖动会“接管”别的标签页)。

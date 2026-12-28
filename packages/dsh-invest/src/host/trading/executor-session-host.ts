@@ -23,6 +23,7 @@ import { describeError } from '../../shared/errors.ts';
 import { canonicalTimeframe } from '../../shared/market/time.ts';
 import { createMessageAction } from './executor-messages.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
+import { bindingOf } from './script-binding.ts';
 import {
   decideFire, foldTriggers, marketWatchFires, normalizePineParams,
   type TriggerDefinition, type TriggerFire, type TriggerFireResult, type TriggerOutcome, type TriggerPort,
@@ -106,12 +107,11 @@ export interface ExecutorSessionHostOptions {
   /** 一个会话的时钟周期；返回 undefined 时 attach 会以硬错误拒绝。 */
   readonly scheduleOf: (header: ExecutorSessionHeader) => ClockSchedule | undefined;
   /**
-   * 写脚本时的编译校验；缺席 = 不校验。引擎来自 `investIndicatorEngines`，
+   * 写脚本时的编译校验；缺席 = 不校验。引擎来自 `investScriptEngines`，
    * 这里只拿结果，不 import Pine 实现。
    */
   readonly validateScript?: (input: {
     readonly body: string;
-    readonly plot: string;
   }) => Promise<
     | { readonly ok: true }
     | { readonly ok: false; readonly code: 'script-error' | 'script-no-output'; readonly message: string }
@@ -488,7 +488,7 @@ export function createExecutorSessionHost(
           throw new ComposeError(code, problem);
         }
         if (options.validateScript !== undefined) {
-          const checked = await options.validateScript({ body: input.source, plot });
+          const checked = await options.validateScript({ body: input.source });
           if (!checked.ok) throw new ComposeError(checked.code, checked.message);
         }
         const revision = (existing?.revision ?? 0) + 1;
@@ -585,6 +585,7 @@ export function createExecutorSessionHost(
         const state = foldTriggers(events).get(triggerId);
         if (state === undefined || state.closed || state.armed) return false;
         if (state.definition?.kind === 'market.pine') {
+          if (!bindingOf(state.definition.params.binding)) throw new ComposeError('bad-args', '请重新绑定脚本输出');
           const scriptId = state.definition.params['scriptId'];
           if (typeof scriptId !== 'string' || !foldScripts(events).has(scriptId)) {
             throw new ComposeError('script-missing', typeof scriptId === 'string' ? scriptId : '');

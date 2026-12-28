@@ -14,10 +14,10 @@ import { createFakeController } from './fake.ts';
 import type { ChartController } from '../../../src/client/chart/controller.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { chartContributionRegistry } from '../../../src/client/chart/contributions/registry.ts';
-import type { IndicatorBar } from '../../../src/shared/indicator/engine.ts';
+import type { ScriptBar } from '../../../src/shared/indicator/engine.ts';
 
 /** 两根 bar;截图本身不用数据,但控制器需要一份状态。 */
-const BARS: IndicatorBar[] = [
+const BARS: ScriptBar[] = [
   { time: 1000, open: 1, high: 2, low: 1, close: 2 },
   { time: 2000, open: 2, high: 3, low: 2, close: 3 },
 ];

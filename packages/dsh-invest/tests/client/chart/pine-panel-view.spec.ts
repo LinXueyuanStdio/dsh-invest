@@ -61,8 +61,7 @@ function fakeHost(overrides: Partial<PinePanelHost> = {}, snapshotReports: Repor
       panel: PANEL,
       document: {} as never,
     })),
-    prepare: vi.fn(async () => ({ inputs: [{ key: 'length', title: '周期', type: 'int', defval: 20 }], meta: { title: 'MA' } })),
-    validate: vi.fn(async () => ({ ok: true as const })),
+    prepare: vi.fn(async (source: string) => ({ kind: source.includes('strategy(') ? 'strategy' as const : 'indicator' as const, inputs: [{ key: 'length', title: '周期', type: 'int', defval: 20 }], meta: { title: 'MA' } })),
     runIndicator: vi.fn(async () => ({
       id: 'ind-1',
       at: 1_700_000_000_000,

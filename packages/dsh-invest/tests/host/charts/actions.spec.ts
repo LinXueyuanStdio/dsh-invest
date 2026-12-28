@@ -1,3 +1,4 @@
+import { fixtureEngine } from '../script-fixture.ts';
 /**
  * 宿主侧 `chart.*` 动作:文档读写、脚本执行,以及**不需要页面**这件事。
  *
@@ -21,12 +22,12 @@ import { createBroker } from '../../../src/host/actions/broker.ts';
 import { invoke } from '../../../src/host/actions/tool.ts';
 import { DEFAULT_CHART_DOCUMENT, type Drawing } from '../../../src/shared/document.ts';
 import type { ProviderVenueInfo } from '../../../src/shared/sources.ts';
-import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
-import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
+import type { ScriptBar, ScriptSnapshot } from '../../../src/shared/indicator/engine.ts';
+import { createScriptEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { oneChartCharts } from '../helpers/charts.ts';
 
 /** 两根 bar:空 bars 上脚本动作会拒绝,所以成功路径必须有数据。 */
-const BARS: IndicatorBar[] = [
+const BARS: ScriptBar[] = [
   { time: 1000, open: 1, high: 2, low: 1, close: 2, volume: 10 },
   { time: 2000, open: 2, high: 3, low: 2, close: 3, volume: 11 },
 ];
@@ -48,7 +49,7 @@ afterEach(async () => {
 
 /** 一个固定产出的行情面。 */
 function fakeFeed(
-  handler: (query: FeedQuery) => Promise<{ bars: IndicatorBar[]; asOf: number }> = async () => ({
+  handler: (query: FeedQuery) => Promise<{ bars: ScriptBar[]; asOf: number }> = async () => ({
     bars: BARS,
     asOf: 1,
   }),
@@ -81,33 +82,28 @@ function venueInfo(overrides: Partial<ProviderVenueInfo> = {}): ProviderVenueInf
 /** 注册一张图的服务套件。 */
 function harness(options: {
   feed?: HostFeed;
-  engine?: { run: (source: string, bars: readonly IndicatorBar[]) => Promise<IndicatorOutput> };
+  engine?: { run: (source: string, bars: readonly ScriptBar[]) => Promise<ScriptSnapshot> };
   store?: DocumentStore;
   withEngine?: boolean;
   venue?: (id: string) => ProviderVenueInfo | undefined;
 } = {}) {
   const registry = createActionRegistry();
-  const indicatorEngines = createIndicatorEngineRegistry();
+  const scriptEngines = createScriptEngineRegistry();
   const feed = options.feed ?? fakeFeed();
   const target = options.store ?? store;
   const output = options.engine;
   if (options.withEngine !== false) {
-    indicatorEngines.register({
-      language: 'pine',
-      side: 'host',
-      capabilities: { incremental: false, visibleRange: false, inputs: false },
-      run: async (source, bars) => {
+    scriptEngines.register(fixtureEngine(async (source, bars) => {
         if (output !== undefined) return output.run(source, bars);
         return { plots: [{ title: 'EMA', values: [1, 2] }] };
-      },
-    });
+      }));
   }
   const dispose = registerChartDocumentActions({
     registry,
     charts: async () => oneChartCharts(target),
     feed: async () => feed as HostFeed,
     venue: options.venue ?? (() => venueInfo()),
-    indicatorEngines,
+    scriptEngines,
   });
   const run = async (name: string, args: unknown = {}): Promise<unknown> => {
     const action = registry.get(name);
@@ -283,7 +279,7 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
       charts: async () => emptyCharts,
       feed: async () => fakeFeed() as HostFeed,
       venue: () => venueInfo(),
-      indicatorEngines: createIndicatorEngineRegistry(),
+      scriptEngines: createScriptEngineRegistry(),
     });
     const run = async (): Promise<unknown> => {
       const action = registry.get('chart.get_state');
@@ -699,7 +695,7 @@ describe('后台执行不需要页面', () => {
       charts: async () => oneChartCharts(store),
       feed: async () => fakeFeed() as HostFeed,
       venue: () => venueInfo(),
-      indicatorEngines: createIndicatorEngineRegistry(),
+      scriptEngines: createScriptEngineRegistry(),
     });
     // 刻意不给 client:这就是「会话 A 在后台、面板根本没开」的宿主视角。
     const broker = createBroker({ hostActions: registry, clientActions: () => [] });
@@ -733,7 +729,7 @@ describe('图表动作按调用方 agent session 解析当前图', () => {
         charts: async () => charts,
         feed: async () => fakeFeed() as HostFeed,
         venue: () => venueInfo(),
-        indicatorEngines: createIndicatorEngineRegistry(),
+        scriptEngines: createScriptEngineRegistry(),
       });
       const run = (name: string, sessionId: string): Promise<unknown> => {
         const action = registry.get(name);

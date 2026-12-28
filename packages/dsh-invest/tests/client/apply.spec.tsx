@@ -45,7 +45,7 @@ vi.mock('../../src/client/chart/vela-controller.ts', () => ({
     setSymbol: async () => { /* 不在这一层 */ },
     setTimeframe: async () => { /* 不在这一层 */ },
     ensureProviders: () => { /* 不在这一层 */ },
-    runScript: async () => ({ plots: [] }),
+    applyScript: async () => ({ plots: [] }),
     addStudy: async () => { /* 不在这一层 */ },
     onDrawingsChange: () => () => { /* 不在这一层 */ },
     drawings: () => [],

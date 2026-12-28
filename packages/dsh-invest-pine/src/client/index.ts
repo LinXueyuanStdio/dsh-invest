@@ -1,14 +1,3 @@
-/**
- * 浏览器半入口:把客户端引擎注册进核心提供的 `investIndicatorEngines`，
- * 并把它挂到图表的「默认引擎」接缝（`ctx.invest.chart.defaultEngine`）。
- *
- * 引擎同时提供批处理 `run` 与 `velaEngine()`;Vela 引擎懒构造,所以「注册了但
- * 没打开图表」不会白起一个 Worker。
- *
- * 本模块**不** value-import 核心,也不被核心 import。
- * @module dsh-invest-pine/client
- */
-
 import { createPineEngine } from './engine.ts';
 import { registerEngine, warnOf, type CtxLike } from '../shared/register.ts';
 
@@ -17,18 +6,18 @@ interface DefaultEngineSeam {
   defaultEngine?(contribution: { readonly id: string; readonly language: string; make(): unknown }): () => void;
 }
 
-/** 默认引擎的语言 id；与 `investIndicatorEngines` 的 language 一致。 */
+/** 默认引擎的语言 id；与 `investScriptEngines` 的 language 一致。 */
 const LANGUAGE = 'pine';
-const PREFIX = '[dsh-invest-pine]';
+
 
 /**
  * 把 pine 接到图表侧的默认引擎接缝。
  *
- * `investIndicatorEngines` 给图表页/回测按语言取引擎，`defaultEngine` 给 Vela
+ * `investScriptEngines` 给图表页/回测按语言取引擎，`defaultEngine` 给 Vela
  * 的「没有显式引擎时的默认值」。任一条缺席只告警。
  * @param ctx - 浏览器 plugin context。
  */
-function registerChartEngine(ctx: CtxLike): void {
+function registerChartEngine(ctx: CtxLike, engine: ReturnType<typeof createPineEngine>): void {
   const warn = warnOf(ctx);
   if (typeof ctx.inject !== 'function') return;
   ctx.inject(['invest'], (injected) => {
@@ -37,11 +26,10 @@ function registerChartEngine(ctx: CtxLike): void {
     if (seam === undefined) return; // host 半 / 老核心：没有图表接缝
     const registerContribution = seam.defaultEngine?.bind(seam);
     try {
-      const engine = createPineEngine();
       const register = (): (() => void) | undefined => {
         try {
           if (registerContribution !== undefined) {
-            return registerContribution({ id: 'dsh-invest-pine:default-engine', language: LANGUAGE, make: () => engine.velaEngine?.() });
+            return registerContribution({ id: 'dsh-invest-pine:default-engine', language: LANGUAGE, make: () => engine });
           }
           return undefined;
         } catch (error) {
@@ -69,9 +57,12 @@ export const name = 'dsh-invest-pine';
  * @param ctx - 浏览器插件 context。
  */
 export function apply(ctx: CtxLike): void {
+  const engine = createPineEngine();
+  try { ctx.effect?.(() => () => engine.dispose?.(), 'pine:runtime'); }
+  catch (error) { warnOf(ctx)('Pine 清理钩子注册失败 ' + String(error)); }
   registerEngine(ctx, {
     label: 'pine:client',
-    create: () => createPineEngine(),
+    create: () => engine,
   });
-  registerChartEngine(ctx);
+  registerChartEngine(ctx, engine);
 }

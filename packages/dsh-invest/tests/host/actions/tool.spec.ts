@@ -10,7 +10,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, onTestFinished, beforeEach, describe, expect, test, vi } from 'vitest';
 import { validateArgs } from '../../../src/host/actions/args.ts';
 import { createBroker, type ClientFace } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
@@ -35,13 +35,13 @@ import {
   type InvestAction,
   type InvestActionInfo,
 } from '../../../src/shared/actions.ts';
-import type { IndicatorEngineInfo } from '../../../src/shared/indicator/engine.ts';
+import type { ScriptEngineInfo } from '../../../src/shared/indicator/engine.ts';
 
 /** `list_actions` 带 query 时返回的清单形状。 */
 interface Manifest {
   readonly actions: readonly InvestActionInfo[];
   readonly client: { readonly connected: boolean; readonly paths: readonly string[]; readonly path?: string };
-  readonly indicatorEngines: readonly IndicatorEngineInfo[];
+  readonly scriptEngines: readonly ScriptEngineInfo[];
   readonly hint?: string;
 }
 
@@ -55,7 +55,7 @@ interface IndexManifest {
   }[];
   readonly hint?: string;
   readonly client: { readonly connected: boolean; readonly paths: readonly string[]; readonly path?: string };
-  readonly indicatorEngines: readonly IndicatorEngineInfo[];
+  readonly scriptEngines: readonly ScriptEngineInfo[];
 }
 
 /** 一个宿主动作;默认把收到的参数原样回显。 */
@@ -88,7 +88,7 @@ function makeBroker(options: {
   host?: readonly InvestAction[];
   client?: readonly InvestActionInfo[];
   face?: ClientFace;
-  indicatorEngines?: () => readonly IndicatorEngineInfo[];
+  scriptEngines?: () => readonly ScriptEngineInfo[];
 } = {}): ReturnType<typeof createBroker> {
   const registry = createActionRegistry();
   for (const action of options.host ?? []) registry.register(action);
@@ -96,7 +96,7 @@ function makeBroker(options: {
     hostActions: registry,
     clientActions: () => options.client ?? [],
     ...(options.face === undefined ? {} : { client: options.face }),
-    ...(options.indicatorEngines === undefined ? {} : { indicatorEngines: options.indicatorEngines }),
+    ...(options.scriptEngines === undefined ? {} : { scriptEngines: options.scriptEngines }),
   });
 }
 
@@ -145,7 +145,7 @@ describe('list_actions 与合并清单', () => {
     expect(index.hint).toContain('query');
     expect(index.hint).toContain('view_action');
     expect(index.client).toEqual({ connected: false, paths: [] });
-    expect(index.indicatorEngines).toEqual([]);
+    expect(index.scriptEngines).toEqual([]);
   });
 
   test('query 是正则,匹配名称或标题,命中项带完整参数 schema', async () => {
@@ -204,7 +204,7 @@ describe('list_actions 与合并清单', () => {
       paths: () => ['chart'],
       readyPath: () => undefined,
       actions: () => [],
-      indicatorEngines: () => [],
+      scriptEngines: () => [],
       request: async () => failure('not-implemented', '未接入'),
       navigate: () => {},
       waitReady: async () => true,
@@ -214,13 +214,13 @@ describe('list_actions 与合并清单', () => {
   });
 
   test('指标引擎清单来自注入的 provider,缺省为空', async () => {
-    const indicatorEngines = (): readonly IndicatorEngineInfo[] => [
+    const scriptEngines = (): readonly ScriptEngineInfo[] => [
       { language: 'pine', side: 'client', incremental: true },
     ];
-    expect(makeBroker({ indicatorEngines }).manifest().indicatorEngines).toEqual([
+    expect(makeBroker({ scriptEngines }).manifest().scriptEngines).toEqual([
       { language: 'pine', side: 'client', incremental: true },
     ]);
-    expect(makeBroker().manifest().indicatorEngines).toEqual([]);
+    expect(makeBroker().manifest().scriptEngines).toEqual([]);
   });
 });
 
@@ -491,7 +491,7 @@ describe('invoke(工具参数的形状)', () => {
       paths: () => ['chart'],
       readyPath: () => 'chart',
       actions: () => [],
-      indicatorEngines: () => [],
+      scriptEngines: () => [],
       request: async () => ({ ok: true, result: null }),
       navigate,
       waitReady: async () => true,
@@ -723,7 +723,7 @@ describe('registerInvestActionTool', () => {
       paths: () => ['chart'],
       readyPath: () => 'chart',
       actions: () => [clientAction('chart.screenshot')],
-      indicatorEngines: () => [],
+      scriptEngines: () => [],
       request: async () => ({ ok: true, result: { dataUrl: `data:image/png;base64,${data}` } }),
       navigate: () => {},
       waitReady: async () => true,
@@ -747,7 +747,7 @@ describe('registerInvestActionTool', () => {
     expect(await readFile(value.path)).toHaveLength(value.bytes);
     const [block] = definition.output.render({ name: 'chart.screenshot' }, result);
     expect(block?.type).toBe('text');
-    expect(block?.type === 'text' ? block.text : '').toContain(value.path);
+    expect(block?.type === 'text' ? block.text : '').toContain(JSON.stringify(value.path));
     expect(block?.type === 'text' ? block.text : '').not.toContain(data);
     await rm(dir, { recursive: true, force: true });
   });
@@ -759,7 +759,7 @@ describe('registerInvestActionTool', () => {
       paths: () => ['chart'],
       readyPath: () => 'chart',
       actions: () => [clientAction('chart.screenshot')],
-      indicatorEngines: () => [],
+      scriptEngines: () => [],
       request: async () => ({ ok: true, result: { dataUrl: 'data:image/jpeg;base64,AA' } }),
       navigate: () => {},
       waitReady: async () => true,
@@ -809,7 +809,7 @@ describe('registerInvestActionTool', () => {
       paths: () => ['chart'],
       readyPath: () => 'chart',
       actions: () => [clientAction('chart.screenshot')],
-      indicatorEngines: () => [],
+      scriptEngines: () => [],
       request: async () => ({ ok: true, result: { dataUrl: `data:image/png;base64,${data}` } }),
       navigate: () => {},
       waitReady: async () => true,
@@ -845,7 +845,7 @@ describe('registerInvestActionTool', () => {
       paths: () => ['chart'],
       readyPath: () => 'chart',
       actions: () => [clientAction('chart.screenshot')],
-      indicatorEngines: () => [],
+      scriptEngines: () => [],
       request: async () => ({ ok: true, result: { dataUrl: `data:image/png;base64,${data}` } }),
       navigate: () => {},
       waitReady: async () => true,
@@ -905,6 +905,9 @@ describe('apply 的接线', () => {
     const routes: Array<{ kind: string; path: string }> = [];
     const tools: InvestActionToolDefinition[] = [];
     const cleanups: Array<() => void> = [];
+    onTestFinished(() => {
+      for (const dispose of cleanups.splice(0).reverse()) dispose();
+    });
     const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
     let toolDisposals = 0;
     // 默认 tools 服务把注册结果记进 tools,disposer 真的可观察 —— 否则
@@ -996,7 +999,7 @@ describe('apply 的接线', () => {
     expect(host.tools[0]).toBe(afterFirst);
 
     /* 清理链释放的是重注册之后的那一份。 */
-    host.cleanups.at(-1)?.();
+    host.cleanups.pop()?.();
     expect(host.tools).toHaveLength(0);
   });
 
@@ -1063,7 +1066,7 @@ describe('apply 的接线', () => {
       'detail.read', 'detail.providers',
     ]));
     expect(index.client).toEqual({ connected: false, paths: [] });
-    expect(index.indicatorEngines).toEqual([]);
+    expect(index.scriptEngines).toEqual([]);
 
     // agent 的典型用法:query 一个域,拿回这一组的完整 schema。
     const executor = manifestOf(await host.tools[0]!.execute({
@@ -1077,7 +1080,7 @@ describe('apply 的接线', () => {
       .toBeDefined();
 
     // 清理链是最后注册的那条 effect(回测动作的注册在它前面)。
-    host.cleanups.at(-1)?.();
+    host.cleanups.pop()?.();
     expect(host.toolDisposals()).toBe(1);
     expect(host.tools).toHaveLength(0);
   });
@@ -1105,7 +1108,7 @@ describe('apply 的接线', () => {
     expect(queryText.length).toBeGreaterThan(4000);
     expect(queryText).not.toContain('已截断');
     expect(queryText).toContain('"args"');
-    host.cleanups.at(-1)?.();
+    host.cleanups.pop()?.();
   });
 
   test('trading action resolves the workspace runtime on demand', async () => {
@@ -1142,7 +1145,7 @@ describe('apply 的接线', () => {
     };
     apply(ctx as never);
     expect(provided.has('investRiskRules')).toBe(true);
-    expect(provided.has('investIndicatorEngines')).toBe(true);
+    expect(provided.has('investScriptEngines')).toBe(true);
     expect(provided.has('investSources')).toBe(false);
     expect(provided.has('investExecutors')).toBe(false);
   });

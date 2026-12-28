@@ -441,7 +441,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
    */
   host.apply(ctx, host.Config({ panelSwitch: 'ask' }));
   check(requested.includes('webServer'), 'apply 通过 ctx.inject 注入 webServer');
-  check(requested.includes('investIndicatorEngines'), 'apply 用 ctx.provide 提供 investIndicatorEngines 服务');
+  check(requested.includes('investScriptEngines'), 'apply 用 ctx.provide 提供 investScriptEngines 服务');
   check(requested.includes('invest'), 'apply 用 ctx.provide 提供 invest 服务');
   check(requested.includes('investMarket'), 'apply 用 ctx.provide 提供 investMarket 消费面');
   check(requested.includes('investTelemetry'), 'apply 用 ctx.provide 提供 investTelemetry 观测面');

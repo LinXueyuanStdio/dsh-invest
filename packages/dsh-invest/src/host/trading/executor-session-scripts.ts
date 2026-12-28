@@ -11,7 +11,6 @@ import { createHash } from 'node:crypto';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { SessionScriptMeta } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
-import type { IndicatorBar } from '../../shared/indicator/engine.ts';
 import { canonicalTimeframe } from '../../shared/market/time.ts';
 
 /** 单段脚本上限；与策略的 signal.pine 对齐。 */
@@ -174,16 +173,4 @@ export function checkScriptInput(input: {
   if (input.timeframe === '') return 'bad-timeframe: empty';
   if (input.plot === '' || input.plot.length > 64) return 'bad-plot';
   return undefined;
-}
-
-/** 引擎可用时给写入口做一次编译校验的合成 bars；只要求能编译，不要求有信号。 */
-export function scriptValidationBars(now = Date.now()): readonly IndicatorBar[] {
-  return Array.from({ length: 5 }, (_, index) => ({
-    time: now - (4 - index) * 60_000,
-    open: 100 + index,
-    high: 101 + index,
-    low: 99 + index,
-    close: 100 + index,
-    volume: 1,
-  }));
 }
