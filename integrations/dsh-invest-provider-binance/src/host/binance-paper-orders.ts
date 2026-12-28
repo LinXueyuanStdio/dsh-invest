@@ -27,7 +27,7 @@ import type {
 } from 'dsh-invest';
 
 import { validProtection } from '../shared/protection.ts';
-import { advanceQueue, joinQueue, parseQueue, sweepDepth, type QueuePosition } from 'dsh-invest-executor-paper';
+import { advanceQueue, joinQueue, queueFields, sweepDepth, type QueuePosition } from 'dsh-invest-executor-paper';
 import { executionError, paperExecutionError } from './execution-error.ts';
 import { upstreamTickerOf } from '../shared/market.ts';
 
@@ -435,7 +435,10 @@ export interface PaperOrderStateBlob {
 
 /** 写盘用的订单切片。 */
 export function paperOrdersBlob(book: PaperOrderBook): PaperOrderStateBlob {
-  return { orders: Object.values(book.orders).map((o) => ({ ...o, queue: parseQueue(o.queue) })), history: Object.values(book.history) };
+  return {
+    orders: Object.values(book.orders).map(({ queue, ...order }) => ({ ...order, ...queueFields(queue) })),
+    history: Object.values(book.history),
+  };
 }
 
 const STATUSES = new Set<PaperOrderState['status']>(['open', 'filled', 'canceled', 'rejected', 'expired']);
@@ -525,7 +528,7 @@ function parseOrder(raw: unknown): PaperOrderState | undefined {
     ...(numberField(row, 'triggeredAt') === undefined ? {} : { triggeredAt: numberField(row, 'triggeredAt') }),
     activated: row['activated'] === true,
     ...(numberField(row, 'extreme') === undefined ? {} : { extreme: numberField(row, 'extreme') }),
-    queue: parseQueue(row['queue']),
+    ...queueFields(row['queue']),
     filledQty: numberField(row, 'filledQty') ?? 0,
     filledNotional: numberField(row, 'filledNotional') ?? 0,
     feeNotional: numberField(row, 'feeNotional') ?? 0,

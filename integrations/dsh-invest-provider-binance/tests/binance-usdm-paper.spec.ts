@@ -756,6 +756,43 @@ it('U 本位永续表单：杠杆与四条行情', async () => {
   expect(form?.price.tick).toBe(0.1);
 });
 
+it('未触发的止损单在挂起、恢复和撤单后都能无损写入会话', async () => {
+  const data = { bars: { BTCUSDT: bar(60_000) } };
+  const ex = executor({ data });
+  await ex.place(intent({ clientOrderId: 'long' }), account());
+  await ex.place(intent({
+    clientOrderId: 'stop', side: 'sell', stopPrice: 58_000, stopKind: 'stop', reduceOnly: true,
+  }), account());
+  const state = ex.readState('r1');
+  expect(state).toMatchObject({ orders: [{ clientOrderId: 'stop', status: 'open' }] });
+  const saved = JSON.parse(JSON.stringify(state));
+  expect(state).toStrictEqual(saved);
+  const restored = executor({ data });
+  restored.restoreState('r1', saved);
+  expect(await restored.cancel(account(), 'stop')).toBe(true);
+  const closed = restored.readState('r1');
+  expect(closed).toMatchObject({ orders: [], history: expect.arrayContaining([
+    expect.objectContaining({ clientOrderId: 'stop', status: 'canceled' }),
+  ]) });
+  expect(closed).toStrictEqual(JSON.parse(JSON.stringify(closed)));
+});
+
+it('单腿保护单不写入缺失的配对单号，重启后仍能触发', async () => {
+  const bars = { BTCUSDT: bar(60_000) };
+  const ex = executor({ data: { bars } });
+  const result = await ex.place(intent({ protection: { stopLoss: { price: 59_000, source: 'last' } } }), account());
+  expect(result.legs).toHaveLength(1);
+  const state = ex.readState('r1');
+  expect(state).toMatchObject({ orders: [{ parentId: 'c1', stopPrice: 59_000 }] });
+  expect(state).not.toHaveProperty('orders.0.siblingId');
+  const saved = JSON.parse(JSON.stringify(state));
+  expect(state).toStrictEqual(saved);
+  const restored = executor({ data: { bars } });
+  restored.restoreState('r1', saved);
+  bars.BTCUSDT = { ...bar(58_000), at: T0 + 1 };
+  expect((await restored.orderStatus(account(), result.legs![0]!)).status).toBe('filled');
+});
+
 it('模拟开仓按成交量挂保护，标记触发、按市场价格成交并取消另一腿，重启后仍有效', async () => {
   let mark: number | undefined = 60000;
   const bars = { BTCUSDT: bar(60000) };
@@ -770,7 +807,10 @@ it('模拟开仓按成交量挂保护，标记触发、按市场价格成交并�
   expect(result.legs).toHaveLength(2);
   const [stop, tp] = result.legs!;
   const restored = make();
-  restored.restoreState('r1', ex.readState('r1'));
+  const state = ex.readState('r1');
+  const saved = JSON.parse(JSON.stringify(state));
+  expect(state).toStrictEqual(saved);
+  restored.restoreState('r1', saved);
   bars.BTCUSDT = { ...bar(58000), at: T0 + 1 };
   mark = undefined;
   expect((await restored.orderStatus(account(), stop!)).status).toBe('open');

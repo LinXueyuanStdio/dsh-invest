@@ -17,7 +17,12 @@
     "forceConsistentCasingInFileNames": true,
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "dsh-invest": ["../../dsh-invest/src/index.ts"],
+      "dsh-invest/identity": ["../../dsh-invest/src/identity.ts"],
+      "dsh-invest-shared": ["../../dsh-invest-shared/src/index.ts"]
+    }
   },
   "include": ["src/**/*.ts"]
 }

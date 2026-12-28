@@ -44,7 +44,10 @@ export function paperProtection(publicData?: BinancePaperPublic) {
           executorSessionId: order.executorSessionId, referencePrice: price, basis: 'protective',
           protection: { triggerSource: source },
         }, { price: child.price, triggerPrice: child.price, qty, at, barAt: order.barAt });
-        book.orders[child.clientOrderId] = { ...leg, parentId: order.clientOrderId, siblingId: sibling };
+        book.orders[child.clientOrderId] = {
+          ...leg, parentId: order.clientOrderId,
+          ...(sibling === undefined ? {} : { siblingId: sibling }),
+        };
       }
     }
     return attached(book, order);

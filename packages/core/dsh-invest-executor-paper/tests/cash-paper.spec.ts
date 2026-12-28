@@ -189,11 +189,16 @@ describe('cash paper 执行器', () => {
     const ex = paper({ sh600519: { at: T0, open: 10, high: 10.2, low: 9.8, close: 10 } });
     await ex.place(limit(9.7), account());
     const state = ex.readState('s1');
+    const saved = JSON.parse(JSON.stringify(state));
+    expect(state).toStrictEqual(saved);
     const restored = paper({ sh600519: { at: T0, open: 10, high: 10.2, low: 9.8, close: 10 } });
-    restored.restoreState('s1', state);
+    restored.restoreState('s1', saved);
     const snapshot = await restored.snapshotExecutorSession(account(), 's1');
     expect(snapshot.availableCash).toBeCloseTo(100_000 - 970 - 5.0097, 8);
     expect(await restored.openOrders(account())).toHaveLength(1);
+    expect(await restored.cancel(account(), 'c1')).toBe(true);
+    const closed = restored.readState('s1');
+    expect(closed).toStrictEqual(JSON.parse(JSON.stringify(closed)));
   });
 
   it('一字涨停不能买、一字跌停不能卖；限价单在板上挂起', async () => {

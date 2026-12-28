@@ -1,12 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["node", "vitest/globals"],
-    "paths": {
-      "dsh-invest": ["../../dsh-invest/src/index.ts"],
-      "dsh-invest/identity": ["../../dsh-invest/src/identity.ts"],
-      "dsh-invest-shared": ["../../dsh-invest-shared/src/index.ts"]
-    }
+    "types": ["node", "vitest/globals"]
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

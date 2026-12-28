@@ -34,7 +34,13 @@ export function parseQueue(value: unknown): QueuePosition | undefined {
     || (q.ahead !== undefined && (!Number.isFinite(q.ahead) || q.ahead < 0))) {
     throw new Error('paper-queue-state-corrupt');
   }
-  return { ...q };
+  return queuePosition(q.epoch, q.seq, q.priority, q.ahead);
+}
+
+/** 未进入盘口队列的订单没有 queue 键，写出和恢复账本时都要保持这一点。 */
+export function queueFields(value: unknown): { queue?: QueuePosition } {
+  const queue = parseQueue(value);
+  return queue === undefined ? {} : { queue };
 }
 
 function visible(flow: PaperOrderFlow, order: QueueOrder): number | undefined {

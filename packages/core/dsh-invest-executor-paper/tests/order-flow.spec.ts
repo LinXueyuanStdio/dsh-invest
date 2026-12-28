@@ -1,12 +1,15 @@
 import { expect, it } from 'vitest';
-import { joinQueue, type QueuePosition } from '../src/index.ts';
+import { joinQueue, parseQueue, type QueuePosition } from '../src/index.ts';
 import type { ExecutorScope, OrderIntent, PaperOrderFlow, RestingOrder, TradingAccount, TradingExecutor } from 'dsh-invest';
+import { adaptTradingExecutor } from '../../../dsh-invest/src/host/trading/executor-adapter.ts';
+import { assertExecutorEvent } from '../../../session/dsh-invest-executor-session-format/src/dispatch.ts';
 import { createBinanceSpotPaperExecutor } from '../../../../integrations/dsh-invest-provider-binance/src/host/binance-spot-paper.ts';
 import { createBinanceUsdmPaperExecutor } from '../../../../integrations/dsh-invest-provider-binance/src/host/binance-usdm-paper.ts';
 import { createBinanceCoinmPaperExecutor } from '../../../../integrations/dsh-invest-provider-binance/src/host/binance-coinm-paper.ts';
 import { createCcxtPaperExecutor } from '../../../../integrations/dsh-invest-provider-ccxt/src/host/paper.ts';
 import { createPolymarketPaperExecutor } from '../../../../integrations/dsh-invest-provider-polymarket/src/host/paper.ts';
 import { futuManifests } from '../../../../integrations/dsh-invest-provider-futu/src/shared/manifest.ts';
+import { infowayManifests } from '../../../../integrations/dsh-invest-provider-infoway/src/shared/manifest.ts';
 import { kalshiManifests } from '../../../../integrations/dsh-invest-provider-kalshi/src/shared/manifest.ts';
 import { tencentManifests } from '../../../../integrations/dsh-invest-provider-tencent-finance/src/shared/manifest.ts';
 
@@ -67,7 +70,9 @@ function setup(venue: string, market: string, ticker: string, price: number, uni
     }
     if (venue.startsWith('ccxt.')) return createCcxtPaperExecutor(opts);
     if (venue === 'polymarket') return createPolymarketPaperExecutor(opts);
-    const manifests = venue.startsWith('futu.') ? futuManifests() : venue === 'kalshi' ? kalshiManifests() : tencentManifests();
+    const manifests = venue.startsWith('futu.') ? futuManifests()
+      : venue.startsWith('infoway.') ? infowayManifests()
+      : venue === 'kalshi' ? kalshiManifests() : tencentManifests();
     return manifests.find((m) => m.id === venue)!.facets.execution!.createIn!('paper', market, scope);
   }
   const ex = create();
@@ -92,6 +97,55 @@ function setup(venue: string, market: string, ticker: string, price: number, uni
     reconnect() { flow = { epoch: 'B', depth, seq: 0, trades: [] }; },
   };
 }
+
+const binanceCases = cases.filter(([venue]) => venue === 'binance');
+it.each([
+  ...binanceCases.map(row => ['止损单', ...row] as const),
+  ...binanceCases.filter(([, market]) => market !== 'spot').map(row => ['单腿保护单', ...row] as const),
+])('%s %s %s %s 挂起后通过会话事件校验',
+  async (kind, venue, market, ticker, price, unit) => {
+    const { account, ex } = setup(venue, market, ticker, price, unit);
+    const target = { kind: 'executor' as const, executorId: ex.id, accountId: account.id };
+    const events: string[] = [];
+    const executor = adaptTradingExecutor({
+      executorId: ex.id, executorSessionId: 's', pluginId: venue, marketType: market,
+      kind: market === 'spot' ? 'spot' : 'perp', mode: 'paper', trading: ex, tradingAccount: account,
+      account: { accountId: account.id, mode: 'paper', venue, accountRef: account.id },
+      append: async event => {
+        assertExecutorEvent({ ...event, seq: events.length + 1, at: 100 });
+        events.push(event.type);
+      },
+    });
+    const order = kind === '止损单'
+      ? { type: 'stop-market', stopPrice: price * 1.1 }
+      : { type: 'market', protection: { stopLoss: { price: price * 0.9, source: 'last' } } };
+    await executor.submit({
+      actionId: 'stop', name: 'order.place', actor: 'human', admission: 'next-step', target,
+      args: { instrument: { venue, market, ticker }, side: 'buy', qty: unit, referencePrice: price, ...order },
+    });
+    await expect(executor.pumpOne()).resolves.toMatchObject({ status: kind === '止损单' ? 'accepted' : 'filled' });
+    expect(await ex.openOrders!(account)).toMatchObject([{ entryType: 'stop-market' }]);
+    expect(events).toContain('order/ack');
+    expect(events).toContain('plugin:executor-state');
+    expect(events).not.toContain('order/unknown');
+  },
+);
+
+it.each([...cases, ['infoway.us', 'stock', 'AAPL.US', 10, 1] as const])(
+  '%s %s %s 挂单回执、未成交委托和账本能无损写入会话', async (venue, market, ticker, price, unit) => {
+    const { account, ex, create, buy } = setup(venue, market, ticker, price, unit);
+    const receipt = await buy('pending');
+    const open = await ex.openOrders!(account);
+    expect(open).toHaveLength(1);
+    const state = ex.readState!('s');
+    const original = { receipt, open, state };
+    const saved = JSON.parse(JSON.stringify(original));
+    expect(original).toStrictEqual(saved);
+    const restored = create();
+    restored.restoreState!('s', saved.state);
+    expect(await restored.openOrders!(account)).toStrictEqual(open);
+  },
+);
 
 it.each(cases)('%s %s %s 同一价格排队、部分成交、逆序查单、恢复和撤单', async (venue, market, ticker, price, unit) => {
   const { account, ex, create, trade, buy } = setup(venue, market, ticker, price, unit);
@@ -236,5 +290,6 @@ it('盘口看不到前方排队量时 queue 不写出 ahead: undefined（会话�
   joinQueue(flow, order, []);
   expect(order.queue).toMatchObject({ epoch: 'A', seq: 0, priority: 1 });
   expect(Object.hasOwn(order.queue!, 'ahead')).toBe(false);
+  expect(parseQueue({ ...order.queue, ahead: undefined })).toStrictEqual(order.queue);
   expect(JSON.parse(JSON.stringify(order.queue))).not.toHaveProperty('ahead');
 });

@@ -1,6 +1,6 @@
 /** 无原生挂单账本的本地模拟盘共用。持仓、合约名义和费用仍交给各自的记账函数。 */
 import type { OrderFill, OrderIntent, OrderStatusView, PaperOrderFlow, RestingOrder, TradingAccount } from 'dsh-invest';
-import { advanceQueue, joinQueue, parseQueue, sweepDepth, restoreDepthState, type QueuePosition } from './order-flow.ts';
+import { advanceQueue, joinQueue, queueFields, sweepDepth, restoreDepthState, type QueuePosition } from './order-flow.ts';
 
 interface Pending {
   intent: OrderIntent;
@@ -24,8 +24,10 @@ function resting(order: Pending): RestingOrder {
   const { intent, qty, price, createdAt, filledQty, filledNotional, feeNotional } = order;
   return {
     clientOrderId: intent.clientOrderId, accountId: intent.accountId, instrument: intent.instrument,
-    side: intent.side, type: 'limit', timeInForce: 'GTC', resting: true, postOnly: intent.postOnly,
-    qty, price, createdAt, filledQty, filledNotional, feeNotional, filledPrice: order.filledPrice,
+    side: intent.side, type: 'limit', timeInForce: 'GTC', resting: true,
+    qty, price, createdAt, filledQty, filledNotional, feeNotional,
+    ...(intent.postOnly === undefined ? {} : { postOnly: intent.postOnly }),
+    ...(order.filledPrice === undefined ? {} : { filledPrice: order.filledPrice }),
   };
 }
 
@@ -146,7 +148,7 @@ export function createFlowOrders<Book extends object>(options: {
       return true;
     },
     state(book: Book) {
-      return list(book).map((o) => ({ ...o, queue: parseQueue(o.queue) }));
+      return list(book).map(({ queue, ...order }) => ({ ...order, ...queueFields(queue) }));
     },
     restore(book: Book, raw: unknown) {
       const { orders: rows = [], depthState } = raw as { orders?: Pending[]; depthState?: unknown };
@@ -161,7 +163,7 @@ export function createFlowOrders<Book extends object>(options: {
           || !['open', 'canceled', 'rejected', 'filled'].includes(o.status)
           || !o.intent.clientOrderId || ids.has(o.intent.clientOrderId)) reject('paper-orders-corrupt');
         ids.add(o.intent.clientOrderId);
-        return { ...o, queue: parseQueue(o.queue) };
+        return { ...o, ...queueFields(o.queue) };
       });
       restoreDepthState(book, depthState);
       pending.set(book, restored);

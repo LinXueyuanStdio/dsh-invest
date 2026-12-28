@@ -36,7 +36,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { advanceQueue, joinQueue, parseQueue, sweepDepth, readDepthState, restoreDepthState, type QueuePosition } from './order-flow.ts';
+import { advanceQueue, joinQueue, queueFields, sweepDepth, readDepthState, restoreDepthState, type QueuePosition } from './order-flow.ts';
 import { cashOrderFormOf } from './order-form.ts';
 
 /** 费用口径：佣金、过户费、印花税；币种由执行器自己的 `settleCurrency` 决定。 */
@@ -1241,7 +1241,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         cash: book.cash,
         reservedCash: book.reservedCash,
         positions,
-        orders: Object.values(book.orders).map((o) => ({ ...o, queue: parseQueue(o.queue) })),
+        orders: Object.values(book.orders).map(({ queue, ...order }) => ({ ...order, ...queueFields(queue) })),
         history: [...book.history],
         equity: book.cash + positionsValue,
         realizedPnl: book.realizedPnl,
@@ -1326,7 +1326,7 @@ function parseState(raw: unknown): Book | undefined {
       qty: order['qty'],
       price: order['price'],
       createdAt: order['createdAt'],
-      queue: parseQueue(order['queue']),
+      ...queueFields(order['queue']),
       ...(order['postOnly'] === true ? { postOnly: true } : {}),
       barAt: finite(order['barAt']) ? order['barAt'] : 0,
       filledQty: finite(order['filledQty']) ? order['filledQty'] : 0,
