@@ -61,7 +61,7 @@ await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
   bundle: true,

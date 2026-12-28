@@ -9,6 +9,7 @@
  * 自检拦的都是「esbuild 会通过、装进宿主才炸/静默失效」的错误:
  * banner id 与包名不一致、核心被打进来、某个面没被打包。
  */
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import {
@@ -24,7 +25,7 @@ await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
   bundle: true,
@@ -37,7 +38,7 @@ await build({
 });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/client/index.ts'],
   outfile: 'lib/client.js',
   bundle: true,

@@ -3,6 +3,7 @@
  * 裁进 `lib/index.js`。`xlsx` 只在 devDependencies,发布清单没有运行期依赖,
  * 因此用户的 pnpm 11 不会遇到它被拒绝的 URL 子依赖。
  */
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 
@@ -12,7 +13,7 @@ await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
   bundle: true,

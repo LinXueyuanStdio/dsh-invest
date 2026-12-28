@@ -5,6 +5,7 @@
  * 由宿主 node_modules 解析);核心只有类型 import。
  * client 半:CJS factory,图标来自 lucide-react;核心只允许类型 import。
  */
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import {
@@ -20,7 +21,7 @@ await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
   bundle: true,
@@ -34,7 +35,7 @@ await build({
 });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/client/index.tsx'],
   outfile: 'lib/client.js',
   bundle: true,

@@ -5,6 +5,7 @@
  * client 半:CJS factory,把 Vela 的 Coinbase / Hyperliquid provider 打进来
  * (核心不再 import 它们;Vela 也不是宿主种子模块)。
  */
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import {
@@ -20,7 +21,7 @@ await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',
   bundle: true,
@@ -33,7 +34,7 @@ await build({
 });
 
 await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
+  absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
   entryPoints: ['src/client/index.ts'],
   outfile: 'lib/client.js',
   bundle: true,
