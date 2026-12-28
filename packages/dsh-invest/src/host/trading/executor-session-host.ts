@@ -33,7 +33,7 @@ import {
   SESSION_SCRIPT_MAX_COUNT, checkScriptInput, foldScripts, scriptDigest, scriptMetaOf, seedScriptEvent,
   type SeedSessionScript,
 } from './executor-session-scripts.ts';
-import { createExecutorSessionService } from './executor-session-service.ts';
+import { createExecutorSessionService, type ExecutorSessionServiceOptions } from './executor-session-service.ts';
 import {
   ExecutorRecoveryError,
   createExecutorSessionRuntime,
@@ -85,6 +85,7 @@ function approvalDecisionOf(data: unknown, refs: unknown): ApprovalDecision | un
 }
 
 export interface ExecutorSessionHostOptions {
+  readonly membership?: ExecutorSessionServiceOptions['membership'];
   readonly persistence: ExecutorSessionPersistence;
   /**
    * 每个会话的执行器由宿主装配；header 是唯一输入（账户/模式/标的都在里面）。
@@ -411,6 +412,7 @@ export function createExecutorSessionHost(
   const WATCH_SYNC_DEBOUNCE_MS = 250;
   const warn = options.warn ?? (() => undefined);
   const service = createExecutorSessionService({
+    ...(options.membership ? { membership: options.membership } : {}),
     persistence: options.persistence,
     ...(options.now === undefined ? {} : { now: options.now }),
     onListenerError: (error) => warn(`[dsh-invest] append listener failed:${describeError(error)}`),

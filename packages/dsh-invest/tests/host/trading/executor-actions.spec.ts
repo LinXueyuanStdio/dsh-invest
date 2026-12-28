@@ -151,6 +151,8 @@ it('links the calling session by default and brings its page to the front', asyn
   // 既没给、调用方也没有会话：如实报错，不去猜。
   await expect(action.run({ executorSessionId: 'es_1' }, {}))
     .rejects.toThrow('agentSessionId is required');
+  await expect(action.run({ executorSessionId: 'es_1', strategy: { kind: 'strategy' } }, { sessionId: 'agent-9' }))
+    .rejects.toThrow('strategy-key-required');
   expect(linked).toHaveLength(2);
 });
 
@@ -247,7 +249,7 @@ it('执行会话视图:positions 也按 limit 取尾页,include 才给全量', a
     async snapshot(id: string) {
       return {
         executorSessionId: id,
-        accounts: [{ accountId: 'a1' }],
+        accounts: [{ accountId: 'a1', positionsComplete: true }],
         executors: [{ executorId: 'paper:binance:linear-usdt' }],
         positions: [0, 1, 2].map((index) => ({ accountId: 'a1', instrument: { venue: 'binance', ticker: `T${index}` } })),
         actions: [], inbox: [], orders: [], fills: [], approvals: [], reconcile: [],
@@ -257,12 +259,14 @@ it('执行会话视图:positions 也按 limit 取尾页,include 才给全量', a
   }));
 
   const page = await registry.get('executor.snapshot')!.run({ executorSessionId: 'es_1', limit: 2 }) as Record<string, unknown>;
+  expect(page['accounts']).toMatchObject([{ positionsComplete: false }]);
   expect((page['positions'] as unknown[])).toHaveLength(2);
   expect((page['counts'] as Record<string, number>)['positions']).toBe(3);
 
   const all = await registry.get('executor.snapshot')!.run({
     executorSessionId: 'es_1', limit: 2, include: ['positions'],
   }) as Record<string, unknown>;
+  expect(all['accounts']).toMatchObject([{ positionsComplete: true }]);
   expect((all['positions'] as unknown[])).toHaveLength(3);
 });
 
@@ -275,8 +279,8 @@ it('executor.inbox:默认 pending 尾页 20,limit 收窄,detail 放大', async (
       return {
         executorSessionId: id,
         inbox: [
-          { actionId: 'a', name: 'order.place', status: 'pending', target: { kind: 'executor' }, mode: 'paper', kind: 'perp', time: 1 },
           { actionId: 'b', name: 'order.place', status: 'pending', target: { kind: 'executor' }, mode: 'paper', kind: 'perp', time: 2 },
+          { actionId: 'a', name: 'order.place', status: 'pending', target: { kind: 'executor' }, mode: 'paper', kind: 'perp', time: 1 },
           { actionId: 'c', name: 'order.place', status: 'settled', target: { kind: 'executor' }, mode: 'paper', kind: 'perp', time: 3 },
         ],
       } as never;
@@ -301,6 +305,8 @@ it('executor.inbox:默认 pending 尾页 20,limit 收窄,detail 放大', async (
   };
   expect(full.items[0]).toHaveProperty('target');
 
+  await expect(registry.get('executor.inbox')!.run({ executorSessionId: 'es_1', actionId: 'c' }))
+    .resolves.toMatchObject({ total: 1, items: [{ actionId: 'c', status: 'settled' }] });
   const settled = await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1', status: 'settled' }) as {
     items: Array<Record<string, unknown>>; total: number;
   };

@@ -85,16 +85,20 @@ function compactViewOf(
     if (HEAVY_VIEW_KEYS.has(key) && !include.has(key)) continue;
     out[key] = view[key];
   }
-  for (const key of ['orders', 'fills', 'inbox', 'subscriptions', 'injects', 'reconcile', 'approvals', 'positions'] as const) {
+  if (Array.isArray(view.inbox)) {
+    out['inbox'] = view.inbox.filter(item => item.status === 'pending')
+      .sort((left, right) => left.time - right.time).slice(-limit);
+  }
+  if (!include.has('positions') && view.positions?.length > limit) {
+    const omitted = new Set(view.positions.slice(0, -limit).map(position => position.accountId));
+    out['accounts'] = view.accounts.map(account => omitted.has(account.accountId)
+      ? { ...account, positionsComplete: false } : account);
+  }
+  for (const key of ['orders', 'fills', 'subscriptions', 'injects', 'reconcile', 'approvals', 'positions'] as const) {
     if (key === 'positions' && include.has('positions')) continue;
     const rows = out[key];
     if (!Array.isArray(rows)) continue;
-    // inbox 默认只看待处理：settled 是动作历史，属于 executor.inbox 的职责。
-    out[key] = key === 'inbox'
-      ? rows.filter((item): item is { status?: unknown } => {
-        return item !== null && typeof item === 'object' && (item as { status?: unknown }).status === 'pending';
-      }).slice(-limit)
-      : rows.slice(-limit);
+    out[key] = rows.slice(-limit);
   }
   const countOf = (rows: unknown): number => Array.isArray(rows) ? rows.length : 0;
   out['counts'] = {
@@ -114,6 +118,9 @@ function compactViewOf(
 function compactInboxOf(item: InboxView): Record<string, unknown> {
   return {
     actionId: item.actionId,
+    actor: item.actor,
+    ...(item.agentSessionId ? { agentSessionId: item.agentSessionId } : {}),
+    ...(item.strategySessionId ? { strategySessionId: item.strategySessionId } : {}),
     name: item.name,
     status: item.status,
     ...(item.mode === undefined ? {} : { mode: item.mode }),
@@ -433,10 +440,14 @@ export function registerExecutorBridgeActions(
     run: async (_args, context) => (await apiFor(context)).list?.() ?? [],
   });
 
-  for (const key of ['orders', 'fills', 'ledger'] as const) {
+  for (const descriptor of [
+    { name: 'executor.orders', side: 'host', idempotency: 'pure', title: '按账户查询委托与挂单', key: 'orders' },
+    { name: 'executor.fills', side: 'host', idempotency: 'pure', title: '按委托分页查询成交', key: 'fills' },
+    { name: 'executor.ledger', side: 'host', idempotency: 'pure', title: '按账户与时间查询资金流水', key: 'ledger' },
+  ] as const) {
+    const { key, ...action } = descriptor;
     add({
-      name: 'executor.' + key, side: 'host', idempotency: 'pure',
-      title: { orders: '按账户查询委托与挂单', fills: '按委托分页查询成交', ledger: '按账户与时间查询资金流水' }[key],
+      ...action,
       args: {
         type: 'object', required: ['executorSessionId', 'accountId'],
         properties: {
@@ -512,6 +523,7 @@ export function registerExecutorBridgeActions(
       type: 'object', required: ['executorSessionId'],
       properties: {
         executorSessionId: { type: 'string' },
+        actionId: { type: 'string', description: '按提交时的 actionId 查单条回执，省略 status 时匹配任意状态' },
         status: { type: 'string', description: 'pending(默认)/ claimed / settled' },
         limit: { type: 'number', description: '尾页条数;缺省 20,上限 200' },
         detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 整条 InboxView(含 admission/target)' },
@@ -529,10 +541,13 @@ export function registerExecutorBridgeActions(
     examples: [{ executorSessionId: 'es_xxx' }, { executorSessionId: 'es_xxx', status: 'settled' }],
     run: async (args, context) => {
       const value = objectOf(args, 'args');
-      const id = text(value['executorSessionId'], 'executorSessionId');
-      const status = value['status'] === undefined ? 'pending' : text(value['status'], 'status');
+      const executorSessionId = text(value['executorSessionId'], 'executorSessionId');
+      const actionId = value['actionId'] === undefined ? undefined : text(value['actionId'], 'actionId');
+      const status = value['status'] === undefined ? (actionId ? undefined : 'pending') : text(value['status'], 'status');
       const limit = numberInRange(value['limit'], 20, 1, 200);
-      const rows = (await (await apiFor(context)).snapshot(id)).inbox.filter((item) => item.status === status);
+      const rows = (await (await apiFor(context)).snapshot(executorSessionId)).inbox
+        .filter(item => (!status || item.status === status) && (!actionId || item.actionId === actionId))
+        .sort((left, right) => left.time - right.time);
       const page = rows.slice(-limit);
       return {
         items: value['detail'] === 'full' ? page : page.map(compactInboxOf),
@@ -548,7 +563,7 @@ export function registerExecutorBridgeActions(
       type: 'object', required: ['executorSessionId'],
       properties: {
         executorSessionId: { type: 'string' },
-        fromSeq: { type: 'number', description: '起点（含）；省略时取尾页' },
+        fromSeq: { type: 'number', description: '起点（含）；返回范围内的尾页，完整回放时每段不超过 limit 条' },
         toSeq: { type: 'number', description: '终点（含）；省略时取日志末条' },
         limit: { type: 'number', description: '最多几条；缺省 20，上限 200' },
         types: { type: 'array', items: { type: 'string' }, description: '精确 type 或 `order/*` 前缀' },
@@ -856,6 +871,7 @@ export function registerExecutorBridgeActions(
     run: async (args, context) => {
       const value = objectOf(args, 'args');
       const api = await apiFor(context);
+      if (value['strategy'] !== undefined) throw new Error('strategy-key-required');
       if (api.link === undefined) throw new Error('this deployment cannot link executor sessions');
       const executorSessionId = text(value['executorSessionId'], 'executorSessionId');
       /*
@@ -895,9 +911,9 @@ export function registerExecutorBridgeActions(
         if (value['agentSessionId'] !== undefined) throw new Error('ambiguous participant');
         return { ok: await api.unlink(executorSessionId, strategyRef(value['strategy'])) };
       }
-      // 不给 agentSessionId = 解除全部，与旧动作一致。
-      const agentSessionId = typeof value['agentSessionId'] === 'string' && value['agentSessionId'] !== '' ? value['agentSessionId'] : undefined;
-      return { ok: agentSessionId === undefined ? await api.unlink(executorSessionId) : await api.unlink(executorSessionId, { kind: 'agent', agentSessionId }) };
+      if (!Object.hasOwn(value, 'agentSessionId')) return { ok: await api.unlink(executorSessionId) };
+      const agentSessionId = text(value['agentSessionId'], 'agentSessionId');
+      return { ok: await api.unlink(executorSessionId, { kind: 'agent', agentSessionId }) };
     },
   });
 

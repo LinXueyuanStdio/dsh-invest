@@ -708,3 +708,20 @@ it('外部成交不借用其他账户的同编号订单补标的或买卖方向'
   expect(view.fills[0]).not.toHaveProperty('side');
   expect(view.fills[0]).not.toHaveProperty('instrument');
 });
+
+it.each(['testnet', 'live'] as const)('discovers %s capabilities without claiming account-wide history', async mode => {
+  const base = liveHeader();
+  const remote = { ...base, accounts: base.accounts.map(account => ({ ...account, mode })) };
+  const account = remote.accounts[0]!;
+  const target = { kind: 'executor' as const, executorId: account.executorId, accountId: account.accountId };
+  const strategy = { kind: 'strategy', strategySessionId: 'external', strategyId: 'test', version: '1', expectedMode: mode };
+  const record = { ...recordOf([...BASE.slice(0, 2), event(3, 'plugin:strategy-link', strategy)], remote.sessionId), header: remote };
+  const api = createExecutorSessionApi({
+    bridge: bridgeOf([{ ...listing(), target }]), sessions: sourceWith(record),
+  });
+  const view = await api.snapshot(remote.sessionId);
+  expect(view.strategies).toContainEqual(strategy);
+  expect(view.actions).toContainEqual(expect.objectContaining({ name: 'order.place', target, mode }));
+  expect(view.accounts[0]).toMatchObject({ mode, reads: { orders: 'session', fills: 'session', ledger: false } });
+  await expect(api.orders!(remote.sessionId, { accountId: account.accountId, scope: 'account' })).rejects.toThrow('unsupported');
+});

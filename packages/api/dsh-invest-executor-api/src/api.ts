@@ -615,41 +615,19 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       });
       const matches = (event: ExecutorEvent): boolean => eventTypeMatches(event.type, request.types);
       const collected: ExecutorEventView[] = [];
-      /*
-       * 显式给 fromSeq = 只读这一段。否则从尾往前扫：无 type 过滤只读尾页；
-       * 有 type 过滤时向后翻页直到凑够 limit（上限 2000 条），
-       * 这样 “error/*” 能找到几小时前的错误，而不是只看尾部 200 条。
-       */
-      if (request.fromSeq !== undefined) {
-        const fromSeq = request.fromSeq;
-        for await (const event of record.events({
-          fromSeq,
-          ...(toSeq === undefined ? {} : { toSeq }),
-          limit: Math.max(limit, toSeq === undefined ? limit : toSeq - fromSeq + 1),
-        })) {
-          if (event.seq < fromSeq) continue;
-          if (toSeq !== undefined && event.seq > toSeq) continue;
-          if (!matches(event)) continue;
-          collected.push(viewOf(event));
-          if (collected.length >= limit) break;
+      // Return the tail of the inclusive range. A caller replaying every event
+      // requests contiguous windows of at most limit entries. Never pass a
+      // caller-sized range to storage or scan beyond this snapshot's fence.
+      let cursor = Math.min(toSeq ?? 0, asOfSeq ?? 0);
+      const floor = Math.max(1, request.fromSeq ?? cursor - 1999);
+      while (cursor >= floor && collected.length < limit) {
+        const from = Math.max(floor, cursor - (hasTypes ? 500 : limit) + 1);
+        const rows: ExecutorEventView[] = [];
+        for await (const event of record.events({ fromSeq: from, toSeq: cursor, limit: cursor - from + 1 })) {
+          if (event.seq >= from && event.seq <= cursor && matches(event)) rows.push(viewOf(event));
         }
-      } else {
-        let cursor = toSeq;
-        let remaining = 2000;
-        while (cursor !== undefined && cursor >= 1 && remaining > 0 && collected.length < limit) {
-          const page = Math.min(hasTypes ? 500 : limit, remaining);
-          const from = Math.max(1, cursor - page + 1);
-          const rows: ExecutorEventView[] = [];
-          for await (const event of record.events({ fromSeq: from, toSeq: cursor, limit: page })) {
-            if (event.seq < from || event.seq > cursor) continue;
-            if (!matches(event)) continue;
-            rows.push(viewOf(event));
-          }
-          collected.unshift(...rows);
-          remaining -= (cursor - from + 1);
-          if (from <= 1) break;
-          cursor = from - 1;
-        }
+        collected.unshift(...rows);
+        cursor = from - 1;
       }
       const tail = collected.slice(-limit);
       return {

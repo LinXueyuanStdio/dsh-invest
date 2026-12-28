@@ -111,11 +111,14 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `executor.automation.stop` | host | display | mutable | 停用自动策略，保留交易所已有挂单 |
 | `executor.create` | host | display | mutable | 创建一个新的执行会话 |
 | `executor.events` | host | headless | pure | 读执行会话的原始事件（已脱敏） |
+| `executor.fills` | host | headless | pure | 按委托分页查询成交 |
 | `executor.inbox` | host | headless | pure | 列出执行会话的 action 回执(默认 pending,tail 20) |
+| `executor.ledger` | host | headless | pure | 按账户与时间查询资金流水 |
 | `executor.link` | host | display | mutable | 把执行会话链接到 agent session |
 | `executor.list` | host | headless | pure | 列出已注册执行器:默认只给摘要,建账户要的凭据字段用 id 或 detail:"full" |
 | `executor.market` | host | headless | pure | 读一个标的的现价与合约规格（只读） |
 | `executor.order_form` | host | headless | pure | 读一个账户与标的的下单表单（只读） |
+| `executor.orders` | host | headless | pure | 按账户查询委托与挂单 |
 | `executor.paths` | host | headless | pure | 读执行会话的落盘路径（sqlite/锁） |
 | `executor.reconcile` | host | display | pure | 与 venue 对账一个执行会话 |
 | `executor.seed_positions` | host | display | mutable | 把纸面执行会话设成一份持仓快照（复刻持仓） |

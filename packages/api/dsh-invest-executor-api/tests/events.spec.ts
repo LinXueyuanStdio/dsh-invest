@@ -12,6 +12,10 @@ describe('executor 会话诊断事件', () => {
 
     const page = await api.events!('exs_1', { limit: 2 });
     expect(page.asOfSeq).toBe(4);
+    const bounded = await api.events!('exs_1', { fromSeq: 1, toSeq: 3, limit: 2 });
+    expect(bounded.events.map(entry => entry.seq)).toEqual([2, 3]);
+    const future = await api.events!('exs_1', { fromSeq: 4, toSeq: Number.MAX_SAFE_INTEGER, limit: 2 });
+    expect(future.events.map(entry => entry.seq)).toEqual([4]);
     expect(page.events.map((entry) => entry.seq)).toEqual([3, 4]);
     expect(page.events[1]).toMatchObject({
       type: 'action/result',

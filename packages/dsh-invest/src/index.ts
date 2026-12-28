@@ -233,6 +233,7 @@ import {
 } from 'dsh-invest-executor-session-persistence-jsonl';
 import type { ReconcileReport } from './host/trading/executor-session-contract.ts';
 import { adaptTradingExecutor, bookSnapshotOf } from './host/trading/executor-adapter.ts';
+import { createExecutorMembership } from './host/trading/executor-session-service.ts';
 import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trading/executor-session-host.ts';
 import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
@@ -4568,6 +4569,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     closeAgentSubscriptions(agentSessionId: string): Promise<number>;
     dispose(): void;
   };
+  const executorMembership = createExecutorMembership();
   const executorStacks = new Map<string, ExecutorStack>();
   const executorApis = new Map<string, ReturnType<typeof createExecutorSessionApi>>();
   const executorApprovals = new Map<string, ExecutorApprovalBroker>();
@@ -4856,6 +4858,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return reconcileSession({ handle, append: (event) => compose.append(event), openTrading: openTradingExecution, now: () => Date.now() });
     }
     const host: ExecutorSessionHost = createExecutorSessionHost({
+      membership: { root: dataDir ?? join(investDir(root), 'executor-sessions'), host: executorMembership },
       persistence,
       buildExecutors,
       scheduleOf: scheduleOfHeader,

@@ -24,7 +24,7 @@ it('authenticates only the configured TLS origin and rechecks keys on rotation',
     const headers = { authorization: 'Bearer ' + key, host: 'exec.example' };
     const socket = { remoteAddress: '192.0.2.5', encrypted: true };
     await expect(resolve({ headers, socket: { ...socket, encrypted: false } })).rejects.toMatchObject({ status: 401 });
-    for (const change of [{ host: 'another.example' }, { 'x-forwarded-proto': 'https' }, { origin: entry.origin }]) {
+    for (const change of [{ host: 'another.example' }, { 'x-forwarded-proto': 'https' }, { origin: entry.origin }, { 'x-dsh-invest-workspace': workspace }]) {
       await expect(resolve({ headers: { ...headers, ...change }, socket })).rejects.toMatchObject({ status: 401 });
     }
     const access = await resolve({ headers, socket });

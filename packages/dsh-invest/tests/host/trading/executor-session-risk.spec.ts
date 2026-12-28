@@ -301,3 +301,16 @@ it('限制杠杆时不能用起始现金替代远端权益，反向合约用报�
   expect(await check(0.0005, 2)).toMatchObject({ reason: expect.stringContaining('max-leverage') });
   expect(await check(0.001, 4)).toMatchObject({ reason: 'max-leverage' });
 });
+
+it.each(['testnet', 'live'] as const)('requires human approval for connected %s strategy writes', async mode => {
+  const base = header('human-approval', [QQQ]);
+  const remote = { ...base, accounts: base.accounts.map(account => ({ ...account, mode })) };
+  const check = createExecutorRiskGate({
+    sessionOfTarget: () => SESSION, headerOf: () => remote, eventsOf: async () => [],
+    pricingOf: async () => ({ state: 'connected' }),
+  });
+  const call = { ...item(ORDER), actor: 'strategy' as const, strategySessionId: 'remote', admission: 'next-step' as const };
+  if (mode === 'live') expect(await check(call)).toEqual({ verdict: 'deny', reason: 'market-not-allowed-live' });
+  expect(await check({ ...call, args: { ...ORDER, type: 'limit', price: 10 } })).toMatchObject({ verdict: 'ask' });
+  expect(await check({ ...call, name: 'account.setPositionMode' })).toMatchObject({ verdict: 'ask' });
+});

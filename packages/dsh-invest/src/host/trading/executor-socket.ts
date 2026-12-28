@@ -20,9 +20,31 @@ export function attachExecutorSocket(socket: MuxSocket, access: ExecutorAccess, 
     },
   });
   let receive: (data: unknown) => void = () => {};
+  // A journal burst can outlive the binding. Recheck each bounded batch before
+  // forwarding it, including when the peer never sends another request.
+  const outbound: string[] = [];
+  let flushing = false;
+  async function flush() {
+    flushing = true;
+    try {
+      while (outbound.length && !closed) {
+        const batch = outbound.splice(0);
+        if (strategySessionId) await linkedView(access, strategySessionId);
+        if (!await access.current()) return socket.close();
+        if (!closed) for (const data of batch) socket.send(data);
+      }
+    } finally {
+      flushing = false;
+    }
+  }
   // Feed only validated control and subscription frames to the mux.
   mux.attach({
-    send: data => socket.send(data),
+    send(data) {
+      if (closed) return;
+      if (outbound.length >= 128) return socket.close();
+      outbound.push(data);
+      if (!flushing) void flush().catch(() => socket.close());
+    },
     close: () => socket.close(),
     ping: () => socket.ping?.(),
     get bufferedAmount() { return socket.bufferedAmount; },
@@ -64,6 +86,7 @@ export function attachExecutorSocket(socket: MuxSocket, access: ExecutorAccess, 
     try {
       const args = fields(frame['args']);
       const result = await executorCall(access, strategySessionId, actionName, args);
+      if (closed || !await access.current()) return socket.close();
       if (actionName === 'executor.link') strategySessionId = String(fields(result)['strategySessionId']);
       socket.send(JSON.stringify({ ch: 'result', id: requestId, result }));
       if (actionName === 'executor.unlink') socket.close();

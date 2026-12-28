@@ -129,6 +129,12 @@ export interface InboxView {
   readonly rationale?: string;
 }
 
+const openStatuses = new Set(['intent', 'ack', 'partial', 'adopted', 'unknown']);
+
+export function isOpenOrder(status: string): boolean {
+  return openStatuses.has(status);
+}
+
 export interface OrderView {
   readonly clientOrderId: string;
   readonly executorId: string;
@@ -1106,8 +1112,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     preparedAt: row.preparedAt,
   }));
 
-  const openStatuses = new Set(['intent', 'ack', 'partial', 'unknown']);
-  const openOrders = orders.filter((order) => openStatuses.has(order.status)).length;
+  const openOrders = orders.filter((order) => isOpenOrder(order.status)).length;
   const pendingApprovals = approvals.filter((approval) => approval.outcome === undefined && approval.remainingMs > 0).length;
   const activeApprovalIds = new Set(approvals
     .filter((approval) => approval.outcome === undefined && approval.remainingMs > 0)

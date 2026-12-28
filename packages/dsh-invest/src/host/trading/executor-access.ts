@@ -49,7 +49,7 @@ async function matchKey(request: AccessRequest, configFile: string): Promise<Key
   const headers = request.headers ?? {};
   const authorization = headers['authorization'];
   if (typeof authorization !== 'string' || !/^Bearer [!-~]{32,512}$/.test(authorization)
-    || headers['origin'] || Object.keys(headers).some(key => key === 'forwarded' || key.startsWith('x-forwarded-'))) return;
+    || headers['origin'] || headers['x-dsh-invest-workspace'] !== undefined || Object.keys(headers).some(key => key === 'forwarded' || key.startsWith('x-forwarded-'))) return;
   const supplied = Buffer.from(authorization.slice(7));
   const entries: KeyEntry[] = JSON.parse(await readFile(configFile, 'utf8'));
   if (!Array.isArray(entries)) return;
@@ -126,6 +126,16 @@ export async function executorCall(access: ExecutorAccess, strategySessionId: st
     const action = access.actions.get(actionName);
     if (!action) throw new ExecutorAccessError(422, 'unsupported');
     const result = await action.run(input, { cwd: access.workspace });
+    if (actionName === 'executor.actions' || actionName === 'executor.snapshot') {
+      const visible = (entry: unknown) => {
+        const action = fields(entry);
+        return fields(action['target'])['kind'] !== 'compose' || composeActions.has(String(action['name']));
+      };
+      if (Array.isArray(result)) return result.filter(visible);
+      const value = fields(result);
+      if (actionName === 'executor.actions' && !visible(value)) throw new ExecutorAccessError(403, 'unavailable-target');
+      if (Array.isArray(value['actions'])) return { ...value, actions: value['actions'].filter(visible) };
+    }
     if (actionName !== 'executor.events') return result;
     const page = fields(result);
     const events = page['events'];
@@ -149,7 +159,7 @@ export async function executorCall(access: ExecutorAccess, strategySessionId: st
   const listing = view.actions.find(action => action.available && action.name === name &&
     (action.target.kind === 'compose' ? target['kind'] === 'compose' && composeActions.has(name)
       : target['kind'] === 'executor' && action.target.executorId === target['executorId']
-        && action.target.accountId === target['accountId'] && (!target['mode'] || target['mode'] === action.mode)));
+        && action.target.accountId === target['accountId'] && (target['mode'] === undefined || target['mode'] === action.mode)));
   if (!listing) throw new ExecutorAccessError(403, 'unavailable-target');
   const args = shortcut ? name === 'subscribe' ? { kind: input['kind'], key: input['key'] ?? {} }
     : { subscriptionId: input['subscriptionId'] } : fields(input['args'] ?? {});
@@ -179,7 +189,7 @@ export async function executorHttp(access: ExecutorAccess, method: string, relat
   if (!operation) throw new ExecutorAccessError(403, 'not-permitted');
   const input: Fields = method === 'POST' ? fields(body) : Object.create(null);
   for (const [key, value] of url.searchParams) {
-    if (method !== 'GET' || !/^(accountId|instrument|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|includeData|include|types|detail|status|name|ticker)$/.test(key)
+    if (method !== 'GET' || !/^(actionId|accountId|instrument|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|includeData|include|types|detail|status|name|ticker)$/.test(key)
       || Object.hasOwn(input,key)) throw new ExecutorAccessError(400, 'invalid-query');
     input[key] = /^(instrument|openOnly|from|to|limit|fromSeq|toSeq|includeData|types|include)$/.test(key)
       ? JSON.parse(value) : value;

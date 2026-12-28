@@ -1,6 +1,6 @@
 import type { InstrumentRef } from './view.ts';
 import type { OrderForm } from 'dsh-invest-executor';
-import { ExecutorApiError, type ExecutorSessionView, type FillView, type OrderView } from './view.ts';
+import { ExecutorApiError, isOpenOrder, type ExecutorSessionView, type FillView, type OrderView } from './view.ts';
 
 export interface AgentRef {
   readonly kind: 'agent';
@@ -124,7 +124,7 @@ export function sessionFills(view: ExecutorSessionView, query: AccountQuery) {
 }
 
 export function sessionOrders(view: ExecutorSessionView, query: AccountQuery) {
-  accountOf(view, query);
+  const account = accountOf(view, query);
   const totals = new Map<string, { qty: number; cost: number }>();
   for (const fill of view.fills) {
     if (fill.accountId !== query.accountId || !fill.clientOrderId) continue;
@@ -134,8 +134,8 @@ export function sessionOrders(view: ExecutorSessionView, query: AccountQuery) {
     totals.set(fill.clientOrderId, sum);
   }
   const rows = view.orders.filter(o => selected(o, query) && (!query.clientOrderId || o.clientOrderId === query.clientOrderId)
-    && (!query.orderId || o.venueOrderId === query.orderId)
-    && (!query.openOnly || ['intent', 'ack', 'partial', 'unknown'].includes(o.status))).map(o => {
+    && (!query.orderId || (o.venueOrderId ?? (account.mode === 'paper' ? o.clientOrderId : undefined)) === query.orderId)
+    && (!query.openOnly || isOpenOrder(o.status))).map(o => {
       const sum = totals.get(o.clientOrderId);
       return sum && sum.qty > 0 && Math.abs(sum.qty - Number(o.filledQty)) <= sum.qty * 1e-10
         ? { ...o, avgPrice: String(sum.cost / sum.qty) } : o;

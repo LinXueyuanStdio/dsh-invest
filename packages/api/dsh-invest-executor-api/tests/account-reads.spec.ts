@@ -38,3 +38,10 @@ it('paginates same-millisecond ledger rows by stable identity and omits retransm
   expect(next.items[0]?.ledgerEntryId).toBe('fee');
   expect(next.complete).toBe(true);
 });
+
+it('matches Paper fill order ids and includes adopted orders during reconciliation', () => {
+  const view = snapshot(2);
+  expect(sessionOrders(view, { accountId, orderId: 'example' }).items).toHaveLength(1);
+  const adopted = { ...view, orders: view.orders.map(order => ({ ...order, status: 'adopted' })) };
+  expect(sessionOrders(adopted, { accountId, openOnly: true }).items).toHaveLength(2);
+});

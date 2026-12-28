@@ -24,7 +24,24 @@ import {
   type ExecutorSessionPersistence,
 } from 'dsh-invest-executor-session-persistence';
 
+/** One lock per host for changes spanning multiple workspace and global execution stores.
+ * Membership itself always comes from the session headers and journals. */
+export function createExecutorMembership() {
+  let tail = Promise.resolve();
+  const stores = new Map<string, (executorSessionId: string | undefined, agents: readonly string[],
+    strategySessionId?: string) => Promise<void>>();
+  return {
+    stores,
+    registering<T>(work: () => Promise<T>): Promise<T> {
+      const result = tail.then(work);
+      tail = result.then(() => undefined, () => undefined);
+      return result;
+    },
+  };
+}
+
 export interface ExecutorSessionServiceOptions {
+  readonly membership?: { readonly root: string; readonly host: ReturnType<typeof createExecutorMembership> };
   readonly persistence: ExecutorSessionPersistence;
   /** 只给 `append` 盖 `at`；测试靠它钉住时间戳。 */
   readonly now?: () => number;
@@ -388,20 +405,24 @@ export function createExecutorSessionService(
     return run;
   };
 
-  // A registration can conflict with another session. Serialize only changes to membership.
-  let membership = Promise.resolve();
-  function registering<T>(work: () => Promise<T>): Promise<T> {
-    const result = membership.then(work);
-    membership = result.then(() => undefined, () => undefined);
-    return result;
-  }
-
-  async function checkAgents(executorSessionId: string, agents: readonly string[]) {
-    if (!agents.length) return;
+  const { stores, registering } = options.membership?.host ?? createExecutorMembership();
+  const storeRoot = options.membership?.root ?? '';
+  stores.set(storeRoot, async (except, agents, strategySessionId) => {
     for (const row of await options.persistence.list()) {
-      if (row.sessionId === executorSessionId || isTerminalSessionState(row.state)) continue;
+      if (row.sessionId === except) continue;
+      if (strategySessionId && (await participantsOf(row.sessionId)).has(strategySessionId)) {
+        throw new Error('strategy-already-linked');
+      }
+      if (!agents.length || isTerminalSessionState(row.state)) continue;
       const current = await linkStateOf(row.sessionId);
       if (current?.agents.some(agent => agents.includes(agent))) throw new Error('agent-already-linked');
+    }
+  });
+
+  async function checkMembership(executorSessionId: string, agents: readonly string[], strategySessionId?: string) {
+    if (!agents.length && !strategySessionId) return;
+    for (const [root, check] of stores) {
+      await check(root === storeRoot ? executorSessionId : undefined, agents, strategySessionId);
     }
   }
 
@@ -444,7 +465,7 @@ export function createExecutorSessionService(
   return {
     async create(header) {
       return registering(async () => {
-        await checkAgents(header.sessionId, header.agents);
+        await checkMembership(header.sessionId, header.agents);
         const handle = await createExecutorSession({ header, persistence: options.persistence });
         handles.set(handle.id, handle);
         gates.set(handle.id, gateOfHeader(header));
@@ -563,11 +584,7 @@ export function createExecutorSessionService(
         const strategy = strategyLink(participant);
         const strategySessionId = strategy.strategySessionId;
         return registering(async () => {
-          for (const row of await options.persistence.list()) {
-            if (row.sessionId !== executorSessionId && (await participantsOf(row.sessionId)).has(strategySessionId)) {
-              throw new Error('strategy-already-linked');
-            }
-          }
+          await checkMembership(executorSessionId, [], strategySessionId);
           return serialized(executorSessionId, async () => {
             const handle = await openOnce(executorSessionId);
             if (!handle || stoppingIds.has(executorSessionId) || isTerminalSessionState(handle.state)) return false;
@@ -590,12 +607,15 @@ export function createExecutorSessionService(
           });
         });
       }
+      if (participant.kind !== 'agent' || typeof participant.agentSessionId !== 'string' || !participant.agentSessionId.trim()) {
+        throw new Error('invalid agent');
+      }
       const { agentSessionId } = participant;
       // 空 id 会被 payload guard 拒绝，提前退；stop 已开始时也不写。
       if (!agentSessionId || stoppingIds.has(executorSessionId)) return false;
       return registering(() => serialized(executorSessionId, async () => {
         if (stoppingIds.has(executorSessionId)) return false;
-        await checkAgents(executorSessionId, [agentSessionId]);
+        await checkMembership(executorSessionId, [agentSessionId]);
         const current = await linkStateOf(executorSessionId);
         if (current === undefined || isTerminalSessionState(current.state)) return false;
         // 已打开的 agent 不再重复写 opened：fold 是追加语义，重复会变成两条 opened 一条 closed。
@@ -627,7 +647,7 @@ export function createExecutorSessionService(
           return true;
         });
       }
-      if (participant !== undefined && (participant.kind !== 'agent' || !participant.agentSessionId)) throw new Error('invalid agent');
+      if (participant !== undefined && (participant.kind !== 'agent' || typeof participant.agentSessionId !== 'string' || !participant.agentSessionId.trim())) throw new Error('invalid agent');
       const agentSessionId = participant?.agentSessionId;
       if (agentSessionId === '' || stoppingIds.has(executorSessionId)) return false;
       return serialized(executorSessionId, async () => {

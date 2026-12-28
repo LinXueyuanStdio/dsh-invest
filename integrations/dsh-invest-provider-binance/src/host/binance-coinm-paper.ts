@@ -690,7 +690,6 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     selectable: true,
 
     /* paper 不向交易所写保证金/持仓模式；由 account/config 事件记录，票据和视图立即生效。 */
-    async configureAccount(): Promise<void> {},
 
     async riskNotional(ticker, _side, qty) {
       return coinmNotional(qty, (await contractFilters(binanceCoinmSymbol(ticker))).contractSize);

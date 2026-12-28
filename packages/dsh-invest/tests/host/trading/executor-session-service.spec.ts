@@ -17,7 +17,7 @@ import {
   createJsonlExecutorSessionPersistence,
   type ExecutorSessionWarning,
 } from 'dsh-invest-executor-session-persistence-jsonl';
-import { createExecutorSessionService } from '../../../src/host/trading/executor-session-service.ts';
+import { createExecutorMembership, createExecutorSessionService } from '../../../src/host/trading/executor-session-service.ts';
 
 const NOW = 1762596181000;
 
@@ -528,4 +528,38 @@ test('shared strategy and agent membership is exclusive across sessions, revocat
   const reopened = createExecutorSessionService({ persistence });
   await expect(reopened.link('exs_a', strategy)).rejects.toThrow('strategy-revoked');
   await reopened.dispose();
+});
+
+test('one host serializes participant claims across stores even for identical executor session names', async () => {
+  const host = createExecutorMembership();
+  async function openStore(root: string) {
+    const { persistence } = await setup();
+    const service = createExecutorSessionService({ persistence, membership: { root, host } });
+    const handle = await service.create(header('exs_equal'));
+    await service.append(handle, pending('session/created', { by: 'host' }));
+    await service.append(handle, pending('session/started', { by: 'host' }));
+    return service;
+  }
+  const first = await openStore('workspace');
+  const second = await openStore('global');
+  const agent = { kind: 'agent', agentSessionId: 'a1' } as const;
+  const strategy = { kind: 'strategy', strategySessionId: 's1', strategyId: 'sample', version: 'abc', expectedMode: 'paper' } as const;
+  for (const participant of [agent, strategy]) {
+    const results = await Promise.allSettled([first.link('exs_equal', participant), second.link('exs_equal', participant)]);
+    expect(results[0]).toEqual({ status: 'fulfilled', value: true });
+    expect(results[1]).toMatchObject({ status: 'rejected' });
+  }
+  await first.unlink('exs_equal', agent);
+  expect(await second.link('exs_equal', agent)).toBe(true);
+  await expect(first.link('exs_equal', agent)).rejects.toThrow('agent-already-linked');
+});
+
+test.each(['testnet', 'live'] as const)('rejects a mismatched strategy declaration before linking to %s', async mode => {
+  const { service } = await setup();
+  const base = header('exs_modes');
+  const handle = await service.create({ ...base, accounts: base.accounts.map(account => ({ ...account, mode })) });
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  const strategy = { kind: 'strategy', strategySessionId: 'external', strategyId: 'test', version: '1' } as const;
+  await expect(service.link(handle.id, { ...strategy, expectedMode: 'paper' })).rejects.toThrow('executor-mode-mismatch');
+  expect(await service.link(handle.id, { ...strategy, expectedMode: mode })).toBe(true);
 });

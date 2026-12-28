@@ -1,6 +1,6 @@
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import type { InvestActionInfo } from 'dsh-invest';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -256,7 +256,7 @@ it('--workspace 同时决定发现用的 workspace 与派发的 cwd', async () =
   );
 
   expect(code).toBe(0);
-  expect(posts[0]?.body.cwd).toBe('/tmp/other-workspace');
+  expect(posts[0]?.body.cwd).toBe(resolve(io.cwd, '/tmp/other-workspace'));
 });
 
 it('wire 失败在 --json 下把失败信封写 stderr，stdout 为空', async () => {
@@ -400,11 +400,10 @@ it('自起的宿主收到 SIGTERM 时先被收掉，再按惯例退出 143', asy
   const dir = await mkdtemp(join(tmpdir(), 'dsh-cli-main-signal-'));
   tempDirs.push(dir);
   const pidFile = join(dir, 'host.pid');
-  const bin = join(dir, 'dsh');
+  const script = join(dir, 'dsh.cjs');
   await writeFile(
-    bin,
-    `#!/usr/bin/env node
-const { writeFileSync, mkdirSync } = require('node:fs');
+    script,
+    `const { writeFileSync, mkdirSync } = require('node:fs');
 writeFileSync(process.env.DSH_SPAWN_PID_FILE, String(process.pid));
 mkdirSync(process.env.DSH_HOME + '/invest/hosts', { recursive: true });
 writeFileSync(process.env.DSH_HOME + '/invest/hosts/' + process.pid + '.json', JSON.stringify({
@@ -431,7 +430,8 @@ setInterval(() => {}, 1000);
   const spawnHost: SpawnHost = async (options) => {
     const host = await spawnRealHost({
       ...options,
-      bin,
+      bin: process.execPath,
+      profile: script,
       env: { ...options.env, DSH_SPAWN_PID_FILE: pidFile },
     });
     childPid = host.pid;
@@ -452,7 +452,6 @@ setInterval(() => {}, 1000);
   };
 
   const { io } = capture({
-    // 真 spawn 需要完整的 PATH（假 dsh 的 shebang 是 `/usr/bin/env node`）。
     env: { ...process.env, DSH_HOME: dir, DSH_WEB_URL: '', DSH_INVEST_URL: '', DSH_INVEST_TOKEN: '' },
     spawnHost,
     fetchImpl,
@@ -465,7 +464,8 @@ setInterval(() => {}, 1000);
 
     process.emit('SIGTERM');
 
-    await waitFor(() => !isAlive(childPid));
+    await waitFor(() => exitCodes.length > 0);
+    expect(isAlive(childPid)).toBe(false);
     expect(exitCodes).toEqual([143]);
   } finally {
     // 放行命令，让它走完 finally：正常结束必须把三个监听都摘掉。

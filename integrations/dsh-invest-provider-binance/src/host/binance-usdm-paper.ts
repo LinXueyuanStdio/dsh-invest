@@ -674,7 +674,6 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     selectable: true,
 
     /* paper 不向交易所写保证金/持仓模式；由 account/config 事件记录，票据和视图立即生效。 */
-    async configureAccount(): Promise<void> {},
 
     async orderForm(input) {
       const symbol = upstreamTickerOf({ ticker: input.ticker, market: LINEAR_MARKET });
