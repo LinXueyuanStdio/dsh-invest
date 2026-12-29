@@ -76,6 +76,20 @@ function client(replies: { catalog?: Reply[]; traces?: Reply[]; stats?: Reply[] 
       const reply = statsQueue.shift() ?? { ok: true, status: 200, body: SUMMARY };
       return { ok: reply.ok, status: reply.status, json: async () => reply.body };
     }
+    if (url.includes('/action-traces') && !traceQueue.length) {
+      const params = new URL(url, 'http://localhost').searchParams;
+      const action = params.get('action');
+      const outcome = params.get('outcome');
+      const search = params.get('search');
+      if (search || outcome || action) {
+        const matches = TRACES.traces.filter(trace => (!action || trace.action === action)
+          && (!search || trace.code === search));
+        const counts = { total: matches.length, ok: 0, failed: 0, rejected: 0 };
+        for (const trace of matches) counts[trace.outcome as 'ok' | 'failed' | 'rejected']++;
+        const traces = matches.filter(trace => !outcome || trace.outcome === outcome);
+        return { ok: true, status: 200, json: async () => ({ ...TRACES, traces, counts }) };
+      }
+    }
     const queue = url.includes('/action-traces') ? traceQueue : catalogQueue;
     const reply = queue.shift() ?? (url.includes('/action-traces')
       ? { ok: true, status: 200, body: TRACES }
@@ -424,14 +438,20 @@ describe('动作页签', () => {
   });
 
   it('动作事件可搜索并按天分组', async () => {
-    const { fetchImpl } = client();
+    vi.useFakeTimers();
+    const { fetchImpl, calls } = client();
     const tree = render(fetchImpl);
     await settle();
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     const traceSearch = tree.query('[data-trace-search]') as HTMLInputElement;
+    setValue.call(traceSearch, 'tim');
+    await act(async () => { traceSearch.dispatchEvent(new Event('input', { bubbles: true })); });
     setValue.call(traceSearch, 'timeout');
     await act(async () => { traceSearch.dispatchEvent(new Event('input', { bubbles: true })); });
-    await settle();
+    expect(calls.some(url => url.includes('search='))).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(210); });
+    expect(calls.filter(url => url.includes('search='))).toHaveLength(1);
+    expect(calls.at(-1)).toContain('search=timeout');
     expect(tree.queryAll('[data-section="actions-events"] [data-trace]')).toHaveLength(1);
     expect(tree.query('[data-section="actions-events"] [data-trace]')?.getAttribute('data-trace')).toBe('page.screenshot');
     tree.unmount();
@@ -531,13 +551,16 @@ describe('动作页签', () => {
     expect(tree.queryAll('[data-catalog-row]').length).toBeGreaterThan(1);
     await click(tree.query('[data-catalog-sort="calls"]') as HTMLElement);
     expect(tree.query('[data-catalog-sort="calls"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(tree.query('[data-trace-filter="all"]')?.textContent).toContain('4');
+    expect(tree.query('[data-trace-filter="all"]')?.textContent).toContain('400');
     tree.unmount();
   });
 
   it('全成功时点「失败」说没有匹配，而不是说没有调用', async () => {
     const okTrace = { at: NOW - 1_000, action: 'chart.run_script', meta: false, outcome: 'ok', ms: 5, argKeys: [] };
-    const { fetchImpl } = client({ traces: [{ ok: true, status: 200, body: { ...TRACES, traces: [okTrace], total: 1 } }] });
+    const { fetchImpl } = client({ traces: [
+      { ok: true, status: 200, body: { ...TRACES, traces: [okTrace] } },
+      { ok: true, status: 200, body: { ...TRACES, traces: [], counts: { total: 1, ok: 1, rejected: 0, failed: 0 } } },
+    ] });
     const tree = render(fetchImpl);
     await settle();
     await click(tree.query('[data-trace-filter="failed"]')!);
@@ -561,6 +584,49 @@ describe('动作页签', () => {
     const tree = render(fetchImpl);
     await settle();
     expect(tree.text()).toContain('这个会话还没有调用记录');
+    tree.unmount();
+  });
+
+  it('resets an old cursor on search, outcome and latency picks, then pages within those filters', async () => {
+    vi.useFakeTimers();
+    const page = (action: string, seq: number, counts?: { total: number; failed: number; rejected: number; ok: number }) => ({
+      ok: true, status: 200, body: {
+        executorSessionId: 'es_1', traces: [{ ...TRACES.traces[2], seq, action }], counts, nextBeforeSeq: seq,
+      },
+    });
+    const counts = { total: 513, ok: 200, rejected: 13, failed: 300 };
+    const { calls, fetchImpl } = client({ traces: [
+      page('newer', 1000), page('older', 900), page('off.page', 800, counts), page('off.page', 700, counts),
+      page('page.screenshot', 650, counts), page('page.screenshot', 600, counts), page('off.page', 500, counts),
+    ] });
+    const tree = render(fetchImpl);
+    await settle();
+    await click(tree.query('[data-page-older]')!);
+    const input = tree.query('[data-trace-search]') as HTMLInputElement;
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'timeout');
+    await act(async () => { input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(210); });
+    expect(document.activeElement).toBe(input);
+    expect(calls.at(-1)).toContain('&search=timeout');
+    expect(calls.at(-1)).not.toContain('Seq=');
+    expect(tree.query('[data-trace="off.page"]')).not.toBeNull();
+    expect(tree.query('[data-trace-filter="all"]')?.textContent).toContain('513');
+    expect(tree.query('[data-trace-filter="failed"]')?.textContent).toContain('300');
+    await click(tree.query('[data-trace-filter="failed"]')!);
+    expect(calls.at(-1)).toContain('search=timeout&outcome=failed');
+    const slice = tree.queryAll('[data-section="latency"] .dsh-invest-executor-context-act-slice')
+      .find(row => row.textContent?.includes('page.screenshot'))!;
+    await click(slice);
+    expect(calls.at(-1)).toContain('search=timeout&action=page.screenshot&outcome=failed');
+    expect(tree.query('[data-trace="page.screenshot"]')).not.toBeNull();
+    await click(tree.query('[data-page-older]')!);
+    expect(calls.at(-1)).toContain('beforeSeq=650&search=timeout&action=page.screenshot&outcome=failed');
+    await click(tree.query('[data-action-filter-clear]')!);
+    expect(calls.at(-1)).toContain('search=timeout&outcome=failed');
+    expect(calls.at(-1)).not.toContain('Seq=');
+    expect(calls.filter(url => url.includes('view=stats'))).toHaveLength(1);
+    expect(tree.query('[data-kpi="calls"]')?.textContent).toContain('400');
     tree.unmount();
   });
 

@@ -109,6 +109,24 @@ it('filters before limiting, isolates workspaces, executor targets and same-name
   expect((await read('executorSessionId=es_one&range=5m&sessionId=same')).traces).toEqual([]);
 });
 
+it('applies combined event predicates before limiting and keeps statistics unfiltered', async () => {
+  const { source, read } = await fixture();
+  const record = await source.beginAgent('same');
+  const entry = { action: 'chart.open', sessionId: 'same', at: Date.now(), ms: 2, meta: false, argKeys: ['ticker'] };
+  await record({ ...entry, outcome: 'failed', code: 'E_EMPTY' });
+  await record({ ...entry, outcome: 'ok' });
+  await record({ ...entry, action: 'chart.close', outcome: 'failed' });
+  const scope = 'executorSessionId=es_one&sessionId=same&range=5m';
+  const result = await read(scope + '&action=chart.open&outcome=failed&search=ICK&limit=1');
+  expect(result).toMatchObject({ status: 200, counts: { total: 2, failed: 1, rejected: 0, ok: 1 },
+    traces: [{ seq: 1, code: 'E_EMPTY' }] });
+  expect(result.nextBeforeSeq).toBeUndefined();
+  expect(await read(scope + '&view=stats')).toMatchObject({ statistics: { current: { total: 3 } } });
+  for (const bad of ['outcome=unknown', 'action=', 'action=a&action=b', 'search=%00', 'search=a&search=b', 'view=stats&search=x']) {
+    expect((await read(scope + '&' + bad)).status).toBe(400);
+  }
+});
+
 it('pins a slow call to its original session and retains its history after unlink', async () => {
   const { source, writer, read } = await fixture();
   const record = await source.beginAgent('same');

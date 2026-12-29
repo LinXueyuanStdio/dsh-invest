@@ -6,7 +6,7 @@
  */
 
 import type { ActionView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import type { ActionCatalogEntry, ActionTrace } from './action-catalog.ts';
+import type { ActionCatalogEntry, ActionTraceOutcome } from './action-catalog.ts';
 
 /** 一组 Compose 动作（同一个 executor，或 compose 级）。 */
 export interface ComposeActionGroup {
@@ -301,15 +301,4 @@ export function mergeBuckets(source: readonly LatencyBucket[], count: number): r
 
 export type { TraceRange } from './action-catalog.ts';
 
-/**
- * 痕迹筛选：异常 = 未完成 + 失败。
- * @param traces - 新到旧。
- * @param filter - 全部/异常。
- * @returns 过滤后的痕迹。
- */
-export type TraceFilter = 'all' | 'ok' | 'rejected' | 'failed';
-
-export function filterTraces(traces: readonly ActionTrace[], filter: TraceFilter): readonly ActionTrace[] {
-  if (filter === 'all') return traces;
-  return traces.filter((entry) => entry.outcome === filter);
-}
+export type TraceFilter = 'all' | ActionTraceOutcome;

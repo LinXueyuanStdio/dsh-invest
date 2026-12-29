@@ -144,6 +144,18 @@ CREATE TABLE IF NOT EXISTS action_call (
 CREATE INDEX IF NOT EXISTS action_call_caller ON action_call(kind, caller, seq);
 CREATE INDEX IF NOT EXISTS action_call_time ON action_call(json_extract(body,'$.at'));
 CREATE INDEX IF NOT EXISTS action_call_caller_time ON action_call(kind,caller,json_extract(body,'$.at'));
+CREATE TABLE IF NOT EXISTS action_call_pattern (
+  pattern INTEGER PRIMARY KEY,
+  kind INTEGER NOT NULL, caller TEXT NOT NULL, action TEXT NOT NULL, outcome TEXT NOT NULL,
+  terms TEXT NOT NULL, n INTEGER NOT NULL,
+  UNIQUE(kind, caller, action, outcome, terms)
+);
+CREATE INDEX IF NOT EXISTS action_call_action ON action_call_pattern(action, outcome);
+CREATE TABLE IF NOT EXISTS action_call_hit (
+  pattern INTEGER NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY(pattern, seq)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS action_call_hit_time ON action_call_hit(pattern, at);
 CREATE TABLE IF NOT EXISTS action_call_summary (
   unit INTEGER NOT NULL, slot INTEGER NOT NULL, kind INTEGER NOT NULL, caller TEXT NOT NULL,
   action TEXT NOT NULL, outcome TEXT NOT NULL, ms INTEGER NOT NULL, n INTEGER NOT NULL,
@@ -630,6 +642,21 @@ export function createSqliteExecutorSessionPersistence(
     return store.calls;
   }
 
+  async function readJournal<T extends object>(
+    executorSessionId: string,
+    read: (journal: ReturnType<typeof createCallJournal>, target?: number) => T | number,
+  ): Promise<T> {
+    await ensureMigration();
+    let result = read(journalFor(executorSessionId));
+    while (typeof result === 'number') {
+      // A sequence means more index batches remain. Release the event loop
+      // and reacquire the session because the LRU may close an idle handle.
+      await new Promise<void>(resolve => setImmediate(resolve));
+      result = read(journalFor(executorSessionId), result);
+    }
+    return result;
+  }
+
   function makeWriter(
     statements: Statements,
     database: DatabaseSync,
@@ -715,19 +742,11 @@ export function createSqliteExecutorSessionPersistence(
       await ensureMigration();
       journalFor(executorSessionId).append(call);
     },
-    async readCalls(executorSessionId, query) {
-      await ensureMigration();
-      return journalFor(executorSessionId).page(query);
+    readCalls(executorSessionId, query) {
+      return readJournal(executorSessionId, (journal, target) => journal.page(query, target));
     },
-    async callStatistics(executorSessionId, query) {
-      await ensureMigration();
-      let result = journalFor(executorSessionId).statistics(query);
-      while (typeof result === 'number') {
-        // Reacquire after yielding: the LRU may have closed an idle session.
-        await new Promise<void>(resolve => setImmediate(resolve));
-        result = journalFor(executorSessionId).statistics(query, result);
-      }
-      return result;
+    callStatistics(executorSessionId, query) {
+      return readJournal(executorSessionId, (journal, target) => journal.statistics(query, target));
     },
     closeIdle() {
       for (const [file, store] of stores) {

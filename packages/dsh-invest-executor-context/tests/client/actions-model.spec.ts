@@ -8,7 +8,6 @@ import {
   composeActionGroups,
   actionStatsOf,
   filterCatalog,
-  filterTraces,
   mergeBuckets,
   sortedLatencySlices,
   schemaParamsOf,
@@ -110,18 +109,5 @@ describe('actions model', () => {
     ];
     expect(sortCatalog(actions, 'calls', new Map([['a.one', 1], ['b.two', 2]])).map((a) => a.name)).toEqual(['b.two', 'a.one', 'c.three']);
     expect(sortCatalog(actions, 'side', new Map()).map((a) => a.name)).toEqual(['a.one', 'c.three', 'b.two']);
-  });
-
-  test('trace filters select one outcome at a time', () => {
-    const base = { at: 1, action: 'a', meta: false, ms: 1, argKeys: [] };
-    const traces = [
-      { ...base, outcome: 'ok' as const },
-      { ...base, outcome: 'rejected' as const, code: 'bad-args' },
-      { ...base, outcome: 'failed' as const, code: 'timeout' },
-    ];
-    expect(filterTraces(traces, 'rejected').map((entry) => entry.outcome)).toEqual(['rejected']);
-    expect(filterTraces(traces, 'failed').map((entry) => entry.outcome)).toEqual(['failed']);
-    expect(filterTraces(traces, 'ok').map((entry) => entry.outcome)).toEqual(['ok']);
-    expect(filterTraces(traces, 'all')).toHaveLength(3);
   });
 });

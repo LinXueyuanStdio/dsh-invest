@@ -5899,7 +5899,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           lock: existing('session.lock'),
           files: [...files].sort(),
           schema: {
-            tables: ['session', 'event', 'checkpoint', 'meta', 'action_call', 'action_call_summary'],
+            tables: ['session', 'event', 'checkpoint', 'meta', 'action_call', 'action_call_summary', 'action_call_pattern', 'action_call_hit'],
             event: { table: 'event', columns: ['session_id', 'seq', 'at', 'type', 'body'], body: '一行 JSON 事件' },
             session: { table: 'session', columns: ['session_id', 'header', 'state', 'last_seq', 'title'] },
           },

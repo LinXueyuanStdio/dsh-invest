@@ -103,6 +103,10 @@ export interface CallStatistics {
 }
 
 export interface ExecutorCallQuery {
+  /** Event list only. Matching precedes cursor pagination. */
+  readonly search?: string;
+  readonly action?: string;
+  readonly outcome?: ExecutorCall['outcome'];
   readonly since?: number;
   readonly until?: number;
   readonly participant?: Pick<ExecutorCall, 'kind' | 'caller'>;
@@ -114,6 +118,8 @@ export interface ExecutorCallQuery {
 }
 
 export interface ExecutorCallPage {
+  /** Outcome totals for the search and action, before outcome or cursor selection. */
+  readonly counts?: Pick<CallMetrics, 'total' | 'ok' | 'failed' | 'rejected'>;
   readonly calls: readonly (ExecutorCall & { readonly seq: number })[];
   readonly nextBeforeSeq?: number;
   readonly nextAfterSeq?: number;

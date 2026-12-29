@@ -357,6 +357,54 @@ describe('session call history', () => {
     await writer.close();
   });
 
+  test('matches the entire session before bidirectional paging and counts outcomes independently of the cursor', async () => {
+    const directory = await root();
+    const store = createSqliteExecutorSessionPersistence({ root: directory });
+    const writer = await store.create(sampleHeader('search'));
+    const participant = { kind: 'strategy', caller: 'Älpha同名' } as const;
+    const match = { ...sample, ...participant, action: 'executor.submit', operation: 'Order.Cancel',
+      argKeys: ['orderId', 'qty'], outcome: 'failed' as const, code: 'E_%err' };
+    for (let seq = 1; seq <= 3200; seq++) {
+      if (seq % 500 === 0) await store.appendCall('search', { ...match, at: seq });
+      else await store.appendCall('search', { ...sample, at: seq });
+    }
+    await store.appendCall('search', { ...match, kind: 'agent', at: 1050 });
+    await store.appendCall('search', { ...match, at: 1250, outcome: 'ok' });
+    await store.appendCall('search', { ...match, at: 1500, action: 'executor.submit_batch' });
+    await store.appendCall('search', { ...match, at: 1600, outcome: 'rejected' });
+    const query = { participant, since: 1000, until: 2500, action: match.action,
+      search: '  oRDER.CaN  ', outcome: 'failed' as const, limit: 2 };
+    const [first, other] = await Promise.all([
+      store.readCalls('search', query), store.readCalls('search', { search: 'E_%' }),
+    ]);
+    expect(other.counts).toEqual({ total: 10, ok: 1, rejected: 1, failed: 8 });
+    expect(first.counts).toEqual({ total: 6, ok: 1, rejected: 1, failed: 4 });
+    expect(first.calls.map(row => row.seq)).toEqual([2500, 2000]);
+    expect(first.nextBeforeSeq).toBe(2000);
+    await store.appendCall('search', { ...match, at: 1234 });
+    const older = await store.readCalls('search', { ...query, beforeSeq: first.nextBeforeSeq });
+    expect(older.calls.map(row => row.seq)).toEqual([1500, 1000]);
+    expect(older.counts).toMatchObject({ total: 7, failed: 5 });
+    expect(older.nextBeforeSeq).toBeUndefined();
+    const newer = await store.readCalls('search', { ...query, afterSeq: older.nextAfterSeq });
+    expect(newer.calls).toEqual(first.calls);
+    expect(newer.nextAfterSeq).toBe(2500);
+    await writer.close();
+    store.closeIdle();
+    const fresh = createSqliteExecutorSessionPersistence({ root: directory });
+    for (const search of ['äLPHA', '同', 'ID', 'submit', '_%', '"name":', 'err']) {
+      const page = await fresh.readCalls('search', { ...query, search });
+      expect(page.calls.map(row => row.seq)).toEqual([3205, 2500]);
+      expect(page.counts).toEqual(newer.counts);
+    }
+    for (const search of ['idqty', '*', '_X', 'private', 'failed']) {
+      expect((await fresh.readCalls('search', { search })).calls).toEqual([]);
+    }
+    expect((await fresh.readCalls('search', { action: 'executor.submit' })).counts?.total).toBe(10);
+    expect((await fresh.readCalls('search', { outcome: 'ok', search: 'qty' })).calls.map(c => c.seq)).toEqual([3202]);
+    expect((await fresh.callStatistics('search', {})).current.total).toBe(3205);
+  });
+
   test('drains short batches without a reader and upgrades databases without altering event history', async () => {
     const directory = await root();
     const store = createSqliteExecutorSessionPersistence({ root: directory });

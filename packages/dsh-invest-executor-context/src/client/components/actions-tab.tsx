@@ -20,6 +20,7 @@ import {
   type ActionTrace,
   type ActionTraceData,
   type TraceCursor,
+  type TraceCounts,
   type TraceScope,
   type FetchLike,
 } from '../action-catalog.ts';
@@ -29,7 +30,6 @@ import {
   composeActionGroups,
   filterCatalog,
   sortCatalog,
-  filterTraces,
   sortedLatencySlices,
   schemaParamsOf,
   type CatalogSort,
@@ -204,17 +204,6 @@ function downloadJson(name: string, body: string): void {
   URL.revokeObjectURL(url);
 }
 
-function traceMatchesQuery(trace: ActionTrace, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === '') return true;
-  return trace.action.toLowerCase().includes(needle)
-    || (trace.sessionId ?? '').toLowerCase().includes(needle)
-    || (trace.strategySessionId ?? '').toLowerCase().includes(needle)
-    || trace.argKeys.some(key => key.toLowerCase().includes(needle))
-    || (trace.payload ?? '').toLowerCase().includes(needle)
-    || (trace.code ?? '').toLowerCase().includes(needle);
-}
-
 function formatTime(at: number, locale: string): string {
   try {
     return new Date(at).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', { hour12: false });
@@ -370,6 +359,7 @@ function ActionSearch({ scope, query, onQuery, t }: {
       <input
         className="dsh-invest-executor-context-act-search"
         data-catalog-search={scope === 'catalog' || undefined}
+        maxLength={scope === 'trace' ? 512 : undefined}
         data-trace-search={scope === 'trace' || undefined}
         data-compose-search={scope === 'compose' || undefined}
         value={query}
@@ -1216,6 +1206,8 @@ function TrendCard({
 
 function ActionEventsCard({
   pager,
+  counts,
+  pageKey,
   showCaller,
   traces,
   loading,
@@ -1235,6 +1227,8 @@ function ActionEventsCard({
 }: {
   readonly traces: readonly ActionTrace[];
   readonly pager: ReactNode;
+  readonly counts: TraceCounts | undefined;
+  readonly pageKey: number;
   readonly showCaller: boolean;
   readonly loading: boolean;
   readonly filter: TraceFilter;
@@ -1254,17 +1248,15 @@ function ActionEventsCard({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [copied, setCopied] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const scoped = actionFilter === null ? traces : traces.filter((entry) => entry.action === actionFilter);
-  const searched = scoped.filter((entry) => traceMatchesQuery(entry, query));
-  const filtered = filterTraces(searched, filter);
+  const matchedCount = counts?.[filter === 'all' ? 'total' : filter];
   const traceKey = useCallback((index: number): string => {
-    const entry = filtered[index];
+    const entry = traces[index];
     // A call's sequence stays stable as the head advances.
     return entry?.seq !== undefined ? String(entry.seq) : String(index);
-  }, [filtered]);
+  }, [traces]);
   const rowHeight = useCallback((): number => 26, []);
   const rowWindow = useSurfaceWindow(bodyRef, {
-    count: filtered.length,
+    count: traces.length,
     getKey: traceKey,
     estimateSize: rowHeight,
     overscan: 8,
@@ -1273,10 +1265,10 @@ function ActionEventsCard({
   });
   useEffect(() => { rowWindow.setActiveKey(null); }, [filter, actionFilter, traces]);
   useEffect(() => {
-    rowWindow.scrollToIndex(0);
-    // 只在筛选变化时回顶；scrollToIndex 的身份随窗口尺寸变化，不能进依赖。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actionFilter, filter, query, range]);
+    setExpanded(new Set());
+    // While a new page is loading the virtual list has no first row to seek.
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [actionFilter, filter, query, range, pageKey]);
   const toggle = (key: string): void => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -1286,14 +1278,14 @@ function ActionEventsCard({
     });
   };
   const copyVisible = (): void => {
-    const body = JSON.stringify(filtered, null, 2);
+    const body = JSON.stringify(traces, null, 2);
     void navigator.clipboard?.writeText(body).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1_500);
     }).catch(() => undefined);
   };
   const exportVisible = (): void => {
-    downloadJson('action-events.json', JSON.stringify(filtered, null, 2));
+    downloadJson('action-events.json', JSON.stringify(traces, null, 2));
   };
   const filters = (
     <div className="dsh-invest-executor-context-act-filters" role="group" aria-label={text(t, 'executor.actions.stats.outcomes')}>
@@ -1307,7 +1299,7 @@ function ActionEventsCard({
           onClick={() => onFilter(value)}
         >
           {value === 'all' ? text(t, 'executor.actions.debug.all') : text(t, `executor.actions.outcome.${value}`)}
-          <span className="dsh-invest-executor-context-act-filter-count">{filterTraces(searched, value).length}</span>
+          <span className="dsh-invest-executor-context-act-filter-count">{counts?.[value === 'all' ? 'total' : value] ?? '—'}</span>
         </button>
       ))}
       <button type="button" className="dsh-invest-executor-context-act-text-button" data-events-copy data-copied={copied || undefined} title={text(t, copied ? 'executor.actions.events.copied' : 'executor.actions.events.copy')} onClick={copyVisible}>
@@ -1323,7 +1315,7 @@ function ActionEventsCard({
       <CardHead
         icon={<IconActivity size={14} />}
         title={text(t, 'executor.actions.events.actionTitle')}
-        meta={text(t, 'executor.actions.events.count', { count: filtered.length })}
+        meta={matchedCount === undefined ? undefined : text(t, 'executor.actions.events.count', { count: matchedCount })}
       >
         {actionFilter === null ? null : (
           <button type="button" className="dsh-invest-executor-context-act-chip" data-action-filter-clear title={text(t, 'executor.actions.events.clear')} onClick={onClearAction}>
@@ -1339,17 +1331,15 @@ function ActionEventsCard({
           <SkeletonRows rows={4} />
         ) : error !== undefined ? (
           <CardError message={error} label={text(t, 'executor.actions.debug.tracesUnavailable')} t={t} onRetry={onRetry} />
-        ) : filtered.length === 0 ? (
+        ) : traces.length === 0 ? (
           <p className="dsh-invest-executor-context-act-empty" data-empty="traces">
-            {query !== ''
-              ? text(t, 'executor.actions.events.noMatch')
-              : actionFilter !== null
-              ? text(t, 'executor.actions.events.actionEmpty', { action: actionFilter })
-              : range !== 'all' && traces.length === 0
-                ? text(t, 'executor.actions.events.rangeEmpty')
-                : scoped.length > 0
-                  ? text(t, 'executor.actions.debug.noMatch')
-                  : text(t, 'executor.actions.debug.empty')}
+            {filter !== 'all' && counts?.total
+              ? text(t, 'executor.actions.debug.noMatch')
+              : query.trim()
+                ? text(t, 'executor.actions.events.noMatch')
+                : actionFilter !== null
+                  ? text(t, 'executor.actions.events.actionEmpty', { action: actionFilter })
+                  : text(t, range !== 'all' ? 'executor.actions.events.rangeEmpty' : 'executor.actions.debug.empty')}
           </p>
         ) : (
           <>
@@ -1358,14 +1348,14 @@ function ActionEventsCard({
               onKeyDown={rowWindow.onKeyDown}
             >
               {rowWindow.topPad > 0 ? <li className="dsh-invest-executor-context-act-vpad" style={{ height: rowWindow.topPad }} aria-hidden="true" /> : null}
-              {filtered.slice(rowWindow.from, rowWindow.to + 1).map((entry, offset) => {
+              {traces.slice(rowWindow.from, rowWindow.to + 1).map((entry, offset) => {
                 const index = rowWindow.from + offset;
                 const key = traceKey(index);
                 const caller = callerLabel(t, entry);
                 const callerSessionId = entry.strategySessionId ?? entry.sessionId ?? '';
                 const open = expanded.has(key);
                 const day = formatDay(entry.at, locale === 'zh' ? 'zh' : 'en');
-                const previous = index === 0 ? undefined : filtered[index - 1];
+                const previous = index === 0 ? undefined : traces[index - 1];
                 const showDay = previous === undefined || formatDay(previous.at, locale === 'zh' ? 'zh' : 'en') !== day;
                 return (
                   <li
@@ -1500,13 +1490,19 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
   const setQuery = (value: string): void => updateViewState({ query: value });
   const setSide = (value: 'all' | 'host' | 'client'): void => updateViewState({ side: value });
   const setSelected = (value: string | null): void => updateViewState({ selected: value });
-  const showEvents = (traceFilter: TraceFilter, actionFilter: string | null = null): void => {
-    updateViewState({ traceFilter, actionFilter, traceQuery: '' });
+  const search = traceQuery.trim();
+  const requestedSearch = useRef(search);
+  function changeEvents(outcome: TraceFilter, action: string | null, input: string): void {
+    if (cursor || outcome !== traceFilter || action !== actionFilter || input.trim() !== search) movePage();
+    updateViewState({ traceFilter: outcome, actionFilter: action, traceQuery: input });
+  }
+  const showEvents = (outcome: TraceFilter, action: string | null = null, input = ''): void => {
+    changeEvents(outcome, action, input);
     onPanel('monitor');
     requestAnimationFrame(() => eventPanel.current?.scrollIntoView?.({ block: 'nearest' }));
   };
-  const setTraceFilter = (value: TraceFilter): void => updateViewState({ traceFilter: value });
-  const setTraceQuery = (value: string): void => updateViewState({ traceQuery: value });
+  const setTraceFilter = (value: TraceFilter): void => changeEvents(value, actionFilter, traceQuery);
+  const setTraceQuery = (value: string): void => changeEvents(traceFilter, actionFilter, value);
   const setRange = (value: TraceRange): void => {
     if (range === value) return;
     setSummary({ status: 'loading' });
@@ -1540,7 +1536,11 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
     }
     const controller = new AbortController();
     setTraces((prev) => (prev.data === undefined ? { status: 'loading' } : { status: 'ready', data: prev.data }));
-    void fetchActionTraces(read, executorSessionId, readScope, controller.signal, 100, cursor, range).then((result) => {
+    const load = async () => {
+      requestedSearch.current = search;
+      const result = await fetchActionTraces(read, executorSessionId, readScope, controller.signal, 100, cursor, range, {
+        search, action: actionFilter, outcome: traceFilter,
+      });
       if (controller.signal.aborted) return;
       if (result.ok) setTraces({ status: 'ready', data: result.data });
       else {
@@ -1548,9 +1548,16 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
           ? { status: 'error', message: result.message }
           : { status: 'ready', data: prev.data, stale: true, message: result.message }));
       }
-    });
-    return () => controller.abort();
-  }, [read, executorSessionId, readScope, reload, eventTick, cursor, range]);
+    };
+    // Delay typing only. Paging, clearing and exact filters are immediate.
+    const delay = search && search !== requestedSearch.current;
+    const timer = delay ? setTimeout(() => void load(), 200) : undefined;
+    if (!delay) void load();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [read, executorSessionId, readScope, reload, eventTick, cursor, range, search, actionFilter, traceFilter]);
 
   useEffect(() => {
     if (!read || !readScope) {
@@ -1629,7 +1636,7 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
           dirty={dirty}
           t={t}
           onRange={setRange}
-          onReset={() => { setRange('all'); reset(); }}
+          onReset={() => { setRange('all'); changeEvents('all', null, ''); reset(); }}
           onRefresh={() => setReload((value) => value + 1)}
         />
         {stale ? <p className="dsh-invest-executor-context-act-notice" data-stale>{text(t, 'executor.actions.stale')}</p> : null}
@@ -1671,7 +1678,8 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
                       </div>
                     </nav>
                   )}
-                  key={cursor?.beforeSeq ?? -(cursor?.afterSeq ?? 0)}
+                  counts={actionFilter || traceQuery.trim() || traceFilter !== 'all' ? traces.data?.counts : statistics?.current}
+                  pageKey={cursor?.beforeSeq ?? -(cursor?.afterSeq ?? 0)}
                   loading={traces.status === 'loading'}
                   filter={traceFilter}
                   actionFilter={actionFilter}
@@ -1683,7 +1691,7 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
                   t={t}
                   onFilter={setTraceFilter}
                   onQuery={setTraceQuery}
-                  onClearAction={() => updateViewState({ actionFilter: null })}
+                  onClearAction={() => changeEvents(traceFilter, null, traceQuery)}
                   onRetry={retry}
                   onHoverAction={setHoveredAction}
                 />
@@ -1702,7 +1710,7 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
                 t={t}
                 onSort={setLatencySort}
                 onHoverAction={setHoveredAction}
-                onPickAction={action => showEvents('all', actionFilter === action ? null : action)}
+                onPickAction={action => showEvents(traceFilter, actionFilter === action ? null : action, traceQuery)}
                 onRetry={retry}
               />
             ) : null}

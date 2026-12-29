@@ -1,3 +1,4 @@
+import { createCallSearch } from './call-search.ts';
 import { createCallStatistics } from './call-statistics.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ExecutorCall, ExecutorCallPage, ExecutorCallQuery } from 'dsh-invest-executor-session-persistence';
@@ -55,38 +56,52 @@ export function createCallJournal(database: DatabaseSync, warn: (message: string
     }, 25);
   }
 
-  function page(query: ExecutorCallQuery): ExecutorCallPage {
-    flush();
+  let search: ReturnType<typeof createCallSearch> | undefined;
+
+  function page(query: ExecutorCallQuery, target?: number): ExecutorCallPage | number {
+    if (target === undefined) flush();
     const ascending = query.afterSeq !== undefined;
     const cursor = query.afterSeq ?? query.beforeSeq ?? Number.MAX_SAFE_INTEGER;
     const limit = Math.min(200, Math.max(1, Math.trunc(query.limit ?? 100)));
     if (!Number.isSafeInteger(cursor) || cursor < 1 || !Number.isSafeInteger(limit)
       || (ascending && query.beforeSeq !== undefined)) throw new RangeError('invalid call page');
     function fetchPage(statements: typeof older, ...time: number[]) {
-      const rows = query.participant
+      return query.participant
         ? statements.byCaller.all(...time, query.participant.kind === 'agent' ? 0 : 1, query.participant.caller, cursor, limit + 1)
         : statements.history.all(...time, cursor, limit + 1);
+    }
+    function decode(rows: ReturnType<typeof fetchPage>) {
       return rows.map(row => ({
         ...JSON.parse(String(row['body'])) as ExecutorCall,
         seq: Number(row['seq']), kind: row['kind'] === 0 ? 'agent' as const : 'strategy' as const,
         caller: String(row['caller']),
       }));
     }
-    // Usually the entire adjacent page is inside the window. Seek by sequence
-    // first to avoid sorting an entire busy window on every page turn.
-    let calls = fetchPage(ascending ? newer : older);
-    if (query.since !== undefined) {
-      const since = query.since, until = query.until ?? Number.MAX_SAFE_INTEGER;
-      if (calls.some(call => call.at < since || call.at > until)) {
-        // Calls complete out of order, so crossing a boundary cannot stop the search.
-        calls = fetchPage(ascending ? newerInRange : olderInRange, since, until);
+    let counts: ExecutorCallPage['counts'];
+    let calls: ReturnType<typeof decode>;
+    if (query.action || query.outcome || query.search?.trim()) {
+      search ??= createCallSearch(database);
+      const result = search(query, cursor, limit, target);
+      if (typeof result === 'number') return result;
+      counts = result.counts;
+      calls = decode(result.rows);
+    } else {
+      // Usually the adjacent page is entirely in range. Seek by sequence
+      // first to avoid sorting an entire busy window on every page turn.
+      calls = decode(fetchPage(ascending ? newer : older));
+      if (query.since !== undefined) {
+        const since = query.since, until = query.until ?? Number.MAX_SAFE_INTEGER;
+        if (calls.some(call => call.at < since || call.at > until)) {
+          // Calls can complete out of order. A boundary cannot stop the search.
+          calls = decode(fetchPage(ascending ? newerInRange : olderInRange, since, until));
+        }
       }
     }
     const more = calls.length > limit;
     if (more) calls.pop();
     if (ascending) calls.reverse();
     return {
-      calls,
+      calls, counts,
       ...(calls.length && (ascending || more) ? { nextBeforeSeq: calls.at(-1)!.seq } : {}),
       ...(calls.length && (ascending ? more : query.beforeSeq !== undefined) ? { nextAfterSeq: calls[0]!.seq } : {}),
     };

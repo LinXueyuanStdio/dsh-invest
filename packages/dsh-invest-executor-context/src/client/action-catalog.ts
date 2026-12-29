@@ -97,7 +97,16 @@ export interface TraceCursor {
   readonly afterSeq?: number;
 }
 
+export interface TraceFilters {
+  readonly search?: string;
+  readonly action?: string | null;
+  readonly outcome?: ActionTraceOutcome | 'all';
+}
+
+export type TraceCounts = Pick<CallMetrics, 'total' | 'ok' | 'rejected' | 'failed'>;
+
 export interface ActionTraceData {
+  readonly counts?: TraceCounts;
   readonly traces: readonly ActionTrace[];
   readonly nextBeforeSeq?: number;
   readonly nextAfterSeq?: number;
@@ -167,6 +176,7 @@ export async function fetchActionCatalog(
  * @param limit - 单页最多条数。
  * @param cursor - 排他的会话调用序号。
  * @param range - 在分页前限定时间范围。
+ * @param filters - 仅限定动作事件的搜索、动作和调用结果。
  * @returns 痕迹或可读失败。
  */
 export async function fetchActionTraces(
@@ -177,6 +187,7 @@ export async function fetchActionTraces(
   limit = 100,
   cursor?: TraceCursor,
   range: TraceRange = 'all',
+  filters: TraceFilters = {},
 ): Promise<ReadResult<ActionTraceData>> {
   if (!executorSessionId.trim()) return { ok: false, message: '缺少执行会话' };
   const body = await readJson(fetchImpl, urlOf('/dsh-invest/action-traces', [
@@ -187,17 +198,25 @@ export async function fetchActionTraces(
     ['beforeSeq', cursor?.beforeSeq],
     ['afterSeq', cursor?.afterSeq],
     ['range', range === 'all' ? undefined : range],
+    ['search', filters.search?.trim()],
+    ['action', filters.action ?? undefined],
+    ['outcome', filters.outcome === 'all' ? undefined : filters.outcome],
   ]), signal);
   if (!body.ok) return body;
   // Never display a page from another execution session.
   if (body.data.executorSessionId !== executorSessionId) return { ok: false, message: '调用记录范围不匹配' };
-  const { traces, nextBeforeSeq, nextAfterSeq } = body.data;
+  const { traces, counts, nextBeforeSeq, nextAfterSeq } = body.data;
   const valid = (value: unknown): value is number | undefined =>
     value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0);
-  if (!Array.isArray(traces) || !valid(nextBeforeSeq) || !valid(nextAfterSeq)) {
+  const filtered = filters.action || filters.search?.trim() || (filters.outcome && filters.outcome !== 'all');
+  if ((filtered && !isTraceCounts(counts)) || !Array.isArray(traces) || !valid(nextBeforeSeq) || !valid(nextAfterSeq)) {
     return { ok: false, message: '痕迹响应形状不对' };
   }
-  return { ok: true, data: { traces: traces as ActionTrace[], nextBeforeSeq, nextAfterSeq } };
+  return { ok: true, data: { traces: traces as ActionTrace[], counts: isTraceCounts(counts) ? counts : undefined, nextBeforeSeq, nextAfterSeq } };
+}
+
+function isTraceCounts(value: unknown): value is TraceCounts {
+  return isRecord(value) && ['total', 'ok', 'failed', 'rejected'].every(key => Number.isSafeInteger(value[key]));
 }
 
 function isCallMetrics(value: unknown): value is CallMetrics {
