@@ -7,15 +7,12 @@ import {
   catalogGroups,
   composeActionGroups,
   actionStatsOf,
-  callCountsOf,
   filterCatalog,
   filterTraces,
-  latencyBucketsOf,
-  latencySlicesOf,
+  mergeBuckets,
+  sortedLatencySlices,
   schemaParamsOf,
   sortCatalog,
-  tracesInRange,
-  traceStatsOf,
 } from '../../src/client/actions-model.ts';
 import { sessionView } from './helpers.tsx';
 
@@ -58,7 +55,7 @@ describe('actions model', () => {
     expect(schemaParamsOf({ type: 'object' })).toEqual([]);
   });
 
-  test('catalog and trace stats are counts, not guesses', () => {
+  test('counts catalog entries by side and class', () => {
     const entries = [
       { name: 'chart.run_script', side: 'host', class: 'display', title: 'run', args: {}, idempotency: 'mutable' },
       { name: 'quote.get', side: 'host', class: 'headless', title: 'quote', args: {}, idempotency: 'pure' },
@@ -68,56 +65,41 @@ describe('actions model', () => {
     expect(actionStatsOf(entries).classes).toEqual(expect.arrayContaining([
       { key: 'display', count: 1 }, { key: 'headless', count: 1 }, { key: 'render', count: 1 },
     ]));
-    const base = { at: 1, action: 'a', meta: false, argKeys: [] };
-    expect(traceStatsOf([
-      { ...base, outcome: 'ok', ms: 10 },
-      { ...base, outcome: 'rejected', ms: 20 },
-      { ...base, outcome: 'failed', ms: 30 },
-    ])).toMatchObject({ total: 3, ok: 1, rejected: 1, failed: 1, averageMs: 20, maxMs: 30 });
   });
 
-  test('latency slices aggregate by action and fold the tail', () => {
-    const base = { meta: false, argKeys: [] };
+  test('sorts full action aggregates and folds the tail with a weighted mean', () => {
     const traces = [
-      { ...base, at: 1, action: 'a.one', outcome: 'ok' as const, ms: 100 },
-      { ...base, at: 2, action: 'a.one', outcome: 'ok' as const, ms: 50 },
-      { ...base, at: 3, action: 'b.two', outcome: 'ok' as const, ms: 90 },
-      { ...base, at: 4, action: 'c.three', outcome: 'ok' as const, ms: 10 },
+      { action: 'a.one', calls: 2, totalMs: 150, maxMs: 100 },
+      { action: 'b.two', calls: 1, totalMs: 90, maxMs: 90 },
+      { action: 'c.three', calls: 1, totalMs: 10, maxMs: 10 },
     ];
-    expect(latencySlicesOf(traces, 2)).toEqual([
+    expect(sortedLatencySlices(traces, 2)).toEqual([
       { action: 'a.one', calls: 2, totalMs: 150, avgMs: 75, maxMs: 100 },
       { action: '', calls: 2, totalMs: 100, avgMs: 50, maxMs: 90 },
     ]);
-    expect(latencySlicesOf(traces, 3)).toHaveLength(3);
+    expect(sortedLatencySlices(traces, 3)).toHaveLength(3);
     const many = [
-      { ...base, at: 10, action: 'slow.once', outcome: 'ok' as const, ms: 100 },
-      { ...base, at: 11, action: 'fast.many', outcome: 'ok' as const, ms: 20 },
-      { ...base, at: 12, action: 'fast.many', outcome: 'ok' as const, ms: 20 },
-      { ...base, at: 13, action: 'fast.many', outcome: 'ok' as const, ms: 20 },
-      { ...base, at: 14, action: 'mid.one', outcome: 'ok' as const, ms: 50 },
+      { action: 'slow.once', calls: 1, totalMs: 100, maxMs: 100 },
+      { action: 'fast.many', calls: 3, totalMs: 60, maxMs: 20 },
+      { action: 'mid.one', calls: 1, totalMs: 50, maxMs: 50 },
     ];
-    expect(latencySlicesOf(many, 2, 'count')[0]).toMatchObject({ action: 'fast.many', calls: 3 });
-    expect(latencySlicesOf(many, 2, 'name')[0]?.action).toBe('fast.many');
+    expect(sortedLatencySlices(many, 2, 'count')[0]).toMatchObject({ action: 'fast.many', calls: 3 });
+    expect(sortedLatencySlices(many, 2, 'name')[0]?.action).toBe('fast.many');
   });
 
-  test('latency buckets cover all calls on the time axis', () => {
-    const base = { action: 'a', meta: false, argKeys: [], ms: 2, outcome: 'ok' as const };
-    const traces = [
-      { ...base, at: 0 },
-      { ...base, at: 500 },
-      { ...base, at: 1_000 },
-    ];
-    const buckets = latencyBucketsOf(traces, 4);
-    expect(buckets).toHaveLength(4);
-    expect(buckets.at(-1)?.end).toBe(1_000);
-    expect(latencyBucketsOf([
-      { ...base, at: 0 }, { ...base, at: 0, outcome: 'rejected' }, { ...base, at: 1, outcome: 'failed' },
-    ])).toMatchObject([
-      { start: 0, end: 0, calls: 2, issues: 1 },
-      { start: 1, end: 1, calls: 1, issues: 1 },
-    ]);
-    expect(buckets.reduce((sum, bucket) => sum + bucket.calls, 0)).toBe(3);
-    expect(buckets.reduce((sum, bucket) => sum + bucket.totalMs, 0)).toBe(6);
+  test('trend and latency reuse the full timeline at all supported densities', () => {
+    const source = Array.from({ length: 48 }, (_, i) => ({
+      start: 10 * i, end: 10 * i + 9, calls: 2, issues: 1, totalMs: 3,
+    }));
+    for (const count of [12, 16, 24, 48]) {
+      const buckets = mergeBuckets(source, count);
+      expect(buckets).toHaveLength(count);
+      expect(buckets[0]!.start).toBe(0);
+      expect(buckets.at(-1)!.end).toBe(479);
+      expect(buckets.reduce((sum, bucket) => sum + bucket.calls, 0)).toBe(96);
+      expect(buckets.reduce((sum, bucket) => sum + bucket.issues, 0)).toBe(48);
+      expect(buckets.reduce((sum, bucket) => sum + bucket.totalMs, 0)).toBe(144);
+    }
   });
 
   test('catalog sort uses call counts and name tiebreak', () => {
@@ -126,26 +108,8 @@ describe('actions model', () => {
       { name: 'b.two', side: 'client' as const, title: 'B', args: {}, idempotency: 'pure' as const },
       { name: 'c.three', side: 'host' as const, title: 'C', args: {}, idempotency: 'pure' as const },
     ];
-    const traces = [
-      { at: 1, action: 'a.one', meta: false, outcome: 'ok' as const, ms: 1, argKeys: [] },
-      { at: 2, action: 'b.two', meta: false, outcome: 'ok' as const, ms: 1, argKeys: [] },
-      { at: 3, action: 'b.two', meta: false, outcome: 'ok' as const, ms: 1, argKeys: [] },
-    ];
-    expect(sortCatalog(actions, 'calls', callCountsOf(traces)).map((a) => a.name)).toEqual(['b.two', 'a.one', 'c.three']);
+    expect(sortCatalog(actions, 'calls', new Map([['a.one', 1], ['b.two', 2]])).map((a) => a.name)).toEqual(['b.two', 'a.one', 'c.three']);
     expect(sortCatalog(actions, 'side', new Map()).map((a) => a.name)).toEqual(['a.one', 'c.three', 'b.two']);
-  });
-
-  test('trace range keeps the last window', () => {
-    const base = { action: 'a', meta: false, argKeys: [], ms: 1, outcome: 'ok' as const };
-    const now = 1_000_000;
-    const traces = [
-      { ...base, at: now - 60_000 },
-      { ...base, at: now - 10 * 60_000 },
-      { ...base, at: now - 60 * 60_000 },
-    ];
-    expect(tracesInRange(traces, '5m', now)).toHaveLength(1);
-    expect(tracesInRange(traces, '30m', now)).toHaveLength(2);
-    expect(tracesInRange(traces, 'all', now)).toHaveLength(3);
   });
 
   test('trace filters select one outcome at a time', () => {

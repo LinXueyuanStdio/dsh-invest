@@ -1,3 +1,4 @@
+import { createCallStatistics } from './call-statistics.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ExecutorCall, ExecutorCallPage, ExecutorCallQuery } from 'dsh-invest-executor-session-persistence';
 
@@ -5,16 +6,21 @@ import type { ExecutorCall, ExecutorCallPage, ExecutorCallQuery } from 'dsh-inve
 // event.seq, projections, checkpoints and the session's updated_at.
 export function createCallJournal(database: DatabaseSync, warn: (message: string) => void) {
   const insert = database.prepare('INSERT INTO action_call(kind, caller, body) VALUES (?, ?, ?)');
-  function preparePage(direction: 'older' | 'newer') {
+  function preparePage(direction: 'older' | 'newer', ranged = false) {
     const where = direction === 'older' ? 'seq < ? ORDER BY seq DESC' : 'seq > ? ORDER BY seq ASC';
-    const select = 'SELECT seq, kind, caller, body FROM action_call WHERE ';
-    return {
-      history: database.prepare(select + where + ' LIMIT ?'),
-      byCaller: database.prepare(select + 'kind = ? AND caller = ? AND ' + where + ' LIMIT ?'),
-    };
+    function prepare(byCaller: boolean) {
+      const index = byCaller ? 'action_call_caller_time' : 'action_call_time';
+      const source = ranged ? "INDEXED BY " + index + " WHERE json_extract(body,'$.at') BETWEEN ? AND ? AND " : 'WHERE ';
+      const filter = byCaller ? 'kind = ? AND caller = ? AND ' : '';
+      return database.prepare('SELECT seq, kind, caller, body FROM action_call '
+        + source + filter + where + ' LIMIT ?');
+    }
+    return { history: prepare(false), byCaller: prepare(true) };
   }
   const older = preparePage('older');
   const newer = preparePage('newer');
+  const olderInRange = preparePage('older', true);
+  const newerInRange = preparePage('newer', true);
   const pending: ExecutorCall[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -56,18 +62,29 @@ export function createCallJournal(database: DatabaseSync, warn: (message: string
     const limit = Math.min(200, Math.max(1, Math.trunc(query.limit ?? 100)));
     if (!Number.isSafeInteger(cursor) || cursor < 1 || !Number.isSafeInteger(limit)
       || (ascending && query.beforeSeq !== undefined)) throw new RangeError('invalid call page');
-    const statements = ascending ? newer : older;
-    const rows = query.participant
-      ? statements.byCaller.all(query.participant.kind === 'agent' ? 0 : 1, query.participant.caller, cursor, limit + 1)
-      : statements.history.all(cursor, limit + 1);
-    const more = rows.length > limit;
-    if (more) rows.pop();
-    if (ascending) rows.reverse();
-    const calls = rows.map(row => ({
-      ...JSON.parse(String(row['body'])) as ExecutorCall,
-      seq: Number(row['seq']), kind: row['kind'] === 0 ? 'agent' as const : 'strategy' as const,
-      caller: String(row['caller']),
-    }));
+    function fetchPage(statements: typeof older, ...time: number[]) {
+      const rows = query.participant
+        ? statements.byCaller.all(...time, query.participant.kind === 'agent' ? 0 : 1, query.participant.caller, cursor, limit + 1)
+        : statements.history.all(...time, cursor, limit + 1);
+      return rows.map(row => ({
+        ...JSON.parse(String(row['body'])) as ExecutorCall,
+        seq: Number(row['seq']), kind: row['kind'] === 0 ? 'agent' as const : 'strategy' as const,
+        caller: String(row['caller']),
+      }));
+    }
+    // Usually the entire adjacent page is inside the window. Seek by sequence
+    // first to avoid sorting an entire busy window on every page turn.
+    let calls = fetchPage(ascending ? newer : older);
+    if (query.since !== undefined) {
+      const since = query.since, until = query.until ?? Number.MAX_SAFE_INTEGER;
+      if (calls.some(call => call.at < since || call.at > until)) {
+        // Calls complete out of order, so crossing a boundary cannot stop the search.
+        calls = fetchPage(ascending ? newerInRange : olderInRange, since, until);
+      }
+    }
+    const more = calls.length > limit;
+    if (more) calls.pop();
+    if (ascending) calls.reverse();
     return {
       calls,
       ...(calls.length && (ascending || more) ? { nextBeforeSeq: calls.at(-1)!.seq } : {}),
@@ -75,5 +92,6 @@ export function createCallJournal(database: DatabaseSync, warn: (message: string
     };
   }
 
-  return { append, page, flush };
+  const statistics = createCallStatistics(database, flush);
+  return { append, page, flush, statistics };
 }

@@ -13,6 +13,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import {
   fetchActionCatalog,
   fetchActionTraces,
+  fetchCallStatistics,
+  type CallStatistics,
   type ActionCatalogData,
   type ActionCatalogEntry,
   type ActionTrace,
@@ -23,17 +25,13 @@ import {
 } from '../action-catalog.ts';
 import {
   actionStatsOf,
-  callCountsOf,
+  mergeBuckets,
   composeActionGroups,
-  latencyBucketsOf,
   filterCatalog,
   sortCatalog,
   filterTraces,
-  latencySlicesOf,
+  sortedLatencySlices,
   schemaParamsOf,
-  traceStatsOf,
-  tracesInRange,
-  previousTracesOf,
   type CatalogSort,
   type LatencySort,
   type TraceFilter,
@@ -282,7 +280,7 @@ function DashboardHead({
               {text(t, 'executor.actions.reset')}
             </button>
           ) : null}
-          {traceScope === undefined ? null : (
+          {traceScope === undefined && panel !== 'monitor' ? null : (
             <div className="dsh-invest-executor-context-act-filters" role="group" aria-label={text(t, 'executor.actions.range.label')}>
               {(['all', '30m', '5m'] as const).map(value => (
                 <button key={value} type="button" className="dsh-invest-executor-context-act-filter"
@@ -784,33 +782,29 @@ function CatalogBook({
   );
 }
 
+const NO_CALLS = { total: 0, ok: 0, rejected: 0, failed: 0, averageMs: 0, p95Ms: 0 };
+
 function KpiCard({
-  traces,
-  previous,
+  statistics,
   loading,
   error,
   t,
   onRetry,
   onPick,
 }: {
-  readonly traces: readonly ActionTrace[];
-  readonly previous: readonly ActionTrace[];
+  readonly statistics: CallStatistics | undefined;
   readonly loading: boolean;
   readonly error?: string;
   readonly t: Translate;
   onRetry(): void;
   onPick(filter: TraceFilter): void;
 }): ReactElement {
-  const total = traces.length;
-  const ok = traces.filter((trace) => trace.outcome === 'ok').length;
-  const avg = total === 0 ? null : Math.round(traces.reduce((sum, trace) => sum + trace.ms, 0) / total);
-  const sorted = traces.map((trace) => trace.ms).sort((a, b) => a - b);
-  const p95 = sorted.length === 0 ? null : sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]!;
-  const prevTotal = previous.length;
-  const prevOk = previous.filter((trace) => trace.outcome === 'ok').length;
-  const prevAvg = prevTotal === 0 ? null : Math.round(previous.reduce((sum, trace) => sum + trace.ms, 0) / prevTotal);
-  const prevSorted = previous.map((trace) => trace.ms).sort((a, b) => a - b);
-  const prevP95 = prevSorted.length === 0 ? null : prevSorted[Math.min(prevSorted.length - 1, Math.floor(prevSorted.length * 0.95))]!;
+  const { total, ok, averageMs, p95Ms } = statistics?.current ?? NO_CALLS;
+  const { total: prevTotal, ok: prevOk, averageMs: prevAverage, p95Ms: prevPercentile } = statistics?.previous ?? NO_CALLS;
+  const avg = total ? averageMs : null;
+  const p95 = total ? p95Ms : null;
+  const prevAvg = prevTotal ? prevAverage : null;
+  const prevP95 = prevTotal ? prevPercentile : null;
   const deltaOf = (current: number | null, before: number | null, unit: '%' | 'pt'): string | undefined => {
     if (current === null || before === null || before === 0) return undefined;
     const delta = unit === 'pt' ? current - before : (current - before) / before * 100;
@@ -848,10 +842,10 @@ function KpiCard({
   ];
   return (
     <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-kpi" data-section="kpi">
-      <CardHead icon={<IconChart size={14} />} title={text(t, 'executor.actions.kpi.title')} meta={previous.length === 0 ? undefined : text(t, 'executor.actions.kpi.delta')} />
+      <CardHead icon={<IconChart size={14} />} title={text(t, 'executor.actions.kpi.title')} meta={prevTotal === 0 ? undefined : text(t, 'executor.actions.kpi.delta')} />
       <div className="dsh-invest-executor-context-act-card-body">
         {loading ? <SkeletonKpi /> : error !== undefined ? (
-          <CardError message={error} label={text(t, 'executor.actions.debug.tracesUnavailable')} t={t} onRetry={onRetry} />
+          <CardError message={error} label={text(t, 'executor.actions.debug.statsUnavailable')} t={t} onRetry={onRetry} />
         ) : (
         <div className="dsh-invest-executor-context-act-kpi-grid" aria-live="polite">
           {cells.map((cell) => {
@@ -889,7 +883,7 @@ function KpiCard({
 function StatsCard({
   groups,
   actions,
-  traces,
+  statistics,
   loading,
   catalogError,
   t,
@@ -897,14 +891,14 @@ function StatsCard({
 }: {
   readonly groups: readonly ComposeActionGroup[];
   readonly actions: readonly ActionCatalogEntry[];
-  readonly traces: readonly ActionTrace[] | undefined;
+  readonly statistics: CallStatistics | undefined;
   readonly loading: boolean;
   readonly catalogError?: string;
   readonly t: Translate;
   onRetry(): void;
 }): ReactElement {
   const catalog = useMemo(() => actionStatsOf(actions), [actions]);
-  const calls = useMemo(() => traceStatsOf(traces ?? []), [traces]);
+  const calls = statistics?.current ?? NO_CALLS;
   const totalCompose = groups.reduce((sum, group) => sum + group.total, 0);
   const availableCompose = groups.reduce((sum, group) => sum + group.available, 0);
   const groupLabelOf = (group: ComposeActionGroup): string => group.id === 'compose'
@@ -951,7 +945,7 @@ function StatsCard({
         title={text(t, 'executor.actions.stats.title')}
         meta={loading ? '—' : [
           !catalogError && text(t, 'executor.actions.catalog.sub', { count: catalog.total }),
-          traces && text(t, 'executor.actions.stats.calls', { count: calls.total }),
+          statistics && text(t, 'executor.actions.stats.calls', { count: calls.total }),
         ].filter(Boolean).join(' · ')}
       />
       <div className="dsh-invest-executor-context-act-card-body">
@@ -967,7 +961,7 @@ function StatsCard({
             size={82}
             footer={groups.length === 0 ? <p className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noActions')}</p> : undefined}
           />
-          {traces && (
+          {statistics && (
             <PieBlock
               title={text(t, 'executor.actions.stats.outcomes')}
               label={text(t, 'executor.actions.stats.outcomes')}
@@ -1007,7 +1001,7 @@ function StatsCard({
 }
 
 function LatencyCard({
-  traces,
+  statistics,
   sort,
   selected,
   loading,
@@ -1019,7 +1013,7 @@ function LatencyCard({
   onPickAction,
   onRetry,
 }: {
-  readonly traces: readonly ActionTrace[];
+  readonly statistics: CallStatistics;
   readonly sort: LatencySort;
   readonly selected: string | null;
   readonly loading: boolean;
@@ -1031,12 +1025,12 @@ function LatencyCard({
   onHoverAction(action: string | null): void;
   onPickAction(action: string | null): void;
 }): ReactElement {
-  const stats = useMemo(() => traceStatsOf(traces), [traces]);
+  const stats = statistics.current;
   const [expanded, setExpanded] = useState(false);
-  const slices = useMemo(() => latencySlicesOf(traces, expanded ? 24 : 6, sort), [traces, sort, expanded]);
-  const buckets = useMemo(() => latencyBucketsOf(traces), [traces]);
+  const slices = useMemo(() => sortedLatencySlices(statistics.actions, expanded ? 24 : 6, sort), [statistics, sort, expanded]);
+  const buckets = useMemo(() => mergeBuckets(statistics.buckets, 16), [statistics]);
   const maxCalls = buckets.reduce((max, bucket) => Math.max(max, bucket.calls), 1);
-  const actionColors = useMemo(() => sliceColorsOf([...new Set(traces.map((trace) => trace.action)), 'other']), [traces]);
+  const actionColors = useMemo(() => sliceColorsOf([...statistics.actions.map(row => row.action), 'other']), [statistics]);
   const colorOf = (action: string): string => actionColors.get(action === '' ? 'other' : action) ?? sliceColorOf(action === '' ? 'other' : action);
   const totalMs = slices.reduce((sum, slice) => sum + slice.totalMs, 0);
   const segments: DonutSegment[] = slices.map((slice) => ({
@@ -1089,7 +1083,7 @@ function LatencyCard({
         {loading ? (
           <SkeletonPie />
         ) : error !== undefined ? (
-          <CardError message={error} label={text(t, 'executor.actions.debug.tracesUnavailable')} t={t} onRetry={onRetry} />
+          <CardError message={error} label={text(t, 'executor.actions.debug.statsUnavailable')} t={t} onRetry={onRetry} />
         ) : stats.total === 0 ? (
           <p className="dsh-invest-executor-context-act-empty">{text(t, 'executor.actions.stats.noCalls')}</p>
         ) : (
@@ -1102,7 +1096,7 @@ function LatencyCard({
             centerSub={text(t, 'executor.actions.latency.total')}
             size={108}
             selectedKey={selected === null ? null : selected === '' ? 'other' : selected}
-            footer={traces.length === 0 ? undefined : (
+            footer={buckets.length === 0 ? undefined : (
               <>
                 <div className="dsh-invest-executor-context-act-latency-buckets" data-latency-buckets aria-hidden="true">
                   {buckets.map((bucket, index) => (
@@ -1115,7 +1109,7 @@ function LatencyCard({
                   ))}
                 </div>
                 <div className="dsh-invest-executor-context-act-latency-span">
-                  {formatTime(Math.min(...traces.map((trace) => trace.at)), locale)} – {formatTime(Math.max(...traces.map((trace) => trace.at)), locale)}
+                  {formatTime(buckets[0]!.start, locale)} – {formatTime(buckets.at(-1)!.end, locale)}
                 </div>
               </>
             )}
@@ -1129,18 +1123,18 @@ function LatencyCard({
 }
 
 function TrendCard({
-  traces,
+  statistics,
   locale,
   t,
 }: {
-  readonly traces: readonly ActionTrace[];
+  readonly statistics: CallStatistics;
   readonly locale: string;
   readonly t: Translate;
 }): ReactElement {
   const [count, setCount] = useState(16);
   const [hover, setHover] = useState<number | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
-  const buckets = useMemo(() => latencyBucketsOf(traces, count), [traces, count]);
+  const buckets = useMemo(() => mergeBuckets(statistics.buckets, count), [statistics, count]);
   const maxCalls = buckets.reduce((max, bucket) => Math.max(max, bucket.calls), 1);
   const issues = buckets.reduce((sum, bucket) => sum + bucket.issues, 0);
   const active = picked ?? hover;
@@ -1150,7 +1144,7 @@ function TrendCard({
       <CardHead
         icon={<IconChart size={14} />}
         title={text(t, 'executor.actions.trend.title')}
-        meta={text(t, 'executor.actions.stats.calls', { count: traces.length })}
+        meta={text(t, 'executor.actions.stats.calls', { count: statistics.current.total })}
       >
         <div className="dsh-invest-executor-context-act-filters" role="group" aria-label={text(t, 'executor.actions.trend.buckets')}>
           {[12, 16, 24, 48].map((value) => (
@@ -1168,7 +1162,7 @@ function TrendCard({
         </div>
       </CardHead>
       <div className="dsh-invest-executor-context-act-card-body">
-        {traces.length === 0 ? (
+        {buckets.length === 0 ? (
           <p className="dsh-invest-executor-context-act-empty">{text(t, 'executor.actions.stats.noCalls')}</p>
         ) : (
           <>
@@ -1201,7 +1195,7 @@ function TrendCard({
             <div className="dsh-invest-executor-context-act-trend-detail" data-trend-detail>
               {selected === undefined ? (
                 <>
-                  <span data-series="ok">{outcomeLabel(t, 'ok')} {traces.length - issues}</span>
+                  <span data-series="ok">{outcomeLabel(t, 'ok')} {statistics.current.total - issues}</span>
                   <span data-series="issues">{text(t, 'executor.actions.trend.issues', { count: issues })}</span>
                 </>
               ) : (
@@ -1221,6 +1215,7 @@ function TrendCard({
 }
 
 function ActionEventsCard({
+  pager,
   showCaller,
   traces,
   loading,
@@ -1239,6 +1234,7 @@ function ActionEventsCard({
   onHoverAction,
 }: {
   readonly traces: readonly ActionTrace[];
+  readonly pager: ReactNode;
   readonly showCaller: boolean;
   readonly loading: boolean;
   readonly filter: TraceFilter;
@@ -1336,6 +1332,7 @@ function ActionEventsCard({
         )}
         {filters}
       </CardHead>
+      {pager}
       <div ref={bodyRef} className="dsh-invest-executor-context-act-card-body">
         <ActionSearch scope="trace" query={query} onQuery={onQuery} t={t} />
         {loading ? (
@@ -1488,6 +1485,7 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
   const eventPanel = useRef<HTMLDivElement>(null);
   const [catalog, setCatalog] = useState<LoadState<ActionCatalogData>>({ status: 'loading' });
   const [cursor, setCursor] = useState<TraceCursor>();
+  const [summary, setSummary] = useState<LoadState<CallStatistics>>({ status: 'loading' });
   const [traces, setTraces] = useState<LoadState<ActionTraceData>>({ status: 'loading' });
   const readScope = traceScope ?? (panel === 'monitor' ? ALL_CALLERS : undefined);
   const movePage = (next?: TraceCursor): void => {
@@ -1496,6 +1494,7 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
   };
   const [reload, setReload] = useState(0);
   const [tick, setTick] = useState(0);
+  const eventTick = cursor ? 0 : tick;
   const [viewState, updateViewState] = useActionsViewState(scopeKey);
   const { query, composeQuery, side, catalogSort, selected, traceFilter, traceQuery, range, latencySort, actionFilter } = viewState;
   const setQuery = (value: string): void => updateViewState({ query: value });
@@ -1508,7 +1507,12 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
   };
   const setTraceFilter = (value: TraceFilter): void => updateViewState({ traceFilter: value });
   const setTraceQuery = (value: string): void => updateViewState({ traceQuery: value });
-  const setRange = (value: TraceRange): void => updateViewState({ range: value });
+  const setRange = (value: TraceRange): void => {
+    if (range === value) return;
+    setSummary({ status: 'loading' });
+    movePage();
+    updateViewState({ range: value });
+  };
   const setLatencySort = (value: LatencySort): void => updateViewState({ latencySort: value });
   const [hoveredAction, setHoveredAction] = useState<string | null>(null);
   const read = fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
@@ -1536,7 +1540,7 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
     }
     const controller = new AbortController();
     setTraces((prev) => (prev.data === undefined ? { status: 'loading' } : { status: 'ready', data: prev.data }));
-    void fetchActionTraces(read, executorSessionId, readScope, controller.signal, 100, cursor).then((result) => {
+    void fetchActionTraces(read, executorSessionId, readScope, controller.signal, 100, cursor, range).then((result) => {
       if (controller.signal.aborted) return;
       if (result.ok) setTraces({ status: 'ready', data: result.data });
       else {
@@ -1546,10 +1550,26 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
       }
     });
     return () => controller.abort();
-  }, [read, executorSessionId, readScope, reload, tick, cursor]);
+  }, [read, executorSessionId, readScope, reload, eventTick, cursor, range]);
 
   useEffect(() => {
-    if (!readScope || cursor) return undefined;
+    if (!read || !readScope) {
+      setSummary({ status: 'ready' });
+      return undefined;
+    }
+    const controller = new AbortController();
+    void fetchCallStatistics(read, executorSessionId, readScope, range, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.ok) setSummary({ status: 'ready', data: result.data });
+      else setSummary(prev => prev.data
+        ? { status: 'ready', data: prev.data, stale: true, message: result.message }
+        : { status: 'error', message: result.message });
+    });
+    return () => controller.abort();
+  }, [read, executorSessionId, readScope, reload, tick, range]);
+
+  useEffect(() => {
+    if (!readScope) return undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
     const stop = (): void => {
       if (timer === undefined) return;
@@ -1576,18 +1596,18 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onChange);
       stop();
     };
-  }, [readScope, reload, cursor]);
+  }, [readScope, reload]);
 
   const compose = useMemo(() => composeActionGroups(view), [view]);
   const actions = catalog.data?.actions ?? [];
-  const visibleTraces = useMemo(() => tracesInRange(traces.data?.traces ?? [], range), [traces.data, range]);
-  const previousTraces = useMemo(() => previousTracesOf(traces.data?.traces ?? [], range), [traces.data, range]);
+  const statistics = summary.data;
+  const statsError = summary.status === 'error' ? summary.message : undefined;
   const older = traces.data?.nextBeforeSeq;
   const newer = traces.data?.nextAfterSeq;
-  const callCounts = useMemo(() => callCountsOf(visibleTraces), [visibleTraces]);
+  const callCounts = useMemo(() => new Map(statistics?.actions.map(row => [row.action, row.calls])), [statistics]);
   const catalogError = catalog.status === 'error' ? catalog.message : undefined;
   const traceError = traces.status === 'error' ? traces.message : undefined;
-  const stale = catalog.stale === true || traces.stale === true;
+  const stale = summary.stale === true || catalog.stale === true || traces.stale === true;
   const retry = (): void => setReload((value) => value + 1);
   const dirty = composeQuery !== '' || catalogSort !== 'name' || query !== '' || side !== 'all' || selected !== null || traceFilter !== 'all'
     || traceQuery !== '' || range !== 'all' || latencySort !== 'total' || actionFilter !== null;
@@ -1609,49 +1629,48 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
           dirty={dirty}
           t={t}
           onRange={setRange}
-          onReset={reset}
+          onReset={() => { setRange('all'); reset(); }}
           onRefresh={() => setReload((value) => value + 1)}
         />
         {stale ? <p className="dsh-invest-executor-context-act-notice" data-stale>{text(t, 'executor.actions.stale')}</p> : null}
-        {readScope && (older !== undefined || cursor) && (
-          <nav className="dsh-invest-executor-context-act-pages" aria-label={text(t, 'executor.actions.page.label')}>
-            <span>{text(t, 'executor.actions.page.caption', { count: traces.data?.traces.length ?? 0 })}</span>
-            <div>
-              {cursor && (
-                <button type="button" data-page-latest onClick={() => movePage()}>
-                  {text(t, 'executor.actions.page.latest')}
-                </button>
-              )}
-              {newer !== undefined && (
-                <button type="button" data-page-newer onClick={() => movePage({ afterSeq: newer })}>
-                  {text(t, 'executor.actions.page.newer')}
-                </button>
-              )}
-              {older !== undefined && (
-                <button type="button" data-page-older onClick={() => movePage({ beforeSeq: older })}>
-                  {text(t, 'executor.actions.page.older')}
-                </button>
-              )}
-            </div>
-          </nav>
-        )}
         <div className="dsh-invest-executor-context-act-monitor" hidden={panel !== 'monitor'}>
           {!readScope ? null : (
             <div className="dsh-invest-executor-context-act-primary">
               <KpiCard
-                traces={visibleTraces}
-                previous={previousTraces}
-                loading={traces.status === 'loading'}
-                error={traceError}
+                statistics={statistics}
+                loading={summary.status === 'loading'}
+                error={statsError}
                 t={t}
                 onRetry={retry}
                 onPick={showEvents}
               />
-              {visibleTraces.length > 0 ? <TrendCard traces={visibleTraces} locale={locale} t={t} /> : null}
+              {statistics?.current.total ? <TrendCard statistics={statistics} locale={locale} t={t} /> : null}
               <div className="dsh-invest-executor-context-act-log" ref={eventPanel}>
                 <ActionEventsCard
                   showCaller={readScope.kind === 'all'}
-                  traces={visibleTraces}
+                  traces={traces.data?.traces ?? []}
+                  pager={readScope && (older !== undefined || cursor) && (
+                    <nav className="dsh-invest-executor-context-act-pages" aria-label={text(t, 'executor.actions.page.label')}>
+                      <span>{text(t, 'executor.actions.page.caption', { count: traces.data?.traces.length ?? 0 })}</span>
+                      <div>
+                        {cursor && (
+                          <button type="button" data-page-latest onClick={() => movePage()}>
+                            {text(t, 'executor.actions.page.latest')}
+                          </button>
+                        )}
+                        {newer !== undefined && (
+                          <button type="button" data-page-newer onClick={() => movePage({ afterSeq: newer })}>
+                            {text(t, 'executor.actions.page.newer')}
+                          </button>
+                        )}
+                        {older !== undefined && (
+                          <button type="button" data-page-older onClick={() => movePage({ beforeSeq: older })}>
+                            {text(t, 'executor.actions.page.older')}
+                          </button>
+                        )}
+                      </div>
+                    </nav>
+                  )}
                   key={cursor?.beforeSeq ?? -(cursor?.afterSeq ?? 0)}
                   loading={traces.status === 'loading'}
                   filter={traceFilter}
@@ -1672,13 +1691,13 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
             </div>
           )}
           <div className="dsh-invest-executor-context-act-insights">
-            {visibleTraces.length > 0 ? (
+            {statistics?.current.total ? (
               <LatencyCard
-                traces={visibleTraces}
+                statistics={statistics}
                 sort={latencySort}
                 selected={actionFilter}
-                loading={traces.status === 'loading'}
-                error={traceError}
+                loading={summary.status === 'loading'}
+                error={statsError}
                 locale={locale}
                 t={t}
                 onSort={setLatencySort}
@@ -1690,8 +1709,8 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
             <StatsCard
               groups={compose}
               actions={actions}
-              traces={readScope && !traceError ? visibleTraces : undefined}
-              loading={catalog.status === 'loading' || traces.status === 'loading'}
+              statistics={statistics}
+              loading={catalog.status === 'loading' || summary.status === 'loading'}
               catalogError={catalogError}
               t={t}
               onRetry={retry}

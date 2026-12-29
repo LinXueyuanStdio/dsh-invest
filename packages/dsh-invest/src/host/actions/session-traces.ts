@@ -1,11 +1,13 @@
-import type { ExecutorCall, ExecutorCallPersistence, ExecutorCallQuery } from 'dsh-invest-executor-session-persistence';
+import type { CallStatistics, ExecutorCall, ExecutorCallPersistence, ExecutorCallQuery } from 'dsh-invest-executor-session-persistence';
 import type { ActionTrace } from './catalog.ts';
 
 export interface ActionTraceFilter extends ExecutorCallQuery {
+  readonly statistics?: boolean;
   readonly executorSessionId: string;
 }
 
 export interface ActionTracePage {
+  readonly statistics?: CallStatistics;
   readonly traces: readonly (ActionTrace & { readonly seq: number })[];
   readonly nextBeforeSeq?: number;
   readonly nextAfterSeq?: number;
@@ -24,14 +26,21 @@ export function traceFilterOf(params: URLSearchParams): ActionTraceFilter | unde
   const strategy = params.get('strategySessionId')?.trim();
   const beforeSeq = params.has('beforeSeq') ? Number(params.get('beforeSeq')) : undefined;
   const afterSeq = params.has('afterSeq') ? Number(params.get('afterSeq')) : undefined;
+  const view = params.get('view');
+  const range = params.get('range') ?? 'all';
+  const until = Date.now();
   const limit = Number(params.get('limit') ?? 100);
   if (!executorSessionId || /[/\\\0]|\.\./.test(executorSessionId)
-    || ['executorSessionId', 'sessionId', 'strategySessionId', 'beforeSeq', 'afterSeq', 'limit'].some(key => params.getAll(key).length > 1)
+    || (view !== null && view !== 'stats') || !['all', '5m', '30m'].includes(range)
+    || (view === 'stats' && (beforeSeq !== undefined || afterSeq !== undefined))
+    || ['view', 'range', 'executorSessionId', 'sessionId', 'strategySessionId', 'beforeSeq', 'afterSeq', 'limit'].some(key => params.getAll(key).length > 1)
     || (params.has('sessionId') && !agent) || (params.has('strategySessionId') && !strategy) || (agent && strategy)
     || (beforeSeq !== undefined && (!Number.isSafeInteger(beforeSeq) || beforeSeq < 1))
     || (afterSeq !== undefined && (!Number.isSafeInteger(afterSeq) || afterSeq < 1 || beforeSeq !== undefined))
     || !Number.isSafeInteger(limit) || limit < 1) return undefined;
   return {
+    ...(view === 'stats' ? { statistics: true } : {}),
+    ...(range === 'all' ? {} : { since: until - (range === '5m' ? 5 : 30) * 60_000, until }),
     executorSessionId, limit: Math.min(limit, 200),
     ...(beforeSeq === undefined ? {} : { beforeSeq }),
     ...(afterSeq === undefined ? {} : { afterSeq }),
@@ -86,6 +95,7 @@ export function createSessionTraces(options: TraceStores) {
     async read(workspace: string, filter: ActionTraceFilter): Promise<ActionTracePage> {
       const { executorSessionId } = filter;
       const store = await options.storeFor(workspace, executorSessionId);
+      if (filter.statistics) return { traces: [], statistics: await store.callStatistics(executorSessionId, filter) };
       const { calls, nextBeforeSeq, nextAfterSeq } = await store.readCalls(executorSessionId, filter);
       return {
         traces: calls.map(({ kind, caller, operation, ...entry }) => ({

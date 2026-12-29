@@ -75,7 +75,36 @@ export interface ExecutorCall {
   readonly operation?: string;
 }
 
+export interface CallMetrics {
+  readonly total: number;
+  readonly ok: number;
+  readonly rejected: number;
+  readonly failed: number;
+  readonly averageMs: number;
+  readonly p95Ms: number;
+}
+
+export interface CallStatistics {
+  readonly current: CallMetrics;
+  readonly previous: CallMetrics;
+  readonly actions: readonly {
+    readonly action: string;
+    readonly calls: number;
+    readonly totalMs: number;
+    readonly maxMs: number;
+  }[];
+  readonly buckets: readonly {
+    readonly start: number;
+    readonly end: number;
+    readonly calls: number;
+    readonly issues: number;
+    readonly totalMs: number;
+  }[];
+}
+
 export interface ExecutorCallQuery {
+  readonly since?: number;
+  readonly until?: number;
   readonly participant?: Pick<ExecutorCall, 'kind' | 'caller'>;
   /** Exclusive cursor in this session's call log, unrelated to event.seq. */
   readonly beforeSeq?: number;
@@ -94,6 +123,7 @@ export interface ExecutorCallPage {
 export interface ExecutorCallPersistence {
   appendCall(executorSessionId: string, call: ExecutorCall): Promise<void>;
   readCalls(executorSessionId: string, query: ExecutorCallQuery): Promise<ExecutorCallPage>;
+  callStatistics(executorSessionId: string, query: Pick<ExecutorCallQuery, 'participant' | 'since' | 'until'>): Promise<CallStatistics>;
   flushCalls(): void;
   executorForAgent(agentSessionId: string): Promise<string | undefined>;
 }

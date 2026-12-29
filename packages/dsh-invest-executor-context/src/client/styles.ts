@@ -561,6 +561,7 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context-act-strategies li span { color: var(--act-dim); }
 .dsh-invest-executor-context-act-dashboard button:focus-visible { outline: 2px solid var(--ctx-info); outline-offset: -2px; }
 .dsh-invest-executor-context-act-pages {
+  padding: 6px 12px 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;

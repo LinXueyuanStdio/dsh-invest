@@ -140,6 +140,13 @@ CREATE TABLE IF NOT EXISTS action_call (
   body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS action_call_caller ON action_call(kind, caller, seq);
+CREATE INDEX IF NOT EXISTS action_call_time ON action_call(json_extract(body,'$.at'));
+CREATE INDEX IF NOT EXISTS action_call_caller_time ON action_call(kind,caller,json_extract(body,'$.at'));
+CREATE TABLE IF NOT EXISTS action_call_summary (
+  unit INTEGER NOT NULL, slot INTEGER NOT NULL, kind INTEGER NOT NULL, caller TEXT NOT NULL,
+  action TEXT NOT NULL, outcome TEXT NOT NULL, ms INTEGER NOT NULL, n INTEGER NOT NULL,
+  PRIMARY KEY(unit,slot,kind,caller,action,outcome,ms)
+) WITHOUT ROWID;
 `;
 
 function io(detail: string, cause?: unknown): PersistenceError {
@@ -703,6 +710,16 @@ export function createSqliteExecutorSessionPersistence(
     async readCalls(executorSessionId, query) {
       await ensureMigration();
       return journalFor(executorSessionId).page(query);
+    },
+    async callStatistics(executorSessionId, query) {
+      await ensureMigration();
+      let result = journalFor(executorSessionId).statistics(query);
+      while (typeof result === 'number') {
+        // Reacquire after yielding: the LRU may have closed an idle session.
+        await new Promise<void>(resolve => setImmediate(resolve));
+        result = journalFor(executorSessionId).statistics(query, result);
+      }
+      return result;
     },
     closeIdle() {
       for (const [file, store] of stores) {

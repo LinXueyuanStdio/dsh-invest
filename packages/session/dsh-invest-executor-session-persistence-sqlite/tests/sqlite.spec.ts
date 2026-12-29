@@ -298,6 +298,65 @@ describe('session call history', () => {
     });
   });
 
+  test('computes exact whole-scope statistics across batches, pages, restarts and late completions', async () => {
+    const directory = await root();
+    const store = createSqliteExecutorSessionPersistence({ root: directory });
+    const writer = await store.create(sampleHeader('stats'));
+    const participant = { kind: 'agent', caller: 'same' } as const;
+    for (let i = 0; i < 4000; i++) {
+      await store.appendCall('stats', {
+        ...sample, at: 10_000_000 + i * 100, ms: i % 100,
+        ...(i % 2 ? { ...participant, action: 'inspect', outcome: 'rejected' as const } : {}),
+      });
+    }
+    const narrow = await store.callStatistics('stats', { since: 10_100_000, until: 10_110_000, participant });
+    expect(narrow.current).toMatchObject({ total: 50, rejected: 50, averageMs: 50, p95Ms: 95 });
+    expect(narrow.previous).toEqual(narrow.current);
+    expect(narrow.buckets.reduce((sum, b) => sum + b.calls, 0)).toBe(50);
+    const [all, agents] = await Promise.all([
+      store.callStatistics('stats', {}), store.callStatistics('stats', { participant }),
+    ]);
+    expect(all.current).toEqual({ total: 4000, ok: 2000, failed: 0, rejected: 2000, averageMs: 50, p95Ms: 95 });
+    expect(agents.current).toMatchObject({ total: 2000, ok: 0, rejected: 2000, p95Ms: 95 });
+    expect(agents.actions).toEqual([{ action: 'inspect', calls: 2000, totalMs: 100000, maxMs: 99 }]);
+    expect(all.buckets).toHaveLength(48);
+    expect(all.buckets.reduce((sum, b) => sum + b.calls, 0)).toBe(4000);
+    expect(all.buckets.reduce((sum, b) => sum + b.issues, 0)).toBe(2000);
+    expect(all.buckets.reduce((sum, b) => sum + b.totalMs, 0)).toBe(198000);
+    expect(await store.callStatistics('stats', {})).toEqual(all);
+    await writer.close();
+    store.closeIdle();
+    const fresh = createSqliteExecutorSessionPersistence({ root: directory });
+    expect(await fresh.callStatistics('stats', {})).toEqual(all);
+    await fresh.appendCall('stats', { ...sample, at: 10_000_009, outcome: 'failed' });
+    const updated = await fresh.callStatistics('stats', {});
+    expect(updated.current).toMatchObject({ total: 4001, failed: 1 });
+    expect(updated.buckets[0]!.calls).toBe(all.buckets[0]!.calls + 1);
+    expect(await fresh.callStatistics('stats', { participant })).toEqual(agents);
+  });
+
+  test('handles exact rolling window boundaries, previous P95 and range pagination before limiting', async () => {
+    const directory = await root();
+    const store = createSqliteExecutorSessionPersistence({ root: directory });
+    const writer = await store.create(sampleHeader('window'));
+    const since = 5_000_123;
+    const until = since + 300_000;
+    const window = { since, until };
+    for (const offset of [-300001, -300000, -1, 0, 5000, 299999, 300000, 300001]) {
+      await store.appendCall('window', { ...sample, at: since + offset, ms: Math.abs(offset) });
+    }
+    const overall = await store.callStatistics('window', window);
+    expect(overall.current).toMatchObject({ total: 4, averageMs: 151250, p95Ms: 300000 });
+    expect(overall.previous).toMatchObject({ total: 2, averageMs: 150001, p95Ms: 300000 });
+    expect(overall.buckets[0]).toMatchObject({ start: since, calls: 2 });
+    expect(overall.buckets.at(-1)).toMatchObject({ end: until, calls: 2 });
+    expect((await store.readCalls('window', { ...window, limit: 2 })).calls.map(call => call.seq)).toEqual([7, 6]);
+    expect((await store.readCalls('window', { ...window, limit: 2, beforeSeq: 6 })).calls.map(call => call.seq)).toEqual([5, 4]);
+    const later = await store.callStatistics('window', { since: until + 300001, until: until + 600001 });
+    expect(later).toMatchObject({ current: { total: 0 }, previous: { total: 1 }, buckets: [], actions: [] });
+    await writer.close();
+  });
+
   test('drains short batches without a reader and upgrades databases without altering event history', async () => {
     const directory = await root();
     const store = createSqliteExecutorSessionPersistence({ root: directory });

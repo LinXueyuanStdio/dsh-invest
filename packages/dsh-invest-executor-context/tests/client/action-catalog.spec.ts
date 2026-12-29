@@ -3,7 +3,7 @@
  * @module tests/client/action-catalog
  */
 import { describe, expect, test } from 'vitest';
-import { fetchActionCatalog, fetchActionTraces } from '../../src/client/action-catalog.ts';
+import { fetchActionCatalog, fetchActionTraces, fetchCallStatistics } from '../../src/client/action-catalog.ts';
 
 const catalog = {
   ok: true, apiVersion: 1, generatedAt: 1,
@@ -21,6 +21,17 @@ describe('action catalog client', () => {
     await fetchActionCatalog(fetchImpl, undefined);
     expect(urls[0]).toBe('/dsh-invest/action-catalog?sessionId=s%201');
     expect(urls[1]).toBe('/dsh-invest/action-catalog');
+  });
+
+  test('statistics queries carry caller and time range but never pagination', async () => {
+    const urls: string[] = [];
+    const fetchImpl = async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => traces };
+    };
+    const result = await fetchCallStatistics(fetchImpl, 'es 1', { kind: 'strategy', strategySessionId: 's' }, '30m');
+    expect(urls).toEqual(['/dsh-invest/action-traces?strategySessionId=s&executorSessionId=es%201&view=stats&range=30m']);
+    expect(result.ok).toBe(false);
   });
 
   test('traces URL carries session and limit; malformed payloads are errors', async () => {

@@ -98,6 +98,15 @@ it('filters before limiting, isolates workspaces, executor targets and same-name
   expect((await read('executorSessionId=es_one&beforeSeq=2')).traces).toMatchObject([{ sessionId: 'same' }]);
   expect((await read('executorSessionId=es_one&afterSeq=2')).traces).toMatchObject([{ strategySessionId: 'same' }]);
   expect((await read('executorSessionId=missing')).status).toBe(404);
+  expect(await read('executorSessionId=es_one&view=stats&limit=1')).toMatchObject({
+    status: 200, traces: [], statistics: { current: { total: 3 } },
+  });
+  expect(await read('executorSessionId=es_one&view=stats&strategySessionId=same')).toMatchObject({
+    statistics: { current: { total: 1 }, actions: [{ action: 'executor.submit' }] },
+  });
+  expect((await read('executorSessionId=es_one&view=stats&range=2m')).status).toBe(400);
+  expect((await read('executorSessionId=es_one&view=stats&beforeSeq=2')).status).toBe(400);
+  expect((await read('executorSessionId=es_one&range=5m&sessionId=same')).traces).toEqual([]);
 });
 
 it('pins a slow call to its original session and retains its history after unlink', async () => {

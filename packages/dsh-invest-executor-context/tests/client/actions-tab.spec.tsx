@@ -49,14 +49,33 @@ const TRACES = {
   ],
 };
 
+const SUMMARY = {
+  executorSessionId: 'es_1',
+  ok: true,
+  statistics: {
+    current: { total: 400, ok: 200, failed: 100, rejected: 100, averageMs: 755, p95Ms: 3000 },
+    previous: { total: 0, ok: 0, failed: 0, rejected: 0, averageMs: 0, p95Ms: 0 },
+    actions: TRACES.traces.map(row => ({ action: row.action, calls: 100, totalMs: 100 * row.ms, maxMs: row.ms })),
+    buckets: Array.from({ length: 48 }, (_, index) => ({
+      start: NOW - 48000 + index * 1000, end: NOW - 47001 + index * 1000,
+      calls: index < 4 ? 100 : 0, issues: index < 2 ? 100 : 0, totalMs: 0,
+    })),
+  },
+};
+
 type Reply = { ok: boolean; status: number; body: unknown };
 
-function client(replies: { catalog?: Reply[]; traces?: Reply[] } = {}) {
+function client(replies: { catalog?: Reply[]; traces?: Reply[]; stats?: Reply[] } = {}) {
   const calls: string[] = [];
   const catalogQueue = [...(replies.catalog ?? [])];
+  const statsQueue = [...(replies.stats ?? [])];
   const traceQueue = [...(replies.traces ?? [])];
   const fetchImpl: FetchLike = async (url) => {
     calls.push(url);
+    if (url.includes('view=stats')) {
+      const reply = statsQueue.shift() ?? { ok: true, status: 200, body: SUMMARY };
+      return { ok: reply.ok, status: reply.status, json: async () => reply.body };
+    }
     const queue = url.includes('/action-traces') ? traceQueue : catalogQueue;
     const reply = queue.shift() ?? (url.includes('/action-traces')
       ? { ok: true, status: 200, body: TRACES }
@@ -302,17 +321,18 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
-  it('KPI shows loading and trace failure states', async () => {
+  it('KPI shows loading and statistics failure independently of the list', async () => {
     const pending = (() => new Promise(() => {})) as unknown as FetchLike;
     const loadingTree = render(pending);
     expect(loadingTree.query('[data-kpi-skeleton]')).not.toBeNull();
     loadingTree.unmount();
 
-    const { fetchImpl } = client({ traces: [{ ok: false, status: 503, body: {} }] });
+    const { fetchImpl } = client({ stats: [{ ok: false, status: 503, body: {} }] });
     const tree = render(fetchImpl);
     await settle();
     expect(tree.query('[data-section="kpi"] [data-card-error]')).not.toBeNull();
-    expect(tree.query('[data-section="kpi"]')?.textContent).toContain('读不到该会话的调用痕迹');
+    expect(tree.query('[data-section="kpi"]')?.textContent).toContain('读不到该会话的调用统计');
+    expect(tree.query('[data-trace]')).not.toBeNull();
     expect(tree.query('[data-section="kpi"]')?.textContent).not.toContain('0%');
     tree.unmount();
   });
@@ -544,7 +564,7 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
-  it('前后翻页只显示当前页，翻历史暂停轮询，回最新恢复', async () => {
+  it('翻页只改事件，四张卡维持全量统计并独立刷新', async () => {
     vi.useFakeTimers();
     const page = (seq: number, cursors: { nextBeforeSeq?: number; nextAfterSeq?: number }) => ({
       ok: true, status: 200, body: {
@@ -557,14 +577,24 @@ describe('动作页签', () => {
     ] });
     const tree = render(fetchImpl);
     await settle();
+    const cards = () => ['kpi', 'trend', 'latency', 'stats'].map(section =>
+      tree.query('[data-section="' + section + '"]')!.textContent);
+    const original = cards();
+    for (const text of original) expect(text).toContain('400');
+    expect(tree.query('[data-section="actions-events"] [data-page-older]')).not.toBeNull();
     await click(tree.query('[data-page-older]')!);
     await settle();
     expect(calls.at(-1)).toContain('beforeSeq=20');
     expect(tree.query('[data-trace="call.20"]')).toBeNull();
     expect(tree.query('[data-trace="call.19"]')).not.toBeNull();
+    expect(cards()).toEqual(original);
+    expect(calls.filter(url => url.includes('view=stats'))).toHaveLength(1);
     const paused = calls.length;
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-    expect(calls).toHaveLength(paused);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(calls.slice(paused)).toHaveLength(2);
+    expect(calls.slice(paused).every(url => url.includes('view=stats') && !url.includes('Seq'))).toBe(true);
+    expect(tree.query('[data-trace="call.19"]')).not.toBeNull();
     await click(tree.query('[data-page-newer]')!);
     await settle();
     expect(calls.at(-1)).toContain('afterSeq=19');
@@ -576,6 +606,33 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
+  it('时间范围变化重置事件游标，查询新的统计及上一窗口，旧页错误不覆盖统计', async () => {
+    const { calls, fetchImpl } = client({
+      traces: [
+        { ok: true, status: 200, body: { ...TRACES, nextBeforeSeq: 90 } },
+        { ok: false, status: 503, body: {} },
+      ],
+      stats: [
+        { ok: true, status: 200, body: SUMMARY },
+        { ok: true, status: 200, body: { ...SUMMARY, statistics: { ...SUMMARY.statistics,
+          current: { ...SUMMARY.statistics.current, total: 250 }, previous: { ...SUMMARY.statistics.current, total: 200 },
+        } } },
+      ],
+    });
+    const tree = render(fetchImpl);
+    await settle();
+    await click(tree.query('[data-page-older]')!);
+    await settle();
+    expect(tree.query('[data-section="actions-events"] [data-card-error]')).not.toBeNull();
+    expect(tree.query('[data-kpi="calls"]')?.textContent).toContain('400');
+    await click(tree.query('[data-range="5m"]')!);
+    await settle();
+    expect(calls.slice(-2).every(url => url.includes('range=5m') && !url.includes('Seq='))).toBe(true);
+    expect(tree.query('[data-kpi="calls"]')?.textContent).toContain('250');
+    expect(tree.query('[data-kpi="calls"]')?.textContent).toContain('+25%');
+    tree.unmount();
+  });
+
   it('痕迹每 5 秒轮询，卸载后停', async () => {
     vi.useFakeTimers();
     const { calls, fetchImpl } = client();
@@ -583,14 +640,15 @@ describe('动作页签', () => {
     await settle();
     const before = calls.filter((url) => url.includes('/action-traces')).length;
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-    expect(calls.filter((url) => url.includes('/action-traces')).length).toBe(before + 1);
+    expect(calls.filter((url) => url.includes('/action-traces')).length).toBe(before + 2);
     tree.unmount();
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
-    expect(calls.filter((url) => url.includes('/action-traces')).length).toBe(before + 1);
+    expect(calls.filter((url) => url.includes('/action-traces')).length).toBe(before + 2);
   });
 
   it('切换 Agent 隔离请求、痕迹和筛选，解绑后回退到仍关联的会话', async () => {
     const { calls, fetchImpl } = client({ traces: [
+      { ok: true, status: 200, body: TRACES },
       { ok: true, status: 200, body: TRACES },
       { ok: true, status: 200, body: TRACES },
       { ok: false, status: 503, body: {} },
@@ -628,7 +686,7 @@ describe('动作页签', () => {
   it('默认汇总同名 Agent 和策略，切换时重新读取且各自保留筛选', async () => {
     const agent = { ...TRACES.traces[0], sessionId: 'agent-1', action: 'executor.market' };
     const strategy = { ...TRACES.traces[1], strategySessionId: 'agent-1', action: 'executor.submit' };
-    const replies = [[strategy, agent], [strategy], [agent], [strategy, agent]].map(traces => ({
+    const replies = [[strategy, agent], [strategy, agent], [strategy], [agent], [strategy, agent]].map(traces => ({
       ok: true, status: 200, body: { ...TRACES, traces, total: traces.length },
     }));
     const { calls, fetchImpl } = client({ traces: replies });
@@ -683,7 +741,7 @@ describe('动作页签', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(tree.text()).toContain('momentum-paper');
     expect(tree.text()).toContain('1.2');
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     tree.unmount();
   });
 

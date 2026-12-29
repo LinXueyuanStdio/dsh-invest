@@ -6,6 +6,35 @@
  * @module dsh-invest-executor-context/client/action-catalog
  */
 
+export type TraceRange = 'all' | '30m' | '5m';
+
+export interface CallMetrics {
+  readonly total: number;
+  readonly ok: number;
+  readonly rejected: number;
+  readonly failed: number;
+  readonly averageMs: number;
+  readonly p95Ms: number;
+}
+
+export interface CallStatistics {
+  readonly current: CallMetrics;
+  readonly previous: CallMetrics;
+  readonly actions: readonly {
+    readonly action: string;
+    readonly calls: number;
+    readonly totalMs: number;
+    readonly maxMs: number;
+  }[];
+  readonly buckets: readonly {
+    readonly start: number;
+    readonly end: number;
+    readonly calls: number;
+    readonly issues: number;
+    readonly totalMs: number;
+  }[];
+}
+
 /** 一次调用「事情做成了没有」。 */
 export type ActionTraceOutcome = 'ok' | 'rejected' | 'failed';
 
@@ -137,6 +166,7 @@ export async function fetchActionCatalog(
  * @param signal - 取消信号。
  * @param limit - 单页最多条数。
  * @param cursor - 排他的会话调用序号。
+ * @param range - 在分页前限定时间范围。
  * @returns 痕迹或可读失败。
  */
 export async function fetchActionTraces(
@@ -146,6 +176,7 @@ export async function fetchActionTraces(
   signal?: AbortSignal,
   limit = 100,
   cursor?: TraceCursor,
+  range: TraceRange = 'all',
 ): Promise<ReadResult<ActionTraceData>> {
   if (!executorSessionId.trim()) return { ok: false, message: '缺少执行会话' };
   const body = await readJson(fetchImpl, urlOf('/dsh-invest/action-traces', [
@@ -155,6 +186,7 @@ export async function fetchActionTraces(
     ['limit', limit],
     ['beforeSeq', cursor?.beforeSeq],
     ['afterSeq', cursor?.afterSeq],
+    ['range', range === 'all' ? undefined : range],
   ]), signal);
   if (!body.ok) return body;
   // Never display a page from another execution session.
@@ -166,4 +198,41 @@ export async function fetchActionTraces(
     return { ok: false, message: '痕迹响应形状不对' };
   }
   return { ok: true, data: { traces: traces as ActionTrace[], nextBeforeSeq, nextAfterSeq } };
+}
+
+function isCallMetrics(value: unknown): value is CallMetrics {
+  return isRecord(value) && ['total', 'ok', 'failed', 'rejected', 'averageMs', 'p95Ms'].every(key => Number.isFinite(value[key]));
+}
+
+function isStatistics(value: unknown): value is CallStatistics {
+  return isRecord(value) && isCallMetrics(value.current) && isCallMetrics(value.previous)
+    && Array.isArray(value.actions) && value.actions.every(row => isRecord(row) && typeof row.action === 'string'
+      && Number.isFinite(row.calls) && Number.isFinite(row.totalMs) && Number.isFinite(row.maxMs))
+    && Array.isArray(value.buckets) && value.buckets.length <= 48
+    && (value.current.total === 0 || value.buckets.length > 0)
+    && value.buckets.every(row => isRecord(row) && Number.isFinite(row.start) && Number.isFinite(row.end)
+      && Number.isFinite(row.calls) && Number.isFinite(row.issues) && Number.isFinite(row.totalMs));
+}
+
+/** Statistics are scoped by caller and time only, never by the event cursor. */
+export async function fetchCallStatistics(
+  fetchImpl: FetchLike,
+  executorSessionId: string,
+  scope: TraceScope,
+  range: TraceRange,
+  signal?: AbortSignal,
+): Promise<ReadResult<CallStatistics>> {
+  const body = await readJson(fetchImpl, urlOf('/dsh-invest/action-traces', [
+    ['sessionId', scope.kind === 'agent' ? scope.agentSessionId : undefined],
+    ['strategySessionId', scope.kind === 'strategy' ? scope.strategySessionId : undefined],
+    ['executorSessionId', executorSessionId],
+    ['view', 'stats'],
+    ['range', range],
+  ]), signal);
+  if (!body.ok) return body;
+  const data = body.data.statistics;
+  if (body.data.executorSessionId !== executorSessionId || !isStatistics(data)) {
+    return { ok: false, message: '调用统计响应形状不对' };
+  }
+  return { ok: true, data };
 }

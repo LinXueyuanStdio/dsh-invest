@@ -187,17 +187,6 @@ export function sortCatalog(
 }
 
 /**
- * 按动作统计痕迹条数。
- * @param traces - 痕迹。
- * @returns 动作名 → 次数。
- */
-export function callCountsOf(traces: readonly ActionTrace[]): ReadonlyMap<string, number> {
-  const map = new Map<string, number>();
-  for (const trace of traces) map.set(trace.action, (map.get(trace.action) ?? 0) + 1);
-  return map;
-}
-
-/**
  * 目录按前缀分组，保持首次出现顺序。
  * @param actions - 已过滤的目录项。
  * @returns 分组。
@@ -253,24 +242,12 @@ export interface LatencySlice {
   readonly maxMs: number;
 }
 
-/**
- * 按动作聚合耗时，按总耗时降序；超过 `max` 时把尾部合成一个空 action 的「其他」。
- * @param traces - 新到旧。
- * @param max - 最多几段（含「其他」）。
- * @returns 聚合段。
- */
 export type LatencySort = 'total' | 'avg' | 'count' | 'name';
 
-export function latencySlicesOf(traces: readonly ActionTrace[], max = 6, sort: LatencySort = 'total'): readonly LatencySlice[] {
-  const byAction = new Map<string, { calls: number; totalMs: number; maxMs: number }>();
-  for (const trace of traces) {
-    const row = byAction.get(trace.action) ?? { calls: 0, totalMs: 0, maxMs: 0 };
-    row.calls += 1;
-    row.totalMs += trace.ms;
-    row.maxMs = Math.max(row.maxMs, trace.ms);
-    byAction.set(trace.action, row);
-  }
-  const rows = [...byAction].map(([action, row]) => ({
+export function sortedLatencySlices(
+  actions: readonly Omit<LatencySlice, 'avgMs'>[], max: number, sort: LatencySort = 'total',
+): readonly LatencySlice[] {
+  const rows = actions.map(({ action, ...row }) => ({
     action,
     calls: row.calls,
     totalMs: row.totalMs,
@@ -306,98 +283,23 @@ export interface LatencyBucket {
   readonly totalMs: number;
 }
 
-/**
- * 把痕迹摊到固定数量的时间桶里，用作耗时卡的时间轴。
- * @param traces - 痕迹。
- * @param count - 桶数。
- * @returns 按时间从旧到新的桶。
- */
-export function latencyBucketsOf(traces: readonly ActionTrace[], count = 16): readonly LatencyBucket[] {
-  if (traces.length === 0) return [];
-  const times = traces.map((trace) => trace.at);
-  const min = Math.min(...times);
-  const max = Math.max(...times);
-  const span = max - min + 1;
-  const length = Number.isFinite(count) ? Math.max(1, Math.min(span, Math.floor(count))) : 1;
-  const buckets = Array.from({ length }, (_, index) => ({
-    start: min + Math.ceil(index * span / length),
-    end: min + Math.ceil((index + 1) * span / length) - 1,
-    calls: 0,
-    issues: 0,
-    totalMs: 0,
-  }));
-  for (const trace of traces) {
-    const index = Math.floor((trace.at - min) * length / span);
-    const bucket = buckets[index]!;
-    bucket.calls += 1;
-    if (trace.outcome !== 'ok') bucket.issues += 1;
-    bucket.totalMs += trace.ms;
-  }
-  return buckets;
+/** Every offered density divides 48. Merge adjacent bins without another request. */
+export function mergeBuckets(source: readonly LatencyBucket[], count: number): readonly LatencyBucket[] {
+  if (source.length <= count) return source;
+  return Array.from({ length: count }, (_, index) => {
+    const first = Math.ceil(index * source.length / count);
+    const end = Math.ceil((index + 1) * source.length / count);
+    const bucket = { ...source[first]!, end: source[end - 1]!.end };
+    for (let i = first + 1; i < end; i++) {
+      bucket.calls += source[i]!.calls;
+      bucket.issues += source[i]!.issues;
+      bucket.totalMs += source[i]!.totalMs;
+    }
+    return bucket;
+  });
 }
 
-/** 上一段时间范围内的痕迹；`all` 没有上一窗口。 */
-export function previousTracesOf(traces: readonly ActionTrace[], range: TraceRange, now = Date.now()): readonly ActionTrace[] {
-  if (range === 'all') return [];
-  const span = range === '5m' ? 5 * 60_000 : 30 * 60_000;
-  return traces.filter((trace) => trace.at >= now - span * 2 && trace.at < now - span);
-}
-
-/** 痕迹时间范围。 */
-export type TraceRange = 'all' | '30m' | '5m';
-
-/**
- * 按时间范围过滤痕迹；`now` 可注入测试。
- * @param traces - 新到旧。
- * @param range - 全部/30 分钟/5 分钟。
- * @param now - 当前时间。
- * @returns 过滤后的痕迹。
- */
-export function tracesInRange(traces: readonly ActionTrace[], range: TraceRange, now = Date.now()): readonly ActionTrace[] {
-  if (range === 'all') return traces;
-  const span = range === '5m' ? 5 * 60_000 : 30 * 60_000;
-  return traces.filter((trace) => trace.at >= now - span);
-}
-
-/** 调用统计。 */
-export interface TraceStats {
-  readonly total: number;
-  readonly ok: number;
-  readonly rejected: number;
-  readonly failed: number;
-  readonly averageMs: number;
-  readonly maxMs: number;
-  readonly last: readonly number[];
-}
-
-/**
- * 调用结果与耗时统计。
- * @param traces - 新到旧。
- * @returns 统计；没有调用时全是 0。
- */
-export function traceStatsOf(traces: readonly ActionTrace[]): TraceStats {
-  let ok = 0;
-  let rejected = 0;
-  let failed = 0;
-  let sum = 0;
-  let max = 0;
-  for (const trace of traces) {
-    if (trace.outcome === 'ok') ok += 1;
-    else if (trace.outcome === 'rejected') rejected += 1;
-    else failed += 1;
-    sum += trace.ms;
-    max = Math.max(max, trace.ms);
-  }
-  return {
-    total: traces.length,
-    ok,
-    rejected,
-    failed,
-    averageMs: traces.length === 0 ? 0 : Math.round(sum / traces.length),
-    maxMs: max,
-    last: traces.slice(0, 12).map((trace) => trace.ms),
-  };
-}
+export type { TraceRange } from './action-catalog.ts';
 
 /**
  * 痕迹筛选：异常 = 未完成 + 失败。
