@@ -6,5 +6,6 @@ export * from './TicketHeader.tsx';
 export * from './ProviderOrderFormTicket.tsx';
 export * from './useOrderFormPreview.ts';
 export * from './OrderBook.tsx';
+export * from './CryptoOrderBook.tsx';
 export * from './MarketRail.tsx';
 export * from './styles.ts';

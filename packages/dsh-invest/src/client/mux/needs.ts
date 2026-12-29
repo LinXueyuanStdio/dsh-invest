@@ -51,7 +51,7 @@ export type Need =
       readonly depth?: number;
     }
   | {
-      readonly kind: 'ticker';
+      readonly kind: 'ticker' | 'markPrice' | 'fundingRate';
       readonly venue: string;
       readonly symbol: string;
       readonly family?: MarketFamily;
@@ -335,8 +335,10 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
         },
       };
     case 'ticker':
+    case 'markPrice':
+    case 'fundingRate':
       return {
-        kind: 'ticker',
+        kind: need.kind,
         key: {
           venue: need.venue,
           symbol: need.symbol,

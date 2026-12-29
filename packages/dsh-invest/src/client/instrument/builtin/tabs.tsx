@@ -43,7 +43,7 @@ export function registerCoreTabs(
     core: true,
     title: () => translate('detail.tab.depth'),
     order: 10,
-    render: (ctx) => createElement(BookBody, { ctx }),
+    render: (ctx) => createElement(BookBody, { ctx, translate }),
   });
   register({
     id: 'core:news',

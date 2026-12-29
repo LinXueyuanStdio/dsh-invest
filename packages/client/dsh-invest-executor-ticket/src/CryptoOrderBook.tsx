@@ -1,30 +1,37 @@
 /**
- * Binance 永续票据右侧的盘口。
+ * 下单票据与标的详情共用的加密盘口。行情与选价回调由消费页提供。
  *
- * 和通用 `OrderBook` 的差异是币安 App 的两块：资金费率/倒计时、最新价/标记价，
- * 以及 8 档、价格聚合和深度开关。数据仍由票据拿（book hook + ticker/mark/funding
- * 订阅），这里只画。
- *
- * @module dsh-invest-provider-binance/client/perp-book
+ * @module dsh-invest-executor-ticket/CryptoOrderBook
  */
 
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
-import type { OrderBookLevel, TicketFundingRate } from 'dsh-invest-executor-ui';
-import { OrderBookPrice, type Translate } from 'dsh-invest-executor-ticket';
+import { OrderBookPrice, type OrderBookLevel } from './OrderBook.tsx';
+import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
+import { decimalText } from './order-form.ts';
 
-export interface BinancePerpBookProps {
+export interface CryptoOrderBookProps {
   readonly t?: Translate;
   readonly levels: readonly OrderBookLevel[];
   readonly priceUnit: string;
   readonly instrument: string;
   readonly loading?: boolean;
-  readonly rateLabel: string;
-  readonly countdownLabel: string;
+  readonly rateLabel?: string;
+  readonly countdownLabel?: string;
+  readonly showMark: boolean;
   readonly onPickPrice?: (price: string) => void;
   readonly last?: number;
   readonly lastTone?: 'up' | 'down' | 'flat';
   readonly mark?: number;
-  readonly funding?: TicketFundingRate;
+  readonly funding?: { readonly fundingRate: number; readonly nextFundingTime?: number };
+  readonly testIds?: {
+    readonly row?: (side: Side, level: number) => string;
+    readonly head?: string;
+    readonly mid?: string;
+    readonly bestBid?: string;
+    readonly bestAsk?: string;
+    readonly last?: string;
+    readonly mark?: string;
+  };
 }
 
 type Side = 'bid' | 'ask';
@@ -44,7 +51,8 @@ function numeric(value: string | number | undefined): number | undefined {
 function priceDigitsOf(levels: readonly OrderBookLevel[]): number {
   let digits = 0;
   for (const level of levels) {
-    const fraction = String(level.price).split('.')[1];
+    const price = /[eE]/.test(level.price) ? decimalText(Number(level.price)) : level.price;
+    const fraction = price.split('.')[1];
     digits = Math.max(digits, fraction === undefined ? 0 : fraction.length);
   }
   return Math.max(0, Math.min(8, digits));
@@ -93,12 +101,8 @@ function aggregate(levels: readonly OrderBookLevel[], step: number): Row[] {
   return [...buckets.values()];
 }
 
-function numberLocale(t: Translate | undefined): string {
-  return t?.locale === 'en' ? 'en-US' : 'zh-CN';
-}
-
-export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
-  const { t, levels, priceUnit, instrument, loading } = props;
+export function CryptoOrderBook(props: CryptoOrderBookProps): ReactElement {
+  const { t = LOCAL_TRANSLATE, levels, priceUnit, instrument, loading, testIds } = props;
   const digits = useMemo(() => priceDigitsOf(levels), [levels]);
   const steps = useMemo(() => stepsOf(digits), [digits]);
   const [step, setStep] = useState<number>(() => steps[0] ?? 0.1);
@@ -110,9 +114,11 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
   }, [instrument, steps]);
 
   useEffect(() => {
+    if (props.funding?.nextFundingTime === undefined) return undefined;
+    setNow(Date.now());
     const timer = setInterval(() => { setNow(Date.now()); }, 1_000);
     return () => { clearInterval(timer); };
-  }, []);
+  }, [props.funding?.nextFundingTime]);
 
   const rows = useMemo(() => aggregate(levels, step), [levels, step]);
   const asks = rows.filter((row) => row.side === 'ask').sort((left, right) => left.price - right.price).slice(0, 8).reverse();
@@ -133,69 +139,73 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
   ));
   const tone = props.lastTone ?? 'flat';
 
-  const row = (entry: Row, sideMax: number): ReactElement => {
+  const row = (entry: Row, sideMax: number, level: number): ReactElement => {
     const value = formatPrice(entry.price, stepDigits, locale);
     const width = sideMax > 0 ? Math.max(2, Math.min(100, (valueOf(entry) / sideMax) * 100)) : 0;
     return (
-      <div key={`${entry.side}:${entry.price}`} className="dsh-invest-binance-perp-book-row" data-book-row data-side={entry.side}>
-        {showDepth ? <i className="dsh-invest-binance-perp-book-depth" data-side={entry.side} style={{ width: `${width}%` }} aria-hidden="true" /> : null}
+      <div key={`${entry.side}:${entry.price}`} className="dsh-invest-ticket-crypto-book-row" data-book-row data-testid={testIds?.row?.(entry.side, level)} data-side={entry.side}>
+        {showDepth ? <i className="dsh-invest-ticket-crypto-book-depth" data-side={entry.side} style={{ width: `${width}%` }} aria-hidden="true" /> : null}
         <OrderBookPrice
           value={value} price={entry.price.toFixed(stepDigits)}
-          {...(t === undefined ? {} : { t })}
+          t={t}
           {...(props.onPickPrice === undefined ? {} : { onPickPrice: props.onPickPrice })}
         >
-          <span className="dsh-invest-binance-perp-book-price" data-ob-price data-side={entry.side}>{value}</span>
+          <span className="dsh-invest-ticket-crypto-book-price" data-ob-price data-testid={level === 1 ? (entry.side === 'ask' ? testIds?.bestAsk : testIds?.bestBid) : undefined} data-side={entry.side}>{value}</span>
         </OrderBookPrice>
-        <span className="dsh-invest-binance-perp-book-qty">{formatQty(valueOf(entry))}</span>
+        <span className="dsh-invest-ticket-crypto-book-qty">{formatQty(valueOf(entry))}</span>
       </div>
     );
   };
 
   return (
-    <div className="dsh-invest-binance-perp-book" data-binance-perp-book>
-      <div className="dsh-invest-binance-perp-book-funding">
-        <span>{props.rateLabel} / {props.countdownLabel}</span>
-        <b>{props.funding === undefined ? '—' : formatRate(props.funding.fundingRate)} / {props.funding?.nextFundingTime === undefined ? '—' : formatCountdown(props.funding.nextFundingTime - now)}</b>
-      </div>
-      <div className="dsh-invest-binance-perp-book-head">
-        <span>{t?.('executor.book.price') ?? '价格'}<small>({priceUnit})</small></span>
-        <span>{t?.('executor.ticket.amount') ?? '金额'}<small>({priceUnit})</small></span>
+    <div className="dsh-invest-ticket-crypto-book" data-crypto-book>
+      {props.rateLabel === undefined ? null : (
+        <div className="dsh-invest-ticket-crypto-book-funding">
+          <span>{props.rateLabel} / {props.countdownLabel}</span>
+          <b>{props.funding === undefined ? '—' : formatRate(props.funding.fundingRate)} / {props.funding?.nextFundingTime === undefined ? '—' : formatCountdown(props.funding.nextFundingTime - now)}</b>
+        </div>
+      )}
+      <div className="dsh-invest-ticket-crypto-book-head" data-testid={testIds?.head}>
+        <span>{t('executor.book.price')}{priceUnit && <small>({priceUnit})</small>}</span>
+        <span>{t('executor.ticket.amount')}{priceUnit && <small>({priceUnit})</small>}</span>
       </div>
       {loading && levels.length === 0 ? (
-        <div className="dsh-invest-binance-perp-book-empty" data-ob-loading>
-          {t?.('executor.book.loading') ?? '正在读取盘口…'}
+        <div className="dsh-invest-ticket-crypto-book-empty" data-ob-loading>
+          {t('executor.book.loading')}
         </div>
       ) : levels.length === 0 ? (
-        <div className="dsh-invest-binance-perp-book-empty" data-ob-empty>
-          {t?.('executor.book.emptyTitle') ?? '暂无盘口'}
+        <div className="dsh-invest-ticket-crypto-book-empty" data-ob-empty>
+          {t('executor.book.emptyTitle')}
         </div>
       ) : (
-        <div className="dsh-invest-binance-perp-book-asks" data-ob-asks>{asks.map((entry) => row(entry, askMax))}</div>
+        <div className="dsh-invest-ticket-crypto-book-asks" data-ob-asks>{asks.map((entry, index) => row(entry, askMax, asks.length - index))}</div>
       )}
-      <div className="dsh-invest-binance-perp-book-mid">
-        <b data-tone={last === undefined ? 'flat' : tone}>{last === undefined ? '—' : formatPrice(last, quoteDigits, locale)}</b>
-        <span className="dsh-invest-binance-perp-book-mark" title={t?.('executor.book.mark') ?? '标记价'}>
-          {t?.('executor.book.mark') ?? '标记价'} {props.mark === undefined ? '—' : formatPrice(props.mark, quoteDigits, locale)}
-        </span>
+      <div className="dsh-invest-ticket-crypto-book-mid" data-ob-mid data-testid={testIds?.mid}>
+        <b data-testid={testIds?.last} title={t('executor.ticket.ticker.last')} data-tone={last === undefined ? 'flat' : tone}>{last === undefined ? '—' : formatPrice(last, quoteDigits, locale)}</b>
+        {props.showMark ? (
+          <span data-testid={testIds?.mark} className="dsh-invest-ticket-crypto-book-mark" title={t('executor.book.mark')}>
+            {t('executor.book.mark')} {props.mark === undefined ? '—' : formatPrice(props.mark, quoteDigits, locale)}
+          </span>
+        ) : null}
       </div>
       {levels.length > 0 ? (
-        <div className="dsh-invest-binance-perp-book-bids" data-ob-bids>{bids.map((entry) => row(entry, bidMax))}</div>
+        <div className="dsh-invest-ticket-crypto-book-bids" data-ob-bids>{bids.map((entry, index) => row(entry, bidMax, index + 1))}</div>
       ) : null}
       {bidShare === undefined ? null : (
-        <div className="dsh-invest-binance-perp-book-ratio" data-book-ratio>
+        <div className="dsh-invest-ticket-crypto-book-ratio" data-book-ratio>
           <span data-side="bid">{`${String(bidShare)}%`}</span>
-          <div className="dsh-invest-binance-perp-book-ratio-bar" aria-hidden="true">
+          <div className="dsh-invest-ticket-crypto-book-ratio-bar" aria-hidden="true">
             <i style={{ width: `${bidShare}%` }} />
             <b />
           </div>
           <span data-side="ask">{`${String(100 - bidShare)}%`}</span>
         </div>
       )}
-      <div className="dsh-invest-binance-perp-book-foot">
-        <label className="dsh-invest-binance-perp-book-step">
+      <div className="dsh-invest-ticket-crypto-book-foot">
+        <label className="dsh-invest-ticket-crypto-book-step">
           <select
             value={String(step)}
-            aria-label={t?.('executor.book.aggregation') ?? '价格聚合'}
+            aria-label={t('executor.book.aggregation')}
             data-ticket-aggregation
             onChange={(event) => { setStep(Number(event.target.value)); }}
           >
@@ -203,12 +213,12 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
           </select>
         </label>
         <button
-          className="dsh-invest-binance-perp-book-depth-toggle"
+          className="dsh-invest-ticket-crypto-book-depth-toggle"
           type="button"
           data-ticket-depth-toggle
           aria-pressed={showDepth}
-          aria-label={t?.('executor.book.depth') ?? '深度'}
-          title={t?.('executor.book.depth') ?? '深度'}
+          aria-label={t('executor.book.depth')}
+          title={t('executor.book.depth')}
           onClick={() => { setShowDepth((current) => !current); }}
         >
           <i data-side="ask" /><b data-side="bid" />

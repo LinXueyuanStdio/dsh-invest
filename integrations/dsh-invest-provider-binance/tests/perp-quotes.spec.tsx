@@ -21,7 +21,7 @@ const submit = vi.fn();
 const preview = vi.fn(async () => null);
 const price = () => container.querySelector<HTMLInputElement>('[data-ticket-price]')!;
 const buy = () => container.querySelector<HTMLButtonElement>('[data-ticket-submit-long]')!;
-const mid = () => container.querySelector('.dsh-invest-binance-perp-book-mid')?.textContent;
+const mid = () => container.querySelector('[data-ob-mid]')?.textContent;
 
 function mount(type: 'limit' | 'market' = 'limit') {
   act(() => root.render(<BinancePerpTicket

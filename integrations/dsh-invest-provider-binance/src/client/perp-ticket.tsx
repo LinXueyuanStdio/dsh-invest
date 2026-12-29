@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   createOrderFormDraft,
+  CryptoOrderBook,
   LOCAL_TRANSLATE,
   numberLocale,
   orderFormCall,
@@ -32,7 +33,6 @@ import {
 import type { TicketUiProps } from 'dsh-invest-executor-ui';
 import { usePerpQuotes, useQuoteExpiry } from './perp-quotes.ts';
 import { EMPTY_PROTECTION, protectedDraft, ProtectionEditor } from './perp-protection.tsx';
-import { BinancePerpBook } from './perp-book.tsx';
 import { ensureBinancePerpStyles } from './perp-ticket-styles.ts';
 
 type OrderType = Extract<TicketOrderType,
@@ -942,8 +942,9 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
           </div>
         </form>
 
-        <div className="dsh-invest-binance-perp-book-col">
-          <BinancePerpBook
+        <div className="dsh-invest-binance-perp-book-col" data-binance-perp-book>
+          <CryptoOrderBook
+            showMark
             t={t}
             levels={book.levels}
             rateLabel={copy.rate}

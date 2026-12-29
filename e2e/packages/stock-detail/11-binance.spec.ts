@@ -76,10 +76,10 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
     await expect(page.locator('[data-testid="stock-detail-depth"]')).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-testid="stock-detail-ask-1"]')).toContainText('.');
     await expect(page.locator('[data-testid="stock-detail-bid-1"]')).toContainText('.');
-    // 盘口只画档位；报价摘要在 header，不在 tab 里重复。
+    // 最优买卖价在相邻档位，最新成交价在中央。
     await expect(page.locator('[data-testid="stock-detail-best-bid"]')).toBeVisible();
     await expect(page.locator('[data-testid="stock-detail-best-ask"]')).toBeVisible();
-    await expect(page.locator('[data-testid="stock-detail-last"]')).toHaveCount(0);
+    await expect(page.getByTestId('stock-detail-depth-mid').getByTestId('stock-detail-last')).toContainText(/\d/, { timeout: 30_000 });
     // 逐笔是盘口 tab 的右栏；有成交就该看得见（静市时允许空，但不该是「不提供」）。
     await expect(page.locator('[data-testid="stock-detail-trades"]')).toBeVisible();
     await expect(page.locator('[data-testid="stock-detail-trade"]').first()).toBeVisible({ timeout: 30_000 });

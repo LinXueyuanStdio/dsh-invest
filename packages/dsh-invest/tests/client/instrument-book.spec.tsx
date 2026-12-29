@@ -82,7 +82,7 @@ afterEach(() => {
 });
 
 describe('BookBody', () => {
-  test('同时订 orderbook 与 trades；五档与逐笔各自渲染，不画最新价', async () => {
+  test('同时订 orderbook 与 trades；五档与逐笔各自渲染，股票保留买一卖一', async () => {
     const { calls } = install();
     const view = mount(createElement(BookBody, { ctx: context() }));
     await settle();
@@ -125,7 +125,51 @@ describe('BookBody', () => {
     view.unmount();
   });
 
-  test('加密盘口：三列表头、无档位标签、合计用计价金额累计', async () => {
+  test('永续盘口中央独立更新最新价和标记价，不用买卖盘或过期标记价补位', async () => {
+    const { calls } = install();
+    const target = { ticker: 'BTC/USDT:USDT', venue: 'binance', assetClass: 'crypto', market: 'linear-usdt' } as const;
+    const view = mount(createElement(BookBody, { ctx: context({ target }) }));
+    await settle();
+    await flush(() => { callOf(calls, 'orderbook').handlers.onFrame(BOOK); });
+    await settle();
+    const mark = callOf(calls, 'markPrice');
+    const ticker = callOf(calls, 'ticker');
+    expect(mark.need.key).toMatchObject({
+      symbol: target.ticker, family: 'perp', contract: { margin: 'linear', settle: 'USDT' },
+    });
+    expect(mark.need.key).toEqual(ticker.need.key);
+    expect(callOf(calls, 'fundingRate').need.key).toEqual(ticker.need.key);
+    expect(callOf(calls, 'orderbook').need.key.depth).toBe(10);
+    const mid = view.query('[data-testid="stock-detail-depth-mid"]')!;
+    const lastText = () => mid.querySelector('[data-testid="stock-detail-last"]')?.textContent;
+    const markText = () => mid.querySelector('[data-testid="stock-detail-mark"]')?.textContent;
+    await flush(() => { ticker.handlers.onFrame({ bid: 9.99, ask: 10.01, timestamp: 1 }); });
+    expect(lastText()).toContain('—');
+    expect(markText()).toBe('标记价 —');
+    await flush(() => {
+      callOf(calls, 'fundingRate').handlers.onFrame({ fundingRate: 0.0001, nextFundingTime: Date.now() + 60000 });
+      ticker.handlers.onFrame({ last: 47825.8, timestamp: 2 });
+      mark.handlers.onFrame({ markPrice: 47806.8, timestamp: 3 });
+    });
+    expect(view.text()).toContain('0.01000%');
+    expect(lastText()).toBe('47,825.80');
+    expect(markText()).toBe('标记价 47,806.80');
+    await flush(() => {
+      callOf(calls, 'trades').handlers.onFrame({ price: 47826, timestamp: 4, amount: 1 });
+      callOf(calls, 'trades').handlers.onFrame({ price: 47822, timestamp: 1, amount: 1 });
+      mark.handlers.onFrame({ markPrice: 47800, timestamp: 1 }, { stale: true });
+    });
+    expect(lastText()).toContain('47,826.00');
+    expect(markText()).toBe('标记价 —');
+    await flush(() => { ticker.handlers.onFrame({ last: 47827, timestamp: 5 }); });
+    expect(lastText()).toContain('47,827.00');
+    view.unmount();
+    await settle();
+    expect(mark.stop).toHaveBeenCalledTimes(1);
+    expect(ticker.stop).toHaveBeenCalledTimes(1);
+  });
+
+  test('加密现货复用下单盘口的价格和单档金额，支持聚合与深度开关', async () => {
     const { calls } = install();
     const view = mount(createElement(BookBody, { ctx: context({ target: { ticker: 'BTCUSDT', venue: 'binance', assetClass: 'crypto' } }) }));
     await settle();
@@ -137,16 +181,23 @@ describe('BookBody', () => {
       });
     });
     const head = view.query('[data-testid="stock-detail-depth-head"]')?.textContent ?? '';
-    expect(head).toContain('价格(USDT)');
-    expect(head).toContain('数量(BTC)');
-    expect(head).toContain('合计(USDT)');
-    // 加密没有「卖1/买1」档位列。
-    expect(view.query('[data-testid="stock-detail-ask-1"]')?.textContent).not.toContain('卖1');
-    // 卖盘：卖一是最优档(最小的累计)，卖二是远档(更大的累计)。
-    expect(view.query('[data-testid="stock-detail-ask-1"]')?.textContent).toContain('12.14K');
-    expect(view.query('[data-testid="stock-detail-ask-2"]')?.textContent).toContain('133.56K');
-    expect(view.query('[data-testid="stock-detail-bid-1"]')?.textContent).toContain('30.35K');
-    expect(view.query('[data-testid="stock-detail-bid-2"]')?.textContent).toContain('91.06K');
+    expect(head).toBe('价格(USDT)订单金额(USDT)');
+    expect(view.query('[data-testid="stock-detail-mark"]')).toBeNull();
+    expect(view.query('[data-testid="stock-detail-ask-1"]')?.textContent).toBe('60,70712.14K');
+    expect(view.query('[data-testid="stock-detail-ask-2"]')?.textContent).toBe('60,708121.42K');
+    expect(view.query('[data-testid="stock-detail-bid-1"]')?.textContent).toBe('60,70630.35K');
+    expect(view.query('[data-book-ratio]')?.textContent).toBe('41%59%');
+    const toggle = view.query('[data-ticket-depth-toggle]') as HTMLButtonElement;
+    await flush(() => { toggle.click(); });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(view.query('[data-book-row] i')).toBeNull();
+    const step = view.query('[data-ticket-aggregation]') as HTMLSelectElement;
+    await flush(() => {
+      step.value = '10';
+      step.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(view.queryAll('[data-ob-asks] [data-book-row]')).toHaveLength(1);
+    expect(view.query('[data-testid="stock-detail-ask-1"]')?.textContent).toContain('60,710');
     view.unmount();
   });
 

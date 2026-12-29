@@ -15885,6 +15885,11 @@ const CSS = `
     display: none;
   }
 
+  /* 底部抽屉和图表左下角的 Vela 标识重叠，滚动时也要让出标识所在的窄条。 */
+  .dsh-invest-chart-canvas:has(.vela-attribution) .dsh-invest-stock-detail-panel:not([data-maximized]) .dsh-invest-detail-depth {
+    padding-inline-start: 28px;
+  }
+
   /*
    * 抽屉只有约 300px 高:逐笔列自己的 320px 滚动区会变成「抽屉里再套一层滚动」,
    * 最后几笔要滚两次才看得到。抽屉里让整个 body 只留一个滚动条。
@@ -16800,10 +16805,10 @@ const CSS = `
 }
 
 .dsh-invest-detail-depth {
+  container: detail-depth / inline-size;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 10px 14px;
 }
 
 .dsh-invest-detail-book {
@@ -16814,6 +16819,10 @@ const CSS = `
 
 .dsh-invest-detail-book-side {
   min-width: 0;
+}
+
+.dsh-invest-detail-book-side .dsh-invest-ticket-crypto-book-mid b {
+  font-size: 21px;
 }
 
 .dsh-invest-detail-tape {
@@ -16829,6 +16838,14 @@ const CSS = `
   max-height: 240px;
   overflow-y: auto;
   scrollbar-width: thin;
+}
+
+@container detail-depth (max-width: 240px) {
+  .dsh-invest-detail-tape .dsh-invest-ui-tape-columns,
+  .dsh-invest-detail-tape .dsh-invest-ui-tape-row {
+    grid-template-columns: 50px minmax(0, 1.2fr) minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
 }
 
 .dsh-invest-detail-tape-state {
@@ -16847,8 +16864,9 @@ const CSS = `
   font-size: 11px;
 }
 
-@container dsh-invest-instrument (min-width: 560px) {
-  .dsh-invest-detail-book {
+/* 图表分栏可独立拖动，按正文实宽给盘口和逐笔分配空间。 */
+@container detail-depth (min-width: 540px) {
+  .dsh-invest-detail-depth[data-tape='on'] .dsh-invest-detail-book {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 18px;
   }

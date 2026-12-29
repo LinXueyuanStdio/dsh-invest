@@ -1,12 +1,10 @@
 /**
- * 盘口 tab：五档阶梯 + 逐笔成交。
+ * 盘口 tab：盘口阶梯 + 逐笔成交。
  *
- * 两条订阅互相独立：`orderbook` 给档位，`trades` 给逐笔。逐笔被源拒绝
- * （`not-covered`）时整列隐藏、五档占满宽度；任一列失败都不影响另一列。
- * header 的最新价/涨跌/量额不在这里重复。
+ * 档位、逐笔与中央报价各自更新。逐笔被源拒绝（`not-covered`）时整列隐藏、
+ * 盘口占满宽度；任一列失败都不影响另一列。
  *
- * 阶梯与逐笔表本身在 `dsh-invest-ui-primitives`（通用展示件）；这里只做「数据 →
- * 展示模型」的投影：品种决定格式/单位/累计口径，组件负责行复用、入场动画与闪烁。
+ * 加密盘口与下单面板共用八档订单金额展示，股票保留按股数累计的五档。
  *
  * 订阅随组件挂载：tab 切走即卸载、退订；隐藏实例由 `active` 暂停。
  *
@@ -26,8 +24,11 @@ import {
   type TradeTapeRow,
   type TradeTapeTestIds,
 } from 'dsh-invest-ui-primitives';
+import { CryptoOrderBook, ensureTicketStyles, type Translate } from 'dsh-invest-executor-ticket';
+import { depthLevelsOf } from '../executor-depth.ts';
+import { translatorFor } from '../i18n.ts';
 import type { DepthSnapshot } from '../../shared/detail.ts';
-import type { StreamTrade } from '../../shared/invest/stream.ts';
+import type { StreamFundingRate, StreamMarkPrice, StreamTicker, StreamTrade } from '../../shared/invest/stream.ts';
 import type { Need } from '../mux/needs.ts';
 import { copy, detailIdentityOf } from '../detail-model.ts';
 import {
@@ -109,73 +110,89 @@ function bookMarketOf(assetClass: string | undefined): BookMarket {
   return assetClass === 'crypto' ? 'crypto' : 'stock';
 }
 
-/** 加密交易对的两个币种；认不出时只给能认出的那一段。 */
-function pairUnitsOf(ticker: string): { base?: string; quote?: string } {
-  const raw = ticker;
-  if (raw.includes('/')) {
-    const [base, rest] = raw.split('/');
-    const quote = rest?.split(':')[0];
+/** 计价单位不明时不猜测。 */
+function quoteUnitOf(ticker: string): string {
+  if (ticker.includes('/')) return ticker.split('/')[1]?.split(':')[0] ?? '';
+  return QUOTE_SUFFIXES.find((unit) => ticker.length > unit.length && ticker.toUpperCase().endsWith(unit)) ?? '';
+}
+
+const STOCK_FORMAT: OrderBookFormat = { price: formatPrice, size: formatVolume, total: formatVolume };
+
+function StockBook({ snapshot, locale }: { readonly snapshot: DepthSnapshot; readonly locale: DetailContext['locale'] }): ReactNode {
+  const columns = useMemo<OrderBookColumns>(() => {
+    const unit = snapshot.currency === undefined ? undefined : CURRENCY_UNITS[snapshot.currency.toUpperCase()]?.[locale];
+    const share = locale === 'en' ? 'shares' : '股';
+    const label = (text: string, suffix?: string) => suffix === undefined ? text : text + '(' + suffix + ')';
     return {
-      ...(base === undefined || base === '' ? {} : { base }),
-      ...(quote === undefined || quote === '' ? {} : { quote }),
+      price: label(copy(locale, '价格', 'Price'), unit),
+      size: label(copy(locale, '数量', 'Size'), share),
+      total: label(copy(locale, '合计', 'Total'), share),
     };
-  }
-  for (const quote of QUOTE_SUFFIXES) {
-    if (raw.length > quote.length && raw.toUpperCase().endsWith(quote)) {
-      return { base: raw.slice(0, -quote.length), quote };
-    }
-  }
-  return {};
-}
-
-/** 带单位的表头文字。 */
-function columnLabel(label: string, unit?: string): string {
-  return unit === undefined ? label : `${label}(${unit})`;
-}
-
-/** 盘口这一列的展示模型：格式、表头、是否画档位、累计口径。 */
-interface BookPresentation {
-  readonly format: OrderBookFormat;
-  readonly columns: OrderBookColumns;
-  readonly levelLabel?: (side: 'ask' | 'bid', level: number) => string;
-  readonly totalBasis: 'size' | 'quote';
-}
-
-/** 按品种造展示模型。 */
-function bookPresentationOf(
-  market: BookMarket,
-  ticker: string,
-  locale: 'zh' | 'en',
-  currency?: string,
-): BookPresentation {
-  if (market === 'crypto') {
-    const units = pairUnitsOf(ticker);
+  }, [snapshot.currency, locale]);
+  const asks = useMemo(() => snapshot.asks.map(({ price, volume }) => ({ price, size: volume })), [snapshot]);
+  const bids = useMemo(() => snapshot.bids.map(({ price, volume }) => ({ price, size: volume })), [snapshot]);
+  const mid = useMemo<OrderBookMid>(() => {
+    const bestBid = snapshot.bids[0]?.price;
+    const bestAsk = snapshot.asks[0]?.price;
+    const spread = bestBid === undefined || bestAsk === undefined ? undefined : bestAsk - bestBid;
+    const center = bestBid === undefined || bestAsk === undefined ? undefined : (bestAsk + bestBid) / 2;
+    const spreadPct = spread === undefined || center === undefined || center === 0 ? undefined : (spread / center) * 100;
+    const priceOf = (value: number | undefined): string => (value === undefined ? '—' : formatPrice(value));
     return {
-      format: { price: formatMarketPrice, size: formatCompact, total: formatCompact },
-      columns: {
-        price: columnLabel(copy(locale, '价格', 'Price'), units.quote),
-        size: columnLabel(copy(locale, '数量', 'Size'), units.base),
-        total: columnLabel(copy(locale, '合计', 'Total'), units.quote),
-      },
-      totalBasis: 'quote',
+      bid: `${copy(locale, '买一', 'Bid')} ${priceOf(bestBid)}`,
+      ask: `${copy(locale, '卖一', 'Ask')} ${priceOf(bestAsk)}`,
+      spread: spread === undefined
+        ? copy(locale, '价差 —', 'Spread —')
+        : `${copy(locale, '价差', 'Spread')} ${priceOf(spread)}${spreadPct === undefined ? '' : ` (${spreadPct.toFixed(2)}%)`}`,
     };
-  }
-  const unit = currency === undefined ? undefined : CURRENCY_UNITS[currency.toUpperCase()]?.[locale];
-  const share = locale === 'en' ? 'shares' : '股';
-  return {
-    format: { price: formatPrice, size: formatVolume, total: formatVolume },
-    columns: {
-      price: columnLabel(copy(locale, '价格', 'Price'), unit),
-      size: columnLabel(copy(locale, '数量', 'Size'), share),
-      total: columnLabel(copy(locale, '合计', 'Total'), share),
-    },
-    levelLabel: stockLevelLabel,
-    totalBasis: 'size',
-  };
+  }, [snapshot, locale]);
+  return createElement(OrderBook, {
+    asks, bids, columns, format: STOCK_FORMAT, levelLabel: stockLevelLabel, mid,
+    askColor: 'var(--dsh-detail-up)', bidColor: 'var(--dsh-detail-down)',
+    testIds: BOOK_TEST_IDS, label: copy(locale, '盘口', 'Order book'),
+  });
+}
+
+type BookKey = Omit<Extract<Need, { kind: 'orderbook' }>, 'kind' | 'depth'>;
+
+/** 和页头共用 ticker 订阅，但只认成交价，不能用页头的买卖报价或打开页面时的提示价代替。 */
+function DetailCryptoBook({ market, active, locale, trade, snapshot, translate }: {
+  readonly snapshot: DepthSnapshot;
+  readonly translate: Translate;
+  readonly market: BookKey;
+  readonly active: boolean;
+  readonly locale: DetailContext['locale'];
+  readonly trade: StreamTrade | undefined;
+}): ReactNode {
+  const hasMark = market.family === 'perp' || market.family === 'future' || market.family === 'option';
+  const ticker = useDataNeed<StreamTicker>({ ...market, kind: 'ticker' }, { active });
+  const mark = useDataNeed<StreamMarkPrice>(hasMark ? { ...market, kind: 'markPrice' } : undefined, { active });
+  const funding = useDataNeed<StreamFundingRate>(market.family === 'perp' ? { ...market, kind: 'fundingRate' } : undefined, { active });
+  // 详情保留非实时档位并在页脚提示，不能用于点价下单。
+  const levels = useMemo(() => depthLevelsOf({ asks: snapshot.asks, bids: snapshot.bids }), [snapshot]);
+  const tick = ticker.status === 'ready' && !ticker.stale ? ticker.value : undefined;
+  const useTrade = trade !== undefined && (tick?.last === undefined || trade.timestamp >= tick.timestamp);
+  const last = useTrade ? trade.price : tick?.last;
+  const markPrice = mark.status === 'ready' && !mark.stale ? mark.value.markPrice : undefined;
+  const direction = useTrade && trade.side !== undefined
+    ? (trade.side === 'buy' ? 1 : -1)
+    : tick?.changePct ?? 0;
+  useEffect(() => { ensureTicketStyles(); }, []);
+  return createElement(CryptoOrderBook, {
+    t: translate, levels, instrument: market.symbol, priceUnit: quoteUnitOf(market.symbol),
+    showMark: hasMark, last, mark: markPrice,
+    lastTone: direction > 0 ? 'up' : direction < 0 ? 'down' : 'flat',
+    ...(market.family === 'perp' ? {
+      rateLabel: translate('executor.ticket.funding'),
+      countdownLabel: copy(locale, '倒计时', 'Countdown'),
+      funding: funding.status === 'ready' && !funding.stale ? funding.value : undefined,
+    } : {}),
+    testIds: { ...BOOK_TEST_IDS, last: 'stock-detail-last', mark: 'stock-detail-mark' },
+  });
 }
 
 /** 盘口内容。 */
-export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
+export function BookBody({ ctx, translate }: { readonly ctx: DetailContext; readonly translate?: Translate }): ReactNode {
   const parsed = detailIdentityOf(ctx.target);
   const market = marketOfTicker(parsed.ticker, ctx.target.market, parsed.venue);
   const bookMarket = bookMarketOf(ctx.target.assetClass);
@@ -185,11 +202,10 @@ export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
     market.family ?? '',
     market.contract === undefined ? '' : JSON.stringify(market.contract),
   ].join('\u0000');
-  const bookNeed = useMemo<Need | undefined>(
+  const bookKey = useMemo<BookKey | undefined>(
     () => parsed.venue === '' || market.ticker === ''
       ? undefined
       : {
-        kind: 'orderbook',
         venue: parsed.venue,
         symbol: market.ticker,
         ...(market.family === undefined ? {} : { family: market.family }),
@@ -197,20 +213,7 @@ export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
       },
     [parsed.venue, market.ticker, market.family, market.contract],
   );
-  const tradesNeed = useMemo<Need | undefined>(
-    () => parsed.venue === '' || market.ticker === ''
-      ? undefined
-      : {
-        kind: 'trades',
-        venue: parsed.venue,
-        symbol: market.ticker,
-        ...(market.family === undefined ? {} : { family: market.family }),
-        ...(market.contract === undefined ? {} : { contract: market.contract }),
-      },
-    [parsed.venue, market.ticker, market.family, market.contract],
-  );
-
-  const book = useDataNeed<DepthSnapshot>(bookNeed, { active: ctx.visible });
+  const book = useDataNeed<DepthSnapshot>(bookKey && { ...bookKey, kind: 'orderbook', ...(bookMarket === 'crypto' ? { depth: 10 } : {}) }, { active: ctx.visible });
   const [trades, setTrades] = useState<readonly StreamTrade[]>([]);
   const [tradesOff, setTradesOff] = useState(false);
 
@@ -227,7 +230,7 @@ export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
       return next.length > TRADE_LIMIT ? next.slice(0, TRADE_LIMIT) : next;
     });
   }, []);
-  const tape = useDataJournal<StreamTrade>(tradesNeed, onTrade, { active: ctx.visible, enabled: !tradesOff });
+  const tape = useDataJournal<StreamTrade>(bookKey && { ...bookKey, kind: 'trades' }, onTrade, { active: ctx.visible, enabled: !tradesOff });
 
   const tradesUnsupported = tape.status === 'error' && (tape.code === 'not-covered' || tape.code === 'unsupported');
   useEffect(() => {
@@ -242,40 +245,15 @@ export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
     && Array.isArray(book.value?.asks)
     ? book.value
     : undefined;
-  const presentation = useMemo(
-    () => bookPresentationOf(bookMarket, parsed.ticker, ctx.locale, snapshot?.currency),
-    [bookMarket, parsed.ticker, ctx.locale, snapshot?.currency],
-  );
-  const asks = useMemo(
-    () => (snapshot === undefined ? [] : snapshot.asks.map((level) => ({ price: level.price, size: level.volume }))),
-    [snapshot],
-  );
-  const bids = useMemo(
-    () => (snapshot === undefined ? [] : snapshot.bids.map((level) => ({ price: level.price, size: level.volume }))),
-    [snapshot],
-  );
-  const mid = useMemo<OrderBookMid | undefined>(() => {
-    if (snapshot === undefined) return undefined;
-    const bestBid = snapshot.bids[0]?.price;
-    const bestAsk = snapshot.asks[0]?.price;
-    const spread = bestBid === undefined || bestAsk === undefined ? undefined : bestAsk - bestBid;
-    const center = bestBid === undefined || bestAsk === undefined ? undefined : (bestAsk + bestBid) / 2;
-    const spreadPct = spread === undefined || center === undefined || center === 0 ? undefined : (spread / center) * 100;
-    const priceOf = (value: number | undefined): string => (value === undefined ? '—' : presentation.format.price(value));
-    return {
-      bid: `${copy(ctx.locale, '买一', 'Bid')} ${priceOf(bestBid)}`,
-      ask: `${copy(ctx.locale, '卖一', 'Ask')} ${priceOf(bestAsk)}`,
-      spread: spread === undefined
-        ? copy(ctx.locale, '价差 —', 'Spread —')
-        : `${copy(ctx.locale, '价差', 'Spread')} ${priceOf(spread)}${spreadPct === undefined ? '' : ` (${spreadPct.toFixed(2)}%)`}`,
-    };
-  }, [snapshot, presentation, ctx.locale]);
+  const latestTrade = useMemo(() => trades.reduce<StreamTrade | undefined>(
+    (latest, trade) => latest === undefined || trade.timestamp > latest.timestamp ? trade : latest, undefined,
+  ), [trades]);
   const timezone = snapshot?.timezone;
   const tapeFormat = useMemo<TradeTapeFormat>(() => ({
     time: (timestamp) => formatClock(timestamp, timezone),
-    price: presentation.format.price,
-    size: presentation.format.size,
-  }), [presentation, timezone]);
+    price: bookMarket === 'crypto' ? formatMarketPrice : formatPrice,
+    size: bookMarket === 'crypto' ? formatCompact : formatVolume,
+  }), [bookMarket, timezone]);
   const tapeColumns = useMemo<TradeTapeColumns>(() => ({
     time: copy(ctx.locale, '时间', 'Time'),
     price: copy(ctx.locale, '价格', 'Price'),
@@ -304,19 +282,13 @@ export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
   },
   createElement('div', { className: 'dsh-invest-detail-book' },
     createElement('div', { className: 'dsh-invest-detail-book-side' },
-      snapshot === undefined ? bookState() : createElement(OrderBook, {
-        asks,
-        bids,
-        columns: presentation.columns,
-        format: presentation.format,
-        totalBasis: presentation.totalBasis,
-        ...(presentation.levelLabel === undefined ? {} : { levelLabel: presentation.levelLabel }),
-        ...(mid === undefined ? {} : { mid }),
-        askColor: 'var(--dsh-detail-up)',
-        bidColor: 'var(--dsh-detail-down)',
-        testIds: BOOK_TEST_IDS,
-        label: copy(ctx.locale, '盘口', 'Order book'),
-      }),
+      snapshot === undefined || bookKey === undefined ? bookState()
+        : bookMarket === 'crypto' ? createElement(DetailCryptoBook, {
+          market: bookKey, snapshot, active: ctx.visible, locale: ctx.locale,
+          trade: tape.stale ? undefined : latestTrade,
+          translate: translate ?? translatorFor(ctx.locale),
+        })
+        : createElement(StockBook, { snapshot, locale: ctx.locale }),
       tradesUnsupported
         ? createElement('p', { className: 'dsh-invest-detail-tape-note', 'data-testid': 'stock-detail-trades-note' },
           copy(ctx.locale, '该源不提供逐笔成交。', 'No tick-by-tick trades for this source.'))
@@ -408,7 +380,8 @@ export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
   function footer(value: DepthSnapshot): ReactNode {
     const stale = value.stale === true || bookStale;
     return createElement('div', { className: 'dsh-invest-detail-depth-foot' },
-      createElement('span', { 'data-testid': 'stock-detail-depth-time' }, formatDateTime(bookAsOf, value.timezone)),
+      createElement('span', { className: 'dsh-invest-detail-depth-time', 'data-testid': 'stock-detail-depth-time' },
+        formatDateTime(bookAsOf, value.timezone)),
       value.marketClosed === true
         ? createElement('span', { className: 'dsh-invest-detail-badge', 'data-testid': 'stock-detail-market-closed' }, copy(ctx.locale, '休市', 'Closed'))
         : null,

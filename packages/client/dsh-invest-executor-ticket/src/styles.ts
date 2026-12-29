@@ -740,7 +740,8 @@ export const TICKET_CSS = `
 }
 .dsh-invest-ticket-legs strong { font-size: 11px; font-weight: 500; color: var(--tk-muted); }
 .dsh-invest-ticket-legs [data-leg="takeProfitPrice"] .dsh-invest-ticket-price-label { color: var(--tk-up); }
-.dsh-invest-ticket-legs :is([data-leg="stopLossPrice"], [data-leg="stopLossLimitPrice"]) .dsh-invest-ticket-price-label { color: var(--tk-down); }
+.dsh-invest-ticket-legs [data-leg="stopLossPrice"] .dsh-invest-ticket-price-label,
+.dsh-invest-ticket-legs [data-leg="stopLossLimitPrice"] .dsh-invest-ticket-price-label { color: var(--tk-down); }
 .dsh-invest-ticket-legs input::placeholder { font: 11px system-ui; color: var(--tk-dim); }
 .dsh-invest-ticket-notes { color: var(--tk-muted); font-size: 11px; }
 .dsh-invest-ticket-notes summary { cursor: pointer; line-height: 30px; }
@@ -901,6 +902,115 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-amend-hint { color: var(--tk-dim); font-size: 10px; }
 .dsh-invest-ticket[data-ticket-amend="true"] .dsh-invest-ticket-submit { background: var(--tk-blue); color: #fff; }
 
+.dsh-invest-ticket-crypto-book {
+  --book-panel: var(--dsw-alias-bg-layer-1, #141922);
+  --book-card: color-mix(in srgb, var(--dsw-alias-label-primary, #e9eef7) 6%, var(--book-panel));
+  --book-line: var(--dsw-alias-border-l2, #242c37);
+  --book-text: var(--dsw-alias-label-primary, #e9eef7);
+  --book-muted: var(--dsw-alias-label-secondary, #9aa7b8);
+  --book-dim: var(--dsw-alias-label-tertiary, #687587);
+  --book-up: var(--dsh-detail-up, var(--dsh-invest-up, #f6465d));
+  --book-down: var(--dsh-detail-down, var(--dsh-invest-down, #0ecb81));
+  --book-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  line-height: 1.3;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0,1fr);
+}
+.dsh-invest-ticket-crypto-book * { box-sizing: border-box; }
+.dsh-invest-ticket-crypto-book button,
+.dsh-invest-ticket-crypto-book select { cursor: pointer; }
+.dsh-invest-ticket-crypto-book-funding {
+  display: grid;
+  gap: 2px;
+  text-align: end;
+  color: var(--book-muted);
+  font-size: 11px;
+}
+.dsh-invest-ticket-crypto-book-funding b { color: var(--book-text); font-size: 12px; font-weight: 500; }
+.dsh-invest-ticket-crypto-book-head { display: flex; justify-content: space-between; gap: 4px; padding: 7px 6px; color: var(--book-muted); font-size: 11px; }
+.dsh-invest-ticket-crypto-book-head small { display: block; font-size: inherit; }
+.dsh-invest-ticket-crypto-book-head span:last-child { text-align: right; }
+.dsh-invest-ticket-crypto-book-asks,
+.dsh-invest-ticket-crypto-book-bids { display: grid; }
+.dsh-invest-ticket-crypto-book-row {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 21px;
+  padding-inline: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-ticket-crypto-book-row > span { position: relative; z-index: 1; }
+.dsh-invest-ticket-crypto-book-depth { position: absolute; right: 0; top: 0; bottom: 0; z-index: 0; transition: width .3s ease; }
+.dsh-invest-ticket-crypto-book-depth[data-side="ask"] { background: color-mix(in srgb, var(--book-down) 12%, transparent); }
+.dsh-invest-ticket-crypto-book-depth[data-side="bid"] { background: color-mix(in srgb, var(--book-up) 12%, transparent); }
+.dsh-invest-ticket-crypto-book-price[data-side="ask"] { color: var(--book-down); }
+.dsh-invest-ticket-crypto-book-price[data-side="bid"] { color: var(--book-up); }
+.dsh-invest-ticket-crypto-book-qty { color: var(--book-text); }
+.dsh-invest-ticket-crypto-book-mid { display: grid; justify-items: center; gap: 3px; padding: 9px 0; }
+.dsh-invest-ticket-crypto-book-mid b { font-size: clamp(16px, 5.6cqi, 21px); font-weight: 700; letter-spacing: -.03em; line-height: 1.1; }
+.dsh-invest-ticket-crypto-book-mid b[data-tone="up"] { color: var(--book-up); }
+.dsh-invest-ticket-crypto-book-mid b[data-tone="down"] { color: var(--book-down); }
+.dsh-invest-ticket-crypto-book-mid b[data-tone="flat"] { color: var(--book-text); }
+.dsh-invest-ticket-crypto-book-mark { color: var(--book-muted); font-size: 11px; }
+.dsh-invest-ticket-crypto-book-empty { padding: 18px 0; color: var(--book-dim); font-size: 11px; text-align: center; }
+.dsh-invest-ticket-crypto-book-ratio { display: flex; align-items: center; gap: 6px; padding: 7px 0 3px; font-family: var(--book-mono); font-size: 10.5px; }
+.dsh-invest-ticket-crypto-book-ratio > span[data-side="bid"] { color: var(--book-up); }
+.dsh-invest-ticket-crypto-book-ratio > span[data-side="ask"] { color: var(--book-down); }
+.dsh-invest-ticket-crypto-book-ratio-bar { flex: 1 1 auto; display: flex; height: 5px; overflow: hidden; border-radius: 999px; background: var(--book-line); }
+.dsh-invest-ticket-crypto-book-ratio-bar i { display: block; height: 100%; background: var(--book-up); transition: width .3s ease; }
+.dsh-invest-ticket-crypto-book-ratio-bar b { display: block; flex: 1; height: 100%; background: var(--book-down); }
+.dsh-invest-ticket-crypto-book-foot { display: flex; align-items: center; gap: 6px; padding: 4px 0 0; }
+.dsh-invest-ticket-crypto-book-step { flex: 1 1 auto; min-width: 0; }
+.dsh-invest-ticket-crypto-book .dsh-invest-ticket-crypto-book-step select {
+  width: 100%;
+  height: 26px;
+  padding: 1px 12px 0 4px;
+  line-height: 1;
+  border: 0;
+  border-radius: 6px;
+  background: var(--book-card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23687587' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center / 11px;
+  color: var(--book-text);
+  font-family: var(--book-mono);
+  font-size: 11.5px;
+  appearance: none;
+}
+.dsh-invest-ticket-crypto-book-step option { background: var(--book-panel); color: var(--book-text); }
+.dsh-invest-ticket-crypto-book-foot .dsh-invest-ticket-crypto-book-depth-toggle {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 2px;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--book-card);
+}
+.dsh-invest-ticket-crypto-book-depth-toggle i,
+.dsh-invest-ticket-crypto-book-depth-toggle b { display: block; border-radius: 1px; }
+.dsh-invest-ticket-crypto-book-depth-toggle i[data-side="ask"] { background: var(--book-down); }
+.dsh-invest-ticket-crypto-book-depth-toggle b[data-side="bid"] { background: var(--book-up); }
+.dsh-invest-ticket-crypto-book-depth-toggle[aria-pressed="false"] i,
+.dsh-invest-ticket-crypto-book-depth-toggle[aria-pressed="false"] b { opacity: .35; }
+@container (max-width: 480px) {
+  .dsh-invest-ticket-crypto-book-row { min-height: 20px; gap: 3px; }
+}
+@container (max-width: 350px) {
+  .dsh-invest-ticket-crypto-book-row { font-size: 11px; }
+  .dsh-invest-ticket-crypto-book-funding b { font-size: 10.5px; letter-spacing: -.025em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-ticket-crypto-book-depth,
+  .dsh-invest-ticket-crypto-book-ratio-bar i { transition: none; }
+}
 `;
 
 const injected = new WeakSet<Document>();
