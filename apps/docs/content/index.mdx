@@ -2,7 +2,7 @@
 title: 安装与快速开始
 description: 在 DeepSeek Harness（DSH）安装投资工作台，打开贵州茅台的日线图，再把它加入自选。这个例子不用模型、API Key 或交易账户。
 search:
-  keywords: [安装, 插件, workbench, 快速开始]
+  keywords: [安装, 插件, workbench, 快速开始, 世界, 产业链]
 ---
 
 ## 安装工作台
@@ -61,6 +61,26 @@ dsh plugin --profile web add dsh-invest-workbench
 
 </Step>
 </Steps>
+
+## 选装世界与产业链
+
+安装 `dsh-invest-workbench` 后，可以在同一份 DSH 配置（profile）中单独添加以下应用。两者都不随工作台默认安装。
+
+| 应用与使用指南 | 可以做什么 | 插件包名 |
+| --- | --- | --- |
+| [世界](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-app-world) | 在地球上比较各国发展指标，查看全球股指和汇率。 | `dsh-invest-app-world` |
+| [产业链](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/apps/dsh-invest-app-industry-chain) | 沿三维工艺图查看上下游产品和相关上市公司。 | `dsh-invest-app-industry-chain` |
+
+在 **桌面应用** 中打开 **插件 → 添加插件**，输入上表中所需的包名，安装并启用插件。
+
+使用 **Web 版** 时，按需执行对应的命令。如果工作台使用自定义配置，请把 `web` 换成该配置名。
+
+```bash
+dsh plugin --profile web add dsh-invest-app-world
+dsh plugin --profile web add dsh-invest-app-industry-chain
+```
+
+重启 DSH 并刷新页面，在投资工作台的导航栏打开 **世界** 或 **产业链**。
 
 ## 接下来想做什么？
 
