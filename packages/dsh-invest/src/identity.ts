@@ -13,6 +13,7 @@ export {
   executorIdOf,
   isExecutionMode,
 } from './shared/trading/executor-id.ts';
+export { servedMarketTypeOf } from './shared/lake/market-type.ts';
 export { ashareTickerOf, ashareExchangeOf, fundExchangeOf, fundIsT0, convertibleExchangeOf } from './shared/market/ashare.ts';
 export { instrumentKeyOf } from './shared/trading/types.ts';
 export {

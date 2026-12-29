@@ -32,8 +32,8 @@ interface Entry {
 const keyOf = (entry: Entry): string => `${entry.file}\u0000${entry.text}`;
 
 /** 跑一次扫描脚本，拿 JSON 结果。 */
-function scan(): Entry[] {
-  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--json'], {
+function scan(root = ROOT): Entry[] {
+  return JSON.parse(execFileSync(process.execPath, [SCRIPT, '--root', root, '--json'], {
     cwd: ROOT,
     encoding: 'utf8',
   })) as Entry[];
@@ -219,6 +219,8 @@ describe('标的身份解析', () => {
       expect(scanTemplatesAt(root)).toHaveLength(1);
       writeFileSync(host, 'return `future-${margin}-${settle}-${day}`;\nreturn `${margin}-${settle}`;\n');
       expect(scanTemplatesAt(root)).toHaveLength(3);
+      writeFileSync(host, "const settle = input.marketType.split('-')[1];\n");
+      expect(scan(root)).toHaveLength(1);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

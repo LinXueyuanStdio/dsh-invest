@@ -13,10 +13,10 @@ import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 import { assertHttpOk, classifyBinanceError, toBar } from './binance-usdm.ts';
-import { instrumentFileOf, timeframeMs, type Timeframe } from './lake-types.ts';
+import { timeframeMs, type Timeframe } from './lake-types.ts';
 import { tradeArchive } from './trade-archive.ts';
 import { fetchArchiveKlines, utcMonthStart } from './binance-archive.ts';
-import { positiveOf, softRecord } from './parse.ts';
+import { exchangeIncrements, softRecord } from './parse.ts';
 
 const MAX_LIMIT = 1000;
 /** 现货归档的起点（Binance Public Data 最早的现货月）。 */
@@ -40,17 +40,6 @@ export function spotKlinesUrl(symbol: string, tf: Timeframe, from: number, to: n
   return `${SPOT_DATA_BASE}/api/v3/klines?${params.toString()}`;
 }
 
-/** `exchangeInfo.symbols[]` 里按 `filterType` 找一条 filter。 */
-function filterOf(entry: Record<string, unknown>, ...types: readonly string[]): Record<string, unknown> | undefined {
-  const filters = entry['filters'];
-  if (!Array.isArray(filters)) return undefined;
-  for (const filter of filters) {
-    const row = softRecord(filter);
-    if (row !== undefined && types.includes(String(row['filterType']))) return row;
-  }
-  return undefined;
-}
-
 /**
  * 现货 `exchangeInfo.symbols[]` 的一条 → `InstrumentFile`。
  *
@@ -64,28 +53,16 @@ export function fromSpotExchangeInfo(item: unknown): InstrumentFile | undefined 
   const symbol = entry['symbol'];
   if (typeof symbol !== 'string' || symbol === '') return undefined;
 
-  const price = filterOf(entry, 'PRICE_FILTER');
-  const lot = filterOf(entry, 'LOT_SIZE');
-  const notional = filterOf(entry, 'NOTIONAL', 'MIN_NOTIONAL');
-  const optional: { tickSize?: number; stepSize?: number; minQty?: number; minNotional?: number } = {};
-  const tick = positiveOf(price?.['tickSize']);
-  const step = positiveOf(lot?.['stepSize']);
-  const minQty = positiveOf(lot?.['minQty']);
-  const minNotional = positiveOf(notional?.['minNotional']);
-  if (tick !== undefined) optional.tickSize = tick;
-  if (step !== undefined) optional.stepSize = step;
-  if (minQty !== undefined) optional.minQty = minQty;
-  if (minNotional !== undefined) optional.minNotional = minNotional;
-
-  return instrumentFileOf({
+  if (entry['status'] === '') return undefined;
+  return {
     schemaVersion: 1,
     venue: 'binance',
     marketType: 'spot',
     symbol,
     status: typeof entry['status'] === 'string' ? entry['status'] : 'UNKNOWN',
-    ...optional,
+    ...exchangeIncrements(entry),
     listings: [{ validFrom: 0 }],
-  });
+  };
 }
 
 /** 现货驱动（核心 `VenueDriver` 的同形副本）。 */

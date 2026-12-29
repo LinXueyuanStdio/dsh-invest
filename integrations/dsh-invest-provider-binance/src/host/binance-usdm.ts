@@ -7,8 +7,9 @@
  * @module dsh-invest/host/lake/venues/binance-usdm
  */
 
-import type { BarPage, BarRequest, BarSource, DataKind, FetchJson, VenueErrorKind } from 'dsh-invest';
-import { bar, instrumentFileOf, timeframeMs, type Bar, type Timeframe } from './lake-types.ts';
+import type { BarPage, BarRequest, BarSource, DataKind, FetchJson, InstrumentFile, VenueErrorKind } from 'dsh-invest';
+import { exchangeIncrements, optionalNumberOf, positiveOf } from './parse.ts';
+import { bar, timeframeMs, type Bar, type Timeframe } from './lake-types.ts';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { COINM_BASE } from '../shared/descriptor.ts';
 import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
@@ -42,7 +43,7 @@ export function klinesUrl(symbol: string, tf: Timeframe, startTime: number, limi
  */
 export function toBar(row: readonly unknown[], marketType: DerivativeMarket = LINEAR_MARKET): Bar | undefined {
   if (row.length !== 12) return undefined;
-  const nums = row.map((value) => Number(value));
+  const nums = row.map(optionalNumberOf);
   if (nums.some((value, index) => index !== 6 && !Number.isFinite(value))) return undefined;
   const [eventTime, open, high, low, close, volume, , quoteVolume] = nums as [
     number, number, number, number, number, number, number, number, number, number, number, number,
@@ -53,7 +54,7 @@ export function toBar(row: readonly unknown[], marketType: DerivativeMarket = LI
 }
 
 /** `exchangeInfo.symbols[]` 的一条 → `InstrumentFile`；usdm 以 USDT 计价，coinm 以 USD 计价。 */
-export function fromExchangeInfo(item: unknown, marketType: DerivativeMarket = LINEAR_MARKET): ReturnType<typeof instrumentFileOf> {
+export function fromExchangeInfo(item: unknown, marketType: DerivativeMarket = LINEAR_MARKET): InstrumentFile | undefined {
   if (typeof item !== 'object' || item === null) return undefined;
   const record = item as Record<string, unknown>;
   const expectedQuote = marketType === INVERSE_MARKET ? 'USD' : 'USDT';
@@ -61,35 +62,35 @@ export function fromExchangeInfo(item: unknown, marketType: DerivativeMarket = L
   const contractType = record['contractType'];
   const perpetual = contractType === 'PERPETUAL' || contractType === 'TRADIFI_PERPETUAL';
   if (!perpetual || record['quoteAsset'] !== expectedQuote) return undefined;
-  const number = (name: string): number | undefined => {
-    const value = Number(record[name]);
-    return Number.isFinite(value) ? value : undefined;
+  const precision = (value: unknown) => {
+    const digits = optionalNumberOf(value);
+    return digits !== undefined && Number.isSafeInteger(digits) && digits >= 0 ? digits : undefined;
   };
   const symbol = record['symbol'];
   if (typeof symbol !== 'string' || symbol === '') return undefined;
-  const listedAt = number('onboardDate');
+  const listedAt = optionalNumberOf(record['onboardDate']);
+  const pricePrecision = precision(record['pricePrecision']);
+  const quantityPrecision = precision(record['quantityPrecision']);
+  const contractSize = marketType === INVERSE_MARKET ? positiveOf(record['contractSize']) : undefined;
   // COIN-M 的 exchangeInfo 没有 `status`，交易状态在 `contractStatus`；不认这个字段
   // 会让整个 inverse-btc 目录都变成 UNKNOWN，被「只列可交易标的」的读路径滤空。
   const status = typeof record['status'] === 'string'
     ? record['status']
     : (typeof record['contractStatus'] === 'string' ? record['contractStatus'] : 'UNKNOWN');
-  return instrumentFileOf({
+  if (!status) return undefined;
+  return {
     schemaVersion: 1,
     venue: 'binance',
     marketType,
     symbol,
     status,
-    ...(number('tickSize') === undefined ? {} : { tickSize: number('tickSize') }),
-    ...(number('stepSize') === undefined ? {} : { stepSize: number('stepSize') }),
-    ...(number('minQty') === undefined ? {} : { minQty: number('minQty') }),
-    ...(number('minNotional') === undefined ? {} : { minNotional: number('minNotional') }),
-    ...(number('pricePrecision') === undefined ? {} : { pricePrecision: number('pricePrecision') }),
-    ...(number('quantityPrecision') === undefined ? {} : { quantityPrecision: number('quantityPrecision') }),
-    // 反向合约每张多少 USD；线性永续没有这个字段。
-    ...(marketType === INVERSE_MARKET && number('contractSize') !== undefined ? { contractSize: number('contractSize') } : {}),
-    ...(listedAt === undefined ? {} : { listedAt }),
+    ...exchangeIncrements(record),
+    ...(pricePrecision !== undefined && { pricePrecision }),
+    ...(quantityPrecision !== undefined && { quantityPrecision }),
+    ...(contractSize !== undefined && { contractSize }),
+    ...(listedAt !== undefined && { listedAt }),
     listings: [{ validFrom: listedAt ?? 0 }],
-  });
+  };
 }
 
 /** HTTP 错误 → 三分类。 */

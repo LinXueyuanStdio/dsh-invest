@@ -12,7 +12,7 @@
  */
 
 import { marketKeyOf } from 'dsh-invest/identity';
-import type { FeedBar, FetchJson, Venue, VenueSymbol } from 'dsh-invest';
+import type { FeedBar, FetchJson, PaperInstrument, Venue, VenueSymbol } from 'dsh-invest';
 import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 import { encodeLakeSymbol } from './lake.ts';
 import { ccxtModuleSpecifier } from './module-specifier.ts';
@@ -598,13 +598,17 @@ function precisionNumberOf(value: unknown): number | undefined {
  * @returns 最小价格变动;取不到合法值时 `undefined`(调用方不写这个字段)。
  */
 export function mintickOf(market: CcxtMarket, precisionMode: number | undefined): number | undefined {
-  const price = precisionNumberOf(market.precision?.price);
-  if (price === undefined) return undefined;
-  if (precisionMode === TICK_SIZE) return price > 0 ? price : undefined;
+  return incrementOf(market.precision?.price, precisionMode);
+}
+
+function incrementOf(value: unknown, precisionMode: number | undefined): number | undefined {
+  const precision = precisionNumberOf(value);
+  if (precision === undefined) return undefined;
+  if (precisionMode === TICK_SIZE) return precision > 0 ? precision : undefined;
   if (precisionMode === DECIMAL_PLACES) {
     // 小数位数只能是非负整数;18 位已到价格精度可表示的边界,再大就没有意义。
-    if (!Number.isInteger(price) || price < 0 || price > 18) return undefined;
-    return 10 ** -price;
+    if (!Number.isInteger(precision) || precision < 0 || precision > 18) return undefined;
+    return Number('1e-' + precision);
   }
   return undefined;
 }
@@ -619,14 +623,23 @@ export function mintickOf(market: CcxtMarket, precisionMode: number | undefined)
  * @returns 数量步长。
  */
 export function amountStepOf(market: CcxtMarket, precisionMode: number | undefined): number | undefined {
-  const amount = precisionNumberOf(market.precision?.amount);
-  if (amount === undefined) return undefined;
-  if (precisionMode === TICK_SIZE) return amount > 0 ? amount : undefined;
-  if (precisionMode === DECIMAL_PLACES) {
-    if (!Number.isInteger(amount) || amount < 0 || amount > 18) return undefined;
-    return 10 ** -amount;
-  }
-  return undefined;
+  return incrementOf(market.precision?.amount, precisionMode);
+}
+
+/** CCXT 规格只解读一次，数量步长不代表最小申报量。 */
+export function instrumentSpecOf(market: CcxtMarket, precisionMode: number | undefined): PaperInstrument {
+  const tickSize = mintickOf(market, precisionMode);
+  const stepSize = amountStepOf(market, precisionMode);
+  const minQty = market.limits?.amount?.min;
+  const minNotional = market.limits?.cost?.min;
+  const contractSize = market.contractSize;
+  return {
+    ...(tickSize !== undefined && { tickSize }),
+    ...(stepSize !== undefined && { stepSize }),
+    ...(minQty !== undefined && Number.isFinite(minQty) && minQty > 0 && { minQty }),
+    ...(minNotional !== undefined && Number.isFinite(minNotional) && minNotional > 0 && { minNotional }),
+    ...(contractSize !== undefined && Number.isFinite(contractSize) && contractSize > 0 && { contractSize }),
+  };
 }
 
 /** 造 venue 的参数。 */

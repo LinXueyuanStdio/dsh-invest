@@ -21,7 +21,6 @@ import type {
   OrderModification,
   OrderPreview,
   OrderStatusView,
-  PaperInstrument,
   RestingOrder,
   ProviderCredentials,
   TradingAccount,
@@ -31,8 +30,8 @@ import type { CcxtExchangeInfo } from './discovery.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor, credentialConfig, enableSandbox } from './exchange.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
-import { type CcxtMarket, marketTypeOf, amountStepOf, isDerivativeMarketType, loadCcxtExchange, loadCcxtProExchange, mintickOf, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
-import { ccxtOrderFormOf } from './order-form.ts';
+import { type CcxtMarket, marketTypeOf, instrumentSpecOf, amountStepOf, isDerivativeMarketType, loadCcxtExchange, loadCcxtProExchange, mintickOf, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
+import { ccxtOrderFormOf, settlementOf } from './order-form.ts';
 import { limitIssue, marketOf, quoteAmount } from './amount.ts';
 import { executionError } from './execution-error.ts';
 
@@ -202,7 +201,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     return pending;
   }
 
-  const settleCurrency = derivative ? market.split('-')[1]?.toUpperCase() : undefined;
+  const settleCurrency = derivative ? settlementOf(market) : undefined;
   const entryTypes = [
     'limit', 'market',
     ...(info.has.createStopLimitOrder ? ['stop-limit'] as const : []),
@@ -214,13 +213,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
   async function marketSpecOf(account: TradingAccount, symbol: string) {
     const exchange = await exchangeOf(account, await credentialsChecked(account));
     const row = await marketOf(exchange, market, symbol);
-    const instrument: PaperInstrument = {
-      tickSize: mintickOf(row, exchange.precisionMode),
-      stepSize: amountStepOf(row, exchange.precisionMode),
-      minQty: row.limits?.amount?.min ?? undefined,
-      minNotional: row.limits?.cost?.min ?? undefined,
-      contractSize: row.contractSize,
-    };
+    const instrument = instrumentSpecOf(row, exchange.precisionMode);
     return { instrument, quote: row.quote?.toUpperCase(), row };
   }
 
@@ -305,10 +298,9 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const symbol = input.ticker.trim();
       if (symbol === '') throw executionError('not-covered', 'ccxt-symbol-invalid');
       const spec = await marketSpecOf(input.account, symbol);
-      const currency = spec.quote ?? settleCurrency ?? symbol.split('/')[1]?.split(':')[0]?.toUpperCase() ?? 'USD';
       return ccxtOrderFormOf({
         marketType: market,
-        currency,
+        symbol, quote: spec.quote,
         entryTypes,
         timeInForces: ['GTC', 'IOC', 'FOK'],
         postOnly: info.has.createPostOnlyOrder,

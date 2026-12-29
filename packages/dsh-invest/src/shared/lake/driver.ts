@@ -257,7 +257,7 @@ export interface InstrumentFile {
   readonly minNotional?: number;
   readonly pricePrecision?: number;
   readonly quantityPrecision?: number;
-  /** 反向合约每张多少 USD（COIN-M）；没有它时模拟盘按 100 兜底。 */
+  /** 每张合约的乘数。线性合约为基础资产数量，反向为计价币面值。方向由市场声明给出。 */
   readonly contractSize?: number;
   readonly listedAt?: number;
   readonly listings: readonly InstrumentListing[];

@@ -9,7 +9,7 @@
  * @module dsh-invest-provider-binance/host/parse
  */
 
-import type { FeedBar, Venue } from 'dsh-invest';
+import type { FeedBar, InstrumentFile, Venue } from 'dsh-invest';
 
 /** 裸 `FeedBar`,不依赖核心的导出面。 */
 export type Bar = FeedBar;
@@ -47,6 +47,25 @@ export function softRecord(value: unknown): Record<string, unknown> | undefined 
 export function positiveOf(value: unknown): number | undefined {
   const parsed = optionalNumberOf(value);
   return parsed !== undefined && parsed > 0 ? parsed : undefined;
+}
+
+/** 普通委托的价格和数量规格。MARKET_LOT_SIZE 单独留在执行面，不能覆盖 LOT_SIZE。 */
+export function exchangeIncrements(entry: Record<string, unknown>): Pick<InstrumentFile, 'tickSize' | 'stepSize' | 'minQty' | 'minNotional'> {
+  const filters = Array.isArray(entry['filters']) ? entry['filters'].map(softRecord) : [];
+  const filter = (type: string) => filters.find(row => row?.['filterType'] === type);
+  const price = filter('PRICE_FILTER');
+  const lot = filter('LOT_SIZE');
+  const minimum = filter('NOTIONAL') ?? filter('MIN_NOTIONAL');
+  const tickSize = positiveOf(price ? price['tickSize'] : entry['tickSize']);
+  const stepSize = positiveOf(lot ? lot['stepSize'] : entry['stepSize']);
+  const minQty = positiveOf(lot ? lot['minQty'] : entry['minQty']);
+  const minNotional = positiveOf(minimum ? minimum['minNotional'] ?? minimum['notional'] : entry['minNotional']);
+  return {
+    ...(tickSize !== undefined && { tickSize }),
+    ...(stepSize !== undefined && { stepSize }),
+    ...(minQty !== undefined && { minQty }),
+    ...(minNotional !== undefined && { minNotional }),
+  };
 }
 
 /** 标的列表里的必填字符串字段。 */

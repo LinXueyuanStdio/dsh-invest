@@ -203,6 +203,8 @@ const INSTRUMENT_SPLIT = /\b(?:instrumentId|instrument)\s*\.\s*(?:indexOf|lastIn
 
 function isOffender(relativePath, line) {
   if (INSTRUMENT_SPLIT.test(line)) return true;
+  // market 是内部轴。CCXT 等上游 symbol 的协议语法仍在各包里读。
+  if (/\b(?:marketType|marketKey|market)\s*\.\s*split\(\s*['"]-['"]/.test(line)) return true;
   return (relativePath.startsWith('integrations/') ? INTEGRATION_OP : CORE_OP).test(line);
 }
 

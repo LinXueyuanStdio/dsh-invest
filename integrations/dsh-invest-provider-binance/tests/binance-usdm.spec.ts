@@ -60,6 +60,27 @@ describe('binance usdm driver', () => {
     expect(fromExchangeInfo({ ...perp, quoteAsset: 'BUSD' })).toBeUndefined();
   });
 
+  it('嵌套过滤器优先，最小申报量、步长、小数位和每张面值互相独立', () => {
+    const entry = {
+      symbol: 'BTCUSD_PERP', contractType: 'PERPETUAL', quoteAsset: 'USD', tickSize: 88,
+      pricePrecision: 2, quantityPrecision: 0, contractSize: '100', onboardDate: null,
+      filters: [
+        { filterType: 'MARKET_LOT_SIZE', stepSize: '9' },
+        { filterType: 'LOT_SIZE', minQty: '3', stepSize: '1' },
+        { filterType: 'PRICE_FILTER', tickSize: '0.25' },
+        { filterType: 'MIN_NOTIONAL', notional: '5' },
+      ],
+    };
+    const file = fromExchangeInfo(entry, 'inverse-btc');
+    expect(file).toMatchObject({ tickSize: 0.25, stepSize: 1, minQty: 3, minNotional: 5, pricePrecision: 2,
+      quantityPrecision: 0, contractSize: 100 });
+    expect(file).not.toHaveProperty('listedAt');
+    expect(fromExchangeInfo({ ...entry, contractSize: null }, 'inverse-btc')).not.toHaveProperty('contractSize');
+    const invalid = row(T0, 1);
+    invalid[4] = null;
+    expect(toBar(invalid)).toBeUndefined();
+  });
+
   it('两个合约驱动都提供 rank 用的成交量', () => {
     expect(typeof createBinanceUsdmDriver(httpOf([])).volumeOf).toBe('function');
     expect(typeof createBinanceCoinmDriver(httpOf([])).volumeOf).toBe('function');

@@ -20,17 +20,17 @@ function fakeExchange(overrides: Partial<CcxtExchangeLike> = {}): CcxtExchangeLi
     markets: {
       'BTC/USDT': {
         symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', spot: true, active: true,
-        precision: { price: 2 },
+        precision: { price: 2, amount: 6 },
         limits: { amount: { min: 0.0001 }, cost: { min: 10 } },
       },
       'ETH/USDT:USDT': {
         symbol: 'ETH/USDT:USDT', base: 'ETH', quote: 'USDT', spot: false,
         contract: true, swap: true, linear: true, settle: 'USDT', active: true,
-        precision: { price: 0.5 },
+        precision: { price: 0.5, amount: 0 }, contractSize: 0.001,
       },
       'BTC/USD:BTC': {
         symbol: 'BTC/USD:BTC', base: 'BTC', quote: 'USD', spot: false,
-        contract: true, swap: true, inverse: true, settle: 'BTC', active: true,
+        contract: true, swap: true, inverse: true, settle: 'BTC', active: true, contractSize: 100,
       },
       'OLD/USDT': { symbol: 'OLD/USDT', base: 'OLD', quote: 'USDT', spot: true, active: false },
     },
@@ -85,7 +85,7 @@ describe('listInstruments', () => {
         marketType: 'spot',
         symbol: 'BTC%2FUSDT',
         status: 'TRADING',
-        tickSize: 0.01,
+        tickSize: 0.01, stepSize: 0.000001,
         minQty: 0.0001,
         minNotional: 10,
         listings: [{ validFrom: 0 }],
@@ -96,13 +96,14 @@ describe('listInstruments', () => {
         marketType: 'linear-usdt',
         symbol: 'ETH%2FUSDT%3AUSDT',
         status: 'TRADING',
+        stepSize: 1, contractSize: 0.001,
         // precisionMode=2 + price 0.5 是非整数小数位:不猜 tick。
         listings: [{ validFrom: 0 }],
       },
       {
         schemaVersion: 1,
         venue: 'gate',
-        marketType: 'inverse-btc',
+        marketType: 'inverse-btc', contractSize: 100,
         symbol: 'BTC%2FUSD%3ABTC',
         status: 'TRADING',
         listings: [{ validFrom: 0 }],
@@ -186,6 +187,16 @@ describe('listInstruments', () => {
       id: 'gate', http, marketTypes: ['future-usdt'], now: () => NOW, load: async () => exchange,
     }).listInstruments();
     expect(files.map((file) => file.marketType)).toEqual(['future-usdt']);
+  });
+
+  it('小数位模式和直接步长模式得到相同的十进制价格与数量', async () => {
+    for (const [precisionMode, price, amount] of [[2, 4, 5], [4, '0.0001', '0.00001']] as const) {
+      const exchange = fakeExchange({ precisionMode, markets: {
+        'X/USD': { symbol: 'X/USD', spot: true, precision: { price, amount } },
+      } });
+      const [file] = await driver(exchange).listInstruments();
+      expect(file).toMatchObject({ tickSize: 0.0001, stepSize: 0.00001 });
+    }
   });
 
   it('precisionMode 不可判定时不写 tickSize', async () => {

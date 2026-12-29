@@ -23,7 +23,7 @@ import {
   optionalNumberOf,
   positiveOf,
   rowsOf,
-  softRecord,
+  exchangeIncrements,
   symbolText,
 } from './parse.ts';
 
@@ -119,23 +119,12 @@ export const BINANCE_INTERVALS: Record<string, string> = {
   M: '1M',
 };
 
-/** Binance 的 `PRICE_FILTER.tickSize`。 */
-function binanceTickOf(entry: Record<string, unknown>): number | undefined {
-  const filters = entry['filters'];
-  if (!Array.isArray(filters)) return undefined;
-  for (const filter of filters) {
-    const row = softRecord(filter);
-    if (row?.['filterType'] === 'PRICE_FILTER') return positiveOf(row['tickSize']);
-  }
-  return undefined;
-}
-
 function binanceSymbolOf(entry: Record<string, unknown>, perpetual: boolean): VenueSymbol {
   const ticker = symbolText(entry['symbol'], 'symbol');
   const base = typeof entry['baseAsset'] === 'string' ? entry['baseAsset'].trim() : '';
   const quote = typeof entry['quoteAsset'] === 'string' ? entry['quoteAsset'].trim() : '';
   const pair = base && quote ? base + ' / ' + quote : ticker;
-  const mintick = binanceTickOf(entry);
+  const { tickSize: mintick } = exchangeIncrements(entry);
   return {
     ticker, description: perpetual ? pair + ' Perpetual' : pair, type: 'crypto',
     ...(base && { base }), ...(quote && { quote }),

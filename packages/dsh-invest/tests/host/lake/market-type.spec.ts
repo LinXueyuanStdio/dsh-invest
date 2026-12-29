@@ -5,9 +5,18 @@
  * `future-linear-usdt-20250328` 这类精确键。核心读名录/读 instrument 必须认这条映射。
  */
 import { describe, expect, it } from 'vitest';
-import { marketTypeMatches } from '../../../src/host/lake/market-type.ts';
+import { marketTypeMatches, servedMarketTypeOf } from '../../../src/shared/lake/market-type.ts';
 
 describe('marketTypeMatches', () => {
+  it('驱动优先精确键，未声明精确键时按族、结算币、通配顺序选取', () => {
+    const actual = 'option-linear-usdt-20261225-0.08-C';
+    const keys = ['option-unknown', 'option-usdt', 'option', actual];
+    for (let count = keys.length; count > 0; count--) {
+      expect(servedMarketTypeOf(actual, keys.slice(0, count))).toBe(keys[count - 1]);
+    }
+    expect(servedMarketTypeOf('linear-usdt-extra', ['linear-usdt'])).toBeUndefined();
+  });
+
   it('精确键只认自己；spot 没有第二种写法', () => {
     expect(marketTypeMatches('spot', 'spot')).toBe(true);
     expect(marketTypeMatches('spot', 'linear-usdt')).toBe(false);
@@ -24,6 +33,7 @@ describe('marketTypeMatches', () => {
 
   it('族声明服务整族', () => {
     expect(marketTypeMatches('linear', 'linear-usdt')).toBe(true);
+    expect(marketTypeMatches('future', 'future-usdt')).toBe(true);
     expect(marketTypeMatches('future', 'future-linear-usdt-20250328')).toBe(true);
     expect(marketTypeMatches('option', 'option-inverse-btc-20241227-100000-C')).toBe(true);
   });

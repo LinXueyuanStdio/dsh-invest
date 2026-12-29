@@ -14,7 +14,7 @@
 import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { seriesKeyOfParts } from './paths.ts';
-import { marketTypeMatches } from './market-type.ts';
+import { marketTypeMatches } from '../../shared/lake/market-type.ts';
 import type { LakeCache, SeriesKey } from './types.ts';
 
 import type { BarSource, InstrumentFile, InstrumentListing } from '../../shared/lake/driver.ts';

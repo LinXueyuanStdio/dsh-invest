@@ -12,7 +12,7 @@ import { renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { TRADABLE_STATUSES, type InstrumentFile, type InstrumentListing, type InstrumentMarketCount } from './instrument.ts';
-import { marketTypeMatches } from './market-type.ts';
+import { marketTypeMatches } from '../../shared/lake/market-type.ts';
 import { parseSeriesId } from './paths.ts';
 import type { Segment } from './segments.ts';
 import {

@@ -16,9 +16,8 @@
 
 import type { EgressFetch, PaperFundingRecord, PaperInstrument } from 'dsh-invest';
 import {
-  amountStepOf,
+  instrumentSpecOf,
   loadCcxtExchange,
-  mintickOf,
   type CcxtExchangeLike,
   type CcxtLoader,
   type CcxtMarket,
@@ -195,18 +194,7 @@ export function createCcxtPaperPublic(options: CcxtPaperPublicOptions): CcxtPape
         const markets = await marketsOf(exchange);
         const market = markets[symbol];
         if (market === undefined) return undefined;
-        const tickSize = mintickOf(market, exchange.precisionMode);
-        const stepSize = amountStepOf(market, exchange.precisionMode);
-        const minQty = market.limits?.amount?.min;
-        const minNotional = market.limits?.cost?.min;
-        const contractSize = market.contractSize;
-        const instrument: PaperInstrument = {
-          ...(tickSize === undefined ? {} : { tickSize }),
-          ...(stepSize === undefined ? {} : { stepSize }),
-          ...(minQty === undefined || !(minQty > 0) ? {} : { minQty }),
-          ...(minNotional === undefined || !(minNotional > 0) ? {} : { minNotional }),
-          ...(contractSize === undefined || !(contractSize > 0) ? {} : { contractSize }),
-        };
+        const instrument = instrumentSpecOf(market, exchange.precisionMode);
         return Object.keys(instrument).length === 0 ? undefined : instrument;
       } catch (error) {
         if (!warnedInstrument) {

@@ -248,6 +248,16 @@ it('现货表单：币本位数量、T+0、盘口订阅，规格读公开市场'
   expect(form?.price.tick).toBe(0.1);
 });
 
+it('反向合约的计价币与结算币独立，无法识别交易对时不伪造 USD', async () => {
+  const ex = createCcxtPaperExecutor({
+    scope: scope(), id: 'paper:ccxt.gate:inverse-btc', venue: 'ccxt.gate', market: 'inverse-btc', now: () => T0,
+  });
+  expect(await ex.orderForm!({ account: account(), ticker: 'BTC/USD:BTC' })).toMatchObject({
+    currency: 'USD', settlement: { currency: 'BTC' }, quantity: { unit: 'contract', inverse: true },
+  });
+  expect(await ex.orderForm!({ account: account(), ticker: 'UNKNOWN' })).toBeUndefined();
+});
+
 it('永续表单带杠杆与标记价 / 资金费订阅', async () => {
   const ex = perp();
   const form = await ex.orderForm!({ account: account(), ticker: 'BTC/USDT' });

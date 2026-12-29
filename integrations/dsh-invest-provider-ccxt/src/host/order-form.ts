@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-ccxt/host/order-form
  */
 
+import { marketOfKey } from 'dsh-invest/identity';
 import type { OrderForm, OrderFormEntry, OrderFormField, PaperInstrument } from 'dsh-invest';
 
 const LIMIT_LIKE = new Set(['limit', 'stop-limit', 'take-profit-limit']);
@@ -17,7 +18,8 @@ const KNOWN_TYPES = new Set([
 
 export interface CcxtOrderFormInput {
   readonly marketType: string;
-  readonly currency: string;
+  readonly symbol: string;
+  readonly quote?: string;
   readonly entryTypes: readonly string[];
   readonly timeInForces: readonly ('GTC' | 'IOC' | 'FOK')[];
   readonly postOnly: boolean;
@@ -45,7 +47,18 @@ function fieldsFor(type: string, input: CcxtOrderFormInput): OrderFormField[] {
   return [];
 }
 
-export function ccxtOrderFormOf(input: CcxtOrderFormInput): OrderForm {
+/** 只有已声明的结算币可用于账户和票据。unknown 是发现阶段的占位符。 */
+export function settlementOf(market: string): string | undefined {
+  const settle = marketOfKey(market)?.contract?.settle;
+  return settle === 'UNKNOWN' ? undefined : settle;
+}
+
+export function ccxtOrderFormOf(input: CcxtOrderFormInput): OrderForm | undefined {
+  // CCXT unified symbol 中冒号之后是结算段。仅在上游缺 quote 时读取明示的币对。
+  const currency = (input.quote?.trim() || /^[^/:\s]+\/([^/:\s]+)(?::[^/:\s]+)?$/.exec(input.symbol)?.[1])?.toUpperCase();
+  if (!currency) return undefined;
+  const contract = input.derivative ? marketOfKey(input.marketType)?.contract : undefined;
+  const settlement = input.derivative ? settlementOf(input.marketType) : undefined;
   const entries: OrderFormEntry[] = [];
   for (const type of input.entryTypes) {
     if (!KNOWN_TYPES.has(type)) continue;
@@ -61,12 +74,12 @@ export function ccxtOrderFormOf(input: CcxtOrderFormInput): OrderForm {
   const minQty = positive(input.instrument?.minQty) ?? 0;
   const minNotional = positive(input.instrument?.minNotional);
   return {
-    currency: input.currency,
+    currency,
     entries,
     quantity: {
       unit: input.derivative ? 'contract' : 'coin',
-      ...(input.derivative ? {
-        inverse: input.marketType.startsWith('inverse-'),
+      ...(contract ? {
+        inverse: contract.margin === 'inverse',
         contractSize: positive(input.instrument?.contractSize),
       } : {}),
       minQty,
@@ -76,7 +89,7 @@ export function ccxtOrderFormOf(input: CcxtOrderFormInput): OrderForm {
     price: {
       ...(tick === undefined ? {} : { tick }),
     },
-    settlement: { days: 0, ...(input.derivative ? { currency: input.marketType.split('-')[1]?.toUpperCase() } : {}) },
+    settlement: { days: 0, ...(settlement && { currency: settlement }) },
     ...(input.derivative
       ? { leverage: { min: 1, max: positive(input.leverageMax) ?? 125, step: 1 } }
       : {}),

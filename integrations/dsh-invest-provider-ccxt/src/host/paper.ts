@@ -18,7 +18,7 @@
 
 import { quoteAmount } from './amount.ts';
 import { createFlowOrders, readDepthState } from 'dsh-invest-executor-paper';
-import { ccxtOrderFormOf } from './order-form.ts';
+import { ccxtOrderFormOf, settlementOf } from './order-form.ts';
 import type {
   ExecutorScope,
   HoldingView,
@@ -587,7 +587,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     supportsLeverage: derivative,
     supportsShort: derivative,
     fees: { takerBps: feeBps },
-    ...(derivative ? { settleCurrency: options.market.split('-')[1]?.toUpperCase() } : {}),
+    ...(derivative ? { settleCurrency: settlementOf(options.market) } : {}),
     settlementDays: 0,
     description: {
       zh: `${exchangeId} 模拟盘：${derivative ? '永续、可做空' : '现货、只做多'}，按 taker 费率 ${feeBps} bps`,
@@ -622,11 +622,9 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
           // 杠杆档位读不到时用执行器的上限，具体由下单时的交易所校验兜底。
         }
       }
-      const quote = symbol.split('/')[1]?.split(':')[0]?.toUpperCase();
-      const currency = quote ?? 'USD';
       return ccxtOrderFormOf({
         marketType: options.market,
-        currency,
+        symbol,
         entryTypes: ['limit', 'market'],
         timeInForces: ['GTC'],
         postOnly: false,
