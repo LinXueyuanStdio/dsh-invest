@@ -619,7 +619,7 @@ dsh plugin --profile web add dsh-invest-app-world
 
 **两个命名空间的分工：**
 
-- **`.dsh/` 是宿主的**：项目里的 `.dsh/skills/`、家目录里的 `sessions/`、`profiles/` 都归 DSH。
+- **`.dsh/` 是宿主的**：家目录里的 `sessions/`、`profiles/` 都归 DSH。本仓库的开发技能放在 [`.agents/skills/`](.agents/skills/)。
   我们只占工作区的 `.dsh/invest/` 这一层 —— 同一个目录，各写各的。
 - **`.dsh/invest/` 是本插件的**：工作区一份、home 一份（`$DSH_HOME/invest/`，默认 `~/.dsh/invest/`），
   名字一致。工作区那份跟着项目走（删项目 = 删工作区的数据，拷走 = 迁移）；home 那份放全机共用的东西

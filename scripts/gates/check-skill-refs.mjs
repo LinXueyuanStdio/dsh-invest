@@ -12,15 +12,21 @@
  *   2. Markdown 相对链接 `[x](./y.md)` 的目标必须存在。
  *
  * 短路径（`shared/invest/identity.ts:30`）按唯一后缀解析；命中多个视为歧义并报错。
- * 用法：node scripts/gates/check-skill-refs.mjs [目录…]（缺省 `.dsh/skills`）
+ * 用法：node scripts/gates/check-skill-refs.mjs [目录…]（缺省只查 .agents/skills 下的项目技能）
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
-const ROOT = resolve(new URL('../..', import.meta.url).pathname);
+const ROOT = resolve(import.meta.dirname, '../..');
 const TARGETS = process.argv.slice(2);
-const SCAN_DIRS = (TARGETS.length > 0 ? TARGETS : ['.dsh/skills']).map((one) => resolve(ROOT, one));
+// 同目录还可能有第三方安装和软链接。无 Git 元数据的 CI 副本也要检查同一组技能。
+const PROJECT_SKILLS = [
+  'adapt-to-mobile-ui', 'release', 'setup', 'writing-dsh-invest-provider', 'writing-e2e-ui-checks',
+];
+const SCAN_DIRS = TARGETS.length > 0
+  ? TARGETS.map((one) => resolve(ROOT, one))
+  : PROJECT_SKILLS.map((name) => resolve(ROOT, '.agents/skills', name));
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'lib', 'dist', 'bin', 'artifacts', '.tmp']);
 const EXTENSIONS = ['.ts', '.tsx', '.mjs', '.cjs', '.js', '.json', '.yml', '.yaml', '.md', '.css'];
@@ -36,7 +42,7 @@ async function indexRepo() {
       return;
     }
     for (const entry of entries) {
-      if (entry.name.startsWith('.') && entry.name !== '.dsh') continue;
+      if (entry.name.startsWith('.')) continue;
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
         if (SKIP_DIRS.has(entry.name)) continue;
@@ -121,6 +127,10 @@ for (const dir of SCAN_DIRS) {
     failures.push({ file: relative(ROOT, dir), line: 0, message: '扫描目录不存在' });
     continue;
   }
+  if (TARGETS.length === 0 && !existsSync(join(dir, 'SKILL.md'))) {
+    failures.push({ file: relative(ROOT, dir), line: 0, message: '缺少 SKILL.md' });
+    continue;
+  }
   for (const abs of await markdownFiles(dir)) {
     const rel = relative(ROOT, abs).split(sep).join('/');
     const rows = (await readFile(abs, 'utf8')).split('\n');
@@ -146,7 +156,7 @@ for (const dir of SCAN_DIRS) {
         const clean = target.split('#')[0];
         if (clean === '') continue;
         stat.links += 1;
-        const absent = uncheckedReferenceRoot(clean);
+        const absent = uncheckedReferenceRoot(relative(ROOT, resolve(dirname(abs), clean)).split(sep).join('/'));
         if (absent !== undefined) {
           stat.skipped += 1;
           missingProjects.add(absent);

@@ -621,8 +621,8 @@ cash/positions ride in that session's checkpoint — never shared across Executo
 
 **How the two namespaces split up:**
 
-- **`.dsh/` belongs to the host**: `.dsh/skills/` in a project, `sessions/` and `profiles/` under the home
-  are all DSH's. We only occupy the `.dsh/invest/` level inside a workspace — same directory, separate owners.
+- **DSH owns `.dsh/`**, including `sessions/` and `profiles/` under its home directory.
+  This repository keeps development skills in [`.agents/skills/`](.agents/skills/). The plugin uses only `.dsh/invest/` in the workspace.
 - **`.dsh/invest/` belongs to this plugin**: one per workspace, one under the home
   (`$DSH_HOME/invest/`, `~/.dsh/invest/` by default), same name. The workspace copy travels with the project
   (delete the project = delete the workspace data; copy it = migrate); the home copy holds things shared
