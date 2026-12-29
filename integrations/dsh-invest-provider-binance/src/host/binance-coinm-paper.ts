@@ -40,6 +40,7 @@ import {
   type PaperMargin,
 } from './binance-paper-shared.ts';
 import { paperProtection } from './paper-protection.ts';
+import { createPaperMarks } from './binance-paper-marks.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
   accumulateFill,
@@ -67,7 +68,6 @@ import { binanceOrderFormOf, binancePreviewOf, coinmNotional } from './order-for
 /** 一张反向合约缺省多少 USD；BTCUSD_PERP 就是 100。 */
 const DEFAULT_CONTRACT_SIZE = 100;
 const DEFAULT_FEES = { makerBps: 2, takerBps: 5 } as const;
-const MARK_TTL_MS = 5_000;
 const MAX_LEVERAGE = 125;
 /** Binance 资金费结算点：00/08/16 UTC，按 8 小时对齐。 */
 const FUNDING_INTERVAL_MS = 8 * 3_600_000;
@@ -291,7 +291,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
   const feeRates = new Map<string, PaperAccountFees>();
   const brackets = new Map<string, PaperLeverageBracket>();
   const books = new Map<string, CoinmExecutorSessionBook>();
-  const marks = new Map<string, { readonly at: number; readonly price: number }>();
+  const marks = createPaperMarks(now, options.publicData, lastBar);
   /** 每个标的只提醒一次：有持仓、跨过结算点，却拿不到任何资金费记录。 */
   const fundingWarned = new Set<string>();
   function warnFundingOnce(symbol: string, cursor: number, at: number, reason: string): void {
@@ -354,21 +354,6 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     } catch {
       return undefined;
     }
-  }
-
-  async function markOf(symbol: string, fallback: number): Promise<number> {
-    const cached = marks.get(symbol);
-    const at = now();
-    if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
-    const online = options.publicData === undefined ? undefined : await options.publicData.markPrice(symbol);
-    if (online !== undefined) {
-      marks.set(symbol, { at, price: online });
-      return online;
-    }
-    const bar = await lastBar(symbol);
-    if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
-    marks.set(symbol, { at, price: bar.close });
-    return bar.close;
   }
 
   function bookOf(account: TradingAccount, executorSessionId: string): CoinmExecutorSessionBook {
@@ -467,7 +452,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         book.checkedAt[symbol] = at;
         continue;
       }
-      const fallbackMark = await markOf(symbol, position.avgPrice);
+      const fallbackMark = await marks.priceOf(symbol, position.avgPrice);
       let lastSettled = cursor;
       for (const record of [...records].sort((left, right) => left.at - right.at)) {
         if (record.at <= lastSettled || record.at > at || !Number.isFinite(record.rate)) continue;
@@ -595,9 +580,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     book.fees += fee;
     book.seq += 1;
     book.touchedAt = at;
-    // 成交价不是标记价：配了公开数据面时由 markOf 去取 premiumIndex/ticker；
-    // 没有公开数据面时才沿用旧口径（最后一根 bar 收盘/成交价）。
-    if (options.publicData === undefined) marks.set(symbol, { at, price });
+    marks.recordFill(symbol, at, price);
     accumulateFill(book, order, qty, price, notional, fee, at, true);
     return { ...fillOf(book, order), ...protectFill(book, order, qty, price, at, held, book.positions[symbol]?.qty ?? 0) };
   }
@@ -608,7 +591,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     const positions: HoldingView[] = [];
     for (const [symbol, position] of Object.entries(book.positions)) {
       if (position.qty === 0) continue;
-      const mark = await markOf(symbol, position.avgPrice);
+      const mark = await marks.priceOf(symbol, position.avgPrice);
       unrealized += pnlOf(position.qty, position.avgPrice, mark, book.contractSize);
       positions.push({
         instrument: {
@@ -905,7 +888,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       let maintenance = 0;
       for (const [symbol, position] of Object.entries(book.positions)) {
         if (position.qty === 0) continue;
-        const mark = await markOf(symbol, position.avgPrice);
+        const mark = await marks.priceOf(symbol, position.avgPrice);
         const rate = (brackets.get(symbol)?.maintenanceMarginBps ?? maintenanceMarginBps) / 10_000;
         equity += position.qty * book.contractSize * (1 / position.avgPrice - 1 / mark);
         maintenance += Math.abs(position.qty) * book.contractSize * rate / mark;
@@ -1003,7 +986,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       const positions: CoinmStateBlob['positions'] = Object.entries(book.positions).map(([symbol, position]) => {
-        const markPrice = marks.get(symbol)?.price ?? position.avgPrice;
+        const markPrice = marks.peek(symbol) ?? position.avgPrice;
         return {
           instrument: {
             venue: options.venue,
@@ -1055,7 +1038,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const parsed = parseState(state);
       restoreDepthState(parsed.book, (state as CoinmStateBlob).depthState);
       books.set(executorSessionId, parsed.book);
-      for (const [symbol, price] of parsed.marks) marks.set(symbol, { at: now(), price });
+      marks.restore(parsed.marks);
     },
   };
 }

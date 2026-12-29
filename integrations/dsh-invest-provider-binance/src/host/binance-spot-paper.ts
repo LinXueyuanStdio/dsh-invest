@@ -40,6 +40,7 @@ import {
   paperRoundPrice,
   paperSizeOrder,
 } from './binance-paper-shared.ts';
+import { createPaperMarks } from './binance-paper-marks.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
   accumulateFill,
@@ -121,7 +122,6 @@ export interface BinanceSpotPaperOptions {
 }
 
 const DEFAULT_FEES = { makerBps: 10, takerBps: 10 } as const;
-const MARK_TTL_MS = 5_000;
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -214,7 +214,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
   };
   const feeRates = new Map<string, PaperAccountFees>();
   const books = new Map<string, SpotExecutorSessionBook>();
-  const marks = new Map<string, { readonly at: number; readonly price: number }>();
+  const marks = createPaperMarks(now, options.publicData, lastBar);
 
   function matchOnline(book: SpotExecutorSessionBook, order: PaperOrderState, _account: TradingAccount,
     bar: PaperBar | undefined, immediate: boolean) {
@@ -251,21 +251,6 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     } catch {
       return undefined;
     }
-  }
-
-  async function markOf(symbol: string, fallback: number): Promise<number> {
-    const cached = marks.get(symbol);
-    const at = now();
-    if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
-    const online = options.publicData === undefined ? undefined : await options.publicData.markPrice(symbol);
-    if (online !== undefined) {
-      marks.set(symbol, { at, price: online });
-      return online;
-    }
-    const bar = await lastBar(symbol);
-    if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
-    marks.set(symbol, { at, price: bar.close });
-    return bar.close;
   }
 
   function bookOf(account: TradingAccount, executorSessionId: string): SpotExecutorSessionBook {
@@ -357,9 +342,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     book.fees += fee;
     book.seq += 1;
     book.touchedAt = at;
-    // 成交价不是标记价：配了公开数据面时由 markOf 去取 premiumIndex/ticker；
-    // 没有公开数据面时才沿用旧口径（最后一根 bar 收盘/成交价）。
-    if (options.publicData === undefined) marks.set(symbol, { at, price });
+    marks.recordFill(symbol, at, price);
     accumulateFill(book, order, qty, price, notional, fee, at, false);
     return fillOf(book, order);
   }
@@ -377,7 +360,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     const positions: HoldingView[] = [];
     for (const [symbol, position] of Object.entries(book.positions)) {
       if (position.qty === 0) continue;
-      const mark = await markOf(symbol, position.avgPrice);
+      const mark = await marks.priceOf(symbol, position.avgPrice);
       const notional = position.qty * mark;
       positionsValue += notional;
       const frozenQty = Math.min(position.qty, locked.get(symbol) ?? 0);
@@ -616,7 +599,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       const positions: SpotStateBlob['positions'] = Object.entries(book.positions).map(([symbol, position]) => {
-        const markPrice = marks.get(symbol)?.price ?? position.avgPrice;
+        const markPrice = marks.peek(symbol) ?? position.avgPrice;
         return {
           symbol,
           instrument: { venue: options.venue, ticker: paperInstrumentIdOf(symbol), market: 'spot' },
@@ -651,7 +634,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       const parsed = parseState(state);
       restoreDepthState(parsed.book, (state as SpotStateBlob).depthState);
       books.set(executorSessionId, parsed.book);
-      for (const [symbol, price] of parsed.marks) marks.set(symbol, { at: now(), price });
+      marks.restore(parsed.marks);
     },
   };
 }

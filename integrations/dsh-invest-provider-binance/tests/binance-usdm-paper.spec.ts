@@ -400,6 +400,48 @@ describe('Binance paper 执行器', () => {
     expect(snapshot.equity).toBeCloseTo(1_009.7, 8);
   });
 
+  it('对账恢复账本不刷新旧标记价的有效期，也不覆盖刚取到的行情', async () => {
+    let time = T0;
+    let mark = 60_001;
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: scope({ bars: { BTCUSDT: bar(60_000) } }),
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => time,
+      publicData: { filters: async () => ({}), markPrice: async () => mark },
+    });
+    await ex.place(intent({ side: 'sell' }), account());
+    await ex.snapshotExecutorSession(account(), 'r1');
+    const state = ex.readState('r1');
+    time += 300_000;
+    mark = 61_000;
+    ex.restoreState('r1', state);
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
+    expect(snapshot.positions[0]?.markPrice).toBe(61_000);
+    expect(snapshot.equity).toBeCloseTo(snapshot.cash - 10, 8);
+
+    mark = 62_000;
+    ex.restoreState('r1', state);
+    expect((await ex.snapshotExecutorSession(account(), 'r1')).positions[0]?.markPrice).toBe(61_000);
+    time += 300_000;
+    ex.restoreState('r1', state);
+    expect((await ex.snapshotExecutorSession(account(), 'r1')).positions[0]?.markPrice).toBe(62_000);
+  });
+
+  it('重启后缺行情时沿用保存的标记价，恢复行情后立即重新估值', async () => {
+    const first = createBinanceUsdmPaperExecutor({
+      scope: scope({ bars: { BTCUSDT: bar(60_000) } }),
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => T0,
+      publicData: { filters: async () => ({}), markPrice: async () => 60_500 },
+    });
+    await first.place(intent(), account());
+    await first.snapshotExecutorSession(account(), 'r1');
+    const bars: Record<string, PaperBar> = {};
+    const next = executor({ data: { bars } });
+    next.restoreState('r1', first.readState('r1'));
+    expect((await next.snapshotExecutorSession(account(), 'r1')).positions[0]?.markPrice).toBe(60_500);
+    bars.BTCUSDT = bar(61_000);
+    expect((await next.snapshotExecutorSession(account(), 'r1')).positions[0]?.markPrice).toBe(61_000);
+  });
+
   it('配了线上资金费时优先走线上，不再读湖', async () => {
     const clock = { value: T0 };
     const settlement = T0 + 8 * HOUR;

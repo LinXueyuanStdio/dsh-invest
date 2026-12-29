@@ -427,11 +427,12 @@ describe('Binance 现货 paper 执行器', () => {
         qty: 0.1, avgPrice: 60_000,
       }],
     });
-    const next = executor({ data });
+    const next = executor({ data: { bars: { BTCUSDT: bar(61_000) } } });
     expect(next.readState('r1')).toBeUndefined();
     next.restoreState('r1', state);
     const snapshot = await next.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(3_994, 10);
+    expect(snapshot.equity).toBeCloseTo(10_094, 10);
     expect(snapshot.positions[0]).toMatchObject({ qty: 0.1, avgPrice: 60_000 });
   });
 

@@ -324,10 +324,11 @@ describe('Binance COIN-M paper 执行器', () => {
     expect(state.kind).toBe('coinm');
     expect(state.contractSize).toBe(CONTRACT_SIZE);
 
-    const restored = executor({ data: { bars: { 'BTCUSD_PERP': bar(50_000) } } });
+    const restored = executor({ data: { bars: { 'BTCUSD_PERP': bar(51_000) } } });
     restored.restoreState('r1', state);
     const snapshot = await restored.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(state.cash ?? Number.NaN, 12);
+    expect(snapshot.positions[0]?.markPrice).toBe(51_000);
     expect(snapshot.positions[0]?.notional).toBe(CONTRACT_SIZE);
   });
 });
