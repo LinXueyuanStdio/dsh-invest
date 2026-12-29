@@ -6,6 +6,7 @@
  * @module dsh-invest/client/stream-types
  */
 
+import type { CarrierSocket } from './ws-carrier.ts';
 import type { OHLCV } from '@luxalgo/vela';
 import type { ContractSpec, MarketFamily } from '../shared/invest/identity.ts';
 import type { DatasetEvent, DatasetVia } from '../shared/invest/dataset.ts';
@@ -22,11 +23,7 @@ import type { DataError } from '../shared/market/result.ts';
 export type StreamStatus = 'live' | 'retrying' | 'down';
 
 /** 浏览器 `WebSocket` 的最小面(测试注入替身)。 */
-export interface DataSocketLike {
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void;
-  send(data: string): void;
-  close(): void;
-}
+export type DataSocketLike = CarrierSocket;
 
 /** 一次行情订阅的查询。字段含义见宿主 Hub 的 subscribe 帧。 */
 export interface SeriesQuery {

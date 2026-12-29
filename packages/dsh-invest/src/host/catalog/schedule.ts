@@ -14,7 +14,6 @@ import type {
   ScheduleChild,
   ScheduleProjection,
   ScheduleRunView,
-  ScheduleStatus,
 } from '../schedule/types.ts';
 import type { CatalogService } from './service.ts';
 

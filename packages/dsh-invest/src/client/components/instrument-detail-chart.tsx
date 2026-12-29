@@ -49,7 +49,6 @@ import { hasChartPicker, openChartPicker, subscribeContributions } from '../char
 import { domIdOf } from '../../shared/chart-contributions/ids.ts';
 import { rememberSurfaceApi, surfaceApiOf } from '../chart/surface-api.ts';
 import type { ChartApi } from '../../shared/chart-contributions/types.ts';
-import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela, velaTimeframeMs } from '../../shared/invest/timeframe.ts';
 import { PREDICTION_INITIAL_BARS } from '../chart/prediction.ts';
 import { createPredictionVisuals } from '../chart/prediction-visuals.ts';

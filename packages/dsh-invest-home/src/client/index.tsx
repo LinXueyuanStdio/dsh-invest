@@ -32,13 +32,12 @@
  */
 
 import { NewsTab } from './news/tab.tsx';
-import type { HomeOpenTarget } from '../shared/cards.ts';
+import type { HomeOpenTarget, HomeCardProps } from '../shared/cards.ts';
 import { createElement, useState, type ReactElement } from 'react';
 import { startCreatorSession } from 'dsh-invest/client';
-import type { InvestPagesApi } from 'dsh-invest/client/service';
+import type { InvestPagesApi, InstrumentDetailFace, InvestDataApi, InvestNavPageProps } from 'dsh-invest/client/service';
 import { createHomeCardPage } from './pages/card-page.tsx';
 import { House } from 'lucide-react';
-import type { InstrumentDetailFace, InvestDataApi, InvestNavPageProps } from 'dsh-invest/client/service';
 import { createInvestHomeRegistry } from './account.ts';
 import {
   HOME_CARD_DETAILS_SLOT,
@@ -74,7 +73,6 @@ import { GlobalCard, GlobalDetail } from './discover/cards/global.tsx';
 import { ensureCardStyles } from './discover/cards/styles.ts';
 import { RankingPage } from './rankings/page.tsx';
 import { homeRankingBuiltins } from './rankings/builtin.ts';
-import type { HomeCardProps } from '../shared/cards.ts';
 import type { HomeCardDetailProps } from './discover/detail-props.ts';
 import { fullCardId } from '../shared/card-id.ts';
 import {
@@ -88,7 +86,7 @@ import { asRecord, localeFaceOf, navFaceOf, reportFaceOf, slotsOf, updateFaceOf 
 import { entrySeated } from './slots.ts';
 import { ensureStyles } from './styles.ts';
 import type { InvestHomeTabProps } from './tab.ts';
-import type { ClientCtx, InvestHomeService, SlotsLike } from './types.ts';
+import type { ClientCtx, InvestHomeService, SlotsLike, InvestUpdateFace } from './types.ts';
 
 /** Cordis 插件名。 */
 export const name = 'dsh-invest-home';
@@ -155,7 +153,7 @@ function makeHomeNavPage(deps: {
   /** 打开标的详情(symbol search 选中后跳转)。 */
   readonly openInstrument?: (target: HomeOpenTarget, template?: string, name?: string) => boolean;
   /** 插件更新面;核心老一点时缺席,首页只是不画那个按钮。 */
-  readonly update?: import('./types.ts').InvestUpdateFace;
+  readonly update?: InvestUpdateFace;
   readonly onRestartGuide?: () => void;
   readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
 }): (props: InvestNavPageProps) => ReactElement {

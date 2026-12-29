@@ -57,7 +57,6 @@ import {
   type InstrumentDetailCreateOptions,
   type InstrumentDetailInstance,
   type InstrumentDetailInstanceDeps,
-  type InstrumentDetailSnapshot,
   type InstrumentDetailTemplateSlots,
   type InstrumentDetailVariant,
 } from './types.ts';

@@ -93,9 +93,6 @@ function isOutcome(value: unknown): value is AttemptOutcome {
   return value === 'bars' || value === 'empty' || value === 'verified-empty' || value === 'error';
 }
 
-const ATTEMPT_KEYS: ReadonlySet<string> = new Set([
-  'type', 'intentId', 'seriesId', 'venue', 'marketType', 'from', 'to', 'at', 'outcome', 'code', 'message',
-]);
 const ATTEMPT_INPUT_KEYS: ReadonlySet<string> = new Set([
   'intentId', 'seriesId', 'venue', 'marketType', 'from', 'to', 'at', 'outcome', 'code', 'message',
 ]);
@@ -121,14 +118,6 @@ function attemptFieldsProblem(raw: Record<string, unknown>): string | undefined 
   return undefined;
 }
 
-function attemptProblem(raw: unknown): string | undefined {
-  if (!isRecord(raw)) return '不是对象';
-  const extra = extraKey(raw, ATTEMPT_KEYS);
-  if (extra !== undefined) return `有多余字段 ${extra}`;
-  if (raw['type'] !== 'attempt') return 'type 不是 attempt';
-  return attemptFieldsProblem(raw);
-}
-
 /** `appendAttempt` 的入参没有 `type`（由存储补），所以单独一套键集合。 */
 function attemptInputProblem(raw: unknown): string | undefined {
   if (!isRecord(raw)) return '不是对象';
@@ -145,33 +134,6 @@ function retryProblem(raw: unknown): string | undefined {
   if (!isName(raw['intentId'])) return 'intentId 不是非空字符串';
   if (!isTimestamp(raw['at'])) return 'at 不是整数毫秒';
   return undefined;
-}
-
-function eventProblem(raw: unknown): string | undefined {
-  if (!isRecord(raw)) return '不是对象';
-  const type = raw['type'];
-  if (type === 'attempt') return attemptProblem(raw);
-  if (type === 'retry') return retryProblem(raw);
-  return `type 不认识：${String(type)}`;
-}
-
-function normalizeEvent(event: AttemptEvent): AttemptEvent {
-  if (event.type === 'retry') {
-    return { type: 'retry', intentId: event.intentId, at: event.at };
-  }
-  return {
-    type: 'attempt',
-    intentId: event.intentId,
-    seriesId: event.seriesId,
-    ...(event.venue === undefined ? {} : { venue: event.venue }),
-    ...(event.marketType === undefined ? {} : { marketType: event.marketType }),
-    from: event.from,
-    to: event.to,
-    at: event.at,
-    outcome: event.outcome,
-    ...(event.code === undefined ? {} : { code: event.code }),
-    ...(event.message === undefined ? {} : { message: event.message }),
-  };
 }
 
 /**

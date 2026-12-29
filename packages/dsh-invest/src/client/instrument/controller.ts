@@ -28,7 +28,6 @@ import {
   type InstrumentDetailTemplateRegistry,
   type DetailTarget,
   type InstrumentDetailVariant,
-  type QuoteHint,
   type TemplateResolution,
 } from './types.ts';
 

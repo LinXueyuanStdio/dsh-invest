@@ -13,7 +13,7 @@
  */
 
 import type { HostFrame, KindId } from '../../shared/mux/wire.ts';
-import type { MuxTransport, MuxTransportHandlers, MuxTransportState } from './transport.ts';
+import type { MuxTransport, MuxTransportState } from './transport.ts';
 
 /** 一条订阅的状态（与旧数据面同义）。 */
 export type MuxStreamStatus = 'live' | 'retrying' | 'down';

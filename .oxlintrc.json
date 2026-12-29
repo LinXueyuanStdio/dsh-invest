@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": [],
+  "jsPlugins": ["./scripts/gates/import-types.mjs"],
   "categories": {
     "correctness": "off"
   },
@@ -38,6 +39,7 @@
         "apps/*/src/**/*.{ts,tsx}"
       ],
       "rules": {
+        "invest/no-inline-import-type": "error",
         "no-unused-vars": [
           "error",
           {

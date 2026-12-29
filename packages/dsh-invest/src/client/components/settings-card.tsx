@@ -22,7 +22,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { NAMESPACE } from '../constants.ts';
 import type { LocaleSource } from '../locale-source.ts';
-import { useInvestSettings, type InvestSettingsStore } from '../settings.ts';
+import { useInvestSettings, type InvestSettingsStore, type SettingsField } from '../settings.ts';
 import { useInvestKit } from '../viewkit.ts';
 import { currentInvestService } from '../invest/current.ts';
 import { createOnboardingApi } from '../onboarding-api.ts';
@@ -677,6 +677,7 @@ export function makeSettingsCard(
 ): () => ReactElement | null {
   return function InvestSettingsCard(): ReactElement | null {
     const prefs = useInvestSettings(settings);
+    const [writeError, setWriteError] = useState<string>();
     const kit = useInvestKit(localeSource, NAMESPACE);
     const workspaceSettings = options.workspaceSettings ?? getShell()?.settings;
     // 命名空间没被服务 ⇒ 这一页根本不该出现这张卡片(注册侧也有 whileServed 兜底)。
@@ -697,6 +698,10 @@ export function makeSettingsCard(
       );
     }
     const disabled = !prefs.writable;
+    const savePreference = (field: SettingsField, value: string | boolean): void => {
+      setWriteError(undefined);
+      settings.set(field, value).catch((error: unknown) => { setWriteError(describeError(error)); });
+    };
     return (
       <div className="dsh-invest-settings" data-testid="settings-board">
         <header className="dsh-invest-pref-head">
@@ -719,7 +724,7 @@ export function makeSettingsCard(
               { value: 'intl', label: kit.t('settings.colorSchemeIntl') },
             ]}
             disabled={disabled}
-            onChange={(next) => { settings.set('colorScheme', next); }}
+            onChange={(next) => { savePreference('colorScheme', next); }}
           />
           <PrefChoice
             label={kit.t('settings.panelSwitch')}
@@ -730,14 +735,14 @@ export function makeSettingsCard(
               { value: 'ask', label: kit.t('settings.panelSwitchAsk') },
             ]}
             disabled={disabled}
-            onChange={(next) => { settings.set('panelSwitch', next); }}
+            onChange={(next) => { savePreference('panelSwitch', next); }}
           />
           <PrefToggle
             label={kit.t('settings.pinToSidebar')}
             hint={kit.t('settings.pinToSidebarHint')}
             checked={prefs.pinToSidebar}
             disabled={disabled}
-            onChange={(next) => { settings.set('pinToSidebar', next); }}
+            onChange={(next) => { savePreference('pinToSidebar', next); }}
           />
           <PrefChoice
             label={kit.t('settings.externalLinkOpening')}
@@ -747,7 +752,7 @@ export function makeSettingsCard(
               { value: 'in-app', label: kit.t('settings.externalLinkInApp') },
             ]}
             disabled={disabled}
-            onChange={(next) => { settings.set('externalLinkOpening', next); }}
+            onChange={(next) => { savePreference('externalLinkOpening', next); }}
           />
           <PrefToggle
             label={kit.t('settings.experienceImprovement')}
@@ -755,8 +760,11 @@ export function makeSettingsCard(
             checked={prefs.experienceImprovement}
             disabled={disabled}
             testId="settings-experience-improvement"
-            onChange={(next) => { settings.set('experienceImprovement', next); }}
+            onChange={(next) => { savePreference('experienceImprovement', next); }}
           />
+          {writeError === undefined ? null : (
+            <p className="dsh-invest-pref-note" role="alert">{kit.t('prefs.saveFailed', { message: writeError })}</p>
+          )}
         </section>
         <WorkspaceSettingsSections
         t={kit.t}

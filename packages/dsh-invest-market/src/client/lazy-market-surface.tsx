@@ -17,7 +17,7 @@ import {
   type ReactElement,
 } from 'react';
 import { CHUNK_REV, loadClientChunk } from './chunk.ts';
-import { boundTranslate, type LocaleSource } from './i18n.ts';
+import { boundTranslate } from './i18n.ts';
 import type { MarketSurfaceProps } from './components/market-surface.tsx';
 
 export interface MarketSurfaceChunk {

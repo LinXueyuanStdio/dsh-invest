@@ -11,15 +11,13 @@ import type { DatasetInfo, LocalizedText, SceneInfo } from 'dsh-invest';
 import type {
   HomeCardDatasetRef,
   HomeCardEntry,
-  HomeCardRegistration,
   HomeCardResolved,
   HomeCardSeed,
   HomeCardVariant,
   HomeCardView,
   LayoutRow,
 } from '../shared/cards.ts';
-import type { HomeBoard } from '../shared/boards.ts';
-import { DEFAULT_HOME_BOARD } from '../shared/boards.ts';
+import { DEFAULT_HOME_BOARD, type HomeBoard } from '../shared/boards.ts';
 import { HOME_CARD_SEED, seedOwnerOf } from '../shared/catalog.ts';
 import { CardIdError, fullCardId, isCardLocal } from '../shared/card-id.ts';
 
@@ -276,9 +274,6 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
           : entriesForLocal.length === 0
             ? 'no-provider' as const
             : 'dataset-missing' as const;
-        const scene = chosen?.resolved?.via === 'scene'
-          ? sceneById.get(chosen.resolved.id)
-          : undefined;
         views.push({
           ...(chosenEntry ?? {
             local: row.local,

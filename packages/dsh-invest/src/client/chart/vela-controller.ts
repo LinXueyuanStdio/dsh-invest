@@ -35,17 +35,19 @@
  */
 
 import { instrumentOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
-import { DARK_THEME, LIGHT_THEME, sharedBarStore, type VelaTheme } from '@luxalgo/vela';
-import { createLogger, type InvestLogger } from '../../shared/log.ts';
-import type {
-  DataProvider,
-  DrawingTypeKey,
-  SerializedDrawing,
-  ScriptingEngine,
+import {
+  DARK_THEME,
+  LIGHT_THEME,
+  sharedBarStore,
+  type VelaTheme,
+  type DataProvider,
+  type DrawingTypeKey,
+  type SerializedDrawing,
+  type ScriptingEngine,
 } from '@luxalgo/vela';
+import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import { timeframeLabel } from '@luxalgo/vela/widget';
-import { VelaWorkspace, registerLayout } from '@luxalgo/vela/workspace';
-import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
+import { VelaWorkspace, registerLayout, type ChartCell, type LayoutDefinition } from '@luxalgo/vela/workspace';
 import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
 import type { ChartInstrument, Drawing, IntradayPrevious, Study } from '../../shared/document.ts';
 import { velaProviderOfSymbol, velaSymbolOf } from '../../shared/invest/identity.ts';
@@ -56,7 +58,7 @@ import {
   clientChartProviders,
   type ClientChartProvider,
 } from './provider-registry.ts';
-import type { ChartController, ChartState, ChartStatus } from './controller.ts';
+import type { ChartController, ChartState, ChartStatus, ReplayViewState, WorkspaceInfo } from './controller.ts';
 import {
   createHostProvider,
   hostVenueInfo,
@@ -102,7 +104,6 @@ import { sharedMarketStream } from './market-stream.ts';
 import { watchCellQuote, type CellQuoteHandle } from './chart-quote.ts';
 import type { BidsAsksQuery } from '../stream-types.ts';
 import { createChartSymbolSearchPanel, type ChartSymbolSearchPanelHandle, type ChartSymbolSearchPick } from './symbol-search/panel.ts';
-import { chartContributionRegistry } from './contributions/registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import {
   stripThemeEchoes,
@@ -119,9 +120,6 @@ export { readDocumentTheme, type VelaThemeName } from './theme.ts';
 
 /** 单图模式的单元身份(`layout: false` 时第一个槽位就是 `c1`)。 */
 const CELL_ID = 'c1';
-
-/** 图表容器窄于这个宽度时,标的搜索弹窗走铺满档。 */
-const COMPACT_WIDTH = 640;
 
 /**
  * 每个控制器一份 topbar action id。
@@ -527,7 +525,7 @@ export interface VelaControllerOptions {
   /** Vela 设置面板提交外观配置后上报。 */
   readonly onConfigChange?: (config: unknown) => void;
   /** 回放状态变化时上报。 */
-  readonly onReplayChange?: (state: import('./controller.ts').ReplayViewState) => void;
+  readonly onReplayChange?: (state: ReplayViewState) => void;
   /** 指标增删/输入变化时上报整份指标清单(用于写回文档)。 */
   readonly onStudiesChange?: (studies: Study[]) => void;
   /** 图表类型变化时上报新的 priceStyle。 */
@@ -544,7 +542,7 @@ export interface VelaControllerOptions {
   readonly onActiveCellChange?: (symbol: string, timeframe: string, instrument?: ChartInstrument, cellId?: string) => void;
 
   /** 布局/同步变化时上报。 */
-  readonly onWorkspaceChange?: (info: import('./controller.ts').WorkspaceInfo) => void;
+  readonly onWorkspaceChange?: (info: WorkspaceInfo) => void;
 
   /** 挂载前先注册的自定义布局(持久化恢复用)。 */
   readonly registerLayouts?: LayoutDefinition[];
@@ -594,8 +592,6 @@ export function createVelaController(
   let chartDialog: ReturnType<typeof createChartDialog> | undefined;
   /** 图表贡献的接线（workspace 建好后启动，销毁时撤）。 */
   let stopContributions: (() => void) | undefined;
-  /** 插件标记的句柄（换市场后重铺）。 */
-  let contributionMarks: ReturnType<typeof createMarksApi> | undefined;
   /** 重新应用贡献（语言变了:标题/文案要按新语言重算）。 */
   let refreshContributions: (() => void) | undefined;
   let cell: ChartCell | undefined;
@@ -1148,7 +1144,7 @@ export function createVelaController(
   }
 
   /** 把 Vela 的回放状态折成页面面。 */
-  function replayStateOf(): import('./controller.ts').ReplayViewState {
+  function replayStateOf(): ReplayViewState {
     const state = workspace?.replay.state;
     return state === undefined
       ? { active: false, playing: false, cursorTime: null, remaining: 0, nextTime: null, intervalMs: 1000 }
@@ -1472,7 +1468,6 @@ export function createVelaController(
         apply: (marks) => { currentCell().chart.marks.set(marks as never[]); },
         defineGroup: (group) => { currentCell().chart.marks.defineGroup(group as never); },
       }, warnContribution);
-      contributionMarks = marksApi;
       const contributionKeymap = workspace.keymap;
       /** 换标的/周期的订阅者（`api.onMarketChange`）。 */
       const marketListeners = new Set<() => void>();
@@ -1972,7 +1967,6 @@ export function createVelaController(
       stopContributions?.();
       stopContributions = undefined;
       refreshContributions = undefined;
-      contributionMarks = undefined;
       disposeDrawTools?.();
       disposeDrawTools = undefined;
       drawToolsActionId = undefined;

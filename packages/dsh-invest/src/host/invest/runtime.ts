@@ -23,7 +23,7 @@
 import { InvestError } from '../../shared/invest/errors.ts';
 import type { DatasetInfo, DatasetProvider } from '../../shared/invest/dataset.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
-import type { HistoryFacet, StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
+import type { HistoryFacet, StreamFacet, VenueManifest, QuoteFacet } from '../../shared/invest/manifest.ts';
 import type { CatalogVenueRegistration } from '../catalog/sources.ts';
 import type { DetailProvider } from '../../shared/detail.ts';
 import { createCredentialSeam, createSeamCredentialStore, type CredentialSeam, type CredentialStoreOptions, type ProviderCredentials } from '../trading/credentials.ts';
@@ -47,6 +47,7 @@ import { projectExecution } from './execution.ts';
 import { projectLake, type ManifestLakeFactory } from './lake.ts';
 import { projectVenue } from './project.ts';
 import type { VenueReadHooks } from './venue-health.ts';
+import type { PluginSourceInfo } from '../../shared/sources.ts';
 
 /** 每个切面已注册的数量。 */
 export interface InvestStats {
@@ -81,7 +82,7 @@ export interface InvestRuntime {
   /** 取数用的 venue（已投影；detail-only 源不在其中）。 */
   venueObjects(): readonly Venue[];
   /** 当前源的只读元数据；给 watchlist/设置页等跨插件消费者。 */
-  sources(): readonly import('../../shared/sources.ts').PluginSourceInfo[];
+  sources(): readonly PluginSourceInfo[];
   /**
    * 一个源的只读元数据。
    *
@@ -90,7 +91,7 @@ export interface InvestRuntime {
    * @param id - manifest id（与 `/sources` 的 `id` 相同）。
    * @returns 投影；没有这个源时 undefined。
    */
-  source(id: string): import('../../shared/sources.ts').PluginSourceInfo | undefined;
+  source(id: string): PluginSourceInfo | undefined;
   /** 当前占用的 venue id（旧注册表的撞车检查读它）。 */
   ids(): readonly string[];
   /** 一个 venue 的长连接切面；没有 stream 切面时 undefined。 */
@@ -98,7 +99,7 @@ export interface InvestRuntime {
   historyOf(venue: string): HistoryFacet | undefined;
   marketOf(venue: string, market: string): VenueManifest['markets'][number] | undefined;
   /** 一个 venue 的批量报价切面；没有 quote 切面时 undefined。 */
-  quoteOf(venue: string): import('../../shared/invest/manifest.ts').QuoteFacet | undefined;
+  quoteOf(venue: string): QuoteFacet | undefined;
   /** 当前带 stream 切面的 venue id（Hub 用）。 */
   streamIds(): readonly string[];
   /** `detail` 切面的旧 provider 投影；合并进 `detail 切面`。 */

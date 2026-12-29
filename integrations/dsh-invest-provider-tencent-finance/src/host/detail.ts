@@ -17,7 +17,7 @@ import type {
   DetailResult,
   StreamTicker,
 } from 'dsh-invest';
-import { DAILY_BASE_URL, SOURCE_LABEL } from '../shared/descriptor.ts';
+import { DAILY_BASE_URL } from '../shared/descriptor.ts';
 import { A_SHARE_HOLIDAYS } from './holidays.ts';
 import { fetchWithHostFallback, type KlineHttp } from './kline-hosts.ts';
 import { tencentTradableSymbolOf } from './symbol.ts';
@@ -112,7 +112,7 @@ function timeOf(raw: unknown): number | undefined {
 }
 
 /** 从一对下标读一档。 */
-function levelAt(values: readonly unknown[], priceAt: number, volumeAt: number, symbol: string): DepthLevel | undefined {
+function levelAt(values: readonly unknown[], priceAt: number, volumeAt: number): DepthLevel | undefined {
   const price = numberOf(values[priceAt]);
   const volume = levelVolumeOf(numberOf(values[volumeAt]));
   if (price === undefined || volume === undefined || price <= 0 || volume <= 0) return undefined;
@@ -136,12 +136,12 @@ function snapshotOf(
   }
   const bids: DepthLevel[] = [];
   for (let index = 0; index < 5; index += 1) {
-    const level = levelAt(values, 9 + index * 2, 10 + index * 2, symbol);
+    const level = levelAt(values, 9 + index * 2, 10 + index * 2);
     if (level !== undefined) bids.push(level);
   }
   const asks: DepthLevel[] = [];
   for (let index = 0; index < 5; index += 1) {
-    const level = levelAt(values, 19 + index * 2, 20 + index * 2, symbol);
+    const level = levelAt(values, 19 + index * 2, 20 + index * 2);
     if (level !== undefined) asks.push(level);
   }
   const amountWan = numberOf(values[37]);

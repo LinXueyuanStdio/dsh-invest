@@ -19,19 +19,21 @@
  * @module dsh-invest/host/invest/router
  */
 
-import type {
-  FeedBar,
-  FeedResult,
-  FeedSources,
-  FeedSymbolsResult,
-  FeedTickersResult,
-  HostFeed,
-  Venue,
-  VenueQuery,
-  VenueTicker,
-  VenueSymbol,
+import {
+  DEFAULT_LIMIT,
+  FeedError,
+  MAX_LIMIT,
+  timeframeMs,
+  type FeedBar,
+  type FeedResult,
+  type FeedSources,
+  type FeedSymbolsResult,
+  type FeedTickersResult,
+  type HostFeed,
+  type Venue,
+  type VenueTicker,
+  type VenueSymbol,
 } from '../feed/index.ts';
-import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from '../feed/index.ts';
 import { declaredMarketsOf } from '../feed/venues.ts';
 import { barGaps, calendarGaps, type BarGap } from '../feed/gaps.ts';
 import { describeError } from '../../shared/errors.ts';

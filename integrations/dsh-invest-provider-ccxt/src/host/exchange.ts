@@ -11,6 +11,7 @@
 
 import { createHash } from 'node:crypto';
 import type {
+  ExchangeAccountSpec,
   CredentialStoreOptions,
   EgressFetch,
   ExchangeAdapter,
@@ -26,10 +27,16 @@ import type {
   Venue,
 } from 'dsh-invest';
 import { executorIdOf } from 'dsh-invest/identity';
-import type { CcxtExchangeInfo } from './discovery.ts';
-import { canonicalMarketKeyOf } from './discovery.ts';
+import { canonicalMarketKeyOf, type CcxtExchangeInfo } from './discovery.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
-import { ccxtVenue, loadCcxtExchange, type CcxtFetch, type CcxtLoader, type CcxtExchangeLike } from './venue.ts';
+import {
+  ccxtVenue,
+  loadCcxtExchange,
+  type CcxtFetch,
+  type CcxtLoader,
+  type CcxtExchangeLike,
+  type CcxtMarket,
+} from './venue.ts';
 
 /** 能力目录 id;测试与适配器共用。 */
 export const CCXT_CAPABILITIES = {
@@ -311,7 +318,7 @@ export function createCcxtExchangeAdapter(
         };
       }
 
-      let markets: readonly import('./venue.ts').CcxtMarket[] = [];
+      let markets: readonly CcxtMarket[] = [];
       try {
         if (exchange.markets === undefined && typeof exchange.loadMarkets === 'function') {
           await exchange.loadMarkets();
@@ -392,11 +399,11 @@ export function createCcxtExchangeAdapter(
     },
 
     cards(input: ExchangeCardsInput): {
-      readonly accounts: readonly import('dsh-invest').ExchangeAccountSpec[];
+      readonly accounts: readonly ExchangeAccountSpec[];
       readonly sources: readonly ExchangeSourceSpec[];
     } {
       const meta = input.probeMeta as CcxtProbeMeta | undefined;
-      const accounts: import('dsh-invest').ExchangeAccountSpec[] = [];
+      const accounts: ExchangeAccountSpec[] = [];
       const sources: ExchangeSourceSpec[] = [];
       for (const capability of input.capabilities) {
         if (!capability.available) continue;

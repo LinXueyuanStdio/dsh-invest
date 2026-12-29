@@ -10,11 +10,6 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import {
-  ANOMALY_DATASET,
-  IPO_DATASET,
-  MONITOR_DATASET,
-} from '../../shared/datasets.ts';
 import { instrumentTargetOf, type InstrumentRowTarget } from '../../shared/descriptor.ts';
 import {
   CardBody,

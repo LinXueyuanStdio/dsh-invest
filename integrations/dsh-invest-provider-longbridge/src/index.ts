@@ -11,6 +11,7 @@
  */
 
 import type {
+  CredentialSeam,
   CredentialStoreFactory,
   DetailFacet,
   ProviderConfigBackend,
@@ -258,7 +259,7 @@ export function longbridgeExecutionFacet(
  * @returns 详情切面。
  */
 export function longbridgeDetailFacet(
-  credentials?: () => import('dsh-invest').CredentialSeam | undefined,
+  credentials?: () => CredentialSeam | undefined,
   log?: ReturnType<typeof logOf>,
 ): DetailFacet {
   const out = log ?? logOf(undefined, 'dsh-invest-provider-longbridge');

@@ -113,7 +113,7 @@ export interface CreatePagesOptions {
  */
 export function createPages(options: CreatePagesOptions = {}): InvestPagesApi {
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
-  const registry = createRegistry<PageRegistration<any> & { readonly id: string }>('页面', warn);
+  const registry = createRegistry<PageRegistration & { readonly id: string }>('页面', warn);
   const env = (): PageEnv => options.env?.() ?? { t: (key) => key };
   const listeners = new Set<() => void>();
   let stack: readonly PageEntry[] = [];
@@ -141,7 +141,8 @@ export function createPages(options: CreatePagesOptions = {}): InvestPagesApi {
 
   return {
     register(reg) {
-      return registry.register({ ...reg, id: reg.kind });
+      // 不同 kind 的参数类型只在注册时可知，按 kind 查回时与 PageEntry 一样以 unknown 暴露。
+      return registry.register({ ...(reg as PageRegistration), id: reg.kind });
     },
     open(args) {
       const reg = registry.get(args.kind);

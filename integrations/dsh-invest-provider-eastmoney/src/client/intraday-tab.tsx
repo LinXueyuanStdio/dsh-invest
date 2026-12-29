@@ -17,8 +17,7 @@
  * @module dsh-invest-provider-eastmoney/client/intraday-tab
  */
 
-import { useCallback, useEffect, useState } from 'react';
-import type { ReactElement } from 'react';
+import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import type {
   DatasetEvent,
   DetailContext,
@@ -51,7 +50,6 @@ const VIEW_W = 640;
 const VIEW_H = 200;
 /** 价格区占的高度，其余是量柱区。 */
 const PRICE_H = 152;
-const PAD_X = 2;
 const PAD_Y = 8;
 
 /** 订阅折出来的三态。 */

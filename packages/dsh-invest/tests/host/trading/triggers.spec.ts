@@ -69,7 +69,7 @@ describe('trigger engine', () => {
     expect(() => triggers.restoreStates([{ id: 't1', fireCount: -1 }])).toThrow('corrupt');
     expect(() => triggers.restoreStates([{ id: 't1', fireCount: 1, lastFiredAt: Number.NaN }])).toThrow('corrupt');
     expect(() => triggers.restoreStates([{ id: 't1', fireCount: 1, recentFires: [1, Number.NaN] }])).toThrow('corrupt');
-    const fresh = createTriggerEngine({ now: () => 1 });
+    const fresh = createTriggerEngine();
     fresh.add(spec());
     fresh.restoreStates([{ id: 't1', fireCount: 0 }]);
     expect(fresh.states('r1')).toEqual([{ id: 't1', fireCount: 0 }]);

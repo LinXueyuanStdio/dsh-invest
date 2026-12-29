@@ -7,6 +7,8 @@
  * @module dsh-invest/shared/trading/signal
  */
 
+import type { OrderInstrumentRef } from './types.ts';
+
 /** 事件来源类别。 */
 export type SignalKind = 'price.cross' | 'pct.change' | 'bar.close' | 'account.risk' | 'order.fill' | 'order.rejected';
 
@@ -20,7 +22,7 @@ export type AdmissionRoute = 'steer' | 'followup' | 'inject';
 export interface Signal {
   readonly id: string;
   readonly executorSessionId?: string;
-  readonly instrument: import('./types.ts').OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   readonly kind: SignalKind;
   readonly at: number;
   /** 依据的 journal 区间；agent 可以按它回查。 */

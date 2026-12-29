@@ -6,7 +6,7 @@
  * @module dsh-invest/shared/trading/protective
  */
 
-import type { ExecutionMode, OrderType } from './types.ts';
+import type { ExecutionMode, OrderType, OrderInstrumentRef } from './types.ts';
 
 /** 触发方向。 */
 export type ProtectiveDirection = 'above' | 'below';
@@ -19,7 +19,7 @@ export interface ProtectiveOrder {
   readonly id: string;
   readonly executorSessionId: string;
   readonly accountId: string;
-  readonly instrument: import('./types.ts').OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   /** 触发时发哪边的单：多头的止损是 sell，空头的止损是 buy。 */
   readonly side: 'buy' | 'sell';
   readonly qty: number;
@@ -46,7 +46,7 @@ export interface ProtectiveOrder {
 /** 挂保护单的入参。 */
 export interface ProtectiveOrderInput {
   readonly executorSessionId: string;
-  readonly instrument: import('./types.ts').OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   /** 触发时发哪边的单：多头的止损是 sell，空头的止损是 buy。 */
   readonly side: 'buy' | 'sell';
   readonly qty: number;

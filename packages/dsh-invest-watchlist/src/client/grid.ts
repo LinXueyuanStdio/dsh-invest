@@ -44,7 +44,6 @@ import {
   quoteKeyOf,
   quoteStatusKey,
   quoteStatusOf,
-  type QuoteStatus,
 } from './query.ts';
 
 /** 可见窗口的默认行高(舒适密度 34px;触屏另算)。 */
@@ -767,7 +766,7 @@ function gridColumnOf(
       cells: {
         formatter(this: { value: unknown }) {
           // 名称/代码/市场/状态用 NUL 拼在一个单元格里:拆成额外列会多出两列。
-          const [name = '', code = '', , status = ''] = String(this.value ?? '').split('\u0000');
+          const [name = '', code = ''] = String(this.value ?? '').split('\u0000');
           const full = code !== '' ? code : name;
           const symbol = shortTickerOf(full);
           /*

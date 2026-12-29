@@ -1,8 +1,7 @@
 /** Data-level parity between the flat activity window and the Node model. */
-import type { ActivityEventView } from 'dsh-invest-executor-api';
+import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-api';
 import { buildExecutorNodes } from './build-nodes.ts';
-import { buildExecutorGroups, isGroupableNode } from './group-definition.ts';
-import type { ExecutorTurnView } from 'dsh-invest-executor-api';
+import { buildExecutorGroups, isGroupableNode, type ExecutorTurnGroups } from './group-definition.ts';
 import type { ExecutorChatNode } from './types.ts';
 
 export interface ParityIssue {
@@ -28,7 +27,7 @@ export function checkConversationParity(
 export function checkNodeParity(
   activity: readonly ActivityEventView[],
   nodes: readonly ExecutorChatNode[],
-  turns: readonly import('./group-definition.ts').ExecutorTurnGroups[],
+  turns: readonly ExecutorTurnGroups[],
 ): readonly ParityIssue[] {
   const issues: ParityIssue[] = [];
   const owners = new Map<number, string>();

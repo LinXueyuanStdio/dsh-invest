@@ -19,8 +19,6 @@
 
 import { normalizeVenueClock, velaSessionOf, type VenueClock } from './venue-clock.ts';
 
-/** 一天多少毫秒。 */
-const DAY_MS = 86_400_000;
 /** 一天多少分钟。 */
 const DAY_MINUTES = 24 * 60;
 

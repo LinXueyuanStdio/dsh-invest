@@ -48,8 +48,11 @@ import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetch
 import { readChatScrollPosition, saveChatScrollPosition } from './chat-scroll-memory.ts';
 import { nextTurnNavIndex, turnNavWindow } from './turn-navigator.ts';
 import { buildTurnFolds, foldCategoryOfKind, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatFoldCategory, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
-import type { ExecutorChatNode, ExecutorConversationSnapshot, ExecutorNodeStore } from './conversation-core/index.ts';
-import { resolveExecutorNodeRenderer } from './conversation-core/index.ts';
+import {
+  resolveExecutorNodeRenderer,
+  type ExecutorChatNode,
+  type ExecutorConversationSnapshot,
+} from './conversation-core/index.ts';
 import { NodeSeat } from './node-seat.tsx';
 import { ChatRowView } from './chat-row-view.tsx';
 import { ChatTurnHeader } from './chat-turn-header.tsx';

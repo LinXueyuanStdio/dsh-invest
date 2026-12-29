@@ -9,7 +9,6 @@
 import type { LocalizedText } from '../../shared/locale.ts';
 import { instantOf } from '../schedule/instant.ts';
 import type {
-  ScheduleChild,
   ScheduleProjection,
   ScheduleRunView,
   ScheduleStatus,

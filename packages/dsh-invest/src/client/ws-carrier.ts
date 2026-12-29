@@ -21,9 +21,16 @@
  * @module dsh-invest/client/ws-carrier
  */
 
+export interface SocketEvents {
+  open: unknown;
+  message: { readonly data: unknown };
+  close: { readonly code?: number; readonly reason?: string };
+  error: unknown;
+}
+
 /** 连接载体给出的最小 socket 面(与 `ConnectionWebSocket` 同形)。 */
 export interface CarrierSocket {
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void;
+  addEventListener<K extends keyof SocketEvents>(type: K, listener: (event: SocketEvents[K]) => void): void;
   send(data: string): void;
   close(code?: number, reason?: string): void;
 }
@@ -86,7 +93,7 @@ export function carrierSocketImpl(path: string): SocketConstructor {
       this.inner = socketOf(path, url);
     }
 
-    addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void {
+    addEventListener<K extends keyof SocketEvents>(type: K, listener: (event: SocketEvents[K]) => void): void {
       this.inner.addEventListener(type, listener);
     }
 

@@ -8,14 +8,15 @@
  */
 
 import type { DatasetInfo, SceneInfo } from 'dsh-invest';
-import type {
-  HomeRankingRegistration,
-  HomeRankingResolved,
-  HomeRankingSeed,
-  HomeRankingView,
-  RankingDatasetRef,
+import {
+  HOME_RANKING_SEED,
+  RANKING_CATEGORIES,
+  type HomeRankingRegistration,
+  type HomeRankingResolved,
+  type HomeRankingSeed,
+  type HomeRankingView,
+  type RankingDatasetRef,
 } from '../shared/rankings.ts';
-import { HOME_RANKING_SEED, RANKING_CATEGORIES } from '../shared/rankings.ts';
 
 /** 目录面。 */
 export interface HomeRankingCatalog {
@@ -109,7 +110,6 @@ function resolveOf(
 export function createHomeRankingCatalog(options: CreateHomeRankingCatalogOptions = {}): HomeRankingCatalog {
   const seed = options.seed ?? HOME_RANKING_SEED;
   const warn = options.warn ?? (() => {});
-  const seedById = new Map(seed.map((one) => [one.id, one]));
   const registrations = new Map<string, HomeRankingRegistration>();
   const listeners = new Set<() => void>();
   let disposed = false;

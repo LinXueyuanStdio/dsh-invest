@@ -11,7 +11,7 @@
  * @module dsh-invest-ai/host/oauth
  */
 
-import { createServer, type Server } from 'node:http';
+import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { timingSafeEqual } from 'node:crypto';
 import { OAUTH_TIMEOUT_MS } from '../shared/descriptor.ts';
@@ -75,7 +75,7 @@ body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:c
 }
 
 /** 发 HTML。 */
-function sendHtml(res: import('node:http').ServerResponse, status: number, html: string): void {
+function sendHtml(res: ServerResponse, status: number, html: string): void {
   res.statusCode = status;
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.setHeader('cache-control', 'no-store');

@@ -25,10 +25,9 @@ import type {
   VenueHandle,
 } from 'dsh-invest';
 import { discoverExchanges, type ExchangeListLoader } from './host/discovery.ts';
-import { ccxtVenue } from './host/venue.ts';
 import type { CredentialStoreFactory } from './host/exchange.ts';
 import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
-import { exchangeIdOfVenue, PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
+import { exchangeIdOfVenue, PLUGIN_NAME, SOURCES } from './shared/descriptor.ts';
 import type { CtxLike } from './shared/context.ts';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
@@ -148,7 +147,6 @@ function registerProviderConfigs(
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx & CtxLike): void {
-  const log = logOf(ctx, 'dsh-invest-provider-ccxt');
   applyWith(ctx, {});
 }
 

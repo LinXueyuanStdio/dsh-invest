@@ -19,7 +19,7 @@
 
 import { createElement, useSyncExternalStore, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
-import type { InvestNavPageProps } from 'dsh-invest/client/service';
+import type { InvestNavPageProps, PageRenderProps } from 'dsh-invest/client/service';
 import { LazyMarketSurface } from './lazy-market-surface.tsx';
 import { indexCodeOfInstrument } from './instrument-link.ts';
 import { registerDetailTabs } from './detail-tabs/registry.ts';
@@ -225,7 +225,7 @@ export function apply(ctx: ClientCtx): void {
         try {
           detailDisposers.push(pages.register({
             kind: heatKind,
-            component: ({ params, back, t }: import('dsh-invest/client/service').PageRenderProps<HeatParams>) =>
+            component: ({ params, back, t }: PageRenderProps<HeatParams>) =>
               createElement(LazyMarketSurface, {
                 data: invest.data, localeSource, heatPage: { ...params, back, coreT: t },
                 onOpenInstrument: openInstrument, onHeat: openHeat,

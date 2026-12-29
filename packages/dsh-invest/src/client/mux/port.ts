@@ -12,18 +12,16 @@
  * @module dsh-invest/client/mux/port
  */
 
-import type { WatchlistDocument, WatchlistDocumentDelta } from '../../shared/watchlist.ts';
+import type { WatchlistDocument, WatchlistDocumentDelta, WatchlistQuote } from '../../shared/watchlist.ts';
 import type { OHLCV } from '@luxalgo/vela';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
-import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { PortfolioView } from '../../shared/trading/portfolio.ts';
 import { SESSION_JOURNAL_SCENE, SESSION_VIEW_SCENE } from '../../shared/invest/session.ts';
 import type { DatasetEvent, DatasetVia } from '../../shared/invest/dataset.ts';
-import { DETAIL_SCENES, type DetailResponse } from '../../shared/detail.ts';
+import { DETAIL_SCENES, type DetailResponse, type DepthSnapshot } from '../../shared/detail.ts';
 import type { DetailStream, DetailStreamQuery } from '../detail-stream.ts';
 import { dataError, type DataErrorCode } from '../../shared/market/result.ts';
-import type { DepthSnapshot } from '../../shared/detail.ts';
 import type { StreamBalance, StreamBidAsk, StreamFundingRate, StreamLiquidation, StreamMarkPrice, StreamMyTrade, StreamOrder, StreamPosition, StreamTicker, StreamTrade } from '../../shared/invest/stream.ts';
 import type {
   BookHandler,
@@ -110,7 +108,7 @@ export function createMuxMarketPort(client: MuxClient): MarketPort {
   }
 
   // socket 状态变化也要转发给图表的轮询回退。
-  const offConnection = client.onStatus(() => { notify(); });
+  client.onStatus(notify);
 
   /** 订阅一个对象载荷；非对象帧丢弃。 */
   function subscribeObject(

@@ -135,7 +135,6 @@ export function CardFrame(props: CardFrameProps): ReactElement {
    * 按「没有可切换的源」画,而不是让 `undefined.length` 把整个发现面打回占位。
    */
   const variants = card.variants ?? NO_VARIANTS;
-  const t = (key: DictKey): string => dictionaryFor(locale)[key];
   const loading = data?.status === 'loading';
 
   const onCardClick = (event: ReactMouseEvent<HTMLElement>): void => {

@@ -14,6 +14,7 @@
  * @module dsh-invest/client/mux/transport
  */
 
+import type { CarrierSocket } from '../ws-carrier.ts';
 import {
   MUX_HANDSHAKE_TIMEOUT_MS,
   MUX_HEARTBEAT_INTERVAL_MS,
@@ -22,22 +23,15 @@ import {
   MUX_RECONNECT,
 } from '../../shared/mux/limits.ts';
 import {
-  MUX_PATH,
   parseHostFrame,
   serializeClientFrame,
   type ClientFrame,
   type HostFrame,
   type KindId,
 } from '../../shared/mux/wire.ts';
-import { carrierSocketImpl } from '../ws-carrier.ts';
-import { wsUrlOf } from '../ws-url.ts';
 
 /** 浏览器 `WebSocket` 的最小面（与 `CarrierSocket` 同形，测试可注入）。 */
-export interface MuxSocketLike {
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void;
-  send(data: string): void;
-  close(): void;
-}
+export type MuxSocketLike = CarrierSocket;
 
 /** socket 构造器。 */
 export type MuxSocketFactory = new (url: string) => MuxSocketLike;

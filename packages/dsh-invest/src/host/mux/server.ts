@@ -29,7 +29,6 @@ import {
   kindOfSubId,
   serializeHostFrame,
   parseClientFrame,
-  type HostEvent,
   type HostFrame,
   type KindId,
   type HostEventPayload,

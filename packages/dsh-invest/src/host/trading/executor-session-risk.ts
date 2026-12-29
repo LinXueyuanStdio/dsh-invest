@@ -29,7 +29,7 @@ const APPROVAL_TIMEOUT_MS = 120_000;
 
 /** 一条会话的日志折叠结果；只保留判风控要用的那部分。 */
 interface SessionBook {
-  readonly positions: Map<string, { qty: number; cost: number; instrument: import('../../shared/trading/types.ts').OrderInstrumentRef }>;
+  readonly positions: Map<string, { qty: number; cost: number; instrument: OrderInstrumentRef }>;
   realized: number;
   consecutiveLosses: number;
   filledNotional: number;
@@ -78,11 +78,11 @@ function dayOf(at: number): number {
   return Math.floor(at / DAY_MS);
 }
 
-function instrumentKey(instrument: import('../../shared/trading/types.ts').OrderInstrumentRef): string {
+function instrumentKey(instrument: OrderInstrumentRef): string {
   return `${instrument.venue}\u0000${instrument.market ?? ''}\u0000${instrument.ticker}`;
 }
 
-function lastPriceOf(book: SessionBook, instrument: import('../../shared/trading/types.ts').OrderInstrumentRef): number | undefined {
+function lastPriceOf(book: SessionBook, instrument: OrderInstrumentRef): number | undefined {
   const exact = book.lastPrice.get(instrumentKey(instrument));
   if (exact !== undefined) return exact;
   /* 同一标的的市场段可能一边缺省（票据只给 ticker）：按 venue + ticker 兜一次，仍不拆字符串。 */
@@ -223,7 +223,7 @@ function intentOf(
   item: Pick<InboxItem, 'actionId' | 'rationale'>,
   executorSessionId: string,
   accountId: string,
-  lastPriceOf: (instrument: import('../../shared/trading/types.ts').OrderInstrumentRef) => number | undefined,
+  lastPriceOf: (instrument: OrderInstrumentRef) => number | undefined,
 ): OrderIntent | undefined {
   const instrument = orderInstrumentRefOf(args['instrument']);
   const side = args['side'] === 'buy' ? 'buy' as const : args['side'] === 'sell' ? 'sell' as const : undefined;

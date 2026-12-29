@@ -17,11 +17,11 @@
  * @module dsh-invest/host/trading/fill-replay
  */
 
-import { instrumentKeyOf } from '../../shared/trading/types.ts';
+import { instrumentKeyOf, type OrderInstrumentRef } from '../../shared/trading/types.ts';
 
 /** 重放需要的一条成交。 */
 export interface ReplayFill {
-  readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly price: number;
@@ -55,7 +55,7 @@ export function replayFills(
   since: number,
   marks: ReadonlyMap<string, number>,
 ): ReplayResult {
-  const open = new Map<string, { qty: number; avgPrice: number; instrument: import('../../shared/trading/types.ts').OrderInstrumentRef }>();
+  const open = new Map<string, { qty: number; avgPrice: number; instrument: OrderInstrumentRef }>();
   const last = new Map<string, number>();
   let realizedTotal = 0;
   let peak = initialCash;

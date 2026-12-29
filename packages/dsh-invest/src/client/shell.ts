@@ -40,6 +40,7 @@
  * @module dsh-invest/client/shell
  */
 
+import type { SocketEvents } from './ws-carrier.ts';
 import {
   ENSURE_UI_ACTION,
   failure,
@@ -62,7 +63,6 @@ import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { reportToHost } from './diagnostics.ts';
 import {
   createClientChannel,
-  type ClientChannel,
   type WebSocketLike,
 } from './channel/client.ts';
 import { TAB_ID } from './constants.ts';
@@ -678,7 +678,7 @@ function laneAwareSocketImpl(): new (url: string) => WebSocketLike {
       this.inner = new lane(url);
     }
 
-    addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void {
+    addEventListener<K extends keyof SocketEvents>(type: K, listener: (event: SocketEvents[K]) => void): void {
       this.inner.addEventListener(type, listener);
     }
 

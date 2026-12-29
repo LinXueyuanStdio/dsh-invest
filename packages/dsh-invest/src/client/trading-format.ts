@@ -11,7 +11,6 @@
  * @module dsh-invest/client/trading-format
  */
 
-import type { Translate } from './i18n.ts';
 import type { ExecutorSession } from '../shared/trading/index.ts';
 
 /** 缺失指标的占位符(设计稿用破折号,不用 0)。 */

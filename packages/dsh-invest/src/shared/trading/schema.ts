@@ -4,6 +4,8 @@
  */
 
 import {
+  type ReconcilePolicyConfig,
+  type RiskRuleConfig,
   DEFAULT_RISK_LIMITS,
   ORDER_ENTRY_TYPES,
   TIME_IN_FORCES,
@@ -155,7 +157,7 @@ export function normalizeRiskLimits(raw: unknown): RiskLimits {
 }
 
 /** 规整规则配置：保留插件字段，只把 limits 补成完整形状。 */
-function normalizeRiskRuleConfig(value: unknown): import('./types.ts').RiskRuleConfig | undefined {
+function normalizeRiskRuleConfig(value: unknown): RiskRuleConfig | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const raw = value as Record<string, unknown>;
   return { ...raw, limits: normalizeRiskLimits(raw.limits) };
@@ -166,7 +168,7 @@ function normalizeRiskRuleConfig(value: unknown): import('./types.ts').RiskRuleC
  * @param value - `strategy.riskRuleConfig` 原文。
  * @returns 规则配置；非对象按未写处理。
  */
-function parseRiskRuleConfig(value: unknown): Parsed<import('./types.ts').RiskRuleConfig | undefined> {
+function parseRiskRuleConfig(value: unknown): Parsed<RiskRuleConfig | undefined> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return { ok: true, value: undefined };
   }
@@ -191,7 +193,7 @@ function parseRiskRuleConfig(value: unknown): Parsed<import('./types.ts').RiskRu
  * 只认已知字段：未知 target 丢掉、不做透传，避免界面上「选了后台会话」
  * 却因为一个拼写错误退化成当前会话。
  */
-function normalizeReconcilePolicyConfig(value: unknown): import('./types.ts').ReconcilePolicyConfig | undefined {
+function normalizeReconcilePolicyConfig(value: unknown): ReconcilePolicyConfig | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const raw = value as Record<string, unknown>;
   const target = raw.target === 'current' || raw.target === 'new' ? raw.target : undefined;

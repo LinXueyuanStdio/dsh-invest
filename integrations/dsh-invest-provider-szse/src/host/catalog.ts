@@ -379,7 +379,6 @@ export async function fetchCatalog(
   http: CatalogHttp,
   options: CatalogFetchOptions = {},
 ): Promise<SzseInstrument[]> {
-  const base = options.base ?? SITE_BASE;
   const maxPages = Math.max(1, Math.floor(options.maxPages ?? CATALOG_MAX_PAGES));
   const warn = options.warn ?? defaultWarn;
   const seen = new Set<string>();

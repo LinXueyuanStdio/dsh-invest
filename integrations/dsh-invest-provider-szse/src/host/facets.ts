@@ -25,7 +25,7 @@ import {
   REFERER,
   SITE_BASE,
 } from '../shared/descriptor.ts';
-import { aggregateBars, selectWindow, type AggregateTimeframe } from './aggregate.ts';
+import { aggregateBars, selectWindow } from './aggregate.ts';
 import { readCatalog, venueSymbolOf } from './catalog.ts';
 import { szseCodeOf } from './symbol.ts';
 
@@ -183,16 +183,6 @@ export function klineRequestOf(
     url: `${base}/api/market/ssjjhq/getHistoryData?${params.toString()}`,
     init: { headers: { Referer: REFERER } },
   };
-}
-
-/**
- * 周期 → 聚合规则。
- * @param timeframe - 已由切面校验过的周期（`D` / `W` / `M`）。
- * @returns 聚合周期;`D` 不走这里。
- */
-function aggregateTimeframeOf(timeframe: string): AggregateTimeframe {
-  if (timeframe === 'W' || timeframe === 'M') return timeframe;
-  throw new Error(`深交所源没有 ${timeframe} 周期的聚合规则。`);
 }
 
 /**

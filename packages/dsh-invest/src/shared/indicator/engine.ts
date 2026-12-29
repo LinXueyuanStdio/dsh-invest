@@ -2,6 +2,7 @@
 import type { ScriptingEngine, PreparedScript } from '@luxalgo/vela';
 import type { ContractReport, ContractReplay } from './contract.ts';
 import type { ActionSide } from '../actions.ts';
+import type { StreamTrade } from '../invest/stream.ts';
 
 export interface ScriptEngineInfo {
   readonly language: string;
@@ -11,7 +12,7 @@ export interface ScriptEngineInfo {
 
 export type ScriptKind = 'indicator' | 'strategy';
 
-export type ScriptTrade = import('../invest/stream.ts').StreamTrade;
+export type ScriptTrade = StreamTrade;
 export type SubscribeTrades = (symbol: string, push: (trade: ScriptTrade) => void) => () => void;
 
 export interface ChartScriptEngine extends ScriptingEngine {

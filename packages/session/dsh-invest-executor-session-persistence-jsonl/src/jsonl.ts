@@ -19,7 +19,7 @@ import {
 } from 'dsh-invest-executor-session-persistence';
 import { acquireSessionLock, type SessionLock } from './lock.ts';
 import { sessionDirectory, sessionFile, SessionPathError } from './paths.ts';
-import type { ExecutorSessionWarning, WarningSink } from './types.ts';
+import type { WarningSink } from './types.ts';
 
 export interface JsonlExecutorSessionPersistenceOptions {
   root: string;

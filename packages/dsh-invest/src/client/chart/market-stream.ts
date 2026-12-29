@@ -7,9 +7,7 @@
  * @module dsh-invest/client/chart/market-stream
  */
 
-import type { OHLCV } from '@luxalgo/vela';
-import type { MarketPort } from '../mux/port.ts';
-import { muxMarketPort } from '../mux/port.ts';
+import { muxMarketPort, type MarketPort } from '../mux/port.ts';
 import { createNullMarketPort } from '../no-mux.ts';
 import type {
   BalanceHandler,

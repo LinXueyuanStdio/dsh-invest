@@ -13,8 +13,6 @@
  */
 
 import type {
-  ConnectionDriver,
-  ConnectionInit,
   EgressPort,
   ProviderCredentials,
   StreamFacet,

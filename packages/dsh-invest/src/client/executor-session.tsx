@@ -1,9 +1,29 @@
-import type { ActionCall, ExecutorKeyManagement, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest } from 'dsh-invest-executor-api';
+import type {
+  ActionCall,
+  ExecutorKeyManagement,
+  ExecutorSessionView,
+  InstrumentRef,
+  OrderForm,
+  OrderFormPreview,
+  OrderFormPreviewRequest,
+} from 'dsh-invest-executor-api';
 import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
-import { ensureSessionUiStyles, SessionShell, type AgentSessionLink, type ApprovalDecisionError, type OrderChartSubject, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
+import {
+  ensureSessionUiStyles,
+  SessionShell,
+  type AgentSessionLink,
+  type ApprovalDecisionError,
+  type OrderChartSubject,
+  type SessionFootIcons,
+  type SessionUiAction,
+  type SessionUiState,
+  type TradeAccountStat,
+  type ChatHistoryView,
+  type ExecutorConversationSnapshot,
+} from 'dsh-invest-executor-session-ui';
 import { ensureTicketStyles, type OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { MarketFactFundingRate, MarketFactMarkPrice, MarketFactTicker } from './executor-depth.ts';
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement, ReactNode, ComponentType } from 'react';
 import type { Translate } from './i18n.ts';
 import { ExecutorSessionBoundary } from './executor-session-boundary.tsx';
 
@@ -12,8 +32,8 @@ export interface ExecutorSessionSurfaceProps {
   readonly t?: Translate;
   readonly view: ExecutorSessionView;
   readonly ui: SessionUiState;
-  readonly chatHistory?: import('dsh-invest-executor-session-ui').ChatHistoryView;
-  readonly chatConversation?: import('dsh-invest-executor-session-ui').ExecutorConversationSnapshot;
+  readonly chatHistory?: ChatHistoryView;
+  readonly chatConversation?: ExecutorConversationSnapshot;
   onUi(action: SessionUiAction): void;
   onDecideApproval?(actionId: string, outcome: 'approved' | 'rejected'): void;
   onStop?(): void;
@@ -32,7 +52,7 @@ export interface ExecutorSessionSurfaceProps {
   /** 审批决定/策略更新的失败；只在当前审批卡里内联显示。 */
   readonly approvalError?: ApprovalDecisionError;
   /** composer 折叠图标的第三方图标组件(核心用 lucide 注入)。 */
-  readonly foldIcon?: import('react').ComponentType<{ readonly size?: number }>;
+  readonly foldIcon?: ComponentType<{ readonly size?: number }>;
   /** 交易详情里的账户市值曲线卡；曲线留在 core，会话 UI 只提供位置。 */
   readonly equityCard?: ReactNode;
   readonly apiKeys?: ExecutorKeyManagement;

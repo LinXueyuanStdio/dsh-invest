@@ -41,8 +41,6 @@ export interface PageStackViewProps {
   readonly workspace?: string;
 }
 
-const EMPTY_STACK: readonly never[] = [];
-
 /**
  * 画栈顶页面。
  * @param props - 见 {@link PageStackViewProps}。

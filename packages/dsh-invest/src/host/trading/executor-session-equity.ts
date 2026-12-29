@@ -17,7 +17,7 @@
 
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { positionUnrealizedOf } from 'dsh-invest-executor';
-import { applyFill } from '../../shared/trading/portfolio.ts';
+import { applyFill, type BookPosition } from '../../shared/trading/portfolio.ts';
 import { instrumentKeyOf, type OrderInstrumentRef } from '../../shared/trading/types.ts';
 
 /** 一个账户在某时刻的权益。 */
@@ -155,7 +155,7 @@ interface FillFact {
   readonly at: number;
   readonly seq: number;
   readonly accountId: string;
-  readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly price: number;
@@ -164,7 +164,7 @@ interface FillFact {
 }
 
 interface SnapshotPosition {
-  readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   readonly qty: number;
   readonly avg: number;
   readonly mark?: number;
@@ -191,7 +191,7 @@ function text(value: unknown): string | undefined {
 
 
 /** 读结构化标的。 */
-function instrumentOf(value: unknown): import('../../shared/trading/types.ts').OrderInstrumentRef | undefined {
+function instrumentOf(value: unknown): OrderInstrumentRef | undefined {
   const row = typeof value === 'object' && value !== null ? value as Record<string, unknown> : undefined;
   const venue = text(row?.['venue']);
   const ticker = text(row?.['ticker']);
@@ -242,7 +242,7 @@ interface ParsedLog {
 
 /** 把日志收成两类事实；订单行只用来补成交的标的/方向。 */
 function parseLog(events: readonly ExecutorEvent[]): ParsedLog {
-  const orders = new Map<string, { readonly instrument?: import('../../shared/trading/types.ts').OrderInstrumentRef; readonly side?: 'buy' | 'sell' }>();
+  const orders = new Map<string, { readonly instrument?: OrderInstrumentRef; readonly side?: 'buy' | 'sell' }>();
   const fills: FillFact[] = [];
   const snapshots: SnapshotFact[] = [];
   let sessionStart: number | undefined;
@@ -360,7 +360,7 @@ interface AccountSeriesInput {
 }
 
 interface AccountState {
-  readonly positions: Map<string, import('../../shared/trading/portfolio.ts').BookPosition>;
+  readonly positions: Map<string, BookPosition>;
   cash: number;
   anchorEquity?: number;
   floatingAnchor: number;
@@ -368,7 +368,7 @@ interface AccountState {
 }
 
 function floatingOf(
-  positions: ReadonlyMap<string, import('../../shared/trading/portfolio.ts').BookPosition>,
+  positions: ReadonlyMap<string, BookPosition>,
   marks: ReadonlyMap<string, MarkSeries>,
   at: number,
   notionalPerContract: ReadonlyMap<string, number>,

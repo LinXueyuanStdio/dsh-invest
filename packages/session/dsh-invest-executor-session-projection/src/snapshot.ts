@@ -11,6 +11,7 @@
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { advanceExecutorSessionState, reduceExecutorSessionState } from 'dsh-invest-executor-session';
 import type {
+  AccountConfig,
   Attention,
   Approval,
   Book,
@@ -257,7 +258,7 @@ export function projectExecutorSession(
   let book: Book | undefined = initial?.book;
   /** 每个账户各自的最后一帧；`book` 只是其中最后写入的一条，读侧要按账户取。 */
   const books = new Map<string, Book>(Object.entries(initial?.books ?? {}));
-  const accountConfigs = new Map<string, import('./types.ts').AccountConfig>(Object.entries(initial?.accountConfigs ?? {}));
+  const accountConfigs = new Map<string, AccountConfig>(Object.entries(initial?.accountConfigs ?? {}));
 
   const injects: Inject[] = initial === undefined ? [] : [...initial.injects];
   const injectIndex = new Map<string, number>();

@@ -8,7 +8,7 @@
  */
 import { kindOfExecutor } from './execution-kind.ts';
 
-import { normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, type Allocation, type TradingAccount } from '../../shared/trading/index.ts';
+import { parseAccount, parseAllocation, parseStrategy, type Allocation, type TradingAccount } from '../../shared/trading/index.ts';
 import { RECONCILE_POLICIES } from './reconcile-policy.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { LOCALE_HEADER } from '../../shared/session.ts';
@@ -22,6 +22,8 @@ import type { LakeRouteDeps } from '../lake/routes.ts';
 import { seriesKeyOf } from '../lake/paths.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
+import type { BacktestEngineRegistry } from '../backtest/engines.ts';
+import type { TradingExecutor } from './executors.ts';
 
 /** 请求最小面。 */
 interface TradingRequest {
@@ -141,7 +143,7 @@ export async function handleTradingRoute(
   runtime: TradingRuntime,
   options: {
     readonly fetch?: typeof fetch;
-    readonly backtestEngines?: import('../backtest/engines.ts').BacktestEngineRegistry;
+    readonly backtestEngines?: BacktestEngineRegistry;
     /** 交易所 Key 服务;没有时 `/exchanges*` 回 503,而不是假装成功。 */
     readonly exchanges?: ExchangeService;
     /** 数据源投影；`/executors` 用它补 label/source/assetClass。 */
@@ -429,7 +431,7 @@ export async function handleTradingRoute(
       const marketTypeFilter = (query.get('marketType') ?? '').trim();
       const textFilter = (query.get('q') ?? '').trim().toLowerCase();
       /** 执行器的市场身份；与下面 map 里用的是同一套判据。 */
-      const keysOf = (executor: import('./executors.ts').TradingExecutor): {
+      const keysOf = (executor: TradingExecutor): {
         readonly venue: string | undefined;
         readonly marketType: string | undefined;
         readonly mode: string | undefined;

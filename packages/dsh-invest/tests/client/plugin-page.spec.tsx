@@ -200,13 +200,7 @@ function settingsWith(patch: { pinToSidebar?: boolean }): InvestSettingsStore {
 
 /** 静默 socket:这一页不开数据流,只需要壳能建起来。 */
 class SilentSocket implements WebSocketLike {
-  private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
-
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: unknown) => void): void {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
-  }
+  addEventListener(): void { /* 本用例不派发事件 */ }
 
   send(): void { /* 本用例不上行 */ }
 

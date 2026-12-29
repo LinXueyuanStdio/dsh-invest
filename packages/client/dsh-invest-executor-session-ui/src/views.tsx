@@ -1,5 +1,22 @@
-import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest, PositionView } from 'dsh-invest-executor-api';
-import { PositionCardFrame, resolveExecutorUi } from 'dsh-invest-executor-ui';
+import type {
+  AccountView,
+  ActionCall,
+  ApprovalView,
+  ExecutorSessionView,
+  InstrumentRef,
+  OrderForm,
+  OrderFormPreview,
+  OrderFormPreviewRequest,
+  PositionView,
+  OrderView,
+} from 'dsh-invest-executor-api';
+import {
+  PositionCardFrame,
+  resolveExecutorUi,
+  type TicketFundingRate,
+  type TicketMarkPrice,
+  type TicketTicker,
+} from 'dsh-invest-executor-ui';
 import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import { OrderFormFor } from './OrderFormFor.tsx';
 import type { ReactNode } from 'react';
@@ -275,7 +292,7 @@ function positionRows(
  */
 const TERMINAL_ORDER_STATUSES: ReadonlySet<string> = new Set(['filled', 'canceled', 'cancelled', 'rejected', 'expired']);
 
-function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onSubmitTicket?: (call: ActionCall) => void, onAmendOrder?: (order: import('dsh-invest-executor-api').OrderView) => void): ReactNode {
+function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onSubmitTicket?: (call: ActionCall) => void, onAmendOrder?: (order: OrderView) => void): ReactNode {
   /* 账户筛选缺省（undefined）表示不过滤。 */
   const visibleAccounts = ui.orderAccountIds ?? view.accounts.map((account) => account.accountId);
   const rows = view.orders.filter((order) => visibleAccounts.includes(order.accountId)
@@ -419,7 +436,7 @@ export function buildDockViews(input: {
   readonly instrumentsLoading?: boolean;
   readonly ticketSeed?: TicketSeed;
   onPositionAction?(position: PositionView, action: 'close' | 'protect'): void;
-  onAmendOrder?(order: import('dsh-invest-executor-api').OrderView): void;
+  onAmendOrder?(order: OrderView): void;
   /** 改单态里点取消：收起改单票，回到挂单列表。 */
   onCancelAmend?(): void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
@@ -427,9 +444,9 @@ export function buildDockViews(input: {
   loadOrderPreview?: (request: OrderFormPreviewRequest) => Promise<OrderFormPreview | null>;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
-  subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: import('dsh-invest-executor-ui').TicketTicker) => void) => () => void;
-  subscribeMarkPrice?: (venue: string, instrument: string, market: string, onPrice: (price: import('dsh-invest-executor-ui').TicketMarkPrice) => void) => () => void;
-  subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: import('dsh-invest-executor-ui').TicketFundingRate) => void) => () => void;
+  subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: TicketTicker) => void) => () => void;
+  subscribeMarkPrice?: (venue: string, instrument: string, market: string, onPrice: (price: TicketMarkPrice) => void) => () => void;
+  subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: TicketFundingRate) => void) => () => void;
   onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string; readonly instrumentRef?: InstrumentRef }): void;
   onOpenInstrument?(subject: OrderChartSubject): void;
 }): DockViews {

@@ -20,9 +20,6 @@ import { szseCodeOf } from './symbol.ts';
 /** 湖里的市场类型，与 manifest 的 `family`（`etf`）一致。 */
 export const LAKE_MARKET_TYPE = 'etf';
 
-/** 交易所站点要求带 Referer，否则 403。 */
-const REFERER = 'https://www.sse.com.cn/';
-
 const DAY_MS = 86_400_000;
 /** 日线标在 00:00 UTC，上海 15:00 收盘即 07:00 UTC。 */
 const DAILY_CLOSE_OFFSET_MS = 7 * 60 * 60 * 1000;

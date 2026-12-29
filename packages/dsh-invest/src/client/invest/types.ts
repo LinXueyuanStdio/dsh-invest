@@ -9,7 +9,7 @@
  * @module dsh-invest/client/invest/types
  */
 
-import type { ProviderConfigPanel, ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
+import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
 import type { ReactNode } from 'react';
 import type { DataError, DataResult } from '../../shared/market/result.ts';
 import type { InstrumentScope } from '../../shared/market/coverage.ts';
@@ -31,6 +31,10 @@ import type { WatchlistRegistry } from './watchlist.ts';
 
 export type { InstrumentDetailFace } from '../instrument/types.ts';
 import type { InstrumentDetailFace as InstrumentDetailFaceType } from '../instrument/types.ts';
+import type { ChartProviderRegistry } from '../chart/provider-registry.ts';
+import type { ChartContributionRegistry } from '../../shared/chart-contributions/types.ts';
+import type { OnboardingRequest } from '../onboarding-request.ts';
+import type { InvestUpdateFace } from '../update/types.ts';
 
 /** 一条预警订阅的接收面。 */
 export interface InvestAlertsHandlers {
@@ -294,14 +298,14 @@ export interface InvestWorkbenchServiceLike {
    * 交易所插件用自己的 client 半登记「浏览器直连 provider」与「切源时的 ticker
    * 写法」;核心只读这张表。
    */
-  readonly charts: import('../chart/provider-registry.ts').ChartProviderRegistry;
+  readonly charts: ChartProviderRegistry;
   /**
    * 图表侧的贡献面（面板 / 动作 / 图标 / 画法 / 状态 / 标记……）。
    *
    * 与 `charts` 同一条纪律：门面与模块级注册表是同一份事实；核心负责把描述符
    * 编译成 Vela 的，插件永远拿不到 Vela 实例。
    */
-  readonly chart: import('../../shared/chart-contributions/types.ts').ChartContributionRegistry;
+  readonly chart: ChartContributionRegistry;
   /** **单调不减**的能力清单。子插件按它探测,不比较版本号。 */
   readonly features: readonly string[];
   /**
@@ -377,7 +381,7 @@ export interface InvestWorkbenchServiceLike {
    */
   readonly nav: InvestNavRegistry;
   /** 请求重新打开首次引导（首页/自选空态与设置卡片共用）。 */
-  readonly onboarding: import('../onboarding-request.ts').OnboardingRequest;
+  readonly onboarding: OnboardingRequest;
   /**
    * 偏好对话框的打开请求面。
    *
@@ -400,7 +404,7 @@ export interface InvestWorkbenchServiceLike {
    *
    * 能力探测仍看 `features` 里的 `update`;精简装配(老测试)可能不带这一面。
    */
-  readonly update?: import('../update/types.ts').InvestUpdateFace;
+  readonly update?: InvestUpdateFace;
   /** 核心自带的标的详情页(窄屏整页 / 宽屏右栏)。 */
   readonly instrumentDetail?: InstrumentDetailFaceType;
   /** 注册一种窗口。 */

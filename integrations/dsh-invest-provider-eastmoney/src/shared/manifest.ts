@@ -16,7 +16,7 @@ import { eastmoneyExecutionFacet } from '../host/execution.ts';
 import { eastmoneyCatalogFacet, eastmoneyHistoryFacet, eastmoneyMarkets } from '../host/facets.ts';
 import { createEastmoneyEtfDriver, lakeCalendarOf, lakeMarketTypeOf } from '../host/lake.ts';
 import { pacedFetch } from '../host/pacing.ts';
-import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, VENUES } from './descriptor.ts';
+import { VENUES } from './descriptor.ts';
 import { eastmoneyIndexManifests } from './index-manifest.ts';
 import { eastmoneyOverseasManifests } from './overseas-manifest.ts';
 

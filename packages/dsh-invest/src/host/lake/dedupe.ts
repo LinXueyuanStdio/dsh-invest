@@ -16,7 +16,7 @@
  * @module dsh-invest/host/lake/dedupe
  */
 
-import type { Intent, Selector, Target } from './intents.ts';
+import type { Intent, Target } from './intents.ts';
 import type { DataKind, Timeframe } from './types.ts';
 
 /** 新请求的归一形状（selector 已解析成 symbols）。 */

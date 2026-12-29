@@ -89,7 +89,7 @@ interface RowProps {
 
 /** 一档。 */
 const LevelRow = memo(function LevelRow(props: RowProps): ReactElement {
-  const { side, level, levelText, price, size, total, maxTotal, format, tone, testId } = props;
+  const { side, levelText, price, size, total, maxTotal, format, tone, testId } = props;
   const width = total !== undefined && maxTotal > 0 ? Math.min(100, (total / maxTotal) * 100) : 0;
   return (
     <div

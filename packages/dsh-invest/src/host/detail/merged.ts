@@ -10,7 +10,6 @@ import {
   DETAIL_SECTIONS,
   type DetailProvider,
   type DetailProviderInfo,
-  type DetailQuery,
   type InvestDetailsCatalog,
 } from '../../shared/detail.ts';
 

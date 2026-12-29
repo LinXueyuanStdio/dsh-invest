@@ -24,17 +24,14 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
-import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import { isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { hostVenueTimeframes } from '../chart/host-provider.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
-import type { PluginSourceInfo } from '../../shared/sources.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
 import {
   configureVelaExtensions,
-  configureVelaReplay,
   currentVelaExtensionsBridge,
   OPEN_CHART_SETTINGS_EVENT,
   OPEN_LAYOUT_EVENT,
@@ -62,7 +59,7 @@ import { instrumentOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
 import { reportBatched, reportToHost } from '../diagnostics.ts';
-import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
+import { GENERIC_TIMEFRAMES, type PluginSourceInfo } from '../../shared/sources.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { dismissToast, showToast } from '../notifications.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
@@ -72,7 +69,6 @@ import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fetchSourceAlternatives, type SourceAlternative } from '../chart/alternatives.ts';
 import { hostVenueIsPrediction, registerHostVenue } from '../chart/host-provider.ts';
 import { bareTickerOf, marketKeysOf } from '../chart/venue-market.ts';
-import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { SettingsApi } from '../settings-api.ts';
@@ -82,6 +78,8 @@ import { currentInvestService } from '../invest/current.ts';
 import { pageInvest } from '../invest/page-link.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
 import { LayoutDialog } from './layout-dialog.tsx';
+import type { ScriptEngineRegistry } from '../../shared/indicator/registry.ts';
+import type { ChartScriptEngine } from '../../shared/indicator/engine.ts';
 
 /** 页面入参。语言面由 tab 根传下来;单独挂载时可以不给(走默认语言字典)。 */
 export interface ChartPageProps {
@@ -449,9 +447,7 @@ function defaultInstrumentChoice(
   return defaultInstrumentOf(sources) ?? instrument;
 }
 
-function engineFactories(engines: import('../../shared/indicator/registry.ts').ScriptEngineRegistry<
-  import('../../shared/indicator/engine.ts').ChartScriptEngine
->): Record<string, () => ScriptingEngine> {
+function engineFactories(engines: ScriptEngineRegistry<ChartScriptEngine>): Record<string, () => ScriptingEngine> {
   const factories: Record<string, () => ScriptingEngine> = {};
   for (const { language } of engines.list()) {
     const engine = engines.get(language)!;

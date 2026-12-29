@@ -12,7 +12,7 @@
 
 import type { InvestHostCtx, ProviderConfigBackend, ProviderConfigField } from 'dsh-invest';
 import { resolveToken, type CredentialSeamLike } from './auth.ts';
-import { PLUGIN_NAME, POINTS_NOTE, SOURCE_LABEL, TOKEN_REF } from '../shared/descriptor.ts';
+import { PLUGIN_NAME, SOURCE_LABEL, TOKEN_REF } from '../shared/descriptor.ts';
 
 /**
  * 造一份配置后端（不注册；测试可直接用）。

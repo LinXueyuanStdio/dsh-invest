@@ -16,10 +16,10 @@ import type {
   TradeDirection,
 } from 'longbridge';
 import type {
+  CredentialSeam,
   ConnectionDriver,
   ConnectionInit,
   DepthSnapshot,
-  EgressPort,
   StreamFacet,
   StreamFrame,
   StreamSpec,
@@ -29,7 +29,7 @@ import { normalizeLongbridgeSymbol } from './symbol.ts';
 const MAX_QUEUED_FRAMES = 512;
 
 export interface LongbridgeQuoteContextOptions {
-  readonly credentials?: () => import('dsh-invest').CredentialSeam | undefined;
+  readonly credentials?: () => CredentialSeam | undefined;
   readonly env?: Readonly<Record<string, string | undefined>>;
 }
 

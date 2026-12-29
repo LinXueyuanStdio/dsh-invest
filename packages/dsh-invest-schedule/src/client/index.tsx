@@ -37,6 +37,7 @@ import { createSessionCatalog } from './session-catalog.ts';
 import { ensureScheduleStyles } from './styles.ts';
 import { localeFaceOf, pagesOf, sessionsFaceOf, slotsOf } from './services.ts';
 import type { ClientCtx, PagesFace, SlotsLike } from './types.ts';
+import type { PriceAlertView } from '../shared/price-alert.ts';
 
 /** 插件名。 */
 export const name = 'dsh-invest-schedule';
@@ -351,7 +352,7 @@ export function apply(ctx: ClientCtx): void {
     const openEditor = (params: ScheduleEditorPageParams): void => {
       open(SCHEDULE_EDITOR_PAGE_KIND, params);
     };
-    const openPriceAlert = (view: import('../shared/price-alert.ts').PriceAlertView): void => {
+    const openPriceAlert = (view: PriceAlertView): void => {
       open(PRICE_ALERT_DETAIL_PAGE_KIND, { alertId: view.record.id }, view.record.title);
     };
     const openPriceAlertEditor = (params: PriceAlertEditorPageParams): void => {

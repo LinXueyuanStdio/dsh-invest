@@ -17,7 +17,6 @@
 
 import { appendFile, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PLUGIN_VERSION } from '../../shared/about.ts';
 import { describeError } from '../../shared/errors.ts';
 import {
   createLogger,

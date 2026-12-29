@@ -387,7 +387,7 @@ export class ScheduleService {
       cadence: timingLabel(task.timing),
       scope: task.workspace === undefined ? { kind: 'global' } : { kind: 'workspace', root: task.workspace },
       timeoutMs: this.timeoutMs,
-      dueAt: (now) => {
+      dueAt: () => {
         const current = this.tasks.get(id);
         if (current === undefined || current.status !== 'active') return undefined;
         const at = Date.parse(current.nextAttemptAt ?? current.scheduledAt);

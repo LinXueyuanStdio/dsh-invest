@@ -28,7 +28,6 @@ import {
 import { probeEgressIp } from './egress.ts';
 import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
 import { RECONCILE_POLICIES } from './reconcile-policy.ts';
-import { executorSessionViewOf } from './reveal.ts';
 import type { CredentialValues } from './credentials.ts';
 
 /**

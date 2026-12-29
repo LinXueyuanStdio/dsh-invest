@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpRight, ArrowUpDown, RefreshCw, Search } from 'lucide-react';
 import { SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { InvestDataApi } from 'dsh-invest/client/service';
@@ -254,7 +254,7 @@ export function Profile({
   open: (f: Company) => void;
   expanded: boolean;
   details: Map<string, Quote>;
-  connections: import('react').ReactNode;
+  connections: ReactNode;
 }) {
   const zh = locale === 'zh',
     q = details.get(company.symbol),

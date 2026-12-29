@@ -1,4 +1,3 @@
-import type { ComponentType } from 'react';
 import type { ExecutorUiContribution, ExecutorUiKey, ResolvedExecutorUi } from './types.ts';
 
 type Stored = {

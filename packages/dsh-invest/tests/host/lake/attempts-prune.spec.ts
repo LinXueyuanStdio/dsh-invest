@@ -11,6 +11,7 @@ import {
   pruneAttempts,
   readAttempts,
 } from '../../../src/host/lake/attempts.ts';
+import { closeStateDbs } from '../../../src/host/lake/state.ts';
 import { createIntent } from '../../../src/host/lake/intents.ts';
 
 const DAY = 86_400_000;
@@ -24,6 +25,7 @@ async function freshRoot(): Promise<string> {
 }
 
 afterEach(async () => {
+  closeStateDbs();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 

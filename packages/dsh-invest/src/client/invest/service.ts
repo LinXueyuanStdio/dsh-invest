@@ -36,6 +36,7 @@ import { createOnboardingRequest, type OnboardingRequest } from '../onboarding-r
 import { scopeKey, type InvestScope } from './scope.ts';
 import { createWatchlistRegistry } from './watchlist.ts';
 import type {
+  InvestAlertsApi,
   DataViewDescriptor,
   InvestWindow,
   InvestWorkbenchServiceLike,
@@ -46,6 +47,8 @@ import type {
   WidgetDescriptor,
   WorkbenchSnapshot,
 } from './types.ts';
+import type { InvestUpdateFace } from '../update/types.ts';
+import type { InvestQuotesApi } from '../quotes-api.ts';
 
 /**
  * 服务面版本。
@@ -181,13 +184,13 @@ export interface InvestWorkbenchOptions {
   /** 页面栈；不传时自建一份（老测试/嵌套装配仍工作）。 */
   readonly pages?: InvestPagesApi;
   /** 插件更新面；不传时 `ctx.invest.update` 缺席（老测试/嵌套装配仍工作）。 */
-  readonly update?: import('../update/types.ts').InvestUpdateFace;
+  readonly update?: InvestUpdateFace;
   /** 报价订阅面；不传时 `ctx.invest.quotes` 缺席（子插件回退自己的轮询）。 */
-  readonly quotes?: import('../quotes-api.ts').InvestQuotesApi;
+  readonly quotes?: InvestQuotesApi;
   /** 组合视图订阅面；不传时 `ctx.invest.portfolios` 缺席（资产页显示订阅不可用）。 */
   readonly portfolios?: InvestPortfoliosApi;
   /** 预警事件订阅面；不传时 `ctx.invest.alerts` 缺席（价格预警回退轮询）。 */
-  readonly alerts?: import('./types.ts').InvestAlertsApi;
+  readonly alerts?: InvestAlertsApi;
   /** 自选文档订阅面；不传时 `ctx.invest.watchlistDocument` 缺席（自选回退轮询）。 */
   readonly watchlistDocument?: InvestWatchlistDocumentApi;
   /**

@@ -154,7 +154,6 @@ export function createPolymarketStream(options: PolymarketStreamOptions): {
   connect(init: ConnectionInit): Promise<ConnectionDriver>;
 } {
   const wsUrl = options.wsUrl ?? POLYMARKET_CLOB_WS;
-  const warn = options.warn ?? (() => {});
 
   return {
     caps: {

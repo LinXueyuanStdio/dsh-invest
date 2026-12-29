@@ -210,11 +210,10 @@ export async function intentProgressOf(
     for (const kind of kinds) {
       for (const tf of tfs) {
         const key: SeriesKey = { venue: intent.venue, marketType: intent.marketType, symbol, kind, tf };
-        let seriesId: string;
         let from: number;
         let to: number;
         try {
-          seriesId = seriesIdOf(key);
+          seriesIdOf(key);
           from = targetStart(intent, market, tf);
           to = targetEnd(intent, market, completion, now, tf);
         } catch {

@@ -42,6 +42,7 @@ import type {
 import type { QuoteBatch, QuoteCaps, QuoteReadOptions, QuoteTarget } from './quote.ts';
 import type { TimeframeInput } from './timeframe.ts';
 import type { ConnectionDriver, ConnectionInit, StreamChannel, StreamSpec, StreamTrade } from './stream.ts';
+import type { ContractQuery, ContractReplay } from '../indicator/contract.ts';
 
 /** 一条可枚举的标的（宿主自己的形状，客户端再映射成 Vela 的 SymbolDescriptor）。 */
 export interface SymbolRow extends CatalogProfile {
@@ -303,8 +304,8 @@ export interface BarPage {
 /** 历史 K 线。 */
 export interface HistoryFacet {
   /** 合约回测按交易所规则取得标记价格、资金费与结算账本。 */
-  contractReplay?(query: import('../indicator/contract.ts').ContractQuery, port: EgressPort):
-    Promise<import('../indicator/contract.ts').ContractReplay | undefined>;
+  contractReplay?(query: ContractQuery, port: EgressPort):
+    Promise<ContractReplay | undefined>;
   readonly caps: HistoryCaps;
   fetch(q: HistoryQuery, port: EgressPort): Promise<BarPage>;
   /** 有界的真实逐笔快照。未覆盖该市场时返回 undefined，窗口完整性由回放方核对。 */

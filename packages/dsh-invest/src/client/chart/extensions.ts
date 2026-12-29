@@ -29,7 +29,6 @@ import {
   CalendarClock,
   CalendarRange,
   CandlestickChart,
-  ChevronLeft,
   CodeXml,
   History,
   LayoutGrid,
@@ -45,7 +44,6 @@ import {
   Search,
   Settings,
   SkipForward,
-  Square,
   TriangleAlert,
   X,
   createElement as lucideElement,
@@ -1875,7 +1873,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
         picker.value = editingId ?? '';
       }
 
-      const add = button(copy('添加到图表', 'Add to chart'), async () => {
+      async function addToChart(): Promise<void> {
         if (editingId !== undefined) return;
         const source = view.state.doc.toString().trim();
         if (source === '') {
@@ -1889,22 +1887,24 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
           status.textContent = copy(`校验失败:${check.message}`, `Validation failed: ${check.message}`);
           return;
         }
-        try {
-          studySeq += 1;
-          const id = `s_${Date.now().toString(36)}_${studySeq}`;
-          ctx.addIndicator({ id, name: declaredName(source) ?? 'Custom indicator', script: source });
-          // 下一拍再落盘:addIndicator 之后 handle 才进 `indicators()`,立刻读会少这一条。
-          setTimeout(() => { store?.persistStudies?.(); }, 0);
-          status.dataset['kind'] = 'success';
-          status.textContent = copy('已添加到图表。', 'Added to chart.');
-          setTimeout(refreshPicker, 0);
-        } catch (error) {
+        studySeq += 1;
+        const id = `s_${Date.now().toString(36)}_${studySeq}`;
+        ctx.addIndicator({ id, name: declaredName(source) ?? 'Custom indicator', script: source });
+        // 下一拍再落盘:addIndicator 之后 handle 才进 `indicators()`,立刻读会少这一条。
+        setTimeout(() => { store?.persistStudies?.(); }, 0);
+        status.dataset['kind'] = 'success';
+        status.textContent = copy('已添加到图表。', 'Added to chart.');
+        setTimeout(refreshPicker, 0);
+      }
+
+      const add = button(copy('添加到图表', 'Add to chart'), () => {
+        addToChart().catch((error: unknown) => {
           status.dataset['kind'] = 'error';
           status.textContent = copy(
             `Pine 编译失败:${error instanceof Error ? error.message : String(error)}`,
             `Pine compile failed: ${error instanceof Error ? error.message : String(error)}`,
           );
-        }
+        });
       });
       add.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
       add.setAttribute('data-testid', 'pine-add');

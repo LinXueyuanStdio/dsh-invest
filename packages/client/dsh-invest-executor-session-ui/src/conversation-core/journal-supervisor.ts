@@ -1,7 +1,9 @@
 /** Reconnect/backoff policy around the opened/entry journal subscription. */
 
+import type { ExecutorJournalFrame } from 'dsh-invest-executor-api';
+
 export interface JournalSupervisorSink {
-  frame(frame: import('dsh-invest-executor-api').ExecutorJournalFrame): void;
+  frame(frame: ExecutorJournalFrame): void;
   error(error: Error): void;
 }
 
@@ -12,7 +14,7 @@ export interface JournalSupervisorOptions {
   /** Current cursor; a reconnect must resume after the newest entry we own. */
   cursor(): number;
   connect(fromSeq: number, sink: JournalSupervisorSink): () => void;
-  onFrame(frame: import('dsh-invest-executor-api').ExecutorJournalFrame): void;
+  onFrame(frame: ExecutorJournalFrame): void;
   onError?(error: Error): void;
   readonly maxFailures?: number;
   readonly retryDelay?: (failure: number) => number;

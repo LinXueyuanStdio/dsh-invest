@@ -4,6 +4,8 @@
  * @module dsh-invest/shared/trading/trigger
  */
 
+import type { OrderInstrumentRef } from './types.ts';
+
 /** 触发条件。 */
 export type TriggerKind = 'price.cross' | 'pct.change';
 
@@ -14,7 +16,7 @@ export type CrossDirection = 'above' | 'below';
 export interface TriggerSpec {
   readonly id: string;
   readonly executorSessionId: string;
-  readonly instrument: import('./types.ts').OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   readonly kind: TriggerKind;
   /** 价格穿越的阈值；pct.change 时是百分比。 */
   readonly threshold: number;
@@ -28,7 +30,7 @@ export interface TriggerSpec {
 
 /** 一次观察。 */
 export interface PriceObservation {
-  readonly instrument: import('./types.ts').OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   readonly price: number;
   readonly at: number;
 }

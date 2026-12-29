@@ -1,11 +1,9 @@
 import { actionLabel, humanizeOrder } from 'dsh-invest-executor-action-ui';
 import { instrumentRefOf, instrumentTickerOf } from 'dsh-invest-executor-ui';
 import type { ActivityEventView, ApprovalView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { executorOrderCard } from './executor-order-card.tsx';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { executorLabel, fillSourceLabel, orderStatusLabel } from './labels.ts';
 import { reconcileCopy, reconcileHandling } from './reconcile-facts.ts';
-import type { ChatMode } from './state.ts';
 
 export type ChatTone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
 

@@ -11,6 +11,7 @@
  */
 
 import type {
+  ProviderCredentials,
   CredentialStoreFactory,
   EgressFetch,
   ProviderConfigBackend,
@@ -121,7 +122,7 @@ type PaperDataReader = () => Promise<{ readonly apiKey: string; readonly apiSecr
 function spotExecutor(
   mode: ExecutionMode,
   scope: ExecutorScope,
-  credentials?: import('dsh-invest').ProviderCredentials,
+  credentials?: ProviderCredentials,
   paperData?: PaperDataReader,
 ) {
   if (mode === 'paper') {
@@ -167,7 +168,7 @@ function spotExecutor(
 function usdmExecutor(
   mode: ExecutionMode,
   scope: ExecutorScope,
-  credentials?: import('dsh-invest').ProviderCredentials,
+  credentials?: ProviderCredentials,
   paperData?: PaperDataReader,
 ) {
   if (mode === 'paper') {
@@ -220,7 +221,7 @@ function usdmExecutor(
 function coinmExecutor(
   mode: ExecutionMode,
   scope: ExecutorScope,
-  credentials?: import('dsh-invest').ProviderCredentials,
+  credentials?: ProviderCredentials,
   paperData?: PaperDataReader,
 ) {
   if (mode === 'paper') {

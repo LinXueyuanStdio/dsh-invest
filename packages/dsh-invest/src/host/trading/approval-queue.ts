@@ -9,6 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import type { OrderInstrumentRef, TimeInForce } from '../../shared/trading/types.ts';
 
 /** 审批决定。 */
 export type ApprovalDecision = 'allowed-once' | 'rejected';
@@ -17,14 +18,14 @@ export type ApprovalDecision = 'allowed-once' | 'rejected';
 /** 审批队列保存的原始订单公共字段。 */
 export interface ApprovalOrderBase {
   readonly executorSessionId: string;
-  readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly clientOrderId?: string;
   readonly basis?: string;
   readonly stopPrice?: number;
   readonly stopKind?: 'stop' | 'take-profit';
-  readonly timeInForce?: import('../../shared/trading/types.ts').TimeInForce;
+  readonly timeInForce?: TimeInForce;
   readonly postOnly?: boolean;
   readonly trailingStop?: { readonly percent: number; readonly activationPrice?: number };
 }

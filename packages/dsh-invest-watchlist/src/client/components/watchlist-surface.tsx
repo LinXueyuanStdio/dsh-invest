@@ -583,16 +583,6 @@ function ColumnsGlyph(): ReactElement {
   });
 }
 
-/** 加号。 */
-function PlusGlyph(): ReactElement {
-  return createElement(Plus, {
-    className: 'dsh-invest-watchlist-icon',
-    size: GLYPH_SIZE,
-    strokeWidth: 1.75,
-    'aria-hidden': 'true',
-  });
-}
-
 /** 筛选(漏斗)。 */
 function FilterGlyph(): ReactElement {
   return createElement(Filter, {
@@ -880,7 +870,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const detailFace = props.invest?.instrumentDetail;
   const detailUpColor = prefs.colorScheme === 'intl' ? '#0ecb81' : '#f6465d';
   const detailDownColor = prefs.colorScheme === 'intl' ? '#f6465d' : '#0ecb81';
-  const detailLocale: 'zh' | 'en' = locale === 'en' ? 'en' : 'zh';
   const detailHosted = detailFace !== undefined && props.showDetail !== false;
   const detailWide = detailHosted && (panelWidth === 0 || panelWidth >= SPLIT_MIN_WIDTH);
   const detailNarrow = detailHosted && panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH;

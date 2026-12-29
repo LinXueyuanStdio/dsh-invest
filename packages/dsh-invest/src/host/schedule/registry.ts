@@ -1,7 +1,6 @@
 import type {
   DrivenSchedule,
   ScheduleChild,
-  ScheduleDetail,
   ScheduleProjection,
   ScheduleRegistry,
   ScheduleRunView,

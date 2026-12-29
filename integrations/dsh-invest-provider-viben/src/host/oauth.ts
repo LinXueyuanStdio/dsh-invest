@@ -14,7 +14,7 @@
  * @module dsh-invest-provider-viben/host/oauth
  */
 
-import { createServer, type Server } from 'node:http';
+import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { OAUTH_TIMEOUT_MS } from '../shared/descriptor.ts';
@@ -112,7 +112,7 @@ ${link}${redirectScript}${closeScript}
 }
 
 /** 发一个 HTML 响应。 */
-function sendHtml(res: import('node:http').ServerResponse, status: number, html: string): void {
+function sendHtml(res: ServerResponse, status: number, html: string): void {
   res.statusCode = status;
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.setHeader('cache-control', 'no-store');
@@ -221,7 +221,7 @@ export function createOAuthFlow(options: {
     forgetLater(record.state);
   };
 
-  const handleCallback = (record: PendingLogin, res: import('node:http').ServerResponse, url: URL): void => {
+  const handleCallback = (record: PendingLogin, res: ServerResponse, url: URL): void => {
     if (url.pathname !== '/oauth') {
       sendHtml(res, 404, page(false, '未知的回调地址。'));
       return;
@@ -312,7 +312,6 @@ export function createOAuthFlow(options: {
         initial.searchParams.set('client', 'desktop');
         initial.searchParams.set('state', state);
         const resolved = await resolveAuthUrl(initial);
-        const origin = resolved.origin;
         const authFor = (redirect: string): string => {
           const url = new URL(resolved.toString());
           url.searchParams.set('redirect_uri', redirect);

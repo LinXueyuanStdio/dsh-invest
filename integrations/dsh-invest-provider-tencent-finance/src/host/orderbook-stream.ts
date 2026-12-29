@@ -14,12 +14,10 @@
 import type {
   ConnectionDriver,
   ConnectionInit,
-  DepthSnapshot,
   DetailPorts,
   StreamFacet,
   StreamFrame,
   StreamSpec,
-  StreamTicker,
   StreamTrade,
 } from 'dsh-invest';
 import { symbolOf, tencentQuoteReader, type TencentQuoteReader } from './detail.ts';

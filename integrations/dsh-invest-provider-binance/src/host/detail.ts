@@ -14,8 +14,6 @@
  */
 
 import type {
-  DetailLive,
-  DetailLivePorts,
   DetailPorts,
   DetailProvider,
   DetailQuery,

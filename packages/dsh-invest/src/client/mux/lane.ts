@@ -18,14 +18,18 @@
  * @module dsh-invest/client/mux/lane
  */
 
+import type { SocketEvents } from '../ws-carrier.ts';
 import type { WebSocketLike } from '../channel/client.ts';
-import type { ClientFrame as ChannelClientFrame, HostFrame as ChannelHostFrame } from '../../shared/frames.ts';
-import { parseClientFrame as parseChannelFrame, parseHostFrame as parseChannelHostFrame } from '../../shared/frames.ts';
+import {
+  parseClientFrame as parseChannelFrame,
+  type ClientFrame as ChannelClientFrame,
+  type HostFrame as ChannelHostFrame,
+} from '../../shared/frames.ts';
 import type { ClientFrame, HostFrame } from '../../shared/mux/wire.ts';
 import type { MuxTransport } from './transport.ts';
 
 /** 一个 lane 的监听面（与 `WebSocketLike` 的事件名一致）。 */
-type LaneEvent = 'open' | 'message' | 'close' | 'error';
+type LaneEvent = keyof SocketEvents;
 
 /** 一条 socket 视图。 */
 interface LaneSocket {
@@ -97,7 +101,12 @@ export function createMuxChannelLane(transport: MuxTransport): new (url: string)
   }
 
   return class MuxLaneSocket implements WebSocketLike {
-    private readonly listeners = new Map<LaneEvent, Set<(event: any) => void>>();
+    private readonly listeners: { [K in LaneEvent]: Set<(event: SocketEvents[K]) => void> } = {
+      open: new Set(),
+      message: new Set(),
+      close: new Set(),
+      error: new Set(),
+    };
     private readonly mine: LaneSocket;
     private readonly offTap: () => void;
     private closed = false;
@@ -107,7 +116,7 @@ export function createMuxChannelLane(transport: MuxTransport): new (url: string)
     constructor(_url: string) {
       // 通道每次重连都会 new 一个：旧视图立刻停投，避免同一条帧被两个视图处理。
       if (current !== undefined) current.dead = true;
-      this.mine = { view: this as unknown as WebSocketLike, dead: false };
+      this.mine = { view: this, dead: false };
       current = this.mine;
 
       this.offTap = transport.subscribe({
@@ -149,13 +158,8 @@ export function createMuxChannelLane(transport: MuxTransport): new (url: string)
       this.emit('open', {});
     }
 
-    addEventListener(type: LaneEvent, listener: (event: any) => void): void {
-      let set = this.listeners.get(type);
-      if (set === undefined) {
-        set = new Set();
-        this.listeners.set(type, set);
-      }
-      set.add(listener);
+    addEventListener<K extends LaneEvent>(type: K, listener: (event: SocketEvents[K]) => void): void {
+      this.listeners[type].add(listener);
     }
 
     send(data: string): void {
@@ -181,9 +185,9 @@ export function createMuxChannelLane(transport: MuxTransport): new (url: string)
       if (current === this.mine) current = undefined;
     }
 
-    private emit(type: LaneEvent, event: unknown): void {
+    private emit<K extends LaneEvent>(type: K, event: SocketEvents[K]): void {
       if (this.mine.dead) return;
-      for (const listener of [...(this.listeners.get(type) ?? [])]) {
+      for (const listener of [...this.listeners[type]]) {
         try {
           listener(event);
         } catch {

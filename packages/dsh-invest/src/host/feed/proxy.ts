@@ -32,7 +32,7 @@ import { gunzipSync, inflateSync } from 'node:zlib';
 import { Agent as HttpsAgent } from 'node:https';
 import { connect as netConnect, isIP, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
-import type { FetchImpl, FetchJsonInit } from './index.ts';
+import type { FetchJsonInit } from './index.ts';
 
 /** 解析后的 HTTP 代理。 */
 export interface ProxyEndpoint {

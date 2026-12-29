@@ -1,9 +1,8 @@
 /**
  * oxlint 门禁：只拦**新增**，存量记在 `scripts/gates/lint-baseline.json`。
  *
- * 为什么不是 `oxlint` 直接跑：本项目已经有一批存量违规（未使用的 import/变量、
- * 少数 `any` 与丢失的 promise）。一次性修完不现实，而"把规则关掉"等于没有规则。
- * 所以规则常开，存量按"文件 + 规则 + 那一行的文本指纹"记进 baseline，新增即失败。
+ * 存量按"文件 + 规则 + 那一行的文本指纹"记进 baseline，只减不增。
+ * 清单为空时，任何诊断都会触发门禁。
  *
  * 指纹用**行文本**而不是字节偏移：oxlint 的 span 是 UTF-8 字节偏移，直接切
  * 中文源码会切到半个字符，而且行号会随文件增删漂移。行文本的变化只说明
@@ -13,7 +12,7 @@
  *
  * 用法：
  *   pnpm run lint                    # 新增违规 → 退出码 1；修复后留下的旧条目只告警
- *   pnpm run lint -- --strict        # 旧条目也失败（CI 想更严时用）
+ *   pnpm run lint -- --strict        # 基线中不再命中的条目也会导致失败
  *   pnpm run lint:update-baseline    # 重写 baseline（只该在修复或删除后跑）
  *
  * @module scripts/gates/lint

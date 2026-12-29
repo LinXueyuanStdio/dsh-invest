@@ -6,10 +6,11 @@
 
 import type { ChartBacktestDetail, ChartBacktestRun } from '../../../client/backtest-api.ts';
 import type { ChartDocument, Report, Study } from '../../../shared/document.ts';
+import type { MarginConfig } from '../../../shared/indicator/contract.ts';
 
 /** 面板持久化的一个脚本标签。 */
 export interface PineTab {
-  margin?: import('../../../shared/indicator/contract.ts').MarginConfig;
+  margin?: MarginConfig;
   id: string;
   /** 已经应用到图上的脚本 id;草稿没有。 */
   studyId?: string;

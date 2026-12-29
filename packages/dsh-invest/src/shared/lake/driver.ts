@@ -8,6 +8,7 @@
 
 import type { Bar } from '../market/series.ts';
 import { canonicalTimeframe, resolutionMs, type Timeframe as CanonicalTimeframe, type TimeframeInput } from '../market/time.ts';
+import type { StreamTrade } from '../invest/stream.ts';
 
 /** v1 的四个 OHLCV 族。 */
 export const DATA_KINDS = ['trade', 'markPrice', 'indexPrice', 'premiumIndex'] as const;
@@ -180,7 +181,7 @@ export interface TradeArchive {
   /** UTC 日分片与发布方的 SHA-256。尚未发布时返回 undefined。 */
   download(symbol: string, day: string): Promise<{ bytes: Uint8Array; sha256: string } | undefined>;
   /** 保留原始成交 ID、主动方向和同毫秒内的多笔成交，按时间升序分批返回。 */
-  decode(bytes: Uint8Array, dayStart: number): AsyncIterable<readonly import('../invest/stream.ts').StreamTrade[]>;
+  decode(bytes: Uint8Array, dayStart: number): AsyncIterable<readonly StreamTrade[]>;
 }
 
 /** 一个交易所的驱动：K 线必需，资金费、逐笔可选。 */

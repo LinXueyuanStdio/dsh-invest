@@ -24,7 +24,7 @@ import type {
   Timeframe,
   VenueErrorKind,
 } from 'dsh-invest';
-import { KLINE_BASE, KLINE_UT, SOURCE_ID, venueDeclOf } from '../shared/descriptor.ts';
+import { KLINE_BASE, KLINE_UT, venueDeclOf } from '../shared/descriptor.ts';
 import { fetchCatalog } from './catalog.ts';
 import { A_SHARE_HOLIDAYS, parseEastmoneyKline } from './facets.ts';
 import { LEGACY_A_SHARE_HOLIDAYS } from './legacy-holidays.ts';

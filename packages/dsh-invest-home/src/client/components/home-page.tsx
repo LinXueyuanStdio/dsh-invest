@@ -40,7 +40,7 @@ import { HomeSymbolSearch } from '../discover/symbol-search.tsx';
 import { translateWith, type LocaleSource, type Translate } from '../i18n.ts';
 import { applyHeaderScroll, applySticky, scrollTopOf } from '../scroll.ts';
 import { readTabs, useSlotEntries } from '../slots.ts';
-import type { SlotsLike } from '../types.ts';
+import type { SlotsLike, InvestUpdateFace } from '../types.ts';
 import { useDocumentVisible, useElementVisible } from '../visibility.ts';
 import { AccountControl } from './account-control.tsx';
 import { UpdateBanner } from './update-banner.tsx';
@@ -54,7 +54,7 @@ export interface HomePageProps {
   readonly registry: InvestHomeRegistry;
   readonly localeSource: LocaleSource;
   /** 插件更新面(`ctx.invest.update`);缺席时头像右边不画更新按钮。 */
-  readonly update?: import('../types.ts').InvestUpdateFace;
+  readonly update?: InvestUpdateFace;
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;

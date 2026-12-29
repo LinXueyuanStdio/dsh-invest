@@ -44,7 +44,6 @@ import {
   LHB_MIN_INTERVAL_MS,
   LHB_REFERER,
   type DragonTigerPayload,
-  type DragonTigerRow,
   type DragonTigerSeat,
   type MarginTradingPayload,
   type MarginTradingRow,

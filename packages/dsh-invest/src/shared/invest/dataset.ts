@@ -12,6 +12,7 @@ import type { ActionArgsSchema } from '../actions.ts';
 import type { LocalizedText } from '../locale.ts';
 import type { DataErrorCode } from '../market/result.ts';
 import type { EgressPort } from './manifest.ts';
+import type { DataColumn } from '../mux/wire.ts';
 
 /** 数据 dataset 的扇出/轮询下限；控制 dataset（`control: true`）用 0。 */
 export const DATASET_FLOOR_MS = 5000;
@@ -89,7 +90,7 @@ export interface DatasetVersionDeclaration {
    */
   readonly schema?: unknown;
   /** 展示列（标签/单位）；与 `schema` 一起进目录。 */
-  readonly columns?: readonly import('../mux/wire.ts').DataColumn[];
+  readonly columns?: readonly DataColumn[];
 }
 
 /**
@@ -170,7 +171,7 @@ export interface DatasetInfo {
   /** 每版本的 JSON Schema；`opaque` = 未声明形状。 */
   readonly schemas: 'opaque' | Readonly<Record<number, unknown>>;
   /** 每版本的展示列。 */
-  readonly columns?: Readonly<Record<number, readonly import('../mux/wire.ts').DataColumn[]>>;
+  readonly columns?: Readonly<Record<number, readonly DataColumn[]>>;
   /** 提供它的 npm 包名；老插件可能没有。 */
   readonly plugin?: string;
   readonly title: LocalizedText;

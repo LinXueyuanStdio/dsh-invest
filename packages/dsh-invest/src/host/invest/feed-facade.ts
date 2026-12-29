@@ -23,7 +23,6 @@
 
 import {
   FeedError,
-  type FeedQuery,
   type FeedResult,
   type FeedSymbolsResult,
   type FeedTickersResult,

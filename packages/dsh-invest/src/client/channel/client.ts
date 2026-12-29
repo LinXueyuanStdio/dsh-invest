@@ -15,6 +15,7 @@
  * @module dsh-invest/client/channel/client
  */
 
+import type { CarrierSocket } from '../ws-carrier.ts';
 import type { ActionResult, InvestActionInfo, ViewRequest } from '../../shared/actions.ts';
 import type { ScriptEngineInfo } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -28,11 +29,7 @@ import {
 } from '../../shared/frames.ts';
 
 /** 通道眼里的 WebSocket(浏览器 `WebSocket` 的子集)。 */
-export interface WebSocketLike {
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void;
-  send(data: string): void;
-  close(): void;
-}
+export type WebSocketLike = CarrierSocket;
 
 /** `ready` 的附加清单。 */
 export interface ReadyOptions {

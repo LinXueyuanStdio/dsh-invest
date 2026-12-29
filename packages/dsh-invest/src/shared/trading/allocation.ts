@@ -14,14 +14,14 @@
  * @module dsh-invest/shared/trading/allocation
  */
 
-import type { PortfolioPosition, PortfolioView } from './portfolio.ts';
-import { valueBook, type BookPosition } from './portfolio.ts';
+import { valueBook, type BookPosition, type PortfolioPosition, type PortfolioView } from './portfolio.ts';
+import type { OrderInstrumentRef } from './types.ts';
 
 /** 一笔归因：`(strategy, account, instrument)` 上占 `share`。 */
 export interface Allocation {
   readonly strategyId: string;
   readonly accountId: string;
-  readonly instrument: import('./types.ts').OrderInstrumentRef;
+  readonly instrument: OrderInstrumentRef;
   /** (0, 1]；同一 `(account, instrument)` 上所有策略的 share 之和不得超过 1。 */
   readonly share: number;
 }

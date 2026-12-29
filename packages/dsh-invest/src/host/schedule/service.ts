@@ -3,7 +3,6 @@ import { createScheduleRuntime, type ScheduleRuntime } from './runtime.ts';
 import { createTimeSource, type ScheduleTimers } from './time-source.ts';
 import type {
   InvestScheduleService,
-  ScheduleOutcome,
 } from './types.ts';
 
 export interface InvestScheduleOptions {
@@ -41,7 +40,6 @@ export function createInvestSchedule(options: InvestScheduleOptions = {}): Inves
   const live = runtime;
   live.start();
 
-  const notFound = (id: string): ScheduleOutcome => ({ ok: false, code: 'not-found', error: `schedule ${id} was not found` });
   const notPausable = (id: string): Error => new Error(`schedule ${id} is not pausable`);
 
   return {

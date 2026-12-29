@@ -19,6 +19,7 @@
  */
 
 import type {
+  CredentialSeam,
   DetailPorts,
   DetailProvider,
   DetailQuery,
@@ -45,14 +46,7 @@ import {
   unwrapEnvelope,
   type EnvLike,
 } from './rest.ts';
-import { LongbridgeSymbolError, marketOfSymbol, normalizeLongbridgeSymbol } from './symbol.ts';
-
-/** 每个市场一个计价货币(快照里没有货币字段)。 */
-const CURRENCIES: Readonly<Record<string, string>> = {
-  HK: 'HKD',
-  US: 'USD',
-  SG: 'SGD',
-};
+import { LongbridgeSymbolError, normalizeLongbridgeSymbol } from './symbol.ts';
 
 /** 一页资讯的默认条数。 */
 const DEFAULT_LIMIT = 20;
@@ -65,7 +59,7 @@ export interface LongbridgeDetailOptions {
   readonly baseUrl?: string;
   readonly now?: () => number;
   /** 宿主凭据接缝；详情没有账户上下文，只能读全局引用。 */
-  readonly credentials?: () => import('dsh-invest').CredentialSeam | undefined;
+  readonly credentials?: () => CredentialSeam | undefined;
 }
 
 /** 一次请求的描述。 */

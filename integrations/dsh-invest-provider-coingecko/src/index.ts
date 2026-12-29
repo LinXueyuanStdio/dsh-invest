@@ -23,7 +23,7 @@ import { readConfig, type ConfigInput } from './config.ts';
 import { createCoingeckoAuth } from './host/auth.ts';
 import { coingeckoDatasets } from './host/datasets.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
-import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME, VENUE_ID } from './shared/descriptor.ts';
+import { credentialSourceLabel, PLUGIN_NAME, VENUE_ID } from './shared/descriptor.ts';
 import { coingeckoManifest } from './shared/manifest.ts';
 import { TOP_COINS_DATASET } from './shared/top-coins.ts';
 import type { InvestHostCtx } from 'dsh-invest';

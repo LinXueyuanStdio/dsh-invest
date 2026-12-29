@@ -1,5 +1,6 @@
 /** Stable identity policy for executor conversation nodes. */
 import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-api';
+import type { ExecutorChatNodeKind } from './types.ts';
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -40,7 +41,7 @@ export function identityOf(
   tickSeqByAnchorSeq: ReadonlyMap<number, number>,
   inheritedTurn?: number,
   boundaryTicks: ReadonlySet<number> = new Set(tickSeqByAnchorSeq.keys()),
-): { readonly key: string; readonly kind: import('./types.ts').ExecutorChatNodeKind; readonly turn?: number } {
+): { readonly key: string; readonly kind: ExecutorChatNodeKind; readonly turn?: number } {
   const data = objectOf(event.data) ?? {};
   const turn = number(data['turn']) ?? inheritedTurn;
   switch (event.type) {

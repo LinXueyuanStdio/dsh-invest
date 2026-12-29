@@ -15,7 +15,7 @@
 import type { SceneReport } from '../../shared/invest/scene.ts';
 import type { Venue } from '../feed/venues.ts';
 import type { InvestDirectory } from './directory.ts';
-import { barPlaneKeyOf, barsSceneOf, type BarSelection } from './bars-selection.ts';
+import { barPlaneKeyOf, barsSceneOf } from './bars-selection.ts';
 import type { ScenePlane, SceneSourceInput } from './scenes/arbiter.ts';
 
 /** 只需要仲裁器的 report。 */

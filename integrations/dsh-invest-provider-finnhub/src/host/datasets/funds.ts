@@ -1,7 +1,6 @@
 /** 基金、指数与债券 dataset。 */
 
-import type { JsonDatasetSpec } from './factory.ts';
-import { DatasetError, dateParam, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
+import { DatasetError, dateParam, limitParam, optionalSymbolParam, textParam, type JsonDatasetSpec } from './factory.ts';
 import { numberOf, recordOf } from '../parse.ts';
 import { finnhubSymbolOf, indexSymbolOf } from '../symbol.ts';
 

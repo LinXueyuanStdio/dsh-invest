@@ -14,7 +14,6 @@ import {
   GridCellKind,
   type CustomCell,
   type CustomRenderer,
-  type DrawArgs,
   type GridCell,
   drawTextCell,
 } from '@glideapps/glide-data-grid';

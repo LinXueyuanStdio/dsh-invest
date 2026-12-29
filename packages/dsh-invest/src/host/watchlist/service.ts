@@ -16,7 +16,6 @@ import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import {
   WATCHLIST_HOST_FEATURES,
   WATCHLIST_LIMITS,
-  isWatchlistContributionId,
   type WatchlistAddition,
   type WatchlistCommit,
   type WatchlistDocument,
@@ -26,7 +25,6 @@ import {
   type WatchlistOp,
   type WatchlistQuote,
   type WatchlistQuoteResult,
-  type WatchlistQuoteSource,
   type WatchlistQuoteTarget,
   type WatchlistReadResult,
   type WatchlistScope,

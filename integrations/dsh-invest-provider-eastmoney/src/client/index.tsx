@@ -30,13 +30,6 @@ import { registerEastmoneyExecutorUi } from './executor-ui.tsx';
 import { registerIntradayTab } from './intraday-tab.tsx';
 import { registerRankings } from './rankings.ts';
 import { setLocaleFace, translateNow } from './locale.ts';
-import {
-  DATA_CENTER_CARD,
-  LHB_DATASET,
-  LOCKUP_DATASET,
-  MA_DATASET,
-  ST_RISK_DATASET,
-} from '../shared/datasets.ts';
 import { DataCenterCard } from './cards/data-center.tsx';
 import {
   LhbCard,
@@ -93,12 +86,6 @@ interface InvestLike {
   readonly data: InvestDataApi;
   readonly instrumentDetail?: InstrumentDetailFace;
   readonly watchlist?: WatchlistLike;
-}
-
-/** `ctx.locale`：只读活动语言。 */
-interface LocaleLike {
-  getSnapshot(): { readonly active: string };
-  subscribe(listener: () => void): () => void;
 }
 
 /** 一个组件注册项。 */

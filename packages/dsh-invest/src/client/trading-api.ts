@@ -8,7 +8,7 @@
  * @module dsh-invest/client/trading-api
  */
 
-import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionInput, BacktestExecutorSessionResult } from '../shared/backtest/engines.ts';
+import type { BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionInput, BacktestExecutorSessionResult } from '../shared/backtest/engines.ts';
 import type { SessionInstrument } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import type { CredentialField, ExecutionMode, OrderEntryType, OrderType, TimeInForce, CreateExecutorSessionExecution, Strategy, RiskRuleConfig, ReconcilePolicyConfig, StrategyFileEntry, StrategyFiles, TradingAccount, ExecutorSession } from '../shared/trading/index.ts';
@@ -517,18 +517,6 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     body: JSON.stringify(value),
     headers: { 'content-type': 'application/json' },
   }, limitMs);
-
-  function sessionOf(body: Record<string, unknown>): ExecutorSession {
-    const executorSession = recordOf(body['executorSession']);
-    // 执行目标是 Executor Session 的身份之一:没有它,界面无法说出这条 Executor Session 用的是谁的钱。
-    const execution = executorSession === null ? null : recordOf(executorSession['execution']);
-    const kinds = ['backtest', 'paper', 'testnet', 'live'];
-    if (executorSession === null || typeof executorSession['id'] !== 'string' || typeof executorSession['strategyId'] !== 'string' || execution === null
-      || typeof execution['kind'] !== 'string' || !kinds.includes(execution['kind'])) {
-      throw new Error('交易响应缺执行会话。');
-    }
-    return executorSession as unknown as ExecutorSession;
-  }
 
   return {
     async readState() {

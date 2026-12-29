@@ -9,15 +9,18 @@
  * @module dsh-invest/host/trading/risk
  */
 
-import { instrumentKeyOf, instrumentLabelOf, orderPrice } from '../../shared/trading/index.ts';
-import type {
-  ApprovalOutcome,
-  OrderIntent,
-  RiskApprovalRequest,
-  RiskDecision,
-  RiskLimits,
-  RiskRuleConfig,
-  ExecutorSessionStatus,
+import {
+  instrumentKeyOf,
+  instrumentLabelOf,
+  orderPrice,
+  type ApprovalOutcome,
+  type OrderInstrumentRef,
+  type OrderIntent,
+  type RiskApprovalRequest,
+  type RiskDecision,
+  type RiskLimits,
+  type RiskRuleConfig,
+  type ExecutorSessionStatus,
 } from '../../shared/trading/index.ts';
 
 /** 一次判定。 */
@@ -49,7 +52,7 @@ export interface RiskInput {
   };
   readonly intent: OrderIntent;
   readonly exposure: {
-    readonly positions: ReadonlyArray<{ readonly instrument: import('../../shared/trading/types.ts').OrderInstrumentRef; readonly notional: number }>;
+    readonly positions: ReadonlyArray<{ readonly instrument: OrderInstrumentRef; readonly notional: number }>;
     readonly drawdownPct: number;
     readonly consecutiveLosses: number;
     /** 账户权益；衍生品才有意义。缺省时杠杆上限这条不生效。 */

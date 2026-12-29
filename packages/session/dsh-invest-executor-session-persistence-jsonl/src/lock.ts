@@ -121,7 +121,7 @@ export async function acquireSessionLock(directory: string): Promise<SessionLock
 
     try {
       await handle.writeFile(`${JSON.stringify({ token, pid: process.pid, host: hostname(), createdAt: Date.now() })}\n`);
-    } catch (error) {
+    } catch {
       await handle.close().catch(() => undefined);
       await unlink(path).catch(() => undefined);
       throw duplicate('cannot write session lock');

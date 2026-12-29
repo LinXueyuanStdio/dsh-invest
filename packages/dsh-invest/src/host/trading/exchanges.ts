@@ -16,7 +16,6 @@ import { randomUUID } from 'node:crypto';
 import {
   isHttpUrl,
   providerProxyOf,
-  type ExchangeCapabilitySettings,
   type ExchangeConnectionSettings,
   type ExchangeSourceSettings,
   type InvestSettings,

@@ -17,7 +17,6 @@ import type {
   CanvasQuote,
   CanvasResolvedSubscription,
 } from '../card-contract.ts';
-import { canvasSparkIntervalOf } from '../card-contract.ts';
 
 /** 订阅一份 dataset,返回卡片用的四态。 */
 export function useDatasetData(props: CanvasCardProps): CanvasCardData {
@@ -86,30 +85,6 @@ export interface QuotesState {
   readonly quotes: readonly CanvasQuote[];
   readonly message?: string;
   retry(): void;
-}
-
-function quoteOf(value: unknown): CanvasQuote | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as Record<string, unknown>;
-  const key = record['key'];
-  const ticker = record['ticker'];
-  const price = record['price'];
-  if (typeof key !== 'string' || key === '' || typeof price !== 'number') return undefined;
-  const sparkInterval = canvasSparkIntervalOf(record['sparkInterval']);
-  return {
-    key,
-    ...(typeof ticker === 'string' ? { ticker } : {}),
-    ...(typeof record['code'] === 'string' ? { code: record['code'] } : {}),
-    ...(typeof record['name'] === 'string' ? { name: record['name'] } : {}),
-    price,
-    ...(typeof record['prevClose'] === 'number' ? { prevClose: record['prevClose'] } : {}),
-    pct: typeof record['pct'] === 'number' ? record['pct'] : 0,
-    chg: typeof record['chg'] === 'number' ? record['chg'] : 0,
-    ...(Array.isArray(record['spark'])
-      ? { spark: record['spark'].filter((one): one is number => typeof one === 'number') }
-      : {}),
-    ...(sparkInterval === undefined ? {} : { sparkInterval }),
-  };
 }
 
 /**

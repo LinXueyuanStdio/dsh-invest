@@ -45,7 +45,7 @@ import {
 } from '../shared/descriptor.ts';
 import { resolveTokenForQuery, type TokenSourceOptions } from './auth.ts';
 import { classifyTushareError, missingTokenError, TushareError } from './errors.ts';
-import { createTushareClient, type TushareCall, type TushareClient } from './http.ts';
+import { createTushareClient, type TushareClient } from './http.ts';
 import { numberOf, optionalNumberOf } from './parse.ts';
 import { minuteBarsOf, minuteStampOf } from './minutes.ts';
 import { parseTushareTicker, tsCodeOf } from './symbol.ts';

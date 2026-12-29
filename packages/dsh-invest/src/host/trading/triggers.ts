@@ -7,12 +7,13 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { instrumentKeyOf, instrumentLabelOf } from '../../shared/trading/index.ts';
-import type {
-  PriceObservation,
-  Signal,
-  TriggerSpec,
-  TriggerState,
+import {
+  instrumentKeyOf,
+  instrumentLabelOf,
+  type PriceObservation,
+  type Signal,
+  type TriggerSpec,
+  type TriggerState,
 } from '../../shared/trading/index.ts';
 
 /** 触发器引擎。 */
@@ -24,11 +25,6 @@ export interface TriggerEngine {
   observe(input: PriceObservation): readonly Signal[];
   states(executorSessionId?: string): readonly TriggerState[];
   restoreStates(states: readonly TriggerState[]): void;
-}
-
-/** 构造参数。 */
-export interface TriggerEngineOptions {
-  readonly now?: () => number;
 }
 
 /** 校验。 */
@@ -45,11 +41,9 @@ function validate(spec: TriggerSpec): void {
 
 /**
  * 造一个触发器引擎。
- * @param options - 时钟。
  * @returns 引擎。
  */
-export function createTriggerEngine(options: TriggerEngineOptions = {}): TriggerEngine {
-  const now = options.now ?? (() => Date.now());
+export function createTriggerEngine(): TriggerEngine {
   const specs = new Map<string, TriggerSpec>();
   const previous = new Map<string, number>();
   const reference = new Map<string, number>();

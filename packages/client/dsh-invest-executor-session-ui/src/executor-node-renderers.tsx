@@ -3,9 +3,13 @@ import type { ReactElement } from 'react';
 import { ChatRowView } from './chat-row-view.tsx';
 import { ChatTurnHeader } from './chat-turn-header.tsx';
 import { sessionOutcomeOf, turnCauseOf } from './chat-row-model.ts';
-import type { ExecutorChatNode } from './conversation-core/index.ts';
-import { registerExecutorNodeRenderer, resolveExecutorNodeRenderer, type ExecutorNodeRenderer, type ExecutorNodeRendererProps } from './conversation-core/index.ts';
-import type { ExecutorChatNodeKind } from './conversation-core/index.ts';
+import {
+  registerExecutorNodeRenderer,
+  resolveExecutorNodeRenderer,
+  type ExecutorNodeRenderer,
+  type ExecutorNodeRendererProps,
+  type ExecutorChatNodeKind,
+} from './conversation-core/index.ts';
 
 /** Tick boundary: the Turn header. */
 function turnHeader({ node, row, view, t, mode }: ExecutorNodeRendererProps): ReactElement | null {

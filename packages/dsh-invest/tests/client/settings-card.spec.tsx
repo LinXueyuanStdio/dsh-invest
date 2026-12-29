@@ -188,6 +188,17 @@ describe('插件页的工作区设置', () => {
     expect(prefs.set).toHaveBeenCalledWith('experienceImprovement', false);
   });
 
+  it('偏好写入异常会提示，重试成功后提示消失', async () => {
+    const prefs = prefsStore();
+    prefs.set.mockRejectedValueOnce(new Error('offline'));
+    mounted = render(undefined, undefined, prefs);
+    const toggle = mounted.query('[data-testid="settings-experience-improvement"] [role="switch"]') as HTMLButtonElement;
+    await flush(() => { toggle.click(); });
+    expect(mounted.query('[role="alert"]')?.textContent).toContain(t('prefs.saveFailed', { message: 'offline' }));
+    await flush(() => { toggle.click(); });
+    expect(mounted.query('[role="alert"]')).toBeNull();
+  });
+
   it('设置没读到时只说正在读取，不画默认值；失败可重试', async () => {
     let fail = true;
     const fake = fakeApi();

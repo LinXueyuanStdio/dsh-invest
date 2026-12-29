@@ -38,7 +38,6 @@
  */
 
 import type { DatasetProvider, DatasetReadContext, LocalizedText } from 'dsh-invest';
-import type { TushareExchange } from '../shared/descriptor.ts';
 import {
   BLOCK_TRADE_DATASET,
   CYQ_DATASET,
@@ -65,7 +64,7 @@ import {
   type TushareTablePayload,
 } from '../shared/dataset.ts';
 import { FINANCIAL_STATEMENTS } from '../shared/dataset.ts';
-import { INDEX_VALUATION_TS_CODES } from '../shared/descriptor.ts';
+import { INDEX_VALUATION_TS_CODES, type TushareExchange } from '../shared/descriptor.ts';
 import { resolveToken, type TokenSourceOptions } from './auth.ts';
 import { missingTokenError, TushareError } from './errors.ts';
 import { latestTradingRows } from './latest.ts';
@@ -380,7 +379,7 @@ const SPECS: readonly TableSpec[] = [
     },
     build(params) {
       const ticker = requireTicker(params);
-      const statement = enumParam<FinancialStatement>(params, 'statement', FINANCIAL_STATEMENTS, 'income');
+      enumParam<FinancialStatement>(params, 'statement', FINANCIAL_STATEMENTS, 'income');
       const period = dayParam(params, 'period');
       const startDate = dayParam(params, 'startDate');
       const endDate = dayParam(params, 'endDate');

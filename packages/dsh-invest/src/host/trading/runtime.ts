@@ -7,28 +7,21 @@
  * @module dsh-invest/host/trading/runtime
  */
 
-import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import {
   parseAccount,
   parseStrategy,
-  parseExecutorSession,
-  slugOf,
+  type OrderInstrumentRef,
   type OrderIntent,
   type Strategy,
-  type ExecutorSessionExecution,
-  type OpenOrderView,
   type BookPosition,
   type PortfolioFill,
   type PortfolioView,
   buildAccountPortfolio,
   buildStrategyPortfolio,
   bookFromFills,
-  type RiskRuleConfig,
   type RiskApprovalRequest,
-  DEFAULT_RISK_RULE_CONFIG,
   type AccountState,
-  type PriceObservation,
   type TradingAccount,
   type ExecutorSession,
   type AccountSummary,
@@ -41,16 +34,12 @@ import {
   type NavFill,
   type NavMark,
   navSeries,
-  type RestingOrder,
   instrumentKeyOf,
-  instrumentLabelOf,
-  orderEntryTypeOf,
 } from '../../shared/trading/index.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
-import type { OrderInstrumentRef } from '../../shared/trading/types.ts';
 import { probeEgressIp, type EgressProbe } from './egress.ts';
-import { createAdmissionGate, type WakeupSink } from './admission.ts';
+import type { WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue } from './approval-queue.ts';
 import type { CollectionStore } from './collection-store.ts';
 import { createTradingStores, type TradingStores } from './trading-stores.ts';
@@ -59,10 +48,7 @@ import { executorIdentityOf } from './executor-host.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
 import { replayFills } from './fill-replay.ts';
 import { createExecutorSessionJournal, type ExecutorSessionJournal } from './journal.ts';
-import { reduceOrderState, type OrderRecord } from './order-state.ts';
 import type { ApprovalOutcome } from './order-gate.ts';
-import { createTriggerEngine } from './triggers.ts';
-import { createProtectiveOrderStore } from './protective.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './risk.ts';
 import type { CredentialTarget, CredentialValues } from './credentials.ts';
 import { ensureStrategyDocument, readStrategyDocument, strategyDirectory, strategyPath, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
@@ -127,7 +113,7 @@ export interface TradingRuntime {
   testAccount(accountId: string): Promise<{ ok: true; state: AccountState } | { ok: false; code: string; message: string }>;
   attachStrategy(strategyId: string, sessionId: string): Promise<{ value: Strategy; revision: number }>;
   detachStrategy(strategyId: string): Promise<{ value: Strategy; revision: number }>;
-  positions(accountId: string): readonly import('../../shared/trading/types.ts').HoldingView[];
+  positions(accountId: string): readonly HoldingView[];
   accountPositions(accountId: string): Promise<readonly HoldingView[]>;
   /** 投资组合（派生视图）：account 切片 + strategy 切片。 */
   portfolioViews(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
@@ -149,17 +135,6 @@ export interface TradingRuntime {
   accountSummary(accountId: string, executorSessionId?: string): Promise<AccountSummary>;
   /** 账户的执行器 id;行情订阅需要它区分 spot / futures。 */
   accountExecutor(accountId: string): Promise<string | undefined>;
-}
-
-/** 构造参数。 */
-interface PaperConditional {
-  readonly executorSessionId: string;
-  readonly clientOrderId: string;
-  readonly accountId: string;
-  readonly instrument: OrderInstrumentRef;
-  readonly intent: OrderIntent;
-  extreme?: number;
-  activated?: boolean;
 }
 
 /** 执行会话投影里组合/NAV 要用的那几块。 */
@@ -221,7 +196,7 @@ export interface TradingRuntimeOptions {
    * 由装配侧接到行情落盘缓存(见 `host/feed/bars-cache.ts`);不注入时 NAV 只剩
    * 成交点 —— 那是**诚实的降级**,而不是拿某个假价格把曲线补齐。
    */
-  readonly marks?: (instrument: import('../../shared/trading/types.ts').OrderInstrumentRef) => Promise<readonly { at: number; price: number }[]>;
+  readonly marks?: (instrument: OrderInstrumentRef) => Promise<readonly { at: number; price: number }[]>;
   /**
    * 执行器工厂实例化失败的原因。`snapshotOf` 用它把 `executor-missing` 变成
    * 可读的失败说明,而不是静默回落到 paper。
@@ -259,29 +234,6 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, deadline]).finally(() => {
     if (timer !== undefined) clearTimeout(timer);
   });
-}
-
-/** Executor Session 的 resume 元信息 + paper 的当前状态。 */
-function checkpointOf(executorSession: ExecutorSession, lastSeq: Record<string, number>, state?: Record<string, unknown>): Record<string, unknown> {
-  return {
-    schemaVersion: 1,
-    executorSessionId: executorSession.id,
-    slug: executorSession.slug,
-    name: executorSession.name,
-    strategyId: executorSession.strategyId,
-    execution: executorSession.execution,
-    sessionId: executorSession.sessionId,
-    status: executorSession.status,
-    riskRuleId: executorSession.riskRuleId,
-    riskRuleConfigSnapshot: executorSession.riskRuleConfigSnapshot,
-    provenance: executorSession.provenance,
-    killSwitch: executorSession.killSwitch === true,
-    createdAt: executorSession.createdAt,
-    startedAt: executorSession.startedAt,
-    stoppedAt: executorSession.stoppedAt,
-    ...(state === undefined ? {} : { state }),
-    lastSeq,
-  };
 }
 
 /** 有限数才算有值;`0` 是真实值,不能当缺失。 */
@@ -402,65 +354,20 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const executorFailureOf = options.executorFailure;
   if (!riskRules.list().some((rule) => rule.id === 'full-access')) riskRules.register(createFullAccessRule());
   if (!riskRules.list().some((rule) => rule.id === 'human-approval')) riskRules.register(createHumanApprovalRule());
+  // 核心不注册兜底执行器，paper 也由 provider 的执行器工厂注册。
   const executors = options.executors ?? createExecutorRegistry();
-  /*
-   * 核心**不注册任何兜底执行器**：paper 也必须由 provider 的执行器工厂注册。
-   * 没有 provider 执行器时，这个市场就是没有模拟盘，而不是拿现货数学冒充。
-   */
-  const triggers = createTriggerEngine();
-  const protective = createProtectiveOrderStore();
   /*
    * 只留**当前** mark(权益、持仓估值、保护单要它);历史观测不再在这里落盘 ——
    * 它属于行情缓存(SQLite 行存),NAV 从那里取。
    */
   const marks = new Map<string, number>();
-  const killSwitches = new Set<string>();
   /** 组合视图的变更监听；账户/策略写入与成交 append 都在这里汇合。 */
   const portfolioListeners = new Set<() => void>();
   const executorSessions = new Map<string, ExecutorSession>();
-  /**
-   * 账本归执行器持有的 paper Executor Session → 执行器。
-   *
-   * 核心只在两件事上用它：`save` 时把执行器的 `readState` 写进 checkpoint，
-   * 恢复时把 checkpoint 的状态交回 `restoreState`。核心不解释状态内容。
-   */
+  /** paper 的持仓从执行器账本读取。 */
   const paperExecutors = new Map<string, TradingExecutor>();
   const journals = new Map<string, ExecutorSessionJournal>();
-  /** paper 条件单：价格 tick 由宿主本地触发，paper 执行器只负责最终成交。 */
-  const paperConditionals = new Map<string, Map<string, PaperConditional>>();
-  const PAPER_CONDITIONAL_TYPES: ReadonlySet<string> = new Set(['stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop']);
   const paths = new Map<string, string>();
-  /*
-   * 已预留、还没落盘的 slug(按 strategyId 分组)。`createExecutorSessionWith` 在第一个 await
-   * 之前就把 slug 订下来:只查 `executorSessions` 的话,两个并发请求会都读到"还没有这个执行会话",
-   * 随后用同一个目录互相覆盖。
-   */
-  const pendingSlugs = new Map<string, Set<string>>();
-
-  /**
-   * 同步预留一个 slug;返回释放函数(失败路径也必须调)。
-   * @param strategyId - Strategy id。
-   * @param slug - 本次要用的 Executor Session slug。
-   * @returns 释放预留。
-   */
-  function reserveSlug(strategyId: string, slug: string): () => void {
-    let pending = pendingSlugs.get(strategyId);
-    if (pending === undefined) {
-      pending = new Set();
-      pendingSlugs.set(strategyId, pending);
-    }
-    if (pending.has(slug)) throw new Error('slug-taken');
-    pending.add(slug);
-    return () => {
-      pending.delete(slug);
-      if (pending.size === 0) pendingSlugs.delete(strategyId);
-    };
-  }
-
-
-  function sameInstrument(left: OrderInstrumentRef, right: OrderInstrumentRef): boolean {
-    return instrumentKeyOf(left) === instrumentKeyOf(right);
-  }
 
   /*
    * Executor Session 目录在**策略目录之下**(输入 54):`strategies/<slug>/sessions/<executorSession>`。不是与
@@ -490,69 +397,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     });
     journals.set(executorSession.id, journal);
     return journal;
-  }
-
-  function replace(executorSession: ExecutorSession, status: ExecutorSession['status'], extra: Partial<ExecutorSession> = {}): ExecutorSession {
-    return { ...executorSession, status, ...extra };
-  }
-
-  async function save(executorSession: ExecutorSession, lastSeq?: Record<string, number>): Promise<void> {
-    const journal = journalOf(executorSession);
-    const seqs = lastSeq ?? {
-      events: await journal.lastSeq('events'),
-      transactions: await journal.lastSeq('transactions'),
-      positions: await journal.lastSeq('positions'),
-    };
-    await journal.replaceSnapshot('checkpoint.json', checkpointOf(executorSession, seqs, paperStateOf(executorSession)));
-  }
-
-  let protectiveSave: Promise<void> = Promise.resolve();
-
-  /** 串行写**一条 Executor Session** 的保护单快照；文件在该 Executor Session 自己的目录里。 */
-  function saveProtective(executorSessionId: string): Promise<void> {
-    const executorSession = executorSessions.get(executorSessionId);
-    if (executorSession === undefined) return protectiveSave;
-    const orders = protective.list(executorSessionId);
-    protectiveSave = protectiveSave.catch(() => undefined).then(() => store.replace(
-      `${pathOf(executorSession)}/protective-orders.json`,
-      `${JSON.stringify({ schemaVersion: 1, orders }, null, 2)}\n`,
-    ));
-    return protectiveSave;
-  }
-
-  /**
-   * 一张成交把某标的的持仓打成 0 之后,撤掉这条 Executor Session 在该标的上还挂着的保护单。
-   *
-   * 不撤的代价不是"留下一个没人用的对象":下一次开仓时那条旧止盈/止损还在,价格
-   * 一碰就会把**新**仓位平掉。这次它撞上的是空仓(reduce-only-no-position),只是
-   * 时机凑巧 —— 如果它在新仓建立之后触发,就是一次毫无理由的平仓。
-   *
-   * 读不到持仓时**不撤**:撤错保护单比多留一条更危险。
-   */
-  async function cancelProtectivesWhenFlat(
-    executorSession: ExecutorSession,
-    account: TradingAccount,
-    instrument: OrderInstrumentRef,
-  ): Promise<void> {
-    let held: number;
-    try {
-      const positions = await positionsOfAccount(account);
-      held = positions
-        .filter((position) => sameInstrument(position.instrument, instrument))
-        .reduce((sum, position) => sum + Math.abs(position.qty), 0);
-    } catch (error) {
-      warn(`检查保护单时读持仓失败(${instrumentLabelOf(instrument)}):${String(error)}`);
-      return;
-    }
-    if (held > 0) return;
-    const stale = protective.list().filter((order) => order.executorSessionId === executorSession.id
-      && order.status === 'armed'
-      && sameInstrument(order.instrument, instrument));
-    if (stale.length === 0) return;
-    for (const order of stale) {
-      protective.cancel(order.id);
-    }
-    await saveProtective(executorSession.id);
   }
 
   /** 读 result.json 里已经定下来的初始资金;旧/坏文件返回 undefined。 */
@@ -601,90 +445,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 0;
-  }
-
-  /** Executor Session 级初始资金：多市场 paper 是所有子账户起始现金之和。 */
-  async function executorSessionStartingEquity(executorSession: ExecutorSession, account: TradingAccount): Promise<number> {
-    if (executorSession.execution.kind === 'paper') {
-      const specs = paperAccountsOfExecutorSession(executorSession);
-      if (specs.length > 0) return specs.reduce((sum, spec) => sum + spec.initialCash, 0);
-    }
-    return await startingEquityFor(executorSession, account);
-  }
-
-  async function refreshResult(executorSession: ExecutorSession, account: TradingAccount): Promise<void> {
-    const journal = journalOf(executorSession);
-    const transactions = await journal.read('transactions');
-    const fills = transactions.records.filter((record) => record.type === 'fill');
-    // 页签计数读 metrics:journal 只取最近 20 条,不能拿窗口长度冒充总数。
-    const orders = transactions.records.filter((record) => record.type === 'intent').length;
-    const fees = fills.reduce((sum, record) => {
-      const fill = record['fill'] as Record<string, unknown> | undefined;
-      return sum + (typeof fill?.['feeNotional'] === 'number' ? fill['feeNotional'] : 0);
-    }, 0);
-    const sessionAccounts = executorSession.execution.kind === 'paper' ? await accountsOfExecutorSession(executorSession) : [account];
-    const snapshots = await Promise.all((sessionAccounts.length > 0 ? sessionAccounts : [account]).map((current) => snapshotOf(current, executorSession)));
-    const cash = snapshots.reduce((sum, snapshot) => sum + snapshot.cash, 0);
-    const cost = snapshots.reduce((sum, snapshot) => sum + snapshot.positions.reduce((inner, position) => inner + Math.abs(position.notional), 0), 0);
-    // 期货/永续的仓位是敞口:权益由执行器给,不能拿现货口径相加。
-    const equity = snapshots.reduce((sum, snapshot) => sum + (snapshot.equity ?? snapshot.cash + snapshot.positions.reduce((inner, position) => inner + position.notional, 0)), 0);
-    const positions = new Map<string, HoldingView>();
-    for (const snapshot of snapshots) {
-      for (const position of snapshot.positions) {
-        const key = instrumentKeyOf(position.instrument);
-        const existing = positions.get(key);
-        if (existing === undefined) {
-          positions.set(key, { ...position });
-          continue;
-        }
-        const qty = existing.qty + position.qty;
-        const notional = existing.notional + position.notional;
-        positions.set(key, {
-          instrument: position.instrument,
-          qty,
-          avgPrice: qty === 0 ? existing.avgPrice : (Math.abs(existing.qty) * existing.avgPrice + Math.abs(position.qty) * position.avgPrice) / (Math.abs(existing.qty) + Math.abs(position.qty)),
-          markPrice: position.markPrice,
-          notional,
-          ...(existing.leverage === undefined && position.leverage === undefined ? {} : { leverage: Math.max(existing.leverage ?? 1, position.leverage ?? 1) }),
-        });
-      }
-    }
-    const accountSnapshot = { cash, positions: [...positions.values()], equity };
-    const stats = await accountStats(account, executorSession);
-    /*
-     * 初始资金在创建/启动时已经定下来。这里重读它而不是每次重算 —— 账户在 Executor Session
-     * 期间可能入金/出金,重算会让同一个 PnL 的基线随时间漂移。
-     */
-    const startingEquity = await recordedStartingEquity(executorSession) ?? await executorSessionStartingEquity(executorSession, account);
-    const pnl = equity - startingEquity;
-    await journal.replaceSnapshot('result.json', {
-      schemaVersion: 1, executorSessionId: executorSession.id, asOf: now(), lastTransactionSeq: transactions.lastSeq,
-      data: { providerId: executorSession.provenance?.providerId, from: executorSession.createdAt, to: now() },
-      metrics: {
-        startingEquity, equity, pnl,
-        returnPct: startingEquity === 0 ? 0 : (pnl / startingEquity) * 100,
-        maxDrawdownPct: stats.drawdownPct, trades: fills.length,
-        orders,
-        winRate: stats.wins + stats.losses === 0 ? 0 : (stats.wins / (stats.wins + stats.losses)) * 100,
-        fees,
-        exposurePct: equity === 0 ? 0 : (cost / equity) * 100,
-      },
-    });
-    /*
-     * position.csv 是持仓历史:每次采样写一行每个持仓 + 一行 Cash,不写聚合权益。
-     * 曲线读的时候用 cash + 数量 × 当时价格恢复,所以权益不是另一份会漂移的事实。
-     */
-    await journal.snapshotPositions({
-      at: now(),
-      cash,
-      equity,
-      positions: accountSnapshot.positions,
-    });
-    /*
-     * checkpoint 的 state 跟着这次采样走：现金/持仓是当前事实，markPrice 是刚用过
-     * 的价格。行情 tick 只更新这一块，不动 transaction.csv / position.csv 的历史。
-     */
-    if (executorSession.execution.kind === 'paper') await save(executorSession);
   }
 
   interface FillRow {
@@ -830,147 +590,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
 
   /**
-   * 这个 Executor Session 生效的规则配置:创建时冻结的快照;旧数据没有快照时用默认配置。
-   * 硬上限只在规则配置里，不再从账户合并。
-   * @param executorSession - Executor Session(带创建时的快照)。
-   * @returns 规则配置。
-   */
-  function riskConfigOf(executorSession: ExecutorSession): RiskRuleConfig {
-    return executorSession.riskRuleConfigSnapshot ?? DEFAULT_RISK_RULE_CONFIG;
-  }
-
-  /** 本地订单记录 → 挂单表一行。 */
-  function viewOfRecord(record: OrderRecord): OpenOrderView {
-    const order = record.resting;
-    return {
-      clientOrderId: record.clientOrderId,
-      ...(record.instrument === undefined ? {} : { instrument: record.instrument }),
-      ...(record.side === undefined ? {} : { side: record.side }),
-      ...(record.qty === 0 ? {} : { qty: record.qty }),
-      ...(order === undefined ? {} : { price: order.price }),
-      filledQty: record.filledQty,
-      status: record.status === 'resting' || record.status === 'intent' ? 'open'
-        : record.status === 'resolved' ? 'canceled' : record.status,
-      ...(record.venueOrderId === undefined ? {} : { venueOrderId: record.venueOrderId }),
-    };
-  }
-
-  /** 交易所的挂单行 → 同一个视图；字段拼写按现货/永续的常见形状宽松读取。 */
-  function venueOrderViewOf(raw: unknown): OpenOrderView | undefined {
-    const row = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
-    const clientOrderId = typeof row['clientOrderId'] === 'string'
-      ? row['clientOrderId']
-      : typeof row['id'] === 'string' ? row['id'] : undefined;
-    if (clientOrderId === undefined || clientOrderId === '') return undefined;
-    const numeric = (key: string): number | undefined => {
-      const value = row[key];
-      if (typeof value === 'number' && Number.isFinite(value)) return value;
-      if (typeof value === 'string' && value.trim() !== '') {
-        const parsed = Number(value);
-        return Number.isFinite(parsed) ? parsed : undefined;
-      }
-      return undefined;
-    };
-    const side = row['side'] === 'buy' || row['side'] === 'BUY' ? 'buy'
-      : row['side'] === 'sell' || row['side'] === 'SELL' ? 'sell' : undefined;
-    const qty = numeric('origQty') ?? numeric('qty');
-    const price = numeric('price');
-    const filledQty = numeric('executedQty') ?? numeric('filledQty') ?? 0;
-    const venueOrderId = row['orderId'];
-    const instrument = row['instrument'];
-    const instrumentRef = typeof instrument === 'object' && instrument !== null
-      ? instrument as { venue?: unknown; ticker?: unknown; market?: unknown }
-      : undefined;
-    return {
-      clientOrderId,
-      ...(side === undefined ? {} : { side }),
-      ...(instrumentRef === undefined || typeof instrumentRef.venue !== 'string' || typeof instrumentRef.ticker !== 'string'
-        ? {}
-        : { instrument: { venue: instrumentRef.venue, ticker: instrumentRef.ticker, ...(typeof instrumentRef.market === 'string' ? { market: instrumentRef.market } : {}) } }),
-      ...(qty === undefined ? {} : { qty }),
-      ...(price === undefined ? {} : { price }),
-      filledQty,
-      status: 'venue',
-      ...(typeof venueOrderId === 'string' ? { venueOrderId } : typeof venueOrderId === 'number' ? { venueOrderId: String(venueOrderId) } : {}),
-    };
-  }
-
-  /** 与交易所同步一张挂单；只把**增量**写成 `fill`。 */
-  async function syncRecord(executorSession: ExecutorSession, record: OrderRecord): Promise<{ view: OpenOrderView; queried: boolean }> {
-    const order = record.resting;
-    if (order === undefined) throw new Error('order-not-resting');
-    const accountId = order.accountId ?? accountIdOf(executorSession);
-    if (accountId === undefined) throw new Error('session-backtest');
-    const account = await accountById(accountId);
-    if (account === undefined) throw new Error('account-not-found');
-    const executor = executors.get(account.executorId);
-    if (executor?.orderStatus === undefined) return { view: viewOfRecord(record), queried: false };
-    const status = await executor.orderStatus(account, order);
-    const journal = journalOf(executorSession);
-    const deltaQty = status.filledQty - record.filledQty;
-    const deltaNotional = status.filledNotional - record.filledNotional;
-    if (deltaQty > 0) {
-      if (deltaNotional <= 0) throw new Error('order-fill-unpriced');
-      const feeDelta = status.feeNotional === undefined ? 0 : status.feeNotional - record.feeNotional;
-      await journal.append('transactions', {
-        type: 'fill',
-        fill: {
-          clientOrderId: record.clientOrderId,
-          ...(status.venueOrderId === undefined ? {} : { venueOrderId: status.venueOrderId }),
-          accountId: account.id,
-          instrument: order.instrument,
-          side: order.side,
-          qty: deltaQty,
-          price: status.incrementalPrice ?? deltaNotional / deltaQty,
-          notional: deltaNotional,
-          ...(feeDelta > 0 ? { feeNotional: feeDelta } : {}),
-          at: now(),
-        },
-      });
-    }
-    const filledQty = Math.max(record.filledQty, status.filledQty);
-    /*
-     * 交易所可能还报 PARTIALLY_FILLED，但数量已经到齐 —— 以数量为准，否则本地永远
-     * 停在 partial，下一次同步会以为还有余额。
-     */
-    const terminal = record.qty > 0 && filledQty >= record.qty ? 'filled' : status.status;
-    if (terminal === 'filled' || terminal === 'canceled' || terminal === 'expired' || terminal === 'rejected') {
-      await journal.append('transactions', { type: 'order-closed', clientOrderId: record.clientOrderId, resolution: terminal });
-      /*
-       * 保护单成交/失效后，**本地那条保护单记录也要跟着走**。
-       *
-       * 2026-11-05 05:48 实测：CL 的交易所侧止损成交、仓位平掉、
-       * `trade.open_orders` 也空了 —— 而 `protective.list` 仍然报 "armed"。
-       * 那张单在交易所上早就不存在了。**本地看不出来的不一致，正是 11-01 那个
-       * 幽灵挂单的同一类问题**，只是这次发生在保护单上。
-       *
-       * 判据用 clientOrderId：保护单下单时把这个 id 同时用作本地与交易所的
-       * 委托编号（见 `venueClientOrderId`），所以能一对一找到。
-       */
-      for (const order of protective.list(executorSession.id)) {
-        if (order.clientOrderId !== record.clientOrderId) continue;
-        if (order.status !== 'armed' && order.status !== 'triggered') continue;
-        // 保护单的状态集合只有 armed / triggered / cancelled / failed —— 成交记作 triggered。
-        protective.mark(order.id, terminal === 'filled' ? 'triggered' : 'cancelled', {});
-      }
-      await saveProtective(executorSession.id);
-    }
-    return {
-      queried: true,
-      view: {
-        clientOrderId: record.clientOrderId,
-        instrument: order.instrument,
-        side: order.side,
-        qty: record.qty,
-        price: order.price,
-        filledQty,
-        status: terminal,
-        ...(status.venueOrderId === undefined ? {} : { venueOrderId: status.venueOrderId }),
-      },
-    };
-  }
-
-  /**
    * 交易所是否**明确**答"这张单不存在"。
    *
    * 只认 `-2013`（Order does not exist）与它的原话。**不要**把网络错误、
@@ -1028,16 +647,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return (await accounts.read()).items.find((item) => item.id === accountId);
   }
 
-  /** 一条 Executor Session 的全部当前账户（paper 多本账；实盘只有一本）。 */
-  async function accountsOfExecutorSession(executorSession: ExecutorSession): Promise<readonly TradingAccount[]> {
-    if (executorSession.execution.kind === 'backtest') return [];
-    if (executorSession.execution.kind === 'paper') {
-      return paperAccountsOfExecutorSession(executorSession).map((spec) => paperAccountOfSpec(executorSession, spec));
-    }
-    const account = await accountById(executorSession.execution.accountId);
-    return account === undefined ? [] : [account];
-  }
-
   /**
    * 一个 paper 账户的「当前账本」：优先未停止的 Executor Session，都停了就用最近创建的那条。
    *
@@ -1054,259 +663,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (latest === undefined || executorSession.createdAt > latest.createdAt) latest = executorSession;
     }
     return latest;
-  }
-
-  /**
-   * paper 账户的账本是否由执行器自己持有。
-   *
-   * 实现 `snapshot` 的 paper 执行器（插件提供的模拟盘）把现金/持仓/资金费留在
-   * 自己那边；核心那张按 Executor Session 记的内存纸面账只服务没有执行器状态的旧路径。
-   * 两者并存会让 checkpoint 里出现一份和账户页不一致的「另一本账」。
-   */
-  function paperExecutorOf(account: TradingAccount | undefined): TradingExecutor | undefined {
-    if (account === undefined || account.mode !== 'paper') return undefined;
-    const executor = executors.get(account.executorId);
-    return executor?.readState !== undefined || executor?.snapshot !== undefined ? executor : undefined;
-  }
-
-  /**
-   * paper Executor Session 的当前状态，写进 checkpoint.json。
-   *
-   * `state` 是**现在**（现金 / 持仓 / 总市值 / 权益），CSV 里是**历史**。markPrice
-   * 取最近一次行情观测；没有观测时退回开仓均价 —— 重启后账户页不必先等行情才能
-   * 画出持仓。非 paper Executor Session 返回 undefined：外部账户的状态只能问交易所。
-   */
-  function paperStateOf(executorSession: ExecutorSession): Record<string, unknown> | undefined {
-    /*
-     * 账本归执行器持有时，核心只负责把它的不透明状态写进 Executor Session 目录的
-     * checkpoint.json —— 现金/持仓/资金费游标都在执行器算，核心不解释。
-     */
-    const specs = paperAccountsOfExecutorSession(executorSession);
-    if (specs.length > 0) {
-      const accounts: Array<{ accountId: string; state: Record<string, unknown> }> = [];
-      for (const spec of specs) {
-        const owner = paperExecutors.get(spec.accountId);
-        const state = owner?.readState?.(executorSession.id);
-        if (state === undefined) continue;
-        const record = typeof state === 'object' && state !== null && !Array.isArray(state)
-          ? state as Record<string, unknown>
-          : { value: state };
-        accounts.push({ accountId: spec.accountId, state: record });
-      }
-      if (accounts.length > 0) return { accounts, asOf: now() };
-    }
-    return undefined;
-  }
-
-  /**
-   * 建一条 Executor Session 的公共落盘路径：实体 + journal 目录 + README + result.json + checkpoint。
-   *
-   * 执行目标是 tagged union：回测没有账户、不占执行器，所以它可以在任何实盘 Executor Session
-   * 运行期间再跑；paper/testnet/live 要求账户存在，且同一账户一次只能有一条未停止
-   * 的 Executor Session（单账本约束，见 18 §8，不是领域规则）。
-   */
-  function paperConditionalTriggered(state: PaperConditional, price: number): boolean {
-    const intent = state.intent;
-    if (intent.trailingStop !== undefined) {
-      const activation = intent.trailingStop.activationPrice;
-      if (activation !== undefined && state.activated !== true) {
-        const reaches = intent.side === 'sell' ? price >= activation : price <= activation;
-        if (!reaches) return false;
-        state.activated = true;
-      }
-      const extreme = state.extreme;
-      if (extreme === undefined) return false;
-      if (intent.side === 'sell') {
-        state.extreme = Math.max(extreme, price);
-        return price <= state.extreme * (1 - intent.trailingStop.percent / 100);
-      }
-      state.extreme = Math.min(extreme, price);
-      return price >= state.extreme * (1 + intent.trailingStop.percent / 100);
-    }
-    const trigger = intent.stopPrice;
-    if (trigger === undefined) return false;
-    const takeProfit = intent.stopKind === 'take-profit';
-    return intent.side === 'buy'
-      ? (takeProfit ? price <= trigger : price >= trigger)
-      : (takeProfit ? price >= trigger : price <= trigger);
-  }
-
-  function paperConditionalMap(executorSessionId: string): Map<string, PaperConditional> {
-    let map = paperConditionals.get(executorSessionId);
-    if (map === undefined) {
-      map = new Map();
-      paperConditionals.set(executorSessionId, map);
-    }
-    return map;
-  }
-
-  /** paper 条件单在 gate/executor 适配器里的受理形状；不成交，只登记触发。 */
-  function paperConditionalResting(intent: OrderIntent, account: TradingAccount): RestingOrder | undefined {
-    if (account.mode !== 'paper') return undefined;
-    const entryType = orderEntryTypeOf(intent);
-    if (!PAPER_CONDITIONAL_TYPES.has(entryType)) return undefined;
-    const resting: RestingOrder = {
-      resting: true,
-      clientOrderId: intent.clientOrderId,
-      accountId: intent.accountId,
-      instrument: intent.instrument,
-      side: intent.side,
-      type: intent.type,
-      entryType: entryType as RestingOrder['entryType'],
-      qty: intent.qty,
-      price: intent.type === 'limit' ? intent.limitPrice : (intent.stopPrice ?? (intent.trailingStop?.activationPrice ?? intent.referencePrice)),
-      ...(intent.stopPrice === undefined ? {} : { triggerPrice: intent.stopPrice }),
-      ...(intent.timeInForce === undefined ? {} : { timeInForce: intent.timeInForce }),
-      ...(intent.postOnly === true ? { postOnly: true } : {}),
-      ...(intent.trailingStop === undefined ? {} : { trailingStop: intent.trailingStop }),
-      filledQty: 0,
-      createdAt: now(),
-    };
-    paperConditionalMap(intent.executorSessionId).set(intent.clientOrderId, {
-      executorSessionId: intent.executorSessionId,
-      clientOrderId: intent.clientOrderId,
-      accountId: intent.accountId,
-      instrument: intent.instrument,
-      intent,
-      ...(intent.trailingStop === undefined ? {} : {
-        extreme: intent.trailingStop.activationPrice ?? (intent.type === 'market' ? intent.referencePrice : undefined),
-        activated: intent.trailingStop.activationPrice === undefined,
-      }),
-    });
-    return resting;
-  }
-
-  function paperConditionalCancel(executorSessionId: string, clientOrderId: string): boolean {
-    const map = paperConditionals.get(executorSessionId);
-    return map?.delete(clientOrderId) === true;
-  }
-
-  /** 重启后从 journal 的 open 条件单恢复触发表。 */
-  async function hydratePaperConditionals(executorSession: ExecutorSession): Promise<void> {
-    if (executorSession.execution.kind !== 'paper') return;
-    const records = reduceOrderState((await journalOf(executorSession).read('transactions')).records);
-    const map = paperConditionalMap(executorSession.id);
-    for (const record of records.values()) {
-      if (record.status !== 'resting' && record.status !== 'partial') continue;
-      const order = record.resting;
-      if (order?.entryType === undefined || !PAPER_CONDITIONAL_TYPES.has(order.entryType)) continue;
-      const intent = record.intent;
-      if (intent === undefined || intent.type === undefined) continue;
-      map.set(record.clientOrderId, {
-        executorSessionId: executorSession.id,
-        clientOrderId: record.clientOrderId,
-        accountId: record.accountId ?? intent.accountId,
-        instrument: record.instrument ?? intent.instrument,
-        intent,
-        extreme: intent.trailingStop === undefined
-          ? undefined
-          : (intent.trailingStop.activationPrice ?? (intent.type === 'market' ? intent.referencePrice : undefined)),
-        activated: intent.trailingStop?.activationPrice === undefined ? true : false,
-      });
-    }
-  }
-
-  /** 行情 tick 驱动 paper 条件单；成交仍由 provider 的 paper 执行器落账。 */
-  async function triggerPaperConditionals(input: PriceObservation): Promise<void> {
-    for (const [executorSessionId, map] of paperConditionals) {
-      const executorSession = executorSessions.get(executorSessionId);
-      if (executorSession === undefined || executorSession.status !== 'running') continue;
-      for (const state of [...map.values()]) {
-        if (!sameInstrument(state.instrument, input.instrument)) continue;
-        if (!paperConditionalTriggered(state, input.price)) continue;
-        map.delete(state.clientOrderId);
-        const account = await accountById(state.accountId);
-        const executor = account === undefined ? undefined : executors.get(account.executorId);
-        if (account === undefined || executor === undefined) continue;
-        if (killSwitches.has(executorSession.id) || executorSession.killSwitch === true) {
-          await journalOf(executorSession).append('transactions', {
-            type: 'order-closed', clientOrderId: state.clientOrderId, resolution: 'rejected',
-          });
-          continue;
-        }
-        const intent = state.intent;
-        const plain: OrderIntent = intent.type === 'limit'
-          ? {
-            clientOrderId: intent.clientOrderId, executorSessionId: intent.executorSessionId, accountId: intent.accountId,
-            instrument: intent.instrument,
-            side: intent.side, qty: intent.qty, basis: intent.basis,
-            type: 'limit', limitPrice: intent.limitPrice,
-            ...(intent.reduceOnly === true ? { reduceOnly: true } : {}),
-            ...(intent.leverage === undefined ? {} : { leverage: intent.leverage }),
-          }
-          : {
-            clientOrderId: intent.clientOrderId, executorSessionId: intent.executorSessionId, accountId: intent.accountId,
-            instrument: intent.instrument,
-            side: intent.side, qty: intent.qty, basis: intent.basis,
-            type: 'market', referencePrice: input.price,
-            ...(intent.reduceOnly === true ? { reduceOnly: true } : {}),
-            ...(intent.leverage === undefined ? {} : { leverage: intent.leverage }),
-          };
-        try {
-          const raw = await executor.place(plain, account);
-          const row = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
-          if (row['resting'] === true) throw new Error('paper-conditional-not-filled');
-          const qty = typeof row['qty'] === 'number' && Number.isFinite(row['qty']) ? row['qty'] : 0;
-          const price = typeof row['price'] === 'number' && Number.isFinite(row['price']) ? row['price'] : 0;
-          if (qty <= 0 || price <= 0) throw new Error('paper-conditional-not-filled');
-          const at = input.at ?? now();
-          const venueOrderId = typeof row['venueOrderId'] === 'string' ? row['venueOrderId'] : undefined;
-          await journalOf(executorSession).append('transactions', {
-            type: 'fill',
-            fill: {
-              clientOrderId: state.clientOrderId,
-              accountId: account.id,
-              instrument: intent.instrument,
-              side: intent.side,
-              qty,
-              price,
-              notional: typeof row['notional'] === 'number' ? row['notional'] : qty * price,
-              ...(typeof row['feeNotional'] === 'number' ? { feeNotional: row['feeNotional'] } : {}),
-              ...(venueOrderId === undefined ? {} : { venueOrderId }),
-              at,
-            },
-          });
-          // 新会话页读 JSONL 事件，而不是 legacy transactions；两边都写，避免挂单一直停在 ack。
-          await journalOf(executorSession).append('events', {
-            v: 2, type: 'order/filled',
-            data: {
-              clientOrderId: state.clientOrderId,
-              orderId: venueOrderId ?? state.clientOrderId,
-              ...(venueOrderId === undefined ? {} : { venueOrderId }),
-              executorId: account.executorId,
-              accountId: account.id,
-              mode: 'paper',
-              qty,
-              price,
-              filledQty: qty,
-              instrument: intent.instrument,
-              side: intent.side,
-              orderType: orderEntryTypeOf(intent),
-            },
-          });
-          await journalOf(executorSession).append('events', {
-            v: 2, type: 'fill/fill',
-            data: {
-              fillId: `${state.clientOrderId}:${String(at)}`,
-              orderId: venueOrderId ?? state.clientOrderId,
-              executorId: account.executorId,
-              accountId: account.id,
-              mode: 'paper',
-              qty,
-              price,
-              fee: typeof row['feeNotional'] === 'number' ? row['feeNotional'] : 0,
-              source: 'session',
-            },
-          });
-          await save(executorSession);
-        } catch {
-          await journalOf(executorSession).append('transactions', {
-            type: 'order-closed', clientOrderId: state.clientOrderId, resolution: 'rejected',
-          });
-          await save(executorSession);
-        }
-      }
-    }
   }
 
   return {

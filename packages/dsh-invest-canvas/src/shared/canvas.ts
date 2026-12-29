@@ -341,12 +341,10 @@ export function topZ(doc: Pick<CanvasDocument, 'cards'>): number {
  *
  * agent 省略 x/y 时不能落到 (0,0) 压住已有卡片(既有实现也会把重叠的新节点向右顺延)。
  * @param doc - 当前文档。
- * @param size - 新卡尺寸。
  * @returns 画布坐标。
  */
 export function nextCardPosition(
   doc: Pick<CanvasDocument, 'cards'>,
-  size: { readonly w: number; readonly h: number },
 ): { readonly x: number; readonly y: number } {
   if (doc.cards.length === 0) return { x: 0, y: 0 };
   let right = -Infinity;
@@ -569,7 +567,7 @@ export function addCard(
     throw new CanvasShapeError('bad-args', `卡片 id 已存在:${id}`);
   }
   const position = input.x === undefined && input.y === undefined
-    ? nextCardPosition(doc, size)
+    ? nextCardPosition(doc)
     : { x: input.x ?? 0, y: input.y ?? 0 };
   const card: CanvasCard = {
     id,

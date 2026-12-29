@@ -16,7 +16,7 @@
  */
 
 import type { EgressPort } from 'dsh-invest';
-import { API_ORIGIN, TOKEN_REF } from '../shared/descriptor.ts';
+import { API_ORIGIN } from '../shared/descriptor.ts';
 import { errorOfApiCode, errorOfStatus, missingTokenError, TushareError } from './errors.ts';
 import { isRecord, tableOf, textOf, type TushareTable } from './parse.ts';
 

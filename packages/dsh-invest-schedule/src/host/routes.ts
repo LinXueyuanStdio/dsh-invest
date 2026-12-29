@@ -26,8 +26,12 @@ import type { PriceAlertErrorCode, PriceAlertService } from './price-alerts/serv
 import type { CreatePriceAlertInput, PriceAlertFilter, PriceAlertRule, UpdatePriceAlertPatch } from '../shared/price-alert.ts';
 import type { AgentSessionInfo } from '../shared/session-targets.ts';
 import { ruleInputOf } from './rule-input.ts';
-import { SCHEDULE_ROUTE_PREFIX } from '../shared/schedule.ts';
-import type { CreateScheduleInput, ScheduleFilter, ScheduleRuleInput, UpdateSchedulePatch } from '../shared/schedule.ts';
+import {
+  SCHEDULE_ROUTE_PREFIX,
+  type CreateScheduleInput,
+  type ScheduleFilter,
+  type UpdateSchedulePatch,
+} from '../shared/schedule.ts';
 
 export { SCHEDULE_ROUTE_PREFIX };
 

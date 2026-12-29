@@ -15,7 +15,7 @@
  */
 
 import { HKEX_HOLIDAYS, SGX_HOLIDAYS, US_MARKET_HOLIDAYS } from 'dsh-invest-market-calendars';
-import type { FeedBar, FetchJson, Venue } from 'dsh-invest';
+import type { FeedBar, FetchJson, Venue, CredentialSeam } from 'dsh-invest';
 import {
   MAX_LIMIT,
   SOURCE_ID,
@@ -78,7 +78,7 @@ export interface LongbridgeVenueOptions {
   readonly baseUrl?: string;
   readonly now?: () => number;
   /** 宿主凭据接缝；行情没有账户上下文，只能读全局引用。 */
-  readonly credentials?: () => import('dsh-invest').CredentialSeam | undefined;
+  readonly credentials?: () => CredentialSeam | undefined;
 }
 
 /** 一次 K 线窗口:请求参数与查询形态(两者必居其一)。 */

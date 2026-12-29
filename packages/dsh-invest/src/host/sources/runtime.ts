@@ -7,7 +7,6 @@
  * @module dsh-invest/host/sources/runtime
  */
 
-import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { InvestRuntime } from '../invest/runtime.ts';
 import type { InvestSourcesRegistry } from './contracts.ts';
 

@@ -19,7 +19,7 @@ import type {
   StreamFrame,
   StreamSpec,
 } from 'dsh-invest';
-import { INVERSE_MARKET, marketOfSeries, upstreamSymbolOf } from '../shared/market.ts';
+import { INVERSE_MARKET, marketOfSeries } from '../shared/market.ts';
 import type { BinanceStream } from './channels.ts';
 import { connectBinanceMarketStream, type BinanceMarketOptions } from './market-stream.ts';
 

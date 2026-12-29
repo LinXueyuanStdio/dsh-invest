@@ -10,17 +10,15 @@
  * @module dsh-invest/host/lake/actions
  */
 
-import { codedError, type ActionRunContext, type InvestAction } from '../../shared/actions.ts';
+import { codedError, type InvestAction } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { callInMemoryRoute, type InMemoryReply } from '../actions/in-memory-route.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './routes.ts';
 import type { AttemptRecord } from './attempts.ts';
-import type { IntentView } from './projections.ts';
 import { completionOf } from './completions.ts';
 import { optionalEnum } from '../actions/inputs.ts';
 import { seriesIdOf } from './paths.ts';
 import { targetEnd, targetStart } from './work.ts';
-import { describeError } from '../../shared/errors.ts';
 
 /** 动作拿湖依赖的方式；湖未启动时返回 undefined。 */
 export type LakeDepsFor = () => LakeRouteDeps | undefined;

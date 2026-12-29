@@ -4,6 +4,7 @@
  */
 
 import { instrumentSymbolOf } from '../invest/identity.ts';
+import type { OrderFormPreviewRequest } from 'dsh-invest-executor';
 
 /** 执行模式。 */
 export type ExecutionMode = 'paper' | 'testnet' | 'live';
@@ -449,7 +450,7 @@ export type OrderClass = 'bracket' | 'oco' | 'oto';
 
 /** 订单意图的公共字段。 */
 export interface OrderIntentBase {
-  readonly protection?: import('dsh-invest-executor').OrderFormPreviewRequest['protection'];
+  readonly protection?: OrderFormPreviewRequest['protection'];
   readonly clientOrderId: string;
   readonly executorSessionId: string;
   readonly accountId: string;

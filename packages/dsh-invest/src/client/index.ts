@@ -40,7 +40,6 @@ import { createElement, Fragment, type ReactElement } from 'react';
 import { CandlestickChart, TrendingUp, Wallet } from 'lucide-react';
 import { ChartNavFill, StrategyNavFill } from './components/nav-fill-icons.tsx';
 import { BUILD_STAMP } from '../shared/about.ts';
-import type { LocaleId } from '../shared/locale.ts';
 import { ChartTabsPage } from './components/chart-tabs-page.tsx';
 import { ChartQuickSwitch } from './components/chart-quick-switch.tsx';
 import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
@@ -60,7 +59,7 @@ import { setOutboxPageOpener } from './outbox/open.ts';
 import { showDetailToast } from './notifications.ts';
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
-import { ALL_DICT_EN, ALL_DICT_ZH, DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
+import { ALL_DICT_EN, ALL_DICT_ZH } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
 import { createInvestHistoryApi } from './history/api.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
@@ -106,9 +105,8 @@ import { getShell, mountShell } from './shell.ts';
 import { adoptLandingPath } from './landing.ts';
 import { createOnboardingApi } from './onboarding-api.ts';
 import { attachOnboardingDraft, attachOnboardingRuntime } from './onboarding-host.tsx';
-import { installWsCarrier } from './ws-carrier.ts';
+import { carrierSocketImpl, installWsCarrier, type CarrierSocket } from './ws-carrier.ts';
 import { createMuxTransport } from './mux/transport.ts';
-import { carrierSocketImpl } from './ws-carrier.ts';
 import { createMuxClient } from './mux/client.ts';
 import { createMuxCatalogPort } from './mux/catalog.ts';
 import { installCatalogEventPort } from './catalog-events.ts';
@@ -640,11 +638,7 @@ export function apply(ctx: ClientCtx): void {
   if (typeof ctx.inject === 'function') {
     ctx.inject(['connection'], (injected) => {
       const connection = injected.get('connection') as {
-        openWebSocket?: (path: string) => {
-          addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void;
-          send(data: string): void;
-          close(code?: number, reason?: string): void;
-        };
+        openWebSocket?: (path: string) => CarrierSocket;
       } | undefined;
       if (typeof connection?.openWebSocket !== 'function') return undefined;
       const removeCarrier = installWsCarrier({
