@@ -49,9 +49,9 @@ const PARSER_CALL = /\b(?:parseInstrumentRef|parseInstrument)\s*\(/;
 
 /** 允许的规范解析器调用：file + 归一化后的行文本 + 理由。每次新增都必须写理由。 */
 export const PARSER_ALLOW = [
-  { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'Vela 只回传字符串' },
-  { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'return (parseInstrumentRef(symbol, declared)?.ticker ?? symbol).trim();', reason: 'Vela 只回传字符串' },
-  { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'const parts = parseInstrumentRef(text);', reason: 'Vela 只回传字符串' },
+  { file: 'packages/dsh-invest/src/shared/invest/vela-symbol.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'Vela 只回传字符串' },
+  { file: 'packages/dsh-invest/src/shared/invest/vela-symbol.ts', text: 'return (parseInstrumentRef(symbol, declared)?.ticker ?? symbol).trim();', reason: 'Vela 只回传字符串' },
+  { file: 'packages/dsh-invest/src/shared/invest/vela-symbol.ts', text: 'const parts = parseInstrumentRef(text);', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/shared/invest/identity.ts', text: 'const parsed = parseInstrument(text);', reason: '唯一语法实现' },
   { file: 'packages/dsh-invest-canvas/src/client/cards/target.ts', text: 'const ref = parseInstrumentRef(text);', reason: '画布卡片的用户手输配置边界' },
   { file: 'packages/dsh-invest-watchlist/src/client/manual.ts', text: 'const parsed = parseInstrument(text);', reason: '自选手输边界' },

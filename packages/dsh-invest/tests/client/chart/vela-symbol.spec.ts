@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detailTargetOfVelaSymbol, instrumentOfVelaSymbol, tickerOfVelaSymbol } from '../../../src/client/chart/vela-symbol.ts';
+import { detailTargetOfVelaSymbol, instrumentOfVelaSymbol, tickerOfVelaSymbol } from '../../../src/shared/invest/vela-symbol.ts';
 
 describe('Vela 标的适配器', () => {
   it('把 Vela 串拆成结构化标的', () => {

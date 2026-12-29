@@ -14,7 +14,7 @@
 
 import { marketKeyOf, marketOfKey, splitTickerMarketGlobal, type MarketIdentity } from '../../shared/invest/identity.ts';
 import type { ProviderVenueInfo } from '../../shared/sources.ts';
-import { tickerOfVelaSymbol } from './vela-symbol.ts';
+import { tickerOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
 
 /** 市场身份：Hub 订阅与身份解析共用。 */
 export type VenueMarketIdentity = MarketIdentity;

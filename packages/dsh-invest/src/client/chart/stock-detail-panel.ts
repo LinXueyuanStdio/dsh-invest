@@ -9,7 +9,7 @@
 
 import type { DetailColorChart } from '../detail-vela-colors.ts';
 import { resolveDetailColors, subscribeDetailColors } from '../detail-vela-colors.ts';
-import { detailTargetOfVelaSymbol } from './vela-symbol.ts';
+import { detailTargetOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
 import { detailTargetOf } from '../instrument/target.ts';
 import type { InstrumentDetailTarget } from '../instrument/types.ts';
 import type { InstrumentDetailFace, InstrumentDetailInstance } from '../instrument/types.ts';

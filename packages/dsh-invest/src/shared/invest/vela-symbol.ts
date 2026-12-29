@@ -1,11 +1,11 @@
 /**
  * Vela 只回传字符串；结构化身份只在这里补一次。
  *
- * @module dsh-invest/client/chart/vela-symbol
+ * @module dsh-invest/shared/invest/vela-symbol
  */
 
-import type { ChartInstrument } from '../../shared/document.ts';
-import { parseInstrumentRef } from '../../shared/invest/identity.ts';
+import type { ChartInstrument } from '../document.ts';
+import { parseInstrumentRef } from './identity.ts';
 
 /**
  * Vela 串 → 结构化标的。

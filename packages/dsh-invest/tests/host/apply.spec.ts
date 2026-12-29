@@ -760,9 +760,19 @@ describe('invest 注册面', () => {
     }) => string;
     expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/charts') })).toBe('required');
     expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/health') })).toBe('required');
-    expect(fake.upgrades.map((upgrade) => upgrade.auth)).toEqual(['required']);
+    expect(fake.upgrades).toHaveLength(1);
+    const upgradeAuth = fake.upgrades[0]?.auth;
+    if (typeof upgradeAuth !== 'function') throw new Error('缺少 mux 认证规则');
+    const mux = new URL('http://127.0.0.1:1234/dsh-invest/mux');
+    expect(upgradeAuth({ url: mux })).toBe('required');
+    expect(upgradeAuth({ url: mux, headers: { authorization: 'Basic example' } })).toBe('required');
+    // Bearer 请求交给执行会话校验，宿主免登录不代表会话已授权。
+    const strategy = { authorization: 'Bearer example' };
+    expect(upgradeAuth({ url: mux, headers: strategy })).toBe('anonymous');
+    expect(decide({ url: new URL('/dsh-invest/charts', mux), headers: strategy })).toBe('required');
     const record = await readRecord();
     const token = { 'x-dsh-invest-token': record.token };
+    expect(upgradeAuth({ url: mux, headers: token })).toBe('required');
     expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/health'), headers: token })).toBe('anonymous');
     expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/actions'), headers: token })).toBe('anonymous');
     expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/actions/order.place'), headers: token })).toBe('anonymous');

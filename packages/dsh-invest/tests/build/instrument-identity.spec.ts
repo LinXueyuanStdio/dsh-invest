@@ -219,7 +219,7 @@ describe('标的身份解析', () => {
     try {
       const stale = staleAllowsAt(empty);
       expect(stale.length).toBeGreaterThan(0);
-      expect(stale.map((entry) => entry.file)).toContain('packages/dsh-invest/src/client/chart/vela-symbol.ts');
+      expect(stale.map((entry) => entry.file)).toContain('packages/dsh-invest/src/shared/invest/vela-symbol.ts');
     } finally {
       rmSync(empty, { recursive: true, force: true });
     }

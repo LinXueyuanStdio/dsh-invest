@@ -26,7 +26,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
-import { parseInstrumentRef, marketOfKey } from '../../shared/invest/identity.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import { isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { hostVenueTimeframes } from '../chart/host-provider.ts';
@@ -58,8 +57,8 @@ import {
   type Study,
 } from '../../shared/document.ts';
 import { defaultInstrumentOf } from '../../shared/chart-defaults.ts';
-import { instrumentRefKey, velaSymbolOf } from '../../shared/invest/identity.ts';
-import { instrumentOfVelaSymbol } from '../chart/vela-symbol.ts';
+import { instrumentRefKey, marketOfKey, velaSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
 import { reportBatched, reportToHost } from '../diagnostics.ts';
@@ -457,7 +456,7 @@ function engineFactories(engines: import('../../shared/indicator/registry.ts').S
   for (const { language } of engines.list()) {
     const engine = engines.get(language)!;
     engine.connectTrades?.((symbol, push) => {
-      const ref = parseInstrumentRef(symbol);
+      const ref = instrumentOfVelaSymbol(symbol);
       if (!ref) throw new Error('逐笔成交需要明确的行情源和标的');
       return sharedMarketStream().subscribeTrades({
         venue: ref.venue, ticker: ref.ticker,

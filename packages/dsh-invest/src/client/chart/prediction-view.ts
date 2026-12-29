@@ -7,7 +7,7 @@
  * @module dsh-invest/client/chart/prediction-view
  */
 
-import { tickerOfVelaSymbol } from './vela-symbol.ts';
+import { tickerOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
 
 /** 目录里一条标的的最小形状。 */
 export interface PredictionSymbolRow {

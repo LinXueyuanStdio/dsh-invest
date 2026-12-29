@@ -29,7 +29,7 @@ import {
   createElement as lucideElement,
 } from 'lucide';
 import { createDialog, type Dialog } from '@luxalgo/vela-ui/dialog';
-import { instrumentOfVelaSymbol } from './vela-symbol.ts';
+import { instrumentOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
 import { instrumentRefKey, instrumentSymbolOf, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { formatMarketPrice, formatPercent } from '../detail-format.ts';
 

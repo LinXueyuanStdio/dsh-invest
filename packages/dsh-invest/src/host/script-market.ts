@@ -1,5 +1,6 @@
 import type { ScriptMarket, ScriptTrade } from '../shared/indicator/engine.ts';
-import { parseInstrumentRef, instrumentSymbolOf } from '../shared/invest/identity.ts';
+import { instrumentSymbolOf } from '../shared/invest/identity.ts';
+import { instrumentOfVelaSymbol } from '../shared/invest/vela-symbol.ts';
 import { velaTimeframe, velaTimeframeMs } from '../shared/invest/timeframe.ts';
 import { normalizeVenueClock, velaSessionOf } from '../shared/venue-clock.ts';
 import type { HostFeed } from './feed/index.ts';
@@ -22,7 +23,7 @@ export async function scriptMarket(query: ScriptSeries, feed?: HostFeed, trades?
   const symbol = instrumentSymbolOf(query);
   function refOf(id: string) {
     if (id === symbol || id === query.ticker) return query;
-    const other = parseInstrumentRef(id);
+    const other = instrumentOfVelaSymbol(id);
     if (!other) return { ...query, ticker: id };
     return other.venue === query.venue && !other.market ? { ...other, market: query.market } : other;
   }

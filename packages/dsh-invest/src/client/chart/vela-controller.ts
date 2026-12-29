@@ -34,7 +34,7 @@
  * @module dsh-invest/client/chart/vela-controller
  */
 
-import { instrumentOfVelaSymbol } from './vela-symbol.ts';
+import { instrumentOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
 import { DARK_THEME, LIGHT_THEME, sharedBarStore, type VelaTheme } from '@luxalgo/vela';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import type {
