@@ -60,6 +60,8 @@ export interface TicketSeed {
 }
 
 export interface OrderBookLevel {
+  /** 同一盘口快照的各档共用上游数据时刻（epoch ms）。 */
+  readonly timestamp?: number;
   readonly price: string;
   readonly qty: string;
   readonly side: 'bid' | 'ask';
@@ -67,6 +69,7 @@ export interface OrderBookLevel {
 
 /** 票据需要的 ticker 切片；`changePct` 是 24h 涨跌幅（百分数）。 */
 export interface TicketTicker {
+  readonly timestamp?: number;
   readonly last?: number;
   readonly bid?: number;
   readonly ask?: number;
@@ -75,12 +78,14 @@ export interface TicketTicker {
 
 /** 标记价（衍生品）。 */
 export interface TicketMarkPrice {
+  readonly timestamp?: number;
   readonly markPrice: number;
   readonly indexPrice?: number;
 }
 
 /** 资金费率与下次结算时间（epoch ms）。 */
 export interface TicketFundingRate {
+  readonly timestamp?: number;
   readonly fundingRate: number;
   readonly nextFundingTime?: number;
 }

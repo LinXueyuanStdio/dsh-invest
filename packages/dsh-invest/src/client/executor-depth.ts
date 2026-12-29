@@ -53,13 +53,15 @@ export function bookQueryOf(venue: string, instrument: string, market: string): 
 }
 
 /** DepthSnapshot 的档位 → ticket 的 OrderBookLevel；首屏与推送共用。 */
-export function depthLevelsOf(data: Pick<DepthSnapshot, 'asks' | 'bids'>): readonly OrderBookLevel[] {
+export function depthLevelsOf(data: Pick<DepthSnapshot, 'asks' | 'bids' | 'asOf' | 'stale'>): readonly OrderBookLevel[] {
+  if (data.stale) return [];
+  const time = data.asOf === undefined ? {} : { timestamp: data.asOf };
   // 线上帧可能只带一侧（休市的源、只给买盘的上游）；在帧回调里抛错会连订阅一起断掉。
   const asks = Array.isArray(data.asks) ? data.asks : [];
   const bids = Array.isArray(data.bids) ? data.bids : [];
   return [
-    ...asks.map((level) => ({ price: String(level.price), qty: String(level.volume), side: 'ask' as const })),
-    ...bids.map((level) => ({ price: String(level.price), qty: String(level.volume), side: 'bid' as const })),
+    ...asks.map((level) => ({ ...time, price: String(level.price), qty: String(level.volume), side: 'ask' as const })),
+    ...bids.map((level) => ({ ...time, price: String(level.price), qty: String(level.volume), side: 'bid' as const })),
   ];
 }
 
@@ -81,6 +83,7 @@ export interface BookFeed {
  * @returns ticket 的 `loadBook` / `subscribeBook`。
  */
 export interface MarketFactTicker {
+  readonly timestamp?: number;
   readonly last?: number;
   readonly bid?: number;
   readonly ask?: number;
@@ -88,11 +91,13 @@ export interface MarketFactTicker {
 }
 
 export interface MarketFactMarkPrice {
+  readonly timestamp?: number;
   readonly markPrice: number;
   readonly indexPrice?: number;
 }
 
 export interface MarketFactFundingRate {
+  readonly timestamp?: number;
   readonly fundingRate: number;
   readonly nextFundingTime?: number;
 }
@@ -195,7 +200,7 @@ export function createMarketFactsFeed(
       };
       const poll = async (): Promise<void> => {
         const tick = await quote({ venue: source.venue, ticker: source.ticker, market });
-        if (!stopped && tick !== undefined) onTick(tick);
+        if (!stopped && !live && tick !== undefined) onTick(tick);
       };
       const startPolling = (): void => {
         if (stopped || live || timer !== undefined) return;
@@ -213,6 +218,7 @@ export function createMarketFactsFeed(
           live = true;
           stopPolling();
           onTick({
+            timestamp: tick.timestamp,
             ...(tick.last === undefined ? {} : { last: tick.last }),
             ...(tick.bid === undefined ? {} : { bid: tick.bid }),
             ...(tick.ask === undefined ? {} : { ask: tick.ask }),
@@ -232,6 +238,7 @@ export function createMarketFactsFeed(
       return stream.subscribeMarkPrice(
         pushQueryOf(source.venue, source.ticker, market),
         (price) => onPrice({
+          timestamp: price.timestamp,
           markPrice: price.markPrice,
           ...(price.indexPrice === undefined ? {} : { indexPrice: price.indexPrice }),
         }),
@@ -243,6 +250,7 @@ export function createMarketFactsFeed(
       return stream.subscribeFundingRate(
         pushQueryOf(source.venue, source.ticker, market),
         (rate) => onRate({
+          timestamp: rate.timestamp,
           fundingRate: rate.fundingRate,
           ...(rate.nextFundingTime === undefined ? {} : { nextFundingTime: rate.nextFundingTime }),
         }),

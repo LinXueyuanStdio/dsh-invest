@@ -27,6 +27,8 @@ export interface BinancePremiumPayload {
   readonly last?: number;
   readonly fundingRate?: number;
   readonly nextFundingTime?: number;
+  readonly markTime?: number;
+  readonly lastTime?: number;
   readonly at: number;
 }
 
@@ -98,8 +100,13 @@ export function createPremiumIndexDataset(options: { readonly origin?: string } 
       const fundingRate = numberOf(premium['lastFundingRate']);
       const nextFundingTime = numberOf(premium['nextFundingTime']);
       const last = numberOf(price?.['price']);
+      // 两个 REST 请求独立返回，不能用慢请求的完成时刻给另一份报价续期。
+      const markTime = numberOf(premium['time']);
+      const lastTime = numberOf(price?.['time']);
       return {
         ticker,
+        ...(markTime === undefined ? {} : { markTime }),
+        ...(lastTime === undefined ? {} : { lastTime }),
         ...(markPrice === undefined ? {} : { markPrice }),
         ...(indexPrice === undefined ? {} : { indexPrice }),
         ...(fundingRate === undefined ? {} : { fundingRate }),

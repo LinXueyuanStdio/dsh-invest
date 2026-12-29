@@ -29,18 +29,11 @@ import {
   type OrderFormDraft,
   type OrderType as TicketOrderType,
 } from 'dsh-invest-executor-ticket';
-import {
-  useOrderBookFeed,
-  type TicketFundingRate,
-  type TicketMarkPrice,
-  type TicketTicker,
-  type TicketUiProps,
-} from 'dsh-invest-executor-ui';
+import type { TicketUiProps } from 'dsh-invest-executor-ui';
+import { usePerpQuotes, useQuoteExpiry } from './perp-quotes.ts';
 import { EMPTY_PROTECTION, protectedDraft, ProtectionEditor } from './perp-protection.tsx';
 import { BinancePerpBook } from './perp-book.tsx';
 import { ensureBinancePerpStyles } from './perp-ticket-styles.ts';
-import { binanceCoinmSymbol } from '../shared/market.ts';
-import { PREMIUM_SCENE, premiumData, premiumFactsOf, premiumTickerOf, subscribePremiumData, type PremiumFacts } from './premium-data.ts';
 
 type OrderType = Extract<TicketOrderType,
   'limit' | 'market' | 'stop-limit' | 'stop-market' | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop'>;
@@ -384,22 +377,17 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     ? EMPTY_PROTECTION : { ...EMPTY_PROTECTION, triggerSource: 'mark' as const }, [props.executor.mode]);
   const [options, setOptions] = useState(defaults);
   const protectionEnabled = fields.has('protection') && props.amend === undefined;
-  const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
-  const [mark, setMark] = useState<number | undefined>(undefined);
-  const [funding, setFunding] = useState<TicketFundingRate | undefined>(undefined);
-  const [lastTone, setLastTone] = useState<'up' | 'down' | 'flat'>('flat');
-  const [premium, setPremium] = useState<PremiumFacts | undefined>(undefined);
-  const [premiumApi, setPremiumApi] = useState(() => premiumData());
-  const priceEdited = useRef(false);
-
-  const venue = props.action.pluginId;
-  const market = props.executor.marketType ?? '';
+  const quotes = usePerpQuotes(props, draft.instrument);
+  const { book, last: effectiveLast, markPrice: effectiveMark, funding: effectiveFunding, lastTone, changePct } = quotes;
+  const priceEdited = useRef(draft.price !== '');
+  const [autoLimit, setAutoLimit] = useState<{ price: string; until: number; rest: boolean }>();
   const lastInstrument = useRef(draft.instrument);
   useEffect(() => {
     if (lastInstrument.current === draft.instrument) return;
     lastInstrument.current = draft.instrument;
     setOptions(defaults);
     priceEdited.current = false;
+    setAutoLimit(undefined);
     setTouched(false);
     setDraft((current) => ({
       ...current,
@@ -407,78 +395,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     }));
   }, [draft.instrument, defaults]);
 
-  const tickerSub = useRef(props.subscribeTicker);
-  const markSub = useRef(props.subscribeMarkPrice);
-  const fundingSub = useRef(props.subscribeFundingRate);
-  const previousLast = useRef<number | undefined>(undefined);
-  useEffect(() => { tickerSub.current = props.subscribeTicker; }, [props.subscribeTicker]);
-  useEffect(() => { markSub.current = props.subscribeMarkPrice; }, [props.subscribeMarkPrice]);
-  useEffect(() => { fundingSub.current = props.subscribeFundingRate; }, [props.subscribeFundingRate]);
-  useEffect(() => {
-    setTicker(undefined);
-    setMark(undefined);
-    setFunding(undefined);
-    setLastTone('flat');
-    previousLast.current = undefined;
-    if (draft.instrument === '' || market === '') return undefined;
-    const offTicker = tickerSub.current?.(venue, draft.instrument, market, (tick) => {
-      if (tick.last !== undefined) {
-        const previous = previousLast.current;
-        previousLast.current = tick.last;
-        if (previous !== undefined && tick.last !== previous) setLastTone(tick.last > previous ? 'up' : 'down');
-      }
-      setTicker(tick);
-    });
-    const offMark = markSub.current?.(venue, draft.instrument, market, (price: TicketMarkPrice) => {
-      setMark(price.markPrice);
-    });
-    const offFunding = fundingSub.current?.(venue, draft.instrument, market, (rate: TicketFundingRate) => {
-      setFunding(rate);
-    });
-    return () => {
-      offTicker?.();
-      offMark?.();
-      offFunding?.();
-    };
-  }, [draft.instrument, market, venue]);
-
-  /*
-   * 期货 WS 的 markPrice/ticker 频道在部分网络没有帧；provider 自己的 dataset 走
-   * 宿主 2s 轮询 REST，页面仍是一条推送。两个来源都保留：dataset 先到就用它。
-   */
-  useEffect(() => subscribePremiumData(() => { setPremiumApi(premiumData()); }), []);
-  useEffect(() => {
-    setPremium(undefined);
-    const scene = premiumApi;
-    const ticker = inverse ? binanceCoinmSymbol(draft.instrument) : premiumTickerOf(draft.instrument);
-    if (scene === undefined || ticker === '') return undefined;
-    try {
-      return scene.subscribe(PREMIUM_SCENE, { ticker }, (event) => {
-        const payload = premiumFactsOf(event.data);
-        if (payload !== undefined) setPremium(payload);
-      });
-    } catch {
-      return undefined;
-    }
-  }, [draft.instrument, premiumApi, inverse]);
-  const previousPremiumLast = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    const last = premium?.last;
-    if (last === undefined) return;
-    const previous = previousPremiumLast.current;
-    previousPremiumLast.current = last;
-    if (previous !== undefined && last !== previous) setLastTone(last > previous ? 'up' : 'down');
-  }, [premium?.last]);
-
   const hasSeam = props.loadBook !== undefined || props.subscribeBook !== undefined || props.book !== undefined;
-  const book = useOrderBookFeed({
-    venue,
-    instrument: draft.instrument,
-    market,
-    ...(props.book === undefined ? {} : { book: props.book }),
-    ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
-    ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
-  });
   const bookState = book.levels.length > 0 ? 'ready' : book.loading ? 'loading' : hasSeam ? 'empty' : 'none';
 
   const best = useMemo(() => {
@@ -493,7 +410,13 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     return { bid, ask, mid: bid !== undefined && ask !== undefined ? (bid + ask) / 2 : ask ?? bid };
   }, [book.levels]);
 
-  const referencePrice = hasPrice ? numeric(draft.price) : premium?.last ?? ticker?.last ?? best.mid;
+  // 手填、点选和改单带入的价格属于用户指令。自动限价保留原报价的截止时间。
+  const autoUntil = autoLimit?.until ?? Infinity;
+  const autoExpired = autoUntil <= Date.now() || (autoLimit?.rest && !quotes.restLastUntil);
+  useQuoteExpiry(autoExpired ? 0 : autoUntil);
+  const limitPrice = autoExpired ? '' : autoLimit?.price ?? draft.price;
+  const referencePrice = hasPrice ? numeric(limitPrice) : effectiveLast ?? best.mid;
+  const referenceUntil = hasPrice ? autoUntil : effectiveLast === undefined ? quotes.bookUntil : quotes.lastUntil;
   const baseUnit = baseOf(draft.instrument, '');
   const settlement = form.settlement?.currency ?? form.currency;
   const nativeUnit = inverse ? (t.locale === 'en' ? 'Cont.' : t('executor.ticket.unit.contract')) : baseUnit === '' ? (unit === 'quote' ? '' : form.currency) : baseUnit;
@@ -539,28 +462,35 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const margin = leverage !== undefined && leverage > 0 && orderValue !== undefined && settlementPrice
     ? orderValue / leverage / settlementPrice : undefined;
 
-  /*
-   * 首帧盘口/报价到达时把限价填成中间价：币安下单页也是带默认价的。用户一改
-   * 价格（包括清空）就不再自动覆盖，校验错误仍然看得见。
-   */
+  // 已经输入数量后，过期的自动限价清空，避免在确认前悄悄改价。
   useEffect(() => {
-    if (priceEdited.current || draft.price !== '' || !hasPrice) return;
-    const price = best.mid ?? premium?.last ?? ticker?.last;
-    if (price === undefined || price <= 0) return;
-    setDraft((current) => current.price === ''
-      ? { ...current, price: decimalText(price, priceDigits(best.ask, best.bid, book.levels)) }
-      : current);
-  }, [best.mid, best.ask, best.bid, premium?.last, ticker?.last, draft.price, hasPrice, book.levels]);
-
-  const effectiveMark = premium?.markPrice ?? mark;
+    if (priceEdited.current || !hasPrice) return;
+    if (autoLimit && !autoExpired) return;
+    if (autoExpired && draft.qty !== '') {
+      priceEdited.current = true;
+      setAutoLimit(undefined);
+      setTouched(true);
+      return;
+    }
+    const price = best.mid ?? effectiveLast;
+    const until = best.mid === undefined ? quotes.lastUntil : quotes.bookUntil;
+    if (price === undefined || price <= 0 || until <= Date.now()) {
+      setAutoLimit(undefined);
+      return;
+    }
+    const digits = best.mid === undefined ? 8 : priceDigits(best.ask, best.bid, book.levels);
+    setAutoLimit({ price: decimalText(price, digits), until, rest: best.mid === undefined && quotes.lastFromRest });
+  }, [best, effectiveLast, quotes.lastUntil, quotes.bookUntil, quotes.lastFromRest, draft.qty, hasPrice, book.levels, autoLimit, autoExpired]);
   const needsBook = options.tolerance && orderType === 'market';
+  const needsMark = needsBook && options.unit === 'amount' && !!form.price.maxSlippageRate;
+  const validUntil = Math.min(referenceUntil, needsBook ? quotes.bookUntil : Infinity, needsMark ? quotes.markUntil : Infinity);
   const ask = needsBook ? best.ask : undefined;
   const bid = needsBook ? best.bid : undefined;
   const exitReference = options.exits ? referencePrice : undefined;
   const sides = useMemo(() => {
     function build(side: Side): ReturnType<typeof protectedDraft> {
       const base = {
-        ...draft, side, qty: nativeQty === undefined ? '' : decimalText(nativeQty),
+        ...draft, price: limitPrice, side, qty: nativeQty === undefined ? '' : decimalText(nativeQty),
         reduceOnly: closeMode, leverage: leverage === undefined ? '' : String(leverage),
       };
       if (!protectionEnabled) return { draft: base };
@@ -568,7 +498,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
         form.price.tick, form.price.maxSlippageRate, props.executor.mode === 'live', effectiveMark);
     }
     return { buy: build('buy'), sell: build('sell') };
-  }, [draft, closeMode, nativeQty, leverage, options, protectionEnabled, exitReference, ask, bid, effectiveMark, form.price, props.executor.mode]);
+  }, [draft, limitPrice, closeMode, nativeQty, leverage, options, protectionEnabled, exitReference, ask, bid, effectiveMark, form.price, props.executor.mode]);
   const primarySide: Side = closeMode ? (positionShort ? 'buy' : 'sell')
     : sides.buy.issue ? 'sell' : sides.sell.issue ? 'buy' : draft.side;
   const validationDraft = sides[primarySide].draft;
@@ -578,13 +508,14 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     draft: validationDraft,
     accountId: props.account.accountId,
     ...(referencePrice === undefined ? {} : { referencePrice }),
-    ...(props.loadOrderPreview === undefined ? {} : { load: props.loadOrderPreview }),
+    load: props.loadOrderPreview === undefined ? undefined : request =>
+      Date.now() < validUntil ? props.loadOrderPreview!(request) : Promise.resolve(null),
   });
   const localError = (() => {
     if (inverse && !multiplier) return 'missing-face-value';
     if (closeMode && !hasClosePosition) return 'no-close-position';
     if (draft.qty === '') return undefined;
-    if (hasPrice && draft.price.trim() === '') return 'missing-price';
+    if (hasPrice && limitPrice.trim() === '') return 'missing-price';
     if (hasPrice && !(referencePrice !== undefined && referencePrice > 0)) return 'bad-price';
     if (closeMode && closeQty !== undefined && nativeQty !== undefined && nativeQty > closeQty + 1e-12) return 'exceeds-position';
     if (unit === 'quote' && nativeQty === undefined) return 'quote-needs-price';
@@ -635,7 +566,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       setUnit(next);
       return;
     }
-    if (multiplier === undefined || multiplier <= 0) return;
+    if (Date.now() >= referenceUntil || multiplier === undefined || multiplier <= 0) return;
     const converted = next === 'coin' ? quantityAtStep(current / multiplier, form.quantity) : current * multiplier;
     setUnit(next);
     setDraft((entry) => ({ ...entry, qty: decimalText(converted) }));
@@ -643,11 +574,12 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
 
   function editPrice(price: string): void {
     priceEdited.current = true;
+    setAutoLimit(undefined);
     update({ price });
   }
 
   function applyBest(): void {
-    if (bestPrice === undefined) return;
+    if (bestPrice === undefined || Date.now() >= quotes.bookUntil) return;
     editPrice(decimalText(bestPrice, priceDigits(best.ask, best.bid, book.levels)));
   }
 
@@ -663,7 +595,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   }
 
   function stepQuantity(direction: 1 | -1): void {
-    if (!canStep) return;
+    if (!canStep || (unit === 'quote' && Date.now() >= referenceUntil)) return;
     // 未知合约步长时只允许直接增减结算金额，不推断币的精度。
     if (!(step > 0)) {
       if (unit === 'quote') update({ qty: decimalText((displayQty ?? 0) + direction) });
@@ -676,6 +608,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   }
 
   function applyPercent(percent: number): void {
+    if ((!closeMode || unit === 'quote') && Date.now() >= referenceUntil) return;
     if (maxQty === undefined || (unit === 'quote' && !hasReference)) return;
     const target = (maxQty * percent) / 100;
     setNativeQuantity(quantityAtStep(inverse ? Math.floor(target) : target, form.quantity));
@@ -684,7 +617,8 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   function submit(side: Side): void {
     setTouched(true);
     setDraft((current) => ({ ...current, side }));
-    if (submitDisabled || (side === 'buy' ? closeBuyDisabled : closeSellDisabled)) return;
+    // 后台标签页可能推迟过期定时器，最后一刻仍要复核本次委托依赖的行情。
+    if (Date.now() >= validUntil || submitDisabled || (side === 'buy' ? closeBuyDisabled : closeSellDisabled)) return;
     const result = orderFormCall(
       form,
       sides[side].draft,
@@ -698,11 +632,6 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     props.submit(clientOrderId ? { ...result.call, args: { ...result.call.args, clientOrderId } } : result.call);
   }
 
-  const effectiveLast = premium?.last ?? ticker?.last;
-  const effectiveFunding = premium?.fundingRate === undefined
-    ? funding
-    : { fundingRate: premium.fundingRate, ...(premium.nextFundingTime === undefined ? {} : { nextFundingTime: premium.nextFundingTime }) };
-  const changePct = ticker?.changePct;
   const tifVisible = fields.has('timeInForce') && timeInForces.length > 1;
   const bestPrice = closeMode ? (positionShort ? best.ask : best.bid) : best.mid;
   const bestLabel = closeMode ? copy.opposite : copy.mid;
@@ -901,7 +830,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               <span>{t('executor.ticket.limitPrice')}</span>
               <button type="button" className="dsh-invest-binance-perp-best" data-ticket-best-price
                 disabled={bestPrice === undefined} onClick={applyBest}>{bestLabel}</button>
-              <input data-ticket-price inputMode="decimal" value={draft.price} placeholder="0.00"
+              <input data-ticket-price inputMode="decimal" value={limitPrice} placeholder="0.00"
                 aria-label={t('executor.ticket.limitPrice')} onChange={(event) => editPrice(event.target.value)} />
               <small>{quoteUnit}</small>
             </div>
@@ -1022,7 +951,9 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             priceUnit={quoteUnit}
             instrument={draft.instrument}
             loading={book.loading}
-            {...(draft.instrument !== '' && hasPrice ? { onPickPrice: editPrice } : {})}
+            {...(draft.instrument !== '' && hasPrice ? { onPickPrice: (price: string) => {
+              if (Date.now() < quotes.bookUntil) editPrice(price);
+            } } : {})}
             {...(effectiveLast === undefined ? {} : { last: effectiveLast })}
             lastTone={lastTone}
             {...(effectiveMark === undefined ? {} : { mark: effectiveMark })}

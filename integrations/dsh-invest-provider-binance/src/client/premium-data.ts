@@ -10,6 +10,9 @@
 
 /** 一帧资金费率/标记价；字段缺失就是上游没给。 */
 export interface PremiumFacts {
+  readonly at?: number;
+  readonly markTime?: number;
+  readonly lastTime?: number;
   readonly markPrice?: number;
   readonly indexPrice?: number;
   readonly last?: number;
@@ -18,6 +21,8 @@ export interface PremiumFacts {
 }
 
 interface DatasetEventLike {
+  readonly stale?: boolean;
+  readonly asOf?: number;
   readonly data?: unknown;
 }
 
@@ -92,8 +97,14 @@ export function premiumFactsOf(value: unknown): PremiumFacts | undefined {
   const last = number('last');
   const fundingRate = number('fundingRate');
   const nextFundingTime = number('nextFundingTime');
+  const at = number('at');
+  const markTime = number('markTime');
+  const lastTime = number('lastTime');
   if (markPrice === undefined && last === undefined && fundingRate === undefined) return undefined;
   return {
+    ...(at === undefined ? {} : { at }),
+    ...(markTime === undefined ? {} : { markTime }),
+    ...(lastTime === undefined ? {} : { lastTime }),
     ...(markPrice === undefined ? {} : { markPrice }),
     ...(indexPrice === undefined ? {} : { indexPrice }),
     ...(last === undefined ? {} : { last }),

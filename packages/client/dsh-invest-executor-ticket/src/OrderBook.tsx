@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 
 export interface OrderBookLevel {
+  readonly timestamp?: number;
   readonly price: string;
   readonly qty: string;
   readonly side: 'bid' | 'ask';

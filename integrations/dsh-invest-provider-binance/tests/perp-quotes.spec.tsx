@@ -1,0 +1,181 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { TicketUiProps } from 'dsh-invest-executor-ui';
+import { BinancePerpTicket } from '../src/client/perp-ticket.tsx';
+import { installPremiumData, type InvestDataLike } from '../src/client/premium-data.ts';
+
+const old = { ticker: 'BTCUSDT', last: 48716.2, markPrice: 48717.4, fundingRate: 0.00001584,
+  nextFundingTime: 1798531200000, at: 1798510482877 };
+let root: Root;
+let container: HTMLDivElement;
+let premium: Parameters<InvestDataLike['subscribe']>[2];
+type Sink<K extends 'subscribeTicker' | 'subscribeMarkPrice' | 'subscribeFundingRate' | 'subscribeBook'> =
+  Parameters<NonNullable<TicketUiProps[K]>>[3];
+let ticker: Sink<'subscribeTicker'>;
+let mark: Sink<'subscribeMarkPrice'>;
+let rate: Sink<'subscribeFundingRate'>;
+let book: Sink<'subscribeBook'>;
+const submit = vi.fn();
+const preview = vi.fn(async () => null);
+const price = () => container.querySelector<HTMLInputElement>('[data-ticket-price]')!;
+const buy = () => container.querySelector<HTMLButtonElement>('[data-ticket-submit-long]')!;
+const mid = () => container.querySelector('.dsh-invest-binance-perp-book-mid')?.textContent;
+
+function mount(type: 'limit' | 'market' = 'limit') {
+  act(() => root.render(<BinancePerpTicket
+    executor={{ executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok', marketType: 'linear-usdt' }}
+    account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }}
+    action={{ name: 'order.place', pluginId: 'binance', kind: 'perp' } as never}
+    form={{ currency: 'USDT', entries: [
+      { type: 'limit', fields: ['price', 'timeInForce', 'protection'], timeInForces: ['GTC', 'IOC'] },
+      { type: 'market', reference: 'last', fields: ['protection'] },
+    ], quantity: { unit: 'coin', minQty: 0.001, step: 0.001 }, price: { tick: 0.1, maxSlippageRate: 0.05 },
+    feeds: ['book', 'ticker', 'markPrice', 'fundingRate'] }}
+    seed={{ instrument: 'BTCUSDT', type, side: 'buy', qty: '0.01', nonce: 1 }}
+    instruments={[{ symbol: 'BTCUSDT' }]} submit={submit} loadOrderPreview={preview}
+    subscribeTicker={(_v, _s, _m, cb) => { ticker = cb; return () => {}; }}
+    subscribeMarkPrice={(_v, _s, _m, cb) => { mark = cb; return () => {}; }}
+    subscribeFundingRate={(_v, _s, _m, cb) => { rate = cb; return () => {}; }}
+    subscribeBook={(_v, _s, _m, cb) => { book = cb; return () => {}; }}
+  />));
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-30T02:19:36+08:00'));
+  container = document.createElement('div');
+  root = createRoot(container);
+  installPremiumData({ subscribe(_scene, _params, cb) { premium = cb; return () => {}; } });
+});
+afterEach(() => {
+  act(() => root.unmount());
+  installPremiumData(undefined);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+function depth(timestamp = Date.now()) {
+  book([{ side: 'ask', price: '47935.1', qty: '1', timestamp }, { side: 'bid', price: '47934.9', qty: '1', timestamp }]);
+}
+
+it('磁盘回放、旧数据换新信封和旧盘口都不能填入限价或发起预览', async () => {
+  mount();
+  const now = Date.now();
+  act(() => premium({ stale: true, asOf: now, data: { ...old, at: now } }));
+  expect(price().value).toBe('');
+  act(() => premium({ asOf: now, data: old }));
+  act(() => {
+    depth(old.at);
+    ticker({ last: old.last, timestamp: old.at });
+  });
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(price().value).toBe('');
+  expect(preview).not.toHaveBeenCalled();
+  expect(buy().disabled).toBe(true);
+  act(() => depth());
+  expect(price().value).toBe('47935');
+  expect(container.textContent).not.toContain('48,71');
+  expect(container.textContent).not.toContain('0.00158%');
+  act(() => vi.advanceTimersByTime(6000));
+  expect(price().value).toBe('');
+  expect(container.querySelector('[data-ob-price]')).toBeNull();
+  expect(buy().disabled).toBe(true);
+});
+
+it('推送逐项优先，断流后只用仍有效的 REST，结算后不沿用上一期费率', () => {
+  mount('market');
+  const now = Date.now();
+  act(() => {
+    depth();
+    ticker({ last: 47935.1, timestamp: now });
+    mark({ markPrice: 47936.2, timestamp: now });
+    rate({ fundingRate: 0.0001, nextFundingTime: now + 1000, timestamp: now });
+  });
+  act(() => vi.advanceTimersByTime(2000));
+  expect(container.textContent).not.toContain('0.01000%');
+  act(() => premium({ asOf: Date.now(), data: { ...old, at: Date.now(), nextFundingTime: now + 60000 } }));
+  expect(mid()).toContain('47,935.1');
+  expect(mid()).toContain('47,936.2');
+  expect(container.textContent).toContain('0.00158%');
+  act(() => vi.advanceTimersByTime(4000));
+  act(() => depth());
+  expect(mid()).toContain('48,716.2');
+  expect(mid()).toContain('48,717.4');
+  act(() => vi.advanceTimersByTime(2000));
+  expect(mid()).not.toContain('48,71');
+  expect(container.textContent).not.toContain('0.00158%');
+});
+
+it('市价单预览和提交使用实时值，后台挂起跨过有效期也不能提交，恢复推送后可重试', async () => {
+  mount('market');
+  act(() => {
+    premium({ stale: true, asOf: old.at, data: old });
+    ticker({ last: 47935.1, timestamp: Date.now() });
+  });
+  await act(() => vi.advanceTimersByTimeAsync(310));
+  expect(preview).toHaveBeenCalledWith(expect.objectContaining({ referencePrice: '47935.1' }));
+  vi.setSystemTime(Date.now() + 10000);
+  act(() => buy().click());
+  expect(submit).not.toHaveBeenCalled();
+  expect(buy().disabled).toBe(true);
+  act(() => ticker({ last: 47934.9, timestamp: Date.now() }));
+  act(() => buy().click());
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ args: expect.objectContaining({ referencePrice: '47934.9' }) }));
+});
+
+function input(selector: string, value: string) {
+  const field = container.querySelector<HTMLInputElement>(selector)!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+it('REST 两个接口按各自的交易所时间失效，不能用轮询时刻续期', () => {
+  mount();
+  const now = Date.now();
+  act(() => premium({ asOf: now, data: { ...old, at: now, lastTime: old.at, markTime: now } }));
+  expect(price().value).toBe('');
+  expect(mid()).toContain('48,717.4');
+  act(() => premium({ asOf: now, data: { ...old, at: now, lastTime: now, markTime: old.at } }));
+  expect(price().value).toBe('48716.2');
+  expect(mid()).toContain('标记价 —');
+  act(() => premium({ stale: true, asOf: now, data: { ...old, at: now } }));
+  expect(price().value).toBe('');
+  expect(buy().disabled).toBe(true);
+});
+
+it('盘口继续更新也不能让失效标记价通过金额滑点校验', () => {
+  mount('market');
+  act(() => {
+    depth();
+    mark({ markPrice: 47935, timestamp: Date.now() - 5000 });
+  });
+  act(() => container.querySelector<HTMLInputElement>('[data-ticket-slippage-toggle]')!.click());
+  const unit = container.querySelector<HTMLSelectElement>('[data-ticket-slippage-unit]')!;
+  act(() => {
+    unit.value = 'amount';
+    unit.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  input('[data-ticket-slippage]', '5');
+  expect(buy().disabled).toBe(false);
+  act(() => vi.advanceTimersByTime(1000));
+  act(() => depth());
+  expect(mid()).toContain('标记价 —');
+  expect(buy().disabled).toBe(true);
+  act(() => mark({ markPrice: 47936, timestamp: Date.now() }));
+  expect(buy().disabled).toBe(false);
+});
+
+it('手填的限价不会随行情过期被清除或被新行情替换', () => {
+  mount();
+  act(() => depth());
+  input('[data-ticket-price]', '47000');
+  act(() => vi.advanceTimersByTime(6500));
+  act(() => ticker({ last: 48000, timestamp: Date.now() }));
+  expect(price().value).toBe('47000');
+});

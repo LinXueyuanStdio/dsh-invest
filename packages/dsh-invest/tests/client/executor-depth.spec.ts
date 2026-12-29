@@ -15,6 +15,12 @@ it('keeps the instrument as the market ticker and maps asks/bids', () => {
   ]);
 });
 
+it('保留盘口原始时间，拒绝源已标旧的档位', () => {
+  const book = { asks: [{ price: 2, volume: 3 }], bids: [], asOf: 123 };
+  expect(depthLevelsOf(book)).toEqual([{ price: '2', qty: '3', side: 'ask', timestamp: 123 }]);
+  expect(depthLevelsOf({ ...book, stale: true })).toEqual([]);
+});
+
 it('folds a one-sided book instead of throwing inside the frame callback', () => {
   expect(depthLevelsOf({ asks: [], bids: [{ price: 1, volume: 4 }] } as never)).toEqual([{ price: '1', qty: '4', side: 'bid' }]);
   expect(depthLevelsOf({ asks: [{ price: 2, volume: 3 }] } as never)).toEqual([{ price: '2', qty: '3', side: 'ask' }]);
@@ -119,13 +125,35 @@ it('maps ticker/mark/funding frames to the minimal ticket shapes', () => {
   const offTick = feed.subscribeTicker('binance', 'BTCUSDT', 'linear-usdt', (tick) => ticks.push(tick));
   const offMark = feed.subscribeMarkPrice('binance', 'BTCUSDT', 'linear-usdt', (price) => marks.push(price));
   const offRate = feed.subscribeFundingRate('binance', 'BTCUSDT', 'linear-usdt', (rate) => rates.push(rate));
-  expect(ticks).toEqual([{ last: 100, bid: 99, ask: 101, changePct: 2.5 }]);
-  expect(marks).toEqual([{ markPrice: 100.5, indexPrice: 100.4 }]);
-  expect(rates).toEqual([{ fundingRate: 0.0001, nextFundingTime: 2_000 }]);
+  expect(ticks).toEqual([{ last: 100, bid: 99, ask: 101, changePct: 2.5, timestamp: 1 }]);
+  expect(marks).toEqual([{ markPrice: 100.5, indexPrice: 100.4, timestamp: 1 }]);
+  expect(rates).toEqual([{ fundingRate: 0.0001, nextFundingTime: 2_000, timestamp: 1 }]);
   expect(subscribeTicker.mock.calls[0]?.[0]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT', family: 'perp' });
   offTick();
   offMark();
   offRate();
+});
+
+it('推送恢复后丢弃仍在途的 REST 兜底响应', async () => {
+  vi.useFakeTimers();
+  try {
+    let push!: (tick: { last: number; timestamp: number }) => void;
+    let resolve!: (tick: { last: number }) => void;
+    const stream = { subscribeTicker(_query: unknown, onTick: typeof push) { push = onTick; return () => {}; } };
+    const feed = createMarketFactsFeed(stream as never, {
+      firstFrameTimeoutMs: 100, quote: () => new Promise(done => { resolve = done; }),
+    });
+    const ticks: unknown[] = [];
+    const off = feed.subscribeTicker('binance', 'BTCUSDT', 'linear-usdt', tick => ticks.push(tick));
+    await vi.advanceTimersByTimeAsync(100);
+    push({ last: 101, timestamp: 123 });
+    resolve({ last: 100 });
+    await Promise.resolve();
+    expect(ticks).toEqual([{ last: 101, timestamp: 123 }]);
+    off();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('推送报价不来时用 REST 快照兜底，推送一到就停', async () => {

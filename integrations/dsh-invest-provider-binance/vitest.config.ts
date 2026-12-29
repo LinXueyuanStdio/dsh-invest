@@ -1,9 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-/**
- * 这个包只有 node 侧:venue 是纯函数(请求 URL + 解析),注册面是装配期代码。
- * 没有浏览器半,所以不需要 jsdom。
- */
+// 仅需要挂载票据的测试通过 @vitest-environment 切到 jsdom。
 export default defineConfig({
   resolve: { alias: { 'dsh-invest/testing': new URL('../../packages/dsh-invest/src/testing.ts', import.meta.url).pathname } },
   test: {

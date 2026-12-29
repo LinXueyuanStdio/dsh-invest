@@ -126,10 +126,11 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
   const bidShare = total > 0 ? Math.round((bidTotal / total) * 100) : undefined;
   const locale = numberLocale(t);
   const stepDigits = Math.max(0, Math.min(8, -Math.floor(Math.log10(step))));
-  const bestAsk = asks[asks.length - 1]?.price;
-  const bestBid = bids[0]?.price;
-  const mid = bestAsk !== undefined && bestBid !== undefined ? (bestAsk + bestBid) / 2 : bestAsk ?? bestBid;
-  const last = props.last ?? mid;
+  const last = props.last;
+  // 盘口中价只用于委托估算，不能冒充最新成交。无盘口时仍显示独立报价。
+  const quoteDigits = levels.length ? digits : Math.min(8, Math.max(
+    String(last).split('.')[1]?.length ?? 0, String(props.mark).split('.')[1]?.length ?? 0,
+  ));
   const tone = props.lastTone ?? 'flat';
 
   const row = (entry: Row, sideMax: number): ReactElement => {
@@ -169,19 +170,17 @@ export function BinancePerpBook(props: BinancePerpBookProps): ReactElement {
           {t?.('executor.book.emptyTitle') ?? '暂无盘口'}
         </div>
       ) : (
-        <>
-          <div className="dsh-invest-binance-perp-book-asks" data-ob-asks>{asks.map((entry) => row(entry, askMax))}</div>
-          <div className="dsh-invest-binance-perp-book-mid">
-            <b data-tone={last === undefined ? 'flat' : tone}>{last === undefined ? '—' : formatPrice(last, digits, locale)}</b>
-            {props.mark === undefined ? null : (
-              <span className="dsh-invest-binance-perp-book-mark" title={t?.('executor.book.mark') ?? '标记价'}>
-                {t?.('executor.book.mark') ?? '标记价'} {formatPrice(props.mark, digits, locale)}
-              </span>
-            )}
-          </div>
-          <div className="dsh-invest-binance-perp-book-bids" data-ob-bids>{bids.map((entry) => row(entry, bidMax))}</div>
-        </>
+        <div className="dsh-invest-binance-perp-book-asks" data-ob-asks>{asks.map((entry) => row(entry, askMax))}</div>
       )}
+      <div className="dsh-invest-binance-perp-book-mid">
+        <b data-tone={last === undefined ? 'flat' : tone}>{last === undefined ? '—' : formatPrice(last, quoteDigits, locale)}</b>
+        <span className="dsh-invest-binance-perp-book-mark" title={t?.('executor.book.mark') ?? '标记价'}>
+          {t?.('executor.book.mark') ?? '标记价'} {props.mark === undefined ? '—' : formatPrice(props.mark, quoteDigits, locale)}
+        </span>
+      </div>
+      {levels.length > 0 ? (
+        <div className="dsh-invest-binance-perp-book-bids" data-ob-bids>{bids.map((entry) => row(entry, bidMax))}</div>
+      ) : null}
       {bidShare === undefined ? null : (
         <div className="dsh-invest-binance-perp-book-ratio" data-book-ratio>
           <span data-side="bid">{`${String(bidShare)}%`}</span>

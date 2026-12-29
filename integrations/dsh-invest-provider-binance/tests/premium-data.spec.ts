@@ -12,11 +12,13 @@ describe('premium dataset seam', () => {
         urls.push(url);
         return { status: 200, body: [
           { symbol: 'BTCUSD_261225', markPrice: '51000', price: '51005' },
-          { symbol: 'BTCUSD_PERP', ...(url.includes('premiumIndex') ? { markPrice: '50000' } : { price: '50010' }) },
+          { symbol: 'BTCUSD_PERP', ...(url.includes('premiumIndex') ? { markPrice: '50000', time: 123 } : { price: '50010', time: 456 }) },
         ] };
       } },
     } as unknown as DatasetReadContext;
-    expect(premiumFactsOf(await createPremiumIndexDataset().read(ctx))).toEqual({ markPrice: 50000, last: 50010 });
+    expect(premiumFactsOf(await createPremiumIndexDataset().read(ctx))).toMatchObject({
+      markPrice: 50000, last: 50010, markTime: 123, lastTime: 456, at: expect.any(Number),
+    });
     expect(urls.map(url => new URL(url).pathname)).toEqual(['/dapi/v1/premiumIndex', '/dapi/v1/ticker/price']);
   });
 
