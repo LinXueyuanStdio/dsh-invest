@@ -11,6 +11,7 @@ import {
 import type { CatalogRow, CatalogSlotDecl } from '../../../src/shared/invest/catalog.ts';
 
 const dirs: string[] = [];
+const stores: CatalogStore[] = [];
 let clock = 1_000;
 /** 冷库归档的周期（与 store 的 GC_INTERVAL_MS 一致）。 */
 const GC_GAP = 60 * 60 * 1_000;
@@ -56,6 +57,7 @@ function makeStore(): { store: CatalogStore; file: string; archive: string } {
   const file = join(dir, 'catalog.sqlite');
   const archive = join(dir, 'catalog-archive.sqlite');
   const store = createCatalogStore({ file, archiveFile: archive, now: () => clock, warn: () => {} });
+  stores.push(store);
   const schedule = store.schedule.bind(store);
   // 没有显式身份时按夹具的 slot 表补齐，保持用例只关心排期本身。
   const wrapped: CatalogStore = {
@@ -79,6 +81,8 @@ async function seed(store: CatalogStore, rows: readonly CatalogRow[], at: number
 }
 
 afterEach(() => {
+  // Windows 不能删除仍被 SQLite 持有的目录。
+  for (const store of stores.splice(0)) store.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   clock = 1_000;
 });
@@ -186,11 +190,7 @@ describe('catalog store', () => {
       contributors: [], asOf: clock, rows: [],
     })).rejects.toThrow(CatalogStoreError);
     expect(store.slot('sse:etf')).toBeUndefined();
-    const empty = createCatalogStore({
-      file: join(tmpdir(), `catalog-empty-${Date.now()}.sqlite`),
-      archiveFile: join(tmpdir(), `catalog-empty-${Date.now()}.archive.sqlite`),
-      now: () => clock,
-    });
+    const { store: empty } = makeStore();
     empty.claim('sse:etf', 'owner', 60_000, clock);
     await expect(empty.commit({
       slot: slot(true), owner: 'owner', source: 'provider:sse',

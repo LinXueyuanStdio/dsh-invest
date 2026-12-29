@@ -3,10 +3,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { venueSymbolsOf } from '../../../src/host/catalog/sources.ts';
 import { createCatalogStore, type CatalogStore } from '../../../src/host/catalog/store.ts';
-import type { CatalogRow, CatalogSlotDecl } from '../../../src/shared/invest/catalog.ts';
+import { catalogSlotId, type CatalogRow, type CatalogSlotDecl } from '../../../src/shared/invest/catalog.ts';
 
 const dirs: string[] = [];
+const stores: CatalogStore[] = [];
 const clock = 1_000;
 
 function slot(id = 'sse:etf', venue = 'sse', market = 'etf'): CatalogSlotDecl {
@@ -28,12 +30,14 @@ function row(ticker: string, patch: Partial<CatalogRow> = {}): CatalogRow {
 function makeStore(): CatalogStore {
   const dir = mkdtempSync(join(tmpdir(), 'catalog-search-'));
   dirs.push(dir);
-  return createCatalogStore({
+  const store = createCatalogStore({
     file: join(dir, 'catalog.sqlite'),
     archiveFile: join(dir, 'catalog-archive.sqlite'),
     now: () => clock,
     warn: () => {},
   });
+  stores.push(store);
+  return store;
 }
 
 async function put(store: CatalogStore, decl: CatalogSlotDecl, rows: readonly CatalogRow[]): Promise<void> {
@@ -45,10 +49,30 @@ async function put(store: CatalogStore, decl: CatalogSlotDecl, rows: readonly Ca
 }
 
 afterEach(() => {
+  // Windows 不能删除仍被 SQLite 持有的目录。
+  for (const store of stores.splice(0)) store.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('catalog search', () => {
+  it('挂牌从目录落盘再投影到行情时保留代码、市场和价格单位', async () => {
+    const store = makeStore();
+    for (const [venue, market, ticker, tick] of [
+      ['cn', 'stock', 'sh600519', 0.01], ['cn', 'etf', 'sh510300', 0.001],
+      ['hk', 'stock', '00700.HK', 0.2], ['us', 'stock', 'BRK.B.US', 0.01],
+      ['x', 'spot', 'BTC/USDT', 0.01], ['x', 'linear-usdt', 'BTC/USDT:USDT', 0.1],
+      ['x', 'inverse-btc', 'BTC/USD:BTC', 2.5],
+    ] as const) {
+      const crypto = venue === 'x';
+      const assets = crypto ? { base: 'BTC', quote: market === 'inverse-btc' ? 'USD' : 'USDT' } : {};
+      await put(store, slot(catalogSlotId(venue, market), venue, market), [{
+        ticker, market, assetClass: crypto ? 'crypto' : market === 'etf' ? 'etf' : 'equity', mintick: tick, ...assets,
+      }]);
+      const rows = store.search({ q: '', tickers: [ticker], venues: [venue] }).rows;
+      expect(venueSymbolsOf(rows)).toEqual([{ ticker, market, mintick: tick, ...assets }]);
+    }
+  });
+
   it('搜索 + 游标翻页不重复', async () => {
     const store = makeStore();
     await put(store, slot(), [row('BTCUSDT', { base: 'BTC' }), row('ETHUSDT', { base: 'ETH' }), row('BTCUSDC', { base: 'BTC' })]);
