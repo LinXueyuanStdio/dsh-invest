@@ -328,7 +328,7 @@ export function connectBinanceMarketStream(
     }
 
     const channels = [...byChannel.keys()];
-    const url = `${stream.origin}${stream.route}/stream?streams=${channels.join('/')}`;
+    const url = `${stream.origin}${stream.route}/stream?streams=${channels.slice(0, 24).join('/')}`;
     const socket = await init.openSocket(url);
 
     const queue: StreamFrame[] = [];
@@ -337,6 +337,30 @@ export function connectBinanceMarketStream(
     let overflowWarned = false;
     let ended = false;
     let opened = false;
+    // Merge simultaneous Hub changes, including the tail of a large reconnect.
+    const live = new Set(channels.slice(0, 24));
+    let controlTimer: ReturnType<typeof setTimeout> | undefined;
+    function scheduleChanges(delay = 25) {
+      if (ended || !opened || controlTimer) return;
+      controlTimer = setTimeout(() => {
+        controlTimer = undefined;
+        if (ended) return;
+        const remove = [...live].filter(channel => !byChannel.has(channel));
+        const add = [...byChannel.keys()].filter(channel => !live.has(channel));
+        const params = (remove.length ? remove : add).slice(0, 64);
+        if (!params.length) return;
+        try {
+          socket.send(JSON.stringify({ method: remove.length ? 'UNSUBSCRIBE' : 'SUBSCRIBE', params, id: controlId++ }));
+          for (const name of params) {
+            if (remove.length) live.delete(name);
+            else live.add(name);
+          }
+          if (remove.length + add.length > params.length) scheduleChanges(300);
+        } catch {
+          socket.close();
+        }
+      }, delay);
+    }
     let rejectReady: ((error: unknown) => void) | undefined;
     const notify = (): void => { wake?.(); wake = undefined; };
     const enqueue = (frame: StreamFrame): void => {
@@ -356,6 +380,7 @@ export function connectBinanceMarketStream(
       rejectReady = reject;
       socket.onOpen(() => {
         opened = true;
+        if (byChannel.size !== live.size) scheduleChanges();
         resolve();
       });
     });
@@ -406,7 +431,7 @@ export function connectBinanceMarketStream(
         const existing = byChannel.get(channel);
         if (existing === undefined) {
           byChannel.set(channel, { channel, specs: new Set([spec]) });
-          socket.send(JSON.stringify({ method: 'SUBSCRIBE', params: [channel], id: controlId++ }));
+          scheduleChanges();
           return;
         }
         existing.specs.add(spec);
@@ -421,7 +446,7 @@ export function connectBinanceMarketStream(
         for (const current of entry.specs) if (current.key === spec.key) entry.specs.delete(current);
         if (entry.specs.size === 0) {
           byChannel.delete(channel);
-          socket.send(JSON.stringify({ method: 'UNSUBSCRIBE', params: [channel], id: controlId++ }));
+          scheduleChanges();
         }
       },
       frames: {
@@ -438,6 +463,7 @@ export function connectBinanceMarketStream(
         },
       },
       async close() {
+        clearTimeout(controlTimer);
         ended = true;
         try { socket.close(); } catch { /* 已关闭 */ }
         notify();

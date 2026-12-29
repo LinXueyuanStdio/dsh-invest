@@ -101,8 +101,19 @@ export function subscriptionKeyDocs(): SubscriptionKeyDoc[] {
     title: MARKET_KIND_INFOS.find((info) => info.id === kind)?.title.zh ?? kind,
     schema: kind === 'bars' ? {
       ...MARKET_KEY_SCHEMA,
+      required: ['venue', 'timeframe'],
+      oneOf: [
+        { required: ['symbol'] },
+        { required: ['symbols'], oneOf: [
+          { required: ['closedOnly'], properties: { closedOnly: { const: true } } },
+          { required: ['boundariesOnly'], properties: { boundariesOnly: { const: true } } },
+        ] },
+      ],
       properties: {
         ...MARKET_KEY_SCHEMA.properties,
+        symbols: { type: 'array', minItems: 1, maxItems: 512, uniqueItems: true, items: { type: 'string' },
+          description: '仅外部策略。替代 symbol，批量订阅需选择 closedOnly 或 boundariesOnly。' },
+        boundariesOnly: { type: 'boolean', description: '仅外部策略。每个标的每根 K 线只接收首次更新和明确收线。' },
         closedOnly: { type: 'boolean', description: '外部策略只接收收线帧。Agent 默认只收收线帧。' },
       },
     } : MARKET_KEY_SCHEMA,

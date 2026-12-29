@@ -69,7 +69,8 @@ paper 是默认；live 只有用户明确要求时才碰。
 - 预热和补缺用 \`executor.read_market\`，传 \`executorSessionId\`、快照里的 \`accountId\` 和
   \`query\`。按市场能力选择 \`kind\`（bars、time、instruments、marks、fundingIntervals、funding）。
   外部策略用 \`executor.subscribe\` 订阅实时行情，bars 的 \`key.closedOnly: true\` 只收已收线帧，
-  通过 \`executor.list_events\` 读取对应订阅事件。
+  用 \`key.symbols\` 批量订阅时可改选 \`key.boundariesOnly: true\`，接收每个标的的首帧与终帧。
+  用 \`executor.list_inbox\` 确认 accepted，再从 \`executor.list_events\` 读取每组的 \`data.frames\`。
 
 ## 0. 先把面板打开（第一步就要做）
 

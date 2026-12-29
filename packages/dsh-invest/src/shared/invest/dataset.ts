@@ -102,6 +102,8 @@ export interface DatasetVersionDeclaration {
 export type DatasetDelivery = 'latest' | 'journal';
 
 export interface DatasetProvider {
+  /** Opt in only for public feeds that need no caller-supplied parameters or credentials. */
+  readonly strategyPublic?: boolean;
   /** `<plugin>:<local>`，见 {@link isDatasetId}。 */
   readonly id: string;
   /**

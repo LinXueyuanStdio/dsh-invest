@@ -27,9 +27,12 @@ market.on('connection', (socket, request) => {
         const time = Math.floor(now / 60000) * 60000 - 60000;
         if (lastBar.get(stream) === time) continue;
         lastBar.set(stream, time);
-        for (const closed of [false, true]) {
-          const data = {e:'kline', s:symbol, E:now, k:{s:symbol, t:time, T:time+59999, i:'1m', x:closed,
-            o:price,h:price,l:price,c:price,v:'500',q:'600',n:10,V:'150',Q:'160'}};
+        for (const [offset, closed] of [[0, false], [0, true], [60000, false], [60000, false]]) {
+          // The second, illiquid instrument has not traded since the boundary.
+          if (offset && symbol === 'TRUTHUSDT') continue;
+          const start = time + offset;
+          const data = {e:'kline', s:symbol, E:now, k:{s:symbol, t:start, T:start+59999, i:'1m', x:closed,
+            o:price,h:price,l:price,c:price,v:'500',q:'601',n:10,V:'150',Q:'160'}};
           socket.send(JSON.stringify({stream,data}));
         }
         continue;

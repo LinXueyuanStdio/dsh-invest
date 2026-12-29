@@ -30,7 +30,7 @@ import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
 import { createBinanceCoinmPaperExecutor } from './host/binance-coinm-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { createBinanceOnlineFunding } from './host/binance-online-funding.ts';
-import { usdmMarketDataset } from './host/usdm-market.ts';
+import { usdmMarketDataset, usdmSettlements } from './host/usdm-market.ts';
 import { createBinancePaperPublic } from './host/binance-paper-public.ts';
 import { createBinancePaperAccountData } from './host/binance-paper-account.ts';
 import { BINANCE_CREDENTIAL_FIELDS, createBinanceExchange } from './host/binance-exchange.ts';
@@ -478,6 +478,7 @@ export function apply(ctx: InvestHostCtx): void {
       { ...createTopTickersDataset(), plugin: PLUGIN_NAME },
       { ...longShort, plugin: PLUGIN_NAME },
       { ...createPremiumIndexDataset(), plugin: PLUGIN_NAME },
+      { ...usdmSettlements, plugin: PLUGIN_NAME },
       { ...usdmMarketDataset(false), plugin: PLUGIN_NAME },
       { ...usdmMarketDataset(true), plugin: PLUGIN_NAME },
     ]);

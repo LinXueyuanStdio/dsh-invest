@@ -26,6 +26,26 @@ function tickerOf(row: Record<string, unknown>) {
   return ticker;
 }
 
+/** Actual settlements, not the estimated rate on the mark-price stream. */
+export const usdmSettlements: DatasetProvider = {
+  id: 'binance:usdm-settlements',
+  title: { zh: 'U 本位最近资金费率结算', en: 'USDⓈ-M latest funding settlements' },
+  strategyPublic: true,
+  minIntervalMs: 60_000,
+  async read({ port }) {
+    const page = await readJson(port, FUTURES_BASE + '/fapi/v1/fundingRate?limit=1000');
+    const rates: Record<string, { time: number; rate: number }> = Object.create(null);
+    for (const row of rows(page).map(record)) {
+      const symbol = tickerOf(row);
+      const time = numberOf(row['fundingTime']);
+      if (!rates[symbol] || rates[symbol]!.time < time) {
+        rates[symbol] = { time, rate: numberOf(row['fundingRate']) };
+      }
+    }
+    return { rates };
+  },
+};
+
 /** Public data shared by on-demand reads and the dataset subscription hub. */
 export function usdmMarketDataset(testnet: boolean): DatasetProvider {
   const origin = testnet ? FUTURES_TESTNET_BASE : FUTURES_BASE;

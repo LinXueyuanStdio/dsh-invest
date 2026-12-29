@@ -4816,7 +4816,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const compose = hostForSubscriptions?.composeOf(executorSessionId);
       if (!compose) throw new Error('session is not attached');
       await compose.append(event);
-    });
+    }, dataset => investRuntime.datasetOf(dataset)?.strategyPublic === true);
     const subscriptionPortOf = (executorSessionId: string) => ({
       async open(input: {
         agentSessionId: string; kind: string; key: unknown; subscriptionId?: string;

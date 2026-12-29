@@ -92,7 +92,19 @@ REST 用 `GET /dsh-invest/executor-sessions/{executorSessionId}/market`，将 `a
 
 实时行情用 `executor.subscribe`，例如 `{"kind":"bars","key":{"venue":"binance","family":"perp","contract":{"margin":"linear","settle":"USDT"},"symbol":"BTCUSDT","timeframe":"15m","closedOnly":true}}`。策略提交时携带唯一的 `actionId`，按返回的 `subscriptionId` 在 `executor.list_events` 中筛选 `plugin:strategy-market`，结束后调用 `executor.unsubscribe`。先用 `executor.list_inbox` 按 `actionId` 查到最终的 `accepted`，入队时的 ID 仅用于关联。只在当前订阅下游过滤未收线帧，其他消费者仍可接收盘中更新。上游确认收线时为 `meta.closed`，轮询源跨入下一根后投递上一根最后快照时为 `meta.inferredClose`。订阅随宿主停止，重启后需重新订阅。
 
-JointQuant 的 `scripts/dsh_invest_trading.py` 只订阅基准合约作为收线通知。启动预热、全体合约逐轮补齐和漏帧恢复用 `executor.read_market`，决策前校验交易所时间和数据完整性。REST 路径仍用资源名，如 `GET /actions`、`GET /market`、`GET /events`，对应的动作名为 `executor.list_actions`、`executor.read_market`、`executor.list_events`。
+JointQuant 的 `scripts/dsh_invest_trading.py` 从配置和市场状态选出全部可交易标的，用 `executor.subscribe` 持续订阅。按工作区和行情身份复用 MuxBroker、InvestHub 和 Provider 连接。完整轮次只读订阅事件和账户快照。`executor.read_market` 仅用于启动预热和修补缺失数据。
+
+```json
+{"kind":"bars","key":{"venue":"binance","family":"perp","contract":{"margin":"linear","settle":"USDT"},"symbols":["BTCUSDT","ETHUSDT"],"timeframe":"15m","boundariesOnly":true}}
+```
+
+- 每组使用一个 `subscriptionId`，最多 512 个不同标的。批量使用 `symbols`，开启 `boundariesOnly` 或 `closedOnly` 二选一。按组退订，不影响其他订阅者。
+- 批量结果在 `plugin:strategy-market` 的 `data.frames`，每帧携带 `symbol`，单个标的仍用 `data.payload`。按 `seq` 读取连续区间，每页跨度至多 200，避免尾页截断。按标的和开盘时间去重，保留 `meta.first` 的开盘价和 `meta.closed` 的完整终帧。
+- 已结算资金费率用 `{"kind":"dataset","key":{"dataset":"binance:usdm-settlements"}}`，由 DatasetHub 共享读取。该接入点只接受 Provider 明确开放的无参公开数据集。
+- 默认等待所有标的的真实开盘价。像 347 一样在 `generate_signals` 显式声明可选关键字参数 `resolve_open` 的策略，收到全部终帧后即可计算。当前行没有成交的标的开盘价为 NaN。要用时调用 `resolve_open(symbol)`，由客户端等待订阅首帧，超过执行窗口则放弃本轮。信号确认后，下单也必须有真实开盘价。
+- Paper 验收检查本轮收线数、开盘数、补缺标的数及决策延迟。正式脚本沿用已有持仓与委托对账，未完成的 K 线仅暴露开盘价。
+
+REST 路径仍用资源名，如 `GET /actions`、`GET /market`、`GET /events`，对应的动作名为 `executor.list_actions`、`executor.read_market`、`executor.list_events`。
 
 ## 运行、断线和协同
 

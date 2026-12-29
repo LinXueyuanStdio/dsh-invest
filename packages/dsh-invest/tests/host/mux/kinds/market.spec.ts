@@ -115,6 +115,61 @@ test('策略共享同一条 Hub 订阅，收线过滤与退订按实例隔离', 
   expect(stop).toHaveBeenCalledTimes(1);
 });
 
+test('组合订阅共享重叠标的，合并首帧和终帧并隔离每组的退订', async () => {
+  const { hub, calls, stop } = fakeHub();
+  const broker = createMuxBroker({ plan: createMarketPlanners({ hub, familyOf: () => 'spot' }).get('bars')!, graceMs: 0 });
+  const events: unknown[] = [];
+  const market = createStrategyMarket('workspace', request => broker.subscribe(request), async (_, event) => {
+    events.push(event.data);
+  });
+  const execute = market.forSession('paper');
+  const subscribe = (strategySessionId: string, symbols: string[]) => execute({
+    actor: 'strategy', strategySessionId, name: 'subscribe', actionId: strategySessionId,
+    admission: 'next-step', target: { kind: 'compose' },
+    args: { kind: 'bars', key: { venue: 'example', timeframe: '15m', symbols, boundariesOnly: true } },
+  });
+  try {
+    expect((await subscribe('duplicate', ['A', 'A'])).status).toBe('rejected');
+    expect((await subscribe('one', ['A', 'B'])).status).toBe('accepted');
+    expect((await subscribe('two', ['B', 'C'])).status).toBe('accepted');
+    expect(calls).toHaveLength(3);
+    const shared = calls.find(entry => entry.request.series.symbol === 'B')!.sink;
+    for (const close of [1, 2]) shared.push({ payload: { time: 0, close } });
+    shared.push({ payload: { time: 0, close: 3 }, closed: true });
+    shared.push({ payload: { time: 0, close: 4 }, closed: true });
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    const frames = [
+      { symbol: 'B', payload: { close: 1 }, meta: { first: true } },
+      { symbol: 'B', payload: { close: 3 }, meta: { closed: true } },
+    ];
+    expect(events).toMatchObject([{ strategySessionId: 'one', frames }, { strategySessionId: 'two', frames }]);
+    market.close('paper', 'one');
+    shared.push({ payload: { time: 1, close: 5 } });
+    await vi.waitFor(() => expect(events).toHaveLength(3));
+    expect(events[2]).toMatchObject({ strategySessionId: 'two', frames: [{ symbol: 'B', payload: { close: 5 } }] });
+  } finally {
+    market.close();
+    await broker.dispose();
+  }
+  expect(stop).toHaveBeenCalledTimes(3);
+});
+
+test('策略只能订阅明确公开且无参数的数据集', async () => {
+  const open = vi.fn(async () => ({ stop() {} }));
+  const market = createStrategyMarket('workspace', open, async () => {}, name => name === 'example:public');
+  const subscribe = (key: unknown) => market.forSession('paper')({
+    actor: 'strategy', strategySessionId: 'reader', actionId: 'request', name: 'subscribe',
+    admission: 'next-step', target: { kind: 'compose' }, args: { kind: 'dataset', key },
+  });
+  for (const key of [{ dataset: 'example:private' }, { dataset: 'example:public', scene: true },
+    { dataset: 'example:public', params: { credential: 'private' } }]) {
+    expect((await subscribe(key)).status).toBe('rejected');
+  }
+  expect((await subscribe({ dataset: 'example:public' })).status).toBe('accepted');
+  expect(open).toHaveBeenCalledTimes(1);
+  market.close();
+});
+
 describe('key 归一', () => {
   test('family 缺省时按 venue 声明补；没声明就拒', () => {
     expect(normalizeMarketKey(

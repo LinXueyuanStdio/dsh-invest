@@ -14,12 +14,14 @@ export function marketSubscriptionId(executorSessionId: string, actionId: string
 interface Owner {
   executorSessionId: string;
   strategySessionId: string;
+  topics: number;
   stop(): void;
 }
 
 /** Market subscriptions are attached to the host lifetime. Reopen after host restart. */
 export function createStrategyMarket(workspace: string, open: MuxOpener,
-  append: (executorSessionId: string, event: PendingExecutorEvent) => Promise<void>) {
+  append: (executorSessionId: string, event: PendingExecutorEvent) => Promise<void>,
+  publicDataset: (dataset: string) => boolean = () => false) {
   const active = new Map<string, Owner>();
   function close(executorSessionId?: string, strategySessionId?: string) {
     for (const owner of active.values()) {
@@ -45,20 +47,33 @@ export function createStrategyMarket(workspace: string, open: MuxOpener,
       }
       const kind = args['kind'];
       const key = args['key'];
-      if (call.name !== 'subscribe' || typeof kind !== 'string' || !isKindId(kind) || !publicKinds.has(kind)
+      if (call.name !== 'subscribe' || typeof kind !== 'string' || !isKindId(kind) || (!publicKinds.has(kind) && kind !== 'dataset')
         || !key || typeof key !== 'object' || Array.isArray(key) || 'credential' in key) return reject('unsupported');
+      if (kind === 'dataset' && (Object.keys(key).length !== 1 || !('dataset' in key) ||
+        typeof key.dataset !== 'string' || !publicDataset(key.dataset))) return reject('unsupported');
       const closedOnly = kind === 'bars' && 'closedOnly' in key && key.closedOnly === true;
-      const bar: BarCloseState<{ payload: unknown; meta?: Parameters<MuxSink['push']>[1] }> = {};
+      const boundariesOnly = kind === 'bars' && 'boundariesOnly' in key && key.boundariesOnly === true;
+      const symbols = 'symbols' in key ? key.symbols : undefined;
+      if (symbols !== undefined && (kind !== 'bars' || 'symbol' in key ||
+        !Array.isArray(symbols) || !symbols.length || symbols.length > 512 ||
+        symbols.some(symbol => typeof symbol !== 'string' || !symbol.trim() || symbol !== symbol.trim()) ||
+        new Set(symbols).size !== symbols.length || !(closedOnly || boundariesOnly))) return reject('bad-symbols');
+      if (closedOnly && boundariesOnly) return reject('bad-bar-mode');
+      const group = symbols as string[] | undefined;
+      const topics = group?.length ?? 1;
       const subscriptionId = marketSubscriptionId(executorSessionId, call.actionId);
-      if (active.has(subscriptionId) || active.size >= 256) return reject('subscription-limit');
+      if (active.has(subscriptionId) || active.size >= 256 ||
+        Array.from(active.values()).reduce((sum, entry) => sum + entry.topics, topics) > 2048) return reject('subscription-limit');
       const controller = new AbortController();
-      let handle: MuxHandle | undefined;
+      const handles: MuxHandle[] = [];
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const owner = {
-        strategySessionId, executorSessionId,
+        strategySessionId, executorSessionId, topics,
         stop() {
           active.delete(subscriptionId);
           controller.abort();
-          handle?.stop();
+          clearTimeout(timer);
+          for (const handle of handles) handle.stop();
         },
       };
       active.set(subscriptionId, owner);
@@ -70,7 +85,8 @@ export function createStrategyMarket(workspace: string, open: MuxOpener,
         writing = true;
         try {
           while (pending.length && !controller.signal.aborted) {
-            const data = { strategySessionId, subscriptionId, kind, ...pending.shift()! };
+            const entry = group ? { frames: pending.splice(0, 32) } : pending.shift()!;
+            const data = { strategySessionId, subscriptionId, kind, ...entry };
             await append(executorSessionId, { v: 2, type: 'plugin:strategy-market', ignorable: true, data });
           }
         } catch {
@@ -81,33 +97,64 @@ export function createStrategyMarket(workspace: string, open: MuxOpener,
       }
       function push(frame: Record<string, unknown>) {
         if (controller.signal.aborted) return false;
-        if (pending.length >= 64) {
+        if (pending.length >= Math.max(64, topics * 4)) {
           pending.splice(0, pending.length, { code: 'overflow' });
           return false;
         }
         if (!journal && 'payload' in frame && pending.length && 'payload' in pending.at(-1)!) pending.pop();
         pending.push(frame);
-        if (!writing) void flush();
+        if (!writing && !timer) {
+          if (!group) void flush();
+          else timer = setTimeout(() => { timer = undefined; void flush(); }, 20);
+        }
         return true;
       }
+      const attach = async (symbol?: string) => {
+        // Preserve the normal per-market identity so groups, charts and single readers share topics.
+        const topic = { ...key } as Record<string, unknown>;
+        delete topic['symbols'];
+        if (symbol) topic['symbol'] = symbol;
+        const bar: BarCloseState<{ payload: unknown; meta?: Parameters<MuxSink['push']>[1] }> = {};
+        let openedAt = -Infinity;
+        let lastDataset: string | undefined;
+        const emit = (entry: Record<string, unknown>) => push(symbol ? { symbol, ...entry } : entry);
+        const handle = await open({ workspace, kind,
+          key: topic, signal: controller.signal, sink: {
+            push(payload, meta) {
+              if (kind === 'dataset') {
+                if (meta?.stale) return true;
+                const current = JSON.stringify(payload);
+                if (current === lastDataset) return true;
+                lastDataset = current;
+              }
+              const frame = { payload, ...(meta && { meta }) };
+              if (!closedOnly && !boundariesOnly) return emit(frame);
+              const time = barTimeOf(payload);
+              if (time === undefined) return meta?.closed ? emit(frame) : true;
+              if (boundariesOnly) {
+                // Only the opening price is final on the first update. Never infer a missing close.
+                if (meta?.closed) {
+                  if (time <= (bar.lastTime ?? -Infinity)) return true;
+                  bar.lastTime = time;
+                  return emit(frame);
+                }
+                if (time <= Math.max(openedAt, bar.lastTime ?? -Infinity)) return true;
+                openedAt = time;
+                return emit({ payload, meta: { ...meta, first: true } });
+              }
+              const ready = takeClosedBar(bar, time, frame, meta?.closed === true);
+              if (!ready || ready === 'coalesced') return true;
+              return ready.meta?.closed ? emit(ready) : emit({ ...ready, meta: { ...ready.meta, inferredClose: true } });
+            },
+            error: code => { emit({ code }); }, status: status => { emit({ status }); },
+          } });
+        if (controller.signal.aborted) handle.stop();
+        else handles.push(handle);
+      };
       try {
-        handle = await open({ workspace, kind, key, signal: controller.signal, sink: {
-          // Filter per downstream consumer. The shared subscription still delivers intrabar updates.
-          push(payload, meta) {
-            const frame = { payload, ...(meta && { meta }) };
-            if (!closedOnly) return push(frame);
-            const time = barTimeOf(payload);
-            if (time === undefined) return meta?.closed ? push(frame) : true;
-            const ready = takeClosedBar(bar, time, frame, meta?.closed === true);
-            if (!ready || ready === 'coalesced') return true;
-            return ready.meta?.closed ? push(ready) : push({ ...ready, meta: { ...ready.meta, inferredClose: true } });
-          },
-          error: code => { push({ code }); }, status: status => { push({ status }); },
-        } });
-        if (controller.signal.aborted) {
-          handle.stop();
-          return reject('closed');
-        }
+        if (group) await Promise.all(group.map(attach));
+        else await attach();
+        if (controller.signal.aborted) return reject('closed');
         return { status: 'accepted', data: { subscriptionId } };
       } catch {
         owner.stop();

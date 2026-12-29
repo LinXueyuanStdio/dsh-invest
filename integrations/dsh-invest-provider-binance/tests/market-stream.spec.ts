@@ -53,6 +53,50 @@ async function nextFrame(iterator: AsyncIterator<unknown>): Promise<unknown> {
   return result.value;
 }
 
+it('合并成组的增量订阅并抵消同一批中取消的频道', async () => {
+  const socket = new FakeSocket();
+  const connect = connectBinanceMarketStream(binanceStreams().futures, () => '1');
+  const driver = await connect(init([spec('bars', 'BTCUSDT')], socket));
+  socket.open();
+  await driver.ready;
+  const topics = ['ETHUSDT', 'BNBUSDT', 'SOLUSDT'].map(symbol => spec('bars', symbol));
+  for (const topic of topics) driver.subscribe(topic);
+  driver.unsubscribe!(topics[1]!);
+  await vi.waitFor(() => expect(socket.sent).toHaveLength(1));
+  expect(socket.sent).toMatchObject([{ method: 'SUBSCRIBE', params: ['ethusdt@kline_1m', 'solusdt@kline_1m'] }]);
+  await driver.close();
+});
+
+it('重连时分批恢复所有频道，复用同一条连接，关闭后停止发送', async () => {
+  const socket = new FakeSocket();
+  const urls: string[] = [];
+  const topics = Array.from({ length: 171 }, (_, index) => spec('bars', 'X' + index + 'USDT'));
+  const connect = connectBinanceMarketStream(binanceStreams().futures, () => '1');
+  vi.useFakeTimers();
+  try {
+    const driver = await connect({
+      ...init(topics, socket), openSocket: async url => { urls.push(url); return socket; },
+    });
+    socket.open();
+    await driver.ready;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(urls).toHaveLength(1);
+    const initial = new URL(urls[0]!).searchParams.get('streams')!.split('/');
+    const changes = socket.sent as { method: string; params: string[] }[];
+    expect(changes.length).toBeLessThan(5);
+    expect(changes.every(change => change.method === 'SUBSCRIBE')).toBe(true);
+    expect([...initial, ...changes.flatMap(change => change.params)])
+      .toEqual(topics.map(topic => topic.series.symbol.toLowerCase() + '@kline_1m'));
+    const sent = socket.sent.length;
+    driver.unsubscribe!(topics[0]!);
+    await driver.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(socket.sent).toHaveLength(sent);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe('Binance 公开行情通道', () => {
   it('USDⓈ-M 按分流路径拼 URL：常规行情走 /market，高频盘口走 /public', async () => {
     const marketSocket = new FakeSocket();
@@ -327,7 +371,9 @@ it('模拟盘在已有订阅上追加逐笔通道，释放时只退订它自己�
   await driver.ready;
   const trades = spec('trades', 'BTCUSDT', { series });
   driver.subscribe(trades);
+  await vi.waitFor(() => expect(socket.sent).toHaveLength(1));
   driver.unsubscribe!({ ...trades });
+  await vi.waitFor(() => expect(socket.sent).toHaveLength(2));
   expect(socket.sent).toMatchObject([
     { method: 'SUBSCRIBE', params: ['btcusdt@aggTrade'] },
     { method: 'UNSUBSCRIBE', params: ['btcusdt@aggTrade'] },
