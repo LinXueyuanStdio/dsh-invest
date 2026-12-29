@@ -254,8 +254,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       await expect(page.locator('[data-approval-panel]')).toHaveCount(0, { timeout: 20_000 });
       await openDockTab(page, 'positions');
       const position = page.locator('[data-dock] [data-pos-row]').filter({ hasText: 'BTC/USDT' });
-      // 审批后宿主还需读取公开行情、资金费率并完成模拟撮合，不能把受理当作成交。
-      await expect(position).toBeVisible({ timeout: 90_000 });
+      await expect(position).toBeVisible({ timeout: 20_000 });
       await expect(position).toContainText('0.01');
 
       await page.locator('[data-view-tab="history"]').click();
@@ -272,7 +271,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       // 第一次审批后票据会回到目录第一行；真实用户会重新选回白名单里的标的。
       await pickTicketSymbol(page, 'BTC/USDT');
       // 审批后票据会按新的视图重挂，单位回到默认的 USDT；再切回币种。
-      await expect(second).toHaveAttribute('data-book', 'ready', { timeout: 60_000 });
+      await expect(second).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
       await second.locator('[data-ticket-type-select]').selectOption('limit');
       const secondUnit = second.locator('[data-ticket-unit]');
       await secondUnit.selectOption('coin');
@@ -294,7 +293,6 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     });
 
     await page.locator('[data-session-stop]').click();
-    // 停止时要等持仓快照和执行器收尾，收到停止回报才算完成。
-    await expect(page.locator('[data-session-stop]')).toHaveCount(0, { timeout: 75_000 });
+    await expect(page.locator('[data-session-stop]')).toHaveCount(0, { timeout: 20_000 });
   });
 });

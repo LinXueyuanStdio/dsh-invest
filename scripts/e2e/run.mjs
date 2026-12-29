@@ -688,7 +688,7 @@ async function main() {
       preloads.push('fixtures/install-pine-futures.mjs');
     }
     if (suites.some(path => /^e2e\/journey(?:\/?$|\/13-workbench-states)/.test(path))) {
-      preloads.push('backtest/feed-socket.mjs');
+      preloads.push('backtest/public-feed.mjs?journey');
     }
     const imports = preloads.map(path => '--import=' + new URL('../../e2e/' + path, import.meta.url).href);
     dshProcess = startDsh({

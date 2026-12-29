@@ -1,8 +1,18 @@
 import './feed-socket.mjs';
 // Only replace upstream public HTTP responses in the isolated DSH child. No account or order mocks.
 const upstream = globalThis.fetch;
+// 旅程只重放与 feed-socket 配对的合约行情和模拟盘读取的现货交易规则。
+const journey = new URL(import.meta.url).searchParams.has('journey');
+const publicPaths = new Set(['exchangeInfo', 'time', 'fundingInfo', 'fundingRate', 'premiumIndex', 'depth', 'ticker/price', 'klines']);
 globalThis.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input.url ?? input.href);
+  if (journey) {
+    const spotRules = url.origin === 'https://api.binance.com' && url.pathname === '/api/v3/exchangeInfo';
+    const futuresData = url.origin === 'https://fapi.binance.com' && url.pathname.startsWith('/fapi/v1/')
+      && publicPaths.has(url.pathname.slice('/fapi/v1/'.length));
+    if ((!spotRules && !futuresData) || (init?.method ?? input.method ?? 'GET') !== 'GET'
+      || (url.searchParams.has('symbol') && url.searchParams.get('symbol') !== 'BTCUSDT')) return upstream(input, init);
+  }
   if (['localhost','127.0.0.1','[::1]'].includes(url.hostname)) return upstream(input, init);
   if (!url.hostname.endsWith('.binance.com') || (init?.method ?? 'GET') !== 'GET') throw Error('offline paper fixture');
   const symbol = url.searchParams.get('symbol') ?? 'BTCUSDT';
