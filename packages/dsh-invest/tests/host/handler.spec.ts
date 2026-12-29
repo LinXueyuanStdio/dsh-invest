@@ -9,7 +9,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   INVEST_API_VERSION,
   ROUTE_INDEX,
@@ -708,6 +708,9 @@ describe('apply 的接线', () => {
   } {
     const routes: Array<{ kind: string; path: string; handler: Handler }> = [];
     const cleanups: Array<() => void> = [];
+    onTestFinished(() => {
+      for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+    });
     const provided = new Map<string, unknown>();
     const webServer = options.webServer === undefined
       ? { register(route: { kind: string; path: string; handler: Handler }) { routes.push(route); return () => { /* 撤销 */ }; } }
@@ -750,9 +753,7 @@ describe('apply 的接线', () => {
     expect(routes).toHaveLength(1);
     expect(routes[0]?.kind).toBe('prefix');
     expect(routes[0]?.path).toBe(ROUTE_PREFIX);
-    // 交易动作、详情动作、设置动作、图表文档动作、回测动作、目录动作、行情动作各一条,再加上 dataset hub/reader、
-    // scene 账本、执行会话 API、消息中心与最后那条清理链。
-    expect(cleanups).toHaveLength(19);
+    expect(cleanups).toHaveLength(20);
   });
 
   test('把宿主动作注册表提供为 investActions,子插件注册的动作就在清单里', () => {
@@ -776,7 +777,7 @@ describe('apply 的接线', () => {
   test('storageDomain 缺席:不登记存储 effect,但 health 里说得出"服务还没到"', () => {
     const { ctx, routes, cleanups } = makeCtx();
     apply(ctx);
-    expect(cleanups).toHaveLength(19);
+    expect(cleanups).toHaveLength(20);
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toEqual({
       state: 'uninitialized',
@@ -803,9 +804,7 @@ describe('apply 的接线', () => {
       },
     });
     apply(ctx);
-    // 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 目录动作 + 行情动作 + dataset hub/reader + scene 账本 + 执行会话 API + 消息中心 + 路由 + 存储;
-    // 顺序是 apply 里的注册顺序。
-    expect(cleanups).toHaveLength(20);
+    expect(cleanups).toHaveLength(21);
     // 打开是异步的(inject 回调是同步的,所以不等它 —— 等它会把激活链变成
     // 一个会 pending 的异步边界)。
     await new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -817,7 +816,7 @@ describe('apply 的接线', () => {
       lastWriteError: null,
     });
     // 存储 effect 的清理会关掉 domain；不依赖具体下标，全部撤一遍。
-    for (const cleanup of cleanups) cleanup?.();
+    for (const cleanup of cleanups.splice(0).reverse()) cleanup();
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     expect(closed).toBe(1);
   });
@@ -826,7 +825,7 @@ describe('apply 的接线', () => {
     const { ctx, routes, cleanups } = makeCtx({ storageDomain: { open: 1 } });
     expect(() => apply(ctx)).not.toThrow();
     // 形状不符也算"服务在场"⇒ 回调跑了 ⇒ 存储 effect 登记了;打开会降级。
-    expect(cleanups).toHaveLength(20);
+    expect(cleanups).toHaveLength(21);
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toMatchObject({ state: 'unavailable' });
@@ -947,9 +946,8 @@ describe('apply 的接线', () => {
     };
     expect(() => apply(ctx as never)).not.toThrow();
     expect(routes).toHaveLength(1);
-    // 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 目录动作 + 行情动作 + dataset hub/reader
-    // + 消息中心 + 路由清理链(存储那条线断了)。
-    expect(cleanups).toHaveLength(18);
+    expect(cleanups).toHaveLength(19);
+    for (const cleanup of cleanups.reverse()) cleanup();
   });
 
   test('skills 服务在场时 apply 注册交易 playbook', () => {
@@ -1084,7 +1082,10 @@ describe('自选接线', () => {
 
   test('provide 抛错时 apply 不抛(服务提供失败只少一个能力面)', () => {
     const ctx = {
-      effect() { /* 无 */ },
+      effect(fn: () => (() => void) | void) {
+        const off = fn();
+        if (off) onTestFinished(off);
+      },
       inject() { return { dispose() { /* 无 */ } }; },
       provide() { throw new Error('already provided'); },
     };
@@ -1095,13 +1096,11 @@ describe('自选接线', () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-wl-apply-'));
     const home = await mkdtemp(join(tmpdir(), 'dsh-wl-home-'));
     const previousWorkspace = process.env.DSH_INVEST_WORKSPACE;
-    const previousHome = process.env.HOME;
     const previousDshHome = process.env.DSH_HOME;
     process.env.DSH_INVEST_WORKSPACE = root;
-    process.env.HOME = home;
-    delete process.env.DSH_HOME;
+    process.env.DSH_HOME = join(home, '.dsh');
+    const { ctx, routes, cleanups } = makeApplyCtx();
     try {
-      const { ctx, routes } = makeApplyCtx();
       apply(ctx);
       const handler = routes[0]!.handler;
       // 工作区 GET:建文件并返回空文档。
@@ -1143,8 +1142,7 @@ describe('自选接线', () => {
     } finally {
       if (previousWorkspace === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previousWorkspace;
-      if (previousHome === undefined) delete process.env.HOME;
-      else process.env.HOME = previousHome;
+      for (const cleanup of cleanups.reverse()) cleanup();
       if (previousDshHome === undefined) delete process.env.DSH_HOME;
       else process.env.DSH_HOME = previousDshHome;
       await rm(root, { recursive: true, force: true });
@@ -1190,14 +1188,20 @@ function callAsync(
 
 /** 一个只提供 webServer 的 ctx(与 apply 段的 makeCtx 同形)。 */
 function makeApplyCtx(): {
+  cleanups: Array<() => void>;
   ctx: Parameters<typeof apply>[0];
   routes: Array<{ kind: string; path: string; handler: Handler }>;
 } {
   const routes: Array<{ kind: string; path: string; handler: Handler }> = [];
+  const cleanups: Array<() => void> = [];
   return {
     routes,
+    cleanups,
     ctx: {
-      effect() { /* 无 */ },
+      effect(fn: () => (() => void) | void) {
+        const off = fn();
+        if (off) cleanups.push(off);
+      },
       provide() { /* 无 */ },
       inject(deps: readonly string[], fn: (server: { get(name: string): unknown }) => void) {
         if (!deps.includes('webServer')) return { dispose() { /* 无 */ } };
