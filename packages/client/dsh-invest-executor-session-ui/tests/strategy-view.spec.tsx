@@ -251,7 +251,7 @@ it('shows a new API key once and confirms removal by key ID without copying the 
   } finally { page.unmount(); vi.unstubAllGlobals(); }
 });
 
-it.each(['zh', 'en'] as const)('copies ready-to-send key management prompts for the current session in %s', async locale => {
+it.each(['zh', 'en'] as const)('copies one complete key management prompt for the current session in %s', async locale => {
   const base = sessionView();
   const view = { ...base, accounts: base.accounts.slice(0, 1), executorSessionId: 'es_paper_prompt' };
   const writeText = vi.fn(async () => {});
@@ -260,18 +260,18 @@ it.each(['zh', 'en'] as const)('copies ready-to-send key management prompts for 
   try {
     await flush(() => (page.query('[data-strategies] > header button') as HTMLButtonElement).click());
     await flush(() => (page.query('[data-strategy-guide] summary') as HTMLElement).click());
-    for (const operation of ['create', 'list', 'delete']) {
-      const card = page.query(`[data-key-prompt="${operation}"]`)!;
-      const prompt = card.querySelector('p')!.textContent!;
-      expect(prompt).toContain('invest_action');
+    expect(page.queryAll('[data-key-prompt]')).toHaveLength(1);
+    expect(page.queryAll('[data-key-prompt] button')).toHaveLength(1);
+    const prompt = page.query('[data-key-prompt] p')!.textContent!;
+    expect(prompt).toContain('invest_action');
+    expect(prompt).toContain(view.executorSessionId);
+    for (const operation of ['list', 'create', 'delete']) {
       expect(prompt).toContain('executor.api_key.' + operation);
-      expect(prompt).toContain(view.executorSessionId);
-      if (operation === 'delete') {
-        expect(prompt).toContain('executor.api_key.list');
-        expect(prompt).toContain('keyId');
-      }
-      await flush(() => card.querySelector('button')!.click());
-      expect(writeText).toHaveBeenLastCalledWith(prompt);
     }
+    expect(prompt).toContain('keyId');
+    expect(prompt).toContain('apiKey');
+    await flush(() => (page.query('[data-key-prompt] button') as HTMLButtonElement).click());
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(prompt);
   } finally { page.unmount(); vi.unstubAllGlobals(); }
 });

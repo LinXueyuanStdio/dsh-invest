@@ -45,6 +45,8 @@ export function StrategyGuide({ view, t }: { view: ExecutorSessionView; t: Trans
   const conflict = linked && (linked.strategyId !== strategyId || linked.version !== version || linked.expectedMode !== mode);
   const error = !addressValid ? 'badOrigin' : !instanceValid ? 'badInstance'
     : !validPart(strategyId) || !validPart(version) ? 'badVersion' : conflict ? 'conflict' : undefined;
+  const keyPromptTitle = t('executor.strategy.keyPromptTitle');
+  const keyPrompt = t('executor.strategy.keyPrompt', { executorSessionId });
   const sample = error ? '' : connectionSample(transport, origin, executorSessionId, strategy, t('executor.strategy.sample'));
   return (
     <div data-strategy-guide="">
@@ -60,19 +62,13 @@ export function StrategyGuide({ view, t }: { view: ExecutorSessionView; t: Trans
       <details>
         <summary>{t('executor.strategy.configure')}</summary>
         <p>{t('executor.strategy.keyActions')}</p>
-        {(['create', 'list', 'delete'] as const).map(operation => {
-          const label = t(`executor.strategy.${operation}Prompt`);
-          const prompt = t(`executor.strategy.${operation}Request`, { executorSessionId });
-          return (
-            <div key={operation} data-key-prompt={operation}>
-              <header>
-                <b>{label}</b>
-                <CopyButton t={t} label={label} value={prompt} />
-              </header>
-              <p>{prompt}</p>
-            </div>
-          );
-        })}
+        <div data-key-prompt="">
+          <header>
+            <b>{keyPromptTitle}</b>
+            <CopyButton t={t} label={keyPromptTitle} value={keyPrompt} />
+          </header>
+          <p>{keyPrompt}</p>
+        </div>
         <p>{t('executor.strategy.encryption')}</p>
       </details>
       <section>
