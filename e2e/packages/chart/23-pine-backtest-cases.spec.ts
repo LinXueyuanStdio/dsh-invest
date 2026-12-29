@@ -1,7 +1,9 @@
 /**
  * Pine 回测面板的多条真实用例：无输入策略、参数两次运行、指标运行记录、语法错误。
  */
-import { writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { hostAction } from '../../support/host-action.ts';
 import { openChartSlug, seedPlainChart } from '../../support/chart.ts';
@@ -95,7 +97,7 @@ async function orderFlowWindow() {
       return { time, count: ticks.length, buy, sell, delta: buy - sell, open: Number(ticks[0]?.price) };
     });
     if (flow.some(row => !row.count || Math.abs(row.delta) < 1e-8)) continue;
-    return { base, url, start, end, minute, rows, flow };
+    return { base, url, start, end, rows, flow };
   }
   throw new Error('Binance 最近 1000 笔成交无法提供连续 5 根完整且有方向的分钟线');
 }
@@ -124,6 +126,31 @@ const INPUT_STRATEGY = [
   'if bar_index % length == 10',
   '    strategy.close("L")',
 ].join('\n');
+
+async function runFlow(page: Page, panel: Locator, source: string, start: number, end: number, screenshot: string) {
+  const minute = 60_000;
+  await replaceSource(page, panel, source);
+  await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
+
+  await resizeDrawer(page, panel, -280);
+  const utc = (ms: number) => new Date(ms).toISOString().slice(0, 16);
+  const dates = panel.locator('.dsh-invest-pine-range-dates input');
+  await dates.first().fill(utc(start));
+  await dates.last().fill(utc(end - minute));
+  await expect(dates.first()).toHaveValue(utc(start));
+  await expect(dates.last()).toHaveValue(utc(end - minute));
+  await page.locator('.dsh-invest-chart-root').screenshot({ path: screenshot });
+  const stage = page.waitForResponse(res => res.request().method() === 'POST' && res.url().endsWith('/backtests'), { timeout: 120_000 });
+  await runTop(page, panel);
+  const reply = await stage;
+  expect(reply.request().postDataJSON()).toMatchObject({ source, from: start, to: end - 1 });
+  expect(reply.ok(), await reply.text()).toBe(true);
+  const history = panel.getByTestId('pine-history-row');
+  await expect(history).toHaveCount(1, { timeout: 40_000 });
+  const run = await history.getAttribute('data-name');
+  expect(run).toBeTruthy();
+  return { history, run: run! };
+}
 
 test.describe('Pine 回测面板用例', () => {
   test.beforeEach(async ({ page }) => {
@@ -235,7 +262,7 @@ test.describe('Pine 回测面板用例', () => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1600, height: 1050 });
     const chart = 'pine-flow-' + Date.now();
-    const { base, url, start, end, minute, rows, flow } = await orderFlowWindow();
+    const { base, url, start, end, rows, flow } = await orderFlowWindow();
     const panel = await openCase(page, { chart, ticker: base + '/USDT', timeframe: '1' });
     await panel.getByRole('button', { name: /Maximize|最大化/ }).click();
     const source = [
@@ -249,25 +276,7 @@ test.describe('Pine 回测面板用例', () => {
       'if bar_index % 2 == 1',
       '    strategy.close("Flow")',
     ].join('\n');
-    await replaceSource(page, panel, source);
-    await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
-
-    await resizeDrawer(page, panel, -280);
-    const utc = (ms: number) => new Date(ms).toISOString().slice(0, 16);
-    const dates = panel.locator('.dsh-invest-pine-range-dates input');
-    await dates.first().fill(utc(start));
-    await dates.last().fill(utc(end - minute));
-    await expect(dates.first()).toHaveValue(utc(start));
-    await expect(dates.last()).toHaveValue(utc(end - minute));
-    await page.locator('.dsh-invest-chart-root').screenshot({ path: testInfo.outputPath('footprint-script.png') });
-    const stage = page.waitForResponse(res => res.request().method() === 'POST' && res.url().endsWith('/backtests'), { timeout: 60_000 });
-    await runTop(page, panel);
-    const reply = await stage;
-    expect(reply.request().postDataJSON()).toMatchObject({ source, from: start, to: end - 1 });
-    expect(reply.ok(), await reply.text()).toBe(true);
-    const history = panel.getByTestId('pine-history-row');
-    await expect(history).toHaveCount(1, { timeout: 40_000 });
-    const run = await history.getAttribute('data-name');
+    const { history, run } = await runFlow(page, panel, source, start, end, testInfo.outputPath('footprint-script.png'));
     const result = await hostAction('chart.backtest.result', { chart, run });
     expect(result).toMatchObject({ ok: true, result: {
       mode: 'strategy', tradeCount: 2, equity: expect.any(Array),
@@ -296,6 +305,95 @@ test.describe('Pine 回测面板用例', () => {
     await expect(panel.locator('.dsh-invest-pine-trade tbody tr')).toHaveCount(2);
     await resizeDrawer(page, panel, 300);
     await page.locator('.dsh-invest-chart-root').screenshot({ path: testInfo.outputPath('footprint-trades.png') });
+  });
+
+  test('Binance 跨日逐笔归档从行情湖回放，四次订单流交易与官方分钟线一致', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: 1600, height: 1050 });
+    const chart = 'pine-archive-' + Date.now();
+    const start = Date.UTC(2025, 0, 14);
+    const end = Date.UTC(2025, 0, 16);
+    const minute = 60_000;
+    const panel = await openCase(page, { chart, ticker: 'AVAX/USDT', timeframe: '1' });
+    await panel.getByRole('button', { name: /Maximize|最大化/ }).click();
+    const source = [
+      '//@version=6',
+      'strategy("AVAX Daily Trades", initial_capital=10000000)',
+      'fp = request.footprint(1)',
+      'delta = na(fp) ? na : fp.delta()',
+      'plot(delta, "Buy volume - sell volume")',
+      'if not na(delta) and bar_index % 720 == 0',
+      '    strategy.entry("Flow", delta > 0 ? strategy.long : strategy.short, qty=math.abs(delta))',
+      'if bar_index % 720 == 60',
+      '    strategy.close("Flow")',
+    ].join('\n');
+    const { history, run } = await runFlow(page, panel, source, start, end, testInfo.outputPath('archive-script.png'));
+    await history.click();
+    await expect(panel.getByTestId('pine-result')).toContainText(/Equity|净值曲线/);
+    await expect(panel.locator('.dsh-invest-pine-result-title')).toHaveText('AVAX Daily Trades');
+    const root = page.locator('.dsh-invest-chart-root');
+    await root.screenshot({ path: testInfo.outputPath('archive-overview.png') });
+    await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Trades|成交/ }).click();
+    await expect(panel.locator('.dsh-invest-pine-trade tbody tr')).toHaveCount(4);
+    await resizeDrawer(page, panel, 300);
+    await root.screenshot({ path: testInfo.outputPath('archive-trades.png') });
+
+    const directory = join(process.env.DSH_E2E_HOME!, 'invest', 'lake', 'binance', 'spot', 'AVAXUSDT', 'trades');
+    const files = async () => Promise.all(['2025-01-14', '2025-01-15'].map(async day => {
+      const file = join(directory, day + '.zip');
+      const { size, mtimeMs } = await stat(file);
+      return { day, size, mtimeMs, sha256: createHash('sha256').update(await readFile(file)).digest('hex') };
+    }));
+    const archives = await files();
+    expect(archives.map(item => item.sha256)).toEqual([
+      'dc90df2e807b2936e2c74247cc5a1ac8475f4ac379a2b002a9372d9329cac822',
+      '84a844df851dd0ce4433ebd26396054a5481ab9b10ad56981962115891fd778e',
+    ]);
+    const storage = await hostAction('download.storage', {});
+    expect(storage).toMatchObject({ ok: true, result: {
+      bytes: { tradeArchives: archives[0]!.size + archives[1]!.size },
+      markets: expect.arrayContaining([expect.objectContaining({ venue: 'binance', marketType: 'spot', tradeDays: 2 })]),
+    } });
+    const reportOf = async (id: string) => JSON.parse(await readFile(
+      join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'backtest', id, 'result.json'), 'utf8'));
+    const report = await reportOf(run);
+    expect(report.source).toMatchObject({ rows: 2880, from: start, to: end - minute });
+    expect(report.equity).toHaveLength(2880);
+    expect(report.trades).toHaveLength(4);
+    // 独立核对 Binance K 线里的主动买入量、总量、成交笔数和开盘价。
+    const bars: number[][] = [];
+    for (let from = start; from < end; from += 1000 * minute) {
+      const url = 'https://data-api.binance.vision/api/v3/klines?symbol=AVAXUSDT&interval=1m&limit=1000'
+        + '&startTime=' + from + '&endTime=' + (end - 1);
+      const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+      expect(response.ok).toBe(true);
+      bars.push(...(await response.json() as unknown[][]).map(row => row.map(Number)));
+    }
+    expect(bars).toHaveLength(2880);
+    const ticks = bars.reduce((total, bar) => total + bar[8]!, 0);
+    expect(ticks).toBeGreaterThan(1000);
+    const signals = report.trades.map((trade: { qty: number; pnl: number }, i: number) => {
+      const index = i * 720;
+      const signal = bars[index]!;
+      const delta = signal[9]! * 2 - signal[5]!;
+      const entry = bars[index + 1]!;
+      const exit = bars[index + 61]!;
+      expect(trade.qty).toBeCloseTo(delta, 6);
+      expect(trade.pnl).toBeCloseTo(delta * (exit[1]! - entry[1]!), 5);
+      expect(trade).toMatchObject({ entryTime: entry[0], exitTime: exit[0], entryPrice: entry[1], exitPrice: exit[1] });
+      return { time: signal[0], delta };
+    });
+    const replay = await hostAction('chart.backtest.run', { chart, source, from: start, to: end - 1, waitMs: 60_000 });
+    expect(replay).toMatchObject({ ok: true, result: { status: 'done', run: expect.any(String) } });
+    const replayRun = (replay.result as { run: string }).run;
+    expect(replayRun).not.toBe(run);
+    const repeated = await reportOf(replayRun);
+    expect(repeated.trades).toEqual(report.trades);
+    expect(repeated.equity).toEqual(report.equity);
+    expect(await files()).toEqual(archives);
+    await writeFile(testInfo.outputPath('archive-report.json'), JSON.stringify({
+      chart, run, replayRun, source, archives, ticks, bars: report.source, signals, trades: report.trades, metrics: report.metrics,
+    }, null, 2));
   });
 
   test('回测区间:选择预设后结果设置记录区间', async ({ page }, testInfo) => {

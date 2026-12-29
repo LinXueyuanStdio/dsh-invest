@@ -121,6 +121,7 @@ import { createRouterQueryFacade } from './host/invest/feed-facade.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime, type InvestRuntime, type InvestStats } from './host/invest/runtime.ts';
 import { lakeStats } from './host/feed/lake-stats.ts';
+import { tradePages } from './host/lake/trades.ts';
 import { createLakeRuntime, type LakeRuntime } from './host/lake/index.ts';
 import { registerDownloadActions } from './host/lake/actions.ts';
 import { createVenueRegistry } from './host/lake/venues/registry.ts';
@@ -494,6 +495,7 @@ export type { ProviderConfigRegistry } from './host/invest/provider-config.ts';
 export type { EgressFetch, EgressResponse } from './host/feed/egress.ts';
 export type { FetchImpl, FetchJson, FetchJsonInit } from './host/feed/index.ts';
 /** 湖的 `BarPage` 是分页结果 `{ records, nextFrom }`；插件的 `HistoryFacet` 用 `InvestBarPage`（`{ bars }`）。 */
+export type { TradeArchive } from './shared/lake/driver.ts';
 export type { BarSource, BarPage, BarRequest, MarketCalendar, VenueErrorKind } from './host/lake/venues/types.ts';
 export type { VenueRegistry } from './host/lake/venues/registry.ts';
 export type { InvestLakeVenues, LakeDriverFactory } from './host/lake/venues/service.ts';
@@ -4217,7 +4219,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     });
 
   const paperFlow = createPaperOrderFlow(investHub, (venue) => investRuntime.streamOf(venue)?.caps.channels);
-  const scriptTrades = (root: string): TradeReader => async ({ venue, ticker, market }) => {
+  const scriptTrades = (root: string) => async ({ venue, ticker, market }: Parameters<TradeReader>[0]) => {
     const flow = await paperFlow.read(root, { venue, ticker, marketType: market ?? 'spot', exchange: venue }, 'trades');
     return flow?.trades ?? [];
   };
@@ -6858,15 +6860,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         root: investDir(root),
         scriptEngines: hostScriptEngines,
         feed: () => routerFeedFor({ cwd: root }),
-        async trades(query) {
-          // 回测优先使用 provider 的逐笔快照，不混合不同 ID 空间的实时流与历史成交。
-          const history = investRuntime.historyOf(query.venue);
-          if (history?.recentTrades) {
-            const port = await hubPortFor?.(root) ?? hubFallbackPort;
-            const rows = await history.recentTrades(query.ticker, query.market ?? 'spot', port);
-            if (rows !== undefined) return rows;
-          }
-          return scriptTrades(root)(query);
+        async trades(query, range) {
+          const recent = async () => {
+            const history = investRuntime.historyOf(query.venue);
+            if (history?.recentTrades) {
+              const port = await hubPortFor?.(root) ?? hubFallbackPort;
+              const rows = await history.recentTrades(query.ticker, query.market ?? 'spot', port);
+              if (rows !== undefined) return rows;
+            }
+            return scriptTrades(root)(query);
+          };
+          const lake = range && lakeRuntime?.deps();
+          return lake && range ? tradePages(lake, { ...query, ...range }, recent) : recent();
         },
         warn: (message) => { log.warn(message); },
         documents: async (slug) => {

@@ -174,7 +174,16 @@ export interface BarSource {
   classifyError(error: unknown): VenueErrorKind;
 }
 
-/** 一个交易所的驱动：K 线必需，资金费可选。 */
+export interface TradeArchive {
+  /** 交易所原生标的标识，亦为同市场湖目录的标的键。 */
+  symbol(ticker: string): string;
+  /** UTC 日分片与发布方的 SHA-256。尚未发布时返回 undefined。 */
+  download(symbol: string, day: string): Promise<{ bytes: Uint8Array; sha256: string } | undefined>;
+  /** 保留原始成交 ID、主动方向和同毫秒内的多笔成交，按时间升序分批返回。 */
+  decode(bytes: Uint8Array, dayStart: number): AsyncIterable<readonly import('../invest/stream.ts').StreamTrade[]>;
+}
+
+/** 一个交易所的驱动：K 线必需，资金费、逐笔可选。 */
 export interface VenueDriver {
   readonly id: string;
   readonly implementation?: string;
@@ -182,6 +191,7 @@ export interface VenueDriver {
   readonly kinds: readonly DataKind[];
   readonly bars: BarSource;
   readonly funding?: FundingSource;
+  readonly trades?: TradeArchive;
 }
 
 /** 一个交易时段的当地钟面。 */

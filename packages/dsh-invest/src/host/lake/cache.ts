@@ -34,6 +34,10 @@ interface Row {
 function ddl(): string {
   return `
     CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS trade_day(
+      venue TEXT NOT NULL, market TEXT NOT NULL, symbol TEXT NOT NULL, day TEXT NOT NULL, bytes INTEGER NOT NULL,
+      PRIMARY KEY(venue, market, symbol, day)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS series_state(
       series_id TEXT PRIMARY KEY,
       venue TEXT NOT NULL DEFAULT '', market_type TEXT NOT NULL DEFAULT '',
@@ -433,6 +437,15 @@ export function openLakeCache(options: Options): LakeCache {
       db.prepare(`INSERT OR REPLACE INTO series_part(series_id, file, segments, rows, bytes, mtime, indexed_at)
         VALUES(?,?,?,?,?,?,?)`)
         .run(seriesId, part.file, segmentsToJson(part.segments), part.rows, part.bytes, part.mtime, part.indexedAt);
+    },
+    indexTradeDay(venue, market, symbol, day, bytes) {
+      db.prepare('INSERT INTO trade_day (venue,market,symbol,day,bytes) VALUES (?, ?, ?, ?, ?) '
+        + 'ON CONFLICT DO UPDATE SET bytes=excluded.bytes WHERE trade_day.bytes<>excluded.bytes')
+        .run(venue, market, symbol, day, bytes);
+    },
+    tradeStorage() {
+      return db.prepare('SELECT venue, market, COUNT(*) AS days, SUM(bytes) AS bytes FROM trade_day GROUP BY venue, market')
+        .all().map(row => ({ venue: String(row.venue), marketType: String(row.market), days: Number(row.days), bytes: Number(row.bytes) }));
     },
     storageRows(): SeriesStorageRow[] {
       const rows = db.prepare(`

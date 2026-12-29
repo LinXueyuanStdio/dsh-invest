@@ -1,6 +1,6 @@
 import type { ScriptBar, ScriptMarket } from 'dsh-invest';
 import type { Context, Indicator, IProvider, ISymbolInfo, Kline, PeriodType } from 'pinets';
-import { footprintsOf } from '../shared/footprint.ts';
+import { footprintBuilder } from '../shared/footprint.ts';
 
 type Runtime = typeof import('pinets');
 
@@ -156,15 +156,25 @@ export function createProvider(runtime: Runtime, market: ScriptMarket, initial: 
       const wanted = windows.filter(b => b.openTime >= (from ?? 0) && b.openTime < (to ?? Infinity)
         && b.closeTime <= rows.at(-1)!.closeTime);
       try {
-        const trades = await market.trades?.(runtime.stripTickerModifier(symbol));
-        const result = footprintsOf(trades ?? [], wanted);
+        if (!wanted.length) return [];
+        const trades = await market.trades?.(runtime.stripTickerModifier(symbol), {
+          from: wanted[0]!.openTime, to: wanted.at(-1)!.closeTime,
+        });
+        const builder = footprintBuilder(wanted);
+        if (trades && Symbol.asyncIterator in trades) {
+          for await (const page of trades) builder.add(page);
+        } else builder.add(trades ?? []);
+        const result = builder.finish();
         // 逐笔窗口可能从某根 K 线中途开始。仅核对时间戳会漏掉这种截断。
         const volumes = new Map(result.map(b => [b.openTime,
           b.levels.reduce((sum, level) => sum + level.buyVolume + level.sellVolume, 0)]));
-        if (!result.length || wanted.some(bar => {
+        if (!result.length) throw unavailable('所选区间没有逐笔成交');
+        for (const bar of wanted) {
           const total = volumes.get(bar.openTime) ?? 0;
-          return bar.volume > 0 && Math.abs(total - bar.volume) > bar.volume * 1e-8;
-        })) throw unavailable('逐笔成交量未覆盖所需 K 线');
+          if (Math.abs(total - bar.volume) > bar.volume * 1e-8) {
+            throw unavailable('逐笔成交量未覆盖 K 线 ' + new Date(bar.openTime).toISOString());
+          }
+        }
         return result;
       } catch (error) {
         failure = unavailable(symbol + ' ' + tf + ' 订单流不可用 ' + String(error));

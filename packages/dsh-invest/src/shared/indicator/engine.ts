@@ -110,7 +110,7 @@ export interface ScriptMarket {
   symbolInfo?: Record<string, unknown>;
   session?: 'regular' | 'extended';
   chartStyle?: string;
-  trades?(symbol: string): Promise<readonly ScriptTrade[]>;
+  trades?(symbol: string, range: { from: number; to: number }): Promise<readonly ScriptTrade[] | AsyncIterable<readonly ScriptTrade[]>>;
   symbolInfoOf?(symbol: string): Promise<Record<string, unknown>>;
   fetchSeries?(symbol: string, timeframe: string, range: {
     from?: number; to?: number; limit?: number;

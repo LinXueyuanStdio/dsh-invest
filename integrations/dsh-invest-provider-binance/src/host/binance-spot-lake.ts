@@ -14,6 +14,7 @@ import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 import { assertHttpOk, classifyBinanceError, toBar } from './binance-usdm.ts';
 import { instrumentFileOf, timeframeMs, type Timeframe } from './lake-types.ts';
+import { tradeArchive } from './trade-archive.ts';
 import { fetchArchiveKlines, utcMonthStart } from './binance-archive.ts';
 import { positiveOf, softRecord } from './parse.ts';
 
@@ -87,12 +88,13 @@ export function fromSpotExchangeInfo(item: unknown): InstrumentFile | undefined 
   });
 }
 
-/** 现货驱动（核心 `VenueDriver` 的同形副本；只有 bars）。 */
+/** 现货驱动（核心 `VenueDriver` 的同形副本）。 */
 export interface BinanceSpotLakeDriverLike {
   readonly id: 'binance';
   readonly marketTypes: readonly ['spot'];
   readonly kinds: readonly ['trade'];
   readonly bars: BarSource;
+  readonly trades: ReturnType<typeof tradeArchive>;
   /** 现货的 24h 报价成交量；`rank` 选择器按它排序。 */
   readonly volumeOf?: VolumeOf;
 }
@@ -232,6 +234,7 @@ export function createBinanceSpotLakeDriver(
     marketTypes: ['spot'],
     kinds: ['trade'],
     bars,
+    trades: tradeArchive(http, 'spot'),
     volumeOf: createVolumeLookup(http, `${SPOT_DATA_BASE}/api/v3/ticker/24hr`, now),
   };
 }

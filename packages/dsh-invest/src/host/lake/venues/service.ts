@@ -87,6 +87,7 @@ export function createLakeVenueService(
       kinds: bars.kinds,
       bars,
       ...(funding === undefined ? {} : { funding }),
+      ...('trades' in driver ? { trades: driver.trades } : {}),
       ...(meta.label === undefined ? {} : { label: meta.label }),
       ...(meta.timeframes === undefined ? {} : { timeframes: meta.timeframes }),
       ...(meta.calendar === undefined ? {} : { calendar: meta.calendar }),

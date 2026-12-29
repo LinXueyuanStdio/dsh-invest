@@ -30,6 +30,7 @@ export interface StorageDeps {
 
 /** 字节分解。 */
 export interface StorageBytes {
+  readonly tradeArchives?: number;
   readonly parts: number;
   readonly tail: number;
   readonly cache: number;
@@ -43,7 +44,8 @@ export interface MarketStorage {
   readonly venue: string;
   readonly marketType: string;
   readonly series: number;
-  readonly bytes: { readonly parts: number; readonly tail: number; readonly total: number };
+  readonly tradeDays?: number;
+  readonly bytes: { readonly tradeArchives?: number; readonly parts: number; readonly tail: number; readonly total: number };
   /** 盘上存在、但索引行缺失或过期的 part 数（reindex 可消）。 */
   readonly unknownParts: number;
   readonly unindexedSeries: number;
@@ -161,16 +163,28 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
   candidates.sort((left, right) =>
     right.tailBytes - left.tailBytes || compareText(left.seriesId, right.seriesId));
   const cacheBytes = deps.cache.dbBytes();
+  const trades = deps.cache.tradeStorage();
+  const byMarket = new Map(trades.map(row => [marketKeyOf(row.venue, row.marketType), row]));
+  const tradeArchives = trades.reduce((sum, row) => sum + row.bytes, 0);
+  for (const { venue, marketType } of trades) {
+    const key = marketKeyOf(venue, marketType);
+    if (!markets.has(key)) markets.set(key, { venue, marketType, series: 0, parts: 0, tail: 0, unknownParts: 0, unindexedSeries: 0 });
+  }
   const marketList = [...markets.values()]
     .sort((left, right) => compareText(left.venue, right.venue) || compareText(left.marketType, right.marketType))
-    .map((bucket) => ({
-      venue: bucket.venue,
-      marketType: bucket.marketType,
-      series: bucket.series,
-      bytes: { parts: bucket.parts, tail: bucket.tail, total: bucket.parts + bucket.tail },
-      unknownParts: bucket.unknownParts,
-      unindexedSeries: bucket.unindexedSeries,
-    }));
+    .map((bucket) => {
+      const archive = byMarket.get(marketKeyOf(bucket.venue, bucket.marketType));
+      const bytes = archive?.bytes ?? 0;
+      return {
+        venue: bucket.venue,
+        marketType: bucket.marketType,
+        series: bucket.series,
+        ...(archive ? { tradeDays: archive.days } : {}),
+        bytes: { parts: bucket.parts, tail: bucket.tail, ...(bytes ? { tradeArchives: bytes } : {}), total: bucket.parts + bucket.tail + bytes },
+        unknownParts: bucket.unknownParts,
+        unindexedSeries: bucket.unindexedSeries,
+      };
+    });
 
   const metaBytes = await dirBytes(join(deps.root, '_meta')) + await dirBytes(join(deps.root, '_state'));
   return {
@@ -179,7 +193,8 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
       tail: tailTotal,
       cache: cacheBytes,
       meta: metaBytes,
-      total: partTotal + tailTotal + cacheBytes + metaBytes,
+      ...(tradeArchives ? { tradeArchives } : {}),
+      total: partTotal + tailTotal + cacheBytes + metaBytes + tradeArchives,
     },
     markets: marketList,
     compaction: {

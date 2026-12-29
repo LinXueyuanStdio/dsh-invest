@@ -16,7 +16,7 @@ import type { ChartDocument } from '../../shared/document.ts';
 import type { ChartsStore } from '../charts/index.ts';
 import type { DocumentStore } from '../document/index.ts';
 import { describeError } from '../../shared/errors.ts';
-import { FeedError, MAX_LIMIT, type FeedBar, type HostFeed } from '../feed/index.ts';
+import { FeedError, MAX_LIMIT, timeframeMs, type FeedBar, type HostFeed } from '../feed/index.ts';
 import { investDir } from '../paths.ts';
 import type { Backtest } from './index.ts';
 
@@ -58,8 +58,8 @@ function fail(status: number, code: string, message: string): ChartBacktestReply
 /** 有限数或 undefined。 */
 function bound(value: unknown, path: string): number | undefined | Error {
   if (value === undefined) return undefined;
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return new Error(`${path} 必须是有限数(epoch 毫秒)`);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || Math.abs(value) > 8.64e15) {
+    return new Error(`${path} 必须是有效日期(epoch 毫秒整数)`);
   }
   return value;
 }
@@ -97,23 +97,8 @@ async function loadDoc(
   return { ok: true, doc: loaded.doc };
 }
 
-/**
- * 区间与根数。
- *
- * 不把 `from` 交给行情面:显式区间会让上游从 `from` 一路取到 `to`,一段五年的
- * 分钟线会在取数阶段就翻上百页。这里只带 `to` 与根数,让行情面取「结束于 `to` 的
- * 最近 N 根」;`from` 由回测执行体在自己的 K 线集合上裁剪。
- */
-function rangeOf(
-  from: number | undefined,
-  to: number | undefined,
-): { to?: number; limit: number } {
-  if (from === undefined && to === undefined) return { limit: DEFAULT_BARS };
-  return {
-    ...(to === undefined ? {} : { to }),
-    limit: MAX_LIMIT,
-  };
-}
+/** 双边区间按上游单页容量分段。单边查询保留行情面的默认窗口。 */
+const MAX_RANGE_BARS = 100_000;
 
 /**
  * 跑一次图表回测。
@@ -202,19 +187,38 @@ export async function runChartBacktest(
   }
   if (feed === undefined) return fail(502, 'data-unavailable', '这个部署没有接行情面。');
 
-  const range = rangeOf(from, to);
-  let bars: FeedBar[];
+  const bars: FeedBar[] = [];
   try {
-    const result = await feed.bars({
+    const series = {
       venue: doc.instrument.venue,
       ticker: doc.instrument.ticker,
       ...(doc.instrument.market === undefined ? {} : { market: doc.instrument.market }),
       ...(doc.instrument.type === undefined ? {} : { type: doc.instrument.type }),
       timeframe: doc.timeframe,
-      ...range,
-    });
-    if (result.stale) return fail(502, 'data-unavailable', '回测行情已过期');
-    bars = result.bars;
+    };
+    if (from !== undefined && to !== undefined) {
+      const step = timeframeMs(doc.timeframe);
+      const venue = feed.venues?.find(item => item.id === series.venue);
+      const limit = Math.max(1, Math.min(MAX_LIMIT, venue?.maxLimit ?? MAX_LIMIT));
+      if ((to - from) / step >= MAX_RANGE_BARS) {
+        return fail(400, 'bad-args', '回测区间超过 10 万根，请缩短日期或调大周期');
+      }
+      for (let start = from; start <= to; start += step * limit) {
+        const end = Math.min(to, start + step * limit - 1);
+        const result = await feed.bars({ ...series, from: start, to: end, limit });
+        if (result.stale) return fail(502, 'data-unavailable', '回测行情已过期');
+        if ('truncated' in result && result.truncated) return fail(502, 'data-unavailable', '回测行情分页不完整');
+        bars.push(...result.bars.filter(bar => bar.time >= start && bar.time <= end));
+      }
+    } else {
+      const result = await feed.bars({
+        ...series,
+        ...(to === undefined ? {} : { to }),
+        limit: from === undefined && to === undefined ? DEFAULT_BARS : MAX_LIMIT,
+      });
+      if (result.stale) return fail(502, 'data-unavailable', '回测行情已过期');
+      bars.push(...result.bars);
+    }
   } catch (error) {
     if (error instanceof FeedError && error.code === 'rate-limited') {
       return fail(429, 'data-unavailable', error.message);

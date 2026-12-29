@@ -3,30 +3,42 @@ import type { FootprintBar, FootprintSource } from '@luxalgo/vela-pinets';
 
 /** 只累计有主动方向的成交。缺失的价位数据保留 na，不用挂单量或 K 线猜测。 */
 export function footprintsOf(trades: readonly ScriptTrade[], windows: readonly { openTime: number; closeTime: number }[]): FootprintBar[] {
+  const builder = footprintBuilder(windows);
+  builder.add(trades);
+  return builder.finish();
+}
+
+/** 已校验的归档分批喂入同一价格网格，不持有全区间逐笔或 ID 集合。 */
+export function footprintBuilder(windows: readonly { openTime: number; closeTime: number }[]) {
   const groups = new Map<number, Map<number, FootprintBar['levels'][number]>>();
-  const seen = new Set<string>();
-  for (const trade of trades) {
-    if ((trade.side !== 'buy' && trade.side !== 'sell') || !(trade.price > 0 && trade.amount > 0) || !Number.isFinite(trade.price + trade.amount + trade.timestamp)) continue;
-    if (trade.id && seen.has(trade.id)) continue;
-    if (trade.id) seen.add(trade.id);
-    let lo = 0, hi = windows.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (windows[mid]!.openTime <= trade.timestamp) lo = mid + 1;
-      else hi = mid;
+  function add(trades: readonly ScriptTrade[]) {
+    const seen = new Set<string>();
+    for (const trade of trades) {
+      if ((trade.side !== 'buy' && trade.side !== 'sell') || !(trade.price > 0 && trade.amount > 0) || !Number.isFinite(trade.price + trade.amount + trade.timestamp)) continue;
+      if (trade.id && seen.has(trade.id)) continue;
+      if (trade.id) seen.add(trade.id);
+      let lo = 0, hi = windows.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (windows[mid]!.openTime <= trade.timestamp) lo = mid + 1;
+        else hi = mid;
+      }
+      const bar = windows[lo - 1];
+      if (!bar || trade.timestamp >= bar.closeTime) continue;
+      const levels = groups.get(bar.openTime) ?? new Map<number, FootprintBar['levels'][number]>();
+      groups.set(bar.openTime, levels);
+      const level = levels.get(trade.price) ?? { price: trade.price, buyVolume: 0, sellVolume: 0 };
+      if (trade.side === 'buy') level.buyVolume += trade.amount;
+      else level.sellVolume += trade.amount;
+      levels.set(trade.price, level);
     }
-    const bar = windows[lo - 1];
-    if (!bar || trade.timestamp >= bar.closeTime) continue;
-    const levels = groups.get(bar.openTime) ?? new Map<number, FootprintBar['levels'][number]>();
-    groups.set(bar.openTime, levels);
-    const level = levels.get(trade.price) ?? { price: trade.price, buyVolume: 0, sellVolume: 0 };
-    if (trade.side === 'buy') level.buyVolume += trade.amount;
-    else level.sellVolume += trade.amount;
-    levels.set(trade.price, level);
   }
-  return [...groups].sort(([a], [b]) => a - b).map(([openTime, levels]) => ({
-    openTime, levels: [...levels.values()].sort((a, b) => a.price - b.price),
-  }));
+  function finish() {
+    return [...groups].sort(([a], [b]) => a - b).map(([openTime, levels]) => ({
+      openTime, levels: [...levels.values()].sort((a, b) => a.price - b.price),
+    }));
+  }
+  return { add, finish };
 }
 
 /** Vela 按实际 request.footprint 调用订退，普通指标不订阅逐笔。 */

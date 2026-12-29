@@ -141,6 +141,35 @@ async function readRun(name: string, file: string): Promise<string> {
 }
 
 describe('POST /charts/:slug/backtests', () => {
+  test('按上游容量分段请求完整历史，包含最后一根且各页互斥', async () => {
+    const pages: unknown[] = [];
+    const feed = {
+      venues: [{ id: 'BINANCE', maxLimit: 3 }],
+      bars: async (query: { from: number; to: number; limit: number }) => {
+        pages.push([query.from, query.to, query.limit]);
+        return { bars: bars().filter(row => row.time >= query.from && row.time <= query.to), asOf: BASE };
+      },
+    } as unknown as HostFeed;
+    const deps = await depsOf({ feed });
+    const reply = await runChartBacktest(deps, 'main', { study: 's1', from: BASE, to: BASE + 6 * STEP });
+    expect(reply.status).toBe(200);
+    expect(pages).toEqual([
+      [BASE, BASE + 3 * STEP - 1, 3],
+      [BASE + 3 * STEP, BASE + 6 * STEP - 1, 3],
+      [BASE + 6 * STEP, BASE + 6 * STEP, 3],
+    ]);
+    expect(JSON.parse(await readRun(String(reply.body.name), 'request.json')).bars).toBe(7);
+  });
+
+  test('超过单次回测上限或上游返回截断标记时不生成部分结果', async () => {
+    const feed = { bars: async () => ({ bars: bars(), asOf: BASE, truncated: true }) } as unknown as HostFeed;
+    const deps = await depsOf({ feed });
+    const input = { study: 's1', from: BASE, to: BASE + STEP * 100_000 };
+    expect((await runChartBacktest(deps, 'main', input)).status).toBe(400);
+    expect(await runChartBacktest(deps, 'main', { ...input, to: BASE + STEP * 20 }))
+      .toMatchObject({ status: 502, body: { code: 'data-unavailable' } });
+  });
+
   test('把图上策略写成可重放的运行目录,并返回策略账本的结果', async () => {
     const deps = await depsOf();
     const reply = await runChartBacktest(deps, 'main', { study: 's1' });

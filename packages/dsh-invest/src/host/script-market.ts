@@ -13,7 +13,7 @@ export interface ScriptSeries {
   chartStyle?: string;
 }
 
-export type TradeReader = (ref: Pick<ScriptSeries, 'venue' | 'market' | 'ticker'>) => Promise<readonly ScriptTrade[]>;
+export type TradeReader = (ref: Pick<ScriptSeries, 'venue' | 'market' | 'ticker'>, range?: { from: number; to: number }) => Promise<readonly ScriptTrade[] | AsyncIterable<readonly ScriptTrade[]>>;
 
 /** 主序列由调用方提供，次级查询沿用当前工作区的行情路由。 */
 export async function scriptMarket(query: ScriptSeries, feed?: HostFeed, trades?: TradeReader): Promise<ScriptMarket> {
@@ -45,7 +45,7 @@ export async function scriptMarket(query: ScriptSeries, feed?: HostFeed, trades?
   return {
     symbol, timeframe, symbolInfo: await symbolInfoOf(symbol), symbolInfoOf,
     session: query.session, chartStyle: query.chartStyle,
-    ...(trades ? { trades: (id: string) => trades(refOf(id)) } : {}),
+    ...(trades ? { trades: (id: string, range: { from: number; to: number }) => trades(refOf(id), range) } : {}),
     async fetchSeries(id, tf, range) {
       const resolution = velaTimeframe(tf);
       if (!feed || !resolution) throw new Error('缺少行情服务或周期不可用 ' + tf);

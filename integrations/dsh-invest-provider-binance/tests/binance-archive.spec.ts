@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { tradeArchive } from '../src/host/trade-archive.ts';
 import { deflateRawSync } from 'node:zlib';
 import {
   archiveKlinesUrl,
@@ -158,5 +159,50 @@ describe('binance 批量下载', () => {
     ]);
     expect(String(http.mock.calls[0]![0])).toContain('/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2024-01.zip');
     expect(http.mock.calls.slice(1).every(([url]) => String(url).includes('/api/v3/klines'))).toBe(true);
+  });
+});
+
+describe('Binance 原始逐笔归档', () => {
+  const start = Date.UTC(2025, 0, 14);
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  const missing = async () => ({ status: 404, body: undefined });
+  async function decode(kind: 'spot' | 'um' | 'cm', csv: string) {
+    const pages = [];
+    const driver = tradeArchive(missing, kind);
+    for await (const batch of driver.decode(zipOf('trades.csv', bytes(csv), true), start)) pages.push(batch);
+    return pages;
+  }
+
+  it('同毫秒多笔在跨批解压中保留成交 ID 和主动方向', async () => {
+    const csv = Array.from({ length: 4097 }, (_, i) =>
+      [i, 10, 2, 20, start * 1000 + 999, i % 2 === 0, true].join(',')).join('\r\n');
+    const pages = await decode('spot', csv);
+    expect(pages.map(page => page.length)).toEqual([4096, 1]);
+    expect(pages[0]!.at(-1)).toEqual({ id: '4095', price: 10, amount: 2, timestamp: start, side: 'buy' });
+    expect(pages[1]![0]).toMatchObject({ id: '4096', timestamp: start, side: 'sell' });
+  });
+
+  it('旧现货和合约毫秒时间戳，币本位按基础币计量', async () => {
+    const row = '12,40,3,7.5,' + start + ',True';
+    expect((await decode('spot', row + ',True'))[0]![0]).toMatchObject({ timestamp: start, amount: 3 });
+    expect((await decode('um', 'id,price,qty,quoteQty,time,isBuyerMaker\n' + row))[0]![0]).toMatchObject({ amount: 3 });
+    expect((await decode('cm', 'id,price,qty,baseQty,time,isBuyerMaker\n' + row))[0]![0]).toMatchObject({ amount: 7.5 });
+    for (const bad of [row + '\n' + row, row.replace('True', 'unknown'), row.replace(String(start), String(start - 1))]) {
+      await expect(decode('um', bad)).rejects.toThrow('逐笔格式');
+    }
+  });
+
+  it('只下载有同名官方校验文件的原始日档', async () => {
+    const name = 'AVAXUSDT-trades-2025-01-14.zip';
+    const url = 'https://data.binance.vision/data/spot/daily/trades/AVAXUSDT/' + name;
+    const sha256 = 'a'.repeat(64);
+    const http = vi.fn(async (path: string) => ({
+      status: 200, body: undefined, bytes: bytes(path === url ? 'zip' : sha256 + '  ' + name + '\n'),
+    }));
+    const driver = tradeArchive(http, 'spot');
+    expect(await driver.download(driver.symbol('AVAX/USDT'), '2025-01-14')).toEqual({ sha256, bytes: bytes('zip') });
+    expect(http.mock.calls.map(([path]) => path)).toEqual([url + '.CHECKSUM', url]);
+    await expect(driver.download('BTCUSDT', '2025-01-14')).rejects.toThrow('校验文件无效');
+    expect(await tradeArchive(missing, 'spot').download('AVAXUSDT', '2025-01-14')).toBeUndefined();
   });
 });

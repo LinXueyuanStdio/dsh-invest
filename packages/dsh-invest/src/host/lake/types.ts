@@ -300,6 +300,8 @@ export interface LakeCache {
   /** 索引一条序列时先落五段身份，part-only 行也能从列读回。 */
   ensureSeriesIdentity(seriesId: string, key: SeriesKey): void;
   storageRows(): SeriesStorageRow[];
+  indexTradeDay(venue: string, market: string, symbol: string, day: string, bytes: number): void;
+  tradeStorage(): { venue: string; marketType: string; days: number; bytes: number }[];
   removePart(seriesId: string, file: string): void;
   tailIndex(seriesId: string): SeriesTailIndex | undefined;
   setTailIndex(seriesId: string, tail: SeriesTailIndex): void;

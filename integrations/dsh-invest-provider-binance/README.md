@@ -15,6 +15,14 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 它是 [D-18 / 微内核拆分](../../docs/architecture/17-data-source-plugins.md) 的第一个落地:
 核心只保留契约与空注册表,交易所实现全部在这里。
 
+## 历史订单流回测
+
+在 Pine 面板选择 UTC 起止时间并运行含 `request.footprint()` 的脚本。回测按需读取 [Binance Public Data](https://github.com/binance/binance-public-data#trades) 的原始 `daily/trades`，覆盖现货、U 本位和币本位。方向取主动成交方，币本位按基础币数量与 K 线对齐。单次双边区间上限为 10 万根 K 线。
+
+首次读取按 UTC 日下载并核对官方 SHA-256，原始压缩包和校验记录保存在 `$DSH_HOME/invest/lake/binance/<market>/<symbol>/trades/`。重复运行先校验本地文件，损坏时由持有写锁的宿主重新下载。`download.storage` 的市场明细中，`tradeDays` 为标的日分片数，`bytes.tradeArchives` 为压缩包字节数。
+
+未指定日期时只取近期快照。当日和昨日未发布的部分也需要近期逐笔完全覆盖。历史缺档、校验失败、成交量与 K 线不符都会中止回测。订单流用于生成策略信号，成交撮合仍遵循 Pine 策略的 K 线规则。
+
 ## 从旧身份升级
 
 核心不再接受 `BINANCEFUTURES:` / `BINANCECOINM:` 与 `.P` 写法。已有工作区用一次性脚本迁移

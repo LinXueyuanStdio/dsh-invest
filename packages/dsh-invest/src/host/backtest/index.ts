@@ -39,7 +39,7 @@ import type {
 import { describeError } from '../../shared/errors.ts';
 import type { CommitResult, DocumentStore, LoadResult } from '../document/index.ts';
 import { scriptMarket, type ScriptSeries, type TradeReader } from '../script-market.ts';
-import { velaTimeframe } from '../../shared/invest/timeframe.ts';
+import { velaTimeframe, velaTimeframeMs } from '../../shared/invest/timeframe.ts';
 import type { HostFeed } from '../feed/index.ts';
 import type { ScriptEngineRegistry } from '../../shared/indicator/registry.ts';
 import {
@@ -614,7 +614,21 @@ async function runEngine(engine: ScriptEngine, spec: Spec, bars: readonly Bar[],
     series = { venue: 'local', ticker: 'LOCAL', timeframe };
   }
   const feed = spec.series && deps.feed ? await deps.feed() : undefined;
-  const market = await scriptMarket(series, feed, deps.trades);
+  // 只有显式历史窗口才允许按需下载日档。无区间的预览只读近期快照。
+  const reader = deps.trades;
+  const market = await scriptMarket(series, feed, reader && ((ref, range) => {
+    if (spec.from === undefined && spec.to === undefined) return reader(ref);
+    // 逐笔量只能核对已有的 K 线。连续市场还要防止主序列缺页或整个交易日被截掉。
+    const step = velaTimeframeMs(market.timeframe);
+    if (market.symbolInfo?.session === '24x7' && step && step <= 86_400_000) {
+      if ((spec.from !== undefined && bars[0]!.time - spec.from >= step)
+        || (spec.to !== undefined && bars.at(-1)!.time + step <= spec.to)
+        || bars.some((bar, i) => i > 0 && bar.time - bars[i - 1]!.time > step)) {
+        throw actionError('data-unavailable', '订单流主序列未覆盖所选区间');
+      }
+    }
+    return reader(ref, range);
+  }));
   try {
     const prepared = await engine.prepare(spec.source, { inputs: spec.inputs, props: spec.props });
     if (requireStrategy && prepared.kind !== 'strategy') throw badArgs('回测入口需要 strategy() 声明');
@@ -1116,7 +1130,7 @@ export function createBacktest(deps: BacktestDeps): Backtest {
     if (engine === undefined) {
       throw actionError('engine-missing', '没有注册 pine 引擎(安装 pine 引擎插件后重试)。');
     }
-    const output = await runEngine(engine, spec, range, deps, args.requireStrategy === true);
+    const output = await runEngine(engine, { ...spec, from, to }, range, deps, args.requireStrategy === true);
     if (output.strategy === undefined && args.requireStrategy === true) {
       throw badArgs('这个脚本没有 strategy() 声明:回测入口只接受策略脚本');
     }

@@ -63,6 +63,12 @@ export function monthsBetween(from: number, to: number): string[] {
  * descriptor 的文件里是 0，不能依赖它。
  */
 export function unzipSingle(bytes: Uint8Array): Uint8Array {
+  const { method, data } = zipEntry(bytes);
+  return method === 0 ? data : new Uint8Array(inflateRawSync(data));
+}
+
+/** 逐笔大文件从压缩段分块解压，不在内存中展开整日 CSV。 */
+export function zipEntry(bytes: Uint8Array): { method: number; data: Uint8Array } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const signature = 0x06054b50;
   let eocd = -1;
@@ -70,23 +76,19 @@ export function unzipSingle(bytes: Uint8Array): Uint8Array {
     if (view.getUint32(at, true) === signature) { eocd = at; break; }
   }
   if (eocd < 0) throw new Error('binance-archive: ZIP 没有 EOCD');
+  if (view.getUint16(eocd + 10, true) !== 1) throw new Error('binance-archive: 需要单文件 ZIP');
   const central = view.getUint32(eocd + 16, true);
   if (view.getUint32(central, true) !== 0x02014b50) throw new Error('binance-archive: 中央目录签名不对');
   const method = view.getUint16(central + 10, true);
   const compressed = view.getUint32(central + 20, true);
-  const nameLength = view.getUint16(central + 28, true);
-  const extraLength = view.getUint16(central + 30, true);
-  const commentLength = view.getUint16(central + 32, true);
   const local = view.getUint32(central + 42, true);
   if (view.getUint32(local, true) !== 0x04034b50) throw new Error('binance-archive: 本地头签名不对');
   const localName = view.getUint16(local + 26, true);
   const localExtra = view.getUint16(local + 28, true);
   const start = local + 30 + localName + localExtra;
-  const data = bytes.subarray(start, start + compressed);
-  if (method === 0) return data;
-  if (method !== 8) throw new Error(`binance-archive: 不支持的压缩方法 ${String(method)}`);
-  void nameLength; void extraLength; void commentLength;
-  return new Uint8Array(inflateRawSync(data));
+  if (start + compressed > central) throw new Error('binance-archive: ZIP 数据不完整');
+  if (method !== 0 && method !== 8) throw new Error('binance-archive: 不支持的压缩方法 ' + method);
+  return { method, data: bytes.subarray(start, start + compressed) };
 }
 
 /**
