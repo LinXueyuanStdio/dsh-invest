@@ -109,6 +109,13 @@ describe('actions model', () => {
     ];
     const buckets = latencyBucketsOf(traces, 4);
     expect(buckets).toHaveLength(4);
+    expect(buckets.at(-1)?.end).toBe(1_000);
+    expect(latencyBucketsOf([
+      { ...base, at: 0 }, { ...base, at: 0, outcome: 'rejected' }, { ...base, at: 1, outcome: 'failed' },
+    ])).toMatchObject([
+      { start: 0, end: 0, calls: 2, issues: 1 },
+      { start: 1, end: 1, calls: 1, issues: 1 },
+    ]);
     expect(buckets.reduce((sum, bucket) => sum + bucket.calls, 0)).toBe(3);
     expect(buckets.reduce((sum, bucket) => sum + bucket.totalMs, 0)).toBe(6);
   });

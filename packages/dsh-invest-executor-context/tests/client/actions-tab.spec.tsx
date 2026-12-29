@@ -89,7 +89,7 @@ afterEach(() => { vi.useRealTimers(); });
 describe('动作页签', () => {
   beforeEach(() => { resetActionsViewStateForTests(); });
 
-  it('一次画全 Compose 分组、目录与调试三块', async () => {
+  it('默认展示调用监控，切换到动作目录时隐藏监控', async () => {
     const { calls, fetchImpl } = client();
     const tree = render(fetchImpl);
     await settle();
@@ -106,12 +106,14 @@ describe('动作页签', () => {
     expect(tree.query('[data-section="kpi"]')).not.toBeNull();
     expect(tree.queryAll('[data-section="kpi"] [data-kpi]')).toHaveLength(4);
     expect(tree.query('[data-section="stats"]')).not.toBeNull();
-    // 卡片落在 masonry 网格里：宽卡 2 列、统计/耗时是窄卡 1 列。
-    expect(tree.query('.dsh-invest-executor-context-act-masonry')).not.toBeNull();
-    expect(tree.queryAll('.dsh-invest-executor-context-act-masonry-item').map((slot) => slot.getAttribute('data-span')))
-      .toEqual(['2', '2', '1', '1', '2', 'all']);
-    expect(tree.query('[data-section="stats"]')?.closest('[data-span="1"]')).not.toBeNull();
-    expect(tree.query('[data-section="latency"]')?.closest('[data-span="1"]')).not.toBeNull();
+    const monitor = tree.query('.dsh-invest-executor-context-act-monitor')!;
+    const directory = tree.query('.dsh-invest-executor-context-act-directory')!;
+    expect(monitor.hasAttribute('hidden')).toBe(false);
+    expect(directory.hasAttribute('hidden')).toBe(true);
+    await click(tree.query('[data-panel="directory"]')!);
+    expect(monitor.hasAttribute('hidden')).toBe(true);
+    expect(directory.hasAttribute('hidden')).toBe(false);
+    await click(tree.query('[data-panel="monitor"]')!);
     expect(tree.query('[data-section="actions-events"]')).not.toBeNull();
     expect(tree.query('[data-section="latency"]')).not.toBeNull();
     expect(tree.query('[data-section="trend"]')).not.toBeNull();
@@ -248,6 +250,7 @@ describe('动作页签', () => {
     const { fetchImpl } = client();
     const tree = render(fetchImpl);
     await settle();
+    await click(tree.query('[data-panel="directory"]')!);
     const row = tree.query('[data-compose-action="order.place"]')!;
     await click(row);
     await settle();
@@ -280,6 +283,24 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
+  it('Compose 可按账户或动作名搜索，不改变 invest_action 目录', async () => {
+    const tree = render(client().fetchImpl);
+    await settle();
+    await click(tree.query('[data-panel="directory"]')!);
+    const search = tree.query('[data-compose-search]') as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    for (const keyword of ['BINANCE', 'order.place']) {
+      setValue.call(search, keyword);
+      await act(async () => { search.dispatchEvent(new Event('input', { bubbles: true })); });
+      expect(tree.query('[data-compose-action="order.place"]')).not.toBeNull();
+      expect(tree.query('[data-compose-action="session.status"]')).toBeNull();
+      expect(tree.queryAll('[data-catalog-row]')).toHaveLength(3);
+    }
+    await click(tree.query('[data-actions-reset]')!);
+    expect(tree.query('[data-compose-action="session.status"]')).not.toBeNull();
+    tree.unmount();
+  });
+
   it('KPI shows loading and trace failure states', async () => {
     const pending = (() => new Promise(() => {})) as unknown as FetchLike;
     const loadingTree = render(pending);
@@ -306,6 +327,7 @@ describe('动作页签', () => {
     });
     const tree = render(fetchImpl);
     await settle();
+    await click(tree.query('[data-panel="directory"]')!);
     expect(tree.queryAll('[data-catalog-row]').length).toBeGreaterThan(0);
     expect(tree.queryAll('[data-catalog-row]').length).toBeLessThan(60);
     const scroller = tree.query('[data-catalog-scroll]') as HTMLElement;
@@ -331,11 +353,14 @@ describe('动作页签', () => {
     expect(actionScroller.scrollTop).toBe(0);
     await click(first.query('[data-range="5m"]') as HTMLElement);
     await click(first.query('[data-trace-filter="failed"]') as HTMLElement);
+    await click(first.query('[data-panel="directory"]')!);
     await click(first.query('[data-catalog-sort="calls"]') as HTMLElement);
     first.unmount();
 
     const second = render(fetchImpl);
     await settle();
+    expect(second.query('[data-panel="directory"]')?.getAttribute('aria-pressed')).toBe('true');
+    await click(second.query('[data-panel="monitor"]')!);
     expect(second.query('[data-action-filter-clear]')).not.toBeNull();
     expect(second.query('[data-range="5m"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(second.query('[data-trace-filter="failed"]')?.getAttribute('aria-pressed')).toBe('true');
@@ -395,9 +420,12 @@ describe('动作页签', () => {
     const { fetchImpl } = client();
     const tree = render(fetchImpl);
     await settle();
+    await click(tree.query('[data-panel="directory"]')!);
     await click(tree.query('[data-catalog-row="page.screenshot"]') as HTMLElement);
     await settle();
     await click(tree.query('[data-catalog-filter]') as HTMLElement);
+    expect(tree.query('[data-panel="monitor"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(tree.queryAll('[data-trace]')).toHaveLength(1);
     await settle();
     expect(tree.query('[data-action-filter-clear]')).not.toBeNull();
     expect(tree.queryAll('[data-section="actions-events"] [data-trace]').every((row) => row.getAttribute('data-trace') === 'page.screenshot')).toBe(true);
@@ -412,7 +440,10 @@ describe('动作页签', () => {
     expect(calls.filter((url) => url.includes('/action-catalog'))).toHaveLength(1);
     expect(calls[0]).toBe('/dsh-invest/action-catalog');
     expect(calls.some((url) => url.includes('/action-traces'))).toBe(false);
+    expect(tree.query('[data-panel="directory"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(tree.query('[data-debug-unlinked]')).not.toBeNull();
+    await click(tree.query('[data-catalog-row="chart.run_script"]')!);
+    expect(tree.query('[data-catalog-filter]')).toBeNull();
     expect(tree.text()).not.toContain('已绑定 agent 会话');
     tree.unmount();
   });
@@ -443,6 +474,7 @@ describe('动作页签', () => {
     const { fetchImpl } = client();
     const tree = render(fetchImpl);
     await settle();
+    await click(tree.query('[data-panel="directory"]')!);
     const search = tree.query('[data-catalog-search]') as HTMLInputElement;
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     setValue.call(search, 'executor');
@@ -459,6 +491,7 @@ describe('动作页签', () => {
     const { fetchImpl } = client();
     const tree = render(fetchImpl);
     await settle();
+    await click(tree.query('[data-panel="directory"]')!);
     const search = tree.query('[data-catalog-search]') as HTMLInputElement;
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     setValue.call(search, 'chart');
@@ -517,6 +550,55 @@ describe('动作页签', () => {
     tree.unmount();
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     expect(calls.filter((url) => url.includes('/action-traces')).length).toBe(before + 1);
+  });
+
+  it('切换 Agent 隔离请求、痕迹和筛选，解绑后回退到仍关联的会话', async () => {
+    const { calls, fetchImpl } = client({ traces: [
+      { ok: true, status: 200, body: TRACES },
+      { ok: false, status: 503, body: {} },
+    ] });
+    const view = { ...sessionView(), link: { status: 'linked' as const, sessionIds: ['agent-1', 'agent-2'] } };
+    const tree = render(fetchImpl, view);
+    await settle();
+    await click(tree.query('[data-range="5m"]')!);
+    expect(tree.query('[data-trace]')).not.toBeNull();
+    await click(tree.query('[data-agent="agent-2"]')!);
+    await settle();
+    expect(calls).toContain('/dsh-invest/action-catalog?sessionId=agent-2');
+    expect(calls.some(url => url.includes('/action-traces?sessionId=agent-2'))).toBe(true);
+    expect(tree.query('[data-range="all"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(tree.query('[data-card-retry]')).not.toBeNull();
+    expect(tree.query('[data-trace]')).toBeNull();
+    expect(tree.query('[data-stale]')).toBeNull();
+    expect(tree.query('[data-section="stats"]')?.textContent).toContain('Binance Perp');
+    tree.unmount();
+
+    const restored = render(fetchImpl, view);
+    await settle();
+    expect(restored.query('[data-agent="agent-2"]')?.getAttribute('aria-pressed')).toBe('true');
+    restored.rerender(
+      <ActionsTab view={sessionView()} selectedAccountIds={[]} hub={createLocaleHub('zh')} fetchImpl={fetchImpl} />,
+    );
+    await settle();
+    expect(restored.query('[data-range="5m"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(calls.at(-1)).toContain('sessionId=agent-1');
+    restored.unmount();
+  });
+
+  it('展开策略绑定显示实例和版本，不改变 Agent 取数范围', async () => {
+    const { calls, fetchImpl } = client();
+    const tree = render(fetchImpl, { ...sessionView(), strategies: [
+      { kind: 'strategy', strategyId: 'momentum', version: '1.2', strategySessionId: 'momentum-paper', expectedMode: 'paper' },
+    ] });
+    await settle();
+    const toggle = tree.query('.dsh-invest-executor-context-act-strategy-toggle')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(tree.text()).toContain('momentum-paper');
+    expect(tree.text()).toContain('1.2');
+    expect(calls).toHaveLength(2);
+    tree.unmount();
   });
 
   it('会话切换后按新 session 重新取数', async () => {

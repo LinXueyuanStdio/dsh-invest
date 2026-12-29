@@ -299,6 +299,7 @@ export function latencySlicesOf(traces: readonly ActionTrace[], max = 6, sort: L
 
 /** 时间轴上的一个桶。 */
 export interface LatencyBucket {
+  readonly issues: number;
   readonly start: number;
   readonly end: number;
   readonly calls: number;
@@ -316,18 +317,20 @@ export function latencyBucketsOf(traces: readonly ActionTrace[], count = 16): re
   const times = traces.map((trace) => trace.at);
   const min = Math.min(...times);
   const max = Math.max(...times);
-  if (min === max) return [{ start: min, end: max, calls: traces.length, totalMs: traces.reduce((sum, trace) => sum + trace.ms, 0) }];
-  const size = Math.max(1, Math.floor((max - min + 1) / count));
-  const buckets = Array.from({ length: count }, (_, index) => ({
-    start: min + index * size,
-    end: Math.min(max, min + (index + 1) * size - 1),
+  const span = max - min + 1;
+  const length = Number.isFinite(count) ? Math.max(1, Math.min(span, Math.floor(count))) : 1;
+  const buckets = Array.from({ length }, (_, index) => ({
+    start: min + Math.ceil(index * span / length),
+    end: min + Math.ceil((index + 1) * span / length) - 1,
     calls: 0,
+    issues: 0,
     totalMs: 0,
   }));
   for (const trace of traces) {
-    const index = Math.min(count - 1, Math.floor((trace.at - min) / size));
+    const index = Math.floor((trace.at - min) * length / span);
     const bucket = buckets[index]!;
     bucket.calls += 1;
+    if (trace.outcome !== 'ok') bucket.issues += 1;
     bucket.totalMs += trace.ms;
   }
   return buckets;

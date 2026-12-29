@@ -41,40 +41,18 @@ describe('交易动态样式', () => {
     expect(CSS).toContain('var(--dsw-alias-label-primary, #101827)');
   });
 
-  it('卡片网格是 8px 自动行的 masonry，列间距与卡槽留白同源', () => {
-    expect(CSS).toMatch(/\.dsh-invest-executor-context-act-masonry\s*\{[^}]*--act-masonry-gap:\s*12px/);
-    expect(CSS).toMatch(/\.dsh-invest-executor-context-act-masonry\s*\{[^}]*grid-auto-rows:\s*8px/);
-    expect(CSS).toMatch(/\.dsh-invest-executor-context-act-masonry\s*\{[^}]*column-gap:\s*var\(--act-masonry-gap\)/);
-    expect(CSS).toMatch(/\.dsh-invest-executor-context-act-masonry-item\s*\{[^}]*padding-bottom:\s*var\(--act-masonry-gap\)/);
-    expect(CSS).toMatch(/\.dsh-invest-executor-context-act-masonry-item\[data-span="all"\]\s*\{[^}]*grid-column:\s*1 \/ -1/);
+  it('只对打开的面板设置网格，宽度跟随页签容器', () => {
+    const wide = CSS.slice(CSS.indexOf('@container dsh-invest-act-root (min-width: 850px)'));
+    expect(wide).toContain('.dsh-invest-executor-context-act-directory:not([hidden])');
+    expect(wide).toContain('.dsh-invest-executor-context-act-monitor:not([hidden])');
+    expect(wide).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(wide).toContain('grid-template-columns: minmax(0, 1fr) clamp(310px, 33%, 450px)');
   });
 
-  it('卡片列数按容器宽度逐档加，窄档只叠成一列', () => {
-    const masonryAt = CSS.indexOf('.dsh-invest-executor-context-act-masonry {');
-    const twoAt = CSS.indexOf('@container dsh-invest-act-root (min-width: 680px)', masonryAt);
-    const fourAt = CSS.indexOf('@container dsh-invest-act-root (min-width: 1200px)', masonryAt);
-    const sixAt = CSS.indexOf('@container dsh-invest-act-root (min-width: 1900px)', masonryAt);
-    expect(masonryAt).toBeGreaterThan(-1);
-    expect(twoAt).toBeGreaterThan(masonryAt);
-    expect(fourAt).toBeGreaterThan(twoAt);
-    expect(sixAt).toBeGreaterThan(fourAt);
-
-    // 窄容器没有 span 2 规则：宽卡从没有这条规则，而不是靠覆盖。
-    const narrow = CSS.slice(masonryAt, twoAt);
-    expect(narrow).toMatch(/\.dsh-invest-executor-context-act-masonry\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
-    expect(narrow).not.toContain('[data-span="2"]');
-
-    const two = CSS.slice(twoAt, fourAt);
-    expect(two).toMatch(/grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
-    expect(two).toMatch(/\.dsh-invest-executor-context-act-masonry-item\[data-span="2"\]\s*\{[^}]*grid-column:\s*span 2/);
-    expect(two).not.toContain('grid-auto-flow');
-
-    const four = CSS.slice(fourAt, sixAt);
-    expect(four).toMatch(/grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/);
-    expect(four).toContain('grid-auto-flow: row dense');
-
-    const six = CSS.slice(sixAt);
-    expect(six).toMatch(/grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\)/);
+  it('可辨认激活的面板和 Agent，键盘焦点有轮廓', () => {
+    expect(CSS).toContain('act-switch button[aria-pressed="true"]');
+    expect(CSS).toContain('act-agents button[aria-pressed="true"]');
+    expect(CSS).toContain('act-dashboard button:focus-visible');
   });
 });
 

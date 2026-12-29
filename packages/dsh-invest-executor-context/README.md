@@ -10,12 +10,10 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest-executor-context/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-**上下文**：执行会话（executor session）里的一个页签。内容是一组**能力卡片**：
-调用概览 / Compose / invest_action 目录 / 数据统计 / 耗时统计 / 动作事件；
-卡片头带 Lucide 线性图标，卡片内是紧凑列表；卡片 `max-height: 560px`，卡体内部滚动。
-卡片落在与首页发现页同一套 masonry 网格里（8px 自动行 + 实测行跨度）：数据统计与
-耗时统计是 1 列窄卡，Compose / 目录 / 趋势 2 列，动作事件整行。它回答「这台机器现在
-能做什么、刚刚做了什么」。
+执行会话的**上下文**页签分为两个视图。
+
+- **调用监控**展示所选 Agent 的调用概览、时间分布、动作事件和耗时。可按状态、动作和关键词定位事件。关联多个 Agent 时可切换查看，各自保留筛选条件。展开策略列表可查看绑定的实例、版本和预期执行环境。
+- **动作目录**展示 invest_action 和 Compose 动作。目录中的调用次数跟随所选时间范围，可从动作详情跳转到对应事件。未绑定 Agent 时默认打开目录，只请求宿主目录，不请求调用记录。
 
 交易动态（权益/盈亏/持仓/委托/成交/待审批）不再单独占页签，而是通过
 [`dsh-invest-executor-ui`](../client/dsh-invest-executor-ui/) 的 `registerExecutorTradeSection`
@@ -56,14 +54,14 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 
 - **Compose 动作卡**：直接读 `ExecutorSessionView.actions`（spec 的 `compose.actions()`
   UI action list，保留每个 executor 的 variant）。按 executor 分组、compose 级最后；
-  显示可用数、风险类、owner，展开看 `inputSchema`、capabilities 与 target。
+  可按动作名、账户或插件搜索，显示可用数、风险类、owner，展开看 `inputSchema`、capabilities 与 target。
 - **invest_action 目录卡**：紧凑列表 + 行内展开，宿主 `broker.manifest()` 的只读镜像（与 `list_actions` /
   `view_action` 同一份数据），平铺不按前缀分组，支持名称/标题搜索（Escape 清空）、宿主/客户端筛选与
   名称/调用次数/执行侧排序，卡头显示 `命中/总数`；每行带调用次数，展开详情可反向筛选动作事件。
   展开给定义、参数表、按需 JSON、示例与复制调用。`executor.sessions/snapshot/actions/submit`
   等工具就在这条清单里。不在界面里执行。
 - **调用概览卡**：调用数、成功率、平均耗时、P95；带上一窗口 delta、口径 tooltip，点调用/成功率可筛动作事件。
-- **调用趋势卡**：12/24/48 桶的时间条图，hover/focus 显示时间、次数、耗时，点击选中桶；不再只有首末两行时间。
+- **调用趋势卡**：支持 12、16、24、48 个时间段。蓝色表示成功，橙色表示异常。悬停或聚焦可查看时间、调用次数、异常次数和耗时。
 - **数据统计卡**：执行器可用性、调用结果（ok/rejected/failed）、动作构成三组环形图；
   可用性饼按执行器分段、图例共用同一组 key，hover 能真正联动；动作颜色按名字稳定分配，排序不换色。
 - **耗时统计卡**：按动作聚合最近调用（超过 6 个动作合并「其他动作」）的环形图，
@@ -75,7 +73,7 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - **事件检索/分组**：动作事件按 action/payload/code 搜，列表按天插入日期分隔。
 - **卡片状态**：目录、数据统计、耗时统计、动作事件各自显示 loading / failed / retry；失败不再只由页面级 banner 承担。
 - **卡片操作**：动作事件可复制（有已复制反馈）并导出 JSON；页头「清除筛选」一次重置全部筛选、排序与选中。
-- **动作事件卡**：列最近的 `invest_action` 调用，表头右侧直接放「全部/异常」筛选和复制按钮；
+- **动作事件卡**：列最近的 `invest_action` 调用，可按成功、未完成或失败筛选，也可复制或导出结果；
   每行「时间 + 结果印章 + 动作名 + 参数摘要（敏感键脱敏、限长）+ 耗时」，展开看参数键与完整摘要；
   不再有底部说明文字。动作筛选来自耗时图，可一键清除。痕迹每 5 秒轮询，只留脱敏、限长的参数摘要，
   不落盘；宿主重启即清空。

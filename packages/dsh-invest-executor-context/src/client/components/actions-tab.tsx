@@ -1,19 +1,14 @@
 /**
- * 「动作」页签：一张卡片仪表盘，而不是一叠互不相干的卡片。
+ * 「上下文」页签按绑定的 Agent 展示调用监控和动作目录。
  *
  * 三块数据来自两个来源：Compose 卡直接读 `view.actions`（spec 的 compose.actions
  * 的 UI action list，不建第二套注册表）；目录与痕迹读宿主的两条只读路由。页签
  * 只在激活时挂载，痕迹每 5s 轮询；页面在后台时暂停，切回前台先补一拍。卸下即停。
  *
- * 视觉上是卡片仪表盘：Compose / 目录 / 统计 / 耗时 / 趋势 / 事件六张卡落在同一张
- * masonry 网格里，统计与耗时是 1 列窄卡，其余 2 列、事件整行；台账式的双线分节与
- * 状态印章留在卡片内部。
- *
  * @module dsh-invest-executor-context/client/components/actions-tab
  */
 import type { ActionView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
-import { useMasonrySpan } from 'dsh-invest-ui-primitives';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import {
   fetchActionCatalog,
@@ -102,30 +97,6 @@ function CardHead({
         </div>
       )}
     </header>
-  );
-}
-
-/** 卡片在 masonry 网格里的跨列宽度：1 = 窄卡，2 = 宽卡，all = 整行。 */
-type CardSpan = 1 | 2 | 'all';
-
-/**
- * masonry 卡槽：行跨度按实测高度写进 `grid-row-end`，列跨度由 `data-span` 交给
- * 容器查询。卡槽自己承担底部留白，卡片本身不设固定高度。
- * @param props - 跨列宽度与卡片。
- * @returns 网格里的一个卡槽。
- */
-function MasonrySlot({ span, children }: { readonly span: CardSpan; readonly children: ReactElement }): ReactElement {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const rowSpan = useMasonrySpan(ref);
-  return (
-    <div
-      ref={ref}
-      className="dsh-invest-executor-context-act-masonry-item"
-      data-span={span}
-      style={{ gridRowEnd: `span ${rowSpan}` }}
-    >
-      {children}
-    </div>
   );
 }
 
@@ -248,69 +219,162 @@ function formatTime(at: number, locale: string): string {
   }
 }
 
-function toneOf(group: ComposeActionGroup): string {
-  if (group.total === 0) return 'idle';
-  if (group.available === 0) return 'bad';
-  return group.available === group.total ? 'good' : 'warn';
+type ContextPanel = 'monitor' | 'directory';
+
+function agentLabel(agentSessionId: string): string {
+  const short = agentSessionId.length > 18 ? agentSessionId.slice(0, 6) + '…' + agentSessionId.slice(-6) : agentSessionId;
+  return 'Agent · ' + short;
 }
 
 function DashboardHead({
-  view,
-  range,
-  dirty,
-  t,
-  onRange,
-  onReset,
-  onRefresh,
+  view, agentSessionId, panel, range, dirty, t, onAgent, onPanel, onRange, onReset, onRefresh,
 }: {
   readonly view: ExecutorSessionView;
+  readonly agentSessionId: string | undefined;
+  readonly panel: ContextPanel;
   readonly range: TraceRange;
   readonly dirty: boolean;
   readonly t: Translate;
+  onAgent(agentSessionId: string): void;
+  onPanel(panel: ContextPanel): void;
   onRange(value: TraceRange): void;
   onReset(): void;
   onRefresh(): void;
 }): ReactElement {
+  const agents = view.link.sessionIds ?? [];
+  const strategies = view.strategies ?? [];
+  const [showStrategies, setShowStrategies] = useState(false);
+  const selectedAgent = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const button = selectedAgent.current;
+    const list = button?.parentElement;
+    if (button && list && list.scrollWidth > list.clientWidth) {
+      list.scrollLeft += button.getBoundingClientRect().left - list.getBoundingClientRect().left;
+    }
+  }, [agentSessionId, agents.length]);
   return (
     <header className="dsh-invest-executor-context-act-mast">
-      <div className="dsh-invest-executor-context-act-mast-lead">
-        <h2 className="dsh-invest-executor-context-act-title">{text(t, 'executor.actions.contextTab')}</h2>
-        <p className="dsh-invest-executor-context-act-kicker">
-          {(view.link.sessionIds?.length ?? 0) === 0
-            ? linkLabel(t, view.link.status)
-            : `${text(t, 'executor.actions.debug.linked')} · ${linkLabel(t, view.link.status)}`}
-        </p>
-      </div>
-      <div className="dsh-invest-executor-context-act-mast-actions">
-        <div className="dsh-invest-executor-context-act-filters" role="group">
-          {(['all', '30m', '5m'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              className="dsh-invest-executor-context-act-filter"
-              data-range={value}
-              aria-pressed={range === value}
-              onClick={() => onRange(value)}
-            >
-              {text(t, `executor.actions.range.${value}`)}
+      <div className="dsh-invest-executor-context-act-toolbar">
+        <div className="dsh-invest-executor-context-act-switch" role="group" aria-label={text(t, 'executor.actions.contextTab')}>
+          {(['monitor', 'directory'] as const).map(value => (
+            <button type="button" key={value} aria-pressed={panel === value} data-panel={value}
+              onClick={() => onPanel(value)}>
+              {value === 'monitor' ? <IconActivity size={15} /> : <IconList size={15} />}
+              {text(t, `executor.actions.panel.${value}`)}
             </button>
           ))}
         </div>
-        {dirty ? (
-          <button type="button" className="dsh-invest-executor-context-act-text-button" data-actions-reset onClick={onReset}>
-            {text(t, 'executor.actions.reset')}
+        <div className="dsh-invest-executor-context-act-mast-actions">
+          {dirty ? (
+            <button type="button" className="dsh-invest-executor-context-act-text-button" data-actions-reset onClick={onReset}>
+              {text(t, 'executor.actions.reset')}
+            </button>
+          ) : null}
+          {agentSessionId === undefined ? null : (
+            <div className="dsh-invest-executor-context-act-filters" role="group" aria-label={text(t, 'executor.actions.range.label')}>
+              {(['all', '30m', '5m'] as const).map(value => (
+                <button key={value} type="button" className="dsh-invest-executor-context-act-filter"
+                  data-range={value} aria-pressed={range === value} onClick={() => onRange(value)}>
+                  {text(t, `executor.actions.range.${value}`)}
+                </button>
+              ))}
+            </div>
+          )}
+          <button type="button" className="dsh-invest-executor-context-act-button" data-actions-refresh
+            aria-label={text(t, 'executor.actions.refresh')} title={text(t, 'executor.actions.refresh')} onClick={onRefresh}>
+            <IconRefresh size={14} />
+          </button>
+        </div>
+      </div>
+      <div className="dsh-invest-executor-context-act-scope">
+        <span className="dsh-invest-executor-context-act-link" data-status={view.link.status}>
+          {linkLabel(t, view.link.status)}
+        </span>
+        {agents.length > 0 ? (
+          <div className="dsh-invest-executor-context-act-agents" role="group" aria-label={text(t, 'executor.actions.agent')}>
+            {agents.map(agent => agents.length === 1 ? <span key={agent} title={agent}>{agentLabel(agent)}</span> : (
+              <button key={agent} type="button" title={agent} aria-label={agent} aria-pressed={agentSessionId === agent}
+                ref={agentSessionId === agent ? selectedAgent : null} data-agent={agent} onClick={() => onAgent(agent)}>{agentLabel(agent)}</button>
+            ))}
+          </div>
+        ) : <span data-debug-unlinked>{text(t, 'executor.actions.debug.unlinked')}</span>}
+        {strategies.length > 0 ? (
+          <button type="button" className="dsh-invest-executor-context-act-strategy-toggle"
+            aria-expanded={showStrategies} onClick={() => setShowStrategies(open => !open)}>
+            {text(t, 'executor.actions.strategies', { count: strategies.length })}
+            {showStrategies ? <IconMinus size={13} /> : <IconPlus size={13} />}
           </button>
         ) : null}
-        <button type="button" className="dsh-invest-executor-context-act-button" data-actions-refresh onClick={onRefresh}>
-          <IconRefresh size={13} />
-          {text(t, 'executor.actions.refresh')}
-        </button>
       </div>
+      {showStrategies && strategies.length > 0 ? (
+        <ul className="dsh-invest-executor-context-act-strategies">
+          {strategies.map(strategy => (
+            <li key={strategy.strategySessionId}>
+              <strong>{strategy.strategyId}</strong>
+              <code>{strategy.strategySessionId}</code>
+              <span>{strategy.version}</span>
+              <Tag>{modeLabel(t, strategy.expectedMode) ?? strategy.expectedMode}</Tag>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </header>
   );
 }
 
-function ComposeCard({ groups, highlight, t }: { readonly groups: readonly ComposeActionGroup[]; readonly highlight: string | null; readonly t: Translate }): ReactElement {
+function ActionSearch({ scope, query, onQuery, t }: {
+  readonly scope: 'compose' | 'catalog' | 'trace';
+  readonly query: string;
+  onQuery(value: string): void;
+  readonly t: Translate;
+}): ReactElement {
+  const label = text(t, `executor.actions.${scope === 'trace' ? 'events' : scope}.search`);
+  return (
+    <div className="dsh-invest-executor-context-act-search-row">
+      <input
+        className="dsh-invest-executor-context-act-search"
+        data-catalog-search={scope === 'catalog' || undefined}
+        data-trace-search={scope === 'trace' || undefined}
+        data-compose-search={scope === 'compose' || undefined}
+        value={query}
+        placeholder={label}
+        aria-label={label}
+        onChange={event => onQuery(event.target.value)}
+        onKeyDown={event => {
+          if (event.key !== 'Escape' || query === '') return;
+          event.preventDefault();
+          event.stopPropagation();
+          onQuery('');
+        }}
+      />
+      {query !== '' && (
+        <button type="button" className="dsh-invest-executor-context-act-text-button"
+          data-catalog-clear={scope === 'catalog' || undefined}
+          data-trace-search-clear={scope === 'trace' || undefined}
+          onClick={() => onQuery('')}>
+          {text(t, 'executor.actions.catalog.clear')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ComposeCard({ groups, query, onQuery, highlight, t }: {
+  readonly groups: readonly ComposeActionGroup[];
+  readonly query: string;
+  onQuery(value: string): void;
+  readonly highlight: string | null;
+  readonly t: Translate;
+}): ReactElement {
+  const filtered = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
+    if (!keyword) return groups;
+    return groups.map(group => {
+      const rows = group.rows.filter(row =>
+        [group.label, group.id, row.name, row.pluginId].some(value => value.toLowerCase().includes(keyword)));
+      return { ...group, rows, available: rows.filter(row => row.available).length, total: rows.length };
+    }).filter(group => group.total > 0);
+  }, [query, groups]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string): void => {
     setExpanded((prev) => {
@@ -330,13 +394,14 @@ function ComposeCard({ groups, highlight, t }: { readonly groups: readonly Compo
         meta={`${text(t, 'executor.actions.compose.sub', { count: total })} · ${available}/${total} ${text(t, 'executor.actions.available')}`}
       />
       <div className="dsh-invest-executor-context-act-card-body">
-      {groups.length === 0 ? (
+      {groups.length > 0 && <ActionSearch scope="compose" query={query} onQuery={onQuery} t={t} />}
+      {filtered.length === 0 ? (
         <p className="dsh-invest-executor-context-act-empty" data-empty="compose">
-          {text(t, 'executor.actions.compose.empty')}
+          {text(t, groups.length ? 'executor.actions.catalog.noMatch' : 'executor.actions.compose.empty')}
         </p>
       ) : (
         <div className="dsh-invest-executor-context-act-groups">
-          {groups.map((group) => (
+          {filtered.map((group) => (
             <article key={group.id} className="dsh-invest-executor-context-act-group" data-compose-group={group.id}>
               <header className="dsh-invest-executor-context-act-group-head">
                 <span className="dsh-invest-executor-context-act-group-index">
@@ -418,7 +483,7 @@ function CatalogDetail({
 }: {
   readonly entry: ActionCatalogEntry;
   readonly t: Translate;
-  onFilter(name: string): void;
+  readonly onFilter: ((name: string) => void) | undefined;
 }): ReactElement {
   const params = useMemo(() => schemaParamsOf(entry.args), [entry.args]);
   const [jsonOpen, setJsonOpen] = useState(false);
@@ -435,9 +500,11 @@ function CatalogDetail({
       <header className="dsh-invest-executor-context-act-catalog-head">
         <strong>{entry.title}</strong>
         <code>{entry.name}</code>
-        <button type="button" className="dsh-invest-executor-context-act-text-button" data-catalog-filter onClick={() => onFilter(entry.name)}>
-          {text(t, 'executor.actions.catalog.filterAction')}
-        </button>
+        {onFilter && (
+          <button type="button" className="dsh-invest-executor-context-act-text-button" data-catalog-filter onClick={() => onFilter(entry.name)}>
+            {text(t, 'executor.actions.catalog.filterAction')}
+          </button>
+        )}
       </header>
       <dl className="dsh-invest-executor-context-act-facts dsh-invest-executor-context-act-definition">
         <div>
@@ -559,14 +626,14 @@ function CatalogBook({
   onSelect(name: string | null): void;
   onRetry(): void;
   onHover(name: string | null): void;
-  onFilterAction(name: string): void;
+  readonly onFilterAction: ((name: string) => void) | undefined;
   onSort(value: CatalogSort): void;
 }): ReactElement {
   const filtered = useMemo(() => filterCatalog(actions, query, side), [actions, query, side]);
   const sorted = useMemo(() => sortCatalog(filtered, sort, calls), [filtered, sort, calls]);
   const listRef = useRef<HTMLDivElement | null>(null);
   const catalogKey = useCallback((index: number): string => sorted[index]?.name ?? String(index), [sorted]);
-  const rowHeight = useCallback((): number => 40, []);
+  const rowHeight = useCallback((): number => 50, []);
   const rowWindow = useSurfaceWindow(listRef, {
     count: sorted.length,
     getKey: catalogKey,
@@ -590,25 +657,7 @@ function CatalogBook({
       />
       <div className="dsh-invest-executor-context-act-card-body">
         <div className="dsh-invest-executor-context-act-tools">
-          <input
-            className="dsh-invest-executor-context-act-search"
-            data-catalog-search
-            value={query}
-            placeholder={text(t, 'executor.actions.catalog.search')}
-            aria-label={text(t, 'executor.actions.catalog.search')}
-            onChange={(event) => onQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape' || query === '') return;
-              event.preventDefault();
-              event.stopPropagation();
-              onQuery('');
-            }}
-          />
-          {query === '' ? null : (
-            <button type="button" className="dsh-invest-executor-context-act-text-button" data-catalog-clear onClick={() => onQuery('')}>
-              {text(t, 'executor.actions.catalog.clear')}
-            </button>
-          )}
+          <ActionSearch scope="catalog" query={query} onQuery={onQuery} t={t} />
           <div className="dsh-invest-executor-context-act-filters" role="group">
             {(['all', 'host', 'client'] as const).map((value) => (
               <button
@@ -674,7 +723,10 @@ function CatalogBook({
                     onMouseLeave={() => onHover(null)}
                   >
                     <span className="dsh-invest-executor-context-act-catalog-mark" aria-hidden="true">{open ? <IconMinus size={12} /> : <IconPlus size={12} />}</span>
-                    <span className="dsh-invest-executor-context-act-catalog-name">{entry.name}</span>
+                    <span className="dsh-invest-executor-context-act-catalog-label">
+                      <span className="dsh-invest-executor-context-act-catalog-name">{entry.name}</span>
+                      {entry.title && entry.title !== entry.name && <small title={entry.title}>{entry.title}</small>}
+                    </span>
                     <span className="dsh-invest-executor-context-act-catalog-side">
                       {sideLabel(t, entry.side)}
                       {(calls.get(entry.name) ?? 0) > 0 ? ` ×${calls.get(entry.name)}` : ''}
@@ -801,20 +853,20 @@ function StatsCard({
   actions,
   traces,
   loading,
-  error,
+  catalogError,
   t,
   onRetry,
 }: {
   readonly groups: readonly ComposeActionGroup[];
   readonly actions: readonly ActionCatalogEntry[];
-  readonly traces: readonly ActionTrace[];
+  readonly traces: readonly ActionTrace[] | undefined;
   readonly loading: boolean;
-  readonly error?: string;
+  readonly catalogError?: string;
   readonly t: Translate;
   onRetry(): void;
 }): ReactElement {
   const catalog = useMemo(() => actionStatsOf(actions), [actions]);
-  const calls = useMemo(() => traceStatsOf(traces), [traces]);
+  const calls = useMemo(() => traceStatsOf(traces ?? []), [traces]);
   const totalCompose = groups.reduce((sum, group) => sum + group.total, 0);
   const availableCompose = groups.reduce((sum, group) => sum + group.available, 0);
   const groupLabelOf = (group: ComposeActionGroup): string => group.id === 'compose'
@@ -859,12 +911,13 @@ function StatsCard({
       <CardHead
         icon={<IconChart size={14} />}
         title={text(t, 'executor.actions.stats.title')}
-        meta={`${text(t, 'executor.actions.catalog.sub', { count: catalog.total })} · ${text(t, 'executor.actions.stats.calls', { count: calls.total })}`}
+        meta={loading ? '—' : [
+          !catalogError && text(t, 'executor.actions.catalog.sub', { count: catalog.total }),
+          traces && text(t, 'executor.actions.stats.calls', { count: calls.total }),
+        ].filter(Boolean).join(' · ')}
       />
       <div className="dsh-invest-executor-context-act-card-body">
-        {loading ? <SkeletonPies /> : error !== undefined ? (
-          <CardError message={error} label={text(t, 'executor.actions.debug.tracesUnavailable')} t={t} onRetry={onRetry} />
-        ) : (
+        {loading ? <SkeletonPies /> : (
         <div className="dsh-invest-executor-context-act-pie-stack">
           <PieBlock
             title={text(t, 'executor.actions.stats.readiness')}
@@ -876,32 +929,38 @@ function StatsCard({
             size={82}
             footer={groups.length === 0 ? <p className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noActions')}</p> : undefined}
           />
-          <PieBlock
-            title={text(t, 'executor.actions.stats.outcomes')}
-            label={text(t, 'executor.actions.stats.outcomes')}
-            segments={outcomeSegments}
-            rows={outcomeRows}
-            centerTop={String(calls.total)}
-            centerSub={text(t, 'executor.actions.stats.callsShort')}
-            size={82}
-            footer={calls.total === 0 ? <p className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noCalls')}</p> : undefined}
-          />
-          <PieBlock
-            title={text(t, 'executor.actions.stats.composition')}
-            label={text(t, 'executor.actions.stats.composition')}
-            segments={compositionSegments}
-            rows={compositionRows}
-            centerTop={String(catalog.total)}
-            centerSub={text(t, 'executor.actions.stats.entries')}
-            size={82}
-            footer={catalog.classes.length === 0 ? undefined : (
-              <div className="dsh-invest-executor-context-act-class-list">
-                {catalog.classes.map((entry) => (
-                  <span key={entry.key}>{text(t, `executor.actions.class.${entry.key}`)} {entry.count}</span>
-                ))}
-              </div>
-            )}
-          />
+          {traces && (
+            <PieBlock
+              title={text(t, 'executor.actions.stats.outcomes')}
+              label={text(t, 'executor.actions.stats.outcomes')}
+              segments={outcomeSegments}
+              rows={outcomeRows}
+              centerTop={String(calls.total)}
+              centerSub={text(t, 'executor.actions.stats.callsShort')}
+              size={82}
+              footer={calls.total === 0 ? <p className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noCalls')}</p> : undefined}
+            />
+          )}
+          {catalogError ? (
+            <CardError message={catalogError} label={text(t, 'executor.actions.catalog.unavailable')} t={t} onRetry={onRetry} />
+          ) : (
+            <PieBlock
+              title={text(t, 'executor.actions.stats.composition')}
+              label={text(t, 'executor.actions.stats.composition')}
+              segments={compositionSegments}
+              rows={compositionRows}
+              centerTop={String(catalog.total)}
+              centerSub={text(t, 'executor.actions.stats.entries')}
+              size={82}
+              footer={catalog.classes.length === 0 ? undefined : (
+                <div className="dsh-invest-executor-context-act-class-list">
+                  {catalog.classes.map((entry) => (
+                    <span key={entry.key}>{text(t, `executor.actions.class.${entry.key}`)} {entry.count}</span>
+                  ))}
+                </div>
+              )}
+            />
+          )}
         </div>
         )}
       </div>
@@ -1013,7 +1072,7 @@ function LatencyCard({
                       key={index}
                       data-empty={bucket.calls === 0}
                       style={{ height: `${Math.max(6, Math.round(bucket.calls / maxCalls * 100))}%` }}
-                      title={`${formatTime(bucket.start, locale)} · ${bucket.calls}`}
+                      title={`${formatTime(bucket.start, locale)} · ${text(t, 'executor.actions.stats.calls', { count: bucket.calls })} · ${text(t, 'executor.actions.trend.issues', { count: bucket.issues })}`}
                     />
                   ))}
                 </div>
@@ -1045,6 +1104,7 @@ function TrendCard({
   const [picked, setPicked] = useState<number | null>(null);
   const buckets = useMemo(() => latencyBucketsOf(traces, count), [traces, count]);
   const maxCalls = buckets.reduce((max, bucket) => Math.max(max, bucket.calls), 1);
+  const issues = buckets.reduce((sum, bucket) => sum + bucket.issues, 0);
   const active = picked ?? hover;
   const selected = active === null ? undefined : buckets[active];
   return (
@@ -1054,8 +1114,8 @@ function TrendCard({
         title={text(t, 'executor.actions.trend.title')}
         meta={text(t, 'executor.actions.stats.calls', { count: traces.length })}
       >
-        <div className="dsh-invest-executor-context-act-filters" role="group">
-          {[12, 24, 48].map((value) => (
+        <div className="dsh-invest-executor-context-act-filters" role="group" aria-label={text(t, 'executor.actions.trend.buckets')}>
+          {[12, 16, 24, 48].map((value) => (
             <button
               key={value}
               type="button"
@@ -1090,7 +1150,9 @@ function TrendCard({
                   onFocus={() => setHover(index)}
                   onBlur={() => setHover(null)}
                   onClick={() => setPicked((value) => value === index ? null : index)}
-                />
+                >
+                  {bucket.issues > 0 ? <i style={{ height: `${bucket.issues / bucket.calls * 100}%` }} /> : null}
+                </button>
               ))}
             </div>
             <div className="dsh-invest-executor-context-act-trend-axis">
@@ -1100,11 +1162,15 @@ function TrendCard({
             </div>
             <div className="dsh-invest-executor-context-act-trend-detail" data-trend-detail>
               {selected === undefined ? (
-                <span>{text(t, 'executor.actions.trend.title')}</span>
+                <>
+                  <span data-series="ok">{outcomeLabel(t, 'ok')} {traces.length - issues}</span>
+                  <span data-series="issues">{text(t, 'executor.actions.trend.issues', { count: issues })}</span>
+                </>
               ) : (
                 <>
                   <time>{formatTime(selected.start, locale)} – {formatTime(selected.end, locale)}</time>
                   <span>{text(t, 'executor.actions.stats.calls', { count: selected.calls })}</span>
+                  <span>{text(t, 'executor.actions.trend.issues', { count: selected.issues })}</span>
                   <span>{formatLatency(selected.totalMs)}</span>
                 </>
               )}
@@ -1117,7 +1183,6 @@ function TrendCard({
 }
 
 function ActionEventsCard({
-  link,
   traces,
   since,
   loading,
@@ -1135,7 +1200,6 @@ function ActionEventsCard({
   onRetry,
   onHoverAction,
 }: {
-  readonly link: ExecutorSessionView['link'];
   readonly traces: readonly ActionTrace[];
   readonly since: number | undefined;
   readonly loading: boolean;
@@ -1174,11 +1238,10 @@ function ActionEventsCard({
   });
   useEffect(() => { rowWindow.setActiveKey(null); }, [filter, actionFilter, traces]);
   useEffect(() => {
-    if (actionFilter === null) return;
     rowWindow.scrollToIndex(0);
     // 只在筛选变化时回顶；scrollToIndex 的身份随窗口尺寸变化，不能进依赖。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actionFilter]);
+  }, [actionFilter, filter, query, range]);
   const toggle = (key: string): void => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -1202,7 +1265,7 @@ function ActionEventsCard({
     })), null, 2));
   };
   const filters = (
-    <div className="dsh-invest-executor-context-act-filters" role="group">
+    <div className="dsh-invest-executor-context-act-filters" role="group" aria-label={text(t, 'executor.actions.stats.outcomes')}>
       {(['all', 'ok', 'rejected', 'failed'] as const).map((value) => (
         <button
           key={value}
@@ -1213,7 +1276,7 @@ function ActionEventsCard({
           onClick={() => onFilter(value)}
         >
           {value === 'all' ? text(t, 'executor.actions.debug.all') : text(t, `executor.actions.outcome.${value}`)}
-          <span className="dsh-invest-executor-context-act-filter-count">{filterTraces(scoped, value).length}</span>
+          <span className="dsh-invest-executor-context-act-filter-count">{filterTraces(searched, value).length}</span>
         </button>
       ))}
       <button type="button" className="dsh-invest-executor-context-act-text-button" data-events-copy data-copied={copied || undefined} title={text(t, copied ? 'executor.actions.events.copied' : 'executor.actions.events.copy')} onClick={copyVisible}>
@@ -1224,20 +1287,6 @@ function ActionEventsCard({
       </button>
     </div>
   );
-  if ((link.sessionIds?.length ?? 0) === 0) {
-    return (
-      <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="actions-events">
-        <CardHead icon={<IconActivity size={14} />} title={text(t, 'executor.actions.events.actionTitle')}>
-          {filters}
-        </CardHead>
-        <div className="dsh-invest-executor-context-act-card-body">
-          <p className="dsh-invest-executor-context-act-empty" data-debug-unlinked>
-            {text(t, 'executor.actions.debug.unlinked')}
-          </p>
-        </div>
-      </section>
-    );
-  }
   return (
     <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="actions-events" data-debug-linked aria-busy={loading || undefined}>
       <CardHead
@@ -1253,26 +1302,7 @@ function ActionEventsCard({
         {filters}
       </CardHead>
       <div ref={bodyRef} className="dsh-invest-executor-context-act-card-body">
-        <div className="dsh-invest-executor-context-act-search-row">
-          <input
-            className="dsh-invest-executor-context-act-search"
-            data-trace-search
-            value={query}
-            placeholder={text(t, 'executor.actions.events.search')}
-            aria-label={text(t, 'executor.actions.events.search')}
-            onChange={(event) => onQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape' || query === '') return;
-              event.preventDefault();
-              onQuery('');
-            }}
-          />
-          {query === '' ? null : (
-            <button type="button" className="dsh-invest-executor-context-act-text-button" data-trace-search-clear onClick={() => onQuery('')}>
-              {text(t, 'executor.actions.catalog.clear')}
-            </button>
-          )}
-        </div>
+        <ActionSearch scope="trace" query={query} onQuery={onQuery} t={t} />
         {loading ? (
           <SkeletonRows rows={4} />
         ) : error !== undefined ? (
@@ -1333,13 +1363,13 @@ function ActionEventsCard({
                       </span>
                       <span className="dsh-invest-executor-context-act-entry-action">
                         <span className="dsh-invest-executor-context-act-entry-name">{entry.action}</span>
+                        {entry.meta ? <Tag>{text(t, 'executor.actions.meta')}</Tag> : null}
                         {entry.payload === undefined ? null : (
                           <span className="dsh-invest-executor-context-act-entry-payload">{entry.payload}</span>
                         )}
                       </span>
                       {entry.code === undefined ? null : <code className="dsh-invest-executor-context-act-code">{entry.code}</code>}
                       <span className="dsh-invest-executor-context-act-ms">{entry.ms} ms</span>
-                      {entry.meta ? <Tag>{text(t, 'executor.actions.meta')}</Tag> : null}
                     </button>
                     {!open ? null : (
                       <div className="dsh-invest-executor-context-act-entry-args" data-trace-args>
@@ -1365,27 +1395,52 @@ function ActionEventsCard({
 /**
  * 页签正文。
  * @param props - 会话视图、语言 hub、可注入的 fetch。
- * @returns 一张能力台账。
+ * @returns 当前执行会话的上下文。
  */
-export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElement {
+export function ActionsTab(props: ActionsTabProps): ReactElement {
+  const { view } = props;
+  const [scope, setScope] = useActionsViewState(JSON.stringify([view.executorSessionId]));
+  const agents = view.link.sessionIds ?? [];
+  const sessionId = scope.agentSessionId && agents.includes(scope.agentSessionId) ? scope.agentSessionId : agents[0];
+  const scopeKey = JSON.stringify([view.executorSessionId, sessionId]);
+  // A new agent must not inherit data kept on screen during a failed refresh.
+  return (
+    <AgentContext {...props} key={scopeKey} scopeKey={scopeKey} sessionId={sessionId}
+      panel={scope.panel ?? (sessionId ? 'monitor' : 'directory')}
+      onPanel={panel => setScope({ panel })}
+      onAgent={agentSessionId => setScope({ agentSessionId })} />
+  );
+}
+
+function AgentContext({ view, hub, fetchImpl, scopeKey, sessionId, panel, onPanel, onAgent }: ActionsTabProps & {
+  readonly scopeKey: string;
+  readonly sessionId: string | undefined;
+  readonly panel: ContextPanel;
+  onPanel(panel: ContextPanel): void;
+  onAgent(agentSessionId: string): void;
+}): ReactElement {
   useSyncExternalStore(hub.subscribe, hub.getSnapshot, hub.getSnapshot);
   const locale = hub.locale();
   const t: Translate = (key, params) => hub.t(key, params);
-  const sessionId = view.link.sessionIds?.[0];
+  const eventPanel = useRef<HTMLDivElement>(null);
   const [catalog, setCatalog] = useState<LoadState<ActionCatalogData>>({ status: 'loading' });
   const [traces, setTraces] = useState<LoadState<{ readonly since: number; readonly traces: readonly ActionTrace[] }>>({ status: 'loading' });
   const [reload, setReload] = useState(0);
   const [tick, setTick] = useState(0);
-  const [viewState, updateViewState] = useActionsViewState(sessionId);
-  const { query, side, catalogSort, selected, traceFilter, traceQuery, range, latencySort, actionFilter } = viewState;
+  const [viewState, updateViewState] = useActionsViewState(scopeKey);
+  const { query, composeQuery, side, catalogSort, selected, traceFilter, traceQuery, range, latencySort, actionFilter } = viewState;
   const setQuery = (value: string): void => updateViewState({ query: value });
   const setSide = (value: 'all' | 'host' | 'client'): void => updateViewState({ side: value });
   const setSelected = (value: string | null): void => updateViewState({ selected: value });
+  const showEvents = (traceFilter: TraceFilter, actionFilter: string | null = null): void => {
+    updateViewState({ traceFilter, actionFilter, traceQuery: '' });
+    onPanel('monitor');
+    requestAnimationFrame(() => eventPanel.current?.scrollIntoView?.({ block: 'nearest' }));
+  };
   const setTraceFilter = (value: TraceFilter): void => updateViewState({ traceFilter: value });
   const setTraceQuery = (value: string): void => updateViewState({ traceQuery: value });
   const setRange = (value: TraceRange): void => updateViewState({ range: value });
   const setLatencySort = (value: LatencySort): void => updateViewState({ latencySort: value });
-  const setActionFilter = (value: string | null): void => updateViewState({ actionFilter: value });
   const [hoveredAction, setHoveredAction] = useState<string | null>(null);
   const read = fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
 
@@ -1458,15 +1513,15 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
   const actions = catalog.data?.actions ?? [];
   const visibleTraces = useMemo(() => tracesInRange(traces.data?.traces ?? [], range), [traces.data, range]);
   const previousTraces = useMemo(() => previousTracesOf(traces.data?.traces ?? [], range), [traces.data, range]);
-  const callCounts = useMemo(() => callCountsOf(traces.data?.traces ?? []), [traces.data]);
+  const callCounts = useMemo(() => callCountsOf(visibleTraces), [visibleTraces]);
   const catalogError = catalog.status === 'error' ? catalog.message : undefined;
   const traceError = traces.status === 'error' ? traces.message : undefined;
   const stale = catalog.stale === true || traces.stale === true;
   const retry = (): void => setReload((value) => value + 1);
-  const dirty = query !== '' || side !== 'all' || selected !== null || traceFilter !== 'all'
+  const dirty = composeQuery !== '' || catalogSort !== 'name' || query !== '' || side !== 'all' || selected !== null || traceFilter !== 'all'
     || traceQuery !== '' || range !== 'all' || latencySort !== 'total' || actionFilter !== null;
   const reset = (): void => updateViewState({
-    query: '', side: 'all', selected: null, traceFilter: 'all', traceQuery: '',
+    query: '', composeQuery: '', side: 'all', catalogSort: 'name', selected: null, traceFilter: 'all', traceQuery: '',
     range: 'all', latencySort: 'total', actionFilter: null,
   });
 
@@ -1475,6 +1530,10 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
       <div className="dsh-invest-executor-context-act-dashboard">
         <DashboardHead
           view={view}
+          agentSessionId={sessionId}
+          panel={panel}
+          onPanel={value => { setHoveredAction(null); onPanel(value); }}
+          onAgent={onAgent}
           range={range}
           dirty={dirty}
           t={t}
@@ -1483,97 +1542,91 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
           onRefresh={() => setReload((value) => value + 1)}
         />
         {stale ? <p className="dsh-invest-executor-context-act-notice" data-stale>{text(t, 'executor.actions.stale')}</p> : null}
-        <KpiCard
-          traces={visibleTraces}
-          previous={previousTraces}
-          loading={traces.status === 'loading'}
-          error={traceError}
-          t={t}
-          onRetry={retry}
-          onPick={(filter) => { setTraceFilter(filter); setActionFilter(null); }}
-        />
-        <div className="dsh-invest-executor-context-act-masonry">
-          <MasonrySlot span={2}>
-            <ComposeCard groups={compose} highlight={hoveredAction} t={t} />
-          </MasonrySlot>
-          <MasonrySlot span={2}>
-            <CatalogBook
-              actions={actions}
-              loading={catalog.status === 'loading'}
-              status={catalog.status}
-              error={catalogError}
-              t={t}
-              query={query}
-              side={side}
-              selected={selected}
-              highlight={hoveredAction}
-              calls={callCounts}
-              sort={catalogSort}
-              onQuery={setQuery}
-              onSide={setSide}
-              onSelect={setSelected}
-              onRetry={retry}
-              onHover={setHoveredAction}
-              onSort={(value) => updateViewState({ catalogSort: value })}
-              onFilterAction={(name) => {
-                setActionFilter(name);
-                setTraceFilter('all');
-              }}
-            />
-          </MasonrySlot>
-          <MasonrySlot span={1}>
+        <div className="dsh-invest-executor-context-act-monitor" hidden={panel !== 'monitor'}>
+          {sessionId === undefined ? null : (
+            <div className="dsh-invest-executor-context-act-primary">
+              <KpiCard
+                traces={visibleTraces}
+                previous={previousTraces}
+                loading={traces.status === 'loading'}
+                error={traceError}
+                t={t}
+                onRetry={retry}
+                onPick={showEvents}
+              />
+              {visibleTraces.length > 0 ? <TrendCard traces={visibleTraces} locale={locale} t={t} /> : null}
+              <div className="dsh-invest-executor-context-act-log" ref={eventPanel}>
+                <ActionEventsCard
+                  traces={visibleTraces}
+                  since={traces.data?.since}
+                  loading={traces.status === 'loading'}
+                  filter={traceFilter}
+                  actionFilter={actionFilter}
+                  range={range}
+                  highlight={hoveredAction}
+                  query={traceQuery}
+                  locale={locale}
+                  error={traceError}
+                  t={t}
+                  onFilter={setTraceFilter}
+                  onQuery={setTraceQuery}
+                  onClearAction={() => updateViewState({ actionFilter: null })}
+                  onRetry={retry}
+                  onHoverAction={setHoveredAction}
+                />
+              </div>
+            </div>
+          )}
+          <div className="dsh-invest-executor-context-act-insights">
+            {visibleTraces.length > 0 ? (
+              <LatencyCard
+                traces={visibleTraces}
+                sort={latencySort}
+                selected={actionFilter}
+                loading={traces.status === 'loading'}
+                error={traceError}
+                locale={locale}
+                t={t}
+                onSort={setLatencySort}
+                onHoverAction={setHoveredAction}
+                onPickAction={action => showEvents('all', actionFilter === action ? null : action)}
+                onRetry={retry}
+              />
+            ) : null}
             <StatsCard
               groups={compose}
               actions={actions}
-              traces={visibleTraces}
-              loading={traces.status === 'loading'}
-              error={traceError}
+              traces={sessionId && !traceError ? visibleTraces : undefined}
+              loading={catalog.status === 'loading' || traces.status === 'loading'}
+              catalogError={catalogError}
               t={t}
               onRetry={retry}
             />
-          </MasonrySlot>
-          <MasonrySlot span={1}>
-            <LatencyCard
-              traces={visibleTraces}
-              sort={latencySort}
-              selected={actionFilter}
-              loading={traces.status === 'loading'}
-              error={traceError}
-              locale={locale}
-              t={t}
-              onSort={setLatencySort}
-              onHoverAction={setHoveredAction}
-              onPickAction={(action) => {
-                setActionFilter(actionFilter === action ? null : action);
-                setTraceFilter('all');
-              }}
-              onRetry={retry}
-            />
-          </MasonrySlot>
-          <MasonrySlot span={2}>
-            <TrendCard traces={visibleTraces} locale={locale} t={t} />
-          </MasonrySlot>
-          <MasonrySlot span="all">
-            <ActionEventsCard
-              link={view.link}
-              traces={visibleTraces}
-              since={traces.data?.since}
-              loading={traces.status === 'loading'}
-              filter={traceFilter}
-              actionFilter={actionFilter}
-              range={range}
-              highlight={hoveredAction}
-              query={traceQuery}
-              locale={locale}
-              error={traceError}
-              t={t}
-              onFilter={setTraceFilter}
-              onQuery={setTraceQuery}
-              onClearAction={() => setActionFilter(null)}
-              onRetry={retry}
-              onHoverAction={setHoveredAction}
-            />
-          </MasonrySlot>
+          </div>
+        </div>
+        <div className="dsh-invest-executor-context-act-directory" hidden={panel !== 'directory'}>
+          <CatalogBook
+            actions={actions}
+            loading={catalog.status === 'loading'}
+            status={catalog.status}
+            error={catalogError}
+            t={t}
+            query={query}
+            side={side}
+            selected={selected}
+            highlight={hoveredAction}
+            calls={callCounts}
+            sort={catalogSort}
+            onQuery={setQuery}
+            onSide={setSide}
+            onSelect={setSelected}
+            onRetry={retry}
+            onHover={setHoveredAction}
+            onSort={(value) => updateViewState({ catalogSort: value })}
+            onFilterAction={sessionId ? name => showEvents('all', name) : undefined}
+          />
+          <ComposeCard groups={compose} highlight={hoveredAction} t={t}
+            query={composeQuery} onQuery={value => updateViewState({ composeQuery: value })} />
         </div>
       </div>
     </section>

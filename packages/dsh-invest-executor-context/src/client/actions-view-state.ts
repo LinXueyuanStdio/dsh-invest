@@ -11,7 +11,10 @@ import { useCallback, useSyncExternalStore } from 'react';
 import type { CatalogSort, LatencySort, TraceFilter, TraceRange } from './actions-model.ts';
 
 export interface ActionsViewState {
+  readonly panel?: 'monitor' | 'directory';
+  readonly agentSessionId?: string;
   readonly query: string;
+  readonly composeQuery: string;
   readonly side: 'all' | 'host' | 'client';
   readonly catalogSort: CatalogSort;
   readonly selected: string | null;
@@ -24,6 +27,7 @@ export interface ActionsViewState {
 
 const DEFAULT_STATE: ActionsViewState = {
   query: '',
+  composeQuery: '',
   side: 'all',
   catalogSort: 'name',
   selected: null,
@@ -53,7 +57,7 @@ function notify(): void {
 
 /**
  * 读一个 session 的视觉状态。
- * @param sessionId - 绑定的 agent session id。
+ * @param sessionId - 执行会话或其关联 Agent 的视图键。
  * @returns 稳定快照。
  */
 export function getActionsViewState(sessionId: string | undefined): ActionsViewState {
@@ -62,7 +66,7 @@ export function getActionsViewState(sessionId: string | undefined): ActionsViewS
 
 /**
  * 合并更新一个 session 的视觉状态。
- * @param sessionId - 绑定的 agent session id。
+ * @param sessionId - 执行会话或其关联 Agent 的视图键。
  * @param patch - 局部字段。
  */
 export function updateActionsViewState(sessionId: string | undefined, patch: Partial<ActionsViewState>): void {
@@ -85,7 +89,7 @@ export function subscribeActionsViewState(listener: () => void): () => void {
 
 /**
  * 组件用：读当前 session 状态并更新。
- * @param sessionId - 绑定的 agent session id。
+ * @param sessionId - 执行会话或其关联 Agent 的视图键。
  * @returns [状态, 合并更新]。
  */
 export function useActionsViewState(sessionId: string | undefined): readonly [
