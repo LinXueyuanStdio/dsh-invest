@@ -103,7 +103,7 @@ describe('Binance venue 标的枚举', () => {
         { symbol: 'BTCUSDT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
         { symbol: 'OLDUSDT', status: 'BREAK', baseAsset: 'OLD', quoteAsset: 'USDT' },
       ],
-    })).toEqual([{ ticker: 'BTC/USDT', market: 'spot', description: 'BTC / USDT', type: 'crypto' }]);
+    })).toEqual([{ ticker: 'BTC/USDT', market: 'spot', base: 'BTC', quote: 'USDT', description: 'BTC / USDT', type: 'crypto' }]);
   });
 
   it('永续:走 fapi,只留 PERPETUAL/TRADING,type=futures', () => {
@@ -116,8 +116,8 @@ describe('Binance venue 标的枚举', () => {
         { symbol: 'AAPLUSDT', contractType: 'TRADIFI_PERPETUAL', status: 'TRADING', baseAsset: 'AAPL', quoteAsset: 'USDT' },
       ],
     })).toEqual([
-      { ticker: 'BTC/USDT:USDT', market: 'linear-usdt', description: 'BTC / USDT Perpetual', type: 'crypto' },
-      { ticker: 'AAPL/USDT:USDT', market: 'linear-usdt', description: 'AAPL / USDT Perpetual', type: 'crypto' },
+      { ticker: 'BTC/USDT:USDT', market: 'linear-usdt', base: 'BTC', quote: 'USDT', description: 'BTC / USDT Perpetual', type: 'crypto' },
+      { ticker: 'AAPL/USDT:USDT', market: 'linear-usdt', base: 'AAPL', quote: 'USDT', description: 'AAPL / USDT Perpetual', type: 'crypto' },
     ]);
   });
 
@@ -147,7 +147,7 @@ describe('Binance venue 标的枚举', () => {
         filters: [{ filterType: 'PRICE_FILTER', tickSize: 'not-a-number' }],
       }],
     });
-    expect(parsed).toEqual([{ ticker: 'ETH/USDT', market: 'spot', description: 'ETH / USDT', type: 'crypto' }]);
+    expect(parsed).toEqual([{ ticker: 'ETH/USDT', market: 'spot', base: 'ETH', quote: 'USDT', description: 'ETH / USDT', type: 'crypto' }]);
   });
 
   it('形状不对/缺字段 → 整份列表作废', () => {
@@ -237,7 +237,7 @@ describe('Binance COIN-M venue', () => {
       ],
     });
     expect(rows.map((row) => row.ticker)).toEqual(['BTCUSD_PERP', 'AAVEUSD_PERP']);
-    expect(rows[0]).toMatchObject({ description: 'BTC / USD Perpetual', type: 'crypto', mintick: 0.1 });
+    expect(rows[0]).toMatchObject({ base: 'BTC', quote: 'USD', description: 'BTC / USD Perpetual', type: 'crypto', mintick: 0.1 });
   });
 
   it('K 线的量取第 8 列（币），不把币量当计价成交额', () => {
@@ -271,6 +271,16 @@ describe('Binance COIN-M venue', () => {
 });
 
 describe('binanceTickers', () => {
+  it('缺失字段不会变成零，反向合约不把张数当币量', () => {
+    for (const parse of [binanceTickers, binanceCoinmTickers]) {
+      expect(parse([null, '', false, ' ', NaN, Infinity].map(lastPrice => ({ symbol: 'BTC', lastPrice })))).toEqual([]);
+      expect(parse([{ symbol: 'BTC', lastPrice: '1', priceChangePercent: null, highPrice: ' ', volume: null,
+        baseVolume: null, quoteVolume: false }])).toEqual([{ ticker: 'BTC', price: 1 }]);
+    }
+    expect(binanceCoinmTickers([{ symbol: 'BTCUSD_PERP', lastPrice: 5, volume: 7, baseVolume: '0',
+      weightedAvgPrice: 5 }])).toEqual([{ ticker: 'BTCUSD_PERP', price: 5, volume: 0, quoteVolume: 0 }]);
+  });
+
   it('解析 open/high/low/prevClose/volume', () => {
     const [row] = binanceTickers([{
       symbol: 'BTCUSDT', lastPrice: '10', priceChangePercent: '1', quoteVolume: '100',

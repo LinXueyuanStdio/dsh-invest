@@ -5,6 +5,7 @@
  */
 
 import type { ChartInstrument } from '../document.ts';
+import { symbolAssetsOf, validMintick } from './catalog.ts';
 import { parseInstrumentRef } from './identity.ts';
 
 /**
@@ -53,4 +54,18 @@ export function detailTargetOfVelaSymbol(symbol: string): {
       ticker: parts.ticker,
       ...(parts.market === undefined ? {} : { market: parts.market }),
     };
+}
+/** 图表与脚本共用的 syminfo 投影。只发布能原样表示 tick 的整数比例。 */
+export function velaSymbolFacts(row: Parameters<typeof symbolAssetsOf>[0] & { mintick?: unknown }) {
+  const { base, quote } = symbolAssetsOf(row);
+  const assets = { ...(base && { basecurrency: base }), ...(quote && { currency: quote }) };
+  const { mintick } = row;
+  if (!validMintick(mintick)) return assets;
+  for (let pricescale = 1; Number.isSafeInteger(pricescale); pricescale *= 10) {
+    const minmove = Math.round(mintick * pricescale);
+    if (Number.isSafeInteger(minmove) && minmove / pricescale === mintick) {
+      return { ...assets, mintick, minmove, pricescale };
+    }
+  }
+  return { ...assets, mintick };
 }

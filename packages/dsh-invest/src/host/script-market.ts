@@ -1,6 +1,6 @@
 import type { ScriptMarket, ScriptTrade } from '../shared/indicator/engine.ts';
 import { instrumentSymbolOf, type InstrumentParts } from '../shared/invest/identity.ts';
-import { instrumentOfVelaSymbol } from '../shared/invest/vela-symbol.ts';
+import { instrumentOfVelaSymbol, velaSymbolFacts } from '../shared/invest/vela-symbol.ts';
 import { velaTimeframe, velaTimeframeMs } from '../shared/invest/timeframe.ts';
 import { normalizeVenueClock, velaSessionOf } from '../shared/venue-clock.ts';
 import type { HostFeed } from './feed/index.ts';
@@ -35,10 +35,8 @@ export async function scriptMarket(query: ScriptSeries, feed?: HostFeed, trades?
       ticker: ref.ticker, tickerid: tickerId(ref), prefix: ref.venue,
       timezone: clock?.timezone ?? 'Etc/UTC',
       session: query.session === 'extended' ? spec.sessionExtended ?? spec.session : spec.session,
-      ...(row?.mintick ? { mintick: row.mintick, pricescale: Math.round(1 / row.mintick), minmove: 1 } : {}),
+      ...velaSymbolFacts({ ...row, ticker: ref.ticker }),
       ...(row?.type ? { type: row.type } : {}),
-      ...(row?.base ? { basecurrency: row.base } : {}),
-      ...(row?.quote ? { currency: row.quote } : {}),
       ...(row?.description ? { description: row.description } : {}),
     };
   }

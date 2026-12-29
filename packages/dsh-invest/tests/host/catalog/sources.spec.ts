@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyCatalogError, createCatalogSourceRegistry, catalogStatusOf } from '../../../src/host/catalog/sources.ts';
+import { catalogRowOf, venueSymbolsOf, classifyCatalogError, createCatalogSourceRegistry, catalogStatusOf } from '../../../src/host/catalog/sources.ts';
 import { prepareCatalog } from '../../../src/host/catalog/merge.ts';
 import { isCatalogBlockingError } from '../../../src/shared/invest/catalog.ts';
 import type { CatalogRow } from '../../../src/shared/invest/catalog.ts';
@@ -41,6 +41,16 @@ function manifest(): VenueManifest {
 }
 
 describe('catalog source registry', () => {
+  it('目录向行情透传市场和单位，忽略无效的 tick', () => {
+    for (const [ticker, market, quote] of [
+      ['BTC/USDT', 'spot', 'USDT'], ['BTC/USDT:USDT', 'linear-usdt', 'USDT'], ['BTC/USD:BTC', 'inverse-btc', 'USD'],
+    ] as const) {
+      const [symbol] = venueSymbolsOf([catalogRowOf({ ticker, mintick: -1 }, market, manifest())]);
+      expect(symbol).toMatchObject({ ticker, market, base: 'BTC', quote });
+      expect(symbol).not.toHaveProperty('mintick');
+    }
+  });
+
   it('注册 provider 与 lake 两个源，并解码湖 ticker', async () => {
     const registry = createCatalogSourceRegistry({
       lakeIndex: async () => [{

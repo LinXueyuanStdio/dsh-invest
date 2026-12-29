@@ -560,7 +560,15 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
       session: '24x7',
       mintick: 0.01,
       pricescale: 100,
+      minmove: 1,
     });
+  });
+
+  it('图表保留非十进制整幂的价格步长和独立的计价币', async () => {
+    const ticker = 'BTC/USD:BTC';
+    const { fetchImpl } = stubFetch({ body: { ticker, type: 'crypto', mintick: 2.5 } });
+    const info = await createHostProvider('tick-test', fetchImpl).getSymbolInfo!(ticker);
+    expect(info).toMatchObject({ mintick: 2.5, pricescale: 10, minmove: 25, basecurrency: 'BTC', currency: 'USD' });
   });
 
   it('getSymbolInfo：结构化 base/quote 优先于描述里的写法', async () => {

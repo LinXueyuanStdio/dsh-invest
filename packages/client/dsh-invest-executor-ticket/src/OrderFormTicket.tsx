@@ -146,10 +146,6 @@ function typeWord(t: Translate, entry: { readonly type: string; readonly label?:
   return key === undefined ? entry.type : t(key);
 }
 
-function displayInstrument(symbol: string): string {
-  return symbol.replace(/^(?:[a-z][a-z0-9-]*(?::|\.))+/, '');
-}
-
 function numeric(value: string): number | undefined {
   if (value.trim() === '') return undefined;
   const parsed = Number(value.replaceAll(',', ''));
@@ -169,7 +165,7 @@ function decimalsOf(tick: number): number {
 
 /** 行情价按最小价格变动对齐；没有 tick 时不取整（由执行器在提交时规整）。 */
 function priceAtTick(value: number, tick: number | undefined): string {
-  if (tick === undefined || !(tick > 0)) return decimalText(value);
+  if (tick === undefined || !Number.isFinite(tick) || !(tick > 0)) return decimalText(value);
   const decimals = decimalsOf(tick);
   return (Math.round(value / tick) * tick).toFixed(decimals);
 }
@@ -179,21 +175,12 @@ function displayPrice(value: number, tick: number | undefined): string {
   return decimalText(Number(value.toPrecision(14)));
 }
 
-function unitOf(t: Translate, form: OrderForm, kind: string, instrument: string, quantityUnit: OrderForm['quantity']['unit'] = form.quantity.unit): string {
-  if (kind === 'prediction' || quantityUnit === 'contract') return t('executor.ticket.unit.contract');
-  if (kind === 'fx') {
-    const pair = instrument.split(':').at(-1)?.replace(/[/_-]/g, '').toUpperCase() ?? '';
-    return /^[A-Z]{6}$/.test(pair) ? pair.slice(0, 3) : t('executor.ticket.unit.base');
-  }
-  if (quantityUnit === 'share') return t('executor.ticket.unit.share');
+function unitOf(t: Translate, form: OrderForm, kind: string, quantityUnit: OrderForm['quantity']['unit'] = form.quantity.unit): string {
   if (quantityUnit === 'quote') return form.currency;
-  const clean = displayInstrument(instrument);
-  const slash = clean.indexOf('/');
-  if (slash > 0) return clean.slice(0, slash);
-  for (const quote of ['USDT', 'USDC', 'BUSD', 'USD', 'HKD', 'CNY']) {
-    if (clean.endsWith(quote) && clean.length > quote.length) return clean.slice(0, -quote.length);
-  }
-  return t('executor.ticket.unit.coin');
+  if (kind === 'prediction' || quantityUnit === 'contract') return t('executor.ticket.unit.contract');
+  if (quantityUnit === 'share') return t('executor.ticket.unit.share');
+  // OrderForm 未声明基础币代码，显示数量单位，不能从展示名称或结算币反推。
+  return kind === 'fx' ? t('executor.ticket.unit.base') : t('executor.ticket.unit.coin');
 }
 
 function modeWord(t: Translate, mode: string): string {
@@ -385,7 +372,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     || (amend !== undefined && !amendQtyChanged && !amendPriceChanged);
 
   const quantityUnit = entry?.quantityUnit ?? form.quantity.unit;
-  const unit = unitOf(t, form, kind, draft.instrument, quantityUnit);
+  const unit = unitOf(t, form, kind, quantityUnit);
   const qtyLabel = quantityUnit === 'quote' ? t('executor.ticket.amount') : t('executor.ticket.qty');
   const qtyNumber = numeric(draft.qty);
   const priceNumber = numeric(draft.price);
@@ -394,7 +381,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const settle = form.settlement?.currency ?? form.currency;
   const localNotional = quantityUnit === 'quote'
     ? qtyNumber
-    : (qtyNumber !== undefined && unitValue !== undefined ? qtyNumber * unitValue : undefined);
+    : (qtyNumber !== undefined && unitValue !== undefined ? finiteNumber(qtyNumber * unitValue) : undefined);
   const displayNotional = preview?.notional ?? (yesBook && draft.side === 'sell' && props.executor.mode !== 'paper'
     ? undefined : localNotional);
   const reducing = fields.has('reduceOnly') && draft.reduceOnly && kind === 'perp';
@@ -748,7 +735,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               {sellableQty === undefined ? null : (
                 <>
                   <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.sellable')}</span>
-                  <span className="dsh-invest-ticket-summary-value" data-ticket-sellable>{sellableQty} {unitOf(t, form, kind, draft.instrument)}</span>
+                  <span className="dsh-invest-ticket-summary-value" data-ticket-sellable>{sellableQty} {unitOf(t, form, kind)}</span>
                 </>
               )}
               {availableCash === undefined ? null : (

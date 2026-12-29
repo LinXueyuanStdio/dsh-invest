@@ -5,6 +5,7 @@ import type { FeedQuery } from '../../src/host/feed/index.ts';
 test('Pine tickerid 往返保留市场和上游结算段', async () => {
   const queries: FeedQuery[] = [];
   const market = await scriptMarket({ venue: 'ccxt.demo', market: 'spot', ticker: 'BTC/USDT', timeframe: '1d' }, {
+    async symbolInfo(_venue, ticker) { return { ticker, mintick: ticker === 'BTC/USD:BTC' ? 2.5 : NaN }; },
     async symbols() { return { asOf: 0, symbols: [] }; },
     async bars(query) { queries.push(query); return { asOf: 0, bars: [] }; },
   });
@@ -13,6 +14,10 @@ test('Pine tickerid 往返保留市场和上游结算段', async () => {
     expect(await market.symbolInfoOf!(id)).toMatchObject({ tickerid: id });
     await market.fetchSeries!(id, '1d', { limit: 2 });
   }
+  expect(market.symbolInfo).not.toHaveProperty('mintick');
+  expect(await market.symbolInfoOf!('ccxt.demo:inverse-btc:BTC/USD:BTC')).toMatchObject({
+    mintick: 2.5, pricescale: 10, minmove: 25, basecurrency: 'BTC', currency: 'USD',
+  });
   expect(queries).toMatchObject([
     { venue: 'ccxt.demo', market: 'spot', ticker: 'BTC/USDT' },
     { venue: 'ccxt.demo', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },

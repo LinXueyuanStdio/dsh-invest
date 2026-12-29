@@ -49,7 +49,7 @@ import {
   type VenueClock,
 } from '../../shared/venue-clock.ts';
 import { openWindows, sessionAt } from '../../shared/venue-session.ts';
-import { instrumentOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
+import { instrumentOfVelaSymbol, velaSymbolFacts } from '../../shared/invest/vela-symbol.ts';
 import { splitTickerMarket, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { localDateOf } from '../../shared/invest/intraday.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
@@ -549,41 +549,11 @@ export function providerNameOf(venueId: string): string {
   return venueId;
 }
 
-/**
- * 从描述/ticker 推基础资产。
- *
- * 与 Vela 内置 provider 的 `baseOf` 同一条规则:先看描述的第一段(去掉 `Perpetual`),
- * 否则从 ticker 剥掉计价后缀。图标 CDN 与 `syminfo.basecurrency` 都读它。
- * @param symbol - 一个标的描述。
- * @returns 基础资产;推不出来时退回整个 ticker。
- */
 export type DescribedSymbol = SymbolDescriptor & {
   /** 目录给的 base/quote；没有时才从 description/ticker 推。 */
   readonly base?: string;
   readonly quote?: string;
 };
-
-function baseAssetOf(symbol: Pick<DescribedSymbol, 'ticker' | 'description' | 'base'>): string {
-  const structured = symbol.base?.trim();
-  if (structured !== undefined && structured !== '') return structured;
-  const fromDescription = symbol.description?.split('/')[0]?.trim();
-  if (fromDescription !== undefined && fromDescription !== '') {
-    return fromDescription.replace(/\s+Perpetual$/i, '');
-  }
-  const ticker = symbol.ticker
-    // 市场键（`inverse-btc:`）与结算段（`:BTC`）都不是基础资产的一部分。
-    .replace(/^[A-Za-z0-9_.-]+:/, '')
-    .replace(/:.*$/, '');
-  return ticker.replace(/[-_/]?(USDT|USDC|USD1|USDS|BUSD|USD|EUR|PERP)$/i, '') || symbol.ticker;
-}
-
-/** 从描述推计价资产(第二段);没有时空串。 */
-function quoteAssetOf(symbol: Pick<DescribedSymbol, 'description' | 'quote'>): string {
-  const structured = symbol.quote?.trim();
-  if (structured !== undefined && structured !== '') return structured;
-  const parts = symbol.description?.split('/') ?? [];
-  return (parts[1] ?? '').trim().replace(/\s+Perpetual$/i, '');
-}
 
 /**
  * 把时钟写进 `syminfo.*`。
@@ -628,7 +598,7 @@ function minimalSymbolInfo(venueId: string, ticker: string, clock: VenueClock | 
     ticker,
     tickerid: velaSymbolOf({ venue: prefix, ticker }),
     prefix,
-    basecurrency: baseAssetOf({ ticker }),
+    ...velaSymbolFacts({ ticker }),
   };
   applyClock(info, normalized);
   applyDisplayFacts(info, venueId);
@@ -677,17 +647,11 @@ function symbolInfoOf(
     // 与图表标题/持久化写法同一份:provider 名即前缀(不是交易所自己的品牌)。
     tickerid: velaSymbolOf({ venue: prefix, ticker }),
     prefix,
-    basecurrency: baseAssetOf(descriptor),
+    ...velaSymbolFacts({ ...descriptor, mintick }),
   };
   applyClock(info, normalizeVenueClock(row['clock']) ?? normalizeVenueClock(fallbackClock));
   if (descriptor.description !== undefined) info['description'] = descriptor.description;
   if (descriptor.type !== undefined) info['type'] = descriptor.type;
-  const quote = quoteAssetOf(descriptor);
-  if (quote !== '') info['currency'] = quote;
-  if (typeof mintick === 'number' && Number.isFinite(mintick) && mintick > 0) {
-    info['mintick'] = mintick;
-    info['pricescale'] = Math.round(1 / mintick);
-  }
   applyDisplayFacts(info, venueId);
   return info;
 }
@@ -701,7 +665,9 @@ function symbolInfoOf(
 function renderSymbolIcon(template: string, symbol: DescribedSymbol): string | undefined {
   const ticker = symbol.ticker.trim();
   if (ticker === '') return undefined;
-  const base = baseAssetOf(symbol).trim();
+  // 仅图标模板保留紧凑代码的文件名约定，不写入 syminfo。
+  const base = velaSymbolFacts(symbol).basecurrency
+    ?? (ticker.replace(/[-_/]?(USDT|USDC|USD1|USDS|BUSD|USD|EUR|PERP)$/i, '') || ticker);
   const url = template
     .replace(/\{ticker\}/g, encodeURIComponent(ticker))
     .replace(/\{base\}/g, encodeURIComponent(base));

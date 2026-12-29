@@ -52,13 +52,10 @@ export interface SymbolRow extends CatalogProfile {
   readonly description?: string;
   /** 资产类别 / 市场类型。 */
   readonly type?: string;
-  /**
-   * 基础/计价资产。provider 知道时给了最好；不知道时目录按 ticker 推
-   * （`splitCatalogSymbol`）。给了就优先，展示层不再从字符串里剥后缀。
-   */
+  /** 基础资产与计价资产。结算币取自 ContractSpec.settle。缺失时仅解析明确的交易对。 */
   readonly base?: string;
   readonly quote?: string;
-  /** 最小价格变动。 */
+  /** 有限正数，表示最小价格变动。小数位数、下单数量步长和最小申报量均独立。 */
   readonly mintick?: number;
   /** 上游状态词（TRADING/ACTIVE/HALTED…）。 */
   readonly status?: string;

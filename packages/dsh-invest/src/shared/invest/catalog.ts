@@ -479,7 +479,7 @@ export interface CatalogSymbolParts {
 }
 
 /**
- * 拆分一行目录。行为与原 `host/catalog/index.ts` 的同名函数一致。
+ * 只读明确的交易对。目录用代码作缺省搜索词，空 quote 表示未知。
  * @param ticker - 源给的代码。
  * @param description - 描述（可缺席）。
  * @param type - 资产/市场类型。
@@ -492,39 +492,35 @@ export function splitCatalogSymbol(
 ): CatalogSymbolParts {
   const code = ticker.trim();
   const text = description?.trim() ?? '';
-  const slash = text.indexOf('/');
-  if (slash >= 0) {
-    const base = text.slice(0, slash).trim();
-    const quote = text.slice(slash + 1).trim();
-    return {
-      base: base === '' ? code : base,
-      quote,
-    };
-  }
-  const crypto = type === 'crypto' || type === 'futures';
-  if (crypto) {
-    const prefix = code.lastIndexOf(':');
-    const head = prefix >= 0 ? code.slice(0, prefix + 1) : '';
-    const symbol = prefix >= 0 ? code.slice(prefix + 1) : code;
-    const match = /^(.*?)(USDT|USDC|BUSD|FDUSD|TUSD|USD|EUR|GBP|JPY|BTC|ETH|BNB|TRY|BRL|ARS|KRW|AUD|CAD|CHF)$/i.exec(symbol);
-    if (match !== null && (match[1] ?? '') !== '') {
-      return {
-        base: match[1]!.replace(/[-/_]$/, ''),
-        quote: match[2]!,
-        ...(text === '' || text === code ? {} : { name: text }),
-      };
-    }
-    if (head !== '') {
-      return {
-        base: symbol,
-        quote: '',
-        ...(text === '' || text === code ? {} : { name: text }),
-      };
-    }
+  if (!type || ['crypto', 'futures', 'future', 'perp', 'swap', 'forex', 'fx'].includes(type)) {
+    // BASE/QUOTE:SETTLE 中的结算币不是计价币。紧凑代码没有可靠分界。
+    const pair = /^([A-Z0-9._-]+)\s*\/\s*([A-Z0-9._-]+)(?::[A-Z0-9._-]+|\s+Perpetual)?$/i;
+    const match = pair.exec(code) ?? pair.exec(text);
+    if (match) return { base: match[1]!, quote: match[2]! };
   }
   return {
     base: code,
     quote: '',
     ...(text === '' || text === code ? {} : { name: text }),
   };
+}
+
+/** 部分结构化字段与交易对矛盾时，不从另一份描述拼出新币对。 */
+export function symbolAssetsOf(row: {
+  ticker: string; type?: string; description?: string; base?: string; quote?: string;
+}): Pick<CatalogRow, 'base' | 'quote'> {
+  const parts = splitCatalogSymbol(row.ticker, row.description, row.type);
+  const base = row.base?.trim();
+  const quote = row.quote?.trim();
+  const paired = parts.quote && (!base || base === parts.base) && (!quote || quote === parts.quote);
+  // SQLite 的 base 列在无币种时也存 ticker 供搜索，不回传成币种。
+  return {
+    ...(paired ? { base: parts.base, quote: parts.quote } : {}),
+    ...(base && (base !== row.ticker || quote) && { base }),
+    ...(quote && { quote }),
+  };
+}
+
+export function validMintick(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }

@@ -8,7 +8,7 @@
  * @module dsh-invest-provider-binance/host/venue
  */
 
-import type { FeedBar, Venue, VenueTicker } from 'dsh-invest';
+import type { FeedBar, Venue, VenueSymbol, VenueTicker } from 'dsh-invest';
 import {
   canonicalSymbolOf,
   INVERSE_MARKET,
@@ -20,12 +20,11 @@ import {
   exchangeEntriesOf,
   normalizeBars,
   numberOf,
-  pairOf,
+  optionalNumberOf,
   positiveOf,
   rowsOf,
   softRecord,
   symbolText,
-  type VenueSymbol,
 } from './parse.ts';
 
 /**
@@ -57,31 +56,31 @@ const LAKE_TIMEFRAMES: Readonly<Record<string, string>> = {
  * @returns 快照行;坏行丢掉,不让一行毁掉整份。
  */
 export function binanceTickers(payload: unknown): VenueTicker[] {
+  return tickerRows(payload, false);
+}
+
+function tickerRows(payload: unknown, inverse: boolean): VenueTicker[] {
   if (!Array.isArray(payload)) return [];
   return payload.flatMap((row): VenueTicker[] => {
     if (typeof row !== 'object' || row === null) return [];
     const item = row as Record<string, unknown>;
     const ticker = typeof item['symbol'] === 'string' ? item['symbol'] : '';
-    const price = Number(item['lastPrice']);
-    if (ticker === '' || !Number.isFinite(price)) return [];
-    const pct = Number(item['priceChangePercent']);
-    const quoteVolume = Number(item['quoteVolume']);
-    const finite = (key: string): number | undefined => {
-      const raw = item[key];
-      if (raw === undefined || raw === '') return undefined;
-      const value = Number(raw);
-      return Number.isFinite(value) ? value : undefined;
-    };
-    const open = finite('openPrice');
-    const high = finite('highPrice');
-    const low = finite('lowPrice');
-    const prevClose = finite('prevClosePrice');
-    const volume = finite('volume');
+    const price = optionalNumberOf(item['lastPrice']);
+    if (ticker.trim() === '' || price === undefined) return [];
+    const pct = optionalNumberOf(item['priceChangePercent']);
+    const open = optionalNumberOf(item['openPrice']);
+    const high = optionalNumberOf(item['highPrice']);
+    const low = optionalNumberOf(item['lowPrice']);
+    const prevClose = optionalNumberOf(item['prevClosePrice']);
+    const volume = optionalNumberOf(item[inverse ? 'baseVolume' : 'volume']);
+    const avg = inverse ? positiveOf(item['weightedAvgPrice']) : undefined;
+    const quoteVolume = !inverse ? optionalNumberOf(item['quoteVolume'])
+      : volume !== undefined && volume >= 0 && avg !== undefined ? optionalNumberOf(volume * avg) : undefined;
     return [{
       ticker,
       price,
-      ...(Number.isFinite(pct) ? { changePct: pct } : {}),
-      ...(Number.isFinite(quoteVolume) ? { quoteVolume } : {}),
+      ...(pct !== undefined ? { changePct: pct } : {}),
+      ...(quoteVolume !== undefined ? { quoteVolume } : {}),
       ...(open === undefined ? {} : { open }),
       ...(high === undefined ? {} : { high }),
       ...(low === undefined ? {} : { low }),
@@ -131,6 +130,19 @@ function binanceTickOf(entry: Record<string, unknown>): number | undefined {
   return undefined;
 }
 
+function binanceSymbolOf(entry: Record<string, unknown>, perpetual: boolean): VenueSymbol {
+  const ticker = symbolText(entry['symbol'], 'symbol');
+  const base = typeof entry['baseAsset'] === 'string' ? entry['baseAsset'].trim() : '';
+  const quote = typeof entry['quoteAsset'] === 'string' ? entry['quoteAsset'].trim() : '';
+  const pair = base && quote ? base + ' / ' + quote : ticker;
+  const mintick = binanceTickOf(entry);
+  return {
+    ticker, description: perpetual ? pair + ' Perpetual' : pair, type: 'crypto',
+    ...(base && { base }), ...(quote && { quote }),
+    ...(mintick === undefined ? {} : { mintick }),
+  };
+}
+
 /**
  * Binance `exchangeInfo` → 标的列表。
  *
@@ -141,15 +153,7 @@ function binanceSymbols(payload: unknown, perpetual: boolean): VenueSymbol[] {
   return exchangeEntriesOf(payload)
     .filter((entry) => entry['status'] === 'TRADING'
       && (!perpetual || entry['contractType'] === 'PERPETUAL' || entry['contractType'] === 'TRADIFI_PERPETUAL'))
-    .map((entry) => {
-      const ticker = symbolText(entry['symbol'], 'symbol');
-      const pair = pairOf(entry['baseAsset'], entry['quoteAsset'], ticker);
-      const mintick = binanceTickOf(entry);
-      const base = perpetual
-        ? { ticker, description: `${pair} Perpetual`, type: 'crypto' }
-        : { ticker, description: pair, type: 'crypto' };
-      return mintick === undefined ? base : { ...base, mintick };
-    });
+    .map((entry) => binanceSymbolOf(entry, perpetual));
 }
 
 /**
@@ -295,13 +299,7 @@ export function binanceFuturesVenue(baseUrl: string): Venue {
 export function binanceCoinmSymbols(payload: unknown): VenueSymbol[] {
   return exchangeEntriesOf(payload)
     .filter((entry) => entry['contractStatus'] === 'TRADING' && entry['contractType'] === 'PERPETUAL')
-    .map((entry) => {
-      const ticker = symbolText(entry['symbol'], 'symbol');
-      const pair = pairOf(entry['baseAsset'], entry['quoteAsset'], ticker);
-      const mintick = binanceTickOf(entry);
-      const base = { ticker, description: `${pair} Perpetual`, type: 'crypto' };
-      return mintick === undefined ? base : { ...base, mintick };
-    });
+    .map((entry) => binanceSymbolOf(entry, true));
 }
 
 /**
@@ -313,41 +311,7 @@ export function binanceCoinmSymbols(payload: unknown): VenueSymbol[] {
  * @returns 快照行；坏行丢掉。
  */
 export function binanceCoinmTickers(payload: unknown): VenueTicker[] {
-  if (!Array.isArray(payload)) return [];
-  return payload.flatMap((row): VenueTicker[] => {
-    if (typeof row !== 'object' || row === null) return [];
-    const item = row as Record<string, unknown>;
-    const ticker = typeof item['symbol'] === 'string' ? item['symbol'] : '';
-    const price = Number(item['lastPrice']);
-    if (ticker === '' || !Number.isFinite(price)) return [];
-    const pct = Number(item['priceChangePercent']);
-    const baseVolume = Number(item['baseVolume']);
-    const avgPrice = Number(item['weightedAvgPrice']);
-    const turnover = Number.isFinite(baseVolume) && Number.isFinite(avgPrice) && baseVolume > 0 && avgPrice > 0
-      ? baseVolume * avgPrice
-      : undefined;
-    const finite = (key: string): number | undefined => {
-      const raw = item[key];
-      if (raw === undefined || raw === '') return undefined;
-      const value = Number(raw);
-      return Number.isFinite(value) ? value : undefined;
-    };
-    const open = finite('openPrice');
-    const high = finite('highPrice');
-    const low = finite('lowPrice');
-    const prevClose = finite('prevClosePrice');
-    return [{
-      ticker,
-      price,
-      ...(Number.isFinite(pct) ? { changePct: pct } : {}),
-      ...(turnover === undefined ? {} : { quoteVolume: turnover }),
-      ...(open === undefined ? {} : { open }),
-      ...(high === undefined ? {} : { high }),
-      ...(low === undefined ? {} : { low }),
-      ...(prevClose === undefined ? {} : { prevClose }),
-      ...(Number.isFinite(baseVolume) ? { volume: baseVolume } : {}),
-    }];
-  });
+  return tickerRows(payload, true);
 }
 
 /**

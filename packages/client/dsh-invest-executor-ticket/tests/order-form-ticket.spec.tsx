@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
+import { unitNotional } from '../src/order-form.ts';
 import { OrderFormTicket } from '../src/OrderFormTicket.tsx';
 import { nameAndCodeIdentity, predictionIdentity } from '../src/symbol-identity.ts';
 import { formTicketProps, mount, TEST_FORM } from './helpers.ts';
@@ -216,6 +217,27 @@ it('bracket 条目渲染止盈价、止损价与止损限价输入', () => {
   expect(html).toContain('data-ticket-leg-price="stopLossLimitPrice"');
   expect(html).toContain('止盈价');
   expect(html).toContain('止损价');
+});
+
+it('不从紧凑代码、展示前缀或结算币推断数量币种', () => {
+  const form = { ...TEST_FORM, currency: 'USD', quantity: { unit: 'coin' as const, minQty: 0, step: 0 } };
+  for (const [kind, instrument, unit] of [['spot', 'ABCUSD', '币'], ['fx', 'demo:EURUSD', '基础货币']] as const) {
+    const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
+      form, draft: { instrument }, executor: { kind }, action: { ...formTicketProps().action, kind },
+    })} />);
+    expect(html).toMatch(new RegExp('data-ticket-unit[^>]*>' + unit + '<'));
+  }
+});
+
+it('面值、方向或价格未知时省略估算，反向面值无需价格', () => {
+  const terms = { unit: 'contract' as const, minQty: 1, step: 1, inverse: false, contractSize: 100 };
+  for (const contractSize of [0, -1, Infinity, NaN, undefined]) {
+    expect(unitNotional({ ...terms, contractSize }, 5)).toBeUndefined();
+  }
+  expect(unitNotional({ ...terms, inverse: undefined }, 5)).toBeUndefined();
+  expect(unitNotional(terms, Infinity)).toBeUndefined();
+  expect(unitNotional(terms, Number.MAX_VALUE)).toBeUndefined();
+  expect(unitNotional({ ...terms, inverse: true }, undefined)).toBe(100);
 });
 
 it.each([[true, 100, '200'], [false, 0.001, '120']] as const)('按面值显示合约张数和报价币金额 inverse=%s', (inverse, contractSize, value) => {

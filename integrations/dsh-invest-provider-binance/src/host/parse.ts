@@ -11,24 +11,20 @@
 
 import type { FeedBar, Venue } from 'dsh-invest';
 
-/** 标的列表的一条(与核心 `VenueSymbol` 同形)。 */
-export interface VenueSymbol {
-  readonly ticker: string;
-  readonly description?: string;
-  readonly type?: string;
-  readonly mintick?: number;
-}
-
 /** 裸 `FeedBar`,不依赖核心的导出面。 */
 export type Bar = FeedBar;
 
 /** 把上游的一个数字字段读成有限数。 */
+export function optionalNumberOf(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'string' || value.trim() === '') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export function numberOf(value: unknown, where: string): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
+  const parsed = optionalNumberOf(value);
+  if (parsed !== undefined) return parsed;
   throw new Error(`${where} 不是数字:${String(value)}`);
 }
 
@@ -49,10 +45,8 @@ export function softRecord(value: unknown): Record<string, unknown> | undefined 
 
 /** 交易所给的 tick 字符串/小数位数 → 有限正数。 */
 export function positiveOf(value: unknown): number | undefined {
-  const parsed = typeof value === 'number'
-    ? value
-    : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN;
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  const parsed = optionalNumberOf(value);
+  return parsed !== undefined && parsed > 0 ? parsed : undefined;
 }
 
 /** 标的列表里的必填字符串字段。 */
@@ -61,14 +55,6 @@ export function symbolText(value: unknown, where: string): string {
     throw new Error(`${where} 不是非空字符串:${String(value)}`);
   }
   return value;
-}
-
-/** 缺一侧时退回 ticker,而不是拼出 `BASE / `。 */
-export function pairOf(base: unknown, quote: unknown, ticker: string): string {
-  if (typeof base !== 'string' || typeof quote !== 'string' || base === '' || quote === '') {
-    return ticker;
-  }
-  return `${base} / ${quote}`;
 }
 
 /** 上游响应必须是 `{ symbols: [...] }`(Binance 的 `exchangeInfo`)。 */

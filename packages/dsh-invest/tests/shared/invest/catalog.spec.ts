@@ -4,6 +4,7 @@ import {
   isCatalogField,
   isCatalogStatus,
   splitCatalogSymbol,
+  symbolAssetsOf,
 } from '../../../src/shared/invest/catalog.ts';
 
 describe('catalog contract', () => {
@@ -21,6 +22,14 @@ describe('catalog contract', () => {
   it('描述里有 BASE / QUOTE 时拆开', () => {
     expect(splitCatalogSymbol('BTCUSDT', 'BTC / USDT', 'crypto'))
       .toEqual({ base: 'BTC', quote: 'USDT' });
+  });
+
+  it('只认明确的币对，结算段、简称、紧凑后缀不充当币种', () => {
+    expect(symbolAssetsOf({ ticker: 'BTC/USD:BTC', type: 'crypto' })).toEqual({ base: 'BTC', quote: 'USD' });
+    expect(symbolAssetsOf({ ticker: 'BTCUSD', description: 'BTC / USD Perpetual' })).toEqual({ base: 'BTC', quote: 'USD' });
+    expect(symbolAssetsOf({ ticker: 'ABCUSD', type: 'crypto' })).toEqual({});
+    expect(symbolAssetsOf({ ticker: 'ABC', type: 'stock', description: 'A/B' })).toEqual({});
+    expect(symbolAssetsOf({ ticker: 'BTC/USD', base: 'ETH' })).toEqual({ base: 'ETH' });
   });
 
   it('股票/ETF 不按计价币后缀拆', () => {

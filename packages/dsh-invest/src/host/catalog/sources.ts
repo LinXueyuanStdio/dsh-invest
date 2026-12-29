@@ -18,7 +18,7 @@ import type {
   CatalogSlotDecl,
   CatalogInstrumentStatus,
 } from '../../shared/invest/catalog.ts';
-import { splitCatalogSymbol } from '../../shared/invest/catalog.ts';
+import { symbolAssetsOf, validMintick } from '../../shared/invest/catalog.ts';
 import type { LakeMap, SymbolRow, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { SymbolSearchSource } from '../../shared/invest/symbol-search.ts';
 import type { VenueSymbol } from '../feed/index.ts';
@@ -122,7 +122,6 @@ export function catalogRowOf(
   assetClass: AssetClass = assetClassOfManifest(manifest),
 ): CatalogRow {
   const ticker = symbol.ticker.trim();
-  const parts = splitCatalogSymbol(ticker, symbol.description, symbol.type ?? assetClass);
   return {
     ticker,
     market,
@@ -134,13 +133,11 @@ export function catalogRowOf(
     ...(symbol.aliases === undefined ? {} : { aliases: symbol.aliases }),
     ...(symbol.exchange === undefined ? {} : { exchange: symbol.exchange }),
     ...(symbol.isin === undefined ? {} : { isin: symbol.isin }),
-    // provider 给了就用；没给才按 ticker 推（推法是东财/币安各自的老规则）。
-    base: symbol.base?.trim() || parts.base,
-    quote: symbol.quote?.trim() || parts.quote,
+    ...symbolAssetsOf({ ...symbol, ticker, type: symbol.type ?? assetClass }),
     assetClass,
     ...(symbol.type === undefined ? {} : { type: symbol.type }),
     ...(symbol.status === undefined ? {} : { status: catalogStatusOf(symbol.status) }),
-    ...(symbol.mintick === undefined ? {} : { mintick: symbol.mintick }),
+    ...(validMintick(symbol.mintick) && { mintick: symbol.mintick }),
     ...(symbol.price === undefined ? {} : { price: symbol.price }),
     ...(symbol.marketCap === undefined ? {} : { marketCap: symbol.marketCap }),
     ...(symbol.floatMarketCap === undefined ? {} : { floatMarketCap: symbol.floatMarketCap }),
@@ -263,16 +260,14 @@ function lakeSource(
         // provider 的行对不上（overlay 按 ticker 匹配）。
         const canonical = map.canonical?.(decoded).trim();
         const ticker = canonical === undefined || canonical === '' ? decoded : canonical;
-        const parts = splitCatalogSymbol(ticker, row.name, assetClass);
         return {
           ticker,
           market: slot.market,
           ...(row.name === undefined ? {} : { name: row.name }),
-          base: parts.base,
-          quote: parts.quote,
+          ...symbolAssetsOf({ ticker, description: row.name, type: assetClass }),
           assetClass,
           status: catalogStatusOf(row.status),
-          ...(row.tickSize === undefined ? {} : { mintick: row.tickSize }),
+          ...(validMintick(row.tickSize) && { mintick: row.tickSize }),
         };
       });
       return { asOf: ctx.now, rows: chunked(mapped) };
@@ -370,14 +365,13 @@ export function venueSymbolsOf(rows: readonly CatalogRow[]): VenueSymbol[] {
     ...(row.name === undefined ? {} : { description: row.name }),
     ...(row.type === undefined ? {} : { type: row.type }),
     ...(row.status === undefined ? {} : { status: row.status }),
-    ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+    ...(validMintick(row.mintick) && { mintick: row.mintick }),
     ...(row.price === undefined ? {} : { price: row.price }),
     ...(row.marketCap === undefined ? {} : { marketCap: row.marketCap }),
     ...(row.floatMarketCap === undefined ? {} : { floatMarketCap: row.floatMarketCap }),
     ...(row.turnover === undefined ? {} : { turnover: row.turnover }),
     ...(row.volume === undefined ? {} : { volume: row.volume }),
     ...(row.changePct === undefined ? {} : { changePct: row.changePct }),
-    ...(row.base === undefined || row.base === '' ? {} : { base: row.base }),
-    ...(row.quote === undefined || row.quote === '' ? {} : { quote: row.quote }),
+    ...symbolAssetsOf({ ...row, type: row.type ?? row.assetClass }),
   }));
 }

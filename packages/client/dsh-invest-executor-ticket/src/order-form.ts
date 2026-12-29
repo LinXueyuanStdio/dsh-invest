@@ -4,10 +4,14 @@ import type {
 
 /** 每份委托单位对应的报价币金额。没有面值时等交易所预览，不能把张数当币数。 */
 export function unitNotional(quantity: OrderForm['quantity'], price: number | undefined): number | undefined {
-  if (quantity.unit !== 'contract') return price;
-  if (quantity.contractSize === undefined || quantity.inverse === undefined) return undefined;
-  if (quantity.inverse) return quantity.contractSize;
-  return price === undefined ? undefined : quantity.contractSize * price;
+  const finitePrice = Number.isFinite(price) ? price : undefined;
+  if (quantity.unit !== 'contract') return finitePrice;
+  const { contractSize, inverse } = quantity;
+  if (contractSize === undefined || !Number.isFinite(contractSize) || contractSize <= 0 || typeof inverse !== 'boolean') return undefined;
+  if (inverse) return contractSize;
+  if (finitePrice === undefined) return undefined;
+  const amount = contractSize * finitePrice;
+  return Number.isFinite(amount) ? amount : undefined;
 }
 
 export type OrderFormSide = 'buy' | 'sell';
