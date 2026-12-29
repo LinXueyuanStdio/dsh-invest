@@ -650,12 +650,15 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
           stop();
         }
       }
-      const viewOf = (event: ExecutorEvent): ExecutorEventView => ({
-        seq: event.seq,
-        type: event.type,
-        time: event.at,
-        ...(request.includeData === false ? {} : { data: eventDataViewOf(event) }),
-      });
+      const viewOf = (event: ExecutorEvent): ExecutorEventView => {
+        const data = eventDataViewOf(event);
+        return {
+          seq: event.seq,
+          type: event.type,
+          time: event.at,
+          ...(request.includeData === false || data === undefined ? {} : { data }),
+        };
+      };
       const matches = (event: ExecutorEvent): boolean => eventTypeMatches(event.type, request.types);
       const collected: ExecutorEventView[] = [];
       // Return the tail of the inclusive range. A caller replaying every event

@@ -14,6 +14,7 @@ import { afterEach, onTestFinished, beforeEach, describe, expect, test, vi } fro
 import { validateArgs } from '../../../src/host/actions/args.ts';
 import { createBroker, type ClientFace } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
+import { assertLosslessJson } from 'dsh-invest-executor-session-format';
 import {
   TOOL_DESCRIPTION,
   toolDescriptionWithHints,
@@ -661,6 +662,29 @@ describe('registerInvestActionTool', () => {
     expect(events[0]?.[0]).toBe('action.run');
     expect(events[0]?.[1]).toMatchObject({ action: 'backtest.run', ok: true });
     expect(typeof events[0]?.[1]?.['ms']).toBe('number');
+  });
+
+  test('execute 结果按 JSON 语义收口,丢掉 undefined 键且非有限数变 null', async () => {
+    const definitions: InvestActionToolDefinition[] = [];
+    const tools: ToolsLike = {
+      register(definition) {
+        definitions.push(definition);
+        return () => { definitions.length = 0; };
+      },
+    };
+    const broker = makeBroker({
+      host: [hostAction('odd.result', {
+        run: async () => ({
+          keep: 1, drop: undefined,
+          nested: { keep: 'ok', drop: undefined },
+          nan: Number.NaN,
+        }),
+      })],
+    });
+    registerInvestActionTool(tools, broker);
+    const result = await definitions[0]!.execute({ name: 'odd.result' });
+    expect(result).toEqual({ ok: true, result: { keep: 1, nested: { keep: 'ok' }, nan: null } });
+    expect(() => assertLosslessJson(result)).not.toThrow();
   });
 
   test('注册时使用调用方给的工具描述', () => {

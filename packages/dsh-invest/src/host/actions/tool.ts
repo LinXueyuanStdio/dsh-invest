@@ -684,6 +684,16 @@ function screenshotDirOf(context: ActionRunContext, log: InvestLogger): string {
 }
 
 /**
+ * 工具结果必须能无损地过 JSON,宿主会做严格校验。动作结果里偶发的 undefined 键
+ * (通常是没被选中的可选输出)会拖垮整次调用。这里按 JSON.stringify 的语义收口:
+ * 丢 undefined 键、非有限数变 null;文本渲染本来就使用同一份 JSON。
+ */
+function losslessResult(result: ActionResult): ActionResult {
+  const text = JSON.stringify(result);
+  return text === undefined ? result : JSON.parse(text) as ActionResult;
+}
+
+/**
  * 注册工具。
  * @param tools - 工具注册面。
  * @param broker - 代理。
@@ -755,8 +765,8 @@ export function registerInvestActionTool(
         code: result.ok ? null : result.code,
         ms: Date.now() - started,
       });
-      if (!isScreenshotCall(args)) return result;
-      return materializeScreenshot(result, options.screenshotDir ?? screenshotDirOf(context, options.log ?? createLogger(undefined, 'dsh-invest')));
+      if (!isScreenshotCall(args)) return losslessResult(result);
+      return losslessResult(await materializeScreenshot(result, options.screenshotDir ?? screenshotDirOf(context, options.log ?? createLogger(undefined, 'dsh-invest'))));
     },
   });
 }

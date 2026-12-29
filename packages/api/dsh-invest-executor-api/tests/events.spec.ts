@@ -80,6 +80,16 @@ describe('executor 会话诊断事件', () => {
     expect(envelopes.events[0]).toMatchObject({ seq: 1, type: 'order/ack' });
   });
 
+  it('plugin:executor-state 的 data 真正省略，而不是留下 undefined 键', async () => {
+    const api = apiOf([
+      event(1, 'plugin:executor-state', { executorId: 'paper:binance:linear-usdt', state: { cash: 1_000 } }),
+      event(2, 'order/ack', { clientOrderId: 'c1' }),
+    ]);
+    const page = await api.events!('exs_1', { includeData: true });
+    expect(Object.hasOwn(page.events[0]!, 'data')).toBe(false);
+    expect(page.events[1]).toMatchObject({ data: { clientOrderId: 'c1' } });
+  });
+
   it('action/call 的 args 与秘密键永远不进诊断面', async () => {
     const api = apiOf([
       event(1, 'action/call', {
