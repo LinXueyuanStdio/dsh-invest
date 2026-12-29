@@ -21,6 +21,33 @@ name: E2E
 # （`packages-watchlist,integrations-dsh-invest-provider-longbridge`）；
 # `platforms` 填 `all`，或 `linux,windows`；`grep` 按用例名收窄（调试用）。
 on:
+  # Release 只调用同一提交的完整矩阵，不向调用方暴露套件、平台和用例过滤器。
+  workflow_call:
+    inputs:
+      require_full:
+        type: boolean
+        required: true
+    secrets:
+      APCA_API_KEY_ID: { required: false }
+      APCA_API_SECRET_KEY: { required: false }
+      BINANCE_API_KEY: { required: false }
+      BINANCE_API_SECRET: { required: false }
+      BINANCE_TESTNET_API_KEY: { required: false }
+      BINANCE_TESTNET_API_SECRET: { required: false }
+      FINNHUB_API_KEY: { required: false }
+      FMP_API_KEY: { required: false }
+      INFOWAY_API_KEY: { required: false }
+      JQUANTS_API_KEY: { required: false }
+      LIXINGER_TOKEN: { required: false }
+      LONGBRIDGE_ACCESS_TOKEN: { required: false }
+      LONGBRIDGE_APP_KEY: { required: false }
+      LONGBRIDGE_APP_SECRET: { required: false }
+      LONGBRIDGE_CLIENT_ID: { required: false }
+      LONGBRIDGE_OAUTH_TOKEN: { required: false }
+      POLYGON_API_KEY: { required: false }
+      TIINGO_API_KEY: { required: false }
+      TUSHARE_TOKEN: { required: false }
+      TWELVEDATA_API_KEY: { required: false }
   workflow_dispatch:
     inputs:
       suites:
@@ -79,6 +106,7 @@ jobs:
           REQUESTED: ${{ inputs.suites }}
           # 手动输入的平台列表；留空时跑全部。
           REQUESTED_PLATFORMS: ${{ inputs.platforms }}
+          REQUIRE_FULL: ${{ inputs.require_full }}
           EVENT_NAME: ${{ github.event_name }}
           # 需要凭据的套件：值为空就当它不存在，而不是让 job 红在「没有 Key」上。
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
@@ -354,6 +382,11 @@ jobs:
               fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summaryLines.join("\n")}\n`);
               fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${matrix}\ncount=${include.length}\n`);
             });
+            if (process.env.REQUIRE_FULL === "true" &&
+                (skipped.length || !include.length || selectedIds.length !== SUITES.length || platforms.length !== PLATFORMS.length)) {
+              console.error("正式发布需要完整的 E2E 矩阵，请检查上面的套件、平台和缺失凭据。");
+              process.exit(1);
+            }
           '
 
   # 构建只做一次。矩阵里每个套件都要 lib/，而 `pnpm run e2e` 里的 build:all 是
@@ -367,7 +400,7 @@ jobs:
     timeout-minutes: 20
     # 同一个 ref 上又推了新提交时，这次构建已经没有意义。
     concurrency:
-      group: e2e-build-${{ github.ref }}
+      group: e2e-build-${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7.0.1
@@ -436,7 +469,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     # 并发键必须带套件 id 与平台：放在 workflow 级会让矩阵里的 job 互相取消。
     concurrency:
-      group: e2e-${{ github.ref }}-${{ matrix.id }}-${{ matrix.platform }}
+      group: e2e-${{ github.workflow }}-${{ github.ref }}-${{ matrix.id }}-${{ matrix.platform }}
       cancel-in-progress: true
     # 这些只在对应套件被选中时才有意义；运行器从启动环境传给宿主，
     # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。

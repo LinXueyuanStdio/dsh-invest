@@ -154,14 +154,17 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
   `--only` 子集发布时依赖的组件刚发过，不豁免就会在 24h 内一律失败。第三方依赖照旧按
   默认窗口校验。
 - **CI 发**：Actions 手动跑 [`release.yml`](./.github/workflows/release.yml)，选通道（默认 `latest`）。
-  它比本地多两件事：完整 `check:all`、`--provenance`（要 `secrets.NPM_TOKEN` 与公开仓库）。
+  正式上传 `latest` 前（包括单包），Release 会先调用同一提交的 [E2E](./.github/workflows/e2e.yml)，
+  在 Linux、macOS 和 Windows 上跑全部套件及打包安装验证。缺凭据导致套件不全、矩阵为空、
+  任务失败、取消或意外跳过时都会阻止发布。`next` 和 `dry_run` 不触发这轮 E2E。
+  各通道仍执行完整 `check:all` 和安装验证，公开仓库上传时附带 `--provenance`。
   `latest` 在 CI 里同样要求 tag 与 `package.json` 一致、且 tag 在 `main` 上；`next` 跳过 tag
   校验，也不建 GitHub Release。打包与装一遍都按所选通道走各自的目录。
   **第一次跑把 `dry_run` 打开**，先看它打算发什么。
 - **GitHub Release 的正文是手写的**：`latest` 发布前先把
   `.github/release-notes/TEMPLATE.md` 复制成 `.github/release-notes/v<核心版本>.md`，
   写满这次发布 / 亮点 / 破坏性变更 / 升级 / 修复五节（没有内容写「无」）。workflow 在
-  `check:all` 之前用 `node scripts/release/notes.mjs check --tag v<版本>` 校验，安装命令、
+  打包之前用 `node scripts/release/notes.mjs check --tag v<版本>` 校验，安装命令、
   包清单与完整变更链接由同目录的脚本渲染，不要手抄版本号。
 - **profile 里装的插件不会自动更新**：升级要先卸载再装。
 
