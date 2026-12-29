@@ -48,10 +48,10 @@ async function matchKey(request: AccessRequest, keys: ExecutorKeyStore, getOrigi
   if (!hostOrigin || typeof headers['host'] !== 'string') return;
   const origin = new URL(hostOrigin);
   if (headers['host'].toLowerCase() !== origin.host) return;
-  const match = keys.resolve(authorization.slice(7));
-  if (request.socket?.encrypted === true) return origin.protocol === 'https:' ? match : undefined;
+  const match = () => keys.resolve(authorization.slice(7));
+  if (request.socket?.encrypted === true) return origin.protocol === 'https:' ? match() : undefined;
   const local = ['127.0.0.1','::1','::ffff:127.0.0.1','::ffff:7f00:1'].includes(request.socket?.remoteAddress ?? '');
-  return local && origin.protocol === 'http:' && ['127.0.0.1','localhost','[::1]'].includes(origin.hostname) ? match : undefined;
+  return local && origin.protocol === 'http:' && ['127.0.0.1','localhost','[::1]'].includes(origin.hostname) ? match() : undefined;
 }
 
 export function executorAccessFor(keys: ExecutorKeyStore, getOrigin: () => string | undefined, actions: ActionRegistry,
@@ -223,9 +223,10 @@ export async function executorHttp(access: ExecutorAccess, method: string, relat
   if (!operation) throw new ExecutorAccessError(403, 'not-permitted');
   const input: Fields = method === 'POST' ? fields(body) : Object.create(null);
   for (const [key, value] of url.searchParams) {
-    if (method !== 'GET' || !/^(actionId|accountId|instrument|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|includeData|include|types|detail|status|name|ticker)$/.test(key)
+    if (method !== 'GET' || !/^(actionId|accountId|query|instrument|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|includeData|include|types|detail|status|name|ticker)$/.test(key)
       || Object.hasOwn(input,key)) throw new ExecutorAccessError(400, 'invalid-query');
-    input[key] = /^(instrument|openOnly|from|to|limit|fromSeq|toSeq|includeData|types|include)$/.test(key)
+    if (key === 'query' && operation !== 'market') throw new ExecutorAccessError(400, 'invalid-query');
+    input[key] = /^(query|instrument|openOnly|from|to|limit|fromSeq|toSeq|includeData|types|include)$/.test(key)
       ? JSON.parse(value) : value;
   }
   if (Object.hasOwn(input, 'executorSessionId') && input['executorSessionId'] !== access.executorSessionId) {

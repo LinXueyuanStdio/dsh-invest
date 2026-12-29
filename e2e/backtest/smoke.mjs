@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { get as plainGet } from 'node:http';
@@ -44,6 +46,15 @@ try {
   await host.create(other);
   const key = await host.provision(executorSessionId);
   const otherKey = await host.provision(other);
+  assert(!existsSync(join(host.dshHome, 'invest', 'executor-keys.sqlite')));
+  for (const sessionId of [executorSessionId, other]) {
+    const db = new DatabaseSync(join(host.workspace, '.dsh/invest/executor-sessions', sessionId, 'session.sqlite'), { readOnly: true });
+    try {
+      const rows = db.prepare('SELECT executorSessionId, digest FROM executor_api_keys').all();
+      assert.deepEqual(rows.map(row => row.executorSessionId), [sessionId]);
+      assert.match(rows[0].digest, /^[a-f0-9]{64}$/);
+    } finally { db.close(); }
+  }
   // Use a separate source address without opening any public listener. Only the
   // canonical loopback address is eligible for plaintext executor access.
   const remoteStatus = await new Promise((resolve, reject) => {
@@ -104,6 +115,23 @@ try {
     return until(() => frames.find(frame => frame.ch === 'result' && frame.id === requestId)?.result, name);
   }
   assert((await call('link', declaration)).ok);
+  const marketPath = (query, accountId = 'paper-a') =>
+    '/market?' + new URLSearchParams({ accountId, query: JSON.stringify(query) });
+  const bars = { kind: 'bars', ticker: 'BTC/USDT:USDT', timeframe: '15m', limit: 2 };
+  await request(marketPath(bars), undefined, { instance: 'not-linked', expected: 403 });
+  await request(marketPath(bars, 'other-account'), undefined, { expected: 400 });
+  await request(marketPath({ ...bars, limit: 1001 }), undefined, { expected: 400 });
+  await request(marketPath({ ...bars, url: 'invalid' }), undefined, { expected: 400 });
+  const page = await request(marketPath(bars));
+  assert.equal(page.items[0].close, 60000);
+  assert.equal(page.items[0].quoteVolume, 600);
+  assert.equal(page.items[0].takerBuyQuoteVolume, 0);
+  const accountId = 'paper-a';
+  assert.equal((await cli('market', { accountId, query: { kind: 'instruments' } })).items[0].minNotional, 5);
+  assert.equal((await call('market', { accountId, query: { kind: 'marks' } })).items[0].price, 60000);
+  assert.equal((await request(marketPath({ kind: 'fundingIntervals' }))).items[0].intervalMs, 28800000);
+  assert.equal((await request(marketPath({ kind: 'funding', ticker: 'BTCUSDT' }))).items[0].rate, -0.0001);
+  assert((await request(marketPath({ kind: 'time' }))).time > 0);
   const decision = { kind: 'decision', summary: 'hold', observedAt: 1700000000000, cycleId: 'bar-12' };
   await request('/report', { report: decision }, { instance: 'not-linked', expected: 403 });
   await request('/report', { report: { ...decision, strategySessionId: 's2' } }, { expected: 400 });

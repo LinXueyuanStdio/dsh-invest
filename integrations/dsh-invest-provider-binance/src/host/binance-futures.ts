@@ -20,6 +20,7 @@
  * @module dsh-invest/host/trading/binance-futures
  */
 
+import { readUsdmMarket } from './usdm-market.ts';
 import type {
   CredentialTarget,
   HoldingView,
@@ -312,6 +313,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     // 行情身份已合并成 `binance`；注册表里的执行器 id 由 manifest 的
     // `executorId(mode, market)` 给（`<mode>:binance:linear-usdt`）。
     id: 'binance',
+    readMarket: (account, query) => readUsdmMarket(rest, account, query),
     modes: ['testnet', 'live'],
     market: 'perp',
     canonicalTicker: (ticker: string) => canonicalTradingTicker(LINEAR_MARKET, ticker),

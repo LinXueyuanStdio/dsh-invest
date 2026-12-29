@@ -268,6 +268,7 @@ import { deliverTriggerFire } from './host/trading/executor-session-trigger-deli
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
 import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
+import type { ExecutorMarketQuery, ExecutorMarketData } from 'dsh-invest-executor-api';
 import { createExecutorKeyStore } from './host/trading/executor-keys.ts';
 import { accessFailure, executorAccessFor, executorHttp } from './host/trading/executor-access.ts';
 import { createStrategyMarket } from './host/trading/executor-strategy-market.ts';
@@ -439,6 +440,7 @@ export type {
   ExchangeSourceSpec,
   InvestExchanges,
 } from './host/trading/exchange-registry.ts';
+export type { ExecutorMarketQuery, ExecutorMarketData } from 'dsh-invest-executor-api';
 export type { ExecutorAccountEvent, ExecutorFactory, ExecutorRegistry, ExecutorScope, ExecutorText, OrderForm, OrderFormEntry, OrderFormField, OrderFormFeed, OrderFormPreview, OrderFormPreviewRequest, OrderFormPrice, OrderFormQuantity, OrderFormSettlement, OrderModification, OrderPreview, TradingAccountSnapshot, PaperAccountData, PaperAccountFees, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperLeverageBracket, PaperMarketData, PaperOrderFlow, PaperOrderFlowTier, PaperMarketRef, PaperMarketSession, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
 export { paperPresetAccountData } from './host/trading/executors.ts';
 /*
@@ -4553,6 +4555,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     readonly host: ExecutorSessionHost;
     readonly persistence: ReturnType<typeof createSqliteExecutorSessionPersistence>;
     readonly market: ExecutorSessionMarket;
+    readMarket(account: ComposedAccount, query: ExecutorMarketQuery): Promise<ExecutorMarketData>;
     readonly automations: AutomationControl;
     reconcile(executorSessionId: string): Promise<ReconcileReport>;
     /** 用 provider 自己的 previewOrder 算一个标的的下单约束（不占额度、不落日志）。 */
@@ -5031,6 +5034,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       market,
       automations,
       reconcile: reconcileOf,
+      async readMarket(account, query) {
+        const { trading, tradingAccount } = await openTradingExecution(account);
+        if (!trading.readMarket) throw new ExecutorApiError('bad-body', 'unsupported market query');
+        return trading.readMarket(tradingAccount, query);
+      },
       async previewConstraints(account, instrument) {
         const opened = await openTradingExecution(account);
         const preview = await opened.trading.previewOrder?.({
@@ -5502,8 +5510,38 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       log.warn(`[dsh-invest] 记录策略与会话关系失败:${describeError(error)}`);
     }
   };
-  const executorKeys = createExecutorKeyStore(process.env.VITEST === 'true' ? ':memory:' : join(globalInvestDir(), 'executor-keys.sqlite'));
-  ctx.effect(() => () => executorKeys.close(), 'invest:executor-keys');
+  const executorKeys = createExecutorKeyStore({
+    legacyFile: join(globalInvestDir(), 'executor-keys.sqlite'),
+    async persistenceFor(workspace, executorSessionId) {
+      return (isLiveExecutorSession(executorSessionId) ? await liveStackFor(workspace) : executorStackFor(workspace)).persistence;
+    },
+    async *discover() {
+      // Discover only host-known workspaces. Never take a path from the bearer or the incoming request.
+      const fallback = await resolveWorkspace.resolve({});
+      const roots = new Set([fallback, ...Array.from(executorStacks.values(), stack => stack.workspaceRoot)]);
+      for (const entry of workspacesService?.list?.() ?? []) {
+        if (typeof entry.path === 'string' && isAbsolute(entry.path)) roots.add(await resolveWorkspace.resolve({ cwd: entry.path }));
+      }
+      for (const workspace of roots) {
+        const root = join(investDir(workspace), 'executor-sessions');
+        if (!existsSync(root)) continue;
+        // Reading the key index must not start other workspaces' trading loops.
+        const active = executorStacks.get(investDir(workspace))?.persistence;
+        const persistence = active ?? createSqliteExecutorSessionPersistence({ root, importJsonl: false });
+        try {
+          for (const row of await persistence.list()) {
+            if (!isLiveExecutorSession(row.sessionId)) yield { workspace, executorSessionId: row.sessionId, persistence };
+          }
+        } finally {
+          if (!active) persistence.closeIdle();
+        }
+      }
+      if (existsSync(join(liveDataDir(), 'session.sqlite'))) {
+        const workspace = await liveWorkspaceFor(fallback);
+        yield { workspace, executorSessionId: LIVE_EXECUTOR_SESSION_ID, persistence: (await liveStackFor(workspace)).persistence };
+      }
+    },
+  });
   const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi & ExecutorSessionReads> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
@@ -5868,6 +5906,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       async orderForm(executorSessionId, input) {
         const stack = await stackOf(executorSessionId);
         return { form: await stack.host.orderForm(executorSessionId, input) };
+      },
+      async readMarket(executorSessionId, { accountId, query }) {
+        const stack = await stackOf(executorSessionId);
+        const inspection = await stack.host.inspect(executorSessionId);
+        if (!inspection) throw new ExecutorApiError('not-found', executorSessionId);
+        const account = inspection.header.accounts.find(entry => entry.accountId === accountId);
+        if (!account) throw new ExecutorApiError('bad-body', 'unknown session account');
+        return stack.readMarket(account, query);
       },
       async inspectMarket(executorSessionId, input) {
         const stack = await stackOf(executorSessionId);

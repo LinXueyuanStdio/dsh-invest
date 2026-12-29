@@ -8,7 +8,7 @@
  * @module dsh-invest/host/trading/executor-actions
  */
 
-import { strategyRef } from 'dsh-invest-executor-api';
+import { executorMarketQuery, strategyRef } from 'dsh-invest-executor-api';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ActionCall } from 'dsh-invest-executor';
@@ -424,7 +424,7 @@ export function registerExecutorBridgeActions(
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'executor',
-    '执行会话:executor.*;create/link 后先用 snapshot 读状态(默认精简,detail=full 才全量);动作 schema 用 actions(name=…),原始事件用 events,落盘路径用 paths,现价/合约规格用 market;复刻已有持仓用 executor.seed_positions(仅新建的空 paper 会话);submit 提交的是执行会话里的 action,不是直接下单;subscribe/unsubscribe 一步开/关会话订阅(kind=alerts 收预警)。',
+    '执行会话:executor.*;create/link 后先用 snapshot 读状态(默认精简,detail=full 才全量);动作 schema 用 actions(name=…),原始事件用 events,落盘路径用 paths,现价/合约规格用 market(instrument)，账户行情用 market(accountId,query);复刻已有持仓用 executor.seed_positions(仅新建的空 paper 会话);submit 提交的是执行会话里的 action,不是直接下单;subscribe/unsubscribe 一步开/关会话订阅(kind=alerts 收预警)。',
   ));
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
@@ -638,11 +638,22 @@ export function registerExecutorBridgeActions(
   });
 
   add({
-    name: 'executor.market', side: 'host', title: '读一个标的的现价与合约规格（只读）', idempotency: 'pure',
+    name: 'executor.market', side: 'host', title: '读取标的报价和规格，或按账户查询执行器公开行情', idempotency: 'pure',
     args: {
-      type: 'object', required: ['executorSessionId', 'instrument'],
+      type: 'object', required: ['executorSessionId'],
       properties: {
         executorSessionId: { type: 'string' },
+        accountId: { type: 'string', description: '与 query 一起提供，使用会话内该账户的执行器和环境' },
+        query: {
+          type: 'object', required: ['kind'], description: '与 instrument 二选一。bars 和 funding 需要 ticker，bars 还需要 timeframe。',
+          properties: {
+            kind: { type: 'string', enum: ['time', 'instruments', 'marks', 'fundingIntervals', 'bars', 'funding'] },
+            ticker: { type: 'string' }, timeframe: { type: 'string' },
+            from: { type: 'integer', description: '起始时间，Unix 毫秒（含）' },
+            to: { type: 'integer', description: '结束时间，Unix 毫秒（含）' },
+            limit: { type: 'integer', description: '每页 1–1000 条，默认 500' },
+          },
+        },
         instrument: {
           type: 'object', required: ['venue', 'ticker'],
           properties: {
@@ -655,11 +666,18 @@ export function registerExecutorBridgeActions(
     },
     run: async (args, context) => {
       const value = objectOf(args, 'args');
-      const id = text(value['executorSessionId'], 'executorSessionId');
-      const instrument = objectOf(value['instrument'], 'instrument');
+      const executorSessionId = text(value['executorSessionId'], 'executorSessionId');
       const api = await apiFor(context);
+      if (value['query'] !== undefined || value['accountId'] !== undefined) {
+        if (value['instrument'] !== undefined) throw new Error('choose instrument or accountId + query');
+        if (!api.readMarket) throw new Error('unsupported market query');
+        return api.readMarket(executorSessionId, {
+          accountId: text(value['accountId'], 'accountId'), query: executorMarketQuery(value['query']),
+        });
+      }
+      const instrument = objectOf(value['instrument'], 'instrument');
       if (api.inspectMarket === undefined) throw new Error('this deployment cannot read executor market data');
-      return api.inspectMarket(id, {
+      return api.inspectMarket(executorSessionId, {
         instrument: {
           venue: text(instrument['venue'], 'instrument.venue'),
           ticker: text(instrument['ticker'], 'instrument.ticker'),

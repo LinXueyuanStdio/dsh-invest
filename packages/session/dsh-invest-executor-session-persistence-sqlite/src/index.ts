@@ -14,6 +14,7 @@
  * @module dsh-invest-executor-session-persistence-sqlite
  */
 
+import { KEY_SCHEMA, sessionKeys } from './keys.ts';
 import { createCallJournal } from './calls.ts';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -113,6 +114,7 @@ CREATE TABLE IF NOT EXISTS session(
   agents TEXT NOT NULL DEFAULT '[]',
   updated_at INTEGER
 );
+${KEY_SCHEMA}
 CREATE TABLE IF NOT EXISTS event(
   session_id TEXT NOT NULL,
   seq INTEGER NOT NULL,
@@ -227,7 +229,7 @@ function numberOf(value: unknown, fallback: number): number {
 /** 造一个 SQLite 后端；每个会话的库文件惰性打开。 */
 export function createSqliteExecutorSessionPersistence(
   options: SqliteExecutorSessionPersistenceOptions,
-): ExecutorSessionPersistence & ExecutorCallPersistence & { closeIdle(): void } {
+): ExecutorSessionPersistence & ExecutorCallPersistence & { keys: ReturnType<typeof sessionKeys>; closeIdle(): void } {
   const root = options.root;
   const warn = options.onWarning ?? ((): void => undefined);
   const importJsonl = options.importJsonl ?? true;
@@ -699,6 +701,12 @@ export function createSqliteExecutorSessionPersistence(
   }
 
   return {
+    keys: sessionKeys(executorSessionId => {
+      const store = storeForSession(executorSessionId, false);
+      if (!store) return undefined;
+      rowOf(store.statements, executorSessionId);
+      return store.db;
+    }),
     async executorForAgent(agentSessionId) {
       if (!agentIndex) await this.list();
       return agentIndex?.get(agentSessionId);

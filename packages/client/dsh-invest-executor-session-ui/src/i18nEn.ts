@@ -155,7 +155,7 @@ export const DICT_EN = {
   'executor.strategy.linkedCheck': '{instance} linked. Waiting for its first report.',
   'executor.strategy.latestCheck': 'Last report from {instance} at {time}',
   'executor.strategy.nextSteps': 'How do I access data, trade and message an Agent?',
-  'executor.strategy.readMarket': 'Read prices and contract specifications using instrument. Check account reads, position completeness and data timestamps in the snapshot.',
+  'executor.strategy.readMarket': 'Use instrument for a quote and specifications. Or pass a snapshot accountId and query for venue time, instruments, marks, bars or funding where supported. Encode query as JSON for GET. Use Unix milliseconds and up to 1,000 rows per page.',
   'executor.strategy.submitAction': 'Use the full target from snapshot actions. Submit name, args and a unique actionId. Check executor.inbox by actionId and verify fills with executor.fills.',
   'executor.strategy.notify': 'Send message.send to the compose target via executor.submit. With multiple Agents, select a recipient or explicitly broadcast. Read replies via executor.events with includeData set to true.',
   'executor.strategy.reportKinds': 'Report status, decision, signal, metric or log with a summary of up to 400 characters. A metric report requires 1–8 items with name, numeric value and optional unit. Never include keys.',

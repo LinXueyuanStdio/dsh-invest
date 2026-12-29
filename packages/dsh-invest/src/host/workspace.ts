@@ -57,6 +57,7 @@ export interface WorkspaceLike {
 
 /** 宿主 `ctx.workspaceRegistry` 的最小切面(只用到路径规范化)。 */
 export interface WorkspaceRegistryLike {
+  list?(): readonly WorkspaceLike[];
   readonly environments?: { mainDirectory(id: string): string };
   resolveByPath(path: string): Promise<WorkspaceLike | undefined>;
 }

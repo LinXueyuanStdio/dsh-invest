@@ -13,7 +13,15 @@ globalThis.fetch = async (input, init) => {
   if (url.pathname.endsWith('/exchangeInfo')) return Response.json({symbols: ['BTCUSDT','BEATUSDT','TRUTHUSDT'].map(symbol=>({
     symbol, status:'TRADING', contractType:'PERPETUAL', baseAsset:symbol.slice(0,-4), quoteAsset:'USDT', marginAsset:'USDT', filters,
   }))});
-  if (url.pathname.endsWith('/premiumIndex')) return Response.json({symbol, markPrice:price});
+  if (url.pathname.endsWith('/time')) return Response.json({serverTime: Date.now()});
+  if (url.pathname.endsWith('/fundingInfo')) return Response.json([{symbol, fundingIntervalHours: 8}]);
+  if (url.pathname.endsWith('/fundingRate') && !url.searchParams.has('startTime')) {
+    return Response.json([{symbol, fundingTime: Date.now(), fundingRate: '-0.0001'}]);
+  }
+  if (url.pathname.endsWith('/premiumIndex')) {
+    const mark = {symbol, markPrice:price, time: Date.now()};
+    return Response.json(url.searchParams.has('symbol') ? mark : [mark]);
+  }
   if (url.pathname.endsWith('/depth')) return Response.json({lastUpdateId: Date.now(), bids:[[price,'10000']], asks:[[price,'10000']]});
   if (url.pathname.endsWith('/ticker/price')) return Response.json({symbol,price});
   if (url.pathname.endsWith('/klines')) return Response.json([[Date.now()-60000,price,price,price,price,'500',Date.now()-1,'600',10,'0','0','0']]);

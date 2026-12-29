@@ -1,3 +1,4 @@
+import type { ExecutorMarketData, ExecutorMarketQuery } from './market.ts';
 import type { InstrumentRef } from './view.ts';
 import type { OrderForm } from 'dsh-invest-executor';
 import { ExecutorApiError, isOpenOrder, type ExecutorSessionView, type FillView, type OrderView } from './view.ts';
@@ -52,6 +53,7 @@ export interface AccountPage<T> {
 }
 
 export interface ExecutorAccountReads {
+  readMarket?(executorSessionId: string, input: { readonly accountId: string; readonly query: ExecutorMarketQuery }): Promise<ExecutorMarketData>;
   inspectMarket?(executorSessionId: string, input: { readonly instrument: InstrumentRef }): Promise<unknown>;
   orderForm?(executorSessionId: string, input: { readonly accountId: string; readonly ticker: string }): Promise<{ readonly form: OrderForm | null }>;
   orders?(executorSessionId: string, input: AccountQuery): Promise<AccountPage<OrderView & { readonly avgPrice?: string }>>;

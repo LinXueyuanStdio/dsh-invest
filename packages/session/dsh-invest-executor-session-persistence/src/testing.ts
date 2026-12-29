@@ -88,10 +88,14 @@ export function describeExecutorSessionPersistenceContract(
     });
 
     test('create rejects a duplicate id', async () => {
-      await persistence.create(sampleHeader('exs_1'));
-      await expect(persistence.create(sampleHeader('exs_1'))).rejects.toMatchObject({
-        code: 'duplicate',
-      });
+      const writer = await persistence.create(sampleHeader('exs_1'));
+      try {
+        await expect(persistence.create(sampleHeader('exs_1'))).rejects.toMatchObject({
+          code: 'duplicate',
+        });
+      } finally {
+        await writer.close();
+      }
     });
 
     test('open rejects a missing session', async () => {

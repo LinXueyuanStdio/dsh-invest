@@ -1,70 +1,106 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { ExecutorApiError, type ExecutorApiKey, type IssuedExecutorApiKey } from 'dsh-invest-executor-api';
+import type { createSqliteExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-sqlite';
+
+type Persistence = ReturnType<typeof createSqliteExecutorSessionPersistence>;
+interface Scope { workspace: string; executorSessionId: string }
+interface KeyOptions {
+  persistenceFor(workspace: string, executorSessionId: string): Promise<Persistence>;
+  discover(): AsyncIterable<Scope & { persistence: Persistence }>;
+  legacyFile?: string;
+}
 
 function digest(apiKey: string) {
   return createHash('sha256').update(apiKey).digest('hex');
 }
 
-// Authentication precedes workspace selection, including on a WebSocket upgrade.
-export function createExecutorKeyStore(file: string) {
-  let database: DatabaseSync | undefined;
-  function open() {
-    if (database) return database;
-    if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
-    const db = new DatabaseSync(file);
-    try {
-      db.exec(`PRAGMA busy_timeout = 3000;
-        CREATE TABLE IF NOT EXISTS executor_api_keys (
-          keyId TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE,
-          workspace TEXT NOT NULL, executorSessionId TEXT NOT NULL,
-          name TEXT NOT NULL, suffix TEXT NOT NULL, createdAt INTEGER NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS session_keys
-          ON executor_api_keys(workspace, executorSessionId, createdAt);`);
-      database = db;
-      return db;
-    } catch (error) {
-      db.close();
-      throw error;
+// Only open an existing legacy file. Remove each row after its session has committed it.
+// A crash between commits is safe: a repeated migration recognizes the same digest.
+function migrate(file: string, keys: Persistence['keys'], workspace: string, executorSessionId: string) {
+  const legacy = new DatabaseSync(file);
+  try {
+    legacy.exec('BEGIN IMMEDIATE');
+    const rows = legacy.prepare(`SELECT keyId, name, suffix, createdAt, digest FROM executor_api_keys
+      WHERE workspace = ? AND executorSessionId = ?`).all(workspace, executorSessionId);
+    for (const row of rows) {
+      const keyDigest = String(row['digest']);
+      if (!keys.has(workspace, executorSessionId, keyDigest)) {
+        keys.insert(workspace, executorSessionId, {
+          keyId: String(row['keyId']), name: String(row['name']), suffix: String(row['suffix']),
+          createdAt: Number(row['createdAt']), digest: keyDigest,
+        });
+      }
+      legacy.prepare('DELETE FROM executor_api_keys WHERE digest = ?').run(keyDigest);
     }
+    legacy.exec('COMMIT');
+  } finally {
+    legacy.close();
+  }
+}
+
+export function createExecutorKeyStore(options: KeyOptions) {
+  // WS authentication precedes workspace selection. Keep only routing hints in memory.
+  // A successful lookup must still pass the owning session's SQLite check on every call.
+  const routes = new Map<string, Scope>();
+  const migrated = new Set<string>();
+  let discovery: Promise<void> | undefined;
+  function prepare(persistence: Persistence, workspace: string, executorSessionId: string) {
+    const scope = JSON.stringify([workspace, executorSessionId]);
+    if (options.legacyFile && !migrated.has(scope)) {
+      if (existsSync(options.legacyFile)) migrate(options.legacyFile, persistence.keys, workspace, executorSessionId);
+      migrated.add(scope);
+    }
+    return persistence.keys;
+  }
+  async function discover() {
+    for await (const { workspace, executorSessionId, persistence } of options.discover()) {
+      const keys = prepare(persistence, workspace, executorSessionId);
+      for (const keyDigest of keys.digests(workspace, executorSessionId)) {
+        routes.set(keyDigest, { workspace, executorSessionId });
+      }
+    }
+  }
+  async function keysFor(workspace: string, executorSessionId: string) {
+    return prepare(await options.persistenceFor(workspace, executorSessionId), workspace, executorSessionId);
   }
 
   return {
-    create(workspace: string, executorSessionId: string, name: string): IssuedExecutorApiKey {
+    async create(workspace: string, executorSessionId: string, name: string): Promise<IssuedExecutorApiKey> {
       if (!/^[a-zA-Z0-9_-]{1,160}$/.test(executorSessionId) || typeof name !== 'string'
         || !name.trim() || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
         throw new ExecutorApiError('bad-body', 'invalid session or API key name');
       }
       const apiKey = 'dsh_es_' + randomBytes(32).toString('base64url');
       const key = { keyId: randomUUID(), name: name.trim(), suffix: apiKey.slice(-4), createdAt: Date.now() };
-      open().prepare(`INSERT INTO executor_api_keys
-        (keyId, digest, workspace, executorSessionId, name, suffix, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(key.keyId, digest(apiKey), workspace, executorSessionId, key.name, key.suffix, key.createdAt);
+      const keyDigest = digest(apiKey);
+      (await keysFor(workspace, executorSessionId)).insert(workspace, executorSessionId, { ...key, digest: keyDigest });
+      routes.set(keyDigest, { workspace, executorSessionId });
       return { ...key, apiKey };
     },
-    list(workspace: string, executorSessionId: string): ExecutorApiKey[] {
-      return open().prepare(`SELECT keyId, name, suffix, createdAt FROM executor_api_keys
-        WHERE workspace = ? AND executorSessionId = ? ORDER BY createdAt DESC, rowid DESC`)
-        .all(workspace, executorSessionId) as unknown as ExecutorApiKey[];
+    async list(workspace: string, executorSessionId: string): Promise<ExecutorApiKey[]> {
+      return (await keysFor(workspace, executorSessionId)).list(workspace, executorSessionId);
     },
-    delete(workspace: string, executorSessionId: string, keyId: string) {
-      return open().prepare('DELETE FROM executor_api_keys WHERE workspace = ? AND executorSessionId = ? AND keyId = ?')
-        .run(workspace, executorSessionId, keyId).changes === 1;
+    async delete(workspace: string, executorSessionId: string, keyId: string) {
+      const removed = (await keysFor(workspace, executorSessionId)).delete(workspace, executorSessionId, keyId);
+      if (removed === undefined) return false;
+      routes.delete(removed);
+      return true;
     },
-    resolve(apiKey: string) {
+    async resolve(apiKey: string) {
       if (!/^dsh_es_[A-Za-z0-9_-]{43}$/.test(apiKey)) return;
-      const row = open().prepare('SELECT workspace, executorSessionId FROM executor_api_keys WHERE digest = ?')
-        .get(digest(apiKey));
-      if (row && typeof row.workspace === 'string' && typeof row.executorSessionId === 'string') {
-        return { workspace: row.workspace, executorSessionId: row.executorSessionId };
+      const keyDigest = digest(apiKey);
+      if (!routes.has(keyDigest)) {
+        discovery ??= discover().catch(error => { discovery = undefined; throw error; });
+        await discovery;
       }
-    },
-    close() {
-      database?.close();
-      database = undefined;
+      const match = routes.get(keyDigest);
+      if (!match) return;
+      const { workspace, executorSessionId } = match;
+      const persistence = await options.persistenceFor(workspace, executorSessionId);
+      if (persistence.keys.has(workspace, executorSessionId, keyDigest)) return match;
+      routes.delete(keyDigest);
     },
   };
 }

@@ -30,6 +30,10 @@ export function StrategyGuide({ view, t }: { view: ExecutorSessionView; t: Trans
   const [version, setVersion] = useState('1');
   const { executorSessionId, accounts } = view;
   const mode = accounts[0]?.mode;
+  const marketQuery = {
+    accountId: accounts[0]?.accountId,
+    query: { kind: 'bars', ticker: accounts[0]?.instruments?.[0]?.ticker ?? 'BTC/USDT', timeframe: '15m', limit: 100 },
+  };
   const available = (view.status === 'running' || view.status === 'created')
     && mode && mode !== 'backtest' && accounts.every(account => account.mode === mode);
   const session = <CopyValue t={t} label={t('executor.strategy.session')} value={executorSessionId} />;
@@ -105,6 +109,7 @@ export function StrategyGuide({ view, t }: { view: ExecutorSessionView; t: Trans
           <summary>{t('executor.strategy.nextSteps')}</summary>
           <p><code>executor.market</code> · GET /market</p>
           <p>{t('executor.strategy.readMarket')}</p>
+          <pre><code>{JSON.stringify(marketQuery, null, 2)}</code></pre>
           <p><code>executor.submit</code> · POST /actions</p>
           <p>{t('executor.strategy.submitAction')}</p>
           <p>{t('executor.strategy.notify')}</p>

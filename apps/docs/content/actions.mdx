@@ -116,7 +116,7 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `executor.ledger` | host | headless | pure | 按账户与时间查询资金流水 |
 | `executor.link` | host | display | mutable | 把执行会话链接到 agent session |
 | `executor.list` | host | headless | pure | 列出已注册执行器:默认只给摘要,建账户要的凭据字段用 id 或 detail:"full" |
-| `executor.market` | host | headless | pure | 读一个标的的现价与合约规格（只读） |
+| `executor.market` | host | headless | pure | 读取标的报价和规格，或按账户查询执行器公开行情 |
 | `executor.order_form` | host | headless | pure | 读一个账户与标的的下单表单（只读） |
 | `executor.orders` | host | headless | pure | 按账户查询委托与挂单 |
 | `executor.paths` | host | headless | pure | 读执行会话的落盘路径（sqlite/锁） |
