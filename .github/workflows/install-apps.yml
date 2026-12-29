@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     env:
-      DSH_VERSION: '0.4.0-rc.1'
+      DSH_VERSION: '0.4.0-rc.2'
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-dsh

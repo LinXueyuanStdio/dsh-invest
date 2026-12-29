@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-cffex",
   "icon": "icon.svg",
   "description": "中金所期货与期权的日行情、会员持仓前 20 名；无需 API Key，免费；可选。 | CFFEX daily futures and options quotes plus the top-20 member position ranking; no API key needed, free; optional.",
-  "version": "0.6.13",
+  "version": "0.6.14",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

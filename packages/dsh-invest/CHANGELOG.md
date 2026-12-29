@@ -3,6 +3,22 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.21.0] - 2026-12-30
+
+### Added
+
+- 工作台新增 DSH 0.4.0-rc.2 兼容声明。
+- 外部策略可以通过会话 API Key 接入模拟盘，交易详情按策略实例展示调用与回执。
+- 币安现货和永续合约的 Pine 回测支持从行情湖回放历史逐笔成交。
+
+### Changed
+
+- 执行器查询动作改用 `executor.list_*` 和 `executor.read_*`，脚本引擎注册服务改为 `investScriptEngines`。迁移对照见 v0.21.0 发布说明。
+
+### Fixed
+
+- 修复币安模拟盘重启后的标记价格刷新和策略调用记录跨页筛选，更新多个市场的 2027 年休市日历。
+
 ## [0.20.0] - 2026-12-28
 
 ### Added

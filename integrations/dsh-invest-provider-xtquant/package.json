@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-xtquant",
   "icon": "icon.svg",
   "description": "迅投 MiniQMT · A 股 · 需获准外部交易的 MiniQMT 终端。仅实盘账户，支持限价委托。 | MiniQMT / XtQuant · A shares · MiniQMT with external access. Live accounts only with limit orders.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
