@@ -145,6 +145,9 @@ const SUBVENUE_DEFAULTS: Readonly<Record<string, { readonly ticker: string; read
   'tencent.hk': { ticker: 'hk00700', region: 'hk' },
 };
 
+// 港股沿用原有历史快照，沪深交易所新公布的假期只更新内地市场。
+const HK_HISTORICAL_HOLIDAYS = A_SHARE_HOLIDAYS.filter(day => day < '2027-01-01');
+
 /** 一个腾讯子 venue 的 manifest 骨架（只有 stock 的 4 个）。 */
 function subVenue(
   id: string,
@@ -175,7 +178,7 @@ function subVenue(
           ? [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }]
           : [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
         ...(id.endsWith('.hk') ? {} : { auctions: [{ open: '09:15', close: '09:25' }, { open: '14:57', close: '15:00' }] }),
-        holidays: A_SHARE_HOLIDAYS,
+        holidays: id.endsWith('.hk') ? HK_HISTORICAL_HOLIDAYS : A_SHARE_HOLIDAYS,
       },
     }],
     facets: {

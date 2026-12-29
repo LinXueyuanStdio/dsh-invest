@@ -23,8 +23,9 @@ export const LAKE_MARKET_TYPE = 'etf';
 /** 交易所站点要求带 Referer，否则 403。 */
 const REFERER = 'https://www.sse.com.cn/';
 
-/** 一天的毫秒数；日线的收盘判定用它。 */
 const DAY_MS = 86_400_000;
+/** 日线标在 00:00 UTC，上海 15:00 收盘即 07:00 UTC。 */
+const DAILY_CLOSE_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 /** 周末也要显式列进 holidays：MarketCalendar 没有隐含的周末规则。 */
 function weekendHolidays(fromYear: number, toYear: number): string[] {
@@ -42,8 +43,8 @@ function weekendHolidays(fromYear: number, toYear: number): string[] {
  * 缺少它时市场退到 24x7：周末会被算成缺口，任何跨周末的日线下载都永远补不完。
  */
 export const LAKE_CALENDAR: MarketCalendar = {
-  timezone: 'UTC',
-  sessions: [{ open: '00:00', close: '24:00' }],
+  timezone: 'Asia/Shanghai',
+  sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
   holidays: [...A_SHARE_HOLIDAYS, ...LEGACY_A_SHARE_HOLIDAYS, ...weekendHolidays(1990, 2030)],
   firstDay: '1990-12-19',
 };
@@ -90,7 +91,7 @@ export function createSseEtfDriver(http: FetchJson, now: () => number = Date.now
       const daily = parseDailyKline(response.body, code);
       const closeCutoff = now();
       const records = daily
-        .filter((bar) => bar.time >= request.from && bar.time <= request.to && bar.time + DAY_MS <= closeCutoff)
+        .filter((bar) => bar.time >= request.from && bar.time <= request.to && bar.time + DAILY_CLOSE_OFFSET_MS <= closeCutoff)
         .slice(0, Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit))))
         .map((bar): Bar => ({
           eventTime: bar.time as Bar['eventTime'],

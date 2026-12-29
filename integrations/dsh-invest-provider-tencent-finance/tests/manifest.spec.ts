@@ -8,6 +8,18 @@ import { tencentManifests } from '../src/shared/manifest.ts';
  * 图表页整张空白 —— 2026-11-21 加 ETF 市场时踩过。
  */
 describe('tencent manifest 的市场轴', () => {
+  it('2027 年沪深休市日只更新内地市场', () => {
+    for (const venue of tencentManifests()) {
+      for (const market of venue.markets) {
+        if (venue.id === 'tencent.hk') {
+          expect(market.clock?.holidays?.filter(day => day.startsWith('2027-'))).toEqual([]);
+        } else if (market.clock?.timezone === 'Asia/Shanghai') {
+          expect(market.clock.holidays?.filter(day => day.startsWith('2027-')), venue.id).toHaveLength(18);
+        }
+      }
+    }
+  });
+
   it('多市场的行情 venue 声明 defaultMarket，且它是已声明的市场', () => {
     for (const manifest of tencentManifests()) {
       const readsData = manifest.facets.history !== undefined || manifest.facets.snapshot !== undefined;

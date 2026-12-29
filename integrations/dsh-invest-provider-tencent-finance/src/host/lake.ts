@@ -44,14 +44,7 @@ const MAX_DAILY_ROWS = 320;
  */
 const DAILY_CLOSE_OFFSET_MS = 7 * 60 * 60 * 1000;
 
-/**
- * 日线湖的日历：按「整日」而不是「盘中时段」判休市。
- *
- * 日线 `eventTime` 固定在该日 00:00 UTC；若复用 venue 的 09:30–11:30/13:00–15:00
- * 盘中时钟，零点会落在 session 之外，覆盖会判出一堆假 `closed`。湖只需要知道
- * 「这一天有没有开市」，所以 session 用 00:00–24:00，周末和法定假日都列进 holidays
- * （MarketCalendar 没有隐含的周末规则）。
- */
+/** 湖日历显式包含周末，保留逐日开市覆盖的能力。 */
 function weekendHolidays(fromYear: number, toYear: number): string[] {
   const out: string[] = [];
   for (let year = fromYear; year <= toYear; year += 1) {
@@ -70,8 +63,8 @@ function weekendHolidays(fromYear: number, toYear: number): string[] {
 }
 
 export const LAKE_CALENDAR: MarketCalendar = {
-  timezone: 'UTC',
-  sessions: [{ open: '00:00', close: '24:00' }],
+  timezone: 'Asia/Shanghai',
+  sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
   holidays: [...A_SHARE_HOLIDAYS, ...LEGACY_A_SHARE_HOLIDAYS, ...weekendHolidays(1990, 2030)],
   firstDay: '1990-12-19',
 };

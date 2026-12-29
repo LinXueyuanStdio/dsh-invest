@@ -2,7 +2,7 @@
  * 股票市场的休市日。
  *
  * 美股与 A 股的清单随上游数据来源（NYSE 安排 / 沪深交易所公告）取自本仓库已有的两个
- * provider（fmp 的 `shared/calendar.ts`、tencent 的 `host/holidays.json`），只到 2026 年。
+ * provider（fmp 的 `shared/calendar.ts`、tencent 的 `host/holidays.json`）。
  *
  * 港、日、韩、台、印列出 2026–2027 年工作日全天休市日。半日市和特别交易时段仍算有日线。
  * 依据 HKEX CT/075/2025、CT/077/2026，JPX Market Holidays，TWSE 市场开休市日期，
@@ -23,7 +23,7 @@ export const US_MARKET_HOLIDAYS: readonly string[] = [
   '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
 ];
 
-/** 沪深交易所休市日（2024–2026，周末由核心跳过）。 */
+/** 沪深交易所休市日（2024–2027，周末由核心跳过）。 */
 export const CN_MARKET_HOLIDAYS: readonly string[] = Object.values(
   data as Readonly<Record<string, readonly string[]>>,
 ).flat().sort();

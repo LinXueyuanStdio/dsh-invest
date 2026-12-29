@@ -234,8 +234,8 @@ TuShare 的 HTTP 面**没有** `adj=qfq` 这种参数（`pro_bar` 是 Python SDK
 - **`limit_list_d` / `top_inst` / `cyq` 要 5000 积分**：2000 积分档的账号调到这三张会拿到
   一条写着上游原文的权限错误，其余表不受影响。
 - **深交所与北交所的两融周五数据在下周一上午更新**：周一早上读到的深市/北交所数是上周四的。
-- **休市日清单**覆盖 2024–2026（与 sse / szse / eastmoney 用同一份官方安排），
-  2027 年的安排公布后需要更新 `src/shared/descriptor.ts` 的 `A_SHARE_HOLIDAYS`。
+- **休市日清单**覆盖 2024–2027（与 sse / szse / eastmoney 用同一份官方安排），
+  每年按交易所公告更新 `src/shared/descriptor.ts` 的 `A_SHARE_HOLIDAYS`。
   `tushare:trade-calendar` 是同一件事的**上游口径**，但它只是 dataset：manifest 里的交易日历
   是注册期常量，不会因为一次 dataset 读取而变化。
 

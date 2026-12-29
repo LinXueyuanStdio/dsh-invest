@@ -22,8 +22,9 @@ describe('A 股休市日清单', () => {
     }
   });
 
-  it('覆盖到 2026（2027 的安排通常当年 12 月才公布，用脚本补）', () => {
-    expect(A_SHARE_HOLIDAY_YEARS).toContain('2026');
+  it('静态清单覆盖 2024 至 2027 年，2027 年含 18 个工作日休市日', () => {
+    expect(A_SHARE_HOLIDAY_YEARS).toEqual(expect.arrayContaining(['2024', '2025', '2026', '2027']));
+    expect(A_SHARE_HOLIDAYS.filter(day => day.startsWith('2027-'))).toHaveLength(18);
   });
 });
 

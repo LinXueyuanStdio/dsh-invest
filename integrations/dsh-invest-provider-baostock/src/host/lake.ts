@@ -4,7 +4,7 @@ import { BaoClient, BaoError } from './client.ts';
 import { dateOf, dayOf, DAY } from './market.ts';
 import { CLOSE } from './snapshot.ts';
 
-// 与腾讯行情源共用同一口径的沪深休市日快照（历史指数缺口及 2024–2026 深交所日历）。
+// 与腾讯行情源共用同一口径的沪深休市日快照（历史指数缺口及 2024–2027 沪深交易所公告）。
 // 行情时钟自动跳过周末，湖的 UTC 日线则要显式排除周末。
 const weekends = [];
 for (let day = Date.UTC(1990, 0, 1); day < Date.UTC(2031, 0, 1); day += DAY) {
