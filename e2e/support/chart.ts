@@ -203,17 +203,19 @@ export async function openPredictionSearch(page: Page): Promise<Locator> {
  * 预测市场/分时/别的 venue，默认脚本在那个标的上验证会被判错。此文件每次覆盖，
  * 连 workspace（Pine 面板的脚本与历史）一起回到干净的初始状态。
  * @param slug - 图表目录名。
+ * @param ticker - Binance 现货交易对。
+ * @param timeframe - Vela 周期。
  */
-export async function seedPlainChart(slug: string): Promise<void> {
+export async function seedPlainChart(slug: string, ticker = 'BTC/USDT', timeframe = '60'): Promise<void> {
   const root = process.env.DSH_E2E_WORKSPACE;
   if (root === undefined || root === '') throw new Error('DSH_E2E_WORKSPACE 未设置');
   const charts = join(root, '.dsh', 'invest', 'charts');
-  const instrument = { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' };
+  const instrument = { venue: 'binance', market: 'spot', ticker };
   const document = {
     schemaVersion: 2,
     revision: 0,
     instrument,
-    timeframe: '60',
+    timeframe,
     view: { from: 0, to: 0 },
     studies: [],
     drawings: [],
@@ -227,9 +229,9 @@ export async function seedPlainChart(slug: string): Promise<void> {
       sync: {},
       charts: [{
         id: 'c1',
-        symbol: 'binance:BTC/USDT',
+        symbol: 'binance:' + ticker,
         provider: 'binance',
-        timeframe: '60',
+        timeframe,
         priceStyle: 'candles',
         bars: 300,
         watermark: true,

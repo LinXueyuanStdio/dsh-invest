@@ -228,6 +228,7 @@ export interface Venue {
   bars?(query: VenueQuery, ports: { readonly fetchJson: FetchJson }): Promise<readonly FeedBar[]>;
   /** SDK 型源的标的枚举;与 `symbolsRequest`/`parseSymbols` 二选一。 */
   symbols?(ports: { readonly fetchJson: FetchJson }): Promise<readonly VenueSymbol[]>;
+  lookupSymbol?(market: string, ticker: string, ports: { readonly fetchJson: FetchJson }): Promise<VenueSymbol | undefined>;
   /**
    * SDK 型源的错误分类(可选)。
    *
@@ -265,15 +266,6 @@ export function numberOf(value: unknown, where: string): number {
     if (Number.isFinite(parsed)) return parsed;
   }
   throw new Error(`${where} 不是数字:${String(value)}`);
-}
-
-/** 上游响应必须是一个数组(一页 K 线)。 */
-function rowsOf(payload: unknown): unknown[][] {
-  if (!Array.isArray(payload)) throw new Error('上游响应不是数组。');
-  return payload.map((row) => {
-    if (!Array.isArray(row)) throw new Error('上游响应的一行不是数组。');
-    return row;
-  });
 }
 
 /**

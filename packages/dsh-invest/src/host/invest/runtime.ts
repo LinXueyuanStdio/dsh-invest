@@ -23,7 +23,7 @@
 import { InvestError } from '../../shared/invest/errors.ts';
 import type { DatasetInfo, DatasetProvider } from '../../shared/invest/dataset.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
-import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
+import type { HistoryFacet, StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { CatalogVenueRegistration } from '../catalog/sources.ts';
 import type { DetailProvider } from '../../shared/detail.ts';
 import { createCredentialSeam, createSeamCredentialStore, type CredentialSeam, type CredentialStoreOptions, type ProviderCredentials } from '../trading/credentials.ts';
@@ -95,6 +95,7 @@ export interface InvestRuntime {
   ids(): readonly string[];
   /** 一个 venue 的长连接切面；没有 stream 切面时 undefined。 */
   streamOf(venue: string): StreamFacet | undefined;
+  historyOf(venue: string): HistoryFacet | undefined;
   /** 一个 venue 的批量报价切面；没有 quote 切面时 undefined。 */
   quoteOf(venue: string): import('../../shared/invest/manifest.ts').QuoteFacet | undefined;
   /** 当前带 stream 切面的 venue id（Hub 用）。 */
@@ -812,6 +813,10 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
     ids() {
       return [...entries.keys()];
+    },
+
+    historyOf(venue) {
+      return entryOfId(venue)?.manifest.facets.history;
     },
 
     streamOf(venue) {

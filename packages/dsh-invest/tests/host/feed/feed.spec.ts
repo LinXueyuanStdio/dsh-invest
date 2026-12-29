@@ -721,13 +721,13 @@ describe('createHostFeed:落盘缓存', () => {
     return await mkdtemp(join(tmpdir(), 'dsh-invest-feed-cache-'));
   }
 
-  function feedWith(root: string, handler: (url: string) => Promise<{ status: number; body: unknown }>) {
+  function feedWith(diskCache: ReturnType<typeof createBarsDiskCache>, handler: (url: string) => Promise<{ status: number; body: unknown }>) {
     const fetchJson: FetchJson = (url) => handler(url);
     return createHostFeed({
       fetchJson,
       venues: [...VENUES, TEST_VENUE],
       now: () => 1_700_000_000_000,
-      diskCache: createBarsDiskCache({ root }),
+      diskCache,
     });
   }
 
@@ -754,6 +754,7 @@ describe('createHostFeed:落盘缓存', () => {
 
   it('上游挂了回退到缓存,并带 stale 标记与缓存写入时刻', async () => {
     const root = await cacheRoot();
+    const disk = createBarsDiskCache({ root });
     try {
       // 缓存由 live recorder 预置（读路径不再回填）。
       const seeded = createBarsDiskCache({ root });
@@ -762,7 +763,7 @@ describe('createHostFeed:落盘缓存', () => {
       }, [{ time: 1_600_000_000_000, open: 1, high: 2, low: 0.5, close: 2.5, volume: 100 }], 1_700_000_000_000);
       seeded.close?.();
       // 第二个实例是"进程重启后上游挂了":内存缓存是空的,只剩落盘缓存。
-      const offline = feedWith(root, async () => ({ status: 502, body: undefined }));
+      const offline = feedWith(disk, async () => ({ status: 502, body: undefined }));
       const result = await offline.bars(query());
       expect(result.stale).toBe(true);
       expect(result.bars.map((bar) => bar.close)).toEqual([2.5]);
@@ -770,53 +771,60 @@ describe('createHostFeed:落盘缓存', () => {
       // 据此显示"这份有多旧"。
       expect(result.asOf).toBe(1_700_000_000_000);
     } finally {
+      disk.close?.();
       await rm(root, { recursive: true, force: true });
     }
   });
 
   it('online 读在上游失败时不回退落盘缓存', async () => {
     const root = await cacheRoot();
+    const disk = createBarsDiskCache({ root });
     try {
       const seeded = createBarsDiskCache({ root });
       await seeded.write({
         source: 'binance', symbol: 'BTCUSDT', timeframe: '60',
       }, [{ time: 1_600_000_000_000, open: 1, high: 2, low: 0.5, close: 2.5, volume: 100 }], 1_700_000_000_000);
       seeded.close?.();
-      const offline = feedWith(root, async () => ({ status: 502, body: undefined }));
+      const offline = feedWith(disk, async () => ({ status: 502, body: undefined }));
       await expect(offline.bars({ ...query(), online: true })).rejects.toMatchObject({ code: 'upstream-error' });
     } finally {
+      disk.close?.();
       await rm(root, { recursive: true, force: true });
     }
   });
 
   it('缓存里没有这个窗口的数据时报上游错误,而不是拿更早的 K 线填窗', async () => {
     const root = await cacheRoot();
+    const disk = createBarsDiskCache({ root });
     try {
       // 缓存里只有一根很久以前的 bar(1_600_000_000_000),而请求窗口在它之后。
-      await feedWith(root, async () => ({ status: 200, body: [kline(1_600_000_000_000)] })).bars({
+      await feedWith(disk, async () => ({ status: 200, body: [kline(1_600_000_000_000)] })).bars({
         ...query(),
         from: 1_700_000_000_000,
         to: 1_700_100_000_000,
       });
-      const offline = feedWith(root, async () => ({ status: 502, body: undefined }));
+      const offline = feedWith(disk, async () => ({ status: 502, body: undefined }));
       await expect(offline.bars({
         ...query(),
         from: 1_700_000_000_000,
         to: 1_700_100_000_000,
       })).rejects.toMatchObject({ code: 'upstream-error' });
     } finally {
+      disk.close?.();
       await rm(root, { recursive: true, force: true });
     }
   });
 
   it('not-covered 不回退:参数错误不该被旧数据伪装成成功', async () => {
     const root = await cacheRoot();
+    const disk = createBarsDiskCache({ root });
     try {
-      await feedWith(root, async () => ({ status: 200, body: [kline(1_600_000_000_000)] })).bars(query());
+      await feedWith(disk, async () => ({ status: 200, body: [kline(1_600_000_000_000)] })).bars(query());
       // Binance 的 notCoveredStatus 是 400(404 在 Coinbase 那边),映射成 not-covered。
-      const feed = feedWith(root, async () => ({ status: 400, body: undefined }));
+      const feed = feedWith(disk, async () => ({ status: 400, body: undefined }));
       await expect(feed.bars(query())).rejects.toMatchObject({ code: 'not-covered' });
     } finally {
+      disk.close?.();
       await rm(root, { recursive: true, force: true });
     }
   });
@@ -1248,6 +1256,7 @@ describe('FeedResult.sources：这次读由哪层给', () => {
 
   it('上游失败回退落盘缓存时记 cache（旧数据不是这次的上游流量）', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-invest-feed-sources-'));
+    const disk = createBarsDiskCache({ root });
     try {
       const seeded = createBarsDiskCache({ root });
       await seeded.write({
@@ -1258,12 +1267,13 @@ describe('FeedResult.sources：这次读由哪层给', () => {
         fetchJson: async () => ({ status: 502, body: undefined }),
         venues: [...VENUES, TEST_VENUE],
         now: () => 1_700_000_000_000,
-        diskCache: createBarsDiskCache({ root }),
+        diskCache: disk,
       });
       const result = await offline.bars(query());
       expect(result.stale).toBe(true);
       expect(result.sources).toEqual({ lake: 0, cache: result.bars.length, upstream: 0 });
     } finally {
+      disk.close?.();
       await rm(root, { recursive: true, force: true });
     }
   });

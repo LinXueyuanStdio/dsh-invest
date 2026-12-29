@@ -437,9 +437,8 @@ export const PINE_PANEL_CSS = `
   background: color-mix(in srgb, var(--dsh-pine-accent) 10%, transparent);
   color: var(--dsh-pine-accent);
 }
-.dsh-invest-pine-range-dates { display: flex; align-items: center; gap: 4px; }
-.dsh-invest-pine-range-dates .dsh-invest-pine-input { flex: 1 1 0; min-width: 0; }
-.dsh-invest-pine-range-dates .sep { flex: none; color: var(--dsh-pine-muted); font-size: 9px; }
+.dsh-invest-pine-range-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 4px; }
+.dsh-invest-pine-range-dates .dsh-invest-pine-input { min-width: 0; }
 .dsh-invest-pine-range-error { margin-top: 3px; color: var(--dsh-pine-down); font-size: 9px; }
 .dsh-invest-pine-run-action { flex: none; padding: 6px 10px 7px; border-top: 1px solid var(--dsh-pine-line); display: flex; justify-content: center; }
 .dsh-invest-pine-runbtn {

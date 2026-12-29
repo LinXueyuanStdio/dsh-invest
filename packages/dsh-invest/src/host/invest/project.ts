@@ -305,6 +305,14 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
     ...(catalog !== undefined && catalogEnabled && catalog.caps.names === true
       ? { catalogNames: true }
       : {}),
+    ...(!catalog?.lookup || !catalogEnabled ? {} : {
+      async lookupSymbol(market: string, ticker: string, ports: LegacyPorts) {
+        const entry = entries.find(e => e.id === market && catalogIds.includes(e.id));
+        if (!entry) return undefined;
+        const row = await tracked(() => catalog.lookup!(market, ticker, egressPortOf(ports.fetchJson)));
+        return row && venueSymbolOf(row, entry.market);
+      },
+    }),
     ...(catalog === undefined || !catalogEnabled
       ? {}
       : {

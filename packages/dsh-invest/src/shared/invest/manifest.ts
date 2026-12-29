@@ -41,7 +41,7 @@ import type {
 } from './identity.ts';
 import type { QuoteBatch, QuoteCaps, QuoteReadOptions, QuoteTarget } from './quote.ts';
 import type { TimeframeInput } from './timeframe.ts';
-import type { ConnectionDriver, ConnectionInit, StreamChannel, StreamSpec } from './stream.ts';
+import type { ConnectionDriver, ConnectionInit, StreamChannel, StreamSpec, StreamTrade } from './stream.ts';
 
 /** 一条可枚举的标的（宿主自己的形状，客户端再映射成 Vela 的 SymbolDescriptor）。 */
 export interface SymbolRow extends CatalogProfile {
@@ -259,6 +259,8 @@ export interface HistoryCaps {
 export interface CatalogFacet {
   readonly caps: CatalogCaps;
   list(market: MarketKey, port: EgressPort): Promise<readonly SymbolRow[]>;
+  /** 单标的查询，避免依赖其他市场的目录可用性。 */
+  lookup?(market: MarketKey, ticker: string, port: EgressPort): Promise<SymbolRow | undefined>;
   /**
    * 把 provider 的异常折成目录错误码。
    *
@@ -298,6 +300,8 @@ export interface BarPage {
 export interface HistoryFacet {
   readonly caps: HistoryCaps;
   fetch(q: HistoryQuery, port: EgressPort): Promise<BarPage>;
+  /** 有界的真实逐笔快照。未覆盖该市场时返回 undefined，窗口完整性由回放方核对。 */
+  recentTrades?(ticker: string, market: string, port: EgressPort): Promise<readonly StreamTrade[] | undefined>;
   /** 把 provider 的异常折成数据面错误码；返回 undefined 按 `upstream-error`。 */
   classifyError?(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined;
 }

@@ -29,6 +29,7 @@
 | **详情页指标入口** | 行情页打开指数详情 → 详情图表顶栏点「指标」 | 使用与图表页相同的 `dsh-invest-indicator--picker`；弹窗只有「已在图上 / 热门 / 全部」三个视图，6 条原生指标；截图 `indicator-detail.png` |
 | **指标选择器** | 打开图表 → 顶栏「指标」→ 热门 6 条内置 + 4 条官方 → 切全部看来源分组 → 搜 EMA → 添加内置指标 → 已在图上移除 → 收藏官方 EMA → 收藏 tab → 我的 tab（保存/删除）→ 指标库管理 → 390 页面栈 → 深色 | 5 个视图 tab；热门固定顺序；全部显示 249 条与内置/官方分组；添加后计数增加、移除后恢复；收藏后收藏 tab 只剩该条；我的能通过新建弹窗保存全局脚本、读出并删除；来源管理器分内置来源、第三方来源与添加来源，官方源只读并显示同步状态，Git 字段只在 Git 地址下展开；390 下来源行收成下拉且无横向溢出；390 / 320 下改成列表页与详情页，返回键回列表；320 下 5 个视图不裁切；768 平板与 844 横屏能打开；深色下主按钮文字可见；截图 `indicator-popular.png`/`indicator-all.png`/`indicator-tooltip.png`/`indicator-library-failed.png`/`indicator-added.png`/`indicator-favorites.png`/`indicator-mine.png`/`indicator-mine-edited.png`/`indicator-mine-empty.png`/`indicator-sources.png`/`indicator-source-preview.png`/`indicator-source-history.png`/`indicator-thirdparty.png`/`indicator-confirm.png`/`indicator-source.png`/`indicator-pine.png`/`indicator-mobile.png`/`indicator-mobile-filters.png`/`indicator-mobile-detail.png`/`indicator-mobile-320.png`/`indicator-mobile-320-detail.png`/`indicator-tablet.png`/`indicator-landscape.png`/`indicator-dark.png`/`indicator-detail.png` |
 | **Pine 标记与编译诊断** | 运行带 `plotshape` 的指标 → 查看标记 → 将脚本改成调用未定义函数 → 重看历史 | 结果保留一个布尔标记，错误草稿禁止运行，原有记录仍可打开。见 `23-pine-backtest-cases.spec.ts` 和 `pine-shape-result.png` |
+| **Binance 真实逐笔回测** | 在 `23-pine-backtest-cases.spec.ts` 选择连续 5 根已收盘分钟线，按 UTC 设置起止时间，在 Pine 面板运行 `request.footprint(1)` 策略 | 独立读取现货逐笔，按主动方向计算每分钟净成交量，核对两笔模拟交易的方向、数量、价格、时间、盈亏与净值时间轴。保存 `footprint-script.png`、`footprint-overview.png`、`footprint-trades.png` 和 `binance-trades.json`。 |
 | **Pine 宿主动作** | 通过隔离 DSH 的动作接口运行、上图、读取图表文档和回测 | 验证按名筛选、变量、告警、绘图、策略初始资金和跨标的四小时对齐。二级行情或订单流不可用时不落报告。见 `30-pine-host.spec.ts` |
 | **图表页回测** | 打开图表 → Pine 编辑器写一段带 `strategy()` 的脚本并添加 → 顶栏「回测」→ 清空日期 → 运行两次 → 点历史里的旧运行 → 切深色 → 收到 390 → 另开一张新图再打开回测 | 弹窗是宿主 modal；策略下拉列出脚本声明的名字；结果有收益率、期末净值、回撤、夏普、成交笔数、结算方式与净值曲线；两次运行各进历史，点旧运行仍读回明细；深色下卡片与日期框不再是白底；390 下按 设置 → 结果 → 历史 堆叠且运行按钮在视口内；新图没有策略时给出空状态、运行禁用；截图 `backtest-result.png` / `backtest-result-dark.png` / `backtest-result-narrow.png` / `backtest-empty.png` |
 | **分时（Vela 原生）** | seed 一张 `sina.cn:sh600519` → 打开图表 → 点顶栏「分时」 | 图表在 Vela workspace 内切到 `priceStyle=dsh-intraday` + 1m；右轴涨跌幅、左轴价格、均价/昨收/量柱/事实条由 layer 画；K线动作出现；截图 `us31-intraday-vela.png` |
@@ -63,6 +64,7 @@ DSH_E2E_PATH=e2e/packages/chart/11-nav-chart-switch.spec.ts node scripts/e2e/run
 DSH_E2E_PATH=e2e/packages/chart/12-prediction.spec.ts node scripts/e2e/run.mjs         # 预测市场价格视图
 DSH_E2E_PATH=e2e/packages/chart/17-polymarket-search.spec.ts node scripts/e2e/run.mjs  # 预测市场 Symbol Search
 DSH_E2E_PATH=e2e/packages/chart/13-candle-overlay.spec.ts node scripts/e2e/run.mjs    # 叠加 K 线
+DSH_E2E_PATH=e2e/packages/chart/23-pine-backtest-cases.spec.ts DSH_E2E_GREP='真实逐笔驱动' node scripts/e2e/run.mjs
 DSH_E2E_PATH=e2e/packages/chart/14-pine-editor.spec.ts node scripts/e2e/run.mjs      # Pine 编辑器
 DSH_E2E_PATH=e2e/packages/chart/19-backtest.spec.ts node scripts/e2e/run.mjs       # 回测对话框
 ```

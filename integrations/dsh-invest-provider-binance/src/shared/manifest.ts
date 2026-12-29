@@ -39,7 +39,6 @@ import { binanceDetailProvider } from '../host/detail.ts';
 import { connectBinanceMarkets } from '../host/stream-driver.ts';
 import { coinmContractSizes } from '../host/coinm-contracts.ts';
 import { connectBinanceMarketStream } from '../host/market-stream.ts';
-import { createBinancePrivateStream } from '../host/private-stream.ts';
 import { binanceStreams } from '../host/channels.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from '../host/binance-usdm.ts';
 import { createBinanceSpotLakeDriver } from '../host/binance-spot-lake.ts';
@@ -229,6 +228,23 @@ function mergedHistory(): HistoryFacet {
       // `bars:history:spot`，场景页看起来只有一家。
       planes: { spot: 'crypto:spot' },
     },
+    async recentTrades(ticker, market, port) {
+      if (market !== SPOT_MARKET) return undefined;
+      const params = new URLSearchParams({ symbol: symbolOfMarket(market, ticker), limit: '1000' });
+      const response = await port.fetchJson(SPOT_DATA_BASE + '/api/v3/trades?' + params);
+      assertHttpOk(response);
+      if (!Array.isArray(response.body)) throw new Error('Binance 现货逐笔响应无效');
+      return response.body.map(row => {
+        const price = Number(row?.price);
+        const amount = Number(row?.qty);
+        if (!Number.isSafeInteger(row?.id) || !Number.isSafeInteger(row.time)
+          || typeof row.isBuyerMaker !== 'boolean' || !Number.isFinite(price + amount) || price <= 0 || amount <= 0) {
+          throw new Error('Binance 现货逐笔记录不完整');
+        }
+        // 买方挂单意味着成交由卖方主动发起。
+        return { id: String(row.id), timestamp: row.time, price, amount, side: row.isBuyerMaker ? 'sell' : 'buy' };
+      });
+    },
     async fetch(q, port) {
       const market = marketOfSeries(q.series);
       return readBars(venueOfMarket(market), symbolOfMarket(market, q.series.symbol), q, port);
@@ -280,6 +296,16 @@ function catalogOf(
 ): CatalogFacet {
   return {
     caps: { markets, ...(group === undefined ? {} : { group }) },
+    async lookup(market, ticker, port) {
+      const venue = venueOf(market);
+      if (market !== SPOT_MARKET || !venue.symbolsRequest || !venue.parseSymbols) return undefined;
+      const request = venue.symbolsRequest();
+      const url = new URL(request.url);
+      url.searchParams.set('symbol', symbolOfMarket(market, ticker));
+      const response = await port.fetchJson(url.href, request.init);
+      assertHttpOk(response);
+      return venue.parseSymbols(response.body).find(row => row.ticker.toUpperCase() === ticker.toUpperCase());
+    },
     async list(market, port) {
       const rows = await venueRows(venueOf(market), port);
       return catalogRowsOf(rows, market);

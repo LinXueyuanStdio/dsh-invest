@@ -95,7 +95,7 @@ test('request.footprint reuses directed trades, replaces the tail, refuses incom
   await session.notifyBars([bars[3]!]);
   expect(session.snapshot().plots[0]?.values).toEqual([6, 6, 6, 6]);
   session.stop();
-  for (const trades of [async () => tape.slice(2), async () => { throw new Error('offline'); }]) {
+  for (const trades of [async () => tape.slice(1), async () => tape.slice(2), async () => { throw new Error('offline'); }]) {
     await expect(engine.execute({ prepared, bars: bars.slice(0, 3), market: { ...market, trades }, mode: 'replay' }))
       .rejects.toMatchObject({ code: 'data-unavailable' });
   }

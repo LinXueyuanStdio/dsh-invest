@@ -1451,6 +1451,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
   const flights = createFlightLedger();
   /** 标的列表按 venue 各一份(不进 LRU:venue 就那么多,而列表体积不该挤掉 K 线)。 */
   const symbolCache = new Map<string, SymbolCacheEntry>();
+  const symbolDetails = createLru<string, { symbol: VenueSymbol; expiresAt: number }>({ capacity: 512 });
 
   /**
    * 列某个 venue 的标的(带缓存与单飞)。
@@ -1629,6 +1630,19 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     const wantedMarket = market?.trim() === '' ? undefined : market?.trim();
     const clock = clockOfVenue(venue, ticker);
     const capabilities = venueCapabilitiesOf(venue, ticker);
+    if (wantedMarket && venue.lookupSymbol) {
+      const key = JSON.stringify([venueId, wantedMarket, wanted]);
+      const cached = symbolDetails.get(key);
+      if (cached && cached.expiresAt > now()) return { ...cached.symbol };
+      const found = await flights.run('symbol:' + key, () =>
+        venue.lookupSymbol!(wantedMarket, ticker, { fetchJson: fetchJsonFor(venueId) })
+      ).promise.catch(() => undefined);
+      if (found && found.ticker.toUpperCase() === wanted) {
+        const symbol = { ...found, market: wantedMarket, ...(clock && { clock }), ...(capabilities && { capabilities }) };
+        symbolDetails.set(key, { symbol, expiresAt: now() + symbolsTtlMs });
+        return { ...symbol };
+      }
+    }
     const enumerable = venue.symbols !== undefined
       || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
     if (enumerable) {

@@ -311,14 +311,15 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   function instantOf(day: string, endOfDay: boolean): number | undefined {
     if (day.trim() === '') return undefined;
-    const value = Date.parse(`${day.trim()}T${endOfDay ? '23:59:59' : '00:00:00'}Z`);
+    const minute = day.includes('T') ? day : day + (endOfDay ? 'T23:59' : 'T00:00');
+    const value = Date.parse(minute + (endOfDay ? ':59.999Z' : ':00Z'));
     return Number.isFinite(value) ? value : undefined;
   }
 
   function validDay(day: string): boolean {
     const value = day.trim();
     if (value === '') return true;
-    return /^\d{4}-\d{2}-\d{2}$/.test(value) && instantOf(value, false) !== undefined;
+    return /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/.test(value) && instantOf(value, false) !== undefined;
   }
 
   function rangeOfTab(tab: PineTab | undefined): { from?: number; to?: number; valid: boolean } {
@@ -366,7 +367,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       diagnostics = [];
       warnings = [];
       tab.inputs = reconcileInputs(tab.inputs, result.inputs);
-      tab.title = result.meta.title ?? declaredName(tab.source) ?? tab.title;
+      tab.title = declaredName(tab.source) ?? result.meta.title ?? tab.title;
       prepared = { source: source.trim(), kind: result.kind };
       if (runPhase === 'preparing') runPhase = 'idle';
       renderAll();
@@ -607,7 +608,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   function renderRange(tab: PineTab | undefined): HTMLElement {
     const section = el('div', 'dsh-invest-pine-range');
     const head = el('div', 'dsh-invest-pine-range-head');
-    head.append(el('span', 't', copy('回测区间', 'Backtest range')));
+    head.append(el('span', 't', copy('回测区间 (UTC)', 'Backtest range (UTC)')));
     const today = dayOf(Date.now());
     const presets: Array<{ id: string; label: string; days?: number }> = [
       { id: '1m', label: copy('1 月', '1M'), days: 30 },
@@ -619,7 +620,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const chips = el('div', 'dsh-invest-pine-range-presets');
     const current = rangeOfTab(tab);
     for (const preset of presets) {
-      const button = el('button', preset.days === undefined ? 'is-active' : '', preset.label);
+      const button = el('button', '', preset.label);
       button.type = 'button';
       if (preset.days !== undefined && tab?.fromDay === dayOf(Date.now() - preset.days * 86_400_000) && tab?.toDay === today) {
         button.classList.add('is-active');
@@ -646,10 +647,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       chips.append(button);
     }
     const fromInput = el('input', 'dsh-invest-pine-input');
-    fromInput.type = 'date';
-    fromInput.value = tab?.fromDay ?? '';
-    fromInput.title = copy('开始日期', 'Start date');
-    fromInput.setAttribute('aria-label', copy('开始日期', 'Start date'));
+    fromInput.type = 'datetime-local';
+    fromInput.value = tab?.fromDay?.length === 10 ? tab.fromDay + 'T00:00' : tab?.fromDay ?? '';
+    fromInput.title = copy('开始时间 (UTC)', 'Start time (UTC)');
+    fromInput.setAttribute('aria-label', copy('开始时间 (UTC)', 'Start time (UTC)'));
     fromInput.addEventListener('change', () => {
       const target = activeTab();
       if (target === undefined) return;
@@ -660,10 +661,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       scheduleSave();
     });
     const toInput = el('input', 'dsh-invest-pine-input');
-    toInput.type = 'date';
-    toInput.value = tab?.toDay ?? '';
-    toInput.title = copy('结束日期', 'End date');
-    toInput.setAttribute('aria-label', copy('结束日期', 'End date'));
+    toInput.type = 'datetime-local';
+    toInput.value = tab?.toDay?.length === 10 ? tab.toDay + 'T23:59' : tab?.toDay ?? '';
+    toInput.title = copy('结束时间 (UTC)', 'End time (UTC)');
+    toInput.setAttribute('aria-label', copy('结束时间 (UTC)', 'End time (UTC)'));
     toInput.addEventListener('change', () => {
       const target = activeTab();
       if (target === undefined) return;
@@ -674,10 +675,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       scheduleSave();
     });
     const dates = el('div', 'dsh-invest-pine-range-dates');
-    dates.append(fromInput, el('span', 'sep', '–'), toInput);
+    dates.append(fromInput, toInput);
     section.append(head, chips, dates);
     if (!current.valid) {
-      section.append(el('div', 'dsh-invest-pine-range-error', copy('开始日期不能晚于结束日期', 'Start date must be before end date')));
+      section.append(el('div', 'dsh-invest-pine-range-error', copy('开始时间不能晚于结束时间', 'Start time cannot be after end time')));
     }
     return section;
   }
@@ -929,7 +930,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const reportStudy = report?.studyId === undefined
       ? undefined
       : snapshotStudies.find((item) => item.id === report.studyId);
-    const title = reportStudy?.title ?? tab?.title ?? report?.name ?? copy('回测结果', 'Backtest');
+    const title = declaredName(reportStudy?.source ?? '') ?? reportStudy?.title
+      ?? tab?.title ?? report?.name ?? copy('回测结果', 'Backtest');
     top.append(back, el('span', 'dsh-invest-pine-result-title', title));
     if (resultDetail !== undefined) {
       top.append(el('span', 'dsh-invest-pine-result-meta', `${resultDetail.mode} · ${resultDetail.trades.length} 笔`));
@@ -1246,11 +1248,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       const tr = el('tr');
       tr.append(el('td', undefined, String(row.index)));
       tr.append(el('td', undefined, row.side === 'long' ? copy('多', 'Long') : copy('空', 'Short')));
-      tr.append(el('td', undefined, dateOf(row.entryTime).slice(0, 10)));
-      tr.append(el('td', undefined, dateOf(row.exitTime).slice(0, 10)));
+      tr.append(el('td', undefined, dateOf(row.entryTime)));
+      tr.append(el('td', undefined, dateOf(row.exitTime)));
       tr.append(el('td', undefined, String(row.qty)));
       tr.append(el('td', row.pnl >= 0 ? 'up' : 'down', money(row.pnl)));
-      tr.append(el('td', undefined, `${row.holdingDays.toFixed(1)}d`));
+      const minutes = Math.round(row.holdingDays * 1440);
+      tr.append(el('td', undefined, minutes < 60 ? minutes + 'm' : minutes < 1440
+        ? (minutes / 60).toFixed(1) + 'h' : row.holdingDays.toFixed(1) + 'd'));
       tbody.append(tr);
     }
     table.append(thead, tbody);

@@ -158,10 +158,13 @@ export function createProvider(runtime: Runtime, market: ScriptMarket, initial: 
       try {
         const trades = await market.trades?.(runtime.stripTickerModifier(symbol));
         const result = footprintsOf(trades ?? [], wanted);
-        const covered = new Set(result.map(b => b.openTime));
-        if (!result.length || wanted.some(b => b.volume > 0 && !covered.has(b.openTime))) {
-          throw unavailable('逐笔成交未覆盖所需 K 线');
-        }
+        // 逐笔窗口可能从某根 K 线中途开始。仅核对时间戳会漏掉这种截断。
+        const volumes = new Map(result.map(b => [b.openTime,
+          b.levels.reduce((sum, level) => sum + level.buyVolume + level.sellVolume, 0)]));
+        if (!result.length || wanted.some(bar => {
+          const total = volumes.get(bar.openTime) ?? 0;
+          return bar.volume > 0 && Math.abs(total - bar.volume) > bar.volume * 1e-8;
+        })) throw unavailable('逐笔成交量未覆盖所需 K 线');
         return result;
       } catch (error) {
         failure = unavailable(symbol + ' ' + tf + ' 订单流不可用 ' + String(error));

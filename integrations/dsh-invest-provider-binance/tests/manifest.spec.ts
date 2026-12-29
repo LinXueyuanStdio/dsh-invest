@@ -160,6 +160,36 @@ describe('binanceManifests', () => {
     expect(binanceVelaOf('4h')).toBe('240');
   });
 
+  it('按现货交易对读取价格步长，无需其他市场的目录', async () => {
+    const fetchJson = fakeHttp({
+      '/api/v3/exchangeInfo': { symbols: [{
+        symbol: 'AVAXUSDT', status: 'TRADING', baseAsset: 'AVAX', quoteAsset: 'USDT',
+        filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.001' }],
+      }] },
+    });
+    const feed = createHostFeed({ venues: [projectVenue(main)!], fetchJson });
+    for (let i = 0; i < 2; i++) {
+      expect(await feed.symbolInfo!('binance', 'AVAX/USDT', 'spot')).toMatchObject({ market: 'spot', mintick: 0.001 });
+    }
+    expect(fetchJson.urls).toEqual(['https://data-api.binance.vision/api/v3/exchangeInfo?symbol=AVAXUSDT']);
+  });
+
+  it('现货逐笔保留原始成交 ID 和时间，用挂单方还原主动方向', async () => {
+    const read = main.facets.history!.recentTrades!;
+    const { port: egress, urls } = port({ '/api/v3/trades': [
+      { id: 100, time: 124, qty: '2.01', price: '6', isBuyerMaker: true },
+      { id: 101, time: 124, qty: '1.25', price: '6', isBuyerMaker: false },
+    ] });
+    expect(await read('AVAX/USDT', 'spot', egress)).toEqual([
+      { id: '100', timestamp: 124, amount: 2.01, price: 6, side: 'sell' },
+      { id: '101', timestamp: 124, amount: 1.25, price: 6, side: 'buy' },
+    ]);
+    expect(await read('AVAX/USDT:USDT', 'linear-usdt', egress)).toBeUndefined();
+    expect(urls).toEqual(['https://data-api.binance.vision/api/v3/trades?symbol=AVAXUSDT&limit=1000']);
+    const invalid = port({ '/api/v3/trades': [{ id: 100, time: 123, qty: '2', price: '6' }] });
+    await expect(read('AVAX/USDT', 'spot', invalid.port)).rejects.toThrow(/逐笔/);
+  });
+
   it('catalog 按 market 分派；三个市场的目录行都带市场键', async () => {
     const { port: egress, urls } = port({
       '/api/v3/exchangeInfo': {

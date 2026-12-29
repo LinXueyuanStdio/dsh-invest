@@ -731,8 +731,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     },
 
     ...(options.inner.symbolInfo === undefined ? {} : {
-      symbolInfo(venueId: string, ticker: string): Promise<VenueSymbol> {
-        return options.inner.symbolInfo!(venueId, ticker);
+      symbolInfo(venueId: string, ticker: string, market?: string): Promise<VenueSymbol> {
+        return options.inner.symbolInfo!(venueId, ticker, market);
       },
     }),
     ...(options.inner.calendar === undefined ? {} : {

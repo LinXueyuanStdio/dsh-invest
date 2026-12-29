@@ -6843,7 +6843,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         root: investDir(root),
         scriptEngines: hostScriptEngines,
         feed: () => routerFeedFor({ cwd: root }),
-        trades: scriptTrades(root),
+        async trades(query) {
+          // 回测优先使用 provider 的逐笔快照，不混合不同 ID 空间的实时流与历史成交。
+          const history = investRuntime.historyOf(query.venue);
+          if (history?.recentTrades) {
+            const port = await hubPortFor?.(root) ?? hubFallbackPort;
+            const rows = await history.recentTrades(query.ticker, query.market ?? 'spot', port);
+            if (rows !== undefined) return rows;
+          }
+          return scriptTrades(root)(query);
+        },
         warn: (message) => { log.warn(message); },
         documents: async (slug) => {
           const store = chartsStoreFor(root);

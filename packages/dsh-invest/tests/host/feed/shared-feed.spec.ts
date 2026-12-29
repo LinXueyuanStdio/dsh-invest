@@ -40,6 +40,14 @@ function fakeInner(rows: readonly FeedBar[] = []) {
 }
 
 describe('shared feed', () => {
+  it('逐标的查询向底层行情源保留显式市场', async () => {
+    const { inner } = fakeInner();
+    inner.symbolInfo = async (_venue, ticker, market) => ({ ticker, market, mintick: market === 'spot' ? 0.01 : 1 });
+    const feed = createSharedFeed({ inner, lake: () => undefined });
+    expect(await feed.symbolInfo!('binance', 'AVAX/USDT', 'spot')).toMatchObject({ market: 'spot', mintick: 0.01 });
+  });
+
+
   it('同一 ticker 的不同 market 不共用热窗口', async () => {
     const seen: Array<string | undefined> = [];
     const inner = {
