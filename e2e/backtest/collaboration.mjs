@@ -34,10 +34,8 @@ try {
   await first.invoke('executor.api_key.create', { executorSessionId: otherSessionId, name: 'outside' }, true);
   const receipt = await first.invoke('executor.api_key.create', { ...target, name: 'shared clients' });
   const issued = JSON.parse(receipt.slice(receipt.indexOf('{'), receipt.lastIndexOf('}') + 1));
-  assert(issued.deliveryPath && issued.keyId && !issued.apiKey);
-  const key = await readFile(issued.deliveryPath, 'utf8');
-  assert(key.startsWith('dsh_es_') && !receipt.includes(key));
-  driver.secrets.add(key);
+  const key = issued.apiKey;
+  assert(issued.keyId && typeof key === 'string' && key.startsWith('dsh_es_'));
   const listed = await second.invoke('executor.api_key.list', target);
   assert(listed.includes(issued.keyId) && !listed.includes(key));
   const bindings = [];
@@ -195,14 +193,14 @@ try {
   assert.equal(limited.inbox.find(row => row.actionId === 'insufficient').result, 'rejected');
   assert(Number(limited.accounts[0].availableCash) < 25);
   await first.invoke('executor.link', target);
-  await first.invoke('executor.api_key.delete', { ...target, keyId: issued.keyId });
+  const deletion = await first.invoke('executor.api_key.delete', { ...target, keyId: issued.keyId });
+  assert(!deletion.includes(key));
   assert.equal((await host.action('executor.api_key.list', target)).items.length, 0);
-  await assert.rejects(readFile(issued.deliveryPath), { code: 'ENOENT' });
   driver.verify();
   const report = join(host.dshHome, 'collaboration-report.json');
   const evidence = JSON.stringify({ bindings, actions: driver.receipts, conversations, deliveries: driver.deliveries, initial: initial.accounts, limited: limited.inbox,
     final: final.accounts, events, orders: final.orders, fills: final.fills, inbox: final.inbox }, null, 2);
-  for (const secret of driver.secrets) assert(!evidence.includes(secret));
+  for (const secret of [key, ...driver.secrets]) assert(!evidence.includes(secret));
   await writeFile(report, evidence);
   console.log('Collaboration OK', { agents: 2, strategies: workers.length, fills: final.fills.length, report });
 } finally {

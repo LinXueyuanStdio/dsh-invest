@@ -60,6 +60,19 @@ export function StrategyGuide({ view, t }: { view: ExecutorSessionView; t: Trans
       <details>
         <summary>{t('executor.strategy.configure')}</summary>
         <p>{t('executor.strategy.keyActions')}</p>
+        {(['create', 'list', 'delete'] as const).map(operation => {
+          const label = t(`executor.strategy.${operation}Prompt`);
+          const prompt = t(`executor.strategy.${operation}Request`, { executorSessionId });
+          return (
+            <div key={operation} data-key-prompt={operation}>
+              <header>
+                <b>{label}</b>
+                <CopyButton t={t} label={label} value={prompt} />
+              </header>
+              <p>{prompt}</p>
+            </div>
+          );
+        })}
         <p>{t('executor.strategy.encryption')}</p>
       </details>
       <section>

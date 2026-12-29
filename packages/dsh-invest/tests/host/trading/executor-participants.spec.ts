@@ -35,11 +35,7 @@ it('authenticates only the configured TLS origin and rechecks keys on rotation',
     }
     const access = await resolve({ headers, socket });
     expect(await access.current()).toBe(true);
-    const receipt = keys.deliver(first);
-    expect(JSON.stringify(receipt)).not.toContain(first.apiKey);
-    expect(await readFile(receipt.deliveryPath, 'utf8')).toBe(first.apiKey);
     expect(keys.delete(workspace, 'es_one', first.keyId)).toBe(true);
-    await expect(readFile(receipt.deliveryPath)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await access.current()).toBe(false);
     await expect(resolve({ headers, socket })).rejects.toMatchObject({ status: 401 });
     expect(keys.resolve(second.apiKey)).toEqual({ workspace, executorSessionId: 'es_one' });

@@ -1205,6 +1205,14 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-strategies [data-strategy-guide] summary { color: var(--ex-blue); font-size: 12px; cursor: pointer; }
 .dsh-invest-executor-session-strategies [data-strategy-guide] details[open] > * + * { margin-top: 6px; }
+.dsh-invest-executor-session-strategies [data-key-prompt] {
+  padding: 8px 12px 10px; border-radius: 8px; border: 1px solid var(--ex-line); background: var(--ex-bg);
+}
+.dsh-invest-executor-session-strategies [data-key-prompt] header { justify-content: space-between; margin-bottom: 4px; }
+.dsh-invest-executor-session-strategies [data-key-prompt] button {
+  background: transparent; border: none; color: var(--ex-blue); cursor: pointer; padding: 3px 0; font-size: 12px;
+}
+.dsh-invest-executor-session-strategies [data-key-prompt] p { user-select: text; }
 .dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-fields] { display: flex; flex-wrap: wrap; gap: 8px; }
 .dsh-invest-executor-session-strategies [data-strategy-guide] label { display: grid; gap: 4px; color: var(--ex-muted); font-size: 12px; flex: 2 1 120px; min-width: 0; }
 .dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-fields] label:last-child { flex: 1 1 68px; }

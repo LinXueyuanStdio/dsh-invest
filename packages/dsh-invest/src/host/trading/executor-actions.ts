@@ -8,7 +8,6 @@
  * @module dsh-invest/host/trading/executor-actions
  */
 
-import type { ExecutorKeyStore } from './executor-keys.ts';
 import { strategyRef } from 'dsh-invest-executor-api';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -33,7 +32,6 @@ export interface ExecutorSessionReads {
 export type ExecutorApiFor = (context?: ActionRunContext) => Promise<ExecutorSessionApi & ExecutorSessionReads>;
 
 export interface ExecutorActionOptions {
-  readonly deliverApiKey?: ExecutorKeyStore['deliver'];
   readonly automationsFor?: (context: ActionRunContext | undefined, id: string) => Promise<AutomationControl>;
   readonly confirmLiveAutomation?: (context: ActionRunContext, input: {
     readonly executorSessionId: string;
@@ -434,7 +432,7 @@ export function registerExecutorBridgeActions(
   disposers.push(registry.describe('executor.api_key',
     '管理当前执行会话的第三方 API Key。可创建多把，分别删除。只把密钥交给可信策略，持有者共享整个会话的操作权限。'));
   for (const [operation, title, field] of [
-    ['create', '创建具名 API Key，Agent 取得 5 分钟内有效的本机交付路径。让进程直接读取并安全保存，勿将内容输出到对话。', 'name'],
+    ['create', '创建具名 API Key。完整密钥仅在本次结果的 apiKey 字段返回，请妥善保存。', 'name'],
     ['list', '列出 API Key 名称、ID、尾号和创建时间', undefined],
     ['delete', '按 keyId 删除一把 API Key，使用该密钥的连接将失效', 'keyId'],
   ] as const) {
@@ -459,16 +457,8 @@ export function registerExecutorBridgeActions(
         if (operation === 'delete' && api.deleteApiKey) {
           return { deleted: await api.deleteApiKey(executorSessionId, text(input.keyId, 'keyId')) };
         }
-        if (operation === 'create' && api.createApiKey && api.deleteApiKey) {
-          if (context?.sessionId && !options.deliverApiKey) throw new Error('key-delivery-unavailable');
-          const key = await api.createApiKey(executorSessionId, text(input.name, 'name'));
-          if (!context?.sessionId) return key;
-          try {
-            return options.deliverApiKey!(key);
-          } catch {
-            await api.deleteApiKey(executorSessionId, key.keyId);
-            throw new Error('key-delivery-failed');
-          }
+        if (operation === 'create' && api.createApiKey) {
+          return api.createApiKey(executorSessionId, text(input.name, 'name'));
         }
         throw new Error('executor API keys unavailable');
       },

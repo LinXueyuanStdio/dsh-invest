@@ -250,3 +250,28 @@ it('shows a new API key once and confirms removal by key ID without copying the 
     expect(page.query('[data-key-row]')).toBeNull();
   } finally { page.unmount(); vi.unstubAllGlobals(); }
 });
+
+it.each(['zh', 'en'] as const)('copies ready-to-send key management prompts for the current session in %s', async locale => {
+  const base = sessionView();
+  const view = { ...base, accounts: base.accounts.slice(0, 1), executorSessionId: 'es_paper_prompt' };
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const page = mount(<StrategyView t={translatorFor(locale)} view={view} />);
+  try {
+    await flush(() => (page.query('[data-strategies] > header button') as HTMLButtonElement).click());
+    await flush(() => (page.query('[data-strategy-guide] summary') as HTMLElement).click());
+    for (const operation of ['create', 'list', 'delete']) {
+      const card = page.query(`[data-key-prompt="${operation}"]`)!;
+      const prompt = card.querySelector('p')!.textContent!;
+      expect(prompt).toContain('invest_action');
+      expect(prompt).toContain('executor.api_key.' + operation);
+      expect(prompt).toContain(view.executorSessionId);
+      if (operation === 'delete') {
+        expect(prompt).toContain('executor.api_key.list');
+        expect(prompt).toContain('keyId');
+      }
+      await flush(() => card.querySelector('button')!.click());
+      expect(writeText).toHaveBeenLastCalledWith(prompt);
+    }
+  } finally { page.unmount(); vi.unstubAllGlobals(); }
+});

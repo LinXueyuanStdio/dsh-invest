@@ -41,7 +41,7 @@ node e2e/backtest/acceptance.mjs
 {"name":"executor.api_key.delete","args":{"executorSessionId":"es_demo","keyId":"<keyId>"}}
 ```
 
-Agent 收到的 `deliveryPath` 是本机临时交付路径。由本机部署进程直接读取并安全保存，使用后删除。宿主运行时会在五分钟后清理。不要让模型打印、转述或记录密钥。交付超时后应删除无法取回的密钥再签发。外部策略不得通过 Bearer 调用管理接口。删除后原密钥不能再发请求，使用它的 WS 连接会断开。现有持仓、委托和策略绑定不变。轮换时先创建新密钥，再切换客户端，最后删除旧密钥。
+创建成功时，`invest_action` 直接在结果的 `apiKey` 字段返回一次完整密钥。工具结果可能保留在 Agent 会话历史里，请妥善保存密钥，避免在回复和日志中复述。丢失后请重新签发。外部策略不得通过 Bearer 调用管理接口。删除后原密钥不能再发请求，使用它的 WS 连接会断开。现有持仓、委托和策略绑定不变。轮换时先创建新密钥，再切换客户端，最后删除旧密钥。
 
 REST 和 WS 客户端可自行选取凭据存储方式。宿主仅接受与自身相符的 Host 和端口。明文仅限回环地址，远端需要直接使用 HTTPS/WSS，转发头不能作为 TLS 证明。下方的 CLI 示例通过进程环境传入已签发的密钥 `EXECUTOR_SESSION_API_KEY`、宿主地址 `DSH_INVEST_URL` 与实例 ID `DSH_STRATEGY_SESSION_ID`。不要将密钥放进命令行、URL 或 action 参数。使用与会话一致的 expectedMode，先核对账户和可用动作。
 

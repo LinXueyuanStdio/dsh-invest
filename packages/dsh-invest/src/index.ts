@@ -6237,7 +6237,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
     ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
   }), {
-    deliverApiKey: executorKeys.deliver,
     automationsFor: (context, id) => automationsFor(context ?? {}, id),
     confirmLiveAutomation: (context, input) => confirmLiveAutomation(agentsService, questionsService, context, input),
   }), 'dsh-invest: executor actions');
