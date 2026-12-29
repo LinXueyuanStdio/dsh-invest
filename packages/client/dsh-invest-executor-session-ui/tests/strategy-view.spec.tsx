@@ -91,7 +91,7 @@ it('shows the actual mode in the connection guide and copies only the session id
     expect(writeText).toHaveBeenCalledWith(view.executorSessionId);
     await flush(() => (page.query('[data-strategies] > header button') as HTMLButtonElement).click());
     expect(page.text()).toContain('/dsh-invest/executor-sessions/es_1/link');
-    expect(page.text()).toContain('X-Strategy-Session-Id: sample-01');
+    expect(page.text()).toContain('"X-Strategy-Session-Id": "sample-01"');
     expect(page.text()).toContain('"expectedMode": "paper"');
     page.rerender(<StrategyView view={{ ...view, accounts: [...view.accounts, { ...base.accounts[1]!, mode: 'live' }] }} />);
     expect(page.text()).toContain('当前会话不可接入');
@@ -138,5 +138,78 @@ it('shows only reports from the chosen instance and keeps source time distinct f
     await flush(() => (page.query('[data-strategy-instance="instance-B"]') as HTMLButtonElement).click());
     expect(page.query('[data-strategy-reports]')?.textContent).toContain('Another strategy');
     expect(page.text()).not.toContain('Keep cash');
+  } finally { page.unmount(); }
+});
+
+it('generates safe connection examples for the chosen transport and follows only the declared instance', async () => {
+  const base = sessionView();
+  const view = { ...base, accounts: base.accounts.slice(0, 1), strategies: [] };
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const page = mount(<StrategyView view={view} />);
+  const click = (selector: string) => flush(() => (page.query(selector) as HTMLButtonElement).click());
+  const code = () => page.query('[data-guide-source] code')?.textContent;
+  const type = async (index: number, value: string) => {
+    const input = page.queryAll('[data-strategy-guide] input')[index]!;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  try {
+    await click('[data-strategies] > header button');
+    await type(0, 'http://example.org');
+    expect(code()).toBeUndefined();
+    await type(0, 'https://example.org?key=never-include');
+    expect(page.text()).not.toContain('never-include');
+    expect(code()).toBeUndefined();
+    await type(0, 'https://example.org:8443');
+    await type(1, 'my-strategy');
+    await type(2, 'invalid id');
+    expect(code()).toBeUndefined();
+    await type(2, 'worker-42');
+    await type(3, "version'");
+    expect(code()).toBeUndefined();
+    await type(3, 'v3');
+    expect(code()).toContain('HTTPSConnection("example.org:8443"');
+    expect(code()).toContain('"X-Strategy-Session-Id": "worker-42"');
+    expect(code()).toContain('/es_1?detail=full');
+    expect(code()).toContain('/es_1/report');
+    await click('[data-guide-options] button:nth-child(2)');
+    expect(code()).toContain('wss://example.org:8443/dsh-invest/mux');
+    expect(code()).toContain('"protocol": 2');
+    expect(code()).toContain('"strategyId": "my-strategy"');
+    expect(code()).toContain('"version": "v3"');
+    await click('[data-guide-options] button:nth-child(3)');
+    expect(code()).toContain("DSH_STRATEGY_SESSION_ID = 'worker-42'");
+    expect(code()).toContain("DSH_INVEST_URL = 'https://example.org:8443'");
+    expect(code()).toContain('executor.link');
+    expect(code()).toContain('executor.snapshot');
+    expect(code()).toContain('executor.report');
+    expect(code()).not.toContain('executor.submit');
+    await click('[data-guide-source] button');
+    expect(writeText).toHaveBeenCalledWith(code());
+    const strategy = { ...first, strategySessionId: 'worker-42', strategyId: 'my-strategy', version: 'v3' };
+    const report = { strategySessionId: 'worker-42', kind: 'status' as const, summary: 'Verified', seq: 3, receivedAt: 1234 };
+    page.rerender(<StrategyView view={{ ...view, strategies: [strategy],
+      strategyReports: [{ ...report, strategySessionId: 'other', summary: 'Not ours' }, report] }} />);
+    expect(page.query('[data-guide-check]')?.textContent).toContain('Verified');
+    expect(page.query('[data-guide-check]')?.textContent).not.toContain('Not ours');
+    await type(3, 'v4');
+    expect(code()).toBeUndefined();
+    expect(page.query('[data-guide-check]')).toBeNull();
+  } finally { page.unmount(); vi.unstubAllGlobals(); }
+});
+
+it('warns on live sessions and suppresses samples after the session stops', async () => {
+  const base = sessionView();
+  const view = { ...base, accounts: [{ ...base.accounts[0]!, mode: 'live' as const }] };
+  const page = mount(<StrategyView view={view} />);
+  try {
+    await flush(() => (page.query('[data-strategies] > header button') as HTMLButtonElement).click());
+    expect(page.query('[data-strategy-guide] [role="alert"]')).toBeTruthy();
+    expect(page.text()).toContain('"expectedMode": "live"');
+    page.rerender(<StrategyView view={{ ...view, status: 'stopped' }} />);
+    expect(page.query('[data-guide-source]')).toBeNull();
   } finally { page.unmount(); }
 });

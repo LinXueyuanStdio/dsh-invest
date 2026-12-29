@@ -1174,9 +1174,53 @@ export const SESSION_UI_CSS = `
   display: grid; gap: 8px; border-radius: 10px; padding: 14px;
   background: var(--ex-panel); border: 1px solid var(--ex-line);
 }
-.dsh-invest-executor-session-strategies [data-strategy-guide] > code {
-  display: block; white-space: pre-wrap; background: var(--ex-bg); padding: 8px; border-radius: 6px;
+.dsh-invest-executor-session-strategies [data-strategy-guide] { grid-template-columns: minmax(0, 1fr); font-size: 13px; color: var(--ex-text); }
+.dsh-invest-executor-session-strategies [data-strategy-guide] header, .dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-options] {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
 }
+.dsh-invest-executor-session-strategies [data-strategy-guide] header strong {
+  font-size: 12px; font-weight: 500; border-radius: 5px; padding: 2px 6px;
+  color: var(--ex-green); background: color-mix(in srgb, var(--ex-green) 9%, transparent);
+}
+.dsh-invest-executor-session-strategies [data-strategy-guide] header [data-mode="live"], .dsh-invest-executor-session-strategies [data-strategy-guide] [role="alert"] { color: var(--ex-red); font-size: 12px; }
+.dsh-invest-executor-session-strategies [data-strategy-guide] section {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px;
+  margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--ex-line);
+}
+.dsh-invest-executor-session-strategies [data-strategy-guide] summary { color: var(--ex-blue); font-size: 12px; cursor: pointer; }
+.dsh-invest-executor-session-strategies [data-strategy-guide] details[open] > * + * { margin-top: 6px; }
+.dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-fields] { display: flex; flex-wrap: wrap; gap: 8px; }
+.dsh-invest-executor-session-strategies [data-strategy-guide] label { display: grid; gap: 4px; color: var(--ex-muted); font-size: 12px; flex: 2 1 120px; min-width: 0; }
+.dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-fields] label:last-child { flex: 1 1 68px; }
+.dsh-invest-executor-session-strategies [data-strategy-guide] input {
+  width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid var(--ex-line);
+  border-radius: 6px; padding: 6px 8px; font: 12px/1.4 var(--ex-mono); color: var(--ex-text); background: var(--ex-bg);
+}
+.dsh-invest-executor-session-strategies [data-strategy-guide] input:focus, .dsh-invest-executor-session-strategies [data-strategy-guide] pre:focus-visible { outline: 1px solid var(--ex-blue); }
+.dsh-invest-executor-session-strategies [data-strategy-guide] input[aria-invalid="true"] { border-color: var(--ex-red); }
+.dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-options] { gap: 2px; background: var(--ex-panel-3); padding: 3px; border-radius: 8px; width: fit-content; max-width: 100%; }
+.dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-options] button, .dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-source] button {
+  color: var(--ex-muted); font-size: 12px; border: none; background: none; border-radius: 6px; padding: 5px 10px; cursor: pointer;
+}
+.dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-options] button[aria-pressed="true"] {
+  color: var(--ex-blue); background: color-mix(in srgb, var(--ex-blue) 10%, var(--ex-bg)); font-weight: 600;
+}
+.dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-check] {
+  padding: 6px 10px; border-left: 2px solid var(--ex-blue); font-size: 12px;
+  background: color-mix(in srgb, var(--ex-blue) 5%, var(--ex-bg));
+}
+.dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-source] { border: 1px solid var(--ex-line); border-radius: 8px; overflow: hidden; }
+.dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-source] header {
+  border-bottom: 1px solid var(--ex-line);
+  justify-content: space-between; padding: 3px 2px 3px 10px; font-size: 12px;
+  background: var(--ex-panel-3); color: var(--ex-muted);
+}
+.dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-source] button, .dsh-invest-executor-session-strategies [data-strategy-guide] [data-guide-options] button:hover { color: var(--ex-blue); }
+.dsh-invest-executor-session-strategies [data-strategy-guide] pre {
+  margin: 0; max-height: 210px; overflow: auto; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--ex-bg); user-select: text; overscroll-behavior: contain;
+}
+.dsh-invest-executor-session-strategies [data-strategy-guide] pre code { color: var(--ex-text); font: 12px/1.55 var(--ex-mono); }
 .dsh-invest-executor-session-strategies [data-strategy-empty] { justify-items: center; text-align: center; padding-block: 24px 18px; }
 .dsh-invest-executor-session-strategies [data-strategy-empty] svg { width: 32px; height: 32px; color: var(--ex-green); }
 .dsh-invest-executor-session-strategies [data-strategy-empty] p { max-width: 36ch; }

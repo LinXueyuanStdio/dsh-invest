@@ -1,8 +1,10 @@
 import type { ExecutorSessionView, FillView, InboxView, OrderView, StrategyLink, StrategyReportView } from 'dsh-invest-executor-api';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { formatChatClock } from './chat-clock.ts';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { modeLabel, orderStatusLabel } from './labels.ts';
+import { CopyValue } from './StrategyCopy.tsx';
+import { StrategyGuide } from './StrategyGuide.tsx';
 
 interface StrategyViewProps {
   readonly view: ExecutorSessionView;
@@ -31,53 +33,6 @@ function InstanceIcon() {
       <circle cx="5" cy="6" r="2.5" /><circle cx="5" cy="18" r="2.5" /><circle cx="19" cy="12" r="2.5" />
       <path d="M7.5 6C13 6 10 12 16.5 12M7.5 18C13 18 10 12 16.5 12" />
     </svg>
-  );
-}
-
-function CopyValue({ label, value, t, compact }: { compact?: boolean; label: string; value: string; t: Translate }) {
-  const [notice, setNotice] = useState('');
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(''), 2200);
-    return () => clearTimeout(timer);
-  }, [notice]);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setNotice(t('executor.header.copied'));
-    } catch {
-      setNotice(t('executor.strategy.failed'));
-    }
-  }
-  return (
-    <div data-strategy-value="">
-      <span>{label}</span><code title={value}>{compact && value.length > 22 ? value.slice(0, 12) + '…' + value.slice(-6) : value}</code>
-      <button type="button" onClick={() => void copy()} aria-label={t('executor.strategy.copy') + ' ' + label}>
-        <span aria-live="polite">{notice || t('executor.strategy.copy')}</span>
-      </button>
-    </div>
-  );
-}
-
-function Guide({ view, t }: { view: ExecutorSessionView; t: Translate }) {
-  const mode = view.accounts[0]?.mode;
-  const available = (view.status === 'running' || view.status === 'created')
-    && mode && mode !== 'backtest' && view.accounts.every(account => account.mode === mode);
-  return (
-    <div data-strategy-guide="">
-      <CopyValue t={t} label={t('executor.strategy.session')} value={view.executorSessionId} />
-      {available ? <>
-        <p>{t('executor.strategy.access')}</p>
-        <code>{`POST /dsh-invest/executor-sessions/${view.executorSessionId}/link\nAuthorization: Bearer <EXECUTOR_SESSION_API_KEY>\nX-Strategy-Session-Id: sample-01\nContent-Type: application/json`}</code>
-        <code>{JSON.stringify({ strategy: {
-          kind: 'strategy', strategySessionId: 'sample-01', strategyId: 'sample', version: '1', expectedMode: mode,
-        } }, null, 2)}</code>
-        <p>{t('executor.strategy.encryption')}</p>
-        <p>{t('executor.strategy.reporting')}</p>
-        <code>{'POST /dsh-invest/executor-sessions/' + view.executorSessionId + '/report\n' +
-          JSON.stringify({ report: { kind: 'status', summary: t('executor.strategy.sample') } })}</code>
-      </> : <p>{t('executor.strategy.stopped')}</p>}
-    </div>
   );
 }
 
@@ -253,7 +208,7 @@ export function StrategyView({ view, selectedAccountIds = [], strategyDocument, 
           {t('executor.strategy.guide')}
         </button>
       </header>
-      {guide && <Guide key={view.executorSessionId} view={view} t={t} />}
+      {guide && <StrategyGuide key={view.executorSessionId} view={view} t={t} />}
       {!current ? (
         <div data-strategy-empty="">
           <InstanceIcon />
