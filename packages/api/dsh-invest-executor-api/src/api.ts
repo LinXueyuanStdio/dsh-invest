@@ -47,6 +47,8 @@ export type ExecutorViewEvent =
   | { readonly seq: number; readonly type: 'view/replace'; readonly view: ExecutorSessionView }
   | { readonly seq: number; readonly type: 'view/patch'; readonly baseSeq: number; readonly patch: Partial<ExecutorSessionView> };
 
+import type { StrategyReport } from './strategy-report.ts';
+import type { StrategyRef } from './account-reads.ts';
 import { accountQuery, sessionOrders, sessionFills, sessionLedger, type ExecutorAccountReads, type ExecutorParticipant, type ExecutorParticipantRef } from './account-reads.ts';
 
 export interface ExecutorSessionApi extends ExecutorAccountReads {
@@ -63,6 +65,7 @@ export interface ExecutorSessionApi extends ExecutorAccountReads {
   createBacktest?(input: ExecutorBacktestCreateInput): Promise<ExecutorSessionView>;
   stop?(executorSessionId: string): Promise<boolean>;
   reconcile?(executorSessionId: string): Promise<ExecutorReconcileReport>;
+  report?(executorSessionId: string, participant: StrategyRef, report: StrategyReport): Promise<boolean>;
   link?(executorSessionId: string, participant: ExecutorParticipant): Promise<boolean>;
   /** Omitting the participant removes only agent links. */
   unlink?(executorSessionId: string, participant?: ExecutorParticipantRef): Promise<boolean>;
@@ -467,6 +470,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         header: record.header,
         snapshot: replay.state.snapshot,
         strategies: replay.state.strategies,
+        strategyReports: replay.state.strategyReports,
         eventTimes: new Map(Object.entries(replay.state.eventTimes).map(([seq, at]) => [Number(seq), at])),
         actionFacts: new Map(replay.state.actions.map((action) => [action.actionId, action])),
         scheduler: replay.state.scheduler,

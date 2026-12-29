@@ -1,4 +1,4 @@
-import { type ExecutorParticipant, type ExecutorParticipantRef, foldParticipant, strategyLink, strategyRef, type StrategyLink } from 'dsh-invest-executor-api';
+import { type ExecutorParticipant, type ExecutorParticipantRef, foldParticipant, strategyLink, strategyRef, type StrategyLink, strategyReport, type StrategyRef, type StrategyReport } from 'dsh-invest-executor-api';
 import { createHash } from 'node:crypto';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import {
@@ -82,6 +82,8 @@ export interface ExecutorSessionService {
   watchAppendAll(listener: (sessionId: string, event: ExecutorEvent) => void): () => void;
   /** 终态返回 false；`created` 不可停（状态机只允许 created -> running）。 */
   stop(sessionId: string, reason?: string): Promise<boolean>;
+  /** 只允许当前会话中有效的策略实例写入运行观察。 */
+  report(executorSessionId: string, participant: StrategyRef, report: StrategyReport): Promise<boolean>;
   /** 已打开的 agent、终态或 session 不存在都返回 false。 */
   link(executorSessionId: string, participant: ExecutorParticipant): Promise<boolean>;
   unlink(executorSessionId: string, participant?: ExecutorParticipantRef): Promise<boolean>;
@@ -619,6 +621,23 @@ export function createExecutorSessionService(
         }]);
         return true;
       }));
+    },
+
+    async report(executorSessionId, participant, report) {
+      const { strategySessionId } = strategyRef(participant);
+      const observation = strategyReport(report);
+      return serialized(executorSessionId, async () => {
+        const handle = await openOnce(executorSessionId);
+        if (!handle || stoppingIds.has(executorSessionId) || isTerminalSessionState(handle.state)) return false;
+        const gate = await gateOf(executorSessionId, handle.header);
+        const strategy = gate.strategies.get(strategySessionId);
+        if (!strategy || handle.header.accounts.some(account => account.mode !== strategy.expectedMode)) return false;
+        await appendAll(handle, [{
+          v: 2, type: 'plugin:strategy-report', ignorable: true,
+          data: { strategySessionId, report: observation },
+        }]);
+        return true;
+      });
     },
 
     async unlink(executorSessionId, participant) {

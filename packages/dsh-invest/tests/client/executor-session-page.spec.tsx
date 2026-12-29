@@ -11,6 +11,7 @@ import { setSessionId } from '../../src/client/session.ts';
 import { readTicketInstrument, rememberTicketInstrument } from '../../src/client/executor-ticket-prefs.ts';
 import { installSessionDirectory } from '../../src/client/session-directory.ts';
 import { TestCtx } from './helpers/harness.ts';
+import { SessionStrategyDocument } from '../../src/client/components/session-strategy-document.tsx';
 import { flush, mount } from './helpers/kit.ts';
 
 /** 一个能收宿主帧的 socket：display 通知从这条路进来（与真实页面同一条）。 */
@@ -61,6 +62,20 @@ it('loads the migrated session and renders the new five-tab surface', async () =
   vi.unstubAllGlobals();
 });
 
+it('inspects a missing strategy document without initializing a new file', async () => {
+  const api = vi.fn(async () => Response.json({ path: 'strategies/empty', files: [] }));
+  vi.stubGlobal('fetch', api);
+  const page = mount(<SessionStrategyDocument strategyId="empty" t={coreTranslatorFor('zh')} />);
+  try {
+    expect(api).not.toHaveBeenCalled();
+    const details = page.query('[data-session-document]') as HTMLDetailsElement;
+    await flush(() => { details.open = true; details.dispatchEvent(new Event('toggle')); });
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(api).toHaveBeenCalledWith('/dsh-invest/trading/strategies/empty/files', expect.anything());
+    expect(details.textContent).toContain('无法读取');
+  } finally { page.unmount(); vi.unstubAllGlobals(); }
+});
+
 it('exposes automation controls in the trade view of a running live cash session', async () => {
   const executorId = 'live:example:spot';
   const live = {
@@ -75,10 +90,10 @@ it('exposes automation controls in the trade view of a running live cash session
   try {
     await flush(() => {});
     expect(api).toHaveBeenCalledWith('/dsh-invest/executor-sessions/live/automations', expect.anything());
-    expect(page.query('[data-trade] [data-automation]')?.textContent).toContain('新建策略');
+    expect(page.query('[data-trade] [data-automation]')?.textContent).toContain('新建计划');
     await flush(() => { (page.query('[data-view-tab="strategy"]') as HTMLButtonElement).click(); });
     expect(page.query('[data-strategy-instance="paperless"]')?.textContent).toContain('momentum');
-    expect(page.query('[data-strategies] [data-automation]')?.textContent).toContain('新建策略');
+    expect(page.query('[data-strategies] [data-automation]')?.textContent).toContain('新建计划');
     expect(page.query('[data-trade]')).toBeNull();
   } finally {
     page.unmount();

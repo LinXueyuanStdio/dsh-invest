@@ -1,7 +1,7 @@
 import { timingSafeEqual, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import { strategyLink, strategyRef, type ActionCall, type ExecutorSessionApi } from 'dsh-invest-executor-api';
+import { strategyLink, strategyRef, strategyReport, type ActionCall, type ExecutorSessionApi } from 'dsh-invest-executor-api';
 import { argKeysOf, type ActionTrace } from '../actions/catalog.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 
@@ -160,6 +160,17 @@ function recordStrategyCall(access: ExecutorAccess, strategySessionId: string, s
 async function dispatchStrategyCall(access: ExecutorAccess, strategySessionId: string, actionName: string,
   input: Fields, view: Awaited<ReturnType<typeof linkedView>>) {
   const { api, executorSessionId } = access;
+  if (actionName === 'executor.report') {
+    if (!api.report) throw new ExecutorAccessError(422, 'unsupported');
+    if (!strategySessionId || Object.keys(input).some(key => key !== 'executorSessionId' && key !== 'report')) {
+      throw new ExecutorAccessError(400, 'invalid-report');
+    }
+    const participant = { kind: 'strategy', strategySessionId } as const;
+    if (!await api.report(executorSessionId, participant, strategyReport(input['report']))) {
+      throw new ExecutorAccessError(403, 'strategy-unbound');
+    }
+    return { ok: true, executorSessionId, strategySessionId };
+  }
   if (actionName === 'executor.unlink') {
     const participant = strategyRef(input['strategy']);
     if (participant.strategySessionId !== strategySessionId || !api.unlink) throw new ExecutorAccessError(403, 'invalid-unlink');
@@ -218,7 +229,7 @@ const readPaths = new Map([
   ['actions','actions'], ['inbox','inbox'], ['orders','orders'], ['fills','fills'], ['ledger','ledger'],
 ]);
 const writePaths = new Map([
-  ['actions','submit'], ['link','link'], ['unlink','unlink'], ['subscribe','subscribe'],
+  ['report','report'], ['actions','submit'], ['link','link'], ['unlink','unlink'], ['subscribe','subscribe'],
   ['unsubscribe','unsubscribe'], ['reconcile','reconcile'],
 ]);
 

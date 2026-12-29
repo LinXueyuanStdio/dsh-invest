@@ -1189,25 +1189,25 @@ export const SESSION_UI_CSS = `
   display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; max-height: 256px; overflow: auto;
   scrollbar-width: thin;
 }
-.dsh-invest-executor-session-strategies [data-strategy-instance] {
+.dsh-invest-executor-session-strategies button[data-strategy-instance] {
   display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 10px;
   text-align: left; padding: 10px 12px; align-items: center;
   background: transparent; border: 1px solid var(--ex-line); border-radius: 9px;
 }
-.dsh-invest-executor-session-strategies [data-strategy-instance] > svg { color: var(--ex-muted); }
-.dsh-invest-executor-session-strategies [data-strategy-instance]:hover,
+.dsh-invest-executor-session-strategies button[data-strategy-instance] > svg { color: var(--ex-muted); }
+.dsh-invest-executor-session-strategies button[data-strategy-instance]:hover,
 .dsh-invest-executor-session-strategies [data-strategy-receipt] summary:hover { background: var(--ex-panel); }
-.dsh-invest-executor-session-strategies [data-strategy-instance][aria-pressed="true"] {
+.dsh-invest-executor-session-strategies button[data-strategy-instance][aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--ex-green) 47%, var(--ex-line));
   background: color-mix(in srgb, var(--ex-green) 7%, var(--ex-bg));
 }
-.dsh-invest-executor-session-strategies [data-strategy-instance][aria-pressed="true"] > svg { color: var(--ex-green); }
-.dsh-invest-executor-session-strategies [data-strategy-instance] > span { display: grid; gap: 2px; min-width: 0; }
-.dsh-invest-executor-session-strategies [data-strategy-instance] code,
-.dsh-invest-executor-session-strategies [data-strategy-instance] b {
+.dsh-invest-executor-session-strategies button[data-strategy-instance][aria-pressed="true"] > svg { color: var(--ex-green); }
+.dsh-invest-executor-session-strategies button[data-strategy-instance] > span { display: grid; gap: 2px; min-width: 0; }
+.dsh-invest-executor-session-strategies button[data-strategy-instance] code,
+.dsh-invest-executor-session-strategies button[data-strategy-instance] b {
   text-overflow: ellipsis; white-space: nowrap; overflow: hidden; user-select: none;
 }
-.dsh-invest-executor-session-strategies [data-strategy-instance] [data-strategy-trend] { justify-items: end; max-width: 104px; text-align: right; }
+.dsh-invest-executor-session-strategies button[data-strategy-instance] [data-strategy-trend] { justify-items: end; max-width: 104px; text-align: right; }
 .dsh-invest-executor-session-strategies [data-strategy-trend] small,
 .dsh-invest-executor-session-strategies [data-strategy-receipt] time {
   font: 11px/1.5 var(--ex-mono); color: var(--ex-muted); font-variant-numeric: tabular-nums;
@@ -1234,7 +1234,6 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-strategies > header button[aria-expanded="true"]::after {
   transform: rotate(225deg); margin-bottom: -2px;
 }
-.dsh-invest-executor-session-strategies [data-strategy-info] { padding: 6px 0 10px; border-bottom: 1px solid var(--ex-line); }
 .dsh-invest-executor-session-strategies [data-strategy-info] summary { color: var(--ex-muted); font-size: 12px; }
 .dsh-invest-executor-session-strategies [data-strategy-info] summary b { color: var(--ex-text); font-size: 14px; }
 .dsh-invest-executor-session-strategies [data-strategy-info] summary span { flex: none; }
@@ -1248,22 +1247,76 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-strategies [data-strategy-toolbar] button span { font-variant-numeric: tabular-nums; margin-left: 5px; }
 .dsh-invest-executor-session-strategies [data-strategy-toolbar] button[aria-pressed="true"] { background: var(--ex-panel-3); color: var(--ex-text); }
 .dsh-invest-executor-session-strategies [data-strategy-receipt] { border-bottom: 1px solid var(--ex-line); }
-.dsh-invest-executor-session-strategies [data-strategy-receipt] summary { padding: 10px 2px; color: var(--ex-muted); }
+.dsh-invest-executor-session-strategies [data-strategy-receipt] summary { padding: 10px 2px; color: var(--ex-muted); gap: 10px; }
 .dsh-invest-executor-session-strategies [data-strategy-receipt] summary > span { flex: 1; min-width: 0; }
 .dsh-invest-executor-session-strategies [data-strategy-receipt] summary b { color: var(--ex-text); font-weight: 500; }
-.dsh-invest-executor-session-strategies [data-strategy-receipt] small { font-size: 12px; margin-left: 8px; }
+.dsh-invest-executor-session-strategies [data-strategy-receipt] small { font-size: 12px; display: block; margin: 2px 0 0; }
 .dsh-invest-executor-session-strategies [data-strategy-receipt] strong { color: var(--outcome); font-size: 12px; font-weight: 500; }
-.dsh-invest-executor-session-strategies [data-strategy-receipt] time { width: 14ch; }
+.dsh-invest-executor-session-strategies [data-strategy-receipt] time { width: 10ch; }
 .dsh-invest-executor-session-strategies [data-strategy-facts] { display: grid; gap: 4px; background: var(--ex-panel); padding: 10px; border-radius: 6px; margin-bottom: 8px; }
 .dsh-invest-executor-session-strategies [data-strategy-quiet] { text-align: center; color: var(--ex-muted); padding-block: 20px; font-size: 12px; }
 .dsh-invest-executor-session-strategies [data-strategy-more] { display: block; margin: 8px auto; }
-@container (min-width: 760px) {
-  .dsh-invest-executor-session-strategies [data-strategy-layout] { grid-template-columns: minmax(280px, 34%) minmax(0,1fr); gap: 22px; }
-  .dsh-invest-executor-session-strategies [data-strategy-list] { max-height: none; }
+@container (min-width: 540px) {
+  .dsh-invest-executor-session-strategies [data-strategy-list] { grid-template-columns: repeat(auto-fit, minmax(245px,1fr)); }
 }
-@container (max-width: 540px) {
-  .dsh-invest-executor-session-strategies [data-strategy-receipt] time { width: 9ch; }
-  .dsh-invest-executor-session-strategies [data-strategy-receipt] small { display: block; margin-left: 0; }
+.dsh-invest-executor-session-strategies [data-session-document] {
+  padding: 12px; border: 1px solid var(--ex-line); border-radius: 10px; font-size: 13px;
+}
+.dsh-invest-executor-session-strategies [data-session-document] summary { cursor: pointer; }
+.dsh-invest-executor-session-strategies [data-session-document] summary span { margin: 0 8px; color: var(--ex-muted); }
+.dsh-invest-executor-session-strategies [data-session-document] code { color: var(--ex-blue); font-size: 12px; }
+.dsh-invest-executor-session-strategies [data-session-document] pre {
+  overflow: auto; max-height: 45vh; white-space: pre-wrap; font: 13px/1.75 var(--ex-mono); user-select: text;
+}
+.dsh-invest-executor-session-strategies [data-strategy-info] { border: 0; padding: 0; }
+.dsh-invest-executor-session-strategies [data-strategy-info] summary { padding: 2px 0 12px; }
+.dsh-invest-executor-session-strategies [data-strategy-info] summary svg { color: var(--ex-blue); flex: none; }
+.dsh-invest-executor-session-strategies [data-strategy-info] summary span:first-of-type { display: grid; min-width: 0; flex: 0 1 auto; gap: 2px; }
+.dsh-invest-executor-session-strategies [data-strategy-info] summary em {
+  font-style: normal; padding: 2px 6px; color: var(--ex-blue); background: color-mix(in srgb, var(--ex-blue) 9%, transparent);
+  border-radius: 5px; white-space: nowrap;
+}
+.dsh-invest-executor-session-strategies [data-strategy-info][open] { padding-bottom: 10px; }
+.dsh-invest-executor-session-strategies [data-strategy-reports] {
+  background: color-mix(in srgb, var(--ex-blue) 4%, var(--ex-bg)); border: 1px solid color-mix(in srgb, var(--ex-blue) 14%, var(--ex-line));
+  padding: 12px 14px; border-radius: 10px; display: grid; gap: 8px; font-size: 13px;
+}
+.dsh-invest-executor-session-strategies [data-strategy-reports] header,
+.dsh-invest-executor-session-strategies [data-strategy-reports] article > div {
+  display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin: 0;
+}
+.dsh-invest-executor-session-strategies [data-strategy-reports] button {
+  border: none; background: transparent; margin-left: auto; padding: 2px; color: var(--ex-blue);
+}
+.dsh-invest-executor-session-strategies [data-strategy-reports] time { margin-left: auto; font-size: 12px; }
+.dsh-invest-executor-session-strategies [data-strategy-reports] dl {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); gap: 8px; margin-top: 4px;
+}
+.dsh-invest-executor-session-strategies [data-strategy-reports] dt { font-size: 12px; }
+.dsh-invest-executor-session-strategies [data-strategy-reports] dl div {
+  border-left: 2px solid color-mix(in srgb, var(--ex-blue) 35%, transparent); padding-left: 9px;
+}
+.dsh-invest-executor-session-strategies [data-strategy-receipt] [data-trade-state="unknown"],
+.dsh-invest-executor-session-strategies [data-strategy-receipt] [data-trade-state="partial"] { --outcome: var(--ex-amber); }
+.dsh-invest-executor-session-strategies [data-strategy-receipt] [data-trade-state="rejected"] { --outcome: var(--ex-red); }
+.dsh-invest-executor-session-strategies [data-strategy-receipt] [data-trade-state^="cancel"] { --outcome: var(--ex-muted); }
+.dsh-invest-executor-session-strategies [data-strategy-reports] article { display: grid; gap: 6px; border-top: 1px solid var(--ex-line); padding-top: 9px; }
+.dsh-invest-executor-session-strategies [data-strategy-reports] p { margin: 0; line-height: 1.55; }
+.dsh-invest-executor-session-strategies [data-strategy-reports] > p,
+.dsh-invest-executor-session-strategies [data-strategy-reports] time,
+.dsh-invest-executor-session-strategies [data-strategy-reports] small,
+.dsh-invest-executor-session-strategies [data-strategy-reports] dt { color: var(--ex-muted); }
+.dsh-invest-executor-session-strategies [data-strategy-reports] strong { color: var(--ex-blue); }
+.dsh-invest-executor-session-strategies [data-report-level="warning"] strong { color: var(--ex-amber); }
+.dsh-invest-executor-session-strategies [data-report-level="error"] strong { color: var(--ex-red); }
+.dsh-invest-executor-session-strategies [data-strategy-reports] dd { margin: 3px 0 0; font: 14px var(--ex-mono); }
+.dsh-invest-executor-session-strategies [data-strategy-receipt] summary strong { white-space: nowrap; }
+.dsh-invest-executor-session-strategies [data-strategy-receipt] [data-trade-side] { text-align: right; font-variant-numeric: tabular-nums; }
+.dsh-invest-executor-session-strategies [data-strategy-receipt] [data-trade-side="buy"] b { color: var(--ex-blue); }
+.dsh-invest-executor-session-strategies [data-strategy-receipt] [data-trade-side="sell"] b { color: var(--ex-amber); }
+@container (max-width: 480px) {
+  .dsh-invest-executor-session-strategies [data-strategy-receipt] summary { gap: 6px; flex-wrap: wrap; }
+  .dsh-invest-executor-session-strategies [data-strategy-receipt] summary time { width: 100%; }
 }
 .dsh-invest-executor-session-trade { display: flex; flex-direction: column; gap: 16px; }
 .dsh-invest-executor-session-trade > * { flex: 0 0 auto; min-width: 0; }
@@ -1331,6 +1384,13 @@ export const SESSION_UI_CSS = `
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.dsh-invest-executor-session-automation [data-auto-count] { font-variant-numeric: tabular-nums; }
+.dsh-invest-executor-session-automation [data-auto-count="blocked"] { color: var(--ex-amber); }
+.dsh-invest-executor-session-automation [data-auto-presets] { display: flex; flex-wrap: wrap; gap: 6px; }
+.dsh-invest-executor-session-automation [data-auto-presets] p { width: 100%; margin-bottom: 4px; }
+.dsh-invest-executor-session-automation [data-auto-presets] button { flex: 1 0 auto; min-height: 32px; }
+.dsh-invest-executor-session-automation [data-auto-item="running"] { border-inline-start: 3px solid var(--ex-green); }
+.dsh-invest-executor-session-automation [data-auto-item="blocked"] { border-inline-start: 3px solid var(--ex-amber); }
 .dsh-invest-executor-session-automation b { color: var(--ex-text); font-weight: 600; }
 .dsh-invest-executor-session-automation p { margin: 0; }
 .dsh-invest-executor-session-automation button[data-auto-start] { color: var(--dsw-alias-label-primary-foreground, var(--ex-bg)); }

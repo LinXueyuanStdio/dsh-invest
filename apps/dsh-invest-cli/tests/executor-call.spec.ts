@@ -18,8 +18,10 @@ it('uses the exact TLS endpoint and session identity without host discovery or f
   } as unknown as IO;
   const call = (name: string) => callExecutor(name, ['--args', '{"executorSessionId":"es_1"}'], {} as GlobalFlags, io);
   await expect(call('executor.snapshot')).resolves.toEqual({ ok: true });
+  await expect(call('executor.report')).resolves.toEqual({ ok: true });
   await expect(call('executor.create')).rejects.toThrow();
   env.DSH_INVEST_URL = 'http://exec.example';
   await expect(call('executor.snapshot')).rejects.toThrow();
-  expect(requests).toEqual(['https://exec.example/dsh-invest/executor-sessions/es_1']);
+  expect(requests).toEqual(['https://exec.example/dsh-invest/executor-sessions/es_1',
+    'https://exec.example/dsh-invest/executor-sessions/es_1/report']);
 });

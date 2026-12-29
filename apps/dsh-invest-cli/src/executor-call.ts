@@ -7,7 +7,7 @@ const reads: ReadonlyMap<string, string> = new Map([
   ['executor.orders', 'orders'], ['executor.fills', 'fills'], ['executor.ledger', 'ledger'],
 ]);
 const writes: ReadonlyMap<string, string> = new Map([
-  ['executor.submit', 'actions'], ['executor.link', 'link'], ['executor.unlink', 'unlink'],
+  ['executor.report', 'report'], ['executor.submit', 'actions'], ['executor.link', 'link'], ['executor.unlink', 'unlink'],
   ['executor.reconcile', 'reconcile'], ['executor.subscribe', 'subscribe'], ['executor.unsubscribe', 'unsubscribe'],
 ]);
 

@@ -45,6 +45,7 @@ export interface SessionShellProps {
   readonly foldIcon?: ComponentType<{ readonly size?: number }>;
   /** 交易详情里的账户市值曲线卡；宿主渲染（曲线在 core，本包只给它一个位置）。 */
   readonly equityCard?: ReactNode;
+  readonly strategyDocument?: ReactNode;
   readonly automationCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
@@ -273,6 +274,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     />
   ) : activeView === 'strategy' ? (
     <StrategyView
+      strategyDocument={props.strategyDocument}
       t={t}
       view={view}
       selectedAccountIds={ui.selectedAccountIds}

@@ -14,6 +14,13 @@ import type { Translate } from '../i18n.ts';
 
 type MarketExecutor = ExecutorView & { marketType: string; tickers: string[] };
 type Kind = AutomationPlan['kind'];
+const planKinds = ['grid', 'condition', 'dca', 'twap', 'vwap'] as const;
+
+function planOptions(t: Translate, derivative: boolean) {
+  return planKinds.map(kind => ({
+    id: kind, label: kind === 'dca' && derivative ? t('executor.automation.dcaContract') : t(`executor.automation.${kind}`),
+  }));
+}
 
 /** 标识一次已核对的启动请求。旧浏览器和非安全上下文可能没有 randomUUID。 */
 function newAutomationId(): string {
@@ -191,7 +198,8 @@ function ReviewAmounts({ t, draft }: { t: Translate; draft: ReviewedAutomation }
   </>;
 }
 
-function AutomationEditor({ t, sessionId, executors, busy, start }: {
+function AutomationEditor({ t, sessionId, executors, busy, start, initialKind }: {
+  initialKind: Kind;
   t: Translate;
   sessionId: string;
   executors: MarketExecutor[];
@@ -200,7 +208,7 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
 }): ReactElement {
   const [accountId, setAccountId] = useState(executors[0]!.accountId);
   const [selectedTicker, setSelectedTicker] = useState('');
-  const [kind, setKind] = useState<Kind>('grid');
+  const [kind, setKind] = useState<Kind>(initialKind);
   const [cashSide, setCashSide] = useState<'buy' | 'sell'>('buy');
   const [position, setPosition] = useState<'long' | 'short'>('long');
   const [reduceOnly, setReduceOnly] = useState(false);
@@ -310,9 +318,7 @@ function AutomationEditor({ t, sessionId, executors, busy, start }: {
           </div>
           <Choice<Kind> label={t('executor.automation.kind')} value={kind}
             onChange={(value) => { setKind(value); setReduceOnly(false); setError(''); }}
-            options={(['grid', 'condition', 'dca', 'twap', 'vwap'] as const).map((id) => ({
-              id, label: id === 'dca' && derivative ? t('executor.automation.dcaContract') : t(`executor.automation.${id}`),
-            }))} />
+            options={planOptions(t, derivative)} />
           <div data-auto-group key={kind + ':' + accountId}>
             {derivative && <div data-auto-fields>
               <Choice<'long' | 'short'> label={t('executor.automation.position')} value={position} onChange={setPosition}
@@ -421,7 +427,11 @@ function StrategyList({ t, executors, sessionId }: {
   sessionId: string;
 }): ReactElement {
   const [items, setItems] = useState<AutomationView[]>();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<Kind>();
+  const plans = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (editing) plans.current?.scrollIntoView?.({ block: 'start' });
+  }, [editing]);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [readError, setReadError] = useState('');
@@ -457,7 +467,7 @@ function StrategyList({ t, executors, sessionId }: {
     try {
       const { item } = await updateSessionAutomation(sessionId, command);
       setItems((old) => [item, ...(old ?? []).filter((row) => row.id !== item.id)]);
-      if (command.action === 'start') setEditing(false);
+      if (command.action === 'start') setEditing(undefined);
     } catch (error) {
       setWriteError(automationFailure(t, error));
     } finally {
@@ -490,16 +500,29 @@ function StrategyList({ t, executors, sessionId }: {
   );
 
   return (
-    <section className="dsh-invest-executor-session-automation" data-automation aria-busy={busy}>
+    <section ref={plans} className="dsh-invest-executor-session-automation" data-automation aria-busy={busy}>
       <div data-auto-row>
         <b>{t('executor.automation.title')}</b>
+        {items && <span data-auto-count="running">{t('executor.automation.activePlans', {
+          count: active.filter(item => item.status === 'running').length,
+        })}</span>}
+        {active.some(item => item.status === 'blocked') && <span data-auto-count="blocked">{t('executor.automation.blockedPlans', {
+          count: active.filter(item => item.status === 'blocked').length,
+        })}</span>}
         <Button type="button" size="sm" disabled={busy} onClick={() => setAttempt((n) => n + 1)}>{t('executor.automation.refresh')}</Button>
         <Button type="button" size="sm" variant="outline" disabled={busy || items === undefined}
-          aria-expanded={editing} onClick={() => { setEditing(!editing); setWriteError(''); }}>
+          aria-expanded={!!editing} onClick={() => { setEditing(editing ? undefined : 'grid'); setWriteError(''); }}>
           {editing ? t('close') : t('executor.automation.new')}
         </Button>
       </div>
-      {editing && <AutomationEditor t={t} sessionId={sessionId} executors={executors} busy={busy}
+      {!editing && items && !active.length && !readError && <div data-auto-presets="">
+        <p>{t('executor.automation.empty')}</p>
+        {planOptions(t, isAutomationContractMarket(executors[0]!.marketType)).map(option => (
+          <Button key={option.id} type="button" variant="outline" size="sm" disabled={busy}
+            onClick={() => { setEditing(option.id); setWriteError(''); }}>{option.label}</Button>
+        ))}
+      </div>}
+      {editing && <AutomationEditor initialKind={editing} t={t} sessionId={sessionId} executors={executors} busy={busy}
         start={(command) => void submit({ action: 'start', ...command })} />}
       {(writeError || readError) && <p role="alert">{t('executor.automation.failed', { error: writeError || readError })}</p>}
       {active.length > 0 && <div data-auto-warning>{t('executor.automation.stopHint')}</div>}
@@ -508,7 +531,6 @@ function StrategyList({ t, executors, sessionId }: {
         <summary>{t('executor.automation.history', { count: past.length })}</summary>
         {past.map(row)}
       </details>}
-      {!editing && items !== undefined && visible.length === 0 && !readError && <span>{t('executor.automation.empty')}</span>}
     </section>
   );
 }

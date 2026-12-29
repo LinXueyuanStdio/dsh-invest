@@ -7,6 +7,7 @@ import { currentInvestService } from './invest/current.ts';
 import { orderChartRef } from './chart/order-chart-model.ts';
 import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
+import { SessionStrategyDocument } from './components/session-strategy-document.tsx';
 import { SessionAutomations } from './components/session-automations.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import type { ExecutorEquityPointView } from './executor-session-api.ts';
@@ -893,7 +894,10 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
       {...(equityError === undefined ? {} : { error: equityError })}
       status={view.status}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} automationCard={<SessionAutomations
+    />} strategyDocument={view.strategyId ? <SessionStrategyDocument
+      key={JSON.stringify([workspace, currentSessionId, executorSessionId, view.strategyId])}
+      t={translate} strategyId={view.strategyId}
+    /> : undefined} automationCard={<SessionAutomations
       key={JSON.stringify([workspace, currentSessionId, executorSessionId])}
       t={translate}
       view={view}

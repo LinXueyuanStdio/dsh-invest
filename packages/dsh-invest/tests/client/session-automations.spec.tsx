@@ -62,15 +62,28 @@ async function setup(mode: 'paper' | 'live', failOnce = false, market = 'spot', 
   });
   page = mount(render(mode, market));
   await flush(() => {});
-  await click('New strategy');
+  await click('New plan');
   return writes;
 }
+
+it('opens a preset as an editable draft and never submits on selection', async () => {
+  const request = vi.fn(async () => Response.json({ items: [] }));
+  vi.stubGlobal('fetch', request);
+  page = mount(render('paper'));
+  await flush(() => {});
+  expect(page.queryAll('[data-auto-presets] button')).toHaveLength(5);
+  await click('Price trigger');
+  expect(page.query('input[name="threshold"]')).toBeTruthy();
+  expect(page.query('input[name="lower"]')).toBeNull();
+  expect(page.query('[data-auto-start]')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
 
 it.each([true, false])('creates a stable UUID for retries without randomUUID (getRandomValues %s)', async (available) => {
   const writes = await setup('paper', true);
   vi.stubGlobal('crypto', available ? { getRandomValues: (bytes: Uint8Array) => bytes.fill(0x23) } : {});
   fill({ ticker: 'BTC/USDT', lower: '100', upper: '120', levels: '2', cycles: '5', qty: '0.1' });
-  await click('Review strategy');
+  await click('Review plan');
   await click('Confirm start');
   await click('Confirm start');
   expect(writes[0]?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -94,7 +107,7 @@ it('follows external starts after empty and completed lists, recovers after an e
   const advance = (ms: number) => flush(async () => { await vi.advanceTimersByTimeAsync(ms); });
   page = mount(render('live'));
   await advance(0);
-  expect(page.text()).toContain('No automated strategies');
+  expect(page.query('[data-auto-presets]')?.textContent).toContain('TWAP slices');
   await advance(5000);
   expect(page.query('[data-auto-item=running]')?.textContent).toContain('AAA');
   await advance(5000);
@@ -130,7 +143,7 @@ it('shows localized position, available funds and leverage errors from a restore
 it('requires a separate live confirmation, preserves the retry id and stops only the chosen strategy', async () => {
   const writes = await setup('live', true);
   fill({ ticker: ' BTC/USDT ', lower: '100', upper: '120', levels: '2', cycles: '5', qty: '0.1' });
-  await click('Review strategy');
+  await click('Review plan');
   expect(writes).toEqual([]);
   const review = page.query('[data-auto-review]')?.textContent;
   expect(review).toContain('Live · example · spot · acct-A');
@@ -165,7 +178,7 @@ it.each([
     await click('Sell');
   }
   fill({ ticker: 'AAPL', qty: '7', price: '56', ...fields });
-  await click('Review strategy');
+  await click('Review plan');
   await click('Confirm start');
   expect(writes[0]?.plan).toEqual({ ...expected, qty: 7, price: 56 });
   expect(writes[0]?.confirmLive).toBeUndefined();
@@ -174,7 +187,7 @@ it.each([
 it('keeps invalid grid ranges local and hides unsupported accounts', async () => {
   const writes = await setup('paper');
   fill({ ticker: 'AAPL', lower: '110', upper: '100', levels: '2', cycles: '1', qty: '1' });
-  await click('Review strategy');
+  await click('Review plan');
   expect(page.query('[role=alert]')).toBeTruthy();
   expect(page.query('[data-auto-review]')).toBeNull();
   expect(writes).toEqual([]);
@@ -200,7 +213,7 @@ it.each([
   if (reduceOnly) await flush(() => { toggle!.click(); });
   else expect(toggle).toBeNull();
   fill({ ticker: 'BTC/USD', qty: kind === 'vwap' ? '3' : '1', leverage: '5', budget: '400', ...values });
-  await click('Review strategy');
+  await click('Review plan');
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
     action: 'preview', budget: 400, contract: { direction: 'short', reduceOnly, leverage: 5 },
@@ -226,10 +239,10 @@ it.each([
 it('requires an explicit contract budget and refuses a preview from a different account', async () => {
   const writes = await setup('live', false, 'linear-usdt', true);
   fill({ ticker: 'BTC/USDT', lower: '50', upper: '55', levels: '1', cycles: '1', qty: '1', leverage: '3' });
-  await click('Review strategy');
+  await click('Review plan');
   expect(writes).toHaveLength(0);
   fill({ budget: '350' });
-  await click('Review strategy');
+  await click('Review plan');
   expect(writes).toHaveLength(1);
   expect(page.query('[role=alert]')?.textContent).toContain('Preview mismatch');
   expect(page.query('[data-auto-review]')).toBeNull();
@@ -240,11 +253,11 @@ it('checks spot VWAP budget and keeps host-calculated slices out of the request 
   await click('Grid');
   await click('VWAP slices');
   fill({ ticker: 'AAPL', price: '100', qty: '3', count: '2', budget: '200' });
-  await click('Review strategy');
+  await click('Review plan');
   expect(writes).toHaveLength(0);
   expect(page.query('[role=alert]')?.textContent).toContain('exceeds the budget');
   fill({ budget: '300' });
-  await click('Review strategy');
+  await click('Review plan');
   await click('Confirm start');
   expect(writes[1]).toMatchObject({
     action: 'start', budget: 300,
@@ -260,7 +273,7 @@ it('keeps the draft editable when a required volume preview is unavailable', asy
   await click('VWAP slices');
   fill({ ticker: 'AAPL', price: '100', qty: '3', count: '2' });
   vi.stubGlobal('fetch', async () => Response.json({ code: 'volume-unavailable' }, { status: 400 }));
-  await click('Review strategy');
+  await click('Review plan');
   expect(page.query('[role=alert]')?.textContent).toContain('Not enough closed bars');
   expect(page.query('[data-auto-review]')).toBeNull();
   expect((page.query('input[name=ticker]') as HTMLInputElement).value).toBe('AAPL');
@@ -285,7 +298,7 @@ it('reads restored activity, restricts the ticket to the account instruments and
     { ...row, id: 'rejected', status: 'blocked', reason: 'order-rejected' },
     { ...row, id: 'other', accountId: 'acct-B' },
   ];
-  await click('刷新策略');
+  await click('刷新');
   expect(page.text()).toContain('1 分钟收盘价 98.5');
   expect(page.text()).toContain('待处理 1 笔');
   expect(page.text()).not.toContain('待处理 9 笔');
@@ -296,12 +309,12 @@ it('reads restored activity, restricts the ticket to the account instruments and
   await flush(() => {});
   expect(page.text()).toContain(new Date(60_000).toLocaleString('en'));
   page.rerender(render('live', 'spot', 'zh', ['AAA', 'BBB']));
-  await click('新建策略');
+  await click('新建计划');
   await click('选择标的');
   await click('BBB');
   expect(page.query('input[name=ticker]')).toBeNull();
   fill({ lower: '10', upper: '20', levels: '2', cycles: '1', qty: '1' });
-  await click('核对策略');
+  await click('核对计划');
   expect(page.query('[data-auto-review]')?.textContent).toContain('BBB');
   page.rerender(render('live', 'spot', 'zh', ['AAA', 'BBB'], true));
   expect(page.query('[data-automation]')).toBeNull();

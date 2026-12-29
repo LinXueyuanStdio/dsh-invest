@@ -98,3 +98,45 @@ it('shows the actual mode in the connection guide and copies only the session id
     expect(page.text()).not.toContain('executor.link');
   } finally { page.unmount(); vi.unstubAllGlobals(); }
 });
+
+it('renders fills by executor, account and client order ID, independent of the action ID', () => {
+  const base = linked();
+  const order = { ...base.orders[0]!, status: 'filled', filledQty: '0.05' };
+  const fill = { ...base.fills[0]!, clientOrderId: order.clientOrderId, accountId: order.accountId,
+    executorId: order.executorId, qty: '0.05', price: '63781.1' };
+  const receipt = { ...base.inbox[1]!, clientOrderId: order.clientOrderId };
+  const page = mount(<StrategyView view={{ ...base, inbox: [receipt],
+    orders: [order, { ...order, accountId: 'a2', qty: '999' }],
+    fills: [fill, { ...fill, accountId: 'a2', price: '998' }] }} />);
+  try {
+    const row = page.query('[data-strategy-receipt="entry"]')!;
+    expect(row.textContent).toContain(order.instrument!.ticker);
+    expect(row.textContent).toContain('63781.1');
+    expect(row.textContent).not.toContain('998');
+    expect(row.textContent).not.toContain('999');
+    expect(row.querySelector('strong')?.textContent).toBe('已成交');
+  } finally { page.unmount(); }
+});
+
+it('shows only reports from the chosen instance and keeps source time distinct from receipt time', async () => {
+  const observation = { strategySessionId: first.strategySessionId, seq: 23, receivedAt: 1700000000000,
+    kind: 'decision' as const, summary: 'Keep cash', observedAt: 1000, cycleId: 'tick-12',
+    metrics: [{ name: 'drawdown', value: -3, unit: '%' }] };
+  const page = mount(<StrategyView view={{ ...linked(), strategyReports: [
+    observation, { ...observation, seq: 22, summary: 'Previous' },
+    { ...observation, seq: 20, strategySessionId: second.strategySessionId, summary: 'Another strategy' },
+  ] }} />);
+  try {
+    const section = page.query('[data-strategy-reports]')!;
+    expect(section.textContent).toContain('Keep cash');
+    expect(section.textContent).toContain('-3 %');
+    expect(section.textContent).toContain('1970');
+    expect(section.textContent).not.toContain('Another strategy');
+    expect(section.textContent).not.toContain('Previous');
+    await flush(() => section.querySelector('button')!.click());
+    expect(section.textContent).toContain('Previous');
+    await flush(() => (page.query('[data-strategy-instance="instance-B"]') as HTMLButtonElement).click());
+    expect(page.query('[data-strategy-reports]')?.textContent).toContain('Another strategy');
+    expect(page.text()).not.toContain('Keep cash');
+  } finally { page.unmount(); }
+});

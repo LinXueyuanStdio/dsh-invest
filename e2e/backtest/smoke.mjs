@@ -104,9 +104,22 @@ try {
     return until(() => frames.find(frame => frame.ch === 'result' && frame.id === requestId)?.result, name);
   }
   assert((await call('link', declaration)).ok);
+  const decision = { kind: 'decision', summary: 'hold', observedAt: 1700000000000, cycleId: 'bar-12' };
+  await request('/report', { report: decision }, { instance: 'not-linked', expected: 403 });
+  await request('/report', { report: { ...decision, strategySessionId: 's2' } }, { expected: 400 });
+  await request('/report', { report: { ...decision, summary: 'x'.repeat(401) } }, { expected: 400 });
+  await request('/report', { report: decision });
+  assert((await cli('report', { report: { kind: 'status', summary: 'ready' } })).ok);
+  assert((await call('report', { report: { kind: 'metric', summary: 'latency', metrics: [{ name: 'delay', value: 7, unit: 'ms' }] } })).ok);
   send({ ch: 'sub', id: 'exec-view:1', kind: 'exec-view', key: { sessionId: executorSessionId } });
   const view = await call('snapshot', { detail: 'full' });
   assert.equal(view.strategies.length, 2);
+  assert.deepEqual(view.strategyReports.map(row => [row.strategySessionId, row.kind]), [
+    ['s1', 'metric'], ['s2', 'status'], ['s1', 'decision'],
+  ]);
+  assert.equal(view.strategyReports[0].metrics[0].value, 7);
+  assert.equal(view.strategyReports[2].observedAt, decision.observedAt);
+  assert(!view.inbox.some(row => row.name === 'report'));
   assert(!view.actions.some(row => row.target.kind === 'compose' &&
     !['message.send', 'subscribe', 'unsubscribe'].includes(row.name)));
   const { target } = view.actions.find(action => action.name === 'order.place');
@@ -161,6 +174,8 @@ try {
   assert.equal(receipt.items[0].result, 'accepted');
   await until(async () => (await request('/inbox?status=settled&limit=1')).items[0]?.actionId === 'stop-prices', 'latest receipt');
   await request('/unlink', declaration);
+  await request('/report', { report: decision }, { expected: 403 });
+  assert.deepEqual((await cli('snapshot', { detail: 'full' })).strategyReports.map(row => row.strategySessionId), ['s2']);
   await request('/link', declaration, { expected: 409 });
   await request('', undefined, { expected: 403 });
   assert.equal((await cli('snapshot', { detail: 'full' })).strategies.length, 1);

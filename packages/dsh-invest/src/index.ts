@@ -5551,6 +5551,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       async reconcile(executorSessionId) { return (await stackOf(executorSessionId)).reconcile(executorSessionId); },
       async seedPositions(executorSessionId, input) { return await (await stackOf(executorSessionId)).seedPositions(executorSessionId, input); },
+      async report(executorSessionId, participant, report) {
+        return (await stackOf(executorSessionId)).host.report(executorSessionId, participant, report);
+      },
       async link(executorSessionId, participant) { return (await stackOf(executorSessionId)).host.link(executorSessionId, participant); },
       async unlink(executorSessionId, participant) {
         const stack = await stackOf(executorSessionId);

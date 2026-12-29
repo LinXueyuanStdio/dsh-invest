@@ -1,5 +1,6 @@
 export * from './account-reads.ts';
 export * from './participants.ts';
+export { strategyReport, type StrategyReport, type StrategyReportView } from './strategy-report.ts';
 export * from './view.ts';
 export * from './source.ts';
 export * from './api.ts';

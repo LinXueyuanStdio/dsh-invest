@@ -25,7 +25,7 @@ node e2e/backtest/acceptance.mjs
 | `tls.mjs` | 生成临时证书，以 DSH 自带 HTTPS/WSS 重跑以上两组。验证不受信、地址不符和非本机允许地址的明文拒绝。跨地址用回环网段第二源地址 127.0.0.2，无需对公网监听 | 每组独立报告 |
 | `nautilus.mjs` | 启动独立 Python 进程运行 NautilusTrader 的 `LiveNode` 和 `ExecutionClient`。框架风控使用自行提供的报价。单标的示例验证限价挂单、撤单、市价买入、手续费及三类状态报告。外部卖一价 1.26，Paper 成交价 1.25 | `nautilus-report.json` |
 | `jointquant.mjs` | 使用 347 自有行情与策略代码，每 15 分钟推进一轮。第一单已入队时在客户端读取响应正文前中断。等 Paper 订单终结后重启并补查。最后一轮再丢弃本地确认，验证只恢复未决项。按页复核资金流水与现金变化 | `paper-report.json` |
-| `jointquant-ui.mjs` | 独立运行，使用本机 Chrome 和支持直接执行 TypeScript 的 Node.js。从脚本化 Agent 建立的会话进入「策略」页，核对 347 的实例、版本、每笔动作 ID 和受理结果，再切换到「成交历史」逐笔核对成交 ID | `strategy.png`、`strategy-detail.png`、`full.png`、`fills.png` |
+| `jointquant-ui.mjs` | 独立运行，使用本机 Chrome 和支持直接执行 TypeScript 的 Node.js。从脚本化 Agent 建立的会话进入「策略」页，核对 347 的实例、版本、每笔动作 ID 和受理结果，再切换到「成交历史」逐笔核对成交 ID | `strategy.png`、`strategy-narrow.png`、`automation-draft.png`、`strategy-detail.png`、`strategy-document.png`、`strategy-reports.png`、`strategy-multi.png`、`full.png`、`fills.png` |
 
 控制台打印各报告所在的 `.tmp/backtest/external-*/` 路径。报告保存经过筛选的业务字段，不含认证头。测试检查宿主日志、对话和命令输出，结束时清理会话密钥文件。工作目录仍有宿主端点和会话记录，请只分享经过检查的报告。回环地址测试不覆盖物理网络、防火墙、反向代理或公网证书部署。
 
@@ -62,6 +62,45 @@ HTTP 请求使用 `Authorization: Bearer <EXECUTOR_SESSION_API_KEY>` 和 `X-Stra
 3. 在提交前保存动作 ID 和客户单号。收到 `queued` 后用 `executor.inbox` 指定 `actionId`，可跨状态精确查回执。成交依据是 `executor.orders` 和 `executor.fills`。任何参与者都可能改变余额或撤销挂单。失败后重新获取账户事实，再由策略决定是否发新动作。
 4. 为每个实例保存独立的事件进度。请求 `fromSeq=lastSeq+1`、`toSeq=min(lastSeq+limit,asOfSeq)`，区间两端都包含在内。返回的是范围内的尾页，补读时每段不能超过 limit。逐段确认序号连续，再持久化进度。成交按 fillId 去重，流水按 ledgerEntryId 去重。委托查询遇到订单簿变化时重新开始分页。
 5. Agent 和策略通过 `executor.submit` 提交 `message.send`，目标为 `{ "kind": "compose" }`。单 Agent 可默认投递，多 Agent 必须指定收件人或显式广播。用 `replyTo` 指向收到的动作 ID。发件人已解绑时回复会被拒绝。消息送达与模型执行结果分开核验。
+
+## 第三方策略主动上报
+
+策略实例完成 `executor.link` 后，可以通过 `ExecutorSessionApi.report(executorSessionId, participant, report)` 提交运行信息。外部进程沿用交易请求的会话密钥与实例身份。多个进程共享会话密钥时互相信任，实例 ID 用于归因。不要在上报内容里放密钥、个人信息或私有指令。会话内有读取权限的参与者可以看到这些内容。
+
+```http
+POST /dsh-invest/executor-sessions/es_demo/report
+Authorization: Bearer <EXECUTOR_SESSION_API_KEY>
+X-Strategy-Session-Id: s1
+Content-Type: application/json
+
+{
+  "report": {
+    "kind": "decision",
+    "summary": "价差未达到开仓阈值，保留当前持仓",
+    "cycleId": "window-52",
+    "observedAt": 1767225600000,
+    "metrics": [{"name":"价差","value":1.7,"unit":"bp"}]
+  }
+}
+```
+
+同一连接的 WebSocket 调用与 CLI 示例可独立使用。WebSocket 必须先在当前连接注册实例。
+
+```json
+{"ch":"call","id":"report-7","name":"executor.report","args":{"executorSessionId":"es_demo","report":{"kind":"status","summary":"订阅就绪"}}}
+```
+
+```sh
+dsh-invest call executor.report --json --args '{"executorSessionId":"es_demo","report":{"kind":"log","level":"warning","summary":"缺少一个数据分区"}}'
+```
+
+- 必填 `kind` 与单行 `summary`（最多 400 字符）。类型为 `status`、`decision`、`signal`、`metric` 或 `log`。可选 `level` 为 `info`、`warning` 或 `error`。
+- 策略自行定义可选的 `cycleId`（最多 96 字符）和策略时间 `observedAt`（Unix 毫秒）。`metrics` 可带 1 至 8 项，名称最多 48 字符，值为有限数字，可选单位最多 16 字符。`metric` 类型必须带指标。字段按白名单校验，身份只取自连接或请求头。
+- 成功返回 `{ "ok": true, "executorSessionId": "es_demo", "strategySessionId": "s1" }`。每次调用在会话串行写入队列里核验当前绑定，追加一条 `plugin:strategy-report` 事件。报告不会下单、修改账户、发消息或触发审批。响应丢失时先查事件再决定是否重发，重复上报会保留多条记录。
+- 完整快照或 `executor.snapshot` 的 `include: ["strategyReports"]` 取得每个绑定实例最近 24 条，按会话序号 `seq` 从新到旧展示。没有报告时可省略该字段。断线保留绑定，解除绑定后历史仍可通过 `executor.events` 按事件类型和序号读取。接收时间 `receivedAt` 由执行会话记录。上报只代表进程自述，不能证明持续在线或实际成交。
+- 策略页按执行会话创建时指定的工作区 `strategyId` 展示当前 `strategy.md`。外部实例声明的 `strategyId` 和 `version` 单独展示，无权指定本机文件。自动交易计划由宿主单独管理。
+
+`jointquant-ui.mjs` 创建一份测试用会话说明。其外部客户端从原始 Python 脚本的 JSON 行读取真实轮次，用上面的 REST 接口上报。第二个独立进程在页面打开期间通过 WebSocket 接入并上报状态，验证无需刷新即可切换、区分动作和解除绑定。用例不会修改相邻仓库的策略实现。
 
 ## JointQuant 调用核对
 

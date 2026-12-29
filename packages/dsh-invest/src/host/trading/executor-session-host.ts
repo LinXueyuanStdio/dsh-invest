@@ -1,4 +1,4 @@
-import type { ExecutorParticipant, ExecutorParticipantRef } from 'dsh-invest-executor-api';
+import type { ExecutorParticipant, ExecutorParticipantRef, StrategyRef, StrategyReport } from 'dsh-invest-executor-api';
 import { type OwnAction, ComposeError } from 'dsh-invest-executor';
 import type {
   ComposeExecutor, Executor, PendingExecutorEvent, PumpAuthorize, RecoveryOrder,
@@ -276,6 +276,7 @@ export interface ExecutorSessionHost {
   resume(executorSessionId: string): void;
   /** 先停循环再写终态，让 scheduler/stopped 排在 session/stopped 之前。 */
   stop(executorSessionId: string, reason?: string): Promise<boolean>;
+  report(executorSessionId: string, participant: StrategyRef, report: StrategyReport): Promise<boolean>;
   link(executorSessionId: string, participant: ExecutorParticipant): Promise<boolean>;
   unlink(executorSessionId: string, participant?: ExecutorParticipantRef): Promise<boolean>;
   listAgents(executorSessionId: string): Promise<readonly string[]>;
@@ -1380,6 +1381,7 @@ export function createExecutorSessionHost(
     activeIds: () => [...active],
     schedulerStatuses: () => runtime.schedulerStatuses(),
 
+    report: (executorSessionId, participant, report) => service.report(executorSessionId, participant, report),
     link: (executorSessionId, participant) => service.link(executorSessionId, participant),
     unlink: (executorSessionId, participant) => service.unlink(executorSessionId, participant),
     listAgents: (executorSessionId) => service.listAgents(executorSessionId),

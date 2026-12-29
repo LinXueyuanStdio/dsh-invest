@@ -50,10 +50,10 @@ export interface SeedPositionsRequest {
 }
 
 /** `executor.snapshot` 默认不回的大段：要看必须显式 include。 */
-const HEAVY_VIEW_KEYS = new Set(['actions', 'activity', 'turns']);
+const HEAVY_VIEW_KEYS = new Set(['strategyReports', 'actions', 'activity', 'turns']);
 
 /** `executor.snapshot` 可以显式放大的一整段。 */
-const SNAPSHOT_INCLUDES = ['actions', 'activity', 'turns', 'positions'] as const;
+const SNAPSHOT_INCLUDES = ['strategyReports', 'actions', 'activity', 'turns', 'positions'] as const;
 
 function numberInRange(value: unknown, fallback: number, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) return fallback;
@@ -475,8 +475,8 @@ export function registerExecutorBridgeActions(
         executorSessionId: { type: 'string' },
         detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 与旧版一致的全量视图' },
         include: {
-          type: 'array', items: { type: 'string', enum: ['actions', 'activity', 'turns'] },
-          description: '默认不带这三段；要用 events/actions 单独读',
+          type: 'array', items: { type: 'string', enum: ['strategyReports', 'actions', 'activity', 'turns'] },
+          description: '默认省略大段数据，strategyReports 为策略主动上报的最近记录',
         },
         limit: { type: 'number', description: 'orders/fills/inbox 的尾页条数；缺省 20，上限 200' },
       },

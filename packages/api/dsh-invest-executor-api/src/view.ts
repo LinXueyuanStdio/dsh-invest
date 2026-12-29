@@ -1,3 +1,4 @@
+import type { StrategyReportView } from './strategy-report.ts';
 import type { StrategyLink } from './account-reads.ts';
 import type { ActionCall, ActionListing, ActionTarget, ExecutorMode } from 'dsh-invest-executor';
 import { positionValuationOf } from 'dsh-invest-executor';
@@ -107,6 +108,7 @@ export interface ActionView extends ActionListingWithCapabilities {
 }
 
 export interface InboxView {
+  readonly clientOrderId?: string;
   readonly agentSessionId?: string;
   readonly strategySessionId?: string;
   readonly actionId: string;
@@ -500,7 +502,9 @@ export interface ExecutorSessionPolicyView {
 }
 
 export interface ExecutorSessionView {
+  readonly strategyId?: string;
   readonly strategies?: readonly StrategyLink[];
+  readonly strategyReports?: readonly StrategyReportView[];
   readonly executorSessionId: string;
   readonly asOfSeq: number;
   readonly status: ExecutorSessionStatus;
@@ -827,6 +831,7 @@ export interface ExecutorSessionViewInput {
   /** 完整日志；与 eventTimes/actionFacts/scheduler 互斥，后三者给了就不再折它。 */
   readonly events?: readonly ExecutorEvent[];
   readonly strategies?: readonly StrategyLink[];
+  readonly strategyReports?: readonly StrategyReportView[];
   readonly eventTimes?: ReadonlyMap<number, number>;
   readonly actionFacts?: ReadonlyMap<string, ActionFact>;
   readonly scheduler?: SchedulerState;
@@ -938,8 +943,11 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   for (const [actionId, action] of actionsFacts) {
     const mode = modeOf(action.target);
     const ref = accountRefOf(accountEntries, action.target);
+    const clientOrderId = action.target.kind === 'executor' && action.name.startsWith('order.')
+      ? textOf(plain(action.args)?.['clientOrderId']) : undefined;
     inbox.push({
       actionId,
+      ...(clientOrderId ? { clientOrderId } : {}),
       name: action.name,
       target: action.target,
       status: action.result === undefined ? 'pending' : 'settled',
@@ -1181,6 +1189,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   return {
     executorSessionId: input.executorSessionId,
     strategies: input.strategies ?? [],
+    ...(header.strategy ? { strategyId: header.strategy.strategyId } : {}),
+    ...(input.strategyReports?.length ? { strategyReports: input.strategyReports } : {}),
     asOfSeq: snapshot.asOfSeq,
     status: snapshot.state,
     title: snapshot.title ?? '',
