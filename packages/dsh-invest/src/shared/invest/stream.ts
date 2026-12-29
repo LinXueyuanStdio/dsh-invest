@@ -232,7 +232,9 @@ export type StreamState = 'live' | 'retrying' | 'down';
 
 /** provider 推给 Hub 的一帧。 */
 export type StreamFrame =
-  | { readonly kind: 'frame'; readonly key: string; readonly payload: unknown; readonly closed?: boolean }
+  | { readonly kind: 'frame'; readonly key: string; readonly payload: unknown; readonly closed?: boolean;
+      /** Optional exchange event time and provider receive time, UTC milliseconds. */
+      readonly sourceAt?: number; readonly receivedAt?: number }
   | { readonly kind: 'status'; readonly state: 'live' | 'retrying' };
 
 /**

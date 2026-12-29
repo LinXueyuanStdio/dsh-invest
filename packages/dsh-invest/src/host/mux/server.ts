@@ -65,6 +65,8 @@ export interface MuxSink {
     readonly degraded?: true;
     /** 流式驱动声明的「终态帧」；目前只有 K 线收盘会置 true。 */
     readonly closed?: true;
+    readonly sourceAt?: number;
+    readonly receivedAt?: number;
   }): boolean;
   status(state: 'live' | 'retrying' | 'down'): void;
   error(code: string, message: string): void;

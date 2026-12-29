@@ -105,7 +105,7 @@ export function createStrategyMarket(workspace: string, open: MuxOpener,
         pending.push(frame);
         if (!writing && !timer) {
           if (!group) void flush();
-          else timer = setTimeout(() => { timer = undefined; void flush(); }, 20);
+          else timer = setTimeout(() => { timer = undefined; void flush(); }, 5);
         }
         return true;
       }
@@ -127,7 +127,8 @@ export function createStrategyMarket(workspace: string, open: MuxOpener,
                 if (current === lastDataset) return true;
                 lastDataset = current;
               }
-              const frame = { payload, ...(meta && { meta }) };
+              const frame = { payload, ...(meta && { meta: meta.closed && meta.receivedAt !== undefined
+                ? { ...meta, routedAt: Date.now() } : meta }) };
               if (!closedOnly && !boundariesOnly) return emit(frame);
               const time = barTimeOf(payload);
               if (time === undefined) return meta?.closed ? emit(frame) : true;

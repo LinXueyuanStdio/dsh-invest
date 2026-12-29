@@ -71,6 +71,9 @@ paper 是默认；live 只有用户明确要求时才碰。
   外部策略用 \`executor.subscribe\` 订阅实时行情，bars 的 \`key.closedOnly: true\` 只收已收线帧，
   用 \`key.symbols\` 批量订阅时可改选 \`key.boundariesOnly: true\`，接收每个标的的首帧与终帧。
   用 \`executor.list_inbox\` 确认 accepted，再从 \`executor.list_events\` 读取每组的 \`data.frames\`。
+  追到日志末尾后，传 \`fromSeq: asOfSeq + 1\` 和 \`waitMs: 1000\` 可等新事件唤醒。超时或过滤后可能返回空页。
+  收线帧的 \`meta.sourceAt\`、\`receivedAt\`、\`routedAt\` 分别是可选的源事件、Provider 收到和会话接入时间（毫秒），
+  只用于延迟诊断。按事件序号读取，按 K 线时间对齐。
 
 ## 0. 先把面板打开（第一步就要做）
 

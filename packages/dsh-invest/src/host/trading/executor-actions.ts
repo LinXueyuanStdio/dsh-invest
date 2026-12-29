@@ -600,6 +600,7 @@ export function registerExecutorBridgeActions(
       properties: {
         executorSessionId: { type: 'string' },
         fromSeq: { type: 'number', description: '起点（含）；返回范围内的尾页，完整回放时每段不超过 limit 条' },
+        waitMs: { type: 'integer', minimum: 0, maximum: 1000, description: '从日志下一条开始读时，最多等多少毫秒，有新事件即返回' },
         toSeq: { type: 'number', description: '终点（含）；省略时取日志末条' },
         limit: { type: 'number', description: '最多几条；缺省 20，上限 200' },
         types: { type: 'array', items: { type: 'string' }, description: '精确 type 或 `order/*` 前缀' },
@@ -615,6 +616,7 @@ export function registerExecutorBridgeActions(
         ? value['types'].filter((entry): entry is string => typeof entry === 'string')
         : undefined;
       return api.events(id, {
+        ...(typeof value['waitMs'] === 'number' ? { waitMs: value['waitMs'] } : {}),
         ...(typeof value['fromSeq'] === 'number' ? { fromSeq: value['fromSeq'] } : {}),
         ...(typeof value['toSeq'] === 'number' ? { toSeq: value['toSeq'] } : {}),
         // 默认只看尾页 20 条、不带 data：事件体是诊断用的，正文按需 includeData:true。

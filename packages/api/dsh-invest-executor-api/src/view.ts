@@ -330,6 +330,8 @@ export interface ActivityEventView {
  * 只回信封（seq/type/time），供先看清单再决定读哪段。
  */
 export interface ExecutorEventRequest {
+  /** With fromSeq, wait up to one second for the journal cursor to advance. */
+  readonly waitMs?: number;
   /** 起点（含）；省略时按 toSeq/limit 取尾页。 */
   readonly fromSeq?: number;
   /** 终点（含）；省略时取日志末条。 */

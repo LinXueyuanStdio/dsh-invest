@@ -29,6 +29,8 @@ export async function pumpDriver(
     pool.publish(frame.key, {
       payload: frame.payload,
       ...(frame.closed === true ? { closed: true } : {}),
+      ...(frame.sourceAt === undefined ? {} : { sourceAt: frame.sourceAt }),
+      ...(frame.receivedAt === undefined ? {} : { receivedAt: frame.receivedAt }),
     });
   }
 }

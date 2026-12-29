@@ -195,10 +195,13 @@ function payloadOf(frame: unknown): unknown {
  * `closed` 给 Agent 和策略订阅面用：K 线订阅靠它把「已收盘」和盘中更新分开，
  * 浏览器线的帧结构不变（写帧时只认已知 meta 字段）。
  */
-function closedMetaOf(frame: unknown): { closed: true } | undefined {
-  return typeof frame === 'object' && frame !== null && (frame as { readonly closed?: unknown }).closed === true
-    ? { closed: true }
-    : undefined;
+function closedMetaOf(frame: unknown) {
+  if (typeof frame !== 'object' || frame === null || !('closed' in frame) || frame.closed !== true) return;
+  return {
+    closed: true as const,
+    ...('sourceAt' in frame && typeof frame.sourceAt === 'number' ? { sourceAt: frame.sourceAt } : {}),
+    ...('receivedAt' in frame && typeof frame.receivedAt === 'number' ? { receivedAt: frame.receivedAt } : {}),
+  };
 }
 
 /**

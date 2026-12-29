@@ -5301,6 +5301,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const api = createExecutorSessionApi({
       bridge,
       sessions: createReadOnlySessionSource({ persistence, host }),
+      watchCursor: (sessionId, wake) => host.watchAppendAll(changedSessionId => {
+        if (changedSessionId === sessionId) wake();
+      }),
       now: () => Date.now(),
       live: true,
       pollMs: 1_000,

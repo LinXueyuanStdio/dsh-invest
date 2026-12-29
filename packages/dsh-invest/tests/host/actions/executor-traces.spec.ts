@@ -76,6 +76,29 @@ async function fixture() {
   return { access, source, read, writer };
 }
 
+it('keeps waiting event reads scoped and rechecks the key and binding before returning', async () => {
+  const { access } = await fixture();
+  const path = '/executor-sessions/es_one/events?fromSeq=7&waitMs=500';
+  const own = { seq: 7, type: 'plugin:strategy-market', data: { strategySessionId: 'same', frames: [] } };
+  access.actions.register({
+    name: 'executor.list_events', side: 'host', title: 'events', idempotency: 'pure', args: { type: 'object' },
+    async run(input) {
+      expect(input).toMatchObject({ fromSeq: 7, waitMs: 500 });
+      return { events: [own, { ...own, seq: 8, data: { strategySessionId: 'other' } }] };
+    },
+  });
+  await expect(executorHttp(access, 'GET', path, 'same', null)).resolves.toEqual({
+    events: [own, { seq: 8, type: own.type }],
+  });
+  const expired = { ...access, current: async () => false };
+  await expect(executorHttp(expired, 'GET', path, 'same', null)).rejects.toMatchObject({ status: 401 });
+  const snapshot = await access.api.snapshot(executorSessionId);
+  vi.spyOn(access.api, 'snapshot').mockResolvedValueOnce(snapshot).mockResolvedValue({ ...snapshot, strategies: [] });
+  await expect(executorHttp(access, 'GET', path, 'same', null)).rejects.toMatchObject({ status: 403 });
+  await expect(executorHttp(access, 'GET', path.replace('500', '1001'), 'same', null))
+    .rejects.toMatchObject({ status: 400 });
+});
+
 it('distinguishes market failures from invalid strategy input without forwarding provider details', () => {
   for (const [code, status] of [['rate-limited', 429], ['not-covered', 422], ['upstream-error', 503]] as const) {
     const failure = accessFailure(new FeedError(code, 'private-provider-detail'));

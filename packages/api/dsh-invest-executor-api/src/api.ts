@@ -90,6 +90,8 @@ export interface ExecutorSessionApi extends ExecutorAccountReads {
 export interface ExecutorApiOptions {
   readonly bridge: ExecutorBridge;
   readonly sessions: ExecutorSessionSource;
+  /** Install synchronously. Only wakes a reader; data always comes from the journal. */
+  readonly watchCursor?: (executorSessionId: string, wake: () => void) => () => void;
   readonly now?: () => number;
   /** 打开后持续轮询新事件；缺省 false（一次性回放，测试与只读导出用）。 */
   readonly live?: boolean;
@@ -617,15 +619,36 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
     async events(executorSessionId, request = {}): Promise<ExecutorEventPage> {
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
-      const asOfSeq = (await record.lastSeq?.()) ?? (await lastSeqOf(record));
+      const waitMs = request.waitMs ?? 0;
+      if (!Number.isSafeInteger(waitMs) || waitMs < 0 || waitMs > 1000 ||
+          (waitMs > 0 && request.fromSeq === undefined)) {
+        throw new ExecutorApiError('bad-body', 'waitMs requires fromSeq and must be 0..1000');
+      }
+      const readCursor = async () => (await record.lastSeq?.()) ?? (await lastSeqOf(record)) ?? 0;
+      let asOfSeq = await readCursor();
       const limit = eventLimit(request.limit);
       const hasTypes = request.types !== undefined && request.types.length > 0;
-      const toSeq = request.toSeq === undefined ? asOfSeq : request.toSeq;
+      const toSeq = request.toSeq;
       if (toSeq !== undefined && (!Number.isSafeInteger(toSeq) || toSeq < 0)) {
         throw new ExecutorApiError('bad-to-seq', String(toSeq));
       }
       if (request.fromSeq !== undefined && (!Number.isSafeInteger(request.fromSeq) || request.fromSeq < 0)) {
         throw new ExecutorApiError('bad-from-seq', String(request.fromSeq));
+      }
+      if (waitMs && options.watchCursor && request.fromSeq === asOfSeq + 1 &&
+          (toSeq === undefined || toSeq >= request.fromSeq)) {
+        let wake!: () => void;
+        const changed = new Promise<void>(resolve => { wake = resolve; });
+        const stop = options.watchCursor(executorSessionId, wake);
+        const timeout = setTimeout(wake, waitMs);
+        try {
+          // An append can race the initial read. Recheck after installing the watcher.
+          if (await readCursor() === asOfSeq) await changed;
+          asOfSeq = await readCursor();
+        } finally {
+          clearTimeout(timeout);
+          stop();
+        }
       }
       const viewOf = (event: ExecutorEvent): ExecutorEventView => ({
         seq: event.seq,
@@ -638,7 +661,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       // Return the tail of the inclusive range. A caller replaying every event
       // requests contiguous windows of at most limit entries. Never pass a
       // caller-sized range to storage or scan beyond this snapshot's fence.
-      let cursor = Math.min(toSeq ?? 0, asOfSeq ?? 0);
+      let cursor = Math.min(toSeq ?? asOfSeq, asOfSeq);
       const floor = Math.max(1, request.fromSeq ?? cursor - 1999);
       while (cursor >= floor && collected.length < limit) {
         const from = Math.max(floor, cursor - (hasTypes ? 500 : limit) + 1);

@@ -1,5 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { apiOf, event } from './fixtures.ts';
+import { createExecutorSessionApi } from '../src/api.ts';
+import { apiOf, bridgeOf, event, recordOf, sourceWith } from './fixtures.ts';
+
+describe('executor event cursor waits', () => {
+  it('reads an append racing registration and unregisters on timeout', async () => {
+    const events = [event(1, 'session/created', {})];
+    let active = 0;
+    const api = createExecutorSessionApi({
+      bridge: bridgeOf(), sessions: sourceWith(recordOf(events)),
+      watchCursor(sessionId) {
+        expect(sessionId).toBe('exs_1');
+        active++;
+        if (events.length === 1) events.push(event(2, 'session/started', {}));
+        return () => { active--; };
+      },
+    });
+    const page = await api.events!('exs_1', { fromSeq: 2, waitMs: 1000 });
+    expect(page.events.map(row => row.seq)).toEqual([2]);
+    const empty = await api.events!('exs_1', { fromSeq: 3, waitMs: 5 });
+    expect(empty).toMatchObject({ asOfSeq: 2, events: [] });
+    expect(active).toBe(0);
+    await expect(api.events!('exs_1', { fromSeq: 3, waitMs: 1001 })).rejects.toMatchObject({ code: 'bad-body' });
+  });
+
+  it('wakes an idle reader without skipping the requested fence', async () => {
+    const events = [event(1, 'session/created', {})];
+    let stopped = false;
+    const api = createExecutorSessionApi({
+      bridge: bridgeOf(), sessions: sourceWith(recordOf(events)),
+      watchCursor(_sessionId, wake) {
+        setTimeout(() => {
+          events.push(event(2, 'session/started', {}), event(3, 'order/ack', {}));
+          wake();
+        }, 5);
+        return () => { stopped = true; };
+      },
+    });
+    const page = await api.events!('exs_1', { fromSeq: 2, toSeq: 2, waitMs: 1000 });
+    expect(page.events.map(row => row.seq)).toEqual([2]);
+    expect(page.asOfSeq).toBe(3);
+    expect(stopped).toBe(true);
+  });
+});
 
 describe('executor 会话诊断事件', () => {
   it('按 seq 取尾页，并保留拒单原因', async () => {

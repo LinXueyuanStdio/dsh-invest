@@ -135,12 +135,14 @@ test('组合订阅共享重叠标的，合并首帧和终帧并隔离每组的�
     expect(calls).toHaveLength(3);
     const shared = calls.find(entry => entry.request.series.symbol === 'B')!.sink;
     for (const close of [1, 2]) shared.push({ payload: { time: 0, close } });
-    shared.push({ payload: { time: 0, close: 3 }, closed: true });
+    shared.push({ payload: { time: 0, close: 3 }, closed: true, sourceAt: 10, receivedAt: 20 });
     shared.push({ payload: { time: 0, close: 4 }, closed: true });
     await vi.waitFor(() => expect(events).toHaveLength(2));
     const frames = [
       { symbol: 'B', payload: { close: 1 }, meta: { first: true } },
-      { symbol: 'B', payload: { close: 3 }, meta: { closed: true } },
+      { symbol: 'B', payload: { close: 3 }, meta: {
+        closed: true, sourceAt: 10, receivedAt: 20, routedAt: expect.any(Number),
+      } },
     ];
     expect(events).toMatchObject([{ strategySessionId: 'one', frames }, { strategySessionId: 'two', frames }]);
     market.close('paper', 'one');

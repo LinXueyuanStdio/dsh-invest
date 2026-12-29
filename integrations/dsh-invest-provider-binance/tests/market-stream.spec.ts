@@ -53,6 +53,20 @@ async function nextFrame(iterator: AsyncIterator<unknown>): Promise<unknown> {
   return result.value;
 }
 
+it('keeps exchange event time separate from the candle close and local receipt', async () => {
+  const socket = new FakeSocket();
+  const driver = await connectBinanceMarketStream(binanceStreams().futures, () => '1')(
+    init([spec('bars', 'BTCUSDT')], socket));
+  socket.open();
+  await driver.ready;
+  const started = Date.now();
+  socket.message('btcusdt@kline_1m', { E: 60200, k: { t: 0, T: 59999, o: '1', h: '2', l: '1', c: '2', x: true } });
+  const frame = await driver.frames[Symbol.asyncIterator]().next();
+  expect(frame.value).toMatchObject({ sourceAt: 60200, closed: true, payload: { closeTime: 59999 } });
+  expect(frame.value.receivedAt).toBeGreaterThanOrEqual(started);
+  await driver.close();
+});
+
 it('合并成组的增量订阅并抵消同一批中取消的频道', async () => {
   const socket = new FakeSocket();
   const connect = connectBinanceMarketStream(binanceStreams().futures, () => '1');

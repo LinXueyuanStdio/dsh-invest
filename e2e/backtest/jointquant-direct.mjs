@@ -43,15 +43,19 @@ def generate_signals(open_1m, high_1m, low_1m, close_1m, volume_1m, quote_volume
   let output = '';
   for (const stream of [client.stdout, client.stderr]) stream.on('data', chunk => { output += chunk; });
   const deadline = Date.now() + 105000;
-  while (client.exitCode === null && Date.now() < deadline && !output.includes('"intents": 1')) await delay(500);
+  while (client.exitCode === null && Date.now() < deadline && !output.includes('"profile":')) await delay(500);
   assert(!output.includes(key));
   assert(output.includes('"intents": 1'), output.slice(-900));
   assert(!output.includes('Cycle failed:'), output.slice(-900));
+  const { profile } = JSON.parse(output.split(/\r?\n/).find(line => line.includes('"profile":')));
+  assert.equal(profile.source_ms + profile.transport_ms + profile.mux_ms + profile.dispatch_ms, profile.close_event_ms);
+  assert(Number.isFinite(profile.consume_ms));
   const view = await host.action('executor.read_snapshot', { executorSessionId, detail: 'full' });
   assert.equal(view.strategies.length, 1);
   assert.equal(view.strategies[0].strategyId, 'standalone');
   const decision = view.strategyReports.find(row => row.kind === 'decision');
   assert.equal(decision?.metrics.find(metric => metric.name === '收线通知')?.value, 1);
+  assert.equal(decision.metrics.find(metric => metric.name === '末帧毫秒')?.value, profile.close_event_ms);
   for (const [name, expected] of [['收线数', 2], ['开盘数', 1], ['补缺数', 0]]) {
     assert.equal(decision.metrics.find(metric => metric.name === name)?.value, expected, name);
   }
@@ -64,6 +68,8 @@ def generate_signals(open_1m, high_1m, low_1m, close_1m, volume_1m, quote_volume
     const closed = frames.filter(frame => frame.meta.closed && frame.payload.time === newest - 60000);
     assert.equal(closed.length, 1);
     assert.equal(closed[0].payload.takerBuyQuoteVolume, 160);
+    const { sourceAt, receivedAt, routedAt } = closed[0].meta;
+    assert(sourceAt > 0 && sourceAt <= receivedAt && receivedAt <= routedAt);
   }
   const database = new DatabaseSync(join(host.workspace, '.dsh/invest/executor-sessions', executorSessionId, 'session.sqlite'),
     { readOnly: true });

@@ -177,6 +177,10 @@ async function dispatchStrategyCall(access: ExecutorAccess, strategySessionId: s
       if (Array.isArray(value['actions'])) return { ...value, actions: value['actions'].filter(visible) };
     }
     if (actionName !== 'executor.list_events') return result;
+    if (input['waitMs']) {
+      if (!await access.current()) throw new ExecutorAccessError(401, 'invalid-executor-key');
+      await linkedView(access, strategySessionId);
+    }
     const page = fields(result);
     const events = page['events'];
     if (!Array.isArray(events)) throw new ExecutorAccessError(500, 'invalid-event-page');
@@ -231,10 +235,13 @@ export async function executorHttp(access: ExecutorAccess, method: string, relat
   if (!operation) throw new ExecutorAccessError(403, 'not-permitted');
   const input: Fields = method === 'POST' ? fields(body) : Object.create(null);
   for (const [key, value] of url.searchParams) {
-    if (method !== 'GET' || !/^(actionId|accountId|query|instrument|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|includeData|include|types|detail|status|name|ticker)$/.test(key)
+    if (method !== 'GET' || !/^(actionId|accountId|query|instrument|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|waitMs|includeData|include|types|detail|status|name|ticker)$/.test(key)
       || Object.hasOwn(input,key)) throw new ExecutorAccessError(400, 'invalid-query');
     if (key === 'query' && operation !== 'read_market') throw new ExecutorAccessError(400, 'invalid-query');
-    input[key] = /^(query|instrument|openOnly|from|to|limit|fromSeq|toSeq|includeData|types|include)$/.test(key)
+    if (key === 'waitMs' && (operation !== 'list_events' || !/^(0|[1-9]\d{0,2}|1000)$/.test(value))) {
+      throw new ExecutorAccessError(400, 'invalid-query');
+    }
+    input[key] = /^(query|instrument|openOnly|from|to|limit|fromSeq|toSeq|waitMs|includeData|types|include)$/.test(key)
       ? JSON.parse(value) : value;
   }
   if (Object.hasOwn(input, 'executorSessionId') && input['executorSessionId'] !== access.executorSessionId) {

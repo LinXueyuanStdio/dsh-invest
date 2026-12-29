@@ -395,6 +395,7 @@ export function connectBinanceMarketStream(
       notify();
     });
     socket.onMessage((text) => {
+      const now = Date.now();
       let payload: unknown;
       try {
         payload = JSON.parse(text) as unknown;
@@ -408,7 +409,6 @@ export function connectBinanceMarketStream(
       const entry = byChannel.get(name);
       const data = recordOf(outer['data']);
       if (entry === undefined || data === undefined) return;
-      const now = Date.now();
       for (const spec of entry.specs) {
         const frame = frameOf(spec, data, stream, now, options);
         if (frame === undefined) continue;
@@ -416,7 +416,10 @@ export function connectBinanceMarketStream(
           kind: 'frame',
           key: spec.key,
           payload: frame.payload,
-          ...(frame.closed === true ? { closed: true } : {}),
+          ...(frame.closed === true ? {
+            closed: true, receivedAt: now,
+            ...(typeof data['E'] === 'number' ? { sourceAt: data['E'] } : {}),
+          } : {}),
         });
       }
     });
