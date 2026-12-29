@@ -1,6 +1,6 @@
 /** US-37：空 tick 的 Turn 也必须有自己的 header/group/process mini rows。 */
 import { expect, test } from '@playwright/test';
-import { appendJsonlSessionEvents, openSeededExecutorSession, openTrading, seedJsonlSession } from '../../support/trading.ts';
+import { appendJsonlSessionEvents, openTrading, persistWorkspaceView, seedJsonlSession } from '../../support/trading.ts';
 
 test.describe.configure({ retries: 0 });
 
@@ -27,7 +27,13 @@ test.describe('US-37 空 tick Turn', () => {
     ];
     await appendJsonlSessionEvents(seeded.executorSessionId, events);
 
-    await openSeededExecutorSession(page, seeded);
+    // 这条故事验证轮次展示，直接恢复已写入的会话，避免目录同步期间再从策略列表逐层进入。
+    await persistWorkspaceView(page, seeded);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await openTrading(page);
+    await expect(page.locator('[data-executor-session-page]')).toHaveAttribute(
+      'data-executor-session-id', seeded.executorSessionId, { timeout: 25_000 },
+    );
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
     await shell.locator('[data-chat-trigger]').click();

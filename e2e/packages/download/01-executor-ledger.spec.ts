@@ -42,8 +42,6 @@ test.describe('US-DL1 全部本地模拟执行器的数据台账入口', () => {
     let manager = await openManager(page);
     // 行是 `listInstallations` + `/executors` 拼出来的；等最后一批（ccxt 长尾）落下来。
     await expect(manager.locator('tr[data-installation="ccxt.okx:spot"]')).toHaveCount(1, { timeout: 90_000 });
-    const rows = await executorRows(page, manager);
-    expect(rows.length).toBeGreaterThan(20);
 
     // `/executors` 的 paper 执行器，只要湖里有可下载的市场，就应该在管理页出现。
     const executors = await lakeJson(page, '/dsh-invest/trading/executors');
@@ -58,11 +56,13 @@ test.describe('US-DL1 全部本地模拟执行器的数据台账入口', () => {
       .filter((executor) => executor.venue !== undefined && executor.marketType !== undefined)
       .filter((executor) => usableKeys.has(`${executor.venue!}:${executor.marketType!}`));
     expect(paper.length).toBeGreaterThan(20);
-    const rowKeys = new Set(rows.map((row) => row.installation));
-    const missing = paper
-      .map((executor) => `${executor.venue!}:${executor.marketType!}`)
-      .filter((key) => !rowKeys.has(key));
-    expect(missing, `管理页缺少这些执行器：${missing.join(', ')}`).toEqual([]);
+    const expectedKeys = paper.map(executor => `${executor.venue!}:${executor.marketType!}`);
+    let rowKeys = new Set<string>();
+    await expect.poll(async () => {
+      rowKeys = new Set((await executorRows(manager)).map(row => row.installation));
+      return expectedKeys.filter(key => !rowKeys.has(key));
+    }, { timeout: 90_000, message: '管理页应显示所有可下载的模拟执行器' }).toEqual([]);
+    expect(rowKeys.size).toBeGreaterThan(20);
     console.info(`[dl1] ${String(paper.length)} paper executors / ${String(rowKeys.size)} market rows`);
 
     // 代表性市场：台账打开、弹窗打开、周期 pill 与市场元数据一致。

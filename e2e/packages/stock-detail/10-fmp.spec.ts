@@ -17,9 +17,41 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { dismissStartupGates, openChartTabs } from '../../support/chart.ts';
-import { clickTab, openDetail, shot } from '../../support/detail.ts';
+import { clickTab, mockDetail, openDetail, shot } from '../../support/detail.ts';
+
+async function expectSubscriptionNotice(page: Page): Promise<void> {
+  const notice = page.getByTestId('stock-detail-empty');
+  await expect(notice).toContainText(/FMP.*HTTP\s*402\b/);
+  await expect(notice).toContainText(/订阅|subscription/i);
+  await expect(page.getByTestId('stock-detail-retry')).toHaveCount(0);
+}
+
+async function checkRestriction(page: Page, section: string): Promise<void> {
+  // FMP 把订阅未覆盖的 402 分类为 not-covered，重试无法解除它。
+  if (await page.getByTestId('stock-detail-empty').isVisible()) {
+    await expectSubscriptionNotice(page);
+    test.skip(true, `FMP ${section} HTTP 402，已显示订阅限制`);
+  }
+  const error = page.getByTestId('stock-detail-error');
+  await expect(error).toBeVisible();
+  await expect(error.getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
+  const status = (await error.innerText()).match(/HTTP\s*(?:429|40[13])\b/)?.[0];
+  if (!status) throw new Error('FMP 错误缺少可识别的上游状态');
+  test.skip(true, `FMP ${section}${status}，已显示错误和重试入口`);
+}
 
 test.describe('US 标的详情 · FMP 美股', () => {
+  test('订阅不含个股新闻时明确提示 HTTP 402', async ({ page }) => {
+    await mockDetail(page, 'news', {
+      ok: false, code: 'not-covered', retryable: false, message: 'FMP 免费订阅不覆盖它(HTTP 402)',
+    }, 404, 'AAPL');
+    await seedFmpSymbol(page, 'AAPL');
+    const panel = await openDetail(page);
+    await expect(panel).toHaveAttribute('data-venue', 'fmp');
+    await clickTab(page, 'news');
+    await expectSubscriptionNotice(page);
+  });
+
   test('真实 AAPL 简况与资讯', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
     test.skip(
@@ -39,13 +71,7 @@ test.describe('US 标的详情 · FMP 美股', () => {
     );
     await expect(outcome).toBeVisible({ timeout: 90_000 });
     if (!(await page.locator('[data-testid="stock-detail-profile"]').isVisible().catch(() => false))) {
-      const error = page.getByTestId('stock-detail-error');
-      await expect(error).toBeVisible();
-      await expect(error).toContainText(/HTTP\s*(?:429|40[123])\b/);
-      await expect(error.getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
-      const status = (await error.innerText()).match(/HTTP\s*(?:429|40[123])\b/)?.[0];
-      if (!status) throw new Error('FMP 错误缺少上游状态');
-      test.skip(true, `FMP 简况${status}，已显示错误和重试入口`);
+      await checkRestriction(page, '简况');
     }
     await expect(panel).toHaveAttribute('data-source', /fmp/i);
     await shot(page, testInfo, 's12-fmp-profile');
@@ -58,13 +84,7 @@ test.describe('US 标的详情 · FMP 美股', () => {
     );
     await expect(newsState.first()).toBeVisible({ timeout: 90_000 });
     if (!(await newsItem.isVisible().catch(() => false))) {
-      const error = page.getByTestId('stock-detail-error');
-      await expect(error).toBeVisible();
-      await expect(error).toContainText(/HTTP\s*(?:429|40[123])\b/);
-      await expect(error.getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
-      const status = (await error.innerText()).match(/HTTP\s*(?:429|40[123])\b/)?.[0];
-      if (!status) throw new Error('FMP 错误缺少上游状态');
-      test.skip(true, `FMP 资讯${status}，已显示错误和重试入口`);
+      await checkRestriction(page, '资讯');
     }
     await expect(newsItem).toBeVisible();
     await shot(page, testInfo, 's12-fmp-news');

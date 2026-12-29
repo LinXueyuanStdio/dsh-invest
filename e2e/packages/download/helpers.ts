@@ -208,18 +208,13 @@ async function loadAllExecutorRows(page: Page, manager: Locator): Promise<void> 
 }
 
 /** 管理页上全部执行器行（去重前；`installation` 是 `venue:marketType`）。 */
-export async function executorRows(page: Page, manager: Locator): Promise<readonly ExecutorRow[]> {
-  const rowLocator = manager.locator('tr.dsh-invest-simulator-row[data-executor]');
-  const count = await rowLocator.count();
-  const rows: ExecutorRow[] = [];
-  for (let index = 0; index < count; index += 1) {
-    const row = rowLocator.nth(index);
-    rows.push({
-      installation: (await row.getAttribute('data-installation')) ?? '',
-      executor: (await row.getAttribute('data-executor')) ?? '',
-    });
-  }
-  return rows;
+export async function executorRows(manager: Locator): Promise<readonly ExecutorRow[]> {
+  // 目录同步会重排行，一次取同一帧的完整列表，避免跨两次渲染拼出缺行的结果。
+  return manager.locator('tr.dsh-invest-simulator-row[data-executor]').evaluateAll(nodes =>
+    nodes.map(row => ({
+      installation: row.getAttribute('data-installation') ?? '',
+      executor: row.getAttribute('data-executor') ?? '',
+    })));
 }
 
 /** 从管理页进入某个执行器（`venue:marketType`）的数据台账。 */

@@ -9,9 +9,10 @@ import { runProviderStory, type ProviderStory } from '../../../../support/provid
 
 const story: ProviderStory = {
   id: 'binance',
+  market: 'spot',
   name: 'Binance',
-  query: 'ETHUSDT',
-  ticker: 'ETHUSDT',
+  query: 'ETH/USDT',
+  ticker: 'ETH/USDT',
 };
 
 test.describe('provider / binance', () => {

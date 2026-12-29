@@ -28,6 +28,8 @@ export interface ProviderStory {
   readonly query?: string;
   /** 结果行的 `data-ticker`;`discover` 的故事可以不写。 */
   readonly ticker?: string;
+  /** 同一 venue 有多个市场时，校验图表持久化的市场并按相同身份探测日线。 */
+  readonly market?: string;
   /**
    * 目录会变的故事(预测市场的榜单每天都不一样):先读一次
    * `/data/<venue>/symbols`,用第一行的 ticker 当检索词。
@@ -322,7 +324,8 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
     try {
       const doc = JSON.parse(await readFile(
         join(workspaceDir(), '.dsh', 'invest', 'charts', slug!, 'chart.json'), 'utf8',
-      )) as { instrument?: { ticker?: string } };
+      )) as { instrument?: { ticker?: string; market?: string } };
+      if (story.market !== undefined && doc.instrument?.market !== story.market) return undefined;
       return doc.instrument?.ticker;
     } catch {
       return undefined;
@@ -344,16 +347,15 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
    */
   if (story.assertBarCount !== false) {
     const instrument = `${story.acceptBarsFrom?.[0] ?? story.id}:${ticker}`;
-    const probe = await page.evaluate(async (value: string) => {
-      const split = value.indexOf(':');
-      const venue = value.slice(0, split);
-      const ticker = value.slice(split + 1);
-      const response = await fetch(`/dsh-invest/router/history?venue=${encodeURIComponent(venue)}&ticker=${encodeURIComponent(ticker)}&timeframe=1d&limit=100`);
+    const probe = await page.evaluate(async ({ venue, ticker, market }) => {
+      const params = new URLSearchParams({ venue, ticker, timeframe: '1d', limit: '100' });
+      if (market !== undefined) params.set('market', market);
+      const response = await fetch(`/dsh-invest/router/history?${params}`);
       // `/router/history` 的成功信封是 `{ ok: true, data: { bars, venue, … } }`。
       const body = await response.json().catch(() => ({})) as { code?: string; message?: string; data?: { bars?: unknown } };
       const bars = body.data?.bars;
       return { status: response.status, code: body.code, message: body.message, bars: Array.isArray(bars) ? bars.length : -1 };
-    }, instrument);
+    }, { venue: story.acceptBarsFrom?.[0] ?? story.id, ticker, market: story.market });
     if (probe.status !== 200) checkUnavailable(`${story.name} 日线`, probe.status, probe);
     // 只断言 200 会放过「一页只回 1 根」—— 那正是回溯分页断掉的样子。
     expect(probe.bars, `${instrument} 的日线少于 2 根`).toBeGreaterThan(1);
