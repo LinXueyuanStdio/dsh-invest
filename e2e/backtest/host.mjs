@@ -140,7 +140,10 @@ export async function paperHost(tls, scriptedModel) {
         await Promise.all(entries.map(entry => unlink(entry.keyFile)));
       }
     }
-    return { workspace, dshHome, close: dispose, restart, sessionRpc, create, provision, action, get origin() { return origin; } };
+    async function openApp(page) {
+      await page.goto(await instance.url, { waitUntil: 'domcontentloaded' });
+    }
+    return { workspace, dshHome, openApp, close: dispose, restart, sessionRpc, create, provision, action, get origin() { return origin; } };
   } catch (error) {
     await close();
     throw error;

@@ -25,6 +25,7 @@ node e2e/backtest/acceptance.mjs
 | `tls.mjs` | 生成临时证书，以 DSH 自带 HTTPS/WSS 重跑以上两组。验证不受信、地址不符和非本机允许地址的明文拒绝。跨地址用回环网段第二源地址 127.0.0.2，无需对公网监听 | 每组独立报告 |
 | `nautilus.mjs` | 启动独立 Python 进程运行 NautilusTrader 的 `LiveNode` 和 `ExecutionClient`。框架风控使用自行提供的报价。单标的示例验证限价挂单、撤单、市价买入、手续费及三类状态报告。外部卖一价 1.26，Paper 成交价 1.25 | `nautilus-report.json` |
 | `jointquant.mjs` | 使用 347 自有行情与策略代码，每 15 分钟推进一轮。第一单已入队时在客户端读取响应正文前中断。等 Paper 订单终结后重启并补查。最后一轮再丢弃本地确认，验证只恢复未决项。按页复核资金流水与现金变化 | `paper-report.json` |
+| `jointquant-ui.mjs` | 独立运行，使用本机 Chrome 和支持直接执行 TypeScript 的 Node.js。从脚本化 Agent 建立的会话进入「策略」页，核对 347 的实例、版本、每笔动作 ID 和受理结果，再切换到「成交历史」逐笔核对成交 ID | `strategy.png`、`strategy-detail.png`、`full.png`、`fills.png` |
 
 控制台打印各报告所在的 `.tmp/backtest/external-*/` 路径。报告保存经过筛选的业务字段，不含认证头。测试检查宿主日志、对话和命令输出，结束时清理会话密钥文件。工作目录仍有宿主端点和会话记录，请只分享经过检查的报告。回环地址测试不覆盖物理网络、防火墙、反向代理或公网证书部署。
 
