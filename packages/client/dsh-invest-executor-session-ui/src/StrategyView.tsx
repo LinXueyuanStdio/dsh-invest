@@ -1,14 +1,16 @@
-import type { ExecutorSessionView, FillView, InboxView, OrderView, StrategyLink, StrategyReportView } from 'dsh-invest-executor-api';
+import type { ExecutorKeyManagement, ExecutorSessionView, FillView, InboxView, OrderView, StrategyLink, StrategyReportView } from 'dsh-invest-executor-api';
 import { useState, type ReactNode } from 'react';
 import { formatChatClock } from './chat-clock.ts';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { modeLabel, orderStatusLabel } from './labels.ts';
 import { CopyValue } from './StrategyCopy.tsx';
+import { StrategyKeys } from './StrategyKeys.tsx';
 import { StrategyGuide } from './StrategyGuide.tsx';
 
 interface StrategyViewProps {
   readonly view: ExecutorSessionView;
   readonly selectedAccountIds?: readonly string[];
+  readonly apiKeys?: ExecutorKeyManagement;
   readonly strategyDocument?: ReactNode;
   readonly automationCard?: ReactNode;
   readonly t?: Translate;
@@ -192,9 +194,10 @@ function Activity({ strategy, receipts, view, t }: {
   );
 }
 
-export function StrategyView({ view, selectedAccountIds = [], strategyDocument, automationCard, t = LOCAL_TRANSLATE }: StrategyViewProps) {
+export function StrategyView({ view, apiKeys, selectedAccountIds = [], strategyDocument, automationCard, t = LOCAL_TRANSLATE }: StrategyViewProps) {
   const [selected, setSelected] = useState<string>();
-  const [guide, setGuide] = useState(false);
+  const [panel, setPanel] = useState<'guide' | 'keys'>();
+  const guide = panel === 'guide';
   const strategies = view.strategies ?? [];
   const current = strategies.find(strategy => strategy.strategySessionId === selected) ?? strategies[0];
   const groups = current ? activityOf(view, selectedAccountIds) : new Map<string, Receipt[]>();
@@ -204,17 +207,20 @@ export function StrategyView({ view, selectedAccountIds = [], strategyDocument, 
       {strategyDocument}
       <header>
         <h3>{t('executor.strategy.linked')}{view.strategies && <span>{strategies.length}</span>}</h3>
-        <button type="button" aria-expanded={guide} onClick={() => setGuide(!guide)}>
+        {apiKeys && <button type="button" data-manage-keys="" aria-expanded={panel === 'keys'}
+          onClick={() => setPanel(panel === 'keys' ? undefined : 'keys')}>{t('executor.keys.title')}</button>}
+        <button type="button" aria-expanded={guide} onClick={() => setPanel(guide ? undefined : 'guide')}>
           {t('executor.strategy.guide')}
         </button>
       </header>
+      {apiKeys && panel === 'keys' && <StrategyKeys key={view.executorSessionId} view={view} api={apiKeys} t={t} />}
       {guide && <StrategyGuide key={view.executorSessionId} view={view} t={t} />}
       {!current ? (
         <div data-strategy-empty="">
           <InstanceIcon />
           <b>{t(view.strategies ? 'executor.strategy.empty' : 'executor.strategy.unavailable')}</b>
           <p>{t('executor.strategy.connect')}</p>
-          {!guide && <CopyValue t={t} label={t('executor.strategy.session')} value={view.executorSessionId} />}
+          {!panel && <CopyValue t={t} label={t('executor.strategy.session')} value={view.executorSessionId} />}
         </div>
       ) : <>
         {filtered && <p>{t('executor.strategy.scope')}</p>}

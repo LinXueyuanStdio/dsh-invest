@@ -396,6 +396,7 @@ export function createExecutorRouteHandler(
         return true;
       }
       const search = new URL(request.url ?? '/', 'http://localhost').search;
+      if (route.endsWith('/api-keys')) response.setHeader('cache-control', 'no-store');
       const reply = await dispatch({
         method: request.method ?? 'GET',
         path: `/dsh-invest${route}${route.includes('?') ? '' : search}`,

@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorJournalFrame, ExecutorSessionCreateInput, ExecutorSessionSummaryView, ExecutorSessionView, OrderForm, OrderFormPreview, OrderFormPreviewRequest } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorKeyManagement, ExecutorApiKey, IssuedExecutorApiKey, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorJournalFrame, ExecutorSessionCreateInput, ExecutorSessionSummaryView, ExecutorSessionView, OrderForm, OrderFormPreview, OrderFormPreviewRequest } from 'dsh-invest-executor-api';
 import { encodeWorkspaceHeader, SESSION_HEADER, WORKSPACE_HEADER } from '../shared/session.ts';
 import { muxExecutorPort, type ExecutorPort } from './mux/port.ts';
 import { withSessionHeader } from './session.ts';
@@ -278,6 +278,24 @@ export function previewExecutorOrder(
 export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {
   return call(`/${encodeURIComponent(executorSessionId)}`, {}, READ_TIMEOUT_MS);
 }
+
+export const executorKeyManagement: ExecutorKeyManagement = {
+  async listApiKeys(executorSessionId) {
+    const result = await call<{ items: ExecutorApiKey[] }>(`/${encodeURIComponent(executorSessionId)}/api-keys`);
+    return result.items;
+  },
+  createApiKey(executorSessionId, name) {
+    return call<IssuedExecutorApiKey>(`/${encodeURIComponent(executorSessionId)}/api-keys`, {
+      method: 'POST', body: JSON.stringify({ action: 'create', name }),
+    });
+  },
+  async deleteApiKey(executorSessionId, keyId) {
+    const result = await call<{ deleted: boolean }>(`/${encodeURIComponent(executorSessionId)}/api-keys`, {
+      method: 'POST', body: JSON.stringify({ action: 'delete', keyId }),
+    });
+    return result.deleted;
+  },
+};
 
 export function readSessionAutomations(sessionId: string): Promise<{ items: AutomationView[] }> {
   return call(`/${encodeURIComponent(sessionId)}/automations`, {}, READ_TIMEOUT_MS);

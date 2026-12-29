@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { randomBytes } from 'node:crypto';
+import { createExecutorKeyStore } from '../../../src/host/trading/executor-keys.ts';
 import type { ActionCall, PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
 import { createMessageAction } from '../../../src/host/trading/executor-messages.ts';
@@ -10,31 +10,43 @@ import { executorAccessFor } from '../../../src/host/trading/executor-access.ts'
 
 it('authenticates only the configured TLS origin and rechecks keys on rotation', async () => {
   const workspace = await mkdtemp(join(tmpdir(), 'executor-access-'));
+  const file = join(workspace, 'executor-keys.sqlite');
+  const keys = createExecutorKeyStore(file);
   try {
-    const keyFile = join(workspace, 'executor.key');
-    const config = join(workspace, 'keys.json');
-    const key = randomBytes(32).toString('hex');
-    await writeFile(keyFile, key);
-    const entry = { workspace, executorSessionId: 'es_one', keyFile, origin: 'https://exec.example' };
-    await writeFile(config, JSON.stringify([entry]));
-    const resolve = executorAccessFor(config, {} as Parameters<typeof executorAccessFor>[1], async root => {
+    const first = keys.create(workspace, 'es_one', 'first');
+    const second = keys.create(workspace, 'es_one', 'second');
+    expect(keys.list(workspace, 'es_one')).toHaveLength(2);
+    expect(keys.list('other', 'es_one')).toHaveLength(0);
+    expect(keys.delete('other', 'es_one', first.keyId)).toBe(false);
+    expect(keys.delete(workspace, 'es_two', first.keyId)).toBe(false);
+    expect(JSON.stringify(keys.list(workspace, 'es_one'))).not.toContain(first.apiKey);
+    keys.close();
+    expect((await readFile(file)).includes(first.apiKey)).toBe(false);
+    const origin = 'https://exec.example';
+    const resolve = executorAccessFor(keys, () => origin, {} as Parameters<typeof executorAccessFor>[2], async root => {
       expect(root).toBe(workspace);
       return {} as ExecutorSessionApi;
     });
-    const headers = { authorization: 'Bearer ' + key, host: 'exec.example' };
+    const headers = { authorization: 'Bearer ' + first.apiKey, host: 'exec.example' };
     const socket = { remoteAddress: '192.0.2.5', encrypted: true };
     await expect(resolve({ headers, socket: { ...socket, encrypted: false } })).rejects.toMatchObject({ status: 401 });
-    for (const change of [{ host: 'another.example' }, { 'x-forwarded-proto': 'https' }, { origin: entry.origin }, { 'x-dsh-invest-workspace': workspace }]) {
+    for (const change of [{ host: 'another.example' }, { 'x-forwarded-proto': 'https' }, { origin }, { 'x-dsh-invest-workspace': workspace }]) {
       await expect(resolve({ headers: { ...headers, ...change }, socket })).rejects.toMatchObject({ status: 401 });
     }
     const access = await resolve({ headers, socket });
     expect(await access.current()).toBe(true);
-    await writeFile(keyFile, randomBytes(32).toString('hex'));
+    const receipt = keys.deliver(first);
+    expect(JSON.stringify(receipt)).not.toContain(first.apiKey);
+    expect(await readFile(receipt.deliveryPath, 'utf8')).toBe(first.apiKey);
+    expect(keys.delete(workspace, 'es_one', first.keyId)).toBe(true);
+    await expect(readFile(receipt.deliveryPath)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await access.current()).toBe(false);
-    await writeFile(keyFile, key);
-    await writeFile(config, JSON.stringify([entry, { ...entry, executorSessionId: 'es_two' }]));
     await expect(resolve({ headers, socket })).rejects.toMatchObject({ status: 401 });
+    expect(keys.resolve(second.apiKey)).toEqual({ workspace, executorSessionId: 'es_one' });
+    expect(keys.list(workspace, 'es_one')).toEqual([{ keyId: second.keyId, name: 'second',
+      suffix: second.suffix, createdAt: second.createdAt }]);
   } finally {
+    keys.close();
     await rm(workspace, { recursive: true, force: true });
   }
 });

@@ -60,3 +60,24 @@ it('passes the agent session through when an agent submits an action', async () 
     name: 'subscribe', actor: 'agent', agentSessionId: 'agent-1', target: { kind: 'compose' },
   });
 });
+
+it('routes key management through the session in the path and never lists the issued secret', async () => {
+  const key = { keyId: 'one', name: 'Example', suffix: 'abcd', createdAt: 1234 };
+  const routes = createExecutorSessionRoutes({
+    ...apiOf([]),
+    async createApiKey(executorSessionId, name) {
+      expect(executorSessionId).toBe('exs_1');
+      expect(name).toBe(key.name);
+      return { ...key, apiKey: 'secret' };
+    },
+    async listApiKeys() { return [key]; },
+    async deleteApiKey(executorSessionId, keyId) { return executorSessionId === 'exs_1' && keyId === key.keyId; },
+  });
+  const path = '/dsh-invest/executor-sessions/exs_1/api-keys';
+  expect(await routes({ method: 'POST', path, body: { action: 'create', name: key.name } }))
+    .toMatchObject({ status: 200, body: { apiKey: 'secret' } });
+  expect(await routes({ method: 'GET', path })).toEqual({ ok: true, status: 200, body: { items: [key] } });
+  expect(await routes({ method: 'POST', path, body: { action: 'delete' } })).toMatchObject({ status: 400 });
+  expect(await routes({ method: 'POST', path, body: { action: 'delete', keyId: 'one' } }))
+    .toMatchObject({ body: { deleted: true } });
+});

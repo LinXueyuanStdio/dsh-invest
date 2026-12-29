@@ -187,6 +187,11 @@ try {
   send({ ch: 'hello', protocol: 2, revision: 'rotation' });
   assert((await call('link', { strategy: strategy('s2') })).ok);
   const rotated = await host.provision(executorSessionId);
+  const keys = await host.action('executor.api_key.list', { executorSessionId });
+  assert.equal(keys.items.length, 2);
+  assert(!JSON.stringify(keys).includes(key) && !JSON.stringify(keys).includes(rotated));
+  await request('/api-keys', undefined, { expected: 403 });
+  await host.revoke(key);
   await until(() => socket.readyState === WebSocket.CLOSED, 'key rotation');
   await request('/link', declaration, { expected: 401 });
   await request('/link', { strategy: strategy('s2') }, { instance: 's2', token: rotated });

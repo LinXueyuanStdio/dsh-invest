@@ -1,7 +1,6 @@
-import { mkdtemp, mkdir, symlink, readFile, writeFile, readdir, unlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, symlink, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startDsh, stopChild } from '../../scripts/e2e/dsh-process.mjs';
 
@@ -35,8 +34,7 @@ export async function paperHost(tls, scriptedModel) {
     name: 'dsh-profile-web', private: true, dependencies, dsh: { profile: { bundles } },
   }));
   await writeFile(join(profile, 'cordis.yml'), '[]\n');
-  const configFile = join(dshHome, 'access.json');
-  const entries = [];
+  const issuedKeys = new Map();
   const secrets = new Set();
   async function verifyLogs() {
     const logs = join(dshHome, 'invest/logs');
@@ -50,7 +48,7 @@ export async function paperHost(tls, scriptedModel) {
       if ([...secrets].some(secret => data.includes(secret))) throw Error('credential in host log');
     }
   }
-  const env = { ...process.env, DSH_INVEST_EXECUTOR_KEYS_FILE: configFile,
+  const env = { ...process.env,
     NODE_OPTIONS: '--import=' + pathToFileURL(join(import.meta.dirname, 'public-feed.mjs')).href };
   if (process.platform === 'win32' && !env.DSH_BIN) {
     env.DSH_BIN = join(dirname(process.execPath), 'node_modules/@deepseek-ai/dsh/lib/bin.js');
@@ -85,8 +83,6 @@ export async function paperHost(tls, scriptedModel) {
     }
     if (!endpoint) throw Error('host endpoint missing');
     ({ origin, token } = endpoint);
-    for (const entry of entries) entry.origin = origin;
-    await writeFile(configFile, JSON.stringify(entries));
   }
   try {
     await launch();
@@ -119,31 +115,28 @@ export async function paperHost(tls, scriptedModel) {
       return payload.result;
     }
     async function provision(executorSessionId) {
-      const keyFile = join(dshHome, executorSessionId + '.key');
-      const key = randomBytes(32).toString('hex');
-      secrets.add(key);
-      await writeFile(keyFile, key, { mode: 0o600 });
-      if (!entries.some(entry => entry.executorSessionId === executorSessionId)) {
-        entries.push({ executorSessionId, workspace, origin, keyFile });
-        await writeFile(configFile, JSON.stringify(entries));
-      }
-      return key;
+      const issued = await action('executor.api_key.create', { executorSessionId, name: 'Paper test' });
+      if (!issued.apiKey || !issued.keyId) throw Error('API key not issued');
+      secrets.add(issued.apiKey);
+      issuedKeys.set(issued.apiKey, { executorSessionId, keyId: issued.keyId });
+      return issued.apiKey;
+    }
+    async function revoke(apiKey) {
+      const entry = issuedKeys.get(apiKey);
+      if (!entry || !(await action('executor.api_key.delete', entry)).deleted) throw Error('API key not revoked');
+      issuedKeys.delete(apiKey);
     }
     async function create(executorSessionId) {
       return action('executor.create', paperOptions(executorSessionId));
     }
     async function dispose() {
-      try {
-        await close();
-        await verifyLogs();
-      } finally {
-        await Promise.all(entries.map(entry => unlink(entry.keyFile)));
-      }
+      await close();
+      await verifyLogs();
     }
     async function openApp(page) {
       await page.goto(await instance.url, { waitUntil: 'domcontentloaded' });
     }
-    return { workspace, dshHome, openApp, close: dispose, restart, sessionRpc, create, provision, action, get origin() { return origin; } };
+    return { workspace, dshHome, openApp, close: dispose, restart, sessionRpc, create, provision, revoke, action, get origin() { return origin; } };
   } catch (error) {
     await close();
     throw error;

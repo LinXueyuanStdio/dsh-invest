@@ -268,6 +268,7 @@ import { deliverTriggerFire } from './host/trading/executor-session-trigger-deli
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
 import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
+import { createExecutorKeyStore } from './host/trading/executor-keys.ts';
 import { accessFailure, executorAccessFor, executorHttp } from './host/trading/executor-access.ts';
 import { createStrategyMarket } from './host/trading/executor-strategy-market.ts';
 import { attachExecutorSocket } from './host/trading/executor-socket.ts';
@@ -3015,6 +3016,7 @@ export function createInvestHandler(
         sendJson(res, 200, failure('action-unknown', `没有这个宿主动作:${name}。`));
         return;
       }
+      if (name === 'executor.api_key.create') res.setHeader('cache-control', 'no-store');
       const invocation = envelope as { args?: unknown; cwd?: unknown; sessionId?: unknown };
       const controller = new AbortController();
       /*
@@ -5500,6 +5502,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       log.warn(`[dsh-invest] 记录策略与会话关系失败:${describeError(error)}`);
     }
   };
+  const executorKeys = createExecutorKeyStore(process.env.VITEST === 'true' ? ':memory:' : join(globalInvestDir(), 'executor-keys.sqlite'));
+  ctx.effect(() => () => executorKeys.close(), 'invest:executor-keys');
   const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi & ExecutorSessionReads> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
@@ -5548,6 +5552,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       async reconcile(executorSessionId) { return (await stackOf(executorSessionId)).reconcile(executorSessionId); },
       async seedPositions(executorSessionId, input) { return await (await stackOf(executorSessionId)).seedPositions(executorSessionId, input); },
+      async createApiKey(executorSessionId, name) {
+        const view = await (await executorApiFor(root, executorSessionId)).snapshot(executorSessionId);
+        const mode = view.accounts[0]?.mode;
+        if (view.executorSessionId !== executorSessionId || !['running', 'created'].includes(view.status)
+          || !mode || mode === 'backtest' || view.accounts.some(account => account.mode !== mode)) {
+          throw new ExecutorApiError('bad-body', 'session unavailable for strategies');
+        }
+        return executorKeys.create(root, executorSessionId, name);
+      },
+      async listApiKeys(executorSessionId) {
+        return executorKeys.list(root, executorSessionId);
+      },
+      async deleteApiKey(executorSessionId, keyId) {
+        return executorKeys.delete(root, executorSessionId, keyId);
+      },
       async report(executorSessionId, participant, report) {
         return (await stackOf(executorSessionId)).host.report(executorSessionId, participant, report);
       },
@@ -6218,6 +6237,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
     ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
   }), {
+    deliverApiKey: executorKeys.deliver,
     automationsFor: (context, id) => automationsFor(context ?? {}, id),
     confirmLiveAutomation: (context, input) => confirmLiveAutomation(agentsService, questionsService, context, input),
   }), 'dsh-invest: executor actions');
@@ -7069,14 +7089,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * 而记录要等 webServer 给出 origin 之后才写得出来。记录路径先留空,等异步
        * 写成功再填 —— dispose 时按它删。
        */
-      const keyConfig = process.env['DSH_INVEST_EXECUTOR_KEYS_FILE'];
-      const executorAccess = keyConfig ? executorAccessFor(keyConfig, hostActions, async workspace => {
+      const executorAccess = executorAccessFor(executorKeys, () => webServer.getOrigin?.(), hostActions, async workspace => {
         const resolved = await resolveWorkspace.resolve({ cwd: workspace });
         if (resolved !== workspace) throw new Error('workspace mismatch');
         return executorSessionsFor({ cwd: workspace });
-      }, sessionTraces.strategy) : undefined;
+      }, sessionTraces.strategy);
       const executorAuth = (request: WebAuthRequestLike): RouteAuth =>
-        executorAccess && authHeaderOf(request, 'authorization')?.startsWith('Bearer ')
+        authHeaderOf(request, 'authorization')?.startsWith('Bearer ')
           && /^\/dsh-invest\/(?:mux$|executor-sessions\/[a-zA-Z0-9_-]+(?:\/[a-z-]+)?$)/.test(request.url.pathname)
           ? 'anonymous' : 'required';
       const token = randomBytes(16).toString('hex');
@@ -7606,9 +7625,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const externalSockets = new Set<() => void>();
           const disposeMux = registerUpgrade?.call(webServer, {
             path: MUX_PATH,
-            auth: executorAccess ? executorAuth : 'required',
+            auth: executorAuth,
             handler(req, socket, head) {
-              if (!executorAccess || req.headers?.['authorization'] === undefined) {
+              if (req.headers?.['authorization'] === undefined) {
                 return browserUpgrade(req, socket, head);
               }
               void executorAccess(req).then(access => {

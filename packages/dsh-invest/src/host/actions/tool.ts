@@ -742,6 +742,10 @@ export function registerInvestActionTool(
     execute: async (args: unknown, exec?: ToolRunContextLike) => {
       const context = actionContextOf(exec);
       const started = Date.now();
+      if (!context.sessionId && typeof args === 'object' && args !== null
+        && String((args as { name?: unknown }).name).trim().startsWith('executor.api_key.')) {
+        return failure('bad-args', 'executor API key management requires a linked Agent session');
+      }
       const result = await invoke(broker, args, context);
       const record = typeof args === 'object' && args !== null ? args as { name?: unknown } : undefined;
       const actionName = typeof record?.name === 'string' ? record.name : '';

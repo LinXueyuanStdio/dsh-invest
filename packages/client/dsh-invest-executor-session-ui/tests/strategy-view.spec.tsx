@@ -213,3 +213,40 @@ it('warns on live sessions and suppresses samples after the session stops', asyn
     expect(page.query('[data-guide-source]')).toBeNull();
   } finally { page.unmount(); }
 });
+
+it('shows a new API key once and confirms removal by key ID without copying the secret to the list', async () => {
+  const base = sessionView();
+  const view = { ...base, accounts: base.accounts.slice(0, 1) };
+  const issued = { name: 'Worker', keyId: 'key-one', createdAt: 1234, suffix: 'abcd', apiKey: 'test-secret-abcd' };
+  const apiKeys = {
+    listApiKeys: vi.fn(async () => []),
+    createApiKey: vi.fn(async () => issued),
+    deleteApiKey: vi.fn(async () => true),
+  };
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const page = mount(<StrategyView view={view} apiKeys={apiKeys} />);
+  const click = (selector: string) => flush(() => (page.query(selector) as HTMLButtonElement).click());
+  try {
+    await click('[data-manage-keys]');
+    expect(apiKeys.listApiKeys).toHaveBeenCalledWith(view.executorSessionId);
+    await flush(() => {
+      const input = page.query('[data-strategy-keys] input')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Worker');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('[data-strategy-keys] button[type="submit"]');
+    expect(apiKeys.createApiKey).toHaveBeenCalledWith(view.executorSessionId, 'Worker');
+    expect(page.query('[data-key-secret] code')?.textContent).toBe(issued.apiKey);
+    expect(page.query('[data-key-row]')?.textContent).not.toContain(issued.apiKey);
+    await click('[data-key-secret] button');
+    expect(writeText).toHaveBeenCalledWith(issued.apiKey);
+    await click('[data-key-secret] button:last-child');
+    expect(page.text()).not.toContain(issued.apiKey);
+    await click('[data-key-delete]');
+    expect(apiKeys.deleteApiKey).not.toHaveBeenCalled();
+    await click('[data-key-delete]');
+    expect(apiKeys.deleteApiKey).toHaveBeenCalledWith(view.executorSessionId, 'key-one');
+    expect(page.query('[data-key-row]')).toBeNull();
+  } finally { page.unmount(); vi.unstubAllGlobals(); }
+});

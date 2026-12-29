@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest, PositionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorKeyManagement, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest, PositionView } from 'dsh-invest-executor-api';
 import { decimalText, type OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { TicketFundingRate, TicketMarkPrice, TicketTicker } from 'dsh-invest-executor-ui';
 import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
@@ -45,6 +45,7 @@ export interface SessionShellProps {
   readonly foldIcon?: ComponentType<{ readonly size?: number }>;
   /** 交易详情里的账户市值曲线卡；宿主渲染（曲线在 core，本包只给它一个位置）。 */
   readonly equityCard?: ReactNode;
+  readonly apiKeys?: ExecutorKeyManagement;
   readonly strategyDocument?: ReactNode;
   readonly automationCard?: ReactNode;
   onDownloadTransactions?(): void;
@@ -274,6 +275,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     />
   ) : activeView === 'strategy' ? (
     <StrategyView
+      apiKeys={props.apiKeys}
       strategyDocument={props.strategyDocument}
       t={t}
       view={view}

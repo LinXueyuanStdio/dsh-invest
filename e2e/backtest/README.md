@@ -31,20 +31,19 @@ node e2e/backtest/acceptance.mjs
 
 ## 连接已有执行会话
 
-宿主启动前将 `DSH_INVEST_EXECUTOR_KEYS_FILE` 指向部署者控制的配置文件。没有配置时不开放策略入口。每个会话一项，工作区和密钥文件使用绝对路径，文件只允许宿主账户读取。示例中的路径和会话 ID 需要替换为本机值。
+用户从执行会话的「策略 → API Key」创建具名密钥，复制创建结果并交给可信进程。每个会话可签发多把。每把密钥可以供多个实例使用，持有者共享账户权限。需要单独撤销的接入方请分别签发。列表仅返回 keyId、名称、尾号和创建时间。宿主在 `$DSH_HOME/invest/executor-keys.sqlite` 中保存校验摘要、工作区和会话范围，无法从列表取回原文。
+
+已绑定的 Agent 可通过 `invest_action` 管理密钥。
 
 ```json
-[{
-  "executorSessionId": "es_demo",
-  "workspace": "D:/work/trading",
-  "origin": "http://127.0.0.1:8080",
-  "keyFile": "D:/secrets/es_demo.key"
-}]
+{"name":"executor.api_key.create","args":{"executorSessionId":"es_demo","name":"research"}}
+{"name":"executor.api_key.list","args":{"executorSessionId":"es_demo"}}
+{"name":"executor.api_key.delete","args":{"executorSessionId":"es_demo","keyId":"<keyId>"}}
 ```
 
-用安全随机数生成器生成至少 32 字节随机值并编码为十六进制，将单行密钥保存在 keyFile 里。部署进程只把该会话的密钥传给可信策略。多个持有者拥有同等账户权限，实例 ID 只用来路由与归因，不提供持有者之间的身份隔离。主机名和端口必须与 origin 一致。明文仅限回环地址。远程需要宿主直接提供 HTTPS/WSS，转发头不会被当作 TLS 证明。
+Agent 收到的 `deliveryPath` 是本机临时交付路径。由本机部署进程直接读取并安全保存，使用后删除。宿主运行时会在五分钟后清理。不要让模型打印、转述或记录密钥。交付超时后应删除无法取回的密钥再签发。外部策略不得通过 Bearer 调用管理接口。删除后原密钥不能再发请求，使用它的 WS 连接会断开。现有持仓、委托和策略绑定不变。轮换时先创建新密钥，再切换客户端，最后删除旧密钥。
 
-策略环境设置 `DSH_INVEST_URL` 为上面的 origin，`EXECUTOR_SESSION_API_KEY` 为密钥内容，`DSH_STRATEGY_SESSION_ID` 为实例 ID。不要将密钥放进命令行、URL 或 action 参数。使用与会话一致的 expectedMode，先核对账户和可用动作。
+REST 和 WS 客户端可自行选取凭据存储方式。宿主仅接受与自身相符的 Host 和端口。明文仅限回环地址，远端需要直接使用 HTTPS/WSS，转发头不能作为 TLS 证明。下方的 CLI 示例通过进程环境传入已签发的密钥 `EXECUTOR_SESSION_API_KEY`、宿主地址 `DSH_INVEST_URL` 与实例 ID `DSH_STRATEGY_SESSION_ID`。不要将密钥放进命令行、URL 或 action 参数。使用与会话一致的 expectedMode，先核对账户和可用动作。
 
 ```sh
 dsh-invest call executor.link --json --args '{"executorSessionId":"es_demo","strategy":{"kind":"strategy","strategySessionId":"s1","strategyId":"example","version":"dev","expectedMode":"paper"}}'
@@ -57,7 +56,7 @@ HTTP 请求使用 `Authorization: Bearer <EXECUTOR_SESSION_API_KEY>` 和 `X-Stra
 
 ## 运行、断线和协同
 
-1. 用户或 Agent 创建执行会话。部署者在宿主上配置密钥映射。外部进程不需要邀请，直接用自己的实例 ID 注册。一个执行会话可以关联多个 Agent 和多个策略。切换 Agent 前先定向解除原关联。相同策略跨会话运行时应另开实例。
+1. 用户或 Agent 创建执行会话。用户或已绑定的 Agent 为接入方签发 API Key。外部进程不需要邀请，直接用自己的实例 ID 注册。一个执行会话可以关联多个 Agent 和多个策略。切换 Agent 前先定向解除原关联。相同策略跨会话运行时应另开实例。
 2. 先读取 `executor.snapshot` 的完整结果。按账户检查环境、`reads`、`positionsComplete`、`observedAt`、可用动作及完整目标。精简快照截断的持仓不能用来推断空仓。当前宿主的工作区与全局执行栈共享关联检查，独立宿主之间没有分布式锁。
 3. 在提交前保存动作 ID 和客户单号。收到 `queued` 后用 `executor.inbox` 指定 `actionId`，可跨状态精确查回执。成交依据是 `executor.orders` 和 `executor.fills`。任何参与者都可能改变余额或撤销挂单。失败后重新获取账户事实，再由策略决定是否发新动作。
 4. 为每个实例保存独立的事件进度。请求 `fromSeq=lastSeq+1`、`toSeq=min(lastSeq+limit,asOfSeq)`，区间两端都包含在内。返回的是范围内的尾页，补读时每段不能超过 limit。逐段确认序号连续，再持久化进度。成交按 fillId 去重，流水按 ledgerEntryId 去重。委托查询遇到订单簿变化时重新开始分页。

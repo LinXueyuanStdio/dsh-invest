@@ -31,8 +31,15 @@ try {
   await first.invoke('executor.unlink', { executorSessionId: otherSessionId, agentSessionId: first.sessionId });
   await first.invoke('executor.link', target);
   console.log('Agent sessions linked');
-  const key = await host.provision(executorSessionId);
+  await first.invoke('executor.api_key.create', { executorSessionId: otherSessionId, name: 'outside' }, true);
+  const receipt = await first.invoke('executor.api_key.create', { ...target, name: 'shared clients' });
+  const issued = JSON.parse(receipt.slice(receipt.indexOf('{'), receipt.lastIndexOf('}') + 1));
+  assert(issued.deliveryPath && issued.keyId && !issued.apiKey);
+  const key = await readFile(issued.deliveryPath, 'utf8');
+  assert(key.startsWith('dsh_es_') && !receipt.includes(key));
   driver.secrets.add(key);
+  const listed = await second.invoke('executor.api_key.list', target);
+  assert(listed.includes(issued.keyId) && !listed.includes(key));
   const bindings = [];
   const conversations = [];
   async function facts() {
@@ -187,6 +194,10 @@ try {
   assert.equal(limited.fills[0].clientOrderId, 'affordable');
   assert.equal(limited.inbox.find(row => row.actionId === 'insufficient').result, 'rejected');
   assert(Number(limited.accounts[0].availableCash) < 25);
+  await first.invoke('executor.link', target);
+  await first.invoke('executor.api_key.delete', { ...target, keyId: issued.keyId });
+  assert.equal((await host.action('executor.api_key.list', target)).items.length, 0);
+  await assert.rejects(readFile(issued.deliveryPath), { code: 'ENOENT' });
   driver.verify();
   const report = join(host.dshHome, 'collaboration-report.json');
   const evidence = JSON.stringify({ bindings, actions: driver.receipts, conversations, deliveries: driver.deliveries, initial: initial.accounts, limited: limited.inbox,

@@ -18,6 +18,7 @@ export const EXECUTOR_SESSION_ROUTES = {
   backtest: '/dsh-invest/executor-sessions/backtest',
   snapshot: '/dsh-invest/executor-sessions/:id',
   actions: '/dsh-invest/executor-sessions/:id/actions',
+  apiKeys: '/dsh-invest/executor-sessions/:id/api-keys',
   history: '/dsh-invest/executor-sessions/:id/history',
 } as const;
 
@@ -31,13 +32,14 @@ function plain(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function routeOf(path: string): { id: string; kind: 'snapshot' | 'actions' | 'history'; query: string } | undefined {
+function routeOf(path: string): { id: string; kind: 'snapshot' | 'actions' | 'history' | 'api-keys'; query: string } | undefined {
   if (!path.startsWith(PREFIX)) return undefined;
   const [rest = '', query = ''] = path.slice(PREFIX.length).split('?', 2);
   const parts = rest.split('/');
   const id = parts[0];
   if (id === undefined || id === '') return undefined;
   if (parts.length === 1) return { id, kind: 'snapshot', query };
+  if (parts.length === 2 && parts[1] === 'api-keys') return { id, kind: 'api-keys', query };
   if (parts.length === 2 && parts[1] === 'actions') return { id, kind: 'actions', query };
   if (parts.length === 2 && parts[1] === 'history') return { id, kind: 'history', query };
   return undefined;
@@ -122,6 +124,25 @@ export function createExecutorSessionRoutes(
     }
     const route = routeOf(request.path);
     if (route === undefined) return fail(404, 'unknown-route', request.path);
+    if (route.kind === 'api-keys') {
+      try {
+        if (request.method === 'GET' && api.listApiKeys) {
+          return { ok: true, status: 200, body: { items: await api.listApiKeys(route.id) } };
+        }
+        if (request.method !== 'POST') return fail(405, 'method-not-allowed', request.method);
+        const body = request.body;
+        if (plain(body) && body['action'] === 'create' && typeof body['name'] === 'string' && api.createApiKey) {
+          return { ok: true, status: 200, body: await api.createApiKey(route.id, body['name']) };
+        }
+        if (plain(body) && body['action'] === 'delete' && typeof body['keyId'] === 'string' && api.deleteApiKey) {
+          return { ok: true, status: 200, body: { deleted: await api.deleteApiKey(route.id, body['keyId']) } };
+        }
+        return fail(400, 'bad-body', 'invalid API key operation');
+      } catch (error) {
+        if (error instanceof ExecutorApiError) return fail(error.code === 'not-found' ? 404 : 400, error.code, error.message);
+        throw error;
+      }
+    }
     const expected = route.kind === 'actions' ? 'POST' : 'GET';
     if (request.method !== expected) return fail(405, 'method-not-allowed', request.method);
     if (route.kind === 'history') {

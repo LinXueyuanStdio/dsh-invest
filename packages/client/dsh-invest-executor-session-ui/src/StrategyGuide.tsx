@@ -46,7 +46,6 @@ export function StrategyGuide({ view, t }: { view: ExecutorSessionView; t: Trans
   const error = !addressValid ? 'badOrigin' : !instanceValid ? 'badInstance'
     : !validPart(strategyId) || !validPart(version) ? 'badVersion' : conflict ? 'conflict' : undefined;
   const sample = error ? '' : connectionSample(transport, origin, executorSessionId, strategy, t('executor.strategy.sample'));
-  const configuration = JSON.stringify([{ executorSessionId, origin, workspace: '/path/to/workspace', keyFile: '/path/to/session.key' }], null, 2);
   return (
     <div data-strategy-guide="">
       <header><b>{t('executor.strategy.target')}</b><strong data-mode={mode}>{modeLabel(t, mode)}</strong>
@@ -60,8 +59,7 @@ export function StrategyGuide({ view, t }: { view: ExecutorSessionView; t: Trans
       <p>{t('executor.strategy.access')}</p>
       <details>
         <summary>{t('executor.strategy.configure')}</summary>
-        <p>{t('executor.strategy.keyFile')}</p>
-        {addressValid && <pre><code>{configuration}</code></pre>}
+        <p>{t('executor.strategy.keyActions')}</p>
         <p>{t('executor.strategy.encryption')}</p>
       </details>
       <section>

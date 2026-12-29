@@ -144,6 +144,7 @@ export const HTTP_ROUTES = [
   { methods: ['POST'], path: '/executor-sessions/:id/reconcile', group: 'executor' },
   { methods: ['POST'], path: '/executor-sessions/:id/subscribe', group: 'executor' },
   { methods: ['POST'], path: '/executor-sessions/:id/unsubscribe', group: 'executor' },
+  { methods: ['GET', 'POST'], path: '/executor-sessions/:id/api-keys', group: 'executor' },
   { methods: ['GET', 'POST'], path: '/executor-sessions/:id/automations', group: 'executor' },
   { methods: ['GET'], path: '/executor-sessions/:id/history', group: 'executor' },
   { methods: ['POST'], path: '/executor-sessions/:id/approvals/:actionId', group: 'executor' },

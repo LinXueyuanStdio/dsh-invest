@@ -51,7 +51,23 @@ import type { StrategyReport } from './strategy-report.ts';
 import type { StrategyRef } from './account-reads.ts';
 import { accountQuery, sessionOrders, sessionFills, sessionLedger, type ExecutorAccountReads, type ExecutorParticipant, type ExecutorParticipantRef } from './account-reads.ts';
 
+export interface ExecutorApiKey {
+  readonly keyId: string;
+  readonly name: string;
+  readonly suffix: string;
+  readonly createdAt: number;
+}
+
+export interface IssuedExecutorApiKey extends ExecutorApiKey {
+  readonly apiKey: string;
+}
+
+export type ExecutorKeyManagement = Required<Pick<ExecutorSessionApi, 'createApiKey' | 'listApiKeys' | 'deleteApiKey'>>;
+
 export interface ExecutorSessionApi extends ExecutorAccountReads {
+  createApiKey?(executorSessionId: string, name: string): Promise<IssuedExecutorApiKey>;
+  listApiKeys?(executorSessionId: string): Promise<readonly ExecutorApiKey[]>;
+  deleteApiKey?(executorSessionId: string, keyId: string): Promise<boolean>;
   snapshot(executorSessionId: string, request?: ExecutorHistoryRequest): Promise<ExecutorSessionView>;
   history(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage>;
   /** 诊断面：读原始事件（已脱敏），按 type 与 seq 收窄。 */

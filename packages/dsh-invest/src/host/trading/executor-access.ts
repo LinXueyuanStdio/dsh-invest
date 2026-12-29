@@ -1,6 +1,5 @@
-import { timingSafeEqual, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { ExecutorKeyStore } from './executor-keys.ts';
 import { strategyLink, strategyRef, strategyReport, type ActionCall, type ExecutorSessionApi } from 'dsh-invest-executor-api';
 import { argKeysOf, type ActionTrace } from '../actions/catalog.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
@@ -39,51 +38,32 @@ export interface ExecutorAccess {
   readonly current: () => Promise<boolean>;
 }
 
-interface KeyEntry {
-  readonly executorSessionId: string;
-  readonly workspace: string;
-  readonly keyFile: string;
-  readonly origin: string;
-}
-
-/** Resolve the workspace from trusted deployment configuration, never from a caller header. */
-async function matchKey(request: AccessRequest, configFile: string): Promise<KeyEntry | undefined> {
+/** Resolve the workspace from the key, never from caller input. */
+async function matchKey(request: AccessRequest, keys: ExecutorKeyStore, getOrigin: () => string | undefined) {
   const headers = request.headers ?? {};
   const authorization = headers['authorization'];
   if (typeof authorization !== 'string' || !/^Bearer [!-~]{32,512}$/.test(authorization)
     || headers['origin'] || headers['x-dsh-invest-workspace'] !== undefined || Object.keys(headers).some(key => key === 'forwarded' || key.startsWith('x-forwarded-'))) return;
-  const supplied = Buffer.from(authorization.slice(7));
-  const entries: KeyEntry[] = JSON.parse(await readFile(configFile, 'utf8'));
-  if (!Array.isArray(entries)) return;
-  const seen = new Set<string>();
-  let match: KeyEntry | undefined;
-  for (const entry of entries) {
-    if (!entry || !isAbsolute(entry.workspace) || !isAbsolute(entry.keyFile) ||
-      !/^[a-zA-Z0-9_-]{1,160}$/.test(entry.executorSessionId) || seen.has(entry.executorSessionId)) return;
-    seen.add(entry.executorSessionId);
-    const secret = Buffer.from((await readFile(entry.keyFile, 'utf8')).trim());
-    if (supplied.length !== secret.length || !timingSafeEqual(supplied, secret)) continue;
-    if (match) return;
-    match = entry;
-  }
-  if (!match || typeof headers['host'] !== 'string') return;
-  const origin = new URL(match.origin);
-  if (origin.origin !== match.origin || headers['host'].toLowerCase() !== origin.host) return;
+  const hostOrigin = getOrigin();
+  if (!hostOrigin || typeof headers['host'] !== 'string') return;
+  const origin = new URL(hostOrigin);
+  if (headers['host'].toLowerCase() !== origin.host) return;
+  const match = keys.resolve(authorization.slice(7));
   if (request.socket?.encrypted === true) return origin.protocol === 'https:' ? match : undefined;
   const local = ['127.0.0.1','::1','::ffff:127.0.0.1','::ffff:7f00:1'].includes(request.socket?.remoteAddress ?? '');
   return local && origin.protocol === 'http:' && ['127.0.0.1','localhost','[::1]'].includes(origin.hostname) ? match : undefined;
 }
 
-export function executorAccessFor(configFile: string, actions: ActionRegistry,
+export function executorAccessFor(keys: ExecutorKeyStore, getOrigin: () => string | undefined, actions: ActionRegistry,
   apiFor: (workspace: string) => Promise<ExecutorSessionApi>, trace?: ExecutorAccess['trace']) {
   return async (request: AccessRequest): Promise<ExecutorAccess> => {
-    const match = await matchKey(request, configFile).catch(() => undefined);
+    const match = await matchKey(request, keys, getOrigin).catch(() => undefined);
     if (!match) throw new ExecutorAccessError(401, 'invalid-executor-key');
     const { workspace, executorSessionId } = match;
     return {
       workspace, executorSessionId, actions, trace, api: await apiFor(workspace),
       async current() {
-        const latest = await matchKey(request, configFile).catch(() => undefined);
+        const latest = await matchKey(request, keys, getOrigin).catch(() => undefined);
         return latest?.executorSessionId === executorSessionId && latest.workspace === workspace;
       },
     };

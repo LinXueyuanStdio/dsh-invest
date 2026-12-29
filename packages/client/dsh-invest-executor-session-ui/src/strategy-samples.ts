@@ -18,18 +18,24 @@ export function connectionSample(transport: Transport, origin: string, executorS
       return `dsh-invest call executor.${operation} --json --args '${input}'
 if ($LASTEXITCODE -ne 0) { throw 'executor.${operation}' }`;
     });
-    return `if (!$env:EXECUTOR_SESSION_API_KEY) { throw 'EXECUTOR_SESSION_API_KEY' }
+    return `$previous = $env:EXECUTOR_SESSION_API_KEY
+try {
+$env:EXECUTOR_SESSION_API_KEY = Read-Host 'API Key' -MaskInput
+if (!$env:EXECUTOR_SESSION_API_KEY) { throw 'API Key' }
 $env:DSH_INVEST_URL = '${origin}'
 $env:DSH_STRATEGY_SESSION_ID = '${strategySessionId}'
 
-${calls.join('\n')}`;
+${calls.join('\n')}
+} finally {
+  $env:EXECUTOR_SESSION_API_KEY = $previous
+}`;
   }
-  const auth = 'key = os.environ["EXECUTOR_SESSION_API_KEY"]';
+  const auth = 'key = getpass.getpass("API Key: ")';
   if (transport === 'WebSocket') {
     const frames = commands.map(([operation, args], index) => ({
       ch: 'call', id: String(index + 1), name: 'executor.' + operation, args: { executorSessionId, ...args },
     }));
-    return `import json, os
+    return `import getpass, json
 from websockets.sync.client import connect
 
 ${auth}
@@ -52,7 +58,7 @@ with connect(url, additional_headers=headers, open_timeout=15) as ws:
   }
   const target = new URL(origin);
   const base = '/dsh-invest/executor-sessions/' + executorSessionId;
-  return `import http.client, json, os
+  return `import getpass, http.client, json
 
 ${auth}
 headers = {

@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorKeyManagement, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
 import { ensureSessionUiStyles, SessionShell, type AgentSessionLink, type ApprovalDecisionError, type OrderChartSubject, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { ensureTicketStyles, type OrderBookLevel } from 'dsh-invest-executor-ticket';
@@ -35,6 +35,7 @@ export interface ExecutorSessionSurfaceProps {
   readonly foldIcon?: import('react').ComponentType<{ readonly size?: number }>;
   /** 交易详情里的账户市值曲线卡；曲线留在 core，会话 UI 只提供位置。 */
   readonly equityCard?: ReactNode;
+  readonly apiKeys?: ExecutorKeyManagement;
   readonly strategyDocument?: ReactNode;
   readonly automationCard?: ReactNode;
   onDownloadTransactions?(): void;

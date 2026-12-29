@@ -8,6 +8,7 @@
  * @module dsh-invest/host/trading/executor-actions
  */
 
+import type { ExecutorKeyStore } from './executor-keys.ts';
 import { strategyRef } from 'dsh-invest-executor-api';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -32,6 +33,7 @@ export interface ExecutorSessionReads {
 export type ExecutorApiFor = (context?: ActionRunContext) => Promise<ExecutorSessionApi & ExecutorSessionReads>;
 
 export interface ExecutorActionOptions {
+  readonly deliverApiKey?: ExecutorKeyStore['deliver'];
   readonly automationsFor?: (context: ActionRunContext | undefined, id: string) => Promise<AutomationControl>;
   readonly confirmLiveAutomation?: (context: ActionRunContext, input: {
     readonly executorSessionId: string;
@@ -429,6 +431,50 @@ export function registerExecutorBridgeActions(
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
   };
+  disposers.push(registry.describe('executor.api_key',
+    '管理当前执行会话的第三方 API Key。可创建多把，分别删除。只把密钥交给可信策略，持有者共享整个会话的操作权限。'));
+  for (const [operation, title, field] of [
+    ['create', '创建具名 API Key，Agent 取得 5 分钟内有效的本机交付路径。让进程直接读取并安全保存，勿将内容输出到对话。', 'name'],
+    ['list', '列出 API Key 名称、ID、尾号和创建时间', undefined],
+    ['delete', '按 keyId 删除一把 API Key，使用该密钥的连接将失效', 'keyId'],
+  ] as const) {
+    add({
+      name: 'executor.api_key.' + operation, title, side: 'host',
+      idempotency: operation === 'list' ? 'pure' : 'mutable',
+      args: {
+        type: 'object', required: field ? ['executorSessionId', field] : ['executorSessionId'],
+        properties: { executorSessionId: { type: 'string' }, ...(field ? { [field]: { type: 'string' } } : {}) },
+      },
+      run: async (args, context) => {
+        const input = objectOf(args, 'args');
+        const executorSessionId = text(input.executorSessionId, 'executorSessionId');
+        const api = await apiFor(context);
+        if (context?.sessionId) {
+          const view = await api.snapshot(executorSessionId);
+          if (view.executorSessionId !== executorSessionId || view.link.status !== 'linked'
+            || !view.link.sessionIds?.includes(context.sessionId)) throw new Error('not-operator');
+        }
+        context?.signal?.throwIfAborted();
+        if (operation === 'list' && api.listApiKeys) return { items: await api.listApiKeys(executorSessionId) };
+        if (operation === 'delete' && api.deleteApiKey) {
+          return { deleted: await api.deleteApiKey(executorSessionId, text(input.keyId, 'keyId')) };
+        }
+        if (operation === 'create' && api.createApiKey && api.deleteApiKey) {
+          if (context?.sessionId && !options.deliverApiKey) throw new Error('key-delivery-unavailable');
+          const key = await api.createApiKey(executorSessionId, text(input.name, 'name'));
+          if (!context?.sessionId) return key;
+          try {
+            return options.deliverApiKey!(key);
+          } catch {
+            await api.deleteApiKey(executorSessionId, key.keyId);
+            throw new Error('key-delivery-failed');
+          }
+        }
+        throw new Error('executor API keys unavailable');
+      },
+    });
+  }
+
   if (options.automationsFor) {
     disposers.push(registry.describe('executor.automation',
       '网格、价格条件单、定投、TWAP 和 VWAP 用 executor.automation.preview 预演。绑定执行会话后用 start 启动、list 查进度、stop 停用。实盘启动要用户确认，每笔订单仍须审批。'));

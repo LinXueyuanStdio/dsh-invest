@@ -58,7 +58,8 @@ export async function agentDriver() {
       const text = reply.content.map(part => part.text).join('');
       const failed = !!reply.is_error || text.includes('失败(');
       receipts.push({ name, action, executorSessionId: args.executorSessionId ?? args.sessionId, actionId: args.actionId, failed });
-      assert.equal(failed, expectFailure, name + ' ' + action + ' ' + text.slice(0, 150));
+      assert.equal(failed, expectFailure, name + ' ' + action + ' ' + (action === 'executor.api_key.create' ? '' : text.slice(0, 150)));
+      return text;
     }
     return { sessionId, invoke };
   }

@@ -11,7 +11,7 @@ import { SessionStrategyDocument } from './components/session-strategy-document.
 import { SessionAutomations } from './components/session-automations.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import type { ExecutorEquityPointView } from './executor-session-api.ts';
-import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, equityStartOf, linkExecutorSession, previewExecutorOrder, readExecutorOrderForm, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
+import { executorKeyManagement, controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, equityStartOf, linkExecutorSession, previewExecutorOrder, readExecutorOrderForm, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { Button, IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ExecutorSessionErrorDialog } from './components/executor-session-error-dialog.tsx';
 import { createBookFeed, createMarketFactsFeed } from './executor-depth.ts';
@@ -894,7 +894,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
       {...(equityError === undefined ? {} : { error: equityError })}
       status={view.status}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} strategyDocument={view.strategyId ? <SessionStrategyDocument
+    />} apiKeys={executorKeyManagement} strategyDocument={view.strategyId ? <SessionStrategyDocument
       key={JSON.stringify([workspace, currentSessionId, executorSessionId, view.strategyId])}
       t={translate} strategyId={view.strategyId}
     /> : undefined} automationCard={<SessionAutomations
