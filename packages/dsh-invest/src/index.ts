@@ -498,6 +498,7 @@ export type { ProviderConfigRegistry } from './host/invest/provider-config.ts';
 export type { EgressFetch, EgressResponse } from './host/feed/egress.ts';
 export type { FetchImpl, FetchJson, FetchJsonInit } from './host/feed/index.ts';
 /** 湖的 `BarPage` 是分页结果 `{ records, nextFrom }`；插件的 `HistoryFacet` 用 `InvestBarPage`（`{ bars }`）。 */
+export type { ContractQuery, ContractReplay, MarginConfig, MarginPoint, ContractReport } from './shared/indicator/contract.ts';
 export type { TradeArchive } from './shared/lake/driver.ts';
 export type { BarSource, BarPage, BarRequest, MarketCalendar, VenueErrorKind } from './host/lake/venues/types.ts';
 export type { VenueRegistry } from './host/lake/venues/registry.ts';
@@ -2823,6 +2824,7 @@ export function createInvestHandler(
             const reply = await runChartBacktest(deps, slug, {
               study: body['study'],
               stage: body['stage'],
+              margin: body['margin'],
               source: body['source'],
               inputs: body['inputs'],
               from: body['from'],
@@ -6954,6 +6956,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         root: investDir(root),
         scriptEngines: hostScriptEngines,
         feed: () => routerFeedFor({ cwd: root }),
+        async contractReplay(venue, query) {
+          const history = investRuntime.historyOf(venue);
+          if (!history?.contractReplay) return undefined;
+          return history.contractReplay(query, await hubPortFor?.(root) ?? hubFallbackPort);
+        },
         async trades(query, range) {
           const recent = async () => {
             const history = investRuntime.historyOf(query.venue);

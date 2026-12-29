@@ -184,3 +184,33 @@ test('footprint without tick size cannot silently settle an empty strategy', asy
     market: { ...market, symbolInfo: { ticker: 'TEST' } },
   })).rejects.toMatchObject({ code: 'data-unavailable', message: expect.stringContaining('mintick') });
 });
+
+test('contract replay settles Pine fills before strategy.equity drives the next reversal', async () => {
+  const prepared = await engine.prepare([
+    '//@version=6', 'strategy("Cross", initial_capital=5)',
+    'if bar_index == 0', '    strategy.entry("Long", strategy.long, qty=10)',
+    'if bar_index == 1 and strategy.equity == 7 and strategy.margin_liquidation_price == 90', '    strategy.entry("Short", strategy.short, qty=2)',
+    'if bar_index == 2 and strategy.grossprofit == 1', '    strategy.close("Short")',
+  ].join('\n'));
+  const fills: number[][] = [];
+  const contract: import('dsh-invest').ContractReplay = {
+    tick: 0.01, currency: 'AVAX',
+    start(capital) {
+      expect(capital).toBe(5);
+      const result = { initialCapital: capital, trades: [{ profit: 1 }, { profit: 2 }],
+        equity: [] as { time: number; value: number }[], contract: { last: { liquidationPrice: 90 } } };
+      return {
+        result: result as ReturnType<typeof contract.start>['result'],
+        advance(time, rows) {
+          fills.push(rows.map(row => row.quantity));
+          result.equity.push({ time, value: 7 });
+          return { quantity: [0, 10, -2, 0][fills.length - 1], equity: 7, wallet: 7, unrealized: 0, entry: 100 } as import('dsh-invest').MarginPoint;
+        },
+      };
+    },
+  };
+  const session = await engine.execute({ prepared, bars: bars.slice(0, 4), mode: 'replay', market: { ...market, contract } });
+  expect(fills).toEqual([[], [10], [-10, -2], [2]]);
+  expect(session.snapshot().strategy?.equity.map(point => point.value)).toEqual([7, 7, 7, 7]);
+  session.stop();
+});

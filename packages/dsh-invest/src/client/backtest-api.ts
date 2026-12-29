@@ -7,6 +7,7 @@
  * @module dsh-invest/client/backtest-api
  */
 
+import type { ContractReport, MarginConfig } from '../shared/indicator/contract.ts';
 import type { ReportMode } from '../shared/document.ts';
 import { withSessionHeader } from './session.ts';
 import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
@@ -64,6 +65,7 @@ export interface ChartBacktestTrade {
 
 /** 一次运行的明细。 */
 export interface ChartBacktestDetail {
+  readonly contract?: ContractReport;
   readonly name: string;
   readonly mode: ReportMode;
   readonly initialCash: number;
@@ -79,6 +81,7 @@ export interface ChartBacktestDetail {
 
 /** 运行入参。 */
 export interface RunChartBacktestInput {
+  readonly margin?: MarginConfig;
   readonly slug: string;
   readonly study: string;
   readonly from?: number;
@@ -239,6 +242,7 @@ export function createBacktestApi(options: BacktestApiOptions = {}): BacktestCli
             ...(input.to === undefined ? {} : { to: input.to }),
             ...(input.stage === undefined ? {} : { stage: input.stage }),
             ...(input.source === undefined ? {} : { source: input.source }),
+            ...(input.margin ? { margin: input.margin } : {}),
             ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
           }),
         },
@@ -268,6 +272,7 @@ export function createBacktestApi(options: BacktestApiOptions = {}): BacktestCli
       return {
         name: typeof body['name'] === 'string' ? body['name'] : run,
         mode: body['mode'] === 'strategy' ? 'strategy' : 'signal',
+        ...(body['contract'] ? { contract: body['contract'] as ContractReport } : {}),
         initialCash: typeof body['initialCash'] === 'number' ? body['initialCash'] : 0,
         scriptHash: typeof body['scriptHash'] === 'string' ? body['scriptHash'] : '',
         metrics: metricsOf(body['metrics']),

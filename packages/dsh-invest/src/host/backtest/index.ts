@@ -27,6 +27,7 @@
 import { createHash } from 'node:crypto';
 import { open, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import type { ContractQuery, ContractReplay, ContractReport } from '../../shared/indicator/contract.ts';
 import type { ActionErrorCode } from '../../shared/actions.ts';
 import type { Report, ReportSource } from '../../shared/document.ts';
 import type {
@@ -94,6 +95,7 @@ interface Bar {
 
 /** `spec.json` 校验后的形状。 */
 interface Spec {
+  readonly margin?: unknown;
   readonly source: string;
   readonly cash: number;
   /** `cash` 是不是 spec 里写出来的;策略脚本自己带初始资金,两处都写就是歧义。 */
@@ -159,6 +161,7 @@ export interface BacktestTrade {
 
 /** 暂存结果:结果文件已写出,报告尚未追加。 */
 export interface StagedBacktest {
+  readonly contract?: ContractReport;
   readonly name: string;
   readonly resultPath: string;
   readonly mode: BacktestMode;
@@ -195,6 +198,7 @@ export interface BacktestCommitResult {
 
 /** 依赖注入面(测试显式传临时目录与替身引擎)。 */
 export interface BacktestDeps {
+  readonly contractReplay?: (venue: string, query: ContractQuery) => Promise<ContractReplay | undefined>;
   /** 工作区根(回测输入与输出都在它下面)。 */
   readonly root: string;
   /** 宿主指标引擎注册表;`pine` 缺席就是 `engine-missing`。 */
@@ -351,6 +355,7 @@ async function readSpec(path: string): Promise<Spec> {
     source,
     cash,
     cashExplicit,
+    ...(raw.margin === undefined ? {} : { margin: raw.margin }),
     ...(raw.series ? { series: raw.series as unknown as ScriptSeries } : {}),
     ...(raw.props ? { props: raw.props } : {}),
     ...(studyId === undefined ? {} : { studyId }),
@@ -632,6 +637,28 @@ async function runEngine(engine: ScriptEngine, spec: Spec, bars: readonly Bar[],
   try {
     const prepared = await engine.prepare(spec.source, { inputs: spec.inputs, props: spec.props });
     if (requireStrategy && prepared.kind !== 'strategy') throw badArgs('回测入口需要 strategy() 声明');
+    const step = velaTimeframeMs(market.timeframe);
+    if (deps.contractReplay && step && series.market && prepared.kind === 'strategy') {
+      try {
+        const contract = await deps.contractReplay(series.venue, {
+          ticker: series.ticker, market: series.market, step, from: bars[0]!.time,
+          to: bars.at(-1)!.time + step, margin: spec.margin,
+        });
+        if (contract) {
+          if (series.chartStyle && series.chartStyle !== 'candles' && series.chartStyle !== 'bars') {
+            throw badArgs('合约结算只接受真实成交 K 线');
+          }
+          if (bars.some((bar, i) => bar.time !== bars[0]!.time + i * step)) {
+            throw actionError('data-unavailable', '合约回测 K 线不连续');
+          }
+          market.contract = contract;
+        }
+      } catch (error) {
+        if ((error as { code?: string }).code === 'bad-args') throw error;
+        throw actionError('data-unavailable', '合约行情不可用 ' + describeError(error));
+      }
+    }
+    if (spec.margin !== undefined && !market.contract) throw badArgs('当前市场不支持合约全仓结算');
     const session = await engine.execute({ prepared, bars, market, mode: 'replay' });
     try {
       return session.snapshot({ fields: ['plots', 'strategy', 'warnings'] });
@@ -877,7 +904,8 @@ function settleStrategy(
       `策略的初始资金必须是正数,收到 ${strategy.initialCapital}`,
     );
   }
-  if (strategy.equity.length !== range.length) {
+  if (strategy.equity.length !== range.length && !(strategy.contract?.risk && strategy.equity.length > 0
+    && strategy.equity.length < range.length)) {
     throw actionError(
       'script-error',
       `策略净值有 ${strategy.equity.length} 个点,但区间里有 ${range.length} 根 K 线`,
@@ -893,7 +921,7 @@ function settleStrategy(
     if (!Number.isFinite(point.value)) {
       throw actionError('script-error', `策略净值的第 ${index + 1} 个点不是有限数`);
     }
-    return { time: point.time, value: round(point.value) };
+    return { time: point.time, value: strategy.contract ? point.value : round(point.value) };
   });
   const trades = strategy.trades.map((trade) => ({
     entryTime: trade.entryTime,
@@ -902,7 +930,7 @@ function settleStrategy(
     exitPrice: round(trade.exitPrice),
     // 带符号:正数做多,负数做空(与策略账本一致)。
     qty: round(trade.size),
-    pnl: round(trade.profit),
+    pnl: strategy.contract ? trade.profit : round(trade.profit),
   }));
   assertNoSameBarTrades(trades);
   return {
@@ -1123,6 +1151,11 @@ export function createBacktest(deps: BacktestDeps): Backtest {
       `${BACKTEST_DIR}/${args.name}/data/`,
     );
     const range = sliceRange(sortedUnique(bars), from, to);
+    // 未设终点的合约预览只结算完整 K 线。显式指定的区间仍须完整覆盖。
+    if (spec.margin !== undefined && spec.series && to === undefined && range.length) {
+      const step = velaTimeframeMs(spec.series.timeframe);
+      if (step && range.at(-1)!.time + step > (deps.now ?? Date.now)()) range.pop();
+    }
     if (range.length === 0) {
       throw badArgs(`数据范围为空:过滤后没有 bar(from=${from ?? '起点'}, to=${to ?? '终点'})`);
     }
@@ -1138,6 +1171,7 @@ export function createBacktest(deps: BacktestDeps): Backtest {
       ? settleSignal(output, range, spec)
       : settleStrategy(output.strategy, range, spec);
     const { equity, trades, metrics } = settlement;
+    const contract = output.strategy?.contract;
     // 有限性门在落盘之前:NaN/±Infinity 会被 JSON.stringify 写成 null,而 chart.json
     // 的文档校验会因此拒绝整份报告 —— 与其写一份坏结果,不如在这里说清楚。
     if (Object.values(metrics).some((value) => !Number.isFinite(value))) {
@@ -1148,15 +1182,16 @@ export function createBacktest(deps: BacktestDeps): Backtest {
     const scriptHash = hashOf(spec.source);
     const source: ReportSource = {
       file: files.join(','),
-      rows: range.length,
+      rows: equity.length,
       from: range[0]!.time,
-      to: range[range.length - 1]!.time,
+      to: equity.at(-1)!.time,
     };
     const resultPath = join(directory, 'result.json');
     await writeResultFile(resultPath, {
       name: args.name,
       mode: settlement.mode,
       initialCash: settlement.initialCash,
+      ...(contract ? { contract } : {}),
       source,
       scriptHash,
       metrics,
@@ -1187,7 +1222,10 @@ export function createBacktest(deps: BacktestDeps): Backtest {
         scriptHash,
         ...(spec.studyId === undefined ? {} : { studyId: spec.studyId }),
         ...(target === undefined ? {} : { chart: target.slug }),
-        warnings: output.warnings ?? [],
+        ...(contract ? { contract } : {}),
+        warnings: [...(output.warnings ?? []), ...(contract?.risk ? [{
+          message: '触及维持保证金，回测终止 ' + new Date(contract.risk.minute).toISOString(),
+        }] : [])],
       },
       target,
     };

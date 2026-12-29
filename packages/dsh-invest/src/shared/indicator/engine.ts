@@ -1,5 +1,6 @@
 /** 脚本插件边界。浏览器直接实现 Vela 端口，宿主按需读取执行会话。 */
 import type { ScriptingEngine, PreparedScript } from '@luxalgo/vela';
+import type { ContractReport, ContractReplay } from './contract.ts';
 import type { ActionSide } from '../actions.ts';
 
 export interface ScriptEngineInfo {
@@ -69,6 +70,7 @@ export interface ScriptStrategyTrade {
  * 是逐 K 线的盯市净值;成交与它同属一个账本,不要拿两边的数字互相推算。
  */
 export interface ScriptStrategyResult {
+  contract?: ContractReport;
   initialCapital: number;
   trades: ScriptStrategyTrade[];
   equity: { time: number; value: number }[];
@@ -99,6 +101,7 @@ export interface ScriptSnapshot {
 }
 
 export interface ScriptMarket {
+  contract?: ContractReplay;
   symbol: string;
   timeframe: string;
   symbolInfo?: Record<string, unknown>;

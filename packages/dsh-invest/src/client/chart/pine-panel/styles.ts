@@ -437,6 +437,13 @@ export const PINE_PANEL_CSS = `
   background: color-mix(in srgb, var(--dsh-pine-accent) 10%, transparent);
   color: var(--dsh-pine-accent);
 }
+.dsh-invest-pine-margin { padding: 7px 0; border-top: 1px solid var(--dsh-pine-line); }
+.dsh-invest-pine-margin-row { display: flex; align-items: end; gap: 6px; margin: 5px 0; }
+.dsh-invest-pine-margin-row label { flex: 1; min-width: 0; font-size: 10px; color: var(--dsh-pine-muted); }
+.dsh-invest-pine-margin-row input { display: block; width: 100%; min-width: 0; margin-top: 3px; }
+.dsh-invest-pine-margin-report { overflow-x: auto; }
+.dsh-invest-pine-margin-report .dsh-invest-pine-trade { margin: 8px 0; }
+.dsh-invest-pine-margin-report .dsh-invest-pine-trade td { padding: 6px 4px; font-size: 9px; }
 .dsh-invest-pine-range-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 4px; }
 .dsh-invest-pine-range-dates .dsh-invest-pine-input { min-width: 0; }
 .dsh-invest-pine-range-error { margin-top: 3px; color: var(--dsh-pine-down); font-size: 9px; }

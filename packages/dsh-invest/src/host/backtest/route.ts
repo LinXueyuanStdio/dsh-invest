@@ -43,6 +43,7 @@ export interface ChartBacktestReply {
 export interface ChartBacktestInput {
   readonly study?: unknown;
   readonly stage?: unknown;
+  readonly margin?: unknown;
   readonly source?: unknown;
   readonly inputs?: unknown;
   readonly props?: unknown;
@@ -241,6 +242,7 @@ export async function runChartBacktest(
         studyId,
         series: { ...doc.instrument, timeframe: doc.timeframe, chartStyle: doc.priceStyle },
         ...(props === undefined ? {} : { props }),
+        ...(input.margin === undefined ? {} : { margin: input.margin }),
         ...(inputs === undefined ? {} : { inputs }),
         ...(from === undefined ? {} : { from }),
         ...(to === undefined ? {} : { to }),
@@ -399,6 +401,7 @@ export async function readChartBacktest(
       name: record['name'],
       mode: record['mode'],
       initialCash: record['initialCash'],
+      ...(record['contract'] ? { contract: record['contract'] } : {}),
       scriptHash: record['scriptHash'],
       metrics: record['metrics'],
       equity: Array.isArray(record['equity']) ? record['equity'] : [],

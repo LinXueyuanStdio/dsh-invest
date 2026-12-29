@@ -77,6 +77,9 @@ export function createHostPineEngine(): ScriptEngine {
         } catch (error) {
           check();
           feed.check();
+          const ctx = feed.contract?.stopped(error);
+          if (ctx) return { pine, ctx, feed };
+          if ((error as { code?: string })?.code === 'bad-args') throw error;
           throw normalizeError(error);
         }
       }
@@ -84,7 +87,10 @@ export function createHostPineEngine(): ScriptEngine {
       const session: ScriptSession = {
         snapshot(select) {
           check();
-          const output = snapshot(state!.ctx, bars, (prepared.token as Program).equityKey, select);
+          const contract = state!.feed.contract?.result();
+          const output = snapshot(state!.ctx, bars, (prepared.token as Program).equityKey,
+            contract ? { ...select, fields: (select?.fields ?? ['plots', 'warnings']).filter(f => f !== 'strategy') } : select);
+          if (contract && (!select?.fields || select.fields.includes('strategy'))) output.strategy = contract;
           if (output.alerts) output.alertConditions = [...state!.feed.conditions];
           return output;
         },

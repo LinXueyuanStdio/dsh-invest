@@ -41,6 +41,7 @@ import { coinmContractSizes } from '../host/coinm-contracts.ts';
 import { connectBinanceMarketStream } from '../host/market-stream.ts';
 import { binanceStreams } from '../host/channels.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from '../host/binance-usdm.ts';
+import { binanceContractReplay } from '../host/contract-market.ts';
 import { tradeArchive } from '../host/trade-archive.ts';
 import { createBinanceSpotLakeDriver } from '../host/binance-spot-lake.ts';
 import { createBinanceDerivativeVolumeLookup } from '../host/binance-usdm.ts';
@@ -238,6 +239,7 @@ function mergedHistory(): HistoryFacet {
       // `bars:history:spot`，场景页看起来只有一家。
       planes: { spot: 'crypto:spot' },
     },
+    contractReplay: binanceContractReplay,
     async recentTrades(ticker, market, port) {
       if (market !== SPOT_MARKET) return undefined;
       const params = new URLSearchParams({ symbol: symbolOfMarket(market, ticker), limit: '1000' });

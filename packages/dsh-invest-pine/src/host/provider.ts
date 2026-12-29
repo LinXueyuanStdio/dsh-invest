@@ -1,5 +1,6 @@
 import type { ScriptBar, ScriptMarket } from 'dsh-invest';
 import type { Context, Indicator, IProvider, ISymbolInfo, Kline, PeriodType } from 'pinets';
+import { contractSession } from './contract.ts';
 import { footprintBuilder } from '../shared/footprint.ts';
 
 type Runtime = typeof import('pinets');
@@ -70,13 +71,15 @@ export function createProvider(runtime: Runtime, market: ScriptMarket, initial: 
       return condition(...args);
     };
   }
+  const contract = market.contract && contractSession(market.contract, initial);
   function forSession(indicator: Indicator) {
     const compiled = indicator.prepare();
     // 转译函数的属性包含 Pine 版本和低周期切片，透传它们。缓存的 Indicator 保持只读。
     const fn = new Proxy(compiled.fn, {
       apply(target, self, args) {
         bind(args[0]);
-        return Reflect.apply(target, self, args);
+        const call = () => Reflect.apply(target, self, args);
+        return contract ? contract.run(args[0], call) : call();
       },
     });
     return new Proxy(indicator, {
@@ -85,7 +88,8 @@ export function createProvider(runtime: Runtime, market: ScriptMarket, initial: 
       },
     });
   }
-  const info = { ticker: main, tickerid: main, ...market.symbolInfo };
+  const info = { ticker: main, tickerid: main, ...market.symbolInfo,
+    ...(market.contract ? { mintick: market.contract.tick, currency: market.contract.currency } : {}) };
   const metadata = new Map<string, Promise<Record<string, unknown>>>();
   function symbolInfo(symbol: string): Promise<Record<string, unknown>> {
     if (symbol === main || symbol === info.ticker || symbol === info.tickerid) return Promise.resolve(info);
@@ -185,7 +189,7 @@ export function createProvider(runtime: Runtime, market: ScriptMarket, initial: 
     },
   };
   return {
-    provider, ticker, forSession, conditions,
+    provider, ticker, forSession, conditions, contract,
     hasSecondary: () => series.size > 0,
     check(ctx?: Context) {
       // 没有 mintick 时 PineTS 在调用 getFootprintData 之前就会告警并返回 na。

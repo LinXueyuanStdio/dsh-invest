@@ -302,6 +302,9 @@ export interface BarPage {
 
 /** 历史 K 线。 */
 export interface HistoryFacet {
+  /** 合约回测按交易所规则取得标记价格、资金费与结算账本。 */
+  contractReplay?(query: import('../indicator/contract.ts').ContractQuery, port: EgressPort):
+    Promise<import('../indicator/contract.ts').ContractReplay | undefined>;
   readonly caps: HistoryCaps;
   fetch(q: HistoryQuery, port: EgressPort): Promise<BarPage>;
   /** 有界的真实逐笔快照。未覆盖该市场时返回 undefined，窗口完整性由回放方核对。 */

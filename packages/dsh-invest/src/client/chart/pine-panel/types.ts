@@ -9,6 +9,7 @@ import type { ChartDocument, Report, Study } from '../../../shared/document.ts';
 
 /** 面板持久化的一个脚本标签。 */
 export interface PineTab {
+  margin?: import('../../../shared/indicator/contract.ts').MarginConfig;
   id: string;
   /** 已经应用到图上的脚本 id;草稿没有。 */
   studyId?: string;
@@ -89,6 +90,7 @@ export interface PineIndicatorRun {
 
 /** 暂存请求。 */
 export interface StagePineRunRequest {
+  margin?: PineTab['margin'];
   study: string;
   source: string;
   inputs: Readonly<Record<string, unknown>>;

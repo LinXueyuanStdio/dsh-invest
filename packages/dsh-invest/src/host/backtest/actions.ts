@@ -163,6 +163,7 @@ function summaryOf(input: {
     mode: typeof input.body.mode === 'string' ? input.body.mode : 'strategy',
     staged: input.body.staged === true || input.staged,
     metrics: metricsOf(input.body.metrics),
+    ...(input.body.contract ? { contract: input.body.contract } : {}),
     scriptHash: typeof input.body.scriptHash === 'string' ? input.body.scriptHash : '',
     reportAppended: input.body.reportAppended === true,
     ...(input.from === undefined ? {} : { from: input.from }),
@@ -226,6 +227,7 @@ function detailOf(
     mode: typeof body.mode === 'string' ? body.mode : 'strategy',
     initialCash: typeof body.initialCash === 'number' ? body.initialCash : undefined,
     metrics: metricsOf(body.metrics),
+    ...(body.contract ? { contract: body.contract } : {}),
     scriptHash: typeof body.scriptHash === 'string' ? body.scriptHash : '',
     ...(typeof body.studyId === 'string' ? { studyId: body.studyId } : {}),
     ...(body.inputs === undefined ? {} : { inputs: body.inputs }),
@@ -303,6 +305,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
 
   /** 启一个后台任务；开始即跑。 */
   function startJob(input: {
+    readonly margin?: Record<string, unknown>;
     readonly context: ActionRunContext;
     readonly chart: string;
     readonly studyId: string;
@@ -330,6 +333,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
           ...(input.staged ? { stage: true, source: input.source } : {}),
           study: input.studyId,
           ...(input.props === undefined ? {} : { props: input.props }),
+          ...(input.margin ? { margin: input.margin } : {}),
           ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
           ...(input.from === undefined ? {} : { from: input.from }),
           ...(input.to === undefined ? {} : { to: input.to }),
@@ -387,6 +391,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
           source: { type: 'string', description: '策略源码；给出时走暂存运行，不修改图' },
           study: { type: 'string', description: '图上已应用的策略指标 id；省略且没有 source 时取最后一条策略' },
           props: { type: 'object', description: '策略声明属性覆盖' },
+          margin: { type: 'object', description: '单向全仓，leverage、takerBps 和 tiers 数组，每档含 cap（结算币）、maintenanceBps、maxLeverage' },
           inputs: { type: 'object', description: '输入参数覆盖；省略时用指标的当前输入' },
           from: { type: ['number', 'string'], description: '开始时间，epoch 毫秒或 ISO 8601' },
           to: { type: ['number', 'string'], description: '结束时间，epoch 毫秒或 ISO 8601' },
@@ -418,6 +423,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
           chart: target.slug,
           studyId,
           ...(source === undefined ? {} : { source }),
+          margin: objectOf(args, 'margin'),
           ...(props ? { props } : {}),
           ...(effectiveInputs === undefined ? {} : { inputs: effectiveInputs }),
           ...(from === undefined ? {} : { from }),

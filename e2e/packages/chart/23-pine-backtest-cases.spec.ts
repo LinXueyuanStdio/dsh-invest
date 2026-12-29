@@ -148,7 +148,8 @@ async function inverseTape(directory: string, days: readonly { day: string }[]) 
   return tape;
 }
 
-async function runFlow(page: Page, panel: Locator, source: string, start: number, end: number, screenshot: string) {
+async function runFlow(page: Page, panel: Locator, source: string, start: number, end: number, screenshot: string,
+  margin?: { leverage: number; takerBps: number; tiers: { cap: number; maintenanceBps: number; maxLeverage: number }[] }) {
   const minute = 60_000;
   await replaceSource(page, panel, source);
   await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
@@ -160,11 +161,20 @@ async function runFlow(page: Page, panel: Locator, source: string, start: number
   await dates.last().fill(utc(end - minute));
   await expect(dates.first()).toHaveValue(utc(start));
   await expect(dates.last()).toHaveValue(utc(end - minute));
+  if (margin) {
+    const field = (name: string) => panel.locator('[data-margin="' + name + '"]');
+    for (const key of ['leverage', 'takerBps'] as const) await field(key).fill(String(margin[key]));
+    for (const [i, tier] of margin.tiers.entries()) {
+      if (i) await panel.locator('.dsh-invest-pine-margin button').first().click();
+      for (const [name, value] of Object.entries(tier)) await field(name).nth(i).fill(String(value));
+    }
+  }
   await page.locator('.dsh-invest-chart-root').screenshot({ path: screenshot });
   const stage = page.waitForResponse(res => res.request().method() === 'POST' && res.url().endsWith('/backtests'), { timeout: 120_000 });
   await runTop(page, panel);
   const reply = await stage;
   expect(reply.request().postDataJSON()).toMatchObject({ source, from: start, to: end - 1 });
+  if (margin) expect(reply.request().postDataJSON().margin).toEqual(margin);
   expect(reply.ok(), await reply.text()).toBe(true);
   const history = panel.getByTestId('pine-history-row');
   await expect(history).toHaveCount(1, { timeout: 40_000 });
@@ -328,6 +338,42 @@ test.describe('Pine 回测面板用例', () => {
     await page.locator('.dsh-invest-chart-root').screenshot({ path: testInfo.outputPath('footprint-trades.png') });
   });
 
+  test('Binance 反向合约触及维持保证金时按标记价格停止，无虚构成交', async ({ page }, testInfo) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width: 1600, height: 1050 });
+    const chart = 'margin-risk-' + Date.now();
+    const start = Date.UTC(2025, 0, 16);
+    const end = start + 90 * 60000;
+    const panel = await openCase(page, { chart, ticker: 'AVAX/USD:AVAX', market: 'inverse-btc', timeframe: '1' });
+    await panel.getByRole('button', { name: /Maximize|最大化/ }).click();
+    const source = [
+      '//@version=6', 'strategy("COIN-M Margin Stop", initial_capital=3.1)',
+      'if bar_index == 0', '    strategy.entry("Long", strategy.long, qty=1000)',
+      'if bar_index == 80', '    strategy.close("Long")',
+    ].join('\n');
+    const margin = { leverage: 100, takerBps: 5, tiers: [{ cap: 2000, maintenanceBps: 50, maxLeverage: 100 }] };
+    const { history, run } = await runFlow(page, panel, source, start, end, testInfo.outputPath('risk-setup.png'), margin);
+    await history.click();
+    await panel.locator('[data-tab="margin"]').click();
+    await expect(panel.getByTestId('pine-result')).toContainText(/维持保证金|maintenance margin reached/);
+    await page.locator('.dsh-invest-chart-root').screenshot({ path: testInfo.outputPath('risk-stop.png') });
+    const report = JSON.parse(await readFile(join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'backtest', run, 'result.json'), 'utf8'));
+    expect(report.contract.risk).toMatchObject({ reason: 'maintenance-margin' });
+    expect(report.contract.last.equity).toBeLessThanOrEqual(report.contract.last.maintenance);
+    expect(report.trades).toEqual([]);
+    expect(report.contract.events.map((e: { kind: string }) => e.kind)).toEqual(['open', 'risk']);
+    const marks = await fetch('https://dapi.binance.com/dapi/v1/markPriceKlines?symbol=AVAXUSD_PERP&interval=1m&startTime='
+      + start + '&endTime=' + (end - 1) + '&limit=90').then(r => r.json()) as number[][];
+    const price = report.contract.events[0].price;
+    const liquidation = 10000 * 1.005 / (3.1 - 10000 / price * 0.0005 + 10000 / price);
+    const index = marks.findIndex((row, i) => i > 0 && Number(row[3]) <= liquidation);
+    expect(index).toBeGreaterThan(0);
+    expect(report.contract.events[0].liquidationPrice).toBeCloseTo(liquidation, 9);
+    expect(report.contract.risk.minute).toBe(marks[index]![0]);
+    expect(report.equity).toHaveLength(index + 1);
+    await writeFile(testInfo.outputPath('risk-report.json'), JSON.stringify(report, null, 2));
+  });
+
   for (const spec of [
     {
       kind: 'spot', label: '', title: 'AVAX Daily Trades', market: 'spot', ticker: 'AVAX/USDT', symbol: 'AVAXUSDT',
@@ -359,6 +405,15 @@ test.describe('Pine 回测面板用例', () => {
     test('Binance ' + spec.label + '跨日逐笔归档从行情湖回放，四次订单流交易与官方分钟线一致', async ({ page }, testInfo) => {
       const { kind, market, title, ticker, symbol, api, firstDay, expectedTicks, checksums } = spec;
       const prefix = kind === 'spot' ? '' : kind + '-';
+      const capital = kind === 'cm' ? 500 : kind === 'um' ? 50000 : 10000000;
+      const hold = kind === 'spot' ? 60 : 500;
+      const margin = kind === 'spot' ? undefined : {
+        leverage: 5, takerBps: 5,
+        tiers: [
+          { cap: kind === 'cm' ? 200 : 10000, maintenanceBps: 50, maxLeverage: 50 },
+          { cap: kind === 'cm' ? 2000 : 1000000, maintenanceBps: 100, maxLeverage: 20 },
+        ],
+      };
       test.setTimeout(240_000);
       await page.setViewportSize({ width: 1600, height: 1050 });
       const chart = 'pine-archive-' + kind + '-' + Date.now();
@@ -369,21 +424,27 @@ test.describe('Pine 回测面板用例', () => {
       await panel.getByRole('button', { name: /Maximize|最大化/ }).click();
       const source = [
         '//@version=6',
-        'strategy("' + title + '", initial_capital=10000000)',
+        'strategy("' + title + '", initial_capital=' + capital + ')',
         'fp = request.footprint(1)',
         'delta = na(fp) ? na : fp.delta()',
         'plot(delta, "Buy volume - sell volume")',
         'if not na(delta) and bar_index % 720 == 0',
-        '    strategy.entry("Flow", delta > 0 ? strategy.long : strategy.short, qty=math.abs(delta))',
-        'if bar_index % 720 == 60',
+        '    strategy.entry("Flow", delta > 0 ? strategy.long : strategy.short, qty='
+          + (kind === 'cm' ? 'math.round(math.abs(delta) * close / 10)' : 'math.abs(delta)') + ')',
+        'if bar_index % 720 == ' + hold,
         '    strategy.close("Flow")',
       ].join('\n');
-      const { history, run } = await runFlow(page, panel, source, start, end, testInfo.outputPath(prefix + 'archive-script.png'));
+      const { history, run } = await runFlow(page, panel, source, start, end, testInfo.outputPath(prefix + 'archive-script.png'), margin);
       await history.click();
       await expect(panel.getByTestId('pine-result')).toContainText(/Equity|净值曲线/);
       await expect(panel.locator('.dsh-invest-pine-result-title')).toHaveText(title);
       const root = page.locator('.dsh-invest-chart-root');
       await root.screenshot({ path: testInfo.outputPath(prefix + 'archive-overview.png') });
+      if (margin) {
+        await panel.locator('[data-tab="margin"]').click();
+        await expect(panel.locator('.dsh-invest-pine-margin-report')).toContainText(symbol);
+        await root.screenshot({ path: testInfo.outputPath(prefix + 'margin.png') });
+      }
       await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Trades|成交/ }).click();
       await expect(panel.locator('.dsh-invest-pine-trade tbody tr')).toHaveCount(4);
       await resizeDrawer(page, panel, 300);
@@ -431,34 +492,89 @@ test.describe('Pine 回测面板用例', () => {
       if (inverse) {
         expect(bars.map(bar => inverse.get(bar[0]!)?.count ?? 0)).toEqual(bars.map(bar => bar[8]));
       }
+      const funding = margin ? await fetch(api + '/fundingRate?symbol=' + symbol + '&startTime=' + start
+        + '&endTime=' + (end - 1) + '&limit=1000').then(r => r.json()) as {
+          fundingTime: number; fundingRate: string; markPrice: string;
+        }[] : [];
+      const marks: number[][] = [];
+      if (margin) {
+        for (let from = start; from < end; from += 1000 * minute) {
+          const url = api + '/markPriceKlines?symbol=' + symbol + '&interval=1m&limit=1000&startTime=' + from
+            + '&endTime=' + (Math.min(end, from + 1000 * minute) - 1);
+          marks.push(...await fetch(url).then(r => r.json()) as number[][]);
+        }
+        expect(marks).toHaveLength(2880);
+        expect(report.contract).toMatchObject({
+          model: kind === 'cm' ? 'inverse' : 'linear', currency: kind === 'cm' ? 'AVAX' : 'USDT',
+          config: margin, parameterSource: 'user', symbol, contractSize: kind === 'cm' ? 10 : 1,
+        });
+        expect(report.contract.events).toHaveLength(12);
+        expect(report.contract.risk).toBeUndefined();
+      }
+      let wallet = capital, fees = 0, netFunding = 0;
       const signals = report.trades.map((trade: { qty: number; pnl: number }, i: number) => {
         const index = i * 720;
         const signal = bars[index]!;
         // COIN-M 第 6、10 列是合约张数，必须使用第 8、11 列的基础币数量。
         const delta = kind === 'cm' ? signal[10]! * 2 - signal[7]! : signal[9]! * 2 - signal[5]!;
         const entry = bars[index + 1]!;
-        const exit = bars[index + 61]!;
+        const exit = bars[index + hold + 1]!;
         const raw = inverse?.get(signal[0]!);
         if (inverse) expect(raw).toBeDefined();
         // 分钟线和逐笔分别截位，买卖差的误差不超过各笔和汇总列的末位之和。
         if (raw) expect(Math.abs(raw.net / 1e8 - delta)).toBeLessThanOrEqual((raw.count + 2) * 1e-8);
-        // PineTS 没有 mincontract 时按 1e-6 步长向零取整。
-        const expectedQty = raw ? Math.trunc(raw.net / 100) / 1e6 : delta;
+        const expectedQty = raw ? Math.round(raw.net / 1e8 * signal[4]! / 10) : delta;
         expect(trade.qty).toBeCloseTo(expectedQty, 6);
-        expect(trade.pnl).toBeCloseTo(expectedQty * (exit[1]! - entry[1]!), 5);
+        const value = (price: number) => kind === 'cm' ? 10 * expectedQty / price : expectedQty * price;
+        const profit = (price: number) => kind === 'cm' ? value(entry[1]!) - value(price) : value(price) - value(entry[1]!);
+        let pnl = profit(exit[1]!);
+        if (margin) {
+          const [opened, paid, closed] = report.contract.events.slice(i * 3, i * 3 + 3);
+          expect([opened.kind, paid.kind, closed.kind]).toEqual(['open', 'funding', 'close']);
+          const mark = Number(marks[index + 1]![1]);
+          expect(opened.mark).toBe(mark);
+          const nominal = Math.abs(value(mark));
+          const threshold = margin.tiers[0]!.cap;
+          expect(opened.initial).toBeCloseTo(nominal / 5, 9);
+          expect(opened.maintenance).toBeCloseTo(Math.min(nominal, threshold) * 0.005
+            + Math.max(0, nominal - threshold) * 0.01, 9);
+          const record = funding.find(row => row.fundingTime > entry[0]! && row.fundingTime < exit[0]!)!;
+          const charge = -value(Number(record.markPrice)) * Number(record.fundingRate);
+          const entryFee = Math.abs(value(entry[1]!)) * 0.0005;
+          const commission = entryFee + Math.abs(value(exit[1]!)) * 0.0005;
+          expect(opened.available).toBeCloseTo(wallet - entryFee + profit(mark) - nominal / 5, 8);
+          expect(paid.time).toBe(record.fundingTime);
+          expect(paid.amount).toBeCloseTo(charge, 9);
+          for (let n = index + 1; n < index + hold + 1; n++) {
+            const balance = wallet - entryFee + profit(Number(marks[n]![4])) + (marks[n]![0]! + minute > record.fundingTime ? charge : 0);
+            expect(report.equity[n].value).toBeCloseTo(balance, 7);
+          }
+          pnl += charge - commission;
+          fees += commission;
+          netFunding += charge;
+          wallet += pnl;
+          expect(closed.wallet).toBeCloseTo(wallet, 8);
+        }
+        expect(trade.pnl).toBeCloseTo(pnl, 6);
         expect(trade).toMatchObject({ entryTime: entry[0], exitTime: exit[0], entryPrice: entry[1], exitPrice: exit[1] });
         return { time: signal[0], delta, expectedQty, ...(raw ? { rawDelta: raw.net / 1e8 } : {}) };
       });
-      const replay = await hostAction('chart.backtest.run', { chart, source, from: start, to: end - 1, waitMs: 60_000 });
+      if (margin) {
+        expect(report.contract.fees).toBeCloseTo(fees, 9);
+        expect(report.contract.funding).toBeCloseTo(netFunding, 9);
+        expect(report.metrics.finalEquity).toBeCloseTo(wallet, 8);
+      }
+      const replay = await hostAction('chart.backtest.run', { chart, source, margin, from: start, to: end - 1, waitMs: 120_000 });
       expect(replay).toMatchObject({ ok: true, result: { status: 'done', run: expect.any(String) } });
       const replayRun = (replay.result as { run: string }).run;
       expect(replayRun).not.toBe(run);
       const repeated = await reportOf(replayRun);
+      expect(repeated.contract).toEqual(report.contract);
       expect(repeated.trades).toEqual(report.trades);
       expect(repeated.equity).toEqual(report.equity);
       expect(await files()).toEqual(archives);
       await writeFile(testInfo.outputPath(prefix + 'archive-report.json'), JSON.stringify({
-        chart, market, ticker, symbol, api, run, replayRun, source, archives, ticks, bars: report.source, signals, trades: report.trades, metrics: report.metrics,
+        chart, market, ticker, symbol, api, run, replayRun, source, archives, ticks, contract: report.contract, bars: report.source, signals, trades: report.trades, metrics: report.metrics,
       }, null, 2));
     });
   }

@@ -4,6 +4,8 @@
  * @module dsh-invest/client/chart/pine-panel/view
  */
 
+import { marketOfKey } from '../../../shared/invest/identity.ts';
+import type { ContractReport } from '../../../shared/indicator/contract.ts';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
 import { PINE_PANEL_SYNC_EVENT, type PinePanelSyncDetail } from './events.ts';
 import type { Report, Study } from '../../../shared/document.ts';
@@ -165,6 +167,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let runElapsed = 0;
   let runError: string | undefined;
   let resultRunId: string | undefined;
+  let derivative: string | undefined;
   let resultTab = 'overview';
   let resultDetail: PineRunDetail | undefined;
   let resultError: string | undefined;
@@ -552,6 +555,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const wrap = el('div', 'dsh-invest-pine-runview');
     const form = el('div', 'dsh-invest-pine-form');
     form.append(renderRange(currentTab));
+    if (derivative && currentTab && prepared?.kind === 'strategy') form.append(renderMargin(currentTab));
     const formHead = el('div', 'dsh-invest-pine-form-head');
     formHead.append(el('span', 't', copy('输入参数', 'Inputs')));
     formHead.append(el('span', 'n', copy(`${schema.length} 项`, `${schema.length} ${schema.length === 1 ? 'field' : 'fields'}`)));
@@ -603,6 +607,49 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const history = renderHistory();
     wrap.append(form, action, history);
     return wrap;
+  }
+
+  function renderMargin(tab: PineTab): HTMLElement {
+    const section = el('div', 'dsh-invest-pine-margin');
+    const inverse = marketOfKey(derivative ?? '')?.contract?.margin === 'inverse';
+    const head = el('div', 'dsh-invest-pine-form-head');
+    head.append(el('span', 't', copy('单向全仓 · 自定参数', 'One-way cross · custom rates')),
+      el('span', 'n', inverse ? copy('币计本金 · 整张', 'Coin balance · contracts') : copy('计价币本金 · 基础币数量', 'Quote balance · base qty')));
+    const draft = tab.margin ?? { leverage: 0, takerBps: 0, tiers: [{ cap: 0, maintenanceBps: 0, maxLeverage: 0 }] };
+    function save() { tab.margin = draft; tab.updatedAt = Date.now(); scheduleSave(); }
+    function field(name: string, key: string, value: number, set: (num: number) => void) {
+      const label = el('label', undefined, name);
+      const input = el('input', 'dsh-invest-pine-input');
+      input.type = 'number';
+      input.step = 'any';
+      input.min = '0';
+      input.dataset.margin = key;
+      input.value = value || key === 'takerBps' ? String(value) : '';
+      input.addEventListener('input', () => { set(input.valueAsNumber); save(); });
+      label.append(input);
+      return label;
+    }
+    const fees = el('div', 'dsh-invest-pine-margin-row');
+    fees.append(field(copy('杠杆倍数', 'Leverage'), 'leverage', draft.leverage, n => draft.leverage = n),
+      field(copy('吃单费率 (bp)', 'Taker fee (bp)'), 'takerBps', draft.takerBps, n => draft.takerBps = n));
+    section.append(head, fees);
+    draft.tiers.forEach((tier, i) => {
+      const row = el('div', 'dsh-invest-pine-margin-row');
+      row.append(field(copy('档位上限 (结算币)', 'Cap (settlement asset)'), 'cap', tier.cap, n => tier.cap = n),
+        field(copy('维持率 (bp)', 'Maintenance (bp)'), 'maintenanceBps', tier.maintenanceBps, n => tier.maintenanceBps = n),
+        field(copy('最高杠杆', 'Max leverage'), 'maxLeverage', tier.maxLeverage, n => tier.maxLeverage = n));
+      const edit = el('button', 'dsh-invest-pine-rtab', i ? '−' : '+');
+      edit.type = 'button';
+      edit.title = i ? copy('移除档位', 'Remove tier') : copy('添加档位', 'Add tier');
+      edit.addEventListener('click', () => {
+        if (i) draft.tiers.splice(i, 1);
+        else draft.tiers.push({ cap: 0, maintenanceBps: 0, maxLeverage: 0 });
+        save(); renderDrawer();
+      });
+      row.append(edit);
+      section.append(row);
+    });
+    return section;
   }
 
   function renderRange(tab: PineTab | undefined): HTMLElement {
@@ -934,15 +981,17 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       ?? tab?.title ?? report?.name ?? copy('回测结果', 'Backtest');
     top.append(back, el('span', 'dsh-invest-pine-result-title', title));
     if (resultDetail !== undefined) {
-      top.append(el('span', 'dsh-invest-pine-result-meta', `${resultDetail.mode} · ${resultDetail.trades.length} 笔`));
+      top.append(el('span', 'dsh-invest-pine-result-meta', resultDetail.mode + ' · ' + resultDetail.trades.length + ' ' + copy('笔', 'trades') + (resultDetail.contract ? ' · ' + resultDetail.contract.currency : '')));
     }
     const tabs = el('div', 'dsh-invest-pine-result-tabs');
     for (const [id, zh, en] of [
       ['overview', '概览', 'Overview'],
+      ['margin', '全仓结算', 'Cross margin'],
       ['performance', '表现', 'Performance'],
       ['trades', '成交', 'Trades'],
       ['settings', '设置', 'Settings'],
     ] as const) {
+      if (id === 'margin' && !resultDetail?.contract) continue;
       const button = el('button', 'dsh-invest-pine-rtab', copy(zh, en));
       button.type = 'button';
       button.dataset.pp = 'result-tab';
@@ -956,7 +1005,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     } else if (resultError !== undefined) {
       scroll.append(el('div', 'dsh-invest-pine-error-text', resultError));
     } else if (resultDetail !== undefined) {
-      if (resultTab === 'overview') scroll.append(resultOverview(resultDetail));
+      if (resultDetail.contract?.risk) {
+        const risk = resultDetail.contract.risk;
+        scroll.append(el('div', 'dsh-invest-pine-range-error', copy('已停止 · 触及维持保证金 ', 'Stopped · maintenance margin reached ')
+          + new Date(risk.minute).toISOString() + ' · ' + resultDetail.contract.last.mark));
+      }
+      if (resultTab === 'margin' && resultDetail.contract) scroll.append(marginReport(resultDetail.contract));
+      else if (resultTab === 'overview') scroll.append(resultOverview(resultDetail));
       else if (resultTab === 'performance') scroll.append(resultPerformance(resultDetail));
       else if (resultTab === 'trades') scroll.append(resultTrades(resultDetail));
       else scroll.append(resultSettings(resultDetail));
@@ -1103,6 +1158,52 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       ${mode === 'dd' ? `<polygon points="0,${zeroY} ${points} ${width},${zeroY}" fill="var(--dsh-pine-down)" opacity=".14"/>` : ''}
       <polyline points="${points}" fill="none" stroke="${mode === 'dd' ? 'var(--dsh-pine-down)' : 'var(--dsh-pine-accent)'}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
     </svg>`;
+  }
+
+  function marginReport(report: ContractReport) {
+    const wrap = el('div', 'dsh-invest-pine-margin-report');
+    const header = el('div', 'dsh-invest-pine-card-head');
+    const { config, currency, last } = report;
+    const num = (val: number) => String(Number(val.toFixed(8)));
+    header.append(el('span', 't', report.symbol + ' · ' + (report.model === 'inverse'
+      ? copy('反向 · 每张 ', 'Inverse · ') + report.contractSize + ' USD' : copy('线性', 'Linear')) + ' · ' + currency),
+      el('span', 's', copy('自定参数', 'User parameters') + ' · ' + config.leverage + '× · ' + config.takerBps + ' bp · ' + report.markSource));
+    wrap.append(header);
+    const stats = el('div', 'dsh-invest-pine-stats is-four');
+    for (const [label, amount] of [
+      [copy('钱包余额', 'Wallet'), last.wallet], [copy('已实现毛利', 'Realized P&L'), report.realized],
+      [copy('手续费', 'Fees'), report.fees], [copy('资金费净额', 'Net funding'), report.funding],
+      [copy('峰值初始保证金', 'Peak initial'), report.peakInitial], [copy('峰值维持保证金', 'Peak maintenance'), report.peakMaintenance],
+      [copy('可用余额', 'Available'), last.available], [copy('权益', 'Equity'), last.equity],
+    ] as const) {
+      const cell = el('div', 'dsh-invest-pine-stat');
+      cell.append(el('div', 'k', label), el('div', 'v', num(amount)));
+      stats.append(cell);
+    }
+    wrap.append(stats);
+    const labels = {
+      open: copy('开仓', 'Open'), close: copy('平仓', 'Close'), risk: copy('风险停止', 'Stopped'), funding: copy('资金费', 'Funding'),
+    };
+    const table = el('table', 'dsh-invest-pine-trade');
+    const head = el('tr');
+    for (const key of ['UTC', copy('事件', 'Event'), copy('仓位', 'Position'), copy('成交/计费价', 'Price'),
+      copy('标记价', 'Mark'), copy('手续费/资金费', 'Fee / funding'), copy('初始', 'Initial'), copy('维持', 'Maint.'),
+      copy('强平价', 'Liq. price'), copy('权益', 'Equity')]) head.append(el('th', undefined, key));
+    table.append(head);
+    for (const event of report.events) {
+      const row = el('tr');
+      for (const value of [new Date(event.time).toISOString().slice(5, 16).replace('T', ' '), labels[event.kind],
+        num(event.quantity), num(event.price), num(event.mark), num(event.amount), num(event.initial),
+        num(event.maintenance), event.liquidationPrice ? num(event.liquidationPrice) : '—', num(event.equity)]) {
+        row.append(el('td', undefined, value));
+      }
+      table.append(row);
+    }
+    wrap.append(table);
+    for (const [index, tier] of config.tiers.entries()) wrap.append(el('div', 'dsh-invest-pine-card-head',
+      copy('档位 ', 'Tier ') + (index + 1) + ' · ≤ ' + tier.cap + ' ' + currency + ' · ' + copy('维持率 ', 'Maintenance ')
+      + tier.maintenanceBps + ' bp · ' + copy('杠杆上限 ', 'Max leverage ') + tier.maxLeverage + '×'));
+    return wrap;
   }
 
   function resultOverview(detail: PineRunDetail): HTMLElement {
@@ -1385,6 +1486,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       const range = rangeOfTab(tab);
       const result = await host.stageRun({
         study: studyId,
+        ...(derivative && tab.margin ? { margin: tab.margin } : {}),
         source,
         inputs: tab.inputs,
         ...(range.from === undefined ? {} : { from: range.from }),
@@ -1713,6 +1815,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   function syncFromSnapshot(snapshot: Awaited<ReturnType<PinePanelHost['snapshot']>>, initial = false): void {
     snapshotStudies = snapshot.studies;
+    const instrument = snapshot.document?.instrument;
+    derivative = marketOfKey(instrument?.market ?? '')?.family === 'perp' ? instrument?.market : undefined;
     const stored = snapshot.panel.tabs;
     const next: PineTab[] = stored.map((tab) => ({ ...tab, inputs: { ...tab.inputs } }));
     const referenced = new Set(next.map((tab) => tab.studyId).filter((id): id is string => id !== undefined));

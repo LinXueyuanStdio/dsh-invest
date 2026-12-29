@@ -23,6 +23,29 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 
 未指定日期时只取近期快照。当日和昨日未发布的部分也需要近期逐笔完全覆盖。历史缺档、校验失败、成交量与 K 线不符都会中止回测。订单流用于生成策略信号，成交撮合仍遵循 Pine 策略的 K 线规则。
 
+## 永续合约全仓结算
+
+在 Pine 面板「运行」里选择已收盘的连续行情，填写杠杆、吃单费率和维持保证金档位。每档上限按结算币填写，费率单位为基点，1 bp 等于 0.01%。用 `chart.backtest.run` 时传入同名 `margin` 对象。例如下面是 AVAXUSD_PERP 回测的**测试参数**，实际回测请按账户和时期填写。
+
+```json
+{
+  "margin": {
+    "leverage": 5,
+    "takerBps": 5,
+    "tiers": [
+      { "cap": 200, "maintenanceBps": 50, "maxLeverage": 50 },
+      { "cap": 2000, "maintenanceBps": 100, "maxLeverage": 20 }
+    ]
+  }
+}
+```
+
+- 单标的、单向全仓，支持做多、做空、加减仓和反手。PineTS 负责固定数量市价单的下一根开盘成交及滑点。请在面板指定手续费，脚本里的 `commission_value` 留空或填 0。当前不支持限价、止损单和收盘立即成交。
+- U 本位的 `initial_capital` 用结算稳定币，`qty` 用基础币。币本位的本金、余额、盈亏和保证金用基础币，`qty` 用整张。反向持仓按调和平均价计成本，毛盈亏等于有符号张数 × 每张美元面值 × (1 / 开仓价 − 1 / 平仓价)。[Binance 合约盈亏](https://www.binance.com/en/support/faq/detail/3a55a23768cb416fb404f06ffedde4b2)
+- 合约规格读取运行时公开的 `exchangeInfo`，历史结算读取 `fundingRate` 和一分钟 `markPriceKlines`。回测不读取账户凭据，不推测历史档位。结果文件的 `contract` 保留了参数、规格、来源和结算事件。标记价缺分钟、常规八小时结算点缺记录或资金费缺计费价时中止。
+- 以标记价计算仓位价值，初始保证金等于仓位价值除以杠杆，维持保证金按各档累进计算。根据钱包余额和浮盈亏跨档求解强平价。[Binance 强平规则](https://www.binance.com/en-AE/support/faq/detail/ceccfcfb4e3a45e3b48b0b1bb1a8ae46)
+- 同毫秒结算先计旧仓，再处理开盘成交。分钟内稍后发生的资金费计入新仓。按分钟检查开盘、资金费和对持仓不利的标记价极值，权益触及维持保证金即停止。报告保留风险分钟和未平仓头寸。分钟行情无法还原极值先后或强平队列，回测不会生成推测的强平成交。
+
 ## 从旧身份升级
 
 核心不再接受 `BINANCEFUTURES:` / `BINANCECOINM:` 与 `.P` 写法。已有工作区用一次性脚本迁移
