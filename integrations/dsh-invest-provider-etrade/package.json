@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-etrade",
   "icon": "icon.svg",
   "description": "E*TRADE · 美股 · OAuth 1.0a。测试与实盘账户，支持限价委托。 | E*TRADE · US stocks · OAuth 1.0a. Test and live accounts with limit orders.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-czce",
   "icon": "icon.svg",
   "description": "郑商所期货与期权的日行情、会员持仓排名；无需 API Key，免费；可选。 | CZCE daily futures and options quotes plus member position rankings; no API key needed, free; optional.",
-  "version": "0.6.14",
+  "version": "0.6.15",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

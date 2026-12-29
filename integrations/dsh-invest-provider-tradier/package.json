@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-tradier",
   "icon": "icon.svg",
   "description": "Tradier · 美股 · 券商令牌。测试与实盘账户，支持限价委托。 | Tradier · US stocks · brokerage token. Test and live accounts with limit orders.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
