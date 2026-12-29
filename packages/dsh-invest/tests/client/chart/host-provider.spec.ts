@@ -564,6 +564,27 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
     });
   });
 
+  it('逐标的时钟用于分钟线，切换同代码市场不继承其交易日', async () => {
+    const time = Date.UTC(2026, 11, 9, 0, 30);
+    const clock = { timezone: 'America/New_York', sessions: [{ open: '09:30', close: '16:00' }] };
+    const provider = createHostProvider('clock-test', async (url) => ({
+      ok: true, status: 200,
+      json: async () => url.includes('/symbol?')
+        ? { ticker: 'TEST', clock }
+        : { bars: [{ time, open: 1, high: 1, low: 1, close: 1 }], asOf: time },
+    }));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    try {
+      provider.noteSymbolFacts('TEST', { ticker: 'TEST', market: 'stock' });
+      await provider.getSymbolInfo!('TEST');
+      expect((await provider.getBars('TEST', '1', {}))[0]).toMatchObject({ sessionDate: '2026-12-08' });
+      provider.noteSymbolFacts('TEST', { ticker: 'TEST', market: 'spot' });
+      expect((await provider.getBars('TEST', '1', {}))[0]).not.toHaveProperty('sessionDate');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('图表保留非十进制整幂的价格步长和独立的计价币', async () => {
     const ticker = 'BTC/USD:BTC';
     const { fetchImpl } = stubFetch({ body: { ticker, type: 'crypto', mintick: 2.5 } });

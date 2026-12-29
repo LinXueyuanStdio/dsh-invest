@@ -117,6 +117,24 @@ describe('paper online market', () => {
     expect(bar?.prevClose).toBe(9.5);
   });
 
+  it('纽约盘中日线只有当天时昨收未知，不把 UTC 日期标签再转成本地前一天', async () => {
+    const clock = { timezone: 'America/New_York', sessions: [{ open: '09:30', close: '16:00' }] };
+    const venue = { ...VENUE, id: 'ny', timeframes: ['1', 'D'], clock } as unknown as Venue;
+    const asOf = Date.UTC(2026, 11, 8, 16);
+    const bar = (time: number, close: number) => ({ time, open: close, high: close, low: close, close });
+    const feed = feedOf({
+      venues: [venue],
+      bars: async query => ({
+        asOf, bars: query.timeframe !== 'D' ? [bar(asOf, 21)] : query.market === 'stock'
+          ? [bar(Date.UTC(2026, 11, 7), 20), bar(Date.UTC(2026, 11, 8), 21)]
+          : [bar(Date.UTC(2026, 11, 8), 21)],
+      }),
+    });
+    const query = { venue: 'ny', marketType: 'stock', exchange: 'ny', ticker: 'TEST' };
+    expect((await onlinePaperBarOf(feed, query))?.prevClose).toBe(20);
+    expect((await onlinePaperBarOf(feed, { ...query, marketType: 'fund' }))?.prevClose).toBeUndefined();
+  });
+
   it('日线读不到时去掉分钟前值，不拿它冒充昨收', async () => {
     const clock = {
       timezone: 'Asia/Shanghai',

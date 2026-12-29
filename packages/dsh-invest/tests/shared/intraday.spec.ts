@@ -2,7 +2,7 @@
  * 5 日分时的窗口：最近 5 场的起止与周期深度。
  */
 import { describe, expect, it } from 'vitest';
-import { intraday5DayTimeframeOf, intraday5DayWindow } from '../../src/shared/invest/intraday.ts';
+import { dailyBarDateOf, intradayCacheKey, intraday5DayTimeframeOf, intraday5DayWindow } from '../../src/shared/invest/intraday.ts';
 
 const A_SHARE = {
   timezone: 'Asia/Shanghai',
@@ -11,6 +11,20 @@ const A_SHARE = {
     { open: '13:00', close: '15:00' },
   ],
 } as const;
+
+it('UTC 零点的日线标签与真实时刻分别读取', () => {
+  expect(dailyBarDateOf(Date.UTC(2026, 11, 9), 'America/New_York')).toBe('2026-12-09');
+  expect(dailyBarDateOf(Date.UTC(2026, 11, 9, 0, 30), 'America/New_York')).toBe('2026-12-08');
+});
+
+it('同代码跨市场或扩展时段不共用分时记录', () => {
+  const subject = { venue: 'demo', ticker: 'BTCUSD', market: 'spot' };
+  const date = '2026-12-08';
+  const key = intradayCacheKey(subject, date);
+  expect(intradayCacheKey({ ...subject, session: 'regular' }, date)).toBe(key);
+  expect(intradayCacheKey({ ...subject, market: 'inverse-btc' }, date)).not.toBe(key);
+  expect(intradayCacheKey({ ...subject, session: 'extended' }, date)).not.toBe(key);
+});
 
 describe('intraday5DayWindow', () => {
   it('默认用 5min，深度按 5 场开市分钟加一小时余量', () => {

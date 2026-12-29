@@ -50,7 +50,7 @@ import {
 } from '../../shared/venue-clock.ts';
 import { openWindows, sessionAt } from '../../shared/venue-session.ts';
 import { instrumentOfVelaSymbol, velaSymbolFacts } from '../../shared/invest/vela-symbol.ts';
-import { splitTickerMarket, velaSymbolOf } from '../../shared/invest/identity.ts';
+import { instrumentRefKey, splitTickerMarket, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { localDateOf } from '../../shared/invest/intraday.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { Timeframe } from '../../shared/invest/timeframe.ts';
@@ -738,6 +738,10 @@ export function createHostProvider(
   /** 目录在这个适配器实例上只读一次(失败不记,下次重试)。 */
   let catalog: SymbolDescriptor[] | undefined;
   let catalogInFlight: Promise<SymbolDescriptor[]> | undefined;
+  // 同一 venue 可能覆盖多个时区。读取过 /symbol 后优先复用该挂牌的时钟。
+  const symbolClocks = new Map<string, VenueClock>();
+  const clockOf = (ref: { ticker: string; market?: string }) =>
+    symbolClocks.get(instrumentRefKey({ venue: venueId, ...ref })) ?? normalizeVenueClock(metaOf(venueId)?.clock);
   /** 逐标的能力缓存：`capabilitiesFor` 是同步的，只能读 `getSymbolInfo` 时存下的值。 */
   const symbolCapabilities = new Map<string, ProviderVenueCapabilities>();
   /** 控制器登记的结构化事实；键是 Vela 交给 provider 的 ticker（可能带市场段）。 */
@@ -817,9 +821,10 @@ export function createHostProvider(
     let windowFrom = range.from;
     let windowTo = range.to;
     let transportLimit = limit;
+    const identity = identityOf(ticker);
     const sessionBar = resolution === '1m' || resolution === '5m';
+    const clock = sessionBar ? clockOf(identity) : undefined;
     if (sessionBar && resolution !== undefined) {
-      const clock = metaOf(venueId)?.clock;
       const session = range.session === 'extended' ? 'extended' : 'regular';
       const barMs = timeframeMs(resolution);
       if (windowFrom === undefined) {
@@ -856,7 +861,6 @@ export function createHostProvider(
      * 标的身份按结构化字段传：venue + 裸 ticker + 市场键 + 资产类型。宿主不再
      * 从 `VENUE:TICKER` 里拆市场，也不必在多市场 venue 上猜默认市场。
      */
-    const identity = identityOf(ticker);
     const url = routerPath
       ? (() => {
         const params = new URLSearchParams({
@@ -909,8 +913,7 @@ export function createHostProvider(
     const mapped = bars.map((bar, index) => barOf(bar, index));
     // 分时的昨收与交易日：1m/5m bar 都带自定义字段，分时 layer 与 barTransform 用它们。
     if (sessionBar) {
-      const clock = normalizeVenueClock(metaOf(venueId)?.clock);
-      const previousClose = await readPreviousCloseOf(venueId, identity.ticker, metaOf(venueId)?.clock, {
+      const previousClose = await readPreviousCloseOf(venueId, identity.ticker, clock, {
         ...(identity.market === undefined ? {} : { market: identity.market }),
         ...(identity.type === undefined ? {} : { type: identity.type }),
       });
@@ -1154,6 +1157,10 @@ export function createHostProvider(
         const answerMarket = typeof raw['market'] === 'string' && raw['market'] !== '' ? raw['market'] : undefined;
         // 目录行没写市场时，用这次请求带出去的那个（宿主已按它筛过）。
         const market = split.market ?? answerMarket;
+        const symbolClock = normalizeVenueClock(raw['clock']);
+        const key = instrumentRefKey({ venue: venueId, market, ticker: bare });
+        if (symbolClock) symbolClocks.set(key, symbolClock);
+        else symbolClocks.delete(key);
         const type = facts?.type
           ?? (typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined);
         if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
@@ -1187,7 +1194,8 @@ export function createHostProvider(
      */
     subscribe(ticker, timeframe, onBar, opts) {
       const meta = metaOf(venueId);
-      const clock = normalizeVenueClock(meta?.clock);
+      const view = identityOf(ticker);
+      const clock = clockOf(view);
       /*
        * Vela 的周期写法（`1` / `60` / `D`）在订阅口要翻成契约写法（`1m` / `1h` / `1d`）：
        * 宿主 Hub 的 `SeriesKey.timeframe` 只认后者，直接把 `60` 发过去会被拒，
@@ -1269,7 +1277,6 @@ export function createHostProvider(
        * 没有时退回 venue 的默认市场。合并后的 venue 同时声明 spot 与 linear/inverse，
        * 按 `marketType` 取会把两者读成同一个市场。
        */
-      const view = identityOf(ticker);
       const identity = marketIdentityIn(meta, view.market)
         ?? (meta === undefined ? undefined : venueMarketOf(meta));
       const off = live.subscribe({

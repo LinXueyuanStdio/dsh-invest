@@ -10,7 +10,7 @@
 import type { VenueClock } from '../venue-clock.ts';
 import { openWindows, recentSessions } from '../venue-session.ts';
 import { timeframeMsOf } from '../timeframe.ts';
-import type { ContractSpec, MarketFamily } from './identity.ts';
+import { instrumentRefKey, type ContractSpec, type MarketFamily } from './identity.ts';
 
 /**
  * 分时的 Vela `priceStyle`；模式就是「这个画法 + 1 分钟周期」。
@@ -372,7 +372,7 @@ export function intradayFactsOf(series: IntradaySeries): IntradayFacts {
  * @returns localStorage 键。
  */
 export function intradayCacheKey(subject: IntradaySubject, sessionDate: string): string {
-  return `dsh-invest:intraday:v1:${subject.venue}:${subject.ticker}:${sessionDate}`;
+  return ['dsh-invest:intraday', instrumentRefKey(subject), subject.session ?? 'regular', sessionDate].join('\0');
 }
 
 const LOCAL_DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
@@ -395,4 +395,28 @@ export function localDateOf(time: number, timezone: string): string {
     LOCAL_DATE_FORMATTERS.set(timezone, formatter);
   }
   return formatter.format(time);
+}
+/** UTC 零点的日线时间是交易日标签。其他日线用实际开盘或收盘时刻。 */
+export function dailyBarDateOf(time: number, timezone = 'UTC'): string {
+  return time % 86_400_000 === 0 ? new Date(time).toISOString().slice(0, 10) : localDateOf(time, timezone);
+}
+
+/** 图表取最近展示场的前一场。撮合以分钟 bar 的日期为准，涵盖开盘前集合竞价。 */
+export function previousSessionDateOf(clock: VenueClock, now: number, minuteDate?: string): string | undefined {
+  const sessions = recentSessions(clock, now, 2);
+  const date = minuteDate ?? sessions.at(-1)?.date;
+  if (!date) return undefined;
+  return sessions.reverse().find(session => session.date < date)?.date;
+}
+
+/** 必须精确命中交易日，缺行时不能挪用更旧的价格。 */
+export function dailyBarForDate<T extends { time: number; close: number }>(
+  bars: readonly T[], timezone: string, date: string,
+): T | undefined {
+  for (let index = bars.length - 1; index >= 0; index--) {
+    const bar = bars[index]!;
+    if (Number.isFinite(bar.close) && Number.isFinite(new Date(bar.time).getTime())
+      && dailyBarDateOf(bar.time, timezone) === date) return bar;
+  }
+  return undefined;
 }

@@ -35,7 +35,7 @@ import type { FeedBar, HostFeed, Venue } from '../feed/index.ts';
 import { openWindows, sessionAt } from '../feed/session.ts';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
-import { pointsOfBars, vwapOf } from '../../shared/invest/intraday.ts';
+import { dailyBarDateOf, localDateOf, pointsOfBars, vwapOf } from '../../shared/invest/intraday.ts';
 import type { VenueClock } from '../../shared/venue-clock.ts';
 import type { CatalogHit, CatalogLookup } from '../../shared/invest/catalog.ts';
 import type {
@@ -170,18 +170,6 @@ function tradingDayOf(time: number): number {
 }
 
 /**
- * bar 时间 → 日期。
- *
- * 日线 bar 按约定标在**交易日的 UTC 零点**(腾讯/东财/FMP 都是这样),所以 UTC
- * 日期就是它标的交易日;分钟 bar 落在场内,用它在 venue 当地的日期。
- * @param time - epoch ms。
- * @returns `YYYY-MM-DD`。
- */
-function utcDateOf(time: number): string {
-  return new Date(time).toISOString().slice(0, 10);
-}
-
-/**
  * 分钟 bar 属于哪个交易日。
  *
  * 已经有「最近一场」时先用它(绝大多数 bar 都落在里面,省掉一次窗口展开);
@@ -197,7 +185,7 @@ function minuteSessionDateOf(
   time: number,
 ): string {
   if (session !== undefined && time >= session.start && time <= session.end) return session.date;
-  return sessionAt(clock, time)?.date ?? utcDateOf(time);
+  return sessionAt(clock, time)?.date ?? localDateOf(time, 'UTC');
 }
 
 /**
@@ -642,10 +630,8 @@ async function quoteOf(
    * 一律取倒数第二根会把今天和昨天的涨幅加在一起 —— A 股自选的涨幅就是这么错的。
    */
   const quoteBars = quoteBar === undefined ? [] : intradayBars;
-  const priceDate = quoteBar === undefined
-    ? utcDateOf(lastDaily.time)
-    : minuteSessionDateOf(clock, session, quoteBar.time);
-  const dailyDate = utcDateOf(lastDaily.time);
+  const dailyDate = dailyBarDateOf(lastDaily.time, clock?.timezone);
+  const priceDate = quoteBar === undefined ? dailyDate : minuteSessionDateOf(clock, session, quoteBar.time);
   const sessionBars = useMinuteFactsOf(clock, session, quoteBars, priceDate, dailyDate)
     ? quoteBars.filter((bar) => minuteSessionDateOf(clock, session, bar.time) === priceDate)
     : [];

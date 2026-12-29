@@ -13,8 +13,10 @@
  */
 
 import type { FeedBar, FeedQuery, FeedResult, HostFeed, Venue, VenueSymbol } from '../feed/index.ts';
+import { instrumentRefKey } from '../../shared/invest/identity.ts';
+import { dailyBarForDate, localDateOf, previousSessionDateOf } from '../../shared/invest/intraday.ts';
 import { velaTimeframe, velaTimeframeMs } from '../../shared/invest/timeframe.ts';
-import { normalizeVenueClock, type VenueClock } from '../../shared/venue-clock.ts';
+import { normalizeVenueClock, velaSessionOf, type VenueClock } from '../../shared/venue-clock.ts';
 import { auctionAt, nextOpenAt, openWindows, sessionAt } from '../../shared/venue-session.ts';
 import type { PaperBar, PaperBarQuery, PaperInstrument, PaperInstrumentQuery, PaperMarketRef, PaperMarketSession } from './executors.ts';
 
@@ -54,15 +56,6 @@ export function paperBarFromQuote(bar: PaperBar | undefined, quote: PaperQuote):
 /** 上一交易日收盘价缓存；同一交易日内不重复读日线。按 feed 实例隔离，换设置就重算。 */
 const PREV_CLOSE_CACHE = new WeakMap<PaperOnlineFeed, Map<string, number>>();
 const PREV_CLOSE_CACHE_LIMIT = 512;
-
-/** 本地日期键（`YYYY-MM-DD`）；不依赖宿主进程时区。 */
-function localDayKey(time: number, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date(time));
-  const value = (type: 'year' | 'month' | 'day'): string => parts.find((part) => part.type === type)?.value ?? '';
-  return `${value('year')}-${value('month')}-${value('day')}`;
-}
 
 /** 这里真正用到的宿主行情面；测试替身只需要这三个成员。 */
 export type PaperOnlineFeed = Pick<HostFeed, 'bars'> & {
@@ -214,29 +207,31 @@ async function previousDailyCloseOf(
   const venue = feed.venues?.find((entry) => entry.id === query.venue);
   if (venue === undefined || !venue.timeframes.includes('D')) return undefined;
   const timeZone = clock.timezone;
-  const day = localDayKey(bar.at, timeZone);
+  const day = localDateOf(bar.at, timeZone);
   let cache = PREV_CLOSE_CACHE.get(feed);
   if (cache === undefined) {
     cache = new Map<string, number>();
     PREV_CLOSE_CACHE.set(feed, cache);
   }
-  const cacheKey = `${query.venue}\u0000${query.marketType}\u0000${query.ticker}\u0000${day}`;
+  const ticker = onlinePaperTickerOf(query.ticker);
+  const cacheKey = instrumentRefKey({ venue: query.venue, market: query.marketType, ticker }) + '\0' + day;
   const cached = cache.get(cacheKey);
   if (cached !== undefined) return cached;
+  // 连续市场没有交易场划分，保持按相邻自然日读取日线。
+  const date = velaSessionOf(clock).session === '24x7'
+    ? new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10)
+    : previousSessionDateOf(clock, bar.at, day);
+  if (!date) return undefined;
   const daily = await feed.bars({
     venue: query.venue,
-    ticker: onlinePaperTickerOf(query.ticker),
+    ticker,
     market: query.marketType,
     timeframe: 'D',
     limit: 2,
     online: true,
   }).catch(() => undefined);
   if (daily === undefined || daily.stale === true) return undefined;
-  const last = daily.bars.at(-1);
-  if (last === undefined) return undefined;
-  const sameDay = localDayKey(last.time, timeZone) === day;
-  const previous = sameDay ? daily.bars.at(-2) : last;
-  const close = previous?.close;
+  const close = dailyBarForDate(daily.bars, timeZone, date)?.close;
   if (close === undefined || !Number.isFinite(close) || close <= 0) return undefined;
   if (cache.size >= PREV_CLOSE_CACHE_LIMIT) {
     const oldest = cache.keys().next().value;
