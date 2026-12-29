@@ -20,7 +20,7 @@ import type { FeedBar } from '../feed/index.ts';
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { foldTriggers, type TriggerState } from './executor-session-triggers.ts';
 import { foldScripts, type SessionScript } from './executor-session-scripts.ts';
-import { bindingOf, readBinding, type BindingState } from './script-binding.ts';
+import { pineBindingOf, readBinding, type BindingState } from './script-binding.ts';
 
 /** 一条 feed 的行情身份；全部是结构化字段。 */
 export interface PineFeedQuery {
@@ -185,7 +185,7 @@ export function createPineSignalWatch(deps: PineSignalWatchDeps): PineSignalWatc
     if (attached.closed || !feed.triggers.has(triggerId) || feed.disabled.has(triggerId)
       || !state?.armed || state.closed || state.definition?.kind !== 'market.pine') return;
     const params = state.definition.params;
-    const binding = bindingOf(params.binding);
+    const binding = pineBindingOf(params);
     const script = attached.scripts.get(String(params.scriptId));
     if (!script || !binding) return;
     const last = attached.baselines.get(triggerId) ?? feed.latest;
@@ -398,7 +398,7 @@ export function createPineSignalWatch(deps: PineSignalWatchDeps): PineSignalWatc
         degrade(attached, 'script-missing', `pine:${state.triggerId}`, 'script-missing');
         continue;
       }
-      if (!bindingOf(params.binding)) {
+      if (!pineBindingOf(params)) {
         degrade(attached, 'binding', 'pine:' + state.triggerId, '缺少有效 binding，请重新绑定输出');
         continue;
       }

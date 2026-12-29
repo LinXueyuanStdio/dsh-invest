@@ -19,6 +19,18 @@ export function bindingOf(raw: unknown): SignalBinding | undefined {
   }
 }
 
+/**
+ * 从 `market.pine` 触发器的 params 读绑定。
+ *
+ * 升级前的 trigger/defined 只存了 `plot`，语义是「正多负空零平，只在切换时触发」，
+ * 正好对应 position。旧事件不补写 binding，但也不能被判成缺绑定而静默停用。
+ */
+export function pineBindingOf(params: Readonly<Record<string, unknown>>): SignalBinding | undefined {
+  if (params['binding'] !== undefined) return bindingOf(params['binding']);
+  const plot = params['plot'];
+  return typeof plot === 'string' ? bindingOf({ kind: 'plot', name: plot, interpretation: 'position' }) : undefined;
+}
+
 export interface BindingState {
   previous?: number;
 }

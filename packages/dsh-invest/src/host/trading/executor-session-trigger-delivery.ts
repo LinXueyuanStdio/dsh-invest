@@ -12,6 +12,7 @@ import { SESSION_SIGNALS_DATASET_ID } from '../../shared/invest/session.ts';
 import { isKindId, type KindId } from '../../shared/mux/wire.ts';
 import type { PublishFrame } from '../mux/session-subscriptions.ts';
 import type { TriggerDefinition, TriggerFire, TriggerOutcome } from './executor-session-triggers.ts';
+import { pineBindingOf } from './script-binding.ts';
 
 export interface TriggerDeliveryInput {
   readonly sessionId: string;
@@ -29,6 +30,11 @@ function textOf(value: unknown): string | undefined {
 function closeOf(fire: TriggerFire): number | undefined {
   const close = fire.evidence?.['close'];
   return typeof close === 'number' && Number.isFinite(close) ? close : undefined;
+}
+
+/** 只在有值时才写入。投递 payload 同样要过无损 JSON，undefined 键会拖垮整帧。 */
+function put(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (value !== undefined) target[key] = value;
 }
 
 /** 投递目标：定义点名的 kind+key，或这条会话的信号通道；点名了却写坏 = 不投。 */
@@ -92,36 +98,37 @@ export async function deliverTriggerFire(input: TriggerDeliveryInput): Promise<T
   const params = input.definition.params;
   const evidence = input.fire.evidence ?? {};
   const pine = input.definition.kind === 'market.pine';
+  const payload: Record<string, unknown> = {
+    sessionId: input.sessionId,
+    triggerId: input.fire.triggerId,
+    fireId: input.fire.fireId,
+    at: new Date(input.fire.at).toISOString(),
+  };
+  put(payload, 'channel', params['channel']);
+  put(payload, 'venue', params['venue']);
+  put(payload, 'market', params['market']);
+  put(payload, 'instrument', params['instrument']);
+  put(payload, 'timeframe', params['timeframe']);
+  put(payload, 'direction', params['direction']);
+  put(payload, 'level', params['level']);
+  put(payload, 'close', closeOf(input.fire));
+  if (pine) {
+    put(payload, 'scriptId', params['scriptId']);
+    put(payload, 'scriptRevision', evidence['scriptRevision']);
+    put(payload, 'title', params['title']);
+    put(payload, 'binding', pineBindingOf(params));
+    put(payload, 'event', evidence['event']);
+    put(payload, 'alerts', evidence['alerts']);
+    put(payload, 'plot', evidence['plot']);
+    put(payload, 'state', evidence['state']);
+    put(payload, 'value', evidence['value']);
+    put(payload, 'barTime', evidence['barTime']);
+    put(payload, 'ticker', params['ticker']);
+  }
   const delivered = await input.publish({
     kind: target.kind,
     key: target.key,
-    payload: {
-      sessionId: input.sessionId,
-      triggerId: input.fire.triggerId,
-      fireId: input.fire.fireId,
-      at: new Date(input.fire.at).toISOString(),
-      channel: params['channel'],
-      venue: params['venue'],
-      market: params['market'],
-      instrument: params['instrument'],
-      timeframe: params['timeframe'],
-      direction: params['direction'],
-      level: params['level'],
-      close: closeOf(input.fire),
-      ...(pine ? {
-        scriptId: params['scriptId'],
-        scriptRevision: evidence['scriptRevision'],
-        title: params['title'],
-        binding: params['binding'],
-          event: evidence['event'],
-          alerts: evidence['alerts'],
-          plot: evidence['plot'],
-        state: evidence['state'],
-        value: evidence['value'],
-        barTime: evidence['barTime'],
-        ticker: params['ticker'],
-      } : {}),
-    },
+    payload,
     text: pine ? pineTextOf(input) : textFor(input),
     meta: { asOf: input.fire.at },
     agentSessionIds: input.agents,

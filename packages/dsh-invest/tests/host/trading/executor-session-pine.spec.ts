@@ -34,6 +34,16 @@ function defined(seq = 1, triggerId = 'trg_1', scriptId = 'btc'): ExecutorEvent 
   });
 }
 
+function definedLegacy(seq = 1, triggerId = 'trg_1', scriptId = 'btc'): ExecutorEvent {
+  return event(seq, 'trigger/defined', {
+    triggerId,
+    definition: {
+      kind: 'market.pine',
+      params: { scriptId, venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt', timeframe: '1m', plot: 'signal' },
+    },
+  });
+}
+
 function armed(seq = 2, triggerId = 'trg_1'): ExecutorEvent {
   return event(seq, 'trigger/armed', { triggerId });
 }
@@ -169,6 +179,24 @@ test('without history the first live batch only seeds; no historical signal fire
   h.push({ bar: bar(180_000, 98), closed: true });
   await waitFor(() => h.fires.length === 1);
   expect(h.fires[0]?.evidence).toMatchObject({ state: 'short', barTime: 180_000 });
+});
+
+test('legacy plot trigger still evaluates with position semantics', async () => {
+  const h = rig({ events: [SCRIPT, definedLegacy(), armed()], seed: [bar(60_000, 99), bar(120_000, 101)] });
+  await waitFor(() => h.subscriptions.length === 1);
+  await flush();
+  expect(h.journals.some((entry) => entry.type === 'market/watch-degraded')).toBe(false);
+  h.push({ bar: bar(180_000, 102), closed: true });
+  await flush();
+  expect(h.fires).toHaveLength(0);
+  h.push({ bar: bar(240_000, 98), closed: true });
+  await waitFor(() => h.fires.length === 1);
+  expect(h.fires[0]).toMatchObject({
+    triggerId: 'trg_1',
+    occurrenceKey: '240000',
+    evidence: { plot: 'signal', state: 'short', value: -1 },
+  });
+  h.watch.dispose();
 });
 
 test('two triggers share one feed; disarm stops it', async () => {
