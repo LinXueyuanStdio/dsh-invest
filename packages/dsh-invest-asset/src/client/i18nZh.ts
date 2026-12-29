@@ -148,8 +148,6 @@ export const DICT_ZH = {
   'sessionPanel.trading.equityEmpty': '暂无权益曲线',
   'sessionPanel.trading.equityLoading': '正在读取权益曲线',
   'sessionPanel.trading.error': '读取执行会话失败',
-  'sessionPanel.trading.liveEmpty': '当前没有实盘会话',
-  'sessionPanel.trading.loading': '正在读取执行会话',
   'sessionPanel.trading.openWorkbench': '打开交易',
   'sessionPanel.trading.pick': '选择交易会话',
   'sessionPanel.trading.positionsEmpty': '暂无持仓',

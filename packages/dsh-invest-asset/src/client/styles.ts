@@ -1319,7 +1319,6 @@ export const ASSET_CSS = `
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.dsh-invest-asset-session-trading-empty,
 .dsh-invest-asset-session-trading-notice {
   display: flex;
   align-items: center;

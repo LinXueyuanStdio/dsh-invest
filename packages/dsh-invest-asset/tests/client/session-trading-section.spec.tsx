@@ -209,7 +209,8 @@ describe('SessionTradingSection', () => {
     mounted.unmount();
   });
 
-  test('工作区里有未绑定的执行会话持仓：交易区仍显示', async () => {
+  test('只有其他对话的执行会话有持仓时，隐藏交易区且不读取其他对话的持仓', async () => {
+    const readSessionView = vi.fn(reader(viewOf({ positions: 1 })));
     const mounted = mount(
       <SessionTradingSection
         sessionId="agent-1"
@@ -218,17 +219,29 @@ describe('SessionTradingSection', () => {
         listSessions={async () => [
           row('es_other', ['agent-other'], { title: '别的会话', mode: 'paper', status: 'running' }),
         ]}
-        readSessionView={async (id) => {
-          if (id === LIVE_EXECUTOR_SESSION_ID) throw new Error('no live');
-          return id === 'es_other' ? viewOf({ positions: 1 }) : viewOf();
-        }}
+        readSessionView={readSessionView}
+      />,
+    );
+    expect(mounted.query('[data-testid="session-trading-panel"]')).toBeNull();
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    expect(mounted.query('[data-testid="session-trading-panel"]')).toBeNull();
+    expect(readSessionView.mock.calls.map(([id]) => id)).toEqual([LIVE_EXECUTOR_SESSION_ID]);
+    mounted.unmount();
+  });
+
+  test('没有实盘时，下拉只显示当前对话绑定的执行会话', async () => {
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-paper"
+        localeSource={createLocaleSource()}
+        listSessions={async () => [row('es_paper', ['agent-paper'], { title: '模拟盘', mode: 'paper' })]}
+        readSessionView={reader(viewOf({ positions: 1 }))}
       />,
     );
     await flush(async () => { await Promise.resolve(); });
-    await flush(async () => { await Promise.resolve(); });
-    await flush(async () => { await Promise.resolve(); });
-    expect(mounted.query('[data-testid="session-trading-panel"]')).not.toBeNull();
-    expect(mounted.text()).toContain('No live session');
+    await flush(() => { (mounted.query('[data-testid="session-trading-picker"]') as HTMLButtonElement).click(); });
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(['模拟盘']);
     mounted.unmount();
   });
 
@@ -1073,7 +1086,7 @@ describe('SessionTradingSection', () => {
     third.unmount();
   });
 
-  test('同一工作区切换 agent 会话复用列表与视图读取', async () => {
+  test('同一工作区切换对话复用列表与视图，切到未绑定的对话时隐藏交易区', async () => {
     let listCalls = 0;
     let reads = 0;
     const readSessionView = async (id: string): Promise<ExecutorSessionView> => {
@@ -1088,6 +1101,7 @@ describe('SessionTradingSection', () => {
       byId: {
         'agent-1': { cwd: '/tmp/ws' },
         'agent-2': { cwd: '/tmp/ws' },
+        'agent-3': { cwd: '/tmp/ws' },
       },
     });
     const localeSource = createLocaleSource();
@@ -1111,6 +1125,13 @@ describe('SessionTradingSection', () => {
     expect(reads).toBe(2);
     expect(listCalls).toBe(1);
     expect(mounted.query('[data-testid="session-trading-positions"]')).not.toBeNull();
+
+    mounted.rerender(render('agent-3'));
+    expect(mounted.query('[data-testid="session-trading-panel"]')).toBeNull();
+    mounted.rerender(render('agent-1'));
+    expect(mounted.query('[data-testid="session-trading-positions"]')).not.toBeNull();
+    expect(reads).toBe(2);
+    expect(listCalls).toBe(1);
     mounted.unmount();
   });
 

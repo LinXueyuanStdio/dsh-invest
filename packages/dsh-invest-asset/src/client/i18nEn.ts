@@ -149,8 +149,6 @@ export const DICT_EN = {
   'sessionPanel.trading.equityEmpty': 'No equity history',
   'sessionPanel.trading.equityLoading': 'Loading equity curve',
   'sessionPanel.trading.error': 'Could not load executor sessions',
-  'sessionPanel.trading.liveEmpty': 'No live session',
-  'sessionPanel.trading.loading': 'Loading executor sessions',
   'sessionPanel.trading.openWorkbench': 'Open trading',
   'sessionPanel.trading.pick': 'Choose trading session',
   'sessionPanel.trading.positionsEmpty': 'No positions',

@@ -2,7 +2,7 @@
  * 会话面板的「交易」区。
  *
  * 标题右侧的下拉在「实盘」与当前 agent 会话绑定的执行会话之间切换；没有绑定
- * 会话时默认落到实盘，实盘内容只读。正文给所选会话的组合指标与持仓标的，
+ * 会话时仅在实盘有持仓时展示只读实盘。正文给所选会话的组合指标与持仓标的，
  * 持仓行复用自选行的「名称 / 迷你走势 / 涨跌与价格」布局。
  *
  * @module dsh-invest/client/components/session-trading-section
@@ -937,7 +937,7 @@ function RetryNotice({ message, retryLabel, onRetry }: {
 /**
  * 交易区。所选的执行会话由标题下拉决定；没有绑定时落到只读实盘。
  * @param props - 会话面、数据面与可替换的导航。
- * @returns 区内容；会话 id 未就绪时返回 null。
+ * @returns 区内容；当前对话没有可展示的交易内容时返回 null，宿主会一起隐藏标题。
  */
 function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactElement | null {
   const kit = useAssetKit(props.localeSource);
@@ -957,39 +957,40 @@ function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactEle
   const subscribeSelection = useCallback((listener: () => void) => subscribeTradingSelection(listener), []);
   const getSelection = useCallback(() => tradingSelectionOf(sessionId), [sessionId]);
   const explicit = useSyncExternalStore(subscribeSelection, getSelection, getSelection);
-  const listReady = list.status === 'ready';
-  const selectedId = explicit !== undefined
-    && (explicit === LIVE_EXECUTOR_SESSION_ID || bound.some((row) => row.executorSessionId === explicit))
-    ? explicit
-    : listReady ? (bound[0]?.executorSessionId ?? LIVE_EXECUTOR_SESSION_ID) : undefined;
-  const selectedBound = selectedId === undefined
-    ? undefined
-    : bound.find((row) => row.executorSessionId === selectedId);
   const liveView = useExecutorSessionView({
     ...(sessionId === undefined ? {} : { sessionId: LIVE_EXECUTOR_SESSION_ID }),
     ...(workspace === undefined ? {} : { workspace }),
     ...(props.readSessionView === undefined ? {} : { read: props.readSessionView }),
     ...(props.subscribeSessionView === undefined ? {} : { subscribe: props.subscribeSessionView }),
   });
+  const liveHasPositions = (liveView.view?.positions.length ?? 0) > 0;
+  const liveAvailable = liveView.status === 'ready' && (liveHasPositions || bound.length > 0);
+  const choices = useMemo<readonly TradingSessionChoice[]>(() => [
+    ...(liveAvailable ? [{ id: LIVE_EXECUTOR_SESSION_ID, label: t('trading.mode.live'), live: true }] : []),
+    ...bound.map((row) => ({ id: row.executorSessionId, label: sessionLabelOf(t, row) })),
+  ], [liveAvailable, bound, t]);
+  const selectedId = explicit !== undefined && choices.some((choice) => choice.id === explicit)
+    ? explicit
+    : bound[0]?.executorSessionId ?? choices[0]?.id;
+  const selectedBound = bound.find((row) => row.executorSessionId === selectedId);
   const boundView = useExecutorSessionView({
     ...(selectedBound === undefined ? {} : { sessionId: selectedBound.executorSessionId }),
     ...(workspace === undefined ? {} : { workspace }),
     ...(props.readSessionView === undefined ? {} : { read: props.readSessionView }),
     ...(props.subscribeSessionView === undefined ? {} : { subscribe: props.subscribeSessionView }),
   });
-  const workspaceIds = useMemo(
-    () => list.rows.map((row) => row.executorSessionId),
-    [list.rows],
+  const boundIds = useMemo(
+    () => bound.map((row) => row.executorSessionId),
+    [bound],
   );
-  const workspacePositions = useExecutorSessionPositions({
-    sessionIds: workspaceIds,
+  const boundPositions = useExecutorSessionPositions({
+    sessionIds: boundIds,
     ...(workspace === undefined ? {} : { workspace }),
     ...(props.readSessionView === undefined ? {} : { read: props.readSessionView }),
     ...(props.subscribeSessionView === undefined ? {} : { subscribe: props.subscribeSessionView }),
   });
   const showingLive = selectedId === LIVE_EXECUTOR_SESSION_ID;
   const selectedView = showingLive ? liveView : boundView;
-  const selectedSessionId = selectedId ?? (showingLive ? LIVE_EXECUTOR_SESSION_ID : undefined);
   const quotes = props.quotes ?? currentInvestService()?.quotes;
   const selectedPositions = selectedView.view?.positions ?? EMPTY_POSITIONS;
   const quoteByKey = usePositionQuotes(selectedPositions, quotes, props.history);
@@ -1035,10 +1036,6 @@ function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactEle
   }, [pricedView, accountPerformance, accountsPresent, showingLive, livePortfolios, quoteByKey, t]);
   const scheme = useSyncExternalStore(subscribeColorScheme, currentColorScheme, currentColorScheme);
   const palette = useMemo(() => upDownColorsOf(scheme), [scheme]);
-  const choices = useMemo<readonly TradingSessionChoice[]>(() => [
-    { id: LIVE_EXECUTOR_SESSION_ID, label: t('trading.mode.live'), live: true },
-    ...bound.map((row) => ({ id: row.executorSessionId, label: sessionLabelOf(t, row) })),
-  ], [bound, t]);
   useEffect(() => {
     if (sessionId === undefined) return undefined;
     projectTradingSession(sessionId, {
@@ -1061,12 +1058,8 @@ function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactEle
     workbench();
     dismissOverlay?.();
   }, [dismissOverlay, workbench]);
-  if (sessionId === undefined) return null;
-  const liveHasPositions = liveView.status === 'ready' && (liveView.view?.positions.length ?? 0) > 0;
-  const liveEmpty = (liveView.status === 'ready' || liveView.status === 'error') && !liveHasPositions;
-  const workspaceEmpty = listReady && workspacePositions.settled && !workspacePositions.hasPositions;
-  if (liveEmpty && workspaceEmpty) return null;
-  const rows = bound;
+  if (sessionId === undefined || list.status === 'loading') return null;
+  if (list.status !== 'error' && !liveHasPositions && boundPositions.settled && !boundPositions.hasPositions) return null;
   const selectedViewReady = selectedView.status === 'ready';
   const selectedViewLoading = selectedView.status === 'loading'
     || (selectedView.status === 'idle' && (showingLive || selectedBound !== undefined));
@@ -1092,10 +1085,7 @@ function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactEle
   };
   return (
     <div className="dsh-invest-asset-session-trading" data-testid="session-trading-panel">
-      {list.status === 'loading' && rows.length === 0 && selectedId === undefined
-        ? <LoadingRows label={t('sessionPanel.trading.loading')} />
-        : null}
-      {list.status === 'error' && rows.length === 0
+      {list.status === 'error'
         ? <RetryNotice message={t('sessionPanel.trading.error')} retryLabel={t('sessionPanel.trading.retry')} onRetry={list.retry} />
         : null}
       {selectedBound !== undefined
@@ -1109,11 +1099,11 @@ function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactEle
           />
         )
         : null}
-      {selectedBound === undefined
+      {showingLive
         ? (
           <LiveSessionRow
             t={t}
-            view={showingLive && selectedViewReady ? selectedView.view : undefined}
+            view={selectedView.view}
             picker={picker}
             onOpen={openSelected}
           />
@@ -1121,9 +1111,6 @@ function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactEle
         : null}
       {selectedViewLoading
         ? <LoadingRows label={t('sessionPanel.trading.viewLoading')} />
-        : null}
-      {showingLive && selectedView.status === 'error'
-        ? <div className="dsh-invest-asset-session-trading-empty" role="status">{t('sessionPanel.trading.liveEmpty')}</div>
         : null}
       {!showingLive && selectedView.status === 'error'
         ? <RetryNotice message={t('sessionPanel.trading.viewError')} retryLabel={t('sessionPanel.trading.retry')} onRetry={selectedView.retry} />
@@ -1135,7 +1122,7 @@ function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactEle
               {equityRows.map((row) => (
                 <SessionEquityHover
                   key={row.key}
-                  sessionId={selectedSessionId}
+                  sessionId={selectedId}
                   {...(row.accountId === undefined ? {} : { accountId: row.accountId })}
                   equity={row.equity}
                   {...(row.performance === undefined ? {} : { accountPerformance: row.performance })}
@@ -1171,11 +1158,11 @@ function SessionTradingActions(props: SessionTradingActionsProps): ReactElement 
   const projection = useSyncExternalStore(subscribe, getProjection, getProjection);
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
-  if (sessionId === undefined) return null;
-  const choices = projection?.choices ?? [{ id: LIVE_EXECUTOR_SESSION_ID, label: t('trading.mode.live'), live: true }];
-  const selectedId = projection?.selectedId ?? LIVE_EXECUTOR_SESSION_ID;
+  if (sessionId === undefined || projection?.selectedId === undefined) return null;
+  const { choices, selectedId } = projection;
   const selected = choices.find((choice) => choice.id === selectedId);
-  const label = selected?.label ?? t('trading.mode.live');
+  if (selected === undefined) return null;
+  const label = selected.label;
   const items = choices.map((choice) => ({ id: choice.id, label: choice.label }));
   return (
     <Menu
