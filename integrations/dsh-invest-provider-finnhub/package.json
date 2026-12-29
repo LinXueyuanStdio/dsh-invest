@@ -70,6 +70,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "dsh-invest-market-calendars": "workspace:*",
     "@types/node": "^26.6.12",
     "dsh-invest": "workspace:*",
     "dsh-invest-executor-paper": "workspace:*",

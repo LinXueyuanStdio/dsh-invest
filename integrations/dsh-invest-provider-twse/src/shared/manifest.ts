@@ -8,6 +8,7 @@
  * @module dsh-invest-provider-twse/shared/manifest
  */
 
+import { TWSE_HOLIDAYS } from 'dsh-invest-market-calendars';
 import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
@@ -41,6 +42,7 @@ export function twseManifests(): VenueManifest[] {
       display: { zh: '台股', en: 'Taiwan stocks' },
       symbols: { matches: twseAccepts },
       clock: {
+        holidays: TWSE_HOLIDAYS,
         timezone: 'Asia/Taipei',
         sessions: [...SESSIONS],
       },

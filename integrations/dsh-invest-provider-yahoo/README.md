@@ -103,5 +103,5 @@ Yahoo Finance 的多市场 K 线、批量报价和公司行动数据。18 个行
 - **保留期**：`1m` 约 7 天，`5m–1h` 约 60 天，日线不限。超出保留期的窗口返回空页，不会报错。
 - **没有详情/盘口**：没有详情页数据与盘口。
 - **不支持北交所**（`920xxx` 会得到 `not-covered`）。
-- **股票时钟**的美股假期表覆盖 2024–2026 年，A 股覆盖 2024–2027 年，港股、日股、韩股、台股和印度股覆盖 2026–2027 年的工作日全天休市。其他年份和市场未覆盖，提前收盘和周末特别交易需另核实。巴西使用 [B3 自 2026 年 11 月起的常规时段](https://b3.com.br/pt_br/noticias/b3-ajusta-horarios-de-negociacao-de-acoes-e-derivativos-acompanhando-fim-do-horario-de-verao-nos-eua.htm)，暂不随美国夏令时切换。
+- **股票时钟**的美股假期表覆盖 2024–2029 年，港股和 A 股覆盖 2024–2027 年，日股、韩股、台股、印度股和新加坡股票覆盖 2026–2027 年。加拿大、澳大利亚、英国、欧元区、巴西和瑞士股票已列入 2027 年全天休市日。提前收盘和周末特别交易需另核实。巴西使用 [B3 自 2026 年 11 月起的常规时段](https://b3.com.br/pt_br/noticias/b3-ajusta-horarios-de-negociacao-de-acoes-e-derivativos-acompanhando-fim-do-horario-de-verao-nos-eua.htm)，暂不随美国夏令时切换。
 - 数据可能有延迟，不适合高频决策。

@@ -51,6 +51,13 @@ const snapshots = {
 };
 
 describe('沪深股票与 ETF 默认日历', () => {
+  it('2026 年国庆节后 10 月 8 日恢复交易', () => {
+    for (const [id, holidays] of Object.entries(snapshots)) {
+      expect(holidays, id).toContain('2026-10-07');
+      expect(holidays, id).not.toContain('2026-10-08');
+    }
+  });
+
   it('各源的 2027 年工作日休市表与交易所公告逐日一致', () => {
     for (const [id, holidays] of Object.entries(snapshots)) {
       expect(holidays?.filter(day => day.startsWith('2027-')), id).toEqual(closed);

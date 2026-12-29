@@ -1,3 +1,4 @@
+import { US_MARKET_HOLIDAYS } from 'dsh-invest-market-calendars';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { EgressPort, InvestBarPage, InvestHostCtx, ProviderConfigBackend, QuoteRow } from 'dsh-invest';
 import { identifier, list, number, record, type BrokerMarket } from 'dsh-invest-broker';
@@ -95,7 +96,7 @@ export function marketData(ctx: InvestHostCtx): BrokerMarket {
     config,
     paper: (scope) => simulation.createIn!('paper', 'stock', scope),
     defaultInstrument: { ticker: 'AAPL', market: 'stock', region: 'us' },
-    clock: { timezone: 'America/New_York', sessions: [{ open: '09:30', close: '16:00' }] },
+    clock: { timezone: 'America/New_York', holidays: US_MARKET_HOLIDAYS, sessions: [{ open: '09:30', close: '16:00' }] },
     facets: {
       quote: {
         caps: { markets: ['stock'], batch: 100, fields: ['volume'] },

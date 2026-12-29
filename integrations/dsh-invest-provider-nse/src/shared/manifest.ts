@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-nse/shared/manifest
  */
 
+import { NSE_HOLIDAYS } from 'dsh-invest-market-calendars';
 import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
@@ -37,6 +38,7 @@ export function nseManifests(): VenueManifest[] {
       display: { zh: '印股', en: 'India stocks' },
       symbols: { matches: nseAccepts },
       clock: {
+        holidays: NSE_HOLIDAYS,
         timezone: 'Asia/Kolkata',
         // 常规时段;盘前 09:00–09:15 与盘后不单独声明。
         sessions: [{ open: '09:15', close: '15:30' }],

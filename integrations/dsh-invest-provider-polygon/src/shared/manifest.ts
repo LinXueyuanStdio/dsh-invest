@@ -1,5 +1,6 @@
 /** Polygon 的 venue：只做美股 history。 */
 
+import { US_MARKET_HOLIDAYS } from 'dsh-invest-market-calendars';
 import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
@@ -9,16 +10,6 @@ import { polygonCatalogFacet } from '../host/catalog.ts';
 import { polygonHistoryFacet } from '../host/venue.ts';
 import { polygonAccepts, polygonSymbolOf } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
-
-/** NYSE 假期（2024–2026，取自 fmp `shared/calendar.ts`）。 */
-const US_HOLIDAYS = [
-  '2024-01-01', '2024-01-15', '2024-02-19', '2024-03-29', '2024-05-27',
-  '2024-06-19', '2024-07-04', '2024-09-02', '2024-11-28', '2024-12-25',
-  '2025-01-01', '2025-01-20', '2025-02-17', '2025-04-18', '2025-05-26',
-  '2025-06-19', '2025-07-04', '2025-09-01', '2025-11-27', '2025-12-25',
-  '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25',
-  '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
-];
 
 export function polygonManifests(options: {
   readonly auth: PolygonAuth;
@@ -39,7 +30,7 @@ export function polygonManifests(options: {
       clock: {
         timezone: 'America/New_York',
         sessions: [{ open: '09:30', close: '16:00' }],
-        holidays: US_HOLIDAYS,
+        holidays: US_MARKET_HOLIDAYS,
       },
     }],
     facets: {

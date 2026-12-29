@@ -17,6 +17,15 @@ function portOf(holidays: readonly string[] = [], closeOf: (day: string) => numb
 }
 
 describe('日线', () => {
+  it('共和国日不查日文件，排灯节特别交易日仍取日线', async () => {
+    const port = portOf();
+    const history = nseHistoryFacet({ days: createDayFiles({ intervalMs: 0 }) });
+    for (const from of [Date.UTC(2027, 0, 26), Date.UTC(2027, 9, 29)]) {
+      await history.fetch(queryOf('INFY', { from, to: from + 1, limit: 1 }), port);
+    }
+    expect(port.calls.map(call => dayOfUrl(call.url))).toEqual(['29102027']);
+  });
+
   it('HTTP 200 的错误页不能当作休市日', async () => {
     const port = fakePort(() => ({ status: 200, body: '<html>unavailable</html>' }));
     await expect(nseHistoryFacet({ days: createDayFiles({ intervalMs: 0 }) })

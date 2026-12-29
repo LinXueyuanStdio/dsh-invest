@@ -1,5 +1,6 @@
 /** Futu 的四个 venue：港股、美股、沪股、深股。 */
 
+import { HKEX_HOLIDAYS, US_MARKET_HOLIDAYS } from 'dsh-invest-market-calendars';
 import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { ExecutionFacet, SocketLike, VenueClock, VenueManifest } from 'dsh-invest';
 import { futuStream } from '../host/stream.ts';
@@ -25,15 +26,6 @@ const CN_HOLIDAYS = [
   '2027-09-15', '2027-10-01', '2027-10-04', '2027-10-05', '2027-10-06', '2027-10-07',
 ];
 
-const US_HOLIDAYS = [
-  '2024-01-01', '2024-01-15', '2024-02-19', '2024-03-29', '2024-05-27',
-  '2024-06-19', '2024-07-04', '2024-09-02', '2024-11-28', '2024-12-25',
-  '2025-01-01', '2025-01-20', '2025-02-17', '2025-04-18', '2025-05-26',
-  '2025-06-19', '2025-07-04', '2025-09-01', '2025-11-27', '2025-12-25',
-  '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25',
-  '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
-];
-
 interface FutuVenueDecl {
   readonly id: string;
   readonly label: { readonly zh: string; readonly en: string };
@@ -48,11 +40,11 @@ interface FutuVenueDecl {
 const VENUES: readonly FutuVenueDecl[] = [
   {
     id: 'futu.hk', label: { zh: 'Futu 港股', en: 'Futu HK' }, suffix: 'HK',
-    clock: { timezone: 'Asia/Hong_Kong', sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }] },
+    clock: { timezone: 'Asia/Hong_Kong', holidays: HKEX_HOLIDAYS, sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }] },
   },
   {
     id: 'futu.us', label: { zh: 'Futu 美股', en: 'Futu US' }, suffix: 'US',
-    clock: { timezone: 'America/New_York', sessions: [{ open: '09:30', close: '16:00' }], holidays: US_HOLIDAYS },
+    clock: { timezone: 'America/New_York', sessions: [{ open: '09:30', close: '16:00' }], holidays: US_MARKET_HOLIDAYS },
   },
   {
     id: 'futu.sh', label: { zh: 'Futu 沪股', en: 'Futu Shanghai' }, suffix: 'SH',

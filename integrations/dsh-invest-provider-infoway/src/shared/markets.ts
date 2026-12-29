@@ -18,6 +18,7 @@
  * @module dsh-invest-provider-infoway/shared/markets
  */
 
+import { HKEX_HOLIDAYS, JPX_HOLIDAYS, KRX_HOLIDAYS, NSE_HOLIDAYS, TWSE_HOLIDAYS, US_MARKET_HOLIDAYS } from 'dsh-invest-market-calendars';
 import type {
   ContractSpec,
   HistoryCaps,
@@ -27,7 +28,7 @@ import type {
   VenueClock,
   VenueManifest,
 } from 'dsh-invest';
-import { A_SHARE_HOLIDAYS, US_MARKET_HOLIDAYS } from './calendars.ts';
+import { A_SHARE_HOLIDAYS } from './calendars.ts';
 import {
   BUSINESS,
   EQUITY_TIMEFRAMES,
@@ -98,6 +99,7 @@ const US_CLOCK: VenueClock = {
 };
 
 const HK_CLOCK: VenueClock = {
+  holidays: HKEX_HOLIDAYS,
   timezone: 'Asia/Hong_Kong',
   sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }],
 };
@@ -110,21 +112,25 @@ const CN_CLOCK: VenueClock = {
 };
 
 const JP_CLOCK: VenueClock = {
+  holidays: JPX_HOLIDAYS,
   timezone: 'Asia/Tokyo',
   sessions: [{ open: '09:00', close: '11:30' }, { open: '12:30', close: '15:30' }],
 };
 
 const IN_CLOCK: VenueClock = {
+  holidays: NSE_HOLIDAYS,
   timezone: 'Asia/Kolkata',
   sessions: [{ open: '09:15', close: '15:30' }],
 };
 
 const KR_CLOCK: VenueClock = {
+  holidays: KRX_HOLIDAYS,
   timezone: 'Asia/Seoul',
   sessions: [{ open: '09:00', close: '15:30' }],
 };
 
 const TW_CLOCK: VenueClock = {
+  holidays: TWSE_HOLIDAYS,
   timezone: 'Asia/Taipei',
   sessions: [{ open: '09:00', close: '13:30' }],
 };

@@ -8,6 +8,7 @@
  * @module dsh-invest-provider-cboe/shared/manifest
  */
 
+import { US_MARKET_HOLIDAYS } from 'dsh-invest-market-calendars';
 import type { VenueManifest } from 'dsh-invest';
 import { PLUGIN_NAME, VENUE_ID, indexOf } from './descriptor.ts';
 import { cboeCatalogFacet } from '../host/static-catalog.ts';
@@ -35,6 +36,7 @@ export function cboeManifests(): VenueManifest[] {
       // 白名单，不是正则：多一个不存在的代码只会换来一次 404 与一条「源坏了」的记录。
       symbols: { matches: (symbol) => indexOf(symbol) !== undefined },
       clock: {
+        holidays: US_MARKET_HOLIDAYS,
         timezone: 'America/New_York',
         sessions: [{ open: '09:30', close: '16:00' }],
       },

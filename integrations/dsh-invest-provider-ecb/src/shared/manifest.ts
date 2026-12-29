@@ -14,9 +14,15 @@ import { ecbFxCatalogFacet } from '../host/fx-catalog.ts';
 import { ecbFxHistoryFacet } from '../host/fx-history.ts';
 import { ECB_FX_DEFAULT_INSTRUMENT, ECB_FX_VENUE, ecbFxAccepts, ecbFxPairOf } from './fx.ts';
 
-/** 外汇的时钟：一天 24 小时；周末休市由宿主的 openWindows 过滤。 */
+// 参考汇率在工作日发布，TARGET 关闭日除外。只列工作日。
+// https://www.ecb.europa.eu/ecb/contacts/working-hours/html/index.en.html
 const FX_CLOCK = Object.freeze({
   timezone: 'UTC',
+  holidays: [
+    '2026-01-01', '2026-04-03', '2026-04-06', '2026-05-01', '2026-12-25',
+    '2027-01-01', '2027-03-26', '2027-03-29',
+    '2028-04-14', '2028-04-17', '2028-05-01', '2028-12-25', '2028-12-26',
+  ],
   sessions: [{ open: '00:00', close: '24:00' }],
 });
 

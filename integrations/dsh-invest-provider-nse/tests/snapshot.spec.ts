@@ -7,6 +7,12 @@ import { bhavcopyOf, dayOfUrl, fakePort } from './helpers.ts';
 const sunday = Date.UTC(2026, 11, 13, 6);
 
 describe('收盘快照', () => {
+  it('耶稣受难日后的周日直接读周四的日文件', async () => {
+    const port = fakePort(url => ({ status: 200, body: bhavcopyOf(dayOfUrl(url), 1204) }));
+    await nseSnapshotFacet({ now: () => Date.UTC(2027, 2, 28, 6) }).read(port);
+    expect(port.calls.map(call => dayOfUrl(call.url))).toEqual(['25032027']);
+  });
+
   it('读最近一个交易日的全市场文件,涨跌幅按昨收算', async () => {
     const port = fakePort((url) => ({ status: 200, body: bhavcopyOf(dayOfUrl(url), 1204) }));
     const page = await nseSnapshotFacet({

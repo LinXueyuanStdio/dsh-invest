@@ -13,7 +13,7 @@ import {
   PAGE_SIZE,
   TIMEFRAMES,
   epochOf,
-  isWeekend,
+  isClosedDay,
   istDateOf,
   nseSymbolOf,
   previousDate,
@@ -86,13 +86,13 @@ export function nseHistoryFacet(options: HistoryOptions = {}): HistoryFacet {
       const from = Number.isFinite(q.from) ? q.from as number : to - limit * DAY;
       if (from >= to) return { bars: [] };
 
-      // 从 `to` 那天往回排交易日候选:周末直接跳过,节假日靠 404 跳过。
+      // 从 `to` 那天往回排交易日候选:跳过周末和已知休市日。
       const first = istDateOf(from);
       const dates: CalendarDate[] = [];
       let cursor = istDateOf(to);
       const maxDays = Math.min(limit * 2 + 15, 400);
       while (dates.length < maxDays && epochOf(cursor) >= epochOf(first)) {
-        if (!isWeekend(cursor)) dates.push(cursor);
+        if (!isClosedDay(cursor)) dates.push(cursor);
         cursor = previousDate(cursor);
       }
 

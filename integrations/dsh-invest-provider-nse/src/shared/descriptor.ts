@@ -11,6 +11,8 @@
  * @module dsh-invest-provider-nse/shared/descriptor
  */
 
+import { NSE_HOLIDAYS } from 'dsh-invest-market-calendars';
+
 /** 提供它的 npm 包名。 */
 export const PLUGIN_NAME = 'dsh-invest-provider-nse';
 
@@ -140,12 +142,8 @@ export function previousDate(date: CalendarDate): CalendarDate {
   };
 }
 
-/**
- * 周末。
- * @param date - 印度日历日期。
- * @returns 周六或周日时 true。
- */
-export function isWeekend(date: CalendarDate): boolean {
-  const weekday = new Date(epochOf(date)).getUTCDay();
-  return weekday === 0 || weekday === 6;
+/** 仅跳过确定无交易的日期，临时停市仍由日文件的 404 兜底。 */
+export function isClosedDay(date: CalendarDate): boolean {
+  const day = new Date(epochOf(date));
+  return day.getUTCDay() === 0 || day.getUTCDay() === 6 || NSE_HOLIDAYS.includes(day.toISOString().slice(0, 10));
 }

@@ -102,7 +102,7 @@ export function createFmpVenue(options: FmpVenueOptions): Venue {
     /*
      * 美股常规时段 09:30–16:00 America/New_York。**不声明 extended**：FMP 的
      * `historical-chart` 是否返回盘前/盘后没有核实过，猜一个会把整圈涂成阴影。
-     * 假期用 NYSE 2024–2026 的表；周末由核心的 `openWindows` 默认跳过。
+     * 假期用 NYSE 公告；周末由核心的 `openWindows` 默认跳过。
      */
     clock: {
       timezone: 'America/New_York',

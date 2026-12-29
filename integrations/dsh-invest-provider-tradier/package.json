@@ -66,6 +66,7 @@
     "dsh-invest": "workspace:^"
   },
   "devDependencies": {
+    "dsh-invest-market-calendars": "workspace:*",
     "@types/node": "^26.6.12",
     "dsh-invest": "workspace:*",
     "esbuild": "^0.28.2",

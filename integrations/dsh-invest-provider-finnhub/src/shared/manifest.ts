@@ -16,7 +16,7 @@ import type { TokenGate } from '../host/gate.ts';
 import { finnhubHistoryFacet } from '../host/history.ts';
 import { finnhubQuoteFacet } from '../host/quote.ts';
 import { finnhubAccepts, finnhubSymbolOf } from '../host/symbol.ts';
-import { US_MARKET_HOLIDAYS } from './calendar.ts';
+import { US_MARKET_HOLIDAYS } from 'dsh-invest-market-calendars';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
 /** 造 manifest 的入参。 */

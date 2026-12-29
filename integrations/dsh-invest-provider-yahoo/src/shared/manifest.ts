@@ -10,7 +10,8 @@
 import { withDailyLake } from 'dsh-invest-history-lake';
 import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
-import { ASIA_MARKET_HOLIDAYS, CN_MARKET_HOLIDAYS, US_MARKET_HOLIDAYS } from './calendar.ts';
+import { HKEX_HOLIDAYS, JPX_HOLIDAYS, KRX_HOLIDAYS, NSE_HOLIDAYS, TWSE_HOLIDAYS, US_MARKET_HOLIDAYS } from 'dsh-invest-market-calendars';
+import { CN_MARKET_HOLIDAYS, EURONEXT_HOLIDAYS, LSE_HOLIDAYS, XETRA_HOLIDAYS } from './calendar.ts';
 import {
   SOURCE_DESCRIPTION,
   type YahooMarket,
@@ -53,7 +54,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
   hk: {
     id: 'yahoo.hk',
-    holidays: ASIA_MARKET_HOLIDAYS.hk,
+    holidays: HKEX_HOLIDAYS,
     label: { zh: 'Yahoo 港股', en: 'Yahoo HK' },
     display: { zh: '港股', en: 'Hong Kong stocks' },
     timezone: 'Asia/Hong_Kong',
@@ -69,7 +70,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
   jp: {
     id: 'yahoo.jp',
-    holidays: ASIA_MARKET_HOLIDAYS.jp,
+    holidays: JPX_HOLIDAYS,
     label: { zh: 'Yahoo 日股', en: 'Yahoo Japan' },
     display: { zh: '日股', en: 'Japan equities' },
     timezone: 'Asia/Tokyo',
@@ -77,7 +78,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
   kr: {
     id: 'yahoo.kr',
-    holidays: ASIA_MARKET_HOLIDAYS.kr,
+    holidays: KRX_HOLIDAYS,
     label: { zh: 'Yahoo 韩股', en: 'Yahoo Korea' },
     display: { zh: '韩股', en: 'Korea equities' },
     timezone: 'Asia/Seoul',
@@ -85,7 +86,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
   tw: {
     id: 'yahoo.tw',
-    holidays: ASIA_MARKET_HOLIDAYS.tw,
+    holidays: TWSE_HOLIDAYS,
     label: { zh: 'Yahoo 台股', en: 'Yahoo Taiwan' },
     display: { zh: '台股', en: 'Taiwan equities' },
     timezone: 'Asia/Taipei',
@@ -93,7 +94,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
   in: {
     id: 'yahoo.in',
-    holidays: ASIA_MARKET_HOLIDAYS.in,
+    holidays: NSE_HOLIDAYS,
     label: { zh: 'Yahoo 印度股', en: 'Yahoo India' },
     display: { zh: '印度股', en: 'India equities' },
     timezone: 'Asia/Kolkata',
@@ -111,18 +112,14 @@ const DEFAULTS: Readonly<Record<YahooMarket, { readonly ticker: string; readonly
   in: { ticker: 'RELIANCE.NS', region: 'in' },
 };
 
-/** 全球指数按地区后缀分派时钟；US 复用美股假期。 */
+/** 同一交易所的股票、指数共用休市日。 */
 const WORLD_INDEX_CLOCKS = {
-  '.JP': { timezone: VENUES.jp.timezone, sessions: [...VENUES.jp.sessions] },
-  '.HK': { timezone: VENUES.hk.timezone, sessions: [...VENUES.hk.sessions] },
-  '.UK': { timezone: 'Europe/London', sessions: [{ open: '08:00', close: '16:30' }] },
-  '.DE': { timezone: 'Europe/Berlin', sessions: [{ open: '09:00', close: '17:30' }] },
-  '.FR': { timezone: 'Europe/Paris', sessions: [{ open: '09:00', close: '17:30' }] },
-  '.US': {
-    timezone: VENUES.us.timezone,
-    sessions: [...VENUES.us.sessions],
-    holidays: [...US_MARKET_HOLIDAYS],
-  },
+  '.JP': { timezone: VENUES.jp.timezone, sessions: VENUES.jp.sessions, holidays: JPX_HOLIDAYS },
+  '.HK': { timezone: VENUES.hk.timezone, sessions: VENUES.hk.sessions, holidays: HKEX_HOLIDAYS },
+  '.UK': { timezone: 'Europe/London', sessions: [{ open: '08:00', close: '16:30' }], holidays: LSE_HOLIDAYS },
+  '.DE': { timezone: 'Europe/Berlin', sessions: [{ open: '09:00', close: '17:30' }], holidays: XETRA_HOLIDAYS },
+  '.FR': { timezone: 'Europe/Paris', sessions: [{ open: '09:00', close: '17:30' }], holidays: EURONEXT_HOLIDAYS },
+  '.US': { timezone: VENUES.us.timezone, sessions: VENUES.us.sessions, holidays: US_MARKET_HOLIDAYS },
 };
 
 /**
@@ -234,7 +231,8 @@ export function yahooManifests(): VenueManifest[] {
       family: 'stock',
       display: { zh: '欧元区股票', en: 'Euro area equities' },
       symbols: { matches: (raw: string) => europeanSymbol(raw) !== undefined },
-      clock: { timezone: 'Europe/Paris', sessions: [{ open: '09:00', close: '17:30' }] },
+      clock: WORLD_INDEX_CLOCKS['.FR'],
+      clocks: { '.DE': WORLD_INDEX_CLOCKS['.DE'] },
     }],
     facets: {
       catalog: euroCatalogFacet(),

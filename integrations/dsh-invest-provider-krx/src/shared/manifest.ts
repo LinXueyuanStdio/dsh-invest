@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-krx/shared/manifest
  */
 
+import { KRX_HOLIDAYS } from 'dsh-invest-market-calendars';
 import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { CredentialSeam, VenueManifest } from 'dsh-invest';
@@ -42,6 +43,7 @@ export function krxManifests(options: KrxManifestOptions = {}): VenueManifest[] 
       display: { zh: '韩股', en: 'Korea stocks' },
       symbols: { matches: krxAccepts },
       clock: {
+        holidays: KRX_HOLIDAYS,
         timezone: 'Asia/Seoul',
         sessions: [{ open: '09:00', close: '15:30' }],
       },

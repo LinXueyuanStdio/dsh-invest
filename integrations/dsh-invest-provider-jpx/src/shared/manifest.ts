@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-jpx/shared/manifest
  */
 
+import { JPX_HOLIDAYS } from 'dsh-invest-market-calendars';
 import { withDailyLake } from 'dsh-invest-history-lake';
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { CredentialSeam, VenueManifest } from 'dsh-invest';
@@ -42,6 +43,7 @@ export function jpxManifests(options: JpxManifestOptions = {}): VenueManifest[] 
       display: { zh: '日股', en: 'Japan stocks' },
       symbols: { matches: jpxAccepts },
       clock: {
+        holidays: JPX_HOLIDAYS,
         timezone: 'Asia/Tokyo',
         // 前场 09:00–11:30、后场 12:30–15:30(2024 年 11 月起收盘延到 15:30)。
         sessions: [{ open: '09:00', close: '11:30' }, { open: '12:30', close: '15:30' }],

@@ -12,7 +12,8 @@ describe('tencent manifest 的市场轴', () => {
     for (const venue of tencentManifests()) {
       for (const market of venue.markets) {
         if (venue.id === 'tencent.hk') {
-          expect(market.clock?.holidays?.filter(day => day.startsWith('2027-'))).toEqual([]);
+          expect(market.clock?.holidays).toContain('2027-10-08');
+          expect(market.clock?.holidays).not.toContain('2027-10-04');
         } else if (market.clock?.timezone === 'Asia/Shanghai') {
           expect(market.clock.holidays?.filter(day => day.startsWith('2027-')), venue.id).toHaveLength(18);
         }

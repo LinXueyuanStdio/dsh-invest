@@ -8,7 +8,7 @@
  */
 
 import type { EgressPort, SnapshotFacet, SnapshotPage, SnapshotTicker } from 'dsh-invest';
-import { isWeekend, istDateOf, previousDate } from '../shared/descriptor.ts';
+import { isClosedDay, istDateOf, previousDate } from '../shared/descriptor.ts';
 import { createDayFiles, type DayFiles } from './days.ts';
 import { NseError, classifyNseError } from './errors.ts';
 
@@ -39,7 +39,7 @@ export function nseSnapshotFacet(options: SnapshotOptions = {}): SnapshotFacet {
       const latest = await (async (): Promise<Awaited<ReturnType<DayFiles['load']>>> => {
         let cursor = istDateOf(now());
         for (let back = 0; back < LOOKBACK_DAYS; back += 1) {
-          if (!isWeekend(cursor)) {
+          if (!isClosedDay(cursor)) {
             const rows = await days.load(cursor, port);
             if (rows !== undefined) return rows;
           }
