@@ -18,12 +18,17 @@ it('authenticates only the configured TLS origin and rechecks keys on rotation',
   const persistence = createSqliteExecutorSessionPersistence({ root: workspace });
   await (await persistence.create(sampleHeader('es_one'))).close();
   const open = () => createExecutorKeyStore({
+    origin: () => 'https://exec.example',
     persistenceFor: async () => persistence,
     async *discover() { yield { workspace, executorSessionId: 'es_one', persistence }; },
   });
   let keys = open();
   try {
     const first = await keys.create(workspace, 'es_one', 'first');
+    const [route, secret] = first.apiKey.slice('dsh_es_'.length).split('.');
+    expect(JSON.parse(Buffer.from(route!, 'base64url').toString())).toEqual(['https://exec.example', 'es_one']);
+    expect(await keys.resolve('dsh_es_' + secret)).toBeUndefined();
+    expect(await keys.resolve('dsh_es_different.' + secret)).toBeUndefined();
     const second = await keys.create(workspace, 'es_one', 'second');
     expect(await keys.list(workspace, 'es_one')).toHaveLength(2);
     expect(await keys.list('other', 'es_one')).toHaveLength(0);

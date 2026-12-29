@@ -1,5 +1,17 @@
 # 外部策略接入 Paper
 
+## 直接启动 JointQuant 实时 Paper
+
+在目标执行会话的「策略」页创建一把 API Key。安装好 JointQuant 的 Python 依赖后，可以从任意目录启动。示例使用 Windows PowerShell。
+
+```powershell
+python "D:\Document\Github\LinXueyuanStdio\JointQuantStrategyEvolution\scripts\dsh_invest_trading.py" "D:\Document\Github\LinXueyuanStdio\JointQuantStrategyEvolution\version\347_deep_ext_gate\strategy.py"
+```
+
+在隐藏输入提示中粘贴密钥。自动化可提供 `EXECUTOR_SESSION_API_KEY`。也可在策略路径后直接传入密钥或使用 `--api-key`，但命令行可能保留在历史和进程列表里。新签发的密钥包含宿主地址和会话 ID，服务端校验整把密钥。旧密钥需要指定 `--url` 和 `--executor-session`，也可重新签发。宿主地址变化后，用 `--url` 或 `DSH_INVEST_URL` 指明可信的新地址。
+
+脚本自动选择唯一的 Binance USDⓈ-M Paper 账户。多个符合条件的账户需要 `--account`。实例 ID 由会话、策略路径和源码版本生成，重连可用 `--instance` 指定已有实例。检查点默认保存在 `~/.dsh/invest/strategy-clients/`。脚本通过执行器获取实时行情，按策略声明预热，启动时不会为已经收线的历史信号补单。使用 `--check` 只验证连接、数据和策略计算。提供成对的 `--start` 与 `--end` 才会读取本地回放数据。
+
 ## 复跑第一步验收
 
 在仓库根目录运行。需要 Node.js、pnpm、已安装的 DSH 和工作区依赖、OpenSSL 命令行、JointQuant 项目的 Python 环境及其本机数据。NautilusTrader 使用独立解释器，避免改变策略项目原来的依赖。下面是 Windows PowerShell 的示例。本机验收使用 Python 3.13 和 NautilusTrader 2.0.0rc12。
@@ -24,6 +36,7 @@ node e2e/backtest/acceptance.mjs
 | `collaboration.mjs` | 真实 DSH 会话和 `invest_action`，仅模型推理使用本地脚本。两名 Agent 与独立的 WS、REST、CLI 进程共用账户。核对发件人、收件人、队列、撤单竞态、解除绑定和另一个低余额账户的拒单 | `collaboration-report.json` |
 | `tls.mjs` | 生成临时证书，以 DSH 自带 HTTPS/WSS 重跑以上两组。验证不受信、地址不符和非本机允许地址的明文拒绝。跨地址用回环网段第二源地址 127.0.0.2，无需对公网监听 | 每组独立报告 |
 | `nautilus.mjs` | 启动独立 Python 进程运行 NautilusTrader 的 `LiveNode` 和 `ExecutionClient`。框架风控使用自行提供的报价。单标的示例验证限价挂单、撤单、市价买入、手续费及三类状态报告。外部卖一价 1.26，Paper 成交价 1.25 | `nautilus-report.json` |
+| `jointquant-direct.mjs` | 在隔离宿主里仅传入策略文件和 API Key，等待下一根分钟线，验证自动接入、拉取行情、决策、提交和确认成交 | 进程输出和会话快照 |
 | `jointquant.mjs` | 使用 347 自有行情与策略代码，每 15 分钟推进一轮。第一单已入队时在客户端读取响应正文前中断。等 Paper 订单终结后重启并补查。最后一轮再丢弃本地确认，验证只恢复未决项。按页复核资金流水与现金变化 | `paper-report.json` |
 | `jointquant-ui.mjs` | 独立运行，使用本机 Chrome 和支持直接执行 TypeScript 的 Node.js。从脚本化 Agent 建立的会话进入「策略」页，核对 347 的实例、版本、每笔动作 ID 和受理结果，再切换到「成交历史」逐笔核对成交 ID | `strategy.png`、`strategy-narrow.png`、`automation-draft.png`、`strategy-detail.png`、`strategy-document.png`、`strategy-reports.png`、`strategy-multi.png`、`full.png`、`fills.png` |
 
@@ -75,7 +88,7 @@ REST 用 `GET /dsh-invest/executor-sessions/{executorSessionId}/market`，将 `a
 
 各响应携带 `kind`，列表在 `items`。后两项可传含端点的 `from`、`to`（Unix 毫秒）和 `limit`（默认 500，最多 1000）。前向翻页从上页最后一条的 `time + 1` 开始。最新一根 K 线可能尚未收盘，策略按自己的时钟决定可用字段。推送继续使用 `executor.subscribe` 和 `executor.events`。
 
-Binance USDⓈ-M 的 Paper、Testnet、Live 使用各自执行器的公开 REST 客户端。其他 Provider 可实现 `TradingExecutor.readMarket`。`jointquant_market.py` 展示了如何通过已绑定的 Python `Executor.call` 读取合约、K 线和资金费，并保留 JointQuant 的面板列序。策略负责筛选标的、缓存、补齐缺口和计算信号。
+Binance USDⓈ-M 的 Paper、Testnet、Live 使用各自执行器的公开 REST 客户端。其他 Provider 可实现 `TradingExecutor.readMarket`。JointQuant 的 `scripts/dsh_invest_trading.py` 自带行情读取、数据面板、信号计算和交易调度。
 
 ## 运行、断线和协同
 

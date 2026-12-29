@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { join, resolve } from 'node:path';
 
-for (const suite of ['smoke', 'collaboration', 'tls', 'nautilus', 'jointquant']) {
+for (const suite of ['smoke', 'collaboration', 'tls', 'nautilus', 'jointquant', 'jointquant-direct']) {
   const child = spawn(process.execPath, [join(import.meta.dirname, suite + '.mjs')], {
     cwd: resolve(import.meta.dirname, '../..'), stdio: 'inherit',
   });

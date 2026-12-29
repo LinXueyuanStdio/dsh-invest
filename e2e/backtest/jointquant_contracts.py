@@ -28,8 +28,7 @@ if sys.argv[2] == "drop":
         runpy.run_path(str(script), run_name="__main__")
     raise AssertionError("no accepted order")
 
-from dsh_invest_trading import Executor
-from jointquant_market import SessionMarket
+from dsh_invest_trading import Executor, SessionMarket
 
 client = Executor("es_jointquant", "paper-a", "jq-paper")
 strategy = Path(sys.argv[sys.argv.index("-s") + 1])
@@ -39,7 +38,8 @@ client.call("/link", {"strategy": {"kind": "strategy", "strategySessionId": clie
 market = SessionMarket(client)
 assert market.read("time") > 0
 assert market.instruments(["BTCUSDT"])["BTCUSDT"]["stepSize"] == "0.001"
-assert market.bars("BTCUSDT", "15m", 0, 1)[0][7:11] == [600, 10, 0, 0]
+bar = market.read("bars", ticker="BTCUSDT", timeframe="15m", limit=1)[0]
+assert (bar["quoteVolume"], bar["trades"], bar["takerBuyVolume"], bar["takerBuyQuoteVolume"]) == (600, 10, 0, 0)
 view, account, positions = client.snapshot()
 assert not positions and account["effectivePositionMode"] == "one-way"
 form = client.call("/order-form", ticker="BEATUSDT", accountId=client.account_id)["form"]

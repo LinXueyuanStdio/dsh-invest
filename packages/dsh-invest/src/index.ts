@@ -5510,7 +5510,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       log.warn(`[dsh-invest] 记录策略与会话关系失败:${describeError(error)}`);
     }
   };
+  let executorOrigin: (() => string | undefined) | undefined;
   const executorKeys = createExecutorKeyStore({
+    origin: () => executorOrigin?.(),
     legacyFile: join(globalInvestDir(), 'executor-keys.sqlite'),
     async persistenceFor(workspace, executorSessionId) {
       return (isLiveExecutorSession(executorSessionId) ? await liveStackFor(workspace) : executorStackFor(workspace)).persistence;
@@ -7134,7 +7136,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * 而记录要等 webServer 给出 origin 之后才写得出来。记录路径先留空,等异步
        * 写成功再填 —— dispose 时按它删。
        */
-      const executorAccess = executorAccessFor(executorKeys, () => webServer.getOrigin?.(), hostActions, async workspace => {
+      const getExecutorOrigin = () => webServer.getOrigin?.();
+      executorOrigin = getExecutorOrigin;
+      const executorAccess = executorAccessFor(executorKeys, getExecutorOrigin, hostActions, async workspace => {
         const resolved = await resolveWorkspace.resolve({ cwd: workspace });
         if (resolved !== workspace) throw new Error('workspace mismatch');
         return executorSessionsFor({ cwd: workspace });
@@ -7409,6 +7413,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       let endpointDisposed = false;
       disposers.push(() => {
         endpointDisposed = true;
+        if (executorOrigin === getExecutorOrigin) executorOrigin = undefined;
         /*
          * 只删**自己令牌**的那一份:同一进程里后一个 apply 会用同一个 `<pid>.json`
          * 写下新令牌,无条件 rm 会把活着的那份删掉,CLI 从此发现不了宿主。

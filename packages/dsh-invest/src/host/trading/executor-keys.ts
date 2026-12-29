@@ -10,6 +10,7 @@ interface KeyOptions {
   persistenceFor(workspace: string, executorSessionId: string): Promise<Persistence>;
   discover(): AsyncIterable<Scope & { persistence: Persistence }>;
   legacyFile?: string;
+  origin?(): string | undefined;
 }
 
 function digest(apiKey: string) {
@@ -72,7 +73,12 @@ export function createExecutorKeyStore(options: KeyOptions) {
         || !name.trim() || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
         throw new ExecutorApiError('bad-body', 'invalid session or API key name');
       }
-      const apiKey = 'dsh_es_' + randomBytes(32).toString('base64url');
+      // The client can locate the session without a second configuration file.
+      // Authenticate the entire token by digest. Never trust a caller-supplied route for authorization.
+      const origin = options.origin?.();
+      const route = origin ? Buffer.from(JSON.stringify([new URL(origin).origin, executorSessionId])).toString('base64url') + '.' : '';
+      if (route.length > 462) throw new ExecutorApiError('bad-body', 'executor endpoint too long');
+      const apiKey = 'dsh_es_' + route + randomBytes(32).toString('base64url');
       const key = { keyId: randomUUID(), name: name.trim(), suffix: apiKey.slice(-4), createdAt: Date.now() };
       const keyDigest = digest(apiKey);
       (await keysFor(workspace, executorSessionId)).insert(workspace, executorSessionId, { ...key, digest: keyDigest });
@@ -89,7 +95,7 @@ export function createExecutorKeyStore(options: KeyOptions) {
       return true;
     },
     async resolve(apiKey: string) {
-      if (!/^dsh_es_[A-Za-z0-9_-]{43}$/.test(apiKey)) return;
+      if (!/^dsh_es_(?:[A-Za-z0-9_-]{1,461}\.)?[A-Za-z0-9_-]{43}$/.test(apiKey)) return;
       const keyDigest = digest(apiKey);
       if (!routes.has(keyDigest)) {
         discovery ??= discover().catch(error => { discovery = undefined; throw error; });
