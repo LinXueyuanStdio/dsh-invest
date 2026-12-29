@@ -54,7 +54,11 @@ export function tradeArchive(http: FetchJson, kind: ArchiveMarket): TradeArchive
           || (maker !== 'true' && maker !== 'false')) throw new Error('归档逐笔格式、时间或顺序无效，上一笔 ' + lastId);
         previous = timestamp;
         lastId = id;
-        batch.push({ id: String(id), timestamp, price, amount, side: maker === 'true' ? 'sell' : 'buy' });
+        batch.push({
+          id: String(id), timestamp, price, amount, side: maker === 'true' ? 'sell' : 'buy',
+          // COIN-M 的 base_qty 逐笔截到 8 位，K 线是累计后再取精度。
+          ...(kind === 'cm' ? { maxAmountShortfall: 1e-8 } : {}),
+        });
       }
       for await (const chunk of stream) {
         const lines = (rest + Buffer.from(chunk).toString('utf8')).split('\n');

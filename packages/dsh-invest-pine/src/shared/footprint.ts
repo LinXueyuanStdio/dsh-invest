@@ -11,6 +11,7 @@ export function footprintsOf(trades: readonly ScriptTrade[], windows: readonly {
 /** 已校验的归档分批喂入同一价格网格，不持有全区间逐笔或 ID 集合。 */
 export function footprintBuilder(windows: readonly { openTime: number; closeTime: number }[]) {
   const groups = new Map<number, Map<number, FootprintBar['levels'][number]>>();
+  const shortfalls = new Map<number, number>();
   function add(trades: readonly ScriptTrade[]) {
     const seen = new Set<string>();
     for (const trade of trades) {
@@ -25,6 +26,10 @@ export function footprintBuilder(windows: readonly { openTime: number; closeTime
       }
       const bar = windows[lo - 1];
       if (!bar || trade.timestamp >= bar.closeTime) continue;
+      const bound = trade.maxAmountShortfall;
+      if (bound && bound > 0 && Number.isFinite(bound)) {
+        shortfalls.set(bar.openTime, (shortfalls.get(bar.openTime) ?? 0) + bound);
+      }
       const levels = groups.get(bar.openTime) ?? new Map<number, FootprintBar['levels'][number]>();
       groups.set(bar.openTime, levels);
       const level = levels.get(trade.price) ?? { price: trade.price, buyVolume: 0, sellVolume: 0 };
@@ -38,7 +43,7 @@ export function footprintBuilder(windows: readonly { openTime: number; closeTime
       openTime, levels: [...levels.values()].sort((a, b) => a.price - b.price),
     }));
   }
-  return { add, finish };
+  return { add, finish, maxShortfall: (openTime: number) => shortfalls.get(openTime) ?? 0 };
 }
 
 /** Vela 按实际 request.footprint 调用订退，普通指标不订阅逐笔。 */

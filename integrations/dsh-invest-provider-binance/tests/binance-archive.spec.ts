@@ -185,8 +185,11 @@ describe('Binance 原始逐笔归档', () => {
   it('旧现货和合约毫秒时间戳，币本位按基础币计量', async () => {
     const row = '12,40,3,7.5,' + start + ',True';
     expect((await decode('spot', row + ',True'))[0]![0]).toMatchObject({ timestamp: start, amount: 3 });
-    expect((await decode('um', 'id,price,qty,quoteQty,time,isBuyerMaker\n' + row))[0]![0]).toMatchObject({ amount: 3 });
-    expect((await decode('cm', 'id,price,qty,baseQty,time,isBuyerMaker\n' + row))[0]![0]).toMatchObject({ amount: 7.5 });
+    const linear = (await decode('um', 'id,price,qty,quote_qty,time,is_buyer_maker\n' + row))[0]![0]!;
+    expect(linear.amount).toBe(3);
+    expect(linear.maxAmountShortfall).toBeUndefined();
+    const inverse = (await decode('cm', 'id,price,qty,base_qty,time,is_buyer_maker\n' + row))[0]![0]!;
+    expect(inverse).toMatchObject({ amount: 7.5, maxAmountShortfall: 1e-8 });
     for (const bad of [row + '\n' + row, row.replace('True', 'unknown'), row.replace(String(start), String(start - 1))]) {
       await expect(decode('um', bad)).rejects.toThrow('逐笔格式');
     }

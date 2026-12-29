@@ -171,7 +171,9 @@ export function createProvider(runtime: Runtime, market: ScriptMarket, initial: 
         if (!result.length) throw unavailable('所选区间没有逐笔成交');
         for (const bar of wanted) {
           const total = volumes.get(bar.openTime) ?? 0;
-          if (Math.abs(total - bar.volume) > bar.volume * 1e-8) {
+          const difference = bar.volume - total;
+          const tolerance = bar.volume * 1e-8;
+          if (difference < -tolerance || difference > tolerance + builder.maxShortfall(bar.openTime)) {
             throw unavailable('逐笔成交量未覆盖 K 线 ' + new Date(bar.openTime).toISOString());
           }
         }

@@ -10,13 +10,7 @@ export interface ScriptEngineInfo {
 
 export type ScriptKind = 'indicator' | 'strategy';
 
-export interface ScriptTrade {
-  id?: string;
-  timestamp: number;
-  price: number;
-  amount: number;
-  side?: 'buy' | 'sell';
-}
+export type ScriptTrade = import('../invest/stream.ts').StreamTrade;
 export type SubscribeTrades = (symbol: string, push: (trade: ScriptTrade) => void) => () => void;
 
 export interface ChartScriptEngine extends ScriptingEngine {

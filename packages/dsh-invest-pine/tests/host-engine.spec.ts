@@ -101,6 +101,28 @@ test('request.footprint reuses directed trades, replaces the tail, refuses incom
   }
 });
 
+test('footprint 逐根累计数量截断上限，不修补信号或放过漏笔与多计', async () => {
+  const prepared = await engine.prepare(header + 'fp=request.footprint(1)\nplot(na(fp) ? na : fp.delta(),"delta")');
+  const sample = bars.slice(0, 3).map(bar => ({ ...bar, volume: 0.27196084 }));
+  const trades = sample.map(bar => ({
+    timestamp: bar.time, price: 100, amount: 0.27196083, side: 'buy' as const, maxAmountShortfall: 1e-8,
+  }));
+  const run = (tape: readonly typeof trades[number][]) => engine.execute({
+    prepared, bars: sample, mode: 'replay', market: { ...market, trades: async () => tape },
+  });
+  const session = await run(trades);
+  expect(session.snapshot().plots[0]?.values).toEqual(sample.map(() => 0.27196083));
+  session.stop();
+  for (const invalid of [
+    trades.slice(1),
+    trades.map(t => ({ ...t, maxAmountShortfall: 0 })),
+    trades.map(t => ({ ...t, amount: 0.27196085 })),
+    trades.map(t => ({ ...t, amount: 0.27196082 })),
+  ]) {
+    await expect(run(invalid)).rejects.toMatchObject({ code: 'data-unavailable' });
+  }
+});
+
 test('live security sees the last closed secondary bar at each primary close', async () => {
   const prepared = await engine.prepare(header + 'plot(request.security("Y:OTHER","5",close),"price")');
   const session = await engine.execute({

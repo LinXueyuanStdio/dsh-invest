@@ -197,20 +197,21 @@ export async function openPredictionSearch(page: Page): Promise<Locator> {
 }
 
 /**
- * 种一张干净的 Binance BTC/USDT 图。
+ * 种一张干净的 Binance 图，默认 BTC/USDT 现货。
  *
  * Pine 测试要一个「一定能取到 K 线」的标的面；前面的故事可能把当前标签换成了
  * 预测市场/分时/别的 venue，默认脚本在那个标的上验证会被判错。此文件每次覆盖，
  * 连 workspace（Pine 面板的脚本与历史）一起回到干净的初始状态。
  * @param slug - 图表目录名。
- * @param ticker - Binance 现货交易对。
+ * @param ticker - Binance 现货或合约的规范交易对。
  * @param timeframe - Vela 周期。
+ * @param market - 对应的市场键，例如 linear-usdt。
  */
-export async function seedPlainChart(slug: string, ticker = 'BTC/USDT', timeframe = '60'): Promise<void> {
+export async function seedPlainChart(slug: string, ticker = 'BTC/USDT', timeframe = '60', market = 'spot'): Promise<void> {
   const root = process.env.DSH_E2E_WORKSPACE;
   if (root === undefined || root === '') throw new Error('DSH_E2E_WORKSPACE 未设置');
   const charts = join(root, '.dsh', 'invest', 'charts');
-  const instrument = { venue: 'binance', market: 'spot', ticker };
+  const instrument = { venue: 'binance', market, ticker };
   const document = {
     schemaVersion: 2,
     revision: 0,
@@ -229,7 +230,7 @@ export async function seedPlainChart(slug: string, ticker = 'BTC/USDT', timefram
       sync: {},
       charts: [{
         id: 'c1',
-        symbol: 'binance:' + ticker,
+        symbol: 'binance:' + market + ':' + ticker,
         provider: 'binance',
         timeframe,
         priceStyle: 'candles',

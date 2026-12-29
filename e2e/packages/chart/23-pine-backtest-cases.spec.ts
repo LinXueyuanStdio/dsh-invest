@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { unzipSingle } from '../../../integrations/dsh-invest-provider-binance/src/host/binance-archive.ts';
 import { hostAction } from '../../support/host-action.ts';
 import { openChartSlug, seedPlainChart } from '../../support/chart.ts';
 
@@ -23,11 +24,11 @@ async function openPinePanel(page: Page): Promise<Locator> {
   return panel;
 }
 
-async function openCase(page: Page, market?: { chart: string; ticker: string; timeframe: string }): Promise<Locator> {
+async function openCase(page: Page, market?: { chart: string; ticker: string; timeframe: string; market?: string }): Promise<Locator> {
   // 每个用例、每次重跑都换 slug：上一条测试卸载时写回的旧文档不能盖掉新种的数据。
   const slug = market?.chart ?? `pine-backtest-e2e-${process.pid}-${caseSeq}`;
   caseSeq += 1;
-  await seedPlainChart(slug, market?.ticker, market?.timeframe);
+  await seedPlainChart(slug, market?.ticker, market?.timeframe, market?.market);
   await openChartSlug(page, slug);
   await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
   const panel = await openPinePanel(page);
@@ -126,6 +127,26 @@ const INPUT_STRATEGY = [
   'if bar_index % length == 10',
   '    strategy.close("L")',
 ].join('\n');
+
+// COIN-M 逐笔与分钟线各自取精度。直接按归档 base_qty 的 1e-8 整数单位求和，
+// 与 Pine 的价格分桶和浮点累加路径独立，保留逐分钟笔数以验证没有遗漏。
+async function inverseTape(directory: string, days: readonly { day: string }[]) {
+  const tape = new Map<number, { count: number; net: number }>();
+  for (const { day } of days) {
+    const csv = new TextDecoder().decode(unzipSingle(await readFile(join(directory, day + '.zip'))));
+    const [header, ...rows] = csv.trim().split(/\r?\n/);
+    expect(header).toBe('id,price,qty,base_qty,time,is_buyer_maker');
+    for (const row of rows) {
+      const [, , , base, time, maker] = row.split(',');
+      const minute = Math.floor(Number(time) / 60_000) * 60_000;
+      const bucket = tape.get(minute) ?? { count: 0, net: 0 };
+      bucket.count++;
+      bucket.net += Math.round(Number(base) * 1e8) * (maker === 'true' ? -1 : 1);
+      tape.set(minute, bucket);
+    }
+  }
+  return tape;
+}
 
 async function runFlow(page: Page, panel: Locator, source: string, start: number, end: number, screenshot: string) {
   const minute = 60_000;
@@ -307,94 +328,140 @@ test.describe('Pine 回测面板用例', () => {
     await page.locator('.dsh-invest-chart-root').screenshot({ path: testInfo.outputPath('footprint-trades.png') });
   });
 
-  test('Binance 跨日逐笔归档从行情湖回放，四次订单流交易与官方分钟线一致', async ({ page }, testInfo) => {
-    test.setTimeout(240_000);
-    await page.setViewportSize({ width: 1600, height: 1050 });
-    const chart = 'pine-archive-' + Date.now();
-    const start = Date.UTC(2025, 0, 14);
-    const end = Date.UTC(2025, 0, 16);
-    const minute = 60_000;
-    const panel = await openCase(page, { chart, ticker: 'AVAX/USDT', timeframe: '1' });
-    await panel.getByRole('button', { name: /Maximize|最大化/ }).click();
-    const source = [
-      '//@version=6',
-      'strategy("AVAX Daily Trades", initial_capital=10000000)',
-      'fp = request.footprint(1)',
-      'delta = na(fp) ? na : fp.delta()',
-      'plot(delta, "Buy volume - sell volume")',
-      'if not na(delta) and bar_index % 720 == 0',
-      '    strategy.entry("Flow", delta > 0 ? strategy.long : strategy.short, qty=math.abs(delta))',
-      'if bar_index % 720 == 60',
-      '    strategy.close("Flow")',
-    ].join('\n');
-    const { history, run } = await runFlow(page, panel, source, start, end, testInfo.outputPath('archive-script.png'));
-    await history.click();
-    await expect(panel.getByTestId('pine-result')).toContainText(/Equity|净值曲线/);
-    await expect(panel.locator('.dsh-invest-pine-result-title')).toHaveText('AVAX Daily Trades');
-    const root = page.locator('.dsh-invest-chart-root');
-    await root.screenshot({ path: testInfo.outputPath('archive-overview.png') });
-    await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Trades|成交/ }).click();
-    await expect(panel.locator('.dsh-invest-pine-trade tbody tr')).toHaveCount(4);
-    await resizeDrawer(page, panel, 300);
-    await root.screenshot({ path: testInfo.outputPath('archive-trades.png') });
+  for (const spec of [
+    {
+      kind: 'spot', label: '', title: 'AVAX Daily Trades', market: 'spot', ticker: 'AVAX/USDT', symbol: 'AVAXUSDT',
+      api: 'https://data-api.binance.vision/api/v3', firstDay: 14, expectedTicks: 550361,
+      checksums: [
+        'dc90df2e807b2936e2c74247cc5a1ac8475f4ac379a2b002a9372d9329cac822',
+        '84a844df851dd0ce4433ebd26396054a5481ab9b10ad56981962115891fd778e',
+      ],
+    },
+    {
+      kind: 'um', label: 'U 本位', title: 'AVAXUSDT USD-M Order Flow', market: 'linear-usdt',
+      ticker: 'AVAX/USDT:USDT', symbol: 'AVAXUSDT', api: 'https://fapi.binance.com/fapi/v1',
+      firstDay: 15, expectedTicks: 2034759,
+      checksums: [
+        '95d7ce3695f3cc11c58e1865e1ee68bd374473039ef646d3fbb4c5933c4a022f',
+        '3f3d9f4a45c989c022cc53e3203c0de5adf48225063707e912ae32be40c26a81',
+      ],
+    },
+    {
+      kind: 'cm', label: '币本位', title: 'AVAXUSD_PERP COIN-M Order Flow', market: 'inverse-btc',
+      ticker: 'AVAX/USD:AVAX', symbol: 'AVAXUSD_PERP', api: 'https://dapi.binance.com/dapi/v1',
+      firstDay: 15, expectedTicks: 91942,
+      checksums: [
+        '2fd8e9e80341dd4691774c57bfa7a565ce76c33e3dea905f6afc957a83ea917d',
+        'b00b8187266b6c418a57f5230961be294ed036cbd958dbfb27b7d92e95dbc86c',
+      ],
+    },
+  ] as const) {
+    test('Binance ' + spec.label + '跨日逐笔归档从行情湖回放，四次订单流交易与官方分钟线一致', async ({ page }, testInfo) => {
+      const { kind, market, title, ticker, symbol, api, firstDay, expectedTicks, checksums } = spec;
+      const prefix = kind === 'spot' ? '' : kind + '-';
+      test.setTimeout(240_000);
+      await page.setViewportSize({ width: 1600, height: 1050 });
+      const chart = 'pine-archive-' + kind + '-' + Date.now();
+      const start = Date.UTC(2025, 0, firstDay);
+      const end = Date.UTC(2025, 0, firstDay + 2);
+      const minute = 60_000;
+      const panel = await openCase(page, { chart, ticker, market, timeframe: '1' });
+      await panel.getByRole('button', { name: /Maximize|最大化/ }).click();
+      const source = [
+        '//@version=6',
+        'strategy("' + title + '", initial_capital=10000000)',
+        'fp = request.footprint(1)',
+        'delta = na(fp) ? na : fp.delta()',
+        'plot(delta, "Buy volume - sell volume")',
+        'if not na(delta) and bar_index % 720 == 0',
+        '    strategy.entry("Flow", delta > 0 ? strategy.long : strategy.short, qty=math.abs(delta))',
+        'if bar_index % 720 == 60',
+        '    strategy.close("Flow")',
+      ].join('\n');
+      const { history, run } = await runFlow(page, panel, source, start, end, testInfo.outputPath(prefix + 'archive-script.png'));
+      await history.click();
+      await expect(panel.getByTestId('pine-result')).toContainText(/Equity|净值曲线/);
+      await expect(panel.locator('.dsh-invest-pine-result-title')).toHaveText(title);
+      const root = page.locator('.dsh-invest-chart-root');
+      await root.screenshot({ path: testInfo.outputPath(prefix + 'archive-overview.png') });
+      await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Trades|成交/ }).click();
+      await expect(panel.locator('.dsh-invest-pine-trade tbody tr')).toHaveCount(4);
+      await resizeDrawer(page, panel, 300);
+      await root.screenshot({ path: testInfo.outputPath(prefix + 'archive-trades.png') });
 
-    const directory = join(process.env.DSH_E2E_HOME!, 'invest', 'lake', 'binance', 'spot', 'AVAXUSDT', 'trades');
-    const files = async () => Promise.all(['2025-01-14', '2025-01-15'].map(async day => {
-      const file = join(directory, day + '.zip');
-      const { size, mtimeMs } = await stat(file);
-      return { day, size, mtimeMs, sha256: createHash('sha256').update(await readFile(file)).digest('hex') };
-    }));
-    const archives = await files();
-    expect(archives.map(item => item.sha256)).toEqual([
-      'dc90df2e807b2936e2c74247cc5a1ac8475f4ac379a2b002a9372d9329cac822',
-      '84a844df851dd0ce4433ebd26396054a5481ab9b10ad56981962115891fd778e',
-    ]);
-    const storage = await hostAction('download.storage', {});
-    expect(storage).toMatchObject({ ok: true, result: {
-      bytes: { tradeArchives: archives[0]!.size + archives[1]!.size },
-      markets: expect.arrayContaining([expect.objectContaining({ venue: 'binance', marketType: 'spot', tradeDays: 2 })]),
-    } });
-    const reportOf = async (id: string) => JSON.parse(await readFile(
-      join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'backtest', id, 'result.json'), 'utf8'));
-    const report = await reportOf(run);
-    expect(report.source).toMatchObject({ rows: 2880, from: start, to: end - minute });
-    expect(report.equity).toHaveLength(2880);
-    expect(report.trades).toHaveLength(4);
-    // 独立核对 Binance K 线里的主动买入量、总量、成交笔数和开盘价。
-    const bars: number[][] = [];
-    for (let from = start; from < end; from += 1000 * minute) {
-      const url = 'https://data-api.binance.vision/api/v3/klines?symbol=AVAXUSDT&interval=1m&limit=1000'
-        + '&startTime=' + from + '&endTime=' + (end - 1);
-      const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-      expect(response.ok).toBe(true);
-      bars.push(...(await response.json() as unknown[][]).map(row => row.map(Number)));
-    }
-    expect(bars).toHaveLength(2880);
-    const ticks = bars.reduce((total, bar) => total + bar[8]!, 0);
-    expect(ticks).toBeGreaterThan(1000);
-    const signals = report.trades.map((trade: { qty: number; pnl: number }, i: number) => {
-      const index = i * 720;
-      const signal = bars[index]!;
-      const delta = signal[9]! * 2 - signal[5]!;
-      const entry = bars[index + 1]!;
-      const exit = bars[index + 61]!;
-      expect(trade.qty).toBeCloseTo(delta, 6);
-      expect(trade.pnl).toBeCloseTo(delta * (exit[1]! - entry[1]!), 5);
-      expect(trade).toMatchObject({ entryTime: entry[0], exitTime: exit[0], entryPrice: entry[1], exitPrice: exit[1] });
-      return { time: signal[0], delta };
+      const directory = join(process.env.DSH_E2E_HOME!, 'invest', 'lake', 'binance', market, symbol, 'trades');
+      const files = async () => Promise.all([firstDay, firstDay + 1].map(async num => {
+        const day = '2025-01-' + num;
+        const file = join(directory, day + '.zip');
+        const { size, mtimeMs } = await stat(file);
+        return { day, size, mtimeMs, sha256: createHash('sha256').update(await readFile(file)).digest('hex') };
+      }));
+      const archives = await files();
+      expect(archives.map(item => item.sha256)).toEqual(checksums);
+      const storage = await hostAction('download.storage', {});
+      expect(storage).toMatchObject({ ok: true, result: {
+        markets: expect.arrayContaining([expect.objectContaining({
+          venue: 'binance', marketType: market, tradeDays: 2,
+          bytes: expect.objectContaining({ tradeArchives: archives[0]!.size + archives[1]!.size }),
+        })]),
+      } });
+      const request = JSON.parse(await readFile(
+        join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'backtest', run, 'request.json'), 'utf8'));
+      expect(request).toMatchObject({ venue: 'binance', market, ticker, timeframe: '1', bars: 2880 });
+      const reportOf = async (id: string) => JSON.parse(await readFile(
+        join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'backtest', id, 'result.json'), 'utf8'));
+      const report = await reportOf(run);
+      expect(report.source).toMatchObject({ rows: 2880, from: start, to: end - minute });
+      expect(report.equity).toHaveLength(2880);
+      expect(report.trades).toHaveLength(4);
+      // 独立核对 Binance K 线里的主动买入量、总量、成交笔数和开盘价。
+      const bars: number[][] = [];
+      for (let from = start; from < end; from += 1000 * minute) {
+        const url = api + '/klines?symbol=' + symbol + '&interval=1m&limit=1000'
+          + '&startTime=' + from + '&endTime=' + (Math.min(end, from + 1000 * minute) - 1);
+        const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+        expect(response.ok).toBe(true);
+        bars.push(...(await response.json() as unknown[][]).map(row => row.map(Number)));
+      }
+      expect(bars).toHaveLength(2880);
+      const ticks = bars.reduce((total, bar) => total + bar[8]!, 0);
+      expect(ticks).toBe(expectedTicks);
+      expect(bars.every((row, i) => row[0] === start + i * minute)).toBe(true);
+      const inverse = kind === 'cm' ? await inverseTape(directory, archives) : undefined;
+      if (inverse) {
+        expect(bars.map(bar => inverse.get(bar[0]!)?.count ?? 0)).toEqual(bars.map(bar => bar[8]));
+      }
+      const signals = report.trades.map((trade: { qty: number; pnl: number }, i: number) => {
+        const index = i * 720;
+        const signal = bars[index]!;
+        // COIN-M 第 6、10 列是合约张数，必须使用第 8、11 列的基础币数量。
+        const delta = kind === 'cm' ? signal[10]! * 2 - signal[7]! : signal[9]! * 2 - signal[5]!;
+        const entry = bars[index + 1]!;
+        const exit = bars[index + 61]!;
+        const raw = inverse?.get(signal[0]!);
+        if (inverse) expect(raw).toBeDefined();
+        // 分钟线和逐笔分别截位，买卖差的误差不超过各笔和汇总列的末位之和。
+        if (raw) expect(Math.abs(raw.net / 1e8 - delta)).toBeLessThanOrEqual((raw.count + 2) * 1e-8);
+        // PineTS 没有 mincontract 时按 1e-6 步长向零取整。
+        const expectedQty = raw ? Math.trunc(raw.net / 100) / 1e6 : delta;
+        expect(trade.qty).toBeCloseTo(expectedQty, 6);
+        expect(trade.pnl).toBeCloseTo(expectedQty * (exit[1]! - entry[1]!), 5);
+        expect(trade).toMatchObject({ entryTime: entry[0], exitTime: exit[0], entryPrice: entry[1], exitPrice: exit[1] });
+        return { time: signal[0], delta, expectedQty, ...(raw ? { rawDelta: raw.net / 1e8 } : {}) };
+      });
+      const replay = await hostAction('chart.backtest.run', { chart, source, from: start, to: end - 1, waitMs: 60_000 });
+      expect(replay).toMatchObject({ ok: true, result: { status: 'done', run: expect.any(String) } });
+      const replayRun = (replay.result as { run: string }).run;
+      expect(replayRun).not.toBe(run);
+      const repeated = await reportOf(replayRun);
+      expect(repeated.trades).toEqual(report.trades);
+      expect(repeated.equity).toEqual(report.equity);
+      expect(await files()).toEqual(archives);
+      await writeFile(testInfo.outputPath(prefix + 'archive-report.json'), JSON.stringify({
+        chart, market, ticker, symbol, api, run, replayRun, source, archives, ticks, bars: report.source, signals, trades: report.trades, metrics: report.metrics,
+      }, null, 2));
     });
-    const replay = await hostAction('chart.backtest.run', { chart, source, from: start, to: end - 1, waitMs: 60_000 });
-    expect(replay).toMatchObject({ ok: true, result: { status: 'done', run: expect.any(String) } });
-    const replayRun = (replay.result as { run: string }).run;
-    expect(replayRun).not.toBe(run);
-    const repeated = await reportOf(replayRun);
-    expect(repeated.trades).toEqual(report.trades);
-    expect(repeated.equity).toEqual(report.equity);
-    expect(await files()).toEqual(archives);
-    await writeFile(testInfo.outputPath('archive-report.json'), JSON.stringify({
-      chart, run, replayRun, source, archives, ticks, bars: report.source, signals, trades: report.trades, metrics: report.metrics,
-    }, null, 2));
-  });
+  }
 
   test('回测区间:选择预设后结果设置记录区间', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
