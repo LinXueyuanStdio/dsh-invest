@@ -13,6 +13,7 @@
  * @module dsh-invest-market/client/components/etf-detail-hero
  */
 
+import { fundExchangeOf } from 'dsh-invest/identity';
 import type { ReactNode } from 'react';
 import type { DetailContext } from 'dsh-invest/client/service';
 import { useDataset } from '../use-dataset.ts';
@@ -30,15 +31,6 @@ import { formatAmount, formatEtfPrice, formatPct, toneOf } from '../format.ts';
 import { exchangeLabel, fundTypeLabel } from '../etf-labels.ts';
 import { DayRange } from './day-range.tsx';
 import { listOf, toneClass, useLocale } from './modules/shared.tsx';
-
-/** 场内 ETF 的交易所代码。 */
-type Exchange = 'sh' | 'sz';
-
-/** 6 位代码 → 交易所（5 开头沪市，1 开头深市；与 `etfInstrumentOf` 同一判据）。 */
-function exchangeOf(code: string): Exchange | undefined {
-  if (!/^\d{6}$/.test(code)) return undefined;
-  return code.startsWith('5') ? 'sh' : code.startsWith('1') ? 'sz' : undefined;
-}
 
 /** 带符号的涨跌额；ETF 的价格刻度常见 3 位小数。 */
 function changeText(value: number): string {
@@ -103,7 +95,7 @@ export function EtfDetailHero(props: {
   const { t, locale } = useLocale(localeSource);
   const holding = etfHoldingsOf(ctx.target);
   const code = holding?.ticker;
-  const exchange = code === undefined ? undefined : exchangeOf(code);
+  const exchange = code === undefined ? undefined : fundExchangeOf(code);
   const amount = useDataset<RankingPayload>(
     data,
     SCENE_ETF_RANKING,

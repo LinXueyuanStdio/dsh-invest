@@ -36,6 +36,16 @@ describe('resolveSymbolListing', () => {
     });
   });
 
+  it('同名优先现货，显式交易所不能由另一交易所替代', async () => {
+    const rows = [
+      row({ venue: 'x', ticker: 'BTCUSD', market: 'inverse-btc' }),
+      row({ venue: 'x', ticker: 'BTCUSD', market: 'spot' }),
+      row({ venue: 'tencent', ticker: 'sz000001' }),
+    ];
+    await expect(resolveSymbolListing('BTCUSD', portOf(rows))).resolves.toMatchObject({ market: 'spot' });
+    await expect(resolveSymbolListing('sh000001', portOf(rows))).resolves.toBeUndefined();
+  });
+
   it('找不到或只有指数行时 undefined（调用方说未覆盖）', async () => {
     await expect(resolveSymbolListing('NOPE', portOf([]))).resolves.toBeUndefined();
     await expect(resolveSymbolListing('000300', portOf([

@@ -7,6 +7,7 @@
  * @module dsh-invest-market/client/instrument-link
  */
 
+import { ashareExchangeOf, ashareTickerOf, convertibleExchangeOf, fundExchangeOf } from 'dsh-invest/identity';
 import type { GlobalAssetId, IndexId } from './market-data.ts';
 
 /** 四个 A 股指数的腾讯 ticker（与 `tencent:index-quotes` 的载荷一致）。 */
@@ -122,12 +123,13 @@ export interface InstrumentTargetRef {
  * 腾讯的 fqkline 对场内基金稳定可用。ETF 持仓/期权/资金流 tab 仍按代码走
  * 东财/理杏仁的 dataset，不依赖这个 venue。
  * @param code - 6 位场内代码。
+ * @param market - 榜单给出的市场号，冲突时不生成跳转。
  * @returns `{ venue: 'tencent', ticker: 'sh510300' }`；不是 6 位代码时 undefined。
  */
-export function etfInstrumentOf(code: string): InstrumentTargetRef | undefined {
-  if (!/^\d{6}$/.test(code)) return undefined;
-  const ticker = code.startsWith('5') ? `sh${code}` : `sz${code}`;
-  return { venue: 'tencent', ticker };
+export function etfInstrumentOf(code: string, market?: number): InstrumentTargetRef | undefined {
+  const exchange = fundExchangeOf(code);
+  if (!exchange || (market !== undefined && market !== (exchange === 'sh' ? 1 : 0))) return undefined;
+  return { venue: 'tencent', ticker: exchange + code };
 }
 
 /** 详情 target 里与身份有关的最小形状。 */
@@ -176,27 +178,7 @@ export function boardCodeOfInstrument(target: InstrumentTargetLike): string | un
   return undefined;
 }
 
-/**
- * 成分股代码 → 腾讯 ticker。
- * @param code - 6 位证券代码。
- * @param market - 东财的 `f13`（1 沪 / 0 深）。
- * @returns `sh600519` / `sz000001` 一类。
- */
-export function tencentTickerOfConstituent(code: string, market: number | undefined): string {
-  if (market === 1) return `sh${code}`;
-  if (market === 0) return `sz${code}`;
-  return code.startsWith('6') ? `sh${code}` : `sz${code}`;
-}
-
-/**
- * 成分股/持仓行 → 腾讯 ticker（沪深京）。
- *
- * 比 {@link tencentTickerOfConstituent} 多认两件事：官方来源给的交易所原名
- * （`上海证券交易所`），以及 4/8 开头的北交所代码。ETF 持仓行没有 market 字段，
- * 只能靠代码前缀推 —— 用旧函数会把北交所写成深市。
- * @param row - 至少要 code；有 market/exchange 时优先用它们。
- * @returns `sh600519` 一类；不是 6 位 A 股代码时 undefined。
- */
+/** 市场号 0 同时覆盖深京，只有明确的股票号段才能区分二者。 */
 export function tickerOfConstituent(row: {
   readonly code: string;
   readonly market?: number;
@@ -207,16 +189,12 @@ export function tickerOfConstituent(row: {
   if (exchange.includes('上海')) return `sh${row.code}`;
   if (exchange.includes('深圳')) return `sz${row.code}`;
   if (exchange.includes('北京')) return `bj${row.code}`;
-  if (row.market === 1) return `sh${row.code}`;
-  if (row.market === 0) return `sz${row.code}`;
-  if (/^[48]/.test(row.code)) return `bj${row.code}`;
-  if (/^[69]/.test(row.code)) return `sh${row.code}`;
-  if (/^[023]/.test(row.code)) return `sz${row.code}`;
-  return undefined;
+  const stock = ashareExchangeOf(row.code);
+  if (row.market === 1) return 'sh' + row.code;
+  if (row.market === 0) return (stock === 'BJ' ? 'bj' : 'sz') + row.code;
+  if (row.market !== undefined || exchange.trim()) return undefined;
+  return stock && stock.toLowerCase() + row.code;
 }
-
-/** A 股/场内基金的 6 位代码（可带 sh/sz/bj 前缀）。 */
-const A_SHARE_CODE = /^(?:sh|sz|bj)?\d{6}$/i;
 
 /**
  * 详情 target → A 股数据集的参数。
@@ -229,7 +207,7 @@ const A_SHARE_CODE = /^(?:sh|sz|bj)?\d{6}$/i;
  */
 export function aShareParamsOf(target: { readonly venue?: string; readonly ticker?: string }): { venue: string; ticker: string } | undefined {
   const ticker = target.ticker?.trim() ?? '';
-  if (!A_SHARE_CODE.test(ticker)) return undefined;
+  if (!ashareTickerOf(ticker)) return undefined;
   const venue = target.venue?.trim() ?? '';
   // 指数/板块的代码也是 6 位：venue 不像个股/ETF 时不认。
   if (!isAShareEquityVenue(venue)) return undefined;
@@ -281,7 +259,7 @@ export function lixingerCompanyOf(target: InstrumentTargetLike): LixingerCompany
    * 指数/板块的 6 位代码不是个股，给出去会让基本面 tab 拉一个不存在的公司。
    */
   if (!isAShareEquityVenue(venue)) return undefined;
-  const bare = /^(?:sh|sz|bj)?(\d{6})$/i.exec(ticker)?.[1];
+  const bare = ashareTickerOf(ticker)?.code;
   return bare === undefined ? undefined : { market: 'cn', ticker: bare };
 }
 
@@ -306,15 +284,15 @@ export function etfHoldingsOf(target: { readonly venue?: string; readonly ticker
    * 场内基金的详情页可能由腾讯/上交所/深交所画 K 线，持仓数据只有东财有。交易所轴
    * 不在这里判：数据集只认 6 位代码，venue 原样透传（它不参与查询）。
    */
-  const bare = /^(?:sh|sz|bj)?(\d{6})$/i.exec(ticker)?.[1];
+  const bare = ashareTickerOf(ticker)?.code;
   if (bare !== undefined) {
     /*
      * 场内基金的代码段（5/15/16/18）或 ETF 专属 venue 才走这张表：股票详情不该
      * 出现「ETF 持仓」tab（天天基金按股票代码查不到成分）。
      */
-    const fundCode = /^(?:5|15|16|18)/.test(bare);
-    const etfVenue = /\.etf$/.test(venue) || venue === 'sse' || venue === 'szse';
-    if (!fundCode && !etfVenue) return undefined;
+    const fundCode = fundExchangeOf(bare) !== undefined;
+    const etfVenue = /\.etf$/.test(venue);
+    if (!isAShareEquityVenue(venue) || (!fundCode && !etfVenue)) return undefined;
     return { market: 'cn', ticker: bare, ...(venue === '' ? {} : { venue }) };
   }
   if (venue === 'fmp' && /^[A-Z0-9.^-]{1,16}$/.test(ticker)) {
@@ -338,8 +316,9 @@ export const OPTION_UNDERLYINGS = ['510050', '510300', '588000', '510500'] as co
 
 /** ETF target → 期权标的代码。 */
 export function optionUnderlyingOf(target: Pick<InstrumentTargetLike, 'ticker'>): string | undefined {
-  const ticker = target.ticker?.trim().toUpperCase() ?? '';
-  return /^\d{6}$/.test(ticker) && OPTION_UNDERLYINGS.some(code => code === ticker) ? ticker : undefined;
+  const parsed = ashareTickerOf(target.ticker ?? '');
+  if (!parsed || (parsed.exchange && parsed.exchange !== 'sh')) return undefined;
+  return OPTION_UNDERLYINGS.find(code => code === parsed.code);
 }
 
 /** 期货 / 贵金属 → `sina.futures` 的标的。 */
@@ -358,14 +337,8 @@ export function futuresInstrumentOf(id: string): InstrumentTargetRef {
  * @returns `{ venue, ticker }`；不是转债代码时 undefined。
  */
 export function convertibleInstrumentOf(code: string): InstrumentTargetRef | undefined {
-  if (!/^\d{6}$/.test(code)) return undefined;
-  if (code.startsWith('11')) {
-    return { venue: 'eastmoney.sh.stock', ticker: code };
-  }
-  if (code.startsWith('12')) {
-    return { venue: 'eastmoney.sz.stock', ticker: code };
-  }
-  return undefined;
+  const exchange = convertibleExchangeOf(code);
+  return exchange && { venue: 'eastmoney.' + exchange + '.stock', ticker: code };
 }
 
 

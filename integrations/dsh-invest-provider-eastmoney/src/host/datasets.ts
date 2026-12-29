@@ -3371,7 +3371,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       { zh: '上证/深证/创业板/科创 50 最新快照', en: 'Latest snapshots for the four main A-share indices' },
     ),
     async read(ctx) {
-      const query = `fltt=2&invt=2&secids=${INDEX_QUOTE_SPECS.map((spec) => spec.secid).join(',')}`
+      const query = `fltt=2&invt=2&secids=${INDEX_QUOTE_SPECS.map((spec) => (spec.exchange === 'sh' ? '1.' : '0.') + spec.ticker).join(',')}`
         + '&fields=f2,f3,f4,f6,f12,f15,f16,f17,f18,f124';
       const body = await getUlist(ctx.port, query, '东财指数快照');
       return parseIndexQuotes(body, now());

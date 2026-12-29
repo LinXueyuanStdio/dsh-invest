@@ -95,6 +95,7 @@ import { catalogScheduleDeclaration } from './host/catalog/schedule.ts';
 import { venueSymbolsOf } from './host/catalog/sources.ts';
 import { handleCatalogRoute, type CatalogRouteDeps } from './host/catalog/routes.ts';
 import { trafficTotal } from './host/feed/meter.ts';
+import { ashareTickerOf } from './shared/market/ashare.ts';
 import { marketOfKey, type MarketFamily } from './shared/invest/identity.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
 import { provideInvest } from './host/invest/index.ts';
@@ -4091,7 +4092,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (!ashare) return undefined;
     const ticker = query.ticker.trim();
     if (ticker === '') return undefined;
-    const bare = ticker.replace(/^(?:sh|sz|bj)/i, '').replace(/\.(?:sh|sz|bj)$/i, '');
+    const parsed = ashareTickerOf(ticker);
+    if (!parsed || (parsed.exchange && parsed.exchange !== query.exchange)) return undefined;
+    const bare = parsed.code;
     const candidates: Array<{ venue: string; ticker: string; market: string }> = [];
     const add = (venue: string, value: string): void => {
       if (value === '' || candidates.some((one) => one.venue === venue)) return;

@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-eastmoney/shared/descriptor
  */
 
+import { convertibleExchangeOf, fundExchangeOf } from 'dsh-invest/identity';
 import type { LocalizedText } from 'dsh-invest';
 
 /** 交易所 × 品种 = 一个市场；id 形如 `eastmoney.sh.etf`（对齐 ccxt 的 `ccxt.<exchange>`）。 */
@@ -102,9 +103,11 @@ export function venueOfCode(code: string): EastmoneyVenueId | undefined {
   const text = code.trim().toLowerCase();
   const bare = /^(?:sh|sz)?(\d{6})$/.exec(text)?.[1] ?? text;
   if (/^92/.test(bare)) return 'eastmoney.bj.stock';
-  if (/^5/.test(bare)) return 'eastmoney.sh.etf';
-  if (/^(15|16|18)/.test(bare)) return 'eastmoney.sz.etf';
-  if (/^(6|9|11|12)/.test(bare)) return 'eastmoney.sh.stock';
+  const fund = fundExchangeOf(bare);
+  if (fund) return fund === 'sh' ? 'eastmoney.sh.etf' : 'eastmoney.sz.etf';
+  const bond = convertibleExchangeOf(bare);
+  if (bond) return bond === 'sh' ? 'eastmoney.sh.stock' : 'eastmoney.sz.stock';
+  if (/^(6|9)/.test(bare)) return 'eastmoney.sh.stock';
   if (/^(4|8)/.test(bare)) return 'eastmoney.bj.stock';
   if (/^(0|2|3|13)/.test(bare)) return 'eastmoney.sz.stock';
   return undefined;

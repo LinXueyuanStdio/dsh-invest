@@ -252,6 +252,8 @@ describe('标的身份解析', () => {
       mkdirSync(dirname(providerClient), { recursive: true });
       writeFileSync(providerClient, "const venue = code.startsWith('5') ? 'sh' : 'sz';\n");
       expect(scanShapesAt(root)).toHaveLength(2);
+      writeFileSync(client, 'const t0 = /^(?:511|513|518)/.test(code);\n');
+      expect(scanShapesAt(root)).toContainEqual(expect.objectContaining({ rule: 'ashare-rule-copy' }));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

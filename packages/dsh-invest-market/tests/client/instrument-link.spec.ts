@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 import {
   convertibleInstrumentOf,
   aShareParamsOf,
+  tickerOfConstituent,
+  etfHoldingsOf,
   etfInstrumentOf,
   futuresInstrumentOf,
   globalIdOf,
@@ -73,6 +75,18 @@ describe('worldIndexIdOf', () => {
 });
 
 describe('结构化 target 的详情 helper', () => {
+  it('区分京股、场内基金、指数、港美股与未知市场', () => {
+    expect(tickerOfConstituent({ code: '920001', market: 0 })).toBe('bj920001');
+    expect(tickerOfConstituent({ code: '920001' })).toBe('bj920001');
+    expect(tickerOfConstituent({ code: '600519', market: 99 })).toBeUndefined();
+    expect(etfInstrumentOf('510300', 0)).toBeUndefined();
+    expect(etfInstrumentOf('600519')).toBeUndefined();
+    expect(etfHoldingsOf({ venue: 'sse', ticker: '600519' })).toBeUndefined();
+    expect(etfHoldingsOf({ venue: 'eastmoney.index', ticker: '510300' })).toBeUndefined();
+    expect(optionUnderlyingOf({ ticker: 'sh510300' })).toBe('510300');
+    expect(lixingerCompanyOf({ venue: 'longbridge', ticker: '700.HK' })).toEqual({ market: 'hk', ticker: '700' });
+    expect(lixingerCompanyOf({ venue: 'longbridge', ticker: 'BRK.B.US' })).toEqual({ market: 'us', ticker: 'BRK.B' });
+  });
   it('指数/板块/理杏仁/期权只读 target 字段', () => {
     expect(indexCodeOfInstrument({ venue: 'ths.cn.index', ticker: '886042.TI' })).toBe('886042.TI');
     expect(indexCodeOfInstrument({ venue: 'eastmoney.index', ticker: '000001' })).toBe('000001');

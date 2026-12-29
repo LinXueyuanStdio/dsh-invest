@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 /**
@@ -7,11 +8,15 @@ import { defineConfig } from 'vitest/config';
  * 用例一律 import `src/**`;产物层由 `scripts/verify.mjs` 负责。
  */
 export default defineConfig({
-  resolve: { alias: { 'dsh-invest/testing': new URL('../../packages/dsh-invest/src/testing.ts', import.meta.url).pathname } },
+  resolve: { alias: {
+    'dsh-invest/identity': fileURLToPath(new URL('../../packages/dsh-invest/src/identity.ts', import.meta.url)),
+    'dsh-invest/testing': fileURLToPath(new URL('../../packages/dsh-invest/src/testing.ts', import.meta.url)),
+  } },
   test: {
     reporters: ['dot'],
     projects: [
       {
+        extends: true,
         test: {
           name: 'host',
           include: ['tests/**/*.spec.ts'],
@@ -21,6 +26,7 @@ export default defineConfig({
         },
       },
       {
+        extends: true,
         test: {
           name: 'client',
           include: ['tests/client/**/*.spec.{ts,tsx}'],

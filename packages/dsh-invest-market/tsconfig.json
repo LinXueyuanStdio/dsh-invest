@@ -28,6 +28,7 @@
      * 运行期那两条 import 会在 esbuild 里被 external 掉/擦除。只影响 typecheck。
      */
     "paths": {
+      "dsh-invest/identity": ["../dsh-invest/src/identity.ts"],
       "dsh-invest": ["../dsh-invest/src/index.ts"],
       "dsh-invest/client": ["../dsh-invest/src/client/index.ts"],
       "dsh-invest/client/service": ["../dsh-invest/src/client/service.ts"]

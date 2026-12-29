@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-sina/client/rankings
  */
 
+import { convertibleExchangeOf } from 'dsh-invest/identity';
 import type {
   HomeRankingsSlotName,
   RankingColumn,
@@ -63,23 +64,12 @@ const AMOUNT: RankingColumn = {
   tier: 'secondary',
 };
 
-function convertibleInstrumentOf(code: string): { readonly venue: string; readonly ticker: string } | undefined {
-  if (!/^\d{6}$/.test(code)) return undefined;
-  if (code.startsWith('11')) {
-    const venue = 'eastmoney.sh.stock';
-    return { venue, ticker: code };
-  }
-  if (code.startsWith('12')) {
-    const venue = 'eastmoney.sz.stock';
-    return { venue, ticker: code };
-  }
-  return undefined;
-}
-
 function instrumentFor(row: Readonly<Record<string, unknown>>) {
   const code = textOf(row['code']);
-  const target = code === undefined ? undefined : convertibleInstrumentOf(code);
-  if (target === undefined) return undefined;
+  if (!code) return undefined;
+  const exchange = convertibleExchangeOf(code);
+  if (!exchange) return undefined;
+  const target = { venue: 'eastmoney.' + exchange + '.stock', ticker: code };
   return {
     id: target.ticker,
     target,

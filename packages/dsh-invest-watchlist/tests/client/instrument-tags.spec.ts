@@ -52,6 +52,8 @@ describe('ashareTagsOf', () => {
     expect(ashareTagsOf({ ticker: '159920', name: '恒生ETF', family: 'etf' })).toEqual({ settle: 't0' });
     expect(ashareTagsOf({ ticker: '159934', name: '黄金ETF', family: 'etf' })).toEqual({ settle: 't0' });
     expect(ashareTagsOf({ ticker: '159509', name: '纳指科技ETF' })).toEqual({ settle: 't0' });
+    expect(ashareTagsOf({ ticker: '510300', name: '黄金概念ETF' })).toEqual({ settle: 't1' });
+    expect(ashareTagsOf({ ticker: '123001' })).toEqual({});
     // 名称缺席按 T+1,不猜。
     expect(ashareTagsOf({ ticker: '159999' })).toEqual({ settle: 't1' });
   });

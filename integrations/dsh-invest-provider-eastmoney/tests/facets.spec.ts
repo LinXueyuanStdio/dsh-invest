@@ -56,6 +56,13 @@ describe('symbol', () => {
     expect(eastmoneySymbolOf('eastmoney.xx', '600519')).toBeUndefined();
   });
 
+  it('转债跳转与取数接受同一市场', () => {
+    for (const [code, venue, market] of [['113050', 'eastmoney.sh.stock', 1], ['123001', 'eastmoney.sz.stock', 0]] as const) {
+      expect(venueOfCode(code)).toBe(venue);
+      expect(eastmoneySymbolOf(venue, code)).toEqual({ code, market });
+    }
+  });
+
   it('920 归北交所，沪市股票段不再吞它', () => {
     expect(eastmoneySymbolOf('eastmoney.bj.stock', '920001')).toEqual({ code: '920001', market: 0 });
     expect(eastmoneySymbolOf('eastmoney.sh.stock', '920001')).toBeUndefined();

@@ -8,6 +8,7 @@
  * @module dsh-invest/client/symbol-catalog
  */
 
+import { ashareTickerOf } from '../shared/market/ashare.ts';
 import { instrumentRefKey } from '../shared/invest/identity.ts';
 import { withSessionHeader } from './session.ts';
 import { loadSources, peekSources } from './sources-store.ts';
@@ -354,7 +355,7 @@ const NON_TARGET_TYPES: ReadonlySet<string> = new Set(['index', 'board', 'market
  * `BTC/USDT` → `BTCUSDT`）。
  */
 function listingKey(text: string): string {
-  return text.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(?:SH|SZ|BJ)(?=\d{6}$)/, '');
+  return ashareTickerOf(text)?.code ?? text.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 /**
@@ -372,6 +373,7 @@ export async function resolveSymbolListing(
   symbol: string,
   api: SymbolCatalogPort = createSymbolCatalogApi(),
 ): Promise<ResolvedListing | undefined> {
+  const explicit = ashareTickerOf(symbol)?.exchange;
   const wanted = listingKey(symbol);
   if (wanted === '') return undefined;
   const result = await api.catalogSearch(symbol.trim(), 20, 0);
@@ -379,6 +381,7 @@ export async function resolveSymbolListing(
   const scored = result.rows
     .filter((row) => !NON_TARGET_TYPES.has(row.type ?? ''))
     .flatMap((row) => {
+      if (explicit && ashareTickerOf(row.ticker)?.exchange !== explicit) return [];
       const key = listingKey(row.ticker);
       const base = listingKey(row.base ?? '');
       let score = 0;
@@ -387,8 +390,7 @@ export async function resolveSymbolListing(
       else if (key.startsWith(wanted)) score += 20;
       else if (base.startsWith(wanted)) score += 10;
       if (score === 0) return [];
-      // 同分时优先现货交易所：永续的名字相同，但入门标的应该是现货。
-      if (row.venue.startsWith('binance') || row.venue === 'tencent' || row.venue.startsWith('eastmoney.')) score += 5;
+      if (row.market === 'spot') score += 5;
       return [{ row, score }];
     })
     .sort((left, right) => right.score - left.score);

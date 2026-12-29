@@ -83,6 +83,8 @@ describe('东财榜单注册', () => {
       .toEqual({ id: '00700', target: { venue: 'eastmoney.hk.stock', ticker: '00700' }, name: '腾讯控股' });
     expect(rankingOf(entries, 'eastmoney:us-gainers')?.instrumentOf?.({ code: 'aapl', name: 'Apple' }))
       .toEqual({ id: 'AAPL', target: { venue: 'eastmoney.us.stock', ticker: 'AAPL' }, name: 'Apple' });
+    expect(rankingOf(entries, 'eastmoney:index-quotes')?.instrumentOf?.({ ticker: '399999' })).toBeUndefined();
+    expect(rankingOf(entries, 'eastmoney:index-quotes')?.instrumentOf?.({ id: 'szse', ticker: '000001' })).toBeUndefined();
     expect(rankingOf(entries, 'eastmoney:index-quotes')?.instrumentOf?.({ ticker: '000001', name: '上证指数' }))
       .toEqual({ id: 'sh000001', target: { venue: 'tencent.index', ticker: 'sh000001' }, template: 'market:index', name: '上证指数' });
     expect(rankingOf(entries, 'eastmoney:index-quotes')?.instrumentOf?.({ ticker: '399001', name: '深证成指' }))

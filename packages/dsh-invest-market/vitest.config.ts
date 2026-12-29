@@ -3,6 +3,9 @@ import { defineConfig } from 'vitest/config';
 
 /** 头部搜索 value-import 核心的 symbol search 面板；测试里换成只含这一面的替身。 */
 const coreClientAlias = [{
+  find: /^dsh-invest\/identity$/,
+  replacement: fileURLToPath(new URL('../dsh-invest/src/identity.ts', import.meta.url)),
+}, {
   find: /^dsh-invest\/client$/,
   replacement: fileURLToPath(new URL('./tests/client/helpers/core-client.ts', import.meta.url)),
 }];

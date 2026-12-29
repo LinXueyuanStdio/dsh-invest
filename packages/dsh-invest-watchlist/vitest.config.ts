@@ -34,6 +34,10 @@ export default defineConfig({
         resolve: {
           alias: [
             {
+              find: /^dsh-invest\/identity$/,
+              replacement: fileURLToPath(new URL('../dsh-invest/src/identity.ts', import.meta.url)),
+            },
+            {
               find: /^dsh-invest\/client$/,
               replacement: fileURLToPath(new URL('./tests/client/helpers/core-client.ts', import.meta.url)),
             },

@@ -315,6 +315,10 @@ const SHAPE_ID = String.raw`(?:instrumentId|instrument|symbol|ticker|code|raw|te
 /** 形状判据。每条都对应一种「用字符形状代替结构字段」的写法。 */
 export const SHAPE_RULES = [
   {
+    name: 'ashare-rule-copy',
+    pattern: /\/\^(?:\(\?:)?(?:511\|513\|518|513\|511\|518|15\|16\|18|11\|12|159\\d|1[12]\\d\{4\}|5\\d\{5\})/,
+  },
+  {
     name: 'venue-prefix-strip',
     pattern: new RegExp(String.raw`${SHAPE_ID}\s*\.\s*replace\(\s*/\\^\(\?:[^)]*(?:sh|sz|bj|hk|us)[^)]*\)`, 'i'),
   },
@@ -362,6 +366,8 @@ export async function scanShapes(root = ROOT) {
       for (const [index, line] of source.split('\n').entries()) {
         const rule = SHAPE_RULES.find((one) => one.pattern.test(line));
         if (rule === undefined) continue;
+        // 只有这个纯领域模块拥有场内基金、交收和转债代码段，其他判据仍照常检查。
+        if (rule.name === 'ashare-rule-copy' && relativePath === 'packages/dsh-invest/src/shared/market/ashare.ts') continue;
         offenders.push({ file: relativePath, line: index + 1, text: line.trim(), rule: rule.name });
       }
     }

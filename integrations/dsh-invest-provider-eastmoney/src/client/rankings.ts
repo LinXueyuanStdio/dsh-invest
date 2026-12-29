@@ -14,6 +14,7 @@ import type {
   RankingPanelComponent,
   RankingPanelProps,
 } from 'dsh-invest-home/client/service';
+import { INDEX_QUOTE_SPECS } from '../shared/datasets.ts';
 import { instrumentTargetOf } from '../shared/descriptor.ts';
 
 const HOME_RANKINGS_SLOT: HomeRankingsSlotName = 'dsh-invest-home.rankings';
@@ -90,8 +91,9 @@ function indexInstrument(row: Readonly<Record<string, unknown>>) {
   const ticker = textOf(row['ticker']);
   if (ticker === undefined || !/^\d{6}$/.test(ticker)) return undefined;
   // 指数详情用腾讯的 K 线 venue：与行情页的四个指数同一来源，东财只供快照。
-  const exchange = ticker.startsWith('399') ? 'sz' : 'sh';
-  const target = rankingTargetOf('tencent.index', `${exchange}${ticker}`);
+  const spec = INDEX_QUOTE_SPECS.find(one => one.ticker === ticker);
+  if (!spec || (row['id'] !== undefined && row['id'] !== spec.id)) return undefined;
+  const target = rankingTargetOf('tencent.index', spec.exchange + ticker);
   return {
     id: target.ticker,
     target,

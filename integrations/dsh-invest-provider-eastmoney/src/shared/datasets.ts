@@ -311,13 +311,13 @@ export type { IndexQuote, IndexQuotesPayload } from 'dsh-invest-market/scenes';
 /** 四个指数在 `ulist` 里的 `secid` 与代码。 */
 export const INDEX_QUOTE_SPECS: readonly {
   readonly id: IndexQuoteId;
-  readonly secid: string;
+  readonly exchange: 'sh' | 'sz';
   readonly ticker: string;
 }[] = [
-  { id: 'sse', secid: '1.000001', ticker: '000001' },
-  { id: 'szse', secid: '0.399001', ticker: '399001' },
-  { id: 'chinext', secid: '0.399006', ticker: '399006' },
-  { id: 'star50', secid: '1.000680', ticker: '000680' },
+  { id: 'sse', exchange: 'sh', ticker: '000001' },
+  { id: 'szse', exchange: 'sz', ticker: '399001' },
+  { id: 'chinext', exchange: 'sz', ticker: '399006' },
+  { id: 'star50', exchange: 'sh', ticker: '000680' },
 ];
 
 /** 个股排行/资金榜的一行。 */

@@ -72,7 +72,7 @@ export function EtfTab(props: MarketTabProps): ReactNode {
   const openRow = open === undefined
     ? undefined
     : (row: EtfQuoteRow): void => {
-      const target = etfInstrumentOf(row.code);
+      const target = etfInstrumentOf(row.code, row.market);
       if (target === undefined) return;
       open({
         ...target,
