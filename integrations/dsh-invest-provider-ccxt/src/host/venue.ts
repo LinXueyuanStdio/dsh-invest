@@ -87,7 +87,7 @@ function settleOf(market: CcxtMarket): string {
  * @param market - ccxt 市场。
  * @returns `inverse` / `linear`；没有方向证据时 `undefined`。
  */
-function marginOf(market: CcxtMarket): 'inverse' | 'linear' | undefined {
+export function marginOf(market: CcxtMarket): 'inverse' | 'linear' | undefined {
   if (market.inverse === true || market.type === 'inverse') return 'inverse';
   if (market.linear === true || market.type === 'linear') return 'linear';
   return undefined;

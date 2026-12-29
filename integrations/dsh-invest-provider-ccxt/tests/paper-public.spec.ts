@@ -73,6 +73,16 @@ describe('ccxt paper public data', () => {
     await expect(inverse.data.market('BTC/USD:BTC')).resolves.toEqual({ kind: 'inverse', contractSize: 100, settle: 'BTC' });
   });
 
+  it('swap 本身不代表线性，方向缺席时使用挂牌的反向声明', async () => {
+    const data = createCcxtPaperPublic({
+      egress: egressOf().egress, exchange: 'gate', market: 'inverse-btc',
+      load: async () => ({ ...EXCHANGE, markets: {
+        'BTC/USD:BTC': { symbol: 'BTC/USD:BTC', type: 'swap', contract: true, contractSize: Infinity },
+      } }),
+    });
+    expect(await data.market('BTC/USD:BTC')).toEqual({ kind: 'inverse' });
+  });
+
   it('markets 的 precision/limits/contractSize → PaperInstrument', async () => {
     const { data } = publicOf();
     await expect(data.instrument('BTC/USDT')).resolves.toEqual({

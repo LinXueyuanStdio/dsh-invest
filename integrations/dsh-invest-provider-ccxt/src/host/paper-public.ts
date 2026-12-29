@@ -14,9 +14,11 @@
  * @module dsh-invest-provider-ccxt/host/paper-public
  */
 
+import { marketOfKey } from 'dsh-invest/identity';
 import type { EgressFetch, PaperFundingRecord, PaperInstrument } from 'dsh-invest';
 import {
   instrumentSpecOf,
+  marginOf,
   loadCcxtExchange,
   type CcxtExchangeLike,
   type CcxtLoader,
@@ -152,8 +154,8 @@ export function createCcxtPaperPublic(options: CcxtPaperPublicOptions): CcxtPape
     return exchange.markets ?? {};
   };
 
-  const fallbackKind = (): 'spot' | 'linear' | 'inverse' =>
-    options.market === 'spot' ? 'spot' : options.market.startsWith('inverse') ? 'inverse' : 'linear';
+  const declared = marketOfKey(options.market);
+  const fallbackKind = declared?.family === 'spot' ? 'spot' : declared?.contract?.margin;
 
   return {
     async market(symbol) {
@@ -164,17 +166,12 @@ export function createCcxtPaperPublic(options: CcxtPaperPublicOptions): CcxtPape
         const markets = await marketsOf(exchange);
         const market = markets[symbol];
         if (market === undefined) return undefined;
-        const kind = market.spot === true || market.type === 'spot'
-          ? 'spot'
-          : market.inverse === true || market.type === 'inverse'
-            ? 'inverse'
-            : market.linear === true || market.type === 'swap' || market.contract === true
-              ? 'linear'
-              : fallbackKind();
-        const contractSize = market.contractSize;
+        const kind = market.spot === true || market.type === 'spot' ? 'spot' : marginOf(market) ?? fallbackKind;
+        if (kind === undefined) return undefined;
+        const { contractSize } = instrumentSpecOf(market, exchange.precisionMode);
         const spec: CcxtPaperMarketSpec = {
           kind,
-          ...(contractSize === undefined || !(contractSize > 0) ? {} : { contractSize }),
+          ...(contractSize !== undefined && { contractSize }),
           ...(market.settle === undefined || market.settle === '' ? {} : { settle: market.settle }),
         };
         marketCache.set(symbol, spec);

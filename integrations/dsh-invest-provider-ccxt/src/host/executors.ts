@@ -10,6 +10,7 @@
  * @module dsh-invest-provider-ccxt/host/executors
  */
 
+import { marketOfKey } from 'dsh-invest/identity';
 import type {
   AccountState,
   CredentialTarget,
@@ -246,7 +247,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     const seen = new Set<string>();
     let qty = 0;
     let cost = 0;
-    const inverse = market.startsWith('inverse-');
+    const inverse = marketOfKey(market)?.contract?.margin === 'inverse';
     for (const trade of trades.sort((a, b) => Number(a['timestamp']) - Number(b['timestamp']))) {
       const id = stringOf(trade, 'id');
       const amount = numberOf(trade, 'amount');

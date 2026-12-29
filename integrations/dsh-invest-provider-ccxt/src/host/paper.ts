@@ -16,6 +16,7 @@
  * @module dsh-invest-provider-ccxt/host/paper
  */
 
+import { marketOfKey } from 'dsh-invest/identity';
 import { quoteAmount } from './amount.ts';
 import { createFlowOrders, readDepthState } from 'dsh-invest-executor-paper';
 import { ccxtOrderFormOf, settlementOf } from './order-form.ts';
@@ -207,7 +208,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   const data: PaperMarketData | undefined = options.scope.paper;
   const books = new Map<string, ExecutorSessionBook>();
   const derivative = options.market !== 'spot';
-  const inverse = options.market.startsWith('inverse');
+  const inverse = marketOfKey(options.market)?.contract?.margin === 'inverse';
   const exchangeId = options.venue.includes('.') ? options.venue.split('.').pop() ?? '' : options.venue;
   const feeBps = PAPER_FEE_BPS[exchangeId] ?? DEFAULT_FEE_BPS;
   const MAX_LEVERAGE = 125;

@@ -26,7 +26,7 @@ import type {
   ProviderCredentials,
   Venue,
 } from 'dsh-invest';
-import { executorIdOf } from 'dsh-invest/identity';
+import { executorIdOf, marketOfKey } from 'dsh-invest/identity';
 import { canonicalMarketKeyOf, type CcxtExchangeInfo } from './discovery.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
 import {
@@ -93,7 +93,7 @@ export function ccxtExecutorModes(info: CcxtExchangeInfo): readonly CcxtExecutor
 function marketTypeOfKind(info: CcxtExchangeInfo, kind: 'spot' | 'perp'): string | undefined {
   if (kind === 'spot') return info.marketTypes.includes('spot') ? 'spot' : undefined;
   const derivatives = info.marketTypes.filter((marketType) => marketType !== 'spot');
-  const ordered = [...derivatives.filter((marketType) => marketType.startsWith('linear-')), ...derivatives];
+  const ordered = [...derivatives.filter((marketType) => marketOfKey(marketType)?.contract?.margin === 'linear'), ...derivatives];
   for (const marketType of ordered) {
     const marketKey = canonicalMarketKeyOf(marketType);
     if (marketKey !== undefined) return marketKey;

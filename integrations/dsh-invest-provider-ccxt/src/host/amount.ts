@@ -1,3 +1,4 @@
+import { marketOfKey } from 'dsh-invest/identity';
 import { executionError } from './execution-error.ts';
 import { marketTypeOf, type CcxtExchangeLike, type CcxtMarket } from './venue.ts';
 
@@ -7,7 +8,7 @@ export function quoteAmount(market: string, size: number | undefined, qty: numbe
   if (multiplier === undefined || !Number.isFinite(multiplier) || multiplier <= 0) {
     throw executionError('rejected', 'contract-size-unavailable');
   }
-  const value = qty * multiplier * (market.startsWith('inverse-') ? 1 : price);
+  const value = qty * multiplier * (marketOfKey(market)?.contract?.margin === 'inverse' ? 1 : price);
   if (!Number.isFinite(value) || value < 0) throw executionError('rejected', 'ccxt-invalid-notional');
   return Number(value.toPrecision(15));
 }
