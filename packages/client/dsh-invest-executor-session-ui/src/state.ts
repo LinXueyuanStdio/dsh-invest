@@ -4,7 +4,7 @@ export type ChatMode = 'detailed' | 'balanced' | 'compact';
 /** 完成轮次何时回到折叠形态。 */
 export type CollapseTiming = 'completion' | 'next-input';
 /** 内建页签的 id；插件注入的页签用自己的命名空间 id。 */
-export type BuiltinSessionView = 'chat' | 'trajectory' | 'trade' | 'history' | 'fills';
+export type BuiltinSessionView = 'chat' | 'trajectory' | 'trade' | 'strategy' | 'history' | 'fills';
 /**
  * 活动页签的 id。
  *

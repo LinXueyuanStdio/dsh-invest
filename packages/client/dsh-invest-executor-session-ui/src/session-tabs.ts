@@ -1,5 +1,5 @@
 /**
- * 执行会话页签的合并视图：内建五页 + 下游插件注入的页。
+ * 执行会话页签的合并视图：内建页签 + 下游插件注入的页。
  *
  * 下游的注册面在 `dsh-invest-executor-ui`（provider 的 client 半已经用同一张
  * 全局注册表注入 ticket/卡片；那份表跨 bundle 共享，本包只订阅）。
@@ -36,20 +36,22 @@ export interface SessionTabEntry {
   readonly component?: ComponentType<ExecutorSessionTabProps>;
 }
 
-/** 插件页签的缺省排序：排在内建五页之后。 */
+/** 插件页签的缺省排序：排在内建页签之后。 */
 export const PLUGIN_TAB_ORDER = 100;
 
 /*
+ * 显式保留各内建页的排序值，新增页签不改变插件与其他页的相对位置。
  * label 存的是字典 key，不是文案：内建页签没有正文组件，`ViewTabs` 用这一点把
  * 它们和 provider 自己给文案的插件页签分开（见那里的 labelOf）。
  */
 const CORE_TAB_DEFINITIONS = [
-  ['trade', 'executor.tab.trade'],
-  ['chat', 'executor.tab.chat'],
-  ['trajectory', 'executor.tab.trajectory'],
-  ['history', 'executor.tab.history'],
-  ['fills', 'executor.tab.fills'],
-] as const satisfies readonly (readonly [BuiltinSessionView, string])[];
+  ['trade', 'executor.tab.trade', 0],
+  ['strategy', 'executor.tab.strategy', 0],
+  ['chat', 'executor.tab.chat', 10],
+  ['trajectory', 'executor.tab.trajectory', 20],
+  ['history', 'executor.tab.history', 30],
+  ['fills', 'executor.tab.fills', 40],
+] as const satisfies readonly (readonly [BuiltinSessionView, string, number])[];
 
 /** 所有插件页签共用的 tabpanel id。 */
 export const SESSION_VIEW_PANEL_ID = 'dsh-invest-executor-session-view-panel';
@@ -63,8 +65,9 @@ export function sessionTabDomId(id: string): string {
   return `dsh-invest-executor-session-tab-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 }
 
-/** 内建五页，顺序就是 tablist 的顺序。 */
-export const CORE_SESSION_TABS: readonly SessionTabEntry[] = CORE_TAB_DEFINITIONS.map(([id, label]) => ({ id, label }));
+/** 内建页签，顺序就是 tablist 的顺序。 */
+const coreEntries = CORE_TAB_DEFINITIONS.map(([id, label, order], seq) => ({ tab: { id, label }, order, seq }));
+export const CORE_SESSION_TABS: readonly SessionTabEntry[] = coreEntries.map(entry => entry.tab);
 
 /**
  * 把插件页签合进内建表。
@@ -73,7 +76,7 @@ export const CORE_SESSION_TABS: readonly SessionTabEntry[] = CORE_TAB_DEFINITION
  */
 export function buildSessionTabs(pluginTabs: readonly ExecutorSessionTabContribution[]): readonly SessionTabEntry[] {
   const entries = [
-    ...CORE_SESSION_TABS.map((tab, index) => ({ tab, order: index * 10, seq: index })),
+    ...coreEntries,
     ...pluginTabs.map((tab, index) => ({
       tab: { id: tab.id, label: tab.label, component: tab.component },
       order: tab.order ?? PLUGIN_TAB_ORDER,

@@ -4,9 +4,9 @@ import { SessionHeader } from '../src/SessionHeader.tsx';
 import { ViewTabs } from '../src/ViewTabs.tsx';
 import { account, flush, mount, sessionView } from './helpers.ts';
 
-it('renders five tabs without counts and keeps the chat text separate from the chevron', async () => {
+it('renders the built-in tabs without counts and keeps the chat text separate from the chevron', async () => {
   const html = renderToStaticMarkup(<ViewTabs active="chat" chatMode="balanced" onView={() => {}} onChatMode={() => {}} />);
-  for (const label of ['对话', '轨迹', '交易详情', '订单历史', '成交历史']) expect(html).toContain(label);
+  for (const label of ['对话', '轨迹', '交易详情', '策略', '订单历史', '成交历史']) expect(html).toContain(label);
   expect(html).not.toMatch(/对话\s*(·\s*)?\d/);
   expect(html).toContain('data-chat-trigger');
   expect(html).toContain('data-chat-mode-trigger');

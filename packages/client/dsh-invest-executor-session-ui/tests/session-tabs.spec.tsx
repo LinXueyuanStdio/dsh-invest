@@ -17,14 +17,14 @@ function stateOf(view: ReturnType<typeof sessionView>) {
   });
 }
 
-it('orders plugin tabs among the core tabs and falls back after the core five', () => {
+it('orders plugin tabs among the core tabs and falls back after the core tabs', () => {
   const tabs = buildSessionTabs([
     { id: 'demo:late', label: 'late', component: Body },
     { id: 'demo:early', label: 'early', order: 5, component: Body },
   ]);
-  expect(tabs.slice(0, 3).map((tab) => tab.id)).toEqual(['trade', 'demo:early', 'chat']);
+  expect(tabs.slice(0, 4).map((tab) => tab.id)).toEqual(['trade', 'strategy', 'demo:early', 'chat']);
   expect(tabs.at(-1)?.id).toBe('demo:late');
-  expect(CORE_SESSION_TABS.map((tab) => tab.id)).toEqual(['trade', 'chat', 'trajectory', 'history', 'fills']);
+  expect(CORE_SESSION_TABS.map((tab) => tab.id)).toEqual(['trade', 'strategy', 'chat', 'trajectory', 'history', 'fills']);
 });
 
 it('falls back to trade when the active plugin tab disappears', () => {

@@ -57,7 +57,7 @@ it('loads the migrated session and renders the new five-tab surface', async () =
   await flush(async () => { await Promise.resolve(); });
   expect(fetchMock).toHaveBeenCalledWith('/dsh-invest/executor-sessions/es_1', expect.anything());
   expect(page.text()).toContain('迁移后的会话');
-  for (const label of ['对话', '轨迹', '交易详情', '订单历史', '成交历史']) expect(page.text()).toContain(label);
+  for (const label of ['对话', '轨迹', '交易详情', '策略', '订单历史', '成交历史']) expect(page.text()).toContain(label);
   vi.unstubAllGlobals();
 });
 
@@ -65,6 +65,7 @@ it('exposes automation controls in the trade view of a running live cash session
   const executorId = 'live:example:spot';
   const live = {
     ...view, executorSessionId: 'live',
+    strategies: [{ kind: 'strategy', strategyId: 'momentum', strategySessionId: 'paperless', version: '1', expectedMode: 'live' }],
     executors: [{ ...view.executors[0], executorId, venue: 'example', mode: 'live', kind: 'spot', marketType: 'spot' }],
     accounts: [{ ...view.accounts[0], executorId, venue: 'example', mode: 'live', label: 'Example' }],
   };
@@ -75,6 +76,10 @@ it('exposes automation controls in the trade view of a running live cash session
     await flush(() => {});
     expect(api).toHaveBeenCalledWith('/dsh-invest/executor-sessions/live/automations', expect.anything());
     expect(page.query('[data-trade] [data-automation]')?.textContent).toContain('新建策略');
+    await flush(() => { (page.query('[data-view-tab="strategy"]') as HTMLButtonElement).click(); });
+    expect(page.query('[data-strategy-instance="paperless"]')?.textContent).toContain('momentum');
+    expect(page.query('[data-strategies] [data-automation]')?.textContent).toContain('新建策略');
+    expect(page.query('[data-trade]')).toBeNull();
   } finally {
     page.unmount();
     vi.unstubAllGlobals();

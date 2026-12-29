@@ -27,7 +27,7 @@ export interface ViewTabsProps {
   readonly chatMode: ChatMode;
   readonly collapseTiming?: CollapseTiming;
   /**
-   * 要画的页签；缺省只画内建五页。
+   * 要画的页签；缺省只画内建页签。
    *
    * `SessionShell` 会传合并后的表（内建 + 下游插件注入的页）。单独渲染
    * `ViewTabs` 的调用方（测试、story）不需要接注册表。

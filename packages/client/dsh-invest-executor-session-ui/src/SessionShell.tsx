@@ -2,9 +2,10 @@ import type { ActionCall, ExecutorSessionView, InstrumentRef, OrderForm, OrderFo
 import { decimalText, type OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { TicketFundingRate, TicketMarkPrice, TicketTicker } from 'dsh-invest-executor-ui';
 import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
 import { ComposerDock } from './ComposerDock.tsx';
-import { ChatView } from './ChatView.tsx';
+import { ChatView, type ChatHistoryView } from './ChatView.tsx';
+import type { ExecutorConversationSnapshot } from './conversation-core/index.ts';
 import { RecordsView, type RecordFilters } from './RecordsView.tsx';
 import { resolveActiveSessionView, SESSION_VIEW_PANEL_ID, sessionTabDomId, useSessionTabs } from './session-tabs.ts';
 import { useTradeSections } from './trade-sections.ts';
@@ -13,6 +14,7 @@ import type { AgentSessionLink } from './AgentLinkBadge.tsx';
 import { SessionApprovalComposer, type ApprovalDecisionError } from './SessionApprovalComposer.tsx';
 import { SessionStatusLine, type SessionFootIcons } from './SessionStatusLine.tsx';
 import { TradeView, type TradeAccountStat } from './TradeView.tsx';
+import { StrategyView } from './StrategyView.tsx';
 import { TrajectoryView } from './TrajectoryView.tsx';
 import { ViewTabs } from './ViewTabs.tsx';
 import type { CollapseTiming, SessionUiAction, SessionUiState } from './state.ts';
@@ -23,8 +25,8 @@ export interface SessionShellProps {
   readonly view: ExecutorSessionView;
   readonly ui: SessionUiState;
   /** Host-backed activity window; absent for legacy/local surfaces. */
-  readonly chatHistory?: import('./ChatView.tsx').ChatHistoryView;
-  readonly chatConversation?: import('./conversation-core/index.ts').ExecutorConversationSnapshot;
+  readonly chatHistory?: ChatHistoryView;
+  readonly chatConversation?: ExecutorConversationSnapshot;
   onUi(action: SessionUiAction): void;
   onDecideApproval?(actionId: string, outcome: 'approved' | 'rejected'): void;
   onSubmitTicket?(call: ActionCall): void;
@@ -40,7 +42,7 @@ export interface SessionShellProps {
   /** composer 下方统计行的第三方图标；由核心注入，展示包不绑定图标库。 */
   readonly footIcons?: SessionFootIcons;
   /** 折叠/展开图标由核心注入(lucide)。 */
-  readonly foldIcon?: import('react').ComponentType<{ readonly size?: number }>;
+  readonly foldIcon?: ComponentType<{ readonly size?: number }>;
   /** 交易详情里的账户市值曲线卡；宿主渲染（曲线在 core，本包只给它一个位置）。 */
   readonly equityCard?: ReactNode;
   readonly automationCard?: ReactNode;
@@ -222,7 +224,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     },
   });
   /*
-   * 页签表 = 内建五页 + 下游插件注入的页。活动 id 可能来自一个已经被撤销的
+   * 页签表 = 内建页签 + 下游插件注入的页。活动 id 可能来自一个已经被撤销的
    * 插件页签（注册表晚到/撤走都是正常时序），所以先回退，再决定正文。
    */
   const tabs = useSessionTabs();
@@ -268,6 +270,13 @@ export function SessionShell(props: SessionShellProps): ReactElement {
           return <Section key={entry.id} view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} {...(openPosition === undefined ? {} : { onOpenInstrument: openPosition })} />;
         }),
       })}
+    />
+  ) : activeView === 'strategy' ? (
+    <StrategyView
+      t={t}
+      view={view}
+      selectedAccountIds={ui.selectedAccountIds}
+      automationCard={props.automationCard}
     />
   ) : activeView === 'history' ? (
     <RecordsView t={t} view={view} kind="orders" filters={orderFilters} onFilters={setOrderFilters} visibleAccountIds={ui.orderAccountIds} />

@@ -4,7 +4,7 @@ import { SESSION_UI_CSS, SessionShell, ensureSessionUiStyles } from '../src/inde
 import { createSessionUiState } from '../src/state.ts';
 import { mount, sessionView, withPendingApproval } from './helpers.ts';
 
-it('renders the four-part skeleton and five tabs with no counts', () => {
+it('renders the four-part skeleton and built-in tabs with no counts', () => {
   const view = sessionView();
   const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), accountIds: view.accounts.map((a) => a.accountId) });
   const html = renderToStaticMarkup(<SessionShell view={view} ui={ui} onUi={() => {}} />);
@@ -66,11 +66,11 @@ it('gives the records search and filters a touchable narrow layout', () => {
   expect(coarse).toContain('.dsh-invest-executor-session-filter-option {');
   expect(coarse).toContain('min-height: 44px;');
   // 窄栏（非触屏侧栏）也不该再回到 26px 的桌面尺寸。
-  const narrowStart = SESSION_UI_CSS.indexOf('.dsh-invest-executor-session-record-search {\n    flex: 1 1 100%;');
-  expect(narrowStart).toBeGreaterThan(-1);
-  const narrow = SESSION_UI_CSS.slice(narrowStart, SESSION_UI_CSS.indexOf('.dsh-invest-executor-session-record-status', narrowStart));
-  expect(narrow).toContain('height: 32px;');
-  expect(narrow).toContain('.dsh-invest-executor-session-filter {');
+  const narrow = SESSION_UI_CSS.split('@container (max-width: 560px) {')
+    .slice(1).map(section => section.split('\n}')[0])
+    .find(section => section?.includes('.dsh-invest-executor-session-record-search {'));
+  expect(narrow).toMatch(/\.dsh-invest-executor-session-record-search \{[^}]*height: 32px;/);
+  expect(narrow).toMatch(/\.dsh-invest-executor-session-filter \{[^}]*height: 32px;/);
 });
 
 it('scopes every selector, uses container queries, and injects once', () => {

@@ -15,6 +15,7 @@ export * from './ChatView.tsx';
 export * from './trajectory-model.ts';
 export * from './TrajectoryView.tsx';
 export * from './TradeView.tsx';
+export * from './StrategyView.tsx';
 export * from './RecordsView.tsx';
 export * from './SessionShell.tsx';
 export * from './SessionApprovalComposer.tsx';
