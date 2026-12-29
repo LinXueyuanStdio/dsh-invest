@@ -4,7 +4,14 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, test } from 'vitest';
 import { sampleHeader, describeExecutorSessionPersistenceContract } from 'dsh-invest-executor-session-persistence/testing';
-import { createSqliteExecutorSessionPersistence } from '../src/index.ts';
+import { createSqliteExecutorSessionPersistence as openPersistence } from '../src/index.ts';
+
+const stores: ReturnType<typeof openPersistence>[] = [];
+function createSqliteExecutorSessionPersistence(options: Parameters<typeof openPersistence>[0]) {
+  const store = openPersistence(options);
+  stores.push(store);
+  return store;
+}
 
 const roots: string[] = [];
 
@@ -30,6 +37,7 @@ function inspect(file: string, work: (database: DatabaseSync) => void): void {
 }
 
 afterEach(async () => {
+  for (const store of stores.splice(0)) store.closeIdle();
   await Promise.all(roots.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
@@ -239,5 +247,93 @@ describe('sqlite executor session storage', () => {
     expect((await persistence.read('exs_window', { limit: 3 })).map((event) => event.seq)).toEqual([1, 2, 3]);
     expect(await persistence.stat('exs_window')).toMatchObject({ lastSeq: 10, state: 'running' });
     await writer.close();
+  });
+});
+
+describe('session call history', () => {
+  const sample = {
+    kind: 'strategy', caller: 'same', at: 123, action: 'executor.market', meta: false,
+    outcome: 'ok', ms: 1, argKeys: ['instrument'],
+  } as const;
+
+  test('isolates a busy strategy, persists on close and pages both ways across concurrent inserts', async () => {
+    const directory = await root();
+    const store = createSqliteExecutorSessionPersistence({ root: directory });
+    const quiet = await store.create(sampleHeader('quiet'));
+    const busy = await store.create(sampleHeader('busy'));
+    await store.appendCall('quiet', sample);
+    for (let seq = 1; seq <= 1001; seq++) {
+      await store.appendCall('busy', { ...sample, kind: seq % 10 ? 'strategy' : 'agent' });
+    }
+    const first = await store.readCalls('busy', { limit: 3 });
+    expect(first.calls.map(row => row.seq)).toEqual([1001, 1000, 999]);
+    expect(first.nextBeforeSeq).toBe(999);
+    await store.appendCall('busy', sample);
+    const second = await store.readCalls('busy', { limit: 3, beforeSeq: first.nextBeforeSeq });
+    expect(second.calls.map(row => row.seq)).toEqual([998, 997, 996]);
+    const newer = await store.readCalls('busy', { limit: 3, afterSeq: second.nextAfterSeq });
+    expect(newer.calls).toEqual(first.calls);
+    expect(newer.nextAfterSeq).toBe(1001);
+    const participant = { kind: 'agent', caller: 'same' } as const;
+    const agents = await store.readCalls('busy', { participant, limit: 2 });
+    expect(agents.calls.map(row => row.seq)).toEqual([1000, 990]);
+    expect((await store.readCalls('busy', { participant, beforeSeq: 30, limit: 2 })).nextBeforeSeq).toBeUndefined();
+    expect((await store.stat('busy')).lastSeq).toBe(0);
+    expect(await store.read('busy')).toEqual([]);
+    await store.appendCall('busy', sample);
+    await busy.close();
+    await quiet.close();
+    store.closeIdle();
+    const fresh = createSqliteExecutorSessionPersistence({ root: directory });
+    expect((await fresh.readCalls('quiet', {})).calls).toEqual([{ ...sample, seq: 1 }]);
+    expect((await fresh.readCalls('busy', { limit: 1 })).calls[0]?.seq).toBe(1003);
+    await expect(fresh.readCalls('missing', {})).rejects.toMatchObject({ code: 'not-found' });
+    await expect(access(join(directory, 'missing'))).rejects.toThrow();
+    inspect(await sessionDatabase(directory, 'busy'), database => {
+      const plan = database.prepare(
+        'EXPLAIN QUERY PLAN SELECT seq, body FROM action_call WHERE kind = ? AND caller = ? AND seq < ? ORDER BY seq DESC LIMIT ?',
+      ).all(0, 'same', 990, 3);
+      expect(plan.some(row => String(row['detail']).includes('action_call_caller'))).toBe(true);
+      expect(plan.some(row => String(row['detail']).includes('TEMP B-TREE'))).toBe(false);
+    });
+  });
+
+  test('drains short batches without a reader and upgrades databases without altering event history', async () => {
+    const directory = await root();
+    const store = createSqliteExecutorSessionPersistence({ root: directory });
+    const writer = await store.create(sampleHeader('existing'));
+    await writer.append([{ v: 2, seq: 1, at: 12, type: 'session/created', data: { by: 'human' } }]);
+    await writer.close();
+    store.closeIdle();
+    const path = await sessionDatabase(directory, 'existing');
+    const legacy = new DatabaseSync(path);
+    try { legacy.exec('DROP TABLE action_call'); } finally { legacy.close(); }
+    const reopened = createSqliteExecutorSessionPersistence({ root: directory });
+    await reopened.appendCall('existing', sample);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    inspect(path, database => {
+      expect(database.prepare('SELECT seq FROM action_call').get()).toMatchObject({ seq: 1 });
+    });
+    expect((await reopened.read('existing')).map(event => event.seq)).toEqual([1]);
+    expect((await reopened.stat('existing')).updatedAt).toBe(12);
+  });
+
+  test('uses persisted membership for reads after restart and follows committed link changes', async () => {
+    const directory = await root();
+    const store = createSqliteExecutorSessionPersistence({ root: directory });
+    const writer = await store.create({ ...sampleHeader('one'), agents: ['a'] });
+    expect(await store.executorForAgent('a')).toBe('one');
+    await writer.append([{ v: 2, seq: 1, at: 1, type: 'link/agent-closed', data: { agentSessionId: 'a', reason: 'user' } }]);
+    expect(await store.executorForAgent('a')).toBeUndefined();
+    await writer.append([{ v: 2, seq: 2, at: 2, type: 'link/agent-opened', data: { agentSessionId: 'b', by: 'host' } }]);
+    expect(await store.executorForAgent('b')).toBe('one');
+    await writer.close();
+    store.closeIdle();
+    const fresh = createSqliteExecutorSessionPersistence({ root: directory });
+    expect(await fresh.executorForAgent('a')).toBeUndefined();
+    expect(await fresh.executorForAgent('b')).toBe('one');
+    const other = await fresh.create({ ...sampleHeader('two'), agents: ['a'] });
+    expect(await fresh.executorForAgent('a')).toBe('two');
+    await other.close();
   });
 });

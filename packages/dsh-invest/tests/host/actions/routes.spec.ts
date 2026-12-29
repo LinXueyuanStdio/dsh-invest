@@ -31,7 +31,7 @@ async function call(path: string, method = 'GET'): Promise<FakeResponse> {
   };
   await handler({
     actionCatalog: (sessionId) => ({ client: { connected: sessionId !== undefined, paths: [] }, actions: [] }),
-    actionTraces: () => ({ since: 7, traces: [], total: 0 }),
+    actionTraces: async () => ({ traces: [] }),
   })({ url: `/dsh-invest${path}`, method, socket: { remoteAddress: '127.0.0.1' } } as never, response as never);
   return res;
 }
@@ -45,8 +45,11 @@ describe('action read routes', () => {
     expect(body['apiVersion']).toBe(1);
   });
 
-  test('traces clamps limit and returns since', async () => {
-    let seen: { sessionId?: string; limit?: number } | undefined;
+  test('traces requires a session, validates cursors and clamps the page size', async () => {
+    for (const query of ['sessionId=s1', 'executorSessionId=e&beforeSeq=-1', 'executorSessionId=e&beforeSeq=4&afterSeq=2']) {
+      expect((await call('/action-traces?' + query)).statusCode).toBe(400);
+    }
+    let seen: unknown;
     const res: FakeResponse = { statusCode: 0, headers: {}, body: '' };
     const response = {
       set statusCode(value: number) { res.statusCode = value; },
@@ -55,14 +58,14 @@ describe('action read routes', () => {
       end(body?: string) { res.body = body ?? ''; },
     };
     await handler({
-      actionTraces: (filter) => { seen = filter; return { since: 7, traces: [], total: 0 }; },
+      actionTraces: async (_, filter) => { seen = filter; return { traces: [], nextBeforeSeq: 7 }; },
     })({
-      url: '/dsh-invest/action-traces?sessionId=s1&limit=999',
+      url: '/dsh-invest/action-traces?executorSessionId=e&sessionId=s1&beforeSeq=230&limit=999',
       method: 'GET',
       socket: { remoteAddress: '127.0.0.1' },
     } as never, response as never);
-    expect(seen).toEqual({ sessionId: 's1', limit: 200 });
-    expect(JSON.parse(res.body)).toMatchObject({ ok: true, since: 7, total: 0 });
+    expect(seen).toEqual({ executorSessionId: 'e', participant: { kind: 'agent', caller: 's1' }, beforeSeq: 230, limit: 200 });
+    expect(JSON.parse(res.body)).toMatchObject({ ok: true, nextBeforeSeq: 7 });
   });
 
   test('wrong method is 405 and missing faces fall back', async () => {

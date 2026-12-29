@@ -61,6 +61,43 @@ export interface ExecutorSessionWriter {
   close(): Promise<void>;
 }
 
+/** Only diagnostic metadata. No request bodies, account values, responses or credentials. */
+export interface ExecutorCall {
+  readonly kind: 'agent' | 'strategy';
+  readonly caller: string;
+  readonly at: number;
+  readonly action: string;
+  readonly meta: boolean;
+  readonly outcome: 'ok' | 'rejected' | 'failed';
+  readonly ms: number;
+  readonly code?: string;
+  readonly argKeys: readonly string[];
+  readonly operation?: string;
+}
+
+export interface ExecutorCallQuery {
+  readonly participant?: Pick<ExecutorCall, 'kind' | 'caller'>;
+  /** Exclusive cursor in this session's call log, unrelated to event.seq. */
+  readonly beforeSeq?: number;
+  /** Exclusive lower bound for fetching the adjacent newer page. */
+  readonly afterSeq?: number;
+  readonly limit?: number;
+}
+
+export interface ExecutorCallPage {
+  readonly calls: readonly (ExecutorCall & { readonly seq: number })[];
+  readonly nextBeforeSeq?: number;
+  readonly nextAfterSeq?: number;
+}
+
+/** Optional capability for a backend with indexed per-session call history. */
+export interface ExecutorCallPersistence {
+  appendCall(executorSessionId: string, call: ExecutorCall): Promise<void>;
+  readCalls(executorSessionId: string, query: ExecutorCallQuery): Promise<ExecutorCallPage>;
+  flushCalls(): void;
+  executorForAgent(agentSessionId: string): Promise<string | undefined>;
+}
+
 /** 与后端无关的 persistence seam。 */
 export interface ExecutorSessionPersistence {
   create(header: ExecutorSessionHeader): Promise<ExecutorSessionWriter>;

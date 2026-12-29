@@ -1,10 +1,16 @@
 import { EventEmitter } from 'node:events';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { sampleHeader } from 'dsh-invest-executor-session-persistence/testing';
+import { createSqliteExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-sqlite';
+import { createSessionTraces } from '../../../src/host/actions/session-traces.ts';
 import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
 import { createInvestHandler } from '../../../src/index.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
-import { createActionCatalogSource, type ActionTrace } from '../../../src/host/actions/catalog.ts';
+import type { ActionTrace } from '../../../src/host/actions/catalog.ts';
 import { executorCall, executorHttp, type ExecutorAccess } from '../../../src/host/trading/executor-access.ts';
 import { attachExecutorSocket } from '../../../src/host/trading/executor-socket.ts';
 
@@ -14,9 +20,31 @@ const workspace = 'private-workspace';
 const target = { kind: 'compose' };
 const submit = { name: 'message.send', target, args: { text: 'private-message' }, rationale: 'private-rationale' };
 
-function fixture() {
+const cleanup: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const release of cleanup.splice(0)) await release();
+});
+
+async function fixture() {
   const actions = createActionRegistry();
-  const source = createActionCatalogSource({ hostActions: actions });
+  const directory = await mkdtemp(join(tmpdir(), 'executor-calls-'));
+  const store = createSqliteExecutorSessionPersistence({ root: join(directory, 'local') });
+  const other = createSqliteExecutorSessionPersistence({ root: join(directory, 'foreign') });
+  const writer = await store.create({ ...sampleHeader(executorSessionId), agents: ['same', 'other'] });
+  const foreignWriter = await other.create(sampleHeader(executorSessionId));
+  cleanup.push(async () => {
+    await writer.close();
+    await foreignWriter.close();
+    store.closeIdle();
+    other.closeIdle();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const source = createSessionTraces({
+    workspaceFor: async () => workspace,
+    storeFor: async root => root === workspace ? store : other,
+    liveAgent: async () => undefined,
+    warn: message => { throw new Error(message); },
+  });
   const api = {
     snapshot: async () => ({
       executorSessionId, status: 'running', accounts: [{ mode: 'paper' }],
@@ -27,10 +55,10 @@ function fixture() {
     submit: async () => ({ ok: true, status: 'queued' }),
   } as unknown as ExecutorSessionApi;
   const access: ExecutorAccess = {
-    executorSessionId, workspace, actions, api, trace: source.trace, current: async () => true,
+    executorSessionId, workspace, actions, api, trace: source.strategy, current: async () => true,
   };
   const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
-    workspaceOf: async () => workspace, executorSessions: async () => api, actionTraces: source.traces,
+    actionTraces: async (_, filter) => source.read(workspace, filter),
   });
   async function read(query: string) {
     let payload = '';
@@ -41,38 +69,49 @@ function fixture() {
       url: '/dsh-invest/action-traces?' + query, method: 'GET', socket: { remoteAddress: '127.0.0.1' },
     } as never, response as never);
     return { status: response.statusCode, ...JSON.parse(payload) } as {
-      status: number; total: number; traces: ActionTrace[];
+      status: number; nextBeforeSeq?: number; traces: ActionTrace[];
     };
   }
-  return { access, source, read };
+  return { access, source, read, writer };
 }
 
 it('filters before limiting, isolates workspaces, executor targets and same-named callers', async () => {
-  const { access, source, read } = fixture();
+  const { access, source, read } = await fixture();
   const entry = { action: 'executor.market', meta: false, at: 1, ms: 1, outcome: 'ok', argKeys: [] } as const;
-  source.trace({ ...entry, sessionId: 'same' });
-  source.trace({ ...entry, sessionId: 'other', executorSessionId });
+  await (await source.beginAgent('same'))({ ...entry, sessionId: 'same' });
+  await (await source.beginAgent('other'))({ ...entry, sessionId: 'other', executorSessionId });
   await executorHttp(access, 'POST', '/executor-sessions/es_one/actions', 'same', submit);
-  source.trace({ ...entry, sessionId: 'same', executorSessionId: 'es_other' });
-  source.trace({ ...entry, sessionId: 'unrelated' });
-  source.trace({ ...entry, executorSessionId, strategySessionId: 'same' }, 'foreign');
-  source.trace({ ...entry, executorSessionId, strategySessionId: 'unlinked' }, workspace);
-  source.trace({ ...entry, executorSessionId: 'es_other', strategySessionId: 'same' }, workspace);
+  await (await source.beginAgent('same'))({ ...entry, sessionId: 'same', executorSessionId: 'es_other' });
+  await (await source.beginAgent('unrelated'))({ ...entry, sessionId: 'unrelated' });
+  await source.strategy({ ...entry, executorSessionId, strategySessionId: 'same' }, 'foreign');
   const all = await read('executorSessionId=es_one&limit=2');
-  expect(all).toMatchObject({ status: 200, total: 3, traces: [
+  expect(all).toMatchObject({ status: 200, nextBeforeSeq: 2, traces: [
     { action: 'executor.submit', strategySessionId: 'same', outcome: 'ok' },
     { sessionId: 'other' },
   ] });
   expect(JSON.stringify(all)).not.toContain('private-');
-  expect(await read('executorSessionId=es_one&sessionId=same')).toMatchObject({ total: 1, traces: [{ sessionId: 'same' }] });
-  expect(await read('executorSessionId=es_one&strategySessionId=same')).toMatchObject({ total: 1, traces: [{ strategySessionId: 'same' }] });
+  expect(await read('executorSessionId=es_one&sessionId=same')).toMatchObject({ traces: [{ sessionId: 'same' }] });
+  expect(await read('executorSessionId=es_one&strategySessionId=same')).toMatchObject({ traces: [{ strategySessionId: 'same' }] });
   expect((await read('strategySessionId=same')).status).toBe(400);
   expect((await read('executorSessionId=es_one&strategySessionId=same&sessionId=same')).status).toBe(400);
-  expect((await read('')).traces.every(trace => !trace.strategySessionId)).toBe(true);
+  expect((await read('')).status).toBe(400);
+  expect((await read('executorSessionId=es_one&beforeSeq=2')).traces).toMatchObject([{ sessionId: 'same' }]);
+  expect((await read('executorSessionId=es_one&afterSeq=2')).traces).toMatchObject([{ strategySessionId: 'same' }]);
+  expect((await read('executorSessionId=missing')).status).toBe(404);
+});
+
+it('pins a slow call to its original session and retains its history after unlink', async () => {
+  const { source, writer, read } = await fixture();
+  const record = await source.beginAgent('same');
+  await writer.append([{ v: 2, seq: 1, at: 1, type: 'link/agent-closed', data: { agentSessionId: 'same', reason: 'user' } }]);
+  const call = { sessionId: 'same', at: 123, ms: 10, action: 'chart.open', meta: false, outcome: 'ok', argKeys: [] } as const;
+  await record(call);
+  await (await source.beginAgent('same'))(call);
+  expect((await read('executorSessionId=es_one')).traces).toMatchObject([{ sessionId: 'same', seq: 1 }]);
 });
 
 it('captures WS link and submit once, without counting handshake or link validation', async () => {
-  const { access, read } = fixture();
+  const { access, read } = await fixture();
   const events = new EventEmitter();
   const frames: string[] = [];
   const socket = Object.assign(events, {
@@ -92,7 +131,7 @@ it('captures WS link and submit once, without counting handshake or link validat
 });
 
 it('ignores unbound identities, records rejection and failure, never changes the returned result', async () => {
-  const { access, read } = fixture();
+  const { access, read } = await fixture();
   const input = { executorSessionId, ...submit };
   await expect(executorCall(access, 'unbound', 'executor.submit', input)).rejects.toMatchObject({ status: 403 });
   await expect(executorCall(access, 'same', 'executor.submit', { ...input, actor: 'agent' })).rejects.toMatchObject({ status: 403 });
@@ -100,7 +139,7 @@ it('ignores unbound identities, records rejection and failure, never changes the
   await expect(executorCall(access, 'same', 'executor.submit', input)).rejects.toThrow('private-failure');
   await expect(executorCall(access, 'same', 'executor.submit', { ...input, name: 'unsupported' })).rejects.toMatchObject({ status: 403 });
   const report = await read('executorSessionId=es_one');
-  expect(report).toMatchObject({ total: 2, traces: [
+  expect(report).toMatchObject({ traces: [
     { outcome: 'rejected', code: 'unavailable-target' }, { outcome: 'failed' },
   ] });
   expect(JSON.stringify(report)).not.toContain('private-');

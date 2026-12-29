@@ -9,13 +9,14 @@
 /** 一次调用「事情做成了没有」。 */
 export type ActionTraceOutcome = 'ok' | 'rejected' | 'failed';
 
-/** 一条调用痕迹（与宿主同形，插件独立打包所以重述一次）。 */
+/** 选中当前会话的全部来源或一位调用方。 */
 export type TraceScope =
   | { readonly kind: 'all' }
   | { readonly kind: 'agent'; readonly agentSessionId: string }
   | { readonly kind: 'strategy'; readonly strategySessionId: string };
 
 export interface ActionTrace {
+  readonly seq?: number;
   readonly at: number;
   readonly action: string;
   readonly meta: boolean;
@@ -62,10 +63,15 @@ export interface ActionCatalogData {
 }
 
 /** 痕迹接口的数据部分。 */
+export interface TraceCursor {
+  readonly beforeSeq?: number;
+  readonly afterSeq?: number;
+}
+
 export interface ActionTraceData {
-  readonly since: number;
   readonly traces: readonly ActionTrace[];
-  readonly total: number;
+  readonly nextBeforeSeq?: number;
+  readonly nextAfterSeq?: number;
 }
 
 /** 注入用的 fetch 形状（测试不 mock 全局）。 */
@@ -129,7 +135,8 @@ export async function fetchActionCatalog(
  * @param executorSessionId - 只查此执行会话的关联成员。
  * @param scope - 全部成员或精确调用方。
  * @param signal - 取消信号。
- * @param limit - 最多条数，默认取完整的有界环。
+ * @param limit - 单页最多条数。
+ * @param cursor - 排他的会话调用序号。
  * @returns 痕迹或可读失败。
  */
 export async function fetchActionTraces(
@@ -137,7 +144,8 @@ export async function fetchActionTraces(
   executorSessionId: string,
   scope: TraceScope,
   signal?: AbortSignal,
-  limit = 200,
+  limit = 100,
+  cursor?: TraceCursor,
 ): Promise<ReadResult<ActionTraceData>> {
   if (!executorSessionId.trim()) return { ok: false, message: '缺少执行会话' };
   const body = await readJson(fetchImpl, urlOf('/dsh-invest/action-traces', [
@@ -145,13 +153,17 @@ export async function fetchActionTraces(
     ['strategySessionId', scope.kind === 'strategy' ? scope.strategySessionId : undefined],
     ['executorSessionId', executorSessionId],
     ['limit', limit],
+    ['beforeSeq', cursor?.beforeSeq],
+    ['afterSeq', cursor?.afterSeq],
   ]), signal);
   if (!body.ok) return body;
-  // Older hosts ignore executorSessionId and would return the unscoped global ring.
+  // Never display a page from another execution session.
   if (body.data.executorSessionId !== executorSessionId) return { ok: false, message: '调用记录范围不匹配' };
-  const { since, traces, total } = body.data;
-  if (typeof since !== 'number' || !Array.isArray(traces) || typeof total !== 'number') {
+  const { traces, nextBeforeSeq, nextAfterSeq } = body.data;
+  const valid = (value: unknown): value is number | undefined =>
+    value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0);
+  if (!Array.isArray(traces) || !valid(nextBeforeSeq) || !valid(nextAfterSeq)) {
     return { ok: false, message: '痕迹响应形状不对' };
   }
-  return { ok: true, data: { since, traces: traces as unknown as ActionTrace[], total } };
+  return { ok: true, data: { traces: traces as ActionTrace[], nextBeforeSeq, nextAfterSeq } };
 }

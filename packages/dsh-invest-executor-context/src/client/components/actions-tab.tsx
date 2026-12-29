@@ -16,6 +16,8 @@ import {
   type ActionCatalogData,
   type ActionCatalogEntry,
   type ActionTrace,
+  type ActionTraceData,
+  type TraceCursor,
   type TraceScope,
   type FetchLike,
 } from '../action-catalog.ts';
@@ -210,6 +212,7 @@ function traceMatchesQuery(trace: ActionTrace, query: string): boolean {
   return trace.action.toLowerCase().includes(needle)
     || (trace.sessionId ?? '').toLowerCase().includes(needle)
     || (trace.strategySessionId ?? '').toLowerCase().includes(needle)
+    || trace.argKeys.some(key => key.toLowerCase().includes(needle))
     || (trace.payload ?? '').toLowerCase().includes(needle)
     || (trace.code ?? '').toLowerCase().includes(needle);
 }
@@ -221,6 +224,8 @@ function formatTime(at: number, locale: string): string {
     return new Date(at).toISOString().slice(11, 19);
   }
 }
+
+const ALL_CALLERS: TraceScope = { kind: 'all' };
 
 type ContextPanel = 'monitor' | 'directory';
 
@@ -301,7 +306,7 @@ function DashboardHead({
         )}
         {traceScope ? (
           <div className="dsh-invest-executor-context-act-callers" role="group" aria-label={text(t, 'executor.actions.scope')}>
-            {agents.length + strategies.length > 1 && (
+            {agents.length + strategies.length > 0 && (
               <button type="button" data-all-callers aria-pressed={traceScope.kind === 'all'}
                 ref={traceScope.kind === 'all' ? selectedCaller : null} onClick={() => onScope({ kind: 'all' })}>
                 {text(t, 'executor.actions.scope.all')}
@@ -1218,7 +1223,6 @@ function TrendCard({
 function ActionEventsCard({
   showCaller,
   traces,
-  since,
   loading,
   filter,
   actionFilter,
@@ -1236,7 +1240,6 @@ function ActionEventsCard({
 }: {
   readonly traces: readonly ActionTrace[];
   readonly showCaller: boolean;
-  readonly since: number | undefined;
   readonly loading: boolean;
   readonly filter: TraceFilter;
   readonly actionFilter: string | null;
@@ -1260,7 +1263,8 @@ function ActionEventsCard({
   const filtered = filterTraces(searched, filter);
   const traceKey = useCallback((index: number): string => {
     const entry = filtered[index];
-    return entry === undefined ? String(index) : `${entry.at}:${entry.action}:${index}`;
+    // A call's sequence stays stable as the head advances.
+    return entry?.seq !== undefined ? String(entry.seq) : String(index);
   }, [filtered]);
   const rowHeight = useCallback((): number => 26, []);
   const rowWindow = useSurfaceWindow(bodyRef, {
@@ -1348,9 +1352,7 @@ function ActionEventsCard({
                 ? text(t, 'executor.actions.events.rangeEmpty')
                 : scoped.length > 0
                   ? text(t, 'executor.actions.debug.noMatch')
-                  : since === undefined
-                    ? text(t, 'executor.actions.debug.tracesUnavailable')
-                    : text(t, 'executor.actions.debug.empty')}
+                  : text(t, 'executor.actions.debug.empty')}
           </p>
         ) : (
           <>
@@ -1456,10 +1458,11 @@ export function ActionsTab(props: ActionsTabProps): ReactElement {
     : choice?.kind === 'strategy' && strategies.some(link => link.strategySessionId === choice.strategySessionId)
       ? choice.strategySessionId : undefined;
   const traceScope = useMemo<TraceScope | undefined>(() => {
+    if (choice?.kind === 'all' && count > 0) return ALL_CALLERS;
     if (agentSessionId) return { kind: 'agent', agentSessionId };
     if (strategySessionId) return { kind: 'strategy', strategySessionId };
     return count ? { kind: 'all' } : undefined;
-  }, [agentSessionId, strategySessionId, count]);
+  }, [agentSessionId, strategySessionId, choice?.kind, count]);
   // A failed refresh may keep stale data only within the same executor and caller.
   const scopeKey = JSON.stringify([view.executorSessionId, traceScope]);
   return (
@@ -1484,7 +1487,13 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
   const executorSessionId = view.executorSessionId;
   const eventPanel = useRef<HTMLDivElement>(null);
   const [catalog, setCatalog] = useState<LoadState<ActionCatalogData>>({ status: 'loading' });
-  const [traces, setTraces] = useState<LoadState<{ readonly since: number; readonly traces: readonly ActionTrace[] }>>({ status: 'loading' });
+  const [cursor, setCursor] = useState<TraceCursor>();
+  const [traces, setTraces] = useState<LoadState<ActionTraceData>>({ status: 'loading' });
+  const readScope = traceScope ?? (panel === 'monitor' ? ALL_CALLERS : undefined);
+  const movePage = (next?: TraceCursor): void => {
+    setTraces({ status: 'loading' });
+    setCursor(next);
+  };
   const [reload, setReload] = useState(0);
   const [tick, setTick] = useState(0);
   const [viewState, updateViewState] = useActionsViewState(scopeKey);
@@ -1521,13 +1530,13 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
   }, [read, sessionId, reload]);
 
   useEffect(() => {
-    if (read === undefined || traceScope === undefined) {
+    if (read === undefined || readScope === undefined) {
       setTraces({ status: 'ready' });
       return undefined;
     }
     const controller = new AbortController();
     setTraces((prev) => (prev.data === undefined ? { status: 'loading' } : { status: 'ready', data: prev.data }));
-    void fetchActionTraces(read, executorSessionId, traceScope, controller.signal).then((result) => {
+    void fetchActionTraces(read, executorSessionId, readScope, controller.signal, 100, cursor).then((result) => {
       if (controller.signal.aborted) return;
       if (result.ok) setTraces({ status: 'ready', data: result.data });
       else {
@@ -1537,10 +1546,10 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
       }
     });
     return () => controller.abort();
-  }, [read, executorSessionId, traceScope, reload, tick]);
+  }, [read, executorSessionId, readScope, reload, tick, cursor]);
 
   useEffect(() => {
-    if (!traceScope) return undefined;
+    if (!readScope || cursor) return undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
     const stop = (): void => {
       if (timer === undefined) return;
@@ -1567,12 +1576,14 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onChange);
       stop();
     };
-  }, [traceScope, reload]);
+  }, [readScope, reload, cursor]);
 
   const compose = useMemo(() => composeActionGroups(view), [view]);
   const actions = catalog.data?.actions ?? [];
   const visibleTraces = useMemo(() => tracesInRange(traces.data?.traces ?? [], range), [traces.data, range]);
   const previousTraces = useMemo(() => previousTracesOf(traces.data?.traces ?? [], range), [traces.data, range]);
+  const older = traces.data?.nextBeforeSeq;
+  const newer = traces.data?.nextAfterSeq;
   const callCounts = useMemo(() => callCountsOf(visibleTraces), [visibleTraces]);
   const catalogError = catalog.status === 'error' ? catalog.message : undefined;
   const traceError = traces.status === 'error' ? traces.message : undefined;
@@ -1602,8 +1613,30 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
           onRefresh={() => setReload((value) => value + 1)}
         />
         {stale ? <p className="dsh-invest-executor-context-act-notice" data-stale>{text(t, 'executor.actions.stale')}</p> : null}
+        {readScope && (older !== undefined || cursor) && (
+          <nav className="dsh-invest-executor-context-act-pages" aria-label={text(t, 'executor.actions.page.label')}>
+            <span>{text(t, 'executor.actions.page.caption', { count: traces.data?.traces.length ?? 0 })}</span>
+            <div>
+              {cursor && (
+                <button type="button" data-page-latest onClick={() => movePage()}>
+                  {text(t, 'executor.actions.page.latest')}
+                </button>
+              )}
+              {newer !== undefined && (
+                <button type="button" data-page-newer onClick={() => movePage({ afterSeq: newer })}>
+                  {text(t, 'executor.actions.page.newer')}
+                </button>
+              )}
+              {older !== undefined && (
+                <button type="button" data-page-older onClick={() => movePage({ beforeSeq: older })}>
+                  {text(t, 'executor.actions.page.older')}
+                </button>
+              )}
+            </div>
+          </nav>
+        )}
         <div className="dsh-invest-executor-context-act-monitor" hidden={panel !== 'monitor'}>
-          {!traceScope ? null : (
+          {!readScope ? null : (
             <div className="dsh-invest-executor-context-act-primary">
               <KpiCard
                 traces={visibleTraces}
@@ -1617,9 +1650,9 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
               {visibleTraces.length > 0 ? <TrendCard traces={visibleTraces} locale={locale} t={t} /> : null}
               <div className="dsh-invest-executor-context-act-log" ref={eventPanel}>
                 <ActionEventsCard
-                  showCaller={traceScope.kind === 'all'}
+                  showCaller={readScope.kind === 'all'}
                   traces={visibleTraces}
-                  since={traces.data?.since}
+                  key={cursor?.beforeSeq ?? -(cursor?.afterSeq ?? 0)}
                   loading={traces.status === 'loading'}
                   filter={traceFilter}
                   actionFilter={actionFilter}
@@ -1657,7 +1690,7 @@ function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onP
             <StatsCard
               groups={compose}
               actions={actions}
-              traces={traceScope && !traceError ? visibleTraces : undefined}
+              traces={readScope && !traceError ? visibleTraces : undefined}
               loading={catalog.status === 'loading' || traces.status === 'loading'}
               catalogError={catalogError}
               t={t}

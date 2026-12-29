@@ -560,6 +560,26 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context-act-strategies li + li { border-top: 1px solid var(--ctx-line); }
 .dsh-invest-executor-context-act-strategies li span { color: var(--act-dim); }
 .dsh-invest-executor-context-act-dashboard button:focus-visible { outline: 2px solid var(--ctx-info); outline-offset: -2px; }
+.dsh-invest-executor-context-act-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--act-dim);
+  font-size: 12px;
+}
+.dsh-invest-executor-context-act-pages span { margin-right: auto; }
+.dsh-invest-executor-context-act-pages > div { display: flex; gap: 6px; }
+.dsh-invest-executor-context-act-pages button {
+  background: var(--ctx-bg);
+  border: 1px solid var(--ctx-line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--ctx-info);
+  font: inherit;
+  cursor: pointer;
+}
+.dsh-invest-executor-context-act-pages button:hover { background: var(--act-tint); }
 .dsh-invest-executor-context-act-log {
   min-width: 0;
   scroll-margin-block: 10px;

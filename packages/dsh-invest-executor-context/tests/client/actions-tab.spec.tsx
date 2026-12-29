@@ -433,7 +433,7 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
-  it('未绑定会话只读 host-only 目录，不请求痕迹', async () => {
+  it('未绑定会话默认只读 host-only 目录，打开监控后可查看解绑前的历史', async () => {
     const { calls, fetchImpl } = client();
     const view = { ...sessionView(), link: { status: 'none' as const } };
     const tree = render(fetchImpl, view);
@@ -446,6 +446,10 @@ describe('动作页签', () => {
     await click(tree.query('[data-catalog-row="chart.run_script"]')!);
     expect(tree.query('[data-catalog-filter]')).toBeNull();
     expect(tree.text()).not.toContain('已绑定 agent 会话');
+    await click(tree.query('[data-panel="monitor"]')!);
+    await settle();
+    expect(calls).toContain('/dsh-invest/action-traces?executorSessionId=es_1&limit=100');
+    expect(tree.query('[data-caller]')).not.toBeNull();
     tree.unmount();
   });
 
@@ -532,11 +536,43 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
-  it('没有调用时用 since 说明只覆盖本次宿主启动', async () => {
+  it('空会话显示没有持久化调用记录', async () => {
     const { fetchImpl } = client({ traces: [{ ok: true, status: 200, body: { ...TRACES, traces: [], total: 0 } }] });
     const tree = render(fetchImpl);
     await settle();
-    expect(tree.text()).toContain('本次宿主启动以来没有 invest_action 调用');
+    expect(tree.text()).toContain('这个会话还没有调用记录');
+    tree.unmount();
+  });
+
+  it('前后翻页只显示当前页，翻历史暂停轮询，回最新恢复', async () => {
+    vi.useFakeTimers();
+    const page = (seq: number, cursors: { nextBeforeSeq?: number; nextAfterSeq?: number }) => ({
+      ok: true, status: 200, body: {
+        executorSessionId: 'es_1', traces: [{ ...TRACES.traces[0], seq, action: 'call.' + seq }], ...cursors,
+      },
+    });
+    const { calls, fetchImpl } = client({ traces: [
+      page(20, { nextBeforeSeq: 20 }), page(19, { nextBeforeSeq: 19, nextAfterSeq: 19 }),
+      page(20, { nextBeforeSeq: 20 }), page(23, { nextBeforeSeq: 23 }), page(24, { nextBeforeSeq: 24 }),
+    ] });
+    const tree = render(fetchImpl);
+    await settle();
+    await click(tree.query('[data-page-older]')!);
+    await settle();
+    expect(calls.at(-1)).toContain('beforeSeq=20');
+    expect(tree.query('[data-trace="call.20"]')).toBeNull();
+    expect(tree.query('[data-trace="call.19"]')).not.toBeNull();
+    const paused = calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(calls).toHaveLength(paused);
+    await click(tree.query('[data-page-newer]')!);
+    await settle();
+    expect(calls.at(-1)).toContain('afterSeq=19');
+    await click(tree.query('[data-page-latest]')!);
+    await settle();
+    expect(tree.query('[data-trace="call.23"]')).not.toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(tree.query('[data-trace="call.24"]')).not.toBeNull();
     tree.unmount();
   });
 
@@ -601,19 +637,19 @@ describe('动作页签', () => {
     ] });
     await settle();
     expect(tree.query('[data-all-callers]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(calls).toContain('/dsh-invest/action-traces?executorSessionId=es_1&limit=200');
+    expect(calls).toContain('/dsh-invest/action-traces?executorSessionId=es_1&limit=100');
     expect(tree.queryAll('[data-caller]').map(row => row.getAttribute('data-caller'))).toEqual(['策略 · agent-1', 'Agent · agent-1']);
     await click(tree.query('[data-range="5m"]')!);
     await click(tree.query('[data-strategy="agent-1"]')!);
     await settle();
-    expect(calls).toContain('/dsh-invest/action-traces?strategySessionId=agent-1&executorSessionId=es_1&limit=200');
+    expect(calls).toContain('/dsh-invest/action-traces?strategySessionId=agent-1&executorSessionId=es_1&limit=100');
     expect(tree.queryAll('[data-trace]')).toHaveLength(1);
     expect(tree.query('[data-range="all"]')?.getAttribute('aria-pressed')).toBe('true');
     await click(tree.query('[data-trace-row]')!);
     expect(tree.query('[data-trace-args]')?.textContent).toContain('策略 · agent-1');
     await click(tree.query('[data-agent="agent-1"]')!);
     await settle();
-    expect(calls).toContain('/dsh-invest/action-traces?sessionId=agent-1&executorSessionId=es_1&limit=200');
+    expect(calls).toContain('/dsh-invest/action-traces?sessionId=agent-1&executorSessionId=es_1&limit=100');
     expect(tree.query('[data-trace="executor.submit"]')).toBeNull();
     await click(tree.query('[data-all-callers]')!);
     await settle();
@@ -628,7 +664,7 @@ describe('动作页签', () => {
     ] });
     await settle();
     expect(calls).toContain('/dsh-invest/action-catalog');
-    expect(calls).toContain('/dsh-invest/action-traces?strategySessionId=s-1&executorSessionId=es_1&limit=200');
+    expect(calls).toContain('/dsh-invest/action-traces?strategySessionId=s-1&executorSessionId=es_1&limit=100');
     expect(tree.query('[data-debug-unlinked]')).toBeNull();
     expect(tree.query('[data-strategy="s-1"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(tree.query('[data-panel="monitor"]')?.getAttribute('aria-pressed')).toBe('true');

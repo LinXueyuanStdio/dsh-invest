@@ -12,8 +12,8 @@
 
 执行会话的**上下文**页签分为两个视图。
 
-- **调用监控**默认汇总当前执行会话下已关联的 Agent 和策略，支持切到单个会话。调用概览、趋势、事件、耗时和导出共用所选范围。可按调用方 ID、动作、结果及关键词检索。展开策略列表可查看绑定的实例、版本和预期执行环境。
-- **动作目录**展示 invest_action 和 Compose 动作。目录中的调用次数跟随所选时间范围，可从动作详情跳转到对应事件。没有关联成员时默认打开目录，不请求调用记录。只有选中具体 Agent 才会请求其客户端目录，其他视图使用宿主目录。
+- **调用监控**可看全部历史或单个 Agent、策略。只有一位当前成员时默认选中该成员，多位成员时默认汇总。每个执行会话的调用记录单独保存在自己的 `session.sqlite` 中，解绑后仍可在「全部会话」里找到原有记录。
+- **动作目录**展示 invest_action 和 Compose 动作。目录中的调用次数跟随所选时间范围，可从动作详情跳转到对应事件。没有关联成员时默认打开目录，切到监控可以查历史。只有选中具体 Agent 才会请求其客户端目录，其他视图使用宿主目录。
 
 交易动态（权益/盈亏/持仓/委托/成交/待审批）不再单独占页签，而是通过
 [`dsh-invest-executor-ui`](../client/dsh-invest-executor-ui/) 的 `registerExecutorTradeSection`
@@ -74,7 +74,8 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - **卡片状态**：目录、数据统计、耗时统计、动作事件各自显示 loading / failed / retry；失败不再只由页面级 banner 承担。
 - **卡片操作**：动作事件可复制（有已复制反馈）并导出 JSON；页头「清除筛选」一次重置全部筛选、排序与选中。
 - **动作事件卡**显示 Agent 的 `invest_action` 和策略通过 REST、CLI、WS 发起的执行器调用。窄屏的 A 和 S 分别代表 Agent 和策略，展开可查看完整调用方、动作名和错误码。策略事件只保留诊断字段、参数键名和提交的动作名，不保留交易参数和消息正文。提交成功表示已入队，成交以交易详情为准。
-- **记录范围**按当前绑定关系筛选。Agent 调用显式指定其他执行会话时排除，未指定执行会话的调用按当前 Agent 归属展示。策略调用按工作区、执行会话和策略实例精确匹配。宿主内存环最近 200 条记录由所有调用共享，宿主重启后清空。
+- **记录范围**按调用开始时的绑定归档。明确指向其他执行会话的 Agent 请求不混入当前会话。调用内容只保留时间、调用方、动作、结果、耗时、错误码、参数键名和提交的动作名。历史记录不含工具参数值或返回正文。
+- **翻页**每页 100 条，按调用写入序号倒序排列。点「更早」「较新」浏览相邻页，历史页暂停自动刷新。「回到最新」恢复每 5 秒刷新。统计、趋势、时间范围、搜索、复制和导出都作用于当前页。翻页不会把过去的页面累积在内存里。
 
 
 ## 数据来源
@@ -84,9 +85,9 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 | 会话状态、时钟、执行器、账户、委托、成交、持仓、审批、对账 | `ExecutorSessionView`（session-ui 每次轮询传进页签） |
 | 权益 / 盈亏 / 持仓市值的可靠读数 | 宿主读到的 `stats`（`SessionShellProps.tradeStats` → 页签的 `stats`），缺席时回退 `portfolio.byAccount` |
 | `invest_action` 目录 | `GET /dsh-invest/action-catalog?sessionId=`（宿主 `broker.manifest()`；无 session 时 host-only） |
-| 最近调用痕迹 | `GET /dsh-invest/action-traces?executorSessionId=…&limit=200`，可额外指定 `sessionId` 或 `strategySessionId` |
+| 最近调用痕迹 | `GET /dsh-invest/action-traces?executorSessionId=…&limit=100`，可选 `sessionId` 或 `strategySessionId`。将 `nextBeforeSeq` 作为 `beforeSeq` 查更早记录，或将 `nextAfterSeq` 作为 `afterSeq` 查较新记录。游标不含边界，单页上限 200 条 |
 
-交易动态不轮询、不请求、不写存储；上下文页签只在激活时取数，痕迹每 5 秒轮询，
+交易动态不轮询、不请求、不写存储；上下文页签只在激活时取数，最新页每 5 秒轮询，
 卸下即停。按执行会话和调用来源保留筛选条件，刷新页面后重置。
 
 ## 语言与样式
@@ -104,6 +105,4 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - KPI 的「持仓市值」与「盈亏」依赖宿主汇总；只装核心、没有 trading 汇总路由时显示 `—`。
 - 多币种不做汇率折算，也不展示合并总额 —— 这是刻意的。
 - 最多显示 4 笔挂单和 3 笔最近成交，完整列表在「订单历史」和「成交历史」页。
-- 调用痕迹只在内存里，宿主重启就清空；没有历史查询，也不落盘。
-- 上下文页签的动作事件卡只描述执行会话**绑定的** agent 会话；从别的对话打开旧执行会话时，
-  它显示的是绑定会话的状态，不是眼前页面的。
+- 只保存启用持久化之后的调用。宿主异常退出时，最后一批尚未提交的诊断记录可能丢失。

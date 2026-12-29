@@ -14,6 +14,7 @@
  * @module dsh-invest-executor-session-persistence-sqlite
  */
 
+import { createCallJournal } from './calls.ts';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
@@ -29,6 +30,7 @@ import {
   PersistenceError,
   type ExecutorSessionCheckpoint,
   type ExecutorSessionPersistence,
+  type ExecutorCallPersistence,
   type ExecutorSessionReadOptions,
   type ExecutorSessionStat,
   type ExecutorSessionSummary,
@@ -93,6 +95,7 @@ interface Statements {
 }
 
 interface Store {
+  calls?: ReturnType<typeof createCallJournal>;
   readonly db: DatabaseSync;
   readonly statements: Statements;
 }
@@ -130,6 +133,13 @@ CREATE TABLE IF NOT EXISTS checkpoint(
   PRIMARY KEY(session_id, as_of_seq)
 );
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS action_call (
+  seq INTEGER PRIMARY KEY,
+  kind INTEGER NOT NULL,
+  caller TEXT NOT NULL,
+  body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS action_call_caller ON action_call(kind, caller, seq);
 `;
 
 function io(detail: string, cause?: unknown): PersistenceError {
@@ -210,7 +220,7 @@ function numberOf(value: unknown, fallback: number): number {
 /** 造一个 SQLite 后端；每个会话的库文件惰性打开。 */
 export function createSqliteExecutorSessionPersistence(
   options: SqliteExecutorSessionPersistenceOptions,
-): ExecutorSessionPersistence {
+): ExecutorSessionPersistence & ExecutorCallPersistence & { closeIdle(): void } {
   const root = options.root;
   const warn = options.onWarning ?? ((): void => undefined);
   const importJsonl = options.importJsonl ?? true;
@@ -220,6 +230,21 @@ export function createSqliteExecutorSessionPersistence(
   /** 正在写的会话；它们的连接不能被 LRU 关掉。 */
   const busy = new Set<string>();
 
+  // Built on first use from session summaries, then maintained on the same
+  // commit boundary as session.agents. Never replay events on the call path.
+  let agentIndex: Map<string, string> | undefined;
+  function indexAgents(executorSessionId: string, state: ExecutorSessionState, agents: readonly string[], previous: readonly string[] = []) {
+    if (!agentIndex) return;
+    for (const agent of previous) if (agentIndex.get(agent) === executorSessionId) agentIndex.delete(agent);
+    if (state === 'running' || state === 'created') {
+      for (const agent of agents) agentIndex.set(agent, executorSessionId);
+    }
+  }
+
+  function flushJournal(store: Store | undefined): void {
+    try { store?.calls?.flush(); } catch { warn('SQLite executor call batch write failed'); }
+  }
+
   function remember(file: string, store: Store): void {
     stores.delete(file);
     stores.set(file, store);
@@ -227,6 +252,7 @@ export function createSqliteExecutorSessionPersistence(
       if (stores.size <= MAX_OPEN_DATABASES) break;
       // 新开的这条正在被调用方使用，不能在同一拍被 LRU 关掉。
       if (key === file || busy.has(key)) continue;
+      flushJournal(value);
       try {
         value.db.close();
       } catch {
@@ -585,6 +611,16 @@ export function createSqliteExecutorSessionPersistence(
     return row;
   }
 
+  function journalFor(executorSessionId: string) {
+    const store = storeForSession(executorSessionId, false);
+    if (!store) throw new PersistenceError('not-found', executorSessionId);
+    if (!store.calls) {
+      rowOf(store.statements, executorSessionId);
+      store.calls = createCallJournal(store.db, warn);
+    }
+    return store.calls;
+  }
+
   function makeWriter(
     statements: Statements,
     database: DatabaseSync,
@@ -629,6 +665,9 @@ export function createSqliteExecutorSessionPersistence(
           );
           database.exec('COMMIT');
           tail = events.at(-1)!.seq;
+          if (lifecycle !== meta.state || events.some(event => event.type.startsWith('link/agent-'))) {
+            indexAgents(header.sessionId, meta.state, meta.agents, agents);
+          }
           lifecycle = meta.state;
           agents = meta.agents;
         } catch (error) {
@@ -638,10 +677,12 @@ export function createSqliteExecutorSessionPersistence(
       },
       async flush() {
         if (closed) throw new PersistenceError('closed', header.sessionId);
+        flushJournal(stores.get(file));
       },
       async close() {
         if (closed) return;
         closed = true;
+        flushJournal(stores.get(file));
         busy.delete(file);
         await lock.release().catch((error: unknown) => {
           throw io('cannot release session lock', error);
@@ -651,6 +692,29 @@ export function createSqliteExecutorSessionPersistence(
   }
 
   return {
+    async executorForAgent(agentSessionId) {
+      if (!agentIndex) await this.list();
+      return agentIndex?.get(agentSessionId);
+    },
+    async appendCall(executorSessionId, call) {
+      await ensureMigration();
+      journalFor(executorSessionId).append(call);
+    },
+    async readCalls(executorSessionId, query) {
+      await ensureMigration();
+      return journalFor(executorSessionId).page(query);
+    },
+    closeIdle() {
+      for (const [file, store] of stores) {
+        if (busy.has(file)) continue;
+        flushJournal(store);
+        store.db.close();
+        stores.delete(file);
+      }
+    },
+    flushCalls() {
+      for (const store of stores.values()) flushJournal(store);
+    },
     async create(header) {
       await ensureMigration();
       const directory = directoryOf(header.sessionId);
@@ -680,6 +744,7 @@ export function createSqliteExecutorSessionPersistence(
           store.db.exec('ROLLBACK');
           throw asPersistence(error);
         }
+        indexAgents(header.sessionId, 'created', header.agents);
         busy.add(file);
         return makeWriter(store.statements, store.db, file, header, lock, 0, 'created');
       } catch (error) {
@@ -757,6 +822,10 @@ export function createSqliteExecutorSessionPersistence(
         } catch (error) {
           warn(`skip unreadable SQLite session ${basename(directory)}: ${describe(error)}`);
         }
+      }
+      if (!agentIndex) {
+        agentIndex = new Map();
+        for (const row of summaries) indexAgents(row.sessionId, row.state, row.agents);
       }
       return summaries.sort((left, right) => left.createdAt - right.createdAt || left.sessionId.localeCompare(right.sessionId));
     },

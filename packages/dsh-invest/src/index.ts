@@ -70,12 +70,9 @@ import { provideInvestActions } from './host/actions/invest-actions.ts';
 import { createActionRegistry, type ActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, toolDescriptionWithHints, type ToolsLike } from './host/actions/tool.ts';
 import {
-  ACTION_TRACE_MAX_LIMIT,
   createActionCatalogSource,
   withActionTrace,
   type ActionCatalogPayload,
-  type ActionTraceList,
-  type ActionTraceFilter,
 } from './host/actions/catalog.ts';
 import { hostsDir, removeOwnEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
@@ -226,6 +223,7 @@ import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, t
 import { createExecutorBridge, type ExecutorBridge } from 'dsh-invest-executor-bridge';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import { PersistenceError, type ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
+import { createSessionTraces, traceFilterOf, type ActionTraceFilter, type ActionTracePage } from './host/actions/session-traces.ts';
 import { createSqliteExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-sqlite';
 import {
   isSessionLockedByOther,
@@ -1328,8 +1326,8 @@ export interface InvestHandlerExtras {
    * 缺席时路由回退为空目录，而不是 503 —— 界面仍能显示自己的 Compose 卡。
    */
   actionCatalog?: (sessionId?: string) => ActionCatalogPayload;
-  /** 调用痕迹的读面（`/action-traces`）。缺席时回空列表。 */
-  actionTraces?: (filter: ActionTraceFilter) => ActionTraceList;
+  /** 读取指定执行会话的持久化调用记录。 */
+  actionTraces?: (hints: WorkspaceHints, filter: ActionTraceFilter) => Promise<ActionTracePage>;
   /**
    * CLI 的访问令牌,与端点记录里的 `token` 同值。
    *
@@ -2929,37 +2927,17 @@ export function createInvestHandler(
           ...payload,
         });
       } else {
-        const requested = Number(params.get('limit'));
-        const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, ACTION_TRACE_MAX_LIMIT) : undefined;
-        const executorSessionId = params.get('executorSessionId')?.trim();
-        const strategySessionId = params.get('strategySessionId')?.trim();
-        if (['executorSessionId', 'sessionId', 'strategySessionId'].some(key => params.getAll(key).length > 1)
-          || (params.has('executorSessionId') && !executorSessionId)
-          || (executorSessionId && params.has('sessionId') && !sessionId)
-          || (params.has('strategySessionId') && (!executorSessionId || !strategySessionId || sessionId))) {
-          return sendError(res, route, 400, 'bad-trace-scope', '无效的调用记录范围。');
-        }
-        let executor: ActionTraceFilter['executor'];
-        if (executorSessionId) {
-          const hints = sessionHintOf(req);
-          const workspace = await extras?.workspaceOf?.(hints);
-          const api = await extras?.executorSessions?.(hints);
-          if (!api || !workspace) return sendError(res, route, 503, 'executor-unavailable', '无法解析执行会话。');
-          const view = await api.snapshot(executorSessionId);
-          executor = {
-            workspace, executorSessionId,
-            agents: new Set(view.link.sessionIds),
-            strategies: new Set(view.strategies?.map(strategy => strategy.strategySessionId)),
-          };
-        }
-        const payload = extras?.actionTraces?.({
-          ...(executor ? { executor } : {}),
-          ...(sessionId ? { sessionId } : {}),
-          ...(strategySessionId ? { strategySessionId } : {}),
-          ...(limit === undefined ? {} : { limit }),
-        }) ?? { since: Date.now(), traces: [], total: 0 };
+        const filter = traceFilterOf(params);
+        if (!filter) return sendError(res, route, 400, 'bad-trace-scope', '无效的执行会话或分页参数。');
+        if (!extras?.actionTraces) return sendError(res, route, 503, 'executor-unavailable', '执行会话不可用。');
         res.setHeader('cache-control', 'no-store');
-        sendJson(res, 200, { ok: true, apiVersion: INVEST_API_VERSION, executorSessionId, ...payload });
+        try {
+          const page = await extras.actionTraces(sessionHintOf(req), filter);
+          sendJson(res, 200, { ok: true, apiVersion: INVEST_API_VERSION, executorSessionId: filter.executorSessionId, ...page });
+        } catch (error) {
+          const missing = error instanceof PersistenceError && error.code === 'not-found';
+          sendError(res, route, missing ? 404 : 500, missing ? 'session-not-found' : 'trace-read-failed', '无法读取会话调用记录。');
+        }
       }
       return;
     }
@@ -4569,7 +4547,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     readonly key: string;
     readonly workspaceRoot: string;
     readonly host: ExecutorSessionHost;
-    readonly persistence: ExecutorSessionPersistence;
+    readonly persistence: ReturnType<typeof createSqliteExecutorSessionPersistence>;
     readonly market: ExecutorSessionMarket;
     readonly automations: AutomationControl;
     reconcile(executorSessionId: string): Promise<ReconcileReport>;
@@ -5163,7 +5141,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         market.dispose();
         strategyMarket.close();
         void subscriptions.dispose();
-        void host.dispose();
+        persistence.flushCalls();
+        void host.dispose().finally(() => persistence.closeIdle());
       },
     };
     executorStacks.set(stackKey, stack);
@@ -5260,6 +5239,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     log.warn(`[dsh-invest] live session prewarm failed:${describeError(error)}`);
   });
 
+  const sessionTraces = createSessionTraces({
+    workspaceFor: (sessionId, cwd) => resolveWorkspace.resolve({ sessionId, cwd }),
+    async storeFor(workspace, executorSessionId) {
+      if (executorSessionId && isLiveExecutorSession(executorSessionId)) {
+        return (await liveStackFor(workspace)).persistence;
+      }
+      return executorStackFor(workspace).persistence;
+    },
+    async liveAgent(agentSessionId) {
+      if (!existsSync(join(liveDataDir(), 'session.sqlite'))) return undefined;
+      const stat = await livePersistenceFor().stat(LIVE_EXECUTOR_SESSION_ID);
+      return (stat.state === 'running' || stat.state === 'created') && stat.agents.includes(agentSessionId)
+        ? LIVE_EXECUTOR_SESSION_ID : undefined;
+    },
+    warn: message => log.warn(message),
+  });
   const executorHostFor = (root: string): ExecutorSessionHost => executorStackFor(root).host;
   async function automationsFor(hints: WorkspaceHints, id: string): Promise<AutomationControl> {
     const root = await resolveWorkspace.resolve(hints);
@@ -5843,7 +5838,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           lock: existing('session.lock'),
           files: [...files].sort(),
           schema: {
-            tables: ['session', 'event', 'checkpoint', 'meta'],
+            tables: ['session', 'event', 'checkpoint', 'meta', 'action_call'],
             event: { table: 'event', columns: ['session_id', 'seq', 'at', 'type', 'body'], body: '一行 JSON 事件' },
             session: { table: 'session', columns: ['session_id', 'header', 'state', 'last_seq', 'title'] },
           },
@@ -7074,7 +7069,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         const resolved = await resolveWorkspace.resolve({ cwd: workspace });
         if (resolved !== workspace) throw new Error('workspace mismatch');
         return executorSessionsFor({ cwd: workspace });
-      }, actionSource.trace) : undefined;
+      }, sessionTraces.strategy) : undefined;
       const executorAuth = (request: WebAuthRequestLike): RouteAuth =>
         executorAccess && authHeaderOf(request, 'authorization')?.startsWith('Bearer ')
           && /^\/dsh-invest\/(?:mux$|executor-sessions\/[a-zA-Z0-9_-]+(?:\/[a-z-]+)?$)/.test(request.url.pathname)
@@ -7318,7 +7313,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           backtestFor: (root: string) => backtestFor(root),
           workspaceOf: async (hints) => resolveWorkspace.resolve(hints),
           actionCatalog: (sessionId) => actionSource.catalog(sessionId),
-          actionTraces: (filter) => actionSource.traces(filter),
+          actionTraces: async (hints, filter) => sessionTraces.read(await resolveWorkspace.resolve(hints), filter),
           cliToken: token,
           // 只读视图,不走 `deps()`:后者会建 lake.sqlite,而 GET /health 不该写盘。
           lakeFace: () => lakeRuntime?.face(),
@@ -7763,7 +7758,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         disposeTool = undefined;
         if (previous !== undefined) previous();
         const registerOnce = () => registerInvestActionTool(
-          withActionTrace(tools, (entry) => actionSource.trace(entry)),
+          withActionTrace(tools, sessionTraces.beginAgent),
           broker,
           {
             description,

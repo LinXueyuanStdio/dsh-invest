@@ -29,6 +29,8 @@ describe('action catalog client', () => {
     expect(await fetchActionTraces(fetchImpl, 'es 1', { kind: 'agent', agentSessionId: 's1' }, undefined, 25)).toMatchObject({ ok: true });
     expect(await fetchActionTraces(fetchImpl, 'another', { kind: 'all' })).toMatchObject({ ok: false });
     expect(urls[0]).toBe('/dsh-invest/action-traces?sessionId=s1&executorSessionId=es%201&limit=25');
+    await fetchActionTraces(fetchImpl, 'es 1', { kind: 'all' }, undefined, 100, { beforeSeq: 80 });
+    expect(urls.at(-1)).toBe('/dsh-invest/action-traces?executorSessionId=es%201&limit=100&beforeSeq=80');
 
     const bad = await fetchActionCatalog(async () => ({ ok: true, status: 200, json: async () => ({ actions: 'x' }) }), undefined);
     expect(bad.ok).toBe(false);
