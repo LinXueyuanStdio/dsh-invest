@@ -678,10 +678,12 @@ export async function expectSeriesData(
     const local = bars.map((bar) => localParts(bar.eventTime, timezone));
     for (const one of local) {
       if (holidays.has(one.date)) fail(`休市日 ${one.date} 有 bar`);
-      if (!withinSession(calendar, one.minutes)) fail(`${one.date} ${String(one.minutes)} 不在 session 内`);
+      // 日线标识交易日，腾讯以 UTC 零点记时。盘中时段只约束分时 bar。
+      if (row.tf !== '1d' && !withinSession(calendar, one.minutes)) fail(`${one.date} ${String(one.minutes)} 不在 session 内`);
     }
     if (row.tf === '1d') {
       const dates = [...new Set(local.map((one) => one.date))].sort();
+      if (dates.length !== bars.length) fail('同一交易日有多根日线');
       const expected = openDays(calendar, dates[0]!, dates[dates.length - 1]!);
       const have = new Set(dates);
       const want = new Set(expected);

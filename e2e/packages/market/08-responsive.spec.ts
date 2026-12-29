@@ -11,7 +11,7 @@ test('切换行情分类和容器宽度，报价与榜单保持可读和可操�
   for (const category of categories) {
     await page.setViewportSize({ width: 1440, height: 940 });
     const panel = await openMarketTab(page, category);
-    await expect(panel.locator('.dsh-invest-market-page').first()).toBeVisible();
+    await expect(panel).toBeVisible();
     await page.mouse.move(240, 100);
     if (category === 'options') {
       await panel.locator('[data-segment="chain"]').click();
@@ -72,7 +72,9 @@ test('切换行情分类和容器宽度，报价与榜单保持可读和可操�
     if (await buttons.count() > 1) {
       await buttons.last().click();
       await expect(buttons.last()).toHaveAttribute('aria-pressed', 'true');
-      await expect(panel.locator('.dsh-invest-market-rankings > .dsh-invest-market-module:visible')).toHaveCount(1);
+      const visible = panel.locator('.dsh-invest-market-rankings > .dsh-invest-market-module-grid > .dsh-invest-market-module:visible');
+      await expect(visible).toHaveCount(1);
+      await expect(visible).toHaveAttribute('data-current', 'true');
     }
   }
 });
@@ -86,16 +88,16 @@ test('A 股分段卡片按容器宽度重排，加载和切换后各卡不重叠
     const button = panel.locator('[data-segment="' + segment + '"]').first();
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
-    const grid = panel.locator('.dsh-invest-market-module-grid');
+    const grid = panel.locator('.dsh-invest-market-page > .dsh-invest-market-module-grid[data-measured="true"]');
     const tiled = ['market', 'stocks', 'sectors'].includes(segment);
     if (tiled) await expect(grid).toBeVisible();
     for (const [width, columns] of [[390, 1], [820, 2], [1080, 3], [1440, 4], [1920, 5]] as const) {
       await page.setViewportSize({ width, height: 1000 });
       if (tiled) {
         await expect.poll(() => grid.evaluate(node => {
-          const boxes = [...node.querySelectorAll('.dsh-invest-market-section')].map(el => el.getBoundingClientRect());
+          const boxes = [...node.querySelectorAll(':scope > .dsh-invest-market-module > .dsh-invest-market-section')].map(el => el.getBoundingClientRect());
           const gridBox = node.getBoundingClientRect();
-          const collisions = boxes.some((a, i) => a.bottom > gridBox.bottom + 1 || boxes.slice(i + 1).some(b =>
+          const collisions = boxes.length === 0 || boxes.some((a, i) => a.bottom > gridBox.bottom + 1 || boxes.slice(i + 1).some(b =>
             a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
           // 热点双榜在五列下跨两格，单榜和单指标仍各占一格。
           const smallCards = [...node.querySelectorAll(

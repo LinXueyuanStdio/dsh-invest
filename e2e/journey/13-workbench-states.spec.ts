@@ -166,6 +166,10 @@ test.describe('US-53 下单工作台状态覆盖', () => {
   test('perp 票据：七种订单类型、买卖/只减仓/校验、待审批→批准/拒绝', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await openStrategyList(page);
+    // 与合约行情夹具配对，目录即使尚未同步，用户也能选到同一张合约。
+    await page.route('**/dsh-invest/catalog/search**', route => route.fulfill({
+      json: { ok: true, rows: [{ ticker: 'BTC/USDT', venue: 'binance', market: 'linear-usdt', description: 'BTC / USDT' }] },
+    }));
     const name = `Workbench Ticket ${unique('j13b')}`;
     await createStrategyViaWizard(page, name);
     await startPaperRun(page, name, {
@@ -176,8 +180,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     const ticket = await openDockTicket(page);
     await pickTicketSymbol(page, 'BTC/USDT');
     await expect(ticket).toHaveAttribute('data-ticket-kind', 'perp');
-    // 合约票据的盘口必须真的订上：spot 的故事由 J12 覆盖，perp 走的是
-    // `family=perp` + `contract` 这条身份，缺了它宿主只会在能力检查处回 not-covered。
+    // 用连续的合约盘口驱动票据，审批、模拟撮合和持仓仍走宿主。
     await expect(ticket).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
     await expect(ticket.locator('[data-ticket-reduce-only]')).toBeVisible();
     // 合约票据默认按 USDT 报数量；这条故事要下 0.01 BTC 的纸面单，先切到币种。
@@ -251,7 +254,8 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       await expect(page.locator('[data-approval-panel]')).toHaveCount(0, { timeout: 20_000 });
       await openDockTab(page, 'positions');
       const position = page.locator('[data-dock] [data-pos-row]').filter({ hasText: 'BTC/USDT' });
-      await expect(position).toBeVisible({ timeout: 20_000 });
+      // 审批后宿主还需读取公开行情、资金费率并完成模拟撮合，不能把受理当作成交。
+      await expect(position).toBeVisible({ timeout: 90_000 });
       await expect(position).toContainText('0.01');
 
       await page.locator('[data-view-tab="history"]').click();
@@ -268,7 +272,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       // 第一次审批后票据会回到目录第一行；真实用户会重新选回白名单里的标的。
       await pickTicketSymbol(page, 'BTC/USDT');
       // 审批后票据会按新的视图重挂，单位回到默认的 USDT；再切回币种。
-      await expect(second).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
+      await expect(second).toHaveAttribute('data-book', 'ready', { timeout: 60_000 });
       await second.locator('[data-ticket-type-select]').selectOption('limit');
       const secondUnit = second.locator('[data-ticket-unit]');
       await secondUnit.selectOption('coin');
@@ -290,6 +294,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     });
 
     await page.locator('[data-session-stop]').click();
-    await expect(page.locator('[data-session-stop]')).toHaveCount(0, { timeout: 20_000 });
+    // 停止时要等持仓快照和执行器收尾，收到停止回报才算完成。
+    await expect(page.locator('[data-session-stop]')).toHaveCount(0, { timeout: 75_000 });
   });
 });

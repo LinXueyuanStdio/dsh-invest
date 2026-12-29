@@ -534,7 +534,7 @@ export async function seedJsonlSession(
       method: 'POST', headers,
       body: JSON.stringify({
         strategyId,
-        ...(agentSessionId === '' ? {} : { agentSessionId }),
+        // 当前聊天仅用于定位工作区。多条夹具共享它，不能同时绑定同一个 agent。
         scheduler: { kind: 'every', everyMs: 300_000 },
         riskMode: 'full-access',
         accounts: [{
@@ -569,7 +569,7 @@ export async function seedJsonlSession(
   const header = {
     v: 4, kind: 'header', sessionId: executorSessionId, seq: 0, createdAt: now,
     by: 'agent', timezone: 'UTC', restore: 'auto',
-    agents: seeded.agentSessionId === '' ? [] : [seeded.agentSessionId],
+    agents: [],
     accounts: [{
       executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'paper', venue: 'binance',
       accountId, accountRef: `paper:${executorSessionId}:paper:binance:spot`, instruments: [], initialCash: 10000,

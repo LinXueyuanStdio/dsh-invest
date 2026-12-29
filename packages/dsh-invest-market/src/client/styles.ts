@@ -1134,6 +1134,17 @@ ${ETF_FLOW_CSS}
   gap: 14px;
 }
 
+/* 区域共用整块指数卡的断点。保留场景席位，避免嵌套的瀑布流把三个区域排成两行。 */
+.dsh-invest-market-quote-board[data-layout='regions'] > .dsh-invest-market-module-grid {
+  display: contents;
+}
+
+.dsh-invest-market-quote-board[data-layout='regions'] > .dsh-invest-market-module-grid > .dsh-invest-market-module {
+  container-type: normal;
+  grid-row-end: auto;
+  padding-bottom: 0;
+}
+
 .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }

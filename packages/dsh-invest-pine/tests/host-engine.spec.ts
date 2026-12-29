@@ -50,6 +50,21 @@ test('period, tick size, viewport and secondary series obey replay cutoff', asyn
     .rejects.toMatchObject({ code: 'data-unavailable' });
 });
 
+test('continuous secondary candles with inclusive millisecond closes cover the replay but missing periods do not', async () => {
+  const prepared = await engine.prepare(header + 'plot(request.security("Y:OTHER","5",close),"htf")');
+  const history = bars.slice(0, 30).filter((_, i) => i % 5 === 0)
+    .map(bar => ({ ...bar, closeTime: bar.time + 300_000 - 1 }));
+  const execute = () => engine.execute({
+    prepared, mode: 'replay', bars: bars.slice(0, 30),
+    market: { ...market, fetchSeries: async () => history, symbolInfoOf: async () => ({ session: '24x7' }) },
+  });
+  const session = await execute();
+  expect(session.snapshot({ last: 1 }).plots[0]?.values[0]).toBe(history.at(-1)!.close);
+  session.stop();
+  history.splice(2, 1);
+  await expect(execute()).rejects.toMatchObject({ code: 'data-unavailable' });
+});
+
 test('continuous var and EMA across 300 bars, tail replacement, independent sessions', async () => {
   const source = header + 'var int n=0\nn+=1\nplot(n,"n")\nplot(ta.ema(close,20),"EMA")';
   const prepared = await engine.prepare(source);

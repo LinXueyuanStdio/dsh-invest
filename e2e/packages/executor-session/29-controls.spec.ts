@@ -1,9 +1,11 @@
+import { streamPerpBook } from '../../support/perp-book.ts';
 import { expect, test } from '@playwright/test';
 import { appUrl, createExecutorSession, createStrategy, openTrading, unique } from '../../support/trading.ts';
 import { dismissStartupGates } from '../../support/gates.ts';
 
 test('perp ticket controls react', async ({ page }) => {
   test.setTimeout(240_000);
+  await streamPerpBook(page);
   await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ ok: true, rows: [{ ticker: 'BTCUSDT', venue: 'binance', market: 'linear-usdt', description: 'BTC / USDT' }] }),
@@ -34,7 +36,7 @@ test('perp ticket controls react', async ({ page }) => {
     await dialog.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: /BTC\/?USDT/ }).first().click({ timeout: 10_000 });
     await expect(dialog).toBeHidden({ timeout: 10_000 });
   }
-  await page.waitForTimeout(2500);
+  await expect(ticket.locator('[data-ticket-best-price]')).toBeEnabled({ timeout: 60_000 });
 
   const chips = ticket.locator('.dsh-invest-binance-perp-chip');
   const notice = ticket.locator('.dsh-invest-binance-perp-notice');

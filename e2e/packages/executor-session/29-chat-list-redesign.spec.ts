@@ -8,7 +8,7 @@ test.describe.configure({ retries: 0 });
 
 test.describe('US-41 Chat 列表两行轮次头', () => {
   test('真实会话显示触发行与状态/时间行，不显示第几轮', async ({ page }, testInfo) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
     // 票据只认目录里的标的；固定成一只，故事不依赖交易所此刻的币种清单。
     await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
       status: 200,
@@ -53,7 +53,7 @@ test.describe('US-41 Chat 列表两行轮次头', () => {
     const header = shell.locator('[data-chat-turn]').first();
     await expect(header).toBeVisible({ timeout: 90_000 });
     await expect(header).toContainText(/Trigger|触发/);
-    await expect(header).toContainText(/Completed|已完成/);
+    await expect(header).toContainText(/Completed|已完成/, { timeout: 90_000 });
     // 触发原因来自 cycle/start.stimulus；真实日志曾经丢了这个对象，头里只剩「—」。
     await expect(header).not.toContainText(/触发\s*—|Trigger\s*—/);
     const all = await shell.locator('[data-chat-turn]').allInnerTexts();

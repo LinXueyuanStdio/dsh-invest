@@ -92,7 +92,8 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
 
       // 时间线是用户能看到的受理回执，比只断言「元素消失」更接近真实确认。
       await expect(shell).toContainText(/Place order|下单/);
-      await expect(shell).toContainText(/Filled|已成交/);
+      // 受理后还要等行情驱动的撮合与回报，分别核对两步。
+      await expect(shell).toContainText(/Filled|已成交/, { timeout: 60_000 });
       await expect(shell).toContainText(/Account balance updated|账户余额已更新/);
     });
 
@@ -128,8 +129,10 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       await openDockTab(page, 'positions');
       await position.locator('[data-pos-action="close"]').click();
       const closeTicket = page.locator('[data-ticket]');
-      await expect(closeTicket).toHaveAttribute('data-side', 'sell', { timeout: 15_000 });
-      await expect(closeTicket.locator('[data-ticket-type="market"]')).toBeVisible();
+      await expect(closeTicket).toHaveAttribute('data-side', 'sell', { timeout: 60_000 });
+      // 持仓入口会重新生成票据，明确选市价，避免默认限价在行情变化后挂单。
+      await closeTicket.locator('[data-ticket-type-option="market"]').click();
+      await expect(closeTicket.locator('[data-ticket-price]')).toHaveCount(0);
       // 票据的标的池是目录前 80 行，不含 BTC/USDT；平仓 seed 必须按持仓的标的落票。
       await expect(closeTicket.locator('[data-ticket-instrument-picker]')).toContainText('BTC/USDT');
       await expect(page.locator('[data-ticket-qty]')).toHaveValue('0.001');

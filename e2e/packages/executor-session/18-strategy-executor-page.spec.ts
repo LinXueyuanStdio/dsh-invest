@@ -58,7 +58,6 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
         method: 'POST', headers: { ...headers, 'x-dsh-invest-token': token },
         body: JSON.stringify({
           strategyId,
-          ...(agentSessionId === '' ? {} : { agentSessionId }),
           scheduler: { kind: 'every', everyMs: 300_000 },
           riskMode: 'full-access',
           accounts: [{

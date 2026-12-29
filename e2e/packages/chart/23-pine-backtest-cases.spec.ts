@@ -6,6 +6,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSingle } from '../../../integrations/dsh-invest-provider-binance/src/host/binance-archive.ts';
+import { pineFetch } from '../../fixtures/pine-futures.mjs';
 import { hostAction } from '../../support/host-action.ts';
 import { openChartSlug, seedPlainChart } from '../../support/chart.ts';
 
@@ -473,7 +474,7 @@ test.describe('Pine 回测面板用例', () => {
     expect(report.contract.last.equity).toBeLessThanOrEqual(report.contract.last.maintenance);
     expect(report.trades).toEqual([]);
     expect(report.contract.events.map((e: { kind: string }) => e.kind)).toEqual(['open', 'risk']);
-    const marks = await fetch('https://dapi.binance.com/dapi/v1/markPriceKlines?symbol=AVAXUSD_PERP&interval=1m&startTime='
+    const marks = await pineFetch('https://dapi.binance.com/dapi/v1/markPriceKlines?symbol=AVAXUSD_PERP&interval=1m&startTime='
       + start + '&endTime=' + (end - 1) + '&limit=90').then(r => r.json()) as number[][];
     const price = report.contract.events[0].price;
     const liquidation = 10000 * 1.005 / (3.1 - 10000 / price * 0.0005 + 10000 / price);
@@ -591,7 +592,7 @@ test.describe('Pine 回测面板用例', () => {
       for (let from = start; from < end; from += 1000 * minute) {
         const url = api + '/klines?symbol=' + symbol + '&interval=1m&limit=1000'
           + '&startTime=' + from + '&endTime=' + (Math.min(end, from + 1000 * minute) - 1);
-        const get = () => fetch(url, { signal: AbortSignal.timeout(20_000) });
+        const get = () => pineFetch(url, { signal: AbortSignal.timeout(20_000) });
         let response = await get();
         if (response.status === 429) {
           const seconds = Number(response.headers.get('retry-after') || 60);
@@ -611,7 +612,7 @@ test.describe('Pine 回测面板用例', () => {
       if (inverse) {
         expect(bars.map(bar => inverse.get(bar[0]!)?.count ?? 0)).toEqual(bars.map(bar => bar[8]));
       }
-      const funding = margin ? await fetch(api + '/fundingRate?symbol=' + symbol + '&startTime=' + start
+      const funding = margin ? await pineFetch(api + '/fundingRate?symbol=' + symbol + '&startTime=' + start
         + '&endTime=' + (end - 1) + '&limit=1000').then(r => r.json()) as {
           fundingTime: number; fundingRate: string; markPrice: string;
         }[] : [];
@@ -620,7 +621,7 @@ test.describe('Pine 回测面板用例', () => {
         for (let from = start; from < end; from += 1000 * minute) {
           const url = api + '/markPriceKlines?symbol=' + symbol + '&interval=1m&limit=1000&startTime=' + from
             + '&endTime=' + (Math.min(end, from + 1000 * minute) - 1);
-          marks.push(...await fetch(url).then(r => r.json()) as number[][]);
+          marks.push(...await pineFetch(url).then(r => r.json()) as number[][]);
         }
         expect(marks).toHaveLength(2880);
         expect(report.contract).toMatchObject({

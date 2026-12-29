@@ -4,7 +4,7 @@
  */
 import { routeDataset } from '../../support/dataset-fixture.ts';
 import { worldPayload } from '../../../apps/dsh-invest-app-world/tests/client/helpers/world-payloads.ts';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { investPluginEntry } from '../../support/plugin-navigation.ts';
 import { appUrl, clickThroughGates, passModalGates, suppressOnboarding } from '../../support/trading.ts';
 import {
@@ -16,11 +16,35 @@ import {
   worldRoot,
 } from '../../support/world.ts';
 
+// 自动轮播可能在启动遮罩消失前已进入汇率或股指场景。先暂停并回到世界概览。
+async function pauseAtOverview(page: Page) {
+  const root = await openWorld(page);
+  const tour = root.getByTestId('world-tour');
+  await expect(tour).toBeVisible();
+  if (await tour.getAttribute('data-playing') === 'true') await root.getByTestId('world-tour-toggle').click();
+  await expect(tour).toHaveAttribute('data-playing', 'false');
+  const prev = root.getByTestId('world-tour-prev');
+  while (await prev.isEnabled()) await prev.click();
+  await expect(tour).toHaveAttribute('data-scene', 'world-gdp');
+  return root;
+}
+
+async function mockIndicators(page: Page) {
+  const mocked = new Set<string>();
+  await routeDataset(page, (id, params) => {
+    if (id !== 'world:indicator' && id !== 'world:snapshot') return undefined;
+    mocked.add(id);
+    return worldPayload(id, params);
+  });
+  return mocked;
+}
+
 test.describe('US-41 世界：一颗可探索的发展地球', () => {
   test('真实 World Bank 横截面和全球趋势出数，上游受限时展示可重试状态', async ({ page }, testInfo) => {
     test.setTimeout(210_000);
-    const root = await openWorld(page);
+    const root = await pauseAtOverview(page);
     await root.getByTestId('world-tour-open').click();
+    await expect(root).toHaveAttribute('data-panel-kind', 'data');
     for (const [section, content] of [
       ['world-overview', 'world-overview-stats'],
       ['world-pulse', 'world-pulse-NY.GDP.MKTP.CD'],
@@ -47,15 +71,9 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     }
   });
 
-  test('数据着色、悬停联动、国家档案与对比', async ({ page }, testInfo) => {
+  test('世界导览自动切换，暂停后保持当前场景', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    // 国界、行情、偏好等仍走宿主，真实 WDI 另测。
-    const mocked = new Set<string>();
-    await routeDataset(page, (id, params) => {
-      if (id !== 'world:indicator' && id !== 'world:snapshot') return undefined;
-      mocked.add(id);
-      return worldPayload(id, params);
-    });
+    await mockIndicators(page);
     await openWorld(page);
     const root = worldRoot(page);
     const tour = root.getByTestId('world-tour');
@@ -88,7 +106,11 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     const body = root.locator('.dsh-invest-world-body');
     expect(await body.evaluate(element => element.scrollTop)).toBe(0);
     await page.screenshot({ path: testInfo.outputPath('world-06-autoplay-paused.png'), fullPage: true });
+  });
 
+  test('概览与全屏模式下打开和关闭数据面板', async ({ page }, testInfo) => {
+    await mockIndicators(page);
+    const root = await pauseAtOverview(page);
     await waitForWorldData(page);
     await expect(root).toHaveAttribute('data-indicator', 'NY.GDP.PCAP.CD');
     await expect(root.getByTestId('world-globe-canvas')).toHaveAttribute('data-globe-rendered', 'true', { timeout: 30_000 });
@@ -119,9 +141,18 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await expect(root).toHaveAttribute('data-deck-open', 'false');
     await page.evaluate(async () => { await document.exitFullscreen(); });
     await expect(root).toHaveAttribute('data-fullscreen', 'false');
-    await page.waitForTimeout(350);
+  });
 
+  test('数据着色、悬停联动、国家档案与对比', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    const mocked = await mockIndicators(page);
+    const root = await pauseAtOverview(page);
+    await waitForWorldData(page);
+    const dismiss = root.getByTestId('world-side-dismiss');
+    await dismiss.click();
+    await expect(root).toHaveAttribute('data-deck-open', 'false');
     const canvas = root.getByTestId('world-globe-canvas');
+    await expect(canvas).toHaveAttribute('data-globe-rendered', 'true');
     const webgl = await page.evaluate(() => {
       const context = document.createElement('canvas').getContext('webgl2');
       context?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -309,7 +340,7 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
 
   test('行情独立加载，窄屏切换汇率、宽屏定位股指', async ({ page }, testInfo) => {
     test.setTimeout(110_000);
-    const root = await openWorld(page);
+    const root = await pauseAtOverview(page);
     const sheet = root.getByTestId('world-side');
     const dismiss = sheet.getByTestId('world-side-dismiss');
     const fullscreen = root.getByTestId('world-fullscreen-toggle');

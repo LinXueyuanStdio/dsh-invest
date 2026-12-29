@@ -1,6 +1,6 @@
 /**
  * 用户故事：全球页「全球指数」的宽度——侧栏、全屏宽栏、中宽与手机都要铺满，
- * 宽栏把三块区域并成三栏，中窄栏每块区域一行三格。
+ * 按指数卡片的可用宽度排版，卡片够宽时三区域并排，否则每块区域一行三格。
  *
  * 只断言几何（谁和谁同一行、右边缘到哪），不绑价格数字。
  */
@@ -23,6 +23,7 @@ async function setFullscreen(page: Page, open: boolean): Promise<void> {
 /** 全球指数一节与报价板的几何。 */
 interface BoardGeometry {
   readonly rootWidth: number;
+  readonly boardWidth: number;
   readonly overflowX: boolean;
   readonly boardRight: number;
   readonly gridRight: number;
@@ -47,6 +48,7 @@ async function measure(section: Locator): Promise<BoardGeometry> {
     return {
       rootWidth: round(root.getBoundingClientRect().width),
       overflowX: root.scrollWidth > root.clientWidth + 1,
+      boardWidth: round(board.getBoundingClientRect().width),
       boardRight: round(board.getBoundingClientRect().right),
       gridRight: round(Math.max(...grids.map((one) => one.getBoundingClientRect().right))),
       regionCount: regions.length,
@@ -114,7 +116,7 @@ function expectColumns(geometry: BoardGeometry): void {
 }
 
 test.describe('US-17h 全球指数的宽度', () => {
-  test('侧栏与手机：三格一行铺满；全屏宽栏：三区域并排、栏内横排', async ({ page }, testInfo) => {
+  test('侧栏与手机三格一行铺满，指数卡片足够宽时三区域并排', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await openMarket(page);
     await expect(indicesSection(page).locator('.dsh-invest-market-quote-item')).toHaveCount(9, { timeout: 60_000 });
@@ -129,20 +131,21 @@ test.describe('US-17h 全球指数的宽度', () => {
     expectStackedRows(sidebar);
     await indicesSection(page).screenshot({ path: testInfo.outputPath('global-indices-sidebar.png') });
 
-    // ── 全屏（约 1380px）：三块区域并成三栏，栏内三格横排 ──
+    // 全屏时指数卡片只占两列，根容器宽度不能代表卡片宽度。
     await setFullscreen(page, true);
     const wide = await measure(indicesSection(page));
     expect(wide.rootWidth).toBeGreaterThan(900);
     await expectNineCells(indicesSection(page), wide);
-    expectColumns(wide);
+    expect(wide.boardWidth).toBeLessThan(900);
+    expectStackedRows(wide);
     await indicesSection(page).screenshot({ path: testInfo.outputPath('global-indices-wide.png') });
     await page.screenshot({ path: testInfo.outputPath('global-wide.png') });
 
-    // ── 超宽（约 1860px）：还是三栏，格数不变 ──
-    await page.setViewportSize({ width: 1920, height: 900 });
+    // 超宽屏下五列中的两列超过 900px，切到三栏。
+    await page.setViewportSize({ width: 2560, height: 900 });
     await page.waitForTimeout(400);
     const ultra = await measure(indicesSection(page));
-    expect(ultra.rootWidth).toBeGreaterThan(1600);
+    expect(ultra.boardWidth).toBeGreaterThan(900);
     await expectNineCells(indicesSection(page), ultra);
     expectColumns(ultra);
     await page.screenshot({ path: testInfo.outputPath('global-ultra-wide.png') });

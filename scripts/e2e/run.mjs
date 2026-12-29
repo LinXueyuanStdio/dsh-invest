@@ -610,7 +610,8 @@ async function main() {
       const hasLongbridge =
         ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') !== '' && (process.env.LONGBRIDGE_CLIENT_ID ?? '') !== '')
         || (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') !== '';
-      if (hasLongbridge) bundles.push(LONGBRIDGE_DIR);
+      // 清单测试只核对执行器注册，无需连接账户。
+      if (hasLongbridge || installPath.includes('packages/executor-session')) bundles.push(LONGBRIDGE_DIR);
       bundles.push(
         // Key 只经启动环境传给宿主，不写进 profile/设置文件。
         TUSHARE_DIR, INFOWAY_DIR,
@@ -680,7 +681,20 @@ async function main() {
       // 价格预警故事用确定性假行情源（schedule 包内，生产不注册）。
       process.env.DSH_E2E_PRICE_ALERT = '1';
     }
-    dshProcess = startDsh({ dshHome, workspace, pnpmDir, root: ROOT });
+    // 只在对应套件的隔离宿主加载公开行情夹具。票据与撮合通过同一条真实的宿主订阅链取盘口。
+    const suites = installPath.split(',').map(path => path.trim());
+    const preloads = [];
+    if (suites.some(path => /^e2e\/packages\/chart(?:\/?$|\/23-pine-backtest-cases)/.test(path))) {
+      preloads.push('fixtures/install-pine-futures.mjs');
+    }
+    if (suites.some(path => /^e2e\/journey(?:\/?$|\/13-workbench-states)/.test(path))) {
+      preloads.push('backtest/feed-socket.mjs');
+    }
+    const imports = preloads.map(path => '--import=' + new URL('../../e2e/' + path, import.meta.url).href);
+    dshProcess = startDsh({
+      dshHome, workspace, pnpmDir, root: ROOT,
+      ...(imports.length ? { env: { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, ...imports].filter(Boolean).join(' ') } } : {}),
+    });
     const appUrl = await dshProcess.url;
     console.log(`\n[e2e] DSH: ${redactToken(appUrl)}`);
     console.log(`[e2e] workspace: ${workspace}`);

@@ -63,10 +63,10 @@ test.describe('US-EXEC-TABS-DOCK 页签顺序、dock 留白阴影与底部收益
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
 
-    // 交易详情第一、对话第二；插件注入的动作页仍排在轨迹之后。
+    // 交易详情第一、策略第二、对话第三；插件注入的动作页仍排在轨迹之后。
     const tabIds = await shell.locator('[data-view-tab]').evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute('data-view-tab')));
-    expect(tabIds).toEqual(['trade', 'chat', 'trajectory', 'executor-context:actions', 'history', 'fills']);
+    expect(tabIds).toEqual(['trade', 'strategy', 'chat', 'trajectory', 'executor-context:actions', 'history', 'fills']);
     await expect(shell.locator('[data-view-tab="trade"]')).toHaveAttribute('aria-selected', 'true');
 
     // dock 的左右留白读同一个 side gap（与宿主 InputBar 的 side clearance 同源），

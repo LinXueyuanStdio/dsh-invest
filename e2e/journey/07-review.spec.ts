@@ -36,7 +36,7 @@ test.describe('US-47 复盘', () => {
 
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 40_000 });
-    await expect(page.locator('[data-view-tab]')).toHaveCount(6);
+    await expect(page.locator('[data-view-tab]')).toHaveCount(7);
 
     // 交易详情：权益数字 + 权益卡要么画曲线、要么说明为什么画不出来。
     await page.locator('[data-view-tab="trade"]').click();

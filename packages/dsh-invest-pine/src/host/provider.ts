@@ -16,7 +16,10 @@ function periodOf(runtime: Runtime, timeframe: string) {
 
 function convert(runtime: Runtime, tf: string, info: Record<string, unknown>, bar: ScriptBar): Kline {
   const { periodType, multiplier } = periodOf(runtime, tf);
-  const closeTime = bar.closeTime ?? (typeof info.session === 'string' && info.session !== '24x7' && typeof info.timezone === 'string'
+  // 部分连续市场的收盘时间为周期内最后一毫秒。统一到半开区间，真实缺口仍由覆盖检查拒绝。
+  const continuousEnd = info.session === '24x7' ? runtime.computeNextPeriodStart(bar.time, periodType, multiplier) : undefined;
+  const closeTime = continuousEnd !== undefined && bar.closeTime === continuousEnd - 1 ? continuousEnd
+    : bar.closeTime ?? continuousEnd ?? (typeof info.session === 'string' && info.session !== '24x7' && typeof info.timezone === 'string'
     ? runtime.computeSessionClose(bar.time, info.session, info.timezone, periodType, multiplier)
     : runtime.computeNextPeriodStart(bar.time, periodType, multiplier));
   return {

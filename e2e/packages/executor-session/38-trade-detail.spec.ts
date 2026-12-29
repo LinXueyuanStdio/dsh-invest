@@ -7,6 +7,7 @@
  *
  * 这里用 JSONL 会话，不连交易所：要钉的是「视图/权益订阅给出的字段有没有被画出来」。
  */
+import { streamPerpBook } from '../../support/perp-book.ts';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -658,24 +659,7 @@ test.describe('执行会话触屏布局', () => {
 
   test('币本位永续按张换算，并提交独立触发来源的保护单', async ({ page }, testInfo) => {
     test.setTimeout(140_000);
-    // 固定币本位深度，按行情契约用币表示成交量。其余订阅仍走宿主。
-    await page.routeWebSocket(/\/dsh-invest\/mux(?:\?|$)/u, ws => {
-      const server = ws.connectToServer();
-      const levels = (start: number, step: number) => Array.from({ length: 12 }, (_, index) => {
-        const price = start + step * index;
-        return { price, volume: ((index + 1) * 100) / price };
-      });
-      ws.onMessage(message => {
-        const frame = JSON.parse(message.toString());
-        if (frame.ch === 'sub' && frame.kind === 'orderbook' && frame.key.symbol === 'BTC/USD:BTC') {
-          const id = frame.id;
-          const asOf = Date.now();
-          const payload = { bids: levels(49999, -1), asks: levels(50000, 1), asOf };
-          ws.send(JSON.stringify({ ch: 'ack', id, mode: 'stream' }));
-          ws.send(JSON.stringify({ ch: 'frame', id, seq: 1, payload, asOf }));
-        } else server.send(message);
-      });
-    });
+    await streamPerpBook(page, true);
     await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-coinm-layout'), 'Coin paper', 'BTC/USD:BTC');
     await createExecutorSession(page, 'Coin paper', 'human-approval', { executorId: 'paper:binance:inverse-btc', cash: '1' }, strategy);
@@ -739,6 +723,7 @@ test.describe('执行会话触屏布局', () => {
 
   test('横屏下永续票据的双向下单区随表单滚动', async ({ page }, testInfo) => {
     test.setTimeout(160_000);
+    await streamPerpBook(page);
     await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-perp-layout'), 'Perp paper');
     await createExecutorSession(page, 'Perp paper', 'human-approval', { executorId: 'paper:binance:linear-usdt', cash: '10000' }, strategy);
