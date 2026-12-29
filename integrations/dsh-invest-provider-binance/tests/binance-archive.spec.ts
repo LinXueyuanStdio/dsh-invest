@@ -189,7 +189,7 @@ describe('Binance 原始逐笔归档', () => {
     expect(linear.amount).toBe(3);
     expect(linear.maxAmountShortfall).toBeUndefined();
     const inverse = (await decode('cm', 'id,price,qty,base_qty,time,is_buyer_maker\n' + row))[0]![0]!;
-    expect(inverse).toMatchObject({ amount: 7.5, maxAmountShortfall: 1e-8 });
+    expect(inverse).toMatchObject({ amount: 7.5, contracts: 3, maxAmountShortfall: 1e-8 });
     for (const bad of [row + '\n' + row, row.replace('True', 'unknown'), row.replace(String(start), String(start - 1))]) {
       await expect(decode('um', bad)).rejects.toThrow('逐笔格式');
     }

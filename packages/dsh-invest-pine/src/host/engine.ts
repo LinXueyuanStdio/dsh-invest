@@ -79,8 +79,10 @@ export function createHostPineEngine(): ScriptEngine {
           feed.check();
           const ctx = feed.contract?.stopped(error);
           if (ctx) return { pine, ctx, feed };
-          if ((error as { code?: string })?.code === 'bad-args') throw error;
+          if (['bad-args', 'data-unavailable'].includes((error as { code?: string })?.code ?? '')) throw error;
           throw normalizeError(error);
+        } finally {
+          await feed.contract?.dispose();
         }
       }
       let state: Awaited<ReturnType<typeof start>> | undefined = await start(prepared);

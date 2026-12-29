@@ -149,7 +149,7 @@ async function inverseTape(directory: string, days: readonly { day: string }[]) 
 }
 
 async function runFlow(page: Page, panel: Locator, source: string, start: number, end: number, screenshot: string,
-  margin?: { leverage: number; takerBps: number; tiers: { cap: number; maintenanceBps: number; maxLeverage: number }[] }) {
+  margin?: { leverage: number; makerBps: number; takerBps: number; tiers: { cap: number; maintenanceBps: number; maxLeverage: number }[] }) {
   const minute = 60_000;
   await replaceSource(page, panel, source);
   await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
@@ -163,7 +163,7 @@ async function runFlow(page: Page, panel: Locator, source: string, start: number
   await expect(dates.last()).toHaveValue(utc(end - minute));
   if (margin) {
     const field = (name: string) => panel.locator('[data-margin="' + name + '"]');
-    for (const key of ['leverage', 'takerBps'] as const) await field(key).fill(String(margin[key]));
+    for (const key of ['leverage', 'makerBps', 'takerBps'] as const) await field(key).fill(String(margin[key]));
     for (const [i, tier] of margin.tiers.entries()) {
       if (i) await panel.locator('.dsh-invest-pine-margin button').first().click();
       for (const [name, value] of Object.entries(tier)) await field(name).nth(i).fill(String(value));
@@ -338,6 +338,117 @@ test.describe('Pine 回测面板用例', () => {
     await page.locator('.dsh-invest-chart-root').screenshot({ path: testInfo.outputPath('footprint-trades.png') });
   });
 
+  for (const spec of [
+    { prefix: 'um', name: 'USD-M', market: 'linear-usdt', symbol: 'AVAXUSDT', ticker: 'AVAX/USDT:USDT' },
+    { prefix: 'cm', name: 'COIN-M', market: 'inverse-btc', symbol: 'AVAXUSD_PERP', ticker: 'AVAX/USD:AVAX' },
+  ]) {
+    test('Binance ' + spec.name + ' 合约逐笔撮合限价、止盈止损、条件入场和立即平仓', async ({ page }, testInfo) => {
+      test.setTimeout(210_000);
+      const { prefix, market, symbol, ticker, name } = spec;
+      const inverse = prefix === 'cm';
+      const start = Date.UTC(2025, 0, 15), minute = 60_000, end = start + 12 * minute;
+      const chart = 'orders-' + prefix + '-' + Date.now();
+      const margin = { leverage: 5, makerBps: 2, takerBps: 5, tiers: [{ cap: 10000, maintenanceBps: 50, maxLeverage: 50 }] };
+      const capital = inverse ? 10 : 1000;
+      const source = [
+        '//@version=6', 'strategy("' + name + ' Trade Replay", initial_capital=' + capital + ')',
+        'if bar_index == 0',
+        '    strategy.entry("Offer", strategy.short, qty=1, limit=36.60)',
+        '    strategy.exit("Bracket", "Offer", limit=36.59, stop=36.68)',
+        'if bar_index == 2',
+        '    strategy.entry("Long", strategy.long, qty=1)',
+        '    strategy.exit("Guard", "Long", stop=36.53, limit=36.64)',
+        'if bar_index == 5',
+        '    strategy.entry("Breakout", strategy.long, qty=1, stop=36.51)',
+        'if bar_index == 7',
+        '    strategy.close("Breakout", immediately=true)',
+        'if bar_index == 8',
+        '    strategy.entry("StopLimit", strategy.short, qty=1, stop=36.56, limit=36.48)',
+        'if bar_index == 10',
+        '    strategy.close_all(immediately=true)',
+      ].join('\n');
+      await page.setViewportSize({ width: 1750, height: 1100 });
+      const panel = await openCase(page, { chart, ticker, market, timeframe: '1' });
+      await panel.getByRole('button', { name: /Maximize|最大化/ }).click();
+      const { history, run } = await runFlow(page, panel, source, start, end, testInfo.outputPath(prefix + '-orders-setup.png'), margin);
+      await history.click();
+      await panel.locator('[data-tab="margin"]').click();
+      const view = panel.locator('.dsh-invest-pine-margin-report');
+      await expect(view).toContainText(symbol);
+      await page.locator('.dsh-invest-chart-root').screenshot({ path: testInfo.outputPath(prefix + '-orders.png') });
+      const dir = join(process.env.DSH_E2E_WORKSPACE!, '.dsh', 'invest', 'backtest');
+      const report = JSON.parse(await readFile(join(dir, run, 'result.json'), 'utf8'));
+      await writeFile(testInfo.outputPath(prefix + '-orders-report.json'), JSON.stringify(report, null, 2));
+      const archive = await readFile(join(process.env.DSH_E2E_HOME!, 'invest', 'lake', 'binance', market, symbol, 'trades', '2025-01-15.zip'));
+      const csv = new TextDecoder().decode(unzipSingle(archive));
+      const prints: { id: string; time: number; price: number; sell: boolean }[] = [];
+      for (const line of csv.split(/\r?\n/, 40000).slice(1)) {
+        const [id, raw, , , stamp, maker] = line.split(',');
+        if (Number(stamp) >= end) break;
+        prints.push({ id: id!, time: Number(stamp), price: Number(raw), sell: maker === 'true' });
+      }
+      const bar = (i: number) => prints.filter(t => Math.floor((t.time - start) / minute) === i);
+      const offer = bar(1).find(t => !t.sell && t.price > 36.60)!;
+      const profit = bar(1).find(t => t.time > offer.time && t.sell && t.price < 36.59)!;
+      const stop = [...bar(3), ...bar(4)].find(t => t.price <= 36.53)!;
+      const breakout = [...bar(6), ...bar(7)].find(t => t.price >= 36.51)!;
+      const triggered = bar(9).find(t => t.price <= 36.56)!;
+      const expected = [offer, profit, bar(3)[0]!, stop, breakout, bar(7).at(-1)!, triggered, bar(10).at(-1)!];
+      const prices = expected.map((tick, i) => [36.60, 36.59][i] ?? tick.price);
+      const methods = ['limit', 'take-profit', 'market', 'stop-loss', 'stop', 'immediate', 'stop-limit', 'immediate'];
+      expect(report.contract.events).toHaveLength(8);
+      expect(report.trades).toHaveLength(4);
+      let wallet = capital;
+      for (const [i, tick] of expected.entries()) {
+        const event = report.contract.events[i];
+        expect(event).toMatchObject({ time: tick.time, price: prices[i], execution: {
+          tradeId: tick.id, tradePrice: tick.price, maker: i < 2, method: methods[i],
+        } });
+        const value = (n: number) => inverse ? 10 / prices[n]! : prices[n]!;
+        const fee = value(i) * (i < 2 ? 0.0002 : 0.0005);
+        expect(event.amount).toBeCloseTo(-fee, 10);
+        wallet -= fee;
+        if (i % 2) wallet += (inverse ? -1 : 1) * (i === 1 || i === 7 ? -1 : 1) * (value(i) - value(i - 1));
+        expect(event.wallet).toBeCloseTo(wallet, 10);
+      }
+      expect(report.metrics.finalEquity).toBeCloseTo(wallet, 9);
+      const onClose = [
+        '//@version=6', 'strategy("On Close", process_orders_on_close=true, initial_capital=' + capital + ')',
+        'if bar_index == 0', '    strategy.entry("L", strategy.long, qty=1)',
+        'if bar_index == 1', '    strategy.close("L")',
+      ].join('\n');
+      const second = await hostAction('chart.backtest.run', { chart, source: onClose, margin, from: start, to: end - 1, waitMs: 60_000 });
+      expect(second).toMatchObject({ ok: true, result: { status: 'done' } });
+      const closeRun = (second.result as { run: string }).run;
+      const closeReport = JSON.parse(await readFile(join(dir, closeRun, 'result.json'), 'utf8'));
+      expect(closeReport.trades).toMatchObject([{ entryTime: bar(0).at(-1)!.time, exitTime: bar(1).at(-1)!.time }]);
+      await writeFile(testInfo.outputPath(prefix + '-close-report.json'), JSON.stringify(closeReport, null, 2));
+
+      // COIN-M 同一毫秒的两笔分别为 9 张和 10 张。第二笔只能消耗余下 3 张。
+      const size = inverse ? 12 : 2;
+      const split = [
+        '//@version=6', 'strategy("Partial", initial_capital=' + capital + ')',
+        'if bar_index == 0', '    strategy.entry("Offer", strategy.short, limit=36.60, qty=' + size + ')',
+        'if bar_index == 1', '    strategy.close_all(immediately=true)',
+        'if bar_index == 2', '    strategy.entry("Canceled", strategy.long, limit=36.48, qty=1)',
+        'if bar_index == 3', '    strategy.cancel("Canceled")',
+      ].join('\n');
+      const partial = await hostAction('chart.backtest.run', { chart, source: split, margin, from: start, to: end - 1, waitMs: 60_000 });
+      expect(partial).toMatchObject({ ok: true, result: { status: 'done' } });
+      const partialRun = (partial.result as { run: string }).run;
+      const splitReport = JSON.parse(await readFile(join(dir, partialRun, 'result.json'), 'utf8'));
+      await writeFile(testInfo.outputPath(prefix + '-partial-report.json'), JSON.stringify(splitReport, null, 2));
+      const makers = bar(1).filter(t => !t.sell && t.price > 36.60);
+      const opens = splitReport.contract.events.filter((event: { kind: string }) => event.kind === 'open');
+      expect(opens).toMatchObject([
+        { quantity: inverse ? -9 : -1, execution: { tradeId: makers[0]!.id, maker: true } },
+        { quantity: -size, execution: { tradeId: makers[1]!.id, maker: true } },
+      ]);
+      expect(splitReport.contract.last.quantity).toBe(0);
+      expect(splitReport.contract.events.at(-1).time).toBe(bar(1).at(-1)!.time);
+    });
+  }
+
   test('Binance 反向合约触及维持保证金时按标记价格停止，无虚构成交', async ({ page }, testInfo) => {
     test.setTimeout(150_000);
     await page.setViewportSize({ width: 1600, height: 1050 });
@@ -351,7 +462,7 @@ test.describe('Pine 回测面板用例', () => {
       'if bar_index == 0', '    strategy.entry("Long", strategy.long, qty=1000)',
       'if bar_index == 80', '    strategy.close("Long")',
     ].join('\n');
-    const margin = { leverage: 100, takerBps: 5, tiers: [{ cap: 2000, maintenanceBps: 50, maxLeverage: 100 }] };
+    const margin = { leverage: 100, makerBps: 2, takerBps: 5, tiers: [{ cap: 2000, maintenanceBps: 50, maxLeverage: 100 }] };
     const { history, run } = await runFlow(page, panel, source, start, end, testInfo.outputPath('risk-setup.png'), margin);
     await history.click();
     await panel.locator('[data-tab="margin"]').click();
@@ -408,7 +519,7 @@ test.describe('Pine 回测面板用例', () => {
       const capital = kind === 'cm' ? 500 : kind === 'um' ? 50000 : 10000000;
       const hold = kind === 'spot' ? 60 : 500;
       const margin = kind === 'spot' ? undefined : {
-        leverage: 5, takerBps: 5,
+        leverage: 5, makerBps: 2, takerBps: 5,
         tiers: [
           { cap: kind === 'cm' ? 200 : 10000, maintenanceBps: 50, maxLeverage: 50 },
           { cap: kind === 'cm' ? 2000 : 1000000, maintenanceBps: 100, maxLeverage: 20 },
@@ -480,8 +591,16 @@ test.describe('Pine 回测面板用例', () => {
       for (let from = start; from < end; from += 1000 * minute) {
         const url = api + '/klines?symbol=' + symbol + '&interval=1m&limit=1000'
           + '&startTime=' + from + '&endTime=' + (Math.min(end, from + 1000 * minute) - 1);
-        const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-        expect(response.ok).toBe(true);
+        const get = () => fetch(url, { signal: AbortSignal.timeout(20_000) });
+        let response = await get();
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get('retry-after') || 60);
+          if (seconds > 0 && seconds <= 90) {
+            await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+            response = await get();
+          }
+        }
+        expect(response.status).toBe(200);
         bars.push(...(await response.json() as unknown[][]).map(row => row.map(Number)));
       }
       expect(bars).toHaveLength(2880);
@@ -512,7 +631,7 @@ test.describe('Pine 回测面板用例', () => {
         expect(report.contract.risk).toBeUndefined();
       }
       let wallet = capital, fees = 0, netFunding = 0;
-      const signals = report.trades.map((trade: { qty: number; pnl: number }, i: number) => {
+      const signals = report.trades.map((trade: { qty: number; pnl: number; entryTime: number; exitTime: number }, i: number) => {
         const index = i * 720;
         const signal = bars[index]!;
         // COIN-M 第 6、10 列是合约张数，必须使用第 8、11 列的基础币数量。
@@ -556,7 +675,10 @@ test.describe('Pine 回测面板用例', () => {
           expect(closed.wallet).toBeCloseTo(wallet, 8);
         }
         expect(trade.pnl).toBeCloseTo(pnl, 6);
-        expect(trade).toMatchObject({ entryTime: entry[0], exitTime: exit[0], entryPrice: entry[1], exitPrice: exit[1] });
+        expect(trade).toMatchObject({ entryPrice: entry[1], exitPrice: exit[1] });
+        const minuteOf = (stamp: number) => Math.floor(stamp / minute) * minute;
+        expect(minuteOf(trade.entryTime)).toBe(entry[0]);
+        expect(minuteOf(trade.exitTime)).toBe(exit[0]);
         return { time: signal[0], delta, expectedQty, ...(raw ? { rawDelta: raw.net / 1e8 } : {}) };
       });
       if (margin) {

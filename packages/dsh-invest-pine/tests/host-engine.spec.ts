@@ -195,21 +195,28 @@ test('contract replay settles Pine fills before strategy.equity drives the next 
   const fills: number[][] = [];
   const contract: import('dsh-invest').ContractReplay = {
     tick: 0.01, currency: 'AVAX',
+    match(orders, trade) {
+      return new Map(orders.map(o => [o, { price: trade.price, qty: o.qty, maker: false }]));
+    },
     start(capital) {
       expect(capital).toBe(5);
       const result = { initialCapital: capital, trades: [{ profit: 1 }, { profit: 2 }],
         equity: [] as { time: number; value: number }[], contract: { last: { liquidationPrice: 90 } } };
       return {
         result: result as ReturnType<typeof contract.start>['result'],
+        atClose() { throw new Error('unexpected immediate fill'); },
         advance(time, rows) {
           fills.push(rows.map(row => row.quantity));
           result.equity.push({ time, value: 7 });
-          return { quantity: [0, 10, -2, 0][fills.length - 1], equity: 7, wallet: 7, unrealized: 0, entry: 100 } as import('dsh-invest').MarginPoint;
+          return Object.assign(result.contract.last, { quantity: [0, 10, -2, 0][fills.length - 1], equity: 7, wallet: 7, unrealized: 0, entry: 100 }) as import('dsh-invest').MarginPoint;
         },
       };
     },
   };
-  const session = await engine.execute({ prepared, bars: bars.slice(0, 4), mode: 'replay', market: { ...market, contract } });
+  const session = await engine.execute({ prepared, bars: bars.slice(0, 4), mode: 'replay', market: { ...market, contract,
+    trades: async () => bars.slice(0, 4).flatMap(b => [b.open, b.high, b.low, b.close].map((price, i) =>
+      ({ price, timestamp: b.time + i, amount: 2.5 }))),
+  } });
   expect(fills).toEqual([[], [10], [-10, -2], [2]]);
   expect(session.snapshot().strategy?.equity.map(point => point.value)).toEqual([7, 7, 7, 7]);
   session.stop();

@@ -81,6 +81,8 @@ export interface StreamTrade {
   readonly amount: number;
   /** 上游逐笔数量向下截断时，每笔最多少报的基础币数量。仅用于核对聚合量。 */
   readonly maxAmountShortfall?: number;
+  /** 反向合约的原始张数。amount 仍是供 footprint 使用的基础币量。 */
+  readonly contracts?: number;
   readonly side?: 'buy' | 'sell';
   /** 上游成交时间（epoch ms）；源没给时用收到它的时刻。 */
   readonly timestamp: number;

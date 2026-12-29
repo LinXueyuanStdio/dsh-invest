@@ -137,8 +137,13 @@ export function paperConditional(intent: Pick<OrderIntent, 'stopPrice' | 'traili
   return (Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0) || intent.trailingStop !== undefined;
 }
 
+// 在线模拟盘和历史回放使用相同的触发状态。历史订单无须伪造会话或账户身份。
+type MatchingOrder = Pick<PaperOrderState,
+  'status' | 'type' | 'side' | 'entryType' | 'price' | 'stopPrice' | 'stopKind' | 'trailingStop' |
+  'activated' | 'extreme' | 'triggeredAt' | 'protection' | 'barAt' | 'postOnly' | 'timeInForce'>;
+
 /** 条件单是不是「触发后转市价」的那一类。 */
-function marketLeg(order: PaperOrderState): boolean {
+function marketLeg(order: MatchingOrder): boolean {
   return order.type === 'market' || order.entryType === 'trailing-stop';
 }
 
@@ -268,7 +273,7 @@ export function paperOpenOrderRow(order: PaperOrderState): Record<string, unknow
 }
 
 /** 极值初始化：追踪单下单时看到的当前价。 */
-function seedExtreme(order: PaperOrderState, price: number): void {
+function seedExtreme(order: MatchingOrder, price: number): void {
   if (!Number.isFinite(price) || price <= 0) return;
   order.extreme = order.side === 'sell'
     ? Math.max(order.extreme ?? price, price)
@@ -283,7 +288,7 @@ function seedExtreme(order: PaperOrderState, price: number): void {
  * @returns 触发价；没触发时 undefined。
  */
 function trailingTrigger(
-  order: PaperOrderState,
+  order: MatchingOrder,
   bar: PaperBar,
   immediate: boolean,
 ): number | undefined {
@@ -316,7 +321,7 @@ function trailingTrigger(
 }
 
 /** 止损/止盈的触发价；没触发时 undefined。 */
-function stopTrigger(order: PaperOrderState, bar: PaperBar, immediate: boolean): number | undefined {
+function stopTrigger(order: MatchingOrder, bar: PaperBar, immediate: boolean): number | undefined {
   const trigger = order.stopPrice;
   if (trigger === undefined) return undefined;
   const high = immediate ? bar.close : bar.high;
@@ -329,7 +334,7 @@ function stopTrigger(order: PaperOrderState, bar: PaperBar, immediate: boolean):
 }
 
 /** 条件单触发后，市价腿的成交价：止损按不利跳空收敛，止盈按触发价。 */
-function triggerMarketPrice(order: PaperOrderState, bar: PaperBar, trigger: number): number {
+function triggerMarketPrice(order: MatchingOrder, bar: PaperBar, trigger: number): number {
   if (order.stopKind === 'take-profit' || order.entryType === 'trailing-stop') return trigger;
   // 止损市价：价格跳空穿过触发价时，真实成交只会更差，不会回到触发价。
   return order.side === 'buy' ? Math.max(trigger, bar.close) : Math.min(trigger, bar.close);
@@ -345,7 +350,7 @@ function triggerMarketPrice(order: PaperOrderState, bar: PaperBar, trigger: numb
  * @param immediate - 是否下单当刻。
  * @returns 成交价 / 继续挂 / 拒单理由。
  */
-export function matchPaperOrder(order: PaperOrderState, bar: PaperBar, immediate: boolean, mark?: number): PaperMatch {
+export function matchPaperOrder(order: MatchingOrder, bar: PaperBar, immediate: boolean, mark?: number): PaperMatch {
   if (order.status !== 'open') return { kind: 'rest' };
   if (!Number.isFinite(bar.close) || bar.close <= 0) return { kind: 'rest' };
   const byMark = order.protection?.triggerSource === 'mark' && order.triggeredAt === undefined;

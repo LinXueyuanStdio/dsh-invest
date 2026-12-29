@@ -71,7 +71,6 @@ export function createProvider(runtime: Runtime, market: ScriptMarket, initial: 
       return condition(...args);
     };
   }
-  const contract = market.contract && contractSession(market.contract, initial);
   function forSession(indicator: Indicator) {
     const compiled = indicator.prepare();
     // 转译函数的属性包含 Pine 版本和低周期切片，透传它们。缓存的 Indicator 保持只读。
@@ -104,6 +103,7 @@ export function createProvider(runtime: Runtime, market: ScriptMarket, initial: 
   const raw = initial.map(toMain);
   const rows: Kline[] = derived ? [] : raw;
   if (derived) for (const bar of raw) rows.push(heikinAshi(bar, rows.at(-1)));
+  const contract = market.contract && contractSession(runtime, market.contract, market, rows);
   const series = new Map<string, Kline[]>();
   let failure: Error | undefined;
   const mainSeries = (symbol: string, tf: string) =>

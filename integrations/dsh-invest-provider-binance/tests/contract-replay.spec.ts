@@ -5,7 +5,7 @@ import { contractReplay, marginConfig, type MarkMinute } from '../src/host/contr
 const start = Date.UTC(2025, 0, 15);
 const minute = 60000;
 const config = {
-  leverage: 5, takerBps: 5,
+  leverage: 5, makerBps: 2, takerBps: 5,
   tiers: [{ cap: 100, maintenanceBps: 50, maxLeverage: 50 },
     { cap: 1000000, maintenanceBps: 100, maxLeverage: 20 }],
 };
@@ -17,6 +17,32 @@ function marks(...prices: number[]): MarkMinute[] {
 const order = (quantity: number, price: number) => ({ quantity, price });
 
 describe('单标的单向全仓', () => {
+  it('挂单按主动方向和价格优先分配一次，同价不成交，币本位按原始张数', () => {
+    const { match } = contractReplay(rules, config, marks(40), minute);
+    const low = { side: 'buy' as const, limit: 39, qty: 4, priority: 1 };
+    const high = { ...low, limit: 40, priority: 2 };
+    const tick = { timestamp: start, amount: 1.25, contracts: 5, side: 'sell' as const, price: 38 };
+    expect(match([low, high], { ...tick, price: 40 }).size).toBe(0);
+    const take = { ...high, aggressive: true };
+    expect(match([take], tick).get(take)).toEqual({ price: 38, qty: 4, maker: false });
+    expect(match([low, high], { ...tick, side: 'buy' }).size).toBe(0);
+    expect([...match([low, high], tick)]).toEqual([
+      [high, { maker: true, qty: 4, price: 40 }],
+      [low, { maker: true, qty: 1, price: 39 }],
+    ]);
+  });
+
+  it('止损限价跳过限价后挂起，回穿按 maker 成交，止损市价按跳空后的价格成交', () => {
+    const { match } = contractReplay(rules, config, marks(40), minute);
+    const stop = { side: 'sell' as const, stop: 40, qty: 1, priority: 1 };
+    const conditional = { ...stop, limit: 39 };
+    const tick = { timestamp: start, amount: 1, contracts: 2, side: 'buy' as const, price: 38 };
+    expect(match([conditional], tick).size).toBe(0);
+    expect(match([conditional], { ...tick, price: 39 }).size).toBe(0);
+    expect(match([conditional], { ...tick, price: 41 }).get(conditional)).toEqual({ price: 39, qty: 1, maker: true });
+    expect(match([stop], tick).get(stop)).toEqual({ price: 38, qty: 1, maker: false });
+  });
+
   it('反向加仓用调和平均成本，部分减仓按比例分摊费用，反手后空头收资金费', () => {
     const data = marks(40, 50, 48, 45, 42, 41);
     data[4]!.funding = { time: start + 4 * minute, rate: 0.001, mark: 42 };
@@ -64,6 +90,16 @@ describe('单标的单向全仓', () => {
     expect(account.result.contract.risk).toMatchObject({ phase: 'extreme', minute: start + minute });
     expect(account.result.trades).toEqual([]);
     expect(() => account.advance(start + 2 * minute, [order(1, 150)])).toThrow();
+  });
+
+  it('同一分钟减仓不能掩盖标记价格触发的全仓风险', () => {
+    const data = marks(40, 40);
+    data[1]!.low = 30;
+    const book = contractReplay(rules, config, data, minute).start(6);
+    book.advance(start, [order(100, 40)]);
+    book.advance(start + minute, [{ ...order(-100, 41), time: start + minute + 2000 }]);
+    expect(book.result.contract.risk?.minute).toBe(start + minute);
+    expect(book.result.trades).toEqual([]);
   });
 
   it('分钟内触发，不能用大周期最后的收盘价掩盖', () => {

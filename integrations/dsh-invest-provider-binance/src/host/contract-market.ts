@@ -38,10 +38,11 @@ export async function binanceContractReplay(query: ContractQuery, port: EgressPo
   const tick = Number(filter('PRICE_FILTER')?.tickSize);
   const lotStep = Math.max(Number(lot?.stepSize), Number(marketLot?.stepSize));
   const minQty = Math.max(Number(lot?.minQty), Number(marketLot?.minQty));
+  const limitLot = { lot: Number(lot?.stepSize), minQty: Number(lot?.minQty), maxQty: Number(lot?.maxQty) };
   const maxQty = Math.min(Number(lot?.maxQty), Number(marketLot?.maxQty));
   const minNotional = Number(filter('MIN_NOTIONAL')?.notional ?? 0);
   if (typeof info.marginAsset !== 'string' || !info.marginAsset || !Number.isFinite(minNotional)
-    || ![tick, face, lotStep, minQty, maxQty].every(v => v > 0 && Number.isFinite(v))) {
+    || ![tick, face, lotStep, minQty, maxQty, ...Object.values(limitLot)].every(v => v > 0 && Number.isFinite(v))) {
     unavailable('合约面值或交易精度不可用 ' + symbol);
   }
   const minutes: MarkMinute[] = [];
@@ -83,6 +84,6 @@ export async function binanceContractReplay(query: ContractQuery, port: EgressPo
     if (!minutes[(due - from) / MINUTE]?.funding) unavailable('资金费历史未覆盖结算时点 ' + due);
   }
   if (to - last > maxGap) unavailable('资金费历史未覆盖回测区间');
-  return contractReplay({ symbol, inverse, face, currency: info.marginAsset, tick, lot: lotStep, minQty, maxQty, minNotional },
+  return contractReplay({ symbol, inverse, face, currency: info.marginAsset, tick, lot: lotStep, minQty, maxQty, minNotional, limitLot },
     config, minutes, step);
 }

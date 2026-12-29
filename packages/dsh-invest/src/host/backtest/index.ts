@@ -932,7 +932,7 @@ function settleStrategy(
     qty: round(trade.size),
     pnl: strategy.contract ? trade.profit : round(trade.profit),
   }));
-  assertNoSameBarTrades(trades);
+  if (!strategy.contract) assertNoSameBarTrades(trades);
   return {
     mode: 'strategy',
     initialCash: strategy.initialCapital,

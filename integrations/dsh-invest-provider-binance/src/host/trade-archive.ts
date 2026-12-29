@@ -48,7 +48,7 @@ export function tradeArchive(http: FetchJson, kind: ArchiveMarket): TradeArchive
         const rawTime = Number(cells[4]);
         const timestamp = rawTime >= 1e14 ? Math.floor(rawTime / 1000) : rawTime;
         const maker = cells[5]?.toLowerCase();
-        if (cells.length !== (kind === 'spot' ? 7 : 6) || !cells[0] || !Number.isSafeInteger(id) || id <= lastId
+        if ((kind === 'cm' && (!Number.isSafeInteger(Number(cells[2])) || Number(cells[2]) <= 0)) || cells.length !== (kind === 'spot' ? 7 : 6) || !cells[0] || !Number.isSafeInteger(id) || id <= lastId
           || !Number.isSafeInteger(rawTime) || timestamp < dayStart || timestamp >= dayStart + 86400000
           || timestamp < previous || !(price > 0 && amount > 0 && Number.isFinite(price + amount))
           || (maker !== 'true' && maker !== 'false')) throw new Error('归档逐笔格式、时间或顺序无效，上一笔 ' + lastId);
@@ -57,7 +57,7 @@ export function tradeArchive(http: FetchJson, kind: ArchiveMarket): TradeArchive
         batch.push({
           id: String(id), timestamp, price, amount, side: maker === 'true' ? 'sell' : 'buy',
           // COIN-M 的 base_qty 逐笔截到 8 位，K 线是累计后再取精度。
-          ...(kind === 'cm' ? { maxAmountShortfall: 1e-8 } : {}),
+          ...(kind === 'cm' ? { maxAmountShortfall: 1e-8, contracts: Number(cells[2]) } : {}),
         });
       }
       for await (const chunk of stream) {

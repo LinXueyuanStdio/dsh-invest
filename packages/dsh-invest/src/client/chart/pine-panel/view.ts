@@ -615,7 +615,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const head = el('div', 'dsh-invest-pine-form-head');
     head.append(el('span', 't', copy('单向全仓 · 自定参数', 'One-way cross · custom rates')),
       el('span', 'n', inverse ? copy('币计本金 · 整张', 'Coin balance · contracts') : copy('计价币本金 · 基础币数量', 'Quote balance · base qty')));
-    const draft = tab.margin ?? { leverage: 0, takerBps: 0, tiers: [{ cap: 0, maintenanceBps: 0, maxLeverage: 0 }] };
+    const draft = tab.margin ?? { leverage: 0, makerBps: 0, takerBps: 0, tiers: [{ cap: 0, maintenanceBps: 0, maxLeverage: 0 }] };
     function save() { tab.margin = draft; tab.updatedAt = Date.now(); scheduleSave(); }
     function field(name: string, key: string, value: number, set: (num: number) => void) {
       const label = el('label', undefined, name);
@@ -624,13 +624,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       input.step = 'any';
       input.min = '0';
       input.dataset.margin = key;
-      input.value = value || key === 'takerBps' ? String(value) : '';
+      input.value = value || key === 'takerBps' || key === 'makerBps' ? String(value) : '';
       input.addEventListener('input', () => { set(input.valueAsNumber); save(); });
       label.append(input);
       return label;
     }
     const fees = el('div', 'dsh-invest-pine-margin-row');
     fees.append(field(copy('杠杆倍数', 'Leverage'), 'leverage', draft.leverage, n => draft.leverage = n),
+      field(copy('挂单费率 (bp)', 'Maker fee (bp)'), 'makerBps', draft.makerBps, n => draft.makerBps = n),
       field(copy('吃单费率 (bp)', 'Taker fee (bp)'), 'takerBps', draft.takerBps, n => draft.takerBps = n));
     section.append(head, fees);
     draft.tiers.forEach((tier, i) => {
@@ -1167,7 +1168,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const num = (val: number) => String(Number(val.toFixed(8)));
     header.append(el('span', 't', report.symbol + ' · ' + (report.model === 'inverse'
       ? copy('反向 · 每张 ', 'Inverse · ') + report.contractSize + ' USD' : copy('线性', 'Linear')) + ' · ' + currency),
-      el('span', 's', copy('自定参数', 'User parameters') + ' · ' + config.leverage + '× · ' + config.takerBps + ' bp · ' + report.markSource));
+      el('span', 's', copy('自定参数', 'User parameters') + ' · ' + config.leverage + '× · Maker ' + config.makerBps + ' / Taker ' + config.takerBps + ' bp · ' + report.markSource));
     wrap.append(header);
     const stats = el('div', 'dsh-invest-pine-stats is-four');
     for (const [label, amount] of [
@@ -1184,6 +1185,11 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const labels = {
       open: copy('开仓', 'Open'), close: copy('平仓', 'Close'), risk: copy('风险停止', 'Stopped'), funding: copy('资金费', 'Funding'),
     };
+    const methods = {
+      market: copy('市价', 'Market'), limit: copy('限价', 'Limit'), stop: copy('止损市价', 'Stop'),
+      'stop-limit': copy('止损限价', 'Stop limit'), 'take-profit': copy('止盈', 'Take profit'),
+      'stop-loss': copy('止损', 'Stop loss'), immediate: copy('立即', 'Immediate'),
+    };
     const table = el('table', 'dsh-invest-pine-trade');
     const head = el('tr');
     for (const key of ['UTC', copy('事件', 'Event'), copy('仓位', 'Position'), copy('成交/计费价', 'Price'),
@@ -1192,7 +1198,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     table.append(head);
     for (const event of report.events) {
       const row = el('tr');
-      for (const value of [new Date(event.time).toISOString().slice(5, 16).replace('T', ' '), labels[event.kind],
+      const leg = event.execution;
+      if (leg) row.title = leg.orderId + ' · #' + leg.tradeId + ' · ' + leg.tradePrice;
+      const name = leg ? methods[leg.method] + ' · ' + (leg.maker ? 'Maker' : 'Taker') : labels[event.kind];
+      for (const value of [new Date(event.time).toISOString().slice(5, 19).replace('T', ' '), name,
         num(event.quantity), num(event.price), num(event.mark), num(event.amount), num(event.initial),
         num(event.maintenance), event.liquidationPrice ? num(event.liquidationPrice) : '—', num(event.equity)]) {
         row.append(el('td', undefined, value));
