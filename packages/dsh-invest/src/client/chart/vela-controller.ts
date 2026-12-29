@@ -50,7 +50,6 @@ import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
 import type { ChartInstrument, Drawing, IntradayPrevious, Study } from '../../shared/document.ts';
 import { velaProviderOfSymbol, velaSymbolOf } from '../../shared/invest/identity.ts';
 import type { ScriptBar, ScriptSnapshot } from '../../shared/indicator/engine.ts';
-import { describeError } from '../../shared/errors.ts';
 import { reportToHost } from '../diagnostics.ts';
 import {
   clientChartProviderOf,

@@ -26,8 +26,6 @@ export const DEFAULT_SIGNAL_TIMEFRAME = '1m';
 export const DEFAULT_SIGNAL_PLOT = 'signal';
 /** 脚本长度上限(字符)。超过它的多半是贴错了文件。 */
 export const MAX_SIGNAL_SCRIPT_CHARS = 20_000;
-/** 一次计算最多产生多少条信号:断线补历史时不要用一堆过期信号刷屏。 */
-const MAX_TRANSITIONS = 50;
 
 /** 信号脚本的配置(与脚本同目录的 `signal.json`)。 */
 export interface SignalScriptConfig {
