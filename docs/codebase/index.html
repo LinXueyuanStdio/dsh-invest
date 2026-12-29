@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>代码量看板 · dsh-invest</title>
+  <link rel="icon" href="../../packages/dsh-invest/icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="snapshot.js"></script>
+  <script defer src="dashboard.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <div class="row brand">
+        <img src="../../packages/dsh-invest/icon.svg" width="34" height="34" alt="">
+        dsh-invest
+        <span id="version" class="row"></span>
+      </div>
+      <div class="row">
+        <span id="date" class="row"></span>
+        <button class="outline" id="help">统计口径</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="row heading">
+      <h1>代码量看板</h1>
+      <div class="tabs" id="range" role="group" aria-label="对比周期">
+        <button data-key="7">近 7 天</button>
+        <button data-key="14">近 14 天</button>
+        <button data-key="30" aria-pressed="true">近 30 天</button>
+      </div>
+    </div>
+    <section id="metrics" aria-label="代码规模"></section>
+    <div class="charts">
+      <section class="panel trend">
+        <div class="row">
+          <h2>代码量趋势</h2>
+          <div class="tabs" id="series" role="group" aria-label="趋势指标">
+            <button data-key="total" aria-pressed="true">总量</button>
+            <button data-key="src">源码</button>
+            <button data-key="test">测试</button>
+            <button data-key="tool">工程</button>
+          </div>
+        </div>
+        <div class="sub" id="interval"></div>
+        <div id="plot" tabindex="0" role="group" aria-label="每日代码量，按左右方向键查看各日数据">
+          <svg id="graph" role="img"></svg>
+          <div id="tip" hidden aria-live="polite"></div>
+        </div>
+      </section>
+      <section class="panel composition">
+        <div class="row">
+          <h2>代码分布</h2>
+          <div class="tabs" id="dimension" role="group" aria-label="分布维度">
+            <button data-key="dir" aria-pressed="true">目录</button>
+            <button data-key="kind">用途</button>
+          </div>
+        </div>
+        <div class="breakdown">
+          <div id="ring"></div>
+          <div id="legend"></div>
+        </div>
+      </section>
+    </div>
+    <section class="panel details">
+      <div class="row toolbar">
+        <div class="row">
+          <h2>代码明细</h2>
+          <div class="tabs" id="mode" role="group" aria-label="明细分组">
+            <button data-key="module" aria-pressed="true">按模块</button>
+            <button data-key="language">按语言</button>
+            <button data-key="file">按文件</button>
+          </div>
+        </div>
+        <div class="row filters">
+          <label><input type="search" id="query" aria-label="搜索明细"></label>
+          <button class="outline" id="export">导出 CSV</button>
+        </div>
+      </div>
+      <div id="scope" hidden><button id="clear" title="清除筛选"></button></div>
+      <div class="scroll">
+        <table aria-label="当前快照代码明细">
+          <thead id="columns"></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="row pagination">
+        <span id="summary" aria-live="polite"></span>
+        <div class="row">
+          <button class="outline" id="prev" aria-label="上一页"></button>
+          <span id="page"></span>
+          <button class="outline" id="next" aria-label="下一页"></button>
+        </div>
+      </div>
+    </section>
+    <footer class="row">
+      <span id="physical"></span>
+      <a href="#top">回到顶部 ↑</a>
+    </footer>
+  </main>
+  <dialog aria-labelledby="help-title">
+    <div class="row">
+      <h2 id="help-title">统计口径</h2>
+      <form method="dialog"><button class="outline" id="close" aria-label="关闭"></button></form>
+    </div>
+    <h3>怎样算一行代码？</h3>
+    <p>代码行数为物理行数扣除空行和整行注释后的估算值。含行尾注释的代码算一行。逐行识别行首的 //、/* … */、单行 JSX 注释及 Python、Shell 的 #。多行字符串和嵌入式代码可能产生少量误差。</p>
+    <h3>哪些文件计入？</h3>
+    <p>统计 Git 快照中的 TS、TSX、JS、Python、C++、CSS、Shell、Pine 源文件及 Git 钩子。按文件扩展名归类，TS 中的样式字符串归入 TS。排除根目录的 docs、assets、references、.dsh，以及依赖、构建产物、标记为生成或压缩的文件、tests/fixtures 下的样本和 JSON、YAML 等数据文件。</p>
+    <p>测试包括 e2e、测试目录和 *.spec.*、*.test.* 文件。其余脚本目录、Git 钩子、*.config.* 和 apps/docs 站点代码归入工程，其余计为源码。模块按工作区包路径分组，包外文件按顶层目录归并。</p>
+    <h3>如何读趋势？</h3>
+    <p>以快照提交日为终点，按北京时间取第一父链上每天最后一次提交。没有提交的日期沿用前值。卡片增幅与所选天数前的快照对比。分布和明细始终展示最新快照，搜索与导出仅作用于明细。</p>
+    <h3>更新快照</h3>
+    <p>在仓库根目录运行以下命令，再刷新页面。仅需 Git 和 Node.js，未提交的改动不计入。</p>
+    <code>node docs/codebase/refresh.mjs</code>
+  </dialog>
+</body>
+</html>
