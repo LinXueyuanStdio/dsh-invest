@@ -957,11 +957,15 @@ function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactEle
   const subscribeSelection = useCallback((listener: () => void) => subscribeTradingSelection(listener), []);
   const getSelection = useCallback(() => tradingSelectionOf(sessionId), [sessionId]);
   const explicit = useSyncExternalStore(subscribeSelection, getSelection, getSelection);
-  const liveView = useExecutorSessionView({
-    ...(sessionId === undefined ? {} : { sessionId: LIVE_EXECUTOR_SESSION_ID }),
+  const viewOptions = {
+    ...(sessionId === undefined ? {} : { agentSessionId: sessionId }),
     ...(workspace === undefined ? {} : { workspace }),
     ...(props.readSessionView === undefined ? {} : { read: props.readSessionView }),
     ...(props.subscribeSessionView === undefined ? {} : { subscribe: props.subscribeSessionView }),
+  };
+  const liveView = useExecutorSessionView({
+    ...viewOptions,
+    ...(sessionId === undefined ? {} : { sessionId: LIVE_EXECUTOR_SESSION_ID }),
   });
   const liveHasPositions = (liveView.view?.positions.length ?? 0) > 0;
   const liveAvailable = liveView.status === 'ready' && (liveHasPositions || bound.length > 0);
@@ -974,21 +978,14 @@ function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactEle
     : bound[0]?.executorSessionId ?? choices[0]?.id;
   const selectedBound = bound.find((row) => row.executorSessionId === selectedId);
   const boundView = useExecutorSessionView({
+    ...viewOptions,
     ...(selectedBound === undefined ? {} : { sessionId: selectedBound.executorSessionId }),
-    ...(workspace === undefined ? {} : { workspace }),
-    ...(props.readSessionView === undefined ? {} : { read: props.readSessionView }),
-    ...(props.subscribeSessionView === undefined ? {} : { subscribe: props.subscribeSessionView }),
   });
   const boundIds = useMemo(
     () => bound.map((row) => row.executorSessionId),
     [bound],
   );
-  const boundPositions = useExecutorSessionPositions({
-    sessionIds: boundIds,
-    ...(workspace === undefined ? {} : { workspace }),
-    ...(props.readSessionView === undefined ? {} : { read: props.readSessionView }),
-    ...(props.subscribeSessionView === undefined ? {} : { subscribe: props.subscribeSessionView }),
-  });
+  const boundPositions = useExecutorSessionPositions({ ...viewOptions, sessionIds: boundIds });
   const showingLive = selectedId === LIVE_EXECUTOR_SESSION_ID;
   const selectedView = showingLive ? liveView : boundView;
   const quotes = props.quotes ?? currentInvestService()?.quotes;

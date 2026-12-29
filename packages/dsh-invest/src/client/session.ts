@@ -154,9 +154,11 @@ export function getRequestLocale(): string | undefined {
 export function withSessionHeader(
   headers: Record<string, string> = {},
 ): Record<string, string> {
-  const sessionId = getSessionId();
+  // 宿主优先按会话找目录。席位自带工作区时，混入投资页的旧会话也会把请求导向别处。
+  const explicit = headers[SESSION_HEADER] !== undefined || headers[WORKSPACE_HEADER] !== undefined;
+  const sessionId = explicit ? undefined : getSessionId();
   const locale = currentLocale;
-  const workspace = currentWorkspace;
+  const workspace = explicit ? undefined : currentWorkspace;
   if (sessionId === undefined && locale === undefined && workspace === undefined) return headers;
   return {
     ...headers,

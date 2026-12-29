@@ -23,7 +23,7 @@ import {
   listExecutorSessions,
   readExecutorSessionView,
   subscribeExecutorSessionView,
-  type ExecutorSessionListQuery,
+  type ExecutorSessionQuery,
   type ExecutorSessionStreamHandlers,
 } from './executor-session-api.ts';
 
@@ -42,7 +42,7 @@ export interface ExecutorSessionListResult {
 
 /** 列表读取的依赖。 */
 export type ExecutorSessionListReader = (
-  query: ExecutorSessionListQuery,
+  query: ExecutorSessionQuery,
 ) => Promise<readonly ExecutorSessionSummaryView[]>;
 
 export interface ExecutorSessionListOptions {
@@ -53,10 +53,14 @@ export interface ExecutorSessionListOptions {
   readonly list?: ExecutorSessionListReader;
 }
 
-function queryOf(sessionId: string | undefined, workspace: string | undefined): ExecutorSessionListQuery {
-  // 列表按工作区归档；已知工作区时不再带会话线索，切换 agent 会话不会让同一份列表换身份。
+function queryOf(sessionId: string | undefined, workspace: string | undefined): ExecutorSessionQuery {
+  // 同一工作区的对话共享列表与快照；目录尚未到达时才按对话隔离。
   if (workspace !== undefined && workspace.trim() !== '') return { workspace };
   return sessionId === undefined ? {} : { sessionId };
+}
+
+function scopeKeyOf(query: ExecutorSessionQuery): string {
+  return query.workspace === undefined ? `session:${query.sessionId ?? ''}` : `ws:${query.workspace}`;
 }
 
 const identities = new WeakMap<object, number>();
@@ -113,8 +117,7 @@ function evictIdle<T extends Lifetime>(entries: Map<string, T>, close: (key: str
 }
 
 interface ListInit {
-  readonly sessionId: string | undefined;
-  readonly workspace: string | undefined;
+  readonly query: ExecutorSessionQuery;
   readonly data: InvestDataApi | undefined;
   readonly list: ExecutorSessionListReader;
 }
@@ -137,10 +140,7 @@ interface ListEntry extends Lifetime {
 const listEntries = new Map<string, ListEntry>();
 
 function listKeyOf(init: ListInit): string {
-  const scope = init.workspace !== undefined && init.workspace.trim() !== ''
-    ? `ws:${init.workspace}`
-    : `session:${init.sessionId ?? ''}`;
-  return [scope, identityOf(init.data), identityOf(init.list)].join('\u0000');
+  return [scopeKeyOf(init.query), identityOf(init.data), identityOf(init.list)].join('\u0000');
 }
 
 function closeList(key: string, entry: ListEntry): void {
@@ -169,7 +169,7 @@ function startList(entry: ListEntry): void {
     entry.state = { status: 'ready', rows };
     notifyAll(entry.listeners);
   };
-  void entry.init.list(queryOf(entry.init.sessionId, entry.init.workspace)).then(
+  void entry.init.list(entry.init.query).then(
     (rows) => {
       if (entry.generation !== generation || framed) return;
       entry.state = { status: 'ready', rows };
@@ -186,7 +186,7 @@ function startList(entry: ListEntry): void {
     try {
       const off = data.scene.subscribe(
         SESSION_LIST_SCENE,
-        entry.init.workspace === undefined ? {} : { workspace: entry.init.workspace },
+        entry.init.query.workspace === undefined ? {} : { workspace: entry.init.query.workspace },
         (frame) => {
           const rows = executorSessionRowsOf(frame.data);
           if (rows !== undefined) applyPushed(rows);
@@ -233,10 +233,11 @@ export function useExecutorSessionList(options: ExecutorSessionListOptions): Exe
   const { data, sessionId, workspace } = options;
   const list = options.list ?? listExecutorSessions;
   const enabled = sessionId !== undefined || workspace !== undefined;
-  const key = enabled ? listKeyOf({ sessionId, workspace, data, list }) : '';
+  const init = useMemo(() => ({ query: queryOf(sessionId, workspace), data, list }), [sessionId, workspace, data, list]);
+  const key = enabled ? listKeyOf(init) : '';
   const subscribe = useCallback(
-    (listener: () => void) => (enabled ? subscribeList(key, { sessionId, workspace, data, list }, listener) : () => undefined),
-    [enabled, key, sessionId, workspace, data, list],
+    (listener: () => void) => (enabled ? subscribeList(key, init, listener) : () => undefined),
+    [enabled, key, init],
   );
   const getSnapshot = useCallback(
     (): ListState => (enabled ? (listEntries.get(key)?.state ?? LOADING_LIST) : LOADING_LIST),
@@ -257,7 +258,7 @@ export interface ExecutorSessionViewResult {
 }
 
 /** 主视图读取的依赖。 */
-export type ExecutorSessionViewReader = (sessionId: string) => Promise<ExecutorSessionView>;
+export type ExecutorSessionViewReader = (sessionId: string, query?: ExecutorSessionQuery) => Promise<ExecutorSessionView>;
 
 /** 主视图订阅的依赖。 */
 export type ExecutorSessionViewSubscriber = (
@@ -269,6 +270,8 @@ export type ExecutorSessionViewSubscriber = (
 
 export interface ExecutorSessionViewOptions {
   readonly sessionId?: string;
+  /** 工作区未就绪时，用面板所属的对话定位目录。 */
+  readonly agentSessionId?: string;
   /** 会话所在工作区；标题尾部与正文都拿它解析同样的执行会话栈。 */
   readonly workspace?: string;
   /** 读取实现（测试注入）；缺省走 HTTP 快照。 */
@@ -279,7 +282,7 @@ export interface ExecutorSessionViewOptions {
 
 interface ViewInit {
   readonly sessionId: string;
-  readonly workspace: string | undefined;
+  readonly query: ExecutorSessionQuery;
   readonly read: ExecutorSessionViewReader;
   readonly subscribe: ExecutorSessionViewSubscriber;
 }
@@ -305,7 +308,7 @@ const viewEntries = new Map<string, ViewEntry>();
 function viewKeyOf(init: ViewInit): string {
   return [
     init.sessionId,
-    init.workspace ?? '',
+    scopeKeyOf(init.query),
     identityOf(init.read),
     identityOf(init.subscribe),
   ].join('\u0000');
@@ -340,7 +343,7 @@ function followView(entry: ViewEntry, generation: number, view: ExecutorSessionV
         entry.state = { ...entry.state, stale: true };
         notifyView(entry);
       },
-    }, entry.init.workspace);
+    }, entry.init.query.workspace);
     if (entry.generation === generation) entry.stop = stop;
     else stop();
   } catch {
@@ -360,7 +363,7 @@ function startView(entry: ViewEntry): void {
     entry.state = LOADING_VIEW;
     notifyView(entry);
   }
-  void entry.init.read(entry.init.sessionId).then(
+  void entry.init.read(entry.init.sessionId, entry.init.query).then(
     (view) => {
       if (entry.generation !== generation) return;
       entry.state = { status: 'ready', view, stale: false };
@@ -418,13 +421,13 @@ function retryView(key: string, init: ViewInit): void {
  * @returns 主视图、状态与重试入口。
  */
 export function useExecutorSessionView(options: ExecutorSessionViewOptions): ExecutorSessionViewResult {
-  const { sessionId, workspace } = options;
+  const { sessionId, agentSessionId, workspace } = options;
   const read = options.read ?? readExecutorSessionView;
   const subscribe = options.subscribe ?? subscribeExecutorSessionView;
   const enabled = sessionId !== undefined && sessionId !== '';
   const init = useMemo<ViewInit | undefined>(
-    () => (enabled ? { sessionId, workspace, read, subscribe } : undefined),
-    [enabled, sessionId, workspace, read, subscribe],
+    () => (enabled ? { sessionId, query: queryOf(agentSessionId, workspace), read, subscribe } : undefined),
+    [enabled, sessionId, agentSessionId, workspace, read, subscribe],
   );
   const key = init === undefined ? '' : viewKeyOf(init);
   const subscribeStore = useCallback(
@@ -448,6 +451,7 @@ export function useExecutorSessionView(options: ExecutorSessionViewOptions): Exe
 /** 一组执行会话是否有持仓；用于会话面板决定交易区是否值得显示。 */
 export interface ExecutorSessionPositionsOptions {
   readonly sessionIds: readonly string[];
+  readonly agentSessionId?: string;
   readonly workspace?: string;
   readonly read?: ExecutorSessionViewReader;
   readonly subscribe?: ExecutorSessionViewSubscriber;
@@ -470,7 +474,7 @@ const PENDING_POSITIONS: PositionsState = { hasPositions: false, settled: false 
 
 interface PositionsInit {
   readonly ids: readonly string[];
-  readonly workspace: string | undefined;
+  readonly query: ExecutorSessionQuery;
   readonly read: ExecutorSessionViewReader;
   readonly subscribe: ExecutorSessionViewSubscriber;
 }
@@ -486,14 +490,14 @@ const positionsEntries = new Map<string, PositionsEntry>();
 function positionsKeyOf(init: PositionsInit): string {
   return [
     init.ids.join('\u0000'),
-    init.workspace ?? '',
+    scopeKeyOf(init.query),
     identityOf(init.read),
     identityOf(init.subscribe),
   ].join('\u0001');
 }
 
 function viewInitOf(positions: PositionsInit, sessionId: string): ViewInit {
-  return { sessionId, workspace: positions.workspace, read: positions.read, subscribe: positions.subscribe };
+  return { sessionId, query: positions.query, read: positions.read, subscribe: positions.subscribe };
 }
 
 function positionsStateOf(init: PositionsInit): PositionsState {
@@ -565,15 +569,15 @@ function subscribePositions(key: string, init: PositionsInit, listener: () => vo
  * @returns 是否有持仓、是否已确认全空。
  */
 export function useExecutorSessionPositions(options: ExecutorSessionPositionsOptions): ExecutorSessionPositionsResult {
-  const { workspace } = options;
+  const { agentSessionId, workspace } = options;
   const read = options.read ?? readExecutorSessionView;
   const subscribe = options.subscribe ?? subscribeExecutorSessionView;
   const idsKey = [...new Set(options.sessionIds.filter((id) => id !== ''))].join('\u0000');
   const ids = useMemo(() => (idsKey === '' ? [] : idsKey.split('\u0000')), [idsKey]);
   const enabled = ids.length > 0;
   const init = useMemo<PositionsInit | undefined>(
-    () => (enabled ? { ids, workspace, read, subscribe } : undefined),
-    [enabled, ids, workspace, read, subscribe],
+    () => (enabled ? { ids, query: queryOf(agentSessionId, workspace), read, subscribe } : undefined),
+    [enabled, ids, agentSessionId, workspace, read, subscribe],
   );
   const key = init === undefined ? '' : positionsKeyOf(init);
   const subscribeStore = useCallback(

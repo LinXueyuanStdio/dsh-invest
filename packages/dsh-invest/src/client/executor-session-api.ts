@@ -43,8 +43,8 @@ async function call<T>(path: string, init: RequestInit = {}, timeoutMs = WRITE_T
   return await response.json() as T;
 }
 
-/** 列表读取的身份；缺省用页面当前的会话/工作区。 */
-export interface ExecutorSessionListQuery {
+/** 列表和快照的读取身份；缺省用页面当前的会话/工作区。 */
+export interface ExecutorSessionQuery {
   /** 当前 agent session；工作区里的会话按它解析目录（没有工作区时也靠它）。 */
   readonly sessionId?: string;
   /** 工作区绝对路径；会话服务晚到/不可用时仍能选对目录。 */
@@ -52,7 +52,7 @@ export interface ExecutorSessionListQuery {
 }
 
 /**
- * 列表的身份头。
+ * 列表和快照的身份头。
  *
  * 头部入口（聊天页 header）不在投资 tab 里，模块级会话持有者这时可能还是空的，
  * 所以要把席位给的会话/工作区显式带过去；显式值会盖过 `withSessionHeader` 的
@@ -60,7 +60,7 @@ export interface ExecutorSessionListQuery {
  * @param query - 显式身份。
  * @returns 额外的请求头（可能为空）。
  */
-function listHeadersOf(query: ExecutorSessionListQuery): Record<string, string> {
+function sessionHeadersOf(query: ExecutorSessionQuery): Record<string, string> {
   return {
     ...(query.sessionId === undefined ? {} : { [SESSION_HEADER]: query.sessionId }),
     ...(query.workspace === undefined ? {} : { [WORKSPACE_HEADER]: encodeWorkspaceHeader(query.workspace) }),
@@ -72,8 +72,8 @@ function listHeadersOf(query: ExecutorSessionListQuery): Record<string, string> 
  * @param query - 显式会话/工作区；省略时按页面当前绑定解析。
  * @returns 会话摘要。
  */
-export function listExecutorSessions(query: ExecutorSessionListQuery = {}): Promise<readonly ExecutorSessionSummaryView[]> {
-  return call('', { headers: listHeadersOf(query) });
+export function listExecutorSessions(query: ExecutorSessionQuery = {}): Promise<readonly ExecutorSessionSummaryView[]> {
+  return call('', { headers: sessionHeadersOf(query) });
 }
 
 export function createExecutorSession(input: ExecutorSessionCreateInput): Promise<ExecutorSessionView> {
@@ -275,8 +275,8 @@ export function previewExecutorOrder(
   });
 }
 
-export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {
-  return call(`/${encodeURIComponent(executorSessionId)}`, {}, READ_TIMEOUT_MS);
+export function readExecutorSessionView(executorSessionId: string, query: ExecutorSessionQuery = {}): Promise<ExecutorSessionView> {
+  return call(`/${encodeURIComponent(executorSessionId)}`, { headers: sessionHeadersOf(query) }, READ_TIMEOUT_MS);
 }
 
 export const executorKeyManagement: ExecutorKeyManagement = {

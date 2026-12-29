@@ -1015,6 +1015,33 @@ describe('SessionTradingSection', () => {
     mounted.unmount();
   });
 
+  test.each([true, false])('模拟盘列表和详情按面板身份读取（已知工作区 %s）', async (knownWorkspace) => {
+    const requests: string[] = [];
+    const base = '/dsh-invest/executor-sessions';
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url !== base && url !== base + '/es_1') return new Response(null, { status: 404 });
+      const headers = new Headers(init?.headers);
+      const scope = headers.get('x-dsh-invest-session') ?? headers.get('x-dsh-invest-workspace');
+      requests.push(url);
+      if (scope !== (knownWorkspace ? '/tmp/ws' : 'agent-1')) return new Response(null, { status: 404 });
+      return Response.json(url === base
+        ? [row('es_1', ['agent-1'], { mode: 'paper', status: 'running' })]
+        : viewOf({ positions: 1 }));
+    });
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-1"
+        {...(knownWorkspace ? { useSessions } : {})}
+        localeSource={createLocaleSource()}
+      />,
+    );
+    await flush();
+    expect(requests).toEqual([base, base + '/es_1']);
+    expect(mounted.text()).not.toContain('Could not load trading data');
+    expect(mounted.query('[data-testid="session-trading-positions"]')).not.toBeNull();
+    mounted.unmount();
+  });
+
   test('主视图读取失败时保留绑定行，并可重试', async () => {
     let attempts = 0;
     const mounted = mount(

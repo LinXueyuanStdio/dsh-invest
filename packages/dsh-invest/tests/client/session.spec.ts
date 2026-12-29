@@ -96,6 +96,14 @@ describe('withSessionHeader', () => {
     expect(headers).toEqual({ 'x-dsh-invest-epoch': '3' });
   });
 
+  test('面板明确指定工作区或会话时不混入投资页的另一份身份', () => {
+    setSessionId('old');
+    setRequestWorkspace('/old');
+    setRequestLocale('zh');
+    expect(withSessionHeader({ [SESSION_HEADER]: 'new' })).toEqual({ [SESSION_HEADER]: 'new', [LOCALE_HEADER]: 'zh' });
+    expect(withSessionHeader({ [WORKSPACE_HEADER]: '/new' })).toEqual({ [WORKSPACE_HEADER]: '/new', [LOCALE_HEADER]: 'zh' });
+  });
+
   test('语言也随请求带出去:Host 的审批面板靠它只出一种语言', () => {
     setRequestLocale('zh-CN');
     // 没有会话 id 也要带语言:审批可能发生在会话头还没到的第一帧。
