@@ -120,6 +120,17 @@ describe('组合：account 切片', () => {
     expect(view.reconciliation).toBeUndefined();
   });
 
+  it('反向账户按结算币计浮盈并保留仓位与账户保证金', () => {
+    const view = buildAccountPortfolio({
+      accountId: 'a1', label: 'Perp', asOf: 1, cash: 1, equity: 1, availableCash: 0.5, realizedPnl: 0,
+      positions: [{ instrument: { ...BTC, market: 'inverse-btc' }, qty: -2, avgPrice: 50000, markPrice: 62500,
+        notional: 200, margin: 0.001, leverage: 4, marginMode: 'cross', liquidationPrice: 90000 }],
+    });
+    expect(view.availableCash).toBe(0.5);
+    expect(view.positions[0]).toMatchObject({ margin: 0.001, leverage: 4, marginMode: 'cross', liquidationPrice: 90000 });
+    expect(view.unrealizedPnl).toBeCloseTo(-0.0008, 10);
+  });
+
   it('空头的名义价值带负号,敞口与权重都按方向算', () => {
     const view = buildAccountPortfolio({
       accountId: 'a1',

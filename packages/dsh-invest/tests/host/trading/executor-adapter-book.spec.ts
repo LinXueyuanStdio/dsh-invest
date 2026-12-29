@@ -1,6 +1,16 @@
 import { expect, test } from 'vitest';
 import { bookSnapshotOf } from '../../../src/host/trading/executor-adapter.ts';
 
+test('仓位保证金与账户占用分开写入，异常仓位保证金不入账', () => {
+  const row = { instrument: { venue: 'v', ticker: 'A' }, qty: -2, avgPrice: 100, leverage: 5 };
+  const book = bookSnapshotOf({
+    cash: 200, margin: 120, availableCash: 0, positions: [{ ...row, margin: 40 }, { ...row, margin: -1 }],
+  });
+  expect(book.positions[0]).toMatchObject({ leverage: 5, margin: 40 });
+  expect(book.positions[1]).not.toHaveProperty('margin');
+  expect(book.balances).toMatchObject({ margin: 120, availableCash: 0 });
+});
+
 test('bookSnapshotOf 把账户快照的新增指标带进 balances，缺省字段不出现', () => {
   const book = bookSnapshotOf({
     cash: 100,

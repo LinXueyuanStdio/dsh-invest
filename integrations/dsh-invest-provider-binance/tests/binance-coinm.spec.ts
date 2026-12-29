@@ -310,7 +310,7 @@ describe('Binance COIN-M 永续执行器', () => {
         canTrade: true,
         assets: [{ asset: 'BTC', walletBalance: '0.5', marginBalance: '0.51' }],
         positions: [
-          { symbol: 'BTCUSD_PERP', positionAmt: '2', entryPrice: '60000', positionSide: 'BOTH', leverage: '5', isolated: true },
+          { symbol: 'BTCUSD_PERP', positionAmt: '2', entryPrice: '60000', positionSide: 'BOTH', leverage: '5', isolated: true, positionInitialMargin: '0.00065574' },
           { symbol: 'ETHUSD_PERP', positionAmt: '-3', entryPrice: '3000', positionSide: 'BOTH', leverage: '3', isolated: false },
           { symbol: 'SOLUSD_PERP', positionAmt: '0', entryPrice: '0' },
         ],
@@ -329,7 +329,7 @@ describe('Binance COIN-M 永续执行器', () => {
         {
           instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' },
           qty: 2, avgPrice: 60000, markPrice: 61000, notional: 200,
-          liquidationPrice: 55000, leverage: 5, marginMode: 'isolated',
+          liquidationPrice: 55000, leverage: 5, marginMode: 'isolated', margin: 0.00065574,
         },
         {
           instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'ETH/USD:ETH' },

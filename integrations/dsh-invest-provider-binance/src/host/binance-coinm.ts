@@ -607,6 +607,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         const leverage = (risk === undefined ? undefined : rest.numberField(risk, 'leverage'))
           ?? rest.numberField(position, 'leverage');
         const marginType = risk?.['marginType'] ?? position['marginType'];
+        const positionMargin = rest.numberField(position, 'positionInitialMargin');
         const filters = await rest.filtersFor(account, symbol, '/dapi/v1/exchangeInfo').catch(() => undefined as SymbolFilters | undefined);
         positions.push({
           instrument: {
@@ -621,6 +622,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
           // 强平价 0 表示这个仓位没有强平风险,不画成 "0.00"。
           ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice }),
           ...(leverage === undefined ? {} : { leverage }),
+          ...(positionMargin === undefined || positionMargin <= 0 ? {} : { margin: positionMargin }),
           ...(typeof position['isolated'] === 'boolean'
             ? { marginMode: position['isolated'] ? 'isolated' as const : 'cross' as const }
             : marginType === 'isolated' ? { marginMode: 'isolated' as const }

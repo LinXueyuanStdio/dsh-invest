@@ -9,6 +9,7 @@
 
 import type { AssetInstrumentRef, AssetInstrumentTarget, AssetPortfolio, AssetPosition, AssetReconciliationRow, QuoteRowInput } from './types.ts';
 import { instrumentRefKey } from 'dsh-invest/identity';
+import { isInverseInstrument, positionUnrealizedOf } from 'dsh-invest/client';
 import { instrumentLabelOf } from './format.ts';
 
 /** 切片维度。 */
@@ -344,15 +345,19 @@ export function quoteRowsOf(views: readonly AssetPortfolio[]): readonly QuoteRow
 export type AssetMarks = ReadonlyMap<string, number>;
 
 /** 把一个持仓按新的标记价重估。 */
-function remarkPosition(position: AssetPosition, markPrice: number): AssetPosition | undefined {
+function remarkPosition(position: AssetPosition, markPrice: number, market: string | undefined): AssetPosition | undefined {
   if (!(markPrice > 0) || !(position.markPrice > 0) || markPrice === position.markPrice) return undefined;
-  // 数量、均价与执行器给的 notional 口径不变，只按标记价的比例缩放名义价值
-  // （COIN-M 的 notional 不是 qty × markPrice，不能重算成 qty × mark）。
-  const unrealizedPnl = (markPrice - position.avgPrice) * position.qty;
+  // 反向合约的报价币面值固定，盈亏才随标记价折算到结算币。
+  const instrument = { market };
+  const inverse = isInverseInstrument(instrument);
+  const unrealizedPnl = inverse
+    ? positionUnrealizedOf({ instrument, qty: position.qty, avg: position.avgPrice, mark: markPrice, notional: position.notional })
+    : (markPrice - position.avgPrice) * position.qty;
+  if (unrealizedPnl === undefined) return undefined;
   return {
     ...position,
     markPrice,
-    notional: position.notional * (markPrice / position.markPrice),
+    notional: inverse ? position.notional : position.notional * (markPrice / position.markPrice),
     unrealizedPnl: unrealizedPnl === 0 ? 0 : unrealizedPnl,
   };
 }
@@ -387,7 +392,7 @@ export function viewsWithMarks(
         ...(market === undefined ? {} : { market }),
       }));
       if (mark === undefined) return position;
-      const remarked = remarkPosition(position, mark);
+      const remarked = remarkPosition(position, mark, market);
       if (remarked === undefined) return position;
       changed = true;
       return remarked;

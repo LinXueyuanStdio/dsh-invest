@@ -388,6 +388,22 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     });
   });
 
+  it('空头按绝对名义计量，持仓、挂单和账户可开额各取自己的字段', async () => {
+    const { fetch } = exchange({
+      '/fapi/v2/account': () => reply({
+        totalMarginBalance: '100', totalPositionInitialMargin: '80', totalOpenOrderInitialMargin: '20',
+        totalInitialMargin: '100', availableBalance: '0',
+        positions: [{ symbol: 'ETHUSDT', positionAmt: '-2', entryPrice: '450', notional: '-800',
+          isolated: true, leverage: '10', positionInitialMargin: '80', initialMargin: '100' }],
+      }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toMatchObject({
+      margin: 80, frozenCash: 20, availableCash: 0,
+      positions: [{ qty: -2, markPrice: 400, notional: 800, leverage: 10, marginMode: 'isolated', margin: 80 }],
+    });
+  });
+
   it('可用资金 / 保证金字段进快照；交易所没给的字段不出现', async () => {
     const { fetch } = exchange({
       '/fapi/v2/account': () => reply({

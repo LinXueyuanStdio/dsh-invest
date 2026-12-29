@@ -369,6 +369,8 @@ describe('持仓账目', () => {
             id: 'acct:live',
             scope: { kind: 'account', accountId: 'live' },
             label: 'Test · Live',
+            availableCash: 1234,
+            positions: [{ ...ACCOUNT_WIRE.positions[0], leverage: 10, margin: 600, marginMode: 'cross' }],
             executor: {
               executorId: 'live:test:linear-usdt',
               pluginId: 'test',
@@ -387,6 +389,9 @@ describe('持仓账目', () => {
       await settle();
       const card = mounted.query('[data-executor-ui-slot="position"]') as HTMLElement | null;
       expect(card).not.toBeNull();
+      expect(card?.textContent).toContain('10x');
+      expect(card?.textContent).toContain('600.00');
+      expect(card?.textContent).toContain('1,234.00');
       await flush(() => { card?.click(); });
       expect(onOpenInstrument).toHaveBeenLastCalledWith({ venue: 'binance', ticker: 'BTC/USDT' });
 

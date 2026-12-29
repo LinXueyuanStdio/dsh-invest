@@ -605,6 +605,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
           ?? avgPrice;
         const liquidationPrice = rest.numberField(position, 'liquidationPrice');
         const leverage = rest.numberField(position, 'leverage');
+        const margin = rest.numberField(position, 'positionInitialMargin');
         const marginType = position['marginType'];
         positions.push({
           instrument: {
@@ -616,17 +617,23 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
           avgPrice,
           markPrice,
           // 空头 qty 为负,但敞口是正的:notional 不跟着符号走。
-          notional: notional ?? Math.abs(qty) * markPrice,
+          notional: Math.abs(notional ?? qty * markPrice),
           // 强平价 0 表示这个仓位没有强平风险,不画成 "0.00"。
           ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice }),
           ...(leverage === undefined ? {} : { leverage }),
-          ...(marginType === 'isolated' ? { marginMode: 'isolated' as const }
-            : marginType === 'cross' ? { marginMode: 'cross' as const } : {}),
+          ...(margin === undefined || margin <= 0 ? {} : { margin }),
+          ...(typeof position['isolated'] === 'boolean'
+            ? { marginMode: position['isolated'] ? 'isolated' as const : 'cross' as const }
+            : marginType === 'isolated' ? { marginMode: 'isolated' as const }
+              : marginType === 'cross' ? { marginMode: 'cross' as const } : {}),
         });
       }
       const available = rest.numberField(record, 'availableBalance');
       const unrealized = rest.numberField(record, 'totalUnrealizedProfit');
-      const initialMargin = rest.numberField(record, 'totalInitialMargin');
+      const positionMargin = rest.numberField(record, 'totalPositionInitialMargin');
+      const frozenCash = rest.numberField(record, 'totalOpenOrderInitialMargin');
+      // 缺少分项时保留原有总占用，不能把其中的挂单再扣一次。
+      const initialMargin = positionMargin ?? rest.numberField(record, 'totalInitialMargin');
       const maintenanceMargin = rest.numberField(record, 'totalMaintMargin');
       return {
         cash,
@@ -634,6 +641,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         ...(available === undefined ? {} : { availableCash: available }),
         ...(unrealized === undefined ? {} : { unrealizedPnl: unrealized }),
         ...(initialMargin === undefined ? {} : { margin: initialMargin }),
+        ...(positionMargin === undefined || frozenCash === undefined ? {} : { frozenCash }),
         ...(maintenanceMargin === undefined ? {} : { maintenanceMargin }),
         positions,
       };

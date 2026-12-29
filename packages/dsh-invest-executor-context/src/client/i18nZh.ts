@@ -78,6 +78,8 @@ export const DICT_ZH = {
   'executor.dynamics.positions.empty': '暂无持仓',
   'executor.dynamics.positions.emptyHint': '执行器成交后，这里会按标的汇总。',
   'executor.dynamics.positions.qty': '数量',
+  'executor.dynamics.positions.margin': '持仓保证金',
+  'executor.dynamics.positions.availableMargin': '可开保证金',
   'executor.dynamics.positions.avg': '均价',
   'executor.dynamics.positions.pnl': '盈亏',
   'executor.dynamics.positions.value': '市值',

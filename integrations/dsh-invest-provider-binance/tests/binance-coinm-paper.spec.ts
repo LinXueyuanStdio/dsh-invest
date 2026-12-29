@@ -122,6 +122,7 @@ describe('Binance COIN-M paper 执行器', () => {
       markPrice: 50_000,
       notional: CONTRACT_SIZE,
       leverage: 5,
+      margin: 0.0004,
       liquidationPrice: expect.closeTo(100.2995, 3),
     }]);
   });

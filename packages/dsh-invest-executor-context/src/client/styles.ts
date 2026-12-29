@@ -346,6 +346,14 @@ export const DYNAMICS_CSS = `
 }
 .dsh-invest-executor-context-position > :first-child { text-align: left; }
 .dsh-invest-executor-context-position small { display: block; margin-top: 2px; }
+.dsh-invest-executor-context-position .dsh-invest-executor-context-margin {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
 .dsh-invest-executor-context-position [data-field] > small:first-child { display: none; }
 .dsh-invest-executor-context-symbol { display: flex; gap: 8px; align-items: start; }
 .dsh-invest-executor-context-symbol i { margin-top: 8px; }

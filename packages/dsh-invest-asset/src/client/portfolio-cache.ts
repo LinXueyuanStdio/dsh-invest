@@ -120,6 +120,11 @@ function positionsOf(value: unknown): AssetPortfolio['positions'] | undefined {
     if (typeof entry !== 'object' || entry === null) return undefined;
     const row = entry as Record<string, unknown>;
     if (!instrumentOf(row['instrument'])) return undefined;
+    for (const field of ['leverage', 'margin', 'liquidationPrice']) {
+      const amount = row[field];
+      if (amount !== undefined && (typeof amount !== 'number' || !Number.isFinite(amount))) return undefined;
+    }
+    if (row['marginMode'] !== undefined && row['marginMode'] !== 'cross' && row['marginMode'] !== 'isolated') return undefined;
     for (const field of POSITION_NUMBERS) {
       const number = row[field];
       if (typeof number !== 'number' || !Number.isFinite(number)) return undefined;
@@ -166,7 +171,7 @@ function portfoliosOf(value: unknown): readonly AssetPortfolio[] | undefined {
     const positions = positionsOf(row['positions']);
     if (positions === undefined) return undefined;
     if (typeof row['realizedPnl'] !== 'number' || typeof row['unrealizedPnl'] !== 'number') return undefined;
-    for (const field of ['cash', 'equity'] as const) {
+    for (const field of ['cash', 'equity', 'availableCash'] as const) {
       const amount = row[field];
       if (amount !== undefined && (typeof amount !== 'number' || !Number.isFinite(amount))) return undefined;
     }

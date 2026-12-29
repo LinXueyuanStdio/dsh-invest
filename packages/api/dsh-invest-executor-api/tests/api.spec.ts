@@ -337,7 +337,11 @@ it('只把 header 里真实写过的杠杆投影到账户；没有就不编', ()
     ...born,
     accounts: born.accounts.map((account) => ({ ...account, leverage: 20, marginMode: 'isolated' as const, positionMode: 'hedge' as const })),
   };
-  const events = [...BASE];
+  const events = [...BASE, event(20, 'book/snapshot', {
+    executorId: PERP, accountId: 'a-perp', source: 'venue',
+    positions: [{ instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: -2, avg: 110, mark: 100 }],
+    balances: { currency: 'USDT', equity: 500, availableCash: 0 },
+  })];
   const leveraged = createExecutorSessionView({
     executorSessionId: 'exs_1',
     header: withLeverage,
@@ -346,7 +350,8 @@ it('只把 header 里真实写过的杠杆投影到账户；没有就不编', ()
     actions: [listing()],
     now: 2_000,
   });
-  expect(leveraged.accounts[0]).toMatchObject({ leverage: 20, marginMode: 'isolated', positionMode: 'hedge' });
+  expect(leveraged.accounts[0]).toMatchObject({ leverage: 20, marginMode: 'isolated', positionMode: 'hedge', availableCash: '0' });
+  expect(leveraged.positions[0]).toMatchObject({ leverage: 20, margin: '10', marginReturn: '2' });
   const plain = createExecutorSessionView({
     executorSessionId: 'exs_1',
     header: born,
@@ -356,6 +361,7 @@ it('只把 header 里真实写过的杠杆投影到账户；没有就不编', ()
     now: 2_000,
   });
   expect(plain.accounts[0]).not.toHaveProperty('leverage');
+  expect(plain.positions[0]).not.toHaveProperty('margin');
 });
 
 it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真值', () => {
@@ -429,7 +435,7 @@ it('book 快照的杠杆/强平/保证金模式不会被读侧丢掉，模式取
       executorId: 'live:binance:linear-usdt', accountId: 'a-live', source: 'venue',
       positions: [{
         instrument: { venue: 'binance', ticker: 'BTCUSDT' }, qty: 0.01, avg: 68_000, mark: 69_000, notional: 690,
-        liquidationPrice: 61_200, leverage: 20, marginMode: 'isolated',
+        liquidationPrice: 61_200, leverage: 20, marginMode: 'isolated', margin: 40,
       }],
       balances: { currency: 'USDT', cash: 100, equity: 790 },
     }),
@@ -444,6 +450,7 @@ it('book 快照的杠杆/强平/保证金模式不会被读侧丢掉，模式取
   });
   expect(view.positions[0]).toMatchObject({
     instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'live', leverage: 20, marginMode: 'isolated', liquidationPrice: '61200',
+    margin: '40', marginReturn: '0.25',
   });
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'live' });
 });
@@ -618,10 +625,12 @@ it.each([1, -1])('反向仓位按面值计算结算币浮盈和敞口，方向 %
   const view = viewOf([event(1, 'book/snapshot', {
     executorId: PERP, accountId: 'a-perp', source: 'venue',
     positions: [{ instrument: { venue: 'binance', ticker: 'BTCUSD', market: 'inverse-btc' }, qty: 2 * direction,
-      avg: 50000, mark: 62500, notional: 200 }],
+      avg: 50000, mark: 62500, notional: 200, leverage: 4 }],
     balances: { currency: 'BTC', equity: 1 },
   })]);
   expect(Number(view.positions[0]!.unrealizedPnl)).toBeCloseTo(direction * 0.0008, 10);
+  expect(Number(view.positions[0]!.margin)).toBeCloseTo(0.0008, 10);
+  expect(Number(view.positions[0]!.marginReturn)).toBeCloseTo(direction, 10);
   expect(Number(view.portfolio.unrealizedPnl)).toBeCloseTo(direction * 0.0008, 10);
   expect(Number(view.portfolio.exposure)).toBeCloseTo(0.0032, 10);
   expect(view.positions[0]!.notional).toBe('200');

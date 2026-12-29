@@ -15,6 +15,7 @@
  * @module dsh-invest/shared/trading/portfolio
  */
 
+import { positionValuationOf } from 'dsh-invest-executor';
 import { instrumentKeyOf, type ExecutionMode, type HoldingView, type OrderInstrumentRef } from './types.ts';
 
 /** 切片维度。 */
@@ -23,7 +24,7 @@ export type PortfolioScope =
   | { readonly kind: 'strategy'; readonly strategyId: string };
 
 /** 组合里的一行持仓。 */
-export interface PortfolioPosition {
+export interface PortfolioPosition extends Pick<HoldingView, 'leverage' | 'marginMode' | 'margin' | 'liquidationPrice'> {
   readonly instrument: OrderInstrumentRef;
   /** 有符号：负数是空头。 */
   readonly qty: number;
@@ -62,6 +63,7 @@ export interface PortfolioView {
   readonly asOf: number;
   /** 只有 account 切片有：策略不拥有资金。 */
   readonly cash?: number;
+  readonly availableCash?: number;
   readonly equity?: number;
   readonly positions: readonly PortfolioPosition[];
   /** 只有 account 切片有：账户绑定的执行器身份。 */
@@ -203,6 +205,7 @@ export function buildAccountPortfolio(input: {
   readonly label: string;
   readonly asOf: number;
   readonly cash: number;
+  readonly availableCash?: number;
   readonly equity?: number;
   readonly positions: readonly HoldingView[];
   readonly realizedPnl: number;
@@ -220,13 +223,24 @@ export function buildAccountPortfolio(input: {
        * 金额本身仍用执行器给的口径（COIN-M 的 notional 不是 qty × 标记价）。
        */
       const notional = position.qty < 0 ? -Math.abs(position.notional) : Math.abs(position.notional);
+      const market = position.instrument.market ?? input.executor?.marketType;
+      const valuation = positionValuationOf({
+        ...position,
+        instrument: { market },
+        avg: position.avgPrice,
+        mark: position.markPrice,
+      });
       return {
         instrument: position.instrument,
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: position.markPrice,
         notional,
-        unrealizedPnl: (position.markPrice - position.avgPrice) * position.qty,
+        unrealizedPnl: valuation.unrealizedPnl ?? (market?.startsWith('inverse-') ? 0 : (position.markPrice - position.avgPrice) * position.qty),
+        ...(position.leverage === undefined ? {} : { leverage: position.leverage }),
+        ...(position.marginMode === undefined ? {} : { marginMode: position.marginMode }),
+        ...(valuation.margin === undefined ? {} : { margin: valuation.margin }),
+        ...(position.liquidationPrice === undefined ? {} : { liquidationPrice: position.liquidationPrice }),
       };
     })
     .sort((left, right) => instrumentKeyOf(left.instrument).localeCompare(instrumentKeyOf(right.instrument)));
@@ -242,6 +256,7 @@ export function buildAccountPortfolio(input: {
     label: input.label,
     asOf: input.asOf,
     cash: input.cash,
+    ...(input.availableCash === undefined ? {} : { availableCash: input.availableCash }),
     ...(equity === undefined ? {} : { equity }),
     positions,
     ...(input.executor === undefined ? {} : { executor: input.executor }),

@@ -200,6 +200,7 @@ function cardContextOf(
       mode: identity.mode,
       venue: identity.venue,
       equity: view.equity === undefined ? null : String(view.equity),
+      ...(view.availableCash === undefined ? {} : { availableCash: String(view.availableCash) }),
       currency: identity.currency ?? null,
     },
   };
@@ -226,6 +227,10 @@ function positionViewOf(row: AssetPositionRow, context: CardContext): PositionVi
     mark: String(row.markPrice),
     unrealizedPnl: String(row.unrealizedPnl),
     notional: String(row.notional),
+    ...(row.leverage === undefined ? {} : { leverage: row.leverage }),
+    ...(row.marginMode === undefined ? {} : { marginMode: row.marginMode }),
+    ...(row.margin === undefined ? {} : { margin: String(row.margin) }),
+    ...(row.liquidationPrice === undefined ? {} : { liquidationPrice: String(row.liquidationPrice) }),
   };
 }
 

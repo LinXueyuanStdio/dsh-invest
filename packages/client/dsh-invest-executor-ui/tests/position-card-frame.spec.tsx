@@ -136,6 +136,30 @@ it('surfaces leverage, margin and liquidation when the venue reports them', () =
   expect(html).toContain('+0.076%');
 });
 
+it.each(['dock', undefined] as const)('uses position margin and the separate account balance in %s', (variant) => {
+  const html = render({
+    ...(variant === undefined ? {} : { variant }),
+    position: { ...position, qty: '-2', notional: '-900', leverage: 10, margin: '85', unrealizedPnl: '17', marginMode: 'isolated' },
+    account: { ...account, leverage: 5, availableCash: '0', margin: '900', frozenCash: '10' },
+  });
+  expect(html).toContain('逐仓 10x');
+  expect(html).toContain('>85.00<');
+  expect(html).toContain('+20.00%');
+  expect(html).toMatch(/可开保证金 \(USDT\)<\/\w+><b>0.00<\/b>/);
+  expect(html).not.toContain('-900');
+});
+
+it('uses absolute exposure for shorts and only estimates available margin from complete account totals', () => {
+  const short = { ...position, qty: '-2', leverage: 10, notional: '-900' };
+  const totals = { ...account, equity: '1500', margin: '300', frozenCash: '15' };
+  const html = render({ position: short, account: totals });
+  expect(html).toContain('>90.00<');
+  expect(html).toContain('>≈ 1,185.00<');
+  expect(render({ position: short })).toMatch(/可开保证金 \(USDT\)<\/span><b>—<\/b>/);
+  expect(render({ position: short, account: { ...totals, marginMode: 'isolated' } })).not.toContain('1,185.00');
+  expect(render({ executor: { ...executor, kind: 'spot' }, account: totals })).not.toContain('可开保证金');
+});
+
 it('falls back to the account leverage and margin mode', () => {
   const html = render({ account: { ...account, leverage: 10, marginMode: 'isolated' } });
   expect(html).toContain('逐仓 10x');
@@ -145,7 +169,7 @@ it('falls back to the account leverage and margin mode', () => {
 it('uses the inverse market units instead of the settle currency for prices', () => {
   const inverse = render({
     executor: { ...executor, marketType: 'inverse-btc' },
-    account: { ...account, currency: 'BTC', equity: '1.5' },
+    account: { ...account, currency: 'BTC', equity: '1.5', availableCash: '0.01234567' },
     position: {
       executorId: executor.executorId, accountId: account.accountId, instrument: { venue: 'binance', ticker: 'BTCUSD_PERP' }, mode: 'paper',
       qty: '10', avg: '90000', mark: '95000', notional: '1000', unrealizedPnl: '0.0005',
@@ -156,6 +180,8 @@ it('uses the inverse market units instead of the settle currency for prices', ()
   expect(inverse).toContain('名义价值 (USD)');
   expect(inverse).toContain('开仓价格 (USD)');
   expect(inverse).toContain('保证金 (BTC)');
+  expect(inverse).toContain('可开保证金 (BTC)');
+  expect(inverse).toContain('0.01234567');
   expect(inverse).toContain('强平价格 (USD)');
   expect(inverse).toContain('80,000');
   // 1000 / 20 / 95000 = 0.000526 BTC。

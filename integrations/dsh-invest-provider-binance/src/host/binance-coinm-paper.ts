@@ -36,7 +36,7 @@ import type {
 } from 'dsh-invest';
 import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol, canonicalTradingTicker } from '../shared/market.ts';
 import {
-  paperCanFillWithoutBar, paperInstrumentOfFilters, paperMarginOf, paperPriceOf, paperRoundPrice, paperSizeOrder,
+  paperCanFillWithoutBar, paperInitialMargin, paperInstrumentOfFilters, paperMarginOf, paperPriceOf, paperRoundPrice, paperSizeOrder,
   type PaperMargin,
 } from './binance-paper-shared.ts';
 import { paperProtection } from './paper-protection.ts';
@@ -622,6 +622,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         // 反向合约的名义是 USD：张数 × 每张 USD 面值。
         notional: Math.abs(position.qty) * book.contractSize,
         leverage: position.leverage,
+        margin: paperInitialMargin(position.qty, position.avgPrice, position.leverage, book.contractSize),
       });
     }
     /*

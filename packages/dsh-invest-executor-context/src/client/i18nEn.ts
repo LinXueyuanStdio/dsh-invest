@@ -78,6 +78,8 @@ export const DICT_EN = {
   'executor.dynamics.positions.empty': 'No positions',
   'executor.dynamics.positions.emptyHint': 'Filled orders are grouped by instrument here.',
   'executor.dynamics.positions.qty': 'Qty',
+  'executor.dynamics.positions.margin': 'Position margin',
+  'executor.dynamics.positions.availableMargin': 'Available margin',
   'executor.dynamics.positions.avg': 'Avg',
   'executor.dynamics.positions.pnl': 'P&L',
   'executor.dynamics.positions.value': 'Value',

@@ -43,6 +43,21 @@ describe('交易动态页签', () => {
     tree.unmount();
   });
 
+  it('交易详情不展开明细也能看到杠杆、仓位占用和账户可开保证金', () => {
+    const base = singleCurrencyView();
+    const view = {
+      ...base,
+      accounts: [{ ...base.accounts[0]!, leverage: 5, availableCash: '128.25' }],
+      positions: [{ ...base.positions[0]!, leverage: 20, margin: '340' }],
+    };
+    const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} hub={createLocaleHub('zh')} embedded />);
+    const text = tree.query('[data-position]')?.textContent;
+    expect(text).toContain('20×');
+    expect(text).toContain('持仓保证金 340 USDT');
+    expect(text).toContain('可开保证金 128.25 USDT');
+    tree.unmount();
+  });
+
   it('持仓明细按需展开，只读展示 provider 注册的卡片', async () => {
     const hub = createLocaleHub('zh');
     const dispose = registerExecutorUi({

@@ -43,6 +43,7 @@ interface PositionCardCopy {
   readonly cost: string;
   readonly shares: string;
   readonly margin: string;
+  readonly availableMargin: string;
   readonly liquidation: string;
   readonly cross: string;
   readonly isolated: string;
@@ -60,7 +61,7 @@ interface PositionCardCopy {
 const ZH: PositionCardCopy = {
   long: '多头', short: '空头', hold: '持有',
   avg: '开仓价格', mark: '标记价格', value: '市值', notional: '名义价值', pnl: '未实现盈亏', share: '持仓占比', qty: '持仓数量', sellable: '可卖', today: '今日买入', sell: '卖出', cost: '成本', shares: '股',
-  margin: '保证金', liquidation: '强平价格', cross: '全仓', isolated: '逐仓',
+  margin: '保证金', availableMargin: '可开保证金', liquidation: '强平价格', cross: '全仓', isolated: '逐仓',
   roiOnMargin: '盈亏 / 保证金', roiOnCost: '盈亏 / 成本',
   marginHint: '按名义价值 ÷ 杠杆估算', marginHintInverse: '按名义价值 ÷ 杠杆 ÷ 标记价格估算',
   close: '平仓', protect: '保护单', openDetail: '打开标的详情', dash: '—',
@@ -69,7 +70,7 @@ const ZH: PositionCardCopy = {
 const EN: PositionCardCopy = {
   long: 'Long', short: 'Short', hold: 'Held',
   avg: 'Entry price', mark: 'Mark price', value: 'Value', notional: 'Notional', pnl: 'Unrealized PnL', share: 'Position share', qty: 'Position size', sellable: 'Sellable', today: 'Bought today', sell: 'Sell', cost: 'Cost', shares: 'shares',
-  margin: 'Margin', liquidation: 'Liquidation price', cross: 'Cross', isolated: 'Isolated',
+  margin: 'Margin', availableMargin: 'Available margin', liquidation: 'Liquidation price', cross: 'Cross', isolated: 'Isolated',
   roiOnMargin: 'PnL / margin', roiOnCost: 'PnL / cost',
   marginHint: 'Estimated as notional / leverage', marginHintInverse: 'Estimated as notional / leverage / mark',
   close: 'Close', protect: 'Protect', openDetail: 'Open instrument details', dash: '—',
@@ -80,7 +81,7 @@ function copyOf(locale: string | undefined): PositionCardCopy {
 }
 
 function numberOf(value: string | undefined): number | undefined {
-  if (value === undefined || value === '') return undefined;
+  if (value === undefined || value.trim() === '') return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
 }
@@ -124,6 +125,28 @@ function amountText(value: number, locale: string): string {
   return Math.abs(value) < 0.01 && value !== 0
     ? formatNumberText(value, locale, 6, 2)
     : formatNumberText(value, locale, 2, 2);
+}
+
+/** 共享持仓卡和交易详情摘要使用相同的保证金口径。可开额属于整个账户。 */
+export function positionMarginFacts({ position, account, executor }: Pick<PositionCardUiProps, 'position' | 'account' | 'executor'>) {
+  const leverage = position.leverage ?? account.leverage;
+  const marginMode = position.marginMode ?? account.marginMode;
+  const inverse = (position.instrument.market ?? executor.marketType)?.startsWith('inverse-');
+  const notional = numberOf(position.notional);
+  const price = inverse ? numberOf(position.mark) : 1;
+  const reported = numberOf(position.margin);
+  const margin = reported !== undefined && reported > 0 ? reported
+    : leverage !== undefined && leverage > 0 && notional !== undefined && notional !== 0 && price !== undefined && price > 0
+      ? Math.abs(notional) / leverage / price : undefined;
+  const available = numberOf(account.availableCash);
+  const equity = numberOf(account.equity ?? undefined);
+  const used = numberOf(account.margin);
+  const frozen = numberOf(account.frozenCash);
+  // 缺少分项不能把权益当作可用额，也不能只扣当前这一笔仓位。
+  const availableMargin = available ?? (marginMode !== 'isolated' && equity !== undefined
+    && used !== undefined && used >= 0 && frozen !== undefined && frozen >= 0
+    ? Math.max(0, equity - used - frozen) : undefined);
+  return { leverage, marginMode, margin, availableMargin, estimatedAvailable: available === undefined && availableMargin !== undefined };
 }
 
 /** 全仓/逐仓 + 杠杆；交易所按仓位给，缺了才用账户的出生事实。 */
@@ -174,7 +197,8 @@ function PositionCardFrameComponent({
   const today = numberOf(position.todayQty);
   const avg = numberOf(position.avg);
   const mark = numberOf(position.mark);
-  const notional = numberOf(position.notional);
+  const value = numberOf(position.notional);
+  const notional = executor.kind === 'perp' && value !== undefined ? Math.abs(value) : value;
   const pnl = numberOf(position.unrealizedPnl);
   const cost = avg !== undefined && qty !== undefined ? avg * Math.abs(qty) : undefined;
   const equity = numberOf(account.equity ?? undefined);
@@ -185,7 +209,7 @@ function PositionCardFrameComponent({
    * 价格与名义价值以 USD 计；线性永续两者都是 USDT。市场键是唯一稳定的来源，
    * 没写市场键的旧执行器才退回账户币种。
    */
-  const marketType = executor.marketType ?? '';
+  const marketType = position.instrument.market ?? executor.marketType ?? '';
   const inverse = marketType.startsWith('inverse-');
   const quoteOfMarket = marketType.startsWith('linear-')
     ? marketType.slice('linear-'.length).toUpperCase()
@@ -193,31 +217,25 @@ function PositionCardFrameComponent({
   const priceUnit = inverse ? 'USD' : quoteOfMarket ?? currency;
   const valueUnit = inverse ? 'USD' : priceUnit;
   const settleUnit = currency;
-  const leverage = position.leverage ?? account.leverage;
-  const marginMode = position.marginMode ?? account.marginMode;
+  const { leverage, marginMode, margin, availableMargin, estimatedAvailable } = positionMarginFacts({ position, account, executor });
   const liquidation = numberOf(position.liquidationPrice);
   const isPerp = executor.kind === 'perp';
   const cashEquity = !isPerp && sellable !== undefined;
-  /*
-   * 保证金是可算的：线性 = 名义价值 ÷ 杠杆；反向 = 名义价值 ÷ 杠杆 ÷ 标记价
-   * （名义在 USD，保证金以结算币计）。交易所的逐仓保证金可能含浮盈，这里只
-   * 按开仓保证金口径估算；交易所自己给了更准的值时才有必要改写这条。
-   */
-  const margin = leverage !== undefined && leverage > 0 && notional !== undefined
-    ? inverse
-      ? (mark !== undefined && mark > 0 ? notional / leverage / mark : undefined)
-      : notional / leverage
-    : undefined;
-  const marginBasis = margin !== undefined && margin > 0 ? margin : undefined;
+  const marginHint = position.margin !== undefined ? undefined : inverse ? copy.marginHintInverse : copy.marginHint;
   /*
    * 回报率跟卡片的主角走：衍生品按保证金（和交易所一致），现货/股票按成本。
    * 两者混用会让 20x 的仓看起来只有百分之几的收益。
    */
   const costBasis = inverse ? undefined : cost;
-  const roiBase = isPerp ? marginBasis ?? costBasis : cost;
-  const roi = pnl !== undefined && roiBase !== undefined && roiBase > 0 ? (pnl / roiBase) * 100 : undefined;
-  const roiOnMargin = isPerp && marginBasis !== undefined;
+  const roiBase = isPerp ? margin ?? costBasis : cost;
+  const marginReturn = isPerp ? numberOf(position.marginReturn) : undefined;
+  const roi = marginReturn !== undefined ? marginReturn * 100
+    : pnl !== undefined && roiBase !== undefined && roiBase > 0 ? (pnl / roiBase) * 100 : undefined;
+  const roiOnMargin = isPerp && (margin !== undefined || marginReturn !== undefined);
   const marginUnit = inverse ? settleUnit : priceUnit;
+  const marginText = (amount: number | undefined) => amount === undefined ? copy.dash
+    : inverse ? formatNumberText(amount, locale, 8, 2) : amountText(amount, locale);
+  const availableText = `${estimatedAvailable ? '≈ ' : ''}${marginText(availableMargin)}`;
   const qtyUnit = quantityUnit === 'shares' ? copy.shares : undefined;
   /*
    * 持仓占比 = 名义价值 / 权益。反向合约的两边不同量纲（名义 USD、权益结算币），
@@ -294,16 +312,17 @@ function PositionCardFrameComponent({
           <div><small>{withUnit(copy.avg, priceUnit)}</small><b title={position.avg}>{avg === undefined ? position.avg || copy.dash : formatNumberText(avg, locale)}</b></div>
           <div><small>{withUnit(copy.mark, priceUnit)}</small><b>{mark === undefined ? copy.dash : formatNumberText(mark, locale)}</b></div>
         </div>
+        {isPerp ? (
+          <div className="dsh-invest-executor-row-grid" onClick={onCardClick}>
+            <div><small>{withUnit(copy.margin, marginUnit)}</small><b title={marginHint}>{marginText(margin)}</b></div>
+            <div><small>{withUnit(copy.availableMargin, settleUnit)}</small><b>{availableText}</b></div>
+          </div>
+        ) : null}
         <DockRowFooter locale={locale} actions={actions} summary={<>{isPerp ? copy.notional : copy.value} <b>{notional === undefined ? copy.dash : formatNumberText(notional, locale, 2, 2)} {valueUnit}</b></>}>
           <div className="dsh-invest-executor-row-grid">
             {showCost ? <div><small>{withUnit(copy.cost, currency)}</small><b>{cost === undefined ? copy.dash : amountText(cost, locale)}</b></div> : null}
             {cashEquity ? <div><small>{withUnit(copy.today, qtyUnit)}</small><b>{today === undefined ? copy.dash : formatNumberText(today, locale)}</b></div> : null}
-            {isPerp ? (
-              <>
-                <div><small>{withUnit(copy.margin, marginUnit)}</small><b title={inverse ? copy.marginHintInverse : copy.marginHint}>{margin === undefined ? copy.dash : amountText(margin, locale)}</b></div>
-                <div><small>{withUnit(copy.liquidation, priceUnit)}</small><b>{liquidation === undefined ? copy.dash : formatNumberText(liquidation, locale)}</b></div>
-              </>
-            ) : null}
+            {isPerp ? <div><small>{withUnit(copy.liquidation, priceUnit)}</small><b>{liquidation === undefined ? copy.dash : formatNumberText(liquidation, locale)}</b></div> : null}
             {inverse ? null : <div><small>{copy.share}</small><b>{ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b></div>}
           </div>
         </DockRowFooter>
@@ -372,12 +391,12 @@ function PositionCardFrameComponent({
         {isPerp ? (
           <div className="dsh-invest-executor-pos-cell">
             <span className="dsh-invest-executor-pos-label">{withUnit(copy.margin, marginUnit)}</span>
-            <b title={inverse ? copy.marginHintInverse : copy.marginHint}>{margin === undefined ? copy.dash : amountText(margin, locale)}</b>
+            <b title={marginHint}>{marginText(margin)}</b>
           </div>
         ) : null}
         <div className={cashEquity ? 'dsh-invest-executor-pos-cell' : 'dsh-invest-executor-pos-cell dsh-invest-executor-pos-end'}>
-          <span className="dsh-invest-executor-pos-label">{copy.share}</span>
-          <b>{ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b>
+          <span className="dsh-invest-executor-pos-label">{isPerp ? withUnit(copy.availableMargin, settleUnit) : copy.share}</span>
+          <b>{isPerp ? availableText : ratio === undefined ? copy.dash : `${ratio.toFixed(1)}%`}</b>
         </div>
         <div className="dsh-invest-executor-pos-cell">
           <span className="dsh-invest-executor-pos-label">{withUnit(copy.avg, priceUnit)}</span>
@@ -400,6 +419,7 @@ function PositionCardFrameComponent({
             <span className="dsh-invest-executor-pos-account" title={copy.cost}>
               {copy.cost} {cost === undefined ? copy.dash : amountText(cost, locale)}
               {cost === undefined || currency === undefined ? null : ` ${currency}`}
+              {isPerp && ratio !== undefined ? ` · ${copy.share} ${ratio.toFixed(1)}%` : null}
             </span>
           ) : null}
           {actions}
@@ -421,6 +441,8 @@ function samePosition(left: PositionCardUiProps['position'], right: PositionCard
     && left.notional === right.notional
     && left.liquidationPrice === right.liquidationPrice
     && left.leverage === right.leverage
+    && left.margin === right.margin
+    && left.marginReturn === right.marginReturn
     && left.marginMode === right.marginMode
     && left.sellable === right.sellable
     && left.todayQty === right.todayQty;
@@ -436,6 +458,9 @@ function sameFrame(prev: PositionCardFrameProps, next: PositionCardFrameProps): 
     && prev.account.label === next.account.label
     && prev.account.currency === next.account.currency
     && prev.account.equity === next.account.equity
+    && prev.account.availableCash === next.account.availableCash
+    && prev.account.margin === next.account.margin
+    && prev.account.frozenCash === next.account.frozenCash
     && prev.account.leverage === next.account.leverage
     && prev.account.marginMode === next.account.marginMode
     && prev.executor.marketType === next.executor.marketType

@@ -129,8 +129,9 @@ describe('Binance paper 执行器', () => {
     expect(snapshot.equity).toBeCloseTo(999.7, 10);
     expect(snapshot.positions).toEqual([{
       instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
-      qty: 0.01, avgPrice: 60_000, markPrice: 60_000, notional: 600, leverage: 5,
+      qty: 0.01, avgPrice: 60_000, markPrice: 60_000, notional: 600, leverage: 5, margin: 120,
     }]);
+    expect(snapshot.availableCash).toBeCloseTo(879.7);
   });
 
   it('市价按线上 bar 收盘价成交；没有 bar 时市价按参考价、限价拒绝', async () => {

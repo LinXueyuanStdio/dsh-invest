@@ -741,6 +741,8 @@ export interface HoldingView {
   readonly liquidationPrice?: number;
   /** 这个仓位当前的杠杆倍数（衍生品）。 */
   readonly leverage?: number;
+  /** 仓位占用的初始保证金，按结算币，不含挂单。 */
+  readonly margin?: number;
   /** 这个仓位的保证金模式（衍生品）。 */
   readonly marginMode?: 'cross' | 'isolated';
 }

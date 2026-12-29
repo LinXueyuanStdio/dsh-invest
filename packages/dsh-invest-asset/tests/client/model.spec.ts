@@ -315,6 +315,19 @@ describe('quoteRowsOf / viewsWithMarks', () => {
     ]);
   });
 
+  it('币本位刷新报价保留美元面值、账户可开额与仓位占用，用结算币重估盈亏', () => {
+    const instrument = { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' };
+    const [view] = viewsWithMarks([{
+      ...ACCOUNT_WIRE, equity: 1, availableCash: 0.5, unrealizedPnl: 0,
+      positions: [{ instrument, qty: -2, avgPrice: 50_000, markPrice: 50_000, notional: -200,
+        unrealizedPnl: 0, weight: -0.004, leverage: 4, margin: 0.001 }],
+    }], new Map([[instrumentRefKey(instrument), 62_500]]));
+    expect(view?.positions[0]).toMatchObject({ notional: -200, leverage: 4, margin: 0.001 });
+    expect(view?.availableCash).toBe(0.5);
+    expect(view?.unrealizedPnl).toBeCloseTo(-0.0008, 10);
+    expect(view?.equity).toBeCloseTo(0.9992, 10);
+  });
+
   it('按标记价重估名义价值、盈亏、敞口、权重与权益', () => {
     const views = viewsWithMarks([account], new Map([
       [instrumentRefKey({ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }), 70_000],

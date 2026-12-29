@@ -114,6 +114,7 @@ export function bookSnapshotOf(
       readonly notional?: unknown;
       readonly liquidationPrice?: unknown;
       readonly leverage?: unknown;
+      readonly margin?: unknown;
       readonly marginMode?: unknown;
       readonly sellableQty?: unknown;
       readonly todayQty?: unknown;
@@ -141,6 +142,7 @@ export function bookSnapshotOf(
     notional?: number;
     liquidationPrice?: number;
     leverage?: number;
+    margin?: number;
     marginMode?: 'cross' | 'isolated';
   }>;
   readonly balances: {
@@ -168,6 +170,7 @@ export function bookSnapshotOf(
     notional?: number;
     liquidationPrice?: number;
     leverage?: number;
+    margin?: number;
     marginMode?: 'cross' | 'isolated';
   }> = [];
   for (const position of Array.isArray(snapshot.positions) ? snapshot.positions : []) {
@@ -183,6 +186,7 @@ export function bookSnapshotOf(
     const notional = finiteOf(position.notional) ?? (mark === undefined || (instrument.market ?? marketType)?.startsWith('inverse-') ? undefined : qty * mark);
     const liquidationPrice = finiteOf(position.liquidationPrice);
     const leverage = finiteOf(position.leverage);
+    const positionMargin = finiteOf(position.margin);
     const sellable = finiteOf(position.sellableQty);
     const today = finiteOf(position.todayQty);
     const frozen = finiteOf(position.frozenQty);
@@ -193,9 +197,10 @@ export function bookSnapshotOf(
       instrument, qty, avg,
       ...(mark === undefined ? {} : { mark }),
       ...(notional === undefined ? {} : { notional }),
-      // 交易所已经给出了这三项，投影层是不透明 JSON；这里丢掉就等于永远补不回来。
+      // 仓位的风险字段随快照保存，不能用账户汇总代替。
       ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice }),
       ...(leverage === undefined || leverage <= 0 ? {} : { leverage }),
+      ...(positionMargin === undefined || positionMargin <= 0 ? {} : { margin: positionMargin }),
       ...(marginMode === undefined ? {} : { marginMode }),
       ...(sellable === undefined ? {} : { sellable: Math.max(0, sellable) }),
       ...(today === undefined ? {} : { today: Math.max(0, today) }),

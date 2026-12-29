@@ -54,7 +54,7 @@ import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue } from './approval-queue.ts';
 import type { CollectionStore } from './collection-store.ts';
 import { createTradingStores, type TradingStores } from './trading-stores.ts';
-import { createExecutorRegistry, type ExecutorRegistry, type TradingExecutor } from './executors.ts';
+import { createExecutorRegistry, type ExecutorRegistry, type TradingAccountSnapshot, type TradingExecutor } from './executors.ts';
 import { executorIdentityOf } from './executor-host.ts';
 import { createFileStore, type FileStore } from './file-store.ts';
 import { replayFills } from './fill-replay.ts';
@@ -183,6 +183,7 @@ export interface ExecutorProjection {
     readonly mark?: string;
     readonly notional?: string;
     readonly liquidationPrice?: string;
+    readonly margin?: string;
     readonly leverage?: number;
     readonly marginMode?: 'cross' | 'isolated';
   }[];
@@ -705,13 +706,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     readonly losses: number;
   }
 
-  interface AccountSnapshot {
-    readonly cash: number;
-    readonly positions: readonly HoldingView[];
-    /** 衍生品账户的权益;缺省时按 `cash + Σ notional` 汇总(现货口径)。 */
-    readonly equity?: number;
-  }
-
   /** provider 的凭据地址：受管账户与它派生自的连接共用一把钥匙。 */
   function credentialTargetOf(account: TradingAccount): CredentialTarget {
     return {
@@ -743,7 +737,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    * 当前账本（活动 Executor Session，全部停止时是最近一条）。没有任何 Executor Session 的 paper 账户就是
    * 「起始资金 + 空仓」。
    */
-  async function snapshotOf(account: TradingAccount, explicit?: ExecutorSession): Promise<AccountSnapshot> {
+  async function snapshotOf(account: TradingAccount, explicit?: ExecutorSession): Promise<TradingAccountSnapshot> {
     const executor = executors.get(account.executorId);
     /*
      * 执行器自己按 Executor Session 记账时（paper），点名了哪条 Executor Session 就问它哪一条：
@@ -1630,6 +1624,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const identity = executorIdentityOf(executors, account.executorId);
         // 场所快照的持仓同样可能不带场所;补上它,组合视图的 id 才可被行情/图表直接用。
         const qualifiedPositions = snapshot.positions.map((position) => ({
+          ...(identity?.kind === 'perp' && account.leverage !== undefined ? { leverage: account.leverage } : {}),
+          ...(identity?.kind === 'perp' && account.marginMode !== undefined ? { marginMode: account.marginMode } : {}),
           ...position,
           instrument: withVenue(position.instrument, identity?.venue),
         }));
@@ -1652,6 +1648,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           label: account.label,
           asOf: at,
           cash: snapshot.cash,
+          ...(snapshot.availableCash === undefined ? {} : { availableCash: snapshot.availableCash }),
           equity: snapshot.equity ?? snapshot.cash + positionsValue,
           positions: qualifiedPositions,
           realizedPnl,
@@ -1829,6 +1826,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             const markPrice = position.mark === undefined ? avgPrice : Number(position.mark);
             const notional = position.notional === undefined ? qty * markPrice : Number(position.notional);
             const liquidationPrice = position.liquidationPrice === undefined ? undefined : Number(position.liquidationPrice);
+            const margin = Number(position.margin);
             return {
               instrument: position.instrument,
               qty,
@@ -1836,6 +1834,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               markPrice: Number.isFinite(markPrice) ? markPrice : avgPrice,
               notional: Number.isFinite(notional) ? notional : 0,
               ...(liquidationPrice === undefined || !Number.isFinite(liquidationPrice) ? {} : { liquidationPrice }),
+              ...(Number.isFinite(margin) && margin > 0 ? { margin } : {}),
               ...(position.leverage === undefined ? {} : { leverage: position.leverage }),
               ...(position.marginMode === undefined ? {} : { marginMode: position.marginMode }),
             };

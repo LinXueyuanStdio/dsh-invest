@@ -1,4 +1,4 @@
-import { formatNumberText, resolveExecutorUi, type ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
+import { formatNumberText, positionMarginFacts, resolveExecutorUi, type ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
 import { useMemo, useState, type ReactElement } from 'react';
 import { formatMoney, formatPct, formatSigned } from '../format.ts';
 import type { LocaleId, Translate } from '../i18n.ts';
@@ -26,6 +26,9 @@ function PositionLine({ row, view, t, locale, onOpenInstrument, color }: Portfol
   const executor = view.executors.find((entry) => entry.executorId === position.executorId && entry.accountId === row.accountId);
   const account = view.accounts.find((entry) => entry.accountId === position.accountId);
   const Card = executor === undefined ? undefined : resolveExecutorUi(executor.pluginId, executor.kind)?.PositionCard;
+  const facts = executor?.kind === 'perp' && account !== undefined
+    ? positionMarginFacts({ position, executor, account }) : undefined;
+  const leverage = facts?.leverage ?? position.leverage;
   const number = (value: string | undefined) => formatNumberText(value, locale) || '—';
   const identity = <>{symbol.name}{symbol.code === undefined ? null : <small>{symbol.code}</small>}</>;
   return (
@@ -43,7 +46,7 @@ function PositionLine({ row, view, t, locale, onOpenInstrument, color }: Portfol
         <div data-field="qty">
           <small>{t('executor.dynamics.positions.qty')}</small>
           {number(position.qty)}
-          <small>{side === null ? null : t(`executor.dynamics.positions.${side}`)} {position.leverage === undefined ? null : `${position.leverage}×`}</small>
+          <small>{side === null ? null : t(`executor.dynamics.positions.${side}`)} {leverage === undefined ? null : `${leverage}×`}</small>
         </div>
         <div data-field="mark">
           <small>{t('executor.dynamics.positions.mark')}</small>
@@ -72,6 +75,12 @@ function PositionLine({ row, view, t, locale, onOpenInstrument, color }: Portfol
             </button>
           )}
         </div>
+        {facts === undefined || (facts.margin === undefined && facts.availableMargin === undefined) ? null : (
+          <small className="dsh-invest-executor-context-margin">
+            <span>{t('executor.dynamics.positions.margin')} {formatNumberText(facts.margin, locale) || '—'} {row.currency}</span>
+            <span>{t('executor.dynamics.positions.availableMargin')} {facts.estimatedAvailable ? '≈ ' : ''}{formatNumberText(facts.availableMargin, locale) || '—'} {row.currency}</span>
+          </small>
+        )}
       </div>
       {expanded && Card !== undefined && executor !== undefined && account !== undefined ? (
         <Card t={Object.assign((...args: Parameters<Translate>) => t(...args), { locale })} executor={executor} account={account} position={position}

@@ -33,7 +33,7 @@ import type {
 } from 'dsh-invest';
 import { canonicalSymbolOf, canonicalTradingTicker, LINEAR_MARKET, upstreamTickerOf } from '../shared/market.ts';
 import {
-  paperCanFillWithoutBar, paperInstrumentOfFilters, paperMarginOf, paperPriceOf, paperRoundPrice, paperSizeOrder,
+  paperCanFillWithoutBar, paperInitialMargin, paperInstrumentOfFilters, paperMarginOf, paperPriceOf, paperRoundPrice, paperSizeOrder,
   type PaperMargin,
 } from './binance-paper-shared.ts';
 import { paperProtection } from './paper-protection.ts';
@@ -621,6 +621,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         markPrice: mark,
         notional,
         leverage: position.leverage,
+        margin: paperInitialMargin(position.qty, position.avgPrice, position.leverage),
       });
     }
     /*

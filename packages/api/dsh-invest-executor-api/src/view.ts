@@ -65,7 +65,7 @@ export interface AccountView {
   readonly currency: string | null;
   /** 现金账户的现金。 */
   readonly cash?: string;
-  /** 现金账户的可用现金（扣掉挂单冻结）。 */
+  /** 现金账户的可用现金，合约账户的可开保证金，已扣挂单冻结。 */
   readonly availableCash?: string;
   /** 购买力（券商口径，可能含融资额度；不等于可用现金）。 */
   readonly buyingPower?: string;
@@ -197,7 +197,7 @@ export interface PositionView {
    * 0 也不写（Binance 用 0 表示「没有强平风险」）。
    */
   readonly liquidationPrice?: string;
-  /** 这个仓位的杠杆倍数；执行器没给就缺席，不要用账户的 maxLeverage 冒充。 */
+  /** 优先使用仓位杠杆，缺失时用永续账户明确配置的倍数，不使用 maxLeverage。 */
   readonly leverage?: number;
   /** 这个仓位的保证金模式；没有就沿用账户级 header。 */
   readonly marginMode?: 'cross' | 'isolated';
@@ -732,7 +732,11 @@ function bookOf(
         ? (reported === 0 ? undefined : reported)
         : reported ?? (qty === undefined || mark === undefined || mark <= 0 ? undefined : numberField(qty * mark));
       const liquidationPrice = numberField(position['liquidationPrice']);
-      const leverage = numberField(position['leverage']);
+      const reportedLeverage = numberField(position['leverage']);
+      const leverage = reportedLeverage !== undefined && reportedLeverage > 0
+        ? reportedLeverage : account.kind === 'perp' ? account.leverage : undefined;
+      const reportedMargin = numberField(position['margin']);
+      const margin = reportedMargin !== undefined && reportedMargin > 0 ? reportedMargin : undefined;
       const valuation = qty !== undefined && avg !== undefined && mark !== undefined
         ? positionValuationOf({
           instrument: { ...instrument, ...(market === undefined ? {} : { market }) },
@@ -741,8 +745,10 @@ function bookOf(
           mark,
           ...(notional === undefined ? {} : { notional }),
           ...(leverage === undefined ? {} : { leverage }),
+          ...(margin === undefined ? {} : { margin }),
         })
         : {};
+      const positionMargin = margin ?? valuation.margin;
       const unrealized = numberField(valuation.unrealizedPnl);
       const sellable = numberField(position['sellable']);
       const todayQty = numberField(position['today']);
@@ -764,7 +770,7 @@ function bookOf(
         ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice: String(liquidationPrice) }),
         ...(leverage === undefined || leverage <= 0 ? {} : { leverage }),
         ...(marginMode === undefined ? {} : { marginMode }),
-        ...(valuation.margin === undefined ? {} : { margin: String(valuation.margin) }),
+        ...(positionMargin === undefined ? {} : { margin: decimalOf(positionMargin) }),
         ...(valuation.marginReturn === undefined ? {} : { marginReturn: String(valuation.marginReturn) }),
         ...(sellable === undefined ? {} : { sellable: String(Math.max(0, sellable)) }),
         ...(todayQty === undefined ? {} : { todayQty: String(Math.max(0, todayQty)) }),
