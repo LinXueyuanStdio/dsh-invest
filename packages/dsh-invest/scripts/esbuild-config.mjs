@@ -69,6 +69,19 @@ export const define = {
 export const CLIENT_EXTERNAL = ['react', 'react-dom', 'react-dom/*', 'react/jsx-runtime', '@deepseek-ai/*'];
 
 /**
+ * Provider 的 host 产物只允许从核心的公开身份入口读取纯函数。
+ * 模拟盘公共库也会引入该入口，仍须检查同一产物里的其他导入。
+ * @param {string} source 打包后的 host 代码。
+ */
+export function forbiddenProviderCoreImport(source) {
+  const imports = /(?:from\s+|(?:require|import)\(\s*|import\s+)["'](dsh-invest(?:\/[^"']*)?)["']/g;
+  for (const [, specifier] of source.matchAll(imports)) {
+    if (specifier !== 'dsh-invest/identity') return specifier;
+  }
+  return undefined;
+}
+
+/**
  * 浏览器半的 banner/footer:把产物包成宿主 __ModuleLoader__ 认的 CJS factory。
  *
  * 包名是**参数**而不是从本包清单读的:子插件(dsh-invest-pine)也走这同一个 factory

@@ -13,6 +13,7 @@ import {
   CLIENT_EXTERNAL,
   CLIENT_FOOTER,
   clientBanner,
+  forbiddenProviderCoreImport,
 } from '../../../packages/dsh-invest/scripts/esbuild-config.mjs';
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -75,11 +76,8 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
   problems.push('package.json 的 files 里出现了 *.map —— sourcemap 不该进 npm 包');
 }
 
-// 核心只能是类型依赖:产物里不该出现运行期的 dsh-invest(含副作用 import)。
-const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
-if (CORE_IMPORT.test(indexJs)) {
-  problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`（例外：identity / testing）。');
-}
+const forbiddenImport = forbiddenProviderCoreImport(indexJs);
+if (forbiddenImport) problems.push(`lib/index.js 运行期导入了 ${forbiddenImport}，只允许 dsh-invest/identity。`);
 
 // 核心被打进来的证据(说明符会随 bundle 消失,所以查运行期字符串)。
 for (const marker of ['ROUTE_PREFIX', 'createInvestHandler', 'LIFECYCLE_STAGES', 'dsh-invest-root']) {
@@ -96,5 +94,5 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   const size = `${Math.round(Buffer.byteLength(indexJs) / 1024)}KB`;
-  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;零运行期依赖。`);
+  console.log(`${pkg.name}: lib/index.js (${size}) 构建及依赖自检通过。`);
 }

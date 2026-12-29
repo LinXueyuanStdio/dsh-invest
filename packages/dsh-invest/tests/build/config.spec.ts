@@ -18,6 +18,7 @@ interface EsbuildConfigLike {
 }
 
 interface BuildConfig {
+  forbiddenProviderCoreImport: (source: string) => string | undefined;
   CLIENT_EXTERNAL: string[];
   CLIENT_FOOTER: string;
   CLIENT_BUILD: EsbuildConfigLike;
@@ -58,6 +59,23 @@ const EXPECTED_EXTERNAL = [
   'react/jsx-runtime',
   '@deepseek-ai/*',
 ];
+
+describe('Provider host 运行期导入', () => {
+  const identity = 'import { fundIsT0 } from "dsh-invest/identity";';
+
+  it('允许公共身份入口和独立共享包', () => {
+    expect(config.forbiddenProviderCoreImport(identity + 'import "dsh-invest-shared";')).toBeUndefined();
+  });
+
+  it.each([
+    ['import "dsh-invest"', 'dsh-invest'],
+    ["require('dsh-invest/client')", 'dsh-invest/client'],
+    ['import("dsh-invest/testing")', 'dsh-invest/testing'],
+    ['export * from "dsh-invest/identity/private"', 'dsh-invest/identity/private'],
+  ])('身份入口之后仍拦截 %s', (source, specifier) => {
+    expect(config.forbiddenProviderCoreImport(identity + source)).toBe(specifier);
+  });
+});
 
 describe('CLIENT_EXTERNAL', () => {
   it('核心导出完整的一份 externals,顺序稳定', () => {
