@@ -1,10 +1,15 @@
 import type { ActionCall, OwnAction, PendingExecutorEvent } from 'dsh-invest-executor';
-import type { MuxHandle, MuxOpener } from '../mux/server.ts';
+import { barTimeOf, takeClosedBar, type BarCloseState } from '../mux/bar-close.ts';
+import type { MuxHandle, MuxOpener, MuxSink } from '../mux/server.ts';
 import { isKindId } from '../../shared/mux/wire.ts';
 
 import { MARKET_KIND_IDS } from '../mux/kinds/market.ts';
 
 const publicKinds: ReadonlySet<string> = new Set(MARKET_KIND_IDS);
+
+export function marketSubscriptionId(executorSessionId: string, actionId: string) {
+  return 'market:' + executorSessionId + ':' + actionId;
+}
 
 interface Owner {
   executorSessionId: string;
@@ -42,7 +47,9 @@ export function createStrategyMarket(workspace: string, open: MuxOpener,
       const key = args['key'];
       if (call.name !== 'subscribe' || typeof kind !== 'string' || !isKindId(kind) || !publicKinds.has(kind)
         || !key || typeof key !== 'object' || Array.isArray(key) || 'credential' in key) return reject('unsupported');
-      const subscriptionId = 'market:' + executorSessionId + ':' + call.actionId;
+      const closedOnly = kind === 'bars' && 'closedOnly' in key && key.closedOnly === true;
+      const bar: BarCloseState<{ payload: unknown; meta?: Parameters<MuxSink['push']>[1] }> = {};
+      const subscriptionId = marketSubscriptionId(executorSessionId, call.actionId);
       if (active.has(subscriptionId) || active.size >= 256) return reject('subscription-limit');
       const controller = new AbortController();
       let handle: MuxHandle | undefined;
@@ -85,7 +92,16 @@ export function createStrategyMarket(workspace: string, open: MuxOpener,
       }
       try {
         handle = await open({ workspace, kind, key, signal: controller.signal, sink: {
-          push: (payload, meta) => push({ payload, ...(meta && { meta }) }),
+          // Filter per downstream consumer. The shared subscription still delivers intrabar updates.
+          push(payload, meta) {
+            const frame = { payload, ...(meta && { meta }) };
+            if (!closedOnly) return push(frame);
+            const time = barTimeOf(payload);
+            if (time === undefined) return meta?.closed ? push(frame) : true;
+            const ready = takeClosedBar(bar, time, frame, meta?.closed === true);
+            if (!ready || ready === 'coalesced') return true;
+            return ready.meta?.closed ? push(ready) : push({ ...ready, meta: { ...ready.meta, inferredClose: true } });
+          },
           error: code => { push({ code }); }, status: status => { push({ status }); },
         } });
         if (controller.signal.aborted) {

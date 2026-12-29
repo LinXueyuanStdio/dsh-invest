@@ -35,12 +35,15 @@ describe('binance apply', () => {
   it('注册 24h ticker dataset 与首页加密两榜', () => {
     const fake = host();
     apply(fake.ctx);
-    expect(fake.datasets.map((one) => one.id)).toContain(BINANCE_TOP_TICKERS_DATASET);
+    expect(fake.datasets.map(one => one.id)).toEqual(expect.arrayContaining([
+      BINANCE_TOP_TICKERS_DATASET, 'binance:usdm-public', 'binance:usdm-testnet',
+    ]));
+    const rankings = fake.bindings.filter(one => one.scene.startsWith('home:ranking:'));
     // 成交额与涨幅两榜：涨幅榜的市值列 Binance 没有，消费端会按实际数据隐藏。
-    expect(fake.bindings.map((one) => one.scene)).toEqual([
+    expect(rankings.map((one) => one.scene)).toEqual([
       'home:ranking:dsh-invest-home.crypto-volume',
       'home:ranking:dsh-invest-home.crypto-gainers',
     ]);
-    expect(fake.bindings.every((one) => one.source === BINANCE_TOP_TICKERS_DATASET)).toBe(true);
+    expect(rankings.every((one) => one.source === BINANCE_TOP_TICKERS_DATASET)).toBe(true);
   });
 });

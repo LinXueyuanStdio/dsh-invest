@@ -100,7 +100,7 @@ try {
   await request('/actions', { actor: 'agent' }, { expected: 403 });
   await request('/actions', { cwd: host.workspace }, { expected: 403 });
   assert((await cli('link', { strategy: strategy('s2') })).ok);
-  assert.equal((await cli('snapshot', { detail: 'full' })).strategies.length, 2);
+  assert.equal((await cli('read_snapshot', { detail: 'full' })).strategies.length, 2);
   const frames = [];
   socket = new WebSocket(host.origin.replace(/^http/, 'ws') + '/dsh-invest/mux', { ...(tls && { localAddress: '127.0.0.2' }), headers: { authorization: 'Bearer ' + key } });
   socket.on('message', raw => frames.push(JSON.parse(String(raw))));
@@ -127,8 +127,8 @@ try {
   assert.equal(page.items[0].quoteVolume, 600);
   assert.equal(page.items[0].takerBuyQuoteVolume, 0);
   const accountId = 'paper-a';
-  assert.equal((await cli('market', { accountId, query: { kind: 'instruments' } })).items[0].minNotional, 5);
-  assert.equal((await call('market', { accountId, query: { kind: 'marks' } })).items[0].price, 60000);
+  assert.equal((await cli('read_market', { accountId, query: { kind: 'instruments' } })).items[0].minNotional, 5);
+  assert.equal((await call('read_market', { accountId, query: { kind: 'marks' } })).items[0].price, 60000);
   assert.equal((await request(marketPath({ kind: 'fundingIntervals' }))).items[0].intervalMs, 28800000);
   assert.equal((await request(marketPath({ kind: 'funding', ticker: 'BTCUSDT' }))).items[0].rate, -0.0001);
   assert((await request(marketPath({ kind: 'time' }))).time > 0);
@@ -140,7 +140,7 @@ try {
   assert((await cli('report', { report: { kind: 'status', summary: 'ready' } })).ok);
   assert((await call('report', { report: { kind: 'metric', summary: 'latency', metrics: [{ name: 'delay', value: 7, unit: 'ms' }] } })).ok);
   send({ ch: 'sub', id: 'exec-view:1', kind: 'exec-view', key: { sessionId: executorSessionId } });
-  const view = await call('snapshot', { detail: 'full' });
+  const view = await call('read_snapshot', { detail: 'full' });
   assert.equal(view.strategies.length, 2);
   assert.deepEqual(view.strategyReports.map(row => [row.strategySessionId, row.kind]), [
     ['s1', 'metric'], ['s2', 'status'], ['s1', 'decision'],
@@ -168,8 +168,8 @@ try {
     return snapshot.fills.length === 3 && snapshot.inbox.some(row => row.actionId === 'too-large' && row.result === 'rejected') && snapshot;
   }, 'three fills and rejection');
   assert.equal(final.inbox.find(row => row.actionId === 'cli-1').strategySessionId, 's2');
-  assert.equal((await call('orders', { accountId: 'paper-a', clientOrderId: 'ws-1' })).items.length, 1);
-  assert.equal((await cli('fills', { accountId: 'paper-a' })).items.length, 3);
+  assert.equal((await call('list_orders', { accountId: 'paper-a', clientOrderId: 'ws-1' })).items.length, 1);
+  assert.equal((await cli('list_fills', { accountId: 'paper-a' })).items.length, 3);
   assert(frames.some(frame => frame.ch === 'frame'), JSON.stringify(frames.map(frame => frame.ch)));
   const agentSessionId = 'agent-one';
   await host.action('executor.link', { executorSessionId, agentSessionId });
@@ -203,10 +203,10 @@ try {
   await until(async () => (await request('/inbox?status=settled&limit=1')).items[0]?.actionId === 'stop-prices', 'latest receipt');
   await request('/unlink', declaration);
   await request('/report', { report: decision }, { expected: 403 });
-  assert.deepEqual((await cli('snapshot', { detail: 'full' })).strategyReports.map(row => row.strategySessionId), ['s2']);
+  assert.deepEqual((await cli('read_snapshot', { detail: 'full' })).strategyReports.map(row => row.strategySessionId), ['s2']);
   await request('/link', declaration, { expected: 409 });
   await request('', undefined, { expected: 403 });
-  assert.equal((await cli('snapshot', { detail: 'full' })).strategies.length, 1);
+  assert.equal((await cli('read_snapshot', { detail: 'full' })).strategies.length, 1);
   await until(() => socket.readyState === WebSocket.CLOSED, 'unlink');
   socket = new WebSocket(host.origin.replace(/^http/, 'ws') + '/dsh-invest/mux', { ...(tls && { localAddress: '127.0.0.2' }), headers: { authorization: 'Bearer ' + key } });
   frames.length = 0;

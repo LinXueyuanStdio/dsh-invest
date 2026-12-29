@@ -39,6 +39,10 @@ function matcherOf(market: MarketDecl): (ticker: string, context?: SymbolMatchCo
 
 /** `Bar` → 旧 `FeedBar`（`eventTime` → `time`）。 */
 function feedBarOf(bar: {
+  readonly closeTime?: number;
+  readonly trades?: number;
+  readonly takerBuyVolume?: number;
+  readonly takerBuyQuoteVolume?: number;
   readonly eventTime: number;
   readonly open: number;
   readonly high: number;
@@ -53,6 +57,10 @@ function feedBarOf(bar: {
     high: bar.high,
     low: bar.low,
     close: bar.close,
+    ...(bar.closeTime === undefined ? {} : { closeTime: bar.closeTime }),
+    ...(bar.trades === undefined ? {} : { trades: bar.trades }),
+    ...(bar.takerBuyVolume === undefined ? {} : { takerBuyVolume: bar.takerBuyVolume }),
+    ...(bar.takerBuyQuoteVolume === undefined ? {} : { takerBuyQuoteVolume: bar.takerBuyQuoteVolume }),
     ...(bar.volume === undefined ? {} : { volume: bar.volume }),
     ...(bar.amount === undefined ? {} : { quoteVolume: bar.amount }),
   };

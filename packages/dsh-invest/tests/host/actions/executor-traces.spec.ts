@@ -11,7 +11,8 @@ import { createInvestHandler } from '../../../src/index.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
 import type { ActionTrace } from '../../../src/host/actions/catalog.ts';
-import { executorCall, executorHttp, type ExecutorAccess } from '../../../src/host/trading/executor-access.ts';
+import { FeedError } from '../../../src/host/feed/index.ts';
+import { accessFailure, executorCall, executorHttp, type ExecutorAccess } from '../../../src/host/trading/executor-access.ts';
 import { attachExecutorSocket } from '../../../src/host/trading/executor-socket.ts';
 
 const strategy = { kind: 'strategy', strategySessionId: 'same', strategyId: 'trend', version: '1', expectedMode: 'paper' };
@@ -75,9 +76,16 @@ async function fixture() {
   return { access, source, read, writer };
 }
 
+it('distinguishes market failures from invalid strategy input without forwarding provider details', () => {
+  for (const [code, status] of [['rate-limited', 429], ['not-covered', 422], ['upstream-error', 503]] as const) {
+    const failure = accessFailure(new FeedError(code, 'private-provider-detail'));
+    expect(failure).toMatchObject({ status, code, message: code });
+  }
+});
+
 it('filters before limiting, isolates workspaces, executor targets and same-named callers', async () => {
   const { access, source, read } = await fixture();
-  const entry = { action: 'executor.market', meta: false, at: 1, ms: 1, outcome: 'ok', argKeys: [] } as const;
+  const entry = { action: 'executor.read_market', meta: false, at: 1, ms: 1, outcome: 'ok', argKeys: [] } as const;
   await (await source.beginAgent('same'))({ ...entry, sessionId: 'same' });
   await (await source.beginAgent('other'))({ ...entry, sessionId: 'other', executorSessionId });
   await executorHttp(access, 'POST', '/executor-sessions/es_one/actions', 'same', submit);

@@ -40,10 +40,14 @@ def generate_signals(open_1m, high_1m, low_1m, close_1m, volume_1m, quote_volume
   assert(!output.includes(key));
   assert(output.includes('"intents": 1'), output.slice(-900));
   assert(!output.includes('Cycle failed:'), output.slice(-900));
-  const view = await host.action('executor.snapshot', { executorSessionId, detail: 'full' });
+  const view = await host.action('executor.read_snapshot', { executorSessionId, detail: 'full' });
   assert.equal(view.strategies.length, 1);
   assert.equal(view.strategies[0].strategyId, 'standalone');
-  assert(view.strategyReports.some(row => row.kind === 'decision'));
+  const decision = view.strategyReports.find(row => row.kind === 'decision');
+  assert.equal(decision?.metrics.find(metric => metric.name === '收线通知')?.value, 1);
+  const market = await host.action('executor.list_events', { executorSessionId, types: ['plugin:strategy-market'], includeData: true });
+  const bars = market.events.filter(event => event.data?.payload);
+  assert(bars.length && bars.every(event => event.data.meta.closed && event.data.payload.takerBuyQuoteVolume === 160));
   assert.equal(view.orders.length, 1);
   assert.equal(view.fills.length, 1);
   console.log('Direct JointQuant CLI OK', { strategy: view.strategies[0].strategyId, fills: view.fills.length });

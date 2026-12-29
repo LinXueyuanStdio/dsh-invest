@@ -96,6 +96,7 @@ export interface InvestRuntime {
   /** 一个 venue 的长连接切面；没有 stream 切面时 undefined。 */
   streamOf(venue: string): StreamFacet | undefined;
   historyOf(venue: string): HistoryFacet | undefined;
+  marketOf(venue: string, market: string): VenueManifest['markets'][number] | undefined;
   /** 一个 venue 的批量报价切面；没有 quote 切面时 undefined。 */
   quoteOf(venue: string): import('../../shared/invest/manifest.ts').QuoteFacet | undefined;
   /** 当前带 stream 切面的 venue id（Hub 用）。 */
@@ -813,6 +814,12 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
     ids() {
       return [...entries.keys()];
+    },
+
+    marketOf(venue, market) {
+      const entry = entryOfId(venue);
+      const index = entry?.marketKeys.findIndex(key => key === market);
+      return index === undefined ? undefined : entry?.manifest.markets[index];
     },
 
     historyOf(venue) {

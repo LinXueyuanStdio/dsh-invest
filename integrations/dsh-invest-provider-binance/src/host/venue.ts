@@ -217,6 +217,10 @@ export function binanceVenue(baseUrl: string): Venue {
           low: numberOf(row[3], `${where}的 low`),
           close: numberOf(row[4], `${where}的 close`),
           volume: numberOf(row[5], `${where}的 volume`),
+          ...(row.length > 6 ? { closeTime: numberOf(row[6], where + ' closeTime') } : {}),
+          ...(row.length > 8 ? { trades: numberOf(row[8], where + ' trades') } : {}),
+          ...(row.length > 9 ? { takerBuyVolume: numberOf(row[9], where + ' takerBuyVolume') } : {}),
+          ...(row.length > 10 ? { takerBuyQuoteVolume: numberOf(row[10], where + ' takerBuyQuoteVolume') } : {}),
           // 老 fixture / 非现货源可能只给 6 列;有第 8 列时才是真实计价成交额。
           ...(row.length > 7 ? { quoteVolume: numberOf(row[7], `${where}的 quoteVolume`) } : {}),
         };

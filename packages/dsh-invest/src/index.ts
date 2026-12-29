@@ -87,7 +87,7 @@ import {
 } from './host/channel/server.ts';
 import type { CommitResult, DocumentStore, LoadResult } from './host/document/index.ts';
 import { createScriptEngineRegistry } from './shared/indicator/registry.ts';
-import type { FetchJson, FeedErrorCode, HostFeed } from './host/feed/index.ts';
+import { FeedError, type FetchJson, type FeedErrorCode, type HostFeed } from './host/feed/index.ts';
 import { HTTP_ROUTE_INDEX } from './generated/http-route-index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createCatalogService, type CatalogService } from './host/catalog/service.ts';
@@ -248,7 +248,7 @@ import {
   type SeedSessionScript,
 } from './host/trading/executor-session-scripts.ts';
 import { canonicalTimeframe } from './shared/market/time.ts';
-import { velaTimeframe } from './shared/invest/timeframe.ts';
+import { velaTimeframe, velaTimeframeMs } from './shared/invest/timeframe.ts';
 import { timeframeMsOf } from './shared/timeframe.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
 import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, positionMarksOf, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
@@ -268,7 +268,7 @@ import { deliverTriggerFire } from './host/trading/executor-session-trigger-deli
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
 import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
-import type { ExecutorMarketQuery, ExecutorMarketData } from 'dsh-invest-executor-api';
+import type { ExecutorMarketData } from 'dsh-invest-executor-api';
 import { createExecutorKeyStore } from './host/trading/executor-keys.ts';
 import { accessFailure, executorAccessFor, executorHttp } from './host/trading/executor-access.ts';
 import { createStrategyMarket } from './host/trading/executor-strategy-market.ts';
@@ -4555,7 +4555,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     readonly host: ExecutorSessionHost;
     readonly persistence: ReturnType<typeof createSqliteExecutorSessionPersistence>;
     readonly market: ExecutorSessionMarket;
-    readMarket(account: ComposedAccount, query: ExecutorMarketQuery): Promise<ExecutorMarketData>;
     readonly automations: AutomationControl;
     reconcile(executorSessionId: string): Promise<ReconcileReport>;
     /** 用 provider 自己的 previewOrder 算一个标的的下单约束（不占额度、不落日志）。 */
@@ -5034,11 +5033,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       market,
       automations,
       reconcile: reconcileOf,
-      async readMarket(account, query) {
-        const { trading, tradingAccount } = await openTradingExecution(account);
-        if (!trading.readMarket) throw new ExecutorApiError('bad-body', 'unsupported market query');
-        return trading.readMarket(tradingAccount, query);
-      },
       async previewConstraints(account, instrument) {
         const opened = await openTradingExecution(account);
         const preview = await opened.trading.previewOrder?.({
@@ -5915,7 +5909,40 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         if (!inspection) throw new ExecutorApiError('not-found', executorSessionId);
         const account = inspection.header.accounts.find(entry => entry.accountId === accountId);
         if (!account) throw new ExecutorApiError('bad-body', 'unknown session account');
-        return stack.readMarket(account, query);
+        const market = executorsForRoot(stack.workspaceRoot).get(account.executorId)?.marketType ?? account.kind;
+        const venue = account.mode === 'testnet'
+          ? investRuntime.marketOf(account.venue, market)?.testnetVenue
+          : account.venue;
+        if (!venue || account.mode === 'backtest') throw new ExecutorApiError('bad-body', 'unsupported market');
+        if (query.kind === 'bars') {
+          const timeframe = velaTimeframe(query.timeframe);
+          const duration = timeframe && velaTimeframeMs(timeframe);
+          if (!timeframe || !duration) throw new ExecutorApiError('bad-body', 'unsupported timeframe');
+          const feed = await routerFeedFor({ cwd: stack.workspaceRoot });
+          const page = await feed.bars({
+            venue, market, ticker: query.ticker, timeframe, online: true, limit: query.limit,
+            ...(query.from === undefined ? {} : { from: query.from }),
+            ...(query.to === undefined ? {} : { to: query.to }),
+          });
+          if (page.stale) throw new FeedError('upstream-error', 'stale market data');
+          return { kind: query.kind, items: page.bars.map(bar => {
+            if (bar.volume === undefined) throw new Error('unsupported bar volume');
+            return { ...bar, volume: bar.volume, closeTime: bar.closeTime ?? bar.time + duration - 1 };
+          }) };
+        }
+        const dataset = investRuntime.marketOf(venue, market)?.publicDataset;
+        const provider = dataset && investRuntime.datasetOf(dataset);
+        if (!provider) throw new ExecutorApiError('bad-body', 'unsupported market data');
+        const result = await datasetReader.read(provider, query, {
+          workspace: stack.workspaceRoot, force: query.kind === 'time',
+        });
+        if (!result.ok || result.stale) {
+          const code = result.error?.code === 'rate-limited' ? 'rate-limited' : 'upstream-error';
+          throw new FeedError(code, 'market data unavailable');
+        }
+        const data = result.data as ExecutorMarketData;
+        if (data?.kind !== query.kind) throw new Error('invalid market data');
+        return data;
       },
       async inspectMarket(executorSessionId, input) {
         const stack = await stackOf(executorSessionId);

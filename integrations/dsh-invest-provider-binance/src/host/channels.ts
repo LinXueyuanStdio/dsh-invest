@@ -110,7 +110,14 @@ export function parseBinanceFrame(payload: unknown, volumeField: 'v' | 'q' = 'v'
   }
   const volume = numberOf(k[volumeField]);
   return [{
-    bar: { time, open, high, low, close, ...(volume === undefined ? {} : { volume }) },
+    bar: {
+      time, open, high, low, close, ...(volume === undefined ? {} : { volume }),
+      ...(numberOf(k['T']) === undefined ? {} : { closeTime: numberOf(k['T'])! }),
+      ...(numberOf(k['n']) === undefined ? {} : { trades: numberOf(k['n'])! }),
+      ...(volumeField === 'v' && numberOf(k['q']) !== undefined ? { quoteVolume: numberOf(k['q'])! } : {}),
+      ...(volumeField === 'v' && numberOf(k['V']) !== undefined ? { takerBuyVolume: numberOf(k['V'])! } : {}),
+      ...(volumeField === 'v' && numberOf(k['Q']) !== undefined ? { takerBuyQuoteVolume: numberOf(k['Q'])! } : {}),
+    },
     closed: k['x'] === true,
   }];
 }

@@ -228,7 +228,7 @@ function activityData(data: unknown): unknown {
 }
 
 function activityOf(event: ExecutorEvent): ActivityEventView {
-  // The shared stream is a wakeup only. Retrieve directed content with scoped executor.events.
+  // The shared stream is a wakeup only. Retrieve directed content with scoped executor.list_events.
   if (event.type === 'plugin:executor-message' || event.type === 'plugin:strategy-market') {
     return { seq: event.seq, time: event.at, type: event.type, data: {} };
   }

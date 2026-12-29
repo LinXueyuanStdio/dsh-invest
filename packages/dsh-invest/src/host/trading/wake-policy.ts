@@ -12,7 +12,7 @@
  * 整本日志与页面投影（`exec-view` / `exec-journal` / `exec-equity`、dataset
  * `session-view` / `session-journal`）不给 agent：帧跟着每一次 append 变化，也包括
  * 本次投递自己写下的 `inject/*`，订了就是「投递唤醒投递」。agent 要事实读
- * `executor.snapshot`，要信号订 `session-signals`。
+ * `executor.read_snapshot`，要信号订 `session-signals`。
  *
  * 页面走 mux 连接，不经过这里，仍然能看到完整日志（含 inject 与 action 行）。
  *
@@ -91,7 +91,7 @@ export function agentDenyOf(kind: KindId, key: unknown): string | undefined {
     return `${kind} 是每秒多次的推送，agent 的消费是一轮模型调用；订了只会把消息堆在 inbox 里。改订 bars（按根推送），盘口交给页面`;
   }
   if (isExecutorKind(kind) && AGENT_KIND_DECISIONS[kind] === 'deny') {
-    return '执行会话的视图与日志是页面/排障面；agent 请用 executor.snapshot，信号订 dsh-invest:session-signals';
+    return '执行会话的视图与日志是页面/排障面；agent 请用 executor.read_snapshot，信号订 dsh-invest:session-signals';
   }
   if (kind !== 'dataset') return undefined;
   const dataset = key !== null && typeof key === 'object'
@@ -103,6 +103,6 @@ export function agentDenyOf(kind: KindId, key: unknown): string | undefined {
   const decision = AGENT_DATASET_DECISIONS[source as keyof typeof AGENT_DATASET_DECISIONS];
   if (decision !== 'deny') return undefined;
   return source === SESSION_JOURNAL_DATASET_ID
-    ? 'session-journal 是整本日志；agent 请用 executor.snapshot，信号订 dsh-invest:session-signals'
-    : 'session-view 是页面投影；agent 请用 executor.snapshot';
+    ? 'session-journal 是整本日志；agent 请用 executor.read_snapshot，信号订 dsh-invest:session-signals'
+    : 'session-view 是页面投影；agent 请用 executor.read_snapshot';
 }

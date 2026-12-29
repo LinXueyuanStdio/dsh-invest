@@ -44,35 +44,6 @@ function reply(body: unknown, status = 200): BinanceFetchResponse {
   return { ok: status >= 200 && status < 300, status, async json() { return body; } };
 }
 
-it('routes unsigned market pages to the actual account environment and preserves flow volumes', async () => {
-  const calls: Call[] = [];
-  const executor = createBinanceFuturesExecutor({
-    liveBaseUrl: 'https://real.example', testnetBaseUrl: 'https://test.example',
-    fetch: async (url, init) => {
-      calls.push({ url, ...(!init ? {} : { init }) });
-      return reply([[100, '1', '2', '0.5', '1.5', '500', 999, '600', 10, '150', '160']]);
-    },
-  });
-  for (const mode of ['testnet', 'live'] as const) {
-    const page = await executor.readMarket!(account(mode), {
-      kind: 'bars', ticker: 'BTC/USDT:USDT', timeframe: '15', limit: 1, from: 0, to: 1000,
-    });
-    expect(page).toEqual({ kind: 'bars', items: [{
-      time: 100, open: 1, high: 2, low: 0.5, close: 1.5, volume: 500, closeTime: 999,
-      quoteVolume: 600, trades: 10, takerBuyVolume: 150, takerBuyQuoteVolume: 160,
-    }] });
-  }
-  expect(calls.map(call => new URL(call.url).host)).toEqual(['test.example', 'real.example']);
-  for (const call of calls) {
-    const url = new URL(call.url);
-    expect(url.pathname).toBe('/fapi/v1/klines');
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      symbol: 'BTCUSDT', interval: '15m', limit: '1', startTime: '0', endTime: '1000',
-    });
-    expect(call.init?.headers).toEqual({});
-  }
-});
-
 /** 交易所信息的默认响应:永续的过滤器拼写(MIN_NOTIONAL 用 notional)。 */
 const EXCHANGE_INFO = {
   symbols: [{

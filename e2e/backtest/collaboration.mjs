@@ -15,7 +15,7 @@ try {
   const first = await driver.create(host, 'a1');
   const second = await driver.create(host, 'a2');
   const target = { executorSessionId };
-  const snapshot = () => host.action('executor.snapshot', { ...target, detail: 'full' });
+  const snapshot = () => host.action('executor.read_snapshot', { ...target, detail: 'full' });
   await first.invoke('executor.create', paperOptions(executorSessionId));
   await second.invoke('executor.link', target);
   await first.invoke('executor.link', target);
@@ -49,7 +49,7 @@ try {
     const worker = participant(host, executorSessionId, key, transport, transport + '-instance');
     workers.push(worker);
     await worker.connect();
-    const view = await worker.call('snapshot', { detail: 'full' });
+    const view = await worker.call('read_snapshot', { detail: 'full' });
     assert.equal(view.accounts[0].mode, 'paper');
     assert(view.actions.some(action => action.name === 'message.send'));
   }
@@ -111,13 +111,13 @@ try {
   assert.equal(Number(traded.positions[0].qty), 100);
   for (const [worker, actionId] of [[ws, 'ws-entry'], [rest, 'rest-entry'], [cli, 'cli-entry']]) {
     await worker.connect();
-    const orders = await worker.call('orders', { accountId, clientOrderId: actionId });
+    const orders = await worker.call('list_orders', { accountId, clientOrderId: actionId });
     assert.equal(orders.items[0].status, 'filled');
     assert.equal(orders.items[0].qty, orders.items[0].filledQty);
     assert.equal(Number(orders.items[0].avgPrice), 1.25);
-    const inbox = await worker.call('inbox', { status: 'settled', detail: 'full' });
+    const inbox = await worker.call('list_inbox', { status: 'settled', detail: 'full' });
     assert(inbox.items.some(row => row.actionId === actionId && row.result === 'accepted'));
-    const fills = await worker.call('fills', { accountId, clientOrderId: actionId });
+    const fills = await worker.call('list_fills', { accountId, clientOrderId: actionId });
     assert.equal(fills.items.length, 1);
     assert.equal(fills.items[0].feeCurrency, 'USDT');
     const checkpoint = JSON.parse(await readFile(worker.checkpoint, 'utf8'));
@@ -131,16 +131,16 @@ try {
   // Two strategies cancel the same resting order. Trust the book after the race.
   await submit(ws, place('resting', '1.0'));
   await settle('resting', 'accepted');
-  assert((await rest.call('orders', { accountId, openOnly: true })).items.some(row => row.clientOrderId === 'resting'));
+  assert((await rest.call('list_orders', { accountId, openOnly: true })).items.some(row => row.clientOrderId === 'resting'));
   await Promise.all([submit(ws, cancel('cancel-ws', 'resting')), submit(rest, cancel('cancel-rest', 'resting'))]);
   await eventually(async () => (await snapshot()).inbox.filter(row => row.actionId.startsWith('cancel-') && row.status === 'settled').length === 2, 'cancel race');
-  assert.equal((await rest.call('orders', { accountId, openOnly: true })).items.length, 0);
-  const canceled = (await ws.call('orders', { accountId, clientOrderId: 'resting' })).items;
+  assert.equal((await rest.call('list_orders', { accountId, openOnly: true })).items.length, 0);
+  const canceled = (await ws.call('list_orders', { accountId, clientOrderId: 'resting' })).items;
   assert.equal(canceled[0].status, 'canceled');
   await submit(ws, place('crossed', '1.26'));
   await submit(rest, cancel('late-cancel', 'crossed'));
   await eventually(async () => (await snapshot()).inbox.some(row => row.actionId === 'late-cancel' && row.status === 'settled'), 'late cancellation');
-  assert.equal((await ws.call('orders', { accountId, clientOrderId: 'crossed' })).items[0].status, 'filled');
+  assert.equal((await ws.call('list_orders', { accountId, clientOrderId: 'crossed' })).items[0].status, 'filled');
   await ask('later', ws);
   await settle('later', 'accepted');
   await first.invoke('executor.unlink', { ...target, agentSessionId: first.sessionId });
@@ -151,7 +151,7 @@ try {
   await first.invoke('executor.unlink', { executorSessionId: otherSessionId, agentSessionId: first.sessionId });
   await first.invoke('executor.link', target);
   assert((await rest.call('unlink')).ok);
-  assert.equal((await rest.call('snapshot')).ok, false);
+  assert.equal((await rest.call('read_snapshot')).ok, false);
   const revoked = await facts();
   assert.equal(revoked.link.sessionIds.length, 2);
   assert.equal(revoked.strategies.length, 2);
@@ -167,7 +167,7 @@ try {
   assert.equal(Number(final.positions[0].qty), 180);
   const events = [];
   for (let fromSeq = 1; fromSeq <= final.asOfSeq; fromSeq += 50) {
-    const range = await ws.call('events', { fromSeq, toSeq: Math.min(final.asOfSeq, fromSeq + 49), limit: 50, includeData: true });
+    const range = await ws.call('list_events', { fromSeq, toSeq: Math.min(final.asOfSeq, fromSeq + 49), limit: 50, includeData: true });
     events.push(...range.events);
   }
   assert.equal(events.length, final.asOfSeq);
@@ -185,7 +185,7 @@ try {
   await submit(small, place('affordable'));
   await submit(small, place('insufficient'));
   const limited = await eventually(async () => {
-    const view = await small.call('snapshot', { detail: 'full' });
+    const view = await small.call('read_snapshot', { detail: 'full' });
     return view.inbox.some(row => row.actionId === 'insufficient' && row.status === 'settled') && view;
   }, 'insufficient funds');
   assert.equal(limited.fills.length, 1);

@@ -63,8 +63,8 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['account.summary', 'order.place'],
   },
   'account.summary': { returns: { type: 'object', description: '持仓摘要与风险字段' }, links: ['portfolio.status'] },
-  'account.setMarginMode': { returns: RECEIPT, links: ['executor.snapshot'] },
-  'account.setPositionMode': { returns: RECEIPT, links: ['executor.snapshot'] },
+  'account.setMarginMode': { returns: RECEIPT, links: ['executor.read_snapshot'] },
+  'account.setPositionMode': { returns: RECEIPT, links: ['executor.read_snapshot'] },
 
   /* ---- 策略 ---- */
   'strategy.list': {
@@ -90,7 +90,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'strategy.signal.set': { returns: { type: 'object', description: '写入路径、配置与字符数；只影响之后创建的执行会话' }, links: ['strategy.signal.get', 'executor.create'], errors: ['script-error'] },
   'strategy.signal.remove': { returns: RECEIPT, links: ['strategy.signal.get'] },
   'strategy.files': { returns: { type: 'object', description: '目录相对/绝对路径与文件清单(名称、大小、mtime)' }, links: ['strategy.document.get'] },
-  'strategy.attach': { returns: { type: 'object', description: '挂载结果；同策略二次挂载会被拒' }, links: ['executor.create', 'executor.snapshot'], errors: ['strategy-in-use', 'blocked-session'] },
+  'strategy.attach': { returns: { type: 'object', description: '挂载结果；同策略二次挂载会被拒' }, links: ['executor.create', 'executor.read_snapshot'], errors: ['strategy-in-use', 'blocked-session'] },
   'strategy.detach': { returns: RECEIPT, links: ['strategy.attach'] },
   'strategy.nav': { returns: { type: 'object', description: '降采样后的净值点(默认 30,detail:"full" 到 1000)' }, links: ['portfolio.status'] },
 
@@ -112,8 +112,8 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
 
   /* ---- 执行会话 ---- */
-  'executor.sessions': { returns: LIST, links: ['executor.snapshot'] },
-  'executor.snapshot': {
+  'executor.list_sessions': { returns: LIST, links: ['executor.read_snapshot'] },
+  'executor.read_snapshot': {
     returns: {
       type: 'object',
       description: '会话视图(默认精简)：账户、持仓、挂单、actions、inbox、clock、reconcile；positions 默认尾页',
@@ -124,10 +124,10 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
         actions: { type: 'array', items: { type: 'object' } },
       },
     },
-    links: ['executor.actions', 'executor.inbox', 'order.place'],
+    links: ['executor.list_actions', 'executor.list_inbox', 'order.place'],
   },
-  'executor.actions': { returns: { type: 'array', description: '这条会话能提交的 action（含 inputSchema/target）' }, links: ['executor.submit'] },
-  'executor.inbox': {
+  'executor.list_actions': { returns: { type: 'array', description: '这条会话能提交的 action（含 inputSchema/target）' }, links: ['executor.submit'] },
+  'executor.list_inbox': {
     examples: [{ executorSessionId: 'es_xxx' }, { executorSessionId: 'es_xxx', status: 'settled' }],
     returns: { type: 'object', description: '动作回执：items 摘要行 + total；默认 pending 尾页 20' },
     links: ['executor.submit'],
@@ -144,10 +144,10 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     }],
     returns: {
       type: 'object',
-      description: '新会话视图（等同 executor.snapshot）',
+      description: '新会话视图（等同 executor.read_snapshot）',
       properties: { executorSessionId: { type: 'string' }, status: { type: 'string' } },
     },
-    links: ['executor.actions', 'order.place'],
+    links: ['executor.list_actions', 'order.place'],
     errors: ['bad-args', 'strategy-in-use'],
   },
   'executor.seed_positions': {
@@ -162,17 +162,17 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
         }],
       }],
     }],
-    returns: { type: 'object', description: '同 executor.snapshot：seed 完成后重新读到的会话视图' },
-    links: ['executor.snapshot'],
+    returns: { type: 'object', description: '同 executor.read_snapshot：seed 完成后重新读到的会话视图' },
+    links: ['executor.read_snapshot'],
     errors: ['bad-args', 'executor-not-seedable', 'executor-session-not-empty', 'executor-session-not-running'],
   },
   'executor.submit': {
-    links: ['executor.snapshot', 'executor.inbox', 'order.sync'],
+    links: ['executor.read_snapshot', 'executor.list_inbox', 'order.sync'],
     errors: ['bad-args', 'action-unknown', 'blocked-session', 'timeout'],
   },
   'executor.subscribe': { returns: RECEIPT, links: ['executor.unsubscribe'], errors: ['bad-args', 'unsupported'] },
   'executor.unsubscribe': { returns: RECEIPT, links: ['executor.subscribe'] },
-  'executor.link': { returns: RECEIPT, links: ['executor.snapshot'] },
+  'executor.link': { returns: RECEIPT, links: ['executor.read_snapshot'] },
   'executor.unlink': { returns: RECEIPT, links: ['executor.link'] },
   'executor.reconcile': {
     returns: {
@@ -180,16 +180,16 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
       description: '一轮对账的计数',
       properties: { checked: { type: 'integer' }, drift: { type: 'integer' }, resolved: { type: 'integer' }, failed: { type: 'integer' } },
     },
-    links: ['executor.snapshot'],
+    links: ['executor.read_snapshot'],
     errors: ['bad-args'],
   },
-  'executor.stop': { returns: RECEIPT, links: ['executor.sessions'] },
+  'executor.stop': { returns: RECEIPT, links: ['executor.list_sessions'] },
 
   /* ---- 订单（执行器动作，经 executor.submit 提交） ---- */
-  'order.place': { links: ['order.sync', 'executor.snapshot', 'order.cancel'] },
-  'order.cancel': { links: ['executor.snapshot'] },
-  'order.sync': { links: ['executor.snapshot'] },
-  subscribe: { links: ['unsubscribe', 'executor.snapshot'] },
+  'order.place': { links: ['order.sync', 'executor.read_snapshot', 'order.cancel'] },
+  'order.cancel': { links: ['executor.read_snapshot'] },
+  'order.sync': { links: ['executor.read_snapshot'] },
+  subscribe: { links: ['unsubscribe', 'executor.read_snapshot'] },
   unsubscribe: { links: ['subscribe'] },
   'trigger.define': { links: ['trigger.arm', 'executor.subscribe'] },
   'trigger.arm': { links: ['trigger.disarm'] },

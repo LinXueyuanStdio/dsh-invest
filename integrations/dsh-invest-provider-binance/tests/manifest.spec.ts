@@ -102,7 +102,7 @@ describe('binanceManifests', () => {
     // 旧四份里的 coinm/futures 不再是独立身份。
     expect(main.facets.lake).toBeDefined();
     expect(main.facets.execution).toBeUndefined();
-    expect(testnet.markets).toHaveLength(1);
+    expect(testnet.markets).toHaveLength(2);
     expect(testnet.markets[0]!.family).toBe('spot');
     expect(testnet.facets.lake).toBeUndefined();
     expect(testnet.facets.execution).toBeUndefined();
@@ -363,9 +363,9 @@ describe('binanceManifests', () => {
     expect(urls[0]).toBe('wss://stream.testnet.binance.vision/stream?streams=btcusdt@kline_1m');
   });
 
-  it('测试网是独立上游：只有现货，请求一律打 testnet origin', async () => {
+  it('测试网的现货与永续 K 线分别走自己的测试网，报价与目录仅覆盖现货', async () => {
     expect(testnet.facets.catalog!.caps.markets).toEqual(['spot']);
-    expect(testnet.facets.history!.caps.markets).toEqual(['spot']);
+    expect(testnet.facets.history!.caps.markets).toEqual(['spot', 'linear-usdt']);
     expect(testnet.facets.snapshot!.caps.markets).toEqual(['spot']);
     const { port: egress, urls } = port({
       '/api/v3/ticker/24hr': [{ symbol: 'BTCUSDT', lastPrice: '100' }],
@@ -379,6 +379,13 @@ describe('binanceManifests', () => {
     }, egress);
     expect(bars.bars).toHaveLength(1);
     expect(urls.every((url) => url.startsWith('https://testnet.binance.vision'))).toBe(true);
+    const futures = port({ '/fapi/v1/klines': [[100, '1', '2', '0.5', '1.5', '500', 999, '600', 10, '150', '160']] });
+    const result = await testnet.facets.history!.fetch(
+      historyQuery('BTC/USDT:USDT', 'perp', { margin: 'linear', settle: 'USDT' }), futures.port);
+    expect(new URL(futures.urls[0]!).origin).toBe('https://testnet.binancefuture.com');
+    expect(result.bars[0]).toMatchObject({
+      eventTime: 100, volume: 500, closeTime: 999, amount: 600, trades: 10, takerBuyVolume: 150, takerBuyQuoteVolume: 160,
+    });
   });
 
   it('lake 三个市场：三份热读 maps、三个驱动，没有只回填的市场', () => {

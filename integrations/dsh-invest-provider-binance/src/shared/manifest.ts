@@ -49,7 +49,7 @@ import { assertHttpOk } from '../host/binance-usdm.ts';
 import { binanceCoinmVenue, binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from '../host/venue.ts';
 import {
   COINM_BASE,
-  FUTURES_BASE,
+  FUTURES_BASE, FUTURES_TESTNET_BASE,
   SOURCE_IDS,
   SPOT_DATA_BASE,
   SPOT_TESTNET_BASE,
@@ -72,6 +72,7 @@ const SPOT_VENUE = binanceVenue(SPOT_DATA_BASE);
 const FUTURES_VENUE = binanceFuturesVenue(FUTURES_BASE);
 const COINM_VENUE = binanceCoinmVenue(COINM_BASE);
 const TESTNET_VENUE = binanceTestnetVenue(SPOT_TESTNET_BASE);
+const TESTNET_FUTURES = binanceFuturesVenue(FUTURES_TESTNET_BASE);
 const STREAMS = binanceStreams();
 
 /** 有 catalog / history / snapshot 的市场：三个都可读。 */
@@ -118,6 +119,10 @@ function sharedResolutions(venues: readonly Venue[]): Resolution[] {
 
 /** 旧 `FeedBar` → 契约层 `Bar`。 */
 function toBar(bar: {
+  readonly closeTime?: number;
+  readonly trades?: number;
+  readonly takerBuyVolume?: number;
+  readonly takerBuyQuoteVolume?: number;
   readonly time: number;
   readonly open: number;
   readonly high: number;
@@ -132,6 +137,10 @@ function toBar(bar: {
     high: bar.high,
     low: bar.low,
     close: bar.close,
+    ...(bar.closeTime === undefined ? {} : { closeTime: bar.closeTime }),
+    ...(bar.trades === undefined ? {} : { trades: bar.trades }),
+    ...(bar.takerBuyVolume === undefined ? {} : { takerBuyVolume: bar.takerBuyVolume }),
+    ...(bar.takerBuyQuoteVolume === undefined ? {} : { takerBuyQuoteVolume: bar.takerBuyQuoteVolume }),
     ...(bar.volume === undefined ? {} : { volume: bar.volume }),
     ...(bar.quoteVolume === undefined ? {} : { amount: bar.quoteVolume }),
   } as never;
@@ -255,16 +264,17 @@ function mergedHistory(): HistoryFacet {
 }
 
 /**
- * 单上游的 history 切面（测试网）。
+ * 现货与 U 本位永续的测试网 history 切面。
  *
  * 测试网的 K 线不是真实行情，标 `synthetic` 让它退出自动选源与场景统计：
  * 它和 `binance` 同市场、同 ticker 形状，混在一组会让冷探测把真实读判给测试网。
  */
 function venueHistory(venue: Venue): HistoryFacet {
   return {
-    caps: { ...historyCapsOf([venue], [SPOT_MARKET]), synthetic: true },
+    caps: { ...historyCapsOf([venue, TESTNET_FUTURES], [SPOT_MARKET, LINEAR_MARKET]), synthetic: true },
     async fetch(q, port) {
-      return readBars(venue, q.series.symbol.trim(), q, port);
+      const market = marketOfSeries(q.series);
+      return readBars(market === LINEAR_MARKET ? TESTNET_FUTURES : venue, symbolOfMarket(market, q.series.symbol), q, port);
     },
     classifyError: classifyBinanceHistoryError,
   };
@@ -629,6 +639,8 @@ function mainManifest(execution: ExecutionFacet | undefined, privateStream?: Str
       {
         family: 'perp',
         contract: { margin: 'linear', settle: 'USDT' },
+        publicDataset: 'binance:usdm-public',
+        testnetVenue: SOURCE_IDS.testnet,
         display: { zh: 'USDⓈ-M 永续', en: 'USDⓈ-M perpetual' },
         symbols: { matches: isPerpTicker },
       },
@@ -657,7 +669,7 @@ function testnetManifest(): VenueManifest {
   return {
     id: SOURCE_IDS.testnet,
     display: { zh: 'Binance 测试网', en: 'Binance Testnet' },
-    description: { zh: 'Binance 现货测试网公开行情', en: 'Binance Spot Testnet public data' },
+    description: { zh: 'Binance 现货及 U 本位永续测试网公开行情', en: 'Binance spot and USDⓈ-M testnet public data' },
     assetClass: 'crypto',
     symbolIcon: 'https://crypto-icons.ledger.com/{base}.png',
     dynamicScreen: true,
@@ -668,6 +680,11 @@ function testnetManifest(): VenueManifest {
       family: 'spot',
       display: { zh: '测试网现货', en: 'Testnet spot' },
       symbols: { matches: isSpotTicker },
+    }, {
+      family: 'perp', contract: { margin: 'linear', settle: 'USDT' },
+      display: { zh: '测试网 U 本位永续', en: 'Testnet USDⓈ-M perpetual' },
+      symbols: { matches: isPerpTicker },
+      publicDataset: 'binance:usdm-testnet',
     }],
     facets: {
       catalog: catalogOf(() => TESTNET_VENUE, [SPOT_MARKET]),

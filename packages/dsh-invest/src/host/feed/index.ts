@@ -72,6 +72,10 @@ export type {
 
 /** 一根 K 线。`time` 是开盘时间的 epoch 毫秒(与 Vela 的 `OHLCV` 一致)。 */
 export interface FeedBar {
+  readonly closeTime?: number;
+  readonly trades?: number;
+  readonly takerBuyVolume?: number;
+  readonly takerBuyQuoteVolume?: number;
   time: number;
   open: number;
   high: number;

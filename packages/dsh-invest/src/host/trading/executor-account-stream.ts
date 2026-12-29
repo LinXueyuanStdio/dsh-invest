@@ -54,7 +54,7 @@ function visibleRows<T extends { readonly accountId: string }>(rows: readonly T[
  * 会话余额按币种汇总。
  *
  * 私有流的 balance 是一张「币种 → 金额」的表，没有账户维度；会话里有多个账户时
- * 按币种相加。要看单个账户就用 `{accountId}` 过滤订阅，或读 `executor.snapshot`。
+ * 按币种相加。要看单个账户就用 `{accountId}` 过滤订阅，或读 `executor.read_snapshot`。
  */
 function balanceOf(accounts: readonly AccountView[], now: () => number): StreamBalance | undefined {
   const total: Record<string, number> = {};

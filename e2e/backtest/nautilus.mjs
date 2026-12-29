@@ -26,7 +26,7 @@ try {
   const raw = await readFile(report, 'utf8');
   assert(!raw.includes(key));
   const { canceled, fill } = JSON.parse(raw);
-  const view = await host.action('executor.snapshot', { executorSessionId, detail: 'full' });
+  const view = await host.action('executor.read_snapshot', { executorSessionId, detail: 'full' });
   assert.equal(view.orders.length, 2);
   assert.equal(view.orders.find(row => row.clientOrderId === canceled).status, 'canceled');
   assert.equal(view.fills.length, 1);

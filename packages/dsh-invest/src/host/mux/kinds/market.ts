@@ -192,7 +192,7 @@ function payloadOf(frame: unknown): unknown {
 }
 
 /**
- * `closed` 只给 agent 订阅面用：K 线订阅靠它把「已收盘」和盘中更新分开，
+ * `closed` 给 Agent 和策略订阅面用：K 线订阅靠它把「已收盘」和盘中更新分开，
  * 浏览器线的帧结构不变（写帧时只认已知 meta 字段）。
  */
 function closedMetaOf(frame: unknown): { closed: true } | undefined {

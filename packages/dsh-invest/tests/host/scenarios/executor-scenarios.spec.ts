@@ -941,7 +941,7 @@ test('F6 agent 订整本日志被拒：会话事件不能借订阅日志推给 a
   const result = events.find((event) => event.type === 'action/result'
     && (event.data as { actionId?: string }).actionId === request.actionId);
   expect(result?.data).toMatchObject({ status: 'rejected' });
-  expect(String((result?.data as { data?: { error?: string } }).data?.error)).toContain('executor.snapshot');
+  expect(String((result?.data as { data?: { error?: string } }).data?.error)).toContain('executor.read_snapshot');
   expect(h.requests).toHaveLength(0);
   expect(h.followups).toEqual([]);
 });

@@ -18,7 +18,7 @@ Token Plan → agent 用它的模型在实盘赚钱 → 收益再买回 Token Pl
 - **Token Plan 站点**（`e2e/fixtures/mock-token-plan.mjs`）：登录 / 模型清单 / 余额 /
   套餐之外，多了一条 `/v1/chat/completions`。切到 Token Plan 模型后，agent
   的模型请求真的发到这里；替身按用户是「买入」还是「平仓」脚本化地回
-  `invest_action` 工具调用（先 `executor.actions` 拿 target，再 `executor.submit`），
+  `invest_action` 工具调用（先 `executor.list_actions` 拿 target，再 `executor.submit`），
   标题生成这类不带工具的请求回一句普通文字。
 - **CCXT 交易所**（`e2e/fixtures/mock-ccxt.mjs`）：现货余额按成交变动，买入成交后
   标记价上行 10%（卖出不动）。于是 `0.0015 BTC` 的买入/平仓会产生约 `+$9`

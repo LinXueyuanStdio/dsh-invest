@@ -102,7 +102,7 @@ function lastToolText(messages) {
 }
 
 /**
- * 从 `executor.actions` 的结果里挑现货执行器的 `order.place` target。
+ * 从 `executor.list_actions` 的结果里挑现货执行器的 `order.place` target。
  *
  * 结果的渲染文本可能带 `revision N; ` 前缀与 `完成(...)` 外壳，所以只按
  * target 的 JSON 形状抓；同一会话里还有永续账户，按 executorId 的 `:spot`
@@ -148,7 +148,7 @@ function chatTurnOf(messages) {
   if (!order || !Number.isFinite(order.qty) || order.qty <= 0) return { text: '没有可执行的交易指令。' };
   const { close, qty: closeQty, calls } = order;
   if (calls === 0) {
-    return { tool: { name: 'executor.actions', args: { executorSessionId: 'live' } } };
+    return { tool: { name: 'executor.list_actions', args: { executorSessionId: 'live' } } };
   }
   if (calls === 1) {
     const target = orderTargetOf(lastToolText(messages));

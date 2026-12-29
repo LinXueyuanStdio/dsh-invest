@@ -256,7 +256,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       : '用 ask_user_question 问用户：「要不要把这条策略（和它的执行会话）绑到当前会话？」';
     const takeover = alive === true
       ? '只有用户明确要求接管时，才 strategy.detach → strategy.attach。'
-      : '同意后依次：strategy.detach → strategy.attach；再用 executor.sessions 找出这条策略的执行会话，必要时 executor.stop 旧会话后新建。';
+      : '同意后依次：strategy.detach → strategy.attach；再用 executor.list_sessions 找出这条策略的执行会话，必要时 executor.stop 旧会话后新建。';
     const guided = new Error(
       `strategy-in-use:策略 ${strategyId} 已挂在另一个会话上（${state}）。`
       + `${context?.sessionId === undefined ? '' : `当前会话是 ${context.sessionId}。`}`

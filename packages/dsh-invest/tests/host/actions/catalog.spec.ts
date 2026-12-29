@@ -51,9 +51,9 @@ describe('action catalog module', () => {
     registerExecutorBridgeActions(registry, async () => ({}) as never);
     const names = createActionCatalogSource({ hostActions: registry }).catalog().actions.map((action) => action.name);
     expect(names).toEqual(expect.arrayContaining([
-      'executor.sessions',
-      'executor.snapshot',
-      'executor.actions',
+      'executor.list_sessions',
+      'executor.read_snapshot',
+      'executor.list_actions',
       'executor.submit',
     ]));
   });

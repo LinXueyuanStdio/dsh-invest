@@ -22,7 +22,7 @@ try {
   const query = { executorSessionId, accountId: 'paper-a', clientOrderId: pending.clientOrderId };
   let terminal;
   for (let attempt = 0; attempt < 100; attempt++) {
-    [terminal] = (await host.action('executor.orders', query)).items;
+    [terminal] = (await host.action('executor.list_orders', query)).items;
     if (terminal?.status === 'filled') break;
     await delay(100);
   }
@@ -43,7 +43,7 @@ try {
   }
   assert(orders.length >= 2);
   assert(orders.some(row => row.order.reduceOnly));
-  const snapshot = () => host.action('executor.snapshot', { executorSessionId, detail: 'full' });
+  const snapshot = () => host.action('executor.read_snapshot', { executorSessionId, detail: 'full' });
   const final = await snapshot();
   const checkpoint = JSON.parse(await readFile(state, 'utf8'));
   assert.equal(final.orders.length, orders.length);
@@ -63,7 +63,7 @@ try {
   const ledger = [];
   let cursor;
   do {
-    const page = await host.action('executor.ledger', { executorSessionId, accountId: 'paper-a', limit: 1, cursor });
+    const page = await host.action('executor.list_ledger_entries', { executorSessionId, accountId: 'paper-a', limit: 1, cursor });
     ledger.push(...page.items);
     cursor = page.nextCursor;
   } while (cursor);

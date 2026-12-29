@@ -252,7 +252,7 @@ describe('sqlite executor session storage', () => {
 
 describe('session call history', () => {
   const sample = {
-    kind: 'strategy', caller: 'same', at: 123, action: 'executor.market', meta: false,
+    kind: 'strategy', caller: 'same', at: 123, action: 'executor.read_market', meta: false,
     outcome: 'ok', ms: 1, argKeys: ['instrument'],
   } as const;
 

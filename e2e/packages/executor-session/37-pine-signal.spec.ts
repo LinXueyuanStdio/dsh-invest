@@ -75,13 +75,13 @@ async function action<T>(
 
 /** 读会话事件；失败直接抛出动作面的 code。 */
 async function events(page: Page, token: string, workspace: string, sessionId: string, id: string): Promise<EventRow[]> {
-  const result = await action<{ events?: EventRow[] }>(page, token, workspace, sessionId, 'executor.events', {
+  const result = await action<{ events?: EventRow[] }>(page, token, workspace, sessionId, 'executor.list_events', {
     executorSessionId: id,
     types: ['script/*', 'trigger/*', 'inject/*', 'action/result', 'market/watch-degraded'],
     limit: 200,
     includeData: true,
   });
-  if (!result.ok) throw new Error(`executor.events ${result.code ?? ''}: ${result.message ?? ''}`);
+  if (!result.ok) throw new Error(`executor.list_events ${result.code ?? ''}: ${result.message ?? ''}`);
   return result.ok ? ((result.result as { events?: EventRow[] } | undefined)?.events ?? []) : [];
 }
 

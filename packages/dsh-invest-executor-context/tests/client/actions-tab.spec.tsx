@@ -750,7 +750,7 @@ describe('动作页签', () => {
   });
 
   it('默认汇总同名 Agent 和策略，切换时重新读取且各自保留筛选', async () => {
-    const agent = { ...TRACES.traces[0], sessionId: 'agent-1', action: 'executor.market' };
+    const agent = { ...TRACES.traces[0], sessionId: 'agent-1', action: 'executor.read_market' };
     const strategy = { ...TRACES.traces[1], strategySessionId: 'agent-1', action: 'executor.submit' };
     const replies = [[strategy, agent], [strategy, agent], [strategy], [agent], [strategy, agent]].map(traces => ({
       ok: true, status: 200, body: { ...TRACES, traces, total: traces.length },

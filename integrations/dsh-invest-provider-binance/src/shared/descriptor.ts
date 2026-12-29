@@ -23,6 +23,7 @@ export const SPOT_DATA_BASE = 'https://data-api.binance.vision';
 export const SPOT_TESTNET_BASE = 'https://testnet.binance.vision';
 
 /** USDⓈ-M 永续 origin。 */
+export const FUTURES_TESTNET_BASE = 'https://testnet.binancefuture.com';
 export const FUTURES_BASE = 'https://fapi.binance.com';
 
 /** COIN-M 反向永续 origin（`dapi`）。 */

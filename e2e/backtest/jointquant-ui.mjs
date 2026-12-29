@@ -27,7 +27,7 @@ try {
   const result = await run('report');
   const orders = result.filter(row => row.intentId);
   const rounds = result.filter(row => row.bar);
-  const snapshot = await host.action('executor.snapshot', { executorSessionId, detail: 'full' });
+  const snapshot = await host.action('executor.read_snapshot', { executorSessionId, detail: 'full' });
   assert.equal(rounds.length, 7);
   assert(orders.length > 0);
   assert.equal(snapshot.accounts[0].mode, 'paper');

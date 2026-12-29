@@ -13,8 +13,7 @@
  * @module dsh-invest-provider-binance/host/binance-paper-public
  */
 
-import { readUsdmMarket } from './usdm-market.ts';
-import type { EgressFetch, TradingAccount, ExecutorMarketData, ExecutorMarketQuery } from 'dsh-invest';
+import type { EgressFetch, TradingAccount } from 'dsh-invest';
 import { createBinanceRest, quoteRecord, fieldNumber, symbolFiltersOf, type SymbolFilters } from './binance-rest.ts';
 
 /** paper 的三种市场。 */
@@ -51,7 +50,6 @@ const PUBLIC_ACCOUNT: TradingAccount = {
 
 /** paper 执行器真正用到的公开数据面。 */
 export interface BinancePaperPublic {
-  readMarket?(query: ExecutorMarketQuery): Promise<ExecutorMarketData>;
   /** 交易所过滤器；拿不到时返回空对象（调用方回退旧路径）。 */
   filters(symbol: string): Promise<SymbolFilters>;
   /** 标记价（永续）或最新价（现货）；拿不到时 undefined。 */
@@ -96,9 +94,6 @@ export function createBinancePaperPublic(options: BinancePaperPublicOptions): Bi
   let warnedMark = false;
 
   return {
-    ...(options.kind === 'usdm' ? {
-      readMarket: (query: ExecutorMarketQuery) => readUsdmMarket(rest, PUBLIC_ACCOUNT, query),
-    } : {}),
     async filters(symbol) {
       const cached = filterCache.get(symbol);
       if (cached !== undefined) return cached;

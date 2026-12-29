@@ -17,11 +17,23 @@ market.on('connection', (socket, request) => {
     }
     socket.send(JSON.stringify({result:null,id:requestId}));
   });
+  const lastBar = new Map();
   const timer = setInterval(() => {
     for (const stream of streams) {
       const symbol = stream.split('@')[0].toUpperCase();
       const price = symbol === 'BTCUSDT' ? 60000 : symbol === 'TRUTHUSDT' ? 0.008492 : 1.25;
       const now = Date.now();
+      if (stream.endsWith('@kline_1m')) {
+        const time = Math.floor(now / 60000) * 60000 - 60000;
+        if (lastBar.get(stream) === time) continue;
+        lastBar.set(stream, time);
+        for (const closed of [false, true]) {
+          const data = {e:'kline', s:symbol, E:now, k:{s:symbol, t:time, T:time+59999, i:'1m', x:closed,
+            o:price,h:price,l:price,c:price,v:'500',q:'600',n:10,V:'150',Q:'160'}};
+          socket.send(JSON.stringify({stream,data}));
+        }
+        continue;
+      }
       const data = stream.includes('@depth') ?
         {e:'depthUpdate',s:symbol,E:now,T:now,u:now,b:[[String(price-0.000001),'1000000']],a:[[String(price),'1000000']]} :
         {e:'aggTrade',s:symbol,E:now,T:now,a:now,p:String(price),q:'1',m:false};

@@ -49,10 +49,10 @@ export interface SeedPositionsRequest {
   readonly accounts: readonly SeedPositionsAccount[];
 }
 
-/** `executor.snapshot` 默认不回的大段：要看必须显式 include。 */
+/** `executor.read_snapshot` 默认不回的大段：要看必须显式 include。 */
 const HEAVY_VIEW_KEYS = new Set(['strategyReports', 'actions', 'activity', 'turns']);
 
-/** `executor.snapshot` 可以显式放大的一整段。 */
+/** `executor.read_snapshot` 可以显式放大的一整段。 */
 const SNAPSHOT_INCLUDES = ['strategyReports', 'actions', 'activity', 'turns', 'positions'] as const;
 
 function numberInRange(value: unknown, fallback: number, min: number, max: number): number {
@@ -207,7 +207,7 @@ const SEED_ACCOUNTS_SCHEMA = {
     type: 'object',
     required: ['accountId', 'cash', 'positions'],
     properties: {
-      accountId: { type: 'string', description: '会话里的账户 id（executor.snapshot.accounts[].accountId）。' },
+      accountId: { type: 'string', description: '会话里的账户 id（executor.read_snapshot.accounts[].accountId）。' },
       cash: { type: 'number', description: '该账户当前的可用现金（不是初始资金）。' },
       positions: {
         type: 'array',
@@ -294,7 +294,7 @@ const AUTOMATION_ID = { type: 'string', description: '策略实例 UUID，预演
 const AUTOMATION_FIELDS = {
   executorSessionId: { type: 'string' },
   id: AUTOMATION_ID,
-  accountId: { type: 'string', description: '从 executor.snapshot 的 accounts 取会话内账户。' },
+  accountId: { type: 'string', description: '从 executor.read_snapshot 的 accounts 取会话内账户。' },
   instrument: { ...SESSION_INSTRUMENT_SCHEMA, required: ['venue', 'market', 'ticker'] },
   plan: {
     type: 'object', required: ['kind', 'qty'],
@@ -424,7 +424,7 @@ export function registerExecutorBridgeActions(
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'executor',
-    '执行会话:executor.*;create/link 后先用 snapshot 读状态(默认精简,detail=full 才全量);动作 schema 用 actions(name=…),原始事件用 events,落盘路径用 paths,现价/合约规格用 market(instrument)，账户行情用 market(accountId,query);复刻已有持仓用 executor.seed_positions(仅新建的空 paper 会话);submit 提交的是执行会话里的 action,不是直接下单;subscribe/unsubscribe 一步开/关会话订阅(kind=alerts 收预警)。',
+    '执行会话:executor.*;create/link 后先用 read_snapshot 读状态(默认精简,detail=full 才全量);动作 schema 用 list_actions(name=…),原始事件用 list_events,落盘路径用 read_paths,现价/合约规格用 read_market(instrument)，账户行情用 read_market(accountId,query);复刻已有持仓用 executor.seed_positions(仅新建的空 paper 会话);submit 提交的是执行会话里的 action,不是直接下单;subscribe/unsubscribe 一步开/关会话订阅(kind=alerts 收预警)。',
   ));
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
@@ -472,14 +472,14 @@ export function registerExecutorBridgeActions(
   }
 
   add({
-    name: 'executor.sessions', side: 'host', title: '列出新的执行会话', idempotency: 'pure', args: { type: 'object' },
+    name: 'executor.list_sessions', side: 'host', title: '列出新的执行会话', idempotency: 'pure', args: { type: 'object' },
     run: async (_args, context) => (await apiFor(context)).list?.() ?? [],
   });
 
   for (const descriptor of [
-    { name: 'executor.orders', side: 'host', idempotency: 'pure', title: '按账户查询委托与挂单', key: 'orders' },
-    { name: 'executor.fills', side: 'host', idempotency: 'pure', title: '按委托分页查询成交', key: 'fills' },
-    { name: 'executor.ledger', side: 'host', idempotency: 'pure', title: '按账户与时间查询资金流水', key: 'ledger' },
+    { name: 'executor.list_orders', side: 'host', idempotency: 'pure', title: '按账户查询委托与挂单', key: 'orders' },
+    { name: 'executor.list_fills', side: 'host', idempotency: 'pure', title: '按委托分页查询成交', key: 'fills' },
+    { name: 'executor.list_ledger_entries', side: 'host', idempotency: 'pure', title: '按账户与时间查询资金流水', key: 'ledger' },
   ] as const) {
     const { key, ...action } = descriptor;
     add({
@@ -504,7 +504,7 @@ export function registerExecutorBridgeActions(
   }
 
   add({
-    name: 'executor.snapshot', side: 'host', title: '读执行会话视图（默认精简）', idempotency: 'pure',
+    name: 'executor.read_snapshot', side: 'host', title: '读执行会话视图（默认精简）', idempotency: 'pure',
     args: {
       type: 'object', required: ['executorSessionId'],
       properties: {
@@ -529,7 +529,7 @@ export function registerExecutorBridgeActions(
   });
 
   add({
-    name: 'executor.actions', side: 'host', title: '列出执行会话里的 action（默认摘要）', idempotency: 'pure',
+    name: 'executor.list_actions', side: 'host', title: '列出执行会话里的 action（默认摘要）', idempotency: 'pure',
     args: {
       type: 'object', required: ['executorSessionId'],
       properties: {
@@ -554,7 +554,7 @@ export function registerExecutorBridgeActions(
   });
 
   add({
-    name: 'executor.inbox', side: 'host', title: '列出执行会话的 action 回执(默认 pending,tail 20)', idempotency: 'pure',
+    name: 'executor.list_inbox', side: 'host', title: '列出执行会话的 action 回执(默认 pending,tail 20)', idempotency: 'pure',
     args: {
       type: 'object', required: ['executorSessionId'],
       properties: {
@@ -594,7 +594,7 @@ export function registerExecutorBridgeActions(
   });
 
   add({
-    name: 'executor.events', side: 'host', title: '读执行会话的原始事件（已脱敏）', idempotency: 'pure',
+    name: 'executor.list_events', side: 'host', title: '读执行会话的原始事件（已脱敏）', idempotency: 'pure',
     args: {
       type: 'object', required: ['executorSessionId'],
       properties: {
@@ -626,7 +626,7 @@ export function registerExecutorBridgeActions(
   });
 
   add({
-    name: 'executor.paths', side: 'host', title: '读执行会话的落盘路径（sqlite/锁）', idempotency: 'pure',
+    name: 'executor.read_paths', side: 'host', title: '读执行会话的落盘路径（sqlite/锁）', idempotency: 'pure',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
       const value = objectOf(args, 'args');
@@ -638,7 +638,7 @@ export function registerExecutorBridgeActions(
   });
 
   add({
-    name: 'executor.market', side: 'host', title: '读取标的报价和规格，或按账户查询执行器公开行情', idempotency: 'pure',
+    name: 'executor.read_market', side: 'host', title: '读取标的报价和规格，或按账户查询执行器公开行情', idempotency: 'pure',
     args: {
       type: 'object', required: ['executorSessionId'],
       properties: {
@@ -690,7 +690,7 @@ export function registerExecutorBridgeActions(
   });
 
   add({
-    name: 'executor.order_form', side: 'host', title: '读一个账户与标的的下单表单（只读）', idempotency: 'pure',
+    name: 'executor.read_order_form', side: 'host', title: '读一个账户与标的的下单表单（只读）', idempotency: 'pure',
     args: {
       type: 'object', required: ['executorSessionId', 'accountId', 'ticker'],
       properties: {
@@ -771,12 +771,12 @@ export function registerExecutorBridgeActions(
     args: {
       type: 'object', required: ['executorSessionId', 'name', 'target'],
       properties: {
-        executorSessionId: { type: 'string', description: '执行会话 id，例如 es_xxx；先用 executor.create 或 executor.sessions 拿。' },
+        executorSessionId: { type: 'string', description: '执行会话 id，例如 es_xxx；先用 executor.create 或 executor.list_sessions 拿。' },
         actionId: { type: 'string', description: '幂等键；省略时由宿主生成。' },
-        name: { type: 'string', description: '要提交的 action 名；用 executor.actions 列出这条会话能用的名字。' },
+        name: { type: 'string', description: '要提交的 action 名；用 executor.list_actions 列出这条会话能用的名字。' },
         target: {
           type: 'object',
-          description: '执行体；用 executor.actions 里同名 action 的 target 原样抄。',
+          description: '执行体；用 executor.list_actions 里同名 action 的 target 原样抄。',
           required: ['kind'],
           properties: {
             kind: { type: 'string', enum: ['executor', 'compose'], description: 'executor=账户动作，compose=会话动作（订阅/触发器）' },
@@ -787,7 +787,7 @@ export function registerExecutorBridgeActions(
             kindLabel: { type: 'string' },
           },
         },
-        args: { type: 'object', description: '被提交 action 自己的参数；形状看 executor.actions 里那条 action 的 inputSchema。' },
+        args: { type: 'object', description: '被提交 action 自己的参数；形状看 executor.list_actions 里那条 action 的 inputSchema。' },
         actor: { type: 'string', enum: ['agent', 'human', 'loop', 'automation'] },
         agentSessionId: { type: 'string' },
         admission: { type: 'string', enum: ['next-step', 'immediate', 'next-turn', 'inject'] },
@@ -808,7 +808,7 @@ export function registerExecutorBridgeActions(
     }],
     returns: {
       type: 'object',
-      description: '受理回执；真正成交与否看 executor.snapshot 的 positions / orders',
+      description: '受理回执；真正成交与否看 executor.read_snapshot 的 positions / orders',
       properties: {
         ok: { type: 'boolean' },
         actionId: { type: 'string' },

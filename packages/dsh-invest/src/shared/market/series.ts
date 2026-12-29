@@ -31,6 +31,10 @@ import type { InstrumentId } from './ids.ts';
  * 是渲染期该做的事(05 §5 规则 1)。
  */
 export interface Bar {
+  readonly closeTime?: number;
+  readonly trades?: number;
+  readonly takerBuyVolume?: number;
+  readonly takerBuyQuoteVolume?: number;
   /** 事件时间(这根线的**起始**时刻)。 */
   readonly eventTime: EpochMs;
   /** 开盘价(未复权)。 */

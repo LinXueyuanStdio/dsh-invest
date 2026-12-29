@@ -19,7 +19,7 @@ async function save() {
 }
 
 const headers = { authorization: 'Bearer ' + key, 'x-strategy-session-id': strategySessionId };
-const readPaths = { snapshot: '', actions: '/actions', orders: '/orders', fills: '/fills', inbox: '/inbox', events: '/events' };
+const readPaths = { read_snapshot: '', list_actions: '/actions', list_orders: '/orders', list_fills: '/fills', list_inbox: '/inbox', list_events: '/events' };
 let socket;
 async function request(method, args = {}) {
   const name = 'executor.' + method;
@@ -64,12 +64,12 @@ async function command(method, args) {
   if (method === 'connect') return request('link', { strategy });
   if (method === 'unlink') return request('unlink', { strategy });
   if (method === 'sync') {
-    const { asOfSeq } = await request('snapshot');
+    const { asOfSeq } = await request('read_snapshot');
     const events = [];
     while (state.lastSeq < asOfSeq) {
       const fromSeq = state.lastSeq + 1;
       const toSeq = Math.min(fromSeq + 7, asOfSeq);
-      const page = await request('events', { fromSeq, toSeq, limit: 8, includeData: true });
+      const page = await request('list_events', { fromSeq, toSeq, limit: 8, includeData: true });
       if (page.events.length !== toSeq - fromSeq + 1 || page.events.some((event, index) => event.seq !== fromSeq + index)) {
         throw Error('event gap');
       }
@@ -84,7 +84,7 @@ async function command(method, args) {
     await save();
   }
   const result = await request(method, args);
-  if (method === 'inbox' && state.pending && result.items.some(item =>
+  if (method === 'list_inbox' && state.pending && result.items.some(item =>
     item.actionId === state.pending.actionId && item.status === 'settled')) {
     delete state.pending;
     await save();

@@ -28,7 +28,7 @@ Plan」。
 | 3 | 点资产页右上角「实盘」，打开实盘执行会话 | 投资导航「资产」→ 右上角 `Live` | `POST /trading/live-session` 回 200；执行会话页出现且 id 是 `live` |
 | 4 | 标题右边的连接状态与当前 agent session 建联 | 执行会话标题行 `AgentLinkBadge` | 标题右侧是 `Linked`（当前 session 已在连接里；产品默认在打开实盘时自动建联，旧路径会露出「加入」，点它走同一条 link） |
 | 5 | 把 agent 的模型切到 Token Plan 模型 | 宿主模型选择器（会话输入框右下角） | 菜单里出现 `dsh-invest Token Plan` 分组；选中 `deepseek-v4-pro` 后触发按钮的 `aria-label` 变成该模型 |
-| 6 | 让 agent 买入、再平仓 | 对话输入框发两句话；agent 通过 `invest_action` 调 `executor.actions` / `executor.submit` | 重新打开实盘会话，「Trading」页底部的 **Positions** 页签先出现 `BTC/USDT` 持仓，平仓后持仓消失 |
+| 6 | 让 agent 买入、再平仓 | 对话输入框发两句话；agent 通过 `invest_action` 调 `executor.list_actions` / `executor.submit` | 重新打开实盘会话，「Trading」页底部的 **Positions** 页签先出现 `BTC/USDT` 持仓，平仓后持仓消失 |
 | 7 | 看到收益，再充值/续费 Token Plan | 实盘会话「Fill history」；投资导航「资产」；再回 Token Plan | 成交历史里卖出价高于买入价（收益）；资产页照一张；用余额续期后套餐结束日期变化 |
 
 ## 外部世界怎么模拟
@@ -72,7 +72,7 @@ Plan」。
    `dsh-invest-executor-api` 的 `checkpointStateOf` 与 `api.ts`，用例
    `tests/api.spec.ts` 的「keeps the header birth roster …」。
 4. **agent 动作是宿主动作**：模型只调用唯一的 `invest_action` 工具；
-   `executor.submit` 里的 `target` 从 `executor.actions` 的返回里取（同一个会话可能
+   `executor.submit` 里的 `target` 从 `executor.list_actions` 的返回里取（同一个会话可能
    还有永续账户，按 `executorId` 的 `:spot` 后缀挑）；`admission: immediate` 让
    提交立即唤醒 loop，不用等 5 分钟的定时拍。
 5. **收益的口径**：会话页脚 PnL 对 live 账户没有 `initialCash` 基线，恒为 0；
@@ -90,7 +90,7 @@ Plan」。
    `~/.dsh/invest/live`。拿错栈时 wake 是 no-op，agent 的 submit 会一直排队到
    页面 resume 或下一次自然 tick（5 分钟）。修复是改走 `(await stackOf(id)).host.wake(id)`，
    让「下单 → 立即成交」在 agent 动作里成立。
-8. **动作清单的 target 要收窄**：`executor.actions` 给界面的 target 带着
+8. **动作清单的 target 要收窄**：`executor.list_actions` 给界面的 target 带着
    `pluginId/kindLabel/mode`（选型用），而 `action/call` 事件只允许
    `kind/executorId/accountId`。agent 把清单里的 target 原样回传给
    `executor.submit` 时，格式层会把多出来的键判成 `invalid-event`，整条提交落空。

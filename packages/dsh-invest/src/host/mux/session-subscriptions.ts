@@ -15,6 +15,7 @@
 
 import type { SubscriptionPort } from 'dsh-invest-executor';
 import { isKindId, type KindId } from '../../shared/mux/wire.ts';
+import { barTimeOf, takeClosedBar, type BarCloseState } from './bar-close.ts';
 import type { MuxBroker } from './broker.ts';
 import type { MuxHandle, MuxSink } from './server.ts';
 
@@ -96,7 +97,7 @@ export interface MuxSessionSubscriptionsOptions {
    *
    * 页面投影（`exec-view` / `dataset session-view`）不能投给 agent：它们的帧会因为
    * 本次投递写下的 `inject/*` 记账事件而变化，投回去就是「自己唤醒自己」。agent 读
-   * 快照走 `executor.snapshot`，跟踪事件走 `exec-journal` / `session-journal`。
+   * 快照走 `executor.read_snapshot`，跟踪事件走 `exec-journal` / `session-journal`。
    */
   readonly agentDeny?: (kind: KindId, key: unknown) => string | undefined;
   /**
@@ -139,7 +140,7 @@ interface Subscription {
   /** 单飞标记：同一时刻只有一条投递链在跑。 */
   pumping: boolean;
   /** K 线的跨帧状态：只投「已收盘/已被下一根替换」的那一根。 */
-  bar?: { lastTime?: number; pending?: { time: number; frame: PendingFrame } };
+  bar?: BarCloseState<PendingFrame>;
   /** 被行情地板挡住的最后一帧；窗口到点再投。 */
   held?: PendingFrame;
   heldTimer?: ReturnType<typeof setTimeout>;
@@ -181,13 +182,6 @@ const LATEST_KINDS: ReadonlySet<string> = new Set([
   'balance', 'portfolios', 'positions', 'orders',
   'catalog', 'watchlist', 'detail',
 ]);
-
-/** 读 K 线帧的 bar time；不是 K 线帧就返回 undefined。 */
-function barTimeOf(payload: unknown): number | undefined {
-  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
-  const time = (payload as { time?: unknown }).time;
-  return typeof time === 'number' && Number.isFinite(time) ? time : undefined;
-}
 
 /** 失败消息的文本投影。 */
 function messageOf(error: unknown): string {
@@ -343,31 +337,9 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
    */
   function enqueueBar(record: Subscription, frame: PendingFrame, time: number): void {
     const slot = record.bar ?? (record.bar = {});
-    if (slot.lastTime !== undefined && time <= slot.lastTime) {
-      // 已经投过更晚的根：迟到的旧帧只记账，不再投。
-      record.coalesced += 1;
-      return;
-    }
-    if (frame.meta?.closed === true) {
-      slot.lastTime = time;
-      slot.pending = undefined;
-      enqueue(record, frame);
-      return;
-    }
-    if (slot.pending === undefined) {
-      slot.pending = { time, frame };
-      return;
-    }
-    if (time > slot.pending.time) {
-      const previous = slot.pending.frame;
-      slot.lastTime = slot.pending.time;
-      slot.pending = { time, frame };
-      enqueue(record, previous);
-      return;
-    }
-    // 同一根：最新快照胜出。
-    slot.pending = { time, frame };
-    record.coalesced += 1;
+    const ready = takeClosedBar(slot, time, frame, frame.meta?.closed === true);
+    if (ready === 'coalesced') record.coalesced += 1;
+    else if (ready) enqueue(record, ready);
   }
 
   /** 稳定序列化：kind 的 key 是小对象，顺序不同不该算不同订阅。 */

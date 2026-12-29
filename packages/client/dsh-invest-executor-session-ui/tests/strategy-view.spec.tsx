@@ -184,7 +184,7 @@ it('generates safe connection examples for the chosen transport and follows only
     expect(code()).toContain("DSH_STRATEGY_SESSION_ID = 'worker-42'");
     expect(code()).toContain("DSH_INVEST_URL = 'https://example.org:8443'");
     expect(code()).toContain('executor.link');
-    expect(code()).toContain('executor.snapshot');
+    expect(code()).toContain('executor.read_snapshot');
     expect(code()).toContain('executor.report');
     expect(code()).not.toContain('executor.submit');
     await click('[data-guide-source] button');

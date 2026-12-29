@@ -67,7 +67,7 @@ const DATASET_EXAMPLE = { dataset: 'dsh-invest:session-signals', params: { sessi
 
 /**
  * 会话自己的账户通道。key 可以只给 `accountId`（省略 = 全部账户）；帧与
- * `executor.snapshot` 同形（AccountView / OrderView / PositionView / FillView）。
+ * `executor.read_snapshot` 同形（AccountView / OrderView / PositionView / FillView）。
  *
  * 要订阅交易所某条连接的私有流（能看见别的账户），才用 venue/credential/symbol
  * 那一套 key —— 那一条走 broker，不在会话账本上。
@@ -99,7 +99,13 @@ export function subscriptionKeyDocs(): SubscriptionKeyDoc[] {
   const docs: SubscriptionKeyDoc[] = MARKET_KIND_IDS.map((kind) => ({
     kind,
     title: MARKET_KIND_INFOS.find((info) => info.id === kind)?.title.zh ?? kind,
-    schema: MARKET_KEY_SCHEMA,
+    schema: kind === 'bars' ? {
+      ...MARKET_KEY_SCHEMA,
+      properties: {
+        ...MARKET_KEY_SCHEMA.properties,
+        closedOnly: { type: 'boolean', description: '外部策略只接收收线帧。Agent 默认只收收线帧。' },
+      },
+    } : MARKET_KEY_SCHEMA,
     example: MARKET_EXAMPLE,
   }));
   docs.push({
@@ -111,7 +117,7 @@ export function subscriptionKeyDocs(): SubscriptionKeyDoc[] {
   for (const kind of ['balance', 'orders', 'positions', 'myTrades']) {
     docs.push({
       kind,
-      title: `会话自己的 ${kind}；帧与 executor.snapshot 同形`,
+      title: `会话自己的 ${kind}；帧与 executor.read_snapshot 同形`,
       schema: ACCOUNT_KEY_SCHEMA,
       example: ACCOUNT_EXAMPLE,
     });

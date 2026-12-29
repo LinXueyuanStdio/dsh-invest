@@ -107,6 +107,10 @@ export type SymbolGrammar =
 
 /** 一个市场的声明。 */
 export interface MarketDecl {
+  /** Public market dataset for venue-wide facts and time series other than candles. */
+  readonly publicDataset?: string;
+  /** Separate data source for simulated exchange environments. */
+  readonly testnetVenue?: string;
   readonly family: MarketFamily;
   /** perp / future / option 必填；其余家族不允许出现。 */
   readonly contract?: ContractSpec;

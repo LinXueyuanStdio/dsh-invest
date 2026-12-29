@@ -15,13 +15,13 @@ export async function recovery(host, executorSessionId, key, place) {
     const clients = ['offline-first', 'offline-second', 'offline-third'];
     for (const client of clients) assert((await writer.call('submit', place(client))).ok);
     for (let attempt = 0; attempt < 80; attempt++) {
-      if ((await writer.call('inbox', { actionId: clients.at(-1) })).items[0]?.result === 'accepted') break;
+      if ((await writer.call('list_inbox', { actionId: clients.at(-1) })).items[0]?.result === 'accepted') break;
       await delay(100);
     }
     await writer.close();
     await host.restart();
     await reader.connect();
-    const view = await reader.call('snapshot', { detail: 'full' });
+    const view = await reader.call('read_snapshot', { detail: 'full' });
     assert.equal(view.strategies.filter(item => item.strategySessionId === 'reader').length, 1);
     const resumed = await reader.call('sync');
     assert(resumed.events.length > 8);
@@ -36,7 +36,7 @@ export async function recovery(host, executorSessionId, key, place) {
     for (let read = 0; read < 2; read++) {
       let cursor;
       do {
-        const page = await reader.call('fills', { accountId, scope: 'account', limit: 1, ...(cursor && { cursor }) });
+        const page = await reader.call('list_fills', { accountId, scope: 'account', limit: 1, ...(cursor && { cursor }) });
         pages.push(page);
         for (const fill of page.items) {
           if (seen.has(fill.fillId)) assert.deepEqual(seen.get(fill.fillId), fill);
@@ -49,7 +49,7 @@ export async function recovery(host, executorSessionId, key, place) {
     assert.equal(pages.length, 2 * clients.length);
     const quantity = [...seen.values()].reduce((total, fill) => total + Number(fill.qty), 0);
     assert.equal(Number(view.positions[0].qty), quantity);
-    const receipt = await reader.call('inbox', { actionId: clients[0] });
+    const receipt = await reader.call('list_inbox', { actionId: clients[0] });
     assert.equal(receipt.items[0].strategySessionId, 'writer');
     const reconciliation = await reader.call('reconcile');
     assert.equal(reconciliation.checked, 1);
@@ -63,16 +63,16 @@ export async function recovery(host, executorSessionId, key, place) {
       assert((await reader.call('submit', action)).ok);
       let outcome;
       for (let attempt = 0; attempt < 100; attempt++) {
-        [outcome] = (await reader.call('inbox', { actionId })).items;
+        [outcome] = (await reader.call('list_inbox', { actionId })).items;
         if (outcome?.status === 'settled') break;
         await delay(100);
       }
       assert.equal(outcome?.result, expected);
-      const open = await reader.call('orders', { accountId, scope: 'account', openOnly: true });
+      const open = await reader.call('list_orders', { accountId, scope: 'account', openOnly: true });
       assert.deepEqual(open.items, []);
       exits.push({ action, outcome, open });
     }
-    const after = await reader.call('snapshot', { detail: 'full' });
+    const after = await reader.call('read_snapshot', { detail: 'full' });
     assert.equal(after.fills.at(-1).clientOrderId, 'ioc-exit');
     assert.equal(Number(after.positions[0].qty), quantity - Number(after.fills.at(-1).qty));
     return { lastSeq: before.lastSeq, resumed, pages, receipt, reconciliation, positions: view.positions,

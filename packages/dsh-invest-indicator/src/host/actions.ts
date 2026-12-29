@@ -2,7 +2,7 @@
  * 指标库的宿主 Agent 动作：搜索、读源码、挂到执行会话。
  *
  * 只注册到最后由核心提供的 `investActions` 注册表；没有注册表时整组缺席，
- * 不挡插件启动。执行会话动作复用核心的 `executor.actions` 与 `executor.submit`，
+ * 不挡插件启动。执行会话动作复用核心的 `executor.list_actions` 与 `executor.submit`，
  * 不自己解析执行器内部结构。
  *
  * @module dsh-invest-indicator/host/actions
@@ -157,7 +157,7 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
           : undefined;
       const actions = deps.actions;
       if (actions === undefined) throw coded('not-implemented', '这个部署没有执行会话动作面');
-      const list = actions.get('executor.actions');
+      const list = actions.get('executor.list_actions');
       const submit = actions.get('executor.submit');
       if (list === undefined || submit === undefined) throw coded('not-implemented', '这个部署没有执行会话动作面');
       const view = await list.run({ executorSessionId, name: 'script.write' }, context) as { target?: unknown };

@@ -43,7 +43,7 @@ function numberOf(value: unknown): number | undefined {
   return undefined;
 }
 
-async function readJson(port: EgressPort, url: string): Promise<unknown> {
+export async function readJson(port: EgressPort, url: string): Promise<unknown> {
   let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
   try {
     response = await port.fetchJson(url);

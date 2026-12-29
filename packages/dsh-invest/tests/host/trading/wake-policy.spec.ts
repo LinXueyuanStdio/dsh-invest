@@ -22,15 +22,15 @@ describe('kind / dataset 准入', () => {
   });
 
   it('日志与视图按排障面拒绝，信号、执行事件与行情放行', () => {
-    expect(agentDenyOf('exec-journal', { sessionId: 'es_1' })).toContain('executor.snapshot');
-    expect(agentDenyOf('exec-view', {})).toContain('executor.snapshot');
-    expect(agentDenyOf('dataset', { dataset: 'dsh-invest:session-journal' })).toContain('executor.snapshot');
-    expect(agentDenyOf('dataset', { dataset: 'dsh-invest:session-view' })).toContain('executor.snapshot');
+    expect(agentDenyOf('exec-journal', { sessionId: 'es_1' })).toContain('executor.read_snapshot');
+    expect(agentDenyOf('exec-view', {})).toContain('executor.read_snapshot');
+    expect(agentDenyOf('dataset', { dataset: 'dsh-invest:session-journal' })).toContain('executor.read_snapshot');
+    expect(agentDenyOf('dataset', { dataset: 'dsh-invest:session-view' })).toContain('executor.read_snapshot');
     expect(agentDenyOf('dataset', { dataset: 'dsh-invest:session-signals' })).toBeUndefined();
     expect(agentDenyOf('dataset', { dataset: 'dsh-invest:session-execution-events' })).toBeUndefined();
     expect(agentDenyOf('dataset', { dataset: 'dsh-invest:executor-sessions' })).toBeUndefined();
     for (const dataset of ['executor:session-view', 'executor:session-journal']) {
-      expect(agentDenyOf('dataset', { dataset, scene: true })).toContain('executor.snapshot');
+      expect(agentDenyOf('dataset', { dataset, scene: true })).toContain('executor.read_snapshot');
     }
     expect(agentDenyOf('dataset', { dataset: 'executor:sessions', scene: true })).toBeUndefined();
     expect(agentDenyOf('bars', { symbol: 'BTC/USDT' })).toBeUndefined();

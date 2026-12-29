@@ -9,7 +9,7 @@ export function connectionSample(transport: Transport, origin: string, executorS
   const report = { kind: 'status', summary };
   const commands = [
     ['link', { strategy }],
-    ['snapshot', { detail: 'full' }],
+    ['read_snapshot', { detail: 'full' }],
     ['report', { report }],
   ] as const;
   if (transport === 'CLI') {

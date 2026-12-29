@@ -42,14 +42,14 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   const dispose = registerExecutorBridgeActions(registry, async () => api);
   expect(registry.list().map((action) => action.name)).toEqual([
     'executor.api_key.create', 'executor.api_key.list', 'executor.api_key.delete',
-    'executor.sessions', 'executor.orders', 'executor.fills', 'executor.ledger', 'executor.snapshot', 'executor.actions', 'executor.inbox',
-    'executor.events', 'executor.paths', 'executor.market', 'executor.order_form', 'executor.create', 'executor.seed_positions', 'executor.submit',
+    'executor.list_sessions', 'executor.list_orders', 'executor.list_fills', 'executor.list_ledger_entries', 'executor.read_snapshot', 'executor.list_actions', 'executor.list_inbox',
+    'executor.list_events', 'executor.read_paths', 'executor.read_market', 'executor.read_order_form', 'executor.create', 'executor.seed_positions', 'executor.submit',
     'executor.subscribe', 'executor.unsubscribe', 'executor.link', 'executor.unlink', 'executor.reconcile', 'executor.stop',
   ]);
 
-  expect(await registry.get('executor.sessions')!.run({})).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]);
-  expect(await registry.get('executor.actions')!.run({ executorSessionId: 'es_1' })).toHaveLength(1);
-  expect(await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1' }))
+  expect(await registry.get('executor.list_sessions')!.run({})).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]);
+  expect(await registry.get('executor.list_actions')!.run({ executorSessionId: 'es_1' })).toHaveLength(1);
+  expect(await registry.get('executor.list_inbox')!.run({ executorSessionId: 'es_1' }))
     .toMatchObject({ items: [{ actionId: 'act-1' }], total: 1, status: 'pending' });
 
   await registry.get('executor.create')!.run({
@@ -78,7 +78,7 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   expect(await registry.get('executor.stop')!.run({ executorSessionId: 'es_1' })).toEqual({ ok: true });
   expect(calls).toContain('stop');
   dispose();
-  expect(registry.get('executor.sessions')).toBeUndefined();
+  expect(registry.get('executor.list_sessions')).toBeUndefined();
 });
 
 it('carries the calling agent session when it declares a subscription', async () => {
@@ -217,28 +217,28 @@ it('默认精简视图，按 include/detail 渐进放大', async () => {
   const registry = createActionRegistry();
   registerExecutorBridgeActions(registry, async () => api);
 
-  const compact = await registry.get('executor.snapshot')!.run({ executorSessionId: 'es_1' }) as Record<string, unknown>;
+  const compact = await registry.get('executor.read_snapshot')!.run({ executorSessionId: 'es_1' }) as Record<string, unknown>;
   expect(compact.executorSessionId).toBe('es_1');
   expect(compact.actions).toBeUndefined();
   expect(compact.activity).toBeUndefined();
   expect(compact.turns).toBeUndefined();
   expect(compact.counts).toMatchObject({ actions: 1, inbox: 2, accounts: 0, executors: 0, positions: 0 });
 
-  const withActions = await registry.get('executor.snapshot')!.run({
+  const withActions = await registry.get('executor.read_snapshot')!.run({
     executorSessionId: 'es_1', include: ['actions'],
   }) as Record<string, unknown>;
   expect(withActions.actions).toHaveLength(1);
 
-  const full = await registry.get('executor.snapshot')!.run({
+  const full = await registry.get('executor.read_snapshot')!.run({
     executorSessionId: 'es_1', detail: 'full',
   }) as Record<string, unknown>;
   expect(full.actions).toHaveLength(1);
 
-  const list = await registry.get('executor.actions')!.run({ executorSessionId: 'es_1' }) as Array<Record<string, unknown>>;
+  const list = await registry.get('executor.list_actions')!.run({ executorSessionId: 'es_1' }) as Array<Record<string, unknown>>;
   expect(list[0]).toMatchObject({ name: 'order.place', owner: 'executor' });
   expect(list[0]).not.toHaveProperty('inputSchema');
 
-  const one = await registry.get('executor.actions')!.run({ executorSessionId: 'es_1', name: 'order.place' }) as Record<string, unknown>;
+  const one = await registry.get('executor.list_actions')!.run({ executorSessionId: 'es_1', name: 'order.place' }) as Record<string, unknown>;
   expect(one).toHaveProperty('inputSchema');
 });
 
@@ -259,19 +259,19 @@ it('执行会话视图:positions 也按 limit 取尾页,include 才给全量', a
     },
   }));
 
-  const page = await registry.get('executor.snapshot')!.run({ executorSessionId: 'es_1', limit: 2 }) as Record<string, unknown>;
+  const page = await registry.get('executor.read_snapshot')!.run({ executorSessionId: 'es_1', limit: 2 }) as Record<string, unknown>;
   expect(page['accounts']).toMatchObject([{ positionsComplete: false }]);
   expect((page['positions'] as unknown[])).toHaveLength(2);
   expect((page['counts'] as Record<string, number>)['positions']).toBe(3);
 
-  const all = await registry.get('executor.snapshot')!.run({
+  const all = await registry.get('executor.read_snapshot')!.run({
     executorSessionId: 'es_1', limit: 2, include: ['positions'],
   }) as Record<string, unknown>;
   expect(all['accounts']).toMatchObject([{ positionsComplete: true }]);
   expect((all['positions'] as unknown[])).toHaveLength(3);
 });
 
-it('executor.inbox:默认 pending 尾页 20,limit 收窄,detail 放大', async () => {
+it('executor.list_inbox:默认 pending 尾页 20,limit 收窄,detail 放大', async () => {
   const { api } = apiOf();
   const registry = createActionRegistry();
   registerExecutorBridgeActions(registry, async () => ({
@@ -288,7 +288,7 @@ it('executor.inbox:默认 pending 尾页 20,limit 收窄,detail 放大', async (
     },
   }));
 
-  const pending = await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1' }) as {
+  const pending = await registry.get('executor.list_inbox')!.run({ executorSessionId: 'es_1' }) as {
     items: Array<Record<string, unknown>>; total: number;
   };
   expect(pending.total).toBe(2);
@@ -296,19 +296,19 @@ it('executor.inbox:默认 pending 尾页 20,limit 收窄,detail 放大', async (
   expect(pending.items[0]).not.toHaveProperty('target');
   expect(pending.items[0]).toMatchObject({ mode: 'paper', kind: 'perp', time: 1 });
 
-  const tail = await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1', limit: 1 }) as {
+  const tail = await registry.get('executor.list_inbox')!.run({ executorSessionId: 'es_1', limit: 1 }) as {
     items: Array<Record<string, unknown>>;
   };
   expect(tail.items.map((one) => one['actionId'])).toEqual(['b']);
 
-  const full = await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1', detail: 'full' }) as {
+  const full = await registry.get('executor.list_inbox')!.run({ executorSessionId: 'es_1', detail: 'full' }) as {
     items: Array<Record<string, unknown>>;
   };
   expect(full.items[0]).toHaveProperty('target');
 
-  await expect(registry.get('executor.inbox')!.run({ executorSessionId: 'es_1', actionId: 'c' }))
+  await expect(registry.get('executor.list_inbox')!.run({ executorSessionId: 'es_1', actionId: 'c' }))
     .resolves.toMatchObject({ total: 1, items: [{ actionId: 'c', status: 'settled' }] });
-  const settled = await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1', status: 'settled' }) as {
+  const settled = await registry.get('executor.list_inbox')!.run({ executorSessionId: 'es_1', status: 'settled' }) as {
     items: Array<Record<string, unknown>>; total: number;
   };
   expect(settled.total).toBe(1);
@@ -326,7 +326,7 @@ it('读诊断事件、落盘路径与市场规格', async () => {
     async inspectMarket(id: string, input: unknown) { return { executorSessionId: id, price: { last: 47_000 }, spec: { minNotional: 50 }, input }; },
   }));
 
-  await registry.get('executor.events')!.run({
+  await registry.get('executor.list_events')!.run({
     executorSessionId: 'es_1', limit: 20, types: ['order/*', 7], includeData: false,
   });
   expect(seen[0]).toMatchObject({
@@ -335,19 +335,19 @@ it('读诊断事件、落盘路径与市场规格', async () => {
   });
 
   // 默认:尾页 20 条、不带 data;显式 includeData:true 才放大。
-  await registry.get('executor.events')!.run({ executorSessionId: 'es_1' });
+  await registry.get('executor.list_events')!.run({ executorSessionId: 'es_1' });
   expect(seen[1]).toMatchObject({ request: { limit: 20, includeData: false } });
-  await registry.get('executor.events')!.run({ executorSessionId: 'es_1', includeData: true });
+  await registry.get('executor.list_events')!.run({ executorSessionId: 'es_1', includeData: true });
   expect(seen[2]).toMatchObject({ request: { includeData: true } });
 
-  expect(await registry.get('executor.paths')!.run({ executorSessionId: 'es_1' }))
+  expect(await registry.get('executor.read_paths')!.run({ executorSessionId: 'es_1' }))
     .toMatchObject({ sqlite: '/tmp/es_1/session.sqlite' });
 
-  expect(await registry.get('executor.market')!.run({
+  expect(await registry.get('executor.read_market')!.run({
     executorSessionId: 'es_1',
     instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
   })).toMatchObject({ price: { last: 47_000 }, spec: { minNotional: 50 } });
-  await expect(registry.get('executor.market')!.run({
+  await expect(registry.get('executor.read_market')!.run({
     executorSessionId: 'es_1', instrument: { venue: 'binance' },
   })).rejects.toThrow('instrument.ticker');
 });

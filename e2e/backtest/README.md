@@ -60,19 +60,19 @@ REST 和 WS 客户端可自行选取凭据存储方式。宿主仅接受与自�
 
 ```sh
 dsh-invest call executor.link --json --args '{"executorSessionId":"es_demo","strategy":{"kind":"strategy","strategySessionId":"s1","strategyId":"example","version":"dev","expectedMode":"paper"}}'
-dsh-invest call executor.snapshot --json --args '{"executorSessionId":"es_demo","detail":"full"}'
+dsh-invest call executor.read_snapshot --json --args '{"executorSessionId":"es_demo","detail":"full"}'
 ```
 
-HTTP 请求使用 `Authorization: Bearer <EXECUTOR_SESSION_API_KEY>` 和 `X-Strategy-Session-Id: s1`。WS 在 `/dsh-invest/mux` 升级时带 Bearer，发送协议 2 的 hello 和 executor.link 请求，随后连接沿用实例身份。具体请求见 `smoke.mjs`。断线不解除绑定。重连后用相同声明注册，主动读取快照、收件箱、订单和成交。事件按 `lastSeq + 1` 继续补读。共享 WS 通知只提示新事件，定向消息和行情在 `executor.events` 中指定 `includeData: true` 获取。宿主重启后重新订阅公开行情。明确解除的实例 ID 不能重新注册。
+HTTP 请求使用 `Authorization: Bearer <EXECUTOR_SESSION_API_KEY>` 和 `X-Strategy-Session-Id: s1`。WS 在 `/dsh-invest/mux` 升级时带 Bearer，发送协议 2 的 hello 和 executor.link 请求，随后连接沿用实例身份。具体请求见 `smoke.mjs`。断线不解除绑定。重连后用相同声明注册，主动读取快照、收件箱、订单和成交。事件按 `lastSeq + 1` 继续补读。共享 WS 通知只提示新事件，定向消息和行情在 `executor.list_events` 中指定 `includeData: true` 获取。宿主重启后重新订阅公开行情。明确解除的实例 ID 不能重新注册。
 
 账户能力以快照的 reads、订单表单和动作列表为准。Binance USDⓈ-M Paper 采用单向净仓和下单时选择杠杆。空仓时表单的 order-default 表示默认倍数。流水由提供该能力的执行器随状态写入，可分页读取。未提供的双向仓位、单独改杠杆、交易所外部转账等能力不能据此推断。
 
 ## 从执行会话读取行情
 
-完成绑定后，REST、WS、CLI 和 Agent 的 `invest_action` 共用 `executor.market`。单标的现价和规格仍传 `instrument`。查询执行器行情时传快照里的 `accountId` 和 `query`。账户决定 Provider 和交易环境，客户端不能指定上游地址或凭据。
+完成绑定后，REST、WS、CLI 和 Agent 的 `invest_action` 共用 `executor.read_market`。单标的现价和规格仍传 `instrument`。查询执行器行情时传快照里的 `accountId` 和 `query`。账户决定 Provider 和交易环境，客户端不能指定上游地址或凭据。
 
 ```sh
-dsh-invest call executor.market --json --args '{"executorSessionId":"es_demo","accountId":"paper-a","query":{"kind":"bars","ticker":"BTC/USDT:USDT","timeframe":"15m","limit":100}}'
+dsh-invest call executor.read_market --json --args '{"executorSessionId":"es_demo","accountId":"paper-a","query":{"kind":"bars","ticker":"BTC/USDT:USDT","timeframe":"15m","limit":100}}'
 ```
 
 REST 用 `GET /dsh-invest/executor-sessions/{executorSessionId}/market`，将 `accountId` 和 JSON 序列化的 `query` 交给 URL 参数编码器。WS 的 `call` 帧和 Agent 直接传上面的参数对象。未实现该接口的执行器返回 `unsupported`。
@@ -86,15 +86,19 @@ REST 用 `GET /dsh-invest/executor-sessions/{executorSessionId}/market`，将 `a
 | `funding` | 指定 `ticker` 已结算的资金费率及时间 |
 | `bars` | 指定 `ticker` 和 `timeframe` 的 OHLCV、计价成交额、成交笔数和主动买入量额 |
 
-各响应携带 `kind`，列表在 `items`。后两项可传含端点的 `from`、`to`（Unix 毫秒）和 `limit`（默认 500，最多 1000）。前向翻页从上页最后一条的 `time + 1` 开始。最新一根 K 线可能尚未收盘，策略按自己的时钟决定可用字段。推送继续使用 `executor.subscribe` 和 `executor.events`。
+各响应携带 `kind`，列表在 `items`。后两项可传含端点的 `from`、`to`（Unix 毫秒）和 `limit`（默认 500，最多 1000）。前向翻页从上页最后一条的 `time + 1` 开始。最新一根 K 线可能尚未收盘，策略按自己的时钟决定可用字段。推送继续使用 `executor.subscribe` 和 `executor.list_events`。
 
-Binance USDⓈ-M 的 Paper、Testnet、Live 使用各自执行器的公开 REST 客户端。其他 Provider 可实现 `TradingExecutor.readMarket`。JointQuant 的 `scripts/dsh_invest_trading.py` 自带行情读取、数据面板、信号计算和交易调度。
+行情走已有 Provider 服务。K 线走 HostFeed 和 venue 的 history。时间、产品规则、标记价与资金费率走共享 DatasetReader，由市场声明的 `publicDataset` 提供。Testnet 按 `testnetVenue` 选测试网，缺失时拒绝读取。执行器插件无需另写行情客户端。
+
+实时行情用 `executor.subscribe`，例如 `{"kind":"bars","key":{"venue":"binance","family":"perp","contract":{"margin":"linear","settle":"USDT"},"symbol":"BTCUSDT","timeframe":"15m","closedOnly":true}}`。策略提交时携带唯一的 `actionId`，按返回的 `subscriptionId` 在 `executor.list_events` 中筛选 `plugin:strategy-market`，结束后调用 `executor.unsubscribe`。先用 `executor.list_inbox` 按 `actionId` 查到最终的 `accepted`，入队时的 ID 仅用于关联。只在当前订阅下游过滤未收线帧，其他消费者仍可接收盘中更新。上游确认收线时为 `meta.closed`，轮询源跨入下一根后投递上一根最后快照时为 `meta.inferredClose`。订阅随宿主停止，重启后需重新订阅。
+
+JointQuant 的 `scripts/dsh_invest_trading.py` 只订阅基准合约作为收线通知。启动预热、全体合约逐轮补齐和漏帧恢复用 `executor.read_market`，决策前校验交易所时间和数据完整性。REST 路径仍用资源名，如 `GET /actions`、`GET /market`、`GET /events`，对应的动作名为 `executor.list_actions`、`executor.read_market`、`executor.list_events`。
 
 ## 运行、断线和协同
 
 1. 用户或 Agent 创建执行会话。用户或已绑定的 Agent 为接入方签发 API Key。外部进程不需要邀请，直接用自己的实例 ID 注册。一个执行会话可以关联多个 Agent 和多个策略。切换 Agent 前先定向解除原关联。相同策略跨会话运行时应另开实例。
-2. 先读取 `executor.snapshot` 的完整结果。按账户检查环境、`reads`、`positionsComplete`、`observedAt`、可用动作及完整目标。精简快照截断的持仓不能用来推断空仓。当前宿主的工作区与全局执行栈共享关联检查，独立宿主之间没有分布式锁。
-3. 在提交前保存动作 ID 和客户单号。收到 `queued` 后用 `executor.inbox` 指定 `actionId`，可跨状态精确查回执。成交依据是 `executor.orders` 和 `executor.fills`。任何参与者都可能改变余额或撤销挂单。失败后重新获取账户事实，再由策略决定是否发新动作。
+2. 先读取 `executor.read_snapshot` 的完整结果。按账户检查环境、`reads`、`positionsComplete`、`observedAt`、可用动作及完整目标。精简快照截断的持仓不能用来推断空仓。当前宿主的工作区与全局执行栈共享关联检查，独立宿主之间没有分布式锁。
+3. 在提交前保存动作 ID 和客户单号。收到 `queued` 后用 `executor.list_inbox` 指定 `actionId`，可跨状态精确查回执。成交依据是 `executor.list_orders` 和 `executor.list_fills`。任何参与者都可能改变余额或撤销挂单。失败后重新获取账户事实，再由策略决定是否发新动作。
 4. 为每个实例保存独立的事件进度。请求 `fromSeq=lastSeq+1`、`toSeq=min(lastSeq+limit,asOfSeq)`，区间两端都包含在内。返回的是范围内的尾页，补读时每段不能超过 limit。逐段确认序号连续，再持久化进度。成交按 fillId 去重，流水按 ledgerEntryId 去重。委托查询遇到订单簿变化时重新开始分页。
 5. Agent 和策略通过 `executor.submit` 提交 `message.send`，目标为 `{ "kind": "compose" }`。单 Agent 可默认投递，多 Agent 必须指定收件人或显式广播。用 `replyTo` 指向收到的动作 ID。发件人已解绑时回复会被拒绝。消息送达与模型执行结果分开核验。
 
@@ -132,7 +136,7 @@ dsh-invest call executor.report --json --args '{"executorSessionId":"es_demo","r
 - 必填 `kind` 与单行 `summary`（最多 400 字符）。类型为 `status`、`decision`、`signal`、`metric` 或 `log`。可选 `level` 为 `info`、`warning` 或 `error`。
 - 策略自行定义可选的 `cycleId`（最多 96 字符）和策略时间 `observedAt`（Unix 毫秒）。`metrics` 可带 1 至 8 项，名称最多 48 字符，值为有限数字，可选单位最多 16 字符。`metric` 类型必须带指标。字段按白名单校验，身份只取自连接或请求头。
 - 成功返回 `{ "ok": true, "executorSessionId": "es_demo", "strategySessionId": "s1" }`。每次调用在会话串行写入队列里核验当前绑定，追加一条 `plugin:strategy-report` 事件。报告不会下单、修改账户、发消息或触发审批。响应丢失时先查事件再决定是否重发，重复上报会保留多条记录。
-- 完整快照或 `executor.snapshot` 的 `include: ["strategyReports"]` 取得每个绑定实例最近 24 条，按会话序号 `seq` 从新到旧展示。没有报告时可省略该字段。断线保留绑定，解除绑定后历史仍可通过 `executor.events` 按事件类型和序号读取。接收时间 `receivedAt` 由执行会话记录。上报只代表进程自述，不能证明持续在线或实际成交。
+- 完整快照或 `executor.read_snapshot` 的 `include: ["strategyReports"]` 取得每个绑定实例最近 24 条，按会话序号 `seq` 从新到旧展示。没有报告时可省略该字段。断线保留绑定，解除绑定后历史仍可通过 `executor.list_events` 按事件类型和序号读取。接收时间 `receivedAt` 由执行会话记录。上报只代表进程自述，不能证明持续在线或实际成交。
 - 策略页按执行会话创建时指定的工作区 `strategyId` 展示当前 `strategy.md`。外部实例声明的 `strategyId` 和 `version` 单独展示，无权指定本机文件。自动交易计划由宿主单独管理。
 
 `jointquant-ui.mjs` 创建一份测试用会话说明。其外部客户端从原始 Python 脚本的 JSON 行读取真实轮次，用上面的 REST 接口上报。第二个独立进程在页面打开期间通过 WebSocket 接入并上报状态，验证无需刷新即可切换、区分动作和解除绑定。用例不会修改相邻仓库的策略实现。
@@ -143,18 +147,18 @@ dsh-invest call executor.report --json --args '{"executorSessionId":"es_demo","r
 
 | 原客户端 | 对应读取或写入 | 验收边界 |
 | --- | --- | --- |
-| get_account | executor.snapshot | 检查 USDT、观测时间、权益、现金、可用余额、初始与维持保证金 |
-| get_position_risk | snapshot.positions、executor.order_form | 单向仓使用有符号数量，空仓的 order-default 是下单默认值，持仓时读 position |
+| get_account | executor.read_snapshot | 检查 USDT、观测时间、权益、现金、可用余额、初始与维持保证金 |
+| get_position_risk | snapshot.positions、executor.read_order_form | 单向仓使用有符号数量，空仓的 order-default 是下单默认值，持仓时读 position |
 | get_position_mode | effectivePositionMode | 只接受确认的单向模式，拒绝双向仓。Paper 不宣告切换仓位或保证金模式的动作 |
-| fetch_exchange_info / get_exchange_info | 策略自己的标的池、executor.order_form | 校验所用单型、数量单位、步长、最小量和最小名义金额。保留策略的行情来源 |
+| fetch_exchange_info / get_exchange_info | 策略自己的标的池、executor.read_order_form | 校验所用单型、数量单位、步长、最小量和最小名义金额。保留策略的行情来源 |
 | get_leverage_bracket | 表单的 leverage 范围 | 没有分档限仓表，不支持依赖档位的算法。最大倍数不能替代名义金额分档 |
 | change_leverage | order.place 的 leverage | 支持按单选择。不提供单独调杠杆动作。确认的固定值不匹配时停止 |
 | post_order | executor.submit → order.place | 市价、单向 reduceOnly 和 IOC 限价退出。未成交 IOC 不遗留挂单 |
-| query_order | executor.orders | 有客户单号时可找回终结单，确认原量、累计量、均价和回执 |
-| get_open_orders | executor.orders，openOnly=true | Paper 的账户范围覆盖此执行账户，包含其他参与者的挂单 |
+| query_order | executor.list_orders | 有客户单号时可找回终结单，确认原量、累计量、均价和回执 |
+| get_open_orders | executor.list_orders，openOnly=true | Paper 的账户范围覆盖此执行账户，包含其他参与者的挂单 |
 | cancel_all_open_orders | order.cancel，逐单复查 | 无批量原子保证，启动时不擅自清空共享账户 |
-| get_account_trades | executor.fills | 逐笔核对客户单号、成交 ID、数量、价格、费用和币种 |
-| get_income_history | executor.ledger | 按时间分页，核对佣金与已实现盈亏。资金费由 Provider 定向测试覆盖。未实现外部转账 |
+| get_account_trades | executor.list_fills | 逐笔核对客户单号、成交 ID、数量、价格、费用和币种 |
+| get_income_history | executor.list_ledger_entries | 按时间分页，核对佣金与已实现盈亏。资金费由 Provider 定向测试覆盖。未实现外部转账 |
 
 ## 其他环境与 Managed 接线评审
 

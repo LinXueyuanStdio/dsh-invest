@@ -44,8 +44,8 @@ describe('invest skill', () => {
     // 有策略就先问这条：否则 agent 会直接新建一条，用户原来的 Executor Session 就断了。
     expect(SKILL_CONTENT).toContain('新建策略，还是接着用');
     // 读现状那一步必须读 Executor Session，不然它不知道「已有 Executor Session」这回事。
-    expect(SKILL_CONTENT).toContain('"name": "executor.sessions"');
-    expect(SKILL_CONTENT).toContain('executor.snapshot');
+    expect(SKILL_CONTENT).toContain('"name": "executor.list_sessions"');
+    expect(SKILL_CONTENT).toContain('executor.read_snapshot');
     // strategy-in-use 要落到「问人 → detach → attach → resume」这条链上。
     expect(SKILL_CONTENT).toContain('strategy-in-use');
     expect(SKILL_CONTENT).toContain('strategy.detach');

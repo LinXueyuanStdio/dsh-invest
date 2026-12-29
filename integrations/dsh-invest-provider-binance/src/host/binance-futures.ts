@@ -20,7 +20,7 @@
  * @module dsh-invest/host/trading/binance-futures
  */
 
-import { readUsdmMarket } from './usdm-market.ts';
+import { FUTURES_TESTNET_BASE } from '../shared/descriptor.ts';
 import type {
   CredentialTarget,
   HoldingView,
@@ -82,7 +82,6 @@ export interface BinanceFuturesExecutorOptions {
 }
 
 const LIVE_BASE = 'https://fapi.binance.com';
-const TESTNET_BASE = 'https://testnet.binancefuture.com';
 
 /** 永续的出厂环境变量前缀,与现货的 `BINANCE*` 分开,免得两套 key 互相冒充。 */
 export const FUTURES_PREFIXES: CredentialPrefixDefaults = {
@@ -166,7 +165,7 @@ export function parseFuturesUserFrame(
 export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOptions = {}): TradingExecutor {
   const now = options.now ?? (() => Date.now());
   const liveBase = options.liveBaseUrl ?? LIVE_BASE;
-  const testnetBase = options.testnetBaseUrl ?? TESTNET_BASE;
+  const testnetBase = options.testnetBaseUrl ?? FUTURES_TESTNET_BASE;
   const maxPositions = options.maxPositions ?? Infinity;
   const rest = createBinanceRest({
     env: options.env,
@@ -313,7 +312,6 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     // 行情身份已合并成 `binance`；注册表里的执行器 id 由 manifest 的
     // `executorId(mode, market)` 给（`<mode>:binance:linear-usdt`）。
     id: 'binance',
-    readMarket: (account, query) => readUsdmMarket(rest, account, query),
     modes: ['testnet', 'live'],
     market: 'perp',
     canonicalTicker: (ticker: string) => canonicalTradingTicker(LINEAR_MARKET, ticker),

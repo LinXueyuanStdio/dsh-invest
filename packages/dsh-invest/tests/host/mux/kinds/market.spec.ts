@@ -8,6 +8,8 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
+import { createStrategyMarket } from '../../../../src/host/trading/executor-strategy-market.ts';
+import { createMuxBroker } from '../../../../src/host/mux/broker.ts';
 import type { InvestHub } from '../../../../src/host/invest/hub/index.ts';
 import type { MuxOpenRequest, MuxSink } from '../../../../src/host/mux/server.ts';
 import { createKindRegistry } from '../../../../src/host/mux/kinds/index.ts';
@@ -68,6 +70,50 @@ function recorder(): { sink: MuxSink; frames: unknown[]; states: string[]; error
     },
   };
 }
+
+test('策略共享同一条 Hub 订阅，收线过滤与退订按实例隔离', async () => {
+  const { hub, calls, stop } = fakeHub();
+  const planners = createMarketPlanners({ hub, familyOf: () => 'spot' });
+  const broker = createMuxBroker({ plan: planners.get('bars')!, graceMs: 0 });
+  const events: unknown[] = [];
+  const market = createStrategyMarket('workspace', request => broker.subscribe(request), async (_, event) => {
+    events.push(event.data);
+  });
+  const execute = market.forSession('paper');
+  const key = { venue: 'example', symbol: 'ABC', timeframe: '15m' };
+  try {
+    for (const strategySessionId of ['intrabar', 'close']) {
+      const result = await execute({
+        actor: 'strategy', strategySessionId, name: 'subscribe', actionId: 'subscribe-' + strategySessionId,
+        admission: 'next-step', target: { kind: 'compose' },
+        args: { kind: 'bars', key: strategySessionId === 'close' ? { ...key, closedOnly: true } : key },
+      });
+      expect(result.status).toBe('accepted');
+    }
+    expect(calls).toHaveLength(1);
+    const upstream = calls[0]!.sink;
+    upstream.push({ payload: { time: 10, close: 11 } });
+    expect(events).toMatchObject([{ strategySessionId: 'intrabar', payload: { close: 11 } }]);
+    market.close('paper', 'intrabar');
+    expect(stop).not.toHaveBeenCalled();
+    upstream.push({ payload: { time: 10, close: 12 } });
+    upstream.push({ payload: { time: 10, close: 13 }, closed: true });
+    upstream.push({ payload: { time: 10, close: 13 }, closed: true });
+    upstream.push({ payload: { time: 20, close: 14 } });
+    upstream.push({ payload: { time: 20, close: 15 } });
+    upstream.push({ payload: { time: 30, close: 16 } });
+    await vi.waitFor(() => expect(events).toHaveLength(3));
+    expect(events).toMatchObject([
+      { strategySessionId: 'intrabar', payload: { close: 11 } },
+      { strategySessionId: 'close', payload: { close: 13 }, meta: { closed: true } },
+      { strategySessionId: 'close', payload: { close: 15 }, meta: { inferredClose: true } },
+    ]);
+  } finally {
+    market.close();
+    await broker.dispose();
+  }
+  expect(stop).toHaveBeenCalledTimes(1);
+});
 
 describe('key 归一', () => {
   test('family 缺省时按 venue 声明补；没声明就拒', () => {

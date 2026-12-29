@@ -282,7 +282,6 @@ export interface UsdmSnapshot extends PaperMargin {
 export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions): BinanceUsdmPaperExecutor {
   const now = options.now ?? (() => Date.now());
   const dataVenue = options.dataVenue ?? options.venue;
-  const readMarket = options.publicData?.readMarket;
   const data: PaperMarketData | undefined = options.scope.paper;
   const fundingCheckMs = options.fundingCheckMs ?? 60_000;
   const maintenanceMarginBps = options.maintenanceMarginBps ?? 50;
@@ -660,7 +659,6 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
 
   return {
     id: options.id,
-    ...(readMarket ? { readMarket: (_account, query) => readMarket(query) } : {}),
     venue: options.venue,
     marketType: LINEAR_MARKET,
     market: 'perp',

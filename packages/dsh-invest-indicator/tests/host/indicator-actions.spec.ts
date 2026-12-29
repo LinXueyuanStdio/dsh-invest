@@ -3,6 +3,7 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,7 +24,7 @@ async function setup(): Promise<{ registry: IndicatorActionRegistry; store: Retu
   dirs.push(dir);
   const store = createIndicatorStore({
     file: join(dir, 'indicators.sqlite'),
-    env: { DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1', DSH_INVEST_INDICATOR_OFFICIAL_INDEX: new URL('../fixtures/official/index.json', import.meta.url).pathname } as NodeJS.ProcessEnv,
+    env: { DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1', DSH_INVEST_INDICATOR_OFFICIAL_INDEX: fileURLToPath(new URL('../fixtures/official/index.json', import.meta.url)) } as NodeJS.ProcessEnv,
   });
   stores.push(store);
   const actions = new Map<string, CandidateAction>();
@@ -55,7 +56,7 @@ describe('指标库 Agent 动作', () => {
     });
     const submit = vi.fn(async (args: unknown) => ({ result: { scriptId: 'scr_1', digest: 'd1', chars: 7 } }));
     registry.register({
-      name: 'executor.actions', side: 'host', title: 'actions', args: {}, idempotency: 'pure',
+      name: 'executor.list_actions', side: 'host', title: 'actions', args: {}, idempotency: 'pure',
       run: async () => ({ target: { kind: 'compose', pluginId: 'pine', mode: 'paper' } }),
     });
     registry.register({
@@ -99,7 +100,7 @@ describe('指标库 Agent 动作', () => {
       title: '无 plot', family: 'trend', overlay: true, pine: '//@version=6\nplot(close)', scope: 'global',
     });
     registry.register({
-      name: 'executor.actions', side: 'host', title: 'actions', args: {}, idempotency: 'pure',
+      name: 'executor.list_actions', side: 'host', title: 'actions', args: {}, idempotency: 'pure',
       run: async () => ({ target: { kind: 'compose' } }),
     });
     registry.register({

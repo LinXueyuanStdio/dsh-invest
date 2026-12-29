@@ -2,9 +2,9 @@ import type { IO } from './attach.ts';
 import type { GlobalFlags } from './flags.ts';
 
 const reads: ReadonlyMap<string, string> = new Map([
-  ['executor.snapshot', ''], ['executor.actions', 'actions'], ['executor.inbox', 'inbox'],
-  ['executor.events', 'events'], ['executor.order_form', 'order-form'], ['executor.market', 'market'],
-  ['executor.orders', 'orders'], ['executor.fills', 'fills'], ['executor.ledger', 'ledger'],
+  ['executor.read_snapshot', ''], ['executor.list_actions', 'actions'], ['executor.list_inbox', 'inbox'],
+  ['executor.list_events', 'events'], ['executor.read_order_form', 'order-form'], ['executor.read_market', 'market'],
+  ['executor.list_orders', 'orders'], ['executor.list_fills', 'fills'], ['executor.list_ledger_entries', 'ledger'],
 ]);
 const writes: ReadonlyMap<string, string> = new Map([
   ['executor.report', 'report'], ['executor.submit', 'actions'], ['executor.link', 'link'], ['executor.unlink', 'unlink'],

@@ -107,7 +107,7 @@ export function StrategyGuide({ view, t }: { view: ExecutorSessionView; t: Trans
         </>}
         <details>
           <summary>{t('executor.strategy.nextSteps')}</summary>
-          <p><code>executor.market</code> · GET /market</p>
+          <p><code>executor.read_market</code> · GET /market</p>
           <p>{t('executor.strategy.readMarket')}</p>
           <pre><code>{JSON.stringify(marketQuery, null, 2)}</code></pre>
           <p><code>executor.submit</code> · POST /actions</p>

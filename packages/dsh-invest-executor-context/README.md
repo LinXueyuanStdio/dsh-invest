@@ -58,7 +58,7 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - **invest_action 目录卡**：紧凑列表 + 行内展开，宿主 `broker.manifest()` 的只读镜像（与 `list_actions` /
   `view_action` 同一份数据），平铺不按前缀分组，支持名称/标题搜索（Escape 清空）、宿主/客户端筛选与
   名称/调用次数/执行侧排序，卡头显示 `命中/总数`；每行带调用次数，展开详情可反向筛选动作事件。
-  展开给定义、参数表、按需 JSON、示例与复制调用。`executor.sessions/snapshot/actions/submit`
+  展开给定义、参数表、按需 JSON、示例与复制调用。`executor.list_sessions/read_snapshot/list_actions/submit`
   等工具就在这条清单里。不在界面里执行。
 - **调用概览卡**：调用数、成功率、平均耗时、P95；带上一窗口 delta、口径 tooltip，点调用/成功率可筛动作事件。
 - **调用趋势卡**：支持 12、16、24、48 个时间段。蓝色表示成功，橙色表示异常。悬停或聚焦可查看时间、调用次数、异常次数和耗时。

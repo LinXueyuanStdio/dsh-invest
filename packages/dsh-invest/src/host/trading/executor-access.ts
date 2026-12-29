@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { FeedError } from '../feed/index.ts';
+import { marketSubscriptionId } from './executor-strategy-market.ts';
 import type { ExecutorKeyStore } from './executor-keys.ts';
 import { strategyLink, strategyRef, strategyReport, type ActionCall, type ExecutorSessionApi } from 'dsh-invest-executor-api';
 import { argKeysOf, type ActionTrace } from '../actions/catalog.ts';
@@ -16,6 +18,11 @@ export class ExecutorAccessError extends Error {
 
 export function accessFailure(error: unknown) {
   if (error instanceof ExecutorAccessError) return error;
+  if (error instanceof FeedError) {
+    if (error.code === 'rate-limited') return new ExecutorAccessError(429, error.code);
+    if (error.code === 'upstream-error' || error.code === 'cancelled') return new ExecutorAccessError(503, error.code);
+    if (error.code === 'not-covered') return new ExecutorAccessError(422, error.code);
+  }
   const message = error instanceof Error ? error.message : '';
   if (/^(strategy-revoked|strategy-version-conflict|strategy-already-linked|executor-mode-mismatch)$/.test(message)) {
     return new ExecutorAccessError(409, message);
@@ -70,7 +77,6 @@ export function executorAccessFor(keys: ExecutorKeyStore, getOrigin: () => strin
   };
 }
 
-const reads = new Set(['snapshot', 'actions', 'inbox', 'events', 'market', 'order_form', 'orders', 'fills', 'ledger', 'reconcile']);
 const composeActions = new Set(['message.send', 'subscribe', 'unsubscribe']);
 
 export async function linkedView(access: ExecutorAccess, strategySessionId: string | undefined) {
@@ -160,17 +166,17 @@ async function dispatchStrategyCall(access: ExecutorAccess, strategySessionId: s
     const action = access.actions.get(actionName);
     if (!action) throw new ExecutorAccessError(422, 'unsupported');
     const result = await action.run(input, { cwd: access.workspace });
-    if (actionName === 'executor.actions' || actionName === 'executor.snapshot') {
+    if (actionName === 'executor.list_actions' || actionName === 'executor.read_snapshot') {
       const visible = (entry: unknown) => {
         const action = fields(entry);
         return fields(action['target'])['kind'] !== 'compose' || composeActions.has(String(action['name']));
       };
       if (Array.isArray(result)) return result.filter(visible);
       const value = fields(result);
-      if (actionName === 'executor.actions' && !visible(value)) throw new ExecutorAccessError(403, 'unavailable-target');
+      if (actionName === 'executor.list_actions' && !visible(value)) throw new ExecutorAccessError(403, 'unavailable-target');
       if (Array.isArray(value['actions'])) return { ...value, actions: value['actions'].filter(visible) };
     }
-    if (actionName !== 'executor.events') return result;
+    if (actionName !== 'executor.list_events') return result;
     const page = fields(result);
     const events = page['events'];
     if (!Array.isArray(events)) throw new ExecutorAccessError(500, 'invalid-event-page');
@@ -201,13 +207,15 @@ async function dispatchStrategyCall(access: ExecutorAccess, strategySessionId: s
     name, actionId, actor: 'strategy', strategySessionId, admission: 'next-step', target: listing.target, args,
     ...(typeof input['rationale'] === 'string' ? { rationale: input['rationale'] } : {}),
   };
-  return api.submit(executorSessionId, call);
+  const receipt = await api.submit(executorSessionId, call);
+  return name === 'subscribe' ? { ...receipt, subscriptionId: marketSubscriptionId(executorSessionId, actionId) } : receipt;
 }
 
 const readPaths = new Map([
-  ['', 'snapshot'], ['events','events'], ['market','market'], ['order-form','order_form'],
-  ['actions','actions'], ['inbox','inbox'], ['orders','orders'], ['fills','fills'], ['ledger','ledger'],
+  ['', 'read_snapshot'], ['events','list_events'], ['market','read_market'], ['order-form','read_order_form'],
+  ['actions','list_actions'], ['inbox','list_inbox'], ['orders','list_orders'], ['fills','list_fills'], ['ledger','list_ledger_entries'],
 ]);
+const reads = new Set([...readPaths.values(), 'reconcile']);
 const writePaths = new Map([
   ['report','report'], ['actions','submit'], ['link','link'], ['unlink','unlink'], ['subscribe','subscribe'],
   ['unsubscribe','unsubscribe'], ['reconcile','reconcile'],
@@ -225,7 +233,7 @@ export async function executorHttp(access: ExecutorAccess, method: string, relat
   for (const [key, value] of url.searchParams) {
     if (method !== 'GET' || !/^(actionId|accountId|query|instrument|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|includeData|include|types|detail|status|name|ticker)$/.test(key)
       || Object.hasOwn(input,key)) throw new ExecutorAccessError(400, 'invalid-query');
-    if (key === 'query' && operation !== 'market') throw new ExecutorAccessError(400, 'invalid-query');
+    if (key === 'query' && operation !== 'read_market') throw new ExecutorAccessError(400, 'invalid-query');
     input[key] = /^(query|instrument|openOnly|from|to|limit|fromSeq|toSeq|includeData|types|include)$/.test(key)
       ? JSON.parse(value) : value;
   }
