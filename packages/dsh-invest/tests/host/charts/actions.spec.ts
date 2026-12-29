@@ -1,4 +1,5 @@
 import { fixtureEngine } from '../script-fixture.ts';
+import { assertLosslessJson } from 'dsh-invest-executor-session-format';
 /**
  * 宿主侧 `chart.*` 动作:文档读写、脚本执行,以及**不需要页面**这件事。
  *
@@ -419,6 +420,12 @@ describe('chart.run_script', () => {
       timeframe: DEFAULT_CHART_DOCUMENT.timeframe,
       limit: 500,
     });
+  });
+
+  it('未请求的可选输出不产生 undefined 键（工具结果必须是无损 JSON）', async () => {
+    const { run } = harness();
+    const result = await run('chart.run_script', { source: 'plot(close)' });
+    expect(() => assertLosslessJson(result)).not.toThrow();
   });
 
   it('文档里的 venue 就是取数用的 venue', async () => {
