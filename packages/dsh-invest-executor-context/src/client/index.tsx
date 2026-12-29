@@ -25,6 +25,7 @@ import {
   type ExecutorSessionTabProps,
 } from 'dsh-invest-executor-ui';
 import { createElement, type ReactElement } from 'react';
+import type { FetchLike } from './action-catalog.ts';
 import { ActionsTab } from './components/actions-tab.tsx';
 import { DynamicsTab } from './components/dynamics-tab.tsx';
 import { ACTIONS_TAB_ID, ACTIONS_TAB_ORDER, TAB_ID, TAB_ORDER } from './constants.ts';
@@ -44,7 +45,18 @@ export function apply(ctx: ClientCtx): void {
   const hub = createLocaleHub();
   // 组件身份只造一次:语言切换重注册时 React 不会把整棵子树重挂。
   const DynamicsSection = (props: ExecutorSessionTabProps): ReactElement => createElement(DynamicsTab, { ...props, hub, embedded: true });
-  const Actions = (props: ExecutorSessionTabProps): ReactElement => createElement(ActionsTab, { ...props, hub });
+  // Resolve the active workspace at request time, just like the executor session page.
+  let withHeaders: (() => Record<string, string>) | undefined;
+  const fetchImpl: FetchLike = (url, init) => fetch(url, { ...init, headers: withHeaders?.() });
+  ctx.inject?.(['invest'], injected => {
+    const invest = injected.get('invest') as { session?: { withHeaders?: () => Record<string, string> } } | undefined;
+    const session = invest?.session;
+    if (typeof session?.withHeaders !== 'function') return;
+    const headers = session.withHeaders.bind(session);
+    withHeaders = headers;
+    return () => { if (withHeaders === headers) withHeaders = undefined; };
+  });
+  const Actions = (props: ExecutorSessionTabProps): ReactElement => createElement(ActionsTab, { ...props, hub, fetchImpl });
 
   const register = (): (() => void) => {
     const contributions = [

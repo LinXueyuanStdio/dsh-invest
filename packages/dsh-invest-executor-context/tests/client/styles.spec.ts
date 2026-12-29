@@ -51,7 +51,7 @@ describe('交易动态样式', () => {
 
   it('可辨认激活的面板和 Agent，键盘焦点有轮廓', () => {
     expect(CSS).toContain('act-switch button[aria-pressed="true"]');
-    expect(CSS).toContain('act-agents button[aria-pressed="true"]');
+    expect(CSS).toContain('act-callers button[aria-pressed="true"]');
     expect(CSS).toContain('act-dashboard button:focus-visible');
   });
 });

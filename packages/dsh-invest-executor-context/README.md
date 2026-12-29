@@ -12,8 +12,8 @@
 
 执行会话的**上下文**页签分为两个视图。
 
-- **调用监控**展示所选 Agent 的调用概览、时间分布、动作事件和耗时。可按状态、动作和关键词定位事件。关联多个 Agent 时可切换查看，各自保留筛选条件。展开策略列表可查看绑定的实例、版本和预期执行环境。
-- **动作目录**展示 invest_action 和 Compose 动作。目录中的调用次数跟随所选时间范围，可从动作详情跳转到对应事件。未绑定 Agent 时默认打开目录，只请求宿主目录，不请求调用记录。
+- **调用监控**默认汇总当前执行会话下已关联的 Agent 和策略，支持切到单个会话。调用概览、趋势、事件、耗时和导出共用所选范围。可按调用方 ID、动作、结果及关键词检索。展开策略列表可查看绑定的实例、版本和预期执行环境。
+- **动作目录**展示 invest_action 和 Compose 动作。目录中的调用次数跟随所选时间范围，可从动作详情跳转到对应事件。没有关联成员时默认打开目录，不请求调用记录。只有选中具体 Agent 才会请求其客户端目录，其他视图使用宿主目录。
 
 交易动态（权益/盈亏/持仓/委托/成交/待审批）不再单独占页签，而是通过
 [`dsh-invest-executor-ui`](../client/dsh-invest-executor-ui/) 的 `registerExecutorTradeSection`
@@ -73,10 +73,9 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - **事件检索/分组**：动作事件按 action/payload/code 搜，列表按天插入日期分隔。
 - **卡片状态**：目录、数据统计、耗时统计、动作事件各自显示 loading / failed / retry；失败不再只由页面级 banner 承担。
 - **卡片操作**：动作事件可复制（有已复制反馈）并导出 JSON；页头「清除筛选」一次重置全部筛选、排序与选中。
-- **动作事件卡**：列最近的 `invest_action` 调用，可按成功、未完成或失败筛选，也可复制或导出结果；
-  每行「时间 + 结果印章 + 动作名 + 参数摘要（敏感键脱敏、限长）+ 耗时」，展开看参数键与完整摘要；
-  不再有底部说明文字。动作筛选来自耗时图，可一键清除。痕迹每 5 秒轮询，只留脱敏、限长的参数摘要，
-  不落盘；宿主重启即清空。
+- **动作事件卡**显示 Agent 的 `invest_action` 和策略通过 REST、CLI、WS 发起的执行器调用。窄屏的 A 和 S 分别代表 Agent 和策略，展开可查看完整调用方、动作名和错误码。策略事件只保留诊断字段、参数键名和提交的动作名，不保留交易参数和消息正文。提交成功表示已入队，成交以交易详情为准。
+- **记录范围**按当前绑定关系筛选。Agent 调用显式指定其他执行会话时排除，未指定执行会话的调用按当前 Agent 归属展示。策略调用按工作区、执行会话和策略实例精确匹配。宿主内存环最近 200 条记录由所有调用共享，宿主重启后清空。
+
 
 ## 数据来源
 
@@ -85,10 +84,10 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 | 会话状态、时钟、执行器、账户、委托、成交、持仓、审批、对账 | `ExecutorSessionView`（session-ui 每次轮询传进页签） |
 | 权益 / 盈亏 / 持仓市值的可靠读数 | 宿主读到的 `stats`（`SessionShellProps.tradeStats` → 页签的 `stats`），缺席时回退 `portfolio.byAccount` |
 | `invest_action` 目录 | `GET /dsh-invest/action-catalog?sessionId=`（宿主 `broker.manifest()`；无 session 时 host-only） |
-| 最近调用痕迹 | `GET /dsh-invest/action-traces?sessionId=&limit=`（进程内有界环，容量 200） |
+| 最近调用痕迹 | `GET /dsh-invest/action-traces?executorSessionId=…&limit=200`，可额外指定 `sessionId` 或 `strategySessionId` |
 
 交易动态不轮询、不请求、不写存储；上下文页签只在激活时取数，痕迹每 5 秒轮询，
-卸下即停。筛选与分页是组件本地视觉态，切页签即重置。
+卸下即停。按执行会话和调用来源保留筛选条件，刷新页面后重置。
 
 ## 语言与样式
 

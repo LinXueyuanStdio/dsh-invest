@@ -2,6 +2,7 @@ import { timingSafeEqual, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { strategyLink, strategyRef, type ActionCall, type ExecutorSessionApi } from 'dsh-invest-executor-api';
+import { argKeysOf, type ActionTrace } from '../actions/catalog.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 
 type Fields = Record<string, unknown>;
@@ -34,6 +35,7 @@ export interface ExecutorAccess {
   readonly workspace: string;
   readonly api: ExecutorSessionApi;
   readonly actions: ActionRegistry;
+  readonly trace?: (entry: ActionTrace, workspace: string) => void;
   readonly current: () => Promise<boolean>;
 }
 
@@ -73,13 +75,13 @@ async function matchKey(request: AccessRequest, configFile: string): Promise<Key
 }
 
 export function executorAccessFor(configFile: string, actions: ActionRegistry,
-  apiFor: (workspace: string) => Promise<ExecutorSessionApi>) {
+  apiFor: (workspace: string) => Promise<ExecutorSessionApi>, trace?: ExecutorAccess['trace']) {
   return async (request: AccessRequest): Promise<ExecutorAccess> => {
     const match = await matchKey(request, configFile).catch(() => undefined);
     if (!match) throw new ExecutorAccessError(401, 'invalid-executor-key');
     const { workspace, executorSessionId } = match;
     return {
-      workspace, executorSessionId, actions, api: await apiFor(workspace),
+      workspace, executorSessionId, actions, trace, api: await apiFor(workspace),
       async current() {
         const latest = await matchKey(request, configFile).catch(() => undefined);
         return latest?.executorSessionId === executorSessionId && latest.workspace === workspace;
@@ -105,6 +107,7 @@ export async function linkedView(access: ExecutorAccess, strategySessionId: stri
 /** Only transport identity can produce a strategy actor. No dispatch to arbitrary host actions. */
 export async function executorCall(access: ExecutorAccess, strategySessionId: string | undefined,
   actionName: string, input: Fields) {
+  const started = Date.now();
   const { api, executorSessionId } = access;
   if (input['executorSessionId'] !== executorSessionId || ['actor','agentSessionId','strategySessionId','workspace','cwd','sessionId']
     .some(field => Object.hasOwn(input, field))) throw new ExecutorAccessError(403, 'invalid-identity');
@@ -114,9 +117,49 @@ export async function executorCall(access: ExecutorAccess, strategySessionId: st
       throw new ExecutorAccessError(403, 'invalid-link');
     }
     if (!await api.link(executorSessionId, declaration)) throw new ExecutorAccessError(409, 'link-failed');
+    recordStrategyCall(access, declaration.strategySessionId, started, actionName, input, 'ok');
     return { ok: true, executorSessionId, strategySessionId: declaration.strategySessionId };
   }
+  if (!strategySessionId) throw new ExecutorAccessError(403, 'strategy-required');
   const view = await linkedView(access, strategySessionId);
+  try {
+    const result = await dispatchStrategyCall(access, strategySessionId, actionName, input, view);
+    const reply = result as { ok?: unknown; code?: unknown } | null;
+    const rejected = reply?.ok === false;
+    recordStrategyCall(access, strategySessionId, started, actionName, input, rejected ? 'rejected' : 'ok',
+      rejected && typeof reply.code === 'string' ? reply.code : undefined);
+    return result;
+  } catch (error) {
+    const failure = accessFailure(error);
+    recordStrategyCall(access, strategySessionId, started, actionName, input,
+      error instanceof ExecutorAccessError && failure.status < 500 ? 'rejected' : 'failed', failure.code);
+    throw error;
+  }
+}
+
+// Only authenticated, linked callers reach this point. Never capture message bodies,
+// reports, credentials, trading parameters or response bodies in the diagnostics ring.
+function recordStrategyCall(access: ExecutorAccess, strategySessionId: string, started: number,
+  actionName: string, input: Fields, outcome: ActionTrace['outcome'], code?: string): void {
+  if (!access.trace) return;
+  try {
+    const operation = actionName === 'executor.submit' && typeof input['name'] === 'string'
+      && /^[A-Za-z0-9_.:-]{1,120}$/.test(input['name']) ? input['name'] : undefined;
+    access.trace({
+      at: started, ms: Date.now() - started, meta: false, outcome, strategySessionId,
+      executorSessionId: access.executorSessionId, argKeys: argKeysOf(input),
+      action: /^executor\.[a-z_]{1,64}$/.test(actionName) ? actionName : '(unknown)',
+      ...(operation ? { payload: JSON.stringify({ name: operation }) } : {}),
+      ...(code ? { code } : {}),
+    }, access.workspace);
+  } catch {
+    // A diagnostics failure must never change the result of an already queued action.
+  }
+}
+
+async function dispatchStrategyCall(access: ExecutorAccess, strategySessionId: string, actionName: string,
+  input: Fields, view: Awaited<ReturnType<typeof linkedView>>) {
+  const { api, executorSessionId } = access;
   if (actionName === 'executor.unlink') {
     const participant = strategyRef(input['strategy']);
     if (participant.strategySessionId !== strategySessionId || !api.unlink) throw new ExecutorAccessError(403, 'invalid-unlink');

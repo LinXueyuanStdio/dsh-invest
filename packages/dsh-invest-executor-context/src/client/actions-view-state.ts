@@ -8,11 +8,12 @@
  * @module dsh-invest-executor-context/client/actions-view-state
  */
 import { useCallback, useSyncExternalStore } from 'react';
+import type { TraceScope } from './action-catalog.ts';
 import type { CatalogSort, LatencySort, TraceFilter, TraceRange } from './actions-model.ts';
 
 export interface ActionsViewState {
   readonly panel?: 'monitor' | 'directory';
-  readonly agentSessionId?: string;
+  readonly traceScope?: TraceScope;
   readonly query: string;
   readonly composeQuery: string;
   readonly side: 'all' | 'host' | 'client';

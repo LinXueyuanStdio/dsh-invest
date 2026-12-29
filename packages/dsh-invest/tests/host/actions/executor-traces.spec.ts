@@ -1,0 +1,107 @@
+import { EventEmitter } from 'node:events';
+import { expect, it, vi } from 'vitest';
+import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
+import { createInvestHandler } from '../../../src/index.ts';
+import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
+import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
+import { createActionCatalogSource, type ActionTrace } from '../../../src/host/actions/catalog.ts';
+import { executorCall, executorHttp, type ExecutorAccess } from '../../../src/host/trading/executor-access.ts';
+import { attachExecutorSocket } from '../../../src/host/trading/executor-socket.ts';
+
+const strategy = { kind: 'strategy', strategySessionId: 'same', strategyId: 'trend', version: '1', expectedMode: 'paper' };
+const executorSessionId = 'es_one';
+const workspace = 'private-workspace';
+const target = { kind: 'compose' };
+const submit = { name: 'message.send', target, args: { text: 'private-message' }, rationale: 'private-rationale' };
+
+function fixture() {
+  const actions = createActionRegistry();
+  const source = createActionCatalogSource({ hostActions: actions });
+  const api = {
+    snapshot: async () => ({
+      executorSessionId, status: 'running', accounts: [{ mode: 'paper' }],
+      link: { status: 'linked', sessionIds: ['same', 'other'] }, strategies: [strategy],
+      actions: [{ available: true, name: 'message.send', target }],
+    }),
+    link: async () => true,
+    submit: async () => ({ ok: true, status: 'queued' }),
+  } as unknown as ExecutorSessionApi;
+  const access: ExecutorAccess = {
+    executorSessionId, workspace, actions, api, trace: source.trace, current: async () => true,
+  };
+  const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+    workspaceOf: async () => workspace, executorSessions: async () => api, actionTraces: source.traces,
+  });
+  async function read(query: string) {
+    let payload = '';
+    const response = {
+      statusCode: 0, setHeader() {}, end(body: string) { payload = body; },
+    };
+    await handler({
+      url: '/dsh-invest/action-traces?' + query, method: 'GET', socket: { remoteAddress: '127.0.0.1' },
+    } as never, response as never);
+    return { status: response.statusCode, ...JSON.parse(payload) } as {
+      status: number; total: number; traces: ActionTrace[];
+    };
+  }
+  return { access, source, read };
+}
+
+it('filters before limiting, isolates workspaces, executor targets and same-named callers', async () => {
+  const { access, source, read } = fixture();
+  const entry = { action: 'executor.market', meta: false, at: 1, ms: 1, outcome: 'ok', argKeys: [] } as const;
+  source.trace({ ...entry, sessionId: 'same' });
+  source.trace({ ...entry, sessionId: 'other', executorSessionId });
+  await executorHttp(access, 'POST', '/executor-sessions/es_one/actions', 'same', submit);
+  source.trace({ ...entry, sessionId: 'same', executorSessionId: 'es_other' });
+  source.trace({ ...entry, sessionId: 'unrelated' });
+  source.trace({ ...entry, executorSessionId, strategySessionId: 'same' }, 'foreign');
+  source.trace({ ...entry, executorSessionId, strategySessionId: 'unlinked' }, workspace);
+  source.trace({ ...entry, executorSessionId: 'es_other', strategySessionId: 'same' }, workspace);
+  const all = await read('executorSessionId=es_one&limit=2');
+  expect(all).toMatchObject({ status: 200, total: 3, traces: [
+    { action: 'executor.submit', strategySessionId: 'same', outcome: 'ok' },
+    { sessionId: 'other' },
+  ] });
+  expect(JSON.stringify(all)).not.toContain('private-');
+  expect(await read('executorSessionId=es_one&sessionId=same')).toMatchObject({ total: 1, traces: [{ sessionId: 'same' }] });
+  expect(await read('executorSessionId=es_one&strategySessionId=same')).toMatchObject({ total: 1, traces: [{ strategySessionId: 'same' }] });
+  expect((await read('strategySessionId=same')).status).toBe(400);
+  expect((await read('executorSessionId=es_one&strategySessionId=same&sessionId=same')).status).toBe(400);
+  expect((await read('')).traces.every(trace => !trace.strategySessionId)).toBe(true);
+});
+
+it('captures WS link and submit once, without counting handshake or link validation', async () => {
+  const { access, read } = fixture();
+  const events = new EventEmitter();
+  const frames: string[] = [];
+  const socket = Object.assign(events, {
+    send(frame: string) { frames.push(frame); },
+    close() { events.emit('close'); },
+  });
+  attachExecutorSocket(socket, access, async () => { throw new Error('unexpected subscription'); });
+  try {
+    events.emit('message', JSON.stringify({ ch: 'hello', protocol: 2 }));
+    events.emit('message', JSON.stringify({ ch: 'call', id: 'link', name: 'executor.link', args: { executorSessionId, strategy } }));
+    events.emit('message', JSON.stringify({ ch: 'call', id: 'submit', name: 'executor.submit', args: { executorSessionId, ...submit } }));
+    await vi.waitFor(() => expect(frames.some(frame => frame.includes('"id":"submit"'))).toBe(true));
+    expect((await read('executorSessionId=es_one')).traces.map(trace => trace.action)).toEqual(['executor.submit', 'executor.link']);
+  } finally {
+    socket.close();
+  }
+});
+
+it('ignores unbound identities, records rejection and failure, never changes the returned result', async () => {
+  const { access, read } = fixture();
+  const input = { executorSessionId, ...submit };
+  await expect(executorCall(access, 'unbound', 'executor.submit', input)).rejects.toMatchObject({ status: 403 });
+  await expect(executorCall(access, 'same', 'executor.submit', { ...input, actor: 'agent' })).rejects.toMatchObject({ status: 403 });
+  access.api.submit = async () => { throw new Error('private-failure'); };
+  await expect(executorCall(access, 'same', 'executor.submit', input)).rejects.toThrow('private-failure');
+  await expect(executorCall(access, 'same', 'executor.submit', { ...input, name: 'unsupported' })).rejects.toMatchObject({ status: 403 });
+  const report = await read('executorSessionId=es_one');
+  expect(report).toMatchObject({ total: 2, traces: [
+    { outcome: 'rejected', code: 'unavailable-target' }, { outcome: 'failed' },
+  ] });
+  expect(JSON.stringify(report)).not.toContain('private-');
+});

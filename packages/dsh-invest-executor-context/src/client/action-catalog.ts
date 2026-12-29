@@ -10,6 +10,11 @@
 export type ActionTraceOutcome = 'ok' | 'rejected' | 'failed';
 
 /** 一条调用痕迹（与宿主同形，插件独立打包所以重述一次）。 */
+export type TraceScope =
+  | { readonly kind: 'all' }
+  | { readonly kind: 'agent'; readonly agentSessionId: string }
+  | { readonly kind: 'strategy'; readonly strategySessionId: string };
+
 export interface ActionTrace {
   readonly at: number;
   readonly action: string;
@@ -18,6 +23,8 @@ export interface ActionTrace {
   readonly code?: string;
   readonly ms: number;
   readonly sessionId?: string;
+  readonly strategySessionId?: string;
+  readonly executorSessionId?: string;
   readonly argKeys: readonly string[];
   readonly payload?: string;
 }
@@ -119,19 +126,29 @@ export async function fetchActionCatalog(
 /**
  * 读调用痕迹。
  * @param fetchImpl - fetch。
- * @param sessionId - 精确会话；缺席 = 全部。
+ * @param executorSessionId - 只查此执行会话的关联成员。
+ * @param scope - 全部成员或精确调用方。
  * @param signal - 取消信号。
- * @param limit - 最多条数；缺省由宿主给 50。
+ * @param limit - 最多条数，默认取完整的有界环。
  * @returns 痕迹或可读失败。
  */
 export async function fetchActionTraces(
   fetchImpl: FetchLike,
-  sessionId: string | undefined,
+  executorSessionId: string,
+  scope: TraceScope,
   signal?: AbortSignal,
-  limit?: number,
+  limit = 200,
 ): Promise<ReadResult<ActionTraceData>> {
-  const body = await readJson(fetchImpl, urlOf('/dsh-invest/action-traces', [['sessionId', sessionId], ['limit', limit]]), signal);
+  if (!executorSessionId.trim()) return { ok: false, message: '缺少执行会话' };
+  const body = await readJson(fetchImpl, urlOf('/dsh-invest/action-traces', [
+    ['sessionId', scope.kind === 'agent' ? scope.agentSessionId : undefined],
+    ['strategySessionId', scope.kind === 'strategy' ? scope.strategySessionId : undefined],
+    ['executorSessionId', executorSessionId],
+    ['limit', limit],
+  ]), signal);
   if (!body.ok) return body;
+  // Older hosts ignore executorSessionId and would return the unscoped global ring.
+  if (body.data.executorSessionId !== executorSessionId) return { ok: false, message: '调用记录范围不匹配' };
   const { since, traces, total } = body.data;
   if (typeof since !== 'number' || !Array.isArray(traces) || typeof total !== 'number') {
     return { ok: false, message: '痕迹响应形状不对' };

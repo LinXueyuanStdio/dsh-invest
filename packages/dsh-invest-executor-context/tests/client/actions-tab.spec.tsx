@@ -36,6 +36,7 @@ const CATALOG = {
 
 const NOW = Date.now();
 const TRACES = {
+  executorSessionId: 'es_1',
   ok: true,
   apiVersion: 1,
   since: NOW - 60_000,
@@ -202,7 +203,7 @@ describe('动作页签', () => {
       outcome: 'ok' as const, ms: index + 1, argKeys: [],
     }));
     const { fetchImpl } = client({
-      traces: [{ ok: true, status: 200, body: { ok: true, apiVersion: 1, since: NOW - 60_000, total: traces.length, traces } }],
+      traces: [{ ok: true, status: 200, body: { ok: true, apiVersion: 1, executorSessionId: 'es_1', since: NOW - 60_000, total: traces.length, traces } }],
     });
     const tree = render(fetchImpl);
     await settle();
@@ -555,10 +556,13 @@ describe('动作页签', () => {
   it('切换 Agent 隔离请求、痕迹和筛选，解绑后回退到仍关联的会话', async () => {
     const { calls, fetchImpl } = client({ traces: [
       { ok: true, status: 200, body: TRACES },
+      { ok: true, status: 200, body: TRACES },
       { ok: false, status: 503, body: {} },
     ] });
     const view = { ...sessionView(), link: { status: 'linked' as const, sessionIds: ['agent-1', 'agent-2'] } };
     const tree = render(fetchImpl, view);
+    await settle();
+    await click(tree.query('[data-agent="agent-1"]')!);
     await settle();
     await click(tree.query('[data-range="5m"]')!);
     expect(tree.query('[data-trace]')).not.toBeNull();
@@ -583,6 +587,52 @@ describe('动作页签', () => {
     expect(restored.query('[data-range="5m"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(calls.at(-1)).toContain('sessionId=agent-1');
     restored.unmount();
+  });
+
+  it('默认汇总同名 Agent 和策略，切换时重新读取且各自保留筛选', async () => {
+    const agent = { ...TRACES.traces[0], sessionId: 'agent-1', action: 'executor.market' };
+    const strategy = { ...TRACES.traces[1], strategySessionId: 'agent-1', action: 'executor.submit' };
+    const replies = [[strategy, agent], [strategy], [agent], [strategy, agent]].map(traces => ({
+      ok: true, status: 200, body: { ...TRACES, traces, total: traces.length },
+    }));
+    const { calls, fetchImpl } = client({ traces: replies });
+    const tree = render(fetchImpl, { ...sessionView(), strategies: [
+      { kind: 'strategy', strategyId: 'alpha', version: '1', strategySessionId: 'agent-1', expectedMode: 'paper' },
+    ] });
+    await settle();
+    expect(tree.query('[data-all-callers]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(calls).toContain('/dsh-invest/action-traces?executorSessionId=es_1&limit=200');
+    expect(tree.queryAll('[data-caller]').map(row => row.getAttribute('data-caller'))).toEqual(['策略 · agent-1', 'Agent · agent-1']);
+    await click(tree.query('[data-range="5m"]')!);
+    await click(tree.query('[data-strategy="agent-1"]')!);
+    await settle();
+    expect(calls).toContain('/dsh-invest/action-traces?strategySessionId=agent-1&executorSessionId=es_1&limit=200');
+    expect(tree.queryAll('[data-trace]')).toHaveLength(1);
+    expect(tree.query('[data-range="all"]')?.getAttribute('aria-pressed')).toBe('true');
+    await click(tree.query('[data-trace-row]')!);
+    expect(tree.query('[data-trace-args]')?.textContent).toContain('策略 · agent-1');
+    await click(tree.query('[data-agent="agent-1"]')!);
+    await settle();
+    expect(calls).toContain('/dsh-invest/action-traces?sessionId=agent-1&executorSessionId=es_1&limit=200');
+    expect(tree.query('[data-trace="executor.submit"]')).toBeNull();
+    await click(tree.query('[data-all-callers]')!);
+    await settle();
+    expect(tree.query('[data-range="5m"]')?.getAttribute('aria-pressed')).toBe('true');
+    tree.unmount();
+  });
+
+  it('只有策略绑定时也能监控，策略 ID 不用于 Agent 目录', async () => {
+    const { calls, fetchImpl } = client();
+    const tree = render(fetchImpl, { ...sessionView(), link: { status: 'none' }, strategies: [
+      { kind: 'strategy', strategyId: 'trend', version: '1', strategySessionId: 's-1', expectedMode: 'paper' },
+    ] });
+    await settle();
+    expect(calls).toContain('/dsh-invest/action-catalog');
+    expect(calls).toContain('/dsh-invest/action-traces?strategySessionId=s-1&executorSessionId=es_1&limit=200');
+    expect(tree.query('[data-debug-unlinked]')).toBeNull();
+    expect(tree.query('[data-strategy="s-1"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(tree.query('[data-panel="monitor"]')?.getAttribute('aria-pressed')).toBe('true');
+    tree.unmount();
   });
 
   it('展开策略绑定显示实例和版本，不改变 Agent 取数范围', async () => {

@@ -11,7 +11,7 @@ const catalog = {
   client: { connected: true, paths: ['chart'], path: 'chart' },
   actions: [],
 };
-const traces = { ok: true, apiVersion: 1, since: 9, traces: [], total: 0 };
+const traces = { executorSessionId: 'es 1', ok: true, apiVersion: 1, since: 9, traces: [], total: 0 };
 
 describe('action catalog client', () => {
   test('catalog URL carries the session id only when present', async () => {
@@ -26,8 +26,9 @@ describe('action catalog client', () => {
   test('traces URL carries session and limit; malformed payloads are errors', async () => {
     const urls: string[] = [];
     const fetchImpl = async (url: string) => { urls.push(url); return { ok: true, status: 200, json: async () => traces }; };
-    await fetchActionTraces(fetchImpl, 's1', undefined, 25);
-    expect(urls[0]).toBe('/dsh-invest/action-traces?sessionId=s1&limit=25');
+    expect(await fetchActionTraces(fetchImpl, 'es 1', { kind: 'agent', agentSessionId: 's1' }, undefined, 25)).toMatchObject({ ok: true });
+    expect(await fetchActionTraces(fetchImpl, 'another', { kind: 'all' })).toMatchObject({ ok: false });
+    expect(urls[0]).toBe('/dsh-invest/action-traces?sessionId=s1&executorSessionId=es%201&limit=25');
 
     const bad = await fetchActionCatalog(async () => ({ ok: true, status: 200, json: async () => ({ actions: 'x' }) }), undefined);
     expect(bad.ok).toBe(false);

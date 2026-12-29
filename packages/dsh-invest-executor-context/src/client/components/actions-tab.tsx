@@ -16,6 +16,7 @@ import {
   type ActionCatalogData,
   type ActionCatalogEntry,
   type ActionTrace,
+  type TraceScope,
   type FetchLike,
 } from '../action-catalog.ts';
 import {
@@ -207,6 +208,8 @@ function traceMatchesQuery(trace: ActionTrace, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (needle === '') return true;
   return trace.action.toLowerCase().includes(needle)
+    || (trace.sessionId ?? '').toLowerCase().includes(needle)
+    || (trace.strategySessionId ?? '').toLowerCase().includes(needle)
     || (trace.payload ?? '').toLowerCase().includes(needle)
     || (trace.code ?? '').toLowerCase().includes(needle);
 }
@@ -221,21 +224,25 @@ function formatTime(at: number, locale: string): string {
 
 type ContextPanel = 'monitor' | 'directory';
 
-function agentLabel(agentSessionId: string): string {
-  const short = agentSessionId.length > 18 ? agentSessionId.slice(0, 6) + '…' + agentSessionId.slice(-6) : agentSessionId;
-  return 'Agent · ' + short;
+function shortSession(sessionId: string): string {
+  return sessionId.length > 18 ? sessionId.slice(0, 6) + '…' + sessionId.slice(-6) : sessionId;
+}
+
+function callerLabel(t: Translate, entry: ActionTrace): string {
+  if (entry.strategySessionId) return text(t, 'executor.actions.scope.strategy') + ' · ' + entry.strategySessionId;
+  return entry.sessionId ? 'Agent · ' + entry.sessionId : '';
 }
 
 function DashboardHead({
-  view, agentSessionId, panel, range, dirty, t, onAgent, onPanel, onRange, onReset, onRefresh,
+  view, traceScope, panel, range, dirty, t, onScope, onPanel, onRange, onReset, onRefresh,
 }: {
   readonly view: ExecutorSessionView;
-  readonly agentSessionId: string | undefined;
+  readonly traceScope: TraceScope | undefined;
   readonly panel: ContextPanel;
   readonly range: TraceRange;
   readonly dirty: boolean;
   readonly t: Translate;
-  onAgent(agentSessionId: string): void;
+  onScope(scope: TraceScope): void;
   onPanel(panel: ContextPanel): void;
   onRange(value: TraceRange): void;
   onReset(): void;
@@ -244,14 +251,14 @@ function DashboardHead({
   const agents = view.link.sessionIds ?? [];
   const strategies = view.strategies ?? [];
   const [showStrategies, setShowStrategies] = useState(false);
-  const selectedAgent = useRef<HTMLButtonElement>(null);
+  const selectedCaller = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const button = selectedAgent.current;
+    const button = selectedCaller.current;
     const list = button?.parentElement;
-    if (button && list && list.scrollWidth > list.clientWidth) {
-      list.scrollLeft += button.getBoundingClientRect().left - list.getBoundingClientRect().left;
+    if (button && list && list.scrollHeight > list.clientHeight) {
+      list.scrollTop += button.getBoundingClientRect().top - list.getBoundingClientRect().top;
     }
-  }, [agentSessionId, agents.length]);
+  }, [traceScope, agents.length, strategies.length]);
   return (
     <header className="dsh-invest-executor-context-act-mast">
       <div className="dsh-invest-executor-context-act-toolbar">
@@ -270,7 +277,7 @@ function DashboardHead({
               {text(t, 'executor.actions.reset')}
             </button>
           ) : null}
-          {agentSessionId === undefined ? null : (
+          {traceScope === undefined ? null : (
             <div className="dsh-invest-executor-context-act-filters" role="group" aria-label={text(t, 'executor.actions.range.label')}>
               {(['all', '30m', '5m'] as const).map(value => (
                 <button key={value} type="button" className="dsh-invest-executor-context-act-filter"
@@ -287,15 +294,41 @@ function DashboardHead({
         </div>
       </div>
       <div className="dsh-invest-executor-context-act-scope">
-        <span className="dsh-invest-executor-context-act-link" data-status={view.link.status}>
-          {linkLabel(t, view.link.status)}
-        </span>
-        {agents.length > 0 ? (
-          <div className="dsh-invest-executor-context-act-agents" role="group" aria-label={text(t, 'executor.actions.agent')}>
-            {agents.map(agent => agents.length === 1 ? <span key={agent} title={agent}>{agentLabel(agent)}</span> : (
-              <button key={agent} type="button" title={agent} aria-label={agent} aria-pressed={agentSessionId === agent}
-                ref={agentSessionId === agent ? selectedAgent : null} data-agent={agent} onClick={() => onAgent(agent)}>{agentLabel(agent)}</button>
-            ))}
+        {agents.length > 0 && (
+          <span className="dsh-invest-executor-context-act-link" data-status={view.link.status}>
+            {linkLabel(t, view.link.status)}
+          </span>
+        )}
+        {traceScope ? (
+          <div className="dsh-invest-executor-context-act-callers" role="group" aria-label={text(t, 'executor.actions.scope')}>
+            {agents.length + strategies.length > 1 && (
+              <button type="button" data-all-callers aria-pressed={traceScope.kind === 'all'}
+                ref={traceScope.kind === 'all' ? selectedCaller : null} onClick={() => onScope({ kind: 'all' })}>
+                {text(t, 'executor.actions.scope.all')}
+              </button>
+            )}
+            {agents.map(agentSessionId => {
+              const selected = traceScope.kind === 'agent' && traceScope.agentSessionId === agentSessionId;
+              return (
+                <button key={agentSessionId} type="button" title={agentSessionId} aria-label={'Agent · ' + agentSessionId}
+                  aria-pressed={selected} ref={selected ? selectedCaller : null} data-agent={agentSessionId}
+                  onClick={() => onScope({ kind: 'agent', agentSessionId })}>
+                  Agent · {shortSession(agentSessionId)}
+                </button>
+              );
+            })}
+            {strategies.map(({ strategySessionId, strategyId }) => {
+              const selected = traceScope.kind === 'strategy' && traceScope.strategySessionId === strategySessionId;
+              const label = text(t, 'executor.actions.scope.strategy');
+              return (
+                <button key={strategySessionId} type="button" title={strategyId + ' · ' + strategySessionId}
+                  aria-label={label + ' · ' + strategySessionId} aria-pressed={selected}
+                  ref={selected ? selectedCaller : null} data-strategy={strategySessionId}
+                  onClick={() => onScope({ kind: 'strategy', strategySessionId })}>
+                  {label} · {shortSession(strategySessionId)}
+                </button>
+              );
+            })}
           </div>
         ) : <span data-debug-unlinked>{text(t, 'executor.actions.debug.unlinked')}</span>}
         {strategies.length > 0 ? (
@@ -1183,6 +1216,7 @@ function TrendCard({
 }
 
 function ActionEventsCard({
+  showCaller,
   traces,
   since,
   loading,
@@ -1201,6 +1235,7 @@ function ActionEventsCard({
   onHoverAction,
 }: {
   readonly traces: readonly ActionTrace[];
+  readonly showCaller: boolean;
   readonly since: number | undefined;
   readonly loading: boolean;
   readonly filter: TraceFilter;
@@ -1227,7 +1262,7 @@ function ActionEventsCard({
     const entry = filtered[index];
     return entry === undefined ? String(index) : `${entry.at}:${entry.action}:${index}`;
   }, [filtered]);
-  const rowHeight = useCallback((): number => 40, []);
+  const rowHeight = useCallback((): number => 26, []);
   const rowWindow = useSurfaceWindow(bodyRef, {
     count: filtered.length,
     getKey: traceKey,
@@ -1251,18 +1286,14 @@ function ActionEventsCard({
     });
   };
   const copyVisible = (): void => {
-    const body = JSON.stringify(filtered.map((entry) => ({
-      at: entry.at, action: entry.action, outcome: entry.outcome, ms: entry.ms, code: entry.code, payload: entry.payload,
-    })), null, 2);
+    const body = JSON.stringify(filtered, null, 2);
     void navigator.clipboard?.writeText(body).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1_500);
     }).catch(() => undefined);
   };
   const exportVisible = (): void => {
-    downloadJson('action-events.json', JSON.stringify(filtered.map((entry) => ({
-      at: entry.at, action: entry.action, outcome: entry.outcome, ms: entry.ms, code: entry.code, payload: entry.payload,
-    })), null, 2));
+    downloadJson('action-events.json', JSON.stringify(filtered, null, 2));
   };
   const filters = (
     <div className="dsh-invest-executor-context-act-filters" role="group" aria-label={text(t, 'executor.actions.stats.outcomes')}>
@@ -1324,13 +1355,15 @@ function ActionEventsCard({
         ) : (
           <>
             <ol
-              className="dsh-invest-executor-context-act-entries"
+              lang={locale} className="dsh-invest-executor-context-act-entries"
               onKeyDown={rowWindow.onKeyDown}
             >
               {rowWindow.topPad > 0 ? <li className="dsh-invest-executor-context-act-vpad" style={{ height: rowWindow.topPad }} aria-hidden="true" /> : null}
               {filtered.slice(rowWindow.from, rowWindow.to + 1).map((entry, offset) => {
                 const index = rowWindow.from + offset;
-                const key = `${entry.at}:${entry.action}:${index}`;
+                const key = traceKey(index);
+                const caller = callerLabel(t, entry);
+                const callerSessionId = entry.strategySessionId ?? entry.sessionId ?? '';
                 const open = expanded.has(key);
                 const day = formatDay(entry.at, locale === 'zh' ? 'zh' : 'en');
                 const previous = index === 0 ? undefined : filtered[index - 1];
@@ -1340,6 +1373,7 @@ function ActionEventsCard({
                     key={key}
                     className="dsh-invest-executor-context-act-entry"
                     data-trace={entry.action}
+                    data-caller={caller || undefined}
                     data-outcome={entry.outcome}
                     data-highlight={highlight === entry.action}
                     ref={rowWindow.measure(key)}
@@ -1362,7 +1396,17 @@ function ActionEventsCard({
                         {outcomeLabel(t, entry.outcome)}
                       </span>
                       <span className="dsh-invest-executor-context-act-entry-action">
-                        <span className="dsh-invest-executor-context-act-entry-name">{entry.action}</span>
+                        {showCaller && caller && (
+                          <span className="dsh-invest-executor-context-act-caller" title={caller} data-strategy={!!entry.strategySessionId}>
+                            <span>{caller}</span>
+                            <span aria-label={caller}>
+                              {entry.strategySessionId ? 'S' : 'A'}·{callerSessionId.length > 6
+                                ? callerSessionId.slice(0, 2) + '…' + callerSessionId.slice(-3)
+                                : callerSessionId}
+                            </span>
+                          </span>
+                        )}
+                        <span className="dsh-invest-executor-context-act-entry-name" title={entry.action}>{entry.action}</span>
                         {entry.meta ? <Tag>{text(t, 'executor.actions.meta')}</Tag> : null}
                         {entry.payload === undefined ? null : (
                           <span className="dsh-invest-executor-context-act-entry-payload">{entry.payload}</span>
@@ -1373,6 +1417,8 @@ function ActionEventsCard({
                     </button>
                     {!open ? null : (
                       <div className="dsh-invest-executor-context-act-entry-args" data-trace-args>
+                        <strong>{caller && caller + ' · '}{entry.action}</strong>
+                        {entry.code && <code>{entry.code}</code>}
                         <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.debug.args')}</span>{' '}
                         <code>{entry.argKeys.length === 0 ? '—' : entry.argKeys.join(', ')}</code>
                         {entry.payload === undefined ? null : (
@@ -1401,27 +1447,41 @@ export function ActionsTab(props: ActionsTabProps): ReactElement {
   const { view } = props;
   const [scope, setScope] = useActionsViewState(JSON.stringify([view.executorSessionId]));
   const agents = view.link.sessionIds ?? [];
-  const sessionId = scope.agentSessionId && agents.includes(scope.agentSessionId) ? scope.agentSessionId : agents[0];
-  const scopeKey = JSON.stringify([view.executorSessionId, sessionId]);
-  // A new agent must not inherit data kept on screen during a failed refresh.
+  const strategies = view.strategies ?? [];
+  const choice = scope.traceScope;
+  const count = agents.length + strategies.length;
+  const agentSessionId = count === 1 ? agents[0]
+    : choice?.kind === 'agent' && agents.includes(choice.agentSessionId) ? choice.agentSessionId : undefined;
+  const strategySessionId = count === 1 ? strategies[0]?.strategySessionId
+    : choice?.kind === 'strategy' && strategies.some(link => link.strategySessionId === choice.strategySessionId)
+      ? choice.strategySessionId : undefined;
+  const traceScope = useMemo<TraceScope | undefined>(() => {
+    if (agentSessionId) return { kind: 'agent', agentSessionId };
+    if (strategySessionId) return { kind: 'strategy', strategySessionId };
+    return count ? { kind: 'all' } : undefined;
+  }, [agentSessionId, strategySessionId, count]);
+  // A failed refresh may keep stale data only within the same executor and caller.
+  const scopeKey = JSON.stringify([view.executorSessionId, traceScope]);
   return (
-    <AgentContext {...props} key={scopeKey} scopeKey={scopeKey} sessionId={sessionId}
-      panel={scope.panel ?? (sessionId ? 'monitor' : 'directory')}
+    <SessionContext {...props} key={scopeKey} scopeKey={scopeKey} traceScope={traceScope}
+      panel={scope.panel ?? (traceScope ? 'monitor' : 'directory')}
       onPanel={panel => setScope({ panel })}
-      onAgent={agentSessionId => setScope({ agentSessionId })} />
+      onScope={value => setScope({ traceScope: value })} />
   );
 }
 
-function AgentContext({ view, hub, fetchImpl, scopeKey, sessionId, panel, onPanel, onAgent }: ActionsTabProps & {
+function SessionContext({ view, hub, fetchImpl, scopeKey, traceScope, panel, onPanel, onScope }: ActionsTabProps & {
   readonly scopeKey: string;
-  readonly sessionId: string | undefined;
+  readonly traceScope: TraceScope | undefined;
   readonly panel: ContextPanel;
   onPanel(panel: ContextPanel): void;
-  onAgent(agentSessionId: string): void;
+  onScope(scope: TraceScope): void;
 }): ReactElement {
   useSyncExternalStore(hub.subscribe, hub.getSnapshot, hub.getSnapshot);
   const locale = hub.locale();
   const t: Translate = (key, params) => hub.t(key, params);
+  const sessionId = traceScope?.kind === 'agent' ? traceScope.agentSessionId : undefined;
+  const executorSessionId = view.executorSessionId;
   const eventPanel = useRef<HTMLDivElement>(null);
   const [catalog, setCatalog] = useState<LoadState<ActionCatalogData>>({ status: 'loading' });
   const [traces, setTraces] = useState<LoadState<{ readonly since: number; readonly traces: readonly ActionTrace[] }>>({ status: 'loading' });
@@ -1461,13 +1521,13 @@ function AgentContext({ view, hub, fetchImpl, scopeKey, sessionId, panel, onPane
   }, [read, sessionId, reload]);
 
   useEffect(() => {
-    if (read === undefined || sessionId === undefined) {
+    if (read === undefined || traceScope === undefined) {
       setTraces({ status: 'ready' });
       return undefined;
     }
     const controller = new AbortController();
     setTraces((prev) => (prev.data === undefined ? { status: 'loading' } : { status: 'ready', data: prev.data }));
-    void fetchActionTraces(read, sessionId, controller.signal).then((result) => {
+    void fetchActionTraces(read, executorSessionId, traceScope, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       if (result.ok) setTraces({ status: 'ready', data: result.data });
       else {
@@ -1477,10 +1537,10 @@ function AgentContext({ view, hub, fetchImpl, scopeKey, sessionId, panel, onPane
       }
     });
     return () => controller.abort();
-  }, [read, sessionId, reload, tick]);
+  }, [read, executorSessionId, traceScope, reload, tick]);
 
   useEffect(() => {
-    if (sessionId === undefined) return undefined;
+    if (!traceScope) return undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
     const stop = (): void => {
       if (timer === undefined) return;
@@ -1507,7 +1567,7 @@ function AgentContext({ view, hub, fetchImpl, scopeKey, sessionId, panel, onPane
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onChange);
       stop();
     };
-  }, [sessionId, reload]);
+  }, [traceScope, reload]);
 
   const compose = useMemo(() => composeActionGroups(view), [view]);
   const actions = catalog.data?.actions ?? [];
@@ -1530,10 +1590,10 @@ function AgentContext({ view, hub, fetchImpl, scopeKey, sessionId, panel, onPane
       <div className="dsh-invest-executor-context-act-dashboard">
         <DashboardHead
           view={view}
-          agentSessionId={sessionId}
+          traceScope={traceScope}
           panel={panel}
           onPanel={value => { setHoveredAction(null); onPanel(value); }}
-          onAgent={onAgent}
+          onScope={onScope}
           range={range}
           dirty={dirty}
           t={t}
@@ -1543,7 +1603,7 @@ function AgentContext({ view, hub, fetchImpl, scopeKey, sessionId, panel, onPane
         />
         {stale ? <p className="dsh-invest-executor-context-act-notice" data-stale>{text(t, 'executor.actions.stale')}</p> : null}
         <div className="dsh-invest-executor-context-act-monitor" hidden={panel !== 'monitor'}>
-          {sessionId === undefined ? null : (
+          {!traceScope ? null : (
             <div className="dsh-invest-executor-context-act-primary">
               <KpiCard
                 traces={visibleTraces}
@@ -1557,6 +1617,7 @@ function AgentContext({ view, hub, fetchImpl, scopeKey, sessionId, panel, onPane
               {visibleTraces.length > 0 ? <TrendCard traces={visibleTraces} locale={locale} t={t} /> : null}
               <div className="dsh-invest-executor-context-act-log" ref={eventPanel}>
                 <ActionEventsCard
+                  showCaller={traceScope.kind === 'all'}
                   traces={visibleTraces}
                   since={traces.data?.since}
                   loading={traces.status === 'loading'}
@@ -1596,7 +1657,7 @@ function AgentContext({ view, hub, fetchImpl, scopeKey, sessionId, panel, onPane
             <StatsCard
               groups={compose}
               actions={actions}
-              traces={sessionId && !traceError ? visibleTraces : undefined}
+              traces={traceScope && !traceError ? visibleTraces : undefined}
               loading={catalog.status === 'loading' || traces.status === 'loading'}
               catalogError={catalogError}
               t={t}
@@ -1623,7 +1684,7 @@ function AgentContext({ view, hub, fetchImpl, scopeKey, sessionId, panel, onPane
             onRetry={retry}
             onHover={setHoveredAction}
             onSort={(value) => updateViewState({ catalogSort: value })}
-            onFilterAction={sessionId ? name => showEvents('all', name) : undefined}
+            onFilterAction={traceScope ? name => showEvents('all', name) : undefined}
           />
           <ComposeCard groups={compose} highlight={hoveredAction} t={t}
             query={composeQuery} onQuery={value => updateViewState({ composeQuery: value })} />

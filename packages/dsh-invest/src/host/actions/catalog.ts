@@ -42,6 +42,9 @@ export interface ActionTrace {
   readonly ms: number;
   /** 调用方 agent 会话；没有会话线索时缺席。 */
   readonly sessionId?: string;
+  /** 策略身份来自已鉴权的执行器入口，和 Agent 分开命名。 */
+  readonly strategySessionId?: string;
+  readonly executorSessionId?: string;
   /** 动作参数对象的顶层键名（排序、截断）。 */
   readonly argKeys: readonly string[];
   /** 参数的单行摘要（敏感键脱敏、限长）；只在本进程内存里。 */
@@ -52,6 +55,14 @@ export interface ActionTrace {
 export interface ActionTraceFilter {
   /** 精确匹配的调用方会话；省略 = 全部。 */
   readonly sessionId?: string;
+  /** 由宿主从当前执行会话解析，不能信任 URL 传入的成员列表。 */
+  readonly executor?: {
+    readonly workspace: string;
+    readonly executorSessionId: string;
+    readonly agents: ReadonlySet<string>;
+    readonly strategies: ReadonlySet<string>;
+  };
+  readonly strategySessionId?: string;
   /** 最多返回多少条；缺省/非法时用默认值。 */
   readonly limit?: number;
 }
@@ -239,6 +250,8 @@ export function withActionTrace(tools: ToolsLike, onTrace: (entry: ActionTrace) 
           const rawName = typeof payload?.name === 'string' ? payload.name : '';
           const context = actionContextOf(exec);
           const preview = payloadPreviewOf(payload?.args);
+          const target = rawName.startsWith('executor.') && typeof payload?.args === 'object' && payload.args !== null
+            ? (payload.args as Record<string, unknown>)['executorSessionId'] : undefined;
           const record = (outcome: ActionTraceOutcome, code?: string): void => {
             onTrace({
               at: started,
@@ -247,6 +260,7 @@ export function withActionTrace(tools: ToolsLike, onTrace: (entry: ActionTrace) 
               outcome,
               ...(code === undefined ? {} : { code }),
               ms: Date.now() - started,
+              ...(typeof target === 'string' && target ? { executorSessionId: target } : {}),
               ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
               argKeys: argKeysOf(payload?.args),
               ...(preview === undefined ? {} : { payload: preview }),
@@ -278,7 +292,7 @@ export interface ActionCatalogSource {
   /** 痕迹；新到旧。 */
   traces(filter?: ActionTraceFilter): ActionTraceList;
   /** 记一条痕迹。 */
-  trace(entry: ActionTrace): void;
+  trace(entry: ActionTrace, workspace?: string): void;
   /** 接上 broker 的 manifest（只影响带 session 的目录请求）。 */
   bindClientManifest(manifest: (sessionId: string) => ActionManifest): void;
 }
@@ -300,7 +314,8 @@ export interface CreateActionCatalogSourceOptions {
 export function createActionCatalogSource(options: CreateActionCatalogSourceOptions): ActionCatalogSource {
   const since = (options.now ?? Date.now)();
   const detailOf = options.detailOf ?? actionDetailOf;
-  const ring: ActionTrace[] = [];
+  // Workspace is a private routing key. It never appears in the trace response.
+  const ring: { entry: ActionTrace; workspace?: string }[] = [];
   let manifestFace: ((sessionId: string) => ActionManifest) | undefined;
 
   const hostOnly = (): ActionCatalogPayload => ({
@@ -324,17 +339,27 @@ export function createActionCatalogSource(options: CreateActionCatalogSourceOpti
       }
     },
     traces(filter = {}) {
-      const matching = filter.sessionId === undefined
-        ? ring
-        : ring.filter((entry) => entry.sessionId === filter.sessionId);
+      const { executor, sessionId, strategySessionId } = filter;
+      const matching = ring.filter(({ entry, workspace }) => {
+        if (entry.strategySessionId !== undefined) {
+          return executor !== undefined && sessionId === undefined && workspace === executor.workspace
+            && entry.executorSessionId === executor.executorSessionId
+            && executor.strategies.has(entry.strategySessionId)
+            && (strategySessionId === undefined || strategySessionId === entry.strategySessionId);
+        }
+        if (strategySessionId !== undefined || (sessionId !== undefined && entry.sessionId !== sessionId)) return false;
+        if (!executor) return true;
+        return entry.sessionId !== undefined && executor.agents.has(entry.sessionId)
+          && (entry.executorSessionId === undefined || entry.executorSessionId === executor.executorSessionId);
+      });
       const requested = filter.limit;
       const limit = typeof requested === 'number' && Number.isInteger(requested) && requested > 0
         ? Math.min(requested, ACTION_TRACE_MAX_LIMIT)
         : ACTION_TRACE_DEFAULT_LIMIT;
-      return { since, traces: matching.slice(0, limit), total: matching.length };
+      return { since, traces: matching.slice(0, limit).map(({ entry }) => entry), total: matching.length };
     },
-    trace(entry) {
-      ring.unshift(entry);
+    trace(entry, workspace) {
+      ring.unshift({ entry, workspace });
       if (ring.length > ACTION_TRACE_CAPACITY) ring.length = ACTION_TRACE_CAPACITY;
     },
     bindClientManifest(manifest) {

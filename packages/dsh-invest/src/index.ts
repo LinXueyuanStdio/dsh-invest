@@ -75,6 +75,7 @@ import {
   withActionTrace,
   type ActionCatalogPayload,
   type ActionTraceList,
+  type ActionTraceFilter,
 } from './host/actions/catalog.ts';
 import { hostsDir, removeOwnEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
@@ -1328,7 +1329,7 @@ export interface InvestHandlerExtras {
    */
   actionCatalog?: (sessionId?: string) => ActionCatalogPayload;
   /** 调用痕迹的读面（`/action-traces`）。缺席时回空列表。 */
-  actionTraces?: (filter: { sessionId?: string; limit?: number }) => ActionTraceList;
+  actionTraces?: (filter: ActionTraceFilter) => ActionTraceList;
   /**
    * CLI 的访问令牌,与端点记录里的 `token` 同值。
    *
@@ -2915,18 +2916,8 @@ export function createInvestHandler(
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
         return;
       }
-      let sessionId: string | undefined;
-      let limit: number | undefined;
-      try {
-        const params = new URL(raw, 'http://localhost').searchParams;
-        const session = params.get('sessionId')?.trim();
-        sessionId = session === undefined || session === '' ? undefined : session;
-        const rawLimit = params.get('limit');
-        const parsed = rawLimit === null ? Number.NaN : Number(rawLimit);
-        if (Number.isInteger(parsed) && parsed > 0) limit = Math.min(parsed, ACTION_TRACE_MAX_LIMIT);
-      } catch {
-        /* 坏 URL 用默认值 */
-      }
+      const params = new URL(raw, 'http://localhost').searchParams;
+      const sessionId = params.get('sessionId')?.trim() || undefined;
       if (route === '/action-catalog') {
         const payload = extras?.actionCatalog?.(sessionId)
           ?? { client: { connected: false, paths: [] }, actions: [] };
@@ -2938,11 +2929,37 @@ export function createInvestHandler(
           ...payload,
         });
       } else {
-        const payload = (limit === undefined
-          ? extras?.actionTraces?.({ ...(sessionId === undefined ? {} : { sessionId }) })
-          : extras?.actionTraces?.({ ...(sessionId === undefined ? {} : { sessionId }), limit }))
-          ?? { since: Date.now(), traces: [], total: 0 };
-        sendJson(res, 200, { ok: true, apiVersion: INVEST_API_VERSION, ...payload });
+        const requested = Number(params.get('limit'));
+        const limit = Number.isInteger(requested) && requested > 0 ? Math.min(requested, ACTION_TRACE_MAX_LIMIT) : undefined;
+        const executorSessionId = params.get('executorSessionId')?.trim();
+        const strategySessionId = params.get('strategySessionId')?.trim();
+        if (['executorSessionId', 'sessionId', 'strategySessionId'].some(key => params.getAll(key).length > 1)
+          || (params.has('executorSessionId') && !executorSessionId)
+          || (executorSessionId && params.has('sessionId') && !sessionId)
+          || (params.has('strategySessionId') && (!executorSessionId || !strategySessionId || sessionId))) {
+          return sendError(res, route, 400, 'bad-trace-scope', '无效的调用记录范围。');
+        }
+        let executor: ActionTraceFilter['executor'];
+        if (executorSessionId) {
+          const hints = sessionHintOf(req);
+          const workspace = await extras?.workspaceOf?.(hints);
+          const api = await extras?.executorSessions?.(hints);
+          if (!api || !workspace) return sendError(res, route, 503, 'executor-unavailable', '无法解析执行会话。');
+          const view = await api.snapshot(executorSessionId);
+          executor = {
+            workspace, executorSessionId,
+            agents: new Set(view.link.sessionIds),
+            strategies: new Set(view.strategies?.map(strategy => strategy.strategySessionId)),
+          };
+        }
+        const payload = extras?.actionTraces?.({
+          ...(executor ? { executor } : {}),
+          ...(sessionId ? { sessionId } : {}),
+          ...(strategySessionId ? { strategySessionId } : {}),
+          ...(limit === undefined ? {} : { limit }),
+        }) ?? { since: Date.now(), traces: [], total: 0 };
+        res.setHeader('cache-control', 'no-store');
+        sendJson(res, 200, { ok: true, apiVersion: INVEST_API_VERSION, executorSessionId, ...payload });
       }
       return;
     }
@@ -7054,7 +7071,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         const resolved = await resolveWorkspace.resolve({ cwd: workspace });
         if (resolved !== workspace) throw new Error('workspace mismatch');
         return executorSessionsFor({ cwd: workspace });
-      }) : undefined;
+      }, actionSource.trace) : undefined;
       const executorAuth = (request: WebAuthRequestLike): RouteAuth =>
         executorAccess && authHeaderOf(request, 'authorization')?.startsWith('Bearer ')
           && /^\/dsh-invest\/(?:mux$|executor-sessions\/[a-zA-Z0-9_-]+(?:\/[a-z-]+)?$)/.test(request.url.pathname)
