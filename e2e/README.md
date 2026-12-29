@@ -209,7 +209,7 @@ tarball、装进一个空消费者，再自检：声明的 `dependencies` 都解
 `import` 得动、ccxt 的动态加载真能发现长尾。链接目录的套件测不到这三条。
 
 写故事、找截图、失败取证的完整流程见仓库技能
-[`.dsh/skills/writing-e2e-ui-checks/SKILL.md`](../.dsh/skills/writing-e2e-ui-checks/SKILL.md)。
+[`.agents/skills/writing-e2e-ui-checks/SKILL.md`](../.agents/skills/writing-e2e-ui-checks/SKILL.md)。
 
 ## 历史名字
 

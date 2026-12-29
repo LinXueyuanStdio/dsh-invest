@@ -507,8 +507,11 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
 
 ## Agent skills
 
-工程流程技能（`ask-matt` 及它路由到的那批，装在 `.agents/skills/`，该目录 gitignore，
-来源记在 `.agents/.dsh-skills.json`）读这里的三份配置。**设计讨论的产出必须落盘** ——
+本仓库维护的技能在 [`.agents/skills/`](.agents/skills/)。安装第三方技能或修复软链接时，
+先读 [setup](.agents/skills/setup/SKILL.md)。第三方目录和链接只留本机。
+新增项目技能时同步更新 `.gitignore` 和 `scripts/gates/check-skill-refs.mjs`。
+
+工程流程技能（`ask-matt` 及它路由到的那批）读这里的三份配置。**设计讨论的产出必须落盘** ——
 访谈完不写下来，下一轮会话只能重问一遍。
 
 ### Issue tracker
@@ -541,7 +544,7 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
   打包目录按通道分开(`dist/npm/<channel>` + `channel.json`),两个集合不能混。
 - `next` 是滚动线:版本必须高于 `latest`,已发布但不在 `next` 上的成员跳过;
   `latest` 严格:只收非预发布版本号,已发布版本不能借发布挂新 tag(换通道走 `promote`),
-  且 HEAD 的 tag 必须是 `v<核心版本>`、在 `main` 上。
+  且 HEAD 必须在 `main` 上并带匹配发布成员的 tag（见 [发布技能](.agents/skills/release/SKILL.md)）。
 - 同一个版本只允许在**晋升那一刻**同时占两个 tag:
   `promote --from dist/npm/next [--only 包名]` 搬 tag 并删掉 `next`;依赖仍停在 `next`
   上时先晋升依赖(毕业顺序:`promote` 依赖,再 `promote` 使用者)。
