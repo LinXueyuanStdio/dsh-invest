@@ -643,6 +643,7 @@ function packageTitle(pkg) {
     "dsh-invest-shared": "表格解析",
     "dsh-invest-broker": "券商接入",
     "dsh-invest-history-lake": "日线行情湖",
+    "dsh-invest-market-calendars": "交易日历",
     "dsh-invest-executor-session-persistence-sqlite": "执行会话 SQLite 存储",
     "dsh-invest-executor-ui": "交易组件注册",
     "dsh-invest-executor-paper": "模拟交易",
