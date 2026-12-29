@@ -77,7 +77,7 @@ async function action<T>(
 async function events(page: Page, token: string, workspace: string, sessionId: string, id: string): Promise<EventRow[]> {
   const result = await action<{ events?: EventRow[] }>(page, token, workspace, sessionId, 'executor.events', {
     executorSessionId: id,
-    types: ['script/*', 'trigger/*', 'inject/*', 'action/result'],
+    types: ['script/*', 'trigger/*', 'inject/*', 'action/result', 'market/watch-degraded'],
     limit: 200,
     includeData: true,
   });
@@ -106,7 +106,7 @@ async function waitForEvent(
 }
 
 test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', () => {
-  test('真实宿主里写脚本、arm 触发器并收到 session-signals 注入', async ({ page }, testInfo) => {
+  async function setupPineSession(page: Page) {
     test.skip(process.env['DSH_E2E_SCRIPTED_MODEL'] !== '1', '需要 DSH_E2E_SCRIPTED_MODEL=1 才能断言 agent 回执');
     test.setTimeout(DEADLINE_MS + 120_000);
     await openTrading(page);
@@ -146,7 +146,7 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-dsh-invest-token': value },
         body: JSON.stringify({
-          args: { strategyId: id, script: '//@version=6\\nindicator("seed")\\nplot((time / 60000) % 2 == 0 ? 1 : -1, title="signal")', timeframe: '1', plot: 'signal' },
+          args: { strategyId: id, script: '//@version=6\nindicator("seed")\nplot((time / 60000) % 2 == 0 ? 1 : -1, title="signal")', timeframe: '1', plot: 'signal' },
           cwd,
           sessionId: session,
         }),
@@ -209,6 +209,12 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
       if (!receipt.ok) throw new Error(`executor.submit ${name} ${receipt.code ?? ''}: ${receipt.message ?? ''}`);
     };
 
+    expect(seeded.strategyId).toBe(strategyId);
+    return { sessionId, executorSessionId, token, workspace, submit };
+  }
+
+  test('真实宿主里写脚本、arm 触发器并收到 session-signals 注入', async ({ page }, testInfo) => {
+    const { sessionId, executorSessionId, token, workspace, submit } = await setupPineSession(page);
     await submit('script.write', {
       scriptId: 'e2e-pine', title: 'E2E Pine', source: PINE, timeframe: '1', plot: 'signal',
     });
@@ -222,7 +228,8 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
       triggerId: 'trg_e2e_pine',
       kind: 'market.pine',
       params: {
-        scriptId: 'e2e-pine', venue: 'binance', ticker: 'BTC/USDT', timeframe: '1', plot: 'signal',
+        scriptId: 'e2e-pine', venue: 'binance', market: 'spot', ticker: 'BTC/USDT', timeframe: '1',
+        binding: { kind: 'plot', name: 'signal', interpretation: 'position' },
       },
     });
     await waitForEvent(
@@ -258,8 +265,9 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
       (row) => row.type === 'trigger/fired' && row.data?.['triggerId'] === 'trg_e2e_pine',
       'Pine 信号 fire',
     );
-    const evidence = fired.data?.['evidence'] as { scriptId?: string; state?: string; barTime?: number } | undefined;
+    const evidence = fired.data?.['evidence'] as { scriptId?: string; state?: string; barTime?: number; binding?: unknown } | undefined;
     expect(evidence?.scriptId).toBe('e2e-pine');
+    expect(evidence?.binding).toEqual({ kind: 'plot', name: 'signal', interpretation: 'position' });
     expect(['long', 'short']).toContain(evidence?.state);
 
     const prepared = await waitForEvent(
@@ -279,6 +287,45 @@ test.describe('US-PINE 策略种子 → 会话脚本 → market.pine 信号', ()
     testInfo.annotations.push({ type: 'pine-signal', description: String(prepared.data?.['text'] ?? '') });
     await expect(page.getByText('收到 Pine 信号。').first()).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath('pine-signal.png'), fullPage: true });
-    expect(seeded.strategyId).toBe(strategyId);
+  });
+
+  test('预热后连续计算布尔标记，缺失的绑定单独停用并提示重新绑定', async ({ page }) => {
+    const { sessionId, executorSessionId, token, workspace, submit } = await setupPineSession(page);
+    const session = [page, token, workspace, sessionId, executorSessionId] as const;
+    const scriptId = 'e2e-markers';
+    // 启动只预热 300 根。如果每根都重算最近 300 根，这个标记永远不会出现。
+    const source = [
+      '//@version=6',
+      'indicator("Continuous markers")',
+      'plot(close, "Price")',
+      'plotshape(bar_index >= 300, title="Buy")',
+    ].join('\n');
+    await submit('script.write', { scriptId, title: 'Markers', source, timeframe: '1' });
+    await waitForEvent(...session, row => row.type === 'script/written' && row.data?.['scriptId'] === scriptId, '写入标记脚本');
+    const valid = 'trg_markers';
+    const missing = 'trg_missing';
+    for (const [triggerId, name] of [[missing, 'Removed'], [valid, 'Buy']] as const) {
+      await submit('trigger.define', {
+        triggerId, kind: 'market.pine',
+        params: {
+          scriptId, venue: 'binance', market: 'spot', ticker: 'BTC/USDT', timeframe: '1',
+          binding: { kind: 'shape', name, event: 'buy' },
+        },
+      });
+      await waitForEvent(...session, row => row.type === 'trigger/defined' && row.data?.['triggerId'] === triggerId, '定义 ' + name);
+      await submit('trigger.arm', { triggerId });
+      await waitForEvent(...session, row => row.type === 'trigger/armed' && row.data?.['triggerId'] === triggerId, '启动 ' + name);
+    }
+    const degraded = await waitForEvent(...session, row =>
+      row.type === 'market/watch-degraded' && row.data?.['watchId'] === 'pine:' + missing, '输出缺失诊断');
+    expect(degraded.data?.['reason']).toMatch(/Removed.*重新绑定/);
+    const fired = await waitForEvent(...session, row =>
+      row.type === 'trigger/fired' && row.data?.['triggerId'] === valid, '预热后的标记信号');
+    expect(fired.data?.['evidence']).toMatchObject({
+      scriptId, scriptRevision: 1, value: true, event: 'buy', barTime: expect.any(Number),
+      binding: { kind: 'shape', name: 'Buy', event: 'buy' },
+    });
+    const rows = await events(...session);
+    expect(rows.filter(row => row.type === 'trigger/fired' && row.data?.['triggerId'] === missing)).toHaveLength(0);
   });
 });

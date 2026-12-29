@@ -129,7 +129,7 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
       if (signal?.aborted === true) throw new Error('已取消');
       const engine = deps.engine();
       if (engine === undefined) throw new Error('没有 Pine 引擎(安装 dsh-invest-pine 后重试)');
-      const prepared = await engine.prepare(source, 'pine-panel');
+      const prepared = await engine.prepare(source, 'pine-panel', { validate: true });
       signal?.throwIfAborted();
       const meta = prepared.meta;
       return {

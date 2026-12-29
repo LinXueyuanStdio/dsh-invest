@@ -172,7 +172,13 @@ export function createProvider(runtime: Runtime, market: ScriptMarket, initial: 
   return {
     provider, ticker, forSession, conditions,
     hasSecondary: () => series.size > 0,
-    check() { if (failure) throw failure; },
+    check(ctx?: Context) {
+      // 没有 mintick 时 PineTS 在调用 getFootprintData 之前就会告警并返回 na。
+      // 上层不能将这类空账本当成一次成功回测。
+      const warning = ctx?.warnings.find(w => w.method === 'request.footprint');
+      if (warning && !failure) failure = unavailable(main + ' 订单流不可用 ' + warning.message);
+      if (failure) throw failure;
+    },
     append(bars: readonly ScriptBar[]) {
       failure = undefined;
       for (const bar of bars) {

@@ -165,6 +165,33 @@ test.describe('Pine 回测面板用例', () => {
     await page.screenshot({ path: testInfo.outputPath('pine-case-indicator.png'), fullPage: true });
   });
 
+  test('Pine 图表保留布尔标记，脚本改错后保留上一次成功结果', async ({ page }, testInfo) => {
+    const panel = await openCase(page);
+    const source = [
+      '//@version=6',
+      'indicator("Event markers", overlay=true)',
+      'plot(close, "Price")',
+      'plotshape(barstate.islast, title="Last buy", style=shape.triangleup)',
+    ].join('\n');
+    await replaceSource(page, panel, source);
+    await runTop(page, panel);
+    const history = panel.getByTestId('pine-history-row');
+    await expect(history).toHaveCount(1, { timeout: 60_000 });
+    await history.first().click();
+    const result = panel.getByTestId('pine-result');
+    await expect(result).toContainText('Last buy');
+    await expect(result.locator('.dsh-invest-pine-stat').filter({ hasText: /标记|Markers/ }).locator('.v')).toHaveText('1');
+    await page.screenshot({ path: testInfo.outputPath('pine-shape-result.png'), fullPage: true });
+    await panel.locator('[data-pp="back"]').click();
+    await replaceSource(page, panel, '//@version=6\nindicator("Bad draft")\nplot(unknown_price(close))');
+    await expect(panel.getByTestId('pine-run-top')).toBeDisabled();
+    await expect(panel.getByTestId('pine-status')).toContainText(/错误|errors/i);
+    await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
+    await expect(history).toHaveCount(1);
+    await history.first().click();
+    await expect(result).toContainText('Last buy');
+  });
+
   test('回测区间:选择预设后结果设置记录区间', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     const panel = await openCase(page);

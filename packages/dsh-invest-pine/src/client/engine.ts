@@ -50,15 +50,15 @@ export function createPineEngine(options: { worker?: boolean } = {}): ChartScrip
     side: 'client',
     capabilities: { streaming: true, visibleRange: true, inputs: true, props: true },
     connectTrades(port) { subscribe = port; },
-    async prepare(source, instanceId) {
+    async prepare(source, instanceId, options) {
       const engine = await (loading ??= load());
       const [prepared, { Indicator }] = await Promise.all([engine.prepare(source, instanceId), import('pinets')]);
       const indicator = new Indicator(source);
       const kind = indicator.getDeclarationType();
-      if (!kind) {
-        indicator.prepare();
-        throw new Error('需要 indicator() 或 strategy() 声明');
-      }
+      // Vela 的 prepare 只扫描声明和输入。编辑器还需检查未声明的标识符，
+      // 使用原生编译器即可，不为校验再执行一次行情。
+      if (options?.validate || !kind) indicator.prepare();
+      if (!kind) throw new Error('需要 indicator() 或 strategy() 声明');
       return { ...prepared, kind };
     },
     execute(request, handlers) {

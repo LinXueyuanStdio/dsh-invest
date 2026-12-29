@@ -49,7 +49,8 @@
 | **US-EXEC-SCOPE 前端路径按工作区记忆** | 种一条执行会话 → 同一工作区的路径恢复整页（正控）→ 换成没有工作区的旧键与另一个工作区的键 → 重开页面 | 只有同一工作区记下的路径会恢复；旧键/别的工作区键既不开整页、也不弹「这条执行会话不存在」；`exec-scoped-path.png` |
 | **US-EXEC-TABS-DOCK 页签顺序、dock 留白阴影与底部收益配色** | 种一条 paper 执行会话 → 打开会话 → 看默认页签与页签顺序 → 量 dock 的左右留白与投影 → 把涨跌配色切到绿涨红跌 → 看底部收益数字变绿/变红 → 深色主题再看投影 → 390 窄容器收成 8px | 打开后默认选中交易详情；页签顺序是交易详情/对话/轨迹/动作/订单历史/成交历史；dock 左右留白等于 `--ex-composer-side-gap` 且 `box-shadow` 不是 none、没有 1px border；正收益在绿涨红跌下是 `rgb(14, 203, 129)`、在红涨绿跌下是 `rgb(246, 70, 93)`；390 宽下 gap 是 8px 且页面不横向溢出；`exec-tabs-dock-look.png`、`exec-tabs-dock-look-dock.png`、`exec-tabs-dock-look-dark.png`、`exec-tabs-dock-look-narrow.png` |
 
-| **US-PINE 从建策略到收到 Pine 信号** | 真实宿主里种策略 + `signal.pine` → 建 paper Executor Session（策略脚本被复制成 `strategy-signal`）→ `script.write` 写会话脚本 → `trigger.define`/`arm`（`market.pine`）→ 订 `session-signals` → 等下一次 1m 收盘，Pine 求值器 fire，agent 收到注入并回执 | `session.sqlite` 里依次出现 `script/written(strategy-signal)`、`script/written(e2e-pine)`、`trigger/defined`、`trigger/armed`、`market/watch-opened(pine:…)`、`trigger/fired`（evidence 带 scriptId/state/barTime）、`inject/prepared/sent/delivered`；聊天里出现「收到 Pine 信号。」；`pine-signal.png` |
+| **US-PINE 连续盯盘与绑定隔离** | 同一个脚本分别绑定不存在的标记与 `Buy`，等待真实 1 分钟行情推进 | 缺失输出产生 `market/watch-degraded` 并提示重新绑定。有效绑定在 `bar_index >= 300` 后产生买入事件，缺失绑定没有触发记录。 |
+| **US-PINE 从建策略到收到 Pine 信号** | 真实宿主里种策略 + `signal.pine` → 建 paper Executor Session（策略脚本被复制成 `strategy-signal`）→ `script.write` 写会话脚本 → `trigger.define`/`arm`（`market.pine`）→ 订 `session-signals` → 等下一次 1m 收盘，Pine 求值器 fire，agent 收到注入并回执 | `session.sqlite` 里依次出现 `script/written(strategy-signal)`、`script/written(e2e-pine)`、`trigger/defined`、`trigger/armed`、`market/watch-opened(pine:…)`、`trigger/fired`（evidence 带 scriptId/binding/state/barTime）、`inject/prepared/sent/delivered`；聊天里出现「收到 Pine 信号。」；`pine-signal.png` |
 
 **US-43 与 US-14 一样需要「一个 agent」**：US-43 用 paper 模板的脚本化模型
 （`DSH_E2E_SCRIPTED_MODEL=1`），不需要真实凭据。

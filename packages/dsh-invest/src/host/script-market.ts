@@ -1,6 +1,6 @@
 import type { ScriptMarket, ScriptTrade } from '../shared/indicator/engine.ts';
 import { parseInstrumentRef, instrumentSymbolOf } from '../shared/invest/identity.ts';
-import { velaTimeframe } from '../shared/invest/timeframe.ts';
+import { velaTimeframe, velaTimeframeMs } from '../shared/invest/timeframe.ts';
 import { normalizeVenueClock, velaSessionOf } from '../shared/venue-clock.ts';
 import type { HostFeed } from './feed/index.ts';
 
@@ -50,7 +50,13 @@ export async function scriptMarket(query: ScriptSeries, feed?: HostFeed, trades?
       const resolution = velaTimeframe(tf);
       if (!feed || !resolution) throw new Error('缺少行情服务或周期不可用 ' + tf);
       const { venue, market, ticker } = refOf(id);
-      const result = await feed.bars({ venue, ticker, market, timeframe: resolution, session: query.session, ...range });
+      // PineTS 的日期窗口已含二级序列预热期。未指定 calc_bars_count 时，
+      // 不能让行情源用默认 300 根截掉窗口尾部。两端都可能正好是开盘时间。
+      const step = velaTimeframeMs(resolution);
+      const limit = range.limit ?? (step && range.from !== undefined && range.to !== undefined
+        ? Math.floor((range.to - range.from) / step) + 1
+        : undefined);
+      const result = await feed.bars({ venue, ticker, market, timeframe: resolution, session: query.session, ...range, limit });
       if (result.stale) throw new Error('二级行情已过期');
       return result.bars;
     },

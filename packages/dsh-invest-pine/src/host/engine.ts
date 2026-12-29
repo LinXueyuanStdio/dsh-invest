@@ -72,7 +72,7 @@ export function createHostPineEngine(): ScriptEngine {
         try {
           const ctx = await pine.run(feed.forSession(indicator));
           check();
-          feed.check();
+          feed.check(ctx);
           return { pine, ctx, feed };
         } catch (error) {
           check();
@@ -109,7 +109,7 @@ export function createHostPineEngine(): ScriptEngine {
           const changed = await pine.updateTail(ctx);
           check();
           abort?.throwIfAborted();
-          feed.check();
+          feed.check(ctx);
           if (!changed) throw new Error('PineTS 未接受行情更新');
         },
         async update(next) {

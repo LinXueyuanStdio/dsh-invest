@@ -32,3 +32,10 @@ test('aggregate only directed trades, dedupe trade IDs, release tape on last sto
   off();
   expect(stop).toHaveBeenCalledOnce();
 });
+
+test('editor validation rejects unknown calls before the first chart execution', async () => {
+  const engine = createPineEngine({ worker: false });
+  await expect(engine.prepare('//@version=6\nindicator("Bad")\nplot(not_a_function(close))', 'draft', { validate: true }))
+    .rejects.toThrow(/not_a_function/);
+  engine.dispose?.();
+});

@@ -21,7 +21,7 @@ export type SubscribeTrades = (symbol: string, push: (trade: ScriptTrade) => voi
 
 export interface ChartScriptEngine extends ScriptingEngine {
   readonly side: 'client';
-  prepare(source: string, instanceId: string): Promise<PreparedScript & { kind: ScriptKind }>;
+  prepare(source: string, instanceId: string, options?: { validate: boolean }): Promise<PreparedScript & { kind: ScriptKind }>;
   connectTrades?(subscribe: SubscribeTrades): void;
   dispose?(): void;
 }

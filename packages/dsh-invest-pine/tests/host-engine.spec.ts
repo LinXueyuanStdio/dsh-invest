@@ -154,3 +154,11 @@ test('missing interior bars on a continuous secondary market block replay', asyn
     ...market, fetchSeries: async () => [bars[0]!, bars[10]!],
   }, bars: bars.slice(0, 15), mode: 'replay' })).rejects.toMatchObject({ code: 'data-unavailable' });
 });
+
+test('footprint without tick size cannot silently settle an empty strategy', async () => {
+  const prepared = await engine.prepare('//@version=6\nstrategy("No tick")\nfp=request.footprint(1)\nplot(na(fp) ? na : fp.delta(),"delta")');
+  await expect(engine.execute({
+    prepared, bars: bars.slice(0, 5), mode: 'replay',
+    market: { ...market, symbolInfo: { ticker: 'TEST' } },
+  })).rejects.toMatchObject({ code: 'data-unavailable', message: expect.stringContaining('mintick') });
+});
