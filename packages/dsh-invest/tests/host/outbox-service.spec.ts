@@ -74,7 +74,8 @@ describe('outbox 宿主库', () => {
     store.dispose();
   });
 
-  it('只保留最近 500 条', async () => {
+  // 505 次独立 SQLite 写入在虚拟磁盘上可能超过默认的 5 秒。
+  it('只保留最近 500 条', { timeout: 30_000 }, async () => {
     const store = createOutboxService({ file: await fileOf() });
     for (let index = 0; index < 505; index += 1) {
       store.push({
@@ -83,10 +84,12 @@ describe('outbox 宿主库', () => {
         at: new Date(Date.UTC(2026, 11, 9, 0, 0, index)).toISOString(),
       });
     }
-    const items = store.list({ limit: 500 }).items;
+    const { items, unread } = store.list({ limit: 500 });
+    // 列表本身也有 500 条上限，未读总数才能确认库里确实淘汰了旧消息。
+    expect(unread).toBe(500);
     expect(items).toHaveLength(500);
     expect(items[0]?.title).toBe('m504');
-    expect(items.some((one) => one.title === 'm0')).toBe(false);
+    expect(items.at(-1)?.title).toBe('m5');
     store.dispose();
   });
 
