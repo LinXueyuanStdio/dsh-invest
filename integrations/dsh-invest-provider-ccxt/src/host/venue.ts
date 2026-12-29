@@ -11,6 +11,7 @@
  * @module dsh-invest-provider-ccxt/host/venue
  */
 
+import { marketKeyOf } from 'dsh-invest/identity';
 import type { FeedBar, FetchJson, Venue, VenueSymbol } from 'dsh-invest';
 import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 import { encodeLakeSymbol } from './lake.ts';
@@ -92,40 +93,11 @@ function marginOf(market: CcxtMarket): 'inverse' | 'linear' | undefined {
   return undefined;
 }
 
-/**
- * 到期日 → 键里的 `YYYYMMDD`。
- *
- * 用 UTC 而不是本地时区：同一个合约不该因运行机器的时区而得到两个键。
- * 非有限数、或超出 Date 可表示范围的数都当作没给 —— 编一个日期会让不同合约撞键。
- * @param expiry - ccxt 的 `expiry`（毫秒）。
- * @returns `YYYYMMDD`；取不到合法到期日时 `undefined`。
- */
-function expiryDayOf(expiry: number | undefined): string | undefined {
-  if (typeof expiry !== 'number' || !Number.isFinite(expiry)) return undefined;
-  const date = new Date(expiry);
-  if (!Number.isFinite(date.getTime())) return undefined;
-  return date.toISOString().slice(0, 10).replaceAll('-', '');
-}
-
-/**
- * 有限行权价。
- * @param strike - ccxt 的 `strike`。
- * @returns 有限数；否则 `undefined`（键里不写 NaN/Infinity）。
- */
-function strikeOf(strike: number | undefined): number | undefined {
-  return typeof strike === 'number' && Number.isFinite(strike) ? strike : undefined;
-}
-
-/**
- * 期权方向 → 键里的 `C` / `P`。
- * @param optionType - ccxt 的 `optionType`。
- * @returns `C` / `P`；认不出时 `undefined`（不默认方向）。
- */
-function rightCodeOf(optionType: string | undefined): 'C' | 'P' | undefined {
+function optionRightOf(optionType: string | undefined): 'call' | 'put' | undefined {
   if (typeof optionType !== 'string') return undefined;
   const normalized = optionType.trim().toLowerCase();
-  if (normalized === 'call' || normalized === 'c') return 'C';
-  if (normalized === 'put' || normalized === 'p') return 'P';
+  if (normalized === 'call' || normalized === 'c') return 'call';
+  if (normalized === 'put' || normalized === 'p') return 'put';
   return undefined;
 }
 
@@ -150,31 +122,19 @@ export function marketTypeOf(market: CcxtMarket): string | undefined {
   if (market.spot === true || market.type === 'spot') return 'spot';
   const settle = settleOf(market);
   const margin = marginOf(market);
-  const expiryDay = expiryDayOf(market.expiry);
-
+  if (margin === undefined) return undefined;
+  const expiry = market.expiry;
   if (market.type === 'option' || market.option === true) {
-    const strike = strikeOf(market.strike);
-    const right = rightCodeOf(market.optionType);
-    if (margin === undefined || expiryDay === undefined || strike === undefined || right === undefined) {
-      return undefined;
-    }
-    return `option-${margin}-${settle}-${expiryDay}-${strike}-${right}`;
+    return marketKeyOf('option', {
+      margin, settle, expiry, strike: market.strike, right: optionRightOf(market.optionType),
+    });
   }
-
-  /*
-   * `contract === true && expiry !== undefined` 是给不写 `type`/`future` 旗标的交易所
-   * 留的判据：到期轴本身已经说明这是交割合约。永续没有 expiry，不会被这条吃掉。
-   */
-  if (market.type === 'future' || market.future === true || (market.contract === true && expiryDay !== undefined)) {
-    if (margin === undefined || expiryDay === undefined) return undefined;
-    return `future-${margin}-${settle}-${expiryDay}`;
+  if (market.type === 'future' || market.future === true || (market.contract === true && expiry != null)) {
+    return marketKeyOf('future', { margin, settle, expiry });
   }
-
   if (market.type === 'swap' || market.swap === true || market.type === 'linear' || market.type === 'inverse') {
-    if (margin === undefined) return undefined;
-    return `${margin}-${settle}`;
+    return marketKeyOf('perp', { margin, settle });
   }
-
   return undefined;
 }
 
@@ -826,13 +786,16 @@ export function ccxtVenue(options: CcxtVenueOptions): Venue {
        */
       const tradable = classified.filter(([market]) => market.active !== false);
       return (tradable.length > 0 ? tradable : classified)
-        .map(([market]): VenueSymbol => {
+        .map(([market, marketType]): VenueSymbol => {
           const mintick = mintickOf(market, precisionMode);
+          const base = market.base?.trim();
+          const quote = market.quote?.trim();
           return {
             ticker: market.symbol,
-            ...(market.base === undefined || market.quote === undefined
-              ? {}
-              : { description: `${market.base} / ${market.quote}` }),
+            market: marketType,
+            ...(base && { base }),
+            ...(quote && { quote }),
+            ...(base && quote && { description: base + ' / ' + quote }),
             type: 'crypto',
             ...(market.active === false ? { status: 'UNKNOWN' } : {}),
             ...(mintick === undefined ? {} : { mintick }),

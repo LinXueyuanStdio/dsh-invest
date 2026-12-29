@@ -392,7 +392,8 @@ export async function shapeBaselineOf() {
 /** 模板拼身份的基线。 */
 const TEMPLATE_BASELINE = join(ROOT, 'scripts/gates/identity-template-baseline.json');
 
-/** 一行是否用模板拼 `instrumentId`。 */
+// provider 可拼上游协议，但内部合约键只来自 identity。testing.ts 独立校验序列化结果。
+const CONTRACT_KEY = /\breturn\s+`(?:(?:future|option)-\$\{|\$\{(?:contract\.)?margin\}-\$\{settle)/;
 const TEMPLATE_ID = /\b(?:instrumentId|tickerid|symbol)\s*[:=]\s*`[^`]*\$\{[^}]*\}[^`]*:[^`]*\$\{/;
 
 /**
@@ -405,10 +406,15 @@ export async function scanTemplates(root = ROOT) {
   for (const area of ['packages', 'integrations', 'apps']) {
     for (const file of await sourcesOf(join(root, area))) {
       const relativePath = relative(root, file).split('\\').join('/');
-      if (!shapeAppliesTo(relativePath)) continue;
+      const checkId = shapeAppliesTo(relativePath);
+      const checkMarket = relativePath !== 'packages/dsh-invest/src/shared/invest/identity.ts'
+        && relativePath !== 'packages/dsh-invest/src/testing.ts';
       const source = await readFile(file, 'utf8');
       for (const [index, line] of source.split('\n').entries()) {
-        if (!TEMPLATE_ID.test(line)) continue;
+        if (checkMarket && CONTRACT_KEY.test(line)) {
+          offenders.push({ file: relativePath, line: index + 1, text: line.trim(), rule: 'template-market-key' });
+        }
+        if (!checkId || !TEMPLATE_ID.test(line)) continue;
         offenders.push({ file: relativePath, line: index + 1, text: line.trim(), rule: 'template-instrument-id' });
       }
     }

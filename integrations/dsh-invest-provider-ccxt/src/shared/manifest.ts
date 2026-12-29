@@ -109,9 +109,9 @@ function resolutionsOf(source: CcxtSource): Resolution[] {
 /** 市场身份的展示文案。 */
 function displayOf(market: string): { zh: string; en: string } {
   if (market === 'spot') return { zh: '现货', en: 'Spot' };
-  const [margin, settle = ''] = market.split('-');
-  if (margin === 'linear' || margin === 'inverse') {
-    return { zh: `${settle.toUpperCase()} 永续`, en: `${settle.toUpperCase()} perpetual` };
+  const settle = marketOfKey(market)?.contract?.settle;
+  if (settle) {
+    return { zh: settle + ' 永续', en: settle + ' perpetual' };
   }
   return { zh: market, en: market };
 }
@@ -148,7 +148,7 @@ export function ccxtSymbolGrammar(market: string): SymbolGrammar {
     };
   }
   if (market.startsWith('future-') || market.startsWith('option-')) {
-    throw new Error(`ccxt: 不注册 ${market.split('-')[0]} 市场（expiry/strike 不在静态元数据里，本 provider 只声明 spot / 永续）`);
+    throw new Error(`ccxt: 不注册 ${market.startsWith('future-') ? 'future' : 'option'} 市场（expiry/strike 不在静态元数据里，本 provider 只声明 spot / 永续）`);
   }
   throw new Error(`ccxt: 不认识的 market '${market}'（长尾的 'any' 不能折成一个 marketKey）`);
 }
@@ -169,7 +169,7 @@ export function ccxtMarketDecl(market: string): MarketDecl {
   if (key === undefined) {
     if (market.startsWith('future-') || market.startsWith('option-')) {
       // 与 grammar 同一个答案：不注册。显式抛是为了让调用方看见边界，而不是静默半张表。
-      throw new Error(`ccxt: 不注册 ${market.split('-')[0]} 市场（expiry/strike 不在静态元数据里，本 provider 只声明 spot / 永续）`);
+      throw new Error(`ccxt: 不注册 ${market.startsWith('future-') ? 'future' : 'option'} 市场（expiry/strike 不在静态元数据里，本 provider 只声明 spot / 永续）`);
     }
     if (market.startsWith('linear') || market.startsWith('inverse')) {
       throw new Error(`ccxt: market '${market}' 的 settle 未知，不注册（不按 USDT/BTC 猜）`);
@@ -277,9 +277,11 @@ export function catalogOf(venue: Venue, markets: readonly MarketDecl[]): Catalog
       if (decl === undefined) throw new Error(`ccxt venue ${venue.id} 没有市场 ${market} 的目录。`);
       const rows = await venue.symbols({ fetchJson: port.fetchJson });
       return rows
-        .filter((row) => acceptsSymbol(decl, row.ticker))
+        .filter((row) => (row.market === undefined || row.market === market) && acceptsSymbol(decl, row.ticker))
         .map((row) => ({
           ticker: row.ticker,
+          ...(row.base && { base: row.base }),
+          ...(row.quote && { quote: row.quote }),
           ...(row.description === undefined ? {} : { description: row.description }),
           ...(row.type === undefined ? {} : { type: row.type }),
           ...(row.mintick === undefined ? {} : { mintick: row.mintick }),

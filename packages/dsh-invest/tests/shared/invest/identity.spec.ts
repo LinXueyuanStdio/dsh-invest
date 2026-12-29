@@ -43,6 +43,13 @@ describe('marketKey', () => {
       margin: 'linear', settle: 'US-DT', expiry: Date.UTC(2025, 2, 28),
     })).toThrow(/settle/i);
   });
+  it('期权的小数行权价由同一市场键往返，不接受非规范别名', () => {
+    for (const strike of [0.08, 1e-7]) {
+      const contract = { margin: 'linear', settle: 'USDT', expiry: Date.UTC(2025, 1, 3), strike, right: 'put' } as const;
+      expect(marketOfKey(marketKey('option', contract))).toEqual({ family: 'option', contract });
+    }
+    expect(marketOfKey('option-linear-usdt-20250203-0.080-P')).toBeUndefined();
+  });
   it('option 的 strike 必须为正数', () => {
     for (const strike of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(() => marketKey('option', {

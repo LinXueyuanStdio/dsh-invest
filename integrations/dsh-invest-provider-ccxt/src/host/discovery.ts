@@ -9,7 +9,7 @@
  * @module dsh-invest-provider-ccxt/host/discovery
  */
 
-import { marketKey } from 'dsh-invest/identity';
+import { marketKey, marketOfKey } from 'dsh-invest/identity';
 import { exchangeIdOfVenue, SOURCES } from '../shared/descriptor.ts';
 import { ccxtModuleSpecifier } from './module-specifier.ts';
 
@@ -539,10 +539,10 @@ export function resolvedMarketTypes(marketTypes: readonly string[]): readonly st
  */
 export function canonicalMarketKeyOf(marketType: string): string | undefined {
   if (marketType === 'spot') return marketKey('spot');
-  const [margin, settle] = marketType.split('-');
-  if (margin !== 'linear' && margin !== 'inverse') return undefined;
-  if (settle === undefined || settle === '' || settle === UNKNOWN_SETTLE) return undefined;
-  return marketKey('perp', { margin, settle: settle.toUpperCase() });
+  const identity = marketOfKey(marketType);
+  if (identity?.family !== 'perp' || !identity.contract
+    || identity.contract.settle.toLowerCase() === UNKNOWN_SETTLE) return undefined;
+  return marketKey(identity.family, identity.contract);
 }
 
 export async function discoverExchanges(load?: ExchangeListLoader): Promise<readonly CcxtExchangeInfo[]> {

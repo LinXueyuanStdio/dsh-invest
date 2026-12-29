@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 /**
@@ -5,7 +6,10 @@ import { defineConfig } from 'vitest/config';
  * 没有浏览器半,所以不需要 jsdom。
  */
 export default defineConfig({
-  resolve: { alias: { 'dsh-invest/testing': new URL('../../packages/dsh-invest/src/testing.ts', import.meta.url).pathname } },
+  resolve: { alias: {
+    'dsh-invest/identity': fileURLToPath(new URL('../../packages/dsh-invest/src/identity.ts', import.meta.url)),
+    'dsh-invest/testing': fileURLToPath(new URL('../../packages/dsh-invest/src/testing.ts', import.meta.url)),
+  } },
   test: {
     environment: 'node',
     include: ['tests/**/*.spec.ts', 'tests/**/*.spec.tsx'],

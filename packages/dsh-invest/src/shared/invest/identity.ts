@@ -155,12 +155,14 @@ function expiryDay(ms: number): string {
  * @returns 规范市场键。
  */
 export function marketKey(family: MarketFamily, contract?: ContractSpec): MarketKey {
+  if (!MARKET_FAMILIES.includes(family)) throw new TypeError('marketKey: 未知 family');
   const takesContract = CONTRACT_FAMILIES.has(family);
   if (contract === undefined) {
     if (takesContract) throw new TypeError(`marketKey: ${family} 需要 contract`);
     return family;
   }
   if (!takesContract) throw new TypeError(`marketKey: ${family} 不接受 contract`);
+  if (!marginOf(contract.margin)) throw new TypeError('marketKey: 未知 contract.margin');
   if (contract.settle.trim() === '') throw new TypeError('marketKey: contract.settle 不能为空');
   /*
    * `-` 是键的分隔符。settle 里带它会拼出 `linear-us-dt` 这类键：`marketOfKey`
@@ -173,12 +175,12 @@ export function marketKey(family: MarketFamily, contract?: ContractSpec): Market
 
   const settle = contract.settle.trim().toLowerCase();
   if (family === 'perp') return `${contract.margin}-${settle}`;
-  if (contract.expiry === undefined) throw new TypeError(`marketKey: ${family} 需要 contract.expiry`);
+  if (contract.expiry === undefined || !Number.isFinite(contract.expiry)) throw new TypeError(`marketKey: ${family} 需要 contract.expiry`);
 
   const day = expiryDay(contract.expiry);
   if (family === 'future') return `future-${contract.margin}-${settle}-${day}`;
 
-  if (contract.strike === undefined || contract.right === undefined) {
+  if (contract.strike === undefined || (contract.right !== 'call' && contract.right !== 'put')) {
     throw new TypeError('marketKey: option 需要 contract.strike 与 contract.right');
   }
   // 0/负/NaN 的行权价没有意义；写进键还会让 `marketOfKey` 读回一个不同身份
@@ -395,20 +397,15 @@ export function marketOfKey(key: string): { readonly family: MarketFamily; reado
   }
 
   // option：`option-<margin>-<settle>-<YYYYMMDD>-<strike>-<C|P>`
-  if (parts.length === 6 && parts[0] === 'option') {
+  if (parts.length >= 6 && parts[0] === 'option') {
     const margin = marginOf(parts[1]);
     const settle = parts[2];
     const expiry = expiryOf(parts[3]);
-    /*
-     * 行权价只认十进制正整数写法：`Number('1e3')` / `Number('0100')` 都能过
-     * `Number.isFinite`，但它们不是 `marketKey()` 会写出的键，读回来就成了两个
-     * 不同的身份。正则先挡住，剩下的一定是规范写法。
-     */
-    const strikeText = parts[4];
-    const strike = strikeText === undefined || !/^[1-9]\d*$/.test(strikeText)
-      ? Number.NaN
-      : Number(strikeText);
-    const right = parts[5] === 'C' ? 'call' : parts[5] === 'P' ? 'put' : undefined;
+    // 必须能由 marketKey 原样写回，包括小数和 JS 对极小数生成的负指数。
+    const strikeText = parts.slice(4, -1).join('-');
+    const strike = Number(strikeText);
+    if (String(strike) !== strikeText) return undefined;
+    const right = parts.at(-1) === 'C' ? 'call' : parts.at(-1) === 'P' ? 'put' : undefined;
     if (margin === undefined || settle === undefined || settle === '' || expiry === undefined
       || !Number.isFinite(strike) || strike <= 0 || right === undefined) {
       return undefined;

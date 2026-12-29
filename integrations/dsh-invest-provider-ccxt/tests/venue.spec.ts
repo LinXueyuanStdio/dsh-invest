@@ -128,9 +128,9 @@ describe('ccxtVenue', () => {
   it('标的枚举只留 spot 且未下架的市场', async () => {
     const venue = ccxtVenue({ id: 'kraken', load: async () => fakeExchange() });
     await expect(venue.symbols!(ports)).resolves.toEqual([
-      { ticker: 'BTC/USDT', description: 'BTC / USDT', type: 'crypto' },
-      { ticker: 'ETH/USDT', description: 'ETH / USDT', type: 'crypto' },
-      { ticker: 'DOGE/USDT', description: 'DOGE / USDT', type: 'crypto' },
+      { ticker: 'BTC/USDT', base: 'BTC', quote: 'USDT', market: 'spot', description: 'BTC / USDT', type: 'crypto' },
+      { ticker: 'ETH/USDT', base: 'ETH', quote: 'USDT', market: 'spot', description: 'ETH / USDT', type: 'crypto' },
+      { ticker: 'DOGE/USDT', base: 'DOGE', quote: 'USDT', market: 'spot', description: 'DOGE / USDT', type: 'crypto' },
     ]);
   });
 
@@ -147,8 +147,8 @@ describe('ccxtVenue', () => {
       }),
     });
     await expect(venue.symbols!(ports)).resolves.toEqual([
-      { ticker: 'BTC/JPY', description: 'BTC / JPY', type: 'crypto', status: 'UNKNOWN' },
-      { ticker: 'ETH/JPY', description: 'ETH / JPY', type: 'crypto', status: 'UNKNOWN' },
+      { ticker: 'BTC/JPY', base: 'BTC', quote: 'JPY', market: 'spot', description: 'BTC / JPY', type: 'crypto', status: 'UNKNOWN' },
+      { ticker: 'ETH/JPY', base: 'ETH', quote: 'JPY', market: 'spot', description: 'ETH / JPY', type: 'crypto', status: 'UNKNOWN' },
     ]);
   });
 
@@ -186,7 +186,7 @@ describe('ccxtVenue', () => {
       }),
     });
     await expect(venue.symbols!(ports)).resolves.toEqual([
-      { ticker: 'BTC/USDT', description: 'BTC / USDT', type: 'crypto' },
+      { ticker: 'BTC/USDT', base: 'BTC', quote: 'USDT', market: 'spot', description: 'BTC / USDT', type: 'crypto' },
     ]);
   });
 
@@ -343,8 +343,8 @@ describe('ccxt 的永续与老 ticker 写法', () => {
       }),
     });
     await expect(venue.symbols!(ports)).resolves.toEqual([
-      { ticker: 'BTC/USDC:USDC', description: 'BTC / USDC', type: 'crypto' },
-      { ticker: 'ETH/USDC:USDC', description: 'ETH / USDC', type: 'crypto' },
+      { ticker: 'BTC/USDC:USDC', base: 'BTC', quote: 'USDC', market: 'linear-usdc', description: 'BTC / USDC', type: 'crypto' },
+      { ticker: 'ETH/USDC:USDC', base: 'ETH', quote: 'USDC', market: 'linear-usdc', description: 'ETH / USDC', type: 'crypto' },
     ]);
   });
 
@@ -361,7 +361,7 @@ describe('ccxt 的永续与老 ticker 写法', () => {
       }),
     });
     await expect(venue.symbols!(ports)).resolves.toEqual([
-      { ticker: 'BTC/USD:BTC', description: 'BTC / USD', type: 'crypto' },
+      { ticker: 'BTC/USD:BTC', base: 'BTC', quote: 'USD', market: 'inverse-usd', description: 'BTC / USD', type: 'crypto' },
     ]);
   });
 
@@ -449,14 +449,14 @@ describe('最小价格变动', () => {
   it('TICK_SIZE: precision.price 就是 tick', async () => {
     const venue = ccxtVenue({ id: 'okx', load: async () => precisionExchange(4, 0.01) });
     await expect(venue.symbols!(ports)).resolves.toEqual([
-      { ticker: 'BTC/USDT', description: 'BTC / USDT', type: 'crypto', mintick: 0.01 },
+      { ticker: 'BTC/USDT', base: 'BTC', quote: 'USDT', market: 'spot', description: 'BTC / USDT', type: 'crypto', mintick: 0.01 },
     ]);
   });
 
   it('DECIMAL_PLACES: precision.price 是小数位数', async () => {
     const venue = ccxtVenue({ id: 'okx', load: async () => precisionExchange(2, 2) });
     await expect(venue.symbols!(ports)).resolves.toEqual([
-      { ticker: 'BTC/USDT', description: 'BTC / USDT', type: 'crypto', mintick: 0.01 },
+      { ticker: 'BTC/USDT', base: 'BTC', quote: 'USDT', market: 'spot', description: 'BTC / USDT', type: 'crypto', mintick: 0.01 },
     ]);
   });
 

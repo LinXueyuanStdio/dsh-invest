@@ -399,6 +399,20 @@ describe('catalogOf 按市场过滤', () => {
     await expect(facet.list('inverse-btc', port)).resolves.toEqual([{ ticker: 'BTC/USD:BTC', type: 'crypto', status: 'TRADING' }]);
   });
 
+  it('优先核对市场结构，保留报价币，拒绝同结算币的另一方向', async () => {
+    const facet = catalogOf({
+      id: 'mixed',
+      symbols: async () => [
+        { ticker: 'BTC/USD:BTC', market: 'inverse-btc', base: 'BTC', quote: 'USD', mintick: 0.5 },
+        { ticker: 'ETH/USD:BTC', market: 'linear-btc', base: 'ETH', quote: 'USD' },
+      ],
+    } as never, markets);
+    const port = { fetchJson: async () => ({ status: 200, body: {} }) };
+    expect(await facet.list('inverse-btc', port)).toEqual([
+      { ticker: 'BTC/USD:BTC', base: 'BTC', quote: 'USD', mintick: 0.5, status: 'TRADING' },
+    ]);
+  });
+
   it('provider 给的 status 透传,不统一抬成 TRADING', async () => {
     const withStatus = {
       id: 'mixed',

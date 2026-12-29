@@ -217,6 +217,8 @@ describe('标的身份解析', () => {
       mkdirSync(dirname(client), { recursive: true });
       writeFileSync(client, 'const instrumentId = `${venue}:${ticker}`;\n');
       expect(scanTemplatesAt(root)).toHaveLength(1);
+      writeFileSync(host, 'return `future-${margin}-${settle}-${day}`;\nreturn `${margin}-${settle}`;\n');
+      expect(scanTemplatesAt(root)).toHaveLength(3);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
