@@ -42,6 +42,8 @@ it('switches from trade to strategies without changing the dock or dropping appr
     expect(ui).toEqual({ ...base, activeView: 'strategy' });
     shell.rerender(<SessionShell view={view} ui={ui} onUi={onUi} automationCard={<section data-test-automation="" />} />);
     expect(strategy.getAttribute('aria-selected')).toBe('true');
+    expect(shell.query('[data-strategies] > header h3')?.textContent).toContain('第三方策略实例');
+    expect(shell.query('[data-strategy-list]')?.getAttribute('aria-label')).toBe('第三方策略实例');
     expect(shell.query('[data-strategies] [data-test-automation]')).not.toBeNull();
     expect(shell.query('[data-approval-composer]')).not.toBeNull();
   } finally { shell.unmount(); }
