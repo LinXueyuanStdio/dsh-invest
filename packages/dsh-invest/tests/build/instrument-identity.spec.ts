@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -115,6 +115,13 @@ function staleSymbolAllows(): Entry[] {
 }
 
 describe('标的身份解析', () => {
+  test('同一例外只能使用一次，失效项也按次数计算', async () => {
+    const { addedOffenders, staleBaseline } = await import(pathToFileURL(SCRIPT).href);
+    const entry = { file: 'a.ts', text: "code.startsWith('5')", rule: 'code-segment' };
+    expect(addedOffenders([entry, entry], [entry])).toEqual([entry]);
+    expect(staleBaseline([entry], [entry, entry])).toEqual([entry]);
+  });
+
   test('没有 baseline 之外的新增解析', { timeout: 30_000 }, () => {
     const known = new Set(baseline.map(keyOf));
     const added = scan().filter((entry) => !known.has(keyOf(entry)));
@@ -193,6 +200,9 @@ describe('标的身份解析', () => {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, 'const instrumentId = `${venue}:${ticker}`;\n');
       expect(scanTemplatesAt(root)).toHaveLength(1);
+
+      writeFileSync(file, 'const tickerid = `${prefix}:${ticker}`;\nconst symbol = `${venue}:${ticker}`;\n');
+      expect(scanTemplatesAt(root)).toHaveLength(2);
 
       // 错误消息里的同一个串不是身份字段。
       writeFileSync(file, 'throw new Error(`${venue}:${ticker} 没有价格`);\n');

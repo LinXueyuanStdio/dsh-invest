@@ -276,6 +276,27 @@ describe('info', () => {
 });
 
 describe('readSymbols', () => {
+  it('目录、图表事实与元数据请求共用市场轴，不以最后一行消解同名市场', async () => {
+    const ticker = 'BTC/USDT:USDT';
+    const { fetchImpl, calls } = stubFetch({ body: { ticker, symbols: [
+      { ticker, market: 'linear-usdt' },
+      { ticker: 'BTCUSD', market: 'spot' },
+      { ticker: 'BTCUSD', market: 'inverse-btc' },
+    ] } });
+    const provider = createHostProvider('contracts', fetchImpl);
+    await provider.readSymbols();
+    await provider.getSymbolInfo!(ticker);
+    const params = new URL(calls[1]!.url, 'http://local').searchParams;
+    expect(params.get('ticker')).toBe(ticker);
+    expect(params.get('market')).toBe('linear-usdt');
+    expect(provider.instrumentOfSymbol?.('contracts:BTCUSD')).toBeUndefined();
+    expect(provider.resolveIdentity('BTCUSD')).toEqual({ ticker: 'BTCUSD' });
+    provider.noteSymbolFacts('BTCUSD', { ticker: 'BTCUSD', market: 'inverse-btc' });
+    expect(provider.instrumentOfSymbol?.('contracts:BTCUSD')?.market).toBe('inverse-btc');
+    provider.noteSymbolFacts('BTCUSD', { ticker: 'BTCUSD', market: 'spot' });
+    expect(provider.instrumentOfSymbol?.('contracts:BTCUSD')?.market).toBe('spot');
+  });
+
   it('沿 nextOffset 读完,映射成 SymbolDescriptor', async () => {
     const calls: string[] = [];
     const fetchImpl: FetchLike = async (url) => {

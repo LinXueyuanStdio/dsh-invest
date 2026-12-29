@@ -10,10 +10,11 @@ import { parseInstrumentRef } from './identity.ts';
 /**
  * Vela 串 → 结构化标的。
  * @param symbol - `VENUE[:MARKET]:TICKER`。
+ * @param declared - 已知市场键；原生 provider:ticker 使用空表保留完整 ticker。
  * @returns 结构化标的；写法不认识时 undefined。
  */
-export function instrumentOfVelaSymbol(symbol: string): ChartInstrument | undefined {
-  const parts = parseInstrumentRef(symbol);
+export function instrumentOfVelaSymbol(symbol: string, declared?: readonly string[]): ChartInstrument | undefined {
+  const parts = parseInstrumentRef(symbol, declared);
   return parts === undefined
     ? undefined
     : {

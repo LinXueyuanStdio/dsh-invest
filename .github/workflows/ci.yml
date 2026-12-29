@@ -63,6 +63,16 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - name: 标的身份契约与例外只减不增
+        env:
+          IDENTITY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$IDENTITY_BASE_SHA" =~ ^0+$ ]]; then unset IDENTITY_BASE_SHA; fi
+          if [[ -n "$IDENTITY_BASE_SHA" ]]; then
+            git fetch --no-tags --depth=1 origin "$IDENTITY_BASE_SHA"
+          fi
+          node scripts/gates/identity-parsing.mjs
+
       # `--frozen-lockfile`：lockfile 与 package.json 不一致时必须**红**，
       # 而不是悄悄改 lockfile 把 CI 弄绿。
       - name: 安装依赖

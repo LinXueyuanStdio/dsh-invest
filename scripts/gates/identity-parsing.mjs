@@ -27,6 +27,7 @@
  * @module scripts/gates/identity-parsing
  */
 
+import { execFileSync } from 'node:child_process';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,7 +50,7 @@ const PARSER_CALL = /\b(?:parseInstrumentRef|parseInstrument)\s*\(/;
 
 /** 允许的规范解析器调用：file + 归一化后的行文本 + 理由。每次新增都必须写理由。 */
 export const PARSER_ALLOW = [
-  { file: 'packages/dsh-invest/src/shared/invest/vela-symbol.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'Vela 只回传字符串' },
+  { file: 'packages/dsh-invest/src/shared/invest/vela-symbol.ts', text: 'const parts = parseInstrumentRef(symbol, declared);', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/shared/invest/vela-symbol.ts', text: 'return (parseInstrumentRef(symbol, declared)?.ticker ?? symbol).trim();', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/shared/invest/vela-symbol.ts', text: 'const parts = parseInstrumentRef(text);', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/shared/invest/identity.ts', text: 'const parsed = parseInstrument(text);', reason: '唯一语法实现' },
@@ -96,6 +97,7 @@ const SYMBOL_CALL = /\binstrumentSymbolOf\s*\(/;
 
 /** 允许的拼串调用：file + 归一化后的行文本 + 理由。 */
 export const SYMBOL_ALLOW = [
+  { file: 'packages/dsh-invest/src/host/script-market.ts', text: 'const tickerId = (ref: InstrumentParts) => instrumentSymbolOf(ref);', reason: 'Pine 主序列与跨标的 tickerid 必须保留市场轴' },
   { file: 'packages/dsh-invest-canvas/src/client/cards/target.ts', text: 'return instrumentSymbolOf({', reason: '编辑框回显' },
   { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'return instrumentSymbolOf({ ...target, venue: target.venue.trim().toLowerCase() });', reason: '诊断标签' },
   { file: 'packages/dsh-invest/src/shared/trading/types.ts', text: 'return instrumentSymbolOf({', reason: '人读标签' },
@@ -240,14 +242,14 @@ export async function scanParsers(root = ROOT) {
  * 扫描全仓。
  * @returns {Promise<Array<{ file: string, line: number, text: string, reason: string }>>}
  */
-export async function scan() {
+export async function scan(root = ROOT) {
   const files = [];
-  for (const root of ['packages', 'integrations', 'apps']) {
-    files.push(...await sourcesOf(join(ROOT, root)));
+  for (const area of ['packages', 'integrations', 'apps']) {
+    files.push(...await sourcesOf(join(root, area)));
   }
   const offenders = [];
   for (const file of files.sort()) {
-    const relativePath = relative(ROOT, file).split('\\').join('/');
+    const relativePath = relative(root, file).split('\\').join('/');
     const source = await readFile(file, 'utf8');
     for (const [index, line] of source.split('\n').entries()) {
       if (!isOffender(relativePath, line)) continue;
@@ -258,15 +260,11 @@ export async function scan() {
 }
 
 /**
- * 读 baseline；不存在时空表。
+ * 读 baseline，缺失或损坏时中止。
  * @returns {Promise<Array<{ file: string, line: number, text: string, reason: string }>>}
  */
 export async function baselineOf() {
-  try {
-    return JSON.parse(await readFile(BASELINE, 'utf8'));
-  } catch {
-    return [];
-  }
+  return JSON.parse(await readFile(BASELINE, 'utf8'));
 }
 
 /**
@@ -276,8 +274,14 @@ export async function baselineOf() {
  * @returns {Awaited<ReturnType<typeof scan>>} 新增项。
  */
 export function addedOffenders(offenders, baseline) {
-  const known = new Set(baseline.map((entry) => `${entry.file}\u0000${entry.text}`));
-  return offenders.filter((entry) => !known.has(`${entry.file}\u0000${entry.text}`));
+  // 每条例外只能使用一次，复制同一行也属于新增。
+  const remaining = [...baseline];
+  return offenders.filter(entry => {
+    const index = remaining.findIndex(one => one.file === entry.file && one.text === entry.text && one.rule === entry.rule);
+    if (index < 0) return true;
+    remaining.splice(index, 1);
+    return false;
+  });
 }
 
 /**
@@ -287,8 +291,7 @@ export function addedOffenders(offenders, baseline) {
  * @returns {Awaited<ReturnType<typeof baselineOf>>} 失效项。
  */
 export function staleBaseline(offenders, baseline) {
-  const current = new Set(offenders.map((entry) => `${entry.file}\u0000${entry.text}`));
-  return baseline.filter((entry) => !current.has(`${entry.file}\u0000${entry.text}`));
+  return addedOffenders(baseline, offenders);
 }
 
 /* ── 第二类判据：按字符形状猜身份 ────────────────────────────────────
@@ -371,18 +374,12 @@ export async function scanShapes(root = ROOT) {
  * @returns {Promise<Awaited<ReturnType<typeof scanShapes>>>} 基线。
  */
 export async function shapeBaselineOf() {
-  try {
-    return JSON.parse(await readFile(SHAPE_BASELINE, 'utf8'));
-  } catch {
-    return [];
-  }
+  return JSON.parse(await readFile(SHAPE_BASELINE, 'utf8'));
 }
 
 /* ── 第三类判据：用模板拼页面键 ─────────────────────────────────────
  *
- * `instrumentId` 是派生的展示/持久化键。拼它的唯一合法处是
- * `instrumentSymbolOf`；别处再写一次模板，就多一套大小写/市场段口径。
- * 只认 `instrumentId` 的赋值/属性（`const instrumentId = ...`、`instrumentId: ...`），
+ * 不透明 instrumentId 不从行情字段生成。Vela 和 Pine 的 tickerid 也只走各自出口。
  * 错误消息与展示标签不在此列。
  */
 
@@ -390,7 +387,7 @@ export async function shapeBaselineOf() {
 const TEMPLATE_BASELINE = join(ROOT, 'scripts/gates/identity-template-baseline.json');
 
 /** 一行是否用模板拼 `instrumentId`。 */
-const TEMPLATE_ID = /instrumentId\s*[:=]\s*`[^`]*\$\{[^}]*\}[^`]*:[^`]*\$\{/;
+const TEMPLATE_ID = /\b(?:instrumentId|tickerid|symbol)\s*[:=]\s*`[^`]*\$\{[^}]*\}[^`]*:[^`]*\$\{/;
 
 /**
  * 扫一遍模板拼页面键。
@@ -418,11 +415,7 @@ export async function scanTemplates(root = ROOT) {
  * @returns {Promise<Awaited<ReturnType<typeof scanTemplates>>>} 基线。
  */
 export async function templateBaselineOf() {
-  try {
-    return JSON.parse(await readFile(TEMPLATE_BASELINE, 'utf8'));
-  } catch {
-    return [];
-  }
+  return JSON.parse(await readFile(TEMPLATE_BASELINE, 'utf8'));
 }
 
 /** 命令行入口。 */
@@ -455,108 +448,73 @@ async function main() {
     process.stdout.write(`${JSON.stringify(await staleSymbolAllows(root))}\n`);
     return;
   }
-  if (args.has('--write-templates')) {
-    const previous = await templateBaselineOf();
-    const reasons = new Map(previous.map((entry) => [`${entry.file}\u0000${entry.text}`, entry.reason ?? '']));
-    const templates = await scanTemplates(root);
-    const next = templates.map((entry) => ({
-      ...entry,
-      reason: reasons.get(`${entry.file}\u0000${entry.text}`) ?? '',
-    }));
-    await writeFile(TEMPLATE_BASELINE, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-    process.stdout.write(`identity-parsing: 写入 ${next.length} 条模板基线\n`);
-    return;
-  }
-  if (args.has('--write-shapes')) {
-    const previous = await shapeBaselineOf();
-    const reasons = new Map(previous.map((entry) => [`${entry.file}\u0000${entry.text}`, entry.reason ?? '']));
-    const shapes = await scanShapes(root);
-    const next = shapes.map((entry) => ({
-      ...entry,
-      reason: reasons.get(`${entry.file}\u0000${entry.text}`) ?? '',
-    }));
-    await writeFile(SHAPE_BASELINE, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-    process.stdout.write(`identity-parsing: 写入 ${next.length} 条形状基线\n`);
-    return;
-  }
-  const offenders = await scan();
-  if (args.has('--write')) {
-    const previous = await baselineOf();
-    const reasons = new Map(previous.map((entry) => [`${entry.file}\u0000${entry.text}`, entry.reason ?? '']));
-    const next = offenders.map((entry) => ({ ...entry, reason: reasons.get(`${entry.file}\u0000${entry.text}`) ?? '' }));
-    await writeFile(BASELINE, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-    process.stdout.write(`identity-parsing: 写入 ${next.length} 条基线\n`);
-    return;
-  }
   if (args.has('--json')) {
-    process.stdout.write(`${JSON.stringify(offenders)}\n`);
+    process.stdout.write(JSON.stringify(await scan(root)) + '\n');
     return;
   }
-  const baseline = await baselineOf();
-  const added = addedOffenders(offenders, baseline);
-  const stale = staleBaseline(offenders, baseline);
-  if (stale.length > 0) {
-    process.stderr.write(`identity-parsing: ${stale.length} 条基线已失效，修复后请重写 baseline\n`);
+  const checks = [
+    ['--write', BASELINE, scan, baselineOf],
+    ['--write-shapes', SHAPE_BASELINE, scanShapes, shapeBaselineOf],
+    ['--write-templates', TEMPLATE_BASELINE, scanTemplates, templateBaselineOf],
+  ];
+  const writing = checks.some(([flag]) => args.has(flag));
+  for (const [flag, path, inspect, read] of checks) {
+    if (writing && !args.has(flag)) continue;
+    const current = await inspect(root);
+    const baseline = await read();
+    const file = relative(ROOT, path).replaceAll('\\', '/');
+    const base = process.env.IDENTITY_BASE_SHA;
+    if (base) {
+      if (!/^[a-f0-9]{40}$/.test(base)) throw new Error('无效的基线提交');
+      const previous = JSON.parse(execFileSync('git', ['show', base + ':' + file], { cwd: ROOT, encoding: 'utf8' }));
+      if (addedOffenders(baseline, previous).length) throw new Error(file + ' 只允许删除已有例外');
+    }
+    const added = addedOffenders(current, baseline);
+    if (added.length) {
+      for (const entry of added) process.stderr.write('新增身份违规 ' + entry.file + ':' + entry.line + ' ' + entry.text + '\n');
+      process.exitCode = 1;
+      continue;
+    }
+    if (writing) {
+      if (root !== ROOT && root !== resolve(ROOT)) throw new Error('夹具不能写入仓库基线');
+      const next = current.map(entry => ({
+        ...entry, reason: baseline.find(one => one.file === entry.file && one.text === entry.text).reason,
+      }));
+      await writeFile(path, JSON.stringify(next, null, 2) + '\n', 'utf8');
+      continue;
+    }
+    if (staleBaseline(current, baseline).length || baseline.some(entry => !entry.reason?.trim())) {
+      process.stderr.write(file + ' 存在失效或未说明理由的条目，请核对 ' + flag + '\n');
+      process.exitCode = 1;
+    }
   }
-  if (added.length > 0) {
-    process.stderr.write(`identity-parsing: ${added.length} 条新增解析\n`);
-    for (const entry of added) process.stderr.write(`  ${entry.file}:${entry.line}: ${entry.text}\n`);
-    process.exitCode = 1;
-  }
+  if (writing) return;
 
-  const parsers = await scanParsers();
+  const parsers = await scanParsers(root);
   if (parsers.length > 0) {
     process.stderr.write(`identity-parsing: ${parsers.length} 条规范解析器调用不在边界白名单\n`);
     for (const entry of parsers) process.stderr.write(`  ${entry.file}:${entry.line}: ${entry.text}\n`);
     process.exitCode = 1;
   }
 
-  const staleAllows = await staleParserAllows();
+  const staleAllows = await staleParserAllows(root);
   if (staleAllows.length > 0) {
     process.stderr.write(`identity-parsing: ${staleAllows.length} 条解析器白名单已失效，删掉对应条目\n`);
     for (const entry of staleAllows) process.stderr.write(`  ${entry.file}: ${entry.text}\n`);
     process.exitCode = 1;
   }
 
-  const symbolCalls = await scanSymbolCalls();
+  const symbolCalls = await scanSymbolCalls(root);
   if (symbolCalls.length > 0) {
     process.stderr.write(`identity-parsing: ${symbolCalls.length} 条拼串调用不在出口白名单\n`);
     for (const entry of symbolCalls) process.stderr.write(`  ${entry.file}:${entry.line}: ${entry.text}\n`);
     process.exitCode = 1;
   }
 
-  const staleSymbols = await staleSymbolAllows();
+  const staleSymbols = await staleSymbolAllows(root);
   if (staleSymbols.length > 0) {
     process.stderr.write(`identity-parsing: ${staleSymbols.length} 条拼串白名单已失效，删掉对应条目\n`);
     for (const entry of staleSymbols) process.stderr.write(`  ${entry.file}: ${entry.text}\n`);
-    process.exitCode = 1;
-  }
-
-  const shapes = await scanShapes();
-  const shapeBaseline = await shapeBaselineOf();
-  const addedShapes = addedOffenders(shapes, shapeBaseline);
-  const staleShapes = staleBaseline(shapes, shapeBaseline);
-  if (staleShapes.length > 0) {
-    process.stderr.write(`identity-parsing: ${staleShapes.length} 条形状基线已失效，修复后请重写 baseline\n`);
-  }
-  if (addedShapes.length > 0) {
-    process.stderr.write(`identity-parsing: ${addedShapes.length} 条新增形状推断\n`);
-    for (const entry of addedShapes) {
-      process.stderr.write(`  ${entry.file}:${entry.line}: [${entry.rule}] ${entry.text}\n`);
-    }
-    process.exitCode = 1;
-  }
-
-  const templates = await scanTemplates();
-  const templateBaseline = await templateBaselineOf();
-  const addedTemplates = addedOffenders(templates, templateBaseline);
-  const staleTemplates = staleBaseline(templates, templateBaseline);
-  if (staleTemplates.length > 0) {
-    process.stderr.write(`identity-parsing: ${staleTemplates.length} 条模板基线已失效，修复后请重写 baseline\n`);
-  }
-  if (addedTemplates.length > 0) {
-    process.stderr.write(`identity-parsing: ${addedTemplates.length} 条新增模板拼页面键\n`);
-    for (const entry of addedTemplates) process.stderr.write(`  ${entry.file}:${entry.line}: ${entry.text}\n`);
     process.exitCode = 1;
   }
 }

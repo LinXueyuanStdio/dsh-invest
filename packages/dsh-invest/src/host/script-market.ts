@@ -1,26 +1,25 @@
 import type { ScriptMarket, ScriptTrade } from '../shared/indicator/engine.ts';
-import { instrumentSymbolOf } from '../shared/invest/identity.ts';
+import { instrumentSymbolOf, type InstrumentParts } from '../shared/invest/identity.ts';
 import { instrumentOfVelaSymbol } from '../shared/invest/vela-symbol.ts';
 import { velaTimeframe, velaTimeframeMs } from '../shared/invest/timeframe.ts';
 import { normalizeVenueClock, velaSessionOf } from '../shared/venue-clock.ts';
 import type { HostFeed } from './feed/index.ts';
 
-export interface ScriptSeries {
-  venue: string;
-  ticker: string;
-  market?: string;
+export interface ScriptSeries extends InstrumentParts {
   timeframe: string;
   session?: 'regular' | 'extended';
   chartStyle?: string;
 }
 
-export type TradeReader = (ref: Pick<ScriptSeries, 'venue' | 'market' | 'ticker'>, range?: { from: number; to: number }) => Promise<readonly ScriptTrade[] | AsyncIterable<readonly ScriptTrade[]>>;
+export type TradeReader = (ref: InstrumentParts, range?: { from: number; to: number }) => Promise<readonly ScriptTrade[] | AsyncIterable<readonly ScriptTrade[]>>;
 
 /** 主序列由调用方提供，次级查询沿用当前工作区的行情路由。 */
 export async function scriptMarket(query: ScriptSeries, feed?: HostFeed, trades?: TradeReader): Promise<ScriptMarket> {
   const timeframe = velaTimeframe(query.timeframe);
   if (!timeframe) throw new Error('不支持的脚本周期 ' + query.timeframe);
-  const symbol = instrumentSymbolOf(query);
+  // Pine 用 tickerid 区分同名现货和合约，原生 Vela 键会丢失市场轴。
+  const tickerId = (ref: InstrumentParts) => instrumentSymbolOf(ref);
+  const symbol = tickerId(query);
   function refOf(id: string) {
     if (id === symbol || id === query.ticker) return query;
     const other = instrumentOfVelaSymbol(id);
@@ -33,7 +32,7 @@ export async function scriptMarket(query: ScriptSeries, feed?: HostFeed, trades?
     const clock = normalizeVenueClock(row?.clock);
     const spec = velaSessionOf(clock);
     return {
-      ticker: ref.ticker, tickerid: instrumentSymbolOf(ref), prefix: ref.venue,
+      ticker: ref.ticker, tickerid: tickerId(ref), prefix: ref.venue,
       timezone: clock?.timezone ?? 'Etc/UTC',
       session: query.session === 'extended' ? spec.sessionExtended ?? spec.session : spec.session,
       ...(row?.mintick ? { mintick: row.mintick, pricescale: Math.round(1 / row.mintick), minmove: 1 } : {}),

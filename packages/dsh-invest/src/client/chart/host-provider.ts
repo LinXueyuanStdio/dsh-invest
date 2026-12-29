@@ -49,7 +49,8 @@ import {
   type VenueClock,
 } from '../../shared/venue-clock.ts';
 import { openWindows, sessionAt } from '../../shared/venue-session.ts';
-import { splitTickerMarket } from '../../shared/invest/identity.ts';
+import { instrumentOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
+import { splitTickerMarket, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { localDateOf } from '../../shared/invest/intraday.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { Timeframe } from '../../shared/invest/timeframe.ts';
@@ -625,7 +626,7 @@ function minimalSymbolInfo(venueId: string, ticker: string, clock: VenueClock | 
   const prefix = providerNameOf(venueId);
   const info: SymbolInfo = {
     ticker,
-    tickerid: `${prefix}:${ticker}`,
+    tickerid: velaSymbolOf({ venue: prefix, ticker }),
     prefix,
     basecurrency: baseAssetOf({ ticker }),
   };
@@ -674,7 +675,7 @@ function symbolInfoOf(
   const info: SymbolInfo = {
     ticker,
     // 与图表标题/持久化写法同一份:provider 名即前缀(不是交易所自己的品牌)。
-    tickerid: `${prefix}:${ticker}`,
+    tickerid: velaSymbolOf({ venue: prefix, ticker }),
     prefix,
     basecurrency: baseAssetOf(descriptor),
   };
@@ -835,7 +836,7 @@ export function createHostProvider(
       const nearest = nearestTimeframe(timeframe, supported.list);
       throw dataUnavailable({
         reason: 'timeframe',
-        symbol: `${venueId}:${ticker}`,
+        symbol: velaSymbolOf({ venue: venueId, ticker }),
         timeframe,
         finest: supported.finest,
         ...(nearest === undefined ? {} : { default: nearest }),
@@ -964,6 +965,8 @@ export function createHostProvider(
     const routerPath = options.router === true;
     const flight = (async (): Promise<SymbolDescriptor[]> => {
       const mapped: SymbolDescriptor[] = [];
+      // 同 ticker 的多个市场共用一个原生 Vela 键，目录顺序不能决定交易品种。
+      const listings = new Map<string, ChartInstrument | null>();
       let offset = 0;
       for (;;) {
         const url = routerPath
@@ -987,13 +990,18 @@ export function createHostProvider(
           if (raw !== null && typeof ticker === 'string') {
             const market = typeof raw['market'] === 'string' && raw['market'] !== '' ? raw['market'] : undefined;
             const type = typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined;
-            if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
+            const previous = listings.get(ticker);
+            if (previous === null || (previous !== undefined && previous.market !== market)) {
+              listings.set(ticker, null);
+              mapped.push(descriptor);
+              continue;
+            }
             const name = typeof raw['name'] === 'string' && raw['name'].trim() !== ''
               ? raw['name'].trim()
               : typeof raw['description'] === 'string' && raw['description'].trim() !== ''
                 ? raw['description'].trim()
                 : undefined;
-            symbolInstruments.set(`${venueId}:${ticker}`, {
+            listings.set(ticker, {
               venue: venueId,
               ticker,
               ...(market === undefined ? {} : { market }),
@@ -1007,6 +1015,14 @@ export function createHostProvider(
         if (typeof nextOffset !== 'number' || !Number.isFinite(nextOffset)
           || nextOffset <= offset || nextOffset >= SYMBOLS_MAX_ROWS) break;
         offset = nextOffset;
+      }
+      for (const [ticker, instrument] of listings) {
+        if (!instrument || symbolFacts.has(ticker)) continue;
+        const key = velaSymbolOf({ venue: venueId, ticker });
+        if (symbolInstruments.has(key)) continue;
+        symbolInstruments.set(key, instrument);
+        const { market, type } = instrument;
+        if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
       }
       catalog = mapped;
       return mapped;
@@ -1094,6 +1110,7 @@ export function createHostProvider(
 
     noteSymbolFacts(ticker, facts) {
       symbolFacts.set(ticker, { ...facts });
+      symbolInstruments.delete(velaSymbolOf({ venue: venueId, ticker }));
       if (facts.market !== undefined || facts.type !== undefined) {
         symbolMeta.set(ticker, {
           ...(facts.market === undefined ? {} : { market: facts.market }),
@@ -1109,9 +1126,9 @@ export function createHostProvider(
     instrumentOfSymbol(symbol: string): ChartInstrument | undefined {
       const direct = symbolInstruments.get(symbol);
       if (direct !== undefined) return direct;
-      const prefix = `${venueId}:`;
-      if (!symbol.startsWith(prefix)) return undefined;
-      const ticker = symbol.slice(prefix.length);
+      const ref = instrumentOfVelaSymbol(symbol, []);
+      if (ref?.venue !== venueId) return undefined;
+      const ticker = ref.ticker;
       const facts = symbolFacts.get(ticker);
       const meta = symbolMeta.get(ticker);
       if (facts === undefined && meta === undefined) return undefined;
@@ -1140,9 +1157,7 @@ export function createHostProvider(
        * 缓存仍按调用方的写法记，因为 `capabilitiesFor` 稍后也用同一份写法来查。
        */
       const facts = symbolFacts.get(ticker);
-      const split = facts === undefined
-        ? splitTickerMarket(ticker, meta === undefined ? undefined : marketKeysOf(meta))
-        : { ticker: facts.ticker, market: facts.market };
+      const split = resolveIdentity(ticker);
       const bare = split.ticker;
       /*
        * 控制器登记过的名字(自选/搜索结果写入时记下的目录名)优先于宿主描述:
@@ -1181,7 +1196,7 @@ export function createHostProvider(
     },
 
     resolveSymbolIcon(symbol: SymbolDescriptor | string): string | undefined {
-      const key = typeof symbol === 'string' ? symbol : `${symbol.prefix ?? venueId}:${symbol.ticker}`;
+      const key = typeof symbol === 'string' ? symbol : velaSymbolOf({ venue: symbol.prefix ?? venueId, ticker: symbol.ticker });
       const instrument = symbolInstruments.get(key);
       const template = metaOf(venueId)?.symbolIcon;
       // 远程真 logo 优先；没有模板的股票才用结构化类别标记，不能让加密币也退成字母。
