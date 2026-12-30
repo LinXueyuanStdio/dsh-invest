@@ -248,6 +248,7 @@ node_modules/
 !/.agents/skills/adapt-to-mobile-ui/
 !/.agents/skills/release/
 !/.agents/skills/setup/
+!/.agents/skills/writing-dsh-invest-app/
 !/.agents/skills/writing-dsh-invest-provider/
 !/.agents/skills/writing-e2e-ui-checks/
 # superpowers 的 sdd 过程记录(计划/报告/会话产物):和第三方技能一样是**本机工作状态**,

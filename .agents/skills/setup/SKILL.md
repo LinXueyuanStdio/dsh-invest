@@ -24,7 +24,7 @@ git ls-files '.agents/skills/*/SKILL.md'
 node .agents/skills/setup/scripts/link.mjs --check
 ```
 
-随仓库检出的五个技能是 [移动端适配](../adapt-to-mobile-ui/SKILL.md)、[插件开发](../writing-dsh-invest-provider/SKILL.md)、[界面验收](../writing-e2e-ui-checks/SKILL.md)、[发布](../release/SKILL.md) 和本技能。缺失时先检查分支、稀疏检出和本地改动，不能用第三方同名技能覆盖。
+随仓库检出的技能包括 [移动端适配](../adapt-to-mobile-ui/SKILL.md)、[应用开发](../writing-dsh-invest-app/SKILL.md)、[数据源开发](../writing-dsh-invest-provider/SKILL.md)、[界面验收](../writing-e2e-ui-checks/SKILL.md)、[发布](../release/SKILL.md) 和本技能。缺失时先检查分支、稀疏检出和本地改动，不能用第三方同名技能覆盖。
 
 第三方来源分两类。长期保留的参照项目直接链接到技能目录。通用技能可以安装完整目录，或从项目内忽略的 `.agents/sources/` 链接。保留 `references/`、`agents/`、脚本和许可文件等配套内容。不要只复制 `SKILL.md`。
 

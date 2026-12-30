@@ -22,7 +22,7 @@ const ROOT = resolve(import.meta.dirname, '../..');
 const TARGETS = process.argv.slice(2);
 // 同目录还可能有第三方安装和软链接。无 Git 元数据的 CI 副本也要检查同一组技能。
 const PROJECT_SKILLS = [
-  'adapt-to-mobile-ui', 'release', 'setup', 'writing-dsh-invest-provider', 'writing-e2e-ui-checks',
+  'adapt-to-mobile-ui', 'release', 'setup', 'writing-dsh-invest-app', 'writing-dsh-invest-provider', 'writing-e2e-ui-checks',
 ];
 const SCAN_DIRS = TARGETS.length > 0
   ? TARGETS.map((one) => resolve(ROOT, one))
