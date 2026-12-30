@@ -21,7 +21,7 @@ export function calendarRows(rows: Row[], start: string, end: string) {
 /** 明确指定日期时不回退。盘后当天可能尚未发布，只接受最近三个已收盘交易日的完整截面。 */
 export async function dailyStocks(client: BaoClient, port: EgressPort, signal?: AbortSignal, date?: string) {
   const read = (method: 'query_trade_dates' | 'query_daily_history_k_AStock', args: string[]) =>
-    signal ? client.read(port, method, args, signal) : client.market(port, method, args);
+    date ? client.read(port, method, args, signal) : client.market(port, method, args, signal);
   let candidates: string[];
   if (date) candidates = [date];
   else {

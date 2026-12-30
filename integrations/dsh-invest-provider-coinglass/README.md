@@ -41,7 +41,7 @@ dataset:  coinglass:etf-flows              加密 ETF 的每日净流入与逐�
 商业用途需 CoinGlass Enterprise 授权。价格与权限以
 <https://docs.coinglass.com/reference/plans-and-permissions> 为准。
 
-## 四个 dataset
+## 基础 dataset（4 个）
 
 ### `coinglass:liquidation-history`
 
@@ -150,7 +150,7 @@ dataset:  coinglass:etf-flows              加密 ETF 的每日净流入与逐�
 - `etfFlows[].flowUsd` 缺失时是 `null`：上游部分记录没有这个字段，**不能当 0 用**。
 - `priceUsd` 是当日 UTC 的对应资产（`asset`）日线开盘价，不是 ETF 份额价格，也不是美股收盘价。
 
-## 扩展 dataset（Hobbyist 档）
+## 扩展 dataset（15 个，Hobbyist 档）
 
 除上面四张外，还注册了这些只读 dataset（均走同一个令牌闸、同样的错误口径）：
 
@@ -194,9 +194,10 @@ Standard 起才有 1 分钟。超过套餐权限时上游返回业务码 `403`�
 
 ## 限流与错误
 
-- 共享一个按 **30 次/分**（Hobbyist 档）计的滑动窗口闸，四个 dataset 共用；
-  窗口满时最多等 2 秒，等不到就报 `rate-limited`。
-- 收到 `429` 后冷却 60 秒，冷却期内不再向上游发请求。
+- 同一插件实例的 **19 个 dataset** 共享[Hobbyist 档每分钟 30 次](https://docs.coinglass.com/reference/getting-started-with-your-api)的滑动窗口。
+  本地最多 4 个在途请求、16 个排队请求。等待额度和并发名额合计最多 2 秒，超限返回 `rate-limited`。
+- HTTP 或业务码 `429` 让全部接口冷却 60 秒，冷却期间不发新请求。排队取消即移除。
+  不同宿主进程各自计数，使用同一额度时应集中在一个实例出站。
 - **HTTP 200 不代表成功**：响应 JSON 的字符串 `code` 必须等于 `"0"`。
   本包的错误映射：
 

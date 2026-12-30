@@ -1,7 +1,7 @@
 /**
  * 宿主半入口：把 CoinGlass 的加密衍生品指标注册进核心的微内核。
  *
- * 两个面，各自注册：`ctx.invest.provideDatasets` 四个只读 dataset；
+ * 两个面，各自注册：`ctx.invest.provideDatasets` 基础和扩展只读 dataset；
  * `ctx.invest.provideProviderConfig` 一枚 `COINGLASS_API_KEY` 的 secret 字段。
  *
  * 本模块不 value-import 核心，也不被核心 import —— 两侧只共享类型契约。

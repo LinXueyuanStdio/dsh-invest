@@ -38,7 +38,10 @@ config:
 ```
 
 - `plan` 默认为 `free`，本地每个资产桶每分钟 5 次。目录翻页为交互请求留一次额度。
-  `paid` 取消本地次数限制。两档收到 429 后都暂停该桶一分钟。
+  `paid` 取消本地次数限制。[上游按资产类别分别计算订阅额度](https://massive.com/knowledge-base/article/what-is-the-request-limit-for-massives-restful-apis)，
+  混合套餐建议保留 `free`。两档收到 429 后都暂停该桶一分钟。
+  同一实例的 dataset、目录、行情和详情共用调度，每桶最多同时发 4 个请求、排队 16 个。
+  交互等待上限 5 秒，目录翻页 65 秒。排队取消后不再出站。多个进程共用订阅时应集中在一个实例请求。
 - `stream` 可选 `auto`（默认）、`off`、`realtime` 或 `delayed`。`auto` 在免费档关闭推送，
   付费档使用实时入口。延迟档下外汇和加密仍使用它们唯一的实时入口。各频道权限取决于订阅。
 - `optionUnderlyings` 默认空，不自动下载期权目录。可用 `massive:option-contracts` 查找合约，
@@ -109,6 +112,9 @@ config:
 | 期权 | `option-trades` `option-quotes` `option-last-trade` `option-contracts` `option-contract` `option-chain` `option-contract-snapshot` `option-greeks-iv` `option-open-interest` `option-open-interest-by-underlying` `option-exposure` `option-exposure-by-strike` `option-exposure-by-expiration` `option-unusual-trades` |
 | 期货 | `futures-products` `futures-contracts` `futures-schedules` `futures-snapshot` `futures-trades` `futures-quotes` `futures-exchanges` `futures-market-status` |
 | 外汇 / 加密 | `fx-movers` `crypto-movers` `fx-quotes` `fx-last-quote` `fx-conversion` `crypto-trades` `crypto-last-trade` |
+
+dataset 保留成功响应的原始 JSON，包括分页信息和空列表。按接口检查顶层结构，例如市场休假日数组、
+涨跌榜的 `tickers` 和常规查询的 `results`。错误对象和无法识别的响应返回 `upstream-error`。
 
 每个 dataset 的参数在 `/dsh-invest/datasets` 的 schema 里。参数名是 `ticker`、`date`、`from`、
 `to`、`limit` 这类直白写法；`underlying` 是期权的标的，`ticker` 是期权合约本身。

@@ -105,7 +105,7 @@ describe('其他 dataset 的请求形状', () => {
   });
 
   it('fx-conversion 走 from/to 路径', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { converted: 123 } }));
     await provider('massive:fx-conversion').read(ctx({ from: 'eur', to: 'usd', amount: 100 }, fake.port));
     expect(fake.calls[0]!.url).toContain('/v1/conversion/EUR/USD?');
     expect(fake.calls[0]!.url).toContain('amount=100');
@@ -137,7 +137,7 @@ describe('逐笔与涨跌榜', () => {
     ['crypto-trades', 'X:BTCUSD', '/v3/trades/X%3ABTCUSD'],
     ['futures-trades', 'GCZ6', '/futures/v1/trades/GCZ6'],
   ])('%s 的时间窗口、纳秒精度与排序', async (id, ticker, path) => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { results: [] } }));
     const to = '1753851600000000001';
     await provider('massive:' + id).read(ctx({ ticker, from: '2025-01-01', to, order: 'asc' }, fake.port));
     const url = new URL(fake.calls[0]!.url);
@@ -149,7 +149,7 @@ describe('逐笔与涨跌榜', () => {
   });
 
   it('最新报价和涨跌榜路径正确，错误市场和参数在出站前拒绝', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(({ url }) => ({ status: 200, body: url.includes('nbbo') ? { results: {} } : { tickers: [] } }));
     const quote = provider('massive:stock-last-quote');
     const movers = provider('massive:crypto-movers');
     await quote.read(ctx({ ticker: 'aapl' }, fake.port));
@@ -159,5 +159,21 @@ describe('逐笔与涨跌榜', () => {
     expect(fake.calls.map((one) => new URL(one.url).pathname)).toEqual([
       '/v2/last/nbbo/AAPL', '/v2/snapshot/locale/global/markets/crypto/losers',
     ]);
+  });
+});
+
+describe('原始响应边界', () => {
+  it.each([
+    ['market-status', {}, { market: 'open', serverTime: '2026-01-02T09:30:00Z' }],
+    ['market-holidays', {}, []],
+    ['stock-day-bar', { ticker: 'AAPL', date: '2026-01-02' }, { symbol: 'AAPL', close: 25 }],
+    ['fx-last-quote', { from: 'EUR', to: 'USD' }, { last: { ask: 1 } }],
+    ['dividends', { ticker: 'AAPL' }, { results: [], request_id: 'a' }],
+    ['option-chain', { underlying: 'AAPL' }, { status: 'OK', count: 0 }],
+  ] as const)('%s 保留成功体与合法空值，拒绝无关对象和错误页', async (id, params, body) => {
+    const read = (data: unknown) => provider('massive:' + id).read(ctx(params, portOf(() => ({ status: 200, body: data })).port));
+    await expect(read(body)).resolves.toEqual(body);
+    await expect(read({ unexpected: true })).rejects.toMatchObject({ code: 'upstream-error' });
+    await expect(read({ status: 'ERROR', error: 'denied', results: [] })).rejects.toMatchObject({ code: 'upstream-error' });
   });
 });

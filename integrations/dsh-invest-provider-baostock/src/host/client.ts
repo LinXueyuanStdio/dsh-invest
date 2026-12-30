@@ -37,13 +37,34 @@ const METHODS = {
 };
 export type Method = keyof typeof METHODS;
 export type Row = Record<string, string>;
-type Recent = Map<string, { at: number; rows: Promise<Row[]> }>;
+interface SharedRead {
+  at: number;
+  rows: Promise<Row[]>;
+  controller: AbortController;
+  consumers: number;
+}
+type Recent = Map<string, SharedRead>;
+
+function join(entry: SharedRead, signal?: AbortSignal): Promise<Row[]> {
+  entry.consumers++;
+  if (!signal) return entry.rows;
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      if (--entry.consumers === 0) entry.controller.abort();
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    entry.rows.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel));
+  });
+}
 
 export class BaoError extends Error {
   constructor(readonly code: 'rate-limited' | 'not-covered' | 'upstream-error' | 'bad-args', reason: string) {
     super('BaoStock ' + reason);
   }
 }
+
+class ServiceBlocked extends BaoError {}
 
 function malformed(): never {
   throw new BaoError('upstream-error', '响应格式不正确');
@@ -78,7 +99,7 @@ async function exchange(socket: SocketLike, type: string, fields: string[]): Pro
   const code = result[0];
   if (!code || !/^\d+$/.test(code)) malformed();
   if (code === '10001011' || code === '10001005') {
-    throw new BaoError('rate-limited', '访问受限（' + code + '），请查看 https://www.baostock.com/blacklist');
+    throw new ServiceBlocked('rate-limited', '访问受限（' + code + '），请查看 https://www.baostock.com/blacklist');
   }
   if (['10004011', '10004013', '10004015'].includes(code)) throw new BaoError('not-covered', '超出数据范围');
   if (code !== '0') throw new BaoError('upstream-error', '请求失败（' + code + '）');
@@ -129,11 +150,26 @@ async function query(socket: SocketLike, method: Method, args: string[]): Promis
   throw new BaoError('upstream-error', '分页超出安全上限');
 }
 
-async function session(port: EgressPort, method: Method, requests: string[][], signal?: AbortSignal): Promise<Row[]> {
+async function session(
+  port: EgressPort, method: Method, requests: string[][], take: () => void, signal?: AbortSignal,
+): Promise<Row[]> {
   if (!port.openTcp) throw new BaoError('upstream-error', '需要支持 TCP 出站的 dsh-invest 核心');
   signal?.throwIfAborted();
-  const socket = await port.openTcp('public-api.baostock.com', 10030);
-  const close = () => socket.close();
+  const tcp = await port.openTcp('public-api.baostock.com', 10030);
+  let closed = false;
+  const close = () => {
+    if (!closed) tcp.close();
+    closed = true;
+  };
+  const socket: SocketLike = {
+    send(bytes) {
+      signal?.throwIfAborted();
+      take();
+      tcp.send(bytes);
+    },
+    receive: () => tcp.receive(),
+    close,
+  };
   signal?.addEventListener('abort', close, { once: true });
   try {
     signal?.throwIfAborted();
@@ -143,8 +179,11 @@ async function session(port: EgressPort, method: Method, requests: string[][], s
       signal?.throwIfAborted();
       rows.push(...await query(socket, method, args));
     }
+    signal?.throwIfAborted();
     const timestamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-    await exchange(socket, '02', ['logout', 'anonymous', timestamp]).catch(() => undefined);
+    await exchange(socket, '02', ['logout', 'anonymous', timestamp]).catch((error: unknown) => {
+      if (error instanceof ServiceBlocked) throw error;
+    });
     return rows;
   } finally {
     signal?.removeEventListener('abort', close);
@@ -154,47 +193,102 @@ async function session(port: EgressPort, method: Method, requests: string[][], s
 
 /** 公开服务禁止并发。所有 venue 和 dataset 共用队列，受限后暂停请求。 */
 export class BaoClient {
-  private tail = Promise.resolve();
+  private active = false;
+  private readonly queue = new Set<() => void>();
+  private readonly sent: number[] = [];
+  private head = 0;
   private blockedUntil = 0;
 
-  // 盘后数据在图表轮询期间不会逐秒变化。只合并同一传输面的相同日期窗口，
-  // dataset 由核心管理缓存与取消，不与其他读共享 signal。
+  constructor(private readonly limits: { maxQueued?: number; waitMs?: number; dailyLimit?: number } = {}) {}
+
+  // 盘后数据在图表轮询期间不会逐秒变化。只合并同一传输面的相同日期窗口。
   private readonly recent = new WeakMap<EgressPort['fetchJson'], Recent>();
 
-  market(port: EgressPort, method: Method, args: string[]): Promise<Row[]> {
+  async market(port: EgressPort, method: Method, args: string[], signal?: AbortSignal): Promise<Row[]> {
+    signal?.throwIfAborted();
     const cache: Recent = this.recent.get(port.fetchJson) ?? new Map();
     this.recent.set(port.fetchJson, cache);
     const key = [method, ...args].join(SEP);
     const cached = cache.get(key);
-    if (cached && Date.now() - cached.at < 300_000) return cached.rows;
-    const rows = this.read(port, method, args);
+    if (cached && !cached.controller.signal.aborted && Date.now() - cached.at < 300_000) return join(cached, signal);
+    const controller = new AbortController();
+    const rows = this.read(port, method, args, controller.signal);
+    const entry = { at: Date.now(), rows, controller, consumers: 0 };
     cache.delete(key);
     if (cache.size >= 16) cache.delete(cache.keys().next().value!);
-    cache.set(key, { at: Date.now(), rows });
+    cache.set(key, entry);
     void rows.then(batch => {
       if (batch.length > 12_000 && cache.get(key)?.rows === rows) cache.delete(key);
     }, () => {
       if (cache.get(key)?.rows === rows) cache.delete(key);
     });
-    return rows;
+    return join(entry, signal);
   }
 
   read(port: EgressPort, method: Method, args: string[], signal?: AbortSignal): Promise<Row[]> {
     return this.readMany(port, method, [args], signal);
   }
 
-  readMany(port: EgressPort, method: Method, requests: string[][], signal?: AbortSignal): Promise<Row[]> {
-    const pending = this.tail.then(async () => {
-      if (Date.now() < this.blockedUntil) throw new BaoError('rate-limited', '访问受限，已暂停请求');
-      try {
-        return await session(port, method, requests, signal);
-      } catch (error) {
-        // 只由上游的新拒绝启动冷却。本地轮询不能无限推迟重试。
-        if (error instanceof BaoError && error.code === 'rate-limited') this.blockedUntil = Date.now() + 3_600_000;
-        throw error;
-      }
+  private async acquire(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    if (!this.active) {
+      this.active = true;
+      return;
+    }
+    if (this.queue.size >= (this.limits.maxQueued ?? 16)) throw new BaoError('rate-limited', '请求队列已满');
+    await new Promise<void>((resolve, reject) => {
+      const waitMs = this.limits.waitMs ?? 10_000;
+      const deadline = Date.now() + waitMs;
+      const stop = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        this.queue.delete(resume);
+      };
+      const cancel = () => {
+        stop();
+        reject(signal?.reason ?? new BaoError('rate-limited', '排队超时'));
+      };
+      const resume = () => {
+        if (Date.now() >= deadline) return cancel();
+        stop();
+        this.active = true;
+        resolve();
+      };
+      const timer = setTimeout(cancel, waitMs);
+      signal?.addEventListener('abort', cancel, { once: true });
+      this.queue.add(resume);
     });
-    this.tail = pending.then(() => {}, () => {});
-    return pending;
+  }
+
+  // 滚动 24 小时比自然日更保守。长窗口批量清理，避免每发一帧搬移数万条记录。
+  private checkBudget(): void {
+    const cutoff = Date.now() - 86_400_000;
+    while (this.head < this.sent.length && this.sent[this.head]! <= cutoff) this.head++;
+    if (this.head >= 1024) {
+      this.sent.splice(0, this.head);
+      this.head = 0;
+    }
+    if (this.sent.length - this.head >= (this.limits.dailyLimit ?? 50_000)) {
+      throw new BaoError('rate-limited', '已达到滚动 24 小时上限');
+    }
+  }
+
+  async readMany(port: EgressPort, method: Method, requests: string[][], signal?: AbortSignal): Promise<Row[]> {
+    await this.acquire(signal);
+    try {
+      signal?.throwIfAborted();
+      if (Date.now() < this.blockedUntil) throw new BaoError('rate-limited', '访问受限，已暂停请求');
+      this.checkBudget();
+      return await session(port, method, requests, () => {
+        this.checkBudget();
+        this.sent.push(Date.now());
+      }, signal);
+    } catch (error) {
+      if (error instanceof ServiceBlocked) this.blockedUntil = Date.now() + 3_600_000;
+      throw error;
+    } finally {
+      this.active = false;
+      while (!this.active && this.queue.size > 0) this.queue.values().next().value!();
+    }
   }
 }

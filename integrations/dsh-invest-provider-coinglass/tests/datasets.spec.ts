@@ -279,7 +279,7 @@ describe('业务码与 HTTP 状态', () => {
         return { status: 200, body: { code: '429', msg: 'too many requests' } };
       },
     } as unknown as EgressPort;
-    const gate = createRateGate({ limit: 30, windowMs: 60_000, waitMs: 100, now: () => 0, sleep: async () => {} });
+    const gate = createRateGate({ limit: 30, windowMs: 60_000, waitMs: 100, now: () => 0 });
     const [liquidation] = coinglassDatasets({ auth: { environment: () => ({ COINGLASS_API_KEY: 'k' }) }, gate });
     const ctx: DatasetReadContext = {
       params: { coin: 'BTC' },

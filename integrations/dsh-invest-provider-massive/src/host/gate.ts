@@ -12,11 +12,11 @@ export type MassiveBucket = 'stocks' | 'options' | 'indices' | 'currencies' | 'f
 
 export interface TokenGate {
   /**
-   * 取一个请求名额。
+   * 取一个请求名额，响应分类完成后调用返回的释放函数。
    * @param bucket - 资产类别。
    * @param kind - 目录翻页时给交互流量留一枪，并允许等一个完整窗口。
    */
-  take(bucket: MassiveBucket, kind?: 'catalog'): Promise<void>;
+  take(bucket: MassiveBucket, kind?: 'catalog', signal?: AbortSignal): Promise<() => void>;
   /** 记住上游刚回过 429；这个 bucket 在下一个窗口里不再发请求。 */
   penalize?(bucket: MassiveBucket): void;
 }
@@ -27,12 +27,17 @@ export function createTokenGate(input: {
   readonly windowMs: number;
   readonly waitMs: number;
   readonly catalogWaitMs?: number;
+  readonly maxConcurrent?: number;
+  readonly maxQueued?: number;
   readonly now: () => number;
-  readonly sleep?: (ms: number) => Promise<void>;
 }): TokenGate {
   const calls = new Map<MassiveBucket, number[]>();
   const blocked = new Map<MassiveBucket, number>();
-  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
+  const inFlight = new Map<MassiveBucket, number>();
+  const queues = new Map<MassiveBucket, Set<() => void>>();
+  const maxConcurrent = input.maxConcurrent ?? 4;
+  const maxQueued = input.maxQueued ?? 16;
+  const busy = () => new MassiveError('rate-limited', 'Massive 请求过于频繁，请稍后再试。');
 
   const prune = (bucket: MassiveBucket, at: number): number[] => {
     const log = calls.get(bucket) ?? [];
@@ -42,30 +47,51 @@ export function createTokenGate(input: {
   };
 
   return {
-    async take(bucket, kind) {
+    async take(bucket, kind, signal) {
+      const queue = queues.get(bucket) ?? new Set<() => void>();
+      queues.set(bucket, queue);
       const unlimited = !Number.isFinite(input.limit);
       const catalog = kind === 'catalog';
       // 目录逐页读取，给交互行情留一枪。目录可以等一个完整窗口。
       const cap = catalog ? Math.max(1, input.limit - 1) : input.limit;
       const deadline = input.now() + (catalog ? (input.catalogWaitMs ?? input.windowMs) : input.waitMs);
       for (;;) {
+        signal?.throwIfAborted();
         const at = input.now();
+        if (at > deadline) throw busy();
         const log = prune(bucket, at);
         const blockedUntil = blocked.get(bucket) ?? 0;
         const wait = Math.max(
           log.length >= cap ? log[0]! + input.windowMs - at : 0,
           blockedUntil - at,
         );
-        if (wait <= 0) {
+        const count = inFlight.get(bucket) ?? 0;
+        if (wait <= 0 && count < maxConcurrent) {
           if (!unlimited) log.push(at);
-          return;
+          inFlight.set(bucket, count + 1);
+          return () => {
+            inFlight.set(bucket, inFlight.get(bucket)! - 1);
+            // 等目录额度的任务不能挡住仍有额度的交互请求。
+            for (const wake of queue) wake();
+          };
         }
-        if (at + wait > deadline) throw new MassiveError('rate-limited', 'Massive 请求过于频繁，请稍后再试。');
-        await sleep(Math.max(1, wait));
+        if (at >= deadline || at + wait > deadline || queue.size >= maxQueued) throw busy();
+        await new Promise<void>((resolve) => {
+          function resume() {
+            queue.delete(resume);
+            signal?.removeEventListener('abort', resume);
+            clearTimeout(timer);
+            resolve();
+          }
+          const timer = setTimeout(resume, wait || deadline - at);
+          queue.add(resume);
+          signal?.addEventListener('abort', resume, { once: true });
+        });
       }
     },
     penalize(bucket) {
       blocked.set(bucket, Math.max(blocked.get(bucket) ?? 0, input.now() + input.windowMs));
+      for (const wake of queues.get(bucket) ?? []) wake();
     },
   };
 }
