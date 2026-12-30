@@ -4,6 +4,16 @@ import type { DatasetReadContext } from 'dsh-invest';
 import { globalQuotes } from '../src/host/quotes.ts';
 import { yahooManifests } from '../src/shared/manifest.ts';
 
+it('批量行情在拆批前拒绝空列表、非法标的与超出 80 个不同标的的请求', async () => {
+  const fetchJson = vi.fn(async () => ({ status: 200, body: {} }));
+  for (const symbols of ['', 'AAPL,?bad', Array.from({ length: 81 }, (_, i) => 'ABC' + i).join(',')]) {
+    await expect(globalQuotes.read({
+      params: { symbols }, port: { fetchJson }, signal: new AbortController().signal,
+    })).rejects.toMatchObject({ code: 'bad-args' });
+  }
+  expect(fetchJson).not.toHaveBeenCalled();
+});
+
 it('只接受请求内的标的，按交易地时间和本币返回报价，窗口前收不作为昨日收盘', async () => {
   const make = (symbol: string) => ({
     symbol,

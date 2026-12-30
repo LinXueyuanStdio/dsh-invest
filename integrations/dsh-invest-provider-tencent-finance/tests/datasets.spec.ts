@@ -127,6 +127,23 @@ function providerOf(id: string, options?: { now?: () => number }): DatasetProvid
   return found;
 }
 
+it.each([
+  { id: 'tencent:global', params: { limit: 1 } },
+  { id: 'tencent:trends', params: { limit: 1 } },
+  { id: INDEX_QUOTES_DATASET, params: { ticker: '600519' } },
+  { id: SIZE_STYLE_DATASET, params: { ticker: '600519' } },
+  { id: TURNOVER_DATASET, params: { limit: '30' } },
+  { id: 'tencent:intraday', params: { ticker: 'AAPL' } },
+  { id: 'tencent:etf-history', params: { symbol: 'sh600519' } },
+  { id: 'tencent:etf-closes', params: { tickers: Array(11).fill('510300') } },
+  { id: 'tencent:index-closes', params: { tickers: [] } },
+  { id: TICKS_DATASET, params: { symbol: 'sh600519', limit: 0 } },
+])('$id 非法参数不出站', async ({ id, params }) => {
+  const fake = fakePort();
+  await expect(read(providerOf(id), params, fake.port)).rejects.toMatchObject({ code: 'bad-args' });
+  expect(fake.urls).toHaveLength(0);
+});
+
 describe('parseQuoteFields', () => {
   it('取最新价/昨收/开高低/涨跌/成交额/行情时间', () => {
     const fields = parseAssignments(QUOTE_TEXT).get('sh000001')!;

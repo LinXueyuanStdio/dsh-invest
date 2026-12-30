@@ -100,6 +100,19 @@ function providerOf(id: string): DatasetProvider {
 const SIGNAL = new AbortController().signal;
 
 it.each([
+  { id: INDICATOR_DATASET, params: { indicator: 'SP.POP.TOTL', country: 'CHN', limit: 501 } },
+  { id: INDICATORS_DATASET, params: { source: 'WDI' } },
+  { id: COUNTRIES_DATASET, params: { region: 3 } },
+  { id: DIMENSIONS_DATASET, params: { source: '2', offset: -1 } },
+  { id: SNAPSHOT_DATASET, params: { indicator: 'SP.POP.TOTL', year: '24' } },
+])('$id 非法参数不出站', async ({ id, params }) => {
+  const fake = fakePort(() => ({}));
+  await expect(providerOf(id).read({ params, port: fake.port, signal: SIGNAL }))
+    .rejects.toMatchObject({ code: 'bad-args' });
+  expect(fake.calls).toHaveLength(0);
+});
+
+it.each([
   { id: INDICATOR_DATASET, params: { indicator: 'SP.POP.TOTL', country: 'CHN' } },
   { id: COUNTRIES_DATASET, params: {} },
   { id: SOURCES_DATASET, params: {} },

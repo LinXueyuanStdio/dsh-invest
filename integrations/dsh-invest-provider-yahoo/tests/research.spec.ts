@@ -68,7 +68,9 @@ it('不发非法、已取消或滚动资产负债表查询，区分无覆盖、�
     expect(ctx.port.fetchJson).not.toHaveBeenCalled();
   }
   for (const params of [{ region: 'US?' }, { count: 51 }, { count: 1.5 }]) {
-    await expect(trending.read(context(params, {}))).rejects.toMatchObject({ code: 'bad-args' });
+    const invalid = context(params, {});
+    await expect(trending.read(invalid)).rejects.toMatchObject({ code: 'bad-args' });
+    expect(invalid.port.fetchJson).not.toHaveBeenCalled();
   }
   const ctx = context({}, {}, 429);
   await expect(trending.read({ ...ctx, signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });

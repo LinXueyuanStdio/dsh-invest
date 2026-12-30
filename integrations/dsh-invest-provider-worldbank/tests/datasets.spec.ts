@@ -385,6 +385,12 @@ describe('parseCommodities', () => {
 });
 
 describe('read', () => {
+  it('非法月份在发现文件地址之前拒绝', async () => {
+    const { payload, calls } = readWith(() => ({}), { from: '2025-13' });
+    await expect(payload).rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
+  });
+
   it('发现页遇到 429 或本地限流时不再请求备用地址', async () => {
     const limited = readWith(() => ({ status: 429 }));
     await expect(limited.payload).rejects.toMatchObject({ code: 'rate-limited' });

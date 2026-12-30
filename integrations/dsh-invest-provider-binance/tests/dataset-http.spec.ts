@@ -1,6 +1,19 @@
 import { expect, it, vi } from 'vitest';
 import { createDatasetGate } from '../src/host/dataset-http.ts';
+import { createPremiumIndexDataset } from '../src/host/premium-index.ts';
+import { longShort } from '../src/host/long-short.ts';
 import { usdmMarketDataset, usdmSettlements } from '../src/host/usdm-market.ts';
+
+it.each([
+  { dataset: createPremiumIndexDataset(), params: { ticker: '  ' } },
+  { dataset: longShort, params: { exchange: 'Binance', symbol: 'BTCUSDT', kind: 'global-account', interval: '1d', limit: 31 } },
+])('$dataset.id 非法参数不能触发任何报价请求', async ({ dataset, params }) => {
+  const fetchJson = vi.fn(async () => ({ status: 200, body: {} }));
+  await expect(createDatasetGate()(dataset).read({
+    params, port: { fetchJson }, signal: new AbortController().signal,
+  })).rejects.toMatchObject({ code: 'bad-args' });
+  expect(fetchJson).not.toHaveBeenCalled();
+});
 
 it.each([true, false])('公开行情测试网=%s 逐类读取，资金费率非法窗口不出站', async testnet => {
   const dataset = usdmMarketDataset(testnet);

@@ -132,7 +132,10 @@ describe('参数校验', () => {
     [{ symbol: 'AA PL', concept: 'NetIncomeLoss' }, 'symbol'],
     [{ symbol: 'AAPL', concept: 'Net Income Loss' }, 'concept'],
     [{ symbol: 'AAPL', concept: 'NetIncomeLoss', taxonomy: 'US-GAAP' }, 'taxonomy'],
-  ])('bad-args：%o（%s）', (params, _label) => {
+  ])('bad-args：%o（%s）且不查询 CIK', async (params, _label) => {
+    const { provider, fetchJson, calls } = xbrl();
+    await expect(provider.read(readContext(params, fetchJson))).rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
     expect(() => paramsOf(params)).toThrowError(DatasetError);
     try {
       paramsOf(params);
