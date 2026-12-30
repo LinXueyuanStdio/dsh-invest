@@ -1,21 +1,16 @@
 /** 微观结构与技术指标 dataset。 */
 
+import * as r from './responses.ts';
 import type { JsonDatasetSpec } from './factory.ts';
-import { requireRows, dateParam, daySeconds, fitRows, limitParam, symbolParam, textParam } from './factory.ts';
-import { recordOf } from '../parse.ts';
+import { DatasetError, dateParam, daySeconds, limitParam, symbolParam, textParam } from './factory.ts';
 
 function skipParam(params: Readonly<Record<string, unknown>>): number {
   const raw = params['skip'];
   if (raw === undefined) return 0;
   if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0) {
-    throw new Error('skip 必须是非负整数');
+    throw new DatasetError('bad-args', 'skip 必须是非负整数');
   }
   return raw;
-}
-
-function tickRows(body: unknown): { rows: readonly unknown[] } {
-  const data = recordOf(body)?.['data'];
-  return { rows: fitRows(requireRows(data)) };
 }
 
 function tickQuery(params: Readonly<Record<string, unknown>>): Readonly<Record<string, string>> {
@@ -31,6 +26,7 @@ const bidAsk: JsonDatasetSpec = {
   id: 'finnhub:bid-ask',
   title: { zh: '最新买卖价', en: 'Last bid/ask' },
   path: '/stock/bidask',
+  accept: r.any(r.field('a', r.numeric), r.field('b', r.numeric)),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -40,6 +36,7 @@ const ticks: JsonDatasetSpec = {
   id: 'finnhub:ticks',
   title: { zh: '逐笔成交', en: 'Tick data' },
   path: '/stock/tick',
+  accept: r.object,
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -48,13 +45,14 @@ const ticks: JsonDatasetSpec = {
     skip: { type: 'integer', minimum: 0, description: '跳过多少条' },
   },
   query: tickQuery,
-  take: (body) => tickRows(body),
+  take: (body) => ({ rows: r.trades(body, false) }),
 };
 
 const bbo: JsonDatasetSpec = {
   id: 'finnhub:bbo',
   title: { zh: '历史 NBBO', en: 'Historical NBBO' },
   path: '/stock/bbo',
+  accept: r.object,
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -63,14 +61,15 @@ const bbo: JsonDatasetSpec = {
     skip: { type: 'integer', minimum: 0, description: '跳过多少条' },
   },
   query: tickQuery,
-  take: (body) => tickRows(body),
+  take: (body) => ({ rows: r.trades(body, true) }),
 };
 
-function scanSpec(id: string, path: string, zh: string, en: string): JsonDatasetSpec {
+function scanSpec(id: string, path: string, accept: r.Check, zh: string, en: string): JsonDatasetSpec {
   return {
     id,
     title: { zh, en },
     path,
+    accept,
     symbol: 'stock',
     params: {
       ticker: { type: 'string', description: '美股代码' },
@@ -87,6 +86,7 @@ const indicatorSeries: JsonDatasetSpec = {
   id: 'finnhub:indicator-series',
   title: { zh: '技术指标序列', en: 'Technical indicator series' },
   path: '/indicator',
+  accept: r.series,
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -114,9 +114,9 @@ export function microstructureDatasets(): readonly JsonDatasetSpec[] {
     bidAsk,
     ticks,
     bbo,
-    scanSpec('finnhub:patterns', '/scan/pattern', '形态识别', 'Pattern recognition'),
-    scanSpec('finnhub:support-resistance', '/scan/support-resistance', '支撑阻力', 'Support and resistance'),
-    scanSpec('finnhub:technical-indicators', '/scan/technical-indicator', '技术指标汇总', 'Aggregate indicators'),
+    scanSpec('finnhub:patterns', '/scan/pattern', r.field('points', r.list(r.nonempty)), '形态识别', 'Pattern recognition'),
+    scanSpec('finnhub:support-resistance', '/scan/support-resistance', r.field('levels', r.list(r.numeric)), '支撑阻力', 'Support and resistance'),
+    scanSpec('finnhub:technical-indicators', '/scan/technical-indicator', r.any(r.field('technicalAnalysis', r.object), r.field('trend', r.object)), '技术指标汇总', 'Aggregate indicators'),
     indicatorSeries,
   ];
 }

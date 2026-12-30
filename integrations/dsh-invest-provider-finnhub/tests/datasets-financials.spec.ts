@@ -31,7 +31,7 @@ describe('财报、预期与日历 dataset', () => {
   });
 
   it('三大报表要求 statement 与 freq', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { financials: [] } }));
     await byId('finnhub:financials').read(ctxOf({ ticker: 'AAPL', statement: 'ic', freq: 'annual' }, fake.port));
     expect(fake.calls[0]!.url).toContain('/stock/financials?');
     expect(fake.calls[0]!.url).toContain('statement=ic');
@@ -43,23 +43,23 @@ describe('财报、预期与日历 dataset', () => {
     expect((payload as { rows: unknown[] }).rows).toHaveLength(4);
   });
 
-  it('reported 可以只用 accessNumber，且按字节裁剪', async () => {
-    const fake = portOf(() => ({ status: 200, body: { data: Array.from({ length: 4 }, () => ({ blob: 'x'.repeat(200_000) })) } }));
+  it('reported 可以只用 accessNumber，且完整保留 1 MiB 内的四份报表', async () => {
+    const fake = portOf(() => ({ status: 200, body: { data: Array.from({ length: 4 }, () => ({ year: 2025, blob: 'x'.repeat(200_000) })) } }));
     const provider = byId('finnhub:financials-reported');
     const payload = await provider.read(ctxOf({ accessNumber: '0000320193-26-000001' }, fake.port));
     expect(fake.calls[0]!.url).toContain('accessNumber=0000320193-26-000001');
-    expect(JSON.stringify(payload).length).toBeLessThan(520_000);
+    expect((payload as { rows: unknown[] }).rows).toHaveLength(4);
     expect(provider.maxBytes).toBe(1_048_576);
   });
 
   it('预期默认 annual', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { data: [] } }));
     await byId('finnhub:estimate-eps').read(ctxOf({ ticker: 'AAPL' }, fake.port));
     expect(fake.calls[0]!.url).toContain('freq=annual');
   });
 
   it('日历缺省向前看 7 天，IPO 要求起止日期', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: { earningsCalendar: [] } }));
     await byId('finnhub:earnings-calendar').read(ctxOf({}, fake.port));
     expect(fake.calls[0]!.url).toMatch(/from=\d{4}-\d{2}-\d{2}/);
     expect(fake.calls[0]!.url).toMatch(/to=\d{4}-\d{2}-\d{2}/);
@@ -69,7 +69,7 @@ describe('财报、预期与日历 dataset', () => {
   });
 
   it('分红与拆股要求日期窗口', async () => {
-    const fake = portOf(() => ({ status: 200, body: {} }));
+    const fake = portOf(() => ({ status: 200, body: [] }));
     await byId('finnhub:dividends').read(ctxOf({ ticker: 'AAPL', from: '2026-01-01', to: '2026-12-01' }, fake.port));
     expect(fake.calls[0]!.url).toContain('/stock/dividend?');
     expect(fake.calls[0]!.url).toContain('from=2026-01-01');

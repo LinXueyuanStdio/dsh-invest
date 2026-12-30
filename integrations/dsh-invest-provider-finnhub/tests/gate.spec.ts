@@ -13,7 +13,7 @@ it('同一 Key 的不同工作区和接口共享 429 冷却，更换 Key 不受�
   const gate = createTokenGate({ limit: 60, windowMs: 60_000, now: () => now, waitMs: 0 });
   const fetchJson = vi.fn().mockResolvedValueOnce({ status: 429, body: {} }).mockResolvedValue(ok);
   const providers = createDatasets(['a', 'b'].map(id => ({
-    id: 'finnhub:' + id, title: { zh: id, en: id }, path: '/' + id,
+    id: 'finnhub:' + id, title: { zh: id, en: id }, path: '/' + id, accept: (body: unknown) => typeof body === 'object',
   })), {
     auth: { credentials: () => ({ resolve: async (_, ws) => ({ value: ws === 'other' ? 'key2' : 'key1' }) }) },
     gate,

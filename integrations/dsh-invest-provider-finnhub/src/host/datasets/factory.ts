@@ -30,6 +30,8 @@ export interface JsonDatasetSpec {
   readonly title: LocalizedText;
   readonly description?: LocalizedText;
   readonly path: string;
+  /** 必须在加 ticker 和投影前检查原始响应。 */
+  readonly accept: (body: unknown) => boolean;
   readonly method?: 'GET' | 'POST';
   readonly symbol?: SymbolKind;
   readonly params?: Readonly<Record<string, unknown>>;
@@ -139,13 +141,6 @@ export function requireRows(value: unknown): readonly unknown[] {
   return value;
 }
 
-/** 按序列化字节数裁行，最少留一行。 */
-export function fitRows<T>(rows: readonly T[], maxBytes = 480_000): readonly T[] {
-  const out = [...rows];
-  while (out.length > 1 && JSON.stringify(out).length > maxBytes) out.pop();
-  return out;
-}
-
 /** 条数上限。 */
 export function limitParam(
   params: Readonly<Record<string, unknown>>,
@@ -168,7 +163,7 @@ export function dateParam(
 ): string | undefined {
   const value = textParam(params, key, { required: options.required === true, maxLength: 10 });
   if (value === undefined) return undefined;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || new Date(`${value}T00:00:00Z`).toJSON()?.slice(0, 10) !== value) {
     throw new DatasetError('bad-args', `${key} 必须是 YYYY-MM-DD`);
   }
   return value;
@@ -177,6 +172,29 @@ export function dateParam(
 /** `YYYY-MM-DD` → epoch 秒。 */
 export function daySeconds(day: string): string {
   return String(Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000));
+}
+
+// 查询参数和仅用于本地投影的参数都在扣额度前校验。
+function validateParams(spec: JsonDatasetSpec, params: Readonly<Record<string, unknown>>): void {
+  const { from, to } = params;
+  if (typeof from === 'string' && typeof to === 'string' && to.trim() && from.trim() > to.trim()) {
+    throw new DatasetError('bad-args', '起始日期不能晚于结束日期');
+  }
+  for (const [name, declaration] of Object.entries(spec.params ?? {})) {
+    const value = params[name];
+    if (value === undefined) continue;
+    const rule = recordOf(declaration);
+    if ((rule?.type === 'string' && typeof value !== 'string')
+      || (rule?.type === 'boolean' && typeof value !== 'boolean')
+      || (Array.isArray(rule?.enum) && !rule.enum.includes(value))) {
+      throw new DatasetError('bad-args', `${name} 参数类型或取值无效`);
+    }
+    if (rule?.type === 'integer' && (typeof value !== 'number' || !Number.isSafeInteger(value)
+      || (typeof rule.minimum === 'number' && value < rule.minimum)
+      || (typeof rule.maximum === 'number' && value > rule.maximum))) {
+      throw new DatasetError('bad-args', `${name} 超出允许范围`);
+    }
+  }
 }
 
 /**
@@ -201,6 +219,7 @@ export function createDatasets(
     async read(ctx: DatasetReadContext) {
       ctx.signal?.throwIfAborted();
       const symbol = spec.symbol === undefined ? undefined : symbolParam(ctx.params, spec.symbol);
+      validateParams(spec, ctx.params);
       let payload: unknown;
       try {
         const query = spec.query?.(ctx.params) ?? {};
@@ -222,7 +241,7 @@ export function createDatasets(
       let out: unknown;
       try {
         const envelope = recordOf(payload);
-        if (!Array.isArray(payload) && (!envelope || envelope.error)) {
+        if ((!Array.isArray(payload) && (!envelope || envelope.error)) || !spec.accept(payload)) {
           throw new DatasetError('upstream-error', `${spec.title.zh}：响应缺少有效数据。`);
         }
         out = spec.take === undefined

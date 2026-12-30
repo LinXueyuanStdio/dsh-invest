@@ -1,6 +1,7 @@
 /** 基金、指数与债券 dataset。 */
 
-import { requireRows, DatasetError, dateParam, limitParam, optionalSymbolParam, textParam, type JsonDatasetSpec } from './factory.ts';
+import * as r from './responses.ts';
+import { DatasetError, dateParam, limitParam, optionalSymbolParam, textParam, type JsonDatasetSpec } from './factory.ts';
 import { numberOf, recordOf } from '../parse.ts';
 import { finnhubSymbolOf, indexSymbolOf } from '../symbol.ts';
 
@@ -27,11 +28,12 @@ function listingKey(params: Readonly<Record<string, unknown>>): Readonly<Record<
   };
 }
 
-function fundSpec(id: string, path: string, zh: string, en: string, skip = false): JsonDatasetSpec {
+function fundSpec(id: string, path: string, accept: r.Check, zh: string, en: string, skip = false): JsonDatasetSpec {
   return {
     id,
     title: { zh, en },
     path,
+    accept,
     params: {
       ticker: { type: 'string', description: 'ETF / 基金代码' },
       isin: { type: 'string', description: 'ISIN' },
@@ -60,6 +62,7 @@ const indexConstituents: JsonDatasetSpec = {
   id: 'finnhub:index-constituents',
   title: { zh: '指数成分', en: 'Index constituents' },
   path: '/index/constituents',
+  accept: r.field('constituents', r.list(r.text)),
   params: { ticker: { type: 'string', description: '指数代码，例如 ^GSPC' } },
   query: (params) => ({
     symbol: optionalSymbolParam(params, 'stock', indexSymbolOf)
@@ -71,6 +74,7 @@ const bondProfile: JsonDatasetSpec = {
   id: 'finnhub:bond-profile',
   title: { zh: '债券档案', en: 'Bond profile' },
   path: '/bond/profile',
+  accept: r.fields('isin', 'cusip', 'figi', 'coupon', 'maturityDate', 'bondType'),
   params: {
     isin: { type: 'string', description: 'ISIN' },
     cusip: { type: 'string', description: 'CUSIP' },
@@ -95,6 +99,7 @@ const bondPrice: JsonDatasetSpec = {
   id: 'finnhub:bond-price',
   title: { zh: '债券价格', en: 'Bond prices' },
   path: '/bond/price',
+  accept: r.series,
   params: {
     isin: { type: 'string', description: 'ISIN' },
     from: { type: 'string', description: '起始日期 YYYY-MM-DD' },
@@ -128,6 +133,7 @@ const bondTicks: JsonDatasetSpec = {
   id: 'finnhub:bond-ticks',
   title: { zh: '债券逐笔', en: 'Bond ticks' },
   path: '/bond/tick',
+  accept: r.object,
   params: {
     isin: { type: 'string', description: 'ISIN' },
     date: { type: 'string', description: '交易日 YYYY-MM-DD' },
@@ -142,39 +148,42 @@ const bondTicks: JsonDatasetSpec = {
     limit: String(limitParam(params, 1000, 5000)),
     skip: String(skipParam(params)),
   }),
-  take: (body) => {
-    const data = recordOf(body)?.['data'];
-    return { rows: requireRows(data) };
-  },
+  take: (body) => ({ rows: r.trades(body, false) }),
 };
 
 const yieldCurve: JsonDatasetSpec = {
   id: 'finnhub:yield-curve',
   title: { zh: '债券收益率曲线', en: 'Bond yield curve' },
   path: '/bond/yield-curve',
+  accept: r.data('d', 'v', 'date', 'value'),
   params: { code: { type: 'string', description: '曲线代码，例如 US' } },
   query: (params) => ({ code: textParam(params, 'code', { required: true, maxLength: 16 })! }),
 };
 
 /** 基金、指数与债券的端点声明。 */
 export function fundsDatasets(): readonly JsonDatasetSpec[] {
+  const holdings = r.rows('holdings', 'symbol', 'name', 'isin', 'cusip', 'assetType', 'percent', 'value');
+  const sector = r.rows('sectorExposure', 'industry', 'sector', 'exposure');
+  const country = r.rows('countryExposure', 'country', 'exposure');
   return [
     indexConstituents,
-    fundSpec('finnhub:etf-profile', '/etf/profile', 'ETF 档案', 'ETF profile'),
-    fundSpec('finnhub:etf-holdings', '/etf/holdings', 'ETF 持仓', 'ETF holdings', true),
-    fundSpec('finnhub:etf-sector', '/etf/sector', 'ETF 行业暴露', 'ETF sector exposure'),
-    fundSpec('finnhub:etf-country', '/etf/country', 'ETF 国家暴露', 'ETF country exposure'),
-    fundSpec('finnhub:etf-allocation', '/etf/allocation', 'ETF 资产配置', 'ETF allocation'),
-    fundSpec('finnhub:fund-profile', '/mutual-fund/profile', '基金档案', 'Fund profile'),
-    fundSpec('finnhub:fund-holdings', '/mutual-fund/holdings', '基金持仓', 'Fund holdings', true),
-    fundSpec('finnhub:fund-sector', '/mutual-fund/sector', '基金行业暴露', 'Fund sector exposure'),
-    fundSpec('finnhub:fund-country', '/mutual-fund/country', '基金国家暴露', 'Fund country exposure'),
+    fundSpec('finnhub:etf-profile', '/etf/profile', r.field('profile', r.object), 'ETF 档案', 'ETF profile'),
+    fundSpec('finnhub:etf-holdings', '/etf/holdings', holdings, 'ETF 持仓', 'ETF holdings', true),
+    fundSpec('finnhub:etf-sector', '/etf/sector', sector, 'ETF 行业暴露', 'ETF sector exposure'),
+    fundSpec('finnhub:etf-country', '/etf/country', country, 'ETF 国家暴露', 'ETF country exposure'),
+    fundSpec('finnhub:etf-allocation', '/etf/allocation', r.field('data', r.object), 'ETF 资产配置', 'ETF allocation'),
+    fundSpec('finnhub:fund-profile', '/mutual-fund/profile', r.field('profile', r.object), '基金档案', 'Fund profile'),
+    fundSpec('finnhub:fund-holdings', '/mutual-fund/holdings', holdings, '基金持仓', 'Fund holdings', true),
+    fundSpec('finnhub:fund-sector', '/mutual-fund/sector', sector, '基金行业暴露', 'Fund sector exposure'),
+    fundSpec('finnhub:fund-country', '/mutual-fund/country', country, '基金国家暴露', 'Fund country exposure'),
     {
-      ...fundSpec('finnhub:fund-eet', '/mutual-fund/eet', '基金 EET', 'Fund EET'),
+      ...fundSpec('finnhub:fund-eet', '/mutual-fund/eet', r.field('data', r.object), '基金 EET', 'Fund EET'),
+      params: { isin: { type: 'string', description: 'ISIN' } },
       query: (params) => ({ isin: textParam(params, 'isin', { required: true, maxLength: 16 })!.toUpperCase() }),
     },
     {
-      ...fundSpec('finnhub:fund-eet-pai', '/mutual-fund/eet-pai', '基金 EET PAI', 'Fund EET PAI'),
+      ...fundSpec('finnhub:fund-eet-pai', '/mutual-fund/eet-pai', r.field('data', r.object), '基金 EET PAI', 'Fund EET PAI'),
+      params: { isin: { type: 'string', description: 'ISIN' } },
       query: (params) => ({ isin: textParam(params, 'isin', { required: true, maxLength: 16 })!.toUpperCase() }),
     },
     bondProfile,

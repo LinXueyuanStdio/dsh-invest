@@ -1,5 +1,6 @@
 /** 公告、电话会与 AI dataset。 */
 
+import * as r from './responses.ts';
 import type { JsonDatasetSpec } from './factory.ts';
 import { dateParam, symbolParam, textParam } from './factory.ts';
 
@@ -9,6 +10,7 @@ const transcriptList: JsonDatasetSpec = {
   id: 'finnhub:transcript-list',
   title: { zh: '电话会列表', en: 'Transcript list' },
   path: '/stock/transcripts/list',
+  accept: r.rows('transcripts', 'id', 'title', 'time'),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -18,6 +20,7 @@ const transcript: JsonDatasetSpec = {
   id: 'finnhub:transcript',
   title: { zh: '电话会全文', en: 'Transcript' },
   path: '/stock/transcripts',
+  accept: r.rows('transcript', 'name', 'session'),
   maxBytes: LARGE,
   params: { id: { type: 'string', description: '电话会 id（列表里的 id）' } },
   query: (params) => ({ id: textParam(params, 'id', { required: true, maxLength: 64 })! }),
@@ -27,6 +30,7 @@ const earningsCallLive: JsonDatasetSpec = {
   id: 'finnhub:earnings-call-live',
   title: { zh: '电话会直播', en: 'Earnings call live' },
   path: '/stock/earnings-call-live',
+  accept: r.rows('event', 'symbol', 'event', 'time'),
   params: {
     from: { type: 'string', description: '起始日期 YYYY-MM-DD' },
     to: { type: 'string', description: '结束日期 YYYY-MM-DD' },
@@ -45,6 +49,7 @@ const presentations: JsonDatasetSpec = {
   id: 'finnhub:presentations',
   title: { zh: '公司演示材料', en: 'Company presentations' },
   path: '/stock/presentation',
+  accept: r.rows('res', 'url', 'title', 'atTime'),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -54,6 +59,7 @@ const aiChat: JsonDatasetSpec = {
   id: 'finnhub:ai-chat',
   title: { zh: 'AI Copilot', en: 'AI Copilot' },
   path: '/ai-chat',
+  accept: r.field('content', r.text),
   method: 'POST',
   maxBytes: LARGE,
   params: { query: { type: 'string', description: '问题' } },

@@ -1,5 +1,6 @@
 /** 公司档案与基本面 dataset。 */
 
+import * as r from './responses.ts';
 import type { JsonDatasetSpec } from './factory.ts';
 import { requireRows, DatasetError, dateParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf, textOf } from '../parse.ts';
@@ -38,6 +39,7 @@ const companyMetrics: JsonDatasetSpec = {
     en: 'Finnhub valuation, margin and 52-week metrics (metric=all).',
   },
   path: '/stock/metric',
+  accept: r.field('metric', r.object),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码，如 AAPL' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock'), metric: 'all' }),
@@ -63,6 +65,7 @@ const executives: JsonDatasetSpec = {
   id: 'finnhub:executives',
   title: { zh: '高管', en: 'Executives' },
   path: '/stock/executive',
+  accept: r.rows('executive', 'name', 'title'),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -72,6 +75,7 @@ const peers: JsonDatasetSpec = {
   id: 'finnhub:peers',
   title: { zh: '同行', en: 'Peers' },
   path: '/stock/peers',
+  accept: r.list(r.text),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -89,18 +93,20 @@ const priceMetrics: JsonDatasetSpec = {
   id: 'finnhub:price-metrics',
   title: { zh: '价格指标', en: 'Price metrics' },
   path: '/stock/price-metric',
+  accept: r.field('data', r.object),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
 };
 
 const frequency = (params: Readonly<Record<string, unknown>>): string =>
-  textParam(params, 'freq', { maxLength: 8 }) ?? 'annual';
+  textParam(params, 'freq', { maxLength: 12 }) ?? 'annual';
 
 const similarityIndex: JsonDatasetSpec = {
   id: 'finnhub:similarity-index',
   title: { zh: '相似度指数', en: 'Similarity index' },
   path: '/stock/similarity-index',
+  accept: r.rows('similarity', 'accessNumber', 'filedDate', 'item1', 'item7', 'cik'),
   params: {
     ticker: { type: 'string', description: '美股代码' },
     cik: { type: 'string', description: 'SEC CIK' },
@@ -124,6 +130,7 @@ const revenueBreakdown: JsonDatasetSpec = {
   id: 'finnhub:revenue-breakdown',
   title: { zh: '营收拆分', en: 'Revenue breakdown' },
   path: '/stock/revenue-breakdown',
+  accept: r.field('data', r.list(r.any(r.fields('accessNumber'), r.field('breakdown', r.object)))),
   params: {
     ticker: { type: 'string', description: '美股代码' },
     cik: { type: 'string', description: 'SEC CIK' },
@@ -145,6 +152,7 @@ const revenueKpi: JsonDatasetSpec = {
   id: 'finnhub:revenue-kpi',
   title: { zh: '营收与 KPI', en: 'Revenue and KPI' },
   path: '/stock/revenue-breakdown2',
+  accept: r.field('data', r.object),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -154,6 +162,7 @@ const esg: JsonDatasetSpec = {
   id: 'finnhub:esg',
   title: { zh: 'ESG 评分', en: 'ESG scores' },
   path: '/stock/esg',
+  accept: r.any(r.field('data', r.object), r.fields('totalESGScore', 'environmentScore', 'governanceScore', 'socialScore')),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -163,6 +172,7 @@ const esgHistory: JsonDatasetSpec = {
   id: 'finnhub:esg-history',
   title: { zh: 'ESG 历史', en: 'ESG history' },
   path: '/stock/historical-esg',
+  accept: r.data('period', 'totalESGScore', 'environmentScore', 'governanceScore', 'socialScore'),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -172,6 +182,7 @@ const earningsQuality: JsonDatasetSpec = {
   id: 'finnhub:earnings-quality',
   title: { zh: '盈利质量', en: 'Earnings quality' },
   path: '/stock/earnings-quality-score',
+  accept: r.data('period', 'score', 'letterScore'),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -184,6 +195,7 @@ const supplyChain: JsonDatasetSpec = {
   id: 'finnhub:supply-chain',
   title: { zh: '供应链', en: 'Supply chain' },
   path: '/stock/supply-chain',
+  accept: r.data('symbol', 'name', 'customer', 'supplier'),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -193,6 +205,7 @@ const investmentTheme: JsonDatasetSpec = {
   id: 'finnhub:investment-theme',
   title: { zh: '投资主题', en: 'Investment theme' },
   path: '/stock/investment-theme',
+  accept: r.data('symbol'),
   params: { theme: { type: 'string', description: '主题名，例如 ai' } },
   query: (params) => ({ theme: textParam(params, 'theme', { required: true, maxLength: 64 })! }),
 };
@@ -201,6 +214,7 @@ const sectorMetrics: JsonDatasetSpec = {
   id: 'finnhub:sector-metrics',
   title: { zh: '板块指标', en: 'Sector metrics' },
   path: '/sector/metrics',
+  accept: r.data('sector'),
   params: { region: { type: 'string', description: '地区，例如 us' } },
   query: (params) => ({ region: textParam(params, 'region', { required: true, maxLength: 16 })! }),
 };
@@ -209,6 +223,7 @@ const marketCapHistory: JsonDatasetSpec = {
   id: 'finnhub:market-cap-history',
   title: { zh: '历史市值', en: 'Market cap history' },
   path: '/stock/historical-market-cap',
+  accept: r.data('date', 'atDate', 'marketCapitalization'),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -223,6 +238,7 @@ const employeeHistory: JsonDatasetSpec = {
   id: 'finnhub:employee-history',
   title: { zh: '员工数历史', en: 'Employee history' },
   path: '/stock/historical-employee-count',
+  accept: r.data('date', 'atDate', 'employee'),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -237,6 +253,7 @@ const bankBranches: JsonDatasetSpec = {
   id: 'finnhub:bank-branches',
   title: { zh: '银行网点', en: 'Bank branches' },
   path: '/bank-branch',
+  accept: r.data('branchId', 'address', 'zipCode', 'date'),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '银行代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -246,6 +263,7 @@ const airlinePriceIndex: JsonDatasetSpec = {
   id: 'finnhub:airline-price-index',
   title: { zh: '航空票价指数', en: 'Airline price index' },
   path: '/airline/price-index',
+  accept: r.data('date', 'priceIndex', 'dailyAvgPrice'),
   params: {
     airline: { type: 'string', description: '航空公司代码' },
     from: { type: 'string', description: '起始日期 YYYY-MM-DD' },

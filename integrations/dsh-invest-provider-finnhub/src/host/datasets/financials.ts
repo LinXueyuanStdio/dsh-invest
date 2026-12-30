@@ -1,7 +1,8 @@
 /** 财报、一致预期与日历 dataset。 */
 
+import * as r from './responses.ts';
 import type { JsonDatasetSpec } from './factory.ts';
-import { requireRows, DatasetError, dateParam, fitRows, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
+import { requireRows, DatasetError, dateParam, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf, textOf } from '../parse.ts';
 
 /** 财报惊喜的一行。 */
@@ -120,6 +121,7 @@ const financials: JsonDatasetSpec = {
   id: 'finnhub:financials',
   title: { zh: '财务报表', en: 'Financial statements' },
   path: '/stock/financials',
+  accept: r.field('financials', r.list(r.nonempty)),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -139,7 +141,8 @@ const financialsReported: JsonDatasetSpec = {
   id: 'finnhub:financials-reported',
   title: { zh: '原始财报', en: 'Financials as reported' },
   path: '/stock/financials-reported',
-  // 一份 10-K 的原始报表可能上兆；1 MiB 是显式例外，仍会按字节裁到 480 KB。
+  accept: r.data('accessNumber', 'year', 'endDate', 'filedDate', 'form'),
+  // 一份 10-K 的原始报表可能上兆；交由 Reader 按 1 MiB 检查完整投影。
   maxBytes: 1_048_576,
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -164,13 +167,14 @@ const financialsReported: JsonDatasetSpec = {
       ...windowOf(params, 3 * 365),
     };
   },
-  take: (body) => ({ rows: fitRows(dataRows(body, 4).rows) }),
+  take: (body) => ({ rows: dataRows(body, 4).rows }),
 };
 
 const earningsCalendar: JsonDatasetSpec = {
   id: 'finnhub:earnings-calendar',
   title: { zh: '财报日历', en: 'Earnings calendar' },
   path: '/calendar/earnings',
+  accept: r.rows('earningsCalendar', 'date', 'symbol', 'epsActual', 'epsEstimate'),
   params: {
     from: { type: 'string', description: '起始日期，缺省今天' },
     to: { type: 'string', description: '结束日期，缺省 7 天后' },
@@ -190,6 +194,7 @@ const ipoCalendar: JsonDatasetSpec = {
   id: 'finnhub:ipo-calendar',
   title: { zh: 'IPO 日历', en: 'IPO calendar' },
   path: '/calendar/ipo',
+  accept: r.rows('ipoCalendar', 'date', 'name', 'symbol'),
   params: {
     from: { type: 'string', description: '起始日期 YYYY-MM-DD' },
     to: { type: 'string', description: '结束日期 YYYY-MM-DD' },
@@ -204,6 +209,7 @@ const priceTarget: JsonDatasetSpec = {
   id: 'finnhub:price-target',
   title: { zh: '目标价', en: 'Price target' },
   path: '/stock/price-target',
+  accept: r.fields('targetHigh', 'targetLow', 'targetMean', 'targetMedian', 'numberAnalysts'),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -213,6 +219,7 @@ const priceTargetHistory: JsonDatasetSpec = {
   id: 'finnhub:price-target-history',
   title: { zh: '目标价历史', en: 'Price target history' },
   path: '/stock/historical-price-target',
+  accept: r.data('targetHigh', 'targetLow', 'targetMean', 'targetMedian', 'numberAnalysts'),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -222,6 +229,7 @@ const upgradeDowngrade: JsonDatasetSpec = {
   id: 'finnhub:upgrade-downgrade',
   title: { zh: '评级调整', en: 'Upgrades and downgrades' },
   path: '/stock/upgrade-downgrade',
+  accept: r.list(r.fields('gradeTime', 'company', 'action', 'fromGrade', 'toGrade')),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -236,6 +244,7 @@ function estimate(id: string, path: string, zh: string, en: string): JsonDataset
     id,
     title: { zh, en },
     path,
+    accept: r.data('period', 'year', 'quarter', 'numberAnalysts'),
     symbol: 'stock',
     params: {
       ticker: { type: 'string', description: '美股代码' },
@@ -266,6 +275,7 @@ const dividends: JsonDatasetSpec = {
   id: 'finnhub:dividends',
   title: { zh: '分红', en: 'Dividends' },
   path: '/stock/dividend',
+  accept: r.list(r.fields('date', 'amount', 'payDate')),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -283,6 +293,7 @@ const dividendsBasic: JsonDatasetSpec = {
   id: 'finnhub:dividends-basic',
   title: { zh: '分红（基础）', en: 'Dividends (basic)' },
   path: '/stock/dividend2',
+  accept: r.data('exDate', 'amount'),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),
@@ -292,6 +303,7 @@ const splits: JsonDatasetSpec = {
   id: 'finnhub:splits',
   title: { zh: '拆股', en: 'Splits' },
   path: '/stock/split',
+  accept: r.list(r.fields('date', 'fromFactor', 'toFactor')),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
@@ -313,6 +325,7 @@ const earningsSurprises: JsonDatasetSpec = {
     en: 'Finnhub quarterly actual vs estimated EPS and the surprise (free tier: last 4 quarters).',
   },
   path: '/stock/earnings',
+  accept: r.list(r.field('period', r.text)),
   symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码，如 AAPL' },
@@ -333,6 +346,7 @@ const recommendation: JsonDatasetSpec = {
     en: 'Finnhub strong-buy / buy / hold / sell / strong-sell counts, newest period first.',
   },
   path: '/stock/recommendation',
+  accept: r.list(r.field('period', r.text)),
   symbol: 'stock',
   params: { ticker: { type: 'string', description: '美股代码，如 AAPL' } },
   query: (params) => ({ symbol: symbolParam(params, 'stock') }),

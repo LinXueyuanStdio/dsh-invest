@@ -1,5 +1,6 @@
 /** 行情与标的 dataset：搜索、市场状态/假期、代码变更、外汇/加密目录。 */
 
+import * as r from './responses.ts';
 import type { JsonDatasetSpec } from './factory.ts';
 import { requireRows, dateParam, limitParam, textParam } from './factory.ts';
 import { recordOf } from '../parse.ts';
@@ -14,6 +15,7 @@ const symbolSearch: JsonDatasetSpec = {
     en: 'Search Finnhub symbols by ticker, company name or ISIN.',
   },
   path: '/search',
+  accept: r.any(r.field('result', r.list(r.field('symbol', r.text))), r.list(r.field('symbol', r.text))),
   params: {
     q: { type: 'string', description: '搜索词，例如 apple 或 AAPL' },
     exchange: { type: 'string', description: '交易所过滤，例如 US' },
@@ -34,6 +36,7 @@ const marketStatus: JsonDatasetSpec = {
   id: 'finnhub:market-status',
   title: { zh: '市场状态', en: 'Market status' },
   path: '/stock/market-status',
+  accept: r.field('isOpen', r.flag),
   params: { exchange: { type: 'string', description: '交易所代码，缺省 US' } },
   query: (params) => ({ exchange: textParam(params, 'exchange', { maxLength: 16 }) ?? 'US' }),
 };
@@ -42,6 +45,7 @@ const marketHoliday: JsonDatasetSpec = {
   id: 'finnhub:market-holiday',
   title: { zh: '市场假期', en: 'Market holidays' },
   path: '/stock/market-holiday',
+  accept: r.data('eventName', 'atDate', 'tradingHour'),
   params: { exchange: { type: 'string', description: '交易所代码，缺省 US' } },
   query: (params) => ({ exchange: textParam(params, 'exchange', { maxLength: 16 }) ?? 'US' }),
 };
@@ -55,6 +59,7 @@ const symbolChanges: JsonDatasetSpec = {
   id: 'finnhub:symbol-changes',
   title: { zh: '代码变更', en: 'Symbol changes' },
   path: '/ca/symbol-change',
+  accept: r.any(r.data('oldSymbol', 'newSymbol', 'atDate'), r.list(r.fields('oldSymbol', 'newSymbol', 'atDate'))),
   params: {
     from: { type: 'string', description: '起始日期 YYYY-MM-DD' },
     to: { type: 'string', description: '结束日期 YYYY-MM-DD' },
@@ -66,6 +71,7 @@ const isinChanges: JsonDatasetSpec = {
   id: 'finnhub:isin-changes',
   title: { zh: 'ISIN 变更', en: 'ISIN changes' },
   path: '/ca/isin-change',
+  accept: r.any(r.data('oldIsin', 'newIsin', 'atDate'), r.list(r.fields('oldIsin', 'newIsin', 'atDate'))),
   params: {
     from: { type: 'string', description: '起始日期 YYYY-MM-DD' },
     to: { type: 'string', description: '结束日期 YYYY-MM-DD' },
@@ -77,23 +83,32 @@ const forexExchanges: JsonDatasetSpec = {
   id: 'finnhub:forex-exchanges',
   title: { zh: '外汇交易所', en: 'Forex exchanges' },
   path: '/forex/exchange',
+  accept: r.list(r.any(r.text, r.field('symbol', r.text))),
   take: (body) => ({ rows: exchangesOf(body) }),
 };
 
 const exchangeOf = (params: Readonly<Record<string, unknown>>): string =>
   textParam(params, 'exchange', { required: true, maxLength: 16 })!.toUpperCase();
 
+function listedSymbols(body: unknown, normalize: (raw: string) => string | undefined) {
+  const input = requireRows(body);
+  const rows = symbolRowsOf(input, normalize);
+  if (input.length && !rows.length) throw new Error('Finnhub 标的列表没有可映射的代码。');
+  return rows;
+}
+
 const forexSymbols: JsonDatasetSpec = {
   id: 'finnhub:forex-symbols',
   title: { zh: '外汇标的', en: 'Forex symbols' },
   path: '/forex/symbol',
+  accept: r.list(r.any(r.field('symbol', r.text), r.field('displaySymbol', r.text))),
   params: { exchange: { type: 'string', description: '交易所代码，例如 OANDA' } },
   query: (params) => ({ exchange: exchangeOf(params) }),
   take: (body, params) => {
     const exchange = exchangeOf(params);
     const normalize = (raw: string): string | undefined =>
       forexSymbolOf(raw.includes(':') ? raw : `${exchange}:${raw}`);
-    return { exchange, rows: symbolRowsOf(requireRows(body), normalize) };
+    return { exchange, rows: listedSymbols(body, normalize) };
   },
 };
 
@@ -101,6 +116,7 @@ const forexRates: JsonDatasetSpec = {
   id: 'finnhub:forex-rates',
   title: { zh: '外汇汇率', en: 'Forex rates' },
   path: '/forex/rates',
+  accept: r.any(r.field('quote', r.object), r.field('rates', r.object)),
   params: {
     base: { type: 'string', description: '基准货币，缺省 USD' },
     date: { type: 'string', description: '日期 YYYY-MM-DD' },
@@ -117,6 +133,7 @@ const cryptoExchanges: JsonDatasetSpec = {
   id: 'finnhub:crypto-exchanges',
   title: { zh: '加密交易所', en: 'Crypto exchanges' },
   path: '/crypto/exchange',
+  accept: r.list(r.any(r.text, r.field('symbol', r.text))),
   take: (body) => ({ rows: exchangesOf(body) }),
 };
 
@@ -124,13 +141,14 @@ const cryptoSymbols: JsonDatasetSpec = {
   id: 'finnhub:crypto-symbols',
   title: { zh: '加密标的', en: 'Crypto symbols' },
   path: '/crypto/symbol',
+  accept: r.list(r.any(r.field('symbol', r.text), r.field('displaySymbol', r.text))),
   params: { exchange: { type: 'string', description: '交易所代码，例如 BINANCE' } },
   query: (params) => ({ exchange: exchangeOf(params) }),
   take: (body, params) => {
     const exchange = exchangeOf(params);
     const normalize = (raw: string): string | undefined =>
       cryptoSymbolOf(raw.includes(':') ? raw : `${exchange}:${raw}`);
-    return { exchange, rows: symbolRowsOf(requireRows(body), normalize).map((row) => ({ ...row, type: 'crypto' })) };
+    return { exchange, rows: listedSymbols(body, normalize).map((row) => ({ ...row, type: 'crypto' })) };
   },
 };
 

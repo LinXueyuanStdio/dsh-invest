@@ -51,7 +51,7 @@ describe('基金、指数与债券 dataset', () => {
   it('ETF 与基金要求 symbol 或 isin', async () => {
     const fake = portOf(() => ({ status: 200, body: {} }));
     await expect(byId('finnhub:etf-profile').read(ctxOf({}, fake.port))).rejects.toMatchObject({ code: 'bad-args' });
-    const ok = portOf(() => ({ status: 200, body: {} }));
+    const ok = portOf(() => ({ status: 200, body: { profile: { name: 'SPY' } } }));
     await byId('finnhub:etf-profile').read(ctxOf({ isin: 'US78462F1030' }, ok.port));
     expect(ok.calls[0]!.url).toContain('isin=US78462F1030');
   });
