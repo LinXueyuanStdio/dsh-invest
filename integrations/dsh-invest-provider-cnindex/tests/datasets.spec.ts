@@ -135,6 +135,14 @@ describe('国证成分', () => {
 });
 
 describe('中证估值', () => {
+  it('无效字节不能被当成无数据的估值表', async () => {
+    await expect(read(
+      providerOf(INDEX_VALUATION_DATASET),
+      { index: '000300' },
+      fakePort(() => ({ bytes: new Uint8Array([1, 2, 3]) })).port,
+    )).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('取最近一行 PE1/PE2 与股息率', async () => {
     const payload = await read(
       providerOf(INDEX_VALUATION_DATASET),

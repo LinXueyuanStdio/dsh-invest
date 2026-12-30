@@ -41,9 +41,11 @@ import {
   toNewsItem,
 } from './announcements.ts';
 import { resolveCik, tickerOf } from './tickers.ts';
+import { createSecGate, type SecGate } from './gate.ts';
 
 /** provider 的可注入面（测试/镜像用）。 */
 export interface SecDetailOptions {
+  readonly gate?: SecGate;
   /** submissions 端点根。 */
   readonly submissionsBase?: string;
   /** ticker → CIK 映射表。 */
@@ -149,6 +151,7 @@ async function targetOf(
   }
 
   const lookup = await resolveCik(symbol, ports.fetchJson, tickersUrl);
+  if (lookup.kind === 'rate-limited') return { ok: false, result: failureOf(429, query.locale)! };
   if (lookup.kind === 'failed') {
     return {
       ok: false,
@@ -201,6 +204,7 @@ function listingText(
  * @returns 实现 `announcements` 与 `profile` 的 provider。
  */
 export function secDetailProvider(options: SecDetailOptions = {}): DetailProvider {
+  const gate = options.gate ?? createSecGate();
   const submissionsBase = options.submissionsBase ?? SUBMISSIONS_BASE;
   const archivesBase = options.archivesBase ?? ARCHIVES_BASE;
   const tickersUrl = options.tickersUrl ?? CIK_MAP_URL;
@@ -247,7 +251,8 @@ export function secDetailProvider(options: SecDetailOptions = {}): DetailProvide
       }
     },
 
-    async announcements(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>> {
+    async announcements(query: DetailQuery, raw: DetailPorts): Promise<DetailResult<NewsFeed>> {
+      const ports = { ...raw, fetchJson: gate(raw.fetchJson) };
       const target = await targetOf(query, ports, tickersUrl);
       if (!target.ok) return target.result;
 
@@ -287,7 +292,8 @@ export function secDetailProvider(options: SecDetailOptions = {}): DetailProvide
      * provider 的段落拼接），所以东财 F10 与本段能同时出现。`not-covered` 会被
      * 合并跳过，不会留下一段空表。
      */
-    async profile(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>> {
+    async profile(query: DetailQuery, raw: DetailPorts): Promise<DetailResult<ProfileDocument>> {
+      const ports = { ...raw, fetchJson: gate(raw.fetchJson) };
       const target = await targetOf(query, ports, tickersUrl);
       if (!target.ok) return target.result;
 

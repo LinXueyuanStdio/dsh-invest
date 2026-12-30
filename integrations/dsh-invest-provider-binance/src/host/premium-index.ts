@@ -12,7 +12,8 @@
  * @module dsh-invest-provider-binance/host/premium-index
  */
 
-import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
+import { readJson } from './dataset-http.ts';
 import { quoteRecord } from './binance-rest.ts';
 import { COINM_BASE, FUTURES_BASE } from '../shared/descriptor.ts';
 
@@ -45,18 +46,13 @@ function numberOf(value: unknown): number | undefined {
   return undefined;
 }
 
-export async function readJson(port: EgressPort, url: string): Promise<unknown> {
-  let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
-  try {
-    response = await port.fetchJson(url);
-  } catch (error) {
-    throw failure('upstream-error', `Binance 请求失败：${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (response.status === 429) throw failure('rate-limited', 'Binance 被限速（HTTP 429）。');
-  if (response.status < 200 || response.status >= 300) {
-    throw failure('upstream-error', `Binance 返回 HTTP ${String(response.status)}。`);
-  }
-  return response.body;
+export function validatePremium(data: unknown): true | string {
+  if (typeof data !== 'object' || data === null) return 'Expected Binance quote';
+  const { ticker, markPrice, last } = data as Partial<BinancePremiumPayload>;
+  if (typeof ticker !== 'string' || !ticker.trim()) return 'Expected ticker';
+  if (!(typeof markPrice === 'number' && Number.isFinite(markPrice) && markPrice > 0)) return 'Invalid mark price';
+  if (!(typeof last === 'number' && Number.isFinite(last) && last > 0)) return 'Invalid last price';
+  return true;
 }
 
 /**
@@ -103,7 +99,7 @@ export function createPremiumIndexDataset(options: { readonly origin?: string } 
       // 两个 REST 请求独立返回，不能用慢请求的完成时刻给另一份报价续期。
       const markTime = numberOf(premium['time']);
       const lastTime = numberOf(price?.['time']);
-      return {
+      const payload = {
         ticker,
         ...(markTime === undefined ? {} : { markTime }),
         ...(lastTime === undefined ? {} : { lastTime }),
@@ -114,6 +110,9 @@ export function createPremiumIndexDataset(options: { readonly origin?: string } 
         ...(last === undefined ? {} : { last }),
         at: Date.now(),
       };
+      const verdict = validatePremium(payload);
+      if (verdict !== true) throw failure('upstream-error', verdict);
+      return payload;
     },
   };
 }

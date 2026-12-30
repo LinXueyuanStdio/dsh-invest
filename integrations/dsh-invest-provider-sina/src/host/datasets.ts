@@ -718,27 +718,8 @@ function crossAsset(options: DatasetOptions = {}): DatasetProvider {
       const id = raw as SinaCrossAssetId;
       const asset = SINA_CROSS_ASSET_ASSETS.find((one) => one.id === id);
       if (asset === undefined) throw new DatasetError('bad-args', `asset 不认识：${raw}。`);
-      let response: { readonly status: number; readonly body: unknown };
-      const init = {
-        headers: {
-          referer: SINA_REFERER,
-          'user-agent': USER_AGENT,
-        },
-      };
-      try {
-        response = options.fetch === undefined
-          ? await ctx.port.fetchJson(crossAssetUrl(asset), init)
-          : await options.fetch(crossAssetUrl(asset), init);
-      } catch (error) {
-        throw new DatasetError(
-          'upstream-error',
-          `新浪 ${asset.symbol} 请求失败：${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      if (response.status < 200 || response.status >= 300) {
-        throw new DatasetError('upstream-error', `新浪 ${asset.symbol} 返回 HTTP ${response.status}。`);
-      }
-      const rows = parseAssignments(typeof response.body === 'string' ? response.body : '');
+      const body = await readSinaBody(ctx, crossAssetUrl(asset), asset.symbol, options);
+      const rows = parseAssignments(typeof body === 'string' ? body : '');
       const fields = rows.get(asset.symbol);
       const quote = fields === undefined ? undefined : parseCrossAssetQuote(id, fields);
       if (quote === undefined) {
@@ -763,33 +744,7 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
     classifyError: classifyDatasetError,
     async read(ctx: DatasetReadContext): Promise<GlobalPayload> {
       paramsOf(ctx.params);
-      const url = sinaGlobalUrl();
-      let response: { readonly status: number; readonly body: unknown };
-      const init = {
-        headers: {
-          referer: SINA_REFERER,
-          'user-agent': USER_AGENT,
-        },
-      };
-      try {
-        response = options.fetch === undefined
-          ? await ctx.port.fetchJson(url, init)
-          : await options.fetch(url, init);
-      } catch (error) {
-        throw new DatasetError(
-          'upstream-error',
-          `新浪全球行情请求失败：${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      if (response.status < 200 || response.status >= 300) {
-        throw new DatasetError('upstream-error', `新浪全球行情返回 HTTP ${response.status}。`);
-      }
-      const payload = parseGlobalPayload(response.body);
-      /*
-       * 全部不可用已经在上面的解析里折成 upstream-error；这里是「部分可用」，
-       * 原样交给卡片：它按 unavailable 画灰行，而不是把整张卡说成失败。
-       */
-      return payload;
+      return parseGlobalPayload(await readSinaBody(ctx, sinaGlobalUrl(), '全球行情', options));
     },
   };
   return [
@@ -872,6 +827,7 @@ async function fetchJsonConstituents(
   } catch {
     return undefined;
   }
+  if (response.status === 429) throw new DatasetError('rate-limited', '新浪指数成分被限速（HTTP 429）。');
   if (response.status < 200 || response.status >= 300 || !Array.isArray(response.body)) {
     return undefined;
   }
@@ -1284,6 +1240,7 @@ function optionChain(): DatasetProvider {
           const response = await ctx.port.fetchJson(monthsUrl, {
             headers: { 'user-agent': USER_AGENT, referer: 'https://stock.finance.sina.com.cn/' },
           });
+          if (response.status === 429) throw new DatasetError('rate-limited', '新浪期权月份被限速（HTTP 429）。');
           if (response.status < 200 || response.status >= 300) {
             throw new DatasetError('upstream-error', `新浪期权月份返回 HTTP ${response.status}。`);
           }
@@ -1601,6 +1558,7 @@ async function readSinaBody(
       `新浪${what}请求失败：${error instanceof Error ? error.message : String(error)}`,
     );
   }
+  if (response.status === 429) throw new DatasetError('rate-limited', `新浪${what}被限速（HTTP 429）。`);
   if (response.status < 200 || response.status >= 300) {
     throw new DatasetError('upstream-error', `新浪${what}返回 HTTP ${response.status}。`);
   }

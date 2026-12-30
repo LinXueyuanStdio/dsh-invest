@@ -219,6 +219,14 @@ describe('read', () => {
     expect(point).toEqual({ date: '2025-12-27', value: 42123000000 });
   });
 
+  it('代码表 429 使并发等待者一起收到限流，冷却期不再请求', async () => {
+    const limited = xbrl({ tickersStatus: 429 });
+    const read = () => limited.provider.read(readContext({ symbol: 'AAPL', concept: 'Assets' }, limited.fetchJson));
+    await Promise.all([read(), read()].map(result => expect(result).rejects.toMatchObject({ code: 'rate-limited' })));
+    await expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(limited.calls).toHaveLength(1);
+  });
+
   it('404 → not-covered；429 → rate-limited；5xx → upstream-error', async () => {
     const notCovered = xbrl({ conceptStatus: 404 });
     await expect(notCovered.provider.read(readContext({ symbol: 'AAPL', concept: 'Nope' }, notCovered.fetchJson)))

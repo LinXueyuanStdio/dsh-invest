@@ -53,9 +53,7 @@
 
 ## dataset（行情侧栏）
 
-三个只读 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有
-标的与周期轴）。形状不同：`tencent:index-quotes` / `tencent:quotes` 是横截面快照，
-`tencent:turnover` 是按交易日的**时间序列**：
+本包通过 `ctx.invest.provideDatasets` 注册一组只读 dataset。以下三个示例分别展示指数、成交趋势与批量报价。
 
 | id | 载荷 | 取数 |
 |---|---|---|
@@ -72,8 +70,9 @@
 - `limit` 夹到 1–100、缺省 30（首页 seed 的 `{ limit: 30 }`）；内部多取 5 根再截断，
   避免上游偶尔缺一根时少画一天。
 - 空 `day` 是 `{ points: [] }`（空态），缺 `day`/行里没有成交额/`code != 0` 折
-  `upstream-error`；HTTP 429 折 `rate-limited`。主备主机与日线 K 共用
-  `ifzq.gtimg.cn` / `web.ifzq.gtimg.cn`，429 不换主机。
+  `upstream-error`；HTTP 429 折 `rate-limited`。日线、分时和历史行情共用主备主机与代理网关。
+  任一生产入口返回 429 后，三个入口一起冷却 30 秒。宿主主动限流时也不会切换主机。
+- `tencent:etf-shares` 的目录页和 `tencent:ticks` 的逐笔页遇到 429 即停止，返回 `rate-limited`。
 - 载荷**只有 `points`**。行情页与首页卡片都从最后两个点自己算「最新交易日 /
   上一交易日」，没有为日频序列保留「今日累计 / 同一分钟」一类的兼容字段 —— 那组
   字段在日频数据上会把全天总额标成盘中累计。
@@ -89,15 +88,12 @@
 
 ## 首页发现页的两张卡（组件已归首页）
 
-`tencent:turnover` 与 `sina:global` 两条数据仍由本包注册（后者只做场景绑定），但
-**卡片与详情组件在 `dsh-invest-home`**：换源只换场景绑定，不动界面。本包不再向
-`dsh-invest-home.cards` 注册任何组件，浏览器半只剩自选表的「开盘价」一列。
+本包提供 `tencent:turnover` 与 `tencent:global`，卡片与详情组件在 `dsh-invest-home`。
 
 - 成交趋势的载荷是 `{ points: [{ date, amount }] }`，金额单位是元；卡片由首页按
   语言缩写成亿/万或 B/M/K。
-- 「全球机会」的数据不来自腾讯：场景 `market:global` 的候选是新浪与腾讯
-  （腾讯只有 5/7 个资产，缺的进 `unavailable`）；七个固定资产的标签与分组属于
-  首页那张卡的词汇表。
+- 「全球机会」订阅 `market:global`，由宿主在已安装且可用的来源中选源。腾讯覆盖五个资产，
+  缺失项进 `unavailable`。安装新浪插件可增加覆盖全部七个资产的候选。
 
 ## 安装
 
@@ -113,10 +109,6 @@ pnpm add dsh-invest-provider-tencent-finance
     - id: dsh-invest-provider-tencent-finance
       name: dsh-invest-provider-tencent-finance
 ```
-
-**「全球机会」卡还要求装上 `dsh-invest-provider-sina`**：场景 `market:global` 的
-主源是新浪的 `sina:global`，本包不代理那份数据。只装腾讯包时场景仍能出数（腾讯自己
-的 5/7 个资产），装上新浪包才是全量。
 
 本包是**双半**插件：host 半注册行情、横截面数据与场景绑定；浏览器半只剩自选表的
 「开盘价」一列。React / ReactDOM / `dsh-invest-home` 都是可选的 peer 依赖，由宿主
@@ -263,13 +255,13 @@ pnpm test   # tests/holidays.spec.ts 核对形态与覆盖
 ## 已知限制
 
 - 这是**借用的公开端点**：没有 SLA，不保证实时，也不保证腾讯不改形状。上游 429
-  由核心折成 `rate-limited`。
+  由 provider 折成 `rate-limited`。
 - 目录覆盖 A 股榜单与场内基金榜；指数另有静态种子目录（见「指数目录」），
   覆盖常见 A 股 / 港美指数。
 - 目录的 A 股 ticker 是裸 6 位；ETF ticker 保留 `sh` / `sz` 前缀（场内基金
   由另一个端点枚举，前缀是上游写法）。显式写 `sh600519` 仍能取 K 线，但宿主的
   `/symbol` 元数据按目录里的写法查；查不到时图表退化成默认精度，不影响 K 线。
-- 不做逐笔、盘口、分时均价、财务、板块、资金流。
+- 逐笔只覆盖最近交易日，分页可能不完整，以 `complete` 标记为准。
 - 不做 A 股交易日历 / 集合竞价 / 半日市模型；非交易日显示最后一根日线，自选标 stale。
 - 不做交易通道。腾讯没有 A 股交易 API。
 - 湖只回填日线；分钟线的历史窗口腾讯不提供。

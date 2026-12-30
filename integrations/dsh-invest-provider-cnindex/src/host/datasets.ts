@@ -108,6 +108,12 @@ type SheetRow = Record<string, unknown>;
 
 /** 读取工作簿第一张表；结构坏时抛 upstream-error。 */
 function readSheet(bytes: Uint8Array, what: string): SheetRow[] {
+  // SheetJS 会将任意文本或短字节串当作只有表头的 CSV，不能据此推断指数没有数据。
+  const xls = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+  const xlsx = [0x50, 0x4b, 0x03, 0x04];
+  if (![xls, xlsx].some(signature => signature.every((byte, i) => bytes[i] === byte))) {
+    throw new OfficialError('upstream-error', `${what}不是官方 xls 或 xlsx 工作簿。`);
+  }
   let workbook: XLSX.WorkBook;
   try {
     workbook = XLSX.read(bytes, { type: 'array' });

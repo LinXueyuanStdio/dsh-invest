@@ -21,8 +21,9 @@
 ## 为什么是 dataset
 
 成分与估值是「一份官方文件 = 一个快照」，没有标的轴也没有周期；它们不是 venue
-的 history 面。行情页的「成分股」tab 按指数代码订阅，失败时回退到东财/交易所等
-来源。
+的 history 面。详情页通过 `instrument:index-constituents` 读取成分。
+估值订阅 `market:index-valuation`，例如 `{"market":"cn","index":"000300"}`。
+实际来源为 `cnindex:index-valuation` 时，检查 `asOf` 与文件日期是否相符。
 
 ## 文件格式
 
@@ -35,8 +36,8 @@
 
 - 404/410 → `not-covered`（这个指数不在该家覆盖范围，让 tab 回退）
 - 429 → `rate-limited`
-- 文件在但表头/字段变了 → `upstream-error`（绝不截断成“部分成分”）
-- 空表 → 合法空表
+- 缺少 XLS / XLSX 文件头、工作簿损坏或非空数据缺失必要字段时返回 `upstream-error`
+- 合法的估值空表仍可返回市场和指数代码，不填充虚构的估值
 
 ## 缓存
 

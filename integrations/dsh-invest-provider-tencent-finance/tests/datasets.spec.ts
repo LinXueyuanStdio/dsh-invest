@@ -5,7 +5,8 @@
  * @module tests/datasets
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetKlineHostsForTests } from '../src/host/kline-hosts.ts';
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
 import {
   DatasetError,
@@ -39,6 +40,24 @@ import {
   type OverseasSnapshotPayload,
 } from '../src/shared/datasets.ts';
 import { TICKS_DATASET } from '../src/shared/ticks-dataset.ts';
+
+afterEach(() => {
+  resetKlineHostsForTests();
+  vi.useRealTimers();
+});
+
+it.each(['tencent:etf-shares', TICKS_DATASET])('%s 首次 429 即返回限流，不重试', async id => {
+  const dataset = tencentDatasets().find(one => one.id === id)!;
+  let requests = 0;
+  const port = { fetchJson: async () => {
+    requests += 1;
+    return { status: 429, body: null };
+  } };
+  const params = id === TICKS_DATASET ? { symbol: 'sh600519' } : {};
+  await expect(dataset.read({ params, port, signal: new AbortController().signal }))
+    .rejects.toMatchObject({ code: 'rate-limited' });
+  expect(requests).toBe(1);
+});
 
 /** 批量报价目标：ticker 按第一个冒号切（夹具里的 id 都是 `venue:ticker`）。 */
 function q(ids: readonly string[]): { instrumentId: string; venue: string; ticker: string }[] {
@@ -321,12 +340,28 @@ describe('tencent:turnover', () => {
   });
 
   it('429 折 rate-limited，不换主机重试', async () => {
+    vi.useFakeTimers();
     const { port, urls } = fakePort(() => ({ status: 429, body: {} }));
     await expect(read(providerOf(TURNOVER_DATASET), {}, port))
       .rejects.toMatchObject({ code: 'rate-limited' });
     // 每个市场一次请求；429 不触发主备回退（换一台也还是被限速）。
     expect(urls).toHaveLength(2);
     expect(urls.every((url) => url.startsWith('https://ifzq.gtimg.cn/'))).toBe(true);
+    const intraday = () => read(providerOf('tencent:intraday'), { ticker: '600519' }, port);
+    await expect(intraday()).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(urls).toHaveLength(2);
+    vi.advanceTimersByTime(30_000);
+    await expect(intraday()).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(urls).toHaveLength(3);
+  });
+
+  it('宿主出站额度耗尽不触发主备切换', async () => {
+    const fetchJson = vi.fn(async () => {
+      throw Object.assign(new Error('cooldown'), { code: 'rate-limited' });
+    });
+    await expect(read(providerOf('tencent:intraday'), { ticker: '600519' }, { fetchJson }))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    expect(fetchJson).toHaveBeenCalledTimes(1);
   });
 
   it('结构缺失/没有 day 序列是 upstream-error；空 day 是空载荷', async () => {

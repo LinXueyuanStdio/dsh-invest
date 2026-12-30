@@ -13,6 +13,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { createSecGate } from './host/gate.ts';
 import { secDatasets } from './host/xbrl.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
 import { secManifest } from './shared/manifest.ts';
@@ -28,11 +29,12 @@ export const inject = ['invest'];
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
+  const gate = createSecGate();
   ctx.effect(() => ctx.invest.provideVenues(
-    [secManifest()].map((manifest) => ({ ...manifest, plugin: name })),
+    [secManifest({ gate })].map((manifest) => ({ ...manifest, plugin: name })),
   ), 'sec:venues');
 
   ctx.effect(() => ctx.invest.provideDatasets(
-    secDatasets().map((provider) => ({ ...provider, plugin: name })),
+    secDatasets({ gate }).map((provider) => ({ ...provider, plugin: name })),
   ), 'sec:datasets');
 }

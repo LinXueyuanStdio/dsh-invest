@@ -2,7 +2,7 @@ import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
 import { LINEAR_MARKET, upstreamTickerOf } from '../shared/market.ts';
 import { FUTURES_BASE, FUTURES_TESTNET_BASE } from '../shared/descriptor.ts';
 import { symbolFiltersOf } from './binance-rest.ts';
-import { readJson } from './premium-index.ts';
+import { readJson } from './dataset-http.ts';
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid Binance market record');

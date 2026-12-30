@@ -7,7 +7,8 @@
  * @module dsh-invest-provider-binance/host/top-tickers
  */
 
-import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
+import { readJson } from './dataset-http.ts';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 
 /** dataset id。 */
@@ -123,20 +124,11 @@ export function createTopTickersDataset(
         throw failure('bad-args', 'sort 只能是 gainers / losers / volume');
       }
       const sort: TopSort = rawSort ?? 'gainers';
-      let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
-      try {
-        response = await ctx.port.fetchJson(`${origin}/api/v3/ticker/24hr`);
-      } catch (error) {
-        throw failure('upstream-error', `Binance 24h ticker 请求失败：${error instanceof Error ? error.message : String(error)}`);
-      }
-      if (response.status === 429) throw failure('rate-limited', 'Binance 24h ticker 被限速（HTTP 429）。');
-      if (response.status < 200 || response.status >= 300) {
-        throw failure('upstream-error', `Binance 24h ticker 返回 HTTP ${String(response.status)}。`);
-      }
-      if (!Array.isArray(response.body)) {
+      const body = await readJson(ctx.port, `${origin}/api/v3/ticker/24hr`);
+      if (!Array.isArray(body)) {
         throw failure('upstream-error', 'Binance 24h ticker 返回的不是数组。');
       }
-      const sorted = topTickersOf(response.body)
+      const sorted = topTickersOf(body)
         .sort((left, right) => (sort === 'volume'
           ? (right.volume24h ?? 0) - (left.volume24h ?? 0)
           : (sort === 'losers' ? 1 : -1) * (left.changePct24h - right.changePct24h)))

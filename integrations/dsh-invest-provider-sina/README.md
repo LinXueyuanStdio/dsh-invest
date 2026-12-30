@@ -12,7 +12,7 @@
 
 把**新浪财经的全球行情快照**注册进核心 `dsh-invest` 的发现页数据面。
 
-装上它，宿主多出一个可订阅的 dataset：
+装上它后，可通过 `market:global` 场景订阅以下快照。
 
 ```text
 dataset:  sina:global   （上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦特 / 纽约金）
@@ -39,11 +39,8 @@ venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / 
 `GlobalFuturesService.getGlobalFuturesDailyKLine`；上游只有日线，周/月由本包从
 日线聚合。行情页的期货/黄金详情靠它画图，快照仍走 dataset。
 
-卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
-
-首页的「全球机会」卡（`tencent:global`，组件在 `dsh-invest-provider-tencent-finance`
-的浏览器半）消费这条 dataset：卡片的宿主元数据把 dataset 指向 `sina:global`
-且**不带参数**，所以界面上七个资产的数据口径全部来自本包，不是腾讯。
+首页「全球机会」由 `dsh-invest-home` 渲染，订阅行情插件声明的 `market:global` 场景。
+新浪和腾讯都可提供整帧，实际来源见 `source`。卸载本包后，仍可选用已安装的腾讯源。
 
 ## 它接什么、不接什么
 
@@ -57,14 +54,8 @@ history 切面用，不进 dataset。
 一段 base64 块注释。本包按 `binary: true` 取字节、自己按「第一个 `{` 到配平处」截，
 所以不依赖上游把文件写成合法 JSON。
 
-**不接**：新浪的板块目录、HTML 页面、个股公告页。它们是 GBK，而宿主的出站口
-（`host/feed/index.ts`）把响应体一律按 UTF-8 解码 —— 中文名必然是乱码。数值是
-ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UTF-8 JSON。
-
-**为什么整张卡只用一个源**：腾讯的 `qt.gtimg.cn` 能取恒生/纳指/布伦特/纽约金，
-但取不到 KOSPI/日经（实测返回 `pv_none_match`）。如果五个走腾讯、两个走新浪，
-同一张卡里两个数字的口径可能不一致（实测两边给纳指的值差很多）。所以七个资产
-全部走新浪。
+**覆盖差异**　新浪可覆盖全部七个资产，腾讯可覆盖其中五个。每帧只使用同一个源，
+缺失项放在 `unavailable`，页面按资产 ID 显示相应的缺失状态。
 
 ## 复权因子（`sina:adjust-factor`）
 
@@ -128,9 +119,7 @@ ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UT
 没有参数。任何 `params` 都会得到 `bad-args` —— 这个 dataset 的身份就是
 「七个固定资产」，让调用方传 `symbols` 会把它变成第二个报价接口。
 
-订阅方因此必须把 `params` 留空：首页 seed 里旧的 `{ limit: 20 }` 是给
-`tencent:global` 那个占位 id 写的；「全球机会」卡注册时换了 dataset id，也**不声明
-参数**，订阅的才是这条无参数的快照。
+订阅 `market:global` 时传空参数 `{}`。
 
 ## 失败语义
 
@@ -139,7 +128,8 @@ ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UT
 | 响应里没有 `hq_str_` 行 | `upstream-error`（**不**当空表） |
 | 有行但**所有**资产都解析失败 | `upstream-error`（接口结构变了） |
 | 部分资产缺失/坏行 | `quotes` + `unavailable`（200，部分可用） |
-| HTTP 非 2xx / 网络失败 | `upstream-error` |
+| HTTP 429 | `rate-limited`，指数成分 JSON 接口被限流时不再尝试分页入口 |
+| 其它 HTTP 非 2xx / 网络失败 | `upstream-error` |
 | 带任何参数 | `bad-args` |
 
 ## 数据完整性

@@ -1,9 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import type { DatasetReadContext } from 'dsh-invest';
-import { createPremiumIndexDataset } from '../src/host/premium-index.ts';
+import { createPremiumIndexDataset, validatePremium } from '../src/host/premium-index.ts';
 import { premiumDataOf, premiumFactsOf, premiumTickerOf } from '../src/client/premium-data.ts';
 
 describe('premium dataset seam', () => {
+  it('交易场景只接收非空合约与正、有限的两种价格', () => {
+    const quote = { ticker: 'BTCUSDT', markPrice: 50_000, last: 50_010 };
+    expect(validatePremium(quote)).toBe(true);
+    expect(validatePremium({ ticker: 'BTCUSDT' })).not.toBe(true);
+    expect(validatePremium({ ...quote, markPrice: Infinity })).not.toBe(true);
+    expect(validatePremium({ ...quote, last: -1 })).not.toBe(true);
+  });
+
+  it.each([
+    [{}, {}],
+    [{ markPrice: '0' }, { price: '1' }],
+    [{ markPrice: '1' }, { symbol: 'ETHUSDT', price: '10' }],
+  ])('标记价或最新价缺失、非法或错配时拒绝整帧 %#', async (mark, last) => {
+    const port = { fetchJson: async (url: string) => ({
+      status: 200, body: url.includes('premiumIndex') ? mark : last,
+    }) };
+    await expect(createPremiumIndexDataset().read({
+      params: { ticker: 'BTCUSDT' }, port, signal: new AbortController().signal,
+    })).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('币本位的标记价与最新成交价从各自的 DAPI 数组按合约代码匹配', async () => {
     const urls: string[] = [];
     const ctx = {

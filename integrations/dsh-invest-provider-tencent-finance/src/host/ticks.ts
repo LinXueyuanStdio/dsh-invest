@@ -19,6 +19,7 @@
  */
 
 import type { DetailPorts } from 'dsh-invest';
+import { httpStatusError } from './catalog.ts';
 
 const TICK_URL = 'https://web.ifzq.gtimg.cn/appstock/app/dealinfo/getMingxiV2';
 
@@ -170,9 +171,8 @@ async function readBatch(
     ? `code=${symbol}&limit=${TICK_BATCH}&direction=1`
     : `code=${symbol}&limit=${TICK_BATCH}&direction=1&id=${cursor}`;
   const response = await ports.fetchJson(`${TICK_URL}?${query}`, { headers: { 'user-agent': UA } });
-  if (response.status === 429) throw new Error('腾讯逐笔被限速');
   if (response.status < 200 || response.status >= 300) {
-    throw new Error(`腾讯逐笔返回 HTTP ${response.status}`);
+    throw httpStatusError(response.status, '腾讯逐笔');
   }
   return parseTickBatch(response.body, symbol);
 }

@@ -73,6 +73,7 @@ export interface CatalogPage {
 /** 带 HTTP 状态码的错误;分类器靠它区分限速与坏响应。 */
 export interface StatusError extends Error {
   readonly status: number;
+  readonly code?: 'rate-limited';
 }
 
 /**
@@ -82,9 +83,11 @@ export interface StatusError extends Error {
  * @returns 带 `status` 的 Error。
  */
 export function httpStatusError(status: number, what: string): StatusError {
-  const error = new Error(`${what}返回 HTTP ${status}。`) as StatusError & { status: number };
-  error.status = status;
-  return error;
+  const reason = status === 429 ? '被限速' : '返回';
+  return Object.assign(new Error(`${what}${reason} HTTP ${status}。`), {
+    status,
+    ...(status === 429 ? { code: 'rate-limited' as const } : {}),
+  });
 }
 
 /**
@@ -297,6 +300,7 @@ async function fetchPage(
       }
       return parseCatalogPage(response.body, endpoint.defaultStockType);
     } catch (error) {
+      if (statusOf(error) === 429) throw error;
       failure = error;
     }
   }
@@ -346,7 +350,13 @@ async function fetchPaged(
         const index = next;
         next += 1;
         if (index >= offsets.length) return;
-        results[index] = await fetchPage(http, offsets[index]!, pageSize, base, endpoint);
+        try {
+          results[index] = await fetchPage(http, offsets[index]!, pageSize, base, endpoint);
+        } catch (error) {
+          // 目录已无法完整返回，让其余在途 worker 完成本页后停止取新页。
+          next = offsets.length;
+          throw error;
+        }
       }
     };
     await Promise.all(Array.from(

@@ -51,7 +51,8 @@ import { binanceManifests } from './shared/manifest.ts';
 import { createBinancePrivateStream } from './host/private-stream.ts';
 import { longShort, supportsRatio } from './host/long-short.ts';
 import { BINANCE_TOP_TICKERS_DATASET, createTopTickersDataset, supportsRanking } from './host/top-tickers.ts';
-import { BINANCE_PREMIUM_DATASET, createPremiumIndexDataset } from './host/premium-index.ts';
+import { createDatasetGate } from './host/dataset-http.ts';
+import { BINANCE_PREMIUM_DATASET, createPremiumIndexDataset, validatePremium } from './host/premium-index.ts';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
 function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
@@ -482,7 +483,7 @@ export function apply(ctx: InvestHostCtx): void {
       { ...usdmSettlements, plugin: PLUGIN_NAME },
       { ...usdmMarketDataset(false), plugin: PLUGIN_NAME },
       { ...usdmMarketDataset(true), plugin: PLUGIN_NAME },
-    ]);
+    ].map(createDatasetGate()));
   }, 'binance:datasets');
 
   if (typeof ctx.invest.provideScene === 'function' && typeof ctx.invest.provideSceneBinding === 'function') {
@@ -490,7 +491,7 @@ export function apply(ctx: InvestHostCtx): void {
     ctx.effect(() => ctx.invest.provideScene({
       id: scene, version: 1, minIntervalMs: 2_000,
       title: { zh: '币安永续资金费率与标记价', en: 'Binance perpetual funding and mark price' },
-      validate: data => !!data && typeof data === 'object' && 'ticker' in data && typeof data.ticker === 'string' || 'Expected ticker',
+      validate: validatePremium,
     }), 'binance:premium-scene');
     ctx.effect(() => ctx.invest.provideSceneBinding({
       scene, source: BINANCE_PREMIUM_DATASET, plugin: PLUGIN_NAME, sceneVersion: 1,

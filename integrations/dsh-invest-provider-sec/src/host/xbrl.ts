@@ -11,7 +11,8 @@
  * @module dsh-invest-provider-sec/host/xbrl
  */
 
-import type { DatasetProvider, DatasetReadContext, DetailFetchJson, EgressPort } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
+import { createSecGate, type SecGate } from './gate.ts';
 import { REQUEST_HEADERS, XBRL_BASE } from '../shared/descriptor.ts';
 import {
   XBRL_CACHE_TTL_MS,
@@ -214,6 +215,7 @@ function classifyDatasetError(
 
 /** 造 dataset 的入参。 */
 export interface SecDatasetOptions {
+  readonly gate?: SecGate;
   /** 出站可注入（测试）；缺省用 `ctx.port.fetchJson`。 */
   readonly fetch?: EgressPort['fetchJson'];
   /** companyconcept 端点根（测试/镜像）。 */
@@ -228,6 +230,7 @@ export interface SecDatasetOptions {
  * @returns 单元素 dataset 列表。
  */
 export function secDatasets(options: SecDatasetOptions = {}): readonly DatasetProvider[] {
+  const gate = options.gate ?? createSecGate();
   const base = options.base ?? XBRL_BASE;
 
   const dataset: DatasetProvider = {
@@ -251,9 +254,12 @@ export function secDatasets(options: SecDatasetOptions = {}): readonly DatasetPr
 
     async read(ctx: DatasetReadContext): Promise<XbrlPayload> {
       const params = paramsOf(ctx.params);
-      const outbound: DetailFetchJson = options.fetch ?? ctx.port.fetchJson;
+      const outbound = gate(options.fetch ?? ctx.port.fetchJson, ctx.signal);
 
       const lookup = await resolveCik(params.symbol, outbound, options.tickersUrl);
+      if (lookup.kind === 'rate-limited') {
+        throw new DatasetError('rate-limited', 'SEC 代码表限速（HTTP 429），请稍后再读。');
+      }
       if (lookup.kind === 'failed') {
         throw new DatasetError('upstream-error', 'SEC 代码表读取失败，请重试。');
       }

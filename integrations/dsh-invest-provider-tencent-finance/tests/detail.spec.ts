@@ -1,8 +1,11 @@
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { resetKlineHostsForTests } from '../src/host/kline-hosts.ts';
 import type { DetailFetchJson, DetailPorts } from 'dsh-invest';
 import { NAME_CACHE_LIMIT, tencentQuoteReader } from '../src/host/detail.ts';
 
 const ASOF = Date.parse('2026-11-05T14:32:05+08:00');
+
+afterEach(resetKlineHostsForTests);
 
 function quote(overrides: Record<number, string> = {}): string[] {
   const values = Array.from({ length: 88 }, () => '');

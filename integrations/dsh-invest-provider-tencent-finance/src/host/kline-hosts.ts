@@ -21,6 +21,8 @@ const HOST_BLOCKED = new Set([403, 412, 501]);
 
 /** 端点族 → 最近一次成功的主机。 */
 const preferred = new Map<string, string>();
+// 三个入口是同一服务，429 后不能利用另一主机绕过冷却。
+let blockedUntil = 0;
 
 /** 一次出站读取(与核心 `FetchJson` 的最小交集)。 */
 export type KlineHttp = (url: string) => Promise<{ status: number; body: unknown }>;
@@ -34,6 +36,7 @@ export interface HostedResponse {
 /** 测试之间清掉主机偏好。 */
 export function resetKlineHostsForTests(): void {
   preferred.clear();
+  blockedUntil = 0;
 }
 
 /**
@@ -66,12 +69,15 @@ export async function fetchWithHostFallback(
   urlOf: (host: string) => string,
 ): Promise<HostedResponse> {
   const hosts = candidatesOf(base, family);
+  const production = PRODUCTION_HOSTS.includes(base);
   let lastBlocked: HostedResponse | undefined;
   let lastError: unknown;
   for (let index = 0; index < hosts.length; index += 1) {
+    if (production && Date.now() < blockedUntil) return { status: 429, body: null };
     const host = hosts[index]!;
     try {
       const response = await http(urlOf(host));
+      if (production && response.status === 429) blockedUntil = Date.now() + 30_000;
       if (response.status >= 200 && response.status < 300) {
         preferred.set(family, host);
         return response;
@@ -80,6 +86,10 @@ export async function fetchWithHostFallback(
       const canRetry = HOST_BLOCKED.has(response.status) && index < hosts.length - 1;
       if (!canRetry) return response;
     } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'rate-limited') {
+        return { status: 429, body: null };
+      }
+      if (error instanceof Error && error.name === 'AbortError') throw error;
       lastError = error;
       // 网络错误也值得换一台(分钟端点在备用主机上会 301 到一台 TLS 握手失败的主机)。
       if (index === hosts.length - 1) throw error;
