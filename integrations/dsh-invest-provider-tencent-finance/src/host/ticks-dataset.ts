@@ -18,6 +18,7 @@ import {
   TICKS_MAX_PAGES,
   TICKS_MIN_INTERVAL_MS,
   TICKS_OVERLAP,
+  TICKS_PAYLOAD_MAX_BYTES,
   type TickRow,
   type TicksPayload,
 } from '../shared/ticks-dataset.ts';
@@ -54,15 +55,20 @@ function limitOf(params: Readonly<Record<string, unknown>> | undefined): number 
   return limit;
 }
 
-/** 把接缝处找到的那一笔之后切掉（两侧都保留它）。 */
-function stitch(older: readonly TencentTick[], head: TencentTick): readonly TencentTick[] {
-  const key = tickKey(head);
+/** 同秒、同价、同量可能重复，取与新页开头连续匹配最多的接缝。 */
+function stitch(older: readonly TencentTick[], newer: readonly TencentTick[]): readonly TencentTick[] {
+  const head = newer[0]!;
   let at = -1;
+  let longest = 0;
   for (let index = older.length - 1; index >= 0; index -= 1) {
-    const tick = older[index];
-    if (tick !== undefined && tickKey(tick) === key) {
+    if (older[index]!.clock < head.clock) break;
+    if (older[index]!.clock !== head.clock) continue;
+    let matched = 0;
+    while (index + matched < older.length && matched < newer.length
+      && tickKey(older[index + matched]!) === tickKey(newer[matched]!)) matched++;
+    if (matched > longest) {
       at = index;
-      break;
+      longest = matched;
     }
   }
   if (at >= 0) return older.slice(0, at);
@@ -97,9 +103,7 @@ export async function readDayTicks(
   let firstSeq = rows[0]?.seq ?? 0;
   let pages = 1;
   let complete = firstSeq === 0;
-  while (!complete && pages < TICKS_MAX_PAGES) {
-    const head = rows[0];
-    if (head === undefined) break;
+  while (rows.length < limit && !complete && pages < TICKS_MAX_PAGES) {
     signal?.throwIfAborted();
     const older = await reader.readBefore(ports, symbol, firstSeq + TICKS_OVERLAP);
     pages += 1;
@@ -107,7 +111,7 @@ export async function readDayTicks(
     if (older.day !== day) {
       throw new DatasetError('upstream-error', `腾讯逐笔 ${symbol} 取数期间交易日从 ${day} 变成 ${older.day}`);
     }
-    const prefix = stitch(older.ticks, head);
+    const prefix = stitch(older.ticks, rows);
     if (prefix.length === 0) break;
     rows = [...prefix, ...rows];
     firstSeq = prefix[0]?.seq ?? firstSeq;
@@ -138,11 +142,14 @@ export function ticksProvider(options: { readonly reader?: TencentTickReader } =
     id: TICKS_DATASET,
     title: { zh: '当日逐笔', en: 'Intraday ticks' },
     description: {
-      zh: '最近一个交易日的全部分笔（约 3 秒一笔，价/手/元/方向）；从最新往前翻到当日第一笔，盘中调用可能不完整',
-      en: 'All trade prints of the latest trading day (about one per 3 seconds); paged back to the first print, may be incomplete intraday',
+      zh: '最近一个交易日的分笔（约 3 秒一笔，价/手/元/方向），从最新往前取到指定笔数或当日第一笔',
+      en: 'Latest trading day prints (about one per 3 seconds), paged back to the requested count or first print',
     },
     minIntervalMs: TICKS_MIN_INTERVAL_MS,
     cacheTtlMs: TICKS_CACHE_TTL_MS,
+    // 宿主默认突发 10 次、每秒补 5 次，最大窗口仅等待额度就约需 18 秒。
+    readTimeoutMs: 30_000,
+    maxBytes: TICKS_PAYLOAD_MAX_BYTES,
     params: {
       symbol: { type: 'string', description: 'A 股代码或腾讯写法（600519 / sh600519）；北交所与指数不支持' },
       limit: { type: 'number', description: `${TICKS_LIMIT_MIN}–${TICKS_LIMIT_MAX}，缺省 ${TICKS_DEFAULT_LIMIT}` },
