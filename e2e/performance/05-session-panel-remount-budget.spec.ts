@@ -77,6 +77,24 @@ test.skip(process.env.DSH_E2E_SCRIPTED_MODEL !== '1', '需要脚本化模型（D
 
 test('会话面板：反复停靠/卸载的资源账单', async ({ page }, testInfo) => {
   test.setTimeout(900_000);
+  // 自选首帧失败会退回 HTTP，释放一条报价订阅。等这次选择完成再测重建，
+  // 避免把上游响应速度算进停靠/卸载的订阅变化。交易分区只有 BTC。
+  let watchQuotesSettled = false;
+  page.on('websocket', (socket) => {
+    if (!socket.url().includes('/dsh-invest/mux')) return;
+    let watchId: string | undefined;
+    socket.on('framesent', ({ payload }) => {
+      if (watchQuotesSettled) return;
+      const msg = JSON.parse(payload.toString());
+      if (msg.ch === 'sub' && msg.kind === 'quotes'
+        && msg.key?.rows?.some((row: { ticker: string }) => row.ticker === 'ETH/USDT')) watchId = msg.id;
+    });
+    socket.on('framereceived', ({ payload }) => {
+      if (!watchId || watchQuotesSettled) return;
+      const msg = JSON.parse(payload.toString());
+      if (msg.id === watchId && (msg.ch === 'frame' || msg.ch === 'err')) watchQuotesSettled = true;
+    });
+  });
   const cdp: Cdp = await openCdp(page);
   await installLongTasks(page);
   const ledger = new NetworkLedger(cdp);
@@ -154,6 +172,7 @@ test('会话面板：反复停靠/卸载的资源账单', async ({ page }, testI
   await expect(page.locator(WATCH).getByTestId('watchlist-panel-row').first()).toContainText('BTC/USDT', { timeout: 30_000 });
   await expect(page.locator(TRADING).getByTestId('session-trading-panel')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(TRADING).getByTestId('session-trading-positions')).toContainText(/BTC\s*\/\s*USDT/, { timeout: 30_000 });
+  await expect.poll(() => watchQuotesSettled, { timeout: 60_000 }).toBe(true);
   await ledger.settle();
   await page.waitForTimeout(1_000);
 
