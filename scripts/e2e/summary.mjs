@@ -79,7 +79,7 @@ if (summary === undefined) {
   const failed = tests.filter((test) => test.outcome === 'failed');
   const flaky = tests.filter((test) => test.outcome === 'flaky');
   const statusText = summary.status === 'passed' && counts.failed === 0 && errors.length === 0
-    ? '通过'
+    ? (counts.total > 0 && counts.skipped === counts.total ? '全部跳过' : '通过')
     : summary.status === 'timedout' ? '超时'
       : summary.status === 'interrupted' ? '中断'
         : '失败';
@@ -100,6 +100,14 @@ if (summary === undefined) {
     lines.push(`${link('打开静态报告', staticUrl)}（截图已压缩，trace 留在 Actions artifact）`, '');
   }
 
+  const offline = tests.filter(test => test.outcome === 'skipped' && test.unavailable);
+  if (offline.length) {
+    lines.push(`### 远程服务不可用（跳过 ${offline.length} 条）`, '');
+    for (const test of offline) {
+      lines.push(`- ${inline(test.title)} · ${inline(test.unavailable)}`);
+    }
+    lines.push('');
+  }
   if (failed.length > 0) {
     lines.push(`### 失败用例（${failed.length}）`, '');
     for (const test of failed) {

@@ -1,6 +1,44 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { restriction } from '../../e2e/support/upstream.ts';
+import { createAvailability } from '../../e2e/support/availability.ts';
+
+test('未声明依赖不探测，同服务并发复用，现货和合约独立，失败缓存到期再探测', async () => {
+  let now = 0;
+  const calls = [];
+  const check = createAvailability(async service => {
+    calls.push(service);
+    if (service === 'linearData' && now === 0) return 451;
+    return service === 'spotStream' ? 101 : 200;
+  }, () => now);
+  assert.deepEqual(calls, []);
+  const results = await Promise.all([check('linearData'), check('linearData'), check('spotData'), check('spotStream')]);
+  assert.match(results[0], /fapi\.binance\.com.*451/);
+  assert.deepEqual(results.slice(1), [results[0], undefined, undefined]);
+  assert.deepEqual(calls, ['linearData', 'spotData', 'spotStream']);
+  now += 60_001;
+  assert.equal(await check('linearData'), undefined);
+});
+
+test('网络错误复查一次，恢复则继续；明确失败只暴露分类', async () => {
+  let attempts = 0;
+  const check = createAvailability(async service => {
+    if (++attempts === 2 && service === 'spotData') return 200;
+    throw new TypeError('fetch failed', { cause: Object.assign(new Error('private'), { code: 'ETIMEDOUT' }) });
+  });
+  assert.equal(await check('spotData'), undefined);
+  assert.equal(await check('linearBook'), 'linearBook (fstream.binance.com) ETIMEDOUT ×2');
+  assert.equal(attempts, 4);
+});
+
+test('错误路径、协议异常、未知异常和 TLS 校验失败不能归为远程不可用', async () => {
+  for (const status of [200, 301, 400, 401, 404, 410]) {
+    await assert.rejects(createAvailability(async () => status)('inverseBook'), /HTTP/);
+  }
+  for (const error of [new SyntaxError('invalid JSON'), new Error('unknown'), Object.assign(new Error(), { code: 'CERT_HAS_EXPIRED' })]) {
+    await assert.rejects(createAvailability(async () => { throw error; })('spotArchive'), error);
+  }
+});
 
 test('本地退避、排队、凭据配置和协议错误不能作为上游限制跳过', () => {
   for (const message of [

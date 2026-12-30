@@ -1,4 +1,11 @@
 import { test } from '@playwright/test';
+import { unavailable, type Service } from './availability.ts';
+
+/** 仅真实依赖这些服务的故事在操作前调用。任何产品断言失败都不会触发跳过。 */
+export async function requireServices(...services: Service[]): Promise<void> {
+  const failures = (await Promise.all(services.map(unavailable))).filter(Boolean);
+  if (failures.length) test.skip(true, `公开服务不可达 ${failures.join(', ')}`);
+}
 
 interface Failure {
   readonly code?: string;

@@ -409,6 +409,9 @@ jobs:
         with:
           platform: linux
 
+      - name: 验证上游探测与跳过条件
+        run: node --test scripts/e2e/upstream.test.mjs
+
       # 顺序同根 `check:all`：build:all 已经按依赖排好，别改成并行 —— 子插件的
       # 浏览器半在构建期会 resolve 上游包的导出（例如 tencent 的 client 要读
       # dsh-invest-home/card-id），顺序错了会直接构建失败。

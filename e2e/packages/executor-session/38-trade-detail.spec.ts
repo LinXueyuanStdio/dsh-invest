@@ -5,9 +5,9 @@
  * 账户账本和账户市值卡 → 账户市值卡的区间变化从「所有账户都报过快照」那一刻起算
  * （不是从 0 跳上来）→ 展开账户菜单切到永续账户 → 切 1 日区间 → 深色与窄栏。
  *
- * 这里用 JSONL 会话，不连交易所：要钉的是「视图/权益订阅给出的字段有没有被画出来」。
+ * 账户展示用 JSONL 会话。永续下单和盘口操作通过宿主订阅真实深度。
  */
-import { streamPerpBook } from '../../support/perp-book.ts';
+import { requireServices } from '../../support/upstream.ts';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -659,15 +659,27 @@ test.describe('执行会话触屏布局', () => {
 
   test('币本位永续按张换算，并提交独立触发来源的保护单', async ({ page }, testInfo) => {
     test.setTimeout(140_000);
-    await streamPerpBook(page, true);
+    await requireServices('inverseData', 'inverseBook');
     await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-coinm-layout'), 'Coin paper', 'BTC/USD:BTC');
-    await createExecutorSession(page, 'Coin paper', 'human-approval', { executorId: 'paper:binance:inverse-btc', cash: '1' }, strategy);
-    await startExecutorSession(page);
-    const ticket = await openDockTicket(page);
+    const [formResponse, ticket] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname.endsWith('/order-form') && url.searchParams.get('ticker') === 'BTC/USD:BTC';
+      }, { timeout: 120_000 }),
+      (async () => {
+        await createExecutorSession(page, 'Coin paper', 'human-approval', { executorId: 'paper:binance:inverse-btc', cash: '1' }, strategy);
+        await startExecutorSession(page);
+        return openDockTicket(page);
+      })(),
+    ]);
     await page.setViewportSize({ width: 390, height: 850 });
     await expect(ticket.locator('[data-ticket-product]')).toContainText('BTC');
     await expect(ticket.locator('[data-ob-price]').first()).toBeVisible();
+    expect(formResponse.ok()).toBe(true);
+    const { form } = await formResponse.json();
+    const tick = Number(form.price.tick);
+    expect(tick).toBeGreaterThan(0);
     await expect(ticket.locator('[data-ticket-face-value]')).toContainText('100 USD');
     const qty = ticket.locator('[data-ticket-qty]');
     const units = ticket.locator('[data-ticket-unit]');
@@ -710,12 +722,25 @@ test.describe('执行会话触屏布局', () => {
     await page.locator('[data-session-shell]').screenshot({ path: testInfo.outputPath('coinm-ticket.png') });
     await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.locator('[data-session-shell]').screenshot({ path: testInfo.outputPath('coinm-protection.png') });
+    // 只读记录点击当帧的卖一，避免网络往返期间盘口变化。
+    const reference = await submit.evaluateHandle(button => {
+      const snapshot = { ask: 0 };
+      button.addEventListener('click', () => {
+        const rows = button.closest('[data-ticket]')!.querySelectorAll('[data-ob-asks] [data-ob-price]');
+        snapshot.ask = Number(rows[rows.length - 1]!.textContent!.replaceAll(',', ''));
+      }, { capture: true, once: true });
+      return snapshot;
+    });
     const action = page.waitForRequest(req => req.method() === 'POST' && req.url().includes('/actions'));
     await submit.click();
+    const { ask } = await reference.jsonValue();
+    await reference.dispose();
+    expect(ask).toBeGreaterThan(0);
+    const price = String(Number((Math.floor(Math.round(ask / tick) * 1005 / 1000) * tick).toPrecision(15)));
     expect((await action).postDataJSON().args).toMatchObject({
-      qty: '2', side: 'buy', type: 'limit', price: '50250', timeInForce: 'IOC',
+      qty: '2', side: 'buy', type: 'limit', price, timeInForce: 'IOC',
       protection: {
-        slippage: { unit: 'percent', value: 0.5, reference: 50000 },
+        slippage: { unit: 'percent', value: 0.5, reference: ask },
         takeProfit: { price: tp, source: 'last' }, stopLoss: { price: sl, source: 'mark' },
       },
     });
@@ -723,9 +748,9 @@ test.describe('执行会话触屏布局', () => {
 
   test('横屏下永续票据的双向下单区随表单滚动', async ({ page }, testInfo) => {
     test.setTimeout(160_000);
-    await streamPerpBook(page);
+    await requireServices('linearData', 'linearBook');
     await openTrading(page);
-    const strategy = await createStrategy(page, unique('e2e-perp-layout'), 'Perp paper');
+    const strategy = await createStrategy(page, unique('e2e-perp-layout'), 'Perp paper', 'BTC/USDT:USDT');
     await createExecutorSession(page, 'Perp paper', 'human-approval', { executorId: 'paper:binance:linear-usdt', cash: '10000' }, strategy);
     await startExecutorSession(page);
     const ticket = await openDockTicket(page);

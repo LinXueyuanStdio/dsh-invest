@@ -30,6 +30,20 @@ e2e/
 `packages/core/ui/` 是核心插件详情页（通用/回放/代理分组、外部链接）与首页搜索面板的
 价格/走势，它不在任何其它套件的目录下，所以单独登记成 `packages-core-ui`。
 
+## 真实行情与跳过条件
+
+需要 Binance 公网行情的用例在操作前调用 [requireServices](./support/upstream.ts)，
+例如现货 K 线用 `await requireServices('spotData')`，纸面撮合还要 `spotStream`。
+provider 故事在 `services` 声明。现货、U 本位和币本位各自检查 REST、所需的
+WebSocket 握手或历史归档。空态、布局、语法检查等纯功能用例不调用探针。
+同一故事里能独立运行的功能和行情断言分开写。
+
+[探针](./support/availability.ts)直连公开端点。单次最多 8 秒，网络错误复查一次，
+同一 worker 内复用结果 60 秒。仅明确的连接故障、服务限制或网关不可用允许跳过。
+CI 摘要列出用例、服务和原因。TLS 校验失败、错误路径、无效响应和探测通过后的
+产品错误均应报错。不要用宿主报错、空数据或断言超时推断网络不可达。
+探针的离线单测用 `node --test scripts/e2e/upstream.test.mjs` 运行。
+
 ## 套件
 
 套件 id 就是目录相对 `e2e/` 的路径，把 `/` 换成 `-`（例：`packages/core/mux` →

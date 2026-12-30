@@ -1,8 +1,9 @@
 /**
  * 用户故事：在真实图表页打开 Pine 面板，写策略、运行、看历史、打开结果视图。
  */
+import { requireServices } from '../../support/upstream.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { isBarsUrl, openChartSlug, openChartTabs, seedPlainChart } from '../../support/chart.ts';
+import { openChartSlug, openChartTabs, seedPlainChart } from '../../support/chart.ts';
 import { openVelaPanel } from '../../support/vela-panels.ts';
 
 function openPinePanel(page: Page): Promise<Locator> {
@@ -29,12 +30,11 @@ const STRATEGY = [
 test.describe('US-15 Pine 面板', () => {
   test('写策略、运行、历史、结果视图、新建与关闭标签', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    await requireServices('spotData');
     await page.setViewportSize({ width: 1440, height: 900 });
     const slug = 'pine-editor-e2e';
     await seedPlainChart(slug);
-    const bars = page.waitForResponse((response) => isBarsUrl(response.url()), { timeout: 45_000 }).catch(() => undefined);
     await openChartSlug(page, slug);
-    await bars;
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
 
     const panel = await openPinePanel(page);
@@ -150,7 +150,7 @@ test.describe('US-15 Pine 面板', () => {
     }
     await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 120_000 });
     await expect(panel.getByTestId('pine-history-row').first()).toContainText(/%/);
-    await panel.getByTestId('pine-history-row').first().evaluate((node) => (node as HTMLElement).click());
+    await panel.getByTestId('pine-history-row').first().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(4);
     await panel.locator('[data-pp="back"]').click();
@@ -236,7 +236,7 @@ test.describe('US-15 Pine 面板', () => {
     await expect(history.first()).toContainText(/%/);
     await page.screenshot({ path: testInfo.outputPath('pine-panel-history.png'), fullPage: true });
 
-    await history.first().evaluate((node) => (node as HTMLElement).click());
+    await history.first().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await expect(panel).toContainText(/Overview|概览/);
     await expect(panel).toContainText(/Trades|成交/);

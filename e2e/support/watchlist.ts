@@ -271,8 +271,6 @@ export async function cellColors(page: Page, columnId: string, row: number): Pro
  * 从「点 tab 条上的自选股」变成了「点导航组」。
  */
 export async function openWatchlist(page: Page): Promise<Locator> {
-  // 必须在首次导航之前装:源表是页面启动时读的,晚了只能吃到失败缓存。
-  await stubSources(page);
   await openChart(page);
   // 宿主的弹窗遮罩会盖住导航（首跑向导/公告）；先关掉再点。
   const mask = page.locator('[role="presentation"] [aria-hidden="true"]').first();
@@ -350,44 +348,6 @@ export function quoteKeyOf(venue: string, ticker: string, market?: string): stri
   return `${venue.trim().toLowerCase()}\u0000${(market ?? '').trim().toLowerCase()}\u0000${ticker.trim()}`;
 }
 
-/** 已经装过 `/sources` 替身的页面。 */
-const stubbedSources = new WeakSet<Page>();
-
-/**
- * 给 `/sources` 兜一份最小数据源表。
- *
- * 宿主启动时一次投影全部 provider,任何一个抛错整条 `/sources` 就是 500;
- * 这条链只会让「添加标的」弹窗说“数据源读取失败”。手动入口只需要 binance /
- * tencent 的 venue 声明，兜底不改变被测行为。
- */
-export async function stubSources(page: Page): Promise<void> {
-  if (stubbedSources.has(page)) return;
-  stubbedSources.add(page);
-  await page.route('**/dsh-invest/sources*', async (route) => {
-    if (route.request().method() !== 'GET') {
-      await route.continue();
-      return;
-    }
-    // 真的源表能读到就原样放行；宿主启动期一个 provider 抛错时再兜底。
-    const response = await route.fetch();
-    if (response.ok()) {
-      await route.fulfill({ response });
-      return;
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        sources: [
-          { id: 'binance', label: { zh: '币安', en: 'Binance' }, order: 0, venue: { capabilities: { enumerate: true, stream: true, symbolInfo: true } } },
-          { id: 'tencent', label: { zh: '腾讯自选股', en: 'Tencent' }, order: 1, venue: { capabilities: { enumerate: true, stream: false, symbolInfo: true } } },
-          { id: 'eastmoney.sh.etf', label: { zh: '东财沪市 ETF', en: 'Eastmoney SH ETF' }, order: 2, venue: { capabilities: { enumerate: true, stream: false, symbolInfo: true } } },
-        ],
-      }),
-    });
-  });
-}
-
 /**
  * 通过「Add by symbol」手动输入加入一只票，并等到读屏表出现这一行。
  *
@@ -396,7 +356,6 @@ export async function stubSources(page: Page): Promise<void> {
  * 文本，传 `/600519|贵州茅台/` 这类名字或代码都能命中。
  */
 export async function addSymbol(page: Page, symbol: string, match?: RegExp): Promise<void> {
-  await stubSources(page);
   const panel = surface(page);
   await panel.getByTestId('batch-add-button').click();
   const dialog = page.getByTestId('batch-dialog');

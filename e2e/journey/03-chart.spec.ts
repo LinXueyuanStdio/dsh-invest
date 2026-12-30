@@ -7,11 +7,13 @@
  * 文档落盘由 `e2e/packages/chart` 覆盖：那条需要等 4h 数据回来才触发 `onMarketChange`，
  * 放在新用户路径里会被上游行情拖成假失败。
  */
+import { requireServices } from '../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 import { openChart } from '../support/trading.ts';
 
 test.describe('US-43 看盘', () => {
   test('K 线画出来，切周期后图上跟着换', async ({ page }, testInfo) => {
+    await requireServices('spotData');
     const root = await openChart(page);
     await expect(root).toBeVisible({ timeout: 30_000 });
     await expect(root.locator('canvas').first()).toBeVisible({ timeout: 30_000 });

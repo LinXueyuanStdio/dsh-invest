@@ -26,6 +26,7 @@ interface SummaryTest {
   line: number;
   project: string;
   outcome: 'passed' | 'failed' | 'skipped' | 'flaky';
+  unavailable?: string;
   attempts: number;
   durationMs: number;
   errors: string[];
@@ -98,6 +99,9 @@ export default class SummaryReporter implements Reporter {
       line: test.location.line,
       project: test.parent.project()?.name ?? '',
       outcome: status,
+      unavailable: test.results.at(-1)?.annotations.find(
+        item => item.type === 'skip' && item.description?.startsWith('公开服务不可达 '),
+      )?.description,
       attempts: Math.max(1, test.results.length),
       durationMs: test.results.reduce((sum, result) => sum + result.duration, 0),
       errors: test.results.flatMap((result) =>

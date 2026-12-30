@@ -84,7 +84,7 @@ export async function openInvest(page: Page): Promise<Locator> {
  * @param name - 策略名（同一次运行里必须唯一）。
  * @returns 策略名。
  */
-export async function createStrategyViaWizard(page: Page, name: string): Promise<string> {
+export async function createStrategyViaWizard(page: Page, name: string, ticker = 'BTC/USDT'): Promise<string> {
   await page.getByRole('button', { name: /New strategy|新建策略/ }).first().click();
   const disclaimer = page.locator('.dsh-invest-disclaimer');
   if (await disclaimer.isVisible().catch(() => false)) {
@@ -95,7 +95,7 @@ export async function createStrategyViaWizard(page: Page, name: string): Promise
   await expect(wizard).toBeVisible({ timeout: 20_000 });
 
   await page.getByTestId('wizard-choice-prompt').click();
-  await page.getByTestId('wizard-prompt').fill('只做 BTC/USDT；跌破 5 日线平仓。');
+  await page.getByTestId('wizard-prompt').fill('只做 ' + ticker + '；跌破 5 日线平仓。');
   // 名称和提示词同一步；提示词为纯中文时不会自动给出可用目录名。
   await page.getByTestId('wizard-name').fill(name);
   await page.getByTestId('wizard-next').click();
@@ -105,7 +105,7 @@ export async function createStrategyViaWizard(page: Page, name: string): Promise
 
   // 白名单是结构化标的：venue / ticker 分开填，再加一条 chip。
   await page.getByTestId('wizard-allowlist-venue').fill('binance');
-  await page.getByTestId('wizard-allowlist-ticker').fill('BTC/USDT');
+  await page.getByTestId('wizard-allowlist-ticker').fill(ticker);
   await page.getByTestId('wizard-allowlist-add').click();
   await page.getByTestId('wizard-next').click();
 

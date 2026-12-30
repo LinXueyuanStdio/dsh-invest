@@ -6,6 +6,7 @@
  * provider（WS 或 REST 回退），不再走已退场的 HTTP detail depth。
  * 「简况」保持空态 —— 加密没有公司 F10，provider 不实现 profile。
  */
+import { requireServices } from '../../support/upstream.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { dismissStartupGates, openChartTabs } from '../../support/chart.ts';
 import { clickTab, envelope, mockDetail, openDetail, shot } from '../../support/detail.ts';
@@ -58,6 +59,7 @@ async function seedBinanceSymbol(page: Page): Promise<void> {
 test.describe('US 标的详情 · Binance 加密盘口', () => {
   test('BTCUSDT 盘口 ready；provider 不可用时简况是空态', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    await requireServices('spotData');
     await mockDetail(page, 'news', envelope('news', { items: [] }), 200);
     await mockDetail(page, 'profile', {
       ok: false,

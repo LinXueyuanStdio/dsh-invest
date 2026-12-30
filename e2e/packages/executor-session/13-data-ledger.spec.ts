@@ -27,7 +27,8 @@
  * @module e2e/packages/executor-session/23-data-ledger
  */
 
-import { expect, request, test, type Locator, type Page } from '@playwright/test';
+import { requireServices } from '../../support/upstream.ts';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { enterTrading, openChart, passModalGates } from '../../support/trading.ts';
 
 /** 湖里这条台账属于哪个市场。 */
@@ -331,16 +332,7 @@ async function downloadsEntry(page: Page): Promise<Locator> {
 test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
   test('种下真数据后从管理页进台账：矩阵、缺口与覆盖率都是湖里的事实', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
-    // 与 run.mjs 的出站配置对齐，使用独立上下文，不携带宿主凭据。
-    const server = process.env.HTTP_PROXY ?? process.env.http_proxy;
-    const api = await request.newContext(server ? { proxy: { server } } : {});
-    try {
-      const probe = await api.get('https://dapi.binance.com/dapi/v1/ping', { timeout: 20_000 });
-      test.skip([403, 429, 451, 503].includes(probe.status()), `Binance COIN-M 连通性探针 HTTP ${probe.status()}`);
-      expect(probe.ok(), `Binance COIN-M ping HTTP ${probe.status()}`).toBe(true);
-    } finally {
-      await api.dispose();
-    }
+    await requireServices('inverseData');
     // ── 入口：右侧栏「投资」→ 图表 → 交易页 ────────────────────────────────
     await openChart(page);
     await passModalGates(page);

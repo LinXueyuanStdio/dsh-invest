@@ -8,6 +8,7 @@
  *
  * 断言只钉形状与数量，不钉某一刻的 BTC 价格；成交价由 paper 撮合给。
  */
+import { requireServices } from '../support/upstream.ts';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
@@ -24,6 +25,7 @@ interface SessionEvent {
 test.describe('US-52 真实用户 paper 交易过程', () => {
   test('从建策略到平仓复盘，纸面盘每一步都留下证据', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    await requireServices('spotData', 'spotStream');
     const name = `Journey Paper Trade ${unique('j12')}`;
 
     await test.step('进入策略页并新建策略', async () => {
@@ -130,8 +132,7 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       await position.locator('[data-pos-action="close"]').click();
       const closeTicket = page.locator('[data-ticket]');
       await expect(closeTicket).toHaveAttribute('data-side', 'sell', { timeout: 60_000 });
-      // 持仓入口会重新生成票据，明确选市价，避免默认限价在行情变化后挂单。
-      await closeTicket.locator('[data-ticket-type-option="market"]').click();
+      await expect(closeTicket.locator('[data-ticket-type="market"]')).toBeVisible();
       await expect(closeTicket.locator('[data-ticket-price]')).toHaveCount(0);
       // 票据的标的池是目录前 80 行，不含 BTC/USDT；平仓 seed 必须按持仓的标的落票。
       await expect(closeTicket.locator('[data-ticket-instrument-picker]')).toContainText('BTC/USDT');

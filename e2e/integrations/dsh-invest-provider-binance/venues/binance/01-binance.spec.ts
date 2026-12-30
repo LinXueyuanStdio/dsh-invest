@@ -9,6 +9,7 @@ import { runProviderStory, type ProviderStory } from '../../../../support/provid
 
 const story: ProviderStory = {
   id: 'binance',
+  services: ['spotData'],
   market: 'spot',
   name: 'Binance',
   query: 'ETH/USDT',

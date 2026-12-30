@@ -1,12 +1,12 @@
 /**
  * Pine 回测面板的多条真实用例：无输入策略、参数两次运行、指标运行记录、语法错误。
  */
+import { requireServices } from '../../support/upstream.ts';
 import { createHash } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { unzipSingle } from '../../../integrations/dsh-invest-provider-binance/src/host/binance-archive.ts';
-import { pineFetch } from '../../fixtures/pine-futures.mjs';
 import { hostAction } from '../../support/host-action.ts';
 import { openChartSlug, seedPlainChart } from '../../support/chart.ts';
 
@@ -191,6 +191,7 @@ test.describe('Pine 回测面板用例', () => {
 
   test('无输入策略:运行、历史、结果四个标签', async ({ page }, testInfo) => {
     test.setTimeout(720_000);
+    await requireServices('spotData');
     const panel = await openCase(page);
     await replaceSource(page, panel, SIMPLE_STRATEGY);
     await runTop(page, panel);
@@ -198,7 +199,7 @@ test.describe('Pine 回测面板用例', () => {
     const history = panel.getByTestId('pine-history-row');
     await expect(history.first()).toBeVisible({ timeout: 420_000 });
     await expect(panel.getByTestId('pine-status')).toContainText(/Run complete|运行完成/);
-    await history.first().evaluate((node) => (node as HTMLElement).click());
+    await history.first().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
 
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Performance|表现/ }).click();
@@ -214,6 +215,7 @@ test.describe('Pine 回测面板用例', () => {
 
   test('输入参数修改后两次运行:历史各留一条,结果快照区分', async ({ page }, testInfo) => {
     test.setTimeout(480_000);
+    await requireServices('spotData');
     const panel = await openCase(page);
     await replaceSource(page, panel, INPUT_STRATEGY);
     await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
@@ -231,7 +233,7 @@ test.describe('Pine 回测面板用例', () => {
     await runTop(page, panel);
     await expect(history).toHaveCount(2, { timeout: 240_000 });
 
-    await history.first().evaluate((node) => (node as HTMLElement).click());
+    await history.first().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Settings|设置/ }).click();
     const latestInputs = panel.locator('.dsh-invest-pine-card').filter({ hasText: /Input snapshot|输入快照/ });
@@ -239,7 +241,7 @@ test.describe('Pine 回测面板用例', () => {
     await page.screenshot({ path: testInfo.outputPath('pine-case-input-20.png'), fullPage: true });
 
     await panel.locator('[data-pp="back"]').click();
-    await history.last().evaluate((node) => (node as HTMLElement).click());
+    await history.last().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Settings|设置/ }).click();
     const olderInputs = panel.locator('.dsh-invest-pine-card').filter({ hasText: /Input snapshot|输入快照/ });
@@ -249,6 +251,7 @@ test.describe('Pine 回测面板用例', () => {
 
   test('指标脚本:运行记录与无账本结果', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
+    await requireServices('spotData');
     const panel = await openCase(page);
     await replaceSource(page, panel, INDICATOR_SOURCE);
     await runTop(page, panel);
@@ -256,7 +259,7 @@ test.describe('Pine 回测面板用例', () => {
     const history = panel.getByTestId('pine-history-row');
     await expect(history.first()).toBeVisible({ timeout: 60_000 });
     await expect(history.first()).toContainText(/条线|plot/);
-    await history.first().evaluate((node) => (node as HTMLElement).click());
+    await history.first().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(2);
     await expect(panel).toContainText(/指标脚本没有回测账本|Indicator scripts have no backtest ledger/);
@@ -264,6 +267,7 @@ test.describe('Pine 回测面板用例', () => {
   });
 
   test('Pine 图表保留布尔标记，脚本改错后保留上一次成功结果', async ({ page }, testInfo) => {
+    await requireServices('spotData');
     const panel = await openCase(page);
     const source = [
       '//@version=6',
@@ -294,6 +298,7 @@ test.describe('Pine 回测面板用例', () => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1600, height: 1050 });
     const chart = 'pine-flow-' + Date.now();
+    await requireServices('spotData');
     const { base, url, start, end, rows, flow } = await orderFlowWindow();
     const panel = await openCase(page, { chart, ticker: base + '/USDT', timeframe: '1' });
     await panel.getByRole('button', { name: /Maximize|最大化/ }).click();
@@ -347,6 +352,8 @@ test.describe('Pine 回测面板用例', () => {
       test.setTimeout(210_000);
       const { prefix, market, symbol, ticker, name } = spec;
       const inverse = prefix === 'cm';
+      if (inverse) await requireServices('inverseData', 'inverseArchive');
+      else await requireServices('linearData', 'linearArchive');
       const start = Date.UTC(2025, 0, 15), minute = 60_000, end = start + 12 * minute;
       const chart = 'orders-' + prefix + '-' + Date.now();
       const margin = { leverage: 5, makerBps: 2, takerBps: 5, tiers: [{ cap: 10000, maintenanceBps: 50, maxLeverage: 50 }] };
@@ -453,6 +460,7 @@ test.describe('Pine 回测面板用例', () => {
   test('Binance 反向合约触及维持保证金时按标记价格停止，无虚构成交', async ({ page }, testInfo) => {
     test.setTimeout(150_000);
     await page.setViewportSize({ width: 1600, height: 1050 });
+    await requireServices('inverseData');
     const chart = 'margin-risk-' + Date.now();
     const start = Date.UTC(2025, 0, 16);
     const end = start + 90 * 60000;
@@ -474,7 +482,7 @@ test.describe('Pine 回测面板用例', () => {
     expect(report.contract.last.equity).toBeLessThanOrEqual(report.contract.last.maintenance);
     expect(report.trades).toEqual([]);
     expect(report.contract.events.map((e: { kind: string }) => e.kind)).toEqual(['open', 'risk']);
-    const marks = await pineFetch('https://dapi.binance.com/dapi/v1/markPriceKlines?symbol=AVAXUSD_PERP&interval=1m&startTime='
+    const marks = await fetch('https://dapi.binance.com/dapi/v1/markPriceKlines?symbol=AVAXUSD_PERP&interval=1m&startTime='
       + start + '&endTime=' + (end - 1) + '&limit=90').then(r => r.json()) as number[][];
     const price = report.contract.events[0].price;
     const liquidation = 10000 * 1.005 / (3.1 - 10000 / price * 0.0005 + 10000 / price);
@@ -516,6 +524,9 @@ test.describe('Pine 回测面板用例', () => {
   ] as const) {
     test('Binance ' + spec.label + '跨日逐笔归档从行情湖回放，四次订单流交易与官方分钟线一致', async ({ page }, testInfo) => {
       const { kind, market, title, ticker, symbol, api, firstDay, expectedTicks, checksums } = spec;
+      if (kind === 'spot') await requireServices('spotData', 'spotArchive');
+      else if (kind === 'cm') await requireServices('inverseData', 'inverseArchive');
+      else await requireServices('linearData', 'linearArchive');
       const prefix = kind === 'spot' ? '' : kind + '-';
       const capital = kind === 'cm' ? 500 : kind === 'um' ? 50000 : 10000000;
       const hold = kind === 'spot' ? 60 : 500;
@@ -592,7 +603,7 @@ test.describe('Pine 回测面板用例', () => {
       for (let from = start; from < end; from += 1000 * minute) {
         const url = api + '/klines?symbol=' + symbol + '&interval=1m&limit=1000'
           + '&startTime=' + from + '&endTime=' + (Math.min(end, from + 1000 * minute) - 1);
-        const get = () => pineFetch(url, { signal: AbortSignal.timeout(20_000) });
+        const get = () => fetch(url, { signal: AbortSignal.timeout(20_000) });
         let response = await get();
         if (response.status === 429) {
           const seconds = Number(response.headers.get('retry-after') || 60);
@@ -612,7 +623,7 @@ test.describe('Pine 回测面板用例', () => {
       if (inverse) {
         expect(bars.map(bar => inverse.get(bar[0]!)?.count ?? 0)).toEqual(bars.map(bar => bar[8]));
       }
-      const funding = margin ? await pineFetch(api + '/fundingRate?symbol=' + symbol + '&startTime=' + start
+      const funding = margin ? await fetch(api + '/fundingRate?symbol=' + symbol + '&startTime=' + start
         + '&endTime=' + (end - 1) + '&limit=1000').then(r => r.json()) as {
           fundingTime: number; fundingRate: string; markPrice: string;
         }[] : [];
@@ -621,7 +632,7 @@ test.describe('Pine 回测面板用例', () => {
         for (let from = start; from < end; from += 1000 * minute) {
           const url = api + '/markPriceKlines?symbol=' + symbol + '&interval=1m&limit=1000&startTime=' + from
             + '&endTime=' + (Math.min(end, from + 1000 * minute) - 1);
-          marks.push(...await pineFetch(url).then(r => r.json()) as number[][]);
+          marks.push(...await fetch(url).then(r => r.json()) as number[][]);
         }
         expect(marks).toHaveLength(2880);
         expect(report.contract).toMatchObject({
@@ -704,6 +715,7 @@ test.describe('Pine 回测面板用例', () => {
 
   test('回测区间:选择预设后结果设置记录区间', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    await requireServices('spotData');
     const panel = await openCase(page);
     await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
     const range = panel.locator('.dsh-invest-pine-range');
@@ -713,7 +725,7 @@ test.describe('Pine 回测面板用例', () => {
     await runTop(page, panel);
     const history = panel.getByTestId('pine-history-row');
     await expect(history.first()).toBeVisible({ timeout: 120_000 });
-    await history.first().evaluate((node) => (node as HTMLElement).click());
+    await history.first().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Settings|设置/ }).click();
     const rangeRow = panel.locator('.dsh-invest-pine-settings .row').filter({ hasText: /区间|Range/ });
@@ -724,6 +736,7 @@ test.describe('Pine 回测面板用例', () => {
 
   test('全部策略历史:切到全部后能看到其他脚本的回测', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    await requireServices('spotData');
     const panel = await openCase(page);
     await runTop(page, panel);
     const history = panel.getByTestId('pine-history-row');
@@ -736,7 +749,7 @@ test.describe('Pine 回测面板用例', () => {
     await panel.locator('[data-pp="history-scope"][data-scope="all"]').click();
     await expect.poll(async () => history.count(), { timeout: 30_000 }).toBeGreaterThan(1);
     await page.screenshot({ path: testInfo.outputPath('pine-case-all-history-list.png'), fullPage: true });
-    await history.last().evaluate((node) => (node as HTMLElement).click());
+    await history.last().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath('pine-case-all-history.png'), fullPage: true });
   });

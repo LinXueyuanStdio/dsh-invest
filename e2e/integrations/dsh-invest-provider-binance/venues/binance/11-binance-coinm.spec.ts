@@ -10,6 +10,7 @@ import { runProviderStory, type ProviderStory } from '../../../../support/provid
 
 const story: ProviderStory = {
   id: 'binance',
+  services: ['inverseData'],
   market: 'inverse-btc',
   name: 'Binance COIN-M',
   query: 'BTC/USD:BTC',

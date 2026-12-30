@@ -7,6 +7,7 @@
  *
  * 断言读的是 data-* 锚点与页面文本，不绑定某一刻的行情价格。
  */
+import { requireServices } from '../support/upstream.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openChart, openDockTicket, openTrading } from '../support/trading.ts';
 import { createStrategyViaWizard, openDockTab, pickTicketSymbol, startPaperRun, submitTicket, unique } from './helpers.ts';
@@ -165,22 +166,20 @@ test.describe('US-53 下单工作台状态覆盖', () => {
 
   test('perp 票据：七种订单类型、买卖/只减仓/校验、待审批→批准/拒绝', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    await requireServices('linearData', 'linearBook', 'linearStream');
     await openStrategyList(page);
-    // 与合约行情夹具配对，目录即使尚未同步，用户也能选到同一张合约。
-    await page.route('**/dsh-invest/catalog/search**', route => route.fulfill({
-      json: { ok: true, rows: [{ ticker: 'BTC/USDT', venue: 'binance', market: 'linear-usdt', description: 'BTC / USDT' }] },
-    }));
     const name = `Workbench Ticket ${unique('j13b')}`;
-    await createStrategyViaWizard(page, name);
+    const ticker = 'BTC/USDT:USDT';
+    await createStrategyViaWizard(page, name, ticker);
     await startPaperRun(page, name, {
       paperExecutorIds: ['paper:binance:linear-usdt'],
       riskRuleId: 'human-approval',
     });
 
     const ticket = await openDockTicket(page);
-    await pickTicketSymbol(page, 'BTC/USDT');
+    await pickTicketSymbol(page, ticker);
     await expect(ticket).toHaveAttribute('data-ticket-kind', 'perp');
-    // 用连续的合约盘口驱动票据，审批、模拟撮合和持仓仍走宿主。
+    // 票据、审批与模拟撮合都依赖宿主实际订阅的合约行情。
     await expect(ticket).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
     await expect(ticket.locator('[data-ticket-reduce-only]')).toBeVisible();
     // 合约票据默认按 USDT 报数量；这条故事要下 0.01 BTC 的纸面单，先切到币种。
@@ -269,7 +268,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       await openDockTab(page, 'order');
       const second = page.locator('[data-ticket]');
       // 第一次审批后票据会回到目录第一行；真实用户会重新选回白名单里的标的。
-      await pickTicketSymbol(page, 'BTC/USDT');
+      await pickTicketSymbol(page, ticker);
       // 审批后票据会按新的视图重挂，单位回到默认的 USDT；再切回币种。
       await expect(second).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
       await second.locator('[data-ticket-type-select]').selectOption('limit');
