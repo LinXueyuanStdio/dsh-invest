@@ -4852,8 +4852,8 @@ describe('主从布局:自选 + 标的详情', () => {
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
     await click(view.query('[data-testid="fake-detail-search"]') as HTMLElement);
     expect(document.querySelector('[data-testid="batch-dialog"]')).not.toBeNull();
-    view.unmount();
-    document.body.replaceChildren();
+    await flush(() => { view.unmount(); });
+    expect(document.querySelector('[data-testid="batch-dialog"]')).toBeNull();
   });
 
   it('没有 instrumentDetail 能力的旧核心:不出现分栏,退回原来的底部详情', async () => {
