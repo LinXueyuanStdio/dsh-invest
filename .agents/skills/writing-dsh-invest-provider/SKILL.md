@@ -1,6 +1,6 @@
 ---
 name: writing-dsh-invest-provider
-description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provider 准入、VenueManifest、行情和交易切面、dataset 接入、scene 选源、主动限流、SQLite 与 IndexedDB 缓存验收、凭据、Agent 动作、首页卡片、详情页、图表扩展、回归测试、icon.svg 设计、README 编写与打包验证。
+description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provider 准入、VenueManifest、行情和交易切面、dataset 接入与批量审查、D1–D9 离线回归、匿名联网验收、scene 选源、主动限流、SQLite 与 IndexedDB 缓存验收、凭据、Agent 动作、首页卡片、详情页、图表扩展、回归测试、icon.svg 设计、README 编写与打包验证。
 ---
 
 # 写一个 dsh-invest 插件
@@ -26,6 +26,10 @@ description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provid
 从页面或模板进入也适用。开工前列出上游配额、dataset、scene、消费页面和各自负责人。
 交付前核对主动限流、宿主 SQLite、选源、前端 IndexedDB 和页面恢复。核心接管的能力要验证，
 不重复实现。未验证项写明阻塞原因，不得标为通过。
+
+审查存量接口、排障或复测时读[验收实战](references/02-provide-data/dataset-acceptance.md)。
+先用离线夹具定位故障层，按任务范围补联网和页面证据。批量验收按共享额度分组，分开统计实际出站、
+复用、部分结果和冷却未发。修复后用原失败样本复测，同步受影响的验收记录。
 
 ## 两个大场景
 
@@ -140,5 +144,5 @@ pnpm run typecheck
 dsh plugin --profile web add .
 ```
 
-第 3 步之后打开真实页面，断言真实数据并截图；截图的读法见
+有页面的改动在第 3 步之后打开真实页面，断言真实数据并截图。纯接口验证实际调用方与返回契约。截图的读法见
 [验证说明](references/08-testing.md)。本仓库发版按 `release` 技能操作。独立包见 <https://docs.dsh-invest.com/publishing>。
