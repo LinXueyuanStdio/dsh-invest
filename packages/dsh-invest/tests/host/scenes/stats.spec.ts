@@ -129,11 +129,19 @@ describe('createSceneStatsStore', () => {
     const store = createSceneStatsStore({ file, now: () => 10_000, warn: (message) => warnings.push(message) });
     expect(store.mode).toBe('sqlite');
     expect(existsSync(`${file}.bad`)).toBe(true);
+    store.setPinned('ws-a', 's:g', 'a:x');
+    store.setExcluded('ws-b', 's:g', 'b:y', true);
     store.record('s:g', 1, 'a:x', sample(1_000));
     store.flush();
     expect(store.window('s:g', 1, 'a:x', 10, 0)).toEqual([sample(1_000)]);
     expect(warnings.length).toBeGreaterThan(0);
     store.dispose();
+
+    const reopened = createSceneStatsStore({ file, now: () => 10_000 });
+    expect(reopened.mode).toBe('sqlite');
+    expect(reopened.pinned('ws-a', 's:g')).toBe('a:x');
+    expect(reopened.excluded('ws-b', 's:g')).toEqual(['b:y']);
+    reopened.dispose();
   });
 
   it('打不开库时降级为内存模式，读写仍然可用', () => {

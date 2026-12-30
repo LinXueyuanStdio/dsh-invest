@@ -117,9 +117,18 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
 
   /** `available()` 抛错的告警只发一次，避免每 5s 刷屏。 */
   const warnedAvailability = new Set<string>();
-  /** 最近一次可用性结果，供同步诊断读数使用（读路径仍是唯一真相）。 */
-  const availability = new Map<string, boolean>();
-  const availabilityKey = (sceneId: string, source: string): string => `${sceneId}\u0000${source}`;
+  /** 同步诊断只看该绑定在当前工作区的最近结果。替换绑定时不继承旧凭据状态。 */
+  const availability = new WeakMap<SceneBinding, Map<string | undefined, boolean>>();
+  const remember = (binding: SceneBinding, workspace: string | undefined, configured: boolean): void => {
+    let recent = availability.get(binding);
+    if (!recent) {
+      recent = new Map();
+      availability.set(binding, recent);
+    }
+    recent.delete(workspace);
+    recent.set(workspace, configured);
+    if (recent.size > 128) recent.delete(recent.keys().next().value);
+  };
 
   /**
    * 候选用前先问 `available()`（Token / API Key 是否配置）。
@@ -147,16 +156,18 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
 
   const usableCandidates = async (
     sceneId: string,
+    candidates: readonly SceneCandidate[],
     params: unknown,
     workspace?: string,
-  ): Promise<readonly SceneCandidate[]> => {
-    const candidates = registry.candidatesOf(sceneId);
-    const usable = await Promise.all(candidates.map(async (candidate) => {
+  ): Promise<{ usable: readonly SceneCandidate[]; error?: DataError }> => {
+    // 每个请求独立保存结果，不能从可能已被并发请求改写的诊断缓存反查。
+    const verdicts = await Promise.all(candidates.map(async (candidate) => {
       const available = candidate.binding.available;
       let configured = true;
       if (typeof available === 'function') {
         try {
-          const verdict = await withDeadline(Promise.resolve().then(() => available()));
+          const verdict = await withDeadline(Promise.resolve().then(() =>
+            available(workspace === undefined ? {} : { workspace })));
           configured = verdict !== TIMED_OUT && verdict !== false;
           if (verdict === TIMED_OUT) {
             const key = `${sceneId}\u0000timeout\u0000${candidate.source}`;
@@ -174,10 +185,10 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
           configured = false;
         }
       }
-      availability.set(availabilityKey(sceneId, candidate.source), configured);
-      if (!configured) return false;
+      if (available) remember(candidate.binding, workspace, configured);
+      if (!configured) return 'unconfigured';
       const supports = candidate.binding.supports;
-      if (typeof supports !== 'function') return true;
+      if (typeof supports !== 'function') return 'usable';
       try {
         const verdict = await withDeadline(Promise.resolve().then(() => supports({
           params,
@@ -189,19 +200,33 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
             warnedAvailability.add(key);
             options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 覆盖检查超时(${availabilityTimeoutMs}ms)`);
           }
-          return false;
+          return 'not-covered';
         }
-        return verdict !== false;
+        return verdict === false ? 'not-covered' : 'usable';
       } catch (error) {
         const key = `${sceneId}\u0000supports\u0000${candidate.source}`;
         if (!warnedAvailability.has(key)) {
           warnedAvailability.add(key);
           options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 覆盖检查失败：${describeError(error)}`);
         }
-        return false;
+        return 'not-covered';
       }
     }));
-    return candidates.filter((_, index) => usable[index] === true);
+    const usable = candidates.filter((_, index) => verdicts[index] === 'usable');
+    const pinned = mode === 'declared' ? undefined : options.pinnedOf?.(workspace, sceneId);
+    const index = candidates.findIndex(candidate => candidate.source === pinned);
+    if (index >= 0 && verdicts[index] !== 'usable') {
+      const name = `场景 '${sceneId}' 手动指定的源 '${pinned}'`;
+      const error = verdicts[index] === 'not-covered'
+        ? dataError('not-covered', `${name} 不覆盖这组参数`)
+        : dataError('unconfigured', `${name} 还没有完成配置（Token / API Key 缺失）`);
+      return { usable, error };
+    }
+    if (usable.length > 0) return { usable };
+    const error = verdicts.includes('not-covered')
+      ? dataError('not-covered', `场景 '${sceneId}' 的已配置候选均不覆盖这组参数`)
+      : dataError('unconfigured', `场景 '${sceneId}' 的候选都没有完成配置（Token / API Key 缺失）`);
+    return { usable, error };
   };
 
   /**
@@ -304,21 +329,24 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
   };
 
   /**
-   * 诊断读数：优先只列已确认可用的候选；全部不可用时保留候选但 next=null。
+   * 诊断读数：只列已配置的候选和手动指定的源。全缺配置或手动源缺配置时 next=null。
    * 可用性来自读路径的最近一次检查；未知（还没读过）按可用处理。
    */
   const reportOf = (scene: SceneDeclaration, workspace?: string): SceneReport => {
-    const all = sourcesOf(scene.id);
-    const usable = all.filter((source) =>
-      availability.get(availabilityKey(scene.id, source.source)) !== false);
-    const report = arbiter.report(planeOf(scene), usable.length > 0 ? usable : all, workspace);
+    const all = registry.candidatesOf(scene.id);
+    const missing = new Set(all.filter(c => availability.get(c.binding)?.get(workspace) === false)
+      .map(c => c.source));
+    const pinned = mode === 'declared' ? undefined : options.pinnedOf?.(workspace, scene.id);
+    const pinMissing = pinned !== undefined && missing.has(pinned);
+    const visible = missing.size === all.length ? all : all.filter(c => !missing.has(c.source) || c.source === pinned);
+    const report = arbiter.report(planeOf(scene), visible, workspace);
     const candidates = report.candidates.map((candidate) => ({
       ...candidate,
-      configured: availability.get(availabilityKey(scene.id, candidate.source)) ?? true,
+      configured: !missing.has(candidate.source),
     }));
     const allUnconfigured = candidates.length > 0
       && candidates.every((candidate) => candidate.configured === false);
-    return allUnconfigured
+    return allUnconfigured || pinMissing
       ? { ...report, candidates, next: null, reason: 'unconfigured' }
       : { ...report, candidates };
   };
@@ -362,9 +390,11 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
 
     async configured(sceneId, params, workspace) {
       if (registry.scene(sceneId) === undefined) return undefined;
-      if (registry.candidatesOf(sceneId).length === 0) return undefined;
-      const usable = await usableCandidates(sceneId, params, workspace);
-      return usable.length > 0;
+      const candidates = registry.candidatesOf(sceneId);
+      if (candidates.length === 0) return undefined;
+      const { error } = await usableCandidates(sceneId, candidates, params, workspace);
+      if (error?.code === 'not-covered') return undefined;
+      return error === undefined;
     },
 
     async read(sceneId, params, readOptions) {
@@ -383,33 +413,10 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
         };
       }
       const bindingOf = new Map(candidates.map((candidate) => [candidate.source, candidate.binding]));
-      const usable = await usableCandidates(sceneId, params, readOptions.workspace);
-      /*
-       * 手动指定优先于「可用性过滤」：钉了一个没配 Key 的源，要如实说它没配，
-       * 而不是悄悄换一个源继续跑。`declared` 不参与选择，也就不看 pin。
-       */
-      const pinned = mode === 'declared'
-        ? undefined
-        : options.pinnedOf?.(readOptions.workspace, scene.id);
-      if (pinned !== undefined && candidates.some((candidate) => candidate.source === pinned)
-        && !usable.some((candidate) => candidate.source === pinned)) {
-        return {
-          ok: false,
-          error: dataError(
-            'unconfigured',
-            `场景 '${scene.id}' 手动指定的源 '${pinned}' 还没有完成配置（Token / API Key 缺失）`,
-          ),
-        };
-      }
-      if (usable.length === 0) {
-        options.event?.('scene.unconfigured', { scene: scene.id });
-        return {
-          ok: false,
-          error: dataError(
-            'unconfigured',
-            `场景 '${scene.id}' 的候选都没有完成配置（Token / API Key 缺失）`,
-          ),
-        };
+      const { usable, error } = await usableCandidates(sceneId, candidates, params, readOptions.workspace);
+      if (error) {
+        if (error.code === 'unconfigured') options.event?.('scene.unconfigured', { scene: scene.id });
+        return { ok: false, error };
       }
       const sources: readonly SceneSourceInput[] = usable.map((candidate) => ({
         source: candidate.source,
