@@ -68,6 +68,17 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
+    const adapters = (bindings as import('dsh-invest').SceneBinding[]).filter((one) => one.adapt);
+    expect(adapters).toHaveLength(18);
+    for (const { scene, source, adapt } of adapters) {
+      const key = source === 'sina:futures-movers' ? 'quotes' : 'rows';
+      const label = `${source} → ${scene}`;
+      for (const bad of [{ unrelated: true }, null, { [key]: {} }, { [key]: [{ unrelated: true }] }]) {
+        expect(() => adapt!(bad), label).toThrow();
+      }
+      // 成交额加权榜必须有可用成交额，其余映射允许显式空数组。
+      if (scene !== 'market:sector-flow') expect(() => adapt!({ [key]: [] }), label).not.toThrow();
+    }
     expect(bindings).toEqual(expect.arrayContaining([
       { scene: 'market:global', sceneVersion: 1, source: 'sina:global', plugin: name },
       expect.objectContaining({ scene: 'market:cross-asset:dxy', sceneVersion: 1, source: 'sina:cross-asset', plugin: name }),

@@ -137,7 +137,7 @@ describe('适配器', () => {
   });
 
   it('跌幅榜与净流出榜把 rows 换成本场景的键', () => {
-    const rows = [{ ticker: '000001' }];
+    const rows = [{ ticker: '000001', name: '银行', price: 10, changePct: -2, netAmount: -500, netPct: -5 }];
     expect(losersOf({ rows })).toEqual({ losers: rows });
     expect(netOutflowOf({ rows })).toEqual({ netOutflow: rows });
   });
@@ -149,7 +149,7 @@ describe('适配器', () => {
   });
 
   it('港股榜把 rows 换成 gainers / losers', () => {
-    const rows = [{ code: '00700' }];
+    const rows = [{ code: '00700', name: '腾讯', price: 300, changePct: 2 }];
     expect(hkGainersOf({ rows })).toEqual({ gainers: rows });
     expect(hkLosersOf({ rows })).toEqual({ losers: rows });
   });
@@ -295,6 +295,10 @@ describe('期货榜映射', () => {
       { id: 'bad', price: 1, previousClose: 1, changePct: 0 },
     ],
   };
+  it('合法快照没有指定交易所的合约时保留空榜', () => {
+    expect(futuresCffexOf({ quotes: [{ id: 'au', price: 300, changePct: 2 }] })).toEqual({ rows: [] });
+  });
+
   it('按交易所筛选并映射成榜单行', () => {
     expect(futuresCffexOf(data).rows.map((one) => one.symbol)).toEqual(['IF', 'T']);
     expect(futuresShfeOf(data).rows.map((one) => one.symbol)).toEqual(['AU']);

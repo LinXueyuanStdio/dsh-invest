@@ -21,12 +21,13 @@ describe('aShareGainersOf', () => {
     ] });
   });
 
-  it('没有 code 的行丢掉；rows 不是数组时给空数组', () => {
-    expect(aShareGainersOf({ rows: [{ name: '坏行' }] })).toEqual({ rows: [] });
-    expect(aShareGainersOf({})).toEqual({ rows: [] });
+  it('部分坏行可跳过，全坏行应拒绝，显式空数组保留', () => {
+    const valid = { code: '600519', name: '贵州茅台', price: 1500, changePct: 1 };
+    expect(aShareGainersOf({ rows: [{}, valid] }).rows).toHaveLength(1);
+    expect(() => aShareGainersOf({ rows: [{ name: '坏行' }] })).toThrow();
+    expect(aShareGainersOf({ rows: [] })).toEqual({ rows: [] });
   });
 });
-
 
 describe('aShareMoversSceneOf', () => {
   it('只把涨幅榜映射进场景，另外三榜标 unavailable', () => {
@@ -41,8 +42,8 @@ describe('aShareMoversSceneOf', () => {
     });
   });
 
-  it('坏行丢掉；rows 不是数组时给空涨幅榜', () => {
-    expect(aShareMoversSceneOf({ rows: [{ name: '坏行' }] }).gainers).toEqual([]);
-    expect(aShareMoversSceneOf({}).gainers).toEqual([]);
+  it('全坏行不能映射成空涨幅榜', () => {
+    expect(() => aShareMoversSceneOf({ rows: [{ name: '坏行' }] })).toThrow();
+    expect(aShareMoversSceneOf({ rows: [] }).gainers).toEqual([]);
   });
 });

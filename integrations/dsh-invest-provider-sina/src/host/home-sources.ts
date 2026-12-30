@@ -10,6 +10,7 @@
 
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import { DatasetError, gbkText, parseQuotesPayload, sinaQuotesUrl } from './datasets.ts';
+import { flowRowsOf, sectorRowsOf } from './rankings.ts';
 import { SINA_STOCK_VENUE } from '../shared/stock.ts';
 import {
   SINA_A_SHARE_INFLOW_DATASET,
@@ -557,12 +558,6 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
   ];
 }
 
-/** 板块行；结构不对时按空组处理。 */
-function sectorRowsOf(data: unknown): readonly Record<string, unknown>[] {
-  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
-  return Array.isArray(rows) ? rows as Array<Record<string, unknown>> : [];
-}
-
 /** 行情页「板块热点」：新浪行业板块只填行业组，概念组标 unavailable。 */
 export function marketHotspotsIndustryOf(data: unknown) {
   return { industry: sectorRowsOf(data), concept: [], unavailable: ['concept'] as const };
@@ -578,30 +573,10 @@ export function marketCapitalFlowOf(data: unknown): {
   basis: 'net';
   rows: readonly Record<string, unknown>[];
 } {
-  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
-  if (!Array.isArray(rows)) return { basis: 'net', rows: [] };
   return {
     basis: 'net',
-    rows: rows.flatMap((raw) => {
-      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return [];
-      const row = raw as Record<string, unknown>;
-      const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : undefined;
-      const name = typeof row['name'] === 'string' ? row['name'] : undefined;
-      const price = typeof row['price'] === 'number' ? row['price'] : undefined;
-      const changePct = typeof row['changePct'] === 'number' ? row['changePct'] : undefined;
-      const netAmount = typeof row['netAmount'] === 'number' ? row['netAmount'] : undefined;
-      if (ticker === undefined || name === undefined || price === undefined
-        || changePct === undefined || netAmount === undefined) return [];
-      return [{
-        ticker,
-        name,
-        price,
-        changePct,
-        mainNet: netAmount,
-        ...(typeof row['netPct'] === 'number' ? { mainPct: row['netPct'] } : {}),
-        netAmount,
-        ...(typeof row['netPct'] === 'number' ? { netPct: row['netPct'] } : {}),
-      }];
-    }),
+    rows: flowRowsOf(data).map(({ ticker, name, price, changePct, netAmount, netPct }) => ({
+      ticker, name, price, changePct, mainNet: netAmount, mainPct: netPct, netAmount, netPct,
+    })),
   };
 }

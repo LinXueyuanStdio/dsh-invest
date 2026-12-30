@@ -19,7 +19,6 @@ import {
   marketHotspotsIndustryOf,
 } from './host/home-sources.ts';
 import {
-  type SinaSectorPayload,
   SINA_A_SHARE_INFLOW_DATASET,
   SINA_A_SHARE_LOSERS_DATASET,
   SINA_A_SHARE_RANKINGS_DATASET,
@@ -50,6 +49,7 @@ import {
   netOutflowOf,
   sectorConceptOf,
   sectorIndustryOf,
+  sectorRowsOf,
 } from './host/rankings.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -86,8 +86,8 @@ export function apply(ctx: InvestHostCtx): void {
         && (p.limit === undefined || (Number.isInteger(p.limit) && p.limit > 0 && p.limit <= 100));
     },
     adapt(data: unknown) {
-      const { rows } = data as SinaSectorPayload;
-      const priced = rows.filter(row => row.amount !== undefined && row.amount >= 0);
+      const priced = sectorRowsOf(data).filter(({ amount }) =>
+        typeof amount === 'number' && Number.isFinite(amount) && amount >= 0);
       if (!priced.length) throw new Error('Missing board turnover');
       return { boardType, period: 'today', weight: 'turnover', rows: priced };
     },
