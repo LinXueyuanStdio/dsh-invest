@@ -1,6 +1,46 @@
 import type { Page } from '@playwright/test';
 
-/** 只替换命中的 dataset 订阅，其他消息交给真实宿主。 */
+interface SceneSnapshot<T> {
+  source?: string;
+  asOf: number;
+  data: T;
+}
+
+/** 只取当前场景、当前参数窗口的持久化帧。 */
+export async function readSceneSnapshot<T>(
+  page: Page,
+  scene: string,
+  params: Record<string, string | number> = {},
+): Promise<SceneSnapshot<T> | undefined> {
+  return page.evaluate(async ({ scene, params }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('dsh-invest:datasets');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      if (!db.objectStoreNames.contains('records')) return undefined;
+      return await new Promise<SceneSnapshot<T> | undefined>((resolve, reject) => {
+        const request = db.transaction('records').objectStore('records').openCursor();
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return resolve(undefined);
+          const row = cursor.value;
+          if (row.via === 'scene' && row.dataset === scene
+            && Object.entries(params).every(([key, value]) => row.params[key] === value)) {
+            return resolve({ source: row.source, asOf: row.asOf, data: row.data });
+          }
+          cursor.continue();
+        };
+      });
+    } finally {
+      db.close();
+    }
+  }, { scene, params });
+}
+
+/** 只替换命中的 dataset 订阅，其他消息交给真实宿主。返回 Promise 可在 ack 后延迟首帧。 */
 export async function routeDataset(
   page: Page,
   lookup: (id: string, params: Record<string, unknown>) => unknown,
@@ -9,7 +49,7 @@ export async function routeDataset(
     const server = socket.connectToServer();
     const frames = new Map<string, unknown>();
     let seq = 0;
-    socket.onMessage(message => {
+    socket.onMessage(async message => {
       let decoded;
       try { decoded = JSON.parse(message.toString()); } catch { return server.send(message); }
       const { ch, id, kind, key } = decoded;
@@ -23,7 +63,10 @@ export async function routeDataset(
       if (!frames.has(id)) return server.send(message);
       if (ch === 'unsub') frames.delete(id);
       if (ch === 'sub' || ch === 'refresh') {
-        socket.send(JSON.stringify({ ch: 'frame', id, seq: ++seq, payload: frames.get(id), asOf: Date.now() }));
+        const pending = frames.get(id);
+        const payload = pending instanceof Promise ? await pending : pending;
+        if (frames.get(id) !== pending) return;
+        socket.send(JSON.stringify({ ch: 'frame', id, seq: ++seq, payload, asOf: Date.now() }));
       }
     });
   });

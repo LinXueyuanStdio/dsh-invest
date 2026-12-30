@@ -20,7 +20,7 @@
 | 预测多候选 | 从单个合约进入三候选事件，在盘口页切换候选和周期 | 暂停历史响应时标题与图例先显示，检查面板收放、报价与叠加联动，返回旧候选时沿用当前周期 | `prediction-vela.png` |
 | US-17b | 点「全部分类」 | 十行索引、完整 / 部分两档覆盖度徽标；点一行切过去 | `market-all.png` |
 | US-17c | A 股点指数卡 → 详情 → 返回 | 详情是面板内整页（无窗口级 overlay）；返回仍停在 A 股 | `market-index-detail.png` |
-| US-17c | 整页刷新后再开 A 股 | 第一帧先画缓存（无骨架），指数价立刻有数字 | `market-reload.png` |
+| US-17c | 整页刷新后再开 A 股 | 核对 IndexedDB 场景来源、时间与报价，第一帧先画缓存（无骨架），指数价立刻有数字 | `market-reload.png` |
 | US-17c | 相关 ETF（需要 `LIXINGER_TOKEN`） | 真实 Lixinger 返回 ETF 列表；无 token 跳过 | `market-related-etfs.png` |
 | US-17i | 全屏（约 1380px）打开 A 股指数详情（核心标准布局）并拖动分隔条；缩回 840；再打开恒生指数（行情插件模板） | 两栏：图表在左且铺到页底，tab 条在右，分隔条可见、把手垂直居中；header 收紧、价格进 header、facts 成一条横带；拖动后图表变窄且占比写入 `dsh-invest:detail-split:v1`；缩窄后分隔条隐藏、tab 条回到图表下方；行情插件的 market:index 模板同一套两栏与同一份落盘键 | `market-detail-wide.png`、`market-detail-narrow-again.png`、`market-detail-wide-plugin-template.png` |
 | US-17d | 深色主题 | 全球页与 A 股页都还分得清 | `market-dark-global.png`、`market-dark-a-share.png`、`market-dark-pulse.png` |

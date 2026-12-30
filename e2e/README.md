@@ -9,7 +9,7 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 ```
 e2e/
 ├─ packages/                       packages/dsh-invest-* 与核心面
-│  ├─ asset/ chart/ download/ home/ market/ me/ schedule/
+│  ├─ asset/ calendar/ chart/ download/ home/ market/ me/ schedule/
 │  ├─ app-world/                 世界页：全屏地球、自动播放、国家档案与对比
 │  ├─ stock-detail/ executor-session/ session-panel/ watchlist/
 │  └─ core/{stream, mux, ui}/
@@ -69,6 +69,7 @@ CI 摘要列出用例、服务和原因。TLS 校验失败、错误路径、无�
 | `packages-stock-detail` | [`packages/stock-detail/`](./packages/stock-detail/) | 标的详情的资讯/简况/盘口/分时与状态 | 默认 `page.route` 注入；东财分时用本地替身；真实源 opt-in |
 | `packages-download` | [`packages/download/`](./packages/download/) | 执行器的数据下载全形状：1 年 / 全史 / 6 个月 / 多周期 / 多标的 | binance 公网 + ccxt mock；全矩阵用 `DSH_E2E_DOWNLOAD_MARKETS` 扩 |
 | `packages-home` | [`packages/home/`](./packages/home/) | 首页：发现页卡片网格/详情栈/自定义布局/搜索，以及 OAuth 登录 | 公网（东财/腾讯/新浪；Viben 走 mock） |
+| `packages-calendar` | [`packages/calendar/`](./packages/calendar/) | 日历翻周、筛选、发现卡片导航与 IndexedDB 回放 | 固定场景帧，真实浏览器缓存 |
 | `packages-me` | [`packages/me/`](./packages/me/) | 「我的」收口页与二级页：页头统一、深色底色、390px 窄屏 | 无（只用本地页面与路由） |
 | `packages-schedule` | [`packages/schedule/`](./packages/schedule/) | 事件提醒：发车板 → 详情页（执行历史与命中）→ 编辑器；价格预警的穿线、outbox 消息页、toast 与暂停；深色与 390px | 无（事件提醒与价格预警由故事自己建） |
 

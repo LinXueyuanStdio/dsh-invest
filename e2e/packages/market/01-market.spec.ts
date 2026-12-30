@@ -6,6 +6,7 @@
  */
 
 import { expect, test, type Page, type Locator } from '@playwright/test';
+import { readSceneSnapshot } from '../../support/dataset-fixture.ts';
 import { selectAcross, touchDrag } from '../../support/touch.ts';
 import { marketPanel, marketTab, openMarket, openMarketTab, skipUnavailableBoards, waitForRows } from '../../support/market.ts';
 
@@ -426,28 +427,20 @@ test.describe('US-17c 详情与重开', () => {
     const panel = await openMarket(page);
     await openMarketTab(page, 'a-share');
     await expect(panel.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
-    // 帧缓存落在核心的 IndexedDB（`dsh-invest:datasets` / `records`），按 via+dataset 寻址。
-    // 断言「A 股指数这一条确实在缓存里」，而不是钉死某一条载荷。
-    await expect.poll(async () => page.evaluate(async () => {
-      const db = await new Promise<IDBDatabase | undefined>((resolve) => {
-        const request = indexedDB.open('dsh-invest:datasets');
-        request.onsuccess = () => { resolve(request.result); };
-        request.onerror = () => { resolve(undefined); };
-      });
-      if (db === undefined) return [];
-      try {
-        return await new Promise<string[]>((resolve) => {
-          const request = db.transaction('records', 'readonly').objectStore('records').getAll();
-          request.onsuccess = () => {
-            const rows = request.result as Array<{ via?: unknown; dataset?: unknown }>;
-            resolve(rows.map((row) => `${String(row.via)}:${String(row.dataset)}`));
-          };
-          request.onerror = () => { resolve([]); };
-        });
-      } finally {
-        db.close();
-      }
-    }), { timeout: 20_000 }).toContain('scene:market:a-share-indices');
+    const snapshot = () => readSceneSnapshot<{ quotes: { ticker: string; price: number; marketTime: string }[] }>(
+      page, 'market:a-share-indices',
+    );
+    await expect.poll(async () => (await snapshot())?.data.quotes.length ?? 0, { timeout: 20_000 }).toBeGreaterThan(0);
+    const frame = await snapshot();
+    expect(['tencent:index-quotes', 'eastmoney:index-quotes']).toContain(frame?.source);
+    expect(frame?.asOf).toBeGreaterThan(0);
+    const quote = frame!.data.quotes[0]!;
+    expect(quote.ticker).toBeTruthy();
+    expect(quote.price).toBeGreaterThan(0);
+    await testInfo.attach('a-share-snapshot', {
+      body: JSON.stringify({ source: frame!.source, asOf: frame!.asOf, count: frame!.data.quotes.length, marketTime: quote.marketTime }),
+      contentType: 'application/json',
+    });
 
     await page.reload();
     await openMarket(page);

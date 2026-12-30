@@ -1,5 +1,41 @@
 import { expect, test } from '@playwright/test';
-import { openNews } from '../../support/home.ts';
+import { readSceneSnapshot, routeDataset } from '../../support/dataset-fixture.ts';
+import { openDiscover, openNews } from '../../support/home.ts';
+
+test('首页快讯重开保留旧帧和原时间，收到新帧后移除旧值提示', async ({ page }, info) => {
+  const old = '交易所公布本周交易安排';
+  const fresh = '交易所更新本周交易安排';
+  const wire = (title: string) => ({ items: [{ id: 'notice', title, summary: '', time: '2026-11-30 09:30' }] });
+  let replay = false;
+  const held = Promise.withResolvers<void>();
+  await routeDataset(page, (id, params) => {
+    if (id === 'market:flash' && params.limit === 20) {
+      return replay ? held.promise.then(() => wire(fresh)) : wire(old);
+    }
+  });
+  const first = (await openDiscover(page)).locator('.dsh-invest-home-feed');
+  await expect(first).toContainText(old);
+  const saved = () => readSceneSnapshot<{ items: { title: string }[] }>(page, 'market:flash', { limit: 20 });
+  await expect.poll(async () => (await saved())?.data.items[0]?.title).toBe(old);
+  const asOf = (await saved())!.asOf;
+
+  replay = true;
+  await page.goto('about:blank');
+  const feed = (await openDiscover(page)).locator('.dsh-invest-home-feed');
+  await expect(feed).toHaveAttribute('data-feed-status', 'stale');
+  await expect(feed).toContainText(old);
+  const status = feed.getByRole('status').filter({ hasText: /显示上次快讯|Showing previous updates/ });
+  await expect(status).toBeVisible();
+  await expect(status.locator('time')).toHaveAttribute('datetime', new Date(asOf).toISOString());
+  await expect(status.getByRole('button', { name: /重试|Retry/ })).toBeVisible();
+  await feed.screenshot({ path: info.outputPath('flash-replay.png') });
+  held.resolve();
+  await expect(feed).toHaveAttribute('data-feed-status', 'ready');
+  await expect(feed).toContainText(fresh);
+  await expect(feed).not.toContainText(old);
+  await expect(status).toHaveCount(0);
+  await feed.screenshot({ path: info.outputPath('flash-recovered.png') });
+});
 
 test('首页资讯加密频道合并两家公开 RSS，窄屏可按来源搜索', async ({ page }, info) => {
   test.skip(process.env.DSH_E2E_REAL_DETAIL !== '1', '需要访问两家公开 RSS');

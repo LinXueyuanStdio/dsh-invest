@@ -1,10 +1,52 @@
 import { expect, test } from '@playwright/test';
-import { routeDataset } from '../../support/dataset-fixture.ts';
+import { readSceneSnapshot, routeDataset } from '../../support/dataset-fixture.ts';
 import { openDiscover, openHome } from '../../support/home.ts';
 
 function date(offset: number) {
   return new Date(Date.now() + 28_800_000 + offset * 86_400_000).toISOString().slice(0, 10);
 }
+
+test('日历重开从 IndexedDB 恢复旧值，首帧到达后替换', async ({ page }, testInfo) => {
+  const today = date(0);
+  const macro = (event: string) => ({ rows: [{ date: today, time: '09:30', country: '中国', event }] });
+  const old = '制造业采购经理指数初值';
+  const fresh = '制造业采购经理指数终值';
+  let replay = false;
+  const held = Promise.withResolvers<void>();
+  await routeDataset(page, (id, params) => {
+    if (id === 'calendar:macro' && params.from === today) {
+      return replay ? held.promise.then(() => macro(fresh)) : macro(old);
+    }
+    if (id.startsWith('calendar:')) return { rows: [] };
+  });
+  const open = async () => {
+    const home = await openHome(page);
+    await home.getByRole('tab', { name: /日历|Calendar/ }).click();
+    return home.locator('.dsh-invest-calendar');
+  };
+  const first = await open();
+  await expect(first.getByText(old)).toBeVisible();
+  const savedTitle = async () => {
+    const snapshot = await readSceneSnapshot<{ rows: { event: string }[] }>(page, 'calendar:macro', { from: today });
+    return snapshot?.data.rows[0]?.event;
+  };
+  await expect.poll(savedTitle).toBe(old);
+
+  // 销毁页面内存，同时扣住下一次订阅的上游帧，排除内存命中和宿主回放。
+  replay = true;
+  await page.goto('about:blank');
+  const second = await open();
+  const stale = second.getByRole('status').getByText(/显示上次数据|Showing last data/);
+  await expect(second.getByText(old)).toBeVisible();
+  await expect(stale).toBeVisible();
+  await second.screenshot({ path: testInfo.outputPath('calendar-replay.png') });
+  held.resolve();
+  await expect(second.getByText(fresh)).toBeVisible();
+  await expect(second.getByText(old)).toHaveCount(0);
+  await expect(stale).toHaveCount(0);
+  await expect.poll(savedTitle).toBe(fresh);
+  await second.screenshot({ path: testInfo.outputPath('calendar-recovered.png') });
+});
 
 test('首页日历前后翻周、月历选日与组合筛选', async ({ page }, testInfo) => {
   await routeDataset(page, id => {
