@@ -334,7 +334,12 @@ function failureOf(error: unknown): { code: string; message: string; details?: R
  * @returns 服务面。
  */
 export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
-  const limits: MuxLimits = { ...DEFAULT_MUX_LIMITS, ...options.limits };
+  const limits: MuxLimits = {
+    ...DEFAULT_MUX_LIMITS,
+    // 部署方显式设置的统一上限也必须约束大帧。
+    ...(options.limits?.maxFrameBytes === undefined ? {} : { maxFrameBytesByKind: {} }),
+    ...options.limits,
+  };
   const log = options.log ?? createLogger(undefined, 'dsh-invest/mux');
   const warn = options.warn ?? ((message: string): void => { log.warn(message); });
   const open = options.open ?? NO_OPENER;
@@ -651,6 +656,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
       replay: () => {},
     };
     conn.subscriptions.set(frame.id, sub);
+    const kindFrameBytes = limits.maxFrameBytesByKind?.[frame.kind];
     /** 写一帧（分配 seq、检查大小、按 ack 状态入队或暂存）。 */
     const writeFrame = (payload: unknown, meta?: {
       asOf?: number; stale?: boolean; replay?: boolean; source?: string; degraded?: boolean;
@@ -668,9 +674,11 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         ...(meta?.source === undefined ? {} : { source: meta.source }),
         ...(meta?.degraded === true ? { degraded: true as const } : {}),
       });
-      if (text.length > limits.maxFrameBytes) {
+      // 单独声明的大帧预算与持久层统一按 UTF-8 计量，其余种类沿用连接级判据。
+      const size = kindFrameBytes === undefined ? text.length : Buffer.byteLength(text);
+      if (size > (kindFrameBytes ?? limits.maxFrameBytes)) {
         // 单帧过大只关这条订阅：分页是 kind 的职责。
-        errorFrame(conn, frame.id, 'frame-too-large', `单帧 ${String(text.length)} 字节超过上限`);
+        errorFrame(conn, frame.id, 'frame-too-large', `单帧 ${String(size)} 字节超过上限`);
         stopSubscription(sub);
         conn.subscriptions.delete(frame.id);
         return false;

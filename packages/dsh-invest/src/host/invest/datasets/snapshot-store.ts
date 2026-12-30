@@ -73,6 +73,7 @@ export interface DatasetSnapshotStoreOptions {
 
 /** 待写的一条。 */
 interface PendingWrite {
+  readonly bytes: number;
   readonly payload: string;
   readonly asOf: number;
   readonly savedAt: number;
@@ -98,7 +99,8 @@ const UPSERT = 'INSERT INTO dataset_snapshot (key, payload, as_of, saved_at, ver
   + ' payload = excluded.payload, as_of = excluded.as_of,'
   + ' saved_at = excluded.saved_at, version = excluded.version';
 
-const SELECT_ONE = 'SELECT payload, saved_at, version FROM dataset_snapshot WHERE key = ?';
+const SELECT_ONE = 'SELECT payload, saved_at, version FROM dataset_snapshot'
+  + ' WHERE key = ? AND LENGTH(CAST(payload AS BLOB)) <= ?';
 
 const PRAGMAS = 'PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000;';
 
@@ -149,13 +151,14 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
   const { file } = options;
   const now = options.now ?? (() => Date.now());
   const maxEntries = Math.max(1, options.maxEntries ?? DATASET_SNAPSHOT_MAX_ENTRIES);
-  const maxEntryBytes = Math.max(1, options.maxEntryBytes ?? DATASET_SNAPSHOT_MAX_ENTRY_BYTES);
   const maxTotalBytes = Math.max(1, options.maxTotalBytes ?? DATASET_SNAPSHOT_MAX_TOTAL_BYTES);
+  const maxEntryBytes = Math.min(maxTotalBytes, Math.max(1, options.maxEntryBytes ?? DATASET_SNAPSHOT_MAX_ENTRY_BYTES));
   const maxAgeMs = Math.max(1, options.maxAgeMs ?? DATASET_SNAPSHOT_MAX_AGE_MS);
   const flushMs = Math.max(0, options.flushMs ?? DATASET_SNAPSHOT_FLUSH_MS);
   const warn = options.warn ?? (() => {});
 
   const pending = new Map<string, PendingWrite>();
+  let pendingBytes = 0;
   let db: DatabaseSync | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
@@ -226,6 +229,7 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
     if (pending.size === 0) return;
     const batch = [...pending.entries()];
     pending.clear();
+    pendingBytes = 0;
     let database = open(true);
     if (database === undefined) return;
     const at = now();
@@ -283,7 +287,7 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
       if (database === undefined) return undefined;
       let row: { payload?: unknown; saved_at?: unknown; version?: unknown } | undefined;
       try {
-        row = database.prepare(SELECT_ONE).get(key) as
+        row = database.prepare(SELECT_ONE).get(key, maxEntryBytes) as
           | { payload?: unknown; saved_at?: unknown; version?: unknown }
           | undefined;
       } catch {
@@ -311,7 +315,16 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
       // 按 UTF-8 字节算，和 SQL 侧的整表预算同一把尺。
       const bytes = Buffer.byteLength(payload, 'utf8');
       if (bytes > maxEntryBytes) return;
-      pending.set(key, { payload, asOf: event.asOf, savedAt: now(), version: version ?? 1 });
+      // 多个大场景可能在同一写回窗口完成。让待写队列也受整表预算约束。
+      pendingBytes -= pending.get(key)?.bytes ?? 0;
+      pending.delete(key);
+      pending.set(key, { bytes, payload, asOf: event.asOf, savedAt: now(), version: version ?? 1 });
+      pendingBytes += bytes;
+      for (const [oldest, entry] of pending) {
+        if (pendingBytes <= maxTotalBytes && pending.size <= maxEntries) break;
+        pending.delete(oldest);
+        pendingBytes -= entry.bytes;
+      }
       if (timer !== undefined) return;
       timer = setTimeout(() => {
         timer = undefined;

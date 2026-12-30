@@ -119,7 +119,8 @@ export function datasetCacheEvictions(rows: Iterable<CacheMetaRow>, now: number)
   let count = 0;
   let total = 0;
   for (const meta of [...rows].sort((left, right) => right.savedAt - left.savedAt)) {
-    if (now - meta.savedAt > DATASET_CACHE_MAX_AGE_MS
+    if (!Number.isSafeInteger(meta.bytes) || meta.bytes <= 0 || meta.bytes > DATASET_CACHE_MAX_ENTRY_BYTES
+      || now - meta.savedAt > DATASET_CACHE_MAX_AGE_MS
       || count >= DATASET_CACHE_MAX_ENTRIES
       || total + meta.bytes > DATASET_CACHE_MAX_TOTAL_BYTES) {
       dropped.push(meta.key);

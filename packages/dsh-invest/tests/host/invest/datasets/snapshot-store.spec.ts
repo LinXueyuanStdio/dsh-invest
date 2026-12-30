@@ -53,6 +53,32 @@ afterEach(() => {
 });
 
 describe('dataset 快照落盘', () => {
+  it('6 MiB 的 JSON 载荷连同场景元数据可完整回放，超大帧不能挤掉旧值', () => {
+    const path = file();
+    const store = open(path);
+    const data = '股'.repeat(2 * 1024 * 1024 - 1) + 'x';
+    const frame = { data, asOf: 10, source: 'demo:table', degraded: true as const };
+    store.put('k', frame, 3);
+    store.flush();
+    store.put('k', { data: 'x'.repeat(DATASET_SNAPSHOT_MAX_ENTRY_BYTES), asOf: 20 }, 3);
+    store.dispose();
+    const reopened = open(path);
+    const event = reopened.get('k', 3);
+    expect(event?.data === data).toBe(true);
+    expect(event).toMatchObject({ stale: true, degraded: true, source: 'demo:table', asOf: 10 });
+    expect(reopened.get('k', 4)).toBeUndefined();
+    expect(open(path, { maxEntryBytes: 128 }).get('k') === undefined).toBe(true);
+  });
+
+  it('一条超过整表预算的帧不挤掉其余快照', () => {
+    const store = open(file(), { maxTotalBytes: 200 });
+    store.put('small', { data: 'ok', asOf: 1 });
+    store.put('big', { data: 'x'.repeat(200), asOf: 2 });
+    store.flush();
+    expect(store.get('small')?.data).toBe('ok');
+    expect(store.get('big')).toBeUndefined();
+  });
+
   it('重启后可回放超过默认载荷上限的全市场快照', () => {
     const store = open(file());
     const rows = Array.from({ length: 5400 }, (_, i) => ({

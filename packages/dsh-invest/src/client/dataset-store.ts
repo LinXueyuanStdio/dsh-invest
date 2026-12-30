@@ -267,8 +267,11 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       if (measured !== undefined) batch.push(measured);
     }
     pendingRecords.clear();
-    if (!disposed) mirror(batch);
-    void persistence.write(batch).catch(() => undefined);
+    // 先裁掉本批注定留不下的条目，避免 IndexedDB 在写后淘汰之前就耗尽配额。
+    const dropped = new Set(datasetCacheEvictions(batch, now()));
+    const kept = dropped.size === 0 ? batch : batch.filter(record => !dropped.has(record.key));
+    if (!disposed) mirror(kept);
+    void persistence.write(kept).catch(() => undefined);
   };
 
   const scheduleFlush = (): void => {

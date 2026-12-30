@@ -14,6 +14,9 @@ import { createDatasetStore } from '../../src/client/dataset-store.ts';
 import {
   DATASET_CACHE_MAX_AGE_MS,
   DATASET_CACHE_MAX_ENTRIES,
+  DATASET_CACHE_MAX_ENTRY_BYTES,
+  DATASET_CACHE_MAX_TOTAL_BYTES,
+  datasetCacheEvictions,
   type DatasetCachePersistence,
   type DatasetCacheRecord,
 } from '../../src/client/dataset-cache-persistence.ts';
@@ -434,6 +437,39 @@ class MemoryRecords implements DatasetCachePersistence {
 }
 
 describe('dataset 缓存持久层', () => {
+  it('回读超大或负数字节的元数据时丢弃坏行，保留合法快照', () => {
+    expect(datasetCacheEvictions([
+      { key: 'huge', savedAt: 100, bytes: DATASET_CACHE_MAX_ENTRY_BYTES + 1 },
+      { key: 'bad', savedAt: 99, bytes: -1 },
+      { key: 'ok', savedAt: 98, bytes: DATASET_CACHE_MAX_ENTRY_BYTES },
+    ], 101)).toEqual(['huge', 'bad']);
+  });
+
+  it('6 MiB 载荷带参数与身份可跨页面回放，写回批次也不超过整库预算', async () => {
+    const persistence = new MemoryRecords();
+    const stream = fakeStream();
+    let now = 1_000;
+    const first = createDatasetStore({ stream, persistence, now: () => now });
+    await first.ready();
+    const data = '股'.repeat(2 * 1024 * 1024 - 1) + 'x';
+    const params = (i: number) => ({ i, tag: '中'.repeat(650) });
+    for (let i = 0; i < 6; i += 1) {
+      first.subscribeScene('demo:table', params(i), () => {});
+      stream.emit(i, { data, source: 'demo:api', version: 3, degraded: true, asOf: ++now });
+    }
+    first.dispose();
+    const bytes = [...persistence.rows.values()].reduce((sum, row) => sum + row.bytes, 0);
+    expect(bytes).toBeLessThanOrEqual(DATASET_CACHE_MAX_TOTAL_BYTES);
+    expect(persistence.rows.size).toBe(5);
+    const second = createDatasetStore({ stream: fakeStream(), persistence, now: () => now });
+    await second.ready();
+    expect(second.peekScene('demo:table', params(0))).toBeUndefined();
+    const frame = second.peekScene('demo:table', params(5));
+    expect(frame?.data === data).toBe(true);
+    expect(frame).toMatchObject({ stale: true, source: 'demo:api', degraded: true, asOf: now, version: 3 });
+    second.dispose();
+  });
+
   it('首次打开的全市场场景在退订超过 30 秒后仍可回放，实时帧到达后更新', async () => {
     vi.useFakeTimers();
     const persistence = new MemoryRecords();
@@ -470,7 +506,7 @@ describe('dataset 缓存持久层', () => {
       store.subscribeScene('x:rows', { i }, () => {})();
       stream.emit(i + 1, eventOf(now));
     }
-    stream.emit(0, { data: '股'.repeat(800_000), asOf: now });
+    stream.emit(0, { data: '股'.repeat(Math.ceil(DATASET_CACHE_MAX_ENTRY_BYTES / 3)), asOf: now });
     off();
     await vi.advanceTimersByTimeAsync(1_000);
     now += 35_000;
