@@ -153,6 +153,7 @@ interface Entry {
   readonly params: unknown;
   readonly consumers: Set<Consumer>;
   handle: DatasetStreamHandle | undefined;
+  generation: number;
   releaseTimer: ReturnType<typeof setTimeout> | undefined;
   /** 首帧计时器；跟着句柄走，句柄停掉时必须撤掉。 */
   firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
@@ -252,7 +253,12 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       return;
     }
     if (disposed) return;
-    mirror(loaded.filter(record => !pendingRecords.has(record.key) && !cached.has(record.key)));
+    mirror(loaded.filter(record =>
+      !pendingRecords.has(record.key)
+      && !cached.has(record.key)
+      && !entries.get(record.key)?.last
+      && record.key === keyOf(record.via, record.dataset, record.params)
+    ));
   };
   /** 构造即开始读；消费方在第一次种子前等 {@link DatasetStore.ready}。 */
   const readyPromise = hydrate();
@@ -283,7 +289,16 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   const persist = (key: string, entry: Entry, event: DatasetEvent): void => {
     if (persistence === undefined || disposed) return;
     const transform = snapshotTransforms.get(entry.dataset);
-    const data = transform === undefined ? event.data : transform(event.data);
+    let data = event.data;
+    if (transform) {
+      try {
+        data = transform(data);
+      } catch {
+        // 快照转换属于可丢的缓存，不能阻断实时扇出或写回上一版的待发帧。
+        pendingRecords.delete(key);
+        return;
+      }
+    }
     pendingRecords.set(key, {
       key,
       via: entry.via,
@@ -291,7 +306,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       params: entry.params,
       data,
       asOf: event.asOf,
-      savedAt: now(),
+      savedAt: event.stale ? Math.min(event.asOf, now()) : now(),
       ...(event.version === undefined ? {} : { version: event.version }),
       ...(event.source === undefined ? {} : { source: event.source }),
       ...(event.degraded === true ? { degraded: true as const } : {}),
@@ -324,6 +339,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
    * 卡片，用户切个标签页就会看到一次假故障。
    */
   const stopHandle = (entry: Entry): void => {
+    entry.generation += 1;
     clearFirstFrame(entry);
     for (const consumer of entry.consumers) {
       consumer.statusOff?.();
@@ -389,6 +405,8 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
    */
   const openHandle = (key: string, entry: Entry): void => {
     if (disposed || entry.handle !== undefined || entry.consumers.size === 0) return;
+    // 重连复用 Entry，但旧句柄排队中的回调不再属于新订阅。
+    const generation = entry.generation;
     /*
      * 首帧计时器（规格 §7.2）：订阅开出去 12s 还没有一帧，就给一次**可重试的失败**，
      * 但**不拆订阅** —— 下一帧到了卡片自己会好。
@@ -399,7 +417,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     clearFirstFrame(entry);
     entry.firstFrameTimer = setTimeout(() => {
       entry.firstFrameTimer = undefined;
-      if (disposed || entry.consumers.size === 0) return;
+      if (disposed || generation !== entry.generation || entry.consumers.size === 0) return;
       const error = {
         code: 'upstream-error' as const,
         // 订阅仍在等首帧。消费方可区分本地等待提示与真正的上游失败。
@@ -421,6 +439,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       entry.params,
       entry.via,
       (event) => {
+        if (disposed || generation !== entry.generation) return;
         clearFirstFrame(entry);
         remember(key, entry, event);
         for (const consumer of [...entry.consumers]) {
@@ -438,6 +457,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         }
       },
       (error: DataError) => {
+        if (disposed || generation !== entry.generation) return;
         clearFirstFrame(entry);
         for (const consumer of [...entry.consumers]) {
           if (disposed) break;
@@ -517,6 +537,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         params: normalized,
         consumers: new Set(),
         handle: undefined,
+        generation: 0,
         releaseTimer: undefined,
         firstFrameTimer: undefined,
         last: undefined,

@@ -10,6 +10,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createInvestDataApi } from '../../src/client/data-api.ts';
 import { createDatasetStore } from '../../src/client/dataset-store.ts';
 import {
   DATASET_CACHE_MAX_AGE_MS,
@@ -114,6 +115,7 @@ function eventOf(asOf: number): DatasetEvent {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('dataset store', () => {
@@ -437,6 +439,123 @@ class MemoryRecords implements DatasetCachePersistence {
 }
 
 describe('dataset 缓存持久层', () => {
+  it('IndexedDB 打开被拒时 ready 仍完成，场景继续收帧、peek 和刷新', async () => {
+    const open = vi.fn(() => { throw new DOMException('denied', 'SecurityError'); });
+    vi.stubGlobal('indexedDB', { open });
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+    const api = createInvestDataApi({ store });
+    await api.ready?.();
+    expect(open).toHaveBeenCalledOnce();
+    const onData = vi.fn();
+    api.scene.subscribe('x:y', {}, onData);
+    stream.emit(0, { data: [1], asOf: 11 });
+    expect(onData).toHaveBeenCalledOnce();
+    expect(api.scene.peek('x:y')).toEqual({ data: [1], asOf: 11 });
+    api.scene.refresh('x:y');
+    expect(stream.handles[0]!.refresh).toHaveBeenCalledOnce();
+    store.dispose();
+  });
+
+  it('IndexedDB 被阻塞后退回内存，迟到的数据库句柄不再阻止其他页面升级', async () => {
+    const close = vi.fn();
+    const request = { result: { close } } as unknown as IDBOpenDBRequest;
+    vi.stubGlobal('indexedDB', { open: () => request });
+    const store = createDatasetStore({ stream: fakeStream() });
+    request.onblocked?.call(request, new Event('blocked') as IDBVersionChangeEvent);
+    await store.ready();
+    request.onsuccess?.call(request, new Event('success'));
+    expect(close).toHaveBeenCalledOnce();
+    store.dispose();
+  });
+
+  it('慢加载只补缺失的身份，换源升版后的实时帧和持久镜像均不被旧值覆盖', async () => {
+    vi.useFakeTimers();
+    const persistence = new MemoryRecords();
+    const seedStream = fakeStream();
+    const seed = createDatasetStore({ stream: seedStream, persistence });
+    for (const page of [1, 2]) {
+      seed.subscribeScene('x:y', { page, limit: 1 }, () => {});
+      seedStream.emit(page - 1, { data: [page], source: 's:old', version: 1, asOf: 10 });
+    }
+    seed.dispose();
+    const old = await persistence.load();
+    let release!: () => void;
+    persistence.load = () => new Promise(resolve => { release = () => resolve(old); });
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, persistence });
+    const api = createInvestDataApi({ store });
+    const args = { limit: 1, page: 1 };
+    expect(api.scene.peek('x:y', args)).toBeUndefined();
+    api.scene.subscribe('x:y', args, () => {});
+    const fresh = { data: { price: 3 }, source: 's:new', version: 2, asOf: 20 };
+    stream.emit(0, fresh);
+    expect(api.scene.peek('x:y', args)).toEqual(fresh);
+    await vi.advanceTimersByTimeAsync(500);
+    release();
+    await api.ready?.();
+    expect(api.scene.peek('x:y', args)).toEqual(fresh);
+    expect(api.scene.peek('x:y', { ...args, page: 2 })).toEqual({
+      data: [2], stale: true, asOf: 10, source: 's:old', version: 1,
+    });
+    expect(store.peek('x:y', args)).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(api.scene.peek('x:y', args)).toEqual({ ...fresh, stale: true });
+    store.dispose();
+  });
+
+  it('重连后旧句柄排队中的数据和错误不覆盖新来源、不重复通知', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, persistence: null });
+    const onData = vi.fn();
+    const onError = vi.fn();
+    store.subscribeScene('x:y', {}, onData, onError);
+    store.reconnect();
+    const fresh = { data: [2], asOf: 20, version: 2, source: 's:new' };
+    stream.emit(1, fresh);
+    stream.calls[0]!.onData({ data: [1], asOf: 10, version: 1, source: 's:old' });
+    stream.calls[0]!.onError?.({ code: 'upstream-error', message: 'old', retryable: true });
+    expect(store.peekScene('x:y', {})).toEqual(fresh);
+    expect(onData).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
+    store.dispose();
+  });
+
+  it('缓存转换器失败只放弃本次快照，保留实时帧和后续写入', () => {
+    const persistence = new MemoryRecords();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, persistence });
+    const onData = vi.fn();
+    store.setSnapshotTransform?.('x:y', () => { throw new Error('broken transform'); });
+    store.subscribeScene('x:y', {}, onData);
+    stream.emit(0, eventOf(1));
+    expect(onData).toHaveBeenCalledWith(eventOf(1));
+    expect(store.peekScene('x:y', {})).toEqual(eventOf(1));
+    store.setSnapshotTransform?.('x:y', undefined);
+    stream.emit(0, eventOf(2));
+    store.dispose();
+    expect([...persistence.rows.values()].map(row => row.asOf)).toEqual([2]);
+  });
+
+  it('宿主回放旧帧不重置七天年龄，损坏的参数身份不借用其他订阅', async () => {
+    const persistence = new MemoryRecords();
+    const stream = fakeStream();
+    const now = () => DATASET_CACHE_MAX_AGE_MS + 10;
+    const store = createDatasetStore({ stream, persistence, now });
+    store.subscribeScene('x:y', {}, () => {});
+    stream.emit(0, { data: [1], asOf: 1, stale: true });
+    store.dispose();
+    const key = 'scene\u0000x:y\u0000{"page":1}';
+    persistence.rows.set(key, {
+      key, via: 'scene', dataset: 'x:y', params: { page: 2 }, data: [2], asOf: now(), bytes: 128, savedAt: now(),
+    });
+    const next = createDatasetStore({ stream: fakeStream(), persistence, now });
+    await next.ready();
+    expect(next.peekScene('x:y', {})).toBeUndefined();
+    expect(next.peekScene('x:y', { page: 1 })).toBeUndefined();
+    next.dispose();
+  });
+
   it('回读超大或负数字节的元数据时丢弃坏行，保留合法快照', () => {
     expect(datasetCacheEvictions([
       { key: 'huge', savedAt: 100, bytes: DATASET_CACHE_MAX_ENTRY_BYTES + 1 },

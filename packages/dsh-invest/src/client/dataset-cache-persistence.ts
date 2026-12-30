@@ -143,7 +143,9 @@ function recordOf(row: unknown, sizes: ReadonlyMap<string, number>): DatasetCach
   if (typeof value['dataset'] !== 'string' || value['dataset'] === '') return undefined;
   if (typeof value['asOf'] !== 'number' || !Number.isFinite(value['asOf'])) return undefined;
   if (typeof value['savedAt'] !== 'number' || !Number.isFinite(value['savedAt'])) return undefined;
-  if (!('data' in value)) return undefined;
+  if (value['data'] === undefined) return undefined;
+  const version = value['version'];
+  if (version !== undefined && (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1)) return undefined;
   return {
     bytes,
     key: value['key'],
@@ -153,9 +155,7 @@ function recordOf(row: unknown, sizes: ReadonlyMap<string, number>): DatasetCach
     data: value['data'],
     asOf: value['asOf'],
     savedAt: value['savedAt'],
-    ...(typeof value['version'] === 'number' && Number.isFinite(value['version'])
-      ? { version: value['version'] }
-      : {}),
+    ...(version === undefined ? {} : { version }),
     ...(typeof value['source'] === 'string' ? { source: value['source'] } : {}),
     ...(value['degraded'] === true ? { degraded: true as const } : {}),
   };
@@ -212,6 +212,8 @@ export function createIdbDatasetCachePersistence(
       };
       request.onsuccess = () => {
         const db = request.result;
+        // onblocked 已经通知页面退回内存，但同一请求仍可能在稍后成功。
+        if (broken) { db.close(); return; }
         db.onversionchange = () => { db.close(); };
         resolve(db);
       };
