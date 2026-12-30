@@ -20,8 +20,8 @@
 
 import { describeError } from '../../../shared/errors.ts';
 import {
-  DATASET_CACHE_ENTRY_BYTES,
   DATASET_PAYLOAD_MAX_BYTES,
+  DATASET_READER_ENTRY_BYTES,
   canonicalParams,
   datasetErrorOf,
   datasetTopicKey,
@@ -46,7 +46,7 @@ const NEGATIVE_TTL_MS = 5_000;
 const CACHE_MAX_ENTRIES = 128;
 
 /** 一份大截面不应把同一页的其它缓存全部挤掉。 */
-const CACHE_MAX_BYTES = 2 * DATASET_CACHE_ENTRY_BYTES;
+const CACHE_MAX_BYTES = DATASET_READER_ENTRY_BYTES + 2 * 1024 * 1024;
 
 /** 超时与取消的哨兵：它们不是 provider 抛出的错误，不该走 `classifyError`/`datasetErrorOf`。 */
 const READ_TIMEOUT = Symbol('dataset-read-timeout');
@@ -212,7 +212,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       bytes -= existing.bytes;
       entries.delete(key);
     }
-    if (value.bytes > DATASET_CACHE_ENTRY_BYTES) return;
+    if (value.bytes > DATASET_READER_ENTRY_BYTES) return;
     entries.set(key, value);
     bytes += value.bytes;
     while (entries.size > CACHE_MAX_ENTRIES || bytes > CACHE_MAX_BYTES) {

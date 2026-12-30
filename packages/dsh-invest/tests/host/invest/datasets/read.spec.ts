@@ -232,17 +232,28 @@ it('caps the cache at 128 keys', async () => {
   expect(reader.stats()).toMatchObject({ entries: 128 });
 });
 
-it('显式允许的大载荷在 TTL 内复用，缓存总量仍受限', async () => {
-  const chunk = 'x'.repeat(1500 * 1024);
-  const provider = { ...makeProvider(), maxBytes: 2 * 1024 * 1024, read: vi.fn(async () => ({ chunk })) };
-  const reader = createDatasetReader({ port });
+it('6 MiB 载荷可命中 TTL 和 last-good，总量超过 8 MiB 时逐出最旧的一份', async () => {
+  const maxBytes = 6 * 1024 * 1024;
+  const data = '股'.repeat(maxBytes / 3 - 1) + 'x';
+  expect(Buffer.byteLength(JSON.stringify(data))).toBe(maxBytes);
+  const read = vi.fn(async ({ params }: DatasetReadContext) => params.i === 1 ? data : 'x'.repeat(1024 * 1024));
+  const provider = { ...makeProvider(), maxBytes, read };
+  let now = 1_000;
+  const reader = createDatasetReader({ port, now: () => now });
   await reader.read(provider, { i: 1 });
   expect((await reader.read(provider, { i: 1 })).cached).toBe(true);
   expect(provider.read).toHaveBeenCalledTimes(1);
+  now += 6_000;
+  read.mockRejectedValueOnce(new Error('offline'));
+  const stale = await reader.read(provider, { i: 1 });
+  expect(stale).toMatchObject({ ok: true, stale: true, asOf: 1_000 });
+  expect(stale.ok && stale.data === data).toBe(true);
   await reader.read(provider, { i: 2 });
+  expect(reader.stats().entries).toBe(2);
   await reader.read(provider, { i: 3 });
   expect(reader.stats().entries).toBe(2);
-  expect(reader.stats().bytes).toBeLessThanOrEqual(4 * 1024 * 1024);
+  expect(reader.stats().bytes).toBeLessThanOrEqual(8 * 1024 * 1024);
+  reader.dispose();
 });
 
 it('按本次读取的工作区选择出站端口', async () => {
