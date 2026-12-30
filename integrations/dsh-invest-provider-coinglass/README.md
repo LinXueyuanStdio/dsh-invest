@@ -178,7 +178,9 @@ Key、令牌闸与业务码判定；响应超过 512 KiB 时核心会拒收（�
 行情的「加密货币」页里，`coinglass:liquidation-coins`、`exchange-rank`、
 `pairs-markets`、`long-short-ratio`、`etf-flows`、`option-max-pain`、
 `exchange-balance-list`、`basis` 分别由 `market:crypto-*` 场景绑定到对应的衍生品卡片。
-场景没有候选或都未配置时卡片隐藏。
+选源时，8 个绑定都会按当前工作区检查 `COINGLASS_API_KEY`，缺少凭据时不参与选源。
+检查只读取配置，不调用 CoinGlass 接口。旧版核心无参调用可用性检查时会保留候选，
+由 dataset 读取时检查工作区凭据，缺少凭据返回 `unconfigured`。场景没有候选或都未配置时卡片隐藏。
 
 ## 周期、时点与覆盖
 
