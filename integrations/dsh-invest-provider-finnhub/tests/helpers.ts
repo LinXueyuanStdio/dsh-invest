@@ -44,9 +44,20 @@ export function envAuth(key: string | undefined): { environment: () => Record<st
   return { environment: () => (key === undefined ? {} : { FINNHUB_API_KEY: key }) };
 }
 
-/** 不限流的令牌闸。 */
+/**
+ * 不限流的令牌闸：假时钟每次读数前进一秒，40 家交易所的目录聚合不会撞上
+ * 闸门的每秒突发和在途上限，也不在用例里起真实定时器。
+ */
 export function openGate(): ReturnType<typeof createTokenGate> {
-  return createTokenGate({ limit: 1_000, windowMs: 60_000, now: () => 0, waitMs: 0 });
+  let now = 0;
+  return createTokenGate({
+    limit: 1_000,
+    windowMs: 60_000,
+    now: () => (now += 1_000),
+    waitMs: 0,
+    maxActive: 1_000,
+    maxPending: 1_000,
+  });
 }
 
 /** 详情切面的端口：详情要 `now` / `warn`，不只一个 fetchJson。 */
