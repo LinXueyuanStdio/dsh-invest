@@ -1,5 +1,6 @@
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { WORLD_TOUR_SCENES } from './tour.ts';
+import { usableFrame } from './frame.ts';
 
 export function snapshotParams(indicator: string, year: string | null = null) {
   return { indicator, source: '2', ...(year === null ? {} : { year }) };
@@ -19,7 +20,9 @@ export function warmDataset(data: InvestDataApi, id: string, params: unknown, de
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
       const frame = data.scene.peek(id, params);
-      if (frame?.data != null && !frame.stale) return;
+      if (frame && !frame.stale && usableFrame(id, params, frame)) return;
+    } catch { /* 缓存不可用时仍订阅 */ }
+    try {
       timer = setTimeout(stop, 15_000);
       off = data.scene.subscribe(id, params, stop, stop);
       if (stopped) off(); // 有些宿主同步回放

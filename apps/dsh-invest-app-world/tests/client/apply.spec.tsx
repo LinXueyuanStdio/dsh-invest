@@ -101,5 +101,15 @@ describe('client apply', () => {
   it('没有 invest 或 data 时不注册，也不抛', () => {
     const { ctx } = fakeCtx({ locale: localeFace('en'), uiWorkspace: { startSession: vi.fn() } });
     expect(() => apply(ctx)).not.toThrow();
+    const register = vi.fn();
+    for (const partial of [
+      { features: ['nav'], data: worldData().api },
+      { features: ['nav', 'datasets'], data: { scene: {} } },
+    ]) {
+      const injected = fakeCtx({ invest: { ...partial, nav: { register } } });
+      apply(injected.ctx);
+      injected.cleanups.forEach(cleanup => cleanup());
+    }
+    expect(register).not.toHaveBeenCalled();
   });
 });

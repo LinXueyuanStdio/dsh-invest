@@ -142,6 +142,7 @@ export const DICT_EN: Record<DictKey, string> = {
   'globe.updatePending': 'Switching to {name}…',
   'globe.empty': 'This indicator has no country data to colour',
   'globe.error': 'The indicator cross-section failed to load',
+  'globe.unconfigured': 'No indicator data source is configured',
   'globe.retry': 'Retry',
   'globe.stale': 'Showing the last loaded value',
   'globe.noData': 'No data for this indicator',

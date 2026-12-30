@@ -36,11 +36,16 @@ export function Source({
   label: string;
 }) {
   const zh = locale === 'zh';
+  const empty = feed.value && (
+    ('points' in feed.value && !feed.value.points.length) ||
+    ('quotes' in feed.value && !feed.value.quotes.length) ||
+    ('rows' in feed.value && !feed.value.rows.length)
+  );
   const message = {
     loading: zh ? '连接中' : 'Loading',
     idle: '',
-    ready: '',
-    error: zh ? '不可用' : 'Unavailable',
+    ready: empty ? (zh ? '暂无数据' : 'No data') : '',
+    error: feed.error === 'unconfigured' ? (zh ? '未配置' : 'Not configured') : (zh ? '不可用' : 'Unavailable'),
     stale: zh ? '旧数据' : 'Stale',
   }[feed.state];
   return (

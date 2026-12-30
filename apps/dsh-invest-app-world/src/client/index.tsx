@@ -134,7 +134,8 @@ export function apply(ctx: ClientCtx): void {
     const offInvest = ctx.inject?.(['invest'], (injected) => {
       const invest = investOf(injected.get('invest'));
       if (invest === undefined || invest.data === undefined) return;
-      if (!invest.features.includes('nav')) return;
+      if (!invest.features.includes('nav') || !invest.features.includes('datasets')) return;
+      if (typeof invest.data?.scene?.subscribe !== 'function') return;
       ensureStyles();
       const data: InvestDataApi = invest.data;
       const cancelWarmup = warmOpening(data);

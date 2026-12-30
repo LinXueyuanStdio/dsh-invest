@@ -5,7 +5,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { InvestDataApi, InvestNavEntry, ClientCtx } from 'dsh-invest/client/service';
 import { apply } from '../../src/client/index.tsx';
 import { ChainPage } from '../../src/client/page.tsx';
-import { prewarm } from '../../src/client/data.ts';
+import { prewarm, useFeed } from '../../src/client/data.ts';
+import { Source } from '../../src/client/details.tsx';
 import { applyColorScheme } from '../../../../packages/dsh-invest/src/client/color-scheme.ts';
 
 type Api = InvestDataApi['scene'];
@@ -82,8 +83,12 @@ it('服务晚到才注册席位，卸载时撤销页面与预热', () => {
     effect() {},
   } as ClientCtx);
   expect(register).not.toHaveBeenCalled();
-  const cleanup = handlers.get('invest')!({
+  handlers.get('invest')!({
     get: () => ({ features: ['nav'], nav: { register }, pages: { register }, data: api }),
+  });
+  expect(register).not.toHaveBeenCalled();
+  const cleanup = handlers.get('invest')!({
+    get: () => ({ features: ['nav', 'datasets'], nav: { register }, pages: { register }, data: api }),
   });
   expect(register.mock.calls[0]![0].id).toBe('chain');
   expect(register.mock.calls[1]![0]).toMatchObject({ kind: 'chain:focus' });
@@ -98,6 +103,95 @@ it('预热兼容同步回放，首帧后立即退订', () => {
   step(51);
   stop();
   expect(calls[0]!.close).toHaveBeenCalledOnce();
+});
+
+function TrendProbe({ api, ticker }: { api: InvestDataApi; ticker: string }) {
+  const feed = useFeed(api, 'chain:trend', { ticker });
+  return <button onClick={feed.refresh}>{[feed.state, feed.source, feed.asOf, feed.value?.points.length].join('/')}</button>;
+}
+
+it('来源提示区分未配置与重试后的合法空结果', () => {
+  const { api } = feed();
+  let attempts = 0;
+  api.scene.subscribe = (_id, _params, send, error) => {
+    if (++attempts === 1) error?.({ code: 'unconfigured', message: '', retryable: false });
+    else send({ data: { ticker: '123', points: [] }, source: 'test', asOf: 42 });
+    return () => {};
+  };
+  function TrendSource() {
+    const trend = useFeed(api, 'chain:trend', { ticker: '123' });
+    return <Source feed={trend} locale="zh" label="分时" />;
+  }
+  act(() => root.render(<TrendSource />));
+  step();
+  expect(one('.ic-source').textContent).toContain('未配置');
+  click('.ic-source button');
+  step();
+  expect(one('.ic-source').textContent).toContain('test 暂无数据');
+  expect(attempts).toBe(2);
+});
+
+it('首帧失败仍能恢复同参数的持久化快照，重试换源后拒绝更早的旧帧', async () => {
+  const { api } = feed();
+  const cache = { data: { ticker: '123', points: [{ time: '09:30', price: 0 }] }, asOf: 1, source: 'old' };
+  let restored = false;
+  let push!: Handlers[2];
+  let status!: Handlers[4];
+  const stop = vi.fn();
+  api.scene.peek = () => restored ? cache : { ...cache, version: 2 };
+  api.ready = async () => { restored = true; };
+  api.scene.subscribe = (_id, _params, send, error, onStatus) => {
+    push = send;
+    status = onStatus;
+    error?.({ code: 'upstream-error', message: 'offline', retryable: true });
+    return stop;
+  };
+  act(() => root.render(<TrendProbe api={api} ticker="123" />));
+  expect(one('button').textContent).toBe('loading///');
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(one('button').textContent).toBe('stale/old/1/1');
+  const old = push;
+  click('button');
+  step();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(api.scene.refresh).toHaveBeenCalledWith('chain:trend', { ticker: '123' });
+  act(() => push({ data: { ticker: '123', points: [] }, asOf: 2, source: 'new', degraded: true }));
+  act(() => old(cache));
+  act(() => push({ ...cache, stale: true }));
+  expect(one('button').textContent).toBe('ready/new/2/0');
+  act(() => status?.('retrying'));
+  expect(one('button').textContent).toBe('stale/new/2/0');
+  act(() => push({ ...cache, asOf: 3, source: 'recovered' }));
+  expect(one('button').textContent).toBe('ready/recovered/3/1');
+  act(() => root.render(<TrendProbe api={api} ticker="456" />));
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(one('button').textContent).toBe('loading///');
+});
+
+it('缓存损坏不阻止慢首帧，超时可重试，迟到的新帧可恢复，离开后不再回读', async () => {
+  const { api } = feed();
+  const stop = vi.fn();
+  let push!: Handlers[2];
+  let release!: () => void;
+  api.ready = () => new Promise<void>((resolve) => { release = resolve; });
+  api.scene.peek = vi.fn(() => ({ data: { ticker: '123', points: [null] }, asOf: 5 }));
+  api.scene.subscribe = (_id, _params, send) => { push = send; return stop; };
+  act(() => root.render(<TrendProbe api={api} ticker="123" />));
+  step();
+  expect(one('button').textContent).toBe('loading///');
+  step(22001);
+  expect(one('button').textContent).toBe('error///');
+  click('button');
+  step();
+  expect(one('button').textContent).toBe('loading///');
+  expect(api.scene.refresh).toHaveBeenCalledOnce();
+  act(() => push({ data: { ticker: '123', points: [] }, asOf: 6, source: 'new' }));
+  expect(one('button').textContent).toBe('ready/new/6/0');
+  act(() => root.render(null));
+  vi.mocked(api.scene.peek).mockClear();
+  await act(async () => release());
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(api.scene.peek).not.toHaveBeenCalled();
 });
 it('报价、配色、筛选和详情联动，切换时不复用旧分时', () => {
   const { api, calls } = feed();

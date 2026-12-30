@@ -11,7 +11,7 @@ import {
 } from '../../src/client/prefs.ts';
 import { applyColorScheme } from './helpers/core-client.ts';
 import { mount, settle, typeInto } from './helpers/kit.ts';
-import { worldData } from './helpers/world-data.ts';
+import { worldData, worldPayload } from './helpers/world-data.ts';
 
 function memoryStorage(prefs?: Partial<WorldPrefs>): PrefsStorage {
   const values = new Map<string, string>();
@@ -29,8 +29,37 @@ function byTestId(root: ParentNode, id: string): HTMLElement | null {
 }
 
 describe('WorldPage', () => {
+  it('区分未配置、重试后合法的空横截面和可着色数据', async () => {
+    const { api } = worldData();
+    const subscribe = api.scene.subscribe;
+    let attempts = 0;
+    api.scene.subscribe = (id, params, onData, onError, onStatus) => {
+      if (id !== 'world:snapshot') return subscribe(id, params, onData, onError, onStatus);
+      if (++attempts === 1) onError?.({ code: 'unconfigured', message: '', retryable: false });
+      else {
+        const payload = worldPayload(id, params as Record<string, unknown>) as SnapshotPayload;
+        onData({ data: { ...payload, rows: [] }, asOf: 42 });
+      }
+      return () => {};
+    };
+    const t = translatorFor('zh');
+    const page = mount(<WorldPage autoTour={false} data={api} t={t} locale="zh" storage={memoryStorage()} />);
+    try {
+      await settle();
+      const alert = page.query('.dsh-invest-world-globe [role="alert"]')!;
+      expect(alert.textContent).toContain(t('globe.unconfigured'));
+      act(() => alert.querySelector('button')!.click());
+      await settle();
+      expect(page.query('.dsh-invest-world-globe')!.textContent).toContain(t('globe.empty'));
+      expect(attempts).toBe(2);
+    } finally { page.unmount(); }
+  });
+
   it('切换年份后首帧失败不能把上一年的成功当成当前帧，重试触发刷新', async () => {
     const { api } = worldData();
+    api.scene.peek = (id, params) => id === 'world:snapshot' && (params as { year?: string }).year
+      ? { data: worldPayload(id, { ...(params as object), year: '2024' }), asOf: 42 }
+      : undefined;
     const subscribe = api.scene.subscribe;
     let fail = true;
     api.scene.subscribe = (id, params, onData, onError, onStatus) => {
