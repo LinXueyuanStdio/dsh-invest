@@ -6,7 +6,7 @@
  */
 
 import { mkdirSync, rmSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,7 +16,7 @@ import type { WatchlistDocument } from '../../../src/shared/watchlist.ts';
 
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
-  return { ...fs, open: vi.fn(fs.open) };
+  return { ...fs, open: vi.fn(fs.open), rename: vi.fn(fs.rename) };
 });
 
 /** 临时工作区。 */
@@ -128,6 +128,89 @@ describe('首次读取', () => {
     await writeFile(join(root, '.dsh'), 'x', 'utf8');
     const read = await store().load();
     expect(read.status).toBe('unreadable');
+  });
+});
+
+describe('v2 文件迁移', () => {
+  const legacy = {
+    ...createEmptyWatchlist(42), schemaVersion: 2, revision: 7,
+    items: [{ id: 'a', instrumentId: 'cn:1', groupId: 'g-default', addedAt: 1, order: 0 }],
+  };
+  const original = Buffer.from(`\uFEFF${JSON.stringify(legacy)}\r\n`);
+
+  beforeEach(async () => {
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
+    await writeFile(file, original);
+  });
+
+  it('首次读备份原字节并落盘,重读和后续提交都保留迁移备份', async () => {
+    const s = store();
+    const [first, second] = await Promise.all([s.load(), s.load()]);
+    expect(first).toMatchObject({
+      status: 'ok', source: 'file',
+      doc: { schemaVersion: 3, revision: 7, createdAt: 42, updatedAt: 42, items: [{ venue: 'cn', ticker: '1' }] },
+    });
+    if (first.status !== 'ok') return;
+    expect(second).toEqual(first);
+    const migrated = await readFile(file, 'utf8');
+    expect(JSON.parse(migrated)).toEqual(first.doc);
+    expect(await readFile(`${file}.v2.bak`)).toEqual(original);
+    expect(await store().load()).toEqual(first);
+    expect(await s.commit((doc) => addOne(doc), 7)).toMatchObject({ ok: true, doc: { revision: 8 } });
+    expect(await readFile(`${file}.bak`, 'utf8')).toBe(migrated);
+    expect(await readFile(`${file}.v2.bak`)).toEqual(original);
+  });
+
+  it('备份冲突时保留两个文件并拒绝写入,相同备份可安全重试', async () => {
+    const s = store();
+    await writeFile(`${file}.v2.bak`, 'previous');
+    expect(await s.load()).toMatchObject({ status: 'unreadable' });
+    expect(await s.commit((doc) => addOne(doc), 7)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await readFile(file)).toEqual(original);
+    expect(await readFile(`${file}.v2.bak`, 'utf8')).toBe('previous');
+    await writeFile(`${file}.v2.bak`, original);
+    expect(await s.load()).toMatchObject({ status: 'ok', doc: { schemaVersion: 3 } });
+  });
+
+  it('主文件替换失败时已完成备份,重试可继续迁移', async () => {
+    const s = store();
+    vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error('disk full'), { code: 'ENOSPC' }));
+    expect(await s.load()).toMatchObject({ status: 'unreadable' });
+    expect(await readFile(file)).toEqual(original);
+    expect(await readFile(`${file}.v2.bak`)).toEqual(original);
+    expect(await s.load()).toMatchObject({ status: 'ok', doc: { schemaVersion: 3 } });
+  });
+
+  it('提交前被外部换成同 revision 的 v2 时,强制重读再迁移', async () => {
+    const s = store();
+    await writeFile(file, JSON.stringify({ ...createEmptyWatchlist(1), revision: 7 }));
+    await s.load();
+    await writeFile(file, original);
+    expect(await s.commit((doc) => addOne(doc), 7)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await readFile(file)).toEqual(original);
+    expect(await s.load()).toMatchObject({ status: 'ok', doc: { items: [{ ticker: '1' }] } });
+    expect(await readFile(`${file}.v2.bak`)).toEqual(original);
+  });
+
+  it('迁移后超限或标的无法解析时不改写原文件', async () => {
+    expect(await store({ limitBytes: original.length }).load()).toMatchObject({ status: 'too-large' });
+    expect(await readFile(file)).toEqual(original);
+    const bad = JSON.stringify(legacy).replace('cn:1', 'bare');
+    await writeFile(file, bad);
+    expect(await store().load()).toMatchObject({ status: 'invalid' });
+    expect(await readFile(file, 'utf8')).toBe(bad);
+    await expect(readFile(`${file}.v2.bak`)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('只读回退到 v2 的 .bak 时不写入任何文件', async () => {
+    await writeFile(`${file}.bak`, original);
+    await writeFile(file, '{');
+    const s = store();
+    expect(await s.load()).toMatchObject({ status: 'ok', source: 'backup', doc: { schemaVersion: 3 } });
+    expect(await s.commit((doc) => addOne(doc), 7)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await readFile(file, 'utf8')).toBe('{');
+    expect(await readFile(`${file}.bak`)).toEqual(original);
+    await expect(readFile(`${file}.v2.bak`)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 

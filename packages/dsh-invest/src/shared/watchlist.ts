@@ -35,7 +35,7 @@ export type SparkInterval = '1m' | '5m' | '15m' | '30m' | '1h' | '1d';
  * `watchlist.json` 的当前 schema 版本。
  *
  * `3` 是第一条只存结构化标的的版本(条目带 venue/ticker/name,不再有 instrumentId
- * 与 labels)。更老的版本整份 `invalid`,更新的版本 `not-implemented`,都不猜。
+ * 与 labels)。主文件首次读取时将 v2 备份并迁移,更老的版本 `invalid`,更新的版本 `not-implemented`。
  */
 export const WATCHLIST_SCHEMA_VERSION = 3;
 

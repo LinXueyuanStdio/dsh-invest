@@ -10,13 +10,13 @@
  *    丢掉之后下一次写入就把它们永久删了。
  * 2. **价格字段一律 `invalid`**。不「清洗后保留」:清洗意味着我们承认文档里
  *    可以出现价格,而它会在下一次有人把它当数字读时变成一个可信的假数字。
- * 3. **版本不猜**。只读当前版本(3);更老的版本返回 `invalid` 并**不写**,
+ * 3. **版本不猜**。v2 转换后按 v3 校验;更老的版本返回 `invalid` 并**不写**,
  *    更新的版本返回 `not-implemented`。
  *
  * @module dsh-invest/host/watchlist/shape
  */
 
-import { MARKET_FAMILIES, instrumentRefKey, marketOfKey } from '../../shared/invest/identity.ts';
+import { MARKET_FAMILIES, instrumentRefKey, marketOfKey, parseInstrumentRef } from '../../shared/invest/identity.ts';
 import {
   WATCHLIST_LIMITS,
   WATCHLIST_SCHEMA_VERSION,
@@ -44,7 +44,7 @@ export const COLUMN_WIDTH_MAX = 600;
 
 /** 解析结论。 */
 export type WatchlistParseResult =
-  | { readonly ok: true; readonly doc: WatchlistDocument }
+  | { readonly ok: true; readonly doc: WatchlistDocument; readonly migratedFrom?: 2 }
   | {
       readonly ok: false;
       readonly code: 'invalid' | 'not-implemented' | 'too-large';
@@ -375,6 +375,41 @@ function parseView(raw: Record<string, unknown>): { view: WatchlistView } | { er
   };
 }
 
+/** v2 的 provider/ticker/market 是加入时的投影。仅在缺字段时从旧标的串补齐。 */
+function migrateWatchlistV2(raw: Record<string, unknown>): WatchlistParseResult {
+  const { labels, items, ...rest } = raw;
+  if (labels !== undefined && !isRecord(labels)) return invalid('labels 必须是对象');
+  const names = new Map<string, string>();
+  for (const [key, label] of Object.entries(labels ?? {})) {
+    if (!isRecord(label) || typeof label.name !== 'string') return invalid(`labels['${key}'].name 必须是字符串`);
+    if (label.name.trim()) names.set(key, label.name);
+  }
+  if (!Array.isArray(items)) return invalid('items 必须是数组');
+  if (items.length > WATCHLIST_LIMITS.items) return invalid(`items 超过安全上限 ${WATCHLIST_LIMITS.items}`);
+  const migrated = [];
+  for (const [index, entry] of items.entries()) {
+    if (!isRecord(entry)) return invalid(`items[${index}] 不是对象`);
+    const { instrumentId, provider, quoteId, ...item } = entry;
+    if (typeof instrumentId !== 'string' || !instrumentId.trim()) {
+      return invalid(`items[${index}].instrumentId 必须是非空字符串`);
+    }
+    // 持仓行的 instrumentId 可能是裸合约代码,只有 quoteId 带来源。
+    const ref = parseInstrumentRef(instrumentId) ?? (typeof quoteId === 'string' ? parseInstrumentRef(quoteId) : undefined);
+    const venue = item.venue ?? provider ?? ref?.venue;
+    const ticker = item.ticker ?? ref?.ticker ?? instrumentId;
+    if (!nonEmptyString(venue)) return invalid(`items[${index}] 缺少可识别的行情来源,无法迁移`);
+    const name = item.name ?? names.get(instrumentId);
+    const market = item.market ?? ref?.market;
+    migrated.push({
+      ...item, venue, ticker,
+      ...(market === undefined ? {} : { market }),
+      ...(name === undefined ? {} : { name }),
+    });
+  }
+  const parsed = parseCurrentWatchlist({ ...rest, schemaVersion: WATCHLIST_SCHEMA_VERSION, items: migrated });
+  return parsed.ok ? { ...parsed, migratedFrom: 2 } : parsed;
+}
+
 /**
  * 解析一份 `watchlist.json` 的内容。
  *
@@ -389,6 +424,7 @@ export function parseWatchlist(raw: unknown): WatchlistParseResult {
     return invalid(`自选文档不允许包含行情字段(${priceHit});价格属于 quote source,不属于文件`);
   }
   const version = raw.schemaVersion;
+  if (version === 2) return migrateWatchlistV2(raw);
   if (version !== WATCHLIST_SCHEMA_VERSION) {
     if (typeof version === 'number' && Number.isFinite(version) && version > WATCHLIST_SCHEMA_VERSION) {
       return {
@@ -397,13 +433,13 @@ export function parseWatchlist(raw: unknown): WatchlistParseResult {
         message: `watchlist.json 的 schemaVersion=${version} 比本版本新(支持到 ${WATCHLIST_SCHEMA_VERSION});不覆盖、不猜测`,
       };
     }
-    return invalid(
-      `watchlist.json 的 schemaVersion 已废弃(${String(version)});本版本只读 ${WATCHLIST_SCHEMA_VERSION}。`
-      + '旧文件不自动改写,请按 docs 的 WATCHLIST-SCHEMA.md 手工迁移到结构化标的(venue/ticker/market/name)。',
-    );
+    return invalid(`watchlist.json 的 schemaVersion 已废弃(${String(version)});仅支持从 2 迁移到 ${WATCHLIST_SCHEMA_VERSION}。`);
   }
-  const normalized = raw;
+  return parseCurrentWatchlist(raw);
+}
 
+/** 原生 v3 与迁移后的文档共用完整校验。 */
+function parseCurrentWatchlist(normalized: Record<string, unknown>): WatchlistParseResult {
   const revision = nonNegative(normalized.revision);
   if (revision === undefined) return invalid('revision 必须是非负数');
   const createdAt = finite(normalized.createdAt);

@@ -37,16 +37,14 @@ pnpm dev:web                                       # 重启 dsh web
 | 工作区 | `<workspace>/.dsh/invest/watchlist.json` |
 | 全局 | `$DSH_HOME/invest/watchlist.json` |
 
-- 形状 `{ schemaVersion: 2, revision, createdAt, updatedAt, groups[], items[], labels?, view? }`；
-  v1 会迁移，`>2` 返回 `not-implemented` 且**不写入**。
-- `items[]` 是 **membership**（`id / instrumentId / groupId / order / addedAt`，可选
-  `provider / market / pinned / note / tags`）。同一只票可以在多个组；同一
-  `(groupId, instrumentId)` 唯一。`provider` 是加入时的行情来源 id，`market` 是规范
-  市场键（`spot` / `linear-usdt` / …）：同一 venue 的现货与永续可能共用 ticker，读取
-  行情时用存下来的市场键，不再从 ticker 猜；旧文档没有这两个字段时按
-  `instrumentId` 的前缀兜底。
+- 文件结构为 `{ schemaVersion: 3, revision, createdAt, updatedAt, groups[], items[], view? }`。
+  核心首次读取有效的 v2 主文件时，先在同目录备份原文件为 **`watchlist.json.v2.bak`**，
+  再自动迁移到 v3。校验或备份失败时保留原文件。v1 和高于 v3 的版本均不自动迁移。
+- 每条 `items[]` 记录包含 `id / venue / ticker / groupId / order / addedAt`，可选
+  `market / name / pinned / note / tags` 等。同一标的可以加入多个组，组内
+  `(venue, market, ticker)` 唯一。市场键（如 `spot` 或 `linear-usdt`）区分代码相同的现货与永续。
 - 文档只存**用户意图**，不含任何价格/涨跌/成交字段；行情来自核心的 quote source。
-- 写入 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
+- 日常保存采用 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
 - 主文件损坏/不可读时**不覆盖、不建默认文档**：能读 `.bak` 就展示并提示；本次进程内
   拒绝提交，直到修好/删除文件后重试。
 - 安全上限：`items` 50,000、`groups` 1,000、文件 8 MB（远大于 1,000，不是分页上限）。
@@ -164,7 +162,7 @@ pnpm dev:web                                       # 重启 dsh web
 |---|---|
 | `watchlist.list` | 默认只给分组摘要与计数；条目用 `include:["items"]`（分页默认 100，最大 500），备注/标签与分组配置再逐层放大 |
 | `watchlist.add` | 加 membership（`baseRevision` 必填；同组重复被拒） |
-| `watchlist.remove` | 按 membership id 删；只给 `instrumentId` 时删它所有 membership |
+| `watchlist.remove` | 按 membership id 删，给出 `instrument` 时删除该标的在所有组中的记录 |
 | `watchlist.move` | 改 membership 的 groupId（不复制） |
 
 作用域由 host 从动作上下文的 `cwd`（即 `exec.agent.session.header.cwd`，绝对路径）

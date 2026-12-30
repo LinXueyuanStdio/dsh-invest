@@ -155,11 +155,16 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | 工作区 | `<workspace>/.dsh/invest/watchlist.json` |
 | 全局 | `$DSH_HOME/invest/watchlist.json` |
 
-- `schemaVersion: 2`；v1 会被迁移，`>2` 返回 `not-implemented` 并且**不写入**。
-- `items[]` 是 **membership**（`id/instrumentId/groupId/order/addedAt`，可选
-  `pinned/note/tags`）；同一只票可以在多个分组，同一 `(groupId, instrumentId)` 唯一。
+- 当前格式为 `schemaVersion: 3`。首次读取有效的 v2 主文件时，核心在同目录将原文件逐字节
+  备份到 **`watchlist.json.v2.bak`**，再原子替换主文件。迁移保留 `revision` 和时间戳。
+  后续保存只轮换 `.bak`。已有迁移备份内容不同时，先将旧备份另存并移走，再重试。
+- 每条 `items[]` 记录包含 `id/venue/ticker/groupId/order/addedAt`，可选
+  `market/name/pinned/note/tags` 等。同组内 `(venue, market, ticker)` 唯一。
+  迁移优先使用条目已有的来源、代码和市场，从 `instrumentId` 补齐缺失字段，
+  并把 `labels` 中的名称存入条目的 `name`。无法确定标的、校验或备份失败时保留原文件。
+- v1 返回 `invalid`，高于 v3 的版本返回 `not-implemented`，均不改写主文件。
 - 只存用户意图：**任何价格/涨跌/成交字段都不允许出现**（解析时 `invalid`）。
-- 写入 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
+- 日常保存采用 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
 - 主文件损坏/不可读时**不覆盖、不建默认文档**：读回 `.bak`（界面据此提示），
   本次进程内拒绝提交，直到用户修好/删除文件后重试。
 - 安全上限：`items` 50,000、`groups` 1,000、文件 8 MB —— 远大于 1,000，不是分页上限。

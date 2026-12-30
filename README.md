@@ -632,6 +632,8 @@ dsh plugin --profile web add dsh-invest-app-world
 
 - **原子写**：写到一半断电不会留下半份文件；主文件坏了**不会被覆盖**，会先回退到 `.bak`，等你修好。
   `chart.json` 与 `watchlist.json` 有备份链；`settings.json` 坏掉直接回默认值。
+  全局和工作区自选首次读取有效的 v2 文件时，会先在同目录备份为 `watchlist.json.v2.bak`，
+  再自动升级到 v3。日常保存会保留这份迁移备份。
 - **密钥只存在 DSH 官方凭据域**（默认 `~/.dsh/.credentials.yaml`，`0600`；接口**永远不返回**它）。
   provider 在创建连接/账户时把值写入自己的凭据存储，启动环境与 `.env` 只作默认值；UI 的「提供商配置」页
   可以覆盖环境变量，agent 也能通过 `provider.configure` 改。备份工作区不会带走密钥 —— 它本来就不在工作区里。

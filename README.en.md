@@ -637,6 +637,8 @@ cash/positions ride in that session's checkpoint — never shared across Executo
 - **Atomic writes**: losing power halfway never leaves half a file, and a corrupt main file is
   **never overwritten** — it falls back to `.bak` and waits for you to fix it. `chart.json` and
   `watchlist.json` keep a backup chain; a corrupt `settings.json` simply falls back to defaults.
+  On first read, global and workspace watchlists back up valid v2 files as `watchlist.json.v2.bak`
+  in the same directory before upgrading to v3. Regular saves keep this backup intact.
 - **Secrets live only in the official DSH credential store** (default `~/.dsh/.credentials.yaml`, `0600`), and
   the API **never returns them**. Each provider writes into its own credential store when a connection/account is
   created, and environment variables / `.env` are defaults only; the Providers settings page (and the agent's
