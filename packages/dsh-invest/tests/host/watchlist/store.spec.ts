@@ -6,13 +6,18 @@
  */
 
 import { mkdirSync, rmSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWatchlistStore, type WatchlistStore } from '../../../src/host/watchlist/store.ts';
 import { createEmptyWatchlist } from '../../../src/host/watchlist/shape.ts';
 import type { WatchlistDocument } from '../../../src/shared/watchlist.ts';
+
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  return { ...fs, open: vi.fn(fs.open) };
+});
 
 /** 临时工作区。 */
 let root: string;
@@ -103,7 +108,12 @@ describe('首次读取', () => {
 
   it('建默认文档失败(目录不可写)→ unreadable', async () => {
     await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
-    await chmod(join(root, '.dsh', 'invest'), 0o500);
+    // Windows 的 chmod 和 root 用户都无法用只读目录稳定制造写权限错误。
+    if (process.platform === 'win32' || process.getuid?.() === 0) {
+      vi.mocked(open).mockRejectedValueOnce(Object.assign(new Error('access denied'), { code: 'EACCES' }));
+    } else {
+      await chmod(join(root, '.dsh', 'invest'), 0o500);
+    }
     try {
       const read = await store().load();
       expect(read.status).toBe('unreadable');

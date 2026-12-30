@@ -153,7 +153,7 @@ test('会话面板：反复停靠/卸载的资源账单', async ({ page }, testI
   await openSessionPanel(page);
   await expect(page.locator(WATCH).getByTestId('watchlist-panel-row').first()).toContainText('BTC/USDT', { timeout: 30_000 });
   await expect(page.locator(TRADING).getByTestId('session-trading-panel')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(TRADING).getByTestId('session-trading-positions')).toContainText('BTC/USDT', { timeout: 30_000 });
+  await expect(page.locator(TRADING).getByTestId('session-trading-positions')).toContainText(/BTC\s*\/\s*USDT/, { timeout: 30_000 });
   await ledger.settle();
   await page.waitForTimeout(1_000);
 

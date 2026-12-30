@@ -135,14 +135,14 @@ export async function seed(mode: 'kline' | 'fiveDay' = 'kline', slug = SLUG): Pr
   await writeFile(join(charts, slug, 'chart.json'), JSON.stringify(document, null, 2));
 }
 
-export async function mockHistory(page: Page, delay?: (timeframe: string) => Promise<void | 'empty'>): Promise<{ limits: number[]; urls: string[]; span: { from: number; to: number } }> {
+export async function mockHistory(page: Page, delay?: (timeframe: string) => Promise<void | 'empty'>, targetTicker = 'sh600519'): Promise<{ limits: number[]; urls: string[]; span: { from: number; to: number } }> {
   const { byTimeframe, daily, span } = fakeHistory(Date.now());
   const limits: number[] = [];
   const urls: string[] = [];
   await page.route('**/dsh-invest/router/history*', async (route) => {
     const url = new URL(route.request().url());
     const timeframe = url.searchParams.get('timeframe') ?? '1m';
-    const result = url.searchParams.get('ticker') === 'sh600519' ? await delay?.(timeframe) : undefined;
+    const result = url.searchParams.get('ticker') === targetTicker ? await delay?.(timeframe) : undefined;
     if (timeframe === '1d') {
       return route.fulfill({
         status: 200,
@@ -169,8 +169,9 @@ export async function mockHistory(page: Page, delay?: (timeframe: string) => Pro
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({
-      ticker: 'sh600519',
-      description: '贵州茅台',
+      ...(new URL(route.request().url()).searchParams.get('ticker') === 'sh600036'
+        ? { ticker: 'sh600036', description: '招商银行' }
+        : { ticker: 'sh600519', description: '贵州茅台' }),
       type: 'equity',
       market: 'stock',
       clock: SINA_STOCK_CLOCK,

@@ -938,12 +938,18 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     };
     let mountingWorkspace: string | null | undefined;
     const workspaceStorage = {
-      get(): string | null | Promise<string | null> {
+      async get(): Promise<string | null> {
         if (mountingWorkspace !== undefined) {
           lastWorkspace = mountingWorkspace ?? undefined;
           return mountingWorkspace;
         }
-        return reloadWorkspace();
+        try {
+          const current = await readLatest(true);
+          lastWorkspace = JSON.stringify(prepareWorkspace(current.document).workspace);
+          return lastWorkspace ?? null;
+        } catch {
+          return null;
+        }
       },
       set(_key: string, value: string) {
         if (value === lastWorkspace) return Promise.resolve();
@@ -955,15 +961,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         return next;
       },
     };
-    async function reloadWorkspace(): Promise<string | null> {
-      try {
-        const current = await readLatest(true);
-        lastWorkspace = JSON.stringify(prepareWorkspace(current.document).workspace);
-        return lastWorkspace ?? null;
-      } catch {
-        return null;
-      }
-    }
 
     let disposed = false;
     const attempt = initAttempt;
@@ -1677,8 +1674,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             setDetail(undefined);
           }
         });
-        // Vela 收到 Promise 会在首帧之后再套一次布局，覆盖用户刚选的周期和画法。
-        // 构造时同步交付同一份文档快照，挂载后的显式读取仍向宿主取最新版本。
+        // 构造时复用已读快照，避免重复请求在用户切换周期之后才返回并覆盖选择。
+        // get 保持异步，让 Vela 恢复叠加面板时控制器已挂载，能读取当前单元。
         mountingWorkspace = JSON.stringify(prepared.workspace) ?? null;
         try {
           created.mount(canvas);

@@ -19,9 +19,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, open, readFile, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { errorCode, replaceFile } from '../replace-file.ts';
 import type { WatchlistDocument } from '../../shared/watchlist.ts';
 import { WATCHLIST_LIMITS, WATCHLIST_SCHEMA_VERSION } from '../../shared/watchlist.ts';
 import {
@@ -100,13 +100,6 @@ type DiskCheck =
 /** 同进程内临时文件序号(跨进程由 pid + UUID 分开)。 */
 let tempSequence = 0;
 
-/** 取 `errno` 码。 */
-function errorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const code = (error as { code?: unknown }).code;
-  return typeof code === 'string' ? code : undefined;
-}
-
 /** 读文件。 */
 async function readAttempt(path: string): Promise<ReadAttempt> {
   try {
@@ -139,19 +132,6 @@ function tempPathFor(target: string): string {
     dirname(target),
     `.${basename(target)}.${process.pid}.${tempSequence}.${randomUUID()}.tmp`,
   );
-}
-
-// Windows 上读文件的进程可能短暂阻止替换。只重试 rename，不先删除旧文件。
-async function replaceFile(temp: string, target: string): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return await rename(temp, target);
-    } catch (error) {
-      if (process.platform !== 'win32' || attempt >= 5
-        || !['EPERM', 'EACCES', 'EBUSY'].includes(errorCode(error) ?? '')) throw error;
-      await delay(20 * 2 ** attempt);
-    }
-  }
 }
 
 /** 把内容写进临时文件并 fsync —— 数据真的落盘之后才允许 rename。 */

@@ -5,25 +5,27 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openChartSlug } from '../../support/chart.ts';
+import { openChartSlug, selectChartSlug } from '../../support/chart.ts';
 import { openChart } from '../../support/trading.ts';
 import { clickRow, openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
 import { mockHistory, seed } from './fixtures/intraday.ts';
 
 const slug = 'intraday-switch';
+// 恢复主图时会预热历史。详情图独用另一只标的，确保 1m / 5m 都要发请求。
+const detailTicker = 'sh600036';
 const mainRoot = (page: Page) => page.locator(`.dsh-invest-chart-root[data-chart-slug="${slug}"]`);
 const switchSeed = Number(process.env.DSH_SWITCH_SEED ?? 20261226);
 
 async function openDetail(page: Page): Promise<Locator> {
   // Playwright 重试沿用同一工作区，重试也从默认日线开始。
-  await page.route('**/dsh-invest/detail-chart/sina.cn/sh600519*', (route) => route.fulfill({ status: 404 }), { times: 1 });
+  await page.route(`**/dsh-invest/detail-chart/sina.cn/${detailTicker}*`, (route) => route.fulfill({ status: 404 }), { times: 1 });
   await openChart(page);
   await seedWatchlist(page, {
     groups: [{ id: 'g-core', name: '核心', parentId: null, order: 0 }],
-    items: [{ id: 'i-600519', venue: 'sina.cn', ticker: 'sh600519', family: 'stock', groupId: 'g-core', order: 0, addedAt: 1 }],
+    items: [{ id: 'i-600036', venue: 'sina.cn', ticker: detailTicker, family: 'stock', groupId: 'g-core', order: 0, addedAt: 1 }],
   });
   await openWatchlist(page);
-  await clickRow(page, /600519|贵州茅台/);
+  await clickRow(page, /600036|招商银行/);
   return page.getByTestId('instrument-detail-chart').last();
 }
 
@@ -67,8 +69,10 @@ for (const surface of ['主图', '详情图']) {
     page.on('pageerror', (error) => errors.push(error.message));
     let detailUrl = '';
     page.on('request', (request) => {
-      if (request.method() === 'PUT' && request.url().includes('/detail-chart/sina.cn/sh600519')) detailUrl = request.url();
+      if (request.method() === 'PUT' && request.url().includes(`/detail-chart/sina.cn/${detailTicker}`)) detailUrl = request.url();
     });
+    const main = surface === '主图';
+    const ticker = main ? 'sh600519' : detailTicker;
     const held = new Map<string, () => void>();
     let delay = false;
     await mockHistory(page, async (tf) => {
@@ -79,8 +83,7 @@ for (const surface of ['主图', '详情图']) {
       if (delay) {
         await new Promise((resolve) => setTimeout(resolve, 350));
       }
-    });
-    const main = surface === '主图';
+    }, ticker);
     const root = await (main ? openMain(page) : openDetail(page));
     const { button, tf, click, style } = controls(root);
     const status = main ? 'data-chart-state' : 'data-status';
@@ -146,6 +149,7 @@ for (const surface of ['主图', '详情图']) {
       await ready();
       for (const key of ['5m', '1m']) {
         const response = page.waitForResponse((r) => r.url().includes('/router/history')
+          && new URL(r.url()).searchParams.get('ticker') === ticker
           && new URL(r.url()).searchParams.get('timeframe') === key, { timeout: 5000 });
         held.get(key)!();
         await (await response).finished();
@@ -191,7 +195,7 @@ for (const surface of ['主图', '详情图']) {
       if (timeframe !== initial) return;
       pending = true;
       await gate.promise;
-    });
+    }, main ? 'sh600519' : detailTicker);
     const switchWhileLoading = async (root: Locator) => {
       const { button, click, tf } = controls(root);
       await expect(button('intraday')).toBeVisible({ timeout: 60_000 });
@@ -210,9 +214,14 @@ for (const surface of ['主图', '详情图']) {
       await expect(root.locator('[data-dsh-intraday]')).toHaveCount(0);
     };
     try {
-      // openChartSlug 本身等 ready，主图须在导航期间就开始操作。
-      if (main) await Promise.all([openMain(page), switchWhileLoading(mainRoot(page))]);
-      else await switchWhileLoading(await openDetail(page));
+      if (main) {
+        // 先处理宿主启动弹窗并完成导航，历史请求仍由 gate 挂起。
+        await seed('kline', slug);
+        await selectChartSlug(page, slug);
+        await switchWhileLoading(mainRoot(page));
+      } else {
+        await switchWhileLoading(await openDetail(page));
+      }
     } finally {
       gate.resolve();
     }

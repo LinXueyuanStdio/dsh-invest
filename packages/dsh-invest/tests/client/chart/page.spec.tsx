@@ -1497,7 +1497,7 @@ describe('布局弹窗定位', () => {
 });
 
 describe('workspace 状态存储', () => {
-  it('首帧同步恢复布局，后续读取仍能拿到外部更新', async () => {
+  it('挂载后异步恢复已有快照，后续读取仍能拿到外部更新', async () => {
     mountTestShell([
       okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } }),
       okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '2' } }),
@@ -1505,7 +1505,7 @@ describe('workspace 状态存储', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     const { calls, options } = controller();
-    expect(calls.initialWorkspace).toBe(JSON.stringify({ layout: '1' }));
+    await expect(calls.initialWorkspace).resolves.toBe(JSON.stringify({ layout: '1' }));
     const storage = options['workspaceStorage'] as { get(): Promise<string | null> };
     await expect(storage.get()).resolves.toBe(JSON.stringify({ layout: '2' }));
     view.unmount();

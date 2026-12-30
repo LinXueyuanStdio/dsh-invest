@@ -36,8 +36,18 @@ test.describe('US 导航图表浮层', () => {
      */
     await page.locator('.dsh-invest-chart-tabs-new').click();
     await expect(tabs(page)).toHaveCount(3, { timeout: 20_000 });
+    // 标签条先乐观更新，浮层则从宿主读索引。等到这次关闭确实落盘再展开。
+    const closed = await tabs(page).last().getAttribute('data-slug');
+    expect(closed).not.toBeNull();
+    const saved = page.waitForResponse((response) => {
+      const request = response.request();
+      if (request.method() !== 'PUT' || new URL(response.url()).pathname !== '/dsh-invest/charts/active') return false;
+      const { open } = request.postDataJSON() as { open: string[] };
+      return open.length === 2 && !open.includes(closed!);
+    });
     await tabs(page).last().locator('.dsh-invest-chart-tab-close').click();
     await expect(tabs(page)).toHaveCount(2, { timeout: 15_000 });
+    expect((await saved).ok()).toBe(true);
     const openCount = await tabs(page).count();
     const firstActive = await page.locator('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]')
       .getAttribute('data-slug');

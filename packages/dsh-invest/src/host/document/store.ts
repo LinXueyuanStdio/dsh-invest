@@ -19,8 +19,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, open, readFile, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { errorCode, replaceFile } from '../replace-file.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../shared/document.ts';
 import { isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { parseDocument } from './shape.ts';
@@ -90,13 +91,6 @@ type DiskCheck =
 
 /** 临时文件序号:同一进程内的两次写不会撞名(跨进程由 pid + UUID 分开)。 */
 let tempSequence = 0;
-
-/** 取错误码(不引 `NodeJS.ErrnoException`:它是全局类型,而 src 不加载全局 node 类型)。 */
-function errorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const code = (error as { code?: unknown }).code;
-  return typeof code === 'string' ? code : undefined;
-}
 
 /** 读文件,并把"不存在"和"读不出来"分开。 */
 async function readAttempt(path: string): Promise<ReadAttempt> {
@@ -210,7 +204,7 @@ async function backupTarget(target: string, backup: string): Promise<void> {
   const temp = `${backup}.tmp`;
   try {
     await writeTemp(temp, bytes);
-    await rename(temp, backup);
+    await replaceFile(temp, backup);
   } catch (error) {
     await rm(temp, { force: true });
     throw error;
@@ -239,7 +233,7 @@ async function writeAtomic(
   try {
     await writeTemp(temp, `${JSON.stringify(doc, null, 2)}\n`);
     if (source !== 'backup') await backupTarget(target, backup);
-    await rename(temp, target);
+    await replaceFile(temp, target);
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

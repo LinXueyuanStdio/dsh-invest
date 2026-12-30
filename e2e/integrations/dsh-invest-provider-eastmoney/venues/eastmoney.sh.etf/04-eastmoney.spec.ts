@@ -14,10 +14,13 @@ const story: ProviderStory = {
   query: '510050',
   acceptBarsFrom: ['eastmoney.sh.etf', 'sse', 'szse'],
   ticker: '510050',
+  // 冷启动时全市场预热可能先返回其他源同名 ETF，等沪市 ETF 目录写入再打开选择器。
+  catalogWaitMs: 120_000,
 };
 
 test.describe('provider / eastmoney', () => {
   test('搜到、点中、画出 K 线', async ({ page }, testInfo) => {
+    test.setTimeout(420_000);
     await runProviderStory(page, testInfo, story);
   });
 });

@@ -150,7 +150,7 @@ export function tabs(page: Page): Locator {
  * @param page - 页面。
  * @param slug - 已写盘的图表目录名。
  */
-export async function openChartSlug(page: Page, slug: string): Promise<void> {
+export async function selectChartSlug(page: Page, slug: string): Promise<void> {
   await openChartTabs(page);
   const tab = page.locator(`.dsh-invest-chart-tabs [role="tab"][data-slug="${slug}"]`);
   if (await tab.count() === 0) {
@@ -160,6 +160,11 @@ export async function openChartSlug(page: Page, slug: string): Promise<void> {
     await tab.click();
   }
   await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
+}
+
+/** 选中图表并等到首屏历史就绪。 */
+export async function openChartSlug(page: Page, slug: string): Promise<void> {
+  await selectChartSlug(page, slug);
   // 标签已选中不代表新图的文档已经读完：等新 ChartPage（按 slug 定身份）真正 ready。
   // mirror 套件装在 npm 上的旧版本还没有 data-chart-slug，退回旧的全局 root 判据。
   const slugged = page.locator('.dsh-invest-chart-root[data-chart-slug]');
