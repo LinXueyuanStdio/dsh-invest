@@ -622,11 +622,10 @@ async function openSettingsTab(
   await click(tab);
 }
 
-/** 设置面板里某一行开关的 input(按行文本里的标签找)。 */
-function settingsSwitch(label: string): HTMLInputElement | null {
-  const row = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
-    .find((one) => one.textContent?.includes(label));
-  return (row?.querySelector('input') ?? null) as HTMLInputElement | null;
+/** 用宿主开关的可访问名称找外观选项，避免说明文案也命中。 */
+function settingsSwitch(label: string): HTMLButtonElement | null {
+  return [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')]
+    .find((control) => control.getAttribute('aria-label') === label) ?? null;
 }
 
 /** 当前交给 GridTable 的呈现选项(替身把它原样打印出来)。 */
@@ -3199,9 +3198,7 @@ describe('表格设置', () => {
     await click(part(view, 'table-settings-button'));
     await click([...document.querySelectorAll('button')]
       .find((one) => one.textContent === DICT_EN['tableSettings.appearance']));
-    const fullNames = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
-      .find((row) => row.textContent?.includes(DICT_EN['tableSettings.fullNames']))
-      ?.querySelector('input');
+    const fullNames = settingsSwitch(DICT_EN['tableSettings.fullNames']);
     expect(fullNames).not.toBeNull();
     await click(fullNames);
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
@@ -3225,9 +3222,7 @@ describe('表格设置', () => {
     await click(part(first.view, 'table-settings-button'));
     await click([...document.querySelectorAll('button')]
       .find((one) => one.textContent === DICT_EN['tableSettings.appearance']));
-    const toggle = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
-      .find((row) => row.textContent?.includes(DICT_EN['tableSettings.fullNames']))
-      ?.querySelector('input');
+    const toggle = settingsSwitch(DICT_EN['tableSettings.fullNames']);
     expect(toggle).not.toBeNull();
     await click(toggle);
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
@@ -3270,9 +3265,7 @@ describe('表格设置', () => {
     await click(part(first.view, 'table-settings-button'));
     await click([...document.querySelectorAll('button')]
       .find((one) => one.textContent === DICT_EN['tableSettings.appearance']));
-    const toggle = [...document.querySelectorAll('.dsh-invest-watchlist-settings-toggle')]
-      .find((row) => row.textContent?.includes(DICT_EN['tableSettings.fullNames']))
-      ?.querySelector('input');
+    const toggle = settingsSwitch(DICT_EN['tableSettings.fullNames']);
     await click(toggle);
 
     // 第二个表面**没有重新挂载**,只是订阅到了同一次写入。
@@ -3526,7 +3519,7 @@ describe('表格设置:配色开关', () => {
     await flush(async () => { await Promise.resolve(); });
     await openSettingsTab(view, 'tableSettings.appearance');
 
-    const strength = (): HTMLInputElement | null =>
+    const strength = (): HTMLButtonElement | null =>
       settingsSwitch(DICT_EN['tableSettings.colorStrength']);
     expect(strength()?.disabled).toBe(false);
     expect(document.querySelector('[data-testid="settings-note-colorStrength"]')).toBeNull();
@@ -3540,7 +3533,7 @@ describe('表格设置:配色开关', () => {
     // 重新打开上色:开关回到可用,存的 true 还在。
     await click(settingsSwitch(DICT_EN['tableSettings.colorBySign']));
     expect(strength()?.disabled).toBe(false);
-    expect(strength()?.checked).toBe(true);
+    expect(strength()?.getAttribute('aria-checked')).toBe('true');
     view.unmount();
   });
 
@@ -3559,11 +3552,15 @@ describe('表格设置:配色开关', () => {
     expect(root()?.className).toContain('is-hide-icons');
     expect(root()?.className).not.toContain('is-monochrome-icons');
     expect(readTablePrefs().iconStyle).toBe('hide');
+    const icons = () => document.querySelectorAll('[data-testid="appearance-preview"] img[data-icon]');
+    expect(icons()).toHaveLength(0);
 
     await click(segment(DICT_EN['tableSettings.monochrome']));
     expect(root()?.className).toContain('is-monochrome-icons');
     expect(root()?.className).not.toContain('is-hide-icons');
     expect(readTablePrefs().iconStyle).toBe('monochrome');
+    expect(icons()).toHaveLength(2);
+    expect(icons()[0]?.getAttribute('data-icon')).toBe('monochrome');
     view.unmount();
   });
 
@@ -3634,7 +3631,7 @@ describe('表格设置:宿主设置状态', () => {
     const compact = document.querySelector('[data-testid="settings-density-compact"]') as HTMLButtonElement;
     const comfortable = document.querySelector('[data-testid="settings-density-comfortable"]') as HTMLButtonElement;
     // 读到的是真实值,所以标出当前项;不可写,所以不能再点。
-    expect(compact.className).toContain('is-active');
+    expect(compact.getAttribute('aria-pressed')).toBe('true');
     expect(compact.disabled).toBe(true);
     expect(comfortable.disabled).toBe(true);
     await click(compact);

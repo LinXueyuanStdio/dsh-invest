@@ -81,9 +81,9 @@ async function closeSettings(page: Page): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
-/** 某个布尔呈现开关的 input。 */
+/** 列宽用复选框，外观使用宿主开关。 */
 function toggle(dialog: Locator, key: string): Locator {
-  return dialog.getByTestId(`settings-toggle-${key}`).locator('input[type="checkbox"]');
+  return dialog.getByTestId(`settings-toggle-${key}`).getByRole(key === 'resizable' ? 'checkbox' : 'switch');
 }
 
 /** 工具栏上的键顺序（data-hotbar-key 是顺序表的 DOM 投影；只看最后一张自选面）。 */
@@ -173,6 +173,41 @@ test.describe('US-10 表格设置与自选分组', () => {
     await resetWatchlist(page);
   });
 
+  test.describe('外观', () => {
+    test.use({ locale: 'zh-CN' });
+
+    test('外观预览跟随设置，窄屏可访问所有分组', async ({ page }) => {
+      const dialog = await openPane(page, 'appearance');
+      const pane = dialog.getByTestId('settings-pane-appearance');
+      const preview = dialog.getByTestId('appearance-preview');
+      await expect(preview).toContainText('Bitcoin');
+      await dialog.screenshot({ path: `${SHOTS}/appearance-wide.png`, animations: 'disabled' });
+      await expect(preview).toHaveAttribute('data-density', /^(comfortable|compact)$/);
+      const initial = await preview.getAttribute('data-density');
+      const next = initial === 'compact' ? 'comfortable' : 'compact';
+      await dialog.getByTestId(`settings-density-${next}`).click();
+      await expect(preview).toHaveAttribute('data-density', next);
+      await dialog.getByTestId(`settings-density-${initial}`).click();
+      await expect(preview).toHaveAttribute('data-density', initial!);
+      await toggle(dialog, 'fullNames').click();
+      await expect(preview).not.toContainText('Bitcoin');
+      await toggle(dialog, 'fullNames').click();
+      await toggle(dialog, 'colorBySign').focus();
+      await page.keyboard.press('Space');
+      await expect(toggle(dialog, 'colorStrength')).toBeDisabled();
+      await page.emulateMedia({ colorScheme: 'dark' });
+      for (const width of [880, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(toggle(dialog, 'colorBySign')).toBeFocused();
+        await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await dialog.screenshot({ path: `${SHOTS}/appearance-${width}.png` });
+      }
+      await toggle(dialog, 'symbolPanel').scrollIntoViewIfNeeded();
+      await expect(toggle(dialog, 'symbolPanel')).toBeInViewport();
+      await dialog.screenshot({ path: `${SHOTS}/appearance-bottom.png` });
+    });
+  });
+
   test('四个分区都真的改变表格、工具栏与分组', async ({ page }) => {
     test.setTimeout(180_000);
     await addSymbol(page, 'BTCUSDT');
@@ -215,29 +250,21 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect(turnoverToggle).not.toBeChecked();
     await expect.poll(() => columnIds(page), { timeout: 15_000 }).not.toContain(turnoverId);
 
-    // Alt+↑ 把「走势」挪到「24H」前面：设置列表与真实表头都要跟着换。
+    // 默认走势在涨幅/价格之前。把价格上移一格，设置列表、表头和保存的顺序都应跟着变。
     const sparkId = 'dsh-invest-watchlist:spark';
-    const pctId = 'dsh-invest-watchlist:amount';
-    const beforeColumns = await columnRowIds(page);
-    expect(beforeColumns).toContain(sparkId);
-    expect(beforeColumns).toContain(pctId);
-    const beforeHeaders = await columnIds(page);
-    expect(beforeHeaders).toContain(sparkId);
-    expect(beforeHeaders).toContain(pctId);
-    await expectColumnOrder(() => columnRowIds(page), sparkId, pctId, false);
-    await expectColumnOrder(() => columnIds(page), sparkId, pctId, false);
-
-    // 键盘移动写的是**全量列序**（含隐藏列）；可见列表不一定变，文档顺序一定变。
-    const orderOfSpark = async (): Promise<number> => {
+    const priceId = 'dsh-invest-watchlist:price';
+    await expectColumnOrder(() => columnRowIds(page), priceId, sparkId, false);
+    await expectColumnOrder(() => columnIds(page), priceId, sparkId, false);
+    await dialog.locator(`.dsh-invest-watchlist-settings-column.is-draggable[data-column-id="${priceId}"]`).focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expectColumnOrder(() => columnRowIds(page), priceId, sparkId, true);
+    await expectColumnOrder(() => columnIds(page), priceId, sparkId, true);
+    await expectColumnOrder(async () => {
       const view = (await watchlistDocument(page))['view'] as {
         columns?: Array<{ id: string; order: number }>;
       } | undefined;
-      return view?.columns?.find((one) => one.id === sparkId)?.order ?? -1;
-    };
-    const sparkBefore = await orderOfSpark();
-    await dialog.locator(`.dsh-invest-watchlist-settings-column.is-draggable[data-column-id="${sparkId}"]`).focus();
-    await page.keyboard.press('Alt+ArrowUp');
-    await expect.poll(orderOfSpark).toBeLessThan(sparkBefore);
+      return (view?.columns ?? []).sort((a, b) => a.order - b.order).map((column) => column.id);
+    }, priceId, sparkId, true);
 
     // 终态截图：勾选/排序/列宽都落定之后，弹层里「表格中」的列表就是表头的事实。
     await dialog.screenshot({ path: `${SHOTS}/settings-columns-final.png` });
@@ -247,7 +274,7 @@ test.describe('US-10 表格设置与自选分组', () => {
 
     // 单色图标作用到 surface 根，而不是只亮一下分段按钮。
     await dialog.getByTestId('settings-icon-monochrome').click();
-    await expect(dialog.getByTestId('settings-icon-monochrome')).toHaveClass(/is-active/);
+    await expect(dialog.getByTestId('settings-icon-monochrome')).toHaveAttribute('aria-pressed', 'true');
     await expect(panel).toHaveClass(/is-monochrome-icons/);
 
     /*
@@ -288,15 +315,9 @@ test.describe('US-10 表格设置与自选分组', () => {
 
     await expect(toggle(dialog, 'redNegativeFunding')).toBeDisabled();
     await expect(dialog.getByTestId('settings-note-redNegativeFunding'))
-      .toContainText(/Requires a provider|需要数据源/);
+      .toContainText(/No funding rates|没有资金费率/);
 
-    /*
-     * 终态截图：COLOUR 段在弹层折叠线以下，先滚到底（滚动容器是
-     * `settings-pane-appearance` 自己），再断言它真的进了视口 —— 否则
-     * 拍到的还是顶部，配色证据就不在图里。
-     */
-    const appearancePane = dialog.getByTestId('settings-pane-appearance');
-    await appearancePane.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await expect(dialog.getByTestId('appearance-preview')).toBeInViewport();
     await expect(dialog.getByTestId('settings-toggle-candleColors')).toBeInViewport();
     await dialog.screenshot({ path: `${SHOTS}/settings-appearance-final.png` });
 
@@ -387,6 +408,8 @@ test.describe('US-10 表格设置与自选分组', () => {
     expect((await tablePrefs(page))['openGroupId']).toBe(groupId);
 
     // 重新打开页面：仍然先选中这个分组，表里还是导入的那两只。
+    await closeSettings(page);
+    await page.reload();
     await openWatchlist(page);
     let reopened = surface(page);
     await expect(reopened.getByTestId(`group-tab-${groupId}`)).toHaveText(new RegExp(GROUP_NAME), { timeout: 20_000 });

@@ -8,7 +8,6 @@
  */
 
 import {
-  Fragment,
   createElement,
   useId,
   useLayoutEffect,
@@ -33,6 +32,7 @@ import type { AiColumnState } from '../ai-columns.ts';
 import { aiStateText } from '../ai-columns.ts';
 import type { AiApi } from '../ai.ts';
 import type { AiGroupSnapshot } from '../../shared/ai.ts';
+import { AppearanceSettings } from './appearance-settings.tsx';
 import { AiRunPanel } from './ai-run-panel.tsx';
 import { AiColumnEditor, type AiModelsResult } from './ai-column-editor.tsx';
 import {
@@ -54,7 +54,6 @@ import {
   type QuoteCard,
   HOTBAR_KEYS,
   type HotbarKey,
-  type IconStyle,
   type TablePrefs,
 } from '../table-prefs.ts';
 
@@ -409,49 +408,6 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   };
 
   /**
-   * 把一个布尔呈现开关画成一行。
-   *
-   * 每个开关都直接写回 `onTablePrefs`:设置面板里没有「先攒着、确定才生效」的值 ——
-   * 那些看着能点、关掉面板就丢的控件比没有更糟。
-   * @param key - 布尔字段名。
-   * @param labelKey - 标题文案 key。
-   * @param hintKey - 可选的一行说明。
-   * @param options - `disabled`(今天点了也没有结果)与 `noteKey`(注解为什么)。
-   * @returns 开关行(有注解时是行 + 注解的 fragment)。
-   */
-  const toggleRow = (
-    key: 'fullNames' | 'symbolPanel' | 'resizable' | 'summaryRow'
-      | 'colorBySign' | 'colorStrength' | 'redNegativeFunding' | 'candleColors',
-    labelKey: string,
-    hintKey?: string,
-    options: { readonly disabled?: boolean; readonly noteKey?: string } = {},
-  ): ReactElement => {
-    const disabled = options.disabled === true;
-    const row = createElement('label', {
-      key,
-      className: `dsh-invest-watchlist-settings-toggle${disabled ? ' is-disabled' : ''}`,
-      'data-testid': `settings-toggle-${key}`,
-    },
-    createElement('span', null,
-      t(labelKey),
-      hintKey === undefined ? null : createElement('small', null, t(hintKey))),
-    createElement('input', {
-      type: 'checkbox',
-      checked: props.tablePrefs[key],
-      disabled,
-      onChange: (event: { target: { checked: boolean } }) =>
-        props.onTablePrefs({ [key]: event.target.checked } as Partial<TablePrefs>),
-    }));
-    if (options.noteKey === undefined) return row;
-    return createElement(Fragment, { key },
-      row,
-      createElement('p', {
-        className: 'dsh-invest-watchlist-settings-note',
-        'data-testid': `settings-note-${key}`,
-      }, t(options.noteKey)));
-  };
-
-  /**
    * 把某个工具栏键挪到 `to` 位置(拖动与 Alt+↑/↓ 共用这一条写入路径)。
    * @param key - 键。
    * @param to - 目标下标(越界夹回两端)。
@@ -632,7 +588,11 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
         createElement('h4', null, `${t('tableSettings.inTable')} ${visible.length}`),
         ...visible.map(inTableRow),
         createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.dragHint')),
-        toggleRow('resizable', 'tableSettings.resizable')),
+        <label className="dsh-invest-watchlist-settings-toggle" data-testid="settings-toggle-resizable">
+          {t('tableSettings.resizable')}
+          <input type="checkbox" checked={props.tablePrefs.resizable}
+            onChange={(event) => props.onTablePrefs({ resizable: event.target.checked })} />
+        </label>),
       createElement('section', null,
         createElement('h4', null, t('tableSettings.addColumns')),
         createElement('input', {
@@ -646,90 +606,6 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
         ...(addGroups.length === 0
           ? [createElement('p', { key: 'none', className: 'dsh-invest-watchlist-settings-empty' }, t('tableSettings.noColumns'))]
           : addGroups))));
-
-  /*
-   * 密度写的是**宿主设置**,所以先看它到底读到没有、写不写得动:
-   * loading 时不知道当前值 —— 画默认值等于把「还没读到」说成「当前设置」;
-   * 不可写时禁用并写明原因 —— 否则乐观回显一个永远不会落盘的值。
-   */
-  const densityLoading = props.prefs.status === 'loading';
-  const densityWritable = !densityLoading && props.prefs.writable;
-
-  const appearancePane = createElement('div', null,
-    createElement('div', { className: 'dsh-invest-watchlist-settings-heading' },
-      createElement('h3', null, t('tableSettings.appearance')),
-      createElement('span', null, t('tableSettings.appearanceHint'))),
-    createElement(Preview, { t, columns: props.columns }),
-    createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
-      createElement('h4', null, t('tableSettings.rows')),
-      createElement('div', { className: 'dsh-invest-watchlist-settings-field' },
-        createElement('span', null, t('tableSettings.density')),
-        densityLoading
-          ? createElement('p', {
-            className: 'dsh-invest-watchlist-settings-hint',
-            'data-testid': 'settings-density-loading',
-          }, t('settings.loading'))
-          : createElement('div', { className: 'dsh-invest-watchlist-settings-segment' },
-            ...[['compact', t('tableSettings.compact')], ['comfortable', t('tableSettings.comfortable')]].map(([value, label]) =>
-              createElement('button', {
-                key: value,
-                type: 'button',
-                className: value === props.prefs.density ? 'is-active' : '',
-                'data-testid': `settings-density-${value}`,
-                disabled: !densityWritable,
-                onClick: () => {
-                  if (!densityWritable) return;
-                  props.settings.set('density', value === 'comfortable' ? 'comfortable' : 'compact');
-                },
-              }, label))))),
-      densityLoading || densityWritable
-        ? null
-        : createElement('p', {
-          className: 'dsh-invest-watchlist-settings-note',
-          'data-testid': 'settings-density-note',
-        }, t('tableSettings.densityUnavailable')),
-      createElement('div', { className: 'dsh-invest-watchlist-settings-field' },
-        createElement('span', null, t('tableSettings.coinLogos')),
-        createElement('div', { className: 'dsh-invest-watchlist-settings-segment' },
-          ...[
-            ['show', t('tableSettings.show')],
-            ['hide', t('tableSettings.hide')],
-            ['monochrome', t('tableSettings.monochrome')],
-          ].map(([value, label]) => createElement('button', {
-            key: value,
-            type: 'button',
-            className: value === props.tablePrefs.iconStyle ? 'is-active' : '',
-            'data-testid': `settings-icon-${value}`,
-            onClick: () => props.onTablePrefs({ iconStyle: value as IconStyle }),
-          }, label)))),
-      toggleRow('fullNames', 'tableSettings.fullNames', 'tableSettings.fullNamesHint'),
-      toggleRow('symbolPanel', 'tableSettings.symbolPanel', 'tableSettings.symbolPanelHint'),
-      toggleRow('summaryRow', 'tableSettings.summaryRow', 'tableSettings.summaryRowHint'),
-    createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
-      createElement('h4', null, t('tableSettings.colour')),
-      toggleRow('colorBySign', 'tableSettings.colorBySign', 'tableSettings.colorBySignHint'),
-      /*
-       * 按幅度分深浅只在「按涨跌上色」打开时才有可见结果:那一位关掉后 direction
-       * 不再参与着色。禁用而不是悄悄清值 —— 重新打开上色时用户的选择还在,注解说明
-       * 它此刻为什么不生效。
-       */
-      toggleRow('colorStrength', 'tableSettings.colorStrength', 'tableSettings.colorStrengthHint', {
-        disabled: !props.tablePrefs.colorBySign,
-        ...(props.tablePrefs.colorBySign ? {} : { noteKey: 'tableSettings.colorStrengthNeedsSign' }),
-      }),
-      /*
-       * 资金费率列默认隐藏,而且只有永续合约的数据源才给。行情里一条 funding 都没有
-       * 时这个开关没有可标的单元格:标成不可用并写明前提,而不是保留一个点了没反应
-       * 的控件。格式化本身是真的(见 grid.ts 的 funding 分支),不因为今天没有数据
-       * 就假装不做。
-       */
-      toggleRow('redNegativeFunding', 'tableSettings.redNegativeFunding', 'tableSettings.redNegativeFundingHint', {
-        disabled: !props.hasFunding,
-        // 注解只解释「为什么现在不可用」;有 funding 时留着它就是一句噪音。
-        ...(props.hasFunding ? {} : { noteKey: 'tableSettings.redNegativeFundingUnavailable' }),
-      }),
-      toggleRow('candleColors', 'tableSettings.candleColors', 'tableSettings.candleColorsHint'),
-      createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.colourHint'))));
 
   /*
    * 工具栏预览:与真实工具栏**同一份**顺序表与同一批标签。它不接收点击 ——
@@ -1026,7 +902,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
             change: (cards) => props.onTablePrefs({ cards }),
             add: () => setPickingCards(true),
           })
-          : tab === 'appearance' ? appearancePane
+          : tab === 'appearance' ? <AppearanceSettings {...props} />
             : tab === 'hotbar' ? hotbarPane
               : watchlistsPane))));
 }

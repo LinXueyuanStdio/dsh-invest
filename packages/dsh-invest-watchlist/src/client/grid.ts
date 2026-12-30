@@ -550,7 +550,7 @@ export function strengthBucketOf(maxMagnitude: number): number {
  * @param bucket - 分母桶(见 {@link strengthBucketOf})。
  * @returns CSS 颜色。
  */
-function strengthColor(direction: Sign, magnitude: number, bucket: number): string {
+export function strengthColor(direction: Sign, magnitude: number, bucket: number): string {
   if (direction === 'flat') return 'var(--wl-text-soft)';
   const ratio = bucket > 0 ? Math.min(1, Math.abs(magnitude) / bucket) : 0;
   if (ratio <= 0) return 'var(--wl-text-soft)';
