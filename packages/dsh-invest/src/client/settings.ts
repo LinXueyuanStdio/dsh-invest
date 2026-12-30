@@ -16,7 +16,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_PREFS, PREF_FIELDS, type InvestPrefs } from '../shared/prefs.ts';
+import { DEFAULT_PREFS, PREF_FIELDS, encodePanelScopes, panelScopes, type InvestPrefs } from '../shared/prefs.ts';
 import { isUpdateChannel } from '../shared/update.ts';
 import { asRecord } from './services.ts';
 import type { SettingsScopeLike } from './types.ts';
@@ -79,6 +79,8 @@ export function prefsOf(value: unknown): Prefs {
     ...(externalLinkOpening === 'browser' || externalLinkOpening === 'in-app' ? { externalLinkOpening } : {}),
     ...(isUpdateChannel(updateChannel) ? { updateChannel } : {}),
     ...(typeof experienceImprovement === 'boolean' ? { experienceImprovement } : {}),
+    ...(typeof record.sessionPanelViews === 'string'
+      ? { sessionPanelViews: encodePanelScopes(panelScopes(record.sessionPanelViews)) } : {}),
   };
 }
 
@@ -115,6 +117,10 @@ export function createInvestSettings(): InvestSettingsStore {
         : 'loading';
       writable = snapshot.writable;
       prefs = prefsOf(snapshot.value);
+      // 宿主清除整个范围字段时也要撤掉本地白名单，包含首次写入失败后的回滚。
+      if (status === 'ready' && prefs.sessionPanelViews === undefined) {
+        prefs.sessionPanelViews = DEFAULT_PREFS.sessionPanelViews;
+      }
     } catch {
       /* 敌意/畸形的快照:保留当前状态,别让它抛进 React 的渲染路径 */
     }

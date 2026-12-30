@@ -86,6 +86,13 @@ export const DICT_ZH = {
 
   'settings.boardTitle': '工作台偏好',
   'settings.appearance': '外观',
+  'settings.sessionPanel': '会话面板',
+  'settings.panelAll': '都显示',
+  'settings.panelNone': '都不显示',
+  'settings.panelSelect': '仅在所选工作区显示（可多选）',
+  'settings.panelSelected': '已选 {count} 个工作区',
+  'settings.panelNoWorkspaces': '暂无可选工作区',
+  'settings.defaultWorkspace': '默认工作区',
   'settings.appliesNow': '即时生效',
   'settings.guideTitle': '重新挑标的、画一张图',
   'settings.profileLede': '决定推荐的市场、起始标的与引导内容。',

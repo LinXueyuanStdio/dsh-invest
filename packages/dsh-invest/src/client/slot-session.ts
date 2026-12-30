@@ -2,7 +2,7 @@
  * 会话作用域席位共享的会话与工作区解析。
  *
  * 席位同时可能来自不同宿主版本：新宿主直接给 `sessionId`，旧宿主只给
- * `useSession`；工作区的唯一真源是 `useSessions` 里的 `cwd`。
+ * `useSession`。数据请求使用 `useSessions` 里的 `cwd`，会话面板显示范围另按宿主工作区 ID 判断。
  *
  * @module dsh-invest/client/slot-session
  */

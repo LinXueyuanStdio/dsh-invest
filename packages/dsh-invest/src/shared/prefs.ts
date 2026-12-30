@@ -66,7 +66,7 @@ export type ExternalLinkOpening = (typeof EXTERNAL_LINK_OPENING)[number];
  */
 export const PREF_FIELDS = [
   'colorScheme', 'panelSwitch', 'pinToSidebar', 'externalLinkOpening', 'updateChannel',
-  'experienceImprovement',
+  'experienceImprovement', 'sessionPanelViews',
 ] as const;
 
 /** 字段名联合。 */
@@ -109,6 +109,8 @@ export interface InvestPrefs {
    * 本机运行日志与 `client.log` 照写 —— 见 `docs/architecture/20-observability.md`。
    */
   experienceImprovement: boolean;
+  /** 表单使用标量。按分区 id 保存工作区白名单，缺项表示全部，空列表表示不显示。 */
+  sessionPanelViews: string;
 }
 
 /**
@@ -124,4 +126,26 @@ export const DEFAULT_PREFS: InvestPrefs = {
   externalLinkOpening: 'browser',
   updateChannel: DEFAULT_UPDATE_CHANNEL,
   experienceImprovement: true,
+  sessionPanelViews: '{}',
 };
+
+export function panelScopes(value: unknown): Map<string, string[]> {
+  const scopes = new Map<string, string[]>();
+  if (typeof value !== 'string') return scopes;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return scopes;
+    for (const [id, ids] of Object.entries(parsed)) {
+      if (Array.isArray(ids) && ids.every((item) => typeof item === 'string' && item.length > 0)) {
+        scopes.set(id, [...new Set<string>(ids)]);
+      }
+    }
+  } catch {
+    // 手改配置损坏时保留默认可见性。
+  }
+  return scopes;
+}
+
+export function encodePanelScopes(scopes: ReadonlyMap<string, readonly string[]>): string {
+  return JSON.stringify(Object.fromEntries(scopes));
+}

@@ -196,9 +196,14 @@ export function apply(ctx: ClientCtx): void {
   const notificationsHolder = createValueStore<NotificationsLike>();
   const layoutHolder = createValueStore<{ openRightbar(track: boolean, fullscreen: boolean): void }>();
 
+  const panelView = {
+    id: SESSION_TRADING_SECTION_ID,
+    order: SESSION_TRADING_SECTION_ORDER,
+    label: () => translateWith(localeSource, 'sessionPanel.trading.title'),
+  };
   const SessionTradingSectionEntry = (props: Record<string, unknown>): ReactElement => {
     const invest = useSyncExternalStore(investHolder.subscribe, investHolder.getSnapshot, investHolder.getSnapshot);
-    return createElement(SessionTradingSection, {
+    const content = createElement(SessionTradingSection, {
       ...(props as unknown as SessionTradingSectionProps),
       localeSource,
       ...(invest?.data === undefined ? {} : { data: invest.data }),
@@ -208,16 +213,13 @@ export function apply(ctx: ClientCtx): void {
       openSession: openExecutorSession,
       openWorkbench: openTradingWorkbench,
     });
+    const View = invest?.sessionPanel?.View;
+    return View ? createElement(View, { id: panelView.id, session: props }, content) : content;
   };
   ctx.effect(() => {
     if (entrySeated(slots, SESSION_PANEL_SECTION_SLOT, SESSION_TRADING_SECTION_ID)) return undefined;
     return slots.inject(SESSION_PANEL_SECTION_SLOT, () => slots.register(
-      {
-        name: SESSION_PANEL_SECTION_SLOT,
-        id: SESSION_TRADING_SECTION_ID,
-        order: SESSION_TRADING_SECTION_ORDER,
-        label: () => translateWith(localeSource, 'sessionPanel.trading.title'),
-      },
+      { name: SESSION_PANEL_SECTION_SLOT, ...panelView },
       (props: Record<string, unknown>) => createElement(SessionTradingSectionEntry, props),
     ));
   }, 'dsh-invest-asset: session trading');
@@ -447,6 +449,13 @@ export function apply(ctx: ClientCtx): void {
     }
     investHolder.set(invest);
     const disposers: Array<() => void> = [];
+    if (invest.sessionPanel) {
+      try {
+        disposers.push(invest.sessionPanel.register(panelView));
+      } catch (error) {
+        log.warn(`交易会话面板设置注册被拒:${String(error)}`);
+      }
+    }
     /*
      * 每次注入都重新注册:`ctx.inject` 在依赖变化时会先跑上一轮的 disposer 再重跑，
      * 所以「旧注册已被撤掉」是常态。不再用 WeakSet 记账——那把锁不会随 disposer

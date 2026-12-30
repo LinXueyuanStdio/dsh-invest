@@ -35,6 +35,12 @@ const fields = (): Record<string, { meta?: Record<string, unknown> }> =>
   (Config as unknown as { dict: Record<string, { meta?: Record<string, unknown> }> }).dict;
 
 describe('Config schema 的形态', () => {
+  test('会话面板范围按分区校验，保留空白名单与有效工作区', () => {
+    const config = Config({ sessionPanelViews: '{"watch":["a","a","b"],"trade":[],"bad":[1]}' });
+    expect(resolvePrefs(config).sessionPanelViews).toBe('{"watch":["a","b"],"trade":[]}');
+    expect(resolvePrefs({ sessionPanelViews: '{' }).sessionPanelViews).toBe(DEFAULT_PREFS.sessionPanelViews);
+  });
+
   test('是对象 schema', () => {
     expect((Config as unknown as { type: string }).type).toBe('object');
   });

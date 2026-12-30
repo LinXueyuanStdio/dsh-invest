@@ -205,10 +205,12 @@ describe('GET /health', () => {
 
   test('生效偏好来自构造参数,而不是恒为默认值', () => {
     const custom = createInvestHandler({
+      ...DEFAULT_PREFS,
       panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'intl', externalLinkOpening: 'in-app',
       updateChannel: 'next', experienceImprovement: false,
     });
     expect(json(call(custom, { url: '/health' })).prefs).toEqual({
+      ...DEFAULT_PREFS,
       panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'intl', externalLinkOpening: 'in-app',
       updateChannel: 'next', experienceImprovement: false,
     });

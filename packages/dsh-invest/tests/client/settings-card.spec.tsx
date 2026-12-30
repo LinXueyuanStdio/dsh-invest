@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeSettingsCard } from '../../src/client/components/settings-card.tsx';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import { DEFAULT_SETTINGS, type InvestSettings } from '../../src/shared/settings.ts';
-import type { InvestSettingsStore } from '../../src/client/settings.ts';
+import { createInvestSettings, type InvestSettingsStore } from '../../src/client/settings.ts';
+import { createSessionPanel } from '../../src/client/invest/session-panel.ts';
+import { TestCtx, TestScope } from './helpers/harness.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
 import { DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import type { SettingsApi } from '../../src/client/settings-api.ts';
@@ -108,6 +110,74 @@ function typeInto(input: Element, value: string): void {
 }
 
 describe('插件页的工作区设置', () => {
+  it('会话面板按插件声明的顺序排列，独立保存各分区范围并跟随会话归属', async () => {
+    const ctx = new TestCtx();
+    const settings = createInvestSettings();
+    const scope = new TestScope();
+    scope.accept({});
+    settings.attach(scope);
+    const panel = createSessionPanel(ctx, settings, vi.fn());
+    const Card = makeSettingsCard(settings, createLocaleSource(), { sessionPanel: panel });
+    const View = panel.View;
+    mounted = mount(<div>
+      <Card />
+      <View id="watch" session={{ sessionId: 's' }}><span data-watch="" /></View>
+      <View id="trade" session={{ sessionId: 's' }}><span data-trade="" /></View>
+    </div>);
+    const root = mounted;
+    const selectors = () => root.queryAll('[data-testid="settings-session-panel"] button') as HTMLButtonElement[];
+    const click = async (button: Element) => flush(() => { (button as HTMLButtonElement).click(); });
+    const choose = (label: string) => click(root.queryAll('[role="menuitem"]').find((el) => el.textContent === label)!);
+    expect(selectors()).toHaveLength(0);
+    let remove: () => void;
+    await flush(() => {
+      remove = panel.register({ id: 'trade', order: 140, label: () => 'Trading' });
+      panel.register({ id: 'watch', order: 120, label: () => 'Watchlist' });
+    });
+    expect(selectors().map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Watchlist:Show everywhere', 'Trading:Show everywhere',
+    ]);
+    expect(root.query('[data-watch]')).not.toBeNull();
+    await click(selectors()[1]!);
+    await choose('Hide everywhere');
+    expect(root.query('[data-trade]')).toBeNull();
+
+    const items = [
+      { workspaceId: 'a', title: 'Alpha', sessionIds: ['s'] },
+      { workspaceId: 'b', title: 'Beta', sessionIds: [] as string[] },
+      { workspaceId: 'c', title: 'Gamma', sessionIds: [] as string[] },
+    ];
+    let notify = () => {};
+    await flush(() => ctx.provide('workspaces', { list: {
+      getSnapshot: () => ({ items }),
+      subscribe: (fn: () => void) => { notify = fn; return () => {}; },
+    } }));
+    await click(selectors()[0]!);
+    await choose('Beta');
+    expect(root.query('[data-watch]')).toBeNull();
+    await choose('Alpha');
+    expect(root.query('[data-watch]')).not.toBeNull();
+    expect(root.queryAll('[data-selected="true"]')).toHaveLength(2);
+    const restored = createInvestSettings();
+    restored.attach(scope);
+    expect(JSON.parse(restored.getSnapshot().sessionPanelViews)).toEqual({ watch: ['b', 'a'], trade: [] });
+    items[0]!.sessionIds = [];
+    items[2]!.sessionIds = ['s'];
+    await flush(notify);
+    expect(root.query('[data-watch]')).toBeNull();
+    await choose('Alpha');
+    await choose('Beta');
+    expect(selectors()[0]?.textContent).toContain('Hide everywhere');
+    await choose('Show everywhere');
+    expect(root.query('[data-watch]')).not.toBeNull();
+    expect(root.query('[data-trade]')).toBeNull();
+    await flush(() => remove());
+    expect(selectors()).toHaveLength(1);
+    await flush(() => scope.accept({}, 'ready', false));
+    expect(selectors()[0]?.disabled).toBe(true);
+    await flush(() => ctx.disposeAll());
+  });
+
   it('画出通用 / 回放 / 代理三组，改一项就写回完整设置', async () => {
     const fake = fakeApi();
     mounted = render(fake.api);

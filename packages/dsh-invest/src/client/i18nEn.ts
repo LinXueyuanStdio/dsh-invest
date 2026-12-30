@@ -90,6 +90,13 @@ export const DICT_EN = {
 
   'settings.boardTitle': 'Workbench preferences',
   'settings.appearance': 'Appearance',
+  'settings.sessionPanel': 'Session panel',
+  'settings.panelAll': 'Show everywhere',
+  'settings.panelNone': 'Hide everywhere',
+  'settings.panelSelect': 'Show only in selected workspaces',
+  'settings.panelSelected': 'Selected ({count})',
+  'settings.panelNoWorkspaces': 'No workspaces available',
+  'settings.defaultWorkspace': 'Default workspace',
   'settings.appliesNow': 'Applies immediately',
   'settings.guideTitle': 'Pick symbols again and draw a chart',
   'settings.profileLede': 'Shapes recommended markets, starter symbols and onboarding.',

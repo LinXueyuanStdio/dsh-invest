@@ -37,6 +37,8 @@ import z from '@deepseek-ai/schemastery';
 import {
   COLOR_SCHEMES,
   DEFAULT_PREFS,
+  encodePanelScopes,
+  panelScopes,
   EXTERNAL_LINK_OPENING,
   PANEL_SWITCH,
   type InvestPrefs,
@@ -139,6 +141,12 @@ export const Config = z.object({
       .default(DEFAULT_PREFS.experienceImprovement)
       .loose()
       .description('只收集崩溃、渲染错误、卡顿、卡死、无响应与恶性 bug 等故障信息；不含账户、持仓、密钥或对话内容。'),
+  ),
+  sessionPanelViews: volatileField(
+    z.string()
+      .default(DEFAULT_PREFS.sessionPanelViews)
+      .loose()
+      .description('在插件详情页为每个会话面板视图选择显示范围。默认在所有工作区显示，也可全部隐藏或只在勾选的工作区显示。'),
   ),
   /*
    * agent 面向的唯一工具开关:插件详情页的通用 Config 表单会把它画成开关。
@@ -282,6 +290,7 @@ export function resolvePrefs(config: ConfigInput | undefined): InvestPrefs {
     externalLinkOpening: externalLinkOpening === 'in-app' ? 'in-app' : DEFAULT_PREFS.externalLinkOpening,
     updateChannel: resolveUpdateChannel(config),
     experienceImprovement: resolveExperienceImprovement(config),
+    sessionPanelViews: encodePanelScopes(panelScopes(currentValue(config?.sessionPanelViews))),
     panelSwitch: panelSwitch === 'ask' ? 'ask' : DEFAULT_PREFS.panelSwitch,
     /*
      * 布尔值只认 `false`:schema 已经用过 `.loose()`,这里再收窄一次是同一

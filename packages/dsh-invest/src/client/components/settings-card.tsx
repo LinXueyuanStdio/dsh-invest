@@ -33,6 +33,8 @@ import { isHttpUrl, type InvestSettings } from '../../shared/settings.ts';
 import type { ProxyTestResult } from '../../host/feed/egress.ts';
 import type { Translate } from '../i18n.ts';
 import type { InvestUpdateFace } from '../update/types.ts';
+import type { PanelWorkspace, SessionPanelStore } from '../invest/session-panel.ts';
+import { encodePanelScopes, panelScopes } from '../../shared/prefs.ts';
 import type { UpdateChannel } from '../../shared/update.ts';
 import {
   ONBOARDING_GOALS,
@@ -102,6 +104,97 @@ function PrefChoice<Value extends string>(props: PrefChoiceProps<Value>): ReactE
       />
       </div>
     </div>
+  );
+}
+
+function PanelViewChoice({ label, selected, workspaces, disabled, t, onChange }: {
+  label: string;
+  selected: readonly string[] | undefined;
+  workspaces: readonly PanelWorkspace[];
+  disabled: boolean;
+  t: Translate;
+  onChange: (ids: string[] | undefined) => void;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  const all = t('settings.panelAll');
+  const none = t('settings.panelNone');
+  const current = selected === undefined ? all : selected.length === 0 ? none
+    : t('settings.panelSelected', { count: selected.length });
+  const checked = selected === undefined ? ['all'] : selected.length === 0 ? ['none']
+    : selected.map((id) => `workspace:${id}`);
+  return (
+    <div className="dsh-invest-pref-row">
+      <div className="dsh-invest-pref-copy"><strong>{label}</strong></div>
+      <div className="dsh-invest-pref-control">
+        <Menu
+          open={open && !disabled}
+          onClose={() => { setOpen(false); }}
+          align="end"
+          portal
+          selectedIds={checked}
+          items={[
+            { id: 'all', label: all },
+            { id: 'none', label: none },
+            { id: 'divider', type: 'separator' },
+            { id: 'workspaces', type: 'label', text: workspaces.length
+              ? t('settings.panelSelect') : t('settings.panelNoWorkspaces') },
+            ...workspaces.map(({ workspaceId, title }) => ({
+              id: `workspace:${workspaceId}`,
+              label: title === 'default-workspace' ? t('settings.defaultWorkspace') : title || workspaceId,
+            })),
+          ]}
+          onSelect={(id) => {
+            if (id === 'all' || id === 'none') {
+              setOpen(false);
+              if (!checked.includes(id)) onChange(id === 'all' ? undefined : []);
+              return;
+            }
+            const workspaceId = id.slice('workspace:'.length);
+            onChange(selected?.includes(workspaceId)
+              ? selected.filter((value) => value !== workspaceId)
+              : [...(selected ?? []), workspaceId]);
+          }}
+          anchor={(
+            <Button
+              type="button" variant="outline" size="sm" className="dsh-invest-settings-menu"
+              aria-haspopup="menu" aria-expanded={open && !disabled} aria-label={`${label}:${current}`}
+              disabled={disabled} onClick={() => { setOpen(!open); }}
+            >
+              {current}
+              <IconChevronDownOutlineRegular size={12} />
+            </Button>
+          )}
+        />
+      </div>
+    </div>
+  );
+}
+
+function SessionPanelSettings({ panel, settings, t }: {
+  panel: SessionPanelStore; settings: InvestSettingsStore; t: Translate;
+}): ReactElement | null {
+  const { views, workspaces } = useSyncExternalStore(panel.subscribe, panel.getSnapshot, panel.getSnapshot);
+  const prefs = useInvestSettings(settings);
+  if (views.length === 0) return null;
+  const scopes = panelScopes(prefs.sessionPanelViews);
+  return (
+    <section className="dsh-invest-pref-section" data-testid="settings-session-panel">
+      <div className="dsh-invest-pref-section-head">
+        <h3 className="dsh-invest-pref-section-title">{t('settings.sessionPanel')}</h3>
+      </div>
+      {views.map((view) => (
+        <PanelViewChoice
+          key={view.id} label={view.label()} t={t} disabled={!prefs.writable}
+          selected={scopes.get(view.id)} workspaces={workspaces}
+          onChange={(ids) => {
+            const next = panelScopes(settings.getSnapshot().sessionPanelViews);
+            if (ids === undefined) next.delete(view.id);
+            else next.set(view.id, ids);
+            void settings.set('sessionPanelViews', encodePanelScopes(next));
+          }}
+        />
+      ))}
+    </section>
   );
 }
 
@@ -664,6 +757,7 @@ function ChannelUpdateRow({ update, t, disabled }: {
 
 /** `makeSettingsCard` 的可注入项。 */
 export interface SettingsCardOptions {
+  readonly sessionPanel?: SessionPanelStore;
   /** 工作区设置客户端；缺省取壳上的那个（测试注入）。 */
   readonly workspaceSettings?: SettingsApi;
   /** 插件更新面；缺席时不画更新通道行（测试注入）。 */
@@ -766,6 +860,7 @@ export function makeSettingsCard(
             <p className="dsh-invest-pref-note" role="alert">{kit.t('prefs.saveFailed', { message: writeError })}</p>
           )}
         </section>
+        {options.sessionPanel && <SessionPanelSettings panel={options.sessionPanel} settings={settings} t={kit.t} />}
         <WorkspaceSettingsSections
         t={kit.t}
         {...(workspaceSettings === undefined ? {} : { api: workspaceSettings })}

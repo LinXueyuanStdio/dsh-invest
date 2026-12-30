@@ -10,7 +10,8 @@
  */
 
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import type { SessionSlotProps } from '../slot-session.ts';
 import type { DataError, DataResult } from '../../shared/market/result.ts';
 import type { InstrumentScope } from '../../shared/market/coverage.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
@@ -277,6 +278,18 @@ export interface InstrumentOpenTarget {
   readonly name?: string;
 }
 
+export interface SessionPanelView {
+  readonly id: string;
+  readonly order: number;
+  label(): string;
+}
+
+export interface InvestSessionPanel {
+  register(view: SessionPanelView): () => void;
+  /** 在子树挂载前检查范围，隐藏时不启动行情与持仓订阅。 */
+  View(props: { id: string; session: SessionSlotProps; children?: ReactElement }): ReactElement | null;
+}
+
 /**
  * 服务面的**结构切面**。
  *
@@ -284,6 +297,7 @@ export interface InstrumentOpenTarget {
  * 而服务面又需要描述符类型。用一个只含方法签名的切面,两边都不必 import 对方的具体实现。
  */
 export interface InvestWorkbenchServiceLike {
+  readonly sessionPanel?: InvestSessionPanel;
   /** 版本(诊断用;能力探测请用 `features`)。 */
   readonly version: string;
   /** 当前页面的请求身份；子插件发宿主请求时带上工作区与会话头。 */

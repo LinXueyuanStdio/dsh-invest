@@ -97,6 +97,7 @@ import { globalScope } from './invest/scope.ts';
 import { WindowLayer } from './invest/window-layer.tsx';
 import { createLocaleSource, type LocaleSource } from './locale-source.ts';
 import { installPluginPage } from './plugin-page.tsx';
+import { createSessionPanel } from './invest/session-panel.ts';
 import { installPathReveal, revealInstalledPath } from './path-reveal.ts';
 import { setRequestLocale } from './session.ts';
 import { installSessionDirectory } from './session-directory.ts';
@@ -196,13 +197,6 @@ const SESSION_BINDING_SLOT = 'conversation.session.header.utilities';
 /** chip 在 utility 行里的 id 与位置：排在所有内建入口（会话面板 -10）左边。 */
 const SESSION_BINDING_ID = 'dsh-invest.session-binding';
 const SESSION_BINDING_ORDER = -20;
-
-/**
- * 会话面板里的自定义分区。
- *
- * 宿主 `ui-session-panel` 声明 `conversation.session.panel.section` 列表席；
- * 老宿主没有这个席位时 `slots.inject` 只是等不到回调，不影响其余界面。
- */
 
 /**
  * 左侧栏全局面板的两个席位。
@@ -312,6 +306,7 @@ export function apply(ctx: ClientCtx): void {
    * 选择冻死 —— 用户可能在设置页里随时改。
    */
   const settings = createInvestSettings();
+  const sessionPanel = createSessionPanel(ctx, settings, (message) => { log.warn(message); });
   /*
    * 涨跌配色要**在壳挂载前**就写到根元素:壳里的图表、下单面板与详情页都在
    * 首帧读这两个变量。订阅本身只处理后续改动;偏好第一次到达(status → ready)
@@ -390,6 +385,7 @@ export function apply(ctx: ClientCtx): void {
   }
 
   installPluginPage(ctx, {
+    sessionPanel,
     localeSource,
     settings,
     update,
@@ -571,6 +567,7 @@ export function apply(ctx: ClientCtx): void {
     warn: (message) => { log.warn(message); },
   });
   const invest = createInvestWorkbenchService({
+    sessionPanel,
     warn: (message) => { log.warn(`${message}`); },
     instrumentDetail,
     data,
@@ -1085,7 +1082,7 @@ export function apply(ctx: ClientCtx): void {
     ctx.effect(() => settings.attach(forms.get(NAMESPACE)), 'dsh-invest: settings scope');
     ctx.effect(() => forms.whileServed([NAMESPACE], () => slots.inject('plugins.bundle.config', () => slots.register(
       { name: 'plugins.bundle.config', key: NAMESPACE, locale: NAMESPACE },
-      makeSettingsCard(settings, localeSource, { update }),
+      makeSettingsCard(settings, localeSource, { update, sessionPanel }),
     ))), 'dsh-invest: settings card');
   });
 

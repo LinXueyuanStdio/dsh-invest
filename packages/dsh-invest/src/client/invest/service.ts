@@ -141,6 +141,7 @@ export const INVEST_FEATURES = [
   'onboarding',
   /** `ctx.invest.preferences.open()`：从任意页面打开偏好对话框。 */
   'preferences',
+  'sessionPanel',
   /** `ctx.invest.data`：WS 推送的控制数据订阅面（**没有 `read`**）。 */
   'datasets',
   /** `ctx.invest.data.scene`：同一份推送面上的场景订阅面。 */
@@ -166,6 +167,7 @@ interface ScopeState {
 
 /** 构造参数。 */
 export interface InvestWorkbenchOptions {
+  readonly sessionPanel?: InvestWorkbenchServiceLike['sessionPanel'];
   /** 诊断出口。 */
   readonly warn: (message: string) => void;
   /** 覆盖服务面版本(测试用)。 */
@@ -435,6 +437,7 @@ export function createInvestWorkbenchService(
 
   return {
     version: options.version ?? INVEST_SERVICE_VERSION,
+    ...(options.sessionPanel === undefined ? {} : { sessionPanel: options.sessionPanel }),
     ...(options.session === undefined ? {} : { session: options.session }),
     features: INVEST_FEATURES,
     data: options.data,
