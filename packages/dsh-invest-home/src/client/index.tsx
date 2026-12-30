@@ -743,10 +743,10 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['invest'], (injected) => {
     const invest = injected.get('invest');
     // 数据面挂在 workbench 服务的 `data` 上(`invest.data`),不是服务本身。
-    const data = dataFaceOf(asRecord(invest)?.['data']);
+    const nav = navFaceOf(invest);
+    const data = nav?.features.includes('datasets') ? dataFaceOf(asRecord(invest)?.['data']) : undefined;
     layoutHub.attach(data);
 
-    const nav = navFaceOf(invest);
     if (nav === undefined) {
       console.warn('[dsh-invest-home] invest 形状不符,首页挂不进导航组。');
       return;

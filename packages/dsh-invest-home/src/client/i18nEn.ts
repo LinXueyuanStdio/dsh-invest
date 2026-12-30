@@ -138,6 +138,8 @@ export const DICT_EN = {
   'feed.end': 'End of the wire',
   'feed.empty': 'No new stories yet',
   'feed.error': 'Could not load the wire',
+  'feed.stale': 'Showing previous updates',
+  'feed.unconfigured': 'Set up a news source first',
   'feed.retry': 'Retry',
 
   'today.count': '{count} stories',

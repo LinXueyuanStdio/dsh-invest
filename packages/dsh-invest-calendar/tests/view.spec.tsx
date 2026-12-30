@@ -35,7 +35,7 @@ function harness() {
   const data = { scene: { subscribe, peek: vi.fn(), refresh } } as unknown as InvestDataApi;
   const stops: (() => void)[] = [];
   const tabs = new Map<string, ComponentType<{ active: boolean }>>();
-  const services = new Map<string, unknown>([['invest', { pages, data }]]);
+  const services = new Map<string, unknown>([['invest', { pages, data, features: ['datasets'] }]]);
   const ctx: ClientCtx = {
     effect(fn) { const stop = fn(); if (stop) stops.push(stop); },
     get: key => services.get(key),
@@ -115,6 +115,39 @@ it('首页重复挂载不重复占位，隐藏时不订阅，恢复后只接收�
   expect(h.handlers.get('calendar:ipo')?.[1]).toMatchObject({ from: '2026-12-02' });
   h.dispose();
   expect(h.tabs.size).toBe(0);
+});
+
+it('冷开先订阅，镜像就绪后补上旧值，实时帧覆盖旧值', async () => {
+  const h = harness();
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  const data = { ...h.data, ready: () => ready };
+  const peek = vi.mocked(data.scene.peek);
+  act(() => root.render(<CalendarView data={data} initial={{ category: 'lockup' }} />));
+  expect(h.handlers.size).toBe(1);
+  expect(peek).toHaveBeenCalledTimes(1);
+  peek.mockReturnValue({ data: { rows: [stock] }, asOf: 10, stale: true });
+  await act(async () => release());
+  expect(host.textContent).toContain(stock.name);
+  expect(host.textContent).toContain('显示上次数据');
+  act(() => h.emit('lockup', [{ ...stock, name: '实时' }]));
+  expect(host.textContent).toContain('实时');
+  expect(host.textContent).not.toContain('显示上次数据');
+});
+
+it('镜像晚到不覆盖实时帧，不再回读已切走的周', async () => {
+  const h = harness();
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  const data = { ...h.data, ready: () => ready };
+  const peek = vi.mocked(data.scene.peek);
+  act(() => root.render(<CalendarView data={data} initial={{ category: 'macro' }} />));
+  click('[aria-label="上一周"]');
+  act(() => h.emit('macro', [{ event: '先到实时帧', date: '2026-12-28' }]));
+  peek.mockClear().mockReturnValue({ data: { rows: [] }, asOf: 1, stale: true });
+  await act(async () => release());
+  expect(peek).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('先到实时帧');
 });
 
 it('首帧超时可单独重试，断线保留数据并允许后续恢复', () => {

@@ -932,6 +932,7 @@ ${STORY_CSS}
 
 .dsh-invest-home-feed-state {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 9px 2px;

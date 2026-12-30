@@ -15,6 +15,7 @@ import type {
   DatasetEvent,
   DetailContext,
   InvestDataApi,
+  InvestSceneApi,
 } from 'dsh-invest/client/service';
 import { INTRADAY_TAB_ID, IntradayTab, registerIntradayTab } from '../../src/client/intraday-tab.tsx';
 import { SYMBOL_TRENDS_SCENE, type SymbolTrendPayload } from '../../src/shared/trends.ts';
@@ -63,39 +64,44 @@ interface SubscribeCall {
   readonly params: unknown;
 }
 
-function fakeData(): {
+function fakeData(options: Pick<InvestDataApi, 'ready'> = {}): {
   readonly api: InvestDataApi;
   readonly calls: SubscribeCall[];
   readonly unsubscribes: number;
   emit(event: DatasetEvent): void;
   fail(message: string): void;
+  down(): void;
 } {
   const calls: SubscribeCall[] = [];
   let onData: ((event: DatasetEvent) => void) | undefined;
   let onError: ((error: { message: string }) => void) | undefined;
+  let onStatus: Parameters<InvestSceneApi['subscribe']>[4];
   const state = {
     calls,
     unsubscribes: 0,
     emit(event: DatasetEvent): void { onData?.(event); },
     fail(message: string): void { onError?.({ message }); },
+    down(): void { onStatus?.('down'); },
   };
   return {
     ...state,
     get unsubscribes() { return state.unsubscribes; },
     api: {
+      ...options,
       subscribe() { throw new Error(); },
       refresh() {},
       peek() { return undefined; },
       status() { return 'live'; },
       scene: {
-        subscribe(dataset, params, data, error) {
+        subscribe(dataset, params, data, error, status) {
           calls.push({ dataset, params });
           onData = data;
           onError = error as never;
+          onStatus = status;
           return () => { state.unsubscribes += 1; };
         },
-        refresh() {},
-        peek() { return undefined; },
+        refresh: vi.fn(),
+        peek: vi.fn(),
       },
     },
   };
@@ -142,6 +148,73 @@ const PAYLOAD: SymbolTrendPayload = {
 };
 
 describe('IntradayTab', () => {
+  it('快照读取失败仍可订阅，隐藏时退订，迟到回调不能改动页面', async () => {
+    const data = fakeData({ ready: async () => { throw new Error('disabled'); } });
+    vi.mocked(data.api.scene.peek).mockImplementation(() => { throw new Error('disabled'); });
+    const container = mount(createElement(IntradayTab, { ctx: detailCtx('tencent:sh600519'), data: data.api }));
+    await act(async () => data.emit({ data: PAYLOAD, asOf: 100 }));
+    byText(container, '104.00');
+    act(() => mounted[0]!.root.render(createElement(IntradayTab, { ctx: detailCtx('tencent:sh600519', false), data: data.api })));
+    expect(data.unsubscribes).toBe(1);
+    act(() => data.down());
+    expect(container.textContent).not.toContain('行情可能已过期');
+  });
+
+  it('持久层慢加载回放，断线和重试保留分时，实时更新后恢复', async () => {
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    const data = fakeData({ ready: () => ready });
+    const container = mount(createElement(IntradayTab, { ctx: detailCtx('tencent:sh600519'), data: data.api }));
+    expect(data.calls).toHaveLength(1);
+    const peek = vi.mocked(data.api.scene.peek);
+    peek.mockReturnValue({ data: PAYLOAD, asOf: 50, stale: true });
+    await act(async () => release());
+    byText(container, '行情可能已过期');
+    byText(container, '104.00');
+    act(() => data.emit({ data: { ...PAYLOAD, points: PAYLOAD.points.slice(0, 2) }, asOf: 100 }));
+    expect(container.textContent).not.toContain('行情可能已过期');
+    act(() => data.down());
+    byText(container, '行情可能已过期');
+    byText(container, '102.00');
+    act(() => data.fail('上游 429'));
+    click(byText(container, '重试'));
+    expect(data.api.scene.refresh).toHaveBeenCalledWith(SYMBOL_TRENDS_SCENE, { ticker: 'sh600519' });
+    expect(data.unsubscribes).toBe(1);
+    byText(container, '102.00');
+    act(() => data.emit({ data: PAYLOAD, asOf: 200 }));
+    byText(container, '104.00');
+    expect(container.textContent).not.toContain('行情可能已过期');
+  });
+
+  it('切标的后不回填上一个标的，镜像就绪不能覆盖新标的的实时帧', async () => {
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    const data = fakeData({ ready: () => ready });
+    const peek = vi.mocked(data.api.scene.peek);
+    const container = mount(createElement(IntradayTab, { ctx: detailCtx('tencent:sh600519'), data: data.api }));
+    const root = mounted[0]!.root;
+    act(() => root.render(createElement(IntradayTab, { ctx: detailCtx('tencent:sz000001'), data: data.api })));
+    expect(data.unsubscribes).toBe(1);
+    act(() => data.emit({ data: { ...PAYLOAD, ticker: '000001' }, asOf: 100 }));
+    peek.mockClear().mockReturnValue({ data: PAYLOAD, asOf: 10, stale: true });
+    await act(async () => release());
+    expect(peek).not.toHaveBeenCalled();
+    expect(container.querySelector('svg')?.getAttribute('aria-label')).toBe('000001 分时');
+  });
+
+  it('同步快照命中时直接画图，异常帧保留旧值，切标的拒绝不匹配的快照', () => {
+    const data = fakeData();
+    vi.mocked(data.api.scene.peek).mockReturnValue({ data: PAYLOAD, asOf: 10 });
+    const container = mount(createElement(IntradayTab, { ctx: detailCtx('tencent:sh600519'), data: data.api }));
+    byText(container, '104.00');
+    act(() => data.emit({ data: { ...PAYLOAD, points: [null] }, asOf: 100 }));
+    byText(container, '行情可能已过期');
+    byText(container, '104.00');
+    act(() => mounted[0]!.root.render(createElement(IntradayTab, { ctx: detailCtx('tencent:sz000001'), data: data.api })));
+    expect(container.querySelector('svg')).toBeNull();
+    byText(container, '分时加载中…');
+  });
+
   it('订阅按 ticker 参数走，加载中有可读文本', () => {
     const data = fakeData();
     const container = mount(createElement(IntradayTab, { ctx: detailCtx('tencent:sh600519'), data: data.api }));

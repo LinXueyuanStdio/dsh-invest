@@ -8,8 +8,8 @@
  * @module dsh-invest-home/client/discover/feed
  */
 
-import { createElement, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import type { InvestDataApi } from 'dsh-invest/client/service';
+import { createElement, useEffect, useRef, useState, type ReactElement } from 'react';
+import type { DatasetEvent, InvestDataApi } from 'dsh-invest/client/service';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 
@@ -30,19 +30,26 @@ interface FeedItem {
   readonly url?: string;
 }
 
-/** 订阅一页;`limit` 增长会换一条更长的订阅,旧句柄由 effect 清理。 */
-function itemsOf(value: unknown): FeedItem[] {
-  if (typeof value !== 'object' || value === null) return [];
+interface FeedSnapshot {
+  readonly data: InvestDataApi;
+  readonly status: 'ready' | 'stale' | 'error' | 'unconfigured';
+  readonly items: readonly FeedItem[];
+  readonly limit: number;
+  readonly asOf?: number;
+}
+
+function itemsOf(value: unknown): FeedItem[] | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
   const items = (value as { items?: unknown }).items;
-  if (!Array.isArray(items)) return [];
+  if (!Array.isArray(items)) return undefined;
   const out: FeedItem[] = [];
   for (const item of items) {
-    if (typeof item !== 'object' || item === null) continue;
+    if (typeof item !== 'object' || item === null) return undefined;
     const record = item as Record<string, unknown>;
     const id = typeof record['id'] === 'string' ? record['id'] : '';
     const title = typeof record['title'] === 'string' ? record['title'].trim() : '';
     const time = typeof record['time'] === 'string' ? record['time'] : '';
-    if (id === '' || title === '') continue;
+    if (id === '' || title === '' || time === '') return undefined;
     const summary = typeof record['summary'] === 'string' && record['summary'].trim() !== ''
       ? record['summary'].trim()
       : undefined;
@@ -80,69 +87,89 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
   const t = (key: DictKey): string => dictOf(props.locale)[key];
   const [limit, setLimit] = useState(FEED_PAGE_SIZE);
   const [attempt, setAttempt] = useState(0);
-  const [items, setItems] = useState<readonly FeedItem[]>([]);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [error, setError] = useState('');
-  const [loadingMore, setLoadingMore] = useState(false);
+  const lastAttempt = useRef(0);
+  const [snapshot, setSnapshot] = useState<FeedSnapshot>();
+  const current = snapshot?.data === props.data ? snapshot : undefined;
+  const status = current?.status ?? 'loading';
+  const items = current?.items ?? [];
+  const loadingMore = current?.status === 'ready' && current.limit < limit;
   const sentinel = useRef<HTMLDivElement | null>(null);
-  const done = items.length >= FEED_MAX || (status === 'ready' && items.length < limit);
-
-  const retry = useCallback(() => {
-    setStatus('loading');
-    setError('');
-    setItems([]);
-    setLimit(FEED_PAGE_SIZE);
-    setAttempt((value) => value + 1);
-  }, []);
+  const done = status === 'ready' && !loadingMore && (items.length >= FEED_MAX || items.length < limit);
+  const savedAt = status === 'stale' && current?.asOf !== undefined ? new Date(current.asOf) : undefined;
+  const retry = () => {
+    if (status !== 'stale') setSnapshot(undefined);
+    setAttempt(value => value + 1);
+  };
 
   useEffect(() => {
     if (!props.active) return undefined;
+    const { data } = props;
+    const params = { limit };
+    const refresh = lastAttempt.current !== attempt;
+    lastAttempt.current = attempt;
     let off: (() => void) | undefined;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const watchdog = setTimeout(() => {
-      if (cancelled || items.length > 0) return;
-      setStatus('error');
-      setError(t('feed.error'));
-    }, 10_000);
-    timer = setTimeout(() => {
-      try {
-        off = props.data.scene.subscribe(
-          NEWS.wire,
-          { limit },
-          (frame: { readonly data: unknown }) => {
-            if (cancelled) return;
-            const next = itemsOf(frame.data);
-            clearTimeout(watchdog);
-            setItems(next);
-            setStatus(next.length === 0 ? 'ready' : 'ready');
-            setLoadingMore(false);
-          },
-          (failure: unknown) => {
-            if (cancelled) return;
-            clearTimeout(watchdog);
-            setLoadingMore(false);
-            setStatus('error');
-            setError(failure instanceof Error ? failure.message : t('feed.error'));
-          },
-          (state: 'live' | 'retrying' | 'down') => {
-            if (state === 'down' && items.length === 0) {
-              clearTimeout(watchdog);
-              setStatus('error');
-              setError(t('feed.error'));
-            }
-          },
-        );
-      } catch (failure) {
-        clearTimeout(watchdog);
-        setStatus('error');
-        setError(failure instanceof Error ? failure.message : t('feed.error'));
+    let received = false;
+    let failed = false;
+    // 扩大 limit 时保留已显示的前缀，不能用较早的整页快照把它覆盖掉。
+    let latest = current?.asOf;
+    const fail = (unconfigured = false) => {
+      if (cancelled) return;
+      failed = true;
+      clearTimeout(watchdog);
+      setSnapshot(prev => prev?.data === data && (prev.status === 'ready' || prev.status === 'stale')
+        ? { ...prev, status: 'stale' }
+        : { data, limit, items: [], status: unconfigured ? 'unconfigured' : 'error' });
+    };
+    const watchdog = setTimeout(fail, 10_000);
+    if (typeof data.scene?.subscribe !== 'function') {
+      fail();
+      return;
+    }
+    function receive(frame: DatasetEvent, cached = false) {
+      if (cancelled) return;
+      const next = itemsOf(frame.data);
+      if (!next) {
+        if (!cached) fail();
+        return;
       }
+      if ((cached || frame.stale) && latest !== undefined && frame.asOf < latest) return;
+      latest = frame.asOf;
+      received = true;
+      clearTimeout(watchdog);
+      setSnapshot({
+        data, limit, items: next, asOf: frame.asOf,
+        status: frame.stale || (cached && failed) ? 'stale' : 'ready',
+      });
+    }
+    const seed = () => {
+      if (cancelled || received || refresh) return;
+      try {
+        const cached = data.scene.peek(NEWS.wire, params);
+        if (cached) receive(cached, true);
+      } catch { /* 旧快照不可用时仍订阅。 */ }
+    };
+    seed();
+    if (!received && !refresh) {
+      try { void data.ready?.().then(seed, () => {}); } catch { /* 仍能订阅。 */ }
+    }
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      try {
+        off = data.scene.subscribe(
+          NEWS.wire,
+          params,
+          receive,
+          error => fail(error.code === 'unconfigured'),
+          state => { if (state === 'down' || (state === 'retrying' && (received || latest !== undefined))) fail(); },
+        );
+        if (refresh) data.scene.refresh(NEWS.wire, params);
+      } catch { fail(); }
     }, 200);
     return () => {
       cancelled = true;
       clearTimeout(watchdog);
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timer);
       off?.();
     };
   }, [props.active, props.data, limit, attempt]);
@@ -153,8 +180,7 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
     const node = sentinel.current;
     if (node === null) return undefined;
     const load = (): void => {
-      setLoadingMore(true);
-      setLimit((value) => Math.min(FEED_MAX, value + FEED_PAGE_SIZE));
+      setLimit(Math.min(FEED_MAX, limit + FEED_PAGE_SIZE));
     };
     const check = (): void => {
       const rect = node.getBoundingClientRect();
@@ -168,7 +194,7 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
     observer?.observe(node);
     check();
     return () => { observer?.disconnect(); };
-  }, [props.active, status, done, loadingMore, items.length]);
+  }, [props.active, status, done, loadingMore, items.length, limit]);
 
   return createElement('section', {
     className: 'dsh-invest-home-feed',
@@ -181,9 +207,13 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
   status === 'loading' && items.length === 0
     ? createElement('div', { className: 'dsh-invest-home-feed-state', role: 'status' }, t('feed.loading'))
     : null,
-  status === 'error' && items.length === 0
-    ? createElement('div', { className: 'dsh-invest-home-feed-state', role: 'alert' },
-      createElement('span', null, error || t('feed.error')),
+  status === 'error' || status === 'unconfigured' || status === 'stale'
+    ? createElement('div', { className: 'dsh-invest-home-feed-state', role: status === 'stale' ? 'status' : 'alert' },
+      createElement('span', null, t(status === 'stale' ? 'feed.stale' : status === 'unconfigured' ? 'feed.unconfigured' : 'feed.error')),
+      savedAt && Number.isFinite(savedAt.getTime())
+        ? createElement('time', { dateTime: savedAt.toISOString() },
+          savedAt.toLocaleString(props.locale === 'en' ? 'en' : 'zh-CN', { dateStyle: 'short', timeStyle: 'short' }))
+        : null,
       createElement('button', {
         type: 'button',
         className: 'dsh-invest-home-feed-retry',

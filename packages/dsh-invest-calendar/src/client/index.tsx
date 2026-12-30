@@ -22,7 +22,8 @@ export function apply(ctx: ClientCtx): void {
       title: (_, env) => copy(env.locale).title,
       component: ({ params, back, t, locale }) => <>
         <PageHeader title={copy(locale).title} back={back} t={t} />
-        <CalendarView data={invest?.data} pages={pages} locale={locale} initial={params} />
+        <CalendarView data={invest?.features?.includes('datasets') ? invest.data : undefined}
+          pages={pages} locale={locale} initial={params} />
       </>,
     });
   });
@@ -41,7 +42,8 @@ export function apply(ctx: ClientCtx): void {
         name: TABS, id: CALENDAR_PAGE, order: 45,
         label: () => copy((ctx.get?.('locale') as LocaleFace | undefined)?.getSnapshot?.().active).tab,
       }, function CalendarTab(props: { active: boolean; locale?: string; search: string }) {
-        return <CalendarView data={invest.data} pages={invest.pages} active={props.active}
+        return <CalendarView data={invest.features?.includes('datasets') ? invest.data : undefined}
+          pages={invest.pages} active={props.active}
           locale={props.locale} initial={{ search: props.search }} />;
       });
     });

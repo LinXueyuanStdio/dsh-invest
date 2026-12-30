@@ -105,6 +105,7 @@ export const DICT_ZH = {
   'intraday.change': '涨跌',
   'intraday.empty': '今日暂无分时。',
   'intraday.unavailable': '分时不可用',
+  'intraday.unconfigured': '请先配置分时数据源',
   'intraday.timeout': '分时第一帧等待超时（{seconds}s）。',
   'intraday.loading': '分时加载中…',
   'column.turnover': '换手率',

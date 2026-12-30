@@ -139,6 +139,8 @@ export const DICT_ZH = {
   'feed.end': '已经到底了',
   'feed.empty': '暂时没有新的快讯',
   'feed.error': '信息流读取失败',
+  'feed.stale': '显示上次快讯',
+  'feed.unconfigured': '请先配置快讯数据源',
   'feed.retry': '重试',
 
   'today.count': '{count} 条',

@@ -86,7 +86,7 @@ function makeHost(options: { omit?: readonly string[]; data?: unknown } = {}) {
   // 数据面挂在 workbench 服务的 `data` 上(不是服务本身),真实宿主同形。
   const invest = {
     version: '0.1.0',
-    features: ['nav'],
+    features: ['nav', 'datasets'],
     nav,
     ...(options.data === undefined ? {} : { data: options.data }),
   };
