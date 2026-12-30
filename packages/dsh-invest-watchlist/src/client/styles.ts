@@ -756,8 +756,8 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-empty-action {
-  display: inline-block;
-  margin-top: 10px;
+  display: block;
+  margin: 10px auto 0;
   padding: 6px 12px;
   border: 1px solid var(--wl-border);
   border-radius: 8px;
