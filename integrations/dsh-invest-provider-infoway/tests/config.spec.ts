@@ -12,7 +12,7 @@ function volatile<T>(get: () => T): { get(): T } {
 }
 
 describe('plugin settings', () => {
-  it('缺省值:默认引用名、120ms、6 小时', () => {
+  it('缺省值:默认引用名、1100ms、6 小时', () => {
     const settings = readConfig(undefined);
     expect(settings).toEqual({
       credentialRef: KEY_REF,
@@ -43,7 +43,7 @@ describe('plugin settings', () => {
   });
 
   it('坏值降级成默认,而不是让插件加载失败', () => {
-    expect(readConfig({ requestIntervalMs: 'nope' }).requestIntervalMs).toBe(120);
+    expect(readConfig({ requestIntervalMs: 'nope' }).requestIntervalMs).toBe(1_100);
     expect(readConfig({ catalogTtlMinutes: null }).catalogTtlMinutes).toBe(360);
     expect(readConfig({ apiKeyEnv: '   ' }).credentialRef).toBe(KEY_REF);
   });

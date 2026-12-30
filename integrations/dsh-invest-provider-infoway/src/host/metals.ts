@@ -10,6 +10,7 @@
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
 import { InfowayError, MissingInfowayKey } from './errors.ts';
 import { createInfowayHistory, type HistoryOptions } from './history.ts';
+import { createInfowayClient } from './http.ts';
 import { venueSpecOf } from '../shared/markets.ts';
 
 /** dataset id。 */
@@ -52,6 +53,7 @@ function rounded(value: number): number {
 export function createMetalsDataset(options: HistoryOptions = {}): DatasetProvider {
   const now = options.now ?? Date.now;
   const spec = venueSpecOf('infoway.fx');
+  const client = options.client ?? createInfowayClient({ origin: options.origin });
   return {
     id: INFOWAY_METALS_DATASET,
     title: { zh: 'Infoway 现货金银', en: 'Infoway spot metals' },
@@ -71,7 +73,15 @@ export function createMetalsDataset(options: HistoryOptions = {}): DatasetProvid
     },
     async read(ctx: DatasetReadContext): Promise<MetalsPayload> {
       if (spec === undefined) throw new InfowayError('not-covered', 'Infoway 没有 fx 市场。');
-      const history = createInfowayHistory(spec, options);
+      // 金银共用一次读取预算。给宿主的 8 秒超时留出返回和错误分类的余量。
+      const deadline = Date.now() + 7_500;
+      const history = createInfowayHistory(spec, {
+        ...options,
+        workspaceRoot: ctx.workspace ?? options.workspaceRoot,
+        client: {
+          call: (port, query) => client.call(port, { ...query, signal: ctx.signal, deadline, maxRetries: 0 }),
+        },
+      });
       const to = now();
       // 只给 to 会按「to 往前两个交易日跨度」裁窗口；周末/周一早晨会把周五那根挤掉。
       const from = to - 7 * 86_400_000;
@@ -81,6 +91,7 @@ export function createMetalsDataset(options: HistoryOptions = {}): DatasetProvid
         to,
         limit: 2,
       }, ctx.port)));
+      ctx.signal.throwIfAborted();
       const quotes: MetalQuote[] = [];
       const unavailable: string[] = [];
       METALS.forEach((one, index) => {

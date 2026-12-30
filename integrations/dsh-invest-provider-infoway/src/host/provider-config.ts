@@ -11,7 +11,7 @@
  */
 
 import type { InvestHostCtx, ProviderConfigBackend, ProviderConfigField } from 'dsh-invest';
-import { KEY_REF, PLUGIN_NAME } from '../shared/descriptor.ts';
+import { DEFAULT_REQUEST_INTERVAL_MS, KEY_REF, PLUGIN_NAME } from '../shared/descriptor.ts';
 import { resolveKey, type CredentialSeamLike } from './auth.ts';
 import type { InfowaySettings } from '../config.ts';
 
@@ -24,7 +24,7 @@ import type { InfowaySettings } from '../config.ts';
 export function createProviderConfig(
   credentials: () => CredentialSeamLike | undefined,
   environment: () => Record<string, string | undefined> = () => process.env,
-  settings: () => InfowaySettings = () => ({ credentialRef: KEY_REF, requestIntervalMs: 120, catalogTtlMinutes: 360 }),
+  settings: () => InfowaySettings = () => ({ credentialRef: KEY_REF, requestIntervalMs: DEFAULT_REQUEST_INTERVAL_MS, catalogTtlMinutes: 360 }),
 ): ProviderConfigBackend {
   /** 当前生效的引用名(插件设置里可改)。 */
   const ref = (): string => settings().credentialRef;
@@ -97,7 +97,7 @@ export function registerProviderConfig(
   const backend = createProviderConfig(
     () => ctx.invest.credentials,
     () => process.env,
-    settings ?? (() => ({ credentialRef: KEY_REF, requestIntervalMs: 120, catalogTtlMinutes: 360 })),
+    settings ?? (() => ({ credentialRef: KEY_REF, requestIntervalMs: DEFAULT_REQUEST_INTERVAL_MS, catalogTtlMinutes: 360 })),
   );
   try {
     let dispose: (() => void) | undefined;

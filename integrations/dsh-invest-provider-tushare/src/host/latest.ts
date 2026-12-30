@@ -30,6 +30,7 @@ export async function latestTradingRows(
     readonly api: string;
     readonly params?: Readonly<Record<string, string | number>>;
     readonly token: string;
+    readonly signal?: AbortSignal;
     readonly days?: number;
     readonly now?: () => number;
   },
@@ -42,6 +43,7 @@ export async function latestTradingRows(
       api: options.api,
       params: { ...options.params, trade_date: beijingDay(now(), back) },
       token: options.token,
+      signal: options.signal,
     });
     if (last.rows.length > 0) return last;
   }

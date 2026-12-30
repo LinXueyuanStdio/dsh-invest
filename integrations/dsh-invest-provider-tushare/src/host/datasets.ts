@@ -1,5 +1,5 @@
 /**
- * 二十份只读 dataset：估值与财务、资金与筹码、榜单与事件。
+ * 只读 dataset：估值与财务、资金与筹码、榜单与事件。
  *
  * ## 为什么全是「字段名 + 行」的透传
  *
@@ -954,7 +954,7 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
     minIntervalMs: DAILY_INTERVAL_MS,
     cacheTtlMs: DAILY_INTERVAL_MS,
     async read(ctx: DatasetReadContext): Promise<IndexValuationPayload> {
-      const token = await resolveToken(options);
+      const token = await resolveToken({ ...options, workspaceRoot: ctx.workspace ?? options.workspaceRoot });
       if (token === undefined) throw missingTokenError();
       const raw = ctx.params['index'];
       const index = typeof raw === 'string' ? raw.trim() : '';
@@ -974,6 +974,7 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
         api: 'index_dailybasic',
         params: { ts_code: tsCode, start_date: ymdOf(start), end_date: ymdOf(end) },
         token,
+        signal: ctx.signal,
       });
       const latest = [...table.rows].sort((left, right) =>
         String(right['trade_date'] ?? '').localeCompare(String(left['trade_date'] ?? '')))[0];
@@ -1013,7 +1014,7 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
     minIntervalMs: DAILY_INTERVAL_MS,
     cacheTtlMs: DAILY_INTERVAL_MS,
     async read(ctx: DatasetReadContext): Promise<TushareTablePayload> {
-      const token = await resolveToken(options);
+      const token = await resolveToken({ ...options, workspaceRoot: ctx.workspace ?? options.workspaceRoot });
       if (token === undefined) throw missingTokenError();
       const built = spec.build(ctx.params, { now });
       const api = spec.apiOf === undefined ? spec.api : spec.apiOf(ctx.params);
@@ -1021,12 +1022,13 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
         ? await latestTradingRows(client, ctx.port, {
           api,
           token,
+          signal: ctx.signal,
           // 收窄条件（exchange_id / limit_type / ts_code …）必须带进回退里，否则
           // 「最近一个交易日」会把这家交易所的两融换成三家合计。
           ...(built.params === undefined ? {} : { params: built.params }),
           now,
         })
-        : await client.call(ctx.port, { api, params: built.params ?? {}, token });
+        : await client.call(ctx.port, { api, params: built.params ?? {}, token, signal: ctx.signal });
       return {
         api,
         ...(built.ticker === undefined ? {} : { ticker: built.ticker }),

@@ -2,7 +2,7 @@
  * 上游调用口:限速退避、业务码映射、串行队列与 Key 的位置。
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createInfowayClient } from '../src/host/http.ts';
 import { portOf } from './helpers.ts';
 
@@ -17,6 +17,65 @@ const CALL = {
 };
 
 describe('http client', () => {
+  it('同 Key 跨接口共享冷却，另一 Key 正常，过期后恢复', async () => {
+    let now = 0;
+    const client = createInfowayClient({ now: () => now, maxRetries: 0, baseIntervalMs: 0 });
+    const port = portOf(() => port.calls.length === 1
+      ? { status: 200, body: { ret: 429 } }
+      : { status: 200, body: { ret: 200, data: [] } });
+    await expect(client.call(port, CALL)).rejects.toMatchObject({ code: 'rate-limited' });
+    now = 999;
+    await expect(client.call(port, { ...CALL, path: 'basic/symbols' })).rejects.toMatchObject({ code: 'rate-limited' });
+    await client.call(port, { ...CALL, key: 'other' });
+    expect(port.calls).toHaveLength(2);
+    now++;
+    await client.call(port, CALL);
+    expect(port.calls).toHaveLength(3);
+  });
+
+  it('等待间隔可取消，剩余预算不足时拒绝出站', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = createInfowayClient();
+      const port = portOf(() => ({ status: 200, body: { ret: 200, data: [] } }));
+      await client.call(port, CALL);
+      await expect(client.call(port, { ...CALL, deadline: Date.now() + 500 }))
+        .rejects.toMatchObject({ code: 'rate-limited' });
+      const controller = new AbortController();
+      const job = client.call(port, { ...CALL, signal: controller.signal });
+      await vi.advanceTimersByTimeAsync(10);
+      controller.abort();
+      await expect(job).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect(port.calls).toHaveLength(1);
+      await client.call(port, CALL);
+      expect(port.calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('限制每个 Key 的等候数量和时长，超时后不补发', async () => {
+    vi.useFakeTimers();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    try {
+      const client = createInfowayClient();
+      const port = portOf(async () => { await held; return { status: 200, body: { ret: 200, data: [] } }; });
+      const first = client.call(port, CALL);
+      const waiting = Promise.allSettled(Array.from({ length: 16 }, () => client.call(port, CALL)));
+      await expect(client.call(port, CALL)).rejects.toMatchObject({ code: 'rate-limited' });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await waiting).every(r => r.status === 'rejected' && r.reason.code === 'rate-limited')).toBe(true);
+      release();
+      await first;
+      expect(port.calls).toHaveLength(1);
+    } finally {
+      release();
+      vi.useRealTimers();
+    }
+  });
+
   it('429 之后把间隔抬高到 1 秒并重试', async () => {
     const sleeps: number[] = [];
     let calls = 0;

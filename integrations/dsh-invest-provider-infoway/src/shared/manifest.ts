@@ -114,7 +114,7 @@ export function infowayManifests(options: InfowayManifestOptions = {}): readonly
   const settingsOf = options.settings ?? (() => fallbackSettings);
   const client = options.client ?? createInfowayClient({
     ...(options.origin === undefined ? {} : { origin: options.origin }),
-    // 基线间隔每次请求重新读:免费档把设置改成 1100ms 就能完全避开 429。
+    // 基线间隔每次请求重新读，调整套餐后无需重启。
     baseIntervalMs: () => settingsOf().requestIntervalMs,
   });
   const ids = options.ids;

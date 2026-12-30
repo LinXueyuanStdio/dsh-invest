@@ -37,6 +37,16 @@ async function read(port: ReturnType<typeof portFor>): Promise<unknown> {
 }
 
 describe('infoway:metals', () => {
+  it('金银其中一个请求触发 429 后不重试，并阻止另一工作区用相同 Key 强刷', async () => {
+    const port = portOf(() => ({ status: 429, body: null }));
+    const dataset = createMetalsDataset({ client: quietClient(), ...keyOptions() });
+    const read = (workspace: string) =>
+      dataset.read({ params: {}, workspace, port, signal: new AbortController().signal });
+    await expect(read('one')).rejects.toMatchObject({ code: 'rate-limited' });
+    await expect(read('two')).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(port.calls).toHaveLength(1);
+  });
+
   it('周末只给到周五的日线时仍取到两根', async () => {
     const thursday = { t: String(Date.parse('2026-11-19T00:00:00Z') / 1000), o: '2000', h: '2000', l: '2000', c: '2000', v: '1' };
     const friday = { t: String(Date.parse('2026-11-20T00:00:00Z') / 1000), o: '2100', h: '2100', l: '2100', c: '2100', v: '1' };

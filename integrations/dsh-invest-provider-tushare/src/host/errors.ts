@@ -76,7 +76,7 @@ const PERMISSION_HINTS = ['权限', '积分', 'token', 'Token', 'TOKEN', '没有
  */
 export function errorOfApiCode(code: number, message: string, what: string): TushareError {
   const text = message.trim() === '' ? `code ${String(code)}` : message.trim();
-  if (RATE_LIMIT_HINTS.some((hint) => text.includes(hint))) {
+  if (code === 429 || RATE_LIMIT_HINTS.some((hint) => text.includes(hint))) {
     return new TushareError('rate-limited', `TuShare ${what} 触发限流：${text}`);
   }
   if (code === 2002 || PERMISSION_HINTS.some((hint) => text.includes(hint))) {

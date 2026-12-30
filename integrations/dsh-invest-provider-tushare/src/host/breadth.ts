@@ -56,11 +56,12 @@ export function createBreadthDataset(options: DatasetOptions = {}): DatasetProvi
     cacheTtlMs: 60_000,
     classifyError,
     async read(ctx: DatasetReadContext): Promise<MarketBreadthPayload> {
-      const token = await resolveToken(options);
+      const token = await resolveToken({ ...options, workspaceRoot: ctx.workspace ?? options.workspaceRoot });
       if (token === undefined) throw missingTokenError();
       const table = await latestTradingRows(client, ctx.port, {
         api: 'daily',
         token,
+        signal: ctx.signal,
         ...(options.now === undefined ? {} : { now: options.now }),
       });
       const buckets = bucketIds.map(id => ({ id, count: 0 }));
@@ -94,12 +95,12 @@ export function createHeatDataset(options: DatasetOptions = {}): DatasetProvider
     cacheTtlMs: 300_000,
     maxBytes: 2 * 1024 * 1024,
     classifyError,
-    async read({ port }) {
-      const token = await resolveToken(options);
+    async read({ port, signal, workspace }) {
+      const token = await resolveToken({ ...options, workspaceRoot: workspace ?? options.workspaceRoot });
       if (!token) throw missingTokenError();
       const [daily, stocks] = await Promise.all([
-        latestTradingRows(client, port, { api: 'daily', token, now: options.now }),
-        client.call(port, { api: 'stock_basic', params: { list_status: 'L' },
+        latestTradingRows(client, port, { api: 'daily', token, signal, now: options.now }),
+        client.call(port, { api: 'stock_basic', signal, params: { list_status: 'L' },
           fields: ['ts_code', 'name', 'industry'], token }),
       ]);
       const byCode = new Map(stocks.rows.map(row => [row.ts_code, row]));

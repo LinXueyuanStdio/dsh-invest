@@ -40,21 +40,21 @@ export function createLimitPools(options: DatasetOptions = {}): DatasetProvider 
     minIntervalMs: 300_000,
     cacheTtlMs: 300_000,
     classifyError: error => error instanceof TushareError && error.code !== 'bad-args' ? error.code : undefined,
-    async read({ port }) {
-      const token = await resolveToken(options);
+    async read({ port, signal, workspace }) {
+      const token = await resolveToken({ ...options, workspaceRoot: workspace ?? options.workspaceRoot });
       if (!token) throw missingTokenError();
-      const daily = await latestTradingRows(client, port, { api: 'daily', token, now: options.now });
+      const daily = await latestTradingRows(client, port, { api: 'daily', token, signal, now: options.now });
       const day = textOf(daily.rows[0]?.trade_date);
       if (!day || !/^\d{8}$/.test(day)) throw new TushareError('not-covered', 'No trading session');
       const prices = byCode(daily, day);
-      const calendar = await client.call(port, { api: 'trade_cal', token,
+      const calendar = await client.call(port, { api: 'trade_cal', token, signal,
         params: { exchange: 'SSE', start_date: day, end_date: day }, fields: ['cal_date', 'pretrade_date'] });
       const previous = textOf(calendar.rows.find(row => row.cal_date === day)?.pretrade_date);
       if (!previous || !/^\d{8}$/.test(previous) || previous >= day) {
         throw new TushareError('upstream-error', 'Missing previous trading session');
       }
       const pool = async (date: string, type: 'U' | 'D' | 'Z') => byCode(await client.call(port, {
-        api: 'limit_list_d', token, params: { trade_date: date, limit_type: type },
+        api: 'limit_list_d', token, signal, params: { trade_date: date, limit_type: type },
         fields: ['trade_date', 'ts_code', 'limit_times'],
       }), date);
       const [up, down, broken, prior] = await Promise.all([

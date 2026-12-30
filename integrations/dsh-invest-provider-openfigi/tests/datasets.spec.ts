@@ -311,6 +311,42 @@ describe('read', () => {
       .rejects.toMatchObject({ code: 'bad-args', message: expect.stringContaining('JSON array') });
   });
 
+  it('按出口共享 25 次滑窗，拒绝超额请求，到期放行', async () => {
+    let now = 0;
+    const { port: egress, calls } = port(() => ({ body: [] }));
+    const map = openfigiDatasets({ now: () => now })[0]!;
+    const read = (n: number) => map.read({
+      params: { idValue: 'A' + n }, workspace: 'ws' + n, signal, port: egress,
+    });
+    for (let n = 0; n < 25; n++) await read(n);
+    now = 59_999;
+    await expect(read(25)).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(calls).toHaveLength(25);
+    now++;
+    await read(26);
+    expect(calls).toHaveLength(26);
+  });
+
+  it('限制在途并发，取消不占额度，429 后拒绝新请求并自动恢复', async () => {
+    let now = 0;
+    const { port: egress, calls } = port(() => ({ status: now === 0 ? 429 : 200, body: [] }));
+    const map = openfigiDatasets({ now: () => now })[0]!;
+    const read = (idValue: string, cancel = signal) =>
+      map.read({ params: { idValue }, port: egress, signal: cancel });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(read('ABC', controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    const results = await Promise.allSettled(Array.from({ length: 26 }, (_, n) => read('A' + n)));
+    expect(results.every(r => r.status === 'rejected' && r.reason.code === 'rate-limited')).toBe(true);
+    expect(calls).toHaveLength(4);
+    now = 59_999;
+    await expect(read('XYZ')).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(calls).toHaveLength(4);
+    now++;
+    await read('DEF');
+    expect(calls).toHaveLength(5);
+  });
+
   it('429 → rate-limited', async () => {
     const { read, egress } = dataset(() => ({ status: 429, body: null }));
     await expect(read.read({ params: { idValue: 'AAPL' }, port: egress, signal }))
