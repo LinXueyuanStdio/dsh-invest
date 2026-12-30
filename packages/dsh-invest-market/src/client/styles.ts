@@ -3272,6 +3272,17 @@ ${ETF_FLOW_CSS}
 @container market-cell (width < 26px) or (height < 16px) or ((height < 30px) and (width < 45px)) {
   .dsh-invest-market-heat-cell > span { display: none; }
 }
+@container market-cell (width >= 55px) and (height >= 50px) {
+  .dsh-invest-market-section[data-section=market-heat] .dsh-invest-market-tree > .dsh-invest-market-heat-cell > span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    text-wrap: balance;
+    line-height: 1.2;
+    font-size: clamp(11px, min(14cqw, 21cqh), 16px);
+  }
+}
 .dsh-invest-market-heat-line {
   display: grid;
   width: 100%;

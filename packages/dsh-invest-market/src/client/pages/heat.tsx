@@ -3,7 +3,7 @@ import type { HeatSnapshot } from '../../shared/heat.ts';
 import { PageHeader } from 'dsh-invest/client';
 import { CARD_SCENES } from '../card-scenes.ts';
 import { HeatCanvas, HeatCell, HeatLegend, position } from '../components/heat-map.tsx';
-import { layout, stockTiles, tilesOf, type Rect, type Tile } from '../heat-layout.ts';
+import { layout, stockLayout, tilesOf, type Rect, type Tile } from '../heat-layout.ts';
 import { formatAmount, formatPct, formatPrice, toneOf } from '../format.ts';
 import { worldIndexTargetOf } from '../instrument-link.ts';
 import { aShareStockTargetOf } from '../instrument-target.ts';
@@ -103,7 +103,7 @@ function Tree(props: Props & { value: HeatSnapshot }) {
   const cell = (tile: Tile, rect: Rect, parent?: Tile) =>
     <HeatCell key={tile.stock?.ticker ?? tile.name} rect={rect} name={nameOf(tile)}
       value={formatPct(pct(tile))} change={pct(tile)} title={parent ? `${nameOf(parent)} · ${titleOf(tile)}` : titleOf(tile)}
-      onClick={action(tile.stock ? tile : parent ?? tile)} />;
+      onClick={action(tile)} />;
   if (!tiles.length) return <p>{t('state.empty')}</p>;
   const coverage = industry === undefined
     ? t('heat.coverage', { n: rows.length, total: total ?? '—' })
@@ -111,15 +111,13 @@ function Tree(props: Props & { value: HeatSnapshot }) {
   return <>
     <small>{coverage} · {t(industry === undefined ? 'heat.weight' : 'heat.rank')}</small>
     <HeatCanvas full={props.full} label={industry === undefined ? t('heat.stocks') : industry || t('heat.unknown')}>
-      {(width, height) => layout(tiles, width / height).map(rect => {
+      {(width, height) => (industry === undefined ? layout(tiles, width / height) : stockLayout(tiles, width, height)).map(rect => {
         const { tile } = rect;
         const w = width * rect.w / 100;
         const h = height * rect.h / 100;
-        // In small regions the aggregate is more legible than a header and subpixel stocks.
-        if (tile.stock || w < 112 || h < 78 || w * h < (props.full ? 11_500 : 16_500)) return cell(tile, rect);
+        if (!tile.members || w < 108 || h < 78 || w * h < 10_500) return cell(tile, rect);
         const innerHeight = h - 22; // .dsh-invest-market-heat-heading
-        const stocks = stockTiles(tile, w * innerHeight, n => t('heat.other', { n }));
-        if (!stocks.some(item => item.stock)) return cell(tile, rect);
+        const stocks = stockLayout(tile.members, w, innerHeight);
         return <div key={tile.name} className="dsh-invest-market-heat-group" style={position(rect)}>
           <button type="button" className="dsh-invest-market-heat-heading" disabled={!onHeat}
             title={titleOf(tile)} onClick={action(tile)}>
@@ -127,7 +125,7 @@ function Tree(props: Props & { value: HeatSnapshot }) {
             <b className={`is-${toneOf(pct(tile))}`}>{formatPct(pct(tile))}</b>
           </button>
           <div className="dsh-invest-market-heat-members">
-            {layout(stocks, w / innerHeight).map(box => cell(box.tile, box, tile))}
+            {stocks.map(box => cell({ ...box.tile, stock: box.tile }, box, tile))}
           </div>
         </div>;
       })}
