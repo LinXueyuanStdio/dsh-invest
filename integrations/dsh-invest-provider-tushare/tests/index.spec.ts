@@ -306,3 +306,16 @@ it('每条场景绑定按当前工作区检查凭据，不沿用其他工作区�
     vi.unstubAllEnvs();
   }
 });
+
+it('龙虎榜与涨停池适配器只接受显式空表，畸形数据留给选源回退', () => {
+  const { ctx, bindings } = fakeCtx({ sceneBinding: true });
+  apply(ctx as never);
+  const boards = bindings.filter(b => b.source === 'tushare:top-list' || b.source === 'tushare:limit-list');
+  expect(boards).toHaveLength(3);
+  for (const { adapt } of boards) {
+    expect(adapt!({ rows: [] })).toEqual({ rows: [] });
+    for (const data of [null, { unrelated: true }, { rows: 'x' }, { rows: [null] }, { rows: [{}] }]) {
+      expect(() => adapt!(data)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
+    }
+  }
+});

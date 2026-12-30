@@ -21,8 +21,8 @@ describe('toLhbScene', () => {
     ]);
   });
 
-  it('缺 rows 时给空表', () => {
-    expect(toLhbScene(null)).toEqual({ rows: [] });
-    expect(toLhbScene({ rows: 'x' })).toEqual({ rows: [] });
+  it('合法空表保留，不能把缺失净额伪造成零', () => {
+    expect(toLhbScene({ rows: [] })).toEqual({ rows: [] });
+    expect(() => toLhbScene({ rows: [{ ts_code: '600519.SH', name: '茅台', net_amount: null }] })).toThrow();
   });
 });

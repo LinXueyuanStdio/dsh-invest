@@ -17,9 +17,10 @@ describe('lhbRowsOf', () => {
     ]);
   });
 
-  it('缺代码或净额的行丢掉', () => {
-    expect(lhbRowsOf({ rows: [{ name: '无码', net_amount: 1 }, { ts_code: '600519.SH', name: '茅台' }] }).rows)
-      .toEqual([]);
-    expect(lhbRowsOf({ rows: null }).rows).toEqual([]);
+  it('仅丢弃坏行，非空表全坏时拒绝整份载荷', () => {
+    const bad = [{ name: '无码', net_amount: 1 }, { ts_code: '600519.SH', name: '茅台' }];
+    expect(() => lhbRowsOf({ rows: bad })).toThrow();
+    expect(lhbRowsOf({ rows: [...bad, { ts_code: '600519.SH', name: '茅台', net_amount: 0 }] }).rows)
+      .toEqual([{ ticker: '600519', name: '茅台', netBuy: 0 }]);
   });
 });
