@@ -72,6 +72,31 @@ describe('sina:index-constituents', () => {
     });
   });
 
+  it('八页 300 行中有 10 行跨页重复时，保留 290 个代码并标记名单不完整', async () => {
+    // 复现 000300 实测的每页重复数，代码及名称用合成值。
+    const repeats = [0, 3, 1, 1, 0, 0, 0, 5];
+    const fake = bytesPort((url) => {
+      if (url.includes('getHQNodeDataSimple')) return {};
+      const page = Number(new URL(url).searchParams.get('page'));
+      const duplicateCount = repeats[page - 1]!;
+      const html = Array.from({ length: page === 8 ? 20 : 40 }, (_, i) => {
+        const code = 600000 + (i < duplicateCount ? 0 : (page - 1) * 40) + i;
+        return `<tr><td><div align="center">${code}</div></td>`
+          + `<td><div align="center"><a>name-${page}</a></div></td>`
+          + '<td><div align="center">2026-01-01</div></td></tr>';
+      }).join('');
+      // GBK 的「共8页」。
+      return { bytes: Uint8Array.of(...new TextEncoder().encode(html), 0xb9, 0xb2, 0x38, 0xd2, 0xb3) };
+    });
+    const data = await read({ index: '000300' }, fake.port) as { rows: Array<{ code: string; name: string }> };
+    expect(fake.urls).toHaveLength(9);
+    expect(data).toMatchObject({ index: '000300', partial: true, duplicateCount: 10 });
+    expect(data.rows).toHaveLength(290);
+    expect(new Set(data.rows.map((row) => row.code)).size).toBe(290);
+    expect(data.rows[0]).toMatchObject({ code: '600000', name: 'name-1' });
+    expect(data.rows.at(-1)?.code).toBe('600299');
+  });
+
   it('明确标注共 0 页的成分页是 not-covered', async () => {
     // GBK 的「共0页」。
     const fake = bytesPort(() => ({ bytes: Uint8Array.of(0xb9, 0xb2, 0x30, 0xd2, 0xb3) }));

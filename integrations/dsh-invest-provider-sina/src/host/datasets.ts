@@ -965,7 +965,12 @@ function indexConstituents(): DatasetProvider {
         seen.add(row.code);
         unique.push(row);
       }
-      return { index, rows: unique } satisfies SinaIndexConstituentsPayload;
+      const duplicateCount = rows.length - unique.length;
+      return {
+        index,
+        rows: unique,
+        ...(duplicateCount > 0 ? { partial: true, duplicateCount } : {}),
+      } satisfies SinaIndexConstituentsPayload;
     },
   };
 }

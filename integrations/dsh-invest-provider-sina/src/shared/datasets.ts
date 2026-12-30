@@ -407,6 +407,10 @@ export interface SinaConstituentRow {
 export interface SinaIndexConstituentsPayload {
   readonly index: string;
   readonly rows: readonly SinaConstituentRow[];
+  /** 新浪分页间有重复代码，不能保证覆盖全部成分。 */
+  readonly partial?: true;
+  /** 跨页去重移除的行数，不能据此推算缺少哪些成分。 */
+  readonly duplicateCount?: number;
 }
 
 /** ETF 期权链（新浪；含希腊字母与隐含波动率，可点名月份或一次取全部）。 */
