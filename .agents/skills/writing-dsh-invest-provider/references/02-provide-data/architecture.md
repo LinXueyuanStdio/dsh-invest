@@ -56,7 +56,7 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 
 ## 3 · 缓存、单飞、重试归谁
 
-**都不归你。** provider 的正确姿势是「每次老老实实回答当前这一页」，缓存与并发由宿主兜：
+核心提供以下通用保护。按账户、接口组或供应商规则共享的[主动限流、冷却和取消](dataset-chain.md)由 provider 实现。
 
 | 层 | 兜什么 |
 |---|---|
@@ -67,10 +67,10 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 | symbols 缓存 | 1h 内存 + 落盘副本（24h） |
 | ticker 聚合 | 订阅首帧 1.5s 超时后走 bars 兜底 |
 | quotes 批量缓存 | `(workspace,venue,market,fields)`，TTL `max(5s, refreshSec)` |
-| dataset 读缓存 | 5s 地板、128 条、单条 2 MiB、合计 4 MiB、默认 8s 超时、失败负缓存 5s |
+| dataset 读缓存 | 5s 地板、128 条、单条 6 MiB、合计 8 MiB、默认 8s 超时、失败负缓存 5s |
 | 场景打分 | `reliability × speed × freshness`，熔断与粘滞 |
 
-**例外只有凭据**：token 可以自己缓存，行情别缓存。自己缓存 bar 会丢 `asOf`、`stale`
+凭据可按有效期复用，共享出站队列按配额域维护。不要自行另建 bar 缓存。自己缓存 bar 会丢 `asOf`、`stale`
 与 `from/to/limit` 语义，界面就会把旧数据当新数据（`<skill_dir>/references/02-provide-data/bars.md` §9）。
 
 ## 4 · 四条主要链路

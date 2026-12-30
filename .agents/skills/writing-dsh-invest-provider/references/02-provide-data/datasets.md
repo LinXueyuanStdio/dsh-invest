@@ -76,8 +76,8 @@ ctx.effect(() => ctx.invest.provideDatasets(
 |---|---|
 | 轮询地板 | `max(5000, minIntervalMs ?? 5000)`；坏声明（NaN/负数）退回 5000 |
 | 控制数据 | `control: true` → 地板 0、不读缓存、没有 last-good |
-| 读缓存 | `max(5000, cacheTtlMs ?? 5000)`；正缓存最多 128 条、单条 2 MiB、合计 4 MiB |
-| 失败回退 | 普通读取失败后同键负缓存 5s，强制刷新可绕过；有 last-good 时给带 `stale` 的旧值，不覆盖它 |
+| 读缓存 | `max(5000, cacheTtlMs ?? 5000)`；正缓存最多 128 条、单条 6 MiB、合计 8 MiB |
+| 失败回退 | 普通读取失败后同键负缓存 5s，强制刷新可绕过负缓存，仍受出站限流约束；有 last-good 时给带 `stale` 的旧值，不覆盖它 |
 | 读超时 | 默认 8s，`readTimeoutMs` 可调，超时折成可重试的 `upstream-error`，并 abort 你的 signal |
 | 载荷上限 | 524288 B（可用 `maxBytes` 调）；超限/不可序列化 = 失败，不截断 |
 | 参数上限 | 规范化后 2048 B、8 层 |
