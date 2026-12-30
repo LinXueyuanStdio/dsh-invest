@@ -856,11 +856,14 @@ describe('StrategyWizard', () => {
       .find((item) => item.textContent?.startsWith('trading.mode.testnet'));
     await flush(() => { (testnet as HTMLButtonElement).click(); });
     expect(document.body.querySelectorAll('[data-testid^="wizard-source-row-"]').length).toBe(1);
-    // 宿主 Menu 在多选菜单里由拥有者决定是否保持打开;替身点一次就关,所以重新打开。
-    await click('[data-testid="wizard-source-filter-mode"] button');
+    // 多选菜单保持展开，直接在同一菜单追加实盘。
+    expect(testnet?.getAttribute('data-selected')).toBe('true');
     const live = [...document.querySelectorAll('[role="menuitem"]')]
       .find((item) => item.textContent?.startsWith('trading.mode.live'));
     await flush(() => { (live as HTMLButtonElement).click(); });
+    expect(live?.getAttribute('data-selected')).toBe('true');
+    expect(testnet?.getAttribute('data-selected')).toBe('true');
+    await click('[data-testid="wizard-source-filter-mode"] button');
     expect(document.body.querySelectorAll('[data-testid^="wizard-source-row-"]').length).toBe(3);
 
     // 同时选实盘与测试网:允许,并给一句「每个执行会话仍只落在一个账户上」的提示。
