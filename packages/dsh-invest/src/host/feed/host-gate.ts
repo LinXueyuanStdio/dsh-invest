@@ -56,8 +56,11 @@ export const HOST_GATE_LIMITS: HostGateLimits = {
   perSecond: 5,
   baseCooldownMs: 10_000,
   maxCooldownMs: 600_000,
-  queueWaitMs: 2_000,
-  queueDepth: 24,
+  // 启动时目录刷新与首页/行情页的首屏读取会同时打到同一台主机；2 秒/24 条的
+  // 等待预算会把还没轮到令牌的有效请求判成限流（ETF 后台回填因此首个截面缺失）。
+  // 仍是有界等待，10 秒/40 条覆盖一次启动扇出；真正限流仍按主机冷却处理。
+  queueWaitMs: 10_000,
+  queueDepth: 40,
   jitterRatio: 0.2,
 };
 
