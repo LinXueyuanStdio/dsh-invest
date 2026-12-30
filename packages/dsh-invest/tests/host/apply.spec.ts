@@ -59,12 +59,11 @@ let ctx: ReturnType<typeof fakeCtx> | undefined;
 /**
  * 最小宿主 ctx。
  *
- * `inject` 只在 webServer 这条上真的调用回调 —— 其余接缝(sessions / storageDomain /
- * tools)在单测里本就缺席,apply 必须照常返回,不能因为它们 pending。
  * @param hasOrigin - 替身 webServer 是否提供 `getOrigin()`(老宿主没有它)。
+ * @param storageDomain - 宿主可选的存储服务。
  * @returns 可调用的 ctx 与它注册的路由。
  */
-function fakeCtx(hasOrigin = true) {
+function fakeCtx(hasOrigin = true, storageDomain?: { open(): Promise<unknown> }) {
   const routes: Route[] = [];
   const upgrades: Array<{ path: string; auth?: AuthRule }> = [];
   const cleanups: Array<() => void> = [];
@@ -91,8 +90,9 @@ function fakeCtx(hasOrigin = true) {
       deps: readonly string[],
       fn: (injected: { get(name: string): unknown }) => (() => void) | void,
     ): { dispose(): void } {
-      if (deps.includes('webServer')) {
-        fn({ get: (name) => (name === 'webServer' ? webServer : undefined) });
+      const available: Record<string, unknown> = { webServer, storageDomain };
+      if (deps.every((name) => available[name] !== undefined)) {
+        fn({ get: (name) => available[name] });
       }
       return { dispose() { /* 子 fiber 的清理由 apply 的清理链负责 */ } };
     },
@@ -211,6 +211,35 @@ afterEach(async () => {
 });
 
 describe('invest 服务装配', () => {
+  it.each([true, false])('宿主提供 storageDomain=%s 时，核心独立读写自选并保留健康检查字段', async (present) => {
+    const open = vi.fn(async () => undefined);
+    ctx = fakeCtx(false, present ? { open } : undefined);
+    apply(ctx as unknown as ApplyCtx, {});
+
+    for (const [url, dir] of [
+      ['/watchlist', join(home, '.dsh', 'invest')],
+      ['/watchlist?scope=global', join(home, 'invest')],
+    ] as const) {
+      const first = await callRoute(ctx.routes, url);
+      expect(first.statusCode).toBe(200);
+      const { document, revision } = JSON.parse(first.body);
+      const saved = await callRoute(ctx.routes, url, { 'content-type': 'application/json' }, {
+        method: 'PUT', body: JSON.stringify({ baseRevision: revision, document }),
+      });
+      expect(saved.statusCode).toBe(200);
+      expect(JSON.parse(await readFile(join(dir, 'watchlist.json'), 'utf8')).revision).toBe(revision + 1);
+    }
+
+    for (const url of ['/health', '/']) {
+      const health = await callRoute(ctx.routes, url);
+      expect(health.statusCode).toBe(200);
+      expect(JSON.parse(health.body).storage).toEqual({
+        state: 'uninitialized', persistent: false, storageError: null, lastWriteError: null,
+      });
+    }
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it('apply 提供的 invest / investMarket 都是冻结的窄面', async () => {
     ctx = fakeCtx();
     apply(ctx as unknown as ApplyCtx, {});

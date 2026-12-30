@@ -295,17 +295,16 @@ workbench,发起更新的组件会连同 state 一起消失。
    与 `src/**`。
 6. **没有格式化闸门**。`lint.yml` 跑 oxlint(`type-aware`)与 jscpd,只守「新问题不增加」;
    没有 prettier / biome 之类的排版检查。
-7. **存储 domain 的契约仍是结构化重述**(`src/host/storage/shape.ts` / `face.ts`):
-   不 `import { defineDomain }`,而是重述 `DomainSpec` / `DomainTableSpec` 的形状并
-   自己校验。D-17 已把「用户数据走 storageDomain」这条路线**裁定退役**(改存工作区 /
-   全局文件,按设计裁定 D-17),
-   但代码**尚未撤除**:`src/index.ts` 仍动态注入 `storageDomain`,`/health.storage`
-   仍回报三态;撤除是 D-17 的落地待办,重述层在撤除前保留。
-   - **风险与边界**:宿主对记录 schema 的唯一交互是 `tableSpec.valueSchema.parse(raw)`,
-     所以需要的运行期面只有 `parse`。这是当前 checkout 的实测事实,不是承诺 ——
-     若宿主改成 `safeParse` 或做 `instanceof` 判定,本层会失效。
-   - **缓解**:`selfCheckDomain` 在模块加载期做往返自检,抓「类型加了字段、校验器
-     忘了加」这类静默丢数据;接口漂移的探测点只有 `open()` 之后的第一次读写。
+7. **核心旧域与健康检查**。核心不再打开 `dsh_invest`，不读取、迁移或删除旧记录。
+   随包发布的变更日志已列出 `/health.storage`，「我的 → 诊断与日志」仍显示并复制
+   `storage.state`。核心 `apply` 注册的 `/dsh-invest/health` 和根路径保留四个字段，
+   固定为 `state: 'uninitialized'`、`persistent: false`、`storageError: null`、
+   `lastWriteError: null`，表示未尝试打开旧域。监控端不应再等待它变成 `ready`。
+   直接调用包根导出的 `createInvestHandler(prefs, storageStatus?, extras?)` 时，
+   仍由第二个参数提供状态，省略时响应不含 `storage`。
+   - 图表和自选的读写结果以各自的文件路由为准，不能从旧域状态推断。
+   - 宿主 `storageDomain` 仍供 `dsh-invest-schedule` 打开独立的
+     `dsh_invest_schedule`。该服务缺席时，自动化任务写路由返回 503。
 
 ## 8 · 手动核对记录
 

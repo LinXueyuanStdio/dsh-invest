@@ -292,7 +292,6 @@ import { createInvestUpdateService } from './host/update/index.ts';
 import type { InvestUpdateSnapshot } from './shared/update.ts';
 import { hostProviderOf, isHttpUrl, providerProxyOf, type InvestSettings, type ProxySettings } from './shared/settings.ts';
 import { testProxyConnection } from './host/feed/egress.ts';
-import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
 import {
   createWorkspaceResolver,
   sessionQueryOf,
@@ -2272,6 +2271,22 @@ function sendError(
   sendJson(res, status, { error: { code, message } });
 }
 
+/** 保留包根 createInvestHandler 的第二个参数和诊断页读取的旧域状态。 */
+interface StorageStatus {
+  readonly state: 'uninitialized' | 'ready' | 'unavailable';
+  readonly persistent: boolean;
+  readonly storageError: string | null;
+  readonly lastWriteError: string | null;
+}
+
+/** 核心不再打开 dsh_invest。此状态不反映文件读写或自动化任务的存储能力。 */
+const unopenedStorage: StorageStatus = {
+  state: 'uninitialized',
+  persistent: false,
+  storageError: null,
+  lastWriteError: null,
+};
+
 /**
  * /dsh-invest/* 的处理器。
  *
@@ -2296,7 +2311,7 @@ function sendError(
  * 看到的行为不变。
  * @param prefs - 解析后的入口偏好(健康检查里回报**生效值**,便于诊断
  *   「我在设置里改了,到底有没有生效」)。
- * @param storageStatus - 存储状态读取面(可选)。
+ * @param storageStatus - 旧域的诊断状态，省略时响应不含 storage。
  * @param extras - 文档存储等可选依赖。
  * @returns 路由处理器。
  */
@@ -3245,11 +3260,6 @@ export function createInvestHandler(
         stages: LIFECYCLE_STAGES.length,
         locales: SUPPORTED_LOCALES,
         prefs,
-        // 存储状态**恒在**(接上时)。三态自己表达区别,而不是靠字段的有无:
-        //   · `uninitialized` —— 服务还没到,从没尝试打开;
-        //   · `unavailable`   —— 尝试过,失败(原因在 `storageError`);
-        //   · `ready`         —— 打开了。
-        // 消费方因此不需要"字段在不在"这种分支,而那正是最容易写错的一种分支。
         ...(storageStatus === undefined ? {} : { storage: storageStatus() }),
         ...(extras?.executorHealth === undefined ? {} : { executorHealth: extras.executorHealth() }),
         /*
@@ -3814,7 +3824,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     log.info('ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
     return;
   }
-  const store = new InvestStore();
   /*
    * 通道是**进程级**的单例,不是 apply 级:它回答「同一 workspace 里哪个页面是活动
    * 页面」,而同一进程里 apply 可能跑不止一次(会话切换/重载)。每次 apply 各建一个
@@ -7194,7 +7203,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         path: ROUTE_PREFIX,
         auth: (request) => (isCliTokenRequest(request, token) ? 'anonymous' : executorAuth(request)),
         // 只对白名单里的写操作发 `user.action`:GET 与自动保存/下单刻意不埋。
-        handler: trackHttpActions(createInvestHandler(prefs, () => store.status, {
+        handler: trackHttpActions(createInvestHandler(prefs, () => unopenedStorage, {
           outbox,
           watchlistFields: () => {
             const fields = new Set<string>();
@@ -7781,31 +7790,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     log.warn(`路由接线失败(右侧栏界面不受影响):${String(error)}`);
   }
   /*
-   * 存储:与 webServer 分开一条可选注入。
-   *
-   * 分开的理由是**失败要互不牵连**:存储打不开时路由照常服务(health 里那条
-   * `storage` 会如实说 `persistent: false` 与原因),反过来也一样。
-   * `open` 是异步的而 inject 回调是同步的,所以 promise 挂在这里不等它 ——
-   * **等它会把整条激活链变成一个会 pending 的异步边界**,而"打开失败"本来就是
-   * 一条正常路径(降级到内存态),不是异常。
-   */
-  try {
-    const fiber = ctx.inject(['storageDomain'], (injected) => {
-      const face = storageDomainFaceOf(injected.get('storageDomain'));
-      ctx.effect(() => {
-        void store.open(face);
-        return () => { void store.close(); };
-      }, 'dsh-invest: storage');
-    });
-    if (fiber !== undefined && typeof fiber.dispose === 'function') {
-      disposers.push(() => fiber.dispose?.());
-    }
-  } catch (error) {
-    log.warn(`存储接线失败(界面不受影响,数据只存在内存里):${String(error)}`);
-  }
-  /*
-   * 工具:与路由、存储第三条独立的可选注入。
-   *
    * `tools` 不是每个部署都有的服务,所以用动态 inject:缺席只少一个 agent 入口,
    * 绝不能让插件 pending。broker 的客户端面就是上面那个 channel:动作清单来自活动
    * 页面 ready 时 self-report 的 actions,没有页面时客户端动作回 `client-unavailable`,
