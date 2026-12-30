@@ -22,11 +22,13 @@ node --experimental-transform-types scripts/tools/dataset-routing.mjs --details
 | 凭据和覆盖范围 | 151 条带 `available` 的绑定均以工作区专属替身凭据读取。另一个无凭据工作区指定同一源，均返回 `unconfigured`、不调用读端、诊断 `next=null`，原工作区不受影响。140 条带 `supports` 的绑定均通过正向参数，另有 68 条拒绝了反例参数，均返回 `not-covered` 且未调用读端。 |
 | 强刷失败 | 指定源时 371 组都只调用该源一次并保留限流错误。自动模式每个场景选可用候选最多的一组参数，139 个场景只调用一次，97 个场景改试另一个可用源并标记降级。 |
 
-## 证据边界
+## 业务负例与证据边界
+
+脚本在隔离选源前先把无关对象交给实际的 `adapt` 与 `validate`。首次 31 条绑定误收，本轮修复后 371 条均拒绝该样例。后续的正向选源测试另用标记载荷。
 
 测试调用实际路由处理器、SQLite 设置存储、选择器、Reader 和订阅 Hub。测试保留绑定的 `available`、`supports`，用来源标记替代上游 `read` 的业务数据，跳过业务 `adapt` 并用标记校验替代业务 `validate`。参数取自清单和能通过场景过滤的示例。上述结果只证明选源、参数传递和首帧来源，不证明每组示例均满足上游业务协议。业务载荷、浏览器缓存、页面交互和真实网络联调需另验。
 
-核心回归在 `packages/dsh-invest` 执行，5 个文件共 82 项通过，含 Windows 损坏的 SQLite 文件重建后再次打开、工作区诊断隔离、手动指定源不覆盖参数及订阅预检。
+核心回归在 `packages/dsh-invest` 执行，5 个文件最初共 82 项通过，后续另补配置预检晚到回归，含 Windows 损坏的 SQLite 文件重建后再次打开、工作区诊断隔离、手动指定源不覆盖参数及订阅预检。
 
 ```sh
 pnpm exec vitest run tests/host/scenes/routes.spec.ts tests/host/scenes/stats.spec.ts tests/host/scenes/runtime.spec.ts tests/host/scenes/registry.spec.ts tests/host/invest/datasets/hub-scene.spec.ts

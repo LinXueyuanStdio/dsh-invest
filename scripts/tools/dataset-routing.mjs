@@ -58,6 +58,20 @@ export async function inventory(homeDir, plugins, credentials = { resolve: async
     return { scene: s, sources };
   });
   assert.equal(groups.reduce((n, g) => n + g.sources.length, 0), bindings.length);
+  // 在替换读取结果做路由隔离前，直接通过实际的适配器和业务校验器。
+  // 原始载荷缺少预期容器时不能靠默认空数组变成一张合法的空榜。
+  const accepted = [];
+  for (const binding of bindings) {
+    const scene = registry.scene(binding.scene);
+    const value = { unrelated: true };
+    try {
+      const mapped = binding.adapt ? binding.adapt(value) : value;
+      if (scene.validate(mapped) === true) accepted.push(pair(binding.scene, binding.source));
+    } catch {
+      // 真实 runtime 会将适配或校验抛错视作失败。
+    }
+  }
+  assert.deepEqual(accepted, [], '无关对象被当成合法场景数据');
   const providers = new Map(datasets.list().map(p => [p.id, p]));
   return { groups, providers, bindings };
 }
