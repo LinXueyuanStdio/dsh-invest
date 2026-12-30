@@ -3564,7 +3564,19 @@ describe('表格设置:配色开关', () => {
     view.unmount();
   });
 
-  it('汇总行也在外观里:关掉真的少一段、状态行补回只数与均值', async () => {
+  it('内嵌详情开关控制选中标的的下方详情', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'select-first'));
+    expect(view.query('.dsh-invest-watchlist-detail')).toBeTruthy();
+    await openSettingsTab(view, 'tableSettings.appearance');
+    await click(settingsSwitch(DICT_EN['tableSettings.symbolPanel']));
+    expect(view.query('.dsh-invest-watchlist-detail')).toBeFalsy();
+    view.unmount();
+  });
+
+  it('状态栏成交额关闭后保留数量与平均涨跌幅', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -4730,6 +4742,16 @@ describe('主从布局:自选 + 标的详情', () => {
       },
     };
   }
+
+  it('独立详情页不展示内嵌详情开关', async () => {
+    makeFetch();
+    const { view } = render({ invest: detailInvest() });
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.appearance');
+    expect(settingsSwitch(DICT_EN['tableSettings.summaryRow'])).not.toBeNull();
+    expect(settingsSwitch(DICT_EN['tableSettings.symbolPanel'])).toBeNull();
+    view.unmount();
+  });
 
   it('宽屏右栏先空着,点行才挂详情并跟着换', async () => {
     makeFetch();

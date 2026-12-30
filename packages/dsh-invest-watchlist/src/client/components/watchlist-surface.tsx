@@ -873,6 +873,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const detailUpColor = prefs.colorScheme === 'intl' ? '#0ecb81' : '#f6465d';
   const detailDownColor = prefs.colorScheme === 'intl' ? '#f6465d' : '#0ecb81';
   const detailHosted = detailFace !== undefined && props.showDetail !== false;
+  const inlineDetail = props.showDetail !== false && !detailHosted;
   const detailWide = detailHosted && (panelWidth === 0 || panelWidth >= SPLIT_MIN_WIDTH);
   const detailNarrow = detailHosted && panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH;
   /*
@@ -3510,7 +3511,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             },
             onKeyDown,
           })),
-      props.showDetail === false || !symbolPanel || detailHosted || selectedItem === undefined
+      !inlineDetail || !symbolPanel || selectedItem === undefined
         ? null
         : detailContent),
     splitHandle,
@@ -3730,6 +3731,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         onClose: close,
       }),
       hasFunding,
+      inlineDetail,
       ...(importNotice === undefined ? {} : { importNotice }),
       importRetryable,
       onImportRetry: () => { void retryTradingViewImport(); },
@@ -3740,6 +3742,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onCreateGroup: (name) => { void store.createGroup(name); },
       ai: {
         groupId: aiGroupId,
+        rowCount: aiRowCount,
         columns: aiColumns,
         states: aiStates,
         snapshot: ai.snapshot,

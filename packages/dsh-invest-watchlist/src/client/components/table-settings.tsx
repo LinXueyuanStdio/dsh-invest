@@ -16,7 +16,7 @@ import {
   useState,
   type ReactElement,
 } from 'react';
-import { Activity, ArrowDown, ArrowUp, Lock, Pencil, X } from 'lucide-react';
+import { Activity, ArrowDown, ArrowUp, Lock, Pencil, Search, Sparkles, X } from 'lucide-react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import type {
@@ -81,6 +81,7 @@ const HOTBAR_LABELS: Readonly<Record<HotbarKey, string>> = {
 /** AI 列的设置面。 */
 export interface AiSettingsProps {
   readonly groupId: string | undefined;
+  readonly rowCount?: number;
   readonly columns: readonly WatchlistAiColumn[];
   readonly states: ReadonlyMap<string, AiColumnState>;
   readonly snapshot: AiGroupSnapshot | undefined;
@@ -115,6 +116,8 @@ export interface TableSettingsProps {
   readonly renderCardPicker: (close: () => void) => ReactElement;
   /** 当前行情里至少有一条带资金费率(funding 列才有东西可标)。 */
   readonly hasFunding: boolean;
+  /** 当前视图使用表格内嵌的详情面板。 */
+  readonly inlineDetail?: boolean;
   /**
    * 核心是否提供图表联动面(缺省视为没有)。
    *
@@ -247,45 +250,6 @@ function CardSettings({ t, cards, change, add }: {
   );
 }
 
-/** 一张缩略预览(静态,只表达列顺序与密度)。 */
-function Preview(props: { t: Translate; columns: readonly ResolvedColumn[] }): ReactElement {
-  const rows = [
-    { symbol: 'BTC', price: '82,548.90', vol: '$8.46b', pct: '+0.97%' },
-    { symbol: 'ETH', price: '2,422.99', vol: '$6.75b', pct: '+0.29%' },
-    { symbol: 'SOL', price: '105.290', vol: '$1.31b', pct: '+1.47%' },
-  ];
-  const all = props.columns.filter((column) => column.visible);
-  // 预览只回答「列顺序与密度」;列多到 20+ 时按前 8 列画,余下用省略号占位 ——
-  // 全画出来每个 span 只剩几像素,文字会叠在一起。
-  const visible = all.slice(0, 8);
-  const extra = all.length - visible.length;
-  const tail = (): ReactElement => createElement('span', {
-    className: 'is-left',
-    'aria-hidden': 'true',
-  }, extra > 0 ? '…' : '');
-  return createElement('div', { className: 'dsh-invest-watchlist-settings-preview' },
-    createElement('div', { className: 'dsh-invest-watchlist-settings-preview-row is-head' },
-      ...visible.map((column) => createElement('span', {
-        key: column.contribution.id,
-        className: `is-${column.contribution.align ?? 'left'}`,
-      }, titleOf(column)))),
-    ...rows.map((row) => createElement('div', {
-      key: row.symbol,
-      className: 'dsh-invest-watchlist-settings-preview-row',
-    }, ...visible.map((column) => {
-      const kind = column.contribution.id.split(':').at(-1);
-      const value = kind === 'name' ? row.symbol
-        : kind === 'price' ? row.price
-          : kind === 'pct' ? row.pct
-            : kind === 'amount' ? row.vol
-              : '—';
-      return createElement('span', {
-        key: column.contribution.id,
-        className: `is-${column.contribution.align ?? 'left'}`,
-      }, value);
-    }), ...(extra > 0 ? [tail()] : []))));
-}
-
 /** 设置弹层。 */
 export function TableSettings(props: TableSettingsProps): ReactElement {
   const [tab, setTab] = useState<Tab>('columns');
@@ -297,7 +261,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const groupDraftTaken = groupNameTaken(groups, groupDraft);
   const [dragId, setDragId] = useState<string | null>(null);
   /** 正在编辑的 AI 列;`{}` 表示新建。 */
-  const [aiEditor, setAiEditor] = useState<{ readonly column?: WatchlistAiColumn } | null>(() => {
+  const [aiEditor, setAiEditor] = useState<{ readonly column?: WatchlistAiColumn; readonly prompt?: string } | null>(() => {
     const initial = props.initialAiColumnId === undefined
       ? undefined
       : props.ai?.columns.find((column) => column.id === props.initialAiColumnId);
@@ -351,9 +315,9 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     if (aiDirty) { setAiConfirm(true); return; }
     setAiEditor(null);
   };
-  const openAiEditor = (column?: WatchlistAiColumn): void => {
+  const openAiEditor = (column?: WatchlistAiColumn, prompt?: string): void => {
     setAiRun(null);
-    setAiEditor(column === undefined ? {} : { column });
+    setAiEditor({ column, prompt });
     setAiDirty(false);
     setAiConfirm(false);
   };
@@ -546,9 +510,6 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   createElement('span', { className: 'dsh-invest-watchlist-settings-column-stack' },
     createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, titleOf(column)),
     aiSubOf(column, 'add')),
-  column.visible
-    ? createElement('span', { className: 'dsh-invest-watchlist-settings-column-check', 'aria-hidden': 'true' }, '✓')
-    : null,
   createElement('span', { className: 'dsh-invest-watchlist-settings-column-actions' },
     aiRunButtonOf(column),
     aiGearOf(column)));
@@ -560,52 +521,61 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   createElement('h5', null, categoryLabel(t, group.category)),
   ...group.columns.map(addRow)));
 
-  const columnsPane = createElement('div', null,
-    createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
-      createElement('div', null,
-        createElement('h3', null, t('tableSettings.columns')),
-        createElement('span', null, t('tableSettings.columnsHint'))),
-      createElement('div', { className: 'dsh-invest-watchlist-settings-actions' },
-        props.ai === undefined ? null : createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-watchlist-settings-reset',
-          'data-testid': 'settings-new-ai',
-          disabled: props.ai.groupId === undefined || props.ai.columns.length >= AI_LIMITS.columns,
-          title: props.ai.groupId === undefined ? t('aiColumn.groupRequired') : undefined,
-          onClick: () => openAiEditor(),
-        }, `+ ${t('tableSettings.newAiColumn')}`),
-        props.ai === undefined ? null : createElement('span', {
-          className: 'dsh-invest-watchlist-settings-ai-count',
-        }, `${String(props.ai.columns.length)}/${String(AI_LIMITS.columns)}`),
-        createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-watchlist-settings-reset',
-          onClick: props.onResetColumns,
-        }, t('tableSettings.resetColumns')))),
-    createElement(Preview, { t, columns: props.columns }),
-    createElement('div', { className: 'dsh-invest-watchlist-settings-columns' },
-      createElement('section', null,
-        createElement('h4', null, `${t('tableSettings.inTable')} ${visible.length}`),
-        ...visible.map(inTableRow),
-        createElement('p', { className: 'dsh-invest-watchlist-settings-hint' }, t('tableSettings.dragHint')),
-        <label className="dsh-invest-watchlist-settings-toggle" data-testid="settings-toggle-resizable">
-          {t('tableSettings.resizable')}
-          <input type="checkbox" checked={props.tablePrefs.resizable}
-            onChange={(event) => props.onTablePrefs({ resizable: event.target.checked })} />
-        </label>),
-      createElement('section', null,
-        createElement('h4', null, t('tableSettings.addColumns')),
-        createElement('input', {
-          className: 'dsh-invest-watchlist-settings-search',
-          type: 'search',
-          placeholder: t('tableSettings.searchColumns'),
-          value: q,
-          'aria-label': t('tableSettings.searchColumns'),
-          onChange: (event: { target: { value: string } }) => setQ(event.target.value),
-        }),
-        ...(addGroups.length === 0
-          ? [createElement('p', { key: 'none', className: 'dsh-invest-watchlist-settings-empty' }, t('tableSettings.noColumns'))]
-          : addGroups))));
+  const prompt = q.trim();
+  const aiUnavailable = props.ai?.groupId === undefined ? t('aiColumn.groupRequired')
+    : props.ai.columns.length >= AI_LIMITS.columns ? t('aiColumn.limit', { n: AI_LIMITS.columns }) : undefined;
+  const columnsPane = (
+    <div className="dsh-invest-watchlist-column-settings">
+      <div className="dsh-invest-watchlist-column-head">
+        <h3>{t('tableSettings.columns')}</h3>
+        <button type="button" className="dsh-invest-watchlist-button" onClick={props.onResetColumns}>
+          {t('tableSettings.resetColumns')}
+        </button>
+        {props.ai && (
+          <button type="button" className="dsh-invest-watchlist-button is-primary" data-testid="settings-new-ai"
+            disabled={!!aiUnavailable} title={aiUnavailable} onClick={() => openAiEditor()}>
+            <Sparkles size={14} aria-hidden="true" />
+            {t('tableSettings.newAiColumn')}
+            {props.ai.groupId !== undefined && <small>{props.ai.columns.length}/{AI_LIMITS.columns}</small>}
+          </button>
+        )}
+      </div>
+      <div className="dsh-invest-watchlist-column-search">
+        <Search size={16} aria-hidden="true" />
+        <input type="search" value={q} data-testid="settings-column-search"
+          aria-label={t('tableSettings.searchColumns')}
+          placeholder={t(props.ai ? 'tableSettings.searchOrPrompt' : 'tableSettings.searchColumns')}
+          onChange={(event) => setQ(event.target.value)} />
+      </div>
+      {prompt && props.ai && (
+        <button type="button" className="dsh-invest-watchlist-column-suggestion"
+          data-testid="settings-ai-from-search" disabled={!!aiUnavailable}
+          onClick={() => openAiEditor(undefined, prompt)}>
+          <Sparkles size={16} aria-hidden="true" />
+          <span>{t('tableSettings.createFromPrompt')}</span>
+        </button>
+      )}
+      {props.ai && aiUnavailable && <p className="dsh-invest-watchlist-settings-hint">{aiUnavailable}</p>}
+      <div key={prompt} className="dsh-invest-watchlist-settings-columns" data-searching={!!prompt}>
+        <section>
+          <h4>{t('tableSettings.inTable')} <small>{visible.length}</small></h4>
+          {visible.map(inTableRow)}
+          <p className="dsh-invest-watchlist-settings-hint">{t('tableSettings.dragHint')}</p>
+          <label className="dsh-invest-watchlist-settings-toggle" data-testid="settings-toggle-resizable">
+            {t('tableSettings.resizable')}
+            <input type="checkbox" checked={props.tablePrefs.resizable}
+              onChange={(event) => props.onTablePrefs({ resizable: event.target.checked })} />
+          </label>
+        </section>
+        <section>
+          <h4>{t(prompt ? 'tableSettings.results' : 'tableSettings.addColumns')} <small>{searched.length}</small></h4>
+          {addGroups.length === 0
+            ? <p className="dsh-invest-watchlist-settings-empty">{t('tableSettings.noColumns')}</p>
+            : addGroups}
+        </section>
+      </div>
+    </div>
+  );
 
   /*
    * 工具栏预览:与真实工具栏**同一份**顺序表与同一批标签。它不接收点击 ——
@@ -831,6 +801,9 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const aiEditorPane = aiEditor === null || props.ai === undefined ? null : createElement(AiColumnEditor, {
     t,
     column: aiEditor.column,
+    initialPrompt: aiEditor.prompt,
+    rowCount: props.ai.rowCount,
+    groupName: groups.find((group) => group.id === props.ai?.groupId)?.name,
     columnCount: props.ai.columns.length,
     state: aiEditor.column === undefined ? undefined : props.ai.states.get(aiContributionId(aiEditor.column.id)),
     error: aiEditor.column === undefined ? undefined : props.ai.errors.get(aiEditor.column.id),
@@ -838,7 +811,12 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     onSave: props.ai.onSave,
     onDelete: props.ai.onDelete,
     onRefresh: props.ai.onRefresh,
-    onBack: () => { setAiEditor(null); setAiDirty(false); setAiConfirm(false); },
+    onBack: () => {
+      if (aiEditor.prompt !== undefined) setQ('');
+      setAiEditor(null);
+      setAiDirty(false);
+      setAiConfirm(false);
+    },
     onRequestBack: requestEditorBack,
     onDirtyChange: setAiDirty,
     confirming: aiConfirm,

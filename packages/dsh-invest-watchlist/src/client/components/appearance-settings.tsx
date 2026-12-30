@@ -5,7 +5,7 @@ import { formatPrice, formatSigned, sparkDataUri, sparkPaletteOf, strengthBucket
 import { ICON_STYLES } from '../table-prefs.ts';
 import type { TableSettingsProps } from './table-settings.tsx';
 
-type AppearanceProps = Pick<TableSettingsProps, 't' | 'prefs' | 'settings' | 'tablePrefs' | 'onTablePrefs' | 'hasFunding'>;
+type AppearanceProps = Pick<TableSettingsProps, 't' | 'prefs' | 'settings' | 'tablePrefs' | 'onTablePrefs' | 'hasFunding' | 'inlineDetail'>;
 type Toggle = 'fullNames' | 'symbolPanel' | 'summaryRow' | 'colorBySign' | 'colorStrength' | 'candleColors' | 'redNegativeFunding';
 
 // 固定一涨一跌，改配色时方便对照，不依赖当前分组或实时订阅。
@@ -98,6 +98,8 @@ export function AppearanceSettings(props: AppearanceProps): ReactElement {
             </div>
           </div>
           {toggle('fullNames')}
+          {toggle('summaryRow')}
+          {props.inlineDetail && toggle('symbolPanel')}
         </section>
         <section>
           <h4>{t('tableSettings.colour')}</h4>
@@ -105,11 +107,6 @@ export function AppearanceSettings(props: AppearanceProps): ReactElement {
           {toggle('colorStrength', tablePrefs.colorBySign ? undefined : t('tableSettings.colorStrengthNeedsSign'))}
           {toggle('candleColors')}
           {toggle('redNegativeFunding', hasFunding ? undefined : t('tableSettings.redNegativeFundingUnavailable'))}
-        </section>
-        <section>
-          <h4>{t('tableSettings.belowTable')}</h4>
-          {toggle('summaryRow')}
-          {toggle('symbolPanel')}
         </section>
       </div>
     </div>

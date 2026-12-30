@@ -7,11 +7,11 @@
  * @module dsh-invest-watchlist/client/components/ai-column-editor
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ChevronDown, Lock, Trash2 } from 'lucide-react';
 import type { WatchlistAiColumn, WatchlistAiMetric } from 'dsh-invest/client/service';
-import { AI_LIMITS, codePointsOf, newAiColumnId, newAiMetricId } from '../../shared/ai.ts';
+import { AI_LIMITS, aiCallEstimate, codePointsOf, newAiColumnId, newAiMetricId } from '../../shared/ai.ts';
 import type { DynamicModelInfo } from '../dynamic.ts';
 import type { Translate } from '../i18n.ts';
 import type { AiColumnState } from '../ai-columns.ts';
@@ -26,6 +26,9 @@ export interface AiColumnEditorProps {
   readonly t: Translate;
   readonly column: WatchlistAiColumn | undefined;
   readonly columnCount: number;
+  readonly initialPrompt?: string;
+  readonly groupName?: string;
+  readonly rowCount?: number;
   readonly state: AiColumnState | undefined;
   readonly error: string | undefined;
   readonly models: () => Promise<AiModelsResult>;
@@ -72,11 +75,11 @@ function draftOf(metric: WatchlistAiMetric): MetricDraft {
   };
 }
 
-function blankDraft(): MetricDraft {
+function blankDraft(prompt = ''): MetricDraft {
   return {
     id: newAiMetricId(),
     label: '',
-    prompt: '',
+    prompt,
     mode: 'each',
     kind: 'number',
     decimals: 0,
@@ -109,12 +112,17 @@ export function AiColumnEditor(props: AiColumnEditorProps): ReactElement {
   const { t } = props;
   const editing = props.column !== undefined;
   const touched = useRef(false);
-  const initialDrafts = useRef<MetricDraft[]>(
-    props.column === undefined ? [blankDraft()] : props.column.metrics.map(draftOf),
-  );
-  const initial = useRef(serialize(props.column?.name ?? '', initialDrafts.current));
+  const [columnId] = useState(() => props.column?.id ?? newAiColumnId());
   const [name, setName] = useState(props.column?.name ?? '');
-  const [drafts, setDrafts] = useState<MetricDraft[]>(() => initialDrafts.current);
+  const [drafts, setDrafts] = useState<MetricDraft[]>(() =>
+    props.column === undefined ? [blankDraft(props.initialPrompt)] : props.column.metrics.map(draftOf));
+  const initial = useRef(serialize(name, drafts));
+  const addedMetric = useRef<HTMLElement>(null);
+  const previousCount = useRef(drafts.length);
+  useLayoutEffect(() => {
+    if (drafts.length > previousCount.current) addedMetric.current?.scrollIntoView?.({ block: 'start' });
+    previousCount.current = drafts.length;
+  }, [drafts.length]);
   const [models, setModels] = useState<readonly DynamicModelInfo[]>([]);
   const [modelLoading, setModelLoading] = useState(true);
   const [modelsError, setModelsError] = useState<string | undefined>(undefined);
@@ -186,6 +194,7 @@ export function AiColumnEditor(props: AiColumnEditorProps): ReactElement {
     if (drafts.length === 0 || drafts.length > AI_LIMITS.metrics) return t('aiColumn.metricsRequired');
     for (const [index, draft] of drafts.entries()) {
       if (draft.prompt.trim() === '') return t('aiColumn.promptRequired', { n: index + 1 });
+      if ([...draft.prompt.trim()].length > AI_LIMITS.prompt) return t('aiColumn.promptTooLong', { n: index + 1, max: AI_LIMITS.prompt });
       if (draft.provider === '' || draft.model === '') return t('aiColumn.modelRequired');
       if (draft.label.length > AI_LIMITS.label) return t('aiColumn.labelTooLong');
     }
@@ -197,7 +206,7 @@ export function AiColumnEditor(props: AiColumnEditorProps): ReactElement {
   };
 
   const buildColumn = (): WatchlistAiColumn => ({
-    id: props.column?.id ?? newAiColumnId(),
+    id: columnId,
     name: name.trim(),
     metrics: drafts.map((draft): WatchlistAiMetric => ({
       id: draft.id,
@@ -279,163 +288,139 @@ export function AiColumnEditor(props: AiColumnEditorProps): ReactElement {
     return `${props.state.degraded === undefined ? '' : `${t('aiColumn.degraded')} · `}${t('aiColumn.state.ok', { time: at, calls, tokens })}`;
   })();
 
-  const metricSection = (draft: MetricDraft, index: number): ReactElement => (
-    <section className="dsh-invest-watchlist-ai-metric" key={draft.id} data-testid={`ai-metric-${index}`}>
-      <div className="dsh-invest-watchlist-ai-metric-head">
-        <h5>{t('aiColumn.metric', { n: index + 1 })}</h5>
-        <button
-          type="button"
-          className="dsh-invest-watchlist-icon-button"
-          aria-label={t('aiColumn.removeMetric')}
-          disabled={drafts.length <= 1 || busy}
-          onClick={() => {
-            touched.current = true;
-            setDrafts((current) => current.filter((_, at) => at !== index));
-          }}
-        >
-          <Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
-        </button>
-      </div>
-      <label className="dsh-invest-watchlist-ai-field">
-        <span>{t('aiColumn.label')}</span>
-        <input
-          value={draft.label}
-          maxLength={AI_LIMITS.label}
-          placeholder={t('aiColumn.labelPlaceholder')}
-          data-testid={`ai-metric-label-${index}`}
-          onChange={(event) => update(index, { label: event.target.value })}
-        />
-      </label>
-      <label className="dsh-invest-watchlist-ai-field is-wide">
-        <span>{t('aiColumn.prompt')}</span>
-        <textarea
-          value={draft.prompt}
-          rows={3}
-          placeholder={t('aiColumn.promptPlaceholder')}
-          data-testid={`ai-metric-prompt-${index}`}
-          onChange={(event) => update(index, { prompt: event.target.value })}
-        />
-      </label>
-      <div className="dsh-invest-watchlist-ai-field is-wide">
-        <span>{t('aiColumn.mode')}</span>
-        <div className="dsh-invest-watchlist-ai-segment" role="group" aria-label={t('aiColumn.mode')}>
-          {(['each', 'group'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              className={draft.mode === mode ? 'is-active' : ''}
-              data-testid={`ai-metric-mode-${mode}-${index}`}
-              onClick={() => update(index, { mode })}
-            >
-              {t(mode === 'each' ? 'aiColumn.modeEach' : 'aiColumn.modeGroup')}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="dsh-invest-watchlist-ai-field is-wide">
-        <span>{t('aiColumn.kind')}</span>
-        <div className="dsh-invest-watchlist-ai-segment" role="group" aria-label={t('aiColumn.kind')}>
-          {(['number', 'text'] as const).map((kind) => (
-            <button
-              key={kind}
-              type="button"
-              className={draft.kind === kind ? 'is-active' : ''}
-              data-testid={`ai-metric-kind-${kind}-${index}`}
-              onClick={() => update(index, { kind })}
-            >
-              {t(kind === 'number' ? 'aiColumn.kindNumber' : 'aiColumn.kindText')}
-            </button>
-          ))}
-        </div>
-      </div>
-      {draft.kind === 'number' ? (
-        <>
-          <div className="dsh-invest-watchlist-ai-field is-wide">
-            <span>{t('aiColumn.decimals')}</span>
-            <div className="dsh-invest-watchlist-ai-segment" role="group" aria-label={t('aiColumn.decimals')}>
-              {[0, 1, 2, 3].map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={draft.decimals === value ? 'is-active' : ''}
-                  onClick={() => update(index, { decimals: value as 0 | 1 | 2 | 3 })}
-                >
-                  {value}
-                </button>
-              ))}
-            </div>
-          </div>
-          <label className="dsh-invest-watchlist-ai-field">
-            <span>{t('aiColumn.suffix')}</span>
-            <input
-              value={draft.suffix}
-              maxLength={AI_LIMITS.suffix}
-              placeholder="%"
-              onChange={(event) => update(index, { suffix: event.target.value })}
-            />
-          </label>
-          <div className="dsh-invest-watchlist-ai-field is-wide">
-            <span>{t('aiColumn.direction')}</span>
-            <div className="dsh-invest-watchlist-ai-segment" role="group" aria-label={t('aiColumn.direction')}>
-              {(['higher-is-up', 'lower-is-up', 'none'] as const).map((direction) => (
-                <button
-                  key={direction}
-                  type="button"
-                  className={draft.direction === direction ? 'is-active' : ''}
-                  onClick={() => update(index, { direction })}
-                >
-                  {t(direction === 'higher-is-up'
-                    ? 'aiColumn.dirUp'
-                    : direction === 'lower-is-up' ? 'aiColumn.dirDown' : 'aiColumn.dirNone')}
-                </button>
-              ))}
-            </div>
-          </div>
-        </>
-      ) : null}
-      <div className="dsh-invest-watchlist-ai-field is-wide">
-        <span>{t('aiColumn.model')}</span>
-        <Menu
-          open={modelOpen === index}
-          onClose={() => setModelOpen(null)}
-          portal
-          minWidthFromAnchor
-          className="dsh-invest-watchlist-dynamic-select-anchor"
-          selectedId={`${draft.provider}::${draft.model}`}
-          items={modelItems}
-          onSelect={(id) => {
-            setModelOpen(null);
-            const [provider = '', model = ''] = id.split('::');
-            update(index, { provider, model });
-          }}
-          anchor={(
-            <button
-              type="button"
-              className="dsh-invest-watchlist-dynamic-select"
-              data-testid={`ai-metric-model-${index}`}
-              disabled={busy || modelLoading || models.length === 0}
-              aria-haspopup="menu"
-              aria-expanded={modelOpen === index}
-              aria-label={`${t('aiColumn.model')}: ${modelLabelOf(draft)}`}
-              onClick={() => setModelOpen((open) => open === index ? null : index)}
-            >
-              <span className="dsh-invest-watchlist-dynamic-select-value">{modelLabelOf(draft)}</span>
-              <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
+  const metricSection = (draft: MetricDraft, index: number): ReactElement => {
+    const promptLength = [...draft.prompt.trim()].length;
+    return (
+      <section ref={index === 1 ? addedMetric : undefined} className="dsh-invest-watchlist-ai-metric" key={draft.id} data-testid={`ai-metric-${index}`}>
+        <div className="dsh-invest-watchlist-ai-metric-head">
+          <h4>{t('aiColumn.metric', { n: index + 1 })}</h4>
+          {drafts.length > 1 && (
+            <button type="button" className="dsh-invest-watchlist-icon-button"
+              title={t('aiColumn.removeMetric')} aria-label={t('aiColumn.removeMetric')} disabled={busy}
+              onClick={() => {
+                touched.current = true;
+                setError(undefined);
+                setModelOpen(null);
+                setDrafts((current) => current.filter((_, at) => at !== index));
+              }}>
+              <Trash2 size={15} strokeWidth={1.8} aria-hidden="true" />
             </button>
           )}
-        />
-      </div>
-      <label className="dsh-invest-watchlist-ai-field is-wide is-toggle">
-        <span>{t('aiColumn.web')}</span>
-        <input
-          type="checkbox"
-          checked={draft.web}
-          data-testid={`ai-metric-web-${index}`}
-          onChange={(event) => update(index, { web: event.target.checked })}
-        />
-      </label>
-    </section>
-  );
+        </div>
+        <div className="dsh-invest-watchlist-ai-metric-body">
+          <div className="dsh-invest-watchlist-ai-fields">
+            <label className="dsh-invest-watchlist-ai-field">
+              <span>{t('aiColumn.prompt')} <small>{promptLength}/{AI_LIMITS.prompt}</small></span>
+              <textarea value={draft.prompt} rows={4} aria-invalid={promptLength > AI_LIMITS.prompt}
+                placeholder={t('aiColumn.promptPlaceholder')} data-testid={`ai-metric-prompt-${index}`}
+                onChange={(event) => update(index, { prompt: event.target.value })} />
+            </label>
+            <div className="dsh-invest-watchlist-ai-field">
+              <span>{t('aiColumn.mode')}</span>
+              <div className="dsh-invest-watchlist-ai-segment" role="group" aria-label={t('aiColumn.mode')}>
+                {(['each', 'group'] as const).map((mode) => (
+                  <button key={mode} type="button" aria-pressed={draft.mode === mode}
+                    data-testid={`ai-metric-mode-${mode}-${index}`} onClick={() => update(index, { mode })}>
+                    {t(mode === 'each' ? 'aiColumn.modeEach' : 'aiColumn.modeGroup')}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="dsh-invest-watchlist-ai-model-row">
+              <div className="dsh-invest-watchlist-ai-field">
+                <span>{t('aiColumn.model')}</span>
+                <Menu
+                  open={modelOpen === index}
+                  onClose={() => setModelOpen(null)}
+                  portal
+                  minWidthFromAnchor
+                  className="dsh-invest-watchlist-dynamic-select-anchor"
+                  selectedId={`${draft.provider}::${draft.model}`}
+                  items={modelItems}
+                  onSelect={(id) => {
+                    setModelOpen(null);
+                    const [provider = '', model = ''] = id.split('::');
+                    update(index, { provider, model });
+                  }}
+                  anchor={(
+                    <button
+                      type="button"
+                      className="dsh-invest-watchlist-dynamic-select"
+                      data-testid={`ai-metric-model-${index}`}
+                      disabled={busy || modelLoading || models.length === 0}
+                      aria-haspopup="menu"
+                      aria-expanded={modelOpen === index}
+                      aria-label={`${t('aiColumn.model')}: ${modelLabelOf(draft)}`}
+                      onClick={() => setModelOpen((open) => open === index ? null : index)}
+                    >
+                      <span className="dsh-invest-watchlist-dynamic-select-value">{modelLabelOf(draft)}</span>
+                      <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
+                    </button>
+                  )}
+                />
+              </div>
+              <label className="dsh-invest-watchlist-ai-web" data-testid={`ai-metric-web-${index}`}>
+                {t('aiColumn.web')}
+                <Switch label={t('aiColumn.web')} checked={draft.web} disabled={busy}
+                  onChange={(web) => update(index, { web })} />
+              </label>
+            </div>
+          </div>
+          <div className="dsh-invest-watchlist-ai-fields">
+            <label className="dsh-invest-watchlist-ai-field">
+              <span>{t('aiColumn.label')} <small>{t(drafts.length === 1 ? 'aiColumn.optional' : 'aiColumn.required')}</small></span>
+              <input value={draft.label} maxLength={AI_LIMITS.label} required={drafts.length > 1}
+                placeholder={t('aiColumn.labelPlaceholder')} data-testid={`ai-metric-label-${index}`}
+                onChange={(event) => update(index, { label: event.target.value })} />
+            </label>
+            <div className="dsh-invest-watchlist-ai-field">
+              <span>{t('aiColumn.kind')}</span>
+              <div className="dsh-invest-watchlist-ai-segment" role="group" aria-label={t('aiColumn.kind')}>
+                {(['number', 'text'] as const).map((kind) => (
+                  <button key={kind} type="button" aria-pressed={draft.kind === kind}
+                    data-testid={`ai-metric-kind-${kind}-${index}`} onClick={() => update(index, { kind })}>
+                    {t(kind === 'number' ? 'aiColumn.kindNumber' : 'aiColumn.kindText')}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {draft.kind === 'number' && (
+              <>
+                <div className="dsh-invest-watchlist-ai-number-row">
+                  <div className="dsh-invest-watchlist-ai-field">
+                    <span>{t('aiColumn.decimals')}</span>
+                    <div className="dsh-invest-watchlist-ai-segment" role="group" aria-label={t('aiColumn.decimals')}>
+                      {([0, 1, 2, 3] as const).map((decimals) => (
+                        <button key={decimals} type="button" aria-pressed={draft.decimals === decimals}
+                          onClick={() => update(index, { decimals })}>{decimals}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <label className="dsh-invest-watchlist-ai-field">
+                    <span>{t('aiColumn.suffix')}</span>
+                    <input value={draft.suffix} maxLength={AI_LIMITS.suffix} placeholder="%"
+                      onChange={(event) => update(index, { suffix: event.target.value })} />
+                  </label>
+                </div>
+                <div className="dsh-invest-watchlist-ai-field">
+                  <span>{t('aiColumn.direction')}</span>
+                  <div className="dsh-invest-watchlist-ai-segment" role="group" aria-label={t('aiColumn.direction')}>
+                    {(['higher-is-up', 'lower-is-up', 'none'] as const).map((direction) => (
+                      <button key={direction} type="button" aria-pressed={draft.direction === direction}
+                        onClick={() => update(index, { direction })}>
+                        {t(direction === 'higher-is-up' ? 'aiColumn.dirUp'
+                          : direction === 'lower-is-up' ? 'aiColumn.dirDown' : 'aiColumn.dirNone')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  };
 
   return (
     <div className="dsh-invest-watchlist-ai-editor" data-testid="ai-column-editor">
@@ -445,103 +430,112 @@ export function AiColumnEditor(props: AiColumnEditorProps): ReactElement {
           ← {t('aiColumn.back')}
         </button>
         <h3>{t(editing ? 'aiColumn.editTitle' : 'aiColumn.title')}</h3>
+        {props.groupName && <span>{t('aiColumn.groupName', { name: props.groupName })}</span>}
       </div>
-      {modelsError === undefined ? null : (
-        <p className="dsh-invest-watchlist-dynamic-error" role="alert">{modelsError}</p>
-      )}
-      <label className="dsh-invest-watchlist-ai-field is-wide is-name">
-        <span>{t('aiColumn.name')}</span>
-        <input
-          data-modal-autofocus
-          value={name}
-          maxLength={AI_LIMITS.name}
-          placeholder={t('aiColumn.namePlaceholder')}
-          data-testid="ai-column-name"
-          onChange={(event) => { touched.current = true; setName(event.target.value); setError(undefined); }}
-        />
-      </label>
-      {drafts.map(metricSection)}
-      <button
-        type="button"
-        className="dsh-invest-watchlist-ai-add"
-        disabled={drafts.length >= AI_LIMITS.metrics || busy}
-        data-testid="ai-add-metric"
-        onClick={() => {
-          touched.current = true;
-          const preferred = models[0];
-          setDrafts((current) => [...current, {
-            ...blankDraft(),
-            provider: current[0]?.provider ?? preferred?.provider ?? '',
-            model: current[0]?.model ?? preferred?.id ?? '',
-          }]);
-        }}
-      >
-        + {t('aiColumn.addMetric', { n: AI_LIMITS.metrics })}
-      </button>
-      <p className="dsh-invest-watchlist-ai-editor-status" data-testid="ai-editor-status" role="status">
-        {statusText}
-      </p>
-      {error === undefined ? null : (
-        <p className="dsh-invest-watchlist-dynamic-error" role="alert" data-testid="ai-editor-error">{error}</p>
-      )}
-      {props.confirming ? (
-        <div className="dsh-invest-watchlist-ai-confirm" role="alert" data-testid="ai-editor-discard">
-          <span>{t('aiColumn.discardTitle')}</span>
-          <div>
-            <button type="button" className="dsh-invest-watchlist-button" onClick={props.onCancelDiscard}>
-              {t('aiColumn.keepEditing')}
-            </button>
-            <button type="button" className="dsh-invest-watchlist-button is-danger" data-testid="ai-discard-confirm"
-              onClick={props.onConfirmDiscard}>
-              {t('aiColumn.discard')}
-            </button>
-          </div>
-        </div>
-      ) : null}
-      <div className="dsh-invest-watchlist-ai-editor-actions">
-        <div>
-          {editing ? (
-            deleteStep ? (
-              <>
-                <span className="dsh-invest-watchlist-ai-delete-confirm">{t('aiColumn.deleteConfirm')}</span>
-                <button type="button" className="dsh-invest-watchlist-button" onClick={() => setDeleteStep(false)}>
-                  {t('aiColumn.cancel')}
-                </button>
-                <button type="button" className="dsh-invest-watchlist-button is-danger" data-testid="ai-delete-confirm"
-                  disabled={busy} onClick={() => { void remove(); }}>
-                  {t('aiColumn.delete')}
-                </button>
-              </>
-            ) : (
-              <button type="button" className="dsh-invest-watchlist-button is-danger" data-testid="ai-delete"
-                disabled={busy} onClick={() => setDeleteStep(true)}>
-                {t('aiColumn.delete')}
+      <div className="dsh-invest-watchlist-ai-editor-scroll">
+        {modelsError && <p className="dsh-invest-watchlist-dynamic-error" role="alert">{modelsError}</p>}
+        <label className="dsh-invest-watchlist-ai-field is-name">
+          <span>{t('aiColumn.name')}</span>
+          <input data-modal-autofocus value={name} maxLength={AI_LIMITS.name}
+            placeholder={t('aiColumn.namePlaceholder')} data-testid="ai-column-name"
+            onChange={(event) => { touched.current = true; setName(event.target.value); setError(undefined); }} />
+        </label>
+        {drafts.map(metricSection)}
+        {drafts.length < AI_LIMITS.metrics && (
+          <button
+            type="button"
+            className="dsh-invest-watchlist-ai-add"
+            disabled={busy}
+            data-testid="ai-add-metric"
+            onClick={() => {
+              touched.current = true;
+              setError(undefined);
+              setModelOpen(null);
+              const preferred = models[0];
+              setDrafts((current) => [...current, {
+                ...blankDraft(),
+                provider: current[0]?.provider ?? preferred?.provider ?? '',
+                model: current[0]?.model ?? preferred?.id ?? '',
+              }]);
+            }}
+          >
+            + {t('aiColumn.addMetric')}
+          </button>
+        )}
+      </div>
+      <div className="dsh-invest-watchlist-ai-editor-footer">
+        {editing && (
+          <p className="dsh-invest-watchlist-ai-editor-status" data-testid="ai-editor-status" role="status">{statusText}</p>
+        )}
+        {error === undefined ? null : (
+          <p className="dsh-invest-watchlist-dynamic-error" role="alert" data-testid="ai-editor-error">{error}</p>
+        )}
+        {props.confirming ? (
+          <div className="dsh-invest-watchlist-ai-confirm" role="alert" data-testid="ai-editor-discard">
+            <span>{t('aiColumn.discardTitle')}</span>
+            <div>
+              <button type="button" className="dsh-invest-watchlist-button" onClick={props.onCancelDiscard}>
+                {t('aiColumn.keepEditing')}
               </button>
-            )
-          ) : null}
-        </div>
-        <div>
-          <button type="button" className="dsh-invest-watchlist-button" onClick={props.onRequestBack}>
-            {t('aiColumn.cancel')}
-          </button>
-          {editing ? (
-            <button type="button" className="dsh-invest-watchlist-button" data-testid="ai-refresh"
-              disabled={busy || refreshing || dirty} onClick={() => { void refresh(); }}>
-              {refreshing ? t('aiColumn.refreshing') : t('aiColumn.refresh')}
-            </button>
-          ) : null}
-          <button type="button" className="dsh-invest-watchlist-button is-primary" data-testid="ai-save"
-            disabled={busy || modelLoading || models.length === 0} onClick={() => { void save(); }}>
-            {busy ? t('aiColumn.saving') : t('aiColumn.saveAndRefresh')}
-          </button>
-        </div>
+              <button type="button" className="dsh-invest-watchlist-button is-danger" data-testid="ai-discard-confirm"
+                onClick={props.onConfirmDiscard}>
+                {t('aiColumn.discard')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="dsh-invest-watchlist-ai-editor-actions">
+            {!editing && props.rowCount !== undefined && (
+              <span className="dsh-invest-watchlist-ai-editor-status">
+                {t('aiColumn.estimate', { n: aiCallEstimate({ metrics: drafts }, props.rowCount) })}
+              </span>
+            )}
+            {editing && (
+              <div>
+                {deleteStep ? (
+                  <>
+                    <span className="dsh-invest-watchlist-ai-delete-confirm">{t('aiColumn.deleteConfirm')}</span>
+                    <button type="button" className="dsh-invest-watchlist-button" onClick={() => setDeleteStep(false)}>
+                      {t('aiColumn.cancel')}
+                    </button>
+                    <button type="button" className="dsh-invest-watchlist-button is-danger" data-testid="ai-delete-confirm"
+                      disabled={busy} onClick={() => { void remove(); }}>
+                      {t('aiColumn.delete')}
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="dsh-invest-watchlist-button is-danger" data-testid="ai-delete"
+                    disabled={busy} onClick={() => setDeleteStep(true)}>
+                    {t('aiColumn.delete')}
+                  </button>
+                )}
+              </div>
+            )}
+            <div>
+              <button type="button" className="dsh-invest-watchlist-button" onClick={props.onRequestBack}>
+                {t('aiColumn.cancel')}
+              </button>
+              {editing ? (
+                <button type="button" className="dsh-invest-watchlist-button" data-testid="ai-refresh"
+                  disabled={busy || refreshing || dirty} onClick={() => { void refresh(); }}>
+                  {refreshing ? t('aiColumn.refreshing') : t('aiColumn.refresh')}
+                </button>
+              ) : null}
+              <button type="button" className="dsh-invest-watchlist-button is-primary" data-testid="ai-save"
+                disabled={busy || modelLoading || models.length === 0 || (!editing && props.columnCount >= AI_LIMITS.columns)}
+                onClick={() => { void save(); }}>
+                {busy ? t('aiColumn.saving') : t('aiColumn.saveAndRefresh')}
+              </button>
+            </div>
+          </div>
+        )}
+        {props.columnCount >= AI_LIMITS.columns && !editing ? (
+          <p className="dsh-invest-watchlist-ai-limit">
+            <Lock size={12} strokeWidth={1.8} aria-hidden="true" />
+            {t('aiColumn.limit', { n: AI_LIMITS.columns })}
+          </p>
+        ) : null}
       </div>
-      {props.columnCount >= AI_LIMITS.columns && !editing ? (
-        <p className="dsh-invest-watchlist-ai-limit">
-          <Lock size={12} strokeWidth={1.8} aria-hidden="true" />
-          {t('aiColumn.limit', { n: AI_LIMITS.columns })}
-        </p>
-      ) : null}
     </div>
   );
 }

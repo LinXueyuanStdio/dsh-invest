@@ -2,7 +2,7 @@
  * 用户故事 10：表格设置（列 / 外观 / 工具栏 / 自选分组）是一次连贯的调表。
  *
  * 行为轨迹：打开自选 → 加 BTC/ETH → 打开「表格设置」→ 在列里勾上换手/排序
- * → 外观里切单色、全名、symbol 面板、配色 → 工具栏里把「更多」提前再复位
+ * → 外观里切单色、全名、状态栏成交额、配色 → 工具栏里把「更多」提前再复位
  * → 自选分组里新建分组、选中它、用 Playwright 文件选择器导入 TradingView
  * 列表、设「首先打开」、重开页面、再把分组拖到最前 → 整页截图。
  *
@@ -202,8 +202,8 @@ test.describe('US-10 表格设置与自选分组', () => {
         await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
         await dialog.screenshot({ path: `${SHOTS}/appearance-${width}.png` });
       }
-      await toggle(dialog, 'symbolPanel').scrollIntoViewIfNeeded();
-      await expect(toggle(dialog, 'symbolPanel')).toBeInViewport();
+      await toggle(dialog, 'redNegativeFunding').scrollIntoViewIfNeeded();
+      await expect(toggle(dialog, 'redNegativeFunding')).toBeInViewport();
       await dialog.screenshot({ path: `${SHOTS}/appearance-bottom.png` });
     });
   });
@@ -293,14 +293,15 @@ test.describe('US-10 表格设置与自选分组', () => {
     // 打开全名不留后遗症：名字格仍然画代码，表没有因此空掉。
     await expect(rowOf(page, 'BTCUSDT')).toContainText('BTC');
 
-    // Symbol 面板开关仍然可切换;空选中的占位提示已移除,详情只在选中行时出现。
-    const symbolPanel = toggle(dialog, 'symbolPanel');
-    if (!(await symbolPanel.isChecked())) await symbolPanel.click();
-    await expect(symbolPanel).toBeChecked();
-    await symbolPanel.click();
-    await expect(symbolPanel).not.toBeChecked();
-    await symbolPanel.click();
-    await expect(symbolPanel).toBeChecked();
+    // 核心提供独立详情页时，不展示仅控制内嵌面板的开关。
+    await expect(dialog.getByTestId('settings-toggle-symbolPanel')).toHaveCount(0);
+    const summary = panel.getByTestId('watchlist-meta').getByTestId('summary-row');
+    await expect(summary).toBeVisible();
+    await toggle(dialog, 'summaryRow').click();
+    await expect(summary).toHaveCount(0);
+    await expect(panel.getByTestId('watchlist-meta')).toBeVisible();
+    await toggle(dialog, 'summaryRow').click();
+    await expect(summary).toBeVisible();
 
     // 四个配色开关都在；K 线配色落到表根类；现货没有资金费率时开关禁用并有注解。
     for (const key of ['colorBySign', 'colorStrength', 'redNegativeFunding', 'candleColors']) {
