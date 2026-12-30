@@ -1,6 +1,6 @@
 import { items, malformed, object } from './api-client.ts';
 import { articleUrl } from './news.ts';
-import { plainText } from './lockup.ts';
+import { plainText } from 'dsh-invest-html';
 import { project, shanghaiDate, text } from './research.ts';
 
 function stories(data: unknown) {

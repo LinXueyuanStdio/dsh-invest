@@ -2993,7 +2993,7 @@ describe('ETF 历史净值', () => {
 });
 
 it('ETF 季末份额只取存量，排除缺报与非季末记录', async () => {
-  const body = '<table><tr><td>2024-03-31</td><td>24</td><td>13</td><td><b>1,002.30</b></td><td>4</td></tr>'
+  const body = '<table><tr><td>2024-03-31</td><td>24</td><td>13</td><td>&nbsp;<b title="1 > 0">1,002.30</b><script>42</script></td><td>4</td></tr>'
     + '<tr><td>2024-06-30</td><td>15</td><td>35</td><td>---</td></tr>'
     + '<tr><td>2024-07-01</td><td>1</td><td>2</td><td>12</td></tr></table>';
   const { port } = fakePort(() => ({ body }));

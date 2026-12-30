@@ -964,6 +964,9 @@ importers:
       dsh-invest-home:
         specifier: workspace:*
         version: link:../../packages/dsh-invest-home
+      dsh-invest-html:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-html
       dsh-invest-market:
         specifier: workspace:*
         version: link:../../packages/dsh-invest-market
@@ -2104,6 +2107,9 @@ importers:
       dsh-invest-history-lake:
         specifier: workspace:*
         version: link:../../packages/dsh-invest-history-lake
+      dsh-invest-html:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-html
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -2328,6 +2334,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-html:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-html
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -3575,6 +3584,12 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/dsh-invest-html:
+    devDependencies:
+      parse5:
+        specifier: 8.1.1
+        version: 8.1.1
 
   packages/dsh-invest-indicator:
     devDependencies:

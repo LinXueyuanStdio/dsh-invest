@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-ths/host/lockup
  */
 
+import { tableRows } from 'dsh-invest-html';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
   LOCKUP_DATASET,
@@ -43,16 +44,6 @@ function addDays(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** 剥掉标签与常见实体。 */
-export function plainText(html: string): string {
-  return html.replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .trim();
-}
-
 /**
  * 解析同花顺的「万 / 亿」单位文本成数值。
  * @param text - 如 `322.29万`、`4.28亿`、`13.55`、`-`。
@@ -85,9 +76,7 @@ export function parseThsLockupPage(html: string): ThsLockupPage {
   const tbody = /<tbody[^>]*>([\s\S]*?)<\/tbody>/i.exec(html)?.[1];
   const rows: LockupRow[] = [];
   if (tbody !== undefined) {
-    for (const rowMatch of tbody.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
-      const cells = [...rowMatch[1]!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)]
-        .map((cell) => plainText(cell[1] ?? ''));
+    for (const cells of tableRows(tbody)) {
       if (cells.length < 9) continue;
       const ticker = cells[1] ?? '';
       const name = cells[2] ?? '';

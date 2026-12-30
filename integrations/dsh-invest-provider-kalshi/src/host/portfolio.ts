@@ -4,7 +4,7 @@ import { executionError } from './execution-error.ts';
 // 同一镜像不能同时接收两套签名。保留本机隔离测试，其他覆盖值必须指回当前环境。
 export function tradingOrigin(mode: 'testnet' | 'live', override?: string): string {
   const origin = mode === 'testnet' ? API_ORIGIN_DEMO : API_ORIGIN_LIVE;
-  if (!override || override.replace(/\/+$/, '') === origin) return origin;
+  if (!override || (override.startsWith(origin) && /^\/*$/.test(override.slice(origin.length)))) return origin;
   if (/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+\/?$/.test(override)) return new URL(override).origin;
   throw executionError('unauthorized', 'kalshi-origin-environment-mismatch');
 }

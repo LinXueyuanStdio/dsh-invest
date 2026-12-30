@@ -45,6 +45,9 @@ it('verifies the session owner and cash account type', async () => {
   await expect(driver.snapshot({ ...ctx, credentials: { ...ctx.credentials, uuid: '42' } })).rejects.toThrow();
   expect(ctx.fetch).not.toHaveBeenCalled();
   const snapshot = await driver.snapshot(ctx);
+  for (const [, init] of ctx.fetch.mock.calls) {
+    expect(init!.headers!['X-Request-Id']).toMatch(/^[1-8]\d{18}$/);
+  }
   expect(driver.ticker(snapshot.positions[0]!.ticker)).toBe('IBM');
   expect(snapshot).toMatchObject({
     cash: 20,
@@ -61,7 +64,7 @@ it('binds the signed submission to its serial number and reconciles a partial ca
   const [url, options] = ctx.fetch.mock.calls[0]!;
   expect(url).toBe('https://open-jy.yxzq.com/order-center-sg/open-api/entrust-order');
   const serialNo = options!.headers!['X-Request-Id'];
-  expect(serialNo).toMatch(/^\d{19}$/);
+  expect(serialNo).toBe('3943969204161838926');
   expect(
     verify('RSA-MD5', Buffer.from(options!.body!), keys.publicKey, Buffer.from(options!.headers!['X-Sign']!, 'base64')),
   ).toBe(true);

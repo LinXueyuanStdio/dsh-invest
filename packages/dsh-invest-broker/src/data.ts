@@ -39,7 +39,7 @@ export function list(value: unknown): Record<string, unknown>[] {
 export function number(value: unknown): number {
   if (
     typeof value !== 'number' &&
-    !(typeof value === 'string' && /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim()))
+    !(typeof value === 'string' && /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim()))
   )
     throw new Error('invalid number');
   const result = Number(value);

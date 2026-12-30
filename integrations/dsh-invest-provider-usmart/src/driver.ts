@@ -1,4 +1,4 @@
-import { createHash, randomBytes, sign } from 'node:crypto';
+import { createHash, randomInt, sign } from 'node:crypto';
 import { executionError, identifier, json, list, number, parseJson, record } from 'dsh-invest-broker';
 import type { BrokerContext, BrokerDriver, OpenOrder, OrderRef, Progress } from 'dsh-invest-broker';
 
@@ -28,14 +28,16 @@ function serial(ctx: BrokerContext, clientOrderId: string) {
   const hash = createHash('sha256')
     .update(JSON.stringify([channel, uuid, identifier(clientOrderId)]))
     .digest();
-  return requestId(hash);
+  // 订单流水号需兼容在途订单，查询与撤单都依赖相同映射。
+  return String(1_000_000_000_000_000_000n + (hash.readBigUInt64BE() % 8_000_000_000_000_000_000n));
 }
 
-function requestId(bytes: Buffer) {
-  return String(1_000_000_000_000_000_000n + (bytes.readBigUInt64BE() % 8_000_000_000_000_000_000n));
+function randomRequestId() {
+  // randomInt 的单次范围须小于 2 ** 48，分两段均匀抽取 19 位十进制数。
+  return String(randomInt(1_000_000_000, 9_000_000_000)) + String(randomInt(1_000_000_000)).padStart(9, '0');
 }
 
-async function post(ctx: BrokerContext, path: string, params: Record<string, unknown>, id = requestId(randomBytes(8))) {
+async function post(ctx: BrokerContext, path: string, params: Record<string, unknown>, id = randomRequestId()) {
   const { token, channel, privateKey } = session(ctx);
   const body = JSON.stringify(params);
   // 新加坡官方 Python 示例 post_with_sign_by_trade 对实际发送的 JSON 签名，交易用标准 Base64。

@@ -94,6 +94,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "dsh-invest": "workspace:*",
+    "dsh-invest-html": "workspace:*",
     "dsh-invest-home": "workspace:*",
     "dsh-invest-market": "workspace:*",
     "esbuild": "^0.28.2",

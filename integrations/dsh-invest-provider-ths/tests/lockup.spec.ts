@@ -66,6 +66,11 @@ function port(handler: (url: string) => { status?: number; bytes?: Uint8Array })
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 
 describe('ths lockup parse', () => {
+  it('忽略脚本和样式，保留嵌套文本且只解码一次', () => {
+    const html = PAGE1.replace('康希通信', '<b title="1 > 0">康希</b>&amp;lt;&nbsp;通信<script>0</script><style>b{}</style>');
+    expect(parseThsLockupPage(html).rows[0]?.name).toBe('康希&lt; 通信');
+  });
+
   it('折出「万 / 亿」单位：股数乘 1e4 / 1e8，占比是百分数', () => {
     expect(thsAmountOf('322.29万')).toBe(3222900);
     expect(thsAmountOf('1.08亿')).toBe(108000000);

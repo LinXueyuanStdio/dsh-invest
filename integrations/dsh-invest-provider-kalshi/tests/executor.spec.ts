@@ -19,6 +19,7 @@ import {
   type KalshiFetch,
   type KalshiExecutorOptions,
 } from '../src/host/executor.ts';
+import { tradingOrigin } from '../src/host/portfolio.ts';
 import type { KalshiSocket, KalshiSocketFactory } from '../src/host/websocket.ts';
 
 const ed = generateKeyPairSync('ed25519', {
@@ -40,6 +41,14 @@ const SETTLEMENTS_PATH = '/trade-api/v2/portfolio/settlements';
 const CUTOFF_PATH = '/trade-api/v2/historical/cutoff';
 const BALANCE_PATH = '/trade-api/v2/portfolio/balance';
 const POSITIONS_PATH = '/trade-api/v2/portfolio/positions';
+
+it('only allows trailing slashes on the selected trading origin', () => {
+  expect(tradingOrigin('live', LIVE_ORIGIN + '///')).toBe(LIVE_ORIGIN);
+  expect(tradingOrigin('testnet', 'http://[::1]:1234/')).toBe('http://[::1]:1234');
+  for (const url of [DEMO_ORIGIN, LIVE_ORIGIN + '.example', LIVE_ORIGIN + '/'.repeat(100_000) + 'x']) {
+    expect(() => tradingOrigin('live', url)).toThrow();
+  }
+});
 
 type FullExecutor = KalshiExecutor & {
   orderForm: NonNullable<TradingExecutor['orderForm']>;

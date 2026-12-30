@@ -12,6 +12,7 @@
  * @module dsh-invest-provider-sina/host/datasets
  */
 
+import { tableRows } from 'dsh-invest-html';
 import type { DatasetProvider, DatasetReadContext, EgressPort, QuoteBatch, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import {
@@ -2010,16 +2011,6 @@ function todayInShanghai(now: number): string {
   return new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-/** 剥标签与常见实体。 */
-function htmlText(raw: string): string {
-  return raw.replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .trim();
-}
-
 /** 去掉千分位后转数。 */
 function plainNumberOf(text: string): number | undefined {
   const clean = text.replace(/,/g, '').trim();
@@ -2039,9 +2030,7 @@ function plainNumberOf(text: string): number | undefined {
 export function parseSinaLockupPage(html: string): SinaLockupRow[] {
   const table = /<table[^>]*id="dataTable"[\s\S]*?<\/table>/i.exec(html)?.[0] ?? html;
   const rows: SinaLockupRow[] = [];
-  for (const rowMatch of table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
-    const cells = [...rowMatch[1]!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)]
-      .map((cell) => htmlText(cell[1] ?? ''));
+  for (const cells of tableRows(table)) {
     if (cells.length < 7) continue;
     const ticker = cells[0] ?? '';
     const name = cells[1] ?? '';

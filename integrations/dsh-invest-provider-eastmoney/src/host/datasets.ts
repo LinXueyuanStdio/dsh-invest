@@ -19,6 +19,7 @@
  * @module dsh-invest-provider-eastmoney/host/datasets
  */
 
+import { tableRows } from 'dsh-invest-html';
 import type {
   DatasetProvider,
   DatasetReadContext,
@@ -3666,11 +3667,9 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       const text = await getText(port, `${FUND_BASE}/FundArchivesDatas.aspx?type=gmbd&code=${ticker}`,
         '基金规模变动', `${FUND_BASE}/gmbd_${ticker}.html`);
       const rows = [];
-      for (const match of text.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
-        const cells = [...match[1]!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)]
-          .map((cell) => cell[1]!.replace(/<[^>]*>|,|&nbsp;/g, '').trim());
+      for (const cells of tableRows(text)) {
         const date = cells[0];
-        const shares = numberOf(cells[3]);
+        const shares = numberOf(cells[3]?.replace(/[ ,]/g, ''));
         if (date && /^\d{4}-(03-31|06-30|09-30|12-31)$/.test(date) && shares && shares > 0) rows.push({ date, shares });
       }
       if (!rows.length) throw new FeedError('not-covered', '缺少季末份额。');

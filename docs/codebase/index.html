@@ -5773,7 +5773,7 @@ console.table(history)
   <script>
 const snapshot = JSON.parse(document.getElementById('snapshot').textContent)
 const $ = id => document.getElementById(id)
-const fmt = n => n.toLocaleString('en-US')
+const fmt = new Intl.NumberFormat('en-US').format
 const pct = n => n > 0 && n < .001 ? '<0.1%' : (n * 100).toFixed(1) + '%'
 const esc = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const colors = ['#3065f1', '#0eae91', '#8863e6', '#f5a235', '#92a4c2']
@@ -5797,8 +5797,10 @@ function icon(name, size = 16) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
 }
-$('version').innerHTML = icon('commit') + head.id.slice(0, 9)
-$('date').innerHTML = icon('calendar') + head.day
+$('version').textContent = head.id.slice(0, 9)
+$('date').textContent = head.day
+$('version').insertAdjacentHTML('afterbegin', icon('commit'))
+$('date').insertAdjacentHTML('afterbegin', icon('calendar'))
 for (const id of ['export', 'prev', 'next', 'close', 'help']) {
   $(id).insertAdjacentHTML('afterbegin', icon(id === 'help' ? 'info' : id))
 }
@@ -5832,19 +5834,25 @@ function area(path, bottom, id, color, thickness) {
     <path d="${path}" fill="none" stroke="${color}" stroke-width="${thickness}" stroke-linejoin="round" stroke-linecap="round"/>`
 }
 function metrics() {
-  $('metrics').innerHTML = ['total', 'src', 'test', 'files'].map((key, i) => {
+  const cards = ['total', 'src', 'test', 'files'].map((key, i) => {
     const data = period.map(d => d[key])
     const base = data[0], delta = head[key] - base
     const { path } = line(data, 1, 2, 94, 35, Math.min(...data), Math.max(...data))
     const diff = base ? (delta < 0 ? '↘ ' : delta ? '↗ ' : '') + esc(pct(Math.abs(delta) / base)) : '—'
     const title = ['代码总行数', '源码行数', '测试行数', '代码文件数'][i]
-    return `<article class="panel metric" style="--accent:${colors[i]}">
+    const card = document.createElement('article')
+    card.className = 'panel metric'
+    card.style.setProperty('--accent', colors[i])
+    card.innerHTML = `
       <div class="row"><span class="symbol">${icon(key, 18)}</span>${title}</div>
-      <div class="value">${fmt(head[key])}</div>
-      <div class="change" title="${period[0].day} · ${fmt(base)}"><b>${diff}</b><span>较 ${period.length - 1} 天前</span></div>
-      <svg class="spark" viewBox="0 0 96 42" aria-hidden="true">${area(path, 'V42 H1', key, colors[i], 2)}</svg>
-    </article>`
-  }).join('')
+      <div class="value"></div>
+      <div class="change"><b>${diff}</b><span>较 ${period.length - 1} 天前</span></div>
+      <svg class="spark" viewBox="0 0 96 42" aria-hidden="true">${area(path, 'V42 H1', key, colors[i], 2)}</svg>`
+    card.querySelector('.value').textContent = fmt(head[key])
+    card.querySelector('.change').title = `${period[0].day} · ${fmt(base)}`
+    return card
+  })
+  $('metrics').replaceChildren(...cards)
 }
 
 const plot = $('plot')
@@ -5871,17 +5879,22 @@ function draw() {
     svg += `<text x="0" y="${y+4}">${v >= 10000 ? v / 10000 + '万' : fmt(v)}</text>
       <path stroke="#dfe6f1" stroke-dasharray="4 4" d="M${left} ${y}H${w-15}"/>`
   }
-  const ticks = Math.min(Math.floor((w - left) / 75), period.length - 1)
-  for (let n = 0; n <= ticks; n++) {
-    const i = Math.round(n * (period.length - 1) / (ticks || 1))
-    svg += `<text x="${points[i][0]}" y="${h-4}" text-anchor="middle">${period[i].day.slice(5).replace('-', '/')}</text>`
-  }
   const [x, y] = points.at(-1)
   $('graph').innerHTML = svg + area(curve.path, `V${bottom} H${left}`, 'fill', color, 2.8) + `
     <circle cx="${x}" cy="${y}" r="8" fill="${color}" opacity=".15"/>
     <circle cx="${x}" cy="${y}" r="4.5" fill="${color}" stroke="white" stroke-width="2"/>
     <g id="cursor" visibility="hidden"><path stroke="${color}" stroke-dasharray="3 3" d="M0 6V${bottom}"/>
       <circle r="5" stroke="white" stroke-width="2" fill="${color}"/></g>`
+  const ticks = Math.min(Math.floor((w - left) / 75), period.length - 1)
+  for (let n = 0; n <= ticks; n++) {
+    const i = Math.round(n * (period.length - 1) / (ticks || 1))
+    const tick = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+    tick.setAttribute('x', points[i][0])
+    tick.setAttribute('y', h - 4)
+    tick.setAttribute('text-anchor', 'middle')
+    tick.textContent = period[i].day.slice(5).replace('-', '/')
+    $('graph').append(tick)
+  }
   $('graph').setAttribute('aria-label', `${labels[series]}从 ${fmt(start[series])} 行到 ${fmt(head[series])} 行`)
 }
 function hideTip() {
@@ -5895,8 +5908,16 @@ function showTip(i) {
   $('cursor').setAttribute('visibility', 'visible')
   $('cursor').setAttribute('transform', `translate(${x},0)`)
   $('cursor').lastElementChild.setAttribute('cy', y)
-  $('tip').innerHTML = `<strong>${d.day}</strong>` + ['total','src','test','tool'].map(key =>
-    `<div>${labels[key]}<b>${fmt(d[key])}</b></div>`).join('')
+  const day = document.createElement('strong')
+  day.textContent = d.day
+  $('tip').replaceChildren(day)
+  for (const key of ['total','src','test','tool']) {
+    const row = document.createElement('div')
+    const value = document.createElement('b')
+    value.textContent = fmt(d[key])
+    row.append(labels[key], value)
+    $('tip').append(row)
+  }
   $('tip').hidden = false
   $('tip').style.left = (x + 181 < plot.clientWidth ? x + 14 : Math.max(0, x - 179)) + 'px'
 }
@@ -5957,7 +5978,7 @@ function composition(key) {
     const color = key === 'kind' ? colors[['src','test','tool'].indexOf(path) + 1] : colors[i]
     stops.push(`${color} ${offset}deg ${end - Math.min(.95, ratio * 90)}deg, white 0 ${end}deg`)
     offset = end
-    return `<div><i style="background:${color}"></i>${labels[path] || path}<b>${fmt(total)}</b><span>${esc(pct(ratio))}</span></div>`
+    return `<div><i style="background:${color}"></i>${esc(labels[path] || path)}<b>${fmt(total)}</b><span>${esc(pct(ratio))}</span></div>`
   }).join('')
   $('ring').style.background = `conic-gradient(${stops.join(',')})`
   $('ring').innerHTML = `<div class="hole"><b>${fmt(head.total)}</b>代码行</div>`

@@ -81,6 +81,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "dsh-invest": "workspace:*",
+    "dsh-invest-html": "workspace:*",
     "dsh-invest-executor-paper": "workspace:*",
     "dsh-invest-history-lake": "workspace:*",
     "esbuild": "^0.28.2",

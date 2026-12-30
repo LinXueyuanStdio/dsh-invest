@@ -66,6 +66,11 @@ const providerOf = (fetch: EgressPort['fetchJson'], now = () => Date.parse('2026
 };
 
 describe('sina:lockup', () => {
+  it('提取单元格文本时不把嵌套实体再解码，也不读取注释和脚本', () => {
+    const html = PAGE.replace('中重科技', '中重<!--注释--><script>1</script>&amp;gt;<b>科技</b>');
+    expect(parseSinaLockupPage(html)[0]?.name).toBe('中重&gt;科技');
+  });
+
   it('解析解禁页：万股折股、亿元折元，保留批次与公告日', () => {
     const rows = parseSinaLockupPage(PAGE);
     expect(rows).toHaveLength(2);

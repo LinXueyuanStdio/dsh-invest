@@ -1,0 +1,11 @@
+{
+  "name": "dsh-invest-html",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "devDependencies": {
+    "parse5": "8.1.1"
+  }
+}
