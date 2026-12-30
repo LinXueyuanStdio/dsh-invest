@@ -64,7 +64,8 @@ const BODY = {
 
 test.describe('US-2 资产页的版面', () => {
   test('默认栏宽看得懂构成,390 与深色仍可读', async ({ page }, testInfo) => {
-    await mockPortfolios(page, BODY);
+    // 版面只验固定数据：掐掉实时报价，避免 markPrice 随上游波动改掉构成比例。
+    await mockPortfolios(page, BODY, { holdQuotes: true });
 
     const root = await openAssets(page);
     const surface = assetsSurface(page);

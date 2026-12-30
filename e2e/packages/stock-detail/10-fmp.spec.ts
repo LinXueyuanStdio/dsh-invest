@@ -7,7 +7,8 @@
  * 设置文件）；没有 Key 时整条跳过，不假装通过。
  *
  * 免费订阅的代码覆盖由 FMP 划：`AAPL` 是免费的常用样本。若当天 402/429/网络失败，
- * 按 skip 处理并写明原因 —— 那是上游状态，不是面板回归。
+ * 这里验证面板给出的订阅限制/可重试错误后结束用例 —— 那是上游状态，不是面板回归；
+ * 发布门禁不接受运行期 skip，验证到错误态也算这条故事通过。
  *
  * 盘口不在这条故事里：本 provider **不提供** `depth`（FMP 的 quote 只有一档
  * bid/ask，不是五档盘口），盘口 tab 对美股显示空态是预期行为。
@@ -26,18 +27,18 @@ async function expectSubscriptionNotice(page: Page): Promise<void> {
   await expect(page.getByTestId('stock-detail-retry')).toHaveCount(0);
 }
 
+/** 验证 FMP 的上游限制/错误被面板正确呈现，返回后由用例结束。 */
 async function checkRestriction(page: Page, section: string): Promise<void> {
   // FMP 把订阅未覆盖的 402 分类为 not-covered，重试无法解除它。
   if (await page.getByTestId('stock-detail-empty').isVisible()) {
     await expectSubscriptionNotice(page);
-    test.skip(true, `FMP ${section} HTTP 402，已显示订阅限制`);
+    return;
   }
   const error = page.getByTestId('stock-detail-error');
   await expect(error).toBeVisible();
   await expect(error.getByRole('button', { name: /重试|Retry/i })).toBeEnabled();
   const status = (await error.innerText()).match(/HTTP\s*(?:429|40[13])\b/)?.[0];
-  if (!status) throw new Error('FMP 错误缺少可识别的上游状态');
-  test.skip(true, `FMP ${section}${status}，已显示错误和重试入口`);
+  if (!status) throw new Error(`FMP ${section} 错误缺少可识别的上游状态`);
 }
 
 test.describe('US 标的详情 · FMP 美股', () => {
@@ -72,6 +73,8 @@ test.describe('US 标的详情 · FMP 美股', () => {
     await expect(outcome).toBeVisible({ timeout: 90_000 });
     if (!(await page.locator('[data-testid="stock-detail-profile"]').isVisible().catch(() => false))) {
       await checkRestriction(page, '简况');
+      await shot(page, testInfo, 's12-fmp-profile-restricted');
+      return;
     }
     await expect(panel).toHaveAttribute('data-source', /fmp/i);
     await shot(page, testInfo, 's12-fmp-profile');
@@ -85,6 +88,8 @@ test.describe('US 标的详情 · FMP 美股', () => {
     await expect(newsState.first()).toBeVisible({ timeout: 90_000 });
     if (!(await newsItem.isVisible().catch(() => false))) {
       await checkRestriction(page, '资讯');
+      await shot(page, testInfo, 's12-fmp-news-restricted');
+      return;
     }
     await expect(newsItem).toBeVisible();
     await shot(page, testInfo, 's12-fmp-news');

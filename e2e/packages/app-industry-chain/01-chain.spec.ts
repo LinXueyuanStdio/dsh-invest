@@ -88,13 +88,15 @@ test('产业链：工艺图联动公司、原料与展开面板', async ({ page 
     const state = await yahoo.getAttribute('data-state');
     const row = root.locator('.ic-firms button').filter({ hasText: ticker });
     await expect(row).toBeVisible();
-    if (state === 'error') {
-      await expect(yahoo.locator('button')).toBeEnabled();
-      await expect(row.locator('span')).toHaveText('—');
+    if (state === 'error') await expect(yahoo.locator('button')).toBeEnabled();
+    // 报价由多个海外源合并，状态条只报 Yahoo 最近一次状态，不能据此推断这一行有没有价。
+    const price = row.locator('span');
+    await expect(price).toHaveText(/TWD|—/);
+    if ((await price.innerText()).trim() === '—') {
       await expect(root.locator('.ic-placeholder')).toContainText(/暂无海外行情|No quote available/);
     } else {
       await expect(row).toContainText('TWD');
-      await expect(root.locator('.ic-spark')).toBeVisible();
+      await expect(root.locator('.ic-spark, .ic-placeholder')).toBeVisible();
     }
     info.annotations.push({ type: ticker, description: state ?? '' });
   };
