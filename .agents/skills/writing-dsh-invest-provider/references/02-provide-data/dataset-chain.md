@@ -53,7 +53,7 @@
 
 - Provider 独立注册 dataset 与绑定，卸载时分别撤销。应用先查现有语义，能复用就复用。
   新建场景须定义 `validate`、版本和消费页面。绑定可早于声明到达，按实现支持的版本自荐。
-- 轮询场景由宿主按版本和 `accept` 匹配，`available` 查配置，`supports` 判参数，必要时用纯函数
+- 轮询场景由宿主按版本和 `accept` 匹配，`available({ workspace })` 查本地配置，`supports({ params, workspace })` 判参数，必要时用纯函数
   `adapt` 转成场景载荷。自动模式下检查 `order`、指定源、排除源及失败预算。
   首源有可用的 last-good 时可能先返回 `stale`，测试换源要另造没有旧值的失败。
 - 原生推送用 `push: true` 和唯一的 `accept` 来源。该绑定不带 `available`、`supports` 或 `adapt`，

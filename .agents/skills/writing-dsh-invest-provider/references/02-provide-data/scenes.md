@@ -34,7 +34,7 @@ interface SceneBinding {
   readonly source: string;             // 你的 dataset id
   readonly plugin?: string;            // 诊断用包名
   readonly adapt?: (data: unknown) => unknown; // 轮询场景的纯载荷映射
-  readonly available?: () => boolean | Promise<boolean>;  // Token 配没配
+  readonly available?: (ctx?: { readonly workspace?: string }) => boolean | Promise<boolean>;
   readonly supports?: (q: { params: unknown; workspace?: string }) =>
     boolean | Promise<boolean>;        // 这组参数归不归我
 }
@@ -48,7 +48,7 @@ ctx.effect(() => ctx.invest.provideSceneBinding({
   sceneVersion: 1,                     // 本实现支持的场景版本
   source: 'acme:global',
   plugin: 'dsh-invest-provider-acme',
-  available: () => tokenConfigured(),
+  available: ctx => tokenConfigured(ctx?.workspace),
 }), 'acme:scene');
 ```
 
@@ -58,7 +58,7 @@ ctx.effect(() => ctx.invest.provideSceneBinding({
 - 候选 = 自荐 ∩ 场景的 `accept` 白名单；**`accept` 只能收紧**，写进名单但没有自荐的
   source 不会凭空出现。
 - `sceneVersion` 与场景 `version` 不等 → **静默退出候选**。只声明已验证支持的版本。
-- `available()` / `supports()` 返回 false 的候选**不进选择、不记样本**。
+- `available({ workspace })` / `supports({ params, workspace })` 返回 false 的候选**不进选择、不记样本**。
 - 候选 `source` 必须是已注册的 dataset id；只自荐、不注册 dataset 会在读时
   `not-covered`。
 
@@ -71,7 +71,7 @@ ctx.effect(() => ctx.invest.provideSceneBinding({
 |---|---|---|---|
 | `market:global` | `{ quotes: [{ id, price, change, changePct }] }` | `sina:global` | `order: ['sina:global']` |
 | `market:a-share-indices` | `{ marketStatus, quotes: [{ id, ticker, price, changePct }] }` | `tencent:index-quotes`、`eastmoney:index-quotes` | 腾讯在前 |
-| `market:index-valuation` | `{ market, index, peTtm?, … }`（可选字段有值必须是有限数） | `lixinger:index-fundamental`、`tushare:index-valuation` | 两家都带 `available()`；tushare 另有 `supports()` 只认 A 股 6 位指数 |
+| `market:index-valuation` | `{ market, index, peTtm?, … }`（可选字段有值必须是有限数） | `lixinger:index-fundamental`、`tushare:index-valuation` | 两家都带 `available`；tushare 另有 `supports()` 只认 A 股 6 位指数 |
 | `market:breadth` | `{ rising, falling, flat }` | `eastmoney:breadth` | 无 `order`，单候选 |
 | `market:crypto-top` | `{ rows: [{ id, symbol, rank, price, changePct24h }] }` | `coingecko:top-coins` | 无 `order` |
 
@@ -120,7 +120,7 @@ ctx.effect(() => ctx.invest.provideSceneBinding({
 | `upstream-error` / `rate-limited` | 真失败 | 进打分，可能熔断 |
 | `validate` 返回字符串 / 抛错 | `malformed`：载荷不符合应用契约 | 算失败 |
 
-候选非空但全部未配置或不覆盖参数时返回 `unconfigured`。页面可按场景隐藏或提示配置，并保留恢复路径。
+全部候选缺配置时返回 `unconfigured`。有已配置候选但没有一个覆盖当前参数时返回 `not-covered`。指定源时单独判断该源。页面分别提示配置与覆盖范围，并保留恢复路径。
 
 ## 5 · 界面怎么消费
 
@@ -149,7 +149,7 @@ dataset」这条规则。因此：
 
 - [ ] `sceneVersion` 对应已实现的契约，先注册声明或先注册绑定都能成为候选。
 - [ ] `source` 指向的 dataset 确实在同一个 `apply` 里注册了。
-- [ ] `available()` 只查本地配置，不发上游请求。
+- [ ] `available({ workspace })` 只查本地配置，与 dataset 读取使用同一工作区。旧核心无参调用时，不能因全局未配就排除仅工作区有密钥的候选。
 - [ ] 载荷符合应用 `validate` 的全部必填字段；可选字段有值时是有限数。
 - [ ] 轮询候选用 `supports` / `available` 区分覆盖与配置。
 - [ ] `GET /dsh-invest/scenes` 里能看到你的 dataset，`next` 或候选清单里有它。
