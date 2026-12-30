@@ -359,7 +359,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
      * control 的载荷由自己的写路径驱动（布局每次都能从文件重建），落盘没有意义；
      * journal 是事件序列，回放最后一帧只会让订阅者从中间续读。其余数据帧都记一份。
      */
-    if (source.mode !== 'control' && source.delivery !== 'journal') {
+    if (source.mode !== 'control' && source.delivery !== 'journal' && event.stale !== true) {
       options.snapshots?.put(source.key, event, source.version);
     }
     if (!source.closed && !disposed && liveSinks(source.key) === 0) armGrace(source);
@@ -703,12 +703,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     source.cancelPoll = undefined;
     source.lastRefreshAt = nowOf();
     source.lastReadAt = source.lastRefreshAt;
-    /*
-     * 先失效再读：reader 的负缓存（5s）会让「失败后立刻点重试」拿到同一条失败，
-     * 而用户点刷新要的正是重打一次上游。invalidate 按 dataset 清，所以同 dataset
-     * 其它参数的缓存也会被丢掉 —— 代价是那几张卡片下一拍重读一次，可以接受。
-     */
-    if (source.scene === undefined) options.reader.invalidate(source.dataset);
+    // 强刷只绕过当前键的缓存，保留失败回退和其他工作区的读数。
     void (async () => {
       let result: DatasetReadResult;
       try {
@@ -721,6 +716,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
             })
           : await options.reader.read(source.provider!, source.params, {
               signal: source.controller.signal,
+              force: true,
               ...(source.workspace === undefined ? {} : { workspace: source.workspace }),
             });
       } catch (error) {
@@ -873,7 +869,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
        *
        * 只在没有内存 `last` 时补：内存那份比盘上的新，覆盖它等于让数据倒退。
        */
-      if (delivery !== 'journal' && !pool.hasLast(key)) {
+      if (mode !== 'control' && delivery !== 'journal' && !pool.hasLast(key)) {
         const restored = options.snapshots?.get(key, version);
         /*
          * 落盘的那一帧一律标旧：缓存层自己会标，但「旧值不许冒充新值」是投递面

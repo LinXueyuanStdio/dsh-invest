@@ -53,6 +53,56 @@ it('counts cache hits and misses for /health', async () => {
   expect(reader.stats()).toMatchObject({ cacheHits: 1, cacheMisses: 2 });
 });
 
+it('嵌套参数换序共用在飞读取，值或工作区变化另开请求', async () => {
+  const p = makeProvider();
+  const reader = createDatasetReader({ port });
+  const args = { filter: { codes: ['a', 'b'], limit: 2 }, page: 1 };
+  const reordered = { page: 1, filter: { limit: 2, codes: ['a', 'b'] } };
+  const results = await Promise.all([
+    reader.read(p, args, { workspace: 'a' }),
+    reader.read(p, reordered, { workspace: 'a' }),
+    reader.read(p, { ...args, page: 2 }, { workspace: 'a' }),
+    reader.read(p, args, { workspace: 'b' }),
+  ]);
+  expect(p.read).toHaveBeenCalledTimes(3);
+  expect(results.map(result => result.cached === true)).toEqual([false, true, false, false]);
+  reader.dispose();
+});
+
+it('强刷失败后的负缓存期保留原时间和 stale，到期重读不复活旧正缓存', async () => {
+  let now = 1_000;
+  const read = vi.fn(async () => ({ value: now }));
+  const p = { ...makeProvider(), cacheTtlMs: 60_000, read };
+  const reader = createDatasetReader({ port, now: () => now });
+  await reader.read(p, {});
+  now += 1_000;
+  read.mockRejectedValueOnce(new Error('offline'));
+  const stale = { ok: true, data: { value: 1_000 }, asOf: 1_000, stale: true };
+  expect(await reader.read(p, {}, { force: true })).toMatchObject(stale);
+  now += 4_999;
+  expect(await reader.read(p, {})).toMatchObject({ ...stale, cached: true });
+  expect(read).toHaveBeenCalledTimes(2);
+  now += 1;
+  expect(await reader.read(p, {})).toMatchObject({ ok: true, data: { value: now }, asOf: now });
+  expect(read).toHaveBeenCalledTimes(3);
+  reader.dispose();
+});
+
+it('同名接口重挂后不合并上一代的在飞读取，旧请求晚到不覆盖新结果', async () => {
+  let finish!: (value: string) => void;
+  const first = { ...makeProvider(), read: () => new Promise<string>(resolve => { finish = resolve; }) };
+  const next = { ...makeProvider(), read: async () => 'new' };
+  const reader = createDatasetReader({ port });
+  const oldRead = reader.read(first, {});
+  reader.invalidate(first.id);
+  const newRead = reader.read(next, {});
+  finish('old');
+  expect(await newRead).toMatchObject({ ok: true, data: 'new' });
+  await oldRead;
+  expect(await reader.read(next, {})).toMatchObject({ ok: true, cached: true, data: 'new' });
+  reader.dispose();
+});
+
 it('bypasses cache for control datasets', async () => {
   const provider = makeProvider();
   // `control` 的字面量类型是 `true`；这里显式收窄，与契约一致。

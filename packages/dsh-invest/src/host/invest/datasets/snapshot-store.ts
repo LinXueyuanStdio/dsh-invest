@@ -108,6 +108,12 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** 仅 SQLITE_CORRUPT 和 SQLITE_NOTADB 允许重建，锁冲突、权限或空间问题不能移动原库。 */
+function isCorrupt(error: unknown): boolean {
+  const code = (error as { errcode?: unknown } | null)?.errcode;
+  return typeof code === 'number' && ((code & 0xff) === 11 || (code & 0xff) === 26);
+}
+
 /** 载荷里能活下来的那几段；`stale` 不写，回放时统一标旧。 */
 function frameOf(event: DatasetEvent): Record<string, unknown> {
   return {
@@ -177,23 +183,25 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
     if (!create && !existsSync(file)) return undefined;
     try {
       if (create) mkdirSync(dirname(file), { recursive: true });
-      const database = new DatabaseSync(file);
-      database.exec(PRAGMAS);
-      db = database;
-      return database;
+      db = new DatabaseSync(file);
+      db.exec(PRAGMAS);
+      return db;
     } catch (error) {
+      // PRAGMA 就可能发现坏库。Windows 上必须先释放句柄，写路径才能重建。
+      closeQuietly();
+      if (create) throw error;
       report(`打不开(${describeError(error)})`);
       return undefined;
     }
   };
 
   /** 坏库不是用户数据：改名留一份现场后重建。 */
-  const moveAside = (): void => {
+  const moveAside = (): boolean => {
     const target = `${file}.corrupt-${Date.now()}`;
     try {
       renameSync(file, target);
     } catch {
-      return;
+      return false;
     }
     for (const suffix of ['-wal', '-shm']) {
       try {
@@ -202,6 +210,7 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
         // 没有 sidecar 是常态。
       }
     }
+    return true;
   };
 
   const closeQuietly = (): void => {
@@ -225,19 +234,16 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
     database.exec(DDL_INDEX);
   };
 
-  const writeBatch = (): void => {
+  const writeBatch = (recover = true): void => {
     if (pending.size === 0) return;
-    const batch = [...pending.entries()];
-    pending.clear();
-    pendingBytes = 0;
-    let database = open(true);
-    if (database === undefined) return;
-    const at = now();
     try {
+      const database = open(true);
+      if (database === undefined) return;
+      const at = now();
       ensureSchema(database);
       database.exec('BEGIN IMMEDIATE');
       const statement = database.prepare(UPSERT);
-      for (const [key, entry] of batch) {
+      for (const [key, entry] of pending) {
         statement.run(key, entry.payload, entry.asOf, entry.savedAt, entry.version);
       }
       database.prepare('DELETE FROM dataset_snapshot WHERE saved_at < ?').run(at - maxAgeMs);
@@ -267,16 +273,18 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
       warned = false;
     } catch (error) {
       try {
-        database.exec('ROLLBACK');
+        db?.exec('ROLLBACK');
       } catch {
         // 事务可能已经因为错误自己回滚了。
       }
-      // 坏库只重建一次：下一次写会重新打开。
-      if (/malformed|not a database|corrupt/i.test(describeError(error))) {
+      if (recover && isCorrupt(error)) {
         closeQuietly();
-        moveAside();
+        if (moveAside()) return writeBatch(false);
       }
       report(`写回失败(${describeError(error)})`);
+    } finally {
+      pending.clear();
+      pendingBytes = 0;
     }
   };
 

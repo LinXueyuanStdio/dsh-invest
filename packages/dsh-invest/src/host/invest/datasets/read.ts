@@ -227,6 +227,9 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
 
   /** 写负缓存；同样有 128 条上限（每条约几十字节，但无限增长仍是泄漏）。 */
   const rememberFailure = (key: string, error: DataError, at: number): void => {
+    // 强刷可能早于 TTL 到期。已知刷新失败后，旧值只能作为 stale 回退。
+    const last = entries.get(key);
+    if (last && last.freshUntil > at) entries.set(key, { ...last, freshUntil: at });
     failures.delete(key);
     failures.set(key, { error, until: at + NEGATIVE_TTL_MS });
     while (failures.size > CACHE_MAX_ENTRIES) {
@@ -369,9 +372,8 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     const settleFailure = (code: DataErrorCode, message: string, retryAfterMs?: number): DatasetReadResult => {
       const error = dataError(code, message, { providerId: provider.id, retryAfterMs });
       // 失效之后才落定的失败不许回写：那是上一代 key 的结论。
-      if (!disposed && generationOf(provider.id) === generation) {
-        rememberFailure(key, error, nowOf());
-      }
+      if (disposed || generationOf(provider.id) !== generation) return { ok: false, error };
+      rememberFailure(key, error, nowOf());
       return fallback(key, ttl, error);
     };
 
@@ -450,6 +452,10 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     }
     for (const key of [...failures.keys()]) {
       if (datasetOfKey(key) === id) failures.delete(key);
+    }
+    // 旧请求仍对原调用者落定，新一代不能加入上一代的单飞。
+    for (const key of inFlight.keys()) {
+      if (datasetOfKey(key) === id) inFlight.delete(key);
     }
     generations.set(id, generationOf(id) + 1);
   };

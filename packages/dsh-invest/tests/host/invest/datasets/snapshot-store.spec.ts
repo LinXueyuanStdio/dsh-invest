@@ -4,7 +4,7 @@
  * 缓存是可丢的加速层：读不到最多退回骨架，写不进去最多下一帧再丢。
  */
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -96,6 +96,17 @@ describe('dataset 快照落盘', () => {
     const store = open(file());
     expect(store.get('x\0demo\0{}')).toBeUndefined();
     expect(existsSync(file())).toBe(false);
+  });
+
+  it('坏库在读路径上只算未命中，首次写回即重建并保留本批', () => {
+    const bad = 'not an SQLite database';
+    writeFileSync(file(), bad);
+    const store = open(file());
+    expect(store.get('k')).toBeUndefined();
+    expect(readFileSync(file(), 'utf8')).toBe(bad);
+    store.put('k', { data: [42], asOf: 900 }, 2);
+    store.dispose();
+    expect(open(file()).get('k', 2)).toEqual({ data: [42], asOf: 900, stale: true });
   });
 
   it('写才建库；回放的帧带 stale 并保留 source', () => {

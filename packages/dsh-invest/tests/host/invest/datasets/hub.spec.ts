@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createDatasetHub, type DatasetHubOptions } from '../../../../src/host/invest/datasets/hub.ts';
-import type { DatasetReader, DatasetReadOptions, DatasetReadResult } from '../../../../src/host/invest/datasets/read.ts';
+import { createDatasetReader, type DatasetReader, type DatasetReadOptions, type DatasetReadResult } from '../../../../src/host/invest/datasets/read.ts';
 import type { DatasetEvent, DatasetProvider } from '../../../../src/shared/invest/dataset.ts';
 import type { StreamState } from '../../../../src/shared/invest/stream.ts';
 
@@ -268,7 +268,7 @@ describe('DatasetHub', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(frames).toHaveLength(1); // 去抖到点，但 provider 地板是 20s
     expect(read).toHaveBeenCalledTimes(1);
-    expect(invalidate).not.toHaveBeenCalled(); // 缓存也要等到真正要读时再失效
+    expect(invalidate).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(4_000); // t=5s：仍然不能读
     expect(frames).toHaveLength(1);
@@ -278,7 +278,8 @@ describe('DatasetHub', () => {
     expect(frames).toHaveLength(2);
     // 刷新已经取消了同刻到期的常规轮询：这一拍只有 1 次读取，不是 2 次。
     expect(read).toHaveBeenCalledTimes(2);
-    expect(invalidate).toHaveBeenCalledWith('x:y');
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(read.mock.calls[1]?.[2]?.force).toBe(true);
 
     // 再刷一次：地板从 20s 那次读取重新算（t=40s），19 999ms 内不许动上游。
     hub.refresh(sub.key);
@@ -506,7 +507,33 @@ describe('帧的落盘快照', () => {
     hub.dispose();
   });
 
-  it('每次投递都写回；control dataset 不落盘', async () => {
+  it('强刷保留本键 last-good 和其他工作区缓存，失败回退不延长快照寿命', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    const { puts, store } = fakeStore();
+    const reader = createDatasetReader({ port: { fetchJson: async () => ({ status: 200, body: {} }) } });
+    const read = vi.fn(async () => ({ tick: Date.now() }));
+    const p = provider({ cacheTtlMs: 60_000, read });
+    const hub = makeHub(p, reader, { snapshots: store });
+    const { frames, sink } = collector();
+    await reader.read(p, {}, { workspace: 'other' });
+    const sub = await hub.subscribe('x:y', {}, 'here', sink);
+    await vi.advanceTimersByTimeAsync(0);
+    read.mockRejectedValueOnce(new Error('offline'));
+    hub.refresh(sub.key);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(frames.at(-1)).toMatchObject({ data: { tick: 1_000 }, stale: true, asOf: 1_000 });
+    expect(puts).toHaveLength(1);
+    expect((await reader.read(p, {}, { workspace: 'other' })).cached).toBe(true);
+    expect(read).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(frames.at(-1)).toEqual({ data: { tick: 11_000 }, asOf: 11_000 });
+    expect(puts).toHaveLength(2);
+    hub.dispose();
+    reader.dispose();
+  });
+
+  it('轮询成功写回，control dataset 不读写快照', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const { reader } = makeReader();
@@ -528,8 +555,10 @@ describe('帧的落盘快照', () => {
         return { stop: () => {} };
       },
     });
-    const controlHub = makeHub(control, reader, { snapshots: store });
-    await controlHub.subscribe('x:control', {}, undefined, { push: () => true });
+    const controlHub = makeHub(control, reader, { snapshots: { ...store, get: () => ({ data: 'old', asOf: 1 }) } });
+    const { sink, frames } = collector();
+    await controlHub.subscribe('x:control', {}, undefined, sink);
+    expect(frames.map(frame => frame.data)).toEqual([{ version: 1 }]);
     expect(puts).toHaveLength(1);
     controlHub.dispose();
   });
