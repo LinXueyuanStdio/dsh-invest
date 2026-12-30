@@ -105,6 +105,61 @@ describe('SceneRuntime', () => {
     harness.stats.dispose();
   });
 
+  it.each([
+    { reason: '只有一个绑定', bindings: [binding('sina:global')], excluded: [] },
+    {
+      reason: '备选未配置',
+      bindings: [binding('sina:global'), { ...binding('alt:global'), available: () => false }],
+      excluded: [],
+    },
+    {
+      reason: '备选不覆盖当前参数',
+      bindings: [binding('sina:global'), { ...binding('alt:global'), supports: () => false }],
+      excluded: [],
+    },
+    {
+      reason: '用户排除备选',
+      bindings: [binding('sina:global'), binding('alt:global')],
+      excluded: ['alt:global'],
+    },
+  ])('$reason：强刷失败只尝试一次，保留原错误且只记一次失败', async ({ bindings, excluded }) => {
+    const first = vi.fn(async () => { throw new FeedError('rate-limited', 'quota'); });
+    const other = vi.fn(async () => ({ ok: true }));
+    const harness = makeRuntime({
+      providers: [provider('sina:global', first), provider('alt:global', other)],
+      bindings,
+      excluded,
+    });
+    try {
+      const result = await harness.runtime.read('market:global', {}, { topic: 't1', force: true });
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(other).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ ok: false, error: { code: 'rate-limited', providerId: 'sina:global' } });
+      expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)).toHaveLength(1);
+    } finally {
+      harness.reader.dispose();
+      harness.stats.dispose();
+    }
+  });
+
+  it('用户排除全部候选时仍可强刷，首源失败只回退到另一源', async () => {
+    const first = vi.fn(async () => { throw new Error('down'); });
+    const other = vi.fn(async () => ({ ok: true }));
+    const harness = makeRuntime({
+      providers: [provider('sina:global', first), provider('alt:global', other)],
+      excluded: ['sina:global', 'alt:global'],
+    });
+    try {
+      const result = await harness.runtime.read('market:global', {}, { topic: 't1', force: true });
+      expect(result).toMatchObject({ ok: true, source: 'alt:global', degraded: true });
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(other).toHaveBeenCalledTimes(1);
+    } finally {
+      harness.reader.dispose();
+      harness.stats.dispose();
+    }
+  });
+
   it('首选失败时顺序回退第二个候选，两次尝试各记一条样本', async () => {
     const harness = makeRuntime({
       providers: [

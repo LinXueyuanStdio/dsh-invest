@@ -240,19 +240,14 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
     };
   });
 
-  /** 排除项；全被排除时忽略并 warn 一次。 */
+  /** 只有用户设置本身排光全部候选时，才忽略设置并 warn 一次。 */
   const exclusionOf = (
     plane: ScenePlane,
     sources: readonly SceneSourceInput[],
     workspace: string | undefined,
-    extra: readonly string[] = [],
   ): readonly string[] => {
-    const declared = new Set([
-      ...(options.excludedOf?.(workspace, plane.id) ?? []),
-      ...extra,
-    ]);
-    const remaining = sources.filter((source) => !declared.has(source.source));
-    if (remaining.length === 0) {
+    const declared = options.excludedOf?.(workspace, plane.id) ?? [];
+    if (sources.every(({ source }) => declared.includes(source))) {
       const key = [workspace ?? '', plane.id].join('\u0000');
       if (!warnedAllExcluded.has(key)) {
         warnedAllExcluded.add(key);
@@ -260,7 +255,7 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
       }
       return [];
     }
-    return [...declared];
+    return declared;
   };
 
   /** 选中的理由要能被诊断读出。 */
@@ -299,11 +294,14 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
       };
     }
     const now = nowOf();
-    const excluded = exclusionOf(plane, sources, chooseOptions.workspace, chooseOptions.exclude ?? []);
+    const excluded = exclusionOf(plane, sources, chooseOptions.workspace);
+    // 回退只在未尝试的源中选。耗尽时返回 undefined，由运行时保留首次错误。
+    const attempted = chooseOptions.exclude;
+    const candidates = attempted ? sources.filter(({ source }) => !attempted.includes(source)) : sources;
     const budgetMs = plane.budgetMs ?? DEFAULT_SCENE_BUDGET_MS;
     const incumbent = incumbents.get(chooseOptions.topic);
     const pinned = options.pinnedOf?.(chooseOptions.workspace, plane.id);
-    const decision = select(inputsOf(plane, sources, now), {
+    const decision = select(inputsOf(plane, candidates, now), {
       now,
       budgetMs,
       excluded,
