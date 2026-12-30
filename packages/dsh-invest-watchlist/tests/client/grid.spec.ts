@@ -616,7 +616,7 @@ describe('默认显隐', () => {
     expect(resolved.filter((column) => column.visible)).toHaveLength(5);
     expect(kinds(resolved.filter((column) => !column.visible))).toEqual(['pct', 'chg', 'turnover', 'vr', 'funding']);
     expect(kinds(resolved.filter((column) => column.visible)))
-      .toEqual(['name', 'price', 'amount', 'spark', 'status']);
+      .toEqual(['name', 'spark', 'price', 'amount', 'status']);
   });
 
   it('显式 view 优先于默认值', () => {
@@ -627,6 +627,7 @@ describe('默认显隐', () => {
         { id: 'dsh-invest-watchlist:name', order: 1, width: 148, visible: false },
       ],
     });
+    expect(kinds(resolved).slice(0, 2)).toEqual(['amount', 'name']);
     const byId = new Map(resolved.map((column) => [column.contribution.id, column.visible]));
     expect(byId.get('dsh-invest-watchlist:amount')).toBe(true);
     expect(byId.get('dsh-invest-watchlist:name')).toBe(false);

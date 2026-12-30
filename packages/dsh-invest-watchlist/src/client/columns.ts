@@ -39,10 +39,10 @@ const BUILT_IN_PREFIX = 'dsh-invest-watchlist:';
 /** 内建列的短名(视图/排序里仍用它,兼容旧文档)。 */
 export const BUILT_IN_KINDS = [
   'name',
+  'spark',
   'price',
   'amount',
   'pct',
-  'spark',
   'chg',
   'turnover',
   'vr',
@@ -184,11 +184,11 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
       category: 'symbol',
       cell: ({ item, quote }) => displayNameOf(item, quote).name,
     },
+    cellText('spark', () => '', 84, 'right', ['spark'], 'trend'),
     // 价格列合并了涨幅:订阅必须同时请求 pct,否则价格格读不到涨跌幅。
     cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92, 'right', ['price', 'pct'], undefined, 'column.quote'),
     cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 92, 'right', ['amount']),
     cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 72, 'right', ['pct']),
-    cellText('spark', () => '', 84, 'right', ['spark'], 'trend'),
     cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 80, 'right', ['chg']),
     cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 72, 'right', ['turnover']),
     cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 68, 'right', ['vr']),

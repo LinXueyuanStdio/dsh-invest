@@ -2113,12 +2113,12 @@ describe('窄表面的列与横向滚动', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(400); });
     const narrow = columnIds(view);
-    // 默认可见:name/price/amount/spark/status —— pct 已合并进 price 列。
+    // 涨幅已合并进 price 列。
     expect(narrow).toEqual([
       'dsh-invest-watchlist:name',
+      'dsh-invest-watchlist:spark',
       'dsh-invest-watchlist:price',
       'dsh-invest-watchlist:amount',
-      'dsh-invest-watchlist:spark',
       'dsh-invest-watchlist:status',
     ]);
     await flush(() => { resize.resize(500); });
