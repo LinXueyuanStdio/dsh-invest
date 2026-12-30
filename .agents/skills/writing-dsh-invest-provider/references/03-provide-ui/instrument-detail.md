@@ -103,12 +103,10 @@ export function apply(ctx: ClientCtx): void {
    `subscribe` / `book?`。⚠️ 详情端的实现里 `symbols()` 恒 `[]`、`symbolInfo()` 恒
    `undefined`、`capabilities()` 固定 `{enumerate:false,stream:true,symbolInfo:false}`；
    `book` 只在 mux 端口存在时可用。
-2. **`invest.data`**：dataset / scene 的**推送**（闭包进来）。东财「分时」就是订阅自己的
-   dataset，而不是拉 bars。
+2. **`invest.data.scene`**：由入口传入，按场景和参数读快照、订阅及退订。
 3. **`ctx.sections`**：只读核心已经取好的资讯/公告/简况，不要再请求一遍。
 
-**没有「tab 专属取数面」**。要展示一份 JSON 卡片，正路是先注册 dataset，再在 tab 里订阅它
-（`<skill_dir>/references/02-provide-data/datasets.md`）；要 K 线就用 `ctx.market`。
+JSON 卡片按[全链路规范](../02-provide-data/dataset-chain.md)注册 dataset、绑定场景，tab 仅订阅场景。K 线用 `ctx.market`。
 
 ## 4 · 模板（什么时候需要自己注册）
 

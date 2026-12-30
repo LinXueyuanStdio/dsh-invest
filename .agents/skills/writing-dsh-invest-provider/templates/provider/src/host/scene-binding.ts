@@ -1,51 +1,15 @@
 /**
- * 场景自荐的样例：给**应用插件声明的槽位**当候选。
- *
- * 接线：`ctx.inject(['invest'], (injected) => { … bindScene(seam, …) … })`，
- * 返回值交给 `ctx.effect`。
- *
- * 配套首页示例：应用先用 provideScene 声明 __slug__:hot-stocks 并校验 { market, rows }，
- * provider 注册 hotListDataset() 后再调用
- * bindScene(seam, '__slug__:hot-stocks', '__slug__:hot-list', 'dsh-invest-provider-__slug__')。
- *
- * 三个要点：`sceneVersion` 从 `ctx.invest.scenes()` 读回，不抄常量；`source` 必须是
- * 已注册的 dataset id；「这组参数不归我 / Key 没配」用中性码，不要用 `upstream-error`。
+ * 业务场景绑定。应用声明 __slug__:hot-stocks 第 1 版，校验 { market, rows }。
+ * 声明和绑定可按任意顺序加载。只声明本包支持的版本，不依赖启动时的 scenes() 快照。
  */
-import type { SceneBinding, SceneInfo } from 'dsh-invest';
+import type { SceneBinding } from 'dsh-invest';
 
-/** 本文件用到的最小切面；真实包用 `InvestHostCtx`。 */
 interface SceneSeam {
-  scenes?(): readonly SceneInfo[];
-  provideSceneBinding(binding: SceneBinding): (() => void) | void;
+  provideSceneBinding?(binding: SceneBinding): (() => void) | void;
 }
 
-/**
- * 把我的 dataset 自荐给一个场景。
- * @param seam - `ctx.invest` 上与本文件有关的两面。
- * @param sceneId - 应用声明的场景 id（以行情页的 `market:global` 为例）。
- * @param source - 我的 dataset id。
- * @param plugin - 包名，只用于诊断。
- * @param available - 凭据配没配；每次读之前现问，别在这里发上游请求。
- * @returns 撤销函数；场景不存在或宿主太旧时是空函数。
- */
-export function bindScene(
-  seam: SceneSeam,
-  sceneId: string,
-  source: string,
-  plugin: string,
-  available?: () => boolean,
-): () => void {
-  const scene = seam.scenes?.().find((one) => one.id === sceneId);
-  // 应用没装 / 没声明这个槽位：静默缺席，不是错误。
-  if (scene === undefined) return () => undefined;
-
-  const binding: SceneBinding = {
-    scene: scene.id,
-    sceneVersion: scene.version,
-    source,
-    plugin,
-    ...(available === undefined ? {} : { available }),
-  };
-  const dispose = seam.provideSceneBinding(binding);
-  return typeof dispose === 'function' ? dispose : () => undefined;
+/** 由 ctx.effect 托管。按需在 binding 中提供 available、supports 或纯函数 adapt。 */
+export function bindScene(seam: SceneSeam, binding: SceneBinding): () => void {
+  const dispose = seam.provideSceneBinding?.(binding);
+  return typeof dispose === 'function' ? dispose : () => {};
 }

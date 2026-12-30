@@ -1,5 +1,7 @@
 # 模板：一个能跑起来的 provider
 
+使用 dataset 或 scene 示例时，先读[全链路规范](../references/02-provide-data/dataset-chain.md)，按[宿主示例](provider/src/host/README.md)接入共享限流入口，并按[强制清单 D1–D9](../references/10-checklists/06-dataset-and-config.md)验收。模板不预设上游额度。
+
 `provider/` 是一个需要替换占位符并补齐随包文件的最小包：host 单入口、
 一份带 history 切面的 manifest、一致性用例，以及构建与打包自检。把它复制到技能目录
 之外，改成你的包：

@@ -39,7 +39,7 @@ dsh-invest 的界面是**拼出来的**：核心提供工作台外壳与服务�
 | 这一只标的的更多信息 | 详情页 tab（`instrumentDetail.slots`） | 自己再造一个详情面板 |
 | 一个跨标的、跨会话的完整功能 | 一级页面（`nav.register`） | 塞进详情页 tab |
 | 从某张卡片点开的一页 | 页面栈（`pages.register` + `open`），卡片 `target.kind:'stack'` | 一级页面（会把左栏导航撑长） |
-| 一张固定卡片 | 首页：own dataset + 卡片注册表；行情页：scene 自荐 | 在别人的 app 里硬塞组件 |
+| 一张固定卡片 | 业务走 scene 绑定，首页还需卡片注册表和组件 | 在别人的 app 里硬塞组件 |
 | 自选表里的一列/一个动作 | `watchlist.registerColumn` / `registerRowAction` | 复制一份自选表 |
 | 图表里的东西 | `invest.chart.*` | 在图表容器外面画 |
 | 执行会话里的读视图 | 执行会话页签 | 往会话里加轮询（正文只读快照） |
@@ -89,6 +89,7 @@ book?(query, onBook, onError?): (() => void) | undefined   // 只有详情端有
 ```
 
 `invest.data`：
+涉及业务数据先读[全链路规范](../02-provide-data/dataset-chain.md)，交付前完成[强制验收 D1–D9](../10-checklists/06-dataset-and-config.md)。
 业务订阅用 `data.scene.subscribe(sceneId, params, onData, onError?, onStatus?)`，刷新和快照也走
 `data.scene`。`data.subscribe` 只接首页的布局和榜单控制数据。
 

@@ -1,6 +1,6 @@
 ---
 name: writing-dsh-invest-provider
-description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provider 准入、VenueManifest、行情和交易切面、dataset 与 scene、凭据、Agent 动作、首页卡片、详情页、图表扩展、打包及验证。
+description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provider 准入、VenueManifest、行情和交易切面、dataset 接入、scene 选源、主动限流、SQLite 与 IndexedDB 缓存验收、凭据、Agent 动作、首页卡片、详情页、图表扩展、打包及验证。
 ---
 
 # 写一个 dsh-invest 插件
@@ -11,6 +11,15 @@ description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provid
 画好的界面里加东西。你的包是一个普通 npm 包：依赖已安装的 `dsh-invest`，不读核心源码。
 
 技能按**两个常用大场景**组织，其余面在路由表里。
+
+## 涉及 dataset 或 scene 时必做
+
+新增、修改、评审或排查 dataset、场景绑定及其业务页面时，先读
+[全链路接入规范](references/02-provide-data/dataset-chain.md)，再按
+[强制验收清单](references/10-checklists/06-dataset-and-config.md) §1–2 逐项记录证据。
+从页面或模板进入也适用。开工前列出上游配额、dataset、scene、消费页面和各自负责人。
+交付前核对主动限流、宿主 SQLite、选源、前端 IndexedDB 和页面恢复。核心接管的能力要验证，
+不重复实现。未验证项写明阻塞原因，不得标为通过。
 
 ## 两个大场景
 
@@ -46,7 +55,7 @@ description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provid
 | manifest：字段、8 个切面、caps、校验全集 | `<skill_dir>/references/02-provide-data/venue-manifest.md` |
 | K 线：分页、时间戳、空页、catalog、lake | `<skill_dir>/references/02-provide-data/bars.md` |
 | 详情、批量报价、快照、推送（含盘口与私有流） | `<skill_dir>/references/02-provide-data/detail-quote-stream.md` |
-| 榜单/资金流/任意 JSON；给首页卡片供数 | `<skill_dir>/references/02-provide-data/datasets.md` |
+| 榜单/资金流/任意 JSON；给首页卡片供数 | [全链路接入规范](references/02-provide-data/dataset-chain.md) → [dataset 契约](references/02-provide-data/datasets.md) |
 | 应用声明的语义槽位（行情页卡片） | `<skill_dir>/references/02-provide-data/scenes.md` |
 | 执行面：账户、下单、adapter、模拟/实盘 | `<skill_dir>/references/02-provide-data/execution.md` |
 | 让用户填 API Key；自己读写凭据 | `<skill_dir>/references/05-config-credentials.md` |
@@ -93,9 +102,9 @@ description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provid
     `provideScene`、`providerConfigPanels`…）用 `typeof` 探测。没有这个能力就少一个功能，
     不是整页起不来。
 11. **数据 ≠ 界面**：注册了数据不等于界面上出现。首页卡片要**两半**（host 元数据 + client
-    组件）；行情页卡片要 **scene binding** 且版本相等；详情只消费 `detail` 切面。
+    组件）。前端业务数据统一订阅 scene，单源、动态首页卡片和宿主聚合的详情也要有匹配版本的绑定。
     各自的断点见 `<skill_dir>/references/02-provide-data/README.md` §3。
-12. **验证到「看得见图」**：`describeVenue` → 对应测试与构建 → 装进 profile 的真实页面，
+12. **按改动面验证**。venue 跑 `describeVenue`，dataset 和 scene 走 D1–D9，页面功能装入 profile，
     且验收必须断言真实数据（`bars.length > 1`、盘口有档、`quote.rows.length > 0`、卡片里有数）。
     只断言 200 会放过「1 根 K 线」「空盘口」「自选一行价格都没有」。
 13. **新增 provider 要由数据所有者直接发布**。官网文件、接口、表单后端和发布页内的结构化数据均可。
@@ -114,7 +123,7 @@ description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provid
 ## 完成前
 
 ```bash
-# 1) 一致性套件先过（不用接宿主）
+# 1) 改动 venue 时验证一致性。dataset / scene 按强制清单跑对应的定向用例
 pnpm exec vitest run tests/conformance.spec.ts
 
 # 2) 在目标包内按改动执行。仓库内小改只跑相关用例

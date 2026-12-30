@@ -40,6 +40,8 @@ book?(query, onBook, onError?): (() => void) | undefined
 
 ## 3 · `invest.data`（dataset / scene 推送）
 
+业务页面按[全链路规范](../02-provide-data/dataset-chain.md)接入，完成[强制验收](../10-checklists/06-dataset-and-config.md)，重点核对 D5–D9。
+
 ```ts
 const off = data.scene.subscribe(sceneId, params, onData, onError, onStatus);
 data.scene.refresh(sceneId, params);
@@ -50,7 +52,7 @@ const last = data.scene.peek(sceneId, params);
   「自己拉一次」之间分叉，前端轮询会以第二种形态长回来，随之而来的是第二套缓存与重试。
 - `params` 缺省 / `null` / `{}` 是**同一份身份**；键序不同也算同一份。
 - `onStatus` 注册时立即回调一次；退订幂等。
-- 帧字段：`data` / `asOf` / `stale?`（上游这次没刷新成功，这是 last-good）/
+- 帧字段：`data` / `asOf` / `stale?`（失败回退或持久化快照回放）/
   `source?` / `degraded?`（后两者只有 scene 路径有）。
 - `data.subscribe`、`data.refresh` 和 `data.peek` 仅用于首页控制数据
   `dsh-invest-home:layout`、`dsh-invest-home:rankings`。业务读取走 [场景](../02-provide-data/scenes.md)。
@@ -102,14 +104,15 @@ type DatasetState<T> =
 
 1. **只订阅一次**：退订句柄在卸载时调用；`retry` 换一个 nonce **重新订阅**，不要在旧句柄上
    反复 `refresh`（down 之后刷新不一定能复活）。
-2. **先吃快照**：先看 store 里这一帧，再看缓存里的上一帧 —— 重开页面第一次渲染就该有
-   数据，不能先闪骨架。缓存帧标 `cached + stale`，第一帧推送到了就覆盖。
+2. **先读同一场景的快照**：`data.scene.peek` 先查内存，再查 IndexedDB 镜像。立即订阅，
+   未命中时在 `data.ready?.()` 完成后重查。只给未收到新帧、身份没变且仍挂载的组件补首帧。
+   页面可标 `cached`，持久化回放带 `stale`。第一帧也可能来自宿主 SQLite，按帧判断新鲜度。
 3. **没有帧要说出来**：10–12s 没收到第一帧就转 `error` 并给 `retry`；**订阅不拆**，
    下一帧到达时自己恢复。
 4. **旧数据不抹掉**：已经有数据时断线/失败只把画面标旧（`stale`），不要换成错误卡。
    **不许把旧的说成新的**：要么显示「更新于 …」，要么标灰。
 5. **不可见就退订**：`active` / `visible` 为假时立刻释放；可见时按「节奏 + 作用域 + ids」重订。
-6. **不自己轮询、不读 HTTP 取数**（有推送面时）：唯一的 HTTP 是缓存快照的读写。
+6. **业务数据只走 `data.scene`**。不发 HTTP 拉快照，不直读 dataset 缓存，不在前端选源或自行轮询。
 7. **`unconfigured` 要能自己恢复**：隔一会儿重订阅（market 是 5s），用户补完 Key 后无需刷新。
 
 ## 7 · 三条禁令

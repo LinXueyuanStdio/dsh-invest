@@ -1,20 +1,18 @@
 /**
- * dataset 的样例：一份命名、参数化的 JSON 读取。
- *
- * 接线：`ctx.effect(() => ctx.invest.provideDataset(hotListDataset()), 'acme:dataset')`。
- * 首页卡片要用它时，卡片元数据里写 `dataset: { id: '__slug__:hot-list', scene: '__slug__:hot-stocks' }`；
- * 行情页的固定槽位不要用 dataset，用 scene（见 `scene-binding.ts`）。
- *
- * 三条最容易写错的：
- * 参数是身份的一部分（换参数 = 另一次上游读取）；载荷要可序列化且 ≤ 512 KiB；
- * 参数名用用户会写的词（`ticker` / `date` / `limit`），不要用上游字段名。
+ * 热度榜读取样例。注册 hotListDataset(pacedFetch)，再按 scene-binding.ts 绑定业务场景。
+ * 动态首页卡片还需注册元数据和组件。接入前按全链路规范确定配额，交付前核对 D1–D9。
  */
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
 
-/** TODO: 换成本包的包名（`/provider-status` 按它归属）。 */
-const PLUGIN = 'dsh-invest-provider-__slug__';
+/**
+ * 本包实现并跨接口共享。按实际额度排队，响应 ctx.signal，获准后走 ctx.port.fetchJson。
+ * 在释放名额前处理 429 等频控响应，进入共享冷却。拒绝或等待超限抛 code: 'rate-limited'。
+ */
+export type PacedFetch = (
+  ctx: DatasetReadContext,
+  url: string,
+) => ReturnType<DatasetReadContext['port']['fetchJson']>;
 
-/** 上游一行 → 载荷行；形状由你自己定，前端按它渲染。 */
 interface HotRow {
   readonly ticker: string;
   readonly name: string;
@@ -22,52 +20,49 @@ interface HotRow {
 }
 
 function rowsOf(body: unknown): HotRow[] {
-  const list = Array.isArray((body as { rows?: unknown }).rows) ? (body as { rows: unknown[] }).rows : [];
-  return list.flatMap((raw) => {
-    if (typeof raw !== 'object' || raw === null) return [];
+  const rows = (body as { rows?: unknown } | null)?.rows;
+  if (!Array.isArray(rows)) throw new Error('Invalid hot list');
+  // 空榜合法，缺字段或畸形行不能伪装成空榜进入缓存。
+  return rows.map((raw: unknown) => {
+    if (typeof raw !== 'object' || raw === null) throw new Error('Invalid hot row');
     const row = raw as Record<string, unknown>;
     const ticker = row['code'];
     const name = row['name'];
     const changePct = row['pct'];
-    if (typeof ticker !== 'string' || typeof name !== 'string' || typeof changePct !== 'number') return [];
-    return [{ ticker, name, changePct }];
+    if (typeof ticker !== 'string' || !ticker.trim() || typeof name !== 'string'
+      || typeof changePct !== 'number' || !Number.isFinite(changePct)) {
+      throw new Error('Invalid hot row');
+    }
+    return { ticker, name, changePct };
   });
 }
 
-/** 热度榜 dataset。 */
-export function hotListDataset(): DatasetProvider {
+/** 替换真实端点、刷新周期、参数边界与上游字段。 */
+export function hotListDataset(pacedFetch: PacedFetch): DatasetProvider {
   return {
     id: '__slug__:hot-list',
-    plugin: PLUGIN,
+    plugin: 'dsh-invest-provider-__slug__',
     title: { zh: '__display_zh__ 热度榜', en: '__display_en__ hot list' },
     description: { zh: '按成交额排序', en: 'Ranked by turnover' },
-    // 只进目录、给 agent/调用方看；核心不解释参数语义。
+    // 单个订阅节奏与读缓存新鲜期。总配额由 pacedFetch 控制。
+    minIntervalMs: 60_000,
+    cacheTtlMs: 60_000,
     params: {
       market: { type: 'string', description: 'cn | hk | us' },
-      limit: { type: 'number', description: '行数，缺省 20' },
+      limit: { type: 'number', description: '行数，1–100，缺省 20' },
     },
-    async read(ctx: DatasetReadContext): Promise<unknown> {
-      const market = typeof ctx.params['market'] === 'string' ? ctx.params['market'] : 'cn';
-      const limit = typeof ctx.params['limit'] === 'number' ? ctx.params['limit'] : 20;
-      // 控制字符与换行不要拼进 URL。
-      if (!/^[a-z]{2}$/.test(market)) throw Object.assign(new Error('bad market'), { code: 'bad-args' });
-
-      // TODO: 换成真实端点。代理、UA、超时与重定向归核心的 EgressPort。
+    async read(ctx) {
+      const { market = 'cn', limit = 20 } = ctx.params;
+      if (typeof market !== 'string' || !['cn', 'hk', 'us'].includes(market)
+        || typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw Object.assign(new Error('Invalid market or limit'), { code: 'bad-args' });
+      }
       const url = `https://api.example.com/hot?market=${market}&limit=${String(limit)}`;
-      const { status, body } = await ctx.port.fetchJson(url);
-      if (status === 429) throw Object.assign(new Error('rate limited'), { code: 'rate-limited' });
-      if (status !== 200) throw Object.assign(new Error(`HTTP ${status}`), { code: 'upstream-error' });
-
-      const rows = rowsOf(body);
-      // 空数组是合法结果（今天没有数据），不要抛。
-      return { market, rows };
+      const { status, body } = await pacedFetch(ctx, url);
+      if (status === 429) throw Object.assign(new Error('Rate limited'), { code: 'rate-limited' });
+      if (status !== 200) throw new Error(`HTTP ${status}`);
+      return { market, rows: rowsOf(body) };
     },
-    classifyError(error: unknown) {
-      const message = String(error);
-      if (/rate limited/.test(message)) return 'rate-limited';
-      // 401/403 通常是 Key 没配：给 unconfigured，界面据此提示而不是一直重试。
-      if (/HTTP 40[13]/.test(message)) return 'unconfigured';
-      return 'upstream-error';
-    },
+    // Reader 识别结构化 code。仅在有额外协议错误时补 classifyError，未知值返回 undefined。
   };
 }

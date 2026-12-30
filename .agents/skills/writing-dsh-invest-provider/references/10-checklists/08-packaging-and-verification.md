@@ -1,5 +1,7 @@
 # 08 · 打包、装进 DSH 与验证
 
+- [ ] **P0** 涉及 dataset、scene 或业务消费页面时，附上[强制验收 D1–D9](06-dataset-and-config.md)的逐项结果和证据。
+
 适用：每个包，交付前。这里回答「用户装得上吗、我怎么证明」。
 
 背景与模板见 `<skill_dir>/references/04-package.md` 与
@@ -50,16 +52,18 @@
 
 ## 4 · 测试层
 
-- [ ] **P0** `tests/conformance.spec.ts`：`describeVenue` 的一致性检查全绿（按模板填写的
+- [ ] **P0** 涉及 venue 时，`tests/conformance.spec.ts`：`describeVenue` 的一致性检查全绿（按模板填写的
   循环）。
 - [ ] **P0** `tests/index.spec.ts`：apply 注册/撤销；假 ctx 不抛。
-- [ ] **P0** 切面测试：列序、时区（日线 UTC / 分钟 DST）、空页、分页 tail、limit 夹紧、
+- [ ] **P0** 涉及对应切面时测试：列序、时区（日线 UTC / 分钟 DST）、空页、分页 tail、limit 夹紧、
   错误分类、目录分页与去重；有 `quote` 时再测「未覆盖的目标进 `missing`，不抛整批」。
 - [ ] **P1** 湖（如有）：空页、未收盘不入湖、日历、限速以驱动为准。
 - [ ] **P1** 客户端半（如有）：`entrySeated` 去重、`visible === false` 停轮询。
 - [ ] **P0** 所有网络用 stub `fetchJson`；测试不联网、不读真实凭据。
 
 ## 5 · 真实页面层
+
+前三项适用于 K 线接入。dataset 页面按 [D5–D9](06-dataset-and-config.md) 验证。
 
 - [ ] **P0** 装进 profile 后，打开投资面板：目录非空 → 在选择器里点中 → 真的发出
   `/router/history`（或 `/data/:venue/bars`）→ HTTP 200。
@@ -75,16 +79,15 @@
 ## 6 · 命令
 
 ```bash
-# 1) 一致性套件（不用接宿主）
-pnpm exec vitest run tests/conformance.spec.ts
+# 1) 只跑本次涉及的测试文件。改动 venue 时包含 tests/conformance.spec.ts
+pnpm exec vitest run <相关测试文件>
 
-# 2) 包内「完成」的判据
-pnpm run check:all
-#   = build → typecheck → node --check lib/index.js → verify:pack → vitest
-#   有客户端半的包在 node --check 之后多一环 verify
+# 2) 在目标包内检查构建和类型
+pnpm run build
+pnpm run typecheck
 
-# 3) 迭代时只跑自己那部分（不要跑全量 test）
-pnpm exec vitest run tests/facets.spec.ts
+# 3) 打包交付时再验证包内容
+pnpm run verify:pack
 
 # 4) 装进 profile 后重启 DSH（host 改动必须重启；浏览器半刷新页面即可）
 dsh plugin --profile web add .

@@ -83,8 +83,13 @@
 
 ## 6 · dataset / 场景 / 配置 / 凭据
 
+按[全链路规范](02-provide-data/dataset-chain.md)分层隔离问题，修复后复核[强制验收 D1–D9](10-checklists/06-dataset-and-config.md)。
+
 | 症状 | 先查 |
 |---|---|
+| 首屏没旧值 | 单独验证 `data.ready` 后 `scene.peek` 的 IndexedDB 回放，再用空浏览器验证宿主 SQLite。核对参数、版本、载荷大小与写回时机 |
+| 多张卡片一起打开就限流 | 聚合相同配额域下所有参数、分页和重试的出站次数，检查共享队列与冷却 |
+| 首选失败但未切源 | 查首源是否返回 `stale`、模式、预算、pin、exclude 和第二候选覆盖条件 |
 | 榜单卡片不刷新 | `/health.datasets`（注册了几个、hub 挂着几个 topic）；`minIntervalMs` 被地板抬到 5000 |
 | `provideDataset` 抛 | id 形状（`<plugin>:<local>`）；同 id 已注册 |
 | 页面拿不到数据但 HTTP 能读 | 页面只走 `data.scene.subscribe`（WS），不读 HTTP；看 `features.includes('datasets')` |

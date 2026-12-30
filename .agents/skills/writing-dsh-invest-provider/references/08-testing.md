@@ -1,17 +1,19 @@
 # 08 · 测试与验证
 
+**Dataset / scene** 按[强制验收 D1–D9](10-checklists/06-dataset-and-config.md)准备夹具和页面证据。`describeVenue` 只覆盖 venue，纯 dataset 包无需造 manifest。仓库内小改只跑相关用例。
+
 三层，各回答一个问题，**别把断言放错层**：
 
 | 层 | 命令 | 回答 |
 |---|---|---|
 | 一致性套件（纯数据） | `pnpm exec vitest run tests/conformance.spec.ts` | **manifest 合法吗** |
-| 包内单测 | `pnpm exec vitest run` | **切面的行为对不对**（URL、解析、分页、分类器、报价 missing） |
+| 包内单测 | `pnpm exec vitest run <相关测试文件>` | **切面的行为对不对**（URL、解析、分页、分类器、报价 missing） |
 | 真实页面 | 装进 profile + 打开投资面板 | **用户能不能看见它** |
 
 > 独立 provider 包只有一个 node project；没有 jsdom 就不需要第二个 project。`dsh-invest`
 > 的 `identity` 与 `testing` 是已发布的值入口，测试里直接 import，不需要 alias。
 
-## 1 · 第一份测试一定是一致性套件
+## 1 · 改动 venue 时先验证一致性
 
 ```ts
 import { describe, it } from 'vitest';

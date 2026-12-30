@@ -273,8 +273,8 @@ ctx.effect(() => ctx.slots.inject(SLOT, () => ctx.slots.register({
 - **显式声明场景**：`dataset` 写 `{ id, scene, params, sceneParams }`，只有场景有可用候选时才有 `resolved`。
   下游新榜的宿主元数据用 `ctx.investHomeRankings.register({ id, category,
   label, itemsPath, dataset, order? })`，客户端条目照旧走席位。
-- **缓存自动做**：首页按解析后的 identity + 规范化参数把每一帧写宿主 SQLite；打开/
-  切换先画缓存。插件不要在面板里再读缓存或轮询。
+- **缓存分两端**。首页容器按解析后的场景与参数读 `data.scene.peek` 并订阅。浏览器核心维护内存与 IndexedDB，
+  宿主 Hub 另存 SQLite 快照。组件只渲染状态，不另建缓存或轮询。见[全链路规范](../02-provide-data/dataset-chain.md)。
 - 完整描述符见 `dsh-invest-home/client/service` 里与排行相关的类型。
 ## 5 · 整页替换一个面
 

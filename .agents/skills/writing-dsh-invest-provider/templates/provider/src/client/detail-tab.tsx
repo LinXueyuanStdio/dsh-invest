@@ -53,6 +53,6 @@ function FundFlow({ ctx }: { readonly ctx: DetailContext }): ReactElement {
   const price = ctx.quote?.price;
   return createElement('div', null,
     createElement('p', null, price === undefined ? '等待报价…' : `现价 ${price}`),
-    createElement('p', null, '这里换成自己的 dataset 订阅，或用 ctx.market.bars({ … }) 画图'),
+    createElement('p', null, '这里换成自己的 data.scene 订阅，或用 ctx.market.bars({ … }) 画图'),
   );
 }

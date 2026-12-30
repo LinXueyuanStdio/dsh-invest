@@ -25,7 +25,7 @@
 | 自选「添加标的」的候选 | manifest `snapshot` | `<skill_dir>/references/02-provide-data/detail-quote-stream.md` §3 | binance / polymarket |
 | 实时推送 | manifest `stream` | `<skill_dir>/references/02-provide-data/detail-quote-stream.md` §4 | binance / ccxt |
 | 账户、下单、持仓、模拟盘 | manifest `execution` + `adapter` | `<skill_dir>/references/02-provide-data/execution.md` | binance / longbridge |
-| 榜单、资金流、任意 JSON | **dataset** | `<skill_dir>/references/02-provide-data/datasets.md` | ths / sina / eastmoney |
+| 榜单、资金流、任意 JSON | **dataset，业务页面经 scene 消费** | [全链路规范](02-provide-data/dataset-chain.md) | ths / sina / eastmoney |
 | 给行情页的固定卡片供数 | **dataset + scene binding** | `<skill_dir>/references/02-provide-data/scenes.md` | sina / tencent / eastmoney |
 | 用户要填 API Key 或开关 | **providerConfig** | `<skill_dir>/references/05-config-credentials.md` | binance / fmp |
 | 你的源要取密钥 | `credentialStore` / `credentials` | `<skill_dir>/references/05-config-credentials.md` §3 | fmp / longbridge |
@@ -64,7 +64,7 @@ viben = 没有 venue（宿主路由 + 首页 tab + 客户端半）。
 | 自选要一批报价 | 给每只标的开一份 dataset | 注册 `quote` 切面（一次一批），未覆盖的放 `missing` |
 | 只有一张榜单 | 造一个假 venue 塞 `catalog` | 用 dataset —— 榜单没有 symbol/timeframe 轴 |
 | 想让行情页的卡片用你的数据 | 只注册 dataset | 卡片读的是 scene；还要 `provideSceneBinding` |
-| 想让首页卡片出现 | 只注册 dataset | 还要 `investHomeCards.register` + 客户端组件（两半） |
+| 想让首页卡片出现 | 只注册 dataset | 动态卡片还要场景绑定、`investHomeCards.register` + 客户端组件（两半） |
 | 想给行情页/资产页加一块 | 找它们的注册面 | 没有。给已有卡片供数，或新开一级页面 |
 | 想动态改周期/市场 | 改 manifest 对象再指望生效 | manifest 是快照；用 `handle.replace(m)`，且只在 caps 真变了时 |
 | 在 caps 里读设置 | 闭包 settings 进 `caps` | caps 是注册期数据；运行时可变的值放进 facet 内部读 |
