@@ -32,9 +32,10 @@ import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
-  mounted?.unmount();
+  // 首页卸载后，搜索弹窗在微任务里拆除独立的 React 根和 portal。
+  await flush(() => { mounted?.unmount(); });
   mounted = undefined;
   document.body.innerHTML = '';
 });
