@@ -112,7 +112,8 @@ export function dateParam(
 ): string | undefined {
   const value = textParam(params, key, { required: options.required === true, maxLength: 10 });
   if (value === undefined) return undefined;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))
+    || new Date(value).toISOString().slice(0, 10) !== value) {
     throw new DatasetError('bad-args', `${key} 必须是 YYYY-MM-DD`);
   }
   return value;
@@ -168,11 +169,11 @@ function validEnvelope(id: string, body: unknown): boolean {
     case 'massive:fx-last-quote':
     case 'massive:crypto-last-trade': return isRecord(body.last);
   }
-  if (id.endsWith('-movers')) return Array.isArray(body.tickers);
+  if (id.endsWith('-movers')) return Array.isArray(body.tickers) && body.tickers.every(isRecord);
   if (body.results === undefined) {
     return (body.status === 'OK' || body.status === 'DELAYED') && (body.count === 0 || body.resultsCount === 0);
   }
-  return Array.isArray(body.results) || isRecord(body.results);
+  return Array.isArray(body.results) ? body.results.every(isRecord) : isRecord(body.results);
 }
 
 /**

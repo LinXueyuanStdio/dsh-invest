@@ -109,6 +109,9 @@ async function fetchData(port: EgressPort, url: string, key: string, gate: RateG
     if (business.code === '429') gate.coolDown();
     throw errorOfBusinessCode(business.code, business.message);
   }
+  if (response.status === 401 || response.status === 403) {
+    throw errorOfBusinessCode(String(response.status), '');
+  }
   if (response.status < 200 || response.status >= 300) {
     throw new CoinglassError('upstream-error', `CoinGlass 返回 HTTP ${response.status}。`);
   }

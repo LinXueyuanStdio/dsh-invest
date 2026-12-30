@@ -1,6 +1,6 @@
 /** 参考数据与市场运营 dataset。 */
 
-import { choiceParam, dateParam, integerParam, massiveId, textParam, tickerPath, type MassiveDatasetSpec } from './factory.ts';
+import { booleanParam, choiceParam, dateParam, integerParam, massiveId, textParam, tickerPath, type MassiveDatasetSpec } from './factory.ts';
 
 const ASSET_CLASSES = ['stocks', 'options', 'indices', 'crypto', 'fx'] as const;
 const LOCALES = ['us', 'global'] as const;
@@ -103,10 +103,7 @@ export function referenceDatasets(): readonly MassiveDatasetSpec[] {
         date: { type: 'string', description: '日期 YYYY-MM-DD' },
         adjusted: { type: 'boolean', description: '是否按拆股调整，默认 true' },
       },
-      query: (params) => {
-        const adjusted = params['adjusted'];
-        return adjusted === undefined ? {} : { adjusted: adjusted === true };
-      },
+      query: (params) => ({ adjusted: booleanParam(params, 'adjusted') }),
     },
   ];
 }

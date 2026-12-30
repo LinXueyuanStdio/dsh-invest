@@ -1,10 +1,11 @@
 /** 外汇与加密 dataset：报价、最近成交与汇率换算。 */
 
-import { massiveId, textParam, type MassiveDatasetSpec } from './factory.ts';
+import { DatasetError, integerParam, massiveId, textParam, type MassiveDatasetSpec } from './factory.ts';
 
 function currencyOf(params: Readonly<Record<string, unknown>>, key: string): string {
   const value = textParam(params, key, { required: true, maxLength: 12 });
-  return value!.toUpperCase();
+  if (!value || !/^[a-z0-9]+$/i.test(value)) throw new DatasetError('bad-args', `${key} 必须是币种代码`);
+  return value.toUpperCase();
 }
 
 /** 外汇与加密 dataset。 */
@@ -35,11 +36,10 @@ export function fxCryptoSymbolDatasets(): readonly MassiveDatasetSpec[] {
       },
       query: (params) => {
         const amount = params['amount'];
-        const precision = params['precision'];
-        return {
-          ...(typeof amount === 'number' && Number.isFinite(amount) ? { amount } : {}),
-          ...(typeof precision === 'number' && Number.isInteger(precision) ? { precision } : {}),
-        };
+        if (amount !== undefined && (typeof amount !== 'number' || !Number.isFinite(amount))) {
+          throw new DatasetError('bad-args', 'amount 必须是有限数值');
+        }
+        return { amount, precision: integerParam(params, 'precision', { min: 0 }) };
       },
     },
     {

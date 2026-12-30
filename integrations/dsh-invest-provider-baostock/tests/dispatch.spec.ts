@@ -42,6 +42,17 @@ it('所有分页和登录、退出都计入滚动日额度，恢复时本地拒�
   expect(openTcp).toHaveBeenCalledTimes(2);
 });
 
+it('额度只够登录与第一页时拒绝部分结果，立即重试也不再登录', async () => {
+  const client = new BaoClient({ dailyLimit: 2 });
+  const { port, openTcp, calls, close } = fixture(() => Array.from({ length: 2000 }, () => ['x']), false, 'field');
+  const read = () => client.read(port, 'query_stock_industry', ['', '']);
+  await expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+  await expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+  expect(calls.map(c => c[0])).toEqual(['login', 'query_stock_industry']);
+  expect(openTcp).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
 it('中途取消不再翻页，关闭会话且释放队首', async () => {
   const client = new BaoClient();
   const controller = new AbortController();

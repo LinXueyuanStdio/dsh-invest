@@ -1,6 +1,7 @@
 /** 期权 dataset：合约参考、快照、希腊字母、未平仓与 Gamma 敞口。 */
 
 import {
+  booleanParam,
   choiceParam,
   DatasetError,
   dateParam,
@@ -48,7 +49,7 @@ export function optionDatasets(): readonly MassiveDatasetSpec[] {
           ...(contractType === undefined ? {} : { contract_type: contractType }),
           ...(expiration === undefined ? {} : { expiration_date: expiration }),
           ...(strike === undefined ? {} : { strike_price: strike }),
-          ...(params['expired'] === undefined ? {} : { expired: params['expired'] === true }),
+          expired: booleanParam(params, 'expired'),
           limit: integerParam(params, 'limit', { min: 1, max: 1000, fallback: 20 }),
         };
       },

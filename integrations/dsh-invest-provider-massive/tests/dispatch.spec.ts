@@ -1,9 +1,43 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createTokenGate } from '../src/host/gate.ts';
+import { massiveCatalogFacet } from '../src/host/catalog.ts';
+import { massiveStockAccepts } from '../src/host/symbols.ts';
 import { massiveDatasets } from '../src/host/datasets/index.ts';
 import { envAuth, portOf } from './helpers.ts';
 
 afterEach(() => { vi.useRealTimers(); });
+
+it('目录逐页扣同资产额度，给 dataset 预留一次，429 后重试不会再次出站', async () => {
+  vi.useFakeTimers();
+  const gate = createTokenGate({ limit: 2, windowMs: 60_000, waitMs: 0, catalogWaitMs: 65_000, now: Date.now });
+  const options = { gate, auth: envAuth('k'), base: 'https://example.test' };
+  const catalog = massiveCatalogFacet({
+    ...options, bucket: 'stocks', market: 'stocks', rowType: 'stock', accept: massiveStockAccepts,
+  });
+  const fake = portOf(({ url }) => {
+    if (url.includes('cursor=')) return { status: 200, body: { results: [{ ticker: 'MSFT' }] } };
+    return { status: 200, body: {
+      results: [{ ticker: 'AAPL' }], next_url: options.base + '/v3/reference/tickers?cursor=next',
+    } };
+  });
+  const listing = catalog.list('stock', fake.port);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(fake.calls).toHaveLength(1);
+  const provider = massiveDatasets(options).find(p => p.id === 'massive:dividends')!;
+  const http = portOf(() => ({ status: http.calls.length === 1 ? 200 : 429, body: { results: [] } }));
+  const read = () => provider.read({ signal: new AbortController().signal, port: http.port, params: {} });
+  await read();
+  await expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+  expect(http.calls).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(59_999);
+  expect(fake.calls).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect((await listing).map(row => row.ticker)).toEqual(['AAPL', 'MSFT']);
+  expect(fake.calls).toHaveLength(2);
+  await expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+  await expect(read()).rejects.toMatchObject({ code: 'rate-limited' });
+  expect(http.calls).toHaveLength(2);
+});
 
 function setup() {
   vi.useFakeTimers();
