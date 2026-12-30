@@ -14,16 +14,17 @@ afterEach(() => {
 });
 
 function fixture() {
-  const subs: { id: string; params: unknown; emit: (data: unknown) => void; off: ReturnType<typeof vi.fn> }[] = [];
+  const subs: { id: string; params: unknown; emit: (data: unknown) => void; fail: () => void; off: ReturnType<typeof vi.fn> }[] = [];
   const peek = vi.fn((_id: string, _params: unknown): unknown => undefined);
-  const subscribe = vi.fn((id: string, params: unknown, push: (event: unknown) => void) => {
+  const subscribe = vi.fn((id: string, params: unknown, push: (event: unknown) => void, error: (event: unknown) => void) => {
     const off = vi.fn();
-    subs.push({ id, params, off, emit: data => act(() => push({ data, asOf: Date.now() })) });
+    subs.push({ id, params, off, emit: data => act(() => push({ data, asOf: Date.now() })),
+      fail: () => act(() => error({ code: 'no-source' })) });
     return off;
   });
   const data = { scene: { subscribe, peek, refresh: vi.fn() } } as unknown as InvestDataApi;
   const page = (active: boolean) => createElement(NewsTab, { data, active, warm: !active, locale: 'en', search: '' });
-  return { page, peek, subs, last: (id: string) => subs.filter(s => s.id === id).at(-1)! };
+  return { page, peek, subs, refresh: data.scene.refresh, last: (id: string) => subs.filter(s => s.id === id).at(-1)! };
 }
 
 function click(selector: string) {
@@ -33,13 +34,62 @@ function click(selector: string) {
 const settle = () => act(() => vi.advanceTimersByTime(SUBSCRIBE_DEBOUNCE_MS + 1));
 const item = { id: '1', title: 'Market', time: '2026-12-25 14:31:00', summary: 'Result' };
 
-it('owns the six news scenes, keeps source order and rejects incomplete stories', () => {
+it('owns the news scenes, keeps source order and rejects incomplete stories', () => {
   const wire = NEWS_SCENES.find(s => s.id === NEWS.wire)!;
   expect(NEWS_SCENES.map(s => s.id).sort()).toEqual(Object.values(NEWS).sort());
   expect(wire.order).toEqual(['eastmoney:flash', 'sina:news-roll']);
   expect(wire.validate!({ items: [item] })).toBe(true);
   expect(wire.validate!({ items: [{ ...item, summary: null }] })).not.toBe(true);
   expect(wire.validate!({ items: 'bad' })).not.toBe(true);
+});
+
+it('combines both crypto snapshots newest first, deduplicates links and titles and refreshes both', () => {
+  const { page, last, refresh } = fixture();
+  view = mount(page(true));
+  click('[data-news-section="headlines"]');
+  click('[data-news-channel="crypto"]');
+  settle();
+  expect(last(NEWS.headlines)).toBeUndefined();
+  const desk = last(NEWS.coindesk);
+  const block = last(NEWS.theblock);
+  const list = '[data-news-feed="headlines"]';
+  const url = 'https://example.org/news';
+  block.emit({ rows: [{ name: 'Older', published: 1, code: 'The Block' },
+    { name: 'Earlier title', published: 2, url }, { name: 'SAME   TITLE', published: 3 }] });
+  expect(view.text()).toContain('The Block');
+  desk.emit({ rows: [{ name: 'Same title', published: 4, code: 'CoinDesk' },
+    { name: 'Revised', published: 5, url, note: 'Summary' }] });
+  expect(view.queryAll(list + ' .dsh-invest-home-news-title').map(n => n.textContent)).toEqual(['Revised', 'Same title', 'Older']);
+  expect(view.query(list + ' a')?.getAttribute('href')).toBe(url);
+  expect(view.text()).toContain('Summary');
+  expect(view.text()).toContain('CoinDesk');
+  click(list + ' header button');
+  expect(refresh).toHaveBeenCalledWith(NEWS.coindesk, {});
+  expect(refresh).toHaveBeenCalledWith(NEWS.theblock, {});
+  expect(last(NEWS.updates)).toBeUndefined();
+  click('[data-news-channel="us"]');
+  expect(desk.off).toHaveBeenCalledOnce();
+  expect(block.off).toHaveBeenCalledOnce();
+  expect(view.text()).not.toContain('Revised');
+});
+
+it('retries both crypto sources without a key prompt and keeps one healthy feed visible', () => {
+  const { page, last, refresh } = fixture();
+  view = mount(page(true));
+  click('[data-news-section="headlines"]');
+  click('[data-news-channel="crypto"]');
+  settle();
+  last(NEWS.coindesk).fail();
+  last(NEWS.theblock).fail();
+  expect(view.text()).toContain('Crypto news is unavailable');
+  click('[data-news-feed="headlines"] .dsh-invest-home-card-state-action');
+  expect(refresh).toHaveBeenCalledTimes(2);
+  last(NEWS.theblock).emit({ rows: [{ name: 'Story' }] });
+  last(NEWS.coindesk).fail();
+  expect(view.text()).toContain('Story');
+  expect(view.text()).toContain('CoinDesk is unavailable');
+  last(NEWS.coindesk).emit({ rows: [] });
+  expect(view.text()).not.toContain('CoinDesk is unavailable');
 });
 
 it('warms the adjacent panel from cache without starting a feed, then releases active subscriptions', () => {

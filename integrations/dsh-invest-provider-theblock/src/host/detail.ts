@@ -18,6 +18,7 @@
  */
 
 import type {
+  DatasetProvider,
   DetailPorts,
   DetailProvider,
   DetailQuery,
@@ -30,6 +31,7 @@ import {
   DETAIL_LABEL,
   MAX_LIMIT,
   NEWS_SOURCE,
+  PLUGIN_NAME,
   PRIORITY,
   RSS_ACCEPT,
   RSS_URL,
@@ -103,14 +105,14 @@ function limitOf(limit: number | undefined): number {
  * 已由 `plainText` 去标签/解码,这里只做 200 字截断。
  *
  * @param xml - RSS 响应原文。
- * @param options.base - base 资产(BTC / ETH …)。
+ * @param options.base - 详情页按币种筛选，首页省略以保留全站新闻。
  * @param options.limit - 最多返回几条(调用方已 clamp)。
  * @param options.now - `pubDate` 缺失/坏掉时的兜底时刻。
  * @returns 解析结果;不是可识别的 RSS 时 undefined。
  */
 export function parseTheBlockNews(
   xml: string,
-  options: { readonly base: string; readonly limit: number; readonly now: number },
+  options: { readonly base?: string; readonly limit?: number; readonly now: number },
 ): ParsedTheBlockNews | undefined {
   const items = parseRssItems(xml);
   if (items === undefined) return undefined;
@@ -118,7 +120,7 @@ export function parseTheBlockNews(
   const matched: NewsItem[] = [];
   for (const item of items) {
     if (item.title === '') continue;
-    if (!titleMatches(item.title, options.base)) continue;
+    if (options.base !== undefined && !titleMatches(item.title, options.base)) continue;
 
     const publishedAt = timeOf(item.pubDate) ?? options.now;
     const url = httpUrlOf(item.link);
@@ -144,7 +146,7 @@ export function parseTheBlockNews(
     if (seen.has(item.id)) continue;
     seen.add(item.id);
     unique.push(item);
-    if (unique.length >= options.limit) break;
+    if (options.limit !== undefined && unique.length >= options.limit) break;
   }
 
   return {
@@ -188,6 +190,28 @@ function failureOf(status: number, locale: 'zh' | 'en'): DetailResult<never> | u
     retryable: true,
   };
 }
+
+const RSS_HEADERS = { accept: RSS_ACCEPT, 'user-agent': USER_AGENT };
+
+/** 首页用全站流，不传 base 和 limit。 */
+export const headlines: DatasetProvider = {
+  id: 'theblock:headlines',
+  plugin: PLUGIN_NAME,
+  title: DETAIL_LABEL,
+  minIntervalMs: 60_000,
+  async read({ port }) {
+    const { status, body } = await port.fetchJson(RSS_URL, { headers: RSS_HEADERS });
+    const failure = failureOf(status, 'en');
+    if (failure && !failure.ok) throw Object.assign(new Error(failure.message), { code: failure.code });
+    const feed = typeof body === 'string' ? parseTheBlockNews(body, { now: Date.now() })?.feed : undefined;
+    if (!feed) throw new Error('Invalid The Block RSS');
+    return { rows: feed.items.map(({ title, summary, source, publishedAt, url }) => ({
+      name: title, note: summary, code: source, published: publishedAt, url,
+    })) };
+  },
+  classifyError: error => error instanceof Error && 'code' in error && error.code === 'rate-limited'
+    ? 'rate-limited' : 'upstream-error',
+};
 
 /**
  * 造 The Block 资讯 provider。
@@ -242,10 +266,7 @@ export function theBlockNewsProvider(options: TheBlockDetailOptions = {}): Detai
       const limit = limitOf(query.limit);
       try {
         const response = await ports.fetchJson(rssUrl, {
-          headers: {
-            accept: RSS_ACCEPT,
-            'user-agent': USER_AGENT,
-          },
+          headers: RSS_HEADERS,
         });
         const failed = failureOf(response.status, query.locale);
         if (failed !== undefined) return failed;

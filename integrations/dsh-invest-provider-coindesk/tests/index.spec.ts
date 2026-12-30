@@ -5,7 +5,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DetailFacet, VenueManifest } from 'dsh-invest';
+import type { DatasetProvider, DetailFacet, SceneBinding, VenueManifest } from 'dsh-invest';
 import { apply, name } from '../src/index.ts';
 
 afterEach(() => {
@@ -16,12 +16,24 @@ afterEach(() => {
 function fakeCtx(): {
   ctx: unknown;
   manifests: VenueManifest[];
+  datasets: DatasetProvider[];
+  bindings: SceneBinding[];
   disposers: Array<() => void>;
 } {
   const manifests: VenueManifest[] = [];
   const disposers: Array<() => void> = [];
+  const datasets: DatasetProvider[] = [];
+  const bindings: SceneBinding[] = [];
   const ctx = {
     invest: {
+      provideDataset(dataset: DatasetProvider) {
+        datasets.push(dataset);
+        return () => { datasets.pop(); };
+      },
+      provideSceneBinding(binding: SceneBinding) {
+        bindings.push(binding);
+        return () => { bindings.pop(); };
+      },
       provideVenue: (manifest: VenueManifest) => {
         manifests.push(manifest);
         const dispose = () => {
@@ -36,7 +48,7 @@ function fakeCtx(): {
       if (typeof dispose === 'function') disposers.push(dispose);
     },
   };
-  return { ctx, manifests, disposers };
+  return { ctx, manifests, disposers, datasets, bindings };
 }
 
 /** 取出唯一那份 manifest 的详情切面。 */
@@ -92,6 +104,26 @@ describe('apply', () => {
     expect(detail.accepts({ venue: 'longbridge', symbol: 'BTCUSDT', assetClass: 'crypto' })).toBe(true);
     expect(detail.accepts({ venue: 'longbridge', symbol: 'BTCUSDT' })).toBe(false);
     expect(detail.accepts({ venue: 'binance', symbol: 'BTCUSDT', assetClass: 'equity' })).toBe(false);
+  });
+
+  it('首页绑定全站 RSS，保留不含币种的标题并拒绝无效响应', async () => {
+    const { ctx, datasets, bindings, disposers } = fakeCtx();
+    apply(ctx as never);
+    const dataset = datasets[0]!;
+    expect(bindings).toMatchObject([{ scene: 'home:crypto-news:coindesk', sceneVersion: 1, source: dataset.id }]);
+    const read = (body: string, status = 200) => dataset.read({
+      port: { fetchJson: async () => ({ status, body }) }, signal: new AbortController().signal, params: {},
+    });
+    const xml = '<rss><channel><item><title>Policy update</title><description>Summary</description>'
+      + '<pubDate>2026-12-01T00:00:00Z</pubDate><link>https://example.org/story</link></item></channel></rss>';
+    expect(await read(xml)).toEqual({ rows: [{
+      name: 'Policy update', code: 'CoinDesk', note: 'Summary',
+      published: Date.UTC(2026, 11, 1), url: 'https://example.org/story',
+    }] });
+    await expect(read('<html/>')).rejects.toThrow();
+    await expect(read(xml, 429)).rejects.toMatchObject({ code: 'rate-limited' });
+    for (const dispose of disposers.reverse()) dispose();
+    expect([datasets, bindings]).toEqual([[], []]);
   });
 
   it('注册失败时不抛', () => {

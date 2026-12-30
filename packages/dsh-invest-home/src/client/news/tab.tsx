@@ -2,12 +2,12 @@ import { StoryMeta, StorySummary } from './story-context.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeCardData, HomeCardResolved } from '../../shared/cards.ts';
-import { stories, type Story } from '../../shared/news.ts';
+import { CRYPTO_INTERVAL_MS, stories, type Story } from '../../shared/news.ts';
 import { dictTranslate } from '../dict.ts';
 import { CardErrorState, CardLoadingState } from '../discover/card-state.tsx';
 import { useCardData } from '../discover/use-card-data.ts';
 import type { InvestHomeTabProps } from '../tab.ts';
-import { channels, firstPage, identity, merge, pageOf, scene, sections, type Channel, type Section } from './feed.ts';
+import { channels, cryptoFeed, firstPage, identity, merge, pageOf, scene, sections, type Channel, type Section } from './feed.ts';
 
 type Context = { data: InvestDataApi; active: boolean; locale?: string };
 type FeedProps = Context & { section: Section; channel: Channel; query: string; secondary?: boolean };
@@ -92,9 +92,18 @@ function Feed(props: FeedProps) {
   const t = dictTranslate(locale);
   const ctx = { data, active, locale };
   const ref = useRef<HTMLElement>(null);
-  const target = firstPage(section, channel);
+  const [target, extra] = firstPage(section, channel);
+  const crypto = extra !== undefined;
   // Adjacent tabs seed from the scene cache. The second column only subscribes when visible.
-  const state = useCardData({ ...ctx, resolved: target, targetRef: secondary ? ref : undefined });
+  const firstSource = useCardData({
+    ...ctx, resolved: target, targetRef: secondary ? ref : undefined,
+    minIntervalMs: crypto ? CRYPTO_INTERVAL_MS : undefined,
+  });
+  const secondSource = useCardData({ ...ctx, resolved: extra, minIntervalMs: CRYPTO_INTERVAL_MS });
+  const state = crypto ? cryptoFeed(firstSource, secondSource, t('news.cryptoUnavailable')) : firstSource;
+  const missing = crypto && state.status === 'ready'
+    ? firstSource.status === 'error' ? 'CoinDesk' : secondSource.status === 'error' ? 'The Block' : undefined
+    : undefined;
   const [expanded, expand] = useState<string>();
   const [count, setCount] = useState(12);
   const [history, setHistory] = useState<ReturnType<typeof pageOf>>();
@@ -110,9 +119,12 @@ function Feed(props: FeedProps) {
   const top = all[0];
   function refresh() {
     setNoUpdates(false);
-    if (section === 'headlines' && top?.cursor && top.published) {
+    if (!crypto && section === 'headlines' && top?.cursor && top.published) {
       setRequest({ target: scene('updates', { channel, cursor: top.cursor, published: top.published }) });
-    } else data.scene.refresh(target.id, target.params);
+      return;
+    }
+    data.scene.refresh(target.id, target.params);
+    if (extra) data.scene.refresh(extra.id, extra.params);
   }
   function more() {
     if (rows.length > count) setCount(count + 12);
@@ -133,7 +145,7 @@ function Feed(props: FeedProps) {
   }
   return <section ref={ref} data-news-feed={section} className="dsh-invest-home-news-feed">
     <header>
-      <h3>{t(`news.${section}`)}</h3>
+      <h3>{crypto ? t('news.crypto') : t(`news.${section}`)}</h3>
       {state.status === 'ready' && <>
         <small>{state.cached || state.stale ? t('news.stale') + ' ' : ''}
           {new Date(state.asOf).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })}</small>
@@ -141,7 +153,8 @@ function Feed(props: FeedProps) {
       </>}
     </header>
     {noUpdates && <small role="status">{t('news.none')}</small>}
-    {state.status !== 'ready' ? <Status keyed={section === 'topics' || section === 'headlines'} state={state} locale={locale} /> : <>
+    {missing && <small role="status">{t('news.sourceUnavailable', { source: missing })}</small>}
+    {state.status !== 'ready' ? <Status keyed={!crypto && (section === 'topics' || section === 'headlines')} state={state} locale={locale} /> : <>
       {!rows.length && <p role="status">{t(query ? 'news.noMatch' : 'news.empty')}</p>}
       <ul>{rows.slice(0, count).map(row => {
         const key = identity(row);

@@ -10,7 +10,8 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-theblock/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把 **The Block** 的加密资讯注册进核心 `dsh-invest` 的「标的详情」面板。
+**The Block** 为「首页 → 资讯 → 分类快讯 → 加密」提供全站 RSS（`theblock:headlines`），
+也为标的详情提供按币种筛选的资讯。
 
 装上它，加密标的的资讯 tab 会多出一个 provider：
 

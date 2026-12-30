@@ -1,6 +1,30 @@
 import { expect, test } from '@playwright/test';
 import { openNews } from '../../support/home.ts';
 
+test('首页资讯加密频道合并两家公开 RSS，窄屏可按来源搜索', async ({ page }, info) => {
+  test.skip(process.env.DSH_E2E_REAL_DETAIL !== '1', '需要访问两家公开 RSS');
+  const news = await openNews(page);
+  await news.locator('[data-news-section="headlines"]').click();
+  await news.locator('[data-news-channel="crypto"]').click();
+  const feed = news.locator('[data-news-feed="headlines"]');
+  const search = news.getByRole('searchbox');
+  await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+  await expect(news.locator('[data-news-feed="lead"]')).toBeVisible();
+  await expect(feed.locator('li').first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath('news-crypto-wide.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(news.locator('[data-news-feed="lead"]')).toBeHidden();
+  for (const publisher of ['CoinDesk', 'The Block']) {
+    await search.fill(publisher);
+    await expect(feed.getByText(publisher, { exact: true }).first()).toBeVisible();
+    await expect(feed.locator('li a').first()).toHaveAttribute('href', /^https:\/\//);
+    await search.clear();
+  }
+  await expect(news.locator('[data-news-channel="crypto"]')).toBeVisible();
+  await expect.poll(() => news.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: info.outputPath('news-crypto.png'), animations: 'disabled' });
+});
+
 test('首页资讯随面板切换单双栏，搜索和摘要在窄屏仍可用', async ({ page }, info) => {
   const news = await openNews(page);
   const wire = news.locator('[data-news-feed="wire"]');

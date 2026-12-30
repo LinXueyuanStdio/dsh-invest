@@ -9,6 +9,8 @@ export const NEWS = {
   headlines: 'market:news-by-category',
   updates: 'market:flash-refresh',
   article: 'market:article',
+  coindesk: 'home:crypto-news:coindesk',
+  theblock: 'home:crypto-news:theblock',
 } as const;
 
 export interface Story {
@@ -55,7 +57,20 @@ function scene(key: keyof typeof NEWS, zh: string, en: string, order?: string[])
   };
 }
 
+export const CRYPTO_INTERVAL_MS = 60_000;
+
+// Each scene selects one source. Separate subscriptions keep both publishers visible.
+function cryptoScene(key: 'coindesk' | 'theblock', publisher: string): SceneDeclaration {
+  return {
+    ...scene(key, '加密 > ' + publisher, 'Crypto > ' + publisher),
+    budgetMs: 8_000,
+    minIntervalMs: CRYPTO_INTERVAL_MS,
+  };
+}
+
 export const NEWS_SCENES = [
+  cryptoScene('coindesk', 'CoinDesk'),
+  cryptoScene('theblock', 'The Block'),
   scene('lead', '要闻', 'Headlines', ['eastmoney:headlines', 'sina:news-roll']),
   scene('wire', '7×24 快讯', '7×24 wire', ['eastmoney:flash', 'sina:news-roll']),
   scene('topics', '热门专题', 'Trending stories'),

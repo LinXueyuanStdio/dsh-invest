@@ -21,6 +21,7 @@
  */
 
 import type {
+  DatasetProvider,
   DetailPorts,
   DetailProvider,
   DetailQuery,
@@ -35,6 +36,7 @@ import {
   FEED_URL,
   MAX_NEWS_LIMIT,
   NEWS_SOURCE,
+  PLUGIN_NAME,
   USER_AGENT,
   VENUE_ID,
 } from '../shared/descriptor.ts';
@@ -141,6 +143,28 @@ function failureOf(status: number, locale: 'zh' | 'en'): DetailFailure | undefin
   return undefined;
 }
 
+const RSS_HEADERS = { accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5', 'user-agent': USER_AGENT };
+
+/** 首页消费全站 RSS，不套用标的详情的币种筛选和条数上限。 */
+export const headlines: DatasetProvider = {
+  id: 'coindesk:headlines',
+  plugin: PLUGIN_NAME,
+  title: DETAIL_LABEL,
+  minIntervalMs: 60_000,
+  async read({ port }) {
+    const { status, body } = await port.fetchJson(FEED_URL, { headers: RSS_HEADERS });
+    const failure = failureOf(status, 'en');
+    if (failure) throw Object.assign(new Error(failure.message), { code: failure.code });
+    const items = typeof body === 'string' ? parseRssFeed(body, Date.now())?.items.map(newsItemOf) : undefined;
+    if (!items) throw new Error('Invalid CoinDesk RSS');
+    return { rows: items.map(item => ({
+      name: item.title, note: item.summary, code: item.source, published: item.publishedAt, url: item.url,
+    })) };
+  },
+  classifyError: error => error instanceof Error && 'code' in error && error.code === 'rate-limited'
+    ? 'rate-limited' : 'upstream-error',
+};
+
 /**
  * 造 CoinDesk 详情 provider。
  *
@@ -150,7 +174,7 @@ function failureOf(status: number, locale: 'zh' | 'en'): DetailFailure | undefin
 export function coindeskDetailProvider(options: CoinDeskDetailOptions = {}): DetailProvider {
   const feedUrl = options.feedUrl ?? FEED_URL;
   // 正则缓存按工作区分桶：provider 是全局单例，实例级缓存会让两个工作区互相命中。
-  const headlines = createHeadlineMatcherPool();
+  const matchers = createHeadlineMatcherPool();
 
   /** 一次完整的读取；任何异常都在这里折成结果对象。 */
   async function readNews(
@@ -173,10 +197,7 @@ export function coindeskDetailProvider(options: CoinDeskDetailOptions = {}): Det
     let response: { readonly status: number; readonly body: unknown };
     try {
       response = await ports.fetchJson(feedUrl, {
-        headers: {
-          accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5',
-          'user-agent': USER_AGENT,
-        },
+        headers: RSS_HEADERS,
       });
     } catch (error) {
       return {
@@ -225,7 +246,7 @@ export function coindeskDetailProvider(options: CoinDeskDetailOptions = {}): Det
 
     // RSS 一般已经按时间倒序；仍排一次，避免上游换排序后「最新」显示成第一条。
     const matched = parsed.items
-      .filter((item) => headlines.for(ports.fetchJson).matches(item.title, pair.base))
+      .filter((item) => matchers.for(ports.fetchJson).matches(item.title, pair.base))
       .sort((left, right) => right.publishedAt - left.publishedAt);
 
     if (matched.length === 0) {

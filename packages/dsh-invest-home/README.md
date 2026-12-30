@@ -188,11 +188,14 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
 「发现」与「热榜」之间的 `news` 标签提供 7×24 快讯、要闻、热门专题和分类快讯。
 面板宽度达到 780px 时，右栏同时显示要闻或快讯。相邻标签预读本地缓存，进入资讯后只订阅
 可见栏目。滚动接近列表末尾时自动加载更多，也可手动加载。搜索范围是已加载的标题和摘要。
-分类快讯可按频道刷新和翻阅历史，点开标题才请求正文。
+同花顺分类快讯可按频道刷新和翻阅历史，点开标题才请求正文。
+「分类快讯 → 加密」合并 CoinDesk 和 The Block 当前公开 RSS，按链接或标题去重，
+最新的排在前面。点击标题打开原文。无需 API Key，只有一家可用时仍能阅读。
 
 首页负责注册以下场景，沿用原有 ID，保留数据源绑定。独立安装首页即可使用。
 
 - 要闻和快讯用 `market:headlines`、`market:flash`。
+- 加密频道分别订阅 `home:crypto-news:coindesk` 和 `home:crypto-news:theblock`。
 - 同花顺专题、分类快讯、增量刷新和正文用 `market:topics`、`market:news-by-category`、
   `market:flash-refresh`、`market:article`，需要配置同花顺 API Key。
 
