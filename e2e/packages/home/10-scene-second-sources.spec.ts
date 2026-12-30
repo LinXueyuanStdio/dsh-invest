@@ -354,7 +354,18 @@ for (const one of HOME_CASES) {
           await page.screenshot({ path: testInfo.outputPath(`${one.slug}-restricted.png`), fullPage: true });
           return;
         }
-        await expect(rows.first()).toBeVisible({ timeout: 90_000 });
+        try {
+          await expect(rows.first()).toBeVisible({ timeout: 90_000 });
+        } catch (error) {
+          // 错误帧可能比第一次轮询晚到；再确认一次可重试的上游限制，别把它当产品失败。
+          const late = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt, watched);
+          if (late !== undefined) {
+            testInfo.annotations.push({ type: 'upstream-restriction', description: late });
+            await page.screenshot({ path: testInfo.outputPath(`${one.slug}-restricted.png`), fullPage: true });
+            return;
+          }
+          throw error;
+        }
       }
       expect(await rows.count()).toBeGreaterThan(0);
       await expectPrimaryValues(panel);
@@ -400,7 +411,23 @@ test(`US-20 第二源出数：${BREADTH.scene} ← ${BREADTH.source}`, async ({ 
     await openMarket(page);
     const panel = await openMarketTab(page, 'a-share');
     const breadth = panel.locator('.dsh-invest-market-breadth');
-    await expect(breadth).toBeVisible({ timeout: 90_000 });
+    try {
+      await expect(breadth).toBeVisible({ timeout: 90_000 });
+    } catch (error) {
+      const notice = panel.locator('[role="alert"][data-error-code]').first();
+      if (await notice.isVisible().catch(() => false)) {
+        const code = await notice.getAttribute('data-error-code') ?? '';
+        const message = await notice.getAttribute('title') ?? '';
+        const retry = notice.getByRole('button', { name: /重试|Retry/i }).first();
+        const proven = code === 'rate-limited' || code === 'upstream-error' || upstreamEvidence(message) !== undefined;
+        if (proven && await retry.isEnabled().catch(() => false)) {
+          testInfo.annotations.push({ type: 'upstream-restriction', description: `${BREADTH.source} ${code} ${message}` });
+          await page.screenshot({ path: testInfo.outputPath(`${BREADTH.slug}-restricted.png`), fullPage: true });
+          return;
+        }
+      }
+      throw error;
+    }
     const label = await breadth.getAttribute('aria-label');
     expect(label).toMatch(/Up|Down|涨|跌/u);
     expect(label).toMatch(/\d/u);

@@ -709,15 +709,27 @@ export async function persistWorkspaceView(
 export async function openSeededExecutorSession(
   page: Page,
   seeded: { readonly executorSessionId: string; readonly strategyId: string },
+  options: { readonly restore?: boolean } = {},
 ): Promise<void> {
-  const opened = page.locator(`[data-executor-session-page][data-executor-session-id="${seeded.executorSessionId}"]`);
+  /*
+   * 右侧栏较窄时，会话恢复会落在策略详情里的内联会话区（`role=region`，名称是会话 id），
+   * 不一定压成整页；从列表点开才走 `data-executor-session-page`。两种形态都算已打开。
+   */
+  const opened = page.locator(
+    `[data-executor-session-page][data-executor-session-id="${seeded.executorSessionId}"]`,
+  ).or(page.getByRole('region', { name: seeded.executorSessionId })).first();
+  /** 等会话出现；宿主启动门会在 reload 后延迟重挂，必须边等边清。 */
+  const waitOpened = (timeoutMs: number): Promise<boolean> => expect.poll(async () => {
+    await passModalGates(page).catch(() => undefined);
+    return opened.isVisible().catch(() => false);
+  }, { timeout: timeoutMs, intervals: [500, 1_000, 2_000] }).toBe(true).then(() => true, () => false);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     // 上一次操作可能刚好还在导航，reload 会被中止；下一轮再试即可。
     await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
     // 上一次点击已经打开这条会话时，reload 会直接恢复到会话页，不再回策略列表。
     // 会话页要等恢复快照和宿主门；5 秒在满载的 Linux/macOS runner 上不够，放弃了就会
     // 去点被会话页压住而 inert 的面包屑，最终卡到用例超时。
-    if (await opened.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true, () => false)) return;
+    if ((options.restore ?? true) && await waitOpened(10_000)) return;
     await openStrategyList(page);
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
     const row = page.locator(`[data-testid="strategy-row-${seeded.strategyId}"]`);
@@ -726,7 +738,7 @@ export async function openSeededExecutorSession(
     const open = page.getByTestId(`session-open-${seeded.executorSessionId}`);
     if (await open.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) {
       await open.click();
-      if (await opened.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true, () => false)) return;
+      if (await waitOpened(20_000)) return;
     }
   }
   throw new Error(`seeded executor session ${seeded.executorSessionId} did not open`);

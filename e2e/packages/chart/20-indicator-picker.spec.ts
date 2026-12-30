@@ -90,8 +90,13 @@ test.describe('US 指标选择器', () => {
     await expect(dialog.locator('.dsh-invest-indicator-skeleton')).toHaveCount(0, { timeout: 90_000 });
     const emaTitle = (await ema.locator('.dsh-invest-indicator-title-line strong').first().textContent())?.trim() ?? '';
     expect(emaTitle).not.toBe('');
+    // 列表在后到来源到达时还会重排；按刚读到的标题重新定位，别点一个 slot 里换过人的第一行。
+    const emaRow = dialog.locator('.dsh-invest-indicator-row')
+      .filter({ hasText: emaTitle })
+      .filter({ hasText: /Official source|官方源/ })
+      .first();
     const detailTitle = dialog.locator('.dsh-invest-indicator-detail-title');
-    await ema.click();
+    await emaRow.click();
     await expect(detailTitle).toHaveText(emaTitle, { timeout: 15_000 });
     const star = dialog.locator('.dsh-invest-indicator-favorite');
     await expect(star).toBeVisible();

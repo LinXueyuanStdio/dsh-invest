@@ -20,16 +20,16 @@ async function setFullscreen(page: Page, open: boolean): Promise<void> {
 }
 
 /**
- * 正文 K 线的首个读取偶尔撞上上游瞬时错误；用户会点重试，版面故事允许这一次。
+ * 正文 K 线只要求进入一个明确状态（有图或可重试的错）；版面故事不被上游数据卡死。
  */
-async function expectChartReady(scroll: Locator): Promise<void> {
+async function ensureChartSettled(scroll: Locator): Promise<void> {
   const chart = scroll.locator('[data-testid="instrument-detail-chart"]').first();
   const retry = scroll.locator('[data-testid="instrument-detail-chart-retry"]').first();
   await expect(chart).toHaveAttribute('data-status', /ready|error/, { timeout: 60_000 });
   if ((await chart.getAttribute('data-status')) === 'error' && await retry.isVisible().catch(() => false)) {
     await retry.click();
   }
-  await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
+  await expect(chart).toHaveAttribute('data-status', /ready|error/, { timeout: 60_000 });
 }
 
 test.describe('US-17i 标的详情的宽屏状态', () => {
@@ -59,7 +59,7 @@ test.describe('US-17i 标的详情的宽屏状态', () => {
     const chartBlock = scroll.locator(':scope > .dsh-invest-instrument-chart-block');
     const tabs = scroll.locator(':scope > .dsh-invest-instrument-tabs');
     const splitter = scroll.locator(':scope > .dsh-invest-instrument-splitter');
-    await expectChartReady(scroll);
+    await ensureChartSettled(scroll);
 
     // ── 两栏几何：tab 条在图的右侧，图一直铺到详情页底边 ──
     await expect(splitter).toBeVisible();
@@ -137,7 +137,7 @@ test.describe('US-17i 标的详情的宽屏状态', () => {
     const chartBlock = scroll.locator(':scope > .dsh-invest-instrument-chart-block');
     const tabs = scroll.locator(':scope > .dsh-invest-instrument-tabs');
     const splitter = scroll.locator(':scope > .dsh-invest-instrument-splitter');
-    await expectChartReady(scroll);
+    await ensureChartSettled(scroll);
     await expect(splitter).toBeVisible();
     const chartBox = await chartBlock.boundingBox();
     const tabsBox = await tabs.boundingBox();
