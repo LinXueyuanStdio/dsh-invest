@@ -61,7 +61,7 @@ function rowOf(value: unknown): PledgeRow | undefined {
  * @param now - 毫秒时间戳（测试注入）。
  * @returns dataset。
  */
-export function companyPledgeDataset(token: () => Promise<string>, now: () => number): DatasetProvider {
+export function companyPledgeDataset(token: (workspace?: string) => Promise<string>, now: () => number): DatasetProvider {
   return {
     id: COMPANY_PLEDGE_DATASET,
     plugin: PLUGIN_NAME,
@@ -89,7 +89,7 @@ export function companyPledgeDataset(token: () => Promise<string>, now: () => nu
       const data = await callLixinger(ctx, {
         path: AREA_PATHS[area].pledge,
         body: { stockCode: ticker, ...latestWindow(now(), years * 365) },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁股权质押',
       });
       if (!Array.isArray(data)) {

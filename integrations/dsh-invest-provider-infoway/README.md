@@ -118,6 +118,9 @@ Infoway 的 HTTP 额度是**按 Key、所有接口共用一个每秒次数**(免
 - HTTP 或业务码 `429` 触发 1–5 秒退避，冷却期间新请求直接返回 `rate-limited`。在途行情请求最多重试 3 次，成功后按配置间隔继续。
 - 金银 dataset 为 `market:metals` 和 `home:ranking:sina.metals` 提供 XAUUSD 与 XAGUSD 两格。按最近两根日线计算涨跌，只给到一格时另一格标为不可用。两次请求共享 7.5 秒预算，限流不重试，取消后停止后续出站。
 
+场景选源和金银读取使用当前工作区的 Key。缺 Key、HTTP 401 或业务码 401 返回 `unconfigured`。
+两个产品都没有足够的日线时返回 `not-covered`。响应缺少行情数组或整页行格式无效时返回 `upstream-error`。
+
 ## 时间戳口径(实现里最容易错的一条)
 
 上游的日/周/月 `t` 是**市场当地的日界**:

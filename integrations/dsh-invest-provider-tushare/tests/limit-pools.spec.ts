@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { createLimitPools, yesterdayReview } from '../src/host/limit-pools.ts';
 import { okEnvelope, routedPort } from './helpers.ts';
 
-function read(previous: string, wrongDay = false) {
+async function read(previous: string, wrongDay = false) {
   const port = routedPort({
     daily: okEnvelope(['trade_date', 'ts_code', 'pct_chg'], [
       ['20261012', '600000.SH', 10], ['20261012', '600001.SH', -2], ['20261012', '600002.SH', null],
@@ -18,7 +18,11 @@ function read(previous: string, wrongDay = false) {
     },
   });
   const dataset = createLimitPools({ environment: () => ({ TUSHARE_TOKEN: 'test' }), now: () => Date.UTC(2026, 9, 12) });
-  return dataset.read({ port, params: { limit: 1 }, signal: new AbortController().signal });
+  const result = await dataset.read({ port, params: { limit: 1 }, signal: new AbortController().signal });
+  expect(port.calls.map(call => call.api)).toEqual([
+    'daily', 'trade_cal', 'limit_list_d', 'limit_list_d', 'limit_list_d', 'limit_list_d',
+  ]);
+  return result;
 }
 
 it('从周一跨周末回看，按全池算晋级，缺失涨幅不计作平盘', async () => {

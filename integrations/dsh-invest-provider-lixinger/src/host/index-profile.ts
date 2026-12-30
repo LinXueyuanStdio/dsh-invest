@@ -21,7 +21,7 @@ import { areaOf, indexHintOf, indexTickerOf } from './ticker.ts';
  * @param token - 每次读取现解一次 Token。
  * @returns dataset。
  */
-export function indexProfileDataset(token: () => Promise<string>): DatasetProvider {
+export function indexProfileDataset(token: (workspace?: string) => Promise<string>): DatasetProvider {
   return {
     id: INDEX_PROFILE_DATASET,
     plugin: PLUGIN_NAME,
@@ -48,7 +48,7 @@ export function indexProfileDataset(token: () => Promise<string>): DatasetProvid
       const data = await callLixinger(ctx, {
         path: AREA_PATHS[area].index,
         body: { stockCodes: [index] },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁指数信息',
       });
       if (!Array.isArray(data)) {

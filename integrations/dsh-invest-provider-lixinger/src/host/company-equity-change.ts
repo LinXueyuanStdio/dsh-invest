@@ -55,7 +55,7 @@ function rowOf(value: unknown): EquityChangeRow | undefined {
  * @param now - 毫秒时间戳（测试注入）。
  * @returns dataset。
  */
-export function companyEquityChangeDataset(token: () => Promise<string>, now: () => number): DatasetProvider {
+export function companyEquityChangeDataset(token: (workspace?: string) => Promise<string>, now: () => number): DatasetProvider {
   return {
     id: COMPANY_EQUITY_CHANGE_DATASET,
     plugin: PLUGIN_NAME,
@@ -83,7 +83,7 @@ export function companyEquityChangeDataset(token: () => Promise<string>, now: ()
       const data = await callLixinger(ctx, {
         path: AREA_PATHS[area].equityChange,
         body: { stockCode: ticker, ...latestWindow(now(), years * 365) },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁股本变动',
       });
       if (!Array.isArray(data)) {

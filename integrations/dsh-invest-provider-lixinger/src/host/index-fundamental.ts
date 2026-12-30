@@ -89,7 +89,7 @@ function payloadOf(
  * @param now - 毫秒时间戳（测试注入）。
  * @returns dataset。
  */
-export function indexFundamentalDataset(token: () => Promise<string>, now: () => number): DatasetProvider {
+export function indexFundamentalDataset(token: (workspace?: string) => Promise<string>, now: () => number): DatasetProvider {
   return {
     id: INDEX_FUNDAMENTAL_DATASET,
     plugin: PLUGIN_NAME,
@@ -121,7 +121,7 @@ export function indexFundamentalDataset(token: () => Promise<string>, now: () =>
           limit: 1,
           metricsList: [...METRICS],
         },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁指数估值',
       });
       if (!Array.isArray(data)) {

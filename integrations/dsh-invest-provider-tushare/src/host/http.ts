@@ -122,7 +122,7 @@ export function createTushareClient(options: TushareClientOptions): TushareClien
     } catch (error) {
       throw new TushareError(
         'upstream-error',
-        `TuShare ${call.api} 请求失败：${error instanceof Error ? error.message : String(error)}`,
+        `TuShare ${call.api} 请求失败：${(error instanceof Error ? error.message : String(error)).replaceAll(token, '[REDACTED]')}`,
       );
     }
     if (response.status === 429) bucket.until = now() + 60_000;
@@ -137,7 +137,7 @@ export function createTushareClient(options: TushareClientOptions): TushareClien
       throw new TushareError('upstream-error', `TuShare ${call.api} 的响应缺少 code`);
     }
     if (code !== 0) {
-      const error = errorOfApiCode(code, textOf(envelope.msg) ?? '', call.api);
+      const error = errorOfApiCode(code, (textOf(envelope.msg) ?? '').replaceAll(token, '[REDACTED]'), call.api);
       if (error.code === 'rate-limited') bucket.until = now() + 60_000;
       throw error;
     }

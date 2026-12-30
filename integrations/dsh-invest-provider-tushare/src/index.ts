@@ -144,6 +144,8 @@ export function apply(ctx: InvestHostCtx): void {
    * Token 是否已配置，不发请求；两个都缺时核心返回 unconfigured，估值卡默认隐藏。
    */
   if (typeof ctx.invest.provideSceneBinding === 'function') {
+    const available = async ({ workspace }: { readonly workspace?: string } = {}) =>
+      (await resolveToken({ ...options(), workspaceRoot: workspace })) !== undefined;
     ctx.effect(() => {
       try {
         return ctx.invest.provideSceneBinding!({
@@ -151,10 +153,7 @@ export function apply(ctx: InvestHostCtx): void {
           sceneVersion: 1,
           source: INDEX_VALUATION_DATASET,
           plugin: PLUGIN_NAME,
-          available: async () => (await resolveToken({
-            credentials: () => ctx.invest.credentials,
-            environment: () => process.env,
-          })) !== undefined,
+          available,
           // 只覆盖上游枚举的那几只宽基指数；表里没有的交给理杏仁/中证。
           supports: ({ params }) => {
             if (typeof params !== 'object' || params === null) return false;
@@ -178,10 +177,7 @@ export function apply(ctx: InvestHostCtx): void {
           sceneVersion: 1,
           source: TOP_LIST_DATASET,
           plugin: PLUGIN_NAME,
-          available: async () => (await resolveToken({
-            credentials: () => ctx.invest.credentials,
-            environment: () => process.env,
-          })) !== undefined,
+          available,
           adapt: lhbRowsOf,
         });
       } catch (error) {
@@ -204,7 +200,7 @@ export function apply(ctx: InvestHostCtx): void {
             scene, source, sceneVersion: 1, plugin: PLUGIN_NAME,
             ...(adapt ? { adapt } : {}),
             ...(supports ? { supports } : {}),
-            available: async () => (await resolveToken(options())) !== undefined,
+            available,
           });
         } catch (error) {
           log.warn(`注册 ${scene} 场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
@@ -221,10 +217,7 @@ export function apply(ctx: InvestHostCtx): void {
           sceneVersion: 1,
           source: TOP_LIST_DATASET,
           plugin: PLUGIN_NAME,
-          available: async () => (await resolveToken({
-            credentials: () => ctx.invest.credentials,
-            environment: () => process.env,
-          })) !== undefined,
+          available,
           adapt: toLhbScene,
         });
       } catch (error) {
@@ -249,10 +242,7 @@ export function apply(ctx: InvestHostCtx): void {
             sceneVersion: 1,
             source: one.source,
             plugin: PLUGIN_NAME,
-            available: async () => (await resolveToken({
-              credentials: () => ctx.invest.credentials,
-              environment: () => process.env,
-            })) !== undefined,
+            available,
             supports: ({ params }) => {
               if (typeof params !== 'object' || params === null) return false;
               const record = params as { readonly market?: unknown; readonly ticker?: unknown };
@@ -285,10 +275,7 @@ export function apply(ctx: InvestHostCtx): void {
             sceneVersion: 1,
             source: one.source,
             plugin: PLUGIN_NAME,
-            available: async () => (await resolveToken({
-              credentials: () => ctx.invest.credentials,
-              environment: () => process.env,
-            })) !== undefined,
+            available,
             adapt: one.adapt,
           });
         } catch (error) {

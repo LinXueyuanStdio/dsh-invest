@@ -17,7 +17,7 @@ function fakeCtx(options: { providerConfig?: boolean; key?: string } = {}) {
   const venues: VenueManifest[] = [];
   const backends: ProviderConfigBackend[] = [];
   const datasets: DatasetProvider[] = [];
-  const bindings: Array<{ scene: string; source: string; available?: () => boolean | Promise<boolean> }> = [];
+  const bindings: Array<{ scene: string; source: string; available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean> }> = [];
   const disposers: Array<() => void> = [];
   const effects: string[] = [];
   const warnings: string[] = [];
@@ -46,7 +46,7 @@ function fakeCtx(options: { providerConfig?: boolean; key?: string } = {}) {
       datasets.push(...batch);
       return () => {};
     },
-    provideSceneBinding: (binding: { scene: string; source: string; available?: () => boolean | Promise<boolean> }) => {
+    provideSceneBinding: (binding: { scene: string; source: string; available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean> }) => {
       bindings.push(binding);
       return () => {};
     },
@@ -155,4 +155,22 @@ describe('apply', () => {
     expect(venues).toHaveLength(9);
     expect(warnings.join('\n')).toMatch(/配置面/);
   });
+});
+
+it('每条场景绑定按当前工作区检查凭据，不沿用其他工作区的可用性', async () => {
+  vi.stubEnv('INFOWAY_API_KEY', '');
+  try {
+    const { ctx, bindings } = fakeCtx();
+    Object.assign(ctx.invest, {
+      credentials: { resolve: (_: string, root?: string) => root === '/configured' ? { value: 'fixture' } : undefined },
+    });
+    apply(ctx as never);
+    expect(bindings.length).toBeGreaterThan(0);
+    for (const binding of bindings) {
+      expect(await binding.available!({ workspace: '/configured' })).toBe(true);
+      expect(await binding.available!({ workspace: '/empty' })).toBe(false);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

@@ -88,7 +88,7 @@ function candleOf(value: unknown): CandlestickRow | undefined {
  * @param now - 毫秒时间戳（测试注入）。
  * @returns dataset。
  */
-export function indexCandlestickDataset(token: () => Promise<string>, now: () => number): DatasetProvider {
+export function indexCandlestickDataset(token: (workspace?: string) => Promise<string>, now: () => number): DatasetProvider {
   return {
     id: INDEX_CANDLESTICK_DATASET,
     plugin: PLUGIN_NAME,
@@ -127,7 +127,7 @@ export function indexCandlestickDataset(token: () => Promise<string>, now: () =>
           // 上游没有 limit：给足自然日窗口，再自己切最近 N 根（节假日不会挤空）。
           ...latestWindow(now(), days * 2 + 20),
         },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁指数 K 线',
       });
       if (!Array.isArray(data)) {

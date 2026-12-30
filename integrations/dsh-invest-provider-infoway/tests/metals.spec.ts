@@ -4,7 +4,7 @@
  * @module tests/metals
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DatasetReadContext } from 'dsh-invest';
 import { createMetalsDataset } from '../src/host/metals.ts';
 import { klineEnvelope, keyOptions, portOf, quietClient } from './helpers.ts';
@@ -88,4 +88,59 @@ it('缺 Key 不计入上游故障', async () => {
   const result = await dataset.read({ params: {}, port: portFor([], []), signal: new AbortController().signal })
     .catch(error => dataset.classifyError?.(error));
   expect(result).toBe('unconfigured');
+});
+
+it('空日线不足两根是未覆盖，畸形成功响应是上游错误', async () => {
+  await expect(read(portFor([], []))).rejects.toMatchObject({ code: 'not-covered' });
+  for (const data of [{}, [{}], [null], [{ respList: [null] }]]) {
+    const port = portOf(() => ({ status: 200, body: { ret: 200, data } }));
+    await expect(read(port)).rejects.toMatchObject({ code: 'upstream-error' });
+  }
+});
+
+it('业务错误不能回显 API Key', async () => {
+  const port = portOf(() => ({ status: 200, body: { ret: 401, msg: 'invalid test-key' } }));
+  await expect(read(port)).rejects.toMatchObject({ message: expect.not.stringContaining('test-key') });
+});
+
+it.each([401, 200])('HTTP %i 鉴权失败，dataset 提示重新配置', async status => {
+  const port = portOf(() => ({ status, body: { ret: 401, data: null } }));
+  const p = createMetalsDataset({ ...keyOptions(), client: quietClient() });
+  expect(await p.read({ params: {}, signal: new AbortController().signal, port })
+    .catch(error => p.classifyError?.(error))).toBe('unconfigured');
+});
+
+it('金银各取一页，第二页只分得剩余时间，排队取消不再发请求', async () => {
+  vi.useFakeTimers({ now: Date.parse('2026-11-21T12:00:00Z') });
+  try {
+    const timeouts: Array<number | undefined> = [];
+    const original = portFor(rowsOf(2000, 2100), rowsOf(25, 24));
+    const p = createMetalsDataset({
+      credentials: () => ({ resolve: (_, root) => root === '/configured' ? { value: 'fixture' } : undefined }),
+      environment: () => ({}),
+      client: quietClient(),
+    });
+    await p.read({
+      workspace: '/configured', signal: new AbortController().signal, params: {},
+      port: {
+        async fetchJson(url, init) {
+          timeouts.push(init?.timeoutMs);
+          vi.setSystemTime(Date.now() + 250);
+          return original.fetchJson(url, init);
+        },
+      },
+    });
+    expect(timeouts).toEqual([7500, 7250]);
+    expect(original.calls.map(call => call.hasKey && !call.keyInUrl)).toEqual([true, true]);
+    const controller = new AbortController();
+    const cancelled = portOf(() => {
+      controller.abort();
+      return klineEnvelope('XAUUSD', []);
+    });
+    await expect(p.read({ workspace: '/configured', params: {}, signal: controller.signal, port: cancelled }))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(cancelled.calls).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

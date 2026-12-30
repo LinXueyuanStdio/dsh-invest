@@ -24,7 +24,7 @@ const FUND_CODE = /^\d{6}$/;
  * @param now - 毫秒时间戳（测试注入）。
  * @returns dataset。
  */
-export function fundDividendDataset(token: () => Promise<string>, now: () => number): DatasetProvider {
+export function fundDividendDataset(token: (workspace?: string) => Promise<string>, now: () => number): DatasetProvider {
   return {
     id: FUND_DIVIDEND_DATASET,
     plugin: PLUGIN_NAME,
@@ -56,7 +56,7 @@ export function fundDividendDataset(token: () => Promise<string>, now: () => num
           stockCode: ticker,
           ...latestWindow(now(), years * 365),
         },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁基金分红',
       });
       // 基金没分过红是合法空表。

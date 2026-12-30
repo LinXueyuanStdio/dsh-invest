@@ -10,7 +10,7 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/blob/main/integrations/dsh-invest-provider-lixinger/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4f.svg"></a>
 </p>
 
-把**理杏仁开放 API 的指数跟踪基金**注册成核心的 dataset：
+本包注册 15 个数据集，覆盖指数、个股和基金。
 
 | dataset | 内容 | 参数 |
 |---|---|---|
@@ -30,7 +30,7 @@
 | `lixinger:fund-net-value` | 基金净值序列（最近 N 个交易日，默认 30、上限 250） | `ticker`、`days?` |
 | `lixinger:fund-dividend` | 基金分红历史（每份分红 + 除息日） | `ticker`、`years?` |
 
-界面上的三处落点（都在 `dsh-invest-market`）：
+常用界面入口包括以下几处。
 
 - 指数详情「相关 ETF」：点一行就打开 `eastmoney.sh.etf:<code>` / `eastmoney.sz.etf:<code>`；
 - 指数详情「估值」：中证官方文件失败时回退到这里 —— 官方只有当前值，这里补的是分位；
@@ -89,17 +89,21 @@
 
 | 情况 | 折成 | 界面 |
 |---|---|---|
+| 未配置 Token 或 HTTP 401 | `unconfigured` | 检查当前工作区的 Token |
 | 429 | `rate-limited` | 「限速，稍后重试」 |
 | `code !== 1`（Token 无效/额度用尽） | `upstream-error` | 上游给的 `message`（只提字段名，不回显 Token） |
-| 非 2xx | `upstream-error` | HTTP 状态码 |
-| 空 `data` | **合法空表** `{ index, rows: [] }` | 「暂无」 |
+| 其他非 2xx | `upstream-error` | HTTP 状态码 |
+| 空数组 | 列表返回空表，估值可仅返回标识，资料查无记录时为 `not-covered` | 「暂无」或回退 |
+| 缺少数组或全为无效行 | `upstream-error` | 检查响应格式 |
 | 不是 6 位代码 | `bad-args` | 参数错误，不是上游故障 |
 | 认不出的财报类型 / 上游没有这只股票 | `not-covered` | 「不覆盖」，让上层回退或如实说没有 |
 
 ## 缓存与轮询
 
-四份都是日频/季度频数据，不是行情：`minIntervalMs = 1h`、`cacheTtlMs = 6h`。
-不参与 5s 的行情轮询。
+`lixinger:index-profile` 的轮询下限和缓存均为 24 小时。其余 14 项的轮询下限为 1 小时，缓存为 6 小时。
+场景选源与数据读取按同一工作区检查 Token。个股估值和财报先查询公司资料确定报表口径，
+再请求指标，一次读取最多两次出站。其他数据集只请求一次。这些接口均不翻页，
+取消后停止后续请求，HTTP 429 不在包内重试。实际计费与剩余额度以账户为准。
 
 ## 已知限制
 

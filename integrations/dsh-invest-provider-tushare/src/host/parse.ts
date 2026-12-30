@@ -105,6 +105,9 @@ export function tableOf(data: unknown, what: string): TushareTable {
     }
     return name;
   });
+  if (new Set(fields).size !== fields.length || fields.includes('__proto__') || (!fields.length && rawItems.length)) {
+    throw new TushareError('upstream-error', `TuShare ${what} 的列名无效或重复`);
+  }
   const rows: Record<string, unknown>[] = [];
   for (const [index, rawRow] of rawItems.entries()) {
     if (!Array.isArray(rawRow)) {

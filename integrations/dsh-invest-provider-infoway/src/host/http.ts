@@ -167,7 +167,7 @@ export function createInfowayClient(options: InfowayClientOptions = {}): Infoway
       } catch (error) {
         throw new InfowayError(
           'upstream-error',
-          `Infoway ${call.what} 请求失败:${error instanceof Error ? error.message : String(error)}`,
+          `Infoway ${call.what} 请求失败:${(error instanceof Error ? error.message : String(error)).replaceAll(call.key, '[REDACTED]')}`,
         );
       }
 
@@ -189,7 +189,7 @@ export function createInfowayClient(options: InfowayClientOptions = {}): Infoway
         throw new InfowayError('upstream-error', `Infoway ${call.what} 的响应缺少 ret`);
       }
       if (ret !== 200) {
-        throw errorOfRet(ret, messageOf(response.body), call.what);
+        throw errorOfRet(ret, messageOf(response.body).replaceAll(call.key, '[REDACTED]'), call.what);
       }
       if (!('data' in response.body)) throw new InfowayError('upstream-error', 'Infoway 成功响应缺少 data');
       lane.cooldown = 0;

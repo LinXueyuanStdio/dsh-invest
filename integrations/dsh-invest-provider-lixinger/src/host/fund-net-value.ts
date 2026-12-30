@@ -45,7 +45,7 @@ function daysOf(value: unknown): number {
  * @param now - 毫秒时间戳（测试注入）。
  * @returns dataset。
  */
-export function fundNetValueDataset(token: () => Promise<string>, now: () => number): DatasetProvider {
+export function fundNetValueDataset(token: (workspace?: string) => Promise<string>, now: () => number): DatasetProvider {
   return {
     id: FUND_NET_VALUE_DATASET,
     plugin: PLUGIN_NAME,
@@ -76,7 +76,7 @@ export function fundNetValueDataset(token: () => Promise<string>, now: () => num
           ...latestWindow(now(), days * 2 + 10),
           limit: days,
         },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁基金净值',
       });
       if (!Array.isArray(data)) {

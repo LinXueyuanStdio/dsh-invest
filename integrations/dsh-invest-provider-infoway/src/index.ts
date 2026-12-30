@@ -140,7 +140,8 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
         sceneVersion: 1,
         source: INFOWAY_METALS_DATASET,
         plugin: PLUGIN_NAME,
-        available: async () => (await resolveKey({
+        available: async ({ workspace }: { readonly workspace?: string } = {}) => (await resolveKey({
+          workspaceRoot: workspace,
           credentials: () => ctx.invest.credentials,
           environment: () => process.env,
           credentialRef: () => settings().credentialRef,

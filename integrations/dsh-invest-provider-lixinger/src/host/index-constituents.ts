@@ -49,7 +49,7 @@ function rowOf(value: unknown): ConstituentRow | undefined {
  * @param token - 每次读取现解一次 Token。
  * @returns dataset。
  */
-export function indexConstituentsDataset(token: () => Promise<string>): DatasetProvider {
+export function indexConstituentsDataset(token: (workspace?: string) => Promise<string>): DatasetProvider {
   return {
     id: INDEX_CONSTITUENTS_DATASET,
     plugin: PLUGIN_NAME,
@@ -75,7 +75,7 @@ export function indexConstituentsDataset(token: () => Promise<string>): DatasetP
       const data = await callLixinger(ctx, {
         path: AREA_PATHS[area].indexConstituents,
         body: { stockCodes: [index], date: 'latest' },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁指数成分',
       });
       if (!Array.isArray(data)) {

@@ -68,6 +68,8 @@ export function apply(ctx: InvestHostCtx): void {
    * 而不是先打一次上游、把「没配置」记成 provider 失败。
    */
   if (typeof ctx.invest.provideSceneBinding === 'function') {
+    const available = async ({ workspace }: { readonly workspace?: string } = {}) =>
+      (await resolveToken({ credentials: () => ctx.invest.credentials, workspaceRoot: workspace })) !== undefined;
     ctx.effect(() => {
       try {
         return ctx.invest.provideSceneBinding!({
@@ -75,9 +77,7 @@ export function apply(ctx: InvestHostCtx): void {
           sceneVersion: 1,
           source: 'lixinger:index-fundamental',
           plugin: name,
-          available: async () => (await resolveToken({
-            credentials: () => ctx.invest.credentials,
-          })) !== undefined,
+          available,
         });
       } catch (error) {
         warn(`注册指数估值场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
@@ -94,9 +94,7 @@ export function apply(ctx: InvestHostCtx): void {
           sceneVersion: 1,
           source: 'lixinger:index-constituents',
           plugin: name,
-          available: async () => (await resolveToken({
-            credentials: () => ctx.invest.credentials,
-          })) !== undefined,
+          available,
           supports: ({ params }) => {
             if (typeof params !== 'object' || params === null) return false;
             const index = (params as { readonly index?: unknown }).index;
@@ -125,9 +123,7 @@ export function apply(ctx: InvestHostCtx): void {
             sceneVersion: 1,
             source: one.source,
             plugin: name,
-            available: async () => (await resolveToken({
-              credentials: () => ctx.invest.credentials,
-            })) !== undefined,
+            available,
           });
         } catch (error) {
           warn(`注册 ${one.scene} 场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
@@ -149,9 +145,7 @@ export function apply(ctx: InvestHostCtx): void {
             sceneVersion: 1,
             source: one.source,
             plugin: name,
-            available: async () => (await resolveToken({
-              credentials: () => ctx.invest.credentials,
-            })) !== undefined,
+            available,
           });
         } catch (error) {
           warn(`注册 ${one.scene} 场景绑定失败：${error instanceof Error ? error.message : String(error)}`);

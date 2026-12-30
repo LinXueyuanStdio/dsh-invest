@@ -1,7 +1,7 @@
 /**
  * 理杏仁的出站口：所有端点都是 `POST` + JSON body，`token` 在 body 里。
  *
- * 把「怎么发一次、怎么判一次失败」收在一个地方，四个 dataset 才不会各自把 429
+ * 把「怎么发一次、怎么判一次失败」收在一个地方，各 dataset 才不会各自把 429
  * 折成 `upstream-error`。`token` 永不进 URL、永不进错误消息。
  *
  * @module dsh-invest-provider-lixinger/host/http
@@ -55,6 +55,8 @@ export interface CallOptions {
  * @returns 上游的 `data` 字段。
  */
 export async function callLixinger(ctx: DatasetReadContext, options: CallOptions): Promise<unknown> {
+  ctx.signal.throwIfAborted();
+  const redact = (text: string) => text.replaceAll(options.token, '[REDACTED]');
   let response: Awaited<ReturnType<DatasetReadContext['port']['fetchJson']>>;
   try {
     response = await ctx.port.fetchJson(`${API_ORIGIN}${options.path}`, {
@@ -63,26 +65,35 @@ export async function callLixinger(ctx: DatasetReadContext, options: CallOptions
       body: JSON.stringify({ token: options.token, ...options.body }),
     });
   } catch (error) {
-    throw new LixingerError('upstream-error', `${options.what}请求失败：${describe(error)}`);
+    ctx.signal.throwIfAborted();
+    throw new LixingerError('upstream-error', `${options.what}请求失败：${redact(describe(error))}`);
+  }
+  ctx.signal.throwIfAborted();
+  if (response.status === 401) {
+    throw new LixingerError('unconfigured', '理杏仁认证失败（HTTP 401），请检查 Token。');
   }
   if (response.status === 429) {
     throw new LixingerError('rate-limited', '理杏仁限速，请稍后重试。');
   }
   if (response.status < 200 || response.status >= 300) {
     // 4xx 的 body 常常就写着原因（比如哪个指标名在这个口径/地区不合法），
-    // 不带上它，排查只能靠猜。上游不会在错误体里回显 token。
+    // 不带上它，排查只能靠猜。错误体也需要脱敏。
     const reason = isRecord(response.body) ? failureMessageOf(response.body) : undefined;
     throw new LixingerError(
       'upstream-error',
       reason === undefined || reason === '未知错误'
         ? `${options.what}返回 HTTP ${response.status}。`
-        : `${options.what}返回 HTTP ${response.status}：${reason}`,
+        : `${options.what}返回 HTTP ${response.status}：${redact(reason)}`,
     );
   }
   const body = response.body;
   if (!isRecord(body)) throw new LixingerError('upstream-error', `${options.what}返回的不是对象。`);
   if (body['code'] !== 1) {
-    throw new LixingerError('upstream-error', `${options.what}返回失败：${failureMessageOf(body)}`);
+    throw new LixingerError('upstream-error', `${options.what}返回失败：${redact(failureMessageOf(body))}`);
   }
-  return body['data'];
+  const data = body['data'];
+  if (!Array.isArray(data) || (data.length && !data.some(row => isRecord(row) && Object.keys(row).length))) {
+    throw new LixingerError('upstream-error', `${options.what}缺少有效的 data 数组。`);
+  }
+  return data;
 }

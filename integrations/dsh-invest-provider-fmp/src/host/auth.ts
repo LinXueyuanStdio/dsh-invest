@@ -20,7 +20,7 @@ import { credentialMissingError } from './errors.ts';
 
 /** 凭据服务里我们真正用到的那一面。 */
 export interface CredentialsLike {
-  resolve(ref: unknown): Promise<{ readonly value?: unknown } | undefined>
+  resolve(ref: unknown, workspaceRoot?: string): Promise<{ readonly value?: unknown } | undefined>
     | { readonly value?: unknown } | undefined;
 }
 
@@ -49,7 +49,7 @@ export interface FmpAuth {
    * @returns 非空的 Key。
    * @throws FmpError 三级来源都没有值时(可重试的失败说明)。
    */
-  resolve(): Promise<string>;
+  resolve(workspaceRoot?: string): Promise<string>;
   /** 这次解析会用的引用名(诊断/测试用;不返回值)。 */
   refName(): string;
 }
@@ -79,7 +79,7 @@ export function createFmpAuth(options: FmpAuthOptions): FmpAuth {
   return {
     refName: () => options.options().credentialRef,
 
-    async resolve() {
+    async resolve(workspaceRoot) {
       const current = options.options();
       const literal = textOf(current.literalApiKey);
       if (literal !== undefined) return literal;
@@ -93,7 +93,7 @@ export function createFmpAuth(options: FmpAuthOptions): FmpAuth {
       const credentials = options.credentials?.();
       if (isCredentials(credentials)) {
         try {
-          const resolved = await credentials.resolve(ref);
+          const resolved = await credentials.resolve(ref, workspaceRoot);
           const value = textOf(resolved?.value);
           if (value !== undefined) return value;
         } catch {

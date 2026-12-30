@@ -56,8 +56,9 @@ export function lixingerDatasetProviders(options: DatasetOptions = {}): DatasetP
    * Token 只在真正读的时候解：换 Token 不需要重挂插件，也不会在「没配 Token」
    * 的部署里让整个注册失败 —— 缺 Token 是**读取失败**（可重试的说明），不是注册失败。
    */
-  const token = async (): Promise<string> => {
+  const token = async (workspaceRoot?: string): Promise<string> => {
     const value = await resolveToken({
+      workspaceRoot,
       credentials: options.credentials,
       environment: options.environment,
     });

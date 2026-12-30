@@ -25,7 +25,7 @@ import { areaOf, tickerHintOf, tickerOf } from './ticker.ts';
  * @param now - 毫秒时间戳（测试注入）。
  * @returns dataset。
  */
-export function companyDividendDataset(token: () => Promise<string>, now: () => number): DatasetProvider {
+export function companyDividendDataset(token: (workspace?: string) => Promise<string>, now: () => number): DatasetProvider {
   return {
     id: COMPANY_DIVIDEND_DATASET,
     plugin: PLUGIN_NAME,
@@ -59,7 +59,7 @@ export function companyDividendDataset(token: () => Promise<string>, now: () => 
           stockCode: ticker,
           ...latestWindow(now(), years * 365),
         },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁公司分红',
       });
       // 没有分红记录是合法的：`data: []` → 空表。

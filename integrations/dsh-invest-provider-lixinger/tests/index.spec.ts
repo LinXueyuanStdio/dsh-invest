@@ -40,11 +40,11 @@ function fakeCtx(options: { providerConfig?: boolean; sceneBinding?: boolean; to
   const backends: ProviderConfigBackend[] = [];
   const venues: Array<{ id: string; facets: Record<string, unknown> }> = [];
   const disposers: Array<() => void> = [];
-  const bindings: Array<{ scene: string; available?: () => boolean | Promise<boolean> }> = [];
+  const bindings: Array<{ scene: string; available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean> }> = [];
   const invest = {
     ...(options.sceneBinding === true
       ? {
-          provideSceneBinding: (binding: { scene: string; available?: () => boolean | Promise<boolean> }) => {
+          provideSceneBinding: (binding: { scene: string; available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean> }) => {
             bindings.push(binding);
             return () => {
               const index = bindings.indexOf(binding);
@@ -199,4 +199,22 @@ describe('场景自荐', () => {
     expect(await present.bindings[0]!.available!()).toBe(true);
     expect(await present.bindings[1]!.available!()).toBe(true);
   });
+});
+
+it('每条场景绑定按当前工作区检查凭据，不沿用其他工作区的可用性', async () => {
+  vi.stubEnv('LIXINGER_TOKEN', '');
+  try {
+    const { ctx, bindings } = fakeCtx({ sceneBinding: true });
+    Object.assign(ctx.invest, {
+      credentials: { resolve: (_: string, root?: string) => root === '/configured' ? { value: 'fixture' } : undefined },
+    });
+    apply(ctx as never);
+    expect(bindings.length).toBeGreaterThan(0);
+    for (const binding of bindings) {
+      expect(await binding.available!({ workspace: '/configured' })).toBe(true);
+      expect(await binding.available!({ workspace: '/empty' })).toBe(false);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

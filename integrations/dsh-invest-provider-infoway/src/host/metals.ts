@@ -66,6 +66,7 @@ export function createMetalsDataset(options: HistoryOptions = {}): DatasetProvid
     classifyError(error) {
       if (error instanceof MissingInfowayKey) return 'unconfigured';
       if (!(error instanceof InfowayError)) return undefined;
+      if (error.status === 401) return 'unconfigured';
       if (error.code === 'rate-limited' || error.code === 'not-covered') {
         return error.code;
       }
@@ -116,7 +117,7 @@ export function createMetalsDataset(options: HistoryOptions = {}): DatasetProvid
         const first = settled.find((one) => one.status === 'rejected');
         throw first?.status === 'rejected'
           ? first.reason
-          : new InfowayError('upstream-error', '现货金银两个产品都没有日线。');
+          : new InfowayError('not-covered', '现货金银均不足两根可比较的日线。');
       }
       return { quotes, unavailable };
     },

@@ -212,7 +212,8 @@ function isNotFound(record: Record<string, unknown>): boolean {
  * @returns 载荷；结构不符时 undefined。
  */
 export function parseMapping(body: unknown, query: MapQuery, limit: number): MapPayload | undefined {
-  if (!Array.isArray(body)) return undefined;
+  // 一次只发一个 mapping job，多份响应无法确认归属。
+  if (!Array.isArray(body) || body.length > 1) return undefined;
   if (body.length === 0) return { query, matches: [] };
 
   const item = recordOf(body[0]);

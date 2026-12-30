@@ -67,7 +67,7 @@ function rowOf(value: unknown): AnnouncementRow | undefined {
  * @param now - 毫秒时间戳（测试注入）。
  * @returns dataset。
  */
-export function companyAnnouncementDataset(token: () => Promise<string>, now: () => number): DatasetProvider {
+export function companyAnnouncementDataset(token: (workspace?: string) => Promise<string>, now: () => number): DatasetProvider {
   return {
     id: COMPANY_ANNOUNCEMENT_DATASET,
     plugin: PLUGIN_NAME,
@@ -98,7 +98,7 @@ export function companyAnnouncementDataset(token: () => Promise<string>, now: ()
       const data = await callLixinger(ctx, {
         path: AREA_PATHS[area].announcement,
         body: { stockCode: ticker, ...latestWindow(now(), days) },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁公告',
       });
       if (!Array.isArray(data)) {

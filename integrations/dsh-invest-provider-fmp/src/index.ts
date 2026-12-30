@@ -157,9 +157,9 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
    * 核心不至于把「没配」记成「源坏了」。
    */
   if (typeof ctx.invest.provideSceneBinding === 'function') {
-    const configured = async (): Promise<boolean> => {
+    const configured = async ({ workspace }: { readonly workspace?: string } = {}): Promise<boolean> => {
       try {
-        await auth.resolve();
+        await auth.resolve(workspace);
         return true;
       } catch {
         return false;

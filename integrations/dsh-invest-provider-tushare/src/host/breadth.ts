@@ -78,7 +78,7 @@ export function createBreadthDataset(options: DatasetOptions = {}): DatasetProvi
         else flat += 1;
       }
       const total = rising + falling + flat;
-      if (!total) throw new TushareError('upstream-error', 'No daily percentage changes');
+      if (!total) throw new TushareError(table.rows.length ? 'upstream-error' : 'not-covered', 'No daily percentage changes');
       return { rising, falling, flat, total, buckets };
     },
   };
@@ -115,7 +115,7 @@ export function createHeatDataset(options: DatasetOptions = {}): DatasetProvider
         return [{ ticker: row.ts_code.slice(0, 6), name: stock.name, price, changePct, amount: amount * 1000,
           industry: typeof stock.industry === 'string' ? stock.industry : '' }];
       }).sort((a, b) => b.amount - a.amount);
-      if (!rows.length) throw new TushareError('upstream-error', 'No daily stock quotes');
+      if (!rows.length) throw new TushareError(daily.rows.length ? 'upstream-error' : 'not-covered', 'No daily stock quotes');
       const day = daily.rows[0]?.trade_date;
       const tradeDate = typeof day === 'string' && /^\d{8}$/.test(day)
         ? day.slice(0, 4) + '-' + day.slice(4, 6) + '-' + day.slice(6) : undefined;

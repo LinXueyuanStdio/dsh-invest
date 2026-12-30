@@ -39,7 +39,7 @@ function fakeCtx(options: {
     scene: string;
     source: string;
     adapt?: (data: unknown) => unknown;
-    available?: () => boolean | Promise<boolean>;
+    available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean>;
     supports?: (query: { params: unknown }) => boolean | Promise<boolean>;
   }> = [];
   const invest = {
@@ -49,7 +49,7 @@ function fakeCtx(options: {
             scene: string;
             source: string;
             adapt?: (data: unknown) => unknown;
-            available?: () => boolean | Promise<boolean>;
+            available?: (ctx?: { workspace?: string }) => boolean | Promise<boolean>;
             supports?: (query: { params: unknown }) => boolean | Promise<boolean>;
           }) => {
             bindings.push(binding);
@@ -287,4 +287,22 @@ describe('场景自荐', () => {
     expect(await lhb!.available!()).toBe(false);
     expect(typeof lhb!.adapt).toBe('function');
   });
+});
+
+it('每条场景绑定按当前工作区检查凭据，不沿用其他工作区的可用性', async () => {
+  vi.stubEnv('TUSHARE_TOKEN', '');
+  try {
+    const { ctx, bindings } = fakeCtx({ sceneBinding: true });
+    Object.assign(ctx.invest, {
+      credentials: { resolve: (_: string, root?: string) => root === '/configured' ? { value: 'fixture' } : undefined },
+    });
+    apply(ctx as never);
+    expect(bindings.length).toBeGreaterThan(0);
+    for (const binding of bindings) {
+      expect(await binding.available!({ workspace: '/configured' })).toBe(true);
+      expect(await binding.available!({ workspace: '/empty' })).toBe(false);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

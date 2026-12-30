@@ -305,6 +305,17 @@ describe('read', () => {
     });
   });
 
+  it('无效参数不消耗匿名配额，单个请求只提交一个查询', async () => {
+    const { read, egress, calls } = dataset(() => ({ body: [{ data: APPLE }] }));
+    for (const params of [{}, { idValue: 'AAPL', limit: 31 }, { idType: 'invalid', idValue: 'AAPL' }]) {
+      await expect(read.read({ params, port: egress, signal })).rejects.toMatchObject({ code: 'bad-args' });
+    }
+    expect(calls).toHaveLength(0);
+    await read.read({ params: { idValue: 'AAPL' }, port: egress, signal });
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.init!.body!)).toHaveLength(1);
+  });
+
   it('400 → bad-args（带上游正文）', async () => {
     const { read, egress } = dataset(() => ({ status: 400, body: 'Request body must be a JSON array.' }));
     await expect(read.read({ params: { idValue: 'AAPL' }, port: egress, signal }))
@@ -359,6 +370,7 @@ describe('read', () => {
       [503, { message: 'down' }],
       [200, { data: [] }],
       [200, [{ foo: 1 }]],
+      [200, [{ data: APPLE }, { data: TREASURY }]],
       [200, [{ error: 'Invalid key idValue.' }]],
     ] as const) {
       const { read, egress } = dataset(() => ({ status, body }));

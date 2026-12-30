@@ -86,7 +86,7 @@ function etfRowOf(value: unknown): TrackingFundRow | undefined {
  * @param token - 每次读取现解一次 Token（用户改完设置立刻生效）。
  * @returns dataset。
  */
-export function trackingFundDataset(token: () => Promise<string>): DatasetProvider {
+export function trackingFundDataset(token: (workspace?: string) => Promise<string>): DatasetProvider {
   return {
     id: TRACKING_FUND_DATASET,
     plugin: PLUGIN_NAME,
@@ -112,7 +112,7 @@ export function trackingFundDataset(token: () => Promise<string>): DatasetProvid
       const data = await callLixinger(ctx, {
         path: TRACKING_FUND_PATH,
         body: { stockCode: index },
-        token: await token(),
+        token: await token(ctx.workspace),
         what: '理杏仁相关 ETF',
       });
       if (!Array.isArray(data)) {
