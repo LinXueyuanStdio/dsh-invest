@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { EgressPort } from 'dsh-invest';
+import { createDatasetPort } from '../../../packages/dsh-invest/src/host/invest/datasets/port.ts';
 import { MARKET_SCENES } from '../../../packages/dsh-invest-market/src/shared/scenes.ts';
 import { baostockBindings, baostockDatasets } from '../src/index.ts';
 import { fixture } from './fixture.ts';
@@ -129,7 +130,7 @@ it('热力图按交易日和交易所匹配行业，剔除停牌与零成交，�
   expect(MARKET_SCENES.find(scene => scene.id === 'market:a-share-heat')!.validate(snapshot)).toBe(true);
 });
 
-it('合并同一出站端口的涨跌家数和热力图最新截面请求', async () => {
+it('热力图、涨跌家数与最新日行情按工作区复用，新出站端口不打断合并，指定日独立读', async () => {
   let dailyReads = 0;
   let day = '';
   const { port } = fixture((method, _, args) => {
@@ -142,9 +143,40 @@ it('合并同一出站端口的涨跌家数和热力图最新截面请求', asyn
     return [[code, day, '11', '10', '500', '', '']];
   }, false, 'code,date,close,preclose,amount,code_name,industry');
   const providers = baostockDatasets();
-  const [heat, breadth] = await Promise.all(['a-share-heat', 'market-breadth'].map(id =>
-    providers.find(p => p.id === 'baostock:' + id)!.read({ port, params: {}, signal: new AbortController().signal })));
+  const read = (id: string, workspace: string, params = {}, override?: EgressPort) =>
+    providers.find(p => p.id === 'baostock:' + id)!.read({
+      port: override ?? { ...port, fetchJson: async () => { throw new Error('unexpected HTTP'); } },
+      workspace, params, signal: new AbortController().signal,
+    });
+  const [heat, breadth] = await Promise.all([read('a-share-heat', 'w1'), read('market-breadth', 'w1')]);
+  await read('daily', 'w1', {}, port);
   expect(dailyReads).toBe(1);
   expect(heat).toMatchObject({ tradeDate: day, total: 1 });
   expect(breadth).toMatchObject({ date: day, rising: 1 });
+  await read('daily', 'w2', {}, port);
+  expect(dailyReads).toBe(2);
+  await read('daily', 'w1', { date: day }, port);
+  expect(dailyReads).toBe(3);
+});
+
+it('首个工作区消费者取消后其余端口仍能读到共享截面，取消热力图不再查询行业', async () => {
+  const controller = new AbortController();
+  const { port, calls } = fixture((method, _, args) => {
+    if (method === 'query_trade_dates') return [[args[1]!, '1']];
+    return [[code, args[0]!, '11', '10', '500']];
+  }, false, 'code,date,close,preclose,amount');
+  const datasets = baostockDatasets();
+  const read = (id: string, signal: AbortSignal) => datasets.find(d => d.id === 'baostock:' + id)!.read({
+    workspace: 'shared', params: {}, signal,
+    port: createDatasetPort(async () => {
+      controller.abort();
+      return Object.assign(async () => { throw new Error('unexpected HTTP'); }, { openTcp: port.openTcp });
+    }, signal),
+  });
+  const heat = read('a-share-heat', controller.signal);
+  const breadth = read('market-breadth', new AbortController().signal);
+  await expect(heat).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(breadth).resolves.toMatchObject({ rising: 1 });
+  expect(calls.filter(([method]) => method?.startsWith('query_')).map(row => row[0]))
+    .toEqual(['query_trade_dates', 'query_daily_history_k_AStock']);
 });

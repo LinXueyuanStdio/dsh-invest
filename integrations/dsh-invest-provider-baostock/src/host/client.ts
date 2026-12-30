@@ -1,5 +1,5 @@
 import { crc32, inflateSync } from 'node:zlib';
-import type { EgressPort, SocketLike } from 'dsh-invest';
+import type { DatasetReadContext, EgressPort, SocketLike } from 'dsh-invest';
 
 // 与官方 Python 客户端 0.9.4 的公开服务一致。请求参数仅使用 ASCII。
 const SEP = '\x01';
@@ -37,6 +37,7 @@ const METHODS = {
 };
 export type Method = keyof typeof METHODS;
 export type Row = Record<string, string>;
+export type DatasetScope = Pick<DatasetReadContext, 'workspace' | 'signal'>;
 interface SharedRead {
   at: number;
   rows: Promise<Row[]>;
@@ -201,14 +202,19 @@ export class BaoClient {
 
   constructor(private readonly limits: { maxQueued?: number; waitMs?: number; dailyLimit?: number } = {}) {}
 
-  // 盘后数据在图表轮询期间不会逐秒变化。只合并同一传输面的相同日期窗口。
+  // 每次 dataset 读取拿到独立的端口，按工作区分隔最近截面。venue 仍按传输面分隔。
+  private readonly dailyCache: Recent = new Map();
   private readonly recent = new WeakMap<EgressPort['fetchJson'], Recent>();
 
-  async market(port: EgressPort, method: Method, args: string[], signal?: AbortSignal): Promise<Row[]> {
+  async market(port: EgressPort, method: Method, args: string[], scope?: DatasetScope): Promise<Row[]> {
+    const signal = scope?.signal;
     signal?.throwIfAborted();
-    const cache: Recent = this.recent.get(port.fetchJson) ?? new Map();
-    this.recent.set(port.fetchJson, cache);
-    const key = [method, ...args].join(SEP);
+    let cache = this.dailyCache;
+    if (!scope) {
+      cache = this.recent.get(port.fetchJson) ?? new Map();
+      this.recent.set(port.fetchJson, cache);
+    }
+    const key = JSON.stringify([scope?.workspace, method, ...args]);
     const cached = cache.get(key);
     if (cached && !cached.controller.signal.aborted && Date.now() - cached.at < 300_000) return join(cached, signal);
     const controller = new AbortController();

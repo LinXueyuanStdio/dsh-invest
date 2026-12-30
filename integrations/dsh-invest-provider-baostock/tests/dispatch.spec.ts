@@ -58,7 +58,7 @@ it('中途取消不再翻页，关闭会话且释放队首', async () => {
 it('共享行情最后一位消费者取消才撤出等待队列', async () => {
   const client = new BaoClient();
   const { port, openTcp } = fixture(() => []);
-  const read = (c: AbortController) => client.market(port, 'query_stock_basic', ['', ''], c.signal);
+  const read = (c: AbortController) => client.market(port, 'query_stock_basic', ['', ''], { signal: c.signal });
   const a = new AbortController();
   const b = new AbortController();
   const first = read(a);
