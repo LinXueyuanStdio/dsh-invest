@@ -1,7 +1,7 @@
 /**
  * 用户故事 2：管理自选 —— 重复添加有反馈，删除必须确认。
  *
- * 行为轨迹：加 BTCUSDT → 再加一次（手动入口）→ 看到“加入失败” → 选中 →
+ * 行为轨迹：加 BTCUSDT → 再加一次（搜索框）→ 看到“加入失败” → 选中 →
  * Delete → 取消 → 再 Delete → 确认移除 → 回到空态。
  */
 
@@ -14,20 +14,39 @@ test.describe('US-2 管理自选', () => {
     await resetWatchlist(page);
   });
 
+  test('窄屏搜索框可直接添加指定来源的标的', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await surface(page).getByTestId('batch-add-button').click();
+    const panel = page.getByTestId('batch-dialog');
+    const input = panel.getByTestId('batch-input');
+    await expect(panel.getByRole('textbox')).toHaveCount(1);
+    await input.fill('tencent:600519');
+    const add = panel.getByTestId('batch-manual-add');
+    await expect(add).toBeInViewport({ ratio: 1 });
+    await panel.screenshot({ path: testInfo.outputPath('us2-search-390.png'), animations: 'disabled' });
+    await add.click();
+    await expect(input).toHaveValue('');
+    await expect(add).toHaveCount(0);
+  });
+
   test('重复添加不产生第二行；删除取消/确认都走同一条路', async ({ page }, testInfo) => {
     const panel = surface(page);
     await addSymbol(page, 'BTCUSDT');
     await expect(gridRows(page)).toHaveCount(1);
 
-    // 再次从手动入口加同一只：写入被拒绝，弹窗给出反馈，表格不变。
+    // 再次从搜索框加同一只：写入被拒绝，弹窗给出反馈，表格不变。
     await panel.getByTestId('batch-add-button').click();
     const batch = page.getByTestId('batch-dialog');
     await expect(batch).toBeVisible();
-    const manual = batch.getByTestId('batch-manual-input');
-    await expect(manual).toBeVisible({ timeout: 20_000 });
-    await manual.fill('binance:BTCUSDT');
-    await batch.getByTestId('batch-manual-add').click();
+    const input = batch.getByTestId('batch-input');
+    await expect(input).toBeVisible({ timeout: 20_000 });
+    await expect(batch.getByRole('textbox')).toHaveCount(1);
+    await expect(batch.getByTestId('batch-manual-add')).toHaveCount(0);
+    await batch.screenshot({ path: testInfo.outputPath('us2-search.png'), animations: 'disabled' });
+    await input.fill('binance:BTCUSDT');
+    await input.press('Enter');
     await expect(batch).toContainText(/加入失败|Could not add/, { timeout: 15_000 });
+    await batch.screenshot({ path: testInfo.outputPath('us2-duplicate.png'), animations: 'disabled' });
     await page.keyboard.press('Escape');
     await expect(batch).toBeHidden();
     await expect(gridRows(page)).toHaveCount(1);

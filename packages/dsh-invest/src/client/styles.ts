@@ -20110,33 +20110,6 @@ const CSS = `
   background: var(--wl-bg-hover);
 }
 
-.dsh-invest-watchlist-add-manual {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  padding: 0 16px 10px;
-  border-bottom: 1px solid var(--wl-border);
-}
-
-.dsh-invest-watchlist-add-manual input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 32px;
-  padding: 0 10px;
-  color: var(--wl-text);
-  background: var(--wl-bg-hover);
-  border: 1px solid var(--wl-border);
-  border-radius: 7px;
-  outline: none;
-  font: inherit;
-  font-size: 13px;
-}
-
-.dsh-invest-watchlist-add-manual input::placeholder {
-  color: var(--wl-text-mute);
-}
-
 .dsh-invest-watchlist-add-manual-action {
   flex: none;
   height: 32px;
@@ -20157,7 +20130,7 @@ const CSS = `
 .dsh-invest-watchlist-add-manual-error {
   flex: none;
   margin: 0;
-  padding: 0 16px 10px;
+  padding: 8px 16px;
   color: var(--dsw-alias-state-error-primary, #f6465d);
   font-size: 12px;
 }

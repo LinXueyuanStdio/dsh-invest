@@ -901,18 +901,25 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
-  const [query, setQuery] = useState(props.initialQuery ?? '');
+  const [input, setInput] = useState(props.initialQuery ?? '');
+  // 自选添加允许指定数据源，目录仍按拆开的源与 ticker 查询。
+  const manual = useMemo(() => {
+    if (pick || !input.includes(':')) return undefined;
+    const parsed = props.manual?.(input, sources);
+    return parsed?.ok === false && parsed.reason === 'bad-format' ? undefined : parsed;
+  }, [input, pick, props.manual, sources]);
+  const query = manual?.ok ? manual.ticker : input;
   const [tab, setTab] = useState<string>(props.initialMarket ?? 'all');
   const activeTab = useRef<HTMLButtonElement>(null);
   /** 自选 tab 的二级 tablist 当前选中的列表（分组）；`null` = 全部。 */
   const [watchlistGroup, setWatchlistGroup] = useState<string | null>(null);
   const [venueFilter, setVenueFilter] = useState('all');
+  const searchVenue = manual?.ok ? manual.venue : venueFilter;
   const [focused, setFocused] = useState('');
   const [selected, setSelected] = useState<Set<string>>(() => new Set(props.initialSelected ?? []));
   const [saveMenuFor, setSaveMenuFor] = useState<string | undefined>(undefined);
   const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(new Set());
   const [quotes, setQuotes] = useState<Map<string, WatchlistQuote>>(new Map());
-  const [manual, setManual] = useState('');
   const [manualError, setManualError] = useState<string | undefined>(undefined);
   /** 合并窗口里待取的报价目标(按 key 去重)。 */
   const pendingQuotes = useRef<Map<string, SymbolQuoteTarget>>(new Map());
@@ -1088,10 +1095,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     setVenueFilter('all');
   }, [venueFilter, venueOptions]);
 
-  /** 下推到宿主的源子集:venue 单选优先,否则按市场 tab。 */
   const queryVenues = useMemo((): readonly string[] | undefined => (
-    venueFilter === 'all' ? tabVenues : [venueFilter]
-  ), [tabVenues, venueFilter]);
+    searchVenue === 'all' ? tabVenues : [searchVenue]
+  ), [tabVenues, searchVenue]);
   /** 回调里读当前源子集(不把 tab/venue 塞进每个回调的依赖)。 */
   const queryVenuesRef = useRef<readonly string[] | undefined>(queryVenues);
   queryVenuesRef.current = queryVenues;
@@ -1354,7 +1360,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const out: SymbolSearchEntry[] = [];
     for (const item of watchlist.items) {
       if (watchlistGroup !== null && item.groupId !== watchlistGroup) continue;
-      if (venueFilter !== 'all' && item.venue !== venueFilter) continue;
+      if (searchVenue !== 'all' && item.venue !== searchVenue) continue;
       const market = item.market === undefined || item.market.trim() === '' ? undefined : item.market;
       const key = instrumentRefKey({
         venue: item.venue,
@@ -1376,7 +1382,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       out.push(entry);
     }
     return out;
-  }, [props.acceptEntry, props.locale, sourceById, tab, venueFilter, watchlist, watchlistGroup]);
+  }, [props.acceptEntry, props.locale, searchVenue, sourceById, tab, watchlist, watchlistGroup]);
 
   useEffect(() => {
     rememberEntries(watchlistCatalog);
@@ -1450,7 +1456,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    * 筛选条件(词 / 市场 / 自选 / 源)一变就先按表头画这一帧,滚动条在 layout
    * effect 里拉回顶部 —— 不先按旧位置渲染一遍,也不额外多一帧。
    */
-  const layoutKey = `${query}\u0000${tab}\u0000${venueFilter}\u0000${watchlistGroup ?? ''}`;
+  const layoutKey = `${input}\u0000${tab}\u0000${venueFilter}\u0000${watchlistGroup ?? ''}`;
   const resetPending = layoutKeyRef.current !== layoutKey;
   const filteredRef = useRef(0);
   filteredRef.current = filtered.length;
@@ -1779,6 +1785,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     if (event.nativeEvent.isComposing || event.defaultPrevented) return;
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') return;
     event.preventDefault();
+    if (event.key === 'Enter' && manual !== undefined) {
+      event.stopPropagation();
+      void addManual();
+      return;
+    }
     const index = focusedSymbol === undefined
       ? -1
       : filtered.findIndex((symbol) => symbol.base === focusedSymbol.base);
@@ -1841,24 +1852,17 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    * 不关弹窗:用户经常一次加几只。失败**不**清空输入,用户可以就地改一个字符重试。
    */
   const addManual = async (): Promise<void> => {
+    const parsed = manual;
+    if (parsed === undefined) return;
     // 源还没到 / 一个源都没注册：连「这是哪个交易所」都无法回答，先给可重试提示。
     if (sources === undefined || sources.length === 0) {
       setManualError(t('add.manualSources'));
       return;
     }
-    const parsed = props.manual?.(manual, sources);
-    if (parsed === undefined) {
-      setManualError(t('add.manualInvalid'));
-      return;
-    }
     if (!parsed.ok) {
-      // 三种失败的原因不同、下一步也不同：源没到要重试，前缀不认识要改字，
-      // 形状不对是输入本身的问题。合成一句「格式不对」会让用户改错地方。
-      setManualError(parsed.reason === 'sources-unavailable'
-        ? t('add.manualSources')
-        : parsed.reason === 'unknown-venue'
-          ? t('add.manualUnknownVenue', { venue: parsed.venue })
-          : t('add.manualInvalid'));
+      setManualError(parsed.reason === 'unknown-venue'
+        ? t('add.manualUnknownVenue', { venue: parsed.venue })
+        : t('add.manualSources'));
       return;
     }
     if (props.groupId === undefined || onAdd === undefined) {
@@ -1875,11 +1879,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         groupId: props.groupId,
       }
       : addItemOf(entry, props.groupId)]);
+    if (inputRef.current?.value !== input) return;
     if (!ok) {
       setManualError(t('add.manualFailed'));
       return;
     }
-    setManual('');
+    setInput('');
     setManualError(undefined);
   };
 
@@ -2036,7 +2041,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
             </button>
           ) : null}
           <span className="dsh-invest-watchlist-add-search-icon" aria-hidden="true"><Search size={18} strokeWidth={1.8} /></span>
-          {focusedSymbol === undefined ? null : (
+          {focusedSymbol === undefined || manual !== undefined ? null : (
             <span className="dsh-invest-watchlist-add-chip">{focusedSymbol.base}</span>
           )}
           <input
@@ -2044,14 +2049,28 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
             data-modal-autofocus={panel ? undefined : true}
             data-testid="batch-input"
             onKeyDown={onSearchKey}
-            value={query}
+            value={input}
             placeholder={t('add.searchPlaceholder')}
             aria-label={t('add.searchPlaceholder')}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setInput(event.target.value);
+              setManualError(undefined);
+            }}
           />
-          <span className="dsh-invest-watchlist-add-results">
-            {t('add.results', { n: watchlistView || exhausted ? filtered.length : `${filtered.length}+` })}
-          </span>
+          {manual === undefined ? (
+            <span className="dsh-invest-watchlist-add-results">
+              {t('add.results', { n: watchlistView || exhausted ? filtered.length : `${filtered.length}+` })}
+            </span>
+          ) : (
+            <button
+              type="button"
+              data-testid="batch-manual-add"
+              className="dsh-invest-watchlist-add-manual-action"
+              onClick={() => { void addManual(); }}
+            >
+              {t('add.manualAction')}
+            </button>
+          )}
           {pick && !panel ? (
             <button
               type="button"
@@ -2062,35 +2081,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
           ) : null}
         </header>
 
-        {pick || props.manual === undefined ? null : (
-          <div className="dsh-invest-watchlist-add-manual">
-            <input
-              data-testid="batch-manual-input"
-              value={manual}
-              placeholder={t('add.manualPlaceholder')}
-              aria-label={t('add.manualPlaceholder')}
-              spellCheck={false}
-              onChange={(event) => {
-                setManual(event.target.value);
-                setManualError(undefined);
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter') return;
-                event.preventDefault();
-                event.stopPropagation();
-                void addManual();
-              }}
-            />
-            <button
-              type="button"
-              data-testid="batch-manual-add"
-              className="dsh-invest-watchlist-add-manual-action"
-              onClick={() => { void addManual(); }}
-            >
-              {t('add.manualAction')}
-            </button>
-          </div>
-        )}
         {pick || manualError === undefined ? null : (
           <p className="dsh-invest-watchlist-add-manual-error" role="alert">{manualError}</p>
         )}
@@ -2340,7 +2330,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         {pick ? null : (
           <footer className="dsh-invest-watchlist-add-footer">
             <span className="dsh-invest-watchlist-add-hints">
-              <kbd>↑↓</kbd> {t('add.nav')} <kbd>Enter</kbd> {t('add.select')} <kbd>Esc</kbd> {t('add.close')}
+              <kbd>↑↓</kbd> {t('add.nav')} <kbd>Enter</kbd> {t(manual === undefined ? 'add.select' : 'add.manualAction')} <kbd>Esc</kbd> {t('add.close')}
             </span>
             <span className="dsh-invest-watchlist-add-summary">
               {count === 0 ? t('add.chooseHint') : t('add.selected', { n: count })}

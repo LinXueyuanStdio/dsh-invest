@@ -349,7 +349,7 @@ export function quoteKeyOf(venue: string, ticker: string, market?: string): stri
 }
 
 /**
- * 通过「Add by symbol」手动输入加入一只票，并等到读屏表出现这一行。
+ * 在搜索框指定数据源添加一只票，并等到读屏表出现这一行。
  *
  * 只等「这一行在了」；价格由需要的调用方自己等（行情是公网，不该把加入动作
  * 变成网络依赖）。行按 `match` 找（默认按 ticker）；A 股行不一定带着 ticker
@@ -360,8 +360,7 @@ export async function addSymbol(page: Page, symbol: string, match?: RegExp): Pro
   await panel.getByTestId('batch-add-button').click();
   const dialog = page.getByTestId('batch-dialog');
   await expect(dialog).toBeVisible();
-  // 手动输入行要等 /sources 到达才渲染；它就是目录不可用时的确定性入口。
-  const input = dialog.getByTestId('batch-manual-input');
+  const input = dialog.getByTestId('batch-input');
   await expect(input).toBeVisible({ timeout: 20_000 });
   const instrumentId = symbol.includes(':') ? symbol : `binance:${symbol}`;
   await input.fill(instrumentId);

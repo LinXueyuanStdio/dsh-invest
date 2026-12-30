@@ -2438,16 +2438,20 @@ describe('批量加入', () => {
     }
   });
 
-  it('手动输入 tencent:600519 直接加入当前分组', async () => {
+  it('搜索框输入 tencent:600519 后回车直接加入当前分组', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    const input = document.querySelector('[data-testid="batch-manual-input"]');
-    expect(input).not.toBeNull();
-    await typeInto(input!, 'tencent:600519');
-    await click(document.querySelector('[data-testid="batch-manual-add"]'));
+    const dialog = document.querySelector('[data-testid="batch-dialog"]')!;
+    expect(dialog.querySelectorAll('input:not([type="checkbox"])')).toHaveLength(1);
+    const input = dialog.querySelector<HTMLInputElement>('[data-testid="batch-input"]')!;
+    await typeInto(input, 'tencent:600519');
+    await flush(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(input.value).toBe('');
     await flush(async () => { await Promise.resolve(); });
     const put = fake.calls.find((call) => call.method === 'PUT');
     expect(put?.body).toMatchObject({
@@ -2458,15 +2462,17 @@ describe('批量加入', () => {
     view.unmount();
   });
 
-  it('手动输入的行在目录里取名字与市场键,一起写入', async () => {
+  it('搜索框按指定数据源查目录，添加时一起写入名字与市场键', async () => {
     const fake = makeFetch(undefined, {
       catalog: {
-        search: () => ({
+        search: (q, _offset, venues) => ({
           ok: true,
-          q: '600519',
+          q,
           limit: 8,
           total: 1,
-          rows: [{ venue: 'tencent', ticker: '600519', market: 'stock', name: '贵州茅台' }],
+          rows: q === '600519' && venues?.[0] === 'tencent'
+            ? [{ venue: 'tencent', ticker: '600519', market: 'stock', name: '贵州茅台' }]
+            : [],
         }),
       },
     });
@@ -2474,7 +2480,9 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'tencent:600519');
+    await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'tencent:600519');
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
+    expect(document.querySelector('.dsh-invest-watchlist-add-row')?.textContent).toContain('贵州茅台');
     await click(document.querySelector('[data-testid="batch-manual-add"]'));
     await flush(async () => { await Promise.resolve(); });
     const put = fake.calls.find((call) => call.method === 'PUT');
@@ -2503,7 +2511,7 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'tencent:600519');
+    await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'tencent:600519');
     await click(document.querySelector('[data-testid="batch-manual-add"]'));
     await flush(async () => { await Promise.resolve(); });
     const put = fake.calls.find((call) => call.method === 'PUT');
@@ -2513,18 +2521,20 @@ describe('批量加入', () => {
     view.unmount();
   });
 
-  it('裸 A 股代码被拒绝:不再猜一个默认交易所', async () => {
+  it('搜索框输入裸 A 股代码只搜索，不直接添加', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, '600519');
-    await click(document.querySelector('[data-testid="batch-manual-add"]'));
-    await flush(async () => { await Promise.resolve(); });
+    const input = document.querySelector('[data-testid="batch-input"]')!;
+    await typeInto(input, '600519');
+    expect(document.querySelector('[data-testid="batch-manual-add"]')).toBeNull();
+    await flush(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
     expect(fake.calls.find((call) => call.method === 'PUT')).toBeUndefined();
-    expect(document.querySelector('.dsh-invest-watchlist-add-manual-error')?.textContent)
-      .toBe(DICT_EN['add.manualInvalid']);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
     view.unmount();
   });
 
@@ -2534,7 +2544,7 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'nasdaq:aapl');
+    await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'nasdaq:aapl');
     await click(document.querySelector('[data-testid="batch-manual-add"]'));
     await flush(async () => { await Promise.resolve(); });
     expect(fake.calls.find((call) => call.method === 'PUT')).toBeUndefined();
@@ -2569,7 +2579,7 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'tencent:600519');
+    await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'tencent:600519');
     await click(document.querySelector('[data-testid="batch-manual-add"]'));
     await flush(async () => { await Promise.resolve(); });
     expect(fake.calls.find((call) => call.method === 'PUT')).toBeUndefined();
