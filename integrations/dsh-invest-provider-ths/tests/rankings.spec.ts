@@ -19,10 +19,12 @@ describe('limitUpRowsOf', () => {
     ]);
   });
 
-  it('缺 ticker / name 的行丢掉，items 不是数组时给空 rows', () => {
-    expect(limitUpRowsOf({ items: [{ ticker: '600519' }, { name: '无码' }] }).rows).toEqual([]);
-    expect(limitUpRowsOf({ items: null }).rows).toEqual([]);
-    expect(limitUpRowsOf(undefined).rows).toEqual([]);
+  it('丢弃个别坏行，拒绝整池损坏或缺失', () => {
+    const bad = [{ ticker: '600519' }, { name: '无码' }];
+    expect(limitUpRowsOf({ items: [...bad, { ticker: '600519', name: 'A' }] }).rows).toHaveLength(1);
+    expect(() => limitUpRowsOf({ items: bad })).toThrow();
+    expect(() => limitUpRowsOf({ items: null })).toThrow();
+    expect(() => limitUpRowsOf(undefined)).toThrow();
   });
 
   it('连板数解析不出时不留 streak', () => {

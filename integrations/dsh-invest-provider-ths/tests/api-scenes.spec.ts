@@ -274,3 +274,21 @@ it('rejects a report attributed to the wrong member', async () => {
     { thscode: '600519.SH', period: 'annual', period_end_ms: Date.parse('2025-12-31') },
   ] }] })).toThrow();
 });
+
+it.each([
+  ['hk-issue', { issue_code: 'HK2636' }, { issue_code: '' }, undefined],
+  ['department-record', { department_id: '012', classic_record: { name: 'A', thscode: '600519.SH' } },
+    { department_id: '012', classic_record: [] }, { department_id: '012', classic_record: null }],
+  ['futures-contract', { thscode: 'CU2601.SHF' }, { thscode: '' }, { thscode: null }],
+  ['options-contract', { thscode: 'IO2601-C-4000.CFE' }, { thscode: 1 }, { thscode: null }],
+  ['notice', { seq: '012', summary: { items: [{ title: 'A' }] } },
+    { seq: '012', summary: {} }, { seq: '012', summary: null }],
+] as const)('ths:api-%s 拒绝无关载荷，仅在明确无数据时给空行', (slug, normal, broken, empty) => {
+  const adapt = bindings(client).find(b => b.source === 'ths:api-' + slug)!.adapt!;
+  for (const bad of [null, { unrelated: true }, broken]) {
+    expect(() => adapt(bad)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
+  }
+  expect(adapt(normal)).toMatchObject({ rows: [expect.any(Object)] });
+  if (empty) expect(adapt(empty)).toEqual({ rows: [] });
+  if (slug === 'notice') expect(adapt({ seq: '012', summary: { items: [] } })).toEqual({ rows: [] });
+});

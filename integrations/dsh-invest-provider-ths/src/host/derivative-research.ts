@@ -21,7 +21,8 @@ function schedule(data: unknown) {
 
 function contract(data: unknown) {
   if (!object(data)) malformed();
-  if (!text(data.thscode)) return { rows: [] };
+  if (data.thscode === null) return { rows: [] };
+  if (!text(data.thscode)) malformed();
   const facts = [fact('上市', 'Listed', data.list_date), fact('最后交易日', 'Last trade', data.last_trade_date),
     fact('最后交割日', 'Last delivery', data.last_delivery_date), fact('品种', 'Class', data.variety_name ?? data.variety_code)];
   if ('strike_price' in data) facts.push(fact('行权价格', 'Strike', data.strike_price), fact('方向', 'Side', data.option_type),

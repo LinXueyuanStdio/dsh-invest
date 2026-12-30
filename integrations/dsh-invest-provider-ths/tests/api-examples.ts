@@ -49,7 +49,7 @@ export const examples: readonly Example[] = [
   ['ladder', '/api/a-share/special-data/limit-up-ladder', {},
     'item', { date: '20250620', boards: { two_board: [], three_board: [] } }],
   ['department-record', '/api/a-share/special-data/dragon-tiger-department-classic-record', { department_id: '1212' },
-    'detail', { department_id: '1212', department_name: 'test', classic_record: [] }],
+    'detail', { department_id: '1212', department_name: 'test', classic_record: { name: '示例', thscode: '600519.SH' } }],
   ['department-history', '/api/a-share/special-data/dragon-tiger-department-history', { department_id: '1212', page: 1, size: 30 },
     'item', { thscode: '600408.SH', name: '示例', trade_date: '2026-10-12', change_ratio: 1 }],
   ['financial-indicators', '/api/a-share/financials/indicators', { thscode: '300033.SZ', report: '2025-1' },

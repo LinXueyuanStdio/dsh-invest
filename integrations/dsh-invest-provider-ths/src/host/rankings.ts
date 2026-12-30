@@ -4,6 +4,8 @@
  * @module dsh-invest-provider-ths/host/rankings
  */
 
+import { limitUpItems, type LimitUpItem } from './scene-adapt.ts';
+
 /** 首页涨停榜的一行。 */
 export interface LimitUpRankRow {
   readonly ticker: string;
@@ -41,17 +43,8 @@ interface LimitUpItemRow {
   readonly reason?: string;
 }
 
-/**
- * 一条上游 item → 可用行。
- * @param item - `items` 的一项。
- * @returns 缺代码/名称时 undefined。
- */
-function limitUpItemOf(item: unknown): LimitUpItemRow | undefined {
-  if (typeof item !== 'object' || item === null || Array.isArray(item)) return undefined;
-  const row = item as Record<string, unknown>;
-  const ticker = typeof row['ticker'] === 'string' ? row['ticker'].trim() : '';
-  const name = typeof row['name'] === 'string' ? row['name'].trim() : '';
-  if (ticker === '' || name === '') return undefined;
+function limitUpItemOf(row: LimitUpItem): LimitUpItemRow {
+  const { ticker, name } = row;
   const price = typeof row['price'] === 'number' && Number.isFinite(row['price']) ? row['price'] : undefined;
   const changePct = typeof row['changePct'] === 'number' && Number.isFinite(row['changePct'])
     ? row['changePct']
@@ -76,12 +69,10 @@ function limitUpItemOf(item: unknown): LimitUpItemRow | undefined {
  * @returns 缺代码或名称的行已丢弃。
  */
 export function limitUpRowsOf(data: unknown): { rows: readonly LimitUpRankRow[] } {
-  const items = (data as { items?: unknown } | null | undefined)?.items;
-  if (!Array.isArray(items)) return { rows: [] };
+  const items = limitUpItems(data);
   const rows: LimitUpRankRow[] = [];
   for (const item of items) {
     const row = limitUpItemOf(item);
-    if (row === undefined) continue;
     rows.push({
       ticker: row.ticker,
       name: row.name,
@@ -104,13 +95,12 @@ export function limitUpRowsOf(data: unknown): { rows: readonly LimitUpRankRow[] 
 export function limitUpCardOf(data: unknown): { count: number; rows: readonly Record<string, unknown>[] } {
   const payload = (data ?? {}) as {
     readonly stats?: { readonly limitUp?: { readonly today?: { readonly count?: unknown } } };
-    readonly items?: unknown;
   };
-  const items = Array.isArray(payload.items) ? payload.items : [];
+  const items = limitUpItems(data);
   const rows: Array<Record<string, unknown>> = [];
   for (const item of items) {
     const row = limitUpItemOf(item);
-    if (row === undefined || row.price === undefined || row.changePct === undefined) continue;
+    if (row.price === undefined || row.changePct === undefined) continue;
     rows.push({ ...row });
   }
   const rawCount = payload.stats?.limitUp?.today?.count;

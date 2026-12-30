@@ -7,8 +7,23 @@
  * @module dsh-invest-provider-ths/host/scene-adapt
  */
 
-/** 一行上游。 */
-type Row = Readonly<Record<string, unknown>>;
+import { malformed, object, type Row } from './api-client.ts';
+
+export type LimitUpItem = Row & { ticker: string; name: string };
+
+/** 三个场景共用同一份涨停池。保留空池与可用行，整池无法识别时允许核心切源。 */
+export function limitUpItems(data: unknown) {
+  if (!object(data) || !Array.isArray(data.items)) malformed();
+  const valid: LimitUpItem[] = [];
+  for (const row of data.items) {
+    if (!object(row)) continue;
+    const ticker = text(row.ticker);
+    const name = text(row.name);
+    if (ticker && /^\d{6}$/u.test(ticker) && name) valid.push({ ...row, ticker, name });
+  }
+  if (data.items.length && !valid.length) malformed();
+  return valid;
+}
 
 /** 取数值；认不出当缺失。 */
 function num(value: unknown): number | undefined {
@@ -35,14 +50,11 @@ export function toLimitUpScene(data: unknown): {
   count?: number;
   rows: Array<Record<string, unknown>>;
 } {
-  const payload = (data ?? {}) as { date?: unknown; items?: unknown; stats?: { limitUp?: { today?: { count?: unknown } } } };
-  const rows = Array.isArray(payload.items) ? (payload.items as Row[]) : [];
+  const payload = (data ?? {}) as { date?: unknown; stats?: { limitUp?: { today?: { count?: unknown } } } };
+  const rows = limitUpItems(data);
   const out: Array<Record<string, unknown>> = [];
   for (const row of rows) {
-    const ticker = text(row['ticker']);
-    const name = text(row['name']);
-    // 只收 6 位 A 股代码：带前缀的写法界面打不开详情，留在表里就是一行死链。
-    if (ticker === undefined || !/^\d{6}$/u.test(ticker) || name === undefined) continue;
+    const { ticker, name } = row;
     const price = num(row['price']);
     const changePct = num(row['changePct']);
     const streak = row['streak'];

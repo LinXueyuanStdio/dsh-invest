@@ -68,7 +68,11 @@ describe('apply', () => {
     ]) {
       const binding = bindings.find((one) => one.scene === scene && one.source === 'ths:limit-up');
       expect(binding).toMatchObject({ scene, sceneVersion: 1, source: 'ths:limit-up' });
-      expect(typeof (binding as { adapt?: unknown } | undefined)?.adapt).toBe('function');
+      const adapt = (binding as import('dsh-invest').SceneBinding).adapt!;
+      expect(adapt({ items: [] })).toMatchObject({ rows: [] });
+      for (const bad of [{ unrelated: true }, { items: 'bad' }, { items: [{}] }]) {
+        expect(() => adapt(bad)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
+      }
     }
     for (const dispose of disposers) dispose();
     expect(bindings).toHaveLength(0);
