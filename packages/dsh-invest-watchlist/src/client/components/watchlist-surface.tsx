@@ -80,15 +80,18 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Columns3,
   Ellipsis,
   EyeOff,
   Filter,
   LayoutGrid,
+  PanelsTopLeft,
   Pencil,
   Plus,
   RotateCw,
   Search,
+  Settings,
   Settings2,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -101,6 +104,7 @@ import {
 import type {
   InstrumentDetailInstance,
   InstrumentDetailTarget,
+  InvestNavPageProps,
   InvestPagesApi,
   InvestScope,
   InvestWorkbenchServiceLike,
@@ -316,6 +320,8 @@ export interface WatchlistSurfaceProps {
    */
   readonly workspace?: string;
   readonly invest?: InvestWorkbenchServiceLike;
+  /** 导航页的偏好设置跟随所在席位，独立窗口使用当前活动席位。 */
+  readonly seat?: InvestNavPageProps['seat'];
   /**
    * 核心页面栈（`ctx.invest.pages`）。
    *
@@ -3155,10 +3161,22 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   },
   ...toolbarItems);
 
+  const preferences = props.invest?.preferences;
   const groupTabs = createElement('div', {
     className: 'dsh-invest-watchlist-group-tabs',
     'data-testid': 'group-tabs',
   },
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-group-manage',
+    'data-testid': 'group-manage',
+    'aria-label': t('group.manage'),
+    'aria-haspopup': 'dialog',
+    'aria-expanded': managerOpen,
+    title: t('group.manage'),
+    onClick: () => { setManagerOpen(true); setCreateOpen(false); },
+  }, createElement(PanelsTopLeft, { size: 15, 'aria-hidden': 'true' }),
+  createElement(managerOpen ? ChevronUp : ChevronDown, { size: 12, 'aria-hidden': 'true' })),
   createElement(GroupTabStrip, {
     t,
     groups,
@@ -3172,15 +3190,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       setTabMenu({ tabId: id, point, keyboard });
     },
   }),
-  createElement('div', { className: 'dsh-invest-watchlist-group-tabs-end' },
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-watchlist-icon-button',
-      'data-testid': 'group-manage',
-      'aria-label': t('group.manage'),
-      title: t('group.manage'),
-      onClick: () => { setManagerOpen(true); setCreateOpen(false); },
-    }, createElement(Settings2, { size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })),
+  createElement('div', { className: 'dsh-invest-watchlist-group-create' },
     createElement(Menu, {
       open: createOpen,
       portal: true,
@@ -3209,7 +3219,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         if (id === 'import') void importDocument();
       },
       onClose: () => setCreateOpen(false),
-    })));
+    })),
+  preferences === undefined ? null : createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-preferences',
+    'data-testid': 'watchlist-preferences',
+    'aria-label': t('surface.preferences'),
+    'aria-haspopup': 'dialog',
+    title: t('surface.preferences'),
+    onClick: () => preferences.open('general', props.seat ?? props.invest?.pages?.seat() ?? 'tab'),
+  }, createElement(Settings, { size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })));
   const head = createElement('div', { className: 'dsh-invest-watchlist-head' }, groupTabs, toolbar);
 
   /*
@@ -3652,7 +3671,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       locale,
       now: Date.now(),
       loadQuotes: loadQuotesFor,
-      takeFocus: true,
       onClose: () => {
         const id = shareTarget.id;
         setShareImageGroupId(null);

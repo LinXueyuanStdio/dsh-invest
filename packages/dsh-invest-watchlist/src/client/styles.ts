@@ -30,6 +30,8 @@ const CSS = `
 .dsh-invest-watchlist-chunk,
 .dsh-invest-watchlist-dynamic,
 .dsh-invest-watchlist-dynamic-page,
+.dsh-invest-watchlist-manager-modal,
+.dsh-invest-watchlist-share-modal,
 .dsh-invest-watchlist-group-dialog {
   --wl-up: #f6465d;
   --wl-down: #0ecb81;
@@ -2499,43 +2501,22 @@ const CSS = `
   z-index: 9200;
 }
 
-/* 分组管理浮层:portal 到 body,所以令牌要挂在自己身上。 */
-.dsh-invest-watchlist-manager-backdrop {
-  --wl-up: #f6465d;
-  --wl-down: #0ecb81;
-  --wl-flat: var(--dsw-alias-label-tertiary, #8a8f98);
-  --wl-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
-  --wl-bg: var(--dsw-alias-bg-base, #fff);
-  --wl-bg-soft: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
-  --wl-bg-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
-  --wl-text: var(--dsw-alias-label-primary, #202020);
-  --wl-text-soft: var(--dsw-alias-label-secondary, #606060);
-  --wl-text-mute: var(--dsw-alias-label-tertiary, #8a8f98);
-  --wl-accent: #4d8dff;
-  position: fixed;
-  inset: 0;
-  /* 高于宿主 Modal(1000)，但低于宿主 Menu 门户(1100)：管理页里的分享菜单
-     必须能在遮罩之上点到；再往上抬会把菜单埋掉。 */
-  z-index: 1050;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.42);
+/* 卡片与层级交给宿主 Modal，列表和预览各自滚动。 */
+.dsh-invest-watchlist-manager-modal.dsh-invest-watchlist-manager-modal,
+.dsh-invest-watchlist-share-modal.dsh-invest-watchlist-share-modal {
+  width: min(760px, 100%);
+  max-height: min(760px, 100%);
+  padding: 0;
   color: var(--wl-text);
   font-size: 13px;
 }
 
-.dsh-invest-watchlist-manager {
+.dsh-invest-watchlist-manager,
+.dsh-invest-watchlist-share-image {
   display: flex;
   flex-direction: column;
-  width: min(760px, 100%);
-  max-height: min(82vh, 760px);
-  overflow: hidden;
-  border: 1px solid var(--wl-border);
-  border-radius: 12px;
-  background: var(--wl-bg);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+  min-height: 0;
+  container: watchlist-manager / inline-size;
 }
 
 .dsh-invest-watchlist-manager-head {
@@ -2809,21 +2790,30 @@ const CSS = `
 .dsh-invest-watchlist-manager-share {
   position: relative;
 }
-.dsh-invest-watchlist-manager-backdrop.is-image {
-  z-index: 9100;
-  background: rgba(0, 0, 0, 0.62);
-}
 
-.dsh-invest-watchlist-share-image {
-  display: flex;
-  flex-direction: column;
-  width: min(780px, 100%);
-  max-height: 88vh;
-  overflow: hidden;
-  border: 1px solid var(--wl-border);
-  border-radius: 12px;
-  background: var(--wl-bg);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.4);
+@container watchlist-manager (max-width: 520px) {
+  .dsh-invest-watchlist-manager-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dsh-invest-watchlist-manager-title,
+  .dsh-invest-watchlist-manager-tools,
+  .dsh-invest-watchlist-manager-actions {
+    flex-wrap: wrap;
+  }
+
+  .dsh-invest-watchlist-manager-title strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dsh-invest-watchlist-manager-confirm {
+    position: static;
+    flex: 1 0 100%;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
 }
 
 .dsh-invest-watchlist-share-image-body {
@@ -2867,15 +2857,19 @@ const CSS = `
   align-items: center;
   gap: 2px;
   min-width: 0;
+  box-sizing: border-box;
   height: 38px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--wl-border);
+  padding: 4px 10px 0;
+  background: color-mix(in srgb, var(--wl-text) 6%, var(--wl-bg));
+  box-shadow: inset 0 -1px 0 var(--dsw-alias-border-l2, var(--wl-border));
 }
 
+/* 只让页签区收缩。加号紧随最后一组，溢出时停在偏好按钮左侧。 */
 .dsh-invest-watchlist-group-tabs-scroll {
   display: flex;
   align-items: center;
   gap: 2px;
+  flex: 0 1 auto;
   min-width: 0;
   height: 100%;
   overflow-x: auto;
@@ -2893,25 +2887,29 @@ const CSS = `
   display: inline-flex;
   align-items: center;
   flex: none;
+  max-width: 100%;
   height: 100%;
-  padding: 0 6px;
-  border-bottom: 2px solid transparent;
-  color: var(--wl-text-mute);
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px 7px 0 0;
+  color: var(--wl-text-soft);
   font-size: 12px;
   line-height: 16px;
   cursor: pointer;
-  white-space: nowrap;
+  user-select: none;
 }
 
-.dsh-invest-watchlist-group-tab:hover {
-  color: var(--wl-text);
+.dsh-invest-watchlist-group-tab.is-dynamic {
+  color: var(--wl-accent);
 }
 
+/* 底色盖住标签条的内阴影，与第二行连成一面。 */
 .dsh-invest-watchlist-group-tab.is-active {
-  border-bottom-color: var(--wl-accent);
+  background: var(--wl-bg);
+  border-color: var(--dsw-alias-border-l2, var(--wl-border));
+  border-bottom-color: transparent;
   color: var(--wl-text);
-  /* 499/500 是上限:再粗会让字宽变宽,切 tab 时整行跟着抖。 */
-  font-weight: 500;
+  font-weight: 600;
 }
 
 /* 组名先截断再滚动:名字再长也只是一屏里的一段,整行横向滚动留给 tab 本身的数量。 */
@@ -2924,29 +2922,10 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-watchlist-group-tab.is-dynamic {
-  color: var(--wl-accent);
-}
-
-/* 右键菜单打开时指向的页签：与选中态的下划线区分，只说明菜单作用于谁。 */
-.dsh-invest-watchlist-group-tab[data-tab-menu-target='true'] {
-  color: var(--wl-text);
-  background: var(--wl-bg-hover);
-}
-
-.dsh-invest-watchlist-group-tabs-end {
-  display: flex;
-  align-items: center;
-  gap: 1px;
+.dsh-invest-watchlist-group-create {
   flex: none;
-  margin-left: auto;
-  padding-left: 4px;
-  background: var(--wl-bg);
-}
-
-.dsh-invest-watchlist-group-tabs-end .dsh-invest-watchlist-icon-button {
-  width: 24px;
-  height: 24px;
+  display: flex;
+  margin-right: 6px;
 }
 
 /* 颜色子菜单的色点：当前色在点里画勾。 */
@@ -2964,27 +2943,63 @@ const CSS = `
   min-width: 180px;
 }
 
-.dsh-invest-watchlist-group-add {
+.dsh-invest-watchlist-group-manage,
+.dsh-invest-watchlist-group-add,
+.dsh-invest-watchlist-preferences {
   all: unset;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex: none;
   gap: 1px;
-  height: 24px;
+  height: 28px;
   padding: 0 4px;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   color: var(--wl-text-soft);
   cursor: pointer;
 }
 
-.dsh-invest-watchlist-group-add:hover {
-  background: var(--wl-bg-hover);
-  color: var(--wl-text);
+.dsh-invest-watchlist-group-manage {
+  gap: 3px;
+  padding: 0 6px;
+  border-color: var(--wl-border);
 }
 
-.dsh-invest-watchlist-group-tabs-end {
-  position: relative;
+.dsh-invest-watchlist-preferences {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
 }
+
+.dsh-invest-watchlist-group-tab[data-tab-menu-target='true'],
+.dsh-invest-watchlist-group-add[aria-expanded='true'] {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+}
+
+@media (hover: hover) {
+  .dsh-invest-watchlist-group-tab:not(.is-active):hover,
+  .dsh-invest-watchlist-group-manage:hover,
+  .dsh-invest-watchlist-group-add:hover,
+  .dsh-invest-watchlist-preferences:hover {
+    color: var(--wl-text);
+    background: var(--wl-bg-hover);
+  }
+
+  .dsh-invest-watchlist-preferences:hover {
+    border-color: var(--dsw-alias-border-l2, var(--wl-border));
+  }
+}
+
+.dsh-invest-watchlist-group-tabs button:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, #4c8dff);
+  outline-offset: -2px;
+}
+
 /* 新建 / 重命名分组:宿主 Modal 卡片。 */
 .dsh-invest-watchlist-group-dialog {
   width: min(420px, 100%);
@@ -3092,20 +3107,42 @@ const CSS = `
   }
 
   .dsh-invest-watchlist-group-tab {
+    min-width: 40px;
+    justify-content: center;
     padding: 0 8px;
     font-size: 12px;
   }
 
-  .dsh-invest-watchlist-group-tabs-end .dsh-invest-watchlist-icon-button,
-  .dsh-invest-watchlist-group-add {
-    width: 40px;
+  .dsh-invest-watchlist-group-manage,
+  .dsh-invest-watchlist-preferences,
+  .dsh-invest-watchlist-group-add,
+  .dsh-invest-watchlist-manager-actions .dsh-invest-watchlist-icon-button {
+    min-width: 40px;
     height: 40px;
   }
 
-  .dsh-invest-watchlist-group-add {
-    justify-content: center;
-    padding: 0;
+  .dsh-invest-watchlist-manager-sort,
+  .dsh-invest-watchlist-manager-primary,
+  .dsh-invest-watchlist-manager-confirm button,
+  .dsh-invest-watchlist-manager-edit input {
+    min-height: 40px;
   }
+
+  .dsh-invest-watchlist-manager-edit input {
+    font-size: 16px;
+  }
+
+  .dsh-invest-watchlist-manager-color {
+    width: 40px;
+    height: 40px;
+    border: 9px solid transparent;
+    background-clip: padding-box;
+  }
+
+  .dsh-invest-watchlist-manager-color.is-active {
+    box-shadow: inset 0 0 0 2px var(--wl-text);
+  }
+
   .dsh-invest-watchlist-columns {
     width: 248px;
   }

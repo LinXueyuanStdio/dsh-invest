@@ -4866,6 +4866,22 @@ describe('主从布局:自选 + 标的详情', () => {
   });
 
 describe('自选分组 tablist 与管理', () => {
+  it.each(['main', 'tab'])('分组栏在 %s 席位打开通用偏好，不影响表格设置', async (seat) => {
+    makeFetch();
+    const open = vi.fn();
+    const { view } = render({ seat }, { preferences: { open } });
+    await flush(async () => { await Promise.resolve(); });
+    const row = part(view, 'group-tabs');
+    const preferences = part(view, 'watchlist-preferences');
+    expect([...row!.querySelectorAll('[role="tablist"], button:not([role="tab"])')]).toEqual([
+      part(view, 'group-manage'), row!.querySelector('[role="tablist"]'), part(view, 'group-create'), preferences,
+    ]);
+    await click(preferences);
+    expect(open).toHaveBeenCalledWith('general', seat);
+    expect(document.querySelector('[data-testid="table-settings"]')).toBeNull();
+    view.unmount();
+  });
+
   it('分组名过长时只截断显示,title 保留完整名称', async () => {
     const doc = baseDocument();
     const longName = '消费电子与半导体设备材料供应链观察清单';
@@ -4923,6 +4939,8 @@ describe('自选分组 tablist 与管理', () => {
     await flush(async () => { await Promise.resolve(); });
     const manager = document.querySelector('[data-testid="group-manager"]');
     expect(manager).not.toBeNull();
+    expect(manager?.closest('[role="dialog"]')?.getAttribute('aria-label')).toBe(DICT_EN['group.manageTitle']);
+    expect(part(view, 'group-manage')?.getAttribute('aria-expanded')).toBe('true');
     expect(manager?.textContent).toContain('核心持仓');
     expect(manager?.textContent).toContain(DICT_EN['group.dynamicTag']);
     expect(manager?.textContent).toContain(DICT_EN['group.views'].replace('{n}', '2'));
@@ -4937,6 +4955,7 @@ describe('自选分组 tablist 与管理', () => {
     expect(put).toBeDefined();
     await click(document.querySelector('[data-testid="group-manager-close"]'));
     expect(document.querySelector('[data-testid="group-manager"]')).toBeNull();
+    expect(part(view, 'group-manage')?.getAttribute('aria-expanded')).toBe('false');
     view.unmount();
   });
 

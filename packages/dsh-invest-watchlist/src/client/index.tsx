@@ -322,6 +322,7 @@ export function apply(ctx: ClientCtx): void {
     return createElement(LazyWatchlistSurface, {
       ctx,
       scope,
+      seat: props.seat ?? 'tab',
       // 保活页面切走后容器是 0×0:面板自己的可见性观察会停表、停订阅、暂停详情。
       visible: true,
       localeSource,

@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { createPortal } from 'react-dom';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Image as ImageIcon, X } from 'lucide-react';
 import type {
   WatchlistGroup,
@@ -50,34 +50,17 @@ export interface GroupShareImageProps {
   readonly now: number;
   /** 组内行情没进 `quotes` 时补拉；拉不到就显示 —。 */
   readonly loadQuotes?: (keys: readonly string[]) => Promise<readonly WatchlistQuote[]>;
-  /** 从菜单打开时把焦点交给关闭按钮（管理页里由弹层自己承接）。 */
-  readonly takeFocus?: boolean;
   readonly onClose: () => void;
 }
 
 export function GroupShareImage(props: GroupShareImageProps): ReactElement {
-  const { group, groups, items, quotes, t, now, loadQuotes, takeFocus, onClose } = props;
+  const { group, groups, items, quotes, t, now, loadQuotes, onClose } = props;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const closeRef = useRef<HTMLButtonElement | null>(null);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState<ReadonlyMap<string, WatchlistQuote>>(new Map());
   const members = useMemo(() => groupItemsOf(groups, items, group.id), [groups, items, group.id]);
   const allQuotes = useMemo(() => new Map([...quotes, ...loaded]), [quotes, loaded]);
   const change = groupChangeOf(group.id, groups, items, allQuotes);
-
-  useEffect(() => {
-    if (takeFocus === true) closeRef.current?.focus();
-  }, [takeFocus]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); };
-  }, [onClose]);
 
   useEffect(() => {
     if (loadQuotes === undefined) return undefined;
@@ -103,8 +86,6 @@ export function GroupShareImage(props: GroupShareImageProps): ReactElement {
     const height = header + Math.max(1, members.length) * rowHeight + footer;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const host = document.querySelector('.dsh-invest-watchlist-root') ?? document.body;
     const style = getComputedStyle(host);
@@ -140,7 +121,7 @@ export function GroupShareImage(props: GroupShareImageProps): ReactElement {
       ctx.font = '650 13px system-ui, sans-serif';
       ctx.fillText(`${t('group.todayChange')} ${formatSigned(change, undefined, '%')}`, width - 170, 168);
     }
-    ctx.fillStyle = text;
+    ctx.fillStyle = style.backgroundColor;
     ctx.fillRect(0, header, width, height - header);
     members.forEach((item, index) => {
       const y = header + index * rowHeight;
@@ -192,9 +173,9 @@ export function GroupShareImage(props: GroupShareImageProps): ReactElement {
     link.click();
   };
 
-  return createPortal(
-    <div className="dsh-invest-watchlist-manager-backdrop is-image" role="presentation">
-      <div className="dsh-invest-watchlist-share-image" data-testid="group-share-image" role="dialog" aria-modal="true" aria-label={t('group.groupShareTitle')}>
+  return (
+    <Modal open headless title={t('group.groupShareTitle')} onClose={onClose} className="dsh-invest-watchlist-share-modal">
+      <div className="dsh-invest-watchlist-share-image" data-testid="group-share-image">
         <div className="dsh-invest-watchlist-manager-head">
           <div>
             <h2>{t('group.groupShareTitle')}</h2>
@@ -204,7 +185,7 @@ export function GroupShareImage(props: GroupShareImageProps): ReactElement {
             <button type="button" className="dsh-invest-watchlist-icon-button" data-testid="group-share-download" onClick={download} title={t('group.downloadImage')} aria-label={t('group.downloadImage')}>
               <ImageIcon size={16} strokeWidth={1.8} aria-hidden="true" />
             </button>
-            <button ref={closeRef} type="button" className="dsh-invest-watchlist-icon-button" data-testid="group-share-close" onClick={onClose} aria-label={t('group.close')} title={t('group.close')}>
+            <button data-modal-autofocus type="button" className="dsh-invest-watchlist-icon-button" data-testid="group-share-close" onClick={onClose} aria-label={t('group.close')} title={t('group.close')}>
               <X size={16} strokeWidth={1.8} aria-hidden="true" />
             </button>
           </div>
@@ -217,7 +198,6 @@ export function GroupShareImage(props: GroupShareImageProps): ReactElement {
           <button type="button" className="dsh-invest-watchlist-manager-primary" onClick={download}>{t('group.downloadImage')}</button>
         </div>
       </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

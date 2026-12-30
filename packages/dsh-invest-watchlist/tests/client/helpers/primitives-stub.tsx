@@ -37,16 +37,24 @@ export interface StubModalProps {
  */
 export function Modal(props: StubModalProps): ReactNode {
   const { open, onClose } = props;
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) dialog.current?.querySelector<HTMLElement>('[data-modal-autofocus]')?.focus();
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if ([...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].at(-1) !== dialog.current) return;
+      event.preventDefault();
+      onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); };
   }, [open, onClose]);
   if (!open) return null;
   return createPortal(createElement('div', {
+    ref: dialog,
     className: props.className,
     role: 'dialog',
     'aria-modal': 'true',

@@ -17,8 +17,7 @@ import {
   useState,
   type ReactElement,
 } from 'react';
-import { createPortal } from 'react-dom';
-import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   ArrowDown,
   ArrowUp,
@@ -101,17 +100,10 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
   const [shareId, setShareId] = useState<string | null>(null);
   const [imageId, setImageId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<ReadonlyMap<string, WatchlistQuote>>(new Map());
-  const closeRef = useRef<HTMLButtonElement | null>(null);
   const loadQuotesRef = useRef(props.loadQuotes);
   loadQuotesRef.current = props.loadQuotes;
 
   const allQuotes = useMemo(() => new Map([...quotes, ...loaded]), [quotes, loaded]);
-  useEffect(() => {
-    closeRef.current?.focus();
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); };
-  }, [onClose]);
 
   useEffect(() => {
     const load = loadQuotesRef.current;
@@ -181,15 +173,15 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
   const imageGroup = imageId === null ? undefined : groups.find((one) => one.id === imageId);
   const ordered = [...groups].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
-  return createPortal(
-    <div className="dsh-invest-watchlist-manager-backdrop" role="presentation">
-      <div className="dsh-invest-watchlist-manager" role="dialog" aria-modal="true" aria-label={t('group.manageTitle')} data-testid="group-manager">
+  return (
+    <Modal open headless title={t('group.manageTitle')} onClose={onClose} className="dsh-invest-watchlist-manager-modal">
+      <div className="dsh-invest-watchlist-manager" data-testid="group-manager">
         <div className="dsh-invest-watchlist-manager-head">
           <div>
             <h2>{t('group.manageTitle')}</h2>
             <p>{t('group.manageSubtitle', { n: groups.length, m: items.length })}</p>
           </div>
-          <button ref={closeRef} type="button" className="dsh-invest-watchlist-icon-button" data-testid="group-manager-close" onClick={onClose} aria-label={t('group.close')} title={t('group.close')}>
+          <button data-modal-autofocus type="button" className="dsh-invest-watchlist-icon-button" data-testid="group-manager-close" onClick={onClose} aria-label={t('group.close')} title={t('group.close')}>
             <X size={16} strokeWidth={1.8} aria-hidden="true" />
           </button>
         </div>
@@ -238,7 +230,10 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
                         onChange={(event) => setDescriptionDraft(event.target.value)}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') saveEdit(group);
-                          if (event.key === 'Escape') setEditing(null);
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            setEditing(null);
+                          }
                         }}
                       />
                       <span>{t('group.words', { n: Math.min(60, descriptionDraft.split(/\s+/).filter(Boolean).length) })}</span>
@@ -251,7 +246,7 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
                         key={color.id}
                         type="button"
                         className={`dsh-invest-watchlist-manager-color${(group.color ?? 'accent') === color.id ? ' is-active' : ''}`}
-                        style={{ background: GROUP_COLOR_HEX[color.id] }}
+                        style={{ backgroundColor: GROUP_COLOR_HEX[color.id] }}
                         title={locale === 'en' ? color.en : color.zh}
                         aria-label={locale === 'en' ? color.en : color.zh}
                         onClick={() => update(group.id, { color: color.id })}
@@ -315,7 +310,6 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
           onClose={() => setImageId(null)}
         />
       )}
-    </div>,
-    document.body,
+    </Modal>
   );
 }

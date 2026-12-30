@@ -36,6 +36,7 @@ export const DICT_ZH = {
   'surface.columns': '列',
   'surface.width': '宽度',
   'surface.groups': '分组',
+  'surface.preferences': '偏好设置',
   'surface.close': '关闭',
   /* 核心 PageHeader 的无障碍文案;窄屏动态分组页复用它。 */
   'pageStack.back': '返回',
