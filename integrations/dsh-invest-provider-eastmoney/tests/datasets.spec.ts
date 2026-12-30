@@ -2436,6 +2436,13 @@ describe('eastmoney:monitor', () => {
     expect(all.count).toBe(4);
   });
 
+  it('上游名单全部过期时默认返回空榜，all 仍能查到历史', async () => {
+    const { port } = fakePort(() => ({ body: MONITOR_ROWS }));
+    const provider = providerOf(MONITOR_DATASET, { now: () => Date.parse('2026-12-05T00:00:00+08:00') });
+    await expect(read(provider, {}, port)).resolves.toEqual({ count: 0, rows: [] });
+    await expect(read(provider, { all: 'true' }, port)).resolves.toMatchObject({ count: MONITOR_ROWS.length });
+  });
+
   it('一行都解析不出时是 upstream-error（不是「今天没有监控」）', async () => {
     const { port } = fakePort(() => ({ body: [{ FOO: 'bar' }] }));
     await expect(read(providerOf(MONITOR_DATASET), {}, port))

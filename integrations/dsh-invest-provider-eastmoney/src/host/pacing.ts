@@ -30,8 +30,8 @@
  *  3. **退避按主机算，且要长到覆盖一次封禁。** 10s 起翻倍、封顶 10 分钟；冷却期内
  *     请求**不发出**。同一回合里已经解封又失败只翻一倍 —— 「探一次、失败一次」才
  *     继续翻倍，不是每个在飞请求各翻一次。
- *  4. **403 / 429 / 5xx 都算对端在拒我们**（403 是封禁的典型表现，不是「参数错」）；
- *     冷却结束后的第一枪先清空突发额度，避免刚解封就三连发。
+ *  4. **主站与编号镜像共享额度。** push2 收到 403、429 或被掐线时整组冷却，
+ *     冷却结束前清空突发额度。单台主机 5xx 只冷却该台，容许正常回退。
  *
  * @module dsh-invest-provider-eastmoney/host/pacing
  */
@@ -138,13 +138,18 @@ function nextRequest(state: HostState) {
   return state.queue.find((item) => item.summary === (state.summaryStreak < 4)) ?? state.queue[0];
 }
 
-/** 退避键就是主机：协议与会话一律不参与。 */
+/** 读具体主机，协议与会话不参与。 */
 function hostOf(url: string): string {
   try {
     return new URL(url).host;
   } catch {
     return url;
   }
+}
+
+/** 同一组目录镜像共用额度。组键与具体主机分开，单台 5xx 不占用其它镜像的冷却。 */
+function quotaOf(host: string): string {
+  return host.replace(/^(?:\d+\.)?push2\.eastmoney\.com(?=:|$)/, '*.push2.eastmoney.com');
 }
 
 /** 丢掉滑出 5 分钟窗口的枪。 */
@@ -212,7 +217,8 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
       signal?.throwIfAborted();
       if (unfettered) return () => {};
       const host = hostOf(url);
-      const state = stateOf(host);
+      const state = stateOf(quotaOf(host));
+      const local = stateOf(host);
       const enqueuedAt = now();
       if (state.queue.length >= limits.maxQueue) {
         throw new FeedError('rate-limited', `东方财富接口队列已满（${host}）。`);
@@ -238,12 +244,13 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
           const remaining = limits.maxWaitMs - (at - enqueuedAt);
           if (remaining <= 0) throw new FeedError('rate-limited', `东方财富接口排队过长（${host}）。`);
           trim(state.starts, at);
-          const cooling = state.retryAt - at;
+          const blocked = state.retryAt >= local.retryAt ? state : local;
+          const cooling = blocked.retryAt - at;
           if (cooling > 0) {
             const seconds = Math.max(1, Math.ceil(cooling / 1000));
             throw new FeedError(
               'rate-limited',
-              `东方财富接口正在退避（${host}${state.cause ? ' 上次请求' + state.cause : ''}），约 ${seconds} 秒后自动重试。`,
+              `东方财富接口正在退避（${host}${blocked.cause ? ' 上次请求' + blocked.cause : ''}），约 ${seconds} 秒后自动重试。`,
             );
           }
           if (nextRequest(state) !== request || state.inFlight >= limits.maxConcurrent) {
@@ -269,6 +276,7 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
             state.at = at + jitter();
             state.starts.push(at);
             state.episode = false;
+            local.episode = false;
             state.inFlight += 1;
             state.summaryStreak = marketSummary ? state.summaryStreak + 1 : 0;
             return () => {
@@ -292,16 +300,22 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
       }
     },
     succeed(url) {
-      const state = states.get(hostOf(url));
-      if (state === undefined) return;
-      // 手动清除冷却时恢复令牌计时，平时保留发包时设置的抖动。
-      if (state.retryAt > now()) state.at = now();
-      state.failures = 0;
-      state.retryAt = 0;
-      state.episode = false;
+      const host = hostOf(url);
+      for (const key of new Set([host, quotaOf(host)])) {
+        const state = states.get(key);
+        if (state === undefined) continue;
+        // 手动清除冷却时恢复令牌计时，平时保留发包时设置的抖动。
+        if (state.retryAt > now()) state.at = now();
+        state.failures = 0;
+        state.retryAt = 0;
+        state.episode = false;
+      }
     },
     fail(url, cause) {
-      const state = stateOf(hostOf(url));
+      const host = hostOf(url);
+      // 同一出口发生掐线或明确拒绝时，编号镜像一起退避。普通单机故障保留回退。
+      const shared = cause === '连接中断' || cause === 403 || cause === 429;
+      const state = stateOf(shared ? quotaOf(host) : host);
       // 同一回合里已经有请求失败过了：冷却已经按这个回合算过，不重复翻倍。
       if (state.episode) return;
       state.cause = typeof cause === 'number' ? `HTTP ${cause}` : cause ?? '';
@@ -314,7 +328,9 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
       state.at = state.retryAt;
     },
     cooling(url) {
-      return Math.max(0, (states.get(hostOf(url))?.retryAt ?? 0) - now());
+      const host = hostOf(url);
+      const until = Math.max(states.get(host)?.retryAt ?? 0, states.get(quotaOf(host))?.retryAt ?? 0);
+      return Math.max(0, until - now());
     },
   };
 }
@@ -409,7 +425,8 @@ export function pacedFetch<Init, Response extends { readonly status: number }>(
  * @returns 是退避拒绝时给 `rate-limited`。
  */
 export function classifyPacing(error: unknown): 'rate-limited' | undefined {
-  return error instanceof FeedError && error.code === 'rate-limited' ? 'rate-limited' : undefined;
+  // 宿主与插件的 FeedError 不是同一个类。保留宿主给出的 retryAfterMs。
+  return error instanceof Error && 'code' in error && error.code === 'rate-limited' ? 'rate-limited' : undefined;
 }
 
 /** 网络层失败的印记（核心的文案 + 各种 errno）。 */
@@ -417,6 +434,7 @@ const TRANSPORT_FAILURE = /上游连接失败|fetch failed|UND_ERR_|ECONNRESET|E
 
 /** 超时与取消不算封禁：链路慢不等于对端在拒我们。 */
 function isTransportFailure(error: unknown): boolean {
+  if (classifyPacing(error)) return false;
   if (error instanceof FeedError) return error.transport;
   return error instanceof Error && TRANSPORT_FAILURE.test(error.message);
 }

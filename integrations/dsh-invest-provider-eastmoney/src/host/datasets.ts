@@ -358,7 +358,7 @@ function dateOf(params: DatasetReadContext['params'], now: number): string {
  *
  * 判据只有一条：**换一台主机拿到的还是不是同一份答案**。
  *
- * - 网络层失败与 5xx：换一台是唯一的办法，也是镜像存在的理由；
+ * - 网络层失败与 5xx：普通单机故障可以换镜像。push2 连接中断时整组退避；
  * - 响应结构错误（`getJson` 的「返回的不是 JSON 对象」，没有 `status`；或 2xx 下的
  *   同类错误）：主站经本机代理时会回 **200 + 空/非 JSON body**，这正是线上 A 股的
  *   breadth/movers/capital-flow/hotspots 全红、而 `84.push2` 明明可用的原因。
@@ -370,7 +370,7 @@ function dateOf(params: DatasetReadContext['params'], now: number): string {
  * @param error - `getJson` 抛出的错误。
  * @returns 该不该试下一台主机。
  */
-function isMirrorRetryable(error: unknown): boolean {
+function isMirrorRetryable(error: unknown): error is FeedError {
   if (!(error instanceof FeedError) || error.code !== 'upstream-error') return false;
   if (error.transport) return true;
   // 结构错误没有 status：主站回 200 却不是 JSON 时就是这一支。
@@ -378,50 +378,37 @@ function isMirrorRetryable(error: unknown): boolean {
   return error.status >= 500 || (error.status >= 200 && error.status < 300);
 }
 
-/**
- * 按主机顺序试 `clist`：主站在部分网络下会连接失败，编号镜像回的是同一份数据。
- *
- * 每次读仍然只发一次成功请求；重试只发生在网络层/5xx/响应结构错误，429 与 4xx 不重试。
- * @param port - 出站面。
- * @param query - 不含 `ut` 的查询串。
- * @param what - 诊断用的动作名。
- * @returns 第一份可用的响应体。
- */
-async function getClist(
+/** 同组镜像共用出站闸。若上一次失败触发整组退避，保留实际传输失败的分类。 */
+async function getCatalogJson(
   port: EgressPort,
-  query: string,
+  path: string,
   what: string,
 ): Promise<Record<string, unknown>> {
   let lastError: FeedError | undefined;
   for (const host of CATALOG_HOSTS) {
     try {
-      return await getJson(port, `${host}${CLIST_PATH}?${query}&ut=${CATALOG_UT}`, what);
+      return await getJson(port, host + path, what);
     } catch (error) {
+      if (lastError && error instanceof FeedError && error.code === 'rate-limited' && error.status === undefined) {
+        throw lastError;
+      }
       if (!isMirrorRetryable(error)) throw error;
-      lastError = error instanceof FeedError ? error : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
+      lastError = error;
     }
   }
   throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
 }
 
-/** `slist` 的读取（与 `clist` 同源、不同路径）。 */
-async function getSlist(
-  port: EgressPort,
-  query: string,
-  what: string,
-): Promise<Record<string, unknown>> {
-  let lastError: FeedError | undefined;
-  for (const host of CATALOG_HOSTS) {
-    try {
-      return await getJson(port, `${host}${SLIST_PATH}?${query}`, what);
-    } catch (error) {
-      if (!isMirrorRetryable(error)) throw error;
-      lastError = error instanceof FeedError
-        ? error
-        : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
-    }
-  }
-  throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
+function getClist(port: EgressPort, query: string, what: string) {
+  return getCatalogJson(port, `${CLIST_PATH}?${query}&ut=${CATALOG_UT}`, what);
+}
+
+function getSlist(port: EgressPort, query: string, what: string) {
+  return getCatalogJson(port, `${SLIST_PATH}?${query}`, what);
+}
+
+function getUlist(port: EgressPort, query: string, what: string) {
+  return getCatalogJson(port, `${ULIST_PATH}?${query}&ut=${CATALOG_UT}`, what);
 }
 
 async function sectionOf<T>(
@@ -842,30 +829,6 @@ const CALENDAR_MIN_INTERVAL_MS = 60_000;
 function nonNegativeInteger(value: unknown): number | undefined {
   const numeric = numberOf(value);
   return numeric !== undefined && Number.isInteger(numeric) && numeric >= 0 ? numeric : undefined;
-}
-
-/**
- * 按主机顺序试 `ulist`；与 `getClist` 同一条退避纪律。
- * @param port - 出站面。
- * @param query - 不含 `ut` 的查询串。
- * @param what - 诊断用的动作名。
- * @returns 第一份可用的响应体。
- */
-async function getUlist(
-  port: EgressPort,
-  query: string,
-  what: string,
-): Promise<Record<string, unknown>> {
-  let lastError: FeedError | undefined;
-  for (const host of CATALOG_HOSTS) {
-    try {
-      return await getJson(port, `${host}${ULIST_PATH}?${query}&ut=${CATALOG_UT}`, what);
-    } catch (error) {
-      if (!isMirrorRetryable(error)) throw error;
-      lastError = error instanceof FeedError ? error : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
-    }
-  }
-  throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
 }
 
 /**
@@ -2310,6 +2273,7 @@ function parseMonitor(
   limit: number,
 ): MonitorPayload {
   const rows: MonitorRow[] = [];
+  let parsed = 0;
   for (const item of raw) {
     const row = recordOf(item);
     if (row === undefined) continue;
@@ -2318,12 +2282,13 @@ function parseMonitor(
     const from = dateTextOf(row['VALIDATESTARTDATE']);
     const to = dateTextOf(row['VALIDATEENDDATE']);
     if (ticker === undefined || name === undefined || from === undefined || to === undefined) continue;
+    parsed += 1;
     // 名单会提前发布下一周的窗口（上游今天给的是下周一起算的 5 天），所以判据是
     // 「还没结束」而不是「今天落在窗口里」—— 后者在周末会把整张名单滤空。
     if (activeOnly && to < today) continue;
     rows.push({ ticker, name, market: monitorMarketOf(row['MARKET']), from, to });
   }
-  if (raw.length > 0 && rows.length === 0) {
+  if (raw.length > 0 && parsed === 0) {
     throw new FeedError('upstream-error', `东财监控名单 ${raw.length} 行没有一行能解析，格式可能已变。`);
   }
   rows.sort((left, right) => left.to.localeCompare(right.to) || left.ticker.localeCompare(right.ticker));

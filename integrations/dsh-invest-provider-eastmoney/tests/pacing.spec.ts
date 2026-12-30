@@ -76,6 +76,19 @@ describe('createPacer', () => {
     expect(clock.waited()).toBe(0);
   });
 
+  it('push2 编号镜像和主站共用速率、窗口和拒绝后的退避', async () => {
+    const clock = clockwork();
+    const pacer = createPacer({ ...PACING_LIMITS, burst: 1, perSecond: 1, jitterMs: 0, minuteLimit: 2 }, clock.deps);
+    const mirror = CLIST.replace('push2.', '84.push2.');
+    await pacer.acquire(CLIST);
+    await pacer.acquire(mirror);
+    expect(clock.waited()).toBe(1000);
+    await expect(pacer.acquire(CLIST)).rejects.toMatchObject({ code: 'rate-limited' });
+    pacer.fail(mirror, 429);
+    expect(pacer.cooling(CLIST)).toBe(PACING_LIMITS.baseCooldownMs);
+    expect(pacer.cooling(KLINE)).toBe(0);
+  });
+
   it('60 秒滑动窗口比稳态更硬：超出窗口上限的枪要等最早那一枪滑出去', async () => {
     const clock = clockwork();
     const pacer = createPacer(
@@ -176,6 +189,54 @@ describe('pacedFetchJson', () => {
     configurePacing({ ...FAST, baseCooldownMs: 60_000, maxCooldownMs: 600_000 });
   });
 
+  it.each(['hot-stocks', 'board-members', 'breadth'])('%s 连接中断时保留传输错误，目录与其它行情不再逐台重拨', async (id) => {
+    const fetchJson = vi.fn(async () => { throw new Error('上游连接失败(fetch failed:UND_ERR_SOCKET)，已重试 1 次。'); });
+    const providers = eastmoneyDatasetProviders();
+    const read = (key: string) => providers.find((p) => p.id === `eastmoney:${key}`)!.read({
+      params: key === 'board-members' ? { board: 'BK0475' } : {},
+      port: { fetchJson }, signal: new AbortController().signal,
+    });
+    await expect(read(id)).rejects.toMatchObject({ code: 'upstream-error', transport: true });
+    await expect(read('index-quotes')).rejects.toMatchObject({ code: 'rate-limited' });
+    await expect(pacedFetch(fetchJson)(CLIST.replace('push2.', '82.push2.'))).rejects.toMatchObject({ code: 'rate-limited' });
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+  });
+
+  it('单台 503 冷却留在原主机，未拒绝访问的镜像仍能正常回退', async () => {
+    const urls: string[] = [];
+    const fetchJson = async (url: string) => {
+      urls.push(url);
+      return { status: urls.length === 1 ? 503 : 200, body: { rc: 0, data: { diff: [] } } };
+    };
+    const provider = eastmoneyDatasetProviders().find((p) => p.id === 'eastmoney:hot-stocks')!;
+    await expect(provider.read({ params: {}, port: { fetchJson }, signal: new AbortController().signal }))
+      .resolves.toEqual({ rows: [] });
+    expect(urls).toHaveLength(2);
+    expect(pacing().cooling(urls[0]!)).toBeGreaterThan(0);
+    expect(pacing().cooling(urls[1]!)).toBe(0);
+  });
+
+  it('原站 503 之后镜像明确返回 429，保留 HTTP 限流分类并停止整组', async () => {
+    const fetchJson = vi.fn()
+      .mockResolvedValueOnce({ status: 503, body: null })
+      .mockResolvedValue({ status: 429, body: null });
+    const provider = eastmoneyDatasetProviders().find((p) => p.id === 'eastmoney:hot-stocks')!;
+    await expect(provider.read({ params: {}, port: { fetchJson }, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'rate-limited', status: 429 });
+    await expect(pacedFetchJson({ fetchJson }, CLIST.replace('push2.', '1.push2.')))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+  });
+
+  it('宿主出站闸的限流错误不触发目录镜像回退，保留重试时间', async () => {
+    const limited = Object.assign(new Error('host cooling'), { code: 'rate-limited', retryAfterMs: 13_000 });
+    const fetchJson = vi.fn(async () => { throw limited; });
+    const provider = eastmoneyDatasetProviders().find((p) => p.id === 'eastmoney:hot-stocks')!;
+    await expect(provider.read({ params: {}, port: { fetchJson }, signal: new AbortController().signal }))
+      .rejects.toBe(limited);
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+  });
+
   it('目录耗尽突发后，大盘四项摘要共享原速率，连续刷新仍给已排队的榜单机会', async () => {
     vi.useFakeTimers();
     try {
@@ -226,6 +287,8 @@ describe('pacedFetchJson', () => {
     try {
       await expect(run('eastmoney:capital-flow')).rejects.toMatchObject({ code: 'rate-limited' });
       await expect(run('eastmoney:breadth')).rejects.toMatchObject({ code: 'rate-limited' });
+      await expect(pacedFetchJson({ fetchJson }, CLIST.replace('push2.', '84.push2.')))
+        .rejects.toMatchObject({ code: 'rate-limited' });
       controller.abort();
       await expect(second).rejects.toMatchObject({ name: 'AbortError' });
       expect(fetchJson).toHaveBeenCalledTimes(1);
