@@ -50,7 +50,7 @@ describe('openSymbolPicker', () => {
     await settle(800);
     expect(urls.some((url) => url.includes('q=BTC') && url.includes('venues=binance') && url.includes('market=spot'))).toBe(true);
 
-    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); });
+    await act(async () => { input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
     await expect(pending).resolves.toEqual({
       venue: 'binance',
       ticker: 'BTC/USDT',
