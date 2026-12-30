@@ -364,6 +364,41 @@ describe('eastmoney:limit-up', () => {
 });
 
 describe('失败语义', () => {
+  it.each([
+    HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET, LIMIT_POOLS_DATASET,
+    'eastmoney:a-share-heat', MOVERS_DATASET, HK_MOVERS_DATASET, US_MOVERS_DATASET,
+    DISTRIBUTION_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET, BOARD_FLOW_DATASET,
+    IPO_DATASET, LOCKUP_DATASET, EARNINGS_FORECAST_DATASET, INSTITUTION_SURVEY_DATASET,
+    HOLDER_TRADES_DATASET, BUYBACK_DATASET, INDUSTRY_RESEARCH_DATASET, STOCK_OWNERSHIP_DATASET,
+  ])('%s 不能把无关的 HTTP 200 对象当作成功', async (id) => {
+    const { port } = fakePort(() => ({ body: { unexpected: true } }));
+    const params = id === STOCK_OWNERSHIP_DATASET ? { venue: 'sh', ticker: '600519' } : {};
+    await expect(read(providerOf(id), params, port)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it.each([
+    { id: TURNOVER_DATASET, params: {} },
+    { id: 'eastmoney:index-closes', params: { tickers: ['399001'] } },
+    { id: 'eastmoney:etf-closes', params: { tickers: ['510300'] } },
+    { id: STOCK_OWNERSHIP_DATASET, params: { venue: 'sh', ticker: '600519' } },
+  ])('$id 全部 429 时保留限流分类', async ({ id, params }) => {
+    const { port } = fakePort(() => ({ status: 429 }));
+    await expect(read(providerOf(id), params, port)).rejects.toMatchObject({ code: 'rate-limited' });
+  });
+
+  it('榜单和数据中心缺少行容器时只认可明确的空结果', async () => {
+    for (const body of [{ data: {} }, { rc: 1, data: null }, { data: { diff: [false] } }]) {
+      const { port } = fakePort(() => ({ body }));
+      await expect(read(providerOf(HOT_STOCKS_DATASET), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+    }
+    for (const result of [{}, { count: 1, data: null }, { data: [1] }]) {
+      const { port } = fakePort(() => ({ body: { success: true, result } }));
+      await expect(read(providerOf(IPO_DATASET), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+    }
+    const zero = fakePort(() => ({ body: { data: { total: 0 } } }));
+    await expect(read(providerOf(HOT_STOCKS_DATASET), {}, zero.port)).resolves.toEqual({ rows: [] });
+  });
+
   it('HTTP 429 折成 rate-limited（且 classifyError 认得），不换主机重试', async () => {
     const { port, urls } = fakePort(() => ({ status: 429, body: null }));
     const provider = providerOf(HOT_STOCKS_DATASET);
@@ -1962,6 +1997,11 @@ function ownershipPort(failReport?: string): EgressPort {
 }
 
 describe('个股资金与股东', () => {
+  it('五段都明确没有记录时仍返回空表', async () => {
+    const { port } = fakePort(() => ({ body: { success: false, code: 9201, result: null } }));
+    const data = await read(providerOf(STOCK_OWNERSHIP_DATASET), { venue: 'sh', ticker: '600519' }, port);
+    expect(data).toMatchObject({ sections: { holders: { status: 'empty', rows: [] } } });
+  });
   it('五段并行，各自归一化', async () => {
     const payload = await read(
       providerOf(STOCK_OWNERSHIP_DATASET),

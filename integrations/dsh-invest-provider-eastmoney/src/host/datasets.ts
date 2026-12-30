@@ -427,33 +427,24 @@ async function getSlist(
   throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
 }
 
-/**
- * 一段数据的抓取结果。
- *
- * `datacenter` 的失败只折成这一段的 error；调用方用 `Promise.all` 并行，单段
- * 失败不会让整个 tab 变成错误页。
- */
 async function sectionOf<T>(
   request: Promise<Record<string, unknown>[]>,
   map: (row: Record<string, unknown>) => T | undefined,
 ): Promise<OwnershipSection<T>> {
-  try {
-    const raw = await request;
-    const rows: T[] = [];
-    for (const row of raw) {
-      const one = map(row);
-      if (one !== undefined) rows.push(one);
-    }
-    return rows.length === 0
-      ? { status: 'empty', rows: [] }
-      : { status: 'ready', rows };
-  } catch (error) {
-    return {
-      status: 'error',
-      rows: [],
-      message: error instanceof Error ? error.message : String(error),
-    };
+  const raw = await request;
+  const rows: T[] = [];
+  for (const row of raw) {
+    const one = map(row);
+    if (one !== undefined) rows.push(one);
   }
+  if (raw.length > 0 && !rows.length) throw new FeedError('upstream-error', '东财股东数据没有可用行。');
+  return { status: rows.length ? 'ready' : 'empty', rows };
+}
+
+function ownershipResult<T>(result: PromiseSettledResult<OwnershipSection<T>>): OwnershipSection<T> {
+  if (result.status === 'fulfilled') return result.value;
+  const error: unknown = result.reason;
+  return { status: 'error', rows: [], message: error instanceof Error ? error.message : String(error) };
 }
 
 /**
@@ -553,8 +544,8 @@ async function datacenterPage(
       `东财 ${reportName} 返回失败：${String(body['message'] ?? '')}`);
   }
   const result = body['result'];
-  if (result === null || result === undefined) return { rows: [] };
-  if (typeof result !== 'object' || Array.isArray(result)) {
+  if (result === null && body['success'] === true) return { rows: [] };
+  if (result === null || typeof result !== 'object' || Array.isArray(result)) {
     throw new FeedError('upstream-error', `东财 ${reportName} result 不是对象。`);
   }
   const record = result as Record<string, unknown>;
@@ -563,12 +554,16 @@ async function datacenterPage(
   const count = typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount >= 0
     ? rawCount
     : undefined;
-  if (data === null || data === undefined) return { rows: [], ...(count === undefined ? {} : { count }) };
+  if (data === null && count === undefined) return { rows: [] };
+  if ((data === null || data === undefined) && count === 0) {
+    return { rows: [], count };
+  }
   if (!Array.isArray(data)) {
     throw new FeedError('upstream-error', `东财 ${reportName} data 不是数组。`);
   }
   const rows = data.filter((one): one is Record<string, unknown> =>
     typeof one === 'object' && one !== null && !Array.isArray(one));
+  if (data.length > 0 && !rows.length) throw new FeedError('upstream-error', `东财 ${reportName} 没有有效行。`);
   return { rows, ...(count === undefined ? {} : { count }) };
 }
 
@@ -660,14 +655,17 @@ function parseSlistConstituents(
 }
 
 /**
- * `data` 字段：缺席/null 是「上游没有这份数据」，不是故障。
+ * 上游以显式 null 表示无数据，缺字段则是协议错误。
  * @param body - 响应根对象。
  * @param what - 诊断用的动作名（不含 URL）。
- * @returns 数据对象；null 表示没有。
+ * @returns 数据对象；undefined 表示没有。
  */
 function dataOf(body: Record<string, unknown>, what: string): Record<string, unknown> | undefined {
   const data = body['data'];
-  if (data === undefined || data === null) return undefined;
+  if (body['rc'] !== undefined && numberOf(body['rc']) !== 0) {
+    throw new FeedError('upstream-error', `${what}返回失败。`);
+  }
+  if (data === null) return undefined;
   if (typeof data !== 'object' || Array.isArray(data)) {
     throw new FeedError('upstream-error', `${what}的 data 不是对象，接口可能已变。`);
   }
@@ -675,7 +673,7 @@ function dataOf(body: Record<string, unknown>, what: string): Record<string, unk
 }
 
 /**
- * 榜单行：缺席/null 是空表；不是行集合时抛（结构变了不能假装「今天没有」）。
+ * 只有明确的空结果才是空榜。
  * @param data - `data` 对象。
  * @param key - `diff` / `pool`。
  * @param what - 诊断用的动作名。
@@ -692,14 +690,17 @@ function rankRowsOf(
      * 上游自报还有行（`tc` / `total` > 0）却找不到行集合：这是结构变了，不是
      * 「今天没有」。返回空表会让卡片永远停在 empty，比报错更难诊断。
      */
-    const claimed = countOf(data, 0);
+    const claimed = countOf(data, -1);
+    if (data !== undefined && raw === undefined && claimed < 0) {
+      throw new FeedError('upstream-error', `${what}缺少 ${key}，接口可能已变。`);
+    }
     if (claimed > 0) {
       throw new FeedError('upstream-error', `${what}声称有 ${claimed} 行，但没有 ${key}，接口可能已变。`);
     }
     return [];
   }
   const rows = rowsOf(raw);
-  if (rows === undefined) {
+  if (rows === undefined || (!rows.length && Object.keys(raw).length > 0)) {
     throw new FeedError('upstream-error', `${what}的 ${key} 不是行集合，接口可能已变。`);
   }
   return rows;
@@ -1945,11 +1946,8 @@ async function dailyBars(
     end: '20500101',
     lmt: String(count),
   });
-  const response = await pacedFetchJson(port, `${KLINE_BASE}/api/qt/stock/kline/get?${params.toString()}`);
-  if (response.status < 200 || response.status >= 300) {
-    throw new FeedError('upstream-error', `东财${label}日线返回 HTTP ${response.status}。`);
-  }
-  return parseEastmoneyKline(response.body);
+  const body = await getJson(port, `${KLINE_BASE}/api/qt/stock/kline/get?${params.toString()}`, `东财${label}日线`);
+  return parseEastmoneyKline(body);
 }
 
 function closingPrices(kind: 'index' | 'etf'): DatasetProvider {
@@ -3746,7 +3744,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       if (secidOfStock(venue, ticker) === undefined) {
         throw new FeedError('bad-args', 'venue/ticker 不是可识别的沪深个股。');
       }
-      const [dragonTiger, margin, holders, dividends, blockTrades] = await Promise.all([
+      const sections = await Promise.allSettled([
         sectionOf<DragonTigerRow>(
           datacenter(ctx.port, 'RPT_DAILYBILLBOARD_DETAILSNEW', `(SECURITY_CODE="${ticker}")`, 20, 'TRADE_DATE'),
           (row) => {
@@ -3823,7 +3821,22 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
           },
         ),
       ]);
-      return { venue, ticker, sections: { dragonTiger, margin, holders, dividends, blockTrades } } satisfies StockOwnershipPayload;
+      // 有可用分段才降级。全段失败要交给 Reader 回退旧值，不能把错误写成成功快照。
+      const failed = sections.filter((one) => one.status === 'rejected');
+      if (failed.length === sections.length) {
+        const limited = failed.find((one) => classifyPacing(one.reason));
+        throw (limited ?? failed[0]!).reason;
+      }
+      return {
+        venue, ticker,
+        sections: {
+          dragonTiger: ownershipResult(sections[0]),
+          margin: ownershipResult(sections[1]),
+          holders: ownershipResult(sections[2]),
+          dividends: ownershipResult(sections[3]),
+          blockTrades: ownershipResult(sections[4]),
+        },
+      } satisfies StockOwnershipPayload;
     },
   };
 
@@ -4392,7 +4405,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
         limitPoolOf(ctx.port, 'getYesterdayZTPool', 'zs:desc', compact, '东财昨日涨停池'),
       ]);
       // 涨停池沿用已有解析（`p` 是元×1000、`zttj` 退到连板数）。
-      const upPayload = parseLimitUp({ data: up });
+      const upPayload = parseLimitUp({ data: up ?? null });
       const brokenRows = rankRowsOf(broken, 'pool', '东财炸板池')
         .map(brokenRowOf)
         .filter((one): one is LimitBrokenRow => one !== undefined);
@@ -4493,7 +4506,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
         'https://data.eastmoney.com/',
       );
       const list = body['data'];
-      if (list === null || list === undefined) {
+      if (list === null && !(Number(body['hits']) > 0)) {
         // 行业码写错与「这个行业确实没有研报」上游分不出来：都按空表给，hits 为 0。
         return { industry, hits: 0, items: [] } satisfies IndustryResearchPayload;
       }
@@ -4914,7 +4927,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     },
   };
 
-  return [
+  const providers: DatasetProvider[] = [
     hotStocks, hotSectors, limitUp, breadth, heat, distribution, sizeStyle, indexQuotes, movers, hotspots,
     capitalFlow, marginTradingProvider(), calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
@@ -4923,6 +4936,14 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution, pledge, fundProfile, fundNav, fundUnits,
     closingPrices('index'), closingPrices('etf'),
   ];
+  // 每次读取独立携带取消信号，避免并发的 dataset 改写共享 EgressPort。
+  return providers.map((provider) => ({
+    ...provider,
+    read(ctx) {
+      const port = { fetchJson: ctx.port.fetchJson.bind(ctx.port), signal: ctx.signal };
+      return provider.read({ ...ctx, port });
+    },
+  }));
 }
 
 /**
