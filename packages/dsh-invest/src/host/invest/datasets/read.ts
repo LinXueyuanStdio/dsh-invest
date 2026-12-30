@@ -311,6 +311,16 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     return { size };
   };
 
+  const sceneIssue = (provider: DatasetProvider, data: unknown, options: DatasetReadOptions): string | undefined => {
+    if (!options.accept) return undefined;
+    try {
+      const verdict = options.accept(data);
+      return verdict === true ? undefined : `${provider.id}: 载荷不符合场景(${verdict})`;
+    } catch (error) {
+      return `${provider.id}: 载荷校验器抛错(${describeError(error)})`;
+    }
+  };
+
   /** provider 声明的单份上限；坏声明退回契约缺省。 */
   const payloadLimitOf = (provider: DatasetProvider): number => {
     const declared = provider.maxBytes;
@@ -391,23 +401,8 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       if ('problem' in measured) {
         return settleFailure('upstream-error', `${provider.id}: ${measured.problem}`);
       }
-      if (options.accept !== undefined) {
-        let verdict: string | true;
-        try {
-          verdict = options.accept(data);
-        } catch (error) {
-          return settleFailure(
-            'upstream-error',
-            `${provider.id}: 载荷校验器抛错(${describeError(error)})`,
-          );
-        }
-        if (verdict !== true) {
-          return settleFailure(
-            'upstream-error',
-            `${provider.id}: 载荷不符合场景(${verdict})`,
-          );
-        }
-      }
+      const issue = sceneIssue(provider, data, options);
+      if (issue) return settleFailure('upstream-error', issue);
       const asOf = nowOf();
       if (!disposed && generationOf(provider.id) === generation) {
         failures.delete(key);
@@ -479,19 +474,30 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     const key = keyFor(provider, checked, readOptions.workspace);
     const at = nowOf();
     const ttl = datasetCacheTtlMs(provider);
+    // 缓存键不含场景。复用前按本次调用的契约校验，拒绝时保留其他消费者的可用值。
+    const reuse = (result: DatasetReadResult): DatasetReadResult => {
+      if (!result.ok) return result;
+      const issue = sceneIssue(provider, result.data, readOptions);
+      if (!issue) return result;
+      return {
+        ok: false,
+        error: result.error ?? dataError('upstream-error', issue, { providerId: provider.id }),
+        ...(result.cached ? { cached: true as const } : {}),
+      };
+    };
 
     if (ttl > 0 && readOptions.force !== true) {
       const cached = entries.get(key);
       if (cached !== undefined && at < cached.freshUntil) {
         cacheHits += 1;
-        return { ok: true, data: cached.data, asOf: cached.asOf, cached: true };
+        return reuse({ ok: true, data: cached.data, asOf: cached.asOf, cached: true });
       }
     }
 
     if (readOptions.force !== true) {
       const cachedFailure = failures.get(key);
       if (cachedFailure !== undefined) {
-        if (at < cachedFailure.until) return fallback(key, ttl, cachedFailure.error, true);
+        if (at < cachedFailure.until) return reuse(fallback(key, ttl, cachedFailure.error, true));
         failures.delete(key);
       }
     }
@@ -500,7 +506,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     if (pending !== undefined) {
       // 同一份身份已经在读：这次等它的结果，不另开上游。结果对这次调用算“缓存”。
       cacheHits += 1;
-      return pending.then((result) => ({ ...result, cached: true as const }));
+      return pending.then((result) => reuse({ ...result, cached: true as const }));
     }
 
     if (readOptions.signal?.aborted === true) {
@@ -520,7 +526,8 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       if (inFlight.get(key) === started) inFlight.delete(key);
     };
     void started.then(settle, settle);
-    return started;
+    const result = await started;
+    return result.ok && result.stale ? reuse(result) : result;
   };
 
   return {

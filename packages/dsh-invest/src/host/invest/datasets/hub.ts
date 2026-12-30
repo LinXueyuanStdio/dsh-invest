@@ -787,29 +787,34 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       const checked = normalized as Readonly<Record<string, unknown>>;
       const key = datasetTopicKey(workspace, dataset, checked, scenery ? 'scene' : 'dataset');
 
-      /*
-       * 场景的「配置快照」：在挂 source 之前先问一次可用性（凭据 + 覆盖范围）。
-       * 全不可用时先把 unconfigured 发给这个 sink，卡片无需等第一拍轮询就能隐藏；
-       * source 仍然照常挂上，用户补完 Key 后下一拍会恢复，不会因为首帧失败而永久失订。
-       */
-      if (!pushScene && scene?.configured !== undefined) {
-        // 不阻塞 source 的创建：凭据域检查可能慢（跨进程/文件锁），但第一拍轮询
-        // 仍应照常开始；检查结果只用于提前发一个 unconfigured 状态。
+      // 配置预检只在此订阅仍等首帧时有效。工作区凭据可能比回放或正式读取更晚返回。
+      const attach = (source: Source) => {
+        const spec = specOf(key, source.delivery);
+        if (pushScene || !scene?.configured) return pool.subscribe(spec, sink);
+        let waiting = true;
+        const sub = pool.subscribe<DatasetEvent>(spec, {
+          push(frame) { waiting = false; return sink.push(frame); },
+          error(error) { waiting = false; sink.error?.(error); },
+          status: sink.status?.bind(sink),
+          reset: sink.reset?.bind(sink),
+        });
+        if (!waiting) return sub;
         void scene.configured(dataset, checked, workspace).then((configured) => {
-          if (configured !== false) return;
+          if (configured !== false || !waiting || source.closed || disposed) return;
           sink.error?.({
             code: 'unconfigured',
-            message: `场景 '${dataset}' 没有可用候选（Token / API Key 未配置，或没有候选覆盖这组参数）`,
+            message: `场景 '${dataset}' 的数据源尚未配置 Token 或 API Key`,
           });
         }).catch(() => undefined);
-      }
+        return { stop() { waiting = false; sub.stop(); } };
+      };
 
       const existing = sources.get(key);
       if (existing !== undefined) {
         // 宽限期内回来的 sink：复用上游，并取消关停。
         existing.cancelGrace?.();
         existing.cancelGrace = undefined;
-        const topicSub = pool.subscribe(specOf(key, existing.delivery), sink);
+        const topicSub = attach(existing);
         // 迟到者可能靠 `last` 回放就拿到了帧；回放抛错会被 pool 当场摘掉。
         syncSinks(existing);
         return handleOf(existing, topicSub);
@@ -881,7 +886,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
        * 先挂 sink 再起上游：control/push 的 subscribe 可能**同步** emit 首帧，
        * 反过来会让首帧发布到一个还没人的 topic 上（只剩 last，丢掉「立即」）。
        */
-      const topicSub = pool.subscribe(specOf(key, delivery), sink);
+      const topicSub = attach(source);
       sources.set(key, source);
       try {
         startSource(source);
