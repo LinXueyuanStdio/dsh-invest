@@ -189,7 +189,7 @@ export async function openPredictionSearch(page: Page): Promise<Locator> {
     await symbolButton.click();
     const dialog = page.getByTestId('batch-dialog');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
-    const tab = dialog.getByRole('button', { name: /Predict/i }).first();
+    const tab = dialog.getByRole('button', { name: /预测|Predict/i }).first();
     if (await tab.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) {
       await tab.click();
       return dialog;

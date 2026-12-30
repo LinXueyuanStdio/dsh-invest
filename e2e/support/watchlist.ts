@@ -449,6 +449,8 @@ export async function restorePreferences(page: Page, options: { languageOnly?: b
     if (!await page.getByRole('dialog').first().isVisible()) await openSettings(page);
     const dialog = page.getByRole('dialog');
     const lang = dialog.getByRole('button', { name: /中文|English/ }).first();
+    // 设置对话框先出现，语言字段随后才挂载。恢复图表用例的共享偏好时要等它。
+    if (options.languageOnly) await lang.waitFor({ state: 'visible', timeout: 10_000 });
     if (await lang.count()) {
       const label = (await lang.textContent())?.trim();
       // 当前按钮显示“中文”说明界面正处中文；切回 English。

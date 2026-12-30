@@ -30,6 +30,7 @@ test.describe('US-6 Vela 图表跟随宿主语言', () => {
       await page.getByRole('dialog').getByRole('button', { name: /英语|English/ }).first().click();
       await page.getByText('中文', { exact: true }).first().click();
       await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
 
       await expect(chart.locator('[lang="zh-Hans"]').first()).toBeAttached({ timeout: 30_000 });
       await expect(visible(chart.getByText('成交量', { exact: true })).first()).toBeVisible();
@@ -40,5 +41,7 @@ test.describe('US-6 Vela 图表跟随宿主语言', () => {
     } finally {
       await restorePreferences(page, { languageOnly: true });
     }
+    // 宿主偏好由同一 profile 的后续用例共享，切回英文后再关闭页面。
+    await expect(chart.locator('[lang="en"]').first()).toBeAttached({ timeout: 30_000 });
   });
 });

@@ -69,6 +69,8 @@ test.describe('US 指标选择器', () => {
 
     await row.locator('.dsh-invest-indicator-add').click();
     await expect.poll(countOf, { timeout: 20_000 }).toBe(before + 1);
+    // 图上列表使用本地化显示名，切换前清除英文检索词。
+    await search.clear();
     await onChartTab.click();
     const onChartRow = dialog.locator('.dsh-invest-indicator-row').first();
     await expect(onChartRow).toBeVisible();
