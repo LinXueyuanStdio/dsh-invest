@@ -8,6 +8,8 @@
 
 ```
 dsh-invest-provider-<slug>/
+├─ icon.svg              插件管理页的包图标
+├─ README.md             安装、配置、使用与限制
 ├─ package.json          name / exports / dsh.bundle.patch / files / peerDependencies
 ├─ cordis.patch.yml      一个 insert 行；id === name === 包名
 ├─ tsconfig.json         类型从已安装的 dsh-invest 解析
@@ -43,7 +45,7 @@ dsh-invest-provider-<slug>/
 | `exports["./locale/*.json"]` | `./locale/*.json` | 插件管理页没有名字 |
 | `dsh.bundle.patch` | `./cordis.patch.yml` | 安装时被跳过整包 |
 | `dsh.client.platform` | `"web"`（**仅**有客户端半时） | 浏览器半不加载 |
-| `files` | `lib/index.js` `cordis.patch.yml` `locale/*.json` README CHANGELOG LICENSE THIRD-PARTY-NOTICES | 用户装到的是不完整包 |
+| `files` | `lib/index.js` `cordis.patch.yml` `locale/*.json` `icon.svg` README CHANGELOG LICENSE THIRD-PARTY-NOTICES | 用户装到的是不完整包 |
 | `peerDependencies.dsh-invest` | `^0.20.0`（semver，不是 `workspace:`） | 装出**第二份核心** = 两份注册表、界面上什么都没有 |
 | `dependencies` | **默认不写**；确实要上游 SDK 或二进制解析库（`xlsx`）才写 | 把核心写进这里 = 第二份核心；有运行期依赖还要改 `verify-pack` 的那条断言（见 §6） |
 | `devDependencies` | `dsh-invest: ^0.20.0`、typescript、vitest、esbuild、（按需）`@types/node` / schemastery | 类型或测试跑不起来 |
@@ -145,6 +147,26 @@ dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'
 - 插件页的源分组行由核心的**静态目录**维护。外部包不在目录里时，数据照常工作，只是
   没有分组行与配置齿轮；想让它出现，需要向上游提交一次目录登记。这不是安装失败。
 
+## 交付材料
+
+### icon.svg 设计与验收
+
+- 包根的 `icon.svg` 用于识别插件。先看同类包与目标席位，选一个能辨认来源的主形或字母标记。
+  优先用有使用依据的品牌素材并在第三方声明中注明来源。没有可用素材时自行设计，避免沿用模板或其他源的标志。
+- 使用正方形 `viewBox`，四周留白，轮廓在小尺寸仍清楚。避免小字、密集线条、外部字体和远程资源。
+  SVG 自包含，无脚本、事件处理器或外链。分别在浅色、深色背景预览 16、32 和 128 px，检查裁切、对比度及辨识度。
+- 按仓库惯例设置 package.json 顶层 `"icon": "icon.svg"`，把文件写入 `files`，核对打包清单和安装后插件页。
+  venue、标的或图表内的图标按各自契约另验。
+
+### README.md 写作顺序
+
+1. 首段说明数据发布者、覆盖范围、是否需要账户或授权、装好后从哪里看到数据。标明仅提供接口或还需安装的消费插件。
+2. 给出与包名一致的安装、启用、重启和最小使用步骤。列出配置项、凭据获取入口、作用域、缺配表现。示例仅用占位值。
+3. 按实际能力列出市场、周期、复权或 dataset ID、参数示例、单位、时区、刷新频率、绑定的 scene 和页面。
+   说明可观察的成功结果与实际来源，明确空数据和旧值的含义。纯接口给出可复现的读取示例。
+4. 记录额度范围、限流与重试、历史边界、已知限制和常见错误的处理方法。链接官方依据与随包第三方声明。
+   按文档走一遍最短路径，核对名称、字段和结果与当前实现一致。未实测的步骤要标明。
+
 ## 8 · 用模板
 
 ```bash
@@ -162,4 +184,4 @@ grep -rln '__slug__\|__display_\|__MARKER_' . | xargs sed -i '' -e 's/__slug__/a
 `src/shared/manifest.ts` 已带 `plugin: 'dsh-invest-provider-__slug__'`（改 slug 时与包名一起
 替换）；漏了它插件页会显示「已关闭」（§7）。
 
-**改完先跑** `pnpm run check:all`，它会同时验构建、类型、清单与打包四件事。
+按[打包清单](10-checklists/08-packaging-and-verification.md)运行定向用例和构建、类型、包内容检查。

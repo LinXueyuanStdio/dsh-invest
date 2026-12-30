@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
+  "icon": "icon.svg",
   "author": {
     "name": "兮尘",
     "url": "https://github.com/LinXueyuanStdio"
@@ -31,6 +32,7 @@
     "lib/index.js",
     "cordis.patch.yml",
     "locale/*.json",
+    "icon.svg",
     "README.md",
     "CHANGELOG.md",
     "THIRD-PARTY-NOTICES.md",

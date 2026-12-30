@@ -1,6 +1,6 @@
 ---
 name: writing-dsh-invest-provider
-description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provider 准入、VenueManifest、行情和交易切面、dataset 接入、scene 选源、主动限流、SQLite 与 IndexedDB 缓存验收、凭据、Agent 动作、首页卡片、详情页、图表扩展、打包及验证。
+description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provider 准入、VenueManifest、行情和交易切面、dataset 接入、scene 选源、主动限流、SQLite 与 IndexedDB 缓存验收、凭据、Agent 动作、首页卡片、详情页、图表扩展、回归测试、icon.svg 设计、README 编写与打包验证。
 ---
 
 # 写一个 dsh-invest 插件
@@ -11,6 +11,12 @@ description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provid
 画好的界面里加东西。你的包是一个普通 npm 包：依赖已安装的 `dsh-invest`，不读核心源码。
 
 技能按**两个常用大场景**组织，其余面在路由表里。
+
+## 每个 provider 的交付检查
+
+新建包同时规划[测试](references/08-testing.md)、[图标与 README](references/04-package.md#交付材料)。
+修改已有包时，补受影响的行为测试，核对文档与图标是否仍准确。按[打包清单](references/10-checklists/08-packaging-and-verification.md)
+记录测试命令和结果、图标预览、README 示例验证和实际包内容。未覆盖项写明原因。
 
 ## 涉及 dataset 或 scene 时必做
 
@@ -124,7 +130,7 @@ description: 开发、评审或排查 dsh-invest 插件时使用。涵盖 provid
 
 ```bash
 # 1) 改动 venue 时验证一致性。dataset / scene 按强制清单跑对应的定向用例
-pnpm exec vitest run tests/conformance.spec.ts
+pnpm exec vitest run tests/index.spec.ts tests/conformance.spec.ts
 
 # 2) 在目标包内按改动执行。仓库内小改只跑相关用例
 pnpm run build

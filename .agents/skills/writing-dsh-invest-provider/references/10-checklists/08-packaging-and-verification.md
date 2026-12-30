@@ -14,13 +14,12 @@
 - [ ] **P0** `exports["."] = "./lib/index.js"`；有浏览器半时同时有 `"./client"` 与
   `dsh.client.platform = "web"`。
 - [ ] **P0** `dsh.bundle.patch = "./cordis.patch.yml"`。
-- [ ] **P0** `files` 含 `lib/index.js`、`cordis.patch.yml`、`locale/*.json`、
+- [ ] **P0** `files` 含 `lib/index.js`、`cordis.patch.yml`、`locale/*.json`、`icon.svg`、
   README/CHANGELOG/LICENSE/THIRD-PARTY-NOTICES；不含 `*.map`/`src`/`tests`/`scripts`。
 - [ ] **P0** 默认**没有运行期 `dependencies`**（真有上游 SDK / `xlsx` 才写，并改
   `verify-pack` 的断言，见 `<skill_dir>/references/04-package.md` §2/§6）；核心只在
   `peerDependencies` 里用 semver 范围。
-- [ ] **P0** **有 `scripts/verify-pack.mjs`，并且 `check:all` 里有一环 `verify:pack`**。
-  没有它等于放弃「用户装到的内容对不对」这道闸。
+- [ ] **P0** 按目标包脚本验证实际发布内容。模板用 `verify:pack`，已有包核对 `verify` 覆盖面，缺包内容检查时另跑打包预览。
 - [ ] **P1** `engines.node` 与核心一致；`publishConfig`、`repository`、`keywords` 按现有包
   复制。
 - [ ] **P1** `locale/{zh,en}.json` 有插件页标题/说明；缺了会回退包名。
@@ -59,7 +58,9 @@
   错误分类、目录分页与去重；有 `quote` 时再测「未覆盖的目标进 `missing`，不抛整批」。
 - [ ] **P1** 湖（如有）：空页、未收盘不入湖、日历、限速以驱动为准。
 - [ ] **P1** 客户端半（如有）：`entrySeated` 去重、`visible === false` 停轮询。
-- [ ] **P0** 所有网络用 stub `fetchJson`；测试不联网、不读真实凭据。
+- [ ] **P0** 替换实际出站端口（HTTP、TCP 等），测试不联网、不读真实凭据。
+- [ ] **P0** 每个新增行为有正常、合法空值与异常用例。修复缺陷先复现，再断言修复后的返回值、状态和调用次数。
+  记录定向命令、通过数、失败或跳过原因。模板只含注册撤销和 venue 一致性，业务夹具按[测试说明](../08-testing.md)补齐。
 
 ## 5 · 真实页面层
 
@@ -87,7 +88,7 @@ pnpm run build
 pnpm run typecheck
 
 # 3) 打包交付时再验证包内容
-pnpm run verify:pack
+pnpm run verify:pack   # 模板。已有包按实际脚本运行，必要时另跑 pnpm pack --dry-run --json
 
 # 4) 装进 profile 后重启 DSH（host 改动必须重启；浏览器半刷新页面即可）
 dsh plugin --profile web add .
@@ -98,8 +99,8 @@ dsh plugin --profile web add .
 
 ## 7 · 文档与发布
 
-- [ ] **P1** `README.md` 写清：源、覆盖市场、周期、复权、凭据（如需，含「哪些面收不到
-  工作区凭据」）、限速、已知限制。
+- [ ] **P0** 按[交付材料](../04-package.md#交付材料)核对包根 `icon.svg`、顶层 `icon` 与实际包内容，检查小尺寸、深浅背景和插件页显示。
+- [ ] **P0** 按 README 完成安装、配置和首次读取，核对实际来源、参数、凭据作用域、额度、限制与故障处理。
 - [ ] **P1** `CHANGELOG.md` 写「用户能感知的行为」而不是文件清单。
 - [ ] **P1** `THIRD-PARTY-NOTICES.md` 列上游数据来源/许可/ToS；公开端点写清「借用」。
 - [ ] **P1** 许可证与包一致（provider 默认 MIT）。
