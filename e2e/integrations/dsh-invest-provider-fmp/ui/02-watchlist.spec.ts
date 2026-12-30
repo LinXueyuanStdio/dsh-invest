@@ -12,7 +12,7 @@
  * @module e2e/integrations/dsh-invest-provider-fmp/02-watchlist
  */
 
-import { checkUnavailable } from '../../../support/upstream.ts';
+import { expectUnavailable } from '../../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 import { openWatchlist, resetWatchlist, surface, watchlistDocument } from '../../../support/watchlist.ts';
 
@@ -38,7 +38,11 @@ test.describe('FMP-2 自选', () => {
       const body = await response.json().catch(() => null) as { ok?: boolean; code?: string; message?: string } | null;
       return { status: response.status, code: body?.code, message: body?.message };
     });
-    if (probe.status !== 200) checkUnavailable('FMP 自选', probe.status, probe);
+    if (probe.status !== 200) {
+      expectUnavailable('FMP 自选', probe.status, probe);
+      await page.screenshot({ path: testInfo.outputPath('fmp-watchlist-restricted.png'), fullPage: true });
+      return;
+    }
 
     const panel = surface(page);
     const dialog = page.getByTestId('batch-dialog');

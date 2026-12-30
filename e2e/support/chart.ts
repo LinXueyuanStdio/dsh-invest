@@ -107,6 +107,20 @@ export function isBarsUrl(url: string): boolean {
   return /\/dsh-invest\/(?:router\/history|data\/[^/]+\/bars)(?:[?#]|$)/u.test(url);
 }
 
+/**
+ * 收起导航悬停浮层。
+ *
+ * 点一级导航后指针留在导航项上，图表快速切换浮层会继续展开并盖住页面；
+ * 后续点面板里的控件会被它拦截，而故事还没做好切走的动作。Escape 只收起
+ * 浮层，不触发 mouseenter，所以不会立刻重新打开。
+ */
+export async function dismissNavPopover(page: Page): Promise<void> {
+  const popover = page.locator('.dsh-invest-nav-popover');
+  if (!(await popover.isVisible().catch(() => false))) return;
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden({ timeout: 5_000 });
+}
+
 export async function openChartTabs(page: Page): Promise<Locator> {
   /*
    * 宿主偶尔会把已注册的 tab 渲染成「Nothing here can view this kind of content」
@@ -120,7 +134,10 @@ export async function openChartTabs(page: Page): Promise<Locator> {
     }
     await dismissStartupGates(page);
     const strip = page.locator('.dsh-invest-chart-tabs');
-    if (await strip.isVisible().catch(() => false)) return strip;
+    if (await strip.isVisible().catch(() => false)) {
+      await dismissNavPopover(page);
+      return strip;
+    }
     if (attempt === 0 && await page.getByText(/Nothing here can view this kind of content/).count() > 0) {
       await page.reload({ waitUntil: 'domcontentloaded' });
       continue;
@@ -129,10 +146,12 @@ export async function openChartTabs(page: Page): Promise<Locator> {
     const investTab = page.getByRole('tab', { name: /^(投资|Invest)(\s|$)/ }).first();
     if (await investTab.count()) await investTab.click().catch(() => {});
     await expect(strip).toBeVisible({ timeout: 20_000 });
+    await dismissNavPopover(page);
     return strip;
   }
   const strip = page.locator('.dsh-invest-chart-tabs');
   await expect(strip).toBeVisible({ timeout: 20_000 });
+  await dismissNavPopover(page);
   return strip;
 }
 
@@ -173,9 +192,7 @@ export async function openChartSlug(page: Page, slug: string): Promise<void> {
     : page.locator('.dsh-invest-chart-root');
   await expect(root).toHaveCount(1, { timeout: 60_000 });
   await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
-  if (await page.locator('.dsh-invest-nav-popover').isVisible().catch(() => false)) {
-    await page.keyboard.press('Escape');
-  }
+  await dismissNavPopover(page);
 }
 
 /**

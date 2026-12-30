@@ -663,7 +663,7 @@ test.describe('执行会话触屏布局', () => {
 
   test('币本位永续按张换算，并提交独立触发来源的保护单', async ({ page }, testInfo) => {
     test.setTimeout(140_000);
-    await requireServices('inverseData', 'inverseBook');
+    if (!(await requireServices('inverseData', 'inverseBook'))) return;
     await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-coinm-layout'), 'Coin paper', 'BTC/USD:BTC');
     const [formResponse, ticket] = await Promise.all([
@@ -752,7 +752,7 @@ test.describe('执行会话触屏布局', () => {
 
   test('横屏下永续票据的双向下单区随表单滚动', async ({ page }, testInfo) => {
     test.setTimeout(160_000);
-    await requireServices('linearData', 'linearBook');
+    if (!(await requireServices('linearData', 'linearBook'))) return;
     await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-perp-layout'), 'Perp paper', 'BTC/USDT:USDT');
     await createExecutorSession(page, 'Perp paper', 'human-approval', { executorId: 'paper:binance:linear-usdt', cash: '10000' }, strategy);

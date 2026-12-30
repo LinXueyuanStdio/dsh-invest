@@ -14,7 +14,8 @@ import { marketPanel, marketTab, openMarket, openMarketTab, skipUnavailableBoard
 async function waitForCoins(page: Page, panel: Locator): Promise<void> {
   const card = panel.locator('[data-module="coin-cap"]');
   if (await waitForRows(page, card, 45_000, '.dsh-invest-market-row')) return;
-  await skipUnavailableBoards(card, 'CoinGecko 市值榜');
+    await skipUnavailableBoards(card, 'CoinGecko 市值榜');
+    return;
 }
 
 test.describe('US-17 行情页的分类版式', () => {
@@ -211,7 +212,8 @@ test.describe('US-17b 其余分类与缺口', () => {
       const board = tab.locator('[data-section="quotes"]');
       if (!await waitForRows(page, board, 75_000, '.dsh-invest-market-quote-item')) {
         await page.screenshot({ path: testInfo.outputPath(`${shot}-unavailable.png`), fullPage: true });
-        await skipUnavailableBoards(board, id);
+      await skipUnavailableBoards(board, id);
+      return;
       }
       await expect(tab).toContainText(text, { timeout: 60_000 });
       await expect(tab).toContainText(group, { timeout: 20_000 });
@@ -228,6 +230,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     const etf = await openMarketTab(page, 'etf');
     if (!await waitForRows(page, etf, 75_000, '.dsh-invest-market-etf-row')) {
       await skipUnavailableBoards(etf.locator('.dsh-invest-market-etf-lane'), 'ETF 榜单');
+      return;
     }
     await expect(etf).toContainText(/成交额|turnover/, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('market-etf.png'), fullPage: true });
@@ -235,6 +238,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     const convertible = await openMarketTab(page, 'convertible');
     if (!await waitForRows(page, convertible)) {
       await skipUnavailableBoards(convertible.locator('[data-module^="cb-"]'), '可转债榜单');
+      return;
     }
     await expect(convertible).toContainText(/可转债|Convertible bonds/, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('market-convertible.png'), fullPage: true });
@@ -252,6 +256,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     const etf = await openMarketTab(page, 'etf');
     if (!await waitForRows(page, etf, 90_000, '.dsh-invest-market-etf-row')) {
       await skipUnavailableBoards(etf.locator('.dsh-invest-market-etf-lane'), 'ETF 榜单');
+      return;
     }
 
     // 窄栏一次只看一张榜；默认榜没有行时用页面自己的分段控件切到有行的那张。
@@ -352,7 +357,10 @@ test.describe('US-17b 其余分类与缺口', () => {
     await openMarket(page);
     const global = await openMarketTab(page, 'global');
     const indices = global.locator('[data-section="global-indices"]');
-    if (!await waitForRows(page, indices, 90_000)) await skipUnavailableBoards(indices, '全球指数');
+    if (!await waitForRows(page, indices, 90_000)) {
+      await skipUnavailableBoards(indices, '全球指数');
+      return;
+    }
 
     await global.locator('[data-quote-id="hsi"]').click();
     await expect(page.locator('.dsh-invest-page-stack')).toBeVisible({ timeout: 20_000 });

@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { findChartSymbolVenue, openChartSymbolSearch, openChartTabs } from './chart.ts';
 import type { Service } from './availability.ts';
-import { checkUnavailable, requireServices, restriction } from './upstream.ts';
+import { missingServices, restriction } from './upstream.ts';
 import { workspaceDir } from './env.ts';
 
 /** 一条 provider 故事。 */
@@ -80,6 +80,13 @@ interface CatalogProbe {
   readonly message?: string;
   /** 第一行的 ticker(大盘目录也只需要一条来验证「点得中」)。 */
   readonly first?: string;
+}
+
+/** 已证实的上游限制：故事验证到错误信封后结束，不按 skill 的规则运行期跳过。 */
+class UpstreamRestricted extends Error {
+  constructor(readonly detail: string) {
+    super(detail);
+  }
 }
 
 /**
@@ -180,6 +187,19 @@ async function refreshCatalog(page: Page, venue: string, force = false): Promise
  * @param story - 故事定义。
  */
 export async function runProviderStory(page: Page, testInfo: TestInfo, story: ProviderStory): Promise<void> {
+  try {
+    await runProviderStoryInner(page, testInfo, story);
+  } catch (error) {
+    if (!(error instanceof UpstreamRestricted)) throw error;
+    testInfo.annotations.push({ type: 'upstream-restriction', description: error.detail });
+    // eslint-disable-next-line no-console
+    console.log(`[e2e] provider/${story.id} 上游受限: ${error.detail}`);
+    await page.screenshot({ path: testInfo.outputPath(`05-restricted-${story.id}.png`), fullPage: true }).catch(() => undefined);
+  }
+}
+
+/** 真正的故事体；上游受限时抛 {@link UpstreamRestricted} 由外层收口。 */
+async function runProviderStoryInner(page: Page, testInfo: TestInfo, story: ProviderStory): Promise<void> {
   const reason = story.skip?.();
   if (reason !== undefined) {
     // eslint-disable-next-line no-console
@@ -188,10 +208,14 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
     return;
   }
 
-  if (story.services) await requireServices(...story.services);
-  const handleFailure: typeof checkUnavailable = (label, status, body) => {
+  const handleFailure = (label: string, status: number, body: { code?: string; message?: string }): never => {
     if (story.services) throw new Error(label + ' HTTP ' + status + ' ' + (body.code ?? '缺失错误码'));
-    return checkUnavailable(label, status, body);
+    const reason = restriction(status, body);
+    if (reason) throw new UpstreamRestricted(`${label} HTTP ${status}，${reason}`);
+    if (status === 429 && body.code === 'rate-limited') {
+      throw new UpstreamRestricted(`${label} HTTP 429，产品明确返回 rate-limited`);
+    }
+    throw new Error(`${label} HTTP ${status} 未证实上游限制，错误码 ${body.code ?? '缺失'}`);
   };
 
   /** 这个源发出的数据请求(状态码 + URL),用来证明"真的取到了"。 */
@@ -206,6 +230,10 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   });
 
   await openChartTabs(page);
+  if (story.services) {
+    const failures = await missingServices(...story.services);
+    if (failures.length > 0) throw new UpstreamRestricted(`公开服务不可达 ${failures.join(', ')}`);
+  }
   await page.screenshot({ path: testInfo.outputPath(`01-open-${story.id}.png`), fullPage: true });
 
   // 多页目录先等索引落库，再验证 /symbols，避免两条路径各翻一遍。

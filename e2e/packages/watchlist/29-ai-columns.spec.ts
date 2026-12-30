@@ -15,8 +15,10 @@ import {
   gridRows,
   openWatchlist,
   rowTexts,
+  restorePreferences,
   seedWatchlist,
   surface,
+  useChinese,
 } from '../../support/watchlist.ts';
 
 const SHOTS = 'artifacts/e2e';
@@ -293,34 +295,40 @@ test.describe('US-29 自选 AI 列', () => {
     test.use({ locale: 'zh-CN' });
     test('匹配到现有列也能预填，添加第二个指标后可放弃并保留搜索', async ({ page }) => {
       await seedAiWatchlist(page, { columns: [COLUMN_A] });
-      const settings = await openSettings(page);
-      const search = settings.getByTestId('settings-column-search');
-      await search.fill('名称');
-      await expect(settings.locator('.dsh-invest-watchlist-settings-column.is-add').filter({ hasText: '名称 / 代码' })).toHaveCount(0);
-      await search.fill('多空判断');
-      await settings.getByTestId('settings-ai-run-col-a').first().click();
-      await settings.screenshot({ path: `${SHOTS}/columns-run-zh.png` });
-      await settings.getByRole('button', { name: '返回列设置' }).click();
-      await expect(search).toHaveValue('多空判断');
-      await expect(settings.getByTestId('settings-ai-sub-col-a-add')).toBeVisible();
-      await settings.screenshot({ path: `${SHOTS}/columns-search-zh.png` });
-      await search.fill('结合当天涨跌幅和成交额，给每个标的打 0 到 100 分');
-      await settings.getByTestId('settings-ai-from-search').click();
-      await settings.getByTestId('ai-column-name').fill('多空评分');
-      const model = settings.getByTestId('ai-metric-model-0');
-      await expect(model).toBeEnabled();
-      await model.click();
-      await expect(model).toHaveAttribute('aria-expanded', 'true');
-      await page.getByRole('menuitem', { name: 'Model', exact: true }).click();
-      await expect(model).toHaveAttribute('aria-expanded', 'false');
-      await settings.screenshot({ path: `${SHOTS}/columns-editor-zh.png` });
-      await settings.getByTestId('ai-add-metric').click();
-      await expect(settings.getByTestId('ai-metric-prompt-1')).toBeInViewport();
-      await expect(settings.getByTestId('ai-save')).toBeInViewport();
-      await settings.getByTestId('ai-editor-back').click();
-      await expect(settings.getByTestId('ai-editor-discard')).toBeInViewport();
-      await settings.getByTestId('ai-discard-confirm').click();
-      await expect(search).toHaveValue('结合当天涨跌幅和成交额，给每个标的打 0 到 100 分');
+      await useChinese(page);
+      try {
+        const settings = await openSettings(page);
+        const search = settings.getByTestId('settings-column-search');
+        await search.fill('名称');
+        await expect(settings.locator('.dsh-invest-watchlist-settings-column.is-add').filter({ hasText: '名称 / 代码' })).toHaveCount(0);
+        await search.fill('多空判断');
+        await settings.getByTestId('settings-ai-run-col-a').first().click();
+        await settings.screenshot({ path: `${SHOTS}/columns-run-zh.png` });
+        await settings.getByRole('button', { name: '返回列设置' }).click();
+        await expect(search).toHaveValue('多空判断');
+        await expect(settings.getByTestId('settings-ai-sub-col-a-add')).toBeVisible();
+        await settings.screenshot({ path: `${SHOTS}/columns-search-zh.png` });
+        await search.fill('结合当天涨跌幅和成交额，给每个标的打 0 到 100 分');
+        await settings.getByTestId('settings-ai-from-search').click();
+        await settings.getByTestId('ai-column-name').fill('多空评分');
+        const model = settings.getByTestId('ai-metric-model-0');
+        await expect(model).toBeEnabled();
+        await model.click();
+        await expect(model).toHaveAttribute('aria-expanded', 'true');
+        await page.getByRole('menuitem', { name: 'Model', exact: true }).click();
+        await expect(model).toHaveAttribute('aria-expanded', 'false');
+        await settings.screenshot({ path: `${SHOTS}/columns-editor-zh.png` });
+        await settings.getByTestId('ai-add-metric').click();
+        await expect(settings.getByTestId('ai-metric-prompt-1')).toBeInViewport();
+        await expect(settings.getByTestId('ai-save')).toBeInViewport();
+        await settings.getByTestId('ai-editor-back').click();
+        await expect(settings.getByTestId('ai-editor-discard')).toBeInViewport();
+        await settings.getByTestId('ai-discard-confirm').click();
+        await expect(search).toHaveValue('结合当天涨跌幅和成交额，给每个标的打 0 到 100 分');
+      } finally {
+        await closeSettings(page);
+        await restorePreferences(page, { languageOnly: true });
+      }
     });
   });
 

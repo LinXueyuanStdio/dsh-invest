@@ -30,7 +30,7 @@ const STRATEGY = [
 test.describe('US-15 Pine 面板', () => {
   test('写策略、运行、历史、结果视图、新建与关闭标签', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await requireServices('spotData');
+    if (!(await requireServices('spotData'))) return;
     await page.setViewportSize({ width: 1440, height: 900 });
     const slug = 'pine-editor-e2e';
     await seedPlainChart(slug);

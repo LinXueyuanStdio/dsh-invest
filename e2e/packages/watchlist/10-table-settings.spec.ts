@@ -25,8 +25,10 @@ import {
   gridRows,
   openWatchlist,
   resetWatchlist,
+  restorePreferences,
   rowOf,
   surface,
+  useChinese,
   watchlistDocument,
 } from '../../support/watchlist.ts';
 
@@ -177,27 +179,33 @@ test.describe('US-10 表格设置与自选分组', () => {
     test.use({ locale: 'zh-CN' });
 
     test('工具栏预览同步显隐和移动，分组始终可见', async ({ page }) => {
-      const dialog = await openPane(page, 'hotbar');
-      const pane = dialog.getByTestId('settings-pane-hotbar');
-      const preview = dialog.getByTestId('hotbar-preview');
-      const rows = dialog.locator('.dsh-invest-watchlist-settings-hotbar-row');
-      await expect(rows).toHaveCount(5);
-      await expect(pane.locator('[data-hotbar-key="group"]')).toHaveCount(0);
-      await dialog.screenshot({ path: `${SHOTS}/toolbar-zh.png`, animations: 'disabled' });
-      const filter = rows.filter({ has: page.getByRole('switch', { name: /筛选/ }) });
-      await filter.getByRole('switch').click();
-      await expect(preview.locator('[data-hotbar-key="filter"]')).toHaveCount(0);
-      await page.emulateMedia({ colorScheme: 'dark' });
-      await page.setViewportSize({ width: 390, height: 844 });
-      await filter.getByRole('button', { name: /上移/ }).click();
-      await expect(rows.first()).toHaveAttribute('data-hotbar-key', 'filter');
-      await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      await dialog.screenshot({ path: `${SHOTS}/toolbar-390.png`, animations: 'disabled' });
-      await filter.getByRole('switch').click();
-      await expect(preview.locator('[data-hotbar-key]').first()).toHaveAttribute('data-hotbar-key', 'filter');
-      await dialog.getByTestId('settings-reset-hotbar').click();
-      await closeSettings(page);
-      await expect(surface(page).getByTestId('group-tabs').first()).toBeVisible();
+      await useChinese(page);
+      try {
+        const dialog = await openPane(page, 'hotbar');
+        const pane = dialog.getByTestId('settings-pane-hotbar');
+        const preview = dialog.getByTestId('hotbar-preview');
+        const rows = dialog.locator('.dsh-invest-watchlist-settings-hotbar-row');
+        await expect(rows).toHaveCount(5);
+        await expect(pane.locator('[data-hotbar-key="group"]')).toHaveCount(0);
+        await dialog.screenshot({ path: `${SHOTS}/toolbar-zh.png`, animations: 'disabled' });
+        const filter = rows.filter({ has: page.getByRole('switch', { name: /筛选/ }) });
+        await filter.getByRole('switch').click();
+        await expect(preview.locator('[data-hotbar-key="filter"]')).toHaveCount(0);
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await filter.getByRole('button', { name: /上移/ }).click();
+        await expect(rows.first()).toHaveAttribute('data-hotbar-key', 'filter');
+        await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await dialog.screenshot({ path: `${SHOTS}/toolbar-390.png`, animations: 'disabled' });
+        await filter.getByRole('switch').click();
+        await expect(preview.locator('[data-hotbar-key]').first()).toHaveAttribute('data-hotbar-key', 'filter');
+        await dialog.getByTestId('settings-reset-hotbar').click();
+        await closeSettings(page);
+        await expect(surface(page).getByTestId('group-tabs').first()).toBeVisible();
+      } finally {
+        await closeSettings(page);
+        await restorePreferences(page, { languageOnly: true });
+      }
     });
 
     test('外观预览跟随设置，窄屏可访问所有分组', async ({ page }) => {

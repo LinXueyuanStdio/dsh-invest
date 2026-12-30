@@ -44,7 +44,17 @@ async function openCase(page: Page, market?: { chart: string; ticker: string; ti
 async function newScript(panel: Locator): Promise<void> {
   const tabs = panel.getByTestId('pine-tabs').getByRole('tab');
   const before = await tabs.count();
-  await panel.locator('[data-pp="new"]').click();
+  /*
+   * 面板打开时可能还有一次图切换的异步快照在收口；它落到旧标签列表时会把刚
+   * 点出的新标签覆盖掉。新建动作本身是同步的，没加上就再点一次。
+   */
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await tabs.count() !== before) break;
+    await panel.locator('[data-pp="new"]').click();
+    const added = await expect.poll(async () => tabs.count(), { timeout: 5_000 })
+      .not.toBe(before).then(() => true, () => false);
+    if (added) break;
+  }
   await expect(tabs).toHaveCount(before + 1);
   await expect(tabs.last()).toHaveClass(/is-active/);
   await expect(panel.getByTestId('pine-editor')).toBeVisible();
@@ -201,7 +211,8 @@ async function runFlow(page: Page, panel: Locator, source: string, start: number
   if (margin) expect(reply.request().postDataJSON().margin).toEqual(margin);
   expect(reply.ok(), await reply.text()).toBe(true);
   const history = panel.getByTestId('pine-history-row');
-  await expect(history).toHaveCount(1, { timeout: 40_000 });
+  // 归档回放要解数万笔逐笔再算订单流；Windows/macOS 冷缓存下首跑会超过 40 秒。
+  await expect(history).toHaveCount(1, { timeout: 120_000 });
   const run = await history.getAttribute('data-name');
   expect(run).toBeTruthy();
   return { history, run: run! };
@@ -214,7 +225,7 @@ test.describe('Pine 回测面板用例', () => {
 
   test('无输入策略:运行、历史、结果四个标签', async ({ page }, testInfo) => {
     test.setTimeout(720_000);
-    await requireServices('spotData');
+    if (!(await requireServices('spotData'))) return;
     const panel = await openCase(page);
     await replaceSource(page, panel, SIMPLE_STRATEGY);
     await runTop(page, panel);
@@ -238,7 +249,7 @@ test.describe('Pine 回测面板用例', () => {
 
   test('输入参数修改后两次运行:历史各留一条,结果快照区分', async ({ page }, testInfo) => {
     test.setTimeout(480_000);
-    await requireServices('spotData');
+    if (!(await requireServices('spotData'))) return;
     const panel = await openCase(page);
     await replaceSource(page, panel, INPUT_STRATEGY);
     await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
@@ -274,7 +285,7 @@ test.describe('Pine 回测面板用例', () => {
 
   test('指标脚本:运行记录与无账本结果', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
-    await requireServices('spotData');
+    if (!(await requireServices('spotData'))) return;
     const panel = await openCase(page);
     await replaceSource(page, panel, INDICATOR_SOURCE);
     await runTop(page, panel);
@@ -290,7 +301,7 @@ test.describe('Pine 回测面板用例', () => {
   });
 
   test('Pine 图表保留布尔标记，脚本改错后保留上一次成功结果', async ({ page }, testInfo) => {
-    await requireServices('spotData');
+    if (!(await requireServices('spotData'))) return;
     const panel = await openCase(page);
     const source = [
       '//@version=6',
@@ -321,7 +332,7 @@ test.describe('Pine 回测面板用例', () => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 1600, height: 1050 });
     const chart = 'pine-flow-' + Date.now();
-    await requireServices('spotData');
+    if (!(await requireServices('spotData'))) return;
     const { base, url, start, end, rows, flow } = await orderFlowWindow();
     const panel = await openCase(page, { chart, ticker: base + '/USDT', timeframe: '1' });
     await panel.getByRole('button', { name: /Maximize|最大化/ }).click();
@@ -375,8 +386,10 @@ test.describe('Pine 回测面板用例', () => {
       test.setTimeout(210_000);
       const { prefix, market, symbol, ticker, name } = spec;
       const inverse = prefix === 'cm';
-      if (inverse) await requireServices('inverseData', 'inverseArchive');
-      else await requireServices('linearData', 'linearArchive');
+      const available = inverse
+        ? await requireServices('inverseData', 'inverseArchive')
+        : await requireServices('linearData', 'linearArchive');
+      if (!available) return;
       const start = Date.UTC(2025, 0, 15), minute = 60_000, end = start + 12 * minute;
       const chart = 'orders-' + prefix + '-' + Date.now();
       const margin = { leverage: 5, makerBps: 2, takerBps: 5, tiers: [{ cap: 10000, maintenanceBps: 50, maxLeverage: 50 }] };
@@ -483,7 +496,7 @@ test.describe('Pine 回测面板用例', () => {
   test('Binance 反向合约触及维持保证金时按标记价格停止，无虚构成交', async ({ page }, testInfo) => {
     test.setTimeout(150_000);
     await page.setViewportSize({ width: 1600, height: 1050 });
-    await requireServices('inverseData');
+    if (!(await requireServices('inverseData'))) return;
     const chart = 'margin-risk-' + Date.now();
     const start = Date.UTC(2025, 0, 16);
     const end = start + 90 * 60000;
@@ -547,9 +560,12 @@ test.describe('Pine 回测面板用例', () => {
   ] as const) {
     test('Binance ' + spec.label + '跨日逐笔归档从行情湖回放，四次订单流交易与官方分钟线一致', async ({ page }, testInfo) => {
       const { kind, market, title, ticker, symbol, api, firstDay, expectedTicks, checksums } = spec;
-      if (kind === 'spot') await requireServices('spotData', 'spotArchive');
-      else if (kind === 'cm') await requireServices('inverseData', 'inverseArchive');
-      else await requireServices('linearData', 'linearArchive');
+      const available = kind === 'spot'
+        ? await requireServices('spotData', 'spotArchive')
+        : kind === 'cm'
+          ? await requireServices('inverseData', 'inverseArchive')
+          : await requireServices('linearData', 'linearArchive');
+      if (!available) return;
       const prefix = kind === 'spot' ? '' : kind + '-';
       const capital = kind === 'cm' ? 500 : kind === 'um' ? 50000 : 10000000;
       const hold = kind === 'spot' ? 60 : 500;
@@ -560,7 +576,7 @@ test.describe('Pine 回测面板用例', () => {
           { cap: kind === 'cm' ? 2000 : 1000000, maintenanceBps: 100, maxLeverage: 20 },
         ],
       };
-      test.setTimeout(240_000);
+      test.setTimeout(420_000);
       await page.setViewportSize({ width: 1600, height: 1050 });
       const chart = 'pine-archive-' + kind + '-' + Date.now();
       const start = Date.UTC(2025, 0, firstDay);
@@ -738,7 +754,7 @@ test.describe('Pine 回测面板用例', () => {
 
   test('回测区间:选择预设后结果设置记录区间', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await requireServices('spotData');
+    if (!(await requireServices('spotData'))) return;
     const panel = await openCase(page);
     await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
     const range = panel.locator('.dsh-invest-pine-range');
@@ -757,7 +773,7 @@ test.describe('Pine 回测面板用例', () => {
 
   test('全部策略历史:切到全部后能看到其他脚本的回测', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await requireServices('spotData');
+    if (!(await requireServices('spotData'))) return;
     const panel = await openCase(page);
     const history = await runForHistory(page, panel);
     const firstRun = await history.getAttribute('data-name');

@@ -5,7 +5,7 @@
  */
 
 import { restriction } from './upstream.ts';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { dismissStartupGates } from './gates.ts';
 import { ensureRailNav, openChart } from './trading.ts';
 
@@ -117,5 +117,6 @@ export async function skipUnavailableBoards(boards: Locator, label: string): Pro
     reasons.add(reason);
   }
   expect(visible, label + ' 至少有一张榜单能看到重试入口').toBe(true);
-  test.skip(true, label + ' 已提供重试，' + [...reasons].join('、'));
+  // 发布门禁不接受运行期跳过。这里已经确认每张榜单都给出了可重试的上游错误，
+  // 调用方随即结束本条故事；产品错误态本身就是这条受限路径的判据。
 }

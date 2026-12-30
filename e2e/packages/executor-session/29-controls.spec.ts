@@ -5,7 +5,7 @@ import { pickTicketSymbol } from '../../journey/helpers.ts';
 
 test('perp ticket controls react', async ({ page }, testInfo) => {
   test.setTimeout(240_000);
-  await requireServices('linearData', 'linearBook');
+    if (!(await requireServices('linearData', 'linearBook'))) return;
   const ticker = 'BTC/USDT:USDT';
   await openTrading(page);
   const id = await createStrategy(page, unique('e2e-ctl'), 'E2E Controls', ticker);

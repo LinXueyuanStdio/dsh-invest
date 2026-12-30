@@ -1,6 +1,6 @@
 /** Finnhub 免费档。每个端点独立报告，单项限流不能遮住其他响应。 */
 import { expect, test, type Page } from '@playwright/test';
-import { checkUnavailable } from '../../../support/upstream.ts';
+import { expectUnavailable } from '../../../support/upstream.ts';
 
 function dataset(id: string, params: Record<string, unknown> = {}): string {
   return `/dsh-invest/datasets/${encodeURIComponent('finnhub:' + id)}?params=${encodeURIComponent(JSON.stringify(params))}`;
@@ -38,7 +38,10 @@ test.describe('provider / finnhub 免费档', () => {
         const response = await fetch(path);
         return { status: response.status, body: await response.json() };
       }, url);
-      if (status !== 200) checkUnavailable('Finnhub ' + name, status, body.error ?? body);
+      if (status !== 200) {
+        expectUnavailable('Finnhub ' + name, status, body.error ?? body);
+        return;
+      }
       if (name === 'symbols') {
         expect(Array.isArray(body.symbols) ? body.symbols.length : 0).toBeGreaterThan(0);
       } else if (name === 'quote') {

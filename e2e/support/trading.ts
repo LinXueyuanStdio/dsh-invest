@@ -70,9 +70,11 @@ async function openInvestTab(page: Page): Promise<void> {
     }
     if (await chartNav.isVisible()) {
       await ensureRailNav(page);
-      await clickThroughGates(page, chartNav);
+      // 恢复或首跑引导可能正好在这几毫秒里换掉正文；再探一轮，不把瞬态当失败。
+      await clickThroughGates(page, chartNav).catch(() => undefined);
       await chartRoot.waitFor({ state: 'visible', timeout: 8_000 }).catch(() => undefined);
-      return;
+      if (await chartRoot.isVisible().catch(() => false)) return;
+      continue;
     }
     const entry = await rightTab.isVisible() ? rightTab : await invest.isVisible() ? invest : openSidebar;
     if (await entry.isVisible()) {
@@ -122,7 +124,7 @@ export async function openChart(page: Page, options: OpenChartOptions = {}): Pro
   const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
   if (await chartNav.isVisible().catch(() => false)) {
     await ensureRailNav(page);
-    await clickThroughGates(page, chartNav);
+    await clickThroughGates(page, chartNav).catch(() => undefined);
     if (await chart.isVisible().catch(() => false)) return chart;
   }
 
@@ -650,16 +652,16 @@ export async function openStrategyList(page: Page): Promise<void> {
   // 会话页 → 策略详情 → 列表：底部一级导航只会停在详情，必须走面包屑根节点。
   const sessionBack = page.locator('[data-session-back]');
   if (await sessionBack.isVisible().catch(() => false)) {
-    await sessionBack.click().catch(() => undefined);
+    await sessionBack.click({ timeout: 2_000 }).catch(() => undefined);
   }
   const crumb = page.getByTestId('trading-breadcrumb-root');
   if (await crumb.isVisible().catch(() => false)) {
-    await crumb.click().catch(() => undefined);
+    await crumb.click({ timeout: 2_000 }).catch(() => undefined);
   }
   if (!(await page.locator('.dsh-invest-strategy-list').isVisible().catch(() => false))) {
     const back = page.getByRole('button', { name: /Back to strategies|返回策略/i }).first();
     if (await back.isVisible().catch(() => false)) {
-      await back.click();
+      await back.click({ timeout: 2_000 }).catch(() => undefined);
     } else {
       await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8_000 }).catch(() => undefined);
     }
@@ -713,7 +715,9 @@ export async function openSeededExecutorSession(
     // 上一次操作可能刚好还在导航，reload 会被中止；下一轮再试即可。
     await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
     // 上一次点击已经打开这条会话时，reload 会直接恢复到会话页，不再回策略列表。
-    if (await opened.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) return;
+    // 会话页要等恢复快照和宿主门；5 秒在满载的 Linux/macOS runner 上不够，放弃了就会
+    // 去点被会话页压住而 inert 的面包屑，最终卡到用例超时。
+    if (await opened.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true, () => false)) return;
     await openStrategyList(page);
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
     const row = page.locator(`[data-testid="strategy-row-${seeded.strategyId}"]`);

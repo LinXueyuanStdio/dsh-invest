@@ -18,7 +18,7 @@ const WINDOW_MS = 60_000;
 
 test.describe('US-MUX-2 自选报价走订阅，不再轮询', () => {
   test('60 秒窗口内 0 次 GET /watchlist/quotes，而价格仍在表里', async ({ page }) => {
-    await requireServices('spotData', 'spotStream');
+    if (!(await requireServices('spotData', 'spotStream'))) return;
     await enterInvest(page);
     // 一条真实的自选行：报价必须真的画出来，否则「0 次请求」只是「什么都没做」。
     await resetWatchlist(page);

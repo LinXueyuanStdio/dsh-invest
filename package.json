@@ -43,10 +43,18 @@
     "node": "^22.19.0 || >=24.0.0"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-store": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-code-language": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-workspace-path": "0.2.2-rc.5",
     "@playwright/test": "1.66.1",
+    "anser": "2.3.5",
+    "immer": "10.1.1",
     "jscpd": "5.4.4",
+    "mdast-util-math": "3.0.0",
+    "micromark-extension-math": "3.1.0",
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.1.2000",
-    "ws": "8.23.4"
+    "ws": "8.23.4",
+    "zustand": "4.5.7"
   }
 }

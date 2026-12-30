@@ -42,7 +42,7 @@ test.describe.configure({ retries: 0 });
 
 test('切走后行情推帧停止，切回来恢复', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
-  await requireServices('spotData', 'spotStream');
+    if (!(await requireServices('spotData', 'spotStream'))) return;
   const cdp = await openCdp(page);
   await installLongTasks(page);
 

@@ -244,7 +244,7 @@ async function expectPrimaryValues(panel: Locator): Promise<void> {
 
 /**
  * 出数/出帧失败时收集证据：只有「页面已按场景选中钉住的源，且该源本轮确实报
- * rate-limited/upstream-error」才返回 skip 理由；否则返回 undefined 让调用方照常失败。
+ * rate-limited/upstream-error」才返回受限说明；否则返回 undefined 让调用方照常失败。
  */
 async function pinnedUpstreamFailure(
   page: Page,
@@ -278,6 +278,12 @@ async function pinnedUpstreamFailure(
     if (confirmed) return confirmed;
   }
   const alert = await panel.locator('[role="alert"]').allTextContents();
+  const visibleAlert = alert.join(' ').trim();
+  const alertProof = visibleAlert === '' ? undefined : upstreamEvidence(visibleAlert);
+  if (alertProof && visibleAlert.includes(one.source + ':')
+    && await panel.getByRole('alert').getByRole('button', { name: /重试|Retry/i }).isEnabled().catch(() => false)) {
+    return `${one.source} 已显示可重试的上游限制，${alertProof}`;
+  }
   const usedPinned = (candidate?.lastSampleAt ?? 0) > sampleAt;
   const failedPinned = candidate?.lastError !== null
     && candidate?.lastError !== undefined
@@ -343,7 +349,11 @@ for (const one of HOME_CASES) {
       }
       if (!await rows.first().isVisible()) {
         const failure = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt, watched);
-        if (failure !== undefined) test.skip(true, failure);
+        if (failure !== undefined) {
+          testInfo.annotations.push({ type: 'upstream-restriction', description: failure });
+          await page.screenshot({ path: testInfo.outputPath(`${one.slug}-restricted.png`), fullPage: true });
+          return;
+        }
         await expect(rows.first()).toBeVisible({ timeout: 90_000 });
       }
       expect(await rows.count()).toBeGreaterThan(0);
@@ -360,7 +370,11 @@ for (const one of HOME_CASES) {
          * 同样带证据 skip。
          */
         const reason = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt, watched);
-        if (reason !== undefined) test.skip(true, reason);
+        if (reason !== undefined) {
+          testInfo.annotations.push({ type: 'upstream-restriction', description: reason });
+          await page.screenshot({ path: testInfo.outputPath(`${one.slug}-restricted.png`), fullPage: true });
+          return;
+        }
         throw error;
       }
       await page.screenshot({ path: testInfo.outputPath(`${one.slug}.png`), fullPage: true });

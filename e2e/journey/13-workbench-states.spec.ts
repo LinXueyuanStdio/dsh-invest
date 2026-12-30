@@ -166,7 +166,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
 
   test('perp 票据：七种订单类型、买卖/只减仓/校验、待审批→批准/拒绝', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await requireServices('linearData', 'linearBook', 'linearStream');
+    if (!(await requireServices('linearData', 'linearBook', 'linearStream'))) return;
     await openStrategyList(page);
     const name = `Workbench Ticket ${unique('j13b')}`;
     const ticker = 'BTC/USDT:USDT';

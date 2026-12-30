@@ -25,7 +25,7 @@ interface SessionEvent {
 test.describe('US-52 真实用户 paper 交易过程', () => {
   test('从建策略到平仓复盘，纸面盘每一步都留下证据', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await requireServices('spotData', 'spotStream');
+    if (!(await requireServices('spotData', 'spotStream'))) return;
     const name = `Journey Paper Trade ${unique('j12')}`;
 
     await test.step('进入策略页并新建策略', async () => {

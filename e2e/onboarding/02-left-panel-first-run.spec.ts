@@ -6,10 +6,29 @@
  * 大多数第一次用的人根本看不到引导。
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { dismissHostGates } from '../support/gates.ts';
 import { appUrl } from '../support/env.ts';
 import { forgetOnboarding, onboardingDialog } from '../support/onboarding.ts';
+
+/**
+ * 只越过宿主的启动门，绝不碰被测的插件首跑引导。
+ * 「Get started」会在导航后异步重挂，固定次数的重试在满载 runner 上会不够。
+ */
+async function clickLeftEntry(page: Page): Promise<void> {
+  const entry = page.getByRole('button', { name: /^(Invest|投资)$/ }).first();
+  await expect(entry).toBeVisible({ timeout: 20_000 });
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    await dismissHostGates(page);
+    try {
+      await entry.click({ timeout: 3_000 });
+      return;
+    } catch {
+      await page.waitForTimeout(400);
+    }
+  }
+  throw new Error('左栏「投资」入口始终被宿主启动门遮挡');
+}
 
 test.describe('首次引导（左栏入口）', () => {
   test('从左栏「投资」进入时也会自动弹首跑引导', async ({ page }, testInfo) => {
@@ -19,22 +38,7 @@ test.describe('首次引导（左栏入口）', () => {
     await dismissHostGates(page);
 
     // 左栏的全局面板入口：`sidebar.panellist` 的 button，label 跟随界面语言。
-    const entry = page.getByRole('button', { name: /^(Invest|投资)$/ }).first();
-    await expect(entry).toBeVisible({ timeout: 20_000 });
-    /*
-     * 宿主的「Get started」门是**异步**挂上来的，第一遍清完还可能再出现，
-     * 于是点击被遮罩吃掉。与首页 helper 同一条办法：清一遍、点、被拦就再来。
-     */
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      await dismissHostGates(page);
-      try {
-        await entry.click({ timeout: 5_000 });
-        break;
-      } catch (error) {
-        if (attempt === 3) throw error;
-        await page.waitForTimeout(600);
-      }
-    }
+    await clickLeftEntry(page);
     await dismissHostGates(page);
 
     // 工作台起来了（默认落点是首页；老 profile 可能停在图表）。
@@ -53,7 +57,7 @@ test.describe('首次引导（左栏入口）', () => {
     await page.waitForTimeout(1_500);
     await dismissHostGates(page);
     await dismissHostGates(page);
-    await entry.click({ timeout: 5_000 });
+    await clickLeftEntry(page);
     await expect(page.locator('.dsh-invest-home-root, .dsh-invest-chart-root').first())
       .toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(1_500);

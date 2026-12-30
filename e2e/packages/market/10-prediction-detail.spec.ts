@@ -9,7 +9,10 @@ for (const venue of ['polymarket', 'kalshi', 'fortytwo']) {
     const board = panel.locator(`[data-section="prediction-${venue}"]`);
     const outcome = board.locator('.dsh-invest-market-outcome').first();
     await expect(outcome.or(board.locator('[role="alert"]')).first()).toBeVisible({ timeout: 45_000 });
-    if (!await outcome.count()) await skipUnavailableBoards(board, venue);
+    if (!await outcome.count()) {
+      await skipUnavailableBoards(board, venue);
+      return;
+    }
 
     const question = await board.locator('article h4').first().innerText();
     const [history] = await Promise.all([

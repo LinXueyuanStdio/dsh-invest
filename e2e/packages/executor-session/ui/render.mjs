@@ -33,7 +33,9 @@ esbuild.buildSync({
   bundle: true,
   platform: 'node',
   format: 'cjs',
-  loader: { '.ts': 'ts', '.tsx': 'tsx' },
+  // `@deepseek-ai/dsh-client-ui-primitives` 的 lib 引用了 KaTeX 样式与字体；
+  // 静态图册没有 Vite 管这些资源，字体内联进产物，页面才能离线打开。
+  loader: { '.ts': 'ts', '.tsx': 'tsx', '.woff': 'dataurl', '.woff2': 'dataurl', '.ttf': 'dataurl' },
   outfile: bundle,
 });
 execFileSync(process.execPath, [bundle], { cwd: root, env: { ...process.env, UI_CASES_OUT: outDir }, stdio: 'pipe' });

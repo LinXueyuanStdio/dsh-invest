@@ -16,13 +16,13 @@ const story: ProviderStory = {
   // 独立工作区复用初始标签。先验证深交所自己的索引，再验证选择器与图表。
   newTab: false,
   // 整表导出不可用时仍需为分页回退留足时间。
-  catalogWaitMs: 120_000,
+  catalogWaitMs: 240_000,
 };
 
 test.describe('provider / szse', () => {
   test('搜到、点中、画出 K 线', async ({ page }, testInfo) => {
     // 索引等 120s + 命中后搜 180s；Windows 冷启动比这个更长。
-    test.setTimeout(420_000);
+    test.setTimeout(600_000);
     await runProviderStory(page, testInfo, story);
   });
 });

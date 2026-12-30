@@ -15,7 +15,7 @@
  * @module e2e/integrations/dsh-invest-provider-fmp/01-eod-chart
  */
 
-import { checkUnavailable } from '../../../../support/upstream.ts';
+import { expectUnavailable } from '../../../../support/upstream.ts';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
@@ -111,7 +111,11 @@ test.describe('FMP-1 EOD 图表', () => {
 
     const response = await barsResponse;
     // FMP 免费档按日限流;额度用尽时整条故事没有可画的数据,不是界面的错。
-    if (response.status() !== 200) checkUnavailable('FMP 图表', response.status(), await response.json());
+    if (response.status() !== 200) {
+      expectUnavailable('FMP 图表', response.status(), await response.json());
+      await page.screenshot({ path: testInfo.outputPath('fmp-eod-chart-restricted.png'), fullPage: true });
+      return;
+    }
     expect(response.status()).toBe(200);
     const body = await response.json() as { bars?: unknown[]; asOf?: number };
     const payload = (body as { readonly data?: { readonly bars?: unknown[] } }).data ?? body;

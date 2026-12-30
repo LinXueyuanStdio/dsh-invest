@@ -86,6 +86,8 @@ test.describe('US 指标选择器', () => {
       .filter({ hasText: /Official source|官方源/ })
       .first();
     await expect(ema).toBeVisible({ timeout: 90_000 });
+    // 官方源列表可能仍在分批加载；行在骨架消失前被重排会让点击落空。
+    await expect(dialog.locator('.dsh-invest-indicator-skeleton')).toHaveCount(0, { timeout: 90_000 });
     const emaTitle = (await ema.locator('.dsh-invest-indicator-title-line strong').first().textContent())?.trim() ?? '';
     expect(emaTitle).not.toBe('');
     const detailTitle = dialog.locator('.dsh-invest-indicator-detail-title');

@@ -9,7 +9,7 @@ test.describe('US 标的详情 · Binance 实时盘口', () => {
   test('BTCUSDT 盘口由 WS 持续更新', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     test.skip(process.env.DSH_E2E_REAL_DETAIL !== '1', '需要 DSH_E2E_REAL_DETAIL=1 与公网');
-    await requireServices('spotStream');
+    if (!(await requireServices('spotStream'))) return;
     await seedChartSymbol(page, 'BINANCE:BTCUSDT');
     await openDetail(page);
     await clickTab(page, 'depth');

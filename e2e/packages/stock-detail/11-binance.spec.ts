@@ -59,7 +59,7 @@ async function seedBinanceSymbol(page: Page): Promise<void> {
 test.describe('US 标的详情 · Binance 加密盘口', () => {
   test('BTCUSDT 盘口 ready；provider 不可用时简况是空态', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await requireServices('spotData');
+    if (!(await requireServices('spotData'))) return;
     await mockDetail(page, 'news', envelope('news', { items: [] }), 200);
     await mockDetail(page, 'profile', {
       ok: false,

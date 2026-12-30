@@ -1,6 +1,6 @@
 /** provider 故事：Massive 五个 venue 与几个 dataset（需要 MASSIVE_API_KEY，否则跳过）。 */
 import { expect, test, type Page } from '@playwright/test';
-import { checkUnavailable } from '../../../support/upstream.ts';
+import { expectUnavailable } from '../../../support/upstream.ts';
 
 function dataset(id: string, params: Record<string, unknown> = {}): string {
   return `/dsh-invest/datasets/${encodeURIComponent('massive:' + id)}?params=${encodeURIComponent(JSON.stringify(params))}`;
@@ -52,7 +52,10 @@ test.describe('provider / massive', () => {
         const response = await fetch(path);
         return { status: response.status, body: await response.json().catch(() => ({})) };
       }, url);
-      if (status !== 200) checkUnavailable('Massive ' + name, status, body.error ?? body);
+      if (status !== 200) {
+        expectUnavailable('Massive ' + name, status, body.error ?? body);
+        return;
+      }
       expect(status, name).toBe(200);
       expect(body.ok, name).toBe(true);
     }

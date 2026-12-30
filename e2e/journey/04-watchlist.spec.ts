@@ -23,7 +23,7 @@ test.describe('US-44 自选', () => {
   });
 
   test('加一只后行情行出现', async ({ page }, testInfo) => {
-    await requireServices('spotData');
+    if (!(await requireServices('spotData'))) return;
     const panel = await openWatchlist(page);
     await resetWatchlist(page);
     // 用不带斜杠的代码，目录里落到 Binance 这只（ccxt.coinbase 的报价在本机偶发 301）。

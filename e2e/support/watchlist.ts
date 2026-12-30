@@ -363,7 +363,14 @@ export async function addSymbol(page: Page, symbol: string, match?: RegExp): Pro
   const input = dialog.getByTestId('batch-input');
   await expect(input).toBeVisible({ timeout: 20_000 });
   const instrumentId = symbol.includes(':') ? symbol : `binance:${symbol}`;
-  await input.fill(instrumentId);
+  // 0.22 之前的手动添加有独立的 `venue:ticker` 输入框；镜像故事装的是已发布版本，
+  // 两种弹窗都要能填。新版本把这一行合并进了主搜索框。
+  const manualInput = dialog.getByTestId('batch-manual-input');
+  if (await manualInput.count() > 0) {
+    await manualInput.fill(instrumentId);
+  } else {
+    await input.fill(instrumentId);
+  }
   await dialog.getByTestId('batch-manual-add').click();
   const ticker = instrumentId.slice(instrumentId.indexOf(':') + 1);
   await expect(rowOf(page, match ?? ticker)).toContainText(match === undefined ? ticker : /./, { timeout: 20_000 });
@@ -423,6 +430,25 @@ export async function restorePreferences(page: Page, options: { languageOnly?: b
   } catch {
     // 恢复失败不应盖住断言错误本身。
   }
+}
+
+/**
+ * 把宿主界面切到中文。
+ *
+ * 干净 profile 的宿主界面是英文；`test.use({ locale: 'zh-CN' })` 只改浏览器
+ * locale，不会改宿主语言。断言中文文案的故事必须先显式切宿主语言，并在
+ * finally 里用 {@link restorePreferences} 切回英文，避免影响同一 profile 的后续用例。
+ */
+export async function useChinese(page: Page): Promise<void> {
+  await openSettings(page);
+  const dialog = page.getByRole('dialog');
+  const english = dialog.getByRole('button', { name: /英语|English/ }).first();
+  if (await english.count() > 0) {
+    await english.click();
+    await page.getByText('中文', { exact: true }).first().click();
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
 /** 读当前自选文档（宿主已落盘的那一份）。 */
