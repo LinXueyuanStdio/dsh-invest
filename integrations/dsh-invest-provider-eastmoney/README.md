@@ -135,7 +135,7 @@ pnpm add dsh-invest-provider-eastmoney
 | 周期 | `1 / 5 / 15 / 30 / 60 / D / W / M`（上游 `klt` 1/5/15/30/60/101/102/103） |
 | 复权 | 前复权（`fqt=1`），与腾讯源同一口径 |
 | 目录 | `clist` 的四个 `MK` 板块（沪/深 ETF、沪/深 LOF），按 `type: etf` 上报 |
-| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `index-quotes` / `movers` / `hotspots` / `capital-flow` / `calendar` / `headlines` / `flash` / `trends` / `symbol-trends` / `index-constituents` / `board-members` / `stock-sectors` / `stock-fund-flow` / `stock-research` / `stock-ownership` / `etf-holdings` / `etf-quotes` |
+| dataset | `eastmoney:` 下的行情、市场统计、个股、基金和事件数据。下表列出常用接口，完整清单以宿主注册的 dataset 为准。 |
 
 ### dataset（发现页卡片 + 行情侧栏的数据源）
 
@@ -146,8 +146,9 @@ pnpm add dsh-invest-provider-eastmoney
 `host/pacing.ts` 的**按主机配额**（K 线、分时、目录、详情、轮询、湖驱动、海外目录翻页
 全部同一条闸），按社区实测的四条红线（>5 次/秒、并发 ≥10、1 分钟 ≥200、5 分钟 ≥300）留了余量：
 
-- **串行排队**：同一台主机的请求按到达顺序一个个放行，不是「大家一起等、到点一起发」；
-  突发 3 发，之后稳态 **0.8 发/秒**（≈50 发/分钟、≈240 发/5 分钟），另有 90/分钟、
+- **串行排队**。大盘摘要（`index-quotes`、`breadth`、`distribution`、`size-style`）与常规请求各自按到达顺序放行。
+  两类同时等待时，摘要最多连续优先四次，随后放行一条常规请求。队满时两类都拒绝，已在途请求不受影响。
+  共用突发 3 发，之后稳态 **0.8 发/秒**（≈50 发/分钟、≈240 发/5 分钟），另有 90/分钟、
   260/5 分钟两个**滑动窗口硬顶**兜住突发。
 - **并发与排队**。同一进程内每台主机最多 5 个在途请求、16 个排队请求。队满、预计等待超过 8 秒
   或等待超时返回 `rate-limited`。取消读取会移除排队请求并停止后续翻页，已经发出的 HTTP 请求仍占用并发位直到结束。
@@ -165,7 +166,7 @@ pnpm add dsh-invest-provider-eastmoney
 | `limit-up` | `{ count, rows: [{ ticker, name, price, changePct, streak?, time?, reason?, industry? }] }` | 当日涨停池（`push2ex`，一次请求；`date` 缺省北京时间今天） |
 | `breadth` | `{ rising, falling, flat }` | 沪深两市涨/跌/平家数（`ulist` 的 `f104/f105/f106`，一次请求） |
 | `index-quotes` | `{ marketStatus, quotes: [{ id, ticker, price, previousClose, open, high, low, change, changePct, amount, marketTime }], unavailable }` | 上证/深证/创业板/科创 50 的最新快照（`ulist` 的四个 `secid`，一次请求；与腾讯 `tencent:index-quotes` 同义，供 `market:a-share-indices` 场景换源） |
-| `movers` | `{ gainers, losers, netInflow, netOutflow, unavailable }` | 四张个股榜（`clist` 的 `fid=f3/f62` 与 `po`，最多 20 行/张） |
+| `a-share-movers` | `{ gainers, losers, netInflow, netOutflow, unavailable }` | 四张个股榜（`clist` 的 `fid=f3/f62` 与 `po`，最多 20 行/张） |
 | `hotspots` | `{ industry, concept, unavailable }` | 行业/概念板块涨幅榜（`fs=m:90+t:2` / `t:3`，最多 20 行/组） |
 | `capital-flow` | `{ rows: [{ ticker, name, price, changePct, mainNet, mainPct }] }` | 主力净流入榜（`fid=f62` + `po=1`，一次 `clist`；`mainNet` 是 `f62` 元、`mainPct` 是 `f184` 百分数，首页「主力资金」卡） |
 | `calendar` | `{ rows: [{ date, time?, event, importance?, country?, previous?, forecast?, actual? }] }` | 财经日历（华尔街见闻 `macrodatas`，一次请求取北京时间今天起 7 天，返回前过滤已发布、升序；`importance` 1–4，时间统一北京时间，`previous/forecast/actual` 已拼上上游单位；60s；首页「财经日历」卡） |
@@ -186,13 +187,15 @@ pnpm add dsh-invest-provider-eastmoney
 - `count` 是当日涨停池的总只数（`data.tc`，可能大于本次返回的 `rows.length`）；`streak`
   是连板数，`time` 是首次封板时间 `HH:MM:SS`（缺 `fbt` 时退到 `lbt`），`reason` / `industry`
   都来自 `hybk`（东财把行业板块名当涨停原因）。
-- `params` 只有 `limit`（1–100 或更小的上限，按 dataset 不同，越界夹住）；`symbol-trends` 只认 `ticker`（别名 `symbol` / `code`）；`limit-up` 另有 `date`
-  （`YYYY-MM-DD`）；`index-constituents` 要一个 `index`（6 位指数代码，如 `000300`），`board-members` 要一个 `board`（`BK` 开头，如 `BK0475`）；`calendar` 的上游窗口固定为北京时间今天 00:00 起 7 天（全天事件用当天
-  00:00 表示，必须从零点取），返回前只留**未发布**的条目并升序，所以卡片/详情不会画昨天
-  已经公布完的数据。`breadth` 与 `index-quotes` 没有参数。
-- 空就是空：`data:null` / 空 `diff` / 空 `pool` 返回 `{ rows: [] }`（涨停池是
-  `{ count: 0, rows: [] }`），不是错误；日历的 `items:null` 也按空表，**缺** `items` 键才是
-  结构错误。榜单缺少 `data` 或数据中心缺少 `result` 时报告上游错误，数据中心明确的无记录码 9201 除外。
+- 参数类型和范围见各 dataset 的 `params`。常用榜单的 `limit` 越界时取最近边界。数字串和布尔串
+  `true` / `false` 可用于相应字段。已声明参数的类型错误或日期无效会在请求发出前返回 `bad-args`。
+  `symbol-trends` 的 `ticker` 也可用 `symbol` / `code`。`index-constituents` 需要六位 `index`，
+  `board-members` 需要 `board`（如 `BK0475`）。`calendar` 默认取北京时间今天零点起七天内未发布的事件，
+  指定 `from`（`YYYY-MM-DD`）后从该日起算并保留已发布的事件。
+- 排行榜空 `diff`、涨停池空 `pool`、日历 `items:null` 可返回空表。个股分时、成分、所属板块、
+  个股研报、个股资金流和筹码分布的 `data:null`、基金资料的 `Datas:null` 表示 `not-covered`。
+  缺少上述关键字段或缺少必需指数快照时返回 `upstream-error`。数据中心的 9201 单独按无记录处理。
+  各接口的空值、必需容器、参数与限流回归见 `tests/dataset-contract.spec.ts`。
   股东数据允许部分失败，五段都失败时保留失败分类。429 折成 `rate-limited` 交给核心按限速处理。
   网络失败、5xx 与「HTTP 200 但 body 不是 JSON 对象」的响应结构错误会换下一台主机
   （榜单按 `CATALOG_HOSTS`，日历按 `CALENDAR_HOSTS`；429 与 4xx 不换 —— 换一台也一样）。

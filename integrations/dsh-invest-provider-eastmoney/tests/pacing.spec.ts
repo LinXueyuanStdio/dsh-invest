@@ -176,6 +176,38 @@ describe('pacedFetchJson', () => {
     configurePacing({ ...FAST, baseCooldownMs: 60_000, maxCooldownMs: 600_000 });
   });
 
+  it('目录耗尽突发后，大盘四项摘要共享原速率，连续刷新仍给已排队的榜单机会', async () => {
+    vi.useFakeTimers();
+    try {
+      configurePacing({ jitterMs: 0 });
+      const sent: string[] = [];
+      const port = (id: string) => ({ fetchJson: async () => {
+        sent.push(id);
+        return { status: 200, body: { rc: 0, data: { diff: [] } } };
+      } });
+      const catalog = pacedFetch((_url: string) => port('catalog').fetchJson());
+      await Promise.all([catalog(CLIST), catalog(CLIST), catalog(CLIST)]);
+      const providers = eastmoneyDatasetProviders();
+      const run = (id: string) => providers.find((p) => p.id === `eastmoney:${id}`)!
+        .read({ params: {}, port: port(id), signal: new AbortController().signal });
+      const rankings = Promise.allSettled(['us-movers', 'hk-movers', 'a-share-heat'].map(run));
+      await vi.advanceTimersByTimeAsync(167);
+      const ids = ['index-quotes', 'breadth', 'distribution', 'size-style'];
+      const snapshots = Promise.allSettled([...ids, 'index-quotes'].map(run));
+      await vi.advanceTimersByTimeAsync(4_832);
+      expect(sent).toEqual(['catalog', 'catalog', 'catalog', ...ids.slice(0, 3)]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent.slice(3)).toEqual(ids);
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(sent.slice(7)).toEqual(['us-movers', 'index-quotes']);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await Promise.all([rankings, snapshots]);
+      expect(sent).toHaveLength(9);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('同主机共享并发和队长，取消队首让出位置，其他主机不被阻塞', async () => {
     configurePacing({ ...FAST, maxConcurrent: 1, maxQueue: 1 });
     let finish!: () => void;
@@ -193,6 +225,7 @@ describe('pacedFetchJson', () => {
     const second = run('eastmoney:hot-sectors', controller.signal);
     try {
       await expect(run('eastmoney:capital-flow')).rejects.toMatchObject({ code: 'rate-limited' });
+      await expect(run('eastmoney:breadth')).rejects.toMatchObject({ code: 'rate-limited' });
       controller.abort();
       await expect(second).rejects.toMatchObject({ name: 'AbortError' });
       expect(fetchJson).toHaveBeenCalledTimes(1);

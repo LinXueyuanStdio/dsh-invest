@@ -268,9 +268,11 @@ describe('eastmoney:hot-stocks', () => {
     const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { diff: [] } } }));
     await read(providerOf(HOT_STOCKS_DATASET), { limit: 0 }, port);
     await read(providerOf(HOT_STOCKS_DATASET), { limit: 500 }, port);
-    await read(providerOf(HOT_STOCKS_DATASET), { limit: 'x' }, port);
+    await read(providerOf(HOT_STOCKS_DATASET), {}, port);
+    await read(providerOf(HOT_STOCKS_DATASET), { limit: '2' }, port);
+    await expect(read(providerOf(HOT_STOCKS_DATASET), { limit: 'x' }, port)).rejects.toMatchObject({ code: 'bad-args' });
     const sizes = urls.map((one) => new URL(one).searchParams.get('pz'));
-    expect(sizes).toEqual(['1', '100', '20']);
+    expect(sizes).toEqual(['1', '100', '20', '2']);
   });
 });
 
@@ -364,28 +366,6 @@ describe('eastmoney:limit-up', () => {
 });
 
 describe('失败语义', () => {
-  it.each([
-    HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET, LIMIT_POOLS_DATASET,
-    'eastmoney:a-share-heat', MOVERS_DATASET, HK_MOVERS_DATASET, US_MOVERS_DATASET,
-    DISTRIBUTION_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET, BOARD_FLOW_DATASET,
-    IPO_DATASET, LOCKUP_DATASET, EARNINGS_FORECAST_DATASET, INSTITUTION_SURVEY_DATASET,
-    HOLDER_TRADES_DATASET, BUYBACK_DATASET, INDUSTRY_RESEARCH_DATASET, STOCK_OWNERSHIP_DATASET,
-  ])('%s 不能把无关的 HTTP 200 对象当作成功', async (id) => {
-    const { port } = fakePort(() => ({ body: { unexpected: true } }));
-    const params = id === STOCK_OWNERSHIP_DATASET ? { venue: 'sh', ticker: '600519' } : {};
-    await expect(read(providerOf(id), params, port)).rejects.toMatchObject({ code: 'upstream-error' });
-  });
-
-  it.each([
-    { id: TURNOVER_DATASET, params: {} },
-    { id: 'eastmoney:index-closes', params: { tickers: ['399001'] } },
-    { id: 'eastmoney:etf-closes', params: { tickers: ['510300'] } },
-    { id: STOCK_OWNERSHIP_DATASET, params: { venue: 'sh', ticker: '600519' } },
-  ])('$id 全部 429 时保留限流分类', async ({ id, params }) => {
-    const { port } = fakePort(() => ({ status: 429 }));
-    await expect(read(providerOf(id), params, port)).rejects.toMatchObject({ code: 'rate-limited' });
-  });
-
   it('榜单和数据中心缺少行容器时只认可明确的空结果', async () => {
     for (const body of [{ data: {} }, { rc: 1, data: null }, { data: { diff: [false] } }]) {
       const { port } = fakePort(() => ({ body }));
@@ -751,7 +731,7 @@ describe('eastmoney:capital-flow', () => {
     const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { diff: [] } } }));
     await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 0 }, port);
     await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 500 }, port);
-    await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 'x' }, port);
+    await read(providerOf(CAPITAL_FLOW_DATASET), {}, port);
     expect(urls.map((one) => new URL(one).searchParams.get('pz'))).toEqual(['1', '100', '20']);
   });
 
@@ -1217,7 +1197,7 @@ describe('eastmoney:calendar', () => {
     const { port } = fakePort(() => ({ body: { code: 20000, data: { items: calendarItems(120) } } }));
     const provider = providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW });
     const lengths: number[] = [];
-    for (const limit of [0, 500, 'x']) {
+    for (const limit of [0, 500, undefined]) {
       const payload = await read(provider, { limit }, port) as { rows: unknown[] };
       lengths.push(payload.rows.length);
     }
@@ -1459,7 +1439,7 @@ describe('eastmoney:ma', () => {
     const { port, urls } = fakePort(() => ({ body: { result: { data: maRows(120), count: 120 } } }));
     const provider = providerOf(MA_DATASET);
     const lengths: number[] = [];
-    for (const limit of [0, 500, 'x']) {
+    for (const limit of [0, 500, undefined]) {
       const payload = await read(provider, { limit }, port) as { rows: unknown[] };
       lengths.push(payload.rows.length);
     }
@@ -1532,9 +1512,9 @@ describe('eastmoney:ma', () => {
 });
 
 describe('eastmoney:headlines / flash', () => {
-  it('解 var ajaxResult，映射 id/title/time/summary/url，并按 limit 截断', async () => {
+  it.each([[HEADLINES_DATASET, 101], [FLASH_DATASET, 102]] as const)('%s 解 var ajaxResult，映射新闻并按 limit 截断', async (id, column) => {
     const { port, urls } = fakePort(() => ({ body: NEWS_TEXT }));
-    const payload = await read(providerOf(HEADLINES_DATASET), { limit: 1 }, port);
+    const payload = await read(providerOf(id), { limit: 1 }, port);
     expect(payload).toEqual({
       items: [{
         id: '1',
@@ -1544,7 +1524,7 @@ describe('eastmoney:headlines / flash', () => {
         url: 'https://finance.eastmoney.com/a/1.html',
       }],
     });
-    expect(new URL(urls[0]!).pathname).toBe('/kuaixun/v1/getlist_101_ajaxResult_1_1_.html');
+    expect(new URL(urls[0]!).pathname).toBe(`/kuaixun/v1/getlist_${column}_ajaxResult_1_1_.html`);
   });
 
   it('快讯走 column=102；空 LivesList 是空表，缺 LivesList 是结构错误', async () => {

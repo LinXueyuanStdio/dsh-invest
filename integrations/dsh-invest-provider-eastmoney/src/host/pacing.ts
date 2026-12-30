@@ -21,8 +21,8 @@
  * | 并发 | 同一台主机最多 5 个在途，另可排队 16 个 | 并发连接 ≥ 10 |
  *
  * 四条纪律：
- *  1. **配额按主机算，且串行排队。** 同一台主机的 acquire 按到达顺序（FIFO）一个个
- *     推进；令牌桶原来那种「大家一起 sleep、到点一起发」会把串行打成并发。
+ *  1. **配额按主机算，且串行排队。** 大盘摘要与常规请求各自 FIFO，摘要最多连续
+ *     优先四次，之后轮到常规队首。两类共用同一份令牌、窗口、并发和队长上限。
  *  2. **排队有上限。** 等满 {@link PacingLimits.maxWaitMs}（与宿主 dataset 读超时
  *     同值 8s）还轮不到就抛 `rate-limited`：宿主的 dataset reader 会给上一份成功
  *     载荷并标 `stale`，bars 缓存同理。慢一点好过白屏，也好过把配额花在一个已经
@@ -40,7 +40,10 @@ import type { EgressPort } from 'dsh-invest';
 import { FeedError } from './errors.ts';
 
 /** 出站读取面里本模块只用到的那一部分。 */
-export type OutboundPort = Pick<EgressPort, 'fetchJson'> & { readonly signal?: AbortSignal };
+export type OutboundPort = Pick<EgressPort, 'fetchJson'> & {
+  readonly signal?: AbortSignal;
+  readonly marketSummary?: boolean;
+};
 
 /** `fetchJson` 的初始化参数（头字段只读）。 */
 export type OutboundInit = Parameters<EgressPort['fetchJson']>[1];
@@ -104,7 +107,7 @@ export interface Pacer {
   /** 排队拿到一发配额；退避期内或排队过久直接抛 `rate-limited`。 */
   acquire(url: string): Promise<void>;
   /** 返回在途名额的释放函数，出站结束时调用一次。 */
-  reserve(url: string, signal?: AbortSignal): Promise<() => void>;
+  reserve(url: string, signal?: AbortSignal, marketSummary?: boolean): Promise<() => void>;
   /** 这一枪通了：清掉失败计数与冷却。 */
   succeed(url: string): void;
   /** 这一枪是暂时性失败：累加并进入（更长的）冷却。 */
@@ -126,7 +129,13 @@ interface HostState {
   /** 最近 5 分钟里每枪的时刻（升序），滑动窗口用。 */
   starts: number[];
   inFlight: number;
-  queue: Array<() => void>;
+  queue: Array<{ summary: boolean; notify: () => void }>;
+  summaryStreak: number;
+}
+
+/** 目录预热与海外榜单扇出时，先给大盘四项摘要机会；常规队首最多让四次。 */
+function nextRequest(state: HostState) {
+  return state.queue.find((item) => item.summary === (state.summaryStreak < 4)) ?? state.queue[0];
 }
 
 /** 退避键就是主机：协议与会话一律不参与。 */
@@ -188,6 +197,7 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
       starts: [],
       inFlight: 0,
       queue: [],
+      summaryStreak: 0,
     };
     states.set(host, created);
     return created;
@@ -198,7 +208,7 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
       const release = await this.reserve(url);
       release();
     },
-    async reserve(url, signal) {
+    async reserve(url, signal, marketSummary = false) {
       signal?.throwIfAborted();
       if (unfettered) return () => {};
       const host = hostOf(url);
@@ -209,7 +219,7 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
       }
       // 只有队首可以取令牌，其他请求等前一项或在途请求唤醒。取消项立即离队。
       let wake = (): void => {};
-      const notify = (): void => wake();
+      const request = { summary: marketSummary, notify: () => wake() };
       const waitUntil = (ms: number): Promise<void> => new Promise((resolve) => {
         const timer = setTimeout(done, ms);
         function done(): void {
@@ -220,7 +230,7 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
         wake = done;
         signal?.addEventListener('abort', done, { once: true });
       });
-      state.queue.push(notify);
+      state.queue.push(request);
       try {
         for (;;) {
           signal?.throwIfAborted();
@@ -236,7 +246,7 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
               `东方财富接口正在退避（${host}${state.cause ? ' 上次请求' + state.cause : ''}），约 ${seconds} 秒后自动重试。`,
             );
           }
-          if (state.queue[0] !== notify || state.inFlight >= limits.maxConcurrent) {
+          if (nextRequest(state) !== request || state.inFlight >= limits.maxConcurrent) {
             await waitUntil(remaining);
             continue;
           }
@@ -260,9 +270,10 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
             state.starts.push(at);
             state.episode = false;
             state.inFlight += 1;
+            state.summaryStreak = marketSummary ? state.summaryStreak + 1 : 0;
             return () => {
               state.inFlight -= 1;
-              state.queue[0]?.();
+              nextRequest(state)?.notify();
             };
           }
           if (wait > remaining) {
@@ -275,9 +286,9 @@ export function createPacer(limits: PacingLimits = PACING_LIMITS, deps: PacingDe
           await (deps.sleep ? deps.sleep(wait) : waitUntil(wait));
         }
       } finally {
-        const index = state.queue.indexOf(notify);
-        state.queue.splice(index, 1);
-        if (index === 0) state.queue[0]?.();
+        state.queue.splice(state.queue.indexOf(request), 1);
+        if (!state.queue.length) state.summaryStreak = 0;
+        nextRequest(state)?.notify();
       }
     },
     succeed(url) {
@@ -333,10 +344,10 @@ export function resetPacing(): void {
  * @returns 与 `call` 相同。
  */
 async function paced<T extends { readonly status: number }>(
-  url: string, call: () => Promise<T>, signal?: AbortSignal,
+  url: string, call: () => Promise<T>, signal?: AbortSignal, marketSummary?: boolean,
 ): Promise<T> {
   const pacer = singleton;
-  const release = await pacer.reserve(url, signal);
+  const release = await pacer.reserve(url, signal, marketSummary);
   try {
     signal?.throwIfAborted();
     const response = await call();
@@ -372,7 +383,7 @@ export function pacedFetchJson(
   url: string,
   init?: OutboundInit,
 ): Promise<OutboundResponse> {
-  return paced(url, () => port.fetchJson(url, init), port.signal);
+  return paced(url, () => port.fetchJson(url, init), port.signal, port.marketSummary);
 }
 
 /**

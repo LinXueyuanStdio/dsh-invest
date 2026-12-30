@@ -93,10 +93,9 @@ export function parseSymbolTrend(
   if (rc !== undefined && rc !== 0 && rc !== '0') {
     throw new FeedError('upstream-error', `东方财富分时返回 rc=${String(rc)}（${ticker}）。`);
   }
+  if (record['data'] === null) throw new FeedError('not-covered', `东方财富没有 ${ticker} 的分时。`);
   const data = recordOf(record['data']);
-  if (data === undefined) {
-    throw new FeedError('not-covered', `东方财富没有 ${ticker} 的分时（代码不存在或上游拒绝）。`);
-  }
+  if (data === undefined) throw new FeedError('upstream-error', '东方财富分时缺少 data 对象。');
   // 昨收缺席只少一条基线与涨跌；一分钟序列本身仍然是真数据，不该整条失败。
   const previousClose = numberOf(data['preClose']);
   const rows = data['trends'];
@@ -114,6 +113,7 @@ export function parseSymbolTrend(
     const volume = numberOf(cells[5]);
     points.push({ time, price, averagePrice, ...(volume === undefined ? {} : { volume }) });
   }
+  if (rows.length && !points.length) throw new FeedError('upstream-error', '东方财富分时没有可解析的行。');
   return previousClose === undefined || previousClose <= 0
     ? { points }
     : { previousClose, points };
