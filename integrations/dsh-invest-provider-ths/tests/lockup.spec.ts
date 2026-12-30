@@ -140,3 +140,41 @@ describe('ths lockup parse', () => {
       .rejects.toMatchObject({ code: 'bad-args' });
   });
 });
+
+it('解禁次页不可解析时不把第一页作为完整窗口返回，合法空窗口仍可读取', async () => {
+  const read = async (from: string) => {
+    const egress = port(url => ({ bytes: bytesOf(url.includes('/page/2/') ? '<html>blocked</html>' : PAGE1) }));
+    return thsLockupProvider().read({ params: { from, days: 5 }, port: egress.port, signal: new AbortController().signal });
+  };
+  await expect(read('2026-12-25')).rejects.toMatchObject({ code: 'upstream-error' });
+  await expect(read('2026-12-01')).resolves.toMatchObject({ count: 0, rows: [] });
+});
+
+it('解禁第二页触发 429 后共享冷却，重复读取不再出站', async () => {
+  const egress = port(url => url.includes('/page/2/') ? { status: 429 } : { bytes: bytesOf(PAGE1) });
+  const provider = thsLockupProvider();
+  const ctx = { params: { from: '2026-12-25' }, port: egress.port, signal: new AbortController().signal };
+  for (let i = 0; i < 2; i++) await expect(provider.read(ctx)).rejects.toMatchObject({ code: 'rate-limited' });
+  expect(egress.calls).toHaveLength(2);
+});
+
+it('上游重发第一页时拒绝重复行', async () => {
+  const egress = port(() => ({ bytes: bytesOf(PAGE1) }));
+  await expect(thsLockupProvider().read({
+    params: { from: '2026-12-25' }, port: egress.port, signal: new AbortController().signal,
+  })).rejects.toMatchObject({ code: 'upstream-error' });
+  expect(egress.calls).toHaveLength(2);
+});
+
+it('达到二十页上限仍未覆盖目标窗口时不返回截断数据', async () => {
+  let now = 0;
+  const provider = thsLockupProvider({ now: () => now });
+  const egress = port(() => {
+    now += 1_000;
+    return { bytes: bytesOf(PAGE1.replace('1/2', String(now / 1_000) + '/21')) };
+  });
+  await expect(provider.read({
+    params: { from: '2026-12-25' }, port: egress.port, signal: new AbortController().signal,
+  })).rejects.toMatchObject({ code: 'upstream-error' });
+  expect(egress.calls).toHaveLength(20);
+});

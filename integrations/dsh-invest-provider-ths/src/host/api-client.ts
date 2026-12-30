@@ -131,7 +131,10 @@ function parseBody(path: string, status: number, body: unknown, code: unknown): 
   }
   if (status !== 200 || code !== 0 || !object(body)) malformed();
   // QDII quota endpoints alone use a top-level data array.
-  if (path.startsWith('/api/fund/quota/') && Array.isArray(body.data)) return { item: body.data };
+  if (path.startsWith('/api/fund/quota/')) {
+    if (!Array.isArray(body.data)) malformed();
+    return { item: body.data };
+  }
   if (!object(body.data)) malformed();
   return body.data;
 }
@@ -139,6 +142,6 @@ function parseBody(path: string, status: number, body: unknown, code: unknown): 
 export function items(data: unknown, key = 'item'): Row[] {
   if (!object(data)) malformed();
   const list = data[key];
-  if (!Array.isArray(list) || !list.every(object)) malformed();
+  if (!Array.isArray(list) || !list.every(row => object(row) && Object.keys(row).length > 0)) malformed();
   return list;
 }

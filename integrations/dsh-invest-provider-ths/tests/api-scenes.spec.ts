@@ -1,9 +1,13 @@
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { ThsClient } from '../src/host/api-client.ts';
 import { apiDatasets } from '../src/host/api-datasets.ts';
 import { bindings } from '../src/host/api-scenes.ts';
 
-const client = new ThsClient(() => undefined, () => 'key');
+let client: ThsClient;
+beforeEach(() => {
+  // Isolate each scenario's quota window, including tests that replace the clock.
+  client = new ThsClient(() => undefined, () => 'key');
+});
 const stock = { ticker: '600519', name: 'A', thscode: '600519.SH' };
 const params = { market: 'cn', ticker: stock.ticker };
 
@@ -16,10 +20,18 @@ async function scene(id: string, params: Record<string, unknown>, data: unknown)
   return { payload: match.adapt!(value), query: new URL(fetchJson.mock.calls[0]![0]).searchParams };
 }
 
-it('does not select unconfigured or incompatible targets', async () => {
-  const scoped = new ThsClient(() => ({ set: vi.fn(), resolve: async (_, workspace) => workspace ? { value: 'key' } : undefined }), () => undefined);
-  const binding = bindings(scoped).find(b => b.scene === 'instrument:financials')!;
-  expect(await binding.supports!({ params })).toBe(false);
+it('官方场景按工作区检查凭据，标的覆盖不依赖凭据', async () => {
+  const scoped = new ThsClient(() => ({
+    set: vi.fn(), resolve: async (_, workspace) => workspace === 'A' ? { value: 'key' } : undefined,
+  }), () => undefined);
+  const candidates = bindings(scoped);
+  for (const candidate of candidates) {
+    expect(await candidate.available!()).toBe(false);
+    expect(await candidate.available!({ workspace: 'A' })).toBe(true);
+    expect(await candidate.available!({ workspace: 'B' })).toBe(false);
+  }
+  const binding = candidates.find(b => b.scene === 'instrument:financials')!;
+  expect(await binding.supports!({ params })).toBe(true);
   expect(await binding.supports!({ params, workspace: 'A' })).toBe(true);
   expect(await binding.supports!({ params: { ...params, market: 'hk' }, workspace: 'A' })).toBe(false);
 });

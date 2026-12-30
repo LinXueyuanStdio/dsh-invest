@@ -2,7 +2,7 @@ import type { DatasetProvider } from 'dsh-invest';
 import { ApiError, invalid, malformed, items, type Row, type ThsClient } from './api-client.ts';
 import { calendarDatasets } from './calendar.ts';
 import { sceneQuery } from './api-scenes.ts';
-import { validateQuery } from './params.ts';
+import { isDay, validateQuery } from './params.ts';
 import { endpoints, type Endpoint } from './endpoints.ts';
 
 export function queryOf(route: Endpoint, input: Readonly<Row>) {
@@ -44,9 +44,14 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
       const params = queryOf(route, sceneQuery(route.id, ctx.params));
       const data = await client.get(ctx.port, route.path, params, ctx);
       if (typeof route.collection === 'string') {
-        if (!Array.isArray(data[route.collection])) malformed();
+        if (route.collection === 'trade_dates') {
+          const dates = data.trade_dates;
+          if (!Array.isArray(dates) || !dates.every(isDay)) malformed();
+          return data;
+        }
+        const rows = items(data, route.collection);
         if (route.path.endsWith('-batch')) {
-          for (const group of items(data, route.collection)) {
+          for (const group of rows) {
             if (group.thscode !== null && (typeof group.thscode !== 'string' || !group.thscode.trim())) malformed();
             items(group);
           }

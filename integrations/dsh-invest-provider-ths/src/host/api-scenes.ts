@@ -244,9 +244,8 @@ const mappings: Mapping[] = [
 export function bindings(client: ThsClient): SceneBinding[] {
   return mappings.flatMap(({ source, scenes, adapt, symbol }) => scenes.map(scene => ({
     scene, source, sceneVersion: 1, adapt,
-    // available() has no workspace argument. Check credentials in the scoped hook.
-    supports: async ({ params, workspace }: { params: unknown; workspace?: string }) =>
-      (!symbol || object(params) && !!symbol(params)) && await client.configured(workspace),
+    available: ({ workspace }: { readonly workspace?: string } = {}) => client.configured(workspace),
+    supports: ({ params }: { params: unknown }) => !symbol || object(params) && !!symbol(params),
   })));
 }
 

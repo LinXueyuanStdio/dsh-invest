@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-ths/host/lockup
  */
 
+import { isDay, onlyKeys } from './params.ts';
 import { publicRequests, throttled } from './window.ts';
 import { tableRows } from 'dsh-invest-html';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
@@ -65,6 +66,7 @@ export function thsAmountOf(text: string): number | undefined {
 /** 解析结果：行 + 上游给出的总页数。 */
 export interface ThsLockupPage {
   readonly rows: readonly LockupRow[];
+  readonly page?: number;
   readonly pages?: number;
 }
 
@@ -82,7 +84,7 @@ export function parseThsLockupPage(html: string): ThsLockupPage {
       const ticker = cells[1] ?? '';
       const name = cells[2] ?? '';
       const date = cells[3] ?? '';
-      if (!/^\d{6}$/.test(ticker) || name === '' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      if (!/^\d{6}$/.test(ticker) || name === '' || !isDay(date)) continue;
       const shares = thsAmountOf(cells[4] ?? '');
       const marketCap = thsAmountOf(cells[6] ?? '');
       const ratio = thsAmountOf(cells[7] ?? '');
@@ -98,9 +100,8 @@ export function parseThsLockupPage(html: string): ThsLockupPage {
       });
     }
   }
-  const pagesText = /<span[^>]*class="page_info"[^>]*>\s*\d+\s*\/\s*(\d+)\s*<\/span>/i.exec(html)?.[1];
-  const pages = pagesText === undefined ? undefined : Number(pagesText);
-  return { rows, ...(pages !== undefined && Number.isFinite(pages) ? { pages } : {}) };
+  const paging = /<span[^>]*class="page_info"[^>]*>\s*(\d+)\s*\/\s*(\d+)\s*<\/span>/i.exec(html);
+  return paging ? { rows, page: Number(paging[1]), pages: Number(paging[2]) } : { rows };
 }
 
 /** 解禁 provider 的可注入面。 */
@@ -163,6 +164,7 @@ export function thsLockupProvider(
       limit: { type: 'number', description: `1–${LOCKUP_LIMIT_MAX}，缺省 100` },
     },
     async read(ctx: DatasetReadContext): Promise<LockupPayload> {
+      onlyKeys(ctx.params, ['days', 'from', 'limit']);
       const rawDays = ctx.params['days'];
       const days = rawDays === undefined
         ? LOCKUP_DAYS_DEFAULT
@@ -181,30 +183,29 @@ export function thsLockupProvider(
       if (limit === undefined) {
         throw new LockupError('bad-args', `limit 必须是 1–${LOCKUP_LIMIT_MAX} 的整数。`);
       }
-      const from = ctx.params['from'] ?? shanghaiToday(options.now?.() ?? Date.now());
-      if (typeof from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(from)
-        || !Number.isFinite(Date.parse(from)) || new Date(from).toISOString().slice(0, 10) !== from) {
+      const { from = shanghaiToday(options.now?.() ?? Date.now()) } = ctx.params;
+      if (!isDay(from)) {
         throw new LockupError('bad-args', 'from 必须是有效的 YYYY-MM-DD。');
       }
       const to = addDays(from, days);
 
       const collected: LockupRow[] = [];
       let totalPages = 1;
-      let recognized = false;
       for (let page = 1; page <= Math.min(totalPages, MAX_PAGES); page += 1) {
         const html = await fetchPage(ctx, request, page);
         const parsed = parseThsLockupPage(html);
-        if (parsed.rows.length > 0) recognized = true;
-        if (page === 1) {
-          if (!recognized) {
-            throw new LockupError('upstream-error', '同花顺解禁响应不认识，接口可能已变。');
-          }
-          totalPages = parsed.pages ?? 1;
+        if (!parsed.rows.length) throw new LockupError('upstream-error', '同花顺解禁响应不认识，接口可能已变。');
+        if (parsed.page !== undefined && parsed.page !== page
+          || parsed.pages !== undefined && (parsed.pages < page || page > 1 && parsed.pages !== totalPages)) {
+          throw new LockupError('upstream-error', '同花顺解禁页码或总页数不一致。');
         }
+        if (page === 1) totalPages = parsed.pages ?? 1;
         collected.push(...parsed.rows);
         const last = parsed.rows[parsed.rows.length - 1];
         if (last !== undefined && last.date > to) break;
-        if (parsed.rows.length === 0) break;
+        if (page === MAX_PAGES && page < totalPages) {
+          throw new LockupError('upstream-error', '同花顺解禁窗口超过单次分页上限。');
+        }
       }
 
       const rows = inWindow(collected, from, to).sort(byDate);

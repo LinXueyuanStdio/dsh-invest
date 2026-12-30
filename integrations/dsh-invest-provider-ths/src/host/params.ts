@@ -6,6 +6,15 @@ const stock = /^\d{6}\.(?:SH|SZ|BJ)$/iu;
 const index = /^\d{6}\.(?:SH|SZ|BJ|TI)$/iu;
 const code = /^[\w-]+\.[\w]+$/u;
 
+export function isDay(value: unknown): value is string {
+  return typeof value === 'string' && datePattern.test(value) && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString().slice(0, 10) === value;
+}
+
+export function onlyKeys(params: Readonly<Record<string, unknown>>, allowed: readonly string[]) {
+  if (Object.keys(params).some(key => !allowed.includes(key))) invalid('Unknown THS parameter');
+}
+
 function checkCodes(path: string, value: string, plural: boolean) {
   const list = value.split(',').map(s => s.trim());
   const max = path.endsWith('-batch') ? 10 : path.endsWith('anomaly-analysis-stock') ? 50
@@ -29,8 +38,7 @@ export function validateQuery(path: string, p: Record<string, string | number | 
   }
   for (const field of dateFields) {
     const value = p[field];
-    if (typeof value === 'string' && (!datePattern.test(value) || !Number.isFinite(Date.parse(value))
-        || new Date(value).toISOString().slice(0, 10) !== value)) invalid('Expected YYYY-MM-DD: ' + field);
+    if (typeof value === 'string' && !isDay(value)) invalid('Expected YYYY-MM-DD: ' + field);
   }
   const start = p.start_date ?? p.begin_date ?? p.from;
   const end = p.end_date ?? p.to;

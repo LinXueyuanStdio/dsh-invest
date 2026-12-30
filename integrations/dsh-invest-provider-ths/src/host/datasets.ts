@@ -8,6 +8,7 @@
  * @module dsh-invest-provider-ths/host/datasets
  */
 
+import { isDay, onlyKeys } from './params.ts';
 import { publicRequests, throttled } from './window.ts';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import { thsLockupProvider } from './lockup.ts';
@@ -93,6 +94,7 @@ export interface HotListParams {
  * @throws DatasetError `bad-args`。
  */
 export function paramsOf(params: Readonly<Record<string, unknown>>): HotListParams {
+  onlyKeys(params, ['period', 'limit']);
   const rawLimit = params['limit'];
   const limit = rawLimit === undefined
     ? 50
@@ -159,7 +161,7 @@ export function parseHotList(body: unknown, limit: number): HotListRow[] | undef
     });
     if (rows.length >= limit) break;
   }
-  return rows;
+  return rows.length === 0 && list.length > 0 ? undefined : rows;
 }
 
 /**
@@ -180,7 +182,7 @@ export function parseNorthbound(body: unknown): NorthboundPayload | undefined {
 
   const labels: string[] = [];
   for (const label of time) {
-    if (typeof label !== 'string' || !/^\d{2}:\d{2}$/.test(label)) return undefined;
+    if (typeof label !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(label)) return undefined;
     labels.push(label);
   }
 
@@ -261,7 +263,7 @@ export function parseHotReason(text: string): HotReasonRow[] | undefined {
       ...(market === undefined ? {} : { market }),
     });
   }
-  return rows;
+  return rows.length === 0 && data.length > 0 ? undefined : rows;
 }
 
 export function shanghaiToday(now: number = Date.now()): string {
@@ -278,14 +280,15 @@ export function defaultLimitUpDay(now = Date.now()): string {
 
 /** `YYYY-MM-DD` → `YYYYMMDD`；写法不对返回 undefined。 */
 function compactDay(value: unknown): string | undefined {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  if (!isDay(value)) return undefined;
   return value.replaceAll('-', '');
 }
 
 /** `YYYYMMDD`（上游 `data.date`）→ `YYYY-MM-DD`。 */
 function dayOf(value: unknown): string | undefined {
   if (typeof value !== 'string' || !/^\d{8}$/.test(value)) return undefined;
-  return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
+  const day = `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
+  return isDay(day) ? day : undefined;
 }
 
 /**
@@ -389,6 +392,7 @@ export function parseLimitUp(body: unknown, limit: number): LimitUpPayload | und
     if (items.length >= limit) break;
   }
 
+  if (items.length === 0 && info.length > 0) return undefined;
   const tradeStatus = recordOf(data['trade_status'])?.['name'];
   return {
     date: day,
@@ -454,6 +458,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
     description: { zh: '沪股通与深股通分钟序列，单位未核实，深股通数据可能不完整', en: 'Northbound minute series with unverified units and potentially partial Shenzhen coverage' },
     minIntervalMs: DATASET_MIN_INTERVAL_MS,
     async read(ctx) {
+      onlyKeys(ctx.params, []);
       const body = await fetchBody(ctx, NORTHBOUND_URL, '同花顺北向资金');
       const payload = parseNorthbound(body);
       if (payload === undefined) {
@@ -474,6 +479,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
       limit: { type: 'integer', minimum: DATASET_LIMIT_MIN, maximum: DATASET_LIMIT_MAX, description: '行数，缺省 100' },
     },
     async read(ctx) {
+      onlyKeys(ctx.params, ['date', 'limit']);
       const rawLimit = ctx.params['limit'];
       const limit = rawLimit === undefined
         ? 100
@@ -511,6 +517,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
       limit: { type: 'integer', minimum: DATASET_LIMIT_MIN, maximum: DATASET_LIMIT_MAX, description: `行数，缺省 ${DATASET_LIMIT_MAX}（上游一天约 125 只，取前 N）` },
     },
     async read(ctx) {
+      onlyKeys(ctx.params, ['date', 'limit']);
       const rawLimit = ctx.params['limit'];
       const limit = rawLimit === undefined
         ? HOT_REASON_MAX_ROWS
@@ -522,7 +529,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
         throw new DatasetError('bad-args', `limit 必须是 ${DATASET_LIMIT_MIN}–${DATASET_LIMIT_MAX} 的整数。`);
       }
       const day = ctx.params['date'] === undefined ? shanghaiToday() : ctx.params['date'];
-      if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(day)) {
+      if (!isDay(day)) {
         throw new DatasetError('bad-args', 'date 必须是 YYYY-MM-DD。');
       }
 

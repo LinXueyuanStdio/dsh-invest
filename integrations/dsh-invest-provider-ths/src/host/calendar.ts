@@ -1,6 +1,6 @@
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
 import { ApiError, invalid, items, malformed, object, type Row } from './api-client.ts';
-import { validateQuery } from './params.ts';
+import { onlyKeys, validateQuery } from './params.ts';
 import { shanghaiDate, text } from './research.ts';
 
 // 每个状态都要读。场景选源只会选中一家，不能把同一市场的不同状态当作候选源。
@@ -14,9 +14,13 @@ async function collect(
     ctx.signal.throwIfAborted();
     try {
       const rows = items(await source.read({ ...ctx, params }));
-      for (const row of rows) {
+      // 先校验整批，避免失败批次的前几行泄漏到其他状态的部分结果中。
+      const entries = rows.map(row => {
         const id = text(row[key]);
         if (!id) malformed();
+        return { id, row };
+      });
+      for (const { id, row } of entries) {
         // 切换状态时两张表可能短暂重叠，保留先前已披露的日期和价格。
         const record = records.get(id) ?? {};
         for (const [field, value] of Object.entries(row)) {
@@ -48,6 +52,7 @@ export function calendarDatasets(raw: DatasetProvider[]): DatasetProvider[] {
       title: { zh: '同花顺 · 沪深京新股日历', en: 'HiThink · Mainland IPO calendar' },
       params: { from: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 } },
       async read(ctx) {
+        onlyKeys(ctx.params, ['from', 'limit']);
         const { from = shanghaiDate(Date.now())!, limit = 100 } = ctx.params;
         if (typeof from !== 'string' || typeof limit !== 'number' || !Number.isInteger(limit)
           || limit < 1 || limit > 100) invalid('Invalid IPO window');
@@ -68,6 +73,7 @@ export function calendarDatasets(raw: DatasetProvider[]): DatasetProvider[] {
       ...common, id: 'ths:api-hk-ipo-calendar',
       title: { zh: '同花顺 · 港股新股日历', en: 'HiThink · HK IPO calendar' },
       async read(ctx) {
+        onlyKeys(ctx.params, []);
         const { records, partial } = await collect(hk, ctx,
           [{ status: 'subscribable' }, { status: 'awaiting_listing' }], 'issue_code');
         const rows = records.filter(r => r.subscription_end_date || r.listing_date).map(r => ({
@@ -81,6 +87,7 @@ export function calendarDatasets(raw: DatasetProvider[]): DatasetProvider[] {
       ...common, id: 'ths:api-fund-calendar',
       title: { zh: '同花顺 · 基金募集日历', en: 'HiThink · Fund offering calendar' },
       async read(ctx) {
+        onlyKeys(ctx.params, []);
         const { records, partial } = await collect(fund, ctx,
           [{ subscribe: 'active' }, { subscribe: 'upcoming' }], 'thscode');
         const rows = records.map(r => ({
