@@ -43,8 +43,8 @@ import type { BarsDiskCache } from './bars-cache.ts';
 import { createFlightLedger, type Flight } from './flight.ts';
 import { createLru } from './lru.ts';
 import type { TrafficMeter } from './meter.ts';
-import { QueueLimitError, type OutboundGuard, type Semaphore } from './guard.ts';
-import { HOST_GATE_LIMITS, HostGateError, type HostGate } from './host-gate.ts';
+import { QueueLimitError, WORKSPACE_QUEUE_LIMITS, type OutboundGuard, type Semaphore } from './guard.ts';
+import { HostGateError, type HostGate } from './host-gate.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
 import { openWindows, sessionAt } from './session.ts';
 import {
@@ -441,7 +441,7 @@ export function createFetchJson(
             // 有读取预算的任务在工作区并发队列中同样需要有界等待。
             return await (semaphore === undefined
               ? dial()
-              : semaphore.run(dial, init?.signal, init?.signal ? HOST_GATE_LIMITS : undefined));
+              : semaphore.run(dial, init?.signal, init?.signal ? WORKSPACE_QUEUE_LIMITS : undefined));
           } catch (error) {
             if (left <= 1 || !isDroppedConnection(error)) throw error;
           }
@@ -498,7 +498,7 @@ export function createFetchJson(
     } catch (error) {
       if (init?.signal?.aborted) throw new FeedError('cancelled', '上游请求已取消');
       if (error instanceof QueueLimitError) {
-        throw new FeedError('rate-limited', error.message, { retryAfterMs: HOST_GATE_LIMITS.queueWaitMs });
+        throw new FeedError('rate-limited', error.message, { retryAfterMs: WORKSPACE_QUEUE_LIMITS.queueWaitMs });
       }
       if (error instanceof HostGateError) {
         throw new FeedError('rate-limited', error.message, { retryAfterMs: error.retryAfterMs });

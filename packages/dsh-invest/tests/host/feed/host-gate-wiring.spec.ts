@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createFetchJson } from '../../../src/host/feed/index.ts';
 import { createHostGate, type HostGateLimits } from '../../../src/host/feed/host-gate.ts';
-import { createOutboundGuard, createSemaphore } from '../../../src/host/feed/guard.ts';
+import { createOutboundGuard, createSemaphore, WORKSPACE_QUEUE_LIMITS } from '../../../src/host/feed/guard.ts';
 import { createDatasetReader } from '../../../src/host/invest/datasets/read.ts';
 import { createDatasetPort } from '../../../src/host/invest/datasets/port.ts';
 import type { DatasetReadContext } from '../../../src/shared/invest/dataset.ts';
@@ -159,11 +159,11 @@ describe('createFetchJson × host gate', () => {
       const guard = createOutboundGuard();
       const fetchJson = createFetchJson(dial, 1_000, { semaphore, guard });
       const send = () => fetchJson(URL_A, { signal: new AbortController().signal });
-      const waiting = Promise.all(Array.from({ length: 24 }, () =>
+      const waiting = Promise.all(Array.from({ length: WORKSPACE_QUEUE_LIMITS.queueDepth }, () =>
         expect(send()).rejects.toMatchObject({ code: 'rate-limited' })));
-      expect(semaphore.stats().waiting).toBe(24);
+      expect(semaphore.stats().waiting).toBe(WORKSPACE_QUEUE_LIMITS.queueDepth);
       await expect(send()).rejects.toMatchObject({ code: 'rate-limited' });
-      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(WORKSPACE_QUEUE_LIMITS.queueWaitMs);
       await waiting;
       expect(semaphore.stats().waiting).toBe(0);
       expect(dial).not.toHaveBeenCalled();

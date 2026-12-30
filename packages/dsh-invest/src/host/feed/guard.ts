@@ -111,10 +111,20 @@ export interface Semaphore {
   stats(): { active: number; waiting: number };
 }
 
-interface QueueLimits {
+export interface QueueLimits {
   readonly queueDepth: number;
   readonly queueWaitMs: number;
 }
+
+/**
+ * 工作区并发队列的预算。
+ *
+ * 首次打开行情页会同时订阅二十多个 dataset；6 条在途时后面的本就要等前面的
+ * 槽位，2 秒的等待会把排在第三批的读取判成限流（实测估值模块因此整段隐藏）。
+ * 这里仍是有界等待，只是把预算放宽到一次页面首屏扇出能排完的量级；主机配额
+ * 仍由 `HOST_GATE_LIMITS` 按上游严格限制。
+ */
+export const WORKSPACE_QUEUE_LIMITS: QueueLimits = { queueDepth: 40, queueWaitMs: 10_000 };
 
 /**
  * 造一个 FIFO 信号量。
