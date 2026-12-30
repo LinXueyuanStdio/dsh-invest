@@ -3,19 +3,10 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { isBarsUrl, openChartSlug, openChartTabs, seedPlainChart } from '../../support/chart.ts';
+import { openVelaPanel } from '../../support/vela-panels.ts';
 
-async function openPinePanel(page: Page): Promise<Locator> {
-  const panel = page.locator('.vela-panel.vela-panel-dsh-invest-pine');
-  if (await panel.isVisible().catch(() => false)) return panel;
-
-  const more = page.locator('.dsh-invest-chart-canvas [data-action-id^="dsh-invest.chart-more-"]').first();
-  if (await more.isVisible().catch(() => false)) await more.click();
-  else await page.locator('.dsh-invest-chart-canvas .vela-widget-panels').first().click();
-  const menu = page.locator('.vela-menu').last();
-  await expect(menu).toBeVisible({ timeout: 10_000 });
-  await menu.locator('.vela-menu-item').filter({ hasText: /代码编辑器|Code editor|Pine/ }).click();
-  await expect(panel).toBeVisible({ timeout: 20_000 });
-  return panel;
+function openPinePanel(page: Page): Promise<Locator> {
+  return openVelaPanel(page, 'dsh-invest-pine');
 }
 
 async function replaceSource(page: Page, panel: Locator, source: string): Promise<void> {

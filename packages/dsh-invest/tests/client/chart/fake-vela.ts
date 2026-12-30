@@ -26,6 +26,7 @@ import type { ScriptBar, ScriptSnapshot } from '../../../src/shared/indicator/en
 /** 替身记下来的调用。 */
 export interface FakeVelaCalls {
   readonly mount: HTMLElement[];
+  initialWorkspace?: unknown;
   destroy: number;
   screenshot: number;
   retry: number;
@@ -161,6 +162,8 @@ function makeController(
     mount(target) {
       if (fake.failMount) throw new Error('Canvas 挂不上');
       calls.mount.push(target);
+      const storage = options['workspaceStorage'] as { get(key: string): unknown } | undefined;
+      calls.initialWorkspace = storage?.get('dsh-invest-workspace');
     },
 
     destroy() {

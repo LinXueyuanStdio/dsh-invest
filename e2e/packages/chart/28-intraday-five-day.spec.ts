@@ -35,7 +35,9 @@ test.describe('US-32 Vela 分时 · 5 日与副图指标', () => {
 
     await expect(page.locator('[data-action-id="dsh-invest.kline"]').first()).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-action-id="dsh-invest.intraday5d"]')).toHaveCount(0);
-    await expect.poll(() => requests.urls.length > 0, { timeout: 30_000 }).toBe(true);
+    // 先到的可能是初始小时线，等五日分时自己的请求再核对窗口。
+    await expect.poll(() => requests.urls.some(value =>
+      new URL(value).searchParams.get('timeframe') === '5m'), { timeout: 30_000 }).toBe(true);
     const minuteRequests = requests.urls.map((value) => new URL(value))
       .filter((url) => url.searchParams.get('timeframe') === '5m');
     const froms = minuteRequests.map((url) => Number(url.searchParams.get('from'))).filter(Number.isFinite);

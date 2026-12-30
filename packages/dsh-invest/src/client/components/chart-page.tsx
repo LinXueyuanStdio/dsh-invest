@@ -936,20 +936,14 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       workspaceWrite = next;
       return next;
     };
+    let mountingWorkspace: string | null | undefined;
     const workspaceStorage = {
-      async get() {
-        try {
-          // Vela 的 workspace 读取只发生在挂载/切 tab，强制读一次才能反映别处的写入与读失败。
-          const current = await readLatest(true);
-          const value = current.document.workspace === undefined
-            ? null
-            : JSON.stringify(prepareWorkspace(current.document).workspace);
-          // Vela 读到的就是当前落盘值；它紧接着 set 同一份时不该再写一版。
-          lastWorkspace = value ?? undefined;
-          return value;
-        } catch {
-          return null;
+      get(): string | null | Promise<string | null> {
+        if (mountingWorkspace !== undefined) {
+          lastWorkspace = mountingWorkspace ?? undefined;
+          return mountingWorkspace;
         }
+        return reloadWorkspace();
       },
       set(_key: string, value: string) {
         if (value === lastWorkspace) return Promise.resolve();
@@ -961,6 +955,15 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         return next;
       },
     };
+    async function reloadWorkspace(): Promise<string | null> {
+      try {
+        const current = await readLatest(true);
+        lastWorkspace = JSON.stringify(prepareWorkspace(current.document).workspace);
+        return lastWorkspace ?? null;
+      } catch {
+        return null;
+      }
+    }
 
     let disposed = false;
     const attempt = initAttempt;
@@ -1674,7 +1677,14 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             setDetail(undefined);
           }
         });
-        created.mount(canvas);
+        // Vela 收到 Promise 会在首帧之后再套一次布局，覆盖用户刚选的周期和画法。
+        // 构造时同步交付同一份文档快照，挂载后的显式读取仍向宿主取最新版本。
+        mountingWorkspace = JSON.stringify(prepared.workspace) ?? null;
+        try {
+          created.mount(canvas);
+        } finally {
+          mountingWorkspace = undefined;
+        }
         disposePanelHeights = installPanelHeightControls(canvas, {
           slug: props.slug,
           label: tRef.current('chart.panel.resizeHeight'),

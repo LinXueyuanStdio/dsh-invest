@@ -1497,6 +1497,20 @@ describe('布局弹窗定位', () => {
 });
 
 describe('workspace 状态存储', () => {
+  it('首帧同步恢复布局，后续读取仍能拿到外部更新', async () => {
+    mountTestShell([
+      okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '1' } }),
+      okDocument({ ...DEFAULT_CHART_DOCUMENT, workspace: { layout: '2' } }),
+    ]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    const { calls, options } = controller();
+    expect(calls.initialWorkspace).toBe(JSON.stringify({ layout: '1' }));
+    const storage = options['workspaceStorage'] as { get(): Promise<string | null> };
+    await expect(storage.get()).resolves.toBe(JSON.stringify({ layout: '2' }));
+    view.unmount();
+  });
+
   it('控制器拿到 Vela storage 适配器;get/set 走 chart.json', async () => {
     const calls: string[] = [];
     mountTestShell([
