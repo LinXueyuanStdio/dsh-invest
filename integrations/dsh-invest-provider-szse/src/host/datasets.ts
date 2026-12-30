@@ -170,14 +170,16 @@ export function parseSharesPage(payload: unknown, page: number): SzseSharesPage 
 }
 
 /** 与目录共用深交所公开站点。部分网络会在 HTTPS 握手后直接断开。
- * 同一张表优先沿用第一页成功的站点，限流和取消不切换。 */
+ * 同一张表优先沿用第一页成功的站点，明确拒绝、限流或取消时不切换。 */
 async function report<T>(
   ctx: DatasetReadContext, bases: string[], url: (base: string) => string, parse: (body: unknown) => T,
 ): Promise<T> {
   for (const base of [...bases]) {
     ctx.signal.throwIfAborted();
+    let refused = false;
     try {
       const response = await ctx.port.fetchJson(url(base), { headers: { Referer: base + '/' } });
+      refused = [401, 403, 407, 412, 418, 451].includes(response.status);
       if (response.status === 429) throw failed('rate-limited', '深交所报表被限流（HTTP 429）。');
       if (response.status < 200 || response.status >= 300) throw failed('upstream-error', `深交所报表返回 HTTP ${response.status}。`);
       const result = parse(response.body);
@@ -186,7 +188,7 @@ async function report<T>(
       return result;
     } catch (error) {
       const code = recordOf(error)?.['code'];
-      if (code === 'rate-limited' || code === 'not-covered' || base === bases.at(-1)) throw error;
+      if (refused || code === 'rate-limited' || code === 'not-covered' || base === bases.at(-1)) throw error;
     }
   }
   throw failed('upstream-error', '深交所报表不可用。');

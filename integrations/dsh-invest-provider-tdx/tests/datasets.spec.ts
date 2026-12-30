@@ -20,6 +20,7 @@ interface Call {
   readonly url: string;
   readonly init?: {
     readonly binary?: true;
+    readonly timeoutMs?: number;
     readonly headers?: Readonly<Record<string, string>>;
   };
 }
@@ -82,6 +83,8 @@ describe('请求', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe('https://www.tdx.com.cn/products/data/data/g4day/20261204.zip');
     expect(calls[0]?.init?.binary).toBe(true);
+    expect(calls[0]?.init?.timeoutMs).toBe(30_000);
+    expect(datasetOf().readTimeoutMs).toBeGreaterThan(calls[0]!.init!.timeoutMs!);
     expect(payload['date']).toBe('2026-12-04');
   });
 

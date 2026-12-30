@@ -24,13 +24,17 @@ const CENTRAL_FIXED = 46;
 /** 本地文件头固定部分的大小。 */
 const LOCAL_FIXED = 30;
 
+/** 日包解压通常约 35 MiB，给市场扩容留余量，所有条目共用预算。 */
+const MAX_UNPACKED_BYTES = 96 * 1024 * 1024;
+
 /**
  * 解压一个 zip。
  * @param bytes - 完整 zip 字节。
+ * @param maxBytes - 所有条目解压后合计字节上限。
  * @returns 文件名到内容的映射（顺序按中心目录）。
  * @throws TdxError `upstream-error` 当不是 zip、条目越界或压缩方法不支持。
  */
-export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
+export function unzip(bytes: Uint8Array, maxBytes = MAX_UNPACKED_BYTES): Map<string, Uint8Array> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (at: number): number => view.getUint16(at, true);
   const u32 = (at: number): number => view.getUint32(at, true);
@@ -51,12 +55,16 @@ export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
   }
 
   const files = new Map<string, Uint8Array>();
+  let remaining = maxBytes;
   for (let index = 0; index < count; index += 1) {
     if (at + CENTRAL_FIXED > bytes.byteLength || u32(at) !== CENTRAL_HEADER) {
       throw new TdxError('upstream-error', `盘后包中心目录第 ${index} 条损坏。`);
     }
     const method = u16(at + 10);
     const compressedSize = u32(at + 20);
+    const size = u32(at + 24);
+    if (size > remaining) throw new TdxError('upstream-error', '盘后包解压总量超出预算。');
+    remaining -= size;
     const nameLength = u16(at + 28);
     const extraLength = u16(at + 30);
     const commentLength = u16(at + 32);
@@ -72,13 +80,21 @@ export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
       throw new TdxError('upstream-error', `盘后包 ${name} 的压缩数据越界。`);
     }
     const raw = bytes.subarray(dataAt, end);
+    let data: Uint8Array;
     if (method === 0) {
-      files.set(name, raw.slice());
+      data = raw;
     } else if (method === 8) {
-      files.set(name, new Uint8Array(inflateRawSync(raw)));
+      try {
+        // 声明值也可能偏小，解码器在实际输出超过声明时就停止。
+        data = inflateRawSync(raw, { maxOutputLength: Math.max(1, size) });
+      } catch {
+        throw new TdxError('upstream-error', `盘后包 ${name} 解压失败或长度异常。`);
+      }
     } else {
       throw new TdxError('upstream-error', `盘后包 ${name} 用了不支持的压缩方法 ${method}。`);
     }
+    if (data.byteLength !== size) throw new TdxError('upstream-error', `盘后包 ${name} 的解压长度与目录不符。`);
+    files.set(name, new Uint8Array(data));
     at += CENTRAL_FIXED + nameLength + extraLength + commentLength;
   }
   return files;

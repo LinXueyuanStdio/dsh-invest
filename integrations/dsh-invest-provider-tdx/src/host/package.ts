@@ -24,6 +24,9 @@ import { unzip } from './unzip.ts';
 /** 出站面只用到 fetchJson。 */
 export type TdxPort = Pick<EgressPort, 'fetchJson'>;
 
+/** 2.7 MB 全市场包冷读曾耗时约 9 秒，需单独的下载预算。 */
+export const PACKAGE_REQUEST_TIMEOUT_MS = 30_000;
+
 /** 盘后包地址。 */
 export function packageUrl(date: string): string {
   return `${TDX_BASE}${PACKAGE_DIR}/${date.replaceAll('-', '')}.zip`;
@@ -50,11 +53,7 @@ export async function readPackage(port: TdxPort, date: string): Promise<Map<stri
     response = await port.fetchJson(packageUrl(date), {
       binary: true,
       headers: { 'user-agent': USER_AGENT, accept: 'application/zip' },
-      /*
-       * 全市场盘后包约 2.7MB，实测单次 9s 上下，贴着宿主默认的 10s 超时。
-       * 慢一点就被判超时：一次失败还会把主机推进退避，下载 Intent 直接卡死。
-       */
-      timeoutMs: 30_000,
+      timeoutMs: PACKAGE_REQUEST_TIMEOUT_MS,
     });
   } catch (error) {
     throw new TdxError(

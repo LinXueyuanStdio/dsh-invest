@@ -23,7 +23,7 @@ import {
   type DailyRow,
   type Market,
 } from '../shared/datasets.ts';
-import { packageRows, readPackage, shanghaiToday, stampOf } from './package.ts';
+import { PACKAGE_REQUEST_TIMEOUT_MS, packageRows, readPackage, shanghaiToday, stampOf } from './package.ts';
 import { TdxError } from './parse.ts';
 
 export { packageUrl, shanghaiToday } from './package.ts';
@@ -173,6 +173,8 @@ export function tdxDatasets(
     },
     minIntervalMs: MIN_INTERVAL_MS,
     cacheTtlMs: MIN_INTERVAL_MS,
+    // Reader 缺省 8 秒会提前中止下载。为排队、解压和解析额外预留 5 秒。
+    readTimeoutMs: PACKAGE_REQUEST_TIMEOUT_MS + 5_000,
     maxBytes: MAX_BYTES,
     params: {
       date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省北京时间今天' },

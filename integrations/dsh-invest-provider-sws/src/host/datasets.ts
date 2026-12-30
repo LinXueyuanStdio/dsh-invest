@@ -115,7 +115,7 @@ export function latestAsOf(rows: readonly IndustryHistoryRow[], asOf: string): I
 /**
  * 下载官方 xls，只要字节。
  *
- * 站点对没有 UA 的请求回 508（实测 curl 默认 UA 即如此），所以必须带上 UA 与来源页。
+ * 固定使用本包的 UA 与来源页。明确的上游错误不换身份重试。
  * @param port - 出站面。
  * @returns 原始字节。
  */

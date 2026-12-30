@@ -19,7 +19,7 @@ export const SWS_BASE = 'https://www.swsresearch.com';
 /**
  * 官方附件直链（BIFF .xls，约 1.1 MB）。
  *
- * 站点对无 UA 的请求会回 508，必须带 UA 与来源页；见 `fetchBytes`。
+ * 出站带本包标识与来源页，HTTP 508 按上游错误处理；见 `fetchBytes`。
  */
 export const SWS_XLS_URL = `${SWS_BASE}/swindex/pdf/SwClass2021/StockClassifyUse_stock.xls`;
 

@@ -288,6 +288,16 @@ it('深交所 ETF 报表连接中断后复用可用站点，限流不重试', as
   expect(count).toBe(1);
 });
 
+it.each([401, 403, 407, 412, 418, 451])('深交所报表收到 HTTP %i 时不换站点或协议', async (status) => {
+  let count = 0;
+  const result = await codeOf(read(providerOf(), { date: 'latest' }, async () => {
+    count++;
+    return { status, body: null };
+  }));
+  expect(result).toBe('upstream-error');
+  expect(count).toBe(1);
+});
+
 describe('szse:etf-share-history', () => {
   const provider = szseDatasets().find((item) => item.id === 'szse:etf-share-history')!;
   const start = '2022-03-01', end = '2022-03-31';
