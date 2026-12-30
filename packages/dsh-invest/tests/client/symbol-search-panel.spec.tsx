@@ -464,6 +464,20 @@ describe('SymbolSearchPanel 的市场分类', () => {
     };
   }
 
+  it('等源列表到达再判断预选市场，缺席时回到全部', async () => {
+    for (const hasIndex of [true, false]) {
+      const { api } = harness('stock');
+      const sources = [source('stock', '股票', 'Stocks')];
+      if (hasIndex) sources.push(source('indices', '指数', 'Indices', { assetClass: 'index' }));
+      const view = mount(<SymbolSearchPanel t={(key) => key} initialMarket="index" mode="panel"
+        api={{ ...api, sources: async () => sources }} onClose={() => {}} />);
+      await settle(0);
+      const selected = hasIndex ? 'index' : 'all';
+      expect(view.query(`[data-testid="add-tab-${selected}"]`)?.getAttribute('aria-pressed')).toBe('true');
+      view.unmount();
+    }
+  });
+
   it('港美股按标的地区拆成港股与美股；展示名认不出的 A 股源按说明归到 A 股', async () => {
     const rows: SymbolCatalogRow[] = [
       { venue: 'tencent', market: 'stock', ticker: '600519', name: '贵州茅台', base: '600519' },

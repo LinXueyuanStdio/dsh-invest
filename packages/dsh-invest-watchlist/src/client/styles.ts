@@ -139,6 +139,7 @@ const CSS = `
  * 宿主方向同时开时以烛台为准。
  */
 .dsh-invest-watchlist-grid.is-candle-colors,
+.dsh-invest-watchlist-cards.is-candle-colors,
 .dsh-invest-watchlist-detail.is-candle-colors,
 .dsh-invest-watchlist-meta.is-candle-colors,
 .dsh-invest-watchlist-summary.is-candle-colors {
@@ -1722,6 +1723,37 @@ const CSS = `
   outline-offset: -1px;
 }
 
+.dsh-invest-watchlist-card-settings .dsh-invest-watchlist-settings-heading {
+  padding-right: 36px;
+}
+
+.dsh-invest-watchlist-card-settings label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-card-settings small {
+  display: block;
+  margin-top: 2px;
+  color: var(--wl-text-soft);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-card-settings .dsh-invest-watchlist-settings-reset {
+  min-height: 32px;
+  font-size: 12px;
+}
+
+.dsh-invest-watchlist-card-settings .is-primary {
+  color: var(--wl-accent);
+  border-color: currentColor;
+}
+
 .dsh-invest-watchlist-settings-watchlists {
   border: 1px solid var(--wl-border);
   border-radius: 8px;
@@ -2844,12 +2876,120 @@ const CSS = `
 }
 
 
-/* 顶部两行:分组 tablist + 原来的搜索/筛选/加号工具栏。 */
+/* 分组、行情卡片和工具栏各自占一行。 */
 .dsh-invest-watchlist-head {
   display: flex;
   flex-direction: column;
   flex: none;
   min-width: 0;
+}
+
+.dsh-invest-watchlist-cards {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 10px 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.dsh-invest-watchlist-card {
+  --card-ink: var(--wl-text-soft);
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  flex: 1 0 119px;
+  max-width: 136px;
+  min-width: min-content;
+  flex-direction: column;
+  gap: 3px;
+  box-sizing: border-box;
+  padding: 6px 7px;
+  color: color-mix(in srgb, var(--card-ink) 63%, var(--wl-text));
+  background: color-mix(in srgb, var(--card-ink) 4%, var(--wl-bg));
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--card-ink) 16%, transparent);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-card[data-dir="up"] {
+  --card-ink: var(--wl-up);
+}
+
+.dsh-invest-watchlist-card[data-dir="down"] {
+  --card-ink: var(--wl-down);
+}
+
+.dsh-invest-watchlist-card > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--card-ink);
+  pointer-events: none;
+  mask-image: linear-gradient(transparent, #0008 22%, #000 47%, #0007 72%, #000b);
+}
+
+.dsh-invest-watchlist-card-top,
+.dsh-invest-watchlist-card-bottom {
+  position: relative;
+  text-shadow: 0 0 4px var(--wl-bg), 0 0 2px var(--wl-bg), 0 0 1px var(--wl-bg);
+}
+
+.dsh-invest-watchlist-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  max-width: 122px;
+  line-height: 18px;
+  color: var(--wl-text);
+}
+
+.dsh-invest-watchlist-card-top > svg {
+  flex: none;
+  color: var(--wl-text-soft);
+}
+
+.dsh-invest-watchlist-card-top > span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.dsh-invest-watchlist-card-bottom {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.dsh-invest-watchlist-card-bottom > span {
+  font-size: 12px;
+}
+
+.dsh-invest-watchlist-card-bottom > small {
+  color: var(--wl-text-soft);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-card:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .dsh-invest-watchlist-card:hover {
+    background: color-mix(in srgb, var(--card-ink) 12%, var(--wl-bg));
+  }
 }
 
 .dsh-invest-watchlist-group-tabs {

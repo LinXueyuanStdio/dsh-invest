@@ -1382,6 +1382,7 @@ export {
   type UpDownColors,
 } from './color-scheme.ts';
 export { QuoteHoverChart } from './components/quote-hover-chart.tsx';
+export { QuoteTrendBackdrop } from './components/quote-hover-plot.tsx';
 export type {
   QuoteHoverChartLabels,
   QuoteHoverChartProps,

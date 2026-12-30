@@ -205,7 +205,7 @@ export interface WatchlistStore {
   /** 选中一条 membership;`null` 取消。 */
   select(itemId: string | null): void;
   /** 表格把可见窗口的标的交给这里;store 只对**变化**的窗口取行情。 */
-  setQuotesVisible(rows: readonly WatchlistRowKey[]): void;
+  setQuotesVisible(rows: readonly WatchlistRowKey[], area?: 'table' | 'cards'): void;
   /** 可见列声明的字段并集；缺省/空 = 只靠宿主补的行契约。 */
   setQuotesFields(fields: readonly string[]): void;
   /** 清定时器与订阅。 */
@@ -284,7 +284,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   let inflight: Promise<void> | undefined;
   let visible = false;
   let visibleRows: readonly WatchlistRowKey[] = [];
+  let tableRows: readonly WatchlistRowKey[] = [];
+  let cardRows: readonly WatchlistRowKey[] = [];
   let visibleFields: readonly string[] = [];
+  const quoteFields = (): string[] => [...new Set(cardRows.length === 0
+    ? visibleFields : [...visibleFields, 'price', 'pct', 'spark'])].sort();
   /** 变更推送是否可用；不可用时 `schedule()` 才排文档轮询。 */
   let changesDown = options.changesStream === undefined;
   let stopChangesStream: (() => void) | undefined;
@@ -742,7 +746,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       stopQuotes();
       return;
     }
-    const fields = [...new Set(visibleFields)].sort();
+    const fields = quoteFields();
     const fallback = stream === undefined || quotesStreamUnavailable || quotesStreamDown;
     if (fallback) {
       /*
@@ -839,7 +843,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     if (quotesOnStream() && !evenOnStream) return;
     const targets = normalizeRows(visibleRows);
     if (targets.length === 0) return;
-    const fields = [...new Set(visibleFields)].sort();
+    const fields = quoteFields();
     const signature = [
       targets.map((target) => instrumentRefKey(target)).join(','),
       fields.join(','),
@@ -1056,8 +1060,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       if (snapshot.selected === itemId) return;
       commit({ selected: itemId });
     },
-    setQuotesVisible(rows) {
-      visibleRows = normalizeRows(rows);
+    setQuotesVisible(rows, area = 'table') {
+      // 两个滚动容器各自上报可见窗口，同一标的只订阅一次。
+      if (area === 'cards') cardRows = rows;
+      else tableRows = rows;
+      visibleRows = normalizeRows([...tableRows, ...cardRows]);
       if (quotes.size > QUOTES_MAX_ROWS) {
         quotes = boundQuotes(new Map(quotes));
         commit({});

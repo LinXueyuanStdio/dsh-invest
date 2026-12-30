@@ -14,6 +14,7 @@ import {
   loadSymbolQuotes,
   quoteSparkUri,
   type SymbolCatalogPort,
+  type SymbolSearchEntry,
   type SymbolSearchWatchlist,
 } from 'dsh-invest/client';
 import type { WatchlistApi, WatchlistSourceInfo } from '../api.ts';
@@ -42,7 +43,9 @@ export interface AddSymbolDialogProps {
   readonly sourcesFailed?: boolean;
   /** 重新读 `/sources`(空态里的重试)。 */
   readonly onReloadSources?: () => Promise<unknown>;
-  readonly onAdd: (items: ReadonlyArray<{
+  /** 行情卡片只取目录选择，不向自选分组写入。 */
+  readonly onPickCards?: (entries: readonly SymbolSearchEntry[]) => void;
+  readonly onAdd?: (items: ReadonlyArray<{
     venue: string;
     ticker: string;
     market?: string;
@@ -72,12 +75,13 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       existingIds={props.existingIds}
       watchlistIds={props.watchlistIds}
       {...(props.watchlist === undefined ? {} : { watchlist: props.watchlist })}
-      onAdd={props.onAdd}
+      {...(props.onPickCards === undefined
+        ? { onAdd: props.onAdd, manual: parseManualInstrument }
+        : { initialMarket: 'index' as const, onConfirm: props.onPickCards })}
       {...(props.groupId === undefined ? {} : { groupId: props.groupId })}
       iconFor={(base) => CRYPTO_ICON_SVG[base.toUpperCase()]}
       sparkFor={(quote) => quoteSparkUri(quote)}
       formatPrice={(value) => formatPrice(value)}
-      manual={parseManualInstrument}
       onClose={props.onClose}
     />
   );

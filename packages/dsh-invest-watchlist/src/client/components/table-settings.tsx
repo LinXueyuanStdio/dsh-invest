@@ -17,6 +17,7 @@ import {
 } from 'react';
 import { Activity, ArrowDown, ArrowUp, Lock, Pencil, X } from 'lucide-react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import { instrumentRefKey } from 'dsh-invest/identity';
 import type {
   WatchlistAiColumn,
   WatchlistDocument,
@@ -47,6 +48,8 @@ import { byOrderThenName } from '../query.ts';
 import type { WatchlistSettings, WatchlistSettingsStore } from '../settings.ts';
 import {
   DEFAULT_TABLE_PREFS,
+  cardName,
+  type QuoteCard,
   HOTBAR_KEYS,
   type HotbarKey,
   type IconStyle,
@@ -108,6 +111,7 @@ export interface TableSettingsProps {
   readonly tablePrefs: TablePrefs;
   /** 一次写多个呈现字段;表面负责归一化、落盘与重画。 */
   readonly onTablePrefs: (patch: Partial<TablePrefs>) => void;
+  readonly renderCardPicker: (close: () => void) => ReactElement;
   /** 当前行情里至少有一条带资金费率(funding 列才有东西可标)。 */
   readonly hasFunding: boolean;
   /**
@@ -148,7 +152,7 @@ export interface TableSettingsProps {
   readonly onClose: () => void;
 }
 
-type Tab = 'columns' | 'appearance' | 'hotbar' | 'watchlists';
+type Tab = 'columns' | 'cards' | 'appearance' | 'hotbar' | 'watchlists';
 
 /** 标题文本。 */
 function titleOf(column: ResolvedColumn): string {
@@ -189,7 +193,7 @@ function categoryLabel(t: Translate, category: string): string {
  * @param to - 目标下标(越界夹回两端)。
  * @returns 新顺序;`id` 不在列表里或落点没变时 `undefined`(调用方据此不写)。
  */
-function moveTo<T extends string>(ids: readonly T[], id: T, to: number): T[] | undefined {
+function moveTo<T>(ids: readonly T[], id: T, to: number): T[] | undefined {
   const from = ids.indexOf(id);
   if (from < 0) return undefined;
   const target = Math.max(0, Math.min(ids.length - 1, to));
@@ -198,6 +202,92 @@ function moveTo<T extends string>(ids: readonly T[], id: T, to: number): T[] | u
   next.splice(from, 1);
   next.splice(target, 0, id);
   return next;
+}
+
+function CardSettings({ t, cards, change, add }: {
+  t: Translate;
+  cards: readonly QuoteCard[];
+  change: (next: readonly QuoteCard[]) => void;
+  add: () => void;
+}): ReactElement {
+  const [drag, setDrag] = useState<string | null>(null);
+  const hint = useId();
+  const move = (card: QuoteCard, to: number): void => {
+    const next = moveTo(cards, card, to);
+    if (next) change(next);
+  };
+  return (
+    <div className="dsh-invest-watchlist-card-settings">
+      <div className="dsh-invest-watchlist-settings-heading has-action">
+        <div>
+          <h3>{t('tableSettings.cards')}</h3>
+          <span>{t('cards.hint')}</span>
+        </div>
+        <div className="dsh-invest-watchlist-settings-actions">
+          <button type="button" className="dsh-invest-watchlist-settings-reset"
+            onClick={() => change(DEFAULT_TABLE_PREFS.cards)}>{t('cards.reset')}</button>
+          <button type="button" className="dsh-invest-watchlist-settings-reset is-primary" data-testid="cards-add"
+            onClick={add}>+ {t('tableSettings.addSymbol')}</button>
+        </div>
+      </div>
+      <section className="dsh-invest-watchlist-settings-section">
+        {cards.length > 0 && (
+          <div role="list" aria-label={t('tableSettings.cards')} className="dsh-invest-watchlist-settings-watchlists">
+            {cards.map((card, index) => {
+              const key = instrumentRefKey(card);
+              const name = cardName(card, t);
+              const actions = [
+                { Icon: ArrowUp, label: t('column.moveUp'), disabled: index === 0, run: () => move(card, index - 1) },
+                { Icon: ArrowDown, label: t('column.moveDown'), disabled: index === cards.length - 1, run: () => move(card, index + 1) },
+                { Icon: X, label: t('confirm.removeAction'), disabled: false, run: () => change(cards.filter((one) => one !== card)) },
+              ];
+              return (
+                <div key={key} role="listitem" data-ticker={card.ticker}
+                  className={`dsh-invest-watchlist-settings-watchlist is-draggable${drag === key ? ' is-dragging' : ''}`}
+                  tabIndex={0} draggable aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" aria-describedby={hint}
+                  onDragStart={(event) => {
+                    setDrag(key);
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', card.ticker);
+                  }}
+                  onDragEnd={() => setDrag(null)}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const source = cards.find((one) => instrumentRefKey(one) === drag);
+                    if (source) move(source, index);
+                    setDrag(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+                    event.preventDefault();
+                    move(card, index + (event.key === 'ArrowUp' ? -1 : 1));
+                  }}>
+                  <span className="dsh-invest-watchlist-settings-grip" aria-hidden="true">⠿</span>
+                  <label>
+                    <input type="checkbox" checked={!card.hidden} aria-label={name}
+                      onChange={() => change(cards.map((one) => one === card ? { ...card, hidden: !card.hidden } : one))} />
+                    <span>{name}<small>{[card.ticker, card.venue, card.market].filter(Boolean).join(' · ')}</small></span>
+                  </label>
+                  <span className="dsh-invest-watchlist-settings-column-actions">
+                    {actions.map(({ Icon, label, disabled, run }) => (
+                      <button key={label} type="button" className="dsh-invest-watchlist-icon-button"
+                        disabled={disabled} title={label} aria-label={`${label} ${name}`} onClick={run}>
+                        <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <p id={hint} className="dsh-invest-watchlist-settings-hint">
+          {t(cards.some((card) => !card.hidden) ? 'tableSettings.dragHint' : 'cards.empty')}
+        </p>
+      </section>
+    </div>
+  );
 }
 
 /** 一张缩略预览(静态,只表达列顺序与密度)。 */
@@ -242,6 +332,7 @@ function Preview(props: { t: Translate; columns: readonly ResolvedColumn[] }): R
 /** 设置弹层。 */
 export function TableSettings(props: TableSettingsProps): ReactElement {
   const [tab, setTab] = useState<Tab>('columns');
+  const [pickingCards, setPickingCards] = useState(false);
   const [q, setQ] = useState('');
   const [groupDraft, setGroupDraft] = useState('');
   const groupDraftTaken = groupDraft.trim() !== '' && groupNameTaken(
@@ -285,6 +376,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     return { column, labels, stateText: aiStateText(state, t, timeText) };
   };
   const requestClose = (): void => {
+    if (pickingCards) { setPickingCards(false); return; }
     if (aiEditor !== null && aiDirty) { setAiConfirm(true); return; }
     props.onClose();
   };
@@ -512,6 +604,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     createElement('div', { className: 'dsh-invest-watchlist-settings-tabs' },
       ...[
         ['columns', t('tableSettings.columns')],
+        ['cards', t('tableSettings.cards')],
         ['appearance', t('tableSettings.appearance')],
         ['hotbar', t('tableSettings.hotbar')],
         ['watchlists', t('tableSettings.watchlists')],
@@ -1012,7 +1105,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       }
     },
   },
-  createElement('div', {
+  pickingCards ? props.renderCardPicker(requestClose) : createElement('div', {
     className: `dsh-invest-watchlist-settings-frame${aiEditor === null && aiRun === null ? '' : ' is-editing'}`,
     'data-testid': 'table-settings',
   },
@@ -1037,6 +1130,11 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       : aiRun !== null
         ? aiRunPane
         : (tab === 'columns' ? columnsPane
+          : tab === 'cards' ? createElement(CardSettings, {
+            t, cards: props.tablePrefs.cards,
+            change: (cards) => props.onTablePrefs({ cards }),
+            add: () => setPickingCards(true),
+          })
           : tab === 'appearance' ? appearancePane
             : tab === 'hotbar' ? hotbarPane
               : watchlistsPane))));

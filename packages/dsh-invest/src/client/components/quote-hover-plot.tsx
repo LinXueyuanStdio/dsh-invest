@@ -10,6 +10,8 @@
 
 import { useId, type ReactElement } from 'react';
 import type { OHLCV } from '@luxalgo/vela';
+import type { WatchlistQuote } from '../../shared/watchlist.ts';
+import { timeframeMsOf } from '../../shared/timeframe.ts';
 import { UP_DOWN_PALETTES } from '../color-scheme.ts';
 import type { QuoteChartPlan } from '../quote-chart-plan.ts';
 import {
@@ -188,16 +190,16 @@ function scaledPoints(
   return points.map((point) => ({ x: xOf(point.ratio), y: yOf(point.value) }));
 }
 
-function contiguousSegments(
-  bars: readonly OHLCV[],
+function contiguousSegments<T extends { readonly time: number }>(
+  bars: readonly T[],
   intervalMs: number,
   connect: boolean,
-): readonly (readonly OHLCV[])[] {
+): readonly (readonly T[])[] {
   if (bars.length === 0) return [];
   if (connect) return [bars];
   const gap = Math.max(1, intervalMs) * 1.5;
-  const segments: OHLCV[][] = [];
-  let current: OHLCV[] = [];
+  const segments: T[][] = [];
+  let current: T[] = [];
   for (const bar of bars) {
     const previous = current[current.length - 1];
     if (previous !== undefined && bar.time - previous.time > gap) {
@@ -208,6 +210,59 @@ function contiguousSegments(
   }
   if (current.length > 0) segments.push(current);
   return segments;
+}
+
+/** 卡片背景与悬停图共享交易时段、缺口和面积路径，省略坐标、图例与成交量。 */
+export function QuoteTrendBackdrop({ quote }: { quote: WatchlistQuote }): ReactElement | null {
+  const id = `quote-fill-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const { spark, sparkTimes, sparkInterval, sparkAxis } = quote;
+  if (!spark || spark.length < 2) return null;
+  const timed = sparkTimes?.length === spark.length;
+  const session = timed && sparkAxis?.windows.length ? sparkAxis.windows : undefined;
+  const step = timeframeMsOf(sparkInterval ?? '1m') ?? 60_000;
+  const end = timed ? sparkTimes[spark.length - 1]! : quote.asOf;
+  // 连续市场只保留最近 24 小时。没有时间戳的等距序列按实际粒度回推。
+  const rolling = !session && sparkInterval !== undefined && sparkInterval !== '1d';
+  const start = rolling ? end - 86_400_000 : timed ? sparkTimes[0]! : end - step * (spark.length - 1);
+  const windows = session?.map(([from, to]) => ({ from, to })) ?? [{ from: start, to: end }];
+  const points = spark.flatMap((value, index) => {
+    const time = timed ? sparkTimes[index]! : end - (spark.length - index - 1) * step;
+    if (!finite(time) || !finite(value) || (rolling && time < start)) return [];
+    return [{ time, ratio: ratioInWindows(time, windows), value }];
+  });
+  if (points.length < 2) return null;
+  const values = points.map((one) => one.value);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const xOf = (ratio: number): number => ratio * 120;
+  const yOf = (value: number): number => high === low ? 24 : 43 - (value - low) / (high - low) * 36;
+  const last = points.at(-1)!;
+  const reference = session ? quote.prevClose : points[0]!.value;
+  return (
+    <svg viewBox="0 0 120 54" preserveAspectRatio="none" aria-hidden="true" focusable="false"
+      data-mode={session ? 'intraday' : rolling ? 'window' : 'recent'}>
+      <defs>
+        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="currentColor" stopOpacity=".28" />
+          <stop offset="1" stopColor="currentColor" stopOpacity=".025" />
+        </linearGradient>
+      </defs>
+      {reference >= low && reference <= high && high !== low && (
+        <path d={`M0 ${yOf(reference)} H120`} stroke="currentColor" strokeOpacity=".22" strokeDasharray="2 2" />
+      )}
+      {contiguousSegments(points, step, session !== undefined).map((segment) => {
+        const scaled = scaledPoints(segment, xOf, yOf);
+        return (
+          <g key={segment[0]!.time}>
+            <path d={areaPath(scaled, 54)} fill={`url(#${id})`} />
+            <path d={linePath(scaled)} fill="none" stroke="currentColor" strokeOpacity=".54"
+              vectorEffect="non-scaling-stroke" strokeWidth="1.15" strokeLinejoin="round" strokeLinecap="round" />
+          </g>
+        );
+      })}
+      <circle cx={Math.min(118.5, xOf(last.ratio))} cy={yOf(last.value)} r="1.6" fill="currentColor" opacity=".75" />
+    </svg>
+  );
 }
 
 interface AxisTick {

@@ -280,6 +280,7 @@ interface FetchOptions {
 
 /** `/sources` 的默认替身:资产/市场类别来自投影,不是客户端常量。 */
 const ENUMERABLE = { capabilities: { enumerate: true } } as const;
+const INDEX_SOURCE = { id: 'tencent.index', label: { zh: '指数', en: 'Index' }, assetClass: 'index', venue: ENUMERABLE };
 
 const DEFAULT_SOURCES = [
   { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', marketType: 'spot', venue: ENUMERABLE },
@@ -608,7 +609,7 @@ function seedTablePrefs(patch: Partial<typeof DEFAULT_TABLE_PREFS> = {}): void {
 /** 打开设置弹层并切到某个分区。 */
 async function openSettingsTab(
   view: ReturnType<typeof mount>,
-  key: 'tableSettings.appearance' | 'tableSettings.hotbar' | 'tableSettings.watchlists',
+  key: 'tableSettings.appearance' | 'tableSettings.hotbar' | 'tableSettings.watchlists' | 'tableSettings.cards',
 ): Promise<void> {
   await click(part(view, 'table-settings-button'));
   const tab = [...document.querySelectorAll('.dsh-invest-watchlist-settings-tab')]
@@ -815,6 +816,79 @@ describe('数据态', () => {
     await flush(async () => { await Promise.resolve(); });
     expect(fake.calls.filter((call) => call.url.includes('/watchlist'))).toHaveLength(0);
     expect(view.text()).toContain(DICT_EN['surface.loading']);
+    view.unmount();
+  });
+});
+
+describe('行情卡片', () => {
+  it('空表仍展示六个指数和走势，打开详情携带市场身份', async () => {
+    makeFetch({ ...baseDocument(), items: [] }, { sources: [INDEX_SOURCE] });
+    const openInstrument = vi.fn();
+    const { view } = render({}, { openInstrument });
+    await flush(() => new Promise((resolve) => setTimeout(resolve, 180)));
+    const strip = part(view, 'quote-cards')!;
+    expect(strip.previousElementSibling).toBe(part(view, 'group-tabs'));
+    expect(strip.nextElementSibling).toBe(part(view, 'watchlist-toolbar'));
+    expect([...strip.children].map((one) => one.getAttribute('data-ticker')))
+      .toEqual(['sh000001', 'sz399001', 'sz399006', 'sh000688', 'sh000300', 'sh000905']);
+    expect(strip.firstElementChild?.textContent).toContain('+1.00%');
+    expect(strip.querySelector('svg linearGradient')).not.toBeNull();
+    await click(strip.firstElementChild);
+    expect(openInstrument.mock.calls[0]?.[0]).toMatchObject({ venue: 'tencent.index', market: 'stock', ticker: 'sh000001' });
+    expect(openInstrument.mock.calls[0]?.[1]).toBe('index');
+    view.unmount();
+  });
+
+  it('勾选、移动、移除即时更新，清空后可从表格设置恢复', async () => {
+    makeFetch();
+    seedTablePrefs({ cards: DEFAULT_TABLE_PREFS.cards.slice(0, 2) });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.cards');
+    const pane = document.querySelector('[data-testid="settings-pane-cards"]')!;
+    await click(pane.querySelector('[role="listitem"] button:nth-child(2)'));
+    expect(part(view, 'quote-cards')?.firstElementChild?.getAttribute('data-ticker')).toBe('sz399001');
+    await click(pane.querySelector('input'));
+    expect(part(view, 'quote-cards')?.children).toHaveLength(1);
+    await click(pane.querySelector('[data-ticker="sh000001"] button:last-child'));
+    expect(part(view, 'quote-cards')).toBeFalsy();
+    expect(readTablePrefs().cards).toEqual([{ ...DEFAULT_TABLE_PREFS.cards[1], hidden: true }]);
+    await click(pane.querySelector('.dsh-invest-watchlist-settings-reset'));
+    expect(part(view, 'quote-cards')?.children).toHaveLength(6);
+    view.unmount();
+  });
+
+  it('添加预选指数，可以切到其它类型，多选只更新卡片', async () => {
+    const fake = makeFetch(baseDocument(), {
+      sources: [...DEFAULT_SOURCES, INDEX_SOURCE],
+      catalog: {
+        search: (q, _offset, venues) => ({
+          ok: true, q, limit: 800, total: 1,
+          rows: venues?.includes('tencent.index')
+            ? [{ venue: 'tencent.index', market: 'stock', ticker: 'sh000016', description: 'SSE 50' }]
+            : [{ venue: 'binance', market: 'spot', ticker: 'ETHUSDT', base: 'ETH', quote: 'USDT' }],
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.cards');
+    await click(document.querySelector('[data-testid="cards-add"]'));
+    expect(document.querySelector('[data-testid="add-tab-index"]')?.classList.contains('is-active')).toBe(true);
+    for (const ticker of ['sh000016', 'ETHUSDT']) {
+      if (ticker === 'ETHUSDT') await click(document.querySelector('[data-testid="add-tab-crypto"]'));
+      await flush(() => new Promise((resolve) => setTimeout(resolve, 350)));
+      const check = document.querySelector('.dsh-invest-watchlist-add-row input[type="checkbox"]');
+      expect(check).not.toBeNull();
+      await click(check);
+    }
+    await click(document.querySelector('[data-testid="batch-submit"]'));
+    expect(readTablePrefs().cards.slice(6)).toMatchObject([
+      { venue: 'tencent.index', market: 'stock', ticker: 'sh000016' },
+      { venue: 'binance', market: 'spot', ticker: 'ETHUSDT' },
+    ]);
+    expect(document.querySelector('[data-testid="settings-pane-cards"]')).not.toBeNull();
+    expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
     view.unmount();
   });
 });
@@ -4985,12 +5059,15 @@ describe('行情窗口接线', () => {
         return () => {};
       }),
     };
-    makeFetch();
+    makeFetch(baseDocument(), { sources: [INDEX_SOURCE] });
     render({}, { features: ['windowType', 'watchlist', 'quoteFields'], quotes });
     await flush(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(calls.length).toBeGreaterThan(0);
     const window = calls.at(-1)!;
-    expect(window.rows.map((row) => `${row.venue}:${row.ticker}`)).toEqual(['cn:0', 'cn:1']);
+    expect(window.rows.map((row) => `${row.venue}:${row.ticker}`)).toEqual([
+      'cn:0', 'cn:1', 'tencent.index:sh000001', 'tencent.index:sh000300', 'tencent.index:sh000688',
+      'tencent.index:sh000905', 'tencent.index:sz399001', 'tencent.index:sz399006',
+    ]);
     expect(window.fields).toEqual(['amount', 'pct', 'price', 'spark']);
   });
 });

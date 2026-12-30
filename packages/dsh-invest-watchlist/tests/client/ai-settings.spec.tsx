@@ -58,6 +58,7 @@ function render(overrides: {
   const onClose = vi.fn();
   const view = mount(
     <TableSettings
+      renderCardPicker={() => <div />}
       t={t}
       columns={columns}
       view={undefined}

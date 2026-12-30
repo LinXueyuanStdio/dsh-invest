@@ -49,6 +49,7 @@ function fakeStorage(
 
 /** 一份每项都偏离默认值的偏好,用来证明往返不丢字段。 */
 const CUSTOM: TablePrefs = {
+  cards: [{ venue: 'binance', market: 'spot', ticker: 'BTCUSDT', hidden: true }],
   iconStyle: 'monochrome',
   fullNames: true,
   symbolPanel: false,
@@ -65,6 +66,15 @@ const CUSTOM: TablePrefs = {
 };
 
 describe('表格呈现偏好', () => {
+  it('卡片按场所、市场和代码去重，区分主动清空与损坏的存储', () => {
+    const spot = { venue: 'binance', market: 'spot', ticker: 'BTCUSDT', name: 'BTC' };
+    const future = { ...spot, market: 'linear-usdt', hidden: true };
+    const cards = [null, {}, spot, { ...spot, venue: 'BINANCE' }, future];
+    expect(normalizeTablePrefs({ cards }).cards).toEqual([spot, future]);
+    expect(normalizeTablePrefs({ cards: [null] }).cards).toHaveLength(6);
+    expect(normalizeTablePrefs({ cards: [] }).cards).toEqual([]);
+  });
+
   it('默认值:符号按涨跌上色,工具栏默认顺序与全开', () => {
     expect(DEFAULT_TABLE_PREFS.colorBySign).toBe(true);
     expect(DEFAULT_TABLE_PREFS.hotbarOrder).toEqual(['group', 'search', 'filter', 'rowmode', 'columns', 'more']);

@@ -15,6 +15,30 @@
  * @module dsh-invest-watchlist/client/table-prefs
  */
 
+import { instrumentRefKey } from 'dsh-invest/identity';
+import type { Translate } from './i18n.ts';
+import type { WatchlistRowKey } from './store.ts';
+
+export interface QuoteCard extends WatchlistRowKey {
+  readonly name?: string;
+  readonly hidden?: boolean;
+}
+
+// 行情页的四个 A 股指数 + 规模指数中的沪深 300、中证 500。身份与指数目录一致。
+const INDEX_NAMES = new Map([
+  ['sh000001', 'cards.sse'], ['sz399001', 'cards.szse'], ['sz399006', 'cards.chinext'],
+  ['sh000688', 'cards.star50'], ['sh000300', 'cards.csi300'], ['sh000905', 'cards.csi500'],
+]);
+
+function defaultCards(): QuoteCard[] {
+  return [...INDEX_NAMES.keys()].map((ticker) => ({ venue: 'tencent.index', market: 'stock', ticker }));
+}
+
+export function cardName(card: QuoteCard, t: Translate): string {
+  const key = card.venue === 'tencent.index' ? INDEX_NAMES.get(card.ticker) : undefined;
+  return key === undefined ? card.name ?? card.ticker : t(key);
+}
+
 /** 币种图标的画法。 */
 export type IconStyle = 'show' | 'hide' | 'monochrome';
 
@@ -51,6 +75,7 @@ export interface HotbarVisibility {
 
 /** 一份表格呈现偏好。 */
 export interface TablePrefs {
+  cards: readonly QuoteCard[];
   iconStyle: IconStyle;
   fullNames: boolean;
   symbolPanel: boolean;
@@ -82,6 +107,7 @@ export interface TablePrefs {
  * 不改变已有数字的画法 —— 默认关掉会让面板与设计稿看起来不是同一个东西。
  */
 export const DEFAULT_TABLE_PREFS: TablePrefs = {
+  cards: defaultCards(),
   iconStyle: 'show',
   // 名称优先:上游只认 ticker 的源(腾讯 A 股)没有名字可显示,只有条目自带的
   // name 能补;默认关掉等于每一行都只剩代码。
@@ -138,6 +164,7 @@ function isHotbarKey(value: unknown): value is HotbarKey {
 function defaultPrefs(): TablePrefs {
   return {
     ...DEFAULT_TABLE_PREFS,
+    cards: defaultCards(),
     hotbar: { ...DEFAULT_TABLE_PREFS.hotbar },
     hotbarOrder: [...DEFAULT_TABLE_PREFS.hotbarOrder],
   };
@@ -151,6 +178,30 @@ function storageOrNull(): Storage | null {
   } catch {
     return null;
   }
+}
+
+/** 空数组表示用户主动清空。只保存身份、显示名和显隐，不缓存行情或目录行。 */
+function normalizeCards(value: unknown): QuoteCard[] {
+  if (!Array.isArray(value)) return defaultCards();
+  const seen = new Set<string>();
+  const cards: QuoteCard[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const { venue, market, ticker, name, hidden } = item;
+    if (typeof venue !== 'string' || !venue.trim() || typeof ticker !== 'string' || !ticker.trim()) continue;
+    const card = {
+      venue: venue.trim(),
+      ticker: ticker.trim(),
+      ...(typeof market === 'string' && market.trim() ? { market: market.trim() } : {}),
+      ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}),
+      ...(hidden === true ? { hidden: true } : {}),
+    };
+    const key = instrumentRefKey(card);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cards.push(card);
+  }
+  return cards.length || !value.length ? cards : defaultCards();
 }
 
 /** 工具栏显隐:缺的键补默认,写坏的值退回默认。 */
@@ -206,6 +257,7 @@ export function normalizeTablePrefs(value: unknown): TablePrefs {
   }
   return {
     iconStyle,
+    cards: normalizeCards(value['cards']),
     ...booleans,
     hotbar: normalizeHotbar(value['hotbar']),
     hotbarOrder: normalizeHotbarOrder(value['hotbarOrder']),
@@ -291,6 +343,12 @@ function sameTablePrefs(a: TablePrefs, b: TablePrefs): boolean {
   return a.iconStyle === b.iconStyle
     && BOOLEAN_FIELDS.every((field) => a[field] === b[field])
     && a.openGroupId === b.openGroupId
+    && a.cards.length === b.cards.length
+    && a.cards.every((card, index) => {
+      const other = b.cards[index]!;
+      return instrumentRefKey(card) === instrumentRefKey(other)
+        && card.name === other.name && card.hidden === other.hidden;
+    })
     && HOTBAR_KEYS.every((key) => a.hotbar[key] === b.hotbar[key])
     && a.hotbarOrder.length === b.hotbarOrder.length
     && a.hotbarOrder.every((key, index) => key === b.hotbarOrder[index]);

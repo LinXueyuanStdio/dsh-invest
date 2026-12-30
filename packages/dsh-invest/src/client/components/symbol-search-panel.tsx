@@ -29,6 +29,7 @@ import type { Translate } from '../i18n.ts';
 import { priceText as predictionPriceText } from '../chart/prediction-view.ts';
 import {
   MARKET_ORDER,
+  type MarketOrderKey,
   ROW_SPLIT_TABS,
   foldSearchText,
   identityOf,
@@ -486,6 +487,8 @@ interface SymbolSearchPanelBaseProps {
   readonly locale?: string;
   /** 打开时预填的查询词(图表弹窗用;关闭后状态自然丢弃)。 */
   readonly initialQuery?: string;
+  /** 只预选市场页签，仍允许切到全部或其他市场。 */
+  readonly initialMarket?: MarketOrderKey;
   /** `/sources` 的投影;缺席时面板自己读。 */
   readonly sources?: readonly SymbolSourceInfo[];
   /** 读 `/sources` 失败：与「还在读」分开，给可重试的错误空态。 */
@@ -899,7 +902,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
   const [query, setQuery] = useState(props.initialQuery ?? '');
-  const [tab, setTab] = useState('all');
+  const [tab, setTab] = useState<string>(props.initialMarket ?? 'all');
+  const activeTab = useRef<HTMLButtonElement>(null);
   /** 自选 tab 的二级 tablist 当前选中的列表（分组）；`null` = 全部。 */
   const [watchlistGroup, setWatchlistGroup] = useState<string | null>(null);
   const [venueFilter, setVenueFilter] = useState('all');
@@ -1037,6 +1041,16 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   }, [sources]);
 
   const selectedMarket = marketTabs.find((one) => one.id === tab) ?? marketTabs[0]!;
+  useLayoutEffect(() => {
+    // 窄屏下预选页签可能排在滚动区之外。只移动页签栏，不滚动外层页面。
+    const button = activeTab.current;
+    const strip = button?.parentElement;
+    if (!button || !strip) return;
+    const { left, right } = button.getBoundingClientRect();
+    const bounds = strip.getBoundingClientRect();
+    if (left < bounds.left) strip.scrollLeft += left - bounds.left;
+    else if (right > bounds.right) strip.scrollLeft += right - bounds.right;
+  }, [tab, marketTabs, hasWatchlist]);
   const tabVenues = selectedMarket.id === 'all' ? undefined : selectedMarket.venues;
 
   // 港美股和期货/商品共用同一批来源，按成员地区筛选后再分页。
@@ -1050,9 +1064,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       setTab('all');
       return;
     }
-    if (marketTabs.some((one) => one.id === tab)) return;
+    // 源还没到时只有「全部」，等真实列表到达再判断预选市场是否可用。
+    if (sources === undefined || marketTabs.some((one) => one.id === tab)) return;
     setTab('all');
-  }, [hasWatchlist, marketTabs, tab]);
+  }, [hasWatchlist, marketTabs, sources, tab]);
 
   // 选中的自选列表不在了（被删或换了一份自选）：回到「全部」。
   useEffect(() => {
@@ -2106,6 +2121,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                 key={id}
                 type="button"
                 data-testid={`add-tab-${id}`}
+                ref={tab === id ? activeTab : undefined}
+                aria-pressed={tab === id}
                 className={`dsh-invest-watchlist-add-tab${tab === id ? ' is-active' : ''}`}
                 onClick={() => setTab(id)}
               >{label}</button>

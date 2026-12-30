@@ -20056,6 +20056,32 @@ const CSS = `
   }
 }
 
+/* 多选面板嵌在窄弹窗/页面栈时，操作按钮必须在滚动区外完整显示。 */
+@container (max-width: 760px) {
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-hints {
+    display: none;
+  }
+
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+}
+
+@container (max-width: 560px) {
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-summary {
+    flex-basis: 100%;
+  }
+
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-footer button {
+    flex: 1;
+    min-height: 36px;
+    padding: 0 6px;
+  }
+}
+
 /* 再窄一档:迷你走势只是辅助,让位给名称与价格。 */
 @container (max-width: 480px) {
   .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-spark {

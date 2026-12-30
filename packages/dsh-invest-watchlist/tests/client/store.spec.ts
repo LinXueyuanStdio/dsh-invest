@@ -792,6 +792,26 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     store.dispose();
   });
 
+  it('卡片与表格独立滚动，按标的合并订阅，隐藏卡片后释放额外字段', async () => {
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesFields(['turnover']);
+    store.setQuotesVisible(rowsOf('cn:0'));
+    store.setQuotesVisible(rowsOf('cn:0', 'cn:1'), 'cards');
+    await Promise.resolve();
+    expect(fake.last().window.rows).toEqual(rowsOf('cn:0', 'cn:1'));
+    expect(fake.last().window.fields).toEqual(['pct', 'price', 'spark', 'turnover']);
+    store.setQuotesVisible(rowsOf('cn:2'), 'cards');
+    await Promise.resolve();
+    expect(fake.last().window.rows).toEqual(rowsOf('cn:0', 'cn:2'));
+    store.setQuotesVisible([], 'cards');
+    await Promise.resolve();
+    expect(fake.last().window.rows).toEqual(rowsOf('cn:0'));
+    expect(fake.last().window.fields).toEqual(['turnover']);
+    store.dispose();
+  });
+
   it('可见行 + 可见列组成一次订阅；行/列变化才重订', async () => {
     const fake = fakeStream();
     const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });

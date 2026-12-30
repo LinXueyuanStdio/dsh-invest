@@ -254,6 +254,7 @@ import { GridTable } from './grid-table.tsx';
 import { DetailPanel } from './detail-panel.tsx';
 import { createPortal } from 'react-dom';
 import { TableSettings } from './table-settings.tsx';
+import { QuoteCards } from './quote-cards.tsx';
 import {
   HOTBAR_KEYS,
   getTablePrefsSnapshot,
@@ -2640,6 +2641,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     });
   const updatedTitle = lastUpdated === 0 ? updatedAt : t('surface.lastUpdated', { time: updatedAt });
 
+  // 空表会卸载 Grid，主动清掉它上次报告的可见行，保留卡片的订阅。
+  useEffect(() => {
+    if (viewItems.length === 0) store.setQuotesVisible([]);
+  }, [store, viewItems.length]);
+
   if (state.status === 'unavailable' && document === undefined) {
     return createElement('div', { className: 'dsh-invest-watchlist-root', 'data-testid': 'watchlist-surface' },
       createElement('div', { className: 'dsh-invest-watchlist-error' },
@@ -3229,7 +3235,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     title: t('surface.preferences'),
     onClick: () => preferences.open('general', props.seat ?? props.invest?.pages?.seat() ?? 'tab'),
   }, createElement(Settings, { size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })));
-  const head = createElement('div', { className: 'dsh-invest-watchlist-head' }, groupTabs, toolbar);
+  const head = createElement('div', { className: 'dsh-invest-watchlist-head' }, groupTabs,
+    createElement(QuoteCards, {
+      cards: tablePrefs.cards,
+      quotes: state.quotes,
+      venues: sources === undefined || sourcesFailed ? undefined : venueMeta,
+      store, presentation, locale, t,
+      onOpen: (target) => {
+        const assetClass = venueMeta.get(target.venue)?.assetClass;
+        if (props.onSelectInstrument) props.onSelectInstrument({ ...target, assetClass });
+        else props.invest?.openInstrument?.(target, assetClass === 'index' ? 'index' : undefined, target.name);
+      },
+    }), toolbar);
 
   /*
    * 根的呈现类(密度 / 涨跌配色 / 图标画法 / 工具栏显隐)。
@@ -3250,7 +3267,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     .filter((key) => !hotbar[key])
     .map((key) => ` hotbar-no-${key}`)
     .join('');
-  addState.current = {
+  const addContext: AddSymbolSurfaceState = {
     t,
     symbolT,
     api,
@@ -3285,6 +3302,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       return ok;
     },
   };
+  addState.current = addContext;
   openAddDialogRef.current = (): void => {
     addSurface.current?.close();
     addSurface.current = openSymbolSearchSurface({
@@ -3730,6 +3748,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       settings: props.settings,
       tablePrefs,
       onTablePrefs: setTablePrefs,
+      renderCardPicker: (close) => createElement(AddSymbolDialog, {
+        mode: 'panel', t, symbolT, api, locale, sources, sourcesFailed,
+        onReloadSources: reloadSources,
+        watchlist: addContext.watchlist,
+        watchlistIds: addContext.watchlistIds,
+        existingIds: new Set(tablePrefs.cards.map(instrumentRefKey)),
+        onPickCards: (entries) => {
+          const cards = entries.map(({ venue, ticker, market, eventTitle, name }) =>
+            ({ venue, ticker, market, name: eventTitle ?? name }));
+          setTablePrefs({ cards: [...getTablePrefsSnapshot().cards, ...cards] });
+        },
+        onClose: close,
+      }),
       hasFunding,
       ...(importNotice === undefined ? {} : { importNotice }),
       importRetryable,

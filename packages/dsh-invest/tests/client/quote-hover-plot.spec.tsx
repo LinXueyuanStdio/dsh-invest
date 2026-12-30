@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import type { OHLCV } from '@luxalgo/vela';
-import { QuoteHoverPlot } from '../../src/client/components/quote-hover-plot.tsx';
+import { QuoteHoverPlot, QuoteTrendBackdrop } from '../../src/client/components/quote-hover-plot.tsx';
 import { mount } from './helpers/kit.ts';
 
 const LABELS = {
@@ -26,6 +26,51 @@ const PLAN = {
   to: 720_000,
   limit: 4,
 } as const;
+
+describe('QuoteTrendBackdrop', () => {
+  const minute = 60_000;
+  const quote = {
+    key: 'index', price: 101, prevClose: 100, pct: 1, chg: 1, providerId: 'test',
+    asOf: 1440 * minute, fetchedAt: 1440 * minute, stale: false,
+  };
+
+  it('股票压缩午休，盘中保留未交易的部分', () => {
+    const view = mount(<QuoteTrendBackdrop quote={{
+      ...quote, spark: [100, 102, 101], sparkInterval: '5m',
+      sparkTimes: [0, 120 * minute, 270 * minute],
+      sparkAxis: { windows: [[0, 120 * minute], [210 * minute, 330 * minute]] },
+    }} />);
+    const svg = view.query('svg')!;
+    expect(svg.getAttribute('data-mode')).toBe('intraday');
+    const line = svg.querySelector('path[fill="none"]')!;
+    expect(line.getAttribute('d')).toMatch(/M0\.00 .* L60\.00 .* L90\.00 /);
+    expect(svg.querySelector('circle')?.getAttribute('cx')).toBe('90');
+    expect(svg.querySelector('text')).toBeNull();
+    view.unmount();
+  });
+
+  it('连续行情只画末尾 24 小时，等距 5 分钟序列多取的点不参与定价轴', () => {
+    const view = mount(<QuoteTrendBackdrop quote={{
+      ...quote, sparkInterval: '5m', spark: [10000, ...Array(288).fill(100), 101],
+    }} />);
+    const svg = view.query('svg')!;
+    expect(svg.getAttribute('data-mode')).toBe('window');
+    expect(svg.querySelector('path[fill="none"]')?.getAttribute('d')).toMatch(/^M0\.00 43\.00 .*L120\.00 7\.00$/);
+    view.unmount();
+  });
+
+  it('连续市场的断档不连线，单点不伪造走势', () => {
+    const view = mount(<QuoteTrendBackdrop quote={{
+      ...quote, sparkInterval: '1h', spark: [99, 100, 105, 101],
+      sparkTimes: [0, 60 * minute, 1380 * minute, 1440 * minute],
+    }} />);
+    expect(view.queryAll('path[fill="none"]')).toHaveLength(2);
+    view.unmount();
+    const empty = mount(<QuoteTrendBackdrop quote={{ ...quote, spark: [101] }} />);
+    expect(empty.query('svg')).toBeNull();
+    empty.unmount();
+  });
+});
 
 describe('QuoteHoverPlot', () => {
   it('真实时间轴有缺口时分开画面积；纵轴按可见序列；当前价不删整千刻度', () => {
