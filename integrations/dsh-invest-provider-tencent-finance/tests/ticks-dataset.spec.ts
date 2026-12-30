@@ -84,6 +84,23 @@ describe('readDayTicks', () => {
 });
 
 describe('ticksProvider', () => {
+  it('首次读取前和分页间取消时都不再向上游请求', async () => {
+    const abort = new AbortController();
+    let calls = 0;
+    const provider = ticksProvider({ reader: {
+      async readLatest() {
+        calls++;
+        abort.abort();
+        return { day: '2026-12-04', ticks: tapeOf(200).slice(-100) };
+      },
+      async readBefore() { calls++; return undefined; },
+    } });
+    const read = () => provider.read({ params: { symbol: 'sh600519' }, port: PORTS, signal: abort.signal });
+    await expect(read()).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(read()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toBe(1);
+  });
+
   it('北交所与指数是 bad-args；非法 limit 也是', async () => {
     const provider = ticksProvider({ reader: readerOf('2026-12-04', []) });
     const read = (params: Record<string, unknown>) => provider.read({

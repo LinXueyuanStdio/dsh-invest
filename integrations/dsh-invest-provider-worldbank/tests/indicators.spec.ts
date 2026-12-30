@@ -99,6 +99,32 @@ function providerOf(id: string): DatasetProvider {
 
 const SIGNAL = new AbortController().signal;
 
+it.each([
+  { id: INDICATOR_DATASET, params: { indicator: 'SP.POP.TOTL', country: 'CHN' } },
+  { id: COUNTRIES_DATASET, params: {} },
+  { id: SOURCES_DATASET, params: {} },
+  { id: SNAPSHOT_DATASET, params: { indicator: 'SP.POP.TOTL' } },
+])('$id 空页可读，异常页数、重复页与取消均终止翻页', async ({ id, params }) => {
+  const provider = providerOf(id);
+  const empty = fakePort(() => ({ body: [meta(0, 1, 0), null] }));
+  await expect(provider.read({ params, port: empty.port, signal: SIGNAL })).resolves.toBeDefined();
+  for (const pages of [1.5, 100_000, -1]) {
+    const fake = fakePort(() => ({ body: [meta(1, 1, pages), []] }));
+    await expect(provider.read({ params, port: fake.port, signal: SIGNAL })).rejects.toMatchObject({ code: 'upstream-error' });
+    expect(fake.calls).toHaveLength(1);
+  }
+  const repeated = fakePort(() => ({ body: [meta(2, 1, 2), [{}]] }));
+  await expect(provider.read({ params, port: repeated.port, signal: SIGNAL })).rejects.toMatchObject({ code: 'upstream-error' });
+  expect(repeated.calls).toHaveLength(2);
+  const abort = new AbortController();
+  const cancelled = fakePort(() => {
+    abort.abort();
+    return { body: [meta(2, 1, 2), [{}]] };
+  });
+  await expect(provider.read({ params, port: cancelled.port, signal: abort.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(cancelled.calls).toHaveLength(1);
+});
+
 describe('声明', () => {
   it('六个只读 dataset，id 与周期都对', () => {
     const all = worldbankOpenDatasets({ now: () => NOW });
@@ -864,7 +890,7 @@ describe('worldbank:snapshot', () => {
     const fake = fakePort((url) => {
       if (url.searchParams.get('page') === '2') {
         return {
-          body: [{ ...meta(2), pages: 2 }, [
+          body: [meta(2, 2, 2), [
             row('USA', 'SP.POP.TOTL', '1960', 33, { country: 'United States' }),
           ]],
         };

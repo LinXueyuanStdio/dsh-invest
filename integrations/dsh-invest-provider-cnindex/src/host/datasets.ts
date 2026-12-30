@@ -107,7 +107,7 @@ async function fetchBytes(
 type SheetRow = Record<string, unknown>;
 
 /** 读取工作簿第一张表；结构坏时抛 upstream-error。 */
-function readSheet(bytes: Uint8Array, what: string): SheetRow[] {
+function readSheet(bytes: Uint8Array, what: string, required: readonly (readonly string[])[]): SheetRow[] {
   // SheetJS 会将任意文本或短字节串当作只有表头的 CSV，不能据此推断指数没有数据。
   const xls = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
   const xlsx = [0x50, 0x4b, 0x03, 0x04];
@@ -127,7 +127,16 @@ function readSheet(bytes: Uint8Array, what: string): SheetRow[] {
   const sheet = name === undefined ? undefined : workbook.Sheets[name];
   if (sheet === undefined) throw new OfficialError('upstream-error', `${what}没有工作表。`);
   try {
-    return XLSX.utils.sheet_to_json<SheetRow>(sheet, { defval: null, raw: true });
+    const rows = XLSX.utils.sheet_to_json<SheetRow>(sheet, { defval: null, raw: true });
+    // 空工作表与只有正确表头的空名单必须分开。后者不需要再下载权重。
+    const headers = rows.length ? Object.keys(rows[0]!) :
+      XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 })[0]?.map(String) ?? [];
+    for (const columns of required) {
+      if (!headers.some(key => columns.some(column => matchesColumn(key, column)))) {
+        throw new OfficialError('upstream-error', `${what}缺少${columns[0]}列。`);
+      }
+    }
+    return rows;
   } catch (error) {
     throw new OfficialError(
       'upstream-error',
@@ -145,18 +154,16 @@ function readSheet(bytes: Uint8Array, what: string): SheetRow[] {
 function field(row: SheetRow, needles: readonly string[]): unknown {
   for (const needle of needles) {
     for (const [key, value] of Object.entries(row)) {
-      if (key.replace(/\s+/g, '').includes(needle)) return value;
+      if (matchesColumn(key, needle)) return value;
     }
   }
   return undefined;
 }
 
-/** 表里有没有任一候选列（区分“空表”与“结构变了”）。 */
-function hasAnyColumn(rows: readonly SheetRow[], needles: readonly string[]): boolean {
-  return rows.some((row) => Object.keys(row).some((key) => {
-    const text = key.replace(/\s+/g, '');
-    return needles.some((needle) => text.includes(needle));
-  }));
+function matchesColumn(key: string, needle: string): boolean {
+  const text = key.replace(/\s+/g, '');
+  if (['代码', '名称', '简称'].includes(needle) && text.includes('指数')) return false;
+  return text.includes(needle);
 }
 
 /** 代码列（先具体后宽泛）。 */
@@ -173,9 +180,6 @@ function constituentsOf(
   weightsByCode: ReadonlyMap<string, number> = new Map(),
 ): { asOf: string | undefined; rows: ConstituentRow[] } {
   if (rows.length === 0) return { asOf: undefined, rows: [] };
-  if (!hasAnyColumn(rows, CODE_COLUMNS) || !hasAnyColumn(rows, NAME_COLUMNS)) {
-    throw new OfficialError('upstream-error', `${what}缺少代码/名称列。`);
-  }
   const out: ConstituentRow[] = [];
   let asOf: string | undefined;
   for (const row of rows) {
@@ -199,8 +203,7 @@ function constituentsOf(
 }
 
 /** 权重文件 → code → 百分数。 */
-function weightsOf(rows: readonly SheetRow[], what: string): Map<string, number> {
-  if (!hasAnyColumn(rows, ['权重'])) throw new OfficialError('upstream-error', `${what}缺少权重列。`);
+function weightsOf(rows: readonly SheetRow[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const row of rows) {
     const rawCode = field(row, CODE_COLUMNS);
@@ -259,18 +262,21 @@ function csiConstituents(): DatasetProvider {
     params: { index: { type: 'string', description: '6 位指数代码，如 000300' } },
     async read(ctx) {
       const index = indexOf(ctx.params, 'cnindex:csi-constituents');
+      ctx.signal.throwIfAborted();
       const cons = readSheet(
         await fetchBytes(ctx.port, csiUrl('cons', index), '中证成分文件', CSI_REFERER),
-        '中证成分文件',
+        '中证成分文件', [CODE_COLUMNS, NAME_COLUMNS],
       );
+      if (!cons.length) return { index, asOf: '', source: 'csi', rows: [] } satisfies ConstituentsPayload;
+      ctx.signal.throwIfAborted();
       // 权重文件不是必需：拿不到时仍返回名单（weightPercent 缺席），不把整份成分拖垮。
       let weights = new Map<string, number>();
       try {
         const weightRows = readSheet(
           await fetchBytes(ctx.port, csiUrl('closeweight', index), '中证权重文件', CSI_REFERER),
-          '中证权重文件',
+          '中证权重文件', [CODE_COLUMNS, ['权重']],
         );
-        weights = weightsOf(weightRows, '中证权重文件');
+        weights = weightsOf(weightRows);
       } catch (error) {
         if (error instanceof OfficialError && error.code === 'not-covered') {
           weights = new Map();
@@ -300,11 +306,12 @@ function cniConstituents(): DatasetProvider {
     params: { index: { type: 'string', description: '6 位指数代码，如 399006' } },
     async read(ctx) {
       const index = indexOf(ctx.params, 'cnindex:cni-constituents');
+      ctx.signal.throwIfAborted();
       const rows = readSheet(
         await fetchBytes(ctx.port, cniUrl(index), '国证成分文件', CNI_REFERER),
-        '国证成分文件',
+        '国证成分文件', [CODE_COLUMNS, NAME_COLUMNS, ['权重']],
       );
-      const parsed = constituentsOf(rows, '国证成分文件', weightsOf(rows, '国证成分文件'));
+      const parsed = constituentsOf(rows, '国证成分文件', weightsOf(rows));
       return {
         index,
         asOf: parsed.asOf ?? '',
@@ -326,15 +333,13 @@ function indexValuation(): DatasetProvider {
     params: { index: { type: 'string', description: '6 位指数代码，如 000300' } },
     async read(ctx) {
       const index = indexOf(ctx.params, 'cnindex:index-valuation');
+      ctx.signal.throwIfAborted();
       const rows = readSheet(
         await fetchBytes(ctx.port, csiUrl('indicator', index), '中证估值文件', CSI_REFERER),
-        '中证估值文件',
+        '中证估值文件', [['市盈率1'], ['日期']],
       );
       if (rows.length === 0) {
         return { market: 'cn', index } satisfies IndexValuationPayload;
-      }
-      if (!hasAnyColumn(rows, ['市盈率1'])) {
-        throw new OfficialError('upstream-error', '中证估值文件缺少市盈率列。');
       }
       const latest = rows[0]!;
       const asOf = officialDate(field(latest, ['日期']));

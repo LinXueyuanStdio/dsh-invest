@@ -65,19 +65,22 @@ function numberOf(value: unknown): number | undefined {
  */
 export function topTickersOf(payload: readonly unknown[]): TopTickerRow[] {
   const byBase = new Map<string, { price: number; changePct24h: number; volume24h?: number }>();
+  let hasQuote = false;
   for (const raw of payload) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
     const row = raw as Record<string, unknown>;
     const symbol = typeof row['symbol'] === 'string' ? row['symbol'].trim().toUpperCase() : '';
+    const price = numberOf(row['lastPrice']);
+    const changePct24h = numberOf(row['priceChangePercent']);
+    if (!symbol || price === undefined || changePct24h === undefined) continue;
+    hasQuote = true;
     if (!/^[A-Z0-9]{2,15}USDT$/u.test(symbol)) continue;
     const base = symbol.slice(0, -'USDT'.length);
     if (byBase.has(base)) continue;
-    const price = numberOf(row['lastPrice']);
-    const changePct24h = numberOf(row['priceChangePercent']);
-    if (price === undefined || changePct24h === undefined) continue;
     const volume24h = numberOf(row['quoteVolume']);
     byBase.set(base, { price, changePct24h, ...(volume24h === undefined ? {} : { volume24h }) });
   }
+  if (payload.length && !hasQuote) throw failure('upstream-error', 'Binance 24h ticker 缺少有效行情。');
   return [...byBase.entries()].map(([base, one]) => ({
     id: base,
     symbol: base,
@@ -116,9 +119,10 @@ export function createTopTickersDataset(
     },
     async read(ctx: DatasetReadContext): Promise<TopTickersPayload> {
       const rawLimit = ctx.params['limit'];
-      const limit = typeof rawLimit === 'number' && Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= MAX_LIMIT
-        ? rawLimit
-        : DEFAULT_LIMIT;
+      const limit = rawLimit === undefined ? DEFAULT_LIMIT : rawLimit;
+      if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+        throw failure('bad-args', `limit 需在 1–${MAX_LIMIT} 之间。`);
+      }
       const rawSort = ctx.params['sort'];
       if (rawSort !== undefined && rawSort !== 'gainers' && rawSort !== 'volume' && rawSort !== 'losers') {
         throw failure('bad-args', 'sort 只能是 gainers / losers / volume');

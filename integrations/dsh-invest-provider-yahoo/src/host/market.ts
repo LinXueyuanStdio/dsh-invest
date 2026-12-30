@@ -60,7 +60,7 @@ const usMovers: DatasetProvider = {
   async read({ port, params }) {
     const limit = params.limit ?? 10;
     if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 100) {
-      throw new Error('Expected a limit of 1–100');
+      throw Object.assign(new Error('Expected a limit of 1–100'), { code: 'bad-args' });
     }
     async function side(group: 'gainers' | 'losers') {
       const url = CHART_BASE + '/v1/finance/screener/predefined/saved?scrIds=day_' + group + '&count=' + limit + '&start=0';
@@ -81,7 +81,9 @@ const usMovers: DatasetProvider = {
       return rows;
     }
     const [up, down] = await Promise.allSettled([side('gainers'), side('losers')]);
-    if (up.status === 'rejected' && down.status === 'rejected') throw up.reason;
+    if (up.status === 'rejected' && down.status === 'rejected') {
+      throw classifyYahooError(down.reason) === 'rate-limited' ? down.reason : up.reason;
+    }
     return {
       gainers: up.status === 'fulfilled' ? up.value : [],
       losers: down.status === 'fulfilled' ? down.value : [],

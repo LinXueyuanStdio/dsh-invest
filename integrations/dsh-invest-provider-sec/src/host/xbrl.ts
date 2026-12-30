@@ -190,6 +190,8 @@ export function parseConcept(
     byEnd.set(date, value);
   }
 
+  // 明确的空数组是合法空值。非空报表必须至少有一条可读取的观测。
+  if (chosen.entries.length && !byEnd.size) return undefined;
   const points: XbrlPoint[] = [...byEnd.entries()]
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([date, value]) => ({ date, value }))

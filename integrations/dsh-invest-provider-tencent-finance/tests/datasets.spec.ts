@@ -488,6 +488,15 @@ describe('港美快照', () => {
     expect(payload.unavailable).toContain('00700');
   });
 
+  it('美股快照保留有效苹果报价，其余标记缺失', async () => {
+    const { port } = fakePort(() => ({ body: overseasLine('usAAPL', {
+      3: '11', 4: '10', 5: '10', 30: '2026/11/27 16:00:00', 31: '1', 32: '10', 33: '12', 34: '9',
+    }) }));
+    const payload = await read(providerOf(US_SNAPSHOT_DATASET), {}, port) as OverseasSnapshotPayload;
+    expect(payload.quotes).toMatchObject([{ id: 'aapl', price: 11, changePct: 10 }]);
+    expect(payload.unavailable).toHaveLength(14);
+  });
+
   it('美股快照：一行都解析不出 → upstream-error', async () => {
     const { port } = fakePort(() => ({ body: 'v_usAAPL="200~苹果~AAPL.OQ";' }));
     await expect(read(providerOf(US_SNAPSHOT_DATASET), {}, port))
@@ -739,6 +748,13 @@ it('ETF 份额按万份返回，行情日期与前一日净值独立，拒绝把
   });
 });
 
+it.each(['sz159915', 'sh000001'])('历史日线 %s 区分空表和全坏行', async symbol => {
+  const daily = (day: unknown[]) => fakePort(() => ({ body: { code: 0, data: { [symbol]: { day } } } })).port;
+  const provider = providerOf('tencent:etf-history');
+  await expect(read(provider, { symbol }, daily([]))).resolves.toMatchObject({ rows: [] });
+  await expect(read(provider, { symbol }, daily([['2026-01-01']]))).rejects.toMatchObject({ code: 'upstream-error' });
+});
+
 it('ETF 历史按上一交易日归属，过滤低换手和无成交，指数取收盘价', async () => {
   const day = [
     ['2026-12-18', 0, 3150, 0, 0, '60000', 0, 3],
@@ -794,6 +810,15 @@ it('指数分时保留同日昨收，不拼接跨日快照，不伪造均价', a
     series: [{ id: 'sse', venue: 'tencent', previousClose: 100, points: [{ time: '09:31', price: 101 }] }],
     unavailable: ['szse', 'chinext', 'star50'],
   });
+});
+
+it('多标的日线全部失败时保留限流信号，不能被第一个响应的空表掩盖', async () => {
+  const { port, urls } = fakePort(url => url.includes('sh510300')
+    ? { body: { code: 0, data: { sh510300: { qfqday: [] } } } }
+    : { body: {}, status: 429 });
+  await expect(read(providerOf('tencent:etf-closes'), { tickers: ['510300', '159915'] }, port))
+    .rejects.toMatchObject({ code: 'rate-limited' });
+  expect(urls).toHaveLength(2);
 });
 
 it('阶段收益只读匹配的日线，ETF 请求前复权，缺失的标的不顶替', async () => {

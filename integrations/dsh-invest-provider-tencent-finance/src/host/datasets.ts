@@ -777,6 +777,11 @@ async function latestMinutes(port: EgressPort, symbol: string) {
   return { points, date, snapshot };
 }
 
+function failedSeries(lines: readonly PromiseSettledResult<unknown>[]): never {
+  const errors = lines.filter(line => line.status === 'rejected');
+  throw (errors.find(line => classifyDatasetError(line.reason) === 'rate-limited') ?? errors[0]!).reason;
+}
+
 const indexTrends: DatasetProvider = {
   id: 'tencent:trends',
   title: { zh: '指数分时', en: 'Index intraday' },
@@ -795,7 +800,7 @@ const indexTrends: DatasetProvider = {
       return { id, previousClose, venue: 'tencent', points: points.map(p => ({ ...p, time: p.time.slice(-5) })) };
     }));
     const series = lines.flatMap(line => line.status === 'fulfilled' ? [line.value] : []);
-    if (!series.length) throw lines.find(line => line.status === 'rejected')!.reason;
+    if (!series.length) failedSeries(lines);
     return { series, unavailable: INDEX_CODES.filter((_, i) => lines[i]?.status === 'rejected').map(row => row.id) };
   },
 };
@@ -827,7 +832,7 @@ function closingPrices(kind: 'index' | 'etf'): DatasetProvider {
         return { ticker, points };
       }));
       const series = lines.flatMap(line => line.status === 'fulfilled' ? [line.value] : []);
-      if (!series.length) throw lines.find(line => line.status === 'rejected')!.reason;
+      if (!series.length) failedSeries(lines);
       return { series };
     },
   };
@@ -1099,6 +1104,7 @@ const etfHistory: DatasetProvider = {
     const node = recordOf(recordOf(recordOf(body)?.data)?.[symbol]);
     if (!Array.isArray(node?.day)) throw new DatasetError('upstream-error', '缺少 ETF 日线。');
     const rows = [];
+    let readable = false;
     let previous: string | undefined;
     for (const row of node.day) {
       if (!Array.isArray(row)) continue;
@@ -1107,6 +1113,7 @@ const etfHistory: DatasetProvider = {
       if (symbol.startsWith('sz15')) {
         const lots = numberOf(row[5]);
         const pct = numberOf(row[7]);
+        if (lots !== undefined && (lots === 0 || pct !== undefined)) readable = true;
         // 成交量为手，换手率为百分数。低于 1% 时仅舍入一项就可能超过 0.5% 相对误差。
         // 深市换手率的分母取上一交易日总份额，不能按自然日减一。
         if (previous && date > previous && lots && lots > 0 && pct && pct >= 1) {
@@ -1115,9 +1122,13 @@ const etfHistory: DatasetProvider = {
         previous = date;
       } else {
         const close = numberOf(row[2]);
-        if (close && close > 0) rows.push({ date, close });
+        if (close && close > 0) {
+          readable = true;
+          rows.push({ date, close });
+        }
       }
     }
+    if (node.day.length && !readable) throw new DatasetError('upstream-error', '没有有效的 ETF 或指数日线。');
     return { symbol, rows };
   },
 };

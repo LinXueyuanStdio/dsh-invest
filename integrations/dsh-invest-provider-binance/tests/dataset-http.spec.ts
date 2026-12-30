@@ -2,6 +2,44 @@ import { expect, it, vi } from 'vitest';
 import { createDatasetGate } from '../src/host/dataset-http.ts';
 import { usdmMarketDataset, usdmSettlements } from '../src/host/usdm-market.ts';
 
+it.each([true, false])('公开行情测试网=%s 逐类读取，资金费率非法窗口不出站', async testnet => {
+  const dataset = usdmMarketDataset(testnet);
+  const signal = new AbortController().signal;
+  const fetchJson = vi.fn(async (_url: string) => ({ status: 200, body: [] as unknown }));
+  const read = (params: Record<string, unknown>) => dataset.read({ params, port: { fetchJson }, signal });
+  const funding = { kind: 'funding', ticker: 'BTC/USDT:USDT', from: 0, to: 100, limit: 1 };
+  for (const params of [
+    { ...funding, from: 101 }, { ...funding, from: '1' }, { ...funding, to: -1 },
+    { ...funding, limit: 1001 }, { ...funding, limit: null }, { kind: 'marks', limit: 1 }, { kind: 'unknown' },
+  ]) await expect(read(params)).rejects.toMatchObject({ code: 'bad-args' });
+  expect(fetchJson).not.toHaveBeenCalled();
+  const symbol = 'BTCUSDT';
+  for (const [params, body, expected] of [
+    [funding, [{ symbol, fundingTime: 50, fundingRate: '-0.01' }], { items: [{ time: 50, rate: -0.01 }] }],
+    [{ kind: 'time' }, { serverTime: 50 }, { time: 50 }],
+    [{ kind: 'marks' }, [{ symbol, time: 50, markPrice: '3' }], { items: [{ ticker: symbol, price: 3 }] }],
+    [{ kind: 'fundingIntervals' }, [{ symbol, fundingIntervalHours: 8 }], { items: [{ intervalMs: 28_800_000 }] }],
+    [{ kind: 'instruments' }, { symbols: [] }, { items: [] }],
+  ] as const) {
+    fetchJson.mockResolvedValueOnce({ status: 200, body });
+    await expect(read(params)).resolves.toMatchObject(expected);
+    fetchJson.mockResolvedValueOnce({ status: 200, body: [{}] });
+    await expect(read(params)).rejects.toThrow();
+  }
+  expect(fetchJson.mock.calls[0]![0]).toContain('symbol=BTCUSDT&limit=1&startTime=0&endTime=100');
+  await expect(read(funding)).resolves.toMatchObject({ items: [] });
+});
+
+it('资金费率结算只留最新值，真实空表可读，全坏行拒绝', async () => {
+  const read = (body: unknown) => usdmSettlements.read({
+    params: {}, signal: new AbortController().signal, port: { fetchJson: async () => ({ status: 200, body }) },
+  });
+  const row = { symbol: 'BTCUSDT', fundingTime: 10, fundingRate: '0' };
+  await expect(read([row, { ...row, fundingTime: 5 }])).resolves.toMatchObject({ rates: { BTCUSDT: { time: 10, rate: 0 } } });
+  await expect(read([])).resolves.toMatchObject({ rates: {} });
+  await expect(read([{}])).rejects.toThrow();
+});
+
 it.each([
   { status: 429, body: {}, ms: 30_000 },
   { status: 418, body: {}, ms: 120_000 },

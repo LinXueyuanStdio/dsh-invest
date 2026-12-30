@@ -76,6 +76,7 @@ function stitch(older: readonly TencentTick[], head: TencentTick): readonly Tenc
  * @param symbol - 腾讯 symbol。
  * @param limit - 最多返回多少笔（取**最近**的那些）。
  * @param reader - 逐笔读取面（测试注入）。
+ * @param signal - 读取结束时停止后续翻页。
  * @returns 载荷。
  */
 export async function readDayTicks(
@@ -83,7 +84,9 @@ export async function readDayTicks(
   symbol: string,
   limit: number,
   reader: TencentTickReader = tencentTickReader,
+  signal?: AbortSignal,
 ): Promise<TicksPayload> {
+  signal?.throwIfAborted();
   const latest = await reader.readLatest(ports, symbol);
   if (latest === undefined) throw new DatasetError('upstream-error', `腾讯逐笔 ${symbol} 没有响应`);
   if (latest.ticks.length === 0) {
@@ -97,6 +100,7 @@ export async function readDayTicks(
   while (!complete && pages < TICKS_MAX_PAGES) {
     const head = rows[0];
     if (head === undefined) break;
+    signal?.throwIfAborted();
     const older = await reader.readBefore(ports, symbol, firstSeq + TICKS_OVERLAP);
     pages += 1;
     if (older === undefined || older.ticks.length === 0) break;
@@ -152,7 +156,7 @@ export function ticksProvider(options: { readonly reader?: TencentTickReader } =
         now: Date.now,
         warn: () => {},
       };
-      return readDayTicks(ports, symbol, limit, reader);
+      return readDayTicks(ports, symbol, limit, reader, ctx.signal);
     },
   };
 }

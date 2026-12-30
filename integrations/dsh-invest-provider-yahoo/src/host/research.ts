@@ -32,7 +32,9 @@ async function results(ctx: DatasetReadContext, path: string, key: 'timeseries' 
   const data = record(body) ? body[key] : undefined;
   if (!record(data) || data.error || !Array.isArray(data.result)) throw new Error('Invalid Yahoo ' + key);
   const rows: unknown[] = data.result;
-  return rows.filter(record);
+  const objects = rows.filter(record);
+  if (rows.length && !objects.length) throw new YahooError('Invalid Yahoo ' + key + ' rows', 'upstream-error');
+  return objects;
 }
 
 interface Report {
@@ -131,7 +133,7 @@ export const trending: DatasetProvider = {
       seen.add(symbol);
       items.push({ rank: index + 1, symbol });
     }
-    if (!items.length) throw new YahooError('No Yahoo trending symbols', 'not-covered');
+    if (!items.length) throw new YahooError('No Yahoo trending symbols', list.quotes.length ? 'upstream-error' : 'not-covered');
     const timestamp = numberOf(list.jobTimestamp);
     const generatedAt = timestamp && timestamp >= 1e12 && timestamp < 1e13 ? timestamp : null;
     return { region: region.toUpperCase(), generatedAt, items };

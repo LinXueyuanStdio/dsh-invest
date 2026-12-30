@@ -148,6 +148,14 @@ describe('参数校验', () => {
 });
 
 describe('read', () => {
+  it('保留空单位序列，拒绝非空但日期或数值全坏的单位序列', async () => {
+    const params = { symbol: 'AAPL', concept: 'NetIncomeLoss' };
+    const empty = xbrl({ conceptBody: { units: { USD: [] } } });
+    await expect(empty.provider.read(readContext(params, empty.fetchJson))).resolves.toMatchObject({ points: [] });
+    const bad = xbrl({ conceptBody: { units: { USD: [{ val: 1 }, { end: '2026-01-01' }] } } });
+    await expect(bad.provider.read(readContext(params, bad.fetchJson))).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('ticker → CIK → companyconcept；解析出 tag/label/unit 与尾部点', async () => {
     const { provider, calls, fetchJson } = xbrl();
     const payload = await provider.read(readContext({ symbol: 'AAPL', concept: 'NetIncomeLoss' }, fetchJson)) as unknown as XbrlPayload;

@@ -40,6 +40,15 @@ const FIXTURE = [
 ];
 
 describe('binance:top-tickers', () => {
+  it('区分空表、无目标交易对与全坏行，行数越界不出站', async () => {
+    const fake = portOf([]);
+    await expect(read({ limit: 0 }, fake.port)).rejects.toMatchObject({ code: 'bad-args' });
+    expect(fake.calls).toHaveLength(0);
+    await expect(read({}, fake.port)).resolves.toEqual({ rows: [] });
+    await expect(read({}, portOf([FIXTURE[1]]).port)).resolves.toEqual({ rows: [] });
+    await expect(read({}, portOf([{ symbol: 'BTCUSDT' }]).port)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('过滤 USDT 对、按涨幅排序、同一币种只留一行', async () => {
     const fake = portOf(FIXTURE);
     const payload = await read({ limit: 50, sort: 'gainers' }, fake.port) as {

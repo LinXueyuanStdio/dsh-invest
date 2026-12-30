@@ -78,6 +78,14 @@ it('不发非法、已取消或滚动资产负债表查询，区分无覆盖、�
   await expect(trending.read(context({}, { finance: { error: { code: 'Forbidden' }, result: [] } }))).rejects.toThrow();
 });
 
+it('空热搜属于无覆盖，非空但缺少标的、财报行不是对象属于上游错误', async () => {
+  const list = (quotes: unknown[]) => context({}, { finance: { result: [{ quotes }] } });
+  await expect(trending.read(list([]))).rejects.toMatchObject({ kind: 'not-covered' });
+  await expect(trending.read(list([{}]))).rejects.toMatchObject({ kind: 'upstream-error' });
+  const invalid = context({ symbol: 'AAPL' }, { timeseries: { result: [null, 42] } });
+  await expect(financials.read(invalid)).rejects.toMatchObject({ kind: 'upstream-error' });
+});
+
 it('印度股票代码内的 & 保留在代码内，不能成为第二个参数', async () => {
   const symbol = 'M&M.NS';
   const ctx = context({ symbol }, { timeseries: { result: [series('annualNetIncome', [point(1)], symbol)] } });

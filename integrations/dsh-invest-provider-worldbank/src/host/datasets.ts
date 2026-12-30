@@ -21,7 +21,7 @@
  * @module dsh-invest-provider-worldbank/host/datasets
  */
 
-import type { DatasetProvider, EgressPort } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import * as XLSX from 'dsh-invest-shared';
 import {
   CACHE_TTL_MS,
@@ -59,6 +59,20 @@ export class DatasetError extends Error {
     this.name = 'DatasetError';
     this.code = code;
   }
+}
+
+/** 续页和回退也共用当前读取的取消信号。 */
+export function fetchFor(ctx: DatasetReadContext, fetch = ctx.port.fetchJson): EgressPort['fetchJson'] {
+  return async (url, init) => {
+    ctx.signal.throwIfAborted();
+    return fetch(url, init);
+  };
+}
+
+/** 出站闸门已经拒绝或调用方已取消时，不再下载备用文件或改写错误。 */
+export function preserveStop(error: unknown): void {
+  if (error instanceof Error && error.name === 'AbortError') throw error;
+  if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'rate-limited') throw error;
 }
 
 /** 诊断消息里的异常文本。 */
@@ -244,11 +258,13 @@ const XLSX_LINK = /https?:\/\/[^\s"'<>\\]*CMO-Historical-Data-Monthly\.xlsx/i;
 export async function discoverXlsxUrl(fetch: EgressPort['fetchJson']): Promise<string> {
   try {
     const response = await fetch(PAGE_URL, { headers: { 'user-agent': USER_AGENT } });
+    if (response.status === 429) throw new DatasetError('rate-limited', 'World Bank 限流（HTTP 429），请稍后再读。');
     if (response.status >= 200 && response.status < 300 && typeof response.body === 'string') {
       const match = XLSX_LINK.exec(response.body);
       if (match !== null) return match[0];
     }
-  } catch {
+  } catch (error) {
+    preserveStop(error);
     // 页面读不到就走常量：这里不吞掉下游的失败语义。
   }
   return XLSX_FALLBACK_URL;
@@ -266,6 +282,7 @@ async function fetchBytes(fetch: EgressPort['fetchJson'], url: string): Promise<
   try {
     response = await fetch(url, { binary: true, headers: { 'user-agent': USER_AGENT } });
   } catch (error) {
+    preserveStop(error);
     throw new DatasetError('upstream-error', `Pink Sheet 文件请求失败：${messageOf(error)}`);
   }
   if (response.status === 429) {
@@ -436,7 +453,7 @@ export function worldbankDatasets(
     },
     async read(ctx) {
       const params = paramsOf(ctx.params);
-      const egress = options.fetch ?? ctx.port.fetchJson;
+      const egress = fetchFor(ctx, options.fetch);
       const url = await discoverXlsxUrl(egress);
       // 一次 read 只下载一次 xlsx：解析全在内存里，过滤与裁剪都不回上游。
       const bytes = await fetchBytes(egress, url);

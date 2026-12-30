@@ -26,6 +26,16 @@ function tickerOf(row: Record<string, unknown>) {
   return ticker;
 }
 
+function invalidQuery(): never {
+  throw Object.assign(new Error('Invalid Binance market query'), { code: 'bad-args' });
+}
+
+function timestamp(value: unknown) {
+  if (value === undefined) return;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) invalidQuery();
+  return value;
+}
+
 /** Actual settlements, not the estimated rate on the mark-price stream. */
 export const usdmSettlements: DatasetProvider = {
   id: 'binance:usdm-settlements',
@@ -61,6 +71,7 @@ async function readPage(origin: string, { params: query, port }: DatasetReadCont
   const get = (endpoint: string, params?: Record<string, string>) =>
     readJson(port, origin + '/fapi/v1/' + endpoint + (params ? '?' + new URLSearchParams(params).toString() : ''));
   const kind = query['kind'];
+  if (kind !== 'funding' && Object.keys(query).length !== 1) invalidQuery();
   switch (kind) {
     case 'time':
       return { kind, time: numberOf(record(await get('time'))['serverTime']) };
@@ -88,20 +99,25 @@ async function readPage(origin: string, { params: query, port }: DatasetReadCont
       })) };
     case 'funding': {
       const ticker = query['ticker'];
-      const limit = query['limit'] ?? 500;
-      if (typeof ticker !== 'string' || !ticker.trim() || typeof limit !== 'number' ||
-        !Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('invalid funding window');
+      const limit = query['limit'] === undefined ? 500 : query['limit'];
+      const from = timestamp(query['from']);
+      const to = timestamp(query['to']);
+      if (Object.keys(query).some(key => !['kind', 'ticker', 'from', 'to', 'limit'].includes(key))
+        || typeof ticker !== 'string' || !ticker.trim() || ticker.length > 128
+        || typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 1000
+        || (from !== undefined && to !== undefined && from > to)) invalidQuery();
       const symbol = upstreamTickerOf({ ticker, market: LINEAR_MARKET });
+      if (!symbol) invalidQuery();
       const params = {
         symbol, limit: String(limit),
-        ...(query['from'] === undefined ? {} : { startTime: String(query['from']) }),
-        ...(query['to'] === undefined ? {} : { endTime: String(query['to']) }),
+        ...(from === undefined ? {} : { startTime: String(from) }),
+        ...(to === undefined ? {} : { endTime: String(to) }),
       };
       return { kind, items: rows(await get('fundingRate', params)).map(record).map(row => {
         if (tickerOf(row) !== symbol) throw new Error('unexpected funding symbol');
         return { time: numberOf(row['fundingTime']), rate: numberOf(row['fundingRate']) };
       }) };
     }
-    default: throw new Error('unsupported market dataset query');
+    default: return invalidQuery();
   }
 }

@@ -146,6 +146,39 @@ it('行情场景按各自标的读取，当日窗口才允许使用窗口前收�
   await expect(read('yahoo:futures', 'ABC')).rejects.toThrow();
 });
 
+it.each(marketDatasets.filter(d => d.id !== 'yahoo:us-movers'))('$id 只接收匹配标的且有昨收的报价', async dataset => {
+  const read = (mode: 'ok' | 'empty' | 'broken') => dataset.read({
+    params: {}, signal: new AbortController().signal, port: { async fetchJson(url) {
+      const symbol = new URL(url).searchParams.get('symbols')!.split(',')[0]!;
+      const meta = { symbol, currency: 'USD', gmtoffset: 0, regularMarketTime: 1704067200,
+        regularMarketPrice: 11, chartPreviousClose: mode === 'ok' ? 10 : null };
+      const result = mode === 'empty' ? [] : [{ symbol, response: [{ meta }] }];
+      return { status: 200, body: { spark: { result } } };
+    } },
+  });
+  const quote = { price: 11, previousClose: 10 };
+  await expect(read('ok')).resolves.toMatchObject(dataset.id.includes('cross-asset') ? quote : { quotes: [quote] });
+  for (const mode of ['empty', 'broken'] as const) {
+    await expect(read(mode)).rejects.toMatchObject({ kind: 'upstream-error' });
+  }
+});
+
+it('美股榜非法行数不出站，两侧全失败时保留限流分类', async () => {
+  const dataset = marketDatasets.find(d => d.id === 'yahoo:us-movers')!;
+  let calls = 0;
+  const read = (limit: number) => dataset.read({
+    params: { limit }, signal: new AbortController().signal, port: { async fetchJson(url) {
+      calls++;
+      return { status: url.includes('day_losers') ? 429 : 200, body: {} };
+    } },
+  });
+  await expect(read(101)).rejects.toMatchObject({ code: 'bad-args' });
+  expect(calls).toBe(0);
+  const error = await read(10).catch((cause: unknown) => cause);
+  expect(dataset.classifyError?.(error)).toBe('rate-limited');
+  expect(calls).toBe(2);
+});
+
 it('美股涨跌榜过滤缺价行，保留单边结果', async () => {
   const dataset = marketDatasets.find(d => d.id === 'yahoo:us-movers')!;
   const result = await dataset.read({
