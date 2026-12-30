@@ -13,7 +13,7 @@
 | 通用按需 | 280 | 可按 ID 诊断、由宿主插件读取、由用户在画布中配置。没有找到专用的预设消费方 |
 | 可选按需 | 1 | [yahoo:finance-news](dsh-invest-provider-yahoo/src/index.ts) 仅在 `DSH_INVEST_YAHOO_PRIVATE_RSS=1` 时注册。遵守[来源标注与私人阅读限制](dsh-invest-provider-yahoo/src/host/rss.ts) |
 
-对 9 个专用路径，按已确认的用途验收宿主动作、聚合逻辑或订阅权限。D5–D8 的独立页面验收不适用。其余 281 个分布在 36 个包，保留“未验证”，由消费方明确是否需要专用页面。通用入口的可达性不能证明产品已有对应功能，也不排除仓库外的使用者。
+对 9 个专用路径，按已确认的用途验收宿主动作、聚合逻辑或订阅权限。D5–D8 的独立页面验收不适用。其余 281 个分布在 36 个包，按需读取与订阅已测。未找到固定页面，独立场景和固定页面项按现有用途记为不适用。通用入口的可达性不能证明产品已有对应功能，也不排除仓库外的使用者。
 
 ## 通用入口怎样使用
 
@@ -37,6 +37,8 @@
 CSV 的“复用说明”另列已核实的同源实现及使用限制。例如同花顺报价与历史行情直接调用[价格端点](dsh-invest-provider-ths/src/host/prices.ts)，腾讯逐笔流和 dataset 复用[逐笔读取器](dsh-invest-provider-tencent-finance/src/host/orderbook-stream.ts)。这些调用没有通过对应的 dataset ID。核心的[数据源说明](../packages/dsh-invest/src/client/provider-catalog.ts) 中提到的 `tencent:ticks`、`sina:adjust-factor` 也只是文案。
 
 ## 离线复核
+
+本轮 [SQLite 与 Chrome 回放](../scripts/tools/dataset-replay.mjs)读取更新后的总表，逐项验证 290 个按需入口的快照恢复。Massive 的 7 个合约与货币示例已跟随总表更正。下列路由和画布测试来自上轮，使用的是隔离读端。
 
 - 在真实注册表上加载 51 个提供 dataset 的包及行情、首页、日历、世界和产业链。按 `binding.source` 排除已绑定项，另查场景的 `accept`、`order`、首页卡片、跨包字面量、动态读取点、动作注册与 CLI 转发。只在隔离进程开启可选 RSS。核对两项 `publicDataset` 映射与一项 `strategyPublic` 声明。
 - 按 CSV 每行的离线参数，保留声明并将 `read` 替换为返回当前 ID 和参数的函数。逐项检查目录可见、回环 GET 与宿主读取返回原值，再经画布 `normalizeSubscription` 和 `resolveSubscription`、[Mux 规划器](../packages/dsh-invest/src/host/mux/kinds/dataset.ts)、Hub、Reader 订阅并退订。三条路径各 290 项通过，分别命中无工作区、宿主工作区、画布工作区。未注册 ID 的 GET 返回 404，画布解析无结果。

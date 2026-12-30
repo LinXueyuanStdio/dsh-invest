@@ -185,7 +185,7 @@ lixinger:index-profile,lixinger,通用按需,通用按需 · 诊断读取、宿�
 massive:balance-sheets,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""AAPL"",""limit"":5}",通过,通过,通过
 massive:cash-flow-statements,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""AAPL"",""limit"":5}",通过,通过,通过
 massive:condition-codes,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
-massive:crypto-last-trade,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""from"":""2026-06-01"",""to"":""2026-06-08""}",通过,通过,通过
+massive:crypto-last-trade,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""from"":""BTC"",""to"":""USD""}",通过,通过,通过
 massive:crypto-movers,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
 massive:crypto-trades,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""X:BTCUSD""}",通过,通过,通过
 massive:dividends,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
@@ -196,12 +196,12 @@ massive:futures-contracts,massive,通用按需,通用按需 · 诊断读取、�
 massive:futures-exchanges,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
 massive:futures-market-status,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
 massive:futures-products,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
-massive:futures-quotes,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""AAPL"",""from"":""2026-06-01"",""to"":""2026-06-08"",""limit"":5}",通过,通过,通过
+massive:futures-quotes,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""GCZ6"",""from"":""2026-06-01"",""to"":""2026-06-08"",""limit"":5}",通过,通过,通过
 massive:futures-schedules,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
 massive:futures-snapshot,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
-massive:futures-trades,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""AAPL"",""from"":""2026-06-01"",""to"":""2026-06-08"",""limit"":5}",通过,通过,通过
-massive:fx-conversion,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""from"":""2026-06-01"",""to"":""2026-06-08""}",通过,通过,通过
-massive:fx-last-quote,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""from"":""2026-06-01"",""to"":""2026-06-08""}",通过,通过,通过
+massive:futures-trades,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""GCZ6"",""from"":""2026-06-01"",""to"":""2026-06-08"",""limit"":5}",通过,通过,通过
+massive:fx-conversion,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""from"":""EUR"",""to"":""USD""}",通过,通过,通过
+massive:fx-last-quote,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""from"":""EUR"",""to"":""USD""}",通过,通过,通过
 massive:fx-movers,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
 massive:fx-quotes,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""C:EURUSD""}",通过,通过,通过
 massive:income-statements,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""AAPL"",""limit"":5}",通过,通过,通过
@@ -212,8 +212,8 @@ massive:macd,massive,通用按需,通用按需 · 诊断读取、宿主 API、�
 massive:market-holidays,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
 massive:market-status,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
 massive:option-chain,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,instrument:option-chain,"{""underlying"":""AAPL"",""limit"":5}",通过,通过,通过
-massive:option-contract,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""AAPL""}",通过,通过,通过
-massive:option-contract-snapshot,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""underlying"":""AAPL"",""ticker"":""AAPL""}",通过,通过,通过
+massive:option-contract,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""ticker"":""O:SPY280121C00750000""}",通过,通过,通过
+massive:option-contract-snapshot,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,"{""underlying"":""SPY"",""ticker"":""O:SPY280121C00750000""}",通过,通过,通过
 massive:option-contracts,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,market:option-contracts,{},通过,通过,通过
 massive:option-exposure,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
 massive:option-exposure-by-expiration,massive,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,,,,{},通过,通过,通过
