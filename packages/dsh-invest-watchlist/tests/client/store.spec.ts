@@ -908,6 +908,19 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
 });
 
 describe('写', () => {
+  it('切换分组记录浏览后立即导入，使用上一笔提交返回的版本', async () => {
+    const { store, state } = makeStore();
+    await store.refresh();
+    const base = state.document.revision;
+    const view = store.patch((doc) => ({
+      groups: doc.groups.map((group) => ({ ...group, views: { '2026-12-30': 1 } })),
+    }));
+    const added = store.add([{ venue: 'cn', ticker: '1', groupId: 'g' }]);
+    expect(await Promise.all([view, added])).toEqual([true, true]);
+    expect(state.writeCalls.map((body) => body['baseRevision'])).toEqual([base, base + 1]);
+    store.dispose();
+  });
+
   it('add/remove/move/pin/setView/patch/replace 都带 baseRevision', async () => {
     const { store, state } = makeStore();
     store.setVisible(true);

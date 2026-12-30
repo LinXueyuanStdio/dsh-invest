@@ -1,5 +1,5 @@
 /**
- * 表格设置弹层(列 / 外观 / 工具栏 / 分组)。
+ * 表格设置弹层(列 / 行情卡片 / 外观 / 工具栏 / 分组)。
  *
  * 沿用 TradingView 的 Table settings:左侧是分区,右侧是能直接看到结果的控件。
  * 列显隐与顺序写回 `view`;密度写回 host 偏好;图标/工具栏是本地呈现偏好。
@@ -11,7 +11,9 @@ import {
   Fragment,
   createElement,
   useId,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactElement,
 } from 'react';
@@ -20,8 +22,6 @@ import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import type {
   WatchlistAiColumn,
-  WatchlistDocument,
-  WatchlistGroup,
   WatchlistView,
 } from 'dsh-invest/client/service';
 import {
@@ -43,6 +43,8 @@ import {
 } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
 import { groupNameTaken } from '../group-ops.ts';
+import { moveTo, useRowReorder } from '../reorder.ts';
+import { GroupManager, type GroupManagerData } from './group-manager.tsx';
 import { categoryOfColumn, type ColumnCategory } from '../column-category.ts';
 import { byOrderThenName } from '../query.ts';
 import type { WatchlistSettings, WatchlistSettingsStore } from '../settings.ts';
@@ -98,7 +100,7 @@ export interface TableSettingsProps {
   readonly t: Translate;
   readonly columns: readonly ResolvedColumn[];
   readonly view: WatchlistView | undefined;
-  readonly document: WatchlistDocument | undefined;
+  readonly groupManager: GroupManagerData;
   /**
    * 宿主偏好(密度在这里)。
    *
@@ -138,13 +140,6 @@ export interface TableSettingsProps {
   readonly onSetView: (view: WatchlistView) => void;
   readonly onResetColumns: () => void;
   readonly onCreateGroup: (name: string) => void;
-  /**
-   * 分组排序:参数是**显示顺序**的分组 id。
-   *
-   * 这里不自己写文档:权威是表面手里的当前文档,面板只报告「用户把顺序拨成了
-   * 这样」。未知 id、重复 id 与没有任何变化的顺序都由表面消化掉。
-   */
-  readonly onReorderGroups: (ids: readonly string[]) => void;
   /** AI 列设置面;缺席时列页不出现 AI 入口。 */
   readonly ai?: AiSettingsProps;
   /** 从列菜单进来时直接打开这一列的 AI 编辑器。 */
@@ -183,39 +178,20 @@ function categoryLabel(t: Translate, category: string): string {
   return t(keys[category] ?? 'tableSettings.catOther');
 }
 
-/**
- * 把 `id` 挪到 `to`(越界夹回两端)。
- *
- * 工具栏排序与分组排序共用这一条:两处各写一遍的话,「越界夹回」与「原地不动就
- * 不写」总有一处会漏,而漏掉后者的表现是一次空拖动也产生一次写入。
- * @param ids - 当前顺序。
- * @param id - 要挪的项。
- * @param to - 目标下标(越界夹回两端)。
- * @returns 新顺序;`id` 不在列表里或落点没变时 `undefined`(调用方据此不写)。
- */
-function moveTo<T>(ids: readonly T[], id: T, to: number): T[] | undefined {
-  const from = ids.indexOf(id);
-  if (from < 0) return undefined;
-  const target = Math.max(0, Math.min(ids.length - 1, to));
-  if (target === from) return undefined;
-  const next = [...ids];
-  next.splice(from, 1);
-  next.splice(target, 0, id);
-  return next;
-}
-
 function CardSettings({ t, cards, change, add }: {
   t: Translate;
   cards: readonly QuoteCard[];
   change: (next: readonly QuoteCard[]) => void;
   add: () => void;
 }): ReactElement {
-  const [drag, setDrag] = useState<string | null>(null);
-  const hint = useId();
   const move = (card: QuoteCard, to: number): void => {
     const next = moveTo(cards, card, to);
     if (next) change(next);
   };
+  const { drag, hintId, rowProps } = useRowReorder((key, to) => {
+    const source = cards.find((one) => instrumentRefKey(one) === key);
+    if (source) move(source, to);
+  });
   return (
     <div className="dsh-invest-watchlist-card-settings">
       <div className="dsh-invest-watchlist-settings-heading has-action">
@@ -244,25 +220,7 @@ function CardSettings({ t, cards, change, add }: {
               return (
                 <div key={key} role="listitem" data-ticker={card.ticker}
                   className={`dsh-invest-watchlist-settings-watchlist is-draggable${drag === key ? ' is-dragging' : ''}`}
-                  tabIndex={0} draggable aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" aria-describedby={hint}
-                  onDragStart={(event) => {
-                    setDrag(key);
-                    event.dataTransfer.effectAllowed = 'move';
-                    event.dataTransfer.setData('text/plain', card.ticker);
-                  }}
-                  onDragEnd={() => setDrag(null)}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    const source = cards.find((one) => instrumentRefKey(one) === drag);
-                    if (source) move(source, index);
-                    setDrag(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
-                    event.preventDefault();
-                    move(card, index + (event.key === 'ArrowUp' ? -1 : 1));
-                  }}>
+                  {...rowProps(key, index, card.ticker)}>
                   <span className="dsh-invest-watchlist-settings-grip" aria-hidden="true">⠿</span>
                   <label>
                     <input type="checkbox" checked={!card.hidden} aria-label={name}
@@ -282,7 +240,7 @@ function CardSettings({ t, cards, change, add }: {
             })}
           </div>
         )}
-        <p id={hint} className="dsh-invest-watchlist-settings-hint">
+        <p id={hintId} className="dsh-invest-watchlist-settings-hint">
           {t(cards.some((card) => !card.hidden) ? 'tableSettings.dragHint' : 'cards.empty')}
         </p>
       </section>
@@ -332,13 +290,12 @@ function Preview(props: { t: Translate; columns: readonly ResolvedColumn[] }): R
 /** 设置弹层。 */
 export function TableSettings(props: TableSettingsProps): ReactElement {
   const [tab, setTab] = useState<Tab>('columns');
+  const tabsRef = useRef<HTMLDivElement>(null);
   const [pickingCards, setPickingCards] = useState(false);
   const [q, setQ] = useState('');
   const [groupDraft, setGroupDraft] = useState('');
-  const groupDraftTaken = groupDraft.trim() !== '' && groupNameTaken(
-    [...(props.document?.groups ?? [])],
-    groupDraft,
-  );
+  const { groups, items } = props.groupManager;
+  const groupDraftTaken = groupNameTaken(groups, groupDraft);
   const [dragId, setDragId] = useState<string | null>(null);
   /** 正在编辑的 AI 列;`{}` 表示新建。 */
   const [aiEditor, setAiEditor] = useState<{ readonly column?: WatchlistAiColumn } | null>(() => {
@@ -349,16 +306,27 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   });
   /** 正在查看运行状态的 AI 列。 */
   const [aiRun, setAiRun] = useState<{ readonly column: WatchlistAiColumn } | null>(null);
+  // 竖排导航收成横向页签时，让末尾的自选分组仍在视口里。
+  const showNav = !pickingCards && aiEditor === null && aiRun === null;
+  useLayoutEffect(() => {
+    const tabs = tabsRef.current;
+    if (!tabs || !showNav) return;
+    const reveal = (): void => {
+      if (tabs.scrollWidth <= tabs.clientWidth) return;
+      tabs.querySelector<HTMLElement>('.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(tabs);
+    return () => observer.disconnect();
+  }, [showNav, tab]);
   const [aiDirty, setAiDirty] = useState(false);
   const [aiConfirm, setAiConfirm] = useState(false);
   /** 正在拖的工具栏键(拖动排序的源)。 */
   const [hotbarDrag, setHotbarDrag] = useState<HotbarKey | null>(null);
-  /** 正在拖的分组 id(拖动排序的源)。 */
-  const [groupDrag, setGroupDrag] = useState<string | null>(null);
   /** 拖动/快捷键说明的锚点:可重排行用 aria-describedby 指回它。 */
   const dragHintId = useId();
-  /** 分组行的说明锚点(分组面板与工具栏面板不同屏,不能共用同一条说明)。 */
-  const groupHintId = useId();
   const { t } = props;
   const aiById = useMemo(
     () => new Map((props.ai?.columns ?? []).map((column) => [aiContributionId(column.id), column])),
@@ -524,76 +492,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const move = (column: ResolvedColumn, delta: -1 | 1): void => {
     props.onSetView(moveColumn(props.view, props.columns, column.contribution.id, delta));
   };
-  /**
-   * 分组列表按 order/名字排:与分组下拉、分组树同一判据。
-   *
-   * 排序拖动算出来的 id 顺序就是这个显示顺序;写回时 order 会被重写成下标,
-   * 所以「看到的顺序」与「存下来的顺序」是同一件事。
-   */
-  const groups = useMemo(
-    () => [...(props.document?.groups ?? [])].sort(byOrderThenName),
-    [props.document],
-  );
-  const countOf = (groupId: string): number =>
-    props.document?.items.filter((item) => item.groupId === groupId).length ?? 0;
-
-  /**
-   * 把一个分组挪到 `to` 位置(拖动与 Alt+↑/↓ 共用这一条写入路径)。
-   * @param id - 分组 id。
-   * @param to - 目标下标(越界夹回两端)。
-   */
-  const moveGroup = (id: string, to: number): void => {
-    const ids = moveTo(groups.map((group) => group.id), id, to);
-    if (ids !== undefined) props.onReorderGroups(ids);
-  };
-
-  /** 拖动落点:把正在拖的分组插到目标分组的位置。 */
-  const dropGroupOn = (target: string): void => {
-    if (groupDrag === null || groupDrag === target) return;
-    moveGroup(groupDrag, groups.findIndex((group) => group.id === target));
-    setGroupDrag(null);
-  };
-
-  /**
-   * 一行分组:可拖、可 Alt+↑/↓。
-   *
-   * 行是 focusable 的 div(`role="listitem"` 在 `role="list"` 里),不是 button:
-   * 键位改的是**列表顺序**,button 的读屏语义会让人以为它会触发一个动作。
-   */
-  const groupRow = (group: WatchlistGroup): ReactElement => createElement('div', {
-    key: group.id,
-    role: 'listitem',
-    className: `dsh-invest-watchlist-settings-watchlist is-draggable${groupDrag === group.id ? ' is-dragging' : ''}`,
-    'data-group-id': group.id,
-    tabIndex: 0,
-    draggable: true,
-    title: t('tableSettings.dragHint'),
-    'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
-    'aria-describedby': groupHintId,
-    onDragStart: (event: { dataTransfer: DataTransfer | null | undefined }) => {
-      setGroupDrag(group.id);
-      // Firefox 只有在 dragstart 里写过数据时才真的开始拖(与工具栏排序同一条坑)。
-      if (event.dataTransfer != null) {
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', group.id);
-      }
-    },
-    onDragEnd: () => setGroupDrag(null),
-    onDragOver: (event: { preventDefault(): void }) => event.preventDefault(),
-    onDrop: (event: { preventDefault(): void }) => {
-      event.preventDefault();
-      dropGroupOn(group.id);
-    },
-    onKeyDown: (event: { key: string; altKey: boolean; preventDefault(): void }) => {
-      if (!event.altKey) return;
-      const index = groups.findIndex((one) => one.id === group.id);
-      if (event.key === 'ArrowUp') { event.preventDefault(); moveGroup(group.id, index - 1); }
-      if (event.key === 'ArrowDown') { event.preventDefault(); moveGroup(group.id, index + 1); }
-    },
-  },
-  createElement('span', { className: 'dsh-invest-watchlist-settings-grip', 'aria-hidden': 'true' }, '⠿'),
-  createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, group.name),
-  createElement('span', { className: 'dsh-invest-watchlist-settings-count' }, String(countOf(group.id))));
+  const openGroups = useMemo(() => [...groups].sort(byOrderThenName), [groups]);
 
   /*
    * 品牌名与分区按钮分两层:宽屏是「标题 + 竖排列表」,窄屏(容器查询)把它们
@@ -601,7 +500,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
    */
   const nav = createElement('div', { className: 'dsh-invest-watchlist-settings-nav' },
     createElement('div', { className: 'dsh-invest-watchlist-settings-brand' }, t('tableSettings.title')),
-    createElement('div', { className: 'dsh-invest-watchlist-settings-tabs' },
+    createElement('div', { className: 'dsh-invest-watchlist-settings-tabs', ref: tabsRef },
       ...[
         ['columns', t('tableSettings.columns')],
         ['cards', t('tableSettings.cards')],
@@ -954,11 +853,11 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
         className: 'dsh-invest-watchlist-settings-hint',
       }, t('tableSettings.dragHint'))));
 
-  const watchlistsPane = createElement('div', null,
+  const watchlistsPane = createElement('div', { className: 'dsh-invest-watchlist-group-settings' },
     createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
       createElement('div', null,
         createElement('h3', null, t('tableSettings.watchlists')),
-        createElement('span', null, t('tableSettings.watchlistsHint'))),
+        createElement('span', null, t('group.manageSubtitle', { n: groups.length, m: items.length }))),
       /*
        * 两个导入入口并列,而且**名字分开**:JSON 那份是整份替换(会覆盖现有自选),
        * TradingView 那份是追加。把标题写成同一个词会让「覆盖」和「追加」看起来
@@ -1019,19 +918,10 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
             props.onTablePrefs({ openGroupId: event.target.value }),
         },
         createElement('option', { value: '' }, t('tableSettings.opensFirstAll')),
-        ...groups.map((group) => createElement('option', {
+        ...openGroups.map((group) => createElement('option', {
           key: group.id,
           value: group.id,
         }, group.name)))),
-      createElement('div', {
-        role: 'list',
-        className: 'dsh-invest-watchlist-settings-watchlists',
-        'aria-label': t('tableSettings.watchlists'),
-      }, ...groups.map(groupRow)),
-      createElement('p', {
-        id: groupHintId,
-        className: 'dsh-invest-watchlist-settings-hint',
-      }, t('tableSettings.dragHint')),
       createElement('div', { className: 'dsh-invest-watchlist-settings-new-group' },
         createElement('input', {
           className: 'dsh-invest-watchlist-settings-search',
@@ -1046,7 +936,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           type: 'button',
           className: 'dsh-invest-watchlist-button',
           'data-testid': 'settings-create-group',
-          disabled: groupDraftTaken,
+          disabled: !groupDraft.trim() || groupDraftTaken,
           onClick: () => {
             const name = groupDraft.trim();
             if (name === '' || groupNameTaken(groups, name)) return;
@@ -1059,7 +949,8 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           className: 'dsh-invest-watchlist-settings-hint is-error',
           role: 'alert',
         }, t('group.nameTaken'))
-        : null));
+        : null),
+    createElement(GroupManager, { ...props.groupManager, variant: 'embedded' }));
 
   const aiEditorPane = aiEditor === null || props.ai === undefined ? null : createElement(AiColumnEditor, {
     t,
@@ -1109,7 +1000,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     className: `dsh-invest-watchlist-settings-frame${aiEditor === null && aiRun === null ? '' : ' is-editing'}`,
     'data-testid': 'table-settings',
   },
-  aiEditor === null && aiRun === null ? nav : null,
+  showNav ? nav : null,
   createElement('div', {
     className: 'dsh-invest-watchlist-settings-body',
     'data-testid': aiEditor !== null

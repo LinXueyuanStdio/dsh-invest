@@ -37,7 +37,8 @@ import type {
   WatchlistQuote,
 } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
-import { quoteKeyOf } from '../query.ts';
+import { byOrderThenName, quoteKeyOf } from '../query.ts';
+import { moveTo, useRowReorder } from '../reorder.ts';
 import { formatSigned } from '../grid.ts';
 import { GROUP_COLORS, GROUP_COLOR_HEX } from '../group-colors.ts';
 import { groupChangeOf, copyText, markdownOf } from '../group-share.ts';
@@ -66,8 +67,8 @@ function clampWords(text: string, max = 60): string {
   return words.slice(0, max).join(' ');
 }
 
-/** 管理分组浮层。 */
-export interface GroupManagerProps {
+/** 独立弹窗与表格设置共用同一份文档和写入入口。 */
+export interface GroupManagerData {
   readonly groups: readonly WatchlistGroup[];
   readonly items: readonly WatchlistItem[];
   readonly quotes: ReadonlyMap<string, WatchlistQuote>;
@@ -87,11 +88,16 @@ export interface GroupManagerProps {
   } | undefined) => void;
   readonly onDeleted?: (groupId: string) => void;
   readonly onNotify: (message: string) => void;
-  readonly onClose: () => void;
+  readonly onReorderGroups: (ids: readonly string[]) => void;
 }
 
+export type GroupManagerProps = GroupManagerData & (
+  | { readonly variant: 'embedded' }
+  | { readonly variant?: 'dialog'; readonly onClose: () => void }
+);
+
 export function GroupManager(props: GroupManagerProps): ReactElement {
-  const { groups, items, quotes, t, locale, onPatch, onNotify, onClose } = props;
+  const { groups, items, quotes, t, locale, onPatch, onNotify } = props;
   const now = props.now ?? Date.now();
   const [sortMode, setSortMode] = useState<'manual' | 'auto'>('manual');
   const [editing, setEditing] = useState<string | null>(null);
@@ -171,39 +177,52 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
   };
 
   const imageGroup = imageId === null ? undefined : groups.find((one) => one.id === imageId);
-  const ordered = [...groups].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  const ordered = useMemo(() => [...groups].sort(byOrderThenName), [groups]);
+  const counts = useMemo(() => {
+    const result = new Map<string, number>();
+    for (const item of items) result.set(item.groupId, (result.get(item.groupId) ?? 0) + 1);
+    return result;
+  }, [items]);
+  const { drag, hintId, rowProps } = useRowReorder((id, to) => {
+    const ids = moveTo(ordered.map((group) => group.id), id, to);
+    if (ids) props.onReorderGroups(ids);
+  });
 
-  return (
-    <Modal open headless title={t('group.manageTitle')} onClose={onClose} className="dsh-invest-watchlist-manager-modal">
+  const content = (
+    <>
       <div className="dsh-invest-watchlist-manager" data-testid="group-manager">
-        <div className="dsh-invest-watchlist-manager-head">
+        {props.variant !== 'embedded' && <div className="dsh-invest-watchlist-manager-head">
           <div>
             <h2>{t('group.manageTitle')}</h2>
             <p>{t('group.manageSubtitle', { n: groups.length, m: items.length })}</p>
           </div>
-          <button data-modal-autofocus type="button" className="dsh-invest-watchlist-icon-button" data-testid="group-manager-close" onClick={onClose} aria-label={t('group.close')} title={t('group.close')}>
+          <button data-modal-autofocus type="button" className="dsh-invest-watchlist-icon-button" data-testid="group-manager-close" onClick={props.onClose} aria-label={t('group.close')} title={t('group.close')}>
             <X size={16} strokeWidth={1.8} aria-hidden="true" />
           </button>
-        </div>
+        </div>}
         <div className="dsh-invest-watchlist-manager-tools">
-          <button type="button" className={`dsh-invest-watchlist-manager-sort${sortMode === 'manual' ? ' is-active' : ''}`} onClick={() => setSortMode('manual')}>
+          <button type="button" aria-pressed={sortMode === 'manual'} className={`dsh-invest-watchlist-manager-sort${sortMode === 'manual' ? ' is-active' : ''}`} onClick={() => setSortMode('manual')}>
             <SlidersHorizontal size={14} aria-hidden="true" />{t('group.sortManual')}
           </button>
-          <button type="button" className={`dsh-invest-watchlist-manager-sort${sortMode === 'auto' ? ' is-active' : ''}`} onClick={autoSort} title={t('group.sortAutoHint')}>
+          <button type="button" aria-pressed={sortMode === 'auto'} className={`dsh-invest-watchlist-manager-sort${sortMode === 'auto' ? ' is-active' : ''}`} onClick={autoSort} title={t('group.sortAutoHint')}>
             <ArrowDown size={14} aria-hidden="true" />{t('group.sortAuto')}
           </button>
         </div>
-        <div className="dsh-invest-watchlist-manager-list">
+        <div className="dsh-invest-watchlist-manager-list" role="list" aria-label={t('group.manageTitle')}>
           {ordered.length === 0 ? <div className="dsh-invest-watchlist-detail-empty">{t('group.empty')}</div> : null}
-          {ordered.map((group) => {
+          {ordered.map((group, index) => {
             const days = browseDaysOf(group);
+            const count = counts.get(group.id) ?? 0;
             const today = todayViewsOf(group, now);
             const change = groupChangeOf(group.id, groups, items, allQuotes);
             const siblings = siblingsOf(group);
             const at = siblings.findIndex((one) => one.id === group.id);
             const depth = group.parentId === null ? 0 : 1;
             return (
-              <div className="dsh-invest-watchlist-manager-row" key={group.id} data-testid={`group-manager-row-${group.id}`} style={{ paddingLeft: 16 + depth * 18 }}>
+              <div className={`dsh-invest-watchlist-manager-row${drag === group.id ? ' is-dragging' : ''}`}
+                key={group.id} data-testid={`group-manager-row-${group.id}`} data-group-id={group.id}
+                role="listitem" style={{ paddingLeft: 16 + depth * 18 }}
+                {...(sortMode === 'manual' && editing !== group.id ? rowProps(group.id, index) : {})}>
                 <div className="dsh-invest-watchlist-manager-main">
                   <div className="dsh-invest-watchlist-manager-title">
                     <span className="dsh-invest-watchlist-manager-dot" style={{ background: GROUP_COLOR_HEX[group.color ?? 'accent'] }} />
@@ -214,6 +233,7 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
                     </span>
                   </div>
                   <div className="dsh-invest-watchlist-manager-meta">
+                    <span>{t(count === 1 ? 'group.countOne' : 'group.count', { n: count })}</span>
                     <span>{t('group.views', { n: days })}</span>
                     <span>{t('group.todayViews', { n: today })}</span>
                     {group.description === undefined || group.description === ''
@@ -249,6 +269,7 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
                         style={{ backgroundColor: GROUP_COLOR_HEX[color.id] }}
                         title={locale === 'en' ? color.en : color.zh}
                         aria-label={locale === 'en' ? color.en : color.zh}
+                        aria-pressed={(group.color ?? 'accent') === color.id}
                         onClick={() => update(group.id, { color: color.id })}
                       >
                         {(group.color ?? 'accent') === color.id ? <Check size={10} aria-hidden="true" /> : null}
@@ -297,6 +318,9 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
             );
           })}
         </div>
+        {sortMode === 'manual' && (
+          <p id={hintId} className="dsh-invest-watchlist-manager-hint">{t('tableSettings.dragHint')}</p>
+        )}
       </div>
       {imageGroup === undefined ? null : (
         <GroupShareImage
@@ -310,6 +334,11 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
           onClose={() => setImageId(null)}
         />
       )}
+    </>
+  );
+  return props.variant === 'embedded' ? content : (
+    <Modal open headless title={t('group.manageTitle')} onClose={props.onClose} className="dsh-invest-watchlist-manager-modal">
+      {content}
     </Modal>
   );
 }

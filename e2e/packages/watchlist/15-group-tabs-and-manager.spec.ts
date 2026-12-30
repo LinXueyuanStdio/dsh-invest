@@ -95,6 +95,43 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await expect(manager).toHaveCount(0);
   });
 
+  test('表格设置内直接管理分组，分享返回后仍能编辑，独立弹窗同步显示', async ({ page }, testInfo) => {
+    const panel = surface(page);
+    await panel.getByTestId('table-settings-button').click();
+    await page.getByTestId('settings-tab-watchlists').click();
+    const pane = page.getByTestId('settings-pane-watchlists');
+    const manager = pane.getByTestId('group-manager');
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(manager).toContainText(/动态|Dynamic/);
+    await expect(manager).toContainText(/天浏览|days viewed/);
+    await expect(manager.getByTestId('group-manager-close')).toHaveCount(0);
+    await expect(pane.getByTestId('settings-open-group')).toBeVisible();
+    await expect(pane.getByTestId('settings-create-group')).toBeVisible();
+    const row = manager.getByTestId('group-manager-row-g-core');
+    await row.getByRole('button', { name: /绿|Green/ }).click();
+    await expect(row.getByRole('button', { name: /绿|Green/ })).toHaveAttribute('aria-pressed', 'true');
+    await row.getByTestId('group-share-g-core').click();
+    await page.getByRole('menuitem', { name: /分享图片|Share image/ }).click();
+    await expect(page.getByTestId('group-share-image').locator('canvas')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('group-share-image')).toHaveCount(0);
+    await row.getByRole('button', { name: /描述|Description/ }).click();
+    await row.getByRole('textbox').fill('长期跟踪');
+    await row.getByRole('button', { name: /保存|Save/ }).click();
+    await expect(row).toContainText('长期跟踪');
+    await page.getByTestId('table-settings').screenshot({ path: testInfo.outputPath('group-settings.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('settings-tab-watchlists')).toBeInViewport({ ratio: 0.95 });
+    await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('group-settings-mobile.png') });
+    await pane.getByTestId('settings-close').click();
+    await panel.getByTestId('group-manage').click();
+    const standalone = page.getByTestId('group-manager-row-g-core');
+    await expect(standalone).toContainText('长期跟踪');
+    await expect(standalone.getByRole('button', { name: /绿|Green/ })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('group-manager-close').click();
+  });
+
   test('加号跟随最后一组，齿轮打开偏好设置', async ({ page }) => {
     const row = surface(page).getByTestId('group-tabs');
     const tabs = row.getByRole('tablist');

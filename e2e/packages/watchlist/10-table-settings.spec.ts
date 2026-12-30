@@ -100,7 +100,7 @@ async function columnRowIds(page: Page): Promise<string[]> {
 
 /** 设置里分组行的 id 顺序（= 显示顺序）。 */
 async function groupRowIds(page: Page): Promise<string[]> {
-  return dialogOf(page).locator('.dsh-invest-watchlist-settings-watchlist')
+  return dialogOf(page).locator('.dsh-invest-watchlist-manager-row')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-group-id') ?? ''));
 }
 
@@ -343,7 +343,7 @@ test.describe('US-10 表格设置与自选分组', () => {
     // 用现有表单新建分组。
     await dialog.getByTestId('settings-new-group-name').fill(GROUP_NAME);
     await dialog.getByTestId('settings-create-group').click();
-    const groupRow = dialog.locator('.dsh-invest-watchlist-settings-watchlist')
+    const groupRow = dialog.locator('.dsh-invest-watchlist-manager-row')
       .filter({ hasText: GROUP_NAME });
     await expect(groupRow).toHaveCount(1, { timeout: 15_000 });
     const groupId = (await groupRow.getAttribute('data-group-id')) ?? '';
@@ -403,8 +403,8 @@ test.describe('US-10 表格设置与自选分组', () => {
     const orderBefore = await groupRowIds(page);
     expect(orderBefore).toContain(groupId);
     expect(orderBefore[0]).not.toBe(groupId);
-    const draggedGroup = dialog.locator(`.dsh-invest-watchlist-settings-watchlist[data-group-id="${groupId}"]`);
-    const firstGroup = dialog.locator('.dsh-invest-watchlist-settings-watchlist').first();
+    const draggedGroup = dialog.locator(`.dsh-invest-watchlist-manager-row[data-group-id="${groupId}"]`);
+    const firstGroup = dialog.locator('.dsh-invest-watchlist-manager-row').first();
     await expect(draggedGroup).toBeVisible();
     await draggedGroup.dragTo(firstGroup);
     await expect.poll(async () => (await groupRowIds(page))[0]).toBe(groupId);

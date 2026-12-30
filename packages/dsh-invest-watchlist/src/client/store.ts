@@ -939,10 +939,10 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
    * @param body - ops/patch/document 之一。
    * @returns 是否成功。
    */
-  const write = async (
+  const writeNow = async (
     build: (document: WatchlistDocument) => WriteBody | undefined,
   ): Promise<boolean> => {
-    if (snapshot.document === undefined) return false;
+    if (disposed || snapshot.document === undefined) return false;
     if (!hydrated) {
       // 等待期间界面上要看得见:这次点击在等首读,不是在发呆。
       commit({ refreshing: true });
@@ -983,6 +983,15 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       error: undefined,
     });
     return true;
+  };
+
+  // 切组写浏览次数后可能马上导入或改色。等前一笔返回后再取当前文档和版本，
+  // 其他窗口造成的版本冲突仍交给调用方处理，不自动重放。
+  let writeTail = Promise.resolve();
+  const write = (build: (document: WatchlistDocument) => WriteBody | undefined): Promise<boolean> => {
+    const result = writeTail.then(() => writeNow(build));
+    writeTail = result.then(() => {}, () => {});
+    return result;
   };
 
   return {

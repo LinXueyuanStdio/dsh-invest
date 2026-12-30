@@ -265,7 +265,7 @@ import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { createWatchlistResources } from '../resources.ts';
 import { DynamicGroupDialog, type DynamicGroupDialogProps, type DynamicGroupInitial } from './dynamic-group-dialog.tsx';
 import { GroupDialog } from './group-dialog.tsx';
-import { GroupManager } from './group-manager.tsx';
+import { GroupManager, type GroupManagerData } from './group-manager.tsx';
 import { GroupTabStrip } from './group-tabs.tsx';
 import {
   GROUP_COLOR_ACTION_PREFIX,
@@ -3368,6 +3368,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     });
 
 
+  const groupManager: GroupManagerData = {
+    groups,
+    items: document?.items ?? [],
+    quotes: state.quotes,
+    t,
+    locale,
+    loadQuotes: loadQuotesFor,
+    onPatch: (patch) => { void store.patch(patch); },
+    onDeleted: (id: string) => { if (viewGroupIds(groups, id).has(groupId)) setGroupId(GROUP_ALL); },
+    onNotify: (message) => { notify(message); },
+    onReorderGroups: reorderGroups,
+  };
+
   return createElement('div', {
     ref: rootRefCallback,
     className: `dsh-invest-watchlist-root${presentationClasses}`
@@ -3379,15 +3392,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   },
   managerOpen
     ? createElement(GroupManager, {
-      groups,
-      items: document?.items ?? [],
-      quotes: state.quotes,
-      t,
-      locale,
-      loadQuotes: loadQuotesFor,
-      onPatch: (patch) => { void store.patch(patch); },
-      onDeleted: (id: string) => { if (viewGroupIds(groups, id).has(groupId)) setGroupId(GROUP_ALL); },
-      onNotify: (message) => { notify(message); },
+      ...groupManager,
       onClose: () => { setManagerOpen(false); },
     })
     : null,
@@ -3706,7 +3711,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       t,
       columns,
       view,
-      document,
+      groupManager,
       prefs,
       settings: props.settings,
       tablePrefs,
@@ -3747,7 +3752,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         onRefreshCell: refreshAiCell,
         lookup: membershipLookup,
       },
-      onReorderGroups: reorderGroups,
       ...(settingsAiColumnId === undefined ? {} : { initialAiColumnId: settingsAiColumnId }),
       onClose: () => {
         setSettingsOpen(false);

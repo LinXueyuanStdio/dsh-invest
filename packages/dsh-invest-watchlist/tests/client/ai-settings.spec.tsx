@@ -62,7 +62,10 @@ function render(overrides: {
       t={t}
       columns={columns}
       view={undefined}
-      document={DOCUMENT as never}
+      groupManager={{
+        groups: DOCUMENT.groups, items: DOCUMENT.items, t, locale: 'en', quotes: new Map(),
+        onPatch: vi.fn(), onNotify: vi.fn(), onReorderGroups: vi.fn(),
+      }}
       prefs={{ ...DEFAULT_PREFS, status: 'ready', writable: true }}
       settings={{ subscribe: () => () => {}, getSnapshot: () => ({ ...DEFAULT_PREFS, status: 'ready', writable: true }), attach: () => () => {}, set: vi.fn() }}
       tablePrefs={DEFAULT_TABLE_PREFS}
@@ -73,7 +76,6 @@ function render(overrides: {
       onSetView={vi.fn()}
       onResetColumns={vi.fn()}
       onCreateGroup={vi.fn()}
-      onReorderGroups={vi.fn()}
       ai={{
         groupId: 'g',
         columns: overrides.columns ?? [COLUMN],

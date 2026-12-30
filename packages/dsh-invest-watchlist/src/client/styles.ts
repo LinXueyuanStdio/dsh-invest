@@ -1707,7 +1707,8 @@ const CSS = `
   outline-offset: -1px;
 }
 
-.dsh-invest-watchlist-card-settings .dsh-invest-watchlist-settings-heading {
+.dsh-invest-watchlist-card-settings .dsh-invest-watchlist-settings-heading,
+.dsh-invest-watchlist-group-settings .dsh-invest-watchlist-settings-heading {
   padding-right: 36px;
 }
 
@@ -1769,13 +1770,30 @@ const CSS = `
   outline-offset: -1px;
 }
 
-.dsh-invest-watchlist-settings-count {
-  flex: none;
-  color: var(--wl-text-mute);
-  font-variant-numeric: tabular-nums;
+.dsh-invest-watchlist-group-settings .dsh-invest-watchlist-settings-actions {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.dsh-invest-watchlist-group-settings .dsh-invest-watchlist-settings-section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+  margin: 16px 0 12px;
+}
+
+.dsh-invest-watchlist-group-settings .dsh-invest-watchlist-settings-field {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
 }
 
 .dsh-invest-watchlist-settings-select {
+  flex: 1;
+  min-width: 0;
   height: 30px;
   padding: 0 8px;
   color: var(--wl-text);
@@ -1788,12 +1806,34 @@ const CSS = `
 
 .dsh-invest-watchlist-settings-new-group {
   display: flex;
+  flex: 1 1 260px;
   gap: 8px;
-  margin-top: 12px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .dsh-invest-watchlist-settings-new-group .dsh-invest-watchlist-settings-search {
+  min-width: 0;
   margin: 0;
+}
+
+.dsh-invest-watchlist-settings-new-group .dsh-invest-watchlist-button {
+  font-size: 12px;
+}
+
+.dsh-invest-watchlist-group-settings .dsh-invest-watchlist-settings-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* 嵌入时由表格设置正文统一滚动，末行的操作也能完整展开。 */
+.dsh-invest-watchlist-group-settings .dsh-invest-watchlist-manager {
+  border: 1px solid var(--wl-border);
+  border-radius: 8px;
+}
+
+.dsh-invest-watchlist-group-settings .dsh-invest-watchlist-manager-list {
+  overflow: visible;
 }
 
 /* 本地呈现开关 */
@@ -2611,6 +2651,27 @@ const CSS = `
 
 .dsh-invest-watchlist-manager-row:last-child {
   border-bottom: 0;
+}
+
+.dsh-invest-watchlist-manager-row[draggable="true"] {
+  cursor: grab;
+}
+
+.dsh-invest-watchlist-manager-row.is-dragging {
+  opacity: 0.55;
+}
+
+.dsh-invest-watchlist-manager-row:focus-visible {
+  outline: 1px solid var(--wl-accent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-watchlist-manager-hint {
+  margin: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--wl-border);
+  color: var(--wl-text-mute);
+  font-size: 11px;
 }
 
 .dsh-invest-watchlist-manager-main {

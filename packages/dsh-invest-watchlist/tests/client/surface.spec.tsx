@@ -4336,7 +4336,7 @@ function orderingDocument(): WatchlistDocument {
 
 /** 设置面板里的分组行(顺序就是显示顺序)。 */
 function groupRows(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>('.dsh-invest-watchlist-settings-watchlist')];
+  return [...document.querySelectorAll<HTMLElement>('[data-testid="settings-pane-watchlists"] [data-group-id]')];
 }
 
 /** 设置面板里某个分组的那一行。 */
@@ -4451,6 +4451,36 @@ describe('自选分组:导航浮层切组', () => {
 });
 
 describe('自选分组:设置面板', () => {
+  it('在设置中直接改色、编辑描述、按浏览天数排序和确认删除', async () => {
+    const doc = baseDocument();
+    const fake = makeFetch({
+      ...doc,
+      groups: [doc.groups[0]!, { ...doc.groups[1]!, views: { '2026-01-01': 2 } }],
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await openSettingsTab(view, 'tableSettings.watchlists');
+    const manager = document.querySelector('[data-testid="settings-pane-watchlists"] [data-testid="group-manager"]')!;
+    expect(manager.querySelector('[role="dialog"], [data-testid="group-manager-close"]')).toBeNull();
+    expect(manager.textContent).toContain(DICT_EN['group.todayChange']);
+    expect(manager.querySelector('[data-testid="group-share-g1"]')).not.toBeNull();
+    await click(groupRow('g1')?.querySelector('button[aria-label="Green"]'));
+    expect(lastPatchBody(fake)?.groups?.find((group) => group.id === 'g1')?.color).toBe('green');
+    await click(groupRow('g1')?.querySelector(`button[aria-label="${DICT_EN['group.description']}"]`));
+    await typeInto(groupRow('g1')!.querySelector('input')!, '长期跟踪');
+    await click(groupRow('g1')?.querySelector('.dsh-invest-watchlist-manager-primary'));
+    expect(lastPatchBody(fake)?.groups?.find((group) => group.id === 'g1')?.description).toBe('长期跟踪');
+    await click([...manager.querySelectorAll('button')].find((button) => button.textContent === DICT_EN['group.sortAuto']));
+    expect(groupRowIds()).toEqual(['g2', 'g1']);
+    expect(groupRow('g1')?.draggable).toBe(false);
+    await click(groupRow('g2')?.querySelector(`button[aria-label="${DICT_EN['group.delete']}"]`));
+    expect(groupRowIds()).toHaveLength(2);
+    await click(groupRow('g2')?.querySelector('.dsh-invest-watchlist-manager-confirm button'));
+    expect(groupRowIds()).toEqual(['g1']);
+    expect(lastPatchBody(fake)?.items?.some((item) => item.groupId === 'g2')).toBe(false);
+    view.unmount();
+  });
+
   it('「首先打开」下拉绑定 openGroupId,也可以选回全部;分组计数不变', async () => {
     makeFetch(baseDocument());
     const { view } = render();
