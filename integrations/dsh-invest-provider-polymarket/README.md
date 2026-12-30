@@ -41,11 +41,22 @@ CCXT 4.5.90 **确实**支持 Polymarket，而且是两条线：
 `gamma-api.polymarket.com`（元数据）、`clob.polymarket.com`（盘口 / 下单）、
 `data-api.polymarket.com`（概率序列 / live 持仓），出站全部经宿主注入的出站面（代理 / 并发闸 / 计量 / 超时）。
 
+## 活跃市场数据集
+
+在已启用 `dsh-invest` 的环境中运行 `dsh plugin --profile web add dsh-invest-provider-polymarket`，
+重启宿主。只读访问活跃市场无需交易凭据。在本机用
+`GET /dsh-invest/datasets/polymarket:predictions` 检查数据，或在行情页查看
+`market:prediction-polymarket` 场景的实际来源是否为 `polymarket:predictions`。
+
+这个 dataset 不需要参数。它从 Gamma 按 24 小时成交额排序的市场列表读取第一页，按市场 ID 去重。
+每条 `rows` 记录包含市场问题 `question` 和有有效报价的 `outcomes`，价格范围为 0–1。
+首个结果可带一日价格变化 `delta`。没有可展示的市场时，`rows` 为空数组。
+最短轮询间隔为 60 秒，这是插件的刷新设置，上游配额与延迟仍需单独核实。
+
 ## 市场家族
 
 预测市场是核心的独立市场家族：`family: 'prediction'`（非合约）+ `assetClass: 'prediction'`。
-它不是伪装的现货 —— outcome 没有交易对、没有复权、没有保证金；身份与概率语义见
-[`docs/architecture/21-prediction-venues.md`](../../docs/architecture/21-prediction-venues.md)。
+每个 outcome 对应市场中的一种结果，用市场 ID 和结果序号标识。价格按概率表示，无需复权。
 
 ## 标的写法
 
@@ -197,8 +208,6 @@ Polymarket 的抵押品是 pUSD（6 位小数，1 pUSD = 1 USD）。
 - 不接组合订单、条件单、GTD、额度检查、链上仓位拆分/合并/赎回；预算与风控仍由核心的
   风控规则与 order gate 负责。
 - 没有真实网络下单/批准测试。所有单测都离线（mock fetch + 固定向量），不碰真钱。
-- 仓库的 `docs/architecture/21-prediction-venues.md` 里「execution 只有 paper」的描述
-  写于本次之前；代码以 `src/shared/manifest.ts` 为准。
 
 ## 验证
 

@@ -12,7 +12,8 @@
 
 把**中国外汇交易中心（中国货币网）的资金面与汇率数据**注册进核心 `dsh-invest` 的数据面。
 
-装上它，宿主多出两个可订阅的 dataset：
+在已启用 `dsh-invest` 的环境中运行 `dsh plugin --profile web add dsh-invest-provider-chinamoney`，
+重启宿主后即可使用以下三个 dataset，均无需 API Key。
 
 ```text
 dataset:  chinamoney:repo-fixing     FR（全市场）/ FDR（银银间）回购定盘利率，一天一行、三个期限
@@ -20,7 +21,9 @@ dataset:  chinamoney:ccpr            人民币汇率中间价，最新一期、2
 dataset:  chinamoney:shibor          上海银行间同业拆放利率，最新一期、8 个期限
 ```
 
-卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
+本机可通过 `GET /dsh-invest/datasets/chinamoney:ccpr` 检查最新人民币中间价，核对返回数据中的
+`date`、`time` 与 `rows`。选装「世界」应用后，页面通过 `world:fx` 场景订阅该接口。
+回购定盘利率和 SHIBOR 也可将路径末尾换成对应 ID 进行诊断。
 
 ## 中间价（`chinamoney:ccpr`）
 
@@ -36,7 +39,7 @@ dataset:  chinamoney:shibor          上海银行间同业拆放利率，最新�
 每行 `{ term, ratePct, changeBp? }` —— `changeBp` 取上游 `shibIdUpDownNum`（带符号基点）。
 没有参数。
 
-## 它接什么
+## 回购定盘利率（`chinamoney:repo-fixing`）
 
 中国货币网「数据」栏目按日发布的**静态 CSV**（不是 API，也不是网页抓取）：
 
@@ -53,14 +56,14 @@ dataset:  chinamoney:shibor          上海银行间同业拆放利率，最新�
 - 请求带 `Referer: https://www.chinamoney.com.cn/chinese/bkfrr/`（栏目页），
   文件就挂在这个栏目下。
 
-## 参数
+### 参数
 
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `kind` | 否 | `FR`（全市场，缺省）/ `FDR`（银银间）。大小写不敏感；其它值是 `bad-args`。 |
-| `limit` | 否 | 最近几个交易日，1–2000，缺省 250。正好是 FDR 一年的行数。 |
+| `limit` | 否 | 最近几个交易日，1–2000，缺省 250。实际返回行数受文件覆盖范围限制。 |
 
-## 载荷
+### 载荷
 
 ```json
 {
@@ -72,12 +75,12 @@ dataset:  chinamoney:shibor          上海银行间同业拆放利率，最新�
 }
 ```
 
-- `rows` 按日期**升序**；`limit` 取的是最近的 N 个交易日（从文件尾部截）。
+- `rows` 按日期**升序**排列后，取最后 `limit` 个交易日。
 - 三个期限的键是 `r001` / `r007` / `r014`；上游没有表头，列序就是
   第 7 / 8 / 9 列。
 - 数值不四舍五入：FDR 实测有 `1.3745` 这样的四位小数。
 
-## 校验与失败分类
+### 校验与失败分类
 
 上游是机器生成的文件，**形状变化必须报错**，不能按原列序硬解：
 
@@ -92,11 +95,10 @@ dataset:  chinamoney:shibor          上海银行间同业拆放利率，最新�
 
 ## 限流与许可
 
-- 轮询下限与读缓存都是 **6 小时**（日频数据一天只更新一次）。
-- 一次读取只打一个文件（约 8–23 KB），没有批量回填。
+- 三个 dataset 的轮询下限与读缓存均为 **6 小时**。这是插件的本地设置，上游请求配额仍待核实。
+- 一次读取只请求一个文件，没有批量回填。
 - 上游是官网公开数据栏目直链、无鉴权；本包按需读取、界面标注来源、不转载原始文件。
 
 ## 与图表的关系
 
-这里只有**按日的横截面序列**。把某个期限画成 K 线需要周期轴，属于 venue 的 history 面；
-本包不注册 venue（判据见调研文档 §5.9 与 §12）。
+本包只注册数据集。回购定盘利率提供日度序列，中间价和 SHIBOR 提供最新快照，均未注册图表行情源。
