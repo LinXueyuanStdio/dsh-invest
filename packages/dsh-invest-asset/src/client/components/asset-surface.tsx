@@ -17,10 +17,10 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
+import { TabList } from 'dsh-invest-ui-primitives';
 import { Play, RefreshCw, Wallet } from 'lucide-react';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import type { LiveSessionApi, LiveSessionOwner, LiveSessionTakeoverReason } from '../live-session-api.ts';
@@ -655,38 +655,13 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     setExpanded((old) => ({ ...old, [slice]: expandedId === id ? null : id }));
   }, [expandedId, slice]);
 
-  const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, id: AssetSlice): void => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
-    event.preventDefault();
-    const next: AssetSlice = event.key === 'Home'
-      ? 'account'
-      : event.key === 'End'
-        ? 'strategy'
-        : id === 'account' ? 'strategy' : 'account';
-    chooseSlice(next);
-    document.getElementById(`${baseId}-tab-${next}`)?.focus();
-  };
-
-  const tab = (id: AssetSlice): ReactElement => {
-    const selected = slice === id;
-    const count = loaded ? sliceViews(views, id).length : undefined;
-    return (
-      <button
-        type="button"
-        role="tab"
-        id={`${baseId}-tab-${id}`}
-        aria-selected={selected}
-        aria-controls={`${baseId}-panel`}
-        tabIndex={selected ? 0 : -1}
-        className="dsh-invest-asset-tab"
-        onClick={() => { chooseSlice(id); }}
-        onKeyDown={(event) => { onTabKeyDown(event, id); }}
-      >
-        {t(id === 'account' ? 'asset.slice.account' : 'asset.slice.strategy')}
-        {count === undefined ? null : <span className="dsh-invest-asset-tab-count">{count}</span>}
-      </button>
-    );
-  };
+  const slices = (['account', 'strategy'] as const).map((id) => ({
+    value: id,
+    label: <>
+      {t(id === 'account' ? 'asset.slice.account' : 'asset.slice.strategy')}
+      {loaded ? <span className="dsh-invest-asset-tab-count">{sliceViews(views, id).length}</span> : null}
+    </>,
+  }));
 
   /*
    * 刷新中不换文案,否则状态行每隔几秒消失一次、下面的内容跟着跳。
@@ -830,10 +805,16 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         </div>
       </header>
 
-      <div className="dsh-invest-asset-tabs" role="tablist" aria-label={t('asset.slices.label')}>
-        {tab('account')}
-        {tab('strategy')}
-      </div>
+      <TabList
+        className="dsh-invest-asset-tabs"
+        variant="underline"
+        label={t('asset.slices.label')}
+        items={slices}
+        value={slice}
+        onValueChange={(value) => { chooseSlice(value as AssetSlice); }}
+        idOf={(id) => `${baseId}-tab-${id}`}
+        panelIdOf={() => `${baseId}-panel`}
+      />
 
       {live.error === undefined || live.errorFrom === 'open' ? null : (
         <div className="dsh-invest-asset-note" role="status" data-testid="asset-live-error">{live.error}</div>

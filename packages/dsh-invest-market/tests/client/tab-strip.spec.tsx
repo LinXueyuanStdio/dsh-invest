@@ -104,11 +104,11 @@ describe('MarketTabStrip', () => {
   it('切页后把当前项滚进可视区（最近距离，不滚整页）', async () => {
     mounted = mount(strip('global', vi.fn()));
     const tabs = mounted.queryAll('[role="tab"]') as HTMLElement[];
-    const reveal = vi.fn();
-    tabs[3]!.scrollIntoView = reveal;
+    const list = mounted.query('[role="tablist"]') as HTMLElement;
+    list.getBoundingClientRect = () => new DOMRect(10, 50, 240, 40);
+    tabs[3]!.getBoundingClientRect = () => new DOMRect(230, 50, 90, 40);
     mounted.rerender(strip('us', vi.fn()));
     await flush();
-    expect(reveal).toHaveBeenCalledTimes(1);
-    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    expect(list.scrollLeft).toBe(70);
   });
 });

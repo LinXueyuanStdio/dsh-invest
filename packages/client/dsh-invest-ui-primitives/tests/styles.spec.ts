@@ -2,6 +2,30 @@ import { describe, expect, it } from 'vitest';
 import { UI_PRIMITIVES_CSS, UI_PRIMITIVES_STYLE_ID, ensureUiPrimitivesStyles } from '../src/styles.ts';
 
 describe('UI primitives stylesheet', () => {
+  it('keeps styles until the last independent consumer leaves', () => {
+    const first = ensureUiPrimitivesStyles(document);
+    const second = ensureUiPrimitivesStyles(document);
+    first();
+    first();
+    expect(document.getElementById(UI_PRIMITIVES_STYLE_ID)).not.toBeNull();
+    second();
+    expect(document.getElementById(UI_PRIMITIVES_STYLE_ID)).toBeNull();
+  });
+
+  it('owns horizontal paging, scroll containment and reduced motion', () => {
+    expect(UI_PRIMITIVES_CSS).toMatch(/\.dsh-invest-ui-tablist\s*\{[^}]*overflow-x:\s*auto/);
+    expect(UI_PRIMITIVES_CSS).toMatch(/\.dsh-invest-ui-swipe-pager-viewport\s*\{[^}]*flex:\s*1 0 auto[^}]*touch-action:\s*pan-y[^}]*overflow:\s*clip/);
+    expect(UI_PRIMITIVES_CSS).toMatch(/\.dsh-invest-ui-swipe-pager-track\s*\{[^}]*display:\s*flex[^}]*touch-action:\s*pan-y/);
+    expect(UI_PRIMITIVES_CSS).not.toMatch(/\.dsh-invest-ui-swipe-pager-track\s*\{[^}]*overflow-x:\s*auto/);
+    expect(UI_PRIMITIVES_CSS).toMatch(/track\[data-instant='true'\]\s*\{[^}]*transition:\s*none/);
+    const reduced = UI_PRIMITIVES_CSS.indexOf('@media (prefers-reduced-motion: reduce)');
+    expect(reduced).toBeGreaterThan(UI_PRIMITIVES_CSS.lastIndexOf('transition: transform'));
+    expect(UI_PRIMITIVES_CSS.slice(reduced)).toMatch(/pager-viewport,[^}]*pager-track,[^}]*transition:\s*none/);
+    expect(UI_PRIMITIVES_CSS).toMatch(/trigger\[aria-selected='true'\]::after/);
+    expect(UI_PRIMITIVES_CSS).toMatch(/@media \(pointer: coarse\)\s*\{[^}]*tablist-trigger[^}]*min-height: 44px/);
+    expect(UI_PRIMITIVES_CSS).not.toMatch(/var\(--dsw-[\w-]+\)/);
+  });
+
   it('never branches on viewport width', () => {
     expect(UI_PRIMITIVES_CSS).not.toMatch(/@media[^{]*\((?:max|min)-width/);
   });
@@ -47,6 +71,16 @@ describe('UI primitives stylesheet', () => {
     expect(document.getElementById(UI_PRIMITIVES_STYLE_ID)).toBe(first);
     dispose();
     expect(document.getElementById(UI_PRIMITIVES_STYLE_ID)).toBeNull();
+  });
+
+  it('does not take ownership of externally installed styles', () => {
+    const doc = document.implementation.createHTMLDocument();
+    const style = doc.createElement('style');
+    style.id = UI_PRIMITIVES_STYLE_ID;
+    doc.head.appendChild(style);
+    const dispose = ensureUiPrimitivesStyles(doc);
+    dispose();
+    expect(doc.getElementById(UI_PRIMITIVES_STYLE_ID)).toBe(style);
   });
 
   it('gives a different version a different tag so an older consumer cannot hide it', () => {

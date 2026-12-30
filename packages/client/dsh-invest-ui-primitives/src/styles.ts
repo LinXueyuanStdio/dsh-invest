@@ -38,7 +38,68 @@ export const UI_PRIMITIVES_CSS = `
   display: none;
 }
 
+.dsh-invest-ui-tablist-trigger {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dsh-invest-ui-tablist-trigger:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--dsw-alias-state-business-primary, #2563eb);
+  outline-offset: -2px;
+}
+
+.dsh-invest-ui-tablist-trigger:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.dsh-invest-ui-tablist[data-variant='underline'] .dsh-invest-ui-tablist-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  position: relative;
+  box-sizing: border-box;
+  min-height: 38px;
+  padding: 0 var(--dsh-invest-ui-tab-inset, 10px);
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #737780);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-ui-tablist[data-variant='underline'] .dsh-invest-ui-tablist-trigger[aria-selected='true'] {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-ui-tablist[data-variant='underline'] .dsh-invest-ui-tablist-trigger::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--dsw-alias-state-business-primary, #2563eb);
+  transform: translateX(-50%);
+  transition: width 160ms ease;
+}
+
+.dsh-invest-ui-tablist[data-variant='underline'] .dsh-invest-ui-tablist-trigger[aria-selected='true']::after {
+  width: 22px;
+}
+
 @media (pointer: coarse) {
+  .dsh-invest-ui-tablist[data-variant='underline'] .dsh-invest-ui-tablist-trigger {
+    min-height: 44px;
+    min-width: 40px;
+    padding-inline: var(--dsh-invest-ui-tab-touch-inset, 14px);
+  }
+
   .dsh-invest-ui-tablist-trigger {
     min-height: 40px;
   }
@@ -462,6 +523,9 @@ export const UI_PRIMITIVES_CSS = `
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .dsh-invest-ui-tablist[data-variant='underline'] .dsh-invest-ui-tablist-trigger::after,
+  .dsh-invest-ui-swipe-pager-viewport,
+  .dsh-invest-ui-swipe-pager-track,
   .dsh-invest-ui-book-bar {
     transition: none;
   }
@@ -480,15 +544,26 @@ export const UI_PRIMITIVES_STYLE_ID = `dsh-invest-ui-primitives-styles-${version
 /**
  * 幂等注入共享样式。
  * @param doc - 目标文档；Node/SSR 下可传 undefined。
- * @returns 移除本次注入的函数；本版本已存在时是 no-op。
+ * @returns 释放当前引用；最后一个使用者移除该版本。
  */
 export function ensureUiPrimitivesStyles(doc: Document | undefined = typeof document === 'undefined' ? undefined : document): () => void {
   if (doc === undefined) return () => { /* SSR：没有 DOM 可注入 */ };
   const existing = doc.getElementById(UI_PRIMITIVES_STYLE_ID);
-  if (existing !== null) return () => { /* 本版本已由另一个实例注入 */ };
-  const style = doc.createElement('style');
-  style.id = UI_PRIMITIVES_STYLE_ID;
-  style.textContent = UI_PRIMITIVES_CSS;
-  doc.head.appendChild(style);
-  return () => { style.remove(); };
+  const style = existing ?? doc.createElement('style');
+  if (existing === null) {
+    style.id = UI_PRIMITIVES_STYLE_ID;
+    style.textContent = UI_PRIMITIVES_CSS;
+    doc.head.appendChild(style);
+  } else if (style.dataset['investUsers'] === undefined) {
+    return () => {};
+  }
+  style.dataset['investUsers'] = String(Number(style.dataset['investUsers'] ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const remaining = Number(style.dataset['investUsers']) - 1;
+    if (remaining === 0) style.remove();
+    else style.dataset['investUsers'] = String(remaining);
+  };
 }

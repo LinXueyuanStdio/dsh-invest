@@ -359,22 +359,12 @@ ${STORY_CSS}
   position: sticky;
   top: 0;
   z-index: 2;
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
   padding: 0 2px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
   background: color-mix(in srgb, var(--home-bg) 96%, transparent);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid transparent;
   transition: border-color 160ms ease, box-shadow 160ms ease;
-}
-
-.dsh-invest-home-stick::-webkit-scrollbar {
-  display: none;
 }
 
 .dsh-invest-home-root[data-scrolled='true'] .dsh-invest-home-stick {
@@ -383,38 +373,9 @@ ${STORY_CSS}
 }
 
 .dsh-invest-home-tab {
-  position: relative;
-  /*
-   * 窄屏也把整行铺满:每个 tab 分掉剩余宽度。52px 是两颗 13px 汉字的
-   * 标签加 12px 内边距的下限;装不下就让 stick 横滑,不把标签压出省略号。
-   */
+  --dsh-invest-ui-tab-inset: 12px;
   flex: 1 0 auto;
-  box-sizing: border-box;
   min-width: 52px;
-  min-height: 38px;
-  padding: 0 12px;
-  border: 0;
-  background: transparent;
-  color: var(--home-text-soft);
-  font-size: 13px;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.dsh-invest-home-tab::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--home-accent);
-  transform: translateX(-50%);
-  transition: width 160ms ease;
 }
 
 /* 宽容器里 tab 等宽;窄容器按内容宽度分剩余空间。 */
@@ -423,55 +384,6 @@ ${STORY_CSS}
     flex: 1 1 0;
     text-align: center;
   }
-}
-
-.dsh-invest-home-tab[aria-selected='true'] {
-  color: var(--home-text);
-}
-
-.dsh-invest-home-tab[aria-selected='true']::after {
-  width: 22px;
-}
-
-.dsh-invest-home-tab:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--home-accent) 70%, transparent);
-  outline-offset: -2px;
-  border-radius: 8px;
-}
-
-.dsh-invest-home-pager-viewport {
-  /* 与根节点的 flex 配套:基准高度仍是当前页的实测高度,剩余空间由它吃掉。 */
-  flex: 1 0 auto;
-  position: relative;
-  /* track 没铺满视口(短页)时,下面那条缝也要按 pan-y 判定,不然浏览器会双轴抢。 */
-  touch-action: pan-y;
-  /*
-   * clip 而不是 hidden:视口里放的是 n 页宽的 track,而 hidden 仍然是一个可编程
-   * 滚动的容器 —— 指针/焦点落在某一页上时浏览器可以把视口横向滚走,整页内容
-   * 就与 tab 条错位。clip 只裁切,不产生滚动位置。
-   */
-  overflow: hidden;
-  overflow: clip;
-  transition: height 180ms ease;
-}
-
-.dsh-invest-home-pager {
-  display: flex;
-  align-items: flex-start;
-  touch-action: pan-y;
-  /* transform 由 pager.tsx 直接写在元素上:自定义属性会继承,白白波及四页面板。 */
-  transition: transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
-  will-change: transform;
-}
-
-.dsh-invest-home-pager[data-dragging='true'] {
-  transition: none;
-  cursor: grabbing;
-}
-
-/* 跨多页跳转:中间页可能没挂载,滑过去是空白,直接落位。 */
-.dsh-invest-home-pager[data-instant='true'] {
-  transition: none;
 }
 
 .dsh-invest-home-panel {
@@ -801,6 +713,8 @@ ${STORY_CSS}
  */
 .dsh-invest-home-card-state {
   display: flex;
+  box-sizing: border-box;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
   /* 贴内容:原因与重试是一句话,宽卡里也不许拉成一条通栏横幅。 */
@@ -816,17 +730,13 @@ ${STORY_CSS}
 }
 
 .dsh-invest-home-card-state-text {
-  display: -webkit-box;
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
-  overflow: hidden;
   overflow-wrap: anywhere;
   color: var(--home-text, var(--dsw-alias-label-primary, #e6e8eb));
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.45;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .dsh-invest-home-card-state-action {
@@ -873,7 +783,7 @@ ${STORY_CSS}
   display: block;
   height: 9px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--home-text) 7%, transparent);
+  background: var(--dsw-alias-bg-skeleton, rgba(127, 127, 127, 0.1));
 }
 
 .dsh-invest-home-card-skeleton-line:nth-child(2) { width: 78%; }
@@ -1641,11 +1551,6 @@ ${STORY_CSS}
     height: 32px;
   }
 
-  .dsh-invest-home-tab {
-    min-height: 44px;
-    padding: 0 14px;
-  }
-
   .dsh-invest-home-search-input {
     height: 40px;
     font-size: 16px;
@@ -1704,7 +1609,8 @@ ${STORY_CSS}
   }
 
   .dsh-invest-home-tab {
-    padding-inline: 10px;
+    --dsh-invest-ui-tab-inset: 10px;
+    --dsh-invest-ui-tab-touch-inset: 10px;
   }
 }
 
@@ -2243,14 +2149,6 @@ ${STORY_CSS}
   .dsh-invest-home-hotrank-more,
   .dsh-invest-home-hotpage-back {
     min-height: 40px;
-  }
-}
-
-/* 用户关了动效就不位移:翻页仍发生,只是没有 220ms 的过程。 */
-@media (prefers-reduced-motion: reduce) {
-  .dsh-invest-home-pager,
-  .dsh-invest-home-pager-viewport {
-    transition: none;
   }
 }
 

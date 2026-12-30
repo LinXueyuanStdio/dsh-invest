@@ -12,7 +12,7 @@ import { ensureUiPrimitivesStyles } from './styles.ts';
 
 const useInsertion = typeof useInsertionEffect === 'function' ? useInsertionEffect : useEffect;
 
-/** 注入一次；卸载时移除本实例注入的那个 style（如果它是本实例建的）。 */
+/** 注入一次；卸载时释放本实例的引用。 */
 export function useUiPrimitivesStyles(): void {
   useInsertion(() => ensureUiPrimitivesStyles(), []);
 }

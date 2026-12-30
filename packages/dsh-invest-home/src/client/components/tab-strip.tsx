@@ -36,6 +36,7 @@ export function TabStrip(props: TabStripProps): ReactElement {
     value: props.activeId,
     onValueChange: props.onSelect,
     label: props.label,
+    variant: 'underline',
     idOf: (_value: string, index: number) => props.idOf(index),
     panelIdOf: (_value: string, index: number) => props.panelIdOf(index),
     className: 'dsh-invest-home-stick',

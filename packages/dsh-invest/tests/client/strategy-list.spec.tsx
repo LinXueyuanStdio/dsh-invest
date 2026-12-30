@@ -4,6 +4,7 @@ import { DICT_ZH, interpolate } from '../../src/client/i18n.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import type { ExecutorSessionSummary, ExecutorSession } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
+import { choose } from './helpers/strategy-menu.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['executorSessions'])}`;
 
@@ -263,19 +264,11 @@ describe('StrategyList', () => {
     const recent = { ...strategy, id: 'recent', slug: 'recent', status: 'running', lastActivityAt: Date.now() } as StrategyView;
     const old = { ...strategy, id: 'old', slug: 'old', status: 'stopped', lastActivityAt: Date.now() - 40 * 24 * 60 * 60 * 1000 } as StrategyView;
     const view = mount(<StrategyList {...props({ strategies: [recent, old] })} />);
-    const filter = view.query('[data-testid="trading-filter"]') as HTMLSelectElement;
-    await flush(() => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(filter, 'stopped');
-      filter.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await choose('trading-filter', 'trading.session.status.stopped');
     expect(view.query('[data-testid="strategy-row-old"]')).not.toBeNull();
     expect(view.query('[data-testid="strategy-row-recent"]')).toBeNull();
 
-    const range = view.query('[data-testid="trading-range"]') as HTMLSelectElement;
-    await flush(() => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(range, '7d');
-      range.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await choose('trading-range', 'trading.strategies.range.7d');
     // 近 7 天里没有 stopped 的策略:两种过滤同时生效。
     expect(view.query('[data-testid="strategy-row-old"]')).toBeNull();
     expect(view.text()).toContain('trading.strategies.noMatch');
@@ -286,12 +279,12 @@ describe('StrategyList', () => {
     const view = mount(<StrategyList {...props()} />);
     expect(view.queryAll('th[data-col="sources"]')).toHaveLength(1);
     await flush(() => { (view.query('[data-testid="trading-columns"]') as HTMLButtonElement).click(); });
-    const toggle = view.query('[data-testid="trading-column-sources"]') as HTMLInputElement;
+    const toggle = view.query('[data-testid="trading-column-sources"]') as HTMLElement;
     await flush(() => { toggle.click(); });
     expect(view.queryAll('th[data-col="sources"]')).toHaveLength(0);
     expect(view.query('[data-testid="strategy-row-s1"]')?.querySelector('td[data-col="sources"]')).toBeNull();
     // 再点一次恢复:隐藏不是单向的。
-    await flush(() => { (view.query('[data-testid="trading-column-sources"]') as HTMLInputElement).click(); });
+    await flush(() => { (view.query('[data-testid="trading-column-sources"]') as HTMLElement).click(); });
     expect(view.queryAll('th[data-col="sources"]')).toHaveLength(1);
     view.unmount();
   });
@@ -325,7 +318,7 @@ describe('StrategyList', () => {
     await flush(() => { (view.query('[data-testid="strategy-row-s1"] .dsh-invest-strategy-expand') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-columns"]') as HTMLButtonElement).click(); });
     for (const id of ['sources', 'accounts', 'risk', 'last']) {
-      await flush(() => { (view.query(`[data-testid="trading-column-${id}"]`) as HTMLInputElement).click(); });
+      await flush(() => { (view.query(`[data-testid="trading-column-${id}"]`) as HTMLElement).click(); });
     }
     const row = view.query('[data-testid="session-row-r1"]')!;
     expect(row.querySelectorAll('td[data-col]')).toHaveLength(1);

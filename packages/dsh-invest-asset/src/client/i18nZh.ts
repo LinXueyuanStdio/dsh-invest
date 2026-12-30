@@ -122,7 +122,7 @@ export const DICT_ZH = {
 
   'settings.title': '资产',
   'settings.loading': '正在读取设置…',
-  'settings.unavailable': '设置服务不可用;当前显示默认值。',
+  'settings.unavailable': '设置服务不可用',
   'settings.density': '密度',
   'settings.densityComfortable': '舒适',
   'settings.densityCompact': '紧凑',

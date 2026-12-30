@@ -3,7 +3,7 @@
  *
  * 布局与 `dsh-invest-home` 同源：根节点是唯一纵向滚动容器，滚动只写
  * `--market-scroll` / `--market-fade` / `data-scrolled`（见 `scroll.ts`），页头据此做
- * 视差与淡出；分类条粘在顶部；横向翻页由 `Pager` 的手势层接管。这里不订阅业务
+ * 视差与淡出；分类条粘在顶部；横向翻页由 `SwipePager` 的手势层接管。这里不订阅业务
  * dataset —— 每个分类页自己订阅，壳只额外拿 `market:a-share-indices` 场景一条来
  * 回答「A 股现在是什么时段」。
  *
@@ -53,7 +53,7 @@ import type {
 } from '../types.ts';
 import { useDataset } from '../use-dataset.ts';
 import { MarketVisibilityContext, useDocumentVisible, useElementVisible } from '../visibility.ts';
-import { Pager } from './pager.tsx';
+import { SwipePager } from 'dsh-invest-ui-primitives';
 import { MarketTabStrip } from './tab-strip.tsx';
 import { useLocale } from './modules/shared.tsx';
 
@@ -275,7 +275,11 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
         panelIdOf={panelIdOf}
       />
 
-      <Pager index={activeIndex} count={categories.length} onShift={shift}>
+      <SwipePager
+        index={activeIndex} count={categories.length} onShift={shift}
+        viewportClassName="dsh-invest-market-pager-viewport"
+        trackClassName="dsh-invest-market-pager"
+      >
         {categories.map((category, index) => {
           const current = category.id === activeId;
           const pageProps: MarketTabProps = {
@@ -311,7 +315,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
             </div>
           );
         })}
-      </Pager>
+      </SwipePager>
 
     </main>
   );

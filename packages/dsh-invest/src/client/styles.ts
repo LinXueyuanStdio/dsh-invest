@@ -9637,59 +9637,13 @@ const CSS = `
   font-size: 11px;
 }
 
-/* 原生 select 只负责行为;可见的图标、当前值与箭头由外层 label 画(Lucide)。 */
-.dsh-invest-strategy-select {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
+.dsh-invest-strategy-list-tools .dsh-invest-strategy-tool {
+  gap: 5px;
   height: 28px;
-  padding: 0 6px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font: inherit;
-  font-size: 10px;
-  white-space: nowrap;
-  cursor: pointer;
+  font-size: 12px;
 }
 
-.dsh-invest-strategy-select:hover,
-.dsh-invest-strategy-select:focus-within {
-  border-color: var(--dsw-alias-brand-primary, currentColor);
-}
-
-.dsh-invest-strategy-select:focus-within { /* dup-ok: 分组规则只给边框,这里补只在聚焦时出现的焦点环 */
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
-  outline-offset: 1px;
-}
-
-.dsh-invest-strategy-select > svg {
-  flex: none;
-  pointer-events: none;
-}
-
-.dsh-invest-strategy-select-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 透明覆盖整块 label:点图标/文字/箭头都会打开原生下拉,且不画系统箭头。 */
-.dsh-invest-strategy-select select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  opacity: 0;
-  appearance: none;
-  -webkit-appearance: none;
-  cursor: pointer;
-}
-
-.dsh-invest-strategy-tool,
+.dsh-invest-strategy-table .dsh-invest-strategy-tool,
 .dsh-invest-strategy-primary,
 .dsh-invest-strategy-session {
   display: inline-flex;
@@ -9709,29 +9663,26 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-strategy-tool:hover,
-.dsh-invest-strategy-session:hover {
-  border-color: var(--dsw-alias-brand-primary, currentColor);
-  color: var(--dsw-alias-label-primary, inherit);
+@media (hover: hover) {
+  .dsh-invest-strategy-table .dsh-invest-strategy-tool:hover,
+  .dsh-invest-strategy-session:hover {
+    border-color: var(--dsw-alias-brand-primary, currentColor);
+    color: var(--dsw-alias-label-primary, inherit);
+  }
 }
 
-.dsh-invest-strategy-tool.is-icon {
+.dsh-invest-strategy-list-tools .dsh-invest-strategy-tool.is-icon {
   width: 28px;
   padding: 0;
 }
 
-.dsh-invest-strategy-tool[aria-disabled='true'] {
-  opacity: .5;
-  cursor: default;
-}
-
-.dsh-invest-strategy-tool[aria-pressed='true'] {
+.dsh-invest-strategy-list-tools .dsh-invest-strategy-tool[aria-expanded='true'],
+.dsh-invest-strategy-list-tools .dsh-invest-strategy-tool[aria-pressed='true'] {
   border-color: var(--dsw-alias-brand-primary, currentColor);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary, currentColor) 12%, transparent);
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-strategy-columns,
 .dsh-invest-strategy-more {
   position: relative;
   display: inline-flex;
@@ -9742,39 +9693,17 @@ const CSS = `
   min-width: 148px;
 }
 
-.dsh-invest-strategy-columns-panel {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 4;
-  display: grid;
-  gap: 5px;
-  min-width: 128px;
-  padding: 7px 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 7px;
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-}
+@media (pointer: coarse) {
+  .dsh-invest-strategy-search,
+  .dsh-invest-strategy-list-tools .dsh-invest-strategy-tool {
+    min-height: 40px;
+    min-width: 40px;
+  }
 
-.dsh-invest-strategy-columns-panel label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px;
-  border-radius: 4px;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.dsh-invest-strategy-columns-panel label:hover {
-  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 8%, transparent));
-}
-
-.dsh-invest-strategy-columns-panel input {
-  accent-color: var(--dsw-alias-brand-primary, currentColor);
+  .dsh-invest-strategy-search input {
+    min-height: 40px;
+    font-size: 16px;
+  }
 }
 
 .dsh-invest-strategy-primary {
@@ -9783,7 +9712,7 @@ const CSS = `
   color: var(--dsw-alias-label-primary-foreground, white);
 }
 
-.dsh-invest-strategy-tool:focus-visible,
+.dsh-invest-strategy-table .dsh-invest-strategy-tool:focus-visible,
 .dsh-invest-strategy-session:focus-visible,
 .dsh-invest-strategy-expand:focus-visible,
 .dsh-invest-strategy-link:focus-visible {
@@ -10068,6 +9997,7 @@ const CSS = `
 
 /* strategy.md 的头是文件条,不是 42px 的卡片标题行:贴边、不另留底距。 */
 .dsh-invest-strategy-md-card .dsh-invest-card-head {
+  flex-wrap: wrap;
   margin: 0;
   padding: 8px 10px;
   min-height: 0;
@@ -10078,10 +10008,8 @@ const CSS = `
  * 选中态用底色,不用下划线,窄面板里也不会多出一条会换行的线。
  */
 .dsh-invest-strategy-doc-tabs {
-  display: flex;
-  flex: 0 1 auto;
-  gap: 2px;
-  min-width: 0;
+  flex: none;
+  max-width: 100%;
 }
 
 .dsh-invest-strategy-doc-tabs button {
@@ -10319,19 +10247,13 @@ const CSS = `
 }
 
 .dsh-invest-strategy-md-path {
-  /*
-   * 路径在窄面板里是一等证据,但不该把卡片头撑成两行:显示完整路径、放不下就
-   * 省略(悬停仍能看全,title 属性带着原文)。
-   */
-  flex: 0 1 auto;
+  flex: 1 1 90px;
   min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
+  text-align: right;
+  overflow-wrap: anywhere;
   color: var(--dsw-alias-label-tertiary, currentColor);
   font-family: var(--dsh-invest-mono, monospace);
-  font-size: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 10px;
 }
 
 .dsh-invest-strategy-markdown {

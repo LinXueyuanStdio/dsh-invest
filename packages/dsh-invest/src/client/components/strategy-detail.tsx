@@ -13,11 +13,10 @@
  */
 
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
-import {
-  ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, FileText,
-  Folder, RefreshCw, Search, SlidersHorizontal,
-} from 'lucide-react';
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react';
+import { TabList } from 'dsh-invest-ui-primitives';
+import { FileText, Folder } from 'lucide-react';
+import { StrategyTableTools } from './strategy-table-tools.tsx';
 import { accountIdOfExecutorSession, executionModeOf, instrumentLabelOf, riskLimitsOf, type ExecutorSessionStatus, type ExecutorSessionSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import { getOpenSession } from '../navigation.ts';
@@ -25,7 +24,7 @@ import { latestExecutorSessionOf, type StrategyView } from '../trading-workspace
 import type { TradingApi } from '../trading-api.ts';
 import { durationOf, formatDate, formatMoney, formatPct, formatSignedMoney, pnlTone, sourceLabel } from '../trading-format.ts';
 import { StatusPill } from './status-pill.tsx';
-import { csvField, RANGES, rangeSince, STATUSES, useDismiss, type RangeId } from './table-kit.ts';
+import { csvField, rangeSince, type RangeId } from './table-kit.ts';
 
 
 /** 缺失数据的占位符。 */
@@ -166,16 +165,6 @@ export function StrategyDetail({
   const [sessionRange, setExecutorSessionRange] = useState<RangeId>('all');
   const [sessionSort, setExecutorSessionSort] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<ExecutorSessionColumn>>(new Set());
-  const [columnsOpen, setColumnsOpen] = useState(false);
-  const columnsButton = useRef<HTMLButtonElement | null>(null);
-  const columnsPanel = useRef<HTMLDivElement | null>(null);
-
-  const closeColumns = useCallback((returnFocus: boolean): void => {
-    setColumnsOpen(false);
-    if (returnFocus) columnsButton.current?.focus();
-  }, []);
-  useDismiss(columnsOpen, columnsPanel, columnsButton, closeColumns);
-
   useEffect(() => {
     const reader = api?.readStrategyDocument;
     if (reader === undefined) {
@@ -242,20 +231,7 @@ export function StrategyDetail({
    */
   useEffect(() => { setJsonlSessions(sessions ?? []); }, [sessions]);
 
-  /** 页签键盘行为与其它 tablist 一致:左右箭头循环,Home/End 到头。 */
-  const moveDocTab = (event: KeyboardEvent<HTMLButtonElement>, current: DocTab): void => {
-    const index = DOC_TABS.indexOf(current);
-    const last = DOC_TABS.length - 1;
-    let target: number | undefined;
-    if (event.key === 'ArrowRight') target = index === last ? 0 : index + 1;
-    else if (event.key === 'ArrowLeft') target = index === 0 ? last : index - 1;
-    else if (event.key === 'Home') target = 0;
-    else if (event.key === 'End') target = last;
-    if (target === undefined) return;
-    event.preventDefault();
-    setDocTab(DOC_TABS[target]!);
-    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
-  };
+  const docId = useId();
 
   /*
    * Runs 表就是执行会话表：数据来自会话日志。
@@ -347,8 +323,6 @@ export function StrategyDetail({
     ? (files.files.find((entry) => entry.name === 'strategy.md')?.updatedAt ?? 0)
     : strategy.strategy.updatedAt;
   const mark = strategy.name.slice(0, 1).toUpperCase();
-  const statusLabel = sessionStatus === 'all' ? t('trading.strategies.filter.all') : t(`trading.session.status.${sessionStatus}`);
-  const rangeLabel = t(`trading.strategies.range.${sessionRange}`);
 
   /** 把当前可见的 Executor Session 导出成 CSV;内容就是屏幕上这批行。 */
   function exportCsv(): void {
@@ -387,82 +361,16 @@ export function StrategyDetail({
           <span className="dsh-invest-strategy-list-title">
             {t('trading.sessions')} <span className="dsh-invest-strategy-card-count">{executorSessions.length}</span>
           </span>
-          <div className="dsh-invest-strategy-list-tools">
-            <label className="dsh-invest-strategy-search">
-              <Search size={12} aria-hidden="true" />
-              <input data-testid="detail-session-search" aria-label={t('trading.sessions.search')} placeholder={t('trading.sessions.search')} value={sessionQuery} onChange={(event) => { setExecutorSessionQuery(event.target.value); }} />
-            </label>
-            <label className="dsh-invest-strategy-select" title={t('trading.strategies.filter')}>
-              <SlidersHorizontal size={12} aria-hidden="true" />
-              <span className="dsh-invest-strategy-select-value">{statusLabel}</span>
-              <ChevronDown size={10} aria-hidden="true" />
-              <select data-testid="detail-session-filter" aria-label={t('trading.strategies.filter')} value={sessionStatus} onChange={(event) => { setExecutorSessionStatus(event.target.value as 'all' | ExecutorSessionStatus); }}>
-                <option value="all">{t('trading.strategies.filter.all')}</option>
-                {STATUSES.map((item) => <option key={item} value={item}>{t(`trading.session.status.${item}`)}</option>)}
-              </select>
-            </label>
-            <button
-              type="button"
-              className="dsh-invest-strategy-tool is-labeled"
-              data-testid="detail-session-sort"
-              aria-label={t('trading.sessions.sort')}
-              aria-pressed={sessionSort}
-              title={t('trading.sessions.sort')}
-              onClick={() => { setExecutorSessionSort((current) => !current); }}
-            >
-              <ArrowUpDown size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.sessions.sort')}</span>
-            </button>
-            <label className="dsh-invest-strategy-select" title={t('trading.strategies.range')}>
-              <CalendarDays size={12} aria-hidden="true" />
-              <span className="dsh-invest-strategy-select-value">{rangeLabel}</span>
-              <ChevronDown size={10} aria-hidden="true" />
-              <select data-testid="detail-session-range" aria-label={t('trading.strategies.range')} value={sessionRange} onChange={(event) => { setExecutorSessionRange(event.target.value as RangeId); }}>
-                {RANGES.map((item) => <option key={item.id} value={item.id}>{t(`trading.strategies.range.${item.id}`)}</option>)}
-              </select>
-            </label>
-            <div className="dsh-invest-strategy-columns">
-              <button
-                ref={columnsButton}
-                type="button"
-                className="dsh-invest-strategy-tool is-labeled"
-                data-testid="detail-columns"
-                aria-label={t('trading.strategies.columns')}
-                aria-expanded={columnsOpen}
-                title={t('trading.strategies.columns')}
-                onClick={() => { setColumnsOpen((current) => !current); }}
-              >
-                <Columns3 size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.strategies.columns')}</span>
-              </button>
-              {columnsOpen ? (
-                <div ref={columnsPanel} className="dsh-invest-strategy-columns-panel" role="group" aria-label={t('trading.strategies.columns')}>
-                  {RUN_COLUMNS.map((id) => (
-                    <label key={id}>
-                      <input
-                        type="checkbox"
-                        data-testid={`detail-column-${id}`}
-                        checked={columnOn(id)}
-                        onChange={() => {
-                          setHidden((current) => {
-                            const next = new Set(current);
-                            if (next.has(id)) next.delete(id);
-                            else next.add(id);
-                            return next;
-                          });
-                        }}
-                      />
-                      {t(RUN_COLUMN_LABELS[id])}
-                    </label>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            {onRefresh === undefined ? null : (
-              <>
-                <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="detail-refresh" aria-label={t('trading.refresh')} title={t('trading.refresh')} onClick={onRefresh}><RefreshCw size={12} aria-hidden="true" /></button>
-              </>
-            )}
-            <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="detail-export" aria-label={t('trading.strategies.export')} title={t('trading.strategies.export')} onClick={exportCsv}><Download size={12} aria-hidden="true" /></button>
-          </div>
+          <StrategyTableTools
+            table="detail" t={t}
+            query={sessionQuery} onQuery={setExecutorSessionQuery}
+            status={sessionStatus} onStatus={setExecutorSessionStatus}
+            range={sessionRange} onRange={setExecutorSessionRange}
+            sorted={sessionSort} onSort={() => { setExecutorSessionSort((current) => !current); }}
+            columns={RUN_COLUMNS} columnLabel={(id) => t(RUN_COLUMN_LABELS[id])}
+            hidden={hidden} setHidden={setHidden}
+            onRefresh={onRefresh} onExport={exportCsv}
+          />
         </header>
         <div className="dsh-invest-strategy-table-wrap">
           <table className="dsh-invest-strategy-table">
@@ -596,26 +504,23 @@ export function StrategyDetail({
           <section className="dsh-invest-strategy-card dsh-invest-strategy-flush-card dsh-invest-strategy-md-card">
             <div className="dsh-invest-card-head dsh-invest-strategy-card-head">
               <FileText size={11} aria-hidden="true" />
-              <div className="dsh-invest-strategy-doc-tabs" role="tablist" aria-label={t('trading.signal.tabs')}>
-                <button
-                  type="button" role="tab" id="strategy-doc-tab-document" aria-controls="strategy-doc-panel-document"
-                  aria-selected={docTab === 'document'} tabIndex={docTab === 'document' ? 0 : -1}
-                  data-testid="strategy-doc-tab-document"
-                  onKeyDown={(event) => { moveDocTab(event, 'document'); }}
-                  onClick={() => { setDocTab('document'); }}
-                >strategy.md</button>
-                <button
-                  type="button" role="tab" id="strategy-doc-tab-signal" aria-controls="strategy-doc-panel-signal"
-                  aria-selected={docTab === 'signal'} tabIndex={docTab === 'signal' ? 0 : -1}
-                  data-testid="strategy-doc-tab-signal"
-                  onKeyDown={(event) => { moveDocTab(event, 'signal'); }}
-                  onClick={() => { setDocTab('signal'); }}
-                >signal.pine</button>
-              </div>
+              <TabList
+                className="dsh-invest-strategy-doc-tabs"
+                label={t('trading.signal.tabs')}
+                items={DOC_TABS.map((value) => ({
+                  value,
+                  label: value === 'document' ? 'strategy.md' : 'signal.pine',
+                  data: { 'data-testid': `strategy-doc-tab-${value}` },
+                }))}
+                value={docTab}
+                onValueChange={(value) => { setDocTab(value as DocTab); }}
+                idOf={(value) => `${docId}-${value}`}
+                panelIdOf={() => `${docId}-panel`}
+              />
               {activePath === undefined ? null : <span className="dsh-invest-strategy-md-path" title={activePath}>{activePath}</span>}
             </div>
             {docTab === 'document' ? (
-              <div role="tabpanel" id="strategy-doc-panel-document" aria-labelledby="strategy-doc-tab-document" className="dsh-invest-strategy-doc-panel">
+              <div role="tabpanel" id={`${docId}-panel`} aria-labelledby={`${docId}-${docTab}`} className="dsh-invest-strategy-doc-panel">
                 {strategyDocument.kind === 'ready' ? (
                   <pre className="dsh-invest-strategy-markdown">{strategyDocument.markdown}</pre>
                 ) : (
@@ -631,7 +536,7 @@ export function StrategyDetail({
                 )}
               </div>
             ) : (
-              <div role="tabpanel" id="strategy-doc-panel-signal" aria-labelledby="strategy-doc-tab-signal" className="dsh-invest-strategy-doc-panel">
+              <div role="tabpanel" id={`${docId}-panel`} aria-labelledby={`${docId}-${docTab}`} className="dsh-invest-strategy-doc-panel">
                 {signal.kind === 'ready' ? (
                   <div className="dsh-invest-strategy-signal-body">
                     <p className="dsh-invest-strategy-signal-meta">{t('trading.signal.meta', { timeframe: signal.config.timeframe, plot: signal.config.plot })}</p>

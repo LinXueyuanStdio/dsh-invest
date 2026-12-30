@@ -297,7 +297,7 @@ export interface StubMenuItem {
  * 靠这条替代原先手写的 `useDismiss`。
  */
 export function Menu({
-  open, anchor, items = [], children, onSelect, onClose, listClassName, portal, align, selectedId, contextual,
+  open, anchor, items = [], children, onSelect, onClose, listClassName, portal, align, selectedId, selectedIds, contextual,
 }: {
   readonly open: boolean;
   readonly anchor: ReactNode;
@@ -311,6 +311,7 @@ export function Menu({
   readonly portal?: boolean;
   readonly align?: 'start' | 'end';
   readonly selectedId?: string | undefined;
+  readonly selectedIds?: readonly string[];
   /** 真身的右键菜单面(收掉原生菜单、右键点菜单自身即关);替身只给断言留标记。 */
   readonly contextual?: boolean;
 }) {
@@ -349,10 +350,10 @@ export function Menu({
       key: item.id,
       type: 'button',
       role: 'menuitem',
-      'data-selected': String(item.id === selectedId),
+      'data-selected': String(item.id === selectedId || selectedIds?.includes(item.id) === true),
       disabled: item.disabled === true,
       'data-danger': item.danger === true ? 'true' : undefined,
-      onClick: () => { onSelect?.(item.id); onClose?.(); },
+      onClick: () => { onSelect?.(item.id); if (!selectedIds) onClose?.(); },
     }, item.icon === undefined ? item.label : createElement('span', { className: 'stub-menu-content' }, item.icon, item.label))),
     children,
   ]) : null);

@@ -30,7 +30,7 @@ export const ASSET_CSS = `
   --asset-sheet: color-mix(in srgb, var(--asset-text) 4%, transparent);
   --asset-text: var(--dsw-alias-label-primary, #e6e8eb);
   --asset-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
-  --asset-accent: #4d8dff;
+  --asset-accent: var(--dsw-alias-state-business-primary, #2563eb);
   --asset-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
   --asset-long: var(--asset-accent);
   --asset-short: var(--asset-warn);
@@ -54,7 +54,34 @@ export const ASSET_CSS = `
   padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px);
 }
 
+.dsh-invest-asset-settings {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-asset-settings strong {
+  font-weight: 500;
+}
+
+.dsh-invest-asset-settings small {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-asset-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-height: 32px;
+}
+
 .dsh-invest-asset-header {
+  flex-wrap: wrap;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -76,8 +103,11 @@ export const ASSET_CSS = `
 .dsh-invest-asset-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: none;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-left: auto;
+  gap: 6px;
+  min-width: 0;
 }
 
 .dsh-invest-asset-updated {
@@ -185,7 +215,6 @@ export const ASSET_CSS = `
 .dsh-invest-asset-icon-button:focus-visible,
 .dsh-invest-asset-connect-button:focus-visible,
 .dsh-invest-asset-live-button:focus-visible,
-.dsh-invest-asset-tab:focus-visible,
 .dsh-invest-asset-book-row:focus-visible,
 .dsh-invest-asset-notice-close:focus-visible,
 .dsh-invest-asset-notice-action:focus-visible,
@@ -204,30 +233,9 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-tabs {
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
+  flex: none;
   padding: 0 var(--asset-inset);
   border-bottom: 1px solid var(--asset-rule);
-}
-
-.dsh-invest-asset-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: -1px;
-  padding: 7px 8px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--asset-text-soft);
-  background: transparent;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.dsh-invest-asset-tab[aria-selected='true'] {
-  border-bottom-color: var(--asset-accent);
-  color: var(--asset-text);
 }
 
 .dsh-invest-asset-tab-count {
@@ -1063,13 +1071,6 @@ export const ASSET_CSS = `
   }
 }
 
-/* 设置卡片沿用同一份作用域:错误/读取中只有一行字,不加框。 */
-
-.dsh-invest-asset-error {
-  color: var(--asset-muted);
-  font-size: 12px;
-}
-
 .dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-table td {
   padding-top: 6px;
   padding-bottom: 6px;
@@ -1111,16 +1112,16 @@ export const ASSET_CSS = `
 }
 
 @media (pointer: coarse) {
+  .dsh-invest-asset-connect-button,
+  .dsh-invest-asset-live-button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
   .dsh-invest-asset-icon-button {
     width: 40px;
     height: 40px;
     border-radius: 10px;
-  }
-
-  .dsh-invest-asset-tab {
-    min-height: 40px;
-    padding: 8px 12px;
-    font-size: 13px;
   }
 
   .dsh-invest-asset-notice-close {
@@ -1151,18 +1152,15 @@ export const ASSET_CSS = `
     font-size: 13px;
   }
 
-  .dsh-invest-asset-check {
+  .dsh-invest-asset-check,
+  .dsh-invest-asset-check button[aria-haspopup='menu'] {
     min-height: 40px;
   }
 
-  /*
-   * iOS Safari 聚焦小于 16px 的文本框会放大整页,而且没有 JS 能还原。
-   * 只放大文本类控件;checkbox 的触控面积由它所在的 label 承担。
-   */
-  .dsh-invest-asset-check input:not([type='checkbox']),
-  .dsh-invest-asset-check select {
-    min-height: 40px;
-    font-size: 16px;
+  .dsh-invest-asset-check [role='switch']::after {
+    content: '';
+    position: absolute;
+    inset: -10px -2px;
   }
 }
 

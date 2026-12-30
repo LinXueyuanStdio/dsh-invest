@@ -123,7 +123,7 @@ export const DICT_EN = {
 
   'settings.title': 'Assets',
   'settings.loading': 'Reading settings…',
-  'settings.unavailable': 'Settings service unavailable; showing defaults.',
+  'settings.unavailable': 'Settings are unavailable.',
   'settings.density': 'Density',
   'settings.densityComfortable': 'Comfortable',
   'settings.densityCompact': 'Compact',

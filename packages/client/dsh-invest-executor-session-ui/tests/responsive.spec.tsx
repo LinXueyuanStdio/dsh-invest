@@ -55,11 +55,12 @@ it('mounts the composer over the scroll stage and keeps the footer after it', ()
   shell.unmount();
 });
 
-it('gives the records search and filters a touchable narrow layout', () => {
+it('gives header actions, records search and filters coarse-pointer targets', () => {
   const coarseStart = SESSION_UI_CSS.indexOf('@media (pointer: coarse)');
   const coarseEnd = SESSION_UI_CSS.indexOf('@media (prefers-reduced-motion', coarseStart);
   expect(coarseStart).toBeGreaterThan(-1);
   const coarse = SESSION_UI_CSS.slice(coarseStart, coarseEnd === -1 ? undefined : coarseEnd);
+  expect(coarse).toMatch(/session-header \.dsh-invest-executor-session-back,[^{]*session-header-action\s*\{[^}]*min-width: 40px;[^}]*min-height: 40px;/);
   expect(coarse).toContain('.dsh-invest-executor-session-record-search { height: 40px;');
   expect(coarse).toContain('.dsh-invest-executor-session-record-search input { font-size: 16px; }');
   expect(coarse).toContain('.dsh-invest-executor-session-filter { height: 40px;');

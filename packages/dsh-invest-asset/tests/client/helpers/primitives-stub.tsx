@@ -15,6 +15,17 @@
 import { createElement, forwardRef, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
+export function IconChevronDownOutlineRegular() { return null; }
+
+export function Switch({ checked, disabled, label, onChange }: {
+  checked: boolean;
+  disabled: boolean;
+  label: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return <button type="button" role="switch" aria-label={label} aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)} />;
+}
+
 /** 宿主 `Button` 的最小替身：variant/size 落成 data 属性，原生属性透传。 */
 export const Button = forwardRef<HTMLButtonElement, {
   readonly variant?: 'primary' | 'ghost' | 'outline' | 'toolbar';

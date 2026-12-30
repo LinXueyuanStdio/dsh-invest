@@ -31,9 +31,9 @@ describe('样式表', () => {
     expect(ASSET_CSS).toContain('@media (hover: hover)');
   });
 
-  it('触屏上限:输入 16px、触控目标 40px', () => {
+  it('触屏偏好菜单与工具按钮保留 40px 目标', () => {
     const coarse = ASSET_CSS.slice(ASSET_CSS.indexOf('@media (pointer: coarse)'));
-    expect(coarse).toContain('font-size: 16px');
+    expect(coarse).toMatch(/\.dsh-invest-asset-check button\[aria-haspopup='menu'\]\s*\{[^}]*min-height: 40px/);
     expect(coarse).toContain('min-height: 40px');
     expect(coarse).toContain('width: 40px');
   });

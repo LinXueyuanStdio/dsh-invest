@@ -41,6 +41,7 @@ export function MarketTabStrip(props: MarketTabStripProps): ReactElement {
     value: props.activeId,
     onValueChange: (value: string) => { props.onSelect(value as MarketCategoryId); },
     label: props.label,
+    variant: 'underline',
     idOf: (_value: string, index: number) => props.idOf(index),
     panelIdOf: (_value: string, index: number) => props.panelIdOf(index),
     className: 'dsh-invest-market-stick',

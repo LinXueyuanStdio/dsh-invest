@@ -27,6 +27,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
+import { clsx } from 'clsx';
+import { useUiPrimitivesStyles } from './use-styles.ts';
 
 /** 手势方向。 */
 export type SwipeDirection = -1 | 0 | 1;
@@ -171,6 +173,7 @@ export interface SwipePagerProps {
  * @returns 包裹当前页的容器。
  */
 export function SwipePager(props: SwipePagerProps): ReactElement {
+  useUiPrimitivesStyles();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -419,7 +422,7 @@ export function SwipePager(props: SwipePagerProps): ReactElement {
    */
   return createElement('div', {
     ref: viewportRef,
-    className: (props.viewportClassName ?? 'dsh-invest-ui-swipe-pager-viewport'),
+    className: clsx('dsh-invest-ui-swipe-pager-viewport', props.viewportClassName),
     onPointerDown,
     onWheel,
     onPointerMove,
@@ -434,7 +437,7 @@ export function SwipePager(props: SwipePagerProps): ReactElement {
     },
   }, createElement('div', {
     ref: trackRef,
-    className: (props.trackClassName ?? 'dsh-invest-ui-swipe-pager-track'),
+    className: clsx('dsh-invest-ui-swipe-pager-track', props.trackClassName),
     'data-dragging': dragging ? 'true' : 'false',
     'data-instant': transition.instant ? 'true' : 'false',
   }, props.children));

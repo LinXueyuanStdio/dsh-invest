@@ -13,18 +13,16 @@
  * @module dsh-invest/client/components/strategy-list
  */
 
-import { useCallback, useMemo, useRef, useState, type ReactElement } from 'react';
-import {
-  ArrowUpDown, CalendarDays, ChevronDown, ChevronRight, Columns3, Download,
-  Play, RefreshCw, Search, SlidersHorizontal,
-} from 'lucide-react';
+import { useMemo, useState, type ReactElement } from 'react';
+import { ChevronRight, Play } from 'lucide-react';
+import { StrategyTableTools } from './strategy-table-tools.tsx';
 import type { ExecutorSessionStatus, ExecutorSessionSummary } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import { currentInvestService } from '../invest/current.ts';
 import { durationOf, formatDate, formatSignedMoney, pnlTone, sourceLabel } from '../trading-format.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { StatusPill } from './status-pill.tsx';
-import { csvField, RANGES, STATUSES, useDismiss } from './table-kit.ts';
+import { csvField, rangeSince, type RangeId } from './table-kit.ts';
 
 /** 缺失数据的占位符(设计稿用破折号,不用 0)。 */
 const MISSING = '—';
@@ -116,21 +114,12 @@ export function StrategyList({
   const [query, setQuery] = useState('');
   const [sortByActivity, setSortByActivity] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | ExecutorSessionStatus>('all');
-  const [range, setRange] = useState<(typeof RANGES)[number]['id']>('all');
-  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [range, setRange] = useState<RangeId>('all');
   const [hidden, setHidden] = useState<ReadonlySet<ColumnId>>(new Set());
-  const columnsButton = useRef<HTMLButtonElement | null>(null);
-  const columnsPanel = useRef<HTMLDivElement | null>(null);
   const needle = query.trim().toLowerCase();
 
-  const closeColumns = useCallback((returnFocus: boolean): void => {
-    setColumnsOpen(false);
-    if (returnFocus) columnsButton.current?.focus();
-  }, []);
-  useDismiss(columnsOpen, columnsPanel, columnsButton, closeColumns);
-
   const visible = useMemo(() => {
-    const since = range === 'all' ? 0 : Date.now() - (RANGES.find((item) => item.id === range)?.days ?? 0) * 24 * 60 * 60 * 1000;
+    const since = rangeSince(range);
     const rows = strategies.filter((strategy) => {
       if (statusFilter !== 'all' && strategy.status !== statusFilter) return false;
       if (since > 0 && strategy.lastActivityAt < since) return false;
@@ -144,8 +133,6 @@ export function StrategyList({
     [needle, strategies],
   );
   const columnOn = (id: ColumnId): boolean => !hidden.has(id);
-  const statusLabel = statusFilter === 'all' ? t('trading.strategies.filter.all') : t(`trading.session.status.${statusFilter}`);
-  const rangeLabel = t(`trading.strategies.range.${range}`);
 
   /** 把当前可见行导出成 CSV;文件名固定,内容就是屏幕上那批行。 */
   function exportCsv(): void {
@@ -169,84 +156,16 @@ export function StrategyList({
     <section className="dsh-invest-strategy-list">
       <header className="dsh-invest-strategy-list-head">
         <span className="dsh-invest-strategy-list-title">{t('trading.strategies.title')}</span>
-        <div className="dsh-invest-strategy-list-tools">
-          <label className="dsh-invest-strategy-search">
-            <Search size={12} aria-hidden="true" />
-            <input aria-label={t('trading.strategies.search')} placeholder={t('trading.strategies.search')} value={query} onChange={(event) => { setQuery(event.target.value); }} />
-          </label>
-          <label className="dsh-invest-strategy-select" title={t('trading.strategies.filter')}>
-            <SlidersHorizontal size={12} aria-hidden="true" />
-            <span className="dsh-invest-strategy-select-value">{statusLabel}</span>
-            <ChevronDown size={10} aria-hidden="true" />
-            <select data-testid="trading-filter" aria-label={t('trading.strategies.filter')} value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as 'all' | ExecutorSessionStatus); }}>
-              <option value="all">{t('trading.strategies.filter.all')}</option>
-              {STATUSES.map((status) => <option key={status} value={status}>{t(`trading.session.status.${status}`)}</option>)}
-            </select>
-          </label>
-          <button
-            type="button"
-            className="dsh-invest-strategy-tool is-labeled"
-            data-testid="trading-sort-activity"
-            aria-label={t('trading.strategies.sort')}
-            aria-pressed={sortByActivity}
-            title={t('trading.strategies.sort')}
-            onClick={() => { setSortByActivity((current) => !current); }}
-          >
-            <ArrowUpDown size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.strategies.sort')}</span>
-          </button>
-          <label className="dsh-invest-strategy-select" title={t('trading.strategies.range')}>
-            <CalendarDays size={12} aria-hidden="true" />
-            <span className="dsh-invest-strategy-select-value">{rangeLabel}</span>
-            <ChevronDown size={10} aria-hidden="true" />
-            <select data-testid="trading-range" aria-label={t('trading.strategies.range')} value={range} onChange={(event) => { setRange(event.target.value as typeof range); }}>
-              {RANGES.map((item) => <option key={item.id} value={item.id}>{t(`trading.strategies.range.${item.id}`)}</option>)}
-            </select>
-          </label>
-          <div className="dsh-invest-strategy-columns">
-            <button
-              ref={columnsButton}
-              type="button"
-              className="dsh-invest-strategy-tool is-labeled"
-              data-testid="trading-columns"
-              aria-label={t('trading.strategies.columns')}
-              aria-expanded={columnsOpen}
-              title={t('trading.strategies.columns')}
-              onClick={() => {
-                setColumnsOpen((current) => !current);
-              }}
-            >
-              <Columns3 size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.strategies.columns')}</span>
-            </button>
-            {columnsOpen ? (
-              <div ref={columnsPanel} className="dsh-invest-strategy-columns-panel" role="group" aria-label={t('trading.strategies.columns')}>
-                {COLUMNS.map((id) => (
-                  <label key={id}>
-                    <input
-                      type="checkbox"
-                      data-testid={`trading-column-${id}`}
-                      checked={columnOn(id)}
-                      onChange={() => {
-                        setHidden((current) => {
-                          const next = new Set(current);
-                          if (next.has(id)) next.delete(id);
-                          else next.add(id);
-                          return next;
-                        });
-                      }}
-                    />
-                    {t(`trading.strategies.column.${id}`)}
-                  </label>
-                ))}
-              </div>
-            ) : null}
-          </div>
-          {onRefresh === undefined ? null : (
-            <>
-              <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="trading-refresh" aria-label={t('trading.refresh')} title={t('trading.refresh')} onClick={onRefresh}><RefreshCw size={12} aria-hidden="true" /></button>
-            </>
-          )}
-          <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="trading-export" aria-label={t('trading.strategies.export')} title={t('trading.strategies.export')} onClick={exportCsv}><Download size={12} aria-hidden="true" /></button>
-        </div>
+        <StrategyTableTools
+          table="trading" t={t}
+          query={query} onQuery={setQuery}
+          status={statusFilter} onStatus={setStatusFilter}
+          range={range} onRange={setRange}
+          sorted={sortByActivity} onSort={() => { setSortByActivity((current) => !current); }}
+          columns={COLUMNS} columnLabel={(id) => t(`trading.strategies.column.${id}`)}
+          hidden={hidden} setHidden={setHidden}
+          onRefresh={onRefresh} onExport={exportCsv}
+        />
       </header>
       <div className="dsh-invest-strategy-table-wrap">
         <table className="dsh-invest-strategy-table">

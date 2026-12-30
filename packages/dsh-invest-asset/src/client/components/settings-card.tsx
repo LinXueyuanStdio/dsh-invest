@@ -4,12 +4,11 @@
  * 数据态约定与核心一致:**编辑面**在没读到值时只说「正在读取」,不把默认值画成
  * 「当前设置」;读不到时给可重试说明(这里由 `configForms` 的快照状态表达)。
  *
- * 控件用原生 `<select>`/`<input>`:不 value-import 宿主 UI 原语。
- *
  * @module dsh-invest-asset/client/components/settings-card
  */
 
-import { createElement, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
+import { Button, IconChevronDownOutlineRegular, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useAssetKit, type LocaleSource } from '../viewkit.ts';
 import { useAssetSettings, type AssetSettingsStore } from '../settings.ts';
 
@@ -17,14 +16,6 @@ import { useAssetSettings, type AssetSettingsStore } from '../settings.ts';
 export interface SettingsCardProps {
   readonly settings: AssetSettingsStore;
   readonly localeSource: LocaleSource;
-}
-
-/** 一行。 */
-function row(label: string, control: ReactElement): ReactElement {
-  return createElement('label', {
-    className: 'dsh-invest-asset-check',
-    style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '3px 0' },
-  }, createElement('span', null, label), control);
 }
 
 /**
@@ -40,37 +31,75 @@ export function makeSettingsCard(
   return function AssetSettingsCard(): ReactElement {
     const { t } = useAssetKit(localeSource);
     const state = useAssetSettings(settings);
-    if (state.status === 'loading') {
-      return createElement('div', { className: 'dsh-invest-asset-error' }, t('settings.loading'));
+    const [menu, setMenu] = useState<'density' | 'defaultSlice'>();
+    useEffect(() => {
+      if (state.status !== 'ready' || !state.writable) setMenu(undefined);
+    }, [state.status, state.writable]);
+    if (state.status !== 'ready') {
+      return <div role="status">{t(state.status === 'loading' ? 'settings.loading' : 'settings.unavailable')}</div>;
     }
-    return createElement('div', { className: 'dsh-invest-asset-root', style: { padding: '10px' } },
-      createElement('div', { className: 'dsh-invest-asset-title', style: { marginBottom: '6px' } }, t('settings.title')),
-      row(t('settings.density'), createElement('select', {
-        value: state.density,
-        disabled: !state.writable,
-        'aria-label': t('settings.density'),
-        onChange: (event: { target: { value: string } }) => settings.set('density', event.target.value),
+    const choices = [
+      {
+        field: 'density', label: t('settings.density'),
+        items: [
+          { id: 'comfortable', label: t('settings.densityComfortable') },
+          { id: 'compact', label: t('settings.densityCompact') },
+        ],
       },
-      createElement('option', { value: 'comfortable' }, t('settings.densityComfortable')),
-      createElement('option', { value: 'compact' }, t('settings.densityCompact')))),
-      row(t('settings.defaultSlice'), createElement('select', {
-        value: state.defaultSlice,
-        disabled: !state.writable,
-        'aria-label': t('settings.defaultSlice'),
-        onChange: (event: { target: { value: string } }) => settings.set('defaultSlice', event.target.value),
+      {
+        field: 'defaultSlice', label: t('settings.defaultSlice'),
+        items: [
+          { id: 'account', label: t('settings.sliceAccount') },
+          { id: 'strategy', label: t('settings.sliceStrategy') },
+        ],
       },
-      createElement('option', { value: 'account' }, t('settings.sliceAccount')),
-      createElement('option', { value: 'strategy' }, t('settings.sliceStrategy')))),
-      row(t('settings.showReconciliation'), createElement('input', {
-        type: 'checkbox',
-        checked: state.showReconciliation,
-        disabled: !state.writable,
-        'aria-label': t('settings.showReconciliation'),
-        onChange: (event: { target: { checked: boolean } }) => settings.set('showReconciliation', event.target.checked),
-      })),
-      createElement('div', { className: 'dsh-invest-asset-empty-hint' }, t('settings.showReconciliationHint')),
-      state.status === 'unavailable'
-        ? createElement('div', { className: 'dsh-invest-asset-empty-hint' }, t('settings.unavailable'))
-        : null);
+    ] as const;
+    return (
+      <div className="dsh-invest-asset-settings">
+        <strong>{t('settings.title')}</strong>
+        {choices.map(({ field, label, items }) => {
+          const current = items.find((item) => item.id === state[field])?.label;
+          const open = state.writable && menu === field;
+          return (
+            <div key={field} className="dsh-invest-asset-check">
+              <span>{label}</span>
+              <Menu
+                open={open}
+                align="end"
+                portal
+                items={[...items]}
+                selectedId={state[field]}
+                onClose={() => { setMenu(undefined); }}
+                onSelect={(id) => {
+                  setMenu(undefined);
+                  if (state.writable && id !== state[field]) settings.set(field, id);
+                }}
+                anchor={(
+                  <Button
+                    type="button" variant="outline" size="sm"
+                    aria-label={`${label}: ${current}`} aria-haspopup="menu" aria-expanded={open}
+                    disabled={!state.writable}
+                    onClick={() => { setMenu(open ? undefined : field); }}
+                  >
+                    {current}
+                    <IconChevronDownOutlineRegular size={12} />
+                  </Button>
+                )}
+              />
+            </div>
+          );
+        })}
+        <div className="dsh-invest-asset-check">
+          <span>{t('settings.showReconciliation')}</span>
+          <Switch
+            label={t('settings.showReconciliation')}
+            checked={state.showReconciliation}
+            disabled={!state.writable}
+            onChange={(checked) => { settings.set('showReconciliation', checked); }}
+          />
+        </div>
+        <small>{t('settings.showReconciliationHint')}</small>
+      </div>
+    );
   };
 }

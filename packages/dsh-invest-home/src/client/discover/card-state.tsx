@@ -22,7 +22,7 @@ function dictOf(locale: string | undefined): Dict {
 export type HomeCardError = Extract<HomeCardData, { status: 'error' }>;
 
 /**
- * 失败态：原因（两行以内）+ 重试；重试走同一条 dataset 订阅，不新开请求。
+ * 失败态：原因 + 重试；重试走同一条 dataset 订阅，不新开请求。
  * @param props - 失败分片与界面语言。
  * @returns 状态块。
  */

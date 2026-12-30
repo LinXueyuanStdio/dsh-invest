@@ -223,22 +223,12 @@ ${ETF_FLOW_CSS}
   position: sticky;
   top: 0;
   z-index: 2;
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
   padding: 0 6px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
   background: color-mix(in srgb, var(--market-bg) 96%, transparent);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid transparent;
   transition: border-color 160ms ease, box-shadow 160ms ease;
-}
-
-.dsh-invest-market-stick::-webkit-scrollbar {
-  display: none;
 }
 
 .dsh-invest-market-root[data-scrolled='true'] .dsh-invest-market-stick {
@@ -247,45 +237,7 @@ ${ETF_FLOW_CSS}
 }
 
 .dsh-invest-market-tab {
-  position: relative;
   flex: none;
-  min-height: 38px;
-  padding: 0 10px;
-  border: 0;
-  background: transparent;
-  color: var(--market-text-soft);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.dsh-invest-market-tab::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--market-accent);
-  transform: translateX(-50%);
-  transition: width 160ms ease;
-}
-
-.dsh-invest-market-tab[aria-selected='true'] {
-  color: var(--market-text);
-}
-
-.dsh-invest-market-tab[aria-selected='true']::after {
-  width: 22px;
-}
-
-.dsh-invest-market-tab:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--market-accent) 70%, transparent);
-  outline-offset: -2px;
-  border-radius: 8px;
 }
 
 /* 宽面板尽量均分，长标签至少留出文字宽度。 */
@@ -298,32 +250,6 @@ ${ETF_FLOW_CSS}
 }
 
 /* ── 翻页轨道与面板 ───────────────────────────────────────────────────── */
-
-.dsh-invest-market-pager-viewport {
-  flex: 1 0 auto;
-  position: relative;
-  touch-action: pan-y;
-  overflow: hidden;
-  overflow: clip;
-  transition: height 180ms ease;
-}
-
-.dsh-invest-market-pager {
-  display: flex;
-  align-items: flex-start;
-  touch-action: pan-y;
-  transition: transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
-  will-change: transform;
-}
-
-.dsh-invest-market-pager[data-dragging='true'] {
-  transition: none;
-  cursor: grabbing;
-}
-
-.dsh-invest-market-pager[data-instant='true'] {
-  transition: none;
-}
 
 .dsh-invest-market-panel {
   box-sizing: border-box;
@@ -3762,11 +3688,6 @@ ${ETF_FLOW_CSS}
   .dsh-invest-market-skeleton-row {
     animation: none;
   }
-
-  .dsh-invest-market-pager,
-  .dsh-invest-market-pager-viewport {
-    transition: none;
-  }
 }
 
 /* ── 宽度分档（容器查询） ─────────────────────────────────────────────── */
@@ -3953,11 +3874,6 @@ ${ETF_FLOW_CSS}
   .dsh-invest-market-icon-button {
     width: 40px;
     height: 40px;
-  }
-
-  .dsh-invest-market-tab {
-    min-height: 44px;
-    padding-inline: 14px;
   }
 
   .dsh-invest-market-text-button {

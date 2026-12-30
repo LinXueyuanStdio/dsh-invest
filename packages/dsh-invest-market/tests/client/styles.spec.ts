@@ -6,6 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { MARKET_CSS, ensureStyles } from '../../src/client/styles.ts';
 
 describe('样式表', () => {
+  it('翻页轨道和选中指示由共享组件持有', () => {
+    expect(MARKET_CSS).not.toMatch(/\.dsh-invest-market-(?:pager(?:-viewport)?\b|tab(?:\[aria-selected[^\]]+\])?::after)/);
+  });
+
   it('每个顶层选择器都以 .dsh-invest-market- 开头', () => {
     const errors: string[] = [];
     for (const rawLine of MARKET_CSS.split('\n')) {
@@ -58,16 +62,9 @@ describe('样式表', () => {
     expect(MARKET_CSS).not.toContain('.dsh-invest-market-hero::before');
   });
 
-  it('横向手势不抢纵向滚动：翻页器只留 pan-y', () => {
-    expect(MARKET_CSS).toMatch(/\.dsh-invest-market-pager\s*\{[^}]*touch-action:\s*pan-y/);
-    // 根节点只有一个纵向滚动容器；翻页器不许再出现 overflow-x: auto。
-    expect(MARKET_CSS).not.toMatch(/\.dsh-invest-market-pager\s*\{[^}]*overflow-x:\s*auto/);
-  });
-
   it('短页也铺满：根是纵向 flex，轨道吃掉剩余高度', () => {
     expect(MARKET_CSS).toMatch(/\.dsh-invest-market-root\s*\{[^}]*display:\s*flex/);
     expect(MARKET_CSS).toMatch(/\.dsh-invest-market-root\s*\{[^}]*flex-direction:\s*column/);
-    expect(MARKET_CSS).toMatch(/\.dsh-invest-market-pager-viewport\s*\{[^}]*flex:\s*1 0 auto/);
     // 页头与分类条不能被压扁。
     expect(MARKET_CSS).toMatch(/\.dsh-invest-market-hero\s*\{[^}]*flex:\s*none/);
     expect(MARKET_CSS).toMatch(/\.dsh-invest-market-stick\s*\{[^}]*flex:\s*none/);
@@ -78,22 +75,8 @@ describe('样式表', () => {
     expect(MARKET_CSS).toMatch(/\.dsh-invest-market-panel\s*\{[^}]*flex:\s*0 0 100%/);
   });
 
-  it('减少动效时翻页不播位移', () => {
-    const at = MARKET_CSS.indexOf('@media (prefers-reduced-motion: reduce)');
-    expect(at).toBeGreaterThan(0);
-    const block = MARKET_CSS.slice(at);
-    expect(block).toContain('.dsh-invest-market-pager');
-    expect(block).toContain('transition: none');
-  });
-
   it('粘滞态由 data-scrolled 驱动（滚动处理器只写属性）', () => {
     expect(MARKET_CSS).toContain("[data-scrolled='true'] .dsh-invest-market-stick");
-  });
-
-  it('触屏下分类 tab 也是 44px 高的目标', () => {
-    const coarse = MARKET_CSS.slice(MARKET_CSS.indexOf('@media (pointer: coarse)'));
-    expect(coarse).toContain('.dsh-invest-market-tab');
-    expect(coarse).toContain('min-height: 44px');
   });
 
   it('网格格子的内容水平居中：报价格、A 股指数卡、加密总览', () => {

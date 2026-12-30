@@ -4,6 +4,7 @@ import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import type { ExecutorSessionSummary } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
+import { choose } from './helpers/strategy-menu.ts';
 import { setUiWorkspace } from '../../src/client/navigation.ts';
 
 /** 字典在这里是恒等式:断言看到的是 key,所以「有没有说」比「说得美不美」更清楚。 */
@@ -396,18 +397,13 @@ describe('StrategyDetail / 文件区', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '');
       search.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    const filter = view.query('[data-testid="detail-session-filter"]') as HTMLSelectElement;
-    await flush(() => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(filter, 'running');
-      filter.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await choose('detail-session-filter', 'trading.session.status.running');
     expect(view.queryAll('[data-testid^="detail-session-row-"]')).toHaveLength(1);
     expect(view.query('[data-testid="detail-session-row-r1"]')).not.toBeNull();
 
     // 无命中时用「搜索无结果」而不是「还没有 Executor Session」。
+    await choose('detail-session-filter', 'trading.strategies.filter.all');
     await flush(() => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(filter, 'all');
-      filter.dispatchEvent(new Event('change', { bubbles: true }));
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'zzz');
       search.dispatchEvent(new Event('input', { bubbles: true }));
     });
@@ -542,11 +538,7 @@ describe('StrategyDetail / 工具条', () => {
     const fresh = { ...executorSession, id: 'r-new', slug: 'r-new', name: 'Fresh executorSession', createdAt: Date.now() };
     const view = detail({ strategy: { ...strategy, executorSessions: [executorSession, fresh] } as unknown as StrategyView });
     expect(view.queryAll('[data-testid^="detail-session-row-"]')).toHaveLength(2);
-    const range = view.query('[data-testid="detail-session-range"]') as HTMLSelectElement;
-    await flush(() => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(range, '7d');
-      range.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await choose('detail-session-range', 'trading.strategies.range.7d');
     expect(view.queryAll('[data-testid^="detail-session-row-"]')).toHaveLength(1);
     expect(view.query('[data-testid="detail-session-row-r-new"]')).not.toBeNull();
     view.unmount();
@@ -557,10 +549,10 @@ describe('StrategyDetail / 工具条', () => {
     const cells = (): number => (view.query('.dsh-invest-strategy-table > tbody > tr') as HTMLTableRowElement).children.length;
     expect(cells()).toBe(11);
     await flush(() => { (view.query('[data-testid="detail-columns"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="detail-column-pnl"]') as HTMLInputElement).click(); });
+    await flush(() => { (view.query('[data-testid="detail-column-pnl"]') as HTMLElement).click(); });
     expect(view.query('.dsh-invest-strategy-table thead [data-col="pnl"]')).toBeNull();
     expect(cells()).toBe(10);
-    await flush(() => { (view.query('[data-testid="detail-column-pnl"]') as HTMLInputElement).click(); });
+    await flush(() => { (view.query('[data-testid="detail-column-pnl"]') as HTMLElement).click(); });
     expect(view.query('.dsh-invest-strategy-table thead [data-col="pnl"]')).not.toBeNull();
     expect(cells()).toBe(11);
     view.unmount();
@@ -569,7 +561,7 @@ describe('StrategyDetail / 工具条', () => {
   test('空态 colspan 跟随隐藏的列数,不留下错位的空格', async () => {
     const view = detail({ strategy: { ...strategy, executorSessions: [] } as unknown as StrategyView });
     await flush(() => { (view.query('[data-testid="detail-columns"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="detail-column-orders"]') as HTMLInputElement).click(); });
+    await flush(() => { (view.query('[data-testid="detail-column-orders"]') as HTMLElement).click(); });
     const empty = view.query('.dsh-invest-strategy-table > tbody > tr > td') as HTMLTableCellElement;
     expect(empty.getAttribute('colspan')).toBe('10');
     view.unmount();

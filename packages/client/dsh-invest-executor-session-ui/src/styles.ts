@@ -3314,6 +3314,16 @@ export const SESSION_UI_CSS = `
  * 仍可能很宽，容器查询覆盖不到。
  */
 @media (pointer: coarse) {
+  .dsh-invest-executor-session-header .dsh-invest-executor-session-back,
+  .dsh-invest-executor-session-header .dsh-invest-executor-session-header-action {
+    box-sizing: border-box;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .dsh-invest-executor-session-header .dsh-invest-executor-session-back { left: 0; margin-left: -9px; margin-right: -3px; }
+  .dsh-invest-executor-session-header-actions { gap: 0; margin-right: -3px; }
+  .dsh-invest-executor-session-header-action::before,
+  .dsh-invest-executor-session-back::before { content: none; }
   .dsh-invest-executor-session-record-search { height: 40px; padding: 0 12px; gap: 7px; border-radius: 10px; }
   .dsh-invest-executor-session-record-search svg { width: 15px; height: 15px; }
   .dsh-invest-executor-session-record-search input { font-size: 16px; }

@@ -151,10 +151,10 @@ Esc 取消固定。表头切换排序，CSV 导出当前筛选的所有页。分
 
 ## 版式
 
-版式与 `dsh-invest-home` 同源（复制而非 import：子插件之间不横向依赖）：根节点是唯一
+与首页共享页签与翻页器，不横向依赖首页插件。根节点是唯一
 纵向滚动容器，滚动只写 `--market-scroll` / `--market-fade` / `data-scrolled`（见
 `src/client/scroll.ts`），页头据此做视差与淡出；分类条粘在顶部；横向翻页由
-`components/pager.tsx` 的指针/触控板手势接管。每个分类页自己订阅 dataset，壳只额外
+`dsh-invest-ui-primitives` 的 `SwipePager` 接管指针/触控板手势。每个分类页自己订阅 dataset，壳只额外
 订阅一条指数来回答「A 股现在是什么时段」。完整结构、懒挂载与覆盖矩阵见
 `docs/market/13-market-layout.md`。
 

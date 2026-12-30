@@ -45,7 +45,7 @@ import { useDocumentVisible, useElementVisible } from '../visibility.ts';
 import { AccountControl } from './account-control.tsx';
 import { UpdateBanner } from './update-banner.tsx';
 import { UpdateButton } from './update-button.tsx';
-import { Pager } from './pager.tsx';
+import { SwipePager } from 'dsh-invest-ui-primitives';
 import { TabStrip } from './tab-strip.tsx';
 
 /** 首页 props(导航页宿主给的环境 + 三个注入面)。 */
@@ -321,7 +321,9 @@ export function HomePage(props: HomePageProps): ReactElement {
     : null,
 
   hasTabs
-    ? createElement(Pager, {
+    ? createElement(SwipePager, {
+      viewportClassName: 'dsh-invest-home-pager-viewport',
+      trackClassName: 'dsh-invest-home-pager',
       index: activeIndex < 0 ? 0 : activeIndex,
       count: tabs.length,
       onShift: shift,

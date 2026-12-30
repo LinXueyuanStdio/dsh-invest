@@ -17,6 +17,13 @@ const props = {
 };
 
 describe('TabList', () => {
+  it.each(['missing', 'd'])('retains one keyboard entry when %s is not selectable', (value) => {
+    const view = mount(<TabList {...props} value={value} onValueChange={() => {}} />);
+    expect(view.queryAll('[role="tab"][tabindex="0"]').map((tab) => tab.textContent)).toEqual(['Alpha']);
+    expect(view.query('[aria-selected="true"]')).toBeNull();
+    view.unmount();
+  });
+
   it('writes external panel ids and a single roving tab stop', async () => {
     const view = mount(<TabList {...props} value="b" onValueChange={() => {}} />);
     await flush(() => {});

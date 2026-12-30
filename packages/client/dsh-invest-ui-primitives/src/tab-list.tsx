@@ -34,19 +34,22 @@ export interface TabListProps {
   readonly idOf: (value: string, index: number) => string;
   /** value → 外部面板 DOM id（所有页签都写 aria-controls）。 */
   readonly panelIdOf: (value: string, index: number) => string;
+  readonly variant?: 'underline';
   readonly orientation?: 'horizontal' | 'vertical';
   readonly className?: string;
   readonly itemClassName?: string;
 }
 
-/** 把节点滚进可视区；jsdom 没有它时静默跳过。 */
+/** 只滚动页签条，不移动外层页面。 */
 function reveal(node: HTMLElement | undefined): void {
-  if (node === undefined) return;
-  try {
-    node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  } catch {
-    /* 老内核/测试环境没有 scrollIntoView */
-  }
+  const list = node?.parentElement;
+  if (!node || !list) return;
+  const bounds = list.getBoundingClientRect();
+  const tab = node.getBoundingClientRect();
+  if (tab.left < bounds.left) list.scrollLeft += tab.left - bounds.left;
+  else if (tab.right > bounds.right) list.scrollLeft += tab.right - bounds.right;
+  if (tab.top < bounds.top) list.scrollTop += tab.top - bounds.top;
+  else if (tab.bottom > bounds.bottom) list.scrollTop += tab.bottom - bounds.bottom;
 }
 
 /**
@@ -61,17 +64,19 @@ export function TabList({
   label,
   idOf,
   panelIdOf,
+  variant,
   orientation = 'horizontal',
   className,
   itemClassName,
 }: TabListProps): ReactElement {
   useUiPrimitivesStyles();
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const activeIndex = items.findIndex((item) => item.value === value);
+  const activeIndex = items.findIndex((item) => item.value === value && !item.disabled);
+  const entryIndex = activeIndex < 0 ? items.findIndex((item) => !item.disabled) : activeIndex;
 
   useEffect(() => {
     reveal(buttons.current.get(value));
-  }, [value]);
+  }, [value, activeIndex]);
 
   const move = useCallback((step: 1 | -1, from: number): number => {
     if (items.length === 0) return -1;
@@ -85,7 +90,7 @@ export function TabList({
 
   const onKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (items.length === 0) return;
-    const from = activeIndex < 0 ? 0 : activeIndex;
+    const from = entryIndex;
     const nextKey = orientation === 'vertical' ? ['ArrowDown', 'ArrowUp'] : ['ArrowRight', 'ArrowLeft'];
     let next = -1;
     if (event.key === nextKey[0]) next = move(1, from);
@@ -100,20 +105,14 @@ export function TabList({
     if (target === undefined) return;
     event.preventDefault();
     onValueChange(target.value);
-    /*
-     * 选择是受控状态更新；等下一帧 tabindex 落位后再移动焦点，读屏才会念新项。
-     */
-    setTimeout(() => {
-      const node = buttons.current.get(target.value);
-      reveal(node);
-      node?.focus();
-    }, 0);
-  }, [activeIndex, items, move, onValueChange, orientation]);
+    buttons.current.get(target.value)?.focus();
+  }, [entryIndex, items, move, onValueChange, orientation]);
 
   return (
     <div
       className={clsx('dsh-invest-ui-tablist', className)}
       role="tablist"
+      data-variant={variant}
       aria-label={label}
       aria-orientation={orientation}
       onKeyDown={onKeyDown}
@@ -129,9 +128,9 @@ export function TabList({
           type="button"
           role="tab"
           className={clsx('dsh-invest-ui-tablist-trigger', itemClassName)}
-          aria-selected={item.value === value}
+          aria-selected={index === activeIndex}
           aria-controls={panelIdOf(item.value, index)}
-          tabIndex={item.value === value ? 0 : -1}
+          tabIndex={index === entryIndex ? 0 : -1}
           disabled={item.disabled === true}
           onClick={() => { if (item.disabled !== true) onValueChange(item.value); }}
           {...item.data}

@@ -9,6 +9,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardData } from '../../../shared/cards.ts';
+import { CardErrorState, CardLoadingState } from '../card-state.tsx';
 import { isEnglish, translator, type Translate } from './translate.ts';
 
 /** 缺字段时的占位：数据里没有这一格，就不画一个像是值的 0。 */
@@ -17,41 +18,11 @@ export const DASH = '—';
 export { isEnglish, translator };
 export type { Translate };
 
-/** 加载态的几行占位；可读文本仍然在（视觉上隐藏），骨架只是视觉。 */
-function LoadingSkeleton(props: { readonly label: string }): ReactElement {
-  return (
-    <div className="dsh-invest-home-cards-state dsh-invest-home-cards-state-loading" role="status">
-      <span className="dsh-invest-home-cards-visually-hidden">{props.label}</span>
-      <span className="dsh-invest-home-cards-skeleton-line is-wide" aria-hidden="true" />
-      <span className="dsh-invest-home-cards-skeleton-line is-mid" aria-hidden="true" />
-      <span className="dsh-invest-home-cards-skeleton-line is-short" aria-hidden="true" />
-    </div>
-  );
-}
-
-/** 一个没有行的状态行（loading / empty 共用排版）；空态可以带一句下一步。 */
-export function stateBlock(t: Translate, key: 'card.loading' | 'card.empty', hint?: string): ReactElement {
-  if (key === 'card.loading') return <LoadingSkeleton label={t(key)} />;
+export function stateBlock(t: Translate, key: 'card.empty', hint?: string): ReactElement {
   return (
     <div className="dsh-invest-home-cards-state" role="status">
       <span>{t(key)}</span>
       {hint === undefined ? null : <span className="dsh-invest-home-cards-state-hint">{hint}</span>}
-    </div>
-  );
-}
-
-/** 失败态：原因（两行以内）+ 重试；重试走同一条订阅，不新开请求。 */
-function errorBlock(t: Translate, data: Extract<HomeCardData, { status: 'error' }>): ReactElement {
-  const message = data.message.trim() === '' ? t('card.failed') : data.message.trim();
-  return (
-    <div className="dsh-invest-home-cards-state-error" role="status">
-      <p className="dsh-invest-home-cards-error-message" title={message}>{message}</p>
-      <button
-        type="button"
-        className="dsh-invest-home-cards-retry"
-        data-card-interactive="true"
-        onClick={() => { data.retry(); }}
-      >{t('card.retry')}</button>
     </div>
   );
 }
@@ -74,9 +45,9 @@ export function CardBody(props: {
     case 'empty':
       return stateBlock(t, 'card.empty');
     case 'loading':
-      return stateBlock(t, 'card.loading');
+      return <CardLoadingState locale={props.locale} />;
     case 'error':
-      return errorBlock(t, data);
+      return <CardErrorState locale={props.locale} data={data} />;
     case 'ready':
       return props.ready(data.value, data.stale === true, data.asOf);
   }
