@@ -3,18 +3,19 @@
  * 运行的目录。两者都是公开行情、可删可重建；`invest/` 下的设置、自选、日志、
  * 凭据仍留在临时 HOME，不跨次复用。
  *
- * 湖根里的 `_state`（Intent / 结算 / attempt）**不能让每次新建**：管理页的
+ * 湖根里的 `_state`（Intent / 结算 / attempt）不能对所有套件共享：管理页的
  * 「安装行」（`/lake/installations`）和执行器行都从 Intent 投影出来，05 的
- * 上游预算也读它记的 attempt；把它隔离会让 simulator 页变成「暂无本地模拟
- * 执行器」（01/02），attempts 也归零。跨 run 复用时，选择器/行数的断言要按
- * Intent 自己冻结的 selector 来，不能假设一定是新 Intent。
+ * 上游预算也读它记的 attempt，所以 download 与 executor-session 套件（以及
+ * 没指定 DSH_E2E_PATH 的全量本地运行）必须复用它；但历史 Intent 会让后台继续
+ * 下载（AVAX 1m 等），占满出站队列并干扰别处故事。其余套件只共享数据与索引，
+ * `_state` 在临时 HOME 里新建。
  *
  * 默认 `<repo>/.tmp/e2e-cache`；`DSH_E2E_CACHE_DIR` 换位置（CI 指向 actions/cache
  * 的路径），`DSH_E2E_NO_CACHE=1` 关掉，回到干净机器判据。
  *
  * @module scripts/e2e/market-cache
  */
-import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 /** 另一个 e2e 持有缓存时的互斥目录。 */
@@ -82,11 +83,24 @@ export async function attachMarketCache(dshHome, { root = process.cwd(), env = p
       return async () => {};
     }
     await mkdir(join(dshHome, 'invest'), { recursive: true });
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const suites = (env.DSH_E2E_PATH ?? '').split(',').map((one) => one.trim()).filter((one) => one !== '');
+    const shareLakeState = suites.length === 0
+      || suites.some((one) => one.includes('packages/download') || one.includes('packages/executor-session'));
     for (const name of ['cache', 'lake']) {
       await mkdir(join(dir, name), { recursive: true });
-      await symlink(join(dir, name), join(dshHome, 'invest', name), process.platform === 'win32' ? 'junction' : 'dir');
+      if (name === 'cache' || shareLakeState) {
+        await symlink(join(dir, name), join(dshHome, 'invest', name), linkType);
+        continue;
+      }
+      // 只共享湖的数据子目录与索引；`_state`（Intent / 结算）和锁文件留在临时 HOME。
+      await mkdir(join(dshHome, 'invest', name), { recursive: true });
+      for (const entry of await readdir(join(dir, name), { withFileTypes: true })) {
+        if (entry.name === '_state' || !entry.isDirectory()) continue;
+        await symlink(join(dir, name, entry.name), join(dshHome, 'invest', name, entry.name), linkType);
+      }
     }
-    log(`[e2e] 行情缓存: ${dir}（cache + lake；DSH_E2E_NO_CACHE=1 关闭）`);
+    log(`[e2e] 行情缓存: ${dir}（cache + lake${shareLakeState ? '' : '，lake/_state 隔离'}；DSH_E2E_NO_CACHE=1 关闭）`);
     return release;
   } catch (error) {
     await release?.();
