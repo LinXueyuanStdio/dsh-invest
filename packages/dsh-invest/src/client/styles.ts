@@ -1302,6 +1302,41 @@ const CSS = `
   line-height: 18px;
 }
 
+.dsh-invest-panel-guide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 20px;
+}
+
+.dsh-invest-panel-guide-copy {
+  flex: 1 1 224px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-invest-panel-guide-copy p {
+  margin: 6px 0 0;
+}
+
+.dsh-invest-panel-guide-copy p + p {
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-panel-guide-example {
+  width: 228px;
+  max-width: 100%;
+  height: auto;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-panel-guide-highlight {
+  color: color-mix(in srgb, var(--dsw-alias-link, #2962ff) 80%, currentColor);
+}
+
 .dsh-invest-pref-row {
   display: flex;
   align-items: center;

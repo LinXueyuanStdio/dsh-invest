@@ -128,12 +128,18 @@ describe('插件页的工作区设置', () => {
     const selectors = () => root.queryAll('[data-testid="settings-session-panel"] button') as HTMLButtonElement[];
     const click = async (button: Element) => flush(() => { (button as HTMLButtonElement).click(); });
     const choose = (label: string) => click(root.queryAll('[role="menuitem"]').find((el) => el.textContent === label)!);
+    const guide = () => root.query('[data-testid="settings-session-panel"] svg[role="img"]');
     expect(selectors()).toHaveLength(0);
+    expect(guide()).toBeNull();
     let remove: () => void;
     await flush(() => {
       remove = panel.register({ id: 'trade', order: 140, label: () => 'Trading' });
       panel.register({ id: 'watch', order: 120, label: () => 'Watchlist' });
     });
+    expect(root.text()).toContain(t('settings.panelGuide'));
+    expect(root.text()).toContain(t('settings.panelEmptyHint'));
+    expect(guide()?.getAttribute('aria-label')).toBe(t('settings.panelIllustration'));
+    expect(guide()?.textContent).toBe('WatchlistTrading');
     expect(selectors().map((button) => button.getAttribute('aria-label'))).toEqual([
       'Watchlist:Show everywhere', 'Trading:Show everywhere',
     ]);
@@ -173,6 +179,7 @@ describe('插件页的工作区设置', () => {
     expect(root.query('[data-trade]')).toBeNull();
     await flush(() => remove());
     expect(selectors()).toHaveLength(1);
+    expect(guide()?.textContent).toBe('Watchlist');
     await flush(() => scope.accept({}, 'ready', false));
     expect(selectors()[0]?.disabled).toBe(true);
     await flush(() => ctx.disposeAll());

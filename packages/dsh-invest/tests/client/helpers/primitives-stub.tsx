@@ -484,6 +484,7 @@ function stubIcon(name: string) {
 export const IconCheckOutlineRegular = stubIcon('check');
 export const IconCheckCircleFillRegular = stubIcon('check-circle-fill');
 export const IconEllipsisOutlineRegular = stubIcon('ellipsis');
+export const IconFlatListOutlineRegular = stubIcon('flat-list');
 export const IconInfoOutlineRegular = stubIcon('info');
 export const IconPluginPinwheelOutlineRegular = stubIcon('pinwheel');
 export const IconPlusOutlineRegular = stubIcon('plus');

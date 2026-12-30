@@ -16,6 +16,7 @@ import { createElement, useCallback, useEffect, useState, useSyncExternalStore, 
 import {
   Button,
   IconChevronDownOutlineRegular,
+  IconFlatListOutlineRegular,
   Menu,
   Modal,
   Switch,
@@ -170,6 +171,50 @@ function PanelViewChoice({ label, selected, workspaces, disabled, t, onChange }:
   );
 }
 
+function SessionPanelGuide({ labels, t }: { labels: string[]; t: Translate }): ReactElement {
+  return (
+    <div className="dsh-invest-panel-guide">
+      <div className="dsh-invest-panel-guide-copy">
+        <h3 className="dsh-invest-pref-section-title">{t('settings.sessionPanel')}</h3>
+        <p>{t('settings.panelGuide')}</p>
+        <p>{t('settings.panelEmptyHint')}</p>
+      </div>
+      <svg
+        className="dsh-invest-panel-guide-example" viewBox="0 0 228 116" fill="none"
+        role="img" aria-label={t('settings.panelIllustration')} focusable="false"
+      >
+        <g stroke="currentColor" strokeOpacity=".2">
+          <rect x=".5" y=".5" width="227" height="115" rx="8" />
+          <path d="M39 1v114M39 25h188" />
+          <rect x="48" y="89" width="86" height="17" rx="6" />
+        </g>
+        <g fill="currentColor" opacity=".16">
+          <rect x="8" y="10" width="23" height="5" rx="2.5" />
+          <rect x="5" y="43" width="29" height="12" rx="3" />
+          <rect x="49" y="10" width="42" height="5" rx="2.5" />
+          <rect x="83" y="34" width="51" height="13" rx="6.5" />
+          <circle cx="126" cy="97.5" r="4" />
+        </g>
+        <path d="M10 31h17M10 38h12M10 49h18M10 64h14M50 59h63M50 66h74M50 73h41"
+          stroke="currentColor" strokeOpacity=".32" strokeWidth="3" strokeLinecap="round" />
+        <g className="dsh-invest-panel-guide-highlight">
+          <rect x="193" y="4" width="20" height="18" rx="4" fill="currentColor" fillOpacity=".12" />
+          <g transform="translate(196 6)"><IconFlatListOutlineRegular size={14} /></g>
+          <rect x="144" y="33" width="75" height={labels.length * 31 + 11} rx="6"
+            fill="currentColor" fillOpacity=".06" stroke="currentColor" strokeOpacity=".55" />
+          {labels.map((label, index) => (
+            <g key={index} transform={`translate(151 ${40 + index * 31})`}>
+              <text y="11" fontSize="11" fontWeight="500" fill="currentColor">{label}</text>
+              <path d="M1 20h24" stroke="currentColor" strokeOpacity=".42" strokeWidth="3" strokeLinecap="round" />
+              <path d="M35 23l5-4 5 2 6-6 4 3 5-4" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          ))}
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 function SessionPanelSettings({ panel, settings, t }: {
   panel: SessionPanelStore; settings: InvestSettingsStore; t: Translate;
 }): ReactElement | null {
@@ -179,9 +224,7 @@ function SessionPanelSettings({ panel, settings, t }: {
   const scopes = panelScopes(prefs.sessionPanelViews);
   return (
     <section className="dsh-invest-pref-section" data-testid="settings-session-panel">
-      <div className="dsh-invest-pref-section-head">
-        <h3 className="dsh-invest-pref-section-title">{t('settings.sessionPanel')}</h3>
-      </div>
+      <SessionPanelGuide labels={views.slice(0, 2).map((view) => view.label())} t={t} />
       {views.map((view) => (
         <PanelViewChoice
           key={view.id} label={view.label()} t={t} disabled={!prefs.writable}
