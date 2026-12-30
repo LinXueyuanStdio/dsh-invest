@@ -305,6 +305,12 @@ describe('个股四榜场景校验', () => {
 describe('行情页分类面场景（单源也走场景）', () => {
   const sceneOf = (id: string) => MARKET_SCENES.find((one) => one.id === id);
 
+  it('A 股市场热力图不接受空截面覆盖上一份行情', () => {
+    const validate = sceneOf('market:a-share-heat')!.validate;
+    expect(validate({ rows: [], total: 5400 })).not.toBe(true);
+    expect(validate({ rows: [{ ticker: '600000', name: '浦发银行', price: 9, changePct: 1, amount: 200, industry: '银行' }], total: 5400 })).toBe(true);
+  });
+
   it('分时 / 涨停四池 / 板块资金流：场景校验挡住缺字段和混用口径', () => {
     expect(sceneOf('market:intraday-trends')?.version).toBe(1);
     expect(sceneOf('market:limit-pools')?.version).toBe(1);

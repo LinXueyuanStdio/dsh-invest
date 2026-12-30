@@ -23,6 +23,9 @@ export const DATASET_PARAMS_MAX_BYTES = 2048;
 /** 单份载荷（JSON 序列化后）的上限；超限是失败，不截断、不静默丢字段。 */
 export const DATASET_PAYLOAD_MAX_BYTES = 524288;
 
+/** 全市场截面等数据源可显式放宽载荷上限，读缓存和两端快照也要能容纳这类帧。 */
+export const DATASET_CACHE_ENTRY_BYTES = 2 * 1024 * 1024;
+
 /** 参数允许的最大嵌套层数，根对象算第 1 层。 */
 export const DATASET_MAX_DEPTH = 8;
 

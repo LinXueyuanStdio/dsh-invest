@@ -232,14 +232,17 @@ it('caps the cache at 128 keys', async () => {
   expect(reader.stats()).toMatchObject({ entries: 128 });
 });
 
-it('keeps the cache payload under 512 KiB', async () => {
-  const chunk = 'x'.repeat(300 * 1024);
-  const provider = { ...makeProvider(), read: vi.fn(async () => ({ chunk })) };
+it('显式允许的大载荷在 TTL 内复用，缓存总量仍受限', async () => {
+  const chunk = 'x'.repeat(1500 * 1024);
+  const provider = { ...makeProvider(), maxBytes: 2 * 1024 * 1024, read: vi.fn(async () => ({ chunk })) };
   const reader = createDatasetReader({ port });
   await reader.read(provider, { i: 1 });
+  expect((await reader.read(provider, { i: 1 })).cached).toBe(true);
+  expect(provider.read).toHaveBeenCalledTimes(1);
   await reader.read(provider, { i: 2 });
-  expect(reader.stats().entries).toBe(1);
-  expect(reader.stats().bytes).toBeLessThanOrEqual(512 * 1024);
+  await reader.read(provider, { i: 3 });
+  expect(reader.stats().entries).toBe(2);
+  expect(reader.stats().bytes).toBeLessThanOrEqual(4 * 1024 * 1024);
 });
 
 it('按本次读取的工作区选择出站端口', async () => {

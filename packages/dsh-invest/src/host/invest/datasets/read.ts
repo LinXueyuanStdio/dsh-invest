@@ -20,6 +20,7 @@
 
 import { describeError } from '../../../shared/errors.ts';
 import {
+  DATASET_CACHE_ENTRY_BYTES,
   DATASET_PAYLOAD_MAX_BYTES,
   canonicalParams,
   datasetErrorOf,
@@ -44,8 +45,8 @@ const NEGATIVE_TTL_MS = 5_000;
 /** 正缓存条目上限。 */
 const CACHE_MAX_ENTRIES = 128;
 
-/** 正缓存载荷总量上限（与单份载荷上限同值；整缓存就是 512 KiB）。 */
-const CACHE_MAX_BYTES = 512 * 1024;
+/** 一份大截面不应把同一页的其它缓存全部挤掉。 */
+const CACHE_MAX_BYTES = 2 * DATASET_CACHE_ENTRY_BYTES;
 
 /** 超时与取消的哨兵：它们不是 provider 抛出的错误，不该走 `classifyError`/`datasetErrorOf`。 */
 const READ_TIMEOUT = Symbol('dataset-read-timeout');
@@ -201,12 +202,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     workspace: string | undefined,
   ): string => datasetTopicKey(workspace, provider.id, params);
 
-  /**
-   * 写正缓存；超上限按插入序淘汰最旧的。
-   *
-   * 单份载荷自己就超过整缓存上限时不写（数据照常返回）—— 否则一个 512 KiB 的条目
-   * 会把缓存里其它所有条目挤掉，等于缓存失效。
-   */
+  /** 超出缓存单条预算的载荷仍可返回给订阅方。 */
   const remember = (
     key: string,
     value: CacheEntry,
@@ -216,7 +212,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       bytes -= existing.bytes;
       entries.delete(key);
     }
-    if (value.bytes > CACHE_MAX_BYTES) return;
+    if (value.bytes > DATASET_CACHE_ENTRY_BYTES) return;
     entries.set(key, value);
     bytes += value.bytes;
     while (entries.size > CACHE_MAX_ENTRIES || bytes > CACHE_MAX_BYTES) {

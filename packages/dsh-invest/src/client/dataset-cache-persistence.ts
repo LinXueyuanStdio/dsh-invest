@@ -13,10 +13,11 @@
  * @module dsh-invest/client/dataset-cache-persistence
  */
 
-import type { DatasetVia } from '../shared/invest/dataset.ts';
+import { DATASET_CACHE_ENTRY_BYTES, type DatasetVia } from '../shared/invest/dataset.ts';
 
 /** 一条落盘记录。 */
 export interface DatasetCacheRecord {
+  readonly bytes: number;
   /** 缓存键：`via + dataset + canonicalParams`（与订阅身份同一份）。 */
   readonly key: string;
   readonly via: DatasetVia;
@@ -54,8 +55,7 @@ export interface IdbDatasetCachePersistenceOptions {
   readonly warn?: (message: string) => void;
 }
 
-/** 单条载荷上限；与核心 dataset 的单份载荷上限同值。 */
-export const DATASET_CACHE_MAX_ENTRY_BYTES = 512 * 1024;
+export const DATASET_CACHE_MAX_ENTRY_BYTES = DATASET_CACHE_ENTRY_BYTES;
 /** 最多保留多少条。 */
 export const DATASET_CACHE_MAX_ENTRIES = 512;
 /** 整库上限。 */
@@ -102,26 +102,49 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-/** 一条记录占的字节数；按 JSON 的 UTF-8 近似（载荷上限用同一把尺）。 */
-function bytesOf(record: DatasetCacheRecord): number {
+const encoder = new TextEncoder();
+
+/** 合并写回时只计量一次，内存镜像与 IndexedDB 共用同一份预算。 */
+export function measureDatasetCacheRecord(record: Omit<DatasetCacheRecord, 'bytes'>): DatasetCacheRecord | undefined {
   try {
-    return JSON.stringify(record).length;
+    const bytes = encoder.encode(JSON.stringify(record)).byteLength;
+    return bytes <= DATASET_CACHE_MAX_ENTRY_BYTES ? { ...record, bytes } : undefined;
   } catch {
-    return Number.POSITIVE_INFINITY;
+    return undefined;
   }
 }
 
+export function datasetCacheEvictions(rows: Iterable<CacheMetaRow>, now: number): string[] {
+  const dropped: string[] = [];
+  let count = 0;
+  let total = 0;
+  for (const meta of [...rows].sort((left, right) => right.savedAt - left.savedAt)) {
+    if (now - meta.savedAt > DATASET_CACHE_MAX_AGE_MS
+      || count >= DATASET_CACHE_MAX_ENTRIES
+      || total + meta.bytes > DATASET_CACHE_MAX_TOTAL_BYTES) {
+      dropped.push(meta.key);
+      continue;
+    }
+    count += 1;
+    total += meta.bytes;
+  }
+  return dropped;
+}
+
 /** 形状检查：不认的行跳过，不连坐整张缓存。 */
-function recordOf(row: unknown): DatasetCacheRecord | undefined {
+function recordOf(row: unknown, sizes: ReadonlyMap<string, number>): DatasetCacheRecord | undefined {
   if (typeof row !== 'object' || row === null) return undefined;
   const value = row as Record<string, unknown>;
   if (typeof value['key'] !== 'string' || value['key'] === '') return undefined;
+  const bytes = sizes.get(value['key']);
+  if (bytes === undefined) return undefined;
   if (value['via'] !== 'dataset' && value['via'] !== 'scene') return undefined;
   if (typeof value['dataset'] !== 'string' || value['dataset'] === '') return undefined;
   if (typeof value['asOf'] !== 'number' || !Number.isFinite(value['asOf'])) return undefined;
   if (typeof value['savedAt'] !== 'number' || !Number.isFinite(value['savedAt'])) return undefined;
   if (!('data' in value)) return undefined;
   return {
+    bytes,
     key: value['key'],
     via: value['via'],
     dataset: value['dataset'],
@@ -222,32 +245,20 @@ export function createIdbDatasetCachePersistence(
   };
 
   /** 按上限算出要删的键，并真的删掉；返回留下的键。 */
-  const prune = async (db: IDBDatabase): Promise<Set<string>> => {
+  const prune = async (db: IDBDatabase): Promise<Map<string, number>> => {
     const metas = await metasOf(db);
-    const at = now();
-    const kept: CacheMetaRow[] = [];
-    const dropped: string[] = [];
-    let total = 0;
-    for (const meta of metas.sort((left, right) => right.savedAt - left.savedAt)) {
-      const dead = at - meta.savedAt > DATASET_CACHE_MAX_AGE_MS
-        || kept.length >= DATASET_CACHE_MAX_ENTRIES
-        || total + meta.bytes > DATASET_CACHE_MAX_TOTAL_BYTES;
-      if (dead) {
-        dropped.push(meta.key);
-        continue;
-      }
-      kept.push(meta);
-      total += meta.bytes;
-    }
+    const kept = new Map(metas.map(meta => [meta.key, meta.bytes]));
+    const dropped = datasetCacheEvictions(metas, now());
     if (dropped.length > 0) {
       const tx = db.transaction([RECORDS_STORE, META_STORE], 'readwrite');
       for (const key of dropped) {
+        kept.delete(key);
         tx.objectStore(RECORDS_STORE).delete(key);
         tx.objectStore(META_STORE).delete(key);
       }
       await transactionDone(tx);
     }
-    return new Set(kept.map((meta) => meta.key));
+    return kept;
   };
 
   return {
@@ -259,8 +270,8 @@ export function createIdbDatasetCachePersistence(
         const rows = await requestOf<unknown[]>(() => tx.objectStore(RECORDS_STORE).getAll());
         const records: DatasetCacheRecord[] = [];
         for (const row of rows) {
-          const record = recordOf(row);
-          if (record === undefined || !keep.has(record.key)) continue;
+          const record = recordOf(row, keep);
+          if (record === undefined) continue;
           records.push(record);
         }
         records.sort((left, right) => right.savedAt - left.savedAt);
@@ -275,7 +286,7 @@ export function createIdbDatasetCachePersistence(
         const store = tx.objectStore(RECORDS_STORE);
         const metas = tx.objectStore(META_STORE);
         for (const record of records) {
-          const bytes = bytesOf(record);
+          const { bytes } = record;
           if (bytes > DATASET_CACHE_MAX_ENTRY_BYTES) continue;
           store.put(record);
           metas.put({ key: record.key, bytes, savedAt: record.savedAt } satisfies CacheMetaRow);

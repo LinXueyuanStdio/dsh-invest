@@ -24,7 +24,10 @@
 import { canonicalParams, type DatasetEvent, type DatasetVia } from '../shared/invest/dataset.ts';
 import type { DataError } from '../shared/market/result.ts';
 import {
+  DATASET_CACHE_MAX_AGE_MS,
   createIdbDatasetCachePersistence,
+  datasetCacheEvictions,
+  measureDatasetCacheRecord,
   type DatasetCachePersistence,
   type DatasetCacheRecord,
 } from './dataset-cache-persistence.ts';
@@ -191,13 +194,6 @@ const FIRST_FRAME_TIMEOUT_MS = 12_000;
 /** 缓存写回延迟：一屏卡片几乎同时出数据时只写一次。 */
 const PERSIST_DELAY_MS = 250;
 
-/** 一份已读进内存的旧数据。 */
-interface CachedDataset {
-  readonly event: DatasetEvent;
-  readonly savedAt: number;
-  readonly version?: number;
-}
-
 /**
  * 造一份浏览器侧账本。
  * @param options - 推送面、宽限/旧值参数与时钟。
@@ -214,10 +210,10 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     : (options.persistence ?? createIdbDatasetCachePersistence());
 
   const entries = new Map<string, Entry>();
-  /** 缓存读进内存的旧数据；`peek` 的第二次机会。 */
-  const cached = new Map<string, CachedDataset>();
+  /** 快照镜像包含本次页面新收到的场景，切页后不必等下一次整库加载。 */
+  const cached = new Map<string, DatasetCacheRecord>();
   let disposed = false;
-  const pendingRecords = new Map<string, DatasetCacheRecord>();
+  const pendingRecords = new Map<string, Omit<DatasetCacheRecord, 'bytes'>>();
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   /** dataset id → 落盘前转换（不常驻，按需注册；见 `setSnapshotTransform`）。 */
   const snapshotTransforms = new Map<string, (data: unknown) => unknown>();
@@ -241,6 +237,11 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     ...(record.version === undefined ? {} : { version: record.version }),
   });
 
+  const mirror = (batch: readonly DatasetCacheRecord[]): void => {
+    for (const record of batch) cached.set(record.key, record);
+    for (const key of datasetCacheEvictions(cached.values(), now())) cached.delete(key);
+  };
+
   /** 把缓存里的旧数据读进内存；失败只当没有缓存。 */
   const hydrate = async (): Promise<void> => {
     if (persistence === undefined) return;
@@ -251,15 +252,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       return;
     }
     if (disposed) return;
-    for (const record of loaded) {
-      const previous = cached.get(record.key);
-      if (previous !== undefined && previous.savedAt >= record.savedAt) continue;
-      cached.set(record.key, {
-        event: eventOf(record),
-        savedAt: record.savedAt,
-        ...(record.version === undefined ? {} : { version: record.version }),
-      });
-    }
+    mirror(loaded.filter(record => !pendingRecords.has(record.key) && !cached.has(record.key)));
   };
   /** 构造即开始读；消费方在第一次种子前等 {@link DatasetStore.ready}。 */
   const readyPromise = hydrate();
@@ -268,8 +261,13 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   const flushRecords = (): void => {
     flushTimer = undefined;
     if (persistence === undefined || pendingRecords.size === 0) return;
-    const batch = [...pendingRecords.values()];
+    const batch: DatasetCacheRecord[] = [];
+    for (const record of pendingRecords.values()) {
+      const measured = measureDatasetCacheRecord(record);
+      if (measured !== undefined) batch.push(measured);
+    }
     pendingRecords.clear();
+    if (!disposed) mirror(batch);
     void persistence.write(batch).catch(() => undefined);
   };
 
@@ -348,14 +346,6 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     if (event.version !== undefined && previous?.version !== undefined && previous.version !== event.version) {
       cached.delete(key);
       void persistence?.remove([key]).catch(() => undefined);
-    }
-    // 只刷新已经在镜像里的 key：新 key 的旧值由 `last` 提供，别让镜像无限长大。
-    if (previous !== undefined) {
-      cached.set(key, {
-        event,
-        savedAt: now(),
-        ...(event.version === undefined ? {} : { version: event.version }),
-      });
     }
     persist(key, entry, event);
     if (maxKeys <= 0 || lastTtlMs <= 0) return;
@@ -560,7 +550,9 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     if (entry !== undefined && entry.last !== undefined && expired(entry)) dropLast(key, entry);
     const live = entries.get(key)?.last;
     if (live !== undefined) return live;
-    return cached.get(key)?.event;
+    const record = cached.get(key);
+    if (record === undefined || now() - record.savedAt > DATASET_CACHE_MAX_AGE_MS) return undefined;
+    return eventOf(record);
   }
 
   return {
@@ -629,6 +621,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         stopHandle(entry);
       }
       entries.clear();
+      cached.clear();
     },
   };
 }

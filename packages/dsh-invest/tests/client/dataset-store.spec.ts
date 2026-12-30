@@ -11,7 +11,12 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDatasetStore } from '../../src/client/dataset-store.ts';
-import type { DatasetCachePersistence, DatasetCacheRecord } from '../../src/client/dataset-cache-persistence.ts';
+import {
+  DATASET_CACHE_MAX_AGE_MS,
+  DATASET_CACHE_MAX_ENTRIES,
+  type DatasetCachePersistence,
+  type DatasetCacheRecord,
+} from '../../src/client/dataset-cache-persistence.ts';
 import type { DatasetStreamHandle, StreamStatus } from '../../src/client/stream-types.ts';
 import type { DatasetEvent } from '../../src/shared/invest/dataset.ts';
 import type { DataError } from '../../src/shared/market/result.ts';
@@ -429,6 +434,54 @@ class MemoryRecords implements DatasetCachePersistence {
 }
 
 describe('dataset 缓存持久层', () => {
+  it('首次打开的全市场场景在退订超过 30 秒后仍可回放，实时帧到达后更新', async () => {
+    vi.useFakeTimers();
+    const persistence = new MemoryRecords();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, persistence });
+    await store.ready();
+    const id = 'market:a-share-heat';
+    const off = store.subscribeScene(id, {}, () => {});
+    const rows = Array.from({ length: 5400 }, (_, i) => ({
+      ticker: String(600000 + i), name: '测试股份', price: 23.45, changePct: 1.23, amount: 123456789, industry: '半导体',
+    }));
+    stream.emit(0, { data: { rows, total: rows.length }, asOf: 100, source: 'x:heat', version: 1 });
+    off();
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(persistence.rows.size).toBe(1);
+    expect(store.peekScene(id, {})).toMatchObject({ stale: true, asOf: 100, source: 'x:heat', version: 1, data: { total: 5400 } });
+    expect(store.peekScene(id, { date: '2026-01-01' })).toBeUndefined();
+    store.subscribeScene(id, {}, () => {});
+    stream.emit(1, { data: { rows: rows.slice(0, 1), total: 1 }, asOf: 200 });
+    expect(store.peekScene(id, {})).toMatchObject({ asOf: 200, data: { total: 1 } });
+    store.dispose();
+  });
+
+  it('本次页面新增的快照也按条数、年龄和 UTF-8 字节上限淘汰', async () => {
+    vi.useFakeTimers();
+    const persistence = new MemoryRecords();
+    const stream = fakeStream();
+    let now = 1_000;
+    const store = createDatasetStore({ stream, persistence, now: () => now });
+    await store.ready();
+    const off = store.subscribeScene('x:rows', {}, () => {});
+    for (let i = 0; i <= DATASET_CACHE_MAX_ENTRIES; i++) {
+      now += 1;
+      store.subscribeScene('x:rows', { i }, () => {})();
+      stream.emit(i + 1, eventOf(now));
+    }
+    stream.emit(0, { data: '股'.repeat(800_000), asOf: now });
+    off();
+    await vi.advanceTimersByTimeAsync(1_000);
+    now += 35_000;
+    expect(store.peekScene('x:rows', {})).toBeUndefined();
+    expect(store.peekScene('x:rows', { i: 0 })).toBeUndefined();
+    expect(store.peekScene('x:rows', { i: 1 })?.stale).toBe(true);
+    now += DATASET_CACHE_MAX_AGE_MS;
+    expect(store.peekScene('x:rows', { i: 1 })).toBeUndefined();
+    store.dispose();
+  });
+
   it('页面重建后 ready 完成即可 peek 到最近一条数据', async () => {
     const persistence = new MemoryRecords();
     const firstStream = fakeStream();
@@ -448,6 +501,7 @@ describe('dataset 缓存持久层', () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const record: DatasetCacheRecord = {
+      bytes: 128,
       key: 'dataset\u0000x:y\u0000{}',
       via: 'dataset',
       dataset: 'x:y',
@@ -462,7 +516,7 @@ describe('dataset 缓存持久层', () => {
       remove: async () => {},
       clear: async () => {},
     };
-    const store = createDatasetStore({ stream: fakeStream(), persistence });
+    const store = createDatasetStore({ stream: fakeStream(), persistence, now: () => 1_000 });
     expect(store.peek('x:y', {})).toBeUndefined();
     release();
     await store.ready();

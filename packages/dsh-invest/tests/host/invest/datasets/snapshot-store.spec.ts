@@ -53,6 +53,19 @@ afterEach(() => {
 });
 
 describe('dataset 快照落盘', () => {
+  it('重启后可回放超过默认载荷上限的全市场快照', () => {
+    const store = open(file());
+    const rows = Array.from({ length: 5400 }, (_, i) => ({
+      ticker: String(600000 + i), name: '测试股份', price: 23.45, changePct: 1.23, amount: 123456789, industry: '半导体',
+    }));
+    const key = 'w\0market:a-share-heat\0{}';
+    store.put(key, { data: { rows, total: rows.length }, asOf: 100, source: 'x:heat' }, 1);
+    store.dispose();
+    const replay = open(file()).get(key, 1);
+    expect(replay).toMatchObject({ stale: true, asOf: 100, source: 'x:heat', data: { total: 5400 } });
+    expect((replay?.data as { rows: unknown[] }).rows).toHaveLength(5400);
+  });
+
   it('读不造库：文件不存在时读不到，也不创建', () => {
     const store = open(file());
     expect(store.get('x\0demo\0{}')).toBeUndefined();

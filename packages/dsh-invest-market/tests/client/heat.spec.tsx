@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
-import { HeatPage } from '../../src/client/pages/heat.tsx';
+import { HeatPage, StockHeat } from '../../src/client/pages/heat.tsx';
 import { tilesOf, layout, stockTiles } from '../../src/client/heat-layout.ts';
 import { createLocaleSource } from '../../src/client/i18n.ts';
 import { framesData } from './helpers/data.ts';
@@ -17,6 +17,23 @@ it('按成交额加权行业涨幅，矩形面积与成交额成比例', () => {
   expect(tiles[1]).toEqual({ name: 'Banks', changePct: 1, amount: 40, members: rows.slice(0, 2) });
   for (const { tile, w, h } of layout(tiles)) expect(w * h).toBeCloseTo(tile.amount * 100);
   expect(tilesOf(rows, '')[0]?.stock?.name).toBe('C');
+});
+
+it('A 股市场热力图首屏展示缓存，推送到达后切换到最新行情', async () => {
+  const { api } = framesData({}, { silent: true });
+  let push: Parameters<typeof api.scene.subscribe>[2] | undefined;
+  const data: typeof api = { ...api, scene: {
+    ...api.scene,
+    peek: (id: string) => id === 'market:a-share-heat' ? { data: { rows, total: 80 }, asOf: 100, stale: true as const } : undefined,
+    subscribe: (_id, _params, onData) => { push = onData; return () => {}; },
+  } };
+  const card = mount(createElement(StockHeat, { data, localeSource: createLocaleSource(), nonce: 0 }));
+  expect(card.query('.dsh-invest-market-tree')?.textContent).toContain('Banks');
+  expect(card.query('.is-cached')).not.toBeNull();
+  await flush(() => push?.({ data: { rows: [{ ...rows[0], industry: 'Energy' }], total: 1 }, asOf: 200 }));
+  expect(card.query('.dsh-invest-market-tree')?.textContent).toContain('Energy');
+  expect(card.query('.is-cached')).toBeNull();
+  card.unmount();
 });
 
 it('行业压页，个股打开详情', async () => {

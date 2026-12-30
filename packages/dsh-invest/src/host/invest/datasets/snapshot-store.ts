@@ -23,13 +23,12 @@
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { DatasetEvent } from '../../../shared/invest/dataset.ts';
+import { DATASET_CACHE_ENTRY_BYTES, type DatasetEvent } from '../../../shared/invest/dataset.ts';
 
 /** 一个 topic 最多存多少条。 */
 export const DATASET_SNAPSHOT_MAX_ENTRIES = 256;
 
-/** 单条载荷上限；与 dataset 单份载荷上限同值。 */
-export const DATASET_SNAPSHOT_MAX_ENTRY_BYTES = 512 * 1024;
+export const DATASET_SNAPSHOT_MAX_ENTRY_BYTES = DATASET_CACHE_ENTRY_BYTES;
 
 /** 整表上限。 */
 export const DATASET_SNAPSHOT_MAX_TOTAL_BYTES = 24 * 1024 * 1024;
