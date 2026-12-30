@@ -879,16 +879,22 @@ export function sseDatasets(options: { readonly now?: () => number } = {}): read
  * 所以 `amount` 换成元、`netBuy` 留空 —— 缺的那列界面留空，不写 0。
  * @param data - `sse:dragon-tiger` 的载荷。
  * @returns 场景载荷。
+ * @throws TypeError 缺列表、日期异常或非空页所有记录失效时交由场景换源。
  */
 export function toLhbScene(data: unknown): { date?: string; rows: Array<Record<string, unknown>> } {
   const record = recordOf(data);
-  const rows = Array.isArray(record?.['rows']) ? record['rows'] : [];
+  const rows = record?.['rows'];
+  if (!Array.isArray(rows)) throw new TypeError('sse:dragon-tiger 缺少 rows 数组');
+  const date = record?.['date'];
+  if (date !== undefined && (typeof date !== 'string' || !isDay(date))) {
+    throw new TypeError('sse:dragon-tiger 交易日期异常');
+  }
   const out: Array<Record<string, unknown>> = [];
   for (const raw of rows) {
     const row = recordOf(raw);
     if (row === undefined) continue;
     const ticker = typeof row['code'] === 'string' ? row['code'] : '';
-    const name = typeof row['name'] === 'string' ? row['name'] : '';
+    const name = typeof row['name'] === 'string' ? row['name'].trim() : '';
     if (!/^\d{6}$/u.test(ticker) || name === '') continue;
     const amountWan = typeof row['amountWan'] === 'number' && Number.isFinite(row['amountWan'])
       ? row['amountWan']
@@ -901,7 +907,7 @@ export function toLhbScene(data: unknown): { date?: string; rows: Array<Record<s
       ...(amountWan === undefined ? {} : { amount: Math.round(amountWan * 10_000) }),
     });
   }
-  const date = typeof record?.['date'] === 'string' ? record['date'] : undefined;
+  if (rows.length > 0 && out.length === 0) throw new TypeError('sse:dragon-tiger 整页记录格式异常');
   return { ...(date === undefined ? {} : { date }), rows: out };
 }
 

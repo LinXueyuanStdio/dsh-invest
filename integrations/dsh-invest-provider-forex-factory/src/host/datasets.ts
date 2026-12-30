@@ -57,6 +57,14 @@ function textOf(value: unknown): string | undefined {
  */
 const ZONED_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
+/** 读取与场景回放都要求明确的时区，并拒绝被 Date.parse 顺延的非法日期。 */
+export function eventTimeOf(iso: string): number | undefined {
+  if (!ZONED_ISO.test(iso)) return undefined;
+  const day = iso.slice(0, 10);
+  const at = Date.parse(iso);
+  return Number.isFinite(at) && new Date(day).toISOString().slice(0, 10) === day ? at : undefined;
+}
+
 /** 三位国家/货币代码。 */
 const COUNTRY = /^[A-Z]{3}$/;
 
@@ -136,9 +144,8 @@ export function parseCalendar(body: unknown, params: CalendarParams): CalendarPa
     const forecast = textOf(record['forecast']);
     const previous = textOf(record['previous']);
     if (title === undefined || country === undefined || date === undefined || impact === undefined) continue;
-    if (!ZONED_ISO.test(date)) continue;
-    const at = Date.parse(date);
-    if (Number.isNaN(at)) continue;
+    const at = eventTimeOf(date);
+    if (at === undefined) continue;
 
     const day = date.slice(0, 10);
     if (weekOf === undefined || day < weekOf) weekOf = day;

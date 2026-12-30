@@ -43,6 +43,14 @@ describe('calendarRowsOf', () => {
     })).toEqual({
       rows: [{ date: '2026-12-08', time: '09:30', event: '未知级别' }],
     });
-    expect(calendarRowsOf(undefined)).toEqual({ rows: [] });
+  });
+
+  it('只有明确的空事件数组可以回空；坏容器和整页无效的时间交给场景换源', () => {
+    expect(calendarRowsOf({ events: [] })).toEqual({ rows: [] });
+    for (const data of [
+      undefined, { unrelated: true }, { events: {} }, { events: [null, {}] },
+      { events: [{ title: 'CPI', date: '2026-02-30T10:00:00Z' }] },
+      { events: [{ title: 'CPI', date: '2026-12-01T10:00:00' }] },
+    ]) expect(() => calendarRowsOf(data)).toThrow(TypeError);
   });
 });
