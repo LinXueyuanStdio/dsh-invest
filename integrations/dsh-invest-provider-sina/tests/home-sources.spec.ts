@@ -192,7 +192,8 @@ describe('dataset 读路径', () => {
       amount: '1000', netamount: '-500', ratioamount: '-0.5',
     }];
     for (const id of [SINA_A_SHARE_LOSERS_DATASET, SINA_A_SHARE_INFLOW_DATASET, SINA_A_SHARE_OUTFLOW_DATASET]) {
-      await read(provider(id, (url) => { urls.push(url); return { body }; }), { limit: 10 });
+      const payload = await read(provider(id, (url) => { urls.push(url); return { body }; }), { limit: 10 });
+      expect(payload).toMatchObject({ rows: [{ ticker: '000001', price: 12.34, changePct: -5, netAmount: -500 }] });
     }
     expect(urls[0]).toContain('sort=changeratio&asc=1');
     expect(urls[1]).toContain('sort=netamount&asc=0');
@@ -209,6 +210,19 @@ describe('dataset 读路径', () => {
     }), { limit: 10 });
     expect(seen).toContain('newFLJK.php?param=class');
     expect((payload as { rows: Array<{ name: string }> }).rows[0]?.name).toBe('Huawei Car');
+  });
+
+  it('四个资金榜和两个港股榜全部成功时保留每一组', async () => {
+    const mainland = await read(provider('sina:a-share-rankings', () => ({ body: FLOW_BODY })), { limit: 1 });
+    const flow = [{ ticker: '603893', netInflow: 1094273824.9 }];
+    expect(mainland).toMatchObject({
+      gainers: flow, losers: flow, netInflow: flow, netOutflow: flow, unavailable: [],
+    });
+    const hk = await read(provider('sina:hk-movers', () => ({
+      body: [{ symbol: '00977', name: '酷芯', lasttrade: '273.2', changepercent: '108.23' }],
+    })), { limit: 1 });
+    const quotes = [{ code: '00977', price: 273.2 }];
+    expect(hk).toMatchObject({ gainers: quotes, losers: quotes, unavailable: [] });
   });
 
   it('四榜保留全单口径并单独标出失效的榜', async () => {
@@ -231,7 +245,8 @@ describe('dataset 读路径', () => {
     const urls: string[] = [];
     const body = [{ symbol: '00977', name: '酷芯', lasttrade: '273.2', changepercent: '108.23' }];
     for (const id of [SINA_HK_GAINERS_DATASET, SINA_HK_LOSERS_DATASET]) {
-      await read(provider(id, (url) => { urls.push(url); return { body }; }), { limit: 1 });
+      const payload = await read(provider(id, (url) => { urls.push(url); return { body }; }), { limit: 1 });
+      expect(payload).toMatchObject({ rows: [{ code: '00977', price: 273.2, changePct: 108.23 }] });
     }
     expect(urls[0]).toContain('sort=changepercent&asc=0');
     expect(urls[1]).toContain('sort=changepercent&asc=1');

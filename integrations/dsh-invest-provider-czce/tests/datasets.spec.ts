@@ -165,7 +165,41 @@ describe('持仓排名', () => {
     expect(payload.rows.map((one) => one.symbol)).toEqual(['AP', 'AP', 'AP']);
   });
 
+  it('可识别的合约段仅有表头时，该日无排名', async () => {
+    const text = [RANK_TITLE, '合约：AP612 日期：2026-11-27', RANK_HEADER].join('\n');
+    const port = portOf([{ match: 'FutureDataHolding.txt', text }], []);
+    await expect(rank.read(ctxOf({ date: '2026-11-27', product: 'AP' }, port)))
+      .rejects.toMatchObject({ code: 'not-covered' });
+  });
+
   it('坏 level 是 bad-args', async () => {
     await expect(rank.read(ctxOf({ level: 'series', product: 'AP' }, portOf([], [])))).rejects.toMatchObject({ code: 'bad-args' });
+  });
+});
+
+describe.each([
+  ['czce:futures-daily', DAILY],
+  ['czce:option-daily', OPTIONS],
+  ['czce:position-rank', RANK],
+])('%s 的参数和空结果', (id, text) => {
+  const { read } = datasetOf(id);
+  const params = { date: '2026-11-27', product: 'SR' };
+
+  it('非法品种在出站前拒绝', async () => {
+    const calls: Call[] = [];
+    await expect(read(ctxOf({ ...params, product: '123' }, portOf([], calls))))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('指定日未发布、已发布但没有该品种均为 not-covered', async () => {
+    for (const port of [portOf([], []), portOf([{ match: '.txt', text }], [])]) {
+      await expect(read(ctxOf(params, port))).rejects.toMatchObject({ code: 'not-covered' });
+    }
+  });
+
+  it('200 的无关正文是 upstream-error，不当成该品种无数据', async () => {
+    const port = portOf([{ match: '.txt', text: 'unexpected' }], []);
+    await expect(read(ctxOf(params, port))).rejects.toMatchObject({ code: 'upstream-error' });
   });
 });

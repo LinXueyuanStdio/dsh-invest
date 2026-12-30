@@ -173,6 +173,13 @@ describe('页面结构', () => {
     await expect(read(providerOf(), {}, fakePort(routes).port)).rejects.toMatchObject({ code: 'upstream-error' });
   });
 
+  it.each([PBC_STATS_INDEX, YEAR_2026_URL])('指定年份时也拒绝损坏的导航页 %s', async (url) => {
+    const routes = routesOf();
+    routes.set(url, { body: '<html>维护中</html>' });
+    await expect(read(providerOf(), { year: 2026 }, fakePort(routes).port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('表头变了是 upstream-error', async () => {
     const routes = routesOf();
     const broken = [...HEADER] as string[];

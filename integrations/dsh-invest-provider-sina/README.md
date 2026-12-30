@@ -80,7 +80,8 @@ history 切面用，不进 dataset。
   以及同一合约的 `delta` / `gamma` / `theta` / `vega` / `ivPct`。
 - **希腊字母的行权价必须与报价一致**：对不上时整组不返回（不贴别人的 Delta）。
 - `month=all` 一次取前 8 个月；每多一个月是 3 次上游请求，所以更远的月份请点名要。
-- 上游没有这个月份 / 没有这个 ETF 的期权 → `not-covered`；`month` 写法不对 → `bad-args`。
+- 月份列表为空或不包含所选月份时返回 `not-covered`。月份字段缺失、类型错误或非空列表中没有可解析的月份时返回 `upstream-error`。
+- `month` 写法不对时在请求前返回 `bad-args`。
 
 ## 载荷
 
@@ -162,4 +163,5 @@ MIT。上游端点是公开接口，没有 SLA；使用前请自行确认服务�
 
 `Market_Center.getHQNodeDataSimple?node=zhishu_<code>&num=5000` 优先（JSON，一次全量；
 上证 2221 行）；空数组/结构不认时回退 `vII_NewestComponent.php` 的 GBK 分页，最多
-12 页，绝不截断。旧 HTML 只作为小指数/异常时的回退。
+12 页，绝不截断。分页入口返回 404、410 或明确标注共 0 页时返回 `not-covered`。
+分页响应成功却没有可解析的成分行时，整次读取返回 `upstream-error`，避免缓存残缺名单。

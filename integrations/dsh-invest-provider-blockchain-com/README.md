@@ -137,13 +137,9 @@ dataset:  blockchain-com:chart   一条按时间铺开的序列（价格 / 哈�
 | `chart` / `timespan` / `limit` 不合法 | `bad-args`（核心折 `bad-request`） | 改参数，重试无用 |
 | HTTP 429 | `rate-limited` | 等一会儿重试 |
 | `stats` 回 404（端点下线） | `not-covered` | 这个源不再有这个面，重试无用 |
-| `chart` 回 404 / 200 但形状不认识 | `not-covered` | 同上（映射见下） |
+| `chart` 回 404 / 明确返回 `status: "not-found"` | `not-covered` | 此序列不可用 |
 | 5xx / 形状变化 / 出站抛错 | `upstream-error` | 可重试 |
 | `values: []` | —— 合法空序列，`points: []` | 不是错误 |
-
-`chart` 的「200 但形状不认识」也折 `not-covered` 是有意的：`chart` 与 `timespan` 都是
-枚举，补参数已无从补起，重试只会刷日志。代价是上游偶发坏响应会被当成「不支持」，
-好在它不会让界面无限重试。
 
 ## 与核心的许可边界
 

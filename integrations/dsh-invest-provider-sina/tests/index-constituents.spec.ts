@@ -72,6 +72,19 @@ describe('sina:index-constituents', () => {
     });
   });
 
+  it('明确标注共 0 页的成分页是 not-covered', async () => {
+    // GBK 的「共0页」。
+    const fake = bytesPort(() => ({ bytes: Uint8Array.of(0xb9, 0xb2, 0x30, 0xd2, 0xb3) }));
+    await expect(read({ index: '000300' }, fake.port)).rejects.toMatchObject({ code: 'not-covered' });
+  });
+
+  it('首屏之后的坏页不能被静默丢弃并返回残缺名单', async () => {
+    const fake = bytesPort((url) => ({
+      bytes: url.includes('page=2') ? Uint8Array.of(1, 2, 3) : fixture('components-page1.gbk.html'),
+    }));
+    await expect(read({ index: '000300' }, fake.port)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('优先走新版 JSON 接口：上证大名单不受 12 页限制', async () => {
     const urls: string[] = [];
     const port = {

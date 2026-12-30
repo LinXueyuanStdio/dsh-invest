@@ -90,6 +90,17 @@ function* anchorsOf(html: string): Generator<{ href: string; text: string }> {
   }
 }
 
+// 缺少目标栏目只有在导航列表本身可识别时才代表尚未发布。
+function* navigationLinks(html: string) {
+  let found = false;
+  for (const anchor of anchorsOf(html)) {
+    if (!anchor.text) continue;
+    found = true;
+    yield anchor;
+  }
+  if (!found) throw new PbcError('upstream-error', '人民银行页面缺少可识别的栏目链接。');
+}
+
 /**
  * 统计数据首页里的「XXXX年统计数据」链接。
  * @param html - 首页 HTML。
@@ -121,7 +132,7 @@ export function latestYearOf(links: readonly YearLink[]): number {
  * @returns 绝对地址；没有这一项时 undefined。
  */
 export function topicUrlOf(html: string): string | undefined {
-  for (const anchor of anchorsOf(html)) {
+  for (const anchor of navigationLinks(html)) {
     if (anchor.text === '社会融资规模') return absolute(anchor.href);
   }
   return undefined;
@@ -195,7 +206,8 @@ export function pbcDatasets(options: { readonly fetch?: EgressPort['fetchJson'] 
 
       const index = textOf(await fetchBytes(port, PBC_STATS_INDEX, '人民银行统计数据首页'));
       const links = yearLinksOf(index);
-      const wanted = year ?? latestYearOf(links);
+      const latest = latestYearOf(links);
+      const wanted = year ?? latest;
       const yearLink = links.find((one) => one.year === wanted);
       if (yearLink === undefined) {
         throw new PbcError('not-covered', `人民银行统计数据首页里没有 ${wanted} 年（官网还没建那一年的栏目）。`);
@@ -237,10 +249,13 @@ export function pbcDatasets(options: { readonly fetch?: EgressPort['fetchJson'] 
     minIntervalMs: MIN_INTERVAL_MS,
     cacheTtlMs: CACHE_TTL_MS,
     async read(ctx) {
+      if (Object.keys(ctx.params).length > 0) {
+        throw new PbcError('bad-args', '货币供应量只读最新一期，不接受参数。');
+      }
       const port = portOf(ctx.port);
       const listHtml = textOf(await fetchBytes(port, PBC_NEWS_INDEX, '人民银行新闻发布列表'));
       let href: string | undefined;
-      for (const anchor of anchorsOf(listHtml)) {
+      for (const anchor of navigationLinks(listHtml)) {
         if (MONEY_REPORT_TITLE.test(anchor.text)) {
           href = anchor.href;
           break;

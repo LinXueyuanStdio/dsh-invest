@@ -90,6 +90,16 @@ interface Chain {
 }
 
 describe('sina:option-chain', () => {
+  it.each([{ contractMonth: '2026-12' }, { contractMonth: ['', 'bad'] }])(
+    '月份字段形状错误或全部损坏时拒绝响应 $contractMonth',
+    async (data) => {
+      const port = { async fetchJson() { return { status: 200, body: { result: { data } } }; } };
+      await expect(provider().read({
+        params: { underlying: '510050' }, port, signal: new AbortController().signal,
+      })).rejects.toMatchObject({ code: 'upstream-error' });
+    },
+  );
+
   it('近月每侧 5 档，取中位行权价附近（不是清单一头）', async () => {
     const payload = await read({ underlying: '510050' }) as Chain;
     expect(payload).toMatchObject({ underlying: '510050', month: '2026-11' });

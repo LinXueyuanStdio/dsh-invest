@@ -931,8 +931,9 @@ function indexConstituents(): DatasetProvider {
         return { index, rows: jsonRows } satisfies SinaIndexConstituentsPayload;
       }
       const first = parseComponentPage(await fetchComponentPage(ctx.port, index, 1));
-      if (first.pages === undefined && first.rows.length === 0) {
-        throw new DatasetError('not-covered', '新浪没有这个指数的成分页。');
+      if (first.rows.length === 0) {
+        if (first.pages === 0) throw new DatasetError('not-covered', '新浪没有这个指数的成分页。');
+        throw new DatasetError('upstream-error', '新浪指数成分首页没有可解析的成分行。');
       }
       const pages = first.pages ?? 1;
       if (pages > MAX_COMPONENT_PAGES) {
@@ -949,7 +950,13 @@ function indexConstituents(): DatasetProvider {
           (page) => fetchComponentPage(ctx.port, index, page),
         );
       const rows = [...first.rows];
-      for (const html of rest) rows.push(...parseComponentPage(html).rows);
+      for (const html of rest) {
+        const page = parseComponentPage(html);
+        if (page.rows.length === 0) {
+          throw new DatasetError('upstream-error', '新浪指数成分后续页没有可解析的成分行。');
+        }
+        rows.push(...page.rows);
+      }
       // 跨页去重（新浪有重复行会挤掉别的成分）。
       const seen = new Set<string>();
       const unique: SinaConstituentRow[] = [];
@@ -1233,6 +1240,11 @@ function optionChain(): DatasetProvider {
       if (count === undefined) {
         throw new DatasetError('bad-args', `count 必须是 1–${OPTION_STRIKES_MAX} 的整数。`);
       }
+      const rawMonth = ctx.params['month'];
+      const asked = rawMonth === undefined ? 'nearest' : rawMonth === 'all' ? 'all' : optionMonthOf(rawMonth);
+      if (asked === undefined) {
+        throw new DatasetError('bad-args', 'month 必须是 YYYY-MM 或 all。');
+      }
       const monthsUrl = 'https://stock.finance.sina.com.cn/futures/api/openapi.php/'
         + `StockOptionService.getStockName?exchange=null&cate=${encodeURIComponent(cate)}`;
       const monthsBody = await (async () => {
@@ -1252,28 +1264,29 @@ function optionChain(): DatasetProvider {
       })();
       const rawMonths = (monthsBody as { result?: { data?: { contractMonth?: unknown } } } | undefined)
         ?.result?.data?.contractMonth;
+      if (!Array.isArray(rawMonths)) {
+        throw new DatasetError('upstream-error', '新浪期权响应缺少 contractMonth 数组。');
+      }
+      if (rawMonths.length === 0) {
+        throw new DatasetError('not-covered', '新浪没有返回这个 ETF 的期权月份。');
+      }
       const available: OptionMonth[] = [];
-      for (const one of Array.isArray(rawMonths) ? rawMonths : []) {
+      for (const one of rawMonths) {
         const parsed = optionMonthOf(one);
         // The rollover response can list the nearest expiry twice.
         if (parsed !== undefined && !available.some(month => month.label === parsed.label)) available.push(parsed);
       }
       if (available.length === 0) {
-        throw new DatasetError('not-covered', '新浪没有返回这个 ETF 的期权月份。');
+        throw new DatasetError('upstream-error', '新浪期权月份列表没有可解析的月份。');
       }
 
-      const rawMonth = ctx.params['month'];
       let wanted: readonly OptionMonth[];
-      if (rawMonth === undefined) {
+      if (asked === 'nearest') {
         wanted = [available[0]!];
-      } else if (rawMonth === 'all') {
+      } else if (asked === 'all') {
         // 每多一个月是 3 次上游请求，所以 `all` 有上限；更远的月份点名要。
         wanted = available.slice(0, OPTION_MONTHS_ALL_MAX);
       } else {
-        const asked = typeof rawMonth === 'string' ? optionMonthOf(rawMonth) : undefined;
-        if (asked === undefined) {
-          throw new DatasetError('bad-args', 'month 必须是 YYYY-MM 或 all。');
-        }
         const found = available.find((one) => one.label === asked.label);
         if (found === undefined) {
           throw new DatasetError(
