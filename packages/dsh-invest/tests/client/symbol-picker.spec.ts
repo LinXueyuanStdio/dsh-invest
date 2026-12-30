@@ -36,6 +36,7 @@ describe('openSymbolPicker', () => {
     await act(async () => {
       pending = openSymbolPicker({
         venue: 'binance',
+        market: 'spot',
         t: (key) => key,
         fetch: fetchImpl as unknown as typeof fetch,
       });
@@ -47,7 +48,7 @@ describe('openSymbolPicker', () => {
     expect(input).not.toBeNull();
     await act(async () => { if (input !== null) setInput(input, 'BTC'); });
     await settle(800);
-    expect(urls.some((url) => url.includes('q=BTC') && url.includes('venues=binance'))).toBe(true);
+    expect(urls.some((url) => url.includes('q=BTC') && url.includes('venues=binance') && url.includes('market=spot'))).toBe(true);
 
     await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); });
     await expect(pending).resolves.toEqual({

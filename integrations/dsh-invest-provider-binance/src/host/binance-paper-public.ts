@@ -14,13 +14,15 @@
  */
 
 import type { EgressFetch, TradingAccount } from 'dsh-invest';
+import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 import { createBinanceRest, quoteRecord, fieldNumber, symbolFiltersOf, type SymbolFilters } from './binance-rest.ts';
 
 /** paper 的三种市场。 */
 export type BinancePaperPublicKind = 'spot' | 'usdm' | 'coinm';
 
 const BASES: Readonly<Record<BinancePaperPublicKind, string>> = {
-  spot: 'https://api.binance.com',
+  // 模拟盘只取公开规则和报价，与现货目录、K 线共用行情域名。
+  spot: SPOT_DATA_BASE,
   usdm: 'https://fapi.binance.com',
   coinm: 'https://dapi.binance.com',
 };

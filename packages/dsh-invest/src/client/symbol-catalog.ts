@@ -25,6 +25,8 @@ import type {
 
 /** 造目录端口的入参。 */
 export interface SymbolCatalogApiOptions {
+  /** 单一执行器的市场范围，在分页之前由目录过滤。 */
+  readonly market?: string;
   /** 覆盖 fetch(测试/宿主网络层)。 */
   readonly fetch?: typeof fetch;
 }
@@ -143,6 +145,7 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
       if (limit !== undefined) params.set('limit', String(limit));
       if (offset !== undefined && offset > 0) params.set('offset', String(offset));
       if (venues !== undefined) params.set('venues', venues.join(','));
+      if (options.market) params.set('market', options.market);
       if (grouped === true) params.set('group', '1');
       if (grouped && region) params.set('region', region);
       const response = await send(`/dsh-invest/catalog/search?${params.toString()}`, {

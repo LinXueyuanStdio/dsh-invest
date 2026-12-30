@@ -284,6 +284,20 @@ describe('QuoteService', () => {
     expect(result.quotes[0]?.cells).toEqual({ pe: 9 });
   });
 
+  test('同字段切换自选行时不能拿另一批标的的缓存当成空结果', async () => {
+    const service = createQuoteService({
+      facetOf: () => ({ caps: {}, quote: async targets => ({
+        rows: targets.map(target => ({ ...target, price: 10, timestamp: 2 })), asOf: 2,
+      }) }),
+      aggregator: aggregator([]),
+      portFor: async () => port,
+    });
+    await service.readRows([{ venue: 'a', ticker: '1' }]);
+    expect(await service.readRows([{ venue: 'a', ticker: '2' }])).toMatchObject({
+      ok: true, quotes: [{ ticker: '2', price: 10 }],
+    });
+  });
+
   test('缓存键含 fields：同字段复用，换字段重读', async () => {
     const quote = vi.fn(async (
       _targets: readonly QuoteTarget[],

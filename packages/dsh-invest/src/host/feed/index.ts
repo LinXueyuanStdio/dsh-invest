@@ -819,7 +819,7 @@ export interface HostFeed {
    * 失败以 `FeedError` reject:源不可枚举是 `not-covered`,上游挂了是
    * `upstream-error` —— 两者在界面上是「这个源没有列表」与「稍后重试」的区别。
    */
-  symbols(venue: string): Promise<FeedSymbolsResult>;
+  symbols(venue: string, market?: string): Promise<FeedSymbolsResult>;
   /**
    * 一个标的的元数据(最小价格变动等),给引擎的 `syminfo.*` 与价格轴小数位用。
    *
@@ -1388,13 +1388,14 @@ async function fetchSymbols(
  */
 async function fetchSymbolsSdk(
   venue: Venue,
-  symbols: (ports: { readonly fetchJson: FetchJson }) => Promise<readonly VenueSymbol[]>,
+  symbols: NonNullable<Venue['symbols']>,
   fetchJson: FetchJson,
   now: () => number,
+  market?: string,
 ): Promise<FeedSymbolsResult> {
   let list: readonly VenueSymbol[];
   try {
-    list = await symbols({ fetchJson });
+    list = await symbols({ fetchJson }, market);
   } catch (error) {
     // 出站守卫已经给出退避时间，交给 SDK 再分类会丢掉 429 和重试提示。
     if (error instanceof FeedError) throw error;
@@ -1465,7 +1466,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
    * @param venueId - venue id。
    * @returns 标的列表与缓存时刻。
    */
-  const symbolsOf = async (venueId: string): Promise<FeedSymbolsResult> => {
+  const symbolsOf = async (venueId: string, market?: string): Promise<FeedSymbolsResult> => {
     const venue = venues.find((candidate) => candidate.id === venueId);
     // 多市场的 slot 独立刷新，单个市场到齐并不意味着整份 venue 目录已就绪。
     if (options.catalogSymbols !== undefined && venue?.markets?.length === 1) {
@@ -1480,10 +1481,13 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       throw new FeedError('not-covered', `${venue.id} 不提供标的列表。`);
     }
     const request = sdkSymbols === undefined ? venue.symbolsRequest!() : undefined;
-    const key = request === undefined ? `sdk:${venue.id}` : symbolKeyOf(request);
+    // 只给多市场 SDK 分开枚举和缓存。全量目录与单个市场不能共用单飞结果。
+    const scope = venue.markets && venue.markets.length > 1 ? market : undefined;
+    if (scope && !venue.markets?.includes(scope)) throw new FeedError('not-covered', '未知市场 ' + scope);
+    const key = request === undefined ? 'sdk:' + JSON.stringify([venue.id, scope]) : symbolKeyOf(request);
     /* 没有目录快照时：同步取一次，内存缓存 1 小时。 */
     const fetchAndStore = (): Promise<FeedSymbolsResult> => flights.run(`symbols\u0000${key}`, () => (request === undefined
-      ? fetchSymbolsSdk(venue, sdkSymbols!, fetchJsonFor(venue.id), now)
+      ? fetchSymbolsSdk(venue, sdkSymbols!, fetchJsonFor(venue.id), now, scope)
       : fetchSymbols(venue, request, fetchJsonFor(venue.id), now))
       .then(async (result) => {
         symbolCache.set(key, {
@@ -1502,7 +1506,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
      * 「图能画的」天然一致;空或失败才落回磁盘/上游。
      */
     const lakeMap = venue.lake;
-    if (lakeMap !== undefined && options.lakeIndex !== undefined) {
+    if (scope === undefined && lakeMap !== undefined && options.lakeIndex !== undefined) {
       try {
         const rows = await options.lakeIndex({ venue: lakeMap.venue, marketType: lakeMap.marketType });
         if (rows !== undefined && rows.length > 0) {
@@ -1651,7 +1655,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
     if (enumerable) {
       try {
-        const result = await symbolsOf(venueId);
+        const result = await symbolsOf(venueId, wantedMarket);
         /*
          * 目录行没声明市场的源（腾讯的 `Venue.symbols` 就是）不该因为给了市场就
          * 查不到：只有**行上写了别的市场**才算不匹配。
@@ -1792,8 +1796,8 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       return symbolInfoOf(venueId, ticker, market);
     },
 
-    symbols(venueId) {
-      return symbolsOf(venueId);
+    symbols(venueId, market) {
+      return symbolsOf(venueId, market);
     },
 
     /*

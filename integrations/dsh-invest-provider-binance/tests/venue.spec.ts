@@ -97,7 +97,9 @@ describe('Binance venue 解析', () => {
 
 describe('Binance venue 标的枚举', () => {
   it('现货:只留 TRADING,description 是 BASE / QUOTE', () => {
-    expect(BINANCE.symbolsRequest?.().url).toBe('https://data-api.binance.vision/api/v3/exchangeInfo');
+    expect(BINANCE.symbolsRequest?.()).toEqual({
+      url: 'https://data-api.binance.vision/api/v3/exchangeInfo?showPermissionSets=false', init: { timeoutMs: 30_000 },
+    });
     expect(BINANCE.parseSymbols?.({
       symbols: [
         { symbol: 'BTCUSDT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },

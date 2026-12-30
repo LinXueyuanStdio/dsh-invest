@@ -145,6 +145,11 @@ function binanceSymbols(payload: unknown, perpetual: boolean): VenueSymbol[] {
     .map((entry) => binanceSymbolOf(entry, perpetual));
 }
 
+/** 全市场响应有数 MB。目录只读标的、状态和交易规则，无需逐标的账户权限列表。 */
+export function spotCatalogRequest(baseUrl: string) {
+  return { url: baseUrl + '/api/v3/exchangeInfo?showPermissionSets=false', init: { timeoutMs: 30_000 } };
+}
+
 /**
  * Binance 现货 K 线。
  * @param baseUrl - 接口 origin(设置页可改,默认公共数据端点)。
@@ -177,7 +182,7 @@ export function binanceVenue(baseUrl: string): Venue {
     },
 
     symbolsRequest() {
-      return { url: `${baseUrl}/api/v3/exchangeInfo` };
+      return spotCatalogRequest(baseUrl);
     },
 
     parseSymbols(payload) {

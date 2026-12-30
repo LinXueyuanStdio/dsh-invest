@@ -11,6 +11,7 @@
 import type { Bar, BarPage, BarRequest, BarSource, FetchJson, InstrumentFile } from 'dsh-invest';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
+import { spotCatalogRequest } from './venue.ts';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 import { assertHttpOk, classifyBinanceError, toBar } from './binance-usdm.ts';
 import { timeframeMs, type Timeframe } from './lake-types.ts';
@@ -103,7 +104,8 @@ export function createBinanceSpotLakeDriver(
      */
     startsAtFirstBar: true,
     async listInstruments(): Promise<readonly InstrumentFile[]> {
-      const response = await http(`${SPOT_DATA_BASE}/api/v3/exchangeInfo`);
+      const request = spotCatalogRequest(SPOT_DATA_BASE);
+      const response = await http(request.url, request.init);
       assertHttpOk(response);
       const body = softRecord(response.body);
       const symbols = Array.isArray(body?.['symbols']) ? body['symbols'] : [];

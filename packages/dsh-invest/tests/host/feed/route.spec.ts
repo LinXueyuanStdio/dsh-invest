@@ -320,6 +320,19 @@ describe('handleBarsRoute:成功响应', () => {
     ]);
   });
 
+  it('GET /symbols 在枚举前传入市场，避免读取其他市场', async () => {
+    const feed: HostFeed = {
+      async bars() { throw new Error('不该读 K 线'); },
+      async symbols(venue, market) {
+        expect([venue, market]).toEqual(['binance', 'spot']);
+        return { asOf: 123, symbols: [{ ticker: 'BTC/USDT', market: 'spot' }] };
+      },
+    };
+    const { res } = await bars({ url: SYMBOLS_PATH + '?market=spot&limit=1' }, feed);
+    expect(res.statusCode).toBe(200);
+    expect(json(res).symbols).toEqual([{ ticker: 'BTC/USDT', market: 'spot' }]);
+  });
+
   it('GET /symbols 分页:limit/offset/total/nextOffset', async () => {
     const feed: HostFeed = {
       async bars() { throw new Error('不该读 K 线'); },

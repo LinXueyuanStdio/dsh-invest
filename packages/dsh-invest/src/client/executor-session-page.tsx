@@ -616,7 +616,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
         };
         /*
          * 目录是 venue 级的一份，混着现货与各合约市场；执行器只能交易自己市场的标的。
-         * 收窄后为空说明这个市场的目录还没索引，退回不按市场收窄，别让票据没有选择。
+         * 收窄后为空时只补查未声明市场的旧目录行，ticketInstrumentsOf 会排除其他市场。
          */
         let rows = await search(executor.marketType);
         if (rows.length === 0 && executor.marketType !== undefined) rows = await search(undefined);
@@ -800,24 +800,23 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
       .finally(() => setBusy(false));
   };
   const pickSymbol = async (venue: string, current: string, _kind: string): Promise<string | undefined> => {
-    const pick = await openSymbolPicker({ venue, current, t: t ?? fallbackTranslate });
+    const market = selectedExecutor?.pluginId === venue ? selectedExecutor.marketType : undefined;
+    const pick = await openSymbolPicker({ venue, current, ...(market ? { market } : {}), t: t ?? fallbackTranslate });
+    if (market && pick?.market && pick.market !== market) return undefined;
     // 搜索结果可能在目录首屏之外。保留当前市场的展示名，同时让缺名的行进入目录补查。
     if (pick && selectedExecutor?.pluginId === venue && pick.venue === venue) {
-      const market = selectedExecutor.marketType;
       const key = instrumentsKeyOf(currentSessionId, workspace, venue, market);
-      if (!market || !pick.market || pick.market === market) {
-        setInstruments(previous => {
-          const list = previous[key];
-          if (!list) return previous;
-          const row = list.find(item => item.symbol === pick.ticker);
-          if (row?.label || (row && !pick.name)) return previous;
-          const item = {
-            venue, symbol: pick.ticker, ticker: pick.ticker,
-            ...(market ? { market } : {}), ...(pick.name ? { label: pick.name } : {}),
-          };
-          return { ...previous, [key]: row ? list.map(entry => entry === row ? { ...entry, ...item } : entry) : [...list, item] };
-        });
-      }
+      setInstruments(previous => {
+        const list = previous[key];
+        if (!list) return previous;
+        const row = list.find(item => item.symbol === pick.ticker);
+        if (row?.label || (row && !pick.name)) return previous;
+        const item = {
+          venue, symbol: pick.ticker, ticker: pick.ticker,
+          ...(market ? { market } : {}), ...(pick.name ? { label: pick.name } : {}),
+        };
+        return { ...previous, [key]: row ? list.map(entry => entry === row ? { ...entry, ...item } : entry) : [...list, item] };
+      });
     }
     return pick?.ticker;
   };

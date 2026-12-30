@@ -314,8 +314,9 @@ function catalogOf(
       if (market !== SPOT_MARKET || !venue.symbolsRequest || !venue.parseSymbols) return undefined;
       const request = venue.symbolsRequest();
       const url = new URL(request.url);
+      url.searchParams.delete('showPermissionSets');
       url.searchParams.set('symbol', symbolOfMarket(market, ticker));
-      const response = await port.fetchJson(url.href, request.init);
+      const response = await port.fetchJson(url.href);
       assertHttpOk(response);
       return venue.parseSymbols(response.body).find(row => row.ticker.toUpperCase() === ticker.toUpperCase());
     },
@@ -327,11 +328,14 @@ function catalogOf(
 }
 
 /** 一份 `ticker/24hr` 快照。 */
-async function snapshotOfVenue(venue: Venue, port: EgressPort): Promise<readonly SnapshotTicker[]> {
+async function snapshotOfVenue(venue: Venue, port: EgressPort, symbols?: readonly string[]): Promise<readonly SnapshotTicker[]> {
   const tickers = venue.tickers;
   if (tickers === undefined) throw new Error(`binance venue ${venue.id} 没有 tickers。`);
   const request = tickers.request();
-  const response = await port.fetchJson(request.url, request.init);
+  // 现货自选通常只含几只标的，不必下载全市场 24h 统计。保持数组响应，单标的也走 symbols。
+  const url = new URL(request.url);
+  if (symbols && symbols.length <= 20) url.searchParams.set('symbols', JSON.stringify(symbols));
+  const response = await port.fetchJson(url.href, request.init);
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`binance 快照 HTTP ${response.status}`);
   }
@@ -370,24 +374,35 @@ export function snapshotRowOf(
   };
 }
 
-function quoteOf(snapshot: SnapshotFacet): QuoteFacet {
+/** 批量报价只读请求涉及的市场。全市场 snapshot 仍要求所有市场成功。 */
+function quoteOf(venueOf: (market: MarketKey) => Venue, markets: readonly MarketKey[]): QuoteFacet {
   return {
-    caps: { markets: snapshot.caps.markets ?? READABLE_MARKETS, fields: ['open', 'high', 'low'] },
+    caps: { markets, fields: ['open', 'high', 'low'] },
     async quote(targets, port, options) {
       const requested = new Set(options?.fields ?? []);
-      const page = await snapshot.read(port);
-      const byTicker = new Map(page.tickers.map((ticker) => [ticker.ticker, ticker]));
+      const marketOf = (target: QuoteTarget) => target.market ?? (isInverseTicker(target.ticker)
+        ? INVERSE_MARKET : isPerpTicker(target.ticker) ? LINEAR_MARKET : SPOT_MARKET);
+      const needed = new Set(targets.map(marketOf));
+      const byMarket = new Map(await Promise.all(markets.filter(market => needed.has(market)).map(async market => {
+        const symbols = market === SPOT_MARKET
+          ? [...new Set(targets.filter(target => marketOf(target) === market).map(target => symbolOfMarket(market, target.ticker)))]
+          : undefined;
+        const tickers = await snapshotOfVenue(venueOf(market), port, symbols);
+        return [market, new Map(tickers.map(row => [row.ticker, row]))] as const;
+      })));
+      const asOf = Date.now();
       const rows: QuoteRow[] = [];
       const missing: QuoteTarget[] = [];
       for (const target of targets) {
-        const quote = byTicker.get(target.ticker);
+        const market = marketOf(target);
+        const quote = byMarket.get(market)?.get(canonicalSymbolOf(market, target.ticker) ?? target.ticker);
         if (quote === undefined) {
           missing.push(target);
           continue;
         }
-        rows.push(snapshotRowOf(target, quote, requested, page.asOf));
+        rows.push(snapshotRowOf(target, quote, requested, asOf));
       }
-      return { rows, asOf: page.asOf, ...(missing.length === 0 ? {} : { missing }) };
+      return { rows, asOf, ...(missing.length === 0 ? {} : { missing }) };
     },
   };
 }
@@ -657,7 +672,7 @@ function mainManifest(execution: ExecutionFacet | undefined, privateStream?: Str
       catalog: catalogOf(venueOfMarket, READABLE_MARKETS, 'binance'),
       history: mergedHistory(),
       snapshot: mergedSnapshot(),
-      quote: quoteOf(mergedSnapshot()),
+      quote: quoteOf(venueOfMarket, READABLE_MARKETS),
       detail: detailOf(SOURCE_IDS.main),
       stream: mergedStream(privateStream),
       lake: mergedLake(),
@@ -692,7 +707,7 @@ function testnetManifest(): VenueManifest {
       catalog: catalogOf(() => TESTNET_VENUE, [SPOT_MARKET]),
       history: venueHistory(TESTNET_VENUE),
       snapshot: venueSnapshot(TESTNET_VENUE),
-      quote: quoteOf(venueSnapshot(TESTNET_VENUE)),
+      quote: quoteOf(() => TESTNET_VENUE, [SPOT_MARKET]),
       // 测试网不注册详情：资讯/币种资料是真实市场的，把它列进场景会和真实源
       // 抢同一个候选位（测试网 ticker 也读不到真实资讯）。测试网标的仍可由
       // coindesk / theblock / coingecko 的 detail 切面服务。

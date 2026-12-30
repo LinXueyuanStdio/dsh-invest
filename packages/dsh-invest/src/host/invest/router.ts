@@ -900,7 +900,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
 
     async symbols(q) {
       try {
-        const result = await feed.symbols(q.venue);
+        const result = await feed.symbols(q.venue, q.market);
         const symbols = q.market === undefined
           ? result.symbols
           : result.symbols.filter((row) => row.market === q.market);

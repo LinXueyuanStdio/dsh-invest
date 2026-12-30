@@ -55,8 +55,8 @@ export function createRouterQueryFacade(router: InvestRouter, feed: HostFeed): H
   };
   return {
     ...feed,
-    async symbols(venue: string): Promise<FeedSymbolsResult> {
-      return unwrap(await router.symbols({ venue }));
+    async symbols(venue: string, market?: string): Promise<FeedSymbolsResult> {
+      return unwrap(await router.symbols({ venue, ...(market ? { market } : {}) }));
     },
     async tickers(venue: string): Promise<FeedTickersResult> {
       return unwrap(await router.tickers({ venue }));

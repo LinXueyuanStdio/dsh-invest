@@ -324,8 +324,9 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
     ...(catalog === undefined || !catalogEnabled
       ? {}
       : {
-        symbols: async (ports: LegacyPorts) => {
-          const covered = entries.filter((entry) => catalogIds.includes(entry.id));
+        symbols: async (ports: LegacyPorts, market?: string) => {
+          const covered = entries.filter((entry) => catalogIds.includes(entry.id)
+            && (market === undefined || entry.id === market));
           const seen = new Set<string>();
           const out: VenueSymbol[] = [];
           for (const entry of covered) {

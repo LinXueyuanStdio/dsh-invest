@@ -301,7 +301,8 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       const facet = options.facetOf(venue);
       if (facet === undefined) return { group, rows: [], missing: [], transient: false };
       const supported = supportedFields(requested, facet.caps.fields);
-      const cacheKey = [workspace ?? '', venue, market ?? '', supported.join(',')].join('\u0000');
+      // 报价切面只保证返回本次请求的标的。窗口换行后不能复用上一批的结果。
+      const cacheKey = JSON.stringify([workspace ?? '', venue, market, supported, [...groupKeys].sort()]);
       const cached = cache.get(cacheKey);
       if (cached !== undefined && now() - cached.at <= ttl) {
         return { group, rows: pickRows(alignAll(cached.rows), groupKeys), missing: [], transient: false };

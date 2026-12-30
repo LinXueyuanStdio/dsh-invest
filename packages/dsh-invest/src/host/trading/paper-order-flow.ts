@@ -16,6 +16,8 @@ import { onlinePaperTickerOf } from './paper-online.ts';
 const MAX_TRADES = 8192;
 const IDLE_MS = 300_000;
 const STALE_MS = 30_000;
+// 冷启动需建连、订阅并收到有效深度。与宿主 Hub 的建连预算对齐。
+const FIRST_DEPTH_MS = 15_000;
 
 /** 一个 venue 的通道 → 数据等级；两个通道都没有时 undefined。 */
 export function paperFlowTierOf(channels: readonly string[] | undefined): PaperOrderFlowTier | undefined {
@@ -155,7 +157,7 @@ function subscribe(
       timer = setTimeout(stop, IDLE_MS);
       timer.unref();
       let timeout: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([initial, new Promise<void>((resolve) => { timeout = setTimeout(resolve, 3000); })]);
+      await Promise.race([initial, new Promise<void>((resolve) => { timeout = setTimeout(resolve, wantDepth ? FIRST_DEPTH_MS : 3_000); })]);
       clearTimeout(timeout);
       if (unsupported) return undefined;
       if (stopped || connected < expected || offline.size > 0) return null;

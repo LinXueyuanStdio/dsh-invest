@@ -35,6 +35,13 @@ const EXCHANGE_INFO = {
 };
 
 describe('binance paper public data', () => {
+  it('现货模拟盘的交易规则走公开行情端点', async () => {
+    const calls = egressOf(EXCHANGE_INFO);
+    const data = createBinancePaperPublic({ egress: calls.egress, kind: 'spot' });
+    await expect(data.filters('BTCUSDT')).resolves.toMatchObject({ tickSize: '0.10', minQty: 0.001 });
+    expect(calls.urls).toEqual(['https://data-api.binance.vision/api/v3/exchangeInfo?symbol=BTCUSDT']);
+  });
+
   it('USDⓈ-M filters 走 exchangeInfo，并解析 tick/step/minNotional', async () => {
     const calls = egressOf(EXCHANGE_INFO);
     const data = createBinancePaperPublic({ egress: calls.egress, kind: 'usdm' });
@@ -61,7 +68,7 @@ describe('binance paper public data', () => {
     const spot = egressOf({ symbol: 'BTCUSDT', price: '60000' });
     const spotData = createBinancePaperPublic({ egress: spot.egress, kind: 'spot' });
     await expect(spotData.markPrice('BTCUSDT')).resolves.toBe(60_000);
-    expect(spot.urls[0]).toContain('/api/v3/ticker/price');
+    expect(spot.urls[0]).toContain('https://data-api.binance.vision/api/v3/ticker/price');
   });
 
   it('失败时返回空过滤器/undefined，每类只告警一次', async () => {
