@@ -202,6 +202,24 @@ describe('IntradayTab', () => {
     expect(container.querySelector('svg')?.getAttribute('aria-label')).toBe('000001 分时');
   });
 
+  it('相同标的更换数据面后，旧订阅和更早的回放帧不会覆盖当前走势', () => {
+    const first = fakeData();
+    const second = fakeData();
+    const ctx = detailCtx('tencent:sh600519');
+    const container = mount(createElement(IntradayTab, { ctx, data: first.api }));
+    act(() => first.emit({ data: PAYLOAD, asOf: 100 }));
+    act(() => mounted[0]!.root.render(createElement(IntradayTab, { ctx, data: second.api })));
+    expect(first.unsubscribes).toBe(1);
+    expect(container.querySelector('svg')).toBeNull();
+    act(() => {
+      second.emit({ data: { ...PAYLOAD, points: PAYLOAD.points.slice(0, 2) }, asOf: 105 });
+      first.emit({ data: PAYLOAD, asOf: 110 });
+      second.emit({ data: PAYLOAD, stale: true, asOf: 104 });
+    });
+    byText(container, '102.00');
+    expect(container.textContent).not.toContain('行情可能已过期');
+  });
+
   it('同步快照命中时直接画图，异常帧保留旧值，切标的拒绝不匹配的快照', () => {
     const data = fakeData();
     vi.mocked(data.api.scene.peek).mockReturnValue({ data: PAYLOAD, asOf: 10 });

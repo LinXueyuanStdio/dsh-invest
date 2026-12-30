@@ -653,6 +653,49 @@ describe('场景解析', () => {
 });
 
 describe('缓存', () => {
+  it('换源只换帧，换参数则丢弃旧订阅迟到的帧、断线与错误', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    const render = (limit: number) => createElement(Probe, {
+      data: data.api, resolved: { via: 'scene', id: 'x:y', params: { limit } }, active: true,
+    });
+    mounted = mount(render(1));
+    await advance(300);
+    const old = data.subs[0]!;
+    await flush(() => old.onData({ data: { n: 1 }, asOf: Date.now(), source: 'a:a' }));
+    await flush(() => old.onData({ data: { n: 2 }, asOf: Date.now(), source: 'b:b' }));
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
+    expect(mounted.text()).toContain('source=b:b');
+    mounted.rerender(render(2));
+    await advance(300);
+    await flush(() => data.subs[1]!.onData({ data: { n: 3 }, asOf: Date.now(), source: 'c:c' }));
+    await flush(() => {
+      old.onData({ data: { n: 1 }, asOf: Date.now(), source: 'a:a' });
+      old.onStatus?.('down');
+      old.onError?.({ message: 'late' });
+    });
+    expect(old.off).toHaveBeenCalledTimes(1);
+    expect(mounted.text()).toContain('source=c:c');
+    expect(mounted.text()).not.toContain('stale');
+  });
+
+  it('忽略旧形状，快照层和订阅初始化抛错后仍能重试', async () => {
+    vi.useFakeTimers();
+    const data = makeData({ peekScene: () => ({ data: { invalid: 1 }, asOf: 3, stale: true }) });
+    data.api.ready = () => { throw new Error('disabled'); };
+    data.subscribeScene.mockImplementationOnce(() => { throw new Error('offline'); });
+    mounted = mount(createElement(Probe, {
+      data: data.api, resolved: { via: 'scene', id: 'home:calendar' }, active: true,
+    }));
+    await advance(300);
+    expect(mounted.text()).toContain('offline');
+    await flush(() => buttonNamed(mounted!, DICT_ZH['card.retry'])?.click());
+    await advance(300);
+    expect(data.subscribeScene).toHaveBeenCalledTimes(2);
+    await flush(() => data.emit('home:calendar', { data: { rows: [] }, asOf: Date.now() }));
+    expect(mounted.text()).toContain('ready:');
+  });
+
   it('先渲染持久层的旧数据(带 stale),推送到达后覆盖', async () => {
     vi.useFakeTimers();
     const data = makeData({

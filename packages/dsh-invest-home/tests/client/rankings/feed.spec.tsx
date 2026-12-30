@@ -31,13 +31,13 @@ interface Fake {
   readonly subscribe: ReturnType<typeof vi.fn>;
   readonly sceneSubscribe: ReturnType<typeof vi.fn>;
   readonly off: ReturnType<typeof vi.fn>;
-  emit(data: unknown): void;
+  emit(data: unknown, source?: string): void;
   fail(error: unknown): void;
   status(value: 'live' | 'retrying' | 'down'): void;
 }
 
 function makeData(): Fake {
-  let onData: ((event: { data: unknown; asOf: number }) => void) | undefined;
+  let onData: Parameters<InvestDataApi['scene']['subscribe']>[2] | undefined;
   let onError: ((error: unknown) => void) | undefined;
   let onStatus: ((value: 'live' | 'retrying' | 'down') => void) | undefined;
   const off = vi.fn();
@@ -71,7 +71,7 @@ function makeData(): Fake {
     subscribe,
     sceneSubscribe,
     off,
-    emit(data) { onData?.({ data, asOf: 1 }); },
+    emit(data, source) { onData?.({ data, asOf: 1, ...(source ? { source } : {}) }); },
     fail(error) { onError?.(error); },
     status(value) { onStatus?.(value); },
   };
@@ -88,6 +88,51 @@ function Probe(props: { data: InvestDataApi; entry?: RankingEntry; active: boole
 }
 
 describe('榜单数据 hook', () => {
+  it('读缓存补行后没有首帧也不丢数据，实时空榜不会被迟到的快照填入旧行', async () => {
+    vi.useFakeTimers();
+    const fake = makeData();
+    const delayed = () => {
+      let release!: () => void;
+      const ready = new Promise<void>(resolve => { release = resolve; });
+      fake.api.ready = () => ready;
+      vi.mocked(fake.api.scene.peek).mockReturnValue(undefined);
+      return () => {
+        vi.mocked(fake.api.scene.peek).mockReturnValue({
+          asOf: 9, stale: true, source: 'demo:first', data: { items: [{ id: 'a', name: 'A', changePct: 1 }] },
+        });
+        release();
+      };
+    };
+    const release = delayed();
+    mounted = mount(createElement(Probe, { data: fake.api, active: true }));
+    await flush(release);
+    await flush(() => { vi.advanceTimersByTime(10_100); });
+    expect(latest?.state).toMatchObject({ status: 'ready', stale: true, asOf: 9, cached: true, source: 'demo:first' });
+    expect(latest?.rows).toHaveLength(1);
+    await flush(() => fake.emit({ items: [{ id: 'b', name: 'B', changePct: 2 }] }, 'demo:second'));
+    expect(latest?.state).toMatchObject({ status: 'ready', source: 'demo:second' });
+    expect(latest?.state).not.toHaveProperty('cached');
+    const late = delayed();
+    mounted.rerender(createElement(Probe, { data: fake.api, active: true, entry: { ...ENTRY, params: { limit: 20 } } }));
+    await flush(() => fake.emit({ items: [] }));
+    await flush(late);
+    expect(latest?.state.status).toBe('empty');
+    expect(latest?.rows).toHaveLength(0);
+  });
+
+  it('快照缺少榜单字段时继续加载，推送和断线同轮到达保留可用内容', async () => {
+    const fake = makeData();
+    vi.mocked(fake.api.scene.peek).mockReturnValue({ asOf: 1, stale: true, data: { legacy: [] } });
+    mounted = mount(createElement(Probe, { data: fake.api, active: true }));
+    expect(latest?.state.status).toBe('loading');
+    await flush(() => {
+      fake.emit({ items: [{ id: 'a', name: 'A', changePct: 1 }] });
+      fake.status('down');
+    });
+    expect(latest?.state).toMatchObject({ status: 'ready', stale: true });
+    expect(latest?.rows).toHaveLength(1);
+  });
+
   it('active 保持订阅；非 active 不订阅', async () => {
     const fake = makeData();
     mounted = mount(createElement(Probe, { data: fake.api, active: true }));

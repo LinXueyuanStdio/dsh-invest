@@ -500,5 +500,6 @@ export function dataFaceOf(value: unknown): InvestDataApi | undefined {
   if (typeof face['refresh'] !== 'function') return undefined;
   if (typeof face['peek'] !== 'function') return undefined;
   if (typeof face['status'] !== 'function') return undefined;
+  if (typeof asRecord(face['scene'])?.['subscribe'] !== 'function') return undefined;
   return value as InvestDataApi;
 }

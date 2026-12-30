@@ -28,6 +28,7 @@ interface DatasetEventLike {
 
 /** 核心 `ctx.invest.data` 的最小面。 */
 export interface InvestDataLike {
+  refresh?(scene: string, params: unknown): void;
   subscribe(
     scene: string,
     params: unknown,
@@ -65,7 +66,8 @@ export function premiumData(): InvestDataLike | undefined {
 /** 从 `ctx.invest` 里再证一次 `data.scene.subscribe` 的形状。 */
 export function premiumDataOf(value: unknown): InvestDataLike | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const face = value as { readonly data?: unknown };
+  const face = value as { readonly features?: unknown; readonly data?: unknown };
+  if (!Array.isArray(face.features) || !face.features.includes('datasets')) return undefined;
   const data = (face.data as { scene?: unknown } | undefined)?.scene;
   if (typeof data !== 'object' || data === null) return undefined;
   const subscribe = (data as { readonly subscribe?: unknown }).subscribe;
@@ -80,9 +82,10 @@ export function premiumTickerOf(instrument: string): string {
 }
 
 /** 上游 payload → 可读事实；数字字段坏掉只丢那一个。 */
-export function premiumFactsOf(value: unknown): PremiumFacts | undefined {
+export function premiumFactsOf(value: unknown, expectedTicker?: string): PremiumFacts | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const record = value as Record<string, unknown>;
+  if (expectedTicker !== undefined && record['ticker'] !== expectedTicker) return undefined;
   const number = (key: string): number | undefined => {
     const raw = record[key];
     if (typeof raw === 'number') return Number.isFinite(raw) ? raw : undefined;

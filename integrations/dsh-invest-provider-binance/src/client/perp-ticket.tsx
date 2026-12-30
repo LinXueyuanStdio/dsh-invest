@@ -69,6 +69,7 @@ interface Copy {
   readonly liveInfo: string;
   readonly estimate: string;
   readonly inverseEstimate: string;
+  readonly retryQuote: string;
   readonly missingFaceValue: string;
   readonly makerHint: string;
   readonly sizeHint: string;
@@ -120,6 +121,7 @@ const ZH: Copy = {
   cashInfo: '资金说明',
   liveInfo: '余额由交易账户同步。请在交易所管理资金。',
   inverseEstimate: '按整张向下取整。预估保证金为张数 × 每张面值 ÷ 参考价 ÷ 杠杆，未计手续费。',
+  retryQuote: '合约报价不可用，点击重试',
   missingFaceValue: '暂时无法获取合约面值，请刷新后重试。',
   estimate: '可开金额按余额和杠杆估算，未计手续费。',
   makerHint: '仅挂单，若会立即成交则取消。',
@@ -188,6 +190,7 @@ const EN: Copy = {
   cashInfo: 'Balance details',
   liveInfo: 'Balance is synced from your trading account. Manage funds at the exchange.',
   inverseEstimate: 'Rounded down to whole contracts. Estimated margin = contracts × face value ÷ reference price ÷ leverage, before fees.',
+  retryQuote: 'Contract quote unavailable. Retry',
   missingFaceValue: 'Contract size unavailable. Refresh and try again.',
   estimate: 'The estimate uses balance and leverage before fees.',
   makerHint: 'Only add liquidity. Cancel if the order would fill immediately.',
@@ -913,6 +916,10 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               <b data-ticket-order-qty>{nativeQty === undefined ? '—' : `${formatNumber(nativeQty, t, 8)} ${nativeUnit}`}</b>
               {closeMode ? null : <><span>{copy.margin}</span><b data-ticket-margin-value>{marginValue}</b></>}
             </div>
+            {quotes.retryPremium && (
+              <button type="button" className="dsh-invest-binance-perp-notice" data-ticket-retry-quote
+                onClick={quotes.retryPremium}>{copy.retryQuote}</button>
+            )}
             {error === undefined ? null : <p className="dsh-invest-binance-perp-error" data-ticket-error role="status">{error}</p>}
             {props.submitIssue ? (
               <p className="dsh-invest-binance-perp-error" data-ticket-submit-issue role="alert">{props.submitIssue}</p>

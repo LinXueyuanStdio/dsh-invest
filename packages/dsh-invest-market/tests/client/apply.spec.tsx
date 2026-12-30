@@ -26,6 +26,7 @@ afterEach(() => {
 function makeHost(options: {
   omitInvest?: boolean;
   omitDatasets?: boolean;
+  omitScene?: boolean;
   omitLocale?: boolean;
   withDetail?: boolean;
   withPages?: boolean;
@@ -90,7 +91,7 @@ function makeHost(options: {
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
-    scene: { subscribe, refresh: vi.fn(), peek: () => undefined },
+    scene: options.omitScene ? undefined : { subscribe, refresh: vi.fn(), peek: () => undefined },
   } as unknown as InvestDataApi;
 
   const locale: LocaleFace | undefined = options.omitLocale === true ? undefined : {
@@ -247,8 +248,8 @@ describe('apply', () => {
     expect(host.localeRegistrations).toHaveLength(0);
   });
 
-  it('缺 invest / 缺 datasets 时不注册页面', () => {
-    for (const options of [{ omitInvest: true }, { omitDatasets: true }]) {
+  it('缺 invest / datasets / scene 订阅时不注册页面', () => {
+    for (const options of [{ omitInvest: true }, { omitDatasets: true }, { omitScene: true }]) {
       const host = makeHost(options);
       apply(host.ctx as never);
       host.runAll();

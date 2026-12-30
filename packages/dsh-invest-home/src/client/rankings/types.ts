@@ -83,7 +83,7 @@ export interface RankingEntry {
 /** 数据态。 */
 export type RankingFeedState =
   | { readonly status: 'loading' }
-  | { readonly status: 'ready'; readonly asOf: number; readonly cached?: true; readonly stale?: true }
+  | { readonly status: 'ready'; readonly asOf: number; readonly source?: string; readonly cached?: true; readonly stale?: true }
   | { readonly status: 'empty' }
   | { readonly status: 'unavailable'; readonly code: string; readonly message: string }
   | { readonly status: 'error'; readonly code: string; readonly message: string };

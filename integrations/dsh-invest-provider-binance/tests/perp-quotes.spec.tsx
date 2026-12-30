@@ -91,6 +91,65 @@ function depth(timestamp = Date.now()) {
   book([{ side: 'ask', price: '47935.1', qty: '1', timestamp }, { side: 'bid', price: '47934.9', qty: '1', timestamp }]);
 }
 
+const retryQuote = () => container.querySelector<HTMLButtonElement>('[data-ticket-retry-quote]');
+
+it('场景晚到，超时后只刷新当前合约，断线立刻撤价，重新推送可恢复', () => {
+  installPremiumData(undefined);
+  mount('market');
+  let status!: NonNullable<Parameters<InvestDataLike['subscribe']>[4]>;
+  const off = vi.fn();
+  const refresh = vi.fn();
+  const subscribe = vi.fn<InvestDataLike['subscribe']>((_id, _params, cb, _error, state) => {
+    premium = cb;
+    status = state!;
+    return off;
+  });
+  act(() => installPremiumData({ subscribe, refresh }));
+  expect(retryQuote()).toBeNull();
+  act(() => vi.advanceTimersByTime(12_000));
+  expect(retryQuote()).not.toBeNull();
+  act(() => retryQuote()!.click());
+  expect(refresh).toHaveBeenCalledWith('ticket:binance-premium', { ticker: 'BTCUSDT' });
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  const valid = { data: { ...old, at: Date.now() }, asOf: Date.now() };
+  act(() => premium(valid));
+  expect(mid()).toContain('48,717.4');
+  act(() => status('down'));
+  expect(mid()).not.toContain('48,717.4');
+  expect(buy().disabled).toBe(true);
+  expect(retryQuote()).not.toBeNull();
+  act(() => premium(valid));
+  expect(retryQuote()).toBeNull();
+  expect(mid()).toContain('48,717.4');
+  act(() => installPremiumData(undefined));
+  expect(off).toHaveBeenCalledTimes(1);
+  act(() => premium(valid));
+  expect(mid()).not.toContain('48,717.4');
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('重新订阅后拒绝错合约和缺失时间的帧，不能进入限价或预览', async () => {
+  const subscribe = vi.fn<InvestDataLike['subscribe']>().mockImplementationOnce(() => {
+    throw new Error('offline');
+  }).mockImplementation((_id, _params, cb) => {
+    premium = cb;
+    return () => {};
+  });
+  installPremiumData({ subscribe });
+  mount();
+  act(() => retryQuote()!.click());
+  expect(subscribe).toHaveBeenCalledTimes(2);
+  const asOf = Date.now();
+  act(() => premium({ data: { ...old, ticker: 'ETHUSDT', at: asOf }, asOf }));
+  expect(price().value).toBe('');
+  act(() => premium({ data: { ...old, at: undefined }, asOf }));
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(price().value).toBe('');
+  expect(preview).not.toHaveBeenCalled();
+  act(() => premium({ data: { ...old, at: asOf }, asOf }));
+  expect(price().value).toBe('48716.2');
+});
+
 it('磁盘回放、旧数据换新信封和旧盘口都不能填入限价或发起预览', async () => {
   mount();
   const now = Date.now();

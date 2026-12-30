@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { useDataset, type DatasetHistory } from '../../src/client/use-dataset.ts';
-import { mount, settle, type Mounted } from './helpers/kit.ts';
+import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
 
 let mounted: Mounted | undefined;
 
@@ -68,6 +68,47 @@ describe('useDataset history', () => {
     expect(mounted.text()).toBe('1');
     await settle();
     expect(mounted.text()).toBe('7');
+  });
+
+  it('相同标量帧切源后，迟到的第一份历史不能覆盖第二个源', async () => {
+    const data = fakeData();
+    const value = { n: 1 };
+    data.scene.peek = () => ({ data: value, asOf: 1, stale: true, source: 'first' });
+    let emit!: Parameters<InvestDataApi['scene']['subscribe']>[2];
+    data.scene.subscribe = (_id, _params, next) => {
+      emit = next;
+      return () => {};
+    };
+    let release!: (value: unknown) => void;
+    const pending = new Promise<unknown>(resolve => { release = resolve; });
+    const history: DatasetHistory = {
+      strip: data => data,
+      hydrate: vi.fn().mockReturnValueOnce(pending).mockResolvedValue({ n: 3 }),
+      write: vi.fn(),
+    };
+    mounted = mount(createElement(Probe, { data, history }));
+    await settle();
+    await flush(() => emit({ data: value, asOf: 1, stale: true, source: 'second' }));
+    expect(mounted.text()).toBe('3');
+    await flush(() => release({ n: 2 }));
+    expect(mounted.text()).toBe('3');
+  });
+
+  it('历史存储读写同时不可用，仍可从缓存切到实时帧', async () => {
+    const data = fakeData();
+    data.scene.peek = () => ({ data: { n: 1 }, asOf: 1, stale: true });
+    let emit!: Parameters<InvestDataApi['scene']['subscribe']>[2];
+    data.scene.subscribe = (_id, _params, next) => {
+      emit = next;
+      return () => {};
+    };
+    const blocked = (): never => { throw new Error('IndexedDB disabled'); };
+    const history: DatasetHistory = { strip: data => data, hydrate: blocked, write: blocked };
+    mounted = mount(createElement(Probe, { data, history }));
+    await settle();
+    expect(mounted.text()).toBe('1');
+    await flush(() => emit({ data: { n: 2 }, asOf: 2 }));
+    expect(mounted.text()).toBe('2');
   });
 
   it('新帧到达时写历史库', async () => {

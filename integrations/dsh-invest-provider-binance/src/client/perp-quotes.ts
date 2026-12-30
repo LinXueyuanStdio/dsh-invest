@@ -1,10 +1,10 @@
 /** Binance 永续下单用的行情。按源时间失效，回放和重连都不能给旧帧续期。 */
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import {
   useOrderBookFeed, type TicketFundingRate, type TicketMarkPrice, type TicketTicker, type TicketUiProps,
 } from 'dsh-invest-executor-ui';
 import { binanceCoinmSymbol } from '../shared/market.ts';
-import { PREMIUM_SCENE, premiumData, premiumFactsOf, premiumTickerOf, subscribePremiumData, type PremiumFacts } from './premium-data.ts';
+import { PREMIUM_SCENE, premiumData, premiumFactsOf, premiumTickerOf, subscribePremiumData, type InvestDataLike, type PremiumFacts } from './premium-data.ts';
 
 // REST 每 2 秒轮询，最多容忍三个周期。无源时间的通用报价不能证明是实时的。
 const MAX_AGE_MS = 6_000;
@@ -32,6 +32,64 @@ function currentFunding(rate: TicketFundingRate | undefined, now: number): Ticke
   return rate && (rate.nextFundingTime === undefined || rate.nextFundingTime > now) ? rate : undefined;
 }
 
+// 下单票据只接收本轮实时帧，禁止把 peek 或持久层回放价格带进预览、限价与提交。
+function usePremium(symbol: string) {
+  const scene = useSyncExternalStore(subscribePremiumData, premiumData, premiumData);
+  const [snapshot, setSnapshot] = useState<{ scene: InvestDataLike; symbol: string; facts?: PremiumFacts }>();
+  const [attempt, reopen] = useReducer((n: number) => n + 1, 0);
+  const retry = useRef<() => void>(reopen);
+  const current = snapshot && snapshot.scene === scene && snapshot.symbol === symbol ? snapshot : undefined;
+
+  useEffect(() => {
+    setSnapshot(undefined);
+    if (!scene || !symbol) return;
+    const params = { ticker: symbol };
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let off: (() => void) | undefined;
+    const fail = () => {
+      if (!active) return;
+      clearTimeout(timer);
+      setSnapshot({ scene, symbol });
+    };
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(fail, 12_000);
+    };
+    arm();
+    try {
+      off = scene.subscribe(PREMIUM_SCENE, params, event => {
+        if (!active) return;
+        const facts = premiumFactsOf(event.data, symbol);
+        if (event.stale || event.asOf === undefined || !Number.isFinite(event.asOf) ||
+            !facts?.at || !facts.last || facts.last <= 0 || !facts.markPrice || facts.markPrice <= 0) {
+          fail();
+          return;
+        }
+        clearTimeout(timer);
+        setSnapshot({ scene, symbol, facts: { ...facts, at: Math.min(event.asOf, facts.at) } });
+      }, fail, status => {
+        if (status === 'down' || status === 'retrying') fail();
+      });
+      retry.current = () => {
+        if (!active) return;
+        if (!scene.refresh) return reopen();
+        setSnapshot(undefined);
+        arm();
+        try { scene.refresh(PREMIUM_SCENE, params); } catch { reopen(); }
+      };
+    } catch { fail(); }
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      retry.current = reopen;
+      off?.();
+    };
+  }, [scene, symbol, attempt]);
+
+  return { premium: current?.facts, settled: current !== undefined, retry: () => retry.current() };
+}
+
 export function usePerpQuotes(props: TicketUiProps, instrument: string) {
   const venue = props.action.pluginId;
   const market = props.executor.marketType ?? '';
@@ -39,8 +97,7 @@ export function usePerpQuotes(props: TicketUiProps, instrument: string) {
   const [ticker, setTicker] = useState<TicketTicker>();
   const [mark, setMark] = useState<TicketMarkPrice>();
   const [funding, setFunding] = useState<TicketFundingRate>();
-  const [premium, setPremium] = useState<PremiumFacts>();
-  const [scene, setScene] = useState(premiumData);
+  const { premium, settled, retry } = usePremium(symbol);
   const feeds = useRef(props);
   useEffect(() => { feeds.current = props; }, [props]);
   useEffect(() => {
@@ -65,27 +122,6 @@ export function usePerpQuotes(props: TicketUiProps, instrument: string) {
       offFunding?.();
     };
   }, [venue, market, instrument]);
-
-  useEffect(() => subscribePremiumData(() => setScene(premiumData())), []);
-  useEffect(() => {
-    setPremium(undefined);
-    if (!scene || !symbol) return;
-    let active = true;
-    try {
-      const off = scene.subscribe(PREMIUM_SCENE, { ticker: symbol }, event => {
-        if (!active) return;
-        const data = event.stale ? undefined : premiumFactsOf(event.data);
-        if (!data || event.asOf === undefined) {
-          setPremium(undefined);
-          return;
-        }
-        setPremium({ ...data, at: Math.min(event.asOf, data.at ?? event.asOf) });
-      }, () => { if (active) setPremium(undefined); });
-      return () => { active = false; off(); };
-    } catch {
-      return;
-    }
-  }, [scene, symbol]);
 
   const book = useOrderBookFeed({
     venue, instrument, market, book: props.book, loadBook: props.loadBook, subscribeBook: props.subscribeBook,
@@ -123,6 +159,7 @@ export function usePerpQuotes(props: TicketUiProps, instrument: string) {
 
   return {
     last, lastUntil, lastTone, lastFromRest: !liveLast, restLastUntil,
+    retryPremium: settled && ((!restLastUntil && !liveLast) || (!restMarkUntil && !markUntil)) ? retry : undefined,
     markPrice, markUntil: effectiveMarkUntil, funding: rate,
     changePct: tickerUntil ? ticker?.changePct : undefined,
     book: bookUntil ? book : { levels: [], loading: book.loading }, bookUntil,

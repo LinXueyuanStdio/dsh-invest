@@ -150,6 +150,29 @@ it('镜像晚到不覆盖实时帧，不再回读已切走的周', async () => {
   expect(host.textContent).toContain('先到实时帧');
 });
 
+it('旧形状与禁用的持久层都不影响订阅，切源后拒绝旧推送', async () => {
+  const first = harness();
+  const second = harness();
+  const data = { ...first.data, ready: async () => { throw new Error('disabled'); } };
+  vi.mocked(data.scene.peek).mockReturnValue({ asOf: 1, data: { rows: [{ name: '坏快照' }] } });
+  const initial = { category: 'lockup' } as const;
+  await act(async () => root.render(<CalendarView data={data} initial={initial} />));
+  expect(host.textContent).not.toContain('坏快照');
+  const previous = first.handlers.get('calendar:lockup')!;
+  act(() => first.emit('lockup', [stock]));
+  expect(host.textContent).toContain(stock.name);
+  act(() => root.render(<CalendarView data={second.data} initial={initial} />));
+  expect(first.handlers.size).toBe(0);
+  expect(host.textContent).not.toContain(stock.name);
+  act(() => {
+    second.emit('lockup', [{ ...stock, name: '新来源' }]);
+    previous[2]({ asOf: Date.now() + 1, data: { rows: [stock] } });
+    second.handlers.get('calendar:lockup')![2]({ stale: true, asOf: 1, data: { rows: [] } });
+  });
+  expect(host.textContent).toContain('新来源');
+  expect(host.textContent).not.toContain(stock.name);
+});
+
 it('首帧超时可单独重试，断线保留数据并允许后续恢复', () => {
   const h = harness();
   vi.setSystemTime(new Date('2027-01-01T03:00:00Z'));

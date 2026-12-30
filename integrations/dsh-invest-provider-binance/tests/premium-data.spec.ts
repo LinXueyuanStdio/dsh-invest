@@ -63,9 +63,11 @@ describe('premium dataset seam', () => {
     expect(premiumFactsOf(null)).toBeUndefined();
   });
 
-  it('only accepts a data face with subscribe', () => {
-    expect(premiumDataOf({ data: { scene: { subscribe: () => () => {} } } })).toBeTypeOf('object');
-    expect(premiumDataOf({ data: {} })).toBeUndefined();
+  it('只有声明 datasets 能力并提供场景订阅时才接入', () => {
+    const data = { scene: { subscribe: () => () => {} } };
+    expect(premiumDataOf({ features: ['datasets'], data })).toBe(data.scene);
+    expect(premiumDataOf({ features: [], data })).toBeUndefined();
+    expect(premiumDataOf({ features: ['datasets'], data: {} })).toBeUndefined();
     expect(premiumDataOf(undefined)).toBeUndefined();
   });
 });
