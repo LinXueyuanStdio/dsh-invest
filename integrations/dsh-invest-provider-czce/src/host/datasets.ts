@@ -233,6 +233,7 @@ export function czceDatasets(
       const params = paramsOf(ctx.params);
       const port = portOf(ctx.port);
       for (const date of candidatesOf(params.date, now())) {
+        ctx.signal.throwIfAborted();
         const file = await fetchText(port, dailyUrl(date), '郑商所期货日行情');
         if (file.missing) continue;
         sameDay(file.text, date, '期货日行情');
@@ -264,6 +265,7 @@ export function czceDatasets(
       const params = paramsOf(ctx.params, { requireProduct: true });
       const port = portOf(ctx.port);
       for (const date of candidatesOf(params.date, now())) {
+        ctx.signal.throwIfAborted();
         const file = await fetchText(port, optionUrl(date), '郑商所期权日行情');
         if (file.missing) continue;
         sameDay(file.text, date, '期权日行情');
@@ -295,6 +297,7 @@ export function czceDatasets(
       const params = paramsOf(ctx.params, { requireProduct: true, allowLevel: true });
       const port = portOf(ctx.port);
       for (const date of candidatesOf(params.date, now())) {
+        ctx.signal.throwIfAborted();
         const file = await fetchText(port, rankUrl(date), '郑商所持仓排名');
         if (file.missing) continue;
         sameDay(file.text, date, '持仓排名');

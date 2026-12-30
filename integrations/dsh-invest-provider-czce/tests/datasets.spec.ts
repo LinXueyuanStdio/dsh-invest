@@ -203,3 +203,19 @@ describe.each([
     await expect(read(ctxOf(params, port))).rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
+
+it.each(czceDatasets().map((item) => item.id))('%s 取消后不再向前查找交易日', async (id) => {
+  const ds = czceDatasets().find((item) => item.id === id)!;
+  const controller = new AbortController();
+  let calls = 0;
+  const port = {
+    async fetchJson() {
+      calls++;
+      controller.abort();
+      return { status: 404, body: undefined };
+    },
+  } as EgressPort;
+  await expect(ds.read({ params: { product: 'SR' }, port, signal: controller.signal }))
+    .rejects.toMatchObject({ name: 'AbortError' });
+  expect(calls).toBe(1);
+});
