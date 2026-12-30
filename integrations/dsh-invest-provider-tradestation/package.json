@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-tradestation",
   "icon": "icon.svg",
   "description": "TradeStation · 美股 · OAuth。测试与实盘账户，支持限价委托。 | TradeStation · US stocks · OAuth. Test and live accounts with limit orders.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

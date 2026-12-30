@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-chief",
   "icon": "icon.svg",
   "description": "致富证券 · 港股 · Open Link 本机网关。仅实盘账户，支持限价委托。 | Chief Open Link · HK equities · local Open Link. Live accounts only with limit orders.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

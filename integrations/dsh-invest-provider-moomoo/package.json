@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-moomoo",
   "icon": "icon.svg",
   "description": "moomoo 美国 · 美股 · OpenD 和 Python SDK。测试与实盘账户，支持限价委托。 | moomoo US · US equities · OpenD and Python SDK. Test and live accounts with limit orders.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

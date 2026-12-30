@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-vbkr",
   "icon": "icon.svg",
   "description": "华盛证券 · 港股 · 本机单账户网关。只读查询资金与持仓。 | VBKR · HK equities · dedicated local gateway. Read-only cash and positions.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

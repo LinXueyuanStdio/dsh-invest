@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-baostock",
   "icon": "icon.svg",
   "description": "沪深 A 股盘后行情、历史 K 线、交易日历、财务分红、指数成分与宏观数据。无需 API Key。 | A-share closing quotes, historical bars, trading calendar, financials, dividends, index constituents and macro data. No API key required.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

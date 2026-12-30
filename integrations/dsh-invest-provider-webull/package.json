@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-webull",
   "icon": "icon.svg",
   "description": "微牛美国 · 美股 · 个人 API 或 Connect。测试与实盘账户，支持限价委托。 | Webull US · US stocks · individual API or Connect. Test and live accounts with limit orders.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
