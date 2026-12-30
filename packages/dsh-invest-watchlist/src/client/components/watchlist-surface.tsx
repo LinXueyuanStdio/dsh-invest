@@ -13,10 +13,7 @@
  *
  * ## 一行控制件 + 一行状态 + 一行汇总
  *
- * 面板顶部只有**一行**控制件:六个可重排的件(分组 / 搜索 / 筛选 / 行模式 / 列 /
- * 更多)按本地面板偏好的 `hotbarOrder` 画,图表标的、刷新、添加、设置没有可重排的
- * 键,固定在它们之后。导入/导出/重置/在工作台打开收进「更多」菜单 —— 它们是低频
- * 动作,与刷新并列时会把高频的那几个挤到第二行。
+ * 分组页签始终显示。下方工具栏的搜索、筛选、行模式、列和更多可独立排序与隐藏。
  *
  * 控制件下面一行状态:新鲜度 · 只数 · 均涨跌 · 数据源 · 更新时间;表格下面一行
  * 汇总:只数 · 均涨跌 · 总额。前者回答「这一屏能不能用」,后者回答「这一屏加起来
@@ -188,6 +185,7 @@ import {
   defaultSortDir,
   fieldCatalogColumns,
   isBuiltInColumnId,
+  isNameColumn,
   isSortableKind,
   moveColumn,
   resolveColumns,
@@ -256,6 +254,7 @@ import { TableSettings } from './table-settings.tsx';
 import { QuoteCards } from './quote-cards.tsx';
 import {
   HOTBAR_KEYS,
+  toolbarLayout,
   getTablePrefsSnapshot,
   setTablePrefs,
   subscribeTablePrefs,
@@ -2366,7 +2365,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       : isAiSortKey(aiColumns, id);
     const visibleColumns = columns.filter((column) => column.visible);
     const index = visibleColumns.findIndex((column) => column.contribution.id === id);
-    const hideable = !id.endsWith(':name');
+    const hideable = !isNameColumn(id);
     const icon = (node: ReactElement): ReactElement => node;
     const items: MenuEntry[] = [
       { type: 'label', id: 'column-title', text: columnTitleOf(target) },
@@ -2688,6 +2687,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   createElement('input', {
     type: 'checkbox',
     checked: column.visible,
+    disabled: isNameColumn(column.contribution.id),
     // 复选框与它的文字是兄弟节点,不给 accessible name 的话读屏只念「复选框」。
     'aria-label': typeof column.contribution.title === 'function'
       ? column.contribution.title()
@@ -2934,7 +2934,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }));
 
   /*
-   * 工具栏的六个可重排件:每个键一个元素,`key` 直接挂在元素上 ——
+   * 工具栏的可重排件:每个键一个元素,`key` 直接挂在元素上 ——
    * `hotbarOrder.map` 按顺序画时 React 靠它去重。
    *
    * `search` 在 DOM 里是图标 + 输入框两个**兄弟**节点(没有包裹元素),所以用
@@ -2959,7 +2959,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         onChange: (event: { target: { value: string } }) => setQ(event.target.value),
       }),
     ),
-    group: createElement(Fragment, { key: 'group' }),
     filter: createElement('div', {
       key: 'filter',
       className: 'dsh-invest-watchlist-toolbar-anchor is-filter-anchor',
@@ -3074,7 +3073,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       })),
   };
   /*
-   * 添加/设置/更多不是「这一屏怎么排」的可重排项,但设置必须紧挨在更多左边。
+   * 添加和设置固定在更多前面。
    * 动态分组不允许手动加票:同一个 + 位置换成这组定义的编辑入口。
    */
   const batchAddButton = createElement('div', {
@@ -3112,17 +3111,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, createElement(Settings2, {
     className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true',
   })));
-  /*
-   * 顺序表永远包含全部键,显隐另由 `hotbar-no-*` 决定;分组入口在上一行的
-   * tablist 里,工具栏不再重复画一次。
-   */
-  const toolbarItems: ReactNode[] = hotbarOrder.flatMap((key) => {
-    // 持仓页签按组合分段:行模式/聚合在这里没有意义,别给一个点了不动的控件。
-    if (key === 'rowmode' && positionsMode) return [];
-    if (key === 'more') return [batchAddButton, settingsButton, toolbarParts[key]];
-    return key === 'group' ? [] : [toolbarParts[key]];
+  const toolbarItems = toolbarLayout(hotbarOrder, positionsMode).map((key) => {
+    if (key === 'add') return batchAddButton;
+    if (key === 'settings') return settingsButton;
+    return toolbarParts[key];
   });
-  if (!hotbarOrder.includes('more')) toolbarItems.push(batchAddButton, settingsButton);
   const toolbar = createElement('div', {
     className: 'dsh-invest-watchlist-toolbar',
     role: 'toolbar',
@@ -3716,6 +3709,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       prefs,
       settings: props.settings,
       tablePrefs,
+      positionsMode,
+      dynamicGroup: activeDynamic !== undefined,
       onTablePrefs: setTablePrefs,
       renderCardPicker: (close) => createElement(AddSymbolDialog, {
         mode: 'panel', t, symbolT, api, locale, sources, sourcesFailed,

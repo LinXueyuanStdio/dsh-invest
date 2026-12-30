@@ -59,8 +59,8 @@ const CUSTOM: TablePrefs = {
   redNegativeFunding: true,
   candleColors: true,
   summaryRow: true,
-  hotbar: { group: false, search: true, filter: false, rowmode: true, columns: false, more: true },
-  hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns', 'group'],
+  hotbar: { search: true, filter: false, rowmode: true, columns: false, more: true },
+  hotbarOrder: ['more', 'search', 'filter', 'rowmode', 'columns'],
   openGroupId: 'g2',
   columnWidths: { 'dsh-invest-watchlist:name': 240 },
 };
@@ -77,12 +77,12 @@ describe('表格呈现偏好', () => {
 
   it('默认值:符号按涨跌上色,工具栏默认顺序与全开', () => {
     expect(DEFAULT_TABLE_PREFS.colorBySign).toBe(true);
-    expect(DEFAULT_TABLE_PREFS.hotbarOrder).toEqual(['group', 'search', 'filter', 'rowmode', 'columns', 'more']);
+    expect(DEFAULT_TABLE_PREFS.hotbarOrder).toEqual(['search', 'filter', 'rowmode', 'columns', 'more']);
     expect(DEFAULT_TABLE_PREFS.iconStyle).toBe('show');
     // 设计稿(table-setting-hotbar.png)里 Summary row 是 ON。
     expect(DEFAULT_TABLE_PREFS.summaryRow).toBe(true);
     expect(DEFAULT_TABLE_PREFS.hotbar).toEqual({
-      group: true, search: true, filter: true, rowmode: true, columns: true, more: true,
+      search: true, filter: true, rowmode: true, columns: true, more: true,
     });
     expect(HOTBAR_KEYS).toEqual(DEFAULT_TABLE_PREFS.hotbarOrder);
     // 「首先打开」的缺省是空串 = 全部,与「没有选过」是同一件事(不需要哨兵值)。
@@ -94,7 +94,7 @@ describe('表格呈现偏好', () => {
     copy.hotbar.search = false;
     copy.hotbarOrder = ['more'];
     expect(DEFAULT_TABLE_PREFS.hotbar.search).toBe(true);
-    expect(DEFAULT_TABLE_PREFS.hotbarOrder).toHaveLength(6);
+    expect(DEFAULT_TABLE_PREFS.hotbarOrder).toHaveLength(5);
   });
 
   it('写进去再读回来,每个字段都还原', () => {
@@ -117,7 +117,7 @@ describe('表格呈现偏好', () => {
 
   it('工具栏显隐逐键归一:缺的键补默认,写坏的值退回默认', () => {
     expect(normalizeTablePrefs({ hotbar: { search: false, rowmode: false } }).hotbar).toEqual({
-      group: true, search: false, filter: true, rowmode: false, columns: true, more: true,
+      search: false, filter: true, rowmode: false, columns: true, more: true,
     });
     expect(normalizeTablePrefs({ hotbar: { more: 'no', columns: null } }).hotbar).toEqual(
       DEFAULT_TABLE_PREFS.hotbar,
@@ -125,9 +125,18 @@ describe('表格呈现偏好', () => {
     expect(normalizeTablePrefs({ hotbar: 'x' }).hotbar).toEqual(DEFAULT_TABLE_PREFS.hotbar);
   });
 
+  it('忽略旧的分组开关和位置，保留其余工具栏偏好', () => {
+    const prefs = normalizeTablePrefs({
+      hotbar: { group: false, filter: false },
+      hotbarOrder: ['more', 'group', 'filter', 'search'],
+    });
+    expect(prefs.hotbar).toEqual({ ...DEFAULT_TABLE_PREFS.hotbar, filter: false });
+    expect(prefs.hotbarOrder).toEqual(['more', 'filter', 'search', 'rowmode', 'columns']);
+  });
+
   it('工具栏顺序:去重、丢掉未知键、缺的键按默认顺序补在后面', () => {
     expect(normalizeTablePrefs({ hotbarOrder: ['more', 'more', 'search'] }).hotbarOrder)
-      .toEqual(['more', 'search', 'group', 'filter', 'rowmode', 'columns']);
+      .toEqual(['more', 'search', 'filter', 'rowmode', 'columns']);
     expect(normalizeTablePrefs({ hotbarOrder: ['nope', 7] }).hotbarOrder).toEqual(HOTBAR_KEYS);
     expect(normalizeTablePrefs({ hotbarOrder: 'nope' }).hotbarOrder).toEqual(HOTBAR_KEYS);
     expect(normalizeTablePrefs({ hotbarOrder: [...HOTBAR_KEYS].reverse() }).hotbarOrder)
@@ -216,12 +225,12 @@ describe('呈现偏好 store(同页两个表面共享)', () => {
       // 第二次只改工具栏顺序:fullNames 是**上一次写入之后**的值,不是默认值。
       const next = setTablePrefs({ hotbarOrder: ['more'] });
       expect(next.fullNames).toBe(false);
-      expect(next.hotbarOrder).toEqual(['more', 'group', 'search', 'filter', 'rowmode', 'columns']);
+      expect(next.hotbarOrder).toEqual(['more', 'search', 'filter', 'rowmode', 'columns']);
       expect(setItem).toHaveBeenCalledTimes(2);
       // 落盘的是归一化后的完整偏好,不是 patch。
       const raw = JSON.parse(localStorage.getItem(TABLE_PREFS_STORAGE_KEY) ?? '{}');
       expect(raw.fullNames).toBe(false);
-      expect(raw.hotbarOrder).toEqual(['more', 'group', 'search', 'filter', 'rowmode', 'columns']);
+      expect(raw.hotbarOrder).toEqual(['more', 'search', 'filter', 'rowmode', 'columns']);
       expect(readTablePrefs()).toEqual(next);
     } finally {
       setItem.mockRestore();

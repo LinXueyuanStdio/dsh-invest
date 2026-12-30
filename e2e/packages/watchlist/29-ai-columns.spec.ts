@@ -295,7 +295,13 @@ test.describe('US-29 自选 AI 列', () => {
       await seedAiWatchlist(page, { columns: [COLUMN_A] });
       const settings = await openSettings(page);
       const search = settings.getByTestId('settings-column-search');
+      await search.fill('名称');
+      await expect(settings.locator('.dsh-invest-watchlist-settings-column.is-add').filter({ hasText: '名称 / 代码' })).toHaveCount(0);
       await search.fill('多空判断');
+      await settings.getByTestId('settings-ai-run-col-a').first().click();
+      await settings.screenshot({ path: `${SHOTS}/columns-run-zh.png` });
+      await settings.getByRole('button', { name: '返回列设置' }).click();
+      await expect(search).toHaveValue('多空判断');
       await expect(settings.getByTestId('settings-ai-sub-col-a-add')).toBeVisible();
       await settings.screenshot({ path: `${SHOTS}/columns-search-zh.png` });
       await search.fill('结合当天涨跌幅和成交额，给每个标的打 0 到 100 分');

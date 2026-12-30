@@ -619,18 +619,20 @@ describe('默认显隐', () => {
       .toEqual(['name', 'spark', 'price', 'amount', 'status']);
   });
 
-  it('显式 view 优先于默认值', () => {
+  it('名称列固定显示但允许移动，其他列按显式 view 决定显隐', () => {
     const resolved = resolveColumns(builtInColumns(() => t), {
       sort: { key: 'order', dir: 'asc' },
       columns: [
         { id: 'dsh-invest-watchlist:amount', order: 0, width: 96, visible: true },
         { id: 'dsh-invest-watchlist:name', order: 1, width: 148, visible: false },
+        { id: 'dsh-invest-watchlist:spark', order: 2, width: 96, visible: false },
       ],
     });
     expect(kinds(resolved).slice(0, 2)).toEqual(['amount', 'name']);
     const byId = new Map(resolved.map((column) => [column.contribution.id, column.visible]));
     expect(byId.get('dsh-invest-watchlist:amount')).toBe(true);
-    expect(byId.get('dsh-invest-watchlist:name')).toBe(false);
+    expect(byId.get('dsh-invest-watchlist:name')).toBe(true);
+    expect(byId.get('dsh-invest-watchlist:spark')).toBe(false);
   });
 });
 

@@ -1576,14 +1576,6 @@ const CSS = `
   font-size: 11px;
 }
 
-.dsh-invest-watchlist-settings-toggle.is-locked {
-  color: var(--wl-text-mute);
-}
-
-.dsh-invest-watchlist-settings-toggle.is-locked > svg {
-  flex: none;
-}
-
 /*
  * 导入结果:在设置弹层里、遮罩之上。成功与失败共用这一条 —— 结果由文字说明,
  * 不靠颜色(单色 / 色弱环境里颜色不携带信息)。
@@ -1849,47 +1841,80 @@ const CSS = `
   border-bottom: 0;
 }
 
-/*
- * 工具栏预览:一行控件缩略。用与真实工具栏同一份键序画,只换字号与省略号 ——
- * 它回答「这行现在长什么样」,不改任何东西。
- */
+.dsh-invest-watchlist-toolbar-settings .dsh-invest-watchlist-settings-heading {
+  align-items: center;
+  padding-right: 36px;
+}
+
+.dsh-invest-watchlist-toolbar-settings h3,
+.dsh-invest-watchlist-settings-hotbar-caption h4 {
+  margin: 0;
+  font-weight: 500;
+}
+
 .dsh-invest-watchlist-settings-hotbar-preview {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 18px 0 24px;
+  padding: 10px;
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 8px;
+  color: var(--wl-text-soft);
+}
+
+.dsh-invest-watchlist-settings-hotbar-preview > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 30px;
+}
+
+.dsh-invest-watchlist-settings-hotbar-preview [data-hotbar-key="search"] {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
   gap: 6px;
-  padding: 8px;
+  padding: 0 8px;
   background: var(--wl-bg);
   border: 1px solid var(--wl-border);
-  border-radius: 7px;
+  border-radius: 6px;
 }
 
-.dsh-invest-watchlist-settings-hotbar-chip {
-  max-width: 140px;
-  padding: 4px 8px;
+.dsh-invest-watchlist-settings-hotbar-preview span span {
+  min-width: 0;
   overflow: hidden;
-  color: var(--wl-text-soft);
-  background: var(--wl-bg-hover);
-  border-radius: 5px;
-  font-size: 11px;
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: 12px;
 }
 
-/* 隐藏的控件仍在顺序里:预览只是把它压暗,不假装它不存在。 */
-.dsh-invest-watchlist-settings-hotbar-chip.is-off {
-  color: var(--wl-text-mute);
-  background: transparent;
-  border: 1px dashed var(--wl-border);
-  text-decoration: line-through;
+.dsh-invest-watchlist-settings-hotbar-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.dsh-invest-watchlist-settings-hotbar-caption span {
+  font-size: 12px;
+  color: var(--wl-text-soft);
 }
 
 .dsh-invest-watchlist-settings-hotbar-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 3px 8px;
+  gap: 10px;
+  min-height: 48px;
   border-bottom: 1px solid var(--wl-border);
+  font-size: 13px;
+  cursor: grab;
 }
 
 .dsh-invest-watchlist-settings-hotbar-row.is-dragging {
@@ -1897,13 +1922,24 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-settings-hotbar-label {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
+  display: contents;
   cursor: pointer;
+}
+
+.dsh-invest-watchlist-settings-hotbar-label > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-block: 10px;
+}
+
+.dsh-invest-watchlist-settings-hotbar-label > [role="switch"] {
+  order: 1;
+  margin-left: 4px;
+}
+
+.dsh-invest-watchlist-settings-hotbar-row svg {
+  flex: none;
 }
 
 .dsh-invest-watchlist-settings-hotbar-row:focus-visible {
@@ -2050,8 +2086,6 @@ const CSS = `
   display: none;
 }
 
-.dsh-invest-watchlist-root.hotbar-no-group .is-group-anchor,
-.dsh-invest-watchlist-root.hotbar-no-group .dsh-invest-watchlist-group-tabs,
 .dsh-invest-watchlist-root.hotbar-no-search .is-search,
 .dsh-invest-watchlist-root.hotbar-no-filter .is-filter-anchor,
 .dsh-invest-watchlist-root.hotbar-no-rowmode .is-rowmode-anchor,
@@ -3645,18 +3679,11 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-settings-back {
-  align-self: flex-start;
-  padding: 4px 0;
-  color: var(--wl-text-soft, #9aa0a6);
-  background: transparent;
-  border: 0;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.dsh-invest-watchlist-settings-back:hover {
-  color: var(--wl-text, #e8e8e8);
+  min-width: 34px;
+  min-height: 34px;
+  background: var(--wl-bg-soft);
+  border-color: var(--wl-border);
+  color: var(--wl-text);
 }
 
 /*
@@ -3670,26 +3697,6 @@ const CSS = `
   height: 100%;
   min-height: 300px;
   font-size: 13px;
-}
-
-.dsh-invest-watchlist-ai-editor-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 18px;
-  padding-right: 36px;
-}
-
-.dsh-invest-watchlist-ai-editor-head h3 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 500;
-}
-
-.dsh-invest-watchlist-ai-editor-head span {
-  color: var(--wl-text-soft);
-  font-size: 12px;
-  overflow-wrap: anywhere;
 }
 
 .dsh-invest-watchlist-ai-editor-scroll {
@@ -3999,28 +4006,31 @@ const CSS = `
   overflow: visible;
 }
 
-.dsh-invest-watchlist-settings-body .dsh-invest-watchlist-airun-head {
+.dsh-invest-watchlist-settings-body .dsh-invest-watchlist-ai-head {
   padding-right: 34px;
 }
 
-.dsh-invest-watchlist-airun-head {
+.dsh-invest-watchlist-ai-head {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--wl-border);
 }
 
-.dsh-invest-watchlist-airun-title {
+.dsh-invest-watchlist-ai-title {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.dsh-invest-watchlist-airun-title h3 {
+.dsh-invest-watchlist-ai-title h3 {
   margin: 0;
   font-size: 17px;
-  font-weight: 650;
+  font-weight: 500;
 }
 
-.dsh-invest-watchlist-airun-title p {
+.dsh-invest-watchlist-ai-title p {
+  overflow-wrap: anywhere;
   margin: 3px 0 0;
   color: var(--wl-text-mute);
   font-size: 12px;
@@ -4229,11 +4239,12 @@ const CSS = `
     gap: 12px;
   }
 
-  .dsh-invest-watchlist-ai-editor-head {
-    gap: 4px 12px;
+  .dsh-invest-watchlist-ai-head {
+    gap: 8px;
+    padding-bottom: 8px;
   }
 
-  .dsh-invest-watchlist-ai-editor-head h3 {
+  .dsh-invest-watchlist-ai-title h3 {
     font-size: 16px;
   }
 

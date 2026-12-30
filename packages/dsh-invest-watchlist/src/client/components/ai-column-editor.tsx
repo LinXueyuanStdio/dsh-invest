@@ -9,7 +9,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
-import { ChevronDown, Lock, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, Lock, Trash2 } from 'lucide-react';
 import type { WatchlistAiColumn, WatchlistAiMetric } from 'dsh-invest/client/service';
 import { AI_LIMITS, aiCallEstimate, codePointsOf, newAiColumnId, newAiMetricId } from '../../shared/ai.ts';
 import type { DynamicModelInfo } from '../dynamic.ts';
@@ -424,14 +424,17 @@ export function AiColumnEditor(props: AiColumnEditorProps): ReactElement {
 
   return (
     <div className="dsh-invest-watchlist-ai-editor" data-testid="ai-column-editor">
-      <div className="dsh-invest-watchlist-ai-editor-head">
-        <button type="button" className="dsh-invest-watchlist-settings-back" data-testid="ai-editor-back"
+      <header className="dsh-invest-watchlist-ai-head">
+        <button type="button" className="dsh-invest-watchlist-icon-button dsh-invest-watchlist-settings-back"
+          data-testid="ai-editor-back" title={t('aiColumn.back')} aria-label={t('aiColumn.back')}
           onClick={props.onRequestBack}>
-          ← {t('aiColumn.back')}
+          <ChevronLeft size={19} strokeWidth={1.8} aria-hidden="true" />
         </button>
-        <h3>{t(editing ? 'aiColumn.editTitle' : 'aiColumn.title')}</h3>
-        {props.groupName && <span>{t('aiColumn.groupName', { name: props.groupName })}</span>}
-      </div>
+        <div className="dsh-invest-watchlist-ai-title">
+          <h3>{t(editing ? 'aiColumn.editTitle' : 'aiColumn.title')}</h3>
+          {props.groupName && <p>{t('aiColumn.groupName', { name: props.groupName })}</p>}
+        </div>
+      </header>
       <div className="dsh-invest-watchlist-ai-editor-scroll">
         {modelsError && <p className="dsh-invest-watchlist-dynamic-error" role="alert">{modelsError}</p>}
         <label className="dsh-invest-watchlist-ai-field is-name">

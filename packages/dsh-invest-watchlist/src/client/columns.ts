@@ -76,6 +76,11 @@ export function isBuiltInColumnId(id: string): boolean {
   return !id.includes(':') || id.startsWith(BUILT_IN_PREFIX);
 }
 
+/** 名称列始终显示，顺序和宽度仍由视图控制。 */
+export function isNameColumn(id: string): boolean {
+  return id === 'name' || id === `${BUILT_IN_PREFIX}name`;
+}
+
 /**
  * 默认隐藏的内建列。
  *
@@ -296,7 +301,7 @@ export function resolveColumns(
       return {
         contribution,
         width: clampWidth(entry?.width ?? contribution.width),
-        visible: entry?.visible ?? visibleByDefault(contribution.id),
+        visible: isNameColumn(contribution.id) || (entry?.visible ?? visibleByDefault(contribution.id)),
         order: entry?.order ?? 1000 + index,
       };
     })
@@ -342,7 +347,7 @@ export function withColumnVisibility(
 ): WatchlistView {
   const next = columns.map((column) => ({
     ...column,
-    visible: column.contribution.id === id ? visible : column.visible,
+    visible: column.contribution.id === id ? isNameColumn(id) || visible : column.visible,
   }));
   return {
     sort: view?.sort ?? { key: 'order', dir: 'asc' },

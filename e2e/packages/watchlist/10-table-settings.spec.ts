@@ -39,7 +39,7 @@ import {
 const SHOTS = 'artifacts/e2e';
 
 /** 默认工具栏顺序（与 HOTBAR_KEYS 同序）。 */
-const DEFAULT_HOTBAR = ['group', 'search', 'filter', 'rowmode', 'columns', 'more'];
+const DEFAULT_HOTBAR = ['search', 'filter', 'rowmode', 'columns', 'more'];
 
 /** 新建分组的名字；只用于测试，不依赖界面语言。 */
 const GROUP_NAME = 'E2E TV';
@@ -173,8 +173,32 @@ test.describe('US-10 表格设置与自选分组', () => {
     await resetWatchlist(page);
   });
 
-  test.describe('外观', () => {
+  test.describe('中文设置', () => {
     test.use({ locale: 'zh-CN' });
+
+    test('工具栏预览同步显隐和移动，分组始终可见', async ({ page }) => {
+      const dialog = await openPane(page, 'hotbar');
+      const pane = dialog.getByTestId('settings-pane-hotbar');
+      const preview = dialog.getByTestId('hotbar-preview');
+      const rows = dialog.locator('.dsh-invest-watchlist-settings-hotbar-row');
+      await expect(rows).toHaveCount(5);
+      await expect(pane.locator('[data-hotbar-key="group"]')).toHaveCount(0);
+      await dialog.screenshot({ path: `${SHOTS}/toolbar-zh.png`, animations: 'disabled' });
+      const filter = rows.filter({ has: page.getByRole('switch', { name: /筛选/ }) });
+      await filter.getByRole('switch').click();
+      await expect(preview.locator('[data-hotbar-key="filter"]')).toHaveCount(0);
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await filter.getByRole('button', { name: /上移/ }).click();
+      await expect(rows.first()).toHaveAttribute('data-hotbar-key', 'filter');
+      await expect.poll(() => pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await dialog.screenshot({ path: `${SHOTS}/toolbar-390.png`, animations: 'disabled' });
+      await filter.getByRole('switch').click();
+      await expect(preview.locator('[data-hotbar-key]').first()).toHaveAttribute('data-hotbar-key', 'filter');
+      await dialog.getByTestId('settings-reset-hotbar').click();
+      await closeSettings(page);
+      await expect(surface(page).getByTestId('group-tabs').first()).toBeVisible();
+    });
 
     test('外观预览跟随设置，窄屏可访问所有分组', async ({ page }) => {
       const dialog = await openPane(page, 'appearance');
@@ -219,10 +243,15 @@ test.describe('US-10 表格设置与自选分组', () => {
     /* ── 列：分组、可拖列宽、显隐与排序 ─────────────────────────── */
     let dialog = await openPane(page, 'columns');
 
-    // 「添加列」按 Symbol / Price / Volume / Trend / Status 分组（小标题被样式转大写）。
+    // 「添加列」按 Price / Volume / Trend / Status 分组（小标题被样式转大写）。
     const addGroupTitles = (await dialog
       .locator('.dsh-invest-watchlist-settings-column-group h5').allInnerTexts()).join('|');
-    expect(addGroupTitles).toMatch(/symbol|代码/i);
+    const locked = dialog.locator('.dsh-invest-watchlist-settings-column.is-draggable')
+      .filter({ has: page.locator('.dsh-invest-watchlist-settings-lock') });
+    await expect(locked).toHaveCount(1);
+    await expect(locked.locator('input')).toHaveCount(0);
+    const name = (await locked.locator('.dsh-invest-watchlist-settings-column-name').innerText()).trim();
+    await expect(dialog.locator('.dsh-invest-watchlist-settings-column.is-add').filter({ hasText: name })).toHaveCount(0);
     expect(addGroupTitles).toMatch(/price|价格/i);
     expect(addGroupTitles).toMatch(/volume|成交量/i);
     expect(addGroupTitles).toMatch(/trend|走势/i);
@@ -337,13 +366,12 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect.poll(async () => (await dialog
       .getByTestId('hotbar-preview').locator('[data-hotbar-key]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-hotbar-key')))))
-      .toEqual(['group', 'search', 'filter', 'rowmode', 'more', 'columns']);
+      .toEqual(['search', 'filter', 'rowmode', 'more', 'columns']);
 
     // 终态截图：预览已经是重排后的顺序（复位之前拍）。
     await dialog.screenshot({ path: `${SHOTS}/settings-hotbar-final.png` });
 
     await closeSettings(page);
-    // 真实工具栏里「分组」入口只在有分组时渲染；只断言必然存在的键及其顺序。
     const EXPECTED_REAL = ['search', 'filter', 'rowmode', 'more', 'columns'];
     expect((await toolbarKeys(page)).filter((key) => EXPECTED_REAL.includes(key))).toEqual(EXPECTED_REAL);
 
@@ -353,7 +381,7 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect.poll(async () => {
       const keys = await toolbarKeys(page);
       return keys.filter((key) => DEFAULT_HOTBAR.includes(key));
-    }).toEqual(DEFAULT_HOTBAR.filter((key) => !key.startsWith('group')));
+    }).toEqual(DEFAULT_HOTBAR);
     await expect.poll(async () => (await dialog
       .getByTestId('hotbar-preview').locator('[data-hotbar-key]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-hotbar-key')))))

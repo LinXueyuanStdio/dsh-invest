@@ -51,26 +51,16 @@ export const ICON_STYLES: readonly IconStyle[] = ['show', 'hide', 'monochrome'];
  * 键名同时是根节点的 CSS 类后缀(`hotbar-no-<key>`)与设置面板的行标识,
  * 所以它是运行期契约。
  */
-export type HotbarKey = 'group' | 'search' | 'filter' | 'rowmode' | 'columns' | 'more';
+export const HOTBAR_KEYS = ['search', 'filter', 'rowmode', 'columns', 'more'] as const;
+export type HotbarKey = typeof HOTBAR_KEYS[number];
+export type HotbarVisibility = Record<HotbarKey, boolean>;
 
-/** 工具栏键的**默认顺序**:也是「缺的键补在哪里」的依据。 */
-export const HOTBAR_KEYS: readonly HotbarKey[] = [
-  'group',
-  'search',
-  'filter',
-  'rowmode',
-  'columns',
-  'more',
-];
-
-/** 每个工具栏控件的显隐。 */
-export interface HotbarVisibility {
-  group: boolean;
-  search: boolean;
-  filter: boolean;
-  rowmode: boolean;
-  columns: boolean;
-  more: boolean;
+/** 预览与实际工具栏共用布局。添加与设置始终在「更多」的位置前，即使「更多」已隐藏。 */
+export function toolbarLayout(order: readonly HotbarKey[], positionsMode = false) {
+  return order.flatMap<HotbarKey | 'add' | 'settings'>((key) => {
+    if (key === 'rowmode' && positionsMode) return [];
+    return key === 'more' ? ['add', 'settings', key] : [key];
+  });
 }
 
 /** 一份表格呈现偏好。 */
@@ -119,7 +109,7 @@ export const DEFAULT_TABLE_PREFS: TablePrefs = {
   redNegativeFunding: false,
   candleColors: false,
   summaryRow: true,
-  hotbar: { group: true, search: true, filter: true, rowmode: true, columns: true, more: true },
+  hotbar: { search: true, filter: true, rowmode: true, columns: true, more: true },
   hotbarOrder: HOTBAR_KEYS,
   columnWidths: {},
   openGroupId: '',

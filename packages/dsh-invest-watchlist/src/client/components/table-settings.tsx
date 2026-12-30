@@ -9,15 +9,17 @@
 
 import {
   createElement,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactElement,
 } from 'react';
-import { Activity, ArrowDown, ArrowUp, Lock, Pencil, Search, Sparkles, X } from 'lucide-react';
-import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import {
+  Activity, ArrowDown, ArrowUp, Columns3, Ellipsis, Filter, GripVertical, LayoutGrid,
+  Lock, Pencil, Plus, Search, Settings2, SlidersHorizontal, Sparkles, X,
+} from 'lucide-react';
+import { Modal, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import type {
   WatchlistAiColumn,
@@ -36,6 +38,7 @@ import { AppearanceSettings } from './appearance-settings.tsx';
 import { AiRunPanel } from './ai-run-panel.tsx';
 import { AiColumnEditor, type AiModelsResult } from './ai-column-editor.tsx';
 import {
+  isNameColumn,
   moveColumn,
   moveColumnTo,
   withColumnVisibility,
@@ -53,6 +56,7 @@ import {
   cardName,
   type QuoteCard,
   HOTBAR_KEYS,
+  toolbarLayout,
   type HotbarKey,
   type TablePrefs,
 } from '../table-prefs.ts';
@@ -63,14 +67,11 @@ import {
  */
 export type { HotbarVisibility } from '../table-prefs.ts';
 
-/**
- * 工具栏键的文案 key。
- *
- * 预览与设置列表都从这里取:两处各写一份标签,改一个键名就会有一处显示原始
- * key(`surface.groups`)—— 而那条路径通常没人打开。
- */
+const HOTBAR_ICONS = {
+  search: Search, filter: Filter, rowmode: LayoutGrid, columns: Columns3, more: Ellipsis, settings: Settings2,
+};
+
 const HOTBAR_LABELS: Readonly<Record<HotbarKey, string>> = {
-  group: 'surface.groups',
   search: 'surface.search',
   filter: 'filter.title',
   rowmode: 'rowMode.title',
@@ -111,6 +112,8 @@ export interface TableSettingsProps {
   readonly settings: WatchlistSettingsStore;
   /** 表格呈现偏好(本地,`table-prefs.ts`)。 */
   readonly tablePrefs: TablePrefs;
+  readonly positionsMode?: boolean;
+  readonly dynamicGroup?: boolean;
   /** 一次写多个呈现字段;表面负责归一化、落盘与重画。 */
   readonly onTablePrefs: (patch: Partial<TablePrefs>) => void;
   readonly renderCardPicker: (close: () => void) => ReactElement;
@@ -250,6 +253,86 @@ function CardSettings({ t, cards, change, add }: {
   );
 }
 
+function ToolbarSettings({ t, tablePrefs, onTablePrefs, positionsMode, dynamicGroup }: TableSettingsProps): ReactElement {
+  const { hotbar, hotbarOrder } = tablePrefs;
+  const move = (id: string, to: number): void => {
+    const key = hotbarOrder.find((one) => one === id);
+    if (!key) return;
+    const order = moveTo(hotbarOrder, key, to);
+    if (order) onTablePrefs({ hotbarOrder: order });
+  };
+  const { drag, hintId, rowProps } = useRowReorder(move);
+  const icons = { ...HOTBAR_ICONS, add: dynamicGroup ? SlidersHorizontal : Plus };
+  const labels = { ...HOTBAR_LABELS, add: dynamicGroup ? 'dynamic.settings' : 'batch.open', settings: 'tableSettings.title' };
+  return (
+    <div className="dsh-invest-watchlist-toolbar-settings">
+      <div className="dsh-invest-watchlist-settings-heading has-action">
+        <h3>{t('tableSettings.hotbar')}</h3>
+        <button type="button" className="dsh-invest-watchlist-settings-reset" data-testid="settings-reset-hotbar"
+          onClick={() => onTablePrefs({ hotbar: { ...DEFAULT_TABLE_PREFS.hotbar }, hotbarOrder: [...HOTBAR_KEYS] })}>
+          {t('tableSettings.resetHotbar')}
+        </button>
+      </div>
+      <div className="dsh-invest-watchlist-settings-hotbar-preview" data-testid="hotbar-preview"
+        role="list" aria-label={t('tableSettings.preview')}>
+        {toolbarLayout(hotbarOrder, positionsMode).map((key) => {
+          const fixed = key === 'add' || key === 'settings';
+          if (!fixed && !hotbar[key]) return null;
+          const Icon = icons[key];
+          const label = t(labels[key]);
+          return (
+            <span key={key} role="listitem" data-hotbar-key={fixed ? undefined : key}
+              aria-label={label} title={label}>
+              <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+              {key === 'search' && <span>{label}</span>}
+            </span>
+          );
+        })}
+      </div>
+      <div className="dsh-invest-watchlist-settings-hotbar-caption">
+        <h4>{t('tableSettings.controls')}</h4>
+        <span id={hintId}>{t('tableSettings.dragHint')}</span>
+      </div>
+      <div role="list" aria-label={t('tableSettings.controls')}>
+        {hotbarOrder.map((key, index) => {
+          const Icon = icons[key];
+          const label = t(labels[key]);
+          const toggle = (checked: boolean) => onTablePrefs({ hotbar: { ...hotbar, [key]: checked } });
+          return (
+            <div key={key} role="listitem" data-hotbar-key={key} {...rowProps(key, index)}
+              className={`dsh-invest-watchlist-settings-hotbar-row is-draggable${drag === key ? ' is-dragging' : ''}`}>
+              <GripVertical className="dsh-invest-watchlist-settings-grip" size={15} aria-hidden="true" />
+              <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+              <label className="dsh-invest-watchlist-settings-hotbar-label">
+                <span>{label}</span>
+                <Switch label={label} checked={hotbar[key]} onChange={toggle} />
+              </label>
+              <span className="dsh-invest-watchlist-settings-column-actions">
+                {[-1, 1].map((delta) => {
+                  const Arrow = delta < 0 ? ArrowUp : ArrowDown;
+                  const action = t(delta < 0 ? 'column.moveUp' : 'column.moveDown');
+                  return (
+                    <button key={delta} type="button" className="dsh-invest-watchlist-icon-button"
+                      title={action} aria-label={`${action} ${label}`}
+                      disabled={!hotbarOrder[index + delta]} onClick={() => move(key, index + delta)}>
+                      <Arrow size={15} strokeWidth={1.8} aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {(!hotbar.search || !hotbar.filter) && (
+        <p className="dsh-invest-watchlist-settings-hint" data-testid="settings-hotbar-hidden-note">
+          {t('tableSettings.hiddenControls')}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** 设置弹层。 */
 export function TableSettings(props: TableSettingsProps): ReactElement {
   const [tab, setTab] = useState<Tab>('columns');
@@ -286,10 +369,6 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   }, [showNav, tab]);
   const [aiDirty, setAiDirty] = useState(false);
   const [aiConfirm, setAiConfirm] = useState(false);
-  /** 正在拖的工具栏键(拖动排序的源)。 */
-  const [hotbarDrag, setHotbarDrag] = useState<HotbarKey | null>(null);
-  /** 拖动/快捷键说明的锚点:可重排行用 aria-describedby 指回它。 */
-  const dragHintId = useId();
   const { t } = props;
   const aiById = useMemo(
     () => new Map((props.ai?.columns ?? []).map((column) => [aiContributionId(column.id), column])),
@@ -371,33 +450,11 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     }));
   };
 
-  /**
-   * 把某个工具栏键挪到 `to` 位置(拖动与 Alt+↑/↓ 共用这一条写入路径)。
-   * @param key - 键。
-   * @param to - 目标下标(越界夹回两端)。
-   */
-  const moveHotbar = (key: HotbarKey, to: number): void => {
-    const order = moveTo(props.tablePrefs.hotbarOrder, key, to);
-    if (order !== undefined) props.onTablePrefs({ hotbarOrder: order });
-  };
-
-  /** Alt+↑/↓:与列的排序同一套键位。 */
-  const nudgeHotbar = (key: HotbarKey, delta: -1 | 1): void => {
-    moveHotbar(key, props.tablePrefs.hotbarOrder.indexOf(key) + delta);
-  };
-
-  /** 拖动落点:把正在拖的键插到目标键的位置。 */
-  const dropHotbarOn = (target: HotbarKey): void => {
-    if (hotbarDrag === null || hotbarDrag === target) return;
-    moveHotbar(hotbarDrag, props.tablePrefs.hotbarOrder.indexOf(target));
-    setHotbarDrag(null);
-  };
-
   const visible = props.columns.filter((column) => column.visible);
   const searched = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (needle === '') return props.columns;
-    return props.columns.filter((column) => titleOf(column).toLowerCase().includes(needle));
+    return props.columns.filter((column) => !isNameColumn(column.contribution.id)
+      && (!needle || titleOf(column).toLowerCase().includes(needle)));
   }, [props.columns, q]);
   const grouped = CATEGORIES
     .map((category) => ({
@@ -462,7 +519,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     },
   },
   createElement('span', { className: 'dsh-invest-watchlist-settings-grip', 'aria-hidden': 'true' }, '⠿'),
-  column.contribution.id.endsWith(':name')
+  isNameColumn(column.contribution.id)
     ? createElement('span', {
       className: 'dsh-invest-watchlist-settings-lock',
       title: t('tableSettings.locked'),
@@ -576,128 +633,6 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       </div>
     </div>
   );
-
-  /*
-   * 工具栏预览:与真实工具栏**同一份**顺序表与同一批标签。它不接收点击 ——
-   * 编辑在下面那份列表里;预览只回答「现在这行控件长什么样」。
-   */
-  const hotbarPreview = createElement('div', {
-    className: 'dsh-invest-watchlist-settings-hotbar-preview',
-    'data-testid': 'hotbar-preview',
-    role: 'list',
-    'aria-label': t('tableSettings.preview'),
-  }, ...props.tablePrefs.hotbarOrder.map((key) => createElement('span', {
-    key,
-    role: 'listitem',
-    className: `dsh-invest-watchlist-settings-hotbar-chip${props.tablePrefs.hotbar[key] ? '' : ' is-off'}`,
-    'data-hotbar-key': key,
-    title: props.tablePrefs.hotbar[key]
-      ? t(HOTBAR_LABELS[key])
-      : `${t(HOTBAR_LABELS[key])} · ${t('tableSettings.hidden')}`,
-  }, t(HOTBAR_LABELS[key]))));
-
-  /*
-   * 工具栏设置列表:顺序就是真实工具栏的顺序(含行模式)。拖动与 Alt+↑/↓
-   * 改的是同一份 `hotbarOrder`;勾选框只改显隐,不动顺序。
-   *
-   * 可重排的行是 focusable 的 div(`role="listitem"` 在 `role="list"` 里),不是
-   * button:按下 Alt+↑/↓ 改的是**列表顺序**,而 button 的读屏语义会让人以为它会
-   * 触发一个动作。`aria-keyshortcuts` + `aria-describedby` 把键位与说明挂上去。
-   */
-  const hotbarRows = props.tablePrefs.hotbarOrder.map((key) => createElement('div', {
-    key,
-    role: 'listitem',
-    className: `dsh-invest-watchlist-settings-hotbar-row is-draggable${hotbarDrag === key ? ' is-dragging' : ''}`,
-    'data-hotbar-key': key,
-    tabIndex: 0,
-    draggable: true,
-    title: t('tableSettings.dragHint'),
-    'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
-    'aria-describedby': dragHintId,
-    onDragStart: (event: { dataTransfer: DataTransfer | null | undefined }) => {
-      setHotbarDrag(key);
-      /*
-       * Firefox 只有在 dragstart 里写过数据时才真的开始拖;只设 effectAllowed
-       * 会让拖拽在它上面完全没反应。写入的是键本身,不是索引 —— 落点那边按
-       * `hotbarOrder.indexOf(target)` 现算。
-       */
-      if (event.dataTransfer != null) {
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', key);
-      }
-    },
-    onDragEnd: () => setHotbarDrag(null),
-    onDragOver: (event: { preventDefault(): void }) => event.preventDefault(),
-    onDrop: (event: { preventDefault(): void }) => {
-      event.preventDefault();
-      dropHotbarOn(key);
-    },
-    onKeyDown: (event: { key: string; altKey: boolean; preventDefault(): void }) => {
-      if (!event.altKey) return;
-      if (event.key === 'ArrowUp') { event.preventDefault(); nudgeHotbar(key, -1); }
-      if (event.key === 'ArrowDown') { event.preventDefault(); nudgeHotbar(key, 1); }
-    },
-  },
-  createElement('span', { className: 'dsh-invest-watchlist-settings-grip', 'aria-hidden': 'true' }, '⠿'),
-  /*
-   * 行文本与勾选框包进 label:点名字也能切换,与原来那行 `<label>` 的行为一致 ——
-   * 一条只有 13px 见方的勾选框能点的行,点起来是在找像素。
-   */
-  createElement('label', { className: 'dsh-invest-watchlist-settings-hotbar-label' },
-    createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, t(HOTBAR_LABELS[key])),
-    createElement('input', {
-      type: 'checkbox',
-      checked: props.tablePrefs.hotbar[key],
-      'aria-label': t(HOTBAR_LABELS[key]),
-      onChange: (event: { target: { checked: boolean } }) => props.onTablePrefs({
-        hotbar: { ...props.tablePrefs.hotbar, [key]: event.target.checked },
-      }),
-    }))));
-
-  const hotbarPane = createElement('div', null,
-    createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
-      createElement('div', null,
-        createElement('h3', null, t('tableSettings.hotbar')),
-        createElement('span', null, t('tableSettings.hotbarHint'))),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-watchlist-settings-reset',
-        'data-testid': 'settings-reset-hotbar',
-        onClick: () => props.onTablePrefs({
-          hotbar: { ...DEFAULT_TABLE_PREFS.hotbar },
-          hotbarOrder: [...HOTBAR_KEYS],
-        }),
-      }, t('tableSettings.resetHotbar'))),
-    createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
-      createElement('h4', null, t('tableSettings.preview')),
-      hotbarPreview),
-    createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
-      createElement('h4', null, t('tableSettings.controls')),
-      createElement('div', {
-        role: 'list',
-        'aria-label': t('tableSettings.controls'),
-      }, ...hotbarRows),
-      ...['addSymbol', 'tableSettings'].map((key) => createElement('div', {
-        key,
-        className: 'dsh-invest-watchlist-settings-toggle is-locked',
-      },
-      createElement('span', null, t(key === 'addSymbol' ? 'tableSettings.addSymbol' : 'tableSettings.title')),
-      createElement('small', null, t('tableSettings.alwaysShown')),
-      createElement(Lock, { className: 'dsh-invest-watchlist-icon', size: 13, strokeWidth: 1.8, 'aria-hidden': 'true' }))),
-      /*
-       * 隐藏搜索/筛选只藏**控件**,不会清掉已经生效的查询条件。不写这一句的话,
-       * 用户关掉搜索框后会看到一张「无缘无故少了几行」的表,而没有任何地方能
-       * 把那个条件清掉(得先把控件打开)。这里不把它做成一个清除按钮:那需要在
-       * 工具栏上再造一个条件可见的落点,超出这次的范围。
-       */
-      createElement('p', {
-        className: 'dsh-invest-watchlist-settings-hint',
-        'data-testid': 'settings-hotbar-hidden-note',
-      }, t('tableSettings.hiddenControls')),
-      createElement('p', {
-        id: dragHintId,
-        className: 'dsh-invest-watchlist-settings-hint',
-      }, t('tableSettings.dragHint'))));
 
   const watchlistsPane = createElement('div', { className: 'dsh-invest-watchlist-group-settings' },
     createElement('div', { className: 'dsh-invest-watchlist-settings-heading has-action' },
@@ -881,6 +816,6 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
             add: () => setPickingCards(true),
           })
           : tab === 'appearance' ? <AppearanceSettings {...props} />
-            : tab === 'hotbar' ? hotbarPane
+            : tab === 'hotbar' ? <ToolbarSettings {...props} />
               : watchlistsPane))));
 }

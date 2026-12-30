@@ -221,17 +221,17 @@ export function AiRunPanel(props: AiRunPanelProps): ReactElement {
     className: 'dsh-invest-watchlist-airun',
     'data-testid': 'ai-run-panel',
   },
-  createElement('div', { className: 'dsh-invest-watchlist-airun-head' },
+  createElement('header', { className: 'dsh-invest-watchlist-ai-head' },
     props.onBack === undefined
       ? null
       : createElement('button', {
         type: 'button',
-        className: 'dsh-invest-watchlist-icon-button',
-        'aria-label': t('aiRun.back'),
-        title: t('aiRun.back'),
+        className: 'dsh-invest-watchlist-icon-button dsh-invest-watchlist-settings-back',
+        'aria-label': t('aiColumn.back'),
+        title: t('aiColumn.back'),
         onClick: props.onBack,
-      }, createElement(ChevronLeft, { size: 16, strokeWidth: 1.8, 'aria-hidden': 'true' })),
-    createElement('div', { className: 'dsh-invest-watchlist-airun-title' },
+      }, createElement(ChevronLeft, { size: 19, strokeWidth: 1.8, 'aria-hidden': 'true' })),
+    createElement('div', { className: 'dsh-invest-watchlist-ai-title' },
       createElement('h3', null, t('aiRun.title')),
       createElement('p', null, `${column.name} · ${t('aiRun.metricCount', { n: column.metrics.length })}`)),
     createElement('div', { className: 'dsh-invest-watchlist-airun-actions' },
