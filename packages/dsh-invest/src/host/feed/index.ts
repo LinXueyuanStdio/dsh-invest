@@ -43,8 +43,8 @@ import type { BarsDiskCache } from './bars-cache.ts';
 import { createFlightLedger, type Flight } from './flight.ts';
 import { createLru } from './lru.ts';
 import type { TrafficMeter } from './meter.ts';
-import type { OutboundGuard, Semaphore } from './guard.ts';
-import { HostGateError, type HostGate } from './host-gate.ts';
+import { QueueLimitError, type OutboundGuard, type Semaphore } from './guard.ts';
+import { HOST_GATE_LIMITS, HostGateError, type HostGate } from './host-gate.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
 import { openWindows, sessionAt } from './session.ts';
 import {
@@ -214,6 +214,8 @@ export class FeedError extends Error {
 
 /** `fetch` 请求的最小面。 */
 export interface FetchJsonInit {
+  /** 读取取消或超时后，排队和重拨都要停止。 */
+  signal?: AbortSignal;
   /** 由调用方核验跳转目的地，避免跨域转发认证头。 */
   redirect?: 'manual';
   method?: string;
@@ -230,10 +232,10 @@ export interface FetchJsonInit {
   timeoutMs?: number;
 }
 
-/** `fetch` 的可注入面(比 {@link FetchJson} 多一个 signal)。 */
+/** `fetch` 的可注入面。 */
 export type FetchImpl = (
   input: string,
-  init?: FetchJsonInit & { signal?: AbortSignal },
+  init?: FetchJsonInit,
 ) => Promise<{
   readonly status: number;
   readonly headers?: { get(name: string): string | null };
@@ -385,17 +387,6 @@ export function createFetchJson(
     if (wait !== undefined) {
       throw new FeedError('rate-limited', `${prior}上游请求正在退避，下一轮自动重试。`, { retryAfterMs: wait });
     }
-    if (hostGate !== undefined) {
-      try {
-        await hostGate.acquire(url);
-      } catch (error) {
-        if (error instanceof HostGateError) {
-          throw new FeedError('rate-limited', error.message, { retryAfterMs: error.retryAfterMs });
-        }
-        throw error;
-      }
-    }
-    let signal: AbortSignal | undefined;
     let status = 0;
     let location: string | undefined;
     let raw: string | undefined;
@@ -416,10 +407,23 @@ export function createFetchJson(
        * 十秒的那批就会「还没发出去就超时」—— 而它们还会把这条端点推进 60 秒冷却,
        * 于是慢链路上图表会整分钟不动。这正是要消灭的那种假失败。
        */
-      const dial = (): Promise<Awaited<ReturnType<FetchImpl>>> => {
-        signal = AbortSignal.timeout(requestTimeoutMs);
+      const dial = async (): Promise<Awaited<ReturnType<FetchImpl>>> => {
+        init?.signal?.throwIfAborted();
+        // 排并发队列期间，同主机的其它请求可能刚收到 429。
+        const remaining = hostGate?.cooling(url) || guard?.admit(url);
+        if (remaining) {
+          throw new FeedError('rate-limited', '上游请求正在退避，下一轮自动重试。', { retryAfterMs: remaining });
+        }
+        const timeout = AbortSignal.timeout(requestTimeoutMs);
+        const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
         dials += 1;
-        return doFetch(url, { ...init, signal });
+        const response = await doFetch(url, { ...init, signal });
+        // 在释放并发名额前记退避，不等响应体读取完毕。
+        if (response.status === 429 || response.status >= 500) {
+          guard?.fail(url, `HTTP ${response.status}`);
+          hostGate?.fail(url, `HTTP ${response.status}`, response.headers?.get('retry-after'));
+        }
+        return response;
       };
       /*
        * 重拨在 `guard.fail` 之前:一次抖动不该把这条端点关进 2 秒冷却,否则
@@ -433,7 +437,11 @@ export function createFetchJson(
       const dialWithRetry = async (): Promise<Awaited<ReturnType<FetchImpl>>> => {
         for (let left = attempts; ; left -= 1) {
           try {
-            return await (semaphore === undefined ? dial() : semaphore.run(dial));
+            if (hostGate) await hostGate.acquire(url, init?.signal);
+            // 有读取预算的任务在工作区并发队列中同样需要有界等待。
+            return await (semaphore === undefined
+              ? dial()
+              : semaphore.run(dial, init?.signal, init?.signal ? HOST_GATE_LIMITS : undefined));
           } catch (error) {
             if (left <= 1 || !isDroppedConnection(error)) throw error;
           }
@@ -488,6 +496,14 @@ export function createFetchJson(
         }
       }
     } catch (error) {
+      if (init?.signal?.aborted) throw new FeedError('cancelled', '上游请求已取消');
+      if (error instanceof QueueLimitError) {
+        throw new FeedError('rate-limited', error.message, { retryAfterMs: HOST_GATE_LIMITS.queueWaitMs });
+      }
+      if (error instanceof HostGateError) {
+        throw new FeedError('rate-limited', error.message, { retryAfterMs: error.retryAfterMs });
+      }
+      if (error instanceof FeedError && error.code === 'rate-limited') throw error;
       // 超时与网络错误都是「暂时性」:退避它,别让 5 秒一轮的调用方把它变成风暴。
       const detail = transportDetailOf(error);
       const failure = isAbortError(error) ? '上游请求超时'
@@ -517,30 +533,24 @@ export function createFetchJson(
           // 替身没有 `text()`:只能按序列化后的长度估,量级对了就够诊断。
           ? (body === undefined ? 0 : Buffer.byteLength(JSON.stringify(body), 'utf8'))
           : Buffer.byteLength(raw, 'utf8');
-      meter?.record({
+      if (dials > 0) meter?.record({
         host: hostOf(url),
         route,
         requestBytes: typeof init?.body === 'string' ? Buffer.byteLength(init.body, 'utf8') : 0,
         responseBytes,
         ok: status >= 200 && status < 300,
       });
-      telemetry?.('feed.request', {
+      if (dials > 0) telemetry?.('feed.request', {
         host: hostOf(url),
         route,
         ok: status >= 200 && status < 300,
         bytes: responseBytes,
       });
     }
-    /*
-     * 状态码也是失败的一种:429 是交易所明说「别来了」,5xx 是它自己坏了。
-     * 4xx 里的其余(400/404)是调用方的错 —— 退避它只会把参数错误藏起来。
-     */
+    // 并发的旧响应不能清掉另一条请求刚触发的退避。
     if (status >= 200 && status < 300) {
-      guard?.succeed(url);
-      hostGate?.succeed(url);
-    } else if (status === 429 || status >= 500) {
-      guard?.fail(url, `HTTP ${status}`);
-      hostGate?.fail(url, `HTTP ${status}`);
+      if (guard?.admit(url) === undefined) guard?.succeed(url);
+      if (hostGate?.cooling(url) === 0) hostGate.succeed(url);
     }
     return {
       status, body,

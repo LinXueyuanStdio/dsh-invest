@@ -106,11 +106,11 @@ export interface HostGateSnapshot {
 /** 出站闸门面。 */
 export interface HostGate {
   /** 排队拿到一发配额;主机在冷却/队列满时抛 {@link HostGateError}。 */
-  acquire(url: string): Promise<void>;
+  acquire(url: string, signal?: AbortSignal): Promise<void>;
   /** 这一枪通了:清掉失败计数与冷却。 */
   succeed(url: string): void;
   /** 这一枪是暂时性失败:累加并进入(更长的)冷却,同时把排队中的拒掉。 */
-  fail(url: string, cause?: OutboundFailure): void;
+  fail(url: string, cause?: OutboundFailure, retryAfter?: string | null): void;
   cause?(url: string): OutboundFailure | undefined;
   /** 诊断:这台主机还要冷却多久(毫秒)。 */
   cooling(url: string): number;
@@ -252,7 +252,8 @@ export function createHostGate(options: HostGateOptions = {}): HostGate {
   };
 
   return {
-    async acquire(url) {
+    async acquire(url, signal) {
+      signal?.throwIfAborted();
       if (unfettered) return;
       const host = hostOf(url);
       const state = stateOf(host);
@@ -279,17 +280,33 @@ export function createHostGate(options: HostGateOptions = {}): HostGate {
        * 发牌时会跳过它。
        */
       await new Promise<void>((resolve, reject) => {
+        const remove = (): void => {
+          const index = state.waiting.indexOf(waiter);
+          if (index >= 0) state.waiting.splice(index, 1);
+          if (state.waiting.length === 0) unschedule(state);
+          clearTimeout(waiter.timer);
+        };
+        const cancel = (): void => {
+          remove();
+          reject(signal?.reason);
+        };
         const waiter: Waiter = {
           enqueuedAt: now(),
-          resolve,
-          reject,
+          resolve() {
+            signal?.removeEventListener('abort', cancel);
+            resolve();
+          },
+          reject(error) {
+            signal?.removeEventListener('abort', cancel);
+            reject(error);
+          },
           timer: setTimeout(() => {
-            const index = state.waiting.indexOf(waiter);
-            if (index >= 0) state.waiting.splice(index, 1);
+            remove();
             state.rejected += 1;
-            reject(new HostGateError(host, limits.queueWaitMs, 'queue'));
+            waiter.reject(new HostGateError(host, limits.queueWaitMs, 'queue'));
           }, limits.queueWaitMs),
         };
+        signal?.addEventListener('abort', cancel, { once: true });
         state.waiting.push(waiter);
         // 已经有一拍在等令牌时不必重排:它到点会把这批一起发。
         if (state.pump === undefined) pump(host, state);
@@ -310,15 +327,22 @@ export function createHostGate(options: HostGateOptions = {}): HostGate {
       return state && state.retryAt > now() ? state.cause : undefined;
     },
 
-    fail(url, cause) {
+    fail(url, cause, retryAfter) {
       if (unfettered) return;
       const host = hostOf(url);
       const state = stateOf(host);
       const at = now();
       state.lastAt = at;
       state.failed += 1;
-      // 同一批在途请求只触发一轮退避，实际失败次数仍逐次统计。
-      if (at < state.retryAt) return;
+      // Retry-After 可为秒数或 HTTP 日期。同批在途失败只增加一次退避级别，
+      // 但后到的明确等待时间仍可延长冷却。
+      const hint = retryAfter?.trim() ?? '';
+      const delay = /^\d+$/.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - at;
+      const minimum = Number.isFinite(delay) ? Math.max(0, delay) : 0;
+      if (at < state.retryAt) {
+        state.retryAt = Math.max(state.retryAt, at + Math.min(limits.maxCooldownMs, minimum));
+        return;
+      }
       state.cause = cause;
       state.failures += 1;
       const base = Math.min(limits.maxCooldownMs, limits.baseCooldownMs * 2 ** (state.failures - 1));
@@ -326,7 +350,7 @@ export function createHostGate(options: HostGateOptions = {}): HostGate {
       const jitter = limits.jitterRatio > 0
         ? 1 + (random() * 2 - 1) * limits.jitterRatio
         : 1;
-      state.retryAt = at + Math.round(base * jitter);
+      state.retryAt = at + Math.min(limits.maxCooldownMs, Math.max(minimum, Math.round(base * jitter)));
       rejectAll(host, state, state.retryAt - at);
     },
 

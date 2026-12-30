@@ -83,6 +83,18 @@ describe('host gate 配额', () => {
 });
 
 describe('host gate 退避', () => {
+  it('同批响应可用 HTTP 日期延长冷却，坏值不缩短，超长建议封顶', () => {
+    const now = Date.UTC(2026, 1, 1);
+    const gate = createHostGate({ limits: limits(), now: () => now });
+    gate.fail(A, 'HTTP 429');
+    gate.fail(A_OTHER, 'HTTP 429', new Date(now + 45_000).toUTCString());
+    gate.fail(A, 'HTTP 429', 'invalid');
+    expect(gate.cooling(A)).toBe(45_000);
+    gate.fail(A, 'HTTP 429', '999999');
+    expect(gate.cooling(A)).toBe(60_000);
+    expect(gate.snapshot().hosts[0]?.failures).toBe(1);
+  });
+
   it('失败逐次翻倍、封顶;成功一次清零', async () => {
     let now = 0;
     const gate = createHostGate({ limits: limits(), now: () => now, random: () => 0.5 });

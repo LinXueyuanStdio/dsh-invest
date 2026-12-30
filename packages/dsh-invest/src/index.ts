@@ -106,6 +106,7 @@ import { createInvestAlertStream } from './host/invest/alerts.ts';
 import { createDatasetHub } from './host/invest/datasets/hub.ts';
 import { createDatasetSnapshotStore } from './host/invest/datasets/snapshot-store.ts';
 import { createDatasetReader } from './host/invest/datasets/read.ts';
+import { createDatasetPort } from './host/invest/datasets/port.ts';
 import { createSceneRuntime } from './host/invest/scenes/runtime.ts';
 import { createSceneArbiter } from './host/invest/scenes/arbiter.ts';
 import { detailReports } from './host/detail/reports.ts';
@@ -3683,14 +3684,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 「成功返回空」的假端口，那会把配置错误藏起来。
    */
   const datasetFetch: EgressPort['fetchJson'] = async (url, init) => (await runtime.fetchJson())(url, init);
-  const datasetPortFor = (workspace?: string): EgressPort => ({
-    openTcp: async (host, port) => {
-      const { openTcp } = await runtime.fetchJson(workspace === undefined ? {} : { workspace });
-      if (!openTcp) throw new Error('当前工作区没有 TCP 出站能力');
-      return openTcp(host, port);
-    },
-    fetchJson: datasetFetch,
-  });
+  const datasetPortFor = (workspace?: string, signal?: AbortSignal) => createDatasetPort(
+    () => runtime.fetchJson(workspace === undefined ? {} : { workspace }), signal,
+  );
   const datasetPort = datasetPortFor();
   const datasetReader = createDatasetReader({
     port: datasetPort,

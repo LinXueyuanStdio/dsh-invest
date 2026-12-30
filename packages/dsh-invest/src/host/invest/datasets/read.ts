@@ -35,6 +35,7 @@ import {
   type DataErrorCode,
 } from '../../../shared/market/result.ts';
 import { datasetCacheTtlMs } from './registry.ts';
+import type { DatasetPort } from './port.ts';
 
 /** 缺省读超时。挂住的 socket 不能让卡片永远转圈。 */
 const DEFAULT_READ_TIMEOUT_MS = 8_000;
@@ -79,7 +80,7 @@ export interface DatasetReaderOptions {
   /** 出站 HTTP；代理/UA/超时归核心，provider 只拿端口。 */
   readonly port: EgressPort;
   /** 按读取工作区绑定传输，未提供时使用默认端口。 */
-  readonly portFor?: (workspace?: string) => EgressPort;
+  readonly portFor?: (workspace: string | undefined, signal: AbortSignal) => DatasetPort;
   /** 时钟（测试注入假时钟）。 */
   readonly now?: () => number;
   /** 读超时，默认 8s。 */
@@ -365,8 +366,8 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
      * @param message - 给人看的一句话。
      * @returns 读取结果。
      */
-    const settleFailure = (code: DataErrorCode, message: string): DatasetReadResult => {
-      const error = dataError(code, message, { providerId: provider.id });
+    const settleFailure = (code: DataErrorCode, message: string, retryAfterMs?: number): DatasetReadResult => {
+      const error = dataError(code, message, { providerId: provider.id, retryAfterMs });
       // 失效之后才落定的失败不许回写：那是上一代 key 的结论。
       if (!disposed && generationOf(provider.id) === generation) {
         rememberFailure(key, error, nowOf());
@@ -374,10 +375,12 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       return fallback(key, ttl, error);
     };
 
+    let bound: DatasetPort | undefined;
     try {
+      bound = portFor?.(options.workspace, controller.signal);
       const produced = provider.read({
         params,
-        port: portFor?.(options.workspace) ?? port,
+        port: bound ?? port,
         signal: controller.signal,
         workspace: options.workspace,
       } satisfies DatasetReadContext);
@@ -422,6 +425,11 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
         return failWith(provider, 'bad-request', `${provider.id}: 读取已取消`);
       }
       const code = error === READ_TIMEOUT ? 'upstream-error' : classify(provider, error);
+      // 某些 provider 把所有传输异常包装成 upstream-error。只在全部被拒时还原本地限流。
+      const limited = bound?.throttled;
+      if (limited && error !== READ_TIMEOUT && (code === 'rate-limited' || code === 'upstream-error')) {
+        return settleFailure('rate-limited', `${provider.id}: ${limited.message}`, limited.retryAfterMs);
+      }
       const message = error === READ_TIMEOUT
         ? `${provider.id}: 读取超时(${limitMs}ms)`
         : `${provider.id}: ${describeError(error)}`;
