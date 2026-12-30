@@ -105,7 +105,9 @@ async function exchange(socket: SocketLike, type: string, fields: string[]): Pro
   if (['10004011', '10004013', '10004015'].includes(code)) throw new BaoError('not-covered', '超出数据范围');
   if (code !== '0') throw new BaoError('upstream-error', '请求失败（' + code + '）');
   const expected = type === '9A' ? '9B' : type === '9C' ? '9D' : String(Number(type) + 1).padStart(2, '0');
-  if (response !== expected) malformed();
+  // 公开服务的 53 号月度货币供应请求也会收到 56 号年报帧，只接受回显月报方法的响应。
+  const monthlyReply = type === METHODS.query_money_supply_data_month && response === '56' && result[2] === fields[0];
+  if (response !== expected && !monthlyReply) malformed();
   return result;
 }
 

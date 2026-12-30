@@ -56,6 +56,18 @@ it.each([
   expect(openTcp).not.toHaveBeenCalled();
 });
 
+it('货币供应月报允许服务回传 56 号帧，年报或其他方法的错帧仍拒绝', async () => {
+  const params = { start: '2023-01', end: '2023-03' };
+  const mock = (method?: string) => fixture(() => [['2023', '01', '10']], false,
+    'statYear, statMonth, m2', { type: '56', method }).port;
+  await expect(read('money-supply-month', params, mock())).resolves.toEqual({
+    rows: [{ statYear: '2023', statMonth: '01', m2: '10' }],
+  });
+  await expect(read('money-supply-month', params, mock('query_money_supply_data_year')))
+    .rejects.toMatchObject({ code: 'upstream-error' });
+  await expect(read('loan-rate', range, mock())).rejects.toMatchObject({ code: 'upstream-error' });
+});
+
 it('单次匿名登录顺序读取五个年报，不为缺失的收入补零', async () => {
   const { port, calls, openTcp } = fixture((_, __, args) => [[code, args[1] + '-12-31', '', '-120']],
     false, 'code,statDate,MBRevenue,netProfit');
