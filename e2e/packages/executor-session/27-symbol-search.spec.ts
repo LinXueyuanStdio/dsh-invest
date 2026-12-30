@@ -66,12 +66,10 @@ function withDockFacts(view: SessionViewLike): SessionViewLike {
 }
 
 /** 快照 / 目录两条替身；只匹配需要的路径，其它请求照常走。 */
-async function mockDock(page: Page): Promise<void> {
+async function mockDock(page: Page, sessionPath: string): Promise<void> {
   let mocked: SessionViewLike | undefined;
-  await page.route((url) => {
-    const parts = url.pathname.split('/').filter((part) => part !== '');
-    return parts.length === 3 && parts[0] === 'dsh-invest' && parts[1] === 'executor-sessions';
-  }, async (route) => {
+  // 还原图表时可能先请求另一张票据。只缓存本用例种下的会话，避免复用其它执行器。
+  await page.route(url => url.pathname === sessionPath, async (route) => {
     if (route.request().method() !== 'GET') {
       await route.fallback();
       return;
@@ -104,7 +102,7 @@ async function mockDock(page: Page): Promise<void> {
     price: { tick: 0.01 },
     feeds: ['book', 'ticker'],
   };
-  await page.route('**/dsh-invest/executor-sessions/*/order-form**', (route) => route.fulfill({
+  await page.route(url => url.pathname === sessionPath + '/order-form', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ form }),
   }));
 }
@@ -117,10 +115,11 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
     expect(seeded.executorSessionId).not.toBe('');
     await persistWorkspaceView(page, seeded);
 
-    await mockDock(page);
+    const sessionPath = `/dsh-invest/executor-sessions/${encodeURIComponent(seeded.executorSessionId)}`;
+    await mockDock(page, sessionPath);
     await openSeededExecutorSession(page, seeded);
 
-    const shell = page.locator('[data-executor-session-page]');
+    const shell = page.locator(`[data-executor-session-page][data-executor-session-id="${seeded.executorSessionId}"]`);
     await expect(shell).toBeVisible({ timeout: 25_000 });
     await shell.locator('[data-chat-trigger]').click();
     // 会话状态现在是 chat row 的文本，不再是 data-session-status；用可见文案确认 running。
@@ -150,7 +149,7 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
     const before = await dock.evaluate(node => node.getBoundingClientRect().height);
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
-    await page.route('**/dsh-invest/executor-sessions/*/order-form**', async route => {
+    await page.route(url => url.pathname === sessionPath + '/order-form', async route => {
       await pending;
       await route.fallback();
     }, { times: 1 });

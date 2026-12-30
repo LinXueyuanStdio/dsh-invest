@@ -95,7 +95,10 @@ test.describe('US 图表交易面板', () => {
 
     // 开盘价与最小申报量自动填好；股数按整手 -/+ 步进。
     const price = ticket.locator('[data-ticket-price]');
-    await expect.poll(async () => (await price.inputValue()).trim(), { timeout: 25_000 }).not.toBe('');
+    // 挂载成功时盘口仍可能在加载。先确认有真实报价，再检查表单是否自动填入有效价格。
+    await expect(ticket.locator('[data-ticket]')).toHaveAttribute('data-book', 'ready', { timeout: 30_000 });
+    await expect(price).toHaveValue(/^\d+(?:\.\d+)?$/);
+    expect(Number(await price.inputValue())).toBeGreaterThan(0);
     const qty = ticket.locator('[data-ticket-qty]');
     await expect(qty).toHaveValue('100');
     await ticket.locator('[data-ticket-qty-inc]').click();

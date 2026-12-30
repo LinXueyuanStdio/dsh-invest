@@ -575,6 +575,8 @@ test.describe('执行会话触屏布局', () => {
     await expect(ticket.locator('.dsh-invest-ticket-symbol-code')).toHaveText('600022');
     await expect.poll(() => card.evaluate(node => node.getBoundingClientRect().height)).toBeLessThanOrEqual(40);
     await expect(ticket.locator('[data-ob-mid]')).toHaveCSS('display', 'grid');
+    // 先在双栏确认卖一已到，再单独验证 320px 下的收起、展开和点价。
+    await expect(ticket.locator('[data-ob-asks] [data-ob-price]').last()).toHaveText(/[1-9]/);
     await expect(card).not.toContainText(/买一|卖一/);
     await expect(ticket.locator('[data-ticket-header] .dsh-invest-ticket-symbol')).toBeVisible();
     await expect(ticket.locator('[data-ticket-header] [data-ticket-ticker]')).toBeVisible();
@@ -594,7 +596,9 @@ test.describe('执行会话触屏布局', () => {
     }
     await ticket.locator('[data-limit-field]').screenshot({ path: testInfo.outputPath('limit-320.png') });
     const depthToggle = ticket.getByRole('button', { name: /查看盘口|收起盘口/ });
+    await expect(depthToggle).toHaveAttribute('aria-expanded', 'false');
     await depthToggle.tap();
+    await expect(depthToggle).toHaveAttribute('aria-expanded', 'true');
     const ask = ticket.locator('[data-ob-asks] [data-ob-price]').last();
     await expect(ask).toBeVisible();
     const price = (await ask.innerText()).replaceAll(',', '');

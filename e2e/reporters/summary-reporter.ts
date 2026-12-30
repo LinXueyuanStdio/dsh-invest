@@ -26,7 +26,7 @@ interface SummaryTest {
   line: number;
   project: string;
   outcome: 'passed' | 'failed' | 'skipped' | 'flaky';
-  unavailable?: string;
+  skipReason?: string;
   attempts: number;
   durationMs: number;
   errors: string[];
@@ -88,10 +88,12 @@ export default class SummaryReporter implements Reporter {
 
   private reportTest(test: TestCase): SummaryTest {
     const outcome = test.outcome();
-    const status = outcome === 'expected' ? 'passed'
-      : outcome === 'flaky' ? 'flaky'
-        : outcome === 'skipped' ? 'skipped'
-          : 'failed';
+    // Playwright 也会把 failed → skipped 归入 flaky。只有末次确实通过才算重试通过。
+    const last = test.results.at(-1);
+    const status = last?.status === 'skipped' || outcome === 'skipped' ? 'skipped'
+      : last?.status !== 'passed' ? 'failed'
+        : outcome === 'expected' ? 'passed'
+          : outcome === 'flaky' ? 'flaky' : 'failed';
     return {
       title: test.title,
       titlePath: test.titlePath(),
@@ -99,10 +101,11 @@ export default class SummaryReporter implements Reporter {
       line: test.location.line,
       project: test.parent.project()?.name ?? '',
       outcome: status,
-      unavailable: test.results.at(-1)?.annotations.find(
-        item => item.type === 'skip' && item.description?.startsWith('公开服务不可达 '),
-      )?.description,
-      attempts: Math.max(1, test.results.length),
+      skipReason: status === 'skipped'
+        ? [...test.annotations, ...(last?.annotations ?? [])]
+          .findLast(item => item.type === 'skip')?.description
+        : undefined,
+      attempts: test.results.length,
       durationMs: test.results.reduce((sum, result) => sum + result.duration, 0),
       errors: test.results.flatMap((result) =>
         (result.errors.length > 0 ? result.errors : result.error === undefined ? [] : [result.error])

@@ -75,7 +75,9 @@ node scripts/release.mjs publish --channel "$channel" --dry-run
 
 **正式上传 latest 前必须通过 GitHub Actions 全量 E2E（含单包）。** Release 自动调用同一提交的 [E2E 工作流](../../../.github/workflows/e2e.yml)，运行 Linux、macOS、Windows 全部套件和打包安装验证。核对 plan 的平台、套件与跳过清单。缺凭据导致缺套件、空矩阵、失败或取消都要先解决。演练和 next 不触发这轮检查。
 
-若在本机上传 latest、晋升到 latest，或目标 tag 仍使用旧版 Release 工作流，先对待发布的确切提交手动触发 E2E，使用 `-f suites=all -f platforms=all`，不传 grep 或 real_ccxt 过滤条件。核对 headSha、完整矩阵及成功结论后再继续。
+核对各 job 摘要里的非预期跳过和重试后通过，两项都必须为零。公开服务受限、凭据失效、失败后跳过都要先处理。允许的前置条件见 [E2E 跳过规则](../../../scripts/e2e/policy.mjs)。
+
+若在本机上传 latest、晋升到 latest，或目标 tag 仍使用旧版 Release 工作流，先对待发布的确切提交手动触发 E2E，使用 `-f suites=all -f platforms=all -f require_full=true`，不传 grep 或 real_ccxt 过滤条件。旧工作流不支持 require_full 时省略该参数，逐项核对跳过与重试。核对 headSha、完整矩阵及成功结论后再继续。
 
 优先使用手动触发的 **Release** 工作流。推送 tag 不会自动发版。latest 在 Actions 的 “Use workflow from” 选准确 tag，CLI 用 `--ref "$tag"`。单填 `tag` 输入框不会改变 checkout 的提交。next 选目标 ref，例如 main。
 

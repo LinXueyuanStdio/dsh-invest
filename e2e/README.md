@@ -190,6 +190,12 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
   `e2e/<run>/`，静态地址是 `https://docs.dsh-invest.com/e2e/<run>/<套件>/<平台>/`；
   trace zip 留在 Actions artifact，不进入静态站；成功运行最多保留 3 个，当前失败
   运行也会保留一份用于排查，旧 run 在超量或超体积时自动删除。
+- **正式发布**时 Release 自动启用 `require_full`，手动运行 E2E 也可勾选。完整矩阵中的每个任务都必须有有效报告，
+  非预期跳过和重试通过都必须为零。平台不适用和未开启的可选能力（含可选凭据）按
+  [文件、原因及环境](../scripts/e2e/policy.mjs)逐项匹配。全部命中豁免的套件显示“全部跳过”。
+  上游拒绝、超时、限流、缺少必需凭据、无原因跳过及失败后跳过都会阻断发布。
+  普通手动运行会报告这些问题，保留 Playwright 原始退出状态。本地可设置 `E2E_REQUIRE_FULL=true` 和
+  `E2E_PLATFORM=linux|macos|windows` 后运行 `node scripts/e2e/summary.mjs` 复核单个任务。
 - **隔离**：`scripts/e2e/run.mjs` 用临时 `DSH_HOME` + 临时工作区；不碰开发机 profile。
   host 半改动必须重启 dsh，浏览器半刷新页面即可。
 

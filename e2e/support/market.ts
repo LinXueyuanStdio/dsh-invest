@@ -7,7 +7,7 @@
 import { restriction } from './upstream.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { dismissStartupGates } from './gates.ts';
-import { openChart } from './trading.ts';
+import { ensureRailNav, openChart } from './trading.ts';
 
 /** 行情页根节点（tab 与工作台窗口可能同时存在，默认取最后一个）。 */
 export function marketSurface(page: Page): Locator {
@@ -84,6 +84,7 @@ export async function openMarket(page: Page): Promise<Locator> {
   await dismissStartupGates(page);
   const nav = page.locator('.dsh-invest-nav-item[data-nav-id="market"]');
   await expect(nav).toBeVisible({ timeout: 20_000 });
+  await ensureRailNav(page);
   await nav.click();
   const panel = marketSurface(page);
   await expect(panel).toBeVisible({ timeout: 20_000 });
@@ -110,7 +111,9 @@ export async function skipUnavailableBoards(boards: Locator, label: string): Pro
     const message = await alert.getAttribute('title') ?? '';
     if (/dataset hub|已达上限/i.test(message)) throw new Error(label + ' 本地订阅额度耗尽');
     const reason = restriction(code === 'rate-limited' ? 429 : 502, { code, message });
-    if (!reason) throw new Error(label + ' 未证实上游限制，错误码 ' + code);
+    // 宿主读超时无法证明上游不可达，保留失败及诊断用的时限。
+    const timeout = message.match(/读取超时\(\d+ms\)/)?.[0];
+    if (!reason) throw new Error(label + ' 未证实上游限制，错误码 ' + code + (timeout ? '，' + timeout : ''));
     reasons.add(reason);
   }
   expect(visible, label + ' 至少有一张榜单能看到重试入口').toBe(true);

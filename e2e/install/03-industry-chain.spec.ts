@@ -45,7 +45,7 @@ test('安装 dsh-invest-app-industry-chain 后能打开产业链并保留世界'
       await expect(invest).toBeVisible();
       await clickThroughGates(page, invest);
       await dismissHostGates(page);
-      await page.locator('.dsh-invest-nav-item[data-nav-id="chain"]').click({ timeout: 20_000 });
+      await clickThroughGates(page, page.locator('.dsh-invest-nav-item[data-nav-id="chain"]'));
       await expect(page.locator('.dsh-invest-chain .ic-switch')).toBeVisible();
       await expect(page.locator('.dsh-invest-nav-item[data-nav-id="world"]')).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath('industry-chain.png'), animations: 'disabled' });

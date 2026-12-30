@@ -36,10 +36,33 @@ async function openCase(page: Page, market?: { chart: string; ticker: string; ti
   await expect(panel.getByTestId('pine-editor')).toBeVisible({ timeout: 20_000 });
   await expect(panel.getByTestId('pine-tabs')).toBeVisible();
   // 每条用例用一张新的脚本标签，避免复用上一条用例的历史。
-  await panel.locator('[data-pp="new"]').click();
-  await expect(panel.getByTestId('pine-editor')).toBeVisible();
+  await newScript(panel);
   await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪/, { timeout: 240_000 });
   return panel;
+}
+
+async function newScript(panel: Locator): Promise<void> {
+  const tabs = panel.getByTestId('pine-tabs').getByRole('tab');
+  const before = await tabs.count();
+  await panel.locator('[data-pp="new"]').click();
+  await expect(tabs).toHaveCount(before + 1);
+  await expect(tabs.last()).toHaveClass(/is-active/);
+  await expect(panel.getByTestId('pine-editor')).toBeVisible();
+}
+
+async function runForHistory(page: Page, panel: Locator): Promise<Locator> {
+  const history = panel.getByTestId('pine-history-row');
+  await expect(history).toHaveCount(0);
+  await runTop(page, panel);
+  // 新建标签与前一标签源码相同时，面板可能仍显示上次的“运行完成”。只认本标签产生的新记录。
+  const status = panel.getByTestId('pine-status');
+  const error = status.filter({ hasText: /运行失败|Run failed|有错误|Has errors/ });
+  await expect(history.first().or(error).first()).toBeVisible({ timeout: 120_000 });
+  const detail = await panel.locator('.dsh-invest-pine-diag-row .msg').allTextContents();
+  await expect(status, detail.join('\n') || 'Pine 回测尚未提交').toContainText(/运行完成|Run complete/);
+  await expect(history).toHaveCount(1);
+  await expect(history.first()).toBeVisible();
+  return history;
 }
 
 async function replaceSource(page: Page, panel: Locator, source: string): Promise<void> {
@@ -722,9 +745,7 @@ test.describe('Pine 回测面板用例', () => {
     await expect(range).toBeVisible({ timeout: 20_000 });
     await range.locator('button').filter({ hasText: /1 年|1Y/ }).click();
     await page.screenshot({ path: testInfo.outputPath('pine-case-date-range-form.png'), fullPage: true });
-    await runTop(page, panel);
-    const history = panel.getByTestId('pine-history-row');
-    await expect(history.first()).toBeVisible({ timeout: 120_000 });
+    const history = await runForHistory(page, panel);
     await history.first().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Settings|设置/ }).click();
@@ -738,13 +759,12 @@ test.describe('Pine 回测面板用例', () => {
     test.setTimeout(240_000);
     await requireServices('spotData');
     const panel = await openCase(page);
-    await runTop(page, panel);
-    const history = panel.getByTestId('pine-history-row');
-    await expect(history).toHaveCount(1, { timeout: 120_000 });
-
-    await panel.locator('[data-pp="new"]').click();
-    await runTop(page, panel);
-    await expect(history).toHaveCount(1, { timeout: 120_000 });
+    const history = await runForHistory(page, panel);
+    const firstRun = await history.getAttribute('data-name');
+    expect(firstRun).toBeTruthy();
+    await newScript(panel);
+    await runForHistory(page, panel);
+    await expect(history).not.toHaveAttribute('data-name', firstRun!);
 
     await panel.locator('[data-pp="history-scope"][data-scope="all"]').click();
     await expect.poll(async () => history.count(), { timeout: 30_000 }).toBeGreaterThan(1);

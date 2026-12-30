@@ -50,6 +50,10 @@ on:
       TWELVEDATA_API_KEY: { required: false }
   workflow_dispatch:
     inputs:
+      require_full:
+        description: '按正式发布标准验收全部套件和平台，不允许 grep、仅真实 CCXT、非预期跳过或重试通过'
+        type: boolean
+        default: false
       suites:
         description: '套件或分组，逗号分隔（分组：packages / integrations / docs / domestic / journey / mirror / onboarding / performance / platform / rsi；套件 id 如 packages-watchlist、integrations-dsh-invest-provider-longbridge）；all = 全部；留空 = 全部'
         required: false
@@ -107,6 +111,7 @@ jobs:
           # 手动输入的平台列表；留空时跑全部。
           REQUESTED_PLATFORMS: ${{ inputs.platforms }}
           REQUIRE_FULL: ${{ inputs.require_full }}
+          FILTERED: ${{ inputs.grep != '' || inputs.real_ccxt }}
           EVENT_NAME: ${{ github.event_name }}
           # 需要凭据的套件：值为空就当它不存在，而不是让 job 红在「没有 Key」上。
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
@@ -383,8 +388,8 @@ jobs:
               fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${matrix}\ncount=${include.length}\n`);
             });
             if (process.env.REQUIRE_FULL === "true" &&
-                (skipped.length || !include.length || selectedIds.length !== SUITES.length || platforms.length !== PLATFORMS.length)) {
-              console.error("正式发布需要完整的 E2E 矩阵，请检查上面的套件、平台和缺失凭据。");
+                (process.env.FILTERED === "true" || skipped.length || !include.length || selectedIds.length !== SUITES.length || platforms.length !== PLATFORMS.length)) {
+              console.error("正式发布需要完整的 E2E 矩阵，请检查过滤条件、套件、平台和缺失凭据。");
               process.exit(1);
             }
           '
@@ -525,6 +530,7 @@ jobs:
 
       - uses: ./.github/actions/run-e2e-suite
         env:
+          E2E_REQUIRE_FULL: ${{ inputs.require_full && 'true' || 'false' }}
           DSH_E2E_REAL_CCXT: ${{ inputs.real_ccxt && matrix.id == 'integrations-dsh-invest-provider-ccxt' && '1' || '0' }}
         with:
           suite: ${{ matrix.id }}

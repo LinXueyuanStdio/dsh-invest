@@ -5,7 +5,7 @@
  * 装包来源由 `scripts/e2e/run.mjs` 决定；从镜像装的那条在 `e2e/mirror`。
  */
 import { expect, test } from '@playwright/test';
-import { openChart } from '../support/trading.ts';
+import { openHome } from '../support/home.ts';
 import { openMarket, openMarketTab } from '../support/market.ts';
 import { DOMESTIC } from '../support/personas.ts';
 import { addSymbol, clickRow, openWatchlist, resetWatchlist, rowOf } from '../support/watchlist.ts';
@@ -25,10 +25,7 @@ const NAV_LABELS: Readonly<Record<string, string>> = {
 
 test.describe('US-54 国内用户的第一眼', () => {
   test('中文导航、红涨绿跌默认、A 股行情与自选', async ({ page }, testInfo) => {
-    // 先到图表（openChart 会压掉首启引导），再点「首页」——这就是装好后的第一眼。
-    await openChart(page);
-    await page.locator('.dsh-invest-nav-item[data-nav-id="home"]').click();
-    await expect(page.locator('.dsh-invest-home-root')).toBeVisible({ timeout: 20_000 });
+    await openHome(page);
 
     for (const [id, label] of Object.entries(NAV_LABELS)) {
       await expect(page.locator(`.dsh-invest-nav-item[data-nav-id="${id}"]`)).toHaveAttribute('aria-label', label);

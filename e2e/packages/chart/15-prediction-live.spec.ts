@@ -10,7 +10,7 @@ import { openChartTabs, openPredictionSearch } from '../../support/chart.ts';
 
 test.describe('US-16 预测市场真实数据', () => {
   test.skip(process.env.DSH_E2E_LIVE_POLYMARKET !== '1',
-    '真实 Gamma / CLOB 数据会随外部事件与公共接口漂移；只在显式要求时跑，稳定流程由 17-polymarket-search 覆盖');
+    '需要 DSH_E2E_LIVE_POLYMARKET=1 才访问真实 Gamma / CLOB');
 
   test('搜索 Presidential 事件并选候选，看到真实价格与叠加', async ({ page }, testInfo) => {
     test.setTimeout(600_000);

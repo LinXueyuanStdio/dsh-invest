@@ -57,49 +57,29 @@ async function openInvestTab(page: Page): Promise<void> {
   const guide = page.locator('[data-sidebar-right-guide]');
   const openSidebar = page.getByRole('button', { name: /打开右侧边栏|Open right sidebar/i }).first();
   const rightTab = page.locator('[data-dockkit-strip]').getByRole('tab', { name: /投资|Invest/i }).first();
+  const invest = guide.getByRole('button', { name: /投资|Invest/i }).first();
+  const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
+  // 恢复工作区时指南可能只出现一帧，随后就是已经打开的投资首页。
+  // 每轮以当前可用入口为准，不把见过指南当作必须再点一次指南的依据。
   const deadline = Date.now() + 45_000;
   while (Date.now() < deadline) {
     await passModalGates(page);
-    if (await chartRoot.isVisible().catch(() => false)) {
+    if (await chartRoot.isVisible()) {
       await ensureRailNav(page);
       return;
     }
-    if (await rightTab.isVisible().catch(() => false)) {
-      await rightTab.click({ timeout: 8_000 }).catch(() => undefined);
-      await page.waitForTimeout(600);
-      if (await chartRoot.isVisible().catch(() => false)) {
-        await ensureRailNav(page);
-        return;
-      }
+    if (await chartNav.isVisible()) {
+      await ensureRailNav(page);
+      await clickThroughGates(page, chartNav);
+      await chartRoot.waitFor({ state: 'visible', timeout: 8_000 }).catch(() => undefined);
+      return;
     }
-    if (await guide.isVisible().catch(() => false)) break;
-    if (await openSidebar.isVisible().catch(() => false)) {
-      await openSidebar.click({ timeout: 8_000 }).catch(() => undefined);
-      await page.waitForTimeout(900);
-      if (await guide.isVisible().catch(() => false)) break;
+    const entry = await rightTab.isVisible() ? rightTab : await invest.isVisible() ? invest : openSidebar;
+    if (await entry.isVisible()) {
+      // 点击期间若指南已被恢复的标签替换，下一轮会重新定位。
+      await entry.click({ timeout: 2_000 }).catch(() => undefined);
     }
     await page.waitForTimeout(500);
-  }
-  // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
-  // 右侧栏打开后宿主可能才挂上登录/预览门，点之前再过一遍，别被遮罩吃掉点击。
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await passModalGates(page);
-    const invest = guide.getByRole('button', { name: /投资|Invest/i }).first();
-    await expect(invest).toBeVisible({ timeout: 20_000 });
-    const clicked = await invest.click({ timeout: 8_000 }).then(() => true).catch(() => false);
-    if (clicked) break;
-    await page.waitForTimeout(600);
-  }
-  /*
-   * 投资 tab 的默认落点现在是「首页」(order 0)。这个 helper 的所有调用方都要
-   * 图表,所以打开 tab 之后再切一次一级导航 —— 否则每个故事都会停在首页上等
-   * `.dsh-invest-chart-root` 等到超时。
-   */
-  await page.waitForTimeout(600);
-  const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
-  if (await chartNav.isVisible().catch(() => false)) {
-    await ensureRailNav(page);
-    await chartNav.click({ timeout: 8_000 }).catch(() => {});
   }
 }
 
@@ -141,7 +121,8 @@ export async function openChart(page: Page, options: OpenChartOptions = {}): Pro
    */
   const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
   if (await chartNav.isVisible().catch(() => false)) {
-    await chartNav.click({ timeout: 8000 }).catch(() => {});
+    await ensureRailNav(page);
+    await clickThroughGates(page, chartNav);
     if (await chart.isVisible().catch(() => false)) return chart;
   }
 
@@ -290,7 +271,8 @@ export async function enterTrading(page: Page): Promise<Locator> {
     // 故事可能忘了先关设置；覆盖层留着会挡住导航组。
     await closeSettings(page);
     await openChart(page);
-    await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8000 });
+    await ensureRailNav(page);
+    await clickThroughGates(page, page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]'));
     await expect(root).toBeVisible({ timeout: 20_000 });
   }
   return root;

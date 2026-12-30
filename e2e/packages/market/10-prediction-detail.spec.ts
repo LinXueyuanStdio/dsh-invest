@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { openMarket, openMarketTab, skipUnavailableBoards } from '../../support/market.ts';
-import { hasSiblingCurve } from '../../support/prediction.ts';
+import { checkSiblingOverlay } from '../../support/prediction.ts';
 
 for (const venue of ['polymarket', 'kalshi', 'fortytwo']) {
   test(`预测市场 · ${venue} 点开事件结果即显示简况与行情`, async ({ page }, testInfo) => {
@@ -52,20 +52,11 @@ for (const venue of ['polymarket', 'kalshi', 'fortytwo']) {
     await expect(legend).toBeVisible({ timeout: 10_000 });
     if (venue === 'polymarket') {
       await expect(legend).toHaveAttribute('data-series', /^[2-8]$/, { timeout: 30_000 });
-      const hasCurve = () => hasSiblingCurve(chart, legend);
-      await expect.poll(hasCurve, { timeout: 10_000 }).toBe(true);
+      const ticker = await checkSiblingOverlay(chart, legend, prediction);
       await detail.screenshot({ path: testInfo.outputPath('polymarket-overlay.png') });
-      const toggle = prediction.getByTestId('prediction-overlay-toggle');
-      await toggle.uncheck();
-      await expect(legend.getByTestId('prediction-legend-overlay')).toHaveAttribute('aria-pressed', 'false');
-      await expect.poll(hasCurve).toBe(false);
-      await toggle.check();
-      await expect.poll(hasCurve, { timeout: 10_000 }).toBe(true);
-      const sibling = prediction.locator('[data-testid="prediction-outcome"]:not([aria-current])').first();
-      const ticker = await sibling.getAttribute('data-ticker');
-      await sibling.click();
-      await expect(selected).toHaveAttribute('data-ticker', ticker!);
-      await expect(legend.locator('[aria-current="true"]')).toHaveAttribute('data-ticker', ticker!);
+      await prediction.locator(`[data-testid="prediction-outcome"][data-ticker="${ticker}"]`).click();
+      await expect(selected).toHaveAttribute('data-ticker', ticker);
+      await expect(legend.locator('[aria-current="true"]')).toHaveAttribute('data-ticker', ticker);
       await expect(chart).toHaveAttribute('data-status', 'ready');
       await expect(facts).toContainText(/\d%/);
       // 旧版详情首屏请求 240 天会撞上超时，切回日线也必须拿到真实数据。

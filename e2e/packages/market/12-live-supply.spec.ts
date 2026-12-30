@@ -194,7 +194,7 @@ function cardReads(id: string, scenes: readonly string[], reads: Read[]) {
 }
 
 test('行情每个分类、卡片订阅和候选数据集均走真实上游', async ({ page }) => {
-  test.skip(process.env.DSH_E2E_MARKET_LIVE !== '1');
+  test.skip(process.env.DSH_E2E_MARKET_LIVE !== '1', '需要 DSH_E2E_MARKET_LIVE=1');
   test.setTimeout(900_000);
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.name));

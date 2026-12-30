@@ -1,6 +1,6 @@
 /** 和图表页相同的多市场事件，卡片仅知道第一份合约，目录提供整场候选。 */
 import { expect, test } from '@playwright/test';
-import { hasSiblingCurve } from '../../support/prediction.ts';
+import { checkSiblingOverlay, siblingCurves } from '../../support/prediction.ts';
 import { routeDataset } from '../../support/dataset-fixture.ts';
 import { openMarket, openMarketTab } from '../../support/market.ts';
 
@@ -35,11 +35,15 @@ test('预测详情 · 事件标题、面板、周期与图例跟随目录候选'
   const primary: URLSearchParams[] = [];
   let releaseHistory!: () => void;
   const historyGate = new Promise<void>(resolve => { releaseHistory = resolve; });
+  // 故意让排在首位的同事件结果 South 晚于 West 到达。
+  let releaseSouth!: () => void;
+  const southGate = new Promise<void>(resolve => { releaseSouth = resolve; });
   await page.route('**/dsh-invest/router/history*', async route => {
     const params = new URL(route.request().url()).searchParams;
     if (!belongsToEvent(params)) return route.continue();
     if (params.get('ticker') === north) primary.push(params);
     await historyGate;
+    if (params.get('ticker') === south) await southGate;
     const price = rows.find(row => row.ticker === params.get('ticker'))?.price ?? 0.1;
     const span = (params.get('timeframe') === '4h' ? 4 : 1) * 3_600_000;
     const bars = Array.from({ length: 96 }, (_, i) => {
@@ -71,10 +75,14 @@ test('预测详情 · 事件标题、面板、周期与图例跟随目录候选'
     expect(primary).toHaveLength(1);
     expect(primary[0]?.get('timeframe')).toBe('1h');
     expect(primary[0]?.get('limit')).toBe('720');
+    releaseHistory();
+    await expect(chart).toHaveAttribute('data-status', 'ready');
+    await expect(legend).toHaveAttribute('data-series', '2');
+    expect(await checkSiblingOverlay(chart, legend, panel)).toBe(`${prefix}3`);
   } finally {
     releaseHistory();
+    releaseSouth();
   }
-  await expect(chart).toHaveAttribute('data-status', 'ready');
   await expect(legend).toHaveAttribute('data-series', '3');
   await toggle.click();
   await expect(panel).toBeHidden();
@@ -99,7 +107,7 @@ test('预测详情 · 事件标题、面板、周期与图例跟随目录候选'
   await overlay.check();
   await expect(legend.getByTestId('prediction-legend-overlay')).toHaveAttribute('aria-pressed', 'true');
   await expect(legend).toHaveAttribute('data-series', '3');
-  await expect.poll(() => hasSiblingCurve(chart, legend), { timeout: 10_000 }).toBe(true);
+  await expect.poll(() => siblingCurves(chart, legend), { timeout: 10_000 }).toContain(north);
   await chart.scrollIntoViewIfNeeded();
   await detail.screenshot({ path: testInfo.outputPath('prediction-vela.png') });
   // North 保存了 4h，切回它时应沿用在 South 刚选的 1h。
@@ -110,5 +118,5 @@ test('预测详情 · 事件标题、面板、周期与图例跟随目录候选'
   await expect(chart).toHaveAttribute('data-period', '60');
   await expect(chart).toHaveAttribute('data-status', 'ready');
   await expect(legend.locator('[aria-current="true"]')).toHaveAttribute('data-ticker', north);
-  await expect.poll(() => hasSiblingCurve(chart, legend), { timeout: 10_000 }).toBe(true);
+  await expect.poll(() => siblingCurves(chart, legend), { timeout: 10_000 }).toContain(south);
 });
