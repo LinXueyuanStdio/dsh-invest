@@ -216,6 +216,15 @@ describe('parseH15', () => {
     }
   });
 
+  it('非空数据区区分明确缺测、缺列和坏观测', () => {
+    const reading = (row: string) => parseH15(ONE_TENOR.replace('2026-11-25,4.74', row), '5y', 250);
+    expect(reading('2026-11-25,ND')?.readings[0]?.points).toEqual([]);
+    expect(reading('2026-11-25,')?.readings[0]?.points).toEqual([]);
+    expect(reading('2026-11-25')).toBeUndefined();
+    expect(reading('2026-11-25,bad')).toBeUndefined();
+    expect(reading('2026-02-30,1')).toBeUndefined();
+  });
+
   it('表头漂移 / 行数不足 / 不是文本 → 形状变化', () => {
     const drift = ONE_TENOR.replace('"Time Period"', '"Date"');
     expect(parseH15(drift, '5y', 250)).toBeUndefined();
@@ -312,6 +321,17 @@ describe('read', () => {
       params: {}, port: port(() => ({ body: { refRates: [] } })).port, signal,
     }) as MacroPayload;
     expect(sofrEmpty.readings[0]!.points).toEqual([]);
+  });
+
+  it('空响应后若已取消，不进行第二次 H.15 请求', async () => {
+    const controller = new AbortController();
+    const { port: egress, calls } = port(() => {
+      controller.abort();
+      return { body: '' };
+    });
+    await expect(h15().read({ params: {}, port: egress, signal: controller.signal }))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toHaveLength(1);
   });
 
   it('H.15 的 0 字节可能是上游抖动：再问一次，第二次有数据就用它', async () => {

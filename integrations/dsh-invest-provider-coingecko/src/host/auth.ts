@@ -5,21 +5,21 @@
  * 返回 `undefined`(走公共端点),而不是抛「缺少 Key」;CoinGecko 的公共端点
  * 本来就不要求 Key,只是额度更低。
  *
- * 形状照宿主现有的凭据缝(`ctx.credentials`)而不是自建存储 —— 设置里放**引用名**,
+ * 形状照宿主现有的凭据缝(`ctx.invest.credentials`) —— 设置里放**引用名**,
  * 值由凭据域(或启动环境)持有;本包不落任何字段、不打日志、不进 URL。
  *
  * 三级来源,先到先得:
  *
  *  1. 配置里的明文 `apiKey`(逃生口:没有凭据服务的部署、临时调试);
- *  2. `ctx.credentials.resolve(引用名)`;
- *  3. 启动环境里的同名变量。
+ *  2. `ctx.invest.credentials.resolve(引用名, 工作区)`，按工作区 .env、启动环境、全局凭据域查找；
+ *  3. 宿主解析不可用时回退到启动环境里的同名变量。
  *
  * @module dsh-invest-provider-coingecko/host/auth
  */
 
 /** 凭据服务里我们真正用到的那一面。 */
 export interface CredentialsLike {
-  resolve(ref: unknown): Promise<{ readonly value?: unknown } | undefined>
+  resolve(ref: string, workspace?: string): Promise<{ readonly value?: unknown } | undefined>
     | { readonly value?: unknown } | undefined;
 }
 
@@ -35,7 +35,7 @@ export interface CoingeckoCredentialOptions {
 export interface CoingeckoAuthOptions {
   /** 每次解析都重新读配置(`Volatile` 字段可以在线改而不重挂)。 */
   readonly options: () => CoingeckoCredentialOptions;
-  /** 凭据服务的晚绑定读取(`ctx.get('credentials')` 每次现取)。 */
+  /** 凭据服务的晚绑定读取（每次读取 ctx.invest.credentials）。 */
   readonly credentials?: () => unknown;
   /** 启动环境;缺省 `process.env`。 */
   readonly environment?: () => Record<string, string | undefined>;
@@ -47,7 +47,7 @@ export interface CoingeckoAuth {
    * 解出一次操作要用的 Key。
    * @returns 非空的 Key;没配时 undefined(公共端点)。
    */
-  resolve(): Promise<string | undefined>;
+  resolve(workspace?: string): Promise<string | undefined>;
   /** 这次解析会用的引用名(诊断/测试用;不返回值)。 */
   refName(): string;
 }
@@ -77,7 +77,7 @@ export function createCoingeckoAuth(options: CoingeckoAuthOptions): CoingeckoAut
   return {
     refName: () => options.options().credentialRef,
 
-    async resolve() {
+    async resolve(workspace) {
       const current = options.options();
       const literal = textOf(current.literalApiKey);
       if (literal !== undefined) return literal;
@@ -91,7 +91,7 @@ export function createCoingeckoAuth(options: CoingeckoAuthOptions): CoingeckoAut
       const credentials = options.credentials?.();
       if (isCredentials(credentials)) {
         try {
-          const resolved = await credentials.resolve(ref);
+          const resolved = await credentials.resolve(ref, workspace);
           const value = textOf(resolved?.value);
           if (value !== undefined) return value;
         } catch {

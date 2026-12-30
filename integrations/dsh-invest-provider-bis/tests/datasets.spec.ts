@@ -219,6 +219,21 @@ describe('read', () => {
     return { payload: providerOf(id).read({ params, port: egress, signal }), calls };
   };
 
+  it.each([
+    ['bis:policy-rate', CBPOL_HEADER, 'D,US,368,0,,,,,,,2026-02-30,1,A,F,'],
+    ['bis:credit-gap', CREDIT_GAP_HEADER, 'Q,US,P,A,C,E,1,770,0,,,2026-Q1,error,A,F,'],
+    ['bis:house-price', SPP_HEADER, 'Q,US,N,628,0,,,,2026-02,1,A,F,'],
+    ['bis:reer', EER_HEADER, 'M,R,B,US,882,,A,,2026-09,oops,A,F,'],
+  ])('%s 拒绝错频、非法日期或坏值，接受表头空页，非法参数零请求', async (id, header, row) => {
+    const invalid = readOf(id, () => ({ body: header }), { limit: 0 });
+    await expect(invalid.payload).rejects.toMatchObject({ code: 'bad-args' });
+    expect(invalid.calls).toHaveLength(0);
+    const empty = await readOf(id, () => ({ body: header }), {}).payload as MacroPayload;
+    expect(empty.readings.every(one => one.points.length === 0)).toBe(true);
+    await expect(readOf(id, () => ({ body: header + '\n' + row }), {}).payload)
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
   it('四个 dataset 的 flow / key / UA / 观测数上限', async () => {
     const cases = [
       ['bis:policy-rate', {}, 'WS_CBPOL', 'D.US', CBPOL],

@@ -18,9 +18,12 @@ export const predictions: DatasetProvider = {
     if (!Array.isArray(response.body)) throw new PolymarketError('upstream-error', 'Invalid Gamma markets');
     const rows = [];
     const seen = new Set<string>();
+    let recognized = false;
     for (const entry of response.body) {
       const market = parseGammaMarket(entry);
-      if (!market || market.active === false) continue;
+      if (!market) continue;
+      recognized = true;
+      if (market.active === false) continue;
       const quotes = rowsOfMarket(market, 128);
       const first = quotes[0];
       if (!first || seen.has(first.marketId)) continue;
@@ -44,6 +47,9 @@ export const predictions: DatasetProvider = {
         ...(Number.isFinite(endsAt) ? { endsAt } : {}),
         ...(first.quoteVolume !== undefined && first.quoteVolume >= 0 ? { volume: first.quoteVolume } : {}),
       });
+    }
+    if (response.body.length > 0 && !recognized) {
+      throw new PolymarketError('upstream-error', 'Gamma markets missing market IDs');
     }
     return { rows };
   },

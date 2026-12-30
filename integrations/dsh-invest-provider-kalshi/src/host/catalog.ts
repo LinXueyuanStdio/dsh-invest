@@ -57,7 +57,7 @@ async function readPage(port: EgressPort, url: string): Promise<MarketPage> {
   }
   const page = parseMarketPage(response.body);
   if (page === undefined) {
-    throw new KalshiError('upstream-error', 'kalshi /markets 的形状不认识（缺 markets 数组），接口可能已变');
+    throw new KalshiError('upstream-error', 'kalshi /markets 缺 markets 数组或整页记录缺少 ticker');
   }
   return page;
 }

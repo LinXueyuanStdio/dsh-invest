@@ -166,12 +166,18 @@ const SPECS: readonly DatasetSpec[] = [
 ];
 
 /**
- * `YYYY` / `YYYY-MM` / `YYYY-MM-DD` / `YYYY-Qn` —— 原样进载荷，不做日期换算。
+ * 按 series key 的频率检查日期，避免把错频数据误写成目标序列。
  *
  * 季频被写成 `YYYY-Qn` 是 BIS 的原始写法；把它变成某一天会让「同一季度的三个值」
  * 看上去像三个交易日。
  */
-const PERIOD = /^\d{4}(?:-Q[1-4]|-(?:0[1-9]|1[0-2])(?:-\d{2})?)?$/;
+function validPeriod(date: string, key: string): boolean {
+  if (key.startsWith('Q.')) return /^\d{4}-Q[1-4]$/.test(date);
+  if (key.startsWith('M.')) return /^\d{4}-(?:0[1-9]|1[0-2])$/.test(date);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const epoch = Date.parse(date);
+  return Number.isFinite(epoch) && new Date(epoch).toISOString().slice(0, 10) === date;
+}
 
 /** 规范化后的参数。 */
 export interface BisParams {
@@ -271,12 +277,12 @@ function csvRows(text: string): string[][] {
 /**
  * 有限数；上游把缺测值写成 `NaN`（实测印度政策利率），空串同理不当 0。
  * @param text - 一个 CSV 字段。
- * @returns 有限数，或 undefined。
+ * @returns 有限数，明确缺测为 null，格式异常为 undefined。
  */
-function numberOf(text: string | undefined): number | undefined {
+function observationOf(text: string | undefined): number | null | undefined {
   if (text === undefined) return undefined;
   const trimmed = text.trim();
-  if (trimmed === '' || trimmed === 'NaN' || trimmed === '.') return undefined;
+  if (trimmed === '' || trimmed === 'NaN' || trimmed === '.') return null;
   const value = Number(trimmed);
   return Number.isFinite(value) ? value : undefined;
 }
@@ -301,28 +307,25 @@ export function parseBisCsv(datasetId: string, area: string, text: string): Macr
   if (timeAt < 0 || valueAt < 0) return undefined;
 
   const buckets = spec.series.map(() => new Map<string, number>());
-  let dated = 0;
+  const key = spec.keyOf(area);
   let matched = 0;
   for (const row of rows.slice(1)) {
     if (row.length !== header.length) continue;
     const date = row[timeAt]!.trim();
-    if (!PERIOD.test(date)) continue;
-    dated += 1;
+    if (!validPeriod(date, key)) continue;
     const record: Record<string, string> = {};
     for (let index = 0; index < header.length; index += 1) record[header[index]!] = row[index]!;
     const at = spec.series.findIndex((series) => series.match(record));
     if (at < 0) continue;
-    matched += 1;
-    const value = numberOf(row[valueAt]);
+    const value = observationOf(row[valueAt]);
     if (value === undefined) continue;
+    matched += 1;
+    if (value === null) continue;
     // 同一期重复出现（上游修订）时留最后一行。
     buckets[at]!.set(date, value);
   }
 
-  if (rows.length > 1 && dated === 0) return undefined;
-  if (dated > 0 && matched === 0) return undefined;
-
-  const key = spec.keyOf(area);
+  if (rows.length > 1 && matched === 0) return undefined;
   return {
     readings: spec.series.map((series, index) => ({
       id: `${key}${series.suffix}`,

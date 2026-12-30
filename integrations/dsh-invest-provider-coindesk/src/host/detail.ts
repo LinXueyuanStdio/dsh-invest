@@ -158,7 +158,9 @@ export const headlines: DatasetProvider = {
     const items = typeof body === 'string' ? parseRssFeed(body, Date.now())?.items.map(newsItemOf) : undefined;
     if (!items) throw new Error('Invalid CoinDesk RSS');
     return { rows: items.map(item => ({
-      name: item.title, note: item.summary, code: item.source, published: item.publishedAt, url: item.url,
+      name: item.title, code: item.source, published: item.publishedAt,
+      ...(item.summary === undefined ? {} : { note: item.summary }),
+      ...(item.url === undefined ? {} : { url: item.url }),
     })) };
   },
   classifyError: error => error instanceof Error && 'code' in error && error.code === 'rate-limited'

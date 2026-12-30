@@ -99,8 +99,8 @@ CoinGecko 的公共端点**不要求 Key**,但免费额度很低(按 IP 限速,�
 | 方式 | 怎么配 | 适合 |
 |---|---|---|
 | 明文 `apiKey` | 插件配置里的 `apiKey`(`role('secret')`,设置页是密码框) | 没有凭据服务的部署、临时调试 |
-| 凭据引用 `apiKeyEnv` | 插件配置里的 `apiKeyEnv`,**默认 `COINGECKO_API_KEY`**;值由宿主 `ctx.credentials` 持有 | 正常用法 |
-| 启动环境 | 启动 dsh 的进程里有同名环境变量 | CI / e2e / 容器 |
+| 凭据引用 `apiKeyEnv` | 默认 `COINGECKO_API_KEY`。市值榜和市场总览把请求工作区传给 `ctx.invest.credentials.resolve`，依次查工作区 `.env`、启动环境和全局凭据域 | 正常用法 |
+| 启动环境回退 | 宿主解析不可用时读取进程里的同名环境变量 | CI / e2e / 容器 |
 
 ```bash
 # 启动环境
@@ -121,9 +121,11 @@ COINGECKO_API_KEY=你的demo key dsh web
 - **每次操作解析一次**:改引用名/换 Key 不需要重启插件;值只活在这一次调用里,
   不落字段、不打日志。
 - **provider 不读 `process.env`**:`coingeckoDetailProvider()` 的 `auth` 是必填的
-  构造参数,单元格测试也必须显式注入;「明文 → 凭据域 → 启动环境」这条兜底链只在
-  入口 `apply()` 组装的那个解析器里,环境是**最后一级**。显式注入永远优先于 env。
+  构造参数，单元测试也必须显式注入。凭据解析由入口 `apply()` 组装。
 - **没配 Key 不是错误**:直接走公共端点;解析器不会抛「缺少 Key」。
+
+市值榜和市场总览带 Key 请求时，HTTP 401 / 403 归为 `unconfigured`，请检查 Key 和访问权限。
+匿名请求遇到相同状态码归为 `upstream-error`。两种情况都不会自动重发，429 统一归为 `rate-limited`。
 
 ## 不缓存
 

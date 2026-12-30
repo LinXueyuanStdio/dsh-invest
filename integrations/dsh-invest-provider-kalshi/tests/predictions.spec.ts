@@ -17,6 +17,22 @@ it('只列活跃、非组合、有报价的 YES 合约，保留行权价与张�
   }] });
 });
 
+function readPage(body: unknown, status = 200) {
+  const port = fakePort(() => ({ status, body }));
+  return predictions.read({ port, signal: new AbortController().signal, params: {} });
+}
+
+it('空页和全被业务条件过滤的市场都能正常返回空榜', async () => {
+  await expect(readPage({ markets: [] })).resolves.toEqual({ rows: [] });
+  await expect(readPage({ markets: [{ ...BTC_MARKET, status: 'closed' }] })).resolves.toEqual({ rows: [] });
+});
+
+it('缺列表、整页记录无效或限流时不返回空榜', async () => {
+  await expect(readPage({})).rejects.toMatchObject({ code: 'upstream-error' });
+  await expect(readPage({ markets: [{ title: 'missing ticker' }] })).rejects.toMatchObject({ code: 'upstream-error' });
+  await expect(readPage(null, 429)).rejects.toMatchObject({ code: 'rate-limited' });
+});
+
 it('根据事件系列区分气温、体育和币价，未识别的系列不猜测', async () => {
   const markets = ['KXTEMPNYCHS', 'KXNBATOTAL', 'KXBTCMAXH', 'KXUNKNOWN'].map(series => ({
     ...BTC_MARKET, ticker: series + '-1-A', event_ticker: series + '-1',

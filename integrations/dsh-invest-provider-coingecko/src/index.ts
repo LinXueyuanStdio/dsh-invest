@@ -76,18 +76,6 @@ function registerVenueEffect(
 export const name = PLUGIN_NAME;
 
 /**
- * 从宿主 context 里取凭据缝。
- *
- * 每次解析现取(`ctx.get`),服务晚到也不会把「已经配好的 Key」变成永远读不到;
- * 缝不存在时解析器退到启动环境。
- * @param ctx - 宿主 context。
- * @returns `ctx.credentials`(没有就是 undefined)。
- */
-function credentialsOf(ctx: { get?(name: string): unknown }): unknown {
-  return typeof ctx.get === 'function' ? ctx.get('credentials') : undefined;
-}
-
-/**
  * 插件入口。
  *
  * 注册 `detail 切面` 与 `coingecko:top-coins` 两个面;服务缺席/形状不符只告警,
@@ -97,14 +85,14 @@ function credentialsOf(ctx: { get?(name: string): unknown }): unknown {
  */
 export const inject = ['invest'];
 
-export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, config?: ConfigInput): void {
+export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
   const log = logOf(ctx, 'dsh-invest-provider-coingecko');
   /** 每次请求重新读:`apiKey` / `apiKeyEnv` 都是可以在线改的。 */
   const options = (): ReturnType<typeof readConfig> => readConfig(config);
 
   const auth = createCoingeckoAuth({
     options,
-    credentials: () => credentialsOf(ctx),
+    credentials: () => ctx.invest.credentials,
     environment: () => process.env,
   });
 

@@ -115,7 +115,7 @@ export function parseTheBlockNews(
   options: { readonly base?: string; readonly limit?: number; readonly now: number },
 ): ParsedTheBlockNews | undefined {
   const items = parseRssItems(xml);
-  if (items === undefined) return undefined;
+  if (items === undefined || (items.length > 0 && items.every(item => !item.title))) return undefined;
 
   const matched: NewsItem[] = [];
   for (const item of items) {
@@ -206,7 +206,9 @@ export const headlines: DatasetProvider = {
     const feed = typeof body === 'string' ? parseTheBlockNews(body, { now: Date.now() })?.feed : undefined;
     if (!feed) throw new Error('Invalid The Block RSS');
     return { rows: feed.items.map(({ title, summary, source, publishedAt, url }) => ({
-      name: title, note: summary, code: source, published: publishedAt, url,
+      name: title, code: source, published: publishedAt,
+      ...(summary === undefined ? {} : { note: summary }),
+      ...(url === undefined ? {} : { url }),
     })) };
   },
   classifyError: error => error instanceof Error && 'code' in error && error.code === 'rate-limited'

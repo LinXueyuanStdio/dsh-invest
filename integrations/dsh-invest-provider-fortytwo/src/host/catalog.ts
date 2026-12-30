@@ -51,7 +51,7 @@ export async function readLivePage(port: EgressPort, offset: number, base = BASE
   }
   const parsed = parseMarketPage(response.body);
   if (parsed === undefined) {
-    throw new FortyTwoError('upstream-error', '42 /api/v1/markets 的形状不认识（缺 data 数组）');
+    throw new FortyTwoError('upstream-error', '42 /api/v1/markets 缺 data 数组或整页市场记录格式异常');
   }
   return parsed;
 }

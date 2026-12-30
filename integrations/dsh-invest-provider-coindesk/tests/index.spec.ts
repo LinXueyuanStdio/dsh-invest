@@ -121,6 +121,12 @@ describe('apply', () => {
       published: Date.UTC(2026, 11, 1), url: 'https://example.org/story',
     }] });
     await expect(read('<html/>')).rejects.toThrow();
+    await expect(read('<rss><channel/></rss>')).resolves.toEqual({ rows: [] });
+    await expect(read('<rss><channel><item>')).rejects.toThrow();
+    await expect(read('<rss><channel><item><guid>1</guid></item></channel></rss>')).rejects.toThrow();
+    const minimal = await read('<rss><channel><item><title>Headline</title></item></channel></rss>');
+    expect(minimal).toStrictEqual(JSON.parse(JSON.stringify(minimal)));
+    expect(minimal).toMatchObject({ rows: [{ name: 'Headline' }] });
     await expect(read(xml, 429)).rejects.toMatchObject({ code: 'rate-limited' });
     for (const dispose of disposers.reverse()) dispose();
     expect([datasets, bindings]).toEqual([[], []]);

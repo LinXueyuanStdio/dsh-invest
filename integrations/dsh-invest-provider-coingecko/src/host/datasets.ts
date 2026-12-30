@@ -47,9 +47,9 @@ import { globalStatsUrl, marketsUrl } from './url.ts';
 
 /** 失败原因；`code` 会被核心的 `datasetErrorOf` 折成客户端错误码。 */
 export class DatasetError extends Error {
-  readonly code: 'bad-args' | 'not-covered' | 'rate-limited' | 'upstream-error';
+  readonly code: 'bad-args' | 'not-covered' | 'rate-limited' | 'unconfigured' | 'upstream-error';
 
-  constructor(code: 'bad-args' | 'not-covered' | 'rate-limited' | 'upstream-error', message: string) {
+  constructor(code: DatasetError['code'], message: string) {
     super(message);
     this.name = 'DatasetError';
     this.code = code;
@@ -89,7 +89,7 @@ export interface TopCoinsParams {
 /**
  * 校验参数。
  *
- * 只认 `{ limit }`:1–50 的整数,缺省 12。字符串 `'12'` 也拒绝 —— 参数身份是
+ * limit 为 1–50 的整数,缺省 12，sort 缺省按市值。字符串 `'12'` 也拒绝 —— 参数身份是
  * 类型的一部分,`limit: 12` 与 `limit: '12'` 不该落成同一个 topic 键。
  * @param params - 调用方参数(已过 `canonicalParams`)。
  * @returns 规范化后的参数。
@@ -161,7 +161,7 @@ export function topCoinOf(item: unknown, position: number): TopCoinRow | undefin
 /**
  * 解析市值榜载荷。
  * @param body - 上游 JSON。
- * @returns 行；响应不是数组时 undefined(由 read 折成 upstream-error)。
+ * @returns 行；缺数组或非空页无有效记录时 undefined(由 read 折成 upstream-error)。
  */
 export function parseTopCoins(body: unknown): TopCoinRow[] | undefined {
   if (!Array.isArray(body)) return undefined;
@@ -170,15 +170,25 @@ export function parseTopCoins(body: unknown): TopCoinRow[] | undefined {
     const row = topCoinOf(item, index + 1);
     if (row !== undefined) rows.push(row);
   }
-  return rows;
+  return body.length > 0 && rows.length === 0 ? undefined : rows;
 }
 
 /** 结构化错误 → 数据面码；`bad-args` 不交给核心(`datasetErrorOf` 折成 bad-request)。 */
 function classifyDatasetError(
   error: unknown,
-): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined {
+): Exclude<DatasetError['code'], 'bad-args'> | undefined {
   if (!(error instanceof DatasetError)) return undefined;
   return error.code === 'bad-args' ? undefined : error.code;
+}
+
+function checkStatus(status: number, authenticated: boolean): void {
+  if (status === 429) throw new DatasetError('rate-limited', 'CoinGecko 限速(HTTP 429),请稍后再试。');
+  if (authenticated && (status === 401 || status === 403)) {
+    throw new DatasetError('unconfigured', `CoinGecko 认证失败（HTTP ${status}），请检查 Demo Key 和访问权限。`);
+  }
+  if (status < 200 || status >= 300) {
+    throw new DatasetError('upstream-error', `CoinGecko 返回 HTTP ${status}。`);
+  }
 }
 
 /** 造 dataset 的入参。 */
@@ -194,12 +204,13 @@ export interface CoingeckoDatasetOptions {
 /**
  * 解析一次 Key；解析器按契约不抛，这里兜底成公共端点。
  * @param auth - 解析器；缺省时没有 Key。
+ * @param workspace - 本次读取所在的工作区。
  * @returns 非空 Key 或 undefined。
  */
-async function keyOf(auth: CoingeckoAuth | undefined): Promise<string | undefined> {
+async function keyOf(auth: CoingeckoAuth | undefined, workspace?: string): Promise<string | undefined> {
   if (auth === undefined) return undefined;
   try {
-    return await auth.resolve();
+    return await auth.resolve(workspace);
   } catch {
     // 一次凭据故障不该让整张榜变成不可用：退回公共端点，只是额度更低。
     return undefined;
@@ -228,7 +239,7 @@ export function coingeckoDatasets(
         type: 'number',
         description: `${TOP_COINS_LIMIT_MIN}–${TOP_COINS_LIMIT_MAX} 的整数，缺省 ${TOP_COINS_DEFAULT_LIMIT}`,
       },
-      sort: { type: 'string', description: 'market_cap / gainers / losers，缺省 market_cap' },
+      sort: { type: 'string', enum: TOP_COIN_SORTS, description: 'market_cap / volume / gainers / losers，缺省 market_cap' },
     },
     classifyError: classifyDatasetError,
 
@@ -236,7 +247,7 @@ export function coingeckoDatasets(
       const { limit, sort } = paramsOf(ctx.params);
       // 涨跌榜要先看一大页再本地排序：markets 端点不按涨跌幅排序。
       const scan = sort === 'gainers' || sort === 'losers' ? TOP_COINS_SCAN : limit;
-      const key = await keyOf(options.auth);
+      const key = await keyOf(options.auth, ctx.workspace);
       const url = marketsUrl(scan, base, sort === 'volume' ? 'volume_desc' : 'market_cap_desc');
       const init = {
         headers: { ...REQUEST_HEADERS, ...(key === undefined ? {} : { [API_KEY_HEADER]: key }) },
@@ -254,19 +265,11 @@ export function coingeckoDatasets(
         );
       }
 
-      if (response.status === 429) {
-        throw new DatasetError('rate-limited', 'CoinGecko 限速(HTTP 429),请稍后再试。');
-      }
-      if (response.status < 200 || response.status >= 300) {
-        throw new DatasetError(
-          'upstream-error',
-          `CoinGecko 市值榜返回 HTTP ${response.status}。`,
-        );
-      }
+      checkStatus(response.status, key !== undefined);
 
       const rows = parseTopCoins(response.body);
       if (rows === undefined) {
-        throw new DatasetError('upstream-error', 'CoinGecko 市值榜响应不是数组。');
+        throw new DatasetError('upstream-error', 'CoinGecko 市值榜缺数组或整页记录格式异常。');
       }
       if (sort === 'market_cap' || sort === 'volume') return { rows };
       const sorted = [...rows].sort((a, b) => (sort === 'gainers'
@@ -282,7 +285,7 @@ export function coingeckoDatasets(
 /** 数字字段：上游给 number 或数字字符串。 */
 function numberField(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-  if (typeof value === 'string') {
+  if (typeof value === 'string' && value.trim() !== '') {
     const parsed = Number(value.trim());
     return Number.isFinite(parsed) ? parsed : undefined;
   }
@@ -327,7 +330,7 @@ function globalStats(options: CoingeckoDatasetOptions): DatasetProvider {
     maxBytes: GLOBAL_STATS_MAX_BYTES,
     classifyError: classifyDatasetError,
     async read(ctx): Promise<GlobalStatsPayload> {
-      const key = await keyOf(options.auth);
+      const key = await keyOf(options.auth, ctx.workspace);
       const init = {
         headers: { ...REQUEST_HEADERS, ...(key === undefined ? {} : { [API_KEY_HEADER]: key }) },
       };
@@ -339,12 +342,7 @@ function globalStats(options: CoingeckoDatasetOptions): DatasetProvider {
       } catch (error) {
         throw new DatasetError('upstream-error', `CoinGecko 市场总览请求失败:${describeError(error)}`);
       }
-      if (response.status === 429) {
-        throw new DatasetError('rate-limited', 'CoinGecko 限速(HTTP 429),请稍后再试。');
-      }
-      if (response.status < 200 || response.status >= 300) {
-        throw new DatasetError('upstream-error', `CoinGecko 市场总览返回 HTTP ${response.status}。`);
-      }
+      checkStatus(response.status, key !== undefined);
       const stats = parseGlobalStats(response.body);
       if (stats === undefined) {
         throw new DatasetError('upstream-error', 'CoinGecko 市场总览响应缺少字段。');

@@ -225,6 +225,19 @@ describe('read', () => {
     expect(new URL(calls[0]!.url).searchParams.get('$where')).toContain('CRUDE OIL');
   });
 
+  it('拒绝缺持仓列与非法报告日，非法查询不出站', async () => {
+    const { cot, egress, calls } = dataset(() => ({ body: [{
+      market_and_exchange_names: 'GOLD',
+      report_date_as_yyyy_mm_dd: '2026-11-17',
+    }] }));
+    await expect(cot.read({ params: { market: 'GOLD', date: '2026-02-30' }, port: egress, signal }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
+    await expect(cot.read({ params: { market: 'GOLD' }, port: egress, signal }))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+    expect(parseCot([{ ...LEGACY[0], report_date_as_yyyy_mm_dd: '2026-02-30' }], 'legacy', 20)).toBeUndefined();
+  });
+
   it('空结果 + 指定日期时回填日期', async () => {
     const { cot, egress } = dataset(() => ({ body: [] }));
     const payload = await cot.read({ params: { market: 'NG', date: '2026-11-17' }, port: egress, signal }) as CotPayload;

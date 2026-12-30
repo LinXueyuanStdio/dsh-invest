@@ -329,17 +329,23 @@ export function parseH15(body: unknown, maturity: H15Maturity, limit: number): M
   if (column === undefined || column >= header.length) return undefined;
 
   const points: SeriesPoint[] = [];
+  let missing = false;
   for (let index = 6; index < rows.length; index += 1) {
     const fields = parseCsvLine(rows[index] ?? '');
     const date = fields[0]?.trim() ?? '';
     if (!isIsoDay(date)) continue;
-    const raw = fields[column]?.trim() ?? '';
+    const raw = fields[column]?.trim();
+    if (raw === undefined) continue;
     // 非交易日是 ND（也可能是空串）：跳过，绝不当 0。
-    if (raw === '' || raw.toUpperCase() === 'ND') continue;
+    if (raw === '' || raw.toUpperCase() === 'ND') {
+      missing = true;
+      continue;
+    }
     const value = Number(raw);
     if (!Number.isFinite(value)) continue;
     points.push({ date, value });
   }
+  if (rows.length > 6 && !missing && points.length === 0) return undefined;
   points.sort((left, right) => (left.date < right.date ? -1 : left.date > right.date ? 1 : 0));
   return h15Reading(maturity, points.slice(-limit));
 }
@@ -403,6 +409,7 @@ async function request(
   what: string,
 ): Promise<{ readonly status: number; readonly body: unknown }> {
   let response: { readonly status: number; readonly body: unknown };
+  ctx.signal.throwIfAborted();
   try {
     response = await fetch(url, { headers: { 'user-agent': USER_AGENT } });
   } catch (error) {

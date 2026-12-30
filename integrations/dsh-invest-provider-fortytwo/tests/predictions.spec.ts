@@ -20,3 +20,19 @@ it('结果按代币 id 跳转，保留原始 USDT 价格并跳过缺价的结果
     ],
   })] });
 });
+
+function readPage(body: unknown, status = 200) {
+  const port = fakePort(() => ({ status, body }));
+  return predictions.read({ port, signal: new AbortController().signal, params: {} });
+}
+
+it('空页和全被业务条件过滤的市场都能正常返回空榜', async () => {
+  await expect(readPage({ data: [] })).resolves.toEqual({ rows: [] });
+  await expect(readPage({ data: [{ ...MARKET, status: 'closed' }] })).resolves.toEqual({ rows: [] });
+});
+
+it('缺列表、整页记录无效或限流时不返回空榜', async () => {
+  await expect(readPage({})).rejects.toMatchObject({ code: 'upstream-error' });
+  await expect(readPage({ data: [{ ...MARKET, outcomes: [{}] }] })).rejects.toMatchObject({ code: 'upstream-error' });
+  await expect(readPage(null, 429)).rejects.toMatchObject({ code: 'rate-limited' });
+});

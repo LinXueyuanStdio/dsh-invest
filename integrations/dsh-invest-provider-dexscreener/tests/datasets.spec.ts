@@ -203,6 +203,13 @@ describe('read', () => {
     return { pairs, egress, calls };
   };
 
+  it('空搜索词在出站前拒绝', async () => {
+    const { pairs, egress, calls } = dataset(() => ({ body: SEARCH }));
+    await expect(pairs.read({ params: { q: ' ' }, port: egress, signal }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(0);
+  });
+
   it('200 → 载荷；请求带 UA、q 是调用方给的关键词', async () => {
     const { pairs, egress, calls } = dataset(() => ({ body: SEARCH }));
     const payload = await pairs.read({ params: { q: ' pepe ' }, port: egress, signal }) as PairsPayload;

@@ -332,6 +332,15 @@ describe('parseStablecoins', () => {
 });
 
 describe('read', () => {
+  it('三个入口都在出站前拒绝越界 limit', async () => {
+    const { port: egress, calls } = port(() => ({ body: [] }));
+    for (const dataset of defillamaDatasets()) {
+      await expect(dataset.read({ params: { limit: 0 }, port: egress, signal }))
+        .rejects.toMatchObject({ code: 'bad-args' });
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   it('chains：200 → 载荷，带 UA，打的是 /v2/chains', async () => {
     const { payload, calls } = await readOf('defillama:chains', { limit: 3 }, () => ({ body: CHAINS }));
     expect((payload as ChainsPayload).chains).toHaveLength(3);

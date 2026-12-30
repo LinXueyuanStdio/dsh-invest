@@ -151,7 +151,7 @@ export interface MarketPage {
  * 解析 `/markets` 一页。
  *
  * 单行坏掉（没有 ticker）只跳过那一行：一页里混进一条半成品记录不该让整个
- * 目录消失。整页不是 `{markets: [...]}` 才算形状变了。
+ * 目录消失。非空页完全读不到 ticker 时，按上游格式变化处理。
  * @param body - 响应体。
  * @returns 一页；形状不认时 undefined。
  */
@@ -164,6 +164,7 @@ export function parseMarketPage(body: unknown): MarketPage | undefined {
     const record = parseMarketRecord(row);
     if (record !== undefined) markets.push(record);
   }
+  if (raw.markets.length > 0 && markets.length === 0) return undefined;
   const cursor = textOf(raw.cursor);
   return {
     rawCount: raw.markets.length,

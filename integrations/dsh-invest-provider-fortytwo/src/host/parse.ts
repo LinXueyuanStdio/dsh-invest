@@ -118,6 +118,7 @@ export function parseMarket(raw: unknown): MarketRecord | undefined {
     .map(outcomeOf)
     .filter((one): one is OutcomeRecord => one !== undefined)
     .sort((left, right) => left.index - right.index);
+  if (record['outcomes'].length > 0 && outcomes.length === 0) return undefined;
   const translation = recordOf(record['translation']);
   const title = textOf(translation?.['title']) ?? question;
   const categories = Array.isArray(record['categories'])
@@ -151,11 +152,13 @@ export function parseMarket(raw: unknown): MarketRecord | undefined {
 export function parseMarketPage(body: unknown): MarketPage | undefined {
   const record = recordOf(body);
   if (record === undefined || !Array.isArray(record['data'])) return undefined;
+  const markets = record['data']
+    .map(parseMarket)
+    .filter((one): one is MarketRecord => one !== undefined);
+  if (record['data'].length > 0 && markets.length === 0) return undefined;
   const pagination = recordOf(record['pagination']);
   return {
-    markets: record['data']
-      .map(parseMarket)
-      .filter((one): one is MarketRecord => one !== undefined),
+    markets,
     hasMore: pagination?.['hasMore'] === true,
   };
 }

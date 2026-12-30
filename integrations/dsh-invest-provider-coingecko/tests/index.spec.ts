@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 
 /** 造一个只记录 `provideVenue` / `provideDatasets` 的 ctx(连同它们的撤销器)。 */
-function fakeCtx(): {
+function fakeCtx(credentials?: unknown): {
   ctx: unknown;
   manifests: VenueManifest[];
   datasets: DatasetProvider[];
@@ -31,6 +31,7 @@ function fakeCtx(): {
   const ctx = {
     get: () => undefined,
     invest: {
+      credentials,
       provideVenue: (manifest: VenueManifest) => {
         manifests.push(manifest);
         const dispose = () => {
@@ -110,6 +111,32 @@ describe('apply', () => {
     expect(dataset.minIntervalMs).toBe(30_000);
     expect(dataset.cacheTtlMs).toBe(30_000);
     expect(dataset.maxBytes).toBe(512 * 1024);
+  });
+
+  it('市值榜和总览每次都按当前工作区的凭据引用发请求', async () => {
+    const resolved: Array<[string, string | undefined]> = [];
+    const { ctx, datasets } = fakeCtx({
+      resolve(ref: string, workspace?: string) {
+        resolved.push([ref, workspace]);
+        return { value: workspace === '/a' ? 'test-key-a' : 'test-key-b' };
+      },
+    });
+    apply(ctx as never, { apiKeyEnv: 'MY_COINGECKO_KEY' });
+    const sent: Array<string | undefined> = [];
+    for (const dataset of datasets) {
+      for (const workspace of ['/a', '/b']) {
+        await expect(dataset.read({
+          workspace, params: {}, signal: new AbortController().signal,
+          port: { async fetchJson(url, init) {
+            expect(url).not.toContain('test-key-');
+            sent.push(init?.headers?.['x-cg-demo-api-key']);
+            return { status: 429, body: null };
+          } },
+        })).rejects.toMatchObject({ code: 'rate-limited' });
+      }
+    }
+    expect(resolved).toEqual(['/a', '/b', '/a', '/b'].map(root => ['MY_COINGECKO_KEY', root]));
+    expect(sent).toEqual(['test-key-a', 'test-key-b', 'test-key-a', 'test-key-b']);
   });
 
   it('凭据来源的日志文本不回显 Key 值', () => {
