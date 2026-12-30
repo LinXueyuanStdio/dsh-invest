@@ -17,6 +17,7 @@
  */
 
 import { mkdir, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -90,7 +91,11 @@ async function startProxy(): Promise<{
 test.describe('US 合并推送', () => {
   test('盯盘两只 + 图表一只,宿主只开一条上游连接', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
-    const workspace = process.env.DSH_E2E_WORKSPACE ?? '';
+    /*
+     * 宿主按规范化后的工作区根解析设置/会话；Windows 的短路径（ADMINI~1）和
+     * macOS 的 /var 符号链接会让裸路径落到另一个设置存储，代理 PUT 就传不到 Hub。
+     */
+    const workspace = realpathSync.native(process.env.DSH_E2E_WORKSPACE ?? '');
     expect(workspace).not.toBe('');
 
     /*
