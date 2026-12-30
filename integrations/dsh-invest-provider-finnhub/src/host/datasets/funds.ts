@@ -1,6 +1,6 @@
 /** 基金、指数与债券 dataset。 */
 
-import { DatasetError, dateParam, limitParam, optionalSymbolParam, textParam, type JsonDatasetSpec } from './factory.ts';
+import { requireRows, DatasetError, dateParam, limitParam, optionalSymbolParam, textParam, type JsonDatasetSpec } from './factory.ts';
 import { numberOf, recordOf } from '../parse.ts';
 import { finnhubSymbolOf, indexSymbolOf } from '../symbol.ts';
 
@@ -44,9 +44,12 @@ function fundSpec(id: string, path: string, zh: string, en: string, skip = false
     ...(skip
       ? {
         take: (body: unknown) => {
-          const record = recordOf(body) ?? {};
-          const holdings = Array.isArray(record['holdings']) ? record['holdings'].slice(0, 500) : [];
-          return { ...record, holdings };
+          const record = recordOf(body);
+          const rows = record?.holdings;
+          if (!Array.isArray(rows) || !rows.every(row => recordOf(row))) {
+            throw new DatasetError('upstream-error', 'Finnhub 持仓响应缺少有效 holdings 数组。');
+          }
+          return { ...record, holdings: rows.slice(0, 500) };
         },
       }
       : {}),
@@ -106,7 +109,10 @@ const bondPrice: JsonDatasetSpec = {
     const record = recordOf(body);
     const closes = record?.['c'];
     const times = record?.['t'];
-    if (!Array.isArray(closes) || !Array.isArray(times)) return { rows: [] };
+    if (record?.s === 'no_data') return { rows: [] };
+    if (!Array.isArray(closes) || !Array.isArray(times) || closes.length !== times.length) {
+      throw new DatasetError('upstream-error', 'Finnhub 债券价格缺少对齐的时间与价格。');
+    }
     const rows = [];
     for (let index = 0; index < Math.min(closes.length, times.length); index += 1) {
       const close = numberOf(closes[index]);
@@ -138,7 +144,7 @@ const bondTicks: JsonDatasetSpec = {
   }),
   take: (body) => {
     const data = recordOf(body)?.['data'];
-    return { rows: Array.isArray(data) ? data : [] };
+    return { rows: requireRows(data) };
   },
 };
 

@@ -1,7 +1,7 @@
 /** 宏观与另类数据 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { dateParam, symbolParam, textParam } from './factory.ts';
+import { requireRows, dateParam, symbolParam, textParam } from './factory.ts';
 import { recordOf } from '../parse.ts';
 
 const DAY = 86_400_000;
@@ -21,7 +21,7 @@ function windowOf(params: Readonly<Record<string, unknown>>, days: number): Read
 
 function dataRows(body: unknown): { rows: readonly unknown[] } {
   const data = recordOf(body)?.['data'];
-  return { rows: Array.isArray(data) ? data : [] };
+  return { rows: requireRows(data) };
 }
 
 function companyWindow(id: string, path: string, zh: string, en: string): JsonDatasetSpec {

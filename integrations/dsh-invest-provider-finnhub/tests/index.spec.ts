@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { DatasetProvider, ProviderConfigBackend, VenueManifest } from 'dsh-invest';
+import type { DatasetProvider, ProviderConfigBackend, SceneBinding, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
 interface Harness {
   readonly venues: VenueManifest[][];
   readonly datasets: DatasetProvider[][];
   readonly configs: ProviderConfigBackend[];
+  readonly bindings: SceneBinding[];
   readonly effects: string[];
   readonly actions: { name: string }[];
 }
 
 function harness(withDatasets = true): Harness {
   const venues: VenueManifest[][] = [];
+  const bindings: SceneBinding[] = [];
   const datasets: DatasetProvider[][] = [];
   const configs: ProviderConfigBackend[] = [];
   const effects: string[] = [];
@@ -27,6 +29,10 @@ function harness(withDatasets = true): Harness {
       return () => dispose?.();
     },
     invest: {
+      provideSceneBinding(binding: SceneBinding) {
+        bindings.push(binding);
+        return () => undefined;
+      },
       provideVenues(manifests: VenueManifest[]) {
         venues.push(manifests);
         return () => undefined;
@@ -44,18 +50,18 @@ function harness(withDatasets = true): Harness {
         return () => undefined;
       },
       credentials: {
-        async resolve() { return undefined; },
+        async resolve(_: string, workspace?: string) { return workspace === 'ETF' ? { value: 'test-key' } : undefined; },
         async set() { /* 测试不落盘 */ },
         async describe() { return { configured: false, writable: true }; },
       },
     },
   };
   apply(ctx as never);
-  return { venues, datasets, configs, effects, actions };
+  return { venues, datasets, configs, effects, actions, bindings };
 }
 
 describe('插件入口', () => {
-  it('注册一份 venue、四个 dataset 与一份配置后端，归属都是本包', () => {
+  it('注册行情、dataset 与配置后端，归属都是本包', () => {
     const h = harness();
     expect(name).toBe('dsh-invest-provider-finnhub');
     expect(inject).toEqual(['invest']);
@@ -73,10 +79,28 @@ describe('插件入口', () => {
     expect(h.effects).toEqual([
       'finnhub:venues',
       'finnhub:datasets',
+      'finnhub:scene-etf-holdings',
       'dsh-invest-provider-finnhub:provider-config',
       'finnhub:actions',
     ]);
     expect(h.actions.map((one) => one.name)).toEqual(['finnhub.download_filing']);
+  });
+
+  it('工作区凭据可用于 ETF 绑定，数据在 scene 上保留代码和名称', async () => {
+    const h = harness();
+    const binding = h.bindings.find(b => b.scene === 'instrument:etf-holdings')!;
+    const provider = h.datasets[0]!.find(d => d.id === binding.source)!;
+    const params = { ticker: 'SPY', market: 'us' };
+    expect(await (binding.available?.() ?? true)).toBe(true);
+    expect(await binding.supports?.({ params, workspace: 'ETF' })).toBe(true);
+    const data = await provider.read({
+      workspace: 'ETF', params, signal: new AbortController().signal,
+      port: { fetchJson: async (_, init) => {
+        expect(init?.headers?.['X-Finnhub-Token']).toBe('test-key');
+        return { status: 200, body: { holdings: [{ symbol: 'AAPL', name: 'Apple' }] } };
+      } },
+    });
+    expect(binding.adapt?.(data)).toEqual({ rows: [{ code: 'AAPL', name: 'Apple' }] });
   });
 
   it('宿主没有 provideDatasets 时不拖垮行情注册', () => {

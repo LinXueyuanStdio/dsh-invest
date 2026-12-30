@@ -23,8 +23,9 @@ describe('finnhubEtfHoldingsOf', () => {
     });
   });
 
-  it('坏行丢掉；没有 holdings 给空表', () => {
-    expect(finnhubEtfHoldingsOf({ holdings: [{ name: '缺代码' }, { symbol: 'X', name: '' }] })).toEqual({ rows: [] });
-    expect(finnhubEtfHoldingsOf({})).toEqual({ rows: [] });
+  it('合法空表可展示，缺容器或整表无法映射则拒绝', () => {
+    expect(finnhubEtfHoldingsOf({ holdings: [] })).toEqual({ rows: [] });
+    expect(() => finnhubEtfHoldingsOf({ holdings: [{ name: '缺代码' }, { symbol: 'X', name: '' }] })).toThrow();
+    expect(() => finnhubEtfHoldingsOf({})).toThrow();
   });
 });

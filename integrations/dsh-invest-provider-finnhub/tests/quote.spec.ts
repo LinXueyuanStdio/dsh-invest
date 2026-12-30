@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { finnhubQuoteFacet, quoteOf } from '../src/host/quote.ts';
+import { createTokenGate } from '../src/host/gate.ts';
 import { FinnhubError } from '../src/host/http.ts';
 import { NOW, envAuth, openGate, portOf } from './helpers.ts';
 
@@ -51,10 +52,21 @@ describe('finnhubQuoteFacet', () => {
     expect(batch.missing).toEqual([target('AAPL'), target('NOPE')]);
   });
 
+  it('遇到 429 停止本轮报价，下一轮也遵守冷却', async () => {
+    const fake = portOf(() => ({ status: 429, body: {} }));
+    const quotes = facet();
+    for (let i = 0; i < 2; i++) {
+      await expect(quotes.quote([target('AAPL'), target('SPY')], fake.port)).rejects.toMatchObject({ code: 'rate-limited' });
+    }
+    expect(fake.calls).toHaveLength(1);
+  });
+
   it('超过扇出上限的部分直接进 missing，不发请求', async () => {
     const fake = portOf(() => ({ status: 200, body: covered(10) }));
     const targets = Array.from({ length: 51 }, (_, index) => target(`T${index}`));
-    const batch = await facet().quote(targets, fake.port);
+    const gate = createTokenGate({ limit: 60, windowMs: 60_000, now: () => fake.calls.length * 40, waitMs: 0 });
+    const quotes = finnhubQuoteFacet({ auth: envAuth('k'), gate, base: BASE, now: () => NOW });
+    const batch = await quotes.quote(targets, fake.port);
     expect(fake.calls).toHaveLength(50);
     expect(batch.rows).toHaveLength(50);
     expect(batch.missing).toEqual([target('T50')]);

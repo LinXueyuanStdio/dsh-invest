@@ -1,7 +1,7 @@
 /** 新闻与舆情 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { dateParam, limitParam, symbolParam, textParam } from './factory.ts';
+import { requireRows, dateParam, limitParam, symbolParam, textParam } from './factory.ts';
 
 const DAY = 86_400_000;
 
@@ -35,7 +35,7 @@ const marketNews: JsonDatasetSpec = {
     category: textParam(params, 'category', { required: true, maxLength: 16 })!,
     ...(typeof params['minId'] === 'number' ? { minId: String(params['minId']) } : {}),
   }),
-  take: (body, params) => ({ rows: (Array.isArray(body) ? body : []).slice(0, limitParam(params, 50, 50)) }),
+  take: (body, params) => ({ rows: requireRows(body).slice(0, limitParam(params, 50, 50)) }),
 };
 
 const pressReleases: JsonDatasetSpec = {
@@ -49,7 +49,7 @@ const pressReleases: JsonDatasetSpec = {
     to: { type: 'string', description: '结束日期 YYYY-MM-DD' },
   },
   query: (params) => ({ symbol: symbolParam(params, 'stock'), ...windowOf(params, 90) }),
-  take: (body, params) => ({ rows: (Array.isArray(body) ? body : []).slice(0, limitParam(params, 50, 100)) }),
+  take: (body, params) => ({ rows: requireRows(body).slice(0, limitParam(params, 50, 100)) }),
 };
 
 const newsSentiment: JsonDatasetSpec = {
@@ -72,7 +72,7 @@ const newsroom: JsonDatasetSpec = {
     to: { type: 'string', description: '结束日期 YYYY-MM-DD' },
   },
   query: (params) => ({ symbol: symbolParam(params, 'stock'), ...windowOf(params, 90) }),
-  take: (body, params) => ({ rows: (Array.isArray(body) ? body : []).slice(0, limitParam(params, 50, 100)) }),
+  take: (body, params) => ({ rows: requireRows(body).slice(0, limitParam(params, 50, 100)) }),
 };
 
 const socialSentiment: JsonDatasetSpec = {

@@ -8,7 +8,8 @@
  * @module dsh-invest-provider-ths/host/datasets
  */
 
-import type { DatasetProvider, EgressPort } from 'dsh-invest';
+import { publicRequests, throttled } from './window.ts';
+import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import { thsLockupProvider } from './lockup.ts';
 import {
   DATASET_LIMIT_MAX,
@@ -405,32 +406,19 @@ export function hotListUrl(period: 'hour' | 'day'): string {
   return `${HOT_LIST_URL}?stock_type=a&type=${period}&list_type=normal`;
 }
 
-/**
- * 造 dataset 面。
- *
- * 只有一个 dataset；`minIntervalMs` 显式声明与核心地板一致（不声明也会被抬到
- * 同一值，声明出来是为了让 `/datasets` 的投影可读）。
- * @param options - 出站可注入（测试）。
- * @returns dataset 列表。
- */
 export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson']; readonly now?: () => number } = {}): readonly DatasetProvider[] {
-  /**
-   * 出站 + 状态码检查。
-   *
-   * 两个 dataset 共用一条：失败信息里的名字由调用方补，出站端口只在这里出现一次 ——
-   * 否则「有注入走注入、没注入走 ctx」这句话会被抄两遍，抄第二遍时总会漏一处。
-   */
+  const request = publicRequests(options.now ?? (() => Date.now()), options.fetch);
   const fetchBody = async (
-    ctx: { readonly port: EgressPort },
+    ctx: DatasetReadContext,
     url: string,
     what: string,
   ): Promise<unknown> => {
-    let response: { readonly status: number; readonly body: unknown };
+    let response;
     try {
-      response = options.fetch === undefined
-        ? await ctx.port.fetchJson(url, { headers: { 'user-agent': USER_AGENT } })
-        : await options.fetch(url, { headers: { 'user-agent': USER_AGENT } });
+      response = await request(ctx, url, { headers: { 'user-agent': USER_AGENT } });
     } catch (error) {
+      if (throttled(error)) throw new DatasetError('rate-limited', `${what}被限速。`);
+      ctx.signal?.throwIfAborted();
       throw new DatasetError('upstream-error', `${what}请求失败：${error instanceof Error ? error.message : String(error)}`);
     }
     if (response.status < 200 || response.status >= 300) {
@@ -542,14 +530,11 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
       let response: { readonly status: number; readonly body: unknown; readonly bytes?: Uint8Array };
       try {
         const init = { binary: true as const, headers: { 'user-agent': USER_AGENT } };
-        response = options.fetch === undefined
-          ? await ctx.port.fetchJson(url, init)
-          : await options.fetch(url, init);
+        response = await request(ctx, url, init);
       } catch (error) {
+        if (throttled(error)) throw new DatasetError('rate-limited', '同花顺强势股被限速。');
+        ctx.signal?.throwIfAborted();
         throw new DatasetError('upstream-error', `同花顺强势股请求失败：${error instanceof Error ? error.message : String(error)}`);
-      }
-      if (response.status === 429) {
-        throw new DatasetError('rate-limited', '同花顺强势股被限速（HTTP 429）。');
       }
       if (response.status < 200 || response.status >= 300) {
         throw new DatasetError('upstream-error', `同花顺强势股返回 HTTP ${response.status}。`);
@@ -566,5 +551,5 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
     },
   };
 
-  return [hotList, northbound, limitUp, hotReason, thsLockupProvider(options)];
+  return [hotList, northbound, limitUp, hotReason, thsLockupProvider(options, request)];
 }

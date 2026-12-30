@@ -134,6 +134,11 @@ export function symbolParam(params: Readonly<Record<string, unknown>>, kind: Sym
   return symbol;
 }
 
+export function requireRows(value: unknown): readonly unknown[] {
+  if (!Array.isArray(value)) throw new DatasetError('upstream-error', 'Finnhub 响应缺少预期的数组。');
+  return value;
+}
+
 /** 按序列化字节数裁行，最少留一行。 */
 export function fitRows<T>(rows: readonly T[], maxBytes = 480_000): readonly T[] {
   const out = [...rows];
@@ -194,6 +199,7 @@ export function createDatasets(
     ...(spec.maxBytes === undefined ? {} : { maxBytes: spec.maxBytes }),
     classifyError: classifyDatasetError,
     async read(ctx: DatasetReadContext) {
+      ctx.signal?.throwIfAborted();
       const symbol = spec.symbol === undefined ? undefined : symbolParam(ctx.params, spec.symbol);
       let payload: unknown;
       try {
@@ -202,16 +208,23 @@ export function createDatasets(
         payload = await callFinnhub({
           fetch: ctx.port.fetchJson,
           url: endpoint(spec.path, query, options.base),
-          auth: options.auth,
+          auth: { ...options.auth, workspaceRoot: ctx.workspace ?? options.auth.workspaceRoot },
+          signal: ctx.signal,
           ...(options.gate === undefined ? {} : { gate: options.gate }),
           ...(spec.method === undefined ? {} : { method: spec.method }),
           ...(body === undefined ? {} : { body }),
         });
       } catch (error) {
+        ctx.signal?.throwIfAborted();
         throw datasetErrorOf(error, spec.title.zh);
       }
+      ctx.signal?.throwIfAborted();
       let out: unknown;
       try {
+        const envelope = recordOf(payload);
+        if (!Array.isArray(payload) && (!envelope || envelope.error)) {
+          throw new DatasetError('upstream-error', `${spec.title.zh}：响应缺少有效数据。`);
+        }
         out = spec.take === undefined
           ? (Array.isArray(payload) ? { rows: payload } : payload)
           : spec.take(payload, ctx.params);

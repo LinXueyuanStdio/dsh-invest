@@ -84,7 +84,7 @@ export function finnhubQuoteFacet(options: {
           });
         } catch (error) {
           // 单只标的的 4xx/5xx 不该拖垮整批；Key 无效与限流会失败整批，那也是对的。
-          if (error instanceof FinnhubError && (error.code === 'unauthorized' || error.code === 'forbidden')) {
+          if (error instanceof FinnhubError && ['unauthorized', 'forbidden', 'rate-limited'].includes(error.code)) {
             throw error;
           }
           missing.push(target);

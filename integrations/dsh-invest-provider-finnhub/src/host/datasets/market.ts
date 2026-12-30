@@ -1,7 +1,8 @@
 /** 行情与标的 dataset：搜索、市场状态/假期、代码变更、外汇/加密目录。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { dateParam, limitParam, textParam } from './factory.ts';
+import { requireRows, dateParam, limitParam, textParam } from './factory.ts';
+import { recordOf } from '../parse.ts';
 import { exchangesOf, symbolRowsOf } from '../forex.ts';
 import { cryptoSymbolOf, forexSymbolOf } from '../symbol.ts';
 
@@ -25,7 +26,7 @@ const symbolSearch: JsonDatasetSpec = {
       : { exchange: textParam(params, 'exchange', { maxLength: 16 })! }),
   }),
   take: (body, params) => ({
-    rows: (Array.isArray(body) ? body : []).slice(0, limitParam(params, 20, 50)),
+    rows: requireRows(Array.isArray(body) ? body : recordOf(body)?.result).slice(0, limitParam(params, 20, 50)),
   }),
 };
 
@@ -92,7 +93,7 @@ const forexSymbols: JsonDatasetSpec = {
     const exchange = exchangeOf(params);
     const normalize = (raw: string): string | undefined =>
       forexSymbolOf(raw.includes(':') ? raw : `${exchange}:${raw}`);
-    return { exchange, rows: symbolRowsOf(body, normalize) };
+    return { exchange, rows: symbolRowsOf(requireRows(body), normalize) };
   },
 };
 
@@ -129,7 +130,7 @@ const cryptoSymbols: JsonDatasetSpec = {
     const exchange = exchangeOf(params);
     const normalize = (raw: string): string | undefined =>
       cryptoSymbolOf(raw.includes(':') ? raw : `${exchange}:${raw}`);
-    return { exchange, rows: symbolRowsOf(body, normalize).map((row) => ({ ...row, type: 'crypto' })) };
+    return { exchange, rows: symbolRowsOf(requireRows(body), normalize).map((row) => ({ ...row, type: 'crypto' })) };
   },
 };
 

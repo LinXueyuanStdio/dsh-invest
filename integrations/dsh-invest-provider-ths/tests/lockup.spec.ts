@@ -65,6 +65,18 @@ function port(handler: (url: string) => { status?: number; bytes?: Uint8Array })
 
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 
+it('读完第一页后取消时不再请求第二页', async () => {
+  const controller = new AbortController();
+  const egress = port(() => {
+    controller.abort();
+    return { bytes: bytesOf(PAGE1) };
+  });
+  await expect(thsLockupProvider().read({
+    params: { from: '2026-12-25' }, port: egress.port, signal: controller.signal,
+  })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(egress.calls).toHaveLength(1);
+});
+
 describe('ths lockup parse', () => {
   it('忽略脚本和样式，保留嵌套文本且只解码一次', () => {
     const html = PAGE1.replace('康希通信', '<b title="1 > 0">康希</b>&amp;lt;&nbsp;通信<script>0</script><style>b{}</style>');

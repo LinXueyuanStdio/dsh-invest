@@ -11,6 +11,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { InvestAction } from 'dsh-invest';
 import { resolveKey, type FinnhubAuthOptions } from './auth.ts';
+import type { TokenGate } from './gate.ts';
 import { endpoint } from './http.ts';
 
 /** 出站字节面的最小形状。 */
@@ -47,6 +48,7 @@ function resolveDir(cwd: string, dir: string): string {
  */
 export function finnhubDownloadAction(options: {
   readonly auth: FinnhubAuthOptions;
+  readonly gate?: TokenGate;
   readonly fetchBytes?: FetchBytesLike;
 }): InvestAction {
   return {
@@ -75,14 +77,15 @@ export function finnhubDownloadAction(options: {
       if (fetchBytes === undefined) {
         throw codedError('not-implemented', '这个部署没有提供出站字节面（ctx.invest.fetchBytes）。');
       }
-      const key = await resolveKey(options.auth);
+      const key = await resolveKey({ ...options.auth, workspaceRoot: cwd });
       if (key === undefined) throw codedError('data-unavailable', '缺少 FINNHUB_API_KEY。');
       let response: Awaited<ReturnType<FetchBytesLike>>;
       try {
-        response = await fetchBytes(
+        const send = () => fetchBytes(
           endpoint('/global-filings/download', { documentId }),
           { headers: { 'X-Finnhub-Token': key } },
         );
+        response = options.gate ? await options.gate.run(key, send) : await send();
       } catch (error) {
         throw codedError('data-unavailable', `公告下载失败：${error instanceof Error ? error.message : String(error)}`);
       }

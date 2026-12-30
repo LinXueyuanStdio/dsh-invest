@@ -1,7 +1,7 @@
 /** 财报、一致预期与日历 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { DatasetError, dateParam, fitRows, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
+import { requireRows, DatasetError, dateParam, fitRows, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf, textOf } from '../parse.ts';
 
 /** 财报惊喜的一行。 */
@@ -113,7 +113,7 @@ function forwardWindowOf(params: Readonly<Record<string, unknown>>, days: number
 
 function dataRows(body: unknown, limit: number): { rows: readonly unknown[] } {
   const data = recordOf(body)?.['data'];
-  return { rows: Array.isArray(data) ? data.slice(0, limit) : [] };
+  return { rows: requireRows(data).slice(0, limit) };
 }
 
 const financials: JsonDatasetSpec = {

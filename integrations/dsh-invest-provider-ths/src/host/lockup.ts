@@ -7,6 +7,7 @@
  * @module dsh-invest-provider-ths/host/lockup
  */
 
+import { publicRequests, throttled } from './window.ts';
 import { tableRows } from 'dsh-invest-html';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
@@ -110,8 +111,8 @@ export interface ThsLockupOptions {
 
 /** 取一页 GBK HTML。 */
 async function fetchPage(
-  ctx: { readonly port: EgressPort },
-  options: ThsLockupOptions,
+  ctx: DatasetReadContext,
+  request: ReturnType<typeof publicRequests>,
   page: number,
 ): Promise<string> {
   const init = {
@@ -123,14 +124,11 @@ async function fetchPage(
   };
   let response: { readonly status: number; readonly body?: unknown; readonly bytes?: Uint8Array };
   try {
-    response = options.fetch === undefined
-      ? await ctx.port.fetchJson(lockupPageUrl(page), init)
-      : await options.fetch(lockupPageUrl(page), init);
+    response = await request(ctx, lockupPageUrl(page), init);
   } catch (error) {
+    if (throttled(error)) throw new LockupError('rate-limited', '同花顺解禁被限速。');
+    ctx.signal?.throwIfAborted();
     throw new LockupError('upstream-error', `同花顺解禁请求失败：${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (response.status === 429) {
-    throw new LockupError('rate-limited', '同花顺解禁被限速（HTTP 429）。');
   }
   if (response.status < 200 || response.status >= 300) {
     throw new LockupError('upstream-error', `同花顺解禁返回 HTTP ${response.status}。`);
@@ -146,7 +144,10 @@ async function fetchPage(
  * @param options - 出站与时钟注入（测试）。
  * @returns dataset provider。
  */
-export function thsLockupProvider(options: ThsLockupOptions = {}): DatasetProvider {
+export function thsLockupProvider(
+  options: ThsLockupOptions = {},
+  request = publicRequests(options.now ?? (() => Date.now()), options.fetch),
+): DatasetProvider {
   return {
     id: LOCKUP_DATASET,
     title: { zh: '限售解禁（同花顺）', en: 'Lock-up expiry (THS)' },
@@ -191,7 +192,7 @@ export function thsLockupProvider(options: ThsLockupOptions = {}): DatasetProvid
       let totalPages = 1;
       let recognized = false;
       for (let page = 1; page <= Math.min(totalPages, MAX_PAGES); page += 1) {
-        const html = await fetchPage(ctx, options, page);
+        const html = await fetchPage(ctx, request, page);
         const parsed = parseThsLockupPage(html);
         if (parsed.rows.length > 0) recognized = true;
         if (page === 1) {

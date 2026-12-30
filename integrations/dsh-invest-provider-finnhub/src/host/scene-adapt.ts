@@ -38,7 +38,7 @@ export function finnhubEtfHoldingsOf(data: unknown): { rows: EtfHoldingSceneRow[
   const payload = (data ?? {}) as { readonly holdings?: unknown };
   const raw = payload.holdings;
   const rows: EtfHoldingSceneRow[] = [];
-  if (!Array.isArray(raw)) return { rows };
+  if (!Array.isArray(raw)) throw new Error('Finnhub 持仓响应缺少 holdings 数组。');
   for (const row of raw) {
     if (typeof row !== 'object' || row === null || Array.isArray(row)) continue;
     const one = row as Record<string, unknown>;
@@ -48,5 +48,6 @@ export function finnhubEtfHoldingsOf(data: unknown): { rows: EtfHoldingSceneRow[
     const weight = numberOf(one['percent']) ?? numberOf(one['weightPercent']) ?? numberOf(one['weight']);
     rows.push({ code, name, ...(weight === undefined ? {} : { weightPercent: weight }) });
   }
+  if (raw.length && !rows.length) throw new Error('Finnhub 持仓缺少可用代码或名称。');
   return { rows };
 }

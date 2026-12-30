@@ -1,7 +1,7 @@
 /** 股东、内部人与披露 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { DatasetError, dateParam, fitRows, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
+import { requireRows, DatasetError, dateParam, fitRows, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf, textOf } from '../parse.ts';
 
 /** 内部人交易的一行。 */
@@ -176,7 +176,7 @@ const filings: JsonDatasetSpec = {
       ...windowOf(params, 365),
     };
   },
-  take: (body, params) => ({ rows: fitRows((Array.isArray(body) ? body : []).slice(0, limitParam(params, 250, 250))) }),
+  take: (body, params) => ({ rows: fitRows(requireRows(body).slice(0, limitParam(params, 250, 250))) }),
 };
 
 const filingSentiment: JsonDatasetSpec = {
@@ -232,7 +232,7 @@ const globalFilingsSearch: JsonDatasetSpec = {
   }),
   take: (body) => {
     const filings = recordOf(body)?.['filings'];
-    return { rows: Array.isArray(filings) ? filings.slice(0, 50) : [] };
+    return { rows: requireRows(filings).slice(0, 50) };
   },
 };
 

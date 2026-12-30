@@ -38,6 +38,16 @@ describe('基金、指数与债券 dataset', () => {
     expect((payload as { holdings: unknown[] }).holdings).toHaveLength(500);
   });
 
+  it('持仓响应区分合法空表和畸形数据', async () => {
+    for (const id of ['finnhub:etf-holdings', 'finnhub:fund-holdings']) {
+      const read = (body: unknown) => byId(id).read(ctxOf({ ticker: 'SPY' }, portOf(() => ({ status: 200, body })).port));
+      await expect(read({ holdings: [] })).resolves.toEqual({ holdings: [] });
+      for (const bad of [null, {}, { holdings: {} }, { holdings: [null] }]) {
+        await expect(read(bad)).rejects.toMatchObject({ code: 'upstream-error' });
+      }
+    }
+  });
+
   it('ETF 与基金要求 symbol 或 isin', async () => {
     const fake = portOf(() => ({ status: 200, body: {} }));
     await expect(byId('finnhub:etf-profile').read(ctxOf({}, fake.port))).rejects.toMatchObject({ code: 'bad-args' });

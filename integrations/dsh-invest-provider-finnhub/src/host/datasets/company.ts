@@ -1,7 +1,7 @@
 /** 公司档案与基本面 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { DatasetError, dateParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
+import { requireRows, DatasetError, dateParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf, textOf } from '../parse.ts';
 
 /**
@@ -48,7 +48,7 @@ const companyMetrics: JsonDatasetSpec = {
 /** `{ data: [...] }` → rows。 */
 function dataRows(body: unknown): { rows: readonly unknown[] } {
   const data = recordOf(body)?.['data'];
-  return { rows: Array.isArray(data) ? data : [] };
+  return { rows: requireRows(data) };
 }
 
 /** 必填日期窗口。 */
