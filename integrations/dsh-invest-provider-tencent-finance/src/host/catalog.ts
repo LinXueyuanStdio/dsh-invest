@@ -300,7 +300,9 @@ async function fetchPage(
       }
       return parseCatalogPage(response.body, endpoint.defaultStockType);
     } catch (error) {
-      if (statusOf(error) === 429) throw error;
+      if (classifyTencentError(error) === 'rate-limited' || (error instanceof Error && error.name === 'AbortError')) {
+        throw error;
+      }
       failure = error;
     }
   }
@@ -439,13 +441,13 @@ export function venueSymbolOf(instrument: TencentInstrument): VenueSymbol {
 /**
  * 把任意错误折成腾讯的分类。
  *
- * 只用于 `Venue` 的 SDK 面:`429` 是限速,其余都留给宿主的 upstream-error。
+ * 目录与 Venue 共用：HTTP 429 和宿主出站闸门都算限速。
  * @param error - 任意异常。
  * @returns 核心认识的错误码,或 undefined(按 upstream-error)。
  */
 export function classifyTencentError(error: unknown): 'rate-limited' | 'upstream-error' | undefined {
   const status = statusOf(error);
-  if (status === 429) return 'rate-limited';
+  if (status === 429 || recordOf(error)?.['code'] === 'rate-limited') return 'rate-limited';
   if (status !== undefined && status >= 500) return 'upstream-error';
   if (error instanceof Error && /超时|timeout|ECONN|ENOTFOUND|EAI_AGAIN|fetch failed/i.test(error.message)) {
     return 'upstream-error';

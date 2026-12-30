@@ -222,6 +222,20 @@ describe('fetchCatalog', () => {
     expect(new Set(started.slice(1))).toEqual(new Set([2, 4]));
   });
 
+  it.each([
+    Object.assign(new Error('gate'), { code: 'rate-limited' }),
+    new DOMException('cancelled', 'AbortError'),
+  ])('ETF 目录续页收到 $name 不再重试被拒绝或取消的端口', async error => {
+    const offsets: number[] = [];
+    await expect(fetchEtfCatalog(async url => {
+      const offset = Number(new URL(url).searchParams.get('offset'));
+      offsets.push(offset);
+      if (offset > 0) throw error;
+      return { status: 200, body: page([row('sz159915', '创业板ETF', 'ETF')], 2) };
+    }, { pageSize: 1 })).rejects.toBe(error);
+    expect(offsets).toEqual([0, 1]);
+  });
+
   it('HTTP 429 / 5xx 折成带 status 的错误', async () => {
     await expect(fetchCatalog(async () => ({ status: 429, body: page([]) })))
       .rejects.toSatisfy((error: unknown) => statusOf(error) === 429);
