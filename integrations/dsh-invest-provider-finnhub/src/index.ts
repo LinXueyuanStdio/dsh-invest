@@ -13,7 +13,7 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { readPlan, type ConfigInput } from './config.ts';
-import type { FinnhubAuthOptions } from './host/auth.ts';
+import { resolveKey, type FinnhubAuthOptions } from './host/auth.ts';
 import { finnhubDatasets } from './host/datasets/index.ts';
 import { finnhubEtfHoldingsOf } from './host/scene-adapt.ts';
 import { finnhubDownloadAction } from './host/actions.ts';
@@ -95,7 +95,9 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
         sceneVersion: 1,
         source: 'finnhub:etf-holdings',
         plugin: PLUGIN_NAME,
-        // available 没有 workspace，凭据由读取入口按工作区核实。
+        // 旧核心无参调用时不知道工作区，保留候选，由读取入口核实。
+        available: async (context?: { readonly workspace?: string }) => context === undefined
+          || (await resolveKey({ ...auth, workspaceRoot: context.workspace })) !== undefined,
         supports: ({ params }) => {
           if (typeof params !== 'object' || params === null) return false;
           const record = params as { readonly market?: unknown; readonly ticker?: unknown };

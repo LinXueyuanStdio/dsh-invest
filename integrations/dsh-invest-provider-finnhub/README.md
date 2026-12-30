@@ -43,6 +43,9 @@ Finnhub 的美股、外汇与加密数据面：3 个 venue、107 个 dataset、1
 持仓查询（如 `finnhub:etf-holdings` 传 `{"ticker":"SPY"}`）要求 `holdings` 数组，
 空数组表示没有记录。缺少数组或上游返回错误对象时报告失败。美股 ETF 详情通过
 `instrument:etf-holdings` 读取，非空列表必须有可映射的代码和名称。
+选源时按当前工作区和启动环境检查 Key。未配置时跳过该候选。旧核心无参探测时保留候选，
+由实际读取按工作区核实，缺少 Key 返回 `unconfigured`，不会发出请求。
+
 各接口在投影前校验响应容器、行标识或时间序列列长。原始对象保留扩展字段，数组装入 `rows`。
 预期列表允许空数组，时间序列按 `no_data` 处理无数据。缺容器、行结构异常或返回错误对象时报告
 `upstream-error`。逐笔按列对齐后转为行，新闻稿和新闻室分别读取 `majorDevelopment` 和 `data`。

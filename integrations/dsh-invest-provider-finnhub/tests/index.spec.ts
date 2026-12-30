@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DatasetProvider, ProviderConfigBackend, SceneBinding, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
@@ -61,6 +61,8 @@ function harness(withDatasets = true): Harness {
 }
 
 describe('插件入口', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it('注册行情、dataset 与配置后端，归属都是本包', () => {
     const h = harness();
     expect(name).toBe('dsh-invest-provider-finnhub');
@@ -91,7 +93,7 @@ describe('插件入口', () => {
     const binding = h.bindings.find(b => b.scene === 'instrument:etf-holdings')!;
     const provider = h.datasets[0]!.find(d => d.id === binding.source)!;
     const params = { ticker: 'SPY', market: 'us' };
-    expect(await (binding.available?.() ?? true)).toBe(true);
+    expect(await binding.available?.()).toBe(true);
     expect(await binding.supports?.({ params, workspace: 'ETF' })).toBe(true);
     const data = await provider.read({
       workspace: 'ETF', params, signal: new AbortController().signal,
@@ -101,6 +103,25 @@ describe('插件入口', () => {
       } },
     });
     expect(binding.adapt?.(data)).toEqual({ rows: [{ code: 'AAPL', name: 'Apple' }] });
+  });
+
+  it('ETF 凭据按工作区隔离，缺失时不出站，配置变化后重新判断', async () => {
+    vi.stubEnv('FINNHUB_API_KEY', undefined);
+    const h = harness();
+    const binding = h.bindings.find(b => b.scene === 'instrument:etf-holdings')!;
+    const available: (context?: { workspace?: string }) => boolean | Promise<boolean> = binding.available!;
+    expect(await available({ workspace: 'ETF' })).toBe(true);
+    expect(await available({ workspace: 'empty' })).toBe(false);
+    expect(await available({})).toBe(false);
+    expect(await available()).toBe(true);
+    const provider = h.datasets[0]!.find(d => d.id === binding.source)!;
+    const fetchJson = vi.fn();
+    await expect(provider.read({
+      workspace: 'empty', params: { ticker: 'SPY' }, signal: new AbortController().signal, port: { fetchJson },
+    })).rejects.toMatchObject({ code: 'unconfigured' });
+    expect(fetchJson).not.toHaveBeenCalled();
+    vi.stubEnv('FINNHUB_API_KEY', 'fallback');
+    expect(await available({ workspace: 'empty' })).toBe(true);
   });
 
   it('宿主没有 provideDatasets 时不拖垮行情注册', () => {
