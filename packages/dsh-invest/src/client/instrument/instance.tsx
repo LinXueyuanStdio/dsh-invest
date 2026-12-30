@@ -24,7 +24,6 @@ import {
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import { observePanelVisibility } from '../panel-visibility.ts';
 import { copy, detailIdentityOf } from '../detail-model.ts';
@@ -144,8 +143,6 @@ export function createInstrumentDetailInstance(
   const View: ComponentType<{ readonly className?: string }> = memo(function InstrumentDetailView({ className }): ReactNode {
     const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
     const locale = useSyncExternalStore(deps.subscribeLocale ?? EMPTY_SUBSCRIBE, deps.locale);
-    const dialogRef = useRef<HTMLDivElement | null>(null);
-    useModalLayer(dialogRef, options.modal === true && state.visible, () => { controller.back(); });
 
     useEffect(() => {
       if (options.visibilityRoot === undefined) return undefined;
@@ -545,10 +542,8 @@ export function createInstrumentDetailInstance(
     }
 
     return createElement('div', {
-      ref: dialogRef,
       className: className === undefined ? 'dsh-invest-instrument-dialog' : `dsh-invest-instrument-dialog ${className}`,
       'data-testid': 'instrument-detail-dialog',
-      ...(options.modal === true ? { role: 'dialog', 'aria-modal': 'true' } : {}),
       onPointerDown: () => { controller.focus(); },
       onFocusCapture: () => { controller.focus(); },
     },

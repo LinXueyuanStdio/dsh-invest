@@ -737,6 +737,9 @@ export function GridTable(props: GridTableProps): ReactElement {
       },
     }),
     onKeyDown: (event) => {
+      // Delete 由自选确认弹窗处理。仅 preventDefault 仍会触发 Glide 的 deleteRange，
+      // 它会在下一帧把焦点从「取消」抢回 canvas。
+      if (event.key === 'Delete') event.cancel();
       const item = selectedRow >= 0 ? props.rows[selectedRow] : undefined;
       props.onKeyDown?.(event as unknown as KeyboardEvent, item as WatchlistItem | undefined);
     },

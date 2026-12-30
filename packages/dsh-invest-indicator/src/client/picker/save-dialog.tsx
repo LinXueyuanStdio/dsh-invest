@@ -4,6 +4,7 @@
  * @module dsh-invest-indicator/client/picker/save-dialog
  */
 
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useState, type ReactElement } from 'react';
 import type { Translate } from '../i18n.ts';
 import { CloseIcon } from './icons.tsx';
@@ -49,36 +50,35 @@ export function SaveScriptDialog({ t, close, save, initial, editing = false }: S
     }
   };
 
+  const heading = editing ? t('indicatorPicker.mine.editTitle') : t('indicatorPicker.mine.saveTitle');
   return (
-    <div className="dsh-invest-source-backdrop">
-      <div className="dsh-invest-source-dialog" role="dialog" aria-modal="true" aria-label={t('indicatorPicker.mine.saveTitle')}>
-        <div className="dsh-invest-source-head">
-          <h2>{editing ? t('indicatorPicker.mine.editTitle') : t('indicatorPicker.mine.saveTitle')}</h2>
-          <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}><CloseIcon size={16} /></button>
-        </div>
-        <form className="dsh-invest-source-body dsh-invest-source-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-          <label className="dsh-invest-source-field">
-            <span>{t('indicatorPicker.save.name')} <em>*</em></span>
-            <input value={title} onChange={(event) => setTitle(event.target.value)} autoFocus />
-          </label>
-          <div className="dsh-invest-source-field">
-            <span>{t('indicatorPicker.save.scope')}</span>
-            <div className="dsh-invest-source-transport" role="tablist">
-              <button type="button" role="tab" aria-selected={scope === 'global'} className={scope === 'global' ? 'is-active' : ''} onClick={() => setScope('global')}>{t('indicatorPicker.save.global')}</button>
-              <button type="button" role="tab" aria-selected={scope === 'workspace'} className={scope === 'workspace' ? 'is-active' : ''} onClick={() => setScope('workspace')}>{t('indicatorPicker.save.workspace')}</button>
-            </div>
-          </div>
-          <label className="dsh-invest-source-field">
-            <span>{t('indicatorPicker.save.code')} <em>*</em></span>
-            <textarea className="dsh-invest-indicator-save-code" value={pine} onChange={(event) => setPine(event.target.value)} spellCheck={false} />
-          </label>
-          {error === undefined ? null : <p className="dsh-invest-source-error-text" role="alert">{error}</p>}
-          <div className="dsh-invest-source-actions">
-            <button type="button" className="is-ghost" onClick={close}>{t('indicatorPicker.cancel')}</button>
-            <button type="submit" disabled={busy || title.trim() === '' || pine.trim() === ''}>{busy ? t('indicatorPicker.adding') : t('indicatorPicker.save.submit')}</button>
-          </div>
-        </form>
+    <Modal open headless className="dsh-invest-source-dialog" title={heading} onClose={close}>
+      <div className="dsh-invest-source-head">
+        <h2>{heading}</h2>
+        <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}><CloseIcon size={16} /></button>
       </div>
-    </div>
+      <form className="dsh-invest-source-body dsh-invest-source-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        <label className="dsh-invest-source-field">
+          <span>{t('indicatorPicker.save.name')} <em>*</em></span>
+          <input value={title} onChange={(event) => setTitle(event.target.value)} data-modal-autofocus />
+        </label>
+        <div className="dsh-invest-source-field">
+          <span>{t('indicatorPicker.save.scope')}</span>
+          <div className="dsh-invest-source-transport" role="tablist">
+            <button type="button" role="tab" aria-selected={scope === 'global'} className={scope === 'global' ? 'is-active' : ''} onClick={() => setScope('global')}>{t('indicatorPicker.save.global')}</button>
+            <button type="button" role="tab" aria-selected={scope === 'workspace'} className={scope === 'workspace' ? 'is-active' : ''} onClick={() => setScope('workspace')}>{t('indicatorPicker.save.workspace')}</button>
+          </div>
+        </div>
+        <label className="dsh-invest-source-field">
+          <span>{t('indicatorPicker.save.code')} <em>*</em></span>
+          <textarea className="dsh-invest-indicator-save-code" value={pine} onChange={(event) => setPine(event.target.value)} spellCheck={false} />
+        </label>
+        {error === undefined ? null : <p className="dsh-invest-source-error-text" role="alert">{error}</p>}
+        <div className="dsh-invest-source-actions">
+          <button type="button" className="is-ghost" onClick={close}>{t('indicatorPicker.cancel')}</button>
+          <button type="submit" disabled={busy || title.trim() === '' || pine.trim() === ''}>{busy ? t('indicatorPicker.adding') : t('indicatorPicker.save.submit')}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }

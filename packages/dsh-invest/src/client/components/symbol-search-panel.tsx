@@ -22,7 +22,7 @@ import {
   type UIEvent,
 } from 'react';
 import { ArrowLeft, ChevronDown, Search, Star } from 'lucide-react';
-import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
@@ -983,20 +983,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   }, []);
 
   useEffect(() => {
-    // 面板模式的 Esc 归页面栈;弹窗模式自己关。
-    if (panel) return undefined;
-    inputRef.current?.focus();
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      // 弹窗自己吃掉 Esc，页面栈看到 defaultPrevented 就不会把整页也退了。
-      event.preventDefault();
-      props.onClose();
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => { document.removeEventListener('keydown', onKey, true); };
-  }, [panel, props.onClose]);
-
-  useEffect(() => {
     if (!panel) return undefined;
     // 触屏不自动聚焦(避免键盘弹出);桌面面板仍把焦点放进搜索框。
     const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -1789,34 +1775,29 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     props.onPick?.(entry);
   }, [props.onPick]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      // Esc 由上面的弹窗监听处理;面板模式归页面栈,这里不重复关。
-      if (event.key === 'Escape') return;
-      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') return;
-      event.preventDefault();
-      const index = focusedSymbol === undefined
-        ? -1
-        : filtered.findIndex((symbol) => symbol.base === focusedSymbol.base);
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        if (filtered.length === 0) return;
-        const delta = event.key === 'ArrowDown' ? 1 : -1;
-        const next = (index + delta + filtered.length) % filtered.length;
-        keyScrollRef.current = true;
-        setFocused(filtered[next]!.base);
-        return;
-      }
-      if (focusedSymbol === undefined) return;
-      if (pick) {
-        const primary = primaryOf(focusedSymbol);
-        if (primary !== undefined) pickEntry(primary);
-      } else {
-        toggleSymbol(focusedSymbol);
-      }
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => { document.removeEventListener('keydown', onKey, true); };
-  }, [filtered, focusedSymbol, panel, pick, pickEntry, props.onClose, selected]);
+  const onSearchKey = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') return;
+    event.preventDefault();
+    const index = focusedSymbol === undefined
+      ? -1
+      : filtered.findIndex((symbol) => symbol.base === focusedSymbol.base);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (filtered.length === 0) return;
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      const next = (index + delta + filtered.length) % filtered.length;
+      keyScrollRef.current = true;
+      setFocused(filtered[next]!.base);
+      return;
+    }
+    if (focusedSymbol === undefined) return;
+    if (pick) {
+      const primary = primaryOf(focusedSymbol);
+      if (primary !== undefined) pickEntry(primary);
+    } else {
+      toggleSymbol(focusedSymbol);
+    }
+  };
 
   const count = selected.size;
   /** 空态的重试:既重读源列表,也重读目录。 */
@@ -2040,8 +2021,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const dialog = (
       <div
         className={`dsh-invest-watchlist-adddialog${panel ? ' is-panel' : ''}`}
-        {...(panel ? { role: 'region' } : { role: 'dialog', 'aria-modal': true })}
-        aria-label={t(pick ? 'pick.title' : 'add.title')}
+        {...(panel ? { role: 'region', 'aria-label': t(pick ? 'pick.title' : 'add.title') } : {})}
         data-testid="batch-dialog"
       >
         <header className="dsh-invest-watchlist-add-search">
@@ -2061,7 +2041,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
           )}
           <input
             ref={inputRef}
+            data-modal-autofocus={panel ? undefined : true}
             data-testid="batch-input"
+            onKeyDown={onSearchKey}
             value={query}
             placeholder={t('add.searchPlaceholder')}
             aria-label={t('add.searchPlaceholder')}
@@ -2095,7 +2077,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
               onKeyDown={(event) => {
                 if (event.key !== 'Enter') return;
                 event.preventDefault();
-                // 弹窗的全局键处理也听 Enter:不拦住会把焦点里的标的也选上。
                 event.stopPropagation();
                 void addManual();
               }}
@@ -2379,11 +2360,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   );
   if (panel) return dialog;
   return (
-    <div
-      className="dsh-invest-watchlist-add-backdrop"
-      onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose(); }}
-    >
+    <Modal open headless title={t(pick ? 'pick.title' : 'add.title')} className="dsh-invest-search-modal" onClose={props.onClose}>
       {dialog}
-    </div>
+    </Modal>
   );
 }

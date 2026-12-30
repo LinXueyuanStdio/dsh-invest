@@ -35,3 +35,5 @@ export function Menu({ open, items, selectedId, onSelect, anchor }: {
         }, item.label)))
       : null);
 }
+
+export { Modal } from '../../../../dsh-invest/tests/client/helpers/primitives-stub.tsx';

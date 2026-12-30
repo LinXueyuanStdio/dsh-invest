@@ -353,8 +353,8 @@ describe('InvestApp：偏好合并、隐藏当前页与保存', () => {
     const chartButton = buttons(view)[0]!;
     chartButton.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await flush(() => { /* 打开弹层 */ });
-    expect(view.query('.dsh-invest-nav-editor-sheet')).not.toBeNull();
-    const rows = [...view.queryAll('.dsh-invest-nav-editor-row')] as HTMLElement[];
+    expect(document.querySelector('.dsh-invest-nav-editor-sheet')).not.toBeNull();
+    const rows = [...document.querySelectorAll('.dsh-invest-nav-editor-row')] as HTMLElement[];
     expect(rows.map((row) => row.getAttribute('data-nav-id'))).toEqual(['chart', 'watchlist', 'strategy']);
     expect(rows[0]?.textContent).toContain('CHART');
     expect(rows[0]?.textContent).toContain('K 线图');
@@ -365,7 +365,7 @@ describe('InvestApp：偏好合并、隐藏当前页与保存', () => {
     await flush(() => { toggle.click(); });
     expect(toggle.checked).toBe(false);
 
-    const save = view.query('.dsh-invest-nav-editor-save') as HTMLButtonElement;
+    const save = document.querySelector('.dsh-invest-nav-editor-save') as HTMLButtonElement;
     expect(save.disabled).toBe(false);
     await flush(async () => {
       save.click();
@@ -380,7 +380,7 @@ describe('InvestApp：偏好合并、隐藏当前页与保存', () => {
       ['watchlist', 1, true],
       ['strategy', 2, true],
     ]);
-    expect(view.query('.dsh-invest-nav-editor-sheet')).toBeNull();
+    expect(document.querySelector('.dsh-invest-nav-editor-sheet')).toBeNull();
     expect(buttons(view).map((one) => one.getAttribute('data-nav-id'))).toEqual(['watchlist', 'strategy']);
     view.unmount();
   });

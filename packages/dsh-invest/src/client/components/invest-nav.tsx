@@ -1044,6 +1044,7 @@ export function InvestApp({
     createElement('div', { className: 'dsh-invest-app-body' }, children),
     editorOpen
       ? createElement(NavEditor, {
+          narrow: layout === 'bottom',
           rows: editorRows,
           t,
           saving,

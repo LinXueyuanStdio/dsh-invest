@@ -103,17 +103,19 @@ describe('InstrumentDetailOverlay', () => {
     view.unmount();
   });
 
-  test('创建后常驻；close 只加 hidden，View 还在', async () => {
+  test('关闭后移出文档，重新打开复用同一 View', async () => {
     const { face, setInstance, setVisible } = setup();
     const view = mount(createElement(InstrumentDetailOverlay, { face }));
     await flush(() => { setInstance(fakeInstance()); });
-    expect(view.query('[data-testid="instrument-detail-overlay"]')?.hasAttribute('hidden')).toBe(true);
+    const detail = () => document.querySelector('[role="dialog"] [data-testid="fake-detail"]');
+    expect(detail()).toBeNull();
     await flush(() => { setVisible(true); });
-    expect(view.query('[data-testid="instrument-detail-overlay"]')?.hasAttribute('hidden')).toBe(false);
-    expect(view.query('[data-testid="fake-detail"]')).not.toBeNull();
+    const first = detail();
+    expect(first).not.toBeNull();
     await flush(() => { setVisible(false); });
-    expect(view.query('[data-testid="instrument-detail-overlay"]')?.hasAttribute('hidden')).toBe(true);
-    expect(view.query('[data-testid="fake-detail"]')).not.toBeNull();
+    expect(first?.isConnected).toBe(false);
+    await flush(() => { setVisible(true); });
+    expect(detail()).toBe(first);
     view.unmount();
   });
 });

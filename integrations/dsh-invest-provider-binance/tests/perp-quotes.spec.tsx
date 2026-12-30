@@ -58,6 +58,35 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it('订单类型帮助通过宿主弹窗打开，Escape 取消，选择后更新下单类型', () => {
+  mount();
+  const info = container.querySelector<HTMLButtonElement>('.dsh-invest-binance-perp-type-info')!;
+  const dialog = () => document.querySelector('[role="dialog"][aria-modal="true"]');
+  act(() => info.click());
+  expect(dialog()?.querySelector('[data-ticket-type-choice="limit"]')?.getAttribute('aria-pressed')).toBe('true');
+  act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+  expect(dialog()).toBeNull();
+  act(() => info.click());
+  act(() => dialog()!.querySelector<HTMLButtonElement>('[data-ticket-type-choice="market"]')!.click());
+  expect(dialog()).toBeNull();
+  expect(container.querySelector('[data-ticket-type]')?.getAttribute('data-ticket-type')).toBe('market');
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('止盈触发价选择只更新选中的来源，关闭弹窗后保留草稿', () => {
+  mount();
+  act(() => container.querySelector<HTMLInputElement>('[data-ticket-tpsl-toggle]')!.click());
+  const source = (key: string) => container.querySelector<HTMLButtonElement>('[data-ticket-source="' + key + '"]')!;
+  const stop = source('stopLossSource').textContent;
+  const take = source('takeProfitSource').textContent;
+  act(() => source('takeProfitSource').click());
+  act(() => document.querySelector<HTMLButtonElement>('[role="dialog"] [data-ticket-source-choice="mark"]')!.click());
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(source('takeProfitSource').textContent).not.toBe(take);
+  expect(source('stopLossSource').textContent).toBe(stop);
+  expect(submit).not.toHaveBeenCalled();
+});
+
 function depth(timestamp = Date.now()) {
   book([{ side: 'ask', price: '47935.1', qty: '1', timestamp }, { side: 'bid', price: '47934.9', qty: '1', timestamp }]);
 }

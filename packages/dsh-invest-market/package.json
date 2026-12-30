@@ -84,11 +84,13 @@
     "build:types": "node scripts/build-types.mjs"
   },
   "peerDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.1",
     "dsh-invest": "workspace:^",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -103,5 +105,10 @@
   },
   "dependencies": {
     "lucide-react": "^1.94.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-client-ui-primitives": {
+      "optional": true
+    }
   }
 }

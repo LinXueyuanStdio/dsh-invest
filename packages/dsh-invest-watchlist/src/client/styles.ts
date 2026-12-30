@@ -30,6 +30,7 @@ const CSS = `
 .dsh-invest-watchlist-chunk,
 .dsh-invest-watchlist-dynamic,
 .dsh-invest-watchlist-dynamic-page,
+.dsh-invest-watchlist-confirm-box,
 .dsh-invest-watchlist-manager-modal,
 .dsh-invest-watchlist-share-modal,
 .dsh-invest-watchlist-group-dialog {
@@ -983,28 +984,11 @@ const CSS = `
   font-variant-numeric: tabular-nums;
 }
 
-/*
- * 移除确认:覆盖在面板内的一块半透明幕布 + 一个小弹层。根是 position: relative,
- * 所以 absolute 就够 —— 不用 fixed(容器查询的根会变成 fixed 的包含块)。
- */
-.dsh-invest-watchlist-confirm {
-  position: absolute;
-  inset: 0;
-  z-index: 70;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px;
-  background: rgba(0, 0, 0, 0.32);
-}
-
-.dsh-invest-watchlist-confirm-box {
-  width: min(280px, 100%);
-  padding: 12px;
-  background: var(--wl-bg-soft);
-  border: 1px solid var(--wl-border);
-  border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+.dsh-invest-watchlist-confirm-box.dsh-invest-watchlist-confirm-box {
+  width: min(340px, 100%);
+  max-height: 100%;
+  padding: 18px;
+  overflow: auto;
 }
 
 .dsh-invest-watchlist-confirm-title {

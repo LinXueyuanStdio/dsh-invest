@@ -37,12 +37,18 @@ test.describe('US-2 管理自选', () => {
     const confirm = page.getByTestId('confirm-overlay');
     await expect(confirm).toBeVisible();
     await expect(confirm).toContainText('BTCUSDT');
+    await expect(page.getByRole('dialog').filter({ has: confirm })).toHaveAttribute('aria-modal', 'true');
+    await expect(confirm.getByTestId('confirm-cancel')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(confirm.getByTestId('confirm-accept')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirm.getByTestId('confirm-cancel')).toBeFocused();
     await confirm.getByTestId('confirm-cancel').click();
     await expect(gridRows(page)).toHaveCount(1);
 
     await page.keyboard.press('Delete');
     await expect(confirm).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath('us2-remove-confirm.png') });
+    await page.screenshot({ path: testInfo.outputPath('us2-remove-confirm.png'), animations: 'disabled' });
     await confirm.getByTestId('confirm-accept').click();
     await expect(gridRows(page)).toHaveCount(0);
     await expect(panel).toContainText(/自选为空|watchlist is empty/i);

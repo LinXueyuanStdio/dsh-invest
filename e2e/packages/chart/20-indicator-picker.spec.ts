@@ -109,7 +109,7 @@ test.describe('US 指标选择器', () => {
 
     // 「我的」：从新建弹窗保存一条全局脚本，列表能读出、详情能删除。
     await dialog.locator('.dsh-invest-indicator-manage-trigger').click();
-    const saveDialog = dialog.locator('.dsh-invest-source-dialog');
+    const saveDialog = page.locator('.dsh-invest-source-dialog');
     await expect(saveDialog).toBeVisible({ timeout: 10_000 });
     await saveDialog.locator('input').fill('E2E 我的 EMA');
     await saveDialog.locator('textarea').fill('//@version=6\nindicator("E2E")\nplot(ta.ema(close, 20))');
@@ -136,11 +136,11 @@ test.describe('US 指标选择器', () => {
 
     await dialog.getByRole('tab', { name: /热门|Popular/ }).click();
     await dialog.locator('.dsh-invest-indicator-manage-trigger').click();
-    const source = dialog.locator('.dsh-invest-source-dialog');
+    const source = page.locator('.dsh-invest-source-dialog');
     await expect(source).toBeVisible({ timeout: 10_000 });
     await expect(source).toContainText(/官方指标库|Official indicators/);
     await expect(source).toContainText(/第三方 Pine|Third-party Pine/);
-    await page.screenshot({ path: testInfo.outputPath('indicator-sources.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('indicator-sources.png'), animations: 'disabled', fullPage: true });
     await source.locator('[aria-label="检查更新"], [aria-label="Check for updates"]').first().click();
     const preview = source.locator('.dsh-invest-source-preview');
     await expect(preview).toBeVisible({ timeout: 20_000 });
@@ -178,9 +178,10 @@ test.describe('US 指标选择器', () => {
 
     const thirdRow = dialog.locator('.dsh-invest-indicator-row').first();
     await thirdRow.locator('.dsh-invest-indicator-add').click();
-    await expect(dialog).toContainText(/添加第三方指标|Add third-party indicator/, { timeout: 10_000 });
-    await page.screenshot({ path: testInfo.outputPath('indicator-confirm.png'), fullPage: true });
-    await dialog.getByRole('button', { name: /信任并添加|Trust and add/ }).click();
+    const confirm = page.getByRole('dialog', { name: /添加第三方指标|Add third-party indicator/ });
+    await expect(confirm).toContainText(/添加第三方指标|Add third-party indicator/, { timeout: 10_000 });
+    await page.screenshot({ path: testInfo.outputPath('indicator-confirm.png'), animations: 'disabled', fullPage: true });
+    await confirm.getByRole('button', { name: /信任并添加|Trust and add/ }).click();
     await expect.poll(countOf, { timeout: 20_000 }).toBe(before + 1);
     await dialog.getByRole('button', { name: /代码编辑器|[Cc]ode editor/ }).click();
     await expect(page.locator('[data-testid="pine-panel"]')).toBeVisible({ timeout: 20_000 });
@@ -232,7 +233,7 @@ test.describe('US 指标选择器', () => {
     const dialog = page.locator('.dsh-invest-indicator-dialog');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog.getByRole('tab')).toHaveCount(5);
-    await page.screenshot({ path: testInfo.outputPath('indicator-tablet.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('indicator-tablet.png'), animations: 'disabled', fullPage: true });
     await dialog.locator('.dsh-invest-indicator-close').click();
     await page.setViewportSize({ width: 844, height: 390 });
     await page.waitForTimeout(300);
@@ -300,6 +301,6 @@ test.describe('深色主题', () => {
     const dialog = page.locator('.dsh-invest-indicator-dialog');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog.getByRole('tab')).toHaveCount(5);
-    await page.screenshot({ path: testInfo.outputPath('indicator-dark.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('indicator-dark.png'), animations: 'disabled', fullPage: true });
   });
 });

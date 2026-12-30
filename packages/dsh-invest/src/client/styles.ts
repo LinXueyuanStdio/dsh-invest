@@ -890,41 +890,21 @@ const CSS = `
   background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
 }
 
-/* ---------- 自定义导航弹层（底部 bottom sheet / 左侧 left sheet） ---------- */
+/* ---------- 自定义导航 ---------- */
 
-.dsh-invest-nav-editor-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 80;
-  /* sheet 的滑入 transform 会伸到 app 外；裁在这里，别让祖先长出滚动条。 */
-  overflow: hidden;
-}
-
-.dsh-invest-nav-editor-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background: rgba(17, 20, 26, 0.32);
-  animation: dsh-invest-scrim-in 160ms ease-out both;
+.dsh-invest-nav-editor-modal.dsh-invest-nav-editor-modal {
+  width: min(480px, 100%);
+  height: min(640px, 100%);
+  padding: 0;
 }
 
 .dsh-invest-nav-editor-sheet {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 1;
   display: flex;
   flex-direction: column;
-  width: min(380px, 88%);
-  box-sizing: border-box;
-  border-right: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
-  border-radius: 0 14px 14px 0;
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  box-shadow: var(--dsw-shadow-l, 0 12px 32px rgba(0, 0, 0, 0.28));
+  height: 100%;
+  min-height: 0;
   color: var(--dsw-alias-label-primary, inherit);
-  /* both:第一帧就停在 from,避免「先画在终点再滑入」的一帧闪烁。 */
-  animation: dsh-invest-sheet-left-in 200ms cubic-bezier(0.22, 0.8, 0.3, 1) both;
+  background: var(--dsw-alias-bg-layer-1, #fff);
 }
 
 .dsh-invest-nav-editor-head {
@@ -1131,56 +1111,6 @@ const CSS = `
 .dsh-invest-nav-editor-cancel:focus-visible,
 .dsh-invest-nav-editor-save:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
-}
-
-/*
- * 窄档：从底部往上出现。父元素上的 data-layout 是同一套测量结果，
- * 这里只换几何与 keyframes —— 不按宽度分支渲染，也不 remount 列表。
- */
-.dsh-invest-app[data-layout="bottom"] .dsh-invest-nav-editor-sheet {
-  top: auto;
-  right: 0;
-  width: auto;
-  max-height: min(78%, 560px);
-  border-right: 0;
-  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
-  border-radius: 14px 14px 0 0;
-  animation-name: dsh-invest-sheet-up-in;
-  animation-fill-mode: both;
-}
-
-@keyframes dsh-invest-sheet-left-in {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
-@keyframes dsh-invest-sheet-up-in {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: translateY(0);
-  }
-}
-
-@keyframes dsh-invest-scrim-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dsh-invest-nav-editor-scrim,
-  .dsh-invest-nav-editor-sheet {
-    animation: none;
-  }
 }
 
 @media (pointer: coarse) {
@@ -3207,16 +3137,20 @@ const CSS = `
   gap: 10px;
 }
 
-/* 设置弹窗挂在图表宿主上，令牌来自 Vela 主题；表单本身复用面板控件。 */
-.dsh-invest-overlay-dialog .vela-dialog-body {
-  width: 380px;
-  max-width: 100%;
+.dsh-invest-overlay-dialog.dsh-invest-overlay-dialog {
+  width: min(480px, 100%);
+  max-height: 100%;
 }
 
-.dsh-invest-overlay-dialog .vela-dialog-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dsh-invest-overlay-content {
+  min-height: 0;
+  overflow: auto;
+}
+
+.dsh-invest-overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .dsh-invest-overlay-dialog .dsh-invest-ext-overlay-field {
@@ -14225,31 +14159,6 @@ const CSS = `
     margin-left: 0;
   }
 }
-.dsh-invest-risk-rule-missing {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--dsw-alias-bg-mask-1, rgba(0, 0, 0, 0.24));
-}
-
-.dsh-invest-risk-rule-missing-card {
-  width: min(420px, calc(100vw - 32px));
-  padding: 18px;
-  border-radius: var(--dsw-radius-lg, 12px);
-  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.2));
-  background: var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-base, #fff));
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--dsw-alias-label-primary, #1f1f1f) 18%, transparent);
-}
-
-.dsh-invest-risk-rule-missing-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
-}
 
 /* ── 代理测试与覆盖清单 ─────────────────────────────────────────── */
 
@@ -14697,27 +14606,12 @@ const CSS = `
 
 /* ---------- 后台会话要面板:批准框 ---------- */
 
-.dsh-invest-approval-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.45);
-}
-
-.dsh-invest-approval-dialog {
-  display: flex;
-  flex-direction: column;
+.dsh-invest-approval-dialog.dsh-invest-approval-dialog {
   gap: 10px;
   width: min(420px, 100%);
+  max-height: 100%;
+  overflow: auto;
   padding: 16px 18px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 14px;
-  background: var(--dsw-alias-bg-layer-1, #ffffff);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
 }
 
 .dsh-invest-approval-title {
@@ -17345,19 +17239,19 @@ const CSS = `
   gap: 12px;
 }
 
+.dsh-invest-detail-modal.dsh-invest-detail-modal {
+  width: min(1100px, 100%);
+  height: 100%;
+  padding: 0;
+}
+
 .dsh-invest-instrument-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   pointer-events: auto;
   background: var(--dsw-alias-bg-base, #fff);
-}
-
-.dsh-invest-instrument-overlay[hidden] {
-  display: none;
 }
 
 .dsh-invest-instrument-overlay > * {
@@ -19975,28 +19869,20 @@ const CSS = `
 .dsh-invest-asset-mark.mark-other { background: #4a4f57; }
 
 /* 添加标的:参考 screenshots/add.png */
-.dsh-invest-watchlist-add-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1300;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.62);
+.dsh-invest-search-modal.dsh-invest-search-modal,
+.dsh-invest-chart-modal.dsh-invest-chart-modal {
+  width: min(1180px, 100%);
+  height: min(760px, 100%);
+  padding: 0;
+  gap: 0;
 }
 
 .dsh-invest-watchlist-adddialog {
   display: flex;
   flex-direction: column;
-  width: min(1180px, calc(100vw - 48px));
-  height: min(760px, calc(100vh - 48px));
+  height: 100%;
   overflow: hidden;
   color: var(--wl-text);
-  background: var(--wl-bg-soft);
-  border: 1px solid var(--wl-border);
-  border-radius: 14px;
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
 }
 
 /* 页面栈里的面板:去掉弹窗几何,铺满宿主;返回与搜索框画在同一行。 */
@@ -21222,33 +21108,8 @@ const CSS = `
 
 /* ── 图表对话框宿主（指标选择器等包共用） ───────────────────────── */
 .dsh-invest-chart-dialog-host {
-  position: fixed;
-  inset: 0;
-  z-index: 1300;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.62);
-}
-
-.dsh-invest-chart-dialog-host.is-panel {
-  position: relative;
-  inset: auto;
-  z-index: auto;
   height: 100%;
   min-height: 0;
-  padding: 0;
-  background: transparent;
-}
-
-.dsh-invest-chart-dialog-host.is-panel .dsh-invest-indicator-dialog,
-.dsh-invest-indicator-dialog.is-panel {
-  width: 100%;
-  height: 100%;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
 }
 
 @media (pointer: coarse) {

@@ -64,7 +64,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -821,10 +820,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const rootRef = useRef<HTMLDivElement | null>(null);
   /** 弹层关掉后焦点回到哪里(打开前的活动元素,没了就回网格)。 */
   const removeFocusRef = useRef<HTMLElement | null>(null);
-  const removeCancelRef = useRef<HTMLButtonElement | null>(null);
-  const removeDialogRef = useRef<HTMLDivElement | null>(null);
-  /** 面板可能在 tab 与窗口里同时挂载:确认弹层的标题 id 不能写死。 */
-  const confirmTitleId = useId();
   const [panelRef, panelWidth] = usePanelWidth();
   /*
    * 面板自有的页面栈(不是宿主的整页路由):栈根是列表,点行把标的详情压上去。
@@ -2094,10 +2089,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setPendingRemove(itemId);
   };
 
-  /** 关掉移除确认;`returnFocus` 为真时把焦点还给打开前的元素(通常就是网格)。 */
-  const closeRemove = (returnFocus: boolean): void => {
+  /** 从菜单打开时，触发项可能已卸载，此时把焦点还给网格。 */
+  const closeRemove = (): void => {
     setPendingRemove(null);
-    if (!returnFocus) return;
     const previous = removeFocusRef.current;
     if (previous !== null && previous.isConnected) {
       previous.focus();
@@ -2125,37 +2119,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       notify(t('notice.removed'));
     });
   };
-
-  /*
-   * 确认弹层的键盘约定:Escape 取消并还焦点,Tab 在两个按钮之间循环 ——
-   * 焦点不能跑到底下那张表上,否则「移除」两个字还在屏幕上,焦点已经在别处。
-   */
-  useEffect(() => {
-    if (pendingRemove === null) return undefined;
-    removeCancelRef.current?.focus();
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeRemove(true);
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const dialog = removeDialogRef.current;
-      if (dialog === null) return;
-      const buttons = [...dialog.querySelectorAll<HTMLElement>('button')];
-      if (buttons.length === 0) return;
-      event.preventDefault();
-      const current = buttons.indexOf(globalThis.document.activeElement as HTMLElement);
-      const next = event.shiftKey
-        ? (current <= 0 ? buttons.length - 1 : current - 1)
-        : (current + 1) % buttons.length;
-      buttons[next]?.focus();
-    };
-    globalThis.document.addEventListener('keydown', onKey);
-    return () => globalThis.document.removeEventListener('keydown', onKey);
-    // closeRemove 每次渲染都是新函数,但它只闭包 setState 与两个 ref;这里按开合重挂。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingRemove]);
 
   // 文档刷新后待删条目可能已经不在了:别留一个指向不存在条目的弹层。
   useEffect(() => {
@@ -3793,35 +3756,23 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       },
     })
     : null,
-  pendingRemove === null
-    ? null
-    : createElement('div', {
-      className: 'dsh-invest-watchlist-confirm',
-      'data-testid': 'confirm-overlay',
-    },
-    /*
-     * 就地弹层(不是 window.confirm):宿主的 confirm 是同步阻塞的原生框,样式
-     * 不可控、也挡不住「移除」真正对应的那一行是哪只票。这里显式写出代码。
-     */
+  pendingRemove === null ? null : createElement(Modal, {
+    open: true,
+    headless: true,
+    title: t('confirm.remove', { code: removeCodeOf(pendingRemove) }),
+    onClose: closeRemove,
+    className: 'dsh-invest-watchlist-confirm-box',
+  }, createElement('div', { 'data-testid': 'confirm-overlay' },
     createElement('div', {
-      ref: removeDialogRef,
-      className: 'dsh-invest-watchlist-confirm-box',
-      role: 'dialog',
-      'aria-modal': 'true',
-      'aria-labelledby': confirmTitleId,
-      'data-testid': 'confirm-remove',
-    },
-    createElement('div', {
-      id: confirmTitleId,
       className: 'dsh-invest-watchlist-confirm-title',
     }, t('confirm.remove', { code: removeCodeOf(pendingRemove) })),
     createElement('div', { className: 'dsh-invest-watchlist-confirm-actions' },
       createElement('button', {
         type: 'button',
-        ref: removeCancelRef,
+        'data-modal-autofocus': true,
         className: 'dsh-invest-watchlist-button',
         'data-testid': 'confirm-cancel',
-        onClick: () => { closeRemove(true); },
+        onClick: closeRemove,
       }, t('confirm.cancel')),
       createElement('button', {
         type: 'button',

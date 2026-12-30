@@ -76,7 +76,7 @@ test('US-1 窄屏搜索:输入框在页头,市场 tab 单行横滑,venue 单选'
   await expect(stack).toHaveAttribute('aria-label', /搜索标的|Search symbol/);
   await expect(stack.locator('.dsh-invest-watchlist-adddialog.is-panel')).toBeVisible();
   // 窄屏走页面栈,不是带遮罩的弹窗。
-  await expect(page.locator('.dsh-invest-watchlist-add-backdrop')).toHaveCount(0);
+  await expect(page.locator('.dsh-invest-search-modal[role="dialog"]')).toHaveCount(0);
   await expect(page.locator('.dsh-invest-watchlist-adddialog[role="dialog"]')).toHaveCount(0);
 
   const input = stack.locator('[data-testid="batch-input"]');

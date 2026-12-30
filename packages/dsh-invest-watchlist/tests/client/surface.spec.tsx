@@ -563,6 +563,11 @@ const MENU_LIST_CLASS: Readonly<Record<string, string>> = {
 
 /** 按属性或菜单的开类找节点。 */
 function part(view: ReturnType<typeof mount>, testId: string): HTMLElement | undefined {
+  if (testId.startsWith('confirm-')) {
+    const modal = [...document.querySelectorAll<HTMLElement>('.dsh-invest-watchlist-confirm-box')].at(-1);
+    if (testId === 'confirm-remove') return modal;
+    return modal?.querySelector<HTMLElement>('[data-testid="' + testId + '"]') ?? undefined;
+  }
   const list = MENU_LIST_CLASS[testId];
   if (list !== undefined) {
     return (document.querySelector(`.dsh-invest-watchlist-${list}`) ?? undefined) as HTMLElement | undefined;
@@ -1938,41 +1943,21 @@ describe('更多交互', () => {
     view.unmount();
   });
 
-  it('确认弹层:role=dialog + aria-modal + 标题;Tab/Shift+Tab 不离开弹层', async () => {
+  it('移除确认交给宿主 Modal，标明代码并默认聚焦取消', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'select-first'));
     await click(part(view, 'key-delete'));
-    const dialog = part(view, 'confirm-remove') as HTMLElement;
-    expect(dialog.getAttribute('role')).toBe('dialog');
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
-    const labelId = dialog.getAttribute('aria-labelledby') ?? '';
-    expect(document.getElementById(labelId)?.textContent)
-      .toBe(interpolate(DICT_EN['confirm.remove'], { code: '0' }));
-
-    const cancel = part(view, 'confirm-cancel');
-    const accept = part(view, 'confirm-accept');
-    // 打开即聚焦「取消」(默认安全的一侧)。
-    expect(document.activeElement).toBe(cancel);
-    const tab = async (shiftKey = false): Promise<void> => {
-      await flush(() => {
-        document.dispatchEvent(new KeyboardEvent('keydown', {
-          key: 'Tab', shiftKey, bubbles: true, cancelable: true,
-        }));
-      });
-    };
-    await tab();
-    expect(document.activeElement).toBe(accept);
-    await tab();
-    expect(document.activeElement).toBe(cancel);
-    await tab(true);
-    expect(document.activeElement).toBe(accept);
+    const dialog = part(view, 'confirm-remove');
+    expect(dialog?.getAttribute('aria-modal')).toBe('true');
+    expect(dialog?.getAttribute('aria-label')).toBe(interpolate(DICT_EN['confirm.remove'], { code: '0' }));
+    expect(document.activeElement).toBe(part(view, 'confirm-cancel'));
     await answerRemove(view, false);
     view.unmount();
   });
 
-  it('两个面板同时挂载时确认弹层标题 id 不冲突(useId)', async () => {
+  it('两个面板同时请求移除时，Escape 只取消最上层确认', async () => {
     makeFetch();
     const first = render();
     const second = render();
@@ -1981,18 +1966,15 @@ describe('更多交互', () => {
       await click(part(view, 'select-first'));
       await click(part(view, 'key-delete'));
     }
-    const ids = [first.view, second.view]
-      .map((view) => part(view, 'confirm-remove')?.getAttribute('aria-labelledby') ?? '');
-    expect(ids[0]).not.toBe('');
-    expect(ids[1]).not.toBe('');
-    expect(ids[0]).not.toBe(ids[1]);
-    // 每个 aria-labelledby 都指向自己那份标题。
-    for (const view of [first.view, second.view]) {
-      const id = part(view, 'confirm-remove')?.getAttribute('aria-labelledby') ?? '';
-      expect(document.getElementById(id)).not.toBeNull();
-    }
+    const dialogs = () => document.querySelectorAll('.dsh-invest-watchlist-confirm-box[role="dialog"]');
+    const lower = dialogs()[0];
+    expect(dialogs()).toHaveLength(2);
+    await flush(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(dialogs()).toHaveLength(1);
+    expect(dialogs()[0]).toBe(lower);
     await answerRemove(first.view, false);
-    await answerRemove(second.view, false);
     first.view.unmount();
     second.view.unmount();
   });
@@ -2414,9 +2396,7 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-table::-webkit-scrollbar \{[^}]*height: 9px/);
   });
 
-  it('移除确认是面板内的一层 role=dialog(不是原生 confirm)', () => {
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-confirm \{[^}]*position: absolute/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-confirm \{[^}]*inset: 0/);
+  it('移除确认的破坏性按钮使用错误色', () => {
     // 破坏性按钮用 error 令牌,不是 --wl-up:后者在 intl 配色里是绿色。
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*color: var\(--dsw-alias-state-error-primary, #f6465d\)/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-button\.is-danger \{[^}]*border-color: var\(--dsw-alias-state-error-primary, #f6465d\)/);

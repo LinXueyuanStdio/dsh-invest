@@ -33,7 +33,6 @@ ${ETF_FLOW_CSS}
 .dsh-invest-market-notice,
 .dsh-invest-market-quote,
 .dsh-invest-market-settings,
-.dsh-invest-market-settings-backdrop,
 .dsh-invest-market-etf-detail {
   --market-up: color-mix(in srgb, var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d)) 72%, var(--market-text));
   --market-down: color-mix(in srgb, var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81)) 60%, var(--market-text));
@@ -629,28 +628,16 @@ ${ETF_FLOW_CSS}
 
 /* ── 行情设置对话框 ───────────────────────────────────────────────────── */
 
-.dsh-invest-market-settings-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgb(0 0 0 / 28%);
+.dsh-invest-market-settings-modal.dsh-invest-market-settings-modal {
+  width: min(420px, 100%);
+  max-height: min(640px, 100%);
+  padding: 0;
 }
 
 .dsh-invest-market-settings {
   display: flex;
   flex-direction: column;
-  width: min(420px, 100%);
-  max-height: min(80vh, 640px);
-  overflow: hidden;
-  border-radius: 12px;
-  border: 1px solid var(--market-divider);
-  background: var(--dsw-alias-bg-base, #fff);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 22%);
-  outline: none;
+  min-height: 0;
 }
 
 .dsh-invest-market-settings-head {

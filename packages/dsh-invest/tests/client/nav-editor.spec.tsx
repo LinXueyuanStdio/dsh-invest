@@ -47,7 +47,13 @@ function render(overrides: Partial<Parameters<typeof NavEditor>[0]> = {}) {
     onConfirm,
     ...overrides,
   }));
-  return { view, onConfirm, onCancel };
+  const portal = [...document.querySelectorAll('.stub-modal-root')].at(-1)!;
+  return { view: {
+    ...view,
+    query: (selector: string) => portal.querySelector(selector),
+    queryAll: (selector: string) => [...portal.querySelectorAll(selector)],
+    text: () => portal.textContent ?? '',
+  }, onConfirm, onCancel };
 }
 
 describe('moveRowTo', () => {
@@ -139,11 +145,11 @@ describe('关闭与失败态', () => {
     (view.query('.dsh-invest-nav-editor-cancel') as HTMLButtonElement).click();
     expect(onCancel).toHaveBeenCalledTimes(1);
 
-    (view.query('.dsh-invest-nav-editor-scrim') as HTMLElement).click();
+    (view.query('.stub-modal-mask') as HTMLElement).click();
     expect(onCancel).toHaveBeenCalledTimes(2);
 
     await flush(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(onCancel).toHaveBeenCalledTimes(3);
     view.unmount();

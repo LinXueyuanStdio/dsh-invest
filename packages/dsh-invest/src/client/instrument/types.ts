@@ -108,7 +108,7 @@ export interface InstrumentDetailCreateOptions {
   /** 第一次解析模板且没有持久化 tab 时的首选 tab（dock 用 news）。 */
   readonly initialTab?: string;
   readonly visible?: boolean;
-  /** 是否启用模态键盘层（全局浮层为 true；嵌入分栏为 false）。 */
+  /** 全局详情由宿主 Modal 或页面栈承载，返回按钮作为弹窗初始焦点。 */
   readonly modal?: boolean;
   readonly chrome?: Partial<InstrumentDetailChrome>;
   readonly onBack?: () => void;

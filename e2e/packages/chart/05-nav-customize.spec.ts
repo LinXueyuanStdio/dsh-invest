@@ -88,7 +88,7 @@ async function readPreferences(page: Page): Promise<{
 test.describe('US-导航自定义（宽屏）', () => {
   test.use({ viewport: { width: 1440, height: 900 }, hasTouch: false });
 
-  test('长按打开左侧 sheet；勾选/拖拽/保存后导航与 localStorage 都变了，刷新仍在', async ({ page }, testInfo) => {
+  test('长按打开导航设置弹窗；勾选/拖拽/保存后导航与 localStorage 都变了，刷新仍在', async ({ page }, testInfo) => {
     test.slow();
     await openChartTabs(page);
     await expect(page.locator('.dsh-invest-nav')).toBeVisible();
@@ -110,7 +110,7 @@ test.describe('US-导航自定义（宽屏）', () => {
     await longPress(page, '.dsh-invest-nav-item[data-nav-id="strategy"]');
     const sheet = page.locator('.dsh-invest-nav-editor-sheet');
     await expect(sheet).toBeVisible({ timeout: 10_000 });
-    await expect(sheet).toHaveAttribute('role', 'dialog');
+    await expect(page.getByRole('dialog').filter({ has: sheet })).toHaveAttribute('aria-modal', 'true');
     await settleSheet(sheet);
     // 弹层出现不能把页面/图表推走（聚焦标题、滚动锚定、动画首帧都不该动布局）。
     expectStable(beforeOpen, await layoutSnapshot(page));
@@ -119,26 +119,6 @@ test.describe('US-导航自定义（宽屏）', () => {
     expect(rowCount).toBeGreaterThanOrEqual(3);
     expect(await rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-nav-id'))))
       .toEqual(expect.arrayContaining(['chart', 'watchlist', 'strategy']));
-
-    // 宽屏：从左侧展开。相对 app 左缘对齐，宽度不到面板一半。
-    const geometry = await page.evaluate(() => {
-      const app = document.querySelector<HTMLElement>('.dsh-invest-app');
-      const sheetEl = document.querySelector<HTMLElement>('.dsh-invest-nav-editor-sheet');
-      if (app === null || sheetEl === null) return null;
-      const a = app.getBoundingClientRect();
-      const s = sheetEl.getBoundingClientRect();
-      return {
-        animation: getComputedStyle(sheetEl).animationName,
-        appLeft: a.left,
-        sheetLeft: s.left,
-        sheetWidth: s.width,
-        appWidth: a.width,
-      };
-    });
-    expect(geometry).not.toBeNull();
-    expect(geometry!.animation).toContain('dsh-invest-sheet-left-in');
-    expect(Math.abs(geometry!.sheetLeft - geometry!.appLeft)).toBeLessThan(2);
-    expect(geometry!.sheetWidth).toBeLessThan(geometry!.appWidth);
 
     // 卡片：图标、标题、说明、勾选框、拖拽手柄都在。
     await expect(rows.filter({ hasText: /图表|Chart/ })).toContainText(/K 线图|Candlestick charts/);
@@ -221,7 +201,7 @@ test.describe('US-导航自定义（宽屏）', () => {
 test.describe('US-导航自定义（窄屏）', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('长按后从底部出现 bottom sheet；取消不写盘', async ({ page }, testInfo) => {
+  test('长按后进入导航设置页；取消不写盘', async ({ page }, testInfo) => {
     test.slow();
     await openChartTabs(page);
     const beforeOpen = await layoutSnapshot(page);
@@ -230,29 +210,8 @@ test.describe('US-导航自定义（窄屏）', () => {
     await expect(sheet).toBeVisible({ timeout: 10_000 });
     await settleSheet(sheet);
 
-    const geometry = await page.evaluate(() => {
-      const app = document.querySelector<HTMLElement>('.dsh-invest-app');
-      const sheetEl = document.querySelector<HTMLElement>('.dsh-invest-nav-editor-sheet');
-      if (app === null || sheetEl === null) return null;
-      const a = app.getBoundingClientRect();
-      const s = sheetEl.getBoundingClientRect();
-      return {
-        animation: getComputedStyle(sheetEl).animationName,
-        appTop: a.top,
-        appHeight: a.height,
-        appBottom: a.bottom,
-        appWidth: a.width,
-        sheetBottom: s.bottom,
-        sheetTop: s.top,
-        sheetWidth: s.width,
-      };
-    });
-    expect(geometry).not.toBeNull();
-    expect(geometry!.animation).toContain('dsh-invest-sheet-up-in');
-    expect(Math.abs(geometry!.sheetBottom - geometry!.appBottom)).toBeLessThan(4);
-    expect(Math.abs(geometry!.sheetWidth - geometry!.appWidth)).toBeLessThan(4);
-    // 底部 sheet：贴底、铺满宽度、明显高过一条横条；同时页面/图表没有移动。
-    expect(geometry!.sheetTop).toBeGreaterThan(geometry!.appTop + geometry!.appHeight * 0.3);
+    await expect(page.locator('[data-dsh-invest-page-stack]').filter({ has: sheet })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     expectStable(beforeOpen, await layoutSnapshot(page));
     await page.screenshot({ path: testInfo.outputPath('nav-sheet-mobile.png') });
 

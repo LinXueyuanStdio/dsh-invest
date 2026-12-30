@@ -1101,10 +1101,6 @@ export const DICT_ZH = {
   'trading.kpi.sub.positionsValue': '持仓市值 {value}',
   'trading.kpi.sub.fromPeak': '相对峰值',
 
-    'trading.session.riskRuleMissing.title': '风控规则不可用',
-  'trading.session.riskRuleMissing.body': '这条策略引用的风控规则「{rule}」当前不可用。要降级为人类审批并启动吗?',
-  'trading.session.riskRuleMissing.confirm': '降级为人类审批',
-  'trading.session.riskRuleMissing.cancel': '取消',
   'trading.session.startedAt': '启动于 {at}',
   'trading.session.meta.account': '账户 {account}',
   'trading.session.meta.engine': '引擎 {engine}',

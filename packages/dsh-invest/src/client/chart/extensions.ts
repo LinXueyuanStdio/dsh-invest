@@ -1666,7 +1666,6 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
             }),
         },
         body,
-        host: ctx.host,
         locale: () => bridgeOf()?.locale() ?? 'zh',
         openPicker: (request) => {
           const page = bridgeOf();

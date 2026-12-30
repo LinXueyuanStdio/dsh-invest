@@ -12,6 +12,7 @@
  * @module dsh-invest-provider-binance/client/perp-ticket
  */
 
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   createOrderFormDraft,
@@ -438,7 +439,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const accountLeverage = props.account.leverage ?? (props.account.mode === 'paper' ? form.leverage?.min ?? 1 : undefined);
   const [leverage, setLeverage] = useState<number | undefined>(accountLeverage);
   const [showBalance, setShowBalance] = useState(false);
-  const typeDialog = useRef<HTMLDialogElement>(null);
+  const [typeOpen, setTypeOpen] = useState(false);
   const range = form.leverage;
   const leverageOptions = range === undefined ? [] : Array.from(new Set<number>([
     range.min, ...LEVERAGES, range.max, ...(leverage === undefined ? [] : [leverage]),
@@ -771,7 +772,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               className="dsh-invest-binance-perp-type-info"
               aria-label={copy.orderTypeInfo}
               aria-haspopup="dialog"
-              onClick={() => typeDialog.current?.showModal()}
+              onClick={() => setTypeOpen(true)}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                 <circle cx="12" cy="12" r="9" />
@@ -780,30 +781,23 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             </button>
             <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </div>
-          <dialog ref={typeDialog} className="dsh-invest-binance-perp-sheet" aria-label={copy.orderTypeInfo}
-            onKeyDown={event => {
-              if (event.key !== 'Escape') return;
-              // 页面栈也监听 Escape，只关最上层的订单说明。
-              event.preventDefault();
-              event.currentTarget.close();
-            }}
-            onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+          <Modal open={typeOpen} headless className="dsh-invest-binance-perp-sheet" title={copy.orderTypeInfo} onClose={() => setTypeOpen(false)}>
             <div>
               <header>
                 <strong>{copy.orderTypeInfo}</strong>
-                <button type="button" aria-label={copy.dismiss} onClick={() => typeDialog.current?.close()}>
+                <button type="button" aria-label={copy.dismiss} onClick={() => setTypeOpen(false)}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
                 </button>
               </header>
               {entries.map(({ type }) => (
                 <button type="button" key={type} data-ticket-type-choice={type} aria-pressed={type === orderType}
-                  onClick={() => { if (type !== orderType) chooseType(type); typeDialog.current?.close(); }}>
+                  onClick={() => { if (type !== orderType) chooseType(type); setTypeOpen(false); }}>
                   <b>{copy.types[type as OrderType]}</b>
                   <span>{copy.typeHelp[type as OrderType]}</span>
                 </button>
               ))}
             </div>
-          </dialog>
+          </Modal>
 
           {protectionEnabled && orderType !== 'market' && orderType !== 'limit' ? (
             <ProtectionEditor value={options} change={patch => setOptions(current => ({ ...current, ...patch }))}

@@ -16,7 +16,7 @@ const STYLE_ID = 'dsh-invest-canvas-styles';
 
 export const CANVAS_CSS = `
 .dsh-invest-canvas-root,
-.dsh-invest-canvas-dialog-layer,
+.dsh-invest-canvas-dialog,
 .dsh-invest-canvas-readonly {
   --canvas-bg: var(--dsw-alias-bg-base, transparent);
   --canvas-paper: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
@@ -906,34 +906,11 @@ export const CANVAS_CSS = `
 
 /* ── 弹层 ───────────────────────────────────────────────── */
 
-.dsh-invest-canvas-dialog-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-.dsh-invest-canvas-dialog-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.44);
-}
-
-.dsh-invest-canvas-dialog {
-  position: relative;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
+.dsh-invest-canvas-dialog.dsh-invest-canvas-dialog {
   width: min(480px, 100%);
-  max-height: calc(100% - 16px);
-  border: 1px solid var(--canvas-line-strong);
-  border-radius: 10px;
-  background: var(--canvas-paper-solid);
-  box-shadow: var(--canvas-shadow);
-  overflow: hidden;
+  max-height: 100%;
+  padding: 0;
+  gap: 0;
 }
 
 .dsh-invest-canvas-dialog-head {
@@ -1054,11 +1031,16 @@ export const CANVAS_CSS = `
 
 /* ── 窄屏全屏只读卡 ─────────────────────────────────────── */
 
+.dsh-invest-canvas-readonly-modal.dsh-invest-canvas-readonly-modal {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+
 .dsh-invest-canvas-readonly {
-  position: fixed;
   box-sizing: border-box;
-  inset: 0;
-  z-index: 1000;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--canvas-bg, #0b0d10);
@@ -1144,8 +1126,8 @@ export const CANVAS_CSS = `
 @media (pointer: coarse) {
   .dsh-invest-canvas-root .dsh-invest-canvas-input,
   .dsh-invest-canvas-root .dsh-invest-canvas-code,
-  .dsh-invest-canvas-dialog-layer .dsh-invest-canvas-input,
-  .dsh-invest-canvas-dialog-layer .dsh-invest-canvas-code {
+  .dsh-invest-canvas-dialog .dsh-invest-canvas-input,
+  .dsh-invest-canvas-dialog .dsh-invest-canvas-code {
     font-size: 16px;
   }
 

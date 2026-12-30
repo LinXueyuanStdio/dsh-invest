@@ -4,14 +4,13 @@
  * 都是**受控**组件(open 由页面给),弹层本身不读文档、不发请求 —— 页面拿到
  * 回调再走同一条 `mutate` 路径。
  *
- * 用 `createPortal` 到 `document.body`:画布根有 `container-type`,它会成为
- * `position: fixed` 后代的包含块,不 portal 的弹层会被裁在画布里。
+ * 宿主 Modal 负责遮罩、焦点与关闭命令。
  *
  * @module dsh-invest-canvas/client/components/dialogs
  */
 
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Plus, X } from 'lucide-react';
 import type { CanvasCard, CanvasSubscription } from '../../shared/canvas.ts';
 import type { CanvasCardTypeEntry, Translate } from '../card-contract.ts';
@@ -25,31 +24,17 @@ function Dialog(props: {
   readonly children: ReactNode;
   readonly footer?: ReactNode;
 }): ReactElement | null {
-  useEffect(() => {
-    if (!props.open) return undefined;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') props.onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => { document.removeEventListener('keydown', onKeyDown); };
-  }, [props.open, props.onClose]);
-
-  if (!props.open) return null;
-  return createPortal(
-    <div className="dsh-invest-canvas-dialog-layer">
-      <div className="dsh-invest-canvas-dialog-backdrop" aria-hidden="true" onClick={props.onClose} />
-      <div className="dsh-invest-canvas-dialog" role="dialog" aria-modal="true" aria-label={props.title}>
-        <header className="dsh-invest-canvas-dialog-head">
-          <h2 className="dsh-invest-canvas-dialog-title">{props.title}</h2>
-          <button type="button" className="dsh-invest-canvas-icon" aria-label={props.closeLabel} onClick={props.onClose}>
-            <X size={14} />
-          </button>
-        </header>
-        <div className="dsh-invest-canvas-dialog-body">{props.children}</div>
-        {props.footer === undefined ? null : <footer className="dsh-invest-canvas-dialog-foot">{props.footer}</footer>}
-      </div>
-    </div>,
-    document.body,
+  return (
+    <Modal open={props.open} headless title={props.title} onClose={props.onClose} className="dsh-invest-canvas-dialog">
+      <header className="dsh-invest-canvas-dialog-head">
+        <h2 className="dsh-invest-canvas-dialog-title">{props.title}</h2>
+        <button type="button" className="dsh-invest-canvas-icon" aria-label={props.closeLabel} onClick={props.onClose}>
+          <X size={14} />
+        </button>
+      </header>
+      <div className="dsh-invest-canvas-dialog-body">{props.children}</div>
+      {props.footer === undefined ? null : <footer className="dsh-invest-canvas-dialog-foot">{props.footer}</footer>}
+    </Modal>
   );
 }
 
@@ -284,7 +269,7 @@ export function PromptDialog(props: {
         <input
           className="dsh-invest-canvas-input"
           value={value}
-          autoFocus
+          data-modal-autofocus
           placeholder={props.placeholder}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter') submit(); }}

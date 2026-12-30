@@ -270,33 +270,9 @@ describe('STYLE_TEXT', () => {
     );
   });
 
-  test('自定义导航弹层:宽档从左往右、窄档从下往上，reduced-motion 关闭动画', () => {
-    expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-nav-editor-sheet \{[\s\S]*?animation: dsh-invest-sheet-left-in[^;]*both/,
-    );
-    // 滑入时把溢出裁在弹层自己的层里；否则 sheet 伸到 app 外会让祖先冒滚动条（整页横移）。
-    expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-nav-editor-layer \{[\s\S]*?overflow: hidden/,
-    );
-    // 弹层打开期间 app 不滚、也不产生滚动锚定。
-    expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-app\[data-editor-open="true"\] \{[\s\S]*?overflow: hidden/,
-    );
-    expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav-editor-sheet \{[\s\S]*?animation-name: dsh-invest-sheet-up-in/,
-    );
-    expect(STYLE_TEXT).toContain('@keyframes dsh-invest-sheet-up-in');
-    expect(STYLE_TEXT).toContain('@keyframes dsh-invest-sheet-left-in');
-    expect(STYLE_TEXT).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?animation: none/,
-    );
-    // 窄档是底部 sheet:贴底、圆角在上方；宽档是左侧 sheet:贴左、圆角在右侧。
-    expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav-editor-sheet \{[\s\S]*?border-radius: 14px 14px 0 0/,
-    );
-    expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-nav-editor-sheet \{[\s\S]*?border-radius: 0 14px 14px 0/,
-    );
+  test('自定义导航在宿主弹窗内限制宽度，列表可以滚动', () => {
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav-editor-modal \{[^}]*width: min\(480px, 100%\)/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav-editor-list \{[^}]*overflow(?:-y)?: auto/);
   });
 
   test('窄对话框切成两级页面:列表与内容同一时间只画一个', () => {

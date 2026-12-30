@@ -7,40 +7,16 @@
  */
 
 const CSS = String.raw`/* ── 指标选择器（native + 指标库） ─────────────────────────────────── */
-.dsh-invest-chart-dialog-host {
-  position: fixed;
-  inset: 0;
-  z-index: 1300;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.62);
-}
-
-.dsh-invest-chart-dialog-host.is-panel {
-  position: relative;
-  inset: auto;
-  z-index: auto;
-  height: 100%;
-  min-height: 0;
-  padding: 0;
-  background: transparent;
-}
-
 .dsh-invest-indicator-dialog {
   position: relative;
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  width: min(1180px, calc(100vw - 48px));
-  height: min(760px, calc(100vh - 48px));
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   color: var(--dsw-alias-label-primary, inherit);
   background: var(--dsw-alias-bg-layer-1, #1b1b1f);
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 14px;
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
 }
 
 .dsh-invest-chart-dialog-host.is-panel .dsh-invest-indicator-dialog,
@@ -1409,27 +1385,12 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   cursor: not-allowed;
 }
 
-.dsh-invest-indicator-confirm-backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: 24;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.45);
-}
-
-.dsh-invest-indicator-confirm {
-  display: flex;
-  flex-direction: column;
+.dsh-invest-indicator-confirm.dsh-invest-indicator-confirm {
   gap: 2px;
   width: min(420px, 100%);
+  max-height: 100%;
+  overflow: auto;
   padding: 18px;
-  background: var(--dsw-alias-bg-layer-1, #1b1b1f);
-  border: 1px solid var(--dsw-alias-brand-primary, #4d6bfe);
-  border-radius: 10px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.24);
 }
 
 .dsh-invest-indicator-confirm h4 {
@@ -1468,27 +1429,12 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   white-space: nowrap;
 }
 
-.dsh-invest-source-backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.45);
-}
-
-.dsh-invest-source-dialog {
-  display: flex;
-  flex-direction: column;
+.dsh-invest-source-dialog.dsh-invest-source-dialog {
   width: min(640px, 100%);
-  max-height: calc(100% - 32px);
-  overflow: hidden;
-  background: var(--dsw-alias-bg-layer-1, #1b1b1f);
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 12px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+  max-height: 100%;
+  padding: 0;
+  gap: 0;
+  container-type: inline-size;
 }
 
 .dsh-invest-source-head {
@@ -2028,17 +1974,7 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
     display: none;
   }
 
-  .dsh-invest-source-backdrop {
-    padding: 0;
-  }
 
-  .dsh-invest-source-dialog {
-    width: 100%;
-    height: 100%;
-    max-height: none;
-    border: 0;
-    border-radius: 0;
-  }
 }
 
 @container (max-width: 480px) {

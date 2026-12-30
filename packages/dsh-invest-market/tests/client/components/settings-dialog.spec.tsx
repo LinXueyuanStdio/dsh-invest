@@ -38,7 +38,6 @@ afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
   storage.clear();
-  document.querySelectorAll('.dsh-invest-market-settings-backdrop').forEach((node) => { node.remove(); });
 });
 
 /** 挂对话框。 */
@@ -107,7 +106,7 @@ describe('SettingsDialog', () => {
     mounted = mountDialog({ onClose });
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     expect(onClose).toHaveBeenCalledTimes(1);
-    const backdrop = document.querySelector<HTMLElement>('.dsh-invest-market-settings-backdrop')!;
+    const backdrop = document.querySelector<HTMLElement>('.stub-modal-mask')!;
     await flush(() => { backdrop.click(); });
     expect(onClose).toHaveBeenCalledTimes(2);
   });

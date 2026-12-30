@@ -1212,10 +1212,6 @@ export const DICT_EN = {
   'trading.kpi.sub.positionsValue': 'Positions {value}',
   'trading.kpi.sub.fromPeak': 'From peak',
 
-    'trading.session.riskRuleMissing.title': 'Risk rule unavailable',
-  'trading.session.riskRuleMissing.body': 'The risk rule "{rule}" referenced by this strategy is unavailable. Downgrade to human approval and start?',
-  'trading.session.riskRuleMissing.confirm': 'Downgrade to human approval',
-  'trading.session.riskRuleMissing.cancel': 'Cancel',
   'trading.session.startedAt': 'Started {at}',
   'trading.session.meta.account': 'Account {account}',
   'trading.session.meta.engine': 'Engine {engine}',

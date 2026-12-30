@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 /**
@@ -17,6 +18,12 @@ export default defineConfig({
         },
       },
       {
+        resolve: {
+          alias: {
+            'dsh-invest/client': fileURLToPath(new URL('../dsh-invest/src/client/pages/page-or-modal.tsx', import.meta.url)),
+            '@deepseek-ai/dsh-client-ui-primitives': fileURLToPath(new URL('../dsh-invest/tests/client/helpers/primitives-stub.tsx', import.meta.url)),
+          },
+        },
         test: {
           name: 'client',
           include: ['tests/client/**/*.spec.{ts,tsx}'],

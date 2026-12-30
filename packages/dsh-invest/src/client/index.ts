@@ -85,6 +85,8 @@ import { ONBOARDING_PAGE } from '../shared/pages.ts';
 import { applyViewRequest } from './view-request.ts';
 
 export { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from './pages/motion.ts';
+import { SURFACE_PAGE, SurfacePage } from './pages/page-or-modal.tsx';
+export { PageOrModal } from './pages/page-or-modal.tsx';
 export { PageHeader } from './pages/page-header.tsx';
 export type { PageHeaderProps } from './pages/page-header.tsx';
 export { getRequestWorkspace, withSessionHeader } from './session.ts';
@@ -604,6 +606,7 @@ export function apply(ctx: ClientCtx): void {
     transient: true,
     component: SymbolSearchSurfacePage,
   }), 'dsh-invest: symbol search page');
+  ctx.effect(() => pages.register({ kind: SURFACE_PAGE, component: SurfacePage }), 'dsh-invest: surface page');
   /* 图表内的通用对话框复用同一套页面壳；宽屏仍挂弹窗，窄屏压整页。 */
   ctx.effect(() => pages.register({
     kind: CHART_DIALOG_PAGE_KIND,

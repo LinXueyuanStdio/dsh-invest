@@ -381,10 +381,7 @@ export function MenuItemButton({ children, icon, disabled, onSelect }: {
  * **只实现我们依赖的那条契约**:打开时 portal 到 body、`role="dialog"` +
  * `aria-modal` + `aria-label`,关闭按钮、遮罩与 Esc 三路都调 `onClose`。
  *
- * 真身的层栈(只关最上层)、Tab 圈禁、焦点归还、IME 守卫、`data-modal-autofocus`
- * 都是**上游契约**,这里**不复刻** —— 复刻就等于在替身里养第二套实现,而它永远不会
- * 跟着宿主升级。断言那些行为属于上游的测试;我们只测「关命令到达我们这里之后
- * 我们怎么处理」(例如忙碌时拒绝关闭)。
+ * 模拟初始焦点与最上层弹窗消费 Escape。Tab 圈禁、归还焦点和输入法守卫交给宿主。
  */
 export function Modal({ open, onClose, title, closeLabel, children, className, headless = false, footer, contentClassName }: {
   readonly open: boolean;
@@ -397,10 +394,17 @@ export function Modal({ open, onClose, title, closeLabel, children, className, h
   readonly footer?: ReactNode;
   readonly contentClassName?: string;
 }) {
+  const dialog = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (open) dialog.current?.querySelector<HTMLElement>('[data-modal-autofocus]')?.focus();
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if ([...document.querySelectorAll('[aria-modal="true"]')].at(-1) !== dialog.current) return;
+      event.preventDefault();
+      onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); };
@@ -410,7 +414,7 @@ export function Modal({ open, onClose, title, closeLabel, children, className, h
   return createPortal(
     createElement('div', { className: 'stub-modal-root' },
       createElement('div', { className: 'stub-modal-mask', 'data-testid': 'stub-modal-mask', 'aria-hidden': 'true', onClick: onClose }),
-      createElement('div', { className, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      createElement('div', { ref: dialog, className, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
         headless === true ? children : createElement('div', { className: 'stub-modal-chrome' },
           createElement('header', null,
             createElement('h2', null, title),

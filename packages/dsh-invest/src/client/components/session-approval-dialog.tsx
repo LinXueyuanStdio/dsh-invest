@@ -15,9 +15,8 @@
  * @module dsh-invest/client/components/session-approval-dialog
  */
 
-import { useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
-import { createPortal } from 'react-dom';
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import { useState, useSyncExternalStore, type ReactElement } from 'react';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { Translate } from '../i18n.ts';
 import {
   approveRequest,
@@ -62,14 +61,8 @@ type OutcomeKey = 'approval.failed' | 'approval.noCapability' | null;
  */
 export function SessionApprovalDialog({ t, shell = getShell }: SessionApprovalDialogProps): ReactElement | null {
   const pending = useSyncExternalStore(subscribeApproval, getApproval, getApproval);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const [outcome, setOutcome] = useState<OutcomeKey>(null);
-  const open = pending !== undefined;
-  /*
-   * 遮罩与布局在这里,键盘层与焦点归还交给宿主的 `useModalLayer` —— 它保证只有
-   * 最上层吃 Esc、关闭后把焦点还给打开它的控件。
-   */
-  useModalLayer(dialogRef, open, () => { declineRequest(); setOutcome(null); });
+  const dismiss = (): void => { declineRequest(); setOutcome(null); };
   if (pending === undefined) return null;
 
   const approve = async (): Promise<void> => {
@@ -97,42 +90,31 @@ export function SessionApprovalDialog({ t, shell = getShell }: SessionApprovalDi
     setOutcome(null);
   };
 
-  return createPortal(
-    (
-      <div className="dsh-invest-approval-backdrop">
-        <div
-          ref={dialogRef}
-          className="dsh-invest-approval-dialog"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('approval.title')}
+  return (
+    <Modal open headless title={t('approval.title')} onClose={dismiss} className="dsh-invest-approval-dialog">
+      <h3 className="dsh-invest-approval-title">{t('approval.title')}</h3>
+      <p className="dsh-invest-approval-body">
+        {t('approval.body', { caller: pending.caller, onScreen: pending.onScreen ?? '' })}
+      </p>
+      {outcome === null ? null : (
+        <p className="dsh-invest-approval-note" role="alert">{t(outcome)}</p>
+      )}
+      <div className="dsh-invest-approval-actions">
+        <button
+          type="button"
+          className="dsh-invest-approval-dismiss"
+          onClick={dismiss}
         >
-          <h3 className="dsh-invest-approval-title">{t('approval.title')}</h3>
-          <p className="dsh-invest-approval-body">
-            {t('approval.body', { caller: pending.caller, onScreen: pending.onScreen ?? '' })}
-          </p>
-          {outcome === null ? null : (
-            <p className="dsh-invest-approval-note" role="alert">{t(outcome)}</p>
-          )}
-          <div className="dsh-invest-approval-actions">
-            <button
-              type="button"
-              className="dsh-invest-approval-dismiss"
-              onClick={() => { declineRequest(); setOutcome(null); }}
-            >
-              {t('approval.dismiss')}
-            </button>
-            <button
-              type="button"
-              className="dsh-invest-approval-approve"
-              onClick={() => { void approve(); }}
-            >
-              {t('approval.approve')}
-            </button>
-          </div>
-        </div>
+          {t('approval.dismiss')}
+        </button>
+        <button
+          type="button"
+          className="dsh-invest-approval-approve"
+          onClick={() => { void approve(); }}
+        >
+          {t('approval.approve')}
+        </button>
       </div>
-    ),
-    document.body,
+    </Modal>
   );
 }

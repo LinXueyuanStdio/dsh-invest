@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactElement } from 'react';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import { useState, type ReactElement } from 'react';
 import { decimalText, type OrderFormDraft } from 'dsh-invest-executor-ticket';
 import { protectionError, slippageLimit, type Protection, type TriggerSource } from '../shared/protection.ts';
 
@@ -99,11 +100,10 @@ export function ProtectionEditor({ value, change, english, currency, market, con
   sellLimit?: string;
 }): ReactElement | null {
   const t = copy[english ? 'en' : 'zh'];
-  const sheet = useRef<HTMLDialogElement>(null);
-  const [target, setTarget] = useState<'triggerSource' | 'stopLossSource' | 'takeProfitSource'>('triggerSource');
-  const picker = (key: typeof target, name: string) => (
+  const [target, setTarget] = useState<'triggerSource' | 'stopLossSource' | 'takeProfitSource' | null>(null);
+  const picker = (key: NonNullable<typeof target>, name: string) => (
     <button type="button" data-ticket-source={key} aria-haspopup="dialog" aria-label={name + ' · ' + t[value[key]]}
-      onClick={() => { setTarget(key); sheet.current?.showModal(); }}>
+      onClick={() => setTarget(key)}>
       {t[value[key]]}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
@@ -158,20 +158,18 @@ export function ProtectionEditor({ value, change, english, currency, market, con
         </>
       ) : null}
       {issue ? <small role="status">{t[issue]}</small> : only ? <small>{t[only]}</small> : null}
-      <dialog className="dsh-invest-binance-perp-sheet" ref={sheet} aria-label={t.choose}
-        onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.currentTarget.close(); } }}
-        onClick={event => { if (event.currentTarget === event.target) event.currentTarget.close(); }}>
+      {target === null ? null : <Modal open headless className="dsh-invest-binance-perp-sheet" title={t.choose} onClose={() => setTarget(null)}>
         <div>
-          <header><strong>{t.choose}</strong><button type="button" aria-label={t.dismiss} onClick={() => sheet.current?.close()}>×</button></header>
+          <header><strong>{t.choose}</strong><button type="button" aria-label={t.dismiss} onClick={() => setTarget(null)}>×</button></header>
           {(['mark', 'last'] as const).map(source => (
             <button key={source} type="button" data-ticket-source-choice={source} aria-pressed={value[target] === source}
-              onClick={() => { change({ [target]: source }); sheet.current?.close(); }}>
+              onClick={() => { change({ [target]: source }); setTarget(null); }}>
               <b>{source === 'mark' ? t.markName : t.lastName}</b>
               <span>{source === 'mark' ? t.markHelp : t.lastHelp}</span>
             </button>
           ))}
         </div>
-      </dialog>
+      </Modal>}
     </div>
   );
 }

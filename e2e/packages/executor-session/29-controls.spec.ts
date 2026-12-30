@@ -35,7 +35,7 @@ test('perp ticket controls react', async ({ page }, testInfo) => {
 
   const info = ticket.locator('.dsh-invest-binance-perp-type-info');
   await info.click();
-  const choices = ticket.getByRole('dialog');
+  const choices = page.getByRole('dialog');
   await expect(choices.locator('[data-ticket-type-choice="limit"]')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   await expect(choices).toBeHidden();
@@ -75,7 +75,7 @@ test('perp ticket controls react', async ({ page }, testInfo) => {
   await ticket.locator('[data-ticket-exit="takeProfit"]').fill(tp);
   await ticket.locator('[data-ticket-exit="stopLoss"]').fill(sl);
   await ticket.locator('[data-ticket-source="stopLossSource"]').click();
-  await ticket.locator('[data-ticket-source-choice="mark"]').click();
+  await page.getByRole('dialog').locator('[data-ticket-source-choice="mark"]').click();
   await expect(ticket.locator('[data-ticket-submit-short]')).toBeDisabled();
   await expect(ticket.locator('[data-ticket-submit-long]')).toBeEnabled();
 

@@ -22,7 +22,19 @@ import {
 } from '../../src/client/components/symbol-search-panel.tsx';
 import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
 import { instrumentRefKey } from '../../src/shared/invest/identity.ts';
-import { mount, type Mounted } from './helpers/kit.ts';
+import { mount as mountView, type Mounted } from './helpers/kit.ts';
+
+/** 弹窗由宿主 portal 到 body，整页留在原容器。 */
+function mount(element: Parameters<typeof mountView>[0]): Mounted {
+  const view = mountView(element);
+  const scope = document.querySelector('.dsh-invest-search-modal') ?? view.container;
+  return {
+    ...view,
+    text: () => scope.textContent ?? '',
+    query: (selector) => scope.querySelector(selector),
+    queryAll: (selector) => [...scope.querySelectorAll(selector)],
+  };
+}
 
 interface SearchCall {
   readonly q: string;

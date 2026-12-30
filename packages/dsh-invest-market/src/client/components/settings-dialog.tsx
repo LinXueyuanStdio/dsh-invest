@@ -10,8 +10,8 @@
  * @module dsh-invest-market/client/components/settings-dialog
  */
 
-import { useEffect, useRef, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import type { ReactNode } from 'react';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import type { LocaleSource, Translate } from '../i18n.ts';
 import { useLocale } from './modules/shared.tsx';
@@ -121,36 +121,11 @@ export function SettingsDialog(props: {
 }): ReactNode {
   const { open, onClose, pageKeys, localeSource } = props;
   const { t } = useLocale(localeSource);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    panelRef.current?.focus();
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); };
-  }, [open, onClose]);
-
   if (!open) return null;
   const body = pageKeys.map((pageKey) => <PageSettings key={pageKey} pageKey={pageKey} t={t} />);
-  return createPortal(
-    <div
-      className="dsh-invest-market-settings-backdrop"
-      role="presentation"
-      onClick={onClose}
-    >
-      <div
-        ref={panelRef}
-        className="dsh-invest-market-settings"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('settings.title')}
-        data-testid="market-settings-dialog"
-        tabIndex={-1}
-        onClick={(event) => { event.stopPropagation(); }}
-      >
+  return (
+    <Modal open headless title={t('settings.title')} onClose={onClose} className="dsh-invest-market-settings-modal">
+      <div className="dsh-invest-market-settings" data-testid="market-settings-dialog">
         <header className="dsh-invest-market-settings-head">
           <h3 className="dsh-invest-market-settings-title">{t('settings.title')}</h3>
           <button
@@ -178,7 +153,6 @@ export function SettingsDialog(props: {
           </button>
         </footer>
       </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

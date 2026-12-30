@@ -28,7 +28,9 @@ import {
   X,
   createElement as lucideElement,
 } from 'lucide';
-import { createDialog, type Dialog } from '@luxalgo/vela-ui/dialog';
+import { createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentOfVelaSymbol } from '../../shared/invest/vela-symbol.ts';
 import { instrumentRefKey, instrumentSymbolOf, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { formatMarketPrice, formatPercent } from '../detail-format.ts';
@@ -100,8 +102,6 @@ export interface CandleOverlayPanelContext {
 export interface CandleOverlayPanelOptions {
   readonly context: CandleOverlayPanelContext;
   readonly body: HTMLElement;
-  /** 弹窗/浮层的宿主；缺省 document.body（测试可直接用 body）。 */
-  readonly host?: HTMLElement;
   readonly locale: () => 'zh' | 'en';
   /** 打开标的搜索；返回 false 表示这个部署没有可用的搜索入口。 */
   readonly openPicker: (request: CandleOverlayPickRequest) => boolean;
@@ -1198,7 +1198,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
   const hovered = new Map<string, number>();
   let paintFrame: number | undefined;
   /** 当前打开的外观设置弹窗；同一时间只允许一个。 */
-  let editorDialog: Dialog | undefined;
+  let editorDialog: Root | undefined;
   let editorRowId: string | undefined;
   let editorRefresh: (() => void) | undefined;
 
@@ -1209,7 +1209,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     editorRefresh = undefined;
     if (dialog === undefined) return;
     try {
-      dialog.destroy();
+      dialog.unmount();
     } catch {
       // 弹窗可能已经被宿主拆掉；关不上也不该影响面板。
     }
@@ -1645,7 +1645,8 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     closeEditor();
     const id = row.handle.id;
     editorRowId = id;
-    let dialog: Dialog;
+    const dialog = createRoot(document.createElement('div'));
+    const body = element('div', 'dsh-invest-overlay-body');
 
     const liveRow = (): OverlayRow | undefined => rows().find((each) => each.handle.id === id);
     const refresh = (): void => {
@@ -1655,10 +1656,11 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
         closeEditor();
         return;
       }
-      const scroll = dialog.body.scrollTop;
-      dialog.body.replaceChildren(editorFields(live));
-      dialog.titleEl.textContent = dialogTitle(live);
-      dialog.body.scrollTop = scroll;
+      const content = body.closest<HTMLElement>('.dsh-invest-overlay-content');
+      const scroll = content?.scrollTop ?? 0;
+      body.replaceChildren(editorFields(live));
+      if (content) content.scrollTop = scroll;
+      renderDialog(live);
     };
 
     const footerButton = (label: string, icon: unknown, testid: string, onClick: () => void): HTMLButtonElement => {
@@ -1670,48 +1672,44 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       return button;
     };
 
-    dialog = createDialog({
-      host: options.host ?? document.body,
-      title: dialogTitle(row),
-      variant: 'form',
-      className: 'dsh-invest-overlay-dialog',
-      closeOnBackdrop: true,
-      content: (content) => { content.append(editorFields(row)); },
-      footer: (footerEl) => {
-        const live = (): OverlayRow | undefined => liveRow();
-        footerEl.append(
-          footerButton(text('更换标的', 'Replace'), Search, 'candle-overlay-replace', () => {
-            const current = live();
-            if (current !== undefined) openPicker(current);
-          }),
-          footerButton(text('恢复默认外观', 'Reset appearance'), RotateCcw, 'candle-overlay-reset', () => {
-            const current = live();
-            if (current === undefined) return;
-            if (applyInputs(current, { ...CANDLE_OVERLAY_DEFAULTS })) {
-              show(text('已恢复默认外观。', 'Appearance reset.'));
-              settle();
-            }
-          }),
-          (() => {
-            const done = element('button', 'dsh-invest-ext-button dsh-invest-ext-button-primary');
-            done.type = 'button';
-            done.dataset['testid'] = 'candle-overlay-done';
-            done.textContent = text('完成', 'Done');
-            done.addEventListener('click', () => { dialog.hide(); });
-            return done;
-          })(),
-        );
-      },
-      onOpenChange: (open) => {
-        if (open) return;
-        setTimeout(() => {
-          if (editorDialog === dialog) closeEditor();
-        }, 0);
-      },
-    });
+    const footer = element('div', 'dsh-invest-overlay-actions');
+    footer.append(
+      footerButton(text('更换标的', 'Replace'), Search, 'candle-overlay-replace', () => {
+        const current = liveRow();
+        if (current !== undefined) openPicker(current);
+      }),
+      footerButton(text('恢复默认外观', 'Reset appearance'), RotateCcw, 'candle-overlay-reset', () => {
+        const current = liveRow();
+        if (current === undefined) return;
+        if (applyInputs(current, { ...CANDLE_OVERLAY_DEFAULTS })) {
+          show(text('已恢复默认外观。', 'Appearance reset.'));
+          settle();
+        }
+      }),
+    );
+    const done = element('button', 'dsh-invest-ext-button dsh-invest-ext-button-primary');
+    done.type = 'button';
+    done.dataset['testid'] = 'candle-overlay-done';
+    done.textContent = text('完成', 'Done');
+    done.addEventListener('click', closeEditor);
+    footer.append(done);
+
+    // 编辑表单由图表的 DOM 控件构成，宿主 Modal 接管标题、键盘和焦点。
+    const mountBody = (host: HTMLDivElement | null): void => { host?.append(body); };
+    const mountFooter = (host: HTMLDivElement | null): void => { host?.append(footer); };
+    let title: string | undefined;
+    const renderDialog = (live: OverlayRow): void => {
+      if (title === dialogTitle(live)) return;
+      title = dialogTitle(live);
+      dialog.render(createElement(Modal, {
+        open: true, title, closeLabel: text('关闭', 'Close'), onClose: closeEditor,
+        className: 'dsh-invest-overlay-dialog', contentClassName: 'dsh-invest-overlay-content',
+        footer: createElement('div', { ref: mountFooter }),
+      }, createElement('div', { ref: mountBody })));
+    };
     editorDialog = dialog;
     editorRefresh = refresh;
-    dialog.show();
+    refresh();
   };
 
   /** 旧文档/种子只有代码：一次目录查询补上展示名，查不到就继续用代码。 */

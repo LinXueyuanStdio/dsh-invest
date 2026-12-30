@@ -11,7 +11,8 @@
  */
 
 export const BINANCE_PERP_CSS = `
-.dsh-invest-binance-perp {
+.dsh-invest-binance-perp,
+.dsh-invest-binance-perp-sheet {
   --bp-panel: var(--dsw-alias-bg-layer-1, #141922);
   --bp-card: color-mix(in srgb, var(--dsw-alias-label-primary, #e9eef7) 6%, var(--bp-panel));
   --bp-line: var(--dsw-alias-border-l2, #242c37);
@@ -33,7 +34,8 @@ export const BINANCE_PERP_CSS = `
 .dsh-invest-binance-perp *,
 .dsh-invest-binance-perp *::before,
 .dsh-invest-binance-perp *::after { box-sizing: border-box; }
-.dsh-invest-binance-perp :is(button, select, input) {
+.dsh-invest-binance-perp :is(button, select, input),
+.dsh-invest-binance-perp-sheet button {
   min-width: 0;
   min-height: 0;
   margin: 0;
@@ -43,7 +45,8 @@ export const BINANCE_PERP_CSS = `
   border: 0;
   background: transparent;
 }
-.dsh-invest-binance-perp :is(button, select) { cursor: pointer; }
+.dsh-invest-binance-perp :is(button, select),
+.dsh-invest-binance-perp-sheet button { cursor: pointer; }
 .dsh-invest-binance-perp-quantity button,
 .dsh-invest-binance-perp-percent button { -webkit-tap-highlight-color: transparent; }
 .dsh-invest-binance-perp-quantity button:enabled:active,
@@ -151,18 +154,13 @@ export const BINANCE_PERP_CSS = `
 }
 .dsh-invest-binance-perp-select .dsh-invest-binance-perp-chevron { position: absolute; right: 10px; color: var(--bp-muted); }
 .dsh-invest-binance-perp-type-info svg { width: 16px; height: 16px; }
-.dsh-invest-binance-perp-sheet {
+.dsh-invest-binance-perp-sheet.dsh-invest-binance-perp-sheet {
   width: min(100%, 460px);
-  max-width: 100%;
-  max-height: min(82dvh, 670px);
-  border: 0;
-  border-radius: 18px;
-  background: var(--bp-panel);
-  color: var(--bp-text);
+  max-height: min(100%, 670px);
+  overflow: auto;
   padding: 0;
   overscroll-behavior: contain;
 }
-.dsh-invest-binance-perp-sheet::backdrop { background: rgb(0 0 0 / .48); }
 .dsh-invest-binance-perp-sheet > div { display: grid; gap: 10px; padding: 0 16px max(16px, env(safe-area-inset-bottom)); }
 .dsh-invest-binance-perp-sheet header {
   position: sticky;
