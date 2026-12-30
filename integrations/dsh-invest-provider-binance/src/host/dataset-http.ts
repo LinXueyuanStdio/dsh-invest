@@ -48,8 +48,8 @@ export function createDatasetGate(now = Date.now) {
   });
 }
 
-export async function readJson(port: EgressPort, url: string): Promise<unknown> {
-  const { status, body } = await port.fetchJson(url);
+export async function readJson(port: EgressPort, url: string, init?: { readonly timeoutMs: number }): Promise<unknown> {
+  const { status, body } = await port.fetchJson(url, init);
   if (limited(status, body)) refuse();
   if (status < 200 || status >= 300) {
     throw Object.assign(new Error(`Binance 返回 HTTP ${status}。`), { code: 'upstream-error' });

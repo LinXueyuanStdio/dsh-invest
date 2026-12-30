@@ -42,6 +42,9 @@ export function supportsRanking(params: unknown): boolean {
 /** 行数上限。 */
 const MAX_LIMIT = 100;
 
+// limit 只裁剪展示结果，24h 全市场正文实测需 10 秒以上。与行情榜的 12 秒预算对齐。
+const TOP_TICKERS_TIMEOUT_MS = 12_000;
+
 /** 缺省行数。 */
 const DEFAULT_LIMIT = 50;
 
@@ -110,6 +113,7 @@ export function createTopTickersDataset(
     },
     minIntervalMs: 30_000,
     cacheTtlMs: 30_000,
+    readTimeoutMs: TOP_TICKERS_TIMEOUT_MS,
     classifyError(error) {
       return (error as { code?: unknown }).code === 'rate-limited' ? 'rate-limited' : undefined;
     },
@@ -128,7 +132,7 @@ export function createTopTickersDataset(
         throw failure('bad-args', 'sort 只能是 gainers / losers / volume');
       }
       const sort: TopSort = rawSort ?? 'gainers';
-      const body = await readJson(ctx.port, `${origin}/api/v3/ticker/24hr`);
+      const body = await readJson(ctx.port, `${origin}/api/v3/ticker/24hr`, { timeoutMs: TOP_TICKERS_TIMEOUT_MS });
       if (!Array.isArray(body)) {
         throw failure('upstream-error', 'Binance 24h ticker 返回的不是数组。');
       }
