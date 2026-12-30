@@ -1,5 +1,6 @@
 /** 深交所 ETF 份额：分页、快照日期、行解析与错误码。全部走 fixture。 */
 
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
@@ -293,6 +294,12 @@ describe('szse:etf-share-history', () => {
   const header = ['日期', '基金代码', '基金简称', '基金规模(份)'];
   const first = [start, '159915', '创业板ETF', '6,611,454,936.00'];
 
+  it('从含千分位和两位小数格式的工作簿读取份额', async () => {
+    const bytes = readFileSync(new URL('./fixtures/etf-history.xlsx', import.meta.url));
+    await expect(read(provider, { start, end }, async () => ({ status: 200, body: null, bytes })))
+      .resolves.toEqual({ names: { '159915': '创业板ETF' }, days: { [start]: { '159915': 661145.4936 } } });
+  });
+
   it('逐日归集，保留原始份额的个位精度', () => {
     expect(parseShareHistory([header, first, [end, '159915', '创业板ETF', '10001']], start, end))
       .toEqual({ names: { '159915': '创业板ETF' }, days: {
@@ -326,4 +333,20 @@ describe('szse:etf-share-history', () => {
       SHOWTYPE: 'xlsx', CATALOGID: 'scsj_fund_jjgm', txtStart: start, txtEnd: end, jjlb: 'ETF',
     });
   });
+});
+
+it('异常份额、空中间页和重复页不能凑足深交所 ETF 总行数', async () => {
+  for (const amount of ['-1', '1,23', '0x10']) {
+    const body = page('2026-12-04', 1, 1, [row('159915', '创业板ETF', amount)]);
+    expect(() => parseSharesPage(body, 1)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
+  }
+  const item = row('159915', '创业板ETF', '1');
+  for (const body of [
+    page('2026-12-04', 2, 2, [item]),
+    page('2026-12-04', 2, 0, []),
+    page('2026-12-04', 0, 1, [item]),
+  ]) {
+    await expect(read(providerOf(), {}, async () => ({ status: 200, body })))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  }
 });

@@ -88,3 +88,8 @@ describe('chinamoney:shibor', () => {
     }))).toBe('upstream-error');
   });
 });
+
+it.each(['2026-02-29 09:15', '2026-12-04 24:00', '2026-12-04 1:60'])('拒绝不可能的发布时间 %s', (stamp) => {
+  expect(() => parseShibor({ ...FIXTURE, data: { showDateCN: stamp } }))
+    .toThrow(expect.objectContaining({ code: 'upstream-error' }));
+});

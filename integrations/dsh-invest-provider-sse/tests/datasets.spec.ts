@@ -247,3 +247,31 @@ ${feed('2', '乙公司', '600002', '2026-12-02 09:00', '2026-12-02 10:00')}`;
     expect(payload.rows.map((row) => row.code)).toEqual(['600001', '600002']);
   });
 });
+
+it.each(['sse:dragon-tiger', 'sse:margin-trading'])('%s 拒绝非字符串 ticker，取消后不再回看', async (id) => {
+  const provider = providerOf(id);
+  const controller = new AbortController();
+  let calls = 0;
+  const port = {
+    async fetchJson() {
+      calls++;
+      controller.abort();
+      const body = id === 'sse:margin-trading' ? { pageHelp: { total: 0, data: [] } }
+        : 'cb({"isTradeDate":false,"fileContents":null})';
+      return { status: 200, body };
+    },
+  } as EgressPort;
+  const signal = controller.signal;
+  await expect(provider.read({ params: { ticker: 600000 }, port, signal })).rejects.toMatchObject({ code: 'bad-args' });
+  expect(calls).toBe(0);
+  await expect(provider.read({ params: {}, port, signal })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(calls).toBe(1);
+});
+
+it('ETF 份额拒绝同日重复代码、非法代码和负数', () => {
+  const [first] = SHARES_BODY.pageHelp.data;
+  for (const second of [first, { ...first, SEC_CODE: 'xx' }, { ...first, SEC_CODE: '510011', TOT_VOL: '-1' }]) {
+    expect(() => parseEtfShares({ pageHelp: { total: 2, data: [first, second] } }, '2026-12-04'))
+      .toThrow(expect.objectContaining({ code: 'upstream-error' }));
+  }
+});

@@ -61,9 +61,9 @@ export async function fetchPage(port: Port, url: string, what: string): Promise<
   if (response.status < 200 || response.status >= 300) {
     throw new NbsError('upstream-error', `${what}返回 HTTP ${response.status}。`);
   }
-  return response.bytes === undefined
-    ? (typeof response.body === 'string' ? response.body : '')
-    : decodeText(response.bytes);
+  if (response.bytes !== undefined) return decodeText(response.bytes);
+  if (typeof response.body !== 'string') throw new NbsError('upstream-error', '统计局响应未提供网页文本。');
+  return response.body;
 }
 
 /**
@@ -71,6 +71,7 @@ export async function fetchPage(port: Port, url: string, what: string): Promise<
  *
  * 扫两页是必须的：CPI 与 PPI 同一天发布，第一页只留 8 条，先发的那个会被挤到第二页。
  * @param port - 出站面。
+ * @param signal - 翻页和请求文章前检查取消。
  * @param keyword - 标题关键词（数据集自己的判据）。
  * @param what - 文章页的诊断名。
  * @returns 正文与地址。
@@ -78,13 +79,16 @@ export async function fetchPage(port: Port, url: string, what: string): Promise<
  */
 async function readLatestRelease(
   port: Port,
+  signal: AbortSignal,
   keyword: string,
   what: string,
 ): Promise<{ readonly html: string; readonly url: string }> {
   for (const listUrl of LIST_URLS) {
+    signal.throwIfAborted();
     const listHtml = await fetchPage(port, listUrl, '统计局数据发布列表');
     const href = findReleaseHref(listHtml, keyword);
     if (href === undefined) continue;
+    signal.throwIfAborted();
     const url = new URL(href, listUrl).href;
     return { html: await fetchPage(port, url, what), url };
   }
@@ -106,7 +110,7 @@ export function nbsDatasets(): readonly DatasetProvider[] {
     minIntervalMs: MIN_INTERVAL_MS,
     cacheTtlMs: CACHE_TTL_MS,
     async read(ctx) {
-      const { html, url } = await readLatestRelease(ctx.port, '采购经理指数', '统计局采购经理指数文章');
+      const { html, url } = await readLatestRelease(ctx.port, ctx.signal, '采购经理指数', '统计局采购经理指数文章');
       return parsePmiArticle(html, url);
     },
   };
@@ -121,7 +125,7 @@ export function nbsDatasets(): readonly DatasetProvider[] {
     minIntervalMs: MIN_INTERVAL_MS,
     cacheTtlMs: CACHE_TTL_MS,
     async read(ctx) {
-      const { html, url } = await readLatestRelease(ctx.port, CPI_TITLE_KEYWORD, '统计局居民消费价格文章');
+      const { html, url } = await readLatestRelease(ctx.port, ctx.signal, CPI_TITLE_KEYWORD, '统计局居民消费价格文章');
       return parseCpiArticle(html, url);
     },
   };
@@ -136,7 +140,7 @@ export function nbsDatasets(): readonly DatasetProvider[] {
     minIntervalMs: MIN_INTERVAL_MS,
     cacheTtlMs: CACHE_TTL_MS,
     async read(ctx) {
-      const { html, url } = await readLatestRelease(ctx.port, PPI_TITLE_KEYWORD, '统计局工业生产者价格文章');
+      const { html, url } = await readLatestRelease(ctx.port, ctx.signal, PPI_TITLE_KEYWORD, '统计局工业生产者价格文章');
       return parsePpiArticle(html, url);
     },
   };

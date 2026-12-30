@@ -177,3 +177,14 @@ describe('sse:margin-trading', () => {
     expect(url).toContain('pageHelp.endPage=2');
   });
 });
+
+it('异常融资余额、矛盾的零记录或重复代码不能当作完整报表', async () => {
+  for (const body of [
+    pageOf([row({ rzye: false })]), pageOf([row({ rzye: ' ' })]), pageOf([row({ rzye: [] })]),
+    pageOf([row()], 0), pageOf([row(), row()]), pageOf([], 1),
+  ]) {
+    const { port, urls } = routedPort(() => ({ body }));
+    await expect(read(port, { date: '2026-12-03' })).rejects.toMatchObject({ code: 'upstream-error' });
+    expect(urls).toHaveLength(1);
+  }
+});

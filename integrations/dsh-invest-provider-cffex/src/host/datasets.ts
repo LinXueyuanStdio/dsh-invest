@@ -78,9 +78,8 @@ function isDay(value: string): boolean {
 
 /** 品种白名单：上游按品种分文件，写错的品种不该变成一次 404。 */
 function productOf(value: unknown): CffexProduct | undefined {
-  if (typeof value !== 'string') return undefined;
-  const upper = value.trim().toUpperCase();
-  if (upper === '') return undefined;
+  if (value === undefined) return undefined;
+  const upper = typeof value === 'string' ? value.trim().toUpperCase() : '';
   if (!(CFFEX_PRODUCTS as readonly string[]).includes(upper)) {
     throw new CffexError('bad-args', `product 只能是 ${CFFEX_PRODUCTS.join(' / ')}。`);
   }
@@ -175,9 +174,8 @@ export async function fetchFile(port: Port, url: string, what: string): Promise<
   if (response.status < 200 || response.status >= 300) {
     throw new CffexError('upstream-error', `${what}返回 HTTP ${response.status}。`);
   }
-  const text = response.bytes === undefined
-    ? (typeof response.body === 'string' ? response.body : '')
-    : decodeGbk(response.bytes);
+  const text = response.bytes === undefined ? response.body : decodeGbk(response.bytes);
+  if (typeof text !== 'string') throw new CffexError('upstream-error', '中金所未返回 CSV 文件。');
   if (text.trim() === '' || isHtml(text)) return { missing: true, text: '' };
   return { missing: false, text };
 }
@@ -226,6 +224,7 @@ export function cffexDatasets(
       const params = dailyParamsOf(ctx.params);
       const port = portOf(ctx.port);
       for (const date of candidatesOf(params.date, now())) {
+        ctx.signal.throwIfAborted();
         const file = await fetchFile(port, dailyUrl(date), '中金所期货日行情');
         if (file.missing) continue;
         const parsed = parseDailyCsv(file.text);
@@ -258,6 +257,7 @@ export function cffexDatasets(
       const params = dailyParamsOf(ctx.params);
       const port = portOf(ctx.port);
       for (const date of candidatesOf(params.date, now())) {
+        ctx.signal.throwIfAborted();
         const file = await fetchFile(port, dailyUrl(date), '中金所期权日行情');
         if (file.missing) continue;
         const parsed = parseDailyCsv(file.text);
@@ -293,7 +293,7 @@ export function cffexDatasets(
         ? [RANK_PROBE, ...CFFEX_PRODUCTS.filter((one) => one !== RANK_PROBE)]
         : [params.product as CffexProduct];
       for (const date of candidatesOf(params.date, now())) {
-        const result = await readRankDate(port, date, order);
+        const result = await readRankDate(port, date, order, ctx.signal);
         if (result === undefined) continue;
         const { rows: out, total } = capped(result.rows, params.limit);
         return { date, products: result.products, rows: out, total } satisfies PositionRankPayload;
@@ -320,16 +320,19 @@ function notCoveredMessage(what: string, date: string | undefined): string {
  * @param port - 出站面。
  * @param date - 交易日。
  * @param products - 要读的品种（第一个是探路品种）。
+ * @param signal - 调用方取消后不再继续查其他品种。
  * @returns 合并后的排名行与读到的品种；整天没有数据时 undefined。
  */
 async function readRankDate(
   port: Port,
   date: string,
   products: readonly CffexProduct[],
+  signal: AbortSignal,
 ): Promise<{ rows: readonly RankEntry[]; products: readonly string[] } | undefined> {
   const rows: RankEntry[] = [];
   const seen: string[] = [];
   for (const [index, product] of products.entries()) {
+    signal.throwIfAborted();
     const file = await fetchFile(port, rankUrl(date, product), `中金所 ${product} 持仓排名`);
     if (file.missing) {
       if (index === 0) return undefined;

@@ -111,3 +111,8 @@ describe('chinamoney:ccpr', () => {
     }))).toBe('upstream-error');
   });
 });
+
+it.each(['2026-02-29 09:15', '2026-12-04 24:00', '2026-12-04 1:60'])('拒绝不可能的发布时间 %s', (stamp) => {
+  expect(() => parseCcpr({ ...FIXTURE, data: { lastDate: stamp } }))
+    .toThrow(expect.objectContaining({ code: 'upstream-error' }));
+});

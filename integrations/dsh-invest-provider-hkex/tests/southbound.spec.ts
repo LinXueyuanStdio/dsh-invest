@@ -166,3 +166,21 @@ describe('hkex:southbound', () => {
     })).rejects.toMatchObject({ code: 'not-covered' });
   });
 });
+
+it.each(hkexDatasets().map((item) => item.id))('%s 坏日期不出站，取消后不再请求下一个文件', async (id) => {
+  const controller = new AbortController();
+  const provider = hkexDatasets().find((item) => item.id === id)!;
+  let calls = 0;
+  const port = {
+    async fetchJson() {
+      calls++;
+      controller.abort();
+      return { status: 404, body: '' };
+    },
+  } as EgressPort;
+  const signal = controller.signal;
+  await expect(provider.read({ params: { date: '2026-02-30' }, port, signal })).rejects.toMatchObject({ code: 'bad-args' });
+  expect(calls).toBe(0);
+  await expect(provider.read({ params: {}, port, signal })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(calls).toBe(1);
+});

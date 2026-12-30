@@ -125,7 +125,7 @@ function tabEntryOf(payload: unknown): Record<string, unknown> {
 function sharesOf(value: unknown, code: string): number {
   const text = typeof value === 'string' ? textOf(value) : '';
   const parsed = Number(text.replaceAll(',', ''));
-  if (text === '' || !Number.isFinite(parsed)) {
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text) || !Number.isFinite(parsed)) {
     throw failed('upstream-error', `深交所 ETF ${code} 的份额不是数字：${String(value)}`);
   }
   return parsed;
@@ -139,8 +139,9 @@ export function parseSharesPage(payload: unknown, page: number): SzseSharesPage 
   const pagecount = metadata?.['pagecount'];
   const recordcount = metadata?.['recordcount'];
   if (typeof subname !== 'string' || !isDay(subname)
-    || typeof pagecount !== 'number' || !Number.isInteger(pagecount) || pagecount < 0
-    || typeof recordcount !== 'number' || !Number.isInteger(recordcount) || recordcount < 0) {
+    || typeof pagecount !== 'number' || !Number.isSafeInteger(pagecount) || pagecount < 0
+    || typeof recordcount !== 'number' || !Number.isSafeInteger(recordcount) || recordcount < 0
+    || (recordcount > 0 && pagecount === 0) || pagecount > Math.max(1, recordcount)) {
     throw failed('upstream-error', `深交所 ETF 份额第 ${page} 页的 metadata 不完整。`);
   }
   const data = entry['data'];
@@ -148,6 +149,9 @@ export function parseSharesPage(payload: unknown, page: number): SzseSharesPage 
     throw failed('upstream-error', `深交所 ETF 份额第 ${page} 页缺 data 数组。`);
   }
 
+  if (data.length > recordcount || (recordcount > 0 && data.length === 0)) {
+    throw failed('upstream-error', '深交所 ETF 份额页与声明的记录数不符。');
+  }
   const rows: SzseShareRow[] = [];
   for (const raw of data) {
     const row = recordOf(raw);
@@ -373,6 +377,9 @@ export function szseDatasets(options: { readonly now?: () => number } = {}): rea
       }
       if (rows.length !== first.recordcount) {
         throw failed('upstream-error', `深交所 ETF 份额只读到 ${rows.length} 行，自报 ${first.recordcount} 行。`);
+      }
+      if (new Set(rows.map((row) => row.code)).size !== rows.length) {
+        throw failed('upstream-error', '深交所 ETF 快照中有重复代码。');
       }
       return { date: first.subname, total: first.recordcount, rows };
     },

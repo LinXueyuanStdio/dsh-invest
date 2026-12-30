@@ -92,3 +92,19 @@ describe('巨潮公告全文检索', () => {
     await expect(read({ keyword: '回购' }, fakePort({}, 503).port)).rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
+
+it('巨潮非空结果页全损坏或与计数冲突时不可写成空榜', async () => {
+  for (const body of [
+    { announcements: [null, {}] },
+    { announcements: [{ ...HIT, announcementTitle: '<em></em>' }] },
+    { announcements: [{ ...HIT, announcementTime: 1e25 }] },
+    { announcements: [], totalAnnouncement: 1 },
+    { announcements: null, totalAnnouncement: 1 },
+  ]) {
+    await expect(read({ keyword: '回购' }, fakePort(body).port)).rejects.toMatchObject({ code: 'upstream-error' });
+  }
+  expect(parseSearch({ announcements: [null, HIT, HIT] }, '回购').rows).toHaveLength(1);
+  const { port, calls } = fakePort({ announcements: [] });
+  await expect(read({ keyword: '回购', limit: 'x' }, port)).rejects.toMatchObject({ code: 'bad-args' });
+  expect(calls).toHaveLength(0);
+});
