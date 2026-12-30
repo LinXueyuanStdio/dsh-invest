@@ -9,7 +9,7 @@
  * 只断言几何与可见性，不绑价格数字。
  */
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openMarket, openMarketTab } from '../../support/market.ts';
 
 /** 打开/收起右栏全屏（宽度跟着视口走，是宽栏的真实路径）。 */
@@ -17,6 +17,19 @@ async function setFullscreen(page: Page, open: boolean): Promise<void> {
   const label = open ? /^(Fullscreen|全屏)$/u : /^(Exit fullscreen|退出全屏)$/u;
   await page.getByRole('button', { name: label }).first().click();
   await page.waitForTimeout(400);
+}
+
+/**
+ * 正文 K 线的首个读取偶尔撞上上游瞬时错误；用户会点重试，版面故事允许这一次。
+ */
+async function expectChartReady(scroll: Locator): Promise<void> {
+  const chart = scroll.locator('[data-testid="instrument-detail-chart"]').first();
+  const retry = scroll.locator('[data-testid="instrument-detail-chart-retry"]').first();
+  await expect(chart).toHaveAttribute('data-status', /ready|error/, { timeout: 60_000 });
+  if ((await chart.getAttribute('data-status')) === 'error' && await retry.isVisible().catch(() => false)) {
+    await retry.click();
+  }
+  await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
 }
 
 test.describe('US-17i 标的详情的宽屏状态', () => {
@@ -46,8 +59,7 @@ test.describe('US-17i 标的详情的宽屏状态', () => {
     const chartBlock = scroll.locator(':scope > .dsh-invest-instrument-chart-block');
     const tabs = scroll.locator(':scope > .dsh-invest-instrument-tabs');
     const splitter = scroll.locator(':scope > .dsh-invest-instrument-splitter');
-    await expect(scroll.locator('[data-testid="instrument-detail-chart"]').first())
-      .toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
+    await expectChartReady(scroll);
 
     // ── 两栏几何：tab 条在图的右侧，图一直铺到详情页底边 ──
     await expect(splitter).toBeVisible();
@@ -125,8 +137,7 @@ test.describe('US-17i 标的详情的宽屏状态', () => {
     const chartBlock = scroll.locator(':scope > .dsh-invest-instrument-chart-block');
     const tabs = scroll.locator(':scope > .dsh-invest-instrument-tabs');
     const splitter = scroll.locator(':scope > .dsh-invest-instrument-splitter');
-    await expect(scroll.locator('[data-testid="instrument-detail-chart"]').first())
-      .toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
+    await expectChartReady(scroll);
     await expect(splitter).toBeVisible();
     const chartBox = await chartBlock.boundingBox();
     const tabsBox = await tabs.boundingBox();
