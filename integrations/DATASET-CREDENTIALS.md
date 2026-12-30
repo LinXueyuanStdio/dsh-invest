@@ -23,6 +23,8 @@
 
 ## 不需要用户提供密钥的 223 个接口
 
+[匿名实测报告](DATASET-LIVE.md)与[逐接口结果](dataset-live.csv)已分开记录出站失败、主动停发及本地读取。CoinGecko 两项匿名读取超时，尚无证据表明需要强制配置密钥。
+
 | 类别 | 接口数 | 验收边界 |
 |---|---:|---|
 | 可选 | 2 | [CoinGecko](dsh-invest-provider-coingecko/src/host/datasets.ts) 的 `coingecko:top-coins`、`coingecko:global-stats` 支持匿名读取。仅验证带身份的成功响应和对应额度时才需 `COINGECKO_API_KEY` |
