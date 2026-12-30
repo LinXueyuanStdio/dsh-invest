@@ -106,7 +106,7 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
           {menuOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </span>
       </button>
-      <div className={`dsh-invest-chart-tabs-scroll${charts.length > 1 ? ' is-many' : ''}`}>
+      <div className="dsh-invest-chart-tabs-scroll">
       {charts.map((chart, index) => {
         const selected = chart.slug === active;
         const ticker = tickerOfChart(chart);

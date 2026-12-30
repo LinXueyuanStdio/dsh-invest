@@ -243,18 +243,23 @@ test.describe('US 图表标签页 · 其余面板操作', () => {
     await expect(page.locator('.dsh-invest-chart-tabs-empty')).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('charts-empty.png'), fullPage: true });
     await page.locator('.dsh-invest-chart-tabs-empty-new').click();
-    await expect(tabs(page)).toHaveCount(1, { timeout: 20_000 });
-
-    // 只有一张时：新建按钮紧跟在最后一张 tab 右边（不是钉在最右）。
-    const adjacent = await page.evaluate(() => {
-      const last = [...document.querySelectorAll<HTMLElement>('.dsh-invest-chart-tabs [role="tab"]')].at(-1)!;
-      const plus = document.querySelector<HTMLElement>('.dsh-invest-chart-tabs-new')!;
-      return plus.getBoundingClientRect().left - last.getBoundingClientRect().right;
-    });
-    expect(adjacent).toBeLessThan(12);
+    // 从一张变成两张时，只要排得下，新建按钮就应紧跟末尾标签。
+    const expectAdjacent = async (count: number): Promise<void> => {
+      await expect(tabs(page)).toHaveCount(count, { timeout: 20_000 });
+      const gap = await tabs(page).last().evaluate((last) => {
+        const plus = document.querySelector<HTMLElement>('.dsh-invest-chart-tabs-new')!;
+        return plus.getBoundingClientRect().left - last.getBoundingClientRect().right;
+      });
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(12);
+    };
+    await expectAdjacent(1);
+    await page.locator('.dsh-invest-chart-tabs-new').click();
+    await expectAdjacent(2);
+    await page.locator('.dsh-invest-chart-tabs-header').screenshot({ path: testInfo.outputPath('charts-tabs-pair.png') });
 
     // 建到排不下：tab 列表横向滚动，新建按钮被挤到右侧按钮的左边并停住。
-    for (let index = 0; index < 6; index += 1) {
+    for (let index = 0; index < 5; index += 1) {
       const count = await tabs(page).count();
       await page.locator('.dsh-invest-chart-tabs-new').click();
       await expect(tabs(page)).toHaveCount(count + 1, { timeout: 20_000 });
