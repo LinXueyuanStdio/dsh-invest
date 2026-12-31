@@ -223,6 +223,16 @@ describe('tencent:index-quotes', () => {
 });
 
 describe('tencent:quotes', () => {
+  it('批量报价保留上下限价，缺值不推算', async () => {
+    const { port } = fakePort(() => ({ body: quoteLine('sh600519', {
+      3: '109', 4: '100', 5: '102', 30: '20261230101030', 31: '9', 32: '9', 33: '109', 34: '100',
+      35: '109/300/32700', 47: '110', 48: '90',
+    }) + '\n' + QUOTE_TEXT }));
+    const data = await read(providerOf(QUOTES_DATASET), { symbols: 'sh600519,sz399001' }, port) as { quotes: unknown[] };
+    expect(data.quotes[0]).toMatchObject({ price: 109, limitUp: 110, limitDown: 90 });
+    expect(data.quotes[1]).not.toHaveProperty('limitUp');
+  });
+
   it('一页代码一次请求，价格/涨跌/成交额原样落到 symbol 上', async () => {
     const { port, urls } = fakePort(() => ({ body: QUOTE_TEXT }));
     const provider = providerOf(QUOTES_DATASET);
@@ -824,7 +834,7 @@ it('指数分时保留同日昨收，不拼接跨日快照，不伪造均价', a
       m1: [['202612070931', 100, 101, 101, 100, 50]] } } } };
   });
   expect(await read(providerOf('tencent:trends'), {}, port)).toEqual({
-    series: [{ id: 'sse', venue: 'tencent', previousClose: 100, points: [{ time: '09:31', price: 101 }] }],
+    series: [{ id: 'sse', date: '2026-12-07', venue: 'tencent', previousClose: 100, points: [{ time: '09:31', price: 101 }] }],
     unavailable: ['szse', 'chinext', 'star50'],
   });
 });

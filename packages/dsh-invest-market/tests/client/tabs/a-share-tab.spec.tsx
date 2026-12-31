@@ -206,6 +206,34 @@ function mountAShare(options: {
 }
 
 describe('AShareTab', () => {
+  it('大盘共享封板时间线，按需订阅资金和解读，点击进入个股，切段后退订', async () => {
+    const onOpenInstrument = vi.fn();
+    const fake = framesData({ ...frames(),
+      'market:limit-timeline': { date: '2026-12-30', rows: [{ name: '示例股', ticker: '600012', time: '09:36:22' }] },
+      'market:anomalies': { rows: [{ name: '示例股', note: '快速拉升', target: { ticker: '600012', venue: 'ths.sh.stock' } }] },
+    });
+    mounted = mountAShare({ fake, onOpenInstrument });
+    await flush();
+    expect(fake.liveOf('market:limit-timeline')).toBe(1);
+    expect(fake.liveOf('market:limit-pools')).toBe(1);
+    expect(fake.liveOf('market:intraday-trends')).toBe(1);
+    expect(fake.callsOf('market:anomalies')).toBe(0);
+    expect(fake.callsOf('market:a-share-movers')).toBe(0);
+    const section = mounted.query('[data-section="activity"]')!;
+    const tabs = section.querySelectorAll<HTMLButtonElement>('button[aria-pressed]');
+    await flush(() => section.querySelector<HTMLButtonElement>('.dsh-invest-market-event')!.click());
+    expect(onOpenInstrument).toHaveBeenCalledWith(expect.objectContaining({ ticker: '600012' }));
+    await flush(() => tabs[2]!.click());
+    expect(fake.liveOf('market:a-share-movers')).toBe(1);
+    expect(section.textContent).toContain('新易盛');
+    await flush(() => tabs[3]!.click());
+    expect(section.textContent).toContain('快速拉升');
+    expect(fake.liveOf('market:a-share-movers')).toBe(0);
+    await flush(() => (mounted!.query('[data-segment="stocks"]') as HTMLElement).click());
+    expect(fake.liveOf('market:limit-timeline')).toBe(0);
+    expect(fake.liveOf('market:anomalies')).toBe(0);
+  });
+
   it('默认「大盘」：指数 / 脉搏 / 市场热力图 / 涨跌分布 / 大小盘 / 涨跌停 / 昨日涨停 / 两融 / 资金 / 估值等模块', async () => {
     mounted = mountAShare();
     await flush();
@@ -214,7 +242,7 @@ describe('AShareTab', () => {
     expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
-      'indices', 'pulse', 'market-heat', 'distribution', 'size-style', 'sentiment', 'limit-review',
+      'indices', 'pulse', 'timeline', 'activity', 'leaders', 'market-heat', 'distribution', 'size-style', 'sentiment', 'limit-review',
       'margin', 'lockup', 'valuation', 'capital-flow',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);

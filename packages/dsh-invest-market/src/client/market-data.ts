@@ -253,21 +253,27 @@ export type {
  * 涨停池的一行 / 载荷：直接用场景契约
  * （`market:a-share-limit-up` 由东财与同花顺共同供数，形状归应用）。
  */
+import type { LimitUpRow } from '../shared/limit-up-scene.ts';
 export type { LimitUpRow, LimitUpPayload } from '../shared/limit-up-scene.ts';
+
+export interface PoolStock extends LimitUpRow {
+  readonly firstSeal?: string;
+  readonly limitPrice?: number;
+}
 
 // ── eastmoney:limit-pools ────────────────────────────────────────────────
 
 /**
- * 涨停四池的汇总面：只取界面会读的计数与情绪，不把四个池子的全部行搬进页面。
+ * 涨停四池。仅有汇总的来源不提供异动明细。
  *
  * `ladder` 的键是连板数（`'1'` 是首板），值是家数；`maxStreak` 与 `promotionPct`
  * 由 provider 在**全部行**上算，不受本次返回行数截断影响。
  */
 export interface LimitPoolsPayload {
   readonly date: string;
-  readonly limitUp: { readonly count: number };
-  readonly broken: { readonly count: number };
-  readonly limitDown: { readonly count: number };
+  readonly limitUp: { readonly count: number; readonly rows?: readonly PoolStock[] };
+  readonly broken: { readonly count: number; readonly rows?: readonly PoolStock[] };
+  readonly limitDown: { readonly count: number; readonly rows?: readonly PoolStock[] };
   readonly yesterday: { readonly count: number; readonly promoted: number };
   readonly sentiment: {
     readonly breakRatePct?: number;
@@ -308,6 +314,7 @@ export interface IndexTrendPoint {
 }
 
 export interface IndexTrend {
+  readonly date?: string;
   readonly venue?: string;
   readonly id: string;
   readonly previousClose: number;
@@ -374,6 +381,8 @@ export interface IndexConstituentsPayload {
 
 /** 一条带市场前缀的批量行情（`tencent:quotes`）。 */
 export interface BatchQuote {
+  readonly limitUp?: number;
+  readonly limitDown?: number;
   /** `sh600519` / `sz000001` / `bj430047`。 */
   readonly symbol: string;
   readonly price: number;

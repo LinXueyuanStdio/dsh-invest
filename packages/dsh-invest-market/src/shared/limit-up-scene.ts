@@ -27,6 +27,7 @@ export interface LimitUpRow {
   readonly streak?: number | string;
   /** 首次封板时间 `HH:MM:SS`。 */
   readonly time?: string;
+  readonly lastSeal?: string;
   readonly reason?: string;
   readonly industry?: string;
   /** 封单额（元）；东财没有这个字段。 */
@@ -65,7 +66,7 @@ export function validateLimitUp(data: unknown): true | string {
         return `row.${field} 不是有限数`;
       }
     }
-    for (const field of ['time', 'reason', 'industry', 'boardType'] as const) {
+    for (const field of ['time', 'lastSeal', 'reason', 'industry', 'boardType'] as const) {
       const value = one[field];
       if (value !== undefined && typeof value !== 'string') return `row.${field} 不是字符串`;
     }
@@ -79,6 +80,14 @@ export function validateLimitUp(data: unknown): true | string {
 
 /** 东财结构化口径在前（有涨跌幅与封板时间），同花顺的题材归因在后。 */
 export const LIMIT_UP_SCENES: readonly SceneDeclaration[] = [
+  {
+    id: 'market:limit-timeline',
+    version: LIMIT_UP_SCENE_VERSION,
+    title: scenePath('a-share', { zh: '封板时间与题材', en: 'Limit times and themes' }),
+    validate: validateLimitUp,
+    budgetMs: 12_000,
+    order: ['ths:limit-up'],
+  },
   {
     id: SCENE_LIMIT_UP,
     version: LIMIT_UP_SCENE_VERSION,

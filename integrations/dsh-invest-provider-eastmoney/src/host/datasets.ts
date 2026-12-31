@@ -757,7 +757,8 @@ function parseLimitUp(body: Record<string, unknown>): LimitUpPayload {
       : undefined;
     const streak = numberOf(row['lbc']) ?? tallyBoards;
     // 首次封板时间；老数据里偶尔只有最后封板时间，那就退到 lbt。
-    const time = sealTimeOf(row['fbt']) ?? sealTimeOf(row['lbt']);
+    const lastSeal = sealTimeOf(row['lbt']);
+    const time = sealTimeOf(row['fbt']) ?? lastSeal;
     // 东财把行业板块名同时当作「涨停原因」；两个字段的值因此相同，语义不同。
     const industry = textOf(row['hybk']);
     rows.push({
@@ -768,6 +769,7 @@ function parseLimitUp(body: Record<string, unknown>): LimitUpPayload {
       changePct,
       ...(streak === undefined ? {} : { streak }),
       ...(time === undefined ? {} : { time }),
+      ...(time && lastSeal && lastSeal > time ? { lastSeal } : {}),
       ...(industry === undefined ? {} : { reason: industry, industry }),
     });
   }
@@ -1751,7 +1753,7 @@ function hotspotQuery(fs: string, limit: number): string {
   // `+` 在 query 里是空格；`%2B` 才是板块过滤器要的字面加号
   // （`searchParams.set` 同样会编码）。
   return `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=f3`
-    + `&fs=${encodeURIComponent(fs)}&fields=f2,f3,f12,f14`;
+    + `&fs=${encodeURIComponent(fs)}&fields=f2,f3,f12,f14,f128,f136`;
 }
 
 /** 把 `clist` 的板块行映射成热点；代码/名称/涨跌幅必需。 */
@@ -1763,7 +1765,10 @@ function parseHotspotRows(body: Record<string, unknown>, what: string): HotspotR
     const changePct = numberOf(row['f3']);
     if (code === undefined || name === undefined || changePct === undefined) continue;
     const price = numberOf(row['f2']);
-    rows.push({ code, name, changePct, ...(price === undefined ? {} : { price }) });
+    const leader = textOf(row['f128']);
+    const leaderPct = numberOf(row['f136']);
+    rows.push({ code, name, changePct, ...(price === undefined ? {} : { price }),
+      ...(leader && leader !== '-' ? { leader, ...(leaderPct === undefined ? {} : { leaderPct }) } : {}) });
   }
   return rows;
 }

@@ -57,7 +57,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
       'market:auction-dates', 'market:auction-opportunities',
       'market:limit-down', 'market:sector-directory', 'market:ipo-calendar',
       ...cardScenes('a-share'), 'market:skyrocket',
-      'market:abnormal-stocks', 'market:ladder', 'market:anomalies',
+      'market:abnormal-stocks', 'market:ladder',
       'market:hot-reason', 'market:hot-history', 'market:trading-days',
     ],
   },

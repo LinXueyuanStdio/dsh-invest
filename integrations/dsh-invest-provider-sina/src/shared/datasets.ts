@@ -585,6 +585,7 @@ export interface SinaSectorRow {
   readonly changePct: number;
   /** 领涨股名称。 */
   readonly leader?: string;
+  readonly leaderPct?: number;
   /** 板块成交额（元）。 */
   readonly amount?: number;
 }

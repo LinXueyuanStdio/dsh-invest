@@ -308,6 +308,7 @@ describe('eastmoney:limit-up', () => {
           changePct: 10,
           streak: 3,
           time: '09:25:00',
+          lastSeal: '14:59:59',
           reason: '酿酒行业',
           industry: '酿酒行业',
         },
@@ -506,7 +507,7 @@ function hotspotsBody(url: string): { body: unknown } {
       data: {
         diff: fs === 'm:90+t:2'
           ? [{ f2: 1234.5, f3: 2.4, f12: 'BK0475', f14: '银行' }]
-          : [{ f3: 3.1, f12: 'BK0816', f14: '人工智能' }],
+          : [{ f3: 3.1, f12: 'BK0816', f14: '人工智能', f128: '示例', f136: 9.8 }],
       },
     },
   };
@@ -657,7 +658,7 @@ describe('eastmoney:hotspots', () => {
     const payload = await read(providerOf(HOTSPOTS_DATASET), { limit: 5 }, port);
     expect(payload).toEqual({
       industry: [{ code: 'BK0475', name: '银行', changePct: 2.4, price: 1234.5 }],
-      concept: [{ code: 'BK0816', name: '人工智能', changePct: 3.1 }],
+      concept: [{ code: 'BK0816', name: '人工智能', changePct: 3.1, leader: '示例', leaderPct: 9.8 }],
       unavailable: [],
     });
     expect(urls.map((one) => new URL(one).searchParams.get('fs')).sort())

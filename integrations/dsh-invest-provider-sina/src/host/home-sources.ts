@@ -276,12 +276,13 @@ export function parseSectorBoards(text: string, limit: number): SinaSectorPayloa
     const changePct = numberOf(fields[5]);
     if (name === undefined || changePct === undefined) continue;
     const leader = textOf(fields[12]);
+    const leaderPct = numberOf(fields[9]);
     const amount = numberOf(fields[7]);
     rows.push({
       code,
       name,
       changePct,
-      ...(leader === undefined ? {} : { leader }),
+      ...(leader === undefined ? {} : { leader, ...(leaderPct === undefined ? {} : { leaderPct }) }),
       ...(amount === undefined ? {} : { amount }),
     });
   }

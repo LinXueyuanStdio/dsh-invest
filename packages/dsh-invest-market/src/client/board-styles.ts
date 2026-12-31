@@ -2,10 +2,12 @@
 import { DEPTH_CSS } from './depth-styles.ts';
 import { LENS_CSS } from './lens-styles.ts';
 import { INSIGHT_CSS } from './insight-styles.ts';
+import { ACTIVITY_CSS } from './activity-styles.ts';
 import { CARD_CSS } from './card-styles.ts';
 
 export const BOARD_CSS = `
 ${CARD_CSS}
+${ACTIVITY_CSS}
 ${LENS_CSS}
 ${DEPTH_CSS}
 ${INSIGHT_CSS}

@@ -121,7 +121,7 @@ describe('行业板块', () => {
   it('按涨跌幅降序，取名称/领涨股/成交额', () => {
     const payload = parseSectorBoards(SECTOR_TEXT, 10);
     expect(payload.rows.map((one) => one.name)).toEqual(['玻璃行业', '半导体']);
-    expect(payload.rows[0]).toMatchObject({ code: 'new_blhy', changePct: 2.2128, leader: '旗滨集团' });
+    expect(payload.rows[0]).toMatchObject({ code: 'new_blhy', changePct: 2.2128, leader: '旗滨集团', leaderPct: 4.748 });
     expect(payload.rows[1]?.amount).toBe(2000);
   });
 });

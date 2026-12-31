@@ -87,6 +87,12 @@ export function validateLimitPools(data: unknown): Verdict {
     const pool = data[key];
     if (!isRecord(pool)) return `${key} 不是对象`;
     if (!isNumber(pool['count'])) return `${key}.count 不是有限数`;
+    const rows = pool['rows'];
+    if (rows !== undefined && (!Array.isArray(rows) || !rows.every(row =>
+      isRecord(row) && isText(row['name']) && isText(row['ticker'])
+      && ['price', 'changePct', 'limitPrice'].every(field => optionalNumber(row, field) === true)
+      && ['time', 'firstSeal', 'lastSeal', 'reason', 'industry'].every(field =>
+        row[field] === undefined || typeof row[field] === 'string')))) return `${key}.rows 无效`;
   }
   const yesterday = data['yesterday'];
   if (!isRecord(yesterday)) return 'yesterday 不是对象';

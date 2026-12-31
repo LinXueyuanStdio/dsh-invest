@@ -125,6 +125,7 @@ export interface LimitUpRow {
   readonly streak?: number;
   /** 首次封板时间 `HH:MM:SS`（上游 `fbt`，缺失时用 `lbt`）；上游给不出时不出现。 */
   readonly time?: string;
+  readonly lastSeal?: string;
   /** 涨停原因（上游 `hybk`，东财把行业板块名当原因）；上游缺这个字段时不出现。 */
   readonly reason?: string;
   /** 所属行业（同样来自 `hybk`）；上游缺这个字段时不出现。 */
@@ -351,6 +352,8 @@ export interface MoversPayload {
 
 /** 一个板块热点。 */
 export interface HotspotRow {
+  readonly leader?: string;
+  readonly leaderPct?: number;
   /** 板块代码（`BK0475`）。 */
   readonly code: string;
   readonly name: string;

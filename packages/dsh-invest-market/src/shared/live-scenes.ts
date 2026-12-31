@@ -20,6 +20,7 @@ export const SCENE_MARKET_CAPITAL_FLOW = 'market:capital-flow';
 export const LIVE_SCENE_VERSION = 1;
 
 export interface MarketHotspotRow {
+  readonly leaderPct?: number;
   readonly leader?: string;
   readonly amount?: number;
   readonly code: string;
@@ -96,6 +97,8 @@ export function validateMarketHotspots(data: unknown): Verdict {
       if (!isText(row['code'])) return 'row.code 不是字符串';
       if (!isText(row['name'])) return 'row.name 不是字符串';
       if (!isNumber(row['changePct'])) return 'row.changePct 不是有限数';
+      if (row['leader'] !== undefined && !isText(row['leader'])) return 'leader 不是字符串';
+      if (optionalNumber(row, 'leaderPct') !== true) return 'leaderPct 不是有限数';
     }
   }
   if (!Array.isArray(data['unavailable'])) return 'unavailable 不是数组';

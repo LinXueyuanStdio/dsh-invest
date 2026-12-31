@@ -11,7 +11,7 @@ import { malformed, object, type Row } from './api-client.ts';
 
 export type LimitUpItem = Row & { ticker: string; name: string };
 
-/** 三个场景共用同一份涨停池。保留空池与可用行，整池无法识别时允许核心切源。 */
+/** 多个场景共用同一份涨停池。保留空池与可用行，整池无法识别时允许核心切源。 */
 export function limitUpItems(data: unknown) {
   if (!object(data) || !Array.isArray(data.items)) malformed();
   const valid: LimitUpItem[] = [];
@@ -59,6 +59,7 @@ export function toLimitUpScene(data: unknown): {
     const changePct = num(row['changePct']);
     const streak = row['streak'];
     const time = text(row['firstSealAt']) ?? text(row['time']);
+    const lastSeal = text(row['lastSealAt']);
     const reason = text(row['reason']);
     const boardType = text(row['boardType']);
     const sealAmount = num(row['sealAmount']);
@@ -69,6 +70,7 @@ export function toLimitUpScene(data: unknown): {
       ...(changePct === undefined ? {} : { changePct }),
       ...(typeof streak === 'number' || typeof streak === 'string' ? { streak } : {}),
       ...(time === undefined ? {} : { time }),
+      ...(lastSeal && time && lastSeal > time ? { lastSeal } : {}),
       ...(reason === undefined ? {} : { reason }),
       ...(boardType === undefined ? {} : { boardType }),
       ...(sealAmount === undefined ? {} : { sealAmount }),

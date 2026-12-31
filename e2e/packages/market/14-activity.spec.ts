@@ -1,0 +1,84 @@
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { routeDataset } from '../../support/dataset-fixture.ts';
+import { restorePreferences, useChinese } from '../../support/watchlist.ts';
+import { openMarket, openMarketTab } from '../../support/market.ts';
+
+test('A 股大盘按交易时段标注题材，切换资金和板块', async ({ page }, info) => {
+  test.setTimeout(105_000);
+  const date = '2026-12-30';
+  const points = Array.from({ length: 241 }, (_, i) => {
+    const m = i + (i <= 120 ? 570 : 660);
+    const time = [Math.floor(m / 60), m % 60].map(v => String(v).padStart(2, '0')).join(':');
+    return { time, price: 3500 + 0.16 * i + 18 * Math.sin(i / 25) + 3 * Math.sin(i / 2) };
+  });
+  const names = ['电子身份证', '一体化压铸', '软件开发概念', '金属铜', '减速器', '网络安全'];
+  const rows = ['09:35', '10:21', '11:10', '13:15', '13:58', '14:56'].map((time, i) => ({
+    ticker: '60000' + i, name: ['浦发银行', '示例股份', '示例科技', '示例铜业', '示例精密', '示例安全'][i],
+    price: 13.78, changePct: 9.99, time: time + ':16', reason: names[i],
+  }));
+  const fixtures: Record<string, unknown> = {
+    'market:intraday-trends': { series: [{ id: 'sse', date, previousClose: 3500, points }], unavailable: [] },
+    'market:limit-timeline': { date, rows },
+    'market:limit-pools': { date, limitUp: { count: 6 }, limitDown: { count: 1, rows: [
+      { ticker: '600012', name: '示例新材', price: 11.8, changePct: -9.98, lastSeal: '13:58:29', industry: '基础化工' },
+    ] }, broken: { count: 0 }, yesterday: { count: 0, promoted: 0 }, sentiment: { maxStreak: 1, ladder: { 1: 6 } } },
+    'instrument:constituent-quotes': { quotes: [{ symbol: 'sh600000', price: 10.9, changePct: 9,
+      limitUp: 11, marketTime: date + ' 14:05:32' }], unavailable: [] },
+    'market:a-share-movers': { gainers: [rows[0]], losers: [], netInflow: [{ ...rows[0], netInflow: 30000000 }],
+      netOutflow: [{ ...rows[1], netInflow: -50000000 }], unavailable: [] },
+    'market:hotspots': { unavailable: [], industry: [{ name: '银行', code: 'BK0475', changePct: 1.3 }],
+      concept: names.map((name, i) => ({ code: 'BK081' + i, name, changePct: 10.51 - i, leader: rows[i]!.name, leaderPct: 9.99 })) },
+  };
+  await routeDataset(page, id => fixtures[id]);
+  await openMarket(page);
+  await useChinese(page);
+  try {
+    await checkCards(page, info);
+  } finally {
+    await page.setViewportSize({ width: 1440, height: 940 });
+    await restorePreferences(page, { languageOnly: true });
+  }
+
+});
+
+async function checkCards(page: Page, info: TestInfo) {
+  await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+  const panel = await openMarketTab(page, 'a-share');
+  const chart = panel.locator('[data-section="timeline"]');
+  const activity = panel.locator('[data-section="activity"]');
+  const leaders = panel.locator('[data-section="leaders"]');
+  await expect(chart.locator('.dsh-invest-market-activity-plot button')).toHaveCount(6);
+  await chart.getByRole('button', { name: /电子身份证/ }).click();
+  await expect(chart.locator('time')).toHaveText('09:35:16');
+  await expect(activity.locator('time')).toHaveCount(3);
+  await expect(leaders).toContainText('10.51%');
+  for (const [width, height] of [[1440, 940], [768, 1024], [844, 390], [320, 568], [390, 844]] as const) {
+    await page.emulateMedia({ colorScheme: width === 768 ? 'dark' : 'light' });
+    await page.setViewportSize({ width, height });
+    await page.mouse.move(width - 24, 96);
+    await expect(page.locator('[data-nav-autohide="true"][data-nav-revealed="true"]')).toHaveCount(0);
+    await expect.poll(() => chart.evaluate(el => el.getBoundingClientRect().width)).toBeLessThanOrEqual(width);
+    for (const card of [chart, activity, leaders]) {
+      await expect(card).toBeVisible();
+      expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await card.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+      await expect(card).toBeInViewport();
+      if (card === activity && (width === 768 || width === 390)) {
+        await page.screenshot({ path: info.outputPath('overview-' + width + '.png') });
+      }
+      if ([390, 768, 1440].includes(width)) await card.screenshot({ path: info.outputPath(await card.getAttribute('data-section') + '-' + width + '.png') });
+    }
+  }
+  await activity.locator('[aria-expanded]').click();
+  await expect(activity.locator('time')).toHaveCount(7);
+  await activity.getByRole('button', { name: /临近涨跌停|Near limit/ }).click();
+  await expect(activity).toContainText('0.91%');
+  await activity.screenshot({ path: info.outputPath('near-limits.png') });
+  await activity.getByRole('button', { name: /资金|Flows/ }).click();
+  await expect(activity).toContainText(/净流出|Net outflow/);
+  await activity.screenshot({ path: info.outputPath('flows.png') });
+  await leaders.getByRole('button', { name: /行业|Industr/ }).click();
+  await expect(leaders).toContainText('银行');
+  await leaders.getByRole('button', { name: /更多|More/ }).click();
+  await expect(panel.locator('[data-segment="sectors"]')).toHaveAttribute('aria-pressed', 'true');
+}

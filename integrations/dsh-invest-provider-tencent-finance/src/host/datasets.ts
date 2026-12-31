@@ -729,7 +729,12 @@ function quotesProvider(): DatasetProvider {
           unavailable.push(symbol);
           continue;
         }
-        quotes.push({ symbol, ...raw });
+        const limitUp = numberOf(fields?.[47]);
+        const limitDown = numberOf(fields?.[48]);
+        quotes.push({ symbol, ...raw,
+          ...(limitUp && limitUp > 0 ? { limitUp } : {}),
+          ...(limitDown && limitDown > 0 ? { limitDown } : {}),
+        });
       }
       return { quotes, unavailable } satisfies QuotesPayload;
     },
@@ -797,7 +802,7 @@ const indexTrends: DatasetProvider = {
         || String(snapshot[30]).slice(0, 8) !== date?.replaceAll('-', '')) {
         throw new DatasetError('upstream-error', '指数分时与昨收快照不匹配。');
       }
-      return { id, previousClose, venue: 'tencent', points: points.map(p => ({ ...p, time: p.time.slice(-5) })) };
+      return { id, date, previousClose, venue: 'tencent', points: points.map(p => ({ ...p, time: p.time.slice(-5) })) };
     }));
     const series = lines.flatMap(line => line.status === 'fulfilled' ? [line.value] : []);
     if (!series.length) failedSeries(lines);

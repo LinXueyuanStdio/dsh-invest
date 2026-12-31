@@ -1,6 +1,8 @@
 /** A 股分段共用行情页的布局偏好，只订阅当前分段需要的数据。 */
+import { limitEvents } from '../activity.ts';
+import { LimitTimeline, SectorLeaders, StockActivity } from '../components/modules/activity.tsx';
 import { More, StockHeat } from '../pages/heat.tsx';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   BOARD_FLOW_PARAMS,
   LOCKUP_PARAMS_BY_DAYS,
@@ -83,6 +85,8 @@ import {
 import { TurnoverBody } from '../components/modules/turnover.tsx';
 import { ValuationSection, type ValuationSpec } from '../components/modules/valuation.tsx';
 
+const LEADERS_PARAMS = Object.freeze({ limit: 6 });
+
 /** A 股页内导航。 */
 export type AShareSegment = 'market' | 'sectors' | 'stocks' | 'review' | 'lhb' | 'ipo';
 
@@ -121,9 +125,12 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const overview = segment === 'market';
   const stocks = segment === 'stocks';
   const sectors = segment === 'sectors';
+  const timelineEnabled = overview && marketPrefs.enabled('a-share.timeline');
+  const activityEnabled = timelineEnabled || (overview && marketPrefs.enabled('a-share.activity'));
+  const timeline = useDataset<LimitUpPayload>(data, CARD_SCENES['a-share.timeline'][0], LIMIT_POOLS_PARAMS, nonce, { enabled: activityEnabled });
   const indices = useDataset<IndexQuotesPayload>(data, CARD_SCENES['a-share.indices'][0], undefined, nonce, { enabled: overview && marketPrefs.enabled('a-share.indices') });
   const trends = useDataset<TrendsPayload>(data, CARD_SCENES['a-share.indices'][1], undefined, nonce, {
-    enabled: overview && marketPrefs.enabled('a-share.indices'),
+    enabled: timelineEnabled || (overview && marketPrefs.enabled('a-share.indices')),
     history: TRENDS_HISTORY,
   });
   const breadth = useDataset<MarketBreadth>(data, CARD_SCENES['a-share.pulse'][0], undefined, nonce, {
@@ -132,7 +139,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const turnover = useDataset<TurnoverPayload>(data, CARD_SCENES['a-share.pulse'][1], TURNOVER_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.pulse') });
   const capital = useDataset<CapitalFlowPayload>(data, CARD_SCENES['a-share.capital'][0], CAPITAL_FLOW_PARAMS, nonce, { enabled: overview && marketPrefs.enabled('a-share.capital') });
   const sentiment = useDataset<LimitPoolsPayload>(data, CARD_SCENES['a-share.sentiment'][0], LIMIT_POOLS_PARAMS, nonce, {
-    enabled: overview && marketPrefs.enabled('a-share.sentiment'),
+    enabled: activityEnabled || (overview && marketPrefs.enabled('a-share.sentiment')),
   });
   const distribution = useDataset<DistributionPayload>(data, CARD_SCENES['a-share.distribution'][0], undefined, nonce, {
     enabled: overview && marketPrefs.enabled('a-share.distribution'), firstFrameTimeoutMs: 40_000,
@@ -149,7 +156,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const limitUp = useDataset<LimitUpPayload>(data, CARD_SCENES['a-share.limit-up'][0], LIMIT_UP_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.limit-up') });
   const lhb = useDataset<LhbPayload>(data, CARD_SCENES['a-share.billboard'][0], LHB_PARAMS, nonce, { enabled: segment === 'lhb' || (stocks && stockPrefs.enabled('a-share.billboard')) });
   const movers = useDataset<MoversPayload>(data, CARD_SCENES['a-share.movers'][0], MOVERS_PARAMS, nonce, { enabled: stocks && stockPrefs.enabled('a-share.movers') });
-  const hotspots = useDataset<HotspotsPayload>(data, CARD_SCENES['a-share.hotspots'][0], HOTSPOTS_PARAMS, nonce, { enabled: sectors && sectorPrefs.enabled('a-share.hotspots') });
+  const hotspots = useDataset<HotspotsPayload>(data, CARD_SCENES['a-share.hotspots'][0], sectors ? HOTSPOTS_PARAMS : LEADERS_PARAMS, nonce, {
+    enabled: (sectors && sectorPrefs.enabled('a-share.hotspots')) || (overview && marketPrefs.enabled('a-share.leaders')),
+  });
   /*
    * 板块热力是 48 行的横截面，只在「板块」段真的被打开时才订阅：它是 push2 上最重
    * 的一条，和指数 / 脉搏 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
@@ -171,7 +180,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   );
 
   const states: readonly DatasetState<unknown>[] = overview
-    ? [indices, trends, breadth, turnover, capital, sentiment, distribution, sizeStyle, limitReview,
+    ? [indices, trends, timeline, hotspots, breadth, turnover, capital, sentiment, distribution, sizeStyle, limitReview,
       lockup, margin, valuation300, valuation50, valuation500]
     : stocks ? [limitUp, lhb, movers]
     : sectors ? [hotspots, hotSectors, boardFlow]
@@ -217,6 +226,16 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const openStock = props.onOpenInstrument === undefined
     ? {}
     : { onOpenInstrument: props.onOpenInstrument };
+
+  const activity = useMemo(() => limitEvents(sentiment.status === 'ready' ? sentiment.value : undefined,
+    timeline.status === 'ready' ? timeline.value : undefined), [sentiment, timeline]);
+  // 同日参与合并的旧帧也要标旧，只有汇总时不能掩盖另一条明细的加载或错误。
+  const matching = [timeline, sentiment].filter(s => s.status === 'ready' && s.value.date === activity.date);
+  const pending = [timeline, sentiment].find(s => s.status === 'loading' || (s.status === 'error' && !hiddenByConfiguration(s)));
+  const activityState = (!activity.events.length && pending)
+    || matching.find(s => s.status === 'ready' && (s.cached || s.stale))
+    || matching[0] || (hiddenByConfiguration(timeline) ? sentiment : timeline);
+  const activityProps = { t, locale, closed: quiet, ...openStock, ...activity, state: activityState };
 
   const billboard = (
     <Section kind="lhb" title={t('section.lhb')} chips={chipsFor(lhb)} retry={retryActionOf(t, lhb)}>
@@ -341,6 +360,15 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleTile>
 
+          <ModuleTile prefs={marketPrefs} id="a-share.timeline" wide>
+            <LimitTimeline {...activityProps} trends={trends} />
+          </ModuleTile>
+          <ModuleTile prefs={marketPrefs} id="a-share.activity">
+            <StockActivity {...activityProps} page={props} />
+          </ModuleTile>
+          <ModuleTile prefs={marketPrefs} id="a-share.leaders">
+            <SectorLeaders {...openStock} t={t} locale={locale} closed={quiet} state={hotspots} more={() => setSegment('sectors')} />
+          </ModuleTile>
           <ModuleTile prefs={marketPrefs} id="a-share.heat" wide>
             <StockHeat {...props} />
           </ModuleTile>

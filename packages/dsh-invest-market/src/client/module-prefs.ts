@@ -101,6 +101,9 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
       modules: [
         { id: 'a-share.indices', titleKey: 'section.indices' },
         { id: 'a-share.pulse', titleKey: 'section.pulse' },
+        { id: 'a-share.timeline', titleKey: 'activity.timeline' },
+        { id: 'a-share.activity', titleKey: 'activity.stocks' },
+        { id: 'a-share.leaders', titleKey: 'activity.sectors' },
         { id: 'a-share.heat', titleKey: 'heat.stocks' },
         { id: 'a-share.distribution', titleKey: 'section.distribution' },
         { id: 'a-share.size-style', titleKey: 'section.sizeStyle' },
