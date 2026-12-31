@@ -129,24 +129,27 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 | Pluggable | Data sources, exchanges, indicators, backtests, pages |
 | Agent | The same actions, a CLI, bundled skills |
 
-## 📦 Install
+<a id="-install"></a>
 
-You can install the workbench package directly:
+## Install the investment workbench
+
+For a first install, choose `dsh-invest-workbench`. It includes the core plugin, home page, markets, watchlist, portfolio and built-in data providers.
+
+**DSH Desktop** manages its own plugins. Open **Plugins → Add plugin**, enter `dsh-invest-workbench`, install and enable it, then restart the app.
+
+**DSH Web** users can run the following command on the machine running DSH. If you use a custom profile, replace `web` with the profile name used to start the service.
 
 ```bash
-# the bundle is dsh-invest-workbench, not dsh-invest (that one is the core)
 dsh plugin --profile web add dsh-invest-workbench
 ```
 
-After installing, **restart DSH and hard-reload the page**; an `投资` (Invest) tab appears in the right sidebar.
-The `pinToSidebar` preference (on by default) also registers a **global panel** in the left sidebar:
-the same workbench behind two entry points, so use whichever you prefer.
+Restart the DSH service and refresh your browser.
 
-Data sources, proxies, accounts and preferences are all configured in the UI — or ask the agent to change them for you. No hand-editing files.
+In either version, open **Invest** in the right sidebar. By default, the left sidebar also opens the full-page workbench (`pinToSidebar`). Use Invest settings to configure data sources, proxies, accounts and preferences.
 
-> 🖥️ **DSH Desktop**: the `desktop` profile is owned exclusively by the Electron app and cannot be changed from the CLI. Use the app's **Plugins** page → add plugin → enter `dsh-invest` or the absolute path of this **package directory**.
+## Choose individual plugins (optional)
 
-If you do not want the extra data-source plugins — say you only trade A-shares and not crypto — install the core plus the provider packages you need:
+Skip this section if you installed the workbench. For a smaller setup, install the core and add only the providers you need.
 
 - Core (required): [`dsh-invest`](./packages/dsh-invest)
 - Provider packages (optional): [`dsh-invest-provider-*`](./integrations)

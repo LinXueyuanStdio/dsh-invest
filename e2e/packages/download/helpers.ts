@@ -48,6 +48,8 @@ export interface IntentFacts {
   readonly tfs: readonly string[];
   readonly selector: { readonly kind: string; readonly symbols: readonly string[] };
   readonly lastAttempt?: { readonly outcome: string; readonly code?: string; readonly message?: string };
+  /** 最近一次失败原因（结算 detail 优先，其次 lastAttempt.message）。 */
+  readonly detail?: string;
 }
 
 /** 一条下载用例；日期是本地 `YYYY-MM-DD`（与弹窗的日期输入同口径）。 */

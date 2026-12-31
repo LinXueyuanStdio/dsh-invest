@@ -13,13 +13,16 @@ import {
   expectIntentDone,
   expectSeriesComplete,
   expectSeriesData,
+  intentFacts,
   intentSeries,
   lakePost,
   waitForMarket,
   waitIntentsSettled,
+  type IntentFacts,
 } from '../../packages/download/helpers.ts';
+import { upstreamEvidence } from '../../support/upstream.ts';
 
-test('tdx:stock 600519 最近两周的日线全部下完', async ({ page }) => {
+test('tdx:stock 600519 最近两周的日线全部下完', async ({ page }, testInfo) => {
   test.setTimeout(900_000);
   /*
    * 测试进程自己的 fetch 只在页面先走一次带 token 的入口后才有会话 cookie；
@@ -43,7 +46,26 @@ test('tdx:stock 600519 最近两周的日线全部下完', async ({ page }) => {
   });
   const id = String((created['intent'] as Record<string, unknown>)['id']);
 
-  const settled = await waitIntentsSettled(page, [id], 600_000);
+  let settled: Map<string, IntentFacts> | undefined;
+  try {
+    settled = await waitIntentsSettled(page, [id], 600_000);
+  } catch (error) {
+    /*
+     * 盘后包来自通达信官网静态站；整站超时时宿主按主机退避，Intent 会一直留在
+     * queued 等下一轮重试。确认最近一次尝试是结构化的上游超时后按受限结束，
+     * 不把「这轮等不到」当成产品失败。
+     */
+    const facts = await intentFacts(page, id);
+    const message = [facts.lastAttempt?.message, facts.detail].filter((one): one is string => typeof one === 'string' && one !== '').join(' ');
+    const proof = upstreamEvidence(message);
+    if (proof === undefined) throw error;
+    testInfo.annotations.push({
+      type: 'upstream-restriction',
+      description: `TDX 盘后包上游超时(${proof}):${message}`,
+    });
+    return;
+  }
+  if (settled === undefined) throw new Error('Intent 没有在等待窗口内结算');
   const done = settled.get(id)!;
   expectIntentDone(done);
 
