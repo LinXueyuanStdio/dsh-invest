@@ -3,7 +3,7 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { dismissStartupGates } from './gates.ts';
-import { openChart } from './trading.ts';
+import { ensureRailNav, openChart } from './trading.ts';
 
 /** 世界页根节点（从页面栈打开时可能有多份，取最后一个）。 */
 export function worldRoot(page: Page): Locator {
@@ -21,6 +21,7 @@ export async function openWorld(page: Page): Promise<Locator> {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     await dismissStartupGates(page);
     try {
+      await ensureRailNav(page);
       await nav.click({ timeout: 5_000 });
       break;
     } catch (error) {

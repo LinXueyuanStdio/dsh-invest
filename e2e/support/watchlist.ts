@@ -13,7 +13,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openChart } from './trading.ts';
+import { ensureRailNav, openChart } from './trading.ts';
 
 export { appUrl } from './env.ts';
 export { dismissStartupGates as passStartupGates } from './gates.ts';
@@ -279,6 +279,8 @@ export async function cellColors(page: Page, columnId: string, row: number): Pro
  */
 export async function openWatchlist(page: Page): Promise<Locator> {
   await openChart(page);
+  // 宽档竖栏自动收起后按钮仍在 DOM 里，但坐标在屏幕外；点击前先滑出来。
+  await ensureRailNav(page);
   // 宿主的弹窗遮罩会盖住导航（首跑向导/公告）；先关掉再点。
   const mask = page.locator('[role="presentation"] [aria-hidden="true"]').first();
   if (await mask.isVisible().catch(() => false)) {
