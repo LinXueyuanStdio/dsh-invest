@@ -1,0 +1,90 @@
+import { expect, test } from '@playwright/test';
+import { openSettings, restorePreferences, useChinese } from '../../support/watchlist.ts';
+import { openMarket, openMarketTab, skipUnavailableBoards, waitForRows } from '../../support/market.ts';
+
+test.use({ hasTouch: true });
+
+test.afterEach(async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await restorePreferences(page);
+});
+
+test('期货按交易所和板块展开，切换宽度后仍能查看合约', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const sources = new Set<string>();
+  page.on('websocket', socket => {
+    if (!socket.url().includes('/dsh-invest/mux')) return;
+    socket.on('framereceived', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      const frame = JSON.parse(payload);
+      if (frame.ch === 'frame' && frame.source?.endsWith(':futures') && !frame.stale) sources.add(frame.source);
+    });
+  });
+  await openMarket(page);
+  await openSettings(page);
+  await page.getByRole('button', { name: /深色|Dark/ }).click();
+  await page.keyboard.press('Escape');
+  await useChinese(page);
+  await page.getByRole('button', { name: /^(Fullscreen|全屏)$/u }).first().click();
+  const panel = await openMarketTab(page, 'futures');
+  const segment = (id: string) => panel.locator('[data-segment="' + id + '"]');
+  await segment('domestic').tap();
+  const board = panel.locator('[data-section="quotes"]');
+  if (!await waitForRows(page, board, 45000, 'button[data-quote-id="lc"]')) {
+    await skipUnavailableBoards(board, 'futures');
+    return;
+  }
+  await expect.poll(() => sources.has('sina:futures'), { timeout: 30000 }).toBe(true);
+  const check = async (market: string, width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    const row = panel.locator('[data-preview] .dsh-invest-market-quote-grid').first();
+    await expect(row).toBeVisible();
+    await expect.poll(() => panel.evaluate(el => el.clientWidth)).toBeLessThanOrEqual(width);
+    // 等宿主收起侧栏、重新测量浮动导航的占位。
+    await page.mouse.move(width - 12, 55);
+    await expect(page.locator('.dsh-invest-app[data-nav-autohide="true"][data-nav-revealed="true"]:visible')).toHaveCount(0, { timeout: 6000 });
+    await page.waitForTimeout(350);
+    if (height < 400) await row.scrollIntoViewIfNeeded();
+    const sizes = await panel.evaluate(el => {
+      const checks = [...el.querySelectorAll<HTMLElement>('[data-preview] .dsh-invest-market-quote-price, [data-preview] .dsh-invest-market-quote-item')];
+      const buttons = [...el.querySelectorAll<HTMLElement>('[data-preview] button, .dsh-invest-market-segments button')];
+      return {
+        overflow: [el, ...checks].filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.className),
+        height: Math.min(...buttons.map(b => b.offsetHeight)),
+        coarse: matchMedia('(pointer: coarse)').matches,
+        firstQuote: checks.find(n => n.hasAttribute('data-quote-id'))?.getBoundingClientRect().top,
+        cellWidth: checks.find(n => n.hasAttribute('data-quote-id'))?.offsetWidth,
+      };
+    });
+    if (width === 390) {
+      await expect.poll(() => row.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(3);
+    }
+    await page.screenshot({ path: info.outputPath(market + '-' + width + '.png') });
+    info.annotations.push({ type: market + '-' + width, description: JSON.stringify(sizes) });
+    expect.soft(sizes.overflow).toEqual([]);
+    expect.soft(sizes.height).toBeGreaterThanOrEqual(sizes.coarse ? 40 : 30);
+    if (width === 390) expect(sizes.firstQuote).toBeLessThan(sizes.coarse ? 320 : 290);
+  };
+  await expect(board).toContainText('广州期货交易所');
+  await expect(board).toContainText('碳酸锂主连');
+  await check('domestic', 390, 844);
+  const dce = panel.locator('[data-group="dce"]');
+  await dce.locator('button[aria-expanded]').click();
+  await expect(dce.locator('[data-quote-id="jd"]')).toBeVisible();
+  await dce.locator('button[aria-expanded]').click();
+  await expect(dce.locator('[data-quote-id="jd"]')).toHaveCount(0);
+  await panel.locator('[data-group="gfex"]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('domestic-gfex.png') });
+  await segment('overseas').tap();
+  await expect(panel.locator('[data-group="nymex"] [data-quote-id="ng"]')).toBeVisible();
+  await check('overseas', 390, 844);
+  await segment('sector').tap();
+  await panel.locator('[data-group="energy"] button[aria-expanded]').click();
+  await expect(panel.locator('[data-group="energy"] [data-quote-id="ho"]')).toBeVisible();
+  const energy = panel.locator('[data-group="energy"]');
+  for (const [w, h] of [[320, 568], [390, 844], [844, 390], [768, 1024], [1440, 960]] as const) {
+    await check('sectors', w, h);
+    const widths = await energy.locator('[data-quote-id]').evaluateAll(cells => cells.map(cell => cell.clientWidth));
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+  }
+});

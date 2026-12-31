@@ -39,6 +39,11 @@ venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / 
 `GlobalFuturesService.getGlobalFuturesDailyKLine`；上游只有日线，周/月由本包从
 日线聚合。行情页的期货/黄金详情靠它画图，快照仍走 dataset。
 
+行情页的 `market:futures` 场景优先使用 `sina:futures`。快照与目录共用代码表，
+一次请求包含 65 个国内主连和 30 个海外品种。伦敦金银现货只进贵金属快照。
+`gsi` 是广期所工业硅，`si` 是纽约银。纽约铜按新浪原值显示，单位为美分/磅。
+快照缺行时，`unavailable` 保留缺失品种的 id。
+
 首页「全球机会」由 `dsh-invest-home` 渲染，订阅行情插件声明的 `market:global` 场景。
 新浪和腾讯都可提供整帧，实际来源见 `source`。卸载本包后，仍可选用已安装的腾讯源。
 

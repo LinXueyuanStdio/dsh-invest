@@ -16,6 +16,7 @@
  * @module dsh-invest-market/client/styles
  */
 
+import { FUTURES_CSS } from './futures-styles.ts';
 import { BOARD_CSS } from './board-styles.ts';
 import { PREDICTION_CSS } from './tabs/prediction-styles.ts';
 import { ETF_FLOW_CSS } from './etf/styles.ts';
@@ -238,6 +239,16 @@ ${ETF_FLOW_CSS}
 
 .dsh-invest-market-tab {
   flex: none;
+}
+
+.dsh-invest-market-root .dsh-invest-market-stick[data-variant='underline'] .dsh-invest-market-tab {
+  min-height: 32px;
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-market-root .dsh-invest-market-stick[data-variant='underline'] .dsh-invest-market-tab {
+    min-height: 40px;
+  }
 }
 
 /* 宽面板尽量均分，长标签至少留出文字宽度。 */
@@ -4190,6 +4201,7 @@ ${ETF_FLOW_CSS}
 
 ${PREDICTION_CSS}
 ${BOARD_CSS}
+${FUTURES_CSS}
 `;
 
 /** 样式元素 id（幂等注入的判据）。 */

@@ -9,6 +9,7 @@
  * @module dsh-invest-market/client/components/modules/quote-board
  */
 
+import { SCENE_FUTURES } from '../../../shared/surface-scenes.ts';
 import { ModuleGrid, ModuleTile } from '../module-slot.tsx';
 import { MetalComparison } from '../metal-comparison.tsx';
 import { QuoteComparison } from '../quote-comparison.tsx';
@@ -27,6 +28,11 @@ export interface QuoteBoardGroup {
   readonly ids: readonly string[];
 }
 
+// 部分能源合约精确到万分位，固定两位会把小幅波动画成零。
+function futuresPrice(value: number): string {
+  return String(Number(value.toFixed(4)));
+}
+
 /** 一格报价。 */
 function QuoteCell(props: {
   readonly id: string;
@@ -36,11 +42,13 @@ function QuoteCell(props: {
   readonly onOpen?: () => void;
   readonly expanded: boolean;
   readonly fund: boolean;
+  readonly futures: boolean;
+  readonly label: string;
 }): ReactNode {
   const { id, quote, t, locale, onOpen } = props;
-  const label = t(`quote.${id}` as DictKey);
+  const label = props.label;
   const tone = toneOf(quote?.changePct);
-  const format = props.fund ? formatEtfPrice : formatPrice;
+  const format = props.futures ? futuresPrice : props.fund ? formatEtfPrice : formatPrice;
   const missing = quote === undefined;
   const detail = quote === undefined
     ? undefined
@@ -73,7 +81,7 @@ function QuoteCell(props: {
       {props.expanded && quote && (
         <span className="dsh-invest-market-day">
           <DayRange low={quote.low} high={quote.high} price={quote.price} t={t} locale={locale}
-            tone={tone} precision={props.fund ? 3 : 2} compact />
+            tone={tone} format={format} compact />
           <span className="dsh-invest-market-day-facts">
             {quote.open != null && <span>{t('etf.detail.open')} {format(quote.open, locale)}</span>}
             {quote.previousClose != null && <span>{t('etf.detail.prevClose')} {format(quote.previousClose, locale)}</span>}
@@ -119,9 +127,13 @@ export function QuoteBoard(props: {
   readonly locale: string;
   readonly layout?: QuoteBoardLayout;
   readonly scene: string;
+  readonly preview?: number;
+  readonly labelOf?: (id: string) => string;
+  readonly retry?: () => void;
   readonly onOpen?: (id: string, quote: OverseasQuote) => void;
 }): ReactNode {
   const { value, groups, t, locale } = props;
+  const [unfolded, setUnfolded] = useState<readonly string[]>([]);
   const [selected, choose] = useState('');
   const compare = ['asiaPacific', 'indices', 'indexFutures'].includes(groups[0]?.id ?? '');
   const [expanded, setExpanded] = useState(false);
@@ -144,9 +156,15 @@ export function QuoteBoard(props: {
         || (quote.low != null && quote.high != null && quote.high > quote.low);
     }
   }
+  if (props.preview && !counts.up && !counts.down && !counts.flat) {
+    return <div role="status" className="dsh-invest-market-notice">
+      {t('futures.empty')}
+      <button type="button" className="dsh-invest-market-text-button" onClick={props.retry}>{t('state.retry')}</button>
+    </div>;
+  }
   if (quotes.length === 0) return <EmptyState t={t} closed={false} />;
   return (
-    <div className="dsh-invest-market-quote-board" data-layout={active ? 'grid' : props.layout ?? 'grid'} data-expanded={expanded}>
+    <div className="dsh-invest-market-quote-board" data-layout={active ? 'grid' : props.layout ?? 'grid'} data-expanded={expanded} data-preview={props.preview}>
       <div className="dsh-invest-market-board-info">
         <span className="dsh-invest-market-sample" role="group" aria-label={t('board.sample')}>
           <span className="is-up">{t('board.up', { count: counts.up })}</span>
@@ -160,36 +178,51 @@ export function QuoteBoard(props: {
       {groups[0]?.id === 'spot' && <MetalComparison quotes={byId} t={t} />}
       {compare && <QuoteComparison groups={groups} byId={byId} t={t} active={active} choose={choose} />}
       <ModuleGrid columns={displayed.length}>
-        {displayed.map((group) => (
-          <ModuleTile key={group.id} id={group.id} scenes={[props.scene]}>
-            <section className="dsh-invest-market-quote-region" data-group={group.id}>
-              {group.titleKey === undefined ? null : (
-                <h4 className="dsh-invest-market-quote-region-title">{t(group.titleKey)}</h4>
-              )}
-              <div className="dsh-invest-market-quote-grid">
-                {group.ids.map((id) => {
-                  const quote = byId.get(id);
-                  return (
-                    <QuoteCell
-                      key={id}
-                      id={id}
-                      quote={quote}
-                      expanded={expanded}
-                      fund={group.id === 'etf'}
-                      t={t}
-                      locale={locale}
-                      {...(quote === undefined || props.onOpen === undefined
-                        ? {}
-                        : {
-                          onOpen: () => { props.onOpen?.(id, quote); },
-                        })}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          </ModuleTile>
-        ))}
+        {displayed.map((group) => {
+          const open = unfolded.includes(group.id);
+          const more = props.preview !== undefined && group.ids.length > props.preview;
+          const action = more ? t(open ? 'futures.less' : 'futures.more', { count: group.ids.length }) : undefined;
+          const ids = more && !open ? group.ids.slice(0, props.preview) : group.ids;
+          return (
+            <ModuleTile key={group.id} id={group.id} scenes={[props.scene]}>
+              <section className="dsh-invest-market-quote-region" data-group={group.id}>
+                {group.titleKey === undefined ? null : (
+                  <h4 className="dsh-invest-market-quote-region-title">
+                    {t(group.titleKey)}
+                    {action && <button type="button" className="dsh-invest-market-text-button" aria-expanded={open}
+                      aria-label={t(group.titleKey) + ' · ' + action}
+                      onClick={() => setUnfolded(prev => open ? prev.filter(id => id !== group.id) : [...prev, group.id])}>
+                      {action}
+                    </button>}
+                  </h4>
+                )}
+                <div className="dsh-invest-market-quote-grid">
+                  {ids.map((id) => {
+                    const quote = byId.get(id);
+                    return (
+                      <QuoteCell
+                        key={id}
+                        id={id}
+                        quote={quote}
+                        expanded={expanded}
+                        label={props.labelOf?.(id) ?? t(`quote.${id}`)}
+                        futures={props.scene === SCENE_FUTURES}
+                        fund={group.id === 'etf'}
+                        t={t}
+                        locale={locale}
+                        {...(quote === undefined || props.onOpen === undefined
+                          ? {}
+                          : {
+                            onOpen: () => { props.onOpen?.(id, quote); },
+                          })}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            </ModuleTile>
+          );
+        })}
       </ModuleGrid>
     </div>
   );

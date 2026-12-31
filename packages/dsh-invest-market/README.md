@@ -138,7 +138,7 @@ Esc 取消固定。表头切换排序，CSV 导出当前筛选的所有页。分
 | 龙虎榜（多源） | `market:a-share-lhb` 场景：`eastmoney:lhb` / `sse:dragon-tiger` / `tushare:top-list` | 东财 / 上交所 / TuShare |
 | 港股（三指数 + 7 蓝筹 + 5 科技） | `sina:hk` | `dsh-invest-provider-sina` |
 | 美股（三指数 + 7 龙头 + 5 中概） | `sina:us` | `dsh-invest-provider-sina` |
-| 期货（股指 + 国债 + 国内商品主连 + 外盘） | `sina:futures` | `dsh-invest-provider-sina` |
+| 期货综合、国内行情、国外行情（按交易所或板块分组） | `market:futures` → `sina:futures`、`yahoo:futures`（部分外盘） | `dsh-invest-provider-sina`、`dsh-invest-provider-yahoo` |
 | 黄金（伦敦/纽约/上海金银 + 黄金/白银 ETF） | `sina:metals` | `dsh-invest-provider-sina` |
 | 可转债（成交额 / 涨幅 / 跌幅） | `sina:convertibles` | `dsh-invest-provider-sina` |
 | 场内 ETF（成交额前 100 供明细，三榜各展示前 10） | `market:etf-ranking` | 东财 / 新浪 |

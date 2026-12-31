@@ -291,6 +291,9 @@ describe('期货榜映射', () => {
       { id: 't', price: 108, previousClose: 107.9, changePct: 0.09 },
       { id: 'ta', price: 6000, previousClose: 5980, changePct: 0.33 },
       { id: 'au', price: 550, previousClose: 548, changePct: 0.36 },
+      { id: 'ru', price: 15000 },
+      { id: 'nr', price: 12000 },
+      { id: 'sh', price: 1436 },
       { id: 'sc', price: 500, previousClose: 498, changePct: 0.4 },
       { id: 'bad', price: 1, previousClose: 1, changePct: 0 },
     ],
@@ -301,9 +304,9 @@ describe('期货榜映射', () => {
 
   it('按交易所筛选并映射成榜单行', () => {
     expect(futuresCffexOf(data).rows.map((one) => one.symbol)).toEqual(['IF', 'T']);
-    expect(futuresShfeOf(data).rows.map((one) => one.symbol)).toEqual(['AU']);
-    expect(futuresCzceOf(data).rows.map((one) => one.symbol)).toEqual(['TA']);
-    expect(futuresIneOf(data).rows.map((one) => one.symbol)).toEqual(['SC']);
+    expect(futuresShfeOf(data).rows.map((one) => one.symbol)).toEqual(['AU', 'RU']);
+    expect(futuresCzceOf(data).rows.map((one) => one.symbol)).toEqual(['TA', 'SH']);
+    expect(futuresIneOf(data).rows.map((one) => one.symbol)).toEqual(['NR', 'SC']);
     expect(futuresCzceOf(data).rows[0]).toMatchObject({
       symbol: 'TA', product: 'TA', close: 6000, prevSettle: 5980, changePct: 0.33,
     });

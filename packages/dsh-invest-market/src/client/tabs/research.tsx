@@ -15,6 +15,7 @@ import type { MarketTabProps } from '../types.ts';
 import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
 import { HkTab } from './market-pages.tsx';
 import { EtfTab } from './etf-tab.tsx';
+import { FUTURES_GROUPS } from '../futures-groups.ts';
 import { FUTURES_QUOTE_CONFIG, QuoteTab } from './quote-tab.tsx';
 
 type Context = Pick<MarketTabProps, 'data' | 'localeSource' | 'nonce' | 'active' | 'onOpenInstrument'>;
@@ -671,10 +672,20 @@ export function Funds(ctx: MarketTabProps) {
 export function Futures(ctx: MarketTabProps) {
   const { t } = useLocale(ctx.localeSource);
   const [part, choose] = useState('quotes');
-  return <div className="dsh-invest-market-page">
-    <Switches t={t} label="category.futures" choices={[['quotes', 'research.quotes'], ['main', 'research.main'], ['basis', 'research.basis'],
+  const [groupBy, setGroupBy] = useState<'exchange' | 'sector'>('exchange');
+  const market = part === 'domestic' || part === 'overseas' ? part : undefined;
+  return <div className="dsh-invest-market-page dsh-invest-market-futures">
+    <Switches t={t} label="category.futures" choices={[['quotes', 'futures.overview'],
+      ['domestic', 'futures.domestic'], ['overseas', 'futures.overseas'],
+      ['main', 'research.main'], ['basis', 'research.basis'],
       ['catalog', 'research.derivativeList'], ['positionList', 'research.positions']]} selected={part} choose={choose} />
-    {part === 'quotes' ? <QuoteTab {...ctx} config={FUTURES_QUOTE_CONFIG} />
+    {part === 'quotes' || market ? <QuoteTab {...ctx} config={market ? {
+      ...FUTURES_QUOTE_CONFIG,
+      groups: FUTURES_GROUPS[market][groupBy],
+      titleKey: market === 'domestic' ? 'futures.main' : 'futures.foreign',
+      grouping: <Switches t={t} label="futures.group" choices={[['sector', 'futures.sector'], ['exchange', 'futures.exchange']]}
+        selected={groupBy} choose={setGroupBy} />,
+    } : FUTURES_QUOTE_CONFIG} />
       : part === 'catalog' ? <Views key={part} ctx={ctx} choices={['futVarieties', 'futContracts', 'continuous', 'secondary', 'commodities', 'plates']} />
       : part === 'positionList' ? <Views key={part} ctx={ctx} choices={['positions', 'brokers']} />
       : <ResearchPanel key={part} view={part === 'main' ? 'main' : 'basis'} ctx={ctx} />}

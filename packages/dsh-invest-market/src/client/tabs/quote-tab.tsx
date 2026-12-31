@@ -9,7 +9,7 @@
 
 import { ScenePanel } from '../components/module-slot.tsx';
 import type { ReactNode } from 'react';
-import { useDataset } from '../use-dataset.ts';
+import { hiddenByConfiguration, useDataset } from '../use-dataset.ts';
 import { SCENE_HK_QUOTES, SCENE_US_QUOTES } from '../../shared/board-scenes.ts';
 import { SCENE_FUTURES, SCENE_METALS } from '../../shared/surface-scenes.ts';
 import type { DictKey } from '../i18n.ts';
@@ -46,6 +46,8 @@ export interface QuoteTarget {
 export interface QuotePageConfig {
   /** 场景 id（可换源）；单源也走场景，不再直连 dataset。 */
   readonly sceneId: string;
+  readonly titleKey?: DictKey;
+  readonly grouping?: ReactNode;
   /** 分级组：组标题 + 资产 id。 */
   readonly groups: readonly QuoteBoardGroup[];
   /** 点一格时的标的与模板（期货/贵金属有 K 线，港美个股仍只有报价）。 */
@@ -134,20 +136,27 @@ export function QuoteSection(props: QuoteProps): ReactNode {
   const { t, locale } = useLocale(localeSource);
   const state = useDataset<OverseasPayload>(data, config.sceneId, undefined, nonce, {});
   useReportDataTime([state], props.onDataTime);
+  const labelOf = (id: string) => t(config.grouping ? `futures.name.${id}` : `quote.${id}`);
 
   return (
     <Section
       kind="quotes"
-      title={t('section.quotes')}
+      more={config.grouping}
+      title={t(config.titleKey ?? 'section.quotes')}
       chips={maybeChip(dataChip(t, state, locale))}
       retry={retryActionOf(t, state)}
     >
+      {config.sceneId === SCENE_FUTURES && hiddenByConfiguration(state) && <div className="dsh-invest-market-notice" role="status">
+        {t('error.not-covered')}
+        <button type="button" className="dsh-invest-market-text-button" onClick={state.retry}>{t('state.retry')}</button>
+      </div>}
       <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
         {(value) => (
           <QuoteBoard
             scene={config.sceneId}
             value={value}
             groups={config.groups}
+            {...(config.grouping ? { preview: 3, retry: state.retry, labelOf } : {})}
             t={t}
             locale={locale}
             {...(props.onOpenInstrument === undefined
@@ -156,7 +165,7 @@ export function QuoteSection(props: QuoteProps): ReactNode {
                 onOpen: (id, quote) => {
                   props.onOpenInstrument?.({
                     ...config.targetOf(id),
-                    name: t(`quote.${id}` as DictKey),
+                    name: labelOf(id),
                     price: quote.price,
                     changePct: quote.changePct,
                   });

@@ -23,6 +23,22 @@ function makePort() {
 }
 
 describe('新浪 QuoteFacet 字段', () => {
+  it('内外盘同名品种按完整 id 取价，短代码不会误中其他合约后缀', async () => {
+    const { port, fetchJson } = makePort();
+    const ids = ['i', 'c', 'corn', 'gsi', 'si', 'sh', 'lc', 'ps', 'y', 'meal', 'sm'];
+    const symbols = ['nf_I0', 'nf_C0', 'hf_C', 'nf_SI0', 'hf_SI', 'nf_SH0', 'nf_LC0', 'nf_PS0', 'nf_Y0', 'hf_SM', 'nf_SM0'];
+    fetchJson.mockResolvedValueOnce({ status: 200, body: symbols.map((symbol, i) => {
+      const value = symbol.startsWith('nf_')
+        ? `品种,150000,1,20,1,0,0,0,${10 + i},0,10`
+        : `${10 + i},,1,1,20,1,15:00:00,10,10`;
+      return `var hq_str_${symbol}="${value}";`;
+    }).join('\n') });
+    const batch = await createSinaQuoteFacet().quote(q(ids.map(id => 'sina:' + id)), port);
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+    expect(fetchJson.mock.calls[0]?.[0]).toBe('https://hq.sinajs.cn/list=' + symbols.join(','));
+    expect(batch.rows.map(row => [row.ticker, row.price])).toEqual(ids.map((id, i) => [id, 10 + i]));
+  });
+
   it('请求 open/high/low 时写 cells', async () => {
     const { port } = makePort();
     const batch = await createSinaQuoteFacet().quote(q(['sina:a50']), port, { fields: ['open', 'high', 'low'] });

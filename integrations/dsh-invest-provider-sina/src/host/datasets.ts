@@ -1663,7 +1663,7 @@ function futuresQuotes(options: DatasetOptions): DatasetProvider {
     SINA_FUTURES_DATASET,
     { zh: '期货行情', en: 'Futures quotes' },
     {
-      zh: '股指期货（A50 / 恒生 / 迷你道指 / 日经 / 沪深300 / 中证500 / 上证50 / 中证1000）+ 国内商品（金/银/铜/螺纹/铁矿/原油/橡胶/豆粕）+ 外盘（黄金/白银/原油/布伦特）（新浪财经）',
+      zh: '国内六家交易场所主连及海外股指、能源、金属和农产品期货（新浪财经）',
       en: 'Index futures (A50, Hang Seng, mini Dow, Nikkei, CSI 300/500/50/1000), Chinese commodity futures and overseas contracts (Sina Finance)',
     },
     SINA_FUTURES_ASSETS,
@@ -1932,8 +1932,12 @@ export function createSinaQuoteFacet(): QuoteFacet {
       const missing: QuoteTarget[] = [];
       for (const target of targets) {
         const ticker = target.ticker.trim().toLowerCase();
-        const asset = SINA_FUTURES_ASSETS.find((one) =>
-          one.id.toLowerCase() === ticker || one.symbol.toLowerCase().endsWith(ticker));
+        // 短代码也必须完整匹配，例如 i 不能命中 HSI，c 不能命中外盘玉米。
+        const asset = SINA_FUTURES_ASSETS.find(one => one.id.toLowerCase() === ticker)
+          ?? SINA_FUTURES_ASSETS.find(one => {
+            const symbol = one.symbol.toLowerCase();
+            return symbol === ticker || symbol.slice(3) === ticker;
+          });
         if (asset === undefined) missing.push(target);
         else wanted.set(instrumentRefKey(target), { target, asset });
       }
