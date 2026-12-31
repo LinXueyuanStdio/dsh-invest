@@ -7,6 +7,7 @@ import { dshHome } from '../support/env.ts';
 import { clickThroughGates, dismissHostGates } from '../support/gates.ts';
 import { suppressOnboarding } from '../support/onboarding.ts';
 import { DOMESTIC } from '../support/personas.ts';
+import { ensureRailNav } from '../support/trading.ts';
 
 test.skip(!process.env.DSH_E2E_PATH, '独立运行 e2e/install');
 test.describe.configure({ retries: 0 });
@@ -45,6 +46,8 @@ test('安装 dsh-invest-app-industry-chain 后能打开产业链并保留世界'
       await expect(invest).toBeVisible();
       await clickThroughGates(page, invest);
       await dismissHostGates(page);
+      // 宽档竖栏会自动收起；收起时 nav 按钮滑到宿主左栏下面，点击会被左栏拦下。
+      await ensureRailNav(page);
       await clickThroughGates(page, page.locator('.dsh-invest-nav-item[data-nav-id="chain"]'));
       await expect(page.locator('.dsh-invest-chain .ic-switch')).toBeVisible();
       await expect(page.locator('.dsh-invest-nav-item[data-nav-id="world"]')).toBeVisible();
