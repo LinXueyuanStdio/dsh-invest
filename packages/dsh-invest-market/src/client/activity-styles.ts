@@ -1,9 +1,13 @@
 export const ACTIVITY_CSS = `
-.dsh-invest-market-section:is([data-section="activity"], [data-section="timeline"], [data-section="leaders"]) {
+.dsh-invest-market-section[data-section="activity"],
+.dsh-invest-market-section[data-section="timeline"],
+.dsh-invest-market-section[data-section="leaders"] {
   font-variant-numeric: tabular-nums;
   font-size: 13px;
 }
-.dsh-invest-market-section:is([data-section="activity"], [data-section="timeline"], [data-section="leaders"]) small,
+.dsh-invest-market-section[data-section="activity"] small,
+.dsh-invest-market-section[data-section="timeline"] small,
+.dsh-invest-market-section[data-section="leaders"] small,
 .dsh-invest-market-activity-caption,
 .dsh-invest-market-event time {
   font-size: 11px;
@@ -11,7 +15,9 @@ export const ACTIVITY_CSS = `
   font-weight: 400;
   line-height: 1.45;
 }
-.dsh-invest-market-section:is([data-section="activity"], [data-section="timeline"], [data-section="leaders"]) .dsh-invest-market-text-button {
+.dsh-invest-market-section[data-section="activity"] .dsh-invest-market-text-button,
+.dsh-invest-market-section[data-section="timeline"] .dsh-invest-market-text-button,
+.dsh-invest-market-section[data-section="leaders"] .dsh-invest-market-text-button {
   min-height: 32px;
   padding-inline: 6px;
 }
@@ -165,7 +171,9 @@ export const ACTIVITY_CSS = `
 }
 @media (pointer: coarse) {
   .dsh-invest-market-section .dsh-invest-market-activity-controls button,
-  .dsh-invest-market-section:is([data-section="activity"], [data-section="timeline"], [data-section="leaders"]) .dsh-invest-market-text-button {
+  .dsh-invest-market-section[data-section="activity"] .dsh-invest-market-text-button,
+  .dsh-invest-market-section[data-section="timeline"] .dsh-invest-market-text-button,
+  .dsh-invest-market-section[data-section="leaders"] .dsh-invest-market-text-button {
     min-width: 40px;
     min-height: 40px;
   }
