@@ -32,9 +32,9 @@
 
 ### GitHub 仓库
 
-[仓库 About](https://github.com/LinXueyuanStdio/dsh-invest) 用一行双语简介。文中的 `dsh-invest` 指仓库和插件族，面向用户的安装指引统一写 [`dsh-invest-workbench`](../../apps/dsh-invest-workbench/README.md)。
+[仓库 About](https://github.com/LinXueyuanStdio/dsh-invest) 用一行双语简介。面向用户的安装指引统一写 [`dsh-invest-workbench`](../../apps/dsh-invest-workbench/README.md)。
 
-> 一句话，让 DeepSeek Harness 创造财富。大烧货投资（dsh-invest），开源 AI 投资工作台，覆盖 A 股、港股、美股、期货、加密货币、预测市场、日股、韩股、基金等。集全球行情、智能选股、K 线图表、自动盯盘、量化回测与策略交易于一体。数据本地存储，模型自由选择，插件自由扩展。｜An open-source AI investment workbench for DeepSeek Harness (DSH). Screen stocks, chart global markets, track your portfolio, backtest strategies, and automate trades.
+> 一句话，让 DeepSeek Harness 创造财富。开源 AI 投资工作台，覆盖 A 股、港股、美股、期货、加密货币、预测市场、日股、韩股、基金等。集全球行情、智能选股、K 线图表、自动盯盘、量化回测与策略交易于一体。数据本地存储，模型自由选择，插件自由扩展。｜An open-source AI investment workbench for DeepSeek Harness (DSH). Screen stocks, chart global markets, track your portfolio, backtest strategies, and automate trades.
 
 与宿主和投资功能相关的 Topics 包括 `deepseek-harness`、`dsh`、`dsh-plugin`、`ai-trading`、`stock-market`、`stock-analysis`、`portfolio`、`backtesting`、`quantitative-trading` 和 `algorithmic-trading`。
 
