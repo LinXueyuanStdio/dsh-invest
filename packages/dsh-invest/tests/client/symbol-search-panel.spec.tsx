@@ -210,6 +210,49 @@ describe('categoryMarkOf', () => {
 });
 
 describe('SymbolSearchPanel 的报价请求', () => {
+  it('从详情打开时聚合同组的不同交易场所，当前场所优先，长列表只补进入视口的报价', async () => {
+    const state = harness('venuefirst', 1);
+    const sources = [...await state.api.sources(), ...await harness('venuesecond').api.sources()];
+    const target = { venue: 'venuesecond', market: 'spot', ticker: 'ABC/USDT' };
+    const group = { base: 'ABC', groupKey: 'crypto:ABC' };
+    const rows = [
+      ...catalogRows('venuefirst', 22).map((row) => ({ ...row, ...group })),
+      { ...target, ...group },
+    ];
+    const calls: SymbolQuoteTarget[][] = [];
+    const observed = new Set<Element>();
+    let intersect: (target: Element) => void = () => {};
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(cb: (entries: { target: Element; isIntersecting: boolean }[]) => void) {
+        intersect = (target) => cb([{ target, isIntersecting: true }]);
+      }
+      observe(target: Element) { observed.add(target); }
+      unobserve(target: Element) { observed.delete(target); }
+      disconnect() { observed.clear(); }
+    });
+    vi.stubGlobal('fetch', async () => Response.json({ rows, total: rows.length }));
+    const view = mount(<SymbolSearchPanel t={(key) => key} api={state.api} sources={sources}
+      selection="single" currentInstrument={target} loadQuotes={quoteLoader(calls)}
+      onPick={() => {}} onClose={() => {}} />);
+    try {
+      await settle(0);
+      await settle(250);
+      const venues = view.queryAll('.dsh-invest-watchlist-add-venue');
+      expect(venues).toHaveLength(23);
+      expect(venues[0]?.getAttribute('data-instrument-id')).toBe(instrumentRefKey(target));
+      expect(calls.flat()).toContainEqual(target);
+      const last = rows[21]!;
+      expect(calls.flat().some((row) => row.ticker === last.ticker)).toBe(false);
+      expect(observed.has(venues.at(-1)!)).toBe(true);
+      intersect(venues.at(-1)!);
+      await settle(250);
+      expect(calls.flat()).toContainEqual({ venue: last.venue, market: last.market, ticker: last.ticker });
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('只为画出来的那一段取报价,并在面板重开后直接用缓存', async () => {
     const state = harness('quoteone', 120);
     const calls: SymbolQuoteTarget[][] = [];

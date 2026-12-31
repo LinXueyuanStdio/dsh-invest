@@ -2,10 +2,8 @@ import { useEffect, useRef, useState, type ReactElement, type RefObject } from '
 import { Check, ChevronDown } from 'lucide-react';
 import { Menu, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { WatchlistQuote } from '../../../shared/watchlist.ts';
-import { hostVenueInfo } from '../../chart/host-provider.ts';
-import { marketIdentityIn } from '../../chart/venue-market.ts';
 import {
-  cachedQuote, entryFromIndexRow, rememberQuote, SymbolVenueRow, type SymbolSearchEntry,
+  cachedQuote, entryFromIndexRow, rememberQuote, symbolVenueLabel, SymbolVenueRow, type SymbolSearchEntry,
 } from '../../components/symbol-search-panel.tsx';
 import { formatMarketPrice, formatPrice } from '../../detail-format.ts';
 import { quoteSparkUri } from '../../spark.ts';
@@ -96,8 +94,6 @@ function MarketRows({ ctx, venue, t, close }: MenuProps & { close: () => void })
   return (
     <>
       {entries.map((row) => {
-        const identity = marketIdentityIn(hostVenueInfo(row.venue), row.market);
-        const label = identity?.display?.[ctx.locale === 'zh' ? 'zh' : 'en'] ?? row.market;
         const assetClass = row.sourceAssetClass ?? row.type;
         const selected = row === current;
         return (
@@ -110,7 +106,7 @@ function MarketRows({ ctx, venue, t, close }: MenuProps & { close: () => void })
             <span className="dsh-invest-instrument-market-row">
               <Check size={14} aria-hidden="true" style={{ visibility: selected ? 'visible' : 'hidden' }} />
               <SymbolVenueRow title={row.ticker} currency={row.quote}
-                venueLabel={label ? `${row.venueLabel} · ${label}` : row.venueLabel}
+                venueLabel={symbolVenueLabel(row, ctx.locale)}
                 quote={quotes.get(row.key) ?? cachedQuote(row.key)} sparkFor={quoteSparkUri}
                 priceText={assetClass === 'crypto' ? formatMarketPrice : formatPrice} />
             </span>
@@ -126,21 +122,23 @@ function MarketRows({ ctx, venue, t, close }: MenuProps & { close: () => void })
   );
 }
 
-export function MarketMenu({ name, anchorRef, ...props }: MenuProps & {
+export function MarketMenu({ name, meta, anchorRef, ...props }: MenuProps & {
   name: string;
+  meta: ReactElement;
   anchorRef: RefObject<HTMLElement | null>;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   return (
-    <Menu open={open} portal autoFocus anchorRef={anchorRef} onClose={close} className="dsh-invest-instrument-name"
+    <Menu open={open} portal autoFocus anchorRef={anchorRef} onClose={close} className="dsh-invest-instrument-market-anchor"
       listClassName="dsh-invest-instrument-markets"
       anchor={
         <button type="button" className="dsh-invest-instrument-market-trigger"
           aria-haspopup="menu" aria-expanded={open} title={name}
           aria-label={`${name} · ${props.t('detail.switchMarket')}`}
           onClick={() => setOpen(!open)}>
-          <span>{name}</span><ChevronDown size={14} aria-hidden="true" />
+          <span className="dsh-invest-instrument-name"><span>{name}</span><ChevronDown size={14} aria-hidden="true" /></span>
+          {meta}
         </button>
       }>
       {open && <MarketRows {...props} close={close} />}

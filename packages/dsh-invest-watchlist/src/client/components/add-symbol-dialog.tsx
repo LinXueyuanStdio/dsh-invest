@@ -18,6 +18,7 @@ import {
   type SymbolSearchWatchlist,
 } from 'dsh-invest/client';
 import type { WatchlistApi, WatchlistSourceInfo } from '../api.ts';
+import type { InstrumentDetailTarget } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
 import { formatPrice } from '../grid.ts';
 import { CRYPTO_ICON_SVG } from '../crypto-icons.ts';
@@ -31,6 +32,7 @@ export interface AddSymbolDialogProps {
   /** 核心命名空间的翻译;缺席时退回 `t`(单元测试里文案不参与断言)。 */
   readonly symbolT?: Translate;
   readonly api: WatchlistApi;
+  readonly currentInstrument?: InstrumentDetailTarget;
   readonly groupId?: string;
   readonly watchlistIds: ReadonlySet<string>;
   readonly watchlist?: SymbolSearchWatchlist;
@@ -71,6 +73,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       {...(props.onReloadSources === undefined ? {} : { onReloadSources: props.onReloadSources })}
       loadQuotes={loadSymbolQuotes}
       selection="multiple"
+      currentInstrument={props.currentInstrument}
       mode={props.mode}
       existingIds={props.existingIds}
       watchlistIds={props.watchlistIds}

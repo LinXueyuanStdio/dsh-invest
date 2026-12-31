@@ -1136,11 +1136,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   const addSurface = useRef<SymbolSearchSurfaceHandle | null>(null);
   const addState = useRef<AddSymbolSurfaceState | undefined>(undefined);
-  const openAddDialogRef = useRef<() => void>(() => { /* 依赖就绪后赋值 */ });
+  const addOrigin = useRef<InstrumentDetailTarget | undefined>(undefined);
+  const openAddDialogRef = useRef<(origin?: InstrumentDetailTarget) => void>(() => { /* 依赖就绪后赋值 */ });
   const buildAddRender = useCallback((): SymbolSearchSurfaceRender => ({ mode, close }) => {
     const current = addState.current;
     if (current === undefined) return createElement('div');
     return createElement(AddSymbolDialog, {
+      currentInstrument: addOrigin.current,
       t: current.t,
       symbolT: current.symbolT,
       mode,
@@ -2050,7 +2052,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       stack.pop();
       focusGrid();
     },
-    search: () => { openAddDialogRef.current(); },
+    search: () => { openAddDialogRef.current(detailInstance?.controller.getSnapshot().target); },
   };
 
   /**
@@ -3272,8 +3274,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     },
   };
   addState.current = addContext;
-  openAddDialogRef.current = (): void => {
+  openAddDialogRef.current = (origin): void => {
     addSurface.current?.close();
+    addOrigin.current = origin;
     addSurface.current = openSymbolSearchSurface({
       title: symbolT('add.title'),
       ...(props.pages === undefined ? {} : { pages: props.pages }),

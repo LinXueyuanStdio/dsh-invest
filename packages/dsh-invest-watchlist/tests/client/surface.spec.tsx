@@ -4888,7 +4888,7 @@ describe('主从布局:自选 + 标的详情', () => {
   });
 
   it('详情页的搜索入口打开添加/搜索标的弹层', async () => {
-    makeFetch();
+    const fake = makeFetch();
     const resize = stubPanelWidth();
     const { view } = render({ invest: detailInvest() });
     await flush(async () => { await Promise.resolve(); });
@@ -4896,6 +4896,8 @@ describe('主从布局:自选 + 标的详情', () => {
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
     await click(view.query('[data-testid="fake-detail-search"]') as HTMLElement);
     expect(document.querySelector('[data-testid="batch-dialog"]')).not.toBeNull();
+    const request = fake.calls.find(({ url }) => url.includes('memberVenue='));
+    expect(request?.url).toContain('memberTicker=0');
     await flush(() => { view.unmount(); });
     expect(document.querySelector('[data-testid="batch-dialog"]')).toBeNull();
   });

@@ -24,8 +24,12 @@ import {
 import { ArrowLeft, ChevronDown, Search, Star } from 'lucide-react';
 import { Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
+import { createSymbolCatalogApi } from '../symbol-catalog.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
+import { hostVenueInfo } from '../chart/host-provider.ts';
+import { marketIdentityIn } from '../chart/venue-market.ts';
+import type { InstrumentDetailTarget } from '../instrument/types.ts';
 import { priceText as predictionPriceText } from '../chart/prediction-view.ts';
 import {
   MARKET_ORDER,
@@ -372,6 +376,7 @@ export interface SymbolSearchEntry {
 
 /** 同一代码在多个源的目录里出现时,聚成一个可展开的行。 */
 interface CatalogSymbol {
+  readonly key: string;
   readonly base: string;
   readonly name?: string;
   readonly eventId?: string;
@@ -487,6 +492,8 @@ interface SymbolSearchPanelBaseProps {
   readonly locale?: string;
   /** 打开时预填的查询词(图表弹窗用;关闭后状态自然丢弃)。 */
   readonly initialQuery?: string;
+  /** 由详情打开时，优先展示当前标的的整个分组，不占用输入框。 */
+  readonly currentInstrument?: InstrumentDetailTarget;
   /** 只预选市场页签，仍允许切到全部或其他市场。 */
   readonly initialMarket?: MarketOrderKey;
   /** `/sources` 的投影;缺席时面板自己读。 */
@@ -652,6 +659,13 @@ function Spark({ quote, sparkFor }: {
       aria-hidden="true"
     />
   );
+}
+
+/** 同一交易所可能有代码完全相同的现货和合约。 */
+export function symbolVenueLabel(row: SymbolSearchEntry, locale?: string): string {
+  const identity = marketIdentityIn(hostVenueInfo(row.venue), row.market);
+  const label = identity?.display?.[locale === 'zh' ? 'zh' : 'en'] ?? row.market;
+  return label ? `${row.venueLabel} · ${label}` : row.venueLabel;
 }
 
 /** 搜索右栏与详情市场菜单共用相同的报价、涨跌幅和走势。 */
@@ -856,6 +870,28 @@ function scopedCatalogPort(
       };
     },
   };
+}
+
+/** 当前标的可能不在目录首页。独立查询它的分组，不改普通搜索的缓存与分页游标。 */
+function useCurrentGroup(target: SymbolSearchPanelBaseProps['currentInstrument']) {
+  const { venue, market, ticker } = target ?? {};
+  const [rows, setRows] = useState<readonly SymbolCatalogRow[]>();
+  useEffect(() => {
+    if (!venue || !ticker) return;
+    setRows(undefined);
+    const controller = new AbortController();
+    const member = { venue, ticker, ...(market ? { market } : {}) };
+    const api = createSymbolCatalogApi({
+      member, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+    });
+    // 一次只读这个组的目录元数据（宿主上限 2000 行），报价仍按可见范围加载。
+    void api.catalogSearch('', 2000, 0).then((page) => {
+      if (controller.signal.aborted) return;
+      setRows(page.ok ? page.rows : []);
+    });
+    return () => controller.abort();
+  }, [venue, market, ticker]);
+  return venue && ticker ? rows : undefined;
 }
 
 /** 通用 symbol search 面板:多选添加(自选页)或单选(首页搜索)。 */
@@ -1423,9 +1459,31 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     rememberEntries(watchlistCatalog);
   }, [rememberEntries, watchlistCatalog]);
 
+  const current = props.currentInstrument;
+  const currentGroup = useCurrentGroup(current);
+  const showCurrent = !!current?.venue && !!current.ticker && tab === 'all' && searchVenue === 'all' && !query.trim();
+  const currentPending = showCurrent && currentGroup === undefined;
+  const pinned = useMemo(() => {
+    if (!showCurrent || !current?.venue || !currentGroup) return [];
+    const matches = (row: SymbolSearchEntry) => row.venue === current.venue && row.ticker === current.ticker
+      && (!current.market || row.market === current.market);
+    const entries = rowsToEntries(currentGroup);
+    const index = entries.findIndex(matches);
+    if (index < 0) {
+      // 目录正在预热或同组请求失败时，仍展示当前标的，不误选首页第一项。
+      const entry = catalog.find(matches);
+      if (entry) return [entry];
+      return rowsToEntries([{ ...current, venue: current.venue }]);
+    }
+    if (index > 0) entries.unshift(...entries.splice(index, 1));
+    return entries;
+  }, [catalog, currentGroup, showCurrent, current, rowsToEntries]);
+  useEffect(() => { rememberEntries(pinned); }, [pinned, rememberEntries]);
   const symbols = useMemo(() => {
     const byBase = new Map<string, SymbolSearchEntry[]>();
-    const rows = tab === WATCHLIST_TAB ? watchlistCatalog : catalog;
+    const keys = new Set(pinned.map((row) => row.key));
+    const rows = tab === WATCHLIST_TAB ? watchlistCatalog : pinned.length
+      ? [...pinned, ...catalog.filter((row) => !keys.has(row.key))] : catalog;
     for (const entry of rows) {
       // 目录搜索的分组键与顺序由宿主在分页前给出；自选 tab 的条目没有宿主分组键，
       // 按同一份身份判据补一次（它来自客户端手里的自选文档，不经目录索引）。
@@ -1434,11 +1492,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       if (list === undefined) byBase.set(key, [entry]);
       else list.push(entry);
     }
-    return [...byBase.values()]
-      .map((entries): CatalogSymbol => {
+    return [...byBase]
+      .map(([key, entries]): CatalogSymbol => {
         const event = entries.find((entry) => entry.eventId !== undefined);
         const name = event?.eventTitle ?? entries.find((entry) => entry.name !== undefined)?.name;
         return {
+          key,
           base: event?.eventId === undefined ? entries[0]!.base : `event:${event.venue}:${event.eventId}`,
           ...(name === undefined ? {} : { name }),
           ...(event?.eventId === undefined ? {} : { eventId: event.eventId }),
@@ -1446,7 +1505,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
           entries,
         };
       });
-  }, [catalog, sourceById, tab, watchlistCatalog]);
+  }, [catalog, pinned, sourceById, tab, watchlistCatalog]);
 
   const filtered = useMemo(() => {
     const needle = foldSearchText(query);
@@ -1472,13 +1531,13 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     return list;
   }, [mode, symbols, query, tab, tabVenues, regionTab]);
 
-  const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
-  const eventRows = focusedSymbol === undefined || focusedSymbol.eventId === undefined
-    ? undefined
-    : eventOutcomeRows(focusedSymbol.entries);
-  const venueRows = focusedSymbol === undefined
-    ? []
-    : eventRows ?? [...focusedSymbol.entries].sort((a, b) => (a.outcomeIndex ?? 0) - (b.outcomeIndex ?? 0));
+  const focusedSymbol = filtered.find((one) => one.key === focused) ?? (currentPending ? undefined : filtered[0]);
+  const venueList = useRef<HTMLDivElement>(null);
+  const venueRows = useMemo(() => {
+    if (!focusedSymbol) return [];
+    if (focusedSymbol.eventId !== undefined) return eventOutcomeRows(focusedSymbol.entries);
+    return [...focusedSymbol.entries].sort((a, b) => (a.outcomeIndex ?? 0) - (b.outcomeIndex ?? 0));
+  }, [focusedSymbol]);
   /** 一个 event 下不同 market 的数量:大于 1 时每个 candidate 是一个 market。 */
   const eventMarketCount = focusedSymbol === undefined || focusedSymbol.eventId === undefined
     ? 0
@@ -1598,7 +1657,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     if (!keyScrollRef.current) return;
     keyScrollRef.current = false;
     if (focused === '') return;
-    const index = filtered.findIndex((symbol) => symbol.base === focused);
+    const index = filtered.findIndex((symbol) => symbol.key === focused);
     if (index < 0) return;
     const list = listRef.current;
     if (list === null) return;
@@ -1827,13 +1886,13 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     }
     const index = focusedSymbol === undefined
       ? -1
-      : filtered.findIndex((symbol) => symbol.base === focusedSymbol.base);
+      : filtered.indexOf(focusedSymbol);
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       if (filtered.length === 0) return;
       const delta = event.key === 'ArrowDown' ? 1 : -1;
       const next = (index + delta + filtered.length) % filtered.length;
       keyScrollRef.current = true;
-      setFocused(filtered[next]!.base);
+      setFocused(filtered[next]!.key);
       return;
     }
     if (focusedSymbol === undefined) return;
@@ -1960,7 +2019,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     : t('add.empty');
 
   /*
-   * 只为画出来的行取报价:滑到哪取到哪,右栏只取首屏那一截。
+   * 只为画出来的行取报价。右栏先取首屏，长列表滚动时再补。
    *
    * 预测市场不走报价/迷你走势：同一个事件的候选会有上百个，而 spark 每个标的
    * 都要单独打一次价格历史（Polymarket 的 CLOB 历史被 2.2s 一条的全局节流串行化），
@@ -1981,6 +2040,19 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       .filter((row) => row.eventId === undefined)
       .slice(0, ASIDE_QUOTE_LIMIT)
       .map(quoteTargetOf));
+    const list = venueList.current;
+    if (!list || venueRows.length <= ASIDE_QUOTE_LIMIT || venueRows[0]?.eventId !== undefined
+      || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((items) => {
+      for (const item of items) {
+        if (!item.isIntersecting) continue;
+        const row = venueRows[Number(item.target.getAttribute('data-index'))];
+        if (row) requestQuotes([quoteTargetOf(row)]);
+        observer.unobserve(item.target);
+      }
+    }, { root: list.parentElement, rootMargin: '100px' });
+    for (const row of Array.from(list.children).slice(ASIDE_QUOTE_LIMIT)) observer.observe(row);
+    return () => observer.disconnect();
   }, [requestQuotes, venueRows]);
 
   /** 市场 tab 行；自选席紧随「全部」，只在当前入口拿得到自选时出现。 */
@@ -2014,9 +2086,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
           }, undefined);
         return (
           <div
-            key={symbol.base}
-            className={`dsh-invest-watchlist-add-row${focusedSymbol?.base === symbol.base ? ' is-focused' : ''}`}
-            onClick={() => setFocused(symbol.base)}
+            key={symbol.key}
+            className={`dsh-invest-watchlist-add-row${focusedSymbol === symbol ? ' is-focused' : ''}`}
+            onClick={() => setFocused(symbol.key)}
           >
             {pick ? null : (
               <input
@@ -2275,7 +2347,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
           <aside className="dsh-invest-watchlist-add-detail">
             {focusedSymbol === undefined ? (
               <p className="dsh-invest-watchlist-add-empty">
-                {watchlistView
+                {currentPending ? t('symbolSearch.loading') : watchlistView
                   ? watchlist === undefined
                     ? t(watchlistLoad === 'failed' ? 'add.watchlistFailed' : 'add.watchlistLoading')
                     : watchlistEmptyText
@@ -2300,8 +2372,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                     ? pick ? 'pick.venuesHint' : 'add.venuesHint'
                     : pick ? 'pick.outcomesHint' : 'add.outcomesHint')}</span>
                 </div>
-                <div className="dsh-invest-watchlist-add-venues">
-                  {venueRows.map((row) => {
+                <div ref={venueList} className="dsh-invest-watchlist-add-venues">
+                  {venueRows.map((row, index) => {
                     const quote = row.eventId === undefined ? quoteOf(instrumentRefKey(row)) : undefined;
                     const checked = selected.has(row.key);
                     const price = row.eventId === undefined ? undefined : priceOf(row);
@@ -2310,6 +2382,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                         key={row.key}
                         className={`dsh-invest-watchlist-add-venue${pick ? ' is-pick' : ''}`}
                         data-instrument-id={row.key}
+                        data-index={index}
+                        aria-current={row.key === pinned[0]?.key ? 'true' : undefined}
                         {...(pick
                           ? {
                             role: 'button',
@@ -2331,11 +2405,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                             onChange={() => toggle(row.key)}
                           />
                         )}
-                        <span className="dsh-invest-watchlist-add-venue-mark" aria-hidden="true">◆</span>
+                        <span className="dsh-invest-watchlist-add-venue-mark" aria-hidden="true">{row.key === pinned[0]?.key ? '✓' : '◆'}</span>
                         <SymbolVenueRow
                           title={row.eventId === undefined ? row.ticker
                             : eventMarketCount > 1 ? marketQuestionOf(row) : outcomeLabelOf(row)}
-                          venueLabel={row.venueLabel} currency={row.quote} quote={quote}
+                          venueLabel={current && !row.eventId ? symbolVenueLabel(row, props.locale) : row.venueLabel}
+                          currency={row.quote} quote={quote}
                           sparkFor={props.sparkFor} priceText={priceText} price={price} chance={t('add.chance')}
                         />
                       </label>

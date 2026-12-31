@@ -29,6 +29,7 @@ export function DetailSearchButton({ ctx, t, onSearch, onPick }: SearchProps): R
   };
   const panel = picker && ctx.visible && (
     <SymbolSearchPanel t={t} locale={ctx.locale} api={picker.api} selection="single"
+      currentInstrument={ctx.target}
       mode={picker.narrow ? 'panel' : 'dialog'} loadQuotes={loadSymbolQuotes} sparkFor={quoteSparkUri}
       onPick={select} onClose={close} />
   );

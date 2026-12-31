@@ -17148,7 +17148,6 @@ const CSS = `
   align-items: center;
   /* 左/右翻页与标题作为**一组**居中:< > 紧贴标题两侧,而不是贴到返回/搜索按钮。 */
   justify-content: center;
-  gap: 2px;
   min-width: 0;
   /* 纵向手势给页面滚动;横向手势由 pointer 处理切标的。 */
   touch-action: pan-y;
@@ -17182,12 +17181,20 @@ const CSS = `
   container-type: inline-size;
 }
 
+.dsh-invest-instrument-market-anchor {
+  max-width: 100%;
+}
+
 .dsh-invest-instrument-market-trigger {
   all: unset;
   display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
   align-items: center;
   min-width: 0;
-  gap: 3px;
+  min-height: 40px;
+  padding: 0 2px;
+  gap: 1px;
   border-radius: 5px;
   cursor: pointer;
 }
@@ -17196,19 +17203,25 @@ const CSS = `
   outline-offset: -2px;
 }
 
-.dsh-invest-instrument-market-trigger > span,
+.dsh-invest-instrument-market-trigger .dsh-invest-instrument-name {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.dsh-invest-instrument-name > span,
 .dsh-invest-instrument-market-row .dsh-invest-watchlist-add-venue-name strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dsh-invest-instrument-market-trigger > svg {
+.dsh-invest-instrument-name > svg {
   flex: none;
   color: var(--dsw-alias-label-secondary, #606060);
 }
 
-.dsh-invest-instrument-market-trigger[aria-expanded='true'] > svg {
+.dsh-invest-instrument-market-trigger[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
 
@@ -18014,6 +18027,12 @@ const CSS = `
   .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-switcher {
     flex: 0 1 auto;
     justify-content: flex-start;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-market-trigger {
+    flex-direction: row;
+    min-height: 36px;
+    gap: 8px;
   }
 
   .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-identity {
@@ -20616,6 +20635,7 @@ const CSS = `
   cursor: pointer;
 }
 
+.dsh-invest-watchlist-add-venue[aria-current='true'],
 .dsh-invest-watchlist-add-venue.is-pick:hover {
   background: var(--wl-bg-hover);
 }
