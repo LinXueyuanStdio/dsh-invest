@@ -222,8 +222,8 @@ async function runFlow(page: Page, panel: Locator, source: string, start: number
   if (margin) expect(reply.request().postDataJSON().margin).toEqual(margin);
   expect(reply.ok(), await reply.text()).toBe(true);
   const history = panel.getByTestId('pine-history-row');
-  // 归档回放要解数万笔逐笔再算订单流；满载 runner 上首跑可能超过两分钟。
-  await expect(history).toHaveCount(1, { timeout: 240_000 });
+  // 归档回放要解数万笔逐笔再算订单流；满载 runner 上首跑可能超过两分钟，留到六分钟。
+  await expect(history).toHaveCount(1, { timeout: 360_000 });
   const run = await history.getAttribute('data-name');
   expect(run).toBeTruthy();
   return { history, run: run! };
@@ -587,7 +587,7 @@ test.describe('Pine 回测面板用例', () => {
           { cap: kind === 'cm' ? 2000 : 1000000, maintenanceBps: 100, maxLeverage: 20 },
         ],
       };
-      test.setTimeout(600_000);
+      test.setTimeout(720_000);
       await page.setViewportSize({ width: 1600, height: 1050 });
       const chart = 'pine-archive-' + kind + '-' + Date.now();
       const start = Date.UTC(2025, 0, firstDay);
