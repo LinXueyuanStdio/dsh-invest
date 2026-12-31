@@ -186,7 +186,8 @@ export interface InstrumentDetailController {
   readonly id: string;
   getSnapshot(): InstrumentDetailSnapshot;
   subscribe(listener: () => void): () => void;
-  setTarget(target: InstrumentDetailTarget, symbols?: readonly InstrumentDetailTarget[]): void;
+  /** 从全市场搜索切换时，按新标的重新选择模板。 */
+  setTarget(target: InstrumentDetailTarget, symbols?: readonly InstrumentDetailTarget[], options?: { resetTemplate: boolean }): void;
   /** 主表已经拿到的价格；ticker 到了就让位。 */
   setQuoteHint(hint: QuoteHint | undefined): void;
   /** 未知 tab 返回 false，不改变状态。 */

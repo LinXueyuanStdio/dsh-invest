@@ -159,6 +159,24 @@ function pointer(type: string, init: MouseEventInit, pointerType: string): Mouse
 }
 
 describe('CoreHeader', () => {
+  test('右侧没有可见动作才补搜索，已有的搜索入口不重复', () => {
+    const ctx = context({ chrome: { back: true, search: false, pager: false, chart: true } });
+    const render = (actions: ReactNode, search = false) => createElement(CoreHeader, {
+      ctx: { ...ctx, chrome: { ...ctx.chrome, search } },
+      parts: { ...parts(ctx), actions: () => actions },
+      translate: translatorFor('zh'),
+    });
+    const action = createElement('button', { key: 'plugin' }, 'Plugin');
+    const view = mount(render([]));
+    expect(view.queryAll('[data-testid="part-search"]')).toHaveLength(1);
+    view.rerender(render([action]));
+    expect(view.query('[data-testid="part-search"]')).toBeNull();
+    expect(view.text()).toContain('Plugin');
+    view.rerender(render([action], true));
+    expect(view.queryAll('[data-testid="part-search"]')).toHaveLength(1);
+    view.unmount();
+  });
+
   test('展开才查同组，报价按市场区分，切换后保留翻页序列并取消请求', async () => {
     const first = { venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' };
     const spot = { ...first, market: 'spot' };

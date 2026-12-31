@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Menu, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives';
-import { isAssetClass } from '../../../shared/market/ids.ts';
 import type { WatchlistQuote } from '../../../shared/watchlist.ts';
 import { hostVenueInfo } from '../../chart/host-provider.ts';
 import { marketIdentityIn } from '../../chart/venue-market.ts';
@@ -11,8 +10,8 @@ import {
 import { formatMarketPrice, formatPrice } from '../../detail-format.ts';
 import { quoteSparkUri } from '../../spark.ts';
 import { createSymbolCatalogApi, loadSymbolQuotes } from '../../symbol-catalog.ts';
-import { sameDetailTarget } from '../target.ts';
-import type { DetailContext, InstrumentDetailTarget } from '../types.ts';
+import type { DetailContext } from '../types.ts';
+import { detailSelectionOf } from './symbol-selection.ts';
 
 const PAGE_SIZE = 8;
 
@@ -105,15 +104,7 @@ function MarketRows({ ctx, venue, t, close }: MenuProps & { close: () => void })
           <MenuItemButton key={row.key} current={selected} onSelect={() => {
             close();
             if (selected) return;
-            const target: InstrumentDetailTarget = {
-              venue: row.venue, ticker: row.ticker, name: row.name ?? row.ticker,
-              ...(row.market ? { market: row.market } : {}),
-              ...(identity ? { family: identity.family } : {}),
-              ...(isAssetClass(assetClass) ? { assetClass } : {}),
-            };
-            const symbols = ctx.symbols.some((item) => sameDetailTarget(item, target))
-              ? ctx.symbols
-              : ctx.symbols.map((item) => sameDetailTarget(item, ctx.target) ? target : item);
+            const { target, symbols } = detailSelectionOf(ctx, row);
             ctx.openSymbol(target, symbols);
           }}>
             <span className="dsh-invest-instrument-market-row">

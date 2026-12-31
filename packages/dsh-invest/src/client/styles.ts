@@ -17178,6 +17178,10 @@ const CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-instrument-search {
+  container-type: inline-size;
+}
+
 .dsh-invest-instrument-market-trigger {
   all: unset;
   display: inline-flex;

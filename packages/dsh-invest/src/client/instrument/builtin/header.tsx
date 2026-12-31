@@ -7,7 +7,7 @@
  * @module dsh-invest/client/instrument/builtin/header
  */
 
-import { createElement, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Children, createElement, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { instrumentRefKey } from '../../../shared/invest/identity.ts';
 import { copy, detailIdentityOf } from '../../detail-model.ts';
 import { marketIdentityIn } from '../../chart/venue-market.ts';
@@ -41,6 +41,7 @@ export function CoreHeader(props: {
   const code = ctx.target.code ?? parsed.ticker;
   const name = ctx.target.name ?? code;
   const index = ctx.symbols.findIndex((one) => sameDetailTarget(one, ctx.target));
+  const actions = parts.actions();
   return createElement('header', {
     className: 'dsh-invest-instrument-header',
     'data-testid': 'instrument-detail-header',
@@ -91,6 +92,6 @@ export function CoreHeader(props: {
     className: 'dsh-invest-instrument-header-price',
     'data-testid': 'instrument-detail-header-price',
   }, parts.price()),
-  ctx.chrome.search ? parts.search() : null,
-  parts.actions());
+  ctx.chrome.search || Children.toArray(actions).length === 0 ? parts.search() : null,
+  actions);
 }

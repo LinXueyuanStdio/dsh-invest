@@ -279,6 +279,19 @@ describe('InstrumentDetailController: templates + tabs', () => {
     expect(controller.getSnapshot().tabs.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:profile']);
   });
 
+  test('搜索切换到其他类别时重新判定模板，清空入口旧报价', async () => {
+    const { controller } = setup({ indexTemplate: true });
+    controller.setTemplate('index');
+    controller.setTarget({ venue: 'cn', ticker: '000001' });
+    controller.setQuoteHint({ price: 123 });
+    await settle();
+    expect(controller.getSnapshot().template.id).toBe('index');
+    controller.setTarget({ venue: 'binance', market: 'spot', ticker: 'ETHUSDT' }, [], { resetTemplate: true });
+    await settle();
+    expect(controller.getSnapshot().template.id).toBe('default');
+    expect(controller.getSnapshot().quoteHint).toBeUndefined();
+  });
+
   test('index 模板默认没有盘口；切模板后回退到第一个 tab', async () => {
     const { controller } = setup({ indexTemplate: true });
     controller.setTarget({ venue: 'tencent', ticker: '000001' });

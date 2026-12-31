@@ -81,3 +81,49 @@ test('从首页搜索进详情，展开名称才加载同组市场，选择后�
   await expect(menu).toBeHidden();
   await expect(name).toBeFocused();
 });
+
+test('详情右上角搜索可取消，也能在当前页切换标的', async ({ page }, testInfo) => {
+  await page.route('**/dsh-invest/catalog/search?*', async (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q') ?? '';
+    const base = q.startsWith('ETH') ? 'ETH' : 'BTC';
+    const row = {
+      venue: 'binance', market: 'spot', ticker: base + 'USDT', base, quote: 'USDT',
+      name: base === 'ETH' ? 'Ethereum' : 'Bitcoin', assetClass: 'crypto', groupKey: 'crypto:' + base,
+    };
+    await route.fulfill({ json: { ok: true, q, rows: [row], total: 1 } });
+  });
+  await page.route('**/dsh-invest/watchlist/quotes', route => route.fulfill({ json: { quotes: [] } }));
+  const home = await openHome(page);
+  await home.getByRole('button', { name: /^搜索$|^Search$/ }).click();
+  const search = page.getByTestId('batch-dialog');
+  const choose = async (ticker: string) => {
+    await search.getByTestId('batch-input').fill(ticker);
+    await search.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: ticker }).click();
+    await expect(search).toBeHidden();
+  };
+  await choose('BTCUSDT');
+  const header = page.locator('[data-variant="page"] > [data-testid="instrument-detail-header"]').last();
+  const trigger = header.getByTestId('instrument-detail-search');
+  await expect(trigger).toBeVisible();
+  await header.screenshot({ path: testInfo.outputPath('detail-header.png') });
+  await trigger.click();
+  await expect(search).toBeVisible();
+  await expect(search.getByTestId('batch-input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeHidden();
+  await expect(trigger).toBeFocused({ timeout: 3000 });
+  await expect(header).toContainText('Bitcoin');
+  await trigger.click();
+  await choose('ETHUSDT');
+  await expect(header).toContainText('Ethereum');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trigger.click();
+  await expect(search.locator('.dsh-invest-watchlist-add-venue.is-pick').first()).toBeVisible();
+  await search.getByTestId('batch-input').click({ timeout: 5000 });
+  await page.screenshot({ path: testInfo.outputPath('detail-picker-narrow.png'), animations: 'disabled' });
+  await choose('BTCUSDT');
+  await expect(header).toContainText('Bitcoin');
+  await header.getByTestId('instrument-detail-back').click();
+  await expect(home).toBeVisible();
+  await expect(header).toBeHidden();
+});
