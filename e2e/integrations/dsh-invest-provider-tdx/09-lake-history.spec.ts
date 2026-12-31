@@ -15,6 +15,7 @@ import {
   expectSeriesData,
   intentFacts,
   intentSeries,
+  lakeJson,
   lakePost,
   waitForMarket,
   waitIntentsSettled,
@@ -52,11 +53,20 @@ test('tdx:stock 600519 最近两周的日线全部下完', async ({ page }, test
   } catch (error) {
     /*
      * 盘后包来自通达信官网静态站；整站超时时宿主按主机退避，Intent 会一直留在
-     * queued 等下一轮重试。确认最近一次尝试是结构化的上游超时后按受限结束，
-     * 不把「这轮等不到」当成产品失败。
+     * queued 等下一轮重试。可重试错误只写诊断日志、不写 attempt 事实（见
+     * lake/scheduler.ts 的 transient 分支），所以先在 Intent 上看有没有失败原因，
+     * 没有再去宿主诊断环里找这条 Intent 的上游超时记录；证实后按受限结束。
      */
     const facts = await intentFacts(page, id);
-    const message = [facts.lastAttempt?.message, facts.detail].filter((one): one is string => typeof one === 'string' && one !== '').join(' ');
+    let message = [facts.lastAttempt?.message, facts.detail]
+      .filter((one): one is string => typeof one === 'string' && one !== '').join(' ');
+    if (upstreamEvidence(message) === undefined) {
+      const telemetry = await lakeJson(page, '/dsh-invest/telemetry?limit=500');
+      const records = Array.isArray(telemetry['records']) ? telemetry['records'] as readonly Record<string, unknown>[] : [];
+      const hit = records.map((record) => typeof record['message'] === 'string' ? record['message'] : '')
+        .find((one) => one.includes(`tdx:stock:600519`) && /取数失败|盘后包/.test(one) && upstreamEvidence(one) !== undefined);
+      if (hit !== undefined) message = hit;
+    }
     const proof = upstreamEvidence(message);
     if (proof === undefined) throw error;
     testInfo.annotations.push({
