@@ -84,6 +84,14 @@ describe('finnhubQuoteFacet', () => {
     await expect(facet().quote([target('AAPL')], denied.port)).rejects.toBeInstanceOf(FinnhubError);
   });
 
+  it('整批都没读到且上游 5xx 时保留原因，不把「连不上」说成「没有报价」', async () => {
+    const fake = portOf(() => ({ status: 500, body: {} }));
+    await expect(facet().quote([target('AAPL')], fake.port)).rejects.toMatchObject({
+      code: 'upstream',
+      message: expect.stringContaining('HTTP 500'),
+    });
+  });
+
   it('缺 Key 时给配置提示', async () => {
     const none = finnhubQuoteFacet({ auth: envAuth(undefined), gate: openGate(), base: BASE });
     await expect(none.quote([target('AAPL')], portOf(() => ({ status: 200, body: covered(1) })).port))

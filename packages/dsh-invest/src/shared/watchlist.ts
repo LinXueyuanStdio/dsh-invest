@@ -488,6 +488,8 @@ export type WatchlistQuoteResult =
       readonly ok: false;
       readonly code: 'quote-source-missing' | 'quote-failed';
       readonly message: string;
+      /** 有 provider 的报价切面抛了临时故障(超时/限流):可重试,不是「没有覆盖」。 */
+      readonly transient?: boolean;
     };
 
 /** 新增一条 membership 的入参(服务端分配 id/order/addedAt)。 */

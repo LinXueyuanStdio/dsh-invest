@@ -121,7 +121,9 @@ function alignRow(row: QuoteRow, index: ReadonlyMap<string, QuoteReadRow>): Quot
 function isTransientFailure(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const code = (error as { code?: unknown }).code;
-  return code === 'upstream-error' || code === 'rate-limited';
+  // provider 自带的错误码多是 `upstream`(如 Finnhub),与宿主命名空间里的
+  // `upstream-error` 同义,都表示上游这次没给出结果。
+  return code === 'upstream-error' || code === 'upstream' || code === 'rate-limited';
 }
 
 /** 请求字段：行契约 ∪ 请求（缺省基础六字段），去重排序。 */
@@ -294,6 +296,8 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       readonly rows: readonly QuoteRow[];
       readonly missing: readonly QuoteTarget[];
       readonly transient: boolean;
+      /** 切面抛出的原始失败文案;空行时用来解释「为什么所有源都没出数」。 */
+      readonly failure?: string;
     }
 
     const outcomes = await Promise.all(groupRows(unique, options.marketOf).map(async (group): Promise<GroupRead> => {
@@ -323,10 +327,17 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
          * `missing`(结构上没覆盖)仍然兜底 —— 那是「这个源本来就没有」,
          * 与「这个源现在连不上」不是一回事。
          */
-        return { group, rows: [], missing: [], transient: isTransientFailure(error) };
+        return {
+          group,
+          rows: [],
+          missing: [],
+          transient: isTransientFailure(error),
+          failure: error instanceof Error ? error.message : String(error),
+        };
       }
     }));
 
+    let transientFailure: string | undefined;
     for (const outcome of outcomes) {
       const { keys: groupKeys } = outcome.group;
       for (const row of outcome.rows) {
@@ -339,6 +350,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       }
       if (outcome.transient) {
         for (const key of groupKeys) noFallback.add(key);
+        transientFailure ??= outcome.failure;
       }
     }
     while (cache.size > cacheMaxEntries) {
@@ -380,7 +392,14 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     }
 
     if (rows.length === 0) {
-      return { ok: false, code: 'quote-failed', message: '所有报价源都没有返回这批标的' };
+      return {
+        ok: false,
+        code: 'quote-failed',
+        message: transientFailure === undefined
+          ? '所有报价源都没有返回这批标的'
+          : `所有报价源都没有返回这批标的:${transientFailure}`,
+        ...(transientFailure === undefined ? {} : { transient: true }),
+      };
     }
     const at = now();
     return {

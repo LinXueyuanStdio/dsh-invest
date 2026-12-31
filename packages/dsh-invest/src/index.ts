@@ -117,7 +117,7 @@ import { handleSceneRoute, type SceneRouteDeps } from './host/invest/scenes/rout
 import { handleDatasetRoute, type DatasetRouteDeps } from './host/invest/datasets/routes.ts';
 import { createManifestLive } from './host/invest/live.ts';
 import { openProxiedSocket } from './host/feed/proxy-socket.ts';
-import { createInvestRouter, createRouterStats, type RouterStats } from './host/invest/router.ts';
+import { createInvestRouter, createRouterStats, type QuoteUnavailable, type RouterStats } from './host/invest/router.ts';
 import { createIntradayWatch, type IntradayWatch } from './host/invest/intraday-watch.ts';
 import { createRouterQueryFacade } from './host/invest/feed-facade.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
@@ -1032,7 +1032,7 @@ export interface InvestHandlerExtras {
       readonly market?: string;
     },
     workspace?: string,
-  ) => Promise<{ readonly ticker: string; readonly price: number; readonly changePct?: number; readonly quoteVolume?: number; readonly open?: number; readonly high?: number; readonly low?: number; readonly prevClose?: number; readonly volume?: number } | undefined>;
+  ) => Promise<{ readonly ticker: string; readonly price: number; readonly changePct?: number; readonly quoteVolume?: number; readonly open?: number; readonly high?: number; readonly low?: number; readonly prevClose?: number; readonly volume?: number } | QuoteUnavailable | undefined>;
   /**
    * 观测层快照(`/telemetry`)。缺席时该路由回 503。
    */
@@ -7250,7 +7250,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               ticker: target.ticker,
               ...(target.market === undefined ? {} : { market: target.market }),
             }], { ...(workspace === undefined ? {} : { workspace }) });
-            if (!result.ok) return undefined;
+            if (!result.ok) {
+              /*
+               * 切面抛了临时故障时把原因交给 Router:回落快照也没有时,用户该看到
+               * 可重试的上游错误,而不是「这个源没有报价能力」。
+               */
+              return result.code === 'quote-failed' && result.transient === true
+                ? { code: 'upstream-error' as const, message: result.message }
+                : undefined;
+            }
             const row = result.quotes[0];
             if (row === undefined || !Number.isFinite(row.price)) return undefined;
             return {

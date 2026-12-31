@@ -108,7 +108,8 @@ describe('QuoteService', () => {
   });
 
   test('批量因上游不可用失败时逐只票的 bars 兜底被关掉(1 个请求不许放大成 2N 个)', async () => {
-    for (const code of ['upstream-error', 'rate-limited']) {
+    // provider 自带的 `upstream` 与宿主命名空间的 `upstream-error` 同义。
+    for (const code of ['upstream-error', 'rate-limited', 'upstream']) {
       // 替身按真实契约读 barsFallback:说不的 id 不出价。
       const readSpy = vi.fn(async (targets: readonly TickerTarget[], options?: TickerReadOptions) => ({
         rows: targets
@@ -133,7 +134,11 @@ describe('QuoteService', () => {
       ]);
       expect(passed?.barsFallback?.({ venue: 'a', ticker: '1' })).toBe(false);
       expect(passed?.barsFallback?.({ venue: 'a', ticker: '2' })).toBe(false);
-      expect(result).toMatchObject({ ok: false, code: 'quote-failed' });
+      expect(result).toMatchObject({
+        ok: false, code: 'quote-failed', transient: true,
+        // 原因要留在失败里:Router 据此给可重试的上游错误,而不是「没有覆盖」。
+        message: expect.stringContaining('fetch failed'),
+      });
     }
   });
 
