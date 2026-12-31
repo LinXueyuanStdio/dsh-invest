@@ -26,6 +26,9 @@ test(
     await expect(card).toContainText(/BB \+ MACD \+ (我画的线|a line I drew)/);
     await card.click();
 
+    // 先等图挂载：agent 紧接着 apply_script，若画布还没挂上，第一条指标（BB）会丢。
+    await expect(page.locator('.dsh-invest-chart-canvas canvas').first()).toBeVisible({ timeout: 30_000 });
+
     // 预填 prompt 里带三样产出物；发送后 agent 写脚本并挂到图上。
     const composer = page.locator('[data-input-scroll] [contenteditable="true"]');
     await expect(composer).toContainText(/BB \+ MACD/, { timeout: 30_000 });
