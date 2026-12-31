@@ -1,11 +1,25 @@
 ---
 name: writing-e2e-ui-checks
-description: 'Use for dsh-invest Playwright stories, real DSH UI or screenshot verification, flaky E2E failures, upstream restrictions, suite moves and GitHub Actions release checks. Covers isolated runs, scene fixtures, evidence and strict skip policy. 适用于界面验收、截图、行情联调、E2E 排错与套件整理。'
+description: 'Use for dsh-invest Playwright stories, real DSH UI or screenshot verification, flaky E2E failures, upstream restrictions, suite moves and GitHub Actions release checks. Covers isolated runs, scene fixtures, evidence and strict skip policy. 适用于新增或修改面板、弹窗、标签页、表格、抽屉后的点击验证、真实浏览器截图与视觉回归，以及行情联调、E2E 排错和套件整理。'
 ---
 
 # 在真实 DSH 中验证用户操作
 
 先写清楚用户做了什么、页面应怎样变化、什么证据能排除误判。界面故事要有真实操作、可复查的断言和**亲自打开看过的本次截图**。只改套件路径、探针、报告或 CI 时，按改动验证收集结果、分组、规则和脚本，说明实际跑到哪一层。
+
+## 快速定位
+
+| 要找什么 | 从哪里查 |
+|---|---|
+| 套件索引、故事清单 | [e2e/README.md](../../../e2e/README.md) → `e2e/<套件>/README.md` → 相邻 spec 与 `helpers.ts` |
+| 实际渲染的组件 | [核心组件](../../../packages/dsh-invest/src/client/components/)、[自选组件](../../../packages/dsh-invest-watchlist/src/client/components/)，其他包先查对应的 `src/client/` |
+| 双语按钮、提示与无障碍名称 | 同包 `src/client/i18nZh.ts`、`i18nEn.ts`。执行会话还要查 `packages/client/dsh-invest-executor-*/src/i18n*.ts` |
+| DSH 加载的产物 | 对应包的 `lib/`。改 `src/` 后先重建，host 半还要重启隔离宿主 |
+| 进入页面、建数据与截图 | [共用动作](../../../e2e/support/)，模块与函数见第 4 节 |
+| 本地启动、项目、CI | [隔离运行器](../../../scripts/e2e/run.mjs)、[Playwright 配置](../../../playwright.config.ts)、[工作流](../../../.github/workflows/e2e.yml) |
+| 临时目录 | 系统临时目录下的 `dsh-invest-e2e-home-*` 与运行器分配的工作区。`DSH_E2E_KEEP=1` 时从收尾日志取实际路径 |
+| 截图与失败现场 | `artifacts/e2e/results-<RUN_ID>/<测试目录>/` 下的业务截图、`test-failed-1.png`、`error-context.md` 和按配置保留的 `trace.zip` |
+| 默认报告 | `artifacts/e2e/html/index.html` 和 `artifacts/e2e/summary.json`。仅启用 list reporter 的命令不生成这两份报告 |
 
 ## 1. 找到套件和运行环境
 
@@ -94,6 +108,30 @@ if (!(await requireServices('spotData', 'spotStream'))) return;
 | `support/prediction.ts` | 同事件多条曲线 | `siblingCurves`、`checkSiblingOverlay` |
 | `support/plugin-navigation.ts` | 核心与组合包插件入口 | `investPluginEntry` |
 
+### 从组件找到稳定锚点
+
+先搜现有实现和故事，例如：
+
+```bash
+rg -n 'data-testid|data-column-id|aria-label' packages/dsh-invest-watchlist/src/client/components
+rg -n 'settings-tab-|settings-pane-|settings-toggle-' e2e/packages/watchlist
+```
+
+缺少稳定定位点时把 `data-testid` 加在容器和关键控件上，内部优先用角色、名称或文本。两种写法任选与组件一致的一种。
+
+```tsx
+// createElement
+const element = createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dialog' }, children);
+
+// JSX
+const jsx = <div className="dsh-invest-my-dialog" data-testid="my-dialog">{children}</div>;
+```
+
+- testid 用 kebab-case，如 `table-settings`、`my-dialog-submit`。身份放在 `data-column-id`、`data-group-id` 等业务属性中。
+- 自选设置的派生 ID 分别是 `settings-tab-${id}`、`settings-toggle-${key}`、`settings-pane-${tab}`。切换后先等目标分区可见，再在分区内断言，避免同一个弹窗的其他分区也能满足条件。
+- 宿主侧栏入口可查 `getByRole('button', { name: /打开右侧边栏|Open right sidebar/i })`、`[data-sidebar-right-guide]` 和 `[data-dockkit-strip]`。优先复用 [trading.ts](../../../e2e/support/trading.ts) 处理恢复和首启。
+- Portal 挂到 `body` 后从 `page` 查找弹窗或抽屉。多个席位并存时先用页面容器定域，例如自选的 `surface(page)`。仅在顺序确实代表目标时用 `.last()`。
+
 ### 入口、遮罩与真实点击
 
 - 用业务容器、可访问角色和名称、稳定 `data-testid` 或业务 ID 定位。缺少锚点时在组件中按 kebab-case 补充。不要依赖生成类名、`nth-child`、固定行号或瞬时价格。双语可用 `/投资|Invest/i`，切换语言本身用 `exact: true` 匹配目标语言。循环项可用稳定的 `data-*` 业务键。tab、左栏整页和窗口可同时存在，先选定要验的那一份。
@@ -128,6 +166,23 @@ test.describe('US-N 自选表格设置', () => {
 });
 ```
 
+需要空自选作为前置时可复用 [窄屏、主题和语言](../../../e2e/packages/watchlist/05-responsive-theme-language.spec.ts) 的写法。下面的 hook 放在需要清空数据的 `describe` 内。只验证列设置入口时无需重置。
+
+```ts
+import { resetWatchlist, restorePreferences } from '../../support/watchlist.ts';
+
+test.beforeEach(async ({ page }) => {
+  await openWatchlist(page);
+  await resetWatchlist(page);
+});
+
+test.afterEach(async ({ page }) => {
+  await restorePreferences(page);
+});
+```
+
+只在隔离的测试工作区重置数据。修改主题或语言时也可以在单条故事的 `finally` 中恢复偏好。只恢复语言可传 `{ languageOnly: true }`。需要验证还原时，在下一条故事开始前明确断言表头或图表语言。
+
 ### 先等业务状态，再量画面
 
 | 现象 | 应该等什么、验证什么 |
@@ -145,11 +200,39 @@ test.describe('US-N 自选表格设置', () => {
 
 前置为 `pnpm install` 已完成、PATH 中有 `dsh`、本机有 Chrome。默认用隔离运行器。DSH 加载 `lib/`，改源码后先重建受影响的包与依赖，host 改动要重启隔离宿主。不要用 `dev:web` 打断现有会话。用 `pnpm exec playwright`，避免 npx 临时安装其他版本。
 
+### 环境变量速查
+
+| 变量 | 谁设置、什么时候用 |
+|---|---|
+| `DSH_E2E_PATH` | 调用者指定文件或套件目录，逗号分隔。应用装载、安装模式也按这个路径选择 |
+| `DSH_E2E_GREP` | 按标题过滤，和路径一起用，避免同名故事误入 |
+| `DSH_E2E_PROJECTS` | 按 Playwright project 名过滤，例如 `main`、`longbridge`、`ccxt`，可用逗号分隔 |
+| `DSH_E2E_URL` | 运行器传给浏览器测试的带 token 入口，使用 `appUrl()` 读取，不写死端口 |
+| `DSH_E2E_HOME`、`DSH_E2E_WORKSPACE` | 运行器注入的临时宿主目录与工作区，分别用 `dshHome()`、`workspaceDir()` 读取 |
+| `DSH_E2E_RUN_ID` | 运行器自动传给 Playwright 的时间戳。直接运行 Playwright 时自行设唯一值，避免反复使用 `artifacts/e2e/results/` |
+| `DSH_E2E_KEEP=1` | 保留临时目录用于查文件。默认收尾清理，不要保留带真实凭据的现场 |
+| `DSH_E2E_INSTALL` | `install/core` → `core`，`install/upgrade` → `versioned`，`install/platform` → `local`，`install/mirror` → `mirror`。按路径自动选择 |
+| `DSH_E2E_MIRROR_VERSION`、`DSH_E2E_REGISTRY` | 指定镜像测试版本与 registry，见 [镜像安装](../../../e2e/install/mirror/README.md) |
+| `DSH_E2E_SCRIPTED_MODEL=1` | 使用脚本化模型。运行执行会话、会话面板、核心 mux 或性能用例时按 CI 的 `env` 设置 |
+| `DSH_E2E_REAL_MODEL=1` | 运行需要真实模型的故事，例如自选动态分组。仍需有效凭据 |
+| `DSH_E2E_REUSE_CREDENTIALS=1` | 已获授权且确有需要时将本机模型凭据复制到临时 HOME，脚本化模型不需要 |
+| `DSH_E2E_DISABLE_DOTENV=1` | 忽略仓库根 `.env`，不清除 shell 已传入的凭据 |
+| `DSH_E2E_NO_CACHE=1`、`DSH_E2E_CACHE_DIR` | 关闭行情缓存复用或指定独立缓存目录 |
+
+### 本地凭据与无凭据分支
+
+按故事需要通过本机环境或未纳入版本库的根 `.env` 提供 `LIXINGER_TOKEN`、`TUSHARE_TOKEN`、`FMP_API_KEY`、`INFOWAY_API_KEY` 等。控制变量如 `DSH_E2E_PATH`、`DSH_E2E_GREP` 直接设在启动环境。测试“没有 Token 时入口隐藏”要同时关掉 `.env` 加载、排除启动环境里的同名变量。只断言入口或可用状态，避免打印密钥或把值写入截图。
+
+### 运行示例
+
+以下命令只跑[自选窄屏故事](../../../e2e/packages/watchlist/05-responsive-theme-language.spec.ts)。
+
 ```bash
 story=e2e/packages/watchlist/05-responsive-theme-language.spec.ts
 pnpm exec playwright test "$story" --list --reporter=list
 DSH_E2E_PATH="$story" pnpm run e2e        # 先 build:all，仅跑目标故事
-DSH_E2E_PATH="$story" DSH_E2E_GREP='窄屏' pnpm run e2e:run  # 已构建
+DSH_E2E_PATH="$story" pnpm run e2e:run    # 已构建，重跑该文件
+DSH_E2E_PATH="$story" DSH_E2E_KEEP=1 DSH_E2E_GREP='窄屏' pnpm run e2e:run  # 已构建
 ```
 
 Windows PowerShell 下可临时指定文件，结束后恢复环境。
@@ -164,7 +247,7 @@ try {
 }
 ```
 
-- `--list` 只验证收集和导入。需要界面证据时实际运行目标故事。`DSH_E2E_PATH` 和 `DSH_E2E_PROJECTS` 支持逗号分隔，`DSH_E2E_GREP` 按标题过滤。默认单 worker，单条 180 秒、断言 30 秒、失败重试一次，以 project、故事与启动命令的覆盖为准。`ccxt` 独立并放在最后。避免本地并发覆盖共享报告。
+- `--list` 只验证收集和导入。需要界面证据时实际运行目标故事。`DSH_E2E_PATH` 和 `DSH_E2E_PROJECTS` 支持逗号分隔，`DSH_E2E_GREP` 按标题过滤。默认单 worker，单条 180 秒、断言 30 秒、失败重试一次，以 project、故事与启动命令的覆盖为准。`ccxt` 会留下交易所连接、账户与策略，独立成 project 并放在最后。避免本地并发覆盖共享报告。
 - 同一宿主内共用 profile 和工作区。各自建数据，用 `unique(prefix)` 区分。用 `appUrl()` 进入带 token 的地址换取会话 cookie，再走宿主 HTTP。路径用 `dshHome()`（`DSH_E2E_HOME`）和 `workspaceDir()`（`DSH_E2E_WORKSPACE`），跨平台比较真实目录时统一规范化。复用已知隔离实例时经环境变量注入 `DSH_E2E_URL` 和所需目录，手动设置唯一 `DSH_E2E_RUN_ID`。
 - 普通运行加载仓库根 `.env`，非空值优先，`DSH_E2E_*` 控制项不从文件覆盖。验证无凭据场景用 `DSH_E2E_DISABLE_DOTENV=1` 并排除启动环境的对应变量。脚本化模型用 `DSH_E2E_SCRIPTED_MODEL=1`。真实模型故事按需启用 `DSH_E2E_REAL_MODEL=1`，只有明确需要且获授权时才用 `DSH_E2E_REUSE_CREDENTIALS=1` 复制本机凭据。不要把凭据、带 token 的 URL 或完整诊断响应写进报告。
 - 行情专项运行二选一。`DSH_E2E_MARKET_LIVE=1` 走 [真实供数](../../../e2e/packages/market/12-live-supply.spec.ts)，`DSH_E2E_MARKET_OFFLINE=1` 或 `429` 走 [离线供数或限流重试](../../../e2e/packages/market/13-offline-supply.spec.ts)。运行器会指定文件与 `main`，不重试、不开 trace、只用 list reporter。不要拿上次的 HTML 或 summary 当本次结果。
@@ -182,6 +265,8 @@ find artifacts/e2e -name 'us5-narrow.png' -mmin -30 -exec ls -l {} +
 Get-ChildItem artifacts/e2e/results-* -Filter us5-narrow.png -File -Recurse |
   Sort-Object LastWriteTime -Descending | Select-Object LastWriteTime, FullName
 ```
+
+**旧图陷阱**：`ls -td artifacts/e2e/results-* | head -1` 可能命中一次中断留下的空目录。测试子目录名由 Playwright 截断并加哈希，不要手拼。固定位置的旧图也不会随下一次失败消失。用上面的命令找到截图后对照本次开始时间、用例标题和重试序号，按绝对路径打开。输出目录已被清理时，检查本次报告内 `shot()` 附加的图片。
 
 用图像查看工具打开本次 PNG，逐项检查。
 
@@ -209,8 +294,41 @@ node --test scripts/release/e2e-policy.test.mjs
 E2E_REQUIRE_FULL=true E2E_PLATFORM=linux node scripts/e2e/summary.mjs
 ```
 
-### 完成前确认
+## 常见错误
 
-- [ ] 回归故事已更新套件 README，新增或迁移的目录已核对索引、CI、运行器和唯一覆盖。纯逻辑边界留给单测。
+| 做法 | 后果 / 正确做法 |
+|---|---|
+| 跑完只看终端绿 | 界面可能空白/错位。必须打开本次 PNG。 |
+| `page.screenshot({ path: 'foo.png' })` | 落在 cwd，且下次失败还留着旧图。用 `testInfo.outputPath()`。 |
+| 往 `e2e/<dir>/screenshots/` 写图 | 每次运行都改写工作区，旧图还会被当成这次证据。用 `testInfo.outputPath()` / 套件 `shot()`。 |
+| 新目录只写 spec、不登记 CI | `plan` job 扫描所有 spec，核对是否落在已登记 `path` 下，直接 `exit 1`；同时补 `e2e/README.md` 的索引。 |
+| 跨套件动作又复制一份到套件 `helpers.ts` | 两套选择器会漂移。共用动作进 `e2e/support/`，套件 helpers 只留本地动作。 |
+| 写死 `127.0.0.1:43120` 或 token | 每次启动都变。用 helpers 的 `appUrl()` / `DSH_E2E_URL`。 |
+| 只跑 `e2e:run` 就说改好了 | DSH 加载 `lib/`；先重建改过的包，或用 `pnpm run e2e` 并指定故事路径。 |
+| 改完 `src/` 没重启 host 半 | host 改动必须重启 `dsh`；浏览器半才刷新页面。 |
+| 用文案精确匹配双语界面 | 语言可能被上一个故事改过；用 `/中文\|English/`，切语言处用 `exact: true`。 |
+| 用 `tbody tr` 第 N 行 | 排序/虚拟化会变；用业务 ID / 内容过滤 / 稳定 testid。 |
+| 干净 profile 首进投资不关 Welcome | 遮罩会吃掉导航点击；`openChart` 默认会抑制引导，故事中途 reload 后再调 `dismissStartupGates`（`e2e/support/gates.ts`）。**测引导本身**才用 `openChart(page, { suppressOnboarding: false })` + `dismissHostGates`。 |
+| 截图放在断言之前 | 拍到 loading/半截状态；先断言，再截图。 |
+| 新插件只写 spec | `scripts/e2e/run.mjs` 没注册它，页面里根本没有入口。 |
+| 把 `requireServices` 只当成等待 | 返回 `false` 时立即结束依赖行情的用例；与行情无关的断言拆开跑。 |
+| 加长所有等待或靠重跑转绿 | 锁定迟到的请求、目标行或可见状态。严格发布检查会拦截 flaky。 |
+| 两次本地运行同时写产物 | 每次运行器启动都有独立的临时 HOME，默认 HTML 和 summary 路径却相同。本地串行跑。 |
+
+## 完成前自检
+
+按任务类型核对适用项。纯文档与套件整理只核对变更涉及的部分，不能用 `--list` 代替界面验收。
+
+- [ ] 故事有用户轨迹，断言是**文本/角色/计数**，不是「元素存在」。
+- [ ] 选择器来自 `data-testid` 或稳定 role，不是生成类名/`nth-child`。
+- [ ] 界面故事已在隔离宿主跑过，或说明复用的是哪个隔离实例。
+- [ ] 打开了**本次** `results-<RUN_ID>` 下的 PNG，并逐条核对了上面的 7 项。
+- [ ] 发生失败时看过 `error-context.md`、失败图与可用的 trace，未把旧图当证据。
+- [ ] `e2e/<dir>/README.md` 已记录故事、轨迹、关键断言和截图名。新增或迁移的目录已核对索引、CI、运行器和唯一覆盖。
+- [ ] 跨套件动作放进了 `e2e/support/` 对应模块，套件 `helpers.ts` 没有复制一份。
+- [ ] 截图全部走 `testInfo.outputPath()` / `shot()`，没有写进 `e2e/**/screenshots/`。
+- [ ] 没有留下临时 spec、硬编码 URL、被改脏的 `settings.json`/`watchlist.json`。
+- [ ] 需要 Token 的故事已说明凭据是否可用和实际覆盖范围；验证隐藏分支时用 `DSH_E2E_DISABLE_DOTENV=1`，没有把 Token 值写进截图/断言/日志。
+- [ ] 纯逻辑边界由单测覆盖。临时验证用的 spec 已清理。
 - [ ] 说明跑过的文件、平台、实际数据来源、是否使用替身、受限或重试，以及哪些结果仍未验证。
 - [ ] 界面改动已查看本次截图，附路径或报告链接；已检查敏感内容，未提交临时 spec、截图或本机状态。
