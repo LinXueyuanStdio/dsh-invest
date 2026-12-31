@@ -337,9 +337,16 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await page.screenshot({ path: testInfo.outputPath('world-09-country-table.png'), fullPage: true });
 
     const tableRow = root.getByTestId('world-table-row-USA');
-    await tableRow.hover();
-    await expect(root).toHaveAttribute('data-preview-country', 'USA', { timeout: 15_000 });
-    await expect(root.getByTestId('world-table-row-USA')).toHaveClass(/is-active/);
+    /*
+     * 悬停预览会被表格滚动清掉再按指针恢复;一次 hover 后可能正好落在清空窗口。
+     * 每次都先把指针移开再移回目标行,直到预览国家与行的选中高亮同时立住。
+     */
+    await expect(async () => {
+      await page.mouse.move(4, 4);
+      await tableRow.hover();
+      await expect(root).toHaveAttribute('data-preview-country', 'USA', { timeout: 3_000 });
+      await expect(root.getByTestId('world-table-row-USA')).toHaveClass(/is-active/, { timeout: 3_000 });
+    }).toPass({ timeout: 60_000, intervals: [500, 1_000] });
     const tableHoverCard = root.getByTestId('world-hover-card');
     await expect(tableHoverCard).toBeVisible();
     await expect(tableHoverCard).toContainText(/美国|United States/);
