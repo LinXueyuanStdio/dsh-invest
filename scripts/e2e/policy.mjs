@@ -30,7 +30,7 @@ function classify({ file, title, skipReason, attempts, errors }, env) {
   if (!attempts) return '未执行';
   if (attempts !== 1 || errors.length) return '执行异常后跳过';
   if (!skipReason?.trim()) return '未说明';
-  if (file === 'platform/02-windows-paths.win.spec.ts' && ['linux', 'macos'].includes(env.E2E_PLATFORM)
+  if (file === 'install/platform/02-windows-paths.win.spec.ts' && ['linux', 'macos'].includes(env.E2E_PLATFORM)
     && skipReason === '只在 Windows 上验证盘符路径') return '平台不适用';
   const rule = optional.get(file);
   if (rule?.reason === skipReason) {

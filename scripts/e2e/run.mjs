@@ -73,10 +73,32 @@ async function loadLocalEnv() {
   return loadedKeys;
 }
 
-// 独立运行安装故事时也要走干净 profile，避免误用普通套件的插件清单。
-const installPath = (process.env.DSH_E2E_PATH ?? '').replaceAll('\\', '/');
-if (!process.env.DSH_E2E_INSTALL && /^e2e\/install(?:\/[^,]*)?$/u.test(installPath)) {
-  process.env.DSH_E2E_INSTALL = 'core';
+// 本地按组运行时也按套件隔离，尤其不能让安装方式不同的故事共用一个 profile。
+const suitePaths = (process.env.DSH_E2E_PATH ?? '').split(',')
+  .map(entry => entry.trim().replaceAll('\\', '/').replace(/^\.\//u, '').replace(/\/+$/u, '')).filter(Boolean);
+const groups = ['e2e/apps', 'e2e/journey', 'e2e/install'];
+if (suitePaths.some(path => groups.includes(path)) ||
+    (suitePaths.length > 1 && suitePaths.some(path => path.startsWith('e2e/install/')))) {
+  for (const path of suitePaths) {
+    const suites = groups.includes(path)
+      ? (await readdir(join(ROOT, path), { withFileTypes: true }))
+        .filter(entry => entry.isDirectory()).map(entry => path + '/' + entry.name)
+      : [path];
+    for (const suite of suites) {
+      await runAsync(process.execPath, [fileURLToPath(import.meta.url)], {
+        env: { ...process.env, DSH_E2E_PATH: suite },
+      });
+    }
+  }
+  process.exit(0);
+}
+const selected = suite => suitePaths.some(path => path === suite || path.startsWith(suite + '/'));
+if (selected('e2e/install/core')) process.env.DSH_E2E_INSTALL = 'core';
+if (selected('e2e/install/upgrade')) process.env.DSH_E2E_INSTALL = 'versioned';
+if (selected('e2e/install/mirror')) process.env.DSH_E2E_INSTALL = 'mirror';
+if (selected('e2e/install/platform')) process.env.DSH_E2E_INSTALL = 'local';
+if (selected('e2e/journey/workbench') && !process.env.DSH_E2E_SCRIPTED_MODEL) {
+  process.env.DSH_E2E_SCRIPTED_MODEL = '1';
 }
 const marketLive = process.env.DSH_E2E_MARKET_LIVE === '1';
 const marketOffline = ['1', '429'].includes(process.env.DSH_E2E_MARKET_OFFLINE);
@@ -92,7 +114,7 @@ if (marketIsolated) {
   process.env.DSH_E2E_PROJECTS = 'main';
 }
 const coreOnly = process.env.DSH_E2E_INSTALL === 'core';
-if (coreOnly && !process.env.DSH_E2E_PATH) process.env.DSH_E2E_PATH = 'e2e/install';
+if (coreOnly && !process.env.DSH_E2E_PATH) process.env.DSH_E2E_PATH = 'e2e/install/core';
 const loadedEnvKeys = coreOnly || marketOffline ? [] : await loadLocalEnv();
 // 独立估值套件从没有凭据的干净宿主启动，不影响真实源套件。
 if (process.env.DSH_E2E_PATH === 'e2e/packages/valuation') {
@@ -583,7 +605,7 @@ async function main() {
       // 故事里的 tencent:600519 只会得到一行失败。
       bundles.push(CORE_DIR, PINE_DIR, INDICATOR_DIR, TENCENT_DIR);
       bundles.push(join(ROOT, 'packages', 'dsh-invest-executor-context'));
-      if ((process.env.DSH_E2E_PATH ?? '').includes('app-industry-chain')) {
+      if (selected('e2e/apps/dsh-invest-app-industry-chain')) {
         bundles.push(
           ...['jpx', 'twse', 'krx', 'nse'].map((id) => join(ROOT, 'integrations', 'dsh-invest-provider-' + id)),
           join(ROOT, 'integrations', 'dsh-invest-provider-gfex'),
@@ -593,7 +615,7 @@ async function main() {
       }
       // 「世界」页只在跑它自己的套件时安装它依赖的 dataset provider；
       // 其它套件不额外拉 World Bank 的长读，避免拖慢无关故事。
-      if ((process.env.DSH_E2E_PATH ?? '').includes('app-world')) {
+      if (selected('e2e/apps/dsh-invest-app-world')) {
         bundles.push(WORLDBANK_DIR, NATURAL_EARTH_DIR, join(ROOT, 'integrations', 'dsh-invest-provider-chinamoney'), WORLD_APP_DIR);
       }
       // TDX 会作为 A 股日线的候选源参与换源；只在跑它自己的故事时装，别改变其它套件的选源。
@@ -618,7 +640,7 @@ async function main() {
         ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') !== '' && (process.env.LONGBRIDGE_CLIENT_ID ?? '') !== '')
         || (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') !== '';
       // 清单测试只核对执行器注册，无需连接账户。
-      if (hasLongbridge || installPath.includes('packages/executor-session')) bundles.push(LONGBRIDGE_DIR);
+      if (hasLongbridge || suitePaths.some(path => path.includes('packages/executor-session'))) bundles.push(LONGBRIDGE_DIR);
       bundles.push(
         // Key 只经启动环境传给宿主，不写进 profile/设置文件。
         TUSHARE_DIR, INFOWAY_DIR,

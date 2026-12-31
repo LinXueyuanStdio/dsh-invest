@@ -28,14 +28,14 @@ pnpm --filter dsh-invest-app-world run verify:plugin
 
 按[界面验收技能](../../writing-e2e-ui-checks/SKILL.md)和[套件规则](../../../../e2e/README.md)实施。
 
-1. 新建 `e2e/packages/app-<slug>/NN-场景.spec.ts` 时，在 [run.mjs](../../../../scripts/e2e/run.mjs) 按 `DSH_E2E_PATH` 将本地应用及必需 provider 加入隔离 profile。核对默认已安装的包，避免重复。登记 [CI 计划](../../../../.github/workflows/e2e.yml)、总索引与套件 README。共用导航与启动门处理放 `e2e/support/`。
-2. 从 [世界故事](../../../../e2e/packages/app-world/01-world-globe.spec.ts)看两类证据。稳定交互可在打开页面前用 [routeDataset](../../../../e2e/support/dataset-fixture.ts) 按 **scene id 和 params** 返回业务 payload，其他请求返回 `undefined` 放行。它拦截 mux，不能证明实际选源或上游可用。另走真实供数，核对 `key.scene`、参数、实际来源、时间和业务值。缺 provider、参数错误、未订上不能凭出现重试按钮就通过。
+1. 新建 `e2e/apps/dsh-invest-app-<slug>/NN-场景.spec.ts` 时，在 [run.mjs](../../../../scripts/e2e/run.mjs) 按 `DSH_E2E_PATH` 将本地应用及必需 provider 加入隔离 profile。核对默认已安装的包，避免重复。登记 [CI 计划](../../../../.github/workflows/e2e.yml)、总索引与套件 README。共用导航与启动门处理放 `e2e/support/`。
+2. 从 [世界故事](../../../../e2e/apps/dsh-invest-app-world/01-world-globe.spec.ts)看两类证据。稳定交互可在打开页面前用 [routeDataset](../../../../e2e/support/dataset-fixture.ts) 按 **scene id 和 params** 返回业务 payload，其他请求返回 `undefined` 放行。它拦截 mux，不能证明实际选源或上游可用。另走真实供数，核对 `key.scene`、参数、实际来源、时间和业务值。缺 provider、参数错误、未订上不能凭出现重试按钮就通过。
 3. 用 `appUrl()` 和已有 helper 进入工作台，处理首次引导。通过可访问角色、名称或稳定 testid 点击导航 → 等业务文本 → 改条件 → 检查内容和状态变化 → 打开详情 → 返回。覆盖受影响的左右席位和窄屏。验证等待、错误与重试时控制故障和恢复，不用固定睡眠等数据。
 4. 提前构建改过的包并确认隔离宿主需要的其他包已有产物。按文件串行跑。以下是 PowerShell 示例，进程结束后还原之前的过滤条件。
    ```powershell
    $previousPath = $env:DSH_E2E_PATH
    try {
-     $env:DSH_E2E_PATH = 'e2e/packages/app-world/01-world-globe.spec.ts'
+     $env:DSH_E2E_PATH = 'e2e/apps/dsh-invest-app-world/01-world-globe.spec.ts'
      pnpm run e2e:run
    } finally {
      $env:DSH_E2E_PATH = $previousPath

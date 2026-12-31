@@ -8,9 +8,10 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 
 ```
 e2e/
+├─ apps/                           apps/dsh-invest-app-*
+│  └─ dsh-invest-app-industry-chain/ dsh-invest-app-world/
 ├─ packages/                       packages/dsh-invest-* 与核心面
 │  ├─ asset/ calendar/ chart/ download/ home/ market/ me/ schedule/
-│  ├─ app-world/                 世界页：全屏地球、自动播放、国家档案与对比
 │  ├─ stock-detail/ executor-session/ session-panel/ watchlist/
 │  └─ core/{stream, mux, ui}/
 ├─ integrations/                   integrations/dsh-invest-provider-*
@@ -18,9 +19,10 @@ e2e/
 │     ├─ ui/                      插件页 / 设置 / 账户 / 下单 / 自选
 │     ├─ data/                    直接打 router / data / datasets 的取数故事
 │     └─ venues/<venue-id>/       「搜到 → 点中 → 画出 K 线」
-├─ install/                       从核心包开始逐步安装腾讯财经和 TuShare
+├─ install/{core,upgrade,platform,mirror}/  安装与跨平台验证
+├─ journey/{workbench,onboarding,domestic}/  用户路径、首次引导与国内用户
 ├─ docs/                          文档配图
-├─ journey/ onboarding/ performance/  跨包的路径、首跑与资源账单
+├─ performance/                    资源账单
 ├─ support/                       跨套件共用动作：导航/图表/自选/行情/首页/我的/详情/设置/provider 故事
 ├─ reporters/                     Playwright 自定义 reporter（生成 job summary 的紧凑结果）
 ├─ fixtures/                      mock 上游与脚本化模型
@@ -48,9 +50,19 @@ CI 摘要列出用例、服务和原因。TLS 校验失败、错误路径、无�
 
 套件 id 就是目录相对 `e2e/` 的路径，把 `/` 换成 `-`（例：`packages/core/mux` →
 `packages-core-mux`，`integrations/dsh-invest-provider-longbridge` →
-`integrations-dsh-invest-provider-longbridge`）。路径的第一段是分组名（`packages`、
+`integrations-dsh-invest-provider-longbridge`）。路径的第一段是分组名（`apps`、`packages`、
 `integrations`，以及各跨包目录），手动触发时 `suites` 填分组名会把整组套件一起
 放进矩阵并行。
+
+### apps/
+
+目录名与 `apps/` 下的应用包全名一致。手动触发 E2E 时，`suites=apps` 选中所有应用，
+`suites=apps-dsh-invest-app-world` 只选世界应用。
+
+| 套件（CI id） | 目录 | 回答什么 | 需要 |
+|---|---|---|---|
+| `apps-dsh-invest-app-industry-chain` | [`apps/dsh-invest-app-industry-chain/`](./apps/dsh-invest-app-industry-chain/) | 产业链工艺图、公司与原料联动、展开面板 | 公网（多市场目录和行情） |
+| `apps-dsh-invest-app-world` | [`apps/dsh-invest-app-world/`](./apps/dsh-invest-app-world/) | 世界页：可旋转地球、默认自动播放、悬停联动、国家档案、对比与着色 | World Bank 实时数据与重试，交互用固定 WDI 帧，国界取本地 Natural Earth |
 
 ### packages/
 
@@ -62,7 +74,6 @@ CI 摘要列出用例、服务和原因。TLS 校验失败、错误路径、无�
 | `packages-core-ui` | [`packages/core/ui/`](./packages/core/ui/) | 投资核心插件详情页的偏好分组、更新通道、外部链接；首页搜索行的价格与走势 | 公网（新浪 A 股） |
 | `packages-asset` | [`packages/asset/`](./packages/asset/) | 资产页：账户空态、策略组合、空持仓 | 无（自己建 paper Executor Session，不启动） |
 | `packages-market` | [`packages/market/`](./packages/market/) | 行情页：分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
-| `packages-app-world` | [`packages/app-world/`](./packages/app-world/) | 世界页：可旋转地球、默认自动播放、悬停联动、国家档案、对比与着色 | World Bank 实时数据与重试，交互用固定 WDI 帧，国界取本地 Natural Earth |
 | `packages-chart` | [`packages/chart/`](./packages/chart/) | 图表 tab、布局、标的选择 | 公网 |
 | `packages-executor-session` | [`packages/executor-session/`](./packages/executor-session/) | 交易页、策略/Executor Session、下单与审批 | 公网；agent 那条用脚本化模型 |
 | `packages-session-panel` | [`packages/session-panel/`](./packages/session-panel/) | 会话面板分区按工作区内容显隐 | 脚本化模型 |
@@ -105,16 +116,16 @@ CI 摘要列出用例、服务和原因。TLS 校验失败、错误路径、无�
 
 | 套件（CI id） | 目录 | 回答什么 | 需要 |
 |---|---|---|---|
-| `onboarding` | [`onboarding/`](./onboarding/) | 首次引导：首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
-| `journey` | [`journey/`](./journey/) | 新用户路径：装包后入口、首跑、看盘、自选、建策略、纸面盘、复盘 | 公网（行情）+ 本地 mock Viben |
+| `install-core` | [`install/core/`](./install/core/) | 核心独立使用、逐步安装腾讯和 TuShare、有无市场偏好时的首图 | npm 依赖、腾讯公网行情、TuShare 本地替身 |
+| `install-mirror` | [`install/mirror/`](./install/mirror/) | **国内用户身份**：从 npmmirror 装已发布的 `dsh-invest-workbench`，打开投资面板并拿到 A 股报价 | 公网 + npmmirror + Chrome |
+| `install-platform` | [`install/platform/`](./install/platform/) | **跨平台烟测**：各平台的投资面板与工作区路径，Windows 盘符工作区的执行会话落盘 | 无 |
+| `install-upgrade` | [`install/upgrade/`](./install/upgrade/) | **工作台版本安装**：把当前源码打成下一补丁版本，像正式包一样安装到干净 profile 并加载 | Linux、macOS、Windows；公网 |
+| `journey-domestic` | [`journey/domestic/`](./journey/domestic/) | **国内用户身份**：zh-CN / Asia/Shanghai，中文导航、红涨绿跌、A 股行情与自选 600519 | 公网（腾讯） |
+| `journey-onboarding` | [`journey/onboarding/`](./journey/onboarding/) | 首次引导：首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
+| `journey-workbench` | [`journey/workbench/`](./journey/workbench/) | 新用户路径：装包后入口、首跑、看盘、自选、建策略、纸面盘、复盘 | 公网（行情）+ 本地 mock Viben |
 | `rsi` | [`rsi/`](./rsi/) | 递归自我改进闭环：Token Plan 登录 → 连接交易所 → 实盘会话 → Agent 联建/切模型/下单平仓 → 收益 → 续费 | 无（Token Plan 与 ccxt 都是本地替身） |
 | `performance` | [`performance/`](./performance/) | 资源账单：启动 → 打开投资 tab、5000 行自选的空帧/滚动/隐藏、隐藏页行情停推 | 无（数字随机器负载抖动，只做对比） |
 | `docs` | [`docs/`](./docs/) | 文档配图：每篇 md 一条，截图写进 `apps/docs/content/_screenshots/` | 公网 + Chrome |
-| `domestic` | [`domestic/`](./domestic/) | **国内用户身份**：zh-CN / Asia/Shanghai，中文导航、红涨绿跌、A 股行情与自选 600519 | 公网（腾讯） |
-| `mirror` | [`mirror/`](./mirror/) | **国内用户身份**：从 npmmirror 装已发布的 `dsh-invest-workbench`，打开投资面板并拿到 A 股报价 | 公网 + npmmirror + Chrome |
-| `install` | [`install/`](./install/) | 核心独立使用、逐步安装腾讯和 TuShare、有无市场偏好时的首图 | npm 依赖、腾讯公网行情、TuShare 本地替身 |
-| `upgrade` | [`upgrade/`](./upgrade/) | **工作台版本安装**：把当前源码打成下一补丁版本，像正式包一样安装到干净 profile 并加载 | Linux、macOS、Windows；公网 |
-| `platform` | [`platform/`](./platform/) | **跨平台烟测**：各平台的投资面板与工作区路径，Windows 盘符工作区的执行会话落盘 | 无 |
 
 整合包（`integrations/`）的索引、`ui/data/venues` 的落位规则和每个源的已知跳过，
 见 [`integrations/README.md`](./integrations/README.md)。
@@ -138,15 +149,15 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
 |---|---|---|
 | 界面语言 | `zh-CN` | 故事里 `test.use(DOMESTIC.browser)`；一级导航必须是中文 |
 | 时区 | `Asia/Shanghai` | 同一份 `test.use`；A 股/分时的本地时间按北京时间算 |
-| 装包来源 | `https://registry.npmmirror.com` | `DSH_E2E_INSTALL=mirror`（见 `mirror/`） |
+| 装包来源 | `https://registry.npmmirror.com` | `DSH_E2E_INSTALL=mirror`（见 `install/mirror/`） |
 
 身份的两条护栏：
 
 1. **发布前**：`node scripts/release.mjs verify-mirror` 把 tarball 解成 workspace 成员，
    用 pnpm 从 npmmirror 装一遍并再跑 `--frozen-lockfile`（用户更新时 pnpm 会按
    `minimumReleaseAge` 校验整份锁文件）。版本在镜像上缺失会在这里红。
-2. **发布后**：`mirror` 套件每天装一次 npmmirror 上已发布的 workbench 并打开页面，
-   证明「镜像用户装得上、打得开」；产品面的中文/红涨绿跌/A 股由 `domestic` 套件每天跑。
+2. **发布后**：`install-mirror` 套件安装 npmmirror 上已发布的 workbench 并打开页面，
+   证明「镜像用户装得上、打得开」；产品面的中文/红涨绿跌/A 股由 `journey-domestic` 套件覆盖。
 
 ## 规则
 
@@ -207,6 +218,9 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
 
 ```bash
 pnpm run e2e                                            # build:all + 隔离 DSH + 全部套件
+DSH_E2E_PATH=e2e/apps/dsh-invest-app-world pnpm run e2e:run  # 世界应用
+DSH_E2E_PATH=e2e/journey pnpm run e2e:run               # 按子目录依次启动隔离宿主
+DSH_E2E_PATH=e2e/install/upgrade pnpm run e2e:run       # 自动使用版本化安装
 DSH_E2E_PATH=e2e/packages/watchlist pnpm run e2e        # 只跑一个套件
 DSH_E2E_PATH=e2e/packages/watchlist/01-open-and-browse.spec.ts pnpm run e2e
 DSH_E2E_GREP='US-13' pnpm run e2e:run                   # 已构建过，只重跑

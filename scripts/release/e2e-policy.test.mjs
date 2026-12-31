@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { evaluate } from '../e2e/policy.mjs';
 import Reporter from '../../e2e/reporters/summary-reporter.ts';
 
-const windows = 'platform/02-windows-paths.win.spec.ts';
+const windows = 'install/platform/02-windows-paths.win.spec.ts';
 const platformReason = '只在 Windows 上验证盘符路径';
 const live = 'packages/market/12-live-supply.spec.ts';
 const liveReason = '需要 DSH_E2E_MARKET_LIVE=1';
