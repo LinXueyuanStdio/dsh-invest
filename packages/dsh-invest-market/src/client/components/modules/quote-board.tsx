@@ -133,7 +133,6 @@ export function QuoteBoard(props: {
   readonly preview?: number;
   readonly labelOf?: (id: string) => string;
   readonly retry?: () => void;
-  readonly canOpen?: (id: string) => boolean;
   readonly onOpen?: (id: string, quote: OverseasQuote) => void;
 }): ReactNode {
   const { value, groups, t, locale } = props;
@@ -226,7 +225,7 @@ export function QuoteBoard(props: {
                         fund={group.id === 'etf'}
                         t={t}
                         locale={locale}
-                        {...(quote === undefined || props.onOpen === undefined || props.canOpen?.(id) === false
+                        {...(quote === undefined || props.onOpen === undefined
                           ? {}
                           : {
                             onOpen: () => { props.onOpen?.(id, quote); },

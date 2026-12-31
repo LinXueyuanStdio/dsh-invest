@@ -4,7 +4,7 @@ import { GLOBAL, type Curve, type Hours, type Fixing, type MacroEvent, type Poin
 import type { YieldPayload } from '../../shared/yields.ts';
 import { SCENE_CRYPTO_TOP } from '../../shared/scenes.ts';
 import { formatAmount, formatPct, formatPrice } from '../format.ts';
-import { WORLD_GROUPS, hasIndexDetail, mergedBoard, useWorldIndices, worldBoard } from '../world-boards.ts';
+import { WORLD_GROUPS, mergedBoard, useWorldIndices, worldBoard } from '../world-boards.ts';
 import { Clocks, Events, Metric, Part, Quotes, Rate, Treasury } from '../components/modules/world.tsx';
 import { More, WorldHeat } from '../pages/heat.tsx';
 import type { ReactNode } from 'react';
@@ -125,7 +125,6 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
                   scene={SCENE_WORLD_INDICES}
                   value={value}
                   groups={WORLD_GROUPS}
-                  canOpen={hasIndexDetail}
                   layout="regions"
                   t={t}
                   locale={locale}
@@ -160,7 +159,6 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
                   scene={SCENE_FUTURES}
                   value={value}
                   groups={INDEX_FUTURES_GROUP}
-                  canOpen={id => id !== 'rty' && (id !== 'es' && id !== 'nq' || domestic.status === 'ready' && domestic.value.quotes.some(q => q.id === id))}
                   t={t}
                   locale={locale}
                   {...(open === undefined
@@ -168,8 +166,8 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
                     : {
                       onOpen: (id, quote) => {
                         open({
-                          ...futuresInstrumentOf(id),
-                          template: 'market:index',
+                          ...(id === 'rty' ? { venue: 'market.world-contracts', ticker: id, template: 'market:quote' }
+                            : { ...futuresInstrumentOf(id), template: 'market:index' }),
                           name: t(`quote.${id}` as DictKey),
                           price: quote.price,
                           changePct: quote.changePct,

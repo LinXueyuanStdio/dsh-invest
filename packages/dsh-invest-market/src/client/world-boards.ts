@@ -1,4 +1,3 @@
-import { EASTMONEY_WORLD_INDEX, TENCENT_GLOBAL_INDEX } from './instrument-link.ts';
 import { GLOBAL } from '../shared/global-scenes.ts';
 import { SCENE_HK_QUOTES, SCENE_WORLD_INDICES } from '../shared/board-scenes.ts';
 import type { OverseasPayload } from './market-data.ts';
@@ -34,8 +33,4 @@ export function mergedBoard(...states: DatasetState<OverseasPayload>[]): Dataset
 export function worldBoard({ base, extra, hk }: ReturnType<typeof useWorldIndices>) {
   return mergedBoard(base, extra, hk.status === 'ready'
     ? { ...hk, value: { ...hk.value, quotes: hk.value.quotes.filter(q => q.id === 'hstech') } } : hk);
-}
-
-export function hasIndexDetail(id: string) {
-  return TENCENT_GLOBAL_INDEX[id] !== undefined || EASTMONEY_WORLD_INDEX[id] !== undefined;
 }

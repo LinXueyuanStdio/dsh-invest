@@ -30,14 +30,14 @@ export function IndexTile(props: {
   range: boolean;
   t: Translate;
   locale: string;
-  /** 有报价且没有声明不可用时才给；点了打开指数详情。 */
+  /** 有留存报价时仍能打开指数详情，行情是否更新另行标注。 */
   onOpen?: (quote: IndexQuote) => void;
 }): ReactNode {
   const { id, quote, trend, unavailable, trendPending, t, locale, onOpen } = props;
   const missing = quote === undefined || unavailable;
   const tone = toneOf(quote?.changePct);
   const position = missing ? undefined : rangePosition(quote);
-  const open = onOpen === undefined || quote === undefined || missing ? undefined : () => { onOpen(quote); };
+  const open = onOpen === undefined || quote === undefined ? undefined : () => { onOpen(quote); };
   const className = `dsh-invest-market-index${missing ? ' is-unavailable' : ''}${open === undefined ? '' : ' is-clickable'}`;
   const detail = quote === undefined
     ? undefined
@@ -164,4 +164,3 @@ export function IndexBoard(props: {
     </div>
   );
 }
-

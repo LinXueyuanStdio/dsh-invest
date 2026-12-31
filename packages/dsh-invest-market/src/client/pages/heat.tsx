@@ -1,4 +1,4 @@
-import { WORLD_GROUPS, hasIndexDetail, useWorldIndices, worldBoard } from '../world-boards.ts';
+import { WORLD_GROUPS, useWorldIndices, worldBoard } from '../world-boards.ts';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { HeatSnapshot } from '../../shared/heat.ts';
 import { PageHeader } from 'dsh-invest/client';
@@ -71,7 +71,7 @@ export function WorldHeat(props: Props & { value: OverseasPayload }) {
           const name = t(`quote.${id}`);
           return <HeatCell key={id} name={name} value={q ? formatPct(q.changePct) : '—'} change={q?.changePct}
             detail={props.full && q ? formatPrice(q.price, locale) : undefined}
-            onClick={q && hasIndexDetail(id) && props.onOpenInstrument ? () => props.onOpenInstrument?.({
+            onClick={q && props.onOpenInstrument ? () => props.onOpenInstrument?.({
               ...worldIndexTargetOf(id), name, price: q.price, changePct: q.changePct,
             }) : undefined} />;
         })}

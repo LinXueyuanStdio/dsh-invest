@@ -185,7 +185,7 @@ describe('GlobalTab', () => {
     expect(strip?.textContent).toContain('VIX');
     expect(strip?.textContent).toContain('18.23');
     expect(strip?.textContent).toContain('4.12%');
-    expect(strip?.textContent).toContain('+0.03pp');
+    expect(strip?.textContent).toContain('+3 bp');
     expect(strip?.textContent).toContain('COMEX gold');
   });
 
@@ -243,6 +243,31 @@ describe('GlobalTab', () => {
       ticker: 'if',
       template: 'market:index',
     }));
+  });
+
+  it('扩展指数和海外股指期货有报价就能点，缺报价的格子不触发打开', async () => {
+    const open = vi.fn();
+    const quotes = (ids: string[]) => ({ quotes: ids.map(id => ({ id, price: 3250, change: 10, changePct: 0.31 })) });
+    mounted = mountGlobal({ onOpenInstrument: open, data: framesData({
+      'market:world-extra': quotes(['shanghai', 'csi300', 'ndx', 'rut', 'kospi']),
+      'market:world-contracts': quotes(['es', 'nq', 'rty']),
+    }).api });
+    await flush();
+    for (const [id, venue, ticker, template] of [
+      ['shanghai', 'tencent.index', 'sh000001', 'index'],
+      ['csi300', 'tencent.index', 'sh000300', 'index'],
+      ['ndx', 'yahoo.index', '^NDX', 'market:index'],
+      ['rut', 'yahoo.index', '^RUT', 'market:index'],
+      ['kospi', 'market.world-extra', 'kospi', 'market:quote'],
+      ['es', 'sina.futures', 'es', 'market:index'],
+      ['nq', 'sina.futures', 'nq', 'market:index'],
+      ['rty', 'market.world-contracts', 'rty', 'market:quote'],
+    ]) {
+      const tile = mounted.query('[data-quote-id="' + id + '"]') as HTMLElement;
+      await flush(() => tile.click());
+      expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ venue, ticker, template, price: 3250 }));
+    }
+    expect(mounted.query('button[data-quote-id="tsx"]')).toBeNull();
   });
 
   it('全球指数缺失时股指期货仍然可读', async () => {

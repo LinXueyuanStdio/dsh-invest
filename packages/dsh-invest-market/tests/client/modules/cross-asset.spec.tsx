@@ -59,11 +59,33 @@ describe('CrossAssetStrip', () => {
     expect(view.text()).toContain('18.23');
     expect(view.text()).toContain('Dollar index');
     expect(view.text()).toContain('99.12');
-    // 美债 10Y：收益率带 %，变化按百分点显示。
+    // 美债 10Y：收益率带 %，变化按基点显示。
     expect(view.text()).toContain('4.12%');
-    expect(view.text()).toContain('+0.03pp');
+    expect(view.text()).toContain('+3 bp');
     expect(view.text()).toContain('WTI crude');
     expect(view.text()).toContain('COMEX gold');
+  });
+
+  it('只展开选中的资产，提供昨收、涨跌额与报价时间，收起后不重复显示', async () => {
+    const { view, callsOf } = mountStrip();
+    mounted = view;
+    await flush();
+    const gold = view.query('[data-asset="gold"]') as HTMLButtonElement;
+    const bond = view.query('[data-asset="us10y"]') as HTMLButtonElement;
+    const before = callsOf('market:cross-asset:gold');
+    expect(view.text()).not.toContain('3,796.60');
+    await flush(() => gold.click());
+    expect(gold.getAttribute('aria-expanded')).toBe('true');
+    expect(view.text()).toContain('3,796.60');
+    expect(view.text()).toContain('2026-12-08');
+    expect(view.text()).toContain('-1.18');
+    await flush(() => bond.click());
+    expect(gold.getAttribute('aria-expanded')).toBe('false');
+    expect(view.text()).not.toContain('3,796.60');
+    expect(view.text()).toContain('4.09%');
+    await flush(() => bond.click());
+    expect(view.query('[role="region"]')).toBeNull();
+    expect(callsOf('market:cross-asset:gold')).toBe(before);
   });
 
   it('新浪四格带各自的 asset 参数，VIX / 10Y 不带', async () => {

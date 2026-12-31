@@ -82,6 +82,19 @@ describe('market:world-quote', () => {
     expect(mounted.text()).toContain(DICT_EN['globalQuote.worldNoChart']);
   });
 
+  it.each([
+    ['tencent.index.world', 'hkHSTECH', 'hstech', 'market:hk-quotes'],
+    ['yahoo.index', '^NDX', 'ndx', 'market:world-extra'],
+    ['market.world-extra', 'kospi', 'kospi', 'market:world-extra'],
+    ['market.world-contracts', 'rty', 'rty', 'market:world-contracts'],
+  ])('%s 的 %s 从对应报价场景读取', async (venue, ticker, id, scene) => {
+    const fake = fakeData({ quotes: [{ ...PAYLOAD.quotes[0]!, id }] });
+    mounted = mount(tab(fake.api, { venue, ticker }, venue.startsWith('market.') ? 'market:quote' : 'market:index'));
+    await settle();
+    expect(fake.sceneCalls).toEqual([{ id: scene, params: {} }]);
+    expect(mounted.text()).toContain('22,410.8');
+  });
+
   it('不是全球指数时不画', async () => {
     mounted = mount(tab(fakeData(PAYLOAD).api, { venue: 'sina', ticker: 'hk:00700' }, 'market:quote'));
     await settle();

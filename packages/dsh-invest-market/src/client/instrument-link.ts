@@ -61,20 +61,18 @@ const GLOBAL_INDEX_OF_EASTMONEY: Readonly<Record<string, string>> = Object.fromE
   Object.entries(EASTMONEY_WORLD_INDEX).map(([id, code]) => [code.toUpperCase(), id]),
 );
 
-/**
- * 全球指数 → 详情 target。
- *
- * 三个来源：腾讯有图的六个、东财有图的四个、以及只有新浪报价的兜底。
- * 前两者带上 `venue/ticker`：详情页拿到的就是结构，不必再拆 id。兜底那支只有
- * 新浪报价，用 `sina.world-indices` 作为 detail-only venue，ticker 是资产 id。
- * @param id - `sina:world-indices` 的资产 id。
- * @returns `{ venue, ticker, template }`；六+四之外走 quote-only。
- */
+/** 对齐全球板上的指数身份。没有对应历史行情的品种用报价模板。 */
 export function worldIndexTargetOf(id: string): {
   readonly venue: string;
   readonly ticker: string;
   readonly template: string;
 } {
+  if (id === 'shanghai' || id === 'csi300') {
+    return { venue: 'tencent.index', ticker: id === 'shanghai' ? 'sh000001' : 'sh000300', template: 'index' };
+  }
+  if (id === 'ndx' || id === 'rut') {
+    return { venue: 'yahoo.index', ticker: '^' + id.toUpperCase(), template: 'market:index' };
+  }
   const tencent = TENCENT_GLOBAL_INDEX[id];
   if (tencent !== undefined) {
     return { venue: 'tencent.index.world', ticker: tencent, template: 'market:index' };
@@ -83,22 +81,18 @@ export function worldIndexTargetOf(id: string): {
   if (eastmoney !== undefined) {
     return { venue: 'eastmoney.index.world', ticker: eastmoney, template: 'market:index' };
   }
-  return { venue: 'sina.world-indices', ticker: id, template: 'market:quote' };
+  return { venue: 'market.world-extra', ticker: id, template: 'market:quote' };
 }
 
-/**
- * 详情 target → 全球指数 id。
- *
- * 只读结构字段：quote-only 页用 `sina.world-indices`，有 K 线的页用腾讯/东财的
- * venue 与反表。
- * @param target - 结构化 target。
- * @returns 全球指数 id；不是全球指数时 undefined。
- */
+/** 从详情目标还原全球报价板上的行 id。 */
 export function worldIndexIdOf(target: InstrumentTargetLike): string | undefined {
   const parts = venueTickerOf(target);
   if (parts === undefined) return undefined;
   const { venue, ticker } = parts;
-  if (venue === 'sina.world-indices') return ticker;
+  if (venue === 'sina.world-indices' || venue === 'market.world-extra' || venue === 'market.world-contracts') {
+    return ticker.toLowerCase();
+  }
+  if (venue === 'yahoo.index' && /^\^?(ndx|rut)$/i.test(ticker)) return ticker.slice(-3).toLowerCase();
   if (venue === 'tencent.index' || venue === 'tencent.index.world') {
     return GLOBAL_INDEX_OF_TENCENT[ticker.toUpperCase()];
   }

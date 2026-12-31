@@ -127,16 +127,18 @@ describe('IndexBoard', () => {
     expect(tile?.querySelector('.dsh-invest-market-index-price')?.textContent).toBe('2,219.45');
   });
 
-  it('可点的卡把 id 与报价交给打开动作；不可用卡不可点', async () => {
+  it('留存报价能打开详情，完全无报价的占位格不可点', async () => {
     const onOpen = vi.fn();
     mounted = mountBoard({ unavailable: ['star50'], onOpen });
     const clickable = mounted.queryAll('.dsh-invest-market-index.is-clickable') as HTMLElement[];
-    expect(clickable).toHaveLength(3);
+    expect(clickable).toHaveLength(4);
     await flush(() => { clickable[0]?.click(); });
     expect(onOpen).toHaveBeenCalledWith('sse', expect.objectContaining({ price: 3534.83 }));
-    expect(
-      (mounted.queryAll('.dsh-invest-market-index')[3] as HTMLElement | undefined)?.className,
-    ).not.toContain('is-clickable');
+    await flush(() => clickable[3]?.click());
+    expect(onOpen).toHaveBeenCalledWith('star50', expect.objectContaining({ price: 1350.58 }));
+    mounted.unmount();
+    mounted = mountBoard({ quotes: [quote('sse', 3534.83, 1.2)], onOpen });
+    expect(mounted.queryAll('button.dsh-invest-market-index')).toHaveLength(1);
   });
 
   it('没有打开动作时四张卡都不可点（旧宿主）', () => {

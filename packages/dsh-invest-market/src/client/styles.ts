@@ -3596,53 +3596,75 @@ ${ETF_FLOW_CSS}
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
+  font-variant-numeric: tabular-nums;
 }
-
 .dsh-invest-market-cross-asset-cell {
+  --illustration: #9370ce;
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   align-items: flex-start;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
-  padding: 7px 8px;
+  padding: 8px;
   border: 0;
   border-radius: 8px;
-  background: var(--market-card);
-  color: inherit;
+  background: linear-gradient(116deg, color-mix(in srgb, var(--illustration) 5%, var(--market-card)),
+    color-mix(in srgb, var(--illustration) 14%, var(--market-card)));
+  color: var(--market-text);
   font: inherit;
-  text-align: left;
-}
-
-.dsh-invest-market-cross-asset-cell.is-error {
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: start;
   cursor: pointer;
 }
-
+.dsh-invest-market-cross-asset-cell[data-asset=dxy] { --illustration: #239a85; }
+.dsh-invest-market-cross-asset-cell[data-asset=us10y] { --illustration: #507fd8; }
+.dsh-invest-market-cross-asset-cell[data-asset=wti] { --illustration: #bc7142; }
+.dsh-invest-market-cross-asset-cell[data-asset=brent] { --illustration: #3788a3; }
+.dsh-invest-market-cross-asset-cell[data-asset=gold] { --illustration: #c4922d; }
+.dsh-invest-market-cross-asset-cell > svg {
+  position: absolute;
+  z-index: -1;
+  right: 1px;
+  bottom: 1px;
+  width: min(38%, 48px);
+  color: var(--illustration);
+  opacity: .55;
+  pointer-events: none;
+}
+.dsh-invest-market-cross-asset-cell:disabled {
+  color: var(--market-muted);
+  cursor: default;
+}
+.dsh-invest-market-cross-asset-cell.is-error { color: var(--market-accent); }
 .dsh-invest-market-cross-asset-name {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--market-muted);
-  font-size: 9.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--market-text-soft);
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
-
 .dsh-invest-market-cross-asset-price {
-  font-size: 14px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -.02em;
 }
-
-.dsh-invest-market-cross-asset-meta {
+.dsh-invest-market-cross-asset-cell[aria-expanded=true] {
+  box-shadow: inset 0 0 0 1.5px var(--illustration);
+}
+.dsh-invest-market-cross-detail {
+  order: 1;
+  grid-column: 1 / -1;
   display: flex;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--market-muted);
-  font-size: 9px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  color: var(--market-text-soft);
+  font-size: 12px;
+  padding: 3px 6px;
 }
+.dsh-invest-market-cross-detail b { color: var(--market-text); font-weight: 500; }
 
 /* ── 交互态 ───────────────────────────────────────────────────────────── */
 
@@ -3659,7 +3681,7 @@ ${ETF_FLOW_CSS}
 .dsh-invest-market-root .dsh-invest-market-row.is-clickable:focus-visible,
 .dsh-invest-market-root .dsh-invest-market-etf-row.is-clickable:focus-visible,
 .dsh-invest-market-root .dsh-invest-market-heat-cell.is-clickable:focus-visible,
-.dsh-invest-market-root .dsh-invest-market-cross-asset-cell.is-error:focus-visible {
+.dsh-invest-market-root .dsh-invest-market-cross-asset-cell:focus-visible {
   outline: 2px solid var(--market-accent);
   outline-offset: -1px;
 }
@@ -3699,8 +3721,8 @@ ${ETF_FLOW_CSS}
     background: var(--market-hover);
   }
 
-  .dsh-invest-market-cross-asset-cell.is-error:hover {
-    background: var(--market-hover);
+  .dsh-invest-market-cross-asset-cell:enabled:hover {
+    box-shadow: inset 0 0 0 1px var(--illustration);
   }
 
   .dsh-invest-market-board-row:hover {
@@ -3804,10 +3826,20 @@ ${ETF_FLOW_CSS}
   .dsh-invest-market-quote-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
 
-  .dsh-invest-market-cross-asset {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+@container (min-width: 560px) and (max-width: 730px) {
+  .dsh-invest-market-cross-asset-cell { padding: 7px 6px; }
+  .dsh-invest-market-cross-asset-cell > svg { width: 26px; }
+  .dsh-invest-market-cross-asset-price { font-size: 16px; }
+}
+
+@container (width < 560px) {
+  .dsh-invest-market-cross-asset { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container (max-width: 320px) {
+  .dsh-invest-market-cross-asset { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @container (max-width: 620px) {
