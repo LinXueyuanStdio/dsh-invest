@@ -59,7 +59,7 @@ export function planRelease(members, options = {}) {
     const channels = plannedChannels(member.manifest).filter((one) => CHANNELS.includes(one));
     for (const dependency of internalEdges(member, [...INSTALL_SECTIONS, ...PEER_SECTIONS], byName)) {
       const target = dependency.target;
-      if (target.private) continue; // 私有的“不能被依赖”由下面的检查报
+      if (target.private) continue; // 公开包安装依赖私有包由下面的检查报
       const targetChannels = plannedChannels(target.manifest).filter((one) => CHANNELS.includes(one));
       const missing = channels.filter((one) => !targetChannels.includes(one));
       if (missing.length > 0) {
@@ -90,7 +90,7 @@ export function planRelease(members, options = {}) {
     }
 
     if (member.private) {
-      const consumers = members.filter((other) => other.name !== member.name
+      const consumers = publishable.filter((other) => other.name !== member.name
         && internalEdges(other, INSTALL_SECTIONS, byName).some((edge) => edge.target.name === member.name));
       if (consumers.length > 0) {
         failures.push(`${member.name}: 是 private,却仍被 ${consumers.map((one) => one.name).join('、')} 安装依赖`);

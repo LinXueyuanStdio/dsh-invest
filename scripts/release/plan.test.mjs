@@ -24,6 +24,13 @@ function member(name, manifest = {}) {
   };
 }
 
+test('私有包可以相互依赖，公开包不能把私有包留作安装依赖', () => {
+  const helper = { ...member('helper'), private: true };
+  const consumer = member('consumer', { dependencies: { helper: 'workspace:*' } });
+  assert.deepEqual(planRelease([helper, { ...consumer, private: true }]).failures, []);
+  assert.equal(planRelease([helper, consumer]).failures.length, 1);
+});
+
 test('缺省两条通道都发', () => {
   const members = [member('a'), member('b', { dependencies: { a: 'workspace:*' } })];
   const plan = planRelease(members);
