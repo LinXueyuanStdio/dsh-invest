@@ -1,7 +1,7 @@
 import { requireServices } from '../../support/upstream.ts';
 import { expect, test } from '@playwright/test';
 import { createExecutorSession, createStrategy, openTrading, unique } from '../../support/trading.ts';
-import { pickTicketSymbol } from '../../journey/helpers.ts';
+import { pickTicketSymbol } from '../../journey/workbench/helpers.ts';
 
 test('perp ticket controls react', async ({ page }, testInfo) => {
   test.setTimeout(240_000);

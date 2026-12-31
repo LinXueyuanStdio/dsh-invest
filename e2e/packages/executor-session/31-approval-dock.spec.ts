@@ -11,7 +11,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { openManualOrder, openTrading, unique } from '../../support/trading.ts';
-import { createStrategyViaWizard, startPaperRun } from '../../journey/helpers.ts';
+import { createStrategyViaWizard, startPaperRun } from '../../journey/workbench/helpers.ts';
 
 test.describe.configure({ retries: 0 });
 
