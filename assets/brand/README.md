@@ -24,11 +24,35 @@
 
 ## 定位
 
-DSH 的投资插件，个人自用金融终端。四条主张：**自由**（数据存本地、模型自己选、插件可选配）、**公开**（自选、图表、策略都是可分享的文件）、**透明**（策略执行与模型调用可追溯，操作有记录）、**插件化**（数据源、交易所、执行器、前端组件按需安装）。
+面向个人投资者的开源 AI 投资工作台，运行在 DeepSeek Harness 中。四条主张：**自由**（数据存本地、模型自己选、插件可选配）、**公开**（自选、图表、策略都是可分享的文件）、**透明**（策略执行与模型调用可追溯，操作有记录）、**插件化**（数据源、交易所、执行器、前端组件按需安装）。
 
 对外文案以中文为主、英文名并存；先讲能做什么，再讲怎么装。风险提示照 [README](../../README.md) 的口径保留：数据可能延迟或缺损，下单可能造成真实资金损失，AI 产出的内容不构成投资建议，本项目不作任何收益保证。
 
+## 对外简介
+
+### GitHub 仓库
+
+[仓库 About](https://github.com/LinXueyuanStdio/dsh-invest) 用一行双语简介。文中的 `dsh-invest` 指仓库和插件族，面向用户的安装指引统一写 [`dsh-invest-workbench`](../../apps/dsh-invest-workbench/README.md)。
+
+> 一句话，让 DeepSeek Harness 创造财富。大烧货投资（dsh-invest），开源 AI 投资工作台，覆盖 A 股、港股、美股、期货、加密货币、预测市场、日股、韩股、基金等。集全球行情、智能选股、K 线图表、自动盯盘、量化回测与策略交易于一体。数据本地存储，模型自由选择，插件自由扩展。｜An open-source AI investment workbench for DeepSeek Harness (DSH). Screen stocks, chart global markets, track your portfolio, backtest strategies, and automate trades.
+
+与宿主和投资功能相关的 Topics 包括 `deepseek-harness`、`dsh`、`dsh-plugin`、`ai-trading`、`stock-market`、`stock-analysis`、`portfolio`、`backtesting`、`quantitative-trading` 和 `algorithmic-trading`。
+
+### Awesome DSH Plugin 工作台条目
+
+[目录条目](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/blob/main/data/plugins/LinXueyuanStdio__dsh-invest--apps-dsh-invest-workbench.yml) 保留展示名 `LinXueyuanStdio/dsh-invest#dsh-invest`，安装目标指向 `apps/dsh-invest-workbench`。中英文简介分别以口号开头，介绍市场覆盖和用户能做的事，省去随版本变化的组件数量。
+
+**中文（`description.zh`）**
+
+> 一句话，让 DeepSeek Harness 创造财富。开源 AI 投资工作台，覆盖 A 股、港股、美股、日股、韩股、基金、期货、加密货币和预测市场。集全球行情、智能选股、K 线图表、自动盯盘、量化回测、模拟盘与策略交易于一体。数据本地存储，模型自由选择，插件自由扩展。
+
+**英文（`description.en`）**
+
+> One line, DeepSeek Harness scales returns. An open-source AI investment workbench covering China A-shares, stocks in Hong Kong, the US, Japan and South Korea, plus funds, futures, cryptocurrencies and prediction markets. It brings together global market data, AI-powered stock screening, candlestick charts, automated market monitoring, quantitative backtesting, paper trading and strategy execution. Your data stays local. You pick the model and extend the workbench with plugins.
+
 ## 标识
+
+在本地浏览器打开[包图标库](../../docs/icon/index.html)，点击左下角的 **Workbench**，可以对照查看工作台标识在 16、22、32、48、64 px 下的效果。重点检查宿主插件列表使用的 22 px 尺寸。页面内嵌的是离线快照，修改源文件后需单独核对。
 
 - **唯一真源**：`apps/dsh-invest-workbench/icon.svg`。本目录的 `icon.svg` 是它的逐字副本；修改标识时改源文件，再按文末命令同步。
 - **构成**：128×128 画布上的圆角方块（`rx="28"`），底色是 `#F8FBFF → #E2EBFF → #E6E1FF` 的浅蓝紫渐变，外缘一圈半透明白描边；图形为 lucide `TrendingUp`（上升折线 + 右上箭头），`#1D4ED8`、线宽 `1.8`、圆头圆角。它与 DSH 左栏入口的图标同形。
@@ -73,13 +97,15 @@ README 头图的层级是：英文产品名 44px / 字重 640 / 字距 -2.2px / 
 | --- | --- |
 | `icon.svg` | 标识母版（`apps/dsh-invest-workbench/icon.svg` 的副本） |
 | `icon-32.png` | 小尺寸 / favicon |
-| `icon-180.png` | apple-touch-icon |
+| [`icon-180.png`](./icon-180.png) | apple-touch-icon、工作台市场图标 |
 | `icon-192.png` | PWA / 小头像 |
 | `icon-512.png` | 大头像 / 分享图 |
 | `favicon.ico` | 含 16 / 32 / 48 三档 |
 | `brand.json` | 名称、口号、色值的机器可读副本 |
 
-重新生成派生文件（仓库根执行；本机需要 `rsvg-convert` 与 ImageMagick 的 `magick`）：
+工作台的市场截图和展示顺序见 [screenshots.json](../../apps/dsh-invest-workbench/screenshots.json)。
+
+在仓库根目录按需执行以下命令，生成图标需要 `rsvg-convert` 与 ImageMagick 的 `magick`。
 
 ```bash
 cp apps/dsh-invest-workbench/icon.svg assets/brand/icon.svg
