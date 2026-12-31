@@ -1,109 +1,85 @@
 ---
 name: writing-e2e-ui-checks
-description: 'Use when you implemented or changed a UI surface in this repo (panel, dialog, tab, table, drawer) and must prove it in a real DSH page - writing a Playwright story that clicks through it, running that story against an isolated DSH, and opening the screenshots yourself. Triggers: e2e, Playwright, 截图, screenshot, 点击验证, 视觉回归, 真实浏览器, artifacts/e2e, 界面测试.'
+description: 'Use for dsh-invest Playwright stories, real DSH UI or screenshot verification, flaky E2E failures, upstream restrictions, suite moves and GitHub Actions release checks. Covers isolated runs, scene fixtures, evidence and strict skip policy. 适用于界面验收、截图、行情联调、E2E 排错与套件整理。'
 ---
 
-# 给自己实现的界面补一条真实 e2e，并亲眼看截图
+# 在真实 DSH 中验证用户操作
 
-## 核心原则
+先写清楚用户做了什么、页面应怎样变化、什么证据能排除误判。界面故事要有真实操作、可复查的断言和**亲自打开看过的本次截图**。只改套件路径、探针、报告或 CI 时，按改动验证收集结果、分组、规则和脚本，说明实际跑到哪一层。
 
-一条故事 = **用户轨迹 + 可断言的文本 + 你自己打开看过的截图**。
+## 1. 找到套件和运行环境
 
-- 断言回答「行为对不对」；截图回答「画出来对不对」。两者缺一不可。
-- 用当前环境的图片查看工具打开本次运行产出的 PNG，核对内容和布局。
-- 跑通不等于画对：元素可见也可能是空的、被裁的、压在遮罩下面的。
+先看 [套件索引](../../../e2e/README.md)、[Playwright 配置](../../../playwright.config.ts)、[隔离运行器](../../../scripts/e2e/run.mjs) 和 [CI 的 SUITES](../../../.github/workflows/e2e.yml)。上游受限看第 3 节，跳过与发布检查见第 7 节。先看目标目录的 README 与相邻故事。
 
-## 0. 先认路（所有路径）
+| 被测内容 | 相对 `e2e/` 的套件目录 | 运行时要核对 |
+|---|---|---|
+| 独立应用 | `apps/dsh-invest-app-<slug>/` | 与 `apps/` 下包名完全一致，如 [世界](../../../e2e/apps/dsh-invest-app-world/)、[产业链](../../../e2e/apps/dsh-invest-app-industry-chain/)。在运行器按路径装应用及所需 provider |
+| 核心与页面插件 | `packages/<短名>/`、`packages/core/<主题>/` | 如 [自选](../../../e2e/packages/watchlist/)、[执行会话](../../../e2e/packages/executor-session/)。检查 `bundles`、插件注入和 project 分配 |
+| 数据源 | `integrations/dsh-invest-provider-<slug>/` | 按 [provider 索引](../../../e2e/integrations/README.md) 选 `ui/`、`data/`、`venues/<venue-id>/`，它们归属同一 provider 套件 |
+| 跨包用户路径 | `journey/workbench/`、`journey/onboarding/`、`journey/domestic/` | 工作台路径默认启用脚本化模型。首启引导和国内用户各自使用干净环境 |
+| 安装与平台 | `install/core/`、`install/upgrade/`、`install/platform/`、`install/mirror/` | 按路径分别选核心 tarball、版本化工作台、本地插件、镜像已发布包。镜像版本可能落后，复用现有跨版本 helper |
+| 其他跨包场景 | `docs/`、`performance/`、`rsi/` | 文档模式安装 workbench。性能和自动交易的前置条件看各自套件 |
 
-| 东西 | 路径 |
+- 沿用 `NN-kebab-slug.spec.ts`。编号在套件内唯一即可，保留历史空号和执行顺序。`test.describe('US-<N> <中文标题>')` 下的标题写出用户操作和结果。
+- **每个 spec 恰好被一个 SUITES 路径覆盖**。登记套件目录，不同时登记父组和子目录。ID 去掉 `e2e/` 再把 `/` 换成 `-`。例如 `suites=apps` 选整组，`suites=apps-dsh-invest-app-world` 只选世界。CI 将套件与平台组合并行，本地传 `e2e/apps`、`e2e/journey`、`e2e/install` 时按子目录串行启动独立宿主。
+- 新建或移动套件要一起查相对 import、包与 provider 装载、`DSH_E2E_PATH` 分支、`testMatch/testIgnore`、CI 的 `needs/env`、[独立安装工作流](../../../.github/workflows/install-apps.yml)、跳过规则与单测、索引和技能示例。搜旧路径、旧 ID 和相对 `e2e/` 的文件名。用 `--list` 比较迁移前后用例标题和数量，再核对矩阵的平台、分组和环境。
+
+## 2. 设计一条能区分成功与失败的故事
+
+选择验证方式，避免一个外部依赖挡住所有断言。
+
+| 要证明什么 | 前置与判据 |
 |---|---|
-| Playwright 全局配置（testDir / 串行 / 超时 / 产物目录） | [`playwright.config.ts`](../../../playwright.config.ts) |
-| 起隔离 DSH、注入带 token URL、调 Playwright | [`scripts/e2e/run.mjs`](../../../scripts/e2e/run.mjs) |
-| **套件索引与规则（先读）** | [`e2e/README.md`](../../../e2e/README.md) |
-| 交易故事 | [`e2e/packages/executor-session/`](../../../e2e/packages/executor-session/) |
-| 自选故事 | [`e2e/packages/watchlist/`](../../../e2e/packages/watchlist/) |
-| 跨套件共用点击动作 | [`e2e/support/`](../../../e2e/support/)（模块表见第 2 节） |
-| 本套件独有的点击动作 | `e2e/<dir>/helpers.ts` |
-| 本套件的故事清单（写故事时同步更新） | `e2e/<dir>/README.md` |
-| 你实现的组件 | `packages/dsh-invest/src/client/components/`、`packages/dsh-invest-watchlist/src/client/components/` |
-| 界面双语文案（选择器用） | 同包 `src/client/i18nZh.ts` / `i18nEn.ts` |
-| DSH 真正加载的产物 | `packages/<pkg>/lib/`（**不是 `src/`**） |
-| 本次运行的全部现场 | `artifacts/e2e/results-<DSH_E2E_RUN_ID>/` |
-| 每个测试的目录（截图落这里） | `artifacts/e2e/results-<RUN_ID>/<测试目录>/` |
-| 失败自动截图 | 上目录的 `test-failed-1.png` |
-| 失败页面无障碍快照（找选择器的金矿） | 上目录的 `error-context.md` |
-| 失败 trace | 上目录的 `trace.zip` |
-| HTML 报告（给人看） | `artifacts/e2e/html/index.html` |
-| CI 的 e2e | [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml) |
-| 临时 DSH_HOME / 工作区 | `mkdtemp` 出来的 `/tmp/dsh-invest-e2e-home-*`（macOS 在 `/var/folders/...`）；`DSH_E2E_KEEP=1` 会打印确切路径 |
+| 入口、交互、布局、语法、空态 | 拆出独立用例。用确定数据固定布局，必要时暂缓实时报价。验证设置时还要看外面的表头、排序、主题或重开后的结果 |
+| 行情、目录、订阅、实时推送、模拟撮合 | 保留真实上游和宿主链路，按用例探测服务。不要替换 `/sources`、伪造盘口或复用历史回放来证明实时可用。请求成功后检查实际市场、标的、周期、数据量或推帧 |
+| 加载、缓存、乱序、限流恢复 | 在导航前按需替换目标帧，主动控制到达顺序。分开报告替身验证和真实供数结果 |
+| 性能预算 | 等默认布局、报价首帧、订阅或 HTTP 回退完成再记基线，区分首次加载和重复挂载。见 [会话面板](../../../e2e/performance/05-session-panel-remount-budget.spec.ts) |
 
-环境变量（都由 `scripts/e2e/run.mjs` 注入或读取）：
+### 场景与缓存
 
-| 变量 | 用途 |
-|---|---|
-| `DSH_E2E_URL` | 带 token 的地址；`support/env.ts` 的 `appUrl()` 读它，**永不在 spec 里写死端口** |
-| `DSH_E2E_WORKSPACE` | 临时工作区绝对路径；需要直接读 `watchlist.json` / `accounts.json` 时用 |
-| `DSH_E2E_PATH` | 只跑某些文件/目录，逗号分隔 |
-| `DSH_E2E_GREP` | 按 `test.describe`/标题过滤 |
-| `DSH_E2E_RUN_ID` | 产物目录后缀（脚本自动设时间戳） |
-| `DSH_E2E_KEEP=1` | 保留临时 HOME/工作区并打印路径 |
-| `DSH_E2E_REUSE_CREDENTIALS=1` | 把本机模型凭据复制进临时 HOME（仅本次） |
-| `DSH_E2E_REAL_MODEL=1` | 解锁需要真实模型的故事（如自选的 US-13） |
-| `DSH_E2E_DISABLE_DOTENV=1` | 不读仓库根 `.env`，启动环境已有的值仍有效，测无凭据分支时也要排除对应环境变量 |
-| `DSH_E2E_PROJECTS` | 按 Playwright project 过滤，逗号分隔。和 `DSH_E2E_PATH` 配合使用 |
-| `DSH_E2E_INSTALL=core` | 只安装核心 tarball，用于安装套件 |
-| `DSH_E2E_SCRIPTED_MODEL=1` | 使用脚本化模型，无需复制本机模型凭据 |
+- [`routeDataset`](../../../e2e/support/dataset-fixture.ts) 接收 mux 的 dataset id 和 params。只对命中项返回业务 payload 或等待中的 Promise，其他请求**同步返回 `undefined`** 交还宿主。别把整个 lookup 写成 `async`，否则未命中也会被当成 Promise 拦截。检查哨兵预取的 `limit`、翻页、刷新和同源其他分类。
+- 验证重开时用 `readSceneSnapshot(page, scene, params)` 等当前参数的记录写入 IndexedDB，核对 `source`、`asOf` 与业务字段。在同一浏览器上下文里重开。若新建 Page，要在导航前重新注册路由。先扣住新帧，检查旧内容、原时间和**目标分类**的旧值提示，再放行并确认替换及提示消失。参考 [日历](../../../e2e/packages/calendar/01-agenda.spec.ts) 和 [快讯](../../../e2e/packages/home/16-news.spec.ts)。
+- 验证竞态时先注册监听再触发动作。按 method、路径、会话或 slug、venue、ticker、周期等定位本次请求。主图预热可能抢先命中详情图，必要时用不同标的。让先选的结果后到，验证最后选择仍有效。持久化要等对应写入成功或重开复读，不能只看乐观更新。
+- [行情缓存](../../../scripts/e2e/market-cache.mjs) 可跨次复用。指定单套件时，下载、执行会话可共享 `lake/_state`，其余套件的 Intent 和锁留在临时 HOME。冷启动用 `DSH_E2E_NO_CACHE=1`，它不清除当前浏览器的 IndexedDB。
 
-前置：`dsh` 在 PATH、本机有 Chrome（配置用 `channel: 'chrome'`，不下载浏览器）、`pnpm install` 过。
+## 3. 真实行情失败时怎么判断
 
-### 本地 `.env`（Token / API Key）
+### 先判断有没有独立探针
 
-`scripts/e2e/run.mjs` 启动时会读**仓库根**的 `.env`（已 gitignore），把键值放进这次 DSH 与 Playwright 的环境；**工作区 `.env` 的值优先于启动环境**，空值不覆盖已有值，`DSH_E2E_*` 控制变量不会被 `.env` 覆盖。日志只打印载入了多少个变量，不打印值。
+[`availability.ts`](../../../e2e/support/availability.ts) 按现货、U 本位、币本位区分 REST、盘口、成交流和归档。只选故事依赖的服务。WebSocket 探针只验握手，数据正确性仍由故事验证。
 
-- 把 `LIXINGER_TOKEN` / `TUSHARE_TOKEN` / `FMP_API_KEY` / `INFOWAY_API_KEY` 等放进 `.env`，`pnpm run e2e` 就能跑需要凭据的故事；故事用 `process.env.XXX` 自己决定跳过。
-- 要验证「没配 Token 时入口隐藏」，加 `DSH_E2E_DISABLE_DOTENV=1`，并确保 shell 里也没有同名变量。
-- `.env` 里不要写 `DSH_E2E_PATH` / `DSH_E2E_GREP` 这类控制变量（会被忽略）；测试断言里也永远不要出现 Token 值本身。
-
-## 1. 在自己的实现里埋锚点
-
-先看你的组件里已有什么，再决定选择器。用 grep 工具搜你的组件文件里的 `data-testid`（`packages/<pkg>/src/client/components/<file>.tsx`）。**新界面优先加 `data-testid`**，它不会随文案/语言变化。
+在 `e2e/journey/workbench/` 中从 `../../support/upstream.ts` 导入 `requireServices`。把下面这行放到现货模拟撮合的 `test` 回调开头，后续仍走真实下单与成交断言。
 
 ```ts
-// 本仓库组件多用 createElement；JSX 里就是 data-testid="my-dialog"
-createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dialog' }, ...)
+if (!(await requireServices('spotData', 'spotStream'))) return;
 ```
 
-约定：
+- `requireServices` 返回 `false` 时已记录 `upstream-restriction`，立即结束该条。只写 `await requireServices(...)` 会继续往下执行。探针通过后，缺帧、产品报错、协议异常仍须失败。不要捕获页面断言再补探针。
+- [`runProviderStory`](../../../e2e/support/provider-story.ts) 通过 `services` 声明依赖，统一处理探测与受限取证。多市场同时指定 `market`、`ticker` 和 `query`，核对持久化标的与请求一致。动态目录可用 `discover: 'first'`。大目录用 `catalogWaitMs` 等索引，查看对应 slot 的行数、刷新状态和 `lastError`，分清目录未就绪和产品取数失败。
 
-- kebab-case，不带插件前缀：`table-settings`、`settings-close`、`my-dialog-submit`。
-- testid 打在**容器**和**关键控件**上，不要每个节点都打；内部用 `getByRole` / `getByText` 走。
-- 顺序/身份这类状态放 `data-*`（如 `data-column-id`、`data-group-id`），不要靠 `nth-child`。
-- 派生 id 保持可预测：`settings-tab-${id}`、`settings-toggle-${key}`、`settings-pane-${tab}`。
-  设置类面板的**分区容器**就是 `settings-pane-${tab}`，可见性/文本断言放在 pane 上；
-  放在整个 dialog 上会被别的分区满足。
-- 双语按钮用 `getByRole('button', { name: /更多|More/ })`；切语言断言用 `{ exact: true }`。
-- 宿主外壳的锚点（已稳定）：`getByLabel(/打开右侧边栏|Open right sidebar/)`、`[data-sidebar-right-guide]`、`[data-dockkit-strip]`。
-- portal 到 `body` 的弹窗/抽屉从 `page` 查，不要从面板查；tab 与工作台窗口可能同时存在两份，用 `.last()` 或 `surface(page)` 定域。
-- **禁止**：`nth-child`、`css-xxxx` 这类生成类名、宿主内部结构、精确到某一刻的价格/数字。
+### 没有探针时，按被测链路核对证据
 
+1. **HTTP** 用 [`expectUnavailable(label, status, body)`](../../../e2e/support/upstream.ts) 校验可读错误，随后结束该条。`429 + rate-limited` 需要说明，`502 + upstream-error` 还要有 `upstreamEvidence` 能识别的证据。`restriction` 可提取分类。优先保留具体网络码或上游 HTTP 状态，别复制正则。未知 502、410 退役、响应格式变化、空成功和本地订阅超额都要排查。
+2. **界面** 等目标行或错误出现。受限分支核对错误分类、可读说明、可用的重试入口，按故事实际点击重试并留图。区分 [首页榜单](../../../e2e/packages/home/04-ranking.spec.ts) 明确认出的首帧超时、[第二源](../../../e2e/packages/home/10-scene-second-sources.spec.ts) 的目标源错误和 [行情多榜单](../../../e2e/support/market.ts) 的规则。`skipUnavailableBoards` 会逐卡断言，只有首帧超时而同屏没有已证实限制仍会失败。调用后结束该分支。
+3. **湖下载** 若结算超时，先读对应 Intent 的 `lastAttempt.message` 与 `detail`。临时错误可能只在诊断环里，按本次标的与任务关联检查 `/dsh-invest/telemetry`。找不到证据就重抛原错误，见 [TDX 盘后包](../../../e2e/integrations/dsh-invest-provider-tdx/09-lake-history.spec.ts)。
 
-## 2. 写故事文件
+**Playwright 等待超时、占位符或一次空列表本身都不能证明上游受限。** 不用 `test.skip`、裸 `catch` 或无条件 `return` 消掉失败。交付时标明受限点、证据与未覆盖的成功路径，即使报告显示通过。
 
-放哪：核心交易界面 → `e2e/packages/executor-session/`；自选 → `e2e/packages/watchlist/`。
+## 4. 写可靠的交互和断言
 
-### 共用动作在 `e2e/support/`
+### 优先复用 [e2e/support](../../../e2e/support/)
 
-跨套件会复用的动作按模块放，不要在每个套件的 `helpers.ts` 里再复制一份：
+只在一个套件用的动作放该套件的 `helpers.ts`。跨套件动作放对应 support 模块，业务断言留在 spec。改签名时搜全部调用方并验证相关故事，单靠包内类型检查覆盖不到。共用 mock 和脚本化模型由运行器注入，不在 spec 里另起一套。
 
 | 模块 | 放什么 | 常用导出 |
 |---|---|---|
 | `support/env.ts` | 地址、隔离目录、唯一后缀 | `appUrl`、`dshHome`、`workspaceDir`、`unique` |
 | `support/gates.ts` | 宿主启动门与投资首启遮蔽 | `dismissHostGates`、`passModalGates`、`clickThroughGates`、`dismissStartupGates`、`dismissOnboarding` |
 | `support/onboarding.ts` | 引导状态、入口与本地兜底键 | `onboardingPage`、`forgetOnboarding`、`seedOnboardingDismissed`、`suppressOnboarding` |
-| `support/trading.ts` | 投资面板/图表/交易页导航、设置里的交易账户、执行会话 | `openChart`、`openTrading`、`enterTrading`、`ensureRailNav`、`openExchangeTab`、`createStrategy`、`createExecutorSession`、`startExecutorSession` |
-| `support/chart.ts` | 图表标签条与布局菜单 | `openChartTabs`、`tabs`、`openMenu`、`openAllLayouts`、`isBarsUrl` |
+| `support/trading.ts` | 投资面板/图表/交易页导航、设置里的交易账户、执行会话 | `openChart`、`openTrading`、`enterTrading`、`ensureRailNav`、`openExchangeTab`、`createStrategy`、`createExecutorSession`、`startExecutorSession`、`openSeededExecutorSession` |
+| `support/chart.ts` | 图表标签条与布局菜单 | `openChartTabs`、`tabs`、`openMenu`、`openAllLayouts`、`isBarsUrl`、`openChartSlugOrUpstream`、`dismissNavPopover` |
 | `support/watchlist.ts` | 自选页 | `openWatchlist`、`surface`、`resetWatchlist`、`addSymbol`、`seedWatchlist`、`openSettings`、`restorePreferences` |
-| `support/market.ts` | 行情页 | `openMarket`、`openMarketTab`、`waitForRows` |
+| `support/market.ts` | 行情页 | `openMarket`、`openMarketTab`、`waitForRows`、`skipUnavailableBoards` |
 | `support/home.ts` | 首页 | `openHome`、`openDiscover`、`openRanking`、`RANKING` |
 | `support/me.ts` | 「我的」收口页 | `openMe`、`openMeEntry` |
 | `support/detail.ts` | 标的详情 | `openDetail`、`seedTencentSymbol`、`envelope`、`mockDetail` |
@@ -111,53 +87,40 @@ createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dia
 | `support/provider-story.ts` | 每个 provider 一条「搜到 → 点中 → 画出 K 线」 | `runProviderStory`、`ProviderStory` |
 | `support/touch.ts` | 触摸手势 | `touchDrag`、`selectAcross` |
 | `support/vela-panels.ts` | Vela 面板 | `openVelaPanel`、`closeVelaPanel` |
+| `support/dataset-fixture.ts` | 控制场景帧与读缓存 | `routeDataset`、`readSceneSnapshot` |
+| `support/upstream.ts` | 服务可用性与上游证据 | `requireServices`、`missingServices`、`expectUnavailable`、`restriction`、`upstreamEvidence` |
+| `support/world.ts` | 世界应用与地球交互 | `openWorld`、`waitForWorldData`、`canvasChecksum` |
+| `support/session-panel.ts` | 宿主聊天与右侧栏 | `newChat`、`sendMessage`、`openSessionPanel` |
+| `support/prediction.ts` | 同事件多条曲线 | `siblingCurves`、`checkSiblingOverlay` |
+| `support/plugin-navigation.ts` | 核心与组合包插件入口 | `investPluginEntry` |
 
-只在单个套件里用的动作留在该套件的 `helpers.ts`（如 `asset/mockPortfolios`、`download/` 的湖动作、
-`journey/` 的向导动作）。加新 support 模块前先看现有模块能不能放下。
+### 入口、遮罩与真实点击
 
-**新插件** → 新建 `e2e/packages/<pkg-short>/`（数据源则建
-`e2e/integrations/dsh-invest-provider-<slug>/`），核对 [隔离运行脚本](../../../scripts/e2e/run.mjs) 的 `bundles`。
-默认本地模式按套件装包，文档模式装 workbench，安装套件只装核心 tarball。
-新插件若尚未包含在目标模式里，在对应分支补上包及其依赖。
+- 用业务容器、可访问角色和名称、稳定 `data-testid` 或业务 ID 定位。缺少锚点时在组件中按 kebab-case 补充。不要依赖生成类名、`nth-child`、固定行号或瞬时价格。双语可用 `/投资|Invest/i`，切换语言本身用 `exact: true` 匹配目标语言。循环项可用稳定的 `data-*` 业务键。tab、左栏整页和窗口可同时存在，先选定要验的那一份。
+- `openChart` 默认抑制引导。测引导本身先 `forgetOnboarding()`，用 `openChart(page, { suppressOnboarding: false })`，只调 `dismissHostGates`。普通故事重载后按需 `dismissStartupGates`。工作区恢复时指南可能只出现一帧，每次看当前可用入口。
+- 可能被宿主弹窗挡住的控件用 `clickThroughGates`。自动收起的竖栏即使在 DOM 里也可能已滑到屏外。优先用 `openWatchlist`、`openWorld`、`openMe` 等入口。手写导航重试时**每轮**先确认目标页还没打开，再 `passModalGates`、`ensureRailNav`、真实点击、断言目标内容。参考 [安装产业链](../../../e2e/install/core/03-industry-chain.spec.ts)。
+- 不用 `force: true`、DOM `.click()` 或删除遮罩绕开点击。宿主 Modal 按目标内容过滤 `getByRole('dialog')`；窄屏可能走页面栈。核对焦点、Esc 返回、菜单单选关闭与多选保持、缩窄后查询和选择还在。退栈等最终页面，别断言一定抓到退出动画。
+- 测设置时核对操作外的实际变化。受控复选框或开关按真实角色点击后等状态。自选添加走 `addSymbol` 或主搜索框 `batch-input`。用 `try/finally` 恢复偏好和自选数据，切回语言后等目标界面确实恢复再结束。
 
-命名：目录名与文件名都用 kebab-case，`NN-<kebab-slug>.spec.ts`，先看目录里已用掉的编号；`test.describe('US-<N> <中文标题>')`，测试标题写用户做了什么。跨套件会复用的动作加进 `e2e/support/` 的对应模块；只在这个套件用的动作放 `helpers.ts`。**断言留在 spec 里**。
-
-编号只要求**唯一**，不要求连续：历史缺号不必补。也不要为了「整齐」重排既有故事 ——
-执行顺序按文件名字典序，重排会改故事之间的先后；真要重排就一次改到底，并先确认
-新旧字典序完全一致（2026-11 重排 `e2e/packages/executor-session` 时就是这么保住顺序的）。
-
-**每个 spec 必须恰好由一个套件路径覆盖**。CI 再按套件和所选平台生成任务（`fixtures/` 与只有
-设计笔记的目录不算）。新增目录必须同时登记
-[`e2e/README.md`](../../../e2e/README.md) 和 [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml)
-的 `SUITES`（`plan` job 扫描所有 spec，逐个核对它是否落在某个已登记 `path` 下）。
-只写 spec 不登记，`plan` 会直接 `exit 1`，整个 E2E workflow 在第一步就红。
-
-入口轨迹先查 support：导航用 `openChart` / `openTrading` / `ensureRailNav`（`e2e/support/trading.ts`），
-标签条用 `openChartTabs`（`e2e/support/chart.ts`），自选用 `openWatchlist`（`e2e/support/watchlist.ts`）。
-新面板如果挂在这些入口下，把「怎么走到入口」补进对应 support 模块，再从故事里调用；只在一个
-套件里用的动作放该套件的 `helpers.ts`。改 support 里的函数签名要全仓搜调用方 —— 它们没有
-TypeScript 项目覆盖，断了只会跑挂，不会在 `check` 里报错。
+示例放在 `e2e/packages/watchlist/`。先读 [表格设置故事](../../../e2e/packages/watchlist/10-table-settings.spec.ts) 已有的操作，再按目标改断言。
 
 ```ts
-/** 用户故事：<一句话轨迹>。 */
+/** 用户故事：从自选进入列设置。 */
 import { expect, test } from '@playwright/test';
 import { shot } from '../../support/shot.ts';
-import { openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
+import { openWatchlist } from '../../support/watchlist.ts';
 
-test.describe('US-N 表格设置里的新面板', () => {
-  test.beforeEach(async ({ page }) => {
-    await openWatchlist(page);
-    await resetWatchlist(page); // 故事共用同一工作区，先回空态
-  });
-
+test.describe('US-N 自选表格设置', () => {
   test('打开面板、切 tab、看到真实内容', async ({ page }, testInfo) => {
-    const panel = surface(page);
-    await panel.getByTestId('table-settings-button').last().click(); // 可能同时有 tab 与窗口两份
+    const panel = await openWatchlist(page);
+    await panel.getByTestId('table-settings-button').click();
     const dialog = page.getByTestId('table-settings');
     await expect(dialog).toBeVisible();
 
     await dialog.getByTestId('settings-tab-columns').click();
-    await expect(dialog).toContainText(/换手|Turnover/);
+    const columns = dialog.getByTestId('settings-pane-columns');
+    await expect(columns).toBeVisible();
+    await expect(columns).toContainText(/换手|Turnover/i);
 
     // 断言全部通过后再截图；名字用 ASCII，避免路径拼装问题
     await shot(page, testInfo, 'us-settings');
@@ -165,69 +128,64 @@ test.describe('US-N 表格设置里的新面板', () => {
 });
 ```
 
-节奏与状态：
+### 先等业务状态，再量画面
 
-- 只证明面板本身时用 `locator.screenshot({ path: testInfo.outputPath(...) })`；整页用 [shot](../../../e2e/support/shot.ts)，同时写入本次输出目录和 HTML 报告。
-- 用 `expect(...).toBeVisible/ToContainText/ToHaveCount` 等状态，别用固定 sleep；只有动画/菜单收起这类没有可观察态时才用短 `waitForTimeout`。
-- 受控 checkbox 点完后不会立刻翻转：`click()` + 等状态，不要 `check()`。
-- 默认测试超时 180s、断言超时 30s，单 worker 串行，本地和 CI 失败均重试一次。
-- 每个故事自己建数据（`unique()` 后缀），不要依赖执行顺序。
-- 真实行情只断言形状/顺序/计数（`/[\d,]+\.[\d]{2}/`），不绑定某一刻的价格。
-- 窄屏/深色/语言：`page.setViewportSize(...)`、点主题/语言按钮后再截；结束时用
-  `restorePreferences(page)`（`e2e/support/watchlist.ts` 里有）恢复，别把状态留给下一个故事。
+| 现象 | 应该等什么、验证什么 |
+|---|---|
+| 列表分批到达、搜索结果换位 | 先等骨架结束，按 ID 或刚读到的标题重定位，点击后比对详情标题。确认是否已收藏再操作，切来源前清掉旧搜索。见 [指标选择器](../../../e2e/packages/chart/20-indicator-picker.spec.ts) |
+| 行情行、台账、状态条在不同帧变化 | 用 `expect.poll` 包住稳定父容器的 `evaluate`，同一帧读取相关字段。搜索结果可能为空，先从已挂载的弹窗根读取当前候选 ID，避免等待空子列表耗尽预算。先判定有价或明确无行情，加载中的 `—` 继续等。按选中行判断，不能从另一来源状态条推断。见 [产业链](../../../e2e/apps/dsh-invest-app-industry-chain/01-chain.spec.ts) |
+| 图已打开但功能没就绪 | 等目标 slug、周期、画布和必要数据。模板发 prompt 前等 canvas，分时锁等真正挂载，再用真实滚轮或拖动核对事件是否泄漏。实时行情本身也会改变画面。见 [分时交互](../../../e2e/packages/chart/16-intraday-vela.spec.ts) |
+| 下单或审批回报慢 | 等票据输入框和默认值到位再填。测点价先等可用档位，允许真实单边盘口。测成交要分别等受理、撮合、成交和持仓，不能停在已提交。见 [交易详情](../../../e2e/packages/executor-session/38-trade-detail.spec.ts)、[纸面交易](../../../e2e/journey/workbench/12-paper-trading.spec.ts) |
+| 窄屏、滚动条、字体或动画造成尺寸波动 | 等真实字段到达，按卡片实际宽度和可见区域判断。在 `expect.poll` 或 `expect(...).toPass` 中重新取几何数据，允许合理像素误差。见 [宽屏报价](../../../e2e/packages/market/05-detail-wide.spec.ts) |
+| Canvas 点行、划词、地球悬停不稳定 | 操作前重测坐标。表格按 `data-grid` 与行高点击后核对详情；划词从文字首行矩形起手；地球暂停并连续采样确认镜头静止，再移动指针核对拾取结果。见 [划词](../../../e2e/packages/watchlist/14-instrument-detail-layout.spec.ts)、[地球](../../../e2e/apps/dsh-invest-app-world/01-world-globe.spec.ts) |
 
-## 3. 跑起来
+**重试应有上限，且只重复安全动作。** 可重新定位、重新测量、确认目标后再选中。创建、下单、追加、切换开关等先读结果，避免重复写入。用可观察状态代替固定睡眠。耗时确实来自冷启动、解压或计算时，只给相应步骤加预算，同时让整条测试容得下这些步骤。见 [归档回放](../../../e2e/packages/chart/23-pine-backtest-cases.spec.ts)。
 
-**默认走隔离运行**（临时 DSH_HOME + 临时工作区，不碰你的 profile）：
+## 5. 只跑受影响的故事
 
-只跑相关文件。下面用 [自选窄屏故事](../../../e2e/packages/watchlist/05-responsive-theme-language.spec.ts) 举例，运行新故事时换成它的实际路径。
+前置为 `pnpm install` 已完成、PATH 中有 `dsh`、本机有 Chrome。默认用隔离运行器。DSH 加载 `lib/`，改源码后先重建受影响的包与依赖，host 改动要重启隔离宿主。不要用 `dev:web` 打断现有会话。用 `pnpm exec playwright`，避免 npx 临时安装其他版本。
 
 ```bash
 story=e2e/packages/watchlist/05-responsive-theme-language.spec.ts
-# 首次需先构建依赖。e2e 会先 build:all，再按路径跑指定故事
-DSH_E2E_PATH="$story" pnpm run e2e
-
-# 已构建时仅重跑。改动源码后先重建受影响包，DSH 加载 lib/
-DSH_E2E_PATH="$story" pnpm run e2e:run
-DSH_E2E_PATH="$story" DSH_E2E_GREP='窄屏' DSH_E2E_KEEP=1 pnpm run e2e:run
+pnpm exec playwright test "$story" --list --reporter=list
+DSH_E2E_PATH="$story" pnpm run e2e        # 先 build:all，仅跑目标故事
+DSH_E2E_PATH="$story" DSH_E2E_GREP='窄屏' pnpm run e2e:run  # 已构建
 ```
 
-- 用 `pnpm exec playwright ...`，不要 `npx playwright`（pnpm 隔离安装，npx 可能现装另一个版本）。
-- **不要并发跑两条 e2e**：DSH 单进程单工作区，`workers: 1`。
-- **`ccxt` 最后跑**：它是 `playwright.config.ts` 里独立的 project（`testIgnore`/`testMatch`），
-  因为故事会留下交易所连接、账户与策略；新套件默认进 `main` project，别把会改共享状态
-  的故事放进 `main` 的靠前位置。
-- **不要在 DSH Web 会话里随手 `pnpm dev:web`**：它会杀掉所有 `dsh web`，包括你正在对话的这个页面。
-- 使用已知隔离实例时，经环境变量提供 `DSH_E2E_URL`，不要在命令、日志或截图中暴露 token。
-  直接运行 `pnpm exec playwright test <故事文件>` 时设唯一的 `DSH_E2E_RUN_ID`，否则产物落在固定目录。
-- 需要真实模型的故事：`DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 ...`，普通运行会 skip。
+Windows PowerShell 下可临时指定文件，结束后恢复环境。
 
-## 4. 找到本次的图，然后亲眼看
+```powershell
+$previous = $env:DSH_E2E_PATH
+try {
+  $env:DSH_E2E_PATH = 'e2e/packages/watchlist/05-responsive-theme-language.spec.ts'
+  pnpm run e2e:run
+} finally {
+  $env:DSH_E2E_PATH = $previous
+}
+```
+
+- `--list` 只验证收集和导入。需要界面证据时实际运行目标故事。`DSH_E2E_PATH` 和 `DSH_E2E_PROJECTS` 支持逗号分隔，`DSH_E2E_GREP` 按标题过滤。默认单 worker，单条 180 秒、断言 30 秒、失败重试一次，以 project、故事与启动命令的覆盖为准。`ccxt` 独立并放在最后。避免本地并发覆盖共享报告。
+- 同一宿主内共用 profile 和工作区。各自建数据，用 `unique(prefix)` 区分。用 `appUrl()` 进入带 token 的地址换取会话 cookie，再走宿主 HTTP。路径用 `dshHome()`（`DSH_E2E_HOME`）和 `workspaceDir()`（`DSH_E2E_WORKSPACE`），跨平台比较真实目录时统一规范化。复用已知隔离实例时经环境变量注入 `DSH_E2E_URL` 和所需目录，手动设置唯一 `DSH_E2E_RUN_ID`。
+- 普通运行加载仓库根 `.env`，非空值优先，`DSH_E2E_*` 控制项不从文件覆盖。验证无凭据场景用 `DSH_E2E_DISABLE_DOTENV=1` 并排除启动环境的对应变量。脚本化模型用 `DSH_E2E_SCRIPTED_MODEL=1`。真实模型故事按需启用 `DSH_E2E_REAL_MODEL=1`，只有明确需要且获授权时才用 `DSH_E2E_REUSE_CREDENTIALS=1` 复制本机凭据。不要把凭据、带 token 的 URL 或完整诊断响应写进报告。
+- 行情专项运行二选一。`DSH_E2E_MARKET_LIVE=1` 走 [真实供数](../../../e2e/packages/market/12-live-supply.spec.ts)，`DSH_E2E_MARKET_OFFLINE=1` 或 `429` 走 [离线供数或限流重试](../../../e2e/packages/market/13-offline-supply.spec.ts)。运行器会指定文件与 `main`，不重试、不开 trace、只用 list reporter。不要拿上次的 HTML 或 summary 当本次结果。
+
+## 6. 核对截图与失败现场
+
+- 断言稳定后再截图。整页用 [`shot(page, testInfo, 'ascii-name')`](../../../e2e/support/shot.ts) 同时附到报告；局部用 `locator.screenshot({ path: testInfo.outputPath('panel.png') })`。手算 clip 时先滚入视口，取元素矩形和视口的交集并确认宽高大于零，见 [发现页卡片](../../../e2e/packages/home/02-discover.spec.ts)。截图不写回仓库。
+- 在 `artifacts/e2e/results-<RUN_ID>/` 中按文件名、写入时间和对应测试确认批次。隔离运行器自动设时间戳。不要只找最新目录，中断或重试会留下空目录或旧图。找不到 PNG 时检查本次 HTML 附件。
 
 ```bash
-# 按“这次写的截图名”跨所有运行找，只留最近 30 分钟写出的（-mmin 在 macOS/Linux 都有）
-find artifacts/e2e -name 'us-settings.png' -mmin -30
-
-# 需要看时间/大小挑一个时
-find artifacts/e2e -name 'us-settings.png' -mmin -30 -exec ls -l {} +
+find artifacts/e2e -name 'us5-narrow.png' -mmin -30 -exec ls -l {} +
 ```
 
-**不要用 `ls -td artifacts/e2e/results-* | head -1` 认本次运行**：并发/中断的运行会留下只有
-`.playwright-artifacts-*` 的空目录，mtime 比你的结果还新，`head -1` 就指到它。
-`scripts/e2e/run.mjs` 也不打印 `DSH_E2E_RUN_ID`（只打印 URL 与 workspace），
-所以「本次」只能靠**截图文件名 + 写入时间**确认。
-
-真实目录长这样（所以必须 find，不能拼）：
-
-```text
-artifacts/e2e/results-1792497178919/watchlist-01-open-and-brow-c21cf-情-从空白到两只行情：价格、涨跌幅、走势、概览都是真的/us1-market.png
+```powershell
+Get-ChildItem artifacts/e2e/results-* -Filter us5-narrow.png -File -Recurse |
+  Sort-Object LastWriteTime -Descending | Select-Object LastWriteTime, FullName
 ```
 
-按绝对路径打开本次 PNG。若输出目录已被清理，在 HTML 报告中查看 `shot()` 保留的附件。
+用图像查看工具打开本次 PNG，逐项检查。
 
-看图时逐条核对：
-
-1. 新界面真的出现了，不是空壳/加载态/错误态。
+1. 页面确实处在本次要证明的成功、空态或受限状态。
 2. 没有被侧栏宽度裁掉，关键列/按钮在视口内（必要时 `toBeInViewport()`）。
 3. 没有和宿主 UI 重叠、没有被遮罩盖住、没有被 `position: fixed` 错位。
 4. 空态/错误态文案可读（如果这条故事覆盖它）。
@@ -235,58 +193,24 @@ artifacts/e2e/results-1792497178919/watchlist-01-open-and-brow-c21cf-情-从空�
 6. tab 与工作台窗口两份时，截的是你要证明的那一份。
 7. 截图时机在断言之后（状态已稳定），滚动位置是你要展示的那一段。
 
-交付截图时附本次文件或报告链接，注明故事与运行批次，先确认截图没有敏感内容。
+失败时先看同目录 `test-failed-1.png` 和 `error-context.md` 中的 Page snapshot，再对照请求、错误分类和当前选择。需要保留临时 HOME 与工作区时用 `DSH_E2E_KEEP=1`，避免保留含凭据的现场。用 `pnpm exec playwright show-report artifacts/e2e/html` 查看报告，有 trace 时用 `pnpm exec playwright show-trace <trace.zip>`。修复后只重跑相关文件，保留首次失败与复验结果。
 
-失败时：
+## 7. CI 与交付检查
 
-1. 看同目录的 `test-failed-1.png`。
-2. 读同目录的 `error-context.md`——里面的 **Page snapshot** 是当时页面的可访问树，用来改选择器最快。
-3. 改选择器/等待后重跑；给人看报告用 `pnpm exec playwright show-report artifacts/e2e/html`，trace 用 `pnpm exec playwright show-trace <.../trace.zip>`。
+[正式发布](../../../.github/workflows/release.yml) 的 latest 非演练任务要求同一提交完整通过 E2E。手动 `require_full` 也会启用严格检查。筛选套件、平台或标题的局部运行只能证明对应范围。
 
-**旧图陷阱**：`artifacts/e2e/foo.png` 这类固定路径的图不会因为这次失败而消失。用固定路径时先比对 mtime 与本次运行时间，否则你是在给上一次的运行背书。新故事一律用 `testInfo.outputPath()`。
+- **跳过**仅用于明确的前置条件。按 [policy.mjs](../../../scripts/e2e/policy.mjs) 核对相对 `e2e/` 的文件名、原因原文、平台、可选开关或凭据，部分规则还限定标题。已配置却跳过、缺少必需凭据、无原因、失败后跳过都要排查。矩阵 `needs` 缺失导致的整套缺席也会阻断完整验收。
+- **重试通过**仍算 flaky。严格模式要求所有任务都有有效报告，失败、非预期跳过和重试通过均为零。普通手动运行保留 Playwright 原始退出状态，另看摘要。对照 [reporter](../../../e2e/reporters/summary-reporter.ts) 和 [summary.mjs](../../../scripts/e2e/summary.mjs) 核对 `artifacts/e2e/summary.json` 的用例明细、尝试次数和错误。
+- 改探针或门禁时按改动选相关离线测试。只在本次生成了 summary 时复核单个任务，平台填实际的 `linux`、`macos` 或 `windows`，保留该次开关值。
 
-## 5. 固化
+```bash
+node --test scripts/e2e/upstream.test.mjs
+node --test scripts/release/e2e-policy.test.mjs
+E2E_REQUIRE_FULL=true E2E_PLATFORM=linux node scripts/e2e/summary.mjs
+```
 
-- 在 `e2e/<dir>/README.md` 的表格里加一行：故事、用户轨迹、关键断言 + 截图名。
-  临时写来验证一次的故事删掉即可，不必进 README/CI；要留下的回归故事才做这一步。
-- 新目录要进 CI：在 [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml) 的 `SUITES`
-  里登记 `path`（每个含 `*.spec.ts` 的套件目录一条）。套件 id 由 `path` 推导
-  （去掉 `e2e/`、`/` 换成 `-`），不要再登记简称或把多个目录合成一个套件。`plan`
-  job 会拿磁盘目录对账，漏登记直接 `exit 1`。手动触发时 `suites` 填 `all`、分组名
-  （`packages`、`integrations` 等）或具体套件 id；整组会送进矩阵并行。
-- 截图只进 `artifacts/`（已 gitignore）：不要提交大图，也不要写 `e2e/<dir>/screenshots/`
-  —— 它同样在 gitignore 里，而且固定路径会在每次运行后改写工作区、让旧图看起来像这次的证据。
-  `shot()` 会额外把 PNG 附到报告。把本次截图的路径贴进报告。
-- 纯逻辑/边界情况仍归 `tests/` 的 vitest；e2e 只留「用户在真实页面上走一遍」的故事。
+### 完成前确认
 
-## 常见错误
-
-| 做法 | 后果 / 正确做法 |
-|---|---|
-| 跑完只看终端绿 | 界面可能空白/错位。必须打开本次 PNG。 |
-| `page.screenshot({ path: 'foo.png' })` | 落在 cwd，且下次失败还留着旧图。用 `testInfo.outputPath()`。 |
-| 往 `e2e/<dir>/screenshots/` 写图 | 每次运行都改写工作区，旧图还会被当成这次证据。用 `testInfo.outputPath()` / 套件 `shot()`。 |
-| 新目录只写 spec、不登记 CI | `plan` job 扫描所有 spec，核对是否落在已登记 `path` 下，直接 `exit 1`；同时补 `e2e/README.md` 的索引。 |
-| 跨套件动作又复制一份到套件 `helpers.ts` | 两套选择器会漂移。共用动作进 `e2e/support/`，套件 helpers 只留本地动作。 |
-| 写死 `127.0.0.1:43120` 或 token | 每次启动都变。用 helpers 的 `appUrl()` / `DSH_E2E_URL`。 |
-| 只跑 `e2e:run` 就说改好了 | DSH 加载 `lib/`；先重建改过的包，或用 `pnpm run e2e` 并指定故事路径。 |
-| 改完 `src/` 没重启 host 半 | host 改动必须重启 `dsh`；浏览器半才刷新页面。 |
-| 用文案精确匹配双语界面 | 语言可能被上一个故事改过；用 `/中文|English/`，切语言处用 `exact: true`。 |
-| 用 `tbody tr` 第 N 行 | 排序/虚拟化会变；用 `data-row-index` / 内容过滤 / 稳定 testid。 |
-| 干净 profile 首进投资不关 Welcome | 遮罩会吃掉导航点击；`openChart` 默认会抑制引导，故事中途 reload 后再调 `dismissStartupGates`（`e2e/support/gates.ts`）。**测引导本身**才用 `openChart(page, { suppressOnboarding: false })` + `dismissHostGates`。 |
-| 截图放在断言之前 | 拍到 loading/半截状态；先断言，再截图。 |
-| 新插件只写 spec | `scripts/e2e/run.mjs` 没注册它，页面里根本没有入口。 |
-| 两个 e2e 并行 | 共用 profile/工作区，互相清状态。串行跑。 |
-
-## 完成前自检
-
-- [ ] 故事有用户轨迹，断言是**文本/角色/计数**，不是「元素存在」。
-- [ ] 选择器来自 `data-testid` 或稳定 role，不是生成类名/`nth-child`。
-- [ ] 用隔离运行跑过（或说明了为何用已知 URL 的快循环）。
-- [ ] 打开了**本次** `results-<RUN_ID>` 下的 PNG，并逐条核对了上面的 7 项。
-- [ ] 失败现场（`error-context.md`）看过；没有把旧图当证据。
-- [ ] `e2e/<dir>/README.md` 故事表已更新；新目录已在 `e2e/README.md` 与 CI 的 `SUITES` 登记。
-- [ ] 跨套件动作放进了 `e2e/support/` 对应模块，套件 `helpers.ts` 没有复制一份。
-- [ ] 截图全部走 `testInfo.outputPath()` / `shot()`，没有写进 `e2e/**/screenshots/`。
-- [ ] 没有留下临时 spec、硬编码 URL、被改脏的 `settings.json`/`watchlist.json`。
-- [ ] 需要 Token 的故事用本地 `.env` 跑过；验证隐藏分支时用 `DSH_E2E_DISABLE_DOTENV=1`，没有把 Token 值写进截图/断言/日志。
+- [ ] 回归故事已更新套件 README，新增或迁移的目录已核对索引、CI、运行器和唯一覆盖。纯逻辑边界留给单测。
+- [ ] 说明跑过的文件、平台、实际数据来源、是否使用替身、受限或重试，以及哪些结果仍未验证。
+- [ ] 界面改动已查看本次截图，附路径或报告链接；已检查敏感内容，未提交临时 spec、截图或本机状态。
