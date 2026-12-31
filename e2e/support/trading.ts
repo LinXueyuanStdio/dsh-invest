@@ -667,6 +667,8 @@ export async function openStrategyList(page: Page): Promise<void> {
     if (await back.isVisible().catch(() => false)) {
       await back.click({ timeout: 2_000 }).catch(() => undefined);
     } else {
+      // 宽档竖栏自动收起后 nav 按钮在屏外；先滑出来再点，否则这次点击被静默吞掉。
+      await ensureRailNav(page);
       await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8_000 }).catch(() => undefined);
     }
   }
