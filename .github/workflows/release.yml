@@ -73,7 +73,7 @@ jobs:
       (needs.e2e.result == 'success' ||
        (needs.e2e.result == 'skipped' && (inputs.dry_run || inputs.channel == 'next')))
     permissions:
-      contents: write
+      contents: read
       id-token: write
     runs-on: ubuntu-latest
     # 66 个包的 check:all 在 runner 上要 ~20 分钟,后面还有 pack + verify-installed +
@@ -133,7 +133,7 @@ jobs:
           echo "tag v${want} 与 package.json 一致，继续。"
 
       # 打包前校验手写的 `.github/release-notes/v<版本>.md`。
-      # 安装命令、包清单与完整变更链接由 render 追加。
+      # 安装命令、包清单与完整变更链接由 render 追加;正文留给 finalize 渲染。
       # 演练也跑这一步:第一次 dry_run 就该暴露「说明还没写」。
       - name: 校验发布说明
         if: ${{ inputs.channel == 'latest' && inputs.only == '' }}
@@ -142,7 +142,6 @@ jobs:
           tag="${{ inputs.tag }}"
           if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
           node scripts/release/notes.mjs check --tag "$tag"
-          node scripts/release/notes.mjs render --tag "$tag" --out .tmp/release-notes.md
 
       # 一次发布 = workspace 全部可发布的包(核心 + 命令行 + 首页 + 引擎 + 自选 + 资产 + 各个 provider + 开箱装组合包)。
       # 顺序不是人记的:`pnpm run release:order`(已经跑在 check:all 里)按**安装边**
@@ -169,6 +168,24 @@ jobs:
       # npmmirror 上不存在,用镜像的用户根本装不上。
       - name: 镜像装一遍(pnpm + 供应链校验)
         run: node scripts/release.mjs verify-mirror --channel "${{ inputs.channel }}"
+
+      # 建 Release 与镜像同步在下面的 finalize job 里:它们在 npm 发布之后才该发生,
+      # 也必须在失败后能单独重跑(见 finalize 的说明)。打包目录是那两步的唯一依据,
+      # 用 artifact 带过去;同步只认这份目录,不重新构建。
+      #
+      # 在发布到 npm **之前**上传:上传失败要赶在新版本出现之前暴露;否则 npm 已经发布、
+      # finalize 却拿不到目录,重跑 publish 又会因内容不同失败。
+      - name: 保存打包目录供发布后步骤使用
+        if: ${{ !inputs.dry_run }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-pack-${{ inputs.channel }}
+          path: dist/npm/${{ inputs.channel }}
+          if-no-files-found: error
+          # 整个 run 重跑时同名的旧 artifact 先删掉,而不是让上传失败。
+          overwrite: true
+          # 发布后步骤通常几分钟内重跑;留几天足够,不必长期占 artifact 额度。
+          retention-days: 7
 
       # 上传只认 `dist/npm/` 里那些字节:pack 之后 checkout 再怎么变都不影响发出去的东西。
       #
@@ -201,22 +218,83 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      # npmmirror 的版本清单是按需同步的：新版本发到 npmjs 后不会自动进镜像。
-      # 2026-12-17 的 chinamoney@0.5.5 就一直没同步，用镜像装 workbench@1.0.3 的
-      # pnpm 在依赖边上报 ERR_PNPM_NO_MATCHING_VERSION。发完必须自己触发镜像同步，
-      # 并等普通清单里真的出现——否则「国内用户能否装上新版本」只能等 e2e 隔天发现。
-      - name: 触发国内镜像同步
-        if: ${{ !inputs.dry_run }}
-        run: node scripts/release.mjs sync-mirror --channel "${{ inputs.channel }}"
+  # 发布后收尾:建 GitHub Release 与触发国内镜像同步。
+  #
+  # 为什么不并回 publish:这两步都在 npm 已经发布之后;留在 publish 里的话,镜像同步
+  # 失败后重跑整个 job 会先重做 check:all 与打包 —— 而 pnpm pack 改写 workspace
+  # 依赖后的 package.json 键顺序不稳定,重新打包的 tarball 必然和已发布的内容不同,
+  # publish 的完整性校验会直接失败,镜像同步根本轮不到重试。拆出来后重跑只重跑本 job。
+  # 打包目录由 publish 上传 artifact 带过来,同步只认那份目录,不重新构建。
+  #
+  # GitHub Release 放在镜像同步之前:npm 已经发布成功就该有 Release,镜像同步超时
+  # 不该把它跳过。
+  finalize:
+    needs: publish
+    if: >-
+      !cancelled() &&
+      needs.publish.result == 'success' &&
+      !inputs.dry_run
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    # 镜像同步最多重试两次,每次最长 15 分钟(脚本自身的超时),再加 Release 的时间。
+    timeout-minutes: 40
+    steps:
+      # fetch-depth: 0 —— 发布说明的「完整变更」要指向上一个 tag,得先有那些 tag。
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
 
-      # 演练不建 Release：dry_run 第一次跑就建出来，会留下一个指向旧提交、
-      # notes 还重复的 release（v0.4.0 真发前就踩过）。
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+
+      - name: 取回打包目录
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-pack-${{ inputs.channel }}
+          path: dist/npm/${{ inputs.channel }}
+
+      # 发布说明在 publish 的「校验发布说明」里已经核对过;这里只为建 Release 重新渲染
+      # 同一份正文(文件不跨 job 传递)。
+      - name: 渲染发布说明
+        if: ${{ inputs.channel == 'latest' && inputs.only == '' }}
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag }}"
+          if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
+          node scripts/release/notes.mjs render --tag "$tag" --out .tmp/release-notes.md
+
+      # 演练不建 Release:dry_run 第一次跑就建出来,会留下一个指向旧提交、
+      # notes 还重复的 release(v0.4.0 真发前就踩过)。
       #
-      # 正文只认「校验发布说明」那一步渲染出的文件。本仓库直接往 main 提交、
+      # 正文只认「校验发布说明」那一步核对过的文件。本仓库直接往 main 提交、
       # 不靠 PR,GitHub 的自动 notes 在这里只会生成一行 Full Changelog。
       - name: 建 GitHub Release
-        if: ${{ inputs.channel == 'latest' && !inputs.dry_run && inputs.only == '' }}
+        if: ${{ inputs.channel == 'latest' && inputs.only == '' }}
         uses: softprops/action-gh-release@v3.1.0
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           body_path: .tmp/release-notes.md
+
+      # npmmirror 的版本清单是按需同步的:新版本发到 npmjs 后不会自动进镜像。
+      # 2026-12-17 的 chinamoney@0.5.5 就一直没同步,用镜像装 workbench@1.0.3
+      # 的 pnpm 在依赖边上报 ERR_PNPM_NO_MATCHING_VERSION。发完必须自己触发镜像同步,
+      # 并等普通清单里真的出现——否则「国内用户能否装上新版本」只能等 e2e 隔天发现。
+      #
+      # 上游偶尔会把同步任务标成成功、普通清单却迟迟不出现新版本(v0.22.0 就这样卡了
+      # 15 分钟);超时后隔一会儿再重试一次,通常就能补齐。仍是失败就让 run 保持红色,
+      # 这时重跑 finalize 即可,不会重做已发布的内容。
+      - name: 触发国内镜像同步
+        run: |
+          set -euo pipefail
+          for attempt in 1 2; do
+            if node scripts/release.mjs sync-mirror --channel "${{ inputs.channel }}"; then
+              exit 0
+            fi
+            if [ "$attempt" = 2 ]; then
+              exit 1
+            fi
+            echo "::warning::镜像同步第 ${attempt} 次失败,60 秒后重试"
+            sleep 60
+          done

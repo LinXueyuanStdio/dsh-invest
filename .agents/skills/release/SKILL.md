@@ -87,7 +87,7 @@ gh workflow run release.yml --ref "$tag" -f channel=latest -f dry_run=true
 gh run list --workflow release.yml --event workflow_dispatch --limit 5 --json databaseId,headSha,headBranch,status,conclusion
 ```
 
-核对 SHA、ref、时间和触发人后，用 `gh run watch <run-id> --exit-status` 跟到结束。演练通过且已授权正式发布时，用相同 ref 和输入把 `dry_run` 改为 `false` 再执行。工作流从 `secrets.NPM_TOKEN` 取认证，真正上传后同步镜像，仅整批 latest 创建 GitHub Release。
+核对 SHA、ref、时间和触发人后，用 `gh run watch <run-id> --exit-status` 跟到结束。演练通过且已授权正式发布时，用相同 ref 和输入把 `dry_run` 改为 `false` 再执行。工作流从 `secrets.NPM_TOKEN` 取认证，真正上传后由独立的 finalize job 同步镜像，并仅对整批 latest 创建 GitHub Release；finalize 失败时用 `gh run rerun <run-id> --failed` 只重跑它，不重新构建已发布内容。
 
 若明确要求本机发布，使用已验证的同一目录执行 `node scripts/release.mjs publish --channel "$channel"`，成功后执行 `node scripts/release.mjs sync-mirror --channel "$channel"`。不要另行 `pnpm publish` 重打包，也不要让本机和 CI 重复上传。需要 GitHub Release 时另用已渲染的说明。
 
