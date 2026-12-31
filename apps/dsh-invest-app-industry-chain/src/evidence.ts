@@ -27,7 +27,7 @@ function details(profile: ProfileDocument) {
 }
 
 // 详情只在用户点开后读取，避免对成百上千家企业扇出请求。
-export function evidenceDataset(market: Market, reads: InvestReadsService): DatasetProvider {
+export function evidenceDataset(market: Pick<Market, 'catalog'>, reads: Pick<InvestReadsService, 'detail'>): DatasetProvider {
   return {
     id: 'industry:evidence',
     plugin: 'dsh-invest-app-industry-chain',

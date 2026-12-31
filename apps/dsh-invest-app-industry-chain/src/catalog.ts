@@ -151,7 +151,7 @@ export function discover(market: Market, chain: Chain): Universe {
 }
 
 // 行业指数按日更新。独立于本地检索订阅，网络超时不阻塞目录。
-export function basketDataset(market: Market, reads: InvestReadsService): DatasetProvider {
+export function basketDataset(market: Market, reads: Pick<InvestReadsService, 'dataset'>): DatasetProvider {
   return {
     id: 'industry:constituents',
     plugin: 'dsh-invest-app-industry-chain',

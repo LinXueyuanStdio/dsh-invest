@@ -27,7 +27,7 @@ export type {
   InvestActionInfo, InvestAlertEvent, InvestAlertEventType, InvestAlertStream,
   InvestAlertStreamHandle, InvestAlertStreamKey, InvestBarPage, InvestDetailsCatalog,
   InvestErrorCode, InvestExchanges, InvestHandlerExtras, InvestHostCtx, InvestLakeVenues,
-  InvestLogger, InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent,
+  InvestLogger, InvestMarketCatalog, InvestMarketSeam, InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent,
   InvestMarketWatchHandle, InvestMarketWatchRead, InvestMarketWatchSubject, InvestOutboxService,
   InvestReadDetailQuery, InvestReadDetailSection, InvestReadOptions, InvestReadResult,
   InvestReadSubject, InvestReadsService, InvestRuntime, InvestScheduleService, InvestSeam,

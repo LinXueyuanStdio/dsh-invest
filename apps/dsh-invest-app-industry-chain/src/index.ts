@@ -79,9 +79,9 @@ interface Context {
 export function apply(ctx: Context) {
   let current: Market | undefined;
   ctx.inject(['invest', 'investMarket'], (runtime) => {
-    const invest = runtime.get('invest') as InvestSeam | undefined;
+    const invest = runtime.get('invest') as Pick<InvestSeam, 'provideDataset'> | undefined;
     const market = runtime.get('investMarket') as Market | undefined;
-    if (market?.catalog && invest?.provideDataset) {
+    if (typeof market?.catalog === 'function' && typeof invest?.provideDataset === 'function') {
       const off = invest.provideDataset(catalogDataset(market));
       current = market;
       return () => {
@@ -90,17 +90,20 @@ export function apply(ctx: Context) {
       };
     }
   });
-  for (const dataset of [basketDataset, evidenceDataset]) {
+  // 成分只读 dataset，主营与公告只读 detail。分别挂载，缺一项不影响另一项和本地目录。
+  for (const [method, dataset] of [['dataset', basketDataset], ['detail', evidenceDataset]] as const) {
     ctx.inject(['invest', 'investMarket', 'investReads'], (runtime) => {
-      const invest = runtime.get('invest') as InvestSeam | undefined;
+      const invest = runtime.get('invest') as Pick<InvestSeam, 'provideDataset'> | undefined;
       const market = runtime.get('investMarket') as Market | undefined;
-      const reads = runtime.get('investReads') as InvestReadsService | undefined;
-      if (market?.catalog && reads && invest?.provideDataset) return invest.provideDataset(dataset(market, reads));
+      const reads = runtime.get('investReads') as Pick<InvestReadsService, 'dataset' | 'detail'> | undefined;
+      if (typeof market?.catalog !== 'function' || typeof invest?.provideDataset !== 'function') return;
+      if (typeof reads?.[method] !== 'function') return;
+      return invest.provideDataset(dataset(market, reads));
     });
   }
   ctx.inject(['invest'], (runtime) => {
-    const invest = runtime.get('invest') as InvestSeam | undefined;
-    if (!invest?.provideScene || !invest.provideSceneBinding) return;
+    const invest = runtime.get('invest') as Pick<InvestSeam, 'provideScene' | 'provideSceneBinding'> | undefined;
+    if (typeof invest?.provideScene !== 'function' || typeof invest.provideSceneBinding !== 'function') return;
     const stops: (() => void)[] = [];
     const dispose = () => {
       for (const stop of stops.splice(0).reverse()) stop();

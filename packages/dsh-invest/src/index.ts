@@ -521,6 +521,8 @@ export type {
   VenueId, MarketFamily, ContractSpec, InstrumentRef, SeriesKey, MarketKey,
 } from './shared/invest/index.ts';
 export type { InvestRuntime, InvestSeam, InvestStats, VenueHandle, InvestHostCtx } from './host/invest/runtime.ts';
+/** ctx.investMarket 的只读服务，目录可能晚于服务就绪。 */
+export type { InvestMarketCatalog, InvestMarketSeam } from './host/invest/index.ts';
 export type {
   InvestLogger,
   LoggerHolderLike,

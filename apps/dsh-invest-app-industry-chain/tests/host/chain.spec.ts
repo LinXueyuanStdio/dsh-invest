@@ -105,6 +105,48 @@ describe('产品图谱', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 });
+it('目录独立挂载，取数服务增减时只注册可读取的业务', () => {
+  const active = new Set<string>();
+  const services: Record<string, unknown> = {
+    invest: {
+      provideDataset({ id }: { id: string }) {
+        expect(active.has(id)).toBe(false);
+        active.add(id);
+        return () => active.delete(id);
+      },
+    },
+    investMarket: { catalog: () => undefined },
+  };
+  const register: Array<() => void | (() => void)> = [];
+  const local: Array<() => void> = [];
+  apply({
+    inject(deps, cb) {
+      const mount = () => cb({ get: (key) => services[key] });
+      if (deps.includes('investReads')) register.push(mount);
+      else if (deps.every((key) => key in services)) {
+        const off = mount();
+        if (off) local.push(off);
+      }
+    },
+  });
+  const catalog = 'industry:instruments';
+  expect([...active]).toEqual([catalog]);
+  for (const [reads, expected] of [
+    [{ dataset: vi.fn(), detail: true }, ['industry:constituents']],
+    [{ detail: vi.fn() }, ['industry:evidence']],
+    [{}, []],
+    [{ dataset: vi.fn(), detail: vi.fn() }, ['industry:constituents', 'industry:evidence']],
+  ] as const) {
+    services.investReads = reads;
+    const stops = register.map((mount) => mount());
+    expect(active).toEqual(new Set([catalog, ...expected]));
+    for (const stop of stops.reverse()) stop?.();
+    expect([...active]).toEqual([catalog]);
+  }
+  for (const stop of local) stop();
+  expect(active.size).toBe(0);
+});
+
 it('同代码不同市场精确匹配，优先交易所；不会把浏览器参数当成 SQL', async () => {
   const search = vi.fn(() => ({
     revision: 2,

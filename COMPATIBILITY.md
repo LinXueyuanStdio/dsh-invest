@@ -19,6 +19,9 @@
   读取涨跌配色，`getSnapshot()` 返回引用稳定的 `{ scheme, up, down }`，
   `subscribe(notify)` 返回退订函数。旧核心缺少服务时观察页面根元素的
   `data-dsh-invest-color-scheme` 标记。已有应用仍可使用原客户端导出。
+- 产业链 host 通过 `investMarket.catalog()` 读取目录。目录可以晚到，
+  指数成分另需 `investReads.dataset`，主营与公告另需 `investReads.detail`。
+  取数服务卸载时，两项业务分别撤销，目录与场景继续可用。
 - 「世界」和「产业链」支持 `>=0.17.0 <0.23.0 || ^1.0.0`，其余现有插件保留
   `^0.22.0 || ^1.0.0`。组件有自己的依赖，核心范围不保证数据源已安装。
 - 整批 latest 发布对比上一个正式核心 tag，跳过目录与内联配色模块均未变且没有其他包依赖的独立应用。

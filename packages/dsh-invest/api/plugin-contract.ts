@@ -3,7 +3,7 @@
  * 这里的调用形状独立于实现，不能从待验证的方法反推 Parameters / ReturnType。
  */
 import type { ReactNode } from 'react';
-import type { ActionRegistry, InvestReadsService, InvestSeam, VenueManifest } from 'dsh-invest';
+import type { ActionRegistry, InvestMarketSeam, InvestReadsService, InvestSeam, VenueManifest } from 'dsh-invest';
 import type { InvestWorkbenchServiceLike } from 'dsh-invest/client/service';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
 
@@ -92,6 +92,18 @@ actions.register satisfies (action: {
   name: string; side: 'client' | 'host'; title: string; args: Record<string, unknown>;
   idempotency: 'pure' | 'mutable'; run: (args: unknown) => Promise<unknown>;
 }) => Off;
+// 产业链按市场与标的查询目录。服务及目录可先后到达。
+declare const market: InvestMarketSeam;
+market.venues satisfies () => readonly { id: string }[];
+market.catalog! satisfies () => undefined | {
+  search: (query: {
+    q: string; market?: string; classes?: readonly 'equity'[]; venues?: readonly string[];
+    tickers?: readonly string[]; alternatives?: readonly string[]; industryCode?: string; limit?: number; cursor?: string;
+  }) => {
+    rows: readonly { venue: string; ticker: string; market?: string }[];
+    revision: number; staleSlots: readonly string[]; nextCursor?: string;
+  };
+};
 declare const reads: InvestReadsService;
 type Result = { ok: true; data: unknown; asOf?: number; stale?: boolean }
   | { ok: false; code: string; message: string; retryable?: boolean };
