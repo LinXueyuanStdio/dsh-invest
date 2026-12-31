@@ -541,10 +541,22 @@ test.describe('US-2 首页发现卡片', () => {
      */
     const cardShot = testInfo.outputPath('us2-data-center-card.png');
     const box = await card.boundingBox();
-    if (box !== null) {
+    const viewport = page.viewportSize();
+    if (box !== null && viewport !== null) {
+      // 卡片可能在视口底部还差一行（轮询只要求 >90% 可见），clip 越出视口会直接抛错；
+      // 取卡片与视口的交集，截到完整可见的那部分。
+      const left = Math.max(0, box.x);
+      const top = Math.max(0, box.y);
+      const clip = {
+        x: left,
+        y: top,
+        width: Math.min(box.width, viewport.width - left),
+        height: Math.min(box.height, viewport.height - top),
+      };
+      if (clip.width <= 0 || clip.height <= 0) throw new Error('数据中心卡不在视口内，无法截图');
       await page.screenshot({
         path: cardShot,
-        clip: { x: box.x, y: box.y, width: box.width, height: box.height },
+        clip,
       });
       await testInfo.attach('us2-data-center-card', { path: cardShot, contentType: 'image/png' });
     }
