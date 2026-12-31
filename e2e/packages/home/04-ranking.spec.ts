@@ -84,6 +84,31 @@ async function loadAll(
 }
 
 test.describe('US-4 热榜', () => {
+  test('人气榜仅有代码和名次时仍能请求对应的详情行情', async ({ page }, testInfo) => {
+    await routeDataset(page, id => id === 'home:ranking:dsh-invest-home.ths-hot'
+      ? { items: [{ rank: 1, ticker: '601360', rankChange: 0 }] }
+      : undefined);
+    const { ranking } = await openRanking(page);
+    await ranking.getByRole('tab', { name: /A股|A-shares/ }).first().click();
+    const panel = ranking.locator('.dsh-invest-home-ranking-catpanel:not([hidden])');
+    await panel.locator('.dsh-invest-home-ranking-chip').filter({ hasText: /人气|Popular/ }).first().click();
+    const row = panel.locator('button.dsh-invest-home-ranking-row').filter({ hasText: '601360' });
+    await expect(row).toBeVisible();
+    const history = page.waitForRequest(request => {
+      const url = new URL(request.url());
+      return url.pathname.endsWith('/dsh-invest/router/history')
+        && url.searchParams.get('venue') === 'tencent'
+        && url.searchParams.get('ticker')?.toLowerCase() === 'sh601360';
+    }, { timeout: 30_000 });
+    await Promise.all([history, row.click()]);
+    const detail = page.locator('[data-testid="instrument-detail-page"][data-variant="page"]').last();
+    await expect(detail.getByTestId('instrument-detail-identity')).toContainText('601360');
+    await expect(detail.getByTestId('instrument-detail-chart')).toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
+    // ready 时数据已到，画布的首屏绘制动画还在进行。
+    await page.waitForTimeout(800);
+    await detail.screenshot({ path: testInfo.outputPath('ranking-code-detail.png') });
+  });
+
   test('人气榜真实订阅出数或在上游受限时允许重试', async ({ page }, testInfo) => {
     const { ranking } = await openRanking(page);
     await ranking.getByRole('tab', { name: /A股|A-shares/ }).first().click();
@@ -164,7 +189,7 @@ test.describe('US-4 热榜', () => {
     const stockName = (await stockRow.locator('.dsh-invest-home-ranking-name').first().textContent())?.trim() ?? '';
     expect(stockName).toBe('贵州茅台');
     await stockRow.click();
-    const instrument = page.locator('[data-testid="instrument-detail-dialog"]').first();
+    const instrument = page.locator('[data-testid="instrument-detail-page"][data-variant="page"]').last();
     await expect(instrument).toBeVisible({ timeout: 20_000 });
     await expect(instrument.locator('[data-testid="instrument-detail-identity"]').first())
       .toContainText(stockName, { timeout: 20_000 });

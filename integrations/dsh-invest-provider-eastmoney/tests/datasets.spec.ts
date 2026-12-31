@@ -11,6 +11,7 @@ import { fundHistory, fundSummary, latestFundNav, limitRows, limitStatistics } f
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { popularityItemsOf } from '../src/host/rankings.ts';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
   distributionOf,
@@ -2577,21 +2578,28 @@ describe('eastmoney:hot-rank', () => {
     };
     expect(payload.count).toBe(2);
     expect(payload.enriched).toBe(true);
-    expect(payload.rows[0]).toMatchObject({ ticker: '002242', name: '九阳股份', rank: 1, rankChange: 2, price: 12.3 });
+    expect(payload.rows[0]).toMatchObject({ ticker: '002242', market: 'sz', name: '九阳股份', rank: 1, rankChange: 2, price: 12.3 });
     expect(urls.some((url) => url.includes('getAllCurrentList'))).toBe(true);
   });
 
-  it('补全失败只降级成「没有名称」，排名照给', async () => {
-    const { port } = fakePort((url) => {
+  it('补全失败时首页人气榜仍保留沪深京交易所和名次', async () => {
+    const { port, urls } = fakePort((url) => {
       if (url.includes('ulist.np')) return { status: 500, body: {} };
-      return { body: HOT_RANK_BODY };
+      return { body: { code: 0, data: [
+        { sc: 'SH601360', rk: 1, hisRc: 0 },
+        { sc: 'SZ000938', rk: 2, hisRc: 1 },
+        { sc: 'bj920001', rk: 3 },
+        { sc: '601360', rk: 4 },
+      ] } };
     });
-    const payload = await read(providerOf(HOT_RANK_DATASET), {}, port) as {
-      enriched: boolean; rows: Array<{ ticker: string; name?: string }>;
-    };
-    expect(payload.enriched).toBe(false);
-    expect(payload.rows).toHaveLength(2);
-    expect(payload.rows[0]?.name).toBeUndefined();
+    const payload = await read(providerOf(HOT_RANK_DATASET), {}, port);
+    expect(payload).toMatchObject({ enriched: false, count: 3 });
+    expect(popularityItemsOf(payload).items).toEqual([
+      { ticker: '601360', market: 'sh', rank: 1, rankChange: 0 },
+      { ticker: '000938', market: 'sz', rank: 2, rankChange: 1 },
+      { ticker: '920001', market: 'bj', rank: 3 },
+    ]);
+    expect(urls.some(url => url.includes('secids=1.601360,0.000938,0.920001'))).toBe(true);
   });
 
   it('data 不是行集合 / 返回错误码都抛', async () => {

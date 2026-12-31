@@ -28,7 +28,7 @@ export interface HotRow {
   /** 连板/人气标签(如「2天1板」「持续上榜」)。 */
   readonly tag?: string;
   /** 交易所;有它时标的详情不必按代码段猜。 */
-  readonly market?: 'sh' | 'sz';
+  readonly market?: 'sh' | 'sz' | 'bj';
   /** 行创建时算好的结构化目标;点行时不再从 ticker 恢复。 */
   readonly target?: HomeOpenTarget;
 }
@@ -77,7 +77,8 @@ export function parseHot(value: unknown): HotRow[] {
     const concepts = Array.isArray(record['concepts'])
       ? record['concepts'].filter((one): one is string => typeof one === 'string' && one !== '')
       : [];
-    const market = record['market'] === 'sh' || record['market'] === 'sz' ? record['market'] : undefined;
+    const market = record['market'] === 'sh' || record['market'] === 'sz' || record['market'] === 'bj'
+      ? record['market'] : undefined;
     const target = aShareInstrumentOf(record['ticker'], market);
     rows.push({
       ticker: record['ticker'],

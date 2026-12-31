@@ -2391,11 +2391,20 @@ function parseIpo(raw: readonly Record<string, unknown>[], from: string, limit: 
   return { from, count: rows.length, rows: rows.slice(0, limit) };
 }
 
-/** 人气榜里的 `SH600519` → `600519`（只认带前缀的 6 位码）。 */
-function hotRankTickerOf(value: unknown): string | undefined {
-  const text = textOf(value);
-  const match = text === undefined ? null : /^(?:SH|SZ|BJ)(\d{6})$/.exec(text.toUpperCase());
-  return match?.[1];
+/** 交易所由人气榜原始代码给出，名称补全失败时详情页仍要用它定位行情。 */
+function hotRankRows(rows: readonly Record<string, unknown>[]): HotRankRow[] {
+  const out: HotRankRow[] = [];
+  for (const row of rows) {
+    const symbol = textOf(row['sc'])?.toLowerCase();
+    const market = symbol?.slice(0, 2);
+    const ticker = symbol?.slice(2);
+    const rank = numberOf(row['rk']);
+    if (market !== 'sh' && market !== 'sz' && market !== 'bj') continue;
+    if (ticker === undefined || !/^\d{6}$/.test(ticker) || rank === undefined) continue;
+    const rankChange = numberOf(row['hisRc']);
+    out.push({ ticker, market, rank, ...(rankChange === undefined ? {} : { rankChange }) });
+  }
+  return out.sort((left, right) => left.rank - right.rank);
 }
 
 /**
@@ -2404,21 +2413,16 @@ function hotRankTickerOf(value: unknown): string | undefined {
  * 人气榜本身只给代码与名次。补全失败（`push2` 被风控）时返回空表 —— 排名仍然是
  * 真实的，卡片只用不到名称，不该因此整张榜失败。
  * @param port - 出站面。
- * @param rows - 人气榜原始行。
+ * @param rows - 已解析的人气榜。
  * @returns 代码 → 名称/价格/涨跌幅。
  */
 async function hotRankNames(
   port: EgressPort,
-  rows: readonly Record<string, unknown>[],
+  rows: readonly HotRankRow[],
 ): Promise<ReadonlyMap<string, { name?: string; price?: number; changePct?: number }>> {
-  const codes = rows.map((row) => hotRankTickerOf(row['sc']))
-    .filter((code): code is string => code !== undefined);
   const empty = new Map<string, { name?: string; price?: number; changePct?: number }>();
-  if (codes.length === 0) return empty;
-  const secids = codes.map((ticker) => {
-    const market = ticker.startsWith('92') || /^[48]/.test(ticker) ? 0 : /^[569]/.test(ticker) ? 1 : 0;
-    return `${String(market)}.${ticker}`;
-  });
+  if (rows.length === 0) return empty;
+  const secids = rows.map(({ market, ticker }) => `${market === 'sh' ? 1 : 0}.${ticker}`);
   try {
     const body = await getUlist(port, `fltt=2&invt=2&fields=f12,f14,f2,f3&secids=${secids.join(',')}`, '东财人气榜补全');
     const map = new Map<string, { name?: string; price?: number; changePct?: number }>();
@@ -2438,31 +2442,6 @@ async function hotRankNames(
   } catch {
     return empty;
   }
-}
-
-/** 解析人气榜；名称/价格由调用方补全，补不上不影响排名。 */
-function parseHotRank(
-  rows: readonly Record<string, unknown>[],
-  names: ReadonlyMap<string, { name?: string; price?: number; changePct?: number }>,
-): HotRankPayload {
-  const out: HotRankRow[] = [];
-  for (const row of rows) {
-    const ticker = hotRankTickerOf(row['sc']);
-    const rank = numberOf(row['rk']);
-    if (ticker === undefined || rank === undefined) continue;
-    const rankChange = numberOf(row['hisRc']);
-    const meta = names.get(ticker);
-    out.push({
-      ticker,
-      rank,
-      ...(rankChange === undefined ? {} : { rankChange }),
-      ...(meta?.name === undefined ? {} : { name: meta.name }),
-      ...(meta?.price === undefined ? {} : { price: meta.price }),
-      ...(meta?.changePct === undefined ? {} : { changePct: meta.changePct }),
-    });
-  }
-  out.sort((left, right) => left.rank - right.rank);
-  return { count: out.length, rows: out, enriched: out.every((one) => one.name !== undefined) };
 }
 
 /** 四池一页的上限：一次就取全，`limit` 只截返回行数（计数要用全量算）。 */
@@ -4323,7 +4302,10 @@ function rankQuery(limit: number, sort: string, fs: string): string {
       if (rows === undefined) {
         throw new FeedError('upstream-error', '东财人气榜的 data 不是行集合，接口可能已变。');
       }
-      return parseHotRank(rows, await hotRankNames(ctx.port, rows));
+      const ranked = hotRankRows(rows);
+      const names = await hotRankNames(ctx.port, ranked);
+      const items = ranked.map(row => ({ ...row, ...names.get(row.ticker) }));
+      return { count: items.length, rows: items, enriched: items.every(row => row.name !== undefined) } satisfies HotRankPayload;
     },
   };
 

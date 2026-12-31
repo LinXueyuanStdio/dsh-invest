@@ -6,13 +6,14 @@ import { describe, expect, it } from 'vitest';
 import { aShareInstrumentOf, cryptoInstrumentOf } from '../../src/client/instrument-link.ts';
 
 describe('aShareInstrumentOf', () => {
-  it('上游 market 有就给腾讯 venue，没有就给裸代码让核心解析', () => {
+  it('人气榜优先采用交易所，旧快照缺字段时只识别已知 A 股号段', () => {
     expect(aShareInstrumentOf('600519', 'sh')).toEqual({ venue: 'tencent', ticker: 'sh600519' });
     expect(aShareInstrumentOf('000001', 'sz')).toEqual({ venue: 'tencent', ticker: 'sz000001' });
     expect(aShareInstrumentOf('920001', 'bj')).toEqual({ venue: 'tencent', ticker: 'bj920001' });
-    // 缺 market 时不按代码段猜交易所：交给核心的目录解析。
-    expect(aShareInstrumentOf('600519')).toEqual({ ticker: '600519' });
-    expect(aShareInstrumentOf('920001')).toEqual({ ticker: '920001' });
+    expect(aShareInstrumentOf('601360')).toEqual({ venue: 'tencent', ticker: 'sh601360' });
+    expect(aShareInstrumentOf('000938')).toEqual({ venue: 'tencent', ticker: 'sz000938' });
+    expect(aShareInstrumentOf('920001')).toEqual({ venue: 'tencent', ticker: 'bj920001' });
+    expect(aShareInstrumentOf('999999')).toBeUndefined();
   });
 
   it('不是 6 位代码时不猜', () => {

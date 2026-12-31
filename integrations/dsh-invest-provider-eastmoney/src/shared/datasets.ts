@@ -916,6 +916,7 @@ export const HOT_RANK_DATASET = 'eastmoney:hot-rank';
 /** 人气榜的一行。 */
 export interface HotRankRow {
   readonly ticker: string;
+  readonly market: 'sh' | 'sz' | 'bj';
   /** 名称与行情来自二次补全；补不上时不出现（排名仍然是真实的）。 */
   readonly name?: string;
   readonly price?: number;
