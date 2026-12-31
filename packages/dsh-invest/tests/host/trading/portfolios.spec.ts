@@ -47,6 +47,7 @@ describe('组合视图', () => {
     runtime = createTestRuntime({
       root,
       now: () => 1000,
+      instrumentName: ({ venue, ticker }) => venue === 'ccxt.okx' && ticker === 'ETH/USDT' ? 'Ethereum' : undefined,
       executorSessions: async () => [{
         executorSessionId: 'es-2',
         strategyId: 'pf1',
@@ -62,7 +63,42 @@ describe('组合视图', () => {
     await seed();
     const { portfolios } = await runtime.portfolioViews();
     const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
-    expect(strategy.positions.map((position) => position.instrument)).toEqual([{ venue: 'ccxt.okx', ticker: 'ETH/USDT' }]);
+    expect(strategy.positions.map((position) => position.instrument)).toEqual([{ venue: 'ccxt.okx', ticker: 'ETH/USDT', name: 'Ethereum' }]);
+  });
+
+  it('按持仓市场或账户默认市场查名称，目录故障不影响账本和其他持仓', async () => {
+    const executors = createExecutorRegistry();
+    executors.register({
+      id: 'live:test:stock', venue: 'test', marketType: 'stock', modes: ['live'],
+      place: async () => ({}),
+      snapshot: async () => ({
+        cash: 5,
+        positions: [
+          { venue: 'test', ticker: '603667' },
+          { venue: 'test', ticker: 'sh588950', market: 'etf' },
+          { venue: 'test', ticker: 'sh588320', market: 'etf' },
+        ].map((instrument) => ({ instrument, qty: 1, avgPrice: 10, markPrice: 11, notional: 11 })),
+      }),
+    });
+    runtime = createTestRuntime({
+      root, executors,
+      instrumentName({ venue, market, ticker }) {
+        if (ticker === 'sh588320') throw new Error('catalog unavailable');
+        if (venue !== 'test') return undefined;
+        if (market === 'stock' && ticker === '603667') return ' 五洲新春 ';
+        return market === 'etf' && ticker === 'sh588950' ? '示例基金' : undefined;
+      },
+    });
+    const acct = parseAccount({ id: 'l1', label: 'Live', executorId: 'live:test:stock', mode: 'live' });
+    if (!acct.ok) throw new Error(acct.message);
+    await runtime.accounts.create(acct.value, 0);
+    const { portfolios, failures } = await runtime.portfolioViews();
+    expect(failures).toEqual([]);
+    expect(portfolios[0]?.positions.map((position) => position.instrument)).toEqual(expect.arrayContaining([
+      { venue: 'test', ticker: '603667', name: '五洲新春' },
+      { venue: 'test', market: 'etf', ticker: 'sh588950', name: '示例基金' },
+      { venue: 'test', market: 'etf', ticker: 'sh588320' },
+    ]));
   });
 
   it('没有成交时两个切片都在，且都是空的', async () => {

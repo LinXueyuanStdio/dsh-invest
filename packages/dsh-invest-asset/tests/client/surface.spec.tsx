@@ -279,21 +279,32 @@ describe('挂载时的缓存', () => {
 });
 
 describe('持仓账目', () => {
-  it('点持仓标的把结构化目标交给核心详情入口', async () => {
+  it('持仓展示名称与代码，相同只显示一次，打开详情仍用原始标的', async () => {
     const onOpenInstrument = vi.fn();
     mounted = mount(createElement(AssetSurface, {
       localeSource: createLocaleSource(),
       settings: readySettings(),
       visible: true,
-      portfolios: fakeApi().api,
+      portfolios: fakeApi({
+        portfolios: [{
+          ...ACCOUNT_WIRE,
+          positions: [
+            { ...ACCOUNT_WIRE.positions[0], instrument: { venue: 'test', market: 'stock', ticker: '603667', name: '五洲新春' } },
+            { ...ACCOUNT_WIRE.positions[1], instrument: { venue: 'test', market: 'etf', ticker: 'sh588950', name: 'sh588950' } },
+          ],
+        }],
+        failures: [],
+      }).api,
       workspace: '/work/demo',
       onOpenInstrument,
     }));
     await settle();
     const button = mounted.query('.dsh-invest-asset-symbol-button') as HTMLElement | null;
-    expect(button).not.toBeNull();
+    expect(button?.textContent).toContain('五洲新春');
+    expect(button?.textContent).toContain('603667');
+    expect(mounted.queryAll('.dsh-invest-asset-symbol-button')[1]?.textContent).toBe('sh588950');
     await flush(() => { button?.click(); });
-    expect(onOpenInstrument).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTC/USDT' });
+    expect(onOpenInstrument).toHaveBeenCalledWith({ venue: 'test', market: 'stock', ticker: '603667' });
   });
 
   it('四列 + 副行保住数量、均价与现价,权重带百分数与条', async () => {
@@ -370,7 +381,10 @@ describe('持仓账目', () => {
             scope: { kind: 'account', accountId: 'live' },
             label: 'Test · Live',
             availableCash: 1234,
-            positions: [{ ...ACCOUNT_WIRE.positions[0], leverage: 10, margin: 600, marginMode: 'cross' }],
+            positions: [{
+              ...ACCOUNT_WIRE.positions[0], leverage: 10, margin: 600, marginMode: 'cross',
+              instrument: { ...ACCOUNT_WIRE.positions[0].instrument, name: 'Bitcoin' },
+            }],
             executor: {
               executorId: 'live:test:linear-usdt',
               pluginId: 'test',
@@ -389,6 +403,7 @@ describe('持仓账目', () => {
       await settle();
       const card = mounted.query('[data-executor-ui-slot="position"]') as HTMLElement | null;
       expect(card).not.toBeNull();
+      expect(card?.textContent).toContain('Bitcoin');
       expect(card?.textContent).toContain('10x');
       expect(card?.textContent).toContain('600.00');
       expect(card?.textContent).toContain('1,234.00');

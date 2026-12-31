@@ -60,6 +60,10 @@ describe('组合缓存', () => {
     window.localStorage.setItem(key, frame([null]));
     expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
 
+    const position = ACCOUNT_WIRE.positions[0];
+    window.localStorage.setItem(key, frame([{ ...position, instrument: { ...position.instrument, name: 123 } }]));
+    expect(readPortfolioCache(WORKSPACE)).toBeUndefined();
+
     // 缺一个数值字段:画出来就是 NaN 或失去稳定排序。
     window.localStorage.setItem(key, frame([{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1 }]));
     expect(readPortfolioCache(WORKSPACE)).toBeUndefined();

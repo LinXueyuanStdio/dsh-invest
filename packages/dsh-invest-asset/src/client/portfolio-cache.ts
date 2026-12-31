@@ -102,6 +102,7 @@ function instrumentOf(value: unknown): boolean {
   const row = value as Record<string, unknown>;
   if (typeof row['venue'] !== 'string' || row['venue'] === '') return false;
   if (typeof row['ticker'] !== 'string' || row['ticker'] === '') return false;
+  if (row['name'] !== undefined && typeof row['name'] !== 'string') return false;
   if (row['market'] !== undefined && typeof row['market'] !== 'string') return false;
   return true;
 }

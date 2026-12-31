@@ -25,7 +25,8 @@ export type PortfolioScope =
 
 /** 组合里的一行持仓。 */
 export interface PortfolioPosition extends Pick<HoldingView, 'leverage' | 'marginMode' | 'margin' | 'liquidationPrice'> {
-  readonly instrument: OrderInstrumentRef;
+  /** 目录名称只供展示，不参与交易标的身份比较。 */
+  readonly instrument: OrderInstrumentRef & { readonly name?: string };
   /** 有符号：负数是空头。 */
   readonly qty: number;
   /** 有符号成本；空头为负。 */

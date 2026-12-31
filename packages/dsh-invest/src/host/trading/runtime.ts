@@ -186,6 +186,8 @@ export interface TradingRuntimeOptions {
   readonly sampleIntervalMs?: number;
   /** 执行会话投影；组合、NAV 与账户持仓从它派生。 */
   readonly executorSessions?: () => Promise<readonly ExecutorProjection[]>;
+  /** 从本地目录读取组合持仓的展示名。 */
+  readonly instrumentName?: (instrument: OrderInstrumentRef) => string | undefined;
   /** 共享风控规则注册表；缺省时每个 runtime 自己建一个并注入内置规则。 */
   readonly riskRules?: RiskRuleRegistry;
   /** 出口 IP 探测用的出站面；缺省全局 `fetch`(测试可注入,生产由宿主按代理设置给)。 */
@@ -1026,7 +1028,25 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         venues: venueByInstrument,
       }));
       const portfolios = [...accountViews, ...strategyViews].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-      return { portfolios, failures };
+      const { instrumentName } = options;
+      if (instrumentName === undefined) return { portfolios, failures };
+      // 在估值和对账完成后补名称，不将目录字段写回账本或改变持仓的市场。
+      const named = portfolios.map((view) => ({
+        ...view,
+        positions: view.positions.map((position) => {
+          const { instrument } = position;
+          const market = instrument.market ?? view.executor?.marketType;
+          try {
+            const name = instrumentName(market === undefined ? instrument : { ...instrument, market })?.trim();
+            if (!name || name === instrument.ticker) return position;
+            return { ...position, instrument: { ...instrument, name } };
+          } catch {
+            // 目录不可用时仍交付完整的持仓和估值。
+            return position;
+          }
+        }),
+      }));
+      return { portfolios: named, failures };
     },
 
     watchChanges(listener) {

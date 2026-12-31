@@ -13,7 +13,7 @@
 
 import { useCallback, type ComponentType, type ReactElement } from 'react';
 import type { AccountView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
-import type { PositionCardUiProps } from 'dsh-invest-executor-ui';
+import { nameAndCodeIdentity, type PositionCardUiProps } from 'dsh-invest-executor-ui';
 import { resolveExecutorUi } from 'dsh-invest-executor-ui/registry';
 import type { AssetPortfolio } from '../types.ts';
 import { instrumentLabelOf } from '../format.ts';
@@ -216,11 +216,7 @@ function positionViewOf(row: AssetPositionRow, context: CardContext): PositionVi
   return {
     executorId: context.executor.executorId,
     accountId: context.account.accountId,
-    instrument: {
-      venue: row.instrument.venue,
-      ticker: row.instrument.ticker,
-      ...(row.instrument.market === undefined ? {} : { market: row.instrument.market }),
-    },
+    instrument: row.instrument,
     mode: context.executor.mode,
     qty: String(row.qty),
     avg: String(row.avgPrice),
@@ -232,6 +228,34 @@ function positionViewOf(row: AssetPositionRow, context: CardContext): PositionVi
     ...(row.margin === undefined ? {} : { margin: String(row.margin) }),
     ...(row.liquidationPrice === undefined ? {} : { liquidationPrice: String(row.liquidationPrice) }),
   };
+}
+
+/** 名称与代码共用一个详情入口，目录未命中时只显示代码。 */
+function PositionSymbol({ row, onOpenInstrument }: {
+  readonly row: AssetPositionRow;
+  readonly onOpenInstrument?: (target: AssetInstrumentTarget) => void;
+}): ReactElement {
+  const { name, code, title } = nameAndCodeIdentity(row.instrument);
+  const label = code === undefined ? name : (
+    <>
+      <span className="dsh-invest-asset-symbol-name">{name}</span>{' '}
+      <span className="dsh-invest-asset-symbol-code">{code}</span>
+    </>
+  );
+  const { target } = row;
+  if (onOpenInstrument === undefined || target === undefined) {
+    return <span className="dsh-invest-asset-symbol">{label}</span>;
+  }
+  return (
+    <button
+      type="button"
+      className="dsh-invest-asset-symbol dsh-invest-asset-symbol-button"
+      title={title}
+      onClick={() => { onOpenInstrument(target); }}
+    >
+      {label}
+    </button>
+  );
 }
 
 /** 四列持仓表(通用回退)。 */
@@ -257,18 +281,7 @@ function PositionTable(props: {
             <tr className="dsh-invest-asset-position" key={instrumentLabelOf(row.instrument)}>
               <td className="dsh-invest-asset-cell-symbol">
                 <span className="dsh-invest-asset-symbol-line">
-                  {onOpenInstrument === undefined ? (
-                    <span className="dsh-invest-asset-symbol">{row.instrument.ticker}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="dsh-invest-asset-symbol dsh-invest-asset-symbol-button"
-                      title={t('asset.col.instrument')}
-                      onClick={() => { if (row.target !== undefined) onOpenInstrument(row.target); }}
-                    >
-                      {row.instrument.ticker}
-                    </button>
-                  )}
+                  <PositionSymbol row={row} onOpenInstrument={onOpenInstrument} />
                   <span className={`dsh-invest-asset-side is-${row.side}`}>{sideOf(row, t)}</span>
                 </span>
                 <span className="dsh-invest-asset-position-meta">

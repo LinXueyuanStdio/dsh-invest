@@ -4465,6 +4465,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         wakeup: () => wakeupSink,
         executors: executorsForRoot(root),
         stores: tradingStoresFor(root),
+        instrumentName: (instrument) => catalogService?.get(instrument)?.row.name,
         riskRules,
         egress: () => egressForRoot(root),
         executorFailure: (executorId) => {
