@@ -100,17 +100,30 @@ function useMinute() {
   return now;
 }
 
+const landmarks: Record<typeof ZONES[number], string> = {
+  'Asia/Shanghai': 'M2 38h51M5 38V26h5v12m2 0 7-28 7 28m-7-35v35m-5-17h10m5 17V14l7-3v27m3 0V6l7 2 3 30m-9-7 7-18',
+  'Asia/Hong_Kong': 'M1 38h51M3 36V22h6v14m3 0V11h9v25m-9 0 9-13-9-12m0 12 9 13m-5-25V5m9 31V17l7-4v23m4-6 6-14v14zm8 0 5-2-5-9zm-10 2h18l-4 4H38z',
+  'Asia/Tokyo': 'M2 38h51M7 38v-8h13v8m-10-8v-7h8v7m-13-7 9-5 8 5zM14 18v-5m9 25q10-10 13-29 3 19 13 29m-21-8h16m-13-8h10M36 9V2m-9 36q9-10 18 0',
+  'Europe/London': 'M2 38h51M7 38V15h10v23M5 15l7-11 7 11zM12 4V1m-5 24h10m4 13V26l4-5 4 5v12m2 0V26h18v12m-14-8v5m5-5v5m5-5v5M9 20a3 3 0 1 0 6 0 3 3 0 1 0-6 0m3-2v2l2 1',
+  'America/New_York': 'M2 38h51M4 38V24h7v14m3 0V17h2v-5h2V8h4v4h2v5h2v21M20 8V2m0 17v15m9 4V20h6v18m3 0V11l8-4 3 31m-7-25v22',
+};
+
 export function Clocks({ clocks, t }: { clocks: Hours[]; t: Translate }) {
   const now = useMinute();
   return <div className="dsh-invest-market-world-clocks">
     {ZONES.map(zone => {
       const hours = clocks.find(item => item.timezone === zone);
-      const { time, open, minutes } = marketClock(now, zone, hours);
-      const duration = minutes ? t('world.duration', { hours: Math.floor(minutes / 60), minutes: minutes % 60 }) : '';
-      return <div key={zone} data-open={open}>
-        <span>{t('world.' + zone.split('/')[1])}</span><strong>{time}</strong>
-        <small>{open ? t('world.open') : open === undefined ? t('state.empty') :
-          minutes ? t('world.next', { duration }) : t('state.closed')}</small>
+      const { time, open, minutes, paused, breakNext } = marketClock(now, zone, hours);
+      const duration = minutes && t(minutes < 60 ? 'world.minutes' : 'world.duration',
+        { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+      const next = open ? breakNext ? 'world.pause' : 'world.closes' : paused ? 'world.resumes' : 'world.next';
+      return <div key={zone} data-open={open} data-paused={paused}>
+        <svg aria-hidden="true" viewBox="0 0 55 42" fill="none" stroke="currentColor" strokeWidth="1.3"
+          strokeLinejoin="round" strokeLinecap="round"><path d={landmarks[zone]} /></svg>
+        <span>{t('world.' + zone.split('/')[1])}</span>
+        <time>{time}</time>
+        <span>{open ? t('world.open') : paused ? t('world.paused') : open === false ? t('state.closed') : ''}</span>
+        <small>{duration ? t(next, { duration }) : open === undefined ? t('world.noHours') : '—'}</small>
       </div>;
     })}
   </div>;

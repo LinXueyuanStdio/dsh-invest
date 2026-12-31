@@ -62,20 +62,32 @@ export function More(props: MarketSurfaceProps & { mode: 'world' | 'stocks' | 'b
 
 export function WorldHeat(props: Props & { value: OverseasPayload }) {
   const { t, locale } = useLocale(props.localeSource);
+  const quotes = new Map(props.value.quotes.map(q => [q.id, q]));
   return <>
     <div className="dsh-invest-market-heat-world" data-full={!!props.full}>
-      {WORLD_GROUPS.map(region => <div key={region.id}>
-        <div className="dsh-invest-market-heat-heading">{t(region.titleKey)}</div>
-        {region.ids.map(id => {
-          const q = props.value.quotes.find(row => row.id === id);
-          const name = t(`quote.${id}`);
-          return <HeatCell key={id} name={name} value={q ? formatPct(q.changePct) : '—'} change={q?.changePct}
-            detail={props.full && q ? formatPrice(q.price, locale) : undefined}
-            onClick={q && props.onOpenInstrument ? () => props.onOpenInstrument?.({
-              ...worldIndexTargetOf(id), name, price: q.price, changePct: q.changePct,
-            }) : undefined} />;
-        })}
-      </div>)}
+      {WORLD_GROUPS.map(region => {
+        const counts = { up: 0, down: 0, flat: 0, missing: 0 };
+        for (const id of region.ids) {
+          const q = quotes.get(id);
+          counts[q ? toneOf(q.changePct) : 'missing']++;
+        }
+        return <div key={region.id} data-region={region.id}>
+          <div className="dsh-invest-market-heat-heading">
+            <span>{t(region.titleKey)}</span>
+            {(['up', 'down', 'flat', 'missing'] as const).map(kind => counts[kind] > 0 &&
+              <b key={kind} className={'is-' + kind}>{t('board.' + kind, { count: counts[kind] })}</b>)}
+          </div>
+          {region.ids.map(id => {
+            const q = quotes.get(id);
+            const name = t(`quote.${id}`);
+            return <HeatCell key={id} name={name} value={q ? formatPct(q.changePct) : '—'} change={q?.changePct}
+              detail={props.full && q ? formatPrice(q.price, locale) : undefined}
+              onClick={q && props.onOpenInstrument ? () => props.onOpenInstrument?.({
+                ...worldIndexTargetOf(id), name, price: q.price, changePct: q.changePct,
+              }) : undefined} />;
+          })}
+        </div>;
+      })}
     </div>
     <HeatLegend />
   </>;

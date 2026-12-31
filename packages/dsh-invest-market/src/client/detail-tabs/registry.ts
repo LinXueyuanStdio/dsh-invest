@@ -21,6 +21,8 @@ import { EventsTab } from './events.tsx';
 import { FundamentalsTab } from './fundamentals.tsx';
 import { GlobalQuoteTab } from './global-quote.tsx';
 import { WorldQuoteTab } from './world-quote.tsx';
+import { CrossQuoteTab } from './cross-quote.tsx';
+import { crossAssetOf } from '../cross-asset.ts';
 import { OptionsTab } from './options.tsx';
 import { RelatedEtfsTab } from './related-etfs.tsx';
 import { optionUnderlyingOf } from '../instrument-link.ts';
@@ -55,6 +57,17 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     order: 30,
     when: (ctx) => globalIdOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(GlobalQuoteTab, { ctx, deps }),
+  },
+  {
+    id: 'market:cross-quote',
+    titleKey: 'detail.globalQuote',
+    templates: ['market:index'],
+    order: 30,
+    when: ctx => crossAssetOf(ctx.target) !== undefined,
+    render: (ctx, deps) => {
+      const asset = crossAssetOf(ctx.target);
+      return asset ? createElement(CrossQuoteTab, { asset, deps }) : null;
+    },
   },
   {
     id: 'market:world-quote',

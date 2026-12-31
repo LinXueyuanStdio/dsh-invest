@@ -97,7 +97,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
       <ModuleGrid columns={5}>
         <ModuleTile prefs={prefs} id="global.cross-asset" full>
           <Section kind="cross-asset" title={t('section.crossAsset')}>
-            <CrossAssetStrip data={data} nonce={nonce} localeSource={localeSource} />
+            <CrossAssetStrip data={data} nonce={nonce} localeSource={localeSource} onOpenInstrument={open} />
           </Section>
         </ModuleTile>
 

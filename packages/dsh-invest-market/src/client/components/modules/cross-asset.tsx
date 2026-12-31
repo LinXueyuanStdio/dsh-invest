@@ -7,27 +7,15 @@
  * @module dsh-invest-market/client/components/modules/cross-asset
  */
 
-import { useId, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import { formatPct, formatPrice, formatSigned, toneOf } from '../../format.ts';
+import { formatPct, formatPrice, toneOf } from '../../format.ts';
 import type { LocaleSource, Translate } from '../../i18n.ts';
 import type { CrossAssetId, CrossAssetQuote } from '../../market-data.ts';
-import { crossAssetSceneId } from '../../../shared/cross-asset-scenes.ts';
+import { basisPoints, crossAssets } from '../../cross-asset.ts';
+import type { MarketTabProps } from '../../types.ts';
 import { useDataset } from '../../use-dataset.ts';
 import { toneClass, useLocale } from './shared.tsx';
-
-/** 六格：场景参数各不相同（新浪那份靠 `asset` 分格）。 */
-const CELLS: readonly {
-  readonly id: CrossAssetId;
-  readonly params: Readonly<Record<string, unknown>>;
-}[] = [
-  { id: 'vix', params: {} },
-  { id: 'dxy', params: { asset: 'dxy' } },
-  { id: 'us10y', params: {} },
-  { id: 'wti', params: { asset: 'wti' } },
-  { id: 'brent', params: { asset: 'brent' } },
-  { id: 'gold', params: { asset: 'gold' } },
-];
 
 /** 线稿仅作资产识别，不模拟走势。 */
 const drawings: Record<CrossAssetId, ReactNode> = {
@@ -59,45 +47,35 @@ function CrossAssetCell(props: {
   readonly data: InvestDataApi;
   readonly nonce: number;
   readonly t: Translate;
-  readonly selected: boolean;
-  readonly toggle: () => void;
+  readonly onOpenInstrument?: MarketTabProps['onOpenInstrument'];
   readonly locale: string;
-  readonly id: CrossAssetId;
-  readonly params: Readonly<Record<string, unknown>>;
+  readonly asset: typeof crossAssets[number];
 }): ReactNode {
-  const { data, nonce, t, locale, id, params } = props;
-  const state = useDataset<CrossAssetQuote>(data, crossAssetSceneId(id), params, nonce, {});
+  const { data, nonce, t, locale, asset: { id, scene, target }, onOpenInstrument } = props;
+  const state = useDataset<CrossAssetQuote>(data, scene.id, scene.params, nonce, {});
   const quote = state.status === 'ready' ? state.value : undefined;
-  const detailId = useId();
   const label = t(`crossAsset.${id}`);
   const retry = state.status === 'error' && state.code !== 'not-covered';
   const yieldRate = id === 'us10y';
   const price = (value: number) => formatPrice(value, locale) + (yieldRate ? '%' : '');
-  const unit = id === 'gold' ? 'USD/oz' : id === 'wti' || id === 'brent' ? 'USD/bbl' : '';
-  const bp = quote ? Math.round(quote.change * 10000) / 100 : 0;
-  return <>
-    <button type="button" data-asset={id}
-      className={`dsh-invest-market-cross-asset-cell${retry ? ' is-error' : ''}`}
-      disabled={!quote && !retry} aria-expanded={quote && props.selected}
-      aria-controls={quote && props.selected ? detailId : undefined}
-      aria-label={retry ? label + ' · ' + t('state.retry') : undefined}
-      title={retry ? state.message : quote?.marketTime}
-      onClick={retry ? state.retry : props.toggle}>
-      <AssetArt id={id}/>
-      <span className="dsh-invest-market-cross-asset-name">{label}</span>
-      <strong className="dsh-invest-market-cross-asset-price">{quote ? price(quote.price) : '—'}</strong>
-      {quote ? <span className={toneClass(toneOf(yieldRate ? quote.change : quote.changePct))}>
-        {yieldRate ? t('depth.bp', { n: (bp > 0 ? '+' : '') + bp }) : formatPct(quote.changePct)}
-      </span> : <span>{state.status === 'loading' ? t('state.loading')
-        : retry ? t('state.retry') : t('crossAsset.unavailable')}</span>}
-    </button>
-    {quote && props.selected && <div id={detailId} className="dsh-invest-market-cross-detail" role="region" aria-label={label}>
-      <b>{label} {unit}</b>
-      <span>{t('globalQuote.prevClose')} {price(quote.previousClose)}</span>
-      {!yieldRate && <span>{t('globalQuote.change')} {formatSigned(quote.change, locale)}</span>}
-      {quote.marketTime && <span>{quote.marketTime}</span>}
-    </div>}
-  </>;
+  const open = quote && onOpenInstrument ? () => onOpenInstrument({
+    ...target, name: label, price: quote.price, changePct: quote.changePct,
+  }) : undefined;
+  return <button type="button" data-asset={id}
+    className={`dsh-invest-market-cross-asset-cell${retry ? ' is-error' : ''}`}
+    disabled={!retry && !open}
+    aria-label={retry ? label + ' · ' + t('state.retry') : open ? t('instrument.open', { name: label }) : undefined}
+    aria-description={quote && [price(quote.price), yieldRate ? basisPoints(quote.change, t) : formatPct(quote.changePct)].join(' · ')}
+    title={retry ? state.message : quote?.marketTime}
+    onClick={retry ? state.retry : open}>
+    <AssetArt id={id}/>
+    <span className="dsh-invest-market-cross-asset-name">{label}</span>
+    <strong className="dsh-invest-market-cross-asset-price">{quote ? price(quote.price) : '—'}</strong>
+    {quote ? <span className={toneClass(toneOf(yieldRate ? quote.change : quote.changePct))}>
+      {yieldRate ? basisPoints(quote.change, t) : formatPct(quote.changePct)}
+    </span> : <span>{state.status === 'loading' ? t('state.loading')
+      : retry ? t('state.retry') : t('crossAsset.unavailable')}</span>}
+  </button>;
 }
 
 /** 跨资产条。 */
@@ -105,23 +83,21 @@ export function CrossAssetStrip(props: {
   readonly data: InvestDataApi;
   readonly nonce: number;
   readonly localeSource: LocaleSource;
+  readonly onOpenInstrument?: MarketTabProps['onOpenInstrument'];
 }): ReactNode {
   const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
-  const [selected, select] = useState<CrossAssetId>();
   return (
     <div className="dsh-invest-market-cross-asset" role="group" aria-label={t('section.crossAsset')}>
-      {CELLS.map((cell) => (
+      {crossAssets.map((cell) => (
         <CrossAssetCell
           key={cell.id}
           data={data}
           nonce={nonce}
           t={t}
           locale={locale}
-          id={cell.id}
-          params={cell.params}
-          selected={selected === cell.id}
-          toggle={() => select(selected === cell.id ? undefined : cell.id)}
+          asset={cell}
+          onOpenInstrument={props.onOpenInstrument}
         />
       ))}
     </div>

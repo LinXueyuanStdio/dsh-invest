@@ -262,7 +262,7 @@ describe('apply', () => {
     apply(host.ctx as never);
     host.runAll();
 
-    expect(host.registerTab).toHaveBeenCalledTimes(14);
+    expect(host.registerTab).toHaveBeenCalledTimes(15);
     type Tab = {
       id: string;
       templates: readonly string[];
@@ -326,6 +326,12 @@ describe('apply', () => {
     expect(valuation.templates).toEqual(['index']);
     expect(valuation.when({ target: { venue: 'eastmoney.index', ticker: '000300' } })).toBe(true);
     expect(valuation.when({ target: { venue: 'tencent', ticker: '600519' } })).toBe(false);
+
+    const cross = all.find((one) => one.id === 'market:cross-quote')!;
+    expect(cross.templates).toEqual(['market:index']);
+    expect(cross.when({ target: { venue: 'sina.futures', ticker: 'GC' } })).toBe(true);
+    expect(cross.when({ target: { venue: 'yahoo.index', ticker: '^TNX' } })).toBe(true);
+    expect(cross.when({ target: { venue: 'yahoo.index', ticker: '^NDX' } })).toBe(false);
 
     const global = all.find((one) => one.id === 'market:global-quote')!;
     expect(global.templates).toEqual(['market:quote']);

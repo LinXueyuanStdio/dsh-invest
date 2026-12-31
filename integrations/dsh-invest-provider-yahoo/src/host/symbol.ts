@@ -121,6 +121,8 @@ export function yahooIndexSymbolOf(raw: string): string | undefined {
   if (trimmed === '') return undefined;
   const colon = trimmed.indexOf(':');
   const body = (colon < 0 ? trimmed : trimmed.slice(colon + 1)).trim().toUpperCase();
+  // 与跨资产快照使用相同的 ICE 美元指数代码，不能改写成 ^DX-Y.NYB。
+  if (body === 'DX-Y.NYB') return body;
   const bare = body.startsWith('^') ? body.slice(1) : body;
   return /^[A-Z0-9.]{1,10}$/u.test(bare) ? `^${bare}` : undefined;
 }

@@ -47,7 +47,6 @@ export const MARKET_CSS = `
 .dsh-invest-market-world-row > strong { text-align: end; }
 .dsh-invest-market-world-panel > .dsh-invest-market-notice + .dsh-invest-market-notice { margin-top: 8px; }
 .dsh-invest-market-world-pairs,
-.dsh-invest-market-world-clocks,
 .dsh-invest-market-world-tenors {
   display: grid;
   gap: 8px;
@@ -57,17 +56,67 @@ export const MARKET_CSS = `
   gap: 0 24px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
 }
-@container (min-width: 540px) {
-  .dsh-invest-market-world-clocks { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.dsh-invest-market-section[data-section=clock] .dsh-invest-market-world-panel {
+  background: none;
+  border: none;
+  padding: 0;
+}
+.dsh-invest-market-world-clocks {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.35;
 }
 .dsh-invest-market-world-clocks > div {
+  --city: var(--market-muted);
+  position: relative;
+  isolation: isolate;
   display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "city status" "time time" "next next";
   gap: 3px;
-  padding: 6px;
-  border-inline-start: 2px solid var(--market-divider);
+  align-items: center;
+  padding: 6px 7px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--city) 7%, var(--market-card));
 }
-.dsh-invest-market-world-clocks [data-open=true] { border-color: var(--market-accent); }
-.dsh-invest-market-world-clocks strong { font-size: 19px; font-weight: 550; }
+.dsh-invest-market-world-clocks [data-open=true] { --city: var(--market-accent); }
+.dsh-invest-market-world-clocks [data-paused=true] { --city: #c18a36; }
+.dsh-invest-market-world-clocks svg {
+  color: var(--city);
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(38%, 50px);
+  max-height: 34px;
+  opacity: .46;
+  z-index: -1;
+}
+.dsh-invest-market-world-clocks span:first-of-type { grid-area: city; font-weight: 500; }
+.dsh-invest-market-world-clocks span:last-of-type { grid-area: status; color: var(--market-text-soft); font-size: 11px; }
+.dsh-invest-market-world-clocks [data-open=true] span:last-of-type { color: var(--market-accent); }
+.dsh-invest-market-world-clocks time { grid-area: time; font-size: 18px; font-weight: 550; }
+.dsh-invest-market-world-panel .dsh-invest-market-world-clocks small { grid-area: next; font-size: 11px; }
+@container (max-width: 535px) {
+  .dsh-invest-market-world-clocks { grid-template-columns: 1fr; gap: 2px; }
+  .dsh-invest-market-world-clocks > div {
+    grid-template-columns: 1fr 54px 50px minmax(96px, 1.4fr);
+    grid-template-areas: "city time status next";
+    padding-block: 5px;
+  }
+  .dsh-invest-market-world-clocks svg { display: none; }
+  .dsh-invest-market-world-clocks time { font-size: 15px; }
+  .dsh-invest-market-world-clocks small { text-align: end; }
+}
+@container (max-width: 290px) {
+  .dsh-invest-market-world-clocks > div {
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas: "city status" "time next";
+  }
+  .dsh-invest-market-world-clocks span:last-of-type { text-align: end; }
+}
 .dsh-invest-market-world-panel small {
   display: block;
   color: var(--market-text-soft);
@@ -3243,13 +3292,45 @@ ${ETF_FLOW_CSS}
 .dsh-invest-market-heat-heading b.is-flat { color: #b8bfc9; }
 .dsh-invest-market-heat-heading:enabled { cursor: pointer; }
 .dsh-invest-market-heat-heading:enabled:hover { background: #292d35; }
+.dsh-invest-market-heat-world { container: world-map / inline-size; }
 .dsh-invest-market-heat-world > div {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  --columns: 4;
+  display: flex;
+  flex-wrap: wrap;
 }
-.dsh-invest-market-heat-world .dsh-invest-market-heat-heading { grid-column: 1 / -1; }
-.dsh-invest-market-heat-world .dsh-invest-market-heat-cell { height: clamp(58px, 12cqi, 90px); }
-.dsh-invest-market-heat-world[data-full=true] .dsh-invest-market-heat-cell { height: clamp(82px, 15cqi, 148px); }
+.dsh-invest-market-heat-world .dsh-invest-market-heat-heading {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  gap: 10px;
+  height: 21px;
+  padding-inline: 7px;
+}
+.dsh-invest-market-heat-world .dsh-invest-market-heat-heading span { margin-right: auto; }
+.dsh-invest-market-heat-world .dsh-invest-market-heat-heading b { font-weight: 500; }
+.dsh-invest-market-heat-world .is-missing { color: #abb4c1; }
+.dsh-invest-market-heat-world .dsh-invest-market-heat-cell {
+  flex: 1 0 calc(100% / var(--columns) - .1px);
+  height: 43px;
+}
+.dsh-invest-market-heat-world[data-full=true] .dsh-invest-market-heat-cell { height: 66px; }
+.dsh-invest-market-heat-world .dsh-invest-market-heat-cell > span {
+  font-weight: 500;
+  font-size: clamp(11px, 13cqw, 13px);
+}
+.dsh-invest-market-heat-world .dsh-invest-market-heat-cell > strong { font-size: 13px; }
+@container world-map (width < 304px) {
+  .dsh-invest-market-heat-world > div { --columns: 3; }
+}
+@container world-map (min-width: 460px) {
+  .dsh-invest-market-heat-world [data-region=asiaPacific] { --columns: 6; }
+}
+@container world-map (min-width: 578px) {
+  .dsh-invest-market-heat-world [data-region=europe] { --columns: 8; }
+  .dsh-invest-market-heat-world [data-region=americas] { --columns: 7; }
+}
+@container world-map (min-width: 870px) {
+  .dsh-invest-market-heat-world [data-region=asiaPacific] { --columns: 11; }
+}
 
 .dsh-invest-market-heat-legend {
   display: flex;
@@ -3651,21 +3732,7 @@ ${ETF_FLOW_CSS}
   font-weight: 600;
   letter-spacing: -.02em;
 }
-.dsh-invest-market-cross-asset-cell[aria-expanded=true] {
-  box-shadow: inset 0 0 0 1.5px var(--illustration);
-}
-.dsh-invest-market-cross-detail {
-  order: 1;
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: baseline;
-  gap: 4px 14px;
-  flex-wrap: wrap;
-  color: var(--market-text-soft);
-  font-size: 12px;
-  padding: 3px 6px;
-}
-.dsh-invest-market-cross-detail b { color: var(--market-text); font-weight: 500; }
+.dsh-invest-market-cross-asset-cell:enabled:active { box-shadow: inset 0 0 0 1.5px var(--illustration); }
 
 /* ── 交互态 ───────────────────────────────────────────────────────────── */
 

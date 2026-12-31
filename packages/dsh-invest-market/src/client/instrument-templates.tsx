@@ -14,6 +14,7 @@ import type {
 import type { LocaleSource } from './i18n.ts';
 import type { MarketTabProps } from './types.ts';
 import { EtfDetailHero } from './components/etf-detail-hero.tsx';
+import { crossAssetOf } from './cross-asset.ts';
 
 /** 价格/涨跌的本地格式化（模板只读 quoteHint）。 */
 function priceText(value: number | undefined, locale: string): string {
@@ -34,6 +35,7 @@ function MarketLayout(
 ): ReactNode {
   const { ctx, slots } = props;
   const price = ctx.quoteHint?.price;
+  const yieldRate = crossAssetOf(ctx.target)?.id === 'us10y';
   const changePct = ctx.quoteHint?.changePct;
   const tone = changePct === undefined ? '' : changePct >= 0 ? 'is-up' : 'is-down';
   return createElement('section', {
@@ -53,8 +55,8 @@ function MarketLayout(
         className: `dsh-invest-instrument-price ${tone}`,
         'data-testid': 'instrument-detail-price',
       },
-        createElement('strong', null, priceText(price, ctx.locale)),
-        createElement('span', null, pctText(changePct))),
+        createElement('strong', null, priceText(price, ctx.locale), yieldRate && price != null ? '%' : ''),
+        yieldRate ? null : createElement('span', null, pctText(changePct))),
       createElement('dl', { className: 'dsh-invest-instrument-facts' }, slots.facts())),
     options.chart
       ? createElement('div', { className: 'dsh-invest-instrument-chart-block' },

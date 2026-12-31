@@ -4,7 +4,7 @@
  * @module dsh-invest-market/tests/client/modules/cross-asset
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { CrossAssetStrip } from '../../../src/client/components/modules/cross-asset.tsx';
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
@@ -29,7 +29,7 @@ function quote(id: string, price: number, previousClose: number, change: number)
   };
 }
 
-function mountStrip(options: { readonly errors?: Record<string, unknown> } = {}): {
+function mountStrip(options: { readonly errors?: Record<string, unknown>; onOpenInstrument?: () => void } = {}): {
   readonly view: Mounted;
   readonly callsOf: (id: string) => number;
 } {
@@ -43,6 +43,7 @@ function mountStrip(options: { readonly errors?: Record<string, unknown> } = {})
   }, options.errors === undefined ? {} : { errors: options.errors });
   const view = mount(createElement(CrossAssetStrip, {
     data: fake.api,
+    onOpenInstrument: options.onOpenInstrument,
     nonce: 0,
     localeSource: createLocaleSource(),
   }));
@@ -66,26 +67,26 @@ describe('CrossAssetStrip', () => {
     expect(view.text()).toContain('COMEX gold');
   });
 
-  it('只展开选中的资产，提供昨收、涨跌额与报价时间，收起后不重复显示', async () => {
-    const { view, callsOf } = mountStrip();
+  it('六格直接打开各自的标的详情并携带报价', async () => {
+    const onOpenInstrument = vi.fn();
+    const { view } = mountStrip({ onOpenInstrument });
     mounted = view;
     await flush();
-    const gold = view.query('[data-asset="gold"]') as HTMLButtonElement;
-    const bond = view.query('[data-asset="us10y"]') as HTMLButtonElement;
-    const before = callsOf('market:cross-asset:gold');
-    expect(view.text()).not.toContain('3,796.60');
-    await flush(() => gold.click());
-    expect(gold.getAttribute('aria-expanded')).toBe('true');
-    expect(view.text()).toContain('3,796.60');
-    expect(view.text()).toContain('2026-12-08');
-    expect(view.text()).toContain('-1.18');
-    await flush(() => bond.click());
-    expect(gold.getAttribute('aria-expanded')).toBe('false');
-    expect(view.text()).not.toContain('3,796.60');
-    expect(view.text()).toContain('4.09%');
-    await flush(() => bond.click());
-    expect(view.query('[role="region"]')).toBeNull();
-    expect(callsOf('market:cross-asset:gold')).toBe(before);
+    for (const [id, venue, ticker, price] of [
+      ['vix', 'cboe', 'VIX', 18.23],
+      ['dxy', 'yahoo.index', 'DX-Y.NYB', 99.12],
+      ['us10y', 'yahoo.index', '^TNX', 4.12],
+      ['wti', 'sina.futures', 'cl', 68.4],
+      ['brent', 'sina.futures', 'oil', 72.3],
+      ['gold', 'sina.futures', 'gc', 3795.42],
+    ] as const) {
+      const button = view.query('[data-asset="' + id + '"]') as HTMLButtonElement;
+      await flush(() => button.click());
+      expect(onOpenInstrument).toHaveBeenLastCalledWith(expect.objectContaining({
+        venue, ticker, template: 'market:index', price,
+      }));
+    }
+    expect(onOpenInstrument).toHaveBeenCalledTimes(6);
   });
 
   it('新浪四格带各自的 asset 参数，VIX / 10Y 不带', async () => {

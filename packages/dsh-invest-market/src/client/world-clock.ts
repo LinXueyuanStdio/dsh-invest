@@ -26,13 +26,16 @@ export function marketClock(now: number, timezone: string, hours?: Hours) {
   for (let offset = 0; offset <= 30; offset++) {
     const date = new Date(start + offset * day);
     if ([0, 6].includes(date.getUTCDay()) || hours.holidays?.includes(date.toISOString().slice(0, 10))) continue;
-    for (const session of hours.sessions) {
-      if (!offset && time >= session.open && time < session.close) return { time, open: true };
+    for (const [index, session] of hours.sessions.entries()) {
+      if (!offset && time >= session.open && time < session.close) {
+        const close = Number(session.close.slice(0, 2)) * 60 + Number(session.close.slice(3));
+        return { time, open: true, minutes: close - (wall - start) / minute, breakNext: index + 1 < hours.sessions.length };
+      }
       if (!offset && time >= session.open) continue;
       const target = date.getTime() + (Number(session.open.slice(0, 2)) * 60 + Number(session.open.slice(3))) * minute;
       const estimate = Math.floor(now / minute) * minute + target - wall;
       const minutes = Math.ceil((estimate + target - local(estimate, timezone) - now) / minute);
-      return { time, open: false, minutes };
+      return { time, open: false, minutes, paused: offset === 0 && index > 0 };
     }
   }
   return { time, open: false };

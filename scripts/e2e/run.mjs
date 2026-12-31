@@ -629,6 +629,7 @@ async function main() {
       if (marketSuite) bundles.push(
         ...['cffex', 'shfe', 'ine', 'czce', 'gfex'].map(id => join(ROOT, 'integrations', 'dsh-invest-provider-' + id)),
         join(ROOT, 'integrations', 'dsh-invest-provider-fortytwo'),
+        join(ROOT, 'integrations', 'dsh-invest-provider-cboe'),
         join(ROOT, 'integrations', 'dsh-invest-provider-chinabond'),
         join(ROOT, 'integrations', 'dsh-invest-provider-federal-reserve'),
         join(ROOT, 'integrations', 'dsh-invest-provider-ecb'),

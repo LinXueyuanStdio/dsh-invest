@@ -8,8 +8,9 @@ import { GLOBAL_SCENES, GLOBAL } from '../../src/shared/global-scenes.ts';
 it('午休、假日与跨夏令时以交易所当地日期为准', () => {
   const timezone = 'Asia/Shanghai';
   const hours = { timezone, sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }] };
-  expect(marketClock(Date.parse('2026-12-30T04:45Z'), timezone, hours)).toEqual({ time: '12:45', open: false, minutes: 15 });
-  expect(marketClock(Date.parse('2026-12-30T05:00Z'), timezone, hours).open).toBe(true);
+  expect(marketClock(Date.parse('2026-12-30T03:29:59Z'), timezone, hours)).toMatchObject({ open: true, minutes: 1, breakNext: true });
+  expect(marketClock(Date.parse('2026-12-30T04:45Z'), timezone, hours)).toEqual({ time: '12:45', open: false, minutes: 15, paused: true });
+  expect(marketClock(Date.parse('2026-12-30T05:00Z'), timezone, hours)).toMatchObject({ open: true, minutes: 120, breakNext: false });
   expect(marketClock(Date.parse('2026-12-30T05:00Z'), timezone, { ...hours, holidays: ['2026-12-30'] }).minutes).toBe(1230);
   expect(marketClock(Date.parse('2026-03-06T21:00Z'), 'America/New_York', {
     timezone: 'America/New_York', sessions: [{ open: '09:30', close: '16:00' }],
