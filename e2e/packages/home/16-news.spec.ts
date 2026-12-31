@@ -8,8 +8,10 @@ test('首页快讯重开保留旧帧和原时间，收到新帧后移除旧值�
   const wire = (title: string) => ({ items: [{ id: 'notice', title, summary: '', time: '2026-11-30 09:30' }] });
   let replay = false;
   const held = Promise.withResolvers<void>();
-  await routeDataset(page, (id, params) => {
-    if (id === 'market:flash' && params.limit === 20) {
+  await routeDataset(page, (id) => {
+    // 首页很短时哨兵会立刻把 limit 从 20 加到 40/60…；这些页也必须由替身回答，
+    // 否则请求落到真实上游，一次失败就把快讯打成 error。
+    if (id === 'market:flash') {
       return replay ? held.promise.then(() => wire(fresh)) : wire(old);
     }
   });
