@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
 import { defaultWorkspace, run, startDsh, stopChild, workspacePatch } from '../../scripts/e2e/dsh-process.mjs';
 import { dshHome } from '../support/env.ts';
-import { clickThroughGates, dismissHostGates } from '../support/gates.ts';
+import { clickThroughGates, dismissHostGates, passModalGates } from '../support/gates.ts';
 import { suppressOnboarding } from '../support/onboarding.ts';
 import { DOMESTIC } from '../support/personas.ts';
 import { ensureRailNav } from '../support/trading.ts';
@@ -46,9 +46,16 @@ test('安装 dsh-invest-app-industry-chain 后能打开产业链并保留世界'
       await expect(invest).toBeVisible();
       await clickThroughGates(page, invest);
       await dismissHostGates(page);
-      // 宽档竖栏会自动收起；收起时 nav 按钮滑到宿主左栏下面，点击会被左栏拦下。
-      await ensureRailNav(page);
-      await clickThroughGates(page, page.locator('.dsh-invest-nav-item[data-nav-id="chain"]'));
+      /*
+       * 宽档竖栏会自动收起；收起时 nav 按钮滑到宿主左栏下面，点击会被左栏拦下。
+       * 过门框会挪走指针让竖栏重新收起，所以每轮都先过门、再把指针放进热区、马上点。
+       */
+      const chainNav = page.locator('.dsh-invest-nav-item[data-nav-id="chain"]');
+      await expect(async () => {
+        await passModalGates(page);
+        await ensureRailNav(page);
+        await chainNav.click({ timeout: 3_000 });
+      }).toPass({ timeout: 60_000, intervals: [400, 800] });
       await expect(page.locator('.dsh-invest-chain .ic-switch')).toBeVisible();
       await expect(page.locator('.dsh-invest-nav-item[data-nav-id="world"]')).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath('industry-chain.png'), animations: 'disabled' });
