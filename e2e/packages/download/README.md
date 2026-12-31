@@ -1,4 +1,4 @@
-# downloads —— 执行器的数据下载全形状
+# download —— 执行器的数据下载全形状
 
 | 故事 | 回答什么 |
 |---|---|
@@ -11,11 +11,14 @@
 | `07-lifecycle` | 生命周期：follow 的 live → 暂停 → 恢复 → 删除；静态任务的暂停/恢复/延长（换更远的 `to`，旧 Intent 暂停、新 Intent 重新下完） |
 | `08-a-share-history` | A 股十年窗口：`000001` 从 2016-12-06 到最近的日线，单标的 done + 行级日历校验（全市场十年不进 CI） |
 
+本地重复跑会共享行情湖和 `lake/_state`，旧 Intent、结算记录和 attempt 会影响进度、去重和上游预算。
+先核对本次市场、标的和窗口，再在同一帧读取台账数字和状态。用 `DSH_E2E_CACHE_DIR` 单独指定缓存，或 `DSH_E2E_NO_CACHE=1` 验证冷启动。
+
 ## 跑
 
 ```bash
 DSH_E2E_PATH=e2e/packages/download pnpm run e2e                 # 默认矩阵：binance:spot + ccxt.okx:spot
-DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,eastmoney.sh.etf,ccxt.okx:spot,polymarket:prediction \
+DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,binance:linear-usdt,tencent:stock,sse:etf,szse:etf,eastmoney.sh.etf:etf,ccxt.okx:spot,polymarket:prediction \
   DSH_E2E_PATH=e2e/packages/download pnpm run e2e               # 全部代表市场
 ```
 
@@ -41,6 +44,8 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,
 | 数据完整性 | parquet 行、日历开市日、session、网格、OHLC | `02`、`05`、`06` 共用 `expectSeriesData` |
 
 ## 已实跑过的市场（2026-12-05，本机）
+
+下表保留当时的网络与运行记录。复验时按[当前上游判据](../../README.md)取证，不能仅凭目录为空就跳过。
 
 | 市场 | 结果 |
 |---|---|
@@ -207,8 +212,7 @@ node --experimental-strip-types scripts/tools/audit-lake-content.mjs --log logs/
 
 ```bash
 DSH_E2E_PATH=e2e/packages/download pnpm run e2e
-DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,binance:linear-usdt,tencent:stock,sse:etf,szse:etf,eastmoney.sh.etf,ccxt.okx:spot,polymarket:prediction   DSH_E2E_PATH=e2e/packages/download pnpm run e2e
+DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,binance:linear-usdt,tencent:stock,sse:etf,szse:etf,eastmoney.sh.etf:etf,ccxt.okx:spot,polymarket:prediction   DSH_E2E_PATH=e2e/packages/download pnpm run e2e
 ```
 
-失败时 `artifacts/e2e/results/<run>/.../error-context.md` + 截图；报告要带 L 层、市场、`symbol×tf`、窗口与具体断言。
-
+失败时 `artifacts/e2e/results-<RUN_ID>/.../error-context.md` + 截图；报告要带 L 层、市场、`symbol×tf`、窗口与具体断言。

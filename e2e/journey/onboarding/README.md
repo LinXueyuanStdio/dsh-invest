@@ -16,5 +16,5 @@
 2026-11-23 之前只有 tab 席自动弹，默认入口实际看不到引导；`02` 是那条回归的钉子。
 2026-11-25 起窄档不再出 Modal，而是 `onboarding` 页面栈整页。
 
-注意：宿主的「Get started」门与投资插件的欢迎弹窗是两个模态，`02` 只关前者
-（`dismissHostGates`），不要复用 `passModalGates` —— 它会把被测的欢迎弹窗一并关掉。
+用 `forgetOnboarding` 清除已完成状态。`02` 用 `dismissHostGates` 只关闭宿主的「Get started」，
+保留待测的投资引导。`passModalGates` 也会关闭欢迎弹窗，不能用于这一步。

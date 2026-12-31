@@ -3,7 +3,7 @@
 回答的问题：**一个 registry 指向 npmmirror 的用户，能从镜像装上已发布的
 `dsh-invest-workbench` 并打开吗？**
 
-与其它套件的区别：其它套件由 `scripts/e2e/run.mjs` 把本仓库的包**目录**注册进 profile；
+常规开发套件由 `scripts/e2e/run.mjs` 把本仓库的包目录注册进 profile。
 这里注册的是 npm 上**已发布**的 `dsh-invest-workbench@latest`（镜像解析），pnpm 的
 registry 也换成 `https://registry.npmmirror.com`。所以它测的是发布物 + 镜像，
 不是当前工作树。
@@ -11,7 +11,7 @@ registry 也换成 `https://registry.npmmirror.com`。所以它测的是发布�
 ## 怎么跑
 
 ```bash
-# 已构建过（这条不需要 lib/,但 e2e:run 不构建）
+# 使用镜像中的发布物，无需构建本地 lib/
 DSH_E2E_PATH=e2e/install/mirror pnpm run e2e:run
 
 # 指定版本 / 换镜像
@@ -19,7 +19,7 @@ DSH_E2E_MIRROR_VERSION=0.7.1 DSH_E2E_PATH=e2e/install/mirror pnpm run e2e:run
 DSH_E2E_REGISTRY=https://registry.npmjs.org DSH_E2E_PATH=e2e/install/mirror pnpm run e2e:run
 ```
 
-`scripts/e2e/run.mjs` 在 `DSH_E2E_INSTALL=mirror` 时：
+指定套件路径后，`scripts/e2e/run.mjs` 自动选择 `DSH_E2E_INSTALL=mirror`。
 
 1. 读 `<registry>/dsh-invest-workbench` 的 `dist-tags.latest`（或 `DSH_E2E_MIRROR_VERSION`）；
 2. 用**精确版本** `dsh-invest-workbench@<version>` 装进干净的 `DSH_HOME`
@@ -34,7 +34,8 @@ profile 的 `.npmrc` 写镜像源，`pnpm-workspace.yaml` 与 DSH 的模板同�
 
 | 文件 | 用户轨迹 | 钉住什么 | 截图 |
 |---|---|---|---|
-| `01-install-from-mirror.spec.ts` | 从镜像装好 → 打开投资（zh-CN / Asia/Shanghai） | 七个一级页面都在；`/dsh-invest/health` 的版本等于装出来的核心版本；自选加 `tencent:600519` 有真实报价 | `mirror-install.png` |
+| `01-install-from-mirror.spec.ts` | 从镜像装好 → 打开投资（zh-CN / Asia/Shanghai） | 七个一级页面都在；`/dsh-invest/health` 的版本等于装出来的核心版本；兼顾发布版本的 `manual-input` 和 `batch-input`，自选加 `tencent:600519` 有真实报价 | `mirror-install.png` |
+| `02-pine-editor-run.spec.ts` | 打开 Pine 编辑器 → 点击运行 | 宿主能从发布包加载运行期依赖 `pinets`，检查实际执行结果 | `mirror-pine-editor-run.png` |
 
 ## 跑在 CI 的哪里
 

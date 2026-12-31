@@ -17,10 +17,10 @@ US-1 自己用真实点击建一条 Strategy 与一条 paper Executor Session（
 paper 账户是 Executor Session 的内部账，不出现在账户切片里；资产页因此落在策略切片。
 想看到真实持仓，需要在交易页启动 Executor Session 并下 paper 单。
 
-US-2 / US-3 / US-4 / US-5 用 [`helpers.ts`](./helpers.ts) 的 `mockPortfolios` 替掉 mux 上的
+US-2 / US-3 / US-4 / US-5 / US-6 用 [`helpers.ts`](./helpers.ts) 的 `mockPortfolios` 替掉 mux 上的
 `portfolios` 订阅（多空持仓、多个账户、对账差额；US-3 的三行仓位让敞口序与盈亏序不同），
-其余帧照常转发给真实宿主。判断的是版面、交互与告警面，而不是某一刻的真实权益；
-不依赖公网。
+`02-asset-layout` 另传 `holdQuotes: true`，报价订阅只确认、不推新帧，避免实时价格改变持仓的 markPrice 和布局。其他请求继续交给宿主。
+`06-asset-push` 还会主动推送新组合，验证界面不经手动刷新就能更新。
 
 ## 跑
 

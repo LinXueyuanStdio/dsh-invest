@@ -9,6 +9,7 @@ DSH_E2E_PATH=e2e/install/core pnpm run e2e:run
 运行器自动使用 `DSH_E2E_INSTALL=core`。01、02 用例用 `pnpm pack` 打包当前代码，
 通过 `dsh plugin --profile web add` 逐个安装到临时 profile。每次加包后重新启动
 DSH。前两个用例不装 workbench，不复用行情缓存，不加载仓库的 `.env`。
+用例关闭了 Playwright 整条重试。`03` 在用例内重试打开投资入口时，先用 `passModalGates` 处理宿主遮罩，再用 `ensureRailNav` 确认左栏导航可用。
 
 ## 01 只安装核心包
 
@@ -46,6 +47,7 @@ DSH。前两个用例不装 workbench，不复用行情缓存，不加载仓库�
 独立 web profile 依次安装 npm 发布的 workbench 1.0.10、世界 0.1.5、产业链 0.1.1。
 检查两款应用的实际安装版本，再启动宿主，打开产业链并确认世界导航仍在。
 此用例需要访问 npm，走宿主 CLI，不覆盖插件市场的在线安装流程。
+[Windows 安装工作流](../../../.github/workflows/install-apps.yml) 也会单独运行 `03-industry-chain.spec.ts`。
 
 GitHub Actions → E2E 手动运行时填 `suites=install-core`、`platforms=windows`、
 `grep=dsh-invest-app-industry-chain`。

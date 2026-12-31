@@ -11,3 +11,5 @@
 
 完整套件的平台矩阵同样覆盖 Linux、macOS、Windows；`install-platform` 套件只放跨平台
 基础设施烟测与按平台命名的 `*.win.spec.ts` / `*.mac.spec.ts` 故事。
+
+本地已构建后运行 `DSH_E2E_PATH=e2e/install/platform pnpm run e2e:run`。运行器自动选择 `local`，只覆盖当前系统。`02` 在非 Windows 上按平台条件跳过。

@@ -20,3 +20,5 @@
 DSH_E2E_PATH=e2e/packages/me pnpm run e2e        # 第一次/改过 src
 DSH_E2E_PATH=e2e/packages/me pnpm run e2e:run    # 已构建过
 ```
+
+`02-token-plan` 使用运行器启动的本地 Token Plan 替身，挑战流程还会调用替身的控制端点。直接复用已知宿主时确认 `DSH_E2E_TOKEN_PLAN_BASE_URL` 指向该替身，缺失时挑战故事会跳过。
