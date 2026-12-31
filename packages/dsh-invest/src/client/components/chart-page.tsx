@@ -1029,6 +1029,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       } catch (error) {
         throw new Error(`重读图表文档失败:${describeError(error)}`);
       }
+      // 重读期间页面可能已经卸载/重建；旧控制器不能再碰。
+      if (stale() || controllerRef.current !== target) return;
       const pushed = read.document;
       const current = documentStateRef.current;
       const marketChanged = !sameInstrument(pushed.instrument, current.instrument);
@@ -1076,6 +1078,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
 
     /** 恢复期间屏蔽「新增指标」上报;恢复的尾巴安静下来后再开闸。 */
     function holdStudiesBaseline(target: ChartController): void {
+      // await 回来时页面可能已经卸载（或换了控制器）；getState 对未挂载的控制器会抛。
+      if (stale() || controllerRef.current !== target) return;
       studiesRef.current = (target.getState().studies ?? []) as readonly Study[];
       settleRestoreStudies(target);
     }
@@ -1091,6 +1095,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       if (restoreSettleTimer !== undefined) clearTimeout(restoreSettleTimer);
       restoreSettleTimer = setTimeout(() => {
         restoreSettleTimer = undefined;
+        if (stale() || controllerRef.current !== target) return;
         const final = (target.getState().studies ?? []) as readonly Study[];
         studiesRef.current = final;
         restoredStudyIds.clear();
