@@ -9,10 +9,26 @@
  * 390 下仍是整页；「开始引导」要么预填 composer，要么给可复制兜底。
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { dismissHostGates } from '../support/gates.ts';
 import { forgetOnboarding, onboardingDialog, onboardingPage } from '../support/onboarding.ts';
 import { openChart } from '../support/trading.ts';
+
+/**
+ * 上一轮点击刚发出的导航/会话恢复还在跑时，reload 会被中止（ERR_ABORTED）。
+ * 重新发起一次即可，别把它当页面坏了。
+ */
+async function reloadPage(page: Page): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      return;
+    } catch (error) {
+      if (attempt === 2) throw error;
+      await page.waitForTimeout(500);
+    }
+  }
+}
 
 test.describe('首次引导', () => {
   test('首开整页、问卷可选、返回后刷新不再弹、390 仍是整页', async ({ page }, testInfo) => {
@@ -33,7 +49,7 @@ test.describe('首次引导', () => {
     // 页面 header 的返回就是关闭：写 dismissed 后退栈，刷新后不再出现。
     await onboarding.locator('.dsh-invest-page-back').click();
     await expect(onboarding).toBeHidden();
-    await page.reload();
+    await reloadPage(page);
     await dismissHostGates(page);
     await openChart(page, { suppressOnboarding: false });
     await expect(onboardingPage(page)).toHaveCount(0, { timeout: 10_000 });
@@ -42,7 +58,7 @@ test.describe('首次引导', () => {
     await forgetOnboarding();
     await page.evaluate(() => { try { localStorage.removeItem('dsh-invest:onboarding:done:v1'); } catch { /* ignore */ } });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.reload();
+    await reloadPage(page);
     await openChart(page, { suppressOnboarding: false });
     const narrow = onboardingPage(page);
     await expect(narrow).toBeVisible({ timeout: 20_000 });
@@ -88,7 +104,7 @@ test.describe('首次引导', () => {
     }
 
     // 两种结局都会写 started（兜底由用户点「完成」确认），刷新后不再出现。
-    await page.reload();
+    await reloadPage(page);
     await dismissHostGates(page);
     await openChart(page, { suppressOnboarding: false });
     await expect(onboardingPage(page)).toHaveCount(0, { timeout: 10_000 });

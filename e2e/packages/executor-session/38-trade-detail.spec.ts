@@ -558,12 +558,20 @@ test.describe('执行会话触屏布局', () => {
     await expect(qty).toHaveValue('200');
     await decrease.tap();
     await expect(qty).toHaveValue('100');
-    const input = await qty.boundingBox();
+    // 窄屏换行/入场动画可能晚一帧到位；等加减键与输入框的垂直中线稳定对齐。
+    await expect.poll(async () => {
+      const input = await qty.boundingBox();
+      const boxes = await Promise.all([decrease.boundingBox(), increase.boundingBox()]);
+      if (input === null || boxes.some((box) => box === null)) return Number.POSITIVE_INFINITY;
+      return Math.max(...boxes.map((box) => Math.abs(
+        box!.y + box!.height / 2 - input.y - input.height / 2,
+      )));
+    }, { timeout: 15_000 }).toBeLessThan(1);
     for (const step of [decrease, increase]) {
       const box = await step.boundingBox();
       expect(box!.height).toBe(box!.width);
-      expect(Math.abs(box!.y + box!.height / 2 - input!.y - input!.height / 2)).toBeLessThan(1);
     }
+    const input = await qty.boundingBox();
     const summary = await ticket.locator('[data-ticket-summary]').boundingBox();
     expect(input!.y + input!.height).toBeLessThanOrEqual(summary!.y);
     const card = ticket.locator('[data-ticket-ticker]');

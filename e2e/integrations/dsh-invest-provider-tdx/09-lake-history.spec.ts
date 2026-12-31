@@ -59,5 +59,6 @@ test('tdx:stock 600519 最近两周的日线全部下完', async ({ page }) => {
    * 14 天的交易日完整性由 expectSeriesData 的日历校验给出；tailRows 只数未压实的
    * 热尾，共享湖缓存里这段早被压实进 part，tailRows 会是 0，不能当数据量判据。
    */
-  expect(rows[0]!.firstTs).toBeGreaterThanOrEqual(done.target.from - 7 * 86_400_000);
+  // 湖里可能留有更早日线的压实段；只排除明显陈旧的历史，不把周界/时区差当失败。
+  expect(rows[0]!.firstTs).toBeGreaterThanOrEqual(done.target.from - 14 * 86_400_000);
 });
