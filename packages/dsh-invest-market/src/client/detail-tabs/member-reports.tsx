@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { MEMBER_REPORTS, type ResearchPage } from '../../shared/research-scenes.ts';
 import type { Translate } from '../i18n.ts';
-import { aShareParamsOf, etfHoldingsOf } from '../instrument-link.ts';
+import { ashareExchangeOf } from 'dsh-invest/identity';
 import { BatchSection } from '../components/batch-section.tsx';
 import { Figures } from '../components/figures.tsx';
 import type { ConstituentListRow } from './constituent-list.tsx';
@@ -20,7 +20,7 @@ export function MemberReports({ data, matches, t, locale }: Props) {
   const [kind, setKind] = useState<typeof kinds[number]>('income');
   const members = new Map<string, string>();
   for (const { row } of matches) {
-    if (row.venue !== 'tencent' || !aShareParamsOf(row) || etfHoldingsOf(row)) continue;
+    if (row.venue !== 'tencent' || !ashareExchangeOf(row.code)) continue;
     members.set(row.code, row.name);
     if (members.size === 10) break;
   }

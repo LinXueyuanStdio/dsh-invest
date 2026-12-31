@@ -110,6 +110,13 @@ test('首页资讯打开专题、分类快讯和正文，滚动加载历史', as
 
 test('基金从经理资料进入业绩、持仓报告和财务数据', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  const headers: Record<string, string> = {};
+  page.on('request', request => {
+    for (const field of ['x-dsh-invest-session', 'x-dsh-invest-workspace']) {
+      const value = request.headers()[field];
+      if (value) headers[field] = value;
+    }
+  });
   await openMarket(page);
   const fund = await openMarketTab(page, 'etf');
   await select(fund, 'managers');
@@ -118,14 +125,30 @@ test('基金从经理资料进入业绩、持仓报告和财务数据', async ({
   await code.press('Enter');
   await (await ready(fund, 'fundSearch')).locator('.dsh-invest-market-drill').first().click({ timeout });
   await expect(code).toHaveValue(/^\d{6}$/);
-  await code.fill('110011');
-  await code.press('Enter');
-  const profile = await ready(fund, 'profile');
-  await expect(profile).toContainText('110011', { timeout });
-  await profile.locator('button').first().click({ timeout });
+  // 自动选源可能命中只含经理姓名的基金摘要。下钻用例要求 THS 返回的经理标识。
+  const pin = async (source: string | null) => {
+    const url = new URL('/dsh-invest/scenes/market%3Afund-profile/pin', page.url());
+    const response = await page.request.put(url.href, { headers, data: { source } });
+    expect(response.ok()).toBe(true);
+  };
+  await pin('ths:api-fund-profile');
+  try {
+    await code.fill('110011');
+    await code.press('Enter');
+    const profile = await ready(fund, 'profile');
+    await expect(profile).toContainText('110011', { timeout });
+    await expect(profile).toHaveAttribute('data-source', 'ths:api-fund-profile');
+    await profile.locator('button').first().click({ timeout });
+  } finally {
+    await pin(null);
+  }
   await ready(fund, 'managerInfo');
   await select(fund, 'managerReturns');
-  await expect((await ready(fund, 'managerReturns')).locator('dd').first()).toHaveText(/%/);
+  // 最近一天可能只公布了基准。必须有经理本人的收益率，不能用同类或基准的数字代替。
+  const performance = await ready(fund, 'managerReturns');
+  await expect(performance).toHaveAttribute('data-source', 'ths:api-manager-performance');
+  const returns = performance.locator('dl > div').filter({ has: page.locator('dt', { hasText: /^(经理|Manager)$/ }) });
+  await expect(returns.locator('dd').filter({ hasText: /^-?\d+\.\d+%$/ }).first()).toBeVisible({ timeout });
   await select(fund, 'managerHistory');
   await ready(fund, 'managerHistory');
   await select(fund, 'performance');

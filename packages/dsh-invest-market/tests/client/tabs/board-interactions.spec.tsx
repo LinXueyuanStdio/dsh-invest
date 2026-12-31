@@ -112,6 +112,20 @@ it('A 股复盘保留触板数、连板分布和竞价量价，零值不当作�
   expect(line).toContain('Turnover 0');
 });
 
+it('持仓默认请求最近交易日，显示返回日期并可手选其他日期', async () => {
+  const fake = await render('futures', { 'market:futures-positions': { rows: [{ name: 'Copper', date: '2026-12-31' }] } });
+  await click('[data-segment="positionList"]');
+  const field = view.query('input[type=date]') as HTMLInputElement;
+  expect(field.value).toBe('2026-12-31');
+  expect(fake.callsOf('market:futures-positions')).toBe(1);
+  await flush(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '2026-12-30');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(fake.callsOf('market:futures-positions')).toBe(2);
+  expect((view.query('input[type=date]') as HTMLInputElement).value).toBe('2026-12-30');
+});
+
 it('ETF 榜单保留三位精度，基金经理展示在任天数和回报', async () => {
   await render('etf', {
     'market:etf-ranking': { rows: [{ name: 'ETF', code: '510300', price: 4.018, low: 4.011, high: 4.029, changePct: 1 }] },

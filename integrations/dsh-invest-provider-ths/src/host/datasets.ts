@@ -12,6 +12,7 @@ import { isDay, onlyKeys } from './params.ts';
 import { publicRequests, throttled } from './window.ts';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import { thsLockupProvider } from './lockup.ts';
+import holidays from '../shared/holidays.json' with { type: 'json' };
 import {
   DATASET_LIMIT_MAX,
   DATASET_LIMIT_MIN,
@@ -270,12 +271,21 @@ export function shanghaiToday(now: number = Date.now()): string {
   return new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-// 涨停池周末按当天请求会得到成功的空列表。只调整默认日，不改显式历史查询。
+const closedDays = new Set(holidays);
+const auctionEndMs = (9 * 60 + 25) * 60_000;
+
+// 北京时间集合竞价结束后才切到当日。只调整默认日，不改显式历史查询。
 export function defaultLimitUpDay(now = Date.now()): string {
+  return tradingDayOnOrBefore(now - auctionEndMs);
+}
+
+export function tradingDayOnOrBefore(now: number): string {
   const date = new Date(shanghaiToday(now));
-  const weekday = date.getUTCDay();
-  if (weekday === 6 || weekday === 0) date.setUTCDate(date.getUTCDate() - (weekday === 6 ? 1 : 2));
-  return date.toISOString().slice(0, 10);
+  for (;;) {
+    const day = date.toISOString().slice(0, 10);
+    if (date.getUTCDay() !== 0 && date.getUTCDay() !== 6 && !closedDays.has(day)) return day;
+    date.setUTCDate(date.getUTCDate() - 1);
+  }
 }
 
 /** `YYYY-MM-DD` → `YYYYMMDD`；写法不对返回 undefined。 */
@@ -490,7 +500,7 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'];
       if (limit === undefined) {
         throw new DatasetError('bad-args', `limit 必须是 ${DATASET_LIMIT_MIN}–${DATASET_LIMIT_MAX} 的整数。`);
       }
-      const day = ctx.params['date'] === undefined ? defaultLimitUpDay(Date.now() - (9 * 60 + 25) * 60_000) : ctx.params['date'];
+      const day = ctx.params['date'] === undefined ? defaultLimitUpDay() : ctx.params['date'];
       const compact = compactDay(day);
       if (compact === undefined) throw new DatasetError('bad-args', 'date 必须是 YYYY-MM-DD。');
       const url = `${LIMIT_UP_URL}?page=1&limit=${limit}&field=${LIMIT_UP_FIELDS}`

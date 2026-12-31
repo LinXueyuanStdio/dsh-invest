@@ -182,6 +182,38 @@ it('uses Friday at Shanghai midnight for weekend limit-up scenes and respects ex
   } finally { vi.useRealTimers(); }
 });
 
+it.each([
+  ['2027-01-01T00:30:00+08:00', '2026-12-31'],
+  ['2026-10-07T14:00:00+08:00', '2026-09-30'],
+  ['2027-01-04T09:24:59+08:00', '2026-12-31'],
+  ['2027-01-04T09:25:00+08:00', '2027-01-04'],
+])('竞价和涨停池在 %s 默认取已结束集合竞价的最近交易日', async (now, expected) => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(Date.parse(now));
+    const auction = await scene('home:auction', { latest: true }, { item: [] });
+    expect(auction.query.get('date')).toBe(expected);
+    const pool = await scene('market:a-share-limit-up', { limit: 20 }, { pagination: { total: 0 }, item: [] });
+    expect(pool.query.get('date_ms')).toBe(String(Date.parse(expected + 'T00:00:00+08:00')));
+  } finally { vi.useRealTimers(); }
+});
+
+it('期货日持仓在休市和日盘收盘前查询上一交易日，保留手选日期', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(Date.parse('2027-01-04T14:59:00+08:00'));
+    const positions = await scene('market:futures-positions', { latest: true }, { item: [] });
+    expect(positions.query.get('date')).toBe('2026-12-31');
+    expect(positions.query.has('latest')).toBe(false);
+    const contract = 'CU2702.SHF';
+    const latest = await scene('market:futures-contract-positions', { contract, latest: true }, { position_item: [] });
+    expect(latest.query.get('date')).toBe('2026-12-31');
+    expect(latest.query.get('variety')).toBe('CU');
+    const explicit = await scene('market:futures-positions', { date: '2027-01-01' }, { item: [] });
+    expect(explicit.query.get('date')).toBe('2027-01-01');
+  } finally { vi.useRealTimers(); }
+});
+
 it('keeps auction percentages, exchange identity and the most recent weekday', async () => {
   const { payload, query } = await scene('home:auction', { latest: true }, { item: [{ ...stock, auction_pct: -1.2 }] });
   expect(query.has('latest')).toBe(false);

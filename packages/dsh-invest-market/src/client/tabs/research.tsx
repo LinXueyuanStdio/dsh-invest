@@ -326,7 +326,8 @@ function layoutOf(view: View) {
   }
 }
 
-export function ResearchPanel({ ctx, view, params, managers = false, pagination, onSelect }: {
+export function ResearchPanel({ ctx, view, params, managers = false, pagination, onSelect, onPositionDate }: {
+  onPositionDate?: (date: string) => void;
   onSelect?: PickRow;
   ctx: Context; view: View; params?: Record<string, unknown>; managers?: boolean; pagination?: { page: number; change: (page: number) => void };
 }): ReactNode {
@@ -353,6 +354,9 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
   const missing = hiddenByConfiguration(state);
   const titleKey: DictKey = managers && view === 'profile' ? 'research.managers' : `research.${view}`;
   return <ScenePanel scene={sources[view]}><Section kind={view} title={t(titleKey)} chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
+    {onPositionDate && <label className="dsh-invest-market-research-search">{t('research.date')}
+      <input type="date" max={day()} onChange={e => onPositionDate(e.target.value)}
+        value={typeof params?.date === 'string' ? params.date : (state.status === 'ready' && state.value.rows[0]?.date) || ''} /></label>}
     {missing ? <p className="dsh-invest-market-research-hint">{t('research.configure')}</p> :
       <SectionBody state={state} t={t} closed={false}>{page => {
         const needle = query.trim().toLowerCase();
@@ -424,14 +428,16 @@ function PageList({ ctx, view }: { ctx: Context; view: 'contracts' | 'futContrac
 
 export function Selected({ ctx, view, params }: { ctx: Context; view: View; params: Record<string, unknown> }) {
   const { t } = useLocale(ctx.localeSource);
-  const [date, setDate] = useState(day);
+  const positions = view === 'positions' || view === 'contractPositions';
+  const [date, setDate] = useState(() => positions ? '' : day());
   const [choice, setChoice] = useState('');
   const [page, setPage] = useState(0);
   const [year, setYear] = useState(Number(day().slice(0, 4)) - 1);
   let switches: [string, DictKey][] = [];
   const query = { ...params };
-  const dated = ['hotReason', 'hotPast', 'positions', 'contractPositions', 'institutions'].includes(view);
-  if (dated) query.date = date;
+  const dated = ['hotReason', 'hotPast', 'institutions'].includes(view);
+  if (positions && !date) query.latest = true;
+  else if (dated || positions) query.date = date;
   switch (view) {
     case 'opportunities': return <AuctionFilters ctx={ctx} />;
     case 'compare': return <FundComparison ctx={ctx} fund={String(params.fund)} />;
@@ -485,6 +491,7 @@ export function Selected({ ctx, view, params }: { ctx: Context; view: View; para
     {switches.length > 0 && <Switches t={t} label={`research.${view}`} choices={switches} selected={choice || switches[0]![0]}
       choose={next => { setChoice(next); setPage(0); }} />}
     {(!dated || date) && <ResearchPanel key={[date, choice, year, page].join('/')} ctx={ctx} view={view} params={query}
+      {...(positions ? { onPositionDate: setDate } : {})}
       {...(pages ? { pagination: { page, change: setPage } } : {})} />}
   </>;
 }

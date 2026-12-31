@@ -7,7 +7,7 @@ import { equityResearch } from './equity-research.ts';
 import { fundResearch } from './fund-research.ts';
 import { auctionDates, auctionFilter, comparisonFilter, diagnosis, indicatorLine, indicatorTable, opportunities, researchQuery, seriesFilter } from './market-research.ts';
 import { newsResearch } from './news-research.ts';
-import { defaultLimitUpDay } from './datasets.ts';
+import { defaultLimitUpDay, tradingDayOnOrBefore } from './datasets.ts';
 import { articleUrl } from './news.ts';
 import { research, shanghaiDate } from './research.ts';
 import { etfCode, indexCode, stockCode } from './symbols.ts';
@@ -280,6 +280,15 @@ export function sceneQuery(id: string, input: Readonly<Row>) {
       return { thscode: code, start: end - 90 * 86400000, end, ...rest };
     }
     return { thscode: code, ...rest };
+  }
+  if (input.latest === true && (id === 'ths:api-futures-positions' || id === 'ths:api-futures-contract-positions')) {
+    if (Object.keys(input).some(k => k !== 'latest' && (id !== 'ths:api-futures-contract-positions' || k !== 'contract'))) {
+      invalid('Invalid latest positions query');
+    }
+    // 日持仓是盘后数据，上海时间收盘前沿用上一个交易日。
+    const date = tradingDayOnOrBefore(Date.now() - 15 * 3_600_000);
+    if (id === 'ths:api-futures-positions') return { date };
+    input = { contract: input.contract, date };
   }
   if (typeof input.contract === 'string' && (id.startsWith('ths:api-futures-') || id.startsWith('ths:api-options-'))) {
     const { contract, ...rest } = input;
