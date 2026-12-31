@@ -12,6 +12,12 @@ import { openChartSlug, seedPlainChart } from '../../support/chart.ts';
 
 let caseSeq = 0;
 
+/** 逐笔求和顺序不同会带来约 1e-10 的相对误差；按量级留容差，不拿绝对小数位当判据。 */
+function expectNearly(actual: number, expected: number): void {
+  const tolerance = Math.max(1e-6, Math.abs(expected) * 1e-8);
+  expect(Math.abs(actual - expected), `${String(actual)} 与 ${String(expected)} 的差超过 ${String(tolerance)}`).toBeLessThanOrEqual(tolerance);
+}
+
 async function openPinePanel(page: Page): Promise<Locator> {
   const panel = page.locator('.vela-panel.vela-panel-dsh-invest-pine');
   if (await panel.isVisible().catch(() => false)) return panel;
@@ -57,7 +63,12 @@ async function newScript(panel: Locator): Promise<void> {
   }
   await expect(tabs).toHaveCount(before + 1);
   await expect(tabs.last()).toHaveClass(/is-active/);
-  await expect(panel.getByTestId('pine-editor')).toBeVisible();
+  // 运行面板展开时会顶满编辑区（设计如此，只留状态行）；要编辑新脚本就把它收起。
+  const editor = panel.getByTestId('pine-editor');
+  if (!(await editor.isVisible().catch(() => false))) {
+    await panel.locator('[data-pp="toggle-drawer"]').click();
+  }
+  await expect(editor).toBeVisible();
 }
 
 async function runForHistory(page: Page, panel: Locator): Promise<Locator> {
@@ -361,8 +372,8 @@ test.describe('Pine 回测面板用例', () => {
       const signal = flow[2 * i]!;
       const entry = flow[2 * i + 1]!;
       const exit = flow[2 * i + 2]!;
-      expect(trade.qty).toBeCloseTo(signal.delta, 6);
-      expect(trade.pnl).toBeCloseTo(signal.delta * (exit.open - entry.open), 5);
+      expectNearly(trade.qty, signal.delta);
+      expectNearly(trade.pnl, signal.delta * (exit.open - entry.open));
       expect(trade).toMatchObject({ entryTime: entry.time, exitTime: exit.time, entryPrice: entry.open, exitPrice: exit.open });
     }
     const evidence = testInfo.outputPath('binance-trades.json');

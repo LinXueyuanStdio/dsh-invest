@@ -438,7 +438,11 @@ export async function openDockTicket(page: Page): Promise<Locator> {
 /** 在 dock 的 ticket 里下一笔 paper 单。 */
 export async function placePaperOrder(page: Page, qty = '0.001', price = '10000'): Promise<void> {
   await openManualOrder(page);
-  await page.locator('[data-ticket-qty]').fill(qty);
+  // 等票据真正就绪（加载态也有 data-ticket 根）：数量/价格输入框出现后默认值已经落好，
+  // 再覆盖成测试要的限价单，避免和自动填值抢同一帧。
+  const qtyInput = page.locator('[data-ticket-qty]');
+  await expect(qtyInput).toBeVisible({ timeout: 15_000 });
+  await qtyInput.fill(qty);
   await page.locator('[data-ticket-price]').fill(price);
   const submit = page.locator('[data-ticket-submit]');
   await expect(submit).toBeEnabled({ timeout: 15_000 });

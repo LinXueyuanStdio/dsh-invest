@@ -1,6 +1,6 @@
 import type { AccountView, ActionView, ExecutorView, OrderForm, OrderFormPreview } from 'dsh-invest-executor-api';
 import { symbolIdentityOptionLabel, type SymbolIdentityOf } from './symbol-identity.ts';
-import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
   decimalText, executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
@@ -339,7 +339,9 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const preview = props.loadOrderPreview === undefined ? props.preview : loadedPreview;
   const autoPrice = livePrice === undefined ? '' : priceAtTick(livePrice, form.price.tick);
 
-  useEffect(() => {
+  // 必须赶在首帧之前：默认值若走被动 effect 的异步更新，会落在用户在同一帧输入之后，
+  // 把刚填的数量/价格覆盖回最小手数与自动价。
+  useLayoutEffect(() => {
     const patch: { price?: string; qty?: string } = {};
     if (fields.has('price') && !edited.current.price && draft.price === '' && autoPrice !== '') patch.price = autoPrice;
     if ((entry?.quantityUnit ?? form.quantity.unit) !== 'quote' && form.quantity.minQty > 0 && !edited.current.qty && draft.qty === '') patch.qty = decimalText(form.quantity.minQty);

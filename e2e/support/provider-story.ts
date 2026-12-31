@@ -255,7 +255,7 @@ async function runProviderStoryInner(page: Page, testInfo: TestInfo, story: Prov
         handleFailure(story.name, only.lastError.code === 'rate-limited' ? 429 : 502, only.lastError);
       }
       // 大目录（深交所 ETF）可能仍在后台刷新；等待窗口内没就绪是上游/宿主前置条件，
-      // 不是产品取数失败。验证到刷新仍在进行（202）后以受限态结束。
+      // 不是产品取数失败，以受限态结束。
       throw new UpstreamRestricted(
         `${story.name} 目录索引在 ${waitForIndex}ms 内未就绪${only === undefined ? '' : `（rows=${String(only.rows)}）`}`,
       );

@@ -41,8 +41,9 @@ test('US-14 symbol search 的市场分类：港股/美股各一席，没有港�
   await shot(page, testInfo, 'search-tabs-hk');
 
   // 新浪期货一个源里既有股指/国债也有商品：分类按行拆，两边都下推它。
+  // 上一档（港股）的搜索/补页请求可能晚于这次点击才发出；按商品源认这一次请求。
   const commodityScoped = page.waitForRequest((request) => request.url().includes('/dsh-invest/catalog/search')
-    && request.url().includes('venues='), { timeout: 30_000 });
+    && new URL(request.url()).searchParams.get('venues')?.split(',').includes('sina.futures') === true, { timeout: 30_000 });
   await commoditiesTab.click();
   const commodityVenues = (new URL((await commodityScoped).url()).searchParams.get('venues') ?? '').split(',');
   expect(commodityVenues).toContain('sina.futures');

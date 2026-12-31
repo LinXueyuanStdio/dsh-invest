@@ -174,11 +174,18 @@ test.describe('US-14 标的详情主从布局', () => {
 
     // 鼠标划词不能触发切 tab:横向拖动是选区手势。
     const body = page.getByTestId('instrument-detail-body').last();
-    const bodyBox = await body.boundingBox();
-    expect(bodyBox).not.toBeNull();
-    await page.mouse.move(bodyBox!.x + bodyBox!.width * 0.8, bodyBox!.y + 80);
+    // 盘口按帧更新、晚于布局到达；等列头出现后从稳定文字上起手划词，
+    // 否则起手落在尚未出数的空白处，选不到任何字符。
+    const head = body.getByTestId('stock-detail-depth-head');
+    await expect(head).toBeVisible({ timeout: 25_000 });
+    const label = head.locator('span').first();
+    const labelBox = await label.boundingBox();
+    const headBox = await head.boundingBox();
+    expect(labelBox).not.toBeNull();
+    expect(headBox).not.toBeNull();
+    await page.mouse.move(labelBox!.x + 4, labelBox!.y + labelBox!.height / 2);
     await page.mouse.down();
-    await page.mouse.move(bodyBox!.x + bodyBox!.width * 0.2, bodyBox!.y + 82, { steps: 8 });
+    await page.mouse.move(headBox!.x + headBox!.width - 4, labelBox!.y + labelBox!.height / 2, { steps: 8 });
     await page.mouse.up();
     await expect(page.getByTestId('instrument-detail-page').last()).toHaveAttribute('data-tab', 'core:depth');
     expect(await page.evaluate(() => (globalThis.getSelection()?.toString() ?? '').length)).toBeGreaterThan(0);
