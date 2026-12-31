@@ -644,13 +644,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const documentStudiesRef = useRef<readonly Study[]>([]);
   /** 恢复文档期间 Vela 会多次回调 onStudiesChange,这期间只更新基线、不报新增。 */
   const restoringStudiesRef = useRef(false);
-  /**
-   * 画布上真的出现过（Vela 回调过）的指标 id。
-   *
-   * 没见过的文档条目是宿主刚写进来的（如 agent 的 `chart.apply_script`）；一次基于
-   * 旧画布清单的延迟写回不能把它们删掉。用户删掉的指标一定先出现在 Vela 的回调里。
-   */
-  const seenStudyIdsRef = useRef<Set<string>>(new Set());
   /** 这张图已知的标的(文档的 + 活动 cell 的)。provider 只按这些源的 venue 登记。 */
   const symbolsRef = useRef<string[]>([]);
   /**
@@ -850,6 +843,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     const actions = shell.actions;
     const scriptEngines = shell.scriptEngines;
     const documents = shell.documentsFor(props.slug);
+    // 只记录这次挂载的画布实际展示过的指标。宿主刚提交、尚未恢复的脚本不能被旧画布删掉。
+    const seenStudyIds = new Set<string>();
     /*
      * 这一页读写的那份 chart.json 属于**挂载时**的请求身份(会话 + 工作区)。
      * 切会话时旧页在提交阶段卸载、持有者里已经是新身份 —— 此时再 flush 就会拿
@@ -1106,7 +1101,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         const final = (target.getState().studies ?? []) as readonly Study[];
         studiesRef.current = final;
         restoredStudyIds.clear();
-        for (const study of final) restoredStudyIds.add(study.id);
+        for (const study of final) {
+          restoredStudyIds.add(study.id);
+          // 恢复时可能没有单独的变更通知。下一次回调已经是用户删除后的清单。
+          seenStudyIds.add(study.id);
+        }
         restoringStudiesRef.current = false;
       }, 200);
     }
@@ -1249,12 +1248,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
               && incomingNativeIds.has(study.id))
             : [];
           const persisted = workspaceMode ? studies.filter((study) => !isNativeStudy(study)) : studies;
-          const seen = seenStudyIdsRef.current;
           const incomingIds = new Set(persisted.map((study) => study.id));
           const unseen = workspaceMode
             ? current.document.studies.filter((study) => !isNativeStudy(study)
               && (cellId === null || study.cellId === undefined || study.cellId === cellId)
-              && !seen.has(study.id) && !incomingIds.has(study.id))
+              && !seenStudyIds.has(study.id) && !incomingIds.has(study.id))
             : [];
           const next = cellId === null
             ? [...legacyNatives, ...persisted, ...unseen]
@@ -1485,7 +1483,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              */
             const previous = studiesRef.current;
             studiesRef.current = studies;
-            for (const study of studies) seenStudyIdsRef.current.add(study.id);
+            for (const study of studies) seenStudyIds.add(study.id);
             if (restoringStudiesRef.current) {
               /*
                * 恢复不是用户编辑：把静默窗口往后推，等 Vela 的回调彻底停下再开闸。

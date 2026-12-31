@@ -89,22 +89,18 @@ test('产业链：工艺图联动公司、原料与展开面板', async ({ page 
     const row = root.locator('.ic-firms button').filter({ hasText: ticker });
     await expect(row).toBeVisible();
     // 报价由多个海外源合并，状态条只报 Yahoo 最近一次状态，不能据此推断这一行有没有价。
-    const price = row.locator('span');
-    /*
-     * 行的 '—' 在报价到达前也会出现。等它要么变成 TWD,要么详情面板已经给出
-     * 「暂无海外行情」——两者都表示这一轮报价有了确定结果。
-     */
-    await expect.poll(async () => {
-      const text = (await price.innerText()).trim();
-      if (text !== '—') return 'quote';
-      return await root.locator('.ic-placeholder').count() > 0 ? 'placeholder' : '';
-    }, { timeout: 30_000 }).not.toBe('');
-    if ((await price.innerText()).trim() === '—') {
-      await expect(root.locator('.ic-placeholder')).toContainText(/暂无海外行情|No quote available/);
-    } else {
-      await expect(row).toContainText('TWD');
-      await expect(root.locator('.ic-spark, .ic-placeholder')).toBeVisible();
-    }
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
+    // 行价与走势会一起更新。在同一帧核对两者，避免按上一帧的破折号等待已经消失的空态。
+    await expect.poll(() => row.evaluate(button => {
+      const chain = button.closest('.dsh-invest-chain')!;
+      const price = button.querySelector('span')?.innerText.trim();
+      const empty = chain.querySelector<HTMLElement>('.ic-placeholder');
+      const noQuote = empty?.checkVisibility() && /暂无海外行情|No quote available/.test(empty.innerText);
+      const chart = chain.querySelector('.ic-spark')?.checkVisibility();
+      if (price === '—' && noQuote) return 'empty';
+      if (price && /\d.*TWD/.test(price) && (chart || noQuote)) return 'quoted';
+      return JSON.stringify({ price, chart, noQuote });
+    }), { timeout: 30_000 }).toMatch(/^(empty|quoted)$/);
     info.annotations.push({ type: ticker, description: state ?? '' });
   };
   await checkTaiwanQuote('2330.TW');

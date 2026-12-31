@@ -80,7 +80,7 @@ function documentWith(symbol: string, overrides: Partial<ChartDocument> = {}): C
 }
 import { DEFAULT_SETTINGS, normalizeSettings, type InvestSettings } from '../../../src/shared/settings.ts';
 import { TestCtx } from '../helpers/harness.ts';
-import { flush, mount } from '../helpers/kit.ts';
+import { flush, mount as mountView, type Mounted } from '../helpers/kit.ts';
 import { fake, lastController, providerIdsSeen, type FakeVelaController } from './fake-vela.ts';
 import { setPageInvest } from '../../../src/client/invest/page-link.ts';
 
@@ -235,28 +235,34 @@ async function settle(): Promise<void> {
   });
 }
 
-/** studies 写回有 150ms 防抖；等它落地后再断言写入。 */
+/** 覆盖恢复的 200ms 静默期或用户修改的 150ms 防抖。 */
 async function settleStudies(): Promise<void> {
-  await flush(() => new Promise((resolve) => { setTimeout(resolve, 250); }));
+  await flush(async () => { await vi.advanceTimersByTimeAsync(200); });
 }
 
-/** 页面级通知宿主:生产里挂在 `shell.overlay` 上,测试里每个用例挂一份,断言看 document.body。 */
-let toastHost: ReturnType<typeof mount> | undefined;
+// 用例中途断言失败时也要卸载页面，避免下个用例的全局事件命中两张图。
+const mounted: Mounted[] = [];
+function mount(element: Parameters<typeof mountView>[0]): Mounted {
+  const view = mountView(element);
+  mounted.push(view);
+  return view;
+}
 
 beforeEach(() => {
   fake.reset();
   SilentSocket.instances = [];
-  toastHost = mount(createElement(InvestToastHost, { t }));
+  mount(createElement(InvestToastHost, { t }));
 });
 
 afterEach(() => {
+  for (const view of mounted.splice(0).reverse()) {
+    if (view.container.isConnected) view.unmount();
+  }
   setPageInvest(undefined);
   getShell()?.dispose();
   setSessionId(undefined);
   setRequestWorkspace(undefined);
   vi.unstubAllGlobals();
-  toastHost?.unmount();
-  toastHost = undefined;
   vi.useRealTimers();
 });
 
@@ -1249,6 +1255,7 @@ describe('workspace 模式也铺根文档里的脚本指标', () => {
   });
 
   it('保存 studies 时按 cell 合并,不动别的 cell', async () => {
+    vi.useFakeTimers();
     fake.cellId = 'c2';
     const document: ChartDocument = {
       ...DEFAULT_CHART_DOCUMENT,
@@ -1289,7 +1296,26 @@ describe('workspace 模式也铺根文档里的脚本指标', () => {
     view.unmount();
   });
 
+  it('删除已恢复的指标遇到版本冲突时,保留宿主刚写入且画布尚未看到的脚本', async () => {
+    vi.useFakeTimers();
+    const added: Study = { id: 's_host', language: 'pine', visible: true, title: '新脚本', source: 'plot(open)' };
+    const latest = { ...WORKSPACE_DOCUMENT, studies: [...WORKSPACE_DOCUMENT.studies, added] };
+    const server = mountTestShell([
+      okDocument(WORKSPACE_DOCUMENT),
+      { ok: false, status: 409, json: async () => ({ code: 'stale-revision', revision: 4 }) },
+      { ok: true, status: 200, json: async () => ({ document: latest, revision: 4, source: 'file' }) },
+      { ok: true, status: 200, json: async () => ({ revision: 5 }) },
+    ]);
+    mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    await settleStudies();
+    await flush(() => { controller().emitStudies([]); });
+    await settleStudies();
+    expect(server.writes.map(body => body['patch'])).toEqual([{ studies: [] }, { studies: [added] }]);
+  });
+
   it('用户删掉指标后文档也减掉(否则下次挂载会"复活")', async () => {
+    vi.useFakeTimers();
     const server = mountTestShell([okDocument(WORKSPACE_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
