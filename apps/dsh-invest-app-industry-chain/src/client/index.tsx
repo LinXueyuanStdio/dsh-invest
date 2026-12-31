@@ -1,4 +1,5 @@
 import { Network } from 'lucide-react';
+import { quoteColorSource } from 'dsh-invest-ui-primitives/quote-colors';
 import type {
   ClientCtx,
   InvestWorkbenchServiceLike,
@@ -39,6 +40,7 @@ export function apply(ctx: ClientCtx) {
     const data = invest?.data;
     if (!invest?.features?.includes('datasets') || typeof data?.scene?.subscribe !== 'function') return;
     if (!invest?.nav?.register || !invest.features?.includes('nav')) return;
+    const colorScheme = quoteColorSource('colorScheme' in invest ? invest.colorScheme : undefined);
     const stops: (() => void)[] = [];
     const dispose = () => {
       for (const off of stops.splice(0).reverse()) off();
@@ -48,6 +50,7 @@ export function apply(ctx: ClientCtx) {
         <ChainPage
           key={initial?.chain + ':' + initial?.node}
           data={data!}
+          colorScheme={colorScheme}
           initial={initial}
           back={back}
           locale={props.locale ?? lang()}

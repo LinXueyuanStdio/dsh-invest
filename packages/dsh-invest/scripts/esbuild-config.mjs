@@ -68,6 +68,16 @@ export const define = {
  */
 export const CLIENT_EXTERNAL = ['react', 'react-dom', 'react-dom/*', 'react/jsx-runtime', '@deepseek-ai/*'];
 
+/** 独立应用通过 Cordis 消费服务。esbuild 在解析前已擦除 import type。 */
+export const APP_CORE_TYPES_ONLY = {
+  name: 'invest-app-core-types-only',
+  setup(build) {
+    build.onResolve({ filter: /^dsh-invest(?:\/|$)/ }, ({ path }) => ({
+      errors: [{ text: `独立应用只能 import type，运行时请通过 Cordis 获取服务（${path}）` }],
+    }));
+  },
+};
+
 /**
  * Provider 的 host 产物只允许从核心的公开身份入口读取纯函数。
  * 模拟盘公共库也会引入该入口，仍须检查同一产物里的其他导入。

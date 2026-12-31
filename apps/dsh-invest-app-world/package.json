@@ -102,6 +102,7 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.188.0",
     "dsh-invest": "workspace:*",
+    "dsh-invest-ui-primitives": "workspace:*",
     "esbuild": "^0.28.2",
     "jsdom": "^31.3.0",
     "react": "^19.3.1",

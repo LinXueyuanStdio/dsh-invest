@@ -1,7 +1,6 @@
-/** 测试替身：只重导出世界页真正 value-import 的宿主涨跌色函数。 */
+/** 用核心实际提供的服务验证设置与画布联动。 */
 export {
   applyColorScheme,
-  currentColorScheme,
-  subscribeColorScheme,
+  colorSchemeService,
   upDownColorsOf,
 } from '../../../../../packages/dsh-invest/src/client/color-scheme.ts';

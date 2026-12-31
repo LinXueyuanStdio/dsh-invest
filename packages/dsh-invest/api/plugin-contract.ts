@@ -13,7 +13,7 @@ type Params = Readonly<Record<string, unknown>>;
 // 也保护可选成员。仅用结构赋值时，移除可选属性可能仍然通过。
 type Keep<T, Keys extends keyof T> = Pick<T, Keys>;
 type Client = Keep<InvestWorkbenchServiceLike,
-  'version' | 'features' | 'sessionPanel' | 'session' | 'charts' | 'chart' | 'data' | 'quotes' | 'portfolios'
+  'version' | 'features' | 'sessionPanel' | 'session' | 'charts' | 'chart' | 'data' | 'quotes' | 'portfolios' | 'colorScheme'
   | 'alerts' | 'watchlistDocument' | 'history' | 'pages' | 'openInstrument' | 'watchlist' | 'nav'
   | 'onboarding' | 'preferences' | 'report' | 'update' | 'instrumentDetail' | 'registerWindowType'
   | 'registerWidget' | 'registerDataView' | 'providerConfigPanels' | 'openWindow' | 'closeWindow'
@@ -106,6 +106,10 @@ reads satisfies {
 
 // 已发布的旧应用仍在浏览器入口读取这些值。
 type Scheme = 'cn' | 'intl';
+client.colorScheme! satisfies {
+  getSnapshot: () => { scheme: Scheme; up: string; down: string };
+  subscribe: (notify: Off) => Off;
+};
 currentColorScheme satisfies () => Scheme;
 subscribeColorScheme satisfies (notify: Off) => Off;
 upDownColorsOf satisfies (scheme?: Scheme) => { up: string; down: string };

@@ -13,11 +13,16 @@ export function unchangedApps(root, members, { channel, only }, git = (args) => 
     .filter((tag) => /^v\d+\.\d+\.\d+$/u.test(tag) && compareVersions(tag, core.version) < 0)
     .sort(compareVersions).at(-1);
   if (!previous) return skipped;
-  for (const { directory, name } of members) {
+  for (const { directory, name, manifest: app } of members) {
     if (!directory.startsWith('apps/dsh-invest-app-')) continue;
     if (members.some(({ manifest }) => manifest.dependencies?.[name] || manifest.optionalDependencies?.[name]
       || manifest.peerDependencies?.[name])) continue;
-    if (git(['diff', '--quiet', previous, '--', directory]).status === 0) skipped.add(name);
+    // 独立应用会内联这个私有子入口。其他 UI 组件改动不应触发应用发版。
+    const inputs = [directory];
+    if (app.devDependencies?.['dsh-invest-ui-primitives']) {
+      inputs.push('packages/client/dsh-invest-ui-primitives/src/quote-colors.ts');
+    }
+    if (git(['diff', '--quiet', previous, '--', ...inputs]).status === 0) skipped.add(name);
   }
   return skipped;
 }

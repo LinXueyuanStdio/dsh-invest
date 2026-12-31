@@ -19,7 +19,9 @@ test('应用支持正式核心和旧工作台，模拟升级的 tarball 不抬�
     }
     for (const version of ['0.16.9', '0.23.0', '2.0.0']) assert.equal(corePeerRange(spec, version), undefined);
     const packed = structuredClone(manifest);
-    rewriteWorkspaceSpecs(packed, new Map([['dsh-invest', '1.9.1']]));
+    const versions = new Map(members.map(({ name, version }) => [name, version]));
+    versions.set('dsh-invest', '1.9.1');
+    rewriteWorkspaceSpecs(packed, versions);
     assert.equal(packed.peerDependencies['dsh-invest'], '>=0.17.0 <0.23.0 || ^1.0.0');
     assert.equal(packed.devDependencies['dsh-invest'], '1.9.1');
     assert.equal(packed.dependencies?.['dsh-invest'], undefined);
@@ -46,6 +48,9 @@ test('整批发布只跳过未变的独立应用，点包、next、缺历史和�
   assert.deepEqual(plan.failures, []);
   assert.ok(plan.excluded.includes(unchanged.name));
   assert.ok(plan.ordered.includes(changed));
+  const sharedChange = unchangedApps('.', members, latest, (args) =>
+    args.includes('packages/client/dsh-invest-ui-primitives/src/quote-colors.ts') ? { status: 1 } : git(args));
+  assert.equal(sharedChange.has(unchanged.name), false);
   assert.equal(unchangedApps('.', members, { ...latest, only: [unchanged.name] }, git).size, 0);
   assert.equal(unchangedApps('.', members, { channel: 'next' }, git).size, 0);
   assert.equal(unchangedApps('.', members, latest, () => ({ status: 0, stdout: '' })).size, 0);

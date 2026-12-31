@@ -97,6 +97,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-ui-primitives:
+        specifier: workspace:*
+        version: link:../../packages/client/dsh-invest-ui-primitives
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -143,6 +146,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-ui-primitives:
+        specifier: workspace:*
+        version: link:../../packages/client/dsh-invest-ui-primitives
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

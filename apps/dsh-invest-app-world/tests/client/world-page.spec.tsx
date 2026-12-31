@@ -465,6 +465,7 @@ describe('WorldPage', () => {
     await settle();
     expect(byTestId(mounted.container, 'world-page')?.dataset['selectedCountry']).toBe('USA');
     expect(byTestId(mounted.container, 'world-dossier')?.textContent).toContain('美国');
+    mounted.unmount();
   });
 
   it('全量指标搜索：防抖后返回 WDI 结果并切换到该指标', async () => {
@@ -516,14 +517,14 @@ describe('WorldPage', () => {
     mounted.unmount();
   });
 
-  it('宿主涨跌配色切换时根标记立即跟随', async () => {
+  it('旧核心没有配色服务时跟随宿主根标记', async () => {
     applyColorScheme('cn', document.documentElement);
     const mounted = mount(
       <WorldPage autoTour={false} data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
     );
     await settle();
     expect(byTestId(mounted.container, 'world-page')?.dataset['colorScheme']).toBe('cn');
-    act(() => { applyColorScheme('intl', document.documentElement); });
+    await act(async () => { applyColorScheme('intl', document.documentElement); });
     await settle();
     expect(byTestId(mounted.container, 'world-page')?.dataset['colorScheme']).toBe('intl');
     mounted.unmount();

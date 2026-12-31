@@ -21,6 +21,7 @@ import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
 import type { InvestHistoryApi } from '../history/api.ts';
 import { reportToHost } from '../diagnostics.ts';
+import { colorSchemeService } from '../color-scheme.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
@@ -141,6 +142,7 @@ export const INVEST_FEATURES = [
   'onboarding',
   /** `ctx.invest.preferences.open()`：从任意页面打开偏好对话框。 */
   'preferences',
+  'colorScheme',
   'sessionPanel',
   /** `ctx.invest.data`：WS 推送的控制数据订阅面（**没有 `read`**）。 */
   'datasets',
@@ -437,6 +439,7 @@ export function createInvestWorkbenchService(
 
   return {
     version: options.version ?? INVEST_SERVICE_VERSION,
+    colorScheme: colorSchemeService,
     ...(options.sessionPanel === undefined ? {} : { sessionPanel: options.sessionPanel }),
     ...(options.session === undefined ? {} : { session: options.session }),
     features: INVEST_FEATURES,

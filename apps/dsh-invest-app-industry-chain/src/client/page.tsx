@@ -17,7 +17,7 @@ import {
   UtilityPole,
   X,
 } from 'lucide-react';
-import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
+import { useQuoteColors, type QuoteColorSource } from 'dsh-invest-ui-primitives/quote-colors';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import {
   adjacent,
@@ -47,6 +47,7 @@ import { css } from './styles.ts';
 
 interface Props {
   data: InvestDataApi;
+  colorScheme?: QuoteColorSource;
   locale: Language;
   initial?: Focus;
   ask: (prompt: string) => boolean;
@@ -65,12 +66,10 @@ function subscribe(listener: () => void) {
 const motion = () => media()?.matches ?? false;
 type Tab = 'overview' | 'companies' | 'materials' | 'discover';
 
-export function ChainPage({ data, locale, initial, ask, open, back }: Props) {
+export function ChainPage({ data, colorScheme, locale, initial, ask, open, back }: Props) {
   const zh = locale === 'zh';
   const reduced = useSyncExternalStore(subscribe, motion, motion);
-  const colors = upDownColorsOf(
-    useSyncExternalStore(subscribeColorScheme, currentColorScheme, currentColorScheme),
-  );
+  const colors = useQuoteColors(colorScheme, globalThis.document?.documentElement);
   const [base, choose] = useState(() => maps.find((c) => c.id === initial?.chain) ?? battery);
   const [pin, setPin] = useState<Product>(initial?.node ?? base.focus);
   const [preview, hover] = useState<Product | null>(null);

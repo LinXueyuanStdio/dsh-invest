@@ -3,6 +3,7 @@
  */
 import { createElement, type ReactElement } from 'react';
 import { Globe2 } from 'lucide-react';
+import { quoteColorSource } from 'dsh-invest-ui-primitives/quote-colors';
 import type {
   ClientCtx,
   InvestDataApi,
@@ -138,6 +139,7 @@ export function apply(ctx: ClientCtx): void {
       if (typeof invest.data?.scene?.subscribe !== 'function') return;
       ensureStyles();
       const data: InvestDataApi = invest.data;
+      const colorScheme = quoteColorSource('colorScheme' in invest ? invest.colorScheme : undefined);
       const cancelWarmup = warmOpening(data);
       const askAi = (workspace: string | undefined) => (prompt: string): boolean => {
         if (startSession === undefined) return false;
@@ -147,6 +149,7 @@ export function apply(ctx: ClientCtx): void {
         ensureStyles();
         return createElement(WorldSurface, {
           data,
+          colorScheme,
           localeSource,
           askAi: askAi(navProps.workspace),
           ...(navProps.locale === undefined ? {} : { fallbackLocale: navProps.locale }),
@@ -181,6 +184,7 @@ export function apply(ctx: ClientCtx): void {
               ensureStyles();
               return createElement(WorldSurface, {
                 data,
+                colorScheme,
                 localeSource,
                 initialFocus: pageProps.params,
                 askAi: askAi(pageProps.workspace),

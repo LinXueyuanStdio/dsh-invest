@@ -3,6 +3,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import {
+  APP_CORE_TYPES_ONLY,
   CLIENT_EXTERNAL,
   CLIENT_FOOTER,
   clientBanner,
@@ -22,7 +23,8 @@ export const HOST_BUILD = {
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest', '@deepseek-ai/*'],
+  external: ['@deepseek-ai/*'],
+  plugins: [APP_CORE_TYPES_ONLY],
   charset: 'utf8',
 };
 
@@ -35,7 +37,8 @@ export const CLIENT_BUILD = {
   minify: true,
   target: ['es2022'],
   jsx: 'automatic',
-  external: [...CLIENT_EXTERNAL, 'dsh-invest/client'],
+  external: CLIENT_EXTERNAL,
+  plugins: [APP_CORE_TYPES_ONLY],
   mainFields: ['browser', 'module', 'main'],
   charset: 'utf8',
   sourcemap: true,

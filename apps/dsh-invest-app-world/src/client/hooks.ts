@@ -1,9 +1,7 @@
 /**
- * 页面用的小钩子：防抖、减弱动效、宿主涨跌色。
+ * 页面用的小钩子：防抖、减弱动效。
  */
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
-import type { UpDownColors } from './color.ts';
+import { useEffect, useState } from 'react';
 
 /** 延迟一个值；卸载或值变化会取消上一次计时。 */
 export function useDebounced<T>(value: T, delayMs = 250): T {
@@ -33,10 +31,4 @@ export function useReducedMotion(): boolean {
     return () => { query.removeEventListener?.('change', update); };
   }, []);
   return reduced;
-}
-
-/** 宿主当前涨跌配色；切设置时地球与图例一起更新。 */
-export function useHostColors(): { readonly scheme: 'cn' | 'intl'; readonly colors: UpDownColors } {
-  const scheme = useSyncExternalStore(subscribeColorScheme, currentColorScheme, currentColorScheme);
-  return { scheme, colors: upDownColorsOf(scheme) };
 }

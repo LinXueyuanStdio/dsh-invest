@@ -23,7 +23,9 @@
  * @module dsh-invest/client/color-scheme
  */
 
+import { QUOTE_PALETTES, QUOTE_SCHEME_ATTRIBUTE, quoteColorsOf } from 'dsh-invest-ui-primitives/quote-colors';
 import { DEFAULT_PREFS, type ColorScheme } from '../shared/prefs.ts';
+import type { InvestColorScheme } from './invest/types.ts';
 
 /** 一对涨跌色。 */
 export interface UpDownColors {
@@ -34,19 +36,22 @@ export interface UpDownColors {
 /**
  * 两套语义色。值沿用 Binance 的红绿:饱和度接近,互换时亮度感受不会突变。
  */
-export const UP_DOWN_PALETTES: Readonly<Record<ColorScheme, UpDownColors>> = {
-  cn: { up: '#f6465d', down: '#0ecb81' },
-  intl: { up: '#0ecb81', down: '#f6465d' },
-};
+export const UP_DOWN_PALETTES: Readonly<Record<ColorScheme, UpDownColors>> = QUOTE_PALETTES;
 
 /** 根元素上的变量名。样式表只用这两个(以及派生给各子系统的别名)。 */
 export const UP_VAR = '--dsh-invest-up';
 export const DOWN_VAR = '--dsh-invest-down';
 /** 根元素上的标记,给纯 CSS 消费方(以及人工排查)看当前是哪一套。 */
-export const SCHEME_ATTR = 'data-dsh-invest-color-scheme';
+export const SCHEME_ATTR = QUOTE_SCHEME_ATTRIBUTE;
 
 let current: ColorScheme = DEFAULT_PREFS.colorScheme;
 const listeners = new Set<() => void>();
+
+/** 与既有客户端导出共用状态和订阅表。 */
+export const colorSchemeService: InvestColorScheme = Object.freeze({
+  getSnapshot: () => quoteColorsOf(current),
+  subscribe: subscribeColorScheme,
+});
 
 /**
  * 把任意值收窄成认识的配色。
@@ -60,8 +65,7 @@ export function resolveColorScheme(value: unknown): ColorScheme {
 /**
  * 当前配色。
  *
- * `useSyncExternalStore` 的快照必须是**标量**:返回对象会让每次 getSnapshot 都
- * 产生新引用,订阅它的组件会一直重渲染。
+ * 旧应用直接订阅这个标量，新应用通过服务读取引用稳定的配色快照。
  * @returns 当前配色 id。
  */
 export function currentColorScheme(): ColorScheme {

@@ -5,7 +5,7 @@ import { translatorFor } from '../../src/client/i18n.ts';
 import { indexRows, fxRows } from '../../src/client/markets.ts';
 import { mount, settle } from './helpers/kit.ts';
 import { worldData } from './helpers/world-data.ts';
-import { applyColorScheme, upDownColorsOf } from './helpers/core-client.ts';
+import { applyColorScheme, colorSchemeService, upDownColorsOf } from './helpers/core-client.ts';
 
 const fx = {
   date: '2025-01-10', time: '09:15', rows: [
@@ -78,7 +78,7 @@ describe('全球行情', () => {
       return () => {};
     };
     applyColorScheme('cn');
-    const page = mount(<WorldPage data={api} t={translatorFor('zh')} locale="zh" autoTour={false} />);
+    const page = mount(<WorldPage data={api} colorScheme={colorSchemeService} t={translatorFor('zh')} locale="zh" autoTour={false} />);
     try {
       await settle();
       act(() => (page.query('[data-testid="world-markets-toggle"]') as HTMLElement).click());

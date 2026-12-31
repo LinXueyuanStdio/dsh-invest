@@ -27,7 +27,7 @@ export type {
   InstrumentDetailSnapshot, InstrumentDetailTarget, InstrumentDetailTemplate,
   InstrumentDetailTemplateProps, InstrumentDetailTemplateRegistry, InstrumentDetailTemplateSlots,
   InstrumentDetailVariant, InstrumentId, InstrumentOpenTarget, InstrumentParts, InstrumentRef,
-  InvestAlertsApi, InvestAlertsHandlers, InvestDataApi, InvestHistoryApi, InvestLogger,
+  InvestAlertsApi, InvestAlertsHandlers, InvestColorScheme, InvestDataApi, InvestHistoryApi, InvestLogger,
   InvestNavEntry, InvestNavHost, InvestNavPageProps, InvestNavPopoverProps, InvestNavRegistry,
   InvestPagesApi, InvestPortfoliosApi, InvestPortfoliosHandlers, InvestPortfoliosOptions,
   InvestPortfoliosSubscription, InvestPreferencesApi, InvestQuotesApi, InvestQuotesHandlers,

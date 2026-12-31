@@ -284,6 +284,15 @@ export interface SessionPanelView {
   label(): string;
 }
 
+export interface InvestColorScheme {
+  readonly getSnapshot: () => {
+    readonly scheme: 'cn' | 'intl';
+    readonly up: string;
+    readonly down: string;
+  };
+  readonly subscribe: (notify: () => void) => () => void;
+}
+
 export interface InvestSessionPanel {
   register(view: SessionPanelView): () => void;
   /** 在子树挂载前检查范围，隐藏时不启动行情与持仓订阅。 */
@@ -297,6 +306,8 @@ export interface InvestSessionPanel {
  * 而服务面又需要描述符类型。用一个只含方法签名的切面,两边都不必 import 对方的具体实现。
  */
 export interface InvestWorkbenchServiceLike {
+  /** 涨跌配色。只读，快照在用户切换配色前保持同一引用。 */
+  readonly colorScheme?: InvestColorScheme;
   readonly sessionPanel?: InvestSessionPanel;
   /** 版本(诊断用;能力探测请用 `features`)。 */
   readonly version: string;

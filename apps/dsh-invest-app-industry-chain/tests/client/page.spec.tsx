@@ -7,7 +7,7 @@ import { apply } from '../../src/client/index.tsx';
 import { ChainPage } from '../../src/client/page.tsx';
 import { prewarm, useFeed } from '../../src/client/data.ts';
 import { Source } from '../../src/client/details.tsx';
-import { applyColorScheme } from '../../../../packages/dsh-invest/src/client/color-scheme.ts';
+import { applyColorScheme, colorSchemeService } from '../../../../packages/dsh-invest/src/client/color-scheme.ts';
 
 type Api = InvestDataApi['scene'];
 type Handlers = Parameters<Api['subscribe']>;
@@ -88,10 +88,13 @@ it('服务晚到才注册席位，卸载时撤销页面与预热', () => {
   });
   expect(register).not.toHaveBeenCalled();
   const cleanup = handlers.get('invest')!({
-    get: () => ({ features: ['nav', 'datasets'], nav: { register }, pages: { register }, data: api }),
+    get: () => ({ features: ['nav', 'datasets'], nav: { register }, pages: { register }, data: api, colorScheme: colorSchemeService }),
   });
   expect(register.mock.calls[0]![0].id).toBe('chain');
   expect(register.mock.calls[1]![0]).toMatchObject({ kind: 'chain:focus' });
+  for (const [entry] of register.mock.calls) {
+    expect(entry.component!({ params: {} } as never)).toHaveProperty('props.colorScheme', colorSchemeService);
+  }
   cleanup?.();
   step(2700);
   expect(off).toHaveBeenCalledTimes(2);
@@ -196,7 +199,7 @@ it('缓存损坏不阻止慢首帧，超时可重试，迟到的新帧可恢复�
 it('报价、配色、筛选和详情联动，切换时不复用旧分时', () => {
   const { api, calls } = feed();
   const ask = vi.fn(() => true);
-  act(() => root.render(<ChainPage data={api} locale="zh" ask={ask} open={() => true} />));
+  act(() => root.render(<ChainPage data={api} colorScheme={colorSchemeService} locale="zh" ask={ask} open={() => true} />));
   step(500);
   const tag = one('[data-node=battery] strong');
   expect(tag.textContent).toBe('+4.00%');
