@@ -1,20 +1,26 @@
-/** 全球指数、股指期货与外盘异动。 */
+/** 全球行情。共享同一份快照的卡片仅在全部关闭后退订。 */
 
-import { More, WorldHeat, WORLD_GROUPS } from '../pages/heat.tsx';
+import { GLOBAL, type Curve, type Hours, type Fixing, type MacroEvent, type Point } from '../../shared/global-scenes.ts';
+import type { YieldPayload } from '../../shared/yields.ts';
+import { SCENE_CRYPTO_TOP } from '../../shared/scenes.ts';
+import { formatAmount, formatPct, formatPrice } from '../format.ts';
+import { WORLD_GROUPS, hasIndexDetail, mergedBoard, useWorldIndices, worldBoard } from '../world-boards.ts';
+import { Clocks, Events, Metric, Part, Quotes, Rate, Treasury } from '../components/modules/world.tsx';
+import { More, WorldHeat } from '../pages/heat.tsx';
 import type { ReactNode } from 'react';
 import {
   HK_MOVERS_PARAMS,
   US_MOVERS_PARAMS,
 } from '../dataset-params.ts';
-import { useDataset, type DatasetState } from '../use-dataset.ts';
+import { useDataset } from '../use-dataset.ts';
 import { SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
-import { SCENE_FUTURES, SCENE_HK_MOVERS, SCENE_US_MOVERS } from '../../shared/surface-scenes.ts';
+import { SCENE_CRYPTO_GLOBAL, SCENE_FUTURES, SCENE_HK_MOVERS, SCENE_US_MOVERS } from '../../shared/surface-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { futuresInstrumentOf, worldIndexTargetOf } from '../instrument-link.ts';
 import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
 import type { DictKey } from '../i18n.ts';
-import type { OverseasPayload } from '../market-data.ts';
+import type { GlobalStatsPayload, TopCoinsPayload, OverseasPayload } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
 import { QuoteBoard, type QuoteBoardGroup } from '../components/modules/quote-board.tsx';
 import { CrossAssetStrip } from '../components/modules/cross-asset.tsx';
@@ -31,9 +37,8 @@ import {
   useReportDataTime,
 } from '../components/modules/shared.tsx';
 
-/** 股指期货：中金所四个 + 外盘四个。 */
 const INDEX_FUTURES_GROUP: readonly QuoteBoardGroup[] = [
-  { id: 'indexFutures', ids: ['a50', 'hsiF', 'ym', 'nkF', 'if', 'ic', 'ih', 'im'] },
+  { id: 'indexFutures', ids: ['a50', 'hsiF', 'ym', 'nkF', 'es', 'nq', 'rty', 'if', 'ic', 'ih', 'im'] },
 ];
 
 /**
@@ -46,14 +51,37 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('global');
 
-  const world = useDataset<OverseasPayload>(data, SCENE_WORLD_INDICES, undefined, nonce, { enabled: prefs.enabled('global.indices') || prefs.enabled('global.heat') });
-  const futures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: prefs.enabled('global.futures') });
+  const copy = { t, locale };
+  const enabled = prefs.enabled;
+  const world = worldBoard(useWorldIndices(props, enabled('global.indices') || enabled('global.heat')));
+  const contractsOn = enabled('global.futures') || enabled('global.commodities');
+  const domestic = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: contractsOn });
+  const overseas = useDataset<OverseasPayload>(data, GLOBAL.contracts, undefined, nonce, { enabled: contractsOn });
+  const futures = mergedBoard(domestic, overseas.status === 'ready' ? {
+    ...overseas, value: { ...overseas.value, quotes: overseas.value.quotes.filter(q => ['es', 'nq', 'rty'].includes(q.id)) },
+  } : overseas);
+  const hours = useDataset<Hours[]>(data, GLOBAL.hours, undefined, nonce, { enabled: enabled('global.clock') });
+  const fx = useDataset<OverseasPayload>(data, GLOBAL.fx, undefined, nonce, { enabled: enabled('global.cny') || enabled('global.fx') });
+  const fixing = useDataset<Fixing>(data, GLOBAL.fixing, undefined, nonce, { enabled: enabled('global.cny') });
+  const bonds = { enabled: enabled('global.bonds') };
+  const us = useDataset<Curve>(data, GLOBAL.curve, undefined, nonce, { enabled: bonds.enabled || enabled('global.curve') });
+  const china = useDataset<YieldPayload>(data, 'market:yield-curves', { curve: 'all' }, nonce, bonds);
+  const euro = useDataset<Point[]>(data, GLOBAL.euro, undefined, nonce, bonds);
+  const crypto = { enabled: enabled('global.crypto') };
+  const stats = useDataset<GlobalStatsPayload>(data, SCENE_CRYPTO_GLOBAL, undefined, nonce, crypto);
+  const coins = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, { limit: 50, sort: 'volume' }, nonce, crypto);
+  const events = useDataset<{ rows: MacroEvent[] }>(data, GLOBAL.events, { limit: 200 }, nonce, { enabled: enabled('global.events') });
+  const states = [world, futures, fx, fixing, us, china, euro, stats, coins, events] as const;
+  useReportDataTime(states, props.onDataTime);
 
-  const states = [world, futures] as const;
-  useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
-
-  const allEmpty = states.every((one) => one.status === 'empty');
+  const allEmpty = hours.status !== 'ready' && states.every((one) => one.status === 'empty');
   const open = props.onOpenInstrument;
+  const card = (key: 'clock' | 'cny' | 'fx' | 'bonds' | 'curve' | 'commodities' | 'crypto' | 'events', body: ReactNode) =>
+    <ModuleTile id={`global.${key}` as const} prefs={prefs} full={key === 'clock'} wide={key === 'events' || key === 'commodities'}>
+      <Section kind={key} title={t(`world.${key}`)}>
+        <div className="dsh-invest-market-world-panel">{body}</div>
+      </Section>
+    </ModuleTile>;
 
   return (
     <div className="dsh-invest-market-page">
@@ -72,6 +100,8 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
             <CrossAssetStrip data={data} nonce={nonce} localeSource={localeSource} />
           </Section>
         </ModuleTile>
+
+        {card('clock', <Part {...copy} state={hours}>{clocks => <Clocks clocks={clocks} t={t} />}</Part>)}
 
         <ModuleTile prefs={prefs} id="global.heat" wide>
           <Section kind="world-heat" title={t('heat.world')} more={<More {...props} mode="world" />}
@@ -95,6 +125,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
                   scene={SCENE_WORLD_INDICES}
                   value={value}
                   groups={WORLD_GROUPS}
+                  canOpen={hasIndexDetail}
                   layout="regions"
                   t={t}
                   locale={locale}
@@ -129,6 +160,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
                   scene={SCENE_FUTURES}
                   value={value}
                   groups={INDEX_FUTURES_GROUP}
+                  canOpen={id => id !== 'rty' && (id !== 'es' && id !== 'nq' || domestic.status === 'ready' && domestic.value.quotes.some(q => q.id === id))}
                   t={t}
                   locale={locale}
                   {...(open === undefined
@@ -149,6 +181,55 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
             </SectionBody>
           </Section>
         </ModuleTile>
+
+        {card('cny', <>
+          <Part {...copy} state={fx}>{value => {
+            const price = (id: string) => value.quotes.find(q => q.id === id)?.price;
+            const cny = price('cny');
+            const cnh = price('cnh');
+            return <>
+              <Quotes data={value} locale={locale} digits={4} names={{ cny: 'USD/CNY', cnh: 'USD/CNH' }} />
+              <Metric label={t('world.spread')} value={cny && cnh ? (cnh - cny).toFixed(4) : '—'} />
+            </>;
+          }}</Part>
+          <Part {...copy} state={fixing} label={t('world.fixing')}>{value =>
+            <Metric label={t('world.fixing')} value={value.rows.find(row => row.pair === 'USD/CNY')?.price.toFixed(4) ?? '—'} detail={value.date} />
+          }</Part>
+        </>)}
+        {card('fx', <Part {...copy} state={fx}>{value =>
+          <Quotes data={value} locale={locale} digits={4} names={{
+            eur: 'EUR/USD', jpy: 'USD/JPY', gbp: 'GBP/USD', aud: 'AUD/USD', cad: 'USD/CAD', chf: 'USD/CHF', hkd: 'USD/HKD',
+          }} />
+        }</Part>)}
+        {card('bonds', <>
+          <Part {...copy} state={china} label={t('world.china')}>{value => <Rate label={t('world.china')} points={value.rows.flatMap(row =>
+            row.curve === 'treasury' && row.y10 != null ? [{ date: row.date, value: row.y10 }] : []
+          ).sort((a, b) => a.date.localeCompare(b.date))} />}</Part>
+          <Part {...copy} state={us} label={t('world.us')}>{curve => <Rate label={t('world.us')} points={curve['10y'] ?? []} />}</Part>
+          <Part {...copy} state={euro} label={t('world.euro')}>{points => <Rate label={t('world.euro')} points={points} />}</Part>
+        </>)}
+        {card('curve', <Part {...copy} state={us}>{curve => <Treasury curve={curve} t={t} />}</Part>)}
+        {card('commodities', <div className="dsh-invest-market-world-pairs">
+          <div><Part {...copy} state={domestic}>{value => <Quotes data={value} locale={locale} names={{
+            cl: t('quote.cl'), oil: t('quote.oil'), gc: t('quote.gc'), si: t('quote.si'), i: t('quote.i'),
+          }} />}</Part></div>
+          <div><Part {...copy} state={overseas}>{value => <Quotes data={value} locale={locale} names={{
+            ng: t('world.gas'), hg: t('world.copper'), corn: t('world.corn'), wheat: t('world.wheat'), soy: t('world.soy'),
+          }} />}</Part></div>
+        </div>)}
+        {card('crypto', <>
+          <Part {...copy} state={coins}>{value => <>{['BTC', 'ETH', 'SOL'].map(symbol => {
+            const coin = value.rows.find(row => row.symbol.toUpperCase() === symbol);
+            return <Metric key={symbol} label={symbol} value={coin ? formatPrice(coin.price, locale) + (coins.status === 'ready' && coins.source === 'binance:top-tickers' ? ' USDT' : ' USD') : '—'}
+              change={coin?.changePct24h} detail={coin ? formatPct(coin.changePct24h) : '—'} />;
+          })}</>}</Part>
+          <Part {...copy} state={stats} label={t('crypto.stats.cap')}>{value => <>
+            <Metric label={t('crypto.stats.cap')} value={'$' + formatAmount(value.totalMarketCapUsd, locale)} />
+            <Metric label={t('crypto.stats.volume')} value={'$' + formatAmount(value.totalVolumeUsd, locale)} />
+            <Metric label={t('crypto.stats.dominance')} value={value.btcDominancePct.toFixed(1) + '%'} />
+          </>}</Part>
+        </>)}
+        {card('events', <Part {...copy} state={events}>{value => <Events events={value.rows} t={t} />}</Part>)}
 
         <ModuleTile prefs={prefs} id="global.movers" full>
           <ModuleGrid columns={2}>

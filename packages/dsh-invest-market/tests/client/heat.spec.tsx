@@ -147,7 +147,7 @@ it('全球热力按地区展示，缺报保留空位，点击有效报价传递�
   }));
   await flush();
   const cells = page.queryAll('.dsh-invest-market-heat-world button') as HTMLButtonElement[];
-  expect(cells).toHaveLength(9);
+  expect(cells).toHaveLength(26);
   expect(cells[0]?.textContent).toContain('21,300.54');
   expect(cells[1]?.disabled).toBe(true);
   expect(cells[1]?.textContent).toContain('—');

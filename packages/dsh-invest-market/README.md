@@ -12,11 +12,17 @@
 
 把**行情页**挂进核心 `dsh-invest` 的导航组（一级页面）：页头 + 粘滞分类条 + 十二个分类
 页（全球 / A 股 / 港股 / 美股 / 加密货币 / 预测 / 基金 / 期货 / 期权 / 黄金 / 可转债 / 全部分类），
-左右滑动或点分类切换。全球页是九格指数（亚太 / 欧非中东 / 美洲）、八格股指期货、
-港美异动；**详情页**：A 股指数用腾讯指数 venue（`tencent.index`，K 线稳定）；
+左右滑动或点分类切换。全球页含 26 个指数、11 个股指期货及港美涨跌榜。
+在页底「自定义布局」可开关和排序 13 个模块，包括五地市场时钟、人民币汇率、
+全球外汇、全球国债、美债收益率曲线、大宗商品、加密资产和今日全球财经日历。
+市场时钟按已注册交易所的常规交易时段和节假日估算，不含临时停市或特殊半日市。
+国债变化按基点显示，欧元区采用 AAA 国债即期收益率。日历由日历插件提供，按北京时间筛选。
+快照可能延迟，缺报标的显示空位，只有具备详情映射的标的可点击。
+
+**详情页**：A 股指数用腾讯指数 venue（`tencent.index`，K 线稳定）；
 恒生/国企/恒生科技/道指/纳指/标普走腾讯的 `tencent.index.world`（仅日 / 周 / 月），
 日经/富时/DAX/CAC 走东财的
-`eastmoney.index.world`，九个指数都有 K 线；港美股个股走东财的 `eastmoney.hk.stock` /
+`eastmoney.index.world`；港美股个股走东财的 `eastmoney.hk.stock` /
 `eastmoney.us.stock`，期货与贵金属走 `sina.futures`，可转债走东财股票 venue，
 点开也都是图；ETF 用腾讯 venue + `market:etf` 模板（行情页自己的 ETF hero
 与持仓 tab；核心 tab 只留 news/profile）。指数页与个股页共用
@@ -118,7 +124,10 @@ Esc 取消固定。表头切换排序，CSV 导出当前筛选的所有页。分
 
 | 分区 | dataset | provider |
 |---|---|---|
-| 全球指数（九格） | `sina:world-indices` | `dsh-invest-provider-sina` |
+| 全球指数和热力图 | `market:world-indices`、`market:world-extra`、`market:hk-quotes` | 新浪、东财、Yahoo、腾讯 |
+| 汇率及中间价 | `market:world-fx`、`market:cny-fixing` | 新浪、Yahoo、中国货币网 |
+| 全球国债及美债曲线 | `market:yield-curves`、`market:us-curve`、`market:euro-yield` | 中债、Fed、ECB |
+| 海外期货补充 | `market:world-contracts` | Yahoo、新浪 |
 | 股指期货（八格） | `sina:futures` | `dsh-invest-provider-sina` |
 | A 股指数（4 个）与交易状态 | `tencent:index-quotes` | `dsh-invest-provider-tencent-finance` |
 | 涨跌家数 | `eastmoney:breadth` | `dsh-invest-provider-eastmoney` |

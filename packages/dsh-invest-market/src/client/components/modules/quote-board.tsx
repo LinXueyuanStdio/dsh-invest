@@ -112,10 +112,7 @@ function QuoteCell(props: {
 /**
  * 分组的排法。
  *
- * `grid` 是默认：每组一行，组与组上下叠。`regions` 给「全球指数」这种
- * **每组只装一格三样**的板：中窄屏仍是每组一行三格（三格刚好把整行铺满），
- * 宽屏把三组并成三栏、每栏内三格改成横排一行（名字左、价格与涨跌右），
- * 让 9 个指数在宽栏里挤成一块表，而不是三行居中数字摊在半空。
+ * 全球指数按区域排版，窄屏每行三格，宽屏每个区域单独一栏。
  */
 export type QuoteBoardLayout = 'grid' | 'regions';
 
@@ -130,6 +127,7 @@ export function QuoteBoard(props: {
   readonly preview?: number;
   readonly labelOf?: (id: string) => string;
   readonly retry?: () => void;
+  readonly canOpen?: (id: string) => boolean;
   readonly onOpen?: (id: string, quote: OverseasQuote) => void;
 }): ReactNode {
   const { value, groups, t, locale } = props;
@@ -210,7 +208,7 @@ export function QuoteBoard(props: {
                         fund={group.id === 'etf'}
                         t={t}
                         locale={locale}
-                        {...(quote === undefined || props.onOpen === undefined
+                        {...(quote === undefined || props.onOpen === undefined || props.canOpen?.(id) === false
                           ? {}
                           : {
                             onOpen: () => { props.onOpen?.(id, quote); },

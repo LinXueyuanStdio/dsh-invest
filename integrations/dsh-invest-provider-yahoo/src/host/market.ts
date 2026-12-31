@@ -39,9 +39,12 @@ function snapshot(id: string, symbols: Record<string, string>, zh: string, en: s
           absent.push(key);
           return [];
         }
+        // COMEX 铜与新浪期货快照统一为美分/磅。
+        const scale = key === 'hg' && row.currency === 'USD' ? 100 : 1;
         const change = row.price - row.prevClose;
-        return [{ id: key, price: row.price, previousClose: row.prevClose, change,
-          changePct: change / row.prevClose * 100, high: row.high ?? null, low: row.low ?? null,
+        return [{ id: key, price: row.price * scale, previousClose: row.prevClose * scale, change: change * scale,
+          changePct: change / row.prevClose * 100,
+          high: row.high === undefined ? null : row.high * scale, low: row.low === undefined ? null : row.low * scale,
           open: null, marketTime: row.marketTime }];
       });
       if (!quotes.length) throw new YahooError('No quotes with previous close', 'upstream-error');
@@ -94,6 +97,19 @@ const usMovers: DatasetProvider = {
 
 export const marketDatasets = [
   usMovers,
+  snapshot('world-fx', {
+    cny: 'USDCNY=X', cnh: 'USDCNH=X', eur: 'EURUSD=X', jpy: 'USDJPY=X',
+    gbp: 'GBPUSD=X', aud: 'AUDUSD=X', cad: 'USDCAD=X', chf: 'USDCHF=X', hkd: 'USDHKD=X',
+  }, '主要汇率', 'Major FX pairs', []),
+  snapshot('world-extra', {
+    shanghai: '000001.SS', csi300: '000300.SS', mib: 'FTSEMIB.MI', kospi: '^KS11',
+    taiex: '^TWII', nifty: '^NSEI', asx: '^AXJO', sti: '^STI', stoxx: '^STOXX50E',
+    ibex: '^IBEX', smi: '^SSMI', ndx: '^NDX', rut: '^RUT', tsx: '^GSPTSE', ibov: '^BVSP', tasi: '^TASI.SR',
+  }, '其他主要指数', 'Additional world indices', []),
+  snapshot('world-contracts', {
+    es: 'ES=F', nq: 'NQ=F', rty: 'RTY=F',
+    ng: 'NG=F', hg: 'HG=F', corn: 'ZC=F', wheat: 'ZW=F', soy: 'ZS=F',
+  }, '海外股指与商品期货', 'Global index and commodity futures', []),
   snapshot('futures', boards.futures, '外盘期货', 'Overseas futures', missing.futures),
   snapshot('metals', boards.metals, '纽约金银与场内基金', 'NY metals and listed funds', missing.metals),
   ...Object.entries(assets).map(([id, symbol]) => snapshot('cross-asset-' + id, { [id]: symbol },

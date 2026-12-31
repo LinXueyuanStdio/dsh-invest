@@ -22,6 +22,74 @@ import { PREDICTION_CSS } from './tabs/prediction-styles.ts';
 import { ETF_FLOW_CSS } from './etf/styles.ts';
 
 export const MARKET_CSS = `
+.dsh-invest-market-world-panel {
+  background: var(--market-sheet);
+  border: 1px solid var(--market-sheet-stroke);
+  border-radius: 10px;
+  padding: 8px 12px;
+  color: var(--market-text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-market-world-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 0;
+}
+.dsh-invest-market-world-row + .dsh-invest-market-world-row,
+.dsh-invest-market-world-events > div + div { border-top: 1px solid var(--market-border); }
+.dsh-invest-market-world-row > :last-child { text-align: end; min-width: 56px; }
+.dsh-invest-market-world-row > :last-child:empty { display: none; }
+.dsh-invest-market-world-row > strong { text-align: end; }
+.dsh-invest-market-world-panel > .dsh-invest-market-notice + .dsh-invest-market-notice { margin-top: 8px; }
+.dsh-invest-market-world-pairs,
+.dsh-invest-market-world-clocks,
+.dsh-invest-market-world-tenors {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr));
+}
+.dsh-invest-market-world-pairs {
+  gap: 0 24px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+@container (min-width: 540px) {
+  .dsh-invest-market-world-clocks { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+.dsh-invest-market-world-clocks > div {
+  display: grid;
+  gap: 3px;
+  padding: 6px;
+  border-inline-start: 2px solid var(--market-divider);
+}
+.dsh-invest-market-world-clocks [data-open=true] { border-color: var(--market-accent); }
+.dsh-invest-market-world-clocks strong { font-size: 19px; font-weight: 550; }
+.dsh-invest-market-world-panel small {
+  display: block;
+  color: var(--market-text-soft);
+  font-size: 12px;
+}
+.dsh-invest-market-world-tenors {
+  text-align: center;
+  color: var(--market-text-soft);
+  gap: 0;
+  font-size: 12px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.dsh-invest-market-world-tenors strong { display: block; color: var(--market-text); }
+.dsh-invest-market-world-curve { display: block; color: var(--market-accent); width: 100%; }
+.dsh-invest-market-world-events { max-height: 320px; overflow: auto; }
+.dsh-invest-market-world-events > div {
+  display: flex;
+  gap: 12px;
+  padding-block: 10px;
+  line-height: 1.6;
+}
+.dsh-invest-market-world-events time { color: var(--market-text-soft); }
+
 ${ETF_FLOW_CSS}
 /*
  * 变量声明单独一块，并挂在**所有**可能出现的顶层面上：
@@ -1051,9 +1119,7 @@ ${ETF_FLOW_CSS}
 }
 
 /*
- * 全球指数（data-layout="regions"）：每组都是「一格三样」，所以格数只有三。
- * 默认的 4 列会让每组空出一列、九个指数只占 3/4 宽 —— 这里按组内格数铺满，
- * 组与组之间仍上下叠；宽屏的并排规则在文末的容器查询里。
+ * 全球指数按区域分组。区域共用指数卡宽度，窄屏每行三个标的，宽屏每区一栏。
  */
 .dsh-invest-market-quote-board[data-layout='regions'] {
   display: grid;
@@ -3810,9 +3876,9 @@ ${ETF_FLOW_CSS}
 }
 
 /*
- * 宽栏的全球指数：三块区域并成三栏，栏内三格改成横排一行。
+ * 宽栏的全球指数：三块区域并成三栏，栏内每个标的横排一行。
  * 居中三行的格子在 900px 以上的栏里会摊成三片留白；横排让名字靠左、
- * 价格与涨跌靠右，9 个指数收成一块表，宽出来的地方由三栏一起吃掉。
+ * 价格与涨跌靠右，宽出来的地方由三栏一起吃掉。
  */
 @container (min-width: 900px) {
   .dsh-invest-market-quote-board[data-layout='regions'] {

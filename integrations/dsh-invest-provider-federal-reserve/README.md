@@ -26,7 +26,7 @@ dataset:  fed:sofr   （SOFR 或 EFFR 隔夜利率的日频序列）
 
 | dataset | 上游 | 说明 |
 |---|---|---|
-| `fed:h15` | `federalreserve.gov/datadownload/Output.aspx?rel=H15&series=bf17364827e38702b42a58cf8eaa3f78&…` | 一份 CSV 装 11 个期限，本包按 `maturity` 只取一列 |
+| `fed:h15` | `federalreserve.gov/datadownload/Output.aspx?rel=H15&series=bf17364827e38702b42a58cf8eaa3f78&…` | 一份 CSV 装 11 个期限，按 `maturity` 取单列，默认 10Y 请求另附各期限最近两次观测供全球页复用 |
 | `fed:sofr` | `markets.newyorkfed.org/api/rates/{secured,unsecured}/{sofr,effr}/search.json?startDate=&endDate=` | `sofr` 在 `secured` 下、`effr` 在 `unsecured` 下 |
 
 两个都是**日频宏观序列**，不是可交易标的：所以只有 dataset，没有 venue / K 线。

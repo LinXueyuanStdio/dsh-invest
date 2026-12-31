@@ -1,4 +1,5 @@
 import { SCENE_A_SHARE_INDICES, SCENE_CRYPTO_TOP, SCENE_BREADTH, SCENE_INDEX_VALUATION } from '../shared/scenes.ts';
+import { GLOBAL } from '../shared/global-scenes.ts';
 import { SCENE_LHB } from '../shared/lhb-scene.ts';
 import { SCENE_LIMIT_UP } from '../shared/limit-up-scene.ts';
 import { SCENE_MARGIN } from '../shared/margin-scene.ts';
@@ -49,9 +50,17 @@ import { CROSS_ASSET_IDS, crossAssetSceneId } from '../shared/cross-asset-scenes
 /** 每张可配置卡的主场景和附加场景。多张卡可共享同一帧，按参数区分榜单。 */
 export const CARD_SCENES = {
   'global.cross-asset': CROSS_ASSET_IDS.map(crossAssetSceneId),
-  'global.heat': [SCENE_WORLD_INDICES],
-  'global.indices': [SCENE_WORLD_INDICES],
-  'global.futures': [SCENE_FUTURES],
+  'global.clock': [GLOBAL.hours],
+  'global.heat': [SCENE_WORLD_INDICES, GLOBAL.indices, SCENE_HK_QUOTES],
+  'global.indices': [SCENE_WORLD_INDICES, GLOBAL.indices, SCENE_HK_QUOTES],
+  'global.futures': [SCENE_FUTURES, GLOBAL.contracts],
+  'global.cny': [GLOBAL.fx, GLOBAL.fixing],
+  'global.fx': [GLOBAL.fx],
+  'global.bonds': [GLOBAL.curve, 'market:yield-curves', GLOBAL.euro],
+  'global.curve': [GLOBAL.curve],
+  'global.commodities': [SCENE_FUTURES, GLOBAL.contracts],
+  'global.crypto': [SCENE_CRYPTO_GLOBAL, SCENE_CRYPTO_TOP],
+  'global.events': [GLOBAL.events],
   'global.movers': [SCENE_US_MOVERS, SCENE_HK_MOVERS],
   'a-share.indices': [SCENE_A_SHARE_INDICES, SCENE_INTRADAY_TRENDS, CLOSES.index],
   'a-share.pulse': [SCENE_BREADTH, SCENE_MARKET_TURNOVER],

@@ -68,7 +68,7 @@ describe('PAGE_MODULES', () => {
   });
 
   it('默认顺序就是表里的顺序，全部显示', () => {
-    expect(defaultOrderOf('global')).toEqual(['global.cross-asset', 'global.heat', 'global.indices', 'global.futures', 'global.movers']);
+    expect(defaultOrderOf('global')).toEqual(['global.cross-asset', 'global.clock', 'global.heat', 'global.indices', 'global.futures', 'global.cny', 'global.fx', 'global.bonds', 'global.curve', 'global.commodities', 'global.crypto', 'global.events', 'global.movers']);
     expect(defaultOrderOf('crypto')).toHaveLength(13);
   });
 });
@@ -76,9 +76,9 @@ describe('PAGE_MODULES', () => {
 describe('useModulePrefs', () => {
   it('切换第一个模块：视图更新，并写进 localStorage', async () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:1,global.heat:1,global.indices:1,global.futures:1,global.movers:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:1,global.clock:1,global.heat:1,global.indices:1,global.futures:1,global.cny:1,global.fx:1,global.bonds:1,global.curve:1,global.commodities:1,global.crypto:1,global.events:1,global.movers:1');
     await flush(() => { (mounted?.query('[data-testid="toggle-first"]') as HTMLElement | null)?.click(); });
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:0,global.heat:1,global.indices:1,global.futures:1,global.movers:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:0,global.clock:1,global.heat:1,global.indices:1,global.futures:1,global.cny:1,global.fx:1,global.bonds:1,global.curve:1,global.commodities:1,global.crypto:1,global.events:1,global.movers:1');
     const raw = storage.getItem(MODULE_PREFS_KEY);
     expect(raw).toContain('"id":"global.cross-asset"');
     expect(raw).toContain('"enabled":false');
@@ -87,14 +87,14 @@ describe('useModulePrefs', () => {
   it('把最后一个模块上移一位', async () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
     await flush(() => { (mounted?.query('[data-testid="up-last"]') as HTMLElement | null)?.click(); });
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:1,global.heat:1,global.indices:1,global.movers:1,global.futures:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:1,global.clock:1,global.heat:1,global.indices:1,global.futures:1,global.cny:1,global.fx:1,global.bonds:1,global.curve:1,global.commodities:1,global.crypto:1,global.movers:1,global.events:1');
   });
 
   it('恢复默认：清掉这一页的记录', async () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
     await flush(() => { (mounted?.query('[data-testid="toggle-first"]') as HTMLElement | null)?.click(); });
     await flush(() => { (mounted?.query('[data-testid="reset"]') as HTMLElement | null)?.click(); });
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:1,global.heat:1,global.indices:1,global.futures:1,global.movers:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('global.cross-asset:1,global.clock:1,global.heat:1,global.indices:1,global.futures:1,global.cny:1,global.fx:1,global.bonds:1,global.curve:1,global.commodities:1,global.crypto:1,global.events:1,global.movers:1');
     const parsed = JSON.parse(storage.getItem(MODULE_PREFS_KEY) ?? '{"pages":{}}') as { pages: Record<string, unknown> };
     expect(parsed.pages['global']).toBeUndefined();
   });
@@ -108,7 +108,7 @@ describe('useModulePrefs', () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
     // 旧顺序保留；缺的模块按默认表补在后面。
     expect(mounted.query('[data-testid="order"]')?.textContent).toBe(
-      'global.movers:0,global.indices:0,global.cross-asset:1,global.heat:1,global.futures:1',
+      'global.movers:0,global.indices:0,global.cross-asset:1,global.clock:1,global.heat:1,global.futures:1,global.cny:1,global.fx:1,global.bonds:1,global.curve:1,global.commodities:1,global.crypto:1,global.events:1',
     );
     await flush(() => { (mounted?.query('[data-testid="toggle-first"]') as HTMLElement | null)?.click(); });
     const raw = storage.getItem(MODULE_PREFS_KEY) ?? '';

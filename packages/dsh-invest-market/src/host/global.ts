@@ -1,0 +1,37 @@
+import type { InvestSeam, SceneBinding } from 'dsh-invest';
+import { GLOBAL, ZONES } from '../shared/global-scenes.ts';
+import { isRecord } from '../shared/scene-validate.ts';
+
+const hours = 'market:world-hours';
+const bindings: SceneBinding[] = [
+  { scene: GLOBAL.hours, source: hours, sceneVersion: 1 },
+  { scene: GLOBAL.fixing, source: 'chinamoney:ccpr', sceneVersion: 1 },
+  { scene: GLOBAL.curve, source: 'fed:h15', sceneVersion: 1,
+    adapt: data => isRecord(data) ? data.curve : undefined },
+  { scene: GLOBAL.euro, source: 'ecb:yield-curve', sceneVersion: 1,
+    adapt: data => isRecord(data) && Array.isArray(data.readings) ? data.readings[0]?.points : undefined },
+];
+
+export function registerGlobal(invest: InvestSeam, plugin: string, disposers: Array<() => void>) {
+  if (!invest.provideSceneBinding) return;
+  if (invest.provideDataset) {
+    disposers.push(invest.provideDataset({
+      id: hours, plugin,
+      title: { zh: '全球股市常规交易时段', en: 'Regular equity sessions' },
+      description: { zh: '按已注册市场读取时区、时段和休市日', en: 'Exchange time zones, sessions and holidays from registered markets' },
+      minIntervalMs: 3600000, cacheTtlMs: 3600000,
+      async read() {
+        const clocks = (invest.venues?.() ?? []).flatMap(v => v.markets.flatMap(m =>
+          m.family === 'stock' && m.clock?.sessions.length ? [m.clock] : []));
+        return ZONES.flatMap(zone => {
+          const matches = clocks.filter(clock => clock.timezone === zone);
+          const clock = matches.find(c => c.holidays?.length) ?? matches[0];
+          return clock ? [clock] : [];
+        });
+      },
+    }));
+  }
+  for (const binding of bindings) {
+    disposers.push(invest.provideSceneBinding({ ...binding, plugin }));
+  }
+}

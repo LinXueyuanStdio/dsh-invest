@@ -28,19 +28,19 @@ test.describe('US-17 行情页的分类版式', () => {
     await expect(tabs).toHaveCount(12, { timeout: 20_000 });
     await expect(panel.locator('[data-category="news"]')).toHaveCount(0);
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-    // 默认是「全球」页：九格指数（三个区域）+ 八格股指期货。
+    // 默认是「全球」页：三个区域的指数与股指期货。
     const indices = panel.locator('section[data-section="global-indices"]');
     const regions = indices.locator('.dsh-invest-market-quote-region');
     await expect(regions).toHaveCount(3, { timeout: 20_000 });
     await expect(regions.nth(0)).toContainText(/亚太市场|Asia-Pacific/);
-    await expect(indices.locator('.dsh-invest-market-quote-item')).toHaveCount(9, { timeout: 20_000 });
+    await expect(indices.locator('.dsh-invest-market-quote-item')).toHaveCount(26, { timeout: 20_000 });
     await expect(indices.locator('.dsh-invest-market-quote-price').first()).toContainText(/\d/, { timeout: 90_000 });
     // 跨资产条在首位：六格；至少一格有报价。
     const crossAsset = panel.locator('section[data-section="cross-asset"]');
     await expect(crossAsset.locator('.dsh-invest-market-cross-asset-cell')).toHaveCount(6, { timeout: 20_000 });
     await expect(crossAsset).toContainText(/\d+\.\d+/, { timeout: 90_000 });
     const futures = panel.locator('section[data-section="index-futures"]');
-    await expect(futures.locator('.dsh-invest-market-quote-item')).toHaveCount(8, { timeout: 20_000 });
+    await expect(futures.locator('.dsh-invest-market-quote-item')).toHaveCount(11, { timeout: 20_000 });
     await expect(futures).toContainText(/股指期货|Index futures/);
     // 已挂载的页都离开 loading（数据 / 空 / 可重试失败之一）；不允许永恒转圈。
     // 只看当前页：相邻页在不可见时不订阅，骨架是预期状态。

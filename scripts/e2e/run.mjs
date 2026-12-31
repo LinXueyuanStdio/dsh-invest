@@ -584,11 +584,11 @@ async function main() {
     } else if (marketLive) {
       // 冷启动核对行情页的完整候选集，避免普通套件的替身、跨次缓存和无关交易插件。
       const providers = [
-        'baostock', 'binance', 'cboe', 'chinabond', 'cnindex', 'coingecko', 'coinglass',
+        'baostock', 'binance', 'cboe', 'chinabond', 'chinamoney', 'ecb', 'cnindex', 'coingecko', 'coinglass',
         'eastmoney', 'federal-reserve', 'fmp', 'fortytwo', 'infoway', 'kalshi', 'lixinger',
         'polymarket', 'sina', 'sse', 'szse', 'tencent-finance', 'ths', 'tushare', 'yahoo',
       ];
-      bundles.push(CORE_DIR, HOME_DIR, MARKET_DIR,
+      bundles.push(CORE_DIR, HOME_DIR, MARKET_DIR, CALENDAR_DIR,
         ...providers.map(id => join(ROOT, 'integrations', 'dsh-invest-provider-' + id)));
     } else if (coreOnly) {
       // 只装发布文件，避免从仓库目录解析到开发依赖或其它工作区包。
@@ -629,6 +629,9 @@ async function main() {
       if (marketSuite) bundles.push(
         join(ROOT, 'integrations', 'dsh-invest-provider-fortytwo'),
         join(ROOT, 'integrations', 'dsh-invest-provider-chinabond'),
+        join(ROOT, 'integrations', 'dsh-invest-provider-federal-reserve'),
+        join(ROOT, 'integrations', 'dsh-invest-provider-ecb'),
+        ...(selected('e2e/apps/dsh-invest-app-world') ? [] : [join(ROOT, 'integrations', 'dsh-invest-provider-chinamoney')]),
       );
       // Binance 是图表故事里的 BINANCE / 交易账户；CCXT 默认用 mock 模块（104 所本地
       // 可点，真实公网烟测用 DSH_E2E_REAL_CCXT=1）；Polymarket 走公开 REST，不要 Key。

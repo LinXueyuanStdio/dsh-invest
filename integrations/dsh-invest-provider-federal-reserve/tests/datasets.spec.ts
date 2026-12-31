@@ -284,6 +284,16 @@ describe('read', () => {
   const h15 = () => fedDatasets().find((one) => one.id === 'fed:h15')!;
   const sofr = () => fedDatasets().find((one) => one.id === 'fed:sofr')!;
 
+  it('默认报价与各期限的最近两个观测共用一次读取', async () => {
+    const { port: egress, calls } = port(() => ({ body: H15_CSV }));
+    const payload = await h15().read({ params: {}, port: egress, signal });
+    expect(calls).toHaveLength(1);
+    expect(payload).toMatchObject({ curve: {
+      '10y': [{ value: 4.91 }, { value: 4.85 }],
+      '2y': [expect.anything(), { date: '2026-11-25', value: 4.61 }],
+    } });
+  });
+
   it('H.15 200 → 载荷；请求带 UA，区间是 MM/DD/YYYY 原文', async () => {
     const { port: egress, calls } = port(() => ({ body: H15_CSV }));
     const payload = await h15().read({

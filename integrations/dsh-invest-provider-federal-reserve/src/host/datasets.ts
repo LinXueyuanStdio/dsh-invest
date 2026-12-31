@@ -476,6 +476,12 @@ export function fedDatasets(options: { readonly fetch?: EgressPort['fetchJson'] 
       if (payload === undefined) {
         throw new DatasetError('upstream-error', 'H.15 的 CSV 形状不认识（表头或描述行变了），接口可能已改。');
       }
+      // 默认 10Y 和全球页共用一次宽表读取；只附最近两次观测，不扩大历史查询结果。
+      if (params.maturity === '10y' && !ctx.params.from && !ctx.params.to && !ctx.params.limit) {
+        const curve = Object.fromEntries(H15_MATURITIES.map(tenor =>
+          [tenor, parseH15(body, tenor, 2)?.readings[0]?.points ?? []]));
+        return { ...payload, curve };
+      }
       return payload;
     },
   };

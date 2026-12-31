@@ -11,7 +11,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
-import { sinaDatasets } from './host/datasets.ts';
+import { sinaDatasets, worldSnapshots } from './host/datasets.ts';
 import {
   homeSourceDatasets,
   marketCapitalFlowOf,
@@ -64,7 +64,7 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
-    [...sinaDatasets(), ...homeSourceDatasets()].map((provider) => ({ ...provider, plugin: name })),
+    [...sinaDatasets(), ...homeSourceDatasets(), ...worldSnapshots()].map((provider) => ({ ...provider, plugin: name })),
   ), 'sina:datasets');
   // 旧核心没有 venue 注册面时只少期货 K 线，快照照常。
   if (typeof ctx.invest.provideVenues === 'function') {
@@ -105,6 +105,9 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'market:cross-asset:wti', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('wti') },
       { scene: 'market:cross-asset:brent', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('brent') },
       { scene: 'market:cross-asset:gold', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('gold') },
+      { scene: 'market:world-fx', source: 'sina:world-fx' },
+      { scene: 'market:world-extra', source: 'sina:world-extra' },
+      { scene: 'market:world-contracts', source: 'sina:futures' },
       { scene: 'market:world-indices', source: 'sina:world-indices' },
       { scene: 'market:hk-quotes', source: 'sina:hk' },
       { scene: 'market:us-quotes', source: 'sina:us' },

@@ -88,9 +88,17 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     groups: [{
       modules: [
         { id: 'global.cross-asset', titleKey: 'section.crossAsset' },
+        { id: 'global.clock', titleKey: 'world.clock' },
         { id: 'global.heat', titleKey: 'heat.world' },
         { id: 'global.indices', titleKey: 'section.globalIndices' },
         { id: 'global.futures', titleKey: 'section.indexFutures' },
+        { id: 'global.cny', titleKey: 'world.cny' },
+        { id: 'global.fx', titleKey: 'world.fx' },
+        { id: 'global.bonds', titleKey: 'world.bonds' },
+        { id: 'global.curve', titleKey: 'world.curve' },
+        { id: 'global.commodities', titleKey: 'world.commodities' },
+        { id: 'global.crypto', titleKey: 'world.crypto' },
+        { id: 'global.events', titleKey: 'world.events' },
         { id: 'global.movers', titleKey: 'section.globalMovers' },
       ],
     }],

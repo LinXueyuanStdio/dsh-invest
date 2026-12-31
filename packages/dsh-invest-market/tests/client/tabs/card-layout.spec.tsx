@@ -10,7 +10,8 @@ import { ModuleGrid, ModuleTile } from '../../../src/client/components/module-sl
 import { MASONRY_ROW_HEIGHT } from 'dsh-invest-ui-primitives';
 import { flush, mount, settle } from '../helpers/kit.ts';
 
-const declared = new Set(MARKET_SCENES.map(scene => scene.id));
+// 财经日历的声明由独立日历插件持有。
+const declared = new Set([...MARKET_SCENES.map(scene => scene.id), 'calendar:macro']);
 
 it('设置、卡片和目录引用同一组已声明场景', () => {
   const ids = Object.values(PAGE_MODULES).flatMap(page => page.groups.flatMap(group => group.modules.map(row => row.id)));

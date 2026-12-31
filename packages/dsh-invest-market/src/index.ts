@@ -10,6 +10,7 @@
  */
 
 import type { InvestReadsService, InvestScheduleService, InvestSeam, SceneDeclaration } from 'dsh-invest';
+import { registerGlobal } from './host/global.ts';
 import { flowDataset } from './host/etf-dataset.ts';
 import { FLOW_SCENE, FLOW_SOURCE } from './shared/etf-flow.ts';
 import { MARKET_SCENES } from './shared/scenes.ts';
@@ -111,6 +112,11 @@ export function apply(ctx: HostCtx): void {
       } catch (error) {
         log.warn(`场景 ${scene.id} 注册失败：${describeError(error)}`);
       }
+    }
+    try {
+      registerGlobal(seam as InvestSeam, name, disposers);
+    } catch (error) {
+      log.warn(`全球行情注册失败：${describeError(error)}`);
     }
     return () => {
       for (const dispose of disposers) dispose();

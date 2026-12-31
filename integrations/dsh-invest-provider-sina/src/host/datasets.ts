@@ -1486,6 +1486,15 @@ export function parseSinaQuote(
   symbol: string,
   fields: readonly string[],
 ): SinaQuote | undefined {
+  if (symbol.startsWith('fx_s')) {
+    const price = positiveOf(fields[8]);
+    const previous = positiveOf(fields[3]);
+    if (price === undefined || previous === undefined) return undefined;
+    return quoteOf(id, price, previous, {
+      open: positiveOf(fields[5]), high: positiveOf(fields[6]), low: positiveOf(fields[7]),
+      marketTime: marketTimeOf(fields[17], fields[0]),
+    });
+  }
   if (symbol.startsWith('rt_hk')) return hkQuote(id, fields);
   if (symbol.startsWith('gb_')) return usQuote(id, fields);
   if (symbol.startsWith('hf_')) return hfQuote(id, fields);
@@ -1613,6 +1622,25 @@ function quoteDataset(
       return parseQuotesPayload(body, assets);
     },
   };
+}
+
+export function worldSnapshots(): DatasetProvider[] {
+  const assets = (symbols: Record<string, string>) => Object.entries(symbols).map(([id, symbol]) => ({ id, symbol }));
+  return [
+    quoteDataset('sina:world-fx', { zh: '主要汇率', en: 'Major FX pairs' },
+      { zh: '新浪财经人民币与主要货币汇率', en: 'Yuan and major currency pairs via Sina Finance' },
+      assets({
+        cny: 'fx_susdcny', cnh: 'fx_susdcnh', eur: 'fx_seurusd', jpy: 'fx_susdjpy',
+        gbp: 'fx_sgbpusd', aud: 'fx_saudusd', cad: 'fx_susdcad', chf: 'fx_susdchf', hkd: 'fx_susdhkd',
+      }), {}),
+    // 仅收本期仍在更新的指数，停更的旧收盘不充当当前快照。
+    quoteDataset('sina:world-extra', { zh: '更多全球指数', en: 'More world indices' },
+      { zh: '新浪财经亚太、欧洲和美洲主要股指', en: 'Asia, Europe and Americas via Sina Finance' },
+      assets({
+        shanghai: 'sh000001', csi300: 'sh000300', kospi: 'b_KOSPI', asx: 'b_AS51', sti: 'b_STI',
+        stoxx: 'b_SX5E', ibex: 'b_IBEX', ndx: 'gb_ndx', ibov: 'b_IBOV',
+      }), {}),
+  ];
 }
 
 /** 造 `sina:hk`。 */

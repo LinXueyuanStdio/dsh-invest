@@ -1,3 +1,4 @@
+import { WORLD_GROUPS, hasIndexDetail, useWorldIndices, worldBoard } from '../world-boards.ts';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { HeatSnapshot } from '../../shared/heat.ts';
 import { PageHeader } from 'dsh-invest/client';
@@ -59,12 +60,6 @@ export function More(props: MarketSurfaceProps & { mode: 'world' | 'stocks' | 'b
     onClick={() => props.onHeat?.(props.mode, title)}>{t('heat.more')} ›</button> : null;
 }
 
-export const WORLD_GROUPS = [
-  { id: 'asiaPacific', titleKey: 'region.asiaPacific', ids: ['hsi', 'hscei', 'nikkei'] },
-  { id: 'europe', titleKey: 'region.europe', ids: ['ftse', 'dax', 'cac'] },
-  { id: 'americas', titleKey: 'region.americas', ids: ['dji', 'nasdaq', 'sp500'] },
-] as const;
-
 export function WorldHeat(props: Props & { value: OverseasPayload }) {
   const { t, locale } = useLocale(props.localeSource);
   return <>
@@ -76,7 +71,7 @@ export function WorldHeat(props: Props & { value: OverseasPayload }) {
           const name = t(`quote.${id}`);
           return <HeatCell key={id} name={name} value={q ? formatPct(q.changePct) : '—'} change={q?.changePct}
             detail={props.full && q ? formatPrice(q.price, locale) : undefined}
-            onClick={q && props.onOpenInstrument ? () => props.onOpenInstrument?.({
+            onClick={q && hasIndexDetail(id) && props.onOpenInstrument ? () => props.onOpenInstrument?.({
               ...worldIndexTargetOf(id), name, price: q.price, changePct: q.changePct,
             }) : undefined} />;
         })}
@@ -173,7 +168,7 @@ function BoardPage(props: Props) {
 
 function WorldPage(props: Props) {
   const { t } = useLocale(props.localeSource);
-  const state = useDataset<OverseasPayload>(props.data, CARD_SCENES['global.heat'][0], undefined, props.nonce, {});
+  const state = worldBoard(useWorldIndices(props));
   return <HeatSection {...props} kind="world-heat" title={t('heat.world')} state={state}
     after={<Section kind="cross-asset" title={t('section.crossAsset')}><CrossAssetStrip {...props} /></Section>}>
     <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>

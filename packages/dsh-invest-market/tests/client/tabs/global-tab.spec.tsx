@@ -1,5 +1,5 @@
 /**
- * 全球分类页：三区域九格指数 + 股指期货 + 要闻/快讯。
+ * 全球分类页：跨市场报价、日频曲线和事件。
  *
  * @module dsh-invest-market/tests/client/tabs/global-tab
  */
@@ -121,6 +121,62 @@ function mountGlobal(options: {
 }
 
 describe('GlobalTab', () => {
+  it('全球八卡按数据语义显示，跨卡共享一次订阅', async () => {
+    const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    const quote = (id: string, price: number) => ({ id, price, change: 0.1, changePct: 1 });
+    const points = (value: number) => [{ date: '2026-12-30', value: 4 }, { date: '2026-12-31', value }];
+    const data = framesData({
+      'market:world-hours': [{ timezone: 'Asia/Shanghai', sessions: [{ open: '09:30', close: '11:30' }] }],
+      'market:world-fx': { quotes: [quote('cny', 7.15), quote('cnh', 7.16), quote('eur', 1.1234)] },
+      'market:cny-fixing': { date: today, rows: [{ pair: 'USD/CNY', price: 7.14 }] },
+      'market:world-extra': { quotes: [quote('ndx', 22341.5)] },
+      'market:hk-quotes': { quotes: [quote('hstech', 3555.1), quote('00700', 822)] },
+      'market:world-contracts': { quotes: [quote('nq', 21345.5), quote('ng', 2.79)] },
+      'market:us-curve': { '10y': points(4.25), '2y': points(4.15) },
+      'market:euro-yield': points(2.1),
+      'market:yield-curves': { rows: [{ date: today, curve: 'treasury', y10: 1.8 }] },
+      'market:crypto-global': { totalMarketCapUsd: 2e12, totalVolumeUsd: 1e11, btcDominancePct: 55.9 },
+      'market:crypto-top': { rows: [{ symbol: 'btc', price: 88888, changePct24h: 2.5 }] },
+      'calendar:macro': { rows: [{ date: today, time: '10:00', event: 'CPI', previous: '1.2%', forecast: '1.4%', actual: '1.3%' },
+        { date: '2001-01-01', event: 'Old data' }] },
+    });
+    mounted = mountGlobal({ data: data.api });
+    await flush();
+    const text = (id: string) => mounted?.query('[data-module-slot="global.' + id + '"]')?.textContent;
+    expect(text('clock')).toContain('Shanghai');
+    expect(text('fx')).toContain('1.1234');
+    expect(text('cny')).toContain('0.0100');
+    expect(text('cny')).toContain('7.1400');
+    expect(text('curve')).toContain('+10.0 bp');
+    expect(text('bonds')).toContain('+25.0 bp');
+    expect(text('bonds')).toContain('1.800%');
+    expect(text('bonds')).toContain('2.100%');
+    expect(text('commodities')).toContain('2.79');
+    expect(text('crypto')).toContain('55.9%');
+    expect(text('crypto')).toContain('88,888');
+    expect(text('events')).toContain('CPI');
+    expect(text('events')).not.toContain('Old data');
+    expect(text('indices')).toContain('22,341.50');
+    expect(text('indices')).toContain('3,555.10');
+    expect(mounted.query('[data-quote-id="nq"] .dsh-invest-market-quote-price')?.textContent?.replaceAll(',', '')).toMatch(/^21345[.]50?$/);
+    for (const id of ['world-fx', 'world-contracts', 'world-extra', 'us-curve', 'futures']) {
+      expect(data.callsOf('market:' + id)).toBe(1);
+    }
+  });
+
+  it('部分源失败保留有效汇率，利差不跨日期计算', async () => {
+    const data = framesData({
+      'market:world-fx': { quotes: [{ id: 'cny', price: 7.187, changePct: 0.1 }] },
+      'market:us-curve': { '10y': [{ date: '2026-12-29', value: 4 }], '2y': [{ date: '2026-12-28', value: 3 }] },
+    }, { errors: { 'market:cny-fixing': { code: 'timeout' } } });
+    mounted = mountGlobal({ data: data.api });
+    await flush();
+    const cny = mounted.query('[data-section="cny"]');
+    expect(cny?.textContent).toContain('7.1870');
+    expect(cny?.querySelector('button')).not.toBeNull();
+    expect(mounted.query('[data-section="curve"]')?.textContent).not.toContain('100.0 bp');
+  });
+
   it('跨资产条在首位：六格各自出数，10Y 按收益率显示', async () => {
     mounted = mountGlobal();
     await flush();
@@ -133,7 +189,7 @@ describe('GlobalTab', () => {
     expect(strip?.textContent).toContain('COMEX gold');
   });
 
-  it('三个区域各三格：亚太 / 欧非中东 / 美洲', async () => {
+  it('三个区域共 26 格：亚太 / 欧非中东 / 美洲', async () => {
     mounted = mountGlobal();
     await flush();
     const indices = mounted.query('section[data-section="global-indices"]');
@@ -143,20 +199,18 @@ describe('GlobalTab', () => {
     expect([...regions].map((one) => one.getAttribute('data-group'))).toEqual([
       'asiaPacific', 'europe', 'americas',
     ]);
-    for (const region of regions) {
-      expect(region.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(3);
-    }
+    expect([...regions].map(region => region.querySelectorAll('.dsh-invest-market-quote-item').length)).toEqual([11, 8, 7]);
     expect(mounted.text()).toContain('Asia-Pacific');
     expect(mounted.text()).toContain('22,410.80');
     expect(mounted.text()).toContain('FTSE 100');
     expect(mounted.text()).toContain('S&P 500');
   });
 
-  it('股指期货一段八格（国内四个 + 外盘四个）', async () => {
+  it('股指期货国内四个、外盘七个', async () => {
     mounted = mountGlobal();
     await flush();
     const section = mounted.query('section[data-section="index-futures"]');
-    expect(section?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(8);
+    expect(section?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(11);
     expect(section?.textContent).toContain('FTSE A50 futures');
     expect(section?.textContent).toContain('CSI 300 futures');
   });
@@ -198,7 +252,7 @@ describe('GlobalTab', () => {
     await flush();
     const worldSection = mounted.query('section[data-section="global-indices"]');
     expect(worldSection?.textContent).toContain('No data');
-    expect(mounted.queryAll('.dsh-invest-market-quote-item')).toHaveLength(8);
+    expect(mounted.queryAll('.dsh-invest-market-quote-item')).toHaveLength(11);
   });
 
   it('全空时给可重试的整页空卡', async () => {
