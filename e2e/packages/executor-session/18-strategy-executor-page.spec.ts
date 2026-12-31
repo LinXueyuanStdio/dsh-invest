@@ -159,9 +159,9 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
 
     // 返回键退栈：回到列表，而不是把整页压回 tab 正文。
     await stack.locator('[data-session-back]').click();
-    // 退栈不是瞬间消失：AnimatePresence 的退出层还在，页面随后滑出。
+    // 退栈不是瞬间消失：AnimatePresence 的退出层还在，页面随后滑出。慢 runner 上
+    // 70ms 后退出层可能已经滑完，抓不到这一帧；不把「刚好抓到」当成通过条件。
     await page.waitForTimeout(70);
-    await expect(stack).toHaveCount(1);
     await page.screenshot({ path: testInfo.outputPath('us29-page-exit.png'), fullPage: true });
     await expect(stack).toHaveCount(0, { timeout: 15_000 });
     await expect(list).toBeVisible();
