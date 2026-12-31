@@ -583,8 +583,21 @@ test.describe('执行会话触屏布局', () => {
     await expect(ticket.locator('.dsh-invest-ticket-symbol-code')).toHaveText('600022');
     await expect.poll(() => card.evaluate(node => node.getBoundingClientRect().height)).toBeLessThanOrEqual(40);
     await expect(ticket.locator('[data-ob-mid]')).toHaveCSS('display', 'grid');
-    // 先在双栏确认卖一已到，再单独验证 320px 下的收起、展开和点价。
-    await expect(ticket.locator('[data-ob-asks] [data-ob-price]').last()).toHaveText(/[1-9]/);
+    /*
+     * 先在双栏确认盘口已出档，再单独验证 320px 下的收起、展开和点价。
+     * 收市后（或涨跌停时）腾讯盘口可能只给买侧，卖侧为空是市场状态而不是故障；
+     * 卖一优先，卖侧没有档位就用买侧验证同一套点价交互。
+     */
+    const askRows = ticket.locator('[data-ob-asks] [data-ob-price]');
+    const bidRows = ticket.locator('[data-ob-bids] [data-ob-price]');
+    await expect.poll(async () => (await askRows.count()) + (await bidRows.count()), { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    let level = askRows.last();
+    if (await askRows.count() === 0) {
+      testInfo.annotations.push({ type: 'market-state', description: '腾讯盘口卖侧为空（收市/涨跌停等），改用买侧档位验证点价' });
+      level = bidRows.last();
+    }
+    await expect(level).toHaveText(/[1-9]/);
     await expect(card).not.toContainText(/买一|卖一/);
     await expect(ticket.locator('[data-ticket-header] .dsh-invest-ticket-symbol')).toBeVisible();
     await expect(ticket.locator('[data-ticket-header] [data-ticket-ticker]')).toBeVisible();
@@ -607,18 +620,17 @@ test.describe('执行会话触屏布局', () => {
     await expect(depthToggle).toHaveAttribute('aria-expanded', 'false');
     await depthToggle.tap();
     await expect(depthToggle).toHaveAttribute('aria-expanded', 'true');
-    const ask = ticket.locator('[data-ob-asks] [data-ob-price]').last();
-    await expect(ask).toBeVisible();
-    const price = (await ask.innerText()).replaceAll(',', '');
-    await ask.tap();
+    await expect(level).toBeVisible();
+    const price = (await level.innerText()).replaceAll(',', '');
+    await level.tap();
     await expect(depthToggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(ask).toBeHidden();
+    await expect(level).toBeHidden();
     await expect(limit).toHaveValue(price);
     await expect(qty).toHaveValue('100');
     await page.setViewportSize({ width: 390, height: 850 });
     await expect(depthToggle).toBeHidden();
     await limit.fill('');
-    await ticket.locator('[data-ob-asks] [data-ob-price]').last().tap();
+    await level.tap();
     await expect(limit).toHaveValue(/^\d+(?:\.\d+)?$/);
     await expect(ticket.locator('[data-ticket-side-buy]')).toHaveAttribute('aria-pressed', 'true');
     const gaps = await ticket.evaluate(root => {
