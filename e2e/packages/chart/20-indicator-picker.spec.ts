@@ -104,8 +104,18 @@ test.describe('US 指标选择器', () => {
       await star.click();
       await expect(star).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
     }
-    await star.click();
-    await expect(star).toHaveAttribute('aria-pressed', 'true', { timeout: 90_000 });
+    /*
+     * 收藏后的原地刷新有时会把选中项挪回列表第一行（原生 EMA Cross），星标随之
+     * 变成另一条指标的 false。每轮先确认详情仍是目标行，再核对/切换星标。
+     */
+    await expect(async () => {
+      if ((await detailTitle.innerText()).trim() !== emaTitle) {
+        await emaRow.click();
+        await expect(detailTitle).toHaveText(emaTitle, { timeout: 5_000 });
+      }
+      if ((await star.getAttribute('aria-pressed')) !== 'true') await star.click();
+      await expect(star).toHaveAttribute('aria-pressed', 'true', { timeout: 5_000 });
+    }).toPass({ timeout: 90_000, intervals: [500, 1_000] });
     await dialog.getByRole('tab', { name: /收藏|Favorites/ }).click();
     await expect(dialog.locator('.dsh-invest-indicator-row').first()).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('indicator-favorites.png'), fullPage: true });
