@@ -162,6 +162,14 @@ function frameOf(payload: unknown): FrameMessage | undefined {
   }
 }
 
+/**
+ * 取数帧把 provider 的读取超时标成 upstream-error/rate-limited，消息是
+ * 「<源>: 读取超时(Nms)」。结构化错误码已经由宿主给出时，这段可读超时就是证据。
+ */
+function readTimeoutEvidence(message: string): string | undefined {
+  return /读取超时\(\d+ms\)/.exec(message)?.[0];
+}
+
 /** 记录某个 scene 订阅实际收到的供数 `source`（缓存回放也会带）。 */
 function watchSceneSource(page: Page, scene: string) {
   const errors = new Map<string, string>();
@@ -195,9 +203,10 @@ function watchSceneSource(page: Page, scene: string) {
     saw: (source: string) => sources.has(source),
     errorCode: (message: string) => errors.get(message),
     evidenceFor(source: string) {
-      for (const message of errors.keys()) {
+      for (const [message, code] of errors) {
         if (!message.startsWith(source + ':')) continue;
-        const evidence = upstreamEvidence(message);
+        const evidence = upstreamEvidence(message)
+          ?? (code === 'upstream-error' || code === 'rate-limited' ? readTimeoutEvidence(message) : undefined);
         if (evidence) return evidence;
       }
       return undefined;
@@ -268,7 +277,7 @@ async function pinnedUpstreamFailure(
       if ((candidate?.lastSampleAt ?? 0) > sampleAt) return true;
       const message = (await panel.getByRole('alert').allTextContents()).join(' ').trim();
       const code = watched.errorCode(message.replace(/(?:重试|Retry)$/i, '').trim());
-      const proof = upstreamEvidence(message);
+      const proof = upstreamEvidence(message) ?? readTimeoutEvidence(message);
       if (proof && message.startsWith(one.source + ':') && code && await retry.isEnabled()) {
         confirmed = `${one.source} 本轮订阅 ${code}，可重试，${proof}`;
         return true;
@@ -279,7 +288,9 @@ async function pinnedUpstreamFailure(
   }
   const alert = await panel.locator('[role="alert"]').allTextContents();
   const visibleAlert = alert.join(' ').trim();
-  const alertProof = visibleAlert === '' ? undefined : upstreamEvidence(visibleAlert);
+  const alertProof = visibleAlert === '' ? undefined
+    : upstreamEvidence(visibleAlert)
+      ?? (visibleAlert.startsWith(one.source + ':') ? readTimeoutEvidence(visibleAlert) : undefined);
   if (alertProof && visibleAlert.includes(one.source + ':')
     && await panel.getByRole('alert').getByRole('button', { name: /重试|Retry/i }).isEnabled().catch(() => false)) {
     return `${one.source} 已显示可重试的上游限制，${alertProof}`;
