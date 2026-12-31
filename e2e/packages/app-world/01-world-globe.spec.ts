@@ -185,8 +185,21 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     // 在底部面板上方的可视区域中心拾取，验证相机和反投影共同让位。
     const centerY = (hud.y + hud.height + panel.y) / 2;
     expect(centerY).toBeLessThan(box.y + box.height / 2 - 40);
-    await page.mouse.move(box.x + box.width / 2, centerY);
     const tooltip = root.getByTestId('world-hover-card');
+    const center = { x: box.x + box.width / 2, y: centerY };
+    /*
+     * 镜头飞向中国要一段动画。中途就把指针放进去，拾取可能落在海上或别的国家，
+     * 而指针不动时不会再触发 picking（自转也会被悬停暂停）。先把指针放进球面暂停
+     * 自转，等镜头停稳后再轻推一次重新在球心拾取。
+     */
+    await page.mouse.move(center.x, center.y);
+    await expect(async () => {
+      const still = await canvasChecksum(canvas);
+      await page.waitForTimeout(300);
+      expect(await canvasChecksum(canvas)).toBe(still);
+    }).toPass({ timeout: 20_000 });
+    await page.mouse.move(center.x + 2, center.y + 2);
+    await page.mouse.move(center.x, center.y);
     await expect(tooltip).toBeVisible({ timeout: 15_000 });
     await expect(tooltip).toContainText(/中华人民共和国|中国|China/);
     await expect(root.getByTestId('world-profile-metric-NY.GDP.PCAP.PP.CD')).toContainText(/\$/, { timeout: 90_000 });
