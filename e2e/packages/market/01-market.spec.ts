@@ -8,6 +8,7 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
 import { readSceneSnapshot } from '../../support/dataset-fixture.ts';
 import { selectAcross, touchDrag } from '../../support/touch.ts';
+import { upstreamEvidence } from '../../support/upstream.ts';
 import { marketPanel, marketTab, openMarket, openMarketTab, skipUnavailableBoards, waitForRows } from '../../support/market.ts';
 
 // 等待同一张卡片的数据或降级。其它榜有行不代表市值榜可用。
@@ -86,7 +87,40 @@ test.describe('US-17 行情页的分类版式', () => {
     await expect(limitReview).toContainText(/昨日涨停|Yesterday|重试|Retry/);
     await limitReview.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('market-limit-review.png'), fullPage: true });
-    await expect(aShare.locator('section[data-section="sentiment"]')).toContainText(/涨停|Limit-up/);
+    /*
+     * 涨停情绪分区的榜单来自东财/同花顺,上游读超时时它会进入可重试错误态。
+     * 用分区自己的 Retry 再取一次;仍是可证实的上游限制就记受限,不把这一块判成产品失败。
+     */
+    const sentiment = aShare.locator('section[data-section="sentiment"]');
+    const sentimentSettled = async (): Promise<string> => {
+      if (await sentiment.getByText(/涨停|Limit-up/).count() > 0) return 'data';
+      if (await sentiment.locator('.dsh-invest-market-loading').count() > 0) return '';
+      return await sentiment.locator('[role="alert"][data-error-code]').count() > 0 ? 'alert' : '';
+    };
+    await expect.poll(sentimentSettled, { timeout: 90_000 }).not.toBe('');
+    if (await sentiment.locator('[role="alert"][data-error-code]').count() > 0) {
+      const notice = sentiment.locator('[role="alert"][data-error-code]').first();
+      const code = (await notice.getAttribute('data-error-code')) ?? '';
+      const retry = notice.getByRole('button', { name: /重试|Retry/ });
+      if (await retry.isEnabled().catch(() => false)) {
+        await retry.click().catch(() => undefined);
+        await expect.poll(sentimentSettled, { timeout: 90_000 }).not.toBe('');
+      }
+      if (await sentiment.locator('[role="alert"][data-error-code]').count() > 0) {
+        const still = sentiment.locator('[role="alert"][data-error-code]').first();
+        const lateCode = (await still.getAttribute('data-error-code')) ?? '';
+        const lateMessage = (await still.getAttribute('title')) ?? '';
+        const proof = upstreamEvidence(lateMessage);
+        if (!['rate-limited', 'upstream-error', 'timeout'].includes(lateCode) || proof === undefined) {
+          throw new Error(`涨停情绪分区失败但不是已证实的上游限制：${lateCode || code} ${lateMessage}`);
+        }
+        testInfo.annotations.push({ type: 'upstream-restriction', description: `sentiment ${lateCode}: ${lateMessage}` });
+      } else {
+        await expect(sentiment).toContainText(/涨停|Limit-up/);
+      }
+    } else {
+      await expect(sentiment).toContainText(/涨停|Limit-up/);
+    }
     await expect(aShare.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
     await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
     await page.screenshot({ path: testInfo.outputPath('market-a-share.png'), fullPage: true });

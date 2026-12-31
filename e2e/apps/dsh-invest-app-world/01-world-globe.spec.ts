@@ -7,6 +7,7 @@ import { worldPayload } from '../../../apps/dsh-invest-app-world/tests/client/he
 import { expect, test, type Page } from '@playwright/test';
 import { investPluginEntry } from '../../support/plugin-navigation.ts';
 import { appUrl, clickThroughGates, passModalGates, suppressOnboarding } from '../../support/trading.ts';
+import { upstreamEvidence } from '../../support/upstream.ts';
 import {
   canvasChecksum,
   openWorld,
@@ -37,6 +38,59 @@ async function mockIndicators(page: Page) {
     return worldPayload(id, params);
   });
   return mocked;
+}
+
+interface MuxFrame {
+  readonly ch?: string;
+  readonly kind?: string;
+  readonly id?: string | number;
+  readonly code?: string;
+  readonly message?: string;
+  readonly key?: { readonly scene?: boolean; readonly dataset?: string };
+}
+
+function parseFrame(payload: unknown): MuxFrame | undefined {
+  let text: string;
+  if (typeof payload === 'string') text = payload;
+  else if (ArrayBuffer.isView(payload)) text = new TextDecoder().decode(payload as unknown as Uint8Array);
+  else if (payload instanceof ArrayBuffer) text = new TextDecoder().decode(new Uint8Array(payload));
+  else return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === 'object' && parsed !== null ? parsed as MuxFrame : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 记录页面对 world:fx 的订阅错误帧（宿主把数据源失败分类在 code 上）。 */
+function watchWorldFx(page: Page) {
+  const errors: { readonly code: string; readonly message: string }[] = [];
+  page.on('websocket', (socket) => {
+    const ids = new Set<string>();
+    socket.on('framesent', ({ payload }) => {
+      const frame = parseFrame(payload);
+      if (frame?.ch === 'sub' && frame.kind === 'dataset' && frame.id !== undefined
+        && frame.key?.scene === true && frame.key.dataset === 'world:fx') ids.add(String(frame.id));
+    });
+    socket.on('framereceived', ({ payload }) => {
+      const frame = parseFrame(payload);
+      if (frame?.ch === 'err' && frame.id !== undefined && ids.has(String(frame.id))
+        && typeof frame.message === 'string') {
+        errors.push({ code: String(frame.code ?? ''), message: frame.message });
+      }
+    });
+  });
+  return {
+    restriction(): string | undefined {
+      for (const one of errors) {
+        if (!['upstream-error', 'rate-limited', 'timeout'].includes(one.code)) continue;
+        const proof = upstreamEvidence(one.message);
+        if (proof !== undefined) return `${one.code}(${proof}): ${one.message}`;
+      }
+      return undefined;
+    },
+  };
 }
 
 test.describe('US-41 世界：一颗可探索的发展地球', () => {
@@ -354,11 +408,12 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
   });
 
   test('行情独立加载，窄屏切换汇率、宽屏定位股指', async ({ page }, testInfo) => {
-    test.setTimeout(110_000);
+    test.setTimeout(200_000);
     const root = await pauseAtOverview(page);
     const sheet = root.getByTestId('world-side');
     const dismiss = sheet.getByTestId('world-side-dismiss');
     const fullscreen = root.getByTestId('world-fullscreen-toggle');
+    const fxWatch = watchWorldFx(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await root.getByTestId('world-markets-toggle').click();
     await expect(root.getByTestId('world-markets')).toHaveAttribute('data-market', 'indices');
@@ -367,12 +422,27 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await page.screenshot({ path: testInfo.outputPath('world-13-indices.png'), fullPage: true });
     await root.getByTestId('world-kind-fx').click();
     const usd = root.getByTestId('world-market-USD');
-    await expect(async () => {
-      if (await sheet.getByText(/No fixing available|中间价暂不可用/).isVisible()) {
-        await sheet.getByRole('button', { name: /Refresh quotes|刷新行情/ }).click();
-      }
-      await expect(usd).toBeVisible({ timeout: 5_000 });
-    }).toPass({ timeout: 48_000, intervals: [2_500, 5_000] });
+    let restricted: string | undefined;
+    try {
+      await expect(async () => {
+        if (await sheet.getByText(/No fixing available|中间价暂不可用/).isVisible()) {
+          await sheet.getByRole('button', { name: /Refresh quotes|刷新行情/ }).click();
+        }
+        await expect(usd).toBeVisible({ timeout: 5_000 });
+      }).toPass({ timeout: 80_000, intervals: [2_500, 5_000] });
+    } catch (error) {
+      /*
+       * 中间价文件偶尔读不出来:宿主 22s 超时后会让场景报 upstream-error。页面上只显示
+       * 「中间价暂不可用」,真正的分类在 mux 的错误帧里;证实是上游限制后按受限结束。
+       */
+      restricted = fxWatch.restriction();
+      if (restricted === undefined) throw error;
+    }
+    if (restricted !== undefined) {
+      testInfo.annotations.push({ type: 'upstream-restriction', description: `world:fx ${restricted}` });
+      await page.screenshot({ path: testInfo.outputPath('world-13-fx-restricted.png'), fullPage: true });
+      return;
+    }
     await expect(usd).toContainText('USD/CNY');
     await root.getByTestId('world-market-JPY').click();
     await expect(root).toHaveAttribute('data-selected-country', 'JPN');
