@@ -85,7 +85,13 @@ test.describe('US-17i 标的详情的宽屏状态', () => {
     await expect(header.getByTestId('instrument-detail-header-price')).toBeVisible();
     const quotePrice = scroll.locator(':scope > .dsh-invest-instrument-quote .dsh-invest-instrument-price');
     expect(await quotePrice.evaluate((element) => getComputedStyle(element).display)).toBe('none');
-    const factsBox = await scroll.locator(':scope > .dsh-invest-instrument-quote [data-testid="instrument-detail-facts"]').boundingBox();
+    /*
+     * facts 只在报价到达后才有一项项的值;报价订阅晚于图表就绪时,空 dl 没有盒子。
+     * 先等第一项 fact 出现,再量这条收紧后的横带。
+     */
+    const facts = scroll.locator(':scope > .dsh-invest-instrument-quote [data-testid="instrument-detail-facts"]');
+    await expect(facts.locator('.dsh-invest-instrument-fact').first()).toBeVisible({ timeout: 30_000 });
+    const factsBox = await facts.boundingBox();
     expect(factsBox).not.toBeNull();
     expect(factsBox!.width).toBeGreaterThan(400);
     expect(factsBox!.height).toBeLessThan(40);
