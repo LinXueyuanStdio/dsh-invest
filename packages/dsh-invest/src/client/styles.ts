@@ -17215,7 +17215,9 @@ const CSS = `
 }
 
 .dsh-invest-instrument-markets[role='menu'] {
-  width: min(352px, calc(100vw - 24px));
+  --market-menu-width: min(352px, calc(100vw - 24px));
+  width: var(--market-menu-width);
+  left: clamp(12px, calc(anchor(center) - var(--market-menu-width) / 2), calc(100% - var(--market-menu-width) - 12px));
   max-height: min(320px, calc(100dvh - 80px));
 }
 

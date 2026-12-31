@@ -42,7 +42,17 @@ test('从首页搜索进详情，展开名称才加载同组市场，选择后�
   expect(requests).toHaveLength(0);
   await name.click();
   const menu = page.locator('.dsh-invest-instrument-markets');
+  const expectCentered = async () => {
+    await expect.poll(async () => {
+      const [button, list] = await Promise.all([name.boundingBox(), menu.boundingBox()]);
+      if (!button || !list) return Infinity;
+      const left = button.x + (button.width - list.width) / 2;
+      const rightLimit = page.viewportSize()!.width - list.width - 12;
+      return Math.abs(list.x - Math.max(12, Math.min(left, rightLimit)));
+    }).toBeLessThan(1);
+  };
   await expect(menu.getByRole('menuitem')).toHaveCount(2);
+  await expectCentered();
   await expect(menu).toContainText('60001.00');
   await expect(menu.locator('[aria-current="page"]')).toContainText('60000.00');
   expect(requests[0]?.get('memberMarket')).toBe('spot');
@@ -61,6 +71,7 @@ test('从首页搜索进详情，展开名称才加载同组市场，选择后�
   await name.click();
   await menu.getByRole('menuitem', { name: /重试|Retry/ }).click();
   await expect(menu.locator('.dsh-invest-instrument-market-row')).toHaveCount(8);
+  await expectCentered();
   expect(requests.at(-1)?.get('memberMarket')).toBe('linear-usdt');
   await page.screenshot({ path: testInfo.outputPath('markets-narrow.png') });
   await menu.getByRole('menuitem').last().scrollIntoViewIfNeeded();
