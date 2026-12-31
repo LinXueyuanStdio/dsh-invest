@@ -105,8 +105,8 @@ export function hkLosersOf(data: unknown) { return { losers: stockRowsOf(data, 5
 /** 四家交易所的主力连续合约 id。 */
 const FUTURES_IDS = {
   cffex: new Set(['if', 'ic', 'ih', 'im', 't', 'tf', 'ts', 'tl']),
-  shfe: new Set(['au', 'ag', 'cu', 'rb', 'ru', 'al', 'zn', 'pb', 'ni', 'sn', 'ss', 'hc', 'ao', 'bu', 'fu', 'sp']),
-  czce: new Set(['ta', 'ma', 'sr', 'cf', 'fg', 'rm', 'oi', 'sa', 'sh', 'pk', 'ap', 'ur', 'pf', 'sm', 'sf']),
+  shfe: new Set(['au', 'ag', 'cu', 'rb', 'ru', 'al', 'zn', 'pb', 'ni', 'sn', 'ss', 'hc', 'ao', 'bu', 'fu', 'sp', 'ad', 'br', 'op', 'cm']),
+  czce: new Set(['ta', 'ma', 'sr', 'cf', 'fg', 'rm', 'oi', 'sa', 'sh', 'pk', 'ap', 'ur', 'pf', 'pr', 'sm', 'sf', 'cj', 'cy', 'pl', 'px', 'rs', 'so']),
   ine: new Set(['sc', 'nr', 'bc', 'lu', 'ec']),
 } as const;
 

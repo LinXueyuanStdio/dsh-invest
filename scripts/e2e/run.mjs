@@ -627,6 +627,7 @@ async function main() {
       const marketSuite = (process.env.DSH_E2E_PATH ?? '').includes('packages/market');
       if (marketSuite || providersSuite || (process.env.DSH_E2E_PATH ?? '').includes('provider-kalshi')) bundles.push(KALSHI_DIR);
       if (marketSuite) bundles.push(
+        ...['cffex', 'shfe', 'ine', 'czce', 'gfex'].map(id => join(ROOT, 'integrations', 'dsh-invest-provider-' + id)),
         join(ROOT, 'integrations', 'dsh-invest-provider-fortytwo'),
         join(ROOT, 'integrations', 'dsh-invest-provider-chinabond'),
         join(ROOT, 'integrations', 'dsh-invest-provider-federal-reserve'),

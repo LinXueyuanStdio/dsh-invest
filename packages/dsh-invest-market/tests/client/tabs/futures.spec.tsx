@@ -9,10 +9,10 @@ import { flush, mount, type Mounted } from '../helpers/kit.ts';
 let view: Mounted;
 afterEach(() => view?.unmount());
 
-async function open(ids: string[]) {
+async function open(ids: string[], daily?: unknown) {
   const quotes = ids.map(id => ({ id, price: 3.1447, change: 0.1401, changePct: 4.66,
     open: 3, previousClose: 3.0046, low: 2.9971, high: 3.1845 }));
-  const fake = framesData({ 'market:futures': { quotes, unavailable: [] } });
+  const fake = framesData({ 'market:derivatives-daily': daily, 'market:futures': { quotes, unavailable: [] } });
   const onOpenInstrument = vi.fn();
   view = mount(createElement(Futures, {
     data: fake.api, localeSource: createLocaleSource(), nonce: 0, active: true,
@@ -38,7 +38,7 @@ it('两个维度覆盖同一批合约，各出现一次，所有分组与品种�
     }
     for (const g of [...exchange, ...sector]) expect(DICT_ZH).toHaveProperty([g.titleKey!]);
   }
-  expect(all.size).toBe(95);
+  expect(all.size).toBe(109);
 });
 
 it('切换内外盘和分组复用一条订阅，展开只影响本组，详情保留期货身份与精度', async () => {
@@ -74,4 +74,46 @@ it('仅有外盘帧时内盘给出可重试的空态，切回外盘仍可读', a
   expect(fake.callsOf('market:futures')).toBe(2);
   await click('[data-segment="overseas"]');
   expect(view.query('button[data-quote-id="gc"]')).not.toBeNull();
+});
+
+it('综合显示六格，排行可切换排序及夜盘，切到板块退订日报且不重复统计', async () => {
+  const { fake } = await open(['ma', 'ag', 'cu', 'au', 'sc', 'lc', 'lh'], {
+    date: '2026-12-31', coverage: ['shfe', 'cffex'], rows: [
+      { symbol: 'cu2702', product: 'cu', close: 98950, pct: 2, change: 20, volume: 8, interestChange: -12 },
+      { symbol: 'IF2701', product: 'if', close: 4000, pct: 4, change: 30, volume: 6 },
+    ],
+  });
+  expect(view.queryAll('[data-group="featured"] button[data-quote-id]')).toHaveLength(6);
+  expect(view.query('tbody tr')?.getAttribute('data-contract')).toBe('IF2701');
+  await click('[data-sort="close"]');
+  expect(view.query('tbody tr')?.getAttribute('data-contract')).toBe('cu2702');
+  await click('[data-sort="close"]');
+  expect(view.query('tbody tr')?.getAttribute('data-contract')).toBe('IF2701');
+  await click('[data-sector="night"]');
+  expect(view.queryAll('tbody tr')).toHaveLength(1);
+  expect(view.query('tbody')?.textContent).toContain('cu2702');
+  await click('[data-segment="domestic"]');
+  const stats = view.query('.dsh-invest-market-sample')?.textContent;
+  await click('[data-segment="sector"]');
+  expect(view.query('[data-group="night"] [data-quote-id="ma"]')).not.toBeNull();
+  expect(view.query('.dsh-invest-market-sample')?.textContent).toEqual(stats);
+  expect(fake.liveOf('market:derivatives-daily')).toBe(0);
+});
+
+it('期权按品种取最活跃合约，商品优先按收盘价排，支持加载更多', async () => {
+  const { fake } = await open([], {
+    date: '2026-12-31', coverage: ['sn'], rows: Array.from({ length: 12 }, (_, i) => ({
+      symbol: 'sn2702P' + (350000 + i), product: 'sn', close: 12 - i, pct: i, change: i,
+      volume: 1 + i, right: 'put', strike: 350000 + i,
+    })),
+  });
+  await click('[data-segment="options"]');
+  await click('[data-segment="commodity"]');
+  expect(fake.liveOf('market:futures')).toBe(0);
+  expect(fake.liveOf('market:derivatives-daily')).toBe(1);
+  expect(view.query('.dsh-invest-market-active-options')?.textContent).toContain('350011');
+  expect(view.query('tbody tr')?.getAttribute('data-contract')).toBe('sn2702P350000');
+  expect(view.queryAll('tbody tr')).toHaveLength(10);
+  await click('.dsh-invest-market-daily > button');
+  expect(view.queryAll('tbody tr')).toHaveLength(12);
 });

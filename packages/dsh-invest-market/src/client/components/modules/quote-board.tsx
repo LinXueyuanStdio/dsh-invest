@@ -145,8 +145,11 @@ export function QuoteBoard(props: {
   const counts = { up: 0, flat: 0, down: 0, missing: 0 };
   let hasDetails = false;
   const displayed = groups.filter(g => !active || active === g.id);
+  const counted = new Set<string>();
   for (const group of displayed) {
     for (const id of group.ids) {
+      if (counted.has(id)) continue;
+      counted.add(id);
       const quote = byId.get(id);
       if (!quote) {
         counts.missing++;

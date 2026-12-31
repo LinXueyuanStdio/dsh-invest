@@ -48,6 +48,7 @@ export interface QuotePageConfig {
   readonly sceneId: string;
   readonly titleKey?: DictKey;
   readonly grouping?: ReactNode;
+  readonly overview?: boolean;
   /** 分级组：组标题 + 资产 id。 */
   readonly groups: readonly QuoteBoardGroup[];
   /** 点一格时的标的与模板（期货/贵金属有 K 线，港美个股仍只有报价）。 */
@@ -136,7 +137,7 @@ export function QuoteSection(props: QuoteProps): ReactNode {
   const { t, locale } = useLocale(localeSource);
   const state = useDataset<OverseasPayload>(data, config.sceneId, undefined, nonce, {});
   useReportDataTime([state], props.onDataTime);
-  const labelOf = (id: string) => t(config.grouping ? `futures.name.${id}` : `quote.${id}`);
+  const labelOf = (id: string) => t(config.grouping || config.overview ? `futures.name.${id}` : `quote.${id}`);
 
   return (
     <Section
@@ -151,12 +152,12 @@ export function QuoteSection(props: QuoteProps): ReactNode {
         <button type="button" className="dsh-invest-market-text-button" onClick={state.retry}>{t('state.retry')}</button>
       </div>}
       <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
-        {(value) => (
+        {(value) => <>
           <QuoteBoard
             scene={config.sceneId}
             value={value}
             groups={config.groups}
-            {...(config.grouping ? { preview: 3, retry: state.retry, labelOf } : {})}
+            {...(config.grouping || config.overview ? { preview: config.overview ? 6 : 3, retry: state.retry, labelOf } : {})}
             t={t}
             locale={locale}
             {...(props.onOpenInstrument === undefined
@@ -172,7 +173,13 @@ export function QuoteSection(props: QuoteProps): ReactNode {
                 },
               })}
           />
-        )}
+          {config.overview && <details className="dsh-invest-market-futures-extra">
+            <summary>{t('futures.summary')}</summary>
+            <QuoteBoard scene={config.sceneId} value={value} groups={FUTURES_QUOTE_CONFIG.groups} t={t} locale={locale}
+              onOpen={(id, quote) => props.onOpenInstrument?.({ ...config.targetOf(id), name: t(`quote.${id}`),
+                price: quote.price, changePct: quote.changePct })} />
+          </details>}
+        </>}
       </SectionBody>
     </Section>
   );

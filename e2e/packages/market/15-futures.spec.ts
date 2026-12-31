@@ -28,6 +28,34 @@ test('期货按交易所和板块展开，切换宽度后仍能查看合约', as
   await page.getByRole('button', { name: /^(Fullscreen|全屏)$/u }).first().click();
   const panel = await openMarketTab(page, 'futures');
   const segment = (id: string) => panel.locator('[data-segment="' + id + '"]');
+  const daily = panel.locator('[data-section="derivatives"]');
+  const checkDaily = async (kind: string) => {
+    await expect(daily.locator('[data-contract]').first()).toBeVisible({ timeout: 30000 });
+    await expect(daily.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}$/);
+    for (const [width, height] of [[390, 844], [320, 568], [844, 390], [768, 1024]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.mouse.move(width - 10, 55);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: info.outputPath(kind + '-' + width + '.png') });
+      expect.soft(await daily.evaluate(el => [el, ...el.querySelectorAll('table, td, th, strong, time')]
+        .filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.textContent?.slice(0, 30)))).toEqual([]);
+    }
+    if (kind === 'commodity-options') await daily.locator('[data-sort="pct"]').tap();
+    await daily.locator('[data-sort="close"]').tap();
+    await expect(daily.locator('[aria-sort="descending"] button')).toHaveAttribute('data-sort', 'close');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await daily.locator('table').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(kind + '-table.png') });
+  };
+  await checkDaily('overview');
+  await daily.locator('[data-sector="night"]').tap();
+  await expect(daily.locator('[data-sector="night"]')).toHaveAttribute('aria-pressed', 'true');
+  await segment('options').tap();
+  await expect(daily).toContainText('CFFEX', { timeout: 30000 });
+  await checkDaily('index-options');
+  await segment('commodity').tap();
+  await expect(daily).toContainText(/沪锡|碳酸锂|沪铜|原油|甲醇/, { timeout: 30000 });
+  await checkDaily('commodity-options');
   await segment('domestic').tap();
   const board = panel.locator('[data-section="quotes"]');
   if (!await waitForRows(page, board, 45000, 'button[data-quote-id="lc"]')) {
@@ -75,6 +103,11 @@ test('期货按交易所和板块展开，切换宽度后仍能查看合约', as
   await expect(dce.locator('[data-quote-id="jd"]')).toHaveCount(0);
   await panel.locator('[data-group="gfex"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('domestic-gfex.png') });
+  await segment('sector').tap();
+  await expect(panel.locator('[data-group="night"] [data-quote-id="ma"]')).toBeVisible();
+  await expect(panel.locator('[data-group="precious"] [data-quote-id="pt"]')).toBeVisible();
+  await check('night', 390, 844);
+  await segment('exchange').tap();
   await segment('overseas').tap();
   await expect(panel.locator('[data-group="nymex"] [data-quote-id="ng"]')).toBeVisible();
   await check('overseas', 390, 844);

@@ -10,6 +10,8 @@
  */
 
 import type { InvestReadsService, InvestScheduleService, InvestSeam, SceneDeclaration } from 'dsh-invest';
+import { dailyDataset } from './host/derivatives.ts';
+import { DAILY } from './shared/derivatives.ts';
 import { registerGlobal } from './host/global.ts';
 import { flowDataset } from './host/etf-dataset.ts';
 import { FLOW_SCENE, FLOW_SOURCE } from './shared/etf-flow.ts';
@@ -152,6 +154,20 @@ export function apply(ctx: HostCtx): void {
       stop?.();
       scheduler = undefined;
     };
+  });
+  ctx.inject(['invest', 'investReads'], (injected) => {
+    const invest = injected.get('invest') as InvestSeam | undefined;
+    const reads = injected.get('investReads') as InvestReadsService | undefined;
+    if (!invest?.provideDataset || !invest.provideSceneBinding || !reads?.dataset || !reads.hasDataset) return;
+    let removeDaily: (() => void) | undefined;
+    try {
+      removeDaily = invest.provideDataset(dailyDataset(reads, name));
+      const unbind = invest.provideSceneBinding({ scene: DAILY, source: DAILY, sceneVersion: 1, plugin: name });
+      return () => { unbind(); removeDaily?.(); };
+    } catch (error) {
+      removeDaily?.();
+      log.warn(`期货期权排行注册失败：${describeError(error)}`);
+    }
   });
   ctx.inject(['invest', 'investReads'], (injected) => {
     const invest = injected.get('invest') as InvestSeam | undefined;

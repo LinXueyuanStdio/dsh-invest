@@ -118,7 +118,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     summaryKey: 'category.futures.summary',
     coverage: 'partial',
     datasets: [
-      'market:futures', 'market:futures-basis', 'market:futures-main',
+      'market:futures', 'market:derivatives-daily', 'market:futures-basis', 'market:futures-main',
       'market:futures-varieties', 'market:futures-plates', 'market:futures-contracts',
       'market:futures-continuous', 'market:futures-secondary', 'market:futures-indices',
       'market:futures-contract', 'market:futures-daily', 'market:futures-intraday',

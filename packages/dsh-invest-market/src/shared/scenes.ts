@@ -32,6 +32,7 @@ import { LOCKUP_SCENES } from './lockup-scene.ts';
 import { SIZE_STYLE_SCENES } from './size-scene.ts';
 import { CRYPTO_DERIVATIVE_SCENES } from './crypto-derivative-scenes.ts';
 import { PREDICTION_SCENES } from './prediction-scenes.ts';
+import { dailyScene } from './derivatives.ts';
 import { scenePath } from './scene-title.ts';
 import { SURFACE_SCENES } from './surface-scenes.ts';
 import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
@@ -209,6 +210,7 @@ export function validateBreadth(data: unknown): Verdict {
 export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...CLOSE_SCENES,
   ...RESEARCH_SCENES,
+  dailyScene,
   {
     id: SCENE_GLOBAL,
     version: MARKET_SCENE_VERSION,
