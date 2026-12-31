@@ -880,7 +880,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * Vela 不会因为拖分隔条而重建。回调走 ref，拿到的永远是最新一帧的 props。
    */
   const detailHandlers = useRef({
-    select: (_target: { readonly venue?: string; readonly ticker: string; readonly market?: string }): void => {
+    select: (_target: InstrumentDetailTarget): void => {
       /* 实例创建后由下面的赋值补上 */
     },
     back: (): void => { /* 同上 */ },
@@ -1587,8 +1587,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 详情**只在选中行时挂载**。宽屏右栏空着的那一页是占位,不是一张图:详情实例
    * 一挂就建 Vela 图与盘口,常驻吃 10% 左右的 CPU(见 plan 的实测)。
    */
+  // 用户可临时查看不在自选里的市场。主表报价刷新时仍沿用该市场，不改自选记录。
+  const [otherMarket, setOtherMarket] = useState<{ itemId: string; target: InstrumentDetailTarget }>();
+  const alternate = otherMarket && otherMarket.itemId === selectedItem?.id ? otherMarket.target : undefined;
+  useEffect(() => { setOtherMarket(undefined); }, [selectedItem?.id]);
   const detailItem = selectedItem;
-  const detailQuote = detailItem === undefined
+  const detailQuote = detailItem === undefined || alternate !== undefined
     ? undefined
     : state.quotes.get(quoteKeyOf(detailItem));
   /** 详情页横向切换用的标的序列(与当前视图同序,去重)。 */
@@ -1599,6 +1603,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       const key = quoteKeyOf(item);
       if (seen.has(key)) continue;
       seen.add(key);
+      if (alternate && item.id === selectedItem?.id) {
+        list.push(alternate);
+        continue;
+      }
       const identity = displayNameOf(item, state.quotes.get(key));
       list.push({
         venue: item.venue,
@@ -1610,7 +1618,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       });
     }
     return list;
-  }, [viewItems, state.quotes]);
+  }, [viewItems, state.quotes, alternate, selectedItem?.id]);
   useEffect(() => {
     if (detailInstance === undefined) return;
     if (detailItem === undefined) {
@@ -1624,7 +1632,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
      * 身份的三个字段直接交给详情:页面键由它们拼出,详情不必再拆串。
      */
     const identity = displayNameOf(detailItem, detailQuote);
-    detailInstance.controller.setTarget({
+    detailInstance.controller.setTarget(alternate ?? {
       venue: detailItem.venue,
       ticker: detailItem.ticker,
       name: identity.name,
@@ -1637,7 +1645,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         && (detailWide || (detailNarrow && detailPageActive)),
     );
   }, [
-    detailInstance, detailItem, detailQuote, detailTargets, detailHosted, detailWide, detailNarrow,
+    detailInstance, detailItem, alternate, detailQuote, detailTargets, detailHosted, detailWide, detailNarrow,
     detailPageActive, panelVisible, props.visible,
   ]);
   const detailContent = selectedItem === undefined
@@ -1970,33 +1978,31 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     await applyTradingViewText(text, list);
   };
 
+  const linkInstrument = (item: WatchlistChartTarget): void => {
+    const ref = { venue: item.venue, ticker: item.ticker, ...(item.market ? { market: item.market } : {}) };
+    try {
+      props.invest?.setActiveInstrument(ref, props.scope);
+    } catch {
+      /* 联动是可选面 */
+    }
+    try {
+      const assetClass = item.assetClass ?? venueMeta.get(item.venue)?.assetClass;
+      props.onSelectInstrument?.({
+        ...ref,
+        ...(item.name === undefined ? {} : { name: item.name }),
+        ...(assetClass === undefined ? {} : { assetClass }),
+      });
+    } catch {
+      /* 侧栏联动是可选面 */
+    }
+  };
+
   const selectItem = (itemId: string): void => {
+    setOtherMarket(undefined);
     store.select(itemId);
     const item = viewItems.find((one) => one.id === itemId)
       ?? document?.items.find((one) => one.id === itemId);
-    if (item !== undefined) {
-      try {
-        props.invest?.setActiveInstrument({
-          venue: item.venue,
-          ticker: item.ticker,
-          ...(item.market === undefined ? {} : { market: item.market }),
-        }, props.scope);
-      } catch {
-        /* 联动是可选面 */
-      }
-      try {
-        const assetClass = venueMeta.get(item.venue)?.assetClass;
-        props.onSelectInstrument?.({
-          venue: item.venue,
-          ticker: item.ticker,
-          ...(item.market === undefined ? {} : { market: item.market }),
-          ...(item.name === undefined ? {} : { name: item.name }),
-          ...(assetClass === undefined ? {} : { assetClass }),
-        });
-      } catch {
-        /* 侧栏联动是可选面 */
-      }
-    }
+    if (item !== undefined) linkInstrument(item);
   };
 
   /**
@@ -2020,7 +2026,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       if (target.venue === undefined || target.venue === '') return;
       const key = instrumentRefKey({ venue: target.venue, ticker: target.ticker, ...(target.market === undefined ? {} : { market: target.market }) });
       const item = viewItems.find((one) => instrumentRefKey(one) === key);
-      if (item === undefined) return;
+      if (item === undefined) {
+        if (selectedItem) {
+          setOtherMarket({ itemId: selectedItem.id, target });
+          linkInstrument({ ...target, venue: target.venue });
+        }
+        return;
+      }
       selectItem(item.id);
       // 详情自己的左右翻页也换页:否则栈里还记着旧的 membership。
       if (stack.depth > 1) stack.replace({ kind: 'instrument', itemId: item.id });

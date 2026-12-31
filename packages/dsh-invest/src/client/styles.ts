@@ -17130,6 +17130,7 @@ const CSS = `
 }
 
 .dsh-invest-instrument-icon-button:focus-visible,
+.dsh-invest-instrument-market-trigger:focus-visible,
 .dsh-invest-instrument-arrow:focus-visible,
 .dsh-invest-instrument-tab:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #4d6bfe));
@@ -17175,6 +17176,78 @@ const CSS = `
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dsh-invest-instrument-market-trigger {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.dsh-invest-instrument-market-trigger:focus-visible {
+  outline-offset: -2px;
+}
+
+.dsh-invest-instrument-market-trigger > span,
+.dsh-invest-instrument-market-row .dsh-invest-watchlist-add-venue-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-instrument-market-trigger > svg {
+  flex: none;
+  color: var(--dsw-alias-label-secondary, #606060);
+}
+
+.dsh-invest-instrument-market-trigger[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  .dsh-invest-instrument-market-trigger:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  }
+}
+
+.dsh-invest-instrument-markets[role='menu'] {
+  width: min(352px, calc(100vw - 24px));
+  max-height: min(320px, calc(100dvh - 80px));
+}
+
+.dsh-invest-instrument-market-row {
+  --wl-up: var(--dsh-invest-up, #f6465d);
+  --wl-down: var(--dsh-invest-down, #0ecb81);
+  --wl-text-mute: var(--dsw-alias-label-secondary, #767676);
+  --wl-text-soft: var(--wl-text-mute);
+  --wl-bg-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.3;
+}
+
+.dsh-invest-instrument-market-row > svg { flex: none; }
+.dsh-invest-instrument-market-row .dsh-invest-watchlist-add-spark { width: 64px; }
+.dsh-invest-instrument-market-row .dsh-invest-watchlist-add-price { width: 88px; }
+.dsh-invest-instrument-market-row .dsh-invest-watchlist-add-venue-name small {
+  font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-instrument-market-row .dsh-invest-watchlist-add-venue-name em {
+  margin-inline-start: 4px;
+  white-space: nowrap;
+}
+.dsh-invest-instrument-market-status {
+  display: block;
+  padding: 10px 12px;
+  color: var(--dsw-alias-label-secondary, #767676);
+  font-size: 13px;
 }
 
 .dsh-invest-instrument-meta {

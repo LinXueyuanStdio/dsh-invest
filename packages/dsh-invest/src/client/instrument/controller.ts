@@ -337,8 +337,9 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     sections: snapshot.sections,
     market,
     setTab: (id) => { self.setTab(id); },
-    openSymbol: (target) => {
-      self.setTarget(target);
+    openSymbol: (target, symbols) => {
+      self.setTarget(target, symbols);
+      if (symbols) deps.onSelect?.(target);
     },
     refresh: () => { self.refresh(); },
     back: () => { self.back(); },

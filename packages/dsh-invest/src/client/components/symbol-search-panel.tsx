@@ -129,7 +129,7 @@ const QUOTE_INFLIGHT = new Set<string>();
  * @param now - 当前时间(测试可注入)。
  * @returns 过期或没有时 undefined。
  */
-function cachedQuote(key: string, now = Date.now()): WatchlistQuote | undefined {
+export function cachedQuote(key: string, now = Date.now()): WatchlistQuote | undefined {
   const hit = QUOTE_CACHE.get(key);
   if (hit === undefined || now - hit.at > QUOTE_TTL_MS) return undefined;
   return hit.quote;
@@ -152,7 +152,7 @@ function capNames(names: Map<string, number>): void {
  * @param key - `instrumentRefKey`。
  * @param quote - 行情。
  */
-function rememberQuote(key: string, quote: WatchlistQuote): void {
+export function rememberQuote(key: string, quote: WatchlistQuote): void {
   QUOTE_CACHE.delete(key);
   QUOTE_CACHE.set(key, { at: Date.now(), quote });
   QUOTE_MISSED.delete(key);
@@ -654,6 +654,40 @@ function Spark({ quote, sparkFor }: {
   );
 }
 
+/** 搜索右栏与详情市场菜单共用相同的报价、涨跌幅和走势。 */
+export function SymbolVenueRow({ title, venueLabel, currency, quote, sparkFor, priceText, price, chance }: {
+  title: string;
+  venueLabel: string;
+  currency: string;
+  quote: WatchlistQuote | undefined;
+  sparkFor: SymbolSearchPanelProps['sparkFor'];
+  priceText: (value: number) => string;
+  price?: number | undefined;
+  chance?: string;
+}): ReactElement {
+  return (
+    <>
+      <span className="dsh-invest-watchlist-add-venue-name">
+        <strong title={title}>{title}</strong>
+        <small title={venueLabel}>{venueLabel}{currency === '' ? null : <em>{currency}</em>}</small>
+      </span>
+      <Spark quote={quote} sparkFor={sparkFor} />
+      <span className="dsh-invest-watchlist-add-price">
+        <strong>
+          {price !== undefined
+            ? predictionPriceText(price)
+            : quote !== undefined ? priceText(quote.price) : '—'}
+        </strong>
+        <small className={price !== undefined || quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
+          {price !== undefined
+            ? chance
+            : quote !== undefined ? `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%` : '—'}
+        </small>
+      </span>
+    </>
+  );
+}
+
 /** 数据源 label 按当前语言折平;形状不认识时退回 id。 */
 function sourceLabelOf(source: SymbolSourceInfo, locale: string | undefined): string {
   return (locale === 'zh' ? source.label.zh : source.label.en) || source.id;
@@ -758,7 +792,7 @@ function entryOf(
 }
 
 /** 把服务端目录索引的一行折成候选;源不在当前 `/sources` 里时跳过。 */
-function entryFromIndexRow(
+export function entryFromIndexRow(
   row: SymbolCatalogRow,
   source: SymbolSourceInfo,
   locale: string | undefined,
@@ -2298,27 +2332,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                           />
                         )}
                         <span className="dsh-invest-watchlist-add-venue-mark" aria-hidden="true">◆</span>
-                        <span className="dsh-invest-watchlist-add-venue-name">
-                          <strong>
-                            {row.eventId === undefined
-                              ? row.ticker
-                              : eventMarketCount > 1 ? marketQuestionOf(row) : outcomeLabelOf(row)}
-                          </strong>
-                          <small>{row.venueLabel}{row.quote === '' ? null : <em>{row.quote}</em>}</small>
-                        </span>
-                        <Spark quote={quote} sparkFor={props.sparkFor} />
-                        <span className="dsh-invest-watchlist-add-price">
-                          <strong>
-                            {price !== undefined
-                              ? predictionPriceText(price)
-                              : quote !== undefined ? priceText(quote.price) : '—'}
-                          </strong>
-                          <small className={price !== undefined || quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
-                            {price !== undefined
-                              ? t('add.chance')
-                              : quote !== undefined ? `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%` : '—'}
-                          </small>
-                        </span>
+                        <SymbolVenueRow
+                          title={row.eventId === undefined ? row.ticker
+                            : eventMarketCount > 1 ? marketQuestionOf(row) : outcomeLabelOf(row)}
+                          venueLabel={row.venueLabel} currency={row.quote} quote={quote}
+                          sparkFor={props.sparkFor} priceText={priceText} price={price} chance={t('add.chance')}
+                        />
                       </label>
                     );
                   })}

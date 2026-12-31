@@ -9,6 +9,7 @@
  */
 
 import { ashareTickerOf } from '../shared/market/ashare.ts';
+import type { CatalogLookup } from '../shared/invest/catalog.ts';
 import { instrumentRefKey } from '../shared/invest/identity.ts';
 import { withSessionHeader } from './session.ts';
 import { loadSources, peekSources } from './sources-store.ts';
@@ -25,6 +26,9 @@ import type {
 
 /** 造目录端口的入参。 */
 export interface SymbolCatalogApiOptions {
+  /** 仅查当前标的的跨市场分组。 */
+  readonly member?: CatalogLookup;
+  readonly signal?: AbortSignal;
   /** 单一执行器的市场范围，在分页之前由目录过滤。 */
   readonly market?: string;
   /** 覆盖 fetch(测试/宿主网络层)。 */
@@ -146,10 +150,16 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
       if (offset !== undefined && offset > 0) params.set('offset', String(offset));
       if (venues !== undefined) params.set('venues', venues.join(','));
       if (options.market) params.set('market', options.market);
-      if (grouped === true) params.set('group', '1');
+      if (grouped === true || options.member) params.set('group', '1');
+      if (options.member) {
+        params.set('memberVenue', options.member.venue);
+        params.set('memberTicker', options.member.ticker);
+        if (options.member.market) params.set('memberMarket', options.member.market);
+      }
       if (grouped && region) params.set('region', region);
       const response = await send(`/dsh-invest/catalog/search?${params.toString()}`, {
         headers: withSessionHeader({ accept: 'application/json' }),
+        ...(options.signal ? { signal: options.signal } : {}),
       });
       if (!response.ok) {
         return {

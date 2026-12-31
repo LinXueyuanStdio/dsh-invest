@@ -27,6 +27,9 @@ vi.mock('../../src/client/components/instrument-detail-chart.tsx', async () => {
 import { CoreChart, nextSymbolFor } from '../../src/client/instrument/builtin/chart.tsx';
 import { DockLayout } from '../../src/client/instrument/builtin/dock.tsx';
 import { CoreHeader } from '../../src/client/instrument/builtin/header.tsx';
+import { translatorFor } from '../../src/client/i18n.ts';
+import { resetSourcesStore } from '../../src/client/sources-store.ts';
+import { instrumentRefKey } from '../../src/shared/invest/identity.ts';
 import { StandardLayout } from '../../src/client/instrument/builtin/layout.tsx';
 import { registerBuiltinTemplates } from '../../src/client/instrument/builtin/templates.tsx';
 import { registerCoreTabs } from '../../src/client/instrument/builtin/tabs.tsx';
@@ -156,9 +159,81 @@ function pointer(type: string, init: MouseEventInit, pointerType: string): Mouse
 }
 
 describe('CoreHeader', () => {
+  test('展开才查同组，报价按市场区分，切换后保留翻页序列并取消请求', async () => {
+    const first = { venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' };
+    const spot = { ...first, market: 'spot' };
+    const next = { ...first, ticker: 'ETHUSDT' };
+    const ctx = context({ target: first, symbols: [first, next] });
+    const fetcher = vi.fn(async (url: string, _init: RequestInit) => {
+      if (url.endsWith('/sources')) return Response.json({ sources: [{ id: 'binance', assetClass: 'crypto' }] });
+      if (url.includes('/catalog/search')) return Response.json({ rows: [first, spot, spot], total: 3 });
+      if (!url.endsWith('/quotes')) throw new Error(url);
+      return Response.json({ quotes: [{ key: instrumentRefKey(spot), price: 1234, pct: -2, spark: [2, 1] }] });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const view = mount(createElement(CoreHeader, { ctx, parts: parts(ctx), translate: translatorFor('zh') }));
+    try {
+      expect(fetcher).not.toHaveBeenCalled();
+      await flush(() => { (view.query('[aria-haspopup="menu"]') as HTMLElement).click(); });
+      const rows = view.queryAll('[role="menuitem"]');
+      expect(rows).toHaveLength(2);
+      expect(rows[0]?.textContent).not.toContain('1234');
+      expect(rows[1]?.textContent).toContain('1234.00↓ 2.00%');
+      expect(rows[1]?.querySelector('[data-spark-points="2"]')).not.toBeNull();
+      const request = fetcher.mock.calls.find(([url]) => url.endsWith('/quotes'))!;
+      expect(JSON.parse(String(request[1].body)).targets).toEqual([first, spot]);
+      await flush(() => { (rows[1] as HTMLElement).click(); });
+      expect(ctx.openSymbol).toHaveBeenCalledWith(expect.objectContaining(spot), [expect.objectContaining(spot), next]);
+      expect(view.query('[role="menu"]')).toBeNull();
+      expect(request[1].signal?.aborted).toBe(true);
+      await flush(() => { (view.query('[aria-haspopup="menu"]') as HTMLElement).click(); });
+      expect(view.text()).toContain('1234.00');
+      expect(JSON.parse(String(fetcher.mock.calls.at(-1)?.[1].body)).targets).toEqual([first]);
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+      resetSourcesStore();
+    }
+  });
+
+  test('目录失败可原地重试，隐藏详情时取消未完成请求', async () => {
+    const ctx = context();
+    const header = (visible: boolean) => createElement(CoreHeader, {
+      ctx: { ...ctx, visible }, parts: parts(ctx), translate: translatorFor('zh'),
+    });
+    const search = vi.fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ rows: [], total: 0 }))
+      .mockImplementation(() => new Promise(() => {}));
+    let signal: AbortSignal | null | undefined;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url.endsWith('/sources')) return Response.json({ sources: [] });
+      signal = init.signal;
+      return search();
+    });
+    const view = mount(header(true));
+    try {
+      const trigger = view.query('[aria-haspopup="menu"]') as HTMLElement;
+      await flush(() => trigger.click());
+      expect(view.text()).toContain('市场列表加载失败');
+      await flush(() => { (view.query('[role="menuitem"]') as HTMLElement).click(); });
+      expect(view.text()).toContain('暂无其他市场');
+      await flush(() => trigger.click());
+      await flush(() => trigger.click());
+      expect(view.text()).toContain('正在加载市场');
+      view.rerender(header(false));
+      expect(signal?.aborted).toBe(true);
+      expect(view.query('[role="menu"]')).toBeNull();
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+      resetSourcesStore();
+    }
+  });
+
   test('渲染身份、合约徽标、pager 与动作', () => {
     const ctx = context();
-    const view = mount(createElement(CoreHeader, { ctx, parts: parts(ctx) }));
+    const view = mount(createElement(CoreHeader, { ctx, parts: parts(ctx), translate: translatorFor('zh') }));
     expect(view.query('[data-testid="instrument-detail-identity"]')?.textContent).toContain('比特币');
     expect(view.query('[data-testid="instrument-detail-identity"]')?.textContent).toContain('BTCUSDT');
     expect(view.query('[data-testid="instrument-detail-identity"]')?.textContent).toContain('BINANCE');

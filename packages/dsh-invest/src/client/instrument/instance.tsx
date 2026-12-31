@@ -231,8 +231,9 @@ export function createInstrumentDetailInstance(
       market,
       ...(options.headerSlot === undefined ? {} : { headerSlot: options.headerSlot }),
       setTab: (tabId) => { controller.setTab(tabId); },
-      openSymbol: (target) => {
-        controller.setTarget(target);
+      openSymbol: (target, symbols) => {
+        controller.setTarget(target, symbols);
+        if (symbols) options.onSelect?.(target);
       },
       refresh: () => { controller.refresh(); },
       back: () => { controller.back(); },

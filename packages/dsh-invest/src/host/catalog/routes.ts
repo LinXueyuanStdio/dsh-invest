@@ -348,9 +348,23 @@ export async function handleCatalogRoute(
       sendJson(res, 400, { code: 'bad-args', message: 'region 不合法。' });
       return true;
     }
+    const grouped = url.searchParams.get('group') === '1';
+    const memberVenue = url.searchParams.get('memberVenue')?.trim();
+    const memberTicker = url.searchParams.get('memberTicker')?.trim();
+    const memberMarket = url.searchParams.get('memberMarket')?.trim();
+    let member;
+    if (memberVenue !== undefined || memberTicker !== undefined || memberMarket !== undefined) {
+      if (!grouped || !memberVenue || !VENUE_ID.test(memberVenue) || !memberTicker || memberTicker.length > 128
+        || (memberMarket !== undefined && !MARKET_KEY.test(memberMarket))) {
+        sendJson(res, 400, { code: 'bad-args', message: '分组成员不合法。' });
+        return true;
+      }
+      member = { venue: memberVenue, ticker: memberTicker, ...(memberMarket ? { market: memberMarket } : {}) };
+    }
     const limit = intOf(url, 'limit');
     const offset = intOf(url, 'offset');
     const query = {
+      ...(member === undefined ? {} : { member }),
       q: url.searchParams.get('q') ?? '',
       limit: limit === undefined ? LIMIT_DEFAULT : Math.min(LIMIT_MAX, Math.max(1, Math.trunc(limit))),
       ...(url.searchParams.get('cursor') === null ? {} : { cursor: url.searchParams.get('cursor')! }),
@@ -360,7 +374,7 @@ export async function handleCatalogRoute(
       ...(market === '' ? {} : { market }),
     };
     // 标的搜索面板按跨源标的聚合；其它调用方（执行会话选标的等）仍要行级结果。
-    const page = url.searchParams.get('group') === '1'
+    const page = grouped
       ? service.searchSymbols(region ? { ...query, region } : query)
       : service.search(query);
     sendJson(res, 200, { ok: true, ...page });

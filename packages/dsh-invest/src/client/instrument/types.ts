@@ -298,8 +298,8 @@ export interface DetailContext {
   /** dock 变体可把 tab 条 portal 到这个宿主。 */
   readonly headerSlot?: HTMLElement;
   setTab(id: string): void;
-  /** 换标的：只收结构化目标。 */
-  openSymbol(target: InstrumentDetailTarget): void;
+  /** 从翻页序列中选中标的时一并更新序列，并通知持有选中行的宿主。 */
+  openSymbol(target: InstrumentDetailTarget, symbols?: readonly InstrumentDetailTarget[]): void;
   refresh(): void;
   back(): void;
   search(): void;

@@ -4786,6 +4786,26 @@ describe('主从布局:自选 + 标的详情', () => {
     view.unmount();
   });
 
+  it('临时切到自选外的市场，布局更新后仍保留，点另一行恢复主表联动', async () => {
+    makeFetch();
+    const invest = detailInvest();
+    const create = vi.spyOn(invest.instrumentDetail, 'create');
+    const resize = stubPanelWidth();
+    const { view } = render({ invest });
+    await flush(() => { resize.resize(1000); });
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
+    const target = { venue: 'another', market: 'stock', ticker: 'X' };
+    await flush(() => { create.mock.calls[0]?.[0]?.onSelect?.(target); });
+    await flush(() => { resize.resize(500); });
+    await flush(() => { resize.resize(1000); });
+    const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
+    expect(instance.controller.getSnapshot().target).toMatchObject(target);
+    expect(instance.controller.getSnapshot().symbols).toMatchObject([target, { ticker: '1' }]);
+    await click(view.query('[data-testid="select-second"]') as HTMLElement);
+    expect(instance.controller.getSnapshot().target.ticker).toBe('1');
+    view.unmount();
+  });
+
   it('行点击把 target 交给实例；关闭只 setVisible(false)，实例不 dispose', async () => {
     makeFetch();
     const invest = detailInvest();

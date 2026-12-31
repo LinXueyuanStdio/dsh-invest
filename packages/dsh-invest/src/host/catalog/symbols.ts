@@ -3,6 +3,7 @@
  * 全市场按持久索引浏览，限定查询只对命中成员使用同一条 SQL 聚合规则。
  */
 import type { DatabaseSync } from 'node:sqlite';
+import type { CatalogLookup } from '../../shared/invest/catalog.ts';
 import {
   canonicalCode, foldSearchText, majorRankOfBase, quoteRankOf, regionOfEntry,
   type SymbolSearchSource,
@@ -115,21 +116,36 @@ export interface SymbolScope {
   filterArgs: string[];
 }
 
-export function symbolPage(db: DatabaseSync, scope: SymbolScope, limit: number, offset: number, region?: string) {
+export function symbolPage(db: DatabaseSync, scope: SymbolScope, limit: number, offset: number, region?: string, member?: CatalogLookup) {
   const { q, from, where, matchArgs, filterArgs } = scope;
-  if (!q && !where && !region) {
+  if (!q && !where && !region && !member) {
     const total = Number(db.prepare('SELECT coalesce(sum(indexed_rows), 0) AS n FROM symbol_slot').get()!['n']);
     const rows = db.prepare(`WITH ${pageOf(true, false)}`).all(limit, offset);
     return { total, rows };
   }
   const args = [...matchArgs, ...filterArgs];
-  const regionFilter = region ? (where ? ' AND' : ' WHERE') + ' b.region = ?' : '';
-  if (region) args.push(region);
+  const filters = [];
+  if (region) {
+    filters.push('b.region = ?');
+    args.push(region);
+  }
+  if (member) {
+    // 先按 venue + ticker 找组，再按 symbol_members 取同组行。缺市场且跨组时不能猜。
+    filters.push(`b.group_key = (
+      SELECT min(m.group_key) FROM active_instrument i
+      JOIN symbol_member m ON m.slot = i.slot AND m.ticker = i.ticker
+      WHERE i.venue = ? AND i.ticker = ? ${member.market ? 'AND i.market = ?' : ''}
+      HAVING count(DISTINCT m.group_key) = 1
+    )`);
+    args.push(member.venue, member.ticker);
+    if (member.market) args.push(member.market);
+  }
   // 没有结构化过滤时直接按全文索引中的主键取成员，跳过 active 的第二次随机读。
-  const hits = scope.useFts && !where
+  const base = scope.useFts && !where
     ? `FROM instrument_fts f JOIN symbol_member b ON b.slot = f.slot AND b.ticker = f.ticker
-        WHERE instrument_fts MATCH ?${region ? ' AND b.region = ?' : ''}`
-    : `FROM ${from} JOIN symbol_member b ON b.slot = a.slot AND b.ticker = a.ticker ${where}${regionFilter}`;
+        WHERE instrument_fts MATCH ?`
+    : `FROM ${from} JOIN symbol_member b ON b.slot = a.slot AND b.ticker = a.ticker ${where}`;
+  const hits = filters.length ? base + (where || scope.useFts ? ' AND ' : ' WHERE ') + filters.join(' AND ') : base;
   const sql = `WITH matched AS MATERIALIZED (SELECT b.* ${hits}),
     ${groupsOf('matched m', !!q)}, ${pageOf(false, !!q)}`;
   const rows = db.prepare(sql).all(q ? { ':needle': foldSearchText(q) } : {}, ...args, limit, offset);

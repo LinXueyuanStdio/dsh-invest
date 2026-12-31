@@ -8,14 +8,14 @@
  */
 
 import { createElement, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { detailIdentityOf } from '../../detail-model.ts';
-import { copy } from '../../detail-model.ts';
+import { instrumentRefKey } from '../../../shared/invest/identity.ts';
+import { copy, detailIdentityOf } from '../../detail-model.ts';
 import { marketIdentityIn } from '../../chart/venue-market.ts';
 import { hostVenueInfo } from '../../chart/host-provider.ts';
 import type { DetailContext, DetailHeaderParts } from '../types.ts';
-import { sameDetailTarget } from '../target.ts';
 import { reportToHost } from '../../diagnostics.ts';
-import { detailSymbolOf } from '../target.ts';
+import { detailSymbolOf, sameDetailTarget } from '../target.ts';
+import { MarketMenu } from './market-menu.tsx';
 
 /** 是否是合约类市场（永续/期货/期权）。 */
 function isContract(ctx: DetailContext): boolean {
@@ -29,9 +29,14 @@ function isContract(ctx: DetailContext): boolean {
  * @param props - 运行时上下文与可复用部件。
  * @returns header 节点。
  */
-export function CoreHeader(props: { readonly ctx: DetailContext; readonly parts: DetailHeaderParts }): ReactNode {
+export function CoreHeader(props: {
+  readonly ctx: DetailContext;
+  readonly parts: DetailHeaderParts;
+  readonly translate: (key: string) => string;
+}): ReactNode {
   const { ctx, parts } = props;
   const swipe = useRef<{ x: number; y: number } | undefined>(undefined);
+  const identity = useRef<HTMLDivElement>(null);
   const parsed = detailIdentityOf(ctx.target);
   const code = ctx.target.code ?? parsed.ticker;
   const name = ctx.target.name ?? code;
@@ -45,6 +50,7 @@ export function CoreHeader(props: { readonly ctx: DetailContext; readonly parts:
     className: 'dsh-invest-instrument-switcher',
     'data-testid': 'instrument-detail-switcher',
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!event.currentTarget.contains(event.target as Node)) return;
       swipe.current = { x: event.clientX, y: event.clientY };
     },
     onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -61,12 +67,18 @@ export function CoreHeader(props: { readonly ctx: DetailContext; readonly parts:
   },
   ctx.chrome.pager ? parts.pager('prev') : null,
   createElement('div', {
+    ref: identity,
     className: 'dsh-invest-instrument-identity',
     'data-testid': 'instrument-detail-identity',
   },
   ctx.chrome.chart !== false && ctx.target.market === 'prediction'
     ? createElement('span', { 'data-prediction-symbol-slot': true }) : null,
-  createElement('strong', { className: 'dsh-invest-instrument-name', title: name }, name),
+  parsed.venue && ctx.target.market !== 'prediction' && ctx.visible
+    ? createElement(MarketMenu, {
+      key: instrumentRefKey({ ...parsed, market: ctx.target.market }),
+      name, ctx, venue: parsed.venue, t: props.translate, anchorRef: identity,
+    })
+    : createElement('strong', { className: 'dsh-invest-instrument-name', title: name }, name),
   createElement('span', { className: 'dsh-invest-instrument-meta' },
     createElement('span', { className: 'dsh-invest-instrument-code' }, code),
     parsed.venue === '' ? null : createElement('span', { className: 'dsh-invest-instrument-venue' }, parsed.venue.toUpperCase()),
