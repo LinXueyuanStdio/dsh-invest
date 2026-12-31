@@ -19,6 +19,8 @@ const story: ProviderStory = {
 
 test.describe('provider / polymarket', () => {
   test('搜到、点中、画出 K 线', async ({ page }, testInfo) => {
+    // 目录是按 24h 成交额每天翻的新榜，预热与搜索都可能比其它源慢；给足预算。
+    test.setTimeout(300_000);
     await runProviderStory(page, testInfo, story);
   });
 });

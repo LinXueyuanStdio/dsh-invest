@@ -70,12 +70,12 @@ export async function findChartSymbolVenue(
   let target: Locator | undefined;
   while (Date.now() < deadline && target === undefined) {
     /*
-     * 一次 evaluateAll 取完这批行的 id，不要 count() 之后再逐行 getAttribute：
-     * 搜索面板在目录 revision / sources 到达时会重建列表，count() 之后第 N 行
-     * 可能已经不存在，那个 getAttribute 会一直等到整个用例超时（之前是 5 分钟）。
+     * 不能直接在可能为空的 rows 上 evaluateAll：Playwright 会等到有元素才求值，
+     * 搜索还没回行时会一直等到整个用例超时。dialog 本身一定在，用它一次性查子节点；
+     * 索引取回后再核对一次属性，避免列表刚重建时点到别的行。
      */
-    const ids = await rows.evaluateAll((elements) =>
-      elements.map((element) => element.getAttribute('data-instrument-id') ?? ''));
+    const ids = await dialog.evaluate((element) => [...element.querySelectorAll('.dsh-invest-watchlist-add-venue[data-instrument-id]')]
+      .map((node) => node.getAttribute('data-instrument-id') ?? '')).catch(() => []);
     for (let index = 0; index < ids.length; index += 1) {
       const parts = (ids[index] ?? '').split('\u0000');
       const venue = parts[0] ?? '';
@@ -83,6 +83,8 @@ export async function findChartSymbolVenue(
       if (rowTicker !== ticker) continue;
       if (venues !== undefined && !venues.includes(venue)) continue;
       const row = rows.nth(index);
+      const current = await row.getAttribute('data-instrument-id', { timeout: 1_000 }).catch(() => null);
+      if (current !== ids[index]) continue;
       if (await row.isVisible().catch(() => false)) {
         target = row;
         break;
