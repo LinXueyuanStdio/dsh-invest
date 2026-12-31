@@ -153,25 +153,16 @@ export async function clickRowIndex(page: Page, index: number): Promise<void> {
 export async function clickRowAt(page: Page, panel: Locator, index: number): Promise<void> {
   const table = panel.getByTestId('watchlist-grid').last();
   const canvas = table.locator('canvas[data-testid="data-grid-canvas"]').first();
+  const box = await canvas.boundingBox();
+  if (box === null) throw new Error('自选表 canvas 不可见');
+  const raw = await table.getAttribute('data-grid');
+  if (raw === null) throw new Error('自选表没有 data-grid');
+  const { rowHeight } = JSON.parse(raw) as GridLayout;
   /*
-   * 表格的键盘处理器挂在 Glide 的 canvas 上，而 Glide 是在下一帧的
-   * requestAnimationFrame 里才 focus 它。点完就按键（如 Delete）在慢机器上会
-   * 落到 body，删除确认框永远不出现 —— 等焦点真的到了再交给调用方。
-   *
-   * 行点击还会触发选中的重渲染/详情打开；慢机器上那一次 rAF 可能落在旧节点上。
-   * 没拿到焦点就重新量坐标再点一次（最多三次），别把一次竞态当成网格坏了。
+   * 点行可能同时打开标的详情：焦点会跟着详情里的图/按钮走，不能把它当成
+   * 「点击失败」。需要键盘操作的下游用例自己在点击后确认焦点。
    */
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const box = await canvas.boundingBox();
-    if (box === null) throw new Error('自选表 canvas 不可见');
-    const raw = await table.getAttribute('data-grid');
-    if (raw === null) throw new Error('自选表没有 data-grid');
-    const { rowHeight } = JSON.parse(raw) as GridLayout;
-    await page.mouse.click(box.x + 60, box.y + HEADER_HEIGHT + index * rowHeight + rowHeight / 2);
-    const focused = await expect(canvas).toBeFocused({ timeout: 4_000 }).then(() => true, () => false);
-    if (focused) return;
-  }
-  await expect(canvas).toBeFocused();
+  await page.mouse.click(box.x + 60, box.y + HEADER_HEIGHT + index * rowHeight + rowHeight / 2);
 }
 
 /** 点一行（按文本找行号后落到 canvas 上）。 */
