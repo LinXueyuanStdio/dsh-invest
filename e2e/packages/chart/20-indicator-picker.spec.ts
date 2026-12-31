@@ -96,8 +96,19 @@ test.describe('US 指标选择器', () => {
       .filter({ hasText: /Official source|官方源/ })
       .first();
     const detailTitle = dialog.locator('.dsh-invest-indicator-detail-title');
-    await emaRow.click();
-    await expect(detailTitle).toHaveText(emaTitle, { timeout: 15_000 });
+    /*
+     * 点行后列表仍可能因后到的来源再刷一次,把选中项挪回第一行(原生 EMA Cross)。
+     * 以详情标题为准:不对就按标题重新定位目标行再点一次。
+     */
+    await expect(async () => {
+      if ((await detailTitle.innerText().catch(() => '')).trim() === emaTitle) return;
+      await dialog.locator('.dsh-invest-indicator-row')
+        .filter({ hasText: emaTitle })
+        .filter({ hasText: /Official source|官方源/ })
+        .first()
+        .click({ timeout: 5_000 });
+      await expect(detailTitle).toHaveText(emaTitle, { timeout: 5_000 });
+    }).toPass({ timeout: 90_000, intervals: [500, 1_000] });
     const star = dialog.locator('.dsh-invest-indicator-favorite');
     await expect(star).toBeVisible();
     if (await star.getAttribute('aria-pressed') === 'true') {
