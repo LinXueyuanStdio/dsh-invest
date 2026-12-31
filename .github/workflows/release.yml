@@ -106,6 +106,10 @@ jobs:
       - name: 发布物检查（构建 + 语法 + 类型 + 行为 + 包可用性）
         run: pnpm run check:all
 
+      - name: 双向检查独立应用与历史核心的注册、订阅和卸载
+        if: ${{ inputs.only == '' || contains(inputs.only, 'dsh-invest-app-') || inputs.only == 'dsh-invest' }}
+        run: node scripts/release/check-app-compat.mjs
+
       # tag 与 package.json 不一致是最容易犯的发布错：它会安静地发错版本号。
       # 手动触发时两个来源都接受：输入框里的 tag，或当前 ref（在 tag 上手动运行）。
       # next 通道不走 tag:候选版本从任意已提交状态出,版本号必须高于 latest,

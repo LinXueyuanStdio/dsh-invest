@@ -34,6 +34,7 @@ import { attempt, capture, isEntry } from './release/process.mjs';
 import { parseChannel } from './release/channels.mjs';
 import { DEFAULT_OUTPUT, packRelease } from './release/pack.mjs';
 import { planRelease } from './release/plan.mjs';
+import { unchangedApps } from './release/independent-apps.mjs';
 import { promoteRelease } from './release/promote.mjs';
 import { publishRelease } from './release/publish.mjs';
 import { reportPlan } from './release/report.mjs';
@@ -124,6 +125,7 @@ function onlyNames(value) {
 async function planned(channel, only) {
   const members = await readWorkspace(root);
   const plan = planRelease(members, {
+    unchanged: unchangedApps(root, members, { channel, only }),
     ...(channel === undefined ? {} : { channel }),
     ...(only === undefined ? {} : { only }),
   });

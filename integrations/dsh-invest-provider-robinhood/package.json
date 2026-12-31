@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-robinhood",
   "icon": "icon.svg",
   "description": "Robinhood 智能体账户 · 美股 · 需 OAuth 和 MCP 字段映射，实验性。只读查询资金与持仓。 | Robinhood agent account · US stocks · experimental, requires OAuth and MCP mapping. Read-only cash and positions.",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
@@ -63,7 +63,7 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
-    "dsh-invest": "workspace:^"
+    "dsh-invest": "workspace:^0.22.0 || ^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

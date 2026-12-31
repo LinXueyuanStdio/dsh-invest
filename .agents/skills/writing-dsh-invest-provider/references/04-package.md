@@ -34,7 +34,7 @@ dsh-invest-provider-<slug>/
 
 ## 2 · `package.json` 逐项
 
-下表给出独立包示例。在本仓库内用 `peerDependencies.dsh-invest: workspace:^` 和
+下表给出独立包示例。在本仓库内用 `peerDependencies.dsh-invest: workspace:^1.0.0` 和
 `devDependencies.dsh-invest: workspace:*`，并按同类包检查 pack 改写后的版本范围。
 
 | 键 | 值 | 漏了会怎样 |
@@ -46,9 +46,9 @@ dsh-invest-provider-<slug>/
 | `dsh.bundle.patch` | `./cordis.patch.yml` | 安装时被跳过整包 |
 | `dsh.client.platform` | `"web"`（**仅**有客户端半时） | 浏览器半不加载 |
 | `files` | `lib/index.js` `cordis.patch.yml` `locale/*.json` `icon.svg` README CHANGELOG LICENSE THIRD-PARTY-NOTICES | 用户装到的是不完整包 |
-| `peerDependencies.dsh-invest` | `^0.20.0`（semver，不是 `workspace:`） | 装出**第二份核心** = 两份注册表、界面上什么都没有 |
+| `peerDependencies.dsh-invest` | `^1.0.0`（semver，不是 `workspace:`） | 装出**第二份核心** = 两份注册表、界面上什么都没有 |
 | `dependencies` | **默认不写**；确实要上游 SDK 或二进制解析库（`xlsx`）才写 | 把核心写进这里 = 第二份核心；有运行期依赖还要改 `verify-pack` 的那条断言（见 §6） |
-| `devDependencies` | `dsh-invest: ^0.20.0`、typescript、vitest、esbuild、（按需）`@types/node` / schemastery | 类型或测试跑不起来 |
+| `devDependencies` | `dsh-invest: ^1.0.0`、typescript、vitest、esbuild、（按需）`@types/node` / schemastery | 类型或测试跑不起来 |
 
 需要 `Config` schema（要在插件管理页出配置表单）时才把
 `@deepseek-ai/schemastery` 放进 peerDependencies，并且构建脚本要把它留成外部

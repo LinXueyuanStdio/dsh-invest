@@ -47,8 +47,8 @@ describe('package.json', () => {
   });
 
   it('核心声明为 peer,pinets 声明为运行期依赖,AGPL 引擎只在构建期声明', () => {
-    // workspace:^ 发布时变成 ^0.1.0(不是精确 0.1.0):子插件要接受核心的补丁版本。
-    expect(manifest.peerDependencies).toEqual({ 'dsh-invest': 'workspace:^' });
+    // 旧工作台也能解析到这个补丁版，保留其核心兼容范围。
+    expect(manifest.peerDependencies).toEqual({ 'dsh-invest': 'workspace:^0.22.0 || ^1.0.0' });
     // DSH 的 profile 关掉 autoInstallPeers:host 半运行时要 import 的包放进 peer
     // 就会「装得上、第一次运行报缺少 pinets」,必须写进 dependencies。
     expect(manifest.dependencies?.pinets).toBe('^0.13.2');

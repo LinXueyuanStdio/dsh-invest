@@ -14,12 +14,12 @@ pnpm install
 pnpm approve-builds   # pnpm 默认不跑依赖的安装脚本；允许 esbuild
 ```
 
-`dsh-invest` 从 npm 装（模板的 `peerDependencies` / `devDependencies` 都是 `^0.20.0`）；
+`dsh-invest` 从 npm 装（模板的 `peerDependencies` / `devDependencies` 都是 `^1.0.0`）；
 不需要核心源码 checkout，也没有 workspace 协议。`pnpm approve-builds` 只需做一次：
 没有 esbuild 的二进制，`pnpm run build` 会失败。
 
 > 如果你的包放在用 pnpm workspace 管理核心的 monorepo 里，把这两处核心版本换成
-> `workspace:^` / `workspace:*`，并参照同类包修改 `scripts/verify-pack.mjs`，校验打包后的
+> `workspace:^1.0.0` / `workspace:*`，并参照同类包修改 `scripts/verify-pack.mjs`，校验打包后的
 > semver 范围。独立发布到 npm 的包用 semver。
 
 ## 1 · 复制后必须改的 6 处
@@ -59,7 +59,7 @@ grep -rln '__slug__\|__display_zh__\|__display_en__\|__MARKER_' . \
 
 | 文件 | 判据 |
 |---|---|
-| `package.json` | 核心是 semver 范围的 peer（`^0.20.0`，不是 `workspace:`）；无运行期 `dependencies`；`files` 不含 `*.map`/`src`/`tests`/`scripts` |
+| `package.json` | 核心是 semver 范围的 peer（`^1.0.0`，不是 `workspace:`）；无运行期 `dependencies`；`files` 不含 `*.map`/`src`/`tests`/`scripts` |
 | `cordis.patch.yml` | `id` === `name` === 包名；形状只有 `- insert:` / `- id:` / `name:` |
 | `tsconfig.json` | 类型从已安装的 `dsh-invest` 解析；`types: ["node"]`；`verbatimModuleSyntax` |
 | `tsconfig.tests.json` | 继承 Node 类型，检查测试和 Vitest 配置 |

@@ -26,6 +26,7 @@ const primitiveStubAlias = [{
  * 还没构建 `lib/`，所以和 provider 自己的 vitest 配置一样把这些路径指向源码。
  */
 const workspaceSourceAlias = [
+  { find: /^dsh-invest\/client$/, replacement: fileURLToPath(new URL('./src/client/index.ts', import.meta.url)) },
   { find: /^dsh-invest\/identity$/, replacement: fileURLToPath(new URL('./src/identity.ts', import.meta.url)) },
   { find: /^dsh-invest\/testing$/, replacement: fileURLToPath(new URL('./src/testing.ts', import.meta.url)) },
   { find: /^dsh-invest\/client\/service$/, replacement: fileURLToPath(new URL('./src/client/service.ts', import.meta.url)) },

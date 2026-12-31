@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
+import { corePeerRange } from '../release/core-peer.mjs';
 
 /** @param {string} version */
 function nextPatch(version) {
@@ -16,7 +17,7 @@ function nextPatch(version) {
  * @param {Record<string, any>} manifest
  * @param {ReadonlyMap<string, string>} versions
  */
-function rewriteWorkspaceSpecs(manifest, versions) {
+export function rewriteWorkspaceSpecs(manifest, versions) {
   for (const section of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
     const deps = manifest[section];
     if (deps === undefined) continue;
@@ -24,7 +25,11 @@ function rewriteWorkspaceSpecs(manifest, versions) {
       if (typeof spec !== 'string' || !spec.startsWith('workspace:')) continue;
       const version = versions.get(name);
       if (version === undefined) throw new Error(`没有 workspace 包版本：${name}`);
-      if (spec === 'workspace:*') deps[name] = version;
+      if (section === 'peerDependencies' && name === 'dsh-invest') {
+        const range = corePeerRange(spec, version);
+        if (!range) throw new Error(`核心 peer 未声明兼容版本：${spec}`);
+        deps[name] = range;
+      } else if (spec === 'workspace:*') deps[name] = version;
       else if (spec === 'workspace:^') deps[name] = `^${version}`;
       else if (spec === 'workspace:~') deps[name] = `~${version}`;
       else throw new Error(`不认识的 workspace 协议：${name} ${spec}`);

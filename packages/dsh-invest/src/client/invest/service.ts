@@ -56,7 +56,7 @@ import type { InvestQuotesApi } from '../quotes-api.ts';
  * ⚠️ 它**只用于诊断**。子插件探测能力一律用 `features`,不许比较版本号 ——
  * 版本号比较在"只增不减"的能力面上下场是错的(见 06 §4)。
  */
-export const INVEST_SERVICE_VERSION = '0.1.0';
+export const INVEST_SERVICE_VERSION = '1.0.0';
 
 /**
  * 单调不减的能力清单。

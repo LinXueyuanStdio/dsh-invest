@@ -34,7 +34,7 @@
 安装方式就是一个普通依赖：
 
 ```json
-{ "peerDependencies": { "dsh-invest": "^0.20.0" } }
+{ "peerDependencies": { "dsh-invest": "^1.0.0" } }
 ```
 
 ## 2 · host 半：`ctx.invest` 的 16 个成员

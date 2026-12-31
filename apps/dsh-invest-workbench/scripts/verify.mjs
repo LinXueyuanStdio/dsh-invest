@@ -16,6 +16,7 @@
  * 猜过去的代价正是上面那种静默缺失。代价是改 patch 结构时要同步改这里,那是刻意的。
  */
 import { execFileSync } from 'node:child_process';
+import { pnpmCommand } from '../../../scripts/release/process.mjs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -300,7 +301,8 @@ check(!/(xlink:)?href=["']https?:/iu.test(icon), 'icon.svg 不引外部资源');
 console.log('打包内容:');
 let files = null;
 try {
-  const raw = execFileSync('pnpm', ['pack', '--dry-run', '--json'], {
+  const [pnpm, ...args] = pnpmCommand();
+  const raw = execFileSync(pnpm, [...args, 'pack', '--dry-run', '--json'], {
     encoding: 'utf8', maxBuffer: 16 << 20, cwd: fileURLToPath(here),
   });
   const parsed = JSON.parse(raw);

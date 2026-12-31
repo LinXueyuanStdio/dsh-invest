@@ -2,7 +2,7 @@
   "name": "dsh-invest-provider-coinglass",
   "icon": "icon.svg",
   "description": "CoinGlass 的加密永续清算、未平仓合约、资金费率历史与加密 ETF 日流量；需自备 CoinGlass API Key。 | CoinGlass crypto perpetual liquidation, open interest, funding-rate history and daily crypto ETF flows; bring your own CoinGlass API key.",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
@@ -69,7 +69,7 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
-    "dsh-invest": "workspace:^"
+    "dsh-invest": "workspace:^0.22.0 || ^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

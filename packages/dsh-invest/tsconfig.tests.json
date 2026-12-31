@@ -6,6 +6,8 @@
     // 跨包测试和本包使用同一份源码契约，避免 EpochMs 的品牌分裂。
     "paths": {
       "dsh-invest": ["./src/index.ts"],
+      "dsh-invest/client": ["./src/client/index.ts"],
+      "dsh-invest/client/service": ["./src/client/service.ts"],
       "dsh-invest/identity": ["./src/identity.ts"],
       "dsh-invest-shared": ["../dsh-invest-shared/src/index.ts"],
       "dsh-invest-home": ["../dsh-invest-home/src/index.ts"],

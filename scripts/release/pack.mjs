@@ -11,6 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pnpmCommand, runConcurrent } from './process.mjs';
+import { corePeerRange } from './core-peer.mjs';
 import {
   PUBLISH_ORDER_FILE, packedIdentity, packedManifest, tarballFiles, tarballName, tarballText,
   validateBins, validatePayload, writeChannelMarker,
@@ -24,9 +25,10 @@ export const DEFAULT_OUTPUT = 'dist/npm';
  * @param root - 仓库根。
  * @param member - 成员。
  * @param destination - 输出目录(绝对路径)。
+ * @param coreVersion - 源码工作区的核心版本，包括单独打包应用时。
  * @returns tarball 文件名。
  */
-async function packMember(root, member, destination) {
+async function packMember(root, member, destination, coreVersion) {
   const invocation = pnpmCommand();
   await runConcurrent(invocation[0], [
     ...invocation.slice(1), '--dir', join(root, member.directory), 'pack', '--pack-destination', destination,
@@ -49,6 +51,13 @@ async function packMember(root, member, destination) {
   validatePayload(files, member.name);
 
   const manifest = packedManifest(tarball);
+  const peer = member.manifest.peerDependencies?.['dsh-invest'];
+  if (peer !== undefined && coreVersion !== undefined) {
+    const expected = corePeerRange(peer, coreVersion);
+    if (!expected || manifest.peerDependencies?.['dsh-invest'] !== expected) {
+      throw new Error(`${filename} 的 dsh-invest peer 与源码声明的兼容范围不一致`);
+    }
+  }
   validateBins(files, manifest, (inside) => tarballText(tarball, inside), member.name);
   for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
     for (const [target, spec] of Object.entries(manifest[section] ?? {})) {
@@ -78,8 +87,9 @@ export async function packRelease({ root, plan, destination, log = console.log }
   await mkdir(destination, { recursive: true });
 
   const order = [];
+  const coreVersion = plan.members.find((member) => member.name === 'dsh-invest')?.version;
   for (const member of plan.ordered) {
-    order.push(await packMember(root, member, destination));
+    order.push(await packMember(root, member, destination, coreVersion));
     log(`  ${member.name}@${member.version} → ${order[order.length - 1]}`);
   }
   writeFileSync(join(destination, PUBLISH_ORDER_FILE), `${order.join('\n')}\n`);

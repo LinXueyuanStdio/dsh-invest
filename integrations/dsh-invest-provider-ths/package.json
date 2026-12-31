@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-ths",
   "description": "人气热榜、涨停揭秘等免 Key。配置官方 API Key 可查 A 股、指数、基金、资讯和衍生品数据。 | Public rankings and limit-up data work without a key. Add an API key for A-shares, indices, funds, news and derivatives.",
-  "version": "0.8.16",
+  "version": "0.8.17",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
@@ -71,7 +71,7 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
-    "dsh-invest": "workspace:^"
+    "dsh-invest": "workspace:^0.22.0 || ^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

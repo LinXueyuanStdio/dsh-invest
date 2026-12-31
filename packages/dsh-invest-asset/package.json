@@ -2,7 +2,7 @@
   "name": "dsh-invest-asset",
   "description": "DSH 插件:资产页(账户与策略组合的持仓、敞口、盈亏与对账) | DSH plugin: an assets page for account and strategy portfolios (positions, exposure, P&L and reconciliation).",
   "icon": "icon.svg",
-  "version": "0.6.16",
+  "version": "0.6.17",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",
@@ -82,7 +82,7 @@
   "peerDependencies": {
     "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.1",
     "@deepseek-ai/schemastery": "^3.18.2",
-    "dsh-invest": "workspace:^",
+    "dsh-invest": "workspace:^0.22.0 || ^1.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
