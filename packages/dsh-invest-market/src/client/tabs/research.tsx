@@ -19,6 +19,10 @@ import { FUTURES_QUOTE_CONFIG, QuoteTab } from './quote-tab.tsx';
 
 type Context = Pick<MarketTabProps, 'data' | 'localeSource' | 'nonce' | 'active' | 'onOpenInstrument'>;
 const sources = {
+  opportunities: 'market:auction-opportunities',
+  rsi: 'market:fund-rsi',
+  compare: 'market:fund-drawdown-comparison',
+  diagnosis: 'market:fund-diagnosis',
   fundSearch: 'market:fund-search',
   managerHistory: 'market:manager-experience',
   skyrocket: 'market:skyrocket',
@@ -146,6 +150,14 @@ function ResearchLine({ row, view, ctx, t, locale }: {
   let caption: string | undefined;
   let name = row.name;
   switch (view) {
+    case 'diagnosis':
+      name = t('research.scoreYears', { count: row.name });
+      left = row.note ? t('research.peerCode', { code: row.note }) : undefined;
+      break;
+    case 'opportunities':
+      left = [row.note, row.time].filter(Boolean).join(' · ');
+      right = change(row.changePct);
+      break;
     case 'allocation':
       if (name === '—') name = t('insight.missingDate');
       break;
@@ -298,7 +310,7 @@ function Strength({ page, t }: { page: ResearchPage; t: Translate }) {
 }
 
 // These scenes use ISO dates or date-times as row names. Provider order varies.
-const latestFirst: readonly View[] = ['navHistory', 'fundIndicators', 'managerReturns', 'futDay', 'futPoints', 'optDay', 'optPoints',
+const latestFirst: readonly View[] = ['navHistory', 'fundIndicators', 'rsi', 'managerReturns', 'futDay', 'futPoints', 'optDay', 'optPoints',
   'basisHistory', 'warehouse', 'fundIncome', 'fundResults', 'fundBalance', 'stockDates', 'bondDates', 'allocation'];
 
 function layoutOf(view: View) {
@@ -308,7 +320,7 @@ function layoutOf(view: View) {
     case 'schedule': case 'tradingDays': return 'calendar';
     case 'returns': case 'plates': case 'sectors': case 'drawdowns': case 'navHistory': case 'industries': case 'brokers':
     case 'stockDates': case 'bondDates': case 'quotaList': return 'compact';
-    case 'futPoints': case 'optPoints': case 'managerReturns': case 'offers': case 'fundIndicators':
+    case 'futPoints': case 'optPoints': case 'managerReturns': case 'offers': case 'fundIndicators': case 'rsi':
     case 'ladder': case 'hotPast': case 'commodities': case 'fundSearch': return 'small';
     default: return 'standard';
   }
@@ -328,9 +340,9 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
   const distribution = ['basis', 'main', 'varieties', 'continuous', 'secondary'].includes(view);
   const basis = view === 'basis';
   const layout = layoutOf(view);
-  const batch = layout === 'calendar' ? 48 : layout === 'compact' ? 24 : 12;
+  const batch = layout === 'calendar' ? 48 : layout === 'compact' ? 24 : view === 'opportunities' ? 20 : 12;
   const [count, setCount] = useState(batch);
-  const pageSize = Number(params?.limit ?? params?.size ?? (view === 'hkFilings' ? 50 : 10));
+  const pageSize = Number(params?.limit ?? params?.size ?? (view === 'hkFilings' ? 50 : view === 'opportunities' ? 20 : 10));
   if (picked) return <>
     <button type="button" className="dsh-invest-market-text-button" onClick={() => pick(undefined)}>
       ‹ {t('research.returnList')}
@@ -354,7 +366,8 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
         const filtered = events ? searched.filter(events.matches) : searched;
         const rows = latestFirst.includes(view) ? [...filtered].sort((a, b) => b.name.localeCompare(a.name)) : filtered;
         const chartOnly = view === 'drawdowns' && onlyDrawdowns(rows);
-        return <div className="dsh-invest-market-research" data-research={view} data-layout={layout}>
+        return <div className="dsh-invest-market-research" data-research={view} data-layout={layout}
+          data-source={state.status === 'ready' ? state.source : undefined}>
           {model && <ReasonCharts model={model} t={t} locale={locale}
             choose={next => { setReason(next); setCount(batch); setQuery(''); }} />}
           {events && <EventBands {...events} t={t} choose={id => { setBand(id); setCount(batch); }} />}
@@ -373,9 +386,14 @@ export function ResearchPanel({ ctx, view, params, managers = false, pagination,
               ? t('research.pageSize', { count: rows.length })
               : t('research.shown', { shown: Math.min(rows.length, count), count: rows.length })}</small>}
           </div>}
+          {view === 'compare' && Array.isArray(params?.funds) && params.funds.some(code => !page.rows.some(row => row.name === code)) &&
+            <p className="dsh-invest-market-research-hint">{t('research.noComparison', {
+              codes: params.funds.filter(code => !page.rows.some(row => row.name === code)).join(', '),
+            })}</p>}
           {view === 'strength' ? <Strength page={page} t={t} /> :
             !rows.length ? <p className="dsh-invest-market-research-hint">{t(needle ? 'research.noMatch' : 'research.empty')}</p> :
-            chartOnly ? null : view === 'profile' ? fundSummary(rows[0]!, t, locale, managers, pick) :
+            chartOnly ? null : view === 'compare' ? <DrawdownTable rows={rows} t={t} /> :
+            view === 'profile' ? fundSummary(rows[0]!, t, locale, managers, pick) :
             rows.slice(0, count).map((row, i) => <PanelRow key={[row.ref ?? row.code, row.name, i].join('/')} pick={onSelect ?? pick} view={view} row={row} ctx={ctx} t={t} locale={locale} />)}
           {!chartOnly && view !== 'strength' && rows.length > count &&
             <button type="button" className="dsh-invest-market-text-button" onClick={() => setCount(n => n + batch)}>{t('research.more')}</button>}
@@ -415,6 +433,12 @@ export function Selected({ ctx, view, params }: { ctx: Context; view: View; para
   const dated = ['hotReason', 'hotPast', 'positions', 'contractPositions', 'institutions'].includes(view);
   if (dated) query.date = date;
   switch (view) {
+    case 'opportunities': return <AuctionFilters ctx={ctx} />;
+    case 'compare': return <FundComparison ctx={ctx} fund={String(params.fund)} />;
+    case 'rsi':
+      switches = [['30', 'research.month30'], ['90', 'research.month90'], ['180', 'research.month180']];
+      query.days = Number(choice || '30');
+      break;
     case 'monitor':
       switches = [['current', 'research.activeOnly'], ['history', 'research.past']];
       Object.assign(query, { state: choice || 'current', page: page + 1, size: 30 });
@@ -476,13 +500,93 @@ export function Views({ ctx, choices, params = {} }: {
   </>;
 }
 
+const auctionDates = 'market:auction-dates';
+
+function AuctionFilters({ ctx }: { ctx: Context }) {
+  const { t, locale } = useLocale(ctx.localeSource);
+  const state = useDataset<ResearchPage>(ctx.data, auctionDates, {}, ctx.nonce, { enabled: ctx.active });
+  const [selected, choose] = useState('');
+  const [board, setBoard] = useState('all');
+  const [excludeSt, exclude] = useState(false);
+  const [page, change] = useState(0);
+  const dates = state.status === 'ready' ? state.value.rows.map(r => r.name) : [];
+  const date = selected || (state.status === 'ready' && state.value.date) || dates[0] || '';
+  const index = dates.indexOf(date);
+  function pick(value: string) { choose(value); change(0); }
+  return <>
+    <ScenePanel scene={auctionDates}><Section kind="auctionDates" title={t('research.date')}
+      chips={maybeChip(dataChip(t, state, locale))} retry={retryActionOf(t, state)}>
+      {hiddenByConfiguration(state) ? <p className="dsh-invest-market-research-hint">{t('research.configure')}</p> :
+        <SectionBody state={state} t={t} closed={false}>{() => !dates.length
+          ? <p className="dsh-invest-market-research-hint">{t('research.empty')}</p> :
+          <>
+            <div className="dsh-invest-market-research-search" data-source={state.status === 'ready' ? state.source : undefined}>
+              <button type="button" className="dsh-invest-market-text-button" disabled={!dates[index + 1] || index < 0}
+                onClick={() => pick(dates[index + 1]!)}>{t('research.earlier')}</button>
+              <input type="date" aria-label={t('research.date')} value={date} min={dates.at(-1)} max={dates[0]}
+                onChange={e => pick(e.target.value)} />
+              <button type="button" className="dsh-invest-market-text-button" disabled={index <= 0}
+                onClick={() => pick(dates[index - 1]!)}>{t('research.later')}</button>
+            </div>
+            {index < 0 && <p role="status">{t('research.unavailableDay')}</p>}
+            <div className="dsh-invest-market-auction-filters">
+              <Switches t={t} label="research.exchange" choices={[['all', 'research.allShares'], ['main', 'research.mainBoard'],
+                ['growth', 'research.growth'], ['star', 'research.star']]} selected={board} choose={value => { setBoard(value); change(0); }} />
+              <button type="button" className="dsh-invest-market-segment" aria-pressed={excludeSt}
+                onClick={() => { exclude(!excludeSt); change(0); }}>{t('research.excludeSt')}</button>
+            </div>
+          </>}
+        </SectionBody>}
+    </Section></ScenePanel>
+    {index >= 0 && <ResearchPanel ctx={ctx} view="opportunities" key={[date, board, excludeSt, page].join('/')}
+      params={{ day: date, board, excludeSt, page: page + 1 }} pagination={{ page, change }} />}
+  </>;
+}
+
+function DrawdownTable({ rows, t }: { rows: ResearchRow[]; t: Translate }) {
+  const values = rows.map(row => row.facts?.[0]?.value);
+  const max = Math.max(0, ...values.map(value => Number.isFinite(Number(value)) ? Math.abs(Number(value)) : 0));
+  return <div className="dsh-invest-market-insight">
+    <div className="dsh-invest-market-readout"><span>{t('research.weekDrawdown')}</span></div>
+    <dl className="dsh-invest-market-leaders dsh-invest-market-comparison">
+      {rows.map((row, i) => {
+        const n = Number(values[i]);
+        return <div key={row.name}>
+          <dt>{row.name}</dt>
+          <dd><span aria-hidden="true">{max > 0 && Number.isFinite(n) && <i style={{ width: Math.abs(n) / max * 100 + '%' }} />}</span>
+            {values[i] ?? '—'}</dd>
+        </div>;
+      })}
+    </dl>
+  </div>;
+}
+
+function FundComparison({ ctx, fund }: { ctx: Context; fund: string }) {
+  const { t } = useLocale(ctx.localeSource);
+  const [draft, edit] = useState('');
+  const [funds, compare] = useState([fund]);
+  const tokens = draft.trim().split(/[\s,，]+/u).filter(Boolean);
+  const next = [...new Set([fund, ...tokens.map(code => code + '.OF')])];
+  const valid = tokens.every(code => /^\d{6}$/u.test(code)) && next.length <= 10;
+  return <>
+    <p className="dsh-invest-market-research-hint">{t('research.addFunds')}</p>
+    <form className="dsh-invest-market-research-search" onSubmit={e => { e.preventDefault(); if (valid) compare(next); }}>
+      <input type="text" aria-label={t('research.addFunds')} placeholder="110011, 161725" maxLength={96}
+        value={draft} onChange={e => edit(e.target.value)} aria-invalid={!valid} />
+      <button type="submit" disabled={!valid} className="dsh-invest-market-text-button">{t('research.compare')}</button>
+    </form>
+    {!valid && <p role="status">{t('research.invalidFunds')}</p>}
+    <ResearchPanel ctx={ctx} view="compare" key={funds.join()} params={{ funds }} />
+  </>;
+}
+
 export function Review({ ctx }: { ctx: MarketTabProps }) {
   const { t } = useLocale(ctx.localeSource);
   const [view, choose] = useState<View>('auction');
   return <ModuleGrid columns={3}>
     <ModuleTile id="review.strength" scenes={[sources.strength]}><ResearchPanel view="strength" ctx={ctx} /></ModuleTile>
-    <ModuleTile id="review.selected" scenes={[sources[view]]} wide>
-      <Switches t={t} label="research.review" choices={[['auction', 'research.auction'], ['breaks', 'research.breaks'], ['down', 'research.down'],
+    <ModuleTile id="review.selected" scenes={view === 'opportunities' ? [auctionDates, sources[view]] : [sources[view]]} wide>
+      <Switches t={t} label="research.review" choices={[['auction', 'research.auction'], ['opportunities', 'research.opportunities'], ['breaks', 'research.breaks'], ['down', 'research.down'],
         ['ladder', 'research.ladder'], ['skyrocket', 'research.skyrocket'], ['monitor', 'research.monitor'], ['signals', 'research.signals'],
         ['hotReason', 'research.hotReason'], ['hotPast', 'research.hotPast'], ['tradingDays', 'research.tradingDays']]} selected={view} choose={choose} />
       <Selected key={view} ctx={ctx} view={view} params={view === 'auction' ? { latest: true }
@@ -545,7 +649,7 @@ export function Funds(ctx: MarketTabProps) {
           onSelect={row => { if (row.code) selectFund(row.code.slice(0, 6)); }} />
       </> : <>
       {part === 'performance' ? <Views key={part + code} ctx={ctx} params={params}
-        choices={['returns', 'drawdowns', 'navLatest', 'navHistory', 'navVolatility', 'fundIndicators']} />
+        choices={['returns', 'drawdowns', 'rsi', 'compare', 'diagnosis', 'navLatest', 'navHistory', 'navVolatility', 'fundIndicators']} />
         : part === 'positionsGroup' ? <Views key={part + code} ctx={ctx} params={params}
           choices={['allocation', 'industries', 'stockDates', 'bondDates', 'holders', 'topHolders']} />
         : part === 'reports' ? <Views key={part + code} ctx={ctx} params={params}

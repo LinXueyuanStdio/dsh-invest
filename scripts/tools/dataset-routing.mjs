@@ -19,7 +19,10 @@ const apps = ['packages/dsh-invest-market', 'packages/dsh-invest-home', 'package
 const noop = () => {};
 let attempts = 0;
 const blocked = async () => { attempts++; throw new Error('选源回归禁止真实出站'); };
-const sample = new Map(readAudit().map(row => [row.dataset, row]));
+// 定向复测仅加载目标 provider，跨源排序仍用默认全量模式。
+const provider = process.argv.find(arg => arg.startsWith('--provider='))?.slice('--provider='.length);
+export const auditRows = readAudit().filter(row => provider === undefined || row.provider === provider);
+const sample = new Map(auditRows.map(row => [row.dataset, row]));
 const pair = (scene, source) => scene + '/' + source;
 
 export async function inventory(homeDir, plugins, credentials = { resolve: async () => ({ value: 'offline-test-only' }) }) {
@@ -85,6 +88,8 @@ async function parameters(binding, workspace) {
   const examples = [params, { market: 'cn', ticker: '600519' }, { market: 'cn', ticker: '510300' },
     { market: 'us', ticker: 'SPY' }, { market: 'cn', index: '000300' }, { index: '000300' },
     { tickers: ['600519'] }, { tickers: ['000300'] }, { tickers: ['510300'] }, { fund: '000001.OF' },
+    { day: '2026-10-12', board: 'all', excludeSt: false, page: 1 },
+    { fund: '000001.OF', days: 30 }, { funds: ['000001.OF', '110011.OF'] },
     { sort: 'volume' }, { boardType: 'industry', period: 'today' }, { boardType: 'concept', period: 'today' },
     { asset: scene.split(':').at(-1) }];
   for (const value of examples) if (await supports({ params: value, workspace })) return value;

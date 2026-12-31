@@ -10,8 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { inventory, casesOf } from './dataset-routing.mjs';
-import { loadCore, readAudit } from './dataset-credentials.mjs';
+import { auditRows, inventory, casesOf } from './dataset-routing.mjs';
+import { loadCore } from './dataset-credentials.mjs';
 
 const core = new URL('../../packages/dsh-invest/', import.meta.url);
 const { build } = createRequire(core)('esbuild');
@@ -131,7 +131,7 @@ async function verify(homeDir, plugins) {
   }
   const scenes = new Map(matrix.groups.map(group => [group.scene.id, group]));
   const batches = Map.groupBy(cases, row => scenes.get(row.id).sources.indexOf(row.source));
-  const direct = readAudit().filter(r => r.scene === '无直接绑定');
+  const direct = auditRows.filter(r => r.scene === '无直接绑定');
   const { outputFiles } = await build({
     absWorkingDir: fileURLToPath(core),
     stdin: {

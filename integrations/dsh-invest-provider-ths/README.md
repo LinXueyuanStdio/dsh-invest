@@ -58,9 +58,22 @@ A 股默认不复权。显式指定复权的行情请求支持前复权和后复
 | 首页 · 资讯 | 分类快讯、增量更新、历史翻页、正文和热门专题。 |
 | 标的详情 | A 股集合竞价、人气走势、异动解读、机构交易与营业部、财务报表和指标、估值、分红、新闻公告与公告解读。另有指数成分和 ETF 持仓。 |
 
-113 个官方数据集中，99 个接入页面场景。目录、行情和详情还直接使用 `tickers`、`snapshot`、
+113 个官方数据集中，104 个接入页面场景。目录、行情和详情还直接使用 `tickers`、`snapshot`、
 `historical`、`historical-batch`、`index-snapshot`、`index-history`、`fund-snapshot`、
-`fund-history` 和 `timeline`。集合竞价机会及可选日期、基金指标曲线和表格、基金诊断仅提供数据集查询。
+`fund-history` 和 `timeline`。场景命中取决于凭据、参数和用户选源。
+
+### 竞价与基金研究
+
+| 行情页入口 | 场景 | 官方数据集后缀 |
+|---|---|---|
+| A 股 → 短线复盘 → 竞价机会 | `market:auction-dates`、`market:auction-opportunities` | `auction-opportunity-dates`、`auction-opportunities` |
+| 基金 → 业绩与风险 → RSI 走势 | `market:fund-rsi` | `fund-indicators-line` |
+| 基金 → 业绩与风险 → 回撤对比 | `market:fund-drawdown-comparison` | `fund-indicators-table` |
+| 基金 → 业绩与风险 → 基金诊断 | `market:fund-diagnosis` | `fund-diagnosis` |
+
+上述场景按需订阅，使用同一密钥的共享额度。竞价列表每次只取一页，日期与三项基金查询在宿主复用 60 秒。
+基金指标按 `idx` 与元数据对齐，时间轴与数值错位会报错。对比保留周最大回撤原始精度，不推断单位。
+诊断按年限匹配同类评分，不推算缺失值。含义未确定的区间与概率字段只在原始数据集中保留。
 
 ### 批量日线和财报
 

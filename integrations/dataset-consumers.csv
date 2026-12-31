@@ -258,7 +258,6 @@ tdx:daily-package,tdx,通用按需,通用按需 · 诊断读取、宿主 API、�
 tencent:etf-history,tencent-finance,ETF 聚合,ETF 资金流 · 历史行情,packages/dsh-invest-market/src/host/etf-dataset.ts:129,,,,"{""symbol"":""sz159915""}",通过,通过,通过
 tencent:etf-shares,tencent-finance,ETF 聚合,ETF 资金流 · 份额快照,packages/dsh-invest-market/src/host/etf-dataset.ts:127,,,,{},通过,通过,通过
 tencent:ticks,tencent-finance,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,逐笔流与 dataset 复用逐笔读取器,integrations/dsh-invest-provider-tencent-finance/src/host/orderbook-stream.ts:191,,"{""symbol"":""sh600519""}",通过,通过,通过
-ths:api-fund-diagnosis,ths,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,README 标明仅供查询，部分指标含义待核实,integrations/dsh-invest-provider-ths/README.md:63,,"{""thscode"":""600519.SH""}",通过,通过,通过
 ths:api-fund-history,ths,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,历史行情使用对应品种的历史端点,integrations/dsh-invest-provider-ths/src/host/prices.ts:83,,"{""thscode"":""600519.SH"",""start"":1700000000000,""end"":1700100000000}",通过,通过,通过
 ths:api-fund-snapshot,ths,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,报价使用对应品种的 snapshot 端点,integrations/dsh-invest-provider-ths/src/host/prices.ts:108,,"{""thscode"":""600519.SH""}",通过,通过,通过
 ths:api-historical,ths,通用按需,通用按需 · 诊断读取、宿主 API、画布自定义订阅,,历史行情使用对应品种的历史端点,integrations/dsh-invest-provider-ths/src/host/prices.ts:83,,"{""thscode"":""600519.SH"",""interval"":""1d"",""start"":1700000000000,""end"":1700100000000}",通过,通过,通过

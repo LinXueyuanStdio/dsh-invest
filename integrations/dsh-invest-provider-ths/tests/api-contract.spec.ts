@@ -59,7 +59,8 @@ it.each(examples)('ths:api-%s 的请求参数、响应容器、缺配、业务�
     Object.fromEntries(Object.entries(params).map(([key, value]) => [key, String(value)])),
   );
   if (field === 'object') {
-    expect(await supply({})).toEqual({});
+    const empty = slug === 'fund-indicators-line' ? { data: [], time_range: [] } : { data: [] };
+    expect(await supply(empty)).toEqual(empty);
     await failure(provider, supply([]), 'upstream-error');
   } else if (field !== 'detail') {
     expect(await supply(wire([]))).toEqual(field === 'array' ? { item: [] } : wire([]));
@@ -69,7 +70,7 @@ it.each(examples)('ths:api-%s 的请求参数、响应容器、缺配、业务�
   } else if (slug === 'futures-contract' || slug === 'options-contract') {
     expect(await supply({ thscode: null })).toEqual({ thscode: null });
   }
-  await failure(provider, supply(field === 'object' ? null : {}), 'upstream-error');
+  await failure(provider, supply({}), 'upstream-error');
   for (const [code, expected] of [[2003, 'unconfigured'], [2004, 'not-covered'], [5003, 'upstream-error']] as const) {
     advance();
     fetchJson.mockResolvedValueOnce({ status: 200, body: { code, data: normal } });

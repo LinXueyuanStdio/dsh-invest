@@ -442,6 +442,8 @@ ${ETF_FLOW_CSS}
 .dsh-invest-market-research-code { display: inline-block; margin-inline-start: 6px; }
 .dsh-invest-market-research-line [data-direction='up'] { color: var(--market-up); }
 .dsh-invest-market-research-line [data-direction='down'] { color: var(--market-down); }
+.dsh-invest-market-auction-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.dsh-invest-market-auction-filters > .dsh-invest-market-segments { min-width: 0; }
 .dsh-invest-market-research-search { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .dsh-invest-market-research input, .dsh-invest-market-research-search input {
   flex: 1; min-width: 0; border-radius: 8px; background: var(--market-card); border: 1px solid var(--market-divider);

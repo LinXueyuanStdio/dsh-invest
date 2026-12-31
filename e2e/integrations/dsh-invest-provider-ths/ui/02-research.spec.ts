@@ -20,6 +20,51 @@ async function ready(panel: Locator, view: string) {
   return body;
 }
 
+test('竞价机会与基金研究按需选源，切换后可恢复', async ({ page }, info) => {
+  await openMarket(page);
+  const stocks = await openMarketTab(page, 'a-share');
+  await select(stocks, 'review');
+  await select(stocks, 'opportunities');
+  await expect(stocks.locator('[data-source="ths:api-auction-opportunity-dates"] input')).toHaveValue(/^\d{4}-\d{2}-\d{2}$/, { timeout });
+  const board = await ready(stocks, 'opportunities');
+  await expect(board).toHaveAttribute('data-source', 'ths:api-auction-opportunities');
+  await expect(board.locator('dd').first()).toHaveText(/\d/, { timeout });
+  await stocks.locator('[data-section="auctionDates"]').evaluate(el => el.scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: info.outputPath('auction.png') });
+  const calendar = stocks.locator('[data-section="auctionDates"]');
+  const selected = await calendar.locator('input').inputValue();
+  await calendar.locator('.dsh-invest-market-research-search button').first().click();
+  const previous = await calendar.locator('input').inputValue();
+  expect(previous < selected).toBe(true);
+  await expect(board).toContainText(previous, { timeout });
+  await expect(board.locator('dd').first()).toHaveText(/\d/, { timeout });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fund = await openMarketTab(page, 'etf');
+  await select(fund, 'performance');
+  await select(fund, 'rsi');
+  const line = await ready(fund, 'rsi');
+  await expect(line).toHaveAttribute('data-source', 'ths:api-fund-indicators-line');
+  await expect(line.locator('svg').first()).toBeVisible({ timeout });
+  await page.screenshot({ path: info.outputPath('fund-rsi.png') });
+  await select(fund, 'compare');
+  await fund.locator('form input[type=text]').fill('110011');
+  await fund.locator('form input[type=text]').press('Enter');
+  const table = await ready(fund, 'compare');
+  await expect(table).toHaveAttribute('data-source', 'ths:api-fund-indicators-table');
+  await expect(table.locator('dd')).toHaveCount(2, { timeout });
+  await expect(table.locator('dd').first()).toHaveText(/\d/);
+  await expect.poll(() => table.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: info.outputPath('fund-table.png') });
+  await select(fund, 'diagnosis');
+  const scores = await ready(fund, 'diagnosis');
+  await expect(scores).toHaveAttribute('data-source', 'ths:api-fund-diagnosis');
+  await expect(scores.locator('dd').first()).toHaveText(/\d/, { timeout });
+  await expect.poll(() => scores.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: info.outputPath('fund-diagnosis.png') });
+  await select(fund, 'rsi');
+  await expect(line.locator('svg').first()).toBeVisible({ timeout });
+});
+
 test('复盘的连板、人气和监控，港股递表', async ({ page }) => {
   await openMarket(page);
   const stocks = await openMarketTab(page, 'a-share');

@@ -20,6 +20,80 @@ async function scene(id: string, params: Record<string, unknown>, data: unknown)
   return { payload: match.adapt!(value), query: new URL(fetchJson.mock.calls[0]![0]).searchParams };
 }
 
+it('竞价按可选交易日查询，保留重复标的、零值和分页终点', async () => {
+  const day = '2026-10-12';
+  const dates = await scene('market:auction-dates', {}, { dates: ['2026-10-09', day], latest_date: day });
+  expect(dates.payload).toEqual({ date: day, rows: [{ name: day }, { name: '2026-10-09' }] });
+  const result = await scene('market:auction-opportunities', { day, board: 'growth', page: 2, excludeSt: true }, {
+    trade_date: day, pagination: { has_next: false }, item: [
+      { ...stock, warn_type: '68710', warn_name: '试盘', bid_change_ratio: 0.01, bid_price: 0 },
+      { ...stock, warn_type: '68711', warn_name: null, bid_change_ratio: null },
+    ],
+  });
+  expect(Object.fromEntries(result.query)).toEqual({ date: day, market: 'gem', page: '2', size: '20', exclude_st: 'true' });
+  expect(result.payload).toMatchObject({ hasNext: false, rows: [
+    { name: 'A', changePct: 1, facts: [{ value: 0 }, { value: null }] },
+    { note: '68711', changePct: undefined },
+  ] });
+});
+
+it('基金走势按指标位置与时间轴对齐，回撤保留字符串精度，诊断按年限对齐同类', async () => {
+  const fund = '000001.OF';
+  const line = await scene('market:fund-rsi', { fund, days: 90 }, {
+    indexes: [{ index_id: 'other' }, { index_id: 'rsi_pct' }],
+    time_range: [Date.parse('2026-10-11T16:00Z'), Date.parse('2026-10-12T16:00Z')],
+    data: [null, { thscode: fund, values: [{ idx: 1, values: [0, null] }] }],
+  });
+  expect(JSON.parse(line.query.get('indexes')!)).toEqual([{ thscodes: [fund], index_info: [{ index_id: 'rsi_pct' }] }]);
+  const range = JSON.parse(line.query.get('time_range')!);
+  expect(range.end - range.start).toBe(90 * 86400000);
+  expect(line.payload).toMatchObject({ rows: [
+    { name: '2026-10-12', facts: [{ value: 0, trend: true }] },
+    { name: '2026-10-13', facts: [{ value: null }] },
+  ] });
+  const funds = [fund, '110011.OF'];
+  const table = await scene('market:fund-drawdown-comparison', { funds }, {
+    indexes: [{ index_id: 'maxDrawDownWeek' }], data: [{ thscode: fund, values: [{ idx: 0, value: '3.134500' }] }],
+  });
+  expect(JSON.parse(table.query.get('code_selectors')!)).toEqual({ include: [{ type: 'fund_code', thscodes: funds }] });
+  expect(table.payload).toMatchObject({ rows: [{ name: fund, facts: [{ value: '3.134500' }] }] });
+  const scores = await scene('market:fund-diagnosis', { fund }, { item: [{
+    thscode: fund, dimensions: [{ year: '3', integrate_score: '42' }],
+    peer_dimensions: [{ year: '1', integrate_score: '22' }, { year: '3', integrate_score: '51' }],
+  }] });
+  expect(scores.query.get('thscode')).toBe(fund);
+  expect(scores.payload).toMatchObject({ rows: [{ name: '3', code: fund, facts: expect.arrayContaining([
+    expect.objectContaining({ value: '42' }), expect.objectContaining({ value: '51' }),
+  ]) }] });
+});
+
+it.each([
+  ['auction-dates', { date: '2026-01-01' }, { dates: [] }, { dates: ['2026-02-30'] }],
+  ['auction-opportunities', { day: '2026-02-29', board: 'all', page: 1, excludeSt: false }, { item: [] }, { item: [{}] }],
+  ['fund-rsi', { fund: '000001.OF', days: 2 }, { time_range: [], data: [] },
+    { indexes: [{ index_id: 'rsi_pct' }], time_range: [], data: [{ thscode: '000001.OF', values: [{ idx: 0, values: [3] }] }] }],
+  ['fund-drawdown-comparison', { funds: ['000001.OF', '000001.OF'] }, { data: [] }, { data: [{ values: [] }] }],
+  ['fund-diagnosis', { fund: '000001.SH' }, { item: [] }, { item: [{ thscode: '000001.OF', dimensions: 'broken' }] }],
+] as const)('market:%s 拒绝无效参数和错误容器，保留合法空表', async (name, params, empty, broken) => {
+  const match = bindings(client).find(b => b.scene === 'market:' + name)!;
+  expect(await match.supports!({ params })).toBe(false);
+  expect(match.adapt!(empty)).toMatchObject({ rows: [] });
+  for (const value of [null, {}, broken]) expect(() => match.adapt!(value)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
+});
+
+it('指标响应含错误基金、重复代码或损坏的数值容器时拒绝写入场景缓存', async () => {
+  const fund = '000001.OF';
+  const row = { thscode: fund, values: [{ idx: 0, value: null }] };
+  for (const data of [[row, row], [{ ...row, thscode: '000002.OF' }], [{ ...row, values: [{}] }]]) {
+    await expect(scene('market:fund-drawdown-comparison', { funds: [fund] }, {
+      indexes: [{ index_id: 'maxDrawDownWeek' }], data,
+    })).rejects.toMatchObject({ code: 'upstream-error' });
+  }
+  await expect(scene('market:fund-rsi', { fund, days: 30 }, {
+    indexes: [{ index_id: 'rsi_pct' }], data: [{ thscode: fund, values: [{ idx: 0, values: [] }] }], time_range: [1704729600000],
+  })).rejects.toMatchObject({ code: 'upstream-error' });
+});
+
 it('官方场景按工作区检查凭据，标的覆盖不依赖凭据', async () => {
   const scoped = new ThsClient(() => ({
     set: vi.fn(), resolve: async (_, workspace) => workspace === 'A' ? { value: 'key' } : undefined,

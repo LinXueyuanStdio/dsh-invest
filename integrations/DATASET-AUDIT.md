@@ -1,12 +1,31 @@
 # Provider dataset 离线复测与联网验收清单
 
-[561 项 D1–D9 明细](dataset-audit.csv) · [真实凭据清单](DATASET-CREDENTIALS.md) · [逐项凭据 CSV](dataset-credentials.csv) · [选源证据](DATASET-ROUTING.md) · [来源和交付材料](DATASET-SOURCES.md) · [消费路径](DATASET-CONSUMERS.md) · [验收标准](../.agents/skills/writing-dsh-invest-provider/references/10-checklists/06-dataset-and-config.md)
+[565 项 D1–D9 明细](dataset-audit.csv) · [真实凭据清单](DATASET-CREDENTIALS.md) · [逐项凭据 CSV](dataset-credentials.csv) · [选源证据](DATASET-ROUTING.md) · [来源和交付材料](DATASET-SOURCES.md) · [消费路径](DATASET-CONSUMERS.md) · [验收标准](../.agents/skills/writing-dsh-invest-provider/references/10-checklists/06-dataset-and-config.md)
 
 **[223 项匿名实测](DATASET-LIVE.md)**（2026-12-31 北京时间）覆盖 44 个包。166 项取得非空数据，3 项部分数据，26 项请求失败，27 项主动停发，另 1 项为本地静态数据。[逐项证据](dataset-live.csv)记录实测参数、主机、错误码和结果摘要。总表末两列同步结果，D1–D9 各列保留原验收范围。接口返回数据仍需另核来源许可、时效、套餐及页面联调。
 
-**8 个包的 338 个接口需要真实凭据验证线上成功响应。** 另外 223 个不要求用户密钥，包括 2 个可选密钥、28 个有非密钥条件、192 个普通 HTTP 接口及 1 个静态数据集。
+**8 个包的 342 个接口需要真实凭据验证线上成功响应。** 另外 223 个不要求用户密钥，包括 2 个可选密钥、28 个有非密钥条件、192 个普通 HTTP 接口及 1 个静态数据集。
 
-## 离线验收基线
+## 同花顺专项补测（2026-12-31）
+
+同花顺共 121 项，含 113 个官方数据集、3 个聚合日历、5 个免密钥数据集。
+本次增补 4 项，另将基金诊断从按需查询移到行情页。以下结果只覆盖本次复测范围。
+
+| 范围 | 结果 |
+|---|---|
+| D1、D3 真实样例和数据契约 | 5 个接口均实际返回成功。可选日期 243 个，最近交易日 2026-12-31 共 902 条竞价记录。基金 RSI 样例时间轴和数值各 22 项。两只基金的周最大回撤保留小数字符串，诊断按年限对齐同类分组。结果会随业务日期和账户变化。 |
+| D2、D4 限流与缓存 | THS 121 项离线回归，检查同键复用、工作区隔离、6 MiB 官方数据集边界、429 后强刷和恢复。新场景相关请求共用每密钥秒窗和 4 个并发名额。模拟冷却期间端口与拨号增量为零，期满恢复。实际套餐额度未做压测。 |
+| D5、D6 场景 | 仅加载 THS 和应用声明，检查 125 条绑定、250 帧，含应用提供的绑定。覆盖声明顺序、缺凭据、无效参数、指定来源和单源失败。此范围不验证其他 provider 之间的优先级。 |
+| D4、D7 回放 | 121 个场景、10 个无直绑数据集。Hub 与 SQLite 重建、工作区及版本隔离、Chrome IndexedDB 重建和新帧替换均使用离线标记帧。 |
+| D8、D9 页面 | 临时 web profile 与 Chrome 实测[行情页用例](../e2e/integrations/dsh-invest-provider-ths/ui/02-research.spec.ts)。核对 5 个来源、竞价切日及数值、390 像素宽度下的 RSI 图、双基金对比、同类评分、切回 RSI。未对其余接口重跑公网验收。 |
+
+```sh
+node --experimental-transform-types scripts/tools/dataset-offline.mjs ths
+node --experimental-transform-types scripts/tools/dataset-routing.mjs --provider=ths
+node --experimental-transform-types scripts/tools/dataset-replay.mjs --provider=ths
+```
+
+## 离线验收基线（同花顺新增四个接口前）
 
 本轮在 86 个 provider 中加载 51 个注册了 dataset 的包，共 560 个默认接口和仅在隔离进程开启的 `yahoo:finance-news`。合计 534 个 HTTP、26 个 TCP、1 个本地静态接口。应用自有的 6 个 dataset 和 4 个场景不计入。上轮基线为 `2624139d7`，本轮没有用真实密钥或公网响应代替离线夹具。
 

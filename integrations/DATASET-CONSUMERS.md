@@ -1,8 +1,8 @@
 # 无直接场景绑定的 dataset 去向
 
-本次复核 [D5 总表](DATASET-AUDIT.md) 中的 290 个无直接绑定接口，覆盖 39 个 provider，包括默认关闭的 Yahoo RSS。[逐接口清单](dataset-consumers.csv) 使用 `dataset` 作为关联键，列出具体入口、源码位置、同名场景和离线验证参数。
+本次复核 [D5 总表](DATASET-AUDIT.md) 中的 289 个无直接绑定接口，覆盖 39 个 provider，包括默认关闭的 Yahoo RSS。[逐接口清单](dataset-consumers.csv) 使用 `dataset` 作为关联键，列出具体入口、源码位置、同名场景和离线验证参数。
 
-**原先待确认的 284 个中，3 个供执行器按环境或策略权限选取，281 个只确认了通用按需入口。** 加上此前已定位的 6 个宿主读取，共 9 个有专用消费路径。没有发现已有固定页面声明了这 290 个 ID，却因漏绑而无法取得候选的实例。
+目前 9 个有专用消费路径，280 个仅确认了通用或可选按需入口。同花顺基金诊断已在行情页订阅，从无直接绑定清单中移除。
 
 | 去向 | 接口数 | 入口与适用范围 |
 |---|---:|---|
@@ -10,10 +10,10 @@
 | ETF 资金流 | 4 | [行情聚合](../packages/dsh-invest-market/src/host/etf-dataset.ts) 和[深市回填](../packages/dsh-invest-market/src/host/etf-shenzhen.ts) 组合东财基金份额、深市历史份额、腾讯份额和历史行情，页面读取聚合结果 |
 | 执行器查询 | 2 | [执行器动作](../packages/dsh-invest/src/host/trading/executor-actions.ts) `executor.read_market` 的账户查询分支通过 [market.publicDataset](dsh-invest-provider-binance/src/shared/manifest.ts) 选取 `binance:usdm-public` 或 `binance:usdm-testnet` |
 | 外部策略订阅 | 1 | [策略入口](../packages/dsh-invest/src/host/trading/executor-strategy-market.ts) 接受 `kind: "dataset"` 且 key 仅含 dataset 的公开订阅。此次仅 [binance:usdm-settlements](dsh-invest-provider-binance/src/host/usdm-market.ts) 声明了 `strategyPublic` |
-| 通用按需 | 280 | 可按 ID 诊断、由宿主插件读取、由用户在画布中配置。没有找到专用的预设消费方 |
+| 通用按需 | 279 | 可按 ID 诊断、由宿主插件读取、由用户在画布中配置。没有找到专用的预设消费方 |
 | 可选按需 | 1 | [yahoo:finance-news](dsh-invest-provider-yahoo/src/index.ts) 仅在 `DSH_INVEST_YAHOO_PRIVATE_RSS=1` 时注册。遵守[来源标注与私人阅读限制](dsh-invest-provider-yahoo/src/host/rss.ts) |
 
-对 9 个专用路径，按已确认的用途验收宿主动作、聚合逻辑或订阅权限。D5–D8 的独立页面验收不适用。其余 281 个分布在 36 个包，按需读取与订阅已测。未找到固定页面，独立场景和固定页面项按现有用途记为不适用。通用入口的可达性不能证明产品已有对应功能，也不排除仓库外的使用者。
+对 9 个专用路径，按已确认的用途验收宿主动作、聚合逻辑或订阅权限。D5–D8 的独立页面验收不适用。其余 280 个分布在 36 个包，按需读取与订阅已测。未找到固定页面，独立场景和固定页面项按现有用途记为不适用。通用入口的可达性不能证明产品已有对应功能，也不排除仓库外的使用者。
 
 ## 通用入口怎样使用
 

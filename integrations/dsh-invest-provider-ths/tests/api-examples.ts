@@ -130,17 +130,18 @@ export const examples: readonly Example[] = [
     'item', { thscode: '510300.SH', return_month: 1, return_tmonth: 1, return_hyear: 1 }],
   ['fund-indicators', '/api/fund/performance/indicators-historical', { thscode: '510300.SH', start: 1735689600000, end: 1767225599000 },
     'item', { date_ms: 1735689600000, rsi_pct: 1, donchian_channel: 1, track_index_pe_ttm_five_year_percentile: 1 }],
-  // 官方 CLI 的 remote-capabilities.ts 只约定返回对象，结果键随查询变化。
+  // 按官方 CLI 的 fund-indicators-line/table 示例保留指标位置、时间轴和动态值。
   ['fund-indicators-line', '/api/fund/indicators/line', {
     indexes: '[{"thscodes":["000001.OF"],"index_info":[{"index_id":"rsi_pct","attribute":"a+b/="}]}]',
     time_range: '{"time_type":"DAY_1","start":1704729600000,"end":1704902400000,"offset":0}',
-  }, 'object', { '000001.OF': { rsi_pct: [null, 0.12] } }],
+  }, 'object', { indexes: [{ index_id: 'rsi_pct' }], time_range: [1704729600000, 1704816000000],
+    data: [{ thscode: '000001.OF', values: [{ idx: 0, values: [null, 0.12] }] }] }],
   ['fund-indicators-table', '/api/fund/indicators/table', {
     code_selectors: '{"include":[{"type":"fund_code","thscodes":["000001.OF"]}]}',
     indexes: '[{"index_id":"rsi_pct","timestamp":0}]',
     page_info: '{"page_begin":0,"page_size":20,"code_begin":0,"code_page_size":20}',
     sort: '[{"idx":0,"type":"desc"}]',
-  }, 'object', { columns: ['rsi_pct'], rows: [[null]] }],
+  }, 'object', { indexes: [{ index_id: 'rsi_pct' }], data: [{ thscode: '000001.OF', values: [{ idx: 0, value: null }] }] }],
   ['fund-drawdowns', '/api/fund/performance/drawdowns', { thscode: '510300.SH' },
     'item', { thscode: '510300.SH', ticker: '510300', week: 1, month: 1 }],
   ['fund-holdings', '/api/fund/portfolio/holdings', { thscode: '025480.OF' },

@@ -54,6 +54,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     coverage: 'full',
     datasets: [
       'market:auction-benchmark', 'market:limit-statistics', 'market:opened-limits',
+      'market:auction-dates', 'market:auction-opportunities',
       'market:limit-down', 'market:sector-directory', 'market:ipo-calendar',
       ...cardScenes('a-share'), 'market:skyrocket',
       'market:abnormal-stocks', 'market:ladder', 'market:anomalies',
@@ -101,6 +102,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
       'market:fund-portfolio', 'market:fund-nav', 'market:fund-nav-snapshot',
       'market:fund-volatility', 'market:fund-returns', 'market:fund-drawdowns',
       'market:fund-indicators', 'market:fund-allocation', 'market:fund-industries',
+      'market:fund-rsi', 'market:fund-drawdown-comparison', 'market:fund-diagnosis',
       'market:fund-holders', 'market:fund-top-holders', 'market:fund-financials',
       'market:fund-income', 'market:fund-balance', 'market:fund-dividends',
       'market:fund-news', 'market:fund-offerings', 'market:qdii-summary',

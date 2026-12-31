@@ -21,6 +21,28 @@ it('公开榜单、字节与解禁分页共享冷却，期满再出站', async (
   expect(fetchJson).toHaveBeenCalledTimes(2);
 });
 
+it('竞价与基金共享并发和冷却，排队请求不补发，晚到成功不解除冷却', async () => {
+  let now = 0;
+  const client = new ThsClient(() => undefined, () => 'key', () => now, 6);
+  const pending: ((value: { status: number; body: unknown }) => void)[] = [];
+  const fetchJson = vi.fn(() => new Promise<{ status: number; body: unknown }>(resolve => pending.push(resolve)));
+  const read = (path: string) => client.get({ fetchJson }, '/api/' + path, {});
+  const requests = Promise.allSettled(['a-share/special-data/auction-opportunity-dates',
+    'fund/indicators/line', 'fund/indicators/table', 'fund/diagnostics/detail',
+    'a-share/special-data/auction-stock-opportunities'].map(read));
+  await vi.waitFor(() => expect(pending).toHaveLength(4));
+  pending[0]!({ status: 429, body: { code: 4001 } });
+  for (const finish of pending.slice(1)) finish(ok);
+  const results = await requests;
+  expect(results[4]).toMatchObject({ status: 'rejected', reason: { code: 'rate-limited' } });
+  now = 999;
+  await expect(read('fund/indicators/table')).rejects.toMatchObject({ code: 'rate-limited' });
+  expect(fetchJson).toHaveBeenCalledTimes(4);
+  now++;
+  fetchJson.mockResolvedValueOnce(ok);
+  await expect(read('fund/indicators/table')).resolves.toEqual({ item: [] });
+});
+
 it('同一 Key 跨路径累计滑窗，等待可取消，换 Key 不被拖慢', async () => {
   vi.useFakeTimers();
   const client = new ThsClient(() => undefined, () => 'key', Date.now, 2);

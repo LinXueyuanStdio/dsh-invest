@@ -102,7 +102,7 @@ it('registers the secret field, six venues and only resolvable scene sources tog
     ] }]);
     expect(venues).toHaveLength(6);
     expect(venues.every(v => v.requiresApiKey && v.plugin === name)).toBe(true);
-    expect(bindings).toHaveLength(119);
+    expect(bindings).toHaveLength(124);
     expect(bindings).toEqual(expect.arrayContaining([
       'ths:api-income-batch', 'ths:api-balance-batch', 'ths:api-cash-flow-batch',
       'ths:api-index-history-batch', 'ths:api-fund-history-batch',

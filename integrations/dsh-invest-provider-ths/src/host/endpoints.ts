@@ -13,8 +13,8 @@ export interface Endpoint {
   path: string;
   title: { zh: string; en: string };
   params: Record<string, Field>;
-  /** 列表字段或详情的标识字段。基金自选指标的响应仅约定为对象。 */
-  collection: string | { identity: string } | null;
+  /** 列表字段、详情标识，或以 idx 对齐元数据的基金指标。 */
+  collection: string | { identity: string } | { indicators: 'line' | 'table' };
 }
 const text: Field = { type: 'string' };
 const required = { ...text, required: true };
@@ -162,13 +162,13 @@ export const endpoints: Endpoint[] = [
   endpoint('fund-indicators-line', '/api/fund/indicators/line', '基金指标曲线', 'Fund indicator series', {
     indexes: { ...required, description: 'JSON: [{thscodes: [...], index_info: [{index_id, attribute?}]}]' },
     time_range: { ...required, description: 'JSON: {time_type, start?, end?, offset?} (ms)' },
-  }, null),
+  }, { indicators: 'line' }),
   endpoint('fund-indicators-table', '/api/fund/indicators/table', '基金指标表格', 'Fund indicator table', {
     code_selectors: { ...text, description: 'JSON: {include: [{type, thscodes? or values?}]}' },
     indexes: { ...text, description: 'JSON: [{index_id, timestamp?, attribute?}]' },
     page_info: { ...text, description: 'JSON: {page_begin?, page_size?, code_begin?, code_page_size?}' },
     sort: { ...text, description: 'JSON: [{idx, type}]' },
-  }, null),
+  }, { indicators: 'table' }),
   endpoint('fund-drawdowns', '/api/fund/performance/drawdowns', '基金最大回撤', 'Fund drawdowns',
     { thscode: text, thscodes: text }),
   endpoint('fund-holdings', '/api/fund/portfolio/holdings', '基金重仓持仓', 'Fund holdings',
