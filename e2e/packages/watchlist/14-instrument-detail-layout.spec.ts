@@ -179,17 +179,25 @@ test.describe('US-14 标的详情主从布局', () => {
     const head = body.getByTestId('stock-detail-depth-head');
     await expect(head).toBeVisible({ timeout: 25_000 });
     const label = head.locator('span').first();
-    // 盘口每秒刷新，刚关掉设置面板时版面也可能还在动；起手前确认坐标真的落在列头
-      // 文字上，选不到就重新量一次（最多四次），不让一次瞬移判成选区手势失效。
+    /*
+     * 列头第一格有两行（价格 / (USDT)）。span 包围盒的垂直中心落在两行之间，
+     * 在缺中文字体、行盒不同的 runner 上点不进任何文本行，拖完选区为空。
+     * 取第一行文字的矩形中线起手；盘口每秒刷新，版面移动时最多重试四次。
+     */
     let selected = '';
     for (let attempt = 0; attempt < 4 && selected === ''; attempt += 1) {
       if (attempt > 0) await page.waitForTimeout(500);
-      const labelBox = await label.boundingBox();
       const headBox = await head.boundingBox();
-      expect(labelBox).not.toBeNull();
       expect(headBox).not.toBeNull();
-      const startX = labelBox!.x + 4;
-      const startY = labelBox!.y + labelBox!.height / 2;
+      const line = await label.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const rect = [...range.getClientRects()].find((one) => one.width > 2 && one.height > 2);
+        return rect === undefined ? null : { x: rect.x, y: rect.y, height: rect.height };
+      });
+      if (line === null) continue;
+      const startX = line.x + 2;
+      const startY = line.y + line.height / 2;
       const onHead = await page.evaluate(({ x, y }) => {
         const element = document.elementFromPoint(x, y);
         return element !== null && element.closest('[data-testid="stock-detail-depth-head"]') !== null;
