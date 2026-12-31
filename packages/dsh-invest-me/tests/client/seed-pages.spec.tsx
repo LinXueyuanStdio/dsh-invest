@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, type ReactElement } from 'react';
-import type { InvestUpdateFace } from 'dsh-invest/client/service';
+import type { InvestUpdateFace, InvestUpdateState } from 'dsh-invest/client/service';
 import { createAboutPage } from '../../src/client/seed/about-page.tsx';
 import { createDiagnosticsPage } from '../../src/client/seed/diagnostics-page.tsx';
 import { createValueStore, type ValueStore } from '../../src/client/store.ts';
@@ -21,11 +21,9 @@ function pageProps<P>(params: P): {
 }
 
 /** 造一个更新面。 */
-function makeUpdate(overrides: Partial<{ phase: string; installed: string; latest: string }> = {}): InvestUpdateFace {
-  const installed = overrides.installed ?? '0.2.0';
-  const latest = overrides.latest ?? '0.2.1';
-  const state = {
-    phase: (overrides.phase ?? 'available') as never,
+function makeUpdate(overrides: Partial<InvestUpdateState> = {}) {
+  const state = createValueStore<InvestUpdateState>({
+    phase: 'available',
     allowed: true,
     channel: 'latest' as const,
     channelWritable: true,
@@ -33,21 +31,22 @@ function makeUpdate(overrides: Partial<{ phase: string; installed: string; lates
     check: {
       check: {
         state: 'available' as const,
-        bundle: { name: 'dsh-invest-workbench', installed },
-        latest,
+        bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
+        latest: '0.2.1',
       },
       channel: 'latest' as const,
-      checkedAt: 0,
+      checkedAt: Date.UTC(2026, 11, 31),
       cached: false,
     },
-  };
+    ...overrides,
+  });
   return {
-    subscribe: vi.fn(() => () => undefined),
-    getSnapshot: () => state,
+    ...state,
+    subscribe: vi.fn(state.subscribe),
     check: vi.fn(async () => undefined),
     start: vi.fn(async () => undefined),
     setChannel: vi.fn(async () => undefined),
-    dismiss: () => undefined,
+    dismiss: vi.fn(),
     setAllowed: () => undefined,
     dispose: () => undefined,
   };
@@ -70,10 +69,11 @@ describe('更新与关于', () => {
     const store = createValueStore<InvestUpdateFace | undefined>(update);
     const Page = makeAbout(store);
     const view = mount(createElement(Page, pageProps({}) as never));
-    expect(update.subscribe).toHaveBeenCalled();
+    expect(update.subscribe).toHaveBeenCalledTimes(1);
     expect(view.text()).toContain('0.2.0');
     expect(view.text()).toContain('latest');
-    expect(view.text()).toContain('Update to 0.2.1');
+    expect(view.query('[role=status]')?.textContent).toContain('Version 0.2.1 available');
+    expect(view.query('time')?.getAttribute('datetime')).toBe('2026-12-31T00:00:00.000Z');
     expect(view.text()).toContain('MIT');
     expect(view.text()).toContain('Changelog');
     await flush(() => {
@@ -129,8 +129,55 @@ describe('更新与关于', () => {
     const Page = makeAbout(store);
     const view = mount(createElement(Page, pageProps({}) as never));
     await flush();
-    expect(view.text()).toContain('no update capability');
-    expect(view.queryAll('button')).toHaveLength(1); // 只剩返回
+    expect(view.text()).toContain('Online updates are unavailable');
+    expect(view.query('.dsh-invest-me-about-update')).toBeNull();
+    expect(view.queryAll('.dsh-invest-me-about-links a')).toHaveLength(5);
+    view.unmount();
+  });
+
+  it('安装失败只提供一次重试，重新检查时先收起旧回执', async () => {
+    const update = makeUpdate({
+      phase: 'failed',
+      receipt: { bundle: 'dsh-invest-workbench', from: '0.2.0', to: '0.2.1', at: 1, outcome: 'failed', message: 'Disk full' },
+    });
+    const view = mount(createElement(makeAbout(createValueStore(update)), pageProps({}) as never));
+    expect(view.query('[role=status]')?.textContent).toContain('Last update failed');
+    expect(view.text()).toContain('Disk full');
+    const actions = view.queryAll('.dsh-invest-me-actions button');
+    expect(actions.map(button => button.textContent)).toEqual(['Check for updates', 'Retry update']);
+    await flush(() => (actions[0] as HTMLElement).click());
+    expect(update.dismiss).toHaveBeenCalledBefore(update.check);
+    view.unmount();
+  });
+
+  it('权限变化、重查、切换通道和重启阶段都不能沿用旧确认', async () => {
+    const update = makeUpdate();
+    const base = update.getSnapshot();
+    const view = mount(createElement(makeAbout(createValueStore(update)), pageProps({}) as never));
+    await flush(() => (view.query('.dsh-invest-me-actions button:last-child') as HTMLElement).click());
+    expect(view.text()).toContain('Update now');
+    await flush(() => update.set({ ...base, allowed: false }));
+    expect(view.text()).toContain('cannot install updates');
+    expect(view.text()).not.toContain('Update now');
+    for (const patch of [
+      { phase: 'checking' }, { phase: 'updating', step: 'installing' },
+      { channel: 'next', channelSwitching: true }, { channel: 'next' }, { phase: 'restart-required' },
+    ] as const) {
+      await flush(() => update.set({ ...base, ...patch }));
+      expect(view.text()).not.toContain('Update to v0.2.1');
+      expect(view.text()).not.toContain('Update now');
+    }
+    expect(update.start).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('设置文件路径可直接复制', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const view = mount(createElement(makeAbout(createValueStore(undefined)), pageProps({}) as never));
+    await flush(() => (view.query('.dsh-invest-me-field-action button') as HTMLElement).click());
+    expect(writeText).toHaveBeenCalledWith('.dsh/invest/settings.json');
+    expect(view.text()).toContain('Copied');
     view.unmount();
   });
 
