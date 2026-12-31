@@ -27,7 +27,7 @@ export function AboutCoast(): ReactElement {
         <path d="M566 57q7-6 20-5 9-16 25-9 8-15 29-14v28ZM379 98l58-3 19-4 17 3 34 4Z" />
       </g>
       <g className="dsh-invest-me-coast-night" fill="#ffedbb">
-        <path d="M524 53 321 6V83L524 57Z" fill={`url(#${id}beam)`} />
+        <path className="dsh-invest-me-coast-beam" d="M524 53 321 6V83L524 57Z" fill={`url(#${id}beam)`} />
         <path d="m328 25 1.4 5.6L335 32l-5.6 1.4L328 39l-1.4-5.6L321 32l5.6-1.4ZM589 18l1 4 4 1-4 1-1 4-1-4-4-1 4-1Z" />
         <circle cx="462" cy="22" r="1.3" /><circle cx="393" cy="33" r="1" />
         <circle cx="572" cy="65" r="1.5" /><circle cx="304" cy="23" r="1.4" />
@@ -39,16 +39,19 @@ export function AboutCoast(): ReactElement {
         fill="var(--coast-mid)" opacity=".7" />
       <path d="m283 146 59-7 36-5 36 10 41-9 40-13 61-1v30Z" fill="var(--coast-near)" opacity=".7" />
       <path d="M0 143H640V200H0Z" fill={`url(#${id}water)`} />
-      <path d="M380 143h86l-38 3 23 2-58 2 26-4ZM403 155l44-2-22 4ZM395 164l38-2 12 1-41 3ZM408 172h29l-18 2Z"
+      <path className="dsh-invest-me-coast-reflection"
+        d="M380 143h86l-38 3 23 2-58 2 26-4ZM403 155l44-2-22 4ZM395 164l38-2 12 1-41 3ZM408 172h29l-18 2Z"
         fill="var(--coast-sun)" opacity=".92" />
-      <g stroke="var(--coast-foam)" fill="none" strokeLinecap="round">
+      <g className="dsh-invest-me-coast-ripples" stroke="var(--coast-foam)" fill="none" strokeLinecap="round">
         <path d="M26 153h104m16-4h36m52 2h41m50-4h27m40 6h16m38-2h26m-61 8h19m-153 3h56m-33 4h15m57 4h35m45-4h16m-78 14h54" />
         <path d="M113 163q45-4 82-1t69 0m-96 8q61-4 88 1t73 1m-61 10q24-5 51 0t54 0" opacity=".54" />
       </g>
-      <g fill="var(--coast-ink)">
-        <path d="M351 162h32l-7 5h-19ZM367 133h1v30h-1Z" />
-        <path d="m365 135 1 25h-14Z" fill="#fff4d8" />
-        <path d="M370 141v19h12Z" fill="#ed8052" />
+      <g className="dsh-invest-me-coast-drift" fill="var(--coast-ink)">
+        <g className="dsh-invest-me-coast-boat">
+          <path d="M351 162h32l-7 5h-19ZM367 133h1v30h-1Z" />
+          <path d="m365 135 1 25h-14Z" fill="#fff4d8" />
+          <path d="M370 141v19h12Z" fill="#ed8052" />
+        </g>
       </g>
 
       <path d="m442 155 23-10 9-12 16-3 15-12 31-3 30 4 41-24 33-6v111h-63l-38-27-53-7 25-6Z"
@@ -82,12 +85,23 @@ export function AboutCoast(): ReactElement {
       </g>
       <path d="m481 151 28-11 7-13 41-3-37 7-6 13Zm53 3 60-19 22-16-19 20Zm-5 22 76-9-45 19 14-11Z"
         fill="var(--coast-mid)" opacity=".58" />
-      <path d="M0 151q51-3 100 11t105 9q35-3 88 13t92 2q73-23 142 0l49 14H0Z" fill="var(--coast-near)" />
-      <path d="M0 166q40-4 98 11t125 4q19 0 51 8m-77 5q39-11 89 1m75-2q71-23 135-8"
-        fill="none" stroke="var(--coast-foam)" opacity=".76" />
-      <path d="M0 173q44-4 111 13t99 14H0ZM344 200q39-15 75-9t70-1q56-13 100-1l51 11Z" fill="var(--coast-ink)" />
-      <path className="dsh-invest-me-coast-birds" d="M315 52q6-2 10 3 3-7 10-7m5-9q4 0 7 3 2-5 7-6m-58 26q4-1 7 2 2-4 6-4"
-        stroke="var(--coast-birds)" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+      <g className="dsh-invest-me-coast-swell">
+        <path d="M-16 152 0 151q51-3 100 11t105 9q35-3 88 13t92 2q73-23 142 0l49 14v8H-16Z" fill="var(--coast-near)" />
+        <path d="M-16 168 0 166q40-4 98 11t125 4q19 0 51 8m-77 5q39-11 89 1m75-2q71-23 135-8"
+          fill="none" stroke="var(--coast-foam)" opacity=".76" />
+      </g>
+      <path className="dsh-invest-me-coast-breaker" fill="var(--coast-ink)"
+        d="M-16 174 0 173q44-4 111 13t99 14v8H-16ZM344 200q39-15 75-9t70-1q56-13 100-1l68 14v6H344Z" />
+      <g className="dsh-invest-me-coast-birds" stroke="var(--coast-birds)" strokeWidth="1.8" strokeLinecap="round" fill="none">
+        {['translate(325 55) rotate(-13)', 'translate(347 42) rotate(-11) scale(.74)', 'translate(303 64) rotate(-9) scale(.68)'].map(position => (
+          <g key={position} transform={position}>
+            <g className="dsh-invest-me-coast-bird">
+              <path d="M0 0Q-3-5.5-10-5" />
+              <path d="M0 0Q3-5.5 10-5" />
+            </g>
+          </g>
+        ))}
+      </g>
     </svg>
   );
 }

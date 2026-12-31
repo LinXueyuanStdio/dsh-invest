@@ -451,6 +451,101 @@ export const ME_CSS = `
   display: inline;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .dsh-invest-me-coast-ripples {
+    animation: dsh-invest-me-tide 4.6s ease-in-out -2s infinite alternate;
+  }
+
+  .dsh-invest-me-coast-swell {
+    animation: dsh-invest-me-tide 3.8s ease-in-out -1.2s infinite alternate-reverse;
+  }
+
+  .dsh-invest-me-coast-breaker {
+    animation: dsh-invest-me-tide 2.9s ease-in-out -0.6s infinite alternate;
+  }
+
+  @keyframes dsh-invest-me-tide {
+    from { transform: translate(-9px, 1.4px); }
+    to { transform: translate(9px, -1.4px); }
+  }
+
+  .dsh-invest-me-coast-reflection {
+    transform-origin: 423px 143px;
+    animation: dsh-invest-me-glint 2.2s ease-in-out -1s infinite alternate;
+  }
+
+  @keyframes dsh-invest-me-glint {
+    from { transform: scale(.94, .9); opacity: .64; }
+    to { transform: scale(1.04, 1.07); opacity: .96; }
+  }
+
+  .dsh-invest-me-coast-drift {
+    animation: dsh-invest-me-drift 8.5s ease-in-out -3s infinite alternate;
+  }
+
+  @keyframes dsh-invest-me-drift {
+    from { transform: translateX(-7px); }
+    to { transform: translateX(7px); }
+  }
+
+  .dsh-invest-me-coast-boat {
+    transform-origin: 367px 164px;
+    animation: dsh-invest-me-rock 5.8s ease-in-out -1.3s infinite;
+  }
+
+  @keyframes dsh-invest-me-rock {
+    from { transform: translateY(1.6px) rotate(-.5deg); }
+    25% { transform: translateY(0) rotate(-3deg); }
+    50% { transform: translateY(-1.8px) rotate(.5deg); }
+    75% { transform: translateY(0) rotate(2.6deg); }
+    to { transform: translateY(1.6px) rotate(-.5deg); }
+  }
+
+  .dsh-invest-me-coast-birds > g:nth-child(2) {
+    --wing-delay: -1.35s;
+    --glide-delay: -4s;
+  }
+
+  .dsh-invest-me-coast-birds > g:nth-child(3) {
+    --wing-delay: -3.7s;
+    --glide-delay: -2.3s;
+  }
+
+  .dsh-invest-me-coast-bird {
+    animation: dsh-invest-me-glide 6.4s ease-in-out var(--glide-delay, 0s) infinite alternate;
+  }
+
+  @keyframes dsh-invest-me-glide {
+    from { transform: translate(-6px, 3px); }
+    to { transform: translate(8px, -3px); }
+  }
+
+  .dsh-invest-me-coast-bird path {
+    transform-origin: 0 0;
+    animation: dsh-invest-me-wing 5.4s ease-in-out var(--wing-delay, 0s) infinite;
+  }
+
+  .dsh-invest-me-coast-bird path:last-child {
+    --wing-angle: 29deg;
+  }
+
+  @keyframes dsh-invest-me-wing {
+    from { transform: rotate(0deg); }
+    10%, 32% { transform: rotate(var(--wing-angle, -29deg)); }
+    21%, 46%, to { transform: rotate(0deg); }
+  }
+
+  .dsh-invest-me-coast-beam {
+    transform-origin: 524px 55px;
+    animation: dsh-invest-me-sweep 7.5s ease-in-out -2.6s infinite alternate;
+  }
+
+  @keyframes dsh-invest-me-sweep {
+    from { transform: rotate(1deg); opacity: .62; }
+    to { transform: rotate(-10deg); opacity: 1; }
+  }
+}
+
 .dsh-invest-me-about-name {
   display: grid;
   justify-items: start;
