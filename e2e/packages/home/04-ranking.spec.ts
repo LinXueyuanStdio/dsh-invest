@@ -5,21 +5,75 @@
  * 全部。可转债和人气榜保留真实订阅，点进详情另用固定的标的验证。
  */
 
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { routeDataset } from '../../support/dataset-fixture.ts';
 import { openRanking } from '../../support/home.ts';
+import { upstreamEvidence } from '../../support/upstream.ts';
 
-/** 把首页根滚到底，直到该榜表尾说全部加载完。 */
-async function loadAll(page: Page, root: Locator, ranking: Locator, timeout = 45_000): Promise<void> {
+const UPSTREAM_CODES = /^(rate-limited|upstream-error|timeout)$/;
+
+/** 等榜单出数或可重试的上游错误；错误时用页面自己的重试再取一次。 */
+async function waitRankingRows(
+  page: Page,
+  panel: Locator,
+  testInfo: TestInfo,
+  label: string,
+  timeout = 60_000,
+): Promise<boolean> {
+  const rows = panel.locator('.dsh-invest-home-ranking-row');
+  const alert = panel.getByRole('alert');
+  const retry = alert.getByRole('button', { name: /重试|Retry/ });
+  await expect(rows.first().or(alert)).toBeVisible({ timeout });
+  if (await alert.isVisible()) {
+    await retry.click();
+    await expect(rows.first().or(alert)).toBeVisible({ timeout: 60_000 });
+    if (await alert.isVisible()) {
+      const message = ((await alert.allTextContents()).join(' ')).trim();
+      const code = await alert.getAttribute('data-error-code');
+      if (UPSTREAM_CODES.test(code ?? '') && upstreamEvidence(message)) {
+        testInfo.annotations.push({ type: 'upstream-restriction', description: `${label}：${code ?? ''} ${message}` });
+        return true;
+      }
+      throw new Error(`${label} 仍失败但不是已证实的上游限制：${code ?? '缺错误码'} ${message}`);
+    }
+  }
+  return false;
+}
+
+/** 把首页根滚到底，直到该榜表尾说全部加载完；上游在加载中途失败时用页面重试继续。 */
+async function loadAll(
+  page: Page,
+  root: Locator,
+  ranking: Locator,
+  testInfo: TestInfo,
+  label: string,
+  timeout = 45_000,
+): Promise<boolean> {
   const foot = ranking.locator('.dsh-invest-home-ranking-foot').first();
   const done = /已加载全部|All \d+ loaded/;
+  const alert = ranking.getByRole('alert');
+  const retry = alert.getByRole('button', { name: /重试|Retry/ });
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    if (done.test((await foot.textContent()) ?? '')) return;
+    if (done.test((await foot.textContent()) ?? '')) return false;
+    if (await alert.isVisible().catch(() => false)) {
+      await retry.click().catch(() => undefined);
+      await page.waitForTimeout(300);
+      continue;
+    }
     await root.evaluate((element) => { element.scrollTop = element.scrollHeight; });
     await page.waitForTimeout(300);
   }
+  if (await alert.isVisible().catch(() => false)) {
+    const message = ((await alert.allTextContents()).join(' ')).trim();
+    const code = await alert.getAttribute('data-error-code');
+    if (UPSTREAM_CODES.test(code ?? '') && upstreamEvidence(message)) {
+      testInfo.annotations.push({ type: 'upstream-restriction', description: `${label}：${code ?? ''} ${message}` });
+      return true;
+    }
+  }
   await expect(foot).toContainText(done);
+  return false;
 }
 
 test.describe('US-4 热榜', () => {
@@ -66,7 +120,7 @@ test.describe('US-4 热榜', () => {
     await ranking.getByRole('tab', { name: /可转债|Convertibles/ }).first().click();
     const panel = ranking.locator('.dsh-invest-home-ranking-catpanel:not([hidden])');
     const rows = panel.locator('.dsh-invest-home-ranking-row');
-    await expect(rows.first()).toBeVisible({ timeout: 60_000 });
+    if (await waitRankingRows(page, panel, testInfo, '可转债榜')) return;
     expect(await rows.count()).toBeGreaterThanOrEqual(5);
     const metric = rows.first().locator('.dsh-invest-home-ranking-metric[data-col="changePct"]').first();
     await expect(metric).toHaveText(/^[-+]?\d+(\.\d+)?%$|^—$/);
@@ -76,11 +130,11 @@ test.describe('US-4 热榜', () => {
 
     // ── 切 chips：成交额是另一条榜 ──────────────────────────────────
     await chips.filter({ hasText: /成交额|Turnover/ }).first().click();
-    await expect(panel.locator('.dsh-invest-home-ranking-row').first()).toBeVisible({ timeout: 45_000 });
+    if (await waitRankingRows(page, panel, testInfo, '可转债成交额榜', 45_000)) return;
     await page.screenshot({ path: testInfo.outputPath('ranking-turnover.png') });
 
     // ── 滚到底自动加载到全部 ────────────────────────────────────────
-    await loadAll(page, root, panel);
+    if (await loadAll(page, root, panel, testInfo, '可转债榜加载全部')) return;
     const total = await panel.locator('.dsh-invest-home-ranking-row').count();
     expect(total).toBeGreaterThan(20);
     await page.screenshot({ path: testInfo.outputPath('ranking-loaded.png') });
@@ -99,7 +153,7 @@ test.describe('US-4 热榜', () => {
     await expect(popular).toBeVisible({ timeout: 20_000 });
     await popular.click();
     const stockRow = panel.locator('button.dsh-invest-home-ranking-row').first();
-    await expect(stockRow).toBeVisible({ timeout: 60_000 });
+    if (await waitRankingRows(page, panel, testInfo, '人气榜')) return;
     const stockName = (await stockRow.locator('.dsh-invest-home-ranking-name').first().textContent())?.trim() ?? '';
     expect(stockName).toBe('贵州茅台');
     await stockRow.click();
@@ -117,8 +171,7 @@ test.describe('US-4 热榜', () => {
 
     // ── 深色与窄屏：回到可转债，保证截到的是有数据的行 ────────────────
     await ranking.getByRole('tab', { name: /可转债|Convertibles/ }).first().click();
-    await expect(ranking.locator('.dsh-invest-home-ranking-catpanel:not([hidden]) .dsh-invest-home-ranking-row').first())
-      .toBeVisible({ timeout: 45_000 });
+    if (await waitRankingRows(page, ranking.locator('.dsh-invest-home-ranking-catpanel:not([hidden])'), testInfo, '可转债榜（深色前）', 45_000)) return;
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('ranking-dark.png') });
