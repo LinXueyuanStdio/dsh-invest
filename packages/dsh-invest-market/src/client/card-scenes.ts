@@ -23,6 +23,7 @@ import {
 import { SCENE_DISTRIBUTION } from '../shared/distribution-scene.ts';
 import { SCENE_SIZE_STYLE } from '../shared/size-scene.ts';
 import { SCENE_LIMIT_UP_REVIEW } from '../shared/limit-up-review-scene.ts';
+import { SIGNAL } from '../shared/a-share-signals.ts';
 import { CLOSES } from '../shared/closing-prices.ts';
 import { heatScene } from '../shared/heat.ts';
 import { predictionScene } from '../shared/prediction-scenes.ts';
@@ -72,6 +73,11 @@ export const CARD_SCENES = {
   'a-share.size-style': [SCENE_SIZE_STYLE],
   'a-share.sentiment': [SCENE_LIMIT_POOLS],
   'a-share.limit-review': [SCENE_LIMIT_UP_REVIEW],
+  'a-share.flows': [FLOW_SCENE, SIGNAL.north, SCENE_MARKET_TURNOVER],
+  'a-share.mood': [CLOSES.index],
+  'a-share.linkage': [SIGNAL.futures],
+  'a-share.money': [SIGNAL.repo, SIGNAL.fx],
+  'a-share.bonds': [SIGNAL.futures, CLOSES.index],
   'a-share.valuation': [SCENE_INDEX_VALUATION],
   'a-share.capital': [SCENE_MARKET_CAPITAL_FLOW],
   'a-share.margin': [SCENE_MARGIN],

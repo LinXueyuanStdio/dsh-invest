@@ -50,6 +50,8 @@ https://data-api.ecb.europa.eu/service/data/{flow}/{key}?format=csvdata
 `csvdata` 每行前面挂着一整排 SDMX 维表列（`KEY` / `FREQ` / `REF_AREA` / `TITLE_COMPL` / …），
 本包只取 `TIME_PERIOD` 与 `OBS_VALUE`。维表列增删不影响载荷。
 
+A 股大盘「货币风向」通过 `market:usd-cny-reference` 订阅 `ecb:usd-cny`。复用下方日线的交叉盘计算，各取最近 120 期欧元兑美元和欧元兑人民币参考价，只返回两者共同日期。由行情插件绑定，最短更新间隔和缓存均为一小时。
+
 ## `ecb.fx`（venue）
 
 `ecb.fx` 把 ECB 的每日欧元参考汇率接成 K 线：

@@ -39,6 +39,8 @@ venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / 
 `GlobalFuturesService.getGlobalFuturesDailyKLine`；上游只有日线，周/月由本包从
 日线聚合。行情页的期货/黄金详情靠它画图，快照仍走 dataset。
 
+A 股大盘的 `market:futures-closes` 通过 `sina:futures-closes` 复用期货日线。传 `symbol` 为 `a50`、`ym`、`t` 或 `ts`，返回最近最多 270 个交易日的日期和收盘价。最短更新间隔和缓存均为一小时，与详情日线共用出站主机。
+
 行情页的 `market:futures` 场景优先使用 `sina:futures`。快照与目录共用代码表，
 一次请求包含 79 个国内主连和 30 个海外品种。伦敦金银现货只进贵金属快照。
 `gsi` 是广期所工业硅，`si` 是纽约银。纽约铜按新浪原值显示，单位为美分/磅。

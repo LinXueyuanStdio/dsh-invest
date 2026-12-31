@@ -10,6 +10,7 @@ import {
   parseJsonpArray,
   sinaFuturesHistoryFacet,
 } from '../src/host/futures-history.ts';
+import { futuresCloses } from '../src/host/futures-closes.ts';
 import { sinaFuturesHistoryOf } from '../src/shared/futures.ts';
 
 /** 造一个记录 URL 的出站面。 */
@@ -41,6 +42,31 @@ function query(symbol: string, timeframe: HistoryQuery['series']['timeframe'] = 
     limit: 100,
   };
 }
+
+describe('market:futures-closes', () => {
+  const read = (port: EgressPort, symbol: string, signal = new AbortController().signal) =>
+    futuresCloses.read({ port, params: { symbol }, signal } as Parameters<typeof futuresCloses.read>[0]);
+
+  it.each([['a50', 'CHA50CFD'], ['ym', 'YM'], ['t', 'T0'], ['ts', 'TS0']])('按 %s 取对应日收盘价', async (symbol, code) => {
+    const inner = symbol!.startsWith('t');
+    const fake = fakePort(inner ? INNER : GLOBAL);
+    expect(await read(fake.port, symbol!)).toEqual({ symbol, points: [
+      { date: '2026-11-19', close: inner ? 110 : 4080 },
+      { date: '2026-11-20', close: inner ? 110.3 : 4100 },
+    ] });
+    expect(fake.urls).toHaveLength(1);
+    expect(fake.urls[0]).toContain('symbol=' + code);
+  });
+
+  it('未覆盖或已取消的请求不出站，空历史和错误响应分开处理', async () => {
+    const fake = fakePort('var _dsh=([]);');
+    await expect(read(fake.port, 'unknown')).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(read(fake.port, 't', AbortSignal.abort())).rejects.toThrow();
+    expect(fake.urls).toHaveLength(0);
+    expect(await read(fake.port, 't')).toEqual({ symbol: 't', points: [] });
+    await expect(read(fakePort('bad').port, 'ym')).rejects.toThrow();
+  });
+});
 
 describe('parseJsonpArray', () => {
   it('剥掉上游反爬脚本，取数组正文', () => {

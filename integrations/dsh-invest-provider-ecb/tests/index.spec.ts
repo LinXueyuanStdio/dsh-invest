@@ -31,9 +31,11 @@ describe('apply', () => {
       'ecb:yield-curve',
       'ecb:policy-rate',
       'ecb:hicp',
+      'ecb:usd-cny',
     ]);
     // 归属由 apply 补：核心按 `plugin` 把 dataset 归到包。
     expect(datasets.map((one) => one.plugin)).toEqual([
+      'dsh-invest-provider-ecb',
       'dsh-invest-provider-ecb',
       'dsh-invest-provider-ecb',
       'dsh-invest-provider-ecb',

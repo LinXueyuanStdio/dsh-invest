@@ -1,9 +1,14 @@
 import type { InvestSeam, SceneBinding } from 'dsh-invest';
+import { SIGNAL } from '../shared/a-share-signals.ts';
 import { GLOBAL, ZONES } from '../shared/global-scenes.ts';
 import { isRecord } from '../shared/scene-validate.ts';
 
 const hours = 'market:world-hours';
 const bindings: SceneBinding[] = [
+  { scene: SIGNAL.repo, source: 'chinamoney:repo-fixing', sceneVersion: 1 },
+  { scene: SIGNAL.north, source: 'hkex:northbound', sceneVersion: 1,
+    adapt: data => isRecord(data) ? { date: data.date, markets: data.markets } : undefined },
+  { scene: SIGNAL.fx, source: 'ecb:usd-cny', sceneVersion: 1 },
   { scene: GLOBAL.hours, source: hours, sceneVersion: 1 },
   { scene: GLOBAL.fixing, source: 'chinamoney:ccpr', sceneVersion: 1 },
   { scene: GLOBAL.curve, source: 'fed:h15', sceneVersion: 1,

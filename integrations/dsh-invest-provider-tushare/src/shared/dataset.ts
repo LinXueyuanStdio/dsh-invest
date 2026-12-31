@@ -86,6 +86,7 @@ export const CYQ_DATASET = 'tushare:cyq';
 
 /** 指数估值载荷（与行情页 `market:index-valuation` 的归一形状一致）。 */
 export interface IndexValuationPayload {
+  readonly history?: { date: string; peTtm?: number; pb?: number }[];
   readonly market: 'cn';
   /** 6 位指数代码。 */
   readonly index: string;

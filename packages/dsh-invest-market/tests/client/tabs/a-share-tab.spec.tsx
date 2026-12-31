@@ -206,6 +206,52 @@ function mountAShare(options: {
 }
 
 describe('AShareTab', () => {
+  it('ETF 历史不足时说明缺少的输入并显示回填进度', async () => {
+    const fake = framesData({ ...frames(), 'market:etf-flow': {
+      date: '2026-12-31', rows: [], daily: { dates: [], total: [] }, loaded: 1, planned: 308, updating: true,
+    } });
+    mounted = mountAShare({ fake });
+    await flush();
+    const flows = mounted.query('[data-section="flows"]')!;
+    expect(flows.textContent).toContain('2026-12-31');
+    expect(flows.textContent).toContain('1 / 308');
+    expect(flows.querySelector('svg')).toBeNull();
+  });
+
+  it('资金、货币、期货按选项订阅，收起或离开大盘时撤销', async () => {
+    const fake = framesData({
+      ...frames(),
+      'market:etf-flow': { daily: {
+        dates: ['2026-12-29', '2026-12-30'], total: [3.6, null], coverage: [80, 0],
+        szCount: [20, 0], prices: { sh000001: [3400, 3500] },
+      } },
+      'market:northbound-turnover': { date: '2026-12-30', markets: [{ market: 'SSE Northbound', turnover: 15e8 }] },
+      'market:repo-fixing': { rows: [{ date: '2026-12-30', r001: 1.42, r007: 1.51 }] },
+      'market:usd-cny-reference': { symbol: 'USDCNY', points: [{ date: '2026-12-30', close: 7.2123 }] },
+    });
+    mounted = mountAShare({ fake });
+    await flush();
+    const flows = mounted.query('[data-section="flows"]')!;
+    const money = mounted.query('[data-section="money"]')!;
+    expect(flows.textContent).toContain('¥0.36bn');
+    expect(flows.querySelector('time')?.textContent).toBe('2026-12-29');
+    expect(money.textContent).toContain('1.42%');
+    expect(fake.liveOf('market:futures-closes')).toBe(2);
+    await flush(() => {
+      for (const section of [flows, money]) section.querySelectorAll('button[aria-pressed]')[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(flows.textContent).toContain('¥1.50bn');
+    expect(money.textContent).toContain('7.2123');
+    expect(money.textContent).not.toContain('1.42%');
+    expect(fake.liveOf('market:repo-fixing')).toBe(0);
+    expect(fake.liveOf('market:etf-flow')).toBe(0);
+    await flush(() => money.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
+    expect(fake.liveOf('market:usd-cny-reference')).toBe(0);
+    await flush(() => (mounted!.query('[data-segment="stocks"]') as HTMLButtonElement).click());
+    expect(fake.liveOf('market:futures-closes')).toBe(0);
+    expect(fake.liveOf('market:northbound-turnover')).toBe(0);
+  });
+
   it('大盘共享封板时间线，按需订阅资金和解读，点击进入个股，切段后退订', async () => {
     const onOpenInstrument = vi.fn();
     const fake = framesData({ ...frames(),
@@ -243,7 +289,7 @@ describe('AShareTab', () => {
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
       'indices', 'pulse', 'timeline', 'activity', 'leaders', 'market-heat', 'distribution', 'size-style', 'sentiment', 'limit-review',
-      'margin', 'lockup', 'valuation', 'capital-flow',
+      'margin', 'lockup', 'flows', 'mood', 'linkage', 'money', 'bonds', 'valuation', 'capital-flow',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);

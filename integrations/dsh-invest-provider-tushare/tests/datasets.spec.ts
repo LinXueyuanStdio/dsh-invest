@@ -246,6 +246,20 @@ describe('tushare datasets：载荷', () => {
 });
 
 describe('tushare index-valuation', () => {
+  it('按需返回按日期升序的估值历史，保留缺测且快照使用最新值', async () => {
+    const port = routedPort({
+      index_dailybasic: okEnvelope(['ts_code', 'trade_date', 'pe_ttm', 'pb'], [
+        ['399001.SZ', '20261120', 20.5, 2.5],
+        ['399001.SZ', '20261119', null, 2.3],
+      ]),
+    });
+    const payload = await read(port, INDEX_VALUATION_DATASET, { index: '399001', history: true });
+    expect(payload).toMatchObject({ asOf: '2026-11-20', peTtm: 20.5, pb: 2.5, history: [
+      { date: '2026-11-19', pb: 2.3 }, { date: '2026-11-20', peTtm: 20.5, pb: 2.5 },
+    ] });
+    expect(port.calls).toHaveLength(1);
+  });
+
   it('index_dailybasic 归一成 market/index/peTtm/pb/总市值（total_mv 本来就是元）', async () => {
     const port = routedPort({
       index_dailybasic: okEnvelope(

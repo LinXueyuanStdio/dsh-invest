@@ -11,6 +11,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { futuresCloses } from './host/futures-closes.ts';
 import { sinaDatasets, worldSnapshots } from './host/datasets.ts';
 import {
   homeSourceDatasets,
@@ -64,7 +65,7 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
-    [...sinaDatasets(), ...homeSourceDatasets(), ...worldSnapshots()].map((provider) => ({ ...provider, plugin: name })),
+    [...sinaDatasets(), ...homeSourceDatasets(), ...worldSnapshots(), futuresCloses].map((provider) => ({ ...provider, plugin: name })),
   ), 'sina:datasets');
   // 旧核心没有 venue 注册面时只少期货 K 线，快照照常。
   if (typeof ctx.invest.provideVenues === 'function') {
@@ -114,6 +115,7 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'market:etf-ranking', source: SINA_ETF_QUOTES_DATASET },
       { scene: 'market:convertible-ranking', source: 'sina:convertibles' },
       // 行情页单源槽位：期货 / 黄金 / 期权链。
+      { scene: 'market:futures-closes', source: 'sina:futures-closes' },
       { scene: 'market:futures', source: 'sina:futures' },
       { scene: 'market:metals', source: 'sina:metals' },
       { scene: 'instrument:option-chain', source: 'sina:option-chain' },

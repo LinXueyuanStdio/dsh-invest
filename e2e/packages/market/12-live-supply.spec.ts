@@ -85,6 +85,15 @@ async function visitTabs(page: Page) {
       await settle();
       // 盘后热力图首轮可能遇到 TCP 会话中断。只走一次页面重试，保留两次的帧记录。
       if (tab.id === 'a-share' && !part) {
+        for (const kind of ['flows', 'mood', 'linkage', 'money', 'bonds']) {
+          await panel.locator('[data-section="' + kind + '"]').scrollIntoViewIfNeeded();
+        }
+        await settle();
+        const from = reads.length;
+        for (const kind of ['flows', 'money']) {
+          await panel.locator('[data-section="' + kind + '"] .dsh-invest-market-signal-options button').nth(1).click();
+        }
+        await settle(from);
         const heat = panel.locator('[data-module-slot="a-share.heat"]');
         const retry = heat.locator('[data-error-code="upstream-error"] button').first();
         if (await retry.isVisible()) {

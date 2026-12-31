@@ -44,7 +44,7 @@ function PercentileBar({ value, five }: { readonly value: number; readonly five?
 }
 
 /** 一张估值卡的内容。 */
-function ValuationBody(props: {
+export function ValuationBody(props: {
   readonly value: IndexFundamentalPayload;
   readonly t: Translate;
   readonly locale: string;

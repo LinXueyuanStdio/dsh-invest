@@ -16,6 +16,7 @@
  * @module dsh-invest-market/client/styles
  */
 
+import { SIGNAL_CSS } from './signal-styles.ts';
 import { FUTURES_CSS } from './futures-styles.ts';
 import { BOARD_CSS } from './board-styles.ts';
 import { PREDICTION_CSS } from './tabs/prediction-styles.ts';
@@ -4281,6 +4282,7 @@ ${ETF_FLOW_CSS}
 ${PREDICTION_CSS}
 ${BOARD_CSS}
 ${FUTURES_CSS}
+${SIGNAL_CSS}
 `;
 
 /** 样式元素 id（幂等注入的判据）。 */

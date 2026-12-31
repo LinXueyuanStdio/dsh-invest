@@ -950,6 +950,7 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
     },
     params: {
       index: { type: 'string', description: '6 位指数代码，例如 000300' },
+      history: { type: 'boolean', description: '附带近 5 年日频 PE-TTM 与 PB' },
     },
     minIntervalMs: DAILY_INTERVAL_MS,
     cacheTtlMs: DAILY_INTERVAL_MS,
@@ -967,20 +968,22 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
           `TuShare 的指数估值不覆盖 ${index}；支持 ${Object.keys(INDEX_VALUATION_TS_CODES).join(' / ')}`,
         );
       }
-      // 只取最近 90 天：指数日频表不带日期条件会回整段历史（单次上限 3000 行）。
+      // 五年约 1200 行，在 index_dailybasic 单次 3000 行上限内。
+      const days = ctx.params.history === true ? 1826 : 90;
       const end = now();
-      const start = end - 90 * 24 * 60 * 60 * 1_000;
+      const start = end - days * 24 * 60 * 60 * 1_000;
       const table = await client.call(ctx.port, {
         api: 'index_dailybasic',
         params: { ts_code: tsCode, start_date: ymdOf(start), end_date: ymdOf(end) },
         token,
         signal: ctx.signal,
       });
-      const latest = [...table.rows].sort((left, right) =>
-        String(right['trade_date'] ?? '').localeCompare(String(left['trade_date'] ?? '')))[0];
+      const sorted = [...table.rows].sort((left, right) =>
+        String(left['trade_date'] ?? '').localeCompare(String(right['trade_date'] ?? '')));
+      const latest = sorted.at(-1);
       if (latest === undefined) {
         // 空表是「这只指数上游没给数」，不是「估值是 0」：交给场景换下一个候选。
-        throw new TushareError('not-covered', `TuShare 的 index_dailybasic 最近 90 天没有 ${tsCode} 的数据`);
+        throw new TushareError('not-covered', `TuShare 的 index_dailybasic 最近 ${days} 天没有 ${tsCode} 的数据`);
       }
       const day = String(latest['trade_date'] ?? '');
       const asOf = /^\d{8}$/u.test(day) ? `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}` : undefined;
@@ -988,7 +991,21 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
       const peTtm = number('pe_ttm');
       const pb = number('pb');
       const marketCap = number('total_mv');
+      const history = ctx.params.history === true ? sorted.map(row => {
+        const day = String(row.trade_date);
+        if (!/^\d{8}$/.test(day) || (row.ts_code != null && row.ts_code !== tsCode)) {
+          throw new TushareError('upstream-error', '指数估值日期或代码不匹配');
+        }
+        const pe = optionalNumberOf(row.pe_ttm, 'pe_ttm');
+        const book = optionalNumberOf(row.pb, 'pb');
+        return {
+          date: day.slice(0, 4) + '-' + day.slice(4, 6) + '-' + day.slice(6),
+          ...(pe === undefined ? {} : { peTtm: pe }),
+          ...(book === undefined ? {} : { pb: book }),
+        };
+      }) : undefined;
       return {
+        ...(history ? { history } : {}),
         market: 'cn',
         index,
         ...(asOf === undefined ? {} : { asOf }),

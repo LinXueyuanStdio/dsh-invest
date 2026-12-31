@@ -51,6 +51,7 @@ describe('apply', () => {
       'sina:futures-movers',
       'sina:world-fx',
       'sina:world-extra',
+      'sina:futures-closes',
     ]);
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
@@ -120,7 +121,8 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
     ]));
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:hk-movers', source: 'sina:hk-movers' }));
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:hotspots', source: 'sina:hotspots' }));
-    expect(bindings).toHaveLength(51);
+    expect(bindings).toHaveLength(52);
+    expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:futures-closes', source: 'sina:futures-closes' }));
     expect(bindings).toContainEqual(expect.objectContaining({ scene: 'market:world-fx', source: 'sina:world-fx' }));
     const boards = bindings.filter(b => b.scene === 'market:sector-flow') as import('dsh-invest').SceneBinding[];
     expect(boards.map(b => b.source)).toEqual(['sina:sector-boards', 'sina:concept-boards']);

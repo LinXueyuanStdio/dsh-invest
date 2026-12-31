@@ -164,6 +164,7 @@ export interface GlobalStatsPayload {
  * `dividendYield*` 缺就是没有，不补 0。
  */
 export interface IndexFundamentalPayload {
+  readonly history?: { date: string; peTtm?: number; pb?: number }[];
   readonly market: 'cn' | 'hk' | 'us';
   readonly index: string;
   readonly asOf?: string;

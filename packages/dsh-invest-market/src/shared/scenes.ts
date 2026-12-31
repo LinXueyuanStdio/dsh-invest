@@ -12,6 +12,7 @@
  */
 
 import type { SceneDeclaration } from 'dsh-invest';
+import { SIGNAL_SCENES, datedRows } from './a-share-signals.ts';
 import { CLOSE_SCENES } from './closing-prices.ts';
 import { RESEARCH_SCENES } from './research-scenes.ts';
 import { ETF_SCENES } from './etf-scenes.ts';
@@ -154,6 +155,10 @@ export function validateGlobal(data: unknown): Verdict {
 /** 指数估值（理杏仁等 token 源的横向表）。 */
 export function validateIndexFundamental(data: unknown): Verdict {
   if (!isRecord(data)) return '载荷不是对象';
+  if (data.history !== undefined && !datedRows(data.history, row =>
+    (row.peTtm === undefined || isNumber(row.peTtm)) && (row.pb === undefined || isNumber(row.pb)))) {
+    return 'Invalid valuation history';
+  }
   if (!isText(data['market'])) return 'market 不是字符串';
   if (!isText(data['index'])) return 'index 不是字符串';
   for (const field of [
@@ -209,6 +214,7 @@ export function validateBreadth(data: unknown): Verdict {
 /** 行情卡片与详情页的场景。 */
 export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...CLOSE_SCENES,
+  ...SIGNAL_SCENES,
   ...RESEARCH_SCENES,
   dailyScene,
   {
