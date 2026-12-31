@@ -144,7 +144,9 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
   });
 
   test('数据着色、悬停联动、国家档案与对比', async ({ page }, testInfo) => {
-    test.setTimeout(240_000);
+    // 这条故事要等 World Bank 画像/趋势的慢读与两次对比轮询，Windows runner 上
+    // 曾刚好用满 240s；留出余量，断言本身不变。
+    test.setTimeout(420_000);
     const mocked = await mockIndicators(page);
     const root = await pauseAtOverview(page);
     await waitForWorldData(page);

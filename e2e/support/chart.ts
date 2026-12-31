@@ -9,9 +9,10 @@
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { dismissStartupGates } from './gates.ts';
 import { openChart, revealRailNav } from './trading.ts';
+import { upstreamEvidence } from './upstream.ts';
 
 export { revealRailNav };
 
@@ -193,6 +194,57 @@ export async function openChartSlug(page: Page, slug: string): Promise<void> {
   await expect(root).toHaveCount(1, { timeout: 60_000 });
   await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
   await dismissNavPopover(page);
+}
+
+/**
+ * 打开图表并等到首屏 ready；首屏取数被上游拒绝时返回受限证据，其余失败照常抛错。
+ *
+ * 图表的行情走浏览器里的 `/dsh-invest/router/history`；监听要装在打开之前，
+ * 因为响应可能先于 `data-chart-state` 变成 unavailable 落地。
+ *
+ * @param page - 页面。
+ * @param slug - 已写盘的图表目录名。
+ * @returns 已验证的上游受限证据；undefined 表示图表 ready。
+ */
+export async function openChartSlugOrUpstream(page: Page, slug: string): Promise<string | undefined> {
+  const failures: string[] = [];
+  const onResponse = (response: Response): void => {
+    if (!response.url().includes('/dsh-invest/router/history')) return;
+    const status = response.status();
+    if (status !== 429 && status !== 502) return;
+    void response.json().then((body: { code?: string; message?: string }) => {
+      const message = body.message?.trim() ?? '';
+      const proof = upstreamEvidence(message);
+      if (proof !== undefined) failures.push(`${String(status)} ${body.code ?? 'missing'} ${proof}`);
+    }).catch(() => undefined);
+  };
+  page.on('response', onResponse);
+  try {
+    await selectChartSlug(page, slug);
+    const slugged = page.locator('.dsh-invest-chart-root[data-chart-slug]');
+    const root = await slugged.count() > 0
+      ? page.locator(`.dsh-invest-chart-root[data-chart-slug="${slug}"]`)
+      : page.locator('.dsh-invest-chart-root');
+    await expect(root).toHaveCount(1, { timeout: 60_000 });
+    const deadline = Date.now() + 60_000;
+    let state = '';
+    while (Date.now() < deadline) {
+      state = (await root.getAttribute('data-chart-state')) ?? '';
+      if (state === 'ready') break;
+      if (state === 'unavailable' && failures.length > 0) break;
+      await page.waitForTimeout(250);
+    }
+    await dismissNavPopover(page);
+    if (state === 'ready') return undefined;
+    if (state === 'unavailable' && failures.length > 0) {
+      // 受限时产品必须给可重试的空态，不能只是空白画布。
+      await expect(root.getByRole('button', { name: /重试|Retry/i }).first()).toBeVisible({ timeout: 10_000 });
+      return failures[0];
+    }
+    throw new Error(`图表未就绪 data-chart-state=${state || 'missing'}`);
+  } finally {
+    page.off('response', onResponse);
+  }
 }
 
 /**

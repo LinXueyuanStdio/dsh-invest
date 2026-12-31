@@ -179,16 +179,30 @@ test.describe('US-14 标的详情主从布局', () => {
     const head = body.getByTestId('stock-detail-depth-head');
     await expect(head).toBeVisible({ timeout: 25_000 });
     const label = head.locator('span').first();
-    const labelBox = await label.boundingBox();
-    const headBox = await head.boundingBox();
-    expect(labelBox).not.toBeNull();
-    expect(headBox).not.toBeNull();
-    await page.mouse.move(labelBox!.x + 4, labelBox!.y + labelBox!.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(headBox!.x + headBox!.width - 4, labelBox!.y + labelBox!.height / 2, { steps: 8 });
-    await page.mouse.up();
-    await expect(page.getByTestId('instrument-detail-page').last()).toHaveAttribute('data-tab', 'core:depth');
-    expect(await page.evaluate(() => (globalThis.getSelection()?.toString() ?? '').length)).toBeGreaterThan(0);
+    // 盘口每秒刷新，刚关掉设置面板时版面也可能还在动；起手前确认坐标真的落在列头
+      // 文字上，选不到就重新量一次（最多四次），不让一次瞬移判成选区手势失效。
+    let selected = '';
+    for (let attempt = 0; attempt < 4 && selected === ''; attempt += 1) {
+      if (attempt > 0) await page.waitForTimeout(500);
+      const labelBox = await label.boundingBox();
+      const headBox = await head.boundingBox();
+      expect(labelBox).not.toBeNull();
+      expect(headBox).not.toBeNull();
+      const startX = labelBox!.x + 4;
+      const startY = labelBox!.y + labelBox!.height / 2;
+      const onHead = await page.evaluate(({ x, y }) => {
+        const element = document.elementFromPoint(x, y);
+        return element !== null && element.closest('[data-testid="stock-detail-depth-head"]') !== null;
+      }, { x: startX, y: startY });
+      if (!onHead) continue;
+      await page.mouse.move(startX, startY);
+      await page.mouse.down();
+      await page.mouse.move(headBox!.x + headBox!.width - 4, startY, { steps: 8 });
+      await page.mouse.up();
+      selected = await page.evaluate(() => globalThis.getSelection()?.toString() ?? '');
+      await expect(page.getByTestId('instrument-detail-page').last()).toHaveAttribute('data-tab', 'core:depth');
+    }
+    expect(selected.length).toBeGreaterThan(0);
 
     // tab 内容横向 swipe 只认触屏/手写笔:鼠标拖动留给选字。
     await body.evaluate((element) => {

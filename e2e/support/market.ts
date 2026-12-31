@@ -91,11 +91,17 @@ export async function openMarket(page: Page): Promise<Locator> {
   return panel;
 }
 
-/** 逐张检查目标榜单，加载超时、空成功、其他卡片报错都不能给缺行兜底。 */
+/**
+ * 逐张检查目标榜单：加载超时、空成功、其他卡片报错都不能给缺行兜底。
+ *
+ * 场景首帧超时自身不带出站证据；只有同屏另一张榜已证实上游失败（同一批出站被
+ * 限流/中断）时才算同一条受限路径。宿主读超时仍按失败处理。
+ */
 export async function skipUnavailableBoards(boards: Locator, label: string): Promise<void> {
   const count = await boards.count();
   expect(count, label).toBeGreaterThan(0);
   const reasons = new Set<string>();
+  const sceneTimeouts: string[] = [];
   let visible = false;
   for (let i = 0; i < count; i += 1) {
     const board = boards.nth(i);
@@ -111,10 +117,20 @@ export async function skipUnavailableBoards(boards: Locator, label: string): Pro
     const message = await alert.getAttribute('title') ?? '';
     if (/dataset hub|已达上限/i.test(message)) throw new Error(label + ' 本地订阅额度耗尽');
     const reason = restriction(code === 'rate-limited' ? 429 : 502, { code, message });
+    if (reason) {
+      reasons.add(reason);
+      continue;
+    }
+    if (code === 'timeout' && /^场景在 \d+s 内没有发出第一帧$/.test(message)) {
+      sceneTimeouts.push(message);
+      continue;
+    }
     // 宿主读超时无法证明上游不可达，保留失败及诊断用的时限。
     const timeout = message.match(/读取超时\(\d+ms\)/)?.[0];
-    if (!reason) throw new Error(label + ' 未证实上游限制，错误码 ' + code + (timeout ? '，' + timeout : ''));
-    reasons.add(reason);
+    throw new Error(label + ' 未证实上游限制，错误码 ' + code + (timeout ? '，' + timeout : ''));
+  }
+  if (sceneTimeouts.length > 0 && reasons.size === 0) {
+    throw new Error(`${label} 场景首帧超时，但没有同屏已证实的上游限制：${sceneTimeouts[0]}`);
   }
   expect(visible, label + ' 至少有一张榜单能看到重试入口').toBe(true);
   // 发布门禁不接受运行期跳过。这里已经确认每张榜单都给出了可重试的上游错误，

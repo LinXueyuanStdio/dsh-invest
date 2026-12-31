@@ -647,6 +647,7 @@ function Spark({ quote, sparkFor }: {
   return (
     <span
       className="dsh-invest-watchlist-add-spark"
+      data-spark-points={quote?.spark?.length ?? 0}
       style={uri === undefined ? undefined : { backgroundImage: uri }}
       aria-hidden="true"
     />
