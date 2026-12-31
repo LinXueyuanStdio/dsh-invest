@@ -644,6 +644,13 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const documentStudiesRef = useRef<readonly Study[]>([]);
   /** 恢复文档期间 Vela 会多次回调 onStudiesChange,这期间只更新基线、不报新增。 */
   const restoringStudiesRef = useRef(false);
+  /**
+   * 画布上真的出现过（Vela 回调过）的指标 id。
+   *
+   * 没见过的文档条目是宿主刚写进来的（如 agent 的 `chart.apply_script`）；一次基于
+   * 旧画布清单的延迟写回不能把它们删掉。用户删掉的指标一定先出现在 Vela 的回调里。
+   */
+  const seenStudyIdsRef = useRef<Set<string>>(new Set());
   /** 这张图已知的标的(文档的 + 活动 cell 的)。provider 只按这些源的 venue 登记。 */
   const symbolsRef = useRef<string[]>([]);
   /**
@@ -1242,12 +1249,20 @@ export function ChartPage(props: ChartPageProps): ReactElement {
               && incomingNativeIds.has(study.id))
             : [];
           const persisted = workspaceMode ? studies.filter((study) => !isNativeStudy(study)) : studies;
+          const seen = seenStudyIdsRef.current;
+          const incomingIds = new Set(persisted.map((study) => study.id));
+          const unseen = workspaceMode
+            ? current.document.studies.filter((study) => !isNativeStudy(study)
+              && (cellId === null || study.cellId === undefined || study.cellId === cellId)
+              && !seen.has(study.id) && !incomingIds.has(study.id))
+            : [];
           const next = cellId === null
-            ? [...legacyNatives, ...persisted]
+            ? [...legacyNatives, ...persisted, ...unseen]
             : [
               ...current.document.studies.filter((study) => study.cellId !== undefined && study.cellId !== cellId),
               ...legacyNatives,
               ...persisted.map((study) => ({ ...study, cellId })),
+              ...unseen,
             ];
           if (JSON.stringify(current.document.studies) === JSON.stringify(next)) {
             documentStudiesRef.current = next;
@@ -1470,6 +1485,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              */
             const previous = studiesRef.current;
             studiesRef.current = studies;
+            for (const study of studies) seenStudyIdsRef.current.add(study.id);
             if (restoringStudiesRef.current) {
               /*
                * 恢复不是用户编辑：把静默窗口往后推，等 Vela 的回调彻底停下再开闸。
