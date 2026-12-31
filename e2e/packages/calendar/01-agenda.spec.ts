@@ -36,7 +36,11 @@ test('日历重开从 IndexedDB 恢复旧值，首帧到达后替换', async ({ 
   replay = true;
   await page.goto('about:blank');
   const second = await open();
-  const stale = second.getByRole('status').getByText(/显示上次数据|Showing last data/);
+  /*
+   * 重开时每个分类都会先从 IndexedDB 恢复,各自挂一条「显示上次数据」;这里只
+   * 关心被扣住首帧的财经分类,按分类限定定位,别把其它分类刚恢复的提示也匹配进来。
+   */
+  const stale = second.getByRole('status').locator('.dsh-invest-cal-note').filter({ hasText: /财经|Macro/ });
   await expect(second.getByText(old)).toBeVisible();
   await expect(stale).toBeVisible();
   await second.screenshot({ path: testInfo.outputPath('calendar-replay.png') });
