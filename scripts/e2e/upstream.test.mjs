@@ -55,6 +55,9 @@ test('本地退避、排队、凭据配置和协议错误不能作为上游限�
 test('明确区分本次响应与触发冷却的失败，只披露分类', () => {
   const limited = (message) => restriction(429, { code: 'rate-limited', message });
   assert.equal(restriction(502, { code: 'upstream-error', message: '上游连接失败(fetch failed:UND_ERR_SOCKET)' }), 'upstream-error（UND_ERR_SOCKET）');
+  // provider 自己的超时文案与「fetch failed」包装也算;但「连接失败」仍不足以区分配置错误。
+  assert.equal(restriction(502, { code: 'upstream-error', message: 'finnhub 取标的列表失败:Finnhub 静态文件请求超时。' }), 'upstream-error（请求超时）');
+  assert.equal(restriction(502, { code: 'upstream-error', message: '上游连接失败(fetch failed)' }), 'upstream-error（fetch failed）');
   assert.equal(limited('FMP 限速(HTTP 429)'), 'rate-limited（HTTP 429）');
   assert.equal(limited('TuShare stock_basic 触发限流：详情'), 'rate-limited（TuShare stock_basic 触发限流）');
   assert.equal(limited('上次同主机请求失败（HTTP 503）。上游主机正在退避'), 'rate-limited（本地退避，前次HTTP 503）');

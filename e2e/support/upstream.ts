@@ -59,9 +59,11 @@ export function restriction(status: number, body: Failure): string | undefined {
 /** 宿主 HTTP 状态、排队和本地配额都不能单独证明出站失败。 */
 export function upstreamEvidence(message: string): string | undefined {
   if (/\b410\b|retired|已下线|已退役/i.test(message)) return;
-  const network = message.match(/\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|UND_ERR_HEADERS_TIMEOUT|socket hang up|fetch failed)\b/i);
+  const network = message.match(/\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|UND_ERR_HEADERS_TIMEOUT|socket hang up)\b/i);
   if (network) return network[0];
   // provider 自己的超时/连接文案也算:「静态文件请求超时」「Connect Timeout Error」
   // 与宿主统一的「上游请求超时」是同一件事。
-  return message.match(/HTTP\s*(?:401|402|403|429|451|5\d\d)\b|TuShare \w+ (?:权限不足|触发限流)|上游请求超时|请求超时|读取超时|\btimeout\b|timed out|连接中断|连接超时|连接失败/i)?.[0];
+  const detail = message.match(/HTTP\s*(?:401|402|403|429|451|5\d\d)\b|TuShare \w+ (?:权限不足|触发限流)|上游请求超时|请求超时|读取超时|\btimeout\b|timed out|连接中断|连接超时/i);
+  // `fetch failed` 是 undici 的笼统包装:有具体错误码/HTTP 状态时以具体证据为准。
+  return detail?.[0] ?? message.match(/\bfetch failed\b/i)?.[0];
 }
