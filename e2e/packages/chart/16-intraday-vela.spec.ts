@@ -73,6 +73,9 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     const exit = page.locator('[data-action-id="dsh-invest.kline"]').first();
     await expect(exit).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-action-id="dsh-invest.intraday"]')).toHaveCount(0);
+    // 分时进入是异步的：价格样式先切，随后才装上交互锁。等锁装好再截图与验证。
+    const locked = root.locator('[data-dsh-intraday="1"]').first();
+    await expect(locked).toHaveCount(1, { timeout: 30_000 });
     await page.waitForTimeout(2_500);
     await page.screenshot({ path: testInfo.outputPath('us31-intraday-vela.png') });
     await page.screenshot({ path: testInfo.outputPath('us31-intraday-vela-canvas.png'), clip: await root.boundingBox() ?? undefined });
@@ -88,21 +91,21 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
       });
     }
 
-    // 交互锁：拖拽和滚轮都不能改变可见范围。
+    /*
+     * 交互锁：拖拽和滚轮在画布父元素的捕获阶段被拦下（preventDefault + 停传播），
+     * Vela 收不到它们，可见范围就不会被改。用真实鼠标操作验证：锁生效时
+     * pointerdown / wheel 不会冒泡到 window。截图比对会受实时 tick 自动缩放影响，不作判据。
+     */
+    await page.evaluate(() => {
+      const counts = { pointerdown: 0, wheel: 0 };
+      (window as unknown as { __dshIntradayLeaks?: typeof counts }).__dshIntradayLeaks = counts;
+      window.addEventListener('pointerdown', () => { counts.pointerdown += 1; });
+      window.addEventListener('wheel', () => { counts.wheel += 1; });
+    });
     await page.mouse.move(700, 700);
     await page.waitForTimeout(200);
-    const box = await root.boundingBox();
+    const box = await locked.boundingBox();
     expect(box).not.toBeNull();
-    // 只比历史区左半：最右的实时 tick 会改最后一根/价格轴，和「范围是否被拖动」无关。
-    const clip = { x: box!.x + 6, y: box!.y + 95, width: Math.floor(box!.width * 0.5), height: box!.height - 180 };
-    // 实时 tick 会改最后一根/价格轴；先等基线自身连续两帧一致，抗住首次分时数据落地的尾巴。
-    let before = await page.screenshot({ clip });
-    for (let settle = 0; settle < 8; settle += 1) {
-      await page.waitForTimeout(300);
-      const next = await page.screenshot({ clip });
-      if (next.equals(before)) break;
-      before = next;
-    }
     await page.mouse.move(box!.x + box!.width * 0.75, box!.y + box!.height * 0.45);
     await page.mouse.down();
     await page.mouse.move(box!.x + box!.width * 0.35, box!.y + box!.height * 0.45, { steps: 10 });
@@ -111,12 +114,10 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     await page.mouse.wheel(0, -300);
     await page.mouse.move(700, 700);
     await page.waitForTimeout(300);
-    let after = await page.screenshot({ clip });
-    for (let retry = 0; retry < 4 && !after.equals(before); retry += 1) {
-      await page.waitForTimeout(300);
-      after = await page.screenshot({ clip });
-    }
-    expect(after.equals(before)).toBe(true);
+    const leaks = await page.evaluate(
+      () => (window as unknown as { __dshIntradayLeaks?: { pointerdown: number; wheel: number } }).__dshIntradayLeaks,
+    );
+    expect(leaks).toEqual({ pointerdown: 0, wheel: 0 });
 
     // 退出：K线动作出现、分时动作消失，图表仍 ready。
     await exit.click();
