@@ -23,8 +23,8 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-ths');
     expect(inject).toEqual(['invest']);
     apply(ctx);
-    expect(datasets).toHaveLength(117);
-    expect(new Set(datasets.map(d => d.id)).size).toBe(117);
+    expect(datasets).toHaveLength(121);
+    expect(new Set(datasets.map(d => d.id)).size).toBe(121);
     expect(datasets.every(d => d.plugin === name)).toBe(true);
     expect(datasets.map((one) => one.id)).toEqual(expect.arrayContaining(['ths:hot-list', 'ths:northbound', 'ths:limit-up', 'ths:hot-reason', 'ths:lockup', 'ths:api-search']));
     for (const dispose of disposers) dispose();

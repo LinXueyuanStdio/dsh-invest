@@ -26,6 +26,12 @@ export const examples: readonly Example[] = [
     'item', { thscode: '600519.SH', ticker: '600519', name: '示例', auction_price: 1 }],
   ['auction-benchmark', '/api/a-share/auction/short-term-benchmark', { date: '2026-08-14' },
     'item', { thscode: '600519.SH', ticker: '600519', name: '示例', auction_pct: 1 }],
+  ['auction-opportunities', '/api/a-share/special-data/auction-stock-opportunities', {
+    date: '2026-10-12', warn_types: '68710,68727', market: 'sh_a', exclude_st: false,
+    thscodes: '603190.SH', sort_by: 'warn_type', sort_order: 'asc', page: 1, size: 20,
+  }, 'item', { thscode: '603190.SH', warn_type: '68710', bid_change_ratio: 0.01, grade: null }],
+  ['auction-opportunity-dates', '/api/a-share/special-data/auction-opportunity-dates', {},
+    'dates', '2026-10-12'],
   ['skyrocket', '/api/a-share/special-data/skyrocket-list', { period: 'hour' },
     'item', { thscode: '603822.SH', ticker: '603822', name: '示例', rank: 1 }],
   ['hot-list', '/api/a-share/special-data/hot-stock-list', { period: 'day' },
@@ -124,6 +130,17 @@ export const examples: readonly Example[] = [
     'item', { thscode: '510300.SH', return_month: 1, return_tmonth: 1, return_hyear: 1 }],
   ['fund-indicators', '/api/fund/performance/indicators-historical', { thscode: '510300.SH', start: 1735689600000, end: 1767225599000 },
     'item', { date_ms: 1735689600000, rsi_pct: 1, donchian_channel: 1, track_index_pe_ttm_five_year_percentile: 1 }],
+  // 官方 CLI 的 remote-capabilities.ts 只约定返回对象，结果键随查询变化。
+  ['fund-indicators-line', '/api/fund/indicators/line', {
+    indexes: '[{"thscodes":["000001.OF"],"index_info":[{"index_id":"rsi_pct","attribute":"a+b/="}]}]',
+    time_range: '{"time_type":"DAY_1","start":1704729600000,"end":1704902400000,"offset":0}',
+  }, 'object', { '000001.OF': { rsi_pct: [null, 0.12] } }],
+  ['fund-indicators-table', '/api/fund/indicators/table', {
+    code_selectors: '{"include":[{"type":"fund_code","thscodes":["000001.OF"]}]}',
+    indexes: '[{"index_id":"rsi_pct","timestamp":0}]',
+    page_info: '{"page_begin":0,"page_size":20,"code_begin":0,"code_page_size":20}',
+    sort: '[{"idx":0,"type":"desc"}]',
+  }, 'object', { columns: ['rsi_pct'], rows: [[null]] }],
   ['fund-drawdowns', '/api/fund/performance/drawdowns', { thscode: '510300.SH' },
     'item', { thscode: '510300.SH', ticker: '510300', week: 1, month: 1 }],
   ['fund-holdings', '/api/fund/portfolio/holdings', { thscode: '025480.OF' },

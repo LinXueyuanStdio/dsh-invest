@@ -1,4 +1,5 @@
 import { invalid } from './api-client.ts';
+import { validateIndicatorQuery } from './fund-indicator-params.ts';
 
 const dateFields = ['from', 'to', 'date', 'start_date', 'end_date', 'begin_date'];
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
@@ -17,7 +18,8 @@ export function onlyKeys(params: Readonly<Record<string, unknown>>, allowed: rea
 
 function checkCodes(path: string, value: string, plural: boolean) {
   const list = value.split(',').map(s => s.trim());
-  const max = path.endsWith('-batch') ? 10 : path.endsWith('anomaly-analysis-stock') ? 50
+  const stockFilter = path.endsWith('anomaly-analysis-stock') || path.endsWith('auction-stock-opportunities');
+  const max = path.endsWith('-batch') ? 10 : stockFilter ? 50
     : path.startsWith('/api/fund/performance/') ? 20 : 100;
   const pattern = path.startsWith('/api/a-share/') ? stock : path.startsWith('/api/a-share-index/') ? index : code;
   if (list.length > (plural || path.endsWith('/fund/market/snapshot') ? max : 1)
@@ -25,6 +27,10 @@ function checkCodes(path: string, value: string, plural: boolean) {
 }
 
 export function validateQuery(path: string, p: Record<string, string | number | boolean>) {
+  if (path.startsWith('/api/fund/indicators/')) validateIndicatorQuery(path, p);
+  if (typeof p.warn_types === 'string' && !p.warn_types.split(',').every(t => /^687(1\d|2[0-7])$/u.test(t.trim()))) {
+    invalid('Expected auction opportunity types 68710–68727');
+  }
   if (typeof p.thscode === 'string') checkCodes(path, p.thscode, false);
   if (typeof p.thscodes === 'string') checkCodes(path, p.thscodes, true);
   if (typeof p.varieties === 'string' && !/^[A-Z]+(?:,[A-Z]+){0,4}$/u.test(p.varieties)) invalid('Expected 1–5 uppercase varieties');

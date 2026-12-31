@@ -43,9 +43,10 @@ export function apiDatasets(client: ThsClient): DatasetProvider[] {
     async read(ctx) {
       const params = queryOf(route, sceneQuery(route.id, ctx.params));
       const data = await client.get(ctx.port, route.path, params, ctx);
+      if (route.collection === null) return data;
       if (typeof route.collection === 'string') {
-        if (route.collection === 'trade_dates') {
-          const dates = data.trade_dates;
+        if (route.collection === 'trade_dates' || route.collection === 'dates') {
+          const dates = data[route.collection];
           if (!Array.isArray(dates) || !dates.every(isDay)) malformed();
           return data;
         }

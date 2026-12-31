@@ -49,7 +49,7 @@ it.each(examples)('ths:api-%s 的请求参数、响应容器、缺配、业务�
     fetchJson.mockResolvedValueOnce({ status: 200, body: { code: 0, data } });
     return read(params);
   };
-  const normal = field === 'detail' ? record : wire([record]);
+  const normal = field === 'detail' || field === 'object' ? record : wire([record]);
   expect(await supply(normal)).toEqual(field === 'array' ? { item: [record] } : normal);
   const [raw, init] = fetchJson.mock.calls[0]!;
   const url = new URL(raw);
@@ -58,7 +58,10 @@ it.each(examples)('ths:api-%s 的请求参数、响应容器、缺配、业务�
   expect(Object.fromEntries(url.searchParams)).toEqual(
     Object.fromEntries(Object.entries(params).map(([key, value]) => [key, String(value)])),
   );
-  if (field !== 'detail') {
+  if (field === 'object') {
+    expect(await supply({})).toEqual({});
+    await failure(provider, supply([]), 'upstream-error');
+  } else if (field !== 'detail') {
     expect(await supply(wire([]))).toEqual(field === 'array' ? { item: [] } : wire([]));
     await failure(provider, supply(wire([null])), 'upstream-error');
     await failure(provider, supply(wire([{}])), 'upstream-error');
@@ -66,7 +69,7 @@ it.each(examples)('ths:api-%s 的请求参数、响应容器、缺配、业务�
   } else if (slug === 'futures-contract' || slug === 'options-contract') {
     expect(await supply({ thscode: null })).toEqual({ thscode: null });
   }
-  await failure(provider, supply({}), 'upstream-error');
+  await failure(provider, supply(field === 'object' ? null : {}), 'upstream-error');
   for (const [code, expected] of [[2003, 'unconfigured'], [2004, 'not-covered'], [5003, 'upstream-error']] as const) {
     advance();
     fetchJson.mockResolvedValueOnce({ status: 200, body: { code, data: normal } });
@@ -80,6 +83,55 @@ it.each(examples)('ths:api-%s 的请求参数、响应容器、缺配、业务�
   expect(fetchJson).toHaveBeenCalledTimes(calls);
   await supply(normal);
   expect(fetchJson).toHaveBeenCalledTimes(calls + 1);
+});
+
+it('竞价机会保留同一标的多条记录和分页信息，合法日期由上游提供', async () => {
+  const dates = fixture('auction-opportunity-dates');
+  const data = { dates: ['2026-10-12'], latest_date: '2026-10-12', source_updated_at: null };
+  dates.fetchJson.mockResolvedValueOnce({ status: 200, body: { code: 0, data } });
+  expect(await dates.read({})).toEqual(data);
+  dates.fetchJson.mockResolvedValueOnce({ status: 200, body: { code: 0, data: { dates: ['2026-02-29'] } } });
+  await failure(dates.provider, dates.read({}), 'upstream-error');
+
+  const { read, fetchJson } = fixture('auction-opportunities');
+  const page = {
+    trade_date: data.latest_date, mode: 'history', pagination: { page: 1, size: 2, total: null, has_next: true },
+    item: ['68710', '68711'].map(warn_type => ({ thscode: '603190.SH', warn_type, related_block: null })),
+  };
+  fetchJson.mockResolvedValueOnce({ status: 200, body: { code: 0, data: page } });
+  expect(await read({ date: data.latest_date, size: 2, thscodes: Array(50).fill('603190.SH').join(',') })).toEqual(page);
+  expect(fetchJson).toHaveBeenCalledTimes(1);
+});
+
+it('竞价筛选和基金指标参数不合法时不消耗额度', async () => {
+  const cases: Record<string, Record<string, unknown>[]> = {
+    'auction-opportunities': [
+      { date: '2026-02-29' }, { warn_types: '68710,68728' }, { market: 'hk' }, { exclude_st: 1 },
+      { thscodes: Array(51).fill('603190.SH').join(',') }, { thscodes: '000001.OF' },
+      { sort_by: 'price' }, { sort_order: 'up' }, { page: 0 }, { size: 21 },
+    ],
+    'fund-indicators-line': [
+      { indexes: undefined }, { time_range: undefined }, { time_range: '{}' }, { indexes: 'not-json' },
+      { indexes: '[{"thscodes":["000001"],"index_info":[]}]' },
+      { indexes: '[{"thscodes":["000001.OF"],"index_info":[{}]}]' },
+      { time_range: '{"time_type":"DAY_1","offset":false}' },
+      { time_range: '{"time_type":"DAY_1","start":2,"end":1}' },
+    ],
+    'fund-indicators-table': [
+      { code_selectors: '{"include":[{"type":"fund_code","values":["000001.OF"]}]}' },
+      { code_selectors: '{"include":[{"type":"category","values":[1]}]}' },
+      { indexes: '[{"index_id":"rsi_pct","timestamp":false}]' }, { indexes: '[null]' },
+      { page_info: '{"page_size":1.5}' }, { sort: '[{"type":"desc"}]' }, { sort: '{}' },
+    ],
+  };
+  for (const [slug, invalid] of Object.entries(cases)) {
+    const { read, fetchJson } = fixture(slug);
+    const valid = slug === 'fund-indicators-line' ? examples.find(([id]) => id === slug)![2] : {};
+    for (const params of invalid) {
+      await expect(read({ ...valid, ...params })).rejects.toMatchObject({ code: 'bad-args' });
+    }
+    expect(fetchJson).not.toHaveBeenCalled();
+  }
 });
 
 it.each([

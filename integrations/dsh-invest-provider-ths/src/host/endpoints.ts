@@ -13,8 +13,8 @@ export interface Endpoint {
   path: string;
   title: { zh: string; en: string };
   params: Record<string, Field>;
-  /** Collection field. Details without a collection use a required scalar instead. */
-  collection: string | { identity: string };
+  /** 列表字段或详情的标识字段。基金自选指标的响应仅约定为对象。 */
+  collection: string | { identity: string } | null;
 }
 const text: Field = { type: 'string' };
 const required = { ...text, required: true };
@@ -24,7 +24,7 @@ function int(minimum = 0, maximum = Number.MAX_SAFE_INTEGER): Field {
 function choice(...values: (string | number)[]): Field {
   return { type: typeof values[0] === 'number' ? 'integer' : 'string', enum: values };
 }
-function endpoint(slug: string, path: string, zh: string, en: string, params: Record<string, Field>, collection: string | { identity: string } = 'item'): Endpoint {
+function endpoint(slug: string, path: string, zh: string, en: string, params: Record<string, Field>, collection: Endpoint['collection'] = 'item'): Endpoint {
   return { id: 'ths:api-' + slug, path, title: { zh, en }, params, collection };
 }
 
@@ -53,6 +53,14 @@ export const endpoints: Endpoint[] = [
     { thscodes: required, stage: choice('live', 'final') }),
   endpoint('auction-benchmark', '/api/a-share/auction/short-term-benchmark', '短线风向标竞价基准', 'Auction benchmark',
     { date: text }),
+  endpoint('auction-opportunities', '/api/a-share/special-data/auction-stock-opportunities', '集合竞价个股机会筛选', 'Auction stock opportunities', {
+    date: text, warn_types: { ...text, description: '68710–68727，逗号分隔 / comma-separated' },
+    market: choice('a_share', 'sh_sz_main', 'sh_a', 'sz_a', 'gem', 'star'), exclude_st: { type: 'boolean' },
+    thscodes: text, sort_by: choice('warn_time', 'warn_type'), sort_order: choice('asc', 'desc'),
+    page: int(1, 2147483647), size: int(1, 20),
+  }),
+  endpoint('auction-opportunity-dates', '/api/a-share/special-data/auction-opportunity-dates', '集合竞价可选交易日期', 'Available auction dates',
+    {}, 'dates'),
   endpoint('skyrocket', '/api/a-share/special-data/skyrocket-list', '飙升榜', 'Rising stocks',
     { period: choice('day', 'hour'), limit: int(1, 100) }),
   endpoint('hot-list', '/api/a-share/special-data/hot-stock-list', 'A股热股榜单', 'Popular stocks',
@@ -151,6 +159,16 @@ export const endpoints: Endpoint[] = [
     { thscode: text, thscodes: text }),
   endpoint('fund-indicators', '/api/fund/performance/indicators-historical', '基金历史业绩指标', 'Historical fund metrics',
     { thscode: required, start: must(int()), end: must(int()) }),
+  endpoint('fund-indicators-line', '/api/fund/indicators/line', '基金指标曲线', 'Fund indicator series', {
+    indexes: { ...required, description: 'JSON: [{thscodes: [...], index_info: [{index_id, attribute?}]}]' },
+    time_range: { ...required, description: 'JSON: {time_type, start?, end?, offset?} (ms)' },
+  }, null),
+  endpoint('fund-indicators-table', '/api/fund/indicators/table', '基金指标表格', 'Fund indicator table', {
+    code_selectors: { ...text, description: 'JSON: {include: [{type, thscodes? or values?}]}' },
+    indexes: { ...text, description: 'JSON: [{index_id, timestamp?, attribute?}]' },
+    page_info: { ...text, description: 'JSON: {page_begin?, page_size?, code_begin?, code_page_size?}' },
+    sort: { ...text, description: 'JSON: [{idx, type}]' },
+  }, null),
   endpoint('fund-drawdowns', '/api/fund/performance/drawdowns', '基金最大回撤', 'Fund drawdowns',
     { thscode: text, thscodes: text }),
   endpoint('fund-holdings', '/api/fund/portfolio/holdings', '基金重仓持仓', 'Fund holdings',
