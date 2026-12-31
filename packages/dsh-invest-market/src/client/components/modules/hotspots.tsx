@@ -1,9 +1,6 @@
 /**
  * 两组板块热点：行业与概念。
  *
- * 行内色带按该组最大涨跌幅归一（开方压缩）：一个 15% 的异常值不该把其余板块压成
- * 细线，读者要能比较「第二热的和第三热的差多少」。
- *
  * @module dsh-invest-market/client/components/modules/hotspots
  */
 
@@ -19,7 +16,7 @@ import { Card, EmptyState, RetryNotice, Row, listOf } from './shared.tsx';
 /** 两组板块热点。 */
 export const HOTSPOT_GROUPS: readonly HotspotGroup[] = ['industry', 'concept'];
 
-/** 两组板块热点：行内色带按该组最大涨跌幅归一（开方压缩，免得一个 15% 的异常值把其余压成细线）。 */
+/** 行业和概念各自排序。 */
 export function HotspotsGrid(props: {
   value: HotspotsPayload;
   locale?: string;
@@ -40,13 +37,11 @@ export function HotspotsGrid(props: {
           .sort((a, b) => b.amount! - a.amount!);
         const sortable = traded.length > 1;
         const top = traded[0];
-        const maxAmount = top?.amount ?? 0;
         const locale = props.locale ?? 'zh';
-        const strongest = rows.reduce<typeof top>((best, row) =>
-          !best || row.changePct > best.changePct ? row : best, undefined);
+        const alternate = turnover[group] ? rows.reduce<typeof top>((best, row) =>
+          !best || row.changePct > best.changePct ? row : best, undefined) : top;
         const byAmount = sortable && turnover[group] === true;
         if (byAmount) rows.sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1));
-        const peak = rows.reduce((max, row) => Math.max(max, Math.abs(row.changePct)), 0);
         return (
           <Card key={group} module={group} title={t(`hotspots.${group}`)} t={t}>
             {missing ? (
@@ -55,26 +50,17 @@ export function HotspotsGrid(props: {
               <EmptyState t={t} closed={closed} />
             ) : (
               <>
-              {sortable && top && strongest && <div className="dsh-invest-market-lens" data-market="sectors">
+              {sortable && alternate && <div className="dsh-invest-market-lens" data-market="sectors">
                 <div className="dsh-invest-market-feature">
                   <MarketArt motif="sectors"/>
-                  <div>{t(byAmount ? 'lens.turnoverHigh' : 'lens.changeHigh')}</div>
-                  <div className="dsh-invest-market-highlight">
-                    {byAmount ? top.name : strongest.name}
-                    {byAmount ? <strong>{formatAmount(maxAmount, locale)}</strong>
-                      : <strong data-tone={toneOf(strongest.changePct)}>{formatPct(strongest.changePct)}</strong>}
-                  </div>
-                </div>
-                <div className="dsh-invest-market-lens-caption">
-                  <span>{byAmount ? <>{t('lens.changeHigh')} · {strongest.name} {formatPct(strongest.changePct)}</>
-                    : <>{t('lens.turnoverHigh')} · {top.name} {formatAmount(maxAmount, locale)}</>}</span>
+                  <span>{t(byAmount ? 'lens.changeHigh' : 'lens.turnoverHigh')} <b>{alternate.name}</b></span>
                   <button className="dsh-invest-market-lens-toggle" type="button"
                     onClick={() => setTurnover({ ...turnover, [group]: !byAmount })}>
                     {t(byAmount ? 'lens.sortChange' : 'lens.turnover')}
                   </button>
                 </div>
               </div>}
-              <ul className="dsh-invest-market-rows is-heat">
+              <ul className="dsh-invest-market-rows">
                 {rows.map((row, index) => (
                   <Row
                     key={row.code}
@@ -85,8 +71,6 @@ export function HotspotsGrid(props: {
                     primary={byAmount ? (row.amount == null ? '—' : formatAmount(row.amount, locale)) : formatPct(row.changePct)}
                     secondary={[row.leader && t('lens.leader') + ' ' + row.leader, byAmount ? formatPct(row.changePct)
                       : row.amount == null ? '' : formatAmount(row.amount, locale)].filter(Boolean).join(' ') || undefined}
-                    heat={byAmount ? (maxAmount ? (row.amount ?? 0) / maxAmount : 0)
-                      : peak > 0 ? Math.sqrt(Math.abs(row.changePct) / peak) : 0}
                     {...(props.onOpenInstrument === undefined || row.target === undefined
                       ? {}
                       : {

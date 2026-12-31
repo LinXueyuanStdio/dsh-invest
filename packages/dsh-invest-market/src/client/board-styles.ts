@@ -98,7 +98,6 @@ ${INSIGHT_CSS}
 }
 
 .dsh-invest-market-panel .dsh-invest-market-etf-range { gap: 6px; }
-.dsh-invest-market-index .dsh-invest-market-etf-range { margin: 4px 2px 0; }
 .dsh-invest-market-etf-row .dsh-invest-market-etf-range {
   grid-column: 2 / -1;
   margin-inline: 3px;

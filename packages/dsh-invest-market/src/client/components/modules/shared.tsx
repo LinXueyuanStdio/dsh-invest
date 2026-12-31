@@ -366,13 +366,7 @@ export function useReportDataTime(
   useEffect(() => { ref.current?.(latest); }, [latest]);
 }
 
-/**
- * 一行标的/板块。
- *
- * `heat`（0..1）只在板块热点里给：它把行背景染成一条按幅度伸缩的色带，让「哪个
- * 板块最热」在一眼之内可读，而不必逐行比较百分比。榜单不给色带 —— 名次徽标
- * 已经承担了同一件事。
- */
+/** 一行标的或板块。 */
 export function Row(props: {
   rank: number;
   name: string;
@@ -382,23 +376,15 @@ export function Row(props: {
   secondary?: string;
   /** 次要值的涨跌色：资金榜里「金额的方向」和「当天涨跌」不是一回事。 */
   secondaryTone?: Tone;
-  heat?: number;
   onOpen?: () => void;
   openLabel?: string;
 }): ReactNode {
-  const { onOpen, heat } = props;
+  const { onOpen } = props;
   return (
     <li
       className={`dsh-invest-market-row${onOpen === undefined ? '' : ' is-clickable'}`}
       {...clickableRowProps(onOpen, props.openLabel)}
     >
-      {heat === undefined ? null : (
-        <span
-          className={`dsh-invest-market-heat-bar ${toneClass(props.tone)}`}
-          style={{ width: `${Math.max(0, Math.min(1, heat)) * 100}%` }}
-          aria-hidden="true"
-        />
-      )}
       <span className={`dsh-invest-market-rank${props.rank === 1 ? ` ${toneClass(props.tone)}` : ''}`}>
         {props.rank}
       </span>

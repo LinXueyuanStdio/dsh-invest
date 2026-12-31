@@ -30,12 +30,14 @@ it('报价组复用同一刻度，切换日内位置时解除筛选并跳过缺�
   expect(ui.queryAll('.dsh-invest-market-quote-item')).toHaveLength(2);
   const mode = ui.queryAll('.dsh-invest-market-lens-toggle').find(el => el.textContent === 'lens.range') as HTMLElement;
   await flush(() => mode.click());
-  expect(ui.queryAll('.dsh-invest-market-strip circle')).toHaveLength(2);
+  expect(ui.queryAll('.dsh-invest-market-quote-position').map(el => el.textContent)).toEqual([
+    'lens.range 50.0%', 'lens.range —', 'lens.range 100.0%',
+  ]);
   expect(ui.queryAll('.dsh-invest-market-quote-item')).toHaveLength(3);
   expect(ui.text()).toContain('100.0%');
 });
 
-it('美股科技组单独找首位，选组后只比较组内有效报价', async () => {
+it('分组中位数在组标题显示，筛选后只汇总组内有效报价', async () => {
   ui = mount(createElement(QuoteBoard, { scene: 'market:us-quotes', t, locale: 'en',
     groups: [{ id: 'indices', ids: ['spx', 'dji'] }, { id: 'megaCaps', ids: ['tsla', 'msft'] }],
     value: { quotes: [
@@ -43,25 +45,23 @@ it('美股科技组单独找首位，选组后只比较组内有效报价', asyn
       { ...quote, id: 'msft', changePct: -2 },
     ], unavailable: ['tsla'] },
   }));
-  const headline = () => ui?.query('.dsh-invest-market-highlight')?.textContent;
-  expect(headline()).toContain('quote.msft-2.00%');
+  const summary = () => ui?.query('.dsh-invest-market-feature')?.textContent;
+  expect(summary()).toContain('-1.00%');
   const row = ui.query('.dsh-invest-market-lane') as HTMLElement;
-  await flush(() => row.click());
-  expect(headline()).toContain('quote.dji+3.00%');
   expect(row.textContent).toContain('+1.00%');
   await flush(() => row.click());
-  expect(headline()).toContain('quote.msft-2.00%');
+  expect(summary()).toContain('+1.00%');
+  expect(ui.queryAll('.dsh-invest-market-quote-item')).toHaveLength(2);
+  await flush(() => (ui!.query('.dsh-invest-market-lane') as HTMLElement).click());
+  expect(summary()).toContain('-1.00%');
 });
 
-it('披露卡先展示记录最多的月份，筛选后突出当前月份', () => {
-  const events = { bands: [{ id: '2026-11', count: 9 }, { id: '2026-12', count: 4 }],
-    label: 'hkFilings', t: fallbackTranslate };
-  ui = mount(createElement(EventBands, events));
+it('披露卡每月只列一次，汇总显示总记录数', () => {
+  ui = mount(createElement(EventBands, { bands: [{ id: '2026-11', count: 9 }, { id: '2026-12', count: 4 }],
+    label: 'hkFilings', t: fallbackTranslate }));
   expect(ui.query('.dsh-invest-market-feature')?.textContent).toContain('13 total');
-  expect(ui.query('.dsh-invest-market-highlight')?.textContent).toContain('2026-11');
-  ui.unmount();
-  ui = mount(createElement(EventBands, { ...events, active: '2026-12' }));
-  expect(ui.query('.dsh-invest-market-highlight')?.textContent).toContain('2026-12');
+  expect(ui.text().match(/2026-11/g)).toHaveLength(1);
+  expect(ui.queryAll('.dsh-invest-market-bands b').map(el => el.textContent)).toEqual(['9', '4']);
 });
 
 it('净额与涨跌筛选保留原榜名次，取消后保留只有成交额的记录', async () => {
@@ -73,7 +73,7 @@ it('净额与涨跌筛选保留原榜名次，取消后保留只有成交额的�
   const button = ui.query('.dsh-invest-market-plot button') as HTMLElement;
   await flush(() => button.click());
   expect(ui.queryAll('li')).toHaveLength(1);
-  expect(ui.query('.dsh-invest-market-highlight')?.textContent).toContain('name1');
+  expect(ui.query('li')?.textContent).toContain('name1');
   expect(ui.query('.dsh-invest-market-rank')?.textContent).toBe('2');
   await flush(() => button.click());
   expect(ui.queryAll('li')).toHaveLength(5);
@@ -93,9 +93,9 @@ it('热点切换成交额排序不更改原始榜单', async () => {
   const industry = [{ code: 'a', name: 'A', changePct: 3, amount: 100 }, { code: 'b', name: 'B', changePct: 1, amount: 300 }];
   ui = mount(createElement(HotspotsGrid, { t, closed: false, retry: () => {}, value: { industry, concept: [], unavailable: [] } }));
   const button = ui.query('.dsh-invest-market-lens-toggle') as HTMLElement;
-  expect(ui.query('.dsh-invest-market-highlight')?.textContent).toContain('A');
+  expect(ui.query('.dsh-invest-market-feature b')?.textContent).toBe('B');
   await flush(() => button.click());
-  expect(ui.query('.dsh-invest-market-highlight')?.textContent).toContain('B');
+  expect(ui.query('.dsh-invest-market-feature b')?.textContent).toBe('A');
   expect(ui.query('li')?.textContent).toContain('B');
   expect(industry[0]?.name).toBe('A');
 });

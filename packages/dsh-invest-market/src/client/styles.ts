@@ -1483,25 +1483,6 @@ ${ETF_FLOW_CSS}
   cursor: pointer;
 }
 
-.dsh-invest-market-heat-bar {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 0;
-  border-radius: 5px;
-  background: var(--market-up);
-  opacity: 0.09;
-  pointer-events: none;
-}
-
-.dsh-invest-market-heat-bar.is-down {
-  background: var(--market-down);
-}
-
-.dsh-invest-market-heat-bar.is-flat {
-  background: var(--market-muted);
-}
-
 .dsh-invest-market-rank {
   position: relative;
   display: inline-flex;

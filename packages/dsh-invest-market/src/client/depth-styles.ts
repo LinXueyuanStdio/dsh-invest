@@ -98,11 +98,13 @@ export const DEPTH_CSS = `
 .dsh-invest-market-flow .etf-balance-parts button[aria-pressed=true] { background: var(--market-accent-bg); }
 .dsh-invest-market-flow .etf-balance button { min-height: 40px; }
 .dsh-invest-market-flow .etf-balance button:disabled { opacity: .55; }
-.dsh-invest-market-metal {
-  width: 100%; display: grid; align-items: center;
-  grid-template-columns: 5em minmax(0, 1fr) 4em; gap: 6px; text-align: start;
+.dsh-invest-market-metal-pairs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 78px), 1fr));
+  gap: 4px;
 }
-.dsh-invest-market-metal b { text-align: end; }
+.dsh-invest-market-metal b { display: block; font-size: 14px; color: var(--market-text); }
+.dsh-invest-market-metal-detail { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; }
 .dsh-invest-market-stat.dsh-invest-market-dominance {
   border: 0; font: inherit; color: inherit; cursor: pointer;
   flex-direction: row; justify-content: center; gap: 6px; padding-inline: 4px;

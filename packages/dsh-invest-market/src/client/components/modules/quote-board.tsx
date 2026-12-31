@@ -13,7 +13,7 @@ import { SCENE_FUTURES } from '../../../shared/surface-scenes.ts';
 import { SCENE_US_QUOTES } from '../../../shared/board-scenes.ts';
 import { ModuleGrid, ModuleTile } from '../module-slot.tsx';
 import { MetalComparison } from '../metal-comparison.tsx';
-import { QuoteComparison } from '../quote-comparison.tsx';
+import { GroupFilter, QuoteComparison, rangePosition, useComparison } from '../quote-comparison.tsx';
 import { useState, type ReactNode } from 'react';
 import { DayRange } from '../day-range.tsx';
 import { formatEtfPrice, formatPct, formatPrice, toneOf } from '../../format.ts';
@@ -42,6 +42,7 @@ function QuoteCell(props: {
   readonly locale: string;
   readonly onOpen?: () => void;
   readonly expanded: boolean;
+  readonly range: boolean;
   readonly fund: boolean;
   readonly futures: boolean;
   readonly label: string;
@@ -51,6 +52,7 @@ function QuoteCell(props: {
   const tone = toneOf(quote?.changePct);
   const format = props.futures ? futuresPrice : props.fund ? formatEtfPrice : formatPrice;
   const missing = quote === undefined;
+  const position = quote && props.range ? rangePosition(quote) : undefined;
   const detail = quote === undefined
     ? undefined
     : t('quote.ohlc', {
@@ -79,6 +81,9 @@ function QuoteCell(props: {
           </>
         )}
       </span>
+      {props.range && quote && <span className="dsh-invest-market-quote-position">
+        {t('lens.range')} {position == null ? '—' : position.toFixed(1) + '%'}
+      </span>}
       {props.expanded && quote && (
         <span className="dsh-invest-market-day">
           <DayRange low={quote.low} high={quote.high} price={quote.price} t={t} locale={locale}
@@ -145,6 +150,9 @@ export function QuoteBoard(props: {
   const counts = { up: 0, flat: 0, down: 0, missing: 0 };
   let hasDetails = false;
   const displayed = groups.filter(g => !active || active === g.id);
+  const groupQuotes = (g: QuoteBoardGroup) => g.ids.flatMap(id => byId.get(id) ?? []);
+  const sample = compare ? groups.flatMap(groupQuotes) : [];
+  const comparison = useComparison(sample, active ? displayed.flatMap(groupQuotes) : sample);
   const counted = new Set<string>();
   for (const group of displayed) {
     for (const id of group.ids) {
@@ -180,7 +188,7 @@ export function QuoteBoard(props: {
           aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{t('board.details')}</button>}
       </div>
       {groups[0]?.id === 'spot' && <MetalComparison quotes={byId} t={t} />}
-      {compare && <QuoteComparison market={compare} groups={groups} byId={byId} t={t} active={active} choose={choose} />}
+      {compare && <QuoteComparison market={compare} comparison={comparison} t={t} reset={() => choose('')} />}
       <ModuleGrid columns={displayed.length}>
         {displayed.map((group) => {
           const open = unfolded.includes(group.id);
@@ -190,7 +198,10 @@ export function QuoteBoard(props: {
           return (
             <ModuleTile key={group.id} id={group.id} scenes={[props.scene]}>
               <section className="dsh-invest-market-quote-region" data-group={group.id}>
-                {group.titleKey === undefined ? null : (
+                {compare && groups.length > 1 ? (
+                  <GroupFilter name={t(group.titleKey ?? 'lens.sample')} market={compare} range={comparison.range}
+                    active={active === group.id} choose={() => choose(active ? '' : group.id)} t={t} quotes={groupQuotes(group)} />
+                ) : group.titleKey === undefined ? null : (
                   <h4 className="dsh-invest-market-quote-region-title">
                     {t(group.titleKey)}
                     {action && <button type="button" className="dsh-invest-market-text-button" aria-expanded={open}
@@ -209,6 +220,7 @@ export function QuoteBoard(props: {
                         id={id}
                         quote={quote}
                         expanded={expanded}
+                        range={comparison.range}
                         label={props.labelOf?.(id) ?? t(`quote.${id}`)}
                         futures={props.scene === SCENE_FUTURES}
                         fund={group.id === 'etf'}

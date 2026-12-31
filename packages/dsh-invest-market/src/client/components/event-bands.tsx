@@ -48,29 +48,18 @@ export function EventBands({ bands, active, label, t, choose }: {
   const peak = Math.max(1, ...bands.map(b => b.count));
   const total = bands.reduce((sum, b) => sum + b.count, 0);
   const motif = label === 'streak' ? 'steps' : ['hkFilings', 'tradingDays', 'ladder'].includes(label) ? 'calendar' : 'clock';
-  const focus = bands.find(b => b.id === active) ?? bands.find(b => b.count === peak);
-  const unit = label === 'tradingDays' ? 'days' : label === 'hkFilings' ? 'filings' : 'stocks';
   return <div className="dsh-invest-market-lens dsh-invest-market-events" data-market={motif}>
     <div className="dsh-invest-market-feature">
       <MarketArt motif={motif}/>
-      <div>{t('lens.' + label)} · {t('lens.total', { n: total })}</div>
-      {focus && <div className="dsh-invest-market-highlight">
-        {!active && <small>{t('lens.peak')}</small>}{focus.id}<strong>{t('lens.' + unit, { n: focus.count })}</strong>
-      </div>}
+      <span>{t('lens.' + label)} · {t('lens.total', { n: total })}</span>
+      {choose && active && <button type="button" className="dsh-invest-market-lens-toggle"
+        onClick={() => choose('')}>{t('lens.reset')}</button>}
     </div>
-    {choose && active && <button type="button" className="dsh-invest-market-lens-toggle"
-      onClick={() => choose('')}>{t('lens.reset')}</button>}
     <div className="dsh-invest-market-bands">
       {bands.map(({ id, count }) => {
-        const height = 32 * count / peak;
         const content = <>
-          <b>{count}</b>
-          <svg viewBox="0 0 60 36" preserveAspectRatio="none" aria-hidden="true">
-            <rect y="2" width="60" height="32" rx="3" fill="currentColor" opacity=".08" />
-            <rect y={34 - height} width="60" height={height} rx="3" fill="currentColor"
-              opacity={id === focus?.id ? 1 : .35} />
-          </svg>
           <span>{id.replace('–', '–\u200b')}</span>
+          <b data-peak={count === peak}>{count}</b>
         </>;
         return choose ? <button type="button" className="dsh-invest-market-lens-toggle" key={id}
           aria-pressed={id === active} onClick={() => choose(active === id ? '' : id)}>{content}</button>

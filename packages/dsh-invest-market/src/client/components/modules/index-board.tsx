@@ -8,12 +8,11 @@
  * @module dsh-invest-market/client/components/modules/index-board
  */
 
-import { QuoteComparison } from '../quote-comparison.tsx';
+import { QuoteComparison, rangePosition, useComparison } from '../quote-comparison.tsx';
 import type { ReactNode } from 'react';
 import { formatAmount, formatPct, formatPrice, formatSigned, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { IndexId, IndexQuote, TrendsPayload } from '../../market-data.ts';
-import { DayRange } from '../day-range.tsx';
 import { Sparkline } from '../sparkline.tsx';
 import { listOf, toneClass } from './shared.tsx';
 
@@ -28,6 +27,7 @@ export function IndexTile(props: {
   unavailable: boolean;
   /** 分时那条 dataset 还没有定论（加载中）：占位而不是断言「不可用」。 */
   trendPending: boolean;
+  range: boolean;
   t: Translate;
   locale: string;
   /** 有报价且没有声明不可用时才给；点了打开指数详情。 */
@@ -36,6 +36,7 @@ export function IndexTile(props: {
   const { id, quote, trend, unavailable, trendPending, t, locale, onOpen } = props;
   const missing = quote === undefined || unavailable;
   const tone = toneOf(quote?.changePct);
+  const position = missing ? undefined : rangePosition(quote);
   const open = onOpen === undefined || quote === undefined || missing ? undefined : () => { onOpen(quote); };
   const className = `dsh-invest-market-index${missing ? ' is-unavailable' : ''}${open === undefined ? '' : ' is-clickable'}`;
   const detail = quote === undefined
@@ -89,7 +90,13 @@ export function IndexTile(props: {
           <span className="dsh-invest-market-index-spark-empty">{t('trends.unavailable')}</span>
         )}
       </span>
-      {!missing && <DayRange low={quote.low} high={quote.high} price={quote.price} t={t} locale={locale} tone={tone} compact />}
+      {!missing && <span className="dsh-invest-market-index-range">
+        {props.range ? <span>{t('lens.range')} {position == null ? '—' : position.toFixed(1) + '%'}</span>
+          : position != null && <>
+            <span>{t('lens.low')} {formatPrice(quote.low, locale)}</span>
+            <span>{t('lens.high')} {formatPrice(quote.high, locale)}</span>
+          </>}
+      </span>}
     </>
   );
   if (open === undefined) {
@@ -124,10 +131,10 @@ export function IndexBoard(props: {
 }): ReactNode {
   const { quotes, unavailable, trends, trendsLoading, t, locale } = props;
   const series = listOf(trends?.series);
+  const comparison = useComparison(quotes.filter(q => INDEX_IDS.includes(q.id) && !unavailable.includes(q.id)));
   return (
     <div className="dsh-invest-market-indices">
-      <QuoteComparison market="cn" groups={[{ id: 'cn', ids: INDEX_IDS }]} byId={new Map(quotes.map(q => [q.id, q]))}
-        t={t} active="" choose={() => {}} />
+      <QuoteComparison market="cn" comparison={comparison} t={t} />
       {INDEX_IDS.map((id) => {
         const trend = series.find((one) => one.id === id);
         const points = listOf(trend?.points);
@@ -145,6 +152,7 @@ export function IndexBoard(props: {
               }}
             unavailable={unavailable.includes(id)}
             trendPending={trendsLoading}
+            range={comparison.range}
             t={t}
             locale={locale}
             {...(props.onOpen === undefined

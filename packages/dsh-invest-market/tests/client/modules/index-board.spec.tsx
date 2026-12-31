@@ -79,6 +79,25 @@ describe('IndexBoard', () => {
     expect(mounted.text()).toContain('650.00B');
   });
 
+  it('指数涨跌只在分时卡展示，切换位置沿用原卡且汇总排除不可用指数', async () => {
+    mounted = mountBoard({ quotes: [
+      { ...quote('sse', 103, 1.2), low: 100, high: 110 },
+      { ...quote('szse', 109, 2.8), low: 100, high: 110 },
+      quote('chinext', 110, -8),
+    ], unavailable: ['chinext'] });
+    expect(mounted.text().match(/\+1\.20%/g)).toHaveLength(1);
+    expect(mounted.text()).toContain('+2.00%');
+    expect(mounted.text()).toContain('1.60 pp');
+    const card = mounted.query('.dsh-invest-market-index');
+    const toggle = mounted.query('.dsh-invest-market-lens-toggle') as HTMLElement;
+    await flush(() => toggle.click());
+    expect(mounted.query('.dsh-invest-market-index')).toBe(card);
+    expect(card?.textContent).toContain('30.0%');
+    expect(mounted.text()).toContain('60.0%');
+    await flush(() => toggle.click());
+    expect(card?.textContent).toContain('110.00');
+  });
+
   it('卡片 title 带今开 / 最高 / 最低 / 昨收', () => {
     mounted = mountBoard();
     const tile = mounted.queryAll('.dsh-invest-market-index')[0] as HTMLElement | undefined;
