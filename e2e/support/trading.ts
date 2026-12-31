@@ -42,8 +42,12 @@ export async function ensureRailNav(page: Page): Promise<void> {
   const app = page.locator('.dsh-invest-app');
   const autoHide = await app.getAttribute('data-nav-autohide').catch(() => null);
   if (autoHide !== 'true') return;
-  const revealed = await app.getAttribute('data-nav-revealed').catch(() => null);
-  if (revealed === 'true') return;
+  if (await app.boundingBox().catch(() => null) === null) return;
+  /*
+   * 不能只看 revealed：开场 peek 或键盘焦点也会让它为 true，但指针不在左缘热区，
+   * peek 计时一到导航就滑走，随后的点击会落在动画中/屏外的按钮上。总是先把指针
+   * 放进热区，让 revealed 由指针维持。
+   */
   await revealRailNav(page);
 }
 
