@@ -12,6 +12,11 @@ import { upstreamEvidence } from '../../support/upstream.ts';
 
 const UPSTREAM_CODES = /^(rate-limited|upstream-error|timeout)$/;
 
+/** 榜单首帧等待超时:数据源这次没在窗口内给出结果,与坏请求/code 缺失分开。 */
+function timeoutEvidence(message: string): string | undefined {
+  return message.match(/读取超时\(\d+ms\)|No data arrived within \d+ seconds|数据在 \d+ 秒内没有到达|scene 在 \d+ 秒内没有发出第一帧/)?.[0];
+}
+
 /** 等榜单出数或可重试的上游错误；错误时用页面自己的重试再取一次。 */
 async function waitRankingRows(
   page: Page,
@@ -30,7 +35,8 @@ async function waitRankingRows(
     if (await alert.isVisible()) {
       const message = ((await alert.allTextContents()).join(' ')).trim();
       const code = await alert.getAttribute('data-error-code');
-      if (UPSTREAM_CODES.test(code ?? '') && upstreamEvidence(message)) {
+      const proof = upstreamEvidence(message) ?? timeoutEvidence(message);
+      if (UPSTREAM_CODES.test(code ?? '') && proof !== undefined) {
         testInfo.annotations.push({ type: 'upstream-restriction', description: `${label}：${code ?? ''} ${message}` });
         return true;
       }
@@ -67,7 +73,8 @@ async function loadAll(
   if (await alert.isVisible().catch(() => false)) {
     const message = ((await alert.allTextContents()).join(' ')).trim();
     const code = await alert.getAttribute('data-error-code');
-    if (UPSTREAM_CODES.test(code ?? '') && upstreamEvidence(message)) {
+    const proof = upstreamEvidence(message) ?? timeoutEvidence(message);
+    if (UPSTREAM_CODES.test(code ?? '') && proof !== undefined) {
       testInfo.annotations.push({ type: 'upstream-restriction', description: `${label}：${code ?? ''} ${message}` });
       return true;
     }

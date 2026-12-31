@@ -167,7 +167,7 @@ function frameOf(payload: unknown): FrameMessage | undefined {
  * 「<源>: 读取超时(Nms)」。结构化错误码已经由宿主给出时，这段可读超时就是证据。
  */
 function readTimeoutEvidence(message: string): string | undefined {
-  return /读取超时\(\d+ms\)/.exec(message)?.[0];
+  return /读取超时\(\d+ms\)|No data arrived within \d+ seconds|数据在 \d+ 秒内没有到达/.exec(message)?.[0];
 }
 
 /** 记录某个 scene 订阅实际收到的供数 `source`（缓存回放也会带）。 */
@@ -318,7 +318,7 @@ async function pinnedUpstreamFailure(
 for (const one of HOME_CASES) {
   test(`US-20 第二源出数：${one.scene} ← ${one.source}`, async ({ page }, testInfo) => {
     test.skip(one.source === 'ths:api-limit-up' && !process.env.HITHINK_FINANCE_API_KEY?.trim(), '同花顺官方涨停池需要 API Key');
-    test.setTimeout(240_000);
+    test.setTimeout(300_000);
     const headers = await pageHeaders(page);
     const candidates = await candidatesOf(page.request, one.scene, headers);
     test.skip(!candidates.includes(one.source), `这个部署没有候选 ${one.source}`);
@@ -382,7 +382,8 @@ for (const one of HOME_CASES) {
       await expectPrimaryValues(panel);
       try {
         await expect.poll(() => watched.saw(one.source), {
-          timeout: 90_000,
+          // 海外/东财榜单第一帧偶发很慢（同一次运行的下一轮通常 10s 内到）；给它更长的到达窗口。
+          timeout: 180_000,
           message: `页面没有通过场景读到钉住的 ${one.source}（订阅帧 source）`,
         }).toBe(true);
       } catch (error) {
