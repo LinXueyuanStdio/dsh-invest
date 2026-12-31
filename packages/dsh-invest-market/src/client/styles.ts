@@ -77,6 +77,7 @@ ${ETF_FLOW_CSS}
   color: var(--market-text);
   background: var(--market-bg);
   container-type: inline-size;
+  container-name: market-root;
   font-size: 13px;
   line-height: 1.45;
 }
@@ -3931,6 +3932,17 @@ ${ETF_FLOW_CSS}
   .dsh-invest-market-constituent-search-input {
     font-size: 16px;
   }
+}
+
+@container market-root (max-width: 560px) {
+  .dsh-invest-market-hero { padding: 6px 8px; min-height: 0; }
+  .dsh-invest-market-hero-inner { gap: 6px; }
+  .dsh-invest-market-tab { --dsh-invest-ui-tab-touch-inset: 10px; }
+  .dsh-invest-market-panel { padding: 4px 8px 12px; }
+  .dsh-invest-market-page,
+  .dsh-invest-market-module { gap: 8px; }
+  .dsh-invest-market-page .dsh-invest-market-segments { margin-block: 0; }
+  .dsh-invest-market-section { gap: 4px; }
 }
 
 /* ── 加密衍生品卡片 ───────────────────────────────────────────────────── */

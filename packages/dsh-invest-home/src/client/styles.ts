@@ -1596,22 +1596,22 @@ ${STORY_CSS}
   }
 }
 
-@container (max-width: 360px) {
-  .dsh-invest-home-hero {
-    padding-inline: 10px;
-  }
-
-  .dsh-invest-home-card-body {
-    padding: 9px 10px 10px;
-  }
-
-  .dsh-invest-home-empty {
-    margin-inline: 10px;
-  }
-
+@container (max-width: 560px) {
+  .dsh-invest-home-hero { padding: 6px 8px; min-height: 0; }
+  .dsh-invest-home-hero-inner { gap: 6px; }
+  .dsh-invest-home-panel { padding-block: 4px 12px; }
+  .dsh-invest-home-masonry { --home-masonry-gap: 8px; }
+  .dsh-invest-home-card-head { padding: 5px 8px; }
+  .dsh-invest-home-card-body { padding: 6px 8px 8px; }
   .dsh-invest-home-tab {
     --dsh-invest-ui-tab-inset: 10px;
     --dsh-invest-ui-tab-touch-inset: 10px;
+  }
+}
+
+@container (max-width: 360px) {
+  .dsh-invest-home-empty {
+    margin-inline: 10px;
   }
 }
 
@@ -2661,6 +2661,46 @@ ${STORY_CSS}
 
 .dsh-invest-home-ranking-skel.is-metric {
   width: 52px;
+}
+
+/* 起点不能居中裁掉第一项。横向溢出由标签栏接住，翻页器会让位。 */
+@container (width < 780px) {
+  .dsh-invest-home-ranking-chips,
+  .dsh-invest-home-metric-tabs,
+  .dsh-invest-home-news [role="group"] {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .dsh-invest-home-ranking-chips { justify-content: safe center; }
+  @media (pointer: coarse) {
+    .dsh-invest-home-ranking-chip,
+    .dsh-invest-home-ranking-row,
+    .dsh-invest-home-ranking-settings-button { min-height: 40px; }
+    .dsh-invest-home-ranking-settings-button { min-width: 40px; }
+  }
+  .dsh-invest-home-ranking-chip,
+  .dsh-invest-home-metric-tabs button,
+  .dsh-invest-home-news [role="group"] button {
+    flex-shrink: 0;
+    white-space: nowrap;
+    outline-offset: -2px;
+  }
+}
+
+@container (max-width: 560px) {
+  .dsh-invest-home-ranking { padding-top: 0; gap: 4px; }
+  .dsh-invest-home-ranking-cats { padding-block: 0; gap: 2px; }
+  .dsh-invest-home-ranking-cat { padding-inline: 8px; }
+  .dsh-invest-home-ranking-category { gap: 4px; }
+  .dsh-invest-home-ranking-chips { padding: 0; }
+  .dsh-invest-home-ranking-chip { padding-inline: 8px; font-size: 12px; }
+  .dsh-invest-home-distribution { margin-block: 2px 8px; padding: 4px 8px; gap: 4px; }
+  .dsh-invest-home-distribution b { margin-block: 2px; }
+  .dsh-invest-home-histogram svg { height: 34px; }
+  .dsh-invest-home-ranking-row { padding-block: 6px; }
 }
 
 @container (max-width: 720px) {

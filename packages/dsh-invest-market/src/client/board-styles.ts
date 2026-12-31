@@ -183,8 +183,7 @@ ${INSIGHT_CSS}
     align-self: stretch;
     justify-self: stretch;
   }
-  .dsh-invest-market-panel .dsh-invest-market-segment { flex: 1 1 auto; }
-  .dsh-invest-market-board-info .dsh-invest-market-segment { flex: none; }
+  .dsh-invest-market-panel .dsh-invest-market-segments > .dsh-invest-market-segment { flex-grow: 1; }
   .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-item { padding-inline: 2px; }
 }
 
@@ -282,6 +281,49 @@ ${INSIGHT_CSS}
   gap: 6px 12px;
   grid-column: 1 / -1;
 }
+
+/* 分段条自己横滚，短组仍可均分整行。以页面宽度分档，避免影响宽屏多列里的小卡。 */
+@container market-root (width < 780px) {
+  .dsh-invest-market-panel .dsh-invest-market-segments,
+  .dsh-invest-market-flow .etf-choice,
+  .dsh-invest-market-heat-filters,
+  .dsh-invest-market-contract-months {
+    box-sizing: border-box;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .dsh-invest-market-segments > button,
+  .dsh-invest-market-flow .etf-choice > button,
+  .dsh-invest-market-heat-filters > button,
+  .dsh-invest-market-contract-months > button {
+    flex-shrink: 0;
+    min-width: 40px;
+    white-space: nowrap;
+    padding-inline: 10px;
+    outline-offset: -2px;
+  }
+  @media (pointer: coarse) {
+    .dsh-invest-market-heat-filters > button { min-height: 40px; }
+  }
+}
+
+@container market-root (max-width: 560px) {
+  .dsh-invest-market-module-grid > .dsh-invest-market-module { padding-bottom: 8px; }
+  .dsh-invest-market-module-grid .dsh-invest-market-section { padding: 0 8px 8px; }
+  .dsh-invest-market-module-grid .dsh-invest-market-section-head { padding-block: 5px; }
+  .dsh-invest-market-quote-board[data-layout='grid'] { gap: 8px; }
+  .dsh-invest-market-quote-region { gap: 4px; }
+  .dsh-invest-market-quote-board[data-layout='grid'] .dsh-invest-market-quote-grid { gap: 4px; }
+  .dsh-invest-market-quote-board[data-layout='grid'] .dsh-invest-market-quote-item {
+    padding: 4px;
+    gap: 1px;
+  }
+}
+
 .dsh-invest-market-research-tools input { max-width: 360px; }
 .dsh-invest-market-research-tools small { font-variant-numeric: tabular-nums; }
 .dsh-invest-market-panel .dsh-invest-market-research[data-layout] {

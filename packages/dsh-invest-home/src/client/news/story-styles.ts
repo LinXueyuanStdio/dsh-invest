@@ -69,4 +69,10 @@ export const STORY_CSS = `
   color: var(--home-accent);
 }
 .dsh-invest-home-topic-path span:last-child { color: var(--home-text); font-weight: 500; }
+@container (width < 540px) {
+  .dsh-invest-home-news-feed[data-news-feed="wire"] .dsh-invest-home-news-item,
+  .dsh-invest-home-news-feed[data-news-feed="headlines"] .dsh-invest-home-news-item { padding-block: 7px; }
+  .dsh-invest-home-news-feed[data-news-feed="wire"] .dsh-invest-home-news-item::after,
+  .dsh-invest-home-news-feed[data-news-feed="headlines"] .dsh-invest-home-news-item::after { top: 14px; }
+}
 `;

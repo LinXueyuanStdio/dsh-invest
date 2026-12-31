@@ -90,7 +90,7 @@ export function EtfDashboard({ page, amount }: { page: MarketTabProps; amount: D
               <button type="button" disabled={!group && !query && !asset && !alerts && !coveredOnly && !slice} onClick={reset}>{t('etf.flow.reset')}</button>
             </div>
             {panel && (
-              <div className="etf-tools">
+              <div className="etf-tools etf-assets">
                 <div className="etf-choice">
                   {['', ...assets].map((key) => (
                     <button type="button" key={key} aria-pressed={asset === key}

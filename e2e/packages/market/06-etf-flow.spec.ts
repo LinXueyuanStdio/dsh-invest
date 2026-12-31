@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { dshHome, workspaceDir } from '../../support/env.ts';
 import { expect, test } from '@playwright/test';
 import { openMarket, openMarketTab } from '../../support/market.ts';
+import { checkStrip } from '../../support/strip.ts';
 
 test('未打开 ETF 时后台已回填，真实份额缺失时提供重试', async ({ page }, testInfo) => {
   test.setTimeout(210_000);
@@ -149,4 +150,29 @@ test('ETF 资金流趋势、下钻和导出共享披露日期', async ({ page },
   await flow.locator('.etf-metrics').evaluate((node) => node.scrollIntoView({ block: 'center' }));
   await expect.poll(() => flow.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('etf-compact.png') });
+});
+
+test.describe('行情窄屏标签', () => {
+  test.use({ hasTouch: true });
+  test('基金、ETF 周期与资产分类、期货分段各自横滑', async ({ page }) => {
+    const sample = flowSample();
+    for (const [i, name] of ['黄金ETF', '纳指ETF', '国债ETF', '货币ETF'].entries()) {
+      sample.rows.push({ ...sample.rows[0]!, code: String(510900 + i), name });
+    }
+    await routeDataset(page, id => id === FLOW_SCENE || id === FLOW_SOURCE ? sample : undefined);
+    await openMarket(page);
+    await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+    const panel = await openMarketTab(page, 'etf');
+    const flow = panel.locator('.dsh-invest-market-flow');
+    await expect(flow.locator('.etf-metrics')).toBeVisible();
+    await checkStrip(page, panel.locator('.dsh-invest-market-segments').first(), 'fund');
+    await checkStrip(page, flow.locator('.etf-choice').nth(1), 'period');
+    await checkStrip(page, flow.locator('.etf-assets .etf-choice'), 'assets');
+    await expect(panel).not.toHaveAttribute('aria-hidden', 'true');
+    const futures = await openMarketTab(page, 'futures');
+    await checkStrip(page, futures.locator('.dsh-invest-market-segments').first(), 'futures');
+    const last = futures.locator('[data-segment="positionList"]');
+    await last.tap();
+    await expect(last).toHaveAttribute('aria-pressed', 'true');
+  });
 });
