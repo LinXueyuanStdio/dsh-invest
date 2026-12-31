@@ -126,7 +126,7 @@ export function IndexBoard(props: {
   const series = listOf(trends?.series);
   return (
     <div className="dsh-invest-market-indices">
-      <QuoteComparison index groups={[{ id: 'cn', ids: INDEX_IDS }]} byId={new Map(quotes.map(q => [q.id, q]))}
+      <QuoteComparison market="cn" groups={[{ id: 'cn', ids: INDEX_IDS }]} byId={new Map(quotes.map(q => [q.id, q]))}
         t={t} active="" choose={() => {}} />
       {INDEX_IDS.map((id) => {
         const trend = series.find((one) => one.id === id);

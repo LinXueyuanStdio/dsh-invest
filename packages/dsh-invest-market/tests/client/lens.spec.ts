@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { createElement } from 'react';
-import { groupEvents } from '../../src/client/components/event-bands.tsx';
+import { EventBands, groupEvents } from '../../src/client/components/event-bands.tsx';
+import { fallbackTranslate } from '../../src/client/i18n.ts';
 import { median, rangePosition } from '../../src/client/components/quote-comparison.tsx';
 import { LhbBoard } from '../../src/client/components/modules/lhb.tsx';
 import { QuoteBoard } from '../../src/client/components/modules/quote-board.tsx';
@@ -34,6 +35,35 @@ it('报价组复用同一刻度，切换日内位置时解除筛选并跳过缺�
   expect(ui.text()).toContain('100.0%');
 });
 
+it('美股科技组单独找首位，选组后只比较组内有效报价', async () => {
+  ui = mount(createElement(QuoteBoard, { scene: 'market:us-quotes', t, locale: 'en',
+    groups: [{ id: 'indices', ids: ['spx', 'dji'] }, { id: 'megaCaps', ids: ['tsla', 'msft'] }],
+    value: { quotes: [
+      { ...quote, id: 'spx', changePct: -1 }, { ...quote, id: 'dji', changePct: 3 },
+      { ...quote, id: 'msft', changePct: -2 },
+    ], unavailable: ['tsla'] },
+  }));
+  const headline = () => ui?.query('.dsh-invest-market-highlight')?.textContent;
+  expect(headline()).toContain('quote.msft-2.00%');
+  const row = ui.query('.dsh-invest-market-lane') as HTMLElement;
+  await flush(() => row.click());
+  expect(headline()).toContain('quote.dji+3.00%');
+  expect(row.textContent).toContain('+1.00%');
+  await flush(() => row.click());
+  expect(headline()).toContain('quote.msft-2.00%');
+});
+
+it('披露卡先展示记录最多的月份，筛选后突出当前月份', () => {
+  const events = { bands: [{ id: '2026-11', count: 9 }, { id: '2026-12', count: 4 }],
+    label: 'hkFilings', t: fallbackTranslate };
+  ui = mount(createElement(EventBands, events));
+  expect(ui.query('.dsh-invest-market-feature')?.textContent).toContain('13 total');
+  expect(ui.query('.dsh-invest-market-highlight')?.textContent).toContain('2026-11');
+  ui.unmount();
+  ui = mount(createElement(EventBands, { ...events, active: '2026-12' }));
+  expect(ui.query('.dsh-invest-market-highlight')?.textContent).toContain('2026-12');
+});
+
 it('净额与涨跌筛选保留原榜名次，取消后保留只有成交额的记录', async () => {
   const rows = [[1, 2], [-1, 3], [-2, -3], [0, 0]].map(([changePct, netBuy], i) => ({
     ticker: String(i), name: 'name' + i, changePct: changePct!, netBuy: netBuy!,
@@ -43,6 +73,7 @@ it('净额与涨跌筛选保留原榜名次，取消后保留只有成交额的�
   const button = ui.query('.dsh-invest-market-plot button') as HTMLElement;
   await flush(() => button.click());
   expect(ui.queryAll('li')).toHaveLength(1);
+  expect(ui.query('.dsh-invest-market-highlight')?.textContent).toContain('name1');
   expect(ui.query('.dsh-invest-market-rank')?.textContent).toBe('2');
   await flush(() => button.click());
   expect(ui.queryAll('li')).toHaveLength(5);
@@ -62,7 +93,9 @@ it('热点切换成交额排序不更改原始榜单', async () => {
   const industry = [{ code: 'a', name: 'A', changePct: 3, amount: 100 }, { code: 'b', name: 'B', changePct: 1, amount: 300 }];
   ui = mount(createElement(HotspotsGrid, { t, closed: false, retry: () => {}, value: { industry, concept: [], unavailable: [] } }));
   const button = ui.query('.dsh-invest-market-lens-toggle') as HTMLElement;
+  expect(ui.query('.dsh-invest-market-highlight')?.textContent).toContain('A');
   await flush(() => button.click());
+  expect(ui.query('.dsh-invest-market-highlight')?.textContent).toContain('B');
   expect(ui.query('li')?.textContent).toContain('B');
   expect(industry[0]?.name).toBe('A');
 });

@@ -8,6 +8,7 @@
  */
 
 import { useState, type ReactNode } from 'react';
+import { MarketArt } from '../market-art.tsx';
 import { formatAmount, formatPct, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { HotspotGroup, HotspotsPayload } from '../../market-data.ts';
@@ -41,7 +42,8 @@ export function HotspotsGrid(props: {
         const top = traded[0];
         const maxAmount = top?.amount ?? 0;
         const locale = props.locale ?? 'zh';
-        const rowsOfChange = [...traded].sort((a, b) => b.changePct - a.changePct);
+        const strongest = rows.reduce<typeof top>((best, row) =>
+          !best || row.changePct > best.changePct ? row : best, undefined);
         const byAmount = sortable && turnover[group] === true;
         if (byAmount) rows.sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1));
         const peak = rows.reduce((max, row) => Math.max(max, Math.abs(row.changePct)), 0);
@@ -53,26 +55,23 @@ export function HotspotsGrid(props: {
               <EmptyState t={t} closed={closed} />
             ) : (
               <>
-              {sortable && top && <div className="dsh-invest-market-lens">
-                <div className="dsh-invest-market-lens-caption">
-                  <span>{t('lens.turnoverHigh')} · {top.name}</span>
-                  <button className="dsh-invest-market-lens-toggle" type="button" aria-pressed={byAmount}
-                    onClick={() => setTurnover({ ...turnover, [group]: !byAmount })}>{t('lens.turnover')}</button>
+              {sortable && top && strongest && <div className="dsh-invest-market-lens" data-market="sectors">
+                <div className="dsh-invest-market-feature">
+                  <MarketArt motif="sectors"/>
+                  <div>{t(byAmount ? 'lens.turnoverHigh' : 'lens.changeHigh')}</div>
+                  <div className="dsh-invest-market-highlight">
+                    {byAmount ? top.name : strongest.name}
+                    {byAmount ? <strong>{formatAmount(maxAmount, locale)}</strong>
+                      : <strong data-tone={toneOf(strongest.changePct)}>{formatPct(strongest.changePct)}</strong>}
+                  </div>
                 </div>
-                <div className="dsh-invest-market-slopes">
-                  <span>{t('lens.change')}</span>
-                  <svg height="52" aria-hidden="true">
-                    {traded.map((r, i) => {
-                      const left = 6 + 40 * (rowsOfChange.indexOf(r) / (traded.length - 1));
-                      const right = 6 + 40 * i / (traded.length - 1);
-                      return <g key={r.code} stroke="currentColor" fill="currentColor" opacity={i ? .38 : 1}>
-                        <title>{r.name} · {formatPct(r.changePct)} · {formatAmount(r.amount!, locale)}</title>
-                        <line x1="5%" x2="95%" y1={left} y2={right} strokeWidth={i ? 1 : 2.5} />
-                        <circle cx="5%" cy={left} r="2" /><circle cx="95%" cy={right} r="2" />
-                      </g>;
-                    })}
-                  </svg>
-                  <span>{t('lens.turnoverLabel')}</span>
+                <div className="dsh-invest-market-lens-caption">
+                  <span>{byAmount ? <>{t('lens.changeHigh')} · {strongest.name} {formatPct(strongest.changePct)}</>
+                    : <>{t('lens.turnoverHigh')} · {top.name} {formatAmount(maxAmount, locale)}</>}</span>
+                  <button className="dsh-invest-market-lens-toggle" type="button"
+                    onClick={() => setTurnover({ ...turnover, [group]: !byAmount })}>
+                    {t(byAmount ? 'lens.sortChange' : 'lens.turnover')}
+                  </button>
                 </div>
               </div>}
               <ul className="dsh-invest-market-rows is-heat">

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MarketArt } from './market-art.tsx';
 import type { OverseasQuote } from '../market-data.ts';
 import { formatPct, toneOf } from '../format.ts';
 import type { Translate } from '../i18n.ts';
@@ -29,7 +30,12 @@ export function MetalComparison({ quotes, t }: { quotes: ReadonlyMap<string, Ove
   const x = (n: number) => (50 + 44 * n / extent) + '%';
   const gap = (n: number) => (n >= .005 ? '+' : '') + n.toFixed(2);
   const { gold, silver, id } = active;
-  return <div className="dsh-invest-market-depth">
+  return <div className="dsh-invest-market-depth" data-market="gold">
+    <div className="dsh-invest-market-feature" aria-live="polite">
+      <MarketArt motif="gold"/>
+      <div>{t('depth.' + id)} · {t('depth.gap')}</div>
+      <div className="dsh-invest-market-highlight"><strong>{t('depth.pp', { n: gap(active.gap) })}</strong></div>
+    </div>
     <div className="dsh-invest-market-depth-title">
       <b>{t('depth.pair')}</b>
       <div className="dsh-invest-market-depth-tools">
@@ -54,8 +60,7 @@ export function MetalComparison({ quotes, t }: { quotes: ReadonlyMap<string, Ove
         </button>)}
         <div>{t('depth.scale')}</div>
       </div>
-      <div className="dsh-invest-market-depth-readings" aria-live="polite">
-        <div>{t('depth.' + id)} · {t('depth.gap')}<strong>{t('depth.pp', { n: gap(active.gap) })}</strong></div>
+      <div className="dsh-invest-market-depth-readings">
         {[gold, silver].map((q, i) => <div key={q.id}>
           <b><span style={{ color: i ? '#628bbf' : '#c38b24' }}>{i ? '■' : '●'}</span> {t(i ? 'depth.silver' : 'depth.gold')}</b>
           <span>{q.marketTime}</span><b data-tone={toneOf(move(q))}>{formatPct(move(q)!)}</b>

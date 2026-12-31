@@ -10,6 +10,7 @@
  */
 
 import { SCENE_FUTURES } from '../../../shared/surface-scenes.ts';
+import { SCENE_US_QUOTES } from '../../../shared/board-scenes.ts';
 import { ModuleGrid, ModuleTile } from '../module-slot.tsx';
 import { MetalComparison } from '../metal-comparison.tsx';
 import { QuoteComparison } from '../quote-comparison.tsx';
@@ -133,7 +134,9 @@ export function QuoteBoard(props: {
   const { value, groups, t, locale } = props;
   const [unfolded, setUnfolded] = useState<readonly string[]>([]);
   const [selected, choose] = useState('');
-  const compare = ['asiaPacific', 'indices', 'indexFutures'].includes(groups[0]?.id ?? '');
+  const first = groups[0]?.id;
+  const compare = first === 'asiaPacific' ? 'world' : first === 'indexFutures' ? 'futures'
+    : first === 'indices' ? (props.scene === SCENE_US_QUOTES ? 'us' : 'hk') : undefined;
   const [expanded, setExpanded] = useState(false);
   const quotes = listOf(value.quotes);
   const byId = new Map(quotes.map((quote) => [quote.id, quote]));
@@ -174,7 +177,7 @@ export function QuoteBoard(props: {
           aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{t('board.details')}</button>}
       </div>
       {groups[0]?.id === 'spot' && <MetalComparison quotes={byId} t={t} />}
-      {compare && <QuoteComparison groups={groups} byId={byId} t={t} active={active} choose={choose} />}
+      {compare && <QuoteComparison market={compare} groups={groups} byId={byId} t={t} active={active} choose={choose} />}
       <ModuleGrid columns={displayed.length}>
         {displayed.map((group) => {
           const open = unfolded.includes(group.id);

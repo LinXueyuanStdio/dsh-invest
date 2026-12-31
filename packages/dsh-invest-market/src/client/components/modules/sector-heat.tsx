@@ -21,7 +21,7 @@ export function SectorHeatmap(props: {
     .map(row => flow ? { ...row, changePct: row?.mainPct } : row)
     .filter((row): row is BoardFlowRow & { changePct: number } => Number.isFinite(row?.changePct))
     .sort((a, b) => b.changePct - a.changePct);
-  const { plot, visible } = useFlowPlot(rows, row => row.mainNet, t, locale);
+  const { plot, visible } = useFlowPlot(rows, row => row.mainNet, t, locale, 'sector');
   if (!rows.length) return <EmptyState t={t} closed={closed} />;
   const turnover = props.value.weight === 'turnover';
   const peak = flow ? 15 : 3;
