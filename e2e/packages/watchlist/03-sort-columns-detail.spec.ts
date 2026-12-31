@@ -14,6 +14,7 @@ import {
   clickRow,
   columnIds,
   gridHead,
+  gridRows,
   openWatchlist,
   resetWatchlist,
   rowOf,
@@ -29,6 +30,37 @@ const PRICE = 'dsh-invest-watchlist:price';
 async function sortOf(page: Page): Promise<string> {
   const view = (await watchlistDocument(page))['view'] as { sort?: { key?: string; dir?: string } } | undefined;
   return `${view?.sort?.key ?? ''}:${view?.sort?.dir ?? ''}`;
+}
+
+/**
+ * 把当前工作区的视图排序恢复成稳定的自定义顺序（直接写文档，与 seedWatchlist 同一条路由）。
+ *
+ * 价格列的排序按实时涨跌幅排，行序会随 tick 互换；点行按读屏表行号算坐标，
+ * 排序在「读行号」和「落下点击」之间换了个顺序就会点中相邻一行。
+ */
+async function restoreOrderSort(page: Page): Promise<void> {
+  const workspace = process.env.DSH_E2E_WORKSPACE ?? '';
+  await page.evaluate(async (workspaceDir) => {
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      ...(workspaceDir === '' ? {} : { 'x-dsh-invest-workspace': workspaceDir }),
+    };
+    const read = await fetch('/dsh-invest/watchlist', { headers });
+    const payload = await read.json() as { revision?: number; document?: Record<string, unknown> };
+    const baseRevision = typeof payload.revision === 'number' ? payload.revision : 0;
+    const existing = payload.document ?? {};
+    const view = {
+      ...((existing['view'] as Record<string, unknown> | undefined) ?? {}),
+      sort: { key: 'order', dir: 'asc' },
+    };
+    const document = { ...existing, revision: baseRevision, updatedAt: Date.now(), view };
+    const response = await fetch('/dsh-invest/watchlist', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ document, baseRevision }),
+    });
+    if (!response.ok) throw new Error(`恢复排序失败 HTTP ${String(response.status)}`);
+  }, workspace);
 }
 
 test.describe('US-3 排序、列与详情', () => {
@@ -66,6 +98,9 @@ test.describe('US-3 排序、列与详情', () => {
     await expect.poll(async () => (await rowOf(page, 'BTCUSDT').textContent()) ?? '', { timeout: 30_000 })
       .toMatch(/[+-]?\d+\.\d{2}%/);
 
+    await restoreOrderSort(page);
+    // 按加入顺序排回来：第一行应是先加的 BTCUSDT；等表格投影到新顺序再点行。
+    await expect(gridRows(page).first()).toContainText('BTCUSDT', { timeout: 15_000 });
     await clickRow(page, 'BTCUSDT');
     const panel = surface(page);
     const pane = panel.getByTestId('watchlist-detail-pane');
