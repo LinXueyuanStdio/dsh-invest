@@ -4,7 +4,7 @@
 
 import { useCallback, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
-import { ArrowUpRight, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, BookOpen, CodeXml, History, MessageCircle, Tag } from 'lucide-react';
 import { PageHeader } from 'dsh-invest/client';
 import type {
   InvestUpdateFace,
@@ -13,6 +13,7 @@ import type {
   UpdateChannel,
 } from 'dsh-invest/client/service';
 import { MeField, MePageContent } from '../components/page-frame.tsx';
+import { AboutCoast } from '../components/about-coast.tsx';
 import type { Translate } from '../i18n.ts';
 import { useValue } from '../hooks.ts';
 import type { ValueStore } from '../store.ts';
@@ -30,11 +31,11 @@ import {
 } from '../about.ts';
 
 const LINKS = [
-  [ME_HOME, 'page.about.website'],
-  [ME_GITHUB, 'page.about.github'],
-  [ME_RELEASES, 'page.about.release'],
-  [ME_CHANGELOG, 'page.about.changelog'],
-  [ME_ISSUES, 'page.about.issues'],
+  [ME_HOME, 'page.about.website', BookOpen],
+  [ME_GITHUB, 'page.about.github', CodeXml],
+  [ME_RELEASES, 'page.about.release', Tag],
+  [ME_CHANGELOG, 'page.about.changelog', History],
+  [ME_ISSUES, 'page.about.issues', MessageCircle],
 ] as const;
 
 function phaseText(state: InvestUpdateState, t: Translate): string {
@@ -185,8 +186,9 @@ function AboutBody({ update, t }: {
   return (
     <div className="dsh-invest-me-body dsh-invest-me-about">
       <div className="dsh-invest-me-about-hero">
-        <span className="dsh-invest-me-about-mark"><TrendingUp size={26} strokeWidth={1.8} aria-hidden /></span>
+        <AboutCoast />
         <div className="dsh-invest-me-about-name">
+          <h2>DSH <em>Invest</em></h2>
           <b>{bundle?.name ?? state?.receipt?.bundle ?? 'dsh-invest'}</b>
           <span>{installed ? `v${installed}` : '—'}</span>
         </div>
@@ -214,9 +216,10 @@ function AboutBody({ update, t }: {
       <section className="dsh-invest-me-about-section">
         <h2>{t('page.about.links')}</h2>
         <div className="dsh-invest-me-about-links">
-          {LINKS.map(([href, key]) => (
+          {LINKS.map(([href, key, Icon]) => (
             <a key={key} href={href} target="_blank" rel="noreferrer">
-              {t(key)}<ArrowUpRight size={15} aria-hidden />
+              <Icon size={16} strokeWidth={1.7} aria-hidden />
+              {t(key)}<ArrowUpRight size={13} aria-hidden />
             </a>
           ))}
         </div>

@@ -378,11 +378,37 @@ export const ME_CSS = `
 }
 
 .dsh-invest-me-about {
+  --coast-ink: #103b46;
+  --coast-near: #287178;
+  --coast-mid: #65a3a1;
+  --coast-far: #a7cfc3;
+  --coast-foam: #fff6d9;
+  --coast-birds: var(--coast-ink);
+  --coast-sun: #ff9958;
+  --coast-cloud: #fffaec;
+  --coast-sky: linear-gradient(165deg, #e9f4ed, #fef0ce 72%, #ffd99f);
+  --coast-title: var(--coast-ink);
+  --coast-accent: #146968;
   container-type: inline-size;
+  max-width: 768px;
+  margin-inline: auto;
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-me-about-hero,
+.dsh-invest-me-about:where([data-ds-dark-theme] *) {
+  --coast-ink: #081b2d;
+  --coast-near: #184059;
+  --coast-mid: #36647c;
+  --coast-far: #658a9d;
+  --coast-foam: #b4d8db;
+  --coast-birds: #e3cda1;
+  --coast-sun: #ffe5a8;
+  --coast-cloud: #55768b;
+  --coast-sky: linear-gradient(162deg, #102436, #24465f 64%, #916a61);
+  --coast-title: #fff1d8;
+  --coast-accent: #8ed7cf;
+}
+
 .dsh-invest-me-about-row,
 .dsh-invest-me-confirm {
   display: flex;
@@ -391,21 +417,72 @@ export const ME_CSS = `
 }
 
 .dsh-invest-me-about-hero {
-  padding: 10px 4px 18px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  box-sizing: border-box;
+  min-height: clamp(154px, 31.25cqi, 228px);
+  padding: clamp(16px, 4cqi, 32px) clamp(16px, 4.5cqi, 36px) 56px;
+  margin-top: 6px;
+  border-radius: 14px;
+  color: var(--coast-title);
+  background: var(--coast-sky);
 }
 
-.dsh-invest-me-about-mark {
+.dsh-invest-me-about-hero:has(+ .dsh-invest-me-about-update) {
+  border-radius: 14px 14px 0 0;
+}
+
+.dsh-invest-me-coast {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  width: min(110%, max(100%, 416px));
+  max-width: none;
+  pointer-events: none;
+}
+
+.dsh-invest-me-coast-night {
+  display: none;
+}
+
+.dsh-invest-me-about:where([data-ds-dark-theme] *) .dsh-invest-me-coast-night {
+  display: inline;
+}
+
+.dsh-invest-me-about-name {
   display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  color: var(--me-accent);
-  background: color-mix(in srgb, var(--me-accent) 12%, transparent);
+  justify-items: start;
+  width: 55%;
+  gap: 6px;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
-.dsh-invest-me-about-name,
+.dsh-invest-me-about-name h2 {
+  margin: 0;
+  font: 500 clamp(28px, 7.6cqi, 48px)/1.1 Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.045em;
+}
+
+.dsh-invest-me-about-name b {
+  font-weight: 400;
+}
+
+.dsh-invest-me-about-name span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.dsh-invest-me-about-name span::before {
+  content: "";
+  width: 24px;
+  height: 1px;
+  background: currentColor;
+}
+
 .dsh-invest-me-about-status {
   display: grid;
   gap: 2px;
@@ -414,17 +491,12 @@ export const ME_CSS = `
   font-size: 13px;
 }
 
-.dsh-invest-me-about-name b {
-  color: var(--me-text);
-  font-size: 16px;
-  font-weight: 500;
-}
-
 .dsh-invest-me-about-update {
   padding: 0 16px;
-  border-radius: 12px;
+  border-radius: 0 0 14px 14px;
   background: var(--me-layer);
   border: 1px solid var(--me-border);
+  border-top: 0;
 }
 
 .dsh-invest-me-about-row,
@@ -454,7 +526,7 @@ export const ME_CSS = `
   height: 8px;
   flex: none;
   border-radius: 50%;
-  background: var(--me-accent);
+  background: var(--coast-accent);
 }
 
 .dsh-invest-me-about-status[data-phase="error"] strong::before,
@@ -532,9 +604,19 @@ export const ME_CSS = `
 }
 
 .dsh-invest-me-about-section h2 {
-  margin: 0 4px 4px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 4px 6px;
   font-size: 14px;
   font-weight: 500;
+}
+
+.dsh-invest-me-about-section h2::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(to right, var(--me-border), transparent);
 }
 
 .dsh-invest-me-about .dsh-invest-me-field {
@@ -550,7 +632,7 @@ export const ME_CSS = `
 }
 
 .dsh-invest-me-link {
-  color: var(--me-accent);
+  color: var(--coast-accent);
   text-decoration: none;
 }
 
@@ -570,6 +652,10 @@ export const ME_CSS = `
   text-decoration: none;
 }
 
+.dsh-invest-me-about-links svg {
+  flex: none;
+}
+
 .dsh-invest-me-about button:focus-visible,
 .dsh-invest-me-about a:focus-visible {
   outline: 2px solid var(--me-accent);
@@ -577,6 +663,10 @@ export const ME_CSS = `
 }
 
 @container (max-width: 440px) {
+  .dsh-invest-me-coast-birds {
+    transform: translate(36px, -8px);
+  }
+
   .dsh-invest-me-about-update {
     padding: 0 12px;
   }
@@ -600,6 +690,10 @@ export const ME_CSS = `
 }
 
 @media (hover: hover) {
+  .dsh-invest-me-about-links a:hover svg:last-child {
+    transform: translate(1px, -1px);
+  }
+
   .dsh-invest-me-link:hover {
     text-decoration: underline;
     text-underline-offset: 3px;
