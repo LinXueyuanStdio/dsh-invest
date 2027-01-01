@@ -4,8 +4,34 @@
  * 行为轨迹：种一条 paper 执行会话 → 打开会话 → 看页签顺序 → 量 dock 的左右
  * 留白与投影 → 把涨跌配色切到绿涨红跌，底部收益数字跟着变绿。
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openSeededExecutorSession, openTrading, seedJsonlSession, unique } from '../../support/trading.ts';
+
+async function expectTabUnderline(shell: Locator): Promise<void> {
+  const active = shell.locator('[data-view-tab][aria-selected="true"]');
+  const line = await active.evaluate((tab) => {
+    const scroll = tab.closest('.dsh-invest-executor-session-tabs-scroll');
+    const header = tab.closest('[data-session-header]');
+    if (!scroll || !header) throw new Error('session tab strip missing');
+    const style = getComputedStyle(tab, '::after');
+    const bottom = tab.getBoundingClientRect().bottom - parseFloat(style.bottom);
+    const label = document.createRange();
+    label.selectNodeContents(tab);
+    return {
+      // 只读伪元素的 height 会漏掉被横向滚动容器裁掉的那一半。
+      visibleHeight: parseFloat(style.height) - Math.max(0, bottom - scroll.getBoundingClientRect().bottom),
+      divider: getComputedStyle(header).borderBottomWidth,
+      overlap: bottom - header.getBoundingClientRect().bottom + parseFloat(getComputedStyle(header).borderBottomWidth),
+      widthDelta: parseFloat(style.width) - label.getBoundingClientRect().width,
+      matchesText: style.backgroundColor === getComputedStyle(tab).color,
+    };
+  });
+  expect(line.visibleHeight).toBe(2);
+  expect(line.divider).toBe('0.5px');
+  expect(line.overlap).toBeCloseTo(1);
+  expect(Math.abs(line.widthDelta)).toBeLessThan(1);
+  expect(line.matchesText).toBe(true);
+}
 
 /**
  * 给只读快照补一个有盈亏的组合，底部统计行才有正收益可量颜色。
@@ -52,6 +78,9 @@ async function mockPositivePnlView(page: Page): Promise<void> {
   });
 }
 
+// 只模拟页面 DPR 时 Chromium 仍按宿主屏幕取整边框，浏览器也要用 2 倍缩放。
+test.use({ deviceScaleFactor: 2, launchOptions: { args: ['--force-device-scale-factor=2'] } });
+
 test.describe('US-EXEC-TABS-DOCK 页签顺序、dock 留白阴影与底部收益配色', () => {
   test('交易详情排第一，dock 左右留白与柔和投影对齐宿主 InputBar，收益色跟涨跌配色', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
@@ -68,6 +97,7 @@ test.describe('US-EXEC-TABS-DOCK 页签顺序、dock 留白阴影与底部收益
       nodes.map((node) => node.getAttribute('data-view-tab')));
     expect(tabIds).toEqual(['trade', 'strategy', 'chat', 'trajectory', 'executor-context:actions', 'history', 'fills']);
     await expect(shell.locator('[data-view-tab="trade"]')).toHaveAttribute('aria-selected', 'true');
+    await expectTabUnderline(shell);
 
     // dock 的左右留白读同一个 side gap（与宿主 InputBar 的 side clearance 同源），
     // 描边与柔和投影走 elevation，不再叠 1px border。
@@ -139,5 +169,8 @@ test.describe('US-EXEC-TABS-DOCK 页签顺序、dock 留白阴影与底部收益
     expect(narrow.right).toBeGreaterThanOrEqual(narrow.gap - 1);
     expect(narrow.viewportOverflow).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath('exec-tabs-dock-look-narrow.png'), fullPage: true });
+    await shell.locator('[data-view-tab="history"]').click();
+    await expect(shell.locator('[data-view-tab="history"]')).toHaveAttribute('aria-selected', 'true');
+    await expectTabUnderline(shell);
   });
 });
