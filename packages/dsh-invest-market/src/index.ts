@@ -12,6 +12,8 @@
 import type { InvestReadsService, InvestScheduleService, InvestSeam, SceneDeclaration } from 'dsh-invest';
 import { dailyDataset } from './host/derivatives.ts';
 import { DAILY } from './shared/derivatives.ts';
+import { returnsDataset } from './host/world-returns.ts';
+import { crossBorderDataset } from './host/cross-border.ts';
 import { registerGlobal } from './host/global.ts';
 import { flowDataset } from './host/etf-dataset.ts';
 import { FLOW_SCENE, FLOW_SOURCE } from './shared/etf-flow.ts';
@@ -154,6 +156,24 @@ export function apply(ctx: HostCtx): void {
       stop?.();
       scheduler = undefined;
     };
+  });
+  ctx.inject(['invest', 'investReads'], (injected) => {
+    const invest = injected.get('invest') as InvestSeam | undefined;
+    const reads = injected.get('investReads') as InvestReadsService | undefined;
+    if (!invest?.provideDataset || !invest.provideSceneBinding || !reads?.dataset || !reads.hasDataset) return;
+    const cleanup: (() => void)[] = [];
+    for (const dataset of [crossBorderDataset(reads, name), returnsDataset(reads, name)]) {
+      let remove: (() => void) | undefined;
+      try {
+        remove = invest.provideDataset(dataset);
+        const unbind = invest.provideSceneBinding({ scene: dataset.id, source: dataset.id, sceneVersion: 1, plugin: name });
+        cleanup.push(() => { unbind(); remove?.(); });
+      } catch (error) {
+        remove?.();
+        log.warn(`全球行情注册失败：${describeError(error)}`);
+      }
+    }
+    return () => cleanup.forEach(dispose => dispose());
   });
   ctx.inject(['invest', 'investReads'], (injected) => {
     const invest = injected.get('invest') as InvestSeam | undefined;

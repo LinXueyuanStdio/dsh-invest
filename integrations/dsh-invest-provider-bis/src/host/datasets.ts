@@ -14,6 +14,7 @@
  * @module dsh-invest-provider-bis/host/datasets
  */
 
+import { crc32, inflateRawSync } from 'node:zlib';
 import type { DatasetProvider, EgressPort, LocalizedText } from 'dsh-invest';
 import {
   AREA_DEFAULT,
@@ -416,3 +417,57 @@ export function bisDatasets(
 ): readonly DatasetProvider[] {
   return SPECS.map((spec) => providerOf(spec, options));
 }
+
+// BIS 批量档只有一个宽表。带 data descriptor 的本地头没有长度，取中央目录。
+function policyCsv(bytes: Uint8Array): string {
+  const zip = Buffer.from(bytes);
+  const invalid = new DatasetError('upstream-error', 'Invalid BIS policy archive');
+  if (zip.length < 98 || zip.readUInt32LE(0) !== 0x04034b50 || zip.readUInt16LE(8) !== 8
+    || zip.readUInt32LE(zip.length - 22) !== 0x06054b50) throw invalid;
+  const dir = zip.readUInt32LE(zip.length - 6);
+  if (dir + 46 > zip.length || zip.readUInt32LE(dir) !== 0x02014b50) throw invalid;
+  const nameEnd = 30 + zip.readUInt16LE(26);
+  const start = nameEnd + zip.readUInt16LE(28);
+  const end = start + zip.readUInt32LE(dir + 20);
+  if (end > dir || zip.toString('utf8', 30, nameEnd) !== 'WS_CBPOL_csv_col.csv') throw invalid;
+  const csv = inflateRawSync(zip.subarray(start, end), { maxOutputLength: 12 << 20 });
+  if (csv.length !== zip.readUInt32LE(dir + 24) || crc32(csv) !== zip.readUInt32LE(dir + 16)) throw invalid;
+  return csv.toString('utf8');
+}
+
+export function policyRates(text: string) {
+  const [header, ...series] = csvRows(text.replace(/^\uFEFF/, ''));
+  if (!header || header[0] !== 'FREQ' || header[2] !== 'REF_AREA') return [];
+  const dates = header.flatMap((date, i) => /^\d{4}-\d{2}-\d{2}$/.test(date) ? [{ date, i }] : [])
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return ['US', 'XM', 'CN', 'JP', 'GB'].flatMap(area => {
+    const row = series.find(r => r[0] === 'D' && r[2] === area);
+    if (!row) return [];
+    let last: { date: string; rate: number } | undefined;
+    let changed: string | undefined;
+    for (const { date, i } of dates) {
+      const rate = observationOf(row[i]);
+      if (rate == null) continue;
+      last ??= { date, rate };
+      if (rate !== last.rate) return [{ area, ...last, changed, previous: rate }];
+      changed = date;
+    }
+    return last ? [{ area, ...last }] : [];
+  });
+}
+
+export const policyBoard: DatasetProvider = {
+  id: 'bis:policy-board',
+  title: { zh: '主要央行政策利率', en: 'Central bank policy rates' },
+  description: { zh: 'BIS 日频政策利率和最近一次变动', en: 'Daily BIS policy rates and last changes' },
+  minIntervalMs: DAILY_INTERVAL_MS, cacheTtlMs: DAILY_INTERVAL_MS,
+  async read({ port }) {
+    const response = await port.fetchJson('https://data.bis.org/static/bulk/WS_CBPOL_csv_col.zip',
+      { binary: true, headers: { 'user-agent': USER_AGENT, accept: 'application/zip' }, timeoutMs: 20000 });
+    if (response.status === 429) throw new DatasetError('rate-limited', 'BIS HTTP 429');
+    if (response.status !== 200 || !response.bytes) throw new DatasetError('upstream-error', 'BIS HTTP ' + response.status);
+    const rows = policyRates(policyCsv(response.bytes));
+    if (!rows.length) throw new DatasetError('upstream-error', 'No daily BIS policy rates');
+    return { rows };
+  },
+};

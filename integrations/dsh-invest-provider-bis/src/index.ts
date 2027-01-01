@@ -8,7 +8,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
-import { bisDatasets } from './host/datasets.ts';
+import { bisDatasets, policyBoard } from './host/datasets.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = 'dsh-invest-provider-bis';
@@ -22,6 +22,6 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
-    bisDatasets().map((provider) => ({ ...provider, plugin: name })),
+    [...bisDatasets(), policyBoard].map((provider) => ({ ...provider, plugin: name })),
   ), 'bis:datasets');
 }

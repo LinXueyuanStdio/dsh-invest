@@ -66,7 +66,7 @@ describe('SettingsDialog', () => {
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain(DICT_EN['settings.title']);
     expect(panel?.textContent).toContain(DICT_EN['settings.hint']);
-    expect(panel?.querySelectorAll('[data-settings-row]')).toHaveLength(13);
+    expect(panel?.querySelectorAll('[data-settings-row]')).toHaveLength(23);
     expect(panel?.textContent).toContain(DICT_EN['heat.world']);
     expect(panel?.textContent).toContain(DICT_EN['section.globalIndices']);
     expect(panel?.textContent).toContain(DICT_EN['section.crossAsset']);

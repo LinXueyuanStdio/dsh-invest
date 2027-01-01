@@ -16,6 +16,7 @@
  * @module dsh-invest-market/client/styles
  */
 
+import { GLOBAL_CSS } from './global/styles.ts';
 import { SIGNAL_CSS } from './signal-styles.ts';
 import { FUTURES_CSS } from './futures-styles.ts';
 import { BOARD_CSS } from './board-styles.ts';
@@ -61,8 +62,7 @@ export const MARKET_CSS = `
 .dsh-invest-market-world-tenors button[aria-pressed=true] { background: var(--market-hover); color: var(--market-accent); }
 .dsh-invest-market-world-row.is-clickable:focus-visible,
 .dsh-invest-market-world-tenors button:focus-visible { outline: 2px solid var(--market-accent); }
-.dsh-invest-market-world-row + .dsh-invest-market-world-row,
-.dsh-invest-market-world-events > div + div { border-top: 1px solid var(--market-border); }
+.dsh-invest-market-world-row + .dsh-invest-market-world-row { border-top: 1px solid var(--market-border); }
 .dsh-invest-market-world-row > :last-child { text-align: end; min-width: 56px; }
 .dsh-invest-market-world-row > :last-child:empty { display: none; }
 .dsh-invest-market-world-row > strong { text-align: end; }
@@ -164,15 +164,7 @@ export const MARKET_CSS = `
 }
 .dsh-invest-market-world-tenors strong { display: block; color: var(--market-text); }
 .dsh-invest-market-world-curve { display: block; color: var(--market-accent); width: 100%; }
-.dsh-invest-market-world-events { max-height: 320px; overflow: auto; }
-.dsh-invest-market-world-events > div {
-  display: flex;
-  gap: 12px;
-  padding-block: 10px;
-  line-height: 1.6;
-}
-.dsh-invest-market-world-events time { color: var(--market-text-soft); }
-
+${GLOBAL_CSS}
 ${ETF_FLOW_CSS}
 /*
  * 变量声明单独一块，并挂在**所有**可能出现的顶层面上：

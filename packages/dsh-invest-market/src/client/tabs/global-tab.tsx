@@ -1,5 +1,6 @@
 /** 全球行情。共享同一份快照的卡片仅在全部关闭后退订。 */
 
+import { Insights } from '../global/insights.tsx';
 import { GLOBAL, type Curve, type Hours, type Fixing, type MacroEvent, type Point } from '../../shared/global-scenes.ts';
 import type { YieldPayload } from '../../shared/yields.ts';
 import { SCENE_CRYPTO_TOP } from '../../shared/scenes.ts';
@@ -53,7 +54,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
 
   const copy = { t, locale };
   const enabled = prefs.enabled;
-  const world = worldBoard(useWorldIndices(props, enabled('global.indices') || enabled('global.heat')));
+  const world = worldBoard(useWorldIndices(props, enabled('global.indices') || enabled('global.heat') || enabled('global.rank')));
   const contractsOn = enabled('global.futures') || enabled('global.commodities');
   const baseFutures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: contractsOn });
   const asia = useDataset<OverseasPayload>(data, GLOBAL.asia, undefined, nonce, { enabled: contractsOn });
@@ -67,8 +68,8 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
   const fx = useDataset<OverseasPayload>(data, GLOBAL.fx, undefined, nonce, { enabled: enabled('global.cny') || enabled('global.fx') });
   const fixing = useDataset<Fixing>(data, GLOBAL.fixing, undefined, nonce, { enabled: enabled('global.cny') });
   const bonds = { enabled: enabled('global.bonds') };
-  const us = useDataset<Curve>(data, GLOBAL.curve, undefined, nonce, { enabled: bonds.enabled || enabled('global.curve') });
-  const china = useDataset<YieldPayload>(data, 'market:yield-curves', { curve: 'all' }, nonce, bonds);
+  const us = useDataset<Curve>(data, GLOBAL.curve, undefined, nonce, { enabled: bonds.enabled || enabled('global.curve') || enabled('global.liquidity') });
+  const china = useDataset<YieldPayload>(data, 'market:yield-curves', { curve: 'all' }, nonce, { enabled: bonds.enabled || enabled('global.liquidity') });
   const euro = useDataset<Point[]>(data, GLOBAL.euro, undefined, nonce, bonds);
   const crypto = { enabled: enabled('global.crypto') };
   const stats = useDataset<GlobalStatsPayload>(data, SCENE_CRYPTO_GLOBAL, undefined, nonce, crypto);
@@ -99,7 +100,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
       ) : null}
 
       <ModuleGrid columns={5}>
-        <ModuleTile prefs={prefs} id="global.cross-asset" full>
+        <ModuleTile prefs={prefs} id="global.cross-asset" visibleOnly full>
           <Section kind="cross-asset" title={t('section.crossAsset')}>
             <CrossAssetStrip data={data} nonce={nonce} localeSource={localeSource} onOpenInstrument={open} />
           </Section>
@@ -237,9 +238,10 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
             <Metric {...cryptoOverview} label={t('crypto.stats.dominance')} value={value.btcDominancePct.toFixed(1) + '%'} />
           </>}</Part>
         </>)}
+        <Insights page={props} prefs={prefs} {...copy} world={world} china={china} us={us} />
         {card('events', <Part {...copy} state={events}>{value => <Events events={value.rows} t={t} />}</Part>)}
 
-        <ModuleTile prefs={prefs} id="global.movers" full>
+        <ModuleTile prefs={prefs} id="global.movers" visibleOnly full>
           <ModuleGrid columns={2}>
             <ModuleTile id="global.us-movers" scenes={[SCENE_US_MOVERS]}>
               <OverseasMoversBoard

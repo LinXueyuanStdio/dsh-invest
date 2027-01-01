@@ -775,7 +775,7 @@ it('ETF 份额按万份返回，行情日期与前一日净值独立，拒绝把
   });
 });
 
-it.each(['sz159915', 'sh000001'])('历史日线 %s 区分空表和全坏行', async symbol => {
+it.each(['sz159915', 'sh000001', 'sh000300', 'hkHSTECH'])('历史日线 %s 区分空表和全坏行', async symbol => {
   const daily = (day: unknown[]) => fakePort(() => ({ body: { code: 0, data: { [symbol]: { day } } } })).port;
   const provider = providerOf('tencent:etf-history');
   await expect(read(provider, { symbol }, daily([]))).resolves.toMatchObject({ rows: [] });

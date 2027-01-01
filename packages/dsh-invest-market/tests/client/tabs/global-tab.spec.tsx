@@ -121,6 +121,57 @@ function mountGlobal(options: {
 }
 
 describe('GlobalTab', () => {
+  it('分析卡复用订阅，排序与详情使用相应的周期和标的', async () => {
+    const data = framesData({
+      'market:world-indices': worldFrame(),
+      'market:world-returns': { rows: [
+        { id: 'hsi', price: 22222, date: '2026-12-30', day: 2, week: 3 },
+        { id: 'sp500', price: 6500, date: '2026-12-30', day: 1, week: 5 },
+        { id: 'btc', price: 60000, date: '2026-12-30', day: 7, week: 8 },
+      ] },
+      'market:us-quotes': { quotes: [{ id: 'baba', price: 99, changePct: 2 }] },
+      'market:cross-border': { rows: [{ code: '513100', date: '2026-12-30', nav: 2, flow: -0.1 }] },
+      'instrument:constituent-quotes': { quotes: [{ symbol: 'sh513100', price: 2.1, changePct: 2, marketTime: '2026-12-31 15:00:00' }] },
+    });
+    const open = vi.fn();
+    mounted = mountGlobal({ data: data.api, onOpenInstrument: open });
+    await flush(() => {});
+    const card = (key: string) => mounted!.query('[data-module-slot="global.' + key + '"]')!;
+    for (const id of ['world-returns', 'us-quotes', 'cross-border']) expect(data.callsOf('market:' + id)).toBe(1);
+    await flush(() => card('rank').querySelectorAll('button')[1]!.click());
+    const top = () => card('rank').querySelector<HTMLButtonElement>('.dsh-invest-market-world-row')!;
+    expect(top().textContent).toContain('5.00%');
+    await flush(() => top().click());
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ price: 6500, changePct: 1 }));
+    await flush(() => card('rank').querySelector<HTMLButtonElement>('button[title="Reverse order"]')!.click());
+    expect(top().textContent).toContain('3.00%');
+    await flush(() => card('chinaStocks').querySelector('button')!.click());
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ ticker: 'BABA' }));
+    expect(card('etfs').textContent).toContain('+5.00%');
+    await flush(() => card('etfs').querySelector<HTMLButtonElement>('button.is-fund[title*="Nasdaq"]')!.click());
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ ticker: 'sh513100', template: 'market:etf' }));
+  });
+
+  it('日历按北京时间过滤，定时行保留预期和公布值，重要事件可筛选和展开', async () => {
+    const date = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    const data = framesData({ 'calendar:macro': { rows: [
+      { date, event: 'Holiday', country: 'HK' },
+      { date, time: '09:00', country: 'CN', importance: 4, event: 'CPI', previous: '1%', forecast: '2%', actual: '3%' },
+    ] } });
+    mounted = mountGlobal({ data: data.api });
+    await flush(() => {});
+    const list = () => mounted!.queryAll('.dsh-invest-market-agenda-row');
+    expect(list()[0]!.textContent).toContain('09:00');
+    expect(list()[0]!.textContent).toContain('Forecast 2%');
+    expect(list()[0]!.textContent).toContain('Actual 3%');
+    expect(list()[1]!.textContent).toContain('All day');
+    await flush(() => (mounted!.queryAll('.dsh-invest-market-agenda .dsh-invest-market-filters button')[1] as HTMLElement).click());
+    expect(list()).toHaveLength(1);
+    await flush(() => (list()[0] as HTMLElement).click());
+    expect(list()[0]!.getAttribute('aria-expanded')).toBe('true');
+    expect(list()[0]!.textContent).toContain('Impact 4');
+  });
+
   it('全球八卡按数据语义显示，跨卡共享一次订阅', async () => {
     const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     const quote = (id: string, price: number) => ({ id, price, change: 0.1, changePct: 1 });

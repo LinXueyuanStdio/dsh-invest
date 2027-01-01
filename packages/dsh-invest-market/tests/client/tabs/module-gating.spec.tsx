@@ -87,8 +87,8 @@ describe('模块开关 = 不订阅', () => {
     for (const id of ['world-fx', 'us-curve', 'world-extra', 'world-contracts', 'regional-indices', 'russell-future', 'asia-futures']) {
       expect(fake.liveOf('market:' + id)).toBe(1);
     }
-    await flush(() => disable('events', 'fx', 'cny', 'curve', 'bonds', 'heat', 'indices', 'commodities', 'futures'));
-    for (const id of ['world-fx', 'us-curve', 'world-extra', 'world-contracts', 'regional-indices', 'russell-future', 'asia-futures', 'futures']) {
+    await flush(() => disable('events', 'fx', 'cny', 'curve', 'bonds', 'heat', 'indices', 'commodities', 'futures', 'rank', 'liquidity', 'compare', 'risk', 'tech', 'chinaStocks'));
+    for (const id of ['world-fx', 'us-curve', 'world-extra', 'world-contracts', 'regional-indices', 'russell-future', 'asia-futures', 'futures', 'world-returns', 'us-quotes', 'us-overnight', 'shibor']) {
       expect(fake.liveOf('market:' + id)).toBe(0);
     }
   });

@@ -1,4 +1,5 @@
-import { useRef, type ReactNode } from 'react';
+import { MarketVisibilityContext, useElementVisible } from '../visibility.ts';
+import { useContext, useRef, type ReactNode } from 'react';
 import { useMasonrySpan } from 'dsh-invest-ui-primitives';
 import { CARD_SCENES, type CardId } from '../card-scenes.ts';
 import type { ModulePrefsView } from '../module-prefs.ts';
@@ -18,6 +19,7 @@ export function ModuleGrid({ children, columns = 6 }: {
 
 type TileProps = {
   readonly children: ReactNode;
+  readonly visibleOnly?: boolean;
   readonly wide?: boolean;
   readonly full?: boolean;
   readonly hidden?: boolean;
@@ -28,6 +30,13 @@ type TileProps = {
   | { readonly id: CardId; readonly prefs: ModulePrefsView; readonly scenes?: never }
   | { readonly id: string; readonly prefs?: never; readonly scenes: readonly string[] }
 );
+
+// 观察卡片外壳。只暂停子树订阅，不卸载内容或丢掉用户已选择的周期。
+function VisibleCard({ root, children }: { root: { current: Element | null }; children: ReactNode }) {
+  const active = useContext(MarketVisibilityContext);
+  const visible = useElementVisible(root, true);
+  return <MarketVisibilityContext.Provider value={active && visible}>{children}</MarketVisibilityContext.Provider>;
+}
 
 /** 隐藏配置项卸载子树，临时筛选只隐藏，保留排序和搜索词。 */
 export function ModuleTile(props: TileProps): ReactNode {
@@ -53,7 +62,7 @@ export function ModuleTile(props: TileProps): ReactNode {
         '--market-rows': span,
       } as React.CSSProperties}
     >
-      {props.children}
+      {props.visibleOnly ? <VisibleCard root={ref}>{props.children}</VisibleCard> : props.children}
     </div>
   );
 }

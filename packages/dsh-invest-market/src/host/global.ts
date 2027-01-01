@@ -14,6 +14,18 @@ function subset(scene: string, source: string, ids: string[]): SceneBinding {
 }
 
 const bindings: SceneBinding[] = [
+  { scene: GLOBAL.official, source: 'cnindex:index-valuation', sceneVersion: 1 },
+  { scene: GLOBAL.policy, source: 'bis:policy-board', sceneVersion: 1 },
+  { scene: GLOBAL.shibor, source: 'chinamoney:shibor', sceneVersion: 1 },
+  { scene: GLOBAL.overnight, source: 'fed:sofr', sceneVersion: 1,
+    adapt: data => isRecord(data) && Array.isArray(data.readings) ? data.readings[0]?.points : undefined },
+  { scene: GLOBAL.positions, source: 'cftc:cot', sceneVersion: 1, adapt(data) {
+    if (!isRecord(data) || !Array.isArray(data.markets)) return;
+    const market = data.markets.find(item => isRecord(item) && item.code === '088691');
+    if (!Array.isArray(market?.categories)) return;
+    const net = market.categories.find((row: unknown) => isRecord(row) && row.category === 'non-commercial');
+    return net && { date: data.date, ...net };
+  } },
   subset(GLOBAL.asia, 'sina:futures', ['a50', 'hsiF', 'nkF', 'if', 'ic', 'ih', 'im', 'i']),
   subset(GLOBAL.regional, 'yahoo:world-extra', REGIONAL_INDICES),
   subset(GLOBAL.russell, 'yahoo:world-contracts', ['rty']),

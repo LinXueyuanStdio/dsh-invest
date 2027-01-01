@@ -1099,13 +1099,14 @@ const etfHistory: DatasetProvider = {
   id: 'tencent:etf-history',
   title: { zh: '深市 ETF 历史成交与对照指数', en: 'Shenzhen ETF turnover and benchmark history' },
   minIntervalMs: 3600000, cacheTtlMs: 3600000, classifyError: classifyDatasetError,
-  params: { symbol: { type: 'string', description: 'sz15xxxx / sh000001 / sz399006' } },
+  params: { symbol: { type: 'string', description: 'sz15xxxx / sh000001 / sz399006 / sh000300 / hkHSTECH' } },
   async read({ port, params }) {
     const { symbol } = params;
-    if (typeof symbol !== 'string' || !/^(sz15\d{4}|sh000001|sz399006)$/.test(symbol)) {
+    if (typeof symbol !== 'string' || !/^(sz15\d{4}|sh000001|sz399006|sh000300|hkHSTECH)$/.test(symbol)) {
       throw new DatasetError('bad-args', '需要深市 ETF 或对照指数。');
     }
-    const body = await readDailyBody(port, symbol, 1500, 'ETF 历史成交');
+    const benchmark = symbol === 'sh000300' || symbol === 'hkHSTECH';
+    const body = await readDailyBody(port, symbol, benchmark ? 360 : 1500, 'ETF 历史成交', benchmark ? 'qfq' : '');
     const node = recordOf(recordOf(recordOf(body)?.data)?.[symbol]);
     if (!Array.isArray(node?.day)) throw new DatasetError('upstream-error', '缺少 ETF 日线。');
     const rows = [];

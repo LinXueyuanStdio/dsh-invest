@@ -34,7 +34,7 @@ import {
   SCENE_ETF_RANKING,
   SCENE_CONVERTIBLE_RANKING,
 } from '../shared/board-scenes.ts';
-import { SCENE_FUND_PROFILE, SCENE_FUND_NET_VALUE } from '../shared/instrument-scenes.ts';
+import { SCENE_CONSTITUENT_QUOTES, SCENE_FUND_PROFILE, SCENE_FUND_NET_VALUE } from '../shared/instrument-scenes.ts';
 import {
   SCENE_CRYPTO_LIQUIDATION_RANK,
   SCENE_CRYPTO_EXCHANGE_RANK,
@@ -61,6 +61,16 @@ export const CARD_SCENES = {
   'global.curve': [GLOBAL.curve],
   'global.commodities': [SCENE_FUTURES, GLOBAL.asia, GLOBAL.contracts],
   'global.crypto': [SCENE_CRYPTO_GLOBAL, SCENE_CRYPTO_TOP],
+  'global.rank': [SCENE_WORLD_INDICES, GLOBAL.indices, GLOBAL.regional, SCENE_HK_QUOTES, GLOBAL.returns],
+  'global.compare': [GLOBAL.returns],
+  'global.risk': [GLOBAL.returns],
+  'global.policy': [GLOBAL.policy],
+  'global.liquidity': [GLOBAL.overnight, GLOBAL.shibor, GLOBAL.curve, 'market:yield-curves'],
+  'global.tech': [SCENE_US_QUOTES],
+  'global.chinaStocks': [SCENE_US_QUOTES],
+  'global.valuation': [SCENE_INDEX_VALUATION, GLOBAL.official],
+  'global.etfs': [SCENE_CONSTITUENT_QUOTES, GLOBAL.funds],
+  'global.flows': [GLOBAL.funds, GLOBAL.positions],
   'global.events': [GLOBAL.events],
   'global.movers': [SCENE_US_MOVERS, SCENE_HK_MOVERS],
   'a-share.indices': [SCENE_A_SHARE_INDICES, SCENE_INTRADAY_TRENDS, CLOSES.index],

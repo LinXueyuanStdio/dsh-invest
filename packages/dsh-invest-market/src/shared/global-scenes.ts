@@ -6,6 +6,9 @@ import { scenePath } from './scene-title.ts';
 // 这两组在普通板切到只覆盖部分标的的源时仍需独立供数。
 export const REGIONAL_INDICES = ['taiex', 'nifty', 'mib', 'smi', 'rut', 'tsx', 'tasi'];
 export const GLOBAL = {
+  funds: 'market:cross-border', official: 'market:csi-valuation',
+  returns: 'market:world-returns', policy: 'market:policy-rates', overnight: 'market:us-overnight',
+  shibor: 'market:shibor', positions: 'market:gold-positions',
   asia: 'market:asia-futures', regional: 'market:regional-indices', russell: 'market:russell-future',
   indices: 'market:world-extra', fx: 'market:world-fx', contracts: 'market:world-contracts',
   curve: 'market:us-curve', euro: 'market:euro-yield', fixing: 'market:cny-fixing',
@@ -38,7 +41,52 @@ function scene(id: string, zh: string, en: string, validate: SceneDeclaration['v
     ...(order ? { order, budgetMs: 12000 } : {}) };
 }
 
+export const CROSS_BORDER: Record<string, string> = {
+  '513100': 'ndx', '513500': 'sp500', '513520': 'nikkei', '513030': 'dax', '513080': 'cac',
+};
+export interface CrossBoard {
+  rows: CrossFund[];
+  basket?: { date: string; since: string; weights: { code: string; pct: number; delta: number }[] };
+}
+export interface CrossFund { code: string; date: string; nav: number; since?: string; flow?: number }
+export type Period = 'day' | 'week' | 'month' | 'ytd';
+export type Performance = { id: string; date: string; price: number } & Partial<Record<Period, number>>;
+export interface Policy { area: string; date: string; changed?: string; rate: number; previous?: number }
+export interface Shibor { date: string; rows: { term: string; ratePct: number; changeBp?: number }[] }
+export interface Positions { date: string; long: number; short: number; changeLong?: number; changeShort?: number }
+
+function optional(value: unknown) { return value === undefined || isNumber(value); }
+function dated(data: unknown): data is Record<string, unknown> {
+  return isRecord(data) && isText(data.date);
+}
+
 export const GLOBAL_SCENES = [
+  scene(GLOBAL.official, '中证官方市盈率', 'Official CSI PE', data =>
+    isRecord(data) && isText(data.index) && isText(data.asOf) && optional(data.peTotal) && optional(data.peCalculation)
+      && (isNumber(data.peTotal) || isNumber(data.peCalculation)) || 'Invalid CSI valuation'),
+  scene(GLOBAL.funds, '跨境 ETF 净值与申赎', 'Cross-border NAV and flows', data =>
+    isRecord(data) && Array.isArray(data.rows) && data.rows.length > 0 && data.rows.every(row =>
+      dated(row) && isText(row.code) && isNumber(row.nav) && row.nav > 0
+      && (row.flow === undefined || isNumber(row.flow) && isText(row.since)))
+      && (data.basket === undefined || dated(data.basket) && isText(data.basket.since)
+        && Array.isArray(data.basket.weights) && data.basket.weights.length === Object.keys(CROSS_BORDER).length
+        && data.basket.weights.every(row => isRecord(row) && isText(row.code) && isNumber(row.pct) && isNumber(row.delta)))
+      || 'Invalid NAV'),
+  scene(GLOBAL.returns, '跨市场价格表现', 'World price returns', data =>
+    isRecord(data) && Array.isArray(data.rows) && data.rows.length > 0 && data.rows.every(row =>
+      dated(row) && isText(row.id) && isNumber(row.price) && isNumber(row.day)
+      && [row.week, row.month, row.ytd].every(optional)) || 'Invalid returns'),
+  scene(GLOBAL.policy, '全球央行利率', 'Policy rates', data =>
+    isRecord(data) && Array.isArray(data.rows) && data.rows.length > 0 && data.rows.every(row =>
+      dated(row) && isText(row.area) && isNumber(row.rate) && optional(row.previous)
+      && (row.changed === undefined || isText(row.changed))) || 'Invalid policy rates'),
+  scene(GLOBAL.overnight, '美元隔夜利率', 'USD overnight rates', data => points(data) || 'Invalid overnight rates'),
+  scene(GLOBAL.shibor, '上海银行间同业拆放利率', 'Shibor', data =>
+    dated(data) && Array.isArray(data.rows) && data.rows.every(row =>
+      isRecord(row) && isText(row.term) && isNumber(row.ratePct) && optional(row.changeBp)) || 'Invalid Shibor'),
+  scene(GLOBAL.positions, '黄金非商业持仓', 'Gold non-commercial positions', data =>
+    dated(data) && isNumber(data.long) && isNumber(data.short) && optional(data.changeLong)
+      && optional(data.changeShort) || 'Invalid gold positions'),
   scene(GLOBAL.asia, '亚太期货补充', 'Asia-Pacific futures', validateOverseasPayload),
   scene(GLOBAL.regional, '区域股指补充', 'Regional indices', validateOverseasPayload),
   scene(GLOBAL.russell, '罗素 2000 期货', 'Russell 2000 futures', validateOverseasPayload),

@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ZONES, type Curve, type Hours, type MacroEvent, type Point } from '../../../shared/global-scenes.ts';
+import { Calendar } from '../../global/calendar.tsx';
 import { marketClock } from '../../world-clock.ts';
 import { formatPct, formatPrice, toneOf } from '../../format.ts';
-import { fxTargetOf, futuresInstrumentOf } from '../../instrument-link.ts';
+import { fxTargetOf, futuresInstrumentOf, usStockInstrumentOf } from '../../instrument-link.ts';
 import type { MarketTabProps } from '../../types.ts';
 import type { Translate } from '../../i18n.ts';
 import type { OverseasPayload } from '../../market-data.ts';
@@ -40,13 +41,13 @@ export function Metric({ label, value, detail, change, onClick, title }: {
     : <div className="dsh-invest-market-world-row" title={title}>{content}</div>;
 }
 
-export function Quotes({ data, names, locale, t, fx, open }: Copy & {
-  data: OverseasPayload; names: Record<string, string>; fx?: boolean; open: MarketTabProps['onOpenInstrument'];
+export function Quotes({ data, names, locale, t, fx, stock, open }: Copy & {
+  data: OverseasPayload; names: Record<string, string>; fx?: boolean; stock?: boolean; open: MarketTabProps['onOpenInstrument'];
 }) {
   const price = (n: number | null) => n == null ? '—' : fx ? n.toFixed(4) : formatPrice(n, locale);
   return <>{Object.entries(names).map(([id, label]) => {
     const q = data.quotes.find(item => item.id === id);
-    const target = fx ? fxTargetOf(label) : { ...futuresInstrumentOf(id), template: 'market:index' };
+    const target = fx ? fxTargetOf(label) : { ...(stock ? usStockInstrumentOf(id)! : futuresInstrumentOf(id)), template: 'market:index' };
     const title = q && [t('quote.ohlc', {
       open: price(q.open), high: price(q.high), low: price(q.low), prevClose: price(q.previousClose),
     }), q.marketTime].filter(Boolean).join(' · ');
@@ -162,17 +163,5 @@ export function Clocks({ clocks, t }: { clocks: Hours[]; t: Translate }) {
 }
 
 export function Events({ events, t }: { events: MacroEvent[]; t: Translate }) {
-  const now = useMinute();
-  const today = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
-  const items = events.filter(row => row.date === today).sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
-  return <div className="dsh-invest-market-world-events">
-    <small>{today} · {t('world.beijing')}</small>
-    {!items.length && <p>{t('world.noEvents')}</p>}
-    {items.map((row, i) => <div key={i}>
-      <time>{row.time ?? '—'}</time>
-      <div><strong>{row.country} {row.event}</strong>
-        {(row.previous || row.forecast || row.actual) && <small>{t('world.previous')} {row.previous || '—'} · {t('world.forecast')} {row.forecast || '—'} · {t('world.actual')} {row.actual || '—'}</small>}
-      </div>
-    </div>)}
-  </div>;
+  return <Calendar now={useMinute()} events={events} t={t} />;
 }
