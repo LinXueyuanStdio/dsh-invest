@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ZONES, type Curve, type Hours, type MacroEvent, type Point } from '../../../shared/global-scenes.ts';
 import { marketClock } from '../../world-clock.ts';
 import { formatPct, formatPrice, toneOf } from '../../format.ts';
+import { fxTargetOf, futuresInstrumentOf } from '../../instrument-link.ts';
+import type { MarketTabProps } from '../../types.ts';
 import type { Translate } from '../../i18n.ts';
 import type { OverseasPayload } from '../../market-data.ts';
 import { hiddenByConfiguration, type DatasetState } from '../../use-dataset.ts';
@@ -25,21 +27,31 @@ export function Part<T>({ state, t, locale, children, label }: Copy & {
   </>;
 }
 
-export function Metric({ label, value, detail, change }: {
-  label: string; value: string; detail?: string; change?: number;
+export function Metric({ label, value, detail, change, onClick, title }: {
+  label: string; value: string; detail?: string; change?: number; onClick?: (() => void) | undefined; title?: string | undefined;
 }) {
-  return <div className="dsh-invest-market-world-row">
+  const content = <>
     <span>{label}</span><strong>{value}</strong>
     <span className={toneClass(toneOf(change))}>{detail}</span>
-  </div>;
+  </>;
+  return onClick
+    ? <button type="button" className="dsh-invest-market-world-row is-clickable" title={title}
+        aria-description={title} onClick={onClick}>{content}</button>
+    : <div className="dsh-invest-market-world-row" title={title}>{content}</div>;
 }
 
-export function Quotes({ data, names, locale, digits }: {
-  data: OverseasPayload; names: Record<string, string>; locale: string; digits?: number;
+export function Quotes({ data, names, locale, t, fx, open }: Copy & {
+  data: OverseasPayload; names: Record<string, string>; fx?: boolean; open: MarketTabProps['onOpenInstrument'];
 }) {
+  const price = (n: number | null) => n == null ? '—' : fx ? n.toFixed(4) : formatPrice(n, locale);
   return <>{Object.entries(names).map(([id, label]) => {
     const q = data.quotes.find(item => item.id === id);
-    return <Metric key={id} label={label} value={!q ? '—' : digits ? q.price.toFixed(digits) : formatPrice(q.price, locale)}
+    const target = fx ? fxTargetOf(label) : { ...futuresInstrumentOf(id), template: 'market:index' };
+    const title = q && [t('quote.ohlc', {
+      open: price(q.open), high: price(q.high), low: price(q.low), prevClose: price(q.previousClose),
+    }), q.marketTime].filter(Boolean).join(' · ');
+    return <Metric key={id} label={label} value={q ? price(q.price) : '—'} title={title}
+      onClick={open && q ? () => open({ ...target, name: label, price: q.price, changePct: q.changePct }) : undefined}
       change={q?.changePct} detail={q ? formatPct(q.changePct) : '—'} />;
   })}</>;
 }
@@ -48,19 +60,25 @@ function signed(n: number) {
   return (n > 0 ? '+' : '') + n.toFixed(1);
 }
 
-export function Rate({ label, points }: { label: string; points: readonly Point[] }) {
+export function Rate({ label, points, onOpen }: {
+  label: string; points: readonly Point[]; onOpen?: ((price: number) => void) | undefined;
+}) {
   const current = points.at(-1);
   const prev = points.at(-2);
   const delta = current && prev ? (current.value - prev.value) * 100 : undefined;
   return <Metric label={label + (current ? ' · ' + current.date : '')}
+    title={prev && prev.date + ' · ' + prev.value.toFixed(3) + '%'}
+    onClick={current && onOpen ? () => onOpen(current.value) : undefined}
     value={current ? current.value.toFixed(3) + '%' : '—'} change={delta}
     detail={delta === undefined ? '—' : signed(delta) + ' bp'} />;
 }
 
 const tenors = ['3m', '1y', '2y', '5y', '10y', '30y'];
 export function Treasury({ curve, t }: { curve: Curve; t: Translate }) {
+  const [selected, select] = useState<string>();
   const date = curve['10y']?.at(-1)?.date;
   if (!date) return <span>{t('state.emptyHint')}</span>;
+  const series = selected && curve[selected];
   const values = tenors.map(key => curve[key]?.find(point => point.date === date)?.value);
   const spread = values[4] !== undefined && values[2] !== undefined ? (values[4] - values[2]) * 100 : undefined;
   const numbers = values.filter((value): value is number => value !== undefined);
@@ -76,12 +94,16 @@ export function Treasury({ curve, t }: { curve: Curve; t: Translate }) {
         const x = 25 + 50 * i;
         return n === undefined ? null : <g key={i}>
           {prev !== undefined && <line x1={x - 50} y1={y(prev)} x2={x} y2={y(n)} stroke="currentColor" strokeWidth="2" />}
-          <circle cx={x} cy={y(n)} r="3" fill="currentColor" />
+          <circle cx={x} cy={y(n)} r={selected === tenors[i] ? 5 : 3} fill="currentColor" />
         </g>;
       })}
     </svg>
     <div className="dsh-invest-market-world-tenors">{tenors.map((key, i) =>
-      <span key={key}>{key.toUpperCase()}<strong>{values[i] === undefined ? '—' : values[i].toFixed(2) + '%'}</strong></span>)}</div>
+      <button type="button" key={key} disabled={values[i] === undefined} aria-pressed={selected === key}
+        onClick={() => select(selected === key ? undefined : key)}>
+        {key.toUpperCase()}<strong>{values[i] === undefined ? '—' : values[i].toFixed(2) + '%'}</strong>
+      </button>)}</div>
+    {selected && series && series.at(-1)?.date === date && <Rate label={selected.toUpperCase()} points={series} />}
   </>;
 }
 
@@ -109,24 +131,34 @@ const landmarks: Record<typeof ZONES[number], string> = {
 };
 
 export function Clocks({ clocks, t }: { clocks: Hours[]; t: Translate }) {
+  const [city, setCity] = useState<string>();
+  const selected = clocks.find(clock => clock.timezone === city);
   const now = useMinute();
-  return <div className="dsh-invest-market-world-clocks">
-    {ZONES.map(zone => {
-      const hours = clocks.find(item => item.timezone === zone);
-      const { time, open, minutes, paused, breakNext } = marketClock(now, zone, hours);
-      const duration = minutes && t(minutes < 60 ? 'world.minutes' : 'world.duration',
-        { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
-      const next = open ? breakNext ? 'world.pause' : 'world.closes' : paused ? 'world.resumes' : 'world.next';
-      return <div key={zone} data-open={open} data-paused={paused}>
-        <svg aria-hidden="true" viewBox="0 0 55 42" fill="none" stroke="currentColor" strokeWidth="1.3"
-          strokeLinejoin="round" strokeLinecap="round"><path d={landmarks[zone]} /></svg>
-        <span>{t('world.' + zone.split('/')[1])}</span>
-        <time>{time}</time>
-        <span>{open ? t('world.open') : paused ? t('world.paused') : open === false ? t('state.closed') : ''}</span>
-        <small>{duration ? t(next, { duration }) : open === undefined ? t('world.noHours') : '—'}</small>
-      </div>;
-    })}
-  </div>;
+  return <>
+    <div className="dsh-invest-market-world-clocks">
+      {ZONES.map(zone => {
+        const hours = clocks.find(item => item.timezone === zone);
+        const { time, open, minutes, paused, breakNext } = marketClock(now, zone, hours);
+        const duration = minutes && t(minutes < 60 ? 'world.minutes' : 'world.duration',
+          { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+        const next = open ? breakNext ? 'world.pause' : 'world.closes' : paused ? 'world.resumes' : 'world.next';
+        return <button type="button" key={zone} data-open={open} data-paused={paused}
+          title={hours?.sessions.map(s => s.open + '–' + s.close).join(' · ')}
+          disabled={!hours?.sessions.length} aria-expanded={city === zone}
+          onClick={() => setCity(city === zone ? undefined : zone)}>
+          <svg aria-hidden="true" viewBox="0 0 55 42" fill="none" stroke="currentColor" strokeWidth="1.3"
+            strokeLinejoin="round" strokeLinecap="round"><path d={landmarks[zone]} /></svg>
+          <span>{t('world.' + zone.split('/')[1])}</span>
+          <time>{time}</time>
+          <span>{open ? t('world.open') : paused ? t('world.paused') : open === false ? t('state.closed') : ''}</span>
+          <small>{duration ? t(next, { duration }) : open === undefined ? t('world.noHours') : '—'}</small>
+        </button>;
+      })}
+    </div>
+    {selected && <small className="dsh-invest-market-world-sessions">
+      {t('world.' + selected.timezone.split('/')[1])} · {selected.sessions.map(s => s.open + '–' + s.close).join(' / ')} · {selected.timezone}
+    </small>}
+  </>;
 }
 
 export function Events({ events, t }: { events: MacroEvent[]; t: Translate }) {

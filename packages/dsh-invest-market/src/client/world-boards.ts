@@ -15,22 +15,25 @@ export function useWorldIndices(props: Pick<MarketTabProps, 'data' | 'nonce'>, e
   const base = useDataset<OverseasPayload>(props.data, SCENE_WORLD_INDICES, undefined, props.nonce, read);
   const extra = useDataset<OverseasPayload>(props.data, GLOBAL.indices, undefined, props.nonce, read);
   const hk = useDataset<OverseasPayload>(props.data, SCENE_HK_QUOTES, undefined, props.nonce, read);
-  return { base, extra, hk };
+  const regional = useDataset<OverseasPayload>(props.data, GLOBAL.regional, undefined, props.nonce, read);
+  return { base, extra, hk, regional };
 }
 
 export function mergedBoard(...states: DatasetState<OverseasPayload>[]): DatasetState<OverseasPayload> {
   const ready = states.filter(s => s.status === 'ready');
   const first = ready[0];
   if (!first) return states.find(s => s.status === 'loading') ?? states.find(s => s.status === 'error') ?? states[0]!;
+  const quotes = new Map(ready.flatMap(s => s.value.quotes.map(q => [q.id, q] as const)));
+  const missing = new Set(ready.flatMap(s => s.value.unavailable ?? []));
   return {
     status: 'ready', asOf: Math.max(...ready.map(s => s.asOf)),
     cached: ready.some(s => s.cached), stale: states.some(s => s.status === 'error' || s.status === 'ready' && s.stale),
     retry: () => states.forEach(s => s.retry()),
-    value: { quotes: ready.flatMap(s => s.value.quotes), unavailable: ready.flatMap(s => s.value.unavailable) },
+    value: { quotes: [...quotes.values()], unavailable: [...missing].filter(id => !quotes.has(id)) },
   };
 }
 
-export function worldBoard({ base, extra, hk }: ReturnType<typeof useWorldIndices>) {
-  return mergedBoard(base, extra, hk.status === 'ready'
+export function worldBoard({ base, extra, hk, regional }: ReturnType<typeof useWorldIndices>) {
+  return mergedBoard(base, extra, regional, hk.status === 'ready'
     ? { ...hk, value: { ...hk.value, quotes: hk.value.quotes.filter(q => q.id === 'hstech') } } : hk);
 }

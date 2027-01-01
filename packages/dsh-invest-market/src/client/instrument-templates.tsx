@@ -14,6 +14,10 @@ import type {
 import type { LocaleSource } from './i18n.ts';
 import type { MarketTabProps } from './types.ts';
 import { EtfDetailHero } from './components/etf-detail-hero.tsx';
+import { fxIdOf } from './instrument-link.ts';
+import { GLOBAL } from '../shared/global-scenes.ts';
+import { useDataset } from './use-dataset.ts';
+import type { OverseasPayload } from './market-data.ts';
 import { crossAssetOf } from './cross-asset.ts';
 
 /** 价格/涨跌的本地格式化（模板只读 quoteHint）。 */
@@ -31,12 +35,12 @@ function pctText(value: number | undefined): string {
 /** 行情页模板共用的骨架。 */
 function MarketLayout(
   props: InstrumentDetailTemplateProps,
-  options: { readonly chart: boolean },
+  options: { readonly chart: boolean; readonly fx?: { price: number; changePct: number } | undefined },
 ): ReactNode {
   const { ctx, slots } = props;
-  const price = ctx.quoteHint?.price;
+  const price = options.fx?.price ?? ctx.quoteHint?.price;
   const yieldRate = crossAssetOf(ctx.target)?.id === 'us10y';
-  const changePct = ctx.quoteHint?.changePct;
+  const changePct = options.fx?.changePct ?? ctx.quoteHint?.changePct;
   const tone = changePct === undefined ? '' : changePct >= 0 ? 'is-up' : 'is-down';
   return createElement('section', {
     className: `dsh-invest-instrument-detail is-${ctx.variant} market-detail`,
@@ -55,7 +59,7 @@ function MarketLayout(
         className: `dsh-invest-instrument-price ${tone}`,
         'data-testid': 'instrument-detail-price',
       },
-        createElement('strong', null, priceText(price, ctx.locale), yieldRate && price != null ? '%' : ''),
+        createElement('strong', null, options.fx ? options.fx.price.toFixed(4) : priceText(price, ctx.locale), yieldRate && price != null ? '%' : ''),
         yieldRate ? null : createElement('span', null, pctText(changePct))),
       createElement('dl', { className: 'dsh-invest-instrument-facts' }, slots.facts())),
     options.chart
@@ -126,6 +130,13 @@ function BoardTemplate(props: InstrumentDetailTemplateProps): ReactNode {
   return MarketLayout(props, { chart: true });
 }
 
+// 标题与报价栏共用同一个 scene，换源或行情更新后不继续显示点击时的价格。
+function FxLayout({ props, deps, id }: { props: InstrumentDetailTemplateProps; deps: MarketTemplateDeps; id: string }) {
+  const state = useDataset<OverseasPayload>(deps.data, GLOBAL.fx, {}, 0, { visible: props.ctx.visible });
+  const fx = state.status === 'ready' ? state.value.quotes.find(row => row.id === id) : undefined;
+  return MarketLayout(props, { chart: true, fx });
+}
+
 /** 全球资产模板：header + quote + tabs，没有 K 线。 */
 function QuoteTemplate(props: InstrumentDetailTemplateProps): ReactNode {
   return MarketLayout(props, { chart: false });
@@ -162,7 +173,10 @@ export function registerMarketTemplates(
       title: 'Index',
       order: 212,
       defaults: { tabs: [] },
-      render: BoardTemplate,
+      render(props) {
+        const id = fxIdOf(props.ctx.target);
+        return id ? createElement(FxLayout, { props, deps, id }) : BoardTemplate(props);
+      },
     }),
     /*
      * 可转债：报价 + K 线，不挂任何默认 tab。

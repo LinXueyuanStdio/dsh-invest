@@ -84,15 +84,26 @@ describe('market:world-quote', () => {
 
   it.each([
     ['tencent.index.world', 'hkHSTECH', 'hstech', 'market:hk-quotes'],
+    ['yahoo.index', '^RUT', 'rut', 'market:regional-indices'],
     ['yahoo.index', '^NDX', 'ndx', 'market:world-extra'],
     ['market.world-extra', 'kospi', 'kospi', 'market:world-extra'],
-    ['market.world-contracts', 'rty', 'rty', 'market:world-contracts'],
+    ['market.world-contracts', 'rty', 'rty', 'market:russell-future'],
   ])('%s 的 %s 从对应报价场景读取', async (venue, ticker, id, scene) => {
     const fake = fakeData({ quotes: [{ ...PAYLOAD.quotes[0]!, id }] });
     mounted = mount(tab(fake.api, { venue, ticker }, venue.startsWith('market.') ? 'market:quote' : 'market:index'));
     await settle();
     expect(fake.sceneCalls).toEqual([{ id: scene, params: {} }]);
     expect(mounted.text()).toContain('22,410.8');
+  });
+
+  it('汇率详情按交易对订阅列表同一场景，报价和日内区间保留四位精度', async () => {
+    const fake = fakeData({ quotes: [{ ...PAYLOAD.quotes[0], id: 'cnh', price: 7.1234, low: 7.1023, high: 7.1334 }] });
+    mounted = mount(tab(fake.api, { venue: 'yahoo.fx', ticker: 'USDCNH=X' }, 'market:index'));
+    await settle();
+    expect(fake.sceneCalls).toEqual([{ id: 'market:world-fx', params: {} }]);
+    expect(mounted.text()).toContain('7.1234');
+    expect(mounted.text()).toContain('7.1023');
+    expect(mounted.text()).toContain('7.1334');
   });
 
   it('不是全球指数时不画', async () => {

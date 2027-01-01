@@ -2,12 +2,13 @@
 
 | 故事 | 用户轨迹 | 关键断言 | 截图 |
 |---|---|---|---|
-| US-17 | 打开投资 tab → 点导航「行情」 | 十二个分类 tab、默认「全球」，没有独立资讯分类；跨资产条六格 + 九格指数（三区域）+ 八格股指期货，至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png` |
+| US-17 | 打开投资 tab → 点导航「行情」 | 十二个分类 tab、默认「全球」，没有独立资讯分类；跨资产条六格 + 26 个指数（三区域）+ 11 个股指期货，至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png` |
+| 全球报价与汇率详情 | `17-global-details.spec.ts` 悬停、点击 EUR/USD 和 USD/CNH，核对标的、报价并返回 | 默认用汇率夹具。设置 `DSH_E2E_GLOBAL_LIVE=1` 后使用真实工作台和行情，检查 26 个指数、11 个股指期货、加密统计、四个场景的实际来源和 IndexedDB 快照，以及汇率小时线。按需用 `HTTP_PROXY` 指定网络配置 | `fx-hover.png`、`fx-detail.png`、`cny-detail.png`、`crypto.png` |
 | US-17（页头） | 看行情页页头，点搜索按钮；滚到全球页底部点「自定义布局」 | 头像打开账号弹窗，消息按钮打开消息页；中间搜索框轮播搜索提示与 A 股时段，点击打开核心 symbol search 弹窗；每个有模块的分类页底部只有一个「自定义布局」，打开本页设置 | `market-hero-search.png`、`market-search-dialog.png`、`market-layout-footer.png`、`market-layout-dialog.png` |
 | US-17（A 股） | 点「A 股」→ 依次点「大盘/板块/个股」 | 共有六个分段，重点检查其中三段：大盘（指数/脉搏/涨跌分布 13 档/大小盘四格/涨跌停/昨日涨停/资金）、板块（板块热力/热点/热门板块）、个股（涨停池/龙虎榜/排行）。指数价有数字，涨跌分布、大小盘和昨日涨停分别核对内容或可重试状态 | `market-a-share.png`、`market-limit-review.png`、`market-capital.png`、`market-sectors.png`、`market-limit-up.png`、`market-movers.png` |
 | US-17（手势） | 在翻页区拖拽 / 触控板横滑 / 键盘 Home | 三种手势都能切 tab；触控板一次手势只翻一页 | — |
 | US-17（粘滞视差） | 520px 矮视口 → A 股「个股」段滚动 | 分类条贴根顶（≤1px）；`data-scrolled=true`；页头 `transform≠none` 且 `opacity<0.2` | `market-scrolled.png` |
-| US-17h | 打开全球页：侧栏 → 全屏 → 1920 → 900 → 390 | 「全球指数」九格铺满：侧栏每块区域一行三格且右边缘到报价板边缘；按卡片实测宽度判断何时三块区域并排成三栏、栏内横排；超宽仍是三栏；中宽回到上下叠；手机上仍是一行三格且价格不被省略号截断；每种宽度都无横向溢出 | `global-indices-sidebar.png`、`global-indices-wide.png`、`global-wide.png`、`global-ultra-wide.png`、`global-medium.png`、`global-phone.png` |
+| US-17h | 打开全球页：侧栏 → 全屏 → 1920 → 900 → 390 | 「全球指数」三区域铺满，侧栏每行三格且右边缘到报价板边缘；按卡片实测宽度判断何时三块区域并排成三栏、栏内横排；超宽仍是三栏；中宽回到上下叠；手机上仍是一行三格且价格不被省略号截断；每种宽度都无横向溢出 | `global-indices-sidebar.png`、`global-indices-wide.png`、`global-wide.png`、`global-ultra-wide.png`、`global-medium.png`、`global-phone.png` |
 | US-17b | 点港股 / 美股 / 期货 / 黄金 | 每页自己的分组报价板（指数 + 蓝筹 / 科技龙头 / 国内商品 + 外盘 / 现货 + 期货）；至少一格有真实报价；页脚写明覆盖范围 | `market-hk.png`、`market-us.png`、`market-futures.png`、`market-gold.png` |
 | US-17b | 期货 → 国内行情、国外行情 → 交易所、板块 | 核对新浪真实帧、分组展开与收起、中文深色下的触控区域与价格宽度 | `domestic-390.png`、`overseas-390.png`、`sectors-390.png` |
 | US-17b | 点 ETF / 可转债 / 加密货币 | ETF 页是一张行情板（读数带 + 成交额/涨幅/跌幅切换，宽栏三列并排），可转债/币页仍是三张榜与总览条；都有真实行，页脚点名数据源与刷新节奏 | `market-etf.png`、`market-convertible.png`、`market-crypto.png` |

@@ -34,6 +34,9 @@ export function classifyYahooError(error: unknown) {
   return undefined;
 }
 
+// 行情和历史使用相同的真实客户端标识，避免宿主运行时的默认标识被当成匿名流量。
+export const QUOTE_HEADERS = { 'User-Agent': 'dsh-invest-provider-yahoo/1.0', Accept: 'application/json' };
+
 export async function readYahoo(port: EgressPort, url: string, headers?: Record<string, string>) {
   const response = await port.fetchJson(url, headers ? { headers } : undefined);
   if (response.status === 404) throw new YahooError('Yahoo 不认识这个标的', 'not-covered');

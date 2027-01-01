@@ -84,11 +84,11 @@ describe('模块开关 = 不订阅', () => {
     }));
     await settle();
     expect(fake.liveOf('calendar:macro')).toBe(0);
-    for (const id of ['world-fx', 'us-curve', 'world-extra', 'world-contracts']) {
+    for (const id of ['world-fx', 'us-curve', 'world-extra', 'world-contracts', 'regional-indices', 'russell-future', 'asia-futures']) {
       expect(fake.liveOf('market:' + id)).toBe(1);
     }
     await flush(() => disable('events', 'fx', 'cny', 'curve', 'bonds', 'heat', 'indices', 'commodities', 'futures'));
-    for (const id of ['world-fx', 'us-curve', 'world-extra', 'world-contracts', 'futures']) {
+    for (const id of ['world-fx', 'us-curve', 'world-extra', 'world-contracts', 'regional-indices', 'russell-future', 'asia-futures', 'futures']) {
       expect(fake.liveOf('market:' + id)).toBe(0);
     }
   });

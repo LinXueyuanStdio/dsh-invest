@@ -144,6 +144,11 @@ describe('GlobalTab', () => {
     await flush();
     const text = (id: string) => mounted?.query('[data-module-slot="global.' + id + '"]')?.textContent;
     expect(text('clock')).toContain('Shanghai');
+    const clock = mounted.query('.dsh-invest-market-world-clocks button:enabled') as HTMLElement;
+    await flush(() => clock.click());
+    expect(text('clock')).toContain('09:30–11:30');
+    await flush(() => clock.click());
+    expect(text('clock')).not.toContain('09:30–11:30');
     expect(text('fx')).toContain('1.1234');
     expect(text('cny')).toContain('0.0100');
     expect(text('cny')).toContain('7.1400');
@@ -162,6 +167,34 @@ describe('GlobalTab', () => {
     for (const id of ['world-fx', 'world-contracts', 'world-extra', 'us-curve', 'futures']) {
       expect(data.callsOf('market:' + id)).toBe(1);
     }
+  });
+
+  it('汇率、大宗商品、币价和美债按标的打开，空报价不生成按钮', async () => {
+    const open = vi.fn();
+    const quote = (id: string) => ({ id, price: 1.2345, previousClose: 1.2256, changePct: 0.73 });
+    mounted = mountGlobal({ onOpenInstrument: open, data: framesData({
+      'market:world-fx': { quotes: ['eur', 'cny', 'cnh'].map(quote) },
+      'market:world-contracts': { quotes: [quote('ng')] },
+      'market:futures': { quotes: [quote('gc')] },
+      'market:crypto-top': { rows: [{ symbol: 'btc', price: 81000, changePct24h: 1.2 }] },
+      'market:us-curve': { '10y': [{ date: '2026-12-30', value: 4.2 }, { date: '2026-12-31', value: 4.3 }] },
+    }).api });
+    await flush();
+    const rows = (card: string) => mounted!.queryAll('[data-module-slot="global.' + card + '"] button.dsh-invest-market-world-row');
+    expect(rows('fx')).toHaveLength(1);
+    expect(rows('fx')[0]?.getAttribute('title')).toContain('1.2256');
+    for (const [card, index, venue, ticker] of [
+      ['fx', 0, 'yahoo.fx', 'EURUSD=X'], ['cny', 0, 'yahoo.fx', 'USDCNY=X'], ['cny', 1, 'yahoo.fx', 'USDCNH=X'],
+      ['commodities', 0, 'sina.futures', 'gc'], ['commodities', 1, 'sina.futures', 'ng'],
+      ['crypto', 0, 'yahoo.crypto', 'BTC-USD'], ['bonds', 0, 'yahoo.index', '^TNX'],
+    ] as const) {
+      await flush(() => (rows(card)[index] as HTMLElement).click());
+      expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ venue, ticker }));
+    }
+    const tenor = mounted.query('.dsh-invest-market-world-tenors button:enabled') as HTMLElement;
+    await flush(() => tenor.click());
+    expect(tenor.getAttribute('aria-pressed')).toBe('true');
+    expect(mounted.query('[data-section="curve"]')?.textContent).toContain('+10.0 bp');
   });
 
   it('部分源失败保留有效汇率，利差不跨日期计算', async () => {
@@ -249,8 +282,12 @@ describe('GlobalTab', () => {
     const open = vi.fn();
     const quotes = (ids: string[]) => ({ quotes: ids.map(id => ({ id, price: 3250, change: 10, changePct: 0.31 })) });
     mounted = mountGlobal({ onOpenInstrument: open, data: framesData({
-      'market:world-extra': quotes(['shanghai', 'csi300', 'ndx', 'rut', 'kospi']),
-      'market:world-contracts': quotes(['es', 'nq', 'rty']),
+      'market:world-extra': quotes(['shanghai', 'csi300', 'ndx', 'kospi']),
+      'market:world-contracts': quotes(['es', 'nq']),
+      'market:regional-indices': quotes(['rut']),
+      'market:futures': quotes(['ym']),
+      'market:asia-futures': quotes(['if', 'ic', 'ih', 'im', 'hsiF', 'a50', 'nkF']),
+      'market:russell-future': quotes(['rty']),
     }).api });
     await flush();
     for (const [id, venue, ticker, template] of [
@@ -261,6 +298,7 @@ describe('GlobalTab', () => {
       ['kospi', 'market.world-extra', 'kospi', 'market:quote'],
       ['es', 'sina.futures', 'es', 'market:index'],
       ['nq', 'sina.futures', 'nq', 'market:index'],
+      ['a50', 'sina.futures', 'a50', 'market:index'],
       ['rty', 'market.world-contracts', 'rty', 'market:quote'],
     ]) {
       const tile = mounted.query('[data-quote-id="' + id + '"]') as HTMLElement;

@@ -17,7 +17,7 @@ import { SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
 import { SCENE_CRYPTO_GLOBAL, SCENE_FUTURES, SCENE_HK_MOVERS, SCENE_US_MOVERS } from '../../shared/surface-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
-import { futuresInstrumentOf, worldIndexTargetOf } from '../instrument-link.ts';
+import { futuresInstrumentOf, MAJOR_FX, YUAN, worldIndexTargetOf } from '../instrument-link.ts';
 import { ModuleGrid, ModuleTile } from '../components/module-slot.tsx';
 import type { DictKey } from '../i18n.ts';
 import type { GlobalStatsPayload, TopCoinsPayload, OverseasPayload } from '../market-data.ts';
@@ -55,11 +55,14 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
   const enabled = prefs.enabled;
   const world = worldBoard(useWorldIndices(props, enabled('global.indices') || enabled('global.heat')));
   const contractsOn = enabled('global.futures') || enabled('global.commodities');
-  const domestic = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: contractsOn });
+  const baseFutures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: contractsOn });
+  const asia = useDataset<OverseasPayload>(data, GLOBAL.asia, undefined, nonce, { enabled: contractsOn });
+  const domestic = mergedBoard(baseFutures, asia);
   const overseas = useDataset<OverseasPayload>(data, GLOBAL.contracts, undefined, nonce, { enabled: contractsOn });
+  const russell = useDataset<OverseasPayload>(data, GLOBAL.russell, undefined, nonce, { enabled: enabled('global.futures') });
   const futures = mergedBoard(domestic, overseas.status === 'ready' ? {
     ...overseas, value: { ...overseas.value, quotes: overseas.value.quotes.filter(q => ['es', 'nq', 'rty'].includes(q.id)) },
-  } : overseas);
+  } : overseas, russell);
   const hours = useDataset<Hours[]>(data, GLOBAL.hours, undefined, nonce, { enabled: enabled('global.clock') });
   const fx = useDataset<OverseasPayload>(data, GLOBAL.fx, undefined, nonce, { enabled: enabled('global.cny') || enabled('global.fx') });
   const fixing = useDataset<Fixing>(data, GLOBAL.fixing, undefined, nonce, { enabled: enabled('global.cny') });
@@ -76,6 +79,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
 
   const allEmpty = hours.status !== 'ready' && states.every((one) => one.status === 'empty');
   const open = props.onOpenInstrument;
+  const cryptoOverview = { onClick: () => props.selectTab('crypto'), title: t('category.crypto') };
   const card = (key: 'clock' | 'cny' | 'fx' | 'bonds' | 'curve' | 'commodities' | 'crypto' | 'events', body: ReactNode) =>
     <ModuleTile id={`global.${key}` as const} prefs={prefs} full={key === 'clock'} wide={key === 'events' || key === 'commodities'}>
       <Section kind={key} title={t(`world.${key}`)}>
@@ -186,8 +190,8 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
             const cny = price('cny');
             const cnh = price('cnh');
             return <>
-              <Quotes data={value} locale={locale} digits={4} names={{ cny: 'USD/CNY', cnh: 'USD/CNH' }} />
-              <Metric label={t('world.spread')} value={cny && cnh ? (cnh - cny).toFixed(4) : '—'} />
+              <Quotes data={value} {...copy} open={open} fx names={YUAN} />
+              <Metric label={t('world.spread')} title="USD/CNH − USD/CNY" value={cny && cnh ? (cnh - cny).toFixed(4) : '—'} />
             </>;
           }}</Part>
           <Part {...copy} state={fixing} label={t('world.fixing')}>{value =>
@@ -195,36 +199,42 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
           }</Part>
         </>)}
         {card('fx', <Part {...copy} state={fx}>{value =>
-          <Quotes data={value} locale={locale} digits={4} names={{
-            eur: 'EUR/USD', jpy: 'USD/JPY', gbp: 'GBP/USD', aud: 'AUD/USD', cad: 'USD/CAD', chf: 'USD/CHF', hkd: 'USD/HKD',
-          }} />
+          <Quotes data={value} {...copy} open={open} fx names={MAJOR_FX} />
         }</Part>)}
         {card('bonds', <>
           <Part {...copy} state={china} label={t('world.china')}>{value => <Rate label={t('world.china')} points={value.rows.flatMap(row =>
             row.curve === 'treasury' && row.y10 != null ? [{ date: row.date, value: row.y10 }] : []
           ).sort((a, b) => a.date.localeCompare(b.date))} />}</Part>
-          <Part {...copy} state={us} label={t('world.us')}>{curve => <Rate label={t('world.us')} points={curve['10y'] ?? []} />}</Part>
+          <Part {...copy} state={us} label={t('world.us')}>{curve => <Rate label={t('world.us')} points={curve['10y'] ?? []}
+            onOpen={open && (price => open({ venue: 'yahoo.index', ticker: '^TNX', template: 'market:index', name: t('world.us') + ' 10Y', price }))} />}</Part>
           <Part {...copy} state={euro} label={t('world.euro')}>{points => <Rate label={t('world.euro')} points={points} />}</Part>
         </>)}
         {card('curve', <Part {...copy} state={us}>{curve => <Treasury curve={curve} t={t} />}</Part>)}
         {card('commodities', <div className="dsh-invest-market-world-pairs">
-          <div><Part {...copy} state={domestic}>{value => <Quotes data={value} locale={locale} names={{
+          <div><Part {...copy} state={domestic}>{value => <Quotes data={value} {...copy} open={open} names={{
             cl: t('quote.cl'), oil: t('quote.oil'), gc: t('quote.gc'), si: t('quote.si'), i: t('quote.i'),
           }} />}</Part></div>
-          <div><Part {...copy} state={overseas}>{value => <Quotes data={value} locale={locale} names={{
+          <div><Part {...copy} state={overseas}>{value => <Quotes data={value} {...copy} open={open} names={{
             ng: t('world.gas'), hg: t('world.copper'), corn: t('world.corn'), wheat: t('world.wheat'), soy: t('world.soy'),
           }} />}</Part></div>
         </div>)}
         {card('crypto', <>
           <Part {...copy} state={coins}>{value => <>{['BTC', 'ETH', 'SOL'].map(symbol => {
             const coin = value.rows.find(row => row.symbol.toUpperCase() === symbol);
-            return <Metric key={symbol} label={symbol} value={coin ? formatPrice(coin.price, locale) + (coins.status === 'ready' && coins.source === 'binance:top-tickers' ? ' USDT' : ' USD') : '—'}
+            const usdt = coins.status === 'ready' && coins.source === 'binance:top-tickers';
+            const pair = symbol + (usdt ? '/USDT' : '/USD');
+            return <Metric key={symbol} title={coin && t('instrument.open', { name: pair })}
+              onClick={coin && open ? () => open({
+                venue: usdt ? 'binance' : 'yahoo.crypto', market: 'spot', ticker: usdt ? pair : symbol + '-USD',
+                name: pair, price: coin.price, changePct: coin.changePct24h, template: 'stock',
+              }) : undefined} label={symbol} value={coin ? formatPrice(coin.price, locale) + (usdt ? ' USDT' : ' USD') : '—'}
               change={coin?.changePct24h} detail={coin ? formatPct(coin.changePct24h) : '—'} />;
           })}</>}</Part>
           <Part {...copy} state={stats} label={t('crypto.stats.cap')}>{value => <>
-            <Metric label={t('crypto.stats.cap')} value={'$' + formatAmount(value.totalMarketCapUsd, locale)} />
-            <Metric label={t('crypto.stats.volume')} value={'$' + formatAmount(value.totalVolumeUsd, locale)} />
-            <Metric label={t('crypto.stats.dominance')} value={value.btcDominancePct.toFixed(1) + '%'} />
+            <Metric {...cryptoOverview} label={t('crypto.stats.cap')} value={'$' + formatAmount(value.totalMarketCapUsd, locale)}
+              change={value.marketCapChangePct24h} detail={Number.isFinite(value.marketCapChangePct24h) ? formatPct(value.marketCapChangePct24h) : '—'} />
+            <Metric {...cryptoOverview} label={t('crypto.stats.volume')} value={'$' + formatAmount(value.totalVolumeUsd, locale)} />
+            <Metric {...cryptoOverview} label={t('crypto.stats.dominance')} value={value.btcDominancePct.toFixed(1) + '%'} />
           </>}</Part>
         </>)}
         {card('events', <Part {...copy} state={events}>{value => <Events events={value.rows} t={t} />}</Part>)}

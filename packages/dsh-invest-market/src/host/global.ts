@@ -1,10 +1,22 @@
 import type { InvestSeam, SceneBinding } from 'dsh-invest';
 import { SIGNAL } from '../shared/a-share-signals.ts';
-import { GLOBAL, ZONES } from '../shared/global-scenes.ts';
+import { GLOBAL, REGIONAL_INDICES, ZONES } from '../shared/global-scenes.ts';
 import { isRecord } from '../shared/scene-validate.ts';
 
 const hours = 'market:world-hours';
+// 同源同参数与主板共享宿主的请求和缓存，仅投影本场景负责的行。
+function subset(scene: string, source: string, ids: string[]): SceneBinding {
+  return { scene, source, sceneVersion: 1, adapt(data) {
+    if (!isRecord(data) || !Array.isArray(data.quotes)) return undefined;
+    const quotes = data.quotes.filter(q => isRecord(q) && typeof q.id === 'string' && ids.includes(q.id));
+    return { quotes, unavailable: ids.filter(id => !quotes.some(q => q.id === id)) };
+  } };
+}
+
 const bindings: SceneBinding[] = [
+  subset(GLOBAL.asia, 'sina:futures', ['a50', 'hsiF', 'nkF', 'if', 'ic', 'ih', 'im', 'i']),
+  subset(GLOBAL.regional, 'yahoo:world-extra', REGIONAL_INDICES),
+  subset(GLOBAL.russell, 'yahoo:world-contracts', ['rty']),
   { scene: SIGNAL.repo, source: 'chinamoney:repo-fixing', sceneVersion: 1 },
   { scene: SIGNAL.north, source: 'hkex:northbound', sceneVersion: 1,
     adapt: data => isRecord(data) ? { date: data.date, markets: data.markets } : undefined },

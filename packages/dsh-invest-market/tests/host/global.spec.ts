@@ -32,6 +32,16 @@ it('股票交易时钟、日频适配和撤销', async () => {
   expect(bindings.get(GLOBAL.euro)?.adapt?.({ readings: [{ points }] })).toEqual(points);
   const curve = { '10y': points };
   expect(bindings.get(GLOBAL.curve)?.adapt?.({ curve })).toEqual(curve);
+  const regional = bindings.get(GLOBAL.regional)!;
+  const russell = bindings.get(GLOBAL.russell)!;
+  expect(regional.source).toBe('yahoo:world-extra');
+  expect(russell.source).toBe('yahoo:world-contracts');
+  const snapshot = { quotes: [{ id: 'ndx' }, { id: 'rut' }, { id: 'rty' }] };
+  expect(regional.adapt?.(snapshot)).toEqual({
+    quotes: [{ id: 'rut' }], unavailable: ['taiex', 'nifty', 'mib', 'smi', 'tsx', 'tasi'],
+  });
+  expect(russell.adapt?.(snapshot)).toEqual({ quotes: [{ id: 'rty' }], unavailable: [] });
+  expect(russell.adapt?.({ quotes: null })).toBeUndefined();
   const usd = bindings.get(SIGNAL.fx)!;
   expect(usd.source).toBe('ecb:usd-cny');
   const fx = { symbol: 'USDCNY', points: [{ date: '2026-01-01', close: 7.12 }] };

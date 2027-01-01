@@ -3,7 +3,10 @@ import { validateOverseasPayload } from './board-scenes.ts';
 import { isNumber, isRecord, isText } from './scene-validate.ts';
 import { scenePath } from './scene-title.ts';
 
+// 这两组在普通板切到只覆盖部分标的的源时仍需独立供数。
+export const REGIONAL_INDICES = ['taiex', 'nifty', 'mib', 'smi', 'rut', 'tsx', 'tasi'];
 export const GLOBAL = {
+  asia: 'market:asia-futures', regional: 'market:regional-indices', russell: 'market:russell-future',
   indices: 'market:world-extra', fx: 'market:world-fx', contracts: 'market:world-contracts',
   curve: 'market:us-curve', euro: 'market:euro-yield', fixing: 'market:cny-fixing',
   hours: 'market:world-hours', events: 'calendar:macro',
@@ -36,6 +39,9 @@ function scene(id: string, zh: string, en: string, validate: SceneDeclaration['v
 }
 
 export const GLOBAL_SCENES = [
+  scene(GLOBAL.asia, '亚太期货补充', 'Asia-Pacific futures', validateOverseasPayload),
+  scene(GLOBAL.regional, '区域股指补充', 'Regional indices', validateOverseasPayload),
+  scene(GLOBAL.russell, '罗素 2000 期货', 'Russell 2000 futures', validateOverseasPayload),
   scene(GLOBAL.indices, '更多全球指数', 'More world indices', validateOverseasPayload),
   scene(GLOBAL.fx, '主要汇率', 'Major FX pairs', validateOverseasPayload),
   scene(GLOBAL.contracts, '海外股指与商品期货', 'Global futures', validateOverseasPayload),

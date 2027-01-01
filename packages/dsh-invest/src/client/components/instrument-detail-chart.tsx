@@ -897,8 +897,10 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     if (list !== undefined && list.length > 0) return [...list];
     return PERIODS.map((one) => one.id);
   })();
-  // 事件合约的存续期可能只有几小时，优先用源支持的小时档。已保存的周期仍优先。
-  const preferred = target.market === 'prediction' ? ['60', '120', DEFAULT_PERIOD] : [DEFAULT_PERIOD];
+  // 事件合约可能只存续几小时。部分外汇的日线只有当日快照，小时线有完整历史。
+  // 下面仍优先使用已保存且受支持的周期。
+  const preferred = target.market === 'prediction' ? ['60', '120', DEFAULT_PERIOD]
+    : target.market === 'fx' ? ['60', DEFAULT_PERIOD] : [DEFAULT_PERIOD];
   const initialTimeframe = preferred.find((period) => availableTimeframes.includes(period)) ?? availableTimeframes[0]!;
   const timeframesKey = availableTimeframes.join(',');
 

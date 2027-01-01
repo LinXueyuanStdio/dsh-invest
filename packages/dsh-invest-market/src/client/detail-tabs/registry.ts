@@ -26,7 +26,7 @@ import { crossAssetOf } from '../cross-asset.ts';
 import { OptionsTab } from './options.tsx';
 import { RelatedEtfsTab } from './related-etfs.tsx';
 import { optionUnderlyingOf } from '../instrument-link.ts';
-import { globalIdOf, worldIndexIdOf } from '../instrument-link.ts';
+import { fxIdOf, globalIdOf, worldIndexIdOf } from '../instrument-link.ts';
 import { etfHoldingsOf } from '../instrument-link.ts';
 import { aShareParamsOf, lixingerCompanyOf } from '../instrument-link.ts';
 import { boardCodeOfInstrument, indexCodeOfInstrument } from '../instrument-link.ts';
@@ -68,6 +68,14 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
       const asset = crossAssetOf(ctx.target);
       return asset ? createElement(CrossQuoteTab, { asset, deps }) : null;
     },
+  },
+  {
+    id: 'market:fx-quote',
+    titleKey: 'world.fx',
+    templates: ['market:index'],
+    order: 30,
+    when: ctx => fxIdOf(ctx.target) !== undefined,
+    render: (ctx, deps) => createElement(WorldQuoteTab, { ctx, deps }),
   },
   {
     id: 'market:world-quote',

@@ -84,6 +84,20 @@ export function worldIndexTargetOf(id: string): {
   return { venue: 'market.world-extra', ticker: id, template: 'market:quote' };
 }
 
+export const YUAN = { cny: 'USD/CNY', cnh: 'USD/CNH' };
+export const MAJOR_FX = {
+  eur: 'EUR/USD', jpy: 'USD/JPY', gbp: 'GBP/USD', aud: 'AUD/USD', cad: 'USD/CAD', chf: 'USD/CHF', hkd: 'USD/HKD',
+};
+
+export function fxTargetOf(pair: string) {
+  return { venue: 'yahoo.fx', market: 'fx', ticker: pair.replace('/', '') + '=X', assetClass: 'fx', template: 'market:index' };
+}
+
+const fxIds = new Map(Object.entries({ ...YUAN, ...MAJOR_FX }).map(([id, pair]) => [fxTargetOf(pair).ticker, id]));
+export function fxIdOf(target: InstrumentTargetLike) {
+  return target.venue === 'yahoo.fx' ? fxIds.get(target.ticker?.toUpperCase() ?? '') : undefined;
+}
+
 /** 从详情目标还原全球报价板上的行 id。 */
 export function worldIndexIdOf(target: InstrumentTargetLike): string | undefined {
   const parts = venueTickerOf(target);

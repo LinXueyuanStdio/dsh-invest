@@ -9,7 +9,7 @@
 
 import type { HistoryFacet, HistoryQuery } from 'dsh-invest';
 import { TIMEFRAMES, type YahooMarket } from '../shared/descriptor.ts';
-import { YahooError, barsOf, classifyYahooError, readYahoo } from './parse.ts';
+import { YahooError, barsOf, classifyYahooError, QUOTE_HEADERS, readYahoo } from './parse.ts';
 import { yahooSymbolOf } from './symbol.ts';
 import { chartUrl, retentionMsOf } from './url.ts';
 
@@ -95,7 +95,7 @@ export function chartHistory(
         extended: !calendar && q.session === 'extended',
         from: calendar ? from - DAY : from,
         to: calendar ? Math.min(nowMs, to + DAY) : to,
-      }));
+      }), QUOTE_HEADERS);
       const bars = barsOf(body, timeframe);
       const inside = bars.filter((bar) => bar.eventTime >= from && bar.eventTime <= to);
       return { bars: inside.slice(-limit) };

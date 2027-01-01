@@ -40,6 +40,27 @@ export const MARKET_CSS = `
   gap: 8px;
   padding: 8px 0;
 }
+.dsh-invest-market-world-row.is-clickable,
+.dsh-invest-market-world-tenors button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 5px;
+}
+.dsh-invest-market-world-row.is-clickable {
+  width: 100%;
+  text-align: start;
+  min-height: 36px;
+}
+.dsh-invest-market-world-tenors button { padding: 5px 0; min-width: 0; }
+.dsh-invest-market-world-tenors button:disabled { cursor: default; }
+.dsh-invest-market-world-row.is-clickable:hover,
+.dsh-invest-market-world-tenors button:enabled:hover,
+.dsh-invest-market-world-tenors button[aria-pressed=true] { background: var(--market-hover); color: var(--market-accent); }
+.dsh-invest-market-world-row.is-clickable:focus-visible,
+.dsh-invest-market-world-tenors button:focus-visible { outline: 2px solid var(--market-accent); }
 .dsh-invest-market-world-row + .dsh-invest-market-world-row,
 .dsh-invest-market-world-events > div + div { border-top: 1px solid var(--market-border); }
 .dsh-invest-market-world-row > :last-child { text-align: end; min-width: 56px; }
@@ -68,8 +89,12 @@ export const MARKET_CSS = `
   font-size: 12px;
   line-height: 1.35;
 }
-.dsh-invest-market-world-clocks > div {
+.dsh-invest-market-world-clocks > button {
   --city: var(--market-muted);
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
   position: relative;
   isolation: isolate;
   display: grid;
@@ -81,6 +106,14 @@ export const MARKET_CSS = `
   border-radius: 7px;
   background: color-mix(in srgb, var(--city) 7%, var(--market-card));
 }
+.dsh-invest-market-world-clocks button:enabled { cursor: pointer; }
+.dsh-invest-market-world-clocks button:enabled:hover,
+.dsh-invest-market-world-clocks button:focus-visible,
+.dsh-invest-market-world-clocks button[aria-expanded=true] {
+  outline: 1px solid var(--market-accent);
+  outline-offset: -1px;
+}
+.dsh-invest-market-world-sessions { padding: 6px 4px 0; }
 .dsh-invest-market-world-clocks [data-open=true] { --city: var(--market-accent); }
 .dsh-invest-market-world-clocks [data-paused=true] { --city: #c18a36; }
 .dsh-invest-market-world-clocks svg {
@@ -101,7 +134,7 @@ export const MARKET_CSS = `
 .dsh-invest-market-world-panel .dsh-invest-market-world-clocks small { grid-area: next; font-size: 11px; }
 @container (max-width: 535px) {
   .dsh-invest-market-world-clocks { grid-template-columns: 1fr; gap: 2px; }
-  .dsh-invest-market-world-clocks > div {
+  .dsh-invest-market-world-clocks > button {
     grid-template-columns: 1fr 54px 50px minmax(96px, 1.4fr);
     grid-template-areas: "city time status next";
     padding-block: 5px;
@@ -111,7 +144,7 @@ export const MARKET_CSS = `
   .dsh-invest-market-world-clocks small { text-align: end; }
 }
 @container (max-width: 290px) {
-  .dsh-invest-market-world-clocks > div {
+  .dsh-invest-market-world-clocks > button {
     grid-template-columns: 1fr 1fr;
     grid-template-areas: "city status" "time next";
   }

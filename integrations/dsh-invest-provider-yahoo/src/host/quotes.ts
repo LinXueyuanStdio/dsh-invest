@@ -1,6 +1,6 @@
 import type { DatasetProvider, EgressPort, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
 import { CHART_BASE, PLUGIN_NAME } from '../shared/descriptor.ts';
-import { classifyYahooError, numberOf, readYahoo, record, YahooError } from './parse.ts';
+import { classifyYahooError, numberOf, QUOTE_HEADERS, readYahoo, record, YahooError } from './parse.ts';
 import { yahooStream } from './stream.ts';
 import { datasetSymbol } from './symbol.ts';
 
@@ -65,7 +65,7 @@ export async function spark(port: EgressPort, symbols: readonly string[], sessio
   const window = session ? 'range=1d&interval=5m' : 'range=1mo&interval=1d';
   const url = CHART_BASE + '/v7/finance/spark?' + window + '&symbols='
     + [...requested].map(encodeURIComponent).join(',');
-  const data = await readYahoo(port, url, { 'User-Agent': 'dsh-invest-provider-yahoo/1.0', Accept: 'application/json' });
+  const data = await readYahoo(port, url, QUOTE_HEADERS);
   if (!record(data) || !record(data.spark) || !Array.isArray(data.spark.result)) throw new YahooError('Invalid Yahoo spark', 'upstream-error');
   const rows = new Map<string, SparkRow>();
   for (const item of data.spark.result) {

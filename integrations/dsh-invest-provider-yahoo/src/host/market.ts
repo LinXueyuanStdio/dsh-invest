@@ -1,6 +1,6 @@
 import type { DatasetProvider, SceneBinding } from 'dsh-invest';
 import { CHART_BASE, PLUGIN_NAME } from '../shared/descriptor.ts';
-import { classifyYahooError, numberOf, readYahoo, record, YahooError } from './parse.ts';
+import { classifyYahooError, numberOf, QUOTE_HEADERS, readYahoo, record, YahooError } from './parse.ts';
 import { spark } from './quotes.ts';
 
 // 只请求当前卡片对应的 Yahoo 符号。未覆盖的国内主连、伦敦现货等保留缺格。
@@ -67,7 +67,7 @@ const usMovers: DatasetProvider = {
     }
     async function side(group: 'gainers' | 'losers') {
       const url = CHART_BASE + '/v1/finance/screener/predefined/saved?scrIds=day_' + group + '&count=' + limit + '&start=0';
-      const body = await readYahoo(port, url, { 'User-Agent': 'dsh-invest-provider-yahoo/1.0', Accept: 'application/json' });
+      const body = await readYahoo(port, url, QUOTE_HEADERS);
       const result = record(body) && record(body.finance) && body.finance.result;
       const quotes = Array.isArray(result) && result[0]?.quotes;
       if (!Array.isArray(quotes)) throw new YahooError('Invalid Yahoo screener', 'upstream-error');

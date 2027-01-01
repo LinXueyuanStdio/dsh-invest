@@ -144,6 +144,24 @@ describe('InstrumentDetailChart', () => {
   });
 
   test.each([
+    { periods: ['60', 'D'], saved: undefined, expected: '60' },
+    { periods: ['60', 'D'], saved: 'D', expected: 'D' },
+    { periods: ['5', 'D'], saved: undefined, expected: 'D' },
+  ])('外汇优先小时线并保留受支持的已存周期 $periods / $saved', async ({ periods, saved, expected }) => {
+    const createChart = readyCreate(fakeChart(expected).handle);
+    const view = mount(
+      <InstrumentDetailChart
+        symbol="rates:EURUSD" target={{ venue: 'rates', ticker: 'EURUSD', market: 'fx' }}
+        locale="zh" supportedTimeframes={periods} createChart={createChart}
+        stateApi={stateApi(saved && { charts: [{ timeframe: saved }] })}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    expect(createChart.mock.calls[0]?.[1].timeframe).toBe(expected);
+    view.unmount();
+  });
+
+  test.each([
     { active: '240', expected: '240' },
     { active: '120', expected: 'D' },
   ])('同事件切结果时沿用当前可用周期 $active，不支持才回退到标的保存的周期', async ({ active, expected }) => {

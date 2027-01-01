@@ -212,6 +212,7 @@ export const SURFACE_SCENES: readonly SceneDeclaration[] = [
   },
   {
     id: SCENE_CRYPTO_GLOBAL,
+    budgetMs: 12_000,
     version: SURFACE_SCENE_VERSION,
     title: scenePath('crypto', { zh: '加密市场总览', en: 'Crypto market overview' }),
     validate: validateCryptoGlobal,
