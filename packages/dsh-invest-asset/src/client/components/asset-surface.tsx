@@ -37,6 +37,7 @@ import { formatClock, formatDateTime, sameLocalDay } from '../format.ts';
 import {
   compositionOf,
   concentrationOf,
+  currencyGroupsOf,
   preferredSliceOf,
   quoteRowsOf,
   reconciliationRowsOf,
@@ -219,6 +220,7 @@ interface MarksState {
   readonly asOf: number;
   /** 报价订阅被宿主判死 / 拒绝：现价停了，界面要说出来。 */
   readonly degraded: boolean;
+  readonly partial?: boolean;
 }
 
 /**
@@ -243,44 +245,53 @@ function usePortfolioMarks(
   const signature = useMemo(() => rows.map((row) => instrumentRefKey(row)).sort().join('\u0000'), [rows]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const [state, setState] = useState<MarksState>({ marks: NO_MARKS, asOf: 0, degraded: false });
+  const source = useMemo(() => ({ api, signature, visible }), [api, signature, visible]);
+  const [state, setState] = useState<MarksState & { source: typeof source }>();
 
   useEffect(() => {
-    if (!visible || api === undefined || signature === '') return undefined;
+    if (!visible || api === undefined || signature === '') return;
+    let active = true;
     const degrade = (): void => {
-      setState((prev) => (prev.degraded ? prev : { ...prev, degraded: true }));
+      if (!active) return;
+      clearTimeout(timer);
+      setState({ source, marks: NO_MARKS, asOf: 0, degraded: true });
     };
-    const take = (quotes: readonly { readonly key: string; readonly price: number }[]): void => {
-      const next = new Map<string, number>();
-      for (const quote of quotes) {
-        if (quote.price > 0) next.set(quote.key, quote.price);
-      }
-      setState((prev) => {
-        const same = sameMarks(prev.marks, next);
-        if (same && !prev.degraded) return prev;
-        return {
-          marks: same ? prev.marks : next,
-          asOf: same ? prev.asOf : Date.now(),
-          degraded: false,
-        };
-      });
+    const timer = setTimeout(degrade, SETTLE_TIMEOUT_MS);
+    const stop = api.subscribeRows?.({
+      rows: rowsRef.current,
+      fields: ['price'],
+      refreshSec: MARKS_REFRESH_SEC,
+    }, {
+      onQuotes(quotes) {
+        if (!active) return;
+        const next = new Map<string, number>();
+        let asOf = 0;
+        for (const quote of quotes) {
+          if (quote.stale || !Number.isFinite(quote.price) || !(quote.price > 0)) continue;
+          next.set(quote.key, quote.price);
+          if (Number.isFinite(quote.asOf)) asOf = Math.max(asOf, quote.asOf);
+        }
+        if (next.size === 0) return degrade();
+        clearTimeout(timer);
+        const partial = next.size < rowsRef.current.length;
+        setState((prev) => {
+          const same = prev?.source === source && sameMarks(prev.marks, next);
+          if (same && prev.asOf === asOf && prev.partial === partial) return prev;
+          return { source, marks: same ? prev.marks : next, asOf, degraded: false, partial };
+        });
+      },
+      onStatus(status) { if (status === 'down') degrade(); },
+      onError: degrade,
+    });
+    if (stop === undefined) degrade();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      stop?.();
     };
-    const onStatus = (status: 'live' | 'retrying' | 'down'): void => {
-      if (status === 'down') degrade();
-    };
-    let stop: (() => void) | undefined;
-    const subscribeRows = api.subscribeRows;
-    if (subscribeRows !== undefined) {
-      stop = subscribeRows.call(api, {
-        rows: rowsRef.current,
-        fields: ['price'],
-        refreshSec: MARKS_REFRESH_SEC,
-      }, { onQuotes: take, onStatus, onError: degrade });
-    }
-    return () => { stop?.(); };
-  }, [api, signature, visible]);
+  }, [api, signature, visible, source]);
 
-  return state;
+  return state?.source === source ? state : { marks: NO_MARKS, asOf: 0, degraded: false };
 }
 
 /**
@@ -311,7 +322,6 @@ function usePortfolios(
   const [attempt, setAttempt] = useState(0);
   const subRef = useRef<{ stop(): void; refresh(): void } | undefined>(undefined);
   const downRef = useRef(false);
-  const scopeRef = useRef(workspace);
   const notifyNext = useRef(false);
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
@@ -346,16 +356,16 @@ function usePortfolios(
 
   useEffect(() => {
     if (!visible) return;
-    // 工作区变了就是另一份数据:先清空,避免把上一个工作区的资产画成当前的。
-    const scopeChanged = scopeRef.current !== workspace;
-    scopeRef.current = workspace;
-    setState((prev) => (scopeChanged
-      ? initialStateFor(workspace)
-      : { ...prev, status: prev.data === undefined ? 'loading' : prev.status, refreshing: true, error: undefined }));
+    let active = true;
+    setState((prev) => ({
+      ...prev, status: prev.data === undefined ? 'loading' : prev.status, refreshing: true, error: undefined,
+    }));
+    armTimer(timeoutText.current, 'timeout');
     const sub = api?.subscribe({
       ...(workspace === undefined ? {} : { workspace }),
     }, {
       onPortfolios(frame, meta) {
+        if (!active) return;
         downRef.current = false;
         clearTimer();
         const updatedAt = meta.asOf ?? Date.now();
@@ -381,7 +391,7 @@ function usePortfolios(
          * ack 会把订阅推到 live，但首帧未必同时到；只有帧或明确的 down 才结算看门狗。
          * 否则 ack 之后帧丢了，页面会永远停在「正在读取」——连重试入口都没有。
          */
-        if (status !== 'down') return;
+        if (!active || status !== 'down') return;
         downRef.current = true;
         clearTimer();
         setState((prev) => ({
@@ -394,7 +404,7 @@ function usePortfolios(
         }));
       },
       onError(code, message) {
-        fail(code, message, true);
+        if (active) fail(code, message, true);
       },
     });
     if (sub === undefined) {
@@ -402,8 +412,8 @@ function usePortfolios(
       return;
     }
     subRef.current = sub;
-    armTimer(timeoutText.current, 'timeout');
     return () => {
+      active = false;
       clearTimer();
       sub.stop();
       if (subRef.current === sub) subRef.current = undefined;
@@ -432,6 +442,11 @@ function usePortfolios(
  * @returns 页面。
  */
 export function AssetSurface(props: AssetSurfaceProps): ReactElement {
+  // 工作区切换时同步隔离账本、报价、对账倒计时和实盘请求。
+  return <WorkspaceAssets key={props.workspace ?? ''} {...props} />;
+}
+
+function WorkspaceAssets(props: AssetSurfaceProps): ReactElement {
   const { localeSource, settings, visible, onNotify, onOpenInstrument } = props;
   const { t, locale } = useAssetKit(localeSource);
   const prefs = useAssetSettings(settings);
@@ -493,6 +508,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     running: false,
     busy: false,
   });
+  const liveRequest = useRef(0);
   const [liveAttempt, setLiveAttempt] = useState(0);
   const [slice, setSlice] = useState<AssetSlice>('account');
   const [autoSlice, setAutoSlice] = useState<AssetSlice | undefined>(undefined);
@@ -512,7 +528,6 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   const reconExpiresAt = useRef<number | undefined>(undefined);
   const sliceTouched = useRef(false);
   const sliceSettled = useRef(false);
-  const settledScope = useRef(props.workspace);
 
   const rawViews = state.data?.portfolios ?? NO_VIEWS;
   // 现价只订当前切片那几行:另一侧不画,没必要每秒替它查价。
@@ -522,12 +537,13 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   const updatedAt = Math.max(state.updatedAt, marks.asOf);
   const loaded = state.data !== undefined;
   const current = useMemo(() => sliceViews(views, slice), [views, slice]);
-  const totals = useMemo(() => totalsOf(views, slice), [views, slice]);
-  const composition = useMemo(() => compositionOf(current), [current]);
-  const concentration = useMemo(
-    () => concentrationOf(current, slice === 'account' ? totals.equity : totals.gross),
-    [current, slice, totals.equity, totals.gross],
-  );
+  const summaries = useMemo(() => [...currencyGroupsOf(current)].map(([currency, group]) => {
+    const totals = totalsOf(group, slice);
+    return {
+      currency: currency || undefined, totals, composition: compositionOf(group),
+      concentration: concentrationOf(group, slice === 'account' ? totals.equity : totals.gross),
+    };
+  }), [current, slice]);
   const reconRows = useMemo(
     () => (prefs.showReconciliation ? reconciliationRowsOf(views) : []),
     [prefs.showReconciliation, views],
@@ -560,12 +576,6 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
    * 是空的、另一侧有数据,再纠正一次；换了工作区也重新决定。
    */
   useEffect(() => {
-    if (settledScope.current !== props.workspace) {
-      settledScope.current = props.workspace;
-      sliceSettled.current = false;
-      // 这一轮还带着上一个工作区的视图:等新数据落定再决定。
-      return;
-    }
     if (!loaded) {
       sliceSettled.current = false;
       return;
@@ -583,7 +593,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     if (preferred === slice) return;
     setSlice(preferred);
     setAutoSlice(preferred === prefs.defaultSlice ? undefined : preferred);
-  }, [loaded, views, prefs.defaultSlice, props.workspace, state.origin, current.length, slice]);
+  }, [loaded, views, prefs.defaultSlice, state.origin, current.length, slice]);
 
   // 偏好那一侧后来有了数据:页面按设计不挪走，但「已经切到策略」这句话该收回了。
   const preferredHasData = views.some((view) => view.scope.kind === prefs.defaultSlice);
@@ -595,11 +605,13 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   useEffect(() => {
     const api = props.liveSession;
     if (!pageVisible || api === undefined) return;
+    const request = liveRequest.current;
     let cancelled = false;
     void api.read().then((state) => {
-      if (cancelled) return;
+      if (cancelled || request !== liveRequest.current) return;
       if ('error' in state) {
-        setLive((prev) => ({ ...prev, error: tRef.current('asset.live.readFailed'), errorFrom: 'read' }));
+        setLive((prev) => prev.errorFrom === 'open' ? prev
+          : { ...prev, error: tRef.current('asset.live.readFailed'), errorFrom: 'read' });
         return;
       }
       setLive((prev) => prev.errorFrom === 'open'
@@ -609,9 +621,15 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     return () => { cancelled = true; };
   }, [props.liveSession, pageVisible, liveAttempt]);
 
+  useEffect(() => {
+    setLive({ running: false, busy: false });
+    return () => { liveRequest.current += 1; };
+  }, [props.liveSession]);
+
   const openLive = (force = false): void => {
     const api = props.liveSession;
     if (api === undefined) return;
+    const request = ++liveRequest.current;
     setLive((prev) => ({
       ...prev,
       busy: true,
@@ -621,6 +639,8 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
       forceable: undefined,
     }));
     void api.open(props.sessionId, { force }).then((result) => {
+      if (request !== liveRequest.current) return;
+      liveRequest.current += 1;
       if (result.ok) {
         setLive({ running: true, busy: false });
         props.onOpenExecutorSession?.();
@@ -680,8 +700,8 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
       <AssetHero
         slice={slice}
         loaded={false}
-        totals={totals}
-        composition={composition}
+        totals={totalsOf(NO_VIEWS, slice)}
+        composition={compositionOf(NO_VIEWS)}
         t={t}
       />
     );
@@ -710,18 +730,13 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   } else {
     body = (
       <>
-        <AssetHero
-          slice={slice}
-          loaded
-          totals={totals}
-          composition={composition}
-          {...(concentration === undefined ? {} : { concentration })}
-          t={t}
-        />
+        {summaries.map((summary) => (
+          <AssetHero key={summary.currency ?? ''} slice={slice} loaded t={t} {...summary} />
+        ))}
         {reconDeadline !== undefined ? (
           <Reconciliation
             rows={reconRows}
-            showPortfolio={new Set(reconRows.map((row) => row.portfolioId)).size > 1}
+            showPortfolio={views.filter((view) => view.scope.kind === 'account').length > 1}
             expiresAt={reconDeadline}
             onExpire={() => { setReconHidden(true); }}
             onDismiss={() => { setReconHidden(true); }}
@@ -826,9 +841,9 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         </div>
       )}
 
-      {marks.degraded ? (
+      {marks.degraded || marks.partial ? (
         <div className="dsh-invest-asset-note" role="status" data-testid="asset-quotes-stopped">
-          {t('asset.quotes.stopped')}
+          {t(marks.partial ? 'asset.quotes.partial' : 'asset.quotes.stopped')}
         </div>
       ) : null}
 

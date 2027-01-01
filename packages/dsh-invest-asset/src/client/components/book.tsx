@@ -16,8 +16,7 @@ import { ChevronDown } from 'lucide-react';
 import type { AssetPortfolio } from '../types.ts';
 import {
   formatClock,
-  formatMoney,
-  formatSignedMoney,
+  formatAssetMoney,
   pnlTone,
 } from '../format.ts';
 import type { AssetInstrumentTarget } from '../types.ts';
@@ -52,14 +51,14 @@ export interface AssetBookProps {
 function bodyCells(view: AssetPortfolio, t: Translate): readonly StatCell[] {
   const cells: StatCell[] = [];
   if (view.scope.kind === 'account') {
-    cells.push({ key: 'cash', label: t('asset.stat.cash'), value: formatMoney(view.cash) });
-    cells.push({ key: 'gross', label: t('asset.stat.gross'), value: formatMoney(view.exposure.gross) });
+    cells.push({ key: 'cash', label: t('asset.stat.cash'), value: formatAssetMoney(view.cash, view.executor?.currency) });
+    cells.push({ key: 'gross', label: t('asset.stat.gross'), value: formatAssetMoney(view.exposure.gross, view.executor?.currency) });
   }
-  cells.push({ key: 'net', label: t('asset.stat.net'), value: formatSignedMoney(view.exposure.net) });
+  cells.push({ key: 'net', label: t('asset.stat.net'), value: formatAssetMoney(view.exposure.net, view.executor?.currency, true) });
   cells.push({
     key: 'realized',
     label: t('asset.stat.realized'),
-    value: formatSignedMoney(view.realizedPnl),
+    value: formatAssetMoney(view.realizedPnl, view.executor?.currency, true),
     tone: pnlTone(view.realizedPnl),
   });
   return cells;
@@ -143,11 +142,11 @@ function AssetBookView(props: AssetBookProps): ReactElement {
                 </span>
                 <span className="dsh-invest-asset-book-figure">
                   <span className="dsh-invest-asset-sr">{primaryLabel(view, t)}{' '}</span>
-                  {formatMoney(primaryOf(view))}
+                  {formatAssetMoney(primaryOf(view), view.executor?.currency)}
                 </span>
                 <span className={`dsh-invest-asset-book-pnl ${toneClass(view.unrealizedPnl)}`}>
                   <span className="dsh-invest-asset-sr">{t('asset.col.unrealized')}{' '}</span>
-                  {formatSignedMoney(view.unrealizedPnl)}
+                  {formatAssetMoney(view.unrealizedPnl, view.executor?.currency, true)}
                 </span>
                 <ChevronDown size={14} className="dsh-invest-asset-book-chevron" aria-hidden="true" />
               </button>

@@ -127,6 +127,9 @@ describe('组合：account 切片', () => {
         notional: 200, margin: 0.001, leverage: 4, marginMode: 'cross', liquidationPrice: 90000 }],
     });
     expect(view.availableCash).toBe(0.5);
+    expect(view.positions[0]?.notional).toBe(-200);
+    expect(view.positions[0]?.weight).toBeCloseTo(-200 / 62500, 10);
+    expect(view.exposure.gross).toBeCloseTo(200 / 62500, 10);
     expect(view.positions[0]).toMatchObject({ margin: 0.001, leverage: 4, marginMode: 'cross', liquidationPrice: 90000 });
     expect(view.unrealizedPnl).toBeCloseTo(-0.0008, 10);
   });

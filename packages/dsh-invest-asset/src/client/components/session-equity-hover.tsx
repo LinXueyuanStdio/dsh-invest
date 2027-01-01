@@ -20,11 +20,11 @@ import type { PositionView } from 'dsh-invest-executor-api';
 import type { Translate } from '../i18n.ts';
 import { equitySeriesOf, equityStartOf, type ExecutorEquityPointView } from 'dsh-invest/client';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
-import { formatMoney, formatPct } from '../format.ts';
+import { formatAmount, formatAssetMoney, formatPct } from '../format.ts';
 import { sparkDataUri, type SparkPalette } from 'dsh-invest/client';
 import { QuoteHoverCard, ValueHoverChart } from 'dsh-invest-ui-primitives';
 import { equityWindowChartOf, equityWindowOf } from './session-equity-window.ts';
-import { readExecutorEquityPage } from './session-equity-cache.ts';
+import { readExecutorEquityPage, type EquityIdentity } from './session-equity-cache.ts';
 
 type SessionHoverCardProps = {
   readonly anchor: ReactNode;
@@ -61,6 +61,7 @@ export interface SessionAccountPerformance {
 }
 
 export interface SessionEquityHoverProps {
+  readonly identity: EquityIdentity;
   readonly sessionId: string | undefined;
   readonly equity: number | undefined;
   readonly accountPerformance?: SessionAccountPerformance;
@@ -86,11 +87,12 @@ function readPoints(rows: readonly ExecutorEquityPointView[]): readonly EquityPo
 const EQUITY_PAGE_LIMIT = 240;
 const EQUITY_MAX_PAGES = 40;
 
-async function readEquityWindow(sessionId: string, accountId?: string): Promise<readonly ExecutorEquityPointView[]> {
+async function readEquityWindow(sessionId: string, identity: EquityIdentity, accountId?: string): Promise<readonly ExecutorEquityPointView[]> {
   const byAt = new Map<number, ExecutorEquityPointView>();
   let before: number | undefined;
   for (let index = 0; index < EQUITY_MAX_PAGES; index += 1) {
     const page = await readExecutorEquityPage(sessionId, {
+      ...identity,
       limit: EQUITY_PAGE_LIMIT,
       ...(before === undefined ? {} : { before }),
       ...(accountId === undefined ? {} : { account: accountId }),
@@ -137,19 +139,6 @@ export function equityChartWindowOf(points: readonly EquityPoint[]): EquityChart
   };
 }
 
-function moneyLabel(value: number | undefined, currency: string): string {
-  if (value === undefined) return '—';
-  const amount = formatMoney(value, '');
-  const unit = currency.trim();
-  return unit === '' ? amount : `${amount} ${unit}`;
-}
-
-function signedMoneyOf(value: number | undefined, currency: string): string {
-  if (value === undefined) return '—';
-  const amount = moneyLabel(value, currency);
-  return value > 0 ? `+${amount}` : amount;
-}
-
 function dirOf(value: number | undefined): 'up' | 'down' | 'flat' {
   if (value === undefined || !Number.isFinite(value) || value === 0) return 'flat';
   return value > 0 ? 'up' : 'down';
@@ -178,7 +167,7 @@ function EquitySummaryRow({ equity, pnl, totalReturn, equity24h, currency, spark
       <div className="dsh-invest-asset-session-trading-position-main">
         <span className="dsh-invest-asset-session-trading-position-name">{label ?? t('trading.metric.equity')}</span>
         <span className="dsh-invest-asset-session-trading-position-detail" data-tone={toneOf(pnl)}>
-          {`${formatPct(totalReturn)} ${signedMoneyOf(pnl, currency)}`}
+          {`${formatPct(totalReturn)} ${formatAssetMoney(pnl, currency, true)}`}
         </span>
       </div>
       {spark === undefined ? null : (
@@ -193,7 +182,7 @@ function EquitySummaryRow({ equity, pnl, totalReturn, equity24h, currency, spark
         <span className="dsh-invest-asset-session-trading-position-pct" data-dir={dir}>
           {formatPct(equity24h)}
         </span>
-        <span className="dsh-invest-asset-session-trading-position-price">{moneyLabel(equity, '')}</span>
+        <span className="dsh-invest-asset-session-trading-position-price">{formatAmount(equity, currency)}</span>
       </div>
     </div>
   );
@@ -219,13 +208,13 @@ function EquityCard({ state, equity, pnl, totalReturn, equity24h, from, to, xs, 
     <QuoteHoverCard
       display={{ name: label ?? t('trading.metric.equity'), code: currency }}
       venue={sessionLabel}
-      price={moneyLabel(equity, '')}
+      price={formatAmount(equity, currency)}
       pct={formatPct(equity24h)}
       direction={dirOf(equity24h)}
       colorScheme={colorScheme}
       facts={[
         { key: 'return', label: t('sessionPanel.trading.totalReturn'), value: formatPct(totalReturn) },
-        { key: 'pnl', label: t('sessionPanel.trading.totalPnl'), value: signedMoneyOf(pnl, currency) },
+        { key: 'pnl', label: t('sessionPanel.trading.totalPnl'), value: formatAssetMoney(pnl, currency, true) },
       ]}
       testId="session-trading-equity-hover"
       priceTestId="session-trading-equity-hover-price"
@@ -241,7 +230,7 @@ function EquityCard({ state, equity, pnl, totalReturn, equity24h, from, to, xs, 
           empty: t('sessionPanel.trading.equityEmpty'),
           error: t('quoteHover.chart.error'),
         }}
-        formatValue={(value) => (value === undefined ? '—' : formatMoney(value, ''))}
+        formatValue={(value) => (value === undefined ? '—' : formatAmount(value, currency))}
         status={state.status === 'loading' ? 'loading' : state.status === 'error' ? 'error' : state.points.length === 0 ? 'empty' : 'ready'}
       />
     </QuoteHoverCard>
@@ -271,7 +260,7 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
       return;
     }
     setState({ sessionId, status: 'loading', points: [] });
-    void readEquityWindow(sessionId, props.accountId).then(
+    void readEquityWindow(sessionId, props.identity, props.accountId).then(
       (rows) => {
         if (requestRef.current !== request) return;
         setState({ sessionId, status: 'ready', points: readPoints(rows) });
@@ -281,9 +270,10 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
         setState((current) => current.sessionId === sessionId ? { ...current, status: 'error' } : current);
       },
     );
-  }, [props.sessionId, props.accountId]);
+  }, [props.sessionId, props.identity, props.accountId]);
   useEffect(() => {
     load();
+    return () => { requestRef.current += 1; };
   }, [load]);
   // 权益历史只在账本更新时追加；当前权益按持仓报价重估后补在曲线末尾。
   const points = useMemo<readonly EquityPoint[]>(() => {

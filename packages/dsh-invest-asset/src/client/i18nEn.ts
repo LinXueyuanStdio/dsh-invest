@@ -22,6 +22,7 @@ export const DICT_EN = {
   'asset.neverUpdated': 'Not read yet',
   'asset.subscriptionUnavailable': 'Asset subscription is unavailable.',
   'asset.timeout': 'The host did not respond; try again.',
+  'asset.quotes.partial': 'Some prices are unavailable. Those positions use ledger marks.',
   'asset.quotes.stopped': 'Live prices stopped; positions show ledger marks.',
   'asset.notify.refreshed': 'Assets refreshed.',
   'asset.connectAccount': 'Connect trading account',

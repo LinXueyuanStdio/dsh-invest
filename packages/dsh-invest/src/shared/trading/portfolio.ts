@@ -15,7 +15,7 @@
  * @module dsh-invest/shared/trading/portfolio
  */
 
-import { positionValuationOf } from 'dsh-invest-executor';
+import { isInverseInstrument, positionValuationOf } from 'dsh-invest-executor';
 import { instrumentKeyOf, type ExecutionMode, type HoldingView, type OrderInstrumentRef } from './types.ts';
 
 /** 切片维度。 */
@@ -71,7 +71,7 @@ export interface PortfolioView {
   readonly positions: readonly PortfolioPosition[];
   /** 只有 account 切片有：账户绑定的执行器身份。 */
   readonly executor?: PortfolioExecutor;
-  /** 敞口：net = Σ signed notional；gross = Σ |signed notional|。 */
+  /** 账户敞口按结算币计，反向合约保留报价币面值在持仓 notional 中。 */
   readonly exposure: { readonly net: number; readonly gross: number };
   /** 对账残差（只有 account 切片有）：场所快照 vs 本地账本。 */
   readonly reconciliation?: readonly PortfolioReconciliationRow[];
@@ -248,10 +248,17 @@ export function buildAccountPortfolio(input: {
       };
     })
     .sort((left, right) => instrumentKeyOf(left.instrument).localeCompare(instrumentKeyOf(right.instrument)));
-  const positions: PortfolioPosition[] = rows.map((position) => ({
-    ...position,
-    weight: equity === undefined || equity === 0 ? 0 : position.notional / equity,
-  }));
+  let net = 0;
+  let gross = 0;
+  const positions: PortfolioPosition[] = rows.map((position) => {
+    const market = position.instrument.market ?? input.executor?.marketType;
+    const value = isInverseInstrument({ market })
+      ? (position.markPrice > 0 ? position.notional / position.markPrice : 0)
+      : position.notional;
+    net += value;
+    gross += Math.abs(value);
+    return { ...position, weight: equity === undefined || equity === 0 ? 0 : value / equity };
+  });
   const unrealizedPnl = positions.reduce((sum, position) => sum + position.unrealizedPnl, 0);
   const scope: PortfolioScope = { kind: 'account', accountId: input.accountId };
   return {
@@ -264,7 +271,7 @@ export function buildAccountPortfolio(input: {
     ...(equity === undefined ? {} : { equity }),
     positions,
     ...(input.executor === undefined ? {} : { executor: input.executor }),
-    exposure: exposureOf(positions),
+    exposure: { net, gross },
     ...(input.ours === undefined ? {} : { reconciliation: reconciliationOf(input.ours, input.positions) }),
     realizedPnl: input.realizedPnl,
     unrealizedPnl,

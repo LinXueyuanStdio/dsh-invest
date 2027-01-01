@@ -18,12 +18,11 @@ import { resolveExecutorUi } from 'dsh-invest-executor-ui/registry';
 import type { AssetPortfolio } from '../types.ts';
 import { instrumentLabelOf } from '../format.ts';
 import {
-  formatMoney,
+  formatAssetMoney,
   formatPct,
   formatPrice,
   formatQty,
   formatShare,
-  formatSignedMoney,
 } from '../format.ts';
 import type { AssetInstrumentTarget } from '../types.ts';
 import type { Translate } from '../i18n.ts';
@@ -260,6 +259,7 @@ function PositionSymbol({ row, onOpenInstrument }: {
 
 /** 四列持仓表(通用回退)。 */
 function PositionTable(props: {
+  readonly currency?: string;
   readonly rows: readonly AssetPositionRow[];
   readonly t: Translate;
   readonly onOpenInstrument?: (target: AssetInstrumentTarget) => void;
@@ -292,7 +292,7 @@ function PositionTable(props: {
                 </span>
               </td>
               <td className="dsh-invest-asset-num" data-label={t('asset.col.notional')}>
-                {formatMoney(row.notional)}
+                {formatAssetMoney(row.exposureValue, props.currency)}
               </td>
               <td className="dsh-invest-asset-num dsh-invest-asset-cell-weight" data-label={t('asset.col.weight')}>
                 <span className="dsh-invest-asset-weight-bar" aria-hidden="true">
@@ -307,7 +307,7 @@ function PositionTable(props: {
                 className={`dsh-invest-asset-num ${toneClass(row.unrealizedPnl)}`}
                 data-label={t('asset.col.unrealized')}
               >
-                {formatSignedMoney(row.unrealizedPnl)}
+                {formatAssetMoney(row.unrealizedPnl, props.currency, true)}
                 {row.pnlPct === undefined ? null : (
                   <span className="dsh-invest-asset-position-pct">{formatPct(row.pnlPct)}</span>
                 )}
@@ -351,6 +351,7 @@ export function PositionsTable(props: PositionsTableProps): ReactElement {
   } else if (context === undefined) {
     body = (
       <PositionTable
+        currency={view.executor?.currency}
         rows={rows}
         t={t}
         {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}

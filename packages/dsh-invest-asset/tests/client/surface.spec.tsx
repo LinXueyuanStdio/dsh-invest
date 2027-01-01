@@ -1191,3 +1191,145 @@ describe('连接交易账户', () => {
     expect(view.query('[data-testid="asset-connect-account"]')).toBeNull();
   });
 });
+
+describe('账户币种与对账归属', () => {
+  const account = (currency: string, equity: number): AssetPortfolio => ({
+    ...ACCOUNT_WIRE, id: 'acct:' + currency, label: currency + ' account', equity,
+    scope: { kind: 'account', accountId: currency },
+    executor: { executorId: currency, pluginId: 'test', venue: 'test', mode: 'live', kind: 'stock', currency },
+  });
+
+  it('每种记账币单独汇总权益与敞口，账目也标明币种', async () => {
+    const view = render(fakeApi({ portfolios: [account('CNY', 700), account('USD', 100)], failures: [] }));
+    await settle();
+    expect(view.queryAll('.dsh-invest-asset-hero-value').map((node) => node.textContent))
+      .toEqual(['700.00 CNY', '100.00 USD']);
+    expect(view.queryAll('.dsh-invest-asset-band')).toHaveLength(2);
+    expect(view.query('.dsh-invest-asset-book-figure')?.textContent).toContain('700.00 CNY');
+  });
+
+  it('两个账户只有一笔差额也要标明归属', async () => {
+    const view = render(fakeApi({ portfolios: [
+      { ...account('CNY', 700), reconciliation: [] }, account('USD', 100),
+    ], failures: [] }));
+    await settle();
+    expect(view.query('.dsh-invest-asset-recon tbody')?.textContent).toContain('USD account');
+  });
+});
+
+describe('持仓报价与账本的切换', () => {
+  function connect() {
+    let handlers: Parameters<InvestQuotesApi['subscribeRows']>[1];
+    const quotes: InvestQuotesApi = {
+      subscribeRows(_need, next) { handlers = next; return () => undefined; },
+    };
+    const props = { localeSource: createLocaleSource(), settings: readySettings(), visible: true, quotes };
+    const api = fakeApi();
+    const page = (workspace: string) => createElement(AssetSurface, { ...props, workspace, portfolios: api.api });
+    const view = mount(page('/one'));
+    mounted = view;
+    const quote = {
+      key: instrumentRefKey(ACCOUNT_WIRE.positions[0].instrument), price: 70_000, prevClose: 69_000,
+      pct: 1, chg: 1_000, providerId: 'test', asOf: Date.now(), fetchedAt: Date.now(), stale: false,
+    };
+    return { view, page, quote, stream: () => handlers };
+  }
+
+  it('换工作区时丢弃上一条订阅的价格和晚到帧', async () => {
+    const { view, page, stream, quote } = connect();
+    await settle();
+    const first = stream();
+    await flush(() => first.onQuotes([quote]));
+    expect(view.text()).toContain('Mark 70,000.00');
+    view.rerender(page('/two'));
+    await settle();
+    await flush(() => first.onQuotes([{ ...quote, price: 71_000 }]));
+    expect(view.text()).toContain('Mark 65,000.00');
+    expect(view.text()).toContain('$10,500.00');
+  });
+
+  it('报价停止时恢复账本价、权益及原时间，恢复后重新估值', async () => {
+    const { view, stream, quote } = connect();
+    await settle();
+    const time = () => view.query('.dsh-invest-asset-updated')?.textContent;
+    const ledgerTime = time();
+    await flush(() => stream().onQuotes([quote]));
+    await flush(() => stream().onStatus?.('down'));
+    expect(view.text()).toContain(DICT_EN['asset.quotes.stopped']);
+    expect(view.text()).toContain('Mark 65,000.00');
+    expect(view.text()).toContain('$10,500.00');
+    expect(time()).toBe(ledgerTime);
+    await flush(() => stream().onQuotes([quote]));
+    expect(view.text()).toContain('Mark 70,000.00');
+    expect(view.text()).not.toContain(DICT_EN['asset.quotes.stopped']);
+  });
+
+  it('过期价不能覆盖账本，行情时刻用数据时间', async () => {
+    const { view, stream, quote } = connect();
+    await settle();
+    const time = () => view.query('.dsh-invest-asset-updated')?.textContent;
+    const ledgerTime = time();
+    await flush(() => stream().onQuotes([{ ...quote, stale: true }]));
+    expect(view.text()).toContain('Mark 65,000.00');
+    expect(time()).toBe(ledgerTime);
+    expect(view.text()).toContain(DICT_EN['asset.quotes.stopped']);
+    await flush(() => stream().onQuotes([{ ...quote, asOf: ACCOUNT_WIRE.asOf }]));
+    expect(time()).toBe(ledgerTime);
+  });
+
+  it('部分过期只回退对应持仓，保留其他标的的有效报价', async () => {
+    const { view, stream, quote } = connect();
+    await settle();
+    await flush(() => stream().onQuotes([
+      quote, { ...quote, key: instrumentRefKey(ACCOUNT_WIRE.positions[1].instrument), price: 3000, stale: true },
+    ]));
+    expect(view.text()).toContain(DICT_EN['asset.quotes.partial']);
+    expect(view.text()).toContain('Mark 70,000.00');
+    expect(view.text()).toContain('Mark 2,800.00');
+  });
+
+  it('报价订阅 12 秒没有首帧时提示现价已停', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { view } = connect();
+      await settle();
+      await flush(() => { vi.advanceTimersByTime(12_000); });
+      expect(view.text()).toContain(DICT_EN['asset.quotes.stopped']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('实盘状态与打开结果的先后顺序', () => {
+  function withLive(liveSession: LiveSessionApi) {
+    mounted = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(), settings: readySettings(), visible: true,
+      portfolios: fakeApi().api, liveSession,
+    }));
+    return mounted.query('[data-testid="asset-live-button"]') as HTMLButtonElement;
+  }
+
+  it('较早的状态读取不能将已打开的实盘改回空闲', async () => {
+    let finish!: (state: { running: boolean }) => void;
+    const button = withLive({
+      read: () => new Promise((resolve) => { finish = resolve; }),
+      open: async () => ({ ok: true, reused: false }),
+    });
+    await flush(() => button.click());
+    expect(button.dataset.state).toBe('running');
+    await flush(() => finish({ running: false }));
+    expect(button.dataset.state).toBe('running');
+  });
+
+  it('重读状态失败也要保留打开失败的弹窗', async () => {
+    const button = withLive({
+      read: async () => ({ error: 'offline' }),
+      open: async () => ({ ok: false, code: 'network', message: 'open failed', retryable: true }),
+    });
+    await settle();
+    await flush(() => button.click());
+    await settle();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('open failed');
+  });
+});

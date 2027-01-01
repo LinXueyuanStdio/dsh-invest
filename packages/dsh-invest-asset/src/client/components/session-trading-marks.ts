@@ -32,6 +32,7 @@ export function positionPnlAt(position: PositionView, price: number): number | u
 }
 
 function quotePriceOf(quote: WatchlistQuote | undefined): number | undefined {
+  if (quote?.stale) return undefined;
   const price = quote?.price;
   return price !== undefined && Number.isFinite(price) && price > 0 ? price : undefined;
 }
@@ -85,6 +86,7 @@ export function markedSessionViewOf(
   for (let index = 0; index < view.positions.length; index += 1) {
     const previous = view.positions[index]!;
     const next = positions[index]!;
+    if (previous === next) continue;
     const before = amountOf(previous.unrealizedPnl);
     const after = amountOf(next.unrealizedPnl);
     const account = byAccount.get(previous.accountId) ?? { delta: 0, known: true };
@@ -117,7 +119,8 @@ export function markedSessionViewOf(
     const changedBy = byAccount.get(account.accountId);
     if (changedBy === undefined) return account;
     const equity = shifted(account.equity, changedBy.delta, changedBy.known);
-    return equity === account.equity ? account : { ...account, equity };
+    const unrealizedPnl = shifted(account.unrealizedPnl ?? null, changedBy.delta, changedBy.known);
+    return { ...account, equity, ...(unrealizedPnl === null ? {} : { unrealizedPnl }) };
   });
   return {
     ...view,

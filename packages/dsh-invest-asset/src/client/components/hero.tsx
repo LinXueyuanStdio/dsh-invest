@@ -10,10 +10,9 @@
 import { memo, type ReactElement } from 'react';
 import {
   MISSING,
-  formatMoney,
+  formatAssetMoney,
   formatMultiple,
   formatShare,
-  formatSignedMoney,
   pnlTone,
 } from '../format.ts';
 import type { Translate } from '../i18n.ts';
@@ -27,6 +26,7 @@ import { StatRow, type StatCell } from './shared.tsx';
 
 /** hero props。 */
 export interface AssetHeroProps {
+  readonly currency?: string;
   readonly slice: AssetSlice;
   readonly loaded: boolean;
   readonly totals: AssetTotals;
@@ -93,8 +93,8 @@ function CompositionBand(props: {
  */
 function AssetHeroView(props: AssetHeroProps): ReactElement {
   const { slice, loaded, totals, composition, concentration, t } = props;
-  const money = (value: number | undefined): string => (loaded ? formatMoney(value) : MISSING);
-  const signed = (value: number): string => (loaded ? formatSignedMoney(value) : MISSING);
+  const money = (value: number | undefined): string => (loaded ? formatAssetMoney(value, props.currency) : MISSING);
+  const signed = (value: number): string => (loaded ? formatAssetMoney(value, props.currency, true) : MISSING);
 
   const equity = slice === 'account' ? totals.equity : undefined;
   const leverage = loaded && totals.equity !== undefined && totals.equity > 0

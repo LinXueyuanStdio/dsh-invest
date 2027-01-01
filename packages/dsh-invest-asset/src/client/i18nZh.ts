@@ -21,6 +21,7 @@ export const DICT_ZH = {
   'asset.neverUpdated': '尚未读取',
   'asset.subscriptionUnavailable': '资产订阅不可用。',
   'asset.timeout': '宿主没有回应，可以重试。',
+  'asset.quotes.partial': '部分现价不可用，对应持仓按账本价格显示。',
   'asset.quotes.stopped': '现价已停，持仓按账本价格显示。',
   'asset.notify.refreshed': '资产已刷新。',
   'asset.connectAccount': '连接交易账户',
