@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { FeedError } from '../feed/index.ts';
+import { accountSymbol } from './executor-actions.ts';
 import { marketSubscriptionId } from './executor-strategy-market.ts';
 import type { ExecutorKeyStore } from './executor-keys.ts';
-import { strategyLink, strategyRef, strategyReport, type ActionCall, type ExecutorSessionApi } from 'dsh-invest-executor-api';
+import {
+  executorMarketQuery, strategyLink, strategyRef, strategyReport,
+  type ActionCall, type ExecutorSessionApi, type ExecutorSessionView,
+} from 'dsh-invest-executor-api';
 import { argKeysOf, type ActionTrace } from '../actions/catalog.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 
@@ -18,10 +22,15 @@ export class ExecutorAccessError extends Error {
 
 export function accessFailure(error: unknown) {
   if (error instanceof ExecutorAccessError) return error;
+  if (error instanceof Error && error.cause instanceof FeedError) error = error.cause;
   if (error instanceof FeedError) {
     if (error.code === 'rate-limited') return new ExecutorAccessError(429, error.code);
     if (error.code === 'upstream-error' || error.code === 'cancelled') return new ExecutorAccessError(503, error.code);
     if (error.code === 'not-covered') return new ExecutorAccessError(422, error.code);
+  }
+  if (error instanceof Error && 'code' in error) {
+    if (error.code === 'not-implemented') return new ExecutorAccessError(422, 'unsupported');
+    if (error.code === 'data-unavailable') return new ExecutorAccessError(503, error.code);
   }
   const message = error instanceof Error ? error.message : '';
   if (/^(strategy-revoked|strategy-version-conflict|strategy-already-linked|executor-mode-mismatch)$/.test(message)) {
@@ -92,7 +101,7 @@ export async function linkedView(access: ExecutorAccess, strategySessionId: stri
 
 /** Only transport identity can produce a strategy actor. No dispatch to arbitrary host actions. */
 export async function executorCall(access: ExecutorAccess, strategySessionId: string | undefined,
-  actionName: string, input: Fields) {
+  actionName: string, input: Fields, transport: 'ws' | 'http' = 'ws') {
   const started = Date.now();
   const { api, executorSessionId } = access;
   if (input['executorSessionId'] !== executorSessionId || ['actor','agentSessionId','strategySessionId','workspace','cwd','sessionId']
@@ -109,6 +118,7 @@ export async function executorCall(access: ExecutorAccess, strategySessionId: st
   if (!strategySessionId) throw new ExecutorAccessError(403, 'strategy-required');
   const view = await linkedView(access, strategySessionId);
   try {
+    if (transport === 'http') input = strategyReadArgs(actionName, input, view);
     const result = await dispatchStrategyCall(access, strategySessionId, actionName, input, view);
     const reply = result as { ok?: unknown; code?: unknown } | null;
     const rejected = reply?.ok === false;
@@ -225,6 +235,25 @@ const writePaths = new Map([
   ['unsubscribe','unsubscribe'], ['reconcile','reconcile'],
 ]);
 
+// 私有 REST 的行情 query 和下单表单 ticker 不含场馆，须从已绑定的会话补齐，不能由调用方指定来源。
+function strategyReadArgs(name: string, input: Fields, view: ExecutorSessionView): Fields {
+  const { accountId, executorSessionId } = input;
+  const market = name === 'executor.read_market' && Object.hasOwn(input, 'query');
+  const form = name === 'executor.read_order_form' && Object.hasOwn(input, 'ticker');
+  if (!market && !form) return input;
+  const allowed = ['accountId', 'executorSessionId', market ? 'query' : 'ticker'];
+  if (typeof accountId !== 'string' || Object.keys(input).some(key => !allowed.includes(key))) {
+    throw new ExecutorAccessError(400, 'invalid-query');
+  }
+  if (typeof input.ticker === 'string') {
+    return { executorSessionId, accountId, symbol: accountSymbol(view, accountId, input.ticker) };
+  }
+  const query = executorMarketQuery(input.query);
+  if (!('ticker' in query)) return { executorSessionId, accountId, kind: query.kind };
+  const { ticker, ...range } = query;
+  return { executorSessionId, accountId, ...range, symbol: accountSymbol(view, accountId, ticker) };
+}
+
 export async function executorHttp(access: ExecutorAccess, method: string, relative: string,
   strategySessionId: string | undefined, body: unknown) {
   const url = new URL(relative, 'http://localhost');
@@ -235,17 +264,18 @@ export async function executorHttp(access: ExecutorAccess, method: string, relat
   if (!operation) throw new ExecutorAccessError(403, 'not-permitted');
   const input: Fields = method === 'POST' ? fields(body) : Object.create(null);
   for (const [key, value] of url.searchParams) {
-    if (method !== 'GET' || !/^(actionId|accountId|query|instrument|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|waitMs|includeData|include|types|detail|status|name|ticker)$/.test(key)
-      || Object.hasOwn(input,key)) throw new ExecutorAccessError(400, 'invalid-query');
+    const field = key === 'instrument' ? 'symbol' : key;
+    if (method !== 'GET' || !/^(actionId|accountId|query|instrument|symbol|kind|timeframe|clientOrderId|orderId|scope|openOnly|from|to|cursor|limit|fromSeq|toSeq|waitMs|includeData|include|types|detail|status|name|ticker)$/.test(key)
+      || Object.hasOwn(input, field)) throw new ExecutorAccessError(400, 'invalid-query');
     if (key === 'query' && operation !== 'read_market') throw new ExecutorAccessError(400, 'invalid-query');
     if (key === 'waitMs' && (operation !== 'list_events' || !/^(0|[1-9]\d{0,2}|1000)$/.test(value))) {
       throw new ExecutorAccessError(400, 'invalid-query');
     }
-    input[key] = /^(query|instrument|openOnly|from|to|limit|fromSeq|toSeq|waitMs|includeData|types|include)$/.test(key)
+    input[field] = /^(query|symbol|openOnly|from|to|limit|fromSeq|toSeq|waitMs|includeData|types|include)$/.test(field)
       ? JSON.parse(value) : value;
   }
   if (Object.hasOwn(input, 'executorSessionId') && input['executorSessionId'] !== access.executorSessionId) {
     throw new ExecutorAccessError(403, 'wrong-session');
   }
-  return executorCall(access, strategySessionId, 'executor.' + operation, { ...input, executorSessionId: access.executorSessionId });
+  return executorCall(access, strategySessionId, 'executor.' + operation, { ...input, executorSessionId: access.executorSessionId }, 'http');
 }
