@@ -1,65 +1,20 @@
-/**
- * `detail.*` 宿主动作:让 agent 通过唯一的 `invest_action` 读标的详情。
- *
- * 详情数据本来就由 `ctx.detail 切面` 的 provider 提供,核心的 `DetailService`
- * 负责选源、缓存、单飞与错误归一。动作只是它的一层代理 —— 所以**不按 provider
- * 拆动作**:每加一个市场就让模型重新学一组名字,而回退顺序核心早就算好了。
- *
- * 两个动作:
- *  · `detail.read` 读一个 section(`news` / `announcements` / `profile`);
- *  · `detail.providers` 回答「谁覆盖这只标的 / 为什么是 not-covered」。
- *
- * ## 失败分档
- *
- * `not-covered` / `unavailable` 是**确定的答案**(没有源、或这个源在这个部署里
- * 不可用),所以返回业务拒绝,让工具层显示「未完成(code)」;`rate-limited` /
- * `upstream-error` 过一会儿可能就好了,抛 `data-unavailable`(可重试)。
- *
- * ## profile 先给目录
- *
- * 公司 F10 的正文常比工具结果的字符上限大。所以不传 `sectionIds` 时只回段落
- * 目录(id / title / kind),传了才回正文;这是 agent 侧的两段式读取,不是另一
- * 个动作 —— 目录与正文必须来自同一次 provider 读取。
- *
- * @module dsh-invest/host/detail/actions
- */
-
-import {
-  codedError,
-  type InvestAction,
-} from '../../shared/actions.ts';
+/** 标的档案的详情、场景与合约分区。 */
+import { codedError, type ActionRunContext } from '../../shared/actions.ts';
+import { datasetTopicKey } from '../../shared/invest/dataset.ts';
+import { thrownCode } from '../actions/broker.ts';
+import { SYMBOL_SCHEMA, symbolOf, type SymbolRef } from '../data/symbol-ref.ts';
+import { restrictedDataset, type ResourceDeps } from '../data/resources.ts';
 import {
   type DetailProviderInfo,
-  type DetailQuery,
-  type DetailResponse,
   type DetailSection,
   type InvestDetailsCatalog,
   type NewsFeed,
   type NewsItem,
   type ProfileDocument,
 } from '../../shared/detail.ts';
-import {
-  includeOf,
-  optionalText,
-  recordOf,
-  requiredText,
-} from '../actions/inputs.ts';
+import { includeOf, optionalText, recordOf, stringsOf } from '../actions/inputs.ts';
 import type { ActionRegistry } from '../actions/registry.ts';
 import type { DetailService } from './service.ts';
-
-/** 业务拒绝:调用成立、这个部署/这只标的没有数据。 */
-interface BusinessFailure {
-  readonly ok: false;
-  readonly code: string;
-  readonly message: string;
-}
-
-/** section。 */
-function sectionOf(args: unknown): DetailSection {
-  const value = recordOf(args)?.['section'];
-  if (value === 'news' || value === 'announcements' || value === 'profile') return value;
-  throw codedError('bad-args', 'section 必须是 news / announcements / profile 之一');
-}
 
 /** 界面语言;缺省中文(与面板一致)。 */
 function localeOf(args: unknown): 'zh' | 'en' {
@@ -100,22 +55,6 @@ function sectionIdsOf(args: unknown): string[] | undefined {
 }
 
 /**
- * 失败响应 → 动作失败。
- *
- * 上游临时故障抛 `data-unavailable`(可重试);「没有这个源」与「这个源在这个
- * 部署里不可用」是确定的答案,回业务拒绝。
- * @param result - 详情读取的失败分支。
- * @returns 业务拒绝(抛错路径不返回)。
- */
-function failureOf(result: Extract<DetailResponse<unknown>, { ok: false }>): BusinessFailure {
-  if (result.code === 'rate-limited' || result.code === 'upstream-error') {
-    throw codedError('data-unavailable', `${result.message}(详情的上游暂时取不到,稍后重试)`);
-  }
-  if (result.code === 'bad-args') throw codedError('bad-args', result.message);
-  return { ok: false, code: result.code, message: result.message };
-}
-
-/**
  * 把 ProfileDocument 折成 agent 侧的两段式视图。
  *
  * 目录永远给(便宜、能回答「有哪些段」);正文只在被点名时给,避免一次把整份
@@ -124,10 +63,7 @@ function failureOf(result: Extract<DetailResponse<unknown>, { ok: false }>): Bus
  * @param sectionIds - 要读正文的段落;undefined = 只要目录。
  * @returns 动作结果里的 `data`。
  */
-function profileView(
-  document: ProfileDocument,
-  sectionIds: string[] | undefined,
-): Record<string, unknown> {
+function profileView(document: ProfileDocument, sectionIds: string[] | undefined): Record<string, unknown> {
   const outline = document.sections.map((section) => ({
     id: section.id,
     title: section.title,
@@ -166,11 +102,7 @@ function profileView(
  * @param limit - 本页最多几条。
  * @returns 可序列化的 data。
  */
-function feedView(
-  feed: NewsFeed,
-  include: ReadonlySet<string>,
-  limit: number,
-): Record<string, unknown> {
+function feedView(feed: NewsFeed, include: ReadonlySet<string>, limit: number): Record<string, unknown> {
   const items: Array<Record<string, unknown>> = feed.items.slice(0, limit).map((item: NewsItem) => ({
     id: item.id,
     title: item.title,
@@ -186,133 +118,292 @@ function feedView(
     returned: items.length,
     ...(truncated
       ? { truncated: true, moreInPage: feed.items.length - items.length }
-      : feed.nextCursor === undefined ? {} : { nextCursor: feed.nextCursor }),
+      : feed.nextCursor === undefined
+        ? {}
+        : { nextCursor: feed.nextCursor }),
     ...(include.has('summary') ? {} : { hint: '摘要默认不带;要摘要加 include:["summary"]。' }),
   };
 }
 
-/**
- * 造两条详情动作。
- * @param service - 读取编排。
- * @param details - provider 注册表(只用于 `detail.providers`)。
- * @returns 动作定义。
- */
-export function createDetailActions(
-  service: DetailService,
-  details: InvestDetailsCatalog,
-): InvestAction[] {
-  const read: InvestAction = {
-    name: 'detail.read',
-    side: 'host',
-    title: '读一个标的的详情(资讯 / 公告 / 简况);简况先给段落目录,传 sectionIds 读正文',
-    args: {
-      type: 'object',
-      required: ['venue', 'ticker', 'section'],
-      properties: {
-        venue: { type: 'string', description: '图表侧 venue(小写),如 tencent / eastmoney.sh.stock / binance / longbridge' },
-        ticker: { type: 'string', description: '冒号后的代码原文,如 600519 / BTCUSDT / 700.HK' },
-        section: { type: 'string', enum: ['news', 'announcements', 'profile'], description: 'news 资讯 / announcements 公告 / profile 简况' },
-        locale: { type: 'string', enum: ['zh', 'en'], description: '标题与错误语言,缺省 zh' },
-        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'news / announcements 每页条数(1–50),默认 10' },
-        cursor: { type: 'string', description: '翻页游标:上一次返回的 nextCursor' },
-        include: {
-          type: 'array',
-          items: { type: 'string', enum: ['summary'] },
-          description: 'summary = 每条附摘要(默认不带;摘要通常比标题长好几倍)',
-        },
-        sectionIds: {
-          type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 32,
-          description: '仅 profile:要读正文的段落 id(见上一次返回的 outline);不传只回目录',
-        },
-      },
-    },
-    idempotency: 'pure',
-    timeoutMs: 30_000,
-    async run(args, context) {
-      const venue = requiredText(args, 'venue');
-      const ticker = requiredText(args, 'ticker');
-      const section = sectionOf(args);
-      const locale = localeOf(args);
-      const limit = limitOf(args);
-      const cursor = optionalText(args, 'cursor');
-      const sectionIds = sectionIdsOf(args);
-      const include = includeOf(args, ['summary']);
-      const query: DetailQuery = {
-        venue,
-        ticker,
-        locale,
-        limit,
-        ...(cursor === undefined ? {} : { cursor }),
-      };
-      const hints = {
-        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
-        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-      };
-      const result = await service.read(section, query, hints);
-      if (!result.ok) return failureOf(result);
-      if (section === 'profile') {
-        return { ...result, data: profileView(result.data as ProfileDocument, sectionIds) };
-      }
-      return { ...result, data: feedView(result.data as NewsFeed, include, limit) };
-    },
-  };
-
-  const providers: InvestAction = {
-    name: 'detail.providers',
-    side: 'host',
-    title: '列出详情数据源;给 venue+ticker 时按 accepts 过滤并按优先级排序(回答「为什么没有资讯/简况/盘口」)',
-    args: {
-      type: 'object',
-      properties: {
-        venue: { type: 'string', description: '图表侧 venue(小写);与 ticker 一起给' },
-        ticker: { type: 'string', description: '冒号后的代码原文;与 venue 一起给' },
-      },
-    },
-    idempotency: 'pure',
-    timeoutMs: 5_000,
-    async run(args) {
-      const venue = optionalText(args, 'venue');
-      const ticker = optionalText(args, 'ticker');
-      if ((venue === undefined) !== (ticker === undefined)) {
-        throw codedError('bad-args', 'venue 与 ticker 要么都给,要么都不给');
-      }
-      const all = details.list();
-      if (venue === undefined || ticker === undefined) return { providers: all };
-      const byId = new Map<string, DetailProviderInfo>(all.map((info) => [info.id, info]));
-      const matched = details
-        .providers({ venue, ticker })
-        .map((provider) => byId.get(provider.id))
-        .filter((info): info is DetailProviderInfo => info !== undefined);
-      return { venue, ticker, matched };
-    },
-  };
-
-  return [read, providers];
+type Row = Record<string, unknown>;
+interface SymbolDeps extends ResourceDeps {
+  identity(symbol: SymbolRef, context?: ActionRunContext): Promise<Row>;
 }
 
-/**
- * 把详情动作注册进宿主动作注册表。
- * @param registry - 宿主动作注册表。
- * @param service - 读取编排。
- * @param details - provider 注册表。
- * @returns 幂等 disposer。
- */
+const SECTION_TERMS: Record<string, string> = {
+  themes: '主题 板块 theme',
+  industry: '行业 industry',
+  reports: '研报 research',
+  valuation: '估值 valuation',
+  financials: '财务 financial',
+  funding: '资金费率 funding',
+};
+const CONTRACT = ['underlying', 'specification', 'leverage', 'funding', 'margin'];
+const SECTIONS = [
+  'identity',
+  'news',
+  'profile',
+  'announcements',
+  'quote',
+  ...CONTRACT,
+  'industry',
+  'themes',
+  'reports',
+  'financials',
+  'valuation',
+  'events',
+  'related',
+  'datasets',
+  'scenes',
+];
+
+function readOptions(args: unknown) {
+  const input = recordOf(args) ?? {};
+  const one = input.symbol !== undefined;
+  if (one === (input.symbols !== undefined)) throw codedError('bad-args', 'symbol 和 symbols 必须二选一');
+  const targets = one ? [input.symbol] : input.symbols;
+  if (!Array.isArray(targets) || targets.length === 0 || targets.length > 20) {
+    throw codedError('bad-args', 'symbols 一次 1–20 个标的');
+  }
+  const sections = stringsOf(args, 'sections', SECTIONS.length) ?? ['identity'];
+  const cursor = optionalText(args, 'cursor');
+  if (
+    cursor &&
+    (targets.length > 1 || sections.length > 1 || !['news', 'announcements'].includes(sections[0]!))
+  ) {
+    throw codedError('bad-args', 'cursor 仅适用于单标的的一项资讯或公告');
+  }
+  const risk: Row = {};
+  for (const key of ['leverage', 'notional', 'side']) {
+    if (input[key] !== undefined) risk[key] = input[key];
+  }
+  if (risk.notional !== undefined && !(Number(risk.notional) > 0))
+    throw codedError('bad-args', 'notional 必须大于 0');
+  return {
+    one,
+    symbols: targets.map(symbolOf),
+    sections,
+    risk,
+    cursor,
+    locale: localeOf(args),
+    limit: limitOf(args),
+    sectionIds: sectionIdsOf(args),
+    include: includeOf(args, ['summary']),
+  };
+}
+
+type Options = ReturnType<typeof readOptions>;
+
+async function detailSection(
+  service: DetailService,
+  section: DetailSection,
+  symbol: SymbolRef,
+  opts: Options,
+  context?: ActionRunContext,
+) {
+  const { locale, limit, cursor } = opts;
+  const result = await service.read(
+    section,
+    { ...symbol, locale, limit, cursor },
+    { workspace: context?.cwd, sessionId: context?.sessionId },
+  );
+  if (!result.ok) return result;
+  const data =
+    section === 'profile'
+      ? profileView(result.data as ProfileDocument, opts.sectionIds)
+      : feedView(result.data as NewsFeed, opts.include, limit);
+  return { ...result, data };
+}
+
+function sceneSections(deps: SymbolDeps | undefined, symbol: SymbolRef, limit: number) {
+  const found = new Map<string, { sceneId: string; params: Row }>();
+  if (deps) {
+    const registry = deps.runtime.sceneRegistry();
+    for (const { id, candidates } of deps.runtime.scenes()) {
+      if (!candidates.length) continue;
+      const mappings = registry.scene(id)?.symbolSections;
+      if (!mappings || candidates.some(id => restrictedDataset(deps.runtime, id))) continue;
+      for (const [key, map] of Object.entries(mappings)) {
+        const params = map(symbol, limit);
+        if (params && !found.has(key)) found.set(key, { sceneId: id, params });
+      }
+    }
+  }
+  return found;
+}
+
+async function symbolView(
+  registry: ActionRegistry,
+  service: DetailService,
+  details: InvestDetailsCatalog,
+  deps: SymbolDeps | undefined,
+  symbol: SymbolRef,
+  opts: Options,
+  context?: ActionRunContext,
+) {
+  const all = new Map(details.list().map((info) => [info.id, info]));
+  const providers = details
+    .providers(symbol)
+    .map((provider) => all.get(provider.id))
+    .filter((info): info is DetailProviderInfo => info !== undefined);
+  const scenes = sceneSections(deps, symbol, opts.limit);
+  const provider = deps?.runtime.datasetOf(symbol.venue + ':symbol-context');
+  const contractSections = provider && deps && !restrictedDataset(deps.runtime, provider.id)
+    ? provider.symbolSections?.[symbol.market] ?? []
+    : [];
+  const dataset = contractSections.length ? provider : undefined;
+  const supported = new Set([
+    'identity',
+    ...providers.flatMap((info) => info.sections),
+    ...scenes.keys(),
+    ...contractSections,
+    ...(registry.get('data.quote.read') ? ['quote'] : []),
+  ]);
+  const sections: Row = {};
+  const options = { signal: context?.signal, workspace: context?.cwd };
+  const contract = opts.sections.filter((key) => contractSections.includes(key));
+  if (contract.length && dataset && deps) {
+    const page = await deps.reader.read(
+      dataset,
+      { symbol, sections: contract, limit: opts.limit, ...opts.risk },
+      options,
+    );
+    const values = page.ok ? recordOf(page.data) : undefined;
+    for (const key of contract) {
+      const data = recordOf(values?.[key]);
+      sections[key] =
+        page.ok && data
+          ? {
+              ok: data.available !== false,
+              data,
+              source: dataset.id,
+              asOf: page.asOf,
+              stale: !!page.stale,
+              ...(page.error && { code: page.error.code }),
+            }
+          : { ok: false, code: page.error?.code ?? 'not-covered', source: dataset.id };
+    }
+  }
+  for (const key of opts.sections) {
+    if (Object.hasOwn(sections, key)) continue;
+    if (context?.signal?.aborted) throw codedError('superseded', '标的查询已取消');
+    const scene = scenes.get(key);
+    try {
+      if (key === 'identity' && deps) {
+        sections[key] = await deps.identity(symbol, context);
+      } else if (key === 'profile' || key === 'news' || key === 'announcements') {
+        sections[key] = await detailSection(service, key, symbol, opts, context);
+      } else if (key === 'quote' && registry.get('data.quote.read')) {
+        sections[key] = await registry.get('data.quote.read')!.run({ symbols: [symbol] }, context);
+      } else if (scene && deps) {
+        const { sceneId, params } = scene;
+        const page = await deps.scenes.read(sceneId, params, {
+          ...options,
+          topic: datasetTopicKey(context?.cwd, sceneId, params, 'scene'),
+        });
+        sections[key] = { sceneId, ...page };
+      } else if (key === 'scenes') {
+        sections[key] = Array.from(scenes, ([section, value]) => ({ section, ...value }));
+      } else if (key === 'datasets') {
+        const sources = new Set(dataset ? [dataset.id] : []);
+        for (const { sceneId } of scenes.values()) {
+          for (const entry of deps?.runtime.sceneRegistry().candidatesOf(sceneId) ?? [])
+            sources.add(entry.source);
+        }
+        sections[key] = [...sources].map((datasetId) => ({ datasetId }));
+      } else {
+        sections[key] = {
+          ok: false,
+          code: 'not-covered',
+          next: {
+            name: 'data.search',
+            args: { types: ['dataset', 'scene'], query: SECTION_TERMS[key] ?? key },
+          },
+        };
+      }
+    } catch (error) {
+      if (context?.signal?.aborted) throw codedError('superseded', '标的查询已取消');
+      sections[key] = { ok: false, code: thrownCode(error) ?? 'data-unavailable' };
+    }
+  }
+  return { symbol, sections, availableSections: [...supported, 'datasets', 'scenes'], providers };
+}
+
+/** 详情、目录和行情使用同一标的身份。各分区保留自己的来源和失败状态。 */
 export function registerDetailActions(
   registry: ActionRegistry,
   service: DetailService,
   details: InvestDetailsCatalog,
+  deps?: SymbolDeps,
 ): () => void {
-  const disposers = [
-    registry.describe('detail', '标的详情:detail.*;先 detail.providers 看这个标的支持哪些 section。'),
-    ...createDetailActions(service, details).map((action) => registry.register(action)),
-  ];
-  return () => {
-    for (const dispose of disposers.reverse()) {
-      try {
-        dispose();
-      } catch {
-        /* 已清理 */
+  return registry.register({
+    name: 'data.view_symbol',
+    side: 'host',
+    idempotency: 'pure',
+    timeoutMs: 60_000,
+    title:
+      '标的档案与可用分区。按需查公司、新闻、公告、研报、主题、财务、合约规格、杠杆档位、保证金和资金费率',
+    args: {
+      type: 'object',
+      additionalProperties: false,
+      oneOf: [{ required: ['symbol'] }, { required: ['symbols'] }],
+      properties: {
+        symbol: SYMBOL_SCHEMA,
+        symbols: { type: 'array', items: SYMBOL_SCHEMA, minItems: 1, maxItems: 20 },
+        sections: {
+          type: 'array',
+          items: { type: 'string', enum: SECTIONS },
+          minItems: 1,
+          maxItems: SECTIONS.length,
+          description:
+            '缺省仅查 identity 和可用能力。合约按需读取 underlying/specification/leverage/funding/margin；参考费率与已结算费率分开。',
+        },
+        notional: { type: 'number', minimum: 0, description: '标的计价币名义金额，选择适用杠杆档位和保证金' },
+        leverage: { type: 'integer', minimum: 1, description: '测算保证金时指定杠杆倍数' },
+        side: { type: 'string', enum: ['buy', 'sell'] },
+        locale: { type: 'string', enum: ['zh', 'en'] },
+        limit: { type: 'integer', minimum: 1, maximum: 50 },
+        cursor: { type: 'string' },
+        include: { type: 'array', items: { type: 'string', enum: ['summary'] } },
+        sectionIds: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          maxItems: 32,
+          description: 'profile 的段落 id，省略则返回目录',
+        },
+      },
+    },
+    examples: [
+      {
+        symbol: { venue: 'tencent', ticker: '600519', market: 'stock' },
+        sections: ['profile', 'news', 'reports'],
+      },
+      {
+        symbol: { venue: 'binance', market: 'linear-usdt', ticker: 'TSLA/USDT:USDT' },
+        sections: ['underlying', 'specification', 'leverage', 'funding', 'margin'],
+        notional: 5000,
+        leverage: 25,
+      },
+    ],
+    returns: {
+      type: 'object',
+      description: 'symbol、sections、providers、availableSections。批量返回 items。缺失分区不表示零值。',
+    },
+    links: [
+      'data.search_symbol',
+      'data.quote.read',
+      'data.view_scene',
+      'data.view_dataset',
+      'executor.read_account',
+    ],
+    async run(args, context) {
+      const opts = readOptions(args);
+      const items = [];
+      for (const symbol of opts.symbols) {
+        items.push(await symbolView(registry, service, details, deps, symbol, opts, context));
       }
-    }
-  };
+      return opts.one ? items[0] : { items };
+    },
+  });
 }

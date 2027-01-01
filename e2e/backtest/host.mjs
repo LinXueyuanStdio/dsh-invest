@@ -12,7 +12,7 @@ export function paperOptions(executorSessionId) {
   }], riskMode: 'full-access' };
 }
 
-export async function paperHost(tls, scriptedModel) {
+export async function paperHost(tls, scriptedModel, feed = 'public-feed.mjs') {
   const root = resolve(import.meta.dirname, '../..');
   const scratch = join(root, '.tmp/backtest');
   await mkdir(scratch, { recursive: true });
@@ -49,7 +49,7 @@ export async function paperHost(tls, scriptedModel) {
     }
   }
   const env = { ...process.env,
-    NODE_OPTIONS: '--import=' + pathToFileURL(join(import.meta.dirname, 'public-feed.mjs')).href };
+    NODE_OPTIONS: '--import=' + pathToFileURL(join(import.meta.dirname, feed)).href };
   if (process.platform === 'win32' && !env.DSH_BIN) {
     env.DSH_BIN = join(dirname(process.execPath), 'node_modules/@deepseek-ai/dsh/lib/bin.js');
   }

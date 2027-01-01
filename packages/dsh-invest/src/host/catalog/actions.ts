@@ -223,6 +223,8 @@ async function searchUnderlyings(
       || item.baseAsset?.toUpperCase().includes(term)));
   return {
     query,
+    underlyingTypes: [...new Set(items.filter(item => item.symbol.venue === venue
+      && (!market || item.symbol.market === market)).map(item => item.underlyingType))].sort(),
     rows: hits.slice(start, start + limit),
     total: hits.length,
     limit,
@@ -296,7 +298,7 @@ export function createCatalogActions(
         },
         underlyingType: {
           type: 'string',
-          description: '按来源提供的合约标的类型筛选，如 EQUITY（股票永续）。须指定单个 venue，不与 classes 合用。',
+          description: '按来源提供的合约标的类型筛选，如 EQUITY。返回 underlyingTypes 列出该市场的其他类别，各地区股票可能单独分类。须指定单个 venue，不与 classes 合用。',
         },
         classes: {
           type: 'array', items: { type: 'string', enum: [...ASSET_CLASSES] }, maxItems: ASSET_CLASSES.length,

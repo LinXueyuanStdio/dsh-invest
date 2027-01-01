@@ -68,6 +68,7 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `data.quote.trades` | host | headless | pure | 读取公开成交的首帧，单笔推送源只返回一笔 |
 | `data.read_dataset` | host | headless | pure | 读取一次数据集，返回实际来源、时间和缓存状态 |
 | `data.read_scene` | host | headless | pure | 读取一次场景，返回实际来源、时间和缓存状态 |
+| `data.search` | host | headless | pure | 按关键词查标的、场景、数据集和金融动作，返回下一步调用。venue/market 过滤标的，venue 提升相关数据源排序。 |
 | `data.search_dataset` | host | headless | pure | 按名称、来源或字段搜索数据集，留空列目录 |
 | `data.search_scene` | host | headless | pure | 按名称、来源或字段搜索场景，留空列目录 |
 | `data.search_symbol` | host | headless | pure | 按名称、代码或事件搜索标的，支持按来源、市场、品种和合约标的类型筛选 |
@@ -75,14 +76,13 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `data.unsubscribe` | host | headless | mutable | 退订当前 Agent 的研究订阅。执行会话请用 executor.unsubscribe |
 | `data.view_dataset` | host | headless | pure | 查看数据集定义、参数和来源 |
 | `data.view_scene` | host | headless | pure | 查看场景定义、参数和来源 |
+| `data.view_symbol` | host | headless | pure | 标的档案与可用分区。按需查公司、新闻、公告、研报、主题、财务、合约规格、杠杆档位、保证金和资金费率 |
 | `detail.chart.get_state` | client | render | pure | 读详情页当前图表的 VelaWorkspace 状态(指标/画线/图表设置/可视窗口) |
 | `detail.chart.screenshot` | client | render | pure | 截取详情页当前 K 线(PNG,供 agent 查看) |
 | `detail.chart.set_symbol` | client | render | mutable | 切换详情页的标的;详情页/自选跟随选中 |
 | `detail.chart.set_timeframe` | client | render | mutable | 切换详情页当前 K 线的周期;状态会写回详情图表数据库 |
 | `detail.close` | client | render | mutable | 关闭标的详情浮层（实例常驻，不销毁） |
 | `detail.open` | client | render | mutable | 打开标的详情（全局浮层）；无参时恢复最后一只标的 |
-| `detail.providers` | host | headless | pure | 列出详情数据源;给 venue+ticker 时按 accepts 过滤并按优先级排序(回答「为什么没有资讯/简况/盘口」) |
-| `detail.read` | host | headless | pure | 读一个标的的详情(资讯 / 公告 / 简况);简况先给段落目录,传 sectionIds 读正文 |
 | `detail.set_tab` | client | render | mutable | 切换当前/聚焦详情实例的活动 tab |
 | `detail.state` | client | render | pure | 读当前/聚焦详情实例的快照与图表状态 |
 | `finnhub.download_filing` | host | headless | pure | 下载 Finnhub 全球公告原文到工作区 |
@@ -148,7 +148,7 @@ description: 按功能查找 invest_action 的动作名称、执行位置和幂�
 | `strategy.attach` | host | display | mutable | 把策略挂到一个会话（默认调用方会话） |
 | `strategy.create` | host | display | mutable | 创建策略 |
 | `strategy.detach` | host | display | mutable | 把策略从会话上摘下来 |
-| `strategy.document.get` | host | headless | pure | 读 strategy.md 的路径与大小;正文直接读文件 |
+| `strategy.document.get` | host | headless | pure | 读策略依据 strategy.md 的正文、路径与大小 |
 | `strategy.document.set` | host | display | mutable | 写 strategy.md（交易的决策依据） |
 | `strategy.files` | host | headless | pure | 列策略目录里的文件 |
 | `strategy.list` | host | headless | pure | 列出策略:默认只给摘要;完整配置用 strategy.status |

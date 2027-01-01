@@ -212,6 +212,10 @@ export function symbolDatasets(now = Date.now): DatasetProvider[] {
   const readTerms = batch(terms, body => body, now);
   return [{
     id: 'binance:underlyings', strategyPublic: true,
+    description: {
+      zh: '交易中的股票、商品和外汇永续。按 underlyingType 分类，股票可用 data.search_symbol 的 EQUITY 等分类筛选。无公司主题关系。',
+      en: 'Active TradFi perpetuals by underlyingType. Use data.search_symbol for classes such as EQUITY. No issuer themes.',
+    },
     title: { zh: '币安 TradFi 永续标的', en: 'Binance TradFi perpetual underlyings' },
     minIntervalMs: 60_000, cacheTtlMs: 60_000,
     classifyError: error => softRecord(error)?.code === 'rate-limited' ? 'rate-limited' : undefined,
@@ -231,6 +235,7 @@ export function symbolDatasets(now = Date.now): DatasetProvider[] {
     },
   }, {
     id: 'binance:symbol-context',
+    symbolSections: { [LINEAR_MARKET]: sections },
     title: { zh: '币安 U 本位永续合约信息', en: 'Binance USDⓈ-M perpetual contract context' },
     minIntervalMs: 5000, cacheTtlMs: 5000,
     params: {

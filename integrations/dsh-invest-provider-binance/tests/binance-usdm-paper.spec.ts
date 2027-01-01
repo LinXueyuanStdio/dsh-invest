@@ -793,6 +793,7 @@ it('U 本位永续表单：杠杆与四条行情', async () => {
     },
   });
   const form = await ex.orderForm!({ account: account(), ticker: 'BTCUSDT' });
+  expect(form?.hints?.[0]?.zh).toContain('执行器上限');
   expect(form?.leverage).toMatchObject({ min: 1 });
   expect(form?.feeds).toEqual(['book', 'ticker', 'markPrice', 'fundingRate']);
   expect(form?.entries[0]?.fields).toContain('leverage');

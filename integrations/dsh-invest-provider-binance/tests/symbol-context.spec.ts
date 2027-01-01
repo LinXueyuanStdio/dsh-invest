@@ -21,11 +21,11 @@ function fixture() {
   };
   const fetchJson = vi.fn(async (url: string) => ({ status: 200, body: responses[new URL(url).pathname.split('/').pop()!] }));
   const clock = () => now;
-  const datasets = symbolDatasets(clock).map(createDatasetGate(clock));
+  const datasets = symbolDatasets(clock).map(createDatasetGate(clock, async ms => { now += ms; }));
   const get = (id: string) => datasets.find(item => item.id === 'binance:' + id)!;
   const ctx = { port: { fetchJson }, signal: new AbortController().signal, params: {} };
   return {
-    ctx, responses, fetchJson, advance: (ms: number) => { now += ms; },
+    ctx, responses, fetchJson, clock, advance: (ms: number) => { now += ms; },
     index: (workspace?: string) => get('underlyings').read({ ...ctx, workspace }),
     read: (sections: string[], params = {}, signal = ctx.signal) =>
       get('symbol-context').read({ ...ctx, params: { symbol, sections, ...params }, signal }),
@@ -143,4 +143,15 @@ it('共享请求进行中取消单个调用者，不把取消变成业务缺项'
   await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
   await expect(active).resolves.toMatchObject({ items: [{ symbol }] });
   expect(f.fetchJson).toHaveBeenCalledTimes(1);
+});
+
+it('批量标的第六次查费率时已等待本地滑窗，参考与结算仍分别可读', async () => {
+  const f = fixture();
+  for (let i = 0; i < 6; i++) {
+    await expect(f.read(['funding'], { limit: 2 })).resolves.toMatchObject({
+      funding: { reference: { available: true }, settlements: { available: true } },
+    });
+  }
+  expect(f.clock()).toBe(5000);
+  expect(f.fetchJson.mock.calls.filter(([url]) => url.includes('/fundingRate?'))).toHaveLength(6);
 });

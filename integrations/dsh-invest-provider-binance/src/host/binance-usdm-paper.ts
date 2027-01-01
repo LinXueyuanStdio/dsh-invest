@@ -676,9 +676,10 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       // 与预演和撮合共用规格来源。交易所过滤器缺席时，离线拆单也能按本地步长分配。
       const instrument = await instrumentOf(symbol).catch(() => undefined);
       let leverageMax = MAX_LEVERAGE;
+      let hasBracket = false;
       try {
         const bracket = await options.accountData?.leverageBracket(symbol);
-        if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) leverageMax = bracket.maxLeverage;
+        if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) { leverageMax = bracket.maxLeverage; hasBracket = true; }
       } catch {
         // 杠杆档位读不到：表单给执行器的上限，具体上限由下单时的交易所校验兜底。
       }
@@ -696,6 +697,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         postOnly: true,
         reduceOnly: true,
         leverageMax,
+        hasBracket,
       });
       const position = latestBookOf(input.account)?.positions[symbol];
       return { ...form, effectiveLeverage: position?.leverage ?? Math.min(input.account.leverage ?? 1, leverageMax),

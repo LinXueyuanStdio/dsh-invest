@@ -37,10 +37,10 @@ const EXEC = 'paper:binance:linear-usdt';
 /** 按名字查的补充文档。 */
 export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   /* ---- 账户 ---- */
-  'account.list': { returns: LIST, links: ['account.status', 'account.positions'] },
-  'account.status': {
-    returns: { type: 'object', description: '账户详情与资金摘要；paper 账户不在这一面' },
-    links: ['account.positions', 'account.summary'],
+  'executor.list_accounts': { returns: LIST, links: ['executor.read_account', 'executor.list_positions'] },
+  'executor.read_account': {
+    returns: { type: 'object', description: '执行会话内的账户、余额与权益摘要' },
+    links: ['executor.list_positions', 'executor.list_orders'],
   },
   'account.create': {
     examples: [{
@@ -51,18 +51,17 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['account.test', 'executor.create'],
     errors: ['bad-args', 'strategy-in-use'],
   },
-  'account.update': { returns: { type: 'object', description: '更新后的账户' }, links: ['account.status'] },
-  'account.remove': { returns: RECEIPT, links: ['account.list'] },
+  'account.update': { returns: { type: 'object', description: '更新后的账户' }, links: ['executor.read_account'] },
+  'account.remove': { returns: RECEIPT, links: ['executor.list_accounts'] },
   'account.test': {
     returns: { type: 'object', description: '连通性结果与失败原因' },
-    links: ['account.status', 'provider.configure'],
+    links: ['executor.read_account', 'provider.configure'],
     errors: ['bad-args', 'data-unavailable'],
   },
-  'account.positions': {
-    returns: { type: 'object', description: '按 accountId 分页的持仓;total/hasMore;默认 20 条' },
-    links: ['account.summary', 'order.place'],
+  'executor.list_positions': {
+    returns: { type: 'object', description: '按 executorSessionId 和 accountId 分页的持仓，返回 nextCursor' },
+    links: ['executor.read_account', 'order.place'],
   },
-  'account.summary': { returns: { type: 'object', description: '持仓摘要与风险字段' }, links: ['portfolio.status'] },
   'account.setMarginMode': { returns: RECEIPT, links: ['executor.read_snapshot'] },
   'account.setPositionMode': { returns: RECEIPT, links: ['executor.read_snapshot'] },
 
@@ -84,7 +83,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     errors: ['bad-args', 'stale-revision', 'strategy-in-use'],
   },
   'strategy.remove': { returns: RECEIPT, links: ['strategy.list'], errors: ['strategy-in-use'] },
-  'strategy.document.get': { returns: { type: 'object', description: 'strategy.md 的相对/绝对路径、字节数与行数;正文直接读文件' }, links: ['strategy.document.set'] },
+  'strategy.document.get': { returns: { type: 'object', description: 'strategy.md 正文 markdown、相对/绝对路径、字节数与行数' }, links: ['strategy.document.set'] },
   'strategy.document.set': { returns: { type: 'object', description: '写入后的路径' }, links: ['strategy.document.get'], errors: ['stale-revision'] },
   'strategy.signal.get': { returns: { type: 'object', description: 'signal.pine 的路径、配置与大小；未配置时 configured=false' }, links: ['strategy.signal.set'] },
   'strategy.signal.set': { returns: { type: 'object', description: '写入路径、配置与字符数；只影响之后创建的执行会话' }, links: ['strategy.signal.get', 'executor.create'], errors: ['script-error'] },
@@ -92,11 +91,11 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'strategy.files': { returns: { type: 'object', description: '目录相对/绝对路径与文件清单(名称、大小、mtime)' }, links: ['strategy.document.get'] },
   'strategy.attach': { returns: { type: 'object', description: '挂载结果；同策略二次挂载会被拒' }, links: ['executor.create', 'executor.read_snapshot'], errors: ['strategy-in-use', 'blocked-session'] },
   'strategy.detach': { returns: RECEIPT, links: ['strategy.attach'] },
-  'strategy.nav': { returns: { type: 'object', description: '降采样后的净值点(默认 30,detail:"full" 到 1000)' }, links: ['portfolio.status'] },
+  'strategy.nav': { returns: { type: 'object', description: '降采样后的净值点(默认 30,detail:"full" 到 1000)' }, links: ['data.portfolio.status'] },
 
   /* ---- 组合 / 资金 ---- */
-  'portfolio.list': { returns: { type: 'object', description: '组合切片摘要(含持仓数);持仓明细用 portfolio.status 或 detail:"full"' }, links: ['portfolio.status'] },
-  'portfolio.status': { returns: { type: 'object', description: '组合快照与盈亏' }, links: ['allocation.list'] },
+  'data.portfolio.list': { returns: { type: 'object', description: '组合切片摘要(含持仓数);持仓明细用 data.portfolio.status 或 detail:"full"' }, links: ['data.portfolio.status'] },
+  'data.portfolio.status': { returns: { type: 'object', description: '组合快照与盈亏' }, links: ['allocation.list'] },
   'allocation.list': { returns: { type: 'object', description: '分配项与 revision' }, links: ['allocation.replace'] },
   'allocation.replace': {
     examples: [{
@@ -252,14 +251,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['chart.backtest.result', 'chart.backtest.run'],
   },
   'chart.screenshot': { returns: { type: 'object', description: '截图文件路径' }, links: ['chart.bars'], errors: ['client-unavailable', 'ui-not-ready'] },
-  'detail.providers': { returns: LIST, links: ['detail.read'] },
-  'detail.read': {
-    examples: [{ venue: 'tencent', ticker: '600519', section: 'profile' }],
-    returns: { type: 'object', description: '按 section 的详情数据;资讯/公告默认 10 条且不带摘要(include:["summary"])' },
-    links: ['detail.providers', 'chart.bars'],
-    errors: ['bad-args', 'data-unavailable'],
-  },
-  'detail.open': { returns: RECEIPT, links: ['detail.read'] },
+  'detail.open': { returns: RECEIPT, links: ['data.view_symbol'] },
   'detail.close': { returns: RECEIPT, links: ['detail.open'] },
   'detail.state': { returns: { type: 'object', description: '当前详情页状态' }, links: ['detail.open'] },
   'detail.chart.screenshot': { returns: { type: 'object', description: '截图文件路径' }, links: ['detail.open'], errors: ['client-unavailable'] },
@@ -286,7 +278,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   /* ---- 自选 ---- */
   'watchlist.list': {
     returns: { type: 'object', description: '分组摘要与计数；include 带 items 时再加条目页与 revision' },
-    links: ['watchlist.add', 'detail.read'],
+    links: ['watchlist.add', 'data.view_symbol'],
   },
   'watchlist.add': {
     examples: [{ venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt', family: 'perp' }],

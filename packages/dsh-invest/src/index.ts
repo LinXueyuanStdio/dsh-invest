@@ -64,7 +64,7 @@ import {
   provideTelemetry,
 } from './host/observability/index.ts';
 import { trackHttpActions } from './host/observability/actions.ts';
-import { createBroker, thrownCode } from './host/actions/broker.ts';
+import { actionFailure, createBroker } from './host/actions/broker.ts';
 import { validateArgs } from './host/actions/args.ts';
 import { provideInvestActions } from './host/actions/invest-actions.ts';
 import { createActionRegistry, type ActionRegistry } from './host/actions/registry.ts';
@@ -141,7 +141,11 @@ import {
 import { createRuntimeSources } from './host/sources/runtime.ts';
 import { createMergedDetailRegistry } from './host/detail/merged.ts';
 import { registerDetailActions } from './host/detail/actions.ts';
-import { registerCatalogActions } from './host/catalog/actions.ts';
+import { readCatalogInstrument, registerCatalogActions } from './host/catalog/actions.ts';
+import { registerDataSearch } from './host/data/search.ts';
+import { registerResourceActions } from './host/data/resources.ts';
+import { readUnderlyings } from './host/data/underlyings.ts';
+import { rateLimitDataset, registerDataSubscriptionActions } from './host/data/subscriptions.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
 import { providePageScenes } from './host/invest/page-scenes.ts';
 import { createDetailDatasets } from './host/detail/datasets.ts';
@@ -992,13 +996,12 @@ export function actionFaceOf(registry: ActionRegistry): HostActionFace {
       if (action === undefined || action.side !== 'host') {
         return failure('action-unknown', `没有这个宿主动作:${name}。`);
       }
-      const invalid = validateArgs(action.args, args);
+      const invalid = validateArgs(action.args, args, name);
       if (invalid !== undefined) return failure('bad-args', invalid);
       try {
         return { ok: true, result: await action.run(args, context) };
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return failure(thrownCode(error) ?? 'script-error', `${action.name} 执行失败:${message}`);
+        return actionFailure(name, error);
       }
     },
   };
@@ -4817,6 +4820,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       deliver: deliverInjection,
       agentDeny: agentDenyOf,
+      rateLimitDataset,
       warn: (message) => log.warn(message),
     });
     /** 每个会话一个包装端口：记录下来源，投递才知道该往哪条日志写。 */
@@ -5554,7 +5558,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }
     },
   });
-  const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi & ExecutorSessionReads> => {
+  const executorSessionsFor = async (hints: WorkspaceHints, includeLive = false): Promise<ExecutorSessionApi & ExecutorSessionReads> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
@@ -5583,6 +5587,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           .catch(() => []);
         const attachedByStrategy = new Map(strategyItems.map((strategy) => [strategy.id, strategy.attachedSessionId]));
         const rows: ExecutorSessionSummaryView[] = [];
+        // 常驻实盘存放于全局栈。只枚举已有会话，查询不能触发开户或关联。
+        if (includeLive && existsSync(join(liveDataDir(), 'session.sqlite'))) {
+          const live = (await liveStackFor(root)).host;
+          const entry = (await live.list()).find(item => isLiveExecutorSession(item.sessionId));
+          if (entry) rows.push(executorSessionSummaryOf(entry, await live.inspect(entry.sessionId).catch(() => undefined)));
+        }
         for (const entry of entries) {
           const inspection = await host.inspect(entry.sessionId).catch(() => undefined);
           rows.push(executorSessionSummaryOf(
@@ -6324,10 +6334,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 新执行会话的 agent 面。与界面共用同一套 ExecutorSessionApi（list/create/
    * snapshot/submit/control），不再让 agent 走旧 session.* 的写路径。
    */
-  ctx.effect(() => registerExecutorBridgeActions(hostActions, (context) => executorSessionsFor({
+  const agentExecutors = (context?: ActionRunContext) => executorSessionsFor({
     ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
     ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-  }), {
+  }, true);
+  ctx.effect(() => registerExecutorBridgeActions(hostActions, agentExecutors, {
     automationsFor: (context, id) => automationsFor(context ?? {}, id),
     confirmLiveAutomation: (context, input) => confirmLiveAutomation(agentsService, questionsService, context, input),
   }), 'dsh-invest: executor actions');
@@ -6710,10 +6721,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 目录也进动作面:agent 找标的、看覆盖、显式刷新不必去点搜索面板。
    * 刷新按调用方会话的工作区取出站面(代理/凭据/退避),与页面发起的刷新一致。
    */
-  ctx.effect(() => registerCatalogActions(hostActions, (context) => ({
+  const resources = { runtime: investRuntime, reader: datasetReader, scenes: sceneRuntime };
+  ctx.effect(() => registerResourceActions(hostActions, resources), 'dsh-invest: financial resources');
+  ctx.effect(() => registerDataSearch(hostActions, resources), 'dsh-invest: financial search');
+  ctx.effect(() => registerDataSubscriptionActions(hostActions, {
+    runtime: investRuntime, workspace: context => resolveWorkspace.resolve(context ?? {}),
+    broker: () => muxBrokerRef, agents: () => agentsService, apiFor: agentExecutors,
+    onAgentDisposed: listener => ctx.on?.('agent/disposed', listener),
+  }), 'dsh-invest: data subscriptions');
+  const catalogDeps = (context?: ActionRunContext) => ({
     service,
     ...(context?.cwd === undefined ? {} : { workspace: context.cwd }),
-  })), 'dsh-invest: catalog actions');
+  });
+  ctx.effect(() => registerCatalogActions(hostActions, catalogDeps,
+    (venue, context) => readUnderlyings(resources, venue, context)), 'dsh-invest: catalog actions');
   openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };
     try {
@@ -6866,7 +6887,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 所以这里不新增任何市场知识。
    */
   ctx.effect(() => {
-    const disposeActions = registerDetailActions(hostActions, detailService, detailRegistry);
+    const disposeActions = registerDetailActions(hostActions, detailService, detailRegistry, {
+      ...resources, identity: (symbol, context) => readCatalogInstrument(catalogDeps(context), symbol),
+    });
     /*
      * 详情内容 section 也收进 dataset：目录/版本/组合订阅走同一条面；
      * `DetailService` 仍是 resolver，depth 仍走 market 的 orderbook。
@@ -6899,8 +6922,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 把面板切到本会话。工作区走与交易动作同一条解析,代理/启用源按会话生效。
    */
   ctx.effect(() => registerQuoteActions(hostActions, quoteService, {
+    feed: routerFeedFor,
+    mux: () => muxBrokerRef,
     workspaceOf: async (context) => {
-      if (context?.cwd === undefined) return undefined;
+      if (context?.cwd === undefined && context?.sessionId === undefined) return undefined;
       return resolveWorkspace.resolve({
         cwd: context.cwd,
         ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),

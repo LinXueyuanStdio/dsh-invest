@@ -24,7 +24,7 @@ type Resource = { keywords?: string } & (
 );
 
 // 执行会话的页面订阅允许在参数里指定工作区。通用金融数据入口不能沿用这种权限。
-function restrictedDataset(runtime: Pick<InvestRuntime, 'datasetOf'>, id: string) {
+export function restrictedDataset(runtime: Pick<InvestRuntime, 'datasetOf'>, id: string) {
   return Object.hasOwn(AGENT_DATASET_DECISIONS, id) || runtime.datasetOf(id)?.control === true;
 }
 

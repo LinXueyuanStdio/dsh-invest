@@ -279,10 +279,10 @@ describe('data.search_symbol 按来源的合约标的类型筛选', () => {
       ];
     });
     const page = await dispatch(broker, 'data.search_symbol', { ...args, limit: 1 });
-    expect(page.ok && page.result).toEqual({ query: '', rows: [first], total: 2, limit: 1, nextCursor: '1' });
+    expect(page.ok && page.result).toEqual({ query: '', underlyingTypes: ['EQUITY', 'INDEX'], rows: [first], total: 2, limit: 1, nextCursor: '1' });
     expect(requests).toEqual([{ venue: args.venue, cwd: '/tmp/ws' }]);
     const next = await dispatch(broker, 'data.search_symbol', { ...args, limit: 1, cursor: '1' });
-    expect(next.ok && next.result).toEqual({ query: '', rows: [second], total: 2, limit: 1 });
+    expect(next.ok && next.result).toEqual({ query: '', underlyingTypes: ['EQUITY', 'INDEX'], rows: [second], total: 2, limit: 1 });
     const filtered = await dispatch(broker, 'data.search_symbol', { ...args, query: 'tslausdt', underlyingType: 'equity' });
     expect(filtered.ok && filtered.result).toMatchObject({ query: 'tslausdt', rows: [first], total: 1 });
     expect(capture.searches).toHaveLength(0);

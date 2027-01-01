@@ -73,6 +73,10 @@ export const DEFAULT_SCENE_MIN_INTERVAL_MS = 5_000;
  * 抛错）都记 `malformed`。它必须纯、快、不碰 IO —— 每次读过都要跑。
  */
 export interface SceneDeclaration {
+  /** 标的档案分区。应用负责把规范身份映射为本场景的参数，不覆盖时返回 undefined。 */
+  readonly symbolSections?: Readonly<Record<string, (
+    symbol: { venue: string; market: string; ticker: string }, limit: number,
+  ) => Record<string, unknown> | undefined>>;
   /** 稳定 id，例如 `market:global`。 */
   readonly id: string;
   /** 载荷版本；形状变了就 +1，旧绑定自动退出候选。 */

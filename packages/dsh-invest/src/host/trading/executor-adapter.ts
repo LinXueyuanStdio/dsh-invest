@@ -309,6 +309,11 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       : { quantityUnit: (!shares && input.trading.lotSize > 1 ? 'lot' : 'share') as 'lot' | 'share' }),
     ...(input.trading.supportsTpSl === undefined ? {} : { supportsTpSl: input.trading.supportsTpSl }),
   };
+  const triggerSource = { type: 'string', enum: ['mark', 'last'] };
+  const exitTrigger = {
+    type: 'object', additionalProperties: false, required: ['price', 'source'],
+    properties: { price: { type: 'number', exclusiveMinimum: 0 }, source: triggerSource },
+  };
   const allowedTifs = input.trading.timeInForces ?? ['GTC', 'IOC', 'FOK'];
   const actions: readonly ActionDescriptor[] = Object.freeze([
     {
@@ -330,6 +335,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           side: { type: 'string', enum: ['buy', 'sell'] },
           type: {
             type: 'string',
+            description: '通用订单类型。交易前以 executor.read_order_form 返回的 entries 为准，capabilities.orderTypes 只覆盖基础类型。',
             enum: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop', 'notional', 'bracket', 'oco', 'oto'],
           },
           qty: { type: ['string', 'number'] },
@@ -342,7 +348,19 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           stopPrice: { type: ['string', 'number'] },
           ...(input.trading.supportsOrderProtection ? { protection: {
             type: 'object',
-            description: '条件单 triggerSource 为 mark 或 last。开仓可附 takeProfit / stopLoss（price、source）。滑点 slippage（unit、value、reference）配合 IOC 限价。',
+            additionalProperties: false,
+            description: '开仓可附 takeProfit / stopLoss。滑点保护需配合 IOC 限价。受理后另查主单成交和保护单状态。',
+            properties: {
+              triggerSource, takeProfit: exitTrigger, stopLoss: exitTrigger,
+              slippage: {
+                type: 'object', additionalProperties: false, required: ['unit', 'value', 'reference'],
+                properties: {
+                  unit: { type: 'string', enum: ['percent', 'amount'] },
+                  value: { type: 'number', exclusiveMinimum: 0 },
+                  reference: { type: 'number', exclusiveMinimum: 0 },
+                },
+              },
+            },
           } } : {}),
           reduceOnly: { type: 'boolean' },
           ...(allowedTifs.length ? { timeInForce: { type: 'string', enum: allowedTifs } } : {}),
@@ -359,6 +377,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         type: 'limit',
         qty: '0.5',
         price: '130',
+        ...(input.trading.supportsOrderProtection ? {
+          protection: { takeProfit: { price: 140, source: 'last' }, stopLoss: { price: 125, source: 'mark' } },
+        } : {}),
       }, {
         instrument: { venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt' },
         side: 'sell',

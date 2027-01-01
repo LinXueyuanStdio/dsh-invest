@@ -1,5 +1,11 @@
 # 外部策略接入 Paper
 
+## 金融上下文验收
+
+构建 dsh-invest 和 Binance provider 后运行 `node e2e/backtest/financial-context.mjs`。
+隔离宿主用脚本驱动真实 Agent 与 invest_action，并用公开样本替换网络数据。
+用例覆盖股票永续发现、杠杆与费率、数据集、研究订阅和模拟账户读取，不发订单。
+
 ## 直接启动 JointQuant 实时 Paper
 
 在目标执行会话的「策略」页创建一把 API Key。安装好 JointQuant 的 Python 依赖后，可以从任意目录启动。示例使用 Windows PowerShell。

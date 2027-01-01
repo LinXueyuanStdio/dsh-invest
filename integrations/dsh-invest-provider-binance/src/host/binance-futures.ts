@@ -347,11 +347,12 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       const symbol = upstreamTickerOf({ ticker: input.ticker, market: LINEAR_MARKET });
       const filters: SymbolFilters = await rest.filtersFor(input.account, symbol, '/fapi/v1/exchangeInfo');
       let leverageMax = 125;
+      let hasBracket = false;
       try {
         const credentials = rest.credentialsOf(input.account, await readCredentials(input.account));
         if (credentials !== undefined) {
           const cap = await leverageCapOf(input.account, credentials, symbol);
-          if (cap !== undefined && cap > 0) leverageMax = cap;
+          if (cap !== undefined && cap > 0) { leverageMax = cap; hasBracket = true; }
         }
       } catch {
         // 档位读不到时用执行器的上限，具体由下单时的交易所校验兜底。
@@ -365,6 +366,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         postOnly: true,
         reduceOnly: true,
         leverageMax,
+        hasBracket,
       });
     },
 

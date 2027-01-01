@@ -630,13 +630,14 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'strategy.document.get', side: 'host', title: '读 strategy.md 的路径与大小;正文直接读文件', idempotency: 'pure',
+    name: 'strategy.document.get', side: 'host', title: '读策略依据 strategy.md 的正文、路径与大小', idempotency: 'pure',
     args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
     returns: {
       type: 'object',
-      required: ['strategyId', 'path', 'absolutePath', 'bytes', 'lines'],
+      required: ['strategyId', 'markdown', 'path', 'absolutePath', 'bytes', 'lines'],
       properties: {
         strategyId: { type: 'string' },
+        markdown: { type: 'string', description: '策略依据正文' },
         path: { type: 'string', description: '相对工作区' },
         absolutePath: { type: 'string', description: '直接交给文件工具读' },
         bytes: { type: 'integer' },
@@ -650,6 +651,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const doc = await rt.readStrategyDocument(strategyId);
       return {
         strategyId,
+        markdown: doc.markdown,
         path: doc.path,
         absolutePath: resolve(rt.workspaceRoot, doc.path),
         ...sizeOf(doc.markdown),

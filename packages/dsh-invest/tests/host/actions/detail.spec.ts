@@ -1,5 +1,5 @@
 /**
- * `detail.*` 宿主动作:读三 section、简况两段式、失败分档与覆盖诊断。
+ * `data.view_symbol` 宿主动作:读三 section、简况两段式、失败分档与覆盖诊断。
  *
  * 这里用真的注册表 + 真的 `DetailService`(只把出站面换成不下网的替身),
  * 所以 provider 选择、缓存 key 与失败归一都走生产路径。
@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createBroker } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
-import { createDetailActions, registerDetailActions } from '../../../src/host/detail/actions.ts';
+import { registerDetailActions } from '../../../src/host/detail/actions.ts';
 import { createTestDetails } from '../../helpers/detail-catalog.ts';
 import { createDetailService } from '../../../src/host/detail/service.ts';
 import type {
@@ -72,11 +72,17 @@ function setup(providers: DetailProvider[]) {
 }
 
 /** 调一次动作。 */
-function dispatch(broker: ReturnType<typeof createBroker>, args: unknown) {
-  return broker.dispatch('detail.read', args, { cwd: '/tmp/w' });
+async function dispatch(broker: ReturnType<typeof createBroker>, args: Record<string, unknown>) {
+  const { venue, ticker, section, ...rest } = args;
+  const reply = await broker.dispatch('data.view_symbol', {
+    symbol: { venue, ticker, market:'stock' }, sections:[section], ...rest,
+  }, { cwd: '/tmp/w' });
+  if (!reply.ok) return reply;
+  const view = reply.result as {sections:Record<string,unknown>};
+  return { ok: true as const, result: view.sections[String(section)] };
 }
 
-describe('detail.read', () => {
+describe('data.view_symbol', () => {
   it('news:返回条目、来源与 asOf', async () => {
     const { broker } = setup([testProvider()]);
     const result = await dispatch(broker, { venue: 'test', ticker: '600519', section: 'news' });
@@ -231,7 +237,7 @@ describe('detail.read', () => {
     expect(result).toMatchObject({ ok: true, result: { ok: false, code: 'not-covered' } });
   });
 
-  it('限速/上游故障:data-unavailable(可重试)', async () => {
+  it('限速时保留分区原始错误码和重试提示', async () => {
     const failing: DetailProvider = {
       id: 'test:slow', label: { zh: '限速源', en: 'Slow' },
       accepts: ({ venue }) => venue === 'slow',
@@ -239,7 +245,7 @@ describe('detail.read', () => {
     };
     const { broker } = setup([failing]);
     await expect(dispatch(broker, { venue: 'slow', ticker: 'X', section: 'news' }))
-      .resolves.toMatchObject({ ok: false, code: 'data-unavailable', retryable: true });
+      .resolves.toMatchObject({ ok:true, result: { ok: false, code: 'rate-limited', retryable: true } });
   });
 
   it('provider 说这个部署不可用:核心按 not-covered 收束(不把其中一家的话当结论)', async () => {
@@ -251,53 +257,21 @@ describe('detail.read', () => {
     const { broker } = setup([unavailable]);
     const result = await dispatch(broker, { venue: 'key', ticker: 'AAPL', section: 'profile' });
     // 与 DetailService 的既有政策一致:unavailable 只影响这个 source,不覆盖整体结论;
-    // 想知道是哪一家缺凭据,用 detail.providers 看覆盖与 sequence。
+    // 想知道是哪一家缺凭据,从 providers 查看覆盖。
     expect(result).toMatchObject({ ok: true, result: { ok: false, code: 'not-covered' } });
   });
 });
 
-describe('detail.providers', () => {
-  it('不带参数列出全部;带 venue+ticker 按 accepts 过滤', async () => {
-    const other: DetailProvider = {
-      id: 'other:news', label: { zh: '别的源', en: 'Other' }, priority: 5,
-      accepts: ({ venue }) => venue === 'other',
-      news: async () => ({ ok: true, asOf: 1, data: { items: [] } }),
-    };
-    const { broker } = setup([testProvider(), other]);
-    await expect(broker.dispatch('detail.providers', {}, {}))
-      .resolves.toMatchObject({ ok: true, result: { providers: [{ id: 'test:all' }, { id: 'other:news' }] } });
-    const matched = await broker.dispatch('detail.providers', { venue: 'test', ticker: '600519' }, {});
-    expect(matched).toMatchObject({
-      ok: true,
-      result: { venue: 'test', ticker: '600519', matched: [{ id: 'test:all', sections: ['news', 'profile'] }] },
-    });
-  });
-
-  it('只给一半参数是 bad-args', async () => {
-    const { broker } = setup([testProvider()]);
-    await expect(broker.dispatch('detail.providers', { venue: 'test' }, {}))
-      .resolves.toMatchObject({ ok: false, code: 'bad-args' });
-    await expect(broker.dispatch('detail.providers', { ticker: '600519' }, {}))
-      .resolves.toMatchObject({ ok: false, code: 'bad-args' });
-  });
-});
-
-describe('注册', () => {
-  it('注册两条动作并随 disposer 撤销', () => {
-    const details = createTestDetails();
-    details.register(testProvider());
-    const service = createDetailService({
-      registry: details,
-      fetchJsonFor: async () => async () => ({ status: 200, body: {} }),
-    });
-    const registry = createActionRegistry();
-    const actions = createDetailActions(service, details);
-    expect(actions.map((action) => action.name)).toEqual(['detail.read', 'detail.providers']);
-    expect(actions.every((action) => action.side === 'host' && action.idempotency === 'pure')).toBe(true);
-
-    const dispose = registerDetailActions(registry, service, details);
-    expect(registry.list().map((info) => info.name)).toEqual(['detail.read', 'detail.providers']);
-    dispose();
-    expect(registry.list()).toHaveLength(0);
-  });
+it('档案包含按标的匹配的来源，未覆盖分区不影响其余结果，并随 disposer 撤销', async () => {
+  const { broker, registry, dispose } = setup([testProvider()]);
+  const symbol = {venue:'test',ticker:'600519',market:'stock'};
+  await expect(broker.dispatch('data.view_symbol', { symbol, sections:['profile','themes'] }, {}))
+    .resolves.toMatchObject({ok:true,result:{
+      symbol, providers:[{id:'test:all',sections:['news','profile']}],
+      sections:{profile:{ok:true}, themes:{ok:false,code:'not-covered'}},
+    }});
+  await expect(broker.dispatch('data.view_symbol', { symbol, symbols:[symbol] }, {}))
+    .resolves.toMatchObject({ok:false,code:'bad-args'});
+  dispose();
+  expect(registry.list()).toHaveLength(0);
 });

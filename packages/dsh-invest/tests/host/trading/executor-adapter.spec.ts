@@ -996,6 +996,13 @@ test('保护单异常保留主单成交，登记已成功的保护单，未声�
         legs: [{ resting: true, clientOrderId: 'sl-1', side: 'sell', price: 95, qty: 1, reduceOnly: true, entryType: 'stop-market' }] };
     },
   }), { append });
+  const descriptor = executor.actions().find(item => item.name === 'order.place');
+  expect(descriptor?.inputSchema).toMatchObject({ properties: { protection: { properties: {
+    stopLoss: { required: ['price', 'source'] },
+    takeProfit: { properties: { source: { enum: ['mark', 'last'] } } },
+    slippage: { required: ['unit', 'value', 'reference'] },
+  } } } });
+  expect(descriptor?.examples?.[0]).toHaveProperty('protection.stopLoss.source', 'mark');
   await executor.submit(action);
   expect(await executor.pumpOne()).toMatchObject({ status: 'filled' });
   expect(seen[0]?.protection).toEqual(protection);

@@ -35,6 +35,7 @@ export interface BinanceOrderFormInput {
   readonly postOnly: boolean;
   readonly reduceOnly: boolean;
   readonly leverageMax?: number;
+  readonly hasBracket?: boolean;
 }
 
 function numberText(value: string | undefined): number | undefined {
@@ -136,8 +137,18 @@ export function binanceOrderFormOf(input: BinanceOrderFormInput): OrderForm {
   const tickSize = numberText(input.filters.tickSize);
   const stepSize = numberText(input.filters.stepSize) ?? numberText(input.filters.marketStepSize);
   const minQty = input.filters.minQty ?? input.filters.marketMinQty ?? 0;
+  const hints = [];
+  if (input.hasBracket === false) hints.push({
+    zh: '杠杆档位未取得，max 仅为执行器上限。公开档位请查 data.view_symbol 的 leverage 分区。',
+    en: 'Tier unavailable. The maximum is an executor limit only. See leverage in data.view_symbol for public tiers.',
+  });
+  if (stepSize === undefined || stepSize <= 0) hints.push({
+    zh: '数量步长未确认，零值表示缺数据。请核对完整交易代码与合约规格。',
+    en: 'Quantity step unavailable. Zero indicates missing data. Check the full symbol and specifications.',
+  });
   const inverse = input.marketType.startsWith('inverse-');
   return {
+    ...(hints.length ? { hints } : {}),
     currency: inverse ? 'USD' : input.settleCurrency,
     ...(inverse ? { settlement: { days: 0, currency: input.settleCurrency } } : {}),
     entries,

@@ -63,7 +63,7 @@ describe('invest skill', () => {
     expect(SKILL_CONTENT).toContain('## 7c. 复刻已有持仓');
     expect(SKILL_CONTENT).toContain('"name": "executor.seed_positions"');
     expect(SKILL_CONTENT).toContain('initialCash');
-    expect(SKILL_CONTENT).toContain('portfolio.status');
+    expect(SKILL_CONTENT).toContain('data.portfolio.status');
     expect(SKILL_CONTENT).toContain('不是总资产');
   });
 

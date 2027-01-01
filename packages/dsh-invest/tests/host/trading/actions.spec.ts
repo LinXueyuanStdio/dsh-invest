@@ -183,7 +183,7 @@ describe('strategy.nav', () => {
 });
 
 describe('策略文件动作', () => {
-  it('document.get 只回路径与大小,不回正文', async () => {
+  it('document.get 返回正文、路径与大小', async () => {
     const result = await registry.get('strategy.document.get')!.run({ strategyId: 'strat_a' }) as {
       path: string; absolutePath: string; bytes: number; lines: number; markdown?: unknown;
     };
@@ -191,7 +191,7 @@ describe('策略文件动作', () => {
     expect(result.absolutePath).toBe(resolve(root, 'strategies/alpha/strategy.md'));
     expect(result.bytes).toBeGreaterThan(0);
     expect(result.lines).toBeGreaterThan(0);
-    expect(result.markdown).toBeUndefined();
+    expect(Buffer.byteLength(result.markdown as string)).toBe(result.bytes);
   });
 
   it('signal.get 未配置时只给 configured:false;写入后给路径与配置', async () => {
