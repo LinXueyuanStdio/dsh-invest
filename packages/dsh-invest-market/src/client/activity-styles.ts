@@ -1,4 +1,9 @@
 export const ACTIVITY_CSS = `
+.dsh-invest-market-module-grid .dsh-invest-market-section[data-section="timeline"],
+.dsh-invest-market-module-grid .dsh-invest-market-section[data-section="activity"] {
+  gap: 3px;
+  padding-bottom: 7px;
+}
 .dsh-invest-market-section[data-section="activity"],
 .dsh-invest-market-section[data-section="timeline"],
 .dsh-invest-market-section[data-section="leaders"] {
@@ -39,9 +44,9 @@ export const ACTIVITY_CSS = `
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto minmax(4em, auto);
   width: 100%;
-  min-height: 46px;
-  gap: 3px 7px;
-  padding-block: 5px;
+  min-height: 40px;
+  gap: 2px 6px;
+  padding-block: 3px;
   align-items: center;
   text-align: right;
 }
@@ -66,16 +71,18 @@ export const ACTIVITY_CSS = `
   display: flex;
   justify-content: space-between;
   align-items: center;
-  min-height: 26px;
+  min-height: 20px;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 2px 6px;
 }
 .dsh-invest-market-activity-plot {
-  height: 106px;
-  margin: 41px 2px;
+  height: 72px;
+  margin-inline: 2px;
   position: relative;
   background: linear-gradient(to bottom, transparent 49%, var(--market-card));
 }
+.dsh-invest-market-activity-plot:has([data-above="true"]) { margin-top: 40px; }
+.dsh-invest-market-activity-plot:has([data-above="false"]) { margin-bottom: 40px; }
 .dsh-invest-market-activity-plot svg { width: 100%; height: 100%; }
 .dsh-invest-market-activity-plot > div {
   width: 33.333%;
@@ -121,7 +128,7 @@ export const ACTIVITY_CSS = `
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin-block: 5px;
+  margin-block: 2px;
 }
 .dsh-invest-market-section .dsh-invest-market-activity-controls button {
   padding-inline: 7px;
@@ -199,7 +206,7 @@ export const ACTIVITY_CSS = `
   .dsh-invest-market-section .dsh-invest-market-activity-controls button:hover,
   .dsh-invest-market-section .dsh-invest-market-activity-plot button:hover { background: var(--market-hover); }
 }
-@container (max-width: 335px) {
+@container (max-width: 295px) {
   .dsh-invest-market-section .dsh-invest-market-event:has(time) {
     grid-template-columns: minmax(0, 1fr) auto auto minmax(4em, auto);
     column-gap: 6px;
@@ -207,6 +214,7 @@ export const ACTIVITY_CSS = `
   .dsh-invest-market-event time { grid-area: 2 / 1 / 3 / 5; text-align: left; }
 }
 @media (pointer: coarse) {
+  .dsh-invest-market-section .dsh-invest-market-event { min-height: 44px; }
   .dsh-invest-market-section .dsh-invest-market-activity-controls button,
   .dsh-invest-market-section[data-section="activity"] .dsh-invest-market-text-button,
   .dsh-invest-market-section[data-section="timeline"] .dsh-invest-market-text-button,

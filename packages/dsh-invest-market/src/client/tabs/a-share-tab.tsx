@@ -367,7 +367,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleTile>
 
-          <ModuleTile prefs={marketPrefs} id="a-share.timeline" wide>
+          <ModuleTile prefs={marketPrefs} id="a-share.timeline">
             <LimitTimeline {...activityProps} trends={trends} />
           </ModuleTile>
           <ModuleTile prefs={marketPrefs} id="a-share.activity">

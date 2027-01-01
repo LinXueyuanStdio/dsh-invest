@@ -58,6 +58,10 @@ async function checkCards(page: Page, info: TestInfo) {
     await page.mouse.move(width - 24, 96);
     await expect(page.locator('[data-nav-autohide="true"][data-nav-revealed="true"]')).toHaveCount(0);
     await expect.poll(() => chart.evaluate(el => el.getBoundingClientRect().width)).toBeLessThanOrEqual(width);
+    const size = await chart.boundingBox();
+    const list = await activity.boundingBox();
+    expect(Math.abs(size!.width - list!.width)).toBeLessThanOrEqual(1);
+    if (width === 390 || width === 1440) expect(size!.height).toBeLessThan(310);
     for (const card of [chart, activity, leaders]) {
       await expect(card).toBeVisible();
       expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
