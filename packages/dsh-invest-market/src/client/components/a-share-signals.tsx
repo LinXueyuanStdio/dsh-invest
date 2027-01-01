@@ -7,6 +7,7 @@ import { SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
 import type { MarketTabProps } from '../types.ts';
 import type { IndexFundamentalPayload, TurnoverPayload } from '../market-data.ts';
 import type { Translate } from '../i18n.ts';
+import { TURNOVER_PARAMS } from '../dataset-params.ts';
 import { intradayMomentum, momentum, relativePrices } from '../signal-model.ts';
 import { MarketVisibilityContext } from '../visibility.ts';
 import { formatPct } from '../format.ts';
@@ -112,7 +113,7 @@ function Flows({ page, t }: Context) {
         <Hint>{t('signals.intradayAmount')} {t('signals.minute')}</Hint>
       </>}
     </Minutes>}
-    {choice === 2 && period === 1 && <Read<TurnoverPayload> page={page} t={t} scene={SCENE_MARKET_TURNOVER} params={{ limit: 60 }}>
+    {choice === 2 && period === 1 && <Read<TurnoverPayload> page={page} t={t} scene={SCENE_MARKET_TURNOVER} params={TURNOVER_PARAMS}>
       {value => <>
         <SignalChart t={t} label={tabs[2]!} format={unit}
           rows={value.points.map(p => ({ date: p.date, value: p.amount / 1e8 }))} />

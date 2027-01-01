@@ -1310,9 +1310,11 @@ export const DICT_EN = {
 
   'turnover.label': 'Market turnover',
   'turnover.latestDay': 'Latest trading day {date}',
+  'turnover.selectedDay': 'Trading day {date}',
+  'turnover.average': 'Prior 5-day average',
   'turnover.previousDay': 'Prior trading day',
   'turnover.change': 'vs. prior trading day',
-  'turnover.caveat': 'Daily turnover; while the market is open the latest bar is partial, so the change understates',
+  'turnover.caveat': 'During trading hours, the latest total covers only part of the day and may look low against a full day.',
 
   'movers.gainers': 'Gainers',
   'movers.losers': 'Losers',

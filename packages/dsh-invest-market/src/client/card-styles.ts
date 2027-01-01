@@ -104,7 +104,7 @@ ${FRAME}:focus-within {
   text-align: end;
   overflow-wrap: anywhere;
 }
-button.dsh-invest-market-signal-source {
+.dsh-invest-market-signal-source:is(button) {
   padding: 3px 0;
   border: none;
   background: transparent;
@@ -112,13 +112,15 @@ button.dsh-invest-market-signal-source {
   cursor: pointer;
   touch-action: manipulation;
 }
-button.dsh-invest-market-signal-source:is(:hover, :focus-visible, [aria-expanded="true"]) {
+.dsh-invest-market-signal-source:is(button):hover,
+.dsh-invest-market-signal-source:is(button):focus-visible,
+.dsh-invest-market-signal-source:is(button)[aria-expanded="true"] {
   color: var(--market-text);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 @media (pointer: coarse) {
-  button.dsh-invest-market-signal-source { min-height: 40px; min-width: 40px; margin-block: -8px; }
+  .dsh-invest-market-signal-source:is(button) { min-height: 40px; min-width: 40px; margin-block: -8px; }
   .dsh-invest-market-section, .dsh-invest-market-card { -webkit-touch-callout: none; }
 }
 .dsh-invest-market-section-head:has(> .dsh-invest-market-signal-source),

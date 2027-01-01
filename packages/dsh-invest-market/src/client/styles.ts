@@ -1466,10 +1466,27 @@ ${ETF_FLOW_CSS}
   gap: 7px;
 }
 
+.dsh-invest-market-turnover-head,
+.dsh-invest-market-turnover-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  color: var(--market-text-soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .dsh-invest-market-turnover-main {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.dsh-invest-market-turnover-main button:disabled {
+  visibility: hidden;
 }
 
 .dsh-invest-market-turnover-amount {
@@ -1485,7 +1502,7 @@ ${ETF_FLOW_CSS}
   align-items: center;
   padding: 1px 5px;
   border-radius: 5px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -1498,26 +1515,23 @@ ${ETF_FLOW_CSS}
   background: var(--market-down-bg);
 }
 
-.dsh-invest-market-turnover-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--market-muted);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-
 .dsh-invest-market-turnover-meta strong {
-  color: var(--market-text-soft);
+  color: var(--market-text);
   font-weight: 500;
 }
 
 .dsh-invest-market-turnover-series {
   display: flex;
-  align-items: flex-end;
-  gap: 5px;
-  height: 56px;
+  height: 80px;
   padding-top: 2px;
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.dsh-invest-market-turnover-series:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: 2px;
 }
 
 .dsh-invest-market-turnover-bar-wrap {
@@ -1532,20 +1546,25 @@ ${ETF_FLOW_CSS}
 
 .dsh-invest-market-turnover-bar {
   align-self: end;
-  width: 100%;
-  max-width: 22px;
+  min-width: 0;
+  width: 80%;
+  max-width: 32px;
   border-radius: 3px 3px 0 0;
-  background: var(--market-skeleton);
+  background: var(--market-accent);
+  opacity: 0.35;
 }
 
 .dsh-invest-market-turnover-bar.is-latest {
-  background: var(--market-accent);
-  opacity: 0.75;
+  opacity: 0.6;
+}
+
+.dsh-invest-market-turnover-bar-wrap[data-active=true] .dsh-invest-market-turnover-bar {
+  opacity: 1;
 }
 
 .dsh-invest-market-turnover-bar-label {
-  color: var(--market-muted);
-  font-size: 9px;
+  color: var(--market-text-soft);
+  font-size: 10px;
   white-space: nowrap;
 }
 

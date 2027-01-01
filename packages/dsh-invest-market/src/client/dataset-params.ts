@@ -9,8 +9,8 @@
  * @module dsh-invest-market/client/dataset-params
  */
 
-/** 成交额：要 5 个交易日做柱形。 */
-export const TURNOVER_PARAMS = Object.freeze({ limit: 5 });
+/** 两市成交额卡与资金流向历史图共用一份日线，切换显示区间不重订。 */
+export const TURNOVER_PARAMS = Object.freeze({ limit: 60 });
 
 /** 四张个股榜：每张 5 行。 */
 export const MOVERS_PARAMS = Object.freeze({ limit: 5 });

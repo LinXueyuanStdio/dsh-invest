@@ -1310,9 +1310,11 @@ export const DICT_ZH = {
 
   'turnover.label': '两市成交额',
   'turnover.latestDay': '最新交易日 {date}',
+  'turnover.selectedDay': '交易日 {date}',
+  'turnover.average': '前 5 日均额',
   'turnover.previousDay': '上一交易日',
   'turnover.change': '较上一交易日',
-  'turnover.caveat': '日成交额；盘中最新一根为部分成交额，涨跌幅会偏低',
+  'turnover.caveat': '盘中最新成交额只累计到当前时刻，与全天相比会偏低',
 
   'movers.gainers': '涨幅榜',
   'movers.losers': '跌幅榜',
