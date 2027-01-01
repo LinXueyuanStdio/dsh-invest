@@ -244,6 +244,12 @@ export function AShareTab(props: MarketTabProps): ReactNode {
     || matching[0] || (hiddenByConfiguration(timeline) ? sentiment : timeline);
   const activityProps = { t, locale, closed: quiet, ...openStock, ...activity, state: activityState };
 
+  const signalTile = (kind: typeof signals[number]) => (
+    <ModuleTile prefs={marketPrefs} id={`a-share.${kind}`}>
+      <SignalSection page={props} kind={kind} />
+    </ModuleTile>
+  );
+
   const billboard = (
     <Section kind="lhb" title={t('section.lhb')} chips={chipsFor(lhb)} retry={retryActionOf(t, lhb)}>
       <SectionBody state={lhb} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
@@ -367,18 +373,6 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleTile>
 
-          <ModuleTile prefs={marketPrefs} id="a-share.timeline">
-            <LimitTimeline {...activityProps} trends={trends} />
-          </ModuleTile>
-          <ModuleTile prefs={marketPrefs} id="a-share.activity">
-            <StockActivity {...activityProps} page={props} />
-          </ModuleTile>
-          <ModuleTile prefs={marketPrefs} id="a-share.leaders">
-            <SectorLeaders {...openStock} t={t} locale={locale} closed={quiet} state={hotspots} more={() => setSegment('sectors')} />
-          </ModuleTile>
-          <ModuleTile prefs={marketPrefs} id="a-share.heat" wide>
-            <StockHeat {...props} />
-          </ModuleTile>
           {hiddenByConfiguration(distribution) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.distribution">
           <Section
@@ -413,6 +407,19 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleTile>
           )}
 
+          <ModuleTile prefs={marketPrefs} id="a-share.leaders">
+            <SectorLeaders {...openStock} t={t} locale={locale} closed={quiet} state={hotspots} more={() => setSegment('sectors')} />
+          </ModuleTile>
+          <ModuleTile prefs={marketPrefs} id="a-share.heat" wide>
+            <StockHeat {...props} />
+          </ModuleTile>
+          <ModuleTile prefs={marketPrefs} id="a-share.timeline">
+            <LimitTimeline {...activityProps} trends={trends} />
+          </ModuleTile>
+          <ModuleTile prefs={marketPrefs} id="a-share.activity">
+            <StockActivity {...activityProps} page={props} />
+          </ModuleTile>
+
           {hiddenByConfiguration(sentiment) ? null : (
           <ModuleTile prefs={marketPrefs} id="a-share.sentiment">
           <Section
@@ -446,6 +453,26 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleTile>
           )}
+
+          <MarketVisibilityContext.Provider value={visible && secondaryVisible}>
+            {signalTile('mood')}
+            {signalTile('flows')}
+          </MarketVisibilityContext.Provider>
+
+          <ModuleTile prefs={marketPrefs} id="a-share.capital">
+          <Section
+            kind="capital-flow"
+            title={t(capital.status === 'ready' && capital.value.basis === 'net' ? 'section.capitalFlowNet' : 'section.capitalFlow')}
+            chips={chipsFor(capital)}
+            retry={retryActionOf(t, capital)}
+          >
+            <SectionBody state={capital} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
+              {(value) => (
+                <CapitalFlowList value={value} t={t} locale={locale} closed={quiet} {...openStock} />
+              )}
+            </SectionBody>
+          </Section>
+          </ModuleTile>
 
           <ModuleTile prefs={marketPrefs} id="a-share.margin">
           <Section
@@ -486,9 +513,6 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleTile>
 
           <MarketVisibilityContext.Provider value={visible && secondaryVisible}>
-            {signals.map(kind => <ModuleTile key={kind} prefs={marketPrefs} id={`a-share.${kind}`}>
-              <SignalSection page={props} kind={kind} />
-            </ModuleTile>)}
             <ModuleTile prefs={marketPrefs} id="a-share.valuation">
               {showValuation && <MarketValuation page={props} t={t}
                 sources={valuationStates.flatMap(s => s.status === 'ready' && s.source ? [s.source] : [])}>
@@ -500,22 +524,10 @@ export function AShareTab(props: MarketTabProps): ReactNode {
                 />
               </MarketValuation>}
             </ModuleTile>
+            {signalTile('linkage')}
+            {signalTile('money')}
+            {signalTile('bonds')}
           </MarketVisibilityContext.Provider>
-
-          <ModuleTile prefs={marketPrefs} id="a-share.capital">
-          <Section
-            kind="capital-flow"
-            title={t(capital.status === 'ready' && capital.value.basis === 'net' ? 'section.capitalFlowNet' : 'section.capitalFlow')}
-            chips={chipsFor(capital)}
-            retry={retryActionOf(t, capital)}
-          >
-            <SectionBody state={capital} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
-              {(value) => (
-                <CapitalFlowList value={value} t={t} locale={locale} closed={quiet} {...openStock} />
-              )}
-            </SectionBody>
-          </Section>
-          </ModuleTile>
         </ModuleGrid>
       ) : null}
 

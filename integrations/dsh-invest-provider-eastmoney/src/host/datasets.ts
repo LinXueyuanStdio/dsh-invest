@@ -203,7 +203,7 @@ import { fundNav, fundProfile } from './fund-nav.ts';
 import { classifyFeedError, FeedError } from './errors.ts';
 import { EASTMONEY_REFERER, getJson, UA, WSCN_REFERER } from './http.ts';
 import { classifyPacing, pacedFetchJson } from './pacing.ts';
-import { parseEastmoneyKline } from './facets.ts';
+import { A_SHARE_HOLIDAYS, parseEastmoneyKline } from './facets.ts';
 import { marketOfVenue } from './symbol.ts';
 import { numberOf, textOf } from './parse.ts';
 import { computeChips, type ChipBar } from './chips.ts';
@@ -337,8 +337,10 @@ function tickerParamOf(params: DatasetReadContext['params']): string | undefined
   return undefined;
 }
 
+const closedDays = new Set<string>(A_SHARE_HOLIDAYS);
+
 /**
- * 涨停池 09:25 集合竞价出结果前，默认沿用上一工作日。
+ * 涨停池 09:25 集合竞价出结果前，默认沿用上一交易日。
  * @param params - 调用方参数。
  * @param now - 当前时刻（测试注入）。
  * @returns `YYYY-MM-DD`。
@@ -347,8 +349,11 @@ function dateOf(params: DatasetReadContext['params'], now: number): string {
   const raw = dateParamOf(params, 'date');
   if (raw === undefined) {
     const day = new Date(shanghaiToday(now - (9 * 60 + 25) * 60_000));
-    while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() - 1);
-    return day.toISOString().slice(0, 10);
+    for (;;) {
+      const date = day.toISOString().slice(0, 10);
+      if (day.getUTCDay() !== 0 && day.getUTCDay() !== 6 && !closedDays.has(date)) return date;
+      day.setUTCDate(day.getUTCDate() - 1);
+    }
   }
   return raw;
 }
@@ -3222,7 +3227,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     ),
     params: {
       limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIMIT_UP_LIMIT}` },
-      date: { type: 'string', description: '交易日 YYYY-MM-DD，默认取北京时间 09:25 已到的最近工作日' },
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，默认取北京时间 09:25 已到的最近交易日' },
     },
     async read(ctx) {
       const limit = limitOf(ctx.params, DEFAULT_LIMIT_UP_LIMIT);
@@ -4327,7 +4332,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     cacheTtlMs: 60_000,
     params: {
       limit: { type: 'number', description: `每池行数 1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_POOL_LIMIT}` },
-      date: { type: 'string', description: '交易日 YYYY-MM-DD，默认取北京时间 09:25 已到的最近工作日' },
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，默认取北京时间 09:25 已到的最近交易日' },
     },
     async read(ctx) {
       const limit = limitOf(ctx.params, DEFAULT_POOL_LIMIT);

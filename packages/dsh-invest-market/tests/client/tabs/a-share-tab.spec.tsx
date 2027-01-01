@@ -290,16 +290,19 @@ describe('AShareTab', () => {
     expect(fake.liveOf('market:anomalies')).toBe(0);
   });
 
-  it('默认「大盘」：指数 / 脉搏 / 市场热力图 / 涨跌分布 / 大小盘 / 涨跌停 / 昨日涨停 / 两融 / 资金 / 估值等模块', async () => {
+  it('大盘默认按市场强弱、领涨方向、涨停表现、资金动向、估值与外围排列', async () => {
     mounted = mountAShare();
     await flush();
     const segments = mounted.queryAll('.dsh-invest-market-segment');
     expect(segments.map((one) => one.getAttribute('data-segment'))).toEqual(['market', 'review', 'sectors', 'stocks', 'lhb', 'ipo']);
     expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
+    const tiles = mounted.queryAll('[data-module-slot^="a-share."]');
+    expect(tiles.map(tile => (tile as HTMLElement).style.order)).toEqual(Array.from({ length: 19 }, (_, i) => String(i)));
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
-      'indices', 'pulse', 'timeline', 'activity', 'leaders', 'market-heat', 'distribution', 'size-style', 'sentiment', 'limit-review',
-      'margin', 'lockup', 'flows', 'mood', 'linkage', 'money', 'bonds', 'valuation', 'capital-flow',
+      'indices', 'pulse', 'distribution', 'size-style', 'leaders', 'market-heat', 'timeline', 'activity',
+      'sentiment', 'limit-review', 'mood', 'flows', 'capital-flow', 'margin', 'lockup',
+      'valuation', 'linkage', 'money', 'bonds',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);

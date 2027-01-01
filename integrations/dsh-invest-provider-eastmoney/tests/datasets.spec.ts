@@ -341,7 +341,30 @@ describe('eastmoney:limit-up', () => {
     expect(payload.rows[0]?.time).toBe('14:59:59');
   });
 
-  it('集合竞价前默认取上一工作日', async () => {
+  it.each([
+    ['2027-01-01T15:00:00+08:00', '2026-12-31'],
+    ['2027-01-03T15:00:00+08:00', '2026-12-31'],
+    ['2027-01-04T09:24:59+08:00', '2026-12-31'],
+    ['2027-01-04T09:25:00+08:00', '2027-01-04'],
+    ['2026-10-07T12:00:00+08:00', '2026-09-30'],
+  ])('涨停池与四池在 %s 默认返回交易日 %s', async (stamp, expected) => {
+    const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { tc: 0, pool: [] } } }));
+    for (const id of [LIMIT_UP_DATASET, LIMIT_POOLS_DATASET]) {
+      const result = await read(providerOf(id, { now: () => Date.parse(stamp) }), {}, port);
+      expect(result).toMatchObject({ date: expected });
+    }
+    expect(urls).toHaveLength(5);
+    for (const url of urls) expect(new URL(url).searchParams.get('date')).toBe(expected.replaceAll('-', ''));
+  });
+
+  it('四池显式查询保留原日期', async () => {
+    const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { tc: 0, pool: [] } } }));
+    const result = await read(providerOf(LIMIT_POOLS_DATASET), { date: '2027-01-01' }, port);
+    expect(result).toMatchObject({ date: '2027-01-01' });
+    for (const url of urls) expect(new URL(url).searchParams.get('date')).toBe('20270101');
+  });
+
+  it('集合竞价前默认取上一交易日', async () => {
     // 2026-11-17T16:30:00Z = 北京时间 11-18 00:30。
     const now = Date.parse('2026-11-17T16:30:00Z');
     const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { tc: 0, pool: [] } } }));

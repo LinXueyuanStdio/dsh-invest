@@ -86,3 +86,32 @@ async function checkCards(page: Page, info: TestInfo) {
   await leaders.getByRole('button', { name: /更多|More/ }).click();
   await expect(panel.locator('[data-segment="sectors"]')).toHaveAttribute('aria-pressed', 'true');
 }
+
+test('休市日实盘的停板异动与上证分时对齐最近交易日', async ({ page }, info) => {
+  const day = process.env.DSH_E2E_ACTIVITY_DAY;
+  test.skip(!day, '设置 DSH_E2E_ACTIVITY_DAY 为预期交易日 YYYY-MM-DD');
+  test.setTimeout(100_000);
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await openMarket(page);
+  await useChinese(page);
+  try {
+    await page.locator('[data-sidebar-right-mode="fullscreen"]').first().click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const surface = page.getByTestId('market-root').last();
+    const timeline = surface.locator('[data-section="timeline"]');
+    await expect(async () => {
+      if (!await surface.isVisible()) await page.locator('.dsh-invest-nav-item[data-nav-id="market"]:visible').last().click({ timeout: 3000 });
+      await openMarketTab(page, 'a-share');
+      await timeline.scrollIntoViewIfNeeded({ timeout: 3000 });
+      await expect(timeline).toBeInViewport({ timeout: 3000 });
+    }).toPass({ timeout: 30000 });
+    await expect(timeline).toContainText(day!, { timeout: 25000 });
+    await expect(timeline.locator('.dsh-invest-market-activity-plot polyline')).toBeVisible({ timeout: 25000 });
+    await expect(surface.locator('[data-section="activity"]')).toContainText(day!);
+    await timeline.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await timeline.screenshot({ path: info.outputPath('latest-trading-day.png'), animations: 'disabled' });
+  } finally {
+    await page.setViewportSize({ width: 1440, height: 940 });
+    await restorePreferences(page, { languageOnly: true });
+  }
+});
